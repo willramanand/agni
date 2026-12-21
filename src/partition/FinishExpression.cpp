@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "ir/DataLayout.hpp"
 #include "language/LangItems.hpp"

@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Declarations.hpp"
 #include "model/GenericParam.hpp"
 #include "model/Module.hpp"

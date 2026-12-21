@@ -13,9 +13,9 @@
 #include "package/Discovery.hpp"
 #include "package/Error.hpp"
 #include "package/Resolve.hpp"
-#include "registry_source.hpp"
+#include "RegistrySource.hpp"
 #include "support/ToolName.hpp"
-#include "upgrade.hpp"
+#include "Upgrade.hpp"
 
 namespace Agni::Cli
 {

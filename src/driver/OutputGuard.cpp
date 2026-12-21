@@ -15,7 +15,7 @@
 #include "platform/Files.hpp"
 #include "source/PackagePlan.hpp"
 #include "source/SourceFile.hpp"
-#include "stage_timer.hpp"
+#include "StageTimer.hpp"
 
 namespace Agni
 {

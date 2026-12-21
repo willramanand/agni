@@ -12,17 +12,17 @@
 #include <utility>
 
 #include "cli/ProjectRequest.hpp"
-#include "diagnostic_index.hpp"
-#include "diagnostic_render.hpp"
+#include "DiagnosticIndex.hpp"
+#include "DiagnosticRender.hpp"
 #include "diagnostics/Diagnostic.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "package/Error.hpp"
 #include "package/PanicPolicy.hpp"
 #include "platform/Environment.hpp"
 #include "platform/ProcessTuning.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "support/count/ParseCount.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Cli
 {

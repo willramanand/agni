@@ -13,8 +13,8 @@
 #include <utility>
 #include <vector>
 
-#include "const_eval.hpp"
-#include "diagnostic_rules.hpp"
+#include "ConstEval.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "ir/Builder.hpp"

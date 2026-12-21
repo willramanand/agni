@@ -14,7 +14,7 @@
 #include "borrow/Ssa.hpp"
 #include "borrow/Undo.hpp"
 #include "borrow/Work.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 

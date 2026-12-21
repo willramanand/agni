@@ -30,7 +30,7 @@
 #include "sema/types/Resolve.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "value_requirements.hpp"
+#include "ValueRequirements.hpp"
 
 namespace Agni
 {

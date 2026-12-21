@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "arch_intrinsics.hpp"
+#include "ArchIntrinsics.hpp"
 #include "base/StringHash.hpp"
 
 namespace Agni

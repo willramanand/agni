@@ -14,8 +14,8 @@
 #include "package/Diagnostic.hpp"
 #include "package/LinkInputs.hpp"
 #include "package/PanicPolicy.hpp"
-#include "target.hpp"
-#include "toml_include.hpp"
+#include "Target.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project::Internal
 {

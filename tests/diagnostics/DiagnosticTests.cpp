@@ -4,7 +4,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "diagnostic_related.hpp"
+#include "DiagnosticRelated.hpp"
 
 static_assert(std::is_aggregate_v<Agni::Diagnostic>);
 

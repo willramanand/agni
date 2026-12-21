@@ -31,15 +31,15 @@
 #include "model/BodySummaries.hpp"
 #include "model/Program.hpp"
 #include "model/SummaryStale.hpp"
-#include "native_tools.hpp"
-#include "noop.hpp"
+#include "NativeTools.hpp"
+#include "Noop.hpp"
 #include "partition/Partition.hpp"
 #include "partition/Reachability.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "source/SourceFile.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

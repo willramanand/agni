@@ -12,7 +12,7 @@
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace
 {

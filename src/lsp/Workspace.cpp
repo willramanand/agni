@@ -31,7 +31,7 @@
 #include "source/SourceLimits.hpp"
 #include "source/Span.hpp"
 #include "syntax/PathSpans.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Lsp
 {

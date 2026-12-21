@@ -34,7 +34,7 @@
 #include "source/SourceFile.hpp"
 #include "source/SourceOrigin.hpp"
 #include "source/Span.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::ModulesInternal
 {

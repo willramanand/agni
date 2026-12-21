@@ -12,12 +12,12 @@
 #include <vector>
 
 #include "cli/ProjectReport.hpp"
-#include "compiler_identity.hpp"
-#include "daemon.hpp"
+#include "CompilerIdentity.hpp"
+#include "Daemon.hpp"
 #include "driver/IdentityRecord.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "platform/Subprocess.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "support/ToolName.hpp"
 
 namespace Agni::Cli

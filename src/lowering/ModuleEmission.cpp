@@ -8,7 +8,7 @@
 #include "lowering/Backend.hpp"
 #include "model/Program.hpp"
 #include "partition/Partition.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Lowering
 {

@@ -5,7 +5,7 @@
 #include <string>
 #include <utility>
 
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "daemon/DaemonCache.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "model/Program.hpp"

@@ -19,7 +19,7 @@
 #include "model/Unit.hpp"
 #include "partition/Partition.hpp"
 #include "source/SourceFile.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace
 {

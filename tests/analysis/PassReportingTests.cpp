@@ -18,15 +18,15 @@
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "sema/CheckProgram.hpp"
 #include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
-#include "stage_timer.hpp"
+#include "StageTimer.hpp"
 #include "support/StageTimer.hpp"
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"
-#include "work_counts.hpp"
+#include "WorkCounts.hpp"
 
 namespace
 {

@@ -7,7 +7,7 @@
 #include "lowering/api/Lower.hpp"
 #include "lowering/api/Options.hpp"
 #include "model/Program.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

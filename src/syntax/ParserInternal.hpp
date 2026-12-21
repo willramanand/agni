@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "base/DepthLimits.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/Annotation.hpp"
@@ -32,7 +32,7 @@
 #include "syntax/LexerInternal.hpp"
 #include "syntax/Parser.hpp"
 #include "syntax/Token.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::SyntaxInternal
 {

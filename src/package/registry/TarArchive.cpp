@@ -1,7 +1,7 @@
 #include "package/registry/TarArchive.hpp"
 
 #include "base/Hash.hpp"
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "package/Error.hpp"
 #include "package/registry/Common.hpp"
 #include "package/registry/GzipCodec.hpp"

@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "source/PackagePlan.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

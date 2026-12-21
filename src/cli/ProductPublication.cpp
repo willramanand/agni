@@ -12,11 +12,11 @@
 #include "cache/KeyFile.hpp"
 #include "cache/ObjectStore.hpp"
 #include "integrations/veyl/ProjectBuild.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "package/Error.hpp"
 #include "package/PackageGraph.hpp"
 #include "platform/Files.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "support/ToolName.hpp"
 
 namespace Agni::Cli

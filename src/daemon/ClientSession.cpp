@@ -1,7 +1,7 @@
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "daemon/Transport.hpp"
 
-#include "compiler_identity.hpp"
+#include "CompilerIdentity.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 
 #include <array>

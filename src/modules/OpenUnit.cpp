@@ -42,8 +42,8 @@
 #include "syntax/Parser.hpp"
 #include "syntax/Selection.hpp"
 #include "syntax/Token.hpp"
-#include "target.hpp"
-#include "utf8.h"
+#include "Target.hpp"
+#include "Utf8.h"
 
 namespace Agni::ModulesInternal
 {

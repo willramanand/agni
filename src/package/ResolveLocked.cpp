@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-#include "git_source.hpp"
+#include "GitSource.hpp"
 #include "package/DependencyChoice.hpp"
 #include "package/Diagnostic.hpp"
 #include "package/Discovery.hpp"
@@ -29,10 +29,10 @@
 #include "package/ManifestSection.hpp"
 #include "package/PackageGraph.hpp"
 #include "package/Paths.hpp"
-#include "registry_source.hpp"
+#include "RegistrySource.hpp"
 #include "support/ToolName.hpp"
-#include "target.hpp"
-#include "toml_include.hpp"
+#include "Target.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project::Internal
 {

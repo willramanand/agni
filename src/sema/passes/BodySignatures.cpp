@@ -1,6 +1,6 @@
 #include "sema/passes/BodySignatures.hpp"
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"

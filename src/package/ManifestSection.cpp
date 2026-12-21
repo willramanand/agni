@@ -9,7 +9,7 @@
 #include "package/Diagnostic.hpp"
 #include "package/Error.hpp"
 #include "package/PackageGraph.hpp"
-#include "toml_include.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project
 {

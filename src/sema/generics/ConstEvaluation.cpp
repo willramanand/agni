@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "const_eval.hpp"
+#include "ConstEval.hpp"
 #include "ir/Builder.hpp"
 #include "ir/CheckedShape.hpp"
 #include "model/Ast.hpp"

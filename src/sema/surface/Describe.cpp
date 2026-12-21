@@ -19,7 +19,7 @@
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/surface/DescribeInternal.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

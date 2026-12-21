@@ -17,7 +17,7 @@
 #include "lowering/api/Options.hpp"
 #include "ObjectFixturesTest.hpp"
 #include "partition/Partition.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace
 {

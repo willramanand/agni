@@ -16,7 +16,7 @@
 
 #include "base/Digest.hpp"
 #include "cache/snapshot/SyntaxCodec.hpp"
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "daemon/DaemonCache.hpp"
 #include "daemon/ModuleCache.hpp"
 #include "model/Annotation.hpp"

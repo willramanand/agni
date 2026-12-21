@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "language/BuiltinRoles.hpp"
 #include "model/BorrowTraits.hpp"
 #include "model/Declarations.hpp"

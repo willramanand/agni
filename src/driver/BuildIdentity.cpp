@@ -12,12 +12,12 @@
 #include "driver/FilePlan.hpp"
 #include "driver/FileRequest.hpp"
 #include "link/LinkOptions.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "platform/Environment.hpp"
 #include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
 #include "support/Fingerprint.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

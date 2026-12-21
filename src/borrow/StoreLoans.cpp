@@ -9,7 +9,7 @@
 #include "borrow/LoanSet.hpp"
 #include "borrow/options/BorrowOptions.hpp"
 #include "borrow/Places.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/StorePlan.hpp"

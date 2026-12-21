@@ -29,7 +29,7 @@
 #include "package/Features.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "support/count/ParseCount.hpp"
@@ -38,7 +38,7 @@
 #include "syntax/Parser.hpp"
 #include "syntax/Selection.hpp"
 #include "syntax/Token.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Cli
 {

@@ -27,7 +27,7 @@
 #include "cache/snapshot/SnapshotWriter.hpp"
 #include "cache/snapshot/SourceStamp.hpp"
 #include "cache/SurfaceDependencies.hpp"
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "daemon/SnapshotCache.hpp"
 #include "language/Capabilities.hpp"
 #include "model/Program.hpp"

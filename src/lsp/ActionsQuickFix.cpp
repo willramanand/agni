@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "analysis/ResolutionIndex.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/Positions.hpp"

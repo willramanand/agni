@@ -3,7 +3,7 @@
 #include <mutex>
 
 #include "backend/llvm/Emit.hpp"
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "daemon/DaemonCache.hpp"
 
 namespace Agni

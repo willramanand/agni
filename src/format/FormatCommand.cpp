@@ -22,7 +22,7 @@
 #include "config.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "format/Formatter.hpp"
-#include "lint_policy.hpp"
+#include "LintPolicy.hpp"
 #include "package/SourceWalk.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
@@ -32,7 +32,7 @@
 #include "support/GeneratedSourceTree.hpp"
 #include "support/ToolName.hpp"
 #include "syntax/Parser.hpp"
-#include "utf8.h"
+#include "Utf8.h"
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h> // IWYU pragma: keep

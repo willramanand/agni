@@ -8,7 +8,7 @@
 #include <system_error>
 #include <vector>
 
-#include "git_source.hpp"
+#include "GitSource.hpp"
 #include "package/Diagnostic.hpp"
 #include "package/Discovery.hpp"
 #include "package/Error.hpp"

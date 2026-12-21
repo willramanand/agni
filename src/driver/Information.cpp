@@ -12,11 +12,11 @@
 #include "diagnostics/Recovery.hpp"
 #include "driver/FileRequest.hpp"
 #include "language/feature_inventory.inc"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "source/SourceFile.hpp"
 #include "syntax/Annotations.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

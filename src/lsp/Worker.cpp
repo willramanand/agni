@@ -11,7 +11,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/Workspace.hpp"
-#include "stack.hpp"
+#include "Stack.hpp"
 
 namespace Agni::Lsp
 {

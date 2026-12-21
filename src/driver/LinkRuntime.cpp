@@ -20,8 +20,8 @@
 #include "platform/Files.hpp"
 #include "platform/VendorCatalog.hpp"
 #include "source/SourceFile.hpp"
-#include "stage_timer.hpp"
-#include "target.hpp"
+#include "StageTimer.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

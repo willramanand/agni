@@ -12,14 +12,14 @@
 #include "driver/Dependencies.hpp"
 #include "driver/FileRequest.hpp"
 #include "driver/FileSession.hpp"
-#include "native_tools.hpp"
-#include "noop.hpp"
+#include "NativeTools.hpp"
+#include "Noop.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "source/SourceFile.hpp"
-#include "verify_incremental.hpp"
+#include "VerifyIncremental.hpp"
 
 namespace Agni
 {

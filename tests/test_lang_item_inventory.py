@@ -154,7 +154,7 @@ class LangItemInventory(unittest.TestCase):
                     ('sema/check/Interpolation.cpp', 'std.string'),
                     ('sema/check/Interpolation.cpp', 'std.string'),
                     ('sema/check/Interpolation.cpp', 'std.string'),
-                    ('owned_string.hpp', 'std.string.String'),
+                    ('OwnedString.hpp', 'std.string.String'),
                     ('sema/capability/InstanceTraits.hpp', 'std.meta.Field'),
                     ('sema/capability/InstanceTraits.hpp', 'std.meta.Variant'),
                     ('sema/capability/InstanceTraits.hpp', 'std.meta.Type'),
@@ -206,7 +206,7 @@ class LangItemInventory(unittest.TestCase):
                 self.fail(f'{source} dispatches by builtin spelling: {match[0]}')
 
     def test_generated_intrinsic_modules(self):
-        text = INDEX['arch_intrinsics.hpp'].read_text(encoding='utf-8')
+        text = INDEX['ArchIntrinsics.hpp'].read_text(encoding='utf-8')
         owners = re.findall(r'\{"std\.arch\.(\w+)", "(\w+)"\}', text)
         self.assertCountEqual(owners, [('x86_64', 'x86_64'), ('aarch64', 'aarch64')])
         vectors = re.findall(r'\{"(M\w+)", "(\w+)"\}', text)
@@ -217,7 +217,7 @@ class LangItemInventory(unittest.TestCase):
             declared = re.findall(r'^pub distinct (\w+): (\w+);', source, re.M)
             self.assertCountEqual(declared, vectors if arch == 'x86_64' else [])
         for source, body in sources():
-            if source != 'arch_intrinsics.hpp':
+            if source != 'ArchIntrinsics.hpp':
                 self.assertNotRegex(body, r'"std\.arch\.(?:x86_64|aarch64)\b', source)
 
     def test_no_module_name_dispatch(self):

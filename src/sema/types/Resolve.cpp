@@ -10,7 +10,7 @@
 
 #include "analysis/ResolutionIndex.hpp"
 #include "base/DepthLimits.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "language/LangItems.hpp"
@@ -54,7 +54,7 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "syntax/Annotations.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

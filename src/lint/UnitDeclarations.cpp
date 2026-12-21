@@ -1,6 +1,6 @@
 #include "lint/UnitDeclarations.hpp"
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "lint/SourceIndex.hpp"
 #include "lint/UnitRules.hpp"

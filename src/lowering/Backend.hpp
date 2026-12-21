@@ -1,7 +1,7 @@
 #pragma once
 
 // Internal to src/lowering: the typed LLVM IR emitter behind crux::llvm_ir().
-#include "arch_intrinsics.hpp"
+#include "ArchIntrinsics.hpp"
 #include "base/StringHash.hpp"
 #include "partition/Partition.hpp"
 #include "lowering/api/Lower.hpp"

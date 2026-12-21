@@ -20,9 +20,9 @@
 #include "cli/CompilerInputs.hpp"
 #include "cli/ProjectOptions.hpp"
 #include "cli/ProjectReport.hpp"
-#include "diagnostic_render.hpp"
-#include "diagnostic_rules.hpp"
-#include "lint_policy.hpp"
+#include "DiagnosticRender.hpp"
+#include "DiagnosticRules.hpp"
+#include "LintPolicy.hpp"
 #include "package/Error.hpp"
 #include "package/Features.hpp"
 #include "package/PackageGraph.hpp"
@@ -31,7 +31,7 @@
 #include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
 #include "source/SourceLimits.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Cli
 {

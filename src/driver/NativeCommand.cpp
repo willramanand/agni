@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "ffi/CHeader.hpp"
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/FilePlan.hpp"
@@ -30,17 +30,17 @@
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "natvis.hpp"
-#include "noop.hpp"
+#include "Natvis.hpp"
+#include "Noop.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "platform/ProcessTuning.hpp"
 #include "platform/Subprocess.hpp"
-#include "progress.hpp"
-#include "runtime_embed.hpp"
+#include "Progress.hpp"
+#include "RuntimeEmbed.hpp"
 #include "source/SourceFile.hpp"
 #include "support/ToolName.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

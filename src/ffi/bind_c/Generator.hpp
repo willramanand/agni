@@ -13,7 +13,7 @@
 #include "ffi/bind_c/Libclang.hpp"
 #include "ffi/bind_c/Manifest.hpp"
 #include "ffi/bind_c/Overlay.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::BindC
 {

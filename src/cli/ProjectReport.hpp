@@ -9,12 +9,12 @@
 #include <vector>
 
 #include "cli/ProjectOptions.hpp"
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "package/PackageGraph.hpp"
 #include "platform/Subprocess.hpp"
-#include "registry_source.hpp"
-#include "target.hpp"
-#include "upgrade.hpp"
+#include "RegistrySource.hpp"
+#include "Target.hpp"
+#include "Upgrade.hpp"
 
 namespace Agni::Cli
 {

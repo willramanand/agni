@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "diagnostics/Diagnostic.hpp"
-#include "import_insertion.hpp"
+#include "ImportInsertion.hpp"
 #include "lsp/ActionsInternal.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/Positions.hpp"

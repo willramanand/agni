@@ -16,7 +16,7 @@
 #include "link/FlagMatch.hpp"
 #include "link/LinkOptions.hpp"
 #include "link/ResponseFile.hpp"
-#include "native_tools.hpp"
+#include "NativeTools.hpp"
 #ifdef _WIN32
 #include "platform/Environment.hpp"
 #endif

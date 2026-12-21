@@ -23,9 +23,9 @@
 
 #include "package/registry/Common.hpp"
 #include "package/registry/HttpClient.hpp"
-#include "registry_source.hpp"
+#include "RegistrySource.hpp"
 
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "protocol/Json.hpp"
 
 #include <algorithm>

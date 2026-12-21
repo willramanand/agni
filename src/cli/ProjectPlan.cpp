@@ -10,16 +10,16 @@
 #include <utility>
 #include <vector>
 
-#include "c_source.hpp"
+#include "CSource.hpp"
 #include "cli/CInterop.hpp"
 #include "cli/CompilerInputs.hpp"
 #include "cli/ManifestBindings.hpp"
 #include "cli/ProjectOptions.hpp"
 #include "cli/ProjectReport.hpp"
 #include "cli/TestInputs.hpp"
-#include "git_source.hpp"
+#include "GitSource.hpp"
 #include "integrations/veyl/ProjectBuild.hpp"
-#include "lint_policy.hpp"
+#include "LintPolicy.hpp"
 #include "package/CImports.hpp"
 #include "package/CInputs.hpp"
 #include "package/CSourceLock.hpp"
@@ -32,7 +32,7 @@
 #include "platform/Files.hpp"
 #include "support/GeneratedSourceTree.hpp"
 #include "support/ToolName.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Cli
 {

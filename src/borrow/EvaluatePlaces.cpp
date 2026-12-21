@@ -13,7 +13,7 @@
 #include "borrow/Places.hpp"
 #include "borrow/ReceiverViews.hpp"
 #include "borrow/Work.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
@@ -23,7 +23,7 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "syntax/Identifier.hpp"
-#include "typed_walk.hpp"
+#include "TypedWalk.hpp"
 
 namespace Agni::BorrowInternal
 {

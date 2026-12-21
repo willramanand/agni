@@ -7,9 +7,9 @@
 #include <string_view>
 #include <utility>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
-#include "import_insertion.hpp"
+#include "ImportInsertion.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "language/LangItems.hpp"
 #include "model/Ast.hpp"

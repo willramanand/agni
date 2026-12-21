@@ -23,11 +23,11 @@
 #include "cli/ProjectReport.hpp"
 #include "cli/Relay.hpp"
 #include "cli/SymbolizeSupport.hpp"
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "package/Error.hpp"
 #include "package/Features.hpp"
 #include "platform/Subprocess.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "support/count/ParseCount.hpp"
 
 namespace Agni::Cli

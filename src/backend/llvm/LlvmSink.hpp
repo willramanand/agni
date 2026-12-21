@@ -22,7 +22,7 @@
 #include "ir/Builder.hpp"
 #include "ir/Sink.hpp"
 #include "lowering/api/Options.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

@@ -12,7 +12,7 @@
 #include <vector>
 
 #include "base/Hash.hpp"
-#include "git_source.hpp"
+#include "GitSource.hpp"
 #include "integrations/veyl/Manifest.hpp"
 #include "package/Diagnostic.hpp"
 #include "package/Error.hpp"

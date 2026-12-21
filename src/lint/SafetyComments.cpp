@@ -2,7 +2,7 @@
 
 #include <utility>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "lint/SourceIndex.hpp"
 #include "source/SourceFile.hpp"

@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "language/LangItems.hpp"
 #include "model/BorrowTraits.hpp"

@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "arch_intrinsics.hpp"
+#include "ArchIntrinsics.hpp"
 #include "base/StringHash.hpp"
 #include "language/BuiltinRoles.hpp"
 #include "model/Function.hpp"

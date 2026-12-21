@@ -41,13 +41,13 @@
 #include "model/Program.hpp"
 #include "model/SummaryStale.hpp"
 #include "model/Unit.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "partition/Partition.hpp"
 #include "platform/Environment.hpp"
 #include "platform/FileStat.hpp"
 #include "platform/Files.hpp"
-#include "progress.hpp"
-#include "target.hpp"
+#include "Progress.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "c_source.hpp"
+#include "CSource.hpp"
 #include "integrations/veyl/ProjectBuild.hpp"
 #include "package/Error.hpp"
 #include "package/Features.hpp"

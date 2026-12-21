@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "package/PackageGraph.hpp"
 #include "platform/Files.hpp"
 #include "protocol/Json.hpp"

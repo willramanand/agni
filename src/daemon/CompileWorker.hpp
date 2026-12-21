@@ -1,6 +1,6 @@
 #pragma once
 
-#include "daemon.hpp"
+#include "Daemon.hpp"
 
 #include <atomic>
 #include <chrono>

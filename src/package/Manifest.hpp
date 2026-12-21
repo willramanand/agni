@@ -4,11 +4,11 @@
 #include <filesystem>
 #include <memory>
 
-#include "git_source.hpp"
+#include "GitSource.hpp"
 #include "package/DependencyChoice.hpp"
 #include "package/Error.hpp"
 #include "package/PackageGraph.hpp"
-#include "toml_include.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project::Internal
 {

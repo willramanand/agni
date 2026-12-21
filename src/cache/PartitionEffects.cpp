@@ -29,7 +29,7 @@
 #include "partition/Reachability.hpp"
 #include "platform/Environment.hpp"
 #include "platform/FileStat.hpp"
-#include "typed_walk.hpp"
+#include "TypedWalk.hpp"
 
 namespace Agni
 {

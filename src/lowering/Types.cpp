@@ -9,7 +9,7 @@
 #include "model/Unit.hpp"
 #include "model/WideConstant.hpp"
 #include "model/WideDecimal.hpp"
-#include "utf8.h"
+#include "Utf8.h"
 
 #include <algorithm>
 #include <optional>

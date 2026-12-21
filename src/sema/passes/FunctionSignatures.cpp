@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "language/BuiltinRoles.hpp"
 #include "language/LangItems.hpp"
 #include "model/Declarations.hpp"

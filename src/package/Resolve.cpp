@@ -8,7 +8,7 @@
 #include <system_error>
 #include <utility>
 
-#include "git_source.hpp"
+#include "GitSource.hpp"
 #include "package/Diagnostic.hpp"
 #include "package/Discovery.hpp"
 #include "package/Document.hpp"
@@ -22,7 +22,7 @@
 #include "platform/Files.hpp"
 #include "platform/InputLimits.hpp"
 #include "support/ToolName.hpp"
-#include "toml_include.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project
 {

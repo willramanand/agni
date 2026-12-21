@@ -1,4 +1,4 @@
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "daemon/CompileWorker.hpp"
 #include "daemon/ServerSpawn.hpp"
 #include "daemon/Transport.hpp"

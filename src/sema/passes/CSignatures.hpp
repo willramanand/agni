@@ -4,7 +4,7 @@
 
 #include "sema/passes/DeclarationRecovery.hpp"
 #include "source/Span.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

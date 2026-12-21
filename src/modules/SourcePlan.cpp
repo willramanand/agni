@@ -6,8 +6,8 @@
 #include "source/SourceFile.hpp"
 #include "platform/InputLimits.hpp"
 #include "support/Fingerprint.hpp"
-#include "target.hpp"
-#include "toml_include.hpp"
+#include "Target.hpp"
+#include "TomlInclude.hpp"
 
 #include <algorithm>
 #include <expected>

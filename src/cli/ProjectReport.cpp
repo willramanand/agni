@@ -10,12 +10,12 @@
 
 #include "cli/Relay.hpp"
 #include "config.hpp"
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "package/Features.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "support/ToolName.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Cli
 {

@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-#include "git_source.hpp"
+#include "GitSource.hpp"
 #include "package/Diagnostic.hpp"
 #include "package/Discovery.hpp"
 #include "package/Document.hpp"
@@ -27,8 +27,8 @@
 #include "package/Workspace.hpp"
 #include "platform/Files.hpp"
 #include "platform/InputLimits.hpp"
-#include "registry_source.hpp"
-#include "toml_include.hpp"
+#include "RegistrySource.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project
 {

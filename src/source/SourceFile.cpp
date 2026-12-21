@@ -10,7 +10,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "source/SourceLimits.hpp"
 #include "source/Span.hpp"
-#include "utf8.h"
+#include "Utf8.h"
 
 namespace Agni
 {

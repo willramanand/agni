@@ -11,7 +11,7 @@
 #include "package/ManifestSection.hpp"
 #include "package/PackageGraph.hpp"
 #include "support/GeneratedSourceTree.hpp"
-#include "toml_include.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project
 {

@@ -1,14 +1,14 @@
 # Project commands and the generated formatter are installed-tool concerns.
-add_library(crux_tool STATIC src/c_source.cpp src/upgrade.cpp src/format/FormatCommand.cpp)
+add_library(crux_tool STATIC src/CSource.cpp src/Upgrade.cpp src/format/FormatCommand.cpp)
 
 # Package resolution needs manifest adapters, with no formatter generation,
 # editor navigation or code generation in its build closure.
 add_library(agni_package STATIC
-  src/git_source.cpp
+  src/GitSource.cpp
   src/package/git/Process.cpp
   src/package/git/SemVer.cpp
   src/package/git/Validation.cpp
-  src/registry_source.cpp
+  src/RegistrySource.cpp
   src/package/registry/Auth.cpp
   src/package/registry/Fetch.cpp
   src/package/registry/GzipCodec.cpp
@@ -163,7 +163,7 @@ target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni)
 
 if(WIN32)
-  # Every executable that runs frontend code reserves main_thread_stack_size (src/stack.hpp,
+  # Every executable that runs frontend code reserves main_thread_stack_size (src/Stack.hpp,
   # 8 MiB; the Windows default is 1 MiB): the depth guards of a thread not started by
   # run_on_frontend_stack (test drivers, fuzz harnesses, the thread-start fallback) assume it.
   target_link_options(crux_frontend INTERFACE "LINKER:/STACK:8388608")

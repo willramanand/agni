@@ -14,7 +14,7 @@
 #include "model/Type.hpp"
 #include "partition/ReachWalk.hpp"
 #include "partition/Reachability.hpp"
-#include "typed_walk.hpp"
+#include "TypedWalk.hpp"
 
 namespace Agni
 {

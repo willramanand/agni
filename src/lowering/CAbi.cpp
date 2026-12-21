@@ -43,7 +43,7 @@
 #include "model/Function.hpp"
 #include "model/StorageLayout.hpp"
 #include "model/Type.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 #include <algorithm>
 #include <cassert>

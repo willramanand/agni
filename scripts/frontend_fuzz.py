@@ -3,7 +3,7 @@
   frontend_fuzz.py AGNI [--runs N] [--seed S] [--jobs N] [--scratch DIR]
                    [--max-bytes N] [--seeds DIR ...]
 
-The libFuzzer harnesses (tests/fuzz/fuzz_frontend.cpp) drive the parser in process; this driver
+The libFuzzer harnesses (tests/fuzz/FuzzFrontendTests.cpp) drive the parser in process; this driver
 covers the whole `agni check` pipeline (lex, parse, resolve, check, borrow) on mutated seed
 sources. Each input = a seed with 1..4 seeded mutations (span delete / duplicate, a token from
 the dictionary inserted, two lines swapped, a span spliced in from another seed), at most

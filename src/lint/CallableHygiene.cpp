@@ -1,6 +1,6 @@
 #include "lint/CallableHygiene.hpp"
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"

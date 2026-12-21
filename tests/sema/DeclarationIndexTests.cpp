@@ -7,7 +7,7 @@
 #include <string_view>
 #include <type_traits>
 
-#include "arch_intrinsics.hpp"
+#include "ArchIntrinsics.hpp"
 #include "language/BuiltinRoles.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"

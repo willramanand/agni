@@ -32,7 +32,7 @@
 #include "model/TypeName.hpp"
 #include "model/Unit.hpp"
 #include "source/InputProbe.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

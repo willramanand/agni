@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "borrow/Cfg.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"

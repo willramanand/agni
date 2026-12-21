@@ -28,18 +28,18 @@
 #include "cli/TestCommand.hpp"
 #include "cli/TestInputs.hpp"
 #include "config.hpp"
-#include "diagnostic_render.hpp"
-#include "lint_policy.hpp"
+#include "DiagnosticRender.hpp"
+#include "LintPolicy.hpp"
 #include "package/Discovery.hpp"
 #include "package/Error.hpp"
 #include "package/Features.hpp"
 #include "package/PackageGraph.hpp"
 #include "platform/Environment.hpp"
 #include "platform/ProcessTuning.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "support/GeneratedSourceTree.hpp"
 #include "support/ToolName.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Cli
 {

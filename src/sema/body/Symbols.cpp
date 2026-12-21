@@ -7,7 +7,7 @@
 
 #include "analysis/Resolution.hpp"
 #include "analysis/ResolutionIndex.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/Declarations.hpp"

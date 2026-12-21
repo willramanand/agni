@@ -15,7 +15,7 @@
 #include "model/Projection.hpp"
 #include "model/QualifiedMember.hpp"
 #include "model/Type.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

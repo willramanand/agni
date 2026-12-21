@@ -1,9 +1,9 @@
 #include "sema/async/AsyncInternal.hpp"
 
-#include "async_checks.hpp"
+#include "AsyncChecks.hpp"
 #include "base/OriginWork.hpp"
 #include "borrow/Check.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"

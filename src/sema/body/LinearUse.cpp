@@ -4,7 +4,7 @@
 #include <string_view>
 #include <utility>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/Ast.hpp"
 #include "model/Type.hpp"

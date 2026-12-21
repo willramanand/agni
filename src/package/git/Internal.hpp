@@ -1,6 +1,6 @@
 #pragma once
 
-#include "git_source.hpp"
+#include "GitSource.hpp"
 #include "package/Error.hpp"
 #include "platform/Subprocess.hpp"
 

@@ -12,9 +12,9 @@
 #include <vector>
 
 #include "config.hpp"
-#include "diagnostic_related.hpp"
-#include "diagnostic_render.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRelated.hpp"
+#include "DiagnosticRender.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "platform/Files.hpp"
 #include "support/json_escape/JsonEscape.hpp"

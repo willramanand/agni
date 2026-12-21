@@ -286,7 +286,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, "belong only"):
                 gate.check_cache_owners(graph, owners)
             targets.pop()
-            graph[targets[0]]["sources"].append("src/checker.cpp")
+            graph[targets[0]]["sources"].append("src/Checker.cpp")
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, "sources"):
                 gate.check_cache_owners(graph, owners)
             graph[targets[0]]["sources"].pop()
@@ -330,12 +330,12 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "must belong only"):
                 gate.check_snapshot_libraries(graph, owners)
             owners[path].pop()
-            graph[name]["sources"].append("src/checker.cpp")
+            graph[name]["sources"].append("src/Checker.cpp")
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "sources"):
                 gate.check_snapshot_libraries(graph, owners)
             graph[name]["sources"].pop()
         for name in (wire_test, table_test):
-            for key, value in (("libraries", "-lcrux_frontend"), ("sources", "src/checker.cpp")):
+            for key, value in (("libraries", "-lcrux_frontend"), ("sources", "src/Checker.cpp")):
                 graph[name][key].append(value)
                 with self.subTest(name=name, key=key), self.assertRaises(ValueError):
                     gate.check_snapshot_libraries(graph, owners)

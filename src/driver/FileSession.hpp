@@ -8,7 +8,7 @@
 #include "driver/FileExport.hpp"
 #include "driver/FileRequest.hpp"
 #include "model/SummaryStale.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

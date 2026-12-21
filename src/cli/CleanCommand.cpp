@@ -11,7 +11,7 @@
 
 #include "cli/CompilerInputs.hpp"
 #include "cli/ProjectReport.hpp"
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "package/Discovery.hpp"
 #include "package/Error.hpp"
 #include "platform/Environment.hpp"

@@ -10,7 +10,7 @@
 #include <system_error>
 #include <utility>
 
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "integrations/veyl/Cache.hpp"
 #include "lsp/Positions.hpp"
 #include "lsp/ProjectNavigation.hpp"

@@ -26,13 +26,13 @@
 #include "link/DevDeps.hpp"
 #include "link/LinkOptions.hpp"
 #include "link/VendorNotices.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "platform/FileStat.hpp"
 #include "platform/Files.hpp"
 #include "source/SourceFile.hpp"
-#include "stage_timer.hpp"
+#include "StageTimer.hpp"
 #include "support/Fingerprint.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

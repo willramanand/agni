@@ -31,7 +31,7 @@
 #include "sema/passes/Units.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "typed_walk.hpp"
+#include "TypedWalk.hpp"
 
 namespace Agni
 {

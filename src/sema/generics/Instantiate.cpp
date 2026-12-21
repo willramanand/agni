@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "capability_graph.hpp"
+#include "CapabilityGraph.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "language/LangItems.hpp"
 #include "model/Declarations.hpp"
@@ -33,7 +33,7 @@
 #include "sema/types/Resolve.hpp"
 #include "sema/types/VoidResult.hpp"
 #include "source/Span.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

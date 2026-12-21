@@ -17,7 +17,7 @@
 #include "base/Hash.hpp"
 #include "cache/snapshot/PackageStore.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "daemon/ModuleCache.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "driver/ModuleSession.hpp"
@@ -38,7 +38,7 @@
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"
 #include "syntax/Token.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

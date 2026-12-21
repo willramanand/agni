@@ -1,7 +1,7 @@
 #include "lint/DeclarationRules.hpp"
 
-#include "capability_graph.hpp"
-#include "diagnostic_rules.hpp"
+#include "CapabilityGraph.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "language/Capabilities.hpp"
 #include "language/LangItems.hpp"

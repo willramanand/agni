@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <string>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
 #include "model/Module.hpp"

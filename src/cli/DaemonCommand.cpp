@@ -11,8 +11,8 @@
 #include <vector>
 
 #include "cli/Relay.hpp"
-#include "compiler_identity.hpp"
-#include "daemon.hpp"
+#include "CompilerIdentity.hpp"
+#include "Daemon.hpp"
 #include "driver/IdentityRecord.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Subprocess.hpp"

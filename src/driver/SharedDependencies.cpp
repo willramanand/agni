@@ -22,10 +22,10 @@
 #include "link/DevIndex.hpp"
 #include "link/DevPartition.hpp"
 #include "link/StdBundle.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "partition/Partition.hpp"
-#include "stage_timer.hpp"
-#include "target.hpp"
+#include "StageTimer.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

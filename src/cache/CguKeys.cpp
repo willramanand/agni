@@ -29,7 +29,7 @@
 #include "model/Unit.hpp"
 #include "partition/CrossUnit.hpp"
 #include "partition/Partition.hpp"
-#include "work_counts.hpp"
+#include "WorkCounts.hpp"
 
 namespace Agni
 {

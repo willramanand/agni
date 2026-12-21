@@ -33,7 +33,7 @@
 #include "platform/CacheLocation.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

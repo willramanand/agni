@@ -3,7 +3,7 @@
   test_hash.py <crux-hash-tests> <source root> <work dir>
 
 1. third_party/blake3 matches its MANIFEST (sha256 per file, nothing unlisted, source tag line).
-2. crux-hash-tests vectors / stream / secret (see tests/hash.cpp).
+2. crux-hash-tests vectors / stream / secret (see tests/HashTests.cpp).
 3. A key location reached through a link is refused and the link target stays untouched:
    directory junction (Windows) / symlink, and a symlinked key file (when the OS allows it).
 4. Deep interface hash on the generated 10k project: `--edit layout` changes the edited module's

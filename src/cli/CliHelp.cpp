@@ -6,7 +6,7 @@
 #include <string_view>
 
 #include "config.hpp"
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 
 namespace Agni
 {

@@ -14,9 +14,9 @@
 #include <utility>
 #include <vector>
 
-#include "associated_projection.hpp"
+#include "AssociatedProjection.hpp"
 #include "borrow/Work.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/Ast.hpp"
 #include "model/Display.hpp"

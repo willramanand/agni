@@ -121,13 +121,13 @@ foreach(lib IN LISTS crux_vendor_net_libs)
     ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
 endforeach()
 # Vendored C step 6 slice 1 (D-C32): link inputs (closure, order, each once) + notices.
-add_executable(agni-link-demand-tests tests/probes/link_demands_test.cc src/driver/LinkDemands.cpp)
+add_executable(agni-link-demand-tests tests/probes/LinkDemandsTests.cpp src/driver/LinkDemands.cpp)
 target_link_libraries(agni-link-demand-tests PRIVATE crux_frontend)
 target_compile_options(agni-link-demand-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME link-demands COMMAND agni-link-demand-tests)
 set_tests_properties(link-demands PROPERTIES LABELS "fast;vendor" ENVIRONMENT "AGNI_INTERNAL_VENDOR_LINKS=")
 
-add_executable(crux-vendor-link-tests tests/vendor_link.cpp)
+add_executable(crux-vendor-link-tests tests/VendorLinkTests.cpp)
 target_link_libraries(crux-vendor-link-tests PRIVATE agni_link)
 target_compile_options(crux-vendor-link-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME vendor-link COMMAND crux-vendor-link-tests "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-link")
@@ -259,7 +259,7 @@ if(AGNI_LIBCLANG_LIBRARY)
 endif()
 # R6a.1 fix: the C ABI extension attributes of all six targets vs clang's IR (no linking, so
 # the targets this host cannot build are covered too).
-add_executable(crux-c-abi-probe tests/c_abi_probe.cpp)
+add_executable(crux-c-abi-probe tests/CAbiProbeTests.cpp)
 target_link_libraries(crux-c-abi-probe PRIVATE crux_frontend crux_codegen agni_lowering)
 target_compile_options(crux-c-abi-probe PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME c-abi-ir COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/interop_twins/test_c_scalars.py"

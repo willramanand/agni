@@ -10,7 +10,7 @@
 #include "model/Annotation.hpp"
 #include "model/Declarations.hpp"
 #include "model/StorageLayout.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Layout
 {

@@ -19,7 +19,7 @@
 #include "support/json_escape/JsonEscape.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

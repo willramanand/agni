@@ -1,7 +1,7 @@
 #pragma once
 
 #include "package/Error.hpp"
-#include "registry_source.hpp"
+#include "RegistrySource.hpp"
 
 #include <cstddef>
 #include <cstdint>

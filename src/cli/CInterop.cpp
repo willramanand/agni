@@ -35,7 +35,7 @@
 #include "syntax/Parser.hpp"
 #include "syntax/Selection.hpp"
 #include "syntax/Token.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Cli
 {

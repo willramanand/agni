@@ -16,7 +16,7 @@
 #include <unistd.h>
 #endif
 
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "package/Error.hpp"
 #include "package/registry/Common.hpp"
 #include "platform/Environment.hpp"

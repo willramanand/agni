@@ -10,7 +10,7 @@
 
 #include "borrow/Cfg.hpp"
 #include "borrow/Pinning.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Annotation.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"

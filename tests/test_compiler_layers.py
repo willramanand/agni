@@ -57,11 +57,11 @@ class LayersTest(unittest.TestCase):
 
     def test_no_exemptions_for_migrated_owners(self):
         rules = {"allowed": {"sema": "", "borrow": ""}}
-        owners = {"checker.cpp": "sema", "borrow/Check.hpp": "borrow"}
-        edges = defaultdict(set, {"checker.cpp": {"borrow/Check.hpp"}})
+        owners = {"Checker.cpp": "sema", "borrow/Check.hpp": "borrow"}
+        edges = defaultdict(set, {"Checker.cpp": {"borrow/Check.hpp"}})
         with self.assertRaisesRegex(ValueError, "may not include"):
             layers.enforce(owners, edges, layers.layer_rules(rules))
-        for obsolete in ({}, {"checker.cpp": {"borrow/Check.hpp": "temporary"}}):
+        for obsolete in ({}, {"Checker.cpp": {"borrow/Check.hpp": "temporary"}}):
             with self.assertRaisesRegex(ValueError, "no per-file exemptions"):
                 layers.layer_rules(dict(rules, debt=obsolete))
 

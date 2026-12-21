@@ -38,10 +38,10 @@
 #include "model/Interface.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "partition/Partition.hpp"
 #include "partition/Reachability.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "source/SourceFile.hpp"
 
 namespace Agni

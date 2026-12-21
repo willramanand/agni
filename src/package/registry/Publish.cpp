@@ -1,11 +1,11 @@
 #include "package/registry/Common.hpp"
 #include "package/registry/HttpClient.hpp"
-#include "registry_source.hpp"
+#include "RegistrySource.hpp"
 
 #include "package/Discovery.hpp"
 #include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
-#include "toml_include.hpp"
+#include "TomlInclude.hpp"
 
 #include <cstddef>
 #include <cstdint>

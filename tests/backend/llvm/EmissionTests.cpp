@@ -10,7 +10,7 @@
 #include "backend/llvm/Ownership.hpp"
 #include "base/Hash.hpp"
 #include "platform/Environment.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace
 {

@@ -71,7 +71,7 @@ ARCHES = {
     "aarch64": {"header": "arm_neon.h", "triple": "aarch64-unknown-linux-gnu",
                 "names": r"v\w+", "vectors": NEON_VECTORS, "scalars": NEON_SCALARS, "flags": [],
                 "out": "arch_intrinsics_aarch64.inc",
-                # src/target.cpp runtime_feature_bit aarch64_detected
+                # src/Target.cpp runtime_feature_bit aarch64_detected
                 "features": {"fp-armv8", "neon", "crc", "aes", "sha2", "lse", "rdm", "dotprod",
                              "fullfp16", "rcpc"}},
 }

@@ -18,7 +18,7 @@
 #include "model/Ast.hpp"
 #include "model/Module.hpp"
 #include "source/SourceFile.hpp"
-#include "stack.hpp"
+#include "Stack.hpp"
 #include "syntax/Layout.hpp"
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"

@@ -1,7 +1,7 @@
 """Checks that each Windows executable given reserves at least an 8 MiB main-thread stack.
 
 Executables that run frontend code without run_on_frontend_stack (test drivers, fuzz harnesses,
-the thread-start fallback) rely on main_thread_stack_size (src/stack.hpp); the Windows linker
+the thread-start fallback) rely on main_thread_stack_size (src/Stack.hpp); the Windows linker
 default is 1 MiB. Usage: check_stack_reserve.py EXE...
 """
 

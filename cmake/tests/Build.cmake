@@ -1,4 +1,4 @@
-add_executable(crux-runtime-embed-tests tests/runtime_embed.cpp)
+add_executable(crux-runtime-embed-tests tests/RuntimeEmbedTests.cpp)
 target_link_libraries(crux-runtime-embed-tests PRIVATE crux_runtime crux_frontend)
 target_compile_options(crux-runtime-embed-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
 add_test(NAME runtime-embed COMMAND crux-runtime-embed-tests)

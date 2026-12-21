@@ -25,7 +25,7 @@
 #include "link/VendorNotices.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "platform/Files.hpp"
 #include "platform/VendorCatalog.hpp"
 #include "source/SourceFile.hpp"

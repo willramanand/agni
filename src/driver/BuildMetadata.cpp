@@ -25,15 +25,15 @@
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "partition/Partition.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "source/SourceFile.hpp"
 #include "support/Fingerprint.hpp"
-#include "target.hpp"
-#include "verify_incremental.hpp"
+#include "Target.hpp"
+#include "VerifyIncremental.hpp"
 
 namespace Agni
 {

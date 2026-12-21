@@ -7,7 +7,7 @@
 
 #include "model/Module.hpp"
 #include "model/Program.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

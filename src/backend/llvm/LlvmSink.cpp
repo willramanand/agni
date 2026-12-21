@@ -11,7 +11,7 @@
 #include "backend/llvm/LlvmApi.hpp"
 #include "backend/llvm/SinkSupport.hpp"
 #include "ir/Builder.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 #include "target/ObjectFormat.hpp"
 
 namespace Agni

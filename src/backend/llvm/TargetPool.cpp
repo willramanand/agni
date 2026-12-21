@@ -12,7 +12,7 @@
 #include "backend/llvm/Emit.hpp"
 #include "backend/llvm/LlvmApi.hpp"
 #include "backend/llvm/Optimization.hpp"
-#include "native_tools.hpp"
+#include "NativeTools.hpp"
 
 namespace Agni
 {

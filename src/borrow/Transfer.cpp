@@ -16,7 +16,7 @@
 #include "borrow/Places.hpp"
 #include "borrow/Sparse.hpp"
 #include "borrow/Work.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "language/LangItems.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"

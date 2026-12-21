@@ -23,7 +23,7 @@
 #include "package/PackageGraph.hpp"
 #include "platform/Files.hpp"
 #include "support/ToolName.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Cli
 {

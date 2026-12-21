@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "const_eval.hpp"
+#include "ConstEval.hpp"
 #include "ir/DataLayout.hpp"
 #include "model/Annotation.hpp"
 #include "model/Arena.hpp"

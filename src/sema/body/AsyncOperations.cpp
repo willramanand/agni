@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "capability_graph.hpp"
+#include "CapabilityGraph.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "language/LangItems.hpp"
 #include "model/Declarations.hpp"

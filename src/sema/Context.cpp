@@ -3,7 +3,7 @@
 #include <mutex>
 #include <string>
 
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "model/Program.hpp"
 #include "source/SourceFile.hpp"
 

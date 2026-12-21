@@ -865,7 +865,7 @@ class MigrateFixitTests(unittest.TestCase):
         self.assertEqual(main_cx.read_bytes(), main_bytes)
 
     def test_migration_catalog_anchors_match_docs(self):
-        rules_text = (ROOT / "src/diagnostic_rules.hpp").read_text(encoding="utf-8")
+        rules_text = (ROOT / "src/DiagnosticRules.hpp").read_text(encoding="utf-8")
         cat_match = re.search(
             r"migration_catalog\{\{(.*?)\}\};", rules_text, re.DOTALL
         )

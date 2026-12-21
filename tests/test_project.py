@@ -5089,7 +5089,7 @@ fn main(): i32 {
             self.assertEqual(data['diagnostics'][0]['code'],'PKG0001')
 
     def test_noop_build_runs_in_driver(self):
-        """P1c 15 (D70): the project driver runs the compiler no-op check (src/noop.hpp) in process. A hit spawns no
+        """P1c 15 (D70): the project driver runs the compiler no-op check (src/Noop.hpp) in process. A hit spawns no
         compiler (phase `input_manifest`, no `compiler_build_and_link`), never maps LLVM, writes
         the timings and report a compiler hit writes, and `run` / `test` execute the program. Parity:
         in every no-op case its decision equals compiler's for the same state

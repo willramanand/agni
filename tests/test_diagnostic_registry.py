@@ -93,7 +93,7 @@ class Registry(unittest.TestCase):
             root = Path(raw)
             nested = root / "sema/passes"
             nested.mkdir(parents=True)
-            (root / "checker.cpp").write_text(
+            (root / "Checker.cpp").write_text(
                 'if (x == diagnostic_rules::rule.code) {}\n'
                 'const char* s = "diagnostic_rules::rule";\n'
                 '/* diagnostic_rules::rule */\n', encoding="utf-8")
@@ -183,7 +183,7 @@ class Registry(unittest.TestCase):
         # Keep every matching implementation on the typed path throughout a move.
         implementations = {".cpp", ".cc"}
         borrowing = rule_files(root, ("borrowing", "check_borrows", "borrow_pass", "BorrowPass"), implementations)
-        checker = rule_files(root, ("checker", "check_program", "CheckProgram"), implementations)
+        checker = rule_files(root, ("Checker", "check_program", "CheckProgram"), implementations)
         parser = rule_files(root, ("parser", "Parser"), implementations)
         parser.extend(root / name for name in parser_sources(root))
         # A split pass can emit diagnostics without going through the driver.
@@ -200,7 +200,7 @@ class Registry(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
             for name in ("borrow/check_borrows.cc", "borrow/Results.hpp", "syntax/Parser.cpp",
-                         "checker.cpp", "sema/check_program.cc", "other/checker.cc",
+                         "Checker.cpp", "sema/check_program.cc", "other/checker.cc",
                          "sema/passes/Signatures.cpp", "syntax/Declarations.cpp", "borrow/impl/loan.h"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)

@@ -339,7 +339,7 @@ def registered_sources(sources, commands, report, root=ROOT):
     # This helper is compiled by test_vendor_aws_lc_upstream.py with its own
     # defines. Its guarded defaults deliberately support clang-tidy's fallback.
     standalone = missing & {root / "tests/vendor/aws_lc_test_data.cc"}
-    platform = missing & {root / "src/windows_sdk.cpp"} if os.name != "nt" else set()
+    platform = missing & {root / "src/WindowsSdk.cpp"} if os.name != "nt" else set()
     missing -= standalone | platform
     report["compile_commands"] = {path.relative_to(root).as_posix(): count
                                   for path, count in sorted(entries.items())}

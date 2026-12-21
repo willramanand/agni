@@ -1,6 +1,6 @@
 #pragma once
 
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 
 namespace Agni::Lsp
 {

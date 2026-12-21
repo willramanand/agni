@@ -1,6 +1,6 @@
 #include "daemon/ServerSpawn.hpp"
 
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "daemon/Transport.hpp"
 
 #include <algorithm>

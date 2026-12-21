@@ -17,14 +17,14 @@
 #include "modules/Discovery.hpp"
 #include "modules/Load.hpp"
 #include "modules/LoadObserver.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "source/BodySkips.hpp"
 #include "source/ModuleLookup.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "stage_timer.hpp"
+#include "StageTimer.hpp"
 #include "support/StageTimer.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
 #include "source/SourceFile.hpp"

@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "analysis/ResolutionIndex.hpp"
-#include "import_insertion.hpp"
+#include "ImportInsertion.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/Protocol.hpp"
 #include "lsp/Transport.hpp"

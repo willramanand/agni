@@ -25,14 +25,14 @@
 #include "model/Unit.hpp"
 #include "modules/Load.hpp"
 #include "modules/SourceProvider.hpp"
-#include "owned_string.hpp"
+#include "OwnedString.hpp"
 #include "platform/Files.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "source/PackageSpelling.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
-#include "target.hpp"
-#include "toml_include.hpp"
+#include "Target.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Veyl
 {

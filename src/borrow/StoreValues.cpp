@@ -7,7 +7,7 @@
 #include "borrow/options/BorrowOptions.hpp"
 #include "borrow/Places.hpp"
 #include "borrow/Work.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Type.hpp"
 #include "source/Span.hpp"
 

@@ -12,7 +12,7 @@
 #include "package/Features.hpp"
 #include "package/LinkInputs.hpp"
 #include "package/PackageGraph.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

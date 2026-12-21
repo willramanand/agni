@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_index.hpp"
-#include "diagnostic_related.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticIndex.hpp"
+#include "DiagnosticRelated.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/internal/ProjectContext.hpp"

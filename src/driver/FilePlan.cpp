@@ -13,13 +13,13 @@
 #include "driver/FileRequest.hpp"
 #include "lowering/api/Options.hpp"
 #include "modules/SourcePlan.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "platform/Files.hpp"
 #include "platform/InputLimits.hpp"
-#include "runtime_embed.hpp"
+#include "RuntimeEmbed.hpp"
 #include "source/SourceFile.hpp"
 #include "support/Fingerprint.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

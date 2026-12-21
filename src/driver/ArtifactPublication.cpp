@@ -19,7 +19,7 @@
 #include "cache/Manifest.hpp"
 #include "cache/StdlibCache.hpp"
 #include "cache/StdlibEligibility.hpp"
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "driver/CacheState.hpp"
 #include "driver/CguArtifacts.hpp"
 #include "driver/SnapshotPlan.hpp"

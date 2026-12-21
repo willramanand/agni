@@ -4,7 +4,7 @@
 #include "analysis/ResolutionIndex.hpp"
 #include "language/LangItems.hpp"
 #include "lsp/Docs.hpp"
-#include "memory_ops.hpp"
+#include "MemoryOps.hpp"
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
 #include "model/Function.hpp"

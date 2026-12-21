@@ -13,7 +13,7 @@
 
 #include "base/Cancellation.hpp"
 #include "borrow/Undo.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "source/SourceFile.hpp"

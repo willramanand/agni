@@ -5,7 +5,7 @@
 #include <optional>
 #include <system_error>
 
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/FileExport.hpp"
 #include "driver/FileRequest.hpp"
@@ -13,9 +13,9 @@
 #include "driver/Information.hpp"
 #include "platform/Environment.hpp"
 #include "platform/ProcessTuning.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "source/SourceFile.hpp"
-#include "stage_timer.hpp"
+#include "StageTimer.hpp"
 #include "support/StageTimer.hpp"
 
 namespace Agni

@@ -2,7 +2,7 @@
 
 // Documents and analysis.
 #include "analysis/ResolutionIndex.hpp"
-#include "analysis_session.hpp"
+#include "AnalysisSession.hpp"
 #include "borrow/Facts.hpp"
 #include "lsp/IntervalIndex.hpp"
 #include "lsp/Positions.hpp"

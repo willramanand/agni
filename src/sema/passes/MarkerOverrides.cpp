@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "capability_graph.hpp"
+#include "CapabilityGraph.hpp"
 #include "language/Capabilities.hpp"
 #include "model/Declarations.hpp"
 #include "model/Module.hpp"

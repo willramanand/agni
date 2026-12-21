@@ -39,17 +39,17 @@
 #include "lowering/api/Options.hpp"
 #include "model/Function.hpp"
 #include "model/SummaryStale.hpp"
-#include "native_tools.hpp"
-#include "noop.hpp"
+#include "NativeTools.hpp"
+#include "Noop.hpp"
 #include "partition/Partition.hpp"
 #include "platform/Crash.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "source/SourceFile.hpp"
-#include "stage_timer.hpp"
+#include "StageTimer.hpp"
 #include "support/count/ParseCount.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

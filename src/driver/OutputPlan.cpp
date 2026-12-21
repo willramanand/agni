@@ -21,7 +21,7 @@
 #include "model/Unit.hpp"
 #include "platform/Files.hpp"
 #include "source/SourceFile.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

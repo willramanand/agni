@@ -1,6 +1,6 @@
 #include "lint/StatementChecks.hpp"
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "lint/IntegerBounds.hpp"
 #include "lint/LocalUses.hpp"

@@ -4,7 +4,7 @@
 #include <memory>
 #include <utility>
 
-#include "capability_graph.hpp"
+#include "CapabilityGraph.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "language/Capabilities.hpp"
 #include "language/LangItems.hpp"

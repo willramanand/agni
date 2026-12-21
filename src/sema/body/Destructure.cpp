@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "analysis/Resolution.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"

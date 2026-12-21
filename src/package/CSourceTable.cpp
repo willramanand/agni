@@ -8,13 +8,13 @@
 #include <string>
 #include <utility>
 
-#include "git_source.hpp"
+#include "GitSource.hpp"
 #include "package/CImportTable.hpp"
 #include "package/CInputs.hpp"
 #include "package/Diagnostic.hpp"
 #include "package/PanicPolicy.hpp"
-#include "target.hpp"
-#include "toml_include.hpp"
+#include "Target.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project::Internal
 {

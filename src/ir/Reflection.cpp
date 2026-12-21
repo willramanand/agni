@@ -20,7 +20,7 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/TypeName.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

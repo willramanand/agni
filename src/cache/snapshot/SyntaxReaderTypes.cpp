@@ -15,7 +15,7 @@
 #include "model/GenericParam.hpp"
 #include "model/Traits.hpp"
 #include "model/Type.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::SyntaxCodecInternal
 {

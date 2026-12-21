@@ -8,13 +8,13 @@
 #include <utility>
 #include <vector>
 
-#include "git_source.hpp"
+#include "GitSource.hpp"
 #include "package/Error.hpp"
 #include "package/GraphChecks.hpp"
 #include "package/LockFormat.hpp"
 #include "package/Paths.hpp"
-#include "registry_source.hpp"
-#include "toml_include.hpp"
+#include "RegistrySource.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project::Internal
 {

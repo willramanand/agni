@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "associated_projection.hpp"
+#include "AssociatedProjection.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "ir/DataLayout.hpp"

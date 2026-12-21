@@ -23,11 +23,11 @@
 #include "driver/PartitionStrategy.hpp"
 #include "driver/SnapshotPlan.hpp"
 #include "model/BodySummaries.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
-#include "progress.hpp"
-#include "target.hpp"
+#include "Progress.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

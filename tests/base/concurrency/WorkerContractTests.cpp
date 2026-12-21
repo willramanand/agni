@@ -8,7 +8,7 @@
 #include "base/concurrency/WorkerPool.hpp"
 #include "platform/Crash.hpp"
 #include "platform/FaultLine.hpp"
-#include "stack.hpp"
+#include "Stack.hpp"
 
 namespace
 {

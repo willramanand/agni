@@ -10,19 +10,19 @@
 #include <utility>
 
 #include "base/concurrency/WorkerLimits.hpp"
-#include "diagnostic_render.hpp"
+#include "DiagnosticRender.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/FileExport.hpp"
 #include "lowering/api/Options.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "platform/ProcessTuning.hpp"
-#include "progress.hpp"
+#include "Progress.hpp"
 #include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
 #include "support/count/ParseCount.hpp"
 #include "support/ToolName.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

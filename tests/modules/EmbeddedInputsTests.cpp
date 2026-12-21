@@ -18,7 +18,7 @@
 #include "source/SourceFile.hpp"
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace
 {

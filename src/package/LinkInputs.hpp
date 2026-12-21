@@ -9,7 +9,7 @@
 
 #include "package/Error.hpp"
 #include "package/PackageGraph.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Project
 {

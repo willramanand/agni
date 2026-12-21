@@ -1,4 +1,4 @@
-"""Pins src/target.cpp to clang and IrTypes' layout to LLVM's, for every target.
+"""Pins src/Target.cpp to clang and IrTypes' layout to LLVM's, for every target.
 
 Usage: test_layout.py LAYOUT_PROBE CLANG WORK_DIR
 

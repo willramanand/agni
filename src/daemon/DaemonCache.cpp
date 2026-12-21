@@ -26,7 +26,7 @@
 #include "cache/snapshot/SyntaxCodec.hpp"
 #include "cache/StatIndex.hpp"
 #include "cache/SurfaceDependencies.hpp"
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "daemon/FileClock.hpp"
 #include "daemon/Lru.hpp"
 #include "daemon/MetadataCache.hpp"

@@ -1,6 +1,6 @@
 #include "sema/body/BorrowedResults.hpp"
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "language/BuiltinRoles.hpp"
 #include "language/LangItems.hpp"

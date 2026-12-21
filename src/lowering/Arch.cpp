@@ -4,11 +4,11 @@
 // is clang's own shape: a caller with the features inlines it (LLVM rule), one without them
 // keeps a real call (correct under `unsafe` / a has_feature guard). Vectors over 16 bytes cross
 // by pointer (pointee + sret) so a caller without AVX never passes YMM / ZMM registers.
-#include "arch_intrinsics.hpp"
+#include "ArchIntrinsics.hpp"
 #include "lowering/Backend.hpp"
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 #include <charconv>
 #include <optional>

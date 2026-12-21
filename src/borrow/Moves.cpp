@@ -13,7 +13,7 @@
 #include "borrow/LoanSet.hpp"
 #include "borrow/Places.hpp"
 #include "borrow/Work.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"

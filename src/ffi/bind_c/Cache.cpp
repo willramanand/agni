@@ -13,7 +13,7 @@
 #include "ffi/bind_c/ClangFallback.hpp"
 #include "ffi/bind_c/Libclang.hpp"
 #include "ffi/CInteropConfig.hpp"
-#include "native_tools.hpp"
+#include "NativeTools.hpp"
 #include "platform/Files.hpp"
 
 namespace Agni::BindC

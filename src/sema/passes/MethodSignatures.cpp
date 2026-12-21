@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include "capability_graph.hpp"
+#include "CapabilityGraph.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/GenericParam.hpp"

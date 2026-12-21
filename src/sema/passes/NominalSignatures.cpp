@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_render.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRender.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "ir/RecordLayout.hpp"
 #include "model/BorrowTraits.hpp"

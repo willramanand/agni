@@ -22,11 +22,11 @@
 #include "driver/LlvmSession.hpp"
 #include "lowering/api/Emit.hpp"
 #include "model/SummaryStale.hpp"
-#include "noop.hpp"
+#include "Noop.hpp"
 #include "platform/Crash.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

@@ -32,7 +32,7 @@
 #include "partition/Reachability.hpp"
 #include "platform/Environment.hpp"
 #include "source/SourceFile.hpp"
-#include "work_counts.hpp"
+#include "WorkCounts.hpp"
 
 namespace Agni
 {

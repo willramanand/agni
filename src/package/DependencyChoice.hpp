@@ -6,7 +6,7 @@
 #include <string>
 
 #include "package/Error.hpp"
-#include "registry_source.hpp"
+#include "RegistrySource.hpp"
 
 namespace Agni::Project::Internal
 {

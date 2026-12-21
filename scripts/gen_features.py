@@ -58,7 +58,7 @@ def validate(data):
     codes = set(re.findall(r"^DIAGNOSTIC\((E\d{4}),", registry, re.M))
     reserved = set(re.findall(r'^DIAGNOSTIC\((E\d{4}), "reserved for ', registry, re.M))
     require(reserved == set(meta["reserved_diagnostics"]), "reserved diagnostic list differs from registry")
-    targets = set(re.findall(r'TargetDescription\{\s*"([^"]+)"', (ROOT / "src/target.cpp").read_text(encoding="utf-8")))
+    targets = set(re.findall(r'TargetDescription\{\s*"([^"]+)"', (ROOT / "src/Target.cpp").read_text(encoding="utf-8")))
     require("compiler" not in data and "project" not in data, "use one [cli] table")
     wire = data.get("cli", {})
     require(isinstance(wire, dict) and set(wire) == {

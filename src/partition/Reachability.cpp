@@ -27,7 +27,7 @@
 #include "partition/ReachWalk.hpp"
 #include "platform/Environment.hpp"
 #include "source/Span.hpp"
-#include "typed_walk.hpp"
+#include "TypedWalk.hpp"
 
 namespace Agni
 {

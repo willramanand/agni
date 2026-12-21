@@ -10,7 +10,7 @@
 #include "backend/llvm/LlvmApi.hpp"
 #include "backend/llvm/LlvmSink.hpp"
 #include "backend/llvm/Ownership.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace
 {

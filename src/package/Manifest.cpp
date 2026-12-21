@@ -14,8 +14,8 @@
 #include <utility>
 #include <vector>
 
-#include "git_source.hpp"
-#include "noop.hpp"
+#include "GitSource.hpp"
+#include "Noop.hpp"
 #include "package/CImportTable.hpp"
 #include "package/CInputs.hpp"
 #include "package/CInteropTable.hpp"
@@ -31,10 +31,10 @@
 #include "package/PanicPolicy.hpp"
 #include "package/Paths.hpp"
 #include "package/Workspace.hpp"
-#include "registry_source.hpp"
+#include "RegistrySource.hpp"
 #include "support/Fingerprint.hpp"
-#include "target.hpp"
-#include "toml_include.hpp"
+#include "Target.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project
 {

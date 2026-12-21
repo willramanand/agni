@@ -16,7 +16,7 @@
 #include "sema/effects/Replay.hpp"
 #include "sema/generics/Parameters.hpp"
 #include "sema/types/Construction.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni
 {

@@ -21,15 +21,15 @@
 #include "analysis/Recheck.hpp"
 #include "analysis/Resolution.hpp"
 #include "analysis/ResolutionIndex.hpp"
-#include "analysis_session.hpp"
-#include "async_checks.hpp"
+#include "AnalysisSession.hpp"
+#include "AsyncChecks.hpp"
 #include "base/Cancellation.hpp"
 #include "borrow/Check.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "doc/Check.hpp"
 #include "lint/Lint.hpp"
-#include "lint_policy.hpp"
+#include "LintPolicy.hpp"
 #include "lsp/Documents.hpp"
 #include "lsp/internal/ProjectContext.hpp"
 #include "lsp/Positions.hpp"
@@ -46,7 +46,7 @@
 #include "syntax/Parser.hpp"
 #include "syntax/Selection.hpp"
 #include "syntax/Token.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Lsp
 {

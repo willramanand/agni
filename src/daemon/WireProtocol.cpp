@@ -1,6 +1,6 @@
 #include "daemon/WireProtocol.hpp"
 
-#include "compiler_identity.hpp"
+#include "CompilerIdentity.hpp"
 
 #include <array>
 #include <cstring>

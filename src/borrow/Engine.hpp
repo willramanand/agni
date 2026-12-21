@@ -26,7 +26,7 @@
 #include "borrow/StaticDefs.hpp"
 #include "borrow/Tables.hpp"
 #include "borrow/Work.hpp"
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"

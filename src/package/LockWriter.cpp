@@ -13,7 +13,7 @@
 #include "package/LockFormat.hpp"
 #include "package/PackageGraph.hpp"
 #include "package/Paths.hpp"
-#include "toml_include.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project::Internal
 {

@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Annotation.hpp"
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
@@ -21,7 +21,7 @@
 #include "syntax/Layout.hpp"
 #include "syntax/ParserInternal.hpp"
 #include "syntax/Token.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::SyntaxInternal
 {

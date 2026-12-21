@@ -40,7 +40,7 @@
 #include "source/Span.hpp"
 #include "syntax/Parser.hpp"
 #include "syntax/Selection.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::ModulesInternal
 {

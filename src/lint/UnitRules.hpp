@@ -1,7 +1,7 @@
 #pragma once
 
-#include "diagnostic_rules.hpp"
-#include "lint_policy.hpp"
+#include "DiagnosticRules.hpp"
+#include "LintPolicy.hpp"
 #include "source/Span.hpp"
 
 #include <cstddef>

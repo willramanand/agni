@@ -11,7 +11,7 @@ test-only vendor fixture (AGNI_INTERNAL_VENDOR_LINKS / _ROOT) until `crux.toml` 
 SysV caller shows as a wrong result. The IR check compares each definition's / declaration's
 extension attributes with `clang -S -emit-llvm` of the same C prototypes (host triple; the Linux
 triple runs the same script under G4). `--ir-only` (ctest c-abi-ir) repeats that comparison for all
-six targets of the table from tests/c_abi_probe.cpp's IR, without linking or running.
+six targets of the table from tests/CAbiProbeTests.cpp's IR, without linking or running.
 """
 import os
 import re

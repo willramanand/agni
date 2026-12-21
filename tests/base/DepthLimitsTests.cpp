@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "stack.hpp"
+#include "Stack.hpp"
 
 // Exercise the calling thread's own budget, including a lowered POSIX limit.
 void CheckDepthLimits()

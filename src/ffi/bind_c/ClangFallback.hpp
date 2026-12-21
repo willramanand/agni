@@ -22,13 +22,13 @@
 #include "ffi/bind_c/Manifest.hpp"
 #include "ffi/CInteropConfig.hpp"
 #include "model/Type.hpp"
-#include "native_tools.hpp"
+#include "NativeTools.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
 #include "support/ToolName.hpp"
 #include "syntax/Identifier.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::BindC
 {

@@ -20,7 +20,7 @@
 #include "syntax/Literals.hpp"
 #include "syntax/ParserInternal.hpp"
 #include "syntax/Token.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::SyntaxInternal
 {

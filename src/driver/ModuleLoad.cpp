@@ -22,10 +22,10 @@
 #include "model/Declarations.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
-#include "noop.hpp"
-#include "progress.hpp"
+#include "Noop.hpp"
+#include "Progress.hpp"
 #include "source/SourceFile.hpp"
-#include "stage_timer.hpp"
+#include "StageTimer.hpp"
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"
 

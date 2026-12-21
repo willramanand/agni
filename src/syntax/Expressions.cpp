@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "diagnostic_rules.hpp"
+#include "DiagnosticRules.hpp"
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"

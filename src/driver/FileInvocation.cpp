@@ -8,7 +8,7 @@
 #include <string_view>
 #include <utility>
 
-#include "daemon.hpp"
+#include "Daemon.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/DaemonRequest.hpp"
 #include "driver/FileAttempt.hpp"
@@ -17,9 +17,9 @@
 #include "driver/SummaryRetry.hpp"
 #include "platform/Environment.hpp"
 #include "platform/ProcessTuning.hpp"
-#include "stack.hpp"
+#include "Stack.hpp"
 #include "support/ToolName.hpp"
-#include "verify_incremental.hpp"
+#include "VerifyIncremental.hpp"
 
 namespace Agni
 {

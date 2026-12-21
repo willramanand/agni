@@ -7166,7 +7166,7 @@ fn main() {}
         self.assertEqual([(d["code"], d["message"]) for d in found],
                          [("E0705", "doc link 'gone' names nothing in module scope")], found)
         # D335: `](#get)` beside an item `get` and a heading `## get` is a doc-only rule (the link
-        # lands on the item anchor; tests/doc_markdown.cpp "anchors"), no doc-check warning.
+        # lands on the item anchor; tests/DocMarkdownTests.cpp "anchors"), no doc-check warning.
         anchored = self.fixture("module m;\n/// G.\npub fn get() {}\n/// F.\n///\n/// ## get\n///\n"
                                 "/// See [it](#get).\npub fn f() {}\nfn main() {}")
         self.assertEqual(self.doc_check(anchored), [])
@@ -20676,7 +20676,7 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 self.native(text, exit_code=88, mode=mode)
-        # Lowered instance types are the literals tests/layout_probe.cpp pins to clang.
+        # Lowered instance types are the literals tests/LayoutProbeTests.cpp pins to clang.
         source = self.fixture(text)
         executable = source.parent / "ir.exe"
         ir = self.invoke("build", source, "-o", executable, "--emit-llvm", "--format", "json")
@@ -42828,7 +42828,7 @@ fn main(): i32 {
 
     def test_std_string_lossy_differential(self):
         # R5.5b: seeded random differential of String.from_utf8_lossy vs the C++ reference
-        # (src/utf8.h crux_utf8_decode + crux_utf8_maximal_subpart, run by `crux-utf8-tests
+        # (src/Utf8.h crux_utf8_decode + crux_utf8_maximal_subpart, run by `crux-utf8-tests
         # --lossy-hash N`). Both sides share one xorshift64 input stream and fold every output
         # byte + length into one hash; the program returns 42 when its hash matches.
         # CRUX_LOSSY_INPUTS sets N (10^6 in the full tier; the fast smoke tier runs fewer).
@@ -44751,10 +44751,10 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         self.accept('\n'.join(lines) + '\n')
 
     def test_cpu_feature_bit_order(self):
-        # H7.5 review nit: the bit has_feature loads = the index in src/target.cpp
+        # H7.5 review nit: the bit has_feature loads = the index in src/Target.cpp
         # runtime_feature_bit, which runtime/cpu.c fills by crux_cpu_feature_names + its enum:
         # all three lists must agree per arch, or a guard tests the wrong cpuid bit.
-        target = (ROOT / 'src' / 'target.cpp').read_text()
+        target = (ROOT / 'src' / 'Target.cpp').read_text()
         cpu = (ROOT / 'runtime' / 'cpu.c').read_text()
 
         def strings(text):
@@ -44772,10 +44772,10 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
 
     def test_cpu_feature_closure_vs_clang(self):
         # H7 phase-end review (soundness): a guard `arch::has_feature(f)` turns on f's
-        # src/target.cpp feature_rows closure for LLVM, so that closure must hold every
+        # src/Target.cpp feature_rows closure for LLVM, so that closure must hold every
         # feature clang enables for -m<f> (else LLVM emits e.g. AVX2 under a vaes guard), and
         # runtime/cpu.c crux_cpu_requires must clear f when any of it is gone (env override).
-        target = (ROOT / 'src' / 'target.cpp').read_text()
+        target = (ROOT / 'src' / 'Target.cpp').read_text()
         cpu = (ROOT / 'runtime' / 'cpu.c').read_text()
         body = re.search(r'constexpr FeatureRow feature_rows\[\] = \{(.*?)\n\};', target, re.S)
         rows = {}

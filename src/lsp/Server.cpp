@@ -35,7 +35,7 @@
 #include "source/PackageSpelling.hpp"
 #include "source/SourceLimits.hpp"
 #include "support/ToolName.hpp"
-#include "target.hpp"
+#include "Target.hpp"
 
 namespace Agni::Lsp
 {

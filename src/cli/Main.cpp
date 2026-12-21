@@ -12,14 +12,14 @@
 #include "cli/ProjectRequest.hpp"
 #include "cli/SymbolizeCommand.hpp"
 #include "cli/TerminalMenu.hpp"
-#include "diagnostic_index.hpp"
+#include "DiagnosticIndex.hpp"
 #include "driver/FileInvocation.hpp"
 #include "ffi/bind_c/BindC.hpp"
 #include "format/Formatter.hpp"
 #include "integrations/veyl/ModelExport.hpp"
 #include "lsp/LanguageServer.hpp"
 #include "platform/ProcessTuning.hpp"
-#include "stack.hpp"
+#include "Stack.hpp"
 #include "support/ToolName.hpp"
 
 auto main(int argc, char** argv) -> int

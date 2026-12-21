@@ -28,8 +28,8 @@
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
-#include "target.hpp"
-#include "toml_include.hpp"
+#include "Target.hpp"
+#include "TomlInclude.hpp"
 
 namespace Agni::Project
 {

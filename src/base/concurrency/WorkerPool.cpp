@@ -14,7 +14,7 @@
 #include "base/concurrency/Jobserver.hpp"
 #include "base/concurrency/WorkerLimits.hpp"
 #include "platform/Crash.hpp"
-#include "stack.hpp"
+#include "Stack.hpp"
 
 namespace Agni
 {

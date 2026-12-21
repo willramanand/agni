@@ -12,7 +12,7 @@
 
 #include "config.hpp"
 #include "link/FlagMatch.hpp"
-#include "native_tools.hpp"
+#include "NativeTools.hpp"
 #include "platform/Environment.hpp"
 
 namespace Agni

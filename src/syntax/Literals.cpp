@@ -14,7 +14,7 @@
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 #include "syntax/Token.hpp"
-#include "utf8.h"
+#include "Utf8.h"
 
 namespace Agni
 {

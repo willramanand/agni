@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "const_eval.hpp"
+#include "ConstEval.hpp"
 #include "ir/Builder.hpp"
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
