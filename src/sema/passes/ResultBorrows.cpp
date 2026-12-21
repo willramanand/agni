@@ -16,6 +16,7 @@
 #include "model/StorePlan.hpp"
 #include "model/Type.hpp"
 #include "sema/body/BorrowedResults.hpp"
+#include "sema/ReceiverKind.hpp"
 #include "sema/ReceiverView.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
@@ -266,8 +267,8 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
     // LC5 (D838 / D1034 / H9.2): sealed capabilities driven by ContractRole.
     f.m_FreshLoan = contract == ContractRole::FreshLoan && f.m_BorrowFrom.empty() && !f.m_Parameters.empty() &&
                     f.m_Parameters[0].m_Type.m_Form == Type::Form::SharedReference;
-    f.m_CarriedView = contract == ContractRole::CarriedView && f.m_Receiver && !f.m_Parameters.empty() &&
-                      f.m_Parameters[0].m_Type.m_Form == Type::Form::SharedReference;
+    f.m_CarriedView = contract == ContractRole::CarriedView && f.m_Receiver &&
+                      ClassifyReceiverMode(f.m_Parameters, false) == ReceiverMode::Shared;
     f.m_ForeignSymbol = contract == ContractRole::ForeignSymbol;
     // SA.12 (D-C314 rule 4): `fn r<ref T>(d: &mut T, ..): T from d` returns a
     // `T` the callee held: the loans `*d` held plus those the call stores.

@@ -1324,3 +1324,18 @@ src/checker.cpp,src/sema/passes/MethodSignatures.hpp,sema,src/sema/passes/Method
 src/checker.cpp,src/sema/passes/MethodSignatures.cpp,sema,src/sema/passes/MethodSignatures.cpp,6,all,crux_frontend,resolve destructor and method targets and validate receiver types
 src/checker.cpp,src/sema/passes/FunctionSignatures.hpp,sema,src/sema/passes/FunctionSignatures.hpp,6,all,,resolve statement targets and function signatures including lexical binders and synthesized defaults
 src/checker.cpp,src/sema/passes/FunctionSignatures.cpp,sema,src/sema/passes/FunctionSignatures.cpp,6,all,crux_frontend,resolve statement targets and function signatures including lexical binders and synthesized defaults
+src/model/LanguageMode.hpp,src/model/LanguageMode.hpp,model,src/model/LanguageMode.hpp,7,all,,source language revision mode enum and parser helpers
+src/sema/ReceiverKind.hpp,src/sema/ReceiverKind.hpp,sema,src/sema/ReceiverKind.hpp,7,all,,centralized method receiver classification helpers
+src/sema/inference/ExpectedType.hpp,src/sema/inference/ExpectedType.hpp,sema,src/sema/inference/ExpectedType.hpp,7,all,,shared expected type adapter and projection helpers
+src/sema/inference/WorkBudget.hpp,src/sema/inference/WorkBudget.hpp,sema,src/sema/inference/WorkBudget.hpp,7,all,,deterministic inference work limits and counters
+src/sema/inference/Evidence.hpp,src/sema/inference/Evidence.hpp,sema,src/sema/inference/Evidence.hpp,7,all,,compact worker-local inference provenance and conflict records
+src/sema/inference/SlotIndex.hpp,src/sema/inference/SlotIndex.hpp,sema,src/sema/inference/SlotIndex.hpp,7,all,,user-visible generic parameter slot mapping hiding synthetic callable slots
+src/sema/inference/SlotIndex.cpp,src/sema/inference/SlotIndex.cpp,sema,src/sema/inference/SlotIndex.cpp,7,all,crux_frontend,user-visible generic parameter slot mapping hiding synthetic callable slots
+src/sema/inference/Unify.hpp,src/sema/inference/Unify.hpp,sema,src/sema/inference/Unify.hpp,7,all,,shared structural type unification and occurs check with provenance
+src/sema/inference/Unify.cpp,src/sema/inference/Unify.cpp,sema,src/sema/inference/Unify.cpp,7,all,crux_frontend,shared structural type unification and occurs check with provenance
+src/sema/inference/NumericPolicy.hpp,src/sema/inference/NumericPolicy.hpp,sema,src/sema/inference/NumericPolicy.hpp,7,all,,shared untyped numeric literal defaulting and range diagnostics
+src/sema/inference/NumericPolicy.cpp,src/sema/inference/NumericPolicy.cpp,sema,src/sema/inference/NumericPolicy.cpp,7,all,crux_frontend,shared untyped numeric literal defaulting and range diagnostics
+src/sema/inference/Obligations.hpp,src/sema/inference/Obligations.hpp,sema,src/sema/inference/Obligations.hpp,7,all,,dependency-keyed deferred inference obligations with probe rollback
+src/sema/inference/Obligations.cpp,src/sema/inference/Obligations.cpp,sema,src/sema/inference/Obligations.cpp,7,all,crux_frontend,dependency-keyed deferred inference obligations with probe rollback
+src/sema/inference/Explain.hpp,src/sema/inference/Explain.hpp,sema,src/sema/inference/Explain.hpp,7,all,,lazy inference diagnostics and internal name sanitization
+src/sema/inference/Explain.cpp,src/sema/inference/Explain.cpp,sema,src/sema/inference/Explain.cpp,7,all,crux_frontend,lazy inference diagnostics and internal name sanitization

@@ -441,7 +441,9 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         ClearThreadBail();
                         continue;
                     }
-                    auto depMod = Parse(depSource, k_DepTokens);
+                    ParseOptions parseOptions;
+                    parseOptions.m_LanguageMode = fileRequest.m_LanguageMode;
+                    auto depMod = Parse(depSource, k_DepTokens, parseOptions);
                     if (HasThreadBail() || !depSource.m_Diagnostics.empty())
                     {
                         ClearThreadBail();
@@ -513,7 +515,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             ClearThreadBail();
                             continue;
                         }
-                        auto freshMod = Parse(depSource, k_FreshTokens);
+                        auto freshMod = Parse(depSource, k_FreshTokens, parseOptions);
                         if (HasThreadBail() || !depSource.m_Diagnostics.empty())
                         {
                             ClearThreadBail();

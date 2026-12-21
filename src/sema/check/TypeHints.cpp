@@ -1,4 +1,5 @@
 #include "sema/CheckerInternal.hpp"
+#include "sema/inference/SlotIndex.hpp"
 
 #include <cstddef>
 #include <optional>
@@ -89,18 +90,10 @@ auto Checker::MethodHint(const Function* f, const std::optional<Type>& receiver,
         {
             return {};
         }
-        size_t methodParams = 0;
-        for (size_t gi = f->m_OwnerGenerics; gi < f->m_Generics.size(); ++gi)
-        {
-            if (!f->m_Generics[gi].m_Name.starts_with("$Fn"))
-            {
-                ++methodParams;
-            }
-        }
-        const bool k_ExplicitMethodArgs =
-            typeArgs && !typeArgs->empty() &&
-            (typeArgs->size() == methodParams || typeArgs->size() == f->m_Generics.size() - f->m_OwnerGenerics);
-        if (f->m_Generics.size() != f->m_OwnerGenerics && !k_ExplicitMethodArgs)
+        const GenericSlotPlan k_Plan = BuildGenericSlotPlan(*f, false);
+        const auto k_ExplicitSlots =
+            typeArgs && !typeArgs->empty() ? MapWrittenTypeArgs(k_Plan, typeArgs->size(), false) : std::nullopt;
+        if (f->m_Generics.size() != f->m_OwnerGenerics && !k_ExplicitSlots)
         {
             return {};
         }
@@ -119,16 +112,16 @@ auto Checker::MethodHint(const Function* f, const std::optional<Type>& receiver,
         {
             return {};
         }
-        if (k_ExplicitMethodArgs)
+        if (k_ExplicitSlots)
         {
-            for (size_t i = 0; i < methodParams; ++i)
+            for (size_t i = 0; i < k_ExplicitSlots->size(); ++i)
             {
                 const auto& w = (*typeArgs)[i];
                 if (w.m_Value)
                 {
                     return {};
                 }
-                bound[f->m_OwnerGenerics + i] = ResolveLocalType(m_Program, m_Unit, m_Scopes, w.m_Type, w.m_Span);
+                bound[(*k_ExplicitSlots)[i]] = ResolveLocalType(m_Program, m_Unit, m_Scopes, w.m_Type, w.m_Span);
                 if (Aborted())
                 {
                     return {};
@@ -664,35 +657,25 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         // callee takes explicit `f<..>` arguments we substitute them here.
         if (f && !f->m_Generics.empty() && NeedsSubstitution(f->m_Result))
         {
-            size_t explicitGenerics = 0;
-            for (const auto& gp : f->m_Generics)
+            const GenericSlotPlan k_Plan = BuildGenericSlotPlan(*f, false);
+            const auto k_ExplicitSlots =
+                e->m_TypeArgs && !e->m_TypeArgsOnType && f->m_OwnerGenerics == 0
+                    ? MapWrittenTypeArgs(k_Plan, e->m_TypeArgs->size(), false)
+                    : std::nullopt;
+            if (k_ExplicitSlots)
             {
-                if (!gp.m_Name.starts_with("$Fn"))
-                {
-                    ++explicitGenerics;
-                }
-            }
-            if (e->m_TypeArgs &&
-                (e->m_TypeArgs->size() == explicitGenerics || e->m_TypeArgs->size() == f->m_Generics.size()) &&
-                !e->m_TypeArgsOnType && f->m_OwnerGenerics == 0)
-            {
-                const bool k_BindAll = e->m_TypeArgs->size() == f->m_Generics.size();
                 Bindings explicitBound(f->m_Generics.size());
                 bool all = true;
-                size_t argI = 0;
-                for (size_t i = 0; i < explicitBound.size() && argI < e->m_TypeArgs->size(); ++i)
+                for (size_t argI = 0; argI < k_ExplicitSlots->size(); ++argI)
                 {
-                    if (!k_BindAll && f->m_Generics[i].m_Name.starts_with("$Fn"))
-                    {
-                        continue;
-                    }
-                    const auto& w = (*e->m_TypeArgs)[argI++];
+                    const auto& w = (*e->m_TypeArgs)[argI];
                     if (w.m_Value)
                     {
                         all = false;
                         break;
                     }
-                    explicitBound[i] = ResolveLocalType(m_Program, m_Unit, m_Scopes, w.m_Type, w.m_Span);
+                    explicitBound[(*k_ExplicitSlots)[argI]] =
+                        ResolveLocalType(m_Program, m_Unit, m_Scopes, w.m_Type, w.m_Span);
                     if (Aborted())
                     {
                         return {};

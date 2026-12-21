@@ -18,6 +18,7 @@
 #include "model/Traits.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
+#include "sema/ReceiverKind.hpp"
 #include "sema/conformance/Targets.hpp"
 #include "sema/generics/Owner.hpp"
 #include "sema/types/Resolve.hpp"
@@ -84,7 +85,7 @@ auto ResolveDestructor(Program& program, const Unit& unit, Function& f) -> SemaB
         }
         return args.size() == generics.size();
     };
-    if (f.m_Parameters.size() != 1 || f.m_Parameters[0].m_Name != "self" || f.m_Parameters[0].m_MutableBinding ||
+    if (f.m_Parameters.size() != 1 || !HasSelfParameter(f.m_Parameters) || f.m_Parameters[0].m_MutableBinding ||
         f.m_Parameters[0].m_Type.m_Form != Type::Form::MutableReference ||
         !k_ReceiverMatches(*f.m_Parameters[0].m_Type.m_Element))
     {
@@ -157,14 +158,11 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             // The receiver is `self`'s type (references stripped): `T[]` for a
             // view owner, the scalar itself otherwise.
             Type receiver{k_Owner};
-            if (!f.m_Parameters.empty() && f.m_Parameters[0].m_Name == "self")
+            if (HasSelfParameter(f.m_Parameters))
             {
                 receiver = f.m_Parameters[0].m_Type;
             }
-            while (receiver.Reference())
-            {
-                receiver = *receiver.m_Element;
-            }
+            receiver = StripAllReceiverIndirection(std::move(receiver));
             const bool k_Fits = k_Sealed == SealedOwner::View
                                     ? receiver.m_Form == Type::Form::Array && receiver.m_Length == Type::k_Unsized
                                 : k_Sealed == SealedOwner::Optional     ? receiver.m_Form == Type::Form::Optional
@@ -262,14 +260,10 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
                 }
             }
         }
-        f.m_Receiver = !f.m_Parameters.empty() && f.m_Parameters[0].m_Name == "self";
+        f.m_Receiver = HasSelfParameter(f.m_Parameters);
         if (f.m_Receiver)
         {
-            auto type = f.m_Parameters[0].m_Type;
-            if (type.Reference() || type.m_Form == Type::Form::Owner)
-            {
-                type = *type.m_Element;
-            }
+            auto type = StripReceiverIndirection(f.m_Parameters[0].m_Type);
             if (type != *f.m_MethodType)
             {
                 return FailNonThrowing(*unit.m_Source, "E0102", "self must be the defining type or a reference to it",
@@ -290,8 +284,8 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
                 }
             }
             f.m_LinearConsumer = !enumeration && structure && (structure->m_Linear || linearRoot) &&
-                                 structure->m_ModuleName == unit.m_Module.m_Name && !selfType.Reference() &&
-                                 selfType.m_Form != Type::Form::Owner;
+                                 structure->m_ModuleName == unit.m_Module.m_Name &&
+                                 IsByValueSelfParameter(f.m_Parameters);
             if (f.m_LinearConsumer)
             {
                 auto& consumers = structure->m_LinearConsumers;

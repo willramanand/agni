@@ -130,6 +130,7 @@
 #include "sema/ImportedSymbols.hpp"
 #include "sema/incremental/CheckDirtyBodies.hpp"
 #include "sema/incremental/StageBodies.hpp"
+#include "sema/inference/ExpectedType.hpp"
 #include "sema/InstanceTypes.hpp"
 #include "sema/Linear.hpp"
 #include "sema/MemberLookup.hpp"
@@ -228,61 +229,6 @@
 
 namespace Agni
 {
-
-struct ExpectedType
-{
-    const Type* m_Ptr = nullptr;
-    constexpr ExpectedType() noexcept : m_Ptr(nullptr)
-    {
-    }
-    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit ExpectedType adapter conversion.
-    constexpr ExpectedType(std::nullopt_t) noexcept : m_Ptr(nullptr)
-    {
-    }
-    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit ExpectedType adapter conversion.
-    constexpr ExpectedType(const Type* p) noexcept : m_Ptr(p)
-    {
-    }
-    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit ExpectedType adapter conversion.
-    constexpr ExpectedType(const Type& t) noexcept : m_Ptr(&t)
-    {
-    }
-    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit ExpectedType adapter conversion.
-    ExpectedType(const std::optional<Type>& o) noexcept : m_Ptr(o ? &*o : nullptr)
-    {
-    }
-    // NOLINTNEXTLINE(google-explicit-constructor) -- Intentional implicit ExpectedType adapter conversion.
-    ExpectedType(const OptionalType& o) noexcept : m_Ptr(o ? &*o : nullptr)
-    {
-    }
-    constexpr explicit operator bool() const noexcept
-    {
-        return m_Ptr != nullptr;
-    }
-    [[nodiscard]]
-    constexpr auto HasValue() const noexcept -> bool
-    {
-        return m_Ptr != nullptr;
-    }
-    constexpr auto operator*() const noexcept -> const Type&
-    {
-        return *m_Ptr;
-    }
-    constexpr auto operator->() const noexcept -> const Type*
-    {
-        return m_Ptr;
-    }
-    [[nodiscard]]
-    auto ValueOr(const Type& fallback) const noexcept -> Type
-    {
-        return m_Ptr ? *m_Ptr : fallback;
-    }
-    // NOLINTNEXTLINE(google-explicit-constructor) -- Matches OptionalType implicit conversion to std::optional<Type>.
-    operator std::optional<Type>() const
-    {
-        return m_Ptr ? std::optional<Type>(*m_Ptr) : std::nullopt;
-    }
-};
 
 // Non-replayable body effect (e.g. Closure) that still taints plain functions conservatively.
 void RecordBodyEffect(Program& program, SummaryEffect effect);

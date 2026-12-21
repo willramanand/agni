@@ -129,6 +129,20 @@ auto FileRequest::ParseReportOption(const Argument& option, Source& source, bool
         versionSeen = true;
         m_Version = *k_Requested;
     }
+    else if (arg == "--language" || arg.starts_with("--language="))
+    {
+        const auto k_Value = arg == "--language" ? option.Value(source) : std::optional<std::string>(arg.substr(11));
+        if (!k_Value)
+        {
+            return false;
+        }
+        const auto k_Mode = ParseLanguageMode(*k_Value);
+        if (!k_Mode)
+        {
+            return RecordRequestFailure(source, "E0005", "--language must be \"legacy\" or \"2026\"");
+        }
+        m_LanguageMode = *k_Mode;
+    }
     else if (arg == "--out")
     {
         const auto k_Value = option.Value(source);

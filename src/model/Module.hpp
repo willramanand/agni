@@ -15,6 +15,7 @@
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
+#include "model/LanguageMode.hpp"
 #include "source/Span.hpp"
 
 namespace Agni
@@ -150,6 +151,7 @@ struct Module
     // imports opened).
     std::vector<TargetPredicate> m_TargetConditions = {};
     bool m_Inactive = false;
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
 };
 
 } // namespace Agni

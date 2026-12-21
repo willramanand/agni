@@ -360,7 +360,7 @@ auto Parser::ParseInterpolated(const Token& t) -> E
             Fail("E0007", "an interpolation hole needs an expression", {hole.m_Open, hole.m_Close + 1});
             return {};
         }
-        Parser inner(m_Source, tokens, nullptr);
+        Parser inner(m_Source, tokens, nullptr, false, m_LanguageMode);
         inner.m_Depth = m_Depth;
         inner.m_Scans = m_Scans;
         auto value = inner.ParseExpression();

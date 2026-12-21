@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "model/LanguageMode.hpp"
 #include "package/CInputs.hpp"
 
 namespace Agni::Project
@@ -114,6 +115,8 @@ struct Package
     // / `copy_to`). Root/entry package only (build inputs, not resolution
     // inputs).
     std::string m_BuildDir, m_CopyTo;
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
+    bool m_LanguageModeExplicit = false;
     std::filesystem::path m_BuildDirPath, m_CopyToPath;
     std::vector<std::filesystem::path> m_BuildEnvBases;
     Package() = default;

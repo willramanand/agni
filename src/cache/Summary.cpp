@@ -28,6 +28,7 @@
 #include "model/BodySummaries.hpp"
 #include "model/BodySummary.hpp"
 #include "model/Function.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Interface.hpp"
 #include "model/Program.hpp"
 #include "model/SummaryStale.hpp"
@@ -342,7 +343,7 @@ auto BodySummaries::SkippedBodies(const Source& source) const -> std::vector<Spa
     return spans;
 }
 
-auto BodySummaries::EnterUnit(Program& program, std::size_t index, bool (&parseLazyBody)(Source&, Function&))
+auto BodySummaries::EnterUnit(Program& program, std::size_t index, bool (&parseLazyBody)(Source&, Function&, LanguageMode))
     -> std::expected<void, SummaryStale>
 {
     m_Current = index;
@@ -363,14 +364,14 @@ auto BodySummaries::EnterUnit(Program& program, std::size_t index, bool (&parseL
     // parser changed under one compiler identity): rerun with summaries off.
     auto& unit = *program.m_Units[index];
     const AstArenaScope k_ArenaScope(EnsureArena(unit.m_Module).get());
-    bool (*const k_ParseLazy)(Source&, Function&) = &parseLazyBody;
+    bool (*const k_ParseLazy)(Source&, Function&, LanguageMode) = &parseLazyBody;
     for (auto& f : unit.m_Module.m_Functions)
     {
         if (f.m_LazyBody.m_End == 0 || f.m_SummarySkipped)
         {
             continue;
         }
-        if (!k_ParseLazy(*unit.m_Source, f))
+        if (!k_ParseLazy(*unit.m_Source, f, unit.m_Module.m_LanguageMode))
         {
             return std::unexpected(SummaryStale{});
         }

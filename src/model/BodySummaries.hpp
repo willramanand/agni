@@ -19,6 +19,7 @@
 #include "model/BodyEffects.hpp"
 #include "model/BodySummary.hpp"
 #include "model/Function.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/SummaryStale.hpp"
 #include "model/SurfaceHash.hpp"
 #include "source/BodySkips.hpp"
@@ -146,7 +147,7 @@ struct BodySummaries final : BodySkips
     // summary, or parses the unit's lazy bodies. Returns SummaryStale on stale or
     // invalid summary data.
     [[nodiscard]]
-    auto EnterUnit(Program& program, std::size_t index, bool (&parseLazyBody)(Source&, Function&))
+    auto EnterUnit(Program& program, std::size_t index, bool (&parseLazyBody)(Source&, Function&, LanguageMode))
         -> std::expected<void, SummaryStale>;
     auto Skips(std::size_t unit) const -> bool
     {

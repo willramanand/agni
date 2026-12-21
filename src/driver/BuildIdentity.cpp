@@ -12,6 +12,7 @@
 #include "driver/FilePlan.hpp"
 #include "driver/FileRequest.hpp"
 #include "link/LinkOptions.hpp"
+#include "model/LanguageMode.hpp"
 #include "Noop.hpp"
 #include "platform/Environment.hpp"
 #include "source/SourceFile.hpp"
@@ -182,6 +183,11 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     if (filePlan.m_DevSharedDepsActive)
     {
         m_LinkIdentity += "\ndev_shared_deps=1";
+    }
+    if (fileRequest.m_LanguageMode != LanguageMode::Legacy)
+    {
+        m_LinkIdentity += "\nlanguage=";
+        m_LinkIdentity += LanguageModeName(fileRequest.m_LanguageMode);
     }
     return true;
 }

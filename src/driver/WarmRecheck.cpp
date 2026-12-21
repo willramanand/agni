@@ -551,7 +551,9 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                     active = "syntax";
                     candidate.reset();
                     const auto k_FreshTokens = Lex(source);
-                    module = Parse(source, k_FreshTokens);
+                    ParseOptions parseOptions;
+                    parseOptions.m_LanguageMode = fileRequest.m_LanguageMode;
+                    module = Parse(source, k_FreshTokens, parseOptions);
                 }
             }
         }

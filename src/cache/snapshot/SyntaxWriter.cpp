@@ -5,6 +5,7 @@
 #include "base/Digest.hpp"
 #include "cache/snapshot/SyntaxWriterInternal.hpp"
 #include "cache/snapshot/SyntaxCodec.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Module.hpp"
 
 namespace Agni
@@ -24,8 +25,9 @@ auto EncodeModuleAst(const Module& module) -> std::optional<EncodedModuleAst>
     std::string prefix;
     prefix.reserve(k_AstCodecPrefixBytes);
     prefix.append(k_AstCodecMagic, sizeof(k_AstCodecMagic));
+    const uint32_t k_Flags = module.m_LanguageMode == LanguageMode::Beta2026 ? k_AstCodecFlagBeta2026 : 0u;
     SyntaxCodecInternal::AppendU32Le(prefix, k_AstCodecVersion);
-    SyntaxCodecInternal::AppendU32Le(prefix, 0); // reserved flags
+    SyntaxCodecInternal::AppendU32Le(prefix, k_Flags);
     SyntaxCodecInternal::AppendU32Le(prefix, static_cast<uint32_t>(payload->size()));
 
     const Digest k_Csum = AstCodecChecksum(prefix, *payload);

@@ -9,6 +9,7 @@
 
 #include "diagnostics/ScanReport.hpp"
 #include "model/Ast.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Module.hpp"
 #include "source/Span.hpp"
 #include "syntax/Token.hpp"
@@ -27,6 +28,7 @@ struct ParseOptions
 {
     SyntaxLayout* m_Layout = nullptr;
     std::ostream* m_ScanReport = DefaultScanReport();
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
 };
 [[nodiscard]]
 auto TryParse(Source& source, const std::vector<Token>& tokens, Module& out, ParseOptions options = {}) -> bool;
@@ -56,6 +58,6 @@ auto LexSkipping(Source& source, const std::vector<Span>& skips) -> std::optiona
 // Parses `f.lazy_body` into `f.body` (and clears it). False, with `f` and the
 // source's diagnostics unchanged, unless the body parses alone, cleanly and
 // portably.
-auto ParseLazyBody(Source& source, Function& f) -> bool;
+auto ParseLazyBody(Source& source, Function& f, LanguageMode mode = k_DefaultLanguageMode) -> bool;
 
 } // namespace Agni

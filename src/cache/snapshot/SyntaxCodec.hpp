@@ -2,7 +2,8 @@
 
 // The daemon caches parsed modules in a little-endian record.
 //
-// Bytes 0-7 hold the magic, 8-11 the version and 12-15 zero flags.
+// Bytes 0-7 hold the magic, 8-11 the version and 12-15 flags
+// (bit 0: 0 = Legacy, 1 = Beta2026; bits 1-31 must be zero).
 // Bytes 16-19 give the length of the payload starting at byte 52.
 // Bytes 20-51 hold a domain-separated BLAKE3 checksum over the first
 // 20 bytes and the payload. The payload begins with a varint-compressed
@@ -27,6 +28,8 @@ namespace Agni
 
 inline constexpr char k_AstCodecMagic[8] = {'A', 'G', 'N', 'A', '0', '1', '\0', '\0'};
 inline constexpr uint32_t k_AstCodecVersion = 6;
+inline constexpr uint32_t k_AstCodecFlagBeta2026 = 1u << 0u;
+inline constexpr uint32_t k_AstCodecKnownFlags = k_AstCodecFlagBeta2026;
 inline constexpr size_t k_AstCodecPrefixBytes = 20;
 inline constexpr size_t k_AstCodecHeaderBytes = 52; // 8 magic + 4 ver + 4 flags + 4 len + 32 BLAKE3
 

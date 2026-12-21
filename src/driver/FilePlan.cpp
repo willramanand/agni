@@ -12,6 +12,7 @@
 #include "diagnostics/Recovery.hpp"
 #include "driver/FileRequest.hpp"
 #include "lowering/api/Options.hpp"
+#include "model/LanguageMode.hpp"
 #include "modules/SourcePlan.hpp"
 #include "Noop.hpp"
 #include "platform/Files.hpp"
@@ -247,6 +248,15 @@ auto FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) -> 
     if (request.m_ErrorTraces)
     {
         m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + std::string("error-traces");
+    }
+    if (request.m_LanguageMode != LanguageMode::Legacy)
+    {
+        if (!m_SanitizeKey.empty())
+        {
+            m_SanitizeKey += ' ';
+        }
+        m_SanitizeKey += "language=";
+        m_SanitizeKey += LanguageModeName(request.m_LanguageMode);
     }
     // H2.4a (D581): the checks shape every CGU's object, so a setting other than
     // the optimization level's default is keyed (CGU keys + no-op manifest); the

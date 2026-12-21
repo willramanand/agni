@@ -24,6 +24,7 @@
 #include "model/QualifiedMember.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
+#include "sema/ReceiverKind.hpp"
 #include "sema/body/AsyncOperations.hpp"
 #include "sema/conformance/AssociatedChecks.hpp"
 #include "sema/conformance/AssociatedConstants.hpp"
@@ -884,9 +885,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                             }
                             (*k_StIt->second->m_InterfaceMethods)[r.m_Name] = {f, &module};
                             if (!TypeMentionsParameter(target) && k_StIt->second->m_Linear &&
-                                !f->m_Parameters.empty() && f->m_Parameters[0].m_Name == "self" &&
-                                !f->m_Parameters[0].m_Type.Reference() &&
-                                f->m_Parameters[0].m_Type.m_Form != Type::Form::Owner)
+                                IsByValueSelfParameter(f->m_Parameters))
                             {
                                 f->m_LinearConsumer = true;
                                 auto& consumers = k_StIt->second->m_LinearConsumers;

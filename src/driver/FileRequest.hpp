@@ -11,6 +11,7 @@
 #include "driver/FileExport.hpp"
 #include "driver/PanicGate.hpp"
 #include "lowering/api/Options.hpp"
+#include "model/LanguageMode.hpp"
 
 namespace Agni
 {
@@ -53,6 +54,7 @@ struct FileRequest
     // thread).
     std::size_t m_Jobs = 0;
     DiagnosticVersion m_Version = DiagnosticVersion::V11;
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
     LoweringOptions::Debug m_DebugLevel = LoweringOptions::Debug::None;
     // H1.5: `--sanitize=` set (empty = off); slice 5d: `--fuzz-target=` (fuzzer
     // sets only).

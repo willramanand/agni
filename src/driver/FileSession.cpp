@@ -179,7 +179,9 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     auto module = m_Timings.Measure("parse",
                                     [&]
                                     {
-                                        return Parse(m_Source, tokens);
+                                        ParseOptions parseOptions;
+                                        parseOptions.m_LanguageMode = m_FileRequest.m_LanguageMode;
+                                        return Parse(m_Source, tokens, parseOptions);
                                     });
     if (HasThreadBail())
     {

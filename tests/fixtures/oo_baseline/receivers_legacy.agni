@@ -1,0 +1,61 @@
+// Frozen Stage A baseline: Legacy receiver, associated fn, view, drop, and
+// `from self` forms.
+module receivers_legacy;
+
+struct Counter {
+    value: i32;
+}
+
+fn Counter.make(start: i32): Counter {
+    return Counter { value: start };
+}
+
+fn Counter.get(self: &Self): i32 {
+    return self.value;
+}
+
+fn Counter.add(self: &mut Self, delta: i32) {
+    self.value += delta;
+}
+
+fn Counter.into_value(self: Self): i32 {
+    return self.value;
+}
+
+struct Handle {
+    fd: i32;
+}
+
+drop fn Handle(self: &mut Handle) {
+    self.fd = -1;
+}
+
+struct World {
+    events: i32;
+    velocities: i32;
+}
+
+fn World.flush(self: &mut World.{events, &velocities}) {
+    self.events += self.velocities;
+}
+
+struct Wrapper {
+    inner: i32;
+}
+
+fn Wrapper.raw(self: &Wrapper): &i32 from self {
+    return &self.inner;
+}
+
+fn main(): i32 {
+    var c = Counter.make(10);
+    c.add(5);
+    var w = World { events: 1, velocities: 2 };
+    w.flush();
+    let h = Handle { fd: 3 };
+    let wrap = Wrapper { inner: 7 };
+    let r = wrap.raw();
+    let v = c.get() + w.events + h.fd + *r;
+    let total = c.into_value() + v;
+    return total - total;
+}

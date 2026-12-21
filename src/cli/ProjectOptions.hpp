@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "diagnostics/Diagnostic.hpp"
+#include "model/LanguageMode.hpp"
 #include "package/Error.hpp"
 
 namespace Agni::Cli
@@ -39,6 +40,7 @@ struct ProjectBuildOptions
     bool m_VerifyIncremental = false;
     bool m_ExplainCache = false;
     std::optional<bool> m_DaemonFlag, m_DevSharedDepsFlag;
+    std::optional<LanguageMode> m_LanguageMode;
 };
 
 struct ProjectTestOptions

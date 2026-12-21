@@ -24,6 +24,7 @@
 #include "sema/generics/Parameters.hpp"
 #include "sema/generics/SelfTypes.hpp"
 #include "sema/InstanceTypes.hpp"
+#include "sema/ReceiverKind.hpp"
 #include "sema/passes/Signatures.hpp"
 #include "sema/Substitution.hpp"
 #include "sema/types/LengthFolding.hpp"
@@ -400,6 +401,7 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
     };
     const auto k_From = [&](const Function& g) -> std::optional<size_t>
     {
+        const bool k_HasSelf = HasSelfParameter(g.m_Parameters);
         std::optional<size_t> found;
         for (size_t i = 0; i < g.m_Parameters.size(); ++i)
         {
@@ -408,7 +410,7 @@ auto RequirementMatcher::MatchesInScope(const Function& r, const Function& f, co
             {
                 found = i;
             }
-            if (g.m_BorrowFrom.empty() && i == 0 && found && p.m_Name == "self")
+            if (g.m_BorrowFrom.empty() && i == 0 && found && k_HasSelf)
             {
                 break;
             }

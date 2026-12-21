@@ -23,6 +23,7 @@
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/GenericParam.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Module.hpp"
 #include "model/Type.hpp"
 #include "source/SourceFile.hpp"
@@ -159,6 +160,7 @@ class Parser
         return Peek().m_Kind == Token::Kind::Symbol && Peek().m_Text == k_LazyBodyText;
     }
     bool m_DeclOnlyBodies = false;
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
     // L5.3: non-generic, non-const, synchronous fn/method bodies in
     // declaration-only std loading can skip block parsing (`lazy_body` keeps the
     // balanced `{..}` span).
@@ -803,8 +805,10 @@ class Parser
     auto ParseStatement() -> S;
 
 public:
-    Parser(Source& source, const std::vector<Token>& tokens, SyntaxLayout* layout, bool declOnlyBodies = false)
-        : m_Source(source), m_Tokens(tokens), m_Layout(layout), m_DeclOnlyBodies(declOnlyBodies)
+    Parser(Source& source, const std::vector<Token>& tokens, SyntaxLayout* layout, bool declOnlyBodies = false,
+           LanguageMode languageMode = k_DefaultLanguageMode)
+        : m_Source(source), m_Tokens(tokens), m_Layout(layout), m_DeclOnlyBodies(declOnlyBodies),
+          m_LanguageMode(languageMode)
     {
     }
     auto Stopped() const -> bool

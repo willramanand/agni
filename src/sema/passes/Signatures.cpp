@@ -13,6 +13,7 @@
 #include "model/GenericParam.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
+#include "sema/ReceiverKind.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
@@ -271,8 +272,8 @@ auto CheckLendingImplementation(Source& source, const Interface& interface, cons
     {
         return SemaBailKind::None;
     }
-    if (f.m_Parameters.empty() || f.m_Parameters[0].m_Name != "self" || f.m_BorrowFrom != "self" ||
-        f.m_BorrowFromFields.empty() || !f.m_BorrowFromMore.empty())
+    if (!HasSelfParameter(f.m_Parameters) || f.m_BorrowFrom != "self" || f.m_BorrowFromFields.empty() ||
+        !f.m_BorrowFromMore.empty())
     {
         return RecordRuleStop(source, DiagnosticRules::k_BorrowLendingImplementation, f.m_Span,
                               "a `ref type` result borrows only the loans `self` holds, not `self` "
@@ -292,7 +293,7 @@ auto CheckLendingRequirement(Source& source, const Interface& interface, const F
     {
         return SemaBailKind::None;
     }
-    const bool k_Receiver = !r.m_Parameters.empty() && r.m_Parameters[0].m_Name == "self";
+    const bool k_Receiver = HasSelfParameter(r.m_Parameters);
     if (!k_Receiver || (!r.m_BorrowFrom.empty() && r.m_BorrowFrom != "self") || !r.m_BorrowFromMore.empty())
     {
         return RecordRuleStop(source, DiagnosticRules::k_BorrowLendingRequirement, r.m_Span,

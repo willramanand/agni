@@ -74,6 +74,7 @@ auto RouteCommand(int argc, const char* const* argv) -> CommandRoute
         "--features",
         "--format",
         "--git",
+        "--language",
         "--lib",
         "--manifest-path",
         "--max-ratio",

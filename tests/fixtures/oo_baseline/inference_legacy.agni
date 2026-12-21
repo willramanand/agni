@@ -1,0 +1,60 @@
+// Frozen Stage A baseline: Legacy generic call, expected-result, contextual
+// enum, untyped destructuring, contextual closure, numeric literal, and
+// builtin static path inference forms.
+module inference_legacy;
+
+struct Point {
+    x: i32;
+    y: i32;
+    z: i32;
+}
+
+enum Msg {
+    Ping,
+    Val { n: i32 },
+}
+
+enum Tag: u32 {
+    Ok = 1,
+    Err = 2,
+}
+
+fn id<T>(value: T): T {
+    return value;
+}
+
+fn pick_msg(flag: bool): Msg {
+    if (flag) {
+        return .Ping;
+    }
+    return .Val { n: 42 };
+}
+
+fn apply(value: i32, f: fn(i32): i32): i32 {
+    return f(value);
+}
+
+fn main(): i32 {
+    let a = id(10);
+    let b: i64 = id(20);
+    let m = pick_msg(false);
+    var mv = 0;
+    match (m) {
+        .Ping => {
+            mv = 0;
+        }
+        .Val { n } => {
+            mv = n;
+        }
+    }
+    let p = Point { x: 3, y: 4, z: 5 };
+    let { x, y, .. } = p;
+    let doubled = apply(x + y, fn(v) => v * 2);
+    let bytes: u8[4] = [1, 0, 0, 0];
+    let raw = u32.from_le_bytes(bytes);
+    let tag = Tag.from_raw(raw);
+    discard tag;
+    discard b;
+    let total = a + mv + doubled;
+    return total - total;
+}

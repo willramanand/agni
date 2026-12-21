@@ -1,0 +1,108 @@
+// Frozen Stage A baseline: Legacy contract impl forms (struct, generic,
+// ordinary enum, backed native enum, c enum, standalone, conditional,
+// associated type/const).
+module contracts_legacy;
+
+interface Show {
+    fn code(self: &Self): u32;
+}
+
+interface Eq {
+    fn eq(self: &Self, other: &Self): bool;
+}
+
+interface Container {
+    type Item;
+    const N: usize;
+    fn len(self: &Self): usize;
+}
+
+struct S impl Show {
+    tag: u32;
+}
+
+fn S.code(self: &S): u32 {
+    return self.tag;
+}
+
+struct H<T> impl Show {
+    item: T;
+}
+
+fn H.code(self: &H<T>): u32 {
+    return 1;
+}
+
+enum E impl Show {
+    A,
+    B { v: u32 },
+}
+
+fn E.code(self: &E): u32 {
+    match (*self) {
+        .A => {
+            return 0;
+        }
+        .B { v } => {
+            return v;
+        }
+    }
+}
+
+enum B: u16 impl Show {
+    One = 1,
+    Two = 2,
+}
+
+fn B.code(self: &B): u32 {
+    return self.raw() as u32;
+}
+
+c enum C: u32 impl Show {
+    Zero = 0,
+    One = 1,
+}
+
+fn C.code(self: &C): u32 {
+    return self.raw();
+}
+
+u32 impl Show;
+
+fn u32.code(self: &u32): u32 {
+    return *self;
+}
+
+struct Box<T> {
+    value: T;
+}
+
+Box<T: Eq> impl Eq;
+
+fn Box<T: Eq>.eq(self: &Box<T>, other: &Box<T>): bool {
+    return self.value.eq(&other.value);
+}
+
+struct Pair impl Container {
+    first: u32;
+    second: u32;
+}
+
+type Pair.Item = u32;
+const Pair.N: usize = 2;
+
+fn Pair.len(self: &Pair): usize {
+    return Pair.N;
+}
+
+fn main(): i32 {
+    let s = S { tag: 7 };
+    let h = H<i32> { item: 3 };
+    let e = E.B { v: 4 };
+    let b = B.One;
+    let c = C.One;
+    let n: u32 = 5;
+    let p = Pair { first: 1, second: 2 };
+    let sum = s.code() + h.code() + e.code() + b.code() + c.code() + n.code() + (p.len() as u32);
+    return (sum - sum) as i32;
+}

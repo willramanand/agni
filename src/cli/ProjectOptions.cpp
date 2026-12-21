@@ -113,6 +113,29 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             }
             opts.m_Diagnostics = k_Requested;
         }
+        else if (k_Arg == "--language" || k_Arg.starts_with("--language="))
+        {
+            std::string raw;
+            if (k_Arg == "--language")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(11);
+            }
+            const auto k_Mode = Agni::ParseLanguageMode(raw);
+            if (!k_Mode)
+            {
+                return k_Fail("--language takes \"legacy\" or \"2026\"");
+            }
+            opts.m_Build.m_LanguageMode = *k_Mode;
+        }
         else if (k_Arg == "--json")
         {
             report.m_Json = true;
@@ -1035,7 +1058,7 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         ((m_Build.m_Release && !k_CheckOrLint && report.m_Command != "fix" && !k_ExecutableCommand &&
           report.m_Command != "test" && !k_BenchCmd && !k_Fuzz) ||
          ((!m_Build.m_Profile.empty() || !m_Build.m_RequestedFeatures.empty() || m_Build.m_NoDefaultFeatures ||
-           m_Build.m_AllFeatures) &&
+           m_Build.m_AllFeatures || m_Build.m_LanguageMode.has_value()) &&
           report.m_Command == "clean") ||
          ((!m_Build.m_Debug.empty() || !m_Build.m_Sanitize.empty() || !m_Build.m_OptLevel.empty() ||
            !m_Build.m_Lto.empty() || !m_Build.m_Backend.empty() || m_Build.m_DevSharedDepsFlag.has_value()) &&

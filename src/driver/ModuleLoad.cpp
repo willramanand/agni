@@ -155,7 +155,9 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                     {
                         return loaded;
                     }
-                    auto freshRoot = Parse(source, k_FreshTokens);
+                    ParseOptions parseOptions;
+                    parseOptions.m_LanguageMode = fileRequest.m_LanguageMode;
+                    auto freshRoot = Parse(source, k_FreshTokens, parseOptions);
                     if (HasThreadBail())
                     {
                         return loaded;
@@ -230,7 +232,9 @@ void ModuleLoad::ReloadFromSource(FileSession& session, const FilePlan& filePlan
     {
         return;
     }
-    auto freshRoot = Parse(source, k_FreshTokens);
+    ParseOptions parseOptions;
+    parseOptions.m_LanguageMode = fileRequest.m_LanguageMode;
+    auto freshRoot = Parse(source, k_FreshTokens, parseOptions);
     if (HasThreadBail())
     {
         return;

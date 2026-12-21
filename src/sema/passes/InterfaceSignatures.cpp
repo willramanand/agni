@@ -17,6 +17,7 @@
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/AssociatedTypes.hpp"
+#include "sema/ReceiverKind.hpp"
 #include "sema/conformance/Requirements.hpp"
 #include "sema/generics/Bounds.hpp"
 #include "sema/generics/Parameters.hpp"
@@ -119,7 +120,7 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                 tmpl->m_PublicSymbol = interface.m_PublicSymbol;
                 tmpl->m_UnsafeFunction = r.m_UnsafeFunction;
                 tmpl->m_AsyncFunction = r.m_AsyncFunction;
-                tmpl->m_Receiver = !r.m_Parameters.empty() && r.m_Parameters[0].m_Name == "self";
+                tmpl->m_Receiver = HasSelfParameter(r.m_Parameters);
                 tmpl->m_DefaultBodyTemplate = true;
                 tmpl->m_TargetConditions = interface.m_TargetConditions;
                 tmpl->m_BorrowFrom = r.m_BorrowFrom;

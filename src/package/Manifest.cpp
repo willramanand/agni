@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "GitSource.hpp"
+#include "model/LanguageMode.hpp"
 #include "Noop.hpp"
 #include "package/CImportTable.hpp"
 #include "package/CInputs.hpp"
@@ -453,6 +454,17 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
     {
         return std::unexpected(ok.error());
     }
+    if (declaration->contains("language"))
+    {
+        const auto* lang = (*declaration)["language"].as_string();
+        const auto k_Parsed = lang ? Agni::ParseLanguageMode(lang->get()) : std::nullopt;
+        if (!k_Parsed)
+        {
+            return PackageError("PKG0001", "[package] language must be \"legacy\" or \"2026\"");
+        }
+        package.m_LanguageMode = *k_Parsed;
+        package.m_LanguageModeExplicit = true;
+    }
     // H1.3a: `[profile.dev|release] debug = "none|lines|full"`. Untrusted input:
     // only the two profile names and the one key are accepted, the value is one
     // of three fixed spellings (the value itself is never echoed: the diagnostic
@@ -674,6 +686,10 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                            {"version", package.m_Version},
                            {"source_root", PortablePath(package.m_SourceRoot, root)},
                            {"entry", PortablePath(package.m_Entry, root)}};
+    if (package.m_LanguageModeExplicit)
+    {
+        resolution.insert("language", std::string(Agni::LanguageModeName(package.m_LanguageMode)));
+    }
     toml::table requirements;
     if (const auto* dependencies = data["dependencies"].as_table())
     {

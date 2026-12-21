@@ -23,6 +23,7 @@
 #include "sema/generics/Parameters.hpp"
 #include "sema/generics/StorePlan.hpp"
 #include "sema/InstanceTypes.hpp"
+#include "sema/ReceiverKind.hpp"
 #include "sema/Substitution.hpp"
 #include "sema/types/Construction.hpp"
 #include "source/Span.hpp"
@@ -108,7 +109,7 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
     made->m_PublicSymbol = exposed;
     made->m_UnsafeFunction = r.m_UnsafeFunction;
     made->m_AsyncFunction = r.m_AsyncFunction;
-    made->m_Receiver = !r.m_Parameters.empty() && r.m_Parameters[0].m_Name == "self";
+    made->m_Receiver = HasSelfParameter(r.m_Parameters);
     made->m_MethodType = target;
     made->m_ConformanceStatement = conformanceStatement;
     made->m_InlineHint = "inline";

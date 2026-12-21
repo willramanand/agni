@@ -18,6 +18,7 @@
 #include "base/Digest.hpp"
 #include "model/Function.hpp"
 #include "model/Interface.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
 #include "model/SurfaceHash.hpp"
@@ -45,7 +46,17 @@ auto ComputeUnitSplitSurfaceHash(const Program& program, size_t unit) -> std::ex
     {
         return std::unexpected(k_Parts.error());
     }
-    return ComputeSplitSurfaceHash(k_Parts->m_Decl, k_Parts->m_Layout, k_Parts->m_BorrowExport, k_Parts->m_InlineBody);
+    auto split = ComputeSplitSurfaceHash(k_Parts->m_Decl, k_Parts->m_Layout, k_Parts->m_BorrowExport, k_Parts->m_InlineBody);
+    const auto k_Mode = program.m_Units[unit]->m_Module.m_LanguageMode;
+    if (k_Mode != LanguageMode::Legacy)
+    {
+        Hasher declHasher;
+        declHasher.Update("agni-surface-decl-lang-1\n")
+            .Update(split.m_Decl.data(), split.m_Decl.size())
+            .Update(LanguageModeName(k_Mode));
+        split.m_Decl = declHasher.GetDigest();
+    }
+    return split;
 }
 
 auto ComputeModuleReplaceBit(const Module& module) -> bool
@@ -155,6 +166,11 @@ auto DeepInterfaceHash(const Program& program, size_t unit)
         const auto k_Text = InterfaceText(program.m_Units[k_At]->m_Module) + "reexports\n" + *k_ReexportsRes;
         Hasher hasher;
         hasher.Update("agni-deep-16\n").Update(std::to_string(k_Text.size()) + '\n').Update(k_Text);
+        const auto k_Mode = program.m_Units[k_At]->m_Module.m_LanguageMode;
+        if (k_Mode != LanguageMode::Legacy)
+        {
+            hasher.Update("lang\n").Update(LanguageModeName(k_Mode)).Update("\n");
+        }
         for (const auto k_Import : imports)
         {
             if (memo[k_Import].empty())
@@ -204,6 +220,10 @@ auto UnitSurfaceKey(const Program& program, size_t unit) -> Digest
     k_Put(here.m_Module.m_Name);
     k_Put(here.m_PackageId);
     k_Put(here.m_Source ? here.m_Source->m_Path : std::string_view{});
+    if (here.m_Module.m_LanguageMode != LanguageMode::Legacy)
+    {
+        k_Put(LanguageModeName(here.m_Module.m_LanguageMode));
+    }
     return hasher.GetDigest();
 }
 
@@ -357,6 +377,10 @@ auto PrepareUnitSurface(const Program& program, const Program::InterfaceSurfaces
         .Update(k_Surface)
         .Update("reexports\n")
         .Update(reexports);
+    if (module.m_LanguageMode != LanguageMode::Legacy)
+    {
+        out.m_Hasher.Update("lang\n").Update(LanguageModeName(module.m_LanguageMode)).Update("\n");
+    }
     out.m_Named.clear();
     NamedUnits(surfaces, here, k_Surface, out.m_Named);
     for (const auto& binding : here.m_ImportedSymbols)
@@ -635,6 +659,10 @@ auto InterfaceSurfaceHash(const Program& program, size_t unit)
             .Update(k_Surface)
             .Update("reexports\n")
             .Update(reexports);
+        if (module.m_LanguageMode != LanguageMode::Legacy)
+        {
+            hasher.Update("lang\n").Update(LanguageModeName(module.m_LanguageMode)).Update("\n");
+        }
         for (const auto k_Digest : folded)
         {
             hasher.Update(k_Digest);

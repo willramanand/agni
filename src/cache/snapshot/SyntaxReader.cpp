@@ -8,6 +8,7 @@
 #include "cache/snapshot/SyntaxReaderInternal.hpp"
 #include "cache/snapshot/SyntaxCodec.hpp"
 #include "model/Arena.hpp"
+#include "model/LanguageMode.hpp"
 #include "model/Module.hpp"
 
 namespace Agni
@@ -50,7 +51,7 @@ auto DecodeModuleAst(std::string_view bytes, size_t sourceSize, Module& out) -> 
     const uint32_t k_Version = ReadU32LeRaw(bytes.data() + 8);
     const uint32_t k_Flags = ReadU32LeRaw(bytes.data() + 12);
     const uint32_t k_PayloadBytes = ReadU32LeRaw(bytes.data() + 16);
-    if (k_Version != k_AstCodecVersion || k_Flags != 0 || k_PayloadBytes > k_AstCodecMaxBytes ||
+    if (k_Version != k_AstCodecVersion || (k_Flags & ~k_AstCodecKnownFlags) != 0 || k_PayloadBytes > k_AstCodecMaxBytes ||
         bytes.size() != k_AstCodecHeaderBytes + static_cast<size_t>(k_PayloadBytes))
     {
         return false;
@@ -83,6 +84,7 @@ auto DecodeModuleAst(std::string_view bytes, size_t sourceSize, Module& out) -> 
     {
         return false;
     }
+    decoded.m_LanguageMode = (k_Flags & k_AstCodecFlagBeta2026) != 0 ? LanguageMode::Beta2026 : LanguageMode::Legacy;
     out = std::move(decoded);
     return true;
 }

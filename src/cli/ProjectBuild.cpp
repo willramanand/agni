@@ -26,6 +26,7 @@
 #include "CompilerIdentity.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "driver/IdentityRecord.hpp"
+#include "model/LanguageMode.hpp"
 #include "modules/SourcePlan.hpp"
 #include "NativeTools.hpp"
 #include "Noop.hpp"
@@ -428,6 +429,16 @@ auto BuildPlan::ResolveLinks() -> std::expected<void, Project::Error>
     {
         m_SanitizeKey += (m_SanitizeKey.empty() ? "" : " ") + Agni::LibraryKey(m_LibraryKind, m_Header);
     }
+    const Agni::LanguageMode k_EffectiveLanguage = m_Options.m_Build.m_LanguageMode.value_or(m_Entry.m_LanguageMode);
+    if (k_EffectiveLanguage != Agni::LanguageMode::Legacy)
+    {
+        if (!m_SanitizeKey.empty())
+        {
+            m_SanitizeKey += ' ';
+        }
+        m_SanitizeKey += "language=";
+        m_SanitizeKey += Agni::LanguageModeName(k_EffectiveLanguage);
+    }
     return {};
 }
 auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& backendKey)
@@ -619,6 +630,12 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
                                      m_CacheRoot.string(),
                                      "--target",
                                      m_Build.m_Selected.m_Name};
+    const Agni::LanguageMode k_EffectiveLanguage = m_Options.m_Build.m_LanguageMode.value_or(m_Entry.m_LanguageMode);
+    if (k_EffectiveLanguage != Agni::LanguageMode::Legacy || m_Options.m_Build.m_LanguageMode.has_value() ||
+        m_Entry.m_LanguageModeExplicit)
+    {
+        command.push_back("--language=" + std::string(Agni::LanguageModeName(k_EffectiveLanguage)));
+    }
     if (m_Build.m_Json)
     {
         command.insert(command.end(), {"--format", "json"});

@@ -333,6 +333,12 @@ agni_host_core(agni-number-tests)
 add_test(NAME numeric-literals COMMAND agni-number-tests)
 set_tests_properties(numeric-literals PROPERTIES LABELS fast)
 
+add_executable(agni-inference-tests tests/sema/InferenceTests.cpp)
+target_link_libraries(agni-inference-tests PRIVATE agni_frontend)
+agni_host_core(agni-inference-tests)
+add_test(NAME inference-subsystem COMMAND agni-inference-tests)
+set_tests_properties(inference-subsystem PROPERTIES LABELS fast)
+
 add_executable(agni-intrinsic-tests tests/sema/IntrinsicMethodsTests.cpp)
 target_link_libraries(agni-intrinsic-tests PRIVATE agni_frontend)
 agni_host_core(agni-intrinsic-tests)

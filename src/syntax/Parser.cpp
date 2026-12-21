@@ -40,12 +40,13 @@ auto TryParseImpl(Source& source, const std::vector<Token>& tokens, ParseOptions
     Module result;
     {
         const AstArenaScope k_Scope(arena.get());
-        Parser parser(source, tokens, options.m_Layout, declOnlyBodies);
+        Parser parser(source, tokens, options.m_Layout, declOnlyBodies, options.m_LanguageMode);
         result = parser.ParseModule();
         if (parser.Stopped())
         {
             return false;
         }
+        result.m_LanguageMode = options.m_LanguageMode;
         result.m_Embeds = parser.TakeEmbeds();
         result.m_ConditionBlocks = parser.TakeConditionBlocks();
         SyntaxInternal::FinishModule(result, tokens, parser.ParsedTextLiterals(), parser.ParsedCTextLiterals(),
@@ -101,7 +102,7 @@ auto ParseDeclOnly(Source& source, const std::vector<Token>& tokens, ParseOption
     }
     return out;
 }
-auto ParseLazyBody(Source& source, Function& f) -> bool
+auto ParseLazyBody(Source& source, Function& f, LanguageMode mode) -> bool
 {
     const Span k_Span = f.m_LazyBody;
     if (k_Span.m_End <= k_Span.m_Start || k_Span.m_End > source.m_Text.size())
@@ -115,7 +116,7 @@ auto ParseLazyBody(Source& source, Function& f) -> bool
     if (TryLexRange(source, k_Span.m_Start, k_Span.m_End, nullptr, tokens) &&
         tokens.back().m_Span.m_Start == k_Span.m_End)
     {
-        Parser parser(source, tokens, nullptr);
+        Parser parser(source, tokens, nullptr, false, mode);
         body = parser.ParseLazyBody(f);
         if (parser.Stopped())
         {

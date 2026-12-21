@@ -1,4 +1,6 @@
 #include "sema/CheckerInternal.hpp"
+#include "sema/inference/SlotIndex.hpp"
+#include "sema/inference/Unify.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -20,262 +22,42 @@ auto Checker::ParameterIndex(const Function& f, const Type& t) -> std::optional<
 }
 auto Checker::LengthMentionsUnbound(const Function& f, const Expr& e, const Bindings& bound) -> bool
 {
-    if (e.m_Kind == Expr::Kind::Name)
-    {
-        auto index = ParameterIndex(f, Type{e.m_Text});
-        return index && !bound[*index];
-    }
-    if (e.m_Kind == Expr::Kind::Unary)
-    {
-        return LengthMentionsUnbound(f, *e.m_Args[0], bound);
-    }
-    if (e.m_Kind == Expr::Kind::Binary)
-    {
-        return LengthMentionsUnbound(f, *e.m_Args[0], bound) || LengthMentionsUnbound(f, *e.m_Args[1], bound);
-    }
-    return false;
+    return Agni::LengthMentionsUnbound(f, e, bound);
 }
 auto Checker::MentionsUnbound(const Function& f, const Type& t, const Bindings& bound) const -> bool
 {
-    if (t.m_Form == Type::Form::Parameter)
-    {
-        auto index = ParameterIndex(f, t);
-        return index && !bound[*index];
-    }
-    if (t.m_Traits && t.m_Traits->m_Parametric)
-    {
-        auto [_, args] = InstanceParts(t);
-        return args && std::any_of(args->begin(), args->end(),
-                                   [&](const Type& arg)
-                                   {
-                                       return MentionsUnbound(f, arg, bound);
-                                   });
-    }
-    if (t.m_Form == Type::Form::Array && t.m_LengthExpr && LengthMentionsUnbound(f, *t.m_LengthExpr, bound))
-    {
-        return true;
-    }
-    return (t.m_Element && MentionsUnbound(f, *t.m_Element, bound)) ||
-           (t.m_Error && MentionsUnbound(f, *t.m_Error, bound));
+    return Agni::MentionsUnbound(m_Program, f, t, bound);
 }
 // R4c c5: an instance's template and arguments (null for any other type).
 auto Checker::InstanceParts(const Type& t) const -> std::pair<const void*, const std::vector<Type>*>
 {
-    if (t.m_Form != Type::Form::Named || !t.m_Traits)
-    {
-        return {};
-    }
-    static const int k_TupleSentinel = 0;
-    if (const auto k_Found = m_Program.m_Structures->find(t.m_Name); k_Found != m_Program.m_Structures->end())
-    {
-        if (k_Found->second->m_Tuple)
-        {
-            return {&k_TupleSentinel, &k_Found->second->m_InstanceArgs};
-        }
-        if (k_Found->second->m_InstanceOf)
-        {
-            return {k_Found->second->m_InstanceOf, &k_Found->second->m_InstanceArgs};
-        }
-    }
-    if (const auto k_E = m_Program.m_Enumerations->find(t.m_Name);
-        k_E != m_Program.m_Enumerations->end() && k_E->second->m_InstanceOf)
-    {
-        return {k_E->second->m_InstanceOf, &k_E->second->m_InstanceArgs};
-    }
-    return {};
+    return Agni::InstanceParts(m_Program, t);
 }
 // Returns `T` when `t` is an instantiated `std::collection::array_list::ArrayList<T>`.
 auto Checker::ArrayListElement(const Type& t) const -> const Type*
 {
-    if (t.m_Form != Type::Form::Named || !m_Program.m_Structures)
-    {
-        return nullptr;
-    }
-    const auto k_It = m_Program.m_Structures->find(t.m_Name);
-    if (k_It == m_Program.m_Structures->end())
-    {
-        return nullptr;
-    }
-    const Structure* st = k_It->second;
-    const Structure* root = st->m_InstanceOf ? st->m_InstanceOf : st;
-    if (root->m_ModuleName == "std.collection.array_list" && root->m_Name == "ArrayList" &&
-        st->m_InstanceArgs.size() == 1)
-    {
-        return &st->m_InstanceArgs[0];
-    }
-    return nullptr;
+    return Agni::ArrayListElement(m_Program, t);
 }
 // Binds the unbound parameters `pattern` mentions from `actual`; false on a shape clash or
 // a conflicting earlier binding. `&T` also matches `&mut X` (the call reborrows).
 auto Checker::Unify(const Function& f, const Type& pattern, const Type& actual, Bindings& bound) -> bool
 {
-    if (pattern.m_Form == Type::Form::Parameter)
-    {
-        auto index = ParameterIndex(f, pattern);
-        if (!index)
+    const UnifyHooks k_Hooks{
+        m_Program,
+        [this](const Type& a, const Type& b)
         {
-            return pattern == actual;
-        }
-        if (ProjectionParts(pattern))
+            return MatchDefaultSelfTypes(a, b);
+        },
+        [this](const Function& fn, const Type& t, const Bindings& b)
         {
-            // `T.Name` binds nothing; the substituted parameter type checks the argument.
-            return true;
-        }
-        const size_t k_Idx = *index;
-        auto& slot = bound[k_Idx];
-        if (!slot)
+            return Substitute(fn, t, b);
+        },
+        [this]()
         {
-            slot = actual;
-            return true;
-        }
-        return *slot == actual || MatchDefaultSelfTypes(*slot, actual);
-    }
-    if (!NeedsSubstitution(pattern))
-    {
-        return true; // checked against the argument by the ordinary rules
-    }
-    if (pattern.m_Form == Type::Form::Named)
-    {
-        // `Pair<T, u8>` against `Pair<i32, u8>`: same template, arguments unify.
-        auto [want, wantArgs] = InstanceParts(pattern);
-        auto [have, haveArgs] = InstanceParts(actual);
-        if (!want || want != have || wantArgs->size() != haveArgs->size())
-        {
-            return false;
-        }
-        for (size_t i = 0; i < wantArgs->size(); ++i)
-        {
-            if (!Unify(f, (*wantArgs)[i], (*haveArgs)[i], bound))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-    const bool k_Reborrow =
-        pattern.m_Form == Type::Form::SharedReference && actual.m_Form == Type::Form::MutableReference;
-    if (pattern.m_Form != actual.m_Form && !k_Reborrow)
-    {
-        return false;
-    }
-    // L1444: `&T[N]` / `&mut T[N]` and `&ArrayList<T>` / `&mut ArrayList<T>` coerce to a
-    // `Slice<T>` / `SliceMut<T>` view, binding the view's element parameter.
-    if (pattern.Reference() && pattern.m_Element && pattern.m_Element->m_Form == Type::Form::Array &&
-        pattern.m_Element->m_Length == Type::k_Unsized && actual.m_Element && pattern.m_Element->m_Element)
-    {
-        if (actual.m_Element->m_Form == Type::Form::Array && actual.m_Element->m_Element)
-        {
-            return Unify(f, *pattern.m_Element->m_Element, *actual.m_Element->m_Element, bound);
-        }
-        if (const Type* elem = ArrayListElement(*actual.m_Element))
-        {
-            return Unify(f, *pattern.m_Element->m_Element, *elem, bound);
-        }
-    }
-    if (pattern.m_Form == Type::Form::Array)
-    {
-        if (pattern.m_Length == Type::k_Unsized || actual.m_Length == Type::k_Unsized)
-        {
-            if (pattern.m_Length != actual.m_Length)
-            {
-                return false;
-            }
-        }
-        else if (!pattern.m_LengthExpr)
-        {
-            if (actual.m_LengthExpr || pattern.m_Length != actual.m_Length)
-            {
-                return false;
-            }
-        }
-        else if (pattern.m_LengthExpr->m_Kind == Expr::Kind::Name)
-        {
-            auto index = ParameterIndex(f, Type{pattern.m_LengthExpr->m_Text});
-            if (!index)
-            {
-                if (!actual.m_LengthExpr || pattern.m_LengthText != actual.m_LengthText)
-                {
-                    return false;
-                }
-            }
-            else if (!actual.m_LengthExpr)
-            {
-                Type inferred{ConstArgumentText(Wide(actual.m_Length))};
-                const size_t k_Idx = *index;
-                auto& slot = bound[k_Idx];
-                if (!slot)
-                {
-                    slot = std::move(inferred);
-                }
-                else if (*slot != inferred)
-                {
-                    return false;
-                }
-            }
-            else if (actual.m_LengthExpr->m_Kind == Expr::Kind::Name)
-            {
-                const auto* p = ConstParameter(m_Program, actual.m_LengthExpr->m_Text);
-                Type inferred = p ? p->m_Type : Type{actual.m_LengthExpr->m_Text};
-                inferred.m_Form = Type::Form::Parameter;
-                const size_t k_Idx = *index;
-                auto& slot = bound[k_Idx];
-                if (!slot)
-                {
-                    slot = std::move(inferred);
-                }
-                else if (*slot != inferred)
-                {
-                    return false;
-                }
-            }
-            else
-            {
-                const Type k_Substituted = Substitute(f, pattern, bound);
-                if (Aborted() || !k_Substituted.m_LengthExpr || k_Substituted.m_LengthText != actual.m_LengthText)
-                {
-                    return false;
-                }
-            }
-        }
-        else
-        {
-            const Type k_Substituted = Substitute(f, pattern, bound);
-            if (Aborted())
-            {
-                return false;
-            }
-            if (k_Substituted.m_LengthExpr)
-            {
-                if (!actual.m_LengthExpr || k_Substituted.m_LengthText != actual.m_LengthText)
-                {
-                    return false;
-                }
-            }
-            else if (actual.m_LengthExpr || k_Substituted.m_Length != actual.m_Length)
-            {
-                return false;
-            }
-        }
-    }
-    if (pattern.SignatureLeaf())
-    { // RF2.d.2 (F-035): parameters unify pairwise
-        if (!actual.SignatureLeaf() || pattern.m_Params->size() != actual.m_Params->size())
-        {
-            return false;
-        }
-        for (size_t i = 0; i < pattern.m_Params->size(); ++i)
-        {
-            if (!Unify(f, (*pattern.m_Params)[i], (*actual.m_Params)[i], bound))
-            {
-                return false;
-            }
-        }
-    }
-    if (pattern.m_Element && (!actual.m_Element || !Unify(f, *pattern.m_Element, *actual.m_Element, bound)))
-    {
-        return false;
-    }
-    return !pattern.m_Error || (actual.m_Error && Unify(f, *pattern.m_Error, *actual.m_Error, bound));
+            return Aborted();
+        },
+    };
+    return UnifyTypes(k_Hooks, f, pattern, actual, bound);
 }
 // A `fn(A): R` bound signature with the call's inferred args substituted.
 auto Checker::SubstituteSignature(const Function& f, const Type& sig, const Bindings& bound) -> Type
@@ -420,42 +202,22 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         // D476: args written on the type (`Pair<u8>.make()`) bind the template's params;
         // args on the method (`p.m<T>()`) bind the method's own.
         // L7.3: synthetic `$Fn*` bounds from bare `f: FnMut(..)` params are always inferred.
-        const size_t k_First = e->m_TypeArgsOnType ? 0 : f.m_OwnerGenerics;
-        const size_t k_AllWant = e->m_TypeArgsOnType ? f.m_OwnerGenerics : (f.m_Generics.size() - f.m_OwnerGenerics);
-        size_t want = 0;
-        if (e->m_TypeArgsOnType)
-        {
-            want = f.m_OwnerGenerics;
-        }
-        else
-        {
-            for (size_t gi = f.m_OwnerGenerics; gi < f.m_Generics.size(); ++gi)
-            {
-                if (!f.m_Generics[gi].m_Name.starts_with("$Fn"))
-                {
-                    ++want;
-                }
-            }
-        }
-        const bool k_BindAll = written.size() == k_AllWant;
-        if (!k_BindAll && written.size() != want)
+        const GenericSlotPlan k_Plan = BuildGenericSlotPlan(f, e->m_TypeArgsOnType);
+        const auto k_Slots = MapWrittenTypeArgs(k_Plan, written.size(), false);
+        if (!k_Slots)
         {
             // D459: D115 names an E04xx code, not indexed yet; E0102 until it lands.
             FailNonthrowing(m_S, "E0102",
-                            "'" + e->m_Text + "' takes " + std::to_string(want) + " type argument" +
-                                (want == 1 ? "" : "s") + (e->m_TypeArgsOnType ? " on its type" : "") + ", got " +
-                                std::to_string(written.size()),
+                            "'" + e->m_Text + "' takes " + std::to_string(k_Plan.m_VisibleCount) + " type argument" +
+                                (k_Plan.m_VisibleCount == 1 ? "" : "s") + (e->m_TypeArgsOnType ? " on its type" : "") +
+                                ", got " + std::to_string(written.size()),
                             GenericNameSpan(m_S, *e));
             return {};
         }
-        size_t wi = 0;
-        for (size_t slot = k_First; wi < written.size() && slot < f.m_Generics.size(); ++slot)
+        for (size_t wi = 0; wi < written.size(); ++wi)
         {
+            const size_t slot = (*k_Slots)[wi];
             const auto& param = f.m_Generics[slot];
-            if (!k_BindAll && param.m_Name.starts_with("$Fn"))
-            {
-                continue;
-            }
             if (param.m_ConstType)
             {
                 if (written[wi].m_Resolved)
@@ -471,7 +233,6 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                         return {};
                     }
                 }
-                ++wi;
                 continue;
             }
             if (written[wi].m_Value)
@@ -494,7 +255,6 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             {
                 return {};
             }
-            ++wi;
         }
     }
     if (instance && f.m_OwnerGenerics && !e->m_Args.empty())
