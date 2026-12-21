@@ -4,5 +4,5 @@ module std::random::rng;
 
 /// Source of uniformly distributed pseudo-random `u64` words.
 pub interface Rng {
-    fn next_u64(self: &mut Self): u64;
+    mut fn next_u64(): u64;
 }

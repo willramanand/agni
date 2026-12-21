@@ -42,11 +42,11 @@ pub struct WsServerConfig {
 }
 
 /// Creates a `WsServerConfig` with hardened RFC 6455 defaults.
-pub fn WsServerConfig.new(): Self {
+pub fn WsServerConfig::new(): Self {
     return WsServerConfig {
-        subprotocols: ArrayList<String>.new(),
-        allowed_origins: ArrayList<String>.new(),
-        extra_headers: Headers.new(),
+        subprotocols: ArrayList<String>::new(),
+        allowed_origins: ArrayList<String>::new(),
+        extra_headers: Headers::new(),
         max_frame_bytes: DEFAULT_MAX_FRAME_BYTES,
         max_message_bytes: DEFAULT_MAX_MESSAGE_BYTES,
         max_fragments: DEFAULT_MAX_FRAGMENTS,
@@ -55,32 +55,32 @@ pub fn WsServerConfig.new(): Self {
 
 /// Appends a supported WebSocket subprotocol token.
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
-pub fn WsServerConfig.with_subprotocol(self: Self, proto: StringView): Self fails WsError {
+pub move fn WsServerConfig.with_subprotocol(proto: StringView): Self fails WsError {
     if (!is_rfc_token(proto)) {
         return err(
-            WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token")
+            WsError::with_detail(.invalid_header, "invalid WebSocket subprotocol token")
         );
     }
     var next = move self;
-    next.subprotocols.push(String.from(proto));
+    next.subprotocols.push(String::from(proto));
     return ok(next);
 }
 
 /// Replaces supported WebSocket subprotocols after validating every RFC 9110 token.
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
-pub fn WsServerConfig.with_subprotocols(
-    self: Self,
+pub move fn WsServerConfig.with_subprotocols(
+    
     protos: Slice<StringView>
 ): Self fails WsError {
-    var list = ArrayList<String>.with_capacity(protos.len());
+    var list = ArrayList<String>::with_capacity(protos.len());
     var i: usize = 0;
     while (i < protos.len()) {
         if (!is_rfc_token(protos[i])) {
             return err(
-                WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token")
+                WsError::with_detail(.invalid_header, "invalid WebSocket subprotocol token")
             );
         }
-        list.push(String.from(protos[i]));
+        list.push(String::from(protos[i]));
         i += 1;
     }
     var next = move self;
@@ -90,19 +90,19 @@ pub fn WsServerConfig.with_subprotocols(
 
 /// Restricts accepted upgrades to requests carrying a matching `Origin` header.
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
-pub fn WsServerConfig.with_allowed_origin(self: Self, origin: StringView): Self fails WsError {
+pub move fn WsServerConfig.with_allowed_origin(origin: StringView): Self fails WsError {
     if (origin.byte_len() == 0 || !validate_ws_header_value(origin)) {
-        return err(WsError.with_detail(.invalid_header, "invalid allowed Origin value"));
+        return err(WsError::with_detail(.invalid_header, "invalid allowed Origin value"));
     }
     var next = move self;
-    next.allowed_origins.push(String.from(origin));
+    next.allowed_origins.push(String::from(origin));
     return ok(next);
 }
 
 /// Appends a validated custom header to include on accepted upgrade responses.
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
-pub fn WsServerConfig.with_header(
-    self: Self,
+pub move fn WsServerConfig.with_header(
+    
     name: StringView,
     value: StringView
 ): Self fails WsError {
@@ -112,7 +112,7 @@ pub fn WsServerConfig.with_header(
         ok() => {},
         err(_) => {
             return err(
-                WsError.with_detail(.invalid_header, "invalid WebSocket response header")
+                WsError::with_detail(.invalid_header, "invalid WebSocket response header")
             );
         },
     }
@@ -120,21 +120,21 @@ pub fn WsServerConfig.with_header(
 }
 
 /// Sets the maximum accepted incoming single-frame payload size in bytes.
-pub fn WsServerConfig.with_max_frame_bytes(self: Self, n: usize): Self {
+pub move fn WsServerConfig.with_max_frame_bytes(n: usize): Self {
     var next = move self;
     next.max_frame_bytes = n;
     return next;
 }
 
 /// Sets the maximum accepted reassembled incoming message size in bytes.
-pub fn WsServerConfig.with_max_message_bytes(self: Self, n: usize): Self {
+pub move fn WsServerConfig.with_max_message_bytes(n: usize): Self {
     var next = move self;
     next.max_message_bytes = n;
     return next;
 }
 
 /// Sets the maximum continuation fragments permitted per incoming message.
-pub fn WsServerConfig.with_max_fragments(self: Self, n: usize): Self {
+pub move fn WsServerConfig.with_max_fragments(n: usize): Self {
     var next = move self;
     next.max_fragments = n;
     return next;
@@ -143,13 +143,13 @@ pub fn WsServerConfig.with_max_fragments(self: Self, n: usize): Self {
 /// Returns `true` if `req` appears to be an HTTP/1.1 WebSocket upgrade (`GET` + `Upgrade: websocket`
 /// + `Connection: upgrade`) or an HTTP/2 RFC 8441 Extended `CONNECT` (`:protocol: websocket`).
 pub fn is_upgrade_request(req: &Request): bool {
-    if ((*req).method == Method.connect) {
+    if ((*req).method == Method::connect) {
         if let proto = &(*req).protocol {
             return (*proto).view().eq_ignore_ascii_case("websocket");
         }
         return false;
     }
-    if ((*req).method != Method.get) {
+    if ((*req).method != Method::get) {
         return false;
     }
     if (!header_has_csv_token_icase(&(*req).headers, "Connection", "upgrade")) {
@@ -171,7 +171,7 @@ pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
     while (si < config.subprotocols.len()) {
         if (!is_rfc_token(config.subprotocols[si].view())) {
             return err(
-                WsError.with_detail(.invalid_header, "invalid WebSocket subprotocol token")
+                WsError::with_detail(.invalid_header, "invalid WebSocket subprotocol token")
             );
         }
         si += 1;
@@ -181,7 +181,7 @@ pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
         let ov = config.allowed_origins[oi].view();
         if (ov.byte_len() == 0 || !validate_ws_header_value(ov)) {
             return err(
-                WsError.with_detail(.invalid_header, "invalid allowed Origin value")
+                WsError::with_detail(.invalid_header, "invalid allowed Origin value")
             );
         }
         oi += 1;
@@ -197,7 +197,7 @@ pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
         config.subprotocols.as_slice(),
         config.allowed_origins.as_slice()
     );
-    var headers = Headers.new();
+    var headers = Headers::new();
     var status: u16 = 200;
     if (!check.is_h2) {
         status = 101;
@@ -227,9 +227,9 @@ pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
     ) {
         var sub_clone: String? = null;
         if let s = &chosen_sub {
-            sub_clone = String.from((*s).view());
+            sub_clone = String::from((*s).view());
         }
-        var ws = WebSocket.from_upgrade_stream(
+        var ws = WebSocket::from_upgrade_stream(
             stream,
             move sub_clone,
             max_frame,
@@ -238,7 +238,7 @@ pub fn upgrade<F: FnMut(&mut WebSocket, &Context): void + Share + Transfer>(
         );
         mut_handler(&mut ws, ctx);
     };
-    var resp = Response.upgrade_transfer(status, move cb);
+    var resp = Response::upgrade_transfer(status, move cb);
     resp.headers = move headers;
     return ok(resp);
 }
@@ -257,19 +257,19 @@ pub fn upgrade_or_reject<F: FnMut(&mut WebSocket, &Context): void + Share + Tran
         },
         err(e) => {
             if (e.status_code == 426) {
-                var r = Response.problem(426, "Upgrade Required", e.description());
+                var r = Response::problem(426, "Upgrade Required", e.description());
                 discard r.headers.set("Sec-WebSocket-Version", "13");
                 return r;
             }
             if (e.status_code == 403) {
-                return Response.problem(403, "Forbidden", e.description());
+                return Response::problem(403, "Forbidden", e.description());
             }
             let st: u16 = if (e.status_code >= 400 && e.status_code < 600) {
                 e.status_code
             } else {
                 400
             };
-            return Response.problem(st, "Bad Request", e.description());
+            return Response::problem(st, "Bad Request", e.description());
         },
     }
 }

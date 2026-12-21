@@ -21,7 +21,7 @@ import std::sys::vendor::awslc as awslc;
 ///
 /// Automatically frees its `X509_REQ*` on drop. Safe to send and share across threads.
 /// SAFETY(immutable): `raw` is an immutable AWS-LC `X509_REQ*` initialized on construction and freed on unique drop.
-pub struct Csr impl unsafe Transfer, unsafe Share {
+pub struct Csr: unsafe Transfer, unsafe Share {
     raw: awslc::X509_REQ*?;
 }
 
@@ -39,7 +39,7 @@ drop fn Csr(self: &mut Csr) {
 }
 
 /// Returns the underlying borrowed AWS-LC `X509_REQ*` pointer.
-pub(pkg) fn Csr.as_raw(self: &Self): awslc::X509_REQ*? {
+pub(pkg) fn Csr.as_raw(): awslc::X509_REQ*? {
     return self.raw;
 }
 
@@ -56,42 +56,42 @@ pub struct CsrParams {
 }
 
 /// Returns default `CsrParams` for `common_name` using ECDSA P-256 and empty SAN lists.
-pub fn CsrParams.defaults<ref T: Text>(common_name: T): CsrParams {
+pub fn CsrParams::defaults<ref T: Text>(common_name: T): CsrParams {
     return CsrParams {
-        common_name: String.from(common_name.view()),
-        dns_names: ArrayList<String>.new(),
-        ip_addrs: ArrayList<IpAddr>.new(),
+        common_name: String::from(common_name.view()),
+        dns_names: ArrayList<String>::new(),
+        ip_addrs: ArrayList<IpAddr>::new(),
         key_algorithm: .ecdsa_p256,
     };
 }
 
 /// Appends a DNS Subject Alternative Name entry.
-pub fn CsrParams.with_dns<ref T: Text>(self: Self, name: T): CsrParams {
+pub move fn CsrParams.with_dns<ref T: Text>(name: T): CsrParams {
     var next = move self;
-    next.dns_names.push(String.from(name.view()));
+    next.dns_names.push(String::from(name.view()));
     return next;
 }
 
 /// Appends a slice of DNS Subject Alternative Names.
-pub fn CsrParams.with_dns_names(self: Self, names: Slice<StringView>): CsrParams {
+pub move fn CsrParams.with_dns_names(names: Slice<StringView>): CsrParams {
     var next = move self;
     var i: usize = 0;
     while (i < names.len()) {
-        next.dns_names.push(String.from(names[i]));
+        next.dns_names.push(String::from(names[i]));
         i += 1;
     }
     return next;
 }
 
 /// Appends an IP Subject Alternative Name entry.
-pub fn CsrParams.with_ip(self: Self, ip: IpAddr): CsrParams {
+pub move fn CsrParams.with_ip(ip: IpAddr): CsrParams {
     var next = move self;
     next.ip_addrs.push(ip);
     return next;
 }
 
 /// Sets the signing key algorithm (`.ecdsa_p256` or `.ed25519`).
-pub fn CsrParams.with_key_algorithm(self: Self, alg: KeyAlgorithm): CsrParams {
+pub move fn CsrParams.with_key_algorithm(alg: KeyAlgorithm): CsrParams {
     var next = move self;
     next.key_algorithm = alg;
     return next;
@@ -115,10 +115,10 @@ pub struct GeneratedCsr {
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
+pub fn Csr::generate(params: &CsrParams): GeneratedCsr fails X509Error {
     let cn_view = params.common_name.view();
     if (!xsys::validate_cn(cn_view)) {
-        return err(X509Error.invalid_config);
+        return err(X509Error::invalid_config);
     }
     let san_cstr_opt = try xsys::build_san_cstr_strings(
         params.dns_names.as_slice(),
@@ -133,7 +133,7 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
         var req = Csr { raw: awslc::X509_REQ_new() };
         if (req.raw == null) {
             awslc::ERR_clear_error();
-            return err(X509Error.out_of_memory);
+            return err(X509Error::out_of_memory);
         }
         if let r = req.raw {
             if let pk = pkey_guard.ptr {
@@ -142,7 +142,7 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
                         awslc::X509_REQ_set_pubkey(r, pk) != 1
                 ) {
                     awslc::ERR_clear_error();
-                    return err(X509Error.invalid_key);
+                    return err(X509Error::invalid_key);
                 }
                 let subj = awslc::X509_REQ_get_subject_name(r.cast_const());
                 var cn_tag: u8[3] = [b'C', b'N', 0];
@@ -159,7 +159,7 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
                     ) != 1
                 ) {
                     awslc::ERR_clear_error();
-                    return err(X509Error.invalid_config);
+                    return err(X509Error::invalid_config);
                 }
                 if let san_z = &san_cstr_opt {
                     let raw_sk = awslc::OPENSSL_sk_new_null();
@@ -171,7 +171,7 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
                         },
                     };
                     if (ext_stack.ptr == null) {
-                        return err(X509Error.out_of_memory);
+                        return err(X509Error::out_of_memory);
                     }
                     let ext_opt = awslc::X509V3_EXT_conf_nid(
                         null,
@@ -181,7 +181,7 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
                     );
                     if (ext_opt == null) {
                         awslc::ERR_clear_error();
-                        return err(X509Error.invalid_config);
+                        return err(X509Error::invalid_config);
                     }
                     if let ext = ext_opt {
                         if let sk = ext_stack.ptr {
@@ -190,11 +190,11 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
                                 ext.cast<void>()
                             ) == 0) {
                                 awslc::X509_EXTENSION_free(ext);
-                                return err(X509Error.out_of_memory);
+                                return err(X509Error::out_of_memory);
                             }
                             if (awslc::X509_REQ_add_extensions(r, sk.cast_const()) != 1) {
                                 awslc::ERR_clear_error();
-                                return err(X509Error.invalid_config);
+                                return err(X509Error::invalid_config);
                             }
                         }
                     }
@@ -202,7 +202,7 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
                 let md = try xsys::signing_md_for_pkey(pk.cast_const());
                 if (awslc::X509_REQ_sign(r, pk, md) <= 0) {
                     awslc::ERR_clear_error();
-                    return err(X509Error.bad_signature);
+                    return err(X509Error::bad_signature);
                 }
                 let key_pem = try xsys::export_pkey_pem(pk);
                 let csr_pem = try req.to_pem();
@@ -216,7 +216,7 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
             }
         }
     }
-    return err(X509Error.out_of_memory);
+    return err(X509Error::out_of_memory);
 }
 
 /// Parses a DER-encoded PKCS#10 CSR.
@@ -229,12 +229,12 @@ pub fn Csr.generate(params: &CsrParams): GeneratedCsr fails X509Error {
 /// settings.
 /// @fails invalid_pem These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Csr.from_der(der: Slice<u8>): Csr fails X509Error {
+pub fn Csr::from_der(der: Slice<u8>): Csr fails X509Error {
     if (der.len() == 0) {
-        return err(X509Error.invalid_der);
+        return err(X509Error::invalid_der);
     }
     if (der.len() > DEFAULT_MAX_DER_BYTES) {
-        return err(X509Error.limit_exceeded);
+        return err(X509Error::limit_exceeded);
     }
     /// SAFETY(ffi): `der.len()` is bounded in `(0..=DEFAULT_MAX_DER_BYTES]` for `d2i_X509_REQ`; trailing bytes free `req` via `X509_REQ_free`.
     unsafe {
@@ -251,12 +251,12 @@ pub fn Csr.from_der(der: Slice<u8>): Csr fails X509Error {
         if let req = req_opt {
             if (cur != start.add(der.len())) {
                 awslc::X509_REQ_free(req);
-                return err(X509Error.invalid_der);
+                return err(X509Error::invalid_der);
             }
             return ok(Csr { raw: req });
         }
     }
-    return err(X509Error.invalid_der);
+    return err(X509Error::invalid_der);
 }
 
 fn is_csr_pem_label(label: StringView): bool {
@@ -273,15 +273,15 @@ fn is_csr_pem_label(label: StringView): bool {
 /// settings.
 /// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Csr.from_pem<ref T: Text>(pem_text: T): Csr fails X509Error {
+pub fn Csr::from_pem<ref T: Text>(pem_text: T): Csr fails X509Error {
     let view = pem_text.view();
     if (view.byte_len() == 0) {
-        return err(X509Error.invalid_pem);
+        return err(X509Error::invalid_pem);
     }
     if (view.byte_len() > DEFAULT_MAX_PEM_BYTES) {
-        return err(X509Error.limit_exceeded);
+        return err(X509Error::limit_exceeded);
     }
-    var it = match pem::iter_with_limits(view, pem::Limits.defaults()) {
+    var it = match pem::iter_with_limits(view, pem::Limits::defaults()) {
         ok(iter) => move iter,
         err(e) => {
             return err(xsys::map_pem_error(e));
@@ -292,7 +292,7 @@ pub fn Csr.from_pem<ref T: Text>(pem_text: T): Csr fails X509Error {
             ok(maybe_blk) => {
                 if let blk = move maybe_blk {
                     if (is_csr_pem_label(blk.label.view())) {
-                        return Csr.from_der(blk.data.as_slice());
+                        return Csr::from_der(blk.data.as_slice());
                     }
                 } else {
                     break;
@@ -303,7 +303,7 @@ pub fn Csr.from_pem<ref T: Text>(pem_text: T): Csr fails X509Error {
             },
         }
     }
-    return err(X509Error.invalid_pem);
+    return err(X509Error::invalid_pem);
 }
 
 /// Serializes the CSR as ASN.1 DER bytes.
@@ -316,7 +316,7 @@ pub fn Csr.from_pem<ref T: Text>(pem_text: T): Csr fails X509Error {
 /// settings.
 /// @fails invalid_pem These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Csr.to_der(self: &Self): ArrayList<u8> fails X509Error {
+pub fn Csr.to_der(): ArrayList<u8> fails X509Error {
     /// SAFETY(ffi): `self.raw` is a live `X509_REQ*`; `i2d_X509_REQ` output buffer is copied and freed via `OPENSSL_free`.
     unsafe {
         if let r = self.raw {
@@ -327,16 +327,16 @@ pub fn Csr.to_der(self: &Self): ArrayList<u8> fails X509Error {
                     awslc::OPENSSL_free(p.cast<void>());
                 }
                 awslc::ERR_clear_error();
-                return err(X509Error.invalid_der);
+                return err(X509Error::invalid_der);
             }
             if let p = raw_ptr {
                 let len = n as usize; // ffi: checked > 0
-                var out = ArrayList<u8>.new();
+                var out = ArrayList<u8>::new();
                 match out.try_reserve(len) {
                     ok() => {},
                     err(_) => {
                         awslc::OPENSSL_free(p.cast<void>());
-                        return err(X509Error.out_of_memory);
+                        return err(X509Error::out_of_memory);
                     },
                 }
                 var i: usize = 0;
@@ -349,7 +349,7 @@ pub fn Csr.to_der(self: &Self): ArrayList<u8> fails X509Error {
             }
         }
     }
-    return err(X509Error.invalid_der);
+    return err(X509Error::invalid_der);
 }
 
 /// Serializes the CSR as an RFC 7468 `"CERTIFICATE REQUEST"` PEM string.
@@ -362,7 +362,7 @@ pub fn Csr.to_der(self: &Self): ArrayList<u8> fails X509Error {
 /// settings.
 /// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Csr.to_pem(self: &Self): String fails X509Error {
+pub fn Csr.to_pem(): String fails X509Error {
     let der = try self.to_der();
     match pem::encode("CERTIFICATE REQUEST", der.as_slice()) {
         ok(s) => {
@@ -386,7 +386,7 @@ pub fn Csr.to_pem(self: &Self): String fails X509Error {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Csr.verify_signature(self: &Self) fails X509Error {
+pub fn Csr.verify_signature() fails X509Error {
     /// SAFETY(ffi): `X509_REQ_get0_pubkey` borrows the embedded `EVP_PKEY*` for `X509_REQ_verify` during this call.
     unsafe {
         if let r = self.raw {
@@ -397,13 +397,13 @@ pub fn Csr.verify_signature(self: &Self) fails X509Error {
                 if (rc == 1) {
                     return ok();
                 }
-                return err(X509Error.bad_signature);
+                return err(X509Error::bad_signature);
             }
             awslc::ERR_clear_error();
-            return err(X509Error.invalid_key);
+            return err(X509Error::invalid_key);
         }
     }
-    return err(X509Error.invalid_der);
+    return err(X509Error::invalid_der);
 }
 
 /// Returns the CSR's Subject Common Name (`CN`), or `null` if absent.
@@ -415,7 +415,7 @@ pub fn Csr.verify_signature(self: &Self) fails X509Error {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Csr.subject_cn(self: &Self): String? fails X509Error {
+pub fn Csr.subject_cn(): String? fails X509Error {
     /// SAFETY(ffi): `X509_REQ_get_subject_name` returns a borrowed `X509_NAME*` read via `extract_cn_from_name`.
     unsafe {
         if let r = self.raw {
@@ -450,7 +450,7 @@ fn collect_csr_sans(
                     if let obj = awslc::X509_EXTENSION_get_object(ext) {
                         if (awslc::OBJ_obj2nid(obj.cast_const()) == xsys::NID_SUBJECT_ALT_NAME) {
                             if (seen_san) {
-                                return err(X509Error.invalid_der);
+                                return err(X509Error::invalid_der);
                             }
                             seen_san = true;
                             let raw_gens = awslc::X509V3_EXT_d2i(ext);
@@ -463,7 +463,7 @@ fn collect_csr_sans(
                             };
                             awslc::ERR_clear_error();
                             if (gens.ptr == null) {
-                                return err(X509Error.invalid_der);
+                                return err(X509Error::invalid_der);
                             }
                             if let g = gens.ptr {
                                 try xsys::collect_sans_from_gens(
@@ -493,9 +493,9 @@ fn collect_csr_sans(
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Csr.san_dns_names(self: &Self): ArrayList<String> fails X509Error {
-    var out = ArrayList<String>.new();
-    var dummy_ips = ArrayList<IpAddr>.new();
+pub fn Csr.san_dns_names(): ArrayList<String> fails X509Error {
+    var out = ArrayList<String>::new();
+    var dummy_ips = ArrayList<IpAddr>::new();
     if let r = self.raw {
         try collect_csr_sans(r, true, &mut out, false, &mut dummy_ips);
     }
@@ -511,9 +511,9 @@ pub fn Csr.san_dns_names(self: &Self): ArrayList<String> fails X509Error {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Csr.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error {
-    var dummy_dns = ArrayList<String>.new();
-    var out = ArrayList<IpAddr>.new();
+pub fn Csr.san_ip_addrs(): ArrayList<IpAddr> fails X509Error {
+    var dummy_dns = ArrayList<String>::new();
+    var out = ArrayList<IpAddr>::new();
     if let r = self.raw {
         try collect_csr_sans(r, false, &mut dummy_dns, true, &mut out);
     }

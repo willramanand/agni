@@ -19,14 +19,14 @@ struct BarrierRound {
 }
 
 /// A barrier for `n` threads (`n` of 0 or 1: `wait` never blocks).
-pub fn Barrier.new(n: usize): Barrier {
-    let round = Mutex<BarrierRound>.new(BarrierRound { count: 0, generation: 0 });
-    return Barrier { round: move round, arrived: Condvar.new(), total: n };
+pub fn Barrier::new(n: usize): Barrier {
+    let round = Mutex<BarrierRound>::new(BarrierRound { count: 0, generation: 0 });
+    return Barrier { round: move round, arrived: Condvar::new(), total: n };
 }
 
 /// Blocks until `n` threads have called `wait` in this round. True for exactly one of them
 /// (the last to arrive, the leader), false for the others.
-pub fn Barrier.wait(self: &Self): bool {
+pub fn Barrier.wait(): bool {
     var guard = self.round.lock();
     let generation = guard.get().generation;
     guard.get_mut().count += 1;

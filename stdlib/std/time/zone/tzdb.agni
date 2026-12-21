@@ -168,7 +168,7 @@ fn load_embedded_zone(id: StringView): LoadedZone? fails ZonedError {
         let payload = embedded_zone_payload(zidx);
         let parsed = try tzif::parse_tzif(payload);
         return ok(
-            LoadedZone { id_str: String.from(id), fixed_offset: null, tzif: move parsed, }
+            LoadedZone { id_str: String::from(id), fixed_offset: null, tzif: move parsed, }
         );
     }
     return ok(null);
@@ -224,7 +224,7 @@ pub(pkg) fn read_bounded_tzif_file(file: &mut fs::File): ArrayList<u8> fails Zon
     if (meta.size > (MAX_TZIF_BYTES as u64)) {
         return err(.limit_exceeded);
     }
-    var out = ArrayList<u8>.with_capacity(
+    var out = ArrayList<u8>::with_capacity(
         if (meta.size > 0 && meta.size <= 65536) { meta.size as usize } else { 4096 }
     );
     var chunk: u8[4096] = [0; 4096];
@@ -290,11 +290,11 @@ fn has_nul_byte(bytes: Slice<u8>): bool {
 
 fn copy_path(p: &Path): Path {
     let src = p.as_bytes();
-    var buf = ArrayList<u8>.with_capacity(src.len());
+    var buf = ArrayList<u8>::with_capacity(src.len());
     for (b in src) {
         buf.push(*b);
     }
-    return Path.from_os(OsString.from_bytes(move buf));
+    return Path::from_os(OsString::from_bytes(move buf));
 }
 
 fn load_confined_from_dir(root_dir: StringView, id: StringView): LoadedZone? fails ZonedError {
@@ -311,7 +311,7 @@ fn load_confined_from_dir(root_dir: StringView, id: StringView): LoadedZone? fai
     };
     var joined = copy_path(&root_canon);
     joined.push(id);
-    var open_res = fs::File.open(&joined);
+    var open_res = fs::File::open(&joined);
     match move open_res {
         ok(opened) => {
             var file = move opened;
@@ -328,7 +328,7 @@ fn load_confined_from_dir(root_dir: StringView, id: StringView): LoadedZone? fai
             let parsed = try tzif::parse_tzif(bytes.as_slice());
             return ok(
                 LoadedZone {
-                    id_str: String.from(id),
+                    id_str: String::from(id),
                     fixed_offset: null,
                     tzif: move parsed,
                 }
@@ -383,7 +383,7 @@ pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
 pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
     if (id == "UTC" || id == "Z") {
         return ok(
-            LoadedZone { id_str: String.from("UTC"), fixed_offset: 0, tzif: null }
+            LoadedZone { id_str: String::from("UTC"), fixed_offset: 0, tzif: null }
         );
     }
     if (!validate_zone_id(id)) {
@@ -414,7 +414,7 @@ pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
 /// Queries OS local time zone (`GetDynamicTimeZoneInformation` on Windows).
 @target::os("windows")
 pub(pkg) fn load_local_zone(): LoadedZone {
-    var key_buf = ArrayList<u8>.new();
+    var key_buf = ArrayList<u8>::new();
     if let info = sys::dynamic_timezone_info(&mut key_buf) {
         if (!info.dynamic_dst_disabled && key_buf.len() > 0) {
             if let iana = lookup_windows_iana_id(key_buf.as_slice()) {
@@ -438,25 +438,25 @@ pub(pkg) fn load_local_zone(): LoadedZone {
             std_off
         };
         let zone_name = if (key_buf.len() > 0) {
-            match String.from_utf8(move key_buf) {
+            match String::from_utf8(move key_buf) {
                 ok(s) => move s,
                 // An undecodable OS label leaves the known local offsets usable.
-                err(_) => String.from("local"),
+                err(_) => String::from("local"),
             }
         } else {
-            String.from("local")
+            String::from("local")
         };
         if (!info.has_dst) {
             return LoadedZone { id_str: move zone_name, fixed_offset: std_off, tzif: null, };
         }
         let px = PosixTz {
-            std_abbr: String.from("STD"),
+            std_abbr: String::from("STD"),
             std_offset_secs: std_off,
             has_dst: true,
-            dst_abbr: String.from("DST"),
+            dst_abbr: String::from("DST"),
             dst_offset_secs: dst_off,
             start: PosixRule {
-                kind: PosixRuleKind.month_week_day,
+                kind: PosixRuleKind::month_week_day,
                 month: info.dst_month,
                 week: info.dst_week,
                 dow: info.dst_dow,
@@ -464,7 +464,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                 time_secs: ((info.dst_hour as i32) * 3600) + ((info.dst_min as i32) * 60) + (info.dst_sec as i32),
             },
             end: PosixRule {
-                kind: PosixRuleKind.month_week_day,
+                kind: PosixRuleKind::month_week_day,
                 month: info.std_month,
                 week: info.std_week,
                 dow: info.std_dow,
@@ -472,20 +472,20 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                 time_secs: ((info.std_hour as i32) * 3600) + ((info.std_min as i32) * 60) + (info.std_sec as i32),
             },
         };
-        var types = ArrayList<TtInfo>.with_capacity(1);
-        types.push(TtInfo { utoff: std_off, is_dst: false, abbr: String.from("STD") });
+        var types = ArrayList<TtInfo>::with_capacity(1);
+        types.push(TtInfo { utoff: std_off, is_dst: false, abbr: String::from("STD") });
         return LoadedZone {
             id_str: move zone_name,
             fixed_offset: null,
             tzif: TzifData {
-                transitions: ArrayList<i64>.new(),
-                type_indices: ArrayList<u8>.new(),
+                transitions: ArrayList<i64>::new(),
+                type_indices: ArrayList<u8>::new(),
                 types: move types,
                 posix: move px,
             },
         };
     }
-    return LoadedZone { id_str: String.from("UTC"), fixed_offset: 0, tzif: null };
+    return LoadedZone { id_str: String::from("UTC"), fixed_offset: 0, tzif: null };
 }
 
 fn extract_zoneinfo_suffix(path_bytes: Slice<u8>): StringView? {
@@ -539,20 +539,20 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                         if (!has_colon) {
                             match tzif::parse_posix_tz(spec) {
                                 ok(px) => {
-                                    var types = ArrayList<TtInfo>.with_capacity(1);
+                                    var types = ArrayList<TtInfo>::with_capacity(1);
                                     types.push(
                                         TtInfo {
                                             utoff: px.std_offset_secs,
                                             is_dst: false,
-                                            abbr: String.from(&px.std_abbr),
+                                            abbr: String::from(&px.std_abbr),
                                         }
                                     );
                                     return LoadedZone {
-                                        id_str: String.from(spec),
+                                        id_str: String::from(spec),
                                         fixed_offset: null,
                                         tzif: TzifData {
-                                            transitions: ArrayList<i64>.new(),
-                                            type_indices: ArrayList<u8>.new(),
+                                            transitions: ArrayList<i64>::new(),
+                                            type_indices: ArrayList<u8>::new(),
                                             types: move types,
                                             posix: move px,
                                         },
@@ -570,18 +570,18 @@ pub(pkg) fn load_local_zone(): LoadedZone {
         err(_) => {},
     }
 
-    var local_id = String.from("local");
+    var local_id = String::from("local");
     match fs::read_link("/etc/localtime") {
         ok(target) => {
             if let suffix = extract_zoneinfo_suffix(target.as_bytes()) {
-                local_id = String.from(suffix);
+                local_id = String::from(suffix);
             }
         },
         err(_) => {
             match fs::canonical("/etc/localtime") {
                 ok(canon) => {
                     if let suffix = extract_zoneinfo_suffix(canon.as_bytes()) {
-                        local_id = String.from(suffix);
+                        local_id = String::from(suffix);
                     }
                 },
                 // Keep the local label as a fallback. The zone file may still be readable.
@@ -589,7 +589,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
             }
         },
     }
-    match fs::File.open("/etc/localtime") {
+    match fs::File::open("/etc/localtime") {
         ok(file) => {
             var f = move file;
             match read_bounded_tzif_file(&mut f) {
@@ -613,5 +613,5 @@ pub(pkg) fn load_local_zone(): LoadedZone {
         // Use the UTC fallback when no local zone file is available.
         err(_) => {},
     }
-    return LoadedZone { id_str: String.from("UTC"), fixed_offset: 0, tzif: null };
+    return LoadedZone { id_str: String::from("UTC"), fixed_offset: 0, tzif: null };
 }

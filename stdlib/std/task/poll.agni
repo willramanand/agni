@@ -22,7 +22,7 @@ pub const READABLE: u32 = 1;
 pub const WRITABLE: u32 = 2;
 
 /// One readiness report from `Poller.wait`.
-pub struct PollEvent impl Copy {
+pub struct PollEvent: Copy {
     /// The token given to `register`.
     pub token: u64;
     /// Readable (or EOF / error: a read will not block).
@@ -236,7 +236,7 @@ pub struct PollWaker {
 }
 
 /// Wakes the poller's current or next `wait` (any thread; several wakes may merge into one).
-pub fn PollWaker.wake(self: &Self) {
+pub fn PollWaker.wake() {
     signal_source(self.source.get().handle);
 }
 
@@ -257,11 +257,11 @@ fn signal_source(h: usize) {
 /// (several wakes merge). Keeps the wake source alive, like the `PollWaker` it came from; cheap
 /// to clone, any thread. Register it once per loop (an executor's `wait` loop, a server shard),
 /// not per connection.
-pub fn PollWaker.to_waker(self: &Self): waker::Waker {
+pub fn PollWaker.to_waker(): waker::Waker {
     // SAFETY: `source_into_raw` moves one strong `AtomicShared` ref into the data word, balanced
     /// SAFETY(handle): Packs cloned `AtomicShared<WakeSource>` into thread-safe `Waker` with paired `clone`/`release` vtable.
     unsafe {
-        return waker::Waker.from_raw(
+        return waker::Waker::from_raw(
             source_into_raw(self.source.clone()),
             waker::WakerVtable {
                 wake: signal_source_wake,
@@ -275,7 +275,7 @@ pub fn PollWaker.to_waker(self: &Self): waker::Waker {
 type SourcePtr = const AtomicShared<WakeSource>*;
 
 fn source_into_raw(s: AtomicShared<WakeSource>): usize {
-    var slot = memory_core::Uninit<AtomicShared<WakeSource>>.new();
+    var slot = memory_core::Uninit<AtomicShared<WakeSource>>::new();
     /// SAFETY(pun): Transfers pointer-sized `AtomicShared<WakeSource>` ownership into raw `usize` waker data.
     unsafe {
         slot.write(move s);
@@ -307,7 +307,7 @@ fn release_source_wake(data: usize) {
 }
 
 /// Another waker for the same poller.
-pub fn PollWaker.clone(self: &Self): PollWaker {
+pub fn PollWaker.clone(): PollWaker {
     return PollWaker { source: self.source.clone() };
 }
 
@@ -331,7 +331,7 @@ pub struct Poller {
 /// A poller with no registrations.
 ///
 /// @fails Returns `io::IoError` if the OS poller (IOCP + AFD / epoll + eventfd) cannot be created.
-pub fn Poller.new(): Poller fails io_error::IoError {
+pub fn Poller::new(): Poller fails io_error::IoError {
     @target::os("windows") {
         var port: usize = 0;
         /// SAFETY(ffi): Creates a new Windows I/O completion port with valid zero-null arguments.
@@ -339,9 +339,9 @@ pub fn Poller.new(): Poller fails io_error::IoError {
             port = CreateIoCompletionPort(INVALID_HANDLE, 0, 0, 1);
         }
         if (port == 0) {
-            return err(io_error::IoError.from_os(last_error()));
+            return err(io_error::IoError::from_os(last_error()));
         }
-        let wake = AtomicShared.new(WakeSource { handle: port });
+        let wake = AtomicShared::new(WakeSource { handle: port });
         var afd: usize = 0;
         let name_buf: u16[20] = AFD_NAME;
         let name = UnicodeString {
@@ -379,7 +379,7 @@ pub fn Poller.new(): Poller fails io_error::IoError {
             );
         }
         if (status != 0) {
-            return err(io_error::IoError.from_os(status));
+            return err(io_error::IoError::from_os(status));
         }
         var ok_assoc = false;
         /// SAFETY(ffi): Both `afd` and `port` are open Win32 handles bound via `CreateIoCompletionPort`.
@@ -390,18 +390,18 @@ pub fn Poller.new(): Poller fails io_error::IoError {
         if (!ok_assoc) {
             let code = last_error();
             sys::close_handle(afd);
-            return err(io_error::IoError.from_os(code));
+            return err(io_error::IoError::from_os(code));
         }
         return ok(
             Poller {
                 wake: move wake,
                 afd: afd,
-                regs: ArrayList<(own SockReg)?>.new(),
-                fds: ArrayList<usize>.new(),
-                interests: ArrayList<u32>.new(),
-                tokens: ArrayList<u64>.new(),
-                free: ArrayList<usize>.new(),
-                rearm: ArrayList<usize>.new(),
+                regs: ArrayList<(own SockReg)?>::new(),
+                fds: ArrayList<usize>::new(),
+                interests: ArrayList<u32>::new(),
+                tokens: ArrayList<u64>::new(),
+                free: ArrayList<usize>::new(),
+                rearm: ArrayList<usize>::new(),
                 live: 0,
             }
         );
@@ -410,34 +410,34 @@ pub fn Poller.new(): Poller fails io_error::IoError {
         let ep = match sys::epoll_new() {
             ok(fd) => fd,
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         };
         let efd = match sys::eventfd_new() {
             ok(fd) => fd,
             err(code) => {
                 sys::close_handle(ep);
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         };
-        let wake = AtomicShared.new(WakeSource { handle: efd });
+        let wake = AtomicShared::new(WakeSource { handle: efd });
         match sys::epoll_ctl_events(ep, 1, efd, READABLE, WAKE_TOKEN) {
             ok() => {},
             err(code) => {
                 sys::close_handle(ep);
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         }
         return ok(
             Poller {
                 wake: move wake,
                 afd: ep,
-                regs: ArrayList<(own SockReg)?>.new(),
-                fds: ArrayList<usize>.new(),
-                interests: ArrayList<u32>.new(),
-                tokens: ArrayList<u64>.new(),
-                free: ArrayList<usize>.new(),
-                rearm: ArrayList<usize>.new(),
+                regs: ArrayList<(own SockReg)?>::new(),
+                fds: ArrayList<usize>::new(),
+                interests: ArrayList<u32>::new(),
+                tokens: ArrayList<u64>::new(),
+                free: ArrayList<usize>::new(),
+                rearm: ArrayList<usize>::new(),
                 live: 0,
             }
         );
@@ -466,22 +466,22 @@ pub fn request_fine_timer() {
 }
 
 /// A waker for this poller (any thread).
-pub fn Poller.waker(self: &Self): PollWaker {
+pub fn Poller.waker(): PollWaker {
     return PollWaker { source: self.wake.clone() };
 }
 
 /// Live registrations.
-pub fn Poller.len(self: &Self): usize {
+pub fn Poller.len(): usize {
     return self.live;
 }
 
 /// The underlying OS poller handle (Windows `\Device\Afd` / Linux epoll fd).
-pub(pkg) fn Poller.os_handle(self: &Self): usize {
+pub(pkg) fn Poller.os_handle(): usize {
     return self.afd;
 }
 
 /// The underlying wake handle (Windows IOCP handle / Linux eventfd).
-pub(pkg) fn Poller.wake_handle(self: &Self): usize {
+pub(pkg) fn Poller.wake_handle(): usize {
     return self.wake.get().handle;
 }
 
@@ -490,8 +490,8 @@ pub(pkg) fn Poller.wake_handle(self: &Self): usize {
 /// The socket must stay open until `deregister`.
 ///
 /// @fails Returns `io::IoError` if the OS refuses the socket.
-pub fn Poller.register(
-    self: &mut Self,
+pub mut fn Poller.register(
+    
     sock: usize,
     token: u64,
     interest: u32
@@ -548,7 +548,7 @@ pub fn Poller.register(
                 err(code) => {
                     self.fds[slot] = 0;
                     self.free.push(slot);
-                    return err(io_error::IoError.from_os(code));
+                    return err(io_error::IoError::from_os(code));
                 },
             }
         }
@@ -558,7 +558,7 @@ pub fn Poller.register(
 }
 
 /// Changes what registration `id` waits for (`0` = nothing until the next `modify`).
-pub fn Poller.modify(self: &mut Self, id: usize, interest: u32) {
+pub mut fn Poller.modify(id: usize, interest: u32) {
     @target::os("windows") {
         var cancel = false;
         var queue = false;
@@ -607,7 +607,7 @@ pub fn Poller.modify(self: &mut Self, id: usize, interest: u32) {
 }
 
 /// Stops watching registration `id` (call before closing its socket). Its id may be reused.
-pub fn Poller.deregister(self: &mut Self, id: usize) {
+pub mut fn Poller.deregister(id: usize) {
     @target::os("windows") {
         var free_now = false;
         var cancel = false;
@@ -651,8 +651,8 @@ pub fn Poller.deregister(self: &mut Self, id: usize) {
 /// timeout or wake).
 ///
 /// @fails Returns `io::IoError` if the OS wait fails.
-pub fn Poller.wait(
-    self: &mut Self,
+pub mut fn Poller.wait(
+    
     out: &mut ArrayList<PollEvent>,
     timeout: Duration?
 ): usize fails io_error::IoError {
@@ -694,7 +694,7 @@ pub fn Poller.wait(
             if (code == WAIT_TIMEOUT as i32) {
                 return ok(out.len());
             }
-            return err(io_error::IoError.from_os(code));
+            return err(io_error::IoError::from_os(code));
         }
         for (i in 0..(removed as usize)) {
             let ctx = entries[i].overlapped;
@@ -711,7 +711,7 @@ pub fn Poller.wait(
         let n = match sys::epoll_wait_events(self.afd, &mut slots, &mut flags, millis) {
             ok(n) => n,
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         };
         for (i in 0..n) {
@@ -869,7 +869,7 @@ fn base_socket(sock: usize): usize fails io_error::IoError {
 }
 
 @target::os("windows")
-fn Poller.queue_rearm(self: &mut Self, id: usize) {
+mut fn Poller.queue_rearm(id: usize) {
     if let reg = &mut self.regs[id] {
         if (reg.queued) {
             return;
@@ -895,7 +895,7 @@ fn afd_mask(interest: u32): u32 {
 // registration whose submit fails is reported closed (its owner reads, sees the error and
 // deregisters) and stops waiting until its next `modify`; the others are still submitted.
 @target::os("windows")
-fn Poller.submit_rearms(self: &mut Self, out: &mut ArrayList<PollEvent>) {
+mut fn Poller.submit_rearms(out: &mut ArrayList<PollEvent>) {
     var i: usize = 0;
     while (i < self.rearm.len()) {
         let id = self.rearm[i];
@@ -956,7 +956,7 @@ fn Poller.submit_rearms(self: &mut Self, out: &mut ArrayList<PollEvent>) {
 }
 
 @target::os("windows")
-fn Poller.cancel_poll(self: &mut Self, id: usize) {
+mut fn Poller.cancel_poll(id: usize) {
     if let reg = &mut self.regs[id] {
         var cancel_iosb = IoStatusBlock { status: 0, information: 0 };
         /// SAFETY(ffi): `self.afd` and boxed `reg.iosb`/`cancel_iosb` are live for `NtCancelIoFileEx`.
@@ -968,7 +968,7 @@ fn Poller.cancel_poll(self: &mut Self, id: usize) {
 
 // Takes the completion of slot `id`'s poll: reports its events and queues the re-arm.
 @target::os("windows")
-fn Poller.complete(self: &mut Self, id: usize, out: &mut ArrayList<PollEvent>) {
+mut fn Poller.complete(id: usize, out: &mut ArrayList<PollEvent>) {
     if (id >= self.regs.len()) {
         return;
     }

@@ -61,7 +61,7 @@ struct ParseState {
     body_wire_init: bool;
 }
 
-fn ParseState.new(limits: ServerLimits): Self {
+fn ParseState::new(limits: ServerLimits): Self {
     return ParseState {
         max_header_bytes: limits.max_header_bytes,
         max_header_count: limits.max_header_count,
@@ -74,12 +74,12 @@ fn ParseState.new(limits: ServerLimits): Self {
         headers_complete: false,
         message_complete: false,
         error_kind: null,
-        error_detail: String.new(),
-        url_buf: ArrayList<u8>.new(),
-        field_buf: ArrayList<u8>.new(),
-        val_buf: ArrayList<u8>.new(),
-        headers: Headers.new(),
-        body_buf: ArrayList<u8>.new(),
+        error_detail: String::new(),
+        url_buf: ArrayList<u8>::new(),
+        field_buf: ArrayList<u8>::new(),
+        val_buf: ArrayList<u8>::new(),
+        headers: Headers::new(),
+        body_buf: ArrayList<u8>::new(),
         body_buf_pos: 0,
         body_bytes_total: 0,
         body_out_ptr: null,
@@ -91,7 +91,7 @@ fn ParseState.new(limits: ServerLimits): Self {
     };
 }
 
-fn ParseState.reset_for_next(self: &mut Self, limits: ServerLimits) {
+mut fn ParseState.reset_for_next(limits: ServerLimits) {
     self.max_header_bytes = limits.max_header_bytes;
     self.max_header_count = limits.max_header_count;
     self.max_body_bytes = limits.max_body_bytes;
@@ -107,7 +107,7 @@ fn ParseState.reset_for_next(self: &mut Self, limits: ServerLimits) {
     self.url_buf.clear();
     self.field_buf.clear();
     self.val_buf.clear();
-    self.headers = Headers.new();
+    self.headers = Headers::new();
     self.body_buf.clear();
     self.body_buf_pos = 0;
     self.body_bytes_total = 0;
@@ -129,7 +129,7 @@ unsafe fn append_c_bytes(dst: &mut ArrayList<u8>, at: (const c_char*)?, len: usi
             let up = memory::transmute<const u8*>(p);
             let anchor: u8 = 0;
             // llhttp hands (at, len) inside the buffer given to llhttp_execute.
-            dst.extend_from_slice(Slice.from_raw_parts(&anchor, up, len));
+            dst.extend_from_slice(Slice::from_raw_parts(&anchor, up, len));
         }
     }
 }
@@ -150,33 +150,33 @@ fn flush_current_header(st: &mut ParseState): bool {
     if (st.field_buf.is_empty()) {
         return true;
     }
-    var f_bytes = ArrayList<u8>.new();
+    var f_bytes = ArrayList<u8>::new();
     f_bytes.extend_from_slice(st.field_buf.as_slice());
-    var v_bytes = ArrayList<u8>.new();
+    var v_bytes = ArrayList<u8>::new();
     v_bytes.extend_from_slice(st.val_buf.as_slice());
     st.field_buf.clear();
     st.val_buf.clear();
     st.in_header_value = false;
 
-    var name_str = String.new();
-    match String.from_utf8(move f_bytes) {
+    var name_str = String::new();
+    match String::from_utf8(move f_bytes) {
         ok(s) => {
             name_str = move s;
         },
         err(_) => { // fallback: error translated to domain error type
             st.error_kind = .invalid_header;
-            st.error_detail = String.from("non-UTF-8 HTTP header name");
+            st.error_detail = String::from("non-UTF-8 HTTP header name");
             return false;
         },
     }
-    var val_str = String.new();
-    match String.from_utf8(move v_bytes) {
+    var val_str = String::new();
+    match String::from_utf8(move v_bytes) {
         ok(s) => {
             val_str = move s;
         },
         err(_) => { // fallback: error translated to domain error type
             st.error_kind = .invalid_header;
-            st.error_detail = String.from("non-UTF-8 HTTP header value");
+            st.error_detail = String::from("non-UTF-8 HTTP header value");
             return false;
         },
     }
@@ -184,7 +184,7 @@ fn flush_current_header(st: &mut ParseState): bool {
         !is_valid_header_name(name_str.view()) || !is_valid_header_value(val_str.view())
     ) {
         st.error_kind = .invalid_header;
-        st.error_detail = String.from("invalid bytes in HTTP header");
+        st.error_detail = String::from("invalid bytes in HTTP header");
         return false;
     }
     match st.headers.append(name_str.view(), val_str.view()) {
@@ -193,7 +193,7 @@ fn flush_current_header(st: &mut ParseState): bool {
         },
         err(_) => { // fallback: error translated to domain error type
             st.error_kind = .invalid_header;
-            st.error_detail = String.from("rejected HTTP header");
+            st.error_detail = String::from("rejected HTTP header");
             return false;
         },
     }
@@ -212,7 +212,7 @@ extern C fn cb_on_url(
             // header_bytes already includes the preceding target fragments.
             if (n > st.max_header_bytes - st.header_bytes) {
                 st.error_kind = .header_too_large;
-                st.error_detail = String.from("request line exceeds max_header_bytes");
+                st.error_detail = String::from("request line exceeds max_header_bytes");
                 return -1;
             }
             append_c_bytes(&mut st.url_buf, at, n);
@@ -240,14 +240,14 @@ extern C fn cb_on_header_field(
             let n = len as usize;
             if (st.header_bytes + n > st.max_header_bytes) {
                 st.error_kind = .header_too_large;
-                st.error_detail = String.from("HTTP headers exceed max_header_bytes");
+                st.error_detail = String::from("HTTP headers exceed max_header_bytes");
                 return -1;
             }
             if (st.field_buf.is_empty()) {
                 st.header_count += 1;
                 if (st.header_count > st.max_header_count) {
                     st.error_kind = .header_too_large;
-                    st.error_detail = String.from("HTTP header count exceeds max_header_count");
+                    st.error_detail = String::from("HTTP header count exceeds max_header_count");
                     return -1;
                 }
             }
@@ -272,7 +272,7 @@ extern C fn cb_on_header_value(
             let n = len as usize;
             if (st.header_bytes + n > st.max_header_bytes) {
                 st.error_kind = .header_too_large;
-                st.error_detail = String.from("HTTP header value exceeds max_header_bytes");
+                st.error_detail = String::from("HTTP header value exceeds max_header_bytes");
                 return -1;
             }
             append_c_bytes(&mut st.val_buf, at, n);
@@ -306,7 +306,7 @@ extern C fn cb_on_headers_complete(p: llhttp::llhttp__internal_s*?): c_int {
                 return -1;
             }
             st.headers_complete = true;
-            return llhttp::llhttp_errno.HPE_PAUSED.raw() as c_int; // ffi: range checked for C ABI / wire boundary
+            return llhttp::llhttp_errno::HPE_PAUSED.raw() as c_int; // ffi: range checked for C ABI / wire boundary
         }
     }
     return -1;
@@ -324,7 +324,7 @@ extern C fn cb_on_body(
             let n = len as usize;
             if (n > st.max_body_bytes || st.body_bytes_total > st.max_body_bytes - n) {
                 st.error_kind = .body_too_large;
-                st.error_detail = String.from("HTTP request body exceeds max_body_bytes");
+                st.error_detail = String::from("HTTP request body exceeds max_body_bytes");
                 return -1;
             }
             st.body_bytes_total += n;
@@ -349,7 +349,7 @@ extern C fn cb_on_body(
                     let up = memory::transmute<const u8*>(src_p);
                     let anchor: u8 = 0;
                     st.body_buf.extend_from_slice(
-                        Slice.from_raw_parts(&anchor, up.add(copied), n - copied)
+                        Slice::from_raw_parts(&anchor, up.add(copied), n - copied)
                     );
                 }
             }
@@ -365,7 +365,7 @@ extern C fn cb_on_message_complete(p: llhttp::llhttp__internal_s*?): c_int {
         unsafe {
             let st = &mut *sp;
             st.message_complete = true;
-            return llhttp::llhttp_errno.HPE_PAUSED.raw() as c_int; // ffi: range checked for C ABI / wire boundary
+            return llhttp::llhttp_errno::HPE_PAUSED.raw() as c_int; // ffi: range checked for C ABI / wire boundary
         }
     }
     return -1;
@@ -379,28 +379,28 @@ unsafe fn method_from_parser(parser: llhttp::llhttp_t*?): Method {
             code = (*p).method as c_uint;
         }
     }
-    if (code == llhttp::llhttp_method.HTTP_DELETE.raw()) {
+    if (code == llhttp::llhttp_method::HTTP_DELETE.raw()) {
         return .delete;
     }
-    if (code == llhttp::llhttp_method.HTTP_GET.raw()) {
+    if (code == llhttp::llhttp_method::HTTP_GET.raw()) {
         return .get;
     }
-    if (code == llhttp::llhttp_method.HTTP_HEAD.raw()) {
+    if (code == llhttp::llhttp_method::HTTP_HEAD.raw()) {
         return .head;
     }
-    if (code == llhttp::llhttp_method.HTTP_POST.raw()) {
+    if (code == llhttp::llhttp_method::HTTP_POST.raw()) {
         return .post;
     }
-    if (code == llhttp::llhttp_method.HTTP_PUT.raw()) {
+    if (code == llhttp::llhttp_method::HTTP_PUT.raw()) {
         return .put;
     }
-    if (code == llhttp::llhttp_method.HTTP_PATCH.raw()) {
+    if (code == llhttp::llhttp_method::HTTP_PATCH.raw()) {
         return .patch;
     }
-    if (code == llhttp::llhttp_method.HTTP_OPTIONS.raw()) {
+    if (code == llhttp::llhttp_method::HTTP_OPTIONS.raw()) {
         return .options;
     }
-    if (code == llhttp::llhttp_method.HTTP_CONNECT.raw()) {
+    if (code == llhttp::llhttp_method::HTTP_CONNECT.raw()) {
         return .connect;
     }
     return .other;
@@ -415,7 +415,7 @@ unsafe fn raw_method_from_parser(parser: llhttp::llhttp_t*?): String {
                 memory::transmute<llhttp::llhttp_method_t>(m)
             ) {
                 let up = memory::transmute<const u8*>(cp);
-                var bytes = ArrayList<u8>.new();
+                var bytes = ArrayList<u8>::new();
                 var i: usize = 0;
                 while (i < 32) {
                     let b = *up.add(i);
@@ -425,7 +425,7 @@ unsafe fn raw_method_from_parser(parser: llhttp::llhttp_t*?): String {
                     bytes.push(b);
                     i += 1;
                 }
-                match String.from_utf8(move bytes) {
+                match String::from_utf8(move bytes) {
                     ok(s) => {
                         return s;
                     },
@@ -434,18 +434,18 @@ unsafe fn raw_method_from_parser(parser: llhttp::llhttp_t*?): String {
             }
         }
     }
-    return String.from("OTHER");
+    return String::from("OTHER");
 }
 
 fn c_error_to_http(st: &ParseState, parser: &llhttp::llhttp_t): HttpError {
     if let k = st.error_kind {
-        return HttpError.with_detail(k, st.error_detail.view());
+        return HttpError::with_detail(k, st.error_detail.view());
     }
     /// SAFETY(ffi): `&raw *parser` is live and `llhttp_get_error_reason` returns a static NUL-terminated C string bounded to `i < 256`.
     unsafe {
         if let rp = llhttp::llhttp_get_error_reason(&raw *parser) {
             let up = memory::transmute<const u8*>(rp);
-            var bytes = ArrayList<u8>.new();
+            var bytes = ArrayList<u8>::new();
             var i: usize = 0;
             while (i < 256) {
                 let b = *up.add(i);
@@ -455,15 +455,15 @@ fn c_error_to_http(st: &ParseState, parser: &llhttp::llhttp_t): HttpError {
                 bytes.push(b);
                 i += 1;
             }
-            match String.from_utf8(move bytes) {
+            match String::from_utf8(move bytes) {
                 ok(s) => {
-                    return HttpError.with_detail(.invalid_request, s.view());
+                    return HttpError::with_detail(.invalid_request, s.view());
                 },
                 err(_) => {}, // fallback: error translated to domain error type
             }
         }
     }
-    return HttpError.of(.invalid_request);
+    return HttpError::of(.invalid_request);
 }
 
 /// Parsed HTTP/1.1 request head returned before reading any message body bytes.
@@ -487,30 +487,30 @@ pub struct HttpReader {
 }
 
 /// Returns `true` when unparsed bytes remain buffered inside this reader.
-pub(pkg) fn HttpReader.has_pending_bytes(self: &Self): bool {
+pub(pkg) fn HttpReader.has_pending_bytes(): bool {
     return self.buf_pos < self.buf.len();
 }
 
 /// Returns `true` when decoded or unparsed body bytes remain buffered inside this reader.
-pub(pkg) fn HttpReader.has_buffered_body(self: &Self): bool {
+pub(pkg) fn HttpReader.has_buffered_body(): bool {
     return self.state.body_buf_pos < self.state.body_buf.len() ||
         (!self.state.message_complete && self.buf_pos < self.buf.len());
 }
 
 /// Returns `true` once the current message body has been completely decoded and drained.
-pub(pkg) fn HttpReader.is_body_complete(self: &Self): bool {
+pub(pkg) fn HttpReader.is_body_complete(): bool {
     return self.state.message_complete && self.state.body_buf_pos >= self.state.body_buf.len();
 }
 
 /// Count of unparsed buffered bytes.
-pub(pkg) fn HttpReader.buffered(self: &Self): usize {
+pub(pkg) fn HttpReader.buffered(): usize {
     return self.buf.len() - self.buf_pos;
 }
 
 /// True once the buffered bytes hold a whole request head (a blank line ends it). `scan_from`
 /// keeps the scan position (relative to the unparsed bytes) between calls; reset it to 0
 /// after each `read_head`.
-pub(pkg) fn HttpReader.head_ready(self: &Self, scan_from: &mut usize): bool {
+pub(pkg) fn HttpReader.head_ready(scan_from: &mut usize): bool {
     let end = self.buf.len();
     var i = self.buf_pos + *scan_from;
     if (*scan_from == 0) {
@@ -547,7 +547,7 @@ pub(pkg) fn HttpReader.head_ready(self: &Self, scan_from: &mut usize): bool {
 
 /// After `read_head`: the body length still to come when the request has a `Content-Length`
 /// body, null for chunked or no body.
-pub(pkg) fn HttpReader.fixed_body_len(self: &Self): u64? {
+pub(pkg) fn HttpReader.fixed_body_len(): u64? {
     // llhttp flags: F_CHUNKED = 0x8, F_CONTENT_LENGTH = 0x20.
     if ((self.parser.flags & 8) != 0 || (self.parser.flags & 32) == 0) {
         return null;
@@ -557,8 +557,8 @@ pub(pkg) fn HttpReader.fixed_body_len(self: &Self): u64? {
 
 /// Reads once from `stream` into the buffer (a non-blocking stream surfaces `would_block`).
 /// @fails Propagates input errors from the underlying stream or operating system.
-pub(pkg) fn HttpReader.read_more<ref S: io_stream::Read>(
-    self: &mut Self,
+pub(pkg) mut fn HttpReader.read_more<ref S: io_stream::Read>(
+    
     stream: &mut S
 ): usize fails io_error::IoError {
     if (self.buf_pos > 0 && self.buf_pos >= self.buf.len()) {
@@ -573,8 +573,8 @@ pub(pkg) fn HttpReader.read_more<ref S: io_stream::Read>(
 
 /// Returns any unread bytes already buffered after the HTTP/1.1 head (such as pipelined
 /// frames after a `101 Switching Protocols` Upgrade request), clearing the internal buffer.
-pub(pkg) fn HttpReader.take_pending(self: &mut Self): ArrayList<u8> {
-    var out = ArrayList<u8>.new();
+pub(pkg) mut fn HttpReader.take_pending(): ArrayList<u8> {
+    var out = ArrayList<u8>::new();
     if (self.buf_pos < self.buf.len()) {
         let slice = self.buf.as_slice();
         out.extend_from_slice(slice[self.buf_pos..slice.len()]);
@@ -585,7 +585,7 @@ pub(pkg) fn HttpReader.take_pending(self: &mut Self): ArrayList<u8> {
 }
 
 /// Creates a fresh strict HTTP/1.1 `HttpReader` configured with `limits`.
-pub fn HttpReader.new(limits: ServerLimits): Self {
+pub fn HttpReader::new(limits: ServerLimits): Self {
     var settings = memory::c_zeroed<llhttp::llhttp_settings_t>();
     var parser = memory::c_zeroed<llhttp::llhttp_t>();
     /// SAFETY(ffi): initializes stack-allocated `llhttp_settings_t` and `llhttp_t` via `llhttp_settings_init` and `llhttp_init`.
@@ -603,15 +603,15 @@ pub fn HttpReader.new(limits: ServerLimits): Self {
     return HttpReader {
         parser: parser,
         settings: settings,
-        state: ParseState.new(limits),
-        buf: ArrayList<u8>.new(),
+        state: ParseState::new(limits),
+        buf: ArrayList<u8>::new(),
         buf_pos: 0,
         head_active: false,
     };
 }
 
 /// Appends raw wire bytes to this reader's internal buffer for sans-IO incremental parsing.
-pub(pkg) fn HttpReader.feed_bytes(self: &mut Self, bytes: Slice<u8>) {
+pub(pkg) mut fn HttpReader.feed_bytes(bytes: Slice<u8>) {
     if (self.buf_pos > 0 && self.buf_pos >= self.buf.len()) {
         self.buf.clear();
         self.buf_pos = 0;
@@ -622,7 +622,7 @@ pub(pkg) fn HttpReader.feed_bytes(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Resets this reader cleanly before parsing the next pipelined/keep-alive request head.
-pub(pkg) fn HttpReader.reset_head(self: &mut Self, limits: ServerLimits) {
+pub(pkg) mut fn HttpReader.reset_head(limits: ServerLimits) {
     compact_input(&mut self.buf, &mut self.buf_pos);
     self.state.reset_for_next(limits);
     self.sync_parser_ptrs();
@@ -636,7 +636,7 @@ pub(pkg) fn HttpReader.reset_head(self: &mut Self, limits: ServerLimits) {
 /// Feeds any currently buffered wire bytes into `llhttp` for request-head parsing; returns `true`
 /// once headers are complete (ready for `finish_parsed_head`).
 /// @fails Propagates HTTP framing, stream state or transport errors.
-fn HttpReader.pump_head_buffered(self: &mut Self): bool fails HttpError {
+mut fn HttpReader.pump_head_buffered(): bool fails HttpError {
     while (!self.state.headers_complete && self.buf_pos < self.buf.len()) {
         let start = self.buf_pos;
         let avail = self.buf.len() - start;
@@ -644,12 +644,12 @@ fn HttpReader.pump_head_buffered(self: &mut Self): bool fails HttpError {
         let rc_u = step.0.raw();
         self.buf_pos += step.1;
         if (
-            rc_u == llhttp::llhttp_errno.HPE_PAUSED.raw() && self.state.headers_complete
+            rc_u == llhttp::llhttp_errno::HPE_PAUSED.raw() && self.state.headers_complete
         ) {
             break;
         }
         if (
-            rc_u != llhttp::llhttp_errno.HPE_OK.raw() || self.state.error_kind != null
+            rc_u != llhttp::llhttp_errno::HPE_OK.raw() || self.state.error_kind != null
         ) {
             self.head_active = false;
             return err(c_error_to_http(&self.state, &self.parser));
@@ -658,8 +658,8 @@ fn HttpReader.pump_head_buffered(self: &mut Self): bool fails HttpError {
     return ok(self.state.headers_complete);
 }
 
-fn HttpReader.finish_parsed_head(
-    self: &mut Self,
+mut fn HttpReader.finish_parsed_head(
+    
     remote_addr: StringView
 ): ParsedHead fails HttpError {
     // Resume with 0 bytes so llhttp runs `after_headers_complete`: validates Transfer-Encoding and
@@ -672,30 +672,30 @@ fn HttpReader.finish_parsed_head(
     let after_step = self.exec_slice(0, 0);
     let after_rc_u = after_step.0.raw();
     if (
-        after_rc_u != llhttp::llhttp_errno.HPE_OK.raw() &&
-            !(after_rc_u == llhttp::llhttp_errno.HPE_PAUSED.raw() && self.state.message_complete)
+        after_rc_u != llhttp::llhttp_errno::HPE_OK.raw() &&
+            !(after_rc_u == llhttp::llhttp_errno::HPE_PAUSED.raw() && self.state.message_complete)
     ) {
         self.head_active = false;
         return err(c_error_to_http(&self.state, &self.parser));
     }
 
-    var raw_url_bytes = ArrayList<u8>.new();
+    var raw_url_bytes = ArrayList<u8>::new();
     raw_url_bytes.extend_from_slice(self.state.url_buf.as_slice());
     var i: usize = 0;
-    var url_str = String.new();
-    match String.from_utf8(move raw_url_bytes) {
+    var url_str = String::new();
+    match String::from_utf8(move raw_url_bytes) {
         ok(s) => {
             url_str = move s;
         },
         err(_) => { // fallback: error translated to domain error type
             self.head_active = false;
-            return err(HttpError.with_detail(.invalid_uri, "non-UTF-8 request target"));
+            return err(HttpError::with_detail(.invalid_uri, "non-UTF-8 request target"));
         },
     }
-    let uri = try Uri.parse(url_str.view());
+    let uri = try Uri::parse(url_str.view());
 
-    var method = Method.other;
-    var raw_method = String.new();
+    var method = Method::other;
+    var raw_method = String::new();
     var keep_alive = false;
     /// SAFETY(ffi): `&raw mut self.parser` is live and initialized; invokes `method_from_parser`, `raw_method_from_parser`, and `llhttp_should_keep_alive`.
     unsafe {
@@ -710,10 +710,10 @@ fn HttpReader.finish_parsed_head(
     // Require HTTP/1.x (reject unsupported versions cleanly).
     if (v_major != 1) {
         self.head_active = false;
-        return err(HttpError.with_detail(.protocol, "unsupported HTTP version"));
+        return err(HttpError::with_detail(.protocol, "unsupported HTTP version"));
     }
 
-    var headers_out = Headers.new();
+    var headers_out = Headers::new();
     let h_slice = self.state.headers.as_slice();
     i = 0;
     while (i < h_slice.len()) {
@@ -725,7 +725,7 @@ fn HttpReader.finish_parsed_head(
     if (v_minor == 1 && headers_out.get_all("host").len() != 1) {
         self.head_active = false;
         return err(
-            HttpError.with_detail(
+            HttpError::with_detail(
                 .invalid_request,
                 "HTTP/1.1 request must contain exactly one Host header"
             )
@@ -739,10 +739,10 @@ fn HttpReader.finish_parsed_head(
         version_major: v_major,
         version_minor: v_minor,
         headers: move headers_out,
-        path_params: ArrayList<QueryParam>.new(),
-        remote_addr: String.from(remote_addr),
+        path_params: ArrayList<QueryParam>::new(),
+        remote_addr: String::from(remote_addr),
         protocol: null,
-        body_buf: ArrayList<u8>.new(),
+        body_buf: ArrayList<u8>::new(),
         body_loaded: !has_body,
     };
 
@@ -752,8 +752,8 @@ fn HttpReader.finish_parsed_head(
 
 /// Sans-IO request-head step over previously fed bytes; returns `null` when more bytes are needed.
 /// @fails Propagates HTTP framing, stream state or transport errors.
-pub(pkg) fn HttpReader.poll_head(
-    self: &mut Self,
+pub(pkg) mut fn HttpReader.poll_head(
+    
     limits: ServerLimits,
     remote_addr: StringView
 ): ParsedHead? fails HttpError {
@@ -768,20 +768,20 @@ pub(pkg) fn HttpReader.poll_head(
 }
 
 /// Sans-IO EOF completion check while parsing headers/body.
-pub(pkg) fn HttpReader.finish_eof(self: &mut Self): HttpError? {
+pub(pkg) mut fn HttpReader.finish_eof(): HttpError? {
     return self.finish_body_at_eof();
 }
 
 /// Sans-IO body decode step into `out`, returning `(bytes_copied, is_body_eof)`.
 /// @fails Propagates HTTP framing, stream state or transport errors.
-pub(pkg) fn HttpReader.poll_body_chunk(
-    self: &mut Self,
+pub(pkg) mut fn HttpReader.poll_body_chunk(
+    
     out: SliceMut<u8>,
     max_total: usize
 ): (usize, bool) fails HttpError {
     self.state.max_body_bytes = max_total;
     if (self.state.body_bytes_total > max_total) {
-        return err(HttpError.of(.body_too_large));
+        return err(HttpError::of(.body_too_large));
     }
     let buffered = drain_body_bytes(
         &mut self.state.body_buf,
@@ -814,12 +814,12 @@ pub(pkg) fn HttpReader.poll_body_chunk(
         let rc_u = step.0.raw();
         self.buf_pos += step.1;
         if (
-            rc_u == llhttp::llhttp_errno.HPE_PAUSED.raw() && self.state.message_complete
+            rc_u == llhttp::llhttp_errno::HPE_PAUSED.raw() && self.state.message_complete
         ) {
             break;
         }
         if (
-            rc_u != llhttp::llhttp_errno.HPE_OK.raw() || self.state.error_kind != null
+            rc_u != llhttp::llhttp_errno::HPE_OK.raw() || self.state.error_kind != null
         ) {
             self.clear_body_out();
             return err(c_error_to_http(&self.state, &self.parser));
@@ -851,13 +851,13 @@ pub(pkg) fn compact_input(buf: &mut ArrayList<u8>, pos: &mut usize) {
     *pos = 0;
 }
 
-fn HttpReader.sync_parser_ptrs(self: &mut Self) {
+mut fn HttpReader.sync_parser_ptrs() {
     self.parser.settings = (&raw mut self.settings).cast<void>();
     self.parser.data = (&raw mut self.state).cast<void>();
 }
 
-fn HttpReader.exec_slice(
-    self: &mut Self,
+mut fn HttpReader.exec_slice(
+    
     start: usize,
     len: usize
 ): (llhttp::llhttp_errno_t, usize) {
@@ -876,7 +876,7 @@ fn HttpReader.exec_slice(
         let dp = (&raw base[start]).cast<c_char>();
         let rc = llhttp::llhttp_execute(&raw mut self.parser, dp, len);
         let rc_u = rc.raw();
-        if (rc_u == llhttp::llhttp_errno.HPE_OK.raw()) {
+        if (rc_u == llhttp::llhttp_errno::HPE_OK.raw()) {
             return (rc, len);
         }
         var consumed = len;
@@ -891,8 +891,8 @@ fn HttpReader.exec_slice(
     }
 }
 
-fn HttpReader.fill_buffer<ref S: io_stream::Read>(
-    self: &mut Self,
+mut fn HttpReader.fill_buffer<ref S: io_stream::Read>(
+    
     stream: &mut S
 ): usize fails HttpError {
     if (self.buf_pos > 0 && self.buf_pos >= self.buf.len()) {
@@ -911,9 +911,9 @@ fn HttpReader.fill_buffer<ref S: io_stream::Read>(
                 _ => false,
             };
             if (is_to) {
-                return err(HttpError.with_detail(.timeout, "request body read timed out"));
+                return err(HttpError::with_detail(.timeout, "request body read timed out"));
             }
-            return err(HttpError.from_io(e));
+            return err(HttpError::from_io(e));
         },
     }
 }
@@ -925,31 +925,31 @@ fn check_body_min_rate(st: &ParseState): HttpError? {
     }
     if let started = (*st).body_started {
         let elapsed = started.elapsed();
-        if (elapsed >= Duration.from_secs(5)) {
+        if (elapsed >= Duration::from_secs(5)) {
             let needed = (elapsed.as_millis() * (min_rate as u64)) / 1000;
             if ((*st).body_wire_bytes < needed) {
-                return HttpError.with_detail(.timeout, "request body rate below body_min_rate");
+                return HttpError::with_detail(.timeout, "request body rate below body_min_rate");
             }
         }
     }
     return null;
 }
 
-fn HttpReader.finish_body_at_eof(self: &mut Self): HttpError? {
+mut fn HttpReader.finish_body_at_eof(): HttpError? {
     self.sync_parser_ptrs();
-    var fin = llhttp::llhttp_errno.HPE_OK;
+    var fin = llhttp::llhttp_errno::HPE_OK;
     /// SAFETY(ffi): `self.parser` is initialized and synced via `sync_parser_ptrs()` before calling `llhttp_finish`.
     unsafe {
         fin = llhttp::llhttp_finish(&raw mut self.parser);
     }
     let fin_u = fin.raw();
     if (
-        (fin_u == llhttp::llhttp_errno.HPE_OK.raw() ||
-            fin_u == llhttp::llhttp_errno.HPE_PAUSED.raw()) && self.state.message_complete
+        (fin_u == llhttp::llhttp_errno::HPE_OK.raw() ||
+            fin_u == llhttp::llhttp_errno::HPE_PAUSED.raw()) && self.state.message_complete
     ) {
         return null;
     }
-    return HttpError.with_detail(.invalid_request, "unexpected EOF while reading request body");
+    return HttpError::with_detail(.invalid_request, "unexpected EOF while reading request body");
 }
 
 /// Copies only the requested prefix and retains the remaining decoded body.
@@ -974,7 +974,7 @@ pub(pkg) fn drain_body_bytes(
     return take;
 }
 
-fn HttpReader.clear_body_out(self: &mut Self) {
+mut fn HttpReader.clear_body_out() {
     self.state.body_out_ptr = null;
     self.state.body_out_cap = 0;
     self.state.body_out_len = 0;
@@ -985,8 +985,8 @@ fn HttpReader.clear_body_out(self: &mut Self) {
 /// on clean EOF before a request starts.
 ///
 /// @fails Returns `HttpError` if headers exceed `limits`, violate RFC 9112 framing, or transport fails.
-pub fn HttpReader.read_head<ref S: io_stream::Read>(
-    self: &mut Self,
+pub mut fn HttpReader.read_head<ref S: io_stream::Read>(
+    
     stream: &mut S,
     limits: ServerLimits,
     remote_addr: StringView
@@ -997,7 +997,7 @@ pub fn HttpReader.read_head<ref S: io_stream::Read>(
     // Slowloris bound: the head must be complete within `header_timeout` of its first byte.
     var head_started: Instant? = null;
     if (saw_any_byte) {
-        head_started = Instant.now();
+        head_started = Instant::now();
     }
     while (!try self.pump_head_buffered()) {
         let n = try self.fill_buffer(stream);
@@ -1007,7 +1007,7 @@ pub fn HttpReader.read_head<ref S: io_stream::Read>(
                 return ok(null);
             }
             return err(
-                HttpError.with_detail(
+                HttpError::with_detail(
                     .invalid_request,
                     "unexpected EOF while reading request headers"
                 )
@@ -1018,14 +1018,14 @@ pub fn HttpReader.read_head<ref S: io_stream::Read>(
             if (started.elapsed() >= limits.header_timeout) {
                 self.head_active = false;
                 return err(
-                    HttpError.with_detail(
+                    HttpError::with_detail(
                         .timeout,
                         "request head not complete within header_timeout"
                     )
                 );
             }
         } else {
-            head_started = Instant.now();
+            head_started = Instant::now();
         }
     }
 
@@ -1038,8 +1038,8 @@ pub fn HttpReader.read_head<ref S: io_stream::Read>(
 /// entire payload in memory, and preserving any pipelined remainder in `HttpReader.buf`.
 ///
 /// @fails Returns `HttpError` (`.body_too_large` -> 413, `.timeout` -> 408, framing -> 400, or `.io`).
-pub fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
-    self: &mut Self,
+pub mut fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
+    
     stream: &mut S,
     out: SliceMut<u8>,
     max_total: usize
@@ -1049,7 +1049,7 @@ pub fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
     }
     self.state.max_body_bytes = max_total;
     if (self.state.body_bytes_total > max_total) {
-        return err(HttpError.of(.body_too_large));
+        return err(HttpError::of(.body_too_large));
     }
     let buffered = drain_body_bytes(
         &mut self.state.body_buf,
@@ -1063,7 +1063,7 @@ pub fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
         return ok(0);
     }
     if (!self.state.body_wire_init) {
-        self.state.body_started = Instant.now();
+        self.state.body_started = Instant::now();
         self.state.body_wire_bytes = (self.buf.len() - self.buf_pos) as u64;
         self.state.body_wire_init = true;
     }
@@ -1082,12 +1082,12 @@ pub fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
             let rc_u = step.0.raw();
             self.buf_pos += step.1;
             if (
-                rc_u == llhttp::llhttp_errno.HPE_PAUSED.raw() && self.state.message_complete
+                rc_u == llhttp::llhttp_errno::HPE_PAUSED.raw() && self.state.message_complete
             ) {
                 break;
             }
             if (
-                rc_u != llhttp::llhttp_errno.HPE_OK.raw() || self.state.error_kind != null
+                rc_u != llhttp::llhttp_errno::HPE_OK.raw() || self.state.error_kind != null
             ) {
                 self.clear_body_out();
                 return err(c_error_to_http(&self.state, &self.parser));
@@ -1129,8 +1129,8 @@ pub fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
 /// `max_body_bytes` and preserving any trailing pipelined bytes for subsequent keep-alive requests.
 ///
 /// @fails Returns `HttpError` (`.body_too_large` -> 413, framing error -> 400, or `.io`).
-pub fn HttpReader.read_body<ref S: io_stream::Read>(
-    self: &mut Self,
+pub mut fn HttpReader.read_body<ref S: io_stream::Read>(
+    
     stream: &mut S,
     dst: &mut ArrayList<u8>,
     max_body_bytes: usize
@@ -1139,7 +1139,7 @@ pub fn HttpReader.read_body<ref S: io_stream::Read>(
     self.state.max_body_bytes = max_body_bytes;
     self.clear_body_out();
     if (self.state.body_bytes_total > max_body_bytes) {
-        return err(HttpError.of(.body_too_large));
+        return err(HttpError::of(.body_too_large));
     }
     if (self.state.body_buf_pos < self.state.body_buf.len()) {
         let s = self.state.body_buf.as_slice();
@@ -1152,7 +1152,7 @@ pub fn HttpReader.read_body<ref S: io_stream::Read>(
     }
 
     if (!self.state.body_wire_init) {
-        self.state.body_started = Instant.now();
+        self.state.body_started = Instant::now();
         self.state.body_wire_bytes = (self.buf.len() - self.buf_pos) as u64;
         self.state.body_wire_init = true;
     }
@@ -1165,12 +1165,12 @@ pub fn HttpReader.read_body<ref S: io_stream::Read>(
             let rc_u = step.0.raw();
             self.buf_pos += step.1;
             if (
-                rc_u == llhttp::llhttp_errno.HPE_PAUSED.raw() && self.state.message_complete
+                rc_u == llhttp::llhttp_errno::HPE_PAUSED.raw() && self.state.message_complete
             ) {
                 break;
             }
             if (
-                rc_u != llhttp::llhttp_errno.HPE_OK.raw() || self.state.error_kind != null
+                rc_u != llhttp::llhttp_errno::HPE_OK.raw() || self.state.error_kind != null
             ) {
                 return err(c_error_to_http(&self.state, &self.parser));
             }

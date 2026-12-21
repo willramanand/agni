@@ -58,17 +58,17 @@ fn push_u16_dec(dst: &mut ArrayList<u8>, value: u16) {
 
 fn parse_port_slice(raw: Slice<u8>): u16 fails WsError {
     if (raw.len() > 5) {
-        return err(WsError.with_detail(.invalid_url, "invalid WebSocket URL port"));
+        return err(WsError::with_detail(.invalid_url, "invalid WebSocket URL port"));
     }
     if let acc = ascii::parse_u64_strict(raw) {
         if (acc > 0 && acc <= 65535) {
             return ok(acc as u16); // bounded: 1..=65535 checked above
         }
         return err(
-            WsError.with_detail(.invalid_url, "WebSocket URL port out of range 1..=65535")
+            WsError::with_detail(.invalid_url, "WebSocket URL port out of range 1..=65535")
         );
     }
-    return err(WsError.with_detail(.invalid_url, "invalid WebSocket URL port"));
+    return err(WsError::with_detail(.invalid_url, "invalid WebSocket URL port"));
 }
 
 /// Parses `ws://` and `wss://` URLs, rejecting `#fragment`, `userinfo@`, non-WebSocket schemes,
@@ -81,12 +81,12 @@ pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
         let b = bytes[i];
         if (b == 35) {
             return err(
-                WsError.with_detail(.invalid_url, "WebSocket URL must not contain '#' fragment")
+                WsError::with_detail(.invalid_url, "WebSocket URL must not contain '#' fragment")
             );
         }
         if (b == 0 || b == 10 || b == 13 || b < 32 || b == 32) {
             return err(
-                WsError.with_detail(
+                WsError::with_detail(
                     .invalid_url,
                     "WebSocket URL contains control or whitespace byte"
                 )
@@ -113,7 +113,7 @@ pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
         after_scheme = 6;
     } else {
         return err(
-            WsError.with_detail(.invalid_url, "WebSocket URL must start with ws:// or wss://")
+            WsError::with_detail(.invalid_url, "WebSocket URL must start with ws:// or wss://")
         );
     }
 
@@ -126,17 +126,17 @@ pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
         }
         if (bytes[i] == 64) {
             return err(
-                WsError.with_detail(.invalid_url, "WebSocket URL must not contain userinfo")
+                WsError::with_detail(.invalid_url, "WebSocket URL must not contain userinfo")
             );
         }
         i += 1;
     }
 
     if (auth_end == after_scheme) {
-        return err(WsError.with_detail(.invalid_url, "WebSocket URL missing host"));
+        return err(WsError::with_detail(.invalid_url, "WebSocket URL missing host"));
     }
 
-    var host_b = ArrayList<u8>.new();
+    var host_b = ArrayList<u8>::new();
     var is_ipv6 = false;
     var port: u16 = if (is_tls) { 443 } else { 80 };
     var has_explicit_port = false;
@@ -157,15 +157,15 @@ pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
         if let c = close_br {
             cb_idx = c;
         } else {
-            return err(WsError.with_detail(.invalid_url, "unterminated IPv6 host literal"));
+            return err(WsError::with_detail(.invalid_url, "unterminated IPv6 host literal"));
         }
         if (host_b.is_empty()) {
-            return err(WsError.with_detail(.invalid_url, "empty IPv6 host literal"));
+            return err(WsError::with_detail(.invalid_url, "empty IPv6 host literal"));
         }
         if (cb_idx + 1 < auth_end) {
             if (bytes[cb_idx + 1] != 58) {
                 return err(
-                    WsError.with_detail(.invalid_url, "unexpected characters after IPv6 host")
+                    WsError::with_detail(.invalid_url, "unexpected characters after IPv6 host")
                 );
             }
             port = try parse_port_slice(bytes[(cb_idx + 2)..auth_end]);
@@ -178,7 +178,7 @@ pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
             if (bytes[i] == 58) {
                 if (colon_idx != null) {
                     return err(
-                        WsError.with_detail(
+                        WsError::with_detail(
                             .invalid_url,
                             "invalid unbracketed host with multiple colons"
                         )
@@ -190,13 +190,13 @@ pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
         }
         let host_end = if let ci = colon_idx { ci } else { auth_end };
         if (host_end == after_scheme) {
-            return err(WsError.with_detail(.invalid_url, "WebSocket URL missing host"));
+            return err(WsError::with_detail(.invalid_url, "WebSocket URL missing host"));
         }
         i = after_scheme;
         while (i < host_end) {
             let hb = bytes[i];
             if (hb == 92) {
-                return err(WsError.with_detail(.invalid_url, "invalid backslash in host"));
+                return err(WsError::with_detail(.invalid_url, "invalid backslash in host"));
             }
             host_b.push(hb);
             i += 1;
@@ -207,7 +207,7 @@ pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
         }
     }
 
-    var auth_b = ArrayList<u8>.new();
+    var auth_b = ArrayList<u8>::new();
     if (is_ipv6) {
         auth_b.push(91);
         auth_b.extend_from_slice(host_b.as_slice());
@@ -221,7 +221,7 @@ pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
         push_u16_dec(&mut auth_b, port);
     }
 
-    var pq_b = ArrayList<u8>.new();
+    var pq_b = ArrayList<u8>::new();
     if (auth_end >= bytes.len()) {
         pq_b.push(47);
     } else {
@@ -231,27 +231,27 @@ pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
         pq_b.extend_from_slice(bytes[auth_end..bytes.len()]);
     }
 
-    let host_str = match String.from_utf8(move host_b) {
+    let host_str = match String::from_utf8(move host_b) {
         ok(s) => move s,
         err(_) => {
             return err(
-                WsError.with_detail(.invalid_url, "non-UTF-8 host in WebSocket URL")
+                WsError::with_detail(.invalid_url, "non-UTF-8 host in WebSocket URL")
             );
         },
     };
-    let auth_str = match String.from_utf8(move auth_b) {
+    let auth_str = match String::from_utf8(move auth_b) {
         ok(s) => move s,
         err(_) => {
             return err(
-                WsError.with_detail(.invalid_url, "non-UTF-8 authority in WebSocket URL")
+                WsError::with_detail(.invalid_url, "non-UTF-8 authority in WebSocket URL")
             );
         },
     };
-    let pq_str = match String.from_utf8(move pq_b) {
+    let pq_str = match String::from_utf8(move pq_b) {
         ok(s) => move s,
         err(_) => {
             return err(
-                WsError.with_detail(.invalid_url, "non-UTF-8 path in WebSocket URL")
+                WsError::with_detail(.invalid_url, "non-UTF-8 path in WebSocket URL")
             );
         },
     };
@@ -299,14 +299,14 @@ pub fn is_forbidden_ws_header(name: StringView): bool {
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub fn validate_extra_ws_header(name: StringView, value: StringView) fails WsError {
     if (!is_rfc_token(name)) {
-        return err(WsError.with_detail(.invalid_header, "invalid WebSocket header name"));
+        return err(WsError::with_detail(.invalid_header, "invalid WebSocket header name"));
     }
     if (!validate_ws_header_value(value)) {
-        return err(WsError.with_detail(.invalid_header, "invalid WebSocket header value"));
+        return err(WsError::with_detail(.invalid_header, "invalid WebSocket header value"));
     }
     if (is_forbidden_ws_header(name)) {
         return err(
-            WsError.with_detail(
+            WsError::with_detail(
                 .invalid_header,
                 "header is reserved by WebSocket framing/handshake"
             )
@@ -317,7 +317,7 @@ pub fn validate_extra_ws_header(name: StringView, value: StringView) fails WsErr
 
 /// Computes `Base64(SHA-1(client_key || WS_MAGIC_GUID))` (`RFC 6455` §4.2.2).
 pub fn compute_accept_key(client_key: StringView): String {
-    var h = legacy::Sha1.new();
+    var h = legacy::Sha1::new();
     h.update(client_key.bytes());
     h.update(WS_MAGIC_GUID.bytes());
     let digest = h.finish();
@@ -386,7 +386,7 @@ pub fn header_has_csv_token_icase(
 /// Extracts all validated comma-separated subprotocol tokens from `Sec-WebSocket-Protocol` headers.
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub fn parse_client_subprotocols(headers: &Headers): ArrayList<String> fails WsError {
-    var out = ArrayList<String>.new();
+    var out = ArrayList<String>::new();
     let vals = (*headers).get_all("Sec-WebSocket-Protocol");
     var vi: usize = 0;
     while (vi < vals.len()) {
@@ -398,19 +398,19 @@ pub fn parse_client_subprotocols(headers: &Headers): ArrayList<String> fails WsE
             if (i == b.len() || b[i] == 44) {
                 let (st, en) = trim_ows(b, seg_start, i);
                 if (en > st) {
-                    var tok_b = ArrayList<u8>.new();
+                    var tok_b = ArrayList<u8>::new();
                     tok_b.extend_from_slice(b[st..en]);
-                    let tok = match String.from_utf8(move tok_b) {
+                    let tok = match String::from_utf8(move tok_b) {
                         ok(t) => move t,
                         err(_) => {
                             return err(
-                                WsError.http_status(400, "non-UTF-8 Sec-WebSocket-Protocol token")
+                                WsError::http_status(400, "non-UTF-8 Sec-WebSocket-Protocol token")
                             );
                         },
                     };
                     if (!is_rfc_token(tok.view())) {
                         return err(
-                            WsError.http_status(400, "invalid Sec-WebSocket-Protocol token")
+                            WsError::http_status(400, "invalid Sec-WebSocket-Protocol token")
                         );
                     }
                     out.push(move tok);
@@ -431,7 +431,7 @@ pub fn negotiate_subprotocol(offered: Slice<String>, supported: Slice<String>): 
         var j: usize = 0;
         while (j < offered.len()) {
             if (supported[i].view() == offered[j].view()) {
-                return String.from(supported[i].view());
+                return String::from(supported[i].view());
             }
             j += 1;
         }
@@ -446,16 +446,16 @@ fn single_trimmed_header(headers: &Headers, name: StringView): String? fails WsE
         return ok(null);
     }
     if (vals.len() > 1) {
-        return err(WsError.http_status(400, "duplicate WebSocket handshake header"));
+        return err(WsError::http_status(400, "duplicate WebSocket handshake header"));
     }
     let s = vals[0].view();
     let b = s.bytes();
     let (st, en) = trim_ows(b, 0, b.len());
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     out.extend_from_slice(b[st..en]);
-    return match String.from_utf8(move out) {
+    return match String::from_utf8(move out) {
         ok(t) => ok(t),
-        err(_) => err(WsError.http_status(400, "invalid header encoding")),
+        err(_) => err(WsError::http_status(400, "invalid header encoding")),
     };
 }
 
@@ -513,24 +513,24 @@ pub fn validate_server_upgrade_request(
             (*req).headers.contains("Transfer-Encoding")
     ) {
         return err(
-            WsError.http_status(
+            WsError::http_status(
                 400,
                 "WebSocket upgrade request must not carry a body or framing headers"
             )
         );
     }
 
-    if ((*req).method == Method.connect) {
+    if ((*req).method == Method::connect) {
         // RFC 8441 HTTP/2 Extended CONNECT
         if let proto = &(*req).protocol {
             if (!proto.view().eq_ignore_ascii_case("websocket")) {
                 return err(
-                    WsError.http_status(400, "Extended CONNECT :protocol must be websocket")
+                    WsError::http_status(400, "Extended CONNECT :protocol must be websocket")
                 );
             }
         } else {
             return err(
-                WsError.http_status(
+                WsError::http_status(
                     400,
                     "CONNECT WebSocket upgrade requires :protocol = websocket"
                 )
@@ -538,7 +538,7 @@ pub fn validate_server_upgrade_request(
         }
         if ((*req).headers.get_all("Host").len() != 1) {
             return err(
-                WsError.http_status(400, "missing authority/Host on Extended CONNECT")
+                WsError::http_status(400, "missing authority/Host on Extended CONNECT")
             );
         }
         if (
@@ -546,7 +546,7 @@ pub fn validate_server_upgrade_request(
                 (*req).headers.contains("Sec-WebSocket-Key")
         ) {
             return err(
-                WsError.http_status(
+                WsError::http_status(
                     400,
                     "RFC 8441 Extended CONNECT forbids Connection, Upgrade, or Sec-WebSocket-Key"
                 )
@@ -556,15 +556,15 @@ pub fn validate_server_upgrade_request(
         if let ver = move ver_opt {
             if (ver.view() != "13") {
                 return err(
-                    WsError.http_status(426, "unsupported Sec-WebSocket-Version (expected 13)")
+                    WsError::http_status(426, "unsupported Sec-WebSocket-Version (expected 13)")
                 );
             }
         } else {
-            return err(WsError.http_status(426, "missing Sec-WebSocket-Version: 13"));
+            return err(WsError::http_status(426, "missing Sec-WebSocket-Version: 13"));
         }
         if (!check_allowed_origin(req, allowed_origins)) {
             return err(
-                WsError.http_status(403, "Origin rejected by WebSocket server policy")
+                WsError::http_status(403, "Origin rejected by WebSocket server policy")
             );
         }
         let offered = try parse_client_subprotocols(&(*req).headers);
@@ -572,56 +572,56 @@ pub fn validate_server_upgrade_request(
         return ok(
             ServerUpgradeCheck {
                 is_h2: true,
-                client_key: String.new(),
+                client_key: String::new(),
                 selected_subprotocol: move chosen,
             }
         );
     }
 
     // RFC 6455 HTTP/1.1 Upgrade
-    if ((*req).method != Method.get) {
-        return err(WsError.http_status(400, "HTTP/1.1 WebSocket upgrade requires GET"));
+    if ((*req).method != Method::get) {
+        return err(WsError::http_status(400, "HTTP/1.1 WebSocket upgrade requires GET"));
     }
     if ((*req).version_major != 1 || (*req).version_minor != 1) {
-        return err(WsError.http_status(400, "WebSocket HTTP/1.1 upgrade requires HTTP/1.1"));
+        return err(WsError::http_status(400, "WebSocket HTTP/1.1 upgrade requires HTTP/1.1"));
     }
     let host_vals = (*req).headers.get_all("Host");
     if (host_vals.len() != 1 || host_vals[0].is_empty()) {
-        return err(WsError.http_status(400, "missing or duplicate Host header"));
+        return err(WsError::http_status(400, "missing or duplicate Host header"));
     }
     if (!header_has_csv_token_icase(&(*req).headers, "Connection", "upgrade")) {
-        return err(WsError.http_status(400, "missing Connection: Upgrade token"));
+        return err(WsError::http_status(400, "missing Connection: Upgrade token"));
     }
     if (!header_has_csv_token_icase(&(*req).headers, "Upgrade", "websocket")) {
-        return err(WsError.http_status(400, "missing Upgrade: websocket token"));
+        return err(WsError::http_status(400, "missing Upgrade: websocket token"));
     }
 
     let key_opt = try single_trimmed_header(&(*req).headers, "Sec-WebSocket-Key");
-    var client_key = String.new();
+    var client_key = String::new();
     if let k = move key_opt {
         if (!verify_sec_ws_key_16_bytes(k.view())) {
             return err(
-                WsError.http_status(400, "invalid Sec-WebSocket-Key (must decode to 16 bytes)")
+                WsError::http_status(400, "invalid Sec-WebSocket-Key (must decode to 16 bytes)")
             );
         }
         client_key = move k;
     } else {
-        return err(WsError.http_status(400, "missing Sec-WebSocket-Key"));
+        return err(WsError::http_status(400, "missing Sec-WebSocket-Key"));
     }
 
     let ver_opt = try single_trimmed_header(&(*req).headers, "Sec-WebSocket-Version");
     if let ver = move ver_opt {
         if (ver.view() != "13") {
             return err(
-                WsError.http_status(426, "unsupported Sec-WebSocket-Version (expected 13)")
+                WsError::http_status(426, "unsupported Sec-WebSocket-Version (expected 13)")
             );
         }
     } else {
-        return err(WsError.http_status(426, "missing Sec-WebSocket-Version: 13"));
+        return err(WsError::http_status(426, "missing Sec-WebSocket-Version: 13"));
     }
 
     if (!check_allowed_origin(req, allowed_origins)) {
-        return err(WsError.http_status(403, "Origin rejected by WebSocket server policy"));
+        return err(WsError::http_status(403, "Origin rejected by WebSocket server policy"));
     }
 
     let offered = try parse_client_subprotocols(&(*req).headers);
@@ -645,7 +645,7 @@ fn validate_server_subprotocol_choice(
     }
     if (vals.len() > 1) {
         return err(
-            WsError.with_detail(
+            WsError::with_detail(
                 .handshake_failed,
                 "server sent multiple Sec-WebSocket-Protocol headers"
             )
@@ -654,18 +654,18 @@ fn validate_server_subprotocol_choice(
     let proto = vals[0].view();
     if (!is_rfc_token(proto)) {
         return err(
-            WsError.with_detail(.handshake_failed, "invalid server Sec-WebSocket-Protocol")
+            WsError::with_detail(.handshake_failed, "invalid server Sec-WebSocket-Protocol")
         );
     }
     var i: usize = 0;
     while (i < offered.len()) {
         if (proto == offered[i].view()) {
-            return ok(String.from(proto));
+            return ok(String::from(proto));
         }
         i += 1;
     }
     return err(
-        WsError.with_detail(
+        WsError::with_detail(
             .handshake_failed,
             "server selected a WebSocket subprotocol that client did not offer"
         )
@@ -682,17 +682,17 @@ pub fn validate_client_h1_response(
 ): String? fails WsError {
     if (status != 101) {
         return err(
-            WsError.http_status(status, "server did not switch protocols (expected HTTP 101)")
+            WsError::http_status(status, "server did not switch protocols (expected HTTP 101)")
         );
     }
     if (!header_has_csv_token_icase(headers, "Upgrade", "websocket")) {
         return err(
-            WsError.with_detail(.handshake_failed, "missing Upgrade: websocket in 101 response")
+            WsError::with_detail(.handshake_failed, "missing Upgrade: websocket in 101 response")
         );
     }
     if (!header_has_csv_token_icase(headers, "Connection", "upgrade")) {
         return err(
-            WsError.with_detail(.handshake_failed, "missing Connection: Upgrade in 101 response")
+            WsError::with_detail(.handshake_failed, "missing Connection: Upgrade in 101 response")
         );
     }
     let expected_accept = compute_accept_key(client_key);
@@ -700,17 +700,17 @@ pub fn validate_client_h1_response(
     if let acc = move accept_opt {
         if (acc.view() != expected_accept.view()) {
             return err(
-                WsError.with_detail(.handshake_failed, "Sec-WebSocket-Accept digest mismatch")
+                WsError::with_detail(.handshake_failed, "Sec-WebSocket-Accept digest mismatch")
             );
         }
     } else {
         return err(
-            WsError.with_detail(.handshake_failed, "missing Sec-WebSocket-Accept header")
+            WsError::with_detail(.handshake_failed, "missing Sec-WebSocket-Accept header")
         );
     }
     if ((*headers).contains("Sec-WebSocket-Extensions")) {
         return err(
-            WsError.with_detail(
+            WsError::with_detail(
                 .handshake_failed,
                 "server negotiated unrequested Sec-WebSocket-Extensions"
             )
@@ -728,12 +728,12 @@ pub fn validate_client_h2_response(
 ): String? fails WsError {
     if (status != 200) {
         return err(
-            WsError.http_status(status, "RFC 8441 Extended CONNECT failed (expected status 200)")
+            WsError::http_status(status, "RFC 8441 Extended CONNECT failed (expected status 200)")
         );
     }
     if ((*headers).contains("Sec-WebSocket-Extensions")) {
         return err(
-            WsError.with_detail(
+            WsError::with_detail(
                 .handshake_failed,
                 "server negotiated unrequested Sec-WebSocket-Extensions"
             )

@@ -83,7 +83,7 @@ fn release_weak<linear T: Owned>(block: AtomicBlock<T>*) {
 }
 
 /// Moves `value` into a new block with strong 1. Allocation failure stops the program.
-pub fn AtomicShared.new(value: T): Self {
+pub fn AtomicShared::new(value: T): Self {
     let found = memory::alloc(
         memory::size_of<AtomicBlock<T>>(),
         memory::align_of<AtomicBlock<T>>()
@@ -96,8 +96,8 @@ pub fn AtomicShared.new(value: T): Self {
         );
         block.write(
             AtomicBlock<T> {
-                strong: Atomic<usize>.new(1),
-                weak: Atomic<usize>.new(1),
+                strong: Atomic<usize>::new(1),
+                weak: Atomic<usize>::new(1),
                 value: move value
             }
         );
@@ -107,53 +107,53 @@ pub fn AtomicShared.new(value: T): Self {
 
 /// The block as a one-element view anchored on `self` (as `Shared.inner`); a strong reference
 /// keeps the block and the value.
-fn AtomicShared.inner(self: &Self): &AtomicBlock<T> {
+fn AtomicShared.inner(): &AtomicBlock<T> {
     /// SAFETY(raw-rw): Strong count >= 1 keeps `self.block` and its `T` live for the returned `&AtomicBlock<T>` loan.
     unsafe {
-        let view = Slice.from_raw_parts(self, self.block.cast_const(), 1);
+        let view = Slice::from_raw_parts(self, self.block.cast_const(), 1);
         return &view[0];
     }
 }
 
 /// A shared borrow of the value (no count change).
-pub fn AtomicShared.get(self: &Self): &T {
+pub fn AtomicShared.get(): &T {
     return &self.inner().value;
 }
 
 /// Another strong reference to the same value (strong + 1).
-pub fn AtomicShared.clone(self: &Self): Self {
+pub fn AtomicShared.clone(): Self {
     add_ref(&self.inner().strong);
     return AtomicShared<T> { block: self.block };
 }
 
 /// A weak reference to the same block (weak + 1).
-pub fn AtomicShared.downgrade(self: &Self): AtomicWeak<T> {
+pub fn AtomicShared.downgrade(): AtomicWeak<T> {
     add_ref(&self.inner().weak);
     return AtomicWeak<T> { block: self.block };
 }
 
 /// The number of strong references (this one included); other threads may change it at once.
-pub fn AtomicShared.strong_count(self: &Self): usize {
+pub fn AtomicShared.strong_count(): usize {
     return self.inner().strong.load_explicit(.acquire);
 }
 
 /// The number of `AtomicWeak` references; other threads may change it at once.
-pub fn AtomicShared.weak_count(self: &Self): usize {
+pub fn AtomicShared.weak_count(): usize {
     return self.inner().weak.load_explicit(.acquire) - 1;
 }
 
 /// True when both refer to the same block.
-pub fn AtomicShared.ptr_eq(self: &Self, other: &AtomicShared<T>): bool {
+pub fn AtomicShared.ptr_eq(other: &AtomicShared<T>): bool {
     return self.block == other.block;
 }
 
 /// Strong - 1 without dropping the value: the last strong reference gets it back, every other one
 /// gets `null`. The way a linear `T` leaves the block: an `AtomicShared` over one is linear, so
 /// each clone ends here (or the value is returned).
-pub fn AtomicShared.into_inner(self: Self): T? {
+pub move fn AtomicShared.into_inner(): T? {
     let block = self.block;
     // The handle ends without its drop (that would drop the value); `forget` refuses a linear T.
-    var spent = memory::Uninit<AtomicShared<T>>.new();
+    var spent = memory::Uninit<AtomicShared<T>>::new();
     /// SAFETY(sync): Moves `self` into `Uninit` without running drop and takes `value` once if release/acquire decrement hits 1.
     unsafe {
         spent.write(move self);
@@ -183,17 +183,17 @@ drop fn AtomicShared(self: &mut Self) {
 }
 
 /// The block (anchored view); only the counts are read through it, the value may be gone.
-fn AtomicWeak.inner(self: &Self): &AtomicBlock<T> {
+fn AtomicWeak.inner(): &AtomicBlock<T> {
     /// SAFETY(raw-rw): Weak count >= 1 keeps the `AtomicBlock<T>` count header allocated.
     unsafe {
-        let view = Slice.from_raw_parts(self, self.block.cast_const(), 1);
+        let view = Slice::from_raw_parts(self, self.block.cast_const(), 1);
         return &view[0];
     }
 }
 
 /// A new strong reference while the value lives, else `null`: a compare-exchange loop never
 /// raises a strong count that already reached 0.
-pub fn AtomicWeak.upgrade(self: &Self): AtomicShared<T>? {
+pub fn AtomicWeak.upgrade(): AtomicShared<T>? {
     let strong = &self.inner().strong;
     var n = strong.load_explicit(.relaxed);
     while (n != 0) {
@@ -211,19 +211,19 @@ pub fn AtomicWeak.upgrade(self: &Self): AtomicShared<T>? {
 }
 
 /// Another weak reference to the same block (weak + 1).
-pub fn AtomicWeak.clone(self: &Self): Self {
+pub fn AtomicWeak.clone(): Self {
     add_ref(&self.inner().weak);
     return AtomicWeak<T> { block: self.block };
 }
 
 /// The number of strong references left (0 once the value is gone).
-pub fn AtomicWeak.strong_count(self: &Self): usize {
+pub fn AtomicWeak.strong_count(): usize {
     return self.inner().strong.load_explicit(.acquire);
 }
 
 /// Ends this weak reference (weak - 1, as its drop): an `AtomicWeak` over a linear `T` is linear,
 /// so it ends here.
-pub fn AtomicWeak.release(self: Self) {}
+pub move fn AtomicWeak.release() {}
 
 /// Weak - 1; the last reference of either kind frees the block.
 drop fn AtomicWeak(self: &mut Self) {

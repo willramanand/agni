@@ -53,9 +53,9 @@ const DELETED: u8 = 0xfe;
 /// The smallest non-zero slot count.
 const MIN_SLOTS: usize = 8;
 /// The per-process default SipHash key: 0 = unset, 1 = being published, 2 = set.
-static DEFAULT_KEY_STATE: Atomic<u32> = Atomic.new(0);
-static DEFAULT_K0: Atomic<u64> = Atomic.new(0);
-static DEFAULT_K1: Atomic<u64> = Atomic.new(0);
+static DEFAULT_KEY_STATE: Atomic<u32> = Atomic::new(0);
+static DEFAULT_K0: Atomic<u64> = Atomic::new(0);
+static DEFAULT_K1: Atomic<u64> = Atomic::new(0);
 
 // VG5 seam (pay for what you use): the OS CSPRNG in the runtime's lazy member
 // runtime/os_random.c (shared with std::random::os). Referenced only from the generic
@@ -197,8 +197,8 @@ KeyValue<K: ops::Clone, V: ops::Clone> impl ops::Clone;
 Map<K: ops::Clone, V: ops::Clone> impl ops::Clone;
 
 /// Deep-clones each key-value pair into a new map using a cloned allocator (`ops::Clone`).
-pub fn Map<K: ops::Clone, V: ops::Clone>.clone(self: &Self): Self {
-    var out = Map<K, V>.with_alloc_and_seed(self.alloc.clone(), self.k0, self.k1);
+pub fn Map<K: ops::Clone, V: ops::Clone>.clone(): Self {
+    var out = Map<K, V>::with_alloc_and_seed(self.alloc.clone(), self.k0, self.k1);
     out.reserve(self.count);
     for (kv in self.iter()) {
         out.insert(kv.key.clone(), kv.value.clone());
@@ -215,7 +215,7 @@ fn limit(room: usize): usize {
 /// @fails invalid_layout The requested size or alignment cannot form a valid layout.
 /// @fails out_of_memory Computing the layout does not request backing storage.
 fn ctrl_layout(room: usize): Layout fails AllocError {
-    return Layout.from_size_align(room, GROUP);
+    return Layout::from_size_align(room, GROUP);
 }
 
 /// The slot block layout for `room` slots; past `isize::MAX` bytes is `invalid_layout`.
@@ -224,9 +224,9 @@ fn ctrl_layout(room: usize): Layout fails AllocError {
 fn slot_layout<K, V>(room: usize): Layout fails AllocError {
     let size = memory_core::size_of<KeyValue<K, V>>();
     if (size != 0 && room > MAX / size) {
-        return err(AllocError.invalid_layout);
+        return err(AllocError::invalid_layout);
     }
-    return Layout.from_size_align(
+    return Layout::from_size_align(
         room * size,
         memory_core::align_of<KeyValue<K, V>>()
     );
@@ -240,7 +240,7 @@ fn dangling<T>(): T* {
     }
 }
 
-fn Map.with_alloc_and_seed(allocator: AllocRef, k0: u64, k1: u64): Self {
+fn Map::with_alloc_and_seed(allocator: AllocRef, k0: u64, k1: u64): Self {
     return Map<
         K,
         V
@@ -257,24 +257,24 @@ fn Map.with_alloc_and_seed(allocator: AllocRef, k0: u64, k1: u64): Self {
 }
 
 /// An empty map on the global heap with a per-process random SipHash-1-3 key; nothing is allocated yet.
-pub fn Map.new(): Self {
-    return Map.using(AllocRef.heap());
+pub fn Map::new(): Self {
+    return Map::using(AllocRef::heap());
 }
 
 /// An empty map whose blocks come from `allocator` (moved in), per-process random SipHash-1-3 key.
-pub fn Map.using(allocator: AllocRef): Self {
-    let (k0, k1) = Map<K, V>.default_keys();
-    return Map<K, V>.with_alloc_and_seed(move allocator, k0, k1);
+pub fn Map::using(allocator: AllocRef): Self {
+    let (k0, k1) = Map<K, V>::default_keys();
+    return Map<K, V>::with_alloc_and_seed(move allocator, k0, k1);
 }
 
 /// Returns the SipHash-1-3 key pair `(k0, k1)` configured for this map.
-pub fn Map.seed(self: &Self): (u64, u64) {
+pub fn Map.seed(): (u64, u64) {
     return (self.k0, self.k1);
 }
 
 /// Clears control tags and counts without running key/value destructors (used when entries were
 /// bitwise moved into a `FrozenMap` / `FrozenSet`).
-pub unsafe fn Map.clear_without_drop(self: &mut Self) {
+pub unsafe mut fn Map.clear_without_drop() {
     if (self.room > 0) {
         /// SAFETY(init): `self.ctrl` holds `self.room` bytes; setting all tags to `EMPTY` after bitwise move avoids double-drop.
         unsafe {
@@ -289,10 +289,10 @@ pub unsafe fn Map.clear_without_drop(self: &mut Self) {
 /// fails (leaving all entries owned and dropped safely on error).
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
+pub move fn Map.try_freeze(): FrozenMap<K, V> fails AllocError {
     var m = move self;
     if (m.count == 0) {
-        return ok(FrozenMap<K, V>.using(m.alloc.clone()));
+        return ok(FrozenMap<K, V>::using(m.alloc.clone()));
     }
     let n = m.count;
     let keys_buf = try frozen::alloc_buffer<K>(&m.alloc, n);
@@ -339,7 +339,7 @@ pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
         let fm = try FrozenMap<
             K,
             V
-        >.try_from_owned_buffers(
+        >::try_from_owned_buffers(
             keys_buf,
             vals_buf,
             n,
@@ -353,7 +353,7 @@ pub fn Map.try_freeze(self: Self): FrozenMap<K, V> fails AllocError {
 }
 
 /// Consumes `self` and builds an immutable `FrozenMap<K, V>`. Panics if allocation fails.
-pub fn Map.freeze(self: Self): FrozenMap<K, V> {
+pub move fn Map.freeze(): FrozenMap<K, V> {
     match (move self).try_freeze() {
         ok(fm) => {
             return fm;
@@ -369,15 +369,15 @@ pub fn Map.freeze(self: Self): FrozenMap<K, V> {
 /// An empty map backed by `allocator` pre-sized for at least `cap` entries without rebuilding.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Map.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
-    var m = Map<K, V>.using(move allocator);
+pub fn Map::try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
+    var m = Map<K, V>::using(move allocator);
     try m.try_reserve(cap);
     return ok(m);
 }
 
 /// `try_with_capacity_in`; stops the program when the allocator fails.
-pub fn Map.with_capacity_in(cap: usize, allocator: AllocRef): Self {
-    var m = Map<K, V>.using(move allocator);
+pub fn Map::with_capacity_in(cap: usize, allocator: AllocRef): Self {
+    var m = Map<K, V>::using(move allocator);
     m.reserve(cap);
     return m;
 }
@@ -385,19 +385,19 @@ pub fn Map.with_capacity_in(cap: usize, allocator: AllocRef): Self {
 /// An empty map on the global heap pre-sized for at least `cap` entries without rebuilding.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Map.try_with_capacity(cap: usize): Self fails AllocError {
-    return Map<K, V>.try_with_capacity_in(cap, AllocRef.heap());
+pub fn Map::try_with_capacity(cap: usize): Self fails AllocError {
+    return Map<K, V>::try_with_capacity_in(cap, AllocRef::heap());
 }
 
 /// `try_with_capacity`; stops the program when the allocator fails.
-pub fn Map.with_capacity(cap: usize): Self {
-    return Map<K, V>.with_capacity_in(cap, AllocRef.heap());
+pub fn Map::with_capacity(cap: usize): Self {
+    return Map<K, V>::with_capacity_in(cap, AllocRef::heap());
 }
 
 // The per-process default key, fetched from the OS CSPRNG on first use (panics if the OS
 // source fails or the target has none). Generic only so the OS reference stays in the
 // programs that build default-keyed maps (VG5).
-fn Map.default_keys(): (u64, u64) {
+fn Map::default_keys(): (u64, u64) {
     if let keys = cached_default_keys() {
         return keys;
     }
@@ -416,68 +416,68 @@ fn Map.default_keys(): (u64, u64) {
 
 /// An empty map on the global heap hashing with SipHash-1-3 key (`k0`, `k1`): pick a secret random
 /// key for maps that hold untrusted keys, a fixed one for reproducible output.
-pub fn Map.with_seed(k0: u64, k1: u64): Self {
-    return Map<K, V>.with_alloc_and_seed(AllocRef.heap(), k0, k1);
+pub fn Map::with_seed(k0: u64, k1: u64): Self {
+    return Map<K, V>::with_alloc_and_seed(AllocRef::heap(), k0, k1);
 }
 
 /// The number of entries.
-pub fn Map.len(self: &Self): usize {
+pub fn Map.len(): usize {
     return self.count;
 }
 
 /// True when the map holds no entry.
-pub fn Map.is_empty(self: &Self): bool {
+pub fn Map.is_empty(): bool {
     return self.count == 0;
 }
 
 /// The number of entries the map holds without rebuilding.
-pub fn Map.capacity(self: &Self): usize {
+pub fn Map.capacity(): usize {
     return limit(self.room) - self.tombs;
 }
 
 /// The allocator the map uses.
-pub fn Map.allocator(self: &Self): &AllocRef {
+pub fn Map.allocator(): &AllocRef {
     return &self.alloc;
 }
 
-fn Map.tag(self: &Self, i: usize): u8 {
+fn Map.tag(i: usize): u8 {
     /// SAFETY(raw-rw): caller ensures `i < self.room`, where `self.ctrl[0..self.room)` is initialized control bytes.
     unsafe {
         return self.ctrl.add(i).read();
     }
 }
 
-fn Map.set_tag(self: &mut Self, i: usize, tag: u8) {
+mut fn Map.set_tag(i: usize, tag: u8) {
     /// SAFETY(raw-rw): caller ensures `i < self.room`, where `self.ctrl[0..self.room)` is writable control bytes.
     unsafe {
         self.ctrl.add(i).write(tag);
     }
 }
 
-fn Map.slot(self: &Self, i: usize): &KeyValue<K, V> {
+fn Map.slot(i: usize): &KeyValue<K, V> {
     /// SAFETY(raw-rw): caller ensures `i < self.room` and slot `i` is occupied (`tag < 0x80`), borrowed from `self`.
     unsafe {
-        let view = Slice.from_raw_parts(self, self.slots.cast_const(), self.room);
+        let view = Slice::from_raw_parts(self, self.slots.cast_const(), self.room);
         return &view[i];
     }
 }
 
-fn Map.slot_mut(self: &mut Self, i: usize): &mut KeyValue<K, V> {
+mut fn Map.slot_mut(i: usize): &mut KeyValue<K, V> {
     let p = self.slots;
     let n = self.room;
     /// SAFETY(raw-rw): caller ensures `i < self.room` and slot `i` is occupied (`tag < 0x80`), exclusively borrowed from `self`.
     unsafe {
-        let view = SliceMut.from_raw_parts_mut(self, p, n);
+        let view = SliceMut::from_raw_parts_mut(self, p, n);
         return &mut view[i];
     }
 }
 
-fn Map.hash_of(self: &Self, key: &K): u64 {
+fn Map.hash_of(key: &K): u64 {
     return hash::hash_one(self.k0, self.k1, key);
 }
 
 /// The slot holding `key` (hash `h`), or `null`.
-fn Map.find(self: &Self, h: u64, key: &K): usize? {
+fn Map.find(h: u64, key: &K): usize? {
     if (self.room == 0) {
         return null;
     }
@@ -505,7 +505,7 @@ fn Map.find(self: &Self, h: u64, key: &K): usize? {
 
 /// The slot holding a `Text` key equal to borrowed `key` (hash `h`), or `null`.
 /// Caller contract: `K`'s `Hash` feeds the same bytes as `StringView.hash` (as `String` does).
-fn Map<K: Text, V>.find_str(self: &Self, h: u64, key: StringView): usize? {
+fn Map<K: Text, V>.find_str(h: u64, key: StringView): usize? {
     if (self.room == 0) {
         return null;
     }
@@ -533,12 +533,12 @@ fn Map<K: Text, V>.find_str(self: &Self, h: u64, key: StringView): usize? {
 }
 
 /// The first `EMPTY` or `DELETED` slot on `h`'s probe run (room > count + tombs).
-fn Map.free_slot(self: &Self, h: u64): usize {
+fn Map.free_slot(h: u64): usize {
     return free_in(self.ctrl, self.room, h);
 }
 
 /// Moves `entry` into the free slot `i` with tag `h2(h)`.
-fn Map.place(self: &mut Self, i: usize, h: u64, entry: KeyValue<K, V>) {
+mut fn Map.place(i: usize, h: u64, entry: KeyValue<K, V>) {
     if (self.tag(i) == DELETED) {
         self.tombs = self.tombs - 1;
     }
@@ -554,7 +554,7 @@ fn Map.place(self: &mut Self, i: usize, h: u64, entry: KeyValue<K, V>) {
 /// `count`), dropping every tombstone. On failure the map is unchanged.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-fn Map.rebuild(self: &mut Self, room: usize) fails AllocError {
+mut fn Map.rebuild(room: usize) fails AllocError {
     // Both layouts first: a layout error must not leave the control block allocated.
     let ctrl_lay = try ctrl_layout(room);
     let slot_lay = try slot_layout<K, V>(room);
@@ -608,7 +608,7 @@ fn Map.rebuild(self: &mut Self, room: usize) fails AllocError {
 }
 
 /// Frees both blocks (entries already moved out or dropped); `room` is left to the caller.
-fn Map.free_blocks(self: &mut Self) {
+mut fn Map.free_blocks() {
     if (self.room == 0) {
         return;
     }
@@ -640,9 +640,9 @@ fn Map.free_blocks(self: &mut Self) {
 /// map is unchanged.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Map.try_reserve(self: &mut Self, additional: usize) fails AllocError {
+pub mut fn Map.try_reserve(additional: usize) fails AllocError {
     if (additional > MAX - self.count) {
-        return err(AllocError.invalid_layout);
+        return err(AllocError::invalid_layout);
     }
     let needed = self.count + additional;
     // `needed + tombs <= limit`, without the sum (it can pass MAX when `additional` is huge).
@@ -659,7 +659,7 @@ pub fn Map.try_reserve(self: &mut Self, additional: usize) fails AllocError {
     var room = MIN_SLOTS;
     while (limit(room) < target) {
         if (room > MAX / 2) {
-            return err(AllocError.invalid_layout);
+            return err(AllocError::invalid_layout);
         }
         room = room * 2;
     }
@@ -667,7 +667,7 @@ pub fn Map.try_reserve(self: &mut Self, additional: usize) fails AllocError {
 }
 
 /// `try_reserve`; stops the program when the allocator fails.
-pub fn Map.reserve(self: &mut Self, additional: usize) {
+pub mut fn Map.reserve(additional: usize) {
     let grown = match self.try_reserve(additional) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -676,7 +676,7 @@ pub fn Map.reserve(self: &mut Self, additional: usize) {
 }
 
 /// The value for `key`, or `null` (C# `TryGetValue`).
-pub fn Map.get(self: &Self, key: &K): &V? {
+pub fn Map.get(key: &K): &V? {
     if let i = self.find(self.hash_of(key), key) {
         return &self.slot(i).value;
     }
@@ -685,7 +685,7 @@ pub fn Map.get(self: &Self, key: &K): &V? {
 
 /// A copy of the value for `key`, or `default` when absent (`V: Copy`; non-Copy types use
 /// `m.get(&k) ?? &fallback`).
-pub fn Map<K, V: Copy>.get_or(self: &Self, key: &K, default: V): V {
+pub fn Map<K, V: Copy>.get_or(key: &K, default: V): V {
     if let v = self.get(key) {
         /// SAFETY(raw-rw): `v` borrows a live `V: Copy` entry inside `self`, so bitwise read is valid and drop-free.
         unsafe {
@@ -698,7 +698,7 @@ pub fn Map<K, V: Copy>.get_or(self: &Self, key: &K, default: V): V {
 }
 
 /// The value for `key`, writable, or `null`.
-pub fn Map.get_mut(self: &mut Self, key: &K): &mut V? {
+pub mut fn Map.get_mut(key: &K): &mut V? {
     if let i = self.find(self.hash_of(key), key) {
         return &mut self.slot_mut(i).value;
     }
@@ -706,7 +706,7 @@ pub fn Map.get_mut(self: &mut Self, key: &K): &mut V? {
 }
 
 /// True when the map holds `key`.
-pub fn Map.contains_key(self: &Self, key: &K): bool {
+pub fn Map.contains_key(key: &K): bool {
     return self.find(self.hash_of(key), key) != null;
 }
 
@@ -715,7 +715,7 @@ pub fn Map.contains_key(self: &Self, key: &K): bool {
 /// On failure the map stays unchanged and both supplied inputs are dropped.
 /// @fails out_of_memory when the allocator cannot reserve space for the entry.
 /// @fails invalid_layout when the required table exceeds the supported layout size.
-pub fn Map.try_insert(self: &mut Self, key: K, value: V): V? fails AllocError {
+pub mut fn Map.try_insert(key: K, value: V): V? fails AllocError {
     let h = self.hash_of(&key);
     if let i = self.find(h, &key) {
         return ok(memory_core::replace(&mut self.slot_mut(i).value, move value));
@@ -730,7 +730,7 @@ pub fn Map.try_insert(self: &mut Self, key: K, value: V): V? fails AllocError {
 
 /// Maps `key` to `value`; returns the old value when `key` was present (the old key is kept, the
 /// new one dropped). Stops the program when the allocator fails.
-pub fn Map.insert(self: &mut Self, key: K, value: V): V? {
+pub mut fn Map.insert(key: K, value: V): V? {
     match self.try_insert(move key, move value) {
         ok(old) => {
             return old;
@@ -745,7 +745,7 @@ pub fn Map.insert(self: &mut Self, key: K, value: V): V? {
 /// The value for `key`, inserting `value` first when `key` is absent (`value` is dropped when `key`
 /// is present). Stops the program when the allocator fails; fallible form: `try m.try_reserve(1);`
 /// first.
-pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V {
+pub mut fn Map.get_or_insert(key: K, value: V): &mut V {
     let h = self.hash_of(&key);
     if let i = self.find(h, &key) {
         return &mut self.slot_mut(i).value;
@@ -760,7 +760,7 @@ pub fn Map.get_or_insert(self: &mut Self, key: K, value: V): &mut V {
 
 /// The entry for `key` after one probe: `*m.entry(k).or_insert(0) += 1;`. The entry borrows the
 /// map.
-pub fn Map.entry(self: &mut Self, key: K): Entry<K, V> {
+pub mut fn Map.entry(key: K): Entry<K, V> {
     let h = self.hash_of(&key);
     let found = self.find(h, &key);
     return Entry<
@@ -777,7 +777,7 @@ pub fn Map.entry(self: &mut Self, key: K): Entry<K, V> {
 
 /// Keeps only the entries for which `keep(&key, &mut value)` is true; the others are dropped in
 /// slot order. Never allocates.
-pub fn Map.retain<F: FnMut(&K, &mut V): bool>(self: &mut Self, var keep: F) {
+pub mut fn Map.retain<F: FnMut(&K, &mut V): bool>(var keep: F) {
     var i: usize = 0;
     while (i < self.room) {
         if (self.tag(i) < 0x80) {
@@ -791,7 +791,7 @@ pub fn Map.retain<F: FnMut(&K, &mut V): bool>(self: &mut Self, var keep: F) {
 }
 
 /// Empties slot `i` (full) and returns its entry; tombstone rule as `remove_entry`.
-fn Map.take_slot(self: &mut Self, i: usize): KeyValue<K, V> {
+mut fn Map.take_slot(i: usize): KeyValue<K, V> {
     // A group with an `EMPTY` byte ends every probe that reaches it, so no stored key's run
     // passes it: the slot may become `EMPTY`. Else a tombstone keeps runs intact.
     if (match_empty(load_group(self.ctrl, i / GROUP)) != 0) {
@@ -808,7 +808,7 @@ fn Map.take_slot(self: &mut Self, i: usize): KeyValue<K, V> {
 }
 
 /// Removes `key`; returns its value, or `null` when absent. The stored key is dropped.
-pub fn Map.remove(self: &mut Self, key: &K): V? {
+pub mut fn Map.remove(key: &K): V? {
     if let entry = self.remove_entry(key) {
         return entry.value;
     }
@@ -816,7 +816,7 @@ pub fn Map.remove(self: &mut Self, key: &K): V? {
 }
 
 /// The stored entry for `key` (key and value), or `null`.
-pub fn Map.get_entry(self: &Self, key: &K): &KeyValue<K, V>? {
+pub fn Map.get_entry(key: &K): &KeyValue<K, V>? {
     if let i = self.find(self.hash_of(key), key) {
         return self.slot(i);
     }
@@ -824,7 +824,7 @@ pub fn Map.get_entry(self: &Self, key: &K): &KeyValue<K, V>? {
 }
 
 /// Removes `key`; returns the stored key and value, or `null` when absent.
-pub fn Map.remove_entry(self: &mut Self, key: &K): KeyValue<K, V>? {
+pub mut fn Map.remove_entry(key: &K): KeyValue<K, V>? {
     if let i = self.find(self.hash_of(key), key) {
         return self.take_slot(i);
     }
@@ -833,7 +833,7 @@ pub fn Map.remove_entry(self: &mut Self, key: &K): KeyValue<K, V>? {
 
 /// Zero-allocation lookup by borrowed `Text` key (literal, `StringView`, or `&String`).
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Map<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? {
+pub fn Map<K: Text, V>.get_str<ref Q: Text>(key: Q): &V? {
     let sv = key.view();
     let h = hash::hash_one<StringView>(self.k0, self.k1, &sv);
     if let i = self.find_str(h, sv) {
@@ -844,7 +844,7 @@ pub fn Map<K: Text, V>.get_str<ref Q: Text>(self: &Self, key: Q): &V? {
 
 /// Zero-allocation mutable lookup by borrowed `Text` key (literal, `StringView`, or `&String`).
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Map<K: Text, V>.get_mut_str<ref Q: Text>(self: &mut Self, key: Q): &mut V? {
+pub mut fn Map<K: Text, V>.get_mut_str<ref Q: Text>(key: Q): &mut V? {
     let sv = key.view();
     let h = hash::hash_one<StringView>(self.k0, self.k1, &sv);
     if let i = self.find_str(h, sv) {
@@ -855,7 +855,7 @@ pub fn Map<K: Text, V>.get_mut_str<ref Q: Text>(self: &mut Self, key: Q): &mut V
 
 /// True when the map holds a key matching borrowed `Text` `key`.
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Map<K: Text, V>.contains_str<ref Q: Text>(self: &Self, key: Q): bool {
+pub fn Map<K: Text, V>.contains_str<ref Q: Text>(key: Q): bool {
     let sv = key.view();
     let h = hash::hash_one<StringView>(self.k0, self.k1, &sv);
     return self.find_str(h, sv) != null;
@@ -863,7 +863,7 @@ pub fn Map<K: Text, V>.contains_str<ref Q: Text>(self: &Self, key: Q): bool {
 
 /// Returns the stored entry matching borrowed `Text` `key`, or `null`.
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Map<K: Text, V>.get_entry_str<ref Q: Text>(self: &Self, key: Q): &KeyValue<K, V>? {
+pub fn Map<K: Text, V>.get_entry_str<ref Q: Text>(key: Q): &KeyValue<K, V>? {
     let sv = key.view();
     let h = hash::hash_one<StringView>(self.k0, self.k1, &sv);
     if let i = self.find_str(h, sv) {
@@ -874,7 +874,7 @@ pub fn Map<K: Text, V>.get_entry_str<ref Q: Text>(self: &Self, key: Q): &KeyValu
 
 /// Removes the entry matching borrowed `Text` `key`, returning its value or `null`.
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Map<K: Text, V>.remove_str<ref Q: Text>(self: &mut Self, key: Q): V? {
+pub mut fn Map<K: Text, V>.remove_str<ref Q: Text>(key: Q): V? {
     if let entry = self.remove_entry_str<Q>(move key) {
         return entry.value;
     }
@@ -883,8 +883,8 @@ pub fn Map<K: Text, V>.remove_str<ref Q: Text>(self: &mut Self, key: Q): V? {
 
 /// Removes the entry matching borrowed `Text` `key`, returning its key and value or `null`.
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Map<K: Text, V>.remove_entry_str<ref Q: Text>(
-    self: &mut Self,
+pub mut fn Map<K: Text, V>.remove_entry_str<ref Q: Text>(
+    
     key: Q
 ): KeyValue<K, V>? {
     let sv = key.view();
@@ -897,26 +897,26 @@ pub fn Map<K: Text, V>.remove_entry_str<ref Q: Text>(
 
 /// Key types constructible from a borrowed `StringView` (`std::string::String`).
 pub interface FromStrKey {
-    fn from_str_key(key: StringView): Self fails AllocError;
+    fn Self::from_str_key(key: StringView): Self fails AllocError;
 }
 
 std::string::String impl FromStrKey;
 /// Allocates an owned `String` from borrowed `key` (`FromStrKey`).
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn std::string::String.from_str_key(key: StringView): std::string::String fails AllocError {
-    return std::string::String.try_from(key);
+pub fn std::string::String::from_str_key(key: StringView): std::string::String fails AllocError {
+    return std::string::String::try_from(key);
 }
 
 /// Fallible `get_or_insert_str`: probes once with `key` (zero allocation on hit) and inserts
 /// `(K.from_str_key(key), value)` on miss; returns `AllocError` if allocation fails.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Map<
+pub mut fn Map<
     K: Text + FromStrKey,
     V
 >.try_get_or_insert_str(
-    self: &mut Self,
+    
     key: StringView,
     value: V
 ): &mut V fails AllocError {
@@ -924,7 +924,7 @@ pub fn Map<
     if let i = self.find_str(h, key) {
         return ok(&mut self.slot_mut(i).value);
     }
-    var owned_key = try K.from_str_key(key);
+    var owned_key = try K::from_str_key(key);
     let at = try self.try_add(h, move owned_key, move value);
     return ok(&mut self.slot_mut(at).value);
 }
@@ -932,11 +932,11 @@ pub fn Map<
 /// Fallible `get_or_insert_str_with`: allocates the key and evaluates `make()` only on a miss.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Map<
+pub mut fn Map<
     K: Text + FromStrKey,
     V
 >.try_get_or_insert_str_with<F: FnOnce(): V>(
-    self: &mut Self,
+    
     key: StringView,
     make: F
 ): &mut V fails AllocError {
@@ -944,7 +944,7 @@ pub fn Map<
     if let i = self.find_str(h, key) {
         return ok(&mut self.slot_mut(i).value);
     }
-    var owned_key = try K.from_str_key(key);
+    var owned_key = try K::from_str_key(key);
     var value = make();
     let at = try self.try_add(h, move owned_key, move value);
     return ok(&mut self.slot_mut(at).value);
@@ -953,10 +953,10 @@ pub fn Map<
 /// The value for borrowed `key`, inserting `(String.from(key), value)` on a miss without
 /// double-hashing or allocating a `String` on a hit (`value` is dropped on a hit). Stops the
 /// program when the allocator fails.
-pub fn Map<
+pub mut fn Map<
     K: Text + FromStrKey,
     V
->.get_or_insert_str(self: &mut Self, key: StringView, value: V): &mut V {
+>.get_or_insert_str(key: StringView, value: V): &mut V {
     match self.try_get_or_insert_str(key, move value) {
         ok(v) => {
             return v;
@@ -970,10 +970,10 @@ pub fn Map<
 
 /// The value for borrowed `key`, inserting `(String.from(key), make())` on a miss (`make` runs and
 /// `key` allocates only on a miss). Stops the program when the allocator fails.
-pub fn Map<
+pub mut fn Map<
     K: Text + FromStrKey,
     V
->.get_or_insert_str_with<F: FnOnce(): V>(self: &mut Self, key: StringView, make: F): &mut V {
+>.get_or_insert_str_with<F: FnOnce(): V>(key: StringView, make: F): &mut V {
     match self.try_get_or_insert_str_with<F>(key, move make) {
         ok(v) => {
             return v;
@@ -986,7 +986,7 @@ pub fn Map<
 }
 
 /// Drops every entry (slot order); the capacity is kept.
-pub fn Map.clear(self: &mut Self) {
+pub mut fn Map.clear() {
     var i: usize = 0;
     while (i < self.room) {
         let tag = self.tag(i);
@@ -1005,41 +1005,41 @@ pub fn Map.clear(self: &mut Self) {
 
 /// The entries in slot order (unspecified, stable while the map is unchanged), borrowing the
 /// map: `for (kv in map) { .. kv.key .. kv.value .. }`.
-pub fn Map.iter(self: &Self): MapIter<K, V> {
+pub fn Map.iter(): MapIter<K, V> {
     /// SAFETY(raw-rw): `self.ctrl[0..self.room)` and `self.slots[0..self.room)` span the live table borrowed from `self`.
     unsafe {
         return MapIter<
             K,
             V
         > {
-            ctrl: Slice.from_raw_parts(self, self.ctrl.cast_const(), self.room),
-            slots: Slice.from_raw_parts(self, self.slots.cast_const(), self.room),
+            ctrl: Slice::from_raw_parts(self, self.ctrl.cast_const(), self.room),
+            slots: Slice::from_raw_parts(self, self.slots.cast_const(), self.room),
             at: 0,
         };
     }
 }
 
 /// The keys in `iter` order, borrowing the map.
-pub fn Map.keys(self: &Self): MapKeys<K, V> {
+pub fn Map.keys(): MapKeys<K, V> {
     return MapKeys<K, V> { inner: self.iter() };
 }
 
 /// The values in `iter` order, borrowing the map.
-pub fn Map.values(self: &Self): MapValues<K, V> {
+pub fn Map.values(): MapValues<K, V> {
     return MapValues<K, V> { inner: self.iter() };
 }
 
 /// Iterator over a map's entries (`Map.iter`); items borrow the map.
-pub ref struct MapIter<K, V> impl iter::Iterator, Copy {
+pub ref struct MapIter<K, V>: iter::Iterator, Copy {
     ctrl: Slice<u8>;
     slots: Slice<KeyValue<K, V>>;
     at: usize;
 }
 
-type MapIter.Item = &KeyValue<K, V>;
+type MapIter::Item = &KeyValue<K, V>;
 
 /// The next full slot's entry, or `null` at the end.
-pub fn MapIter.next(self: &mut Self): &KeyValue<K, V>? from self.slots {
+pub mut fn MapIter.next(): &KeyValue<K, V>? from self.slots {
     while (self.at < self.ctrl.len()) {
         let i = self.at;
         self.at = i + 1;
@@ -1051,14 +1051,14 @@ pub fn MapIter.next(self: &mut Self): &KeyValue<K, V>? from self.slots {
 }
 
 /// Iterator over a map's keys (`Map.keys`).
-pub ref struct MapKeys<K, V> impl iter::Iterator, Copy {
+pub ref struct MapKeys<K, V>: iter::Iterator, Copy {
     inner: MapIter<K, V>;
 }
 
-type MapKeys.Item = &K;
+type MapKeys::Item = &K;
 
 /// The next key, or `null` at the end.
-pub fn MapKeys.next(self: &mut Self): &K? from self.inner.slots {
+pub mut fn MapKeys.next(): &K? from self.inner.slots {
     while (self.inner.at < self.inner.ctrl.len()) {
         let i = self.inner.at;
         self.inner.at = i + 1;
@@ -1070,14 +1070,14 @@ pub fn MapKeys.next(self: &mut Self): &K? from self.inner.slots {
 }
 
 /// Iterator over a map's values (`Map.values`).
-pub ref struct MapValues<K, V> impl iter::Iterator, Copy {
+pub ref struct MapValues<K, V>: iter::Iterator, Copy {
     inner: MapIter<K, V>;
 }
 
-type MapValues.Item = &V;
+type MapValues::Item = &V;
 
 /// The next value, or `null` at the end.
-pub fn MapValues.next(self: &mut Self): &V? from self.inner.slots {
+pub mut fn MapValues.next(): &V? from self.inner.slots {
     while (self.inner.at < self.inner.ctrl.len()) {
         let i = self.inner.at;
         self.inner.at = i + 1;
@@ -1092,7 +1092,7 @@ pub fn MapValues.next(self: &mut Self): &V? from self.inner.slots {
 /// the table is at its load limit; returns the slot.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-fn Map.try_add(self: &mut Self, h: u64, key: K, value: V): usize fails AllocError {
+mut fn Map.try_add(h: u64, key: K, value: V): usize fails AllocError {
     if (self.count + self.tombs >= limit(self.room)) {
         try self.try_reserve(1);
     }
@@ -1113,17 +1113,17 @@ pub ref struct Entry<K: hash::Hash + ops::Eq, V> {
 }
 
 /// True when the key is stored.
-pub fn Entry.is_occupied(self: &Self): bool {
+pub fn Entry.is_occupied(): bool {
     return self.occupied;
 }
 
 /// True when the key is absent.
-pub fn Entry.is_vacant(self: &Self): bool {
+pub fn Entry.is_vacant(): bool {
     return !self.occupied;
 }
 
 /// The stored value of an occupied entry (stops the program on a vacant one: a bug in this file).
-fn Entry.stored(self: &mut Self): &mut V {
+mut fn Entry.stored(): &mut V {
     assert(self.occupied, "Map: entry is vacant");
     let at = self.at;
     return &mut self.map.slot_mut(at).value;
@@ -1133,7 +1133,7 @@ fn Entry.stored(self: &mut Self): &mut V {
 /// table before taking the key out of `wanted`, so a failure leaves the entry vacant with its key.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-fn Entry.try_fill(self: &mut Self, value: V) fails AllocError {
+mut fn Entry.try_fill(value: V) fails AllocError {
     if (self.occupied) {
         return ok();
     }
@@ -1150,7 +1150,7 @@ fn Entry.try_fill(self: &mut Self, value: V) fails AllocError {
 
 /// The stored value, inserting `value` first when vacant (`value` is dropped when occupied). Stops
 /// the program when the allocator fails.
-pub fn Entry.or_insert(self: &mut Self, value: V): &mut V {
+pub mut fn Entry.or_insert(value: V): &mut V {
     let filled = match self.try_fill(move value) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -1163,13 +1163,13 @@ pub fn Entry.or_insert(self: &mut Self, value: V): &mut V {
 /// stays vacant and `value` is dropped.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Entry.try_or_insert(self: &mut Self, value: V): &mut V fails AllocError {
+pub mut fn Entry.try_or_insert(value: V): &mut V fails AllocError {
     try self.try_fill(move value);
     return ok(self.stored());
 }
 
 /// The stored value, inserting `make()` first when vacant (`make` runs only then).
-pub fn Entry.or_insert_with<F: FnOnce(): V>(self: &mut Self, make: F): &mut V {
+pub mut fn Entry.or_insert_with<F: FnOnce(): V>(make: F): &mut V {
     if (!self.occupied) {
         return self.or_insert(make());
     }
@@ -1177,7 +1177,7 @@ pub fn Entry.or_insert_with<F: FnOnce(): V>(self: &mut Self, make: F): &mut V {
 }
 
 /// The stored value when occupied, else `null`.
-pub fn Entry.get_mut(self: &mut Self): &mut V? {
+pub mut fn Entry.get_mut(): &mut V? {
     if (self.occupied) {
         return self.stored();
     }
@@ -1186,7 +1186,7 @@ pub fn Entry.get_mut(self: &mut Self): &mut V? {
 
 /// Runs `change` only when the key is present. Keep the entry in a local variable to update it and
 /// then supply a fallback with `or_insert`.
-pub fn Entry.and_modify<F: FnOnce(&mut V)>(self: &mut Self, change: F) {
+pub mut fn Entry.and_modify<F: FnOnce(&mut V)>(change: F) {
     if (self.occupied) {
         change(self.stored());
     }
@@ -1194,7 +1194,7 @@ pub fn Entry.and_modify<F: FnOnce(&mut V)>(self: &mut Self, change: F) {
 
 /// Sets the value; returns the old one when occupied (the stored key stays, like `Map.insert`).
 /// Stops the program when the allocator fails.
-pub fn Entry.insert(self: &mut Self, value: V): V? {
+pub mut fn Entry.insert(value: V): V? {
     if (self.occupied) {
         return memory_core::replace(self.stored(), move value);
     }
@@ -1204,7 +1204,7 @@ pub fn Entry.insert(self: &mut Self, value: V): V? {
 
 /// Removes the stored entry and returns its value; `null` when vacant. The entry is vacant
 /// afterwards and owns the removed key (a later `or_insert` puts it back).
-pub fn Entry.remove(self: &mut Self): V? {
+pub mut fn Entry.remove(): V? {
     if (!self.occupied) {
         return null;
     }
@@ -1218,7 +1218,7 @@ pub fn Entry.remove(self: &mut Self): V? {
 
 /// The entries in `iter` order with writable values, borrowing the map:
 /// `for (kv in m.iter_mut()) { *kv.value += 1; }`. Keys stay read-only.
-pub fn Map.iter_mut(self: &mut Self): MapIterMut<K, V> {
+pub mut fn Map.iter_mut(): MapIterMut<K, V> {
     let ctrl = self.ctrl;
     let room = self.room;
     let p = self.slots;
@@ -1227,12 +1227,12 @@ pub fn Map.iter_mut(self: &mut Self): MapIterMut<K, V> {
         return MapIterMut<
             K,
             V
-        > { ctrl: ctrl, slots: SliceMut.from_raw_parts_mut(self, p, room), at: 0, };
+        > { ctrl: ctrl, slots: SliceMut::from_raw_parts_mut(self, p, room), at: 0, };
     }
 }
 
 /// The values in `iter` order, writable, borrowing the map.
-pub fn Map.values_mut(self: &mut Self): MapValuesMut<K, V> {
+pub mut fn Map.values_mut(): MapValuesMut<K, V> {
     return MapValuesMut<K, V> { inner: self.iter_mut() };
 }
 
@@ -1251,17 +1251,17 @@ fn kv_parts<K, V>(kv: &mut KeyValue<K, V>): KeyValueMut<K, V> {
 
 /// Iterator over a map's entries with writable values (`Map.iter_mut`). Invariant: `slots`
 /// views the not-yet-passed slots `at..room`, so element 0 of `slots` is slot `at`.
-pub ref struct MapIterMut<K, V> impl iter::Iterator {
+pub ref struct MapIterMut<K, V>: iter::Iterator {
     ctrl: u8*;
     slots: SliceMut<KeyValue<K, V>>;
     at: usize;
 }
 
-type MapIterMut.Item = KeyValueMut<K, V>;
+type MapIterMut::Item = KeyValueMut<K, V>;
 
 /// The offset in `slots` of the next full slot, or `null` at the end (`slots` and `at` are
 /// left for `next` to move past it).
-fn MapIterMut.advance(self: &Self): usize? {
+fn MapIterMut.advance(): usize? {
     var j: usize = 0;
     while (j < self.slots.len()) {
         /// SAFETY(raw-rw): `self.at + j < self.room`, matching the remaining `self.slots.len()` tail in `self.ctrl`.
@@ -1278,7 +1278,7 @@ fn MapIterMut.advance(self: &Self): usize? {
 /// The next full slot's key and writable value, or `null` at the end. Moves the view out and splits
 /// off the slots up to and including the yielded one, so each item is a disjoint part of the map's
 /// loan and items of different calls may live at once.
-pub fn MapIterMut.next(self: &mut Self): KeyValueMut<K, V>? from self.slots {
+pub mut fn MapIterMut.next(): KeyValueMut<K, V>? from self.slots {
     if let j = self.advance() {
         let cut = (move self.slots).split_at_mut(j);
         let s = (move cut.right).split_first_mut();
@@ -1290,14 +1290,14 @@ pub fn MapIterMut.next(self: &mut Self): KeyValueMut<K, V>? from self.slots {
 }
 
 /// Iterator over a map's writable values (`Map.values_mut`).
-pub ref struct MapValuesMut<K, V> impl iter::Iterator {
+pub ref struct MapValuesMut<K, V>: iter::Iterator {
     inner: MapIterMut<K, V>;
 }
 
-type MapValuesMut.Item = &mut V;
+type MapValuesMut::Item = &mut V;
 
 /// The next writable value, or `null` at the end.
-pub fn MapValuesMut.next(self: &mut Self): &mut V? from self.inner.slots {
+pub mut fn MapValuesMut.next(): &mut V? from self.inner.slots {
     if let kv = self.inner.next() {
         return kv.value;
     }
@@ -1309,13 +1309,13 @@ pub fn MapValuesMut.next(self: &mut Self): &mut V? from self.inner.slots {
 /// (the rest are dropped then); the blocks stay for reuse. A drain ended by `memory::forget` leaks
 /// nothing: the map stays valid and keeps the entries not taken (taken slots stay tombstones until
 /// the next rebuild or `clear`).
-pub fn Map.drain(self: &mut Self): MapDrain<K, V> {
+pub mut fn Map.drain(): MapDrain<K, V> {
     return MapDrain<K, V> { map: &mut *self, at: 0 };
 }
 
 /// Moves every entry of `other` into the map; a key already present takes `other`'s value and keeps
 /// its stored key, like `insert`. Stops the program when the allocator fails.
-pub fn Map.extend(self: &mut Self, other: Map<K, V>) {
+pub mut fn Map.extend(other: Map<K, V>) {
     let grown = match self.try_extend(move other) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -1327,7 +1327,7 @@ pub fn Map.extend(self: &mut Self, other: Map<K, V>) {
 /// first, so on failure the map is unchanged (and `other` is dropped).
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Map.try_extend(self: &mut Self, other: Map<K, V>) fails AllocError {
+pub mut fn Map.try_extend(other: Map<K, V>) fails AllocError {
     var from = move other;
     try self.try_reserve(from.count);
     var i: usize = 0;
@@ -1343,15 +1343,15 @@ pub fn Map.try_extend(self: &mut Self, other: Map<K, V>) fails AllocError {
 }
 
 /// Iterator taking a map's entries out (`Map.drain`); dropping it empties the map.
-pub ref struct MapDrain<K: hash::Hash + ops::Eq, V> impl iter::Iterator {
+pub ref struct MapDrain<K: hash::Hash + ops::Eq, V>: iter::Iterator {
     map: &mut Map<K, V>;
     at: usize;
 }
 
-type MapDrain.Item = KeyValue<K, V>;
+type MapDrain::Item = KeyValue<K, V>;
 
 /// The next entry, moved out of the map, or `null` at the end.
-pub fn MapDrain.next(self: &mut Self): KeyValue<K, V>? {
+pub mut fn MapDrain.next(): KeyValue<K, V>? {
     while (self.at < self.map.room) {
         let i = self.at;
         self.at = i + 1;

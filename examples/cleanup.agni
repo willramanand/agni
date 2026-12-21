@@ -14,7 +14,7 @@ drop fn Resource(self: &mut Resource) {
     // The owned counter is destroyed automatically after this body.
 }
 
-fn Resource.add(self: &mut Resource, amount: i32) {
+mut fn Resource.add(amount: i32) {
     self.counter.value += amount;
 }
 

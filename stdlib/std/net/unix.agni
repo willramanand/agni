@@ -71,7 +71,7 @@ fn us_to_duration(us: u64): Duration? {
     if (us == 0) {
         return null;
     }
-    return Duration.from_micros(us);
+    return Duration::from_micros(us);
 }
 
 fn min_timeout_us(user_us: u64, rem: Duration?): u64 {
@@ -114,14 +114,14 @@ fn payload_ptr_mut(buf: SliceMut<u8>): u8* {
 }
 
 /// Filesystem address for a Unix domain socket (`sun_path` bounded by `MAX_SUN_PATH_LEN`).
-pub struct UnixAddr impl fmt::Describe, Eq {
+pub struct UnixAddr: fmt::Describe, Eq {
     path_str: String;
 }
 
 /// Parses and validates a filesystem Unix domain socket path.
 ///
 /// @fails Returns `io::IoError` (`invalid_input` if empty or contains NUL; `invalid_filename` if > `sun_path` max).
-pub fn UnixAddr.from_path(path: StringView): Self fails io_error::IoError {
+pub fn UnixAddr::from_path(path: StringView): Self fails io_error::IoError {
     let raw = path.bytes();
     if (raw.len() == 0 || raw.contains(&0)) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
@@ -129,41 +129,41 @@ pub fn UnixAddr.from_path(path: StringView): Self fails io_error::IoError {
     if (raw.len() > max_sun_path_for_target()) {
         return err(io_error::IoError { kind: .invalid_filename, code: 0 });
     }
-    return ok(UnixAddr { path_str: String.from(path) });
+    return ok(UnixAddr { path_str: String::from(path) });
 }
 
 /// Alias for `UnixAddr.from_path`.
 /// @fails Rejects an invalid or overlong local socket address.
-pub fn UnixAddr.new(path: StringView): Self fails io_error::IoError {
-    return UnixAddr.from_path(path);
+pub fn UnixAddr::new(path: StringView): Self fails io_error::IoError {
+    return UnixAddr::from_path(path);
 }
 
 /// Returns the socket filesystem path (empty for unnamed client peers).
-pub fn UnixAddr.path(self: &Self): StringView {
+pub fn UnixAddr.path(): StringView {
     return self.path_str.view();
 }
 
 /// Clones this `UnixAddr`.
-pub fn UnixAddr.clone(self: &Self): Self {
-    return UnixAddr { path_str: String.from(self.path_str.view()) };
+pub fn UnixAddr.clone(): Self {
+    return UnixAddr { path_str: String::from(self.path_str.view()) };
 }
 
 /// Human-readable description of this address.
-pub fn UnixAddr.description(self: &Self): StringView {
+pub fn UnixAddr.description(): StringView {
     return self.path_str.view();
 }
 
 /// Equality check for `UnixAddr`.
-pub fn UnixAddr.Eq.eq(self: &Self, other: &Self): bool {
+pub fn UnixAddr::Eq.eq(other: &Self): bool {
     return self.path_str == other.path_str;
 }
 
 fn addr_from_raw_bytes(bytes: Slice<u8>): UnixAddr {
-    return UnixAddr { path_str: String.from_utf8_lossy(bytes) };
+    return UnixAddr { path_str: String::from_utf8_lossy(bytes) };
 }
 
 /// Configuration options for binding a `UnixListener`.
-pub struct UnixOptions impl Copy {
+pub struct UnixOptions: Copy {
     /// Kernel listen backlog passed to `listen(2)`.
     pub backlog: i32;
     /// Put the listener in non-blocking mode immediately after binding.
@@ -171,7 +171,7 @@ pub struct UnixOptions impl Copy {
 }
 
 /// Default Unix listener options (`backlog: 128`, `nonblocking: false`).
-pub fn UnixOptions.default(): Self {
+pub fn UnixOptions::default(): Self {
     return UnixOptions { backlog: 128, nonblocking: false };
 }
 
@@ -301,7 +301,7 @@ extern C fn wsa_closesocket(sock: usize): c_int;
 extern C fn win_sleep(ms: u32);
 
 @target::os("windows")
-static UNIX_WSA_ONCE: Once<i32> = Once.new();
+static UNIX_WSA_ONCE: Once<i32> = Once::new();
 
 @target::os("windows")
 fn win_wsa_startup_once(): i32 {
@@ -316,7 +316,7 @@ fn win_wsa_startup_once(): i32 {
 fn ensure_wsa() fails io_error::IoError {
     let code = *UNIX_WSA_ONCE.get_or_init(win_wsa_startup_once);
     if (code != 0) {
-        return err(io_error::IoError.from_os(code));
+        return err(io_error::IoError::from_os(code));
     }
     return ok();
 }
@@ -348,13 +348,13 @@ fn win_fill_sockaddr_un(
 @target::os("windows")
 fn win_decode_sockaddr_un(sa: &WinSockAddrUn, len: c_int): UnixAddr {
     if (len <= 2) {
-        return UnixAddr { path_str: String.new() };
+        return UnixAddr { path_str: String::new() };
     }
     var cap = len as usize;
     if (cap > 110) {
         cap = 110;
     }
-    var bytes = ArrayList<u8>.new();
+    var bytes = ArrayList<u8>::new();
     var i: usize = 2;
     while (i < cap) {
         if (sa.data[i] == 0) {
@@ -372,7 +372,7 @@ fn win_set_nonblocking(sock: usize, nonblocking: bool) fails io_error::IoError {
     /// SAFETY(ffi): `sock` is live and `&raw mut nb` is a 4-byte `u32` passed to `ioctlsocket(FIONBIO)`.
     unsafe {
         if (wsa_ioctlsocket(sock, WIN_FIONBIO, &raw mut nb) != 0) {
-            return err(io_error::IoError.from_os(wsa_get_last_error()));
+            return err(io_error::IoError::from_os(wsa_get_last_error()));
         }
     }
     return ok();
@@ -391,7 +391,7 @@ fn win_set_timeout(sock: usize, opt: c_int, timeout: Duration?) fails io_error::
     /// SAFETY(ffi): `sock` is live and `&raw ms` points to a 4-byte `u32` timeout for `setsockopt`.
     unsafe {
         if (wsa_setsockopt(sock, WIN_SOL_SOCKET, opt, (&raw ms).cast<u8>(), 4) != 0) {
-            return err(io_error::IoError.from_os(wsa_get_last_error()));
+            return err(io_error::IoError::from_os(wsa_get_last_error()));
         }
     }
     return ok();
@@ -420,7 +420,7 @@ fn win_get_so_error(sock: usize): i32 {
 fn posix_adopt(fd: i32): wait::WaitHandle {
     /// SAFETY(handle): `fd` is a valid open Unix socket descriptor (`fd >= 0`) transferred into `WaitHandle` ownership.
     unsafe {
-        return wait::WaitHandle.from_raw(fd);
+        return wait::WaitHandle::from_raw(fd);
     }
 }
 
@@ -451,20 +451,20 @@ drop fn UnixListener(self: &mut UnixListener) {
 
 /// Binds a Unix domain stream listener to filesystem `path` with `UnixOptions.default()`.
 /// @fails Reports an invalid or unavailable address or a socket setup failure.
-pub fn UnixListener.bind(path: StringView): Self fails io_error::IoError {
-    let addr = try UnixAddr.from_path(path);
-    return UnixListener.bind_with(&addr, UnixOptions.default());
+pub fn UnixListener::bind(path: StringView): Self fails io_error::IoError {
+    let addr = try UnixAddr::from_path(path);
+    return UnixListener::bind_with(&addr, UnixOptions::default());
 }
 
 /// Binds a Unix domain stream listener to `addr` with `UnixOptions.default()`.
 /// @fails Rejects an invalid or overlong local socket address.
-pub fn UnixListener.bind_addr(addr: &UnixAddr): Self fails io_error::IoError {
-    return UnixListener.bind_with(addr, UnixOptions.default());
+pub fn UnixListener::bind_addr(addr: &UnixAddr): Self fails io_error::IoError {
+    return UnixListener::bind_with(addr, UnixOptions::default());
 }
 
 /// Binds a Unix domain stream listener to `addr` configured with `options`.
 /// @fails Rejects an invalid or overlong local socket address.
-pub fn UnixListener.bind_with(
+pub fn UnixListener::bind_with(
     addr: &UnixAddr,
     options: UnixOptions
 ): Self fails io_error::IoError {
@@ -488,17 +488,17 @@ pub fn UnixListener.bind_with(
                 WIN_WSA_SOCKET_FLAGS
             );
             if (sock == WIN_INVALID_SOCKET) {
-                return err(io_error::IoError.from_os(wsa_get_last_error()));
+                return err(io_error::IoError::from_os(wsa_get_last_error()));
             }
             if (wsa_bind(sock, &raw sa.data[0], salen) != 0) {
                 let code = wsa_get_last_error();
                 wsa_closesocket(sock);
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             }
             if (wsa_listen(sock, backlog) != 0) {
                 let code = wsa_get_last_error();
                 wsa_closesocket(sock);
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             }
         }
         if (options.nonblocking) {
@@ -516,7 +516,7 @@ pub fn UnixListener.bind_with(
         return ok(UnixListener { sock: sock });
     }
     @target::family("posix") {
-        let verified = try UnixAddr.from_path(addr.path());
+        let verified = try UnixAddr::from_path(addr.path());
         let fd = match posix::unix_bind_listen(
             verified.path().bytes(),
             backlog,
@@ -524,7 +524,7 @@ pub fn UnixListener.bind_with(
         ) {
             ok(f) => f,
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         };
         var handle = posix_adopt(fd);
@@ -534,7 +534,7 @@ pub fn UnixListener.bind_with(
 
 /// Accepts an incoming connection and returns `(stream, peer_addr)`.
 /// @fails Rejects an invalid or overlong local socket address.
-pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io_error::IoError {
+pub fn UnixListener.accept(): (UnixStream, UnixAddr) fails io_error::IoError {
     @target::os("windows") {
         var sa = memory_core::c_zeroed<WinSockAddrUn>();
         var addr_len: c_int = 110;
@@ -548,7 +548,7 @@ pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io_error::
             }
         }
         if (err_code != 0) {
-            return err(io_error::IoError.from_os(err_code));
+            return err(io_error::IoError::from_os(err_code));
         }
         match win_set_nonblocking(client, false) {
             ok() => {},
@@ -564,7 +564,7 @@ pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io_error::
         return ok((new_win_unix_stream(client), move peer));
     }
     @target::family("posix") {
-        var peer_bytes = ArrayList<u8>.new();
+        var peer_bytes = ArrayList<u8>::new();
         let client = match posix::unix_accept(
             self.fd_handle.as_raw(),
             false,
@@ -572,7 +572,7 @@ pub fn UnixListener.accept(self: &Self): (UnixStream, UnixAddr) fails io_error::
         ) {
             ok(c) => c,
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         };
         var handle = posix_adopt(client);
@@ -592,7 +592,7 @@ fn win_local_addr(sock: usize): UnixAddr fails io_error::IoError {
     /// SAFETY(ffi): `sock` is live and `sa.data[110]` with `len = 110` receives `getsockname`.
     unsafe {
         if (wsa_getsockname(sock, &raw mut sa.data[0], &raw mut len) != 0) {
-            return err(io_error::IoError.from_os(wsa_get_last_error()));
+            return err(io_error::IoError::from_os(wsa_get_last_error()));
         }
     }
     return ok(win_decode_sockaddr_un(&sa, len));
@@ -600,11 +600,11 @@ fn win_local_addr(sock: usize): UnixAddr fails io_error::IoError {
 
 @target::family("posix")
 fn posix_local_addr(fd_handle: &wait::WaitHandle): UnixAddr fails io_error::IoError {
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     match posix::unix_local_addr(fd_handle.as_raw(), &mut out) {
         ok() => {},
         err(code) => {
-            return err(io_error::IoError.from_os(code));
+            return err(io_error::IoError::from_os(code));
         },
     }
     return ok(addr_from_raw_bytes(out.as_slice()));
@@ -612,7 +612,7 @@ fn posix_local_addr(fd_handle: &wait::WaitHandle): UnixAddr fails io_error::IoEr
 
 /// Returns the local bound `UnixAddr` of this listener.
 /// @fails Rejects an invalid or overlong local socket address.
-pub fn UnixListener.local_addr(self: &Self): UnixAddr fails io_error::IoError {
+pub fn UnixListener.local_addr(): UnixAddr fails io_error::IoError {
     @target::os("windows") {
         return win_local_addr(self.sock);
     }
@@ -623,7 +623,7 @@ pub fn UnixListener.local_addr(self: &Self): UnixAddr fails io_error::IoError {
 
 /// Toggles non-blocking mode on this listener.
 /// @fails Reports an invalid setting or a socket option rejected by the OS.
-pub fn UnixListener.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::IoError {
+pub fn UnixListener.set_nonblocking(nonblocking: bool) fails io_error::IoError {
     @target::os("windows") {
         return win_set_nonblocking(self.sock, nonblocking);
     }
@@ -633,14 +633,14 @@ pub fn UnixListener.set_nonblocking(self: &Self, nonblocking: bool) fails io_err
                 return ok();
             },
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         }
     }
 }
 
 /// Returns the underlying OS socket handle / fd.
-pub fn UnixListener.raw_socket(self: &Self): usize {
+pub fn UnixListener.raw_socket(): usize {
     @target::os("windows") {
         return self.sock;
     }
@@ -688,7 +688,7 @@ fn stream_abort_hook(data: usize) {
 /// A connected Unix domain stream socket supporting blocking/non-blocking I/O,
 /// timeouts, and `std::io::{Read, Write, Flush}`.
 @target::os("windows")
-pub struct UnixStream impl io_stream::Read, io_stream::Write, io_stream::Flush {
+pub struct UnixStream: io_stream::Read, io_stream::Write, io_stream::Flush {
     sock: usize;
     nonblocking: Atomic<bool>;
     read_timeout_us: Atomic<u64>;
@@ -703,7 +703,7 @@ pub struct UnixStream impl io_stream::Read, io_stream::Write, io_stream::Flush {
 /// A connected Unix domain stream socket supporting blocking/non-blocking I/O,
 /// timeouts, and `std::io::{Read, Write, Flush}`.
 @target::family("posix")
-pub struct UnixStream impl io_stream::Read, io_stream::Write, io_stream::Flush {
+pub struct UnixStream: io_stream::Read, io_stream::Write, io_stream::Flush {
     fd_handle: wait::WaitHandle;
     nonblocking: Atomic<bool>;
     read_timeout_us: Atomic<u64>;
@@ -719,12 +719,12 @@ pub struct UnixStream impl io_stream::Read, io_stream::Write, io_stream::Flush {
 fn new_win_unix_stream(sock: usize): UnixStream {
     return UnixStream {
         sock: sock,
-        nonblocking: Atomic<bool>.new(false),
-        read_timeout_us: Atomic<u64>.new(0),
-        applied_read_us: Atomic<u64>.new(0),
-        write_timeout_us: Atomic<u64>.new(0),
-        applied_write_us: Atomic<u64>.new(0),
-        ctx: Context.none(),
+        nonblocking: Atomic<bool>::new(false),
+        read_timeout_us: Atomic<u64>::new(0),
+        applied_read_us: Atomic<u64>::new(0),
+        write_timeout_us: Atomic<u64>::new(0),
+        applied_write_us: Atomic<u64>::new(0),
+        ctx: Context::none(),
         abort_hook: null,
         abort_state: null,
     };
@@ -734,18 +734,18 @@ fn new_win_unix_stream(sock: usize): UnixStream {
 fn new_posix_unix_stream(fd_handle: wait::WaitHandle): UnixStream {
     return UnixStream {
         fd_handle: move fd_handle,
-        nonblocking: Atomic<bool>.new(false),
-        read_timeout_us: Atomic<u64>.new(0),
-        applied_read_us: Atomic<u64>.new(0),
-        write_timeout_us: Atomic<u64>.new(0),
-        applied_write_us: Atomic<u64>.new(0),
-        ctx: Context.none(),
+        nonblocking: Atomic<bool>::new(false),
+        read_timeout_us: Atomic<u64>::new(0),
+        applied_read_us: Atomic<u64>::new(0),
+        write_timeout_us: Atomic<u64>::new(0),
+        applied_write_us: Atomic<u64>::new(0),
+        ctx: Context::none(),
         abort_hook: null,
         abort_state: null,
     };
 }
 
-fn UnixStream.clear_abort_hook(self: &mut Self) {
+mut fn UnixStream.clear_abort_hook() {
     if let st = &self.abort_state {
         st.get().active.store_explicit(0, .release);
     }
@@ -778,10 +778,10 @@ drop fn UnixStream(self: &mut UnixStream) {
 ///
 /// @fails Returns `io::IoError` for an invalid path or a failed connect; `cancelled` / `timed_out`
 /// when `ctx` ends it first.
-pub fn UnixStream.connect(ctx: &Context, path: StringView): Self fails io_error::IoError {
+pub fn UnixStream::connect(ctx: &Context, path: StringView): Self fails io_error::IoError {
     try ctx.check();
-    let addr = try UnixAddr.from_path(path);
-    return UnixStream.connect_addr(ctx, &addr);
+    let addr = try UnixAddr::from_path(path);
+    return UnixStream::connect_addr(ctx, &addr);
 }
 
 /// Connects to a Unix domain stream socket at `addr`, bounded by `ctx`: a cancel from any thread
@@ -791,7 +791,7 @@ pub fn UnixStream.connect(ctx: &Context, path: StringView): Self fails io_error:
 ///
 /// @fails Returns `io::IoError` if the connect fails; `cancelled` / `timed_out` when `ctx` ends it
 /// first.
-pub fn UnixStream.connect_addr(ctx: &Context, addr: &UnixAddr): Self fails io_error::IoError {
+pub fn UnixStream::connect_addr(ctx: &Context, addr: &UnixAddr): Self fails io_error::IoError {
     try ctx.check();
     if (ctx.never_done()) {
         return connect_blocking(addr);
@@ -817,22 +817,22 @@ fn connect_blocking(addr: &UnixAddr): UnixStream fails io_error::IoError {
                 WIN_WSA_SOCKET_FLAGS
             );
             if (sock == WIN_INVALID_SOCKET) {
-                return err(io_error::IoError.from_os(wsa_get_last_error()));
+                return err(io_error::IoError::from_os(wsa_get_last_error()));
             }
             if (wsa_connect(sock, &raw sa.data[0], salen) != 0) {
                 let code = wsa_get_last_error();
                 wsa_closesocket(sock);
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             }
         }
         return ok(new_win_unix_stream(sock));
     }
     @target::family("posix") {
-        let verified = try UnixAddr.from_path(addr.path());
+        let verified = try UnixAddr::from_path(addr.path());
         let fd = match posix::unix_connect(verified.path().bytes()) {
             ok(f) => f,
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         };
         var handle = posix_adopt(fd);
@@ -893,7 +893,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
                 WIN_WSA_SOCKET_FLAGS
             );
             if (sock == WIN_INVALID_SOCKET) {
-                return err(io_error::IoError.from_os(wsa_get_last_error()));
+                return err(io_error::IoError::from_os(wsa_get_last_error()));
             }
         }
         // Owns the socket from here: every error return closes it.
@@ -918,7 +918,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
             if (
                 code != WIN_WSAEWOULDBLOCK && code != WIN_WSAEINPROGRESS && code != WIN_WSAEALREADY
             ) {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             }
             if let e = wait_error(try net_wait::wait(sock, .writable, ctx)) {
                 return err(e);
@@ -933,7 +933,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
                 continue;
             }
             if (so_err != 0) {
-                return err(io_error::IoError.from_os(so_err));
+                return err(io_error::IoError::from_os(so_err));
             }
             connected = true;
         }
@@ -941,11 +941,11 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
         return ok(s);
     }
     @target::family("posix") {
-        let verified = try UnixAddr.from_path(addr.path());
+        let verified = try UnixAddr::from_path(addr.path());
         let fd = match posix::unix_socket_nonblocking() {
             ok(f) => f,
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         };
         // Owns the fd from here: every error return closes it.
@@ -959,7 +959,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
                     step = st;
                 },
                 err(code) => {
-                    return err(io_error::IoError.from_os(code));
+                    return err(io_error::IoError::from_os(code));
                 },
             }
             match step {
@@ -986,7 +986,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
                                 }
                             },
                             err(code) => {
-                                return err(io_error::IoError.from_os(code));
+                                return err(io_error::IoError::from_os(code));
                             },
                         }
                     }
@@ -996,7 +996,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
         match posix::unix_set_nonblocking(fd, false) {
             ok() => {},
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         }
         return ok(new_posix_unix_stream(move handle));
@@ -1004,7 +1004,7 @@ fn connect_ctx(ctx: &Context, addr: &UnixAddr): UnixStream fails io_error::IoErr
 }
 
 /// Returns the underlying OS socket handle / fd (valid while `self` lives).
-pub fn UnixStream.raw_socket(self: &Self): usize {
+pub fn UnixStream.raw_socket(): usize {
     @target::os("windows") {
         return self.sock;
     }
@@ -1015,7 +1015,7 @@ pub fn UnixStream.raw_socket(self: &Self): usize {
 
 /// Returns the local bound `UnixAddr` of this stream.
 /// @fails Rejects an invalid or overlong local socket address.
-pub fn UnixStream.local_addr(self: &Self): UnixAddr fails io_error::IoError {
+pub fn UnixStream.local_addr(): UnixAddr fails io_error::IoError {
     @target::os("windows") {
         return win_local_addr(self.sock);
     }
@@ -1026,24 +1026,24 @@ pub fn UnixStream.local_addr(self: &Self): UnixAddr fails io_error::IoError {
 
 /// Returns the remote peer's `UnixAddr`.
 /// @fails Rejects an invalid or overlong local socket address.
-pub fn UnixStream.peer_addr(self: &Self): UnixAddr fails io_error::IoError {
+pub fn UnixStream.peer_addr(): UnixAddr fails io_error::IoError {
     @target::os("windows") {
         var sa = memory_core::c_zeroed<WinSockAddrUn>();
         var len: c_int = 110;
         /// SAFETY(ffi): `self.sock` is live and `sa.data[110]` with `len = 110` receives `getpeername`.
         unsafe {
             if (wsa_getpeername(self.sock, &raw mut sa.data[0], &raw mut len) != 0) {
-                return err(io_error::IoError.from_os(wsa_get_last_error()));
+                return err(io_error::IoError::from_os(wsa_get_last_error()));
             }
         }
         return ok(win_decode_sockaddr_un(&sa, len));
     }
     @target::family("posix") {
-        var out = ArrayList<u8>.new();
+        var out = ArrayList<u8>::new();
         match posix::unix_peer_addr(self.fd_handle.as_raw(), &mut out) {
             ok() => {},
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         }
         return ok(addr_from_raw_bytes(out.as_slice()));
@@ -1051,7 +1051,7 @@ pub fn UnixStream.peer_addr(self: &Self): UnixAddr fails io_error::IoError {
 }
 
 fn UnixStream.apply_timeout_os(
-    self: &Self,
+    
     is_read: bool,
     timeout: Duration?
 ) fails io_error::IoError {
@@ -1065,13 +1065,13 @@ fn UnixStream.apply_timeout_os(
                 return ok();
             },
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         }
     }
 }
 
-fn UnixStream.sync_op_timeout(self: &Self, is_read: bool) fails io_error::IoError {
+fn UnixStream.sync_op_timeout(is_read: bool) fails io_error::IoError {
     let rem = self.ctx.remaining();
     if let r = rem {
         if (r.is_zero()) {
@@ -1101,11 +1101,11 @@ fn UnixStream.sync_op_timeout(self: &Self, is_read: bool) fails io_error::IoErro
     return ok();
 }
 
-fn UnixStream.translate_io_err(self: &Self, code: i32, is_read: bool): io_error::IoError {
+fn UnixStream.translate_io_err(code: i32, is_read: bool): io_error::IoError {
     if let r = self.ctx.reason() {
         return r.to_io_error();
     }
-    let e = io_error::IoError.from_os(code);
+    let e = io_error::IoError::from_os(code);
     @target::family("posix") {
         let active_us = if (is_read) {
             self.applied_read_us.load_explicit(.acquire)
@@ -1131,14 +1131,14 @@ fn UnixStream.translate_io_err(self: &Self, code: i32, is_read: bool): io_error:
 /// `min(read_timeout, remaining)` (or `write_timeout`).
 ///
 /// @fails Returns `io::IoError` (`cancelled` / `timed_out`) if `ctx` is already done.
-pub fn UnixStream.set_context(self: &mut Self, ctx: &Context) fails io_error::IoError {
+pub mut fn UnixStream.set_context(ctx: &Context) fails io_error::IoError {
     self.clear_context();
     try ctx.check();
     self.ctx = ctx.clone();
     if (ctx.is_cancellable()) {
         if (self.abort_state == null) {
-            self.abort_state = AtomicShared.new(
-                StreamAbort { sock: self.raw_socket(), active: Atomic<u32>.new(1), }
+            self.abort_state = AtomicShared::new(
+                StreamAbort { sock: self.raw_socket(), active: Atomic<u32>::new(1), }
             );
         }
         var data: usize = 0;
@@ -1166,9 +1166,9 @@ pub fn UnixStream.set_context(self: &mut Self, ctx: &Context) fails io_error::Io
 }
 
 /// Detaches any bound `Context` from this stream and restores its configured socket timeouts.
-pub fn UnixStream.clear_context(self: &mut Self) {
+pub mut fn UnixStream.clear_context() {
     self.clear_abort_hook();
-    self.ctx = Context.none();
+    self.ctx = Context::none();
     let r_us = self.read_timeout_us.load_explicit(.acquire);
     if (self.applied_read_us.load_explicit(.acquire) != r_us) {
         discard self.apply_timeout_os(true, us_to_duration(r_us));
@@ -1183,7 +1183,7 @@ pub fn UnixStream.clear_context(self: &mut Self) {
 
 /// Sets the blocking read timeout (`SO_RCVTIMEO`), or clears it when `null`.
 /// @fails Reports an invalid setting or a socket option rejected by the OS.
-pub fn UnixStream.set_read_timeout(self: &Self, timeout: Duration?) fails io_error::IoError {
+pub fn UnixStream.set_read_timeout(timeout: Duration?) fails io_error::IoError {
     let user_us = duration_to_us(timeout);
     let eff_us = min_timeout_us(user_us, self.ctx.remaining());
     try self.apply_timeout_os(true, us_to_duration(eff_us));
@@ -1194,7 +1194,7 @@ pub fn UnixStream.set_read_timeout(self: &Self, timeout: Duration?) fails io_err
 
 /// Sets the blocking write timeout (`SO_SNDTIMEO`), or clears it when `null`.
 /// @fails Reports an invalid setting or a socket option rejected by the OS.
-pub fn UnixStream.set_write_timeout(self: &Self, timeout: Duration?) fails io_error::IoError {
+pub fn UnixStream.set_write_timeout(timeout: Duration?) fails io_error::IoError {
     let user_us = duration_to_us(timeout);
     let eff_us = min_timeout_us(user_us, self.ctx.remaining());
     try self.apply_timeout_os(false, us_to_duration(eff_us));
@@ -1205,7 +1205,7 @@ pub fn UnixStream.set_write_timeout(self: &Self, timeout: Duration?) fails io_er
 
 /// Toggles non-blocking mode on this stream.
 /// @fails Reports an invalid setting or a socket option rejected by the OS.
-pub fn UnixStream.set_nonblocking(self: &Self, nonblocking: bool) fails io_error::IoError {
+pub fn UnixStream.set_nonblocking(nonblocking: bool) fails io_error::IoError {
     @target::os("windows") {
         try win_set_nonblocking(self.sock, nonblocking);
         self.nonblocking.store_explicit(nonblocking, .release);
@@ -1218,7 +1218,7 @@ pub fn UnixStream.set_nonblocking(self: &Self, nonblocking: bool) fails io_error
                 return ok();
             },
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         }
     }
@@ -1226,13 +1226,13 @@ pub fn UnixStream.set_nonblocking(self: &Self, nonblocking: bool) fails io_error
 
 /// Shuts down the read, write, or both halves of the connection.
 /// @fails Reports an unusable socket state or an error from the underlying transport.
-pub fn UnixStream.shutdown(self: &Self, how: Shutdown) fails io_error::IoError {
+pub fn UnixStream.shutdown(how: Shutdown) fails io_error::IoError {
     let how_i = shutdown_id(how);
     @target::os("windows") {
         /// SAFETY(ffi): `self.sock` is a live `UnixStream` socket handle for `shutdown`.
         unsafe {
             if (wsa_shutdown(self.sock, how_i) != 0) {
-                return err(io_error::IoError.from_os(wsa_get_last_error()));
+                return err(io_error::IoError::from_os(wsa_get_last_error()));
             }
         }
         return ok();
@@ -1243,7 +1243,7 @@ pub fn UnixStream.shutdown(self: &Self, how: Shutdown) fails io_error::IoError {
                 return ok();
             },
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         }
     }
@@ -1251,7 +1251,7 @@ pub fn UnixStream.shutdown(self: &Self, how: Shutdown) fails io_error::IoError {
 
 /// Returns whether a `read` would return immediately without blocking.
 /// @fails Propagates input errors from the underlying stream or operating system.
-pub fn UnixStream.read_ready(self: &Self): bool fails io_error::IoError {
+pub fn UnixStream.read_ready(): bool fails io_error::IoError {
     @target::os("windows") {
         var pfd = WinPollFd { fd: self.sock, events: WIN_POLLRDNORM, revents: 0 };
         var rc: c_int = 0;
@@ -1264,7 +1264,7 @@ pub fn UnixStream.read_ready(self: &Self): bool fails io_error::IoError {
             }
         }
         if (rc < 0) {
-            return err(io_error::IoError.from_os(err_code));
+            return err(io_error::IoError::from_os(err_code));
         }
         return ok(rc > 0 && (pfd.revents & (WIN_POLLRDNORM | 3)) != 0);
     }
@@ -1274,7 +1274,7 @@ pub fn UnixStream.read_ready(self: &Self): bool fails io_error::IoError {
                 return ok(ready);
             },
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         }
     }
@@ -1282,7 +1282,7 @@ pub fn UnixStream.read_ready(self: &Self): bool fails io_error::IoError {
 
 /// Reads incoming bytes into `buf`; returns `0` at peer end-of-stream or for an empty buffer.
 /// @fails Propagates input errors from the underlying stream or operating system.
-pub fn UnixStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
+pub mut fn UnixStream.read(buf: SliceMut<u8>): usize fails io_error::IoError {
     try self.ctx.check();
     if (buf.len() == 0) {
         return ok(0);
@@ -1327,7 +1327,7 @@ pub fn UnixStream.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error
 
 /// Writes a prefix of `bytes` to the socket and returns how many bytes were accepted.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn UnixStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError {
+pub mut fn UnixStream.write(bytes: Slice<u8>): usize fails io_error::IoError {
     try self.ctx.check();
     if (bytes.len() == 0) {
         return ok(0);
@@ -1372,6 +1372,6 @@ pub fn UnixStream.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error
 
 /// Flushes buffered outgoing data (no-op for unbuffered kernel Unix sockets).
 /// @fails No buffered data needs flushing here. This implementation always succeeds.
-pub fn UnixStream.flush(self: &mut Self) fails io_error::IoError {
+pub mut fn UnixStream.flush() fails io_error::IoError {
     return ok();
 }

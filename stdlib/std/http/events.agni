@@ -25,12 +25,12 @@ pub enum ServerEventKind: u8 impl Eq, fmt::Describe, Copy {
 }
 
 /// Returns `true` when both server event kinds are equal.
-pub fn ServerEventKind.eq(self: &Self, other: &Self): bool {
+pub fn ServerEventKind.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
 /// Canonical event kind identifier for `fmt::Describe`.
-pub fn ServerEventKind.description(self: &Self): StringView {
+pub fn ServerEventKind.description(): StringView {
     return match *self {
         .conn_opened => "conn_opened",
         .conn_closed => "conn_closed",
@@ -59,7 +59,7 @@ pub struct ServerEvent {
 }
 
 /// Constructs a `ServerEvent`.
-pub fn ServerEvent.of(
+pub fn ServerEvent::of(
     kind: ServerEventKind,
     remote_addr: StringView,
     detail: StringView,
@@ -67,8 +67,8 @@ pub fn ServerEvent.of(
 ): Self {
     return ServerEvent {
         kind: kind,
-        remote_addr: String.from(remote_addr),
-        detail: String.from(detail),
+        remote_addr: String::from(remote_addr),
+        detail: String::from(detail),
         status_code: status_code,
     };
 }

@@ -26,28 +26,28 @@ pub interface Handler {}
 /// without the conformance is no hole type, whatever its methods.
 @runtime::lang_item("Describe")
 pub interface Describe {
-    fn description(self: &Self): StringView;
+    fn description(): StringView;
 }
 
 /// A write did not fit in a `Buffer`.
-pub enum FormatOverflow impl Describe, Copy, Display {
+pub enum FormatOverflow: Describe, Copy, Display {
     full,
 }
 
 /// Human-readable description of a buffer overflow (`Describe`).
-pub fn FormatOverflow.description(self: &Self): StringView {
+pub fn FormatOverflow.description(): StringView {
     return "formatting buffer overflow";
 }
 
 /// Formats `self` into `out` (`Display`).
-pub fn FormatOverflow.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn FormatOverflow.fmt(out: &mut Formatter): bool {
     return out.write_str(self.description());
 }
 
 memory::AllocError impl Describe;
 
 /// Human-readable description of an allocation failure (`Describe`).
-pub fn memory::AllocError.Describe.description(self: &Self): StringView {
+pub fn memory::AllocError::Describe.description(): StringView {
     return match *self {
         .out_of_memory => "out of memory",
         .invalid_layout => "invalid allocation layout",
@@ -57,7 +57,7 @@ pub fn memory::AllocError.Describe.description(self: &Self): StringView {
 float::ParseFloatError impl Describe;
 
 /// Human-readable description of a float parse failure (`Describe`).
-pub fn float::ParseFloatError.Describe.description(self: &Self): StringView {
+pub fn float::ParseFloatError::Describe.description(): StringView {
     return match *self {
         .empty => "cannot parse float from empty string",
         .invalid => "invalid float syntax",
@@ -67,7 +67,7 @@ pub fn float::ParseFloatError.Describe.description(self: &Self): StringView {
 utf8::Utf8Error impl Describe;
 
 /// Human-readable description of a UTF-8 validation error (`Describe`).
-pub fn utf8::Utf8Error.Describe.description(self: &Self): StringView {
+pub fn utf8::Utf8Error::Describe.description(): StringView {
     return match self.kind {
         .stray_continuation => "unexpected UTF-8 continuation byte",
         .invalid_lead => "invalid UTF-8 lead byte",
@@ -81,7 +81,7 @@ pub fn utf8::Utf8Error.Describe.description(self: &Self): StringView {
 
 /// Formats into caller storage: `var storage: u8[64] = [0; 64]; var buf = Buffer.over(&mut
 /// storage);`. The buffer never allocates and never grows.
-pub ref struct Buffer impl Handler {
+pub ref struct Buffer: Handler {
     bytes: SliceMut<u8>;
     used: usize;
     // Handler state: where the current `try_write` started, and whether it ran out of room.
@@ -90,35 +90,35 @@ pub ref struct Buffer impl Handler {
 }
 
 /// An empty buffer over `bytes`.
-pub fn Buffer.over(bytes: SliceMut<u8>): Self {
+pub fn Buffer::over(bytes: SliceMut<u8>): Self {
     return Buffer { bytes: move bytes, used: 0, start: 0, full: false };
 }
 
 /// Bytes written so far.
-pub fn Buffer.len(self: &Self): usize {
+pub fn Buffer.len(): usize {
     return self.used;
 }
 
 /// Total room in bytes.
-pub fn Buffer.capacity(self: &Self): usize {
+pub fn Buffer.capacity(): usize {
     return self.bytes.len();
 }
 
 /// Forgets everything written.
-pub fn Buffer.clear(self: &mut Self) {
+pub mut fn Buffer.clear() {
     self.used = 0;
 }
 
 /// The bytes written so far.
-pub fn Buffer.as_bytes(self: &Self): Slice<u8> {
+pub fn Buffer.as_bytes(): Slice<u8> {
     return self.bytes[0..self.used];
 }
 
 /// Appends `bytes` whole, or fails and writes nothing.
 /// @fails full The formatted bytes do not fit in the remaining destination space.
-pub fn Buffer.write_bytes(self: &mut Self, bytes: Slice<u8>) fails FormatOverflow {
+pub mut fn Buffer.write_bytes(bytes: Slice<u8>) fails FormatOverflow {
     if (bytes.len() > self.bytes.len() - self.used) {
-        return err(FormatOverflow.full);
+        return err(FormatOverflow::full);
     }
     var i: usize = 0;
     while (i < bytes.len()) {
@@ -132,7 +132,7 @@ pub fn Buffer.write_bytes(self: &mut Self, bytes: Slice<u8>) fails FormatOverflo
 // ---- Interpolation handler protocol (compiler-known, D610). ----
 
 /// Starts one `try_write`.
-pub fn Buffer.fmt_begin(self: &mut Self): bool {
+pub mut fn Buffer.fmt_begin(): bool {
     self.start = self.used;
     self.full = false;
     return true;
@@ -141,20 +141,20 @@ pub fn Buffer.fmt_begin(self: &mut Self): bool {
 /// Ends one `try_write` after its `steps` (one per segment / hole, all already run): on
 /// overflow the buffer goes back to where the call started.
 /// @fails full The formatted bytes do not fit in the remaining destination space.
-pub fn Buffer.fmt_finish(self: &mut Self, _steps: Slice<bool>) fails FormatOverflow {
+pub mut fn Buffer.fmt_finish(_steps: Slice<bool>) fails FormatOverflow {
     return self.settle();
 }
 
-fn Buffer.settle(self: &mut Self) fails FormatOverflow {
+mut fn Buffer.settle() fails FormatOverflow {
     if (self.full) {
         self.used = self.start;
         self.full = false;
-        return err(FormatOverflow.full);
+        return err(FormatOverflow::full);
     }
     return ok();
 }
 
-fn Buffer.put(self: &mut Self, b: u8) {
+mut fn Buffer.put(b: u8) {
     if (self.full || self.used == self.bytes.len()) {
         self.full = true;
         return;
@@ -163,7 +163,7 @@ fn Buffer.put(self: &mut Self, b: u8) {
     self.used += 1;
 }
 
-fn Buffer.pad(self: &mut Self, count: u64) {
+mut fn Buffer.pad(count: u64) {
     var left = count;
     while (left > 0 && !self.full) {
         self.put(0x20);
@@ -253,7 +253,7 @@ pub(pkg) fn write_i64_digits(value: i64, out: &mut u8[20]): usize {
 }
 
 // Appends `b` whole, or marks the write full.
-fn Buffer.append(self: &mut Self, b: Slice<u8>) {
+mut fn Buffer.append(b: Slice<u8>) {
     if (self.full || b.len() > self.bytes.len() - self.used) {
         self.full = true;
         return;
@@ -263,13 +263,13 @@ fn Buffer.append(self: &mut Self, b: Slice<u8>) {
 }
 
 /// A literal segment (no alignment).
-pub fn Buffer.fmt_literal(self: &mut Self, text: StringView): bool {
+pub mut fn Buffer.fmt_literal(text: StringView): bool {
     self.append(text.bytes());
     return true;
 }
 
 /// A text hole.
-pub fn Buffer.fmt_text(self: &mut Self, text: StringView, align: i64): bool {
+pub mut fn Buffer.fmt_text(text: StringView, align: i64): bool {
     var width: u64 = 0;
     if (align != 0) {
         if let n = utf8::scalar_count(text.bytes()) {
@@ -283,7 +283,7 @@ pub fn Buffer.fmt_text(self: &mut Self, text: StringView, align: i64): bool {
 }
 
 /// A `bool` hole: `true` / `false`.
-pub fn Buffer.fmt_bool(self: &mut Self, value: bool, align: i64): bool {
+pub mut fn Buffer.fmt_bool(value: bool, align: i64): bool {
     if (value) {
         return self.fmt_text("true", align);
     }
@@ -291,7 +291,7 @@ pub fn Buffer.fmt_bool(self: &mut Self, value: bool, align: i64): bool {
 }
 
 /// A `char` hole: the scalar's UTF-8.
-pub fn Buffer.fmt_char(self: &mut Self, value: char, align: i64): bool {
+pub mut fn Buffer.fmt_char(value: char, align: i64): bool {
     var encoded: u8[4] = [0; 4];
     let n = utf8::encode(value, &mut encoded);
     self.pad(lead_spaces(align, 1));
@@ -305,8 +305,8 @@ pub fn Buffer.fmt_char(self: &mut Self, value: char, align: i64): bool {
 }
 
 // Writes `magnitude` in `radix` with at least `digits` digits, after `sign` (0 = none).
-fn Buffer.digits(
-    self: &mut Self,
+mut fn Buffer.digits(
+    
     magnitude: u64,
     sign: u8,
     radix: u64,
@@ -343,8 +343,8 @@ fn Buffer.digits(
 
 /// An unsigned integer hole. `spec` = `D` / `X` / `x` / `B` (checked by the compiler); signed `X` /
 /// `x` / `B` holes arrive here as their two's-complement bits.
-pub fn Buffer.fmt_unsigned(
-    self: &mut Self,
+pub mut fn Buffer.fmt_unsigned(
+    
     value: u64,
     align: i64,
     spec: u8,
@@ -363,8 +363,8 @@ pub fn Buffer.fmt_unsigned(
 }
 
 /// A signed integer hole in decimal (`D`).
-pub fn Buffer.fmt_signed(
-    self: &mut Self,
+pub mut fn Buffer.fmt_signed(
+    
     value: i64,
     bits: u64,
     align: i64,
@@ -380,8 +380,8 @@ pub fn Buffer.fmt_signed(
 
 /// A float hole: `spec` 0 = the shortest text that parses back to the same value (`f32` digits when
 /// `bits` is 32), `F` = fixed with `digits` fraction digits; see `float_text`.
-pub fn Buffer.fmt_float(
-    self: &mut Self,
+pub mut fn Buffer.fmt_float(
+    
     value: f64,
     bits: u64,
     align: i64,
@@ -401,7 +401,7 @@ pub fn Buffer.fmt_float(
 }
 
 // `text` then `zeros` ASCII zeros, aligned as one value.
-fn Buffer.padded(self: &mut Self, text: Slice<u8>, zeros: u64, align: i64) {
+mut fn Buffer.padded(text: Slice<u8>, zeros: u64, align: i64) {
     let width = (text.len() as u64) + zeros;
     self.pad(lead_spaces(align, width));
     self.append(text);
@@ -417,7 +417,7 @@ fn Buffer.padded(self: &mut Self, text: Slice<u8>, zeros: u64, align: i64) {
 /// `42.0` -> `"42.0"`, `1e21` -> `"1e21"`, `-0.0` -> `"-0.0"`, `NaN`, `Infinity`,
 /// `-Infinity`. Whole or nothing, like `write`.
 /// @fails full The formatted bytes do not fit in the remaining destination space.
-pub fn Buffer.write_f64(self: &mut Self, value: f64) fails FormatOverflow {
+pub mut fn Buffer.write_f64(value: f64) fails FormatOverflow {
     self.fmt_begin();
     self.fmt_float(value, 64, 0, 0, 0);
     return self.settle();
@@ -425,7 +425,7 @@ pub fn Buffer.write_f64(self: &mut Self, value: f64) fails FormatOverflow {
 
 /// `write_f64` with the fewest digits that parse back to the same `f32`: `0.1f32` -> `"0.1"`.
 /// @fails full The formatted bytes do not fit in the remaining destination space.
-pub fn Buffer.write_f32(self: &mut Self, value: f32) fails FormatOverflow {
+pub mut fn Buffer.write_f32(value: f32) fails FormatOverflow {
     self.fmt_begin();
     self.fmt_float(value as f64, 32, 0, 0, 0);
     return self.settle();
@@ -435,8 +435,8 @@ pub fn Buffer.write_f32(self: &mut Self, value: f32) fails FormatOverflow {
 /// on the exact binary value: `2.675` at 2 -> `"2.67"` (its exact value is 2.67499..), `0.125` at 2
 /// -> `"0.12"`, `-0.001` at 2 -> `"-0.00"`. Whole or nothing, like `write`.
 /// @fails full The formatted bytes do not fit in the remaining destination space.
-pub fn Buffer.write_f64_fixed(
-    self: &mut Self,
+pub mut fn Buffer.write_f64_fixed(
+    
     value: f64,
     digits: u32
 ) fails FormatOverflow {
@@ -447,8 +447,8 @@ pub fn Buffer.write_f64_fixed(
 
 /// `write_f64_fixed` on the exact value of an `f32` (`0.1f32` at 9 -> `"0.100000001"`).
 /// @fails full The formatted bytes do not fit in the remaining destination space.
-pub fn Buffer.write_f32_fixed(
-    self: &mut Self,
+pub mut fn Buffer.write_f32_fixed(
+    
     value: f32,
     digits: u32
 ) fails FormatOverflow {
@@ -516,7 +516,7 @@ const PAD_SPACES: StringView = "                ";
 /// Non-allocating streaming formatting sink (`Formatter.over`, `Buffer.try_display`).
 /// Borrows a writer closure (`&mut FnMut(StringView): bool`) and implements `Handler` so
 /// `out.try_write($"...")` works inside `Display.fmt` implementations.
-pub ref struct Formatter impl Handler {
+pub ref struct Formatter: Handler {
     write_cb: &mut FnMut(StringView): bool;
     failed: bool;
 }
@@ -524,21 +524,21 @@ pub ref struct Formatter impl Handler {
 /// User-facing text formatting contract: formats `self` into `out` without intermediate heap
 /// allocation.
 pub interface Display {
-    fn fmt(self: &Self, out: &mut Formatter): bool;
+    fn fmt(out: &mut Formatter): bool;
 }
 
 /// Wraps a borrowed streaming write closure as a `Formatter`.
-pub fn Formatter.over(write_cb: &mut FnMut(StringView): bool): Self {
+pub fn Formatter::over(write_cb: &mut FnMut(StringView): bool): Self {
     return Formatter { write_cb: move write_cb, failed: false };
 }
 
 /// Returns `true` if all writes so far succeeded.
-pub fn Formatter.ok(self: &Self): bool {
+pub fn Formatter.ok(): bool {
     return !self.failed;
 }
 
 /// Writes UTF-8 text `text` directly to the sink, returning `false` on overflow or write failure.
-pub fn Formatter.write_str(self: &mut Self, text: StringView): bool {
+pub mut fn Formatter.write_str(text: StringView): bool {
     if (self.failed) {
         return false;
     }
@@ -549,7 +549,7 @@ pub fn Formatter.write_str(self: &mut Self, text: StringView): bool {
     return true;
 }
 
-fn Formatter.write_spaces(self: &mut Self, count: u64): bool {
+mut fn Formatter.write_spaces(count: u64): bool {
     var left = count;
     while (left > 0) {
         var chunk = left;
@@ -558,7 +558,7 @@ fn Formatter.write_spaces(self: &mut Self, count: u64): bool {
         }
         /// SAFETY(pun): `PAD_SPACES` is ASCII spaces, so `0..chunk` is valid UTF-8 for `StringView`.
         unsafe {
-            let piece = StringView.from_utf8_unchecked(
+            let piece = StringView::from_utf8_unchecked(
                 PAD_SPACES.bytes()[0..(chunk as usize)]
             );
             if (!self.write_str(piece)) {
@@ -570,7 +570,7 @@ fn Formatter.write_spaces(self: &mut Self, count: u64): bool {
     return true;
 }
 
-fn Formatter.write_zeros(self: &mut Self, count: u64): bool {
+mut fn Formatter.write_zeros(count: u64): bool {
     var rem = count;
     while (rem > 0) {
         var z_buf: u8[16] = [0x30; 16];
@@ -581,7 +581,7 @@ fn Formatter.write_zeros(self: &mut Self, count: u64): bool {
         /// SAFETY(pun): `z_buf` contains only ASCII `'0'` bytes (`0x30`), valid UTF-8 for `StringView`.
         unsafe {
             if (!self.write_str(
-                StringView.from_utf8_unchecked((&z_buf)[0..(chunk as usize)])
+                StringView::from_utf8_unchecked((&z_buf)[0..(chunk as usize)])
             )) {
                 return false;
             }
@@ -591,8 +591,8 @@ fn Formatter.write_zeros(self: &mut Self, count: u64): bool {
     return true;
 }
 
-fn Formatter.write_ascii_padded(
-    self: &mut Self,
+mut fn Formatter.write_ascii_padded(
+    
     text: Slice<u8>,
     zeros: u64,
     align: i64
@@ -603,7 +603,7 @@ fn Formatter.write_ascii_padded(
     }
     /// SAFETY(pun): `text` comes from ASCII numeric/float formatters, valid UTF-8 for `StringView`.
     unsafe {
-        if (!self.write_str(StringView.from_utf8_unchecked(text))) {
+        if (!self.write_str(StringView::from_utf8_unchecked(text))) {
             return false;
         }
     }
@@ -613,8 +613,8 @@ fn Formatter.write_ascii_padded(
     return self.write_spaces(trail_spaces(align, width));
 }
 
-fn Formatter.write_digits(
-    self: &mut Self,
+mut fn Formatter.write_digits(
+    
     magnitude: u64,
     sign: u8,
     radix: u64,
@@ -640,7 +640,7 @@ fn Formatter.write_digits(
         var sb: u8[1] = [sign];
         /// SAFETY(pun): `sign` is ASCII `'-'` (`0x2D`), valid UTF-8 for `StringView`.
         unsafe {
-            if (!self.write_str(StringView.from_utf8_unchecked(&sb[..]))) {
+            if (!self.write_str(StringView::from_utf8_unchecked(&sb[..]))) {
                 return false;
             }
         }
@@ -650,7 +650,7 @@ fn Formatter.write_digits(
     }
     /// SAFETY(pun): `write_uint_digits` emits ASCII hex/decimal/binary bytes only, valid UTF-8 for `StringView`.
     unsafe {
-        if (!self.write_str(StringView.from_utf8_unchecked((&scratch)[at..64]))) {
+        if (!self.write_str(StringView::from_utf8_unchecked((&scratch)[at..64]))) {
             return false;
         }
     }
@@ -658,32 +658,32 @@ fn Formatter.write_digits(
 }
 
 /// Starts one `try_write($"...")` formatting sequence on `self`.
-pub fn Formatter.fmt_begin(self: &mut Self): bool {
+pub mut fn Formatter.fmt_begin(): bool {
     return !self.failed;
 }
 
 /// Completes one `try_write($"...")` formatting sequence on `self`.
 /// @fails full The formatted bytes do not fit in the remaining destination space.
-pub fn Formatter.fmt_finish(self: &mut Self, steps: Slice<bool>) fails FormatOverflow {
+pub mut fn Formatter.fmt_finish(steps: Slice<bool>) fails FormatOverflow {
     for (step in steps) {
         if (!(*step)) {
             self.failed = true;
-            return err(FormatOverflow.full);
+            return err(FormatOverflow::full);
         }
     }
     if (self.failed) {
-        return err(FormatOverflow.full);
+        return err(FormatOverflow::full);
     }
     return ok();
 }
 
 /// Literal segment (`fmt::Handler`).
-pub fn Formatter.fmt_literal(self: &mut Self, text: StringView): bool {
+pub mut fn Formatter.fmt_literal(text: StringView): bool {
     return self.write_str(text);
 }
 
 /// Text hole (`fmt::Handler`).
-pub fn Formatter.fmt_text(self: &mut Self, text: StringView, align: i64): bool {
+pub mut fn Formatter.fmt_text(text: StringView, align: i64): bool {
     var width: u64 = 0;
     if (align != 0) {
         if let n = utf8::scalar_count(text.bytes()) {
@@ -700,7 +700,7 @@ pub fn Formatter.fmt_text(self: &mut Self, text: StringView, align: i64): bool {
 }
 
 /// Bool hole (`fmt::Handler`).
-pub fn Formatter.fmt_bool(self: &mut Self, value: bool, align: i64): bool {
+pub mut fn Formatter.fmt_bool(value: bool, align: i64): bool {
     if (value) {
         return self.fmt_text("true", align);
     }
@@ -708,7 +708,7 @@ pub fn Formatter.fmt_bool(self: &mut Self, value: bool, align: i64): bool {
 }
 
 /// Char hole (`fmt::Handler`).
-pub fn Formatter.fmt_char(self: &mut Self, value: char, align: i64): bool {
+pub mut fn Formatter.fmt_char(value: char, align: i64): bool {
     var encoded: u8[4] = [0; 4];
     let n = utf8::encode(value, &mut encoded);
     if (!self.write_spaces(lead_spaces(align, 1))) {
@@ -716,7 +716,7 @@ pub fn Formatter.fmt_char(self: &mut Self, value: char, align: i64): bool {
     }
     /// SAFETY(pun): `utf8::encode` wrote a valid `n`-byte scalar sequence into `encoded[0..n]`.
     unsafe {
-        if (!self.write_str(StringView.from_utf8_unchecked((&encoded)[0..n]))) {
+        if (!self.write_str(StringView::from_utf8_unchecked((&encoded)[0..n]))) {
             return false;
         }
     }
@@ -724,8 +724,8 @@ pub fn Formatter.fmt_char(self: &mut Self, value: char, align: i64): bool {
 }
 
 /// Unsigned integer hole (`fmt::Handler`).
-pub fn Formatter.fmt_unsigned(
-    self: &mut Self,
+pub mut fn Formatter.fmt_unsigned(
+    
     value: u64,
     align: i64,
     spec: u8,
@@ -744,8 +744,8 @@ pub fn Formatter.fmt_unsigned(
 }
 
 /// Signed integer hole (`fmt::Handler`).
-pub fn Formatter.fmt_signed(
-    self: &mut Self,
+pub mut fn Formatter.fmt_signed(
+    
     value: i64,
     bits: u64,
     align: i64,
@@ -759,8 +759,8 @@ pub fn Formatter.fmt_signed(
 }
 
 /// Floating-point hole (`fmt::Handler`).
-pub fn Formatter.fmt_float(
-    self: &mut Self,
+pub mut fn Formatter.fmt_float(
+    
     value: f64,
     bits: u64,
     align: i64,
@@ -779,7 +779,7 @@ pub fn Formatter.fmt_float(
 
 /// Writes `value` using `Display` into `self` atomically (rolls back on overflow).
 /// @fails full The formatted bytes do not fit in the remaining destination space.
-pub fn Buffer.try_display<ref T: Display>(self: &mut Self, value: &T) fails FormatOverflow {
+pub mut fn Buffer.try_display<ref T: Display>(value: &T) fails FormatOverflow {
     self.fmt_begin();
     var ok_fmt = false;
     {
@@ -787,7 +787,7 @@ pub fn Buffer.try_display<ref T: Display>(self: &mut Self, value: &T) fails Form
             self.fmt_literal(text);
             return !self.full;
         };
-        var out = Formatter.over(&mut sink);
+        var out = Formatter::over(&mut sink);
         ok_fmt = value.fmt(&mut out);
     }
     if (!ok_fmt) {
@@ -801,79 +801,79 @@ pub fn display_to<ref T: Display>(
     value: &T,
     write_cb: &mut FnMut(StringView): bool
 ): bool {
-    var out = Formatter.over(write_cb);
+    var out = Formatter::over(write_cb);
     return value.fmt(&mut out);
 }
 
 /// Appends decimal `value` directly to `self`.
-pub fn Formatter.write_u64(self: &mut Self, value: u64): bool {
+pub mut fn Formatter.write_u64(value: u64): bool {
     return self.fmt_unsigned(value, 0, 0x44, 0);
 }
 
 /// Appends decimal `value` directly to `self`.
-pub fn Formatter.write_i64(self: &mut Self, value: i64): bool {
+pub mut fn Formatter.write_i64(value: i64): bool {
     return self.fmt_signed(value, 64, 0, 0x44, 0);
 }
 
 /// Appends shortest round-trip `value` directly to `self`.
-pub fn Formatter.write_f64(self: &mut Self, value: f64): bool {
+pub mut fn Formatter.write_f64(value: f64): bool {
     return self.fmt_float(value, 64, 0, 0, 0);
 }
 
 /// Appends `bool` text (`true` / `false`) directly to `self`.
-pub fn Formatter.write_bool(self: &mut Self, value: bool): bool {
+pub mut fn Formatter.write_bool(value: bool): bool {
     return self.fmt_bool(value, 0);
 }
 
 /// Appends `char` UTF-8 bytes directly to `self`.
-pub fn Formatter.write_char(self: &mut Self, value: char): bool {
+pub mut fn Formatter.write_char(value: char): bool {
     return self.fmt_char(value, 0);
 }
 
 bool impl Display;
 /// Formats `self` (`true` / `false`).
-pub fn bool.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn bool.fmt(out: &mut Formatter): bool {
     return out.write_bool(*self);
 }
 
 char impl Display;
 /// Formats `self` as UTF-8.
-pub fn char.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn char.fmt(out: &mut Formatter): bool {
     return out.write_char(*self);
 }
 
 i32 impl Display;
 /// Formats `self` in decimal.
-pub fn i32.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn i32.fmt(out: &mut Formatter): bool {
     return out.write_i64(*self);
 }
 
 i64 impl Display;
 /// Formats `self` in decimal.
-pub fn i64.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn i64.fmt(out: &mut Formatter): bool {
     return out.write_i64(*self);
 }
 
 u32 impl Display;
 /// Formats `self` in decimal.
-pub fn u32.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn u32.fmt(out: &mut Formatter): bool {
     return out.write_u64(*self);
 }
 
 u64 impl Display;
 /// Formats `self` in decimal.
-pub fn u64.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn u64.fmt(out: &mut Formatter): bool {
     return out.write_u64(*self);
 }
 
 usize impl Display;
 /// Formats `self` in decimal.
-pub fn usize.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn usize.fmt(out: &mut Formatter): bool {
     return out.write_u64(*self as u64);
 }
 
 f64 impl Display;
 /// Formats `self` using shortest round-trip decimal.
-pub fn f64.fmt(self: &Self, out: &mut Formatter): bool {
+pub fn f64.fmt(out: &mut Formatter): bool {
     return out.write_f64(*self);
 }

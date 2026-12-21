@@ -150,8 +150,8 @@ auto BundleHasReplaceBit(const PackageSnapshot& snap, const Fs::path& canonRoot)
     return false;
 }
 
-auto CommonPackageContext(const FilePlan& filePlan, const BuildIdentity& buildIdentity, const Fs::path& stdRootCanon)
-    -> std::string
+auto CommonPackageContext(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
+                          const Fs::path& stdRootCanon) -> std::string
 {
     const std::string k_StdRootStr = stdRootCanon.string();
 
@@ -167,8 +167,8 @@ auto CommonPackageContext(const FilePlan& filePlan, const BuildIdentity& buildId
         commonPkgCtx += ',';
     }
     commonPkgCtx += "\nunsafe=" + filePlan.m_UnsafeChecksKey + "\nrelease=" + (filePlan.m_Optimize ? "1" : "0") +
-                    "\nopt=" + filePlan.m_Option + "\nremap=" + std::to_string(filePlan.m_RemapText.size()) + ':' +
-                    filePlan.m_RemapText +
+                    "\nopt=" + filePlan.m_Option + "\nlang=" + std::string(LanguageModeName(fileRequest.m_LanguageMode)) +
+                    "\nremap=" + std::to_string(filePlan.m_RemapText.size()) + ':' + filePlan.m_RemapText +
                     "\nborrow-work-scale=" + std::to_string(buildIdentity.m_Request.m_BorrowWorkScale) +
                     "\nstd_root=" + std::to_string(k_StdRootStr.size()) + ':' + k_StdRootStr;
     for (const auto* name : {"AGNI_INTERNAL_SOURCE_LIMIT", "AGNI_INTERNAL_METADATA_LIMIT", "AGNI_INTERNAL_EMBED_LIMIT",
@@ -355,7 +355,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                 m_PkgTopoOrder = PackageOrder(*filePlan.m_SourcePlan);
                 const std::int64_t k_NowNs = StdSnapshotNowNs();
                 std::unordered_map<std::string, Digest> verifiedPackageStd;
-                const auto k_CommonPkgCtx = CommonPackageContext(filePlan, buildIdentity, m_StdRootCanon);
+                const auto k_CommonPkgCtx = CommonPackageContext(fileRequest, filePlan, buildIdentity, m_StdRootCanon);
                 for (const auto& depId : m_PkgTopoOrder)
                 {
                     const auto k_Pit = filePlan.m_SourcePlan->m_Packages.find(depId);

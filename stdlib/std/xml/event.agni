@@ -8,7 +8,7 @@ import std::ops;
 import std::string::String;
 
 /// Owned XML element attribute (`name="value"`).
-pub struct Attr impl ops::Eq {
+pub struct Attr: ops::Eq {
     /// Qualified or local attribute name.
     pub name: String;
     /// Decoded UTF-8 attribute value.
@@ -16,12 +16,12 @@ pub struct Attr impl ops::Eq {
 }
 
 /// Equality check for `Attr`.
-pub fn Attr.eq(self: &Self, other: &Self): bool {
+pub fn Attr.eq(other: &Self): bool {
     return self.name == other.name && self.value == other.value;
 }
 
 /// Discriminant for events yielded by `Reader.next_event()` and `Event.kind()`.
-pub enum EventKind impl ops::Eq, Copy {
+pub enum EventKind: ops::Eq, Copy {
     /// XML declaration (`<?xml version="1.0" ...?>`).
     xml_decl,
     /// Element opening tag (`<name ...>`).
@@ -54,12 +54,12 @@ fn event_kind_id(k: EventKind): u32 {
 }
 
 /// Equality check for `EventKind`.
-pub fn EventKind.eq(self: &Self, other: &Self): bool {
+pub fn EventKind.eq(other: &Self): bool {
     return event_kind_id(*self) == event_kind_id(*other);
 }
 
 /// Owned event yielded by `Reader.next()`.
-pub enum Event impl ops::Eq {
+pub enum Event: ops::Eq {
     /// XML declaration (`<?xml version="1.0" encoding="..." standalone="yes|no"?>`).
     xml_decl {
         /// XML version string (e.g. `"1.0"`).
@@ -108,7 +108,7 @@ pub enum Event impl ops::Eq {
 }
 
 /// Returns the `EventKind` tag of this `Event`.
-pub fn Event.kind(self: &Self): EventKind {
+pub fn Event.kind(): EventKind {
     return match self {
         .xml_decl { version: _, encoding: _, standalone: _ } => .xml_decl,
         .start_element { name: _, attributes: _ } => .start_element,
@@ -122,7 +122,7 @@ pub fn Event.kind(self: &Self): EventKind {
 }
 
 /// Returns `true` when this event is `Event.eof`.
-pub fn Event.is_eof(self: &Self): bool {
+pub fn Event.is_eof(): bool {
     return match self {
         .eof => true,
         _ => false,
@@ -143,7 +143,7 @@ fn opt_bool_eq(a: bool?, b: bool?): bool {
 }
 
 /// Equality check for `Event`.
-pub fn Event.eq(self: &Self, other: &Self): bool {
+pub fn Event.eq(other: &Self): bool {
     if (self.kind() != other.kind()) {
         return false;
     }

@@ -30,7 +30,7 @@ const MIN_CAPACITY: usize = 4;
 /// (`room == 0`, or a zero-sized `T`), `ptr` is a dangling pointer aligned for `T`. A linear `T`
 /// makes the list linear too: it is never dropped implicitly (E0208), so its elements are `pop`ped
 /// / `swap_remove`d and consumed, then `destroy_empty` ends it.
-pub struct ArrayList<linear T> impl ops::Index, ops::IndexMut {
+pub struct ArrayList<linear T>: ops::Index, ops::IndexMut {
     ptr: T*;
     count: usize;
     room: usize;
@@ -48,7 +48,7 @@ ArrayList<T: ReloadSafe> impl unsafe ReloadSafe;
 
 ArrayList<T: ops::Clone> impl ops::Clone;
 
-type ArrayList.Output = T;
+type ArrayList::Output = T;
 
 /// A dangling pointer aligned for `T` (no block; never read or written for a non-zero `T`).
 fn dangling<linear T>(): T* {
@@ -65,18 +65,18 @@ fn dangling<linear T>(): T* {
 fn block_layout<linear T>(count: usize): Layout fails AllocError {
     let element = memory_core::size_of<T>();
     if (element != 0 && count > UNBOUNDED / element) {
-        return err(AllocError.invalid_layout);
+        return err(AllocError::invalid_layout);
     }
-    return Layout.from_size_align(count * element, memory_core::align_of<T>());
+    return Layout::from_size_align(count * element, memory_core::align_of<T>());
 }
 
 /// An empty list on the global heap; nothing is allocated until the first push.
-pub fn ArrayList.new(): Self {
-    return ArrayList.using(AllocRef.heap());
+pub fn ArrayList::new(): Self {
+    return ArrayList::using(AllocRef::heap());
 }
 
 /// An empty list whose blocks come from `allocator` (moved in); nothing is allocated yet.
-pub fn ArrayList.using(allocator: AllocRef): Self {
+pub fn ArrayList::using(allocator: AllocRef): Self {
     var room: usize = 0;
     if (memory_core::size_of<T>() == 0) {
         room = UNBOUNDED;
@@ -93,16 +93,16 @@ pub fn ArrayList.using(allocator: AllocRef): Self {
 /// `AllocError` if the layout or allocation fails.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
-    var list = ArrayList<T>.using(move allocator);
+pub fn ArrayList::try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
+    var list = ArrayList<T>::using(move allocator);
     try list.try_reserve(cap);
     return ok(list);
 }
 
 /// Takes ownership of `allocator` and reserves room for at least `cap` elements. Allocation failure
 /// stops the program. Use `try_with_capacity_in` to handle the error.
-pub fn ArrayList.with_capacity_in(cap: usize, allocator: AllocRef): Self {
-    var list = ArrayList<T>.using(move allocator);
+pub fn ArrayList::with_capacity_in(cap: usize, allocator: AllocRef): Self {
+    var list = ArrayList<T>::using(move allocator);
     list.reserve(cap);
     return list;
 }
@@ -110,39 +110,39 @@ pub fn ArrayList.with_capacity_in(cap: usize, allocator: AllocRef): Self {
 /// An empty list on the global heap with room for at least `cap` elements pre-allocated.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList.try_with_capacity(cap: usize): Self fails AllocError {
-    return ArrayList<T>.try_with_capacity_in(cap, AllocRef.heap());
+pub fn ArrayList::try_with_capacity(cap: usize): Self fails AllocError {
+    return ArrayList<T>::try_with_capacity_in(cap, AllocRef::heap());
 }
 
 /// Reserves space for at least `cap` elements on the global heap. The list remains empty. Use
 /// `try_with_capacity` to handle allocation failure.
-pub fn ArrayList.with_capacity(cap: usize): Self {
-    return ArrayList<T>.with_capacity_in(cap, AllocRef.heap());
+pub fn ArrayList::with_capacity(cap: usize): Self {
+    return ArrayList<T>::with_capacity_in(cap, AllocRef::heap());
 }
 
 /// The number of elements.
-pub fn ArrayList.len(self: &Self): usize {
+pub fn ArrayList.len(): usize {
     return self.count;
 }
 
 /// The number of elements the current block holds without growing.
-pub fn ArrayList.capacity(self: &Self): usize {
+pub fn ArrayList.capacity(): usize {
     return self.room;
 }
 
 /// True when the list holds no element.
-pub fn ArrayList.is_empty(self: &Self): bool {
+pub fn ArrayList.is_empty(): bool {
     return self.count == 0;
 }
 
 /// The allocator the list uses.
-pub fn ArrayList.allocator(self: &Self): &AllocRef {
+pub fn ArrayList.allocator(): &AllocRef {
     return &self.alloc;
 }
 
 /// Returns a deep clone of `self` using a cloned allocator (`ops::Clone`).
-pub fn ArrayList<T: ops::Clone>.clone(self: &Self): Self {
-    var out = ArrayList<T>.with_capacity_in(self.count, self.alloc.clone());
+pub fn ArrayList<T: ops::Clone>.clone(): Self {
+    var out = ArrayList<T>::with_capacity_in(self.count, self.alloc.clone());
     var i: usize = 0;
     while (i < self.count) {
         out.push(self[i].clone());
@@ -155,7 +155,7 @@ pub fn ArrayList<T: ops::Clone>.clone(self: &Self): Self {
 /// failure the current block stays live and unchanged.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-fn ArrayList.grown(self: &Self, layout: Layout): u8* fails AllocError {
+fn ArrayList.grown(layout: Layout): u8* fails AllocError {
     if (self.room == 0) {
         return self.alloc.alloc(layout);
     }
@@ -174,13 +174,13 @@ fn ArrayList.grown(self: &Self, layout: Layout): u8* fails AllocError {
 /// On failure nothing changes: the list keeps its block and elements.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList.try_reserve(self: &mut Self, additional: usize) fails AllocError {
+pub mut fn ArrayList.try_reserve(additional: usize) fails AllocError {
     if (self.room - self.count >= additional) {
         return ok();
     }
     // count <= room, and room - count < additional, so a zero-sized T never gets here.
     if (additional > UNBOUNDED - self.count) {
-        return err(AllocError.invalid_layout);
+        return err(AllocError::invalid_layout);
     }
     var wanted = self.count + additional;
     if (self.room <= UNBOUNDED / 2 && wanted < self.room * 2) {
@@ -201,7 +201,7 @@ pub fn ArrayList.try_reserve(self: &mut Self, additional: usize) fails AllocErro
 
 /// Ensures room for `additional` elements beyond the current length. Growing the buffer may move
 /// existing elements. Use `try_reserve` to handle allocation failure.
-pub fn ArrayList.reserve(self: &mut Self, additional: usize) {
+pub mut fn ArrayList.reserve(additional: usize) {
     let grown = match self.try_reserve(additional) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -211,7 +211,7 @@ pub fn ArrayList.reserve(self: &mut Self, additional: usize) {
 
 /// Appends `value` without allocating. Stops the program when the list is full (check
 /// `len() < capacity()` first, or `reserve`).
-pub fn ArrayList.push_within_capacity(self: &mut Self, value: T) {
+pub mut fn ArrayList.push_within_capacity(value: T) {
     assert(self.count < self.room, "ArrayList: push_within_capacity on a full list");
     /// SAFETY(init): `self.count < self.room` asserted above; slot `self.count` is uninitialized and writable.
     unsafe {
@@ -224,7 +224,7 @@ pub fn ArrayList.push_within_capacity(self: &mut Self, value: T) {
 /// is dropped.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList.try_push(self: &mut Self, value: T) fails AllocError {
+pub mut fn ArrayList.try_push(value: T) fails AllocError {
     if (self.count == self.room) {
         try self.try_reserve(1);
     }
@@ -233,7 +233,7 @@ pub fn ArrayList.try_push(self: &mut Self, value: T) fails AllocError {
 }
 
 /// Appends `value`, growing the block when full; stops the program when the allocator fails.
-pub fn ArrayList.push(self: &mut Self, value: T) {
+pub mut fn ArrayList.push(value: T) {
     if (self.count == self.room) {
         self.reserve(1);
     }
@@ -241,7 +241,7 @@ pub fn ArrayList.push(self: &mut Self, value: T) {
 }
 
 /// Removes and returns the last element, or `null` when empty.
-pub fn ArrayList.pop(self: &mut Self): T? {
+pub mut fn ArrayList.pop(): T? {
     if (self.count == 0) {
         return null;
     }
@@ -256,7 +256,7 @@ pub fn ArrayList.pop(self: &mut Self): T? {
 /// list is unchanged and `value` is dropped. Panics unless `index <= len()`.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList.try_insert(self: &mut Self, index: usize, value: T) fails AllocError {
+pub mut fn ArrayList.try_insert(index: usize, value: T) fails AllocError {
     assert(index <= self.count, "ArrayList: insert index out of range");
     if (self.count == self.room) {
         try self.try_reserve(1);
@@ -267,7 +267,7 @@ pub fn ArrayList.try_insert(self: &mut Self, index: usize, value: T) fails Alloc
 
 /// Shifts elements at and after `index` one place to the right and inserts `value`. Panics if
 /// `index > len()`. Use `try_insert` to handle allocation failure.
-pub fn ArrayList.insert(self: &mut Self, index: usize, value: T) {
+pub mut fn ArrayList.insert(index: usize, value: T) {
     assert(index <= self.count, "ArrayList: insert index out of range");
     if (self.count == self.room) {
         self.reserve(1);
@@ -277,7 +277,7 @@ pub fn ArrayList.insert(self: &mut Self, index: usize, value: T) {
 
 /// Shifts `index..count` one place right and writes `value` at `index` (room checked by the
 /// caller: `count < room`, `index <= count`).
-fn ArrayList.place(self: &mut Self, index: usize, value: T) {
+mut fn ArrayList.place(index: usize, value: T) {
     /// SAFETY(raw-rw): caller ensures `index <= self.count < self.room` so overlapping shift and write stay in capacity.
     unsafe {
         let at = self.ptr.add(index);
@@ -289,7 +289,7 @@ fn ArrayList.place(self: &mut Self, index: usize, value: T) {
 
 /// Removes and returns the element at `index`, shifting the elements after it one place left
 /// (order kept, O(len)). Panics unless `index < len()`.
-pub fn ArrayList.remove(self: &mut Self, index: usize): T {
+pub mut fn ArrayList.remove(index: usize): T {
     assert(index < self.count, "ArrayList: remove index out of range");
     self.count = self.count - 1;
     /// SAFETY(raw-rw): `index < old_count` asserted above; reads `index` and shifts `self.count - index` elements left.
@@ -303,7 +303,7 @@ pub fn ArrayList.remove(self: &mut Self, index: usize): T {
 
 /// Removes and returns the element at `index`, moving the last element into its place (O(1),
 /// order not kept). Panics unless `index < len()`.
-pub fn ArrayList.swap_remove(self: &mut Self, index: usize): T {
+pub mut fn ArrayList.swap_remove(index: usize): T {
     assert(index < self.count, "ArrayList: swap_remove index out of range");
     self.count = self.count - 1;
     /// SAFETY(raw-rw): `index < old_count` asserted above; reads `index` and copies non-overlapping last element when `index != self.count`.
@@ -324,7 +324,7 @@ pub fn ArrayList.swap_remove(self: &mut Self, index: usize): T {
 /// Keeps the first `n` elements and drops the rest, first to last; the capacity is kept. No effect
 /// when `n >= len()`. Not for a linear `T` (it would drop elements unconsumed): `pop` them and
 /// consume each.
-pub fn ArrayList<T>.truncate(self: &mut Self, n: usize) {
+pub mut fn ArrayList<T>.truncate(n: usize) {
     if (n >= self.count) {
         return;
     }
@@ -342,7 +342,7 @@ pub fn ArrayList<T>.truncate(self: &mut Self, n: usize) {
 }
 
 /// Drops every element (first to last); the capacity is kept. Not for a linear `T`.
-pub fn ArrayList<T>.clear(self: &mut Self) {
+pub mut fn ArrayList<T>.clear() {
     self.truncate(0);
 }
 
@@ -350,10 +350,10 @@ pub fn ArrayList<T>.clear(self: &mut Self) {
 /// first error returned by `keep`. On error, remaining unvisited elements are compacted into place
 /// so no element is leaked or double-dropped.
 /// @fails Propagates the first error from the retention predicate.
-pub fn ArrayList<T>.try_retain<
+pub mut fn ArrayList<T>.try_retain<
     E,
     F: FnMut(&T): bool fails E
->(self: &mut Self, var keep: F): void fails E {
+>(var keep: F): void fails E {
     let orig = self.count;
     let zst = memory_core::size_of<T>() == 0;
     var read: usize = 0;
@@ -405,7 +405,7 @@ pub fn ArrayList<T>.try_retain<
 
 /// Keeps only the elements matching `keep(&elem)`, preserving relative order. Dropped elements are
 /// destroyed in order; never allocates.
-pub fn ArrayList<T>.retain<F: FnMut(&T): bool>(self: &mut Self, var keep: F) {
+pub mut fn ArrayList<T>.retain<F: FnMut(&T): bool>(var keep: F) {
     discard self.try_retain(
         fn(elem): bool fails u8 {
             return ok(keep(elem));
@@ -415,7 +415,7 @@ pub fn ArrayList<T>.retain<F: FnMut(&T): bool>(self: &mut Self, var keep: F) {
 
 /// Keeps only the elements matching `keep(&mut elem)`, allowing in-place mutation while retaining.
 /// Dropped elements are destroyed in order; never allocates.
-pub fn ArrayList<T>.retain_mut<F: FnMut(&mut T): bool>(self: &mut Self, var keep: F) {
+pub mut fn ArrayList<T>.retain_mut<F: FnMut(&mut T): bool>(var keep: F) {
     let orig = self.count;
     let zst = memory_core::size_of<T>() == 0;
     var read: usize = 0;
@@ -450,7 +450,7 @@ pub fn ArrayList<T>.retain_mut<F: FnMut(&mut T): bool>(self: &mut Self, var keep
 }
 
 /// Removes consecutive repeated elements according to `same(&mut cur, &mut prev)`.
-pub fn ArrayList<T>.dedup_by<F: FnMut(&mut T, &mut T): bool>(self: &mut Self, var same: F) {
+pub mut fn ArrayList<T>.dedup_by<F: FnMut(&mut T, &mut T): bool>(var same: F) {
     let orig = self.count;
     if (orig <= 1) {
         return;
@@ -488,7 +488,7 @@ pub fn ArrayList<T>.dedup_by<F: FnMut(&mut T, &mut T): bool>(self: &mut Self, va
 }
 
 /// Removes consecutive duplicate elements under `ops::Eq`.
-pub fn ArrayList<T: ops::Eq>.dedup(self: &mut Self) {
+pub mut fn ArrayList<T: ops::Eq>.dedup() {
     let orig = self.count;
     if (orig <= 1) {
         return;
@@ -528,10 +528,10 @@ pub fn ArrayList<T: ops::Eq>.dedup(self: &mut Self) {
 }
 
 /// Removes consecutive elements producing equal keys under `key(&mut elem)`.
-pub fn ArrayList<T>.dedup_by_key<
+pub mut fn ArrayList<T>.dedup_by_key<
     K: ops::Eq,
     F: FnMut(&mut T): K
->(self: &mut Self, var key: F) {
+>(var key: F) {
     let orig = self.count;
     if (orig <= 1) {
         return;
@@ -570,10 +570,10 @@ pub fn ArrayList<T>.dedup_by_key<
 /// the same allocator. On failure, `self` is unchanged; panics unless `at <= len()`.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList<T>.try_split_off(self: &mut Self, at: usize): ArrayList<T> fails AllocError {
+pub mut fn ArrayList<T>.try_split_off(at: usize): ArrayList<T> fails AllocError {
     assert(at <= self.count, "ArrayList::split_off: index out of range");
     let other_len = self.count - at;
-    var other = try ArrayList<T>.try_with_capacity_in(other_len, self.alloc.clone());
+    var other = try ArrayList<T>::try_with_capacity_in(other_len, self.alloc.clone());
     if (other_len > 0 && memory_core::size_of<T>() != 0) {
         /// SAFETY(parts): `at <= self.count`, moving tail `self.ptr[at..self.count)` into disjoint `other.ptr[0..other_len)`.
         unsafe {
@@ -590,14 +590,14 @@ pub fn ArrayList<T>.try_split_off(self: &mut Self, at: usize): ArrayList<T> fail
 }
 
 /// `try_split_off`; stops the program when the allocator fails.
-pub fn ArrayList<T>.split_off(self: &mut Self, at: usize): ArrayList<T> {
+pub mut fn ArrayList<T>.split_off(at: usize): ArrayList<T> {
     match self.try_split_off(at) {
         ok(other) => {
             return other;
         }
         err(_e) => { // non-fatal: fatal invariant abort handles failure directly
             assert(false, "ArrayList: allocation failed");
-            return ArrayList<T>.new();
+            return ArrayList<T>::new();
         }
     }
 }
@@ -606,8 +606,8 @@ pub fn ArrayList<T>.split_off(self: &mut Self, at: usize): ArrayList<T> {
 /// lists remain unchanged.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList<T>.try_append(
-    self: &mut Self,
+pub mut fn ArrayList<T>.try_append(
+    
     other: &mut ArrayList<T>
 ) fails AllocError {
     let extra = other.count;
@@ -631,7 +631,7 @@ pub fn ArrayList<T>.try_append(
 }
 
 /// `try_append`; stops the program when the allocator fails.
-pub fn ArrayList<T>.append(self: &mut Self, other: &mut ArrayList<T>) {
+pub mut fn ArrayList<T>.append(other: &mut ArrayList<T>) {
     let appended = match self.try_append(other) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -643,7 +643,7 @@ pub fn ArrayList<T>.append(self: &mut Self, other: &mut ArrayList<T>) {
 /// failure the list is unchanged.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList<T: Copy>.try_resize(self: &mut Self, n: usize, value: T) fails AllocError {
+pub mut fn ArrayList<T: Copy>.try_resize(n: usize, value: T) fails AllocError {
     if (n <= self.count) {
         self.truncate(n);
         return ok();
@@ -663,7 +663,7 @@ pub fn ArrayList<T: Copy>.try_resize(self: &mut Self, n: usize, value: T) fails 
 }
 
 /// `try_resize`; stops the program when the allocator fails.
-pub fn ArrayList<T: Copy>.resize(self: &mut Self, n: usize, value: T) {
+pub mut fn ArrayList<T: Copy>.resize(n: usize, value: T) {
     let resized = match self.try_resize(n, value) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -672,18 +672,18 @@ pub fn ArrayList<T: Copy>.resize(self: &mut Self, n: usize, value: T) {
 }
 
 /// Iterator over shared element references (`for (x in list.iter())`).
-pub fn ArrayList<T>.iter(self: &Self): slice::SliceIter<T> {
+pub fn ArrayList<T>.iter(): slice::SliceIter<T> {
     return self.as_slice().iter();
 }
 
 /// Iterator over writable element references (`for (x in list.iter_mut())`).
-pub fn ArrayList<T>.iter_mut(self: &mut Self): slice::SliceIterMut<T> {
+pub mut fn ArrayList<T>.iter_mut(): slice::SliceIterMut<T> {
     return self.as_mut_slice().iter_mut();
 }
 
 /// Owning iterator consuming an `ArrayList<T>` and yielding its elements first to last
 /// (`ArrayList.into_iter`).
-pub struct ArrayListIntoIter<T> impl iter::Iterator {
+pub struct ArrayListIntoIter<T>: iter::Iterator {
     ptr: Unique<T>;
     cur: usize;
     count: usize;
@@ -691,13 +691,13 @@ pub struct ArrayListIntoIter<T> impl iter::Iterator {
     alloc: AllocRef;
 }
 
-type ArrayListIntoIter.Item = T;
+type ArrayListIntoIter::Item = T;
 
 /// Consumes `self` and returns an owning iterator yielding its elements in order.
-pub fn ArrayList<T>.into_iter(self: Self): ArrayListIntoIter<T> {
+pub move fn ArrayList<T>.into_iter(): ArrayListIntoIter<T> {
     // Husk ends in a never-dropped slot: transfers backing buffer and `alloc` without running
     // `ArrayList`'s destructor or bumping `AllocRef`'s refcount.
-    var spent = memory_core::Uninit<ArrayList<T>>.new();
+    var spent = memory_core::Uninit<ArrayList<T>>::new();
     let ptr = self.ptr;
     let count = self.count;
     let room = self.room;
@@ -706,7 +706,7 @@ pub fn ArrayList<T>.into_iter(self: Self): ArrayListIntoIter<T> {
         let alloc = (&raw self.alloc).read();
         spent.write(move self);
         return ArrayListIntoIter<T> {
-            ptr: Unique<T>.new_unchecked(ptr),
+            ptr: Unique<T>::new_unchecked(ptr),
             cur: 0,
             count: count,
             room: room,
@@ -716,7 +716,7 @@ pub fn ArrayList<T>.into_iter(self: Self): ArrayListIntoIter<T> {
 }
 
 /// Yields the next owned element, or `null` when all elements have been consumed.
-pub fn ArrayListIntoIter.next(self: &mut Self): T? {
+pub mut fn ArrayListIntoIter.next(): T? {
     if (self.cur >= self.count) {
         return null;
     }
@@ -742,7 +742,7 @@ drop fn ArrayListIntoIter(self: &mut Self) {
 /// Removes the elements in `range` (`start..end`) and yields them in order. Dropping the drain
 /// removes and destroys any remaining unyielded elements and shifts the tail back down. Panics
 /// unless `range.start <= range.end <= len()`.
-pub fn ArrayList<T>.drain(self: &mut Self, range: ops::Range<usize>): ArrayListDrain<T> {
+pub mut fn ArrayList<T>.drain(range: ops::Range<usize>): ArrayListDrain<T> {
     assert(
         range.start <= range.end && range.end <= self.count,
         "ArrayList::drain: range out of bounds"
@@ -761,7 +761,7 @@ pub fn ArrayList<T>.drain(self: &mut Self, range: ops::Range<usize>): ArrayListD
 }
 
 /// Iterator removing and yielding a range of elements from an `ArrayList` (`ArrayList.drain`).
-pub ref struct ArrayListDrain<T> impl iter::Iterator {
+pub ref struct ArrayListDrain<T>: iter::Iterator {
     list: &mut ArrayList<T>;
     start: usize;
     cur: usize;
@@ -769,10 +769,10 @@ pub ref struct ArrayListDrain<T> impl iter::Iterator {
     tail_len: usize;
 }
 
-type ArrayListDrain.Item = T;
+type ArrayListDrain::Item = T;
 
 /// Yields the next removed element in the drained range, or `null` when done.
-pub fn ArrayListDrain.next(self: &mut Self): T? {
+pub mut fn ArrayListDrain.next(): T? {
     if (self.cur >= self.tail_start) {
         return null;
     }
@@ -811,13 +811,13 @@ drop fn ArrayListDrain(self: &mut Self) {
 
 /// Ends an empty list and frees its block: the consumer of an `ArrayList` of a linear `T`, which is
 /// never dropped implicitly. Panics unless `is_empty()`, so no element is dropped unconsumed.
-pub fn ArrayList.destroy_empty(self: Self) {
+pub move fn ArrayList.destroy_empty() {
     assert(self.count == 0, "ArrayList: destroy_empty on a non-empty list");
 }
 
 /// Gives back unused capacity: an empty list frees its block, otherwise the block shrinks to
 /// `len()` elements. When the allocator cannot shrink, the list keeps its larger block.
-pub fn ArrayList.shrink_to_fit(self: &mut Self) {
+pub mut fn ArrayList.shrink_to_fit() {
     if (memory_core::size_of<T>() == 0 || self.room == self.count) {
         return;
     }
@@ -833,7 +833,7 @@ pub fn ArrayList.shrink_to_fit(self: &mut Self) {
 /// elements. On failure the list keeps its block.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-fn ArrayList.shrink_block(self: &mut Self) fails AllocError {
+mut fn ArrayList.shrink_block() fails AllocError {
     let old = try block_layout<T>(self.room);
     if (self.count == 0) {
         /// SAFETY(alloc): `self.ptr` was allocated from `self.alloc` with `old = block_layout<T>(self.room)` and holds 0 elements.
@@ -862,15 +862,15 @@ fn ArrayList.shrink_block(self: &mut Self) fails AllocError {
 /// An empty slice needs no allocation.
 /// @fails out_of_memory The allocator refused the required capacity.
 /// @fails invalid_layout The requested storage exceeds the supported layout.
-pub fn ArrayList<T: Copy>.try_from_slice(items: Slice<T>): Self fails AllocError {
-    var result = ArrayList<T>.new();
+pub fn ArrayList<T: Copy>::try_from_slice(items: Slice<T>): Self fails AllocError {
+    var result = ArrayList<T>::new();
     try result.try_extend_from_slice(items);
     return ok(result);
 }
 
 /// Copies the slice into an independent list. Use `try_from_slice` for fallible allocation.
-pub fn ArrayList<T: Copy>.from_slice(items: Slice<T>): Self {
-    var result = ArrayList<T>.new();
+pub fn ArrayList<T: Copy>::from_slice(items: Slice<T>): Self {
+    var result = ArrayList<T>::new();
     result.extend_from_slice(items);
     return result;
 }
@@ -879,8 +879,8 @@ pub fn ArrayList<T: Copy>.from_slice(items: Slice<T>): Self {
 /// unchanged.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList<T: Copy>.try_extend_from_slice(
-    self: &mut Self,
+pub mut fn ArrayList<T: Copy>.try_extend_from_slice(
+    
     items: Slice<T>
 ) fails AllocError {
     let n = items.len();
@@ -899,7 +899,7 @@ pub fn ArrayList<T: Copy>.try_extend_from_slice(
 
 /// Copies all `items` into the tail of the list, growing at most once. Use `try_extend_from_slice`
 /// to handle allocation failure.
-pub fn ArrayList<T: Copy>.extend_from_slice(self: &mut Self, items: Slice<T>) {
+pub mut fn ArrayList<T: Copy>.extend_from_slice(items: Slice<T>) {
     let n = items.len();
     self.reserve(n);
     /// SAFETY(parts): `reserve(n)` ensures `self.ptr[self.count..self.count + n)` is writable and disjoint from borrowed `items`.
@@ -935,7 +935,7 @@ pub fn ArrayList<T: Copy>.extend_from_slice(self: &mut Self, items: Slice<T>) {
 ///     return 0;
 /// }
 /// ```
-pub fn ArrayList<T: Plain>.try_resize_zeroed(self: &mut Self, n: usize) fails AllocError {
+pub mut fn ArrayList<T: Plain>.try_resize_zeroed(n: usize) fails AllocError {
     if (n <= self.count) {
         self.truncate(n);
         return ok();
@@ -951,7 +951,7 @@ pub fn ArrayList<T: Plain>.try_resize_zeroed(self: &mut Self, n: usize) fails Al
 }
 
 /// `try_resize_zeroed`; stops the program when the allocator fails.
-pub fn ArrayList<T: Plain>.resize_zeroed(self: &mut Self, n: usize) {
+pub mut fn ArrayList<T: Plain>.resize_zeroed(n: usize) {
     let grown = match self.try_resize_zeroed(n) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -964,7 +964,7 @@ ArrayList<T: ops::Eq> impl ops::Eq;
 
 /// `a == b`: both lists hold equal elements in the same order (`ops::Eq` per element; the
 /// allocators and capacities are not compared).
-pub fn ArrayList<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
+pub fn ArrayList<T: ops::Eq>.eq(other: &Self): bool {
     if (self.count != other.count) {
         return false;
     }
@@ -979,7 +979,7 @@ pub fn ArrayList<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
 }
 
 /// True when `self` contains an element equal to `value` (`ops::Eq`).
-pub fn ArrayList<T: ops::Eq>.contains(self: &Self, value: &T): bool {
+pub fn ArrayList<T: ops::Eq>.contains(value: &T): bool {
     return self.as_slice().contains(value);
 }
 
@@ -987,7 +987,7 @@ pub fn ArrayList<T: ops::Eq>.contains(self: &Self, value: &T): bool {
 ArrayList<T: hash::Hash> impl hash::Hash;
 
 /// Feeds length followed by each element's hash into `state`.
-pub fn ArrayList<T: hash::Hash>.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn ArrayList<T: hash::Hash>.hash(state: &mut hash::SipHash13) {
     state.write_usize(self.count);
     var i: usize = 0;
     while (i < self.count) {
@@ -998,20 +998,20 @@ pub fn ArrayList<T: hash::Hash>.hash(self: &Self, state: &mut hash::SipHash13) {
 
 /// Borrows all initialized elements without copying or allocating. For a linear element type,
 /// borrow individual elements with `list[i]` instead.
-pub fn ArrayList<T>.as_slice(self: &Self): Slice<T> {
+pub fn ArrayList<T>.as_slice(): Slice<T> {
     /// SAFETY(raw-rw): `0..self.count` are initialized contiguous `T` elements borrowed from `self`.
     unsafe {
-        return Slice.from_raw_parts(self, self.ptr.cast_const(), self.count);
+        return Slice::from_raw_parts(self, self.ptr.cast_const(), self.count);
     }
 }
 
 /// Appends all elements from `it` mapped through `f`, returning `AllocError` if growth fails.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList<T>.try_extend_with<
+pub mut fn ArrayList<T>.try_extend_with<
     ref I: iter::Iterator,
-    F: FnMut(I.Item): T
->(self: &mut Self, it: I, f: F) fails AllocError {
+    F: FnMut(I::Item): T
+>(it: I, f: F) fails AllocError {
     var cur = move it;
     var cb = move f;
     while let item = cur.next() {
@@ -1021,10 +1021,10 @@ pub fn ArrayList<T>.try_extend_with<
 }
 
 /// Appends all elements from `it` mapped through `f`; panics if allocation fails.
-pub fn ArrayList<T>.extend_with<
+pub mut fn ArrayList<T>.extend_with<
     ref I: iter::Iterator,
-    F: FnMut(I.Item): T
->(self: &mut Self, it: I, f: F) {
+    F: FnMut(I::Item): T
+>(it: I, f: F) {
     let ok_flag = match self.try_extend_with(move it, move f) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -1036,21 +1036,21 @@ pub fn ArrayList<T>.extend_with<
 /// `AllocError` if growth fails (freeing any elements already pushed).
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList<T>.try_from_iter_in_with<
+pub fn ArrayList<T>::try_from_iter_in_with<
     ref I: iter::Iterator,
-    F: FnMut(I.Item): T
+    F: FnMut(I::Item): T
 >(allocator: AllocRef, it: I, f: F): ArrayList<T> fails AllocError {
-    var list = ArrayList<T>.using(move allocator);
+    var list = ArrayList<T>::using(move allocator);
     try list.try_extend_with(move it, move f);
     return ok(list);
 }
 
 /// `try_from_iter_in_with`; stops the program when allocation fails.
-pub fn ArrayList<T>.from_iter_in_with<
+pub fn ArrayList<T>::from_iter_in_with<
     ref I: iter::Iterator,
-    F: FnMut(I.Item): T
+    F: FnMut(I::Item): T
 >(allocator: AllocRef, it: I, f: F): ArrayList<T> {
-    var list = ArrayList<T>.using(move allocator);
+    var list = ArrayList<T>::using(move allocator);
     list.extend_with(move it, move f);
     return list;
 }
@@ -1059,37 +1059,37 @@ pub fn ArrayList<T>.from_iter_in_with<
 /// `AllocError` if growth fails.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList<T>.try_from_iter_with<
+pub fn ArrayList<T>::try_from_iter_with<
     ref I: iter::Iterator,
-    F: FnMut(I.Item): T
+    F: FnMut(I::Item): T
 >(it: I, f: F): ArrayList<T> fails AllocError {
-    return ArrayList<T>.try_from_iter_in_with(AllocRef.heap(), move it, move f);
+    return ArrayList<T>::try_from_iter_in_with(AllocRef::heap(), move it, move f);
 }
 
 /// `try_from_iter_with`; stops the program when allocation fails.
-pub fn ArrayList<T>.from_iter_with<
+pub fn ArrayList<T>::from_iter_with<
     ref I: iter::Iterator,
-    F: FnMut(I.Item): T
+    F: FnMut(I::Item): T
 >(it: I, f: F): ArrayList<T> {
-    return ArrayList<T>.from_iter_in_with(AllocRef.heap(), move it, move f);
+    return ArrayList<T>::from_iter_in_with(AllocRef::heap(), move it, move f);
 }
 
 /// Consumes the list and turns it into an immutable exact-size `FrozenList<T>`, returning
 /// `AllocError` if shrinking reallocation fails (leaving no elements leaked).
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList<T>.try_freeze(self: Self): FrozenList<T> fails AllocError {
+pub move fn ArrayList<T>.try_freeze(): FrozenList<T> fails AllocError {
     var list = move self;
     let count = list.count;
     let room = list.room;
     if (count == 0) {
-        return ok(FrozenList<T>.using(list.alloc.clone()));
+        return ok(FrozenList<T>::using(list.alloc.clone()));
     }
     if (memory_core::size_of<T>() == 0) {
         list.count = 0;
         /// SAFETY(init): `list.ptr[0..count)` holds initialized ZST elements moved to `FrozenList`.
         unsafe {
-            return FrozenList<T>.try_from_ptr_copy_in(
+            return FrozenList<T>::try_from_ptr_copy_in(
                 list.ptr.cast_const(),
                 count,
                 list.alloc.clone()
@@ -1103,12 +1103,12 @@ pub fn ArrayList<T>.try_freeze(self: Self): FrozenList<T> fails AllocError {
         list.room = 0;
         /// SAFETY(owner): `count == room` so `(ptr, count)` is an exact-size owned allocation transferred to `FrozenList` with `list.count = 0`.
         unsafe {
-            return ok(FrozenList<T>.from_owned_buffer_in(ptr, count, move alloc));
+            return ok(FrozenList<T>::from_owned_buffer_in(ptr, count, move alloc));
         }
     }
     /// SAFETY(init): `list.ptr[0..count)` is copied bitwise into `FrozenList` and `list.count = 0` prevents double-drop.
     unsafe {
-        let frozen = try FrozenList<T>.try_from_ptr_copy_in(
+        let frozen = try FrozenList<T>::try_from_ptr_copy_in(
             list.ptr.cast_const(),
             count,
             list.alloc.clone()
@@ -1119,7 +1119,7 @@ pub fn ArrayList<T>.try_freeze(self: Self): FrozenList<T> fails AllocError {
 }
 
 /// Consumes the list and turns it into an immutable `FrozenList<T>`. Panics if allocation fails.
-pub fn ArrayList<T>.freeze(self: Self): FrozenList<T> {
+pub move fn ArrayList<T>.freeze(): FrozenList<T> {
     match (move self).try_freeze() {
         ok(fl) => {
             return fl;
@@ -1134,25 +1134,25 @@ pub fn ArrayList<T>.freeze(self: Self): FrozenList<T> {
 
 /// A writable view of the elements, borrowing the list exclusively (any non-linear `T`).
 /// Storing `view[i] = v` drops the old element after `v` is built.
-pub fn ArrayList<T>.as_mut_slice(self: &mut Self): SliceMut<T> {
+pub mut fn ArrayList<T>.as_mut_slice(): SliceMut<T> {
     let p = self.ptr;
     let n = self.count;
     /// SAFETY(raw-rw): `0..n` are initialized contiguous `T` elements exclusively borrowed from `self`.
     unsafe {
-        return SliceMut.from_raw_parts_mut(self, p, n);
+        return SliceMut::from_raw_parts_mut(self, p, n);
     }
 }
 
 /// Returns exclusive references to elements `i` and `j` at once, panicking unless `i != j` and
 /// both are below `len()`.
-pub fn ArrayList<T>.get_two_mut(self: &mut Self, i: usize, j: usize): slice::TwoMut<T> {
+pub mut fn ArrayList<T>.get_two_mut(i: usize, j: usize): slice::TwoMut<T> {
     return self.as_mut_slice().get_two_mut(i, j);
 }
 
 /// Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or
 /// either index is out of bounds.
-pub fn ArrayList<T>.checked_get_two_mut(
-    self: &mut Self,
+pub mut fn ArrayList<T>.checked_get_two_mut(
+    
     i: usize,
     j: usize
 ): slice::TwoMut<T>? {
@@ -1163,8 +1163,8 @@ pub fn ArrayList<T>.checked_get_two_mut(
 /// scratch allocation failure.
 /// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn ArrayList<T>.try_sort_by<F: Fn(&T, &T): ops::Ordering>(
-    self: &mut Self,
+pub mut fn ArrayList<T>.try_sort_by<F: Fn(&T, &T): ops::Ordering>(
+    
     compare: F
 ): void fails AllocError {
     let alloc = self.alloc.clone();
@@ -1173,13 +1173,13 @@ pub fn ArrayList<T>.try_sort_by<F: Fn(&T, &T): ops::Ordering>(
 
 /// Stable sort using `compare(&a, &b)` and the list's allocator (panics on scratch allocation
 /// failure).
-pub fn ArrayList<T>.sort_by<F: Fn(&T, &T): ops::Ordering>(self: &mut Self, compare: F) {
+pub mut fn ArrayList<T>.sort_by<F: Fn(&T, &T): ops::Ordering>(compare: F) {
     let alloc = self.alloc.clone();
     self.as_mut_slice().sort_by_in(&alloc, move compare);
 }
 
 /// Borrows the element at `i`, including for lists of linear values. Panics if `i >= len()`.
-pub fn ArrayList.index(self: &Self, i: usize): &T {
+pub fn ArrayList.index(i: usize): &T {
     assert(i < self.count, "ArrayList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `self.ptr[i]` is initialized and borrowed from `self`.
     unsafe {
@@ -1189,7 +1189,7 @@ pub fn ArrayList.index(self: &Self, i: usize): &T {
 
 /// `list[i] = v`, `&mut list[i]`: panics (index out of bounds) unless `i < len()`. A linear
 /// element is borrowed, never overwritten (`list[i] = v` is E0208): use `memory::replace`.
-pub fn ArrayList.index_mut(self: &mut Self, i: usize): &mut T {
+pub mut fn ArrayList.index_mut(i: usize): &mut T {
     assert(i < self.count, "ArrayList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `self.ptr[i]` is initialized and exclusively borrowed from `self`.
     unsafe {
@@ -1266,23 +1266,23 @@ fn free_list_typed<T>(alloc: &AllocRef, ptr: T*, count: usize) {
 // ============================================================================
 
 /// An immutable heap-allocated contiguous list built from `ArrayList.freeze`.
-pub struct FrozenList<T> impl ops::Index {
+pub struct FrozenList<T>: ops::Index {
     ptr: Unique<T>;
     count: usize;
     alloc: AllocRef;
 }
 
-type FrozenList.Output = T;
+type FrozenList::Output = T;
 
 /// An empty frozen list on the global heap; allocates nothing.
-pub fn FrozenList.empty(): Self {
-    return FrozenList<T>.using(AllocRef.heap());
+pub fn FrozenList::empty(): Self {
+    return FrozenList<T>::using(AllocRef::heap());
 }
 
 /// An empty frozen list associated with `allocator`; allocates nothing.
-pub fn FrozenList.using(allocator: AllocRef): Self {
+pub fn FrozenList::using(allocator: AllocRef): Self {
     return FrozenList<T> {
-        ptr: Unique<T>.dangling(),
+        ptr: Unique<T>::dangling(),
         count: 0,
         alloc: move allocator,
     };
@@ -1293,7 +1293,7 @@ pub fn FrozenList.using(allocator: AllocRef): Self {
 /// on `AllocError`, nothing is consumed and the buffer is unchanged.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub unsafe fn FrozenList.try_from_ptr_copy_in(
+pub unsafe fn FrozenList::try_from_ptr_copy_in(
     src: const T*,
     count: usize,
     allocator: AllocRef
@@ -1301,7 +1301,7 @@ pub unsafe fn FrozenList.try_from_ptr_copy_in(
     if (count == 0 || memory_core::size_of<T>() == 0) {
         return ok(
             FrozenList<T> {
-                ptr: Unique<T>.dangling(),
+                ptr: Unique<T>::dangling(),
                 count: count,
                 alloc: move allocator,
             }
@@ -1313,7 +1313,7 @@ pub unsafe fn FrozenList.try_from_ptr_copy_in(
         memory_core::copy_nonoverlapping(src, dst, count);
         return ok(
             FrozenList<T> {
-                ptr: Unique<T>.new_unchecked(dst),
+                ptr: Unique<T>::new_unchecked(dst),
                 count: count,
                 alloc: move allocator,
             }
@@ -1323,7 +1323,7 @@ pub unsafe fn FrozenList.try_from_ptr_copy_in(
 
 /// Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)`
 /// previously allocated from `allocator` with `Layout.array<T>(count)`.
-pub unsafe fn FrozenList.from_owned_buffer_in(
+pub unsafe fn FrozenList::from_owned_buffer_in(
     ptr: T*,
     count: usize,
     allocator: AllocRef
@@ -1331,7 +1331,7 @@ pub unsafe fn FrozenList.from_owned_buffer_in(
     /// SAFETY(owner): caller guarantees `ptr` is a uniquely owned buffer of `count` elements from `allocator`.
     unsafe {
         return FrozenList<T> {
-            ptr: Unique<T>.new_unchecked(ptr),
+            ptr: Unique<T>::new_unchecked(ptr),
             count: count,
             alloc: move allocator,
         };
@@ -1339,30 +1339,30 @@ pub unsafe fn FrozenList.from_owned_buffer_in(
 }
 
 /// The number of stored elements.
-pub fn FrozenList.len(self: &Self): usize {
+pub fn FrozenList.len(): usize {
     return self.count;
 }
 
 /// True when empty.
-pub fn FrozenList.is_empty(self: &Self): bool {
+pub fn FrozenList.is_empty(): bool {
     return self.count == 0;
 }
 
 /// The allocator owning the list's block.
-pub fn FrozenList.allocator(self: &Self): &AllocRef {
+pub fn FrozenList.allocator(): &AllocRef {
     return &self.alloc;
 }
 
 /// Returns a read-only `Slice<T>` view over all elements.
-pub fn FrozenList.as_slice(self: &Self): Slice<T> {
+pub fn FrozenList.as_slice(): Slice<T> {
     /// SAFETY(raw-rw): `self.ptr[0..self.count)` holds initialized immutable `T` elements borrowed from `self`.
     unsafe {
-        return Slice.from_raw_parts(self, self.ptr.as_ptr(), self.count);
+        return Slice::from_raw_parts(self, self.ptr.as_ptr(), self.count);
     }
 }
 
 /// Returns `&T` at `i`, or `null` when out of bounds.
-pub fn FrozenList.get(self: &Self, i: usize): &T? {
+pub fn FrozenList.get(i: usize): &T? {
     if (i >= self.count) {
         return null;
     }
@@ -1373,12 +1373,12 @@ pub fn FrozenList.get(self: &Self, i: usize): &T? {
 }
 
 /// Returns the first element, or `null` when empty.
-pub fn FrozenList.first(self: &Self): &T? {
+pub fn FrozenList.first(): &T? {
     return self.get(0);
 }
 
 /// Returns the last element, or `null` when empty.
-pub fn FrozenList.last(self: &Self): &T? {
+pub fn FrozenList.last(): &T? {
     if (self.count == 0) {
         return null;
     }
@@ -1386,7 +1386,7 @@ pub fn FrozenList.last(self: &Self): &T? {
 }
 
 /// Indexing `list[i]`; panics when out of bounds.
-pub fn FrozenList.index(self: &Self, i: usize): &T {
+pub fn FrozenList.index(i: usize): &T {
     assert(i < self.count, "FrozenList: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `self.ptr[i]` is initialized and borrowed from `self`.
     unsafe {
@@ -1395,22 +1395,22 @@ pub fn FrozenList.index(self: &Self, i: usize): &T {
 }
 
 /// Forward / reverse iterator yielding `&T` across a `FrozenList<T>`.
-pub ref struct FrozenListIter<T> impl iter::Iterator, iter::DoubleEnded, Copy {
+pub ref struct FrozenListIter<T>: iter::Iterator, iter::DoubleEnded, Copy {
     list: &FrozenList<T>;
     idx: usize;
     end: usize;
 }
 
-type FrozenListIter.Item = &T;
-type FrozenListIter.BackItem = &T;
+type FrozenListIter::Item = &T;
+type FrozenListIter::BackItem = &T;
 
 /// Returns a double-ended iterator yielding `&T` across `self`.
-pub fn FrozenList.iter(self: &Self): FrozenListIter<T> {
+pub fn FrozenList.iter(): FrozenListIter<T> {
     return FrozenListIter<T> { list: self, idx: 0, end: self.count };
 }
 
 /// Returns the next `&T` from the front, or `null` at the end.
-pub fn FrozenListIter.next(self: &mut Self): &T? from self.list {
+pub mut fn FrozenListIter.next(): &T? from self.list {
     if (self.idx >= self.end) {
         return null;
     }
@@ -1420,7 +1420,7 @@ pub fn FrozenListIter.next(self: &mut Self): &T? from self.list {
 }
 
 /// Returns the next `&T` from the back, or `null` at the end.
-pub fn FrozenListIter.next_back(self: &mut Self): &T? from self.list {
+pub mut fn FrozenListIter.next_back(): &T? from self.list {
     if (self.idx >= self.end) {
         return null;
     }
@@ -1432,7 +1432,7 @@ pub fn FrozenListIter.next_back(self: &mut Self): &T? from self.list {
 FrozenList<T: ops::Eq> impl ops::Eq;
 
 /// True when two frozen lists have equal length and element-wise equality.
-pub fn FrozenList<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
+pub fn FrozenList<T: ops::Eq>.eq(other: &Self): bool {
     if (self.count != other.count) {
         return false;
     }

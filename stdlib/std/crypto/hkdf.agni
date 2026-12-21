@@ -58,7 +58,7 @@ pub fn extract(
 ): usize fails CryptoError {
     let need = algorithm.digest_len();
     if (out.len() < need) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     var produced: c_size = 0;
     /// SAFETY(ffi): `out.len() >= need` is checked and `ikm`/`salt` pointers match slice lengths for `HKDF_extract`.
@@ -73,7 +73,7 @@ pub fn extract(
             slice_u8_ptr(salt),
             salt.len()
         ) != 1) {
-            return err(CryptoError.invalid_length);
+            return err(CryptoError::invalid_length);
         }
     }
     return ok(produced as usize);
@@ -94,7 +94,7 @@ pub fn expand(
 ) fails CryptoError {
     let max_out = 255 * algorithm.digest_len();
     if (out.len() > max_out) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     if (out.len() == 0) {
         return ok();
@@ -111,7 +111,7 @@ pub fn expand(
             slice_u8_ptr(info),
             info.len()
         ) != 1) {
-            return err(CryptoError.invalid_length);
+            return err(CryptoError::invalid_length);
         }
     }
     return ok();
@@ -133,7 +133,7 @@ pub fn derive(
 ) fails CryptoError {
     let max_out = 255 * algorithm.digest_len();
     if (out.len() > max_out) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     if (out.len() == 0) {
         return ok();
@@ -152,7 +152,7 @@ pub fn derive(
             slice_u8_ptr(info),
             info.len()
         ) != 1) {
-            return err(CryptoError.invalid_length);
+            return err(CryptoError::invalid_length);
         }
     }
     return ok();

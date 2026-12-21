@@ -33,7 +33,7 @@ import std::sys::posix;
 pub const MAX_STATE_LEN: usize = 4096;
 
 fn invalid_input(): io_error::IoError {
-    return io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 };
+    return io_error::IoError { kind: io_error::ErrorKind::invalid_input, code: 0 };
 }
 
 /// Sends `state` (newline-separated `KEY=VALUE` assignments, e.g. `"READY=1"`,
@@ -73,7 +73,7 @@ fn notify_to(target: StringView, state: StringView): bool fails io_error::IoErro
             return ok(true);
         },
         err(code) => {
-            return err(io_error::IoError.from_os(code));
+            return err(io_error::IoError::from_os(code));
         },
     }
 }
@@ -129,7 +129,7 @@ pub fn watchdog_interval(): Duration? {
             match u.view().parse<u64>() {
                 ok(v) => {
                     if (v > 0) {
-                        return Duration.from_micros(v);
+                        return Duration::from_micros(v);
                     }
                 },
                 // Ignore a malformed watchdog interval just like an absent setting.

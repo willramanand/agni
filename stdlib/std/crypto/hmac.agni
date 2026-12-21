@@ -14,14 +14,14 @@ import std::sys::vendor::awslc as sys;
 const EMPTY_BYTE: u8 = 0;
 
 /// Hash algorithm parameterized into HMAC and HKDF.
-pub enum Algorithm impl Copy {
+pub enum Algorithm: Copy {
     sha256,
     sha384,
     sha512,
 }
 
 /// Digest/tag size in bytes produced by `self`.
-pub fn Algorithm.digest_len(self: &Self): usize {
+pub fn Algorithm.digest_len(): usize {
     return match self {
         .sha256 => 32,
         .sha384 => 48,
@@ -82,14 +82,14 @@ fn zero_hmac_ctx(): sys::HMAC_CTX {
 /// Holds derived key schedule state, so `Hmac` omits `ops::Eq`, prints redacted via
 /// `fmt::Describe`, and cleanses its state on drop. Moving an `Hmac` may leave prior
 /// stack/register copies behind.
-pub struct Hmac impl fmt::Describe, Write {
+pub struct Hmac: fmt::Describe, Write {
     ctx: sys::HMAC_CTX;
     algorithm: Algorithm;
 }
 
 /// Feeds `bytes` into the running MAC calculation (`std::io::Write`).
 /// @fails This in-memory writer consumes the entire input without performing fallible I/O.
-pub fn Hmac.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Hmac::Write.write(bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
 }
@@ -102,12 +102,12 @@ drop fn Hmac(self: &mut Hmac) {
 }
 
 /// Prints `"Hmac(redacted)"` so keyed MAC states cannot accidentally enter logs or traces.
-pub fn Hmac.description(self: &Self): StringView {
+pub fn Hmac.description(): StringView {
     return "Hmac(redacted)";
 }
 
 /// Creates a streaming HMAC instance initialized with `algorithm` and `key`.
-pub fn Hmac.new(algorithm: Algorithm, key: Slice<u8>): Self {
+pub fn Hmac::new(algorithm: Algorithm, key: Slice<u8>): Self {
     var ctx = zero_hmac_ctx();
     /// SAFETY(ffi): `ctx` is an owned `HMAC_CTX` initialized via `HMAC_CTX_init` and `HMAC_Init_ex` with `key_ptr(key)`.
     unsafe {
@@ -128,7 +128,7 @@ pub fn Hmac.new(algorithm: Algorithm, key: Slice<u8>): Self {
 }
 
 /// Feeds `bytes` into the running MAC calculation.
-pub fn Hmac.update(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn Hmac.update(bytes: Slice<u8>) {
     if (bytes.len() == 0) {
         return;
     }
@@ -141,7 +141,7 @@ pub fn Hmac.update(self: &mut Self, bytes: Slice<u8>) {
     }
 }
 
-fn Hmac.reset_internal(self: &mut Self) {
+mut fn Hmac.reset_internal() {
     /// SAFETY(ffi): `&mut self.ctx` is an initialized `HMAC_CTX` reset in place via `HMAC_Init_ex`.
     unsafe {
         assert(
@@ -158,10 +158,10 @@ fn Hmac.reset_internal(self: &mut Self) {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
-pub fn Hmac.finish(self: &mut Self, out: SliceMut<u8>): usize fails CryptoError {
+pub mut fn Hmac.finish(out: SliceMut<u8>): usize fails CryptoError {
     let need = self.algorithm.digest_len();
     if (out.len() < need) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     var out_len: c_uint = 0;
     /// SAFETY(ffi): `out.len() >= need` (digest size <= 64B) provides sufficient writable space for `HMAC_Final`.
@@ -182,7 +182,7 @@ pub fn Hmac.finish(self: &mut Self, out: SliceMut<u8>): usize fails CryptoError 
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails entropy These cases belong to other operations on the shared error type.
-pub fn Hmac.verify(self: &mut Self, tag: Slice<u8>) fails CryptoError {
+pub mut fn Hmac.verify(tag: Slice<u8>) fails CryptoError {
     let need = self.algorithm.digest_len();
     var expected: u8[64] = [0; 64];
     var out_len: c_uint = 0;
@@ -205,7 +205,7 @@ pub fn Hmac.verify(self: &mut Self, tag: Slice<u8>) fails CryptoError {
         sys::OPENSSL_cleanse((&raw mut expected[0]).cast<void>(), 64);
     }
     if (!matches) {
-        return err(CryptoError.authentication_failed);
+        return err(CryptoError::authentication_failed);
     }
     return ok();
 }
@@ -222,7 +222,7 @@ pub fn mac(
     data: Slice<u8>,
     out: SliceMut<u8>
 ): usize fails CryptoError {
-    var h = Hmac.new(algorithm, key);
+    var h = Hmac::new(algorithm, key);
     h.update(data);
     return h.finish(out);
 }
@@ -239,7 +239,7 @@ pub fn verify_mac(
     data: Slice<u8>,
     tag: Slice<u8>
 ) fails CryptoError {
-    var h = Hmac.new(algorithm, key);
+    var h = Hmac::new(algorithm, key);
     h.update(data);
     return h.verify(tag);
 }

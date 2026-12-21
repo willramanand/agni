@@ -21,11 +21,11 @@ fn io_err(code: i32): io_error::IoError {
     if (code == sys::NO_MEMORY) {
         return io_error::IoError { kind: .out_of_memory, code: 0 };
     }
-    return io_error::IoError.from_os(code);
+    return io_error::IoError::from_os(code);
 }
 
 /// Exit status of a completed child process.
-pub struct ExitStatus impl Copy, Plain {
+pub struct ExitStatus: Copy, Plain {
     raw: u32;
 }
 
@@ -36,19 +36,19 @@ pub(pkg) fn exit_status_from_raw(raw: u32): ExitStatus {
 
 /// True when the child exited normally with status code `0`.
 @target::os("windows")
-pub fn ExitStatus.success(self: &Self): bool {
+pub fn ExitStatus.success(): bool {
     return self.raw == 0;
 }
 
 /// True when the child exited normally with status code `0`.
 @target::family("posix")
-pub fn ExitStatus.success(self: &Self): bool {
+pub fn ExitStatus.success(): bool {
     return (self.raw & 0x7F) == 0 && ((self.raw >> 8) & 0xFF) == 0;
 }
 
 /// Process exit code, or `null` if terminated by a signal (POSIX).
 @target::os("windows")
-pub fn ExitStatus.code(self: &Self): i32? {
+pub fn ExitStatus.code(): i32? {
     if (self.raw > 0x7FFFFFFF) {
         let low = self.raw as i64;
         return (low - 0x100000000) as i32; // ffi: range checked for C ABI / wire boundary
@@ -58,7 +58,7 @@ pub fn ExitStatus.code(self: &Self): i32? {
 
 /// Process exit code, or `null` if terminated by a signal (POSIX).
 @target::family("posix")
-pub fn ExitStatus.code(self: &Self): i32? {
+pub fn ExitStatus.code(): i32? {
     if ((self.raw & 0x7F) == 0) {
         return ((self.raw >> 8) & 0xFF) as i32;
     }
@@ -67,13 +67,13 @@ pub fn ExitStatus.code(self: &Self): i32? {
 
 /// Terminating signal number (POSIX), or `null` on normal exit / Windows.
 @target::os("windows")
-pub fn ExitStatus.signal(self: &Self): i32? {
+pub fn ExitStatus.signal(): i32? {
     return null;
 }
 
 /// Terminating signal number (POSIX), or `null` on normal exit / Windows.
 @target::family("posix")
-pub fn ExitStatus.signal(self: &Self): i32? {
+pub fn ExitStatus.signal(): i32? {
     let sig = self.raw & 0x7F;
     if (sig != 0 && sig != 0x7F) {
         return sig as i32; // ffi: range checked for C ABI / wire boundary
@@ -121,7 +121,7 @@ pub(pkg) fn child_from_spawned(
     unsafe {
         return Child {
             pid: spawned.pid,
-            wait_obj: WaitHandle.from_raw(spawned.handle),
+            wait_obj: WaitHandle::from_raw(spawned.handle),
             waited: false,
             exit_raw: 0,
             has_in: has_in,
@@ -177,7 +177,7 @@ drop fn Child(self: &mut Child) {
 }
 
 /// Takes ownership of the piped child `stdin` stream (or `null` if already taken / not piped).
-pub fn Child.take_stdin(self: &mut Self): ChildStdin? {
+pub mut fn Child.take_stdin(): ChildStdin? {
     if (!self.has_in) {
         return null;
     }
@@ -187,7 +187,7 @@ pub fn Child.take_stdin(self: &mut Self): ChildStdin? {
 }
 
 /// Takes ownership of the piped child `stdout` stream (or `null` if already taken / not piped).
-pub fn Child.take_stdout(self: &mut Self): ChildStdout? {
+pub mut fn Child.take_stdout(): ChildStdout? {
     if (!self.has_out) {
         return null;
     }
@@ -196,7 +196,7 @@ pub fn Child.take_stdout(self: &mut Self): ChildStdout? {
 }
 
 /// Takes ownership of the piped child `stderr` stream (or `null` if already taken / not piped).
-pub fn Child.take_stderr(self: &mut Self): ChildStderr? {
+pub mut fn Child.take_stderr(): ChildStderr? {
     if (!self.has_err) {
         return null;
     }
@@ -211,14 +211,14 @@ pub fn Child.take_stderr(self: &mut Self): ChildStderr? {
 /// After a drain error the pipes are closed. Use `wait` to reap the child.
 /// For simple capture without a separate `start`, use `Command.output`.
 /// @fails Reports process or pipe failures while collecting the child output.
-pub fn Child.wait_with_output(self: &mut Self): Output fails io_error::IoError {
-    return self.wait_with_output_in(AllocRef.heap());
+pub mut fn Child.wait_with_output(): Output fails io_error::IoError {
+    return self.wait_with_output_in(AllocRef::heap());
 }
 
 /// Like `wait_with_output`, using `allocator` for both captured byte arrays.
 /// @fails Reports process or pipe failures while collecting the child output.
-pub fn Child.wait_with_output_in(
-    self: &mut Self,
+pub mut fn Child.wait_with_output_in(
+    
     allocator: AllocRef
 ): Output fails io_error::IoError {
     if (!self.has_out || !self.has_err || self.stdin_taken) {
@@ -228,8 +228,8 @@ pub fn Child.wait_with_output_in(
         self.has_in = false;
         sys::close_handle(self.in_h);
     }
-    var out_buf = ArrayList<u8>.using(allocator.clone());
-    var err_buf = ArrayList<u8>.using(move allocator);
+    var out_buf = ArrayList<u8>::using(allocator.clone());
+    var err_buf = ArrayList<u8>::using(move allocator);
     let oh = self.out_h;
     let eh = self.err_h;
     self.has_out = false;
@@ -248,14 +248,14 @@ pub fn Child.wait_with_output_in(
 }
 
 /// OS process identifier (`PID`) of the child.
-pub fn Child.id(self: &Self): u32 {
+pub fn Child.id(): u32 {
     return self.pid;
 }
 
 /// Blocks until the child finishes and returns its cached `ExitStatus`.
 /// Does not close stdin or drain pipes. Use `wait_with_output` to collect both outputs.
 /// @fails Reports an OS failure managing the child process or its handles.
-pub fn Child.wait(self: &mut Self): ExitStatus fails io_error::IoError {
+pub mut fn Child.wait(): ExitStatus fails io_error::IoError {
     if (self.waited) {
         return ok(ExitStatus { raw: self.exit_raw });
     }
@@ -291,7 +291,7 @@ pub fn Child.wait(self: &mut Self): ExitStatus fails io_error::IoError {
 
 /// Non-blocking check for whether the child has exited; returns `null` if still running.
 /// @fails Reports an OS failure managing the child process or its handles.
-pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io_error::IoError {
+pub mut fn Child.try_wait(): ExitStatus? fails io_error::IoError {
     if (self.waited) {
         return ok(ExitStatus { raw: self.exit_raw });
     }
@@ -333,7 +333,7 @@ pub fn Child.try_wait(self: &mut Self): ExitStatus? fails io_error::IoError {
 
 /// Forces immediate termination of the child process (`TerminateProcess` / `SIGKILL`).
 /// @fails Reports an OS failure managing the child process or its handles.
-pub fn Child.kill(self: &mut Self) fails io_error::IoError {
+pub mut fn Child.kill() fails io_error::IoError {
     if (self.waited) {
         return ok();
     }
@@ -365,7 +365,7 @@ pub fn Child.kill(self: &mut Self) fails io_error::IoError {
 
 /// Waitable OS handle for this child (process handle on Windows).
 @target::os("windows")
-pub fn Child.wait_handle(self: &Self): &WaitHandle {
+pub fn Child.wait_handle(): &WaitHandle {
     if let w = &self.wait_obj {
         return w;
     }
@@ -374,31 +374,31 @@ pub fn Child.wait_handle(self: &Self): &WaitHandle {
 }
 
 /// Completion outcome of `Child.exited()`.
-pub enum ChildOutcome impl Copy {
+pub enum ChildOutcome: Copy {
     exited { pub status: ExitStatus, },
     error { pub error: io_error::IoError, },
 }
 
 /// Async wait operation returned by `Child.exited()`.
-pub ref struct ChildExit impl task::Operation {
+pub ref struct ChildExit: task::Operation {
     child: &mut Child;
     reg: task::Registration?;
 }
 
-type ChildExit.Output = ChildOutcome;
+type ChildExit::Output = ChildOutcome;
 
 /// Polls until the child exits, registering its `WaitHandle` with the reactor when pending.
-pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutcome> {
+pub mut fn ChildExit.poll(cx: &mut task::Cx): task::Poll<ChildOutcome> {
     match (*self.child).try_wait() {
         ok(maybe) => {
             if let st = maybe {
                 self.reg = null;
-                return task::Poll<ChildOutcome>.ready { value: .exited { status: st } };
+                return task::Poll<ChildOutcome>::ready { value: .exited { status: st } };
             }
         },
         err(e) => {
             self.reg = null;
-            return task::Poll<ChildOutcome>.ready { value: .error { error: e } };
+            return task::Poll<ChildOutcome>::ready { value: .error { error: e } };
         },
     }
     self.reg = null;
@@ -406,17 +406,17 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
         match cx.register((*self.child).wait_handle()) {
             ok(r) => {
                 if (r == null) {
-                    return task::Poll<ChildOutcome>.ready {
+                    return task::Poll<ChildOutcome>::ready {
                         value: .error {
                             error: io_error::IoError { kind: .unsupported, code: 0 }
                         },
                     };
                 }
                 self.reg = move r;
-                return task::Poll<ChildOutcome>.pending;
+                return task::Poll<ChildOutcome>::pending;
             },
             err(e) => {
-                return task::Poll<ChildOutcome>.ready { value: .error { error: e } };
+                return task::Poll<ChildOutcome>::ready { value: .error { error: e } };
             },
         }
     }
@@ -426,11 +426,11 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
                 ok(fd) => {
                     /// SAFETY(handle): `fd` is a freshly opened pidfd/process wait fd uniquely owned by `self.child`.
                     unsafe {
-                        self.child.wait_obj = WaitHandle.from_raw(fd as i32); // ffi: range checked for C ABI / wire boundary
+                        self.child.wait_obj = WaitHandle::from_raw(fd as i32); // ffi: range checked for C ABI / wire boundary
                     }
                 },
                 err(_ec) => { // fallback: error translated to domain error type
-                    return task::Poll<ChildOutcome>.ready {
+                    return task::Poll<ChildOutcome>::ready {
                         value: .error {
                             error: io_error::IoError { kind: .unsupported, code: 0 }
                         },
@@ -442,27 +442,27 @@ pub fn ChildExit.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<ChildOutco
             match cx.register(w) {
                 ok(r) => {
                     if (r == null) {
-                        return task::Poll<ChildOutcome>.ready {
+                        return task::Poll<ChildOutcome>::ready {
                             value: .error {
                                 error: io_error::IoError { kind: .unsupported, code: 0 }
                             },
                         };
                     }
                     self.reg = move r;
-                    return task::Poll<ChildOutcome>.pending;
+                    return task::Poll<ChildOutcome>::pending;
                 },
                 err(e) => {
-                    return task::Poll<ChildOutcome>.ready { value: .error { error: e } };
+                    return task::Poll<ChildOutcome>::ready { value: .error { error: e } };
                 },
             }
         }
-        return task::Poll<ChildOutcome>.ready {
+        return task::Poll<ChildOutcome>::ready {
             value: .error { error: io_error::IoError { kind: .unsupported, code: 0 } },
         };
     }
 }
 
 /// Returns an async `task::Operation` waiting for this child to exit.
-pub fn Child.exited(self: &mut Self): ChildExit {
+pub mut fn Child.exited(): ChildExit {
     return ChildExit { child: move self, reg: null };
 }

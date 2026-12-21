@@ -36,7 +36,6 @@
 #include "model/Module.hpp"
 #include "model/Type.hpp"
 #include "modules/Discovery.hpp"
-#include "modules/Load.hpp"
 #include "modules/LoadObserver.hpp"
 #include "modules/SnapshotProvider.hpp"
 #include "platform/Environment.hpp"
@@ -759,11 +758,6 @@ auto LoadProgramWithMode(Source& entry, Module module, const std::filesystem::pa
                          const SourcePlan* sourcePlan, const BuildConfig& build, const SourceProvider& sources,
                          LanguageMode languageMode, bool keepPartial) -> Program
 {
-    if (languageMode == LanguageMode::Legacy)
-    {
-        return keepPartial ? LoadProgramPartial(entry, std::move(module), root, sourcePlan, build, sources)
-                           : LoadProgram(entry, std::move(module), root, sourcePlan, build, sources);
-    }
     NoObserver observer;
     NoSnapshots snapshots;
     return DiscoverModules(entry, std::move(module), root, sourcePlan, build, k_NoReuse, observer, snapshots,

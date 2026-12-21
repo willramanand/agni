@@ -9,13 +9,13 @@ import std::time::instant::Instant;
 
 /// A one-shot timer armed on the first poll. Dropping it cancels its registration.
 /// Completion returns null when the timer fires or the OS error that interrupted the wait.
-pub struct Sleep impl task::Operation {
+pub struct Sleep: task::Operation {
     span: Duration;
     deadline: Instant?;
     registration: task::Registration?;
 }
 
-type Sleep.Output = io_error::IoError?;
+type Sleep::Output = io_error::IoError?;
 
 /// An operation that finishes `span` after its first poll.
 pub fn sleep(span: Duration): Sleep {
@@ -27,28 +27,28 @@ pub fn sleep(span: Duration): Sleep {
 pub fn Sleep.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<io_error::IoError?> {
     self.registration = null;
     if let r = cx.reason() {
-        return task::Poll<io_error::IoError?>.ready { value: r.to_io_error() };
+        return task::Poll<io_error::IoError?>::ready { value: r.to_io_error() };
     }
-    let now = Instant.now();
+    let now = Instant::now();
     let at = self.deadline ?? (now.checked_add(
         self.span
-    ) ?? Instant.from_nanos(18446744073709551615));
+    ) ?? Instant::from_nanos(18446744073709551615));
     self.deadline = at;
     if (at <= now) {
-        return task::Poll<io_error::IoError?>.ready { value: null };
+        return task::Poll<io_error::IoError?>::ready { value: null };
     }
     match cx.register_timer(at) {
         ok(registration) => {
             if (registration == null) {
-                return task::Poll<io_error::IoError?>.ready {
+                return task::Poll<io_error::IoError?>::ready {
                     value: io_error::IoError { kind: .unsupported, code: 0 },
                 };
             }
             self.registration = move registration;
         },
         err(error) => {
-            return task::Poll<io_error::IoError?>.ready { value: error };
+            return task::Poll<io_error::IoError?>::ready { value: error };
         },
     }
-    return task::Poll<io_error::IoError?>.pending;
+    return task::Poll<io_error::IoError?>::pending;
 }

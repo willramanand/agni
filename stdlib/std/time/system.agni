@@ -29,18 +29,18 @@ const I64_MIN: i64 = -9223372036854775808;
 /// A measurement of the system wall clock, relative to the Unix epoch (`1970-01-01T00:00:00Z`).
 ///
 /// Users import it through `std::time::SystemTime`.
-pub struct SystemTime impl ops::Eq, ops::Order, hash::Hash, Copy {
+pub struct SystemTime: ops::Eq, ops::Order, hash::Hash, Copy {
     secs: i64;
     nanos: u32;
 }
 
 /// Returns the `SystemTime` corresponding to the Unix epoch (`1970-01-01T00:00:00Z`).
-pub fn SystemTime.unix_epoch(): SystemTime {
+pub fn SystemTime::unix_epoch(): SystemTime {
     return SystemTime { secs: 0, nanos: 0 };
 }
 
 /// Returns the `SystemTime` corresponding to "now".
-pub fn SystemTime.now(): SystemTime {
+pub fn SystemTime::now(): SystemTime {
     var secs: i64 = 0;
     var nanos: u32 = 0;
     sys::wall_unix_time(&mut secs, &mut nanos);
@@ -48,30 +48,30 @@ pub fn SystemTime.now(): SystemTime {
 }
 
 /// Constructs a `SystemTime` from signed Unix seconds and subsecond nanoseconds (normalized).
-pub fn SystemTime.from_unix_secs(secs: i64, nanos: u32): SystemTime {
+pub fn SystemTime::from_unix_secs(secs: i64, nanos: u32): SystemTime {
     let extra = (nanos / NANOS_PER_SEC_U32) as i64;
     let rem = nanos % NANOS_PER_SEC_U32;
     return SystemTime { secs: secs + extra, nanos: rem };
 }
 
 /// Whole seconds relative to the Unix epoch (`1970-01-01T00:00:00Z`; negative before 1970).
-pub fn SystemTime.unix_secs(self: &Self): i64 {
+pub fn SystemTime.unix_secs(): i64 {
     return self.secs;
 }
 
 /// Subsecond nanoseconds (`0..1_000_000_000`).
-pub fn SystemTime.subsec_nanos(self: &Self): u32 {
+pub fn SystemTime.subsec_nanos(): u32 {
     return self.nanos;
 }
 
 /// Subsecond milliseconds (`0..1_000`).
-pub fn SystemTime.subsec_millis(self: &Self): u32 {
+pub fn SystemTime.subsec_millis(): u32 {
     return self.nanos / NANOS_PER_MILLI_U32;
 }
 
 /// Returns the `Duration` from `earlier` to `self`, or `null` if `self < earlier` or the
 /// elapsed second difference overflows `u64`.
-pub fn SystemTime.duration_since(self: &Self, earlier: SystemTime): Duration? {
+pub fn SystemTime.duration_since(earlier: SystemTime): Duration? {
     if (
         self.secs < earlier.secs ||
             (self.secs == earlier.secs && self.nanos < earlier.nanos)
@@ -92,22 +92,22 @@ pub fn SystemTime.duration_since(self: &Self, earlier: SystemTime): Duration? {
         diff_secs = (self.secs as u64) + neg_part; // bounded: calendar component / timestamp range checked
     }
     if (self.nanos >= earlier.nanos) {
-        return Duration.from_secs(diff_secs) + Duration.from_nanos(
+        return Duration::from_secs(diff_secs) + Duration::from_nanos(
             (self.nanos - earlier.nanos)
         );
     }
-    return Duration.from_secs(
+    return Duration::from_secs(
         diff_secs - 1
-    ) + Duration.from_nanos(((self.nanos + NANOS_PER_SEC_U32) - earlier.nanos));
+    ) + Duration::from_nanos(((self.nanos + NANOS_PER_SEC_U32) - earlier.nanos));
 }
 
 /// Returns the `Duration` elapsed since the Unix epoch, or `null` if before `1970-01-01T00:00:00Z`.
-pub fn SystemTime.duration_since_epoch(self: &Self): Duration? {
-    return self.duration_since(SystemTime.unix_epoch());
+pub fn SystemTime.duration_since_epoch(): Duration? {
+    return self.duration_since(SystemTime::unix_epoch());
 }
 
 /// Returns `self + duration`, or `null` if the resulting timestamp overflows `i64` seconds.
-pub fn SystemTime.checked_add(self: &Self, duration: Duration): SystemTime? {
+pub fn SystemTime.checked_add(duration: Duration): SystemTime? {
     let add_secs = duration.as_secs();
     let sum_nanos = self.nanos + duration.subsec_nanos();
     var nanos = sum_nanos;
@@ -145,7 +145,7 @@ pub fn SystemTime.checked_add(self: &Self, duration: Duration): SystemTime? {
 }
 
 /// Returns `self - duration`, or `null` if the resulting timestamp underflows `i64` seconds.
-pub fn SystemTime.checked_sub(self: &Self, duration: Duration): SystemTime? {
+pub fn SystemTime.checked_sub(duration: Duration): SystemTime? {
     let sub_secs = duration.as_secs();
     let sub_nanos = duration.subsec_nanos();
     var nanos: u32 = 0;
@@ -184,13 +184,13 @@ pub fn SystemTime.checked_sub(self: &Self, duration: Duration): SystemTime? {
 }
 
 /// Converts this timestamp to a UTC `DateTime`.
-pub fn SystemTime.to_utc(self: &Self): DateTime {
-    return DateTime.from_unix_secs(self.secs, self.nanos);
+pub fn SystemTime.to_utc(): DateTime {
+    return DateTime::from_unix_secs(self.secs, self.nanos);
 }
 
 /// Converts this timestamp to a local-timezone `DateTime` (falling back to UTC if the host
 /// cannot represent dates this far from the epoch).
-pub fn SystemTime.to_local(self: &Self): DateTime {
+pub fn SystemTime.to_local(): DateTime {
     let utc = self.to_utc();
     var local_cal: i32[6] = [0, 0, 0, 0, 0, 0];
     if (!sys::wall_local_calendar(
@@ -225,12 +225,12 @@ pub fn SystemTime.to_local(self: &Self): DateTime {
 }
 
 /// Equality check between two system timestamps.
-pub fn SystemTime.eq(self: &Self, other: &SystemTime): bool {
+pub fn SystemTime.eq(other: &SystemTime): bool {
     return self.secs == other.secs && self.nanos == other.nanos;
 }
 
 /// Ordering comparison between two system timestamps.
-pub fn SystemTime.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn SystemTime.compare(other: &Self): ops::Ordering {
     if (self.secs < other.secs) {
         return .less;
     }
@@ -247,7 +247,7 @@ pub fn SystemTime.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// Feeds the system timestamp into `state`.
-pub fn SystemTime.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn SystemTime.hash(state: &mut hash::SipHash13) {
     state.write_u64(self.secs as u64); // wrap: two's-complement bit or magnitude conversion
     state.write_u32(self.nanos);
 }
@@ -255,7 +255,7 @@ pub fn SystemTime.hash(self: &Self, state: &mut hash::SipHash13) {
 /// A calendar date and wall-clock time together with a UTC offset in seconds.
 ///
 /// Users import it through `std::time::DateTime`.
-pub struct DateTime impl ops::Eq, ops::Order, hash::Hash, Copy {
+pub struct DateTime: ops::Eq, ops::Order, hash::Hash, Copy {
     /// Calendar year (for example `2026`).
     pub year: i32;
     /// Month of the year (`1..=12`).
@@ -275,18 +275,18 @@ pub struct DateTime impl ops::Eq, ops::Order, hash::Hash, Copy {
 }
 
 /// Returns the current wall-clock date and time in UTC.
-pub fn DateTime.now_utc(): DateTime {
-    return SystemTime.now().to_utc();
+pub fn DateTime::now_utc(): DateTime {
+    return SystemTime::now().to_utc();
 }
 
 /// Returns the current wall-clock date and time in the system's local timezone.
-pub fn DateTime.now_local(): DateTime {
-    return SystemTime.now().to_local();
+pub fn DateTime::now_local(): DateTime {
+    return SystemTime::now().to_local();
 }
 
 /// Converts Unix seconds and subsecond nanoseconds to a UTC `DateTime`.
-pub fn DateTime.from_unix_secs(secs: i64, nanos: u32): DateTime {
-    let normalized = SystemTime.from_unix_secs(secs, nanos);
+pub fn DateTime::from_unix_secs(secs: i64, nanos: u32): DateTime {
+    let normalized = SystemTime::from_unix_secs(secs, nanos);
     var days: i64 = 0;
     var sec_of_day: i64 = 0;
     civil::split_unix_secs(normalized.unix_secs(), &mut days, &mut sec_of_day);
@@ -309,21 +309,21 @@ pub fn DateTime.from_unix_secs(secs: i64, nanos: u32): DateTime {
 }
 
 /// Converts this calendar date-time back to whole Unix seconds (accounting for `utc_offset_secs`).
-pub fn DateTime.to_unix_secs(self: &Self): i64 {
+pub fn DateTime.to_unix_secs(): i64 {
     let days = civil::days_from_civil(self.year, self.month, self.day);
     let hms = (self.hour as i64) * 3600 + (self.minute as i64) * 60 + (self.second as i64);
     return (days * 86400 + hms) - (self.utc_offset_secs as i64);
 }
 
 /// Equality check between two `DateTime` values.
-pub fn DateTime.eq(self: &Self, other: &DateTime): bool {
+pub fn DateTime.eq(other: &DateTime): bool {
     return self.year == other.year && self.month == other.month && self.day == other.day &&
         self.hour == other.hour && self.minute == other.minute && self.second == other.second &&
         self.nanosecond == other.nanosecond && self.utc_offset_secs == other.utc_offset_secs;
 }
 
 /// Chronological ordering comparison between two `DateTime` values.
-pub fn DateTime.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn DateTime.compare(other: &Self): ops::Ordering {
     let a_secs = self.to_unix_secs();
     let b_secs = other.to_unix_secs();
     if (a_secs < b_secs) {
@@ -348,7 +348,7 @@ pub fn DateTime.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// Feeds the `DateTime` fields into `state`.
-pub fn DateTime.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn DateTime.hash(state: &mut hash::SipHash13) {
     state.write_u32(self.year as u32); // wrap: two's-complement bit or magnitude conversion
     state.write_u8(self.month);
     state.write_u8(self.day);
@@ -360,12 +360,12 @@ pub fn DateTime.hash(self: &Self, state: &mut hash::SipHash13) {
 }
 
 /// Returns `true` if `self.year` is a leap year in the proleptic Gregorian calendar.
-pub fn DateTime.is_leap_year(self: &Self): bool {
+pub fn DateTime.is_leap_year(): bool {
     return is_leap_year(self.year);
 }
 
 /// Constructs a UTC `DateTime` (`utc_offset_secs = 0`) if all calendar and time fields are valid.
-pub fn DateTime.from_ymd_hms(
+pub fn DateTime::from_ymd_hms(
     year: i32,
     month: u8,
     day: u8,
@@ -374,7 +374,7 @@ pub fn DateTime.from_ymd_hms(
     second: u8,
     nanosecond: u32,
 ): DateTime? {
-    return DateTime.from_ymd_hms_offset(
+    return DateTime::from_ymd_hms_offset(
         year,
         month,
         day,
@@ -387,7 +387,7 @@ pub fn DateTime.from_ymd_hms(
 }
 
 /// Constructs a `DateTime` with `utc_offset_secs` (`-86340..=86340`) if all fields are valid.
-pub fn DateTime.from_ymd_hms_offset(
+pub fn DateTime::from_ymd_hms_offset(
     year: i32,
     month: u8,
     day: u8,
@@ -423,7 +423,7 @@ pub fn DateTime.from_ymd_hms_offset(
 }
 
 /// Constructs a `DateTime` from a `LocalDateTime` and a `UtcOffset`.
-pub fn DateTime.from_local_offset(local: LocalDateTime, offset: UtcOffset): DateTime {
+pub fn DateTime::from_local_offset(local: LocalDateTime, offset: UtcOffset): DateTime {
     return DateTime {
         year: local.year(),
         month: local.month(),
@@ -437,26 +437,26 @@ pub fn DateTime.from_local_offset(local: LocalDateTime, offset: UtcOffset): Date
 }
 
 /// Returns this `DateTime`'s UTC offset as a `UtcOffset` (clamped if out of bounds).
-pub fn DateTime.offset(self: &Self): UtcOffset {
-    if let o = UtcOffset.from_seconds(self.utc_offset_secs) {
+pub fn DateTime.offset(): UtcOffset {
+    if let o = UtcOffset::from_seconds(self.utc_offset_secs) {
         return o;
     }
-    return UtcOffset.utc();
+    return UtcOffset::utc();
 }
 
 /// Returns the calendar `Date` component of this `DateTime` (or `null` if invalid).
-pub fn DateTime.date(self: &Self): Date? {
-    return Date.new(self.year, self.month, self.day);
+pub fn DateTime.date(): Date? {
+    return Date::new(self.year, self.month, self.day);
 }
 
 /// Returns the `TimeOfDay` component of this `DateTime` (or `null` if invalid).
-pub fn DateTime.time(self: &Self): TimeOfDay? {
-    return TimeOfDay.new(self.hour, self.minute, self.second, self.nanosecond);
+pub fn DateTime.time(): TimeOfDay? {
+    return TimeOfDay::new(self.hour, self.minute, self.second, self.nanosecond);
 }
 
 /// Returns the `LocalDateTime` component of this `DateTime` (or `null` if invalid).
-pub fn DateTime.local(self: &Self): LocalDateTime? {
-    return LocalDateTime.from_ymd_hms(
+pub fn DateTime.local(): LocalDateTime? {
+    return LocalDateTime::from_ymd_hms(
         self.year,
         self.month,
         self.day,
@@ -468,10 +468,10 @@ pub fn DateTime.local(self: &Self): LocalDateTime? {
 }
 
 /// Projects the same instant as `self` into `offset`.
-pub fn DateTime.with_offset(self: &Self, offset: UtcOffset): DateTime {
+pub fn DateTime.with_offset(offset: UtcOffset): DateTime {
     let unix_secs = self.to_unix_secs();
     let local_secs = unix_secs + (offset.total_seconds() as i64);
-    let norm = DateTime.from_unix_secs(local_secs, self.nanosecond);
+    let norm = DateTime::from_unix_secs(local_secs, self.nanosecond);
     return DateTime {
         year: norm.year,
         month: norm.month,
@@ -485,22 +485,22 @@ pub fn DateTime.with_offset(self: &Self, offset: UtcOffset): DateTime {
 }
 
 /// Returns the day of the week for `self`'s calendar date.
-pub fn DateTime.weekday(self: &Self): Weekday {
+pub fn DateTime.weekday(): Weekday {
     let days = civil::days_from_civil(self.year, self.month, self.day);
     let idx = (((days + 3) % 7) + 7) % 7;
     return match idx {
-        0 => Weekday.monday,
-        1 => Weekday.tuesday,
-        2 => Weekday.wednesday,
-        3 => Weekday.thursday,
-        4 => Weekday.friday,
-        5 => Weekday.saturday,
-        _ => Weekday.sunday,
+        0 => Weekday::monday,
+        1 => Weekday::tuesday,
+        2 => Weekday::wednesday,
+        3 => Weekday::thursday,
+        4 => Weekday::friday,
+        5 => Weekday::saturday,
+        _ => Weekday::sunday,
     };
 }
 
 /// Returns the 1-based ordinal day of the year (`1..=366`).
-pub fn DateTime.day_of_year(self: &Self): u16 {
+pub fn DateTime.day_of_year(): u16 {
     var total: u16 = 0;
     var m: u8 = 1;
     while (m < self.month && m <= 12) {
@@ -511,23 +511,23 @@ pub fn DateTime.day_of_year(self: &Self): u16 {
 }
 
 /// Converts this calendar date-time to its UTC instant as a `SystemTime`.
-pub fn DateTime.to_system_time(self: &Self): SystemTime {
-    return SystemTime.from_unix_secs(self.to_unix_secs(), self.nanosecond);
+pub fn DateTime.to_system_time(): SystemTime {
+    return SystemTime::from_unix_secs(self.to_unix_secs(), self.nanosecond);
 }
 
 /// Formats the calendar date of this `DateTime` as an ISO-8601 `YYYY-MM-DD` string.
-pub fn DateTime.format_iso_date(self: &Self): String {
-    var out = ArrayList<u8>.with_capacity(12);
+pub fn DateTime.format_iso_date(): String {
+    var out = ArrayList<u8>::with_capacity(12);
     civil::push_iso_year(&mut out, self.year);
     out.push(b'-');
     push_padded_u64(&mut out, self.month, 2);
     out.push(b'-');
     push_padded_u64(&mut out, self.day, 2);
-    return String.from_formatted(move out);
+    return String::from_formatted(move out);
 }
 
 /// Formats this `DateTime` as an RFC 3339 string (for example `"2026-12-06T17:55:29Z"`).
-pub fn DateTime.format_rfc3339(self: &Self): String {
+pub fn DateTime.format_rfc3339(): String {
     var year = self.year;
     var month = self.month;
     var day = self.day;
@@ -543,7 +543,7 @@ pub fn DateTime.format_rfc3339(self: &Self): String {
             month,
             day
         ) * 86400 + (hour as i64) * 3600 + (minute as i64) * 60 + (second as i64) + extra_secs;
-        let norm = DateTime.from_unix_secs(local_secs, frac_nanos);
+        let norm = DateTime::from_unix_secs(local_secs, frac_nanos);
         year = norm.year;
         month = norm.month;
         day = norm.day;
@@ -552,7 +552,7 @@ pub fn DateTime.format_rfc3339(self: &Self): String {
         second = norm.second;
     }
 
-    var out = ArrayList<u8>.with_capacity(35);
+    var out = ArrayList<u8>::with_capacity(35);
     civil::push_iso_year(&mut out, year);
     out.push(b'-');
     push_padded_u64(&mut out, month, 2);
@@ -593,18 +593,18 @@ pub fn DateTime.format_rfc3339(self: &Self): String {
         out.push(b':');
         push_padded_u64(&mut out, total_mins % 60, 2);
     }
-    return String.from_formatted(move out);
+    return String::from_formatted(move out);
 }
 
 /// Formats this timestamp in UTC as an RFC 3339 string.
-pub fn SystemTime.format_rfc3339(self: &Self): String {
+pub fn SystemTime.format_rfc3339(): String {
     return self.to_utc().format_rfc3339();
 }
 
 /// Parses a strict ISO-8601 calendar date (`YYYY-MM-DD`) into a UTC midnight `DateTime`.
 /// @fails invalid_format on syntax errors or trailing bytes.
 /// @fails out_of_range on invalid calendar month or day values.
-pub fn DateTime.parse_iso_date(text: StringView): DateTime fails TimeParseError {
+pub fn DateTime::parse_iso_date(text: StringView): DateTime fails TimeParseError {
     let bytes = text.bytes();
     if (bytes.len() != 10) {
         return err(.invalid_format);
@@ -614,7 +614,7 @@ pub fn DateTime.parse_iso_date(text: StringView): DateTime fails TimeParseError 
     if (pos != bytes.len()) {
         return err(.invalid_format);
     }
-    if let dt = DateTime.from_ymd_hms(ymd.year, ymd.month, ymd.day, 0, 0, 0, 0) {
+    if let dt = DateTime::from_ymd_hms(ymd.year, ymd.month, ymd.day, 0, 0, 0, 0) {
         return ok(dt);
     }
     return err(.out_of_range);
@@ -623,7 +623,7 @@ pub fn DateTime.parse_iso_date(text: StringView): DateTime fails TimeParseError 
 /// Parses a strict RFC 3339 date-time string into a `DateTime`.
 /// @fails invalid_format on syntax errors or trailing bytes.
 /// @fails out_of_range on invalid calendar, time-of-day, or UTC offset values.
-pub fn DateTime.parse_rfc3339(text: StringView): DateTime fails TimeParseError {
+pub fn DateTime::parse_rfc3339(text: StringView): DateTime fails TimeParseError {
     let bytes = text.bytes();
     let len = bytes.len();
     var pos: usize = 0;
@@ -694,7 +694,7 @@ pub fn DateTime.parse_rfc3339(text: StringView): DateTime fails TimeParseError {
     }
     let utc_offset_secs = off_sign * (((off_hour * 3600) + (off_min * 60)) as i32); // bounded: <= 86340
 
-    if let dt = DateTime.from_ymd_hms_offset(
+    if let dt = DateTime::from_ymd_hms_offset(
         year,
         month,
         day,
@@ -712,7 +712,7 @@ pub fn DateTime.parse_rfc3339(text: StringView): DateTime fails TimeParseError {
 /// Parses a strict RFC 3339 date-time string into a `SystemTime`.
 /// @fails invalid_format on syntax errors or trailing bytes.
 /// @fails out_of_range on invalid calendar, time-of-day, or UTC offset values.
-pub fn SystemTime.parse_rfc3339(text: StringView): SystemTime fails TimeParseError {
-    let dt = try DateTime.parse_rfc3339(text);
+pub fn SystemTime::parse_rfc3339(text: StringView): SystemTime fails TimeParseError {
+    let dt = try DateTime::parse_rfc3339(text);
     return ok(dt.to_system_time());
 }

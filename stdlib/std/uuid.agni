@@ -28,10 +28,10 @@ const HEX_UPPER: StringView = "0123456789ABCDEF";
 const MAX_V7_MS: u64 = 281474976710655; // 2^48 - 1
 
 /// Lock-free monotonic state for `Uuid.v7()`: `(last_ts_ms << 12) | seq`.
-static V7_STATE: Atomic<u64> = Atomic<u64>.new(0);
+static V7_STATE: Atomic<u64> = Atomic<u64>::new(0);
 
 /// Error returned when parsing, constructing from a slice, or generating a `Uuid` fails.
-pub enum UuidError impl ops::Eq, fmt::Describe, Copy {
+pub enum UuidError: ops::Eq, fmt::Describe, Copy {
     /// Input text is empty.
     empty,
     /// Input length or delimiter placement does not match RFC 9562 hyphenated, simple, braced,
@@ -56,12 +56,12 @@ fn uuid_err_id(e: UuidError): u32 {
 }
 
 /// Equality check for `UuidError`.
-pub fn UuidError.eq(self: &Self, other: &Self): bool {
+pub fn UuidError.eq(other: &Self): bool {
     return uuid_err_id(*self) == uuid_err_id(*other);
 }
 
 /// Human-readable description of a `UuidError`.
-pub fn UuidError.description(self: &Self): StringView {
+pub fn UuidError.description(): StringView {
     return match *self {
         .empty => "empty UUID input",
         .invalid_format => "invalid UUID format",
@@ -72,7 +72,7 @@ pub fn UuidError.description(self: &Self): StringView {
 }
 
 /// RFC 9562 §4.1 UUID variant field (top bits of byte 8).
-pub enum Variant impl ops::Eq, fmt::Describe, Copy {
+pub enum Variant: ops::Eq, fmt::Describe, Copy {
     /// Reserved for NCS backward compatibility (`0xx`).
     ncs,
     /// Standard RFC 9562 / RFC 4122 layout (`10x`).
@@ -93,12 +93,12 @@ fn variant_id(v: Variant): u32 {
 }
 
 /// Equality check for `Variant`.
-pub fn Variant.eq(self: &Self, other: &Self): bool {
+pub fn Variant.eq(other: &Self): bool {
     return variant_id(*self) == variant_id(*other);
 }
 
 /// Human-readable description of a `Variant`.
-pub fn Variant.description(self: &Self): StringView {
+pub fn Variant.description(): StringView {
     return match *self {
         .ncs => "NCS",
         .rfc => "RFC 9562",
@@ -108,7 +108,7 @@ pub fn Variant.description(self: &Self): StringView {
 }
 
 /// RFC 9562 §4.2 UUID version field (high nibble of byte 6).
-pub enum Version impl ops::Eq, fmt::Describe, Copy {
+pub enum Version: ops::Eq, fmt::Describe, Copy {
     /// Nil UUID (all zeros).
     nil,
     /// Version 1: Gregorian time-based.
@@ -150,12 +150,12 @@ fn version_id(v: Version): u16 {
 }
 
 /// Equality check for `Version`.
-pub fn Version.eq(self: &Self, other: &Self): bool {
+pub fn Version.eq(other: &Self): bool {
     return version_id(*self) == version_id(*other);
 }
 
 /// Human-readable description of a `Version`.
-pub fn Version.description(self: &Self): StringView {
+pub fn Version.description(): StringView {
     return match *self {
         .nil => "Nil",
         .v1 => "v1",
@@ -172,25 +172,25 @@ pub fn Version.description(self: &Self): StringView {
 }
 
 /// A 128-bit UUID in RFC 9562 big-endian byte order.
-pub struct Uuid impl ops::Eq, ops::Order, Hash, Parse, Copy, Plain {
+pub struct Uuid: ops::Eq, ops::Order, Hash, Parse, Copy, Plain {
     /// The 16 bytes, most significant first (as the hyphenated text reads).
     pub bytes: u8[16];
 }
 
-type Uuid.Error = UuidError;
+type Uuid::Error = UuidError;
 
 /// The nil UUID (`00000000-0000-0000-0000-000000000000`).
-pub fn Uuid.nil(): Uuid {
+pub fn Uuid::nil(): Uuid {
     return Uuid { bytes: [0; 16] };
 }
 
 /// The max UUID (`ffffffff-ffff-ffff-ffff-ffffffffffff`).
-pub fn Uuid.max(): Uuid {
+pub fn Uuid::max(): Uuid {
     return Uuid { bytes: [0xFF; 16] };
 }
 
 /// Constructs a `Uuid` from 16 raw bytes in big-endian RFC 9562 order.
-pub fn Uuid.from_bytes(bytes: u8[16]): Uuid {
+pub fn Uuid::from_bytes(bytes: u8[16]): Uuid {
     return Uuid { bytes: bytes };
 }
 
@@ -198,9 +198,9 @@ pub fn Uuid.from_bytes(bytes: u8[16]): Uuid {
 /// @fails invalid_format if `bytes.len() != 16`.
 /// @fails empty,invalid_hex,rng_failed,timestamp_out_of_range These cases belong to other operations
 /// on the shared error type.
-pub fn Uuid.from_slice(bytes: Slice<u8>): Uuid fails UuidError {
+pub fn Uuid::from_slice(bytes: Slice<u8>): Uuid fails UuidError {
     if (bytes.len() != 16) {
-        return err(UuidError.invalid_format);
+        return err(UuidError::invalid_format);
     }
     var out: u8[16] = [0; 16];
     for (var i: usize = 0; i < 16; i += 1) {
@@ -210,17 +210,17 @@ pub fn Uuid.from_slice(bytes: Slice<u8>): Uuid fails UuidError {
 }
 
 /// Borrows the 16 raw bytes of this `Uuid`.
-pub fn Uuid.as_bytes(self: &Self): Slice<u8> {
+pub fn Uuid.as_bytes(): Slice<u8> {
     return (&self.bytes)[0..16];
 }
 
 /// Returns a copy of the 16 raw bytes of this `Uuid`.
-pub fn Uuid.to_bytes(self: &Self): u8[16] {
+pub fn Uuid.to_bytes(): u8[16] {
     return self.bytes;
 }
 
 /// Constructs a `Uuid` from a big-endian 128-bit unsigned integer.
-pub fn Uuid.from_u128(v: u128): Uuid {
+pub fn Uuid::from_u128(v: u128): Uuid {
     var out: u8[16] = [0; 16];
     for (var i: usize = 0; i < 16; i += 1) {
         let shift = ((15 - i) * 8) as u128;
@@ -230,7 +230,7 @@ pub fn Uuid.from_u128(v: u128): Uuid {
 }
 
 /// Returns this `Uuid` as a big-endian 128-bit unsigned integer.
-pub fn Uuid.to_u128(self: &Self): u128 {
+pub fn Uuid.to_u128(): u128 {
     var v: u128 = 0;
     for (var i: usize = 0; i < 16; i += 1) {
         v = (v << 8) | (self.bytes[i] as u128);
@@ -239,7 +239,7 @@ pub fn Uuid.to_u128(self: &Self): u128 {
 }
 
 /// Constructs a `Uuid` from RFC 9562 big-endian fields `(time_low, time_mid, time_hi_and_version, node)`.
-pub fn Uuid.from_fields(d1: u32, d2: u16, d3: u16, d4: u8[8]): Uuid {
+pub fn Uuid::from_fields(d1: u32, d2: u16, d3: u16, d4: u8[8]): Uuid {
     var out: u8[16] = [
         ((d1 >> 24) & 0xFF) as u8,
         ((d1 >> 16) & 0xFF) as u8,
@@ -262,7 +262,7 @@ pub fn Uuid.from_fields(d1: u32, d2: u16, d3: u16, d4: u8[8]): Uuid {
 }
 
 /// Extracts the RFC 9562 big-endian fields `(d1, d2, d3, d4)`.
-pub fn Uuid.to_fields(self: &Self): (u32, u16, u16, u8[8]) {
+pub fn Uuid.to_fields(): (u32, u16, u16, u8[8]) {
     let d1 = ((self.bytes[0] as u32) << 24) | ((self.bytes[1] as u32) << 16) | ((self.bytes[2] as u32) << 8) | (self.bytes[3] as u32);
     let d2 = ((self.bytes[4] as u16) << 8) | (self.bytes[5] as u16);
     let d3 = ((self.bytes[6] as u16) << 8) | (self.bytes[7] as u16);
@@ -280,7 +280,7 @@ pub fn Uuid.to_fields(self: &Self): (u32, u16, u16, u8[8]) {
 }
 
 /// Returns `true` if all 16 bytes are zero.
-pub fn Uuid.is_nil(self: &Self): bool {
+pub fn Uuid.is_nil(): bool {
     for (var i: usize = 0; i < 16; i += 1) {
         if (self.bytes[i] != 0) {
             return false;
@@ -290,7 +290,7 @@ pub fn Uuid.is_nil(self: &Self): bool {
 }
 
 /// Returns `true` if all 16 bytes are `0xFF`.
-pub fn Uuid.is_max(self: &Self): bool {
+pub fn Uuid.is_max(): bool {
     for (var i: usize = 0; i < 16; i += 1) {
         if (self.bytes[i] != 0xFF) {
             return false;
@@ -300,47 +300,47 @@ pub fn Uuid.is_max(self: &Self): bool {
 }
 
 /// Returns the RFC 9562 variant of this `Uuid`.
-pub fn Uuid.variant(self: &Self): Variant {
+pub fn Uuid.variant(): Variant {
     let b = self.bytes[8];
     if ((b & 0x80) == 0) {
-        return Variant.ncs;
+        return Variant::ncs;
     }
     if ((b & 0xC0) == 0x80) {
-        return Variant.rfc;
+        return Variant::rfc;
     }
     if ((b & 0xE0) == 0xC0) {
-        return Variant.microsoft;
+        return Variant::microsoft;
     }
-    return Variant.future;
+    return Variant::future;
 }
 
 /// Returns the raw 4-bit version nibble from byte 6.
-pub fn Uuid.version_num(self: &Self): u8 {
+pub fn Uuid.version_num(): u8 {
     return (self.bytes[6] >> 4) & 0x0F;
 }
 
 /// Returns the semantic RFC 9562 `Version` of this `Uuid`.
-pub fn Uuid.version(self: &Self): Version {
+pub fn Uuid.version(): Version {
     if (self.is_nil()) {
-        return Version.nil;
+        return Version::nil;
     }
     if (self.is_max()) {
-        return Version.max;
+        return Version::max;
     }
     let raw = self.version_num();
     if (self.variant() != .rfc) {
-        return Version.other { raw: raw };
+        return Version::other { raw: raw };
     }
     return match raw {
-        1 => Version.v1,
-        2 => Version.v2,
-        3 => Version.v3,
-        4 => Version.v4,
-        5 => Version.v5,
-        6 => Version.v6,
-        7 => Version.v7,
-        8 => Version.v8,
-        _ => Version.other { raw: raw },
+        1 => Version::v1,
+        2 => Version::v2,
+        3 => Version::v3,
+        4 => Version::v4,
+        5 => Version::v5,
+        6 => Version::v6,
+        7 => Version::v7,
+        8 => Version::v8,
+        _ => Version::other { raw: raw },
     };
 }
 
@@ -351,9 +351,9 @@ pub fn Uuid.version(self: &Self): Version {
 /// @fails invalid_hex if any digit is not hexadecimal.
 /// @fails rng_failed,timestamp_out_of_range These cases belong to other operations on the shared
 /// error type.
-pub fn Uuid.parse(text: StringView): Uuid fails UuidError {
+pub fn Uuid::parse(text: StringView): Uuid fails UuidError {
     if (text.byte_len() == 0) {
-        return err(UuidError.empty);
+        return err(UuidError::empty);
     }
     var b = text.bytes();
     var require_hyphenated = false;
@@ -365,24 +365,24 @@ pub fn Uuid.parse(text: StringView): Uuid fails UuidError {
                 ch = ch + 32;
             }
             if (ch != prefix[p]) {
-                return err(UuidError.invalid_format);
+                return err(UuidError::invalid_format);
             }
         }
         b = b[9..45];
         require_hyphenated = true;
     } else if (b.len() == 38) {
         if (b[0] != b'{' || b[37] != b'}') {
-            return err(UuidError.invalid_format);
+            return err(UuidError::invalid_format);
         }
         b = b[1..37];
         require_hyphenated = true;
     }
     let hyphenated = b.len() == 36;
     if (require_hyphenated && !hyphenated) {
-        return err(UuidError.invalid_format);
+        return err(UuidError::invalid_format);
     }
     if (!hyphenated && b.len() != 32) {
-        return err(UuidError.invalid_format);
+        return err(UuidError::invalid_format);
     }
     var out: u8[16] = [0; 16];
     var n: usize = 0;
@@ -390,7 +390,7 @@ pub fn Uuid.parse(text: StringView): Uuid fails UuidError {
     while (i < b.len()) {
         if (hyphenated && (i == 8 || i == 13 || i == 18 || i == 23)) {
             if (b[i] != b'-') {
-                return err(UuidError.invalid_format);
+                return err(UuidError::invalid_format);
             }
             i += 1;
             continue;
@@ -398,7 +398,7 @@ pub fn Uuid.parse(text: StringView): Uuid fails UuidError {
         let hi = b[i].hex_value();
         let lo = b[i + 1].hex_value();
         if (hi == null || lo == null) {
-            return err(UuidError.invalid_hex);
+            return err(UuidError::invalid_hex);
         }
         var h: u8 = 0;
         var l: u8 = 0;
@@ -421,8 +421,8 @@ pub fn Uuid.parse(text: StringView): Uuid fails UuidError {
 /// @fails invalid_hex if any digit is not hexadecimal.
 /// @fails rng_failed,timestamp_out_of_range These cases belong to other operations on the shared
 /// error type.
-pub fn Uuid.parse_str(text: StringView): Uuid fails UuidError {
-    return Uuid.parse(text);
+pub fn Uuid::parse_str(text: StringView): Uuid fails UuidError {
+    return Uuid::parse(text);
 }
 
 fn stamp_v4(buf: &mut u8[16]) {
@@ -434,12 +434,12 @@ fn stamp_v4(buf: &mut u8[16]) {
 /// @fails rng_failed if the OS random source fails.
 /// @fails empty,invalid_format,invalid_hex,timestamp_out_of_range These cases belong to other
 /// operations on the shared error type.
-pub fn Uuid.v4(): Uuid fails UuidError {
+pub fn Uuid::v4(): Uuid fails UuidError {
     var buf: u8[16] = [0; 16];
     match os_rng::try_fill(&mut buf[..]) {
         ok() => {},
         err(_) => {
-            return err(UuidError.rng_failed);
+            return err(UuidError::rng_failed);
         },
     }
     stamp_v4(&mut buf);
@@ -447,7 +447,7 @@ pub fn Uuid.v4(): Uuid fails UuidError {
 }
 
 /// Generates a version 4 UUID using the caller-supplied `Rng` (deterministic when seeded).
-pub fn Uuid.v4_with<ref R: Rng>(rng: &mut R): Uuid {
+pub fn Uuid::v4_with<ref R: Rng>(rng: &mut R): Uuid {
     let a = rng.next_u64();
     let b = rng.next_u64();
     var buf: u8[16] = [
@@ -476,15 +476,15 @@ fn system_time_ms(at: SystemTime): u64 fails UuidError {
     if let dur = at.duration_since_epoch() {
         let secs = dur.as_secs();
         if (secs > MAX_V7_MS / 1000) {
-            return err(UuidError.timestamp_out_of_range);
+            return err(UuidError::timestamp_out_of_range);
         }
         let ms = secs * 1000 + (dur.subsec_millis() as u64);
         if (ms > MAX_V7_MS) {
-            return err(UuidError.timestamp_out_of_range);
+            return err(UuidError::timestamp_out_of_range);
         }
         return ok(ms);
     }
-    return err(UuidError.timestamp_out_of_range);
+    return err(UuidError::timestamp_out_of_range);
 }
 
 fn encode_v7(ts_ms: u64, rand_a: u16, rand_b: Slice<u8>): Uuid {
@@ -511,13 +511,13 @@ fn encode_v7(ts_ms: u64, rand_a: u16, rand_b: Slice<u8>): Uuid {
 /// @fails timestamp_out_of_range if the current timestamp cannot be encoded in 48-bit Unix ms.
 /// @fails empty,invalid_format,invalid_hex These cases belong to other operations on the shared error
 /// type.
-pub fn Uuid.v7(): Uuid fails UuidError {
-    let now_ms = try system_time_ms(SystemTime.now());
+pub fn Uuid::v7(): Uuid fails UuidError {
+    let now_ms = try system_time_ms(SystemTime::now());
     var rand: u8[10] = [0; 10];
     match os_rng::try_fill(&mut rand[..]) {
         ok() => {},
         err(_) => {
-            return err(UuidError.rng_failed);
+            return err(UuidError::rng_failed);
         },
     }
     // 10 random bits in 12-bit `rand_a`: leaves >= 3072 monotonic increments per ms.
@@ -536,7 +536,7 @@ pub fn Uuid.v7(): Uuid fails UuidError {
                 next_seq = prev_seq + 1;
             } else {
                 if (prev_ts >= MAX_V7_MS) {
-                    return err(UuidError.timestamp_out_of_range);
+                    return err(UuidError::timestamp_out_of_range);
                 }
                 next_ts = prev_ts + 1;
                 next_seq = rand_seed_a;
@@ -564,7 +564,7 @@ pub fn Uuid.v7(): Uuid fails UuidError {
 /// @fails rng_failed The randomness source could not supply the requested bytes.
 /// @fails empty,invalid_format,invalid_hex These cases belong to other operations on the shared error
 /// type.
-pub fn Uuid.v7_at<ref R: Rng>(at: SystemTime, rng: &mut R): Uuid fails UuidError {
+pub fn Uuid::v7_at<ref R: Rng>(at: SystemTime, rng: &mut R): Uuid fails UuidError {
     let ts_ms = try system_time_ms(at);
     let r0 = rng.next_u64();
     let r1 = rng.next_u64();
@@ -601,70 +601,70 @@ fn format_hex_into(
 }
 
 /// Formats lowercase hyphenated `8-4-4-4-12` into `out` without allocating.
-pub fn Uuid.format_hyphenated_buf(self: &Self, out: &mut u8[36]) {
+pub fn Uuid.format_hyphenated_buf(out: &mut u8[36]) {
     format_hex_into(&self.bytes, (&mut *out)[0..36], true, HEX_LOWER.bytes());
 }
 
 /// Formats lowercase 32-hex without hyphens into `out` without allocating.
-pub fn Uuid.format_simple_buf(self: &Self, out: &mut u8[32]) {
+pub fn Uuid.format_simple_buf(out: &mut u8[32]) {
     format_hex_into(&self.bytes, (&mut *out)[0..32], false, HEX_LOWER.bytes());
 }
 
 /// Appends the lowercase hyphenated `8-4-4-4-12` text to `out`.
-pub fn Uuid.format_to(self: &Self, out: &mut String) {
+pub fn Uuid.format_to(out: &mut String) {
     var buf: u8[36] = [0; 36];
     self.format_hyphenated_buf(&mut buf);
     /// SAFETY(pun): `format_hyphenated_buf` writes exclusively ASCII hex digits and hyphens into `buf[0..36]`.
     unsafe {
-        out.push_str(StringView.from_utf8_unchecked((&buf)[0..36]));
+        out.push_str(StringView::from_utf8_unchecked((&buf)[0..36]));
     }
 }
 
 /// Writes the lowercase hyphenated `8-4-4-4-12` text to `out`.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn Uuid.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
+pub fn Uuid.write_to<ref W: Write>(out: &mut W): void fails IoError {
     var buf: u8[36] = [0; 36];
     self.format_hyphenated_buf(&mut buf);
     return write_all(out, (&buf)[0..36]);
 }
 
 /// Lowercase hyphenated text (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`).
-pub fn Uuid.to_string(self: &Self): String {
+pub fn Uuid.to_string(): String {
     return self.to_hyphenated();
 }
 
 /// Lowercase hyphenated text (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`).
-pub fn Uuid.to_hyphenated(self: &Self): String {
+pub fn Uuid.to_hyphenated(): String {
     var buf: u8[36] = [0; 36];
     self.format_hyphenated_buf(&mut buf);
-    return String.from_utf8_lossy((&buf)[0..36]);
+    return String::from_utf8_lossy((&buf)[0..36]);
 }
 
 /// Uppercase hyphenated text (`XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`).
-pub fn Uuid.to_hyphenated_upper(self: &Self): String {
+pub fn Uuid.to_hyphenated_upper(): String {
     var buf: u8[36] = [0; 36];
     format_hex_into(&self.bytes, (&mut buf)[0..36], true, HEX_UPPER.bytes());
-    return String.from_utf8_lossy((&buf)[0..36]);
+    return String::from_utf8_lossy((&buf)[0..36]);
 }
 
 /// Lowercase 32-character hexadecimal text without hyphens.
-pub fn Uuid.to_simple(self: &Self): String {
+pub fn Uuid.to_simple(): String {
     var buf: u8[32] = [0; 32];
     self.format_simple_buf(&mut buf);
-    return String.from_utf8_lossy((&buf)[0..32]);
+    return String::from_utf8_lossy((&buf)[0..32]);
 }
 
 /// URN text (`urn:uuid:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`).
-pub fn Uuid.to_urn(self: &Self): String {
-    var out = String.with_capacity(45);
+pub fn Uuid.to_urn(): String {
+    var out = String::with_capacity(45);
     out.push_str("urn:uuid:");
     self.format_to(&mut out);
     return out;
 }
 
 /// Braced text (`{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`).
-pub fn Uuid.to_braced(self: &Self): String {
-    var out = String.with_capacity(38);
+pub fn Uuid.to_braced(): String {
+    var out = String::with_capacity(38);
     out.push('{');
     self.format_to(&mut out);
     out.push('}');
@@ -672,7 +672,7 @@ pub fn Uuid.to_braced(self: &Self): String {
 }
 
 /// Byte-wise equality.
-pub fn Uuid.eq(self: &Self, other: &Self): bool {
+pub fn Uuid.eq(other: &Self): bool {
     for (var i: usize = 0; i < 16; i += 1) {
         if (self.bytes[i] != other.bytes[i]) {
             return false;
@@ -682,19 +682,19 @@ pub fn Uuid.eq(self: &Self, other: &Self): bool {
 }
 
 /// Unsigned big-endian lexicographical ordering across the 16 bytes (orders `v7` chronologically).
-pub fn Uuid.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn Uuid.compare(other: &Self): ops::Ordering {
     for (var i: usize = 0; i < 16; i += 1) {
         if (self.bytes[i] < other.bytes[i]) {
-            return ops::Ordering.less;
+            return ops::Ordering::less;
         }
         if (self.bytes[i] > other.bytes[i]) {
-            return ops::Ordering.greater;
+            return ops::Ordering::greater;
         }
     }
-    return ops::Ordering.equal;
+    return ops::Ordering::equal;
 }
 
 /// Feeds the 16 UUID bytes into `state`.
-pub fn Uuid.hash(self: &Self, state: &mut SipHash13) {
+pub fn Uuid.hash(state: &mut SipHash13) {
     state.write((&self.bytes)[0..16]);
 }

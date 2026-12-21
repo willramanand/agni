@@ -4,7 +4,7 @@
 module std::sys::vendor::llhttp;
 
 /// Binding of the C type `llhttp__internal_s`.
-pub c struct llhttp__internal_s impl Copy {
+pub c struct llhttp__internal_s: Copy {
     /// C field `_index`.
     pub _index: i32;
     /// C field `_span_pos0`.
@@ -167,7 +167,7 @@ pub type llhttp_method_t = llhttp_method;
 pub type llhttp_t = llhttp__internal_t;
 
 /// Binding of the C type `llhttp_settings_s`.
-pub c struct llhttp_settings_s impl Copy {
+pub c struct llhttp_settings_s: Copy {
     /// C field `on_message_begin`.
     pub on_message_begin: (extern C fn(llhttp__internal_s*?): c_int)?;
     /// C field `on_protocol`.

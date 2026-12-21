@@ -48,11 +48,11 @@ fn kind_tag(k: &WatchKind): u8 {
 }
 
 /// Creates a `Debouncer` that holds non-overflow events for `window` before emitting.
-pub fn Debouncer.new(window: Duration): Self {
-    return Debouncer { window: window, entries: ArrayList<PendingEvent>.new() };
+pub fn Debouncer::new(window: Duration): Self {
+    return Debouncer { window: window, entries: ArrayList<PendingEvent>::new() };
 }
 
-fn Debouncer.find_path(self: &Self, p: &Path): usize? {
+fn Debouncer.find_path(p: &Path): usize? {
     for (i in 0..self.entries.len()) {
         if (
             kind_tag(&self.entries[i].kind) != 5 && self.entries[i].path == *p
@@ -64,7 +64,7 @@ fn Debouncer.find_path(self: &Self, p: &Path): usize? {
 }
 
 /// Pushes a raw `WatchEvent` recorded at timestamp `now` and folds coalesced transitions.
-pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant) {
+pub mut fn Debouncer.push(event: WatchEvent, now: Instant) {
     var path = move event.path;
     var kind = move event.kind;
     let ktag = kind_tag(&kind);
@@ -74,7 +74,7 @@ pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant) {
     }
 
     if (ktag == 4) {
-        var orig_from = Path.from("");
+        var orig_from = Path::from("");
         match move kind {
             .renamed { from } => {
                 orig_from = move from;
@@ -103,7 +103,7 @@ pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant) {
                 return;
             }
             if (ftag == 4) {
-                var chain_from = Path.from("");
+                var chain_from = Path::from("");
                 match move from_entry.kind {
                     .renamed { from } => {
                         chain_from = move from;
@@ -177,7 +177,7 @@ pub fn Debouncer.push(self: &mut Self, event: WatchEvent, now: Instant) {
 }
 
 /// Pops the earliest event whose dwell time `now - at >= window` (always `now >= at` monotonic).
-pub fn Debouncer.ready(self: &mut Self, now: Instant): WatchEvent? {
+pub mut fn Debouncer.ready(now: Instant): WatchEvent? {
     for (var i: usize = 0; i < self.entries.len(); i += 1) {
         if (
             kind_tag(&self.entries[i].kind) == 5 ||

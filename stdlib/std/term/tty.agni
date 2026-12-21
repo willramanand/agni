@@ -15,7 +15,7 @@ import std::term::sys_win32 as sys;
 import std::term::sys_posix as sys;
 
 /// Standard I/O stream selector for terminal queries and mode control.
-pub enum Stream impl Eq, fmt::Describe, Copy {
+pub enum Stream: Eq, fmt::Describe, Copy {
     /// Standard input stream.
     stdin,
     /// Standard output stream.
@@ -33,12 +33,12 @@ fn stream_id(s: &Stream): u32 {
 }
 
 /// Returns `true` when two `Stream` values select the same standard stream.
-pub fn Stream.Eq.eq(self: &Self, other: &Self): bool {
+pub fn Stream::Eq.eq(other: &Self): bool {
     return stream_id(self) == stream_id(other);
 }
 
 /// Human-readable name of the standard stream.
-pub fn Stream.description(self: &Self): StringView {
+pub fn Stream.description(): StringView {
     return match *self {
         .stdin => "stdin",
         .stdout => "stdout",
@@ -47,7 +47,7 @@ pub fn Stream.description(self: &Self): StringView {
 }
 
 /// Terminal viewport dimensions in character cells.
-pub struct TermSize impl Eq, Copy, Plain {
+pub struct TermSize: Eq, Copy, Plain {
     /// Width in columns.
     pub cols: u16;
     /// Height in rows.
@@ -55,7 +55,7 @@ pub struct TermSize impl Eq, Copy, Plain {
 }
 
 /// Returns `true` when both `TermSize` values have identical dimensions.
-pub fn TermSize.Eq.eq(self: &Self, other: &Self): bool {
+pub fn TermSize::Eq.eq(other: &Self): bool {
     return self.cols == other.cols && self.rows == other.rows;
 }
 
@@ -246,7 +246,7 @@ pub struct RawModeGuard {
 
 /// Puts standard input into raw mode and returns a `RawModeGuard` that restores it on drop.
 /// @fails IoError when standard input is not a terminal or the OS rejects raw mode.
-pub fn RawModeGuard.enter(): Self fails IoError {
+pub fn RawModeGuard::enter(): Self fails IoError {
     @target::os("windows") {
         let state = try sys::enter_raw_handle(sys::std_handle(0));
         return ok(RawModeGuard { active: true, state: state });
@@ -260,7 +260,7 @@ pub fn RawModeGuard.enter(): Self fails IoError {
 /// Puts POSIX terminal descriptor `fd` into raw mode and returns a `RawModeGuard`.
 /// @fails IoError when `fd` is not a terminal or `tcgetattr`/`tcsetattr` fails.
 @target::family("posix")
-pub fn RawModeGuard.enter_fd(fd: i32): Self fails IoError {
+pub fn RawModeGuard::enter_fd(fd: i32): Self fails IoError {
     let state = try sys::enter_raw_fd(fd);
     return ok(RawModeGuard { active: true, state: state });
 }
@@ -268,19 +268,19 @@ pub fn RawModeGuard.enter_fd(fd: i32): Self fails IoError {
 /// Puts Win32 console `handle` into raw mode and returns a `RawModeGuard`.
 /// @fails IoError when `handle` is not a console or `GetConsoleMode`/`SetConsoleMode` fails.
 @target::os("windows")
-pub fn RawModeGuard.enter_handle(handle: usize): Self fails IoError {
+pub fn RawModeGuard::enter_handle(handle: usize): Self fails IoError {
     let state = try sys::enter_raw_handle(handle);
     return ok(RawModeGuard { active: true, state: state });
 }
 
 /// Returns `true` if this guard still owns an active raw-mode session.
-pub fn RawModeGuard.is_active(self: &Self): bool {
+pub fn RawModeGuard.is_active(): bool {
     return self.active;
 }
 
 /// Explicitly restores the original terminal mode and surfaces any OS error.
 /// @fails IoError when restoring the saved console or `termios` mode fails.
-pub fn RawModeGuard.restore(self: Self) fails IoError {
+pub move fn RawModeGuard.restore() fails IoError {
     var guard = move self;
     if (!guard.active) {
         return ok();
@@ -303,5 +303,5 @@ drop fn RawModeGuard(self: &mut RawModeGuard) {
 /// Convenience alias for `RawModeGuard.enter()`.
 /// @fails IoError when standard input is not a terminal or the OS rejects raw mode.
 pub fn enable_raw_mode(): RawModeGuard fails IoError {
-    return RawModeGuard.enter();
+    return RawModeGuard::enter();
 }

@@ -20,7 +20,7 @@ pub fn load_reader<ref R: io_stream::Read>(
     r: &mut R,
     options: &Options
 ): Document fails Error {
-    return load_reader_in(r, options, AllocRef.heap());
+    return load_reader_in(r, options, AllocRef::heap());
 }
 
 /// Reads from any `io::Read` stream using `allocator` and parses it as JSON under `options`.
@@ -33,7 +33,7 @@ pub fn load_reader_in<ref R: io_stream::Read>(
     allocator: AllocRef
 ): Document fails Error {
     try err_mod::validate_options(options);
-    var bytes = ArrayList<u8>.using(move allocator);
+    var bytes = ArrayList<u8>::using(move allocator);
     var chunk: u8[8192] = [0; 8192];
     while (true) {
         let limit = options.limits.max_input_bytes;
@@ -50,7 +50,7 @@ pub fn load_reader_in<ref R: io_stream::Read>(
                         continue;
                     },
                     _ => {
-                        return err(Error.from_io(e));
+                        return err(Error::from_io(e));
                     },
                 }
             },
@@ -61,20 +61,20 @@ pub fn load_reader_in<ref R: io_stream::Read>(
         match bytes.try_extend_from_slice(chunk[0..n]) {
             ok() => {},
             err(_) => { // fallback: error translated to domain error type
-                return err(Error.from_kind(.out_of_memory));
+                return err(Error::from_kind(.out_of_memory));
             },
         }
         if (bytes.len() > limit) {
             return err(err_mod::fail_at(bytes.as_slice(), .input_too_large, limit));
         }
     }
-    return Document.from_bytes(move bytes, options);
+    return Document::from_bytes(move bytes, options);
 }
 
 /// Opens and reads `path` using the global heap allocator and parses it as JSON under `options`.
 /// @fails Reports a file read failure, malformed JSON or a configured input limit.
 pub fn load_file<ref P: PathLike>(path: P, options: &Options): Document fails Error {
-    return load_file_in(move path, options, AllocRef.heap());
+    return load_file_in(move path, options, AllocRef::heap());
 }
 
 /// Opens and reads `path` using `allocator` and parses it as JSON under `options`.
@@ -85,10 +85,10 @@ pub fn load_file_in<ref P: PathLike>(
     allocator: AllocRef
 ): Document fails Error {
     try err_mod::validate_options(options);
-    var file = match fs::File.open(move path) {
+    var file = match fs::File::open(move path) {
         ok(f) => move f,
         err(e) => {
-            return err(Error.from_io(e));
+            return err(Error::from_io(e));
         },
     };
     return load_reader_in(&mut file, options, move allocator);

@@ -63,17 +63,17 @@ fn unquote_param_value(raw: Slice<u8>, kind: ParameterKind): String fails HttpEr
     if (raw.len() >= 2 && raw[0] == 34) {
         if (raw[raw.len() - 1] != 34) {
             return err(
-                HttpError.with_detail(.invalid_request, "unterminated quoted parameter")
+                HttpError::with_detail(.invalid_request, "unterminated quoted parameter")
             );
         }
-        var out = ArrayList<u8>.new();
+        var out = ArrayList<u8>::new();
         var i: usize = 1;
         let last = raw.len() - 1;
         while (i < last) {
             let b = raw[i];
             if (b == 0 || b == 10 || b == 13 || (b < 32 && b != 9) || b == 127) {
                 return err(
-                    HttpError.with_detail(.invalid_request, "control byte in parameter value")
+                    HttpError::with_detail(.invalid_request, "control byte in parameter value")
                 );
             }
             if (b == 92) {
@@ -84,7 +84,7 @@ fn unquote_param_value(raw: Slice<u8>, kind: ParameterKind): String fails HttpEr
                         continue;
                     }
                     return err(
-                        HttpError.with_detail(
+                        HttpError::with_detail(
                             .invalid_request,
                             "dangling escape in quoted string"
                         )
@@ -93,7 +93,7 @@ fn unquote_param_value(raw: Slice<u8>, kind: ParameterKind): String fails HttpEr
                 let esc = raw[i + 1];
                 if (esc == 0 || esc == 10 || esc == 13 || (esc < 32 && esc != 9) || esc == 127) {
                     return err(
-                        HttpError.with_detail(.invalid_request, "control byte in quoted escape")
+                        HttpError::with_detail(.invalid_request, "control byte in quoted escape")
                     );
                 }
                 if (disposition && esc != 34) {
@@ -105,7 +105,7 @@ fn unquote_param_value(raw: Slice<u8>, kind: ParameterKind): String fails HttpEr
                 }
             } else if (b == 34) {
                 return err(
-                    HttpError.with_detail(
+                    HttpError::with_detail(
                         .invalid_request,
                         "unescaped quote in quoted parameter"
                     )
@@ -115,29 +115,29 @@ fn unquote_param_value(raw: Slice<u8>, kind: ParameterKind): String fails HttpEr
                 i += 1;
             }
         }
-        match String.from_utf8(move out) {
+        match String::from_utf8(move out) {
             ok(s) => {
                 return ok(s);
             },
             err(_) => {
                 return err(
-                    HttpError.with_detail(.invalid_request, "non-UTF-8 parameter value")
+                    HttpError::with_detail(.invalid_request, "non-UTF-8 parameter value")
                 );
             },
         }
     }
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     var i: usize = 0;
     while (i < raw.len()) {
         let b = raw[i];
         if (b == 0 || b == 10 || b == 13 || b < 32 || b == 127 || b == 34 || b == 59) {
             return err(
-                HttpError.with_detail(.invalid_request, "invalid byte in parameter value")
+                HttpError::with_detail(.invalid_request, "invalid byte in parameter value")
             );
         }
         if (!disposition && is_ows(b)) {
             return err(
-                HttpError.with_detail(
+                HttpError::with_detail(
                     .invalid_request,
                     "unexpected whitespace in unquoted parameter"
                 )
@@ -146,13 +146,13 @@ fn unquote_param_value(raw: Slice<u8>, kind: ParameterKind): String fails HttpEr
         out.push(b);
         i += 1;
     }
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return ok(s);
         },
         err(_) => {
             return err(
-                HttpError.with_detail(.invalid_request, "non-UTF-8 parameter value")
+                HttpError::with_detail(.invalid_request, "non-UTF-8 parameter value")
             );
         },
     }
@@ -189,7 +189,7 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
         let ch = b[i];
         if (ch == 0 || ch == 10 || ch == 13 || (ch < 32 && ch != 9) || ch == 127) {
             return err(
-                HttpError.with_detail(.invalid_header, "control byte in Content-Type header")
+                HttpError::with_detail(.invalid_header, "control byte in Content-Type header")
             );
         }
         i += 1;
@@ -199,10 +199,10 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
     let (mt_s, mt_e) = trim_ows_bounds(b, 0, first_semi);
     /// SAFETY(pun): `b` is a `StringView` UTF-8 slice and `trim_ows_bounds`/`find_param_sep` split on ASCII `;`/OWS.
     unsafe {
-        let media_type = StringView.from_utf8_unchecked(b[mt_s..mt_e]);
+        let media_type = StringView::from_utf8_unchecked(b[mt_s..mt_e]);
         if (!media_type.eq_ignore_ascii_case("multipart/form-data")) {
             return err(
-                HttpError.with_detail(
+                HttpError::with_detail(
                     .unsupported_media_type,
                     "expected Content-Type: multipart/form-data"
                 )
@@ -231,11 +231,11 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
                 let (vs, ve) = trim_ows_bounds(b, eq + 1, pe);
                 /// SAFETY(pun): `b` is a `StringView` UTF-8 slice and `b[ns..ne]` splits on ASCII `;`/`=`/OWS.
                 unsafe {
-                    let pname = StringView.from_utf8_unchecked(b[ns..ne]);
+                    let pname = StringView::from_utf8_unchecked(b[ns..ne]);
                     if (pname.eq_ignore_ascii_case("boundary")) {
                         if (boundary_out != null) {
                             return err(
-                                HttpError.with_detail(
+                                HttpError::with_detail(
                                     .invalid_request,
                                     "duplicate multipart boundary parameter"
                                 )
@@ -244,7 +244,7 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
                         let val_s = try unquote_param_value(b[vs..ve], .boundary);
                         if (!is_valid_boundary_bytes(val_s.view().bytes())) {
                             return err(
-                                HttpError.with_detail(
+                                HttpError::with_detail(
                                     .invalid_request,
                                     "invalid multipart boundary parameter"
                                 )
@@ -255,7 +255,7 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
                 }
             } else {
                 return err(
-                    HttpError.with_detail(
+                    HttpError::with_detail(
                         .invalid_request,
                         "malformed parameter in multipart Content-Type"
                     )
@@ -269,7 +269,7 @@ pub fn parse_multipart_boundary(content_type: StringView): String fails HttpErro
         return ok(b_str);
     }
     return err(
-        HttpError.with_detail(.invalid_request, "missing multipart boundary parameter")
+        HttpError::with_detail(.invalid_request, "missing multipart boundary parameter")
     );
 }
 
@@ -326,7 +326,7 @@ pub fn sanitize_filename(raw: StringView): String {
         i += 1;
     }
 
-    var filtered = ArrayList<u8>.new();
+    var filtered = ArrayList<u8>::new();
     filtered.reserve(b.len() - base_start);
     i = base_start;
     while (i < b.len()) {
@@ -339,7 +339,7 @@ pub fn sanitize_filename(raw: StringView): String {
 
     // Strip any ".." sequences repeatedly so traversal patterns cannot survive.
     while (true) {
-        var next = ArrayList<u8>.new();
+        var next = ArrayList<u8>::new();
         next.reserve(filtered.len());
         var stripped = false;
         var k: usize = 0;
@@ -369,10 +369,10 @@ pub fn sanitize_filename(raw: StringView): String {
         end -= 1;
     }
     if (start >= end) {
-        return String.from("upload");
+        return String::from("upload");
     }
 
-    var clean_str = String.from_utf8_lossy(fb[start..end]);
+    var clean_str = String::from_utf8_lossy(fb[start..end]);
     let cb = clean_str.view().bytes();
     var stem_end = cb.len();
     i = 0;
@@ -384,7 +384,7 @@ pub fn sanitize_filename(raw: StringView): String {
         i += 1;
     }
     if (is_windows_reserved_stem(cb[0..stem_end])) {
-        var out = String.from("_");
+        var out = String::from("_");
         out.push_str(clean_str.view());
         return out;
     }
@@ -392,7 +392,7 @@ pub fn sanitize_filename(raw: StringView): String {
 }
 
 /// Resource limits protecting the streaming `multipart/form-data` parser.
-pub struct MultipartLimits impl Copy {
+pub struct MultipartLimits: Copy {
     /// Maximum number of parts accepted per multipart message (default 64).
     pub max_parts: usize;
     /// Maximum header bytes per part, including the last field's CRLF (default 16 KiB).
@@ -406,7 +406,7 @@ pub struct MultipartLimits impl Copy {
 }
 
 /// Default `MultipartLimits` (`64` parts, `16 KiB` part headers, `1 MiB` buffered field, `64 MiB` total).
-pub fn MultipartLimits.default(): Self {
+pub fn MultipartLimits::default(): Self {
     return MultipartLimits {
         max_parts: 64,
         max_part_header_bytes: 16384,
@@ -460,29 +460,29 @@ fn find_subslice(hay: Slice<u8>, needle: Slice<u8>, start: usize): usize? {
 
 fn io_to_http_error(e: IoError): HttpError {
     return match e.kind {
-        .cancelled => HttpError.of(.cancelled),
-        .timed_out => HttpError.with_detail(.timeout, "multipart read timed out"),
-        .message_too_long => HttpError.of(.body_too_large),
-        .invalid_data => HttpError.with_detail(
+        .cancelled => HttpError::of(.cancelled),
+        .timed_out => HttpError::with_detail(.timeout, "multipart read timed out"),
+        .message_too_long => HttpError::of(.body_too_large),
+        .invalid_data => HttpError::with_detail(
             .invalid_request,
             "invalid multipart request stream"
         ),
-        _ => HttpError.from_io(e),
+        _ => HttpError::from_io(e),
     };
 }
 
 fn http_to_io_error(he: &HttpError): IoError {
     let kind = match (*he).kind {
-        .timeout => IoErrorKind.timed_out,
-        .body_too_large => IoErrorKind.message_too_long,
-        .invalid_request => IoErrorKind.invalid_data,
-        .invalid_header => IoErrorKind.invalid_data,
-        .header_too_large => IoErrorKind.invalid_data,
-        .unsupported_media_type => IoErrorKind.invalid_data,
-        .protocol => IoErrorKind.invalid_data,
-        .invalid_uri => IoErrorKind.invalid_data,
-        .io => IoErrorKind.other,
-        .cancelled => IoErrorKind.cancelled,
+        .timeout => IoErrorKind::timed_out,
+        .body_too_large => IoErrorKind::message_too_long,
+        .invalid_request => IoErrorKind::invalid_data,
+        .invalid_header => IoErrorKind::invalid_data,
+        .header_too_large => IoErrorKind::invalid_data,
+        .unsupported_media_type => IoErrorKind::invalid_data,
+        .protocol => IoErrorKind::invalid_data,
+        .invalid_uri => IoErrorKind::invalid_data,
+        .io => IoErrorKind::other,
+        .cancelled => IoErrorKind::cancelled,
     };
     return IoError { kind: kind, code: 0 };
 }
@@ -494,12 +494,12 @@ struct RawIfaceParts {
 
 type DynIoRead = &mut io_stream::Read;
 
-struct RawReadAdapter impl io_stream::Read {
+struct RawReadAdapter: io_stream::Read {
     data: u8*;
     table: usize*;
 }
 
-fn RawReadAdapter.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+mut fn RawReadAdapter.read(buf: SliceMut<u8>): usize fails IoError {
     var got: usize = 0;
     var err_val: IoError? = null;
     /// SAFETY(pun): `self.data` and `self.table` preserve the live `DynIoRead` vtable/data pair tied to `MultipartReader`'s borrowed reader lifetime.
@@ -535,7 +535,7 @@ struct MultipartState {
     preamble_bytes: usize;
 }
 
-fn MultipartState.compact(self: &mut Self) {
+mut fn MultipartState.compact() {
     if (self.pos == 0) {
         return;
     }
@@ -551,7 +551,7 @@ fn MultipartState.compact(self: &mut Self) {
     self.pos = 0;
 }
 
-fn MultipartState.fill_more(self: &mut Self): usize fails HttpError {
+mut fn MultipartState.fill_more(): usize fails HttpError {
     if (self.eof) {
         return ok(0);
     }
@@ -581,7 +581,7 @@ fn MultipartState.fill_more(self: &mut Self): usize fails HttpError {
     }
 }
 
-fn MultipartState.match_boundary_suffix(self: &Self, after_boundary: usize): BoundaryMatch {
+fn MultipartState.match_boundary_suffix(after_boundary: usize): BoundaryMatch {
     let b = self.buf.as_slice();
     if (after_boundary < b.len() && b[after_boundary] == 45) {
         if (after_boundary + 1 < b.len()) {
@@ -615,15 +615,15 @@ fn MultipartState.match_boundary_suffix(self: &Self, after_boundary: usize): Bou
     return .not_a_boundary;
 }
 
-fn MultipartState.skip_preamble(
-    self: &mut Self,
+mut fn MultipartState.skip_preamble(
+    
     count: usize,
     limit: usize
 ) fails HttpError {
     if (count > limit - self.preamble_bytes) {
         self.phase = .failed;
         return err(
-            HttpError.with_detail(.invalid_request, "multipart preamble exceeds limit")
+            HttpError::with_detail(.invalid_request, "multipart preamble exceeds limit")
         );
     }
     self.preamble_bytes += count;
@@ -631,7 +631,7 @@ fn MultipartState.skip_preamble(
     return ok();
 }
 
-fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
+mut fn MultipartState.consume_preamble() fails HttpError {
     let d_len = self.dash_boundary.len();
     let cd_len = self.crlf_boundary.len();
     let largest = ~(0 as usize);
@@ -667,7 +667,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
                 .truncated => {
                     self.phase = .failed;
                     return err(
-                        HttpError.with_detail(.invalid_request, "truncated multipart boundary")
+                        HttpError::with_detail(.invalid_request, "truncated multipart boundary")
                     );
                 },
                 .not_a_boundary => {
@@ -702,7 +702,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
                 .truncated => {
                     self.phase = .failed;
                     return err(
-                        HttpError.with_detail(.invalid_request, "truncated multipart boundary")
+                        HttpError::with_detail(.invalid_request, "truncated multipart boundary")
                     );
                 },
                 .not_a_boundary => {
@@ -715,7 +715,7 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
         if (self.eof) {
             self.phase = .failed;
             return err(
-                HttpError.with_detail(.invalid_request, "missing initial multipart boundary")
+                HttpError::with_detail(.invalid_request, "missing initial multipart boundary")
             );
         }
         if (avail >= cd_len) {
@@ -727,8 +727,8 @@ fn MultipartState.consume_preamble(self: &mut Self) fails HttpError {
     return ok();
 }
 
-fn MultipartState.read_part_chunk(
-    self: &mut Self,
+mut fn MultipartState.read_part_chunk(
+    
     out: SliceMut<u8>
 ): usize fails HttpError {
     if (out.len() == 0 || self.phase != .part_body) {
@@ -751,7 +751,7 @@ fn MultipartState.read_part_chunk(
                 ) {
                     self.phase = .failed;
                     return err(
-                        HttpError.with_detail(
+                        HttpError::with_detail(
                             .body_too_large,
                             "multipart body exceeds max_total_bytes"
                         )
@@ -779,7 +779,7 @@ fn MultipartState.read_part_chunk(
                 .truncated => {
                     self.phase = .failed;
                     return err(
-                        HttpError.with_detail(.invalid_request, "truncated multipart boundary")
+                        HttpError::with_detail(.invalid_request, "truncated multipart boundary")
                     );
                 },
                 .need_more => {
@@ -790,7 +790,7 @@ fn MultipartState.read_part_chunk(
                     if (self.total_bytes + 1 > self.limits.max_total_bytes) {
                         self.phase = .failed;
                         return err(
-                            HttpError.with_detail(
+                            HttpError::with_detail(
                                 .body_too_large,
                                 "multipart body exceeds max_total_bytes"
                             )
@@ -807,7 +807,7 @@ fn MultipartState.read_part_chunk(
         if (self.eof) {
             self.phase = .failed;
             return err(
-                HttpError.with_detail(
+                HttpError::with_detail(
                     .invalid_request,
                     "unexpected EOF before multipart closing boundary"
                 )
@@ -824,7 +824,7 @@ fn MultipartState.read_part_chunk(
             ) {
                 self.phase = .failed;
                 return err(
-                    HttpError.with_detail(
+                    HttpError::with_detail(
                         .body_too_large,
                         "multipart body exceeds max_total_bytes"
                     )
@@ -848,10 +848,10 @@ fn parse_content_disposition(val: StringView): (String, String?) fails HttpError
     let (ds, de) = trim_ows_bounds(b, 0, first_semi);
     /// SAFETY(pun): `b` is a `StringView` UTF-8 slice and `b[ds..de]` splits on ASCII `;`/OWS.
     unsafe {
-        let disp = StringView.from_utf8_unchecked(b[ds..de]);
+        let disp = StringView::from_utf8_unchecked(b[ds..de]);
         if (!disp.eq_ignore_ascii_case("form-data")) {
             return err(
-                HttpError.with_detail(.invalid_request, "Content-Disposition must be form-data")
+                HttpError::with_detail(.invalid_request, "Content-Disposition must be form-data")
             );
         }
     }
@@ -878,7 +878,7 @@ fn parse_content_disposition(val: StringView): (String, String?) fails HttpError
                 let (vs, ve) = trim_ows_bounds(b, eq + 1, pe);
                 /// SAFETY(pun): `b` is a `StringView` UTF-8 slice and `b[ns..ne]` splits on ASCII `;`/`=`/OWS.
                 unsafe {
-                    let pname = StringView.from_utf8_unchecked(b[ns..ne]);
+                    let pname = StringView::from_utf8_unchecked(b[ns..ne]);
                     if (pname.eq_ignore_ascii_case("name")) {
                         part_name = try unquote_param_value(b[vs..ve], .disposition);
                     } else if (pname.eq_ignore_ascii_case("filename")) {
@@ -894,14 +894,14 @@ fn parse_content_disposition(val: StringView): (String, String?) fails HttpError
         return ok((move nm, move file_name));
     }
     return err(
-        HttpError.with_detail(
+        HttpError::with_detail(
             .invalid_request,
             "multipart part missing Content-Disposition name"
         )
     );
 }
 
-fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
+mut fn MultipartState.parse_part_headers(): Headers fails HttpError {
     var max_hdr = self.limits.max_part_header_bytes;
     if (max_hdr > MULTIPART_BUF_CAP - 4) {
         max_hdr = MULTIPART_BUF_CAP - 4;
@@ -914,7 +914,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
         if (avail >= 2 && self.buf[self.pos] == 13 && self.buf[self.pos + 1] == 10) {
             self.phase = .failed;
             return err(
-                HttpError.with_detail(.invalid_header, "multipart part missing headers")
+                HttpError::with_detail(.invalid_header, "multipart part missing headers")
             );
         }
         if let found = find_subslice(self.buf.as_slice(), &sep[..], self.pos) {
@@ -922,7 +922,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
             if (rel + 2 > max_hdr) {
                 self.phase = .failed;
                 return err(
-                    HttpError.with_detail(
+                    HttpError::with_detail(
                         .header_too_large,
                         "multipart part headers exceed max_part_header_bytes"
                     )
@@ -934,7 +934,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
         if (avail > max_hdr + 4) {
             self.phase = .failed;
             return err(
-                HttpError.with_detail(
+                HttpError::with_detail(
                     .header_too_large,
                     "multipart part headers exceed max_part_header_bytes"
                 )
@@ -943,7 +943,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
         if (self.eof) {
             self.phase = .failed;
             return err(
-                HttpError.with_detail(
+                HttpError::with_detail(
                     .invalid_request,
                     "unexpected EOF in multipart part headers"
                 )
@@ -953,7 +953,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
         if (filled == 0 && !self.eof) {
             self.phase = .failed;
             return err(
-                HttpError.with_detail(
+                HttpError::with_detail(
                     .header_too_large,
                     "multipart part headers exceed max_part_header_bytes"
                 )
@@ -965,13 +965,13 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
     if let r = hdr_end_rel {
         rel_len = r;
     }
-    var hdr_bytes = ArrayList<u8>.with_capacity(rel_len);
+    var hdr_bytes = ArrayList<u8>::with_capacity(rel_len);
     hdr_bytes.extend_from_slice(
         self.buf.as_slice()[self.pos..(self.pos + rel_len)]
     );
     self.pos += rel_len + 4;
 
-    var headers = Headers.new();
+    var headers = Headers::new();
     let hb = hdr_bytes.as_slice();
     var line_start: usize = 0;
     var i: usize = 0;
@@ -983,7 +983,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
             if (hb[i] == 10 || hb[i] == 13) {
                 self.phase = .failed;
                 return err(
-                    HttpError.with_detail(.invalid_header, "bare CR/LF in multipart part header")
+                    HttpError::with_detail(.invalid_header, "bare CR/LF in multipart part header")
                 );
             }
             i += 1;
@@ -994,7 +994,7 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
             if (h_count > MAX_PART_HEADERS) {
                 self.phase = .failed;
                 return err(
-                    HttpError.with_detail(.header_too_large, "too many multipart part headers")
+                    HttpError::with_detail(.header_too_large, "too many multipart part headers")
                 );
             }
             let line = hb[line_start..i];
@@ -1009,34 +1009,34 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
             }
             if let col = colon_idx {
                 let (vs, ve) = trim_ows_bounds(line, col + 1, line.len());
-                var name_str = String.new();
-                var val_str = String.new();
-                var n_list = ArrayList<u8>.new();
+                var name_str = String::new();
+                var val_str = String::new();
+                var n_list = ArrayList<u8>::new();
                 n_list.extend_from_slice(line[0..col]);
-                match String.from_utf8(move n_list) {
+                match String::from_utf8(move n_list) {
                     ok(s) => {
                         name_str = move s;
                     },
                     err(_) => {
                         self.phase = .failed;
                         return err(
-                            HttpError.with_detail(
+                            HttpError::with_detail(
                                 .invalid_header,
                                 "non-UTF-8 multipart header name"
                             )
                         );
                     },
                 }
-                var v_list = ArrayList<u8>.new();
+                var v_list = ArrayList<u8>::new();
                 v_list.extend_from_slice(line[vs..ve]);
-                match String.from_utf8(move v_list) {
+                match String::from_utf8(move v_list) {
                     ok(s) => {
                         val_str = move s;
                     },
                     err(_) => {
                         self.phase = .failed;
                         return err(
-                            HttpError.with_detail(
+                            HttpError::with_detail(
                                 .invalid_header,
                                 "non-UTF-8 multipart header value"
                             )
@@ -1049,14 +1049,14 @@ fn MultipartState.parse_part_headers(self: &mut Self): Headers fails HttpError {
                 ) {
                     self.phase = .failed;
                     return err(
-                        HttpError.with_detail(.invalid_header, "invalid multipart part header")
+                        HttpError::with_detail(.invalid_header, "invalid multipart part header")
                     );
                 }
                 try headers.append(name_str.view(), val_str.view());
             } else {
                 self.phase = .failed;
                 return err(
-                    HttpError.with_detail(
+                    HttpError::with_detail(
                         .invalid_header,
                         "missing ':' in multipart part header"
                     )
@@ -1080,7 +1080,7 @@ pub ref struct MultipartReader<ref R: io_stream::Read> {
 }
 
 /// Creates a streaming `MultipartReader` over `reader` using `boundary` and `limits`.
-pub fn MultipartReader.new(
+pub fn MultipartReader::new(
     reader: &mut R,
     boundary: StringView,
     limits: MultipartLimits
@@ -1099,13 +1099,13 @@ pub fn MultipartReader.new(
 
     let b_bytes = boundary.bytes();
     let valid = is_valid_boundary_bytes(b_bytes);
-    var dash_b = ArrayList<u8>.new();
+    var dash_b = ArrayList<u8>::new();
     dash_b.reserve(2 + b_bytes.len());
     dash_b.push(45);
     dash_b.push(45);
     dash_b.extend_from_slice(b_bytes);
 
-    var crlf_b = ArrayList<u8>.new();
+    var crlf_b = ArrayList<u8>::new();
     crlf_b.reserve(4 + b_bytes.len());
     crlf_b.push(13);
     crlf_b.push(10);
@@ -1113,7 +1113,7 @@ pub fn MultipartReader.new(
     crlf_b.push(45);
     crlf_b.extend_from_slice(b_bytes);
 
-    var buf = ArrayList<u8>.with_capacity(MULTIPART_BUF_CAP);
+    var buf = ArrayList<u8>::with_capacity(MULTIPART_BUF_CAP);
 
     return MultipartReader<R> {
         state: MultipartState {
@@ -1138,14 +1138,14 @@ pub fn MultipartReader.new(
 /// and returns `null` at the closing `--boundary--`.
 ///
 /// @fails Returns `HttpError` on invalid boundary, malformed/oversized headers, truncation, or limit violations.
-pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpError {
+pub mut fn MultipartReader.next_part(): MultipartPart? fails HttpError {
     if (!self.state.valid_boundary) {
         self.state.phase = .failed;
-        return err(HttpError.with_detail(.invalid_request, "invalid multipart boundary"));
+        return err(HttpError::with_detail(.invalid_request, "invalid multipart boundary"));
     }
     if (self.state.phase == .failed) {
         return err(
-            HttpError.with_detail(.invalid_request, "multipart parser in failed state")
+            HttpError::with_detail(.invalid_request, "multipart parser in failed state")
         );
     }
     if (self.state.phase == .done) {
@@ -1169,7 +1169,7 @@ pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpErro
     if (self.state.parts_seen > self.state.limits.max_parts) {
         self.state.phase = .failed;
         return err(
-            HttpError.with_detail(.invalid_request, "multipart part count exceeds max_parts")
+            HttpError::with_detail(.invalid_request, "multipart part count exceeds max_parts")
         );
     }
 
@@ -1180,12 +1180,12 @@ pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpErro
     } else {
         self.state.phase = .failed;
         return err(
-            HttpError.with_detail(.invalid_request, "multipart part missing Content-Disposition")
+            HttpError::with_detail(.invalid_request, "multipart part missing Content-Disposition")
         );
     }
-    var cd_str = String.new();
+    var cd_str = String::new();
     if let cd = cd_val {
-        cd_str = String.from(cd);
+        cd_str = String::from(cd);
     }
     let (name_s, file_opt) = match parse_content_disposition(cd_str.view()) {
         ok(pair) => move pair,
@@ -1200,7 +1200,7 @@ pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpErro
     }
     var ct_opt: String? = null;
     if let ct = headers.get("content-type") {
-        ct_opt = String.from(ct);
+        ct_opt = String::from(ct);
     }
     self.state.phase = .part_body;
     return ok(
@@ -1216,7 +1216,7 @@ pub fn MultipartReader.next_part(self: &mut Self): MultipartPart? fails HttpErro
 }
 
 /// A single streaming `multipart/form-data` part yielded by `MultipartReader.next_part()`.
-pub ref struct MultipartPart impl io_stream::Read {
+pub ref struct MultipartPart: io_stream::Read {
     state: &mut MultipartState;
     name_val: String;
     filename_val: String?;
@@ -1226,12 +1226,12 @@ pub ref struct MultipartPart impl io_stream::Read {
 }
 
 /// Returns the part's form field `name` from `Content-Disposition`.
-pub fn MultipartPart.name(self: &Self): StringView {
+pub fn MultipartPart.name(): StringView {
     return self.name_val.view();
 }
 
 /// Returns the raw `filename` from `Content-Disposition`, or `null` if absent.
-pub fn MultipartPart.filename(self: &Self): StringView? {
+pub fn MultipartPart.filename(): StringView? {
     if let f = &self.filename_val {
         return (*f).view();
     }
@@ -1239,7 +1239,7 @@ pub fn MultipartPart.filename(self: &Self): StringView? {
 }
 
 /// Returns the sanitized filename (`sanitize_filename`) if `filename` was present, or `null`.
-pub fn MultipartPart.sanitized_filename(self: &Self): StringView? {
+pub fn MultipartPart.sanitized_filename(): StringView? {
     if let f = &self.sanitized_val {
         return (*f).view();
     }
@@ -1247,7 +1247,7 @@ pub fn MultipartPart.sanitized_filename(self: &Self): StringView? {
 }
 
 /// Returns the part's `Content-Type` header value if present, or `null`.
-pub fn MultipartPart.content_type(self: &Self): StringView? {
+pub fn MultipartPart.content_type(): StringView? {
     if let ct = &self.content_type_val {
         return (*ct).view();
     }
@@ -1255,20 +1255,20 @@ pub fn MultipartPart.content_type(self: &Self): StringView? {
 }
 
 /// Returns the parsed headers for this part.
-pub fn MultipartPart.headers(self: &Self): &Headers {
+pub fn MultipartPart.headers(): &Headers {
     return &self.headers_val;
 }
 
 /// Reads the next chunk of this part's body into `buf` (`0` at the next boundary).
 ///
 /// @fails Returns `HttpError` on truncation, `max_total_bytes` overflow, or underlying read error.
-pub fn MultipartPart.read_chunk(self: &mut Self, buf: SliceMut<u8>): usize fails HttpError {
+pub mut fn MultipartPart.read_chunk(buf: SliceMut<u8>): usize fails HttpError {
     return (*self.state).read_part_chunk(buf);
 }
 
 /// Implements `std::io::Read` for streaming this part's payload into files, hashers, or buffers.
 /// @fails Propagates input errors from the underlying stream or operating system.
-pub fn MultipartPart.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+pub mut fn MultipartPart.read(buf: SliceMut<u8>): usize fails IoError {
     match (*self.state).read_part_chunk(buf) {
         ok(n) => {
             return ok(n);
@@ -1282,15 +1282,15 @@ pub fn MultipartPart.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoErr
 /// Reads the entire part body into memory, enforcing `min(max_bytes, limits.max_field_bytes)`.
 ///
 /// @fails Returns `HttpError` (`.body_too_large` if size exceeds limit, or framing/IO error).
-pub fn MultipartPart.read_to_bytes(
-    self: &mut Self,
+pub mut fn MultipartPart.read_to_bytes(
+    
     max_bytes: usize
 ): ArrayList<u8> fails HttpError {
     var cap = (*self.state).limits.max_field_bytes;
     if (max_bytes < cap) {
         cap = max_bytes;
     }
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     var tmp: u8[4096] = [0; 4096];
     while (true) {
         let n = try self.read_chunk(&mut tmp[..]);
@@ -1300,7 +1300,7 @@ pub fn MultipartPart.read_to_bytes(
         if (n > cap || out.len() > cap - n) {
             (*self.state).phase = .failed;
             return err(
-                HttpError.with_detail(.body_too_large, "multipart field exceeds max_field_bytes")
+                HttpError::with_detail(.body_too_large, "multipart field exceeds max_field_bytes")
             );
         }
         out.extend_from_slice((&tmp)[0..n]);
@@ -1311,18 +1311,18 @@ pub fn MultipartPart.read_to_bytes(
 /// Reads the entire part body as a validated UTF-8 `String`, enforcing `min(max_bytes, limits.max_field_bytes)`.
 ///
 /// @fails Returns `HttpError` on limit violation, invalid UTF-8, or framing/IO error.
-pub fn MultipartPart.read_to_string(
-    self: &mut Self,
+pub mut fn MultipartPart.read_to_string(
+    
     max_bytes: usize
 ): String fails HttpError {
     let bytes = try self.read_to_bytes(max_bytes);
-    match String.from_utf8(move bytes) {
+    match String::from_utf8(move bytes) {
         ok(s) => {
             return ok(s);
         },
         err(_) => {
             return err(
-                HttpError.with_detail(.invalid_request, "multipart field is not valid UTF-8")
+                HttpError::with_detail(.invalid_request, "multipart field is not valid UTF-8")
             );
         },
     }

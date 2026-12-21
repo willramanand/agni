@@ -52,18 +52,18 @@ fn path_without_verbatim(p: PathView): Path {
                 (b[4] == b'U' || b[4] == b'u') && (b[5] == b'N' || b[5] == b'n') &&
                 (b[6] == b'C' || b[6] == b'c') && b[7] == b'\\'
         ) {
-            var out = ArrayList<u8>.new();
+            var out = ArrayList<u8>::new();
             out.push(b'\\');
             out.push(b'\\');
             out.extend_from_slice(b[8..b.len()]);
-            return PathView.windows_bytes(out.as_slice()).to_path();
+            return PathView::windows_bytes(out.as_slice()).to_path();
         }
         // `\\?\C:\...` -> `C:\...`
         if (
             b.len() >= 7 && b[0] == b'\\' && b[1] == b'\\' && b[2] == b'?' && b[3] == b'\\' &&
                 b[4].is_ascii_alphabetic() && b[5] == b':' && b[6] == b'\\'
         ) {
-            return PathView.windows_bytes(b[4..b.len()]).to_path();
+            return PathView::windows_bytes(b[4..b.len()]).to_path();
         }
     }
     return p.to_path();
@@ -132,7 +132,7 @@ pub(pkg) fn validate_archive_path_at(
     offset: u64
 ): String fails ArchiveError {
     try check_common_raw(bytes, max_bytes, entry_index, offset);
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     var start: usize = 0;
     var i: usize = 0;
     while (i <= bytes.len()) {
@@ -173,7 +173,7 @@ pub(pkg) fn validate_archive_path_at(
         return err(err_mod::make_error_at(.invalid_path, entry_index, offset));
     }
     try check_drive_prefix_segments(out.as_slice(), entry_index, offset);
-    return match String.from_utf8(move out) {
+    return match String::from_utf8(move out) {
         ok(s) => ok(s),
         err(_) => err(err_mod::make_error_at(.invalid_path, entry_index, offset)),
     };
@@ -247,7 +247,7 @@ pub(pkg) fn validate_symlink_target(
         }
         i += 1;
     }
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     match out.try_extend_from_slice(target_bytes) {
         ok() => {},
         err(_) => {
@@ -255,7 +255,7 @@ pub(pkg) fn validate_symlink_target(
         },
     }
     try check_drive_prefix_segments(out.as_slice(), entry_index, offset);
-    return match String.from_utf8(move out) {
+    return match String::from_utf8(move out) {
         ok(s) => ok(s),
         err(_) => err(err_mod::make_error_at(.invalid_path, entry_index, offset)),
     };
@@ -359,7 +359,7 @@ pub(pkg) fn resolve_confined_target(
                         err_mod::make_error_at(.path_traversal, entry_index, offset)
                     );
                 }
-                let seg = PathView.with_style_bytes(seg_bytes, cur.view().style());
+                let seg = PathView::with_style_bytes(seg_bytes, cur.view().style());
                 match seg.prefix_kind() {
                     .none => {},
                     _ => {
@@ -472,10 +472,10 @@ pub(pkg) fn create_confined_file(
             },
         }
     }
-    var open_opts = fs::OpenOptions.new();
+    var open_opts = fs::OpenOptions::new();
     open_opts.write = true;
     open_opts.create_new = true;
-    return match fs::File.open_with(target, &open_opts) {
+    return match fs::File::open_with(target, &open_opts) {
         ok(f) => ok(f),
         err(e) => err(err_mod::from_io_error(e, entry_index, offset)),
     };
@@ -523,7 +523,7 @@ pub(pkg) fn create_confined_symlink(
     // Check if resolved target inside link's parent is an existing directory for Windows symlink flags.
     var is_dir_target = false;
     if let parent = link_path.parent() {
-        let joined = parent.join(PathView.new(target_rel));
+        let joined = parent.join(PathView::new(target_rel));
         match fs::symlink_metadata(joined.view()) {
             ok(m) => {
                 if (m.is_dir()) {
@@ -534,7 +534,7 @@ pub(pkg) fn create_confined_symlink(
             err(_) => {},
         }
     }
-    var native_target = ArrayList<u8>.new();
+    var native_target = ArrayList<u8>::new();
     let tb = target_rel.bytes();
     var i: usize = 0;
     while (i < tb.len()) {
@@ -552,7 +552,7 @@ pub(pkg) fn create_confined_symlink(
         }
         i += 1;
     }
-    let tv = PathView.from_bytes(native_target.as_slice());
+    let tv = PathView::from_bytes(native_target.as_slice());
     let res = if (is_dir_target) {
         fs::symlink_dir(tv, link_path)
     } else {
@@ -600,7 +600,7 @@ pub(pkg) fn materialize_confined_hardlink(
     if (!canonical_within(src_canon.view(), canonical_root)) {
         return err(err_mod::make_error_at(.path_traversal, entry_index, offset));
     }
-    var src_file = match fs::File.open(src_path.view()) {
+    var src_file = match fs::File::open(src_path.view()) {
         ok(f) => move f,
         err(e) => {
             return err(err_mod::from_io_error(e, entry_index, offset));

@@ -17,20 +17,20 @@ pub interface Enum {}
 /// Only valid as the loop variable of a `const for` statement over `meta::fields<T>()` or
 /// `v.fields()`.
 @runtime::lang_item("Field")
-pub struct Field<linear ref T, linear ref F> impl Copy {
+pub struct Field<linear ref T, linear ref F>: Copy {
     _sealed: u8;
 }
 
 /// Compile-time descriptor for a single variant of enum `E`.
 /// Only valid as the loop variable of a `const for` statement over `meta::variants<E>()`.
 @runtime::lang_item("Variant")
-pub struct Variant<linear ref E> impl Copy {
+pub struct Variant<linear ref E>: Copy {
     _sealed: u8;
 }
 
 /// Compile-time descriptor for a type `T`, returned by `meta::of<T>()`.
 @runtime::lang_item("Type")
-pub struct Type<linear ref T> impl Copy {
+pub struct Type<linear ref T>: Copy {
     _sealed: u8;
 }
 
@@ -63,109 +63,109 @@ pub fn has_annotation<ref A>(f: fn()): bool;
 
 /// Returns the attached user annotation value of type `A` on `T`, or `null` if absent.
 @runtime::builtin
-pub fn Type.annotation<ref A>(self: Self): A?;
+pub move fn Type.annotation<ref A>(): A?;
 
 /// Returns `true` if `T` carries a user annotation of type `A`.
 @runtime::builtin
-pub fn Type.has<ref A>(self: Self): bool;
+pub move fn Type.has<ref A>(): bool;
 
 /// Returns the declared identifier of `T`.
 @runtime::builtin
-pub fn Type.name(self: Self): StringView;
+pub move fn Type.name(): StringView;
 
 /// Returns the field's declared identifier.
 @runtime::builtin
-pub fn Field.name(self: Self): StringView;
+pub move fn Field.name(): StringView;
 
 /// Returns the zero-based declaration index of the field within `T`.
 @runtime::builtin
-pub fn Field.index(self: Self): usize;
+pub move fn Field.index(): usize;
 
 /// Returns the byte offset of the field within `T`.
 @runtime::builtin
-pub fn Field.offset(self: Self): usize;
+pub move fn Field.offset(): usize;
 
 /// Returns the attached user annotation value of type `A`, or `nil` if absent.
 @runtime::builtin
-pub fn Field.annotation<ref A>(self: Self): A?;
+pub move fn Field.annotation<ref A>(): A?;
 
 /// Returns `true` if the field carries a user annotation of type `A`.
 @runtime::builtin
-pub fn Field.has<ref A>(self: Self): bool;
+pub move fn Field.has<ref A>(): bool;
 
 /// Returns `true` if the field's type `F` is identical to `X`.
 @runtime::builtin
-pub fn Field.is<ref X>(self: Self): bool;
+pub move fn Field.is<ref X>(): bool;
 
 /// Returns `true` if the struct field declares a default value.
 @runtime::builtin
-pub fn Field.has_default(self: Self): bool;
+pub move fn Field.has_default(): bool;
 
 /// Returns the field's declared default value, failing compilation if none is declared.
 @runtime::builtin
-pub fn Field.default(self: Self): F;
+pub move fn Field.default(): F;
 
 /// Projects a shared reference to this field from `&T`.
 @runtime::builtin
-pub fn Field.get(self: Self, v: &T): &F;
+pub move fn Field.get(v: &T): &F;
 
 /// Projects a mutable reference to this field from `&mut T`.
 @runtime::builtin
-pub fn Field.get_mut(self: Self, v: &mut T): &mut F;
+pub move fn Field.get_mut(v: &mut T): &mut F;
 
 /// Projects a shared reference when `F` is `X`, or `nil` otherwise.
 @runtime::builtin
-pub fn Field.get_if<ref X>(self: Self, v: &T): &X?;
+pub move fn Field.get_if<ref X>(v: &T): &X?;
 
 /// Projects a mutable reference when `F` is `X`, or `nil` otherwise.
 @runtime::builtin
-pub fn Field.get_mut_if<ref X>(self: Self, v: &mut T): &mut X?;
+pub move fn Field.get_mut_if<ref X>(v: &mut T): &mut X?;
 
 /// Projects a shared reference to this variant payload field from `&E`, or `nil` if `v` holds another variant.
 @runtime::builtin
-pub fn Field.get_in(self: Self, v: &T): &F?;
+pub move fn Field.get_in(v: &T): &F?;
 
 /// Projects a mutable reference to this variant payload field from `&mut E`, or `nil` if `v` holds another variant.
 @runtime::builtin
-pub fn Field.get_mut_in(self: Self, v: &mut T): &mut F?;
+pub move fn Field.get_mut_in(v: &mut T): &mut F?;
 
 /// Projects a shared reference to this variant payload field when `F` is `X` and `v` holds this variant, or `nil` otherwise.
 @runtime::builtin
-pub fn Field.get_if_in<ref X>(self: Self, v: &T): &X?;
+pub move fn Field.get_if_in<ref X>(v: &T): &X?;
 
 /// Projects a mutable reference to this variant payload field when `F` is `X` and `v` holds this variant, or `nil` otherwise.
 @runtime::builtin
-pub fn Field.get_mut_if_in<ref X>(self: Self, v: &mut T): &mut X?;
+pub move fn Field.get_mut_if_in<ref X>(v: &mut T): &mut X?;
 
 /// Returns the variant's declared identifier.
 @runtime::builtin
-pub fn Variant.name(self: Self): StringView;
+pub move fn Variant.name(): StringView;
 
 /// Returns the zero-based declaration tag index of the variant within `E`.
 @runtime::builtin
-pub fn Variant.tag(self: Self): usize;
+pub move fn Variant.tag(): usize;
 
 /// Returns the attached user annotation value of type `A`, or `nil` if absent.
 @runtime::builtin
-pub fn Variant.annotation<ref A>(self: Self): A?;
+pub move fn Variant.annotation<ref A>(): A?;
 
 /// Returns `true` if the variant carries a user annotation of type `A`.
 @runtime::builtin
-pub fn Variant.has<ref A>(self: Self): bool;
+pub move fn Variant.has<ref A>(): bool;
 
 /// Returns `true` if enum value `e` currently holds this variant.
 @runtime::builtin
-pub fn Variant.is(self: Self, e: &E): bool;
+pub move fn Variant.is(e: &E): bool;
 
 /// Returns the compile-time payload field sequence of this variant.
 /// Only valid as the iterable of a `const for` statement.
 @runtime::builtin
-pub fn Variant.fields(self: Self);
+pub move fn Variant.fields();
 
 /// Compile-time descriptor for an inherent method or associated function on `T`.
 /// Only valid as the loop variable of a `const for` statement over `meta::methods<T>()`.
 @runtime::lang_item("Method")
-pub struct Method<linear ref T> impl Copy {
+pub struct Method<linear ref T>: Copy {
     _sealed: u8;
 }
 
@@ -176,43 +176,43 @@ pub fn methods<ref T: Record>();
 
 /// Returns the method's short declared identifier (without owner type prefix).
 @runtime::builtin
-pub fn Method.name(self: Self): StringView;
+pub move fn Method.name(): StringView;
 
 /// Returns the zero-based visible index of the method within `meta::methods<T>()`.
 @runtime::builtin
-pub fn Method.index(self: Self): usize;
+pub move fn Method.index(): usize;
 
 /// Returns the total parameter count of the method (including `self` if present).
 @runtime::builtin
-pub fn Method.arity(self: Self): usize;
+pub move fn Method.arity(): usize;
 
 /// Returns `true` if the method takes a `self` receiver parameter.
 @runtime::builtin
-pub fn Method.has_receiver(self: Self): bool;
+pub move fn Method.has_receiver(): bool;
 
 /// Returns the attached user annotation value of type `A` on the method, or `null` if absent.
 @runtime::builtin
-pub fn Method.annotation<ref A>(self: Self): A?;
+pub move fn Method.annotation<ref A>(): A?;
 
 /// Returns `true` if the method carries a user annotation of type `A`.
 @runtime::builtin
-pub fn Method.has<ref A>(self: Self): bool;
+pub move fn Method.has<ref A>(): bool;
 
 /// Returns the underlying method as a function pointer of exact type `F`, or `null` on signature mismatch.
 @runtime::builtin
-pub fn Method.as_fn<ref F>(self: Self): F?;
+pub move fn Method.as_fn<ref F>(): F?;
 
 /// Compile-time iterable matching zero fixed prefix parameters followed by loop-bound trailing parameters and return type `<A0..., R>`.
 /// Only valid as the iterable of a `const for` statement inside `meta::methods<T>()`.
 @runtime::builtin
-pub fn Method.match_fn0(self: Self);
+pub move fn Method.match_fn0();
 
 /// Compile-time iterable matching one fixed prefix parameter `P0` followed by `<A0..., R>`.
 /// Only valid as the iterable of a `const for` statement inside `meta::methods<T>()`.
 @runtime::builtin
-pub fn Method.match_fn1<linear ref P0>(self: Self);
+pub move fn Method.match_fn1<linear ref P0>();
 
 /// Compile-time iterable matching two fixed prefix parameters `(P0, P1)` followed by `<A0..., R>`.
 /// Only valid as the iterable of a `const for` statement inside `meta::methods<T>()`.
 @runtime::builtin
-pub fn Method.match_fn2<linear ref P0, linear ref P1>(self: Self);
+pub move fn Method.match_fn2<linear ref P0, linear ref P1>();

@@ -13,37 +13,37 @@ import std::toml::value::Value;
 import std::toml::writer as writer_mod;
 
 /// Owned TOML v1.0.0 document wrapping the root `Table`.
-pub struct Document impl ops::Eq {
+pub struct Document: ops::Eq {
     root_table: Table;
 }
 
 /// Creates an empty `Document`.
-pub fn Document.new(): Self {
-    return Document { root_table: Table.new() };
+pub fn Document::new(): Self {
+    return Document { root_table: Table::new() };
 }
 
 /// Takes ownership of the document's root table.
-pub(pkg) fn Document.from_root(root: Table): Self {
+pub(pkg) fn Document::from_root(root: Table): Self {
     return Document { root_table: move root };
 }
 
 /// Consumes this `Document` and returns its root `Table`.
-pub(pkg) fn Document.into_root(self: Self): Table {
+pub(pkg) move fn Document.into_root(): Table {
     return self.root_table;
 }
 
 /// Returns a reference to the root `Table`.
-pub fn Document.root(self: &Self): &Table {
+pub fn Document.root(): &Table {
     return &self.root_table;
 }
 
 /// Returns a mutable reference to the root `Table`.
-pub fn Document.root_mut(self: &mut Self): &mut Table {
+pub mut fn Document.root_mut(): &mut Table {
     return &mut self.root_table;
 }
 
 /// Looks up a top-level `key` on the root table.
-pub fn Document.get<ref T: std::string::view::Text>(self: &Self, key: T): &Value? {
+pub fn Document.get<ref T: std::string::view::Text>(key: T): &Value? {
     return self.root_table.get(key.view());
 }
 
@@ -54,7 +54,7 @@ fn get_path_rec(cur: &Table, bytes: Slice<u8>, start: usize): &Value? from cur {
     }
     /// SAFETY(pun): `bytes[start..i]` is bounded by ASCII `.` in validated UTF-8 path input.
     unsafe {
-        let seg = StringView.from_utf8_unchecked(bytes[start..i]);
+        let seg = StringView::from_utf8_unchecked(bytes[start..i]);
         if let val = cur.get(seg) {
             if (i == bytes.len()) {
                 return val;
@@ -69,7 +69,7 @@ fn get_path_rec(cur: &Table, bytes: Slice<u8>, start: usize): &Value? from cur {
 }
 
 /// Looks up a simple dot-separated path (such as `"package.name"`) from the root table.
-pub fn Document.get_path(self: &Self, path: StringView): &Value? {
+pub fn Document.get_path(path: StringView): &Value? {
     let bytes = path.bytes();
     if (bytes.len() == 0) {
         return null;
@@ -78,13 +78,13 @@ pub fn Document.get_path(self: &Self, path: StringView): &Value? {
 }
 
 /// Equality check for `Document`.
-pub fn Document.eq(self: &Self, other: &Self): bool {
+pub fn Document.eq(other: &Self): bool {
     return self.root_table == other.root_table;
 }
 
 /// Serializes this `Document` into a TOML v1.0.0 `String`.
 /// @fails Error `out_of_memory` or `invalid_utf8` if formatting fails.
-pub fn Document.to_string(self: &Self): String fails Error {
+pub fn Document.to_string(): String fails Error {
     return writer_mod::table_to_string(self.root());
 }
 

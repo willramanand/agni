@@ -24,11 +24,11 @@ pub import std::math::decimal::RoundingMode;
 pub import std::uuid::Uuid;
 
 fn bad_text(what: StringView): SqlError {
-    return SqlError.with_detail(.type_mismatch, 0, what);
+    return SqlError::with_detail(.type_mismatch, 0, what);
 }
 
 fn bad_value(what: StringView): SqlError {
-    return SqlError.with_detail(.invalid_argument, 0, what);
+    return SqlError::with_detail(.invalid_argument, 0, what);
 }
 
 fn is_leap(year: i32): bool {
@@ -51,22 +51,22 @@ ref struct Cursor {
     pos: usize;
 }
 
-fn Cursor.of(text: StringView): Cursor {
+fn Cursor::of(text: StringView): Cursor {
     return Cursor { b: text.bytes(), pos: 0 };
 }
 
-fn Cursor.at_end(self: &Self): bool {
+fn Cursor.at_end(): bool {
     return self.pos >= self.b.len();
 }
 
-fn Cursor.peek(self: &Self): u8 {
+fn Cursor.peek(): u8 {
     if (self.pos < self.b.len()) {
         return self.b[self.pos];
     }
     return 0;
 }
 
-fn Cursor.eat(self: &mut Self, c: u8): bool {
+mut fn Cursor.eat(c: u8): bool {
     if (self.peek() == c && !self.at_end()) {
         self.pos += 1;
         return true;
@@ -75,7 +75,7 @@ fn Cursor.eat(self: &mut Self, c: u8): bool {
 }
 
 /// Exactly `n` ASCII digits as a number, or `null`.
-fn Cursor.digits(self: &mut Self, n: usize): u64? {
+mut fn Cursor.digits(n: usize): u64? {
     if (self.pos + n > self.b.len()) {
         return null;
     }
@@ -92,7 +92,7 @@ fn Cursor.digits(self: &mut Self, n: usize): u64? {
 }
 
 /// A calendar date (SQL `DATE`), proleptic Gregorian, years `1..=9999`.
-pub struct Date impl Eq, Copy {
+pub struct Date: Eq, Copy {
     /// Year (`1..=9999`).
     pub year: i32;
     /// Month (`1..=12`).
@@ -103,7 +103,7 @@ pub struct Date impl Eq, Copy {
 
 /// A validated date.
 /// @fails SqlError `invalid_argument` for a year outside `1..=9999` or a day not in the month.
-pub fn Date.new(year: i32, month: u8, day: u8): Date fails SqlError {
+pub fn Date::new(year: i32, month: u8, day: u8): Date fails SqlError {
     if (
         year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 ||
             day > days_in_month(year, month)
@@ -114,7 +114,7 @@ pub fn Date.new(year: i32, month: u8, day: u8): Date fails SqlError {
 }
 
 /// Field-wise equality.
-pub fn Date.eq(self: &Self, other: &Self): bool {
+pub fn Date.eq(other: &Self): bool {
     return self.year == other.year && self.month == other.month && self.day == other.day;
 }
 
@@ -143,7 +143,7 @@ fn parse_date_at(c: &mut Cursor): Date fails SqlError {
     if let v = d {
         dd = v;
     }
-    match Date.new(yy as i32, mm as u8, dd as u8) { // bounded: 4 / 2 / 2 digits
+    match Date::new(yy as i32, mm as u8, dd as u8) { // bounded: 4 / 2 / 2 digits
         ok(date) => {
             return ok(date);
         },
@@ -155,8 +155,8 @@ fn parse_date_at(c: &mut Cursor): Date fails SqlError {
 
 /// Parses `YYYY-MM-DD`.
 /// @fails SqlError `type_mismatch` for any other text or an impossible date.
-pub fn Date.parse(text: StringView): Date fails SqlError {
-    var c = Cursor.of(text);
+pub fn Date::parse(text: StringView): Date fails SqlError {
+    var c = Cursor::of(text);
     let d = try parse_date_at(&mut c);
     if (!c.at_end()) {
         return err(bad_text("trailing text after date"));
@@ -164,7 +164,7 @@ pub fn Date.parse(text: StringView): Date fails SqlError {
     return ok(d);
 }
 
-fn Date.write(self: &Self, out: &mut ArrayList<u8>) {
+fn Date.write(out: &mut ArrayList<u8>) {
     push_padded_u64(out, self.year as u64, 4); // bounded: year 1..=9999
     out.push(b'-');
     push_padded_u64(out, self.month, 2);
@@ -173,14 +173,14 @@ fn Date.write(self: &Self, out: &mut ArrayList<u8>) {
 }
 
 /// Canonical `YYYY-MM-DD`.
-pub fn Date.to_text(self: &Self): String {
-    var out = ArrayList<u8>.with_capacity(10);
+pub fn Date.to_text(): String {
+    var out = ArrayList<u8>::with_capacity(10);
     self.write(&mut out);
-    return String.from_utf8_lossy(out.as_slice());
+    return String::from_utf8_lossy(out.as_slice());
 }
 
 /// A wall-clock time of day (SQL `TIME`), nanosecond precision, no zone.
-pub struct Time impl Eq, Copy {
+pub struct Time: Eq, Copy {
     /// Hour (`0..=23`).
     pub hour: u8;
     /// Minute (`0..=59`).
@@ -193,7 +193,7 @@ pub struct Time impl Eq, Copy {
 
 /// A validated time of day.
 /// @fails SqlError `invalid_argument` for a component out of range.
-pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails SqlError {
+pub fn Time::new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails SqlError {
     if (hour > 23 || minute > 59 || second > 59 || nanosecond >= 1000000000) {
         return err(bad_value("invalid time of day"));
     }
@@ -201,7 +201,7 @@ pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails S
 }
 
 /// Field-wise equality.
-pub fn Time.eq(self: &Self, other: &Self): bool {
+pub fn Time.eq(other: &Self): bool {
     return self.hour == other.hour && self.minute == other.minute && self.second == other.second &&
         self.nanosecond == other.nanosecond;
 }
@@ -250,7 +250,7 @@ fn parse_time_at(c: &mut Cursor): Time fails SqlError {
     if let v = s {
         ss = v;
     }
-    match Time.new(hh as u8, mi as u8, ss as u8, nanos as u32) { // bounded: 2 / 2 / 2 / 9 digits
+    match Time::new(hh as u8, mi as u8, ss as u8, nanos as u32) { // bounded: 2 / 2 / 2 / 9 digits
         ok(t) => {
             return ok(t);
         },
@@ -262,8 +262,8 @@ fn parse_time_at(c: &mut Cursor): Time fails SqlError {
 
 /// Parses `HH:MM:SS` with up to 9 fractional digits.
 /// @fails SqlError `type_mismatch` for any other text.
-pub fn Time.parse(text: StringView): Time fails SqlError {
-    var c = Cursor.of(text);
+pub fn Time::parse(text: StringView): Time fails SqlError {
+    var c = Cursor::of(text);
     let t = try parse_time_at(&mut c);
     if (!c.at_end()) {
         return err(bad_text("trailing text after time"));
@@ -271,7 +271,7 @@ pub fn Time.parse(text: StringView): Time fails SqlError {
     return ok(t);
 }
 
-fn Time.write(self: &Self, out: &mut ArrayList<u8>) {
+fn Time.write(out: &mut ArrayList<u8>) {
     push_padded_u64(out, self.hour, 2);
     out.push(b':');
     push_padded_u64(out, self.minute, 2);
@@ -290,14 +290,14 @@ fn Time.write(self: &Self, out: &mut ArrayList<u8>) {
 }
 
 /// Canonical `HH:MM:SS[.f]` (fraction without trailing zeros).
-pub fn Time.to_text(self: &Self): String {
-    var out = ArrayList<u8>.with_capacity(18);
+pub fn Time.to_text(): String {
+    var out = ArrayList<u8>::with_capacity(18);
     self.write(&mut out);
-    return String.from_utf8_lossy(out.as_slice());
+    return String::from_utf8_lossy(out.as_slice());
 }
 
 /// A date and time of day without zone (SQL `TIMESTAMP`, `DATETIME2`, MySQL `DATETIME`).
-pub struct Timestamp impl Eq, Copy {
+pub struct Timestamp: Eq, Copy {
     /// Calendar date.
     pub date: Date;
     /// Time of day.
@@ -305,7 +305,7 @@ pub struct Timestamp impl Eq, Copy {
 }
 
 /// Field-wise equality.
-pub fn Timestamp.eq(self: &Self, other: &Self): bool {
+pub fn Timestamp.eq(other: &Self): bool {
     return self.date.eq(&other.date) && self.time.eq(&other.time);
 }
 
@@ -352,7 +352,7 @@ fn parse_offset_at(c: &mut Cursor): i32? fails SqlError {
 }
 
 /// A parsed timestamp plus its UTC offset in seconds (`has_offset` false: zoneless text).
-pub struct ZonedStamp impl Copy {
+pub struct ZonedStamp: Copy {
     /// Date and time as written before applying any offset.
     pub stamp: Timestamp;
     /// Whether the input specified a time zone offset.
@@ -364,7 +364,7 @@ pub struct ZonedStamp impl Copy {
 /// Date, `T` or space, time, optional offset.
 /// @fails Rejects an invalid date, time or offset component.
 fn parse_stamp(text: StringView): ZonedStamp fails SqlError {
-    var c = Cursor.of(text);
+    var c = Cursor::of(text);
     let d = try parse_date_at(&mut c);
     if (!c.eat(b' ') && !c.eat(b'T') && !c.eat(b't')) {
         return err(bad_text("timestamp text is not YYYY-MM-DD HH:MM:SS"));
@@ -389,7 +389,7 @@ fn parse_stamp(text: StringView): ZonedStamp fails SqlError {
 /// Parses `YYYY-MM-DD HH:MM:SS[.f]` (`T` also accepted as separator).
 /// @fails SqlError `type_mismatch` for other text, including text with a UTC offset (decode
 /// zoned values as `std::time::DateTime`).
-pub fn Timestamp.parse(text: StringView): Timestamp fails SqlError {
+pub fn Timestamp::parse(text: StringView): Timestamp fails SqlError {
     let z = try parse_stamp(text);
     if (z.has_offset) {
         return err(
@@ -406,19 +406,19 @@ pub fn parse_zoned(text: StringView): ZonedStamp fails SqlError {
 }
 
 /// Canonical `YYYY-MM-DD HH:MM:SS[.f]`.
-pub fn Timestamp.to_text(self: &Self): String {
-    var out = ArrayList<u8>.with_capacity(29);
+pub fn Timestamp.to_text(): String {
+    var out = ArrayList<u8>::with_capacity(29);
     self.date.write(&mut out);
     out.push(b' ');
     self.time.write(&mut out);
-    return String.from_utf8_lossy(out.as_slice());
+    return String::from_utf8_lossy(out.as_slice());
 }
 
 /// Parses decimal text via `std::math::decimal::Decimal.parse`, mapping `DecimalError` to
 /// `SqlError.type_mismatch`.
 /// @fails type_mismatch when `text` is invalid decimal syntax or has an out-of-range exponent.
 pub fn parse_decimal(text: StringView): Decimal fails SqlError {
-    match Decimal.parse(text) {
+    match Decimal::parse(text) {
         ok(d) => {
             return ok(d);
         },
@@ -431,7 +431,7 @@ pub fn parse_decimal(text: StringView): Decimal fails SqlError {
 /// Parses UUID text via `std::uuid::Uuid.parse`, mapping `UuidError` to `SqlError.type_mismatch`.
 /// @fails type_mismatch when `text` is not valid RFC 9562 UUID text.
 pub fn parse_uuid(text: StringView): Uuid fails SqlError {
-    match Uuid.parse(text) {
+    match Uuid::parse(text) {
         ok(u) => {
             return ok(u);
         },

@@ -4,7 +4,7 @@
 module std::sys::vendor::blake3;
 
 /// Binding of the C type `blake3_chunk_state`.
-pub c struct blake3_chunk_state impl Copy {
+pub c struct blake3_chunk_state: Copy {
     /// C field `cv`.
     pub cv: u32[8];
     /// C field `chunk_counter`.
@@ -20,7 +20,7 @@ pub c struct blake3_chunk_state impl Copy {
 }
 
 /// Binding of the C type `blake3_hasher`.
-pub c struct blake3_hasher impl Copy {
+pub c struct blake3_hasher: Copy {
     /// C field `key`.
     pub key: u32[8];
     /// C field `chunk`.

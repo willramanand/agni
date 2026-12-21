@@ -47,13 +47,13 @@ fn zero_hasher(): sys::blake3_hasher {
 /// Holds potentially secret key material (`keyed` / `derive_key` state), so `Blake3` omits
 /// `ops::Eq`, prints redacted via `fmt::Describe`, and wipes its internal state on drop.
 /// Moving a `Blake3` value may leave prior stack/register copies behind.
-pub struct Blake3 impl fmt::Describe, Write {
+pub struct Blake3: fmt::Describe, Write {
     hasher: sys::blake3_hasher;
 }
 
 /// Feeds `bytes` into the BLAKE3 state (`std::io::Write`).
 /// @fails This in-memory writer consumes the entire input without performing fallible I/O.
-pub fn Blake3.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Blake3::Write.write(bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
 }
@@ -69,12 +69,12 @@ drop fn Blake3(self: &mut Blake3) {
 }
 
 /// Prints `"Blake3(redacted)"` so keyed or secret-carrying states cannot leak into logs.
-pub fn Blake3.description(self: &Self): StringView {
+pub fn Blake3.description(): StringView {
     return "Blake3(redacted)";
 }
 
 /// Creates a fresh standard BLAKE3 hasher.
-pub fn Blake3.new(): Self {
+pub fn Blake3::new(): Self {
     var h = zero_hasher();
     /// SAFETY(ffi): `h` is an owned stack `blake3_hasher` initialized via `blake3_hasher_init`.
     unsafe {
@@ -84,7 +84,7 @@ pub fn Blake3.new(): Self {
 }
 
 /// Creates a BLAKE3 keyed-hashing (PRF / MAC) instance under the 32-byte `key`.
-pub fn Blake3.keyed(key: &u8[32]): Self {
+pub fn Blake3::keyed(key: &u8[32]): Self {
     var h = zero_hasher();
     /// SAFETY(ffi): `key` points to 32 valid bytes and `h` is an owned `blake3_hasher` for `blake3_hasher_init_keyed`.
     unsafe {
@@ -94,7 +94,7 @@ pub fn Blake3.keyed(key: &u8[32]): Self {
 }
 
 /// Creates a BLAKE3 key-derivation instance initialized with `context`.
-pub fn Blake3.derive_key(context: StringView): Self {
+pub fn Blake3::derive_key(context: StringView): Self {
     var h = zero_hasher();
     let ctx_bytes = context.bytes();
     /// SAFETY(ffi): `data_ptr(ctx_bytes)` is valid for `ctx_bytes.len()` bytes in `blake3_hasher_init_derive_key_raw`.
@@ -109,7 +109,7 @@ pub fn Blake3.derive_key(context: StringView): Self {
 }
 
 /// Feeds `bytes` into the hasher state.
-pub fn Blake3.update(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn Blake3.update(bytes: Slice<u8>) {
     if (bytes.len() == 0) {
         return;
     }
@@ -124,7 +124,7 @@ pub fn Blake3.update(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Resets the hasher back to its initial chunk state (preserving the mode and key).
-pub fn Blake3.reset(self: &mut Self) {
+pub mut fn Blake3.reset() {
     /// SAFETY(ffi): `&mut self.hasher` is uniquely borrowed for `blake3_hasher_reset`.
     unsafe {
         sys::blake3_hasher_reset(&raw mut self.hasher);
@@ -132,7 +132,7 @@ pub fn Blake3.reset(self: &mut Self) {
 }
 
 /// Finalizes the 32-byte BLAKE3 digest and resets the hasher for reuse.
-pub fn Blake3.finish(self: &mut Self): u8[32] {
+pub mut fn Blake3.finish(): u8[32] {
     var out: u8[32] = [0; 32];
     /// SAFETY(ffi): `&self.hasher` is initialized and `out` has 32 writable bytes for `blake3_hasher_finalize`.
     unsafe {
@@ -143,7 +143,7 @@ pub fn Blake3.finish(self: &mut Self): u8[32] {
 }
 
 /// Fills `out` with extendable-output bytes without mutating or resetting the hasher.
-pub fn Blake3.finish_xof(self: &Self, out: SliceMut<u8>) {
+pub fn Blake3.finish_xof(out: SliceMut<u8>) {
     if (out.len() == 0) {
         return;
     }
@@ -154,7 +154,7 @@ pub fn Blake3.finish_xof(self: &Self, out: SliceMut<u8>) {
 }
 
 /// Fills `out` with extendable-output bytes starting at byte offset `seek` without mutating state.
-pub fn Blake3.finish_xof_seek(self: &Self, seek: u64, out: SliceMut<u8>) {
+pub fn Blake3.finish_xof_seek(seek: u64, out: SliceMut<u8>) {
     if (out.len() == 0) {
         return;
     }
@@ -171,21 +171,21 @@ pub fn Blake3.finish_xof_seek(self: &Self, seek: u64, out: SliceMut<u8>) {
 
 /// Computes the one-shot 32-byte BLAKE3 digest of `bytes`.
 pub fn blake3(bytes: Slice<u8>): u8[32] {
-    var h = Blake3.new();
+    var h = Blake3::new();
     h.update(bytes);
     return h.finish();
 }
 
 /// Computes the one-shot 32-byte keyed BLAKE3 digest of `bytes` under `key`.
 pub fn keyed_hash(key: &u8[32], bytes: Slice<u8>): u8[32] {
-    var h = Blake3.keyed(key);
+    var h = Blake3::keyed(key);
     h.update(bytes);
     return h.finish();
 }
 
 /// Derives `out.len()` key bytes from `context` and input key material `material`.
 pub fn derive_key_bytes(context: StringView, material: Slice<u8>, out: SliceMut<u8>) {
-    var h = Blake3.derive_key(context);
+    var h = Blake3::derive_key(context);
     h.update(material);
     h.finish_xof(out);
 }

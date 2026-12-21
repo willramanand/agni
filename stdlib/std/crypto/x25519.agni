@@ -11,12 +11,12 @@ import std::string::StringView;
 import std::sys::vendor::awslc as sys;
 
 /// A 32-byte X25519 public key.
-pub struct PublicKey impl Eq, Copy, Plain {
+pub struct PublicKey: Eq, Copy, Plain {
     bytes: u8[32];
 }
 
 /// Equality check for public key bytes.
-pub fn PublicKey.Eq.eq(self: &Self, other: &Self): bool {
+pub fn PublicKey::Eq.eq(other: &Self): bool {
     var i: usize = 0;
     while (i < 32) {
         if (self.bytes[i] != other.bytes[i]) {
@@ -28,12 +28,12 @@ pub fn PublicKey.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Wraps a raw 32-byte X25519 public key.
-pub fn PublicKey.from_bytes(bytes: &u8[32]): Self {
+pub fn PublicKey::from_bytes(bytes: &u8[32]): Self {
     return PublicKey { bytes: *bytes };
 }
 
 /// Views the 32 public key bytes.
-pub fn PublicKey.as_bytes(self: &Self): &u8[32] {
+pub fn PublicKey.as_bytes(): &u8[32] {
     return &self.bytes;
 }
 
@@ -41,7 +41,7 @@ pub fn PublicKey.as_bytes(self: &Self): &u8[32] {
 ///
 /// Feed this into a KDF such as `std::crypto::hkdf` before using it as a symmetric key.
 /// Omits `ops::Eq`, prints redacted via `fmt::Describe`, and wipes on drop.
-pub struct SharedSecret impl fmt::Describe {
+pub struct SharedSecret: fmt::Describe {
     bytes: u8[32];
 }
 
@@ -53,12 +53,12 @@ drop fn SharedSecret(self: &mut SharedSecret) {
 }
 
 /// Prints `"SharedSecret(redacted)"` so shared secrets never appear in logs.
-pub fn SharedSecret.description(self: &Self): StringView {
+pub fn SharedSecret.description(): StringView {
     return "SharedSecret(redacted)";
 }
 
 /// Views the raw 32-byte shared secret bytes for KDF input.
-pub fn SharedSecret.as_bytes(self: &Self): &u8[32] {
+pub fn SharedSecret.as_bytes(): &u8[32] {
     return &self.bytes;
 }
 
@@ -66,7 +66,7 @@ pub fn SharedSecret.as_bytes(self: &Self): &u8[32] {
 ///
 /// Omits `ops::Eq`, prints redacted via `fmt::Describe`, and cleanses its bytes on drop.
 /// Moving a `Secret` may leave prior stack/register copies behind.
-pub struct Secret impl fmt::Describe {
+pub struct Secret: fmt::Describe {
     bytes: u8[32];
 }
 
@@ -78,12 +78,12 @@ drop fn Secret(self: &mut Secret) {
 }
 
 /// Prints `"Secret(redacted)"` so private scalars never appear in logs.
-pub fn Secret.description(self: &Self): StringView {
+pub fn Secret.description(): StringView {
     return "Secret(redacted)";
 }
 
 /// Constructs an X25519 secret from raw 32-byte scalar bytes.
-pub fn Secret.from_bytes(bytes: &u8[32]): Self {
+pub fn Secret::from_bytes(bytes: &u8[32]): Self {
     return Secret { bytes: *bytes };
 }
 
@@ -94,10 +94,10 @@ pub fn Secret.from_bytes(bytes: &u8[32]): Self {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed These cases belong to other operations on the shared
 /// error type.
-pub fn Secret.generate(): Secret fails CryptoError {
+pub fn Secret::generate(): Secret fails CryptoError {
     var raw: u8[32] = [0; 32];
     os::fill(&mut raw[..]);
-    let s = Secret.from_bytes(&raw);
+    let s = Secret::from_bytes(&raw);
     /// SAFETY(ffi): `raw` is a 32-byte local array cleansed via `OPENSSL_cleanse` after copying into `Secret`.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut raw[0]).cast<void>(), 32);
@@ -106,7 +106,7 @@ pub fn Secret.generate(): Secret fails CryptoError {
 }
 
 /// Derives the corresponding 32-byte X25519 public key.
-pub fn Secret.public_key(self: &Self): PublicKey {
+pub fn Secret.public_key(): PublicKey {
     var pub_bytes: u8[32] = [0; 32];
     /// SAFETY(ffi): `pub_bytes` and `self.bytes` are 32-byte arrays matching `X25519_public_from_private` preconditions.
     unsafe {
@@ -126,7 +126,7 @@ pub fn Secret.public_key(self: &Self): PublicKey {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
-pub fn Secret.diffie_hellman(self: &Self, peer: &PublicKey): SharedSecret fails CryptoError {
+pub fn Secret.diffie_hellman(peer: &PublicKey): SharedSecret fails CryptoError {
     var shared: u8[32] = [0; 32];
     var rc: c_int = 0;
     /// SAFETY(ffi): `shared`, `self.bytes`, and `peer.bytes` are 32-byte arrays matching `X25519` preconditions.
@@ -143,7 +143,7 @@ pub fn Secret.diffie_hellman(self: &Self, peer: &PublicKey): SharedSecret fails 
         unsafe {
             sys::OPENSSL_cleanse((&raw mut shared[0]).cast<void>(), 32);
         }
-        return err(CryptoError.malformed);
+        return err(CryptoError::malformed);
     }
     return ok(SharedSecret { bytes: move shared });
 }

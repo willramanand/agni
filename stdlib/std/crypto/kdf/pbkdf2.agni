@@ -60,10 +60,10 @@ pub fn pbkdf2(
     out: SliceMut<u8>
 ) fails CryptoError {
     if (iterations == 0) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     if (out.len() == 0) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     var ok_kdf: c_int = 0;
     /// SAFETY(ffi): `iterations >= 1` and `out.len() > 0` are checked; `password`/`salt`/`out` pointers match lengths for `PKCS5_PBKDF2_HMAC`.
@@ -81,7 +81,7 @@ pub fn pbkdf2(
         );
     }
     if (ok_kdf != 1) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     return ok();
 }

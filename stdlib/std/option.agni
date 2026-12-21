@@ -7,17 +7,17 @@ module std::option;
 import std::string::StringView;
 
 /// `true` if `self` holds a value (`*self != null`).
-pub fn Option.is_some(self: &Self): bool {
+pub fn Option.is_some(): bool {
     return *self != null;
 }
 
 /// `true` if `self` is `null` (`*self == null`).
-pub fn Option.is_none(self: &Self): bool {
+pub fn Option.is_none(): bool {
     return *self == null;
 }
 
 /// Returns the contained value or `default` (`default` is moved in and dropped if unused).
-pub fn Option.unwrap_or(self: Self, default: T): T {
+pub move fn Option.unwrap_or(default: T): T {
     if let value = move self {
         return value;
     }
@@ -25,7 +25,7 @@ pub fn Option.unwrap_or(self: Self, default: T): T {
 }
 
 /// Returns the contained value or computes it from `f()`.
-pub fn Option.unwrap_or_else<F: FnOnce(): T>(self: Self, f: F): T {
+pub move fn Option.unwrap_or_else<F: FnOnce(): T>(f: F): T {
     if let value = move self {
         return value;
     }
@@ -33,7 +33,7 @@ pub fn Option.unwrap_or_else<F: FnOnce(): T>(self: Self, f: F): T {
 }
 
 /// Returns the contained value or panics (`P0009`) when `self` is `null`.
-pub fn Option.expect(self: Self, message: StringView): T {
+pub move fn Option.expect(message: StringView): T {
     if let value = move self {
         return value;
     }
@@ -44,7 +44,7 @@ pub fn Option.expect(self: Self, message: StringView): T {
 }
 
 /// Maps `T?` to `U?` by applying `f` to a present value, or returns `null`.
-pub fn Option.map<U, F: FnOnce(T): U>(self: Self, f: F): U? {
+pub move fn Option.map<U, F: FnOnce(T): U>(f: F): U? {
     if let value = move self {
         return f(move value);
     }
@@ -53,7 +53,7 @@ pub fn Option.map<U, F: FnOnce(T): U>(self: Self, f: F): U? {
 
 /// Returns `null` if `self` is `null`, otherwise calls `f` with the wrapped value and returns its
 /// `U?` result.
-pub fn Option.and_then<U, F: FnOnce(T): U?>(self: Self, f: F): U? {
+pub move fn Option.and_then<U, F: FnOnce(T): U?>(f: F): U? {
     if let value = move self {
         let next = f(move value);
         return next;
@@ -62,7 +62,7 @@ pub fn Option.and_then<U, F: FnOnce(T): U?>(self: Self, f: F): U? {
 }
 
 /// Returns `self` if it contains a value, otherwise calls `f()` and returns its result.
-pub fn Option.or_else<F: FnOnce(): T?>(self: Self, f: F): T? {
+pub move fn Option.or_else<F: FnOnce(): T?>(f: F): T? {
     if let value = move self {
         return value;
     }
@@ -71,7 +71,7 @@ pub fn Option.or_else<F: FnOnce(): T?>(self: Self, f: F): T? {
 }
 
 /// Returns `self` if it holds a value and `predicate(&value)` is `true`, otherwise returns `null`.
-pub fn Option.filter<F: FnOnce(&T): bool>(self: Self, predicate: F): T? {
+pub move fn Option.filter<F: FnOnce(&T): bool>(predicate: F): T? {
     if let value = move self {
         if (predicate(&value)) {
             return value;
@@ -83,7 +83,7 @@ pub fn Option.filter<F: FnOnce(&T): bool>(self: Self, predicate: F): T? {
 /// `ok(value)` when `self` holds one, else `err(error)`. `error` is moved in and dropped when
 /// unused. `let v = try find(id).ok_or(LoadError.missing);` (manual 09 shows the FFI case).
 /// @fails Returns the supplied error when the option is empty.
-pub fn Option.ok_or<E>(self: Self, error: E): T fails E {
+pub move fn Option.ok_or<E>(error: E): T fails E {
     if let value = move self {
         return ok(value);
     }
@@ -92,7 +92,7 @@ pub fn Option.ok_or<E>(self: Self, error: E): T fails E {
 
 /// `ok(value)` when `self` holds one, else `err(f())` (`f` runs only when `self` is `null`).
 /// @fails Runs the error factory only for an empty option and returns its result.
-pub fn Option.ok_or_else<E, F: FnOnce(): E>(self: Self, f: F): T fails E {
+pub move fn Option.ok_or_else<E, F: FnOnce(): E>(f: F): T fails E {
     if let value = move self {
         return ok(value);
     }

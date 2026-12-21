@@ -15,7 +15,7 @@ import std::string::StringView;
 import std::string::ascii;
 
 /// Configuration for `compress_response`.
-pub struct CompressConfig impl Copy {
+pub struct CompressConfig: Copy {
     /// Minimum response body size in bytes before compression is attempted (default `256`).
     pub min_bytes: usize;
     /// Enables `zstd` (`Content-Encoding: zstd`, default `true`).
@@ -31,7 +31,7 @@ pub struct CompressConfig impl Copy {
 }
 
 /// Returns the default `CompressConfig` (`min_bytes = 256`, `zstd = 3`, `gzip = 6`, all codecs enabled).
-pub fn CompressConfig.default(): Self {
+pub fn CompressConfig::default(): Self {
     return CompressConfig {
         min_bytes: 256,
         enable_zstd: true,
@@ -108,7 +108,7 @@ fn is_compressible_mime(ct_opt: StringView?): bool {
 fn ensure_vary_accept_encoding(resp: &mut Response) {
     let hdrs = (*resp).headers.as_slice();
     var vary_count: usize = 0;
-    var first_val = String.new();
+    var first_val = String::new();
     var i: usize = 0;
     while (i < hdrs.len()) {
         if (hdrs[i].name.view().eq_ignore_ascii_case("vary")) {
@@ -128,7 +128,7 @@ fn ensure_vary_accept_encoding(resp: &mut Response) {
                 pos += 1;
             }
             if (vary_count == 0) {
-                first_val = String.from(hdrs[i].value.view());
+                first_val = String::from(hdrs[i].value.view());
             }
             vary_count += 1;
         }
@@ -137,10 +137,10 @@ fn ensure_vary_accept_encoding(resp: &mut Response) {
     if (vary_count == 0) {
         discard (*resp).headers.set("Vary", "Accept-Encoding");
     } else if (vary_count == 1 && !first_val.is_empty()) {
-        var merged = ArrayList<u8>.new();
+        var merged = ArrayList<u8>::new();
         merged.extend_from_slice(first_val.view().bytes());
         merged.extend_from_slice(", Accept-Encoding".bytes());
-        let ms = String.from_utf8_lossy(merged.as_slice());
+        let ms = String::from_utf8_lossy(merged.as_slice());
         discard (*resp).headers.set("Vary", ms.view());
     } else {
         discard (*resp).headers.append("Vary", "Accept-Encoding");
@@ -238,7 +238,7 @@ fn coding_quality(item: Slice<u8>, first_sep: usize): i32? {
     return quality;
 }
 
-fn EncodingPreferences.record(self: &mut Self, item: Slice<u8>) {
+mut fn EncodingPreferences.record(item: Slice<u8>) {
     let sep = delimiter(item, 0, b';');
     let coding = trim_ows(item[0..sep]);
     if let q = coding_quality(item, sep) {
@@ -254,7 +254,7 @@ fn EncodingPreferences.record(self: &mut Self, item: Slice<u8>) {
     }
 }
 
-fn EncodingPreferences.parse_header(self: &mut Self, raw: Slice<u8>) {
+mut fn EncodingPreferences.parse_header(raw: Slice<u8>) {
     var start: usize = 0;
     while (start < raw.len()) {
         let end = delimiter(raw, start, b',');
@@ -280,7 +280,7 @@ fn negotiate_encoding(req: &Request, cfg: &CompressConfig): ChosenEncoding {
 
     // A tie keeps the first enabled choice in server preference order.
     var best_q: i32 = 0;
-    var best = ChosenEncoding.none;
+    var best = ChosenEncoding::none;
     if (eff_zstd > best_q) {
         best_q = eff_zstd;
         best = .zstd;
@@ -299,10 +299,10 @@ fn weaken_etag_if_strong(resp: &mut Response) {
     if let cur = (*resp).headers.get("etag") {
         let bytes = cur.bytes();
         if (bytes.len() >= 2 && bytes[0] == 34) {
-            var weak = ArrayList<u8>.new();
+            var weak = ArrayList<u8>::new();
             weak.extend_from_slice("W/".bytes());
             weak.extend_from_slice(bytes);
-            let ws = String.from_utf8_lossy(weak.as_slice());
+            let ws = String::from_utf8_lossy(weak.as_slice());
             discard (*resp).headers.set("ETag", ws.view());
         }
     }
@@ -335,7 +335,7 @@ pub fn compress_response(req: &Request, resp: &mut Response, cfg: &CompressConfi
 
     let chosen = negotiate_encoding(req, cfg);
     let src = (*resp).body_bytes();
-    var compressed = ArrayList<u8>.new();
+    var compressed = ArrayList<u8>::new();
     var enc_name: StringView = "";
     match chosen {
         .none => {
@@ -378,7 +378,7 @@ pub fn compress_response(req: &Request, resp: &mut Response, cfg: &CompressConfi
     if (compressed.len() >= body_len) {
         return;
     }
-    (*resp).body = ResponseBody.bytes { data: move compressed };
+    (*resp).body = ResponseBody::bytes { data: move compressed };
     (*resp).headers.remove("content-length");
     discard (*resp).headers.set("Content-Encoding", enc_name);
     weaken_etag_if_strong(resp);

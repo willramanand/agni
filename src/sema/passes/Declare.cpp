@@ -814,6 +814,36 @@ void ResolveAmbiguousColonQualifiers(Program& program, Unit& unit, DeclarationRe
             continue;
         }
         f.m_AmbiguousColonQualifier = false;
+        if (f.m_ConformanceQualifier && f.m_ReceiverPath && f.m_ReceiverPath->m_Name.Find('.') != std::string::npos &&
+            f.m_ConformanceQualifier->m_Form == Type::Form::Named)
+        {
+            const auto k_LastDot = f.m_Name.rfind('.');
+            if (k_LastDot == std::string::npos)
+            {
+                continue;
+            }
+            const std::string k_MemberName = f.m_Name.substr(k_LastDot + 1);
+            const std::string k_FullPath = f.m_ReceiverPath->m_Name.Str() + '.' + f.m_ConformanceQualifier->m_Name.Str();
+            const ColonPathSplit k_Split = SplitColonPath(program, unit, k_FullPath);
+            if (k_Split.m_Ambiguous)
+            {
+                recovery.Check(source, f,
+                               [&]() -> SemaBailKind
+                               {
+                                   return FailNonThrowing(source, "E0102",
+                                                          FormatAmbiguousColonError(k_FullPath, k_MemberName, k_Split),
+                                                          f.m_Span);
+                               });
+                continue;
+            }
+            if (k_Split.m_Owner)
+            {
+                f.m_ReceiverPath = Type{*k_Split.m_Owner};
+                f.m_ConformanceQualifier->m_Name = TypeName{*k_Split.m_Interface};
+                f.m_Name = *k_Split.m_Owner + '.' + k_MemberName;
+            }
+            continue;
+        }
         if (f.m_ConformanceQualifier || !f.m_ReceiverPath)
         {
             continue;
@@ -848,9 +878,35 @@ void ResolveAmbiguousColonQualifiers(Program& program, Unit& unit, DeclarationRe
     {
         for (auto& d : unit.m_Module.m_AssociatedDefinitions)
         {
-            if (d.m_Poisoned || d.m_Statement || d.m_Interface || d.m_Owner.m_Form != Type::Form::Named ||
+            if (d.m_Poisoned || d.m_Statement || d.m_Owner.m_Form != Type::Form::Named ||
                 d.m_Owner.m_Name.Find('.') == std::string::npos)
             {
+                continue;
+            }
+            if (d.m_Interface)
+            {
+                if (d.m_Interface->m_Form != Type::Form::Named)
+                {
+                    continue;
+                }
+                const std::string k_FullPath = d.m_Owner.m_Name.Str() + '.' + d.m_Interface->m_Name.Str();
+                const ColonPathSplit k_Split = SplitColonPath(program, unit, k_FullPath);
+                if (k_Split.m_Ambiguous)
+                {
+                    recovery.Check(source, d,
+                                   [&]() -> SemaBailKind
+                                   {
+                                       return FailNonThrowing(source, "E0102",
+                                                              FormatAmbiguousColonError(k_FullPath, d.m_Name, k_Split),
+                                                              d.m_Span);
+                                   });
+                    continue;
+                }
+                if (k_Split.m_Owner)
+                {
+                    d.m_Owner = Type{*k_Split.m_Owner};
+                    d.m_Interface->m_Name = TypeName{*k_Split.m_Interface};
+                }
                 continue;
             }
             const std::string k_Path = d.m_Owner.m_Name.Str();

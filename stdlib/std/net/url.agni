@@ -18,7 +18,7 @@ import std::string::view::Text;
 const HEX_UPPER: StringView = "0123456789ABCDEF";
 
 /// Error returned when parsing, resolving, or percent-decoding a URL fails.
-pub enum UrlError impl Eq, fmt::Describe, Copy {
+pub enum UrlError: Eq, fmt::Describe, Copy {
     /// Input string is empty.
     empty,
     /// Scheme is missing a valid leading letter or contains invalid characters before `:`.
@@ -51,12 +51,12 @@ fn url_err_id(e: UrlError): u32 {
 }
 
 /// Equality check for `UrlError`.
-pub fn UrlError.Eq.eq(self: &Self, other: &Self): bool {
+pub fn UrlError::Eq.eq(other: &Self): bool {
     return url_err_id(*self) == url_err_id(*other);
 }
 
 /// Human-readable description of a `UrlError`.
-pub fn UrlError.description(self: &Self): StringView {
+pub fn UrlError.description(): StringView {
     return match *self {
         .empty => "empty URL input",
         .invalid_scheme => "invalid URL scheme",
@@ -70,7 +70,7 @@ pub fn UrlError.description(self: &Self): StringView {
 }
 
 /// A decoded `key=value` pair from a URL query string.
-pub struct QueryPair impl Eq {
+pub struct QueryPair: Eq {
     /// Decoded parameter key.
     pub key: String;
     /// Decoded parameter value (empty string when `=` is absent).
@@ -78,12 +78,12 @@ pub struct QueryPair impl Eq {
 }
 
 /// Equality check for `QueryPair`.
-pub fn QueryPair.Eq.eq(self: &Self, other: &Self): bool {
+pub fn QueryPair::Eq.eq(other: &Self): bool {
     return self.key == other.key && self.value == other.value;
 }
 
 /// A parsed and normalized RFC 3986 URL/URI with zero-copy component views.
-pub struct Url impl Eq, Hash, fmt::Describe {
+pub struct Url: Eq, Hash, fmt::Describe {
     raw: String;
     scheme_end: usize;
     has_authority: bool;
@@ -205,7 +205,7 @@ fn parse_port_digits(raw: Slice<u8>): u16? fails UrlError {
             return ok(val as u16); // range-checked 0..=65535
         }
     }
-    return err(UrlError.invalid_port);
+    return err(UrlError::invalid_port);
 }
 
 fn push_u16_decimal(out: &mut ArrayList<u8>, port: u16) {
@@ -243,10 +243,10 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
     let bytes = input.bytes();
     let n = bytes.len();
     if (n == 0) {
-        return err(UrlError.empty);
+        return err(UrlError::empty);
     }
     if (!has_valid_controls(bytes)) {
-        return err(UrlError.invalid_scheme);
+        return err(UrlError::invalid_scheme);
     }
 
     // Locate scheme separator `:` before any `/`, `?`, or `#`.
@@ -259,7 +259,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
             break;
         }
         if (b == b'/' || b == b'?' || b == b'#') {
-            return err(UrlError.relative_url_without_base);
+            return err(UrlError::relative_url_without_base);
         }
         i += 1;
     }
@@ -267,20 +267,20 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
     if let c = colon_at {
         scheme_len = c;
     } else {
-        return err(UrlError.relative_url_without_base);
+        return err(UrlError::relative_url_without_base);
     }
     if (scheme_len == 0 || !bytes[0].is_ascii_alphabetic()) {
-        return err(UrlError.invalid_scheme);
+        return err(UrlError::invalid_scheme);
     }
     i = 1;
     while (i < scheme_len) {
         if (!is_scheme_char(bytes[i])) {
-            return err(UrlError.invalid_scheme);
+            return err(UrlError::invalid_scheme);
         }
         i += 1;
     }
 
-    var raw_buf = ArrayList<u8>.with_capacity(n);
+    var raw_buf = ArrayList<u8>::with_capacity(n);
     i = 0;
     while (i < scheme_len) {
         raw_buf.push(bytes[i].to_ascii_lowercase());
@@ -346,7 +346,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
             while (k < userinfo.len()) {
                 let b = userinfo[k];
                 if (b == b'[' || b == b']' || b == b'\\') {
-                    return err(UrlError.invalid_host);
+                    return err(UrlError::invalid_host);
                 }
                 if (b == b':' && user_colon == null) {
                     user_colon = k;
@@ -390,11 +390,11 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
             if let c = close_idx {
                 close = c;
             } else {
-                return err(UrlError.invalid_ipv6);
+                return err(UrlError::invalid_ipv6);
             }
             let v6_inner = hostport[1..close];
             if (!validate_ipv6_literal(v6_inner)) {
-                return err(UrlError.invalid_ipv6);
+                return err(UrlError::invalid_ipv6);
             }
             has_host = true;
             host_start = raw_buf.len();
@@ -418,7 +418,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
 
             if (close + 1 < hostport.len()) {
                 if (hostport[close + 1] != b':') {
-                    return err(UrlError.invalid_host);
+                    return err(UrlError::invalid_host);
                 }
                 let p_slice = hostport[(close + 2)..hostport.len()];
                 port_val = try parse_port_digits(p_slice);
@@ -433,7 +433,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
             while (k < hostport.len()) {
                 if (hostport[k] == b':') {
                     if (port_colon != null) {
-                        return err(UrlError.invalid_host);
+                        return err(UrlError::invalid_host);
                     }
                     port_colon = k;
                 }
@@ -450,7 +450,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
                     scheme_requires_host(raw_buf.as_slice()[0..scheme_end]) || has_userinfo ||
                         port_colon != null
                 ) {
-                    return err(UrlError.invalid_host);
+                    return err(UrlError::invalid_host);
                 }
             } else {
                 has_host = true;
@@ -459,7 +459,7 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
                 while (k < host_slice.len()) {
                     let b = host_slice[k];
                     if (is_invalid_regname_byte(b)) {
-                        return err(UrlError.invalid_host);
+                        return err(UrlError::invalid_host);
                     }
                     raw_buf.push(b.to_ascii_lowercase());
                     k += 1;
@@ -533,13 +533,13 @@ fn parse_view(input: StringView, resolve_absolute: bool): Url fails UrlError {
         fragment_end = raw_buf.len();
     }
 
-    var raw = String.new();
-    match String.from_utf8(move raw_buf) {
+    var raw = String::new();
+    match String::from_utf8(move raw_buf) {
         ok(s) => {
             raw = move s;
         },
         err(_) => {
-            return err(UrlError.invalid_utf8);
+            return err(UrlError::invalid_utf8);
         },
     }
 
@@ -607,7 +607,7 @@ fn pop_last_segment(out: &mut ArrayList<u8>) {
 
 // RFC 3986 section 5.2.4 `remove_dot_segments`.
 fn remove_dot_segments(path: Slice<u8>): ArrayList<u8> {
-    var out = ArrayList<u8>.with_capacity(path.len());
+    var out = ArrayList<u8>::with_capacity(path.len());
     var pos: usize = 0;
     let n = path.len();
     while (pos < n) {
@@ -649,7 +649,7 @@ fn merge_paths(
     base_path: Slice<u8>,
     rel_path: Slice<u8>
 ): ArrayList<u8> {
-    var out = ArrayList<u8>.with_capacity(base_path.len() + rel_path.len() + 1);
+    var out = ArrayList<u8>::with_capacity(base_path.len() + rel_path.len() + 1);
     if (has_auth && base_path.is_empty()) {
         out.push(b'/');
         out.extend_from_slice(rel_path);
@@ -690,7 +690,7 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
     let rb = relative.bytes();
     let rn = rb.len();
     if (rn > 0 && !has_valid_controls(rb)) {
-        return err(UrlError.invalid_scheme);
+        return err(UrlError::invalid_scheme);
     }
 
     if (has_scheme_separator(rb)) {
@@ -755,7 +755,7 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
         r_fragment = rb[(pos + 1)..rn];
     }
 
-    var out = ArrayList<u8>.with_capacity(base.raw.len() + rn + 4);
+    var out = ArrayList<u8>::with_capacity(base.raw.len() + rn + 4);
     out.extend_from_slice(base.scheme().bytes());
     out.push(b':');
 
@@ -811,12 +811,12 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
         out.extend_from_slice(r_fragment);
     }
 
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return parse_view(s.view(), false);
         },
         err(_) => {
-            return err(UrlError.invalid_utf8);
+            return err(UrlError::invalid_utf8);
         },
     }
 }
@@ -831,7 +831,7 @@ fn join_view(base: &Url, relative: StringView): Url fails UrlError {
 /// @fails invalid_ipv6 if a bracketed address is malformed.
 /// @fails invalid_utf8 if the resulting URL is not valid UTF-8.
 /// @fails invalid_percent_encoding An escape sequence or the decoded UTF-8 text is invalid.
-pub fn Url.parse<ref T: Text>(input: T): Self fails UrlError {
+pub fn Url::parse<ref T: Text>(input: T): Self fails UrlError {
     return parse_view(input.view(), false);
 }
 
@@ -845,27 +845,27 @@ pub fn Url.parse<ref T: Text>(input: T): Self fails UrlError {
 /// @fails invalid_percent_encoding An escape sequence or the decoded UTF-8 text is invalid.
 /// @fails empty,relative_url_without_base The scheme, authority or relative reference is invalid in
 /// the supplied URL context.
-pub fn Url.join<ref T: Text>(self: &Self, relative: T): Self fails UrlError {
+pub fn Url.join<ref T: Text>(relative: T): Self fails UrlError {
     return join_view(self, relative.view());
 }
 
 /// Returns the normalized full URL string view, borrowing `self`.
-pub fn Url.as_str(self: &Self): StringView {
+pub fn Url.as_str(): StringView {
     return self.raw.view();
 }
 
 /// Human-readable representation of `self` (`fmt::Describe`), identical to `as_str()`.
-pub fn Url.description(self: &Self): StringView {
+pub fn Url.description(): StringView {
     return self.raw.view();
 }
 
 /// Returns the lowercased URL scheme (without `:`), borrowing `self`.
-pub fn Url.scheme(self: &Self): StringView {
+pub fn Url.scheme(): StringView {
     return self.raw.view().slice(0, self.scheme_end);
 }
 
 /// Returns the authority username if present, borrowing `self`.
-pub fn Url.username(self: &Self): StringView? {
+pub fn Url.username(): StringView? {
     if (!self.has_username) {
         return null;
     }
@@ -873,7 +873,7 @@ pub fn Url.username(self: &Self): StringView? {
 }
 
 /// Returns the authority password if present, borrowing `self`.
-pub fn Url.password(self: &Self): StringView? {
+pub fn Url.password(): StringView? {
     if (!self.has_password) {
         return null;
     }
@@ -881,7 +881,7 @@ pub fn Url.password(self: &Self): StringView? {
 }
 
 /// Returns the normalized host (including `[...]` for IPv6 literals), or `null` when absent, borrowing `self`.
-pub fn Url.host(self: &Self): StringView? {
+pub fn Url.host(): StringView? {
     if (!self.has_host) {
         return null;
     }
@@ -889,12 +889,12 @@ pub fn Url.host(self: &Self): StringView? {
 }
 
 /// Returns the explicit port number if present, or `null`.
-pub fn Url.port(self: &Self): u16? {
+pub fn Url.port(): u16? {
     return self.port_val;
 }
 
 /// Returns the explicit port, or the standard default port for known schemes (`http`/`ws`, `https`/`wss`, `ftp`, `postgres`/`postgresql`, `mysql`, `mssql`).
-pub fn Url.port_or_known_default(self: &Self): u16? {
+pub fn Url.port_or_known_default(): u16? {
     if let p = self.port_val {
         return p;
     }
@@ -921,12 +921,12 @@ pub fn Url.port_or_known_default(self: &Self): u16? {
 }
 
 /// Returns the URL path component (may be empty if omitted), borrowing `self`.
-pub fn Url.path(self: &Self): StringView {
+pub fn Url.path(): StringView {
     return self.raw.view().slice(self.path_start, self.path_end);
 }
 
 /// Returns the URL query string without the leading `?`, or `null` if absent, borrowing `self`.
-pub fn Url.query(self: &Self): StringView? {
+pub fn Url.query(): StringView? {
     if (!self.has_query) {
         return null;
     }
@@ -934,7 +934,7 @@ pub fn Url.query(self: &Self): StringView? {
 }
 
 /// Returns the URL fragment without the leading `#`, or `null` if absent, borrowing `self`.
-pub fn Url.fragment(self: &Self): StringView? {
+pub fn Url.fragment(): StringView? {
     if (!self.has_fragment) {
         return null;
     }
@@ -942,7 +942,7 @@ pub fn Url.fragment(self: &Self): StringView? {
 }
 
 fn decode_query_component(raw: Slice<u8>): String {
-    var out = ArrayList<u8>.with_capacity(raw.len());
+    var out = ArrayList<u8>::with_capacity(raw.len());
     var i: usize = 0;
     while (i < raw.len()) {
         let b = raw[i];
@@ -964,12 +964,12 @@ fn decode_query_component(raw: Slice<u8>): String {
             i += 1;
         }
     }
-    return String.from_utf8_lossy(out.as_slice());
+    return String::from_utf8_lossy(out.as_slice());
 }
 
 /// Parses the query string into decoded `(key, value)` pairs (`+` as space, lenient `%XX`, lossy UTF-8).
-pub fn Url.query_pairs(self: &Self): ArrayList<QueryPair> {
-    var pairs = ArrayList<QueryPair>.new();
+pub fn Url.query_pairs(): ArrayList<QueryPair> {
+    var pairs = ArrayList<QueryPair>::new();
     if let qv = self.query() {
         let bytes = qv.bytes();
         var start: usize = 0;
@@ -998,7 +998,7 @@ pub fn Url.query_pairs(self: &Self): ArrayList<QueryPair> {
                         pairs.push(
                             QueryPair {
                                 key: decode_query_component(seg),
-                                value: String.new(),
+                                value: String::new(),
                             }
                         );
                     }
@@ -1012,19 +1012,19 @@ pub fn Url.query_pairs(self: &Self): ArrayList<QueryPair> {
 }
 
 /// Equality check for `Url` based on normalized URL text.
-pub fn Url.Eq.eq(self: &Self, other: &Self): bool {
+pub fn Url::Eq.eq(other: &Self): bool {
     return self.raw == other.raw;
 }
 
 /// Feeds normalized URL text into `state`.
-pub fn Url.Hash.hash(self: &Self, state: &mut SipHash13) {
+pub fn Url::Hash.hash(state: &mut SipHash13) {
     self.raw.hash(state);
 }
 
 fn percent_encode_view(input: StringView): String {
     let bytes = input.bytes();
     let hex = HEX_UPPER.bytes();
-    var out = ArrayList<u8>.with_capacity(bytes.len());
+    var out = ArrayList<u8>::with_capacity(bytes.len());
     var i: usize = 0;
     while (i < bytes.len()) {
         let b = bytes[i];
@@ -1037,38 +1037,38 @@ fn percent_encode_view(input: StringView): String {
         }
         i += 1;
     }
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return s;
         },
         err(_) => {
             assert(false, "unreachable: percent_encode produces ASCII");
-            return String.new();
+            return String::new();
         },
     }
 }
 
 fn percent_decode_view(input: StringView): ArrayList<u8> fails UrlError {
     let bytes = input.bytes();
-    var out = ArrayList<u8>.with_capacity(bytes.len());
+    var out = ArrayList<u8>::with_capacity(bytes.len());
     var i: usize = 0;
     while (i < bytes.len()) {
         let b = bytes[i];
         if (b == b'%') {
             if (i + 2 >= bytes.len()) {
-                return err(UrlError.invalid_percent_encoding);
+                return err(UrlError::invalid_percent_encoding);
             }
             var hi: u8 = 0;
             if let v = bytes[i + 1].hex_value() {
                 hi = v;
             } else {
-                return err(UrlError.invalid_percent_encoding);
+                return err(UrlError::invalid_percent_encoding);
             }
             var lo: u8 = 0;
             if let v = bytes[i + 2].hex_value() {
                 lo = v;
             } else {
-                return err(UrlError.invalid_percent_encoding);
+                return err(UrlError::invalid_percent_encoding);
             }
             out.push((hi << 4) | lo);
             i += 3;
@@ -1103,12 +1103,12 @@ pub fn percent_decode<ref T: Text>(input: T): ArrayList<u8> fails UrlError {
 /// cases belong to other operations on the shared error type.
 pub fn percent_decode_str<ref T: Text>(input: T): String fails UrlError {
     let decoded = try percent_decode_view(input.view());
-    match String.from_utf8(move decoded) {
+    match String::from_utf8(move decoded) {
         ok(s) => {
             return ok(s);
         },
         err(_) => {
-            return err(UrlError.invalid_utf8);
+            return err(UrlError::invalid_utf8);
         },
     }
 }

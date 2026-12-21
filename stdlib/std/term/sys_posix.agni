@@ -39,13 +39,13 @@ c struct Winsize {
 }
 
 /// Aligned opaque storage covering `struct termios` across Linux (60 B) and macOS 64-bit (72 B).
-pub(pkg) struct TermiosBuf impl Copy {
+pub(pkg) struct TermiosBuf: Copy {
     /// 8-byte aligned storage words.
     pub words: u64[10];
 }
 
 /// Saved POSIX file descriptor and original `termios` state for `RawModeGuard`.
-pub(pkg) struct RawState impl Copy {
+pub(pkg) struct RawState: Copy {
     /// Terminal file descriptor.
     pub fd: i32;
     /// Original `struct termios` captured before entering raw mode.

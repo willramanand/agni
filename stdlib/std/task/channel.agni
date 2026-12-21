@@ -54,7 +54,7 @@ pub struct Channel<T: Transfer> {
 }
 
 /// `send` / `try_send` found the receiver closed; returns the unsent value.
-pub struct ChannelSendError<T> impl fmt::Describe {
+pub struct ChannelSendError<T>: fmt::Describe {
     /// Value that could not be delivered.
     pub value: T;
 }
@@ -62,12 +62,12 @@ pub struct ChannelSendError<T> impl fmt::Describe {
 ChannelSendError<T: Copy> impl Copy;
 
 /// Human-readable description of a closed async channel send error (`fmt::Describe`).
-pub fn ChannelSendError.description(self: &Self): StringView {
+pub fn ChannelSendError.description(): StringView {
     return "async channel receiver closed";
 }
 
 /// `try_send` failed because the channel is full or closed.
-pub struct ChannelTrySendError<T> impl fmt::Describe {
+pub struct ChannelTrySendError<T>: fmt::Describe {
     /// Value that was not sent.
     pub value: T;
     /// True when the receiver has closed/dropped; false when the bounded buffer is full.
@@ -77,7 +77,7 @@ pub struct ChannelTrySendError<T> impl fmt::Describe {
 ChannelTrySendError<T: Copy> impl Copy;
 
 /// Human-readable description of a non-blocking async send error (`fmt::Describe`).
-pub fn ChannelTrySendError.description(self: &Self): StringView {
+pub fn ChannelTrySendError.description(): StringView {
     return if (self.disconnected) {
         "async channel receiver closed"
     } else {
@@ -86,7 +86,7 @@ pub fn ChannelTrySendError.description(self: &Self): StringView {
 }
 
 /// Non-blocking receive failure reason.
-pub enum ChannelTryRecvError impl fmt::Describe, Copy {
+pub enum ChannelTryRecvError: fmt::Describe, Copy {
     /// Channel is empty right now, but at least one `Sender` still exists.
     empty,
     /// Channel is empty and all `Sender`s have dropped.
@@ -94,7 +94,7 @@ pub enum ChannelTryRecvError impl fmt::Describe, Copy {
 }
 
 /// Human-readable description of a non-blocking async receive error (`fmt::Describe`).
-pub fn ChannelTryRecvError.description(self: &Self): StringView {
+pub fn ChannelTryRecvError.description(): StringView {
     return match *self {
         .empty => "async channel is empty",
         .disconnected => "async channel senders closed",
@@ -102,7 +102,7 @@ pub fn ChannelTryRecvError.description(self: &Self): StringView {
 }
 
 /// Async send operation (`Operation<Output = ChannelSendError<T>?>`, `null` on success).
-pub struct SendOp<T: Transfer> impl task::Operation {
+pub struct SendOp<T: Transfer>: task::Operation {
     state: AtomicShared<Mutex<ChannelState<T>>>;
     sender: Sender<T>?;
     value: T?;
@@ -110,16 +110,16 @@ pub struct SendOp<T: Transfer> impl task::Operation {
     done: bool;
 }
 
-type SendOp.Output = ChannelSendError<T>?;
+type SendOp::Output = ChannelSendError<T>?;
 
 /// Async receive operation (`Operation<Output = T?>`).
-pub struct RecvOp<T: Transfer> impl task::Operation {
+pub struct RecvOp<T: Transfer>: task::Operation {
     state: AtomicShared<Mutex<ChannelState<T>>>;
     waiter_id: u64;
     done: bool;
 }
 
-type RecvOp.Output = T?;
+type RecvOp::Output = T?;
 
 fn wake_one_sender<T: Transfer>(st: &mut ChannelState<T>): Waker? {
     if (st.capacity == 0) {
@@ -137,16 +137,16 @@ fn wake_one_sender<T: Transfer>(st: &mut ChannelState<T>): Waker? {
 }
 
 fn new_channel<T: Transfer>(capacity: usize): Channel<T> {
-    let state = AtomicShared<Mutex<ChannelState<T>>>.new(
-        Mutex<ChannelState<T>>.new(
+    let state = AtomicShared<Mutex<ChannelState<T>>>::new(
+        Mutex<ChannelState<T>>::new(
             ChannelState<T> {
-                queue: Deque<T>.new(),
+                queue: Deque<T>::new(),
                 capacity: capacity,
                 senders: 1,
                 closed: false,
                 recv_waker: null,
                 recv_waker_id: 0,
-                send_waiters: ArrayList<SendWaiter>.new(),
+                send_waiters: ArrayList<SendWaiter>::new(),
                 next_waiter_id: 1,
             }
         )
@@ -173,7 +173,7 @@ pub fn unbounded<T: Transfer>(): Channel<T> {
 
 /// Attempts to enqueue `value` without suspending; wakes the receiver once if waiting.
 /// @fails Returns the value if the receiver is closed or the queue has no space.
-pub fn Sender.try_send(self: &Self, value: T) fails ChannelTrySendError<T> {
+pub fn Sender.try_send(value: T) fails ChannelTrySendError<T> {
     var wake_recv: Waker? = null;
     {
         var guard = self.state.get().lock();
@@ -194,7 +194,7 @@ pub fn Sender.try_send(self: &Self, value: T) fails ChannelTrySendError<T> {
 }
 
 /// Returns an `Operation` sending `value` asynchronously (waiting for buffer room if bounded).
-pub fn Sender.send(self: &Self, value: T): SendOp<T> {
+pub fn Sender.send(value: T): SendOp<T> {
     let keepalive = self.clone();
     return SendOp<T> {
         state: self.state.clone(),
@@ -206,7 +206,7 @@ pub fn Sender.send(self: &Self, value: T): SendOp<T> {
 }
 
 /// Clones this sender handle, keeping the channel open while any clone remains live.
-pub fn Sender.clone(self: &Self): Self {
+pub fn Sender.clone(): Self {
     {
         var guard = self.state.get().lock();
         guard.get_mut().senders += 1;
@@ -233,7 +233,7 @@ drop fn Sender(self: &mut Sender<T>) {
 /// Attempts to dequeue the oldest message without suspending.
 /// @fails empty No value is ready, but a sender remains connected.
 /// @fails disconnected The channel is drained and no sender remains.
-pub fn Receiver.try_recv(self: &Self): T fails ChannelTryRecvError {
+pub fn Receiver.try_recv(): T fails ChannelTryRecvError {
     var wake_send: Waker? = null;
     var out: T? = null;
     {
@@ -259,13 +259,13 @@ pub fn Receiver.try_recv(self: &Self): T fails ChannelTryRecvError {
 }
 
 /// Returns an `Operation` receiving the next message, or `null` once empty and disconnected.
-pub fn Receiver.recv(self: &Self): RecvOp<T> {
+pub fn Receiver.recv(): RecvOp<T> {
     return RecvOp<T> { state: self.state.clone(), waiter_id: 0, done: false, };
 }
 
 /// Closes the receiving end, waking any blocked senders so they observe `ChannelSendError`.
 drop fn Receiver(self: &mut Receiver<T>) {
-    var to_wake = ArrayList<Waker>.new();
+    var to_wake = ArrayList<Waker>::new();
     {
         var guard = self.state.get().lock();
         let st = guard.get_mut();
@@ -369,13 +369,13 @@ pub fn SendOp.poll(
                     i += 1;
                 }
             }
-            return task::Poll<ChannelSendError<T>?>.pending;
+            return task::Poll<ChannelSendError<T>?>::pending;
         }
     }
     if (was_closed) {
         self.sender = null;
         if let unsent = move closed_unsent {
-            return task::Poll<ChannelSendError<T>?>.ready {
+            return task::Poll<ChannelSendError<T>?>::ready {
                 value: ChannelSendError<T> { value: move unsent },
             };
         }
@@ -386,7 +386,7 @@ pub fn SendOp.poll(
         wk.wake();
     }
     self.sender = null;
-    return task::Poll<ChannelSendError<T>?>.ready { value: null };
+    return task::Poll<ChannelSendError<T>?>::ready { value: null };
 }
 
 /// Removes an unfinished send waiter and passes room notification if already woken.
@@ -462,19 +462,19 @@ pub fn RecvOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T?> {
                 st.recv_waker = cx.waker().clone();
                 st.recv_waker_id = self.waiter_id;
             }
-            return task::Poll<T?>.pending;
+            return task::Poll<T?>::pending;
         }
     }
     if let wk = move wake_send {
         wk.wake();
     }
     if (has_value) {
-        return task::Poll<T?>.ready { value: move out };
+        return task::Poll<T?>::ready { value: move out };
     }
     if (disconnected) {
-        return task::Poll<T?>.ready { value: null };
+        return task::Poll<T?>::ready { value: null };
     }
-    return task::Poll<T?>.pending;
+    return task::Poll<T?>::pending;
 }
 
 /// Clears this receiver's registered waker only if no sibling `RecvOp` has replaced it.

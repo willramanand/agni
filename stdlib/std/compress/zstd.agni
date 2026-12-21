@@ -18,39 +18,39 @@ const FRAME_OUT_CHUNK: usize = 131072;
 const FRAME_IN_CHUNK: usize = 131072;
 
 fn oom_err(): CompressError {
-    return CompressError.io { error: IoError { kind: IoErrorKind.out_of_memory, code: 0 }, };
+    return CompressError::io { error: IoError { kind: IoErrorKind::out_of_memory, code: 0 }, };
 }
 
 fn map_zstd_code(res: c_size): CompressError {
     /// SAFETY(ffi): Calls `ZSTD_getErrorCode` on integer status value `res`.
     unsafe {
         let code = sys::ZSTD_getErrorCode(res).raw();
-        if (code == sys::ZSTD_ErrorCode.ZSTD_error_frameParameter_windowTooLarge.raw()) {
-            return CompressError.limit_exceeded;
+        if (code == sys::ZSTD_ErrorCode::ZSTD_error_frameParameter_windowTooLarge.raw()) {
+            return CompressError::limit_exceeded;
         }
-        if (code == sys::ZSTD_ErrorCode.ZSTD_error_checksum_wrong.raw()) {
-            return CompressError.checksum_mismatch;
+        if (code == sys::ZSTD_ErrorCode::ZSTD_error_checksum_wrong.raw()) {
+            return CompressError::checksum_mismatch;
         }
         if (
-            code == sys::ZSTD_ErrorCode.ZSTD_error_dstSize_tooSmall.raw() ||
-                code == sys::ZSTD_ErrorCode.ZSTD_error_noForwardProgress_destFull.raw()
+            code == sys::ZSTD_ErrorCode::ZSTD_error_dstSize_tooSmall.raw() ||
+                code == sys::ZSTD_ErrorCode::ZSTD_error_noForwardProgress_destFull.raw()
         ) {
-            return CompressError.output_too_small;
+            return CompressError::output_too_small;
         }
-        if (code == sys::ZSTD_ErrorCode.ZSTD_error_memory_allocation.raw()) {
+        if (code == sys::ZSTD_ErrorCode::ZSTD_error_memory_allocation.raw()) {
             return oom_err();
         }
         if (
-            code == sys::ZSTD_ErrorCode.ZSTD_error_version_unsupported.raw() ||
-                code == sys::ZSTD_ErrorCode.ZSTD_error_frameParameter_unsupported.raw() ||
-                code == sys::ZSTD_ErrorCode.ZSTD_error_parameter_unsupported.raw() ||
-                code == sys::ZSTD_ErrorCode.ZSTD_error_parameter_combination_unsupported.raw() ||
-                code == sys::ZSTD_ErrorCode.ZSTD_error_parameter_outOfBound.raw()
+            code == sys::ZSTD_ErrorCode::ZSTD_error_version_unsupported.raw() ||
+                code == sys::ZSTD_ErrorCode::ZSTD_error_frameParameter_unsupported.raw() ||
+                code == sys::ZSTD_ErrorCode::ZSTD_error_parameter_unsupported.raw() ||
+                code == sys::ZSTD_ErrorCode::ZSTD_error_parameter_combination_unsupported.raw() ||
+                code == sys::ZSTD_ErrorCode::ZSTD_error_parameter_outOfBound.raw()
         ) {
-            return CompressError.unsupported;
+            return CompressError::unsupported;
         }
     }
-    return CompressError.corrupt;
+    return CompressError::corrupt;
 }
 
 fn valid_level(level: i32): bool {
@@ -90,11 +90,11 @@ pub struct Dictionary {
 /// bounds.
 /// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
 /// distinguishes unsupported input, output capacity and stream errors.
-pub fn Dictionary.from_bytes(bytes: Slice<u8>): Self fails CompressError {
+pub fn Dictionary::from_bytes(bytes: Slice<u8>): Self fails CompressError {
     if (bytes.len() == 0) {
-        return err(CompressError.corrupt);
+        return err(CompressError::corrupt);
     }
-    var buf = ArrayList<u8>.new();
+    var buf = ArrayList<u8>::new();
     match buf.try_extend_from_slice(bytes) {
         ok() => {},
         err(_) => { // fallback: error translated to domain error type
@@ -109,15 +109,15 @@ pub fn Dictionary.from_bytes(bytes: Slice<u8>): Self fails CompressError {
 /// training.
 /// @fails output_too_small,checksum_mismatch,unsupported,io The shared codec error type also
 /// distinguishes unsupported input, output capacity and stream errors.
-pub fn Dictionary.train(
+pub fn Dictionary::train(
     samples: Slice<Slice<u8>>,
     max_size: usize
 ): Self fails CompressError {
     if (samples.len() == 0 || max_size < 256) {
-        return err(CompressError.unsupported);
+        return err(CompressError::unsupported);
     }
-    var flat = ArrayList<u8>.new();
-    var sizes = ArrayList<c_size>.new();
+    var flat = ArrayList<u8>::new();
+    var sizes = ArrayList<c_size>::new();
     var non_empty: usize = 0;
     var i: usize = 0;
     while (i < samples.len()) {
@@ -140,9 +140,9 @@ pub fn Dictionary.train(
         i += 1;
     }
     if (non_empty == 0 || flat.len() == 0) {
-        return err(CompressError.corrupt);
+        return err(CompressError::corrupt);
     }
-    var dict_buf = ArrayList<u8>.new();
+    var dict_buf = ArrayList<u8>::new();
     match dict_buf.try_resize_zeroed(max_size) {
         ok() => {},
         err(_) => { // fallback: error translated to domain error type
@@ -156,7 +156,7 @@ pub fn Dictionary.train(
         let lp = &raw sizes.as_slice()[0];
         let res = sys::ZDICT_trainFromBuffer(dp, max_size, sp, lp, non_empty as c_uint,); // ffi: range checked for C ABI / wire boundary
         if (sys::ZDICT_isError(res) != 0) {
-            return err(CompressError.corrupt);
+            return err(CompressError::corrupt);
         }
         dict_buf.truncate(res as usize);
     }
@@ -164,7 +164,7 @@ pub fn Dictionary.train(
 }
 
 /// Returns the raw dictionary bytes.
-pub fn Dictionary.bytes(self: &Self): Slice<u8> {
+pub fn Dictionary.bytes(): Slice<u8> {
     return self.data.as_slice();
 }
 
@@ -187,9 +187,9 @@ pub fn compress(
     level: i32
 ): usize fails CompressError {
     if (!valid_level(level)) {
-        return err(CompressError.unsupported);
+        return err(CompressError::unsupported);
     }
-    var enc = try Encoder.new(level);
+    var enc = try Encoder::new(level);
     return enc.compress(src, dst);
 }
 
@@ -205,9 +205,9 @@ pub fn compress_to(
     level: i32
 ) fails CompressError {
     if (!valid_level(level)) {
-        return err(CompressError.unsupported);
+        return err(CompressError::unsupported);
     }
-    var enc = try Encoder.new(level);
+    var enc = try Encoder::new(level);
     return enc.compress_to(src, out);
 }
 
@@ -221,7 +221,7 @@ pub fn decompress(
     dst: SliceMut<u8>,
     limits: Limits
 ): usize fails CompressError {
-    var dec = try Decoder.new(limits);
+    var dec = try Decoder::new(limits);
     return dec.decompress(src, dst);
 }
 
@@ -237,7 +237,7 @@ pub fn decompress_to(
     out: &mut ArrayList<u8>,
     limits: Limits
 ) fails CompressError {
-    var dec = try Decoder.new(limits);
+    var dec = try Decoder::new(limits);
     return dec.decompress_to(src, out);
 }
 
@@ -266,9 +266,9 @@ drop fn Encoder(self: &mut Encoder) {
 /// @fails io The underlying stream reports an I/O failure.
 /// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
 /// unsupported input, output capacity and stream errors.
-pub fn Encoder.new(level: i32): Self fails CompressError {
+pub fn Encoder::new(level: i32): Self fails CompressError {
     if (!valid_level(level)) {
-        return err(CompressError.unsupported);
+        return err(CompressError::unsupported);
     }
     /// SAFETY(ffi): Allocates owned `ZSTD_CCtx` and sets valid compression level parameter.
     unsafe {
@@ -276,7 +276,7 @@ pub fn Encoder.new(level: i32): Self fails CompressError {
         if let cctx = raw {
             let r = sys::ZSTD_CCtx_setParameter(
                 cctx,
-                sys::ZSTD_cParameter.ZSTD_c_compressionLevel,
+                sys::ZSTD_cParameter::ZSTD_c_compressionLevel,
                 level,
             );
             if (sys::ZSTD_isError(r) != 0) {
@@ -295,9 +295,9 @@ pub fn Encoder.new(level: i32): Self fails CompressError {
 /// @fails io The underlying stream reports an I/O failure.
 /// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
 /// unsupported input, output capacity and stream errors.
-pub fn Encoder.with_dictionary(level: i32, dict: &Dictionary): Self fails CompressError {
+pub fn Encoder::with_dictionary(level: i32, dict: &Dictionary): Self fails CompressError {
     if (!valid_level(level)) {
-        return err(CompressError.unsupported);
+        return err(CompressError::unsupported);
     }
     let db = dict.bytes();
     var dummy: u8 = 0;
@@ -323,7 +323,7 @@ pub fn Encoder.with_dictionary(level: i32, dict: &Dictionary): Self fails Compre
             return ok(Encoder { cctx: raw_cctx, cdict: raw_cd, custom_wlog: false });
         }
         sys::ZSTD_freeCCtx(raw_cctx);
-        return err(CompressError.corrupt);
+        return err(CompressError::corrupt);
     }
 }
 
@@ -332,13 +332,13 @@ pub fn Encoder.with_dictionary(level: i32, dict: &Dictionary): Self fails Compre
 /// bounds.
 /// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
 /// distinguishes unsupported input, output capacity and stream errors.
-pub fn Encoder.set_window_log(self: &mut Self, window_log: u8) fails CompressError {
+pub mut fn Encoder.set_window_log(window_log: u8) fails CompressError {
     if let cctx = self.cctx {
         /// SAFETY(ffi): Applies `ZSTD_c_windowLog` on live owned `cctx` handle.
         unsafe {
             let r = sys::ZSTD_CCtx_setParameter(
                 cctx,
-                sys::ZSTD_cParameter.ZSTD_c_windowLog,
+                sys::ZSTD_cParameter::ZSTD_c_windowLog,
                 window_log,
             );
             if (sys::ZSTD_isError(r) != 0) {
@@ -348,7 +348,7 @@ pub fn Encoder.set_window_log(self: &mut Self, window_log: u8) fails CompressErr
         self.custom_wlog = window_log != 0;
         return ok();
     }
-    return err(CompressError.unsupported);
+    return err(CompressError::unsupported);
 }
 
 /// Enables or disables 64-bit content checksum (xxHash64 low 32 bits) on subsequent frames.
@@ -356,7 +356,7 @@ pub fn Encoder.set_window_log(self: &mut Self, window_log: u8) fails CompressErr
 /// bounds.
 /// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
 /// distinguishes unsupported input, output capacity and stream errors.
-pub fn Encoder.set_checksum(self: &mut Self, enabled: bool) fails CompressError {
+pub mut fn Encoder.set_checksum(enabled: bool) fails CompressError {
     if let cctx = self.cctx {
         var flag: c_int = 0;
         if (enabled) {
@@ -366,7 +366,7 @@ pub fn Encoder.set_checksum(self: &mut Self, enabled: bool) fails CompressError 
         unsafe {
             let r = sys::ZSTD_CCtx_setParameter(
                 cctx,
-                sys::ZSTD_cParameter.ZSTD_c_checksumFlag,
+                sys::ZSTD_cParameter::ZSTD_c_checksumFlag,
                 flag,
             );
             if (sys::ZSTD_isError(r) != 0) {
@@ -375,7 +375,7 @@ pub fn Encoder.set_checksum(self: &mut Self, enabled: bool) fails CompressError 
         }
         return ok();
     }
-    return err(CompressError.unsupported);
+    return err(CompressError::unsupported);
 }
 
 /// Compresses `src` into `dst`, returning the compressed byte count.
@@ -383,8 +383,8 @@ pub fn Encoder.set_checksum(self: &mut Self, enabled: bool) fails CompressError 
 /// bounds.
 /// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
 /// distinguishes unsupported input, output capacity and stream errors.
-pub fn Encoder.compress(
-    self: &mut Self,
+pub mut fn Encoder.compress(
+    
     src: Slice<u8>,
     dst: SliceMut<u8>
 ): usize fails CompressError {
@@ -394,7 +394,7 @@ pub fn Encoder.compress(
         unsafe {
             let rr = sys::ZSTD_CCtx_reset(
                 cctx,
-                sys::ZSTD_ResetDirective.ZSTD_reset_session_only
+                sys::ZSTD_ResetDirective::ZSTD_reset_session_only
             );
             if (sys::ZSTD_isError(rr) != 0) {
                 return err(map_zstd_code(rr));
@@ -426,31 +426,31 @@ pub fn Encoder.compress(
                 cctx,
                 &raw mut out_buf,
                 &raw mut in_buf,
-                sys::ZSTD_EndDirective.ZSTD_e_flush,
+                sys::ZSTD_EndDirective::ZSTD_e_flush,
             );
             if (sys::ZSTD_isError(r1) != 0) {
                 return err(map_zstd_code(r1));
             }
             if ((in_buf.pos as usize) < src.len()) {
-                return err(CompressError.output_too_small);
+                return err(CompressError::output_too_small);
             }
             var empty_in = sys::ZSTD_inBuffer { src: sp, size: 0, pos: 0 };
             let ret = sys::ZSTD_compressStream2(
                 cctx,
                 &raw mut out_buf,
                 &raw mut empty_in,
-                sys::ZSTD_EndDirective.ZSTD_e_end,
+                sys::ZSTD_EndDirective::ZSTD_e_end,
             );
             if (sys::ZSTD_isError(ret) != 0) {
                 return err(map_zstd_code(ret));
             }
             if (ret != 0) {
-                return err(CompressError.output_too_small);
+                return err(CompressError::output_too_small);
             }
             return ok(out_buf.pos as usize);
         }
     }
-    return err(CompressError.unsupported);
+    return err(CompressError::unsupported);
 }
 
 /// Compresses `src` and appends the frame onto `out`.
@@ -459,8 +459,8 @@ pub fn Encoder.compress(
 /// @fails output_too_small The supplied destination cannot hold the produced bytes.
 /// @fails corrupt,checksum_mismatch,io The shared codec error type also distinguishes unsupported
 /// input, output capacity and stream errors.
-pub fn Encoder.compress_to(
-    self: &mut Self,
+pub mut fn Encoder.compress_to(
+    
     src: Slice<u8>,
     out: &mut ArrayList<u8>
 ) fails CompressError {
@@ -509,14 +509,14 @@ drop fn Decoder(self: &mut Decoder) {
 /// @fails io The underlying stream reports an I/O failure.
 /// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
 /// unsupported input, output capacity and stream errors.
-pub fn Decoder.new(limits: Limits): Self fails CompressError {
+pub fn Decoder::new(limits: Limits): Self fails CompressError {
     /// SAFETY(ffi): Allocates owned `ZSTD_DCtx` and applies `window_log_max` limit.
     unsafe {
         let raw = sys::ZSTD_createDCtx();
         if let dctx = raw {
             let r = sys::ZSTD_DCtx_setParameter(
                 dctx,
-                sys::ZSTD_dParameter.ZSTD_d_windowLogMax,
+                sys::ZSTD_dParameter::ZSTD_d_windowLogMax,
                 limits.window_log_max,
             );
             if (sys::ZSTD_isError(r) != 0) {
@@ -535,7 +535,7 @@ pub fn Decoder.new(limits: Limits): Self fails CompressError {
 /// @fails io The underlying stream reports an I/O failure.
 /// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
 /// unsupported input, output capacity and stream errors.
-pub fn Decoder.with_dictionary(limits: Limits, dict: &Dictionary): Self fails CompressError {
+pub fn Decoder::with_dictionary(limits: Limits, dict: &Dictionary): Self fails CompressError {
     let db = dict.bytes();
     var dummy: u8 = 0;
     /// SAFETY(ffi): Allocates `ZSTD_DCtx` and digested `ZSTD_DDict` from `db` bytes.
@@ -546,7 +546,7 @@ pub fn Decoder.with_dictionary(limits: Limits, dict: &Dictionary): Self fails Co
         }
         let rw = sys::ZSTD_DCtx_setParameter(
             raw_dctx,
-            sys::ZSTD_dParameter.ZSTD_d_windowLogMax,
+            sys::ZSTD_dParameter::ZSTD_d_windowLogMax,
             limits.window_log_max,
         );
         if (sys::ZSTD_isError(rw) != 0) {
@@ -569,7 +569,7 @@ pub fn Decoder.with_dictionary(limits: Limits, dict: &Dictionary): Self fails Co
             return ok(Decoder { dctx: raw_dctx, ddict: raw_dd, limits: limits });
         }
         sys::ZSTD_freeDCtx(raw_dctx);
-        return err(CompressError.corrupt);
+        return err(CompressError::corrupt);
     }
 }
 
@@ -578,13 +578,13 @@ pub fn Decoder.with_dictionary(limits: Limits, dict: &Dictionary): Self fails Co
 /// @fails limit_exceeded Decoded output exceeds the configured limit.
 /// @fails output_too_small,unsupported,io The shared codec error type also distinguishes unsupported
 /// input, output capacity and stream errors.
-pub fn Decoder.decompress(
-    self: &mut Self,
+pub mut fn Decoder.decompress(
+    
     src: Slice<u8>,
     dst: SliceMut<u8>
 ): usize fails CompressError {
     if (src.len() == 0) {
-        return err(CompressError.corrupt);
+        return err(CompressError::corrupt);
     }
     if let dctx = self.dctx {
         var dummy: u8 = 0;
@@ -592,7 +592,7 @@ pub fn Decoder.decompress(
         unsafe {
             let rr = sys::ZSTD_DCtx_reset(
                 dctx,
-                sys::ZSTD_ResetDirective.ZSTD_reset_session_only
+                sys::ZSTD_ResetDirective::ZSTD_reset_session_only
             );
             if (sys::ZSTD_isError(rr) != 0) {
                 return err(map_zstd_code(rr));
@@ -600,16 +600,16 @@ pub fn Decoder.decompress(
             let sp = (&raw src[0]).cast<void>();
             let fcs = sys::ZSTD_getFrameContentSize(sp, src.len()) as u64;
             if (fcs == sys::ZSTD_CONTENTSIZE_ERROR) {
-                return err(CompressError.corrupt);
+                return err(CompressError::corrupt);
             }
             if (fcs != sys::ZSTD_CONTENTSIZE_UNKNOWN && fcs > self.limits.max_output) {
-                return err(CompressError.limit_exceeded);
+                return err(CompressError::limit_exceeded);
             }
             if (
                 (dst.len() as u64) > self.limits.max_output &&
                     fcs != sys::ZSTD_CONTENTSIZE_UNKNOWN && fcs > (dst.len() as u64)
             ) {
-                return err(CompressError.output_too_small);
+                return err(CompressError::output_too_small);
             }
             var dp = (&raw mut dummy).cast<void>();
             if (dst.len() > 0) {
@@ -620,12 +620,12 @@ pub fn Decoder.decompress(
                 return err(map_zstd_code(res));
             }
             if ((res as u64) > self.limits.max_output) {
-                return err(CompressError.limit_exceeded);
+                return err(CompressError::limit_exceeded);
             }
             return ok(res as usize);
         }
     }
-    return err(CompressError.unsupported);
+    return err(CompressError::unsupported);
 }
 
 /// Streams and decompresses `src` (handling single, unknown-size, skippable, and concatenated frames)
@@ -635,20 +635,20 @@ pub fn Decoder.decompress(
 /// @fails output_too_small The supplied destination cannot hold the produced bytes.
 /// @fails unsupported,io The shared codec error type also distinguishes unsupported input, output
 /// capacity and stream errors.
-pub fn Decoder.decompress_to(
-    self: &mut Self,
+pub mut fn Decoder.decompress_to(
+    
     src: Slice<u8>,
     out: &mut ArrayList<u8>
 ) fails CompressError {
     if (src.len() == 0) {
-        return err(CompressError.corrupt);
+        return err(CompressError::corrupt);
     }
     if let dctx = self.dctx {
         /// SAFETY(ffi): Resets `dctx` and streams `src` frame into dynamically grown `out` buffer under `limits.max_output`.
         unsafe {
             let rr = sys::ZSTD_DCtx_reset(
                 dctx,
-                sys::ZSTD_ResetDirective.ZSTD_reset_session_only
+                sys::ZSTD_ResetDirective::ZSTD_reset_session_only
             );
             if (sys::ZSTD_isError(rr) != 0) {
                 return err(map_zstd_code(rr));
@@ -656,11 +656,11 @@ pub fn Decoder.decompress_to(
             let sp = (&raw src[0]).cast<void>();
             let fcs = sys::ZSTD_getFrameContentSize(sp, src.len()) as u64;
             if (fcs == sys::ZSTD_CONTENTSIZE_ERROR) {
-                return err(CompressError.corrupt);
+                return err(CompressError::corrupt);
             }
             if (fcs != sys::ZSTD_CONTENTSIZE_UNKNOWN) {
                 if (fcs > self.limits.max_output) {
-                    return err(CompressError.limit_exceeded);
+                    return err(CompressError::limit_exceeded);
                 }
                 if (fcs > 0) {
                     match out.try_reserve(fcs as usize) {
@@ -689,7 +689,7 @@ pub fn Decoder.decompress_to(
                 }
                 let wrote = out_buf.pos as usize;
                 if ((wrote as u64) > self.limits.max_output - total_out) {
-                    return err(CompressError.limit_exceeded);
+                    return err(CompressError::limit_exceeded);
                 }
                 if (wrote > 0) {
                     match out.try_extend_from_slice(scratch[0..wrote]) {
@@ -705,18 +705,18 @@ pub fn Decoder.decompress_to(
                 } else {
                     in_frame = true;
                     if ((in_buf.pos as usize) >= src.len() && wrote == 0) {
-                        return err(CompressError.corrupt);
+                        return err(CompressError::corrupt);
                     }
                 }
             }
             return ok();
         }
     }
-    return err(CompressError.unsupported);
+    return err(CompressError::unsupported);
 }
 
 /// Streaming Zstandard encoder implementing `std::io::Write`.
-pub struct FrameWriter<W: Write> impl Write {
+pub struct FrameWriter<W: Write>: Write {
     inner: W;
     cctx: sys::ZSTD_CCtx*?;
     cdict: sys::ZSTD_CDict*?;
@@ -741,7 +741,7 @@ drop fn FrameWriter(self: &mut Self) {
 }
 
 fn init_writer_buf(): ArrayList<u8> fails CompressError {
-    var out_buf = ArrayList<u8>.new();
+    var out_buf = ArrayList<u8>::new();
     var cap = FRAME_OUT_CHUNK;
     /// SAFETY(ffi): Queries constant `ZSTD_CStreamOutSize` buffer recommendation.
     unsafe {
@@ -765,9 +765,9 @@ fn init_writer_buf(): ArrayList<u8> fails CompressError {
 /// @fails io The underlying stream reports an I/O failure.
 /// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
 /// unsupported input, output capacity and stream errors.
-pub fn FrameWriter.new(inner: W, level: i32): Self fails CompressError {
+pub fn FrameWriter::new(inner: W, level: i32): Self fails CompressError {
     if (!valid_level(level)) {
-        return err(CompressError.unsupported);
+        return err(CompressError::unsupported);
     }
     var out_buf = try init_writer_buf();
     /// SAFETY(ffi): Allocates owned `ZSTD_CCtx` and configures streaming level.
@@ -776,7 +776,7 @@ pub fn FrameWriter.new(inner: W, level: i32): Self fails CompressError {
         if let cctx = raw {
             let r = sys::ZSTD_CCtx_setParameter(
                 cctx,
-                sys::ZSTD_cParameter.ZSTD_c_compressionLevel,
+                sys::ZSTD_cParameter::ZSTD_c_compressionLevel,
                 level,
             );
             if (sys::ZSTD_isError(r) != 0) {
@@ -804,13 +804,13 @@ pub fn FrameWriter.new(inner: W, level: i32): Self fails CompressError {
 /// @fails io The underlying stream reports an I/O failure.
 /// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
 /// unsupported input, output capacity and stream errors.
-pub fn FrameWriter.with_dictionary(
+pub fn FrameWriter::with_dictionary(
     inner: W,
     level: i32,
     dict: &Dictionary
 ): Self fails CompressError {
     if (!valid_level(level)) {
-        return err(CompressError.unsupported);
+        return err(CompressError::unsupported);
     }
     var out_buf = try init_writer_buf();
     let db = dict.bytes();
@@ -846,12 +846,12 @@ pub fn FrameWriter.with_dictionary(
             );
         }
         sys::ZSTD_freeCCtx(raw_cctx);
-        return err(CompressError.corrupt);
+        return err(CompressError::corrupt);
     }
 }
 
-fn FrameWriter.pump(
-    self: &mut Self,
+mut fn FrameWriter.pump(
+    
     bytes: Slice<u8>,
     op: sys::ZSTD_EndDirective
 ): CompressError? {
@@ -894,11 +894,11 @@ fn FrameWriter.pump(
                         ok() => {},
                         err(e) => {
                             self.failed = true;
-                            return CompressError.io { error: e };
+                            return CompressError::io { error: e };
                         },
                     }
                 }
-                if (op.raw() == sys::ZSTD_EndDirective.ZSTD_e_continue.raw()) {
+                if (op.raw() == sys::ZSTD_EndDirective::ZSTD_e_continue.raw()) {
                     if ((in_buf.pos as usize) >= bytes.len()) {
                         break;
                     }
@@ -911,25 +911,25 @@ fn FrameWriter.pump(
         }
         return null;
     }
-    return CompressError.unsupported;
+    return CompressError::unsupported;
 }
 
 /// Implements `std::io::Write`, streaming compressed blocks into the inner sink.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn FrameWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn FrameWriter::Write.write(bytes: Slice<u8>): usize fails IoError {
     if (self.failed || self.finished) {
-        return err(IoError { kind: IoErrorKind.invalid_input, code: 0 });
+        return err(IoError { kind: IoErrorKind::invalid_input, code: 0 });
     }
     if (bytes.len() == 0) {
         return ok(0);
     }
-    if let e = self.pump(bytes, sys::ZSTD_EndDirective.ZSTD_e_continue) {
+    if let e = self.pump(bytes, sys::ZSTD_EndDirective::ZSTD_e_continue) {
         match e {
             .io { error } => {
                 return err(error);
             },
             _ => {
-                return err(IoError { kind: IoErrorKind.invalid_input, code: 0 });
+                return err(IoError { kind: IoErrorKind::invalid_input, code: 0 });
             },
         }
     }
@@ -942,15 +942,15 @@ pub fn FrameWriter.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails I
 /// @fails io The underlying stream reports an I/O failure.
 /// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
 /// unsupported input, output capacity and stream errors.
-pub fn FrameWriter.flush(self: &mut Self) fails CompressError {
+pub mut fn FrameWriter.flush() fails CompressError {
     if (self.failed) {
-        return err(CompressError.corrupt);
+        return err(CompressError::corrupt);
     }
     if (self.finished) {
         return ok();
     }
     let empty: u8[0] = [];
-    if let e = self.pump(&empty, sys::ZSTD_EndDirective.ZSTD_e_flush) {
+    if let e = self.pump(&empty, sys::ZSTD_EndDirective::ZSTD_e_flush) {
         return err(e);
     }
     return ok();
@@ -962,28 +962,28 @@ pub fn FrameWriter.flush(self: &mut Self) fails CompressError {
 /// @fails io The underlying stream reports an I/O failure.
 /// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
 /// unsupported input, output capacity and stream errors.
-pub fn FrameWriter.finish(self: &mut Self) fails CompressError {
+pub mut fn FrameWriter.finish() fails CompressError {
     if (self.failed) {
-        return err(CompressError.corrupt);
+        return err(CompressError::corrupt);
     }
     if (self.finished) {
         return ok();
     }
     self.finished = true;
     let empty: u8[0] = [];
-    if let e = self.pump(&empty, sys::ZSTD_EndDirective.ZSTD_e_end) {
+    if let e = self.pump(&empty, sys::ZSTD_EndDirective::ZSTD_e_end) {
         return err(e);
     }
     return ok();
 }
 
 /// Returns a shared reference to the underlying writer.
-pub fn FrameWriter.get_ref(self: &Self): &W {
+pub fn FrameWriter.get_ref(): &W {
     return &self.inner;
 }
 
 /// Returns a mutable reference to the underlying writer.
-pub fn FrameWriter.get_mut(self: &mut Self): &mut W {
+pub mut fn FrameWriter.get_mut(): &mut W {
     return &mut self.inner;
 }
 
@@ -993,7 +993,7 @@ pub fn FrameWriter.get_mut(self: &mut Self): &mut W {
 /// @fails io The underlying stream reports an I/O failure.
 /// @fails corrupt,output_too_small,checksum_mismatch The shared codec error type also distinguishes
 /// unsupported input, output capacity and stream errors.
-pub fn FrameWriter.into_inner(self: Self): W fails CompressError {
+pub move fn FrameWriter.into_inner(): W fails CompressError {
     var me = move self;
     try me.finish();
     /// SAFETY(raw-rw): Frees `cctx`/`cdict`, reads `me.inner` out once, and places `me` into `Uninit` to skip drop.
@@ -1006,7 +1006,7 @@ pub fn FrameWriter.into_inner(self: Self): W fails CompressError {
             sys::ZSTD_freeCDict(d);
             me.cdict = null;
         }
-        var spent = memory::Uninit<FrameWriter<W>>.new();
+        var spent = memory::Uninit<FrameWriter<W>>::new();
         let inner = (&raw me.inner).read();
         let out_buf = (&raw me.out_buf).read();
         spent.write(move me);
@@ -1016,7 +1016,7 @@ pub fn FrameWriter.into_inner(self: Self): W fails CompressError {
 }
 
 /// Streaming Zstandard decoder implementing `std::io::Read`.
-pub struct FrameReader<R: Read> impl Read {
+pub struct FrameReader<R: Read>: Read {
     inner: R;
     dctx: sys::ZSTD_DCtx*?;
     ddict: sys::ZSTD_DDict*?;
@@ -1044,7 +1044,7 @@ drop fn FrameReader(self: &mut Self) {
 }
 
 fn init_reader_buf(): ArrayList<u8> fails CompressError {
-    var in_buf = ArrayList<u8>.new();
+    var in_buf = ArrayList<u8>::new();
     var cap = FRAME_IN_CHUNK;
     /// SAFETY(ffi): Queries constant `ZSTD_DStreamInSize` input chunk size recommendation.
     unsafe {
@@ -1063,7 +1063,7 @@ fn init_reader_buf(): ArrayList<u8> fails CompressError {
 }
 
 /// Creates a `FrameReader` reading from `inner` while enforcing `limits`.
-pub fn FrameReader.new(inner: R, limits: Limits): Self {
+pub fn FrameReader::new(inner: R, limits: Limits): Self {
     var raw_dctx: sys::ZSTD_DCtx*? = null;
     var init_err = false;
     /// SAFETY(ffi): Creates `ZSTD_DCtx` and configures `ZSTD_d_windowLogMax` for streaming `FrameReader`.
@@ -1074,7 +1074,7 @@ pub fn FrameReader.new(inner: R, limits: Limits): Self {
         } else {
             let rw = sys::ZSTD_DCtx_setParameter(
                 raw,
-                sys::ZSTD_dParameter.ZSTD_d_windowLogMax,
+                sys::ZSTD_dParameter::ZSTD_d_windowLogMax,
                 limits.window_log_max,
             );
             if (sys::ZSTD_isError(rw) != 0) {
@@ -1085,7 +1085,7 @@ pub fn FrameReader.new(inner: R, limits: Limits): Self {
             }
         }
     }
-    var in_buf = ArrayList<u8>.new();
+    var in_buf = ArrayList<u8>::new();
     match init_reader_buf() {
         ok(b) => {
             in_buf = move b;
@@ -1111,7 +1111,7 @@ pub fn FrameReader.new(inner: R, limits: Limits): Self {
 }
 
 /// Creates a `FrameReader` reading with `dict` and enforcing `limits`.
-pub fn FrameReader.with_dictionary(inner: R, limits: Limits, dict: &Dictionary): Self {
+pub fn FrameReader::with_dictionary(inner: R, limits: Limits, dict: &Dictionary): Self {
     var raw_dctx: sys::ZSTD_DCtx*? = null;
     var raw_ddict: sys::ZSTD_DDict*? = null;
     var init_err = false;
@@ -1125,7 +1125,7 @@ pub fn FrameReader.with_dictionary(inner: R, limits: Limits, dict: &Dictionary):
         } else {
             let rw = sys::ZSTD_DCtx_setParameter(
                 raw,
-                sys::ZSTD_dParameter.ZSTD_d_windowLogMax,
+                sys::ZSTD_dParameter::ZSTD_d_windowLogMax,
                 limits.window_log_max,
             );
             var dp = (&raw dummy).cast<void>();
@@ -1156,7 +1156,7 @@ pub fn FrameReader.with_dictionary(inner: R, limits: Limits, dict: &Dictionary):
             }
         }
     }
-    var in_buf = ArrayList<u8>.new();
+    var in_buf = ArrayList<u8>::new();
     match init_reader_buf() {
         ok(b) => {
             in_buf = move b;
@@ -1181,7 +1181,7 @@ pub fn FrameReader.with_dictionary(inner: R, limits: Limits, dict: &Dictionary):
     };
 }
 
-fn FrameReader.refill(self: &mut Self): bool fails IoError {
+mut fn FrameReader.refill(): bool fails IoError {
     if (self.in_pos < self.in_len) {
         return ok(true);
     }
@@ -1201,9 +1201,9 @@ fn FrameReader.refill(self: &mut Self): bool fails IoError {
 
 /// Implements `std::io::Read`, mapping corrupt frames or exceeded limits to `ErrorKind.invalid_data`.
 /// @fails Propagates input errors from the underlying stream or operating system.
-pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+pub mut fn FrameReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
     if (self.init_error) {
-        return err(IoError { kind: IoErrorKind.out_of_memory, code: 0 });
+        return err(IoError { kind: IoErrorKind::out_of_memory, code: 0 });
     }
     if (buf.len() == 0) {
         return ok(0);
@@ -1213,10 +1213,10 @@ pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Io
             let has_in = try self.refill();
             if (!has_in) {
                 if (self.in_frame) {
-                    return err(IoError { kind: IoErrorKind.unexpected_eof, code: 0 });
+                    return err(IoError { kind: IoErrorKind::unexpected_eof, code: 0 });
                 }
                 if (self.total_out == 0 && !self.saw_frame) {
-                    return err(IoError { kind: IoErrorKind.invalid_data, code: 0 });
+                    return err(IoError { kind: IoErrorKind::invalid_data, code: 0 });
                 }
                 return ok(0);
             }
@@ -1235,11 +1235,11 @@ pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Io
                 let ret = sys::ZSTD_decompressStream(dctx, &raw mut out_b, &raw mut in_b);
                 self.in_pos = in_b.pos as usize;
                 if (sys::ZSTD_isError(ret) != 0) {
-                    return err(IoError { kind: IoErrorKind.invalid_data, code: 0 });
+                    return err(IoError { kind: IoErrorKind::invalid_data, code: 0 });
                 }
                 let wrote = out_b.pos as usize;
                 if ((wrote as u64) > self.limits.max_output - self.total_out) {
-                    return err(IoError { kind: IoErrorKind.invalid_data, code: 0 });
+                    return err(IoError { kind: IoErrorKind::invalid_data, code: 0 });
                 }
                 self.total_out += wrote as u64;
                 if (ret == 0) {
@@ -1254,21 +1254,21 @@ pub fn FrameReader.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails Io
             }
         }
     }
-    return err(IoError { kind: IoErrorKind.out_of_memory, code: 0 });
+    return err(IoError { kind: IoErrorKind::out_of_memory, code: 0 });
 }
 
 /// Returns a shared reference to the underlying reader.
-pub fn FrameReader.get_ref(self: &Self): &R {
+pub fn FrameReader.get_ref(): &R {
     return &self.inner;
 }
 
 /// Returns a mutable reference to the underlying reader.
-pub fn FrameReader.get_mut(self: &mut Self): &mut R {
+pub mut fn FrameReader.get_mut(): &mut R {
     return &mut self.inner;
 }
 
 /// Unwraps and returns ownership of the underlying reader `R`.
-pub fn FrameReader.into_inner(self: Self): R {
+pub move fn FrameReader.into_inner(): R {
     var me = move self;
     /// SAFETY(raw-rw): Frees `dctx`/`ddict`, reads `me.inner` out once, and places `me` into `Uninit` without drop.
     unsafe {
@@ -1280,7 +1280,7 @@ pub fn FrameReader.into_inner(self: Self): R {
             sys::ZSTD_freeDDict(d);
             me.ddict = null;
         }
-        var spent = memory::Uninit<FrameReader<R>>.new();
+        var spent = memory::Uninit<FrameReader<R>>::new();
         let inner = (&raw me.inner).read();
         let in_buf = (&raw me.in_buf).read();
         spent.write(move me);

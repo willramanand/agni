@@ -43,41 +43,41 @@ pub ref struct Writer<ref W: Write> {
 }
 
 /// Creates a streaming XML `Writer` targeting `inner` with `Options.default()`.
-pub fn Writer.new(inner: W): Self {
+pub fn Writer::new(inner: W): Self {
     return Writer<W> {
         inner: move inner,
-        options: Options.default(),
-        stack_buf: ArrayList<u8>.new(),
-        stack_ends: ArrayList<usize>.new(),
+        options: Options::default(),
+        stack_buf: ArrayList<u8>::new(),
+        stack_ends: ArrayList<usize>::new(),
         in_start_tag: false,
         has_root: false,
         root_closed: false,
         has_decl: false,
         has_prolog_misc: false,
-        attr_names_buf: ArrayList<u8>.new(),
-        attr_names_ends: ArrayList<usize>.new(),
-        attr_buckets: ArrayList<u32>.new(),
+        attr_names_buf: ArrayList<u8>::new(),
+        attr_names_ends: ArrayList<usize>::new(),
+        attr_buckets: ArrayList<u32>::new(),
     };
 }
 
 /// Creates a streaming XML `Writer` targeting `inner` with validated `options`.
 /// @fails Rejects incompatible XML settings before processing any records.
-pub fn Writer.with_options(inner: W, options: Options): Self fails Error {
+pub fn Writer::with_options(inner: W, options: Options): Self fails Error {
     try err_mod::validate_options(&options);
-    var w = Writer<W>.new(move inner);
+    var w = Writer<W>::new(move inner);
     w.options = options;
     return ok(w);
 }
 
 /// Creates a streaming XML `Writer` borrowing any `std::io::Write` sink via `WriteRef`.
 pub fn writer_to(out: &mut Write): Writer<WriteRef> {
-    return Writer<WriteRef>.new(WriteRef.new(move out));
+    return Writer<WriteRef>::new(WriteRef::new(move out));
 }
 
 /// Creates a streaming XML `Writer` borrowing `out` with validated `options`.
 /// @fails Rejects incompatible XML settings before processing any records.
 pub fn writer_to_with(out: &mut Write, options: Options): Writer<WriteRef> fails Error {
-    return Writer<WriteRef>.with_options(WriteRef.new(move out), options);
+    return Writer<WriteRef>::with_options(WriteRef::new(move out), options);
 }
 
 fn write_raw_to<ref W: Write>(inner: &mut W, bytes: Slice<u8>) fails Error {
@@ -86,16 +86,16 @@ fn write_raw_to<ref W: Write>(inner: &mut W, bytes: Slice<u8>) fails Error {
             return ok();
         },
         err(e) => {
-            return err(Error.from_io(e));
+            return err(Error::from_io(e));
         },
     }
 }
 
-fn Writer.write_raw(self: &mut Self, bytes: Slice<u8>) fails Error {
+mut fn Writer.write_raw(bytes: Slice<u8>) fails Error {
     return write_raw_to(&mut self.inner, bytes);
 }
 
-fn Writer.close_open_start_tag(self: &mut Self) fails Error {
+mut fn Writer.close_open_start_tag() fails Error {
     if (self.in_start_tag) {
         try self.write_raw(">".bytes());
         self.in_start_tag = false;
@@ -103,22 +103,22 @@ fn Writer.close_open_start_tag(self: &mut Self) fails Error {
     return ok();
 }
 
-fn Writer.validate_name_slice(self: &Self, bytes: Slice<u8>) fails Error {
+fn Writer.validate_name_slice(bytes: Slice<u8>) fails Error {
     if (bytes.len() > self.options.max_name_bytes) {
-        return err(Error.from_kind(.name_too_long));
+        return err(Error::from_kind(.name_too_long));
     }
     return chars::validate_xml_name(bytes);
 }
 
-fn Writer.validate_token_slice(self: &Self, bytes: Slice<u8>) fails Error {
+fn Writer.validate_token_slice(bytes: Slice<u8>) fails Error {
     if (bytes.len() > self.options.limits.max_string_bytes) {
-        return err(Error.from_kind(.string_too_long));
+        return err(Error::from_kind(.string_too_long));
     }
     return chars::validate_xml_bytes(bytes);
 }
 
 fn hash_attr_name(name: Slice<u8>): u64 {
-    var h = SipHash13.with_keys(0x584D4C5F57524954, 0x415454525F484153);
+    var h = SipHash13::with_keys(0x584D4C5F57524954, 0x415454525F484153);
     h.write(name);
     return h.finish();
 }
@@ -129,11 +129,11 @@ fn rebuild_writer_attr_buckets(
     attr_names_buf: Slice<u8>,
     cap: usize
 ) fails Error {
-    var nb = ArrayList<u32>.new();
+    var nb = ArrayList<u32>::new();
     match nb.try_resize_zeroed(cap) {
         ok() => {},
         err(_) => {
-            return err(Error.from_kind(.out_of_memory));
+            return err(Error::from_kind(.out_of_memory));
         },
     }
     let mask = cap - 1;
@@ -153,10 +153,10 @@ fn rebuild_writer_attr_buckets(
     return ok();
 }
 
-fn Writer.record_attr_name(self: &mut Self, name: Slice<u8>) fails Error {
+mut fn Writer.record_attr_name(name: Slice<u8>) fails Error {
     let n = self.attr_names_ends.len();
     if (n >= self.options.max_attributes || n >= 4294967295) {
-        return err(Error.from_kind(.too_many_attributes));
+        return err(Error::from_kind(.too_many_attributes));
     }
     var use_hash = false;
     var insert_slot: usize = 0;
@@ -167,7 +167,7 @@ fn Writer.record_attr_name(self: &mut Self, name: Slice<u8>) fails Error {
             let s: usize = if (i == 0) { 0 } else { self.attr_names_ends[i - 1] };
             let e = self.attr_names_ends[i];
             if (buf[s..e].eq(name)) {
-                return err(Error.from_kind(.duplicate_attribute));
+                return err(Error::from_kind(.duplicate_attribute));
             }
             i += 1;
         }
@@ -204,7 +204,7 @@ fn Writer.record_attr_name(self: &mut Self, name: Slice<u8>) fails Error {
             let s: usize = if (idx == 0) { 0 } else { self.attr_names_ends[idx - 1] };
             let e = self.attr_names_ends[idx];
             if (buf[s..e].eq(name)) {
-                return err(Error.from_kind(.duplicate_attribute));
+                return err(Error::from_kind(.duplicate_attribute));
             }
             slot = (slot + 1) & mask;
         }
@@ -213,7 +213,7 @@ fn Writer.record_attr_name(self: &mut Self, name: Slice<u8>) fails Error {
     match self.attr_names_buf.try_extend_from_slice(name) {
         ok() => {},
         err(_) => {
-            return err(Error.from_kind(.out_of_memory));
+            return err(Error::from_kind(.out_of_memory));
         },
     }
     match self.attr_names_ends.try_push(self.attr_names_buf.len()) {
@@ -225,15 +225,15 @@ fn Writer.record_attr_name(self: &mut Self, name: Slice<u8>) fails Error {
         },
         err(_) => {
             self.attr_names_buf.truncate(old_buf_len);
-            return err(Error.from_kind(.out_of_memory));
+            return err(Error::from_kind(.out_of_memory));
         },
     }
 }
 
 /// Writes an XML declaration (`<?xml version="1.0" encoding="..." standalone="yes|no"?>`) at document start.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.write_decl(
-    self: &mut Self,
+pub mut fn Writer.write_decl(
+    
     version: StringView,
     encoding: StringView?,
     standalone: bool?
@@ -242,14 +242,14 @@ pub fn Writer.write_decl(
         self.has_decl || self.has_prolog_misc || self.has_root || self.in_start_tag ||
             self.stack_ends.len() != 0
     ) {
-        return err(Error.from_kind(.writer_state));
+        return err(Error::from_kind(.writer_state));
     }
     if (!chars::is_valid_version_num(version)) {
-        return err(Error.from_kind(.invalid_xml_decl));
+        return err(Error::from_kind(.invalid_xml_decl));
     }
     if let enc = encoding {
         if (!chars::is_valid_enc_name(enc)) {
-            return err(Error.from_kind(.invalid_xml_decl));
+            return err(Error::from_kind(.invalid_xml_decl));
         }
     }
     try self.write_raw("<?xml version=\"".bytes());
@@ -274,27 +274,27 @@ pub fn Writer.write_decl(
 
 /// Opens a new XML element from a `StringView` `<name`.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.start_element_view(self: &mut Self, view: StringView) fails Error {
+pub mut fn Writer.start_element_view(view: StringView) fails Error {
     if (self.root_closed) {
-        return err(Error.from_kind(.multiple_roots));
+        return err(Error::from_kind(.multiple_roots));
     }
     let nb = view.bytes();
     try self.validate_name_slice(nb);
     if (self.stack_ends.len() >= (self.options.limits.max_depth as usize)) {
-        return err(Error.from_kind(.too_deep));
+        return err(Error::from_kind(.too_deep));
     }
     try self.close_open_start_tag();
 
     match self.stack_buf.try_extend_from_slice(nb) {
         ok() => {},
         err(_) => {
-            return err(Error.from_kind(.out_of_memory));
+            return err(Error::from_kind(.out_of_memory));
         },
     }
     match self.stack_ends.try_push(self.stack_buf.len()) {
         ok() => {},
         err(_) => {
-            return err(Error.from_kind(.out_of_memory));
+            return err(Error::from_kind(.out_of_memory));
         },
     }
 
@@ -311,15 +311,15 @@ pub fn Writer.start_element_view(self: &mut Self, view: StringView) fails Error 
 
 /// Opens a new XML element `<name`, allowing subsequent `attr()` calls before closing or writing content.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.start_element<ref T: Text>(self: &mut Self, name: T) fails Error {
+pub mut fn Writer.start_element<ref T: Text>(name: T) fails Error {
     return self.start_element_view(name.view());
 }
 
 /// Appends an attribute `nv="escaped_value"` from `StringView`s to the open start element.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.attr_view(self: &mut Self, nv: StringView, vv: StringView) fails Error {
+pub mut fn Writer.attr_view(nv: StringView, vv: StringView) fails Error {
     if (!self.in_start_tag) {
-        return err(Error.from_kind(.writer_state));
+        return err(Error::from_kind(.writer_state));
     }
     let nb = nv.bytes();
     try self.validate_name_slice(nb);
@@ -333,7 +333,7 @@ pub fn Writer.attr_view(self: &mut Self, nv: StringView, vv: StringView) fails E
     match escape::write_escaped_xml_attr(&mut self.inner, vv) {
         ok() => {},
         err(e) => {
-            return err(Error.from_io(e));
+            return err(Error::from_io(e));
         },
     }
     return self.write_raw("\"".bytes());
@@ -341,8 +341,8 @@ pub fn Writer.attr_view(self: &mut Self, nv: StringView, vv: StringView) fails E
 
 /// Appends an attribute `name="escaped_value"` to the currently open `start_element`.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.attr<ref K: Text, ref V: Text>(
-    self: &mut Self,
+pub mut fn Writer.attr<ref K: Text, ref V: Text>(
+    
     name: K,
     value: V
 ) fails Error {
@@ -351,10 +351,10 @@ pub fn Writer.attr<ref K: Text, ref V: Text>(
 
 /// Closes the innermost open element (emitting `/>` if empty or `</name>` otherwise).
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.end_element(self: &mut Self) fails Error {
+pub mut fn Writer.end_element() fails Error {
     let depth = self.stack_ends.len();
     if (depth == 0) {
-        return err(Error.from_kind(.writer_state));
+        return err(Error::from_kind(.writer_state));
     }
     let s: usize = if (depth == 1) { 0 } else { self.stack_ends[depth - 2] };
     let e = self.stack_ends[depth - 1];
@@ -378,30 +378,30 @@ pub fn Writer.end_element(self: &mut Self) fails Error {
 
 /// Verifies the innermost open element matches `expected` and closes it.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.end_element_named_view(self: &mut Self, expected: StringView) fails Error {
+pub mut fn Writer.end_element_named_view(expected: StringView) fails Error {
     let depth = self.stack_ends.len();
     if (depth == 0) {
-        return err(Error.from_kind(.mismatched_tag));
+        return err(Error::from_kind(.mismatched_tag));
     }
     let s: usize = if (depth == 1) { 0 } else { self.stack_ends[depth - 2] };
     let e = self.stack_ends[depth - 1];
     if (!self.stack_buf.as_slice()[s..e].eq(expected.bytes())) {
-        return err(Error.from_kind(.mismatched_tag));
+        return err(Error::from_kind(.mismatched_tag));
     }
     return self.end_element();
 }
 
 /// Verifies the innermost open element matches `expected` and closes it.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.end_element_named<ref T: Text>(self: &mut Self, expected: T) fails Error {
+pub mut fn Writer.end_element_named<ref T: Text>(expected: T) fails Error {
     return self.end_element_named_view(expected.view());
 }
 
 /// Writes escaped element text content inside an open element from a `StringView`.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.write_text_view(self: &mut Self, tv: StringView) fails Error {
+pub mut fn Writer.write_text_view(tv: StringView) fails Error {
     if (self.stack_ends.len() == 0) {
-        return err(Error.from_kind(.writer_state));
+        return err(Error::from_kind(.writer_state));
     }
     try self.validate_token_slice(tv.bytes());
     try self.close_open_start_tag();
@@ -410,26 +410,26 @@ pub fn Writer.write_text_view(self: &mut Self, tv: StringView) fails Error {
             return ok();
         },
         err(e) => {
-            return err(Error.from_io(e));
+            return err(Error::from_io(e));
         },
     }
 }
 
 /// Writes escaped element text content inside an open element via `std::encoding::escape`.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.write_text<ref T: Text>(self: &mut Self, text: T) fails Error {
+pub mut fn Writer.write_text<ref T: Text>(text: T) fails Error {
     return self.write_text_view(text.view());
 }
 
 /// Writes a CDATA section from a `StringView` inside an open element.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.write_cdata_view(self: &mut Self, tv: StringView) fails Error {
+pub mut fn Writer.write_cdata_view(tv: StringView) fails Error {
     if (self.stack_ends.len() == 0) {
-        return err(Error.from_kind(.writer_state));
+        return err(Error::from_kind(.writer_state));
     }
     try self.validate_token_slice(tv.bytes());
     if (tv.contains("]]>")) {
-        return err(Error.from_kind(.invalid_cdata));
+        return err(Error::from_kind(.invalid_cdata));
     }
     try self.close_open_start_tag();
     try self.write_raw("<![CDATA[".bytes());
@@ -439,17 +439,17 @@ pub fn Writer.write_cdata_view(self: &mut Self, tv: StringView) fails Error {
 
 /// Writes a CDATA section `<![CDATA[...]]>` inside an open element, rejecting embedded `]]>`.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.write_cdata<ref T: Text>(self: &mut Self, text: T) fails Error {
+pub mut fn Writer.write_cdata<ref T: Text>(text: T) fails Error {
     return self.write_cdata_view(text.view());
 }
 
 /// Writes an XML comment `<!--...-->` from a `StringView`.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.write_comment_view(self: &mut Self, tv: StringView) fails Error {
+pub mut fn Writer.write_comment_view(tv: StringView) fails Error {
     let tb = tv.bytes();
     try self.validate_token_slice(tb);
     if (tv.contains("--") || (!tb.is_empty() && tb[tb.len() - 1] == b'-')) {
-        return err(Error.from_kind(.invalid_comment));
+        return err(Error::from_kind(.invalid_comment));
     }
     try self.close_open_start_tag();
     if (!self.has_root) {
@@ -462,21 +462,21 @@ pub fn Writer.write_comment_view(self: &mut Self, tv: StringView) fails Error {
 
 /// Writes an XML comment `<!--...-->`, rejecting `--` or trailing `-`.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.write_comment<ref T: Text>(self: &mut Self, text: T) fails Error {
+pub mut fn Writer.write_comment<ref T: Text>(text: T) fails Error {
     return self.write_comment_view(text.view());
 }
 
 /// Writes a processing instruction `<?target data?>` from `StringView`s.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.write_pi_view(self: &mut Self, tv: StringView, dv: StringView) fails Error {
+pub mut fn Writer.write_pi_view(tv: StringView, dv: StringView) fails Error {
     let tb = tv.bytes();
     try self.validate_name_slice(tb);
     if (chars::is_reserved_xml_target(tb)) {
-        return err(Error.from_kind(.invalid_pi));
+        return err(Error::from_kind(.invalid_pi));
     }
     try self.validate_token_slice(dv.bytes());
     if (dv.contains("?>")) {
-        return err(Error.from_kind(.invalid_pi));
+        return err(Error::from_kind(.invalid_pi));
     }
     try self.close_open_start_tag();
     if (!self.has_root) {
@@ -493,16 +493,16 @@ pub fn Writer.write_pi_view(self: &mut Self, tv: StringView, dv: StringView) fai
 
 /// Writes a processing instruction `<?target data?>` (or `<?target?>` when `data` is empty).
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.write_pi<
+pub mut fn Writer.write_pi<
     ref K: Text,
     ref V: Text
->(self: &mut Self, target: K, data: V) fails Error {
+>(target: K, data: V) fails Error {
     return self.write_pi_view(target.view(), data.view());
 }
 
 /// Writes a single `Event` to the stream (ignores `.eof`).
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub fn Writer.write_event(self: &mut Self, ev: &Event) fails Error {
+pub mut fn Writer.write_event(ev: &Event) fails Error {
     match ev {
         .xml_decl { version, encoding, standalone } => {
             var enc_v: StringView? = null;
@@ -546,12 +546,12 @@ pub fn Writer.write_event(self: &mut Self, ev: &Event) fails Error {
 
 /// Verifies a root element was written and all opened elements have been closed.
 /// @fails Rejects incomplete XML output or propagates an error finishing the underlying writer.
-pub fn Writer.finish(self: &Self) fails Error {
+pub fn Writer.finish() fails Error {
     if (!self.has_root) {
-        return err(Error.from_kind(.missing_root));
+        return err(Error::from_kind(.missing_root));
     }
     if (self.stack_ends.len() > 0) {
-        return err(Error.from_kind(.unclosed_tag));
+        return err(Error::from_kind(.unclosed_tag));
     }
     return ok();
 }
@@ -559,15 +559,15 @@ pub fn Writer.finish(self: &Self) fails Error {
 /// Serializes a slice of `Event` values into an owned XML `String` with `Options.default()`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn to_string(events: Slice<Event>): String fails Error {
-    let opts = Options.default();
+    let opts = Options::default();
     return to_string_with(events, &opts);
 }
 
 /// Writes `events` as XML into `out` using `Options.default()`.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub fn write_to<ref W: Write>(events: Slice<Event>, out: &mut W) fails Error {
-    let opts = Options.default();
-    var w = try Writer<WriteRef>.with_options(WriteRef.new(move out), opts);
+    let opts = Options::default();
+    var w = try Writer<WriteRef>::with_options(WriteRef::new(move out), opts);
     var i: usize = 0;
     while (i < events.len()) {
         try w.write_event(&events[i]);
@@ -580,9 +580,9 @@ pub fn write_to<ref W: Write>(events: Slice<Event>, out: &mut W) fails Error {
 /// Serializes a slice of `Event` values into an owned XML `String` using `options`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn to_string_with(events: Slice<Event>, options: &Options): String fails Error {
-    var sink = ByteWriter.new();
+    var sink = ByteWriter::new();
     {
-        var w = try Writer<ByteWriter>.with_options(move sink, *options);
+        var w = try Writer<ByteWriter>::with_options(move sink, *options);
         var i: usize = 0;
         while (i < events.len()) {
             try w.write_event(&events[i]);
@@ -591,12 +591,12 @@ pub fn to_string_with(events: Slice<Event>, options: &Options): String fails Err
         try w.finish();
         sink = move w.inner;
     }
-    match String.from_utf8((move sink).into_bytes()) {
+    match String::from_utf8((move sink).into_bytes()) {
         ok(s) => {
             return ok(s);
         },
         err(_) => {
-            return err(Error.from_kind(.invalid_utf8));
+            return err(Error::from_kind(.invalid_utf8));
         },
     }
 }

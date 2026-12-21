@@ -153,7 +153,7 @@ auto ModuleLoader::LexAndParse(Source& source, Module& module, std::vector<Span>
                                bool shippedStd) const -> bool
 {
     ParseOptions parseOptions;
-    parseOptions.m_LanguageMode = shippedStd ? LanguageMode::Legacy : k_LanguageMode;
+    parseOptions.m_LanguageMode = shippedStd ? LanguageMode::Beta2026 : k_LanguageMode;
     if (usedSkips)
     {
         usedSkips->clear();
@@ -403,7 +403,7 @@ auto ModuleLoader::OpenUnit(Fs::path& path, const Fs::path& allowedRoot, bool sh
     }
     else
     {
-        const LanguageMode k_ExpectedMode = shippedStd ? LanguageMode::Legacy : k_LanguageMode;
+        const LanguageMode k_ExpectedMode = shippedStd ? LanguageMode::Beta2026 : k_LanguageMode;
         bool astReused = !open && m_Reuse.m_Decode(k_BodySkips, path, cached, *target.m_Source, target.m_Module);
         if (astReused && target.m_Module.m_LanguageMode != k_ExpectedMode)
         {

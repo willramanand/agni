@@ -22,34 +22,34 @@ import std::string::utf8;
 pub const REPLACEMENT: u16 = 0xFFFD;
 
 /// An unpaired surrogate in UTF-16 units: its unit offset.
-pub struct Utf16Error impl fmt::Describe, Copy {
+pub struct Utf16Error: fmt::Describe, Copy {
     /// Unit offset of the unpaired surrogate.
     pub offset: usize;
 }
 
 /// Human-readable description of a UTF-16 decoding error (`fmt::Describe`).
-pub fn Utf16Error.description(self: &Self): StringView {
+pub fn Utf16Error.description(): StringView {
     return "unpaired surrogate in UTF-16 input";
 }
 
 /// A borrowed `Slice<u16>` known to be well-formed UTF-16 (no unpaired surrogate).
-pub ref struct Utf16View impl Copy {
+pub ref struct Utf16View: Copy {
     data: Slice<u16>;
 }
 
 /// The units of the view.
-pub fn Utf16View.units(self: &Self): Slice<u16> {
+pub fn Utf16View.units(): Slice<u16> {
     return self.data;
 }
 
 /// Number of `u16` units.
-pub fn Utf16View.len(self: &Self): usize {
+pub fn Utf16View.len(): usize {
     return self.data.len();
 }
 
 /// One decoded code point and how many units (1 or 2) it took. `value` is a Unicode scalar,
 /// or an unpaired surrogate (0xD800..=0xDFFF) when the input was ill-formed.
-pub struct CodePoint impl Copy {
+pub struct CodePoint: Copy {
     /// The code point.
     pub value: u32;
     /// Units (UTF-16) or bytes (WTF-8) it occupied.
@@ -57,7 +57,7 @@ pub struct CodePoint impl Copy {
 }
 
 /// Result of one `Utf8ToUtf16.convert` call.
-pub struct Converted impl Copy {
+pub struct Converted: Copy {
     /// Input bytes consumed (written out or carried to the next call).
     pub read: usize;
     /// Units written to the front of `out`.
@@ -343,7 +343,7 @@ pub fn from_wtf8(bytes: Slice<u8>, out: &mut ArrayList<u16>) fails AllocError {
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub fn to_wide_nul(bytes: Slice<u8>): ArrayList<u16> fails AllocError {
-    return to_wide_nul_in(bytes, AllocRef.heap());
+    return to_wide_nul_in(bytes, AllocRef::heap());
 }
 
 /// A NUL-terminated UTF-16 copy of WTF-8 `bytes` in memory from `allocator`, for Windows
@@ -355,7 +355,7 @@ pub fn to_wide_nul_in(
     bytes: Slice<u8>,
     allocator: AllocRef
 ): ArrayList<u16> fails AllocError {
-    var out = ArrayList<u16>.using(move allocator);
+    var out = ArrayList<u16>::using(move allocator);
     try out.try_reserve(wtf16_len(bytes) + 1);
     try from_wtf8(bytes, &mut out);
     out.push_within_capacity(0);
@@ -367,18 +367,18 @@ pub fn to_wide_nul_in(
 /// Converts UTF-8 written in pieces to UTF-16. A sequence cut at the end of one piece is held
 /// (at most 3 bytes) and finished by the next, so no U+FFFD lands mid-character. Each invalid
 /// sequence (maximal subpart, Unicode 3.9) becomes one U+FFFD.
-pub struct Utf8ToUtf16 impl Copy {
+pub struct Utf8ToUtf16: Copy {
     pending: u8[4];
     held_len: usize;
 }
 
 /// A converter with nothing held.
-pub fn Utf8ToUtf16.new(): Self {
+pub fn Utf8ToUtf16::new(): Self {
     return Utf8ToUtf16 { pending: [0; 4], held_len: 0 };
 }
 
 /// Bytes held from an incomplete sequence (0..=3).
-pub fn Utf8ToUtf16.pending_len(self: &Self): usize {
+pub fn Utf8ToUtf16.pending_len(): usize {
     return self.held_len;
 }
 
@@ -404,8 +404,8 @@ fn convert_step(bytes: Slice<u8>, at: usize): CodePoint {
 /// Converts a prefix of `bytes` into the front of `out`. Every byte read is either written
 /// or held for the next call. Progress is guaranteed when `out.len() >= 2` and `bytes` is
 /// not empty; a shorter `out` may read nothing.
-pub fn Utf8ToUtf16.convert(
-    self: &mut Self,
+pub mut fn Utf8ToUtf16.convert(
+    
     bytes: Slice<u8>,
     out: SliceMut<u16>
 ): Converted {

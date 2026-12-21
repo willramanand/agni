@@ -72,7 +72,7 @@ fn parse_fixed_digits(bytes: Slice<u8>, pos: &mut usize, count: usize): u32? {
 }
 
 /// TOML local calendar date (`YYYY-MM-DD`, years `0..=9999`).
-pub struct Date impl ops::Eq, ops::Order, Copy {
+pub struct Date: ops::Eq, ops::Order, Copy {
     /// Calendar year (`0..=9999`).
     pub year: i32;
     /// Month of year (`1..=12`).
@@ -83,50 +83,50 @@ pub struct Date impl ops::Eq, ops::Order, Copy {
 
 /// Constructs a validated TOML `Date`.
 /// @fails Error `invalid_datetime` when `year`, `month`, or `day` is out of range.
-pub fn Date.new(year: i32, month: u8, day: u8): Date fails Error {
+pub fn Date::new(year: i32, month: u8, day: u8): Date fails Error {
     if (year < 0 || year > 9999 || month < 1 || month > 12) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     let dim = days_in_month(year, month);
     if (day < 1 || day > dim) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     return ok(Date { year: year, month: month, day: day });
 }
 
 /// Parses a TOML local date (`YYYY-MM-DD`).
 /// @fails Error `invalid_datetime` on invalid syntax or out-of-range calendar components.
-pub fn Date.parse(text: StringView): Date fails Error {
+pub fn Date::parse(text: StringView): Date fails Error {
     let bytes = text.bytes();
     if (bytes.len() != 10) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     var pos: usize = 0;
     let d = try parse_date_at(bytes, &mut pos);
     if (pos != bytes.len()) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     return ok(d);
 }
 
 /// Formats this `Date` as `YYYY-MM-DD`.
-pub fn Date.to_string(self: &Self): String {
-    var out = ArrayList<u8>.with_capacity(10);
+pub fn Date.to_string(): String {
+    var out = ArrayList<u8>::with_capacity(10);
     push_padded_u64(&mut out, self.year.saturating_to_u64(), 4);
     out.push(b'-');
     push_padded_u64(&mut out, self.month, 2);
     out.push(b'-');
     push_padded_u64(&mut out, self.day, 2);
-    return String.from_formatted(move out);
+    return String::from_formatted(move out);
 }
 
 /// Equality check for `Date`.
-pub fn Date.eq(self: &Self, other: &Self): bool {
+pub fn Date.eq(other: &Self): bool {
     return self.year == other.year && self.month == other.month && self.day == other.day;
 }
 
 /// Ordering comparison for `Date`.
-pub fn Date.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn Date.compare(other: &Self): ops::Ordering {
     if (self.year < other.year) {
         return .less;
     }
@@ -149,7 +149,7 @@ pub fn Date.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// TOML local wall-clock time (`HH:MM:SS[.frac]`).
-pub struct Time impl ops::Eq, ops::Order, Copy {
+pub struct Time: ops::Eq, ops::Order, Copy {
     /// Hour (`0..=23`).
     pub hour: u8;
     /// Minute (`0..=59`).
@@ -162,40 +162,40 @@ pub struct Time impl ops::Eq, ops::Order, Copy {
 
 /// Constructs a validated TOML `Time`.
 /// @fails Error `invalid_datetime` when any time component is out of range.
-pub fn Time.new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails Error {
+pub fn Time::new(hour: u8, minute: u8, second: u8, nanosecond: u32): Time fails Error {
     if (hour > 23 || minute > 59 || second > 59 || nanosecond >= 1000000000) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     return ok(Time { hour: hour, minute: minute, second: second, nanosecond: nanosecond });
 }
 
 /// Parses a TOML local time (`HH:MM:SS[.frac]`).
 /// @fails Error `invalid_datetime` on invalid syntax or out-of-range components.
-pub fn Time.parse(text: StringView): Time fails Error {
+pub fn Time::parse(text: StringView): Time fails Error {
     let bytes = text.bytes();
     var pos: usize = 0;
     let t = try parse_time_at(bytes, &mut pos);
     if (pos != bytes.len()) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     return ok(t);
 }
 
 /// Formats this `Time` as `HH:MM:SS` (with minimal fractional seconds if non-zero).
-pub fn Time.to_string(self: &Self): String {
-    var out = ArrayList<u8>.with_capacity(18);
+pub fn Time.to_string(): String {
+    var out = ArrayList<u8>::with_capacity(18);
     append_time_bytes(&mut out, self);
-    return String.from_formatted(move out);
+    return String::from_formatted(move out);
 }
 
 /// Equality check for `Time`.
-pub fn Time.eq(self: &Self, other: &Self): bool {
+pub fn Time.eq(other: &Self): bool {
     return self.hour == other.hour && self.minute == other.minute && self.second == other.second &&
         self.nanosecond == other.nanosecond;
 }
 
 /// Ordering comparison for `Time`.
-pub fn Time.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn Time.compare(other: &Self): ops::Ordering {
     if (self.hour < other.hour) {
         return .less;
     }
@@ -224,7 +224,7 @@ pub fn Time.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// TOML RFC 3339 date-time (offset date-time when `offset_minutes != null`, or local date-time when `null`).
-pub struct DateTime impl ops::Eq, Copy {
+pub struct DateTime: ops::Eq, Copy {
     /// Calendar date.
     pub date: Date;
     /// Time of day.
@@ -234,50 +234,50 @@ pub struct DateTime impl ops::Eq, Copy {
 }
 
 /// Constructs a TOML local date-time (`offset_minutes = null`).
-pub fn DateTime.local(date: Date, time: Time): DateTime {
+pub fn DateTime::local(date: Date, time: Time): DateTime {
     return DateTime { date: date, time: time, offset_minutes: null };
 }
 
 /// Constructs a UTC offset date-time (`offset_minutes = 0`).
-pub fn DateTime.utc(date: Date, time: Time): DateTime {
+pub fn DateTime::utc(date: Date, time: Time): DateTime {
     return DateTime { date: date, time: time, offset_minutes: 0 as i16 };
 }
 
 /// Constructs an offset date-time with `offset_minutes` in `-1439..=1439`.
 /// @fails Error `invalid_datetime` when `offset_minutes` is outside `-1439..=1439`.
-pub fn DateTime.with_offset(
+pub fn DateTime::with_offset(
     date: Date,
     time: Time,
     offset_minutes: i16
 ): DateTime fails Error {
     if (offset_minutes < -1439 || offset_minutes > 1439) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     return ok(DateTime { date: date, time: time, offset_minutes: offset_minutes });
 }
 
 /// Returns `true` when this `DateTime` carries a UTC offset (TOML offset date-time).
-pub fn DateTime.is_offset(self: &Self): bool {
+pub fn DateTime.is_offset(): bool {
     return self.offset_minutes != null;
 }
 
 /// Returns `true` when this `DateTime` has no UTC offset (TOML local date-time).
-pub fn DateTime.is_local(self: &Self): bool {
+pub fn DateTime.is_local(): bool {
     return self.offset_minutes == null;
 }
 
 /// Parses a TOML offset or local date-time (`YYYY-MM-DD[T|t| ]HH:MM:SS[.frac][Z|z|[+-]HH:MM]`).
 /// @fails Error `invalid_datetime` on invalid syntax or out-of-range components.
-pub fn DateTime.parse(text: StringView): DateTime fails Error {
+pub fn DateTime::parse(text: StringView): DateTime fails Error {
     let bytes = text.bytes();
     var pos: usize = 0;
     let d = try parse_date_at(bytes, &mut pos);
     if (pos >= bytes.len()) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     let sep = bytes[pos];
     if (sep != b'T' && sep != b't' && sep != b' ') {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     pos += 1;
     let t = try parse_time_at(bytes, &mut pos);
@@ -286,20 +286,20 @@ pub fn DateTime.parse(text: StringView): DateTime fails Error {
         off = try parse_offset_at(bytes, &mut pos);
     }
     if (pos != bytes.len()) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     return ok(DateTime { date: d, time: t, offset_minutes: off });
 }
 
 /// Formats this `DateTime` in RFC 3339 notation.
-pub fn DateTime.to_string(self: &Self): String {
-    var out = ArrayList<u8>.with_capacity(32);
+pub fn DateTime.to_string(): String {
+    var out = ArrayList<u8>::with_capacity(32);
     append_datetime_bytes(&mut out, self);
-    return String.from_formatted(move out);
+    return String::from_formatted(move out);
 }
 
 /// Equality check for `DateTime`.
-pub fn DateTime.eq(self: &Self, other: &Self): bool {
+pub fn DateTime.eq(other: &Self): bool {
     if (self.date != other.date || self.time != other.time) {
         return false;
     }
@@ -363,20 +363,20 @@ pub(pkg) fn append_datetime_bytes(out: &mut ArrayList<u8>, dt: &DateTime) {
 pub(pkg) fn parse_date_at(bytes: Slice<u8>, pos: &mut usize): Date fails Error {
     let y = parse_fixed_digits(bytes, pos, 4);
     if (y == null || *pos >= bytes.len() || bytes[*pos] != b'-') {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     *pos += 1;
     let m = parse_fixed_digits(bytes, pos, 2);
     if (m == null || *pos >= bytes.len() || bytes[*pos] != b'-') {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     *pos += 1;
     let d = parse_fixed_digits(bytes, pos, 2);
     if (d == null) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     // Four digits bound the year to the i32 range, and two digits per field bound month and day to 99.
-    return Date.new((y ?? 0) as i32, (m ?? 0) as u8, (d ?? 0) as u8);
+    return Date::new((y ?? 0) as i32, (m ?? 0) as u8, (d ?? 0) as u8);
 }
 
 /// Parses a clock time, truncating fractions to nanoseconds, at `pos`, advancing the byte cursor.
@@ -384,17 +384,17 @@ pub(pkg) fn parse_date_at(bytes: Slice<u8>, pos: &mut usize): Date fails Error {
 pub(pkg) fn parse_time_at(bytes: Slice<u8>, pos: &mut usize): Time fails Error {
     let h = parse_fixed_digits(bytes, pos, 2);
     if (h == null || *pos >= bytes.len() || bytes[*pos] != b':') {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     *pos += 1;
     let m = parse_fixed_digits(bytes, pos, 2);
     if (m == null || *pos >= bytes.len() || bytes[*pos] != b':') {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     *pos += 1;
     let s = parse_fixed_digits(bytes, pos, 2);
     if (s == null) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     var nanos: u32 = 0;
     if (*pos < bytes.len() && bytes[*pos] == b'.') {
@@ -408,7 +408,7 @@ pub(pkg) fn parse_time_at(bytes: Slice<u8>, pos: &mut usize): Time fails Error {
             *pos += 1;
         }
         if (frac_digits == 0) {
-            return err(Error.from_kind(.invalid_datetime));
+            return err(Error::from_kind(.invalid_datetime));
         }
         var scale = frac_digits;
         while (scale < 9) {
@@ -417,14 +417,14 @@ pub(pkg) fn parse_time_at(bytes: Slice<u8>, pos: &mut usize): Time fails Error {
         }
     }
     // Each two-digit field fits u8 before civil time validation.
-    return Time.new((h ?? 0) as u8, (m ?? 0) as u8, (s ?? 0) as u8, nanos);
+    return Time::new((h ?? 0) as u8, (m ?? 0) as u8, (s ?? 0) as u8, nanos);
 }
 
 /// Parses a UTC offset in minutes at `pos`, advancing the byte cursor.
 /// @fails The error kind is `invalid_datetime` for malformed or out-of-range components.
 pub(pkg) fn parse_offset_at(bytes: Slice<u8>, pos: &mut usize): i16 fails Error {
     if (*pos >= bytes.len()) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     let ch = bytes[*pos];
     if (ch == b'Z' || ch == b'z') {
@@ -432,23 +432,23 @@ pub(pkg) fn parse_offset_at(bytes: Slice<u8>, pos: &mut usize): i16 fails Error 
         return ok(0 as i16);
     }
     if (ch != b'+' && ch != b'-') {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     let sign: i32 = if (ch == b'+') { 1 } else { -1 };
     *pos += 1;
     let oh = parse_fixed_digits(bytes, pos, 2);
     if (oh == null || *pos >= bytes.len() || bytes[*pos] != b':') {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     *pos += 1;
     let om = parse_fixed_digits(bytes, pos, 2);
     if (om == null) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     let h_val = oh ?? 0;
     let m_val = om ?? 0;
     if (h_val > 23 || m_val > 59) {
-        return err(Error.from_kind(.invalid_datetime));
+        return err(Error::from_kind(.invalid_datetime));
     }
     // Checked hours and minutes keep the signed offset within +/-1439 minutes.
     return ok((sign * ((h_val as i32) * 60 + (m_val as i32))) as i16);
@@ -457,7 +457,7 @@ pub(pkg) fn parse_offset_at(bytes: Slice<u8>, pos: &mut usize): i16 fails Error 
 // ---- Value, Table, and Document ----
 
 /// Discriminator for a TOML `Value`.
-pub enum ValueKind impl ops::Eq, Copy {
+pub enum ValueKind: ops::Eq, Copy {
     string,
     integer,
     float,
@@ -486,12 +486,12 @@ fn value_kind_id(k: ValueKind): u32 {
 }
 
 /// Equality check for `ValueKind`.
-pub fn ValueKind.eq(self: &Self, other: &Self): bool {
+pub fn ValueKind.eq(other: &Self): bool {
     return value_kind_id(*self) == value_kind_id(*other);
 }
 
 /// Key-value pair stored inside a TOML `Table`.
-pub struct TableEntry impl ops::Eq {
+pub struct TableEntry: ops::Eq {
     /// Entry key name.
     pub key: String;
     /// Entry value.
@@ -500,12 +500,12 @@ pub struct TableEntry impl ops::Eq {
 }
 
 /// Equality check for `TableEntry` (compares `key` and `value`).
-pub fn TableEntry.eq(self: &Self, other: &Self): bool {
+pub fn TableEntry.eq(other: &Self): bool {
     return self.key == other.key && self.value == other.value;
 }
 
 /// Ordered-insertion TOML table mapping string keys to `Value`s with O(1) lookup on large tables.
-pub struct Table impl ops::Eq {
+pub struct Table: ops::Eq {
     entries: ArrayList<TableEntry>;
     buckets: ArrayList<u32>;
     seed0: u64;
@@ -514,7 +514,7 @@ pub struct Table impl ops::Eq {
 }
 
 /// Dynamically typed TOML value covering all TOML v1.0.0 types.
-pub enum Value impl ops::Eq {
+pub enum Value: ops::Eq {
     string { pub value: String, },
     integer { pub value: i64, },
     float { pub value: f64, },
@@ -528,16 +528,16 @@ pub enum Value impl ops::Eq {
 }
 
 fn hash_key(seed0: u64, seed1: u64, key: StringView): u64 {
-    var h = hash::SipHash13.with_keys(seed0, seed1);
+    var h = hash::SipHash13::with_keys(seed0, seed1);
     h.write(key.bytes());
     return h.finish();
 }
 
 /// Creates an empty `Table`.
-pub fn Table.new(): Self {
+pub fn Table::new(): Self {
     return Table {
-        entries: ArrayList<TableEntry>.new(),
-        buckets: ArrayList<u32>.new(),
+        entries: ArrayList<TableEntry>::new(),
+        buckets: ArrayList<u32>::new(),
         seed0: 0x544F4D4C5F534545,
         seed1: 0x4430313233343536,
         origin: TBL_EXPLICIT,
@@ -545,10 +545,10 @@ pub fn Table.new(): Self {
 }
 
 /// Creates an empty table with the supplied hash seeds and declaration origin.
-pub(pkg) fn Table.with_meta(seed0: u64, seed1: u64, origin: u8): Self {
+pub(pkg) fn Table::with_meta(seed0: u64, seed1: u64, origin: u8): Self {
     return Table {
-        entries: ArrayList<TableEntry>.new(),
-        buckets: ArrayList<u32>.new(),
+        entries: ArrayList<TableEntry>::new(),
+        buckets: ArrayList<u32>::new(),
         seed0: seed0,
         seed1: seed1,
         origin: origin,
@@ -556,40 +556,40 @@ pub(pkg) fn Table.with_meta(seed0: u64, seed1: u64, origin: u8): Self {
 }
 
 /// Returns the declaration origin used to check redefinitions.
-pub(pkg) fn Table.get_origin(self: &Self): u8 {
+pub(pkg) fn Table.get_origin(): u8 {
     return self.origin;
 }
 
 /// Updates the origin when the parser defines a previously implicit table.
-pub(pkg) fn Table.set_origin(self: &mut Self, origin: u8) {
+pub(pkg) mut fn Table.set_origin(origin: u8) {
     self.origin = origin;
 }
 
 /// Borrows an entry by its zero-based insertion index.
-pub(pkg) fn Table.entry_at(self: &Self, idx: usize): &TableEntry {
+pub(pkg) fn Table.entry_at(idx: usize): &TableEntry {
     return &self.entries[idx];
 }
 
 /// Borrows an entry exclusively by its zero-based insertion index.
-pub(pkg) fn Table.entry_at_mut(self: &mut Self, idx: usize): &mut TableEntry {
+pub(pkg) mut fn Table.entry_at_mut(idx: usize): &mut TableEntry {
     return &mut self.entries[idx];
 }
 
 /// Returns the entry kind at an insertion index, including the array of tables flag.
-pub(pkg) fn Table.entry_flags(self: &Self, idx: usize): u8 {
+pub(pkg) fn Table.entry_flags(idx: usize): u8 {
     return self.entries[idx].flags;
 }
 
-fn Table.rebuild_buckets(self: &mut Self, min_cap: usize) fails Error {
+mut fn Table.rebuild_buckets(min_cap: usize) fails Error {
     var cap: usize = 16;
     while (cap < min_cap) {
         cap = cap * 2;
     }
-    var nb = ArrayList<u32>.new();
+    var nb = ArrayList<u32>::new();
     match nb.try_resize_zeroed(cap) {
         ok() => {},
         err(_) => {
-            return err(Error.from_kind(.out_of_memory));
+            return err(Error::from_kind(.out_of_memory));
         },
     }
     let mask = cap - 1;
@@ -608,7 +608,7 @@ fn Table.rebuild_buckets(self: &mut Self, min_cap: usize) fails Error {
 }
 
 /// Looks up the insertion index of a key, returning `null` for a missing key.
-pub(pkg) fn Table.find_index(self: &Self, key: StringView): usize? {
+pub(pkg) fn Table.find_index(key: StringView): usize? {
     let n = self.entries.len();
     if (n == 0) {
         return null;
@@ -641,26 +641,26 @@ pub(pkg) fn Table.find_index(self: &Self, key: StringView): usize? {
 }
 
 /// Number of entries in this `Table`.
-pub fn Table.len(self: &Self): usize {
+pub fn Table.len(): usize {
     return self.entries.len();
 }
 
 /// Returns `true` when this `Table` contains zero entries.
-pub fn Table.is_empty(self: &Self): bool {
+pub fn Table.is_empty(): bool {
     return self.entries.len() == 0;
 }
 
 /// Returns `true` when `key` is present in this `Table`.
-pub fn Table.contains_key<ref T: Text>(self: &Self, key: T): bool {
+pub fn Table.contains_key<ref T: Text>(key: T): bool {
     return self.find_index(key.view()) != null;
 }
 
 /// Returns a reference to the `Value` for `key`, or `null` when absent.
-pub fn Table.get<ref T: Text>(self: &Self, key: T): &Value? {
+pub fn Table.get<ref T: Text>(key: T): &Value? {
     return self.get_view(key.view());
 }
 
-fn Table.get_view(self: &Self, key: StringView): &Value? {
+fn Table.get_view(key: StringView): &Value? {
     if let idx = self.find_index(key) {
         return &self.entries[idx].value;
     }
@@ -668,7 +668,7 @@ fn Table.get_view(self: &Self, key: StringView): &Value? {
 }
 
 /// Returns a mutable reference to the `Value` for `key`, or `null` when absent.
-pub fn Table.get_mut<ref T: Text>(self: &mut Self, key: T): &mut Value? {
+pub mut fn Table.get_mut<ref T: Text>(key: T): &mut Value? {
     if let idx = self.find_index(key.view()) {
         return &mut self.entries[idx].value;
     }
@@ -676,7 +676,7 @@ pub fn Table.get_mut<ref T: Text>(self: &mut Self, key: T): &mut Value? {
 }
 
 /// Returns the string view for `key` if present and `.string`, else `null`.
-pub fn Table.get_str<ref T: Text>(self: &Self, key: T): StringView? {
+pub fn Table.get_str<ref T: Text>(key: T): StringView? {
     if let v = self.get_view(key.view()) {
         return v.as_str();
     }
@@ -684,7 +684,7 @@ pub fn Table.get_str<ref T: Text>(self: &Self, key: T): StringView? {
 }
 
 /// Returns the `i64` for `key` if present and `.integer`, else `null`.
-pub fn Table.get_i64<ref T: Text>(self: &Self, key: T): i64? {
+pub fn Table.get_i64<ref T: Text>(key: T): i64? {
     if let v = self.get_view(key.view()) {
         return v.as_i64();
     }
@@ -692,7 +692,7 @@ pub fn Table.get_i64<ref T: Text>(self: &Self, key: T): i64? {
 }
 
 /// Returns the `f64` for `key` if present and `.float`, else `null`.
-pub fn Table.get_f64<ref T: Text>(self: &Self, key: T): f64? {
+pub fn Table.get_f64<ref T: Text>(key: T): f64? {
     if let v = self.get_view(key.view()) {
         return v.as_f64();
     }
@@ -700,7 +700,7 @@ pub fn Table.get_f64<ref T: Text>(self: &Self, key: T): f64? {
 }
 
 /// Returns the `bool` for `key` if present and `.boolean`, else `null`.
-pub fn Table.get_bool<ref T: Text>(self: &Self, key: T): bool? {
+pub fn Table.get_bool<ref T: Text>(key: T): bool? {
     if let v = self.get_view(key.view()) {
         return v.as_bool();
     }
@@ -708,7 +708,7 @@ pub fn Table.get_bool<ref T: Text>(self: &Self, key: T): bool? {
 }
 
 /// Returns a reference to the sub-table for `key` if present and `.table`, else `null`.
-pub fn Table.get_table<ref T: Text>(self: &Self, key: T): &Table? {
+pub fn Table.get_table<ref T: Text>(key: T): &Table? {
     if let v = self.get_view(key.view()) {
         return v.as_table();
     }
@@ -716,7 +716,7 @@ pub fn Table.get_table<ref T: Text>(self: &Self, key: T): &Table? {
 }
 
 /// Returns a reference to the array for `key` if present and `.array`, else `null`.
-pub fn Table.get_array<ref T: Text>(self: &Self, key: T): &ArrayList<Value>? {
+pub fn Table.get_array<ref T: Text>(key: T): &ArrayList<Value>? {
     if let v = self.get_view(key.view()) {
         return v.as_array();
     }
@@ -725,8 +725,8 @@ pub fn Table.get_array<ref T: Text>(self: &Self, key: T): &ArrayList<Value>? {
 
 /// Appends a new key and value and returns their insertion index. The caller checks uniqueness.
 /// @fails The entries or hash buckets could not grow.
-pub(pkg) fn Table.try_push_new_entry(
-    self: &mut Self,
+pub(pkg) mut fn Table.try_push_new_entry(
+    
     key: String,
     value: Value,
     flags: u8
@@ -734,14 +734,14 @@ pub(pkg) fn Table.try_push_new_entry(
     let idx = self.entries.len();
     // Buckets use one-based u32 indices. Zero denotes an empty bucket.
     if (idx >= 4294967295) {
-        return err(Error.from_kind(.too_many_items));
+        return err(Error::from_kind(.too_many_items));
     }
     match self.entries.try_push(
         TableEntry { key: move key, value: move value, flags: flags }
     ) {
         ok() => {},
         err(_) => {
-            return err(Error.from_kind(.out_of_memory));
+            return err(Error::from_kind(.out_of_memory));
         },
     }
     let new_len = self.entries.len();
@@ -765,7 +765,7 @@ pub(pkg) fn Table.try_push_new_entry(
 
 /// Inserts `(key, value)` into the table, returning the previous value if `key` already existed.
 /// @fails out_of_memory,too_many_items Allocation failed or no more bucket indices are available.
-pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fails Error {
+pub mut fn Table.try_insert(key: String, value: Value): Value? fails Error {
     if let idx = self.find_index(key.view()) {
         var swapped = move value;
         memory::swap(&mut self.entries[idx].value, &mut swapped);
@@ -777,7 +777,7 @@ pub fn Table.try_insert(self: &mut Self, key: String, value: Value): Value? fail
 }
 
 /// Inserts `(key, value)` into the table, returning the previous value if `key` already existed; panics on OOM.
-pub fn Table.insert(self: &mut Self, key: String, value: Value): Value? {
+pub mut fn Table.insert(key: String, value: Value): Value? {
     match self.try_insert(move key, move value) {
         ok(previous) => {
             return previous;
@@ -790,7 +790,7 @@ pub fn Table.insert(self: &mut Self, key: String, value: Value): Value? {
 }
 
 /// Removes `key` from the table and returns its value, or `null` when absent.
-pub fn Table.remove<ref T: Text>(self: &mut Self, key: T): Value? {
+pub mut fn Table.remove<ref T: Text>(key: T): Value? {
     if let idx = self.find_index(key.view()) {
         let removed = self.entries.remove(idx);
         if (self.buckets.len() > 0) {
@@ -806,15 +806,15 @@ pub fn Table.remove<ref T: Text>(self: &mut Self, key: T): Value? {
 }
 
 /// Iterator yielding `&TableEntry` references in insertion order.
-pub ref struct TableIter impl Iterator, Copy {
+pub ref struct TableIter: Iterator, Copy {
     tbl: &Table;
     idx: usize;
 }
 
-type TableIter.Item = &TableEntry;
+type TableIter::Item = &TableEntry;
 
 /// Yields the next `&TableEntry`, or `null` when finished.
-pub fn TableIter.next(self: &mut Self): &TableEntry? from self.tbl {
+pub mut fn TableIter.next(): &TableEntry? from self.tbl {
     if (self.idx >= self.tbl.entries.len()) {
         return null;
     }
@@ -824,12 +824,12 @@ pub fn TableIter.next(self: &mut Self): &TableEntry? from self.tbl {
 }
 
 /// Returns an iterator over this table's entries in insertion order.
-pub fn Table.iter(self: &Self): TableIter {
+pub fn Table.iter(): TableIter {
     return TableIter { tbl: self, idx: 0 };
 }
 
 /// Equality check for `Table` (order-independent key-value comparison).
-pub fn Table.eq(self: &Self, other: &Self): bool {
+pub fn Table.eq(other: &Self): bool {
     if (self.len() != other.len()) {
         return false;
     }
@@ -851,7 +851,7 @@ pub fn Table.eq(self: &Self, other: &Self): bool {
 // ---- Value Helpers ----
 
 /// Returns the `ValueKind` discriminator of this `Value`.
-pub fn Value.kind(self: &Self): ValueKind {
+pub fn Value.kind(): ValueKind {
     return match self {
         .string { value: _ } => .string,
         .integer { value: _ } => .integer,
@@ -867,53 +867,53 @@ pub fn Value.kind(self: &Self): ValueKind {
 }
 
 /// Returns `true` when this value is a string.
-pub fn Value.is_str(self: &Self): bool {
+pub fn Value.is_str(): bool {
     return self.kind() == .string;
 }
 
 /// Returns `true` when this value is an integer.
-pub fn Value.is_i64(self: &Self): bool {
+pub fn Value.is_i64(): bool {
     return self.kind() == .integer;
 }
 
 /// Returns `true` when this value is a float.
-pub fn Value.is_f64(self: &Self): bool {
+pub fn Value.is_f64(): bool {
     return self.kind() == .float;
 }
 
 /// Returns `true` when this value is a boolean.
-pub fn Value.is_bool(self: &Self): bool {
+pub fn Value.is_bool(): bool {
     return self.kind() == .boolean;
 }
 
 /// Returns `true` when this value is an offset or local date-time.
-pub fn Value.is_datetime(self: &Self): bool {
+pub fn Value.is_datetime(): bool {
     let k = self.kind();
     return k == .offset_datetime || k == .local_datetime;
 }
 
 /// Returns `true` when this value is a local date.
-pub fn Value.is_date(self: &Self): bool {
+pub fn Value.is_date(): bool {
     return self.kind() == .local_date;
 }
 
 /// Returns `true` when this value is a local time.
-pub fn Value.is_time(self: &Self): bool {
+pub fn Value.is_time(): bool {
     return self.kind() == .local_time;
 }
 
 /// Returns `true` when this value is an array.
-pub fn Value.is_array(self: &Self): bool {
+pub fn Value.is_array(): bool {
     return self.kind() == .array;
 }
 
 /// Returns `true` when this value is a table.
-pub fn Value.is_table(self: &Self): bool {
+pub fn Value.is_table(): bool {
     return self.kind() == .table;
 }
 
 /// Returns a `StringView` if this value is `.string`, else `null`.
-pub fn Value.as_str(self: &Self): StringView? {
+pub fn Value.as_str(): StringView? {
     return match self {
         .string { value } => value.view(),
         _ => null,
@@ -921,7 +921,7 @@ pub fn Value.as_str(self: &Self): StringView? {
 }
 
 /// Returns the `i64` payload if this value is `.integer`, else `null`.
-pub fn Value.as_i64(self: &Self): i64? {
+pub fn Value.as_i64(): i64? {
     return match self {
         .integer { value } => *value,
         _ => null,
@@ -929,7 +929,7 @@ pub fn Value.as_i64(self: &Self): i64? {
 }
 
 /// Returns the `f64` payload if this value is `.float`, else `null`.
-pub fn Value.as_f64(self: &Self): f64? {
+pub fn Value.as_f64(): f64? {
     return match self {
         .float { value } => *value,
         _ => null,
@@ -937,7 +937,7 @@ pub fn Value.as_f64(self: &Self): f64? {
 }
 
 /// Returns the `bool` payload if this value is `.boolean`, else `null`.
-pub fn Value.as_bool(self: &Self): bool? {
+pub fn Value.as_bool(): bool? {
     return match self {
         .boolean { value } => *value,
         _ => null,
@@ -945,7 +945,7 @@ pub fn Value.as_bool(self: &Self): bool? {
 }
 
 /// Returns a reference to the `DateTime` if this value is `.offset_datetime` or `.local_datetime`, else `null`.
-pub fn Value.as_datetime(self: &Self): &DateTime? {
+pub fn Value.as_datetime(): &DateTime? {
     return match self {
         .offset_datetime { value } => value,
         .local_datetime { value } => value,
@@ -954,7 +954,7 @@ pub fn Value.as_datetime(self: &Self): &DateTime? {
 }
 
 /// Returns a reference to the `Date` if this value is `.local_date`, else `null`.
-pub fn Value.as_date(self: &Self): &Date? {
+pub fn Value.as_date(): &Date? {
     return match self {
         .local_date { value } => value,
         _ => null,
@@ -962,7 +962,7 @@ pub fn Value.as_date(self: &Self): &Date? {
 }
 
 /// Returns a reference to the `Time` if this value is `.local_time`, else `null`.
-pub fn Value.as_time(self: &Self): &Time? {
+pub fn Value.as_time(): &Time? {
     return match self {
         .local_time { value } => value,
         _ => null,
@@ -970,7 +970,7 @@ pub fn Value.as_time(self: &Self): &Time? {
 }
 
 /// Returns a reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`.
-pub fn Value.as_array(self: &Self): &ArrayList<Value>? {
+pub fn Value.as_array(): &ArrayList<Value>? {
     return match self {
         .array { items } => items,
         _ => null,
@@ -978,7 +978,7 @@ pub fn Value.as_array(self: &Self): &ArrayList<Value>? {
 }
 
 /// Returns a mutable reference to the inner `ArrayList<Value>` if this value is `.array`, else `null`.
-pub fn Value.as_array_mut(self: &mut Self): &mut ArrayList<Value>? {
+pub mut fn Value.as_array_mut(): &mut ArrayList<Value>? {
     match self {
         .array { items } => {
             return items;
@@ -990,7 +990,7 @@ pub fn Value.as_array_mut(self: &mut Self): &mut ArrayList<Value>? {
 }
 
 /// Returns a reference to the inner `Table` if this value is `.table`, else `null`.
-pub fn Value.as_table(self: &Self): &Table? {
+pub fn Value.as_table(): &Table? {
     match self {
         .table { entries } => {
             return entries;
@@ -1002,7 +1002,7 @@ pub fn Value.as_table(self: &Self): &Table? {
 }
 
 /// Returns a mutable reference to the inner `Table` if this value is `.table`, else `null`.
-pub fn Value.as_table_mut(self: &mut Self): &mut Table? {
+pub mut fn Value.as_table_mut(): &mut Table? {
     match self {
         .table { entries } => {
             return entries;
@@ -1014,7 +1014,7 @@ pub fn Value.as_table_mut(self: &mut Self): &mut Table? {
 }
 
 /// Looks up `key` if this value is a table, else returns `null`.
-pub fn Value.get<ref T: Text>(self: &Self, key: T): &Value? {
+pub fn Value.get<ref T: Text>(key: T): &Value? {
     if let tbl = self.as_table() {
         return tbl.get_view(key.view());
     }
@@ -1022,7 +1022,7 @@ pub fn Value.get<ref T: Text>(self: &Self, key: T): &Value? {
 }
 
 /// Indexes element `index` if this value is an array, else returns `null`.
-pub fn Value.at(self: &Self, index: usize): &Value? {
+pub fn Value.at(index: usize): &Value? {
     if let arr = self.as_array() {
         if (index < arr.len()) {
             return &arr[index];
@@ -1032,7 +1032,7 @@ pub fn Value.at(self: &Self, index: usize): &Value? {
 }
 
 /// Equality check for `Value`.
-pub fn Value.eq(self: &Self, other: &Self): bool {
+pub fn Value.eq(other: &Self): bool {
     match self {
         .string { value: a } => {
             return match other {

@@ -66,7 +66,7 @@ pub struct WebSocket {
 }
 
 /// Constructs a server-side `WebSocket` wrapping an erased HTTP/1.1 or HTTP/2 `UpgradeStream`.
-pub(pkg) fn WebSocket.from_upgrade_stream(
+pub(pkg) fn WebSocket::from_upgrade_stream(
     stream: &mut UpgradeStream,
     subprotocol: String?,
     max_frame_bytes: usize,
@@ -75,12 +75,12 @@ pub(pkg) fn WebSocket.from_upgrade_stream(
 ): Self {
     return WebSocket {
         role: .server,
-        transport: WsTransport.borrowed { adapter: RawUpgradeAdapter.from_ref(stream) },
+        transport: WsTransport::borrowed { adapter: RawUpgradeAdapter::from_ref(stream) },
         subprotocol_val: move subprotocol,
         max_frame_bytes: max_frame_bytes,
         max_message_bytes: max_message_bytes,
         max_fragments: max_fragments,
-        rx_buf: ArrayList<u8>.new(),
+        rx_buf: ArrayList<u8>::new(),
         rx_pos: 0,
         close_sent: false,
         close_recvd: false,
@@ -90,7 +90,7 @@ pub(pkg) fn WebSocket.from_upgrade_stream(
 }
 
 /// Constructs a client-side `WebSocket` owning its `WsTransport`.
-pub(pkg) fn WebSocket.from_client_transport(
+pub(pkg) fn WebSocket::from_client_transport(
     transport: WsTransport,
     subprotocol: String?,
     max_frame_bytes: usize,
@@ -104,7 +104,7 @@ pub(pkg) fn WebSocket.from_client_transport(
         max_frame_bytes: max_frame_bytes,
         max_message_bytes: max_message_bytes,
         max_fragments: max_fragments,
-        rx_buf: ArrayList<u8>.new(),
+        rx_buf: ArrayList<u8>::new(),
         rx_pos: 0,
         close_sent: false,
         close_recvd: false,
@@ -114,7 +114,7 @@ pub(pkg) fn WebSocket.from_client_transport(
 }
 
 /// Returns the negotiated WebSocket subprotocol (`Sec-WebSocket-Protocol`), or `null` if none.
-pub fn WebSocket.subprotocol(self: &Self): StringView? {
+pub fn WebSocket.subprotocol(): StringView? {
     if let sp = &self.subprotocol_val {
         return (*sp).view();
     }
@@ -122,7 +122,7 @@ pub fn WebSocket.subprotocol(self: &Self): StringView? {
 }
 
 /// Returns the Close frame received from the peer, if any.
-pub fn WebSocket.received_close(self: &Self): (&CloseFrame)? {
+pub fn WebSocket.received_close(): (&CloseFrame)? {
     if let cf = &self.peer_close {
         return cf;
     }
@@ -130,11 +130,11 @@ pub fn WebSocket.received_close(self: &Self): (&CloseFrame)? {
 }
 
 /// Returns `true` if a Close frame has been sent or received, or a fatal protocol error occurred.
-pub fn WebSocket.is_closed(self: &Self): bool {
+pub fn WebSocket.is_closed(): bool {
     return self.close_sent || self.close_recvd || self.failed;
 }
 
-fn WebSocket.compact_rx(self: &mut Self) {
+mut fn WebSocket.compact_rx() {
     if (self.rx_pos == 0) {
         return;
     }
@@ -155,13 +155,13 @@ fn WebSocket.compact_rx(self: &mut Self) {
     }
 }
 
-fn WebSocket.fill_rx_once(self: &mut Self): usize fails WsError {
+mut fn WebSocket.fill_rx_once(): usize fails WsError {
     self.compact_rx();
     var tmp: u8[RX_READ_CHUNK] = [0; RX_READ_CHUNK];
     let n = match self.transport.read_upgraded(&mut tmp[..]) {
         ok(got) => got,
         err(e) => {
-            return err(WsError.from_io(e));
+            return err(WsError::from_io(e));
         },
     };
     if (n > 0) {
@@ -170,8 +170,8 @@ fn WebSocket.fill_rx_once(self: &mut Self): usize fails WsError {
     return ok(n);
 }
 
-fn WebSocket.read_next_frame_capped(
-    self: &mut Self,
+mut fn WebSocket.read_next_frame_capped(
+    
     max_bytes: usize
 ): (FrameHeader, ArrayList<u8>)? fails WsError {
     var hdr_opt: FrameHeader? = null;
@@ -206,8 +206,8 @@ fn WebSocket.read_next_frame_capped(
                 WsError {
                     kind: .io,
                     status_code: 0,
-                    io_kind: IoErrorKind.unexpected_eof,
-                    detail: String.from("unexpected EOF while reading WebSocket frame header"),
+                    io_kind: IoErrorKind::unexpected_eof,
+                    detail: String::from("unexpected EOF while reading WebSocket frame header"),
                 }
             );
         }
@@ -235,15 +235,15 @@ fn WebSocket.read_next_frame_capped(
                 WsError {
                     kind: .io,
                     status_code: 0,
-                    io_kind: IoErrorKind.unexpected_eof,
-                    detail: String.from("unexpected EOF while reading WebSocket frame payload"),
+                    io_kind: IoErrorKind::unexpected_eof,
+                    detail: String::from("unexpected EOF while reading WebSocket frame payload"),
                 }
             );
         }
     }
     self.rx_pos += hdr.header_len;
 
-    var payload = ArrayList<u8>.with_capacity(plen);
+    var payload = ArrayList<u8>::with_capacity(plen);
     if (plen > 0) {
         payload.extend_from_slice(
             self.rx_buf.as_slice()[self.rx_pos..(self.rx_pos + plen)]
@@ -260,8 +260,8 @@ fn WebSocket.read_next_frame_capped(
     return ok((hdr, move payload));
 }
 
-fn WebSocket.write_frame_raw(
-    self: &mut Self,
+mut fn WebSocket.write_frame_raw(
+    
     fin: bool,
     opcode: Opcode,
     payload: Slice<u8>
@@ -273,14 +273,14 @@ fn WebSocket.write_frame_raw(
             ok() => {},
             err(_) => {
                 return err(
-                    WsError.with_detail(.io, "OS random source failed for frame mask")
+                    WsError::with_detail(.io, "OS random source failed for frame mask")
                 );
             },
         }
         mask_key = mk;
     }
 
-    var wire = ArrayList<u8>.with_capacity(14 + payload.len());
+    var wire = ArrayList<u8>::with_capacity(14 + payload.len());
     encode_frame_header(&mut wire, fin, opcode, payload.len(), mask_key);
     let hdr_len = wire.len();
     if (payload.len() > 0) {
@@ -299,18 +299,18 @@ fn WebSocket.write_frame_raw(
         let n = match self.transport.write_upgraded(ws[sent..total]) {
             ok(w) => w,
             err(e) => {
-                return err(WsError.from_io(e));
+                return err(WsError::from_io(e));
             },
         };
         if (n == 0) {
-            return err(WsError.with_detail(.io, "zero-byte write on WebSocket transport"));
+            return err(WsError::with_detail(.io, "zero-byte write on WebSocket transport"));
         }
         sent += n;
     }
     match self.transport.flush_upgraded() {
         ok() => {},
         err(e) => {
-            return err(WsError.from_io(e));
+            return err(WsError::from_io(e));
         },
     }
     return ok();
@@ -318,40 +318,40 @@ fn WebSocket.write_frame_raw(
 
 fn parse_close_payload(payload: Slice<u8>): CloseFrame fails WsError {
     if (payload.len() == 0) {
-        return ok(CloseFrame { code: null, reason: String.new() });
+        return ok(CloseFrame { code: null, reason: String::new() });
     }
     if (payload.len() == 1) {
         return err(
-            WsError.with_detail(.protocol, "1-byte Close frame payload is invalid per RFC 6455")
+            WsError::with_detail(.protocol, "1-byte Close frame payload is invalid per RFC 6455")
         );
     }
     let code = ((payload[0] as u16) << 8) | (payload[1] as u16);
     if (!is_valid_wire_close_code(code)) {
-        return err(WsError.with_detail(.protocol, "invalid Close frame status code"));
+        return err(WsError::with_detail(.protocol, "invalid Close frame status code"));
     }
     let reason_bytes = payload[2..payload.len()];
     if (!validate_utf8(reason_bytes)) {
         return err(
-            WsError.with_detail(.invalid_utf8, "Close frame reason is not valid UTF-8")
+            WsError::with_detail(.invalid_utf8, "Close frame reason is not valid UTF-8")
         );
     }
-    var rbuf = ArrayList<u8>.new();
+    var rbuf = ArrayList<u8>::new();
     rbuf.extend_from_slice(reason_bytes);
-    let reason = match String.from_utf8(move rbuf) {
+    let reason = match String::from_utf8(move rbuf) {
         ok(s) => move s,
         err(_) => {
-            return err(WsError.of(.invalid_utf8));
+            return err(WsError::of(.invalid_utf8));
         },
     };
     return ok(CloseFrame { code: code, reason: move reason });
 }
 
-fn WebSocket.send_close_reply(self: &mut Self, cf: &CloseFrame) {
+mut fn WebSocket.send_close_reply(cf: &CloseFrame) {
     if (self.close_sent) {
         return;
     }
     self.close_sent = true;
-    var buf = ArrayList<u8>.new();
+    var buf = ArrayList<u8>::new();
     if let code = (*cf).code {
         buf.push(((code >> 8) & 0xFF) as u8);
         buf.push((code & 0xFF) as u8);
@@ -359,12 +359,12 @@ fn WebSocket.send_close_reply(self: &mut Self, cf: &CloseFrame) {
     discard self.write_frame_raw(true, .close, buf.as_slice());
 }
 
-fn WebSocket.send_protocol_close_error(self: &mut Self, code: u16, reason: StringView) {
+mut fn WebSocket.send_protocol_close_error(code: u16, reason: StringView) {
     if (self.close_sent) {
         return;
     }
     self.close_sent = true;
-    var buf = ArrayList<u8>.new();
+    var buf = ArrayList<u8>::new();
     buf.push(((code >> 8) & 0xFF) as u8);
     buf.push((code & 0xFF) as u8);
     let rb = reason.bytes();
@@ -382,28 +382,28 @@ fn WebSocket.send_protocol_close_error(self: &mut Self, code: u16, reason: Strin
 ///
 /// Returns `ok(null)` cleanly once a peer `Close` frame is received.
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails WsError {
+pub mut fn WebSocket.read_message(ctx: &Context): Message? fails WsError {
     if let r = (*ctx).reason() {
-        return err(WsError.from_reason(r));
+        return err(WsError::from_reason(r));
     }
     if (self.close_recvd) {
         return ok(null);
     }
     if (self.failed) {
-        return err(WsError.of(.protocol));
+        return err(WsError::of(.protocol));
     }
     match self.transport.set_upgrade_context(ctx) {
         ok() => {},
         err(e) => {
-            return err(WsError.from_io(e));
+            return err(WsError::from_io(e));
         },
     }
 
     var in_frag = false;
     var frag_is_text = false;
     var frag_count: usize = 0;
-    var frag_buf = ArrayList<u8>.new();
-    var utf8_chk = Utf8IncrementalChecker.new();
+    var frag_buf = ArrayList<u8>::new();
+    var utf8_chk = Utf8IncrementalChecker::new();
 
     while (true) {
         if let r = (*ctx).reason() {
@@ -414,7 +414,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                 self.failed = true;
             }
             self.transport.clear_upgrade_context();
-            return err(WsError.from_reason(r));
+            return err(WsError::from_reason(r));
         }
         var frame_opt: (FrameHeader, ArrayList<u8>)? = null;
         match self.read_next_frame_capped(self.max_frame_bytes) {
@@ -453,8 +453,8 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                     WsError {
                         kind: .io,
                         status_code: 0,
-                        io_kind: IoErrorKind.unexpected_eof,
-                        detail: String.from(
+                        io_kind: IoErrorKind::unexpected_eof,
+                        detail: String::from(
                             "unexpected EOF mid-fragment while reading WebSocket message"
                         ),
                     }
@@ -472,7 +472,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
             mask_key: [0; 4],
             header_len: 0,
         };
-        var payload = ArrayList<u8>.new();
+        var payload = ArrayList<u8>::new();
         if let pair = move frame_opt {
             hdr = pair.0;
             payload = move pair.1;
@@ -517,7 +517,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                 self.send_protocol_close_error(1002, "unexpected continuation frame");
                 self.transport.clear_upgrade_context();
                 return err(
-                    WsError.with_detail(.protocol, "unexpected WebSocket continuation frame")
+                    WsError::with_detail(.protocol, "unexpected WebSocket continuation frame")
                 );
             }
             frag_count += 1;
@@ -526,7 +526,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                 self.send_protocol_close_error(1009, "too many message fragments");
                 self.transport.clear_upgrade_context();
                 return err(
-                    WsError.with_detail(
+                    WsError::with_detail(
                         .message_too_large,
                         "fragmented WebSocket message exceeds max_fragments"
                     )
@@ -537,7 +537,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                 self.send_protocol_close_error(1009, "message too large");
                 self.transport.clear_upgrade_context();
                 return err(
-                    WsError.with_detail(
+                    WsError::with_detail(
                         .message_too_large,
                         "fragmented WebSocket message exceeds max_message_bytes"
                     )
@@ -547,7 +547,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                 self.failed = true;
                 self.send_protocol_close_error(1007, "invalid UTF-8 in text frame");
                 self.transport.clear_upgrade_context();
-                return err(WsError.of(.invalid_utf8));
+                return err(WsError::of(.invalid_utf8));
             }
             frag_buf.extend_from_slice(payload.as_slice());
             if (hdr.fin) {
@@ -556,20 +556,20 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
                         self.failed = true;
                         self.send_protocol_close_error(1007, "truncated UTF-8 sequence");
                         self.transport.clear_upgrade_context();
-                        return err(WsError.of(.invalid_utf8));
+                        return err(WsError::of(.invalid_utf8));
                     }
-                    let txt = match String.from_utf8(move frag_buf) {
+                    let txt = match String::from_utf8(move frag_buf) {
                         ok(s) => move s,
                         err(_) => {
                             self.transport.clear_upgrade_context();
-                            return err(WsError.of(.invalid_utf8));
+                            return err(WsError::of(.invalid_utf8));
                         },
                     };
                     self.transport.clear_upgrade_context();
-                    return ok(Message.text { data: move txt });
+                    return ok(Message::text { data: move txt });
                 }
                 self.transport.clear_upgrade_context();
-                return ok(Message.binary { data: move frag_buf });
+                return ok(Message::binary { data: move frag_buf });
             }
             continue;
         }
@@ -580,7 +580,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
             self.send_protocol_close_error(1002, "interleaved data frame during fragmentation");
             self.transport.clear_upgrade_context();
             return err(
-                WsError.with_detail(
+                WsError::with_detail(
                     .protocol,
                     "new data frame started before FIN on fragmented message"
                 )
@@ -591,7 +591,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
             self.send_protocol_close_error(1009, "message too large");
             self.transport.clear_upgrade_context();
             return err(
-                WsError.with_detail(
+                WsError::with_detail(
                     .message_too_large,
                     "WebSocket message exceeds max_message_bytes"
                 )
@@ -600,20 +600,20 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
         let is_txt = hdr.opcode == .text;
         if (hdr.fin) {
             if (is_txt) {
-                let txt = match String.from_utf8(move payload) {
+                let txt = match String::from_utf8(move payload) {
                     ok(s) => move s,
                     err(_) => {
                         self.failed = true;
                         self.send_protocol_close_error(1007, "invalid UTF-8 in text frame");
                         self.transport.clear_upgrade_context();
-                        return err(WsError.of(.invalid_utf8));
+                        return err(WsError::of(.invalid_utf8));
                     },
                 };
                 self.transport.clear_upgrade_context();
-                return ok(Message.text { data: move txt });
+                return ok(Message::text { data: move txt });
             }
             self.transport.clear_upgrade_context();
-            return ok(Message.binary { data: move payload });
+            return ok(Message::binary { data: move payload });
         }
 
         if (self.max_fragments == 0) {
@@ -621,7 +621,7 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
             self.send_protocol_close_error(1009, "too many message fragments");
             self.transport.clear_upgrade_context();
             return err(
-                WsError.with_detail(
+                WsError::with_detail(
                     .message_too_large,
                     "fragmented WebSocket message exceeds max_fragments"
                 )
@@ -631,12 +631,12 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
         frag_is_text = is_txt;
         frag_count = 1;
         if (is_txt) {
-            utf8_chk = Utf8IncrementalChecker.new();
+            utf8_chk = Utf8IncrementalChecker::new();
             if (!utf8_chk.feed(payload.as_slice())) {
                 self.failed = true;
                 self.send_protocol_close_error(1007, "invalid UTF-8 in fragmented text start");
                 self.transport.clear_upgrade_context();
-                return err(WsError.of(.invalid_utf8));
+                return err(WsError::of(.invalid_utf8));
             }
         }
         frag_buf = move payload;
@@ -645,25 +645,25 @@ pub fn WebSocket.read_message(self: &mut Self, ctx: &Context): Message? fails Ws
     return ok(null);
 }
 
-fn WebSocket.send_checked(
-    self: &mut Self,
+mut fn WebSocket.send_checked(
+    
     ctx: &Context,
     opcode: Opcode,
     payload: Slice<u8>
 ) fails WsError {
     if let r = (*ctx).reason() {
-        return err(WsError.from_reason(r));
+        return err(WsError::from_reason(r));
     }
     if (self.close_sent) {
-        return err(WsError.of(.closed));
+        return err(WsError::of(.closed));
     }
     if (self.failed) {
-        return err(WsError.of(.protocol));
+        return err(WsError::of(.protocol));
     }
     match self.transport.set_upgrade_context(ctx) {
         ok() => {},
         err(e) => {
-            return err(WsError.from_io(e));
+            return err(WsError::from_io(e));
         },
     }
     let res = self.write_frame_raw(true, opcode, payload);
@@ -673,8 +673,8 @@ fn WebSocket.send_checked(
 
 /// Sends a complete WebSocket `Message` (Text or Binary).
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub fn WebSocket.write_message(
-    self: &mut Self,
+pub mut fn WebSocket.write_message(
+    
     ctx: &Context,
     msg: &Message
 ) fails WsError {
@@ -686,14 +686,14 @@ pub fn WebSocket.write_message(
 
 /// Sends a UTF-8 WebSocket text message.
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub fn WebSocket.send_text(self: &mut Self, ctx: &Context, text: StringView) fails WsError {
+pub mut fn WebSocket.send_text(ctx: &Context, text: StringView) fails WsError {
     return self.send_checked(ctx, .text, text.bytes());
 }
 
 /// Sends a binary WebSocket message.
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub fn WebSocket.send_binary(
-    self: &mut Self,
+pub mut fn WebSocket.send_binary(
+    
     ctx: &Context,
     data: Slice<u8>
 ) fails WsError {
@@ -702,18 +702,18 @@ pub fn WebSocket.send_binary(
 
 /// Sends a WebSocket `Ping` control frame (payload at most 125 bytes).
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub fn WebSocket.ping(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails WsError {
+pub mut fn WebSocket.ping(ctx: &Context, payload: Slice<u8>) fails WsError {
     if (payload.len() > MAX_CONTROL_PAYLOAD) {
-        return err(WsError.with_detail(.protocol, "Ping payload exceeds 125 bytes"));
+        return err(WsError::with_detail(.protocol, "Ping payload exceeds 125 bytes"));
     }
     return self.send_checked(ctx, .ping, payload);
 }
 
 /// Sends a WebSocket `Pong` control frame (payload at most 125 bytes).
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub fn WebSocket.pong(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails WsError {
+pub mut fn WebSocket.pong(ctx: &Context, payload: Slice<u8>) fails WsError {
     if (payload.len() > MAX_CONTROL_PAYLOAD) {
-        return err(WsError.with_detail(.protocol, "Pong payload exceeds 125 bytes"));
+        return err(WsError::with_detail(.protocol, "Pong payload exceeds 125 bytes"));
     }
     return self.send_checked(ctx, .pong, payload);
 }
@@ -722,23 +722,23 @@ pub fn WebSocket.pong(self: &mut Self, ctx: &Context, payload: Slice<u8>) fails 
 /// drains peer frames up to `MAX_CLOSE_DRAIN_BYTES` / `MAX_CLOSE_DRAIN_FRAMES` until the peer's
 /// `Close` reply, EOF, or `ctx` cancellation/deadline.
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub fn WebSocket.close(
-    self: &mut Self,
+pub mut fn WebSocket.close(
+    
     ctx: &Context,
     code: u16,
     reason: StringView
 ) fails WsError {
     if let r = (*ctx).reason() {
-        return err(WsError.from_reason(r));
+        return err(WsError::from_reason(r));
     }
     if (!is_valid_wire_close_code(code)) {
-        return err(WsError.with_detail(.protocol, "invalid wire close code"));
+        return err(WsError::with_detail(.protocol, "invalid wire close code"));
     }
     if (reason.byte_len() > MAX_CONTROL_PAYLOAD - 2) {
-        return err(WsError.with_detail(.protocol, "Close reason exceeds 123 bytes"));
+        return err(WsError::with_detail(.protocol, "Close reason exceeds 123 bytes"));
     }
 
-    var body = ArrayList<u8>.with_capacity(2 + reason.byte_len());
+    var body = ArrayList<u8>::with_capacity(2 + reason.byte_len());
     body.push(((code >> 8) & 0xFF) as u8);
     body.push((code & 0xFF) as u8);
     body.extend_from_slice(reason.bytes());
@@ -748,22 +748,22 @@ pub fn WebSocket.close(
 
 /// Sends an empty 0-byte `Close` frame and drains the peer's Close reply (bounded by `ctx`).
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub fn WebSocket.close_empty(self: &mut Self, ctx: &Context) fails WsError {
+pub mut fn WebSocket.close_empty(ctx: &Context) fails WsError {
     if let r = (*ctx).reason() {
-        return err(WsError.from_reason(r));
+        return err(WsError::from_reason(r));
     }
     return self.finish_close(ctx, "".bytes());
 }
 
-fn WebSocket.finish_close(
-    self: &mut Self,
+mut fn WebSocket.finish_close(
+    
     ctx: &Context,
     payload: Slice<u8>
 ) fails WsError {
     match self.transport.set_upgrade_context(ctx) {
         ok() => {},
         err(e) => {
-            return err(WsError.from_io(e));
+            return err(WsError::from_io(e));
         },
     }
     let result = self.send_and_drain_close(ctx, payload);
@@ -771,8 +771,8 @@ fn WebSocket.finish_close(
     return result;
 }
 
-fn WebSocket.send_and_drain_close(
-    self: &mut Self,
+mut fn WebSocket.send_and_drain_close(
+    
     ctx: &Context,
     payload: Slice<u8>
 ) fails WsError {
@@ -793,7 +793,7 @@ fn WebSocket.send_and_drain_close(
             drained_bytes < MAX_CLOSE_DRAIN_BYTES
     ) {
         if let r = (*ctx).reason() {
-            return err(WsError.from_reason(r));
+            return err(WsError::from_reason(r));
         }
         let rem_budget = MAX_CLOSE_DRAIN_BYTES - drained_bytes;
         let drain_cap = if (self.max_frame_bytes < rem_budget) {

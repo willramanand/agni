@@ -12,25 +12,25 @@ import std::string::StringView;
 /// Overrides the wire name of a struct field or enum variant across formats that honor it.
 /// Format-specific rename annotations (`@json::Rename`, `@toml::Rename`, `@csv::Column`, `@xml::Rename`) take precedence.
 @meta::annotation("field", "variant")
-pub ref struct Rename impl Copy {
+pub ref struct Rename: Copy {
     /// Wire name used on serialization and deserialization.
     pub name: StringView;
 }
 
 /// Omits a struct field from encoding and populates it with its default value during decoding.
 @meta::annotation("field")
-pub struct Skip impl Copy {}
+pub struct Skip: Copy {}
 
 /// Populates a missing struct field on decode with its format default value instead of failing with `missing_field`.
 @meta::annotation("field")
-pub struct Default impl Copy {}
+pub struct Default: Copy {}
 
 /// Rejects unknown keys/attributes/child elements on an annotated struct with `unknown_field`.
 @meta::annotation("struct")
-pub struct DenyUnknown impl Copy {}
+pub struct DenyUnknown: Copy {}
 
 /// Shared annotations a format honors. No field defaults so adding a shared annotation forces every format to opt in or out.
-pub struct Support impl Copy, ops::Eq {
+pub struct Support: Copy, ops::Eq {
     /// Whether `@serial::Rename` is honored.
     pub rename: bool;
     /// Whether `@serial::Skip` is honored.
@@ -42,7 +42,7 @@ pub struct Support impl Copy, ops::Eq {
 }
 
 /// Structural equality on `Support`.
-pub fn Support.eq(self: &Self, other: &Self): bool {
+pub fn Support.eq(other: &Self): bool {
     return self.rename == other.rename && self.skip == other.skip &&
         self.default == other.default && self.deny_unknown == other.deny_unknown;
 }
@@ -88,7 +88,7 @@ pub const fn unsupported_enum<E: meta::Enum>(s: Support): bool {
 }
 
 /// Shared trust-boundary resource limits across structured data formats.
-pub struct Limits impl Copy, ops::Eq {
+pub struct Limits: Copy, ops::Eq {
     /// Maximum input size in bytes consumed by one parse/decode call.
     pub max_input_bytes: usize;
     /// Maximum nesting depth of containers or elements.
@@ -102,7 +102,7 @@ pub struct Limits impl Copy, ops::Eq {
 }
 
 /// Default trust-boundary limits (64 MiB input, depth 128, 4 MiB string, 4096-byte number, 16M items).
-pub fn Limits.default(): Self {
+pub fn Limits::default(): Self {
     return Limits {
         max_input_bytes: 67108864,
         max_depth: 128,
@@ -113,20 +113,20 @@ pub fn Limits.default(): Self {
 }
 
 /// Returns `true` when every field in `self` is strictly positive.
-pub fn Limits.is_valid(self: &Self): bool {
+pub fn Limits.is_valid(): bool {
     return self.max_input_bytes > 0 && self.max_depth > 0 && self.max_string_bytes > 0 &&
         self.max_number_bytes > 0 && self.max_items > 0;
 }
 
 /// Equality on `Limits`.
-pub fn Limits.eq(self: &Self, other: &Self): bool {
+pub fn Limits.eq(other: &Self): bool {
     return self.max_input_bytes == other.max_input_bytes && self.max_depth == other.max_depth &&
         self.max_string_bytes == other.max_string_bytes &&
         self.max_number_bytes == other.max_number_bytes && self.max_items == other.max_items;
 }
 
 /// Broad error category shared across structured format `ErrorKind` enums.
-pub enum ErrorClass impl Copy, ops::Eq, fmt::Describe {
+pub enum ErrorClass: Copy, ops::Eq, fmt::Describe {
     syntax,
     limit,
     mapping,
@@ -136,7 +136,7 @@ pub enum ErrorClass impl Copy, ops::Eq, fmt::Describe {
     write,
 }
 
-fn ErrorClass.code(self: &Self): u32 {
+fn ErrorClass.code(): u32 {
     return match *self {
         .syntax => 0,
         .limit => 1,
@@ -149,12 +149,12 @@ fn ErrorClass.code(self: &Self): u32 {
 }
 
 /// Equality on `ErrorClass`.
-pub fn ErrorClass.eq(self: &Self, other: &Self): bool {
+pub fn ErrorClass.eq(other: &Self): bool {
     return self.code() == other.code();
 }
 
 /// Short description of the shared error class.
-pub fn ErrorClass.description(self: &Self): StringView {
+pub fn ErrorClass.description(): StringView {
     return match *self {
         .syntax => "syntax error in formatted data",
         .limit => "input or allocation exceeded format limit",

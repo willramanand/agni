@@ -30,7 +30,7 @@ pub(pkg) struct Wake {
 ///
 /// @fails Returns `io::IoError` if the OS object cannot be created (socket / eventfd / pipe
 /// limits); nothing is left open then.
-pub(pkg) fn Wake.new(): Wake fails io_error::IoError {
+pub(pkg) fn Wake::new(): Wake fails io_error::IoError {
     @target::os("windows") {
         let pair = try wake_pair();
         return ok(Wake { reader: pair.0, writer: pair.1 });
@@ -39,7 +39,7 @@ pub(pkg) fn Wake.new(): Wake fails io_error::IoError {
         let efd = match sys::eventfd_new() {
             ok(fd) => fd,
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         };
         return ok(Wake { reader: efd, writer: efd });
@@ -50,7 +50,7 @@ pub(pkg) fn Wake.new(): Wake fails io_error::IoError {
         let p = match sys::create_pipe_pair(true, 0, 0) {
             ok(p) => p,
             err(code) => {
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             },
         };
         return ok(Wake { reader: p.parent, writer: p.child });
@@ -58,13 +58,13 @@ pub(pkg) fn Wake.new(): Wake fails io_error::IoError {
 }
 
 /// The descriptor / socket to poll for readable (owned by this `Wake`; do not close it).
-pub(pkg) fn Wake.poll_handle(self: &Self): usize {
+pub(pkg) fn Wake.poll_handle(): usize {
     return self.reader;
 }
 
 /// Makes the object readable (one-shot: the cancel calls it once per object). Never read back,
 /// so every current and later poll on it reports readable.
-pub(pkg) fn Wake.signal(self: &Self) {
+pub(pkg) fn Wake.signal() {
     @target::os("windows") {
         var one: u8 = 1;
         // SAFETY: `one` is one live byte; `self.writer` stays open while `self` lives.
@@ -88,14 +88,14 @@ pub(pkg) fn Wake.signal(self: &Self) {
 /// Reads and drops datagrams queued on the poll socket that are not the cancel's (Windows; a
 /// no-op elsewhere, where only the cancel can signal). The caller holds the state's lock and
 /// has seen the state not cancelled, so the cancel's own datagram cannot be among them.
-pub(pkg) fn Wake.drain_foreign(self: &Self) {
+pub(pkg) fn Wake.drain_foreign() {
     @target::os("windows") {
         drain_socket(self.reader);
     }
 }
 
 /// Diagnostics: the loopback UDP port of the poll socket (Windows), 0 elsewhere or on error.
-pub(pkg) fn Wake.port(self: &Self): u16 {
+pub(pkg) fn Wake.port(): u16 {
     @target::os("windows") {
         var sa = memory_core::c_zeroed<SockAddrIn>();
         var len: c_int = 16;
@@ -223,7 +223,7 @@ extern C fn wsa_send(sock: usize, buf: (const u8*)?, len: c_int, flags: c_int): 
 extern C fn wsa_closesocket(sock: usize): c_int;
 
 @target::os("windows")
-static WSA_ONCE: Once<i32> = Once.new();
+static WSA_ONCE: Once<i32> = Once::new();
 
 @target::os("windows")
 fn wsa_startup_once(): i32 {
@@ -238,7 +238,7 @@ fn wsa_startup_once(): i32 {
 fn last_error(): io_error::IoError {
     /// SAFETY(ffi): Calls parameterless `wsa_get_last_error()` returning WinSock thread-local code.
     unsafe {
-        return io_error::IoError.from_os(wsa_get_last_error());
+        return io_error::IoError::from_os(wsa_get_last_error());
     }
 }
 
@@ -276,7 +276,7 @@ fn udp_socket(): usize {
 fn wake_pair(): (usize, usize) fails io_error::IoError {
     let code = *WSA_ONCE.get_or_init(wsa_startup_once);
     if (code != 0) {
-        return err(io_error::IoError.from_os(code));
+        return err(io_error::IoError::from_os(code));
     }
     let recv = udp_socket();
     if (recv == INVALID_SOCKET) {

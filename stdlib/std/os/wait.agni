@@ -11,7 +11,7 @@ import std::ops::Eq;
 import std::time::duration::Duration;
 
 /// How a `wait` ended.
-pub enum WaitResult impl Eq, Copy {
+pub enum WaitResult: Eq, Copy {
     /// The object is signalled (a POSIX descriptor: ready to read, hung up or failed).
     signalled,
     /// The timeout ran out first.
@@ -19,12 +19,12 @@ pub enum WaitResult impl Eq, Copy {
 }
 
 /// Both are the same outcome.
-pub fn WaitResult.eq(self: &WaitResult, other: &WaitResult): bool {
+pub fn WaitResult.eq(other: &WaitResult): bool {
     return self.is_signalled() == other.is_signalled();
 }
 
 /// The wait ended because the object is signalled.
-pub fn WaitResult.is_signalled(self: &WaitResult): bool {
+pub fn WaitResult.is_signalled(): bool {
     match (*self) {
         .signalled => {
             return true;
@@ -37,7 +37,7 @@ pub fn WaitResult.is_signalled(self: &WaitResult): bool {
 
 /// How a wait bounded by a `context::Context` ended (`net::wait::wait`; later every ctx-aware
 /// wait).
-pub enum WaitOutcome impl Eq, Copy {
+pub enum WaitOutcome: Eq, Copy {
     /// The awaited object is ready (a socket: ready for the interest, or in error / hung up:
     /// the next call reports it).
     ready,
@@ -56,7 +56,7 @@ fn outcome_id(o: &WaitOutcome): u8 {
 }
 
 /// Both are the same outcome.
-pub fn WaitOutcome.eq(self: &WaitOutcome, other: &WaitOutcome): bool {
+pub fn WaitOutcome.eq(other: &WaitOutcome): bool {
     return outcome_id(self) == outcome_id(other);
 }
 
@@ -70,7 +70,7 @@ pub struct WaitHandle {
 /// SAFETY: `raw` is an open, waitable handle that nothing else closes; the `WaitHandle` closes
 /// it when dropped.
 @target::os("windows")
-pub unsafe fn WaitHandle.from_raw(raw: usize): WaitHandle {
+pub unsafe fn WaitHandle::from_raw(raw: usize): WaitHandle {
     return WaitHandle { raw: raw };
 }
 
@@ -79,26 +79,26 @@ pub unsafe fn WaitHandle.from_raw(raw: usize): WaitHandle {
 /// SAFETY: `raw` is an open descriptor that nothing else closes; the `WaitHandle` closes it
 /// when dropped.
 @target::family("posix")
-pub unsafe fn WaitHandle.from_raw(raw: i32): WaitHandle {
+pub unsafe fn WaitHandle::from_raw(raw: i32): WaitHandle {
     return WaitHandle { raw: raw as usize }; // ffi: range checked for C ABI / wire boundary
 }
 
 /// The Win32 handle, still owned by this `WaitHandle` (do not close it).
 @target::os("windows")
-pub fn WaitHandle.as_raw(self: &Self): usize {
+pub fn WaitHandle.as_raw(): usize {
     return self.raw;
 }
 
 /// The file descriptor, still owned by this `WaitHandle` (do not close it).
 @target::family("posix")
-pub fn WaitHandle.as_raw(self: &Self): i32 {
+pub fn WaitHandle.as_raw(): i32 {
     return self.raw as i32; // ffi: range checked for C ABI / wire boundary
 }
 
 /// Blocks until the object is signalled or `timeout` runs out (rounded up to whole
 /// milliseconds; a zero timeout polls). The OS error when the wait itself fails.
 /// @fails Propagates a platform error while waiting on the requested OS resources.
-pub fn WaitHandle.wait(self: &Self, timeout: Duration): WaitResult fails io_error::IoError {
+pub fn WaitHandle.wait(timeout: Duration): WaitResult fails io_error::IoError {
     var millis = timeout.as_millis();
     // as_millis saturates at the cap (= FOREVER): rounding up past it would wrap to a zero poll.
     if (timeout.subsec_nanos() % 1000000 != 0 && millis < FOREVER) {
@@ -109,7 +109,7 @@ pub fn WaitHandle.wait(self: &Self, timeout: Duration): WaitResult fails io_erro
 
 /// Blocks until the object is signalled (no timeout).
 /// @fails Propagates a platform error while waiting on the requested OS resources.
-pub fn WaitHandle.wait_forever(self: &Self) fails io_error::IoError {
+pub fn WaitHandle.wait_forever() fails io_error::IoError {
     try wait_millis(self.raw, FOREVER);
     return ok();
 }
@@ -124,7 +124,7 @@ fn wait_millis(raw: usize, millis: u64): WaitResult fails io_error::IoError {
             return ok(result_of(signalled));
         },
         err(code) => {
-            return err(io_error::IoError.from_os(code));
+            return err(io_error::IoError::from_os(code));
         },
     }
 }
@@ -136,16 +136,16 @@ fn wait_millis(raw: usize, millis: u64): WaitResult fails io_error::IoError {
             return ok(result_of(signalled));
         },
         err(code) => {
-            return err(io_error::IoError.from_os(code));
+            return err(io_error::IoError::from_os(code));
         },
     }
 }
 
 fn result_of(signalled: bool): WaitResult {
     if (signalled) {
-        return WaitResult.signalled;
+        return WaitResult::signalled;
     }
-    return WaitResult.timeout;
+    return WaitResult::timeout;
 }
 
 drop fn WaitHandle(self: &mut WaitHandle) {

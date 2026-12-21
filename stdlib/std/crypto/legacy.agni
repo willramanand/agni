@@ -50,7 +50,7 @@ fn zero_sha1_ctx(): sys::SHA_CTX {
 }
 
 /// Streaming MD5 hasher. Legacy: protocol compatibility only, not for security.
-pub struct Md5 impl Write {
+pub struct Md5: Write {
     ctx: sys::MD5_CTX;
 }
 
@@ -67,13 +67,13 @@ drop fn Md5(self: &mut Md5) {
 
 /// Feeds `bytes` into the MD5 state (`std::io::Write`).
 /// @fails This in-memory writer consumes the entire input without performing fallible I/O.
-pub fn Md5.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Md5::Write.write(bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
 }
 
 /// Creates a fresh MD5 hasher.
-pub fn Md5.new(): Self {
+pub fn Md5::new(): Self {
     var ctx = zero_md5_ctx();
     /// SAFETY(ffi): `ctx` is an owned stack `MD5_CTX` initialized via `CRYPTO_library_init` and `MD5_Init`.
     unsafe {
@@ -84,7 +84,7 @@ pub fn Md5.new(): Self {
 }
 
 /// Feeds `bytes` into the hash state.
-pub fn Md5.update(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn Md5.update(bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `MD5_Update`.
     unsafe {
         assert(
@@ -95,7 +95,7 @@ pub fn Md5.update(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Resets the hasher back to its initial state.
-pub fn Md5.reset(self: &mut Self) {
+pub mut fn Md5.reset() {
     /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `MD5_Init`.
     unsafe {
         assert(sys::MD5_Init(&raw mut self.ctx) == 1, "MD5_Init failed");
@@ -103,7 +103,7 @@ pub fn Md5.reset(self: &mut Self) {
 }
 
 /// Finalizes the digest, returns the 16-byte hash, and resets the hasher for reuse.
-pub fn Md5.finish(self: &mut Self): u8[16] {
+pub mut fn Md5.finish(): u8[16] {
     var out: u8[16] = [0; 16];
     /// SAFETY(ffi): `out` has 16 writable bytes and `&mut self.ctx` is an initialized `MD5_CTX` for `MD5_Final`.
     unsafe {
@@ -135,19 +135,19 @@ pub fn md5(bytes: Slice<u8>): u8[16] {
 }
 
 /// Streaming SHA-1 hasher. Legacy: protocol compatibility only, not for security.
-pub struct Sha1 impl Write, Copy, Plain {
+pub struct Sha1: Write, Copy, Plain {
     ctx: sys::SHA_CTX;
 }
 
 /// Feeds `bytes` into the SHA-1 state (`std::io::Write`).
 /// @fails This in-memory writer consumes the entire input without performing fallible I/O.
-pub fn Sha1.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Sha1::Write.write(bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
 }
 
 /// Creates a fresh SHA-1 hasher.
-pub fn Sha1.new(): Self {
+pub fn Sha1::new(): Self {
     var ctx = zero_sha1_ctx();
     /// SAFETY(ffi): `ctx` is an owned stack `SHA_CTX` initialized via `CRYPTO_library_init` and `SHA1_Init`.
     unsafe {
@@ -158,7 +158,7 @@ pub fn Sha1.new(): Self {
 }
 
 /// Feeds `bytes` into the hash state.
-pub fn Sha1.update(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn Sha1.update(bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `SHA1_Update`.
     unsafe {
         assert(
@@ -169,7 +169,7 @@ pub fn Sha1.update(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Resets the hasher back to its initial state.
-pub fn Sha1.reset(self: &mut Self) {
+pub mut fn Sha1.reset() {
     /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `SHA1_Init`.
     unsafe {
         assert(sys::SHA1_Init(&raw mut self.ctx) == 1, "SHA1_Init failed");
@@ -177,7 +177,7 @@ pub fn Sha1.reset(self: &mut Self) {
 }
 
 /// Finalizes the digest, returns the 20-byte hash, and resets the hasher for reuse.
-pub fn Sha1.finish(self: &mut Self): u8[20] {
+pub mut fn Sha1.finish(): u8[20] {
     var out: u8[20] = [0; 20];
     /// SAFETY(ffi): `out` has 20 writable bytes and `&mut self.ctx` is an initialized `SHA_CTX` for `SHA1_Final`.
     unsafe {
@@ -321,7 +321,7 @@ fn md4_compress(state: &mut u32[4], block: Slice<u8>) {
 
 /// Streaming clean-room RFC 1320 MD4 hasher.
 /// Legacy: protocol compatibility only (NTLMv2), not for security.
-pub struct Md4 impl Write {
+pub struct Md4: Write {
     state: u32[4];
     count: u64;
     buf: u8[64];
@@ -340,13 +340,13 @@ drop fn Md4(self: &mut Md4) {
 
 /// Feeds `bytes` into the MD4 state (`std::io::Write`).
 /// @fails This in-memory writer consumes the entire input without performing fallible I/O.
-pub fn Md4.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Md4::Write.write(bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
 }
 
 /// Creates a fresh MD4 hasher initialized with the RFC 1320 §3.3 IV.
-pub fn Md4.new(): Self {
+pub fn Md4::new(): Self {
     return Md4 {
         state: [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476],
         count: 0,
@@ -356,7 +356,7 @@ pub fn Md4.new(): Self {
 }
 
 /// Feeds `bytes` into the MD4 hash state.
-pub fn Md4.update(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn Md4.update(bytes: Slice<u8>) {
     if (bytes.len() == 0) {
         return;
     }
@@ -394,7 +394,7 @@ pub fn Md4.update(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Resets the hasher back to its RFC 1320 initial state and cleanses the block buffer.
-pub fn Md4.reset(self: &mut Self) {
+pub mut fn Md4.reset() {
     self.state[0] = 0x67452301;
     self.state[1] = 0xEFCDAB89;
     self.state[2] = 0x98BADCFE;
@@ -408,7 +408,7 @@ pub fn Md4.reset(self: &mut Self) {
 }
 
 /// Finalizes the MD4 digest, returns the 16-byte hash, and resets/cleanses the hasher for reuse.
-pub fn Md4.finish(self: &mut Self): u8[16] {
+pub mut fn Md4.finish(): u8[16] {
     let total_bits = self.count *% 8;
     self.buf[self.buf_len] = 0x80;
     self.buf_len += 1;
@@ -448,7 +448,7 @@ pub fn Md4.finish(self: &mut Self): u8[16] {
 /// Computes the one-shot clean-room RFC 1320 MD4 digest of `bytes`.
 /// Legacy: protocol compatibility only (NTLMv2), not for security.
 pub fn md4(bytes: Slice<u8>): u8[16] {
-    var h = Md4.new();
+    var h = Md4::new();
     h.update(bytes);
     return h.finish();
 }

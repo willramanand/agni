@@ -22,7 +22,7 @@ pub const DEFAULT_MAX_PATH_BYTES: usize = 4096;
 pub const DEFAULT_MAX_COMPRESSION_RATIO: u32 = 0;
 
 /// Resource bounds enforced while reading or extracting archives to prevent archive/zip bombs.
-pub struct ArchiveLimits impl Eq, Copy {
+pub struct ArchiveLimits: Eq, Copy {
     /// Maximum number of archive entries processed.
     pub max_entries: usize;
     /// Maximum uncompressed byte size of any single entry.
@@ -38,7 +38,7 @@ pub struct ArchiveLimits impl Eq, Copy {
 }
 
 /// Equality check for `ArchiveLimits`.
-pub fn ArchiveLimits.Eq.eq(self: &Self, other: &Self): bool {
+pub fn ArchiveLimits::Eq.eq(other: &Self): bool {
     return self.max_entries == other.max_entries && self.max_entry_bytes == other.max_entry_bytes &&
         self.max_total_bytes == other.max_total_bytes &&
         self.max_header_bytes == other.max_header_bytes &&
@@ -47,7 +47,7 @@ pub fn ArchiveLimits.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Returns conservative default `ArchiveLimits`.
-pub fn ArchiveLimits.defaults(): Self {
+pub fn ArchiveLimits::defaults(): Self {
     return ArchiveLimits {
         max_entries: DEFAULT_MAX_ENTRIES,
         max_entry_bytes: DEFAULT_MAX_ENTRY_BYTES,
@@ -59,12 +59,12 @@ pub fn ArchiveLimits.defaults(): Self {
 }
 
 /// Alias for `ArchiveLimits.defaults()`.
-pub fn ArchiveLimits.new(): Self {
-    return ArchiveLimits.defaults();
+pub fn ArchiveLimits::new(): Self {
+    return ArchiveLimits::defaults();
 }
 
 /// Safe filesystem extraction options (`ExtractOptions.defaults()` refuses symlinks, hardlinks, and overwrites).
-pub struct ExtractOptions impl Eq, Copy {
+pub struct ExtractOptions: Eq, Copy {
     /// Resource bounds applied while reading and extracting entries.
     pub limits: ArchiveLimits;
     /// Allow extracting symbolic links whose targets remain confined inside the destination root.
@@ -76,15 +76,15 @@ pub struct ExtractOptions impl Eq, Copy {
 }
 
 /// Equality check for `ExtractOptions`.
-pub fn ExtractOptions.Eq.eq(self: &Self, other: &Self): bool {
+pub fn ExtractOptions::Eq.eq(other: &Self): bool {
     return self.limits == other.limits && self.allow_symlinks == other.allow_symlinks &&
         self.allow_hardlinks == other.allow_hardlinks && self.overwrite == other.overwrite;
 }
 
 /// Returns secure default `ExtractOptions` (symlinks/hardlinks/overwrites disabled).
-pub fn ExtractOptions.defaults(): Self {
+pub fn ExtractOptions::defaults(): Self {
     return ExtractOptions {
-        limits: ArchiveLimits.defaults(),
+        limits: ArchiveLimits::defaults(),
         allow_symlinks: false,
         allow_hardlinks: false,
         overwrite: false,
@@ -92,12 +92,12 @@ pub fn ExtractOptions.defaults(): Self {
 }
 
 /// Alias for `ExtractOptions.defaults()`.
-pub fn ExtractOptions.new(): Self {
-    return ExtractOptions.defaults();
+pub fn ExtractOptions::new(): Self {
+    return ExtractOptions::defaults();
 }
 
 /// Kind of an archive entry.
-pub enum EntryKind impl Eq, fmt::Describe, Copy {
+pub enum EntryKind: Eq, fmt::Describe, Copy {
     /// Regular file.
     file,
     /// Directory.
@@ -111,7 +111,7 @@ pub enum EntryKind impl Eq, fmt::Describe, Copy {
 }
 
 /// Equality check for `EntryKind`.
-pub fn EntryKind.Eq.eq(self: &Self, other: &Self): bool {
+pub fn EntryKind::Eq.eq(other: &Self): bool {
     let a: u8 = match *self {
         .file => 0,
         .directory => 1,
@@ -130,7 +130,7 @@ pub fn EntryKind.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Human-readable description of an `EntryKind`.
-pub fn EntryKind.description(self: &Self): StringView {
+pub fn EntryKind.description(): StringView {
     return match *self {
         .file => "file",
         .directory => "directory",
@@ -141,7 +141,7 @@ pub fn EntryKind.description(self: &Self): StringView {
 }
 
 /// Reason an archive read, write, validation, or extraction operation failed.
-pub enum ArchiveErrorKind impl Eq, fmt::Describe, Copy {
+pub enum ArchiveErrorKind: Eq, fmt::Describe, Copy {
     /// Underlying `std::io` failure.
     io_error,
     /// Invalid `ArchiveLimits` or `ExtractOptions` configuration.
@@ -169,7 +169,7 @@ pub enum ArchiveErrorKind impl Eq, fmt::Describe, Copy {
 }
 
 /// Equality check for `ArchiveErrorKind`.
-pub fn ArchiveErrorKind.Eq.eq(self: &Self, other: &Self): bool {
+pub fn ArchiveErrorKind::Eq.eq(other: &Self): bool {
     let a: u8 = match *self {
         .io_error => 0,
         .invalid_config => 1,
@@ -202,7 +202,7 @@ pub fn ArchiveErrorKind.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Human-readable description of an `ArchiveErrorKind`.
-pub fn ArchiveErrorKind.description(self: &Self): StringView {
+pub fn ArchiveErrorKind.description(): StringView {
     return match *self {
         .io_error => "archive I/O error",
         .invalid_config => "invalid archive configuration",
@@ -220,7 +220,7 @@ pub fn ArchiveErrorKind.description(self: &Self): StringView {
 }
 
 /// Detailed error returned by `std::archive` operations.
-pub struct ArchiveError impl Eq, fmt::Describe, Copy {
+pub struct ArchiveError: Eq, fmt::Describe, Copy {
     /// Classification of the failure.
     pub kind: ArchiveErrorKind;
     /// 0-based index of the archive entry being processed when the error occurred.
@@ -232,7 +232,7 @@ pub struct ArchiveError impl Eq, fmt::Describe, Copy {
 }
 
 /// Equality check for `ArchiveError`.
-pub fn ArchiveError.Eq.eq(self: &Self, other: &Self): bool {
+pub fn ArchiveError::Eq.eq(other: &Self): bool {
     if (
         self.kind != other.kind || self.entry_index != other.entry_index ||
             self.offset != other.offset
@@ -252,7 +252,7 @@ pub fn ArchiveError.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Human-readable description of an `ArchiveError`.
-pub fn ArchiveError.description(self: &Self): StringView {
+pub fn ArchiveError.description(): StringView {
     if let io_err = &self.io {
         return io_err.description();
     }
@@ -272,10 +272,10 @@ pub fn make_error_at(kind: ArchiveErrorKind, entry_index: usize, offset: u64): A
 /// Wraps an `io::IoError` into an `ArchiveError` (mapping `unexpected_eof` and `out_of_memory` cleanly).
 pub fn from_io_error(e: io_error_::IoError, entry_index: usize, offset: u64): ArchiveError {
     let kind = match e.kind {
-        .unexpected_eof => ArchiveErrorKind.unexpected_eof,
-        .out_of_memory => ArchiveErrorKind.out_of_memory,
-        .already_exists => ArchiveErrorKind.already_exists,
-        _ => ArchiveErrorKind.io_error,
+        .unexpected_eof => ArchiveErrorKind::unexpected_eof,
+        .out_of_memory => ArchiveErrorKind::out_of_memory,
+        .already_exists => ArchiveErrorKind::already_exists,
+        _ => ArchiveErrorKind::io_error,
     };
     return ArchiveError { kind: kind, entry_index: entry_index, offset: offset, io: e };
 }

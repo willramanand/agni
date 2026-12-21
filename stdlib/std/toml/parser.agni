@@ -48,18 +48,18 @@ ref struct Parser {
     seed_ctr: u64;
 }
 
-fn Parser.error_at(self: &Self, kind: ErrorKind, offset: usize): Error {
+fn Parser.error_at(kind: ErrorKind, offset: usize): Error {
     return err_mod::err_at(self.bytes, kind, offset);
 }
 
-fn Parser.next_seed(self: &mut Self): (u64, u64) {
+mut fn Parser.next_seed(): (u64, u64) {
     self.seed_ctr += 1;
     let s0 = (self.seed_ctr *% 0x9E3779B97F4A7C15) ^ ((self.bytes.len() as u64) +% 0x517CC1B727220A95);
     let s1 = ((self.seed_ctr +% 1) *% 0xBF58476D1CE4E5B9) ^ 0x94D049BB133111EB;
     return (s0, s1);
 }
 
-fn Parser.count_item(self: &mut Self, err_pos: usize) fails Error {
+mut fn Parser.count_item(err_pos: usize) fails Error {
     if (self.total_keys >= self.opts.limits.max_items) {
         return err(self.error_at(.too_many_items, err_pos));
     }
@@ -67,7 +67,7 @@ fn Parser.count_item(self: &mut Self, err_pos: usize) fails Error {
     return ok();
 }
 
-fn Parser.enter_depth(self: &mut Self, err_pos: usize) fails Error {
+mut fn Parser.enter_depth(err_pos: usize) fails Error {
     if (self.depth >= self.opts.limits.max_depth) {
         return err(self.error_at(.too_deep, err_pos));
     }
@@ -75,7 +75,7 @@ fn Parser.enter_depth(self: &mut Self, err_pos: usize) fails Error {
     return ok();
 }
 
-fn Parser.leave_depth(self: &mut Self) {
+mut fn Parser.leave_depth() {
     if (self.depth > 0) {
         self.depth -= 1;
     }
@@ -90,7 +90,7 @@ fn is_value_terminator(b: u8): bool {
         b == b'\n';
 }
 
-fn Parser.skip_ws(self: &mut Self) {
+mut fn Parser.skip_ws() {
     while (
         self.pos < self.bytes.len() && ascii::is_ows(self.bytes[self.pos])
     ) {
@@ -98,7 +98,7 @@ fn Parser.skip_ws(self: &mut Self) {
     }
 }
 
-fn Parser.consume_newline(self: &mut Self): bool fails Error {
+mut fn Parser.consume_newline(): bool fails Error {
     if (self.pos >= self.bytes.len()) {
         return ok(false);
     }
@@ -117,7 +117,7 @@ fn Parser.consume_newline(self: &mut Self): bool fails Error {
     return ok(false);
 }
 
-fn Parser.skip_comment(self: &mut Self) fails Error {
+mut fn Parser.skip_comment() fails Error {
     if (self.pos >= self.bytes.len() || self.bytes[self.pos] != b'#') {
         return ok();
     }
@@ -143,7 +143,7 @@ fn Parser.skip_comment(self: &mut Self) fails Error {
     return ok();
 }
 
-fn Parser.expect_statement_end(self: &mut Self) fails Error {
+mut fn Parser.expect_statement_end() fails Error {
     self.skip_ws();
     if (self.pos < self.bytes.len() && self.bytes[self.pos] == b'#') {
         try self.skip_comment();
@@ -157,7 +157,7 @@ fn Parser.expect_statement_end(self: &mut Self) fails Error {
     return err(self.error_at(.expected_newline, self.pos));
 }
 
-fn Parser.skip_array_ws_and_comments(self: &mut Self) fails Error {
+mut fn Parser.skip_array_ws_and_comments() fails Error {
     while (self.pos < self.bytes.len()) {
         self.skip_ws();
         if (try self.consume_newline()) {
@@ -219,7 +219,7 @@ fn append_unicode_scalar(
     bytes: Slice<u8>,
     err_pos: usize
 ) fails Error {
-    if let scalar = char.from_u32(cp) {
+    if let scalar = char::from_u32(cp) {
         var tmp: u8[4] = [0; 4];
         let len = utf8::encode(scalar, &mut tmp[..]);
         return append_slice_bounded(buf, (&tmp)[0..len], max_len, bytes, err_pos);
@@ -227,7 +227,7 @@ fn append_unicode_scalar(
     return err(err_mod::err_at(bytes, .invalid_unicode_scalar, err_pos));
 }
 
-fn Parser.parse_hex_escape(self: &mut Self, digits: usize, esc_pos: usize): u32 fails Error {
+mut fn Parser.parse_hex_escape(digits: usize, esc_pos: usize): u32 fails Error {
     if (self.pos + digits > self.bytes.len()) {
         return err(self.error_at(.invalid_escape, esc_pos));
     }
@@ -245,7 +245,7 @@ fn Parser.parse_hex_escape(self: &mut Self, digits: usize, esc_pos: usize): u32 
     return ok(cp);
 }
 
-fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Error {
+mut fn Parser.parse_basic_escape(buf: &mut ArrayList<u8>) fails Error {
     let esc_pos = self.pos;
     self.pos += 1; // skip '\\'
     if (self.pos >= self.bytes.len()) {
@@ -339,7 +339,7 @@ fn Parser.parse_basic_escape(self: &mut Self, buf: &mut ArrayList<u8>) fails Err
     return err(self.error_at(.invalid_escape, esc_pos));
 }
 
-fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fails Error {
+mut fn Parser.parse_basic_string(allow_multiline: bool): String fails Error {
     let start_pos = self.pos;
     let len = self.bytes.len();
     let is_multi = self.pos + 2 < len && self.bytes[self.pos + 1] == b'"' &&
@@ -350,7 +350,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
         }
         self.pos += 3;
         try self.consume_newline();
-        var buf = ArrayList<u8>.new();
+        var buf = ArrayList<u8>::new();
         while (true) {
             if (self.pos >= len) {
                 return err(self.error_at(.unexpected_end, self.pos));
@@ -464,7 +464,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
                 span_start
             );
         }
-        match String.from_utf8(move buf) {
+        match String::from_utf8(move buf) {
             ok(s) => {
                 return ok(s);
             },
@@ -504,7 +504,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
         self.pos += 1;
         /// SAFETY(pun): Fast-path scan verified `span` contains only valid unescaped UTF-8 bytes from validated TOML input.
         unsafe {
-            match String.try_from(StringView.from_utf8_unchecked(span)) {
+            match String::try_from(StringView::from_utf8_unchecked(span)) {
                 ok(s) => {
                     return ok(s);
                 },
@@ -515,7 +515,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
         }
     }
 
-    var buf = ArrayList<u8>.new();
+    var buf = ArrayList<u8>::new();
     try append_slice_bounded(
         &mut buf,
         self.bytes[fast_start..self.pos],
@@ -558,7 +558,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
             span_start
         );
     }
-    match String.from_utf8(move buf) {
+    match String::from_utf8(move buf) {
         ok(s) => {
             return ok(s);
         },
@@ -568,7 +568,7 @@ fn Parser.parse_basic_string(self: &mut Self, allow_multiline: bool): String fai
     }
 }
 
-fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String fails Error {
+mut fn Parser.parse_literal_string(allow_multiline: bool): String fails Error {
     let start_pos = self.pos;
     let len = self.bytes.len();
     let is_multi = self.pos + 2 < len && self.bytes[self.pos + 1] == b'\'' &&
@@ -579,7 +579,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
         }
         self.pos += 3;
         try self.consume_newline();
-        var buf = ArrayList<u8>.new();
+        var buf = ArrayList<u8>::new();
         while (true) {
             if (self.pos >= len) {
                 return err(self.error_at(.unexpected_end, self.pos));
@@ -669,7 +669,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
                 span_start
             );
         }
-        match String.from_utf8(move buf) {
+        match String::from_utf8(move buf) {
             ok(s) => {
                 return ok(s);
             },
@@ -693,7 +693,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
             self.pos += 1;
             /// SAFETY(pun): Fast-path literal scan verified `span` contains only unescaped UTF-8 scalar bytes.
             unsafe {
-                match String.try_from(StringView.from_utf8_unchecked(span)) {
+                match String::try_from(StringView::from_utf8_unchecked(span)) {
                     ok(s) => {
                         return ok(s);
                     },
@@ -711,7 +711,7 @@ fn Parser.parse_literal_string(self: &mut Self, allow_multiline: bool): String f
     return err(self.error_at(.unexpected_end, self.pos));
 }
 
-fn Parser.parse_key_segment(self: &mut Self): String fails Error {
+mut fn Parser.parse_key_segment(): String fails Error {
     if (self.pos >= self.bytes.len()) {
         return err(self.error_at(.unexpected_end, self.pos));
     }
@@ -737,8 +737,8 @@ fn Parser.parse_key_segment(self: &mut Self): String fails Error {
     }
     /// SAFETY(pun): Bare key bytes in `start..self.pos` are validated ASCII key characters `[A-Za-z0-9_-]`.
     unsafe {
-        match String.try_from(
-            StringView.from_utf8_unchecked(self.bytes[start..self.pos])
+        match String::try_from(
+            StringView::from_utf8_unchecked(self.bytes[start..self.pos])
         ) {
             ok(s) => {
                 return ok(s);
@@ -750,8 +750,8 @@ fn Parser.parse_key_segment(self: &mut Self): String fails Error {
     }
 }
 
-fn Parser.parse_dotted_key(self: &mut Self): ArrayList<String> fails Error {
-    var segs = ArrayList<String>.new();
+mut fn Parser.parse_dotted_key(): ArrayList<String> fails Error {
+    var segs = ArrayList<String>::new();
     while (true) {
         let seg = try self.parse_key_segment();
         match segs.try_push(move seg) {
@@ -797,7 +797,7 @@ fn looks_like_time_prefix(bytes: Slice<u8>, pos: usize): bool {
         bytes[pos + 6].is_ascii_digit() && bytes[pos + 7].is_ascii_digit();
 }
 
-fn Parser.parse_temporal(self: &mut Self): Value fails Error {
+mut fn Parser.parse_temporal(): Value fails Error {
     let start = self.pos;
     if (looks_like_date_prefix(self.bytes, self.pos)) {
         var cur = self.pos;
@@ -827,7 +827,7 @@ fn Parser.parse_temporal(self: &mut Self): Value fails Error {
                 return err(self.error_at(.number_too_long, start));
             }
             self.pos = cur;
-            return ok(Value.local_date { value: date });
+            return ok(Value::local_date { value: date });
         }
         let time = match val_mod::parse_time_at(self.bytes, &mut cur) {
             ok(t) => t,
@@ -852,7 +852,7 @@ fn Parser.parse_temporal(self: &mut Self): Value fails Error {
                 }
                 self.pos = cur;
                 return ok(
-                    Value.offset_datetime {
+                    Value::offset_datetime {
                         value: DateTime { date: date, time: time, offset_minutes: off },
                     }
                 );
@@ -866,7 +866,7 @@ fn Parser.parse_temporal(self: &mut Self): Value fails Error {
         }
         self.pos = cur;
         return ok(
-            Value.local_datetime {
+            Value::local_datetime {
                 value: DateTime { date: date, time: time, offset_minutes: null }
             }
         );
@@ -887,7 +887,7 @@ fn Parser.parse_temporal(self: &mut Self): Value fails Error {
         return err(self.error_at(.number_too_long, start));
     }
     self.pos = cur;
-    return ok(Value.local_time { value: time });
+    return ok(Value::local_time { value: time });
 }
 
 fn parse_based_int(
@@ -1071,7 +1071,7 @@ fn parse_float_tok(
     if (!has_underscore && tok.len() <= 4096) {
         /// SAFETY(pun): TOML float scanner verified `tok` contains only ASCII digits, `.`, `e`/`E`, `+`, `-`, `inf`/`nan`.
         unsafe {
-            match float::parse_f64(StringView.from_utf8_unchecked(tok)) {
+            match float::parse_f64(StringView::from_utf8_unchecked(tok)) {
                 ok(v) => {
                     return ok(v);
                 },
@@ -1096,7 +1096,7 @@ fn parse_float_tok(
     }
     /// SAFETY(pun): `clean[0..clen]` holds only validated ASCII float token characters with `_` stripped.
     unsafe {
-        match float::parse_f64(StringView.from_utf8_unchecked((&clean)[0..clen])) {
+        match float::parse_f64(StringView::from_utf8_unchecked((&clean)[0..clen])) {
             ok(v) => {
                 return ok(v);
             },
@@ -1107,7 +1107,7 @@ fn parse_float_tok(
     }
 }
 
-fn Parser.parse_scalar_word(self: &mut Self): Value fails Error {
+mut fn Parser.parse_scalar_word(): Value fails Error {
     let start = self.pos;
     if (
         looks_like_date_prefix(self.bytes, start) || looks_like_time_prefix(self.bytes, start)
@@ -1127,22 +1127,22 @@ fn Parser.parse_scalar_word(self: &mut Self): Value fails Error {
         return err(self.error_at(.number_too_long, start));
     }
     if (tok.eq(b"true")) {
-        return ok(Value.boolean { value: true });
+        return ok(Value::boolean { value: true });
     }
     if (tok.eq(b"false")) {
-        return ok(Value.boolean { value: false });
+        return ok(Value::boolean { value: false });
     }
     if (tok.eq(b"inf") || tok.eq(b"+inf")) {
-        return ok(Value.float { value: memory::bitcast<f64>(F64_POS_INF_BITS) });
+        return ok(Value::float { value: memory::bitcast<f64>(F64_POS_INF_BITS) });
     }
     if (tok.eq(b"-inf")) {
-        return ok(Value.float { value: memory::bitcast<f64>(F64_NEG_INF_BITS) });
+        return ok(Value::float { value: memory::bitcast<f64>(F64_NEG_INF_BITS) });
     }
     if (tok.eq(b"nan") || tok.eq(b"+nan")) {
-        return ok(Value.float { value: memory::bitcast<f64>(F64_POS_NAN_BITS) });
+        return ok(Value::float { value: memory::bitcast<f64>(F64_POS_NAN_BITS) });
     }
     if (tok.eq(b"-nan")) {
-        return ok(Value.float { value: memory::bitcast<f64>(F64_NEG_NAN_BITS) });
+        return ok(Value::float { value: memory::bitcast<f64>(F64_NEG_NAN_BITS) });
     }
 
     let first = tok[0];
@@ -1153,17 +1153,17 @@ fn Parser.parse_scalar_word(self: &mut Self): Value fails Error {
         let p = tok[1];
         if (p == b'x') {
             return ok(
-                Value.integer { value: try parse_based_int(tok, 16, self.bytes, start) }
+                Value::integer { value: try parse_based_int(tok, 16, self.bytes, start) }
             );
         }
         if (p == b'o') {
             return ok(
-                Value.integer { value: try parse_based_int(tok, 8, self.bytes, start) }
+                Value::integer { value: try parse_based_int(tok, 8, self.bytes, start) }
             );
         }
         if (p == b'b') {
             return ok(
-                Value.integer { value: try parse_based_int(tok, 2, self.bytes, start) }
+                Value::integer { value: try parse_based_int(tok, 2, self.bytes, start) }
             );
         }
     }
@@ -1179,16 +1179,16 @@ fn Parser.parse_scalar_word(self: &mut Self): Value fails Error {
         i += 1;
     }
     if (has_float_char) {
-        return ok(Value.float { value: try parse_float_tok(tok, self.bytes, start) });
+        return ok(Value::float { value: try parse_float_tok(tok, self.bytes, start) });
     }
-    return ok(Value.integer { value: try parse_dec_int(tok, self.bytes, start) });
+    return ok(Value::integer { value: try parse_dec_int(tok, self.bytes, start) });
 }
 
-fn Parser.parse_array(self: &mut Self): Value fails Error {
+mut fn Parser.parse_array(): Value fails Error {
     let open_pos = self.pos;
     try self.enter_depth(open_pos);
     self.pos += 1; // '['
-    var items = ArrayList<Value>.new();
+    var items = ArrayList<Value>::new();
     while (true) {
         match self.skip_array_ws_and_comments() {
             ok() => {},
@@ -1204,7 +1204,7 @@ fn Parser.parse_array(self: &mut Self): Value fails Error {
         if (self.bytes[self.pos] == b']') {
             self.pos += 1;
             self.leave_depth();
-            return ok(Value.array { items: move items });
+            return ok(Value::array { items: move items });
         }
         let elem_pos = self.pos;
         match self.count_item(elem_pos) {
@@ -1247,15 +1247,15 @@ fn Parser.parse_array(self: &mut Self): Value fails Error {
         if (next == b']') {
             self.pos += 1;
             self.leave_depth();
-            return ok(Value.array { items: move items });
+            return ok(Value::array { items: move items });
         }
         self.leave_depth();
         return err(self.error_at(.unexpected_byte, self.pos));
     }
 }
 
-fn Parser.insert_dotted_rec(
-    self: &mut Self,
+mut fn Parser.insert_dotted_rec(
+    
     cur: &mut Table,
     segs: Slice<String>,
     i: usize,
@@ -1268,8 +1268,8 @@ fn Parser.insert_dotted_rec(
             return err(self.error_at(.duplicate_key, stmt_pos));
         }
         try self.count_item(stmt_pos);
-        var last_owned = String.new();
-        match String.try_from(last_view) {
+        var last_owned = String::new();
+        match String::try_from(last_view) {
             ok(s) => {
                 last_owned = move s;
             },
@@ -1302,8 +1302,8 @@ fn Parser.insert_dotted_rec(
 
     try self.count_item(stmt_pos);
     let (s0, s1) = self.next_seed();
-    var seg_owned = String.new();
-    match String.try_from(seg_view) {
+    var seg_owned = String::new();
+    match String::try_from(seg_view) {
         ok(s) => {
             seg_owned = move s;
         },
@@ -1311,10 +1311,10 @@ fn Parser.insert_dotted_rec(
             return err(self.error_at(.out_of_memory, stmt_pos));
         },
     }
-    let sub_tbl = Table.with_meta(s0, s1, val_mod::TBL_DOTTED);
+    let sub_tbl = Table::with_meta(s0, s1, val_mod::TBL_DOTTED);
     let new_idx = try cur.try_push_new_entry(
         move seg_owned,
-        Value.table { entries: move sub_tbl },
+        Value::table { entries: move sub_tbl },
         val_mod::ENTRY_NORMAL
     );
     if let sub = cur.entry_at_mut(new_idx).value.as_table_mut() {
@@ -1323,8 +1323,8 @@ fn Parser.insert_dotted_rec(
     return err(self.error_at(.dotted_key_conflict, stmt_pos));
 }
 
-fn Parser.insert_dotted_kv(
-    self: &mut Self,
+mut fn Parser.insert_dotted_kv(
+    
     target_root: &mut Table,
     segs: ArrayList<String>,
     val: Value,
@@ -1342,12 +1342,12 @@ fn Parser.insert_dotted_kv(
     );
 }
 
-fn Parser.parse_inline_table(self: &mut Self): Value fails Error {
+mut fn Parser.parse_inline_table(): Value fails Error {
     let open_pos = self.pos;
     try self.enter_depth(open_pos);
     self.pos += 1; // '{'
     let (s0, s1) = self.next_seed();
-    var tbl = Table.with_meta(s0, s1, val_mod::TBL_INLINE);
+    var tbl = Table::with_meta(s0, s1, val_mod::TBL_INLINE);
     self.skip_ws();
     if (self.pos >= self.bytes.len()) {
         self.leave_depth();
@@ -1356,7 +1356,7 @@ fn Parser.parse_inline_table(self: &mut Self): Value fails Error {
     if (self.bytes[self.pos] == b'}') {
         self.pos += 1;
         self.leave_depth();
-        return ok(Value.table { entries: move tbl });
+        return ok(Value::table { entries: move tbl });
     }
     while (true) {
         let kv_pos = self.pos;
@@ -1415,7 +1415,7 @@ fn Parser.parse_inline_table(self: &mut Self): Value fails Error {
         if (next == b'}') {
             self.pos += 1;
             self.leave_depth();
-            return ok(Value.table { entries: move tbl });
+            return ok(Value::table { entries: move tbl });
         }
         if (next == b',') {
             self.pos += 1;
@@ -1436,18 +1436,18 @@ fn Parser.parse_inline_table(self: &mut Self): Value fails Error {
     }
 }
 
-fn Parser.parse_value(self: &mut Self): Value fails Error {
+mut fn Parser.parse_value(): Value fails Error {
     if (self.pos >= self.bytes.len()) {
         return err(self.error_at(.unexpected_end, self.pos));
     }
     let b = self.bytes[self.pos];
     if (b == b'"') {
         let s = try self.parse_basic_string(true);
-        return ok(Value.string { value: move s });
+        return ok(Value::string { value: move s });
     }
     if (b == b'\'') {
         let s = try self.parse_literal_string(true);
-        return ok(Value.string { value: move s });
+        return ok(Value::string { value: move s });
     }
     if (b == b'[') {
         return self.parse_array();
@@ -1481,8 +1481,8 @@ fn resolve_table_path(
     return root;
 }
 
-fn Parser.navigate_header_rec(
-    self: &mut Self,
+mut fn Parser.navigate_header_rec(
+    
     cur: &mut Table,
     segs: Slice<String>,
     i: usize,
@@ -1537,8 +1537,8 @@ fn Parser.navigate_header_rec(
 
         try self.count_item(hdr_pos);
         let (s0, s1) = self.next_seed();
-        var seg_owned = String.new();
-        match String.try_from(seg_view) {
+        var seg_owned = String::new();
+        match String::try_from(seg_view) {
             ok(s) => {
                 seg_owned = move s;
             },
@@ -1546,10 +1546,10 @@ fn Parser.navigate_header_rec(
                 return err(self.error_at(.out_of_memory, hdr_pos));
             },
         }
-        let sub_tbl = Table.with_meta(s0, s1, val_mod::TBL_IMPLICIT);
+        let sub_tbl = Table::with_meta(s0, s1, val_mod::TBL_IMPLICIT);
         let new_idx = try cur.try_push_new_entry(
             move seg_owned,
-            Value.table { entries: move sub_tbl },
+            Value::table { entries: move sub_tbl },
             val_mod::ENTRY_NORMAL
         );
         match path.try_push(PathStep { entry_idx: new_idx, is_aot: false }) {
@@ -1575,8 +1575,8 @@ fn Parser.navigate_header_rec(
             if let arr = entry.value.as_array_mut() {
                 try self.count_item(hdr_pos);
                 let (s0, s1) = self.next_seed();
-                let elem_tbl = Table.with_meta(s0, s1, val_mod::TBL_EXPLICIT);
-                match arr.try_push(Value.table { entries: move elem_tbl }) {
+                let elem_tbl = Table::with_meta(s0, s1, val_mod::TBL_EXPLICIT);
+                match arr.try_push(Value::table { entries: move elem_tbl }) {
                     ok() => {},
                     err(_) => {
                         return err(self.error_at(.out_of_memory, hdr_pos));
@@ -1619,8 +1619,8 @@ fn Parser.navigate_header_rec(
 
     // Fresh table or array of tables.
     try self.count_item(hdr_pos);
-    var last_owned = String.new();
-    match String.try_from(last_view) {
+    var last_owned = String::new();
+    match String::try_from(last_view) {
         ok(s) => {
             last_owned = move s;
         },
@@ -1630,10 +1630,10 @@ fn Parser.navigate_header_rec(
     }
     if (is_aot) {
         try self.count_item(hdr_pos);
-        var arr = ArrayList<Value>.new();
+        var arr = ArrayList<Value>::new();
         let (s0, s1) = self.next_seed();
-        let elem_tbl = Table.with_meta(s0, s1, val_mod::TBL_EXPLICIT);
-        match arr.try_push(Value.table { entries: move elem_tbl }) {
+        let elem_tbl = Table::with_meta(s0, s1, val_mod::TBL_EXPLICIT);
+        match arr.try_push(Value::table { entries: move elem_tbl }) {
             ok() => {},
             err(_) => {
                 return err(self.error_at(.out_of_memory, hdr_pos));
@@ -1641,7 +1641,7 @@ fn Parser.navigate_header_rec(
         }
         let new_idx = try cur.try_push_new_entry(
             move last_owned,
-            Value.array { items: move arr },
+            Value::array { items: move arr },
             val_mod::ENTRY_AOT
         );
         match path.try_push(PathStep { entry_idx: new_idx, is_aot: true }) {
@@ -1654,10 +1654,10 @@ fn Parser.navigate_header_rec(
     }
 
     let (s0, s1) = self.next_seed();
-    let new_tbl = Table.with_meta(s0, s1, val_mod::TBL_EXPLICIT);
+    let new_tbl = Table::with_meta(s0, s1, val_mod::TBL_EXPLICIT);
     let new_idx = try cur.try_push_new_entry(
         move last_owned,
-        Value.table { entries: move new_tbl },
+        Value::table { entries: move new_tbl },
         val_mod::ENTRY_NORMAL
     );
     match path.try_push(PathStep { entry_idx: new_idx, is_aot: false }) {
@@ -1669,8 +1669,8 @@ fn Parser.navigate_header_rec(
     return ok();
 }
 
-fn Parser.navigate_header(
-    self: &mut Self,
+mut fn Parser.navigate_header(
+    
     root: &mut Table,
     segs: ArrayList<String>,
     is_aot: bool,
@@ -1679,7 +1679,7 @@ fn Parser.navigate_header(
     if (segs.len() > (self.opts.limits.max_depth as usize)) {
         return err(self.error_at(.too_deep, hdr_pos));
     }
-    var path = ArrayList<PathStep>.new();
+    var path = ArrayList<PathStep>::new();
     try self.navigate_header_rec(
         move root,
         segs.as_slice(),
@@ -1691,8 +1691,8 @@ fn Parser.navigate_header(
     return ok(path);
 }
 
-fn Parser.parse_table_header(
-    self: &mut Self,
+mut fn Parser.parse_table_header(
+    
     root: &mut Table
 ): ArrayList<PathStep> fails Error {
     let hdr_pos = self.pos;
@@ -1729,10 +1729,10 @@ fn Parser.parse_table_header(
     return self.navigate_header(root, move segs, is_aot, hdr_pos);
 }
 
-fn Parser.parse_document(self: &mut Self): Document fails Error {
+mut fn Parser.parse_document(): Document fails Error {
     let (s0, s1) = self.next_seed();
-    var root = Table.with_meta(s0, s1, val_mod::TBL_ROOT);
-    var current_path = ArrayList<PathStep>.new();
+    var root = Table::with_meta(s0, s1, val_mod::TBL_ROOT);
+    var current_path = ArrayList<PathStep>::new();
     let len = self.bytes.len();
 
     while (self.pos < len) {
@@ -1788,7 +1788,7 @@ fn Parser.parse_document(self: &mut Self): Document fails Error {
         try self.insert_dotted_kv(target_tbl, move segs, move val, kv_pos);
     }
 
-    return ok(Document.from_root(move root));
+    return ok(Document::from_root(move root));
 }
 
 /// Parses UTF-8 TOML v1.0.0 bytes using `options`.
@@ -1829,6 +1829,6 @@ pub fn parse_with<ref T: Text>(src: T, options: &Options): Document fails Error 
 /// Parses TOML v1.0.0 text (`StringView` or `&String`) using `Options.default()`.
 /// @fails Error `input_too_large`, `invalid_utf8`, or syntax/structural/bounds error with line/column context.
 pub fn parse<ref T: Text>(src: T): Document fails Error {
-    let opts = Options.default();
+    let opts = Options::default();
     return parse_bytes(src.view().bytes(), &opts);
 }

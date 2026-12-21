@@ -17,7 +17,7 @@ const SCRATCH_BYTES: usize = 32768;
 const MAX_CHUNK_IN: usize = 0x40000000;
 
 fn oom_err(): CompressError {
-    return CompressError.io { error: IoError { kind: IoErrorKind.out_of_memory, code: 0 }, };
+    return CompressError::io { error: IoError { kind: IoErrorKind::out_of_memory, code: 0 }, };
 }
 
 fn empty_stream(): sys::zng_stream {
@@ -74,9 +74,9 @@ fn map_init_err(code: i32): CompressError {
         return oom_err();
     }
     if (code == sys::Z_STREAM_ERROR || code == sys::Z_VERSION_ERROR) {
-        return CompressError.unsupported;
+        return CompressError::unsupported;
     }
-    return CompressError.corrupt;
+    return CompressError::corrupt;
 }
 
 fn compress_with_wbits(
@@ -85,7 +85,7 @@ fn compress_with_wbits(
     window_bits: i32
 ): ArrayList<u8> fails CompressError {
     if (level < -1 || level > 9) {
-        return err(CompressError.unsupported);
+        return err(CompressError::unsupported);
     }
     var state = DeflateStream { strm: empty_stream(), inited: false };
     /// SAFETY(ffi): `&raw mut state.strm` points to stack-live `zng_stream` for `zng_deflateInit2`.
@@ -104,7 +104,7 @@ fn compress_with_wbits(
     }
     state.inited = true;
 
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     if (src.len() > 0 && src.len() <= 0x40000000) {
         /// SAFETY(ffi): Calls `zng_deflateBound` on initialized `state.strm` with checked input length.
         unsafe {
@@ -156,7 +156,7 @@ fn compress_with_wbits(
                 if (
                     ret != sys::Z_OK && ret != sys::Z_STREAM_END && ret != sys::Z_BUF_ERROR
                 ) {
-                    return err(CompressError.corrupt);
+                    return err(CompressError::corrupt);
                 }
                 let produced = SCRATCH_BYTES - (state.strm.avail_out as usize);
                 if (produced > 0) {
@@ -172,7 +172,7 @@ fn compress_with_wbits(
                 }
                 if (state.strm.avail_out > 0) {
                     if (is_last) {
-                        return err(CompressError.corrupt);
+                        return err(CompressError::corrupt);
                     }
                     break;
                 }
@@ -188,7 +188,7 @@ fn decompress_with_wbits(
     window_bits: i32
 ): ArrayList<u8> fails CompressError {
     if (src.len() == 0) {
-        return err(CompressError.corrupt);
+        return err(CompressError::corrupt);
     }
     var state = InflateStream { strm: empty_stream(), inited: false };
     /// SAFETY(ffi): `&raw mut state.strm` points to stack-live `zng_stream` for `zng_inflateInit2`.
@@ -200,7 +200,7 @@ fn decompress_with_wbits(
     }
     state.inited = true;
 
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     var scratch: u8[SCRATCH_BYTES] = [0; SCRATCH_BYTES];
     var pos: usize = 0;
     while (pos < src.len()) {
@@ -220,7 +220,7 @@ fn decompress_with_wbits(
                 let ret = sys::zng_inflate(&raw mut state.strm, sys::Z_NO_FLUSH);
                 let produced = SCRATCH_BYTES - (state.strm.avail_out as usize);
                 if (produced > max_out - out.len()) {
-                    return err(CompressError.limit_exceeded);
+                    return err(CompressError::limit_exceeded);
                 }
                 if (produced > 0) {
                     match out.try_extend_from_slice(scratch[0..produced]) {
@@ -233,7 +233,7 @@ fn decompress_with_wbits(
                 if (ret == sys::Z_STREAM_END) {
                     let consumed = chunk_in - (state.strm.avail_in as usize);
                     if (pos + consumed < src.len()) {
-                        return err(CompressError.corrupt);
+                        return err(CompressError::corrupt);
                     }
                     return ok(out);
                 }
@@ -241,11 +241,11 @@ fn decompress_with_wbits(
                     return err(oom_err());
                 }
                 if (ret != sys::Z_OK && ret != sys::Z_BUF_ERROR) {
-                    return err(CompressError.corrupt);
+                    return err(CompressError::corrupt);
                 }
                 if (state.strm.avail_out > 0) {
                     if (is_last) {
-                        return err(CompressError.corrupt);
+                        return err(CompressError::corrupt);
                     }
                     break;
                 }
@@ -253,7 +253,7 @@ fn decompress_with_wbits(
         }
         pos += chunk_in;
     }
-    return err(CompressError.corrupt);
+    return err(CompressError::corrupt);
 }
 
 /// Compresses `src` as a gzip stream (RFC 1952, `windowBits = 31`) at `level` (`-1` or `0..=9`).

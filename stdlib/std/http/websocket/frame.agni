@@ -20,7 +20,7 @@ pub enum Role: u8 impl Eq, Copy {
 }
 
 /// Equality check for `Role`.
-pub fn Role.eq(self: &Self, other: &Self): bool {
+pub fn Role.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
@@ -35,25 +35,25 @@ pub enum Opcode: u8 impl Eq, Copy {
 }
 
 /// Equality check for `Opcode`.
-pub fn Opcode.eq(self: &Self, other: &Self): bool {
+pub fn Opcode.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
 /// Decodes a 4-bit wire opcode, returning `null` for reserved/unknown opcodes.
-pub fn Opcode.from_u8(v: u8): Self? {
+pub fn Opcode::from_u8(v: u8): Self? {
     return match v {
-        0x0 => Opcode.continuation,
-        0x1 => Opcode.text,
-        0x2 => Opcode.binary,
-        0x8 => Opcode.close,
-        0x9 => Opcode.ping,
-        0xA => Opcode.pong,
+        0x0 => Opcode::continuation,
+        0x1 => Opcode::text,
+        0x2 => Opcode::binary,
+        0x8 => Opcode::close,
+        0x9 => Opcode::ping,
+        0xA => Opcode::pong,
         _ => null,
     };
 }
 
 /// Returns `true` if `self` is a control opcode (`Close`, `Ping`, or `Pong`).
-pub fn Opcode.is_control(self: &Self): bool {
+pub fn Opcode.is_control(): bool {
     return match *self {
         .close => true,
         .ping => true,
@@ -63,7 +63,7 @@ pub fn Opcode.is_control(self: &Self): bool {
 }
 
 /// Decoded RFC 6455 frame header.
-pub struct FrameHeader impl Copy {
+pub struct FrameHeader: Copy {
     /// Whether this frame ends the message.
     pub fin: bool;
     /// Reserved extension bits from the first header byte.
@@ -101,40 +101,40 @@ pub fn decode_frame_header(
     let rsv = (b0 >> 4) & 0x07;
     if (rsv != 0) {
         return err(
-            WsError.with_detail(.protocol, "non-zero WebSocket RSV bits without extension")
+            WsError::with_detail(.protocol, "non-zero WebSocket RSV bits without extension")
         );
     }
     let op_raw = b0 & 0x0F;
-    let op_opt = Opcode.from_u8(op_raw);
+    let op_opt = Opcode::from_u8(op_raw);
     if (op_opt == null) {
-        return err(WsError.with_detail(.protocol, "reserved or unknown WebSocket opcode"));
+        return err(WsError::with_detail(.protocol, "reserved or unknown WebSocket opcode"));
     }
-    var opcode = Opcode.continuation;
+    var opcode = Opcode::continuation;
     if let op = op_opt {
         opcode = op;
     }
 
     let masked = (b1 & 0x80) != 0;
     // RFC 6455 §5.1: server MUST receive masked frames; client MUST receive unmasked frames.
-    if (role == Role.server && !masked) {
+    if (role == Role::server && !masked) {
         return err(
-            WsError.with_detail(.protocol, "client frame missing required MASK bit")
+            WsError::with_detail(.protocol, "client frame missing required MASK bit")
         );
     }
-    if (role == Role.client && masked) {
-        return err(WsError.with_detail(.protocol, "server frame illegally set MASK bit"));
+    if (role == Role::client && masked) {
+        return err(WsError::with_detail(.protocol, "server frame illegally set MASK bit"));
     }
 
     let len7 = b1 & 0x7F;
     if (opcode.is_control()) {
         if (!fin) {
             return err(
-                WsError.with_detail(.protocol, "fragmented WebSocket control frame")
+                WsError::with_detail(.protocol, "fragmented WebSocket control frame")
             );
         }
         if (len7 > (MAX_CONTROL_PAYLOAD as u8)) {
             return err(
-                WsError.with_detail(.protocol, "WebSocket control frame exceeds 125 bytes")
+                WsError::with_detail(.protocol, "WebSocket control frame exceeds 125 bytes")
             );
         }
     }
@@ -148,7 +148,7 @@ pub fn decode_frame_header(
         let v16 = ((buf[2] as u64) << 8) | (buf[3] as u64);
         if (v16 < 126) {
             return err(
-                WsError.with_detail(.protocol, "non-minimal 16-bit WebSocket payload length")
+                WsError::with_detail(.protocol, "non-minimal 16-bit WebSocket payload length")
             );
         }
         payload_len = v16;
@@ -159,7 +159,7 @@ pub fn decode_frame_header(
         }
         if ((buf[2] & 0x80) != 0) {
             return err(
-                WsError.with_detail(.protocol, "WebSocket 64-bit payload length has MSB set")
+                WsError::with_detail(.protocol, "WebSocket 64-bit payload length has MSB set")
             );
         }
         var v64: u64 = 0;
@@ -170,7 +170,7 @@ pub fn decode_frame_header(
         }
         if (v64 < 65536) {
             return err(
-                WsError.with_detail(.protocol, "non-minimal 64-bit WebSocket payload length")
+                WsError::with_detail(.protocol, "non-minimal 64-bit WebSocket payload length")
             );
         }
         payload_len = v64;
@@ -179,7 +179,7 @@ pub fn decode_frame_header(
 
     if (payload_len > (max_frame_bytes as u64)) {
         return err(
-            WsError.with_detail(.message_too_large, "WebSocket frame exceeds max_frame_bytes")
+            WsError::with_detail(.message_too_large, "WebSocket frame exceeds max_frame_bytes")
         );
     }
 
@@ -305,19 +305,19 @@ pub fn xor_mask_in_place(buf: SliceMut<u8>, mask_key: u8[4]) {
 
 /// Incremental RFC 3629 UTF-8 validator supporting multi-byte sequences split across WebSocket
 /// frame fragment boundaries (`RFC 6455` §5.6 / §8.1).
-pub struct Utf8IncrementalChecker impl Copy {
+pub struct Utf8IncrementalChecker: Copy {
     codepoint: u32;
     expected: u8;
     min_cp: u32;
 }
 
 /// Creates a fresh incremental UTF-8 validator.
-pub fn Utf8IncrementalChecker.new(): Self {
+pub fn Utf8IncrementalChecker::new(): Self {
     return Utf8IncrementalChecker { codepoint: 0, expected: 0, min_cp: 0, };
 }
 
 /// Feeds `chunk`, returning `false` as soon as an invalid UTF-8 byte or sequence is observed.
-pub fn Utf8IncrementalChecker.feed(self: &mut Self, chunk: Slice<u8>): bool {
+pub mut fn Utf8IncrementalChecker.feed(chunk: Slice<u8>): bool {
     var i: usize = 0;
     let n = chunk.len();
     while (i < n) {
@@ -363,13 +363,13 @@ pub fn Utf8IncrementalChecker.feed(self: &mut Self, chunk: Slice<u8>): bool {
 }
 
 /// Returns `true` if no trailing partial UTF-8 sequence remains open.
-pub fn Utf8IncrementalChecker.is_complete(self: &Self): bool {
+pub fn Utf8IncrementalChecker.is_complete(): bool {
     return self.expected == 0;
 }
 
 /// Validates a complete buffer as strict RFC 3629 UTF-8.
 pub fn validate_utf8(bytes: Slice<u8>): bool {
-    var chk = Utf8IncrementalChecker.new();
+    var chk = Utf8IncrementalChecker::new();
     if (!chk.feed(bytes)) {
         return false;
     }

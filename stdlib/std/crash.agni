@@ -11,7 +11,7 @@ import std::path::PathLike;
 import std::path::PathView;
 
 /// Level of process memory written by `std::crash` minidumps on Windows.
-pub enum DumpKind impl Copy {
+pub enum DumpKind: Copy {
     mini,
     full,
 }
@@ -28,18 +28,18 @@ pub struct CrashConfig {
 
 fn path_copy(view: PathView): Path {
     let bytes = view.as_bytes();
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     for (i in 0..bytes.len()) {
         out.push(bytes[i]);
     }
-    return Path.from_os(OsString.from_bytes(move out));
+    return Path::from_os(OsString::from_bytes(move out));
 }
 
 /// Default configuration: `.mini` dumps in `dir`, keeping the 5 newest dumps.
-pub fn CrashConfig.new<ref P: PathLike>(dir: P): Self {
+pub fn CrashConfig::new<ref P: PathLike>(dir: P): Self {
     return CrashConfig {
         dir: path_copy(dir.as_path_view()),
-        kind: DumpKind.mini,
+        kind: DumpKind::mini,
         keep_last: 5,
     };
 }
@@ -83,7 +83,7 @@ fn map_crash_err(rc: i32): io_error::IoError {
     if (rc < 0) {
         return io_error::IoError { kind: .other, code: 0 };
     }
-    return io_error::IoError.from_os(rc);
+    return io_error::IoError::from_os(rc);
 }
 
 fn kind_code(kind: DumpKind): c_int {

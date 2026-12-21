@@ -62,8 +62,8 @@ pub struct WsConnCore {
 }
 
 /// Creates a `WsConnCore` with hardened RFC 6455 default limits.
-pub fn WsConnCore.new(role: Role): Self {
-    return WsConnCore.with_limits(
+pub fn WsConnCore::new(role: Role): Self {
+    return WsConnCore::with_limits(
         role,
         DEFAULT_MAX_FRAME_BYTES,
         DEFAULT_MAX_MESSAGE_BYTES,
@@ -72,7 +72,7 @@ pub fn WsConnCore.new(role: Role): Self {
 }
 
 /// Creates a `WsConnCore` with explicit frame, message, and fragment caps.
-pub fn WsConnCore.with_limits(
+pub fn WsConnCore::with_limits(
     role: Role,
     max_frame_bytes: usize,
     max_message_bytes: usize,
@@ -83,13 +83,13 @@ pub fn WsConnCore.with_limits(
         max_frame_bytes: max_frame_bytes,
         max_message_bytes: max_message_bytes,
         max_fragments: max_fragments,
-        rx_buf: ArrayList<u8>.new(),
+        rx_buf: ArrayList<u8>::new(),
         rx_off: 0,
         frag_active: false,
         frag_is_text: false,
         frag_count: 0,
-        frag_buf: ArrayList<u8>.new(),
-        utf8: Utf8IncrementalChecker.new(),
+        frag_buf: ArrayList<u8>::new(),
+        utf8: Utf8IncrementalChecker::new(),
         close_sent: false,
         close_received: false,
         rx_aborted: false,
@@ -97,29 +97,29 @@ pub fn WsConnCore.with_limits(
 }
 
 /// True once a wire Close frame has been encoded via `encode_close`.
-pub fn WsConnCore.is_close_sent(self: &Self): bool {
+pub fn WsConnCore.is_close_sent(): bool {
     return self.close_sent;
 }
 
 /// True once an incoming Close frame has been decoded via `poll_event`.
-pub fn WsConnCore.is_close_received(self: &Self): bool {
+pub fn WsConnCore.is_close_received(): bool {
     return self.close_received;
 }
 
 /// Number of buffered unparsed wire bytes currently inside `WsConnCore`.
-pub fn WsConnCore.buffered_bytes(self: &Self): usize {
+pub fn WsConnCore.buffered_bytes(): usize {
     return self.rx_buf.len() - self.rx_off;
 }
 
 /// True when a non-FIN data fragment has been received and a continuation frame is still pending.
-pub fn WsConnCore.in_fragment(self: &Self): bool {
+pub fn WsConnCore.in_fragment(): bool {
     return self.frag_active;
 }
 
 /// Aborts any in-progress fragmented message, releases buffered partial fragment and wire bytes,
 /// and marks the inbound parser failed-closed so subsequent `poll_event()` calls cannot misparse
 /// orphaned continuation frames.
-pub fn WsConnCore.abort_fragment(self: &mut Self) {
+pub mut fn WsConnCore.abort_fragment() {
     self.reset_fragments();
     self.rx_buf.clear();
     self.rx_off = 0;
@@ -127,7 +127,7 @@ pub fn WsConnCore.abort_fragment(self: &mut Self) {
 }
 
 /// Appends incoming wire bytes for incremental frame decoding.
-pub fn WsConnCore.feed(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn WsConnCore.feed(bytes: Slice<u8>) {
     if (self.rx_off >= self.rx_buf.len()) {
         self.rx_buf.clear();
         self.rx_off = 0;
@@ -137,7 +137,7 @@ pub fn WsConnCore.feed(self: &mut Self, bytes: Slice<u8>) {
     }
 }
 
-fn WsConnCore.consume_rx(self: &mut Self, n: usize) {
+mut fn WsConnCore.consume_rx(n: usize) {
     self.rx_off += n;
     if (self.rx_off >= self.rx_buf.len()) {
         self.rx_buf.clear();
@@ -153,21 +153,21 @@ fn WsConnCore.consume_rx(self: &mut Self, n: usize) {
     }
 }
 
-fn WsConnCore.reset_fragments(self: &mut Self) {
+mut fn WsConnCore.reset_fragments() {
     self.frag_active = false;
     self.frag_is_text = false;
     self.frag_count = 0;
     self.frag_buf.clear();
-    self.utf8 = Utf8IncrementalChecker.new();
+    self.utf8 = Utf8IncrementalChecker::new();
 }
 
 /// Attempts to decode one complete WebSocket control frame or reassembled message from fed bytes.
 /// Returns `null` when more wire bytes are needed.
 ///
 /// @fails Returns `WsError` on protocol violations, RSV bits, masking errors, size limits, or invalid UTF-8.
-pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
+pub mut fn WsConnCore.poll_event(): WsCoreEvent? fails WsError {
     if (self.rx_aborted) {
-        return err(WsError.with_detail(.protocol, "WebSocket fragmented message aborted"));
+        return err(WsError::with_detail(.protocol, "WebSocket fragmented message aborted"));
     }
     while (true) {
         let avail = self.rx_buf.len() - self.rx_off;
@@ -194,13 +194,13 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
             if (hdr.opcode == .continuation) {
                 if (!self.frag_active) {
                     return err(
-                        WsError.with_detail(.protocol, "unexpected WebSocket continuation frame")
+                        WsError::with_detail(.protocol, "unexpected WebSocket continuation frame")
                     );
                 }
                 if (self.frag_count >= self.max_fragments) {
                     self.reset_fragments();
                     return err(
-                        WsError.with_detail(
+                        WsError::with_detail(
                             .message_too_large,
                             "WebSocket fragments exceed limit"
                         )
@@ -211,12 +211,12 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
                         self.frag_buf.len() > self.max_message_bytes - plen
                 ) {
                     self.reset_fragments();
-                    return err(WsError.of(.message_too_large));
+                    return err(WsError::of(.message_too_large));
                 }
             } else {
                 if (self.frag_active) {
                     return err(
-                        WsError.with_detail(
+                        WsError::with_detail(
                             .protocol,
                             "interleaved data frame inside fragmented message"
                         )
@@ -224,14 +224,14 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
                 }
                 if (!hdr.fin && self.max_fragments == 0) {
                     return err(
-                        WsError.with_detail(
+                        WsError::with_detail(
                             .message_too_large,
                             "WebSocket fragments exceed limit"
                         )
                     );
                 }
                 if (plen > self.max_message_bytes) {
-                    return err(WsError.of(.message_too_large));
+                    return err(WsError::of(.message_too_large));
                 }
             }
         }
@@ -246,44 +246,44 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
         }
 
         if (hdr.opcode.is_control()) {
-            var ctrl = ArrayList<u8>.new();
+            var ctrl = ArrayList<u8>::new();
             ctrl.extend_from_slice(self.rx_buf.as_slice()[payload_start..payload_end]);
             self.consume_rx(need);
             if (hdr.opcode == .ping) {
-                return ok(WsCoreEvent.ping { payload: move ctrl });
+                return ok(WsCoreEvent::ping { payload: move ctrl });
             }
             if (hdr.opcode == .pong) {
-                return ok(WsCoreEvent.pong { payload: move ctrl });
+                return ok(WsCoreEvent::pong { payload: move ctrl });
             }
             // Close frame validation per RFC 6455 §5.5.1 & §7.4
             let cbytes = ctrl.as_slice();
             var code: u16? = null;
-            var reason = String.new();
+            var reason = String::new();
             if (cbytes.len() == 1) {
-                return err(WsError.with_detail(.protocol, "1-byte close payload invalid"));
+                return err(WsError::with_detail(.protocol, "1-byte close payload invalid"));
             }
             if (cbytes.len() >= 2) {
                 let raw_code = ((cbytes[0] as u16) << 8) | (cbytes[1] as u16);
                 if (!is_valid_wire_close_code(raw_code)) {
                     return err(
-                        WsError.with_detail(.protocol, "invalid wire WebSocket close code")
+                        WsError::with_detail(.protocol, "invalid wire WebSocket close code")
                     );
                 }
                 code = raw_code;
                 if (!validate_utf8(cbytes[2..cbytes.len()])) {
-                    return err(WsError.of(.invalid_utf8));
+                    return err(WsError::of(.invalid_utf8));
                 }
-                var rbuf = ArrayList<u8>.new();
+                var rbuf = ArrayList<u8>::new();
                 rbuf.extend_from_slice(cbytes[2..cbytes.len()]);
-                reason = match String.from_utf8(move rbuf) {
+                reason = match String::from_utf8(move rbuf) {
                     ok(s) => move s,
                     err(_) => {
-                        return err(WsError.of(.invalid_utf8));
+                        return err(WsError::of(.invalid_utf8));
                     },
                 };
             }
             self.close_received = true;
-            return ok(WsCoreEvent.close { code: code, reason: move reason });
+            return ok(WsCoreEvent::close { code: code, reason: move reason });
         }
 
         // Data or continuation frame.
@@ -293,11 +293,11 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
             if (self.frag_is_text) {
                 if (!self.utf8.feed(payload)) {
                     self.reset_fragments();
-                    return err(WsError.of(.invalid_utf8));
+                    return err(WsError::of(.invalid_utf8));
                 }
                 if (hdr.fin && !self.utf8.is_complete()) {
                     self.reset_fragments();
-                    return err(WsError.of(.invalid_utf8));
+                    return err(WsError::of(.invalid_utf8));
                 }
             }
             self.frag_buf.extend_from_slice(payload);
@@ -305,20 +305,20 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
             if (!hdr.fin) {
                 continue;
             }
-            var out_buf = ArrayList<u8>.new();
+            var out_buf = ArrayList<u8>::new();
             memory::swap(&mut out_buf, &mut self.frag_buf);
             let is_text = self.frag_is_text;
             self.reset_fragments();
             if (is_text) {
-                let txt = match String.from_utf8(move out_buf) {
+                let txt = match String::from_utf8(move out_buf) {
                     ok(s) => move s,
                     err(_) => {
-                        return err(WsError.of(.invalid_utf8));
+                        return err(WsError::of(.invalid_utf8));
                     },
                 };
-                return ok(WsCoreEvent.text { text: move txt });
+                return ok(WsCoreEvent::text { text: move txt });
             }
-            return ok(WsCoreEvent.binary { data: move out_buf });
+            return ok(WsCoreEvent::binary { data: move out_buf });
         }
 
         // Initial text/binary frame.
@@ -327,11 +327,11 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
             self.frag_active = true;
             self.frag_is_text = is_text;
             self.frag_count = 1;
-            self.utf8 = Utf8IncrementalChecker.new();
+            self.utf8 = Utf8IncrementalChecker::new();
             if (is_text) {
                 if (!self.utf8.feed(payload)) {
                     self.reset_fragments();
-                    return err(WsError.of(.invalid_utf8));
+                    return err(WsError::of(.invalid_utf8));
                 }
             }
             self.frag_buf.clear();
@@ -341,27 +341,27 @@ pub fn WsConnCore.poll_event(self: &mut Self): WsCoreEvent? fails WsError {
         }
 
         // Fast-path unfragmented complete message.
-        var out_msg = ArrayList<u8>.new();
+        var out_msg = ArrayList<u8>::new();
         out_msg.extend_from_slice(payload);
         self.consume_rx(need);
         if (is_text) {
             if (!validate_utf8(out_msg.as_slice())) {
-                return err(WsError.of(.invalid_utf8));
+                return err(WsError::of(.invalid_utf8));
             }
-            let txt = match String.from_utf8(move out_msg) {
+            let txt = match String::from_utf8(move out_msg) {
                 ok(s) => move s,
                 err(_) => {
-                    return err(WsError.of(.invalid_utf8));
+                    return err(WsError::of(.invalid_utf8));
                 },
             };
-            return ok(WsCoreEvent.text { text: move txt });
+            return ok(WsCoreEvent::text { text: move txt });
         }
-        return ok(WsCoreEvent.binary { data: move out_msg });
+        return ok(WsCoreEvent::binary { data: move out_msg });
     }
 }
 
 fn WsConnCore.encode_raw_frame(
-    self: &Self,
+    
     dst: &mut ArrayList<u8>,
     opcode: Opcode,
     payload: Slice<u8>,
@@ -369,7 +369,7 @@ fn WsConnCore.encode_raw_frame(
 ) fails WsError {
     if (opcode.is_control() && payload.len() > MAX_CONTROL_PAYLOAD) {
         return err(
-            WsError.with_detail(.protocol, "WebSocket control payload exceeds 125 bytes")
+            WsError::with_detail(.protocol, "WebSocket control payload exceeds 125 bytes")
         );
     }
     let masked = self.role == .client;
@@ -389,7 +389,7 @@ fn WsConnCore.encode_raw_frame(
 /// Encodes a complete UTF-8 text frame into `dst`.
 /// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_text(
-    self: &Self,
+    
     dst: &mut ArrayList<u8>,
     text: StringView,
     mask_key: u8[4]
@@ -400,7 +400,7 @@ pub fn WsConnCore.encode_text(
 /// Encodes a complete binary frame into `dst`.
 /// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_binary(
-    self: &Self,
+    
     dst: &mut ArrayList<u8>,
     data: Slice<u8>,
     mask_key: u8[4]
@@ -411,7 +411,7 @@ pub fn WsConnCore.encode_binary(
 /// Encodes a Ping control frame into `dst` (fails if `data.len() > 125`).
 /// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_ping(
-    self: &Self,
+    
     dst: &mut ArrayList<u8>,
     data: Slice<u8>,
     mask_key: u8[4]
@@ -422,7 +422,7 @@ pub fn WsConnCore.encode_ping(
 /// Encodes a Pong control frame into `dst` (fails if `data.len() > 125`).
 /// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_pong(
-    self: &Self,
+    
     dst: &mut ArrayList<u8>,
     data: Slice<u8>,
     mask_key: u8[4]
@@ -432,34 +432,34 @@ pub fn WsConnCore.encode_pong(
 
 /// Encodes a Close control frame (`code` + UTF-8 `reason`) into `dst` and records `close_sent`.
 /// @fails Rejects invalid frame data or a payload outside the permitted size.
-pub fn WsConnCore.encode_close(
-    self: &mut Self,
+pub mut fn WsConnCore.encode_close(
+    
     dst: &mut ArrayList<u8>,
     code: u16?,
     reason: StringView,
     mask_key: u8[4]
 ) fails WsError {
-    var payload = ArrayList<u8>.new();
+    var payload = ArrayList<u8>::new();
     if let c = code {
         if (!is_valid_wire_close_code(c)) {
-            return err(WsError.with_detail(.protocol, "invalid wire WebSocket close code"));
+            return err(WsError::with_detail(.protocol, "invalid wire WebSocket close code"));
         }
         payload.push(((c >> 8) & 255) as u8);
         payload.push((c & 255) as u8);
         if (reason.byte_len() > 0) {
             if (2 + reason.byte_len() > MAX_CONTROL_PAYLOAD) {
                 return err(
-                    WsError.with_detail(.protocol, "WebSocket close reason exceeds 123 bytes")
+                    WsError::with_detail(.protocol, "WebSocket close reason exceeds 123 bytes")
                 );
             }
             if (!validate_utf8(reason.bytes())) {
-                return err(WsError.of(.invalid_utf8));
+                return err(WsError::of(.invalid_utf8));
             }
             payload.extend_from_slice(reason.bytes());
         }
     } else if (reason.byte_len() > 0) {
         return err(
-            WsError.with_detail(.protocol, "WebSocket close reason requires status code")
+            WsError::with_detail(.protocol, "WebSocket close reason requires status code")
         );
     }
     try self.encode_raw_frame(dst, .close, payload.as_slice(), mask_key);

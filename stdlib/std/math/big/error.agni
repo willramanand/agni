@@ -16,7 +16,7 @@ pub const DEFAULT_MAX_BITS: usize = 1048576;
 pub const DEFAULT_MAX_INPUT_BYTES: usize = 1048576;
 
 /// Trust-boundary size limits for `BigUint` and `BigInt` operations.
-pub struct BigLimits impl ops::Eq, Copy {
+pub struct BigLimits: ops::Eq, Copy {
     /// Maximum number of significant bits allowed in inputs, intermediates, and outputs.
     pub max_bits: usize;
     /// Maximum byte length accepted by string and byte-slice parsers.
@@ -24,17 +24,17 @@ pub struct BigLimits impl ops::Eq, Copy {
 }
 
 /// Returns the default `BigLimits` (`DEFAULT_MAX_BITS` and `DEFAULT_MAX_INPUT_BYTES`).
-pub fn BigLimits.defaults(): BigLimits {
+pub fn BigLimits::defaults(): BigLimits {
     return BigLimits { max_bits: DEFAULT_MAX_BITS, max_input_bytes: DEFAULT_MAX_INPUT_BYTES, };
 }
 
 /// Alias for `BigLimits.defaults()`.
-pub fn BigLimits.new(): BigLimits {
-    return BigLimits.defaults();
+pub fn BigLimits::new(): BigLimits {
+    return BigLimits::defaults();
 }
 
 /// Field-wise equality for `BigLimits`.
-pub fn BigLimits.eq(self: &Self, other: &Self): bool {
+pub fn BigLimits.eq(other: &Self): bool {
     return self.max_bits == other.max_bits && self.max_input_bytes == other.max_input_bytes;
 }
 
@@ -43,15 +43,15 @@ pub fn BigLimits.eq(self: &Self, other: &Self): bool {
 /// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
 /// @fails negative_exponent,negative_value,overflow,limit_exceeded Not returned here.
 /// @fails out_of_memory,io_error Not returned here.
-pub(pkg) fn BigLimits.validate(self: &Self) fails BigIntError {
+pub(pkg) fn BigLimits.validate() fails BigIntError {
     if (self.max_bits == 0 || self.max_input_bytes == 0) {
-        return err(BigIntError.invalid_config);
+        return err(BigIntError::invalid_config);
     }
     return ok();
 }
 
 /// Sign of a `BigInt` (`negative`, `zero`, or `positive`).
-pub enum Sign impl ops::Eq, ops::Order, hash::Hash, fmt::Describe, Copy {
+pub enum Sign: ops::Eq, ops::Order, hash::Hash, fmt::Describe, Copy {
     /// Strictly less than zero.
     negative,
     /// Equal to zero.
@@ -69,21 +69,21 @@ fn sign_rank(s: Sign): i8 {
 }
 
 /// Returns the negated sign (`positive` <-> `negative`, `zero` -> `zero`).
-pub fn Sign.neg(self: Self): Sign {
+pub move fn Sign.neg(): Sign {
     return match self {
-        .negative => Sign.positive,
-        .zero => Sign.zero,
-        .positive => Sign.negative,
+        .negative => Sign::positive,
+        .zero => Sign::zero,
+        .positive => Sign::negative,
     };
 }
 
 /// Equality check for `Sign`.
-pub fn Sign.eq(self: &Self, other: &Self): bool {
+pub fn Sign.eq(other: &Self): bool {
     return sign_rank(*self) == sign_rank(*other);
 }
 
 /// Ordering comparison (`negative < zero < positive`).
-pub fn Sign.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn Sign.compare(other: &Self): ops::Ordering {
     let a = sign_rank(*self);
     let b = sign_rank(*other);
     if (a < b) {
@@ -96,7 +96,7 @@ pub fn Sign.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// Feeds the canonical rank byte into `state`.
-pub fn Sign.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn Sign.hash(state: &mut hash::SipHash13) {
     let tag: u8 = match *self {
         .negative => 0,
         .zero => 1,
@@ -106,7 +106,7 @@ pub fn Sign.hash(self: &Self, state: &mut hash::SipHash13) {
 }
 
 /// Human-readable description of `self`.
-pub fn Sign.description(self: &Self): StringView {
+pub fn Sign.description(): StringView {
     return match *self {
         .negative => "negative",
         .zero => "zero",
@@ -115,7 +115,7 @@ pub fn Sign.description(self: &Self): StringView {
 }
 
 /// Error returned by fallible `std::math::big` operations.
-pub enum BigIntError impl ops::Eq, fmt::Describe, Copy {
+pub enum BigIntError: ops::Eq, fmt::Describe, Copy {
     /// Input text was empty.
     empty,
     /// Input contained an invalid digit or malformed sign/prefix.
@@ -157,12 +157,12 @@ fn error_rank(e: BigIntError): u8 {
 }
 
 /// Equality check for `BigIntError`.
-pub fn BigIntError.eq(self: &Self, other: &Self): bool {
+pub fn BigIntError.eq(other: &Self): bool {
     return error_rank(*self) == error_rank(*other);
 }
 
 /// Human-readable description of `self`.
-pub fn BigIntError.description(self: &Self): StringView {
+pub fn BigIntError.description(): StringView {
     return match *self {
         .empty => "empty big integer input",
         .invalid_digit => "invalid digit in big integer input",

@@ -9,7 +9,7 @@ import std::memory::core as memory_core;
 
 /// The three entry points behind a `Waker`, all taking the waker's data word. `wake` must be
 /// callable from any thread and must tolerate a stale data word (a no-op then).
-pub struct WakerVtable impl Copy {
+pub struct WakerVtable: Copy {
     /// Schedules the task the data word names for another poll.
     pub wake: fn(usize);
     /// Returns the data word of a second waker for the same task (taking a reference if the
@@ -33,12 +33,12 @@ pub struct Waker {
 ///
 /// SAFETY: the data word stays valid for every waker cloned from this one, the entry
 /// points are thread-safe, and `release` balances each `clone` plus this waker.
-pub unsafe fn Waker.from_raw(data: usize, vtable: WakerVtable): Waker {
+pub unsafe fn Waker::from_raw(data: usize, vtable: WakerVtable): Waker {
     return Waker { data: data, vtable: vtable };
 }
 
 /// A waker whose wake does nothing (busy-polling executors, tests).
-pub fn Waker.noop(): Waker {
+pub fn Waker::noop(): Waker {
     return Waker {
         data: 0,
         vtable: WakerVtable { wake: noop_wake, clone: noop_clone, release: noop_release },
@@ -46,7 +46,7 @@ pub fn Waker.noop(): Waker {
 }
 
 /// Schedules the task for another poll.
-pub fn Waker.wake(self: &Self) {
+pub fn Waker.wake() {
     /// SAFETY(handle): Invokes valid non-null `vtable.wake` paired with `self.data` by `Waker.from_raw`.
     unsafe {
         (self.vtable.wake)(self.data);
@@ -54,7 +54,7 @@ pub fn Waker.wake(self: &Self) {
 }
 
 /// A second waker for the same task.
-pub fn Waker.clone(self: &Self): Waker {
+pub fn Waker.clone(): Waker {
     /// SAFETY(handle): Invokes valid `vtable.clone` to retain a matching waker `data` handle.
     unsafe {
         return Waker { data: (self.vtable.clone)(self.data), vtable: self.vtable };
@@ -63,7 +63,7 @@ pub fn Waker.clone(self: &Self): Waker {
 
 /// True when both wakers wake the same task the same way (a leaf keeps its registered waker
 /// when the next poll brings an equal one).
-pub fn Waker.will_wake(self: &Self, other: &Waker): bool {
+pub fn Waker.will_wake(other: &Waker): bool {
     /// SAFETY(pun): Compares `vtable.wake` function pointers as address words without dereferencing.
     unsafe {
         return self.data == other.data &&

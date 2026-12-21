@@ -20,18 +20,18 @@ import std::sql::wire::boxed::RawParts;
 pub interface WireStream {
     /// Reads at most `buf.len()` bytes; 0 = end of stream.
     /// @fails Propagates input errors from the underlying stream or operating system.
-    fn read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError;
+    mut fn read(buf: SliceMut<u8>): usize fails io_error::IoError;
     /// Writes a prefix of `bytes`; returns its length.
     /// @fails Propagates output errors after any prefix already accepted by the writer.
-    fn write(self: &mut Self, bytes: Slice<u8>): usize fails io_error::IoError;
+    mut fn write(bytes: Slice<u8>): usize fails io_error::IoError;
     /// Flushes any buffered outgoing bytes (no-op by default).
     /// @fails Propagates the underlying output error. Earlier writes may already be visible.
-    fn flush(self: &mut Self) fails io_error::IoError {
+    mut fn flush() fails io_error::IoError {
         return ok();
     }
     /// True when the stream already holds buffered input that `read` can inspect without waiting
     /// on the underlying socket (for example a `TlsStream`).
-    fn has_buffered_input(self: &Self): bool {
+    fn has_buffered_input(): bool {
         discard self;
         return false;
     }
@@ -55,8 +55,8 @@ pub struct StreamBox {
 StreamBox impl unsafe Transfer;
 
 /// Takes ownership of the stream and erases its concrete type.
-pub fn StreamBox.new<S: WireStream + Transfer>(stream: S): StreamBox {
-    let bx = OwnedBox.make<S>(move stream);
+pub fn StreamBox::new<S: WireStream + Transfer>(stream: S): StreamBox {
+    let bx = OwnedBox::make<S>(move stream);
     /// SAFETY(pun): `bx.as_ptr()` is a fresh `OwnedBox.make<S>` allocation transmuted to `&mut WireStream` to capture fat-pointer parts.
     unsafe {
         let typed = memory::transmute<BoxPtr<S>>(bx.as_ptr());
@@ -67,7 +67,7 @@ pub fn StreamBox.new<S: WireStream + Transfer>(stream: S): StreamBox {
 }
 
 /// Borrows the boxed stream exclusively for I/O.
-pub fn StreamBox.get(self: &mut Self): &mut WireStream {
+pub mut fn StreamBox.get(): &mut WireStream {
     /// SAFETY(pun): `&mut self` grants exclusive borrow of the live `S` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynStreamMut>(
@@ -77,7 +77,7 @@ pub fn StreamBox.get(self: &mut Self): &mut WireStream {
 }
 
 /// Borrows the stream through its shared interface.
-pub fn StreamBox.get_ref(self: &Self): &WireStream {
+pub fn StreamBox.get_ref(): &WireStream {
     /// SAFETY(pun): `&self` shares an immutable borrow of the live `S` at `self.boxed.as_ptr()` with matching vtable `self.table`.
     unsafe {
         return memory::transmute<DynStream>(
@@ -93,21 +93,21 @@ pub enum Transport {
 }
 
 /// A transport over `stream` (TLS session, test pipe).
-pub fn Transport.of_stream<S: WireStream + Transfer>(stream: S): Transport {
-    return Transport.stream { b: StreamBox.new(move stream) };
+pub fn Transport::of_stream<S: WireStream + Transfer>(stream: S): Transport {
+    return Transport::stream { b: StreamBox::new(move stream) };
 }
 
 /// `WireStream` adapter over `UnixStream` so PG & MySQL `Transport` wrap Unix sockets transparently
 /// without adding a `unix` arm to `Transport`.
-pub struct UnixWireStream impl WireStream {
+pub struct UnixWireStream: WireStream {
     /// Unix domain socket carrying SQL protocol bytes.
     pub inner: UnixStream;
 }
 
 /// Reads up to the buffer length and returns the byte count.
 /// @fails The underlying socket read failed.
-pub fn UnixWireStream.read(
-    self: &mut Self,
+pub mut fn UnixWireStream.read(
+    
     buf: SliceMut<u8>
 ): usize fails io_error::IoError {
     return self.inner.read(buf);
@@ -115,8 +115,8 @@ pub fn UnixWireStream.read(
 
 /// Writes a prefix of the bytes and returns the number accepted.
 /// @fails The underlying socket write failed.
-pub fn UnixWireStream.write(
-    self: &mut Self,
+pub mut fn UnixWireStream.write(
+    
     bytes: Slice<u8>
 ): usize fails io_error::IoError {
     return self.inner.write(bytes);
@@ -124,18 +124,18 @@ pub fn UnixWireStream.write(
 
 /// Flushes pending output on the Unix stream.
 /// @fails The underlying flush failed.
-pub fn UnixWireStream.flush(self: &mut Self) fails io_error::IoError {
+pub mut fn UnixWireStream.flush() fails io_error::IoError {
     return self.inner.flush();
 }
 
 /// Wraps a `UnixStream` in `Transport.stream`.
-pub fn Transport.of_unix(stream: UnixStream): Transport {
-    return Transport.of_stream(UnixWireStream { inner: move stream });
+pub fn Transport::of_unix(stream: UnixStream): Transport {
+    return Transport::of_stream(UnixWireStream { inner: move stream });
 }
 
 /// Reads at most `buf.len()` bytes; 0 = end of stream.
 /// @fails Propagates input errors from the underlying stream or operating system.
-pub fn Transport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error::IoError {
+pub mut fn Transport.read(buf: SliceMut<u8>): usize fails io_error::IoError {
     match self {
         .tcp { s } => {
             return s.read(buf);
@@ -148,8 +148,8 @@ pub fn Transport.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error:
 
 /// Writes to the active transport and returns the accepted prefix length.
 /// @fails The selected transport could not write the data.
-pub fn Transport.write_some(
-    self: &mut Self,
+pub mut fn Transport.write_some(
+    
     bytes: Slice<u8>
 ): usize fails io_error::IoError {
     match self {
@@ -164,7 +164,7 @@ pub fn Transport.write_some(
 
 /// Flushes any buffered outgoing bytes.
 /// @fails Propagates the underlying output error. Earlier writes may already be visible.
-pub fn Transport.flush(self: &mut Self) fails io_error::IoError {
+pub mut fn Transport.flush() fails io_error::IoError {
     match self {
         .tcp { s: _ } => {
             return ok();
@@ -176,7 +176,7 @@ pub fn Transport.flush(self: &mut Self) fails io_error::IoError {
 }
 
 /// True when the transport already holds buffered input readable without socket polling.
-pub fn Transport.has_buffered_input(self: &Self): bool {
+pub fn Transport.has_buffered_input(): bool {
     match self {
         .tcp { s: _ } => {
             return false;
@@ -189,13 +189,13 @@ pub fn Transport.has_buffered_input(self: &Self): bool {
 
 /// Writes all of `bytes`.
 /// @fails io::IoError from the stream, `write_zero` when it accepts nothing.
-pub fn Transport.write_all(self: &mut Self, bytes: Slice<u8>) fails io_error::IoError {
+pub mut fn Transport.write_all(bytes: Slice<u8>) fails io_error::IoError {
     var at: usize = 0;
     while (at < bytes.len()) {
         let n = try self.write_some(bytes[at..bytes.len()]);
         if (n == 0) {
             return err(
-                io_error::IoError { kind: io_error::ErrorKind.write_zero, code: 0 }
+                io_error::IoError { kind: io_error::ErrorKind::write_zero, code: 0 }
             );
         }
         at += n;

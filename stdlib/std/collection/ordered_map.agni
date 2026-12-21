@@ -71,14 +71,14 @@ fn internal_of<K, V>(node: u8*): InternalNode<K, V>* {
 }
 
 fn leaf_layout<K, V>(): Layout fails AllocError {
-    return Layout.from_size_align(
+    return Layout::from_size_align(
         memory_core::size_of<LeafNode<K, V>>(),
         memory_core::align_of<LeafNode<K, V>>()
     );
 }
 
 fn internal_layout<K, V>(): Layout fails AllocError {
-    return Layout.from_size_align(
+    return Layout::from_size_align(
         memory_core::size_of<InternalNode<K, V>>(),
         memory_core::align_of<InternalNode<K, V>>()
     );
@@ -330,8 +330,8 @@ OrderedMap<K: ReloadSafe, V: ReloadSafe> impl unsafe ReloadSafe;
 OrderedMap<K: ops::Clone, V: ops::Clone> impl ops::Clone;
 
 /// Deep-clones all key-value pairs into a new ordered map (`ops::Clone`).
-pub fn OrderedMap<K: ops::Clone, V: ops::Clone>.clone(self: &Self): Self {
-    var out = OrderedMap<K, V>.using(self.alloc.clone());
+pub fn OrderedMap<K: ops::Clone, V: ops::Clone>.clone(): Self {
+    var out = OrderedMap<K, V>::using(self.alloc.clone());
     for (entry in self.iter()) {
         out.insert(entry.0.clone(), entry.1.clone());
     }
@@ -339,12 +339,12 @@ pub fn OrderedMap<K: ops::Clone, V: ops::Clone>.clone(self: &Self): Self {
 }
 
 /// An empty map on the global heap; allocates nothing until the first insertion.
-pub fn OrderedMap.new(): Self {
-    return OrderedMap<K, V>.using(AllocRef.heap());
+pub fn OrderedMap::new(): Self {
+    return OrderedMap<K, V>::using(AllocRef::heap());
 }
 
 /// An empty map using `allocator`; allocates nothing until the first insertion.
-pub fn OrderedMap.using(allocator: AllocRef): Self {
+pub fn OrderedMap::using(allocator: AllocRef): Self {
     return OrderedMap<K, V> {
         root: null_ptr(),
         count: 0,
@@ -354,22 +354,22 @@ pub fn OrderedMap.using(allocator: AllocRef): Self {
 }
 
 /// The number of stored entries.
-pub fn OrderedMap.len(self: &Self): usize {
+pub fn OrderedMap.len(): usize {
     return self.count;
 }
 
 /// True when the map holds no entries.
-pub fn OrderedMap.is_empty(self: &Self): bool {
+pub fn OrderedMap.is_empty(): bool {
     return self.count == 0;
 }
 
 /// The allocator used for B-tree nodes.
-pub fn OrderedMap.allocator(self: &Self): &AllocRef {
+pub fn OrderedMap.allocator(): &AllocRef {
     return &self.alloc;
 }
 
 /// Internal lookup returning `(node, height, slot)` when `key` is stored, else `null`.
-fn OrderedMap.find_slot(self: &Self, key: &K): (u8*, u16, usize)? {
+fn OrderedMap.find_slot(key: &K): (u8*, u16, usize)? {
     if (self.root == null_ptr()) {
         return null;
     }
@@ -394,12 +394,12 @@ fn OrderedMap.find_slot(self: &Self, key: &K): (u8*, u16, usize)? {
 }
 
 /// True when `key` is stored in the map.
-pub fn OrderedMap.contains_key(self: &Self, key: &K): bool {
+pub fn OrderedMap.contains_key(key: &K): bool {
     return self.find_slot(key) != null;
 }
 
 /// Returns references to `(stored_key, value)` for `key`, or `null` when absent.
-pub fn OrderedMap.get_key_value(self: &Self, key: &K): (&K, &V)? {
+pub fn OrderedMap.get_key_value(key: &K): (&K, &V)? {
     if let pos = self.find_slot(key) {
         let lp = leaf_of<K, V>(pos.0, pos.1);
         return borrow_pair<K, V>(self, lp, pos.2);
@@ -408,7 +408,7 @@ pub fn OrderedMap.get_key_value(self: &Self, key: &K): (&K, &V)? {
 }
 
 /// Returns a reference to the value for `key`, or `null` when absent.
-pub fn OrderedMap.get(self: &Self, key: &K): &V? {
+pub fn OrderedMap.get(key: &K): &V? {
     if let pos = self.find_slot(key) {
         let lp = leaf_of<K, V>(pos.0, pos.1);
         /// SAFETY(raw-rw): `find_slot` returned a live node `pos.0` and occupied slot `pos.2 < (*lp).len`, borrowed from `self`.
@@ -420,7 +420,7 @@ pub fn OrderedMap.get(self: &Self, key: &K): &V? {
 }
 
 /// Returns a writable reference to the value for `key`, or `null` when absent.
-pub fn OrderedMap.get_mut(self: &mut Self, key: &K): &mut V? {
+pub mut fn OrderedMap.get_mut(key: &K): &mut V? {
     if let pos = self.find_slot(key) {
         let lp = leaf_of<K, V>(pos.0, pos.1);
         /// SAFETY(raw-rw): `find_slot` returned a live node `pos.0` and occupied slot `pos.2 < (*lp).len`, exclusively borrowed from `self`.
@@ -432,7 +432,7 @@ pub fn OrderedMap.get_mut(self: &mut Self, key: &K): &mut V? {
 }
 
 /// A copy of the value for `key`, or `default` when absent (`V: Copy`).
-pub fn OrderedMap<K, V: Copy>.get_or(self: &Self, key: &K, default: V): V {
+pub fn OrderedMap<K, V: Copy>.get_or(key: &K, default: V): V {
     if let v = self.get(key) {
         /// SAFETY(raw-rw): `v` borrows a live `V: Copy` value inside `self`, so bitwise read has no drop effect.
         unsafe {
@@ -472,7 +472,7 @@ fn rightmost_leaf<K, V>(root: u8*, height: u16): u8* {
 }
 
 /// Returns references to the smallest key and its value, or `null` when empty.
-pub fn OrderedMap.first(self: &Self): (&K, &V)? {
+pub fn OrderedMap.first(): (&K, &V)? {
     if (self.root == null_ptr()) {
         return null;
     }
@@ -488,7 +488,7 @@ pub fn OrderedMap.first(self: &Self): (&K, &V)? {
 }
 
 /// Returns references to the largest key and its value, or `null` when empty.
-pub fn OrderedMap.last(self: &Self): (&K, &V)? {
+pub fn OrderedMap.last(): (&K, &V)? {
     if (self.root == null_ptr()) {
         return null;
     }
@@ -617,8 +617,8 @@ struct InsertOutcome<V> {
 /// untouched when `AllocError` is returned.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-fn OrderedMap.try_insert_inner(
-    self: &mut Self,
+mut fn OrderedMap.try_insert_inner(
+    
     key: K,
     value: V
 ): InsertOutcome<V> fails AllocError {
@@ -796,7 +796,7 @@ fn OrderedMap.try_insert_inner(
 
 /// Inserts `(key, value)` into the map; returns the previous value if `key` was present (the
 /// existing stored key is kept and `key` is dropped). Panics if allocation fails.
-pub fn OrderedMap.insert(self: &mut Self, key: K, value: V): V? {
+pub mut fn OrderedMap.insert(key: K, value: V): V? {
     match self.try_insert_inner(move key, move value) {
         ok(res) => {
             return res.old;
@@ -814,7 +814,7 @@ pub fn OrderedMap.insert(self: &mut Self, key: K, value: V): V? {
 /// On failure the map stays unchanged and both supplied inputs are dropped.
 /// @fails out_of_memory when the allocator cannot reserve a tree node.
 /// @fails invalid_layout when a required node exceeds the supported layout size.
-pub fn OrderedMap.try_insert(self: &mut Self, key: K, value: V): V? fails AllocError {
+pub mut fn OrderedMap.try_insert(key: K, value: V): V? fails AllocError {
     let outcome = try self.try_insert_inner(move key, move value);
     return ok(outcome.old);
 }
@@ -828,8 +828,8 @@ struct Cursor {
 
 /// Rebalances `leaf` (`h == 0`) upward after one element was removed, keeping `cursor` pointing
 /// to the next unvisited entry when `track` is true.
-fn OrderedMap.rebalance_after_remove(
-    self: &mut Self,
+mut fn OrderedMap.rebalance_after_remove(
+    
     start_node: u8*,
     track: bool,
     cur: &mut Cursor
@@ -1007,8 +1007,8 @@ fn OrderedMap.rebalance_after_remove(
 }
 
 /// Removes entry `(node, h, idx)`, returns `(K, V)`, and updates `cur` if `track` is true.
-fn OrderedMap.erase_at(
-    self: &mut Self,
+mut fn OrderedMap.erase_at(
+    
     node: u8*,
     h: u16,
     idx: usize,
@@ -1048,7 +1048,7 @@ fn OrderedMap.erase_at(
 }
 
 /// Removes `key` from the map and returns `(stored_key, value)`, or `null` when absent.
-pub fn OrderedMap.remove_entry(self: &mut Self, key: &K): (K, V)? {
+pub mut fn OrderedMap.remove_entry(key: &K): (K, V)? {
     if let pos = self.find_slot(key) {
         var dummy = Cursor { node: null_ptr(), idx: 0, height: 0 };
         return self.erase_at(pos.0, pos.1, pos.2, false, &mut dummy);
@@ -1058,7 +1058,7 @@ pub fn OrderedMap.remove_entry(self: &mut Self, key: &K): (K, V)? {
 
 /// Removes `key` from the map and returns its value, or `null` when absent. The stored key is
 /// dropped.
-pub fn OrderedMap.remove(self: &mut Self, key: &K): V? {
+pub mut fn OrderedMap.remove(key: &K): V? {
     if let kv = self.remove_entry(key) {
         let pair = move kv;
         return pair.1;
@@ -1067,7 +1067,7 @@ pub fn OrderedMap.remove(self: &mut Self, key: &K): V? {
 }
 
 /// Removes and returns the smallest `(key, value)` entry, or `null` when empty.
-pub fn OrderedMap.pop_first(self: &mut Self): (K, V)? {
+pub mut fn OrderedMap.pop_first(): (K, V)? {
     if (self.root == null_ptr()) {
         return null;
     }
@@ -1077,7 +1077,7 @@ pub fn OrderedMap.pop_first(self: &mut Self): (K, V)? {
 }
 
 /// Removes and returns the largest `(key, value)` entry, or `null` when empty.
-pub fn OrderedMap.pop_last(self: &mut Self): (K, V)? {
+pub mut fn OrderedMap.pop_last(): (K, V)? {
     if (self.root == null_ptr()) {
         return null;
     }
@@ -1092,7 +1092,7 @@ pub fn OrderedMap.pop_last(self: &mut Self): (K, V)? {
 }
 
 /// Removes and drops every entry and frees all nodes.
-pub fn OrderedMap.clear(self: &mut Self) {
+pub mut fn OrderedMap.clear() {
     if (self.root == null_ptr()) {
         return;
     }
@@ -1165,7 +1165,7 @@ fn advance_cursor<K, V>(cur: &mut Cursor) {
     }
 }
 
-fn OrderedMap.erase_step(self: &mut Self, cur: &mut Cursor) {
+mut fn OrderedMap.erase_step(cur: &mut Cursor) {
     let del_node = cur.node;
     let del_h = cur.height;
     let del_idx = cur.idx;
@@ -1176,7 +1176,7 @@ fn OrderedMap.erase_step(self: &mut Self, cur: &mut Cursor) {
 
 /// Keeps only the entries where `keep(&k, &mut v)` returns `true` (visited in ascending key
 /// order), dropping all others in place without allocating.
-pub fn OrderedMap.retain<F: FnMut(&K, &mut V): bool>(self: &mut Self, keep: F) {
+pub mut fn OrderedMap.retain<F: FnMut(&K, &mut V): bool>(keep: F) {
     if (self.root == null_ptr()) {
         return;
     }
@@ -1203,7 +1203,7 @@ pub fn OrderedMap.retain<F: FnMut(&K, &mut V): bool>(self: &mut Self, keep: F) {
 
 /// Keeps only the entries where `keep(&k)` returns `true` (visited in ascending key order),
 /// dropping all others in place without allocating.
-pub fn OrderedMap.retain_keys<F: FnMut(&K): bool>(self: &mut Self, keep: F) {
+pub mut fn OrderedMap.retain_keys<F: FnMut(&K): bool>(keep: F) {
     if (self.root == null_ptr()) {
         return;
     }
@@ -1229,7 +1229,7 @@ pub fn OrderedMap.retain_keys<F: FnMut(&K): bool>(self: &mut Self, keep: F) {
 }
 
 /// Moves every entry of `other` into `self` (updating values for existing keys). Panics on OOM.
-pub fn OrderedMap.extend(self: &mut Self, other: OrderedMap<K, V>) {
+pub mut fn OrderedMap.extend(other: OrderedMap<K, V>) {
     var d = move other;
     for (kv in d.drain()) {
         let entry = move kv;
@@ -1242,7 +1242,7 @@ pub fn OrderedMap.extend(self: &mut Self, other: OrderedMap<K, V>) {
 /// (remaining entries in `other` are dropped on error).
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn OrderedMap.try_extend(self: &mut Self, other: OrderedMap<K, V>) fails AllocError {
+pub mut fn OrderedMap.try_extend(other: OrderedMap<K, V>) fails AllocError {
     var d = move other;
     for (kv in d.drain()) {
         let entry = move kv;
@@ -1262,7 +1262,7 @@ pub ref struct OrderedMapEntry<K: ops::Eq + ops::Order, V> {
 }
 
 /// Probes `self` once for `key` and returns an entry handle to inspect, insert, or modify.
-pub fn OrderedMap.entry(self: &mut Self, key: K): OrderedMapEntry<K, V> {
+pub mut fn OrderedMap.entry(key: K): OrderedMapEntry<K, V> {
     if let pos = self.find_slot(&key) {
         return OrderedMapEntry<
             K,
@@ -1290,16 +1290,16 @@ pub fn OrderedMap.entry(self: &mut Self, key: K): OrderedMapEntry<K, V> {
 }
 
 /// True when the key is already stored.
-pub fn OrderedMapEntry.is_occupied(self: &Self): bool {
+pub fn OrderedMapEntry.is_occupied(): bool {
     return self.occupied;
 }
 
 /// True when the key is not stored.
-pub fn OrderedMapEntry.is_vacant(self: &Self): bool {
+pub fn OrderedMapEntry.is_vacant(): bool {
     return !self.occupied;
 }
 
-fn OrderedMapEntry.stored(self: &mut Self): &mut V {
+mut fn OrderedMapEntry.stored(): &mut V {
     assert(self.occupied, "OrderedMap: entry is vacant");
     let lp = leaf_of<K, V>(self.node, self.height);
     /// SAFETY(raw-rw): `self.occupied` asserted true so `self.node` is live and `self.idx < (*lp).len`, exclusively borrowed from `self`.
@@ -1308,7 +1308,7 @@ fn OrderedMapEntry.stored(self: &mut Self): &mut V {
     }
 }
 
-fn OrderedMapEntry.try_fill(self: &mut Self, value: V) fails AllocError {
+mut fn OrderedMapEntry.try_fill(value: V) fails AllocError {
     if (self.occupied) {
         return ok();
     }
@@ -1329,7 +1329,7 @@ fn OrderedMapEntry.try_fill(self: &mut Self, value: V) fails AllocError {
 }
 
 /// Returns a mutable reference to the entry's value, inserting `default` if vacant.
-pub fn OrderedMapEntry.or_insert(self: &mut Self, default: V): &mut V {
+pub mut fn OrderedMapEntry.or_insert(default: V): &mut V {
     let ok_flag = match self.try_fill(move default) {
         ok() => true,
         err(_) => false, // fallback: error translated to domain error type
@@ -1341,13 +1341,13 @@ pub fn OrderedMapEntry.or_insert(self: &mut Self, default: V): &mut V {
 /// Inserts `default` if vacant, returning `AllocError` if allocation fails.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn OrderedMapEntry.try_or_insert(self: &mut Self, default: V): &mut V fails AllocError {
+pub mut fn OrderedMapEntry.try_or_insert(default: V): &mut V fails AllocError {
     try self.try_fill(move default);
     return ok(self.stored());
 }
 
 /// Returns a mutable reference to the entry's value, calling `f()` only when vacant.
-pub fn OrderedMapEntry.or_insert_with<F: FnOnce(): V>(self: &mut Self, f: F): &mut V {
+pub mut fn OrderedMapEntry.or_insert_with<F: FnOnce(): V>(f: F): &mut V {
     if (!self.occupied) {
         let make = move f;
         let v = make();
@@ -1361,7 +1361,7 @@ pub fn OrderedMapEntry.or_insert_with<F: FnOnce(): V>(self: &mut Self, f: F): &m
 }
 
 /// Returns a mutable reference to the stored value if occupied, or `null` when vacant.
-pub fn OrderedMapEntry.get_mut(self: &mut Self): &mut V? {
+pub mut fn OrderedMapEntry.get_mut(): &mut V? {
     if (!self.occupied) {
         return null;
     }
@@ -1369,7 +1369,7 @@ pub fn OrderedMapEntry.get_mut(self: &mut Self): &mut V? {
 }
 
 /// Calls `f` with a mutable reference to the stored value if occupied.
-pub fn OrderedMapEntry.and_modify<F: FnOnce(&mut V)>(self: &mut Self, f: F) {
+pub mut fn OrderedMapEntry.and_modify<F: FnOnce(&mut V)>(f: F) {
     if (self.occupied) {
         let change = move f;
         change(self.stored());
@@ -1377,7 +1377,7 @@ pub fn OrderedMapEntry.and_modify<F: FnOnce(&mut V)>(self: &mut Self, f: F) {
 }
 
 /// Sets the entry's value to `value` and returns any previously stored value.
-pub fn OrderedMapEntry.insert(self: &mut Self, value: V): V? {
+pub mut fn OrderedMapEntry.insert(value: V): V? {
     if (self.occupied) {
         return memory_core::replace(self.stored(), move value);
     }
@@ -1390,7 +1390,7 @@ pub fn OrderedMapEntry.insert(self: &mut Self, value: V): V? {
 }
 
 /// Removes the stored entry if occupied and returns its value, keeping the key in the entry handle.
-pub fn OrderedMapEntry.remove(self: &mut Self): V? {
+pub mut fn OrderedMapEntry.remove(): V? {
     if (!self.occupied) {
         return null;
     }
@@ -1438,7 +1438,7 @@ fn retreat_cursor<K, V>(cur: &mut Cursor) {
 }
 
 /// Finds the first cursor position `>= target` (when `inclusive`) or `> target` (when false).
-fn OrderedMap.seek_lower(self: &Self, target: &K, inclusive: bool): Cursor {
+fn OrderedMap.seek_lower(target: &K, inclusive: bool): Cursor {
     if (self.root == null_ptr()) {
         return Cursor { node: null_ptr(), idx: 0, height: 0, };
     }
@@ -1504,17 +1504,17 @@ fn borrow_pair_mut<
 }
 
 /// Forward iterator yielding `(&K, &V)` pairs in ascending key order.
-pub ref struct OrderedMapIter<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy {
+pub ref struct OrderedMapIter<K: ops::Eq + ops::Order, V>: iter::Iterator, Copy {
     map: &OrderedMap<K, V>;
     node: u8*;
     idx: usize;
     height: u16;
 }
 
-type OrderedMapIter.Item = (&K, &V);
+type OrderedMapIter::Item = (&K, &V);
 
 /// Returns an iterator yielding `(&K, &V)` pairs in ascending key order.
-pub fn OrderedMap.iter(self: &Self): OrderedMapIter<K, V> {
+pub fn OrderedMap.iter(): OrderedMapIter<K, V> {
     if (self.root == null_ptr()) {
         return OrderedMapIter<K, V> {
             map: &*self,
@@ -1535,7 +1535,7 @@ pub fn OrderedMap.iter(self: &Self): OrderedMapIter<K, V> {
 }
 
 /// Returns the next `(&K, &V)` without advancing the iterator, or `null` at the end.
-pub fn OrderedMapIter.peek(self: &Self): (&K, &V)? from self.map {
+pub fn OrderedMapIter.peek(): (&K, &V)? from self.map {
     if (self.node == null_ptr()) {
         return null;
     }
@@ -1544,7 +1544,7 @@ pub fn OrderedMapIter.peek(self: &Self): (&K, &V)? from self.map {
 }
 
 /// Advances the iterator and returns the next `(&K, &V)`, or `null` at the end.
-pub fn OrderedMapIter.next(self: &mut Self): (&K, &V)? from self.map {
+pub mut fn OrderedMapIter.next(): (&K, &V)? from self.map {
     if (self.node == null_ptr()) {
         return null;
     }
@@ -1559,19 +1559,19 @@ pub fn OrderedMapIter.next(self: &mut Self): (&K, &V)? from self.map {
 }
 
 /// Forward iterator yielding `&K` keys in ascending order (`OrderedMap.keys`).
-pub ref struct OrderedMapKeys<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy {
+pub ref struct OrderedMapKeys<K: ops::Eq + ops::Order, V>: iter::Iterator, Copy {
     inner: OrderedMapIter<K, V>;
 }
 
-type OrderedMapKeys.Item = &K;
+type OrderedMapKeys::Item = &K;
 
 /// Returns an iterator yielding `&K` keys in ascending key order.
-pub fn OrderedMap.keys(self: &Self): OrderedMapKeys<K, V> {
+pub fn OrderedMap.keys(): OrderedMapKeys<K, V> {
     return OrderedMapKeys<K, V> { inner: self.iter() };
 }
 
 /// Advances the iterator and returns the next `&K`, or `null` at the end.
-pub fn OrderedMapKeys.next(self: &mut Self): &K? from self.inner.map {
+pub mut fn OrderedMapKeys.next(): &K? from self.inner.map {
     if let kv = self.inner.next() {
         return kv.0;
     }
@@ -1579,19 +1579,19 @@ pub fn OrderedMapKeys.next(self: &mut Self): &K? from self.inner.map {
 }
 
 /// Forward iterator yielding `&V` values in ascending key order (`OrderedMap.values`).
-pub ref struct OrderedMapValues<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy {
+pub ref struct OrderedMapValues<K: ops::Eq + ops::Order, V>: iter::Iterator, Copy {
     inner: OrderedMapIter<K, V>;
 }
 
-type OrderedMapValues.Item = &V;
+type OrderedMapValues::Item = &V;
 
 /// Returns an iterator yielding `&V` values in ascending key order.
-pub fn OrderedMap.values(self: &Self): OrderedMapValues<K, V> {
+pub fn OrderedMap.values(): OrderedMapValues<K, V> {
     return OrderedMapValues<K, V> { inner: self.iter() };
 }
 
 /// Advances the iterator and returns the next `&V`, or `null` at the end.
-pub fn OrderedMapValues.next(self: &mut Self): &V? from self.inner.map {
+pub mut fn OrderedMapValues.next(): &V? from self.inner.map {
     if let kv = self.inner.next() {
         return kv.1;
     }
@@ -1602,18 +1602,18 @@ pub fn OrderedMapValues.next(self: &mut Self): &V? from self.inner.map {
 ///
 /// Splits a ZST token slice (`rest`) on each yielded slot so items from different calls are
 /// disjoint parts of the map's exclusive loan and may live simultaneously.
-pub ref struct OrderedMapIterMut<K: ops::Eq + ops::Order, V> impl iter::Iterator {
+pub ref struct OrderedMapIterMut<K: ops::Eq + ops::Order, V>: iter::Iterator {
     rest: SliceMut<IterToken>;
     node: u8*;
     idx: usize;
     height: u16;
 }
 
-type OrderedMapIterMut.Item = (&K, &mut V);
+type OrderedMapIterMut::Item = (&K, &mut V);
 
 /// Returns an iterator yielding `(&K, &mut V)` pairs in ascending key order; keys stay
 /// read-only and values are writable.
-pub fn OrderedMap.iter_mut(self: &mut Self): OrderedMapIterMut<K, V> {
+pub mut fn OrderedMap.iter_mut(): OrderedMapIterMut<K, V> {
     let count = self.count;
     let start = if (self.root == null_ptr()) {
         null_ptr()
@@ -1626,7 +1626,7 @@ pub fn OrderedMap.iter_mut(self: &mut Self): OrderedMapIterMut<K, V> {
             K,
             V
         > {
-            rest: SliceMut.from_raw_parts_mut(
+            rest: SliceMut::from_raw_parts_mut(
                 self,
                 memory_core::transmute<IterTokenPtr>(start),
                 count
@@ -1639,7 +1639,7 @@ pub fn OrderedMap.iter_mut(self: &mut Self): OrderedMapIterMut<K, V> {
 }
 
 /// Advances the iterator and returns the next `(&K, &mut V)`, or `null` at the end.
-pub fn OrderedMapIterMut.next(self: &mut Self): (&K, &mut V)? from self.rest {
+pub mut fn OrderedMapIterMut.next(): (&K, &mut V)? from self.rest {
     if (self.node == null_ptr()) {
         return null;
     }
@@ -1656,19 +1656,19 @@ pub fn OrderedMapIterMut.next(self: &mut Self): (&K, &mut V)? from self.rest {
 }
 
 /// Forward iterator yielding writable `&mut V` values in ascending key order (`OrderedMap.values_mut`).
-pub ref struct OrderedMapValuesMut<K: ops::Eq + ops::Order, V> impl iter::Iterator {
+pub ref struct OrderedMapValuesMut<K: ops::Eq + ops::Order, V>: iter::Iterator {
     inner: OrderedMapIterMut<K, V>;
 }
 
-type OrderedMapValuesMut.Item = &mut V;
+type OrderedMapValuesMut::Item = &mut V;
 
 /// Returns an iterator yielding writable `&mut V` values in ascending key order.
-pub fn OrderedMap.values_mut(self: &mut Self): OrderedMapValuesMut<K, V> {
+pub mut fn OrderedMap.values_mut(): OrderedMapValuesMut<K, V> {
     return OrderedMapValuesMut<K, V> { inner: self.iter_mut() };
 }
 
 /// Advances the iterator and returns the next writable `&mut V`, or `null` at the end.
-pub fn OrderedMapValuesMut.next(self: &mut Self): &mut V? from self.inner.rest {
+pub mut fn OrderedMapValuesMut.next(): &mut V? from self.inner.rest {
     if let kv = self.inner.next() {
         return kv.1;
     }
@@ -1676,17 +1676,17 @@ pub fn OrderedMapValuesMut.next(self: &mut Self): &mut V? from self.inner.rest {
 }
 
 /// Reverse iterator yielding `(&K, &V)` pairs in descending key order.
-pub ref struct OrderedMapRevIter<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy {
+pub ref struct OrderedMapRevIter<K: ops::Eq + ops::Order, V>: iter::Iterator, Copy {
     map: &OrderedMap<K, V>;
     node: u8*;
     idx: usize;
     height: u16;
 }
 
-type OrderedMapRevIter.Item = (&K, &V);
+type OrderedMapRevIter::Item = (&K, &V);
 
 /// Returns a reverse iterator yielding `(&K, &V)` pairs in descending key order.
-pub fn OrderedMap.iter_rev(self: &Self): OrderedMapRevIter<K, V> {
+pub fn OrderedMap.iter_rev(): OrderedMapRevIter<K, V> {
     if (self.root == null_ptr()) {
         return OrderedMapRevIter<K, V> {
             map: &*self,
@@ -1712,7 +1712,7 @@ pub fn OrderedMap.iter_rev(self: &Self): OrderedMapRevIter<K, V> {
 }
 
 /// Steps backward and returns the next `(&K, &V)` in descending key order, or `null`.
-pub fn OrderedMapRevIter.next(self: &mut Self): (&K, &V)? from self.map {
+pub mut fn OrderedMapRevIter.next(): (&K, &V)? from self.map {
     if (self.node == null_ptr()) {
         return null;
     }
@@ -1727,7 +1727,7 @@ pub fn OrderedMapRevIter.next(self: &mut Self): (&K, &V)? from self.map {
 }
 
 /// Forward iterator over entries whose keys fall within `(start, end)` bounds.
-pub ref struct OrderedMapRange<K: ops::Eq + ops::Order, V> impl iter::Iterator, Copy {
+pub ref struct OrderedMapRange<K: ops::Eq + ops::Order, V>: iter::Iterator, Copy {
     map: &OrderedMap<K, V>;
     node: u8*;
     idx: usize;
@@ -1735,12 +1735,12 @@ pub ref struct OrderedMapRange<K: ops::Eq + ops::Order, V> impl iter::Iterator, 
     end: Bound<&K>;
 }
 
-type OrderedMapRange.Item = (&K, &V);
+type OrderedMapRange::Item = (&K, &V);
 
 /// Returns an ascending iterator yielding `(&K, &V)` for every key within `start`..`end`.
 /// Yields zero entries when `start > end` or the range is empty.
 pub fn OrderedMap.range(
-    self: &Self,
+    
     start: Bound<&K>,
     end: Bound<&K>
 ): OrderedMapRange<K, V> from self, end {
@@ -1793,7 +1793,7 @@ fn within_upper<K: ops::Eq + ops::Order>(key: &K, end: &Bound<&K>): bool {
 }
 
 /// Advances the range iterator and returns the next in-bounds `(&K, &V)`, or `null`.
-pub fn OrderedMapRange.next(self: &mut Self): (&K, &V)? from self.map {
+pub mut fn OrderedMapRange.next(): (&K, &V)? from self.map {
     if (self.node == null_ptr()) {
         return null;
     }
@@ -1817,17 +1817,17 @@ pub fn OrderedMapRange.next(self: &mut Self): (&K, &V)? from self.map {
 
 /// Draining iterator that empties an `OrderedMap` and yields every `(K, V)` pair in ascending
 /// key order without rebalancing; any unyielded entries and nodes are dropped/freed on drop.
-pub ref struct OrderedMapDrain<K: ops::Eq + ops::Order, V> impl iter::Iterator {
+pub ref struct OrderedMapDrain<K: ops::Eq + ops::Order, V>: iter::Iterator {
     map: &mut OrderedMap<K, V>;
     cur: u8*;
     h: u16;
     idx: usize;
 }
 
-type OrderedMapDrain.Item = (K, V);
+type OrderedMapDrain::Item = (K, V);
 
 /// Empties `self` and returns a draining iterator yielding all `(K, V)` pairs in ascending order.
-pub fn OrderedMap.drain(self: &mut Self): OrderedMapDrain<K, V> {
+pub mut fn OrderedMap.drain(): OrderedMapDrain<K, V> {
     let root = self.root;
     let height = self.height;
     self.root = null_ptr();
@@ -1841,7 +1841,7 @@ pub fn OrderedMap.drain(self: &mut Self): OrderedMapDrain<K, V> {
 }
 
 /// Removes and returns the next `(K, V)` pair in ascending key order, or `null` when empty.
-pub fn OrderedMapDrain.next(self: &mut Self): (K, V)? {
+pub mut fn OrderedMapDrain.next(): (K, V)? {
     /// SAFETY(raw-rw): post-order traversal over live B-tree nodes moves each `(K, V)` out once and frees drained nodes before clearing `self.cur`.
     unsafe {
         while (self.cur != null_ptr()) {

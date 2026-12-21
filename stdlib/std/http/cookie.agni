@@ -30,7 +30,7 @@ pub enum SameSite: u8 impl Copy {
 }
 
 /// Returns the wire attribute value (`"Strict"`, `"Lax"`, or `"None"`).
-pub fn SameSite.as_str(self: &Self): StringView {
+pub fn SameSite.as_str(): StringView {
     return match *self {
         .strict => "Strict",
         .lax => "Lax",
@@ -105,7 +105,7 @@ fn is_valid_attr_value(raw: Slice<u8>, allow_ws_and_comma: bool): bool {
 fn sv_from_ascii_slice(raw: Slice<u8>): StringView {
     /// SAFETY(pun): callers pass slices split on ASCII delimiters from a validated `StringView`.
     unsafe {
-        return StringView.from_utf8_unchecked(raw);
+        return StringView::from_utf8_unchecked(raw);
     }
 }
 
@@ -181,7 +181,7 @@ pub(pkg) fn parse_cookie_pair_bounds(
 /// Parses an RFC 6265 `Cookie` header value into `Cookie` entries, trimming OWS, stripping
 /// matching surrounding `"..."`, and skipping malformed segments.
 pub fn parse_cookie_header(header_val: StringView): ArrayList<Cookie> {
-    var out = ArrayList<Cookie>.new();
+    var out = ArrayList<Cookie>::new();
     let raw = header_val.bytes();
     var start: usize = 0;
     var i: usize = 0;
@@ -190,7 +190,7 @@ pub fn parse_cookie_header(header_val: StringView): ArrayList<Cookie> {
             if let bounds = parse_cookie_pair_bounds(raw, start, i) {
                 let nm = sv_from_ascii_slice(raw[bounds.0..bounds.1]);
                 let vl = sv_from_ascii_slice(raw[bounds.2..bounds.3]);
-                out.push(Cookie { name: String.from(nm), value: String.from(vl) });
+                out.push(Cookie { name: String::from(nm), value: String::from(vl) });
             }
             start = i + 1;
         }
@@ -200,10 +200,10 @@ pub fn parse_cookie_header(header_val: StringView): ArrayList<Cookie> {
 }
 
 /// Creates a `SetCookie` builder for `(name, value)`.
-pub fn SetCookie.new(name: StringView, value: StringView): Self {
+pub fn SetCookie::new(name: StringView, value: StringView): Self {
     return SetCookie {
-        name: String.from(name),
-        value: String.from(value),
+        name: String::from(name),
+        value: String::from(value),
         path_val: null,
         domain_val: null,
         max_age_val: null,
@@ -215,49 +215,49 @@ pub fn SetCookie.new(name: StringView, value: StringView): Self {
 }
 
 /// Sets the `Path` attribute on `self`.
-pub fn SetCookie.path(self: Self, path: StringView): Self {
+pub move fn SetCookie.path(path: StringView): Self {
     var next = move self;
-    next.path_val = String.from(path);
+    next.path_val = String::from(path);
     return next;
 }
 
 /// Sets the `Domain` attribute on `self`.
-pub fn SetCookie.domain(self: Self, domain: StringView): Self {
+pub move fn SetCookie.domain(domain: StringView): Self {
     var next = move self;
-    next.domain_val = String.from(domain);
+    next.domain_val = String::from(domain);
     return next;
 }
 
 /// Sets the `Max-Age` attribute on `self`.
-pub fn SetCookie.max_age(self: Self, max_age: Duration): Self {
+pub move fn SetCookie.max_age(max_age: Duration): Self {
     var next = move self;
     next.max_age_val = max_age;
     return next;
 }
 
 /// Sets the `Expires` HTTP-date attribute on `self`.
-pub fn SetCookie.expires(self: Self, expires: StringView): Self {
+pub move fn SetCookie.expires(expires: StringView): Self {
     var next = move self;
-    next.expires_val = String.from(expires);
+    next.expires_val = String::from(expires);
     return next;
 }
 
 /// Sets the `HttpOnly` flag on `self`.
-pub fn SetCookie.http_only(self: Self, http_only: bool): Self {
+pub move fn SetCookie.http_only(http_only: bool): Self {
     var next = move self;
     next.http_only_val = http_only;
     return next;
 }
 
 /// Sets the `Secure` flag on `self`.
-pub fn SetCookie.secure(self: Self, secure: bool): Self {
+pub move fn SetCookie.secure(secure: bool): Self {
     var next = move self;
     next.secure_val = secure;
     return next;
 }
 
 /// Sets the `SameSite` attribute on `self`.
-pub fn SetCookie.same_site(self: Self, same_site: SameSite): Self {
+pub move fn SetCookie.same_site(same_site: SameSite): Self {
     var next = move self;
     next.same_site_val = same_site;
     return next;
@@ -266,14 +266,14 @@ pub fn SetCookie.same_site(self: Self, same_site: SameSite): Self {
 /// Validates and serializes `self` into an RFC 6265 `Set-Cookie` header value.
 ///
 /// @fails Returns `HttpError` if `name`, `value`, or any attribute contains invalid, `;`, CR/LF, or control bytes.
-pub fn SetCookie.to_header_value(self: &Self): String fails HttpError {
+pub fn SetCookie.to_header_value(): String fails HttpError {
     if (!is_valid_header_name(self.name.view())) {
-        return err(HttpError.with_detail(.invalid_header, "invalid Set-Cookie name"));
+        return err(HttpError::with_detail(.invalid_header, "invalid Set-Cookie name"));
     }
     if (!is_valid_cookie_value(self.value.view().bytes())) {
-        return err(HttpError.with_detail(.invalid_header, "invalid Set-Cookie value"));
+        return err(HttpError::with_detail(.invalid_header, "invalid Set-Cookie value"));
     }
-    var buf = ArrayList<u8>.new();
+    var buf = ArrayList<u8>::new();
     buf.extend_from_slice(self.name.view().bytes());
     buf.push(61);
     buf.extend_from_slice(self.value.view().bytes());
@@ -282,7 +282,7 @@ pub fn SetCookie.to_header_value(self: &Self): String fails HttpError {
         let raw = (*exp).view().bytes();
         if (!is_valid_attr_value(raw, true)) {
             return err(
-                HttpError.with_detail(.invalid_header, "invalid Set-Cookie Expires")
+                HttpError::with_detail(.invalid_header, "invalid Set-Cookie Expires")
             );
         }
         buf.extend_from_slice("; Expires=".bytes());
@@ -296,7 +296,7 @@ pub fn SetCookie.to_header_value(self: &Self): String fails HttpError {
     if let dom = &self.domain_val {
         let raw = (*dom).view().bytes();
         if (!is_valid_attr_value(raw, false)) {
-            return err(HttpError.with_detail(.invalid_header, "invalid Set-Cookie Domain"));
+            return err(HttpError::with_detail(.invalid_header, "invalid Set-Cookie Domain"));
         }
         buf.extend_from_slice("; Domain=".bytes());
         buf.extend_from_slice(raw);
@@ -304,7 +304,7 @@ pub fn SetCookie.to_header_value(self: &Self): String fails HttpError {
     if let p = &self.path_val {
         let raw = (*p).view().bytes();
         if (!is_valid_attr_value(raw, false)) {
-            return err(HttpError.with_detail(.invalid_header, "invalid Set-Cookie Path"));
+            return err(HttpError::with_detail(.invalid_header, "invalid Set-Cookie Path"));
         }
         buf.extend_from_slice("; Path=".bytes());
         buf.extend_from_slice(raw);
@@ -319,5 +319,5 @@ pub fn SetCookie.to_header_value(self: &Self): String fails HttpError {
         buf.extend_from_slice("; SameSite=".bytes());
         buf.extend_from_slice(ss.as_str().bytes());
     }
-    return ok(String.from_utf8_lossy(buf.as_slice()));
+    return ok(String::from_utf8_lossy(buf.as_slice()));
 }

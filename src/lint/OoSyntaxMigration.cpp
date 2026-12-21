@@ -852,7 +852,41 @@ private:
         (void)parenDepth;
     }
 
-    auto FindFnKeyword(size_t startIdx, size_t endIdx) const -> std::optional<size_t>
+    auto RewriteGenericAngleGroups(size_t startIdx, size_t endIdx) -> void
+    {
+        int parenDepth = 0;
+        for (size_t i = startIdx; i < endIdx && i < m_Tokens.size(); ++i)
+        {
+            const auto& tok = m_Tokens[i];
+            if (tok.m_Kind == Token::Kind::End)
+            {
+                break;
+            }
+            if (tok.m_Text == "(" || tok.m_Text == "[" || tok.m_Text == "{")
+            {
+                ++parenDepth;
+                continue;
+            }
+            if (tok.m_Text == ")" || tok.m_Text == "]" || tok.m_Text == "}")
+            {
+                if (parenDepth > 0)
+                {
+                    --parenDepth;
+                }
+                continue;
+            }
+            if (parenDepth == 0 && tok.m_Text == "<")
+            {
+                if (const auto k_After = AdvanceAngleGroup(i, endIdx))
+                {
+                    RewriteDotsInTypeRange(i + 1, *k_After - 1, "oo-syntax.type-projection");
+                    i = *k_After - 1;
+                }
+            }
+        }
+    }
+
+    auto FindKeyword(size_t startIdx, size_t endIdx, std::string_view keyword) const -> std::optional<size_t>
     {
         int depth = 0;
         for (size_t i = startIdx; i < endIdx && i < m_Tokens.size(); ++i)
@@ -875,12 +909,65 @@ private:
                 }
                 continue;
             }
-            if (depth == 0 && tok.m_Kind == Token::Kind::Word && tok.m_Text == "fn")
+            if (depth == 0 && tok.m_Kind == Token::Kind::Word && tok.m_Text == keyword)
             {
                 return i;
             }
         }
         return std::nullopt;
+    }
+
+    auto FindFnKeyword(size_t startIdx, size_t endIdx) const -> std::optional<size_t>
+    {
+        return FindKeyword(startIdx, endIdx, "fn");
+    }
+
+    auto FindDeclHeaderEnd(size_t startIdx, size_t endIdx, bool stopAtColon, bool stopAtEq, bool stopAtImpl) const
+        -> size_t
+    {
+        int angleDepth = 0;
+        int parenDepth = 0;
+        for (size_t i = startIdx; i < endIdx && i < m_Tokens.size(); ++i)
+        {
+            const auto& tok = m_Tokens[i];
+            if (tok.m_Kind == Token::Kind::End)
+            {
+                return i;
+            }
+            if (parenDepth == 0 && tok.m_Text == "<")
+            {
+                ++angleDepth;
+                continue;
+            }
+            if (parenDepth == 0 && IsClosingAngle(tok.m_Text))
+            {
+                angleDepth = std::max(0, angleDepth - static_cast<int>(tok.m_Text.size()));
+                continue;
+            }
+            if (tok.m_Text == "(" || tok.m_Text == "[")
+            {
+                ++parenDepth;
+                continue;
+            }
+            if (tok.m_Text == ")" || tok.m_Text == "]")
+            {
+                if (parenDepth > 0)
+                {
+                    --parenDepth;
+                }
+                continue;
+            }
+            if (angleDepth == 0 && parenDepth == 0)
+            {
+                if (tok.m_Text == "{" || tok.m_Text == ";" || (stopAtColon && tok.m_Text == ":") ||
+                    (stopAtEq && tok.m_Text == "=") ||
+                    (stopAtImpl && tok.m_Kind == Token::Kind::Word && tok.m_Text == "impl"))
+                {
+                    return i;
+                }
+            }
+        }
+        return endIdx;
     }
 
     auto ComputeSelfParamRemovalSpan(size_t openParenIdx, size_t closeParenIdx) const -> std::optional<Span>
@@ -1102,19 +1189,6 @@ private:
                 headerDots.push_back(i);
             }
         }
-        // Rewrite type projections inside `<...>` in owner bounds / generic params.
-        for (size_t i = fnIdx + 1; i < openParenIdx; ++i)
-        {
-            if (m_Tokens[i].m_Text == "<")
-            {
-                if (const auto k_After = AdvanceAngleGroup(i, openParenIdx))
-                {
-                    RewriteDotsInTypeRange(i + 1, *k_After - 1, "oo-syntax.type-projection");
-                    i = *k_After - 1;
-                }
-            }
-        }
-
         if (f.m_ConformanceQualifier.HasValue())
         {
             if (!headerDots.empty())
@@ -1135,7 +1209,26 @@ private:
         {
             return false;
         }
-        const auto k_Form = f.m_Parameters[0].m_Type.m_Form;
+        const auto k_ClassifySelf = [&](size_t openP, size_t closeP) -> Type::Form
+        {
+            for (size_t i = openP + 1; i < closeP; ++i)
+            {
+                if (m_Tokens[i].m_Text == ":")
+                {
+                    if (i + 1 < closeP && m_Tokens[i + 1].m_Text == "&")
+                    {
+                        if (i + 2 < closeP && m_Tokens[i + 2].m_Text == "mut")
+                        {
+                            return Type::Form::MutableReference;
+                        }
+                        return Type::Form::SharedReference;
+                    }
+                    return Type::Form::Named;
+                }
+            }
+            return f.m_Parameters[0].m_Type.m_Form;
+        };
+        const auto k_Form = k_ClassifySelf(openParenIdx, closeParenIdx);
         if (k_Form == Type::Form::SharedReference)
         {
             // Keep `fn`, strip `self: &...`
@@ -1285,6 +1378,10 @@ private:
             {
                 RewriteDotsInTypeRange(*eqIdx + 1, k_End, "oo-syntax.type-projection");
             }
+            const size_t k_DefHeaderEnd = eqIdx ? *eqIdx : k_End;
+            const size_t k_DefScanStart =
+                FindKeyword(k_Start, k_DefHeaderEnd, "type").value_or(k_Start);
+            RewriteGenericAngleGroups(k_DefScanStart, k_DefHeaderEnd);
         }
     }
 
@@ -1303,6 +1400,7 @@ private:
             }
             const auto [k_Start, k_End] = TokenRangeForSpan(c.m_Span);
             int angleDepth = 0;
+            size_t headerEnd = k_End;
             for (size_t i = k_Start; i < k_End; ++i)
             {
                 const auto& tok = m_Tokens[i];
@@ -1316,6 +1414,7 @@ private:
                 }
                 else if (angleDepth == 0 && (tok.m_Text == ":" || tok.m_Text == "="))
                 {
+                    headerEnd = i;
                     break;
                 }
                 else if (angleDepth == 0 && tok.m_Text == ".")
@@ -1323,6 +1422,8 @@ private:
                     AddEdit(tok.m_Span, "::", "oo-syntax.associated-const-decl");
                 }
             }
+            const size_t k_ConstScanStart = FindKeyword(k_Start, headerEnd, "const").value_or(k_Start);
+            RewriteGenericAngleGroups(k_ConstScanStart, headerEnd);
         }
     }
 
@@ -1345,96 +1446,169 @@ private:
             {
                 m_ActiveTypeParams.insert(gp.m_Name);
             }
+            if (!k_SkipHeader)
+            {
+                const auto [k_IStart, k_IEnd] = TokenRangeForSpan(iface.m_Span);
+                if (const auto k_KwOpt = FindKeyword(k_IStart, k_IEnd, "interface"))
+                {
+                    const size_t k_HdrEnd = FindDeclHeaderEnd(*k_KwOpt + 1, k_IEnd, true, false, false);
+                    RewriteGenericAngleGroups(*k_KwOpt + 1, k_HdrEnd);
+                }
+            }
             for (const auto& req : iface.m_Requirements)
             {
                 if (req.m_Poisoned || req.m_Placeholder)
                 {
                     continue;
                 }
-                if (k_SkipHeader && !IsInInactiveSpan(req.m_Span))
+                const bool k_ReqInactive = IsInInactiveSpan(req.m_Span);
+                const bool k_ReqHasInactiveSub = m_RawMode && req.m_Body && HasInactiveSubspan(req.m_Span);
+                if (k_SkipHeader && !k_ReqInactive && !k_ReqHasInactiveSub)
                 {
                     continue;
                 }
-                const auto [k_Start, k_End] = TokenRangeForSpan(req.m_Span);
-                const auto k_FnOpt = FindFnKeyword(k_Start, k_End);
-                if (!k_FnOpt)
+                const auto k_SavedReqParams = m_ActiveTypeParams;
+                for (const auto& gp : req.m_Generics)
                 {
-                    continue;
+                    m_ActiveTypeParams.insert(gp.m_Name);
                 }
-                const size_t k_FnIdx = *k_FnOpt;
-                size_t openParenIdx = k_FnIdx + 1;
-                int angleDepth = 0;
-                while (openParenIdx < k_End)
+                for (const auto& gp : req.m_OwnerBounds)
                 {
-                    const auto& tok = m_Tokens[openParenIdx];
-                    if (tok.m_Text == "<")
-                    {
-                        ++angleDepth;
-                    }
-                    else if (IsClosingAngle(tok.m_Text))
-                    {
-                        angleDepth = std::max(0, angleDepth - static_cast<int>(tok.m_Text.size()));
-                    }
-                    else if (angleDepth == 0 && tok.m_Text == "(")
-                    {
-                        break;
-                    }
-                    ++openParenIdx;
+                    m_ActiveTypeParams.insert(gp.m_Name);
                 }
-                if (openParenIdx >= k_End)
+                if (!k_SkipHeader || k_ReqInactive)
                 {
-                    continue;
-                }
-                const auto k_CloseOpt = FindMatchingClose(openParenIdx, k_End, "(", ")");
-                if (!k_CloseOpt)
-                {
-                    continue;
-                }
-                const size_t k_CloseIdx = *k_CloseOpt;
-                bool strippedSelf = false;
-                if (req.m_WrittenReceiverMode == Function::WrittenReceiverMode::None && !req.m_AssociatedSyntax)
-                {
-                    const bool k_HasSelf = HasSelfParameter(req.m_Parameters);
-                    if (!k_HasSelf)
+                    const auto [k_Start, k_End] = TokenRangeForSpan(req.m_Span);
+                    if (const auto k_FnOpt = FindFnKeyword(k_Start, k_End))
                     {
-                        if (k_FnIdx + 1 < openParenIdx)
+                        const size_t k_FnIdx = *k_FnOpt;
+                        size_t openParenIdx = k_FnIdx + 1;
+                        int angleDepth = 0;
+                        while (openParenIdx < k_End)
                         {
-                            const auto& nameTok = m_Tokens[k_FnIdx + 1];
-                            if (nameTok.m_Kind == Token::Kind::Word)
+                            const auto& tok = m_Tokens[openParenIdx];
+                            if (tok.m_Text == "<")
                             {
-                                AddEdit({nameTok.m_Span.m_Start, nameTok.m_Span.m_Start}, "Self::",
-                                        "oo-syntax.interface-associated-req");
+                                ++angleDepth;
+                            }
+                            else if (IsClosingAngle(tok.m_Text))
+                            {
+                                angleDepth = std::max(0, angleDepth - static_cast<int>(tok.m_Text.size()));
+                            }
+                            else if (angleDepth == 0 && tok.m_Text == "(")
+                            {
+                                break;
+                            }
+                            ++openParenIdx;
+                        }
+                        if (openParenIdx < k_End)
+                        {
+                            if (const auto k_CloseOpt = FindMatchingClose(openParenIdx, k_End, "(", ")"))
+                            {
+                                const size_t k_CloseIdx = *k_CloseOpt;
+                                RewriteGenericAngleGroups(k_FnIdx + 1, openParenIdx);
+                                bool strippedSelf = false;
+                                if (req.m_WrittenReceiverMode == Function::WrittenReceiverMode::None &&
+                                    !req.m_AssociatedSyntax)
+                                {
+                                    const bool k_HasSelf = HasSelfParameter(req.m_Parameters);
+                                    if (!k_HasSelf)
+                                    {
+                                        if (k_FnIdx + 1 < openParenIdx)
+                                        {
+                                            const auto& nameTok = m_Tokens[k_FnIdx + 1];
+                                            if (nameTok.m_Kind == Token::Kind::Word)
+                                            {
+                                                AddEdit({nameTok.m_Span.m_Start, nameTok.m_Span.m_Start}, "Self::",
+                                                        "oo-syntax.interface-associated-req");
+                                            }
+                                        }
+                                    }
+                                    else if (req.m_ReceiverViewWritten || req.m_Parameters[0].m_Pinning)
+                                    {
+                                        AddException(
+                                            req.m_Span,
+                                            req.m_ReceiverViewWritten ? "oo-syntax.exception.receiver-view"
+                                                                      : "oo-syntax.exception.pin-self",
+                                            "preserved explicit receiver view or `pin self` on interface requirement");
+                                    }
+                                    else
+                                    {
+                                        auto k_Form = req.m_Parameters[0].m_Type.m_Form;
+                                        for (size_t ti = openParenIdx + 1; ti < k_CloseIdx; ++ti)
+                                        {
+                                            if (m_Tokens[ti].m_Text == ":")
+                                            {
+                                                if (ti + 1 < k_CloseIdx && m_Tokens[ti + 1].m_Text == "&")
+                                                {
+                                                    k_Form = (ti + 2 < k_CloseIdx && m_Tokens[ti + 2].m_Text == "mut")
+                                                                 ? Type::Form::MutableReference
+                                                                 : Type::Form::SharedReference;
+                                                }
+                                                else
+                                                {
+                                                    k_Form = Type::Form::Named;
+                                                }
+                                                break;
+                                            }
+                                        }
+                                        if (k_Form == Type::Form::MutableReference)
+                                        {
+                                            AddEdit(
+                                                {m_Tokens[k_FnIdx].m_Span.m_Start, m_Tokens[k_FnIdx].m_Span.m_Start},
+                                                "mut ", "oo-syntax.interface-receiver-mut");
+                                        }
+                                        else if (k_Form != Type::Form::SharedReference)
+                                        {
+                                            AddEdit(
+                                                {m_Tokens[k_FnIdx].m_Span.m_Start, m_Tokens[k_FnIdx].m_Span.m_Start},
+                                                "move ", "oo-syntax.interface-receiver-move");
+                                        }
+                                        if (const auto k_RmSpan = ComputeSelfParamRemovalSpan(openParenIdx, k_CloseIdx))
+                                        {
+                                            AddEdit(*k_RmSpan, "", "oo-syntax.interface-strip-self");
+                                            strippedSelf = true;
+                                        }
+                                    }
+                                }
+                                MigrateFunctionSignatureParamsAndResult(openParenIdx, k_CloseIdx, k_End, strippedSelf);
                             }
                         }
                     }
-                    else if (req.m_ReceiverViewWritten || req.m_Parameters[0].m_Pinning)
-                    {
-                        AddException(req.m_Span,
-                                     req.m_ReceiverViewWritten ? "oo-syntax.exception.receiver-view"
-                                                               : "oo-syntax.exception.pin-self",
-                                     "preserved explicit receiver view or `pin self` on interface requirement");
-                    }
-                    else
-                    {
-                        const auto k_Form = req.m_Parameters[0].m_Type.m_Form;
-                        if (k_Form == Type::Form::MutableReference)
-                        {
-                            AddEdit({m_Tokens[k_FnIdx].m_Span.m_Start, m_Tokens[k_FnIdx].m_Span.m_Start}, "mut ",
-                                    "oo-syntax.interface-receiver-mut");
-                        }
-                        else if (k_Form != Type::Form::SharedReference)
-                        {
-                            AddEdit({m_Tokens[k_FnIdx].m_Span.m_Start, m_Tokens[k_FnIdx].m_Span.m_Start}, "move ",
-                                    "oo-syntax.interface-receiver-move");
-                        }
-                        if (const auto k_RmSpan = ComputeSelfParamRemovalSpan(openParenIdx, k_CloseIdx))
-                        {
-                            AddEdit(*k_RmSpan, "", "oo-syntax.interface-strip-self");
-                            strippedSelf = true;
-                        }
-                    }
                 }
-                MigrateFunctionSignatureParamsAndResult(openParenIdx, k_CloseIdx, k_End, strippedSelf);
+                const Stmt* reqBody =
+                    req.m_Body ? req.m_Body.Get()
+                               : (req.m_DefaultTemplate && req.m_DefaultTemplate->m_Body
+                                      ? req.m_DefaultTemplate->m_Body.Get()
+                                      : nullptr);
+                if (reqBody && !req.m_PartialBody && !req.m_SummarySkipped)
+                {
+                    const bool k_SavedEmit = m_EmitOnlyInInactive;
+                    const bool k_SavedRaw = m_RawMode;
+                    m_RawMode = true; // Interface default bodies may contain unchecked const-for templates.
+                    if (k_SkipHeader && !k_ReqInactive)
+                    {
+                        m_EmitOnlyInInactive = true;
+                    }
+                    PushScope();
+                    for (const auto& p : req.m_Parameters)
+                    {
+                        BindLocal(p.m_Name);
+                    }
+                    for (const auto& cap : req.m_ClosureCaptures)
+                    {
+                        BindLocal(cap.m_Name);
+                    }
+                    for (const auto& outer : req.m_ClosureOuter)
+                    {
+                        BindLocal(outer);
+                    }
+                    VisitStmt(reqBody);
+                    PopScope();
+                    m_RawMode = k_SavedRaw;
+                    m_EmitOnlyInInactive = k_SavedEmit;
+                }
+                m_ActiveTypeParams = k_SavedReqParams;
             }
             // Rewrite type projections in interface associated type bounds & const types.
             for (const auto& assoc : iface.m_Types)
@@ -1472,6 +1646,15 @@ private:
             if (k_SkipStruct && !(m_RawMode && HasInactiveSubspan(st.m_Span)))
             {
                 continue;
+            }
+            if (!k_SkipStruct)
+            {
+                const auto [k_SStart, k_SEnd] = TokenRangeForSpan(st.m_Span);
+                if (const auto k_KwOpt = FindKeyword(k_SStart, k_SEnd, "struct"))
+                {
+                    const size_t k_HdrEnd = FindDeclHeaderEnd(*k_KwOpt + 1, k_SEnd, true, false, true);
+                    RewriteGenericAngleGroups(*k_KwOpt + 1, k_HdrEnd);
+                }
             }
             for (const auto& f : st.m_Fields)
             {
@@ -1514,6 +1697,15 @@ private:
             if (k_SkipEnum && !(m_RawMode && HasInactiveSubspan(en.m_Span)))
             {
                 continue;
+            }
+            if (!k_SkipEnum)
+            {
+                const auto [k_EStart, k_EEnd] = TokenRangeForSpan(en.m_Span);
+                if (const auto k_KwOpt = FindKeyword(k_EStart, k_EEnd, "enum"))
+                {
+                    const size_t k_HdrEnd = FindDeclHeaderEnd(*k_KwOpt + 1, k_EEnd, true, false, true);
+                    RewriteGenericAngleGroups(*k_KwOpt + 1, k_HdrEnd);
+                }
             }
             for (const auto& v : en.m_Variants)
             {
@@ -1563,10 +1755,22 @@ private:
                 continue;
             }
             const auto [k_Start, k_End] = TokenRangeForSpan(a.m_Span);
-            for (size_t i = k_Start; i < k_End; ++i)
+            const size_t k_TypeStart = FindKeyword(k_Start, k_End, "type").value_or(k_Start);
+            int angleDepth = 0;
+            for (size_t i = k_TypeStart; i < k_End; ++i)
             {
-                if (m_Tokens[i].m_Text == "=")
+                const auto& tok = m_Tokens[i];
+                if (tok.m_Text == "<")
                 {
+                    ++angleDepth;
+                }
+                else if (IsClosingAngle(tok.m_Text))
+                {
+                    angleDepth = std::max(0, angleDepth - static_cast<int>(tok.m_Text.size()));
+                }
+                else if (angleDepth == 0 && tok.m_Text == "=")
+                {
+                    RewriteGenericAngleGroups(k_TypeStart, i);
                     RewriteDotsInTypeRange(i + 1, k_End, "oo-syntax.type-projection");
                     break;
                 }
@@ -1802,6 +2006,7 @@ private:
                     {
                         if (const auto k_CloseOpt = FindMatchingClose(openParenIdx, k_End, "(", ")"))
                         {
+                            RewriteGenericAngleGroups(k_FnIdx + 1, openParenIdx);
                             bool strippedSelf = false;
                             if (f.m_WrittenReceiverMode == Function::WrittenReceiverMode::None && !f.m_AssociatedSyntax)
                             {
@@ -2137,6 +2342,7 @@ private:
                     break;
                 }
             }
+            VisitExpr(stmt->m_Condition.Get());
             VisitExpr(stmt->m_Expr.Get());
             PushScope();
             BindLocal(stmt->m_Name.Str());
@@ -2151,6 +2357,7 @@ private:
             VisitStmt(stmt->m_Init.Get());
             VisitExpr(stmt->m_Condition.Get());
             VisitStmt(stmt->m_Increment.Get());
+            VisitExpr(stmt->m_Expr.Get());
             VisitStmt(stmt->m_Body.Get());
             PopScope();
             break;
@@ -2163,14 +2370,35 @@ private:
             VisitStmt(stmt->m_Body.Get());
             break;
         case Stmt::Kind::ConstFor:
+        {
+            const auto [k_CfStart, k_CfEnd] = TokenRangeForSpan(stmt->m_Span);
+            const size_t k_CfScanEnd =
+                (stmt->m_Body && stmt->m_Body->m_Span.m_Start > stmt->m_Span.m_Start &&
+                 stmt->m_Body->m_Span.m_Start <= stmt->m_Span.m_End)
+                    ? TokenRangeForSpan({stmt->m_Span.m_Start, stmt->m_Body->m_Span.m_Start}).second
+                    : k_CfEnd;
+            RewriteGenericAngleGroups(k_CfStart, k_CfScanEnd);
+            const auto k_SavedTypeParams = m_ActiveTypeParams;
             PushScope();
             if (stmt->m_ConstFor)
             {
                 BindLocal(stmt->m_ConstFor->m_VarName);
+                if (!stmt->m_ConstFor->m_ParamName.empty())
+                {
+                    m_ActiveTypeParams.insert(stmt->m_ConstFor->m_ParamName);
+                }
+                for (const auto& gp : stmt->m_ConstFor->m_Bounds)
+                {
+                    m_ActiveTypeParams.insert(gp.m_Name);
+                }
             }
+            VisitExpr(stmt->m_Condition.Get());
+            VisitExpr(stmt->m_Expr.Get());
             VisitStmt(stmt->m_Body.Get());
             PopScope();
+            m_ActiveTypeParams = k_SavedTypeParams;
             break;
+        }
         case Stmt::Kind::Break:
         case Stmt::Kind::Continue:
             break;
@@ -2189,8 +2417,44 @@ private:
         {
         case Expr::Kind::Member:
         case Expr::Kind::MethodCall:
-            // Bound value field/tuple access or bound method call: never rewrite its `.`.
+        {
+            // In checked code, sema already lowered type-level paths out of Member/MethodCall.
+            // In raw/template mode (unchecked interface default bodies & inactive @target branches),
+            // the parser leaves `Ordering.less` as Member and `FieldMask.new(...)` as MethodCall.
+            if (m_RawMode && !expr->m_Args.empty() && expr->m_Args[0] &&
+                expr->m_Args[0]->m_Kind == Expr::Kind::Name && !HasValueBinding(expr->m_Args[0]->m_Text))
+            {
+                size_t headEnd = k_End;
+                if (expr->m_Kind == Expr::Kind::MethodCall)
+                {
+                    int angleDepth = 0;
+                    for (size_t i = k_Start; i < k_End; ++i)
+                    {
+                        if (m_Tokens[i].m_Text == "<")
+                        {
+                            ++angleDepth;
+                        }
+                        else if (IsClosingAngle(m_Tokens[i].m_Text))
+                        {
+                            angleDepth = std::max(0, angleDepth - static_cast<int>(m_Tokens[i].m_Text.size()));
+                        }
+                        else if (angleDepth == 0 && m_Tokens[i].m_Text == "(")
+                        {
+                            headEnd = i;
+                            break;
+                        }
+                    }
+                }
+                const auto k_Dots = FindTypeLevelDots(k_Start, headEnd, true);
+                for (const size_t k_DotIdx : k_Dots)
+                {
+                    AddEdit(m_Tokens[k_DotIdx].m_Span, "::",
+                            expr->m_Kind == Expr::Kind::MethodCall ? "oo-syntax.type-level-call"
+                                                                   : "oo-syntax.enum-variant");
+                }
+            }
             break;
+        }
         case Expr::Kind::Variant:
         {
             if (k_Start < k_End && m_Tokens[k_Start].m_Text != ".")
@@ -2463,6 +2727,11 @@ private:
                 {
                     BindPatternNames(sub.get());
                 }
+                for (const auto& vp : arm->m_Values)
+                {
+                    VisitExpr(vp.m_Low.Get());
+                    VisitExpr(vp.m_High.Get());
+                }
                 VisitExpr(arm->m_Guard.Get());
                 VisitExpr(arm->m_Expr.Get());
                 VisitStmt(arm->m_Body.Get());
@@ -2558,9 +2827,42 @@ private:
 
 auto CollectOoSyntaxMigrationResult(const Program& program, const Unit& unit) -> OoSyntaxMigrationResult
 {
-    if (!unit.m_Source || unit.m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    if (!unit.m_Source)
     {
         return {};
+    }
+    bool probeInactiveMode = false;
+    if (unit.m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    {
+        if (!unit.m_Module.m_Inactive)
+        {
+            return {};
+        }
+        // `SelectTarget` constructs a fresh `Module` when gating a whole-file
+        // `@target` module without copying `m_LanguageMode`, leaving it at the
+        // default (`Beta2026`). Infer the effective mode from active units in
+        // the program; if none exist, probe Beta2026 parse before migrating.
+        bool anyActiveLegacy = false;
+        bool anyActiveBeta = false;
+        for (const auto& uPtr : program.m_Units)
+        {
+            if (uPtr && !uPtr->m_Module.m_Inactive && !uPtr->m_ShippedStd)
+            {
+                if (uPtr->m_Module.m_LanguageMode == LanguageMode::Legacy)
+                {
+                    anyActiveLegacy = true;
+                }
+                else
+                {
+                    anyActiveBeta = true;
+                }
+            }
+        }
+        if (anyActiveBeta && !anyActiveLegacy)
+        {
+            return {};
+        }
+        probeInactiveMode = !anyActiveLegacy;
     }
     Source srcCopy{unit.m_Source->m_Path, unit.m_Source->m_Text, {}};
     std::vector<Token> tokens;
@@ -2569,6 +2871,18 @@ auto CollectOoSyntaxMigrationResult(const Program& program, const Unit& unit) ->
         OoSyntaxMigrationResult failed;
         failed.m_Error = "failed to lex source for oo-syntax migration: " + unit.m_Source->m_Path;
         return failed;
+    }
+    if (probeInactiveMode)
+    {
+        Source betaSrc{unit.m_Source->m_Path, unit.m_Source->m_Text, {}};
+        Module betaMod;
+        if (TryParse(betaSrc, tokens, betaMod,
+                     ParseOptions{.m_Layout = nullptr,
+                                  .m_ScanReport = nullptr,
+                                  .m_LanguageMode = LanguageMode::Beta2026}))
+        {
+            return {};
+        }
     }
     Source rawSrc{unit.m_Source->m_Path, unit.m_Source->m_Text, {}};
     Module rawMod;

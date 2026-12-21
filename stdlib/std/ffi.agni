@@ -33,96 +33,96 @@ pub struct OsString {
 }
 
 /// A borrowed OS string.
-pub ref struct OsStr impl Copy {
+pub ref struct OsStr: Copy {
     bytes: Slice<u8>;
 }
 
 /// An empty OS string.
-pub fn OsString.new(): Self {
-    return OsString { bytes: ArrayList<u8>.new() };
+pub fn OsString::new(): Self {
+    return OsString { bytes: ArrayList<u8>::new() };
 }
 
 /// Takes `bytes` as an OS string without copying or checking.
-pub fn OsString.from_bytes(bytes: ArrayList<u8>): Self {
+pub fn OsString::from_bytes(bytes: ArrayList<u8>): Self {
     return OsString { bytes: move bytes };
 }
 
 /// The raw bytes (POSIX bytes / Windows WTF-8).
-pub fn OsString.as_bytes(self: &Self): Slice<u8> {
+pub fn OsString.as_bytes(): Slice<u8> {
     return self.bytes.as_slice();
 }
 
 /// A borrowed view.
-pub fn OsString.as_os_str(self: &Self): OsStr {
+pub fn OsString.as_os_str(): OsStr {
     return OsStr { bytes: self.bytes.as_slice() };
 }
 
 /// Length in bytes.
-pub fn OsString.len(self: &Self): usize {
+pub fn OsString.len(): usize {
     return self.bytes.len();
 }
 
 /// True when there are no bytes.
-pub fn OsString.is_empty(self: &Self): bool {
+pub fn OsString.is_empty(): bool {
     return self.bytes.len() == 0;
 }
 
 /// The text, or the first invalid sequence when the bytes are not well-formed UTF-8 (a
 /// Windows unpaired surrogate is one).
 /// @fails Rejects bytes that do not form valid UTF-8.
-pub fn OsString.to_str(self: &Self): StringView fails Utf8Error {
+pub fn OsString.to_str(): StringView fails Utf8Error {
     let bytes = self.bytes.as_slice();
     if let error = utf8::first_error(bytes) {
         return err(error);
     }
     /// SAFETY(pun): `bytes` passed `utf8::first_error` check above; borrows `self` immutably.
     unsafe {
-        return ok(StringView.from_utf8_unchecked(bytes));
+        return ok(StringView::from_utf8_unchecked(bytes));
     }
 }
 
 /// An owned UTF-8 copy; each invalid sequence becomes U+FFFD.
-pub fn OsString.to_string_lossy(self: &Self): String {
-    return String.from_utf8_lossy(self.bytes.as_slice());
+pub fn OsString.to_string_lossy(): String {
+    return String::from_utf8_lossy(self.bytes.as_slice());
 }
 
 /// The raw bytes.
-pub fn OsStr.as_bytes(self: &Self): Slice<u8> {
+pub fn OsStr.as_bytes(): Slice<u8> {
     return self.bytes;
 }
 
 /// Length in bytes.
-pub fn OsStr.len(self: &Self): usize {
+pub fn OsStr.len(): usize {
     return self.bytes.len();
 }
 
 /// The text, or the first invalid sequence (see `OsString.to_str`).
 /// @fails Rejects bytes that do not form valid UTF-8.
-pub fn OsStr.to_str(self: &Self): StringView fails Utf8Error {
+pub fn OsStr.to_str(): StringView fails Utf8Error {
     if let error = utf8::first_error(self.bytes) {
         return err(error);
     }
     /// SAFETY(pun): `self.bytes` passed `utf8::first_error` check above; borrows `self` immutably.
     unsafe {
-        return ok(StringView.from_utf8_unchecked(self.bytes));
+        return ok(StringView::from_utf8_unchecked(self.bytes));
     }
 }
 
 // ---- Owned C strings (R6a.9f slice 2, D-C262 / D-C275) ----
 
 /// Text with a NUL inside: a C string would end there.
-pub struct NulError impl fmt::Describe, Copy {
+pub struct NulError: fmt::Describe, Copy {
     /// The byte offset of the first NUL.
     pub position: usize;
 }
 
 /// Human-readable description of an interior-NUL error (`fmt::Describe`).
-pub fn NulError.description(self: &Self): StringView {
+pub fn NulError.description(): StringView {
     return "interior NUL byte in text";
 }
 
 /// Why a `try_` C string constructor failed.
-pub enum CStringError impl fmt::Describe, Copy {
+pub enum CStringError: fmt::Describe, Copy {
     /// The text holds a NUL (`nul_position` says where).
     interior_nul,
     /// The allocator failed.
@@ -130,7 +130,7 @@ pub enum CStringError impl fmt::Describe, Copy {
 }
 
 /// Human-readable description of a C-string conversion error (`fmt::Describe`).
-pub fn CStringError.description(self: &Self): StringView {
+pub fn CStringError.description(): StringView {
     return match *self {
         .interior_nul => "interior NUL byte in C string input",
         .alloc_failed => "C string allocation failed",
@@ -159,7 +159,7 @@ pub struct CString {
 /// `alloc_failed` when the allocator fails. `text` is any `Text`.
 /// @fails interior_nul A NUL inside the source would terminate the string early.
 /// @fails alloc_failed The allocator could not provide the terminated buffer.
-pub fn CString.try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fails CStringError {
+pub fn CString::try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fails CStringError {
     return c_string_try_from_in_view(text.view(), move allocator);
 }
 
@@ -169,12 +169,12 @@ fn c_string_try_from_in_view(
 ): CString fails CStringError {
     let bytes = text.bytes();
     if let _at = nul_position(bytes) {
-        return err(CStringError.interior_nul);
+        return err(CStringError::interior_nul);
     }
-    var list = ArrayList<u8>.using(move allocator);
+    var list = ArrayList<u8>::using(move allocator);
     return match nul_terminated(&mut list, bytes) {
         ok() => ok(CString { data: move list }),
-        err(_e) => err(CStringError.alloc_failed), // fallback: error translated to domain error type
+        err(_e) => err(CStringError::alloc_failed), // fallback: error translated to domain error type
     };
 }
 
@@ -188,7 +188,7 @@ fn nul_terminated(list: &mut ArrayList<u8>, bytes: Slice<u8>) fails AllocError {
 /// A copy of `text` plus a NUL on the global heap, or where the first NUL in `text` sits; stops the
 /// program when the allocator fails. `text` is any `Text`.
 /// @fails Rejects an interior NUL before constructing the terminated string.
-pub fn CString.from<ref T: Text>(text: T): Self fails NulError {
+pub fn CString::from<ref T: Text>(text: T): Self fails NulError {
     return c_string_from_view(text.view());
 }
 
@@ -196,7 +196,7 @@ fn c_string_from_view(text: StringView): CString fails NulError {
     if let at = nul_position(text.bytes()) {
         return err(NulError { position: at });
     }
-    var list = ArrayList<u8>.new();
+    var list = ArrayList<u8>::new();
     list.extend_from_slice(text.bytes());
     list.push(0);
     return ok(CString { data: move list });
@@ -204,7 +204,7 @@ fn c_string_from_view(text: StringView): CString fails NulError {
 
 /// The bytes for a C `const char*` parameter, NUL-terminated; valid while `self` lives
 /// unchanged.
-pub fn CString.ptr(self: &Self): const c_char* {
+pub fn CString.ptr(): const c_char* {
     /// SAFETY(pun): `u8` and `c_char` have identical 1-byte layout; `self.data` is NUL-terminated.
     unsafe {
         return memory_core::transmute<const c_char*>(self.data.as_slice().as_ptr());
@@ -212,20 +212,20 @@ pub fn CString.ptr(self: &Self): const c_char* {
 }
 
 /// Length in bytes without the NUL.
-pub fn CString.len(self: &Self): usize {
+pub fn CString.len(): usize {
     return self.data.len() - 1;
 }
 
 /// The bytes without the NUL.
-pub fn CString.bytes(self: &Self): Slice<u8> {
+pub fn CString.bytes(): Slice<u8> {
     return self.data.as_slice()[0..self.data.len() - 1];
 }
 
 /// A borrowed `CStr` view of the string (no copy); it cannot outlive `self`.
-pub fn CString.as_cstr(self: &Self): CStr {
+pub fn CString.as_cstr(): CStr {
     /// SAFETY(pun): `CString` maintains the single trailing NUL invariant checked on construction.
     unsafe {
-        return CStr.from_bytes_with_nul_unchecked(self.data.as_slice());
+        return CStr::from_bytes_with_nul_unchecked(self.data.as_slice());
     }
 }
 
@@ -239,7 +239,7 @@ pub struct WString {
 /// `alloc_failed` when the allocator fails. `text` is any `Text`.
 /// @fails interior_nul A NUL inside the source would terminate the string early.
 /// @fails alloc_failed The allocator could not provide the terminated buffer.
-pub fn WString.try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fails CStringError {
+pub fn WString::try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fails CStringError {
     return w_string_try_from_in_view(text.view(), move allocator);
 }
 
@@ -248,18 +248,18 @@ fn w_string_try_from_in_view(
     allocator: AllocRef
 ): WString fails CStringError {
     if let _at = nul_position(text.bytes()) {
-        return err(CStringError.interior_nul);
+        return err(CStringError::interior_nul);
     }
     return match utf16::to_wide_nul_in(text.bytes(), move allocator) {
         ok(units) => ok(WString { data: move units }),
-        err(_e) => err(CStringError.alloc_failed), // fallback: error translated to domain error type
+        err(_e) => err(CStringError::alloc_failed), // fallback: error translated to domain error type
     };
 }
 
 /// `text` as UTF-16 plus a NUL on the global heap, or where the first NUL in `text` sits; stops the
 /// program when the allocator fails. `text` is any `Text`.
 /// @fails Rejects an interior NUL before constructing the terminated string.
-pub fn WString.from<ref T: Text>(text: T): Self fails NulError {
+pub fn WString::from<ref T: Text>(text: T): Self fails NulError {
     return w_string_from_view(text.view());
 }
 
@@ -267,8 +267,8 @@ fn w_string_from_view(text: StringView): WString fails NulError {
     if let at = nul_position(text.bytes()) {
         return err(NulError { position: at });
     }
-    var made = WString { data: ArrayList<u16>.new() };
-    match WString.try_from_in(text, AllocRef.heap()) {
+    var made = WString { data: ArrayList<u16>::new() };
+    match WString::try_from_in(text, AllocRef::heap()) {
         ok(wide) => {
             made = move wide;
         },
@@ -279,44 +279,44 @@ fn w_string_from_view(text: StringView): WString fails NulError {
 
 /// The units for a Windows `const u16*` (`LPCWSTR`) parameter, NUL-terminated; valid while
 /// `self` lives unchanged.
-pub fn WString.ptr(self: &Self): const u16* {
+pub fn WString.ptr(): const u16* {
     return self.data.as_slice().as_ptr();
 }
 
 /// Length in UTF-16 units without the NUL.
-pub fn WString.len(self: &Self): usize {
+pub fn WString.len(): usize {
     return self.data.len() - 1;
 }
 
 /// The units without the NUL.
-pub fn WString.units(self: &Self): Slice<u16> {
+pub fn WString.units(): Slice<u16> {
     return self.data.as_slice()[0..self.data.len() - 1];
 }
 
 /// A borrowed `WStr` view of the string (no copy); it cannot outlive `self`.
-pub fn WString.as_wstr(self: &Self): WStr {
+pub fn WString.as_wstr(): WStr {
     /// SAFETY(pun): `WString` maintains the single trailing UTF-16 NUL invariant checked on construction.
     unsafe {
-        return WStr.from_units_with_nul_unchecked(self.data.as_slice());
+        return WStr::from_units_with_nul_unchecked(self.data.as_slice());
     }
 }
 
 /// The text copied into an owned `CString` (`CString.from`): where the first NUL sits when the
 /// text holds one; stops the program when the allocator fails.
 /// @fails Rejects an interior NUL before constructing the terminated string.
-pub fn StringView.to_cstring(self: Self): CString fails NulError {
-    return CString.from(self);
+pub move fn StringView.to_cstring(): CString fails NulError {
+    return CString::from(self);
 }
 
 /// The text as an owned UTF-16 `WString` (`WString.from`).
 /// @fails Rejects an interior NUL before constructing the terminated string.
-pub fn StringView.to_wstring(self: Self): WString fails NulError {
-    return WString.from(self);
+pub move fn StringView.to_wstring(): WString fails NulError {
+    return WString::from(self);
 }
 
 /// Owned heap-allocated callback context for passing `&T` across C FFI / foreign threads. Requires
 /// `T: Share` because `&T` may be borrowed concurrently on foreign threads.
-pub struct UserData<T: Share> impl CallbackContext {
+pub struct UserData<T: Share>: CallbackContext {
     ptr: u8*;
 }
 
@@ -324,7 +324,7 @@ pub struct UserData<T: Share> impl CallbackContext {
 UserData<T: Transfer> impl unsafe Transfer, unsafe Share;
 
 /// Boxes `value` on the global heap (`std::memory::alloc`).
-pub fn UserData.new(value: T): Self {
+pub fn UserData::new(value: T): Self {
     let size = memory_core::size_of<T>();
     var alloc_size = size;
     if (alloc_size == 0) {
@@ -344,7 +344,7 @@ pub fn UserData.new(value: T): Self {
 }
 
 /// Raw opaque pointer to pass as the `void*` context argument of a C callback.
-pub fn UserData.as_raw(self: &Self): void* {
+pub fn UserData.as_raw(): void* {
     /// SAFETY(pun): Casts owned `UserData<T>.ptr` (`u8*`) to opaque C callback pointer `void*`.
     unsafe {
         return memory_core::transmute<void*>(self.ptr);
@@ -355,7 +355,7 @@ pub fn UserData.as_raw(self: &Self): void* {
 ///
 /// SAFETY: `raw` must come from a live `UserData<T>.as_raw()` that outlives this borrow and is not
 /// mutated/dropped concurrently.
-pub unsafe fn UserData.borrow_raw(raw: void*): &T {
+pub unsafe fn UserData::borrow_raw(raw: void*): &T {
     /// SAFETY(raw-rw): Caller guarantees `raw` is a live `UserData<T>.as_raw()` outliving this `&T` borrow without concurrent mutation.
     unsafe {
         return &*memory_core::transmute<const T*>(raw);

@@ -17,9 +17,9 @@ const SPACE: u16 = 32;
 const TAB: u16 = 9;
 
 fn push_arg(units: &ArrayList<u16>, out: &mut ArrayList<OsString>) fails AllocError {
-    var bytes = ArrayList<u8>.new();
+    var bytes = ArrayList<u8>::new();
     try utf16::to_wtf8(units.as_slice(), &mut bytes);
-    try out.try_push(OsString.from_bytes(move bytes));
+    try out.try_push(OsString::from_bytes(move bytes));
     return ok();
 }
 
@@ -50,7 +50,7 @@ pub fn split(units: Slice<u16>, out: &mut ArrayList<OsString>) fails AllocError 
     if (n == 0) {
         return ok();
     }
-    var cur = ArrayList<u16>.new();
+    var cur = ArrayList<u16>::new();
     var at: usize = 0;
     if (units[0] == QUOTE) {
         at = 1;
@@ -136,7 +136,7 @@ pub fn join(
     args: Slice<OsString>,
     out: &mut ArrayList<u16>
 ): bool fails AllocError {
-    var prog_u16 = ArrayList<u16>.new();
+    var prog_u16 = ArrayList<u16>::new();
     try utf16::from_wtf8(program, &mut prog_u16);
     let pn = prog_u16.len();
     var quote_prog = pn == 0;
@@ -157,7 +157,7 @@ pub fn join(
         try out.try_push(QUOTE);
     }
 
-    var arg_u16 = ArrayList<u16>.new();
+    var arg_u16 = ArrayList<u16>::new();
     for (ai in 0..args.len()) {
         try out.try_push(SPACE);
         arg_u16.clear();

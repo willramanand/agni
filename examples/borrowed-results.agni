@@ -11,14 +11,14 @@ struct Inventory {
 
 enum LookupError { missing, }
 
-fn Inventory.selected(self: &Inventory, id: u32): &Item fails LookupError {
+fn Inventory.selected(id: u32): &Item fails LookupError {
     if (self.item.id == id) {
         return ok(&self.item);
     }
     return err(.missing);
 }
 
-fn Inventory.value(self: &Inventory, id: u32): i32 fails LookupError {
+fn Inventory.value(id: u32): i32 fails LookupError {
     let item = try self.selected(id);
     return ok(item.value);
 }

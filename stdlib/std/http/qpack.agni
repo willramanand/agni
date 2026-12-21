@@ -109,7 +109,7 @@ pub enum QpackErrorKind: u8 impl fmt::Describe, Copy {
 }
 
 /// Returns a short human-readable description of the QPACK error.
-pub fn QpackErrorKind.description(self: &Self): StringView {
+pub fn QpackErrorKind.description(): StringView {
     return match *self {
         .truncated => "truncated QPACK data",
         .decompression_failed => "QPACK decompression failed",
@@ -5116,7 +5116,7 @@ const HUFF_DFA: u32[4096] = [
 /// Encodes `src` bytes using the RFC 7541 Appendix B static Huffman table,
 /// padding the final partial octet with `1` bits per RFC 7541 §5.2.
 pub fn huffman_encode(src: Slice<u8>): ArrayList<u8> {
-    var out = ArrayList<u8>.with_capacity(src.len());
+    var out = ArrayList<u8>::with_capacity(src.len());
     var acc: u64 = 0;
     var nbits: u8 = 0;
     var i: usize = 0;
@@ -5153,7 +5153,7 @@ pub fn huffman_encode(src: Slice<u8>): ArrayList<u8> {
 /// @fails truncated,decompression_failed,dynamic_table_unsupported,invalid_utf8 The encoded data
 /// cannot be decoded as a valid QPACK string.
 pub fn huffman_decode(src: Slice<u8>, max_out: usize): ArrayList<u8> fails QpackErrorKind {
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     var est = src.len() + (src.len() >> 1);
     if (est > max_out) {
         est = max_out;
@@ -5305,18 +5305,18 @@ fn decode_str_literal(
     *pos += byte_len;
     if (is_huff) {
         let decoded = try huffman_decode(raw_slice, max_len);
-        return match String.from_utf8(move decoded) {
+        return match String::from_utf8(move decoded) {
             ok(s) => ok(s),
             err(_) => err(.invalid_utf8), // fallback: error translated to domain error type
         };
     }
-    var buf = ArrayList<u8>.with_capacity(raw_slice.len());
+    var buf = ArrayList<u8>::with_capacity(raw_slice.len());
     var i: usize = 0;
     while (i < raw_slice.len()) {
         buf.push(raw_slice[i]);
         i += 1;
     }
-    return match String.from_utf8(move buf) {
+    return match String::from_utf8(move buf) {
         ok(s) => ok(s),
         err(_) => err(.invalid_utf8), // fallback: error translated to domain error type
     };
@@ -5385,15 +5385,15 @@ pub fn decode_field_section(
     let delta_base = try decode_prefix_int(data, &mut pos, 7);
     delta_base;
 
-    var out = ArrayList<QpackHeader>.new();
+    var out = ArrayList<QpackHeader>::new();
     var total_bytes: usize = 0;
     while (pos < data.len()) {
         if (out.len() >= max_headers) {
             return err(.limit_exceeded);
         }
         let first = data[pos];
-        var nm = String.new();
-        var vl = String.new();
+        var nm = String::new();
+        var vl = String::new();
         if ((first & 0x80) != 0) {
             // Indexed Field Line: 1 T Index(6+)
             if ((first & 0x40) == 0) {
@@ -5401,8 +5401,8 @@ pub fn decode_field_section(
             }
             let idx = try decode_prefix_int(data, &mut pos, 6);
             if let entry = static_entry(idx) {
-                nm = String.from(entry.0);
-                vl = String.from(entry.1);
+                nm = String::from(entry.0);
+                vl = String::from(entry.1);
             } else {
                 return err(.decompression_failed);
             }
@@ -5413,7 +5413,7 @@ pub fn decode_field_section(
             }
             let idx = try decode_prefix_int(data, &mut pos, 4);
             if let entry = static_entry(idx) {
-                nm = String.from(entry.0);
+                nm = String::from(entry.0);
             } else {
                 return err(.decompression_failed);
             }

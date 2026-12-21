@@ -15,7 +15,7 @@ const HEX_LOWER: StringView = "0123456789abcdef";
 const HEX_UPPER: StringView = "0123456789ABCDEF";
 
 /// Error returned when encoding to a caller buffer or decoding hexadecimal text fails.
-pub enum HexError impl Eq, fmt::Describe, Copy {
+pub enum HexError: Eq, fmt::Describe, Copy {
     /// Hexadecimal input length is odd (must be a multiple of 2).
     odd_length,
     /// Input contains a byte outside `0-9`, `a-f`, `A-F`.
@@ -33,12 +33,12 @@ fn hex_err_id(e: HexError): u32 {
 }
 
 /// Equality check for `HexError`.
-pub fn HexError.Eq.eq(self: &Self, other: &Self): bool {
+pub fn HexError::Eq.eq(other: &Self): bool {
     return hex_err_id(*self) == hex_err_id(*other);
 }
 
 /// Human-readable description of a `HexError`.
-pub fn HexError.description(self: &Self): StringView {
+pub fn HexError.description(): StringView {
     return match *self {
         .odd_length => "odd hexadecimal input length",
         .invalid_byte => "invalid hexadecimal byte",
@@ -48,9 +48,9 @@ pub fn HexError.description(self: &Self): StringView {
 
 fn encode_with(src: Slice<u8>, alphabet: Slice<u8>): String {
     if (src.len() == 0) {
-        return String.new();
+        return String::new();
     }
-    var out = ArrayList<u8>.with_capacity(src.len() * 2);
+    var out = ArrayList<u8>::with_capacity(src.len() * 2);
     var i: usize = 0;
     while (i < src.len()) {
         let b = src[i];
@@ -58,13 +58,13 @@ fn encode_with(src: Slice<u8>, alphabet: Slice<u8>): String {
         out.push(alphabet[(b & 0x0F) as usize]);
         i += 1;
     }
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return s;
         },
         err(_) => {
             assert(false, "unreachable: hex ASCII is valid UTF-8");
-            return String.new();
+            return String::new();
         },
     }
 }
@@ -107,7 +107,7 @@ fn encode_to_with(
     alphabet: Slice<u8>
 ): usize fails HexError {
     if (dst.len() / 2 < src.len()) {
-        return err(HexError.buffer_too_small);
+        return err(HexError::buffer_too_small);
     }
     var i: usize = 0;
     while (i < src.len()) {
@@ -123,25 +123,25 @@ fn decode_view(src: StringView): ArrayList<u8> fails HexError {
     let bytes = src.bytes();
     let n = bytes.len();
     if (n % 2 != 0) {
-        return err(HexError.odd_length);
+        return err(HexError::odd_length);
     }
     if (n == 0) {
-        return ok(ArrayList<u8>.new());
+        return ok(ArrayList<u8>::new());
     }
-    var out = ArrayList<u8>.with_capacity(n / 2);
+    var out = ArrayList<u8>::with_capacity(n / 2);
     var i: usize = 0;
     while (i < n) {
         var hi: u8 = 0;
         if let v = bytes[i].hex_value() {
             hi = v;
         } else {
-            return err(HexError.invalid_byte);
+            return err(HexError::invalid_byte);
         }
         var lo: u8 = 0;
         if let v = bytes[i + 1].hex_value() {
             lo = v;
         } else {
-            return err(HexError.invalid_byte);
+            return err(HexError::invalid_byte);
         }
         out.push((hi << 4) | lo);
         i += 2;
@@ -153,16 +153,16 @@ fn decode_view_to(src: StringView, dst: SliceMut<u8>): usize fails HexError {
     let bytes = src.bytes();
     let n = bytes.len();
     if (n % 2 != 0) {
-        return err(HexError.odd_length);
+        return err(HexError::odd_length);
     }
     let out_len = n / 2;
     if (dst.len() < out_len) {
-        return err(HexError.buffer_too_small);
+        return err(HexError::buffer_too_small);
     }
     var i: usize = 0;
     while (i < n) {
         if (bytes[i].hex_value() == null || bytes[i + 1].hex_value() == null) {
-            return err(HexError.invalid_byte);
+            return err(HexError::invalid_byte);
         }
         i += 2;
     }

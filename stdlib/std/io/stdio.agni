@@ -27,19 +27,19 @@ import std::io::stream::write_all;
 import std::io::buffered::after_last_newline;
 
 /// Standard input.
-pub struct Stdin impl Read {
+pub struct Stdin: Read {
     handle: usize;
 }
 
 /// Standard output.
-pub struct Stdout impl Write, Flush {
+pub struct Stdout: Write, Flush {
     handle: usize;
     console: bool;
     text: Utf8ToUtf16;
 }
 
 /// Standard error.
-pub struct Stderr impl Write {
+pub struct Stderr: Write {
     handle: usize;
     console: bool;
     text: Utf8ToUtf16;
@@ -56,7 +56,7 @@ pub fn stdout(): Stdout {
     return Stdout {
         handle: handle,
         console: console_of(handle),
-        text: Utf8ToUtf16.new()
+        text: Utf8ToUtf16::new()
     };
 }
 
@@ -66,13 +66,13 @@ pub fn stderr(): Stderr {
     return Stderr {
         handle: handle,
         console: console_of(handle),
-        text: Utf8ToUtf16.new()
+        text: Utf8ToUtf16::new()
     };
 }
 
 /// Reads from standard input; a pipe whose writer closed reads as end of input.
 /// @fails Propagates input errors from the underlying stream or operating system.
-pub fn Stdin.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError {
+pub mut fn Stdin::Read.read(buf: SliceMut<u8>): usize fails IoError {
     match sys::read_handle(self.handle, buf) {
         ok(n) => {
             return ok(n);
@@ -85,7 +85,7 @@ pub fn Stdin.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError 
 
 /// One OS write to standard output (may be short), after what `print` buffered.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn Stdout.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Stdout::Write.write(bytes: Slice<u8>): usize fails IoError {
     /// SAFETY(ffi): Flushes runtime stdout buffer before raw OS write.
     unsafe {
         rt::agni_rt_flush_stdout();
@@ -98,7 +98,7 @@ pub fn Stdout.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoErro
 
 /// Holds standard output for this thread until the lock drops: no other thread's `print` lands
 /// between its writes. `print` / `println` on this thread go through meanwhile.
-pub fn Stdout.lock(self: &Self): StdoutLock {
+pub fn Stdout.lock(): StdoutLock {
     let held = out_enter();
     if (held == 1) {
         OUT.owner.store_explicit(sys::current_thread_id(), .relaxed);
@@ -113,26 +113,26 @@ pub fn Stdout.lock(self: &Self): StdoutLock {
 
 /// Standard output held by one thread (`stdout().lock()`); writes go through the `print`
 /// buffer. Not `Transfer`: it stays on the thread that locked it.
-pub struct StdoutLock impl Write, Flush {
+pub struct StdoutLock: Write, Flush {
     out: const OutLock*;
 }
 
 /// Buffers all of `bytes` (writing the buffer out as `print` does) and returns its length.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn StdoutLock.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn StdoutLock::Write.write(bytes: Slice<u8>): usize fails IoError {
     try out_append(bytes);
     return ok(bytes.len());
 }
 
 /// Writes out what is buffered.
 /// @fails Propagates the underlying output error. Earlier writes may already be visible.
-pub fn StdoutLock.flush(self: &mut Self) fails IoError {
+pub mut fn StdoutLock.flush() fails IoError {
     return out_flush(false);
 }
 
 /// Writes all of `text` (any `Text`) through the held stdout lock.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn StdoutLock.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError {
+pub mut fn StdoutLock.write_str<ref T: Text>(text: T) fails IoError {
     return write_all(self, text.view().bytes());
 }
 
@@ -148,7 +148,7 @@ drop fn StdoutLock(self: &mut StdoutLock) {
 
 /// One OS write to standard error (may be short), after buffered stdout went out.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn Stderr.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Stderr::Write.write(bytes: Slice<u8>): usize fails IoError {
     /// SAFETY(ffi): Flushes runtime stdout buffer before stderr OS write.
     unsafe {
         rt::agni_rt_flush_stdout();
@@ -189,7 +189,7 @@ fn write_console(
         match sys::write_console(handle, units[done..converted.written]) {
             ok(n) => {
                 if (n == 0) {
-                    return err(IoError { kind: ErrorKind.write_zero, code: 0 });
+                    return err(IoError { kind: ErrorKind::write_zero, code: 0 });
                 }
                 done += n;
             },
@@ -230,7 +230,7 @@ fn write_os(handle: usize, bytes: Slice<u8>): usize fails IoError {
 /// @fails Propagates output errors after any prefix already accepted by the writer.
 @runtime::print("stdout")
 pub fn print(text: StringView) fails IoError {
-    var p = Printer.to(0);
+    var p = Printer::to(0);
     p.append(text.bytes());
     return p.finish();
 }
@@ -239,7 +239,7 @@ pub fn print(text: StringView) fails IoError {
 /// @fails Propagates output errors after any prefix already accepted by the writer.
 @runtime::print("stdout_line")
 pub fn println(text: StringView) fails IoError {
-    var p = Printer.to(1);
+    var p = Printer::to(1);
     p.append(text.bytes());
     return p.finish();
 }
@@ -248,7 +248,7 @@ pub fn println(text: StringView) fails IoError {
 /// @fails Propagates output errors after any prefix already accepted by the writer.
 @runtime::print("stderr")
 pub fn eprint(text: StringView) fails IoError {
-    var p = Printer.to(2);
+    var p = Printer::to(2);
     p.append(text.bytes());
     return p.finish();
 }
@@ -257,7 +257,7 @@ pub fn eprint(text: StringView) fails IoError {
 /// @fails Propagates output errors after any prefix already accepted by the writer.
 @runtime::print("stderr_line")
 pub fn eprintln(text: StringView) fails IoError {
-    var p = Printer.to(3);
+    var p = Printer::to(3);
     p.append(text.bytes());
     return p.finish();
 }
@@ -265,7 +265,7 @@ pub fn eprintln(text: StringView) fails IoError {
 /// The `$".."` handler behind `print` and friends: the statement `try io::println($"a{x}")` formats
 /// into a `Printer` local, the one `fmt::Handler` type of this module. Not meant to be named
 /// directly.
-pub struct Printer impl fmt::Handler {
+pub struct Printer: fmt::Handler {
     handle: usize;
     console: bool;
     text: Utf8ToUtf16;
@@ -279,7 +279,7 @@ pub struct Printer impl fmt::Handler {
 }
 
 /// A printer for `kind`: 0 `print`, 1 `println`, 2 `eprint`, 3 `eprintln`.
-pub fn Printer.to(kind: u8): Printer {
+pub fn Printer::to(kind: u8): Printer {
     var handle: usize = 0;
     var console = false;
     if (kind >= 2) {
@@ -289,18 +289,18 @@ pub fn Printer.to(kind: u8): Printer {
     return Printer {
         handle: handle,
         console: console,
-        text: Utf8ToUtf16.new(),
+        text: Utf8ToUtf16::new(),
         newline: kind == 1 || kind == 3,
         global: kind < 2,
         failed: false,
-        error: IoError { kind: ErrorKind.other, code: 0 },
+        error: IoError { kind: ErrorKind::other, code: 0 },
         used: 0,
         bytes: [0; 1024],
     };
 }
 
 // Writes the buffered bytes out; after a failure nothing more is written.
-fn Printer.flush(self: &mut Self) {
+mut fn Printer.flush() {
     if (self.global) {
         if (!self.failed) {
             match out_write(self.bytes[0..self.used]) {
@@ -335,7 +335,7 @@ fn Printer.flush(self: &mut Self) {
             ok(n) => {
                 if (n == 0) {
                     self.failed = true;
-                    self.error = IoError { kind: ErrorKind.write_zero, code: 0 };
+                    self.error = IoError { kind: ErrorKind::write_zero, code: 0 };
                 }
                 done += n;
             },
@@ -361,7 +361,7 @@ fn write_stream(
     return write_os(handle, bytes);
 }
 
-fn Printer.append(self: &mut Self, b: Slice<u8>) {
+mut fn Printer.append(b: Slice<u8>) {
     var at: usize = 0;
     while (at < b.len()) {
         if (self.used == 1024) {
@@ -378,7 +378,7 @@ fn Printer.append(self: &mut Self, b: Slice<u8>) {
     }
 }
 
-fn Printer.put(self: &mut Self, b: u8) {
+mut fn Printer.put(b: u8) {
     if (self.used == 1024) {
         self.flush();
     }
@@ -386,7 +386,7 @@ fn Printer.put(self: &mut Self, b: u8) {
     self.used += 1;
 }
 
-fn Printer.pad(self: &mut Self, count: u64) {
+mut fn Printer.pad(count: u64) {
     var left = count;
     while (left > 0) {
         self.put(0x20);
@@ -394,7 +394,7 @@ fn Printer.pad(self: &mut Self, count: u64) {
     }
 }
 
-fn Printer.finish(self: &mut Self) fails IoError {
+mut fn Printer.finish() fails IoError {
     if (self.newline) {
         self.put(0x0A);
     }
@@ -406,24 +406,24 @@ fn Printer.finish(self: &mut Self) fails IoError {
 }
 
 /// Starts the one write (handler protocol).
-pub fn Printer.fmt_begin(self: &mut Self): bool {
+pub mut fn Printer.fmt_begin(): bool {
     return true;
 }
 
 /// Ends the write: the newline for `println` / `eprintln`, then everything left goes out.
 /// @fails Propagates the underlying output error. Earlier writes may already be visible.
-pub fn Printer.fmt_finish(self: &mut Self, _steps: Slice<bool>) fails IoError {
+pub mut fn Printer.fmt_finish(_steps: Slice<bool>) fails IoError {
     return self.finish();
 }
 
 /// A literal segment.
-pub fn Printer.fmt_literal(self: &mut Self, text: StringView): bool {
+pub mut fn Printer.fmt_literal(text: StringView): bool {
     self.append(text.bytes());
     return true;
 }
 
 /// A text hole.
-pub fn Printer.fmt_text(self: &mut Self, text: StringView, align: i64): bool {
+pub mut fn Printer.fmt_text(text: StringView, align: i64): bool {
     var width: u64 = 0;
     if (align != 0) {
         if let n = utf8::scalar_count(text.bytes()) {
@@ -437,7 +437,7 @@ pub fn Printer.fmt_text(self: &mut Self, text: StringView, align: i64): bool {
 }
 
 /// A `bool` hole.
-pub fn Printer.fmt_bool(self: &mut Self, value: bool, align: i64): bool {
+pub mut fn Printer.fmt_bool(value: bool, align: i64): bool {
     if (value) {
         return self.fmt_text("true", align);
     }
@@ -445,7 +445,7 @@ pub fn Printer.fmt_bool(self: &mut Self, value: bool, align: i64): bool {
 }
 
 /// A `char` hole.
-pub fn Printer.fmt_char(self: &mut Self, value: char, align: i64): bool {
+pub mut fn Printer.fmt_char(value: char, align: i64): bool {
     var encoded: u8[4] = [0; 4];
     let n = utf8::encode(value, &mut encoded);
     self.pad(lead(align, 1));
@@ -455,8 +455,8 @@ pub fn Printer.fmt_char(self: &mut Self, value: char, align: i64): bool {
 }
 
 /// An unsigned integer hole (`spec` as in `std::fmt::Buffer.fmt_unsigned`).
-pub fn Printer.fmt_unsigned(
-    self: &mut Self,
+pub mut fn Printer.fmt_unsigned(
+    
     value: u64,
     align: i64,
     spec: u8,
@@ -473,8 +473,8 @@ pub fn Printer.fmt_unsigned(
 }
 
 /// A signed integer hole.
-pub fn Printer.fmt_signed(
-    self: &mut Self,
+pub mut fn Printer.fmt_signed(
+    
     value: i64,
     bits: u64,
     align: i64,
@@ -496,8 +496,8 @@ pub fn Printer.fmt_signed(
 }
 
 /// A float hole (`spec` as in `std::fmt::Buffer.fmt_float`).
-pub fn Printer.fmt_float(
-    self: &mut Self,
+pub mut fn Printer.fmt_float(
+    
     value: f64,
     bits: u64,
     align: i64,
@@ -525,8 +525,8 @@ pub fn Printer.fmt_float(
     return true;
 }
 
-fn Printer.number(
-    self: &mut Self,
+mut fn Printer.number(
+    
     magnitude: u64,
     sign: u8,
     radix: u64,
@@ -617,10 +617,10 @@ OutLock impl unsafe Share;
 OutLock impl not Transfer;
 
 static OUT: OutLock = OutLock {
-    state: Atomic.new(0),
-    owner: Atomic.new(0),
-    depth: Atomic.new(0),
-    data: InteriorMut.new(OutBuffer { used: 0, handle: 0, mode: 0, bytes: [0; 8192] }),
+    state: Atomic::new(0),
+    owner: Atomic::new(0),
+    depth: Atomic::new(0),
+    data: InteriorMut::new(OutBuffer { used: 0, handle: 0, mode: 0, bytes: [0; 8192] }),
 };
 
 // Registers the exit / panic flush (runtime/stdout.c takes a `void (*)(void)`).
@@ -820,14 +820,14 @@ fn flush_to(out: &mut OutBuffer, whole: bool) fails IoError {
     if (console && !whole) {
         keep = utf8_tail(held[0..used]);
     }
-    var text = Utf8ToUtf16.new();
+    var text = Utf8ToUtf16::new();
     var done: usize = 0;
     while (done < used - keep) {
         match write_stream(out.handle, console, &mut text, held[done..used - keep]) {
             ok(n) => {
                 if (n == 0) {
                     out.used = 0;
-                    return err(IoError { kind: ErrorKind.write_zero, code: 0 });
+                    return err(IoError { kind: ErrorKind::write_zero, code: 0 });
                 }
                 done += n;
             },
@@ -875,7 +875,7 @@ fn utf8_tail(bytes: Slice<u8>): usize {
 /// on a console before a long computation; exit, `eprint*`, `read_line` and `process::exit` flush
 /// on their own.
 /// @fails Propagates the underlying output error. Earlier writes may already be visible.
-pub fn Stdout.flush(self: &mut Self) fails IoError {
+pub mut fn Stdout.flush() fails IoError {
     let held = out_enter();
     let result = out_flush(true);
     out_leave(held);
@@ -902,13 +902,13 @@ fn trail(align: i64, width: u64): u64 {
 
 /// Writes all of `text` (any `Text`,: `out.write_str("..")` without `.bytes()`); see `write_all`.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn Stdout.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError {
+pub mut fn Stdout.write_str<ref T: Text>(text: T) fails IoError {
     return write_all(self, text.view().bytes());
 }
 
 /// Writes all of `text` (any `Text`); see `write_all`.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn Stderr.write_str<ref T: Text>(self: &mut Self, text: T) fails IoError {
+pub mut fn Stderr.write_str<ref T: Text>(text: T) fails IoError {
     return write_all(self, text.view().bytes());
 }
 
@@ -921,13 +921,13 @@ fn has_newline(bytes: Slice<u8>): bool {
 /// that are not UTF-8 arrive as U+FFFD. Reads one byte per OS call, so nothing past the line is
 /// taken from the stream (other readers see the rest).
 /// @fails Reports a read failure or input that is not valid UTF-8.
-pub fn Stdin.read_line(self: &mut Self, out: &mut String): usize fails IoError {
+pub mut fn Stdin.read_line(out: &mut String): usize fails IoError {
     // A prompt printed without a newline shows before the program waits (R6a.4f).
     /// SAFETY(ffi): Flushes buffered stdout prompt before blocking on `Stdin.read`.
     unsafe {
         rt::agni_rt_flush_stdout();
     }
-    var line = ArrayList<u8>.new();
+    var line = ArrayList<u8>::new();
     var one: u8[1] = [0; 1];
     while (true) {
         let n = try self.read(&mut one);
@@ -937,7 +937,7 @@ pub fn Stdin.read_line(self: &mut Self, out: &mut String): usize fails IoError {
         match line.try_push(one[0]) {
             ok() => {},
             err(_e) => { // fallback: error translated to domain error type
-                return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
+                return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
             },
         }
         if (one[0] == 0x0A) {
@@ -948,7 +948,7 @@ pub fn Stdin.read_line(self: &mut Self, out: &mut String): usize fails IoError {
     match out.try_push_utf8_lossy(line.as_slice()) {
         ok() => {},
         err(_e) => { // fallback: error translated to domain error type
-            return err(IoError { kind: ErrorKind.out_of_memory, code: 0 });
+            return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
         },
     }
     return ok(out.len() - before);

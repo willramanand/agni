@@ -13,57 +13,57 @@ import std::ops;
 
 /// A set of `E` variants.
 @runtime::lang_item("Flags")
-pub struct Flags<E> impl ops::BitOr, ops::BitAnd, ops::BitXor, ops::Eq, ops::Order, Hash, Copy, Plain {
+pub struct Flags<E>: ops::BitOr, ops::BitAnd, ops::BitXor, ops::Eq, ops::Order, Hash, Copy, Plain {
     /// Bit `i` set = variant `i` of `E` (declaration order) is in the set.
     pub bits: u32;
 }
 
-type Flags.ops::BitOr.Output = Flags<E>;
-type Flags.ops::BitAnd.Output = Flags<E>;
-type Flags.ops::BitXor.Output = Flags<E>;
+type Flags::ops::BitOr::Output = Flags<E>;
+type Flags::ops::BitAnd::Output = Flags<E>;
+type Flags::ops::BitXor::Output = Flags<E>;
 
 /// The empty set.
-pub fn Flags.empty(): Self {
+pub fn Flags::empty(): Self {
     return Self { bits: 0 };
 }
 
 /// The set with exactly the bits of `bits` (C interop; unknown bits are kept).
-pub fn Flags.from_bits(bits: u32): Self {
+pub fn Flags::from_bits(bits: u32): Self {
     return Self { bits: bits };
 }
 
 /// The raw bits (C interop).
-pub fn Flags.raw(self: &Self): u32 {
+pub fn Flags.raw(): u32 {
     return self.bits;
 }
 
 /// True when no variant is in the set.
-pub fn Flags.is_empty(self: &Self): bool {
+pub fn Flags.is_empty(): bool {
     return self.bits == 0;
 }
 
 /// True when every variant of `other` is in the set (`flags.contains(.vertex)`).
-pub fn Flags.contains(self: &Self, other: Self): bool {
+pub fn Flags.contains(other: Self): bool {
     return (self.bits & other.bits) == other.bits;
 }
 
 /// True when the set shares at least one variant with `other`.
-pub fn Flags.intersects(self: &Self, other: Self): bool {
+pub fn Flags.intersects(other: Self): bool {
     return (self.bits & other.bits) != 0;
 }
 
 /// Adds the variants of `other`.
-pub fn Flags.insert(self: &mut Self, other: Self) {
+pub mut fn Flags.insert(other: Self) {
     self.bits = self.bits | other.bits;
 }
 
 /// Removes the variants of `other`.
-pub fn Flags.remove(self: &mut Self, other: Self) {
+pub mut fn Flags.remove(other: Self) {
     self.bits = self.bits & ~other.bits;
 }
 
 /// Adds the variants of `other` when `on`, else removes them.
-pub fn Flags.set(self: &mut Self, other: Self, on: bool) {
+pub mut fn Flags.set(other: Self, on: bool) {
     if (on) {
         self.insert(other);
     } else {
@@ -72,21 +72,21 @@ pub fn Flags.set(self: &mut Self, other: Self, on: bool) {
 }
 
 /// `a | b`: the union.
-pub fn Flags.bitor(self: Self, rhs: Self): Self {
+pub move fn Flags.bitor(rhs: Self): Self {
     return Self { bits: self.bits | rhs.bits };
 }
 
 /// `a & b`: the intersection.
-pub fn Flags.bitand(self: Self, rhs: Self): Self {
+pub move fn Flags.bitand(rhs: Self): Self {
     return Self { bits: self.bits & rhs.bits };
 }
 
 /// `a ^ b`: the symmetric difference.
-pub fn Flags.bitxor(self: Self, rhs: Self): Self {
+pub move fn Flags.bitxor(rhs: Self): Self {
     return Self { bits: self.bits ^ rhs.bits };
 }
 
 /// `a == b`: the same bits.
-pub fn Flags.eq(self: &Self, other: &Self): bool {
+pub fn Flags.eq(other: &Self): bool {
     return self.bits == other.bits;
 }

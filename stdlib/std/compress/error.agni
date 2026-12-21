@@ -8,7 +8,7 @@ import std::io::error as io_error;
 import std::string::StringView;
 
 /// CompressError returned by `std::compress` codecs when decoding or encoding fails.
-pub enum CompressError impl fmt::Describe, Copy {
+pub enum CompressError: fmt::Describe, Copy {
     corrupt,
     output_too_small,
     limit_exceeded,
@@ -18,7 +18,7 @@ pub enum CompressError impl fmt::Describe, Copy {
 }
 
 /// Human-readable description of a compression error.
-pub fn CompressError.description(self: &Self): StringView {
+pub fn CompressError.description(): StringView {
     return match self {
         .corrupt => "corrupt compressed data",
         .output_too_small => "output buffer too small",
@@ -30,7 +30,7 @@ pub fn CompressError.description(self: &Self): StringView {
 }
 
 /// Resource bounds checked before allocation and during streaming decompression.
-pub struct Limits impl Copy {
+pub struct Limits: Copy {
     /// Maximum total decompressed output in bytes.
     pub max_output: u64;
     /// Maximum base-2 log of the decompression window size.
@@ -38,6 +38,6 @@ pub struct Limits impl Copy {
 }
 
 /// Default safety limits (`max_output` = 1 GiB, `window_log_max` = 27).
-pub fn Limits.new(): Self {
+pub fn Limits::new(): Self {
     return Limits { max_output: 1024 * 1024 * 1024, window_log_max: 27, };
 }

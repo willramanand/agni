@@ -180,7 +180,7 @@ fn new_void_packet(bytes: u8*): VoidPacket* {
     /// SAFETY(alloc): `bytes` is a fresh `VoidPacket` allocation initialized with `refs = 2`.
     unsafe {
         let packet = memory_core::transmute<VoidPacketPtr>(bytes);
-        packet.write(VoidPacket { refs: Atomic<u32>.new(2) });
+        packet.write(VoidPacket { refs: Atomic<u32>::new(2) });
         return packet;
     }
 }
@@ -221,7 +221,7 @@ fn release<linear R: Owned>(packet: Packet<R>*) {
         }
         // The last reference owns the initialized optional. Move it out so
         // the packet is freed before the unclaimed result's destructor runs.
-        var left = memory_core::Uninit<R?>.new();
+        var left = memory_core::Uninit<R?>::new();
         left.write((&raw mut (*packet).result).read());
         memory_core::free(
             memory_core::transmute<BytePtr>(packet),
@@ -245,7 +245,7 @@ fn run_job(parameter: void*) {
         );
         if let name = job.name {
             let text = name.cast_const();
-            sys::thread_set_name(Slice.from_raw_parts(text, job.name_len));
+            sys::thread_set_name(Slice::from_raw_parts(text, job.name_len));
             memory_core::free(name, job.name_len, 1);
         } else {
             // An unnamed thread reads back as unnamed (`current_name() == null`, `<unnamed>`
@@ -295,7 +295,7 @@ fn new_packet<linear R: Owned>(bytes: u8*): Packet<R>* {
     /// SAFETY(alloc): `bytes` is a fresh `Packet<R>` heap allocation initialized with `refs = 2`.
     unsafe {
         let packet = memory_core::transmute<PacketPtr<R>>(bytes);
-        packet.write(Packet<R> { refs: Atomic<u32>.new(2), result: null });
+        packet.write(Packet<R> { refs: Atomic<u32>::new(2), result: null });
         return packet;
     }
 }
@@ -424,10 +424,10 @@ pub fn spawn_void<F: FnOnce(): void + Transfer>(f: F): VoidJoinHandle {
 }
 
 /// Waits for a void-returning thread to end without detaching.
-pub fn VoidJoinHandle.join(self: Self) {
+pub move fn VoidJoinHandle.join() {
     sys::thread_join(self.os);
     let packet = self.packet;
-    var spent = memory_core::Uninit<VoidJoinHandle>.new();
+    var spent = memory_core::Uninit<VoidJoinHandle>::new();
     /// SAFETY(alloc): Thread has joined; moves `self` into `Uninit` to skip `drop` detach and releases handle packet ref once.
     unsafe {
         spent.write(move self);
@@ -442,12 +442,12 @@ drop fn VoidJoinHandle(self: &mut VoidJoinHandle) {
 }
 
 /// Waits for the thread to end and returns what its closure returned.
-pub fn JoinHandle.join(self: Self): R {
+pub move fn JoinHandle.join(): R {
     sys::thread_join(self.os);
     let packet = self.packet;
     // The handle ends here without its drop (no detach, no second release). A linear R makes
     // the handle linear (D869), which `memory::forget` refuses; a never-dropped slot ends it.
-    var spent = memory_core::Uninit<JoinHandle<R>>.new();
+    var spent = memory_core::Uninit<JoinHandle<R>>::new();
     var taken: R? = null;
     /// SAFETY(raw-rw): Thread has joined so `packet.result` is complete; moves `self` to `Uninit` and takes result once.
     unsafe {
@@ -470,17 +470,17 @@ drop fn JoinHandle(self: &mut Self) {
 }
 
 /// A thread's identity: unique among live threads (the OS may reuse it after one ends).
-pub struct ThreadId impl Eq, Copy {
+pub struct ThreadId: Eq, Copy {
     value: u64;
 }
 
 /// `a == b`: the same thread.
-pub fn ThreadId.eq(self: &Self, other: &ThreadId): bool {
+pub fn ThreadId.eq(other: &ThreadId): bool {
     return self.value == other.value;
 }
 
 /// The OS's number for the thread (Windows thread id, POSIX `pthread_self`).
-pub fn ThreadId.as_u64(self: &Self): u64 {
+pub fn ThreadId.as_u64(): u64 {
     return self.value;
 }
 
@@ -493,11 +493,11 @@ pub fn current_id(): ThreadId {
 /// Linux, 4096 on Windows), or null when it has none. The program's main thread is `main`
 /// (in a library build, with no Agni entry: the thread that started the first thread).
 pub fn current_name(): String? {
-    var bytes = ArrayList<u8>.new();
+    var bytes = ArrayList<u8>::new();
     if (!name_into(&mut bytes)) {
         return null;
     }
-    return String.from_utf8_lossy(bytes.as_slice());
+    return String::from_utf8_lossy(bytes.as_slice());
 }
 
 /// Gives the processor to another ready thread.
@@ -521,13 +521,13 @@ pub struct Builder {
 }
 
 /// No name, the default 2 MiB stack.
-pub fn Builder.new(): Builder {
-    return Builder { label: ArrayList<u8>.new(), stack: STACK_SIZE };
+pub fn Builder::new(): Builder {
+    return Builder { label: ArrayList<u8>::new(), stack: STACK_SIZE };
 }
 
 /// Names the thread (debuggers and `current_name` show it). A name with a NUL fails `start`
 /// with `invalid_input`.
-pub fn Builder.name<ref T: Text>(self: Self, name: T): Builder {
+pub move fn Builder.name<ref T: Text>(name: T): Builder {
     var settings = move self;
     settings.label.clear();
     let bytes = name.view().bytes();
@@ -541,19 +541,19 @@ pub fn Builder.name<ref T: Text>(self: Self, name: T): Builder {
 
 /// The thread's stack, in bytes: at least 64 KiB (0 included), rounded up to a 16 KiB
 /// multiple on every OS (the OS may round further).
-pub fn Builder.stack_size(self: Self, bytes: usize): Builder {
+pub move fn Builder.stack_size(bytes: usize): Builder {
     var settings = move self;
     settings.stack = bytes;
     return settings;
 }
 
-fn Builder.validate_label(self: &Builder): Slice<u8> fails io_error::IoError {
+fn Builder.validate_label(): Slice<u8> fails io_error::IoError {
     let label = self.label.as_slice();
     var i: usize = 0;
     while (i < label.len()) {
         if (label[i] == 0) {
             return err(
-                io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 }
+                io_error::IoError { kind: io_error::ErrorKind::invalid_input, code: 0 }
             );
         }
         i += 1;
@@ -563,25 +563,25 @@ fn Builder.validate_label(self: &Builder): Slice<u8> fails io_error::IoError {
 
 /// Runs `f` on a new thread with these settings; the OS error when it cannot start one.
 /// @fails Reports an OS refusal to start the thread.
-pub fn Builder.start<
+pub move fn Builder.start<
     linear R: Owned + Transfer,
     F: FnOnce(): R + Transfer
->(self: Self, f: F): JoinHandle<R> fails io_error::IoError {
+>(f: F): JoinHandle<R> fails io_error::IoError {
     let label = try self.validate_label();
     match launch<R, F>(move f, label, self.stack) {
         ok(handle) => {
             return ok(handle);
         },
         err(code) => {
-            return err(io_error::IoError.from_os(code));
+            return err(io_error::IoError::from_os(code));
         },
     }
 }
 
 /// Runs a void-returning `f` on a new thread with these settings; the OS error when it cannot start one.
 /// @fails Reports an OS refusal to start the thread.
-pub fn Builder.start_void<F: FnOnce(): void + Transfer>(
-    self: Self,
+pub move fn Builder.start_void<F: FnOnce(): void + Transfer>(
+    
     f: F
 ): VoidJoinHandle fails io_error::IoError {
     let label = try self.validate_label();
@@ -590,7 +590,7 @@ pub fn Builder.start_void<F: FnOnce(): void + Transfer>(
             return ok(handle);
         },
         err(code) => {
-            return err(io_error::IoError.from_os(code));
+            return err(io_error::IoError::from_os(code));
         },
     }
 }
@@ -623,7 +623,7 @@ type ScopePtr = const Scope*;
 /// cannot leave `f`.
 @runtime::lang_item("scope_entry")
 pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R {
-    let s = Scope { running: Atomic<u32>.new(0) };
+    let s = Scope { running: Atomic<u32>::new(0) };
     let result = f(&s);
     s.wait_all();
     return result;
@@ -631,7 +631,7 @@ pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R {
 
 /// Blocks until no thread of the scope is running: a futex wait on the count (replaces the yield /
 /// sleep loop); the child that drops it to 0 wakes this thread.
-fn Scope.wait_all(self: &Self) {
+fn Scope.wait_all() {
     let word = self.running.as_ptr().cast_const();
     while (true) {
         let left = self.running.load();
@@ -651,7 +651,7 @@ fn Scope.wait_all(self: &Self) {
 pub fn Scope.start<
     linear R: Owned + Transfer,
     ref F: FnOnce(): R + Transfer
->(self: &Self, f: F): JoinHandle<R> {
+>(f: F): JoinHandle<R> {
     let bytes = block_of(
         memory_core::size_of<Packet<R>>(),
         memory_core::align_of<Packet<R>>()
@@ -725,16 +725,16 @@ MainThread<T> impl unsafe Share;
 MainThread<T> impl not Transfer;
 
 /// A main-thread cell holding `value` (const: fits a `static`).
-pub const fn MainThread.new(value: T): Self {
+pub const fn MainThread::new(value: T): Self {
     return MainThread<T> {
-        busy: Atomic<u32>.new(0),
-        value: InteriorMut<T>.new(move value)
+        busy: Atomic<u32>::new(0),
+        value: InteriorMut<T>::new(move value)
     };
 }
 
 /// Runs `f` with `&mut T`. Panics off the main thread (before anything else) and when called again
 /// from inside `f` on the same value (one exclusive flag).
-pub fn MainThread.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
+pub fn MainThread.with<R, F: FnOnce(&mut T): R>(f: F): R {
     assert(on_main_thread(), "MainThread.with called off the main thread");
     assert(
         self.busy.load_explicit(.relaxed) == 0,

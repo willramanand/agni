@@ -6,7 +6,7 @@ import std::fmt;
 import std::string::StringView;
 
 /// What went wrong, portable across targets. `IoError.code` keeps the OS's own number.
-pub enum ErrorKind impl Copy {
+pub enum ErrorKind: Copy {
     other,
     not_found,
     permission_denied,
@@ -62,7 +62,7 @@ pub enum ErrorKind impl Copy {
 
 /// An I/O failure: a portable `kind` plus the OS error `code` (errno / Win32 error; 0 when
 /// std itself found the problem).
-pub struct IoError impl fmt::Describe, Copy {
+pub struct IoError: fmt::Describe, Copy {
     /// The portable kind.
     pub kind: ErrorKind;
     /// The OS error number (errno on POSIX, `GetLastError` on Windows), 0 if none.
@@ -71,7 +71,7 @@ pub struct IoError impl fmt::Describe, Copy {
 
 /// The kind as readable text ("not found", "permission denied", ..): what `$"{e}"` prints and what
 /// `main(): .. fails io::IoError` shows after `error: `.
-pub fn IoError.description(self: &Self): StringView {
+pub fn IoError.description(): StringView {
     return match self.kind {
         .other => "other error",
         .not_found => "not found",
@@ -112,7 +112,7 @@ pub(pkg) fn os_error(code: i32): IoError {
 /// The error for OS error number `code` (errno on POSIX, a Win32 error on Windows); its kind
 /// comes from the same per-OS map the streams use.
 @runtime::hook("ignore_sigpipe")
-pub fn IoError.from_os(code: i32): IoError {
+pub fn IoError::from_os(code: i32): IoError {
     return os_error(code);
 }
 
@@ -120,118 +120,118 @@ pub fn IoError.from_os(code: i32): IoError {
 @target::os("windows")
 fn kind_of(code: i32): ErrorKind {
     if (code == 2 || code == 3) {
-        return ErrorKind.not_found; // ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND
+        return ErrorKind::not_found; // ERROR_FILE_NOT_FOUND / ERROR_PATH_NOT_FOUND
     }
     if (code == 5) {
-        return ErrorKind.permission_denied; // ERROR_ACCESS_DENIED
+        return ErrorKind::permission_denied; // ERROR_ACCESS_DENIED
     }
     if (code == 109 || code == 232) {
-        return ErrorKind.broken_pipe; // ERROR_BROKEN_PIPE / ERROR_NO_DATA
+        return ErrorKind::broken_pipe; // ERROR_BROKEN_PIPE / ERROR_NO_DATA
     }
     if (code == 87) {
-        return ErrorKind.invalid_input; // ERROR_INVALID_PARAMETER
+        return ErrorKind::invalid_input; // ERROR_INVALID_PARAMETER
     }
     if (code == 8 || code == 14) {
-        return ErrorKind.out_of_memory; // ERROR_NOT_ENOUGH_MEMORY / ERROR_OUTOFMEMORY
+        return ErrorKind::out_of_memory; // ERROR_NOT_ENOUGH_MEMORY / ERROR_OUTOFMEMORY
     }
     if (code == 80 || code == 183) {
-        return ErrorKind.already_exists; // ERROR_FILE_EXISTS / ERROR_ALREADY_EXISTS
+        return ErrorKind::already_exists; // ERROR_FILE_EXISTS / ERROR_ALREADY_EXISTS
     }
     if (code == 267) {
-        return ErrorKind.not_a_directory; // ERROR_DIRECTORY
+        return ErrorKind::not_a_directory; // ERROR_DIRECTORY
     }
     if (code == 145) {
-        return ErrorKind.directory_not_empty; // ERROR_DIR_NOT_EMPTY
+        return ErrorKind::directory_not_empty; // ERROR_DIR_NOT_EMPTY
     }
     if (code == 39 || code == 112) {
-        return ErrorKind.storage_full; // ERROR_HANDLE_DISK_FULL / ERROR_DISK_FULL
+        return ErrorKind::storage_full; // ERROR_HANDLE_DISK_FULL / ERROR_DISK_FULL
     }
     if (code == 19) {
-        return ErrorKind.read_only_filesystem; // ERROR_WRITE_PROTECT
+        return ErrorKind::read_only_filesystem; // ERROR_WRITE_PROTECT
     }
     if (code == 123 || code == 161 || code == 206) {
-        return ErrorKind.invalid_filename; // ERROR_INVALID_NAME / BAD_PATHNAME / FILENAME_EXCED_RANGE
+        return ErrorKind::invalid_filename; // ERROR_INVALID_NAME / BAD_PATHNAME / FILENAME_EXCED_RANGE
     }
     if (code == 32 || code == 33) {
-        return ErrorKind.busy; // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
+        return ErrorKind::busy; // ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION
     }
     if (code == 23 || code == 29 || code == 30 || code == 1117) {
-        return ErrorKind.device_error; // ERROR_CRC / WRITE_FAULT / READ_FAULT / IO_DEVICE
+        return ErrorKind::device_error; // ERROR_CRC / WRITE_FAULT / READ_FAULT / IO_DEVICE
     }
     if (code == 10004) {
-        return ErrorKind.interrupted; // WSAEINTR
+        return ErrorKind::interrupted; // WSAEINTR
     }
     if (code == 10013) {
-        return ErrorKind.permission_denied; // WSAEACCES
+        return ErrorKind::permission_denied; // WSAEACCES
     }
     if (code == 10022) {
-        return ErrorKind.invalid_input; // WSAEINVAL
+        return ErrorKind::invalid_input; // WSAEINVAL
     }
     if (code == 10035) {
-        return ErrorKind.would_block; // WSAEWOULDBLOCK
+        return ErrorKind::would_block; // WSAEWOULDBLOCK
     }
     if (code == 10040) {
-        return ErrorKind.message_too_long; // WSAEMSGSIZE
+        return ErrorKind::message_too_long; // WSAEMSGSIZE
     }
     if (code == 10048) {
-        return ErrorKind.addr_in_use; // WSAEADDRINUSE
+        return ErrorKind::addr_in_use; // WSAEADDRINUSE
     }
     if (code == 10049) {
-        return ErrorKind.addr_not_available; // WSAEADDRNOTAVAIL
+        return ErrorKind::addr_not_available; // WSAEADDRNOTAVAIL
     }
     if (code == 10054) {
-        return ErrorKind.connection_reset; // WSAECONNRESET
+        return ErrorKind::connection_reset; // WSAECONNRESET
     }
     if (code == 10060) {
-        return ErrorKind.timed_out; // WSAETIMEDOUT
+        return ErrorKind::timed_out; // WSAETIMEDOUT
     }
     if (code == 10061) {
-        return ErrorKind.connection_refused; // WSAECONNREFUSED
+        return ErrorKind::connection_refused; // WSAECONNREFUSED
     }
-    return ErrorKind.other;
+    return ErrorKind::other;
 }
 
 // errno -> kind (values shared by Linux and macOS).
 @target::family("posix")
 fn kind_of(code: i32): ErrorKind {
     if (code == 2) {
-        return ErrorKind.not_found; // ENOENT
+        return ErrorKind::not_found; // ENOENT
     }
     if (code == 1 || code == 13) {
-        return ErrorKind.permission_denied; // EPERM / EACCES
+        return ErrorKind::permission_denied; // EPERM / EACCES
     }
     if (code == 32) {
-        return ErrorKind.broken_pipe; // EPIPE
+        return ErrorKind::broken_pipe; // EPIPE
     }
     if (code == 4) {
-        return ErrorKind.interrupted; // EINTR
+        return ErrorKind::interrupted; // EINTR
     }
     if (code == 22) {
-        return ErrorKind.invalid_input; // EINVAL
+        return ErrorKind::invalid_input; // EINVAL
     }
     if (code == 12) {
-        return ErrorKind.out_of_memory; // ENOMEM
+        return ErrorKind::out_of_memory; // ENOMEM
     }
     if (code == 17) {
-        return ErrorKind.already_exists; // EEXIST
+        return ErrorKind::already_exists; // EEXIST
     }
     if (code == 21) {
-        return ErrorKind.is_a_directory; // EISDIR
+        return ErrorKind::is_a_directory; // EISDIR
     }
     if (code == 20) {
-        return ErrorKind.not_a_directory; // ENOTDIR
+        return ErrorKind::not_a_directory; // ENOTDIR
     }
     if (code == 28) {
-        return ErrorKind.storage_full; // ENOSPC
+        return ErrorKind::storage_full; // ENOSPC
     }
     if (code == 30) {
-        return ErrorKind.read_only_filesystem; // EROFS
+        return ErrorKind::read_only_filesystem; // EROFS
     }
     if (code == 16) {
-        return ErrorKind.busy; // EBUSY
+        return ErrorKind::busy; // EBUSY
     }
     if (code == 5) {
-        return ErrorKind.device_error; // EIO
+        return ErrorKind::device_error; // EIO
     }
     return os_kind(code);
 }
@@ -240,63 +240,63 @@ fn kind_of(code: i32): ErrorKind {
 @target::os("linux")
 fn os_kind(code: i32): ErrorKind {
     if (code == 11) {
-        return ErrorKind.would_block; // EAGAIN / EWOULDBLOCK
+        return ErrorKind::would_block; // EAGAIN / EWOULDBLOCK
     }
     if (code == 39) {
-        return ErrorKind.directory_not_empty; // ENOTEMPTY
+        return ErrorKind::directory_not_empty; // ENOTEMPTY
     }
     if (code == 36) {
-        return ErrorKind.invalid_filename; // ENAMETOOLONG
+        return ErrorKind::invalid_filename; // ENAMETOOLONG
     }
     if (code == 90) {
-        return ErrorKind.message_too_long; // EMSGSIZE
+        return ErrorKind::message_too_long; // EMSGSIZE
     }
     if (code == 98) {
-        return ErrorKind.addr_in_use; // EADDRINUSE
+        return ErrorKind::addr_in_use; // EADDRINUSE
     }
     if (code == 99) {
-        return ErrorKind.addr_not_available; // EADDRNOTAVAIL
+        return ErrorKind::addr_not_available; // EADDRNOTAVAIL
     }
     if (code == 104) {
-        return ErrorKind.connection_reset; // ECONNRESET
+        return ErrorKind::connection_reset; // ECONNRESET
     }
     if (code == 110) {
-        return ErrorKind.timed_out; // ETIMEDOUT
+        return ErrorKind::timed_out; // ETIMEDOUT
     }
     if (code == 111) {
-        return ErrorKind.connection_refused; // ECONNREFUSED
+        return ErrorKind::connection_refused; // ECONNREFUSED
     }
-    return ErrorKind.other;
+    return ErrorKind::other;
 }
 
 @target::os("macos")
 fn os_kind(code: i32): ErrorKind {
     if (code == 35) {
-        return ErrorKind.would_block; // EAGAIN / EWOULDBLOCK
+        return ErrorKind::would_block; // EAGAIN / EWOULDBLOCK
     }
     if (code == 66) {
-        return ErrorKind.directory_not_empty; // ENOTEMPTY
+        return ErrorKind::directory_not_empty; // ENOTEMPTY
     }
     if (code == 63) {
-        return ErrorKind.invalid_filename; // ENAMETOOLONG
+        return ErrorKind::invalid_filename; // ENAMETOOLONG
     }
     if (code == 40) {
-        return ErrorKind.message_too_long; // EMSGSIZE
+        return ErrorKind::message_too_long; // EMSGSIZE
     }
     if (code == 48) {
-        return ErrorKind.addr_in_use; // EADDRINUSE
+        return ErrorKind::addr_in_use; // EADDRINUSE
     }
     if (code == 49) {
-        return ErrorKind.addr_not_available; // EADDRNOTAVAIL
+        return ErrorKind::addr_not_available; // EADDRNOTAVAIL
     }
     if (code == 54) {
-        return ErrorKind.connection_reset; // ECONNRESET
+        return ErrorKind::connection_reset; // ECONNRESET
     }
     if (code == 60) {
-        return ErrorKind.timed_out; // ETIMEDOUT
+        return ErrorKind::timed_out; // ETIMEDOUT
     }
     if (code == 61) {
-        return ErrorKind.connection_refused; // ECONNREFUSED
+        return ErrorKind::connection_refused; // ECONNREFUSED
     }
-    return ErrorKind.other;
+    return ErrorKind::other;
 }

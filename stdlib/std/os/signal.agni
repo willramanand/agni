@@ -24,7 +24,7 @@ import std::time::duration::Duration;
 import std::time::instant::Instant;
 
 /// OS process/console signal delivered by `SignalListener`.
-pub enum Signal impl Copy {
+pub enum Signal: Copy {
     interrupt,
     terminate,
     hangup,
@@ -66,22 +66,22 @@ const BIT_INTERRUPT: u64 = 1;
 const BIT_TERMINATE: u64 = 2;
 const BIT_HANGUP: u64 = 4;
 
-static LISTENER_ACTIVE: Atomic<u64> = Atomic<u64>.new(0);
+static LISTENER_ACTIVE: Atomic<u64> = Atomic<u64>::new(0);
 @target::os("windows")
-static WIN_EVENT: Atomic<u64> = Atomic<u64>.new(0);
+static WIN_EVENT: Atomic<u64> = Atomic<u64>::new(0);
 @target::os("windows")
-static WIN_CLOSE_ACK: Atomic<u64> = Atomic<u64>.new(0);
+static WIN_CLOSE_ACK: Atomic<u64> = Atomic<u64>::new(0);
 @target::os("windows")
-static WIN_PENDING_MASK: Atomic<u64> = Atomic<u64>.new(0);
+static WIN_PENDING_MASK: Atomic<u64> = Atomic<u64>::new(0);
 // The console events the active listener takes (BIT_INTERRUPT / BIT_TERMINATE); others go on to
 // the next handler (the default one ends the process).
 @target::os("windows")
-static WIN_ENABLED_MASK: Atomic<u64> = Atomic<u64>.new(0);
+static WIN_ENABLED_MASK: Atomic<u64> = Atomic<u64>::new(0);
 
 // Handler calls in flight: the listener's drop closes the event handles only once this is 0, so
 // a handler on the console's thread never signals or waits on a closed (reusable) handle.
 @target::os("windows")
-static WIN_BUSY: Atomic<u64> = Atomic<u64>.new(0);
+static WIN_BUSY: Atomic<u64> = Atomic<u64>::new(0);
 
 @target::os("windows")
 extern C fn win32_ctrl_handler(ctrl_type: u32): c_int {
@@ -140,7 +140,7 @@ pub struct SignalListener {
 /// Installs the process-wide signal listener. Fails if not running in an executable or if another
 /// `SignalListener` is already active.
 /// @fails Reports a listener setup error or a failure waiting for the next signal.
-pub fn SignalListener.listen(): Self fails io_error::IoError {
+pub fn SignalListener::listen(): Self fails io_error::IoError {
     return listen_mask(BIT_INTERRUPT | BIT_TERMINATE | BIT_HANGUP);
 }
 
@@ -170,14 +170,14 @@ fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
             if (ev == 0) {
                 let code = GetLastError() as i32; // ffi: range checked for C ABI / wire boundary
                 LISTENER_ACTIVE.store(0 as u64);
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             }
             ack = CreateEventW(0, 1, 0, 0) as usize;
             if (ack == 0) {
                 let code = GetLastError() as i32; // ffi: range checked for C ABI / wire boundary
                 CloseHandle(ev);
                 LISTENER_ACTIVE.store(0 as u64);
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             }
             WIN_PENDING_MASK.store(0 as u64);
             WIN_ENABLED_MASK.store(mask);
@@ -191,10 +191,10 @@ fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
                 CloseHandle(ev);
                 CloseHandle(ack);
                 LISTENER_ACTIVE.store(0 as u64);
-                return err(io_error::IoError.from_os(code));
+                return err(io_error::IoError::from_os(code));
             }
             return ok(
-                SignalListener { wait_obj: WaitHandle.from_raw(ev), close_ack: ack, }
+                SignalListener { wait_obj: WaitHandle::from_raw(ev), close_ack: ack, }
             );
         }
     }
@@ -208,19 +208,19 @@ fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
         }
         if (rc < 0) {
             LISTENER_ACTIVE.store(0 as u64);
-            return err(io_error::IoError.from_os(-(rc as i32)));
+            return err(io_error::IoError::from_os(-(rc as i32)));
         }
         /// SAFETY(handle): `rfd` is the freshly opened read end of the runtime signal pipe wrapped in `WaitHandle`.
         unsafe {
             return ok(
-                SignalListener { wait_obj: WaitHandle.from_raw(rfd), close_ack: 0, }
+                SignalListener { wait_obj: WaitHandle::from_raw(rfd), close_ack: 0, }
             );
         }
     }
 }
 
 /// Pops one queued signal without blocking, returning `null` if none is pending.
-pub fn SignalListener.next_nonblocking(self: &mut Self): Signal? {
+pub mut fn SignalListener.next_nonblocking(): Signal? {
     @target::os("windows") {
         var mask = WIN_PENDING_MASK.load();
         while (mask != 0) {
@@ -267,13 +267,13 @@ pub fn SignalListener.next_nonblocking(self: &mut Self): Signal? {
             code = agni_rt_signal_read(self.wait_obj.as_raw());
         }
         if (code == 1) {
-            return Signal.interrupt;
+            return Signal::interrupt;
         }
         if (code == 2) {
-            return Signal.terminate;
+            return Signal::terminate;
         }
         if (code == 3) {
-            return Signal.hangup;
+            return Signal::hangup;
         }
         return null;
     }
@@ -281,11 +281,11 @@ pub fn SignalListener.next_nonblocking(self: &mut Self): Signal? {
 
 /// Waits up to `timeout` for the next signal (`null` on timeout).
 /// @fails Reports a listener setup error or a failure waiting for the next signal.
-pub fn SignalListener.next_timeout(
-    self: &mut Self,
+pub mut fn SignalListener.next_timeout(
+    
     timeout: Duration
 ): Signal? fails io_error::IoError {
-    let start = Instant.now();
+    let start = Instant::now();
     while (true) {
         if let sig = self.next_nonblocking() {
             return ok(sig);
@@ -304,7 +304,7 @@ pub fn SignalListener.next_timeout(
 
 /// Blocks until the next signal arrives.
 /// @fails Reports a listener setup error or a failure waiting for the next signal.
-pub fn SignalListener.wait(self: &mut Self): Signal fails io_error::IoError {
+pub mut fn SignalListener.wait(): Signal fails io_error::IoError {
     while (true) {
         if let sig = self.next_nonblocking() {
             return ok(sig);
@@ -352,46 +352,46 @@ drop fn SignalListener(self: &mut SignalListener) {
 }
 
 /// Outcome of async `SignalListener.next()`.
-pub enum SignalOutcome impl Copy {
+pub enum SignalOutcome: Copy {
     signal { pub signal: Signal, },
     error { pub error: io_error::IoError, },
 }
 
 /// Async wait operation returned by `SignalListener.next()`.
-pub ref struct SignalNext impl task::Operation {
+pub ref struct SignalNext: task::Operation {
     listener: &mut SignalListener;
     reg: task::Registration?;
 }
 
-type SignalNext.Output = SignalOutcome;
+type SignalNext::Output = SignalOutcome;
 
 /// Polls until a signal arrives or registers with the reactor.
-pub fn SignalNext.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SignalOutcome> {
+pub mut fn SignalNext.poll(cx: &mut task::Cx): task::Poll<SignalOutcome> {
     if let sig = (*self.listener).next_nonblocking() {
         self.reg = null;
-        return task::Poll<SignalOutcome>.ready { value: .signal { signal: sig } };
+        return task::Poll<SignalOutcome>::ready { value: .signal { signal: sig } };
     }
     self.reg = null;
     match cx.register(&self.listener.wait_obj) {
         ok(r) => {
             if (r == null) {
-                return task::Poll<SignalOutcome>.ready {
+                return task::Poll<SignalOutcome>::ready {
                     value: .error {
                         error: io_error::IoError { kind: .unsupported, code: 0 }
                     },
                 };
             }
             self.reg = move r;
-            return task::Poll<SignalOutcome>.pending;
+            return task::Poll<SignalOutcome>::pending;
         },
         err(e) => {
-            return task::Poll<SignalOutcome>.ready { value: .error { error: e } };
+            return task::Poll<SignalOutcome>::ready { value: .error { error: e } };
         },
     }
 }
 
 /// Returns an async `task::Operation` resolving to the next signal.
-pub fn SignalListener.next(self: &mut Self): SignalNext {
+pub mut fn SignalListener.next(): SignalNext {
     return SignalNext { listener: move self, reg: null };
 }
 
@@ -452,7 +452,7 @@ pub fn cancel_on(
     if (mask == 0) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }
-    let stop = AtomicShared.new(Atomic<bool>.new(false));
+    let stop = AtomicShared::new(Atomic<bool>::new(false));
     var wake_raw: usize = 0;
     @target::os("windows") {
         mask = mask & (BIT_INTERRUPT | BIT_TERMINATE);
@@ -466,7 +466,7 @@ pub fn cancel_on(
     }
     let seen = stop.clone();
     // A failed start drops the closure, so the listener and its handlers go with it.
-    let watcher = try thread::Builder.new().name(
+    let watcher = try thread::Builder::new().name(
         "signal-cancel"
     ).start(
         fn [move listener, move seen, move canceller](): SignalListener {

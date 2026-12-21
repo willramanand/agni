@@ -206,13 +206,13 @@ pub(pkg) fn args(out: &mut ArrayList<OsString>) fails i32 {
         unsafe {
             arg = agni_rt_arg(i);
         }
-        var bytes = ArrayList<u8>.new();
+        var bytes = ArrayList<u8>::new();
         if let p = arg {
             if (!copy_c_string(p, &mut bytes)) {
                 return err(NO_MEMORY);
             }
         }
-        match out.try_push(OsString.from_bytes(move bytes)) {
+        match out.try_push(OsString::from_bytes(move bytes)) {
             ok() => {},
             err(_e) => { // fallback: error translated to domain error type
                 return err(NO_MEMORY);
@@ -227,7 +227,7 @@ pub(pkg) fn args(out: &mut ArrayList<OsString>) fails i32 {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
-    var cname = ArrayList<u8>.new();
+    var cname = ArrayList<u8>::new();
     var named = match cname.try_extend_from_slice(name) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -260,7 +260,7 @@ pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
 pub(pkg) fn current_dir(out: &mut ArrayList<u8>) fails i32 {
     var size: usize = 512;
     while (true) {
-        var buf = ArrayList<u8>.new();
+        var buf = ArrayList<u8>::new();
         match buf.try_reserve(size) {
             ok() => {},
             err(_e) => { // fallback: error translated to domain error type
@@ -312,8 +312,8 @@ pub(pkg) fn env_vars(
             }
             ei += 1;
             if let p = entry {
-                var k = ArrayList<u8>.new();
-                var v = ArrayList<u8>.new();
+                var k = ArrayList<u8>::new();
+                var v = ArrayList<u8>::new();
                 var eq_seen = false;
                 var i: usize = 0;
                 while (true) {
@@ -345,12 +345,12 @@ pub(pkg) fn env_vars(
                     }
                 }
                 if (eq_seen && k.len() > 0) {
-                    let pushed_k = match out_keys.try_push(OsString.from_bytes(move k)) {
+                    let pushed_k = match out_keys.try_push(OsString::from_bytes(move k)) {
                         ok() => true,
                         err(_e) => false, // fallback: error translated to domain error type
                     };
                     if (
-                        !pushed_k || !match out_vals.try_push(OsString.from_bytes(move v)) {
+                        !pushed_k || !match out_vals.try_push(OsString::from_bytes(move v)) {
                             ok() => true,
                             err(_e) => false, // fallback: error translated to domain error type
                         }
@@ -370,7 +370,7 @@ pub(pkg) fn env_vars(
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn set_current_dir(path: Slice<u8>) fails i32 {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
     }
@@ -484,7 +484,7 @@ fn c_path(path: Slice<u8>, out: &mut ArrayList<u8>): bool {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn open_file(path: Slice<u8>, options: &OpenOptions): usize fails i32 {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
     }
@@ -542,7 +542,7 @@ pub(pkg) fn close_handle(handle: usize) {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn remove_file(path: Slice<u8>) fails i32 {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
     }
@@ -562,8 +562,8 @@ pub(pkg) fn remove_file(path: Slice<u8>) fails i32 {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn rename_replace(from: Slice<u8>, to: Slice<u8>) fails i32 {
-    var a = ArrayList<u8>.new();
-    var b = ArrayList<u8>.new();
+    var a = ArrayList<u8>::new();
+    var b = ArrayList<u8>::new();
     if (!c_path(from, &mut a) || !c_path(to, &mut b)) {
         return err(NO_MEMORY);
     }
@@ -591,7 +591,7 @@ pub(pkg) fn rename_replace_durable(from: Slice<u8>, to: Slice<u8>) fails i32 {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn sync_dir(path: Slice<u8>) fails i32 {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
     }
@@ -668,7 +668,7 @@ pub(pkg) const KIND_OTHER: u8 = 3;
 pub(pkg) const KIND_UNKNOWN: u8 = 4;
 
 /// What `stat_path` found. `sec` / `nsec` = mtime since the Unix epoch; `mode` = `st_mode`.
-pub(pkg) struct FileStat impl Copy {
+pub(pkg) struct FileStat: Copy {
     /// One of the KIND_* values.
     pub kind: u8;
     /// Size in bytes.
@@ -807,11 +807,11 @@ fn kind_of_mode(mode: u32): u8 {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn stat_path(path: Slice<u8>, follow: bool): FileStat fails i32 {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
     }
-    var buf = ArrayList<u8>.new();
+    var buf = ArrayList<u8>::new();
     match buf.try_reserve(STAT_BYTES) {
         ok() => {},
         err(_e) => { // fallback: error translated to domain error type
@@ -842,7 +842,7 @@ pub(pkg) fn stat_path(path: Slice<u8>, follow: bool): FileStat fails i32 {
 
 // STAT_BYTES zeroed bytes for a `struct stat` out-parameter.
 fn stat_buf(): ArrayList<u8> fails i32 {
-    var buf = ArrayList<u8>.new();
+    var buf = ArrayList<u8>::new();
     match buf.try_reserve(STAT_BYTES) {
         ok() => {},
         err(_e) => { // fallback: error translated to domain error type
@@ -929,7 +929,7 @@ fn eopnotsupp(): i32 {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
-    var found = ArrayList<u8>.new();
+    var found = ArrayList<u8>::new();
     try fd_path(handle, &mut found);
     let p = found.as_slice();
     if (p.len() == 0 || p[0] != 47 || !same_file(handle, p)) {
@@ -959,7 +959,7 @@ fn fd_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
             break;
         }
     }
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     var fits = match name.try_extend_from_slice("/proc/self/fd/".bytes()) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -1027,7 +1027,7 @@ fn same_file(handle: usize, path: Slice<u8>): bool {
             return false;
         },
     };
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return false;
     }
@@ -1072,7 +1072,7 @@ fn same_file(handle: usize, path: Slice<u8>): bool {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn final_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
     }
@@ -1100,7 +1100,7 @@ pub(pkg) fn final_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn create_dir(path: Slice<u8>) fails i32 {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
     }
@@ -1120,7 +1120,7 @@ pub(pkg) fn create_dir(path: Slice<u8>) fails i32 {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn remove_dir(path: Slice<u8>) fails i32 {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
     }
@@ -1145,7 +1145,7 @@ pub(pkg) fn read_dir(
     names: &mut ArrayList<OsString>,
     kinds: &mut ArrayList<u8>
 ) fails i32 {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
     }
@@ -1168,7 +1168,7 @@ pub(pkg) fn read_dir(
             entry = readdir(dir);
         }
         if let p = entry {
-            var bytes = ArrayList<u8>.new();
+            var bytes = ArrayList<u8>::new();
             var copied = false;
             var t: u8 = 0;
             /// SAFETY(raw-rw): `p` points to a live `struct dirent` whose `d_name` at `l.dname` is NUL-terminated and `l.dtype` is in-bounds.
@@ -1194,7 +1194,7 @@ pub(pkg) fn read_dir(
             } else if (t == 0) {
                 kind = KIND_UNKNOWN; // DT_UNKNOWN
             }
-            let pushed = match names.try_push(OsString.from_bytes(move bytes)) {
+            let pushed = match names.try_push(OsString::from_bytes(move bytes)) {
                 ok() => true,
                 err(_e) => false, // fallback: error translated to domain error type
             };
@@ -1353,7 +1353,7 @@ pub(pkg) fn file_set_len(handle: usize, size: u64) fails i32 {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     if (!c_path(path, &mut name)) {
         return err(NO_MEMORY);
     }
@@ -1365,7 +1365,7 @@ pub(pkg) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
 fn readlink_c(c_name: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
     var size: usize = 256;
     while (size <= EXE_PATH_BYTES) {
-        var buf = ArrayList<u8>.new();
+        var buf = ArrayList<u8>::new();
         match buf.try_reserve(size) {
             ok() => {},
             err(_e) => { // fallback: error translated to domain error type
@@ -1400,8 +1400,8 @@ fn readlink_c(c_name: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
 }
 
 fn create_symlink_posix(original: Slice<u8>, link: Slice<u8>) fails i32 {
-    var orig_c = ArrayList<u8>.new();
-    var link_c = ArrayList<u8>.new();
+    var orig_c = ArrayList<u8>::new();
+    var link_c = ArrayList<u8>::new();
     if (!c_path(original, &mut orig_c) || !c_path(link, &mut link_c)) {
         return err(NO_MEMORY);
     }
@@ -1999,7 +1999,7 @@ pub(pkg) fn dylib_open(
     _absolute: bool,
     message: &mut ArrayList<u8>
 ): usize fails i32 {
-    var cname = ArrayList<u8>.new();
+    var cname = ArrayList<u8>::new();
     var named = match cname.try_extend_from_slice(name) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -2059,7 +2059,7 @@ pub(pkg) fn dylib_close(handle: usize) {
 pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     var size: usize = 256;
     while (size <= EXE_PATH_BYTES) {
-        var buf = ArrayList<u8>.new();
+        var buf = ArrayList<u8>::new();
         match buf.try_reserve(size) {
             ok() => {},
             // fallback: error translated to domain error type
@@ -2105,7 +2105,7 @@ pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
 pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     var size: u32 = 1024;
     while ((size as usize) <= EXE_PATH_BYTES) {
-        var buf = ArrayList<u8>.new();
+        var buf = ArrayList<u8>::new();
         match buf.try_reserve(size as usize) {
             ok() => {},
             // fallback: error translated to domain error type
@@ -2504,7 +2504,7 @@ extern C fn agni_rt_waitpid(pid: c_int, nohang: c_int, raw_status: c_int*): c_in
 extern C fn kill(pid: c_int, sig: c_int): c_int;
 
 /// Result of spawning a child process.
-pub(pkg) struct SpawnedProcess impl Copy {
+pub(pkg) struct SpawnedProcess: Copy {
     /// Process handle (unused on POSIX, where it is 0).
     pub handle: usize;
     /// Process id.
@@ -2578,19 +2578,19 @@ pub(pkg) fn spawn_process(
     stderr_mode: u8,
     stderr_handle: usize
 ): SpawnedProcess fails i32 {
-    var prog_z = ArrayList<u8>.new();
+    var prog_z = ArrayList<u8>::new();
     if (!nul_terminated(program, &mut prog_z)) {
         return err(NO_MEMORY);
     }
-    var arg_bufs = ArrayList<ArrayList<u8>>.new();
-    var argv_ptrs = ArrayList<(const u8*)?>.new();
-    var prog_copy = ArrayList<u8>.new();
+    var arg_bufs = ArrayList<ArrayList<u8>>::new();
+    var argv_ptrs = ArrayList<(const u8*)?>::new();
+    var prog_copy = ArrayList<u8>::new();
     if (!nul_terminated(program, &mut prog_copy)) {
         return err(NO_MEMORY);
     }
     arg_bufs.push(move prog_copy);
     for (i in 0..args.len()) {
-        var ab = ArrayList<u8>.new();
+        var ab = ArrayList<u8>::new();
         if (!nul_terminated(args[i].as_bytes(), &mut ab)) {
             return err(NO_MEMORY);
         }
@@ -2601,8 +2601,8 @@ pub(pkg) fn spawn_process(
     }
     argv_ptrs.push(null);
 
-    var env_bufs = ArrayList<ArrayList<u8>>.new();
-    var env_ptrs = ArrayList<(const u8*)?>.new();
+    var env_bufs = ArrayList<ArrayList<u8>>::new();
+    var env_ptrs = ArrayList<(const u8*)?>::new();
     if (!env_clear) {
         var environ_opt: (const ((const u8*)?)*)? = null;
         /// SAFETY(ffi): `agni_rt_environ` returns the process `environ` vector pointer.
@@ -2646,7 +2646,7 @@ pub(pkg) fn spawn_process(
             }
         }
         if (last && env_set[i] != 0) {
-            var kv = ArrayList<u8>.new();
+            var kv = ArrayList<u8>::new();
             discard kv.try_extend_from_slice(env_keys[i].as_bytes());
             kv.push(b'=');
             discard kv.try_extend_from_slice(env_vals[i].as_bytes());
@@ -2659,7 +2659,7 @@ pub(pkg) fn spawn_process(
     }
     env_ptrs.push(null);
 
-    var cwd_z = ArrayList<u8>.new();
+    var cwd_z = ArrayList<u8>::new();
     var cwd_ptr: (const u8*)? = null;
     if (cwd.len() > 0) {
         if (!nul_terminated(cwd, &mut cwd_z)) {
@@ -2762,7 +2762,7 @@ extern C fn agni_rt_poll2(fd0: c_int, fd1: c_int, rev0: i16*, rev1: i16*): c_int
 extern C fn agni_rt_pidfd_open(pid: c_int): c_int;
 
 /// Both ends of a freshly created pipe.
-pub(pkg) struct PipePair impl Copy {
+pub(pkg) struct PipePair: Copy {
     /// Pipe end kept by the parent process.
     pub parent: usize;
     /// Pipe end handed to the child process.
@@ -2894,7 +2894,7 @@ pub(pkg) fn inotify_open(): usize fails i32 {
 /// @fails Returns the POSIX error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn inotify_add(fd: usize, path: Slice<u8>): i32 fails i32 {
-    var pz = ArrayList<u8>.new();
+    var pz = ArrayList<u8>::new();
     if (!nul_terminated(path, &mut pz)) {
         return err(NO_MEMORY);
     }
@@ -2944,7 +2944,7 @@ pub(pkg) fn decode_inotify_bytes(
         if (off + 16 + name_len > bytes.len()) {
             break;
         }
-        var raw_name = ArrayList<u8>.new();
+        var raw_name = ArrayList<u8>::new();
         for (i in 0..name_len) {
             let ch = bytes[off + 16 + i];
             if (ch == 0) {
@@ -2955,7 +2955,7 @@ pub(pkg) fn decode_inotify_bytes(
         out_wds.push(wd);
         out_masks.push(mask);
         out_cookies.push(cookie);
-        out_names.push(OsString.from_bytes(move raw_name));
+        out_names.push(OsString::from_bytes(move raw_name));
         off += 16 + name_len;
     }
 }
@@ -3562,7 +3562,7 @@ pub(pkg) fn unix_dgram_send_to(
 }
 
 /// What one non-blocking `AF_UNIX` connect step left to do (`unix_connect_step`).
-pub(pkg) enum UnixConnectStep impl Copy {
+pub(pkg) enum UnixConnectStep: Copy {
     /// Connected (also `EISCONN`: an earlier step finished it).
     connected,
     /// `EINTR`, or `EAGAIN` (Linux: the listener backlog is full): call the step again shortly.
@@ -3613,13 +3613,13 @@ pub(pkg) fn unix_connect_step(fd: i32, path: Slice<u8>): UnixConnectStep fails i
         }
     }
     if (rc == 0 || code == sock_eisconn()) {
-        return ok(UnixConnectStep.connected);
+        return ok(UnixConnectStep::connected);
     }
     if (code == EINTR || code == sock_eagain()) {
-        return ok(UnixConnectStep.retry);
+        return ok(UnixConnectStep::retry);
     }
     if (code == sock_einprogress() || code == sock_ealready()) {
-        return ok(UnixConnectStep.wait);
+        return ok(UnixConnectStep::wait);
     }
     return err(code);
 }

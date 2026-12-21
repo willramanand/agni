@@ -10,13 +10,13 @@ fn rotl(x: u64, k: u64): u64 {
 }
 
 /// `xoshiro256**` generator: fast 256-bit non-cryptographic PRNG with `jump` support.
-pub struct Xoshiro256StarStar impl Rng, Copy, Plain {
+pub struct Xoshiro256StarStar: Rng, Copy, Plain {
     state: u64[4];
 }
 
 /// Seeds a `Xoshiro256StarStar` generator from a single 64-bit `seed` via `SplitMix64`.
-pub fn Xoshiro256StarStar.from_seed(seed: u64): Xoshiro256StarStar {
-    var sm = SplitMix64.new(seed);
+pub fn Xoshiro256StarStar::from_seed(seed: u64): Xoshiro256StarStar {
+    var sm = SplitMix64::new(seed);
     let s0 = sm.next_u64();
     let s1 = sm.next_u64();
     let s2 = sm.next_u64();
@@ -25,12 +25,12 @@ pub fn Xoshiro256StarStar.from_seed(seed: u64): Xoshiro256StarStar {
 }
 
 /// Constructs a `Xoshiro256StarStar` directly from a 4-word `u64[4]` state.
-pub fn Xoshiro256StarStar.from_state(state: u64[4]): Xoshiro256StarStar {
+pub fn Xoshiro256StarStar::from_state(state: u64[4]): Xoshiro256StarStar {
     return Xoshiro256StarStar { state: state };
 }
 
 /// Advances the generator and returns the next 64-bit pseudo-random word.
-pub fn Xoshiro256StarStar.next_u64(self: &mut Self): u64 {
+pub mut fn Xoshiro256StarStar.next_u64(): u64 {
     let s0 = self.state[0];
     let s1 = self.state[1];
     let result = rotl(s1 *% 5, 7) *% 9;
@@ -71,7 +71,7 @@ fn apply_jump(self: &mut Xoshiro256StarStar, c0: u64, c1: u64, c2: u64, c3: u64)
 }
 
 /// Advances the state by `2^128` calls to `next_u64`, producing non-overlapping streams.
-pub fn Xoshiro256StarStar.jump(self: &mut Self) {
+pub mut fn Xoshiro256StarStar.jump() {
     apply_jump(
         self,
         0x180ec6d33cfd0aba,
@@ -82,7 +82,7 @@ pub fn Xoshiro256StarStar.jump(self: &mut Self) {
 }
 
 /// Advances the state by `2^192` calls to `next_u64`, producing non-overlapping streams.
-pub fn Xoshiro256StarStar.long_jump(self: &mut Self) {
+pub mut fn Xoshiro256StarStar.long_jump() {
     apply_jump(
         self,
         0x76e15d3efefdcbbf,

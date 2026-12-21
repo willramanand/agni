@@ -28,37 +28,37 @@ OrderedSet<T: Transfer> impl unsafe Transfer;
 OrderedSet<T: ReloadSafe> impl unsafe ReloadSafe;
 
 /// An empty ordered set on the global heap; allocates nothing until the first insertion.
-pub fn OrderedSet.new(): Self {
-    return OrderedSet<T> { map: OrderedMap<T, u8>.new() };
+pub fn OrderedSet::new(): Self {
+    return OrderedSet<T> { map: OrderedMap<T, u8>::new() };
 }
 
 /// An empty ordered set using `allocator`; allocates nothing until the first insertion.
-pub fn OrderedSet.using(allocator: AllocRef): Self {
-    return OrderedSet<T> { map: OrderedMap<T, u8>.using(move allocator) };
+pub fn OrderedSet::using(allocator: AllocRef): Self {
+    return OrderedSet<T> { map: OrderedMap<T, u8>::using(move allocator) };
 }
 
 /// The number of stored elements.
-pub fn OrderedSet.len(self: &Self): usize {
+pub fn OrderedSet.len(): usize {
     return self.map.len();
 }
 
 /// True when the set holds no elements.
-pub fn OrderedSet.is_empty(self: &Self): bool {
+pub fn OrderedSet.is_empty(): bool {
     return self.map.is_empty();
 }
 
 /// The allocator used by this set.
-pub fn OrderedSet.allocator(self: &Self): &AllocRef {
+pub fn OrderedSet.allocator(): &AllocRef {
     return self.map.allocator();
 }
 
 /// True when `value` is in the set.
-pub fn OrderedSet.contains(self: &Self, value: &T): bool {
+pub fn OrderedSet.contains(value: &T): bool {
     return self.map.contains_key(value);
 }
 
 /// Returns a reference to the stored element equal to `value`, or `null` when absent.
-pub fn OrderedSet.get(self: &Self, value: &T): &T? {
+pub fn OrderedSet.get(value: &T): &T? {
     if let kv = self.map.get_key_value(value) {
         return kv.0;
     }
@@ -66,7 +66,7 @@ pub fn OrderedSet.get(self: &Self, value: &T): &T? {
 }
 
 /// Returns a reference to the smallest element in the set, or `null` when empty.
-pub fn OrderedSet.first(self: &Self): &T? {
+pub fn OrderedSet.first(): &T? {
     if let kv = self.map.first() {
         return kv.0;
     }
@@ -74,7 +74,7 @@ pub fn OrderedSet.first(self: &Self): &T? {
 }
 
 /// Returns a reference to the largest element in the set, or `null` when empty.
-pub fn OrderedSet.last(self: &Self): &T? {
+pub fn OrderedSet.last(): &T? {
     if let kv = self.map.last() {
         return kv.0;
     }
@@ -83,24 +83,24 @@ pub fn OrderedSet.last(self: &Self): &T? {
 
 /// Inserts `value` into the set; returns `true` if newly inserted (`value` is dropped if already
 /// present). Panics on allocation failure.
-pub fn OrderedSet.insert(self: &mut Self, value: T): bool {
+pub mut fn OrderedSet.insert(value: T): bool {
     return self.map.insert(move value, 0) == null;
 }
 
 /// Inserts `value` into the set; returns `true` if newly inserted or `AllocError` on failure.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn OrderedSet.try_insert(self: &mut Self, value: T): bool fails AllocError {
+pub mut fn OrderedSet.try_insert(value: T): bool fails AllocError {
     return ok(try self.map.try_insert(move value, 0) == null);
 }
 
 /// Removes `value` from the set; returns `true` when it was present.
-pub fn OrderedSet.remove(self: &mut Self, value: &T): bool {
+pub mut fn OrderedSet.remove(value: &T): bool {
     return self.map.remove(value) != null;
 }
 
 /// Removes and returns the stored element equal to `value`, or `null` when absent.
-pub fn OrderedSet.take(self: &mut Self, value: &T): T? {
+pub mut fn OrderedSet.take(value: &T): T? {
     if let kv = self.map.remove_entry(value) {
         let pair = move kv;
         return pair.0;
@@ -109,7 +109,7 @@ pub fn OrderedSet.take(self: &mut Self, value: &T): T? {
 }
 
 /// Removes and returns the smallest element, or `null` when empty.
-pub fn OrderedSet.pop_first(self: &mut Self): T? {
+pub mut fn OrderedSet.pop_first(): T? {
     if let kv = self.map.pop_first() {
         let pair = move kv;
         return pair.0;
@@ -118,7 +118,7 @@ pub fn OrderedSet.pop_first(self: &mut Self): T? {
 }
 
 /// Removes and returns the largest element, or `null` when empty.
-pub fn OrderedSet.pop_last(self: &mut Self): T? {
+pub mut fn OrderedSet.pop_last(): T? {
     if let kv = self.map.pop_last() {
         let pair = move kv;
         return pair.0;
@@ -127,17 +127,17 @@ pub fn OrderedSet.pop_last(self: &mut Self): T? {
 }
 
 /// Removes and drops all elements, freeing all tree nodes.
-pub fn OrderedSet.clear(self: &mut Self) {
+pub mut fn OrderedSet.clear() {
     self.map.clear();
 }
 
 /// Keeps only elements where `keep(&elem)` returns `true` (visited in ascending order).
-pub fn OrderedSet.retain<F: FnMut(&T): bool>(self: &mut Self, keep: F) {
+pub mut fn OrderedSet.retain<F: FnMut(&T): bool>(keep: F) {
     self.map.retain_keys(move keep);
 }
 
 /// Moves every element of `other` into `self`. Panics on allocation failure.
-pub fn OrderedSet.extend(self: &mut Self, other: OrderedSet<T>) {
+pub mut fn OrderedSet.extend(other: OrderedSet<T>) {
     let o = move other;
     self.map.extend(move o.map);
 }
@@ -145,25 +145,25 @@ pub fn OrderedSet.extend(self: &mut Self, other: OrderedSet<T>) {
 /// Moves every element of `other` into `self`, returning `AllocError` if allocation fails.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn OrderedSet.try_extend(self: &mut Self, other: OrderedSet<T>) fails AllocError {
+pub mut fn OrderedSet.try_extend(other: OrderedSet<T>) fails AllocError {
     let o = move other;
     try self.map.try_extend(move o.map);
     return ok();
 }
 
 /// Forward iterator yielding `&T` in ascending order.
-pub ref struct OrderedSetIter<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
+pub ref struct OrderedSetIter<T: ops::Eq + ops::Order>: iter::Iterator, Copy {
     inner: OrderedMapIter<T, u8>;
 }
 
-type OrderedSetIter.Item = &T;
+type OrderedSetIter::Item = &T;
 
 /// Returns an ascending iterator yielding `&T`.
-pub fn OrderedSet.iter(self: &Self): OrderedSetIter<T> {
+pub fn OrderedSet.iter(): OrderedSetIter<T> {
     return OrderedSetIter<T> { inner: self.map.iter() };
 }
 
-fn OrderedSetIter.peek(self: &Self): &T? from self.inner {
+fn OrderedSetIter.peek(): &T? from self.inner {
     if let kv = self.inner.peek() {
         return kv.0;
     }
@@ -171,7 +171,7 @@ fn OrderedSetIter.peek(self: &Self): &T? from self.inner {
 }
 
 /// Advances the iterator and returns the next `&T`, or `null` at the end.
-pub fn OrderedSetIter.next(self: &mut Self): &T? from self.inner {
+pub mut fn OrderedSetIter.next(): &T? from self.inner {
     if let kv = self.inner.next() {
         return kv.0;
     }
@@ -179,19 +179,19 @@ pub fn OrderedSetIter.next(self: &mut Self): &T? from self.inner {
 }
 
 /// Reverse iterator yielding `&T` in descending order.
-pub ref struct OrderedSetRevIter<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
+pub ref struct OrderedSetRevIter<T: ops::Eq + ops::Order>: iter::Iterator, Copy {
     inner: OrderedMapRevIter<T, u8>;
 }
 
-type OrderedSetRevIter.Item = &T;
+type OrderedSetRevIter::Item = &T;
 
 /// Returns a descending iterator yielding `&T`.
-pub fn OrderedSet.iter_rev(self: &Self): OrderedSetRevIter<T> {
+pub fn OrderedSet.iter_rev(): OrderedSetRevIter<T> {
     return OrderedSetRevIter<T> { inner: self.map.iter_rev() };
 }
 
 /// Steps backward and returns the next `&T` in descending order, or `null`.
-pub fn OrderedSetRevIter.next(self: &mut Self): &T? from self.inner {
+pub mut fn OrderedSetRevIter.next(): &T? from self.inner {
     if let kv = self.inner.next() {
         return kv.0;
     }
@@ -199,15 +199,15 @@ pub fn OrderedSetRevIter.next(self: &mut Self): &T? from self.inner {
 }
 
 /// Ascending iterator over elements of an `OrderedSet` within `(start, end)` bounds.
-pub ref struct OrderedSetRange<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
+pub ref struct OrderedSetRange<T: ops::Eq + ops::Order>: iter::Iterator, Copy {
     inner: OrderedMapRange<T, u8>;
 }
 
-type OrderedSetRange.Item = &T;
+type OrderedSetRange::Item = &T;
 
 /// Returns an ascending iterator over stored elements matching `start`..`end`.
 pub fn OrderedSet.range(
-    self: &Self,
+    
     start: Bound<&T>,
     end: Bound<&T>
 ): OrderedSetRange<T> from self, end {
@@ -215,7 +215,7 @@ pub fn OrderedSet.range(
 }
 
 /// Advances the range iterator and returns the next `&T`, or `null`.
-pub fn OrderedSetRange.next(self: &mut Self): &T? from self.inner {
+pub mut fn OrderedSetRange.next(): &T? from self.inner {
     if let kv = self.inner.next() {
         return kv.0;
     }
@@ -223,19 +223,19 @@ pub fn OrderedSetRange.next(self: &mut Self): &T? from self.inner {
 }
 
 /// Draining iterator emptying an `OrderedSet` and yielding elements in ascending order.
-pub ref struct OrderedSetDrain<T: ops::Eq + ops::Order> impl iter::Iterator {
+pub ref struct OrderedSetDrain<T: ops::Eq + ops::Order>: iter::Iterator {
     inner: OrderedMapDrain<T, u8>;
 }
 
-type OrderedSetDrain.Item = T;
+type OrderedSetDrain::Item = T;
 
 /// Empties `self` and returns a draining iterator yielding all `T` in ascending order.
-pub fn OrderedSet.drain(self: &mut Self): OrderedSetDrain<T> {
+pub mut fn OrderedSet.drain(): OrderedSetDrain<T> {
     return OrderedSetDrain<T> { inner: self.map.drain() };
 }
 
 /// Removes and returns the next element in ascending order, or `null` when empty.
-pub fn OrderedSetDrain.next(self: &mut Self): T? {
+pub mut fn OrderedSetDrain.next(): T? {
     if let kv = self.inner.next() {
         let pair = move kv;
         return pair.0;
@@ -244,7 +244,7 @@ pub fn OrderedSetDrain.next(self: &mut Self): T? {
 }
 
 /// True when every element of `self` is also in `other` (`self ⊆ other`).
-pub fn OrderedSet.is_subset(self: &Self, other: &OrderedSet<T>): bool {
+pub fn OrderedSet.is_subset(other: &OrderedSet<T>): bool {
     if (self.len() > other.len()) {
         return false;
     }
@@ -278,12 +278,12 @@ pub fn OrderedSet.is_subset(self: &Self, other: &OrderedSet<T>): bool {
 }
 
 /// True when `self` holds every element of `other` (`self ⊇ other`).
-pub fn OrderedSet.is_superset(self: &Self, other: &OrderedSet<T>): bool {
+pub fn OrderedSet.is_superset(other: &OrderedSet<T>): bool {
     return other.is_subset(self);
 }
 
 /// True when `self` and `other` share no elements.
-pub fn OrderedSet.is_disjoint(self: &Self, other: &OrderedSet<T>): bool {
+pub fn OrderedSet.is_disjoint(other: &OrderedSet<T>): bool {
     var a = self.iter();
     var b = other.iter();
     while (true) {
@@ -310,23 +310,23 @@ pub fn OrderedSet.is_disjoint(self: &Self, other: &OrderedSet<T>): bool {
 }
 
 /// Lazy ascending iterator over elements present in both `self` and `other`.
-pub ref struct OrderedSetIntersection<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
+pub ref struct OrderedSetIntersection<T: ops::Eq + ops::Order>: iter::Iterator, Copy {
     a: OrderedSetIter<T>;
     b: OrderedSetIter<T>;
 }
 
-type OrderedSetIntersection.Item = &T;
+type OrderedSetIntersection::Item = &T;
 
 /// Returns a lazy zero-alloc intersection iterator (`self ∩ other`) in ascending order.
 pub fn OrderedSet.intersection(
-    self: &Self,
+    
     other: &OrderedSet<T>
 ): OrderedSetIntersection<T> from self, other {
     return OrderedSetIntersection<T> { a: self.iter(), b: other.iter() };
 }
 
 /// Returns the next element in both sets in ascending order, or `null`.
-pub fn OrderedSetIntersection.next(self: &mut Self): &T? from self.a {
+pub mut fn OrderedSetIntersection.next(): &T? from self.a {
     while (true) {
         let oa = self.a.peek();
         let ob = self.b.peek();
@@ -351,23 +351,23 @@ pub fn OrderedSetIntersection.next(self: &mut Self): &T? from self.a {
 }
 
 /// Lazy ascending iterator over elements in `self` and not in `other`.
-pub ref struct OrderedSetDifference<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
+pub ref struct OrderedSetDifference<T: ops::Eq + ops::Order>: iter::Iterator, Copy {
     a: OrderedSetIter<T>;
     b: OrderedSetIter<T>;
 }
 
-type OrderedSetDifference.Item = &T;
+type OrderedSetDifference::Item = &T;
 
 /// Returns a lazy zero-alloc difference iterator (`self \ other`) in ascending order.
 pub fn OrderedSet.difference(
-    self: &Self,
+    
     other: &OrderedSet<T>
 ): OrderedSetDifference<T> from self, other {
     return OrderedSetDifference<T> { a: self.iter(), b: other.iter() };
 }
 
 /// Returns the next element in `self` absent from `other` in ascending order, or `null`.
-pub fn OrderedSetDifference.next(self: &mut Self): &T? from self.a {
+pub mut fn OrderedSetDifference.next(): &T? from self.a {
     while (true) {
         let oa = self.a.peek();
         if (oa == null) {
@@ -408,16 +408,16 @@ fn borrow_from_pair<T: ops::Eq + ops::Order>(_pair: OrderedSetPair<T>, ptr: cons
 }
 
 /// Lazy ascending iterator over elements in either `self` or `other` without duplicates.
-pub ref struct OrderedSetUnion<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
+pub ref struct OrderedSetUnion<T: ops::Eq + ops::Order>: iter::Iterator, Copy {
     pair: OrderedSetPair<T>;
     a: OrderedSetIter<T>;
     b: OrderedSetIter<T>;
 }
 
-type OrderedSetUnion.Item = &T;
+type OrderedSetUnion::Item = &T;
 
 /// Returns a lazy zero-alloc union iterator (`self ∪ other`) in ascending order.
-pub fn OrderedSet.union(self: &Self, other: &OrderedSet<T>): OrderedSetUnion<T> from self, other {
+pub fn OrderedSet.union(other: &OrderedSet<T>): OrderedSetUnion<T> from self, other {
     return OrderedSetUnion<T> {
         pair: OrderedSetPair<T> { first: self, second: other },
         a: self.iter(),
@@ -426,7 +426,7 @@ pub fn OrderedSet.union(self: &Self, other: &OrderedSet<T>): OrderedSetUnion<T> 
 }
 
 /// Returns the next element in `self ∪ other` in ascending order, or `null`.
-pub fn OrderedSetUnion.next(self: &mut Self): &T? from self.pair {
+pub mut fn OrderedSetUnion.next(): &T? from self.pair {
     let oa = self.a.peek();
     let ob = self.b.peek();
     if let ka = oa {
@@ -462,17 +462,17 @@ pub fn OrderedSetUnion.next(self: &mut Self): &T? from self.pair {
 }
 
 /// Lazy ascending iterator over elements in `self` or `other` but not both.
-pub ref struct OrderedSetSymmetricDifference<T: ops::Eq + ops::Order> impl iter::Iterator, Copy {
+pub ref struct OrderedSetSymmetricDifference<T: ops::Eq + ops::Order>: iter::Iterator, Copy {
     pair: OrderedSetPair<T>;
     a: OrderedSetIter<T>;
     b: OrderedSetIter<T>;
 }
 
-type OrderedSetSymmetricDifference.Item = &T;
+type OrderedSetSymmetricDifference::Item = &T;
 
 /// Returns a lazy zero-alloc symmetric-difference iterator (`self △ other`) in ascending order.
 pub fn OrderedSet.symmetric_difference(
-    self: &Self,
+    
     other: &OrderedSet<T>
 ): OrderedSetSymmetricDifference<T> from self, other {
     return OrderedSetSymmetricDifference<T> {
@@ -483,7 +483,7 @@ pub fn OrderedSet.symmetric_difference(
 }
 
 /// Returns the next element in `self △ other` in ascending order, or `null`.
-pub fn OrderedSetSymmetricDifference.next(self: &mut Self): &T? from self.pair {
+pub mut fn OrderedSetSymmetricDifference.next(): &T? from self.pair {
     while (true) {
         let oa = self.a.peek();
         let ob = self.b.peek();

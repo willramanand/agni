@@ -26,12 +26,12 @@ fn data_ptr(bytes: Slice<u8>): (const u8*)? {
 }
 
 /// A 64-byte Ed25519 signature.
-pub struct Signature impl Eq, Copy, Plain {
+pub struct Signature: Eq, Copy, Plain {
     bytes: u8[64];
 }
 
 /// Equality check for public signature bytes.
-pub fn Signature.Eq.eq(self: &Self, other: &Self): bool {
+pub fn Signature::Eq.eq(other: &Self): bool {
     var i: usize = 0;
     while (i < 64) {
         if (self.bytes[i] != other.bytes[i]) {
@@ -43,22 +43,22 @@ pub fn Signature.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Wraps a raw 64-byte Ed25519 signature.
-pub fn Signature.from_bytes(bytes: &u8[64]): Self {
+pub fn Signature::from_bytes(bytes: &u8[64]): Self {
     return Signature { bytes: *bytes };
 }
 
 /// Views the 64 signature bytes.
-pub fn Signature.as_bytes(self: &Self): &u8[64] {
+pub fn Signature.as_bytes(): &u8[64] {
     return &self.bytes;
 }
 
 /// A 32-byte Ed25519 public verifying key.
-pub struct VerifyingKey impl Eq, Copy, Plain {
+pub struct VerifyingKey: Eq, Copy, Plain {
     bytes: u8[32];
 }
 
 /// Equality check for public verifying key bytes.
-pub fn VerifyingKey.Eq.eq(self: &Self, other: &Self): bool {
+pub fn VerifyingKey::Eq.eq(other: &Self): bool {
     var i: usize = 0;
     while (i < 32) {
         if (self.bytes[i] != other.bytes[i]) {
@@ -70,12 +70,12 @@ pub fn VerifyingKey.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Wraps a raw 32-byte Ed25519 public key.
-pub fn VerifyingKey.from_bytes(bytes: &u8[32]): Self {
+pub fn VerifyingKey::from_bytes(bytes: &u8[32]): Self {
     return VerifyingKey { bytes: *bytes };
 }
 
 /// Views the 32 public key bytes.
-pub fn VerifyingKey.as_bytes(self: &Self): &u8[32] {
+pub fn VerifyingKey.as_bytes(): &u8[32] {
     return &self.bytes;
 }
 
@@ -87,7 +87,7 @@ pub fn VerifyingKey.as_bytes(self: &Self): &u8[32] {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails entropy These cases belong to other operations on the shared error type.
 pub fn VerifyingKey.verify(
-    self: &Self,
+    
     message: Slice<u8>,
     signature: &Signature
 ) fails CryptoError {
@@ -103,7 +103,7 @@ pub fn VerifyingKey.verify(
         );
     }
     if (ok_sig != 1) {
-        return err(CryptoError.bad_signature);
+        return err(CryptoError::bad_signature);
     }
     return ok();
 }
@@ -112,7 +112,7 @@ pub fn VerifyingKey.verify(
 ///
 /// Omits `ops::Eq`, prints redacted via `fmt::Describe`, and cleanses its private key material on
 /// drop. Moving a `SigningKey` may leave prior stack/register copies behind.
-pub struct SigningKey impl fmt::Describe {
+pub struct SigningKey: fmt::Describe {
     priv_key: u8[64];
     pub_key: u8[32];
 }
@@ -125,12 +125,12 @@ drop fn SigningKey(self: &mut SigningKey) {
 }
 
 /// Prints `"SigningKey(redacted)"` so private key bytes never appear in formatted logs.
-pub fn SigningKey.description(self: &Self): StringView {
+pub fn SigningKey.description(): StringView {
     return "SigningKey(redacted)";
 }
 
 /// Constructs a signing key deterministically from a 32-byte RFC 8032 seed.
-pub fn SigningKey.from_seed(seed: &u8[32]): Self {
+pub fn SigningKey::from_seed(seed: &u8[32]): Self {
     var pub_key: u8[32] = [0; 32];
     var priv_key: u8[64] = [0; 64];
     /// SAFETY(ffi): `pub_key` (32B), `priv_key` (64B), and `seed` (32B) match `ED25519_keypair_from_seed` buffer sizes.
@@ -152,10 +152,10 @@ pub fn SigningKey.from_seed(seed: &u8[32]): Self {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed These cases belong to other operations on the shared
 /// error type.
-pub fn SigningKey.generate(): SigningKey fails CryptoError {
+pub fn SigningKey::generate(): SigningKey fails CryptoError {
     var seed: u8[32] = [0; 32];
     os::fill(&mut seed[..]);
-    let key = SigningKey.from_seed(&seed);
+    let key = SigningKey::from_seed(&seed);
     /// SAFETY(ffi): `seed` is an owned 32-byte stack array cleansed via `OPENSSL_cleanse` before return.
     unsafe {
         sys::OPENSSL_cleanse((&raw mut seed[0]).cast<void>(), 32);
@@ -164,7 +164,7 @@ pub fn SigningKey.generate(): SigningKey fails CryptoError {
 }
 
 /// Signs `message` with `self`.
-pub fn SigningKey.sign(self: &Self, message: Slice<u8>): Signature {
+pub fn SigningKey.sign(message: Slice<u8>): Signature {
     var sig: u8[64] = [0; 64];
     /// SAFETY(ffi): `sig` (64B), `data_ptr(message)` (`message.len()`), and `self.priv_key` (64B) satisfy `ED25519_sign` preconditions.
     unsafe {
@@ -182,6 +182,6 @@ pub fn SigningKey.sign(self: &Self, message: Slice<u8>): Signature {
 }
 
 /// Returns the corresponding public verifying key.
-pub fn SigningKey.verifying_key(self: &Self): VerifyingKey {
+pub fn SigningKey.verifying_key(): VerifyingKey {
     return VerifyingKey { bytes: self.pub_key };
 }

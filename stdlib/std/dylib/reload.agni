@@ -52,7 +52,7 @@ const WIN_STILL_ACTIVE: u32 = 259;
 const SESSION_TRIES: u32 = 8;
 
 /// ABI and state-layout header exported by reloadable guest DLLs (`reload_info`).
-pub c struct ReloadInfo impl Copy {
+pub c struct ReloadInfo: Copy {
     /// Version of this header layout.
     pub version: u32;
     /// Reserved; zero.
@@ -101,17 +101,17 @@ pub struct Reloadable<Api> {
 }
 
 fn os_from_slice(bytes: Slice<u8>): OsString {
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     var i: usize = 0;
     while (i < bytes.len()) {
         out.push(bytes[i]);
         i += 1;
     }
-    return OsString.from_bytes(move out);
+    return OsString::from_bytes(move out);
 }
 
 fn path_copy(view: PathView): Path {
-    return Path.from_os(os_from_slice(view.as_bytes()));
+    return Path::from_os(os_from_slice(view.as_bytes()));
 }
 
 fn read_stamp(stamp_path: &Path): ArrayList<u8>? {
@@ -127,16 +127,16 @@ fn read_stamp(stamp_path: &Path): ArrayList<u8>? {
 
 fn dylib_missing(name: Slice<u8>, msg: StringView): DylibError {
     return DylibError {
-        kind: DylibErrorKind.missing,
-        name: String.from_utf8_lossy(name),
-        os_message: String.from(msg),
+        kind: DylibErrorKind::missing,
+        name: String::from_utf8_lossy(name),
+        os_message: String::from(msg),
         expected: 0,
         found: 0,
     };
 }
 
 fn push_u64_dec(out: &mut ArrayList<u8>, val: u64) {
-    var digits = ArrayList<u8>.new();
+    var digits = ArrayList<u8>::new();
     var v = val;
     if (v == 0) {
         out.push(48);
@@ -236,7 +236,7 @@ fn pid_alive(pid: u64): bool {
 
 // NUL-terminated copy of `path` for a C call.
 fn c_path(path: Slice<u8>): ArrayList<u8> {
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     for (i in 0..path.len()) {
         out.push(path[i]);
     }
@@ -326,13 +326,13 @@ fn prune_sessions(hot_root: &Path, own_pid: u64) {
         if (!is_dir || pid == own_pid || pid_alive(pid)) {
             continue;
         }
-        let dir = hot_root.view().join(PathView.from_bytes(e.name.as_bytes()));
+        let dir = hot_root.view().join(PathView::from_bytes(e.name.as_bytes()));
         var clean = true;
         match fs::read_dir(dir.view()) {
             ok(files) => {
                 for (j in 0..files.len()) {
                     let f = dir.view().join(
-                        PathView.from_bytes(files[j].name.as_bytes())
+                        PathView::from_bytes(files[j].name.as_bytes())
                     );
                     match fs::remove_file(f.view()) {
                         ok() => {},
@@ -356,15 +356,15 @@ fn prune_sessions(hot_root: &Path, own_pid: u64) {
 // (RO review 11): a second host, or a run that overlaps the last one, never writes over an
 // image another live host has mapped. Sessions of ended hosts are pruned first.
 fn make_session_dir(src: &Path, base: PathView): Path fails DylibError {
-    let agni_dir = base.join(PathView.from_bytes(".agni".bytes()));
-    let hot_root = agni_dir.view().join(PathView.from_bytes("hot".bytes()));
+    let agni_dir = base.join(PathView::from_bytes(".agni".bytes()));
+    let hot_root = agni_dir.view().join(PathView::from_bytes("hot".bytes()));
     if (!make_private_dir(&agni_dir, true) || !make_private_dir(&hot_root, true)) {
         return err(dylib_missing(src.as_bytes(), "failed to create .agni/hot directory"));
     }
     let pid = current_pid();
     prune_sessions(&hot_root, pid);
     for (_t in 0..SESSION_TRIES) {
-        var nonce_bytes = ArrayList<u8>.new();
+        var nonce_bytes = ArrayList<u8>::new();
         for (var k: usize = 0; k < 8; k += 1) {
             nonce_bytes.push(0);
         }
@@ -373,11 +373,11 @@ fn make_session_dir(src: &Path, base: PathView): Path fails DylibError {
         for (var k: usize = 0; k < 8; k += 1) {
             nonce = (nonce << 8) | (nonce_bytes[k] as u64);
         }
-        var name = ArrayList<u8>.new();
+        var name = ArrayList<u8>::new();
         push_u64_dec(&mut name, pid);
         name.push(45); // '-'
         push_u64_hex(&mut name, nonce);
-        let dir = hot_root.view().join(PathView.from_bytes(name.as_slice()));
+        let dir = hot_root.view().join(PathView::from_bytes(name.as_slice()));
         if (make_private_dir(&dir, false)) {
             return ok(dir);
         }
@@ -388,7 +388,7 @@ fn make_session_dir(src: &Path, base: PathView): Path fails DylibError {
 }
 
 fn copy_to_hot(src: &Path, hot_dir: &Path, gen: u64): Path fails DylibError {
-    var name = ArrayList<u8>.new();
+    var name = ArrayList<u8>::new();
     for (var i: usize = 0; i < 4; i += 1) {
         name.push("hot_".bytes()[i]);
     }
@@ -404,7 +404,7 @@ fn copy_to_hot(src: &Path, hot_dir: &Path, gen: u64): Path fails DylibError {
         }
     }
     let hview = hot_dir.view();
-    let dst = hview.join(PathView.from_bytes(name.as_slice()));
+    let dst = hview.join(PathView::from_bytes(name.as_slice()));
     let bytes = match fs::read_file(src.view()) {
         ok(b) => move b,
         err(_) => { // non-fatal: caller handles fallback state directly
@@ -424,7 +424,7 @@ fn copy_to_hot(src: &Path, hot_dir: &Path, gen: u64): Path fails DylibError {
 unsafe fn load_candidate<Api>(staged_dll: &Path): (Loaded<Api>, ReloadInfo) fails DylibError {
     /// SAFETY(ffi): Staged DLL path is opened and its `reload_info` + `Api` symbol ABI contract is upheld by caller.
     unsafe {
-        let lib = try Library.open(staged_dll.view());
+        let lib = try Library::open(staged_dll.view());
         lib.bind_host_runtime();
         let sym = try lib.symbol<extern C fn(): ReloadInfo>("reload_info");
         let loaded_info = sym.get()();
@@ -452,10 +452,10 @@ unsafe fn load_candidate<Api>(staged_dll: &Path): (Loaded<Api>, ReloadInfo) fail
 /// blocked by Windows file locking and no other host's mapped image is overwritten), binding
 /// host runtime hooks, and loading the `Api` symbol table.
 /// @fails Reports an invalid library path or a loader error.
-pub unsafe fn Reloadable.open<ref P: PathLike>(dll: P): Self fails DylibError {
+pub unsafe fn Reloadable::open<ref P: PathLike>(dll: P): Self fails DylibError {
     let view = dll.as_path_view();
     let src = path_copy(view);
-    var base = Path.from_os(os_from_slice(".".bytes()));
+    var base = Path::from_os(os_from_slice(".".bytes()));
     let sview = src.view();
     if let parent = sview.parent() {
         if (parent.as_bytes().len() > 0) {
@@ -464,7 +464,7 @@ pub unsafe fn Reloadable.open<ref P: PathLike>(dll: P): Self fails DylibError {
     }
     let hot_dir = try make_session_dir(&src, base.view());
     let sb = src.as_bytes();
-    var stamp_bytes = ArrayList<u8>.new();
+    var stamp_bytes = ArrayList<u8>::new();
     for (i in 0..sb.len()) {
         stamp_bytes.push(sb[i]);
     }
@@ -472,9 +472,9 @@ pub unsafe fn Reloadable.open<ref P: PathLike>(dll: P): Self fails DylibError {
     for (i in 0..suffix.len()) {
         stamp_bytes.push(suffix[i]);
     }
-    let stamp_path = Path.from_os(OsString.from_bytes(move stamp_bytes));
+    let stamp_path = Path::from_os(OsString::from_bytes(move stamp_bytes));
 
-    var initial_stamp = ArrayList<u8>.new();
+    var initial_stamp = ArrayList<u8>::new();
     var has_s = false;
     if let s = read_stamp(&stamp_path) {
         initial_stamp = move s;
@@ -496,19 +496,19 @@ pub unsafe fn Reloadable.open<ref P: PathLike>(dll: P): Self fails DylibError {
                 generation: gen,
                 current: move loaded,
                 cur_info: info_val,
-                retired: ArrayList<Loaded<Api>>.new(),
+                retired: ArrayList<Loaded<Api>>::new(),
             }
         );
     }
 }
 
 /// Returns the active guest function table.
-pub fn Reloadable.fns(self: &Self): &Api {
+pub fn Reloadable.fns(): &Api {
     return self.current.fns();
 }
 
 /// Returns the active guest's state `LayoutId`.
-pub fn Reloadable.state_layout(self: &Self): LayoutId {
+pub fn Reloadable.state_layout(): LayoutId {
     return LayoutId {
         hi: self.cur_info.state_layout_hi,
         lo: self.cur_info.state_layout_lo,
@@ -516,14 +516,13 @@ pub fn Reloadable.state_layout(self: &Self): LayoutId {
 }
 
 /// Returns the active guest's full `ReloadInfo`.
-pub fn Reloadable.info(self: &Self): ReloadInfo {
+pub fn Reloadable.info(): ReloadInfo {
     return self.cur_info;
 }
 
-unsafe fn Reloadable.stage_next(
-    self: &mut Self
-): (Loaded<Api>?, ReloadInfo?, ReloadOutcome?) fails DylibError {
-    var next_stamp = ArrayList<u8>.new();
+unsafe mut fn Reloadable.stage_next(
+    ): (Loaded<Api>?, ReloadInfo?, ReloadOutcome?) fails DylibError {
+    var next_stamp = ArrayList<u8>::new();
     if let st = read_stamp(&self.stamp_path) {
         next_stamp = move st;
     } else {
@@ -539,11 +538,11 @@ unsafe fn Reloadable.stage_next(
     let staged = try copy_to_hot(&self.dll_path, &self.hot_dir, self.generation);
     /// SAFETY(ffi): Staged reload candidate ABI and migration contract are upheld by `Reloadable` caller.
     unsafe {
-        let lib = match Library.open(staged.view()) {
+        let lib = match Library::open(staged.view()) {
             ok(v) => move v,
             err(e) => {
                 return ok(
-                    (null, null, ReloadOutcome.refused { reason: move e.os_message })
+                    (null, null, ReloadOutcome::refused { reason: move e.os_message })
                 );
             },
         };
@@ -552,7 +551,7 @@ unsafe fn Reloadable.stage_next(
             ok(s) => s,
             err(e) => {
                 return ok(
-                    (null, null, ReloadOutcome.refused { reason: move e.os_message })
+                    (null, null, ReloadOutcome::refused { reason: move e.os_message })
                 );
             },
         };
@@ -562,8 +561,8 @@ unsafe fn Reloadable.stage_next(
                 (
                     null,
                     null,
-                    ReloadOutcome.refused {
-                        reason: String.from("unsupported ReloadInfo version")
+                    ReloadOutcome::refused {
+                        reason: String::from("unsupported ReloadInfo version")
                     }
                 )
             );
@@ -576,7 +575,7 @@ unsafe fn Reloadable.stage_next(
                 (
                     null,
                     null,
-                    ReloadOutcome.refused { reason: String.from("API layout mismatch") }
+                    ReloadOutcome::refused { reason: String::from("API layout mismatch") }
                 )
             );
         }
@@ -584,7 +583,7 @@ unsafe fn Reloadable.stage_next(
             ok(v) => move v,
             err(e) => {
                 return ok(
-                    (null, null, ReloadOutcome.refused { reason: move e.os_message })
+                    (null, null, ReloadOutcome::refused { reason: move e.os_message })
                 );
             },
         };
@@ -595,7 +594,7 @@ unsafe fn Reloadable.stage_next(
 /// Polls for a newly published `.reload` stamp and swaps to the new guest if API and state
 /// layouts match (refusing state layout changes without migration).
 /// @fails Reports a load or compatibility failure for the proposed generation.
-pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError {
+pub unsafe mut fn Reloadable.poll(): ReloadOutcome? fails DylibError {
     /// SAFETY(ffi): Caller ensures no incompatible live state borrows across hot-reload candidate swap.
     unsafe {
         let (maybe_loaded, maybe_info, maybe_err) = try self.stage_next();
@@ -610,8 +609,8 @@ pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError 
                     var drop_nl = move nl;
                     self.retired.push(move drop_nl);
                     return ok(
-                        ReloadOutcome.refused {
-                            reason: String.from("state layout changed without migration"),
+                        ReloadOutcome::refused {
+                            reason: String::from("state layout changed without migration"),
                         }
                     );
                 }
@@ -619,7 +618,7 @@ pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError 
                 memory::swap(&mut self.current, &mut swap_nl);
                 self.retired.push(move swap_nl);
                 self.cur_info = ni;
-                return ok(ReloadOutcome.swapped);
+                return ok(ReloadOutcome::swapped);
             }
         }
         return ok(null);
@@ -629,8 +628,8 @@ pub unsafe fn Reloadable.poll(self: &mut Self): ReloadOutcome? fails DylibError 
 /// Polls for a newly published `.reload` stamp; if `state_layout` differs, invokes
 /// `migrate(old_fns, new_fns, old_info, new_info, ctx)` and commits the swap only when it returns `true`.
 /// @fails Reports a load or compatibility failure for the proposed generation.
-pub unsafe fn Reloadable.poll_migrating(
-    self: &mut Self,
+pub unsafe mut fn Reloadable.poll_migrating(
+    
     ctx: u8*,
     migrate: fn(&Api, &Api, &ReloadInfo, &ReloadInfo, u8*): bool
 ): ReloadOutcome? fails DylibError {
@@ -655,8 +654,8 @@ pub unsafe fn Reloadable.poll_migrating(
                     )) {
                         self.retired.push(move cand);
                         return ok(
-                            ReloadOutcome.refused {
-                                reason: String.from("state layout migration declined"),
+                            ReloadOutcome::refused {
+                                reason: String::from("state layout migration declined"),
                             }
                         );
                     }
@@ -664,7 +663,7 @@ pub unsafe fn Reloadable.poll_migrating(
                 memory::swap(&mut self.current, &mut cand);
                 self.retired.push(move cand);
                 self.cur_info = ni;
-                return ok(ReloadOutcome.swapped);
+                return ok(ReloadOutcome::swapped);
             }
         }
         return ok(null);

@@ -55,7 +55,7 @@ pub enum IsolationLevel: u8 impl Copy {
 /// sets `SQL_ATTR_TXN_ISOLATION` (restored after the transaction) and treats `read_only` as a
 /// driver hint (`SQL_ATTR_ACCESS_MODE`, not enforced by SQL Server); PostgreSQL and MySQL run
 /// `SET TRANSACTION ... [READ ONLY]` as the transaction's first statement (enforced).
-pub struct TxOptions impl Copy {
+pub struct TxOptions: Copy {
     /// Isolation level (`null`: the connection's current level).
     pub isolation: IsolationLevel?;
     /// Reject writes inside the transaction where the backend enforces it.
@@ -63,12 +63,12 @@ pub struct TxOptions impl Copy {
 }
 
 /// Server-default isolation, read-write.
-pub fn TxOptions.default(): TxOptions {
+pub fn TxOptions::default(): TxOptions {
     return TxOptions { isolation: null, read_only: false };
 }
 
 /// SQL keywords of `level` for `SET TRANSACTION ISOLATION LEVEL` (snapshot excluded).
-pub fn IsolationLevel.sql_name(self: &Self): StringView {
+pub fn IsolationLevel.sql_name(): StringView {
     return match *self {
         .read_uncommitted => "READ UNCOMMITTED",
         .read_committed => "READ COMMITTED",
@@ -80,7 +80,7 @@ pub fn IsolationLevel.sql_name(self: &Self): StringView {
 
 /// Marks a struct with its SQL table name (`@sql::Table { name: "players" }`).
 @meta::annotation("struct")
-pub ref struct Table impl Copy {
+pub ref struct Table: Copy {
     /// Literal table name, including any dots.
     pub name: StringView;
     /// Schema identifier, quoted separately. The empty default means unqualified.
@@ -89,23 +89,23 @@ pub ref struct Table impl Copy {
 
 /// Reads the table metadata of a fully visible record.
 /// @fails SqlError for absent metadata, hidden fields or an empty identifier.
-pub fn Table.of<T: meta::Record>(): Table fails SqlError {
+pub fn Table::of<T: meta::Record>(): Table fails SqlError {
     if (meta::has_hidden<T>()) {
-        return err(SqlError.of(.missing_table_metadata));
+        return err(SqlError::of(.missing_table_metadata));
     }
     if let tbl = meta::of<T>().annotation<Table>() {
         if (tbl.name.is_empty()) {
             return err(
-                SqlError.with_detail(.missing_table_metadata, 0, "empty @sql::Table name")
+                SqlError::with_detail(.missing_table_metadata, 0, "empty @sql::Table name")
             );
         }
         return ok(tbl);
     }
-    return err(SqlError.of(.missing_table_metadata));
+    return err(SqlError::of(.missing_table_metadata));
 }
 
 /// Writes the table name, quoting each supplied identifier independently.
-pub fn Table.append_quoted(self: &Self, out: &mut String, dialect: Dialect) {
+pub fn Table.append_quoted(out: &mut String, dialect: Dialect) {
     if (!self.schema.is_empty()) {
         dialect.append_quoted_ident(out, self.schema);
         out.push('.');
@@ -115,23 +115,23 @@ pub fn Table.append_quoted(self: &Self, out: &mut String, dialect: Dialect) {
 
 /// Marks the primary-key field on a `@sql::Table` struct (`@sql::PrimaryKey`).
 @meta::annotation("field")
-pub struct PrimaryKey impl Copy {}
+pub struct PrimaryKey: Copy {}
 
 /// Overrides the SQL column name for a struct field (`@sql::Column { name: "motd" }`).
 @meta::annotation("field")
-pub ref struct Column impl Copy {
+pub ref struct Column: Copy {
     /// SQL column name or alias.
     pub name: StringView;
 }
 
 /// Causes `decode_row<T>` to fail with `SqlErrorKind.extra_column` when unmapped columns appear.
 @meta::annotation("struct")
-pub struct DenyExtraColumns impl Copy {}
+pub struct DenyExtraColumns: Copy {}
 
 /// Marks a database-generated field (for example an `INTEGER PRIMARY KEY` identity column)
 /// skipped by `table::insert_auto`.
 @meta::annotation("field")
-pub struct AutoIncrement impl Copy {}
+pub struct AutoIncrement: Copy {}
 
 /// Decodes an integer-backed fieldless enum from a SQL cell via its backing integer `I` and `from_raw`.
 /// @fails SqlError if the cell cannot decode to `I` or `from_raw(raw)` returns `null`.
@@ -140,11 +140,11 @@ pub fn decode_enum<
     I: SqlDecode,
     F: FnOnce(I): E?
 >(val: &SqlValue, from_raw: F): E fails SqlError {
-    let raw = try I.from_sql(val);
+    let raw = try I::from_sql(val);
     if let parsed = from_raw(move raw) {
         return ok(parsed);
     }
-    return err(SqlError.with_detail(.type_mismatch, 0, "invalid enum discriminant"));
+    return err(SqlError::with_detail(.type_mismatch, 0, "invalid enum discriminant"));
 }
 
 /// Normalized cell value read from a database result set.
@@ -164,7 +164,7 @@ pub enum SqlValue {
 }
 
 /// Owned parameter value bound cleanly to `?` placeholders across SQLite and ODBC.
-pub enum SqlParam impl SqlEncode {
+pub enum SqlParam: SqlEncode {
     /// Bind SQL `NULL`.
     null_val,
     /// Bind boolean.
@@ -191,7 +191,7 @@ pub enum SqlParam impl SqlEncode {
 
 /// Canonical text of a date / time / timestamp / decimal / UUID parameter (how SQLite stores
 /// it and ODBC sends time, decimal and UUID values); `null` for the other variants.
-pub fn SqlParam.typed_text(self: &Self): String? {
+pub fn SqlParam.typed_text(): String? {
     match self {
         .date_val { v } => {
             return v.to_text();
@@ -203,7 +203,7 @@ pub fn SqlParam.typed_text(self: &Self): String? {
             return v.to_text();
         },
         .decimal_val { v } => {
-            return String.from(v.view());
+            return String::from(v.view());
         },
         .uuid_val { v } => {
             return v.to_string();
@@ -215,144 +215,144 @@ pub fn SqlParam.typed_text(self: &Self): String? {
 }
 
 /// Clones a `SqlParam`.
-pub fn SqlParam.clone_param(self: &Self): SqlParam {
+pub fn SqlParam.clone_param(): SqlParam {
     match self {
         .null_val => {
-            return SqlParam.null_val;
+            return SqlParam::null_val;
         },
         .bool_val { v } => {
-            return SqlParam.bool_val { v: *v };
+            return SqlParam::bool_val { v: *v };
         },
         .i64_val { v } => {
-            return SqlParam.i64_val { v: *v };
+            return SqlParam::i64_val { v: *v };
         },
         .f64_val { v } => {
-            return SqlParam.f64_val { v: *v };
+            return SqlParam::f64_val { v: *v };
         },
         .text_val { v } => {
-            return SqlParam.text_val { v: String.from(v.view()) };
+            return SqlParam::text_val { v: String::from(v.view()) };
         },
         .bytes_val { v } => {
-            var copy = ArrayList<u8>.new();
+            var copy = ArrayList<u8>::new();
             copy.extend_from_slice(v.as_slice());
-            return SqlParam.bytes_val { v: move copy };
+            return SqlParam::bytes_val { v: move copy };
         },
         .date_val { v } => {
-            return SqlParam.date_val {
+            return SqlParam::date_val {
                 v: Date { year: v.year, month: v.month, day: v.day }
             };
         },
         .time_val { v } => {
-            return SqlParam.time_val { v: copy_time(v) };
+            return SqlParam::time_val { v: copy_time(v) };
         },
         .timestamp_val { v } => {
-            return SqlParam.timestamp_val { v: copy_timestamp(v) };
+            return SqlParam::timestamp_val { v: copy_timestamp(v) };
         },
         .decimal_val { v } => {
-            return SqlParam.decimal_val { v: v.clone() };
+            return SqlParam::decimal_val { v: v.clone() };
         },
         .uuid_val { v } => {
-            return SqlParam.uuid_val { v: Uuid { bytes: v.bytes } };
+            return SqlParam::uuid_val { v: Uuid { bytes: v.bytes } };
         },
     }
 }
 
 /// Clones a `SqlParam`.
-pub fn SqlParam.clone(self: &Self): SqlParam {
+pub fn SqlParam.clone(): SqlParam {
     return self.clone_param();
 }
 
 /// Returns a SQL `NULL` parameter.
-pub fn SqlParam.null_param(): SqlParam {
-    return SqlParam.null_val;
+pub fn SqlParam::null_param(): SqlParam {
+    return SqlParam::null_val;
 }
 
 /// Returns a boolean parameter.
-pub fn SqlParam.of_bool(v: bool): SqlParam {
-    return SqlParam.bool_val { v: v };
+pub fn SqlParam::of_bool(v: bool): SqlParam {
+    return SqlParam::bool_val { v: v };
 }
 
 /// Returns a boolean parameter, or `null_param()` when `v` is `null`.
-pub fn SqlParam.of_opt_bool(v: bool?): SqlParam {
+pub fn SqlParam::of_opt_bool(v: bool?): SqlParam {
     if let val = v {
-        return SqlParam.of_bool(val);
+        return SqlParam::of_bool(val);
     }
-    return SqlParam.null_param();
+    return SqlParam::null_param();
 }
 
 /// Returns an `i32` integer parameter.
-pub fn SqlParam.of_i32(v: i32): SqlParam {
-    return SqlParam.i64_val { v: v as i64 };
+pub fn SqlParam::of_i32(v: i32): SqlParam {
+    return SqlParam::i64_val { v: v as i64 };
 }
 
 /// Returns an `i32` integer parameter, or `null_param()` when `v` is `null`.
-pub fn SqlParam.of_opt_i32(v: i32?): SqlParam {
+pub fn SqlParam::of_opt_i32(v: i32?): SqlParam {
     if let val = v {
-        return SqlParam.of_i32(val);
+        return SqlParam::of_i32(val);
     }
-    return SqlParam.null_param();
+    return SqlParam::null_param();
 }
 
 /// Returns an `i64` integer parameter.
-pub fn SqlParam.of_i64(v: i64): SqlParam {
-    return SqlParam.i64_val { v: v };
+pub fn SqlParam::of_i64(v: i64): SqlParam {
+    return SqlParam::i64_val { v: v };
 }
 
 /// Returns an `i64` integer parameter, or `null_param()` when `v` is `null`.
-pub fn SqlParam.of_opt_i64(v: i64?): SqlParam {
+pub fn SqlParam::of_opt_i64(v: i64?): SqlParam {
     if let val = v {
-        return SqlParam.of_i64(val);
+        return SqlParam::of_i64(val);
     }
-    return SqlParam.null_param();
+    return SqlParam::null_param();
 }
 
 /// Returns an `f64` floating-point parameter.
-pub fn SqlParam.of_f64(v: f64): SqlParam {
-    return SqlParam.f64_val { v: v };
+pub fn SqlParam::of_f64(v: f64): SqlParam {
+    return SqlParam::f64_val { v: v };
 }
 
 /// Returns an `f64` floating-point parameter, or `null_param()` when `v` is `null`.
-pub fn SqlParam.of_opt_f64(v: f64?): SqlParam {
+pub fn SqlParam::of_opt_f64(v: f64?): SqlParam {
     if let val = v {
-        return SqlParam.of_f64(val);
+        return SqlParam::of_f64(val);
     }
-    return SqlParam.null_param();
+    return SqlParam::null_param();
 }
 
 /// Returns an owned UTF-8 text parameter copied from any `Text`.
-pub fn SqlParam.of_text<ref T: Text>(text: T): SqlParam {
-    return SqlParam.text_val { v: String.from(text.view()) };
+pub fn SqlParam::of_text<ref T: Text>(text: T): SqlParam {
+    return SqlParam::text_val { v: String::from(text.view()) };
 }
 
 /// Returns an owned UTF-8 text parameter from `text`, or `null_param()` when `text` is `null`.
-pub fn SqlParam.of_opt_text(text: StringView?): SqlParam {
+pub fn SqlParam::of_opt_text(text: StringView?): SqlParam {
     if let v = text {
-        return SqlParam.of_text(v);
+        return SqlParam::of_text(v);
     }
-    return SqlParam.null_param();
+    return SqlParam::null_param();
 }
 
 /// Returns an owned UTF-8 text parameter from optional `&String`, or `null_param()` when `null`.
-pub fn SqlParam.of_opt_string(text: &String?): SqlParam {
+pub fn SqlParam::of_opt_string(text: &String?): SqlParam {
     if let v = text {
-        return SqlParam.of_text(v.view());
+        return SqlParam::of_text(v.view());
     }
-    return SqlParam.null_param();
+    return SqlParam::null_param();
 }
 
 /// Returns an owned binary `BLOB` parameter copied from `bytes`.
-pub fn SqlParam.of_bytes(bytes: Slice<u8>): SqlParam {
-    var copy = ArrayList<u8>.new();
+pub fn SqlParam::of_bytes(bytes: Slice<u8>): SqlParam {
+    var copy = ArrayList<u8>::new();
     copy.extend_from_slice(bytes);
-    return SqlParam.bytes_val { v: move copy };
+    return SqlParam::bytes_val { v: move copy };
 }
 
 /// Returns an owned binary `BLOB` parameter copied from `bytes`, or `null_param()` when `null`.
-pub fn SqlParam.of_opt_bytes(bytes: Slice<u8>?): SqlParam {
+pub fn SqlParam::of_opt_bytes(bytes: Slice<u8>?): SqlParam {
     if let v = bytes {
-        return SqlParam.of_bytes(v);
+        return SqlParam::of_bytes(v);
     }
-    return SqlParam.null_param();
+    return SqlParam::null_param();
 }
 
 /// Escapes `%`, `_`, and `escape` in `text` for use in a SQL `LIKE ... ESCAPE` pattern by
@@ -363,7 +363,7 @@ pub fn escape_like<ref T: Text>(text: T, escape: char): String {
     let esc_bytes = (&esc_buf)[0..esc_len];
     let src = text.view().bytes();
     let n = src.len();
-    var out = ArrayList<u8>.with_capacity(n);
+    var out = ArrayList<u8>::with_capacity(n);
     var i: usize = 0;
     while (i < n) {
         let b = src[i];
@@ -380,12 +380,12 @@ pub fn escape_like<ref T: Text>(text: T, escape: char): String {
             i += 1;
         }
     }
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return s;
         },
         err(_) => { // fallback: `src` and `esc_bytes` are both valid UTF-8
-            return String.new();
+            return String::new();
         },
     }
 }
@@ -404,21 +404,21 @@ pub struct NamedParam {
 }
 
 /// Creates a `NamedParam` from `name` and an owned `SqlParam`.
-pub fn NamedParam.new<ref T: Text>(name: T, value: SqlParam): Self {
-    return NamedParam { name: String.from(name.view()), value: move value };
+pub fn NamedParam::new<ref T: Text>(name: T, value: SqlParam): Self {
+    return NamedParam { name: String::from(name.view()), value: move value };
 }
 
 /// Creates a `NamedParam` by encoding `value` through `SqlEncode`.
 /// @fails SqlError if encoding `value` fails.
-pub fn NamedParam.of<ref T: Text, ref V: SqlEncode>(name: T, value: &V): Self fails SqlError {
+pub fn NamedParam::of<ref T: Text, ref V: SqlEncode>(name: T, value: &V): Self fails SqlError {
     let p = try value.to_sql_param();
-    return ok(NamedParam { name: String.from(name.view()), value: move p });
+    return ok(NamedParam { name: String::from(name.view()), value: move p });
 }
 
 /// Clones a `NamedParam`.
-pub fn NamedParam.clone_entry(self: &Self): NamedParam {
+pub fn NamedParam.clone_entry(): NamedParam {
     return NamedParam {
-        name: String.from(self.name.view()),
+        name: String::from(self.name.view()),
         value: self.value.clone_param(),
     };
 }
@@ -552,11 +552,11 @@ pub fn bind_named<ref T: Text>(
     let n = src.len();
     if (src.contains(&0)) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "SQL text contains a NUL byte")
+            SqlError::with_detail(.invalid_argument, 0, "SQL text contains a NUL byte")
         );
     }
-    var out = ArrayList<u8>.with_capacity(n);
-    var out_params = ArrayList<SqlParam>.new();
+    var out = ArrayList<u8>::with_capacity(n);
+    var out_params = ArrayList<SqlParam>::new();
     var flushed: usize = 0;
     var i: usize = 0;
     while (i < n) {
@@ -568,7 +568,7 @@ pub fn bind_named<ref T: Text>(
                 i = end;
             } else {
                 return err(
-                    SqlError.with_detail(
+                    SqlError::with_detail(
                         .invalid_argument,
                         0,
                         "unterminated quoted string in SQL text"
@@ -580,7 +580,7 @@ pub fn bind_named<ref T: Text>(
                 i = end;
             } else {
                 return err(
-                    SqlError.with_detail(
+                    SqlError::with_detail(
                         .invalid_argument,
                         0,
                         "unterminated quoted identifier in SQL text"
@@ -592,7 +592,7 @@ pub fn bind_named<ref T: Text>(
                 i = end;
             } else {
                 return err(
-                    SqlError.with_detail(
+                    SqlError::with_detail(
                         .invalid_argument,
                         0,
                         "unterminated backtick identifier in SQL text"
@@ -604,7 +604,7 @@ pub fn bind_named<ref T: Text>(
                 i = end;
             } else {
                 return err(
-                    SqlError.with_detail(
+                    SqlError::with_detail(
                         .invalid_argument,
                         0,
                         "unterminated bracketed identifier in SQL text"
@@ -618,7 +618,7 @@ pub fn bind_named<ref T: Text>(
                 i = end;
             } else {
                 return err(
-                    SqlError.with_detail(
+                    SqlError::with_detail(
                         .invalid_argument,
                         0,
                         "unterminated block comment in SQL text"
@@ -633,7 +633,7 @@ pub fn bind_named<ref T: Text>(
                     i = end;
                 } else {
                     return err(
-                        SqlError.with_detail(
+                        SqlError::with_detail(
                             .invalid_argument,
                             0,
                             "unterminated dollar-quoted string in SQL text"
@@ -657,7 +657,7 @@ pub fn bind_named<ref T: Text>(
                 if let found = find_named_param(params, ident) {
                     if (out_params.len() >= MAX_NAMED_PARAMS) {
                         return err(
-                            SqlError.with_detail(
+                            SqlError::with_detail(
                                 .invalid_argument,
                                 0,
                                 "too many parameters in SQL text"
@@ -670,10 +670,10 @@ pub fn bind_named<ref T: Text>(
                     flushed = j;
                     i = j;
                 } else {
-                    var detail = String.from("missing named SQL parameter: @");
-                    detail.push_str(String.from_utf8_lossy(ident).view());
+                    var detail = String::from("missing named SQL parameter: @");
+                    detail.push_str(String::from_utf8_lossy(ident).view());
                     return err(
-                        SqlError.with_detail(.invalid_argument, 0, detail.view())
+                        SqlError::with_detail(.invalid_argument, 0, detail.view())
                     );
                 }
             } else {
@@ -684,11 +684,11 @@ pub fn bind_named<ref T: Text>(
         }
     }
     out.extend_from_slice(src[flushed..n]);
-    let out_sql = match String.from_utf8(move out) {
+    let out_sql = match String::from_utf8(move out) {
         ok(s) => move s,
         err(_) => {
             return err(
-                SqlError.with_detail(
+                SqlError::with_detail(
                     .invalid_argument,
                     0,
                     "rewritten SQL text is not valid UTF-8"
@@ -715,7 +715,7 @@ pub struct NamedCell {
     pub val: SqlValue;
 }
 
-static NEXT_HEADER_ID: Atomic<u64> = Atomic.new(1);
+static NEXT_HEADER_ID: Atomic<u64> = Atomic::new(1);
 
 /// Column names of one result set, built once per query and shared by every `Row` it yields
 /// (one atomic increment per row instead of one name copy per cell).
@@ -725,25 +725,25 @@ pub struct RowHeader {
 }
 
 /// Wraps the column names of a result set.
-pub fn RowHeader.new(names: ArrayList<String>): RowHeader {
+pub fn RowHeader::new(names: ArrayList<String>): RowHeader {
     return RowHeader {
-        names: AtomicShared<ArrayList<String>>.new(move names),
+        names: AtomicShared<ArrayList<String>>::new(move names),
         gen_id: NEXT_HEADER_ID.fetch_add_wrapping(1),
     };
 }
 
 /// Unique identity of this result-set header instance (changes across multi-result sets).
-pub fn RowHeader.id(self: &Self): u64 {
+pub fn RowHeader.id(): u64 {
     return self.gen_id;
 }
 
 /// Number of columns.
-pub fn RowHeader.len(self: &Self): usize {
+pub fn RowHeader.len(): usize {
     return self.names.get().len();
 }
 
 /// Name of column `index` (panics when out of range, like `Row.col_name`).
-pub fn RowHeader.name(self: &Self, index: usize): StringView {
+pub fn RowHeader.name(index: usize): StringView {
     let names = self.names.get();
     assert(index < names.len(), "RowRef.name: index out of bounds");
     return names[index].view();
@@ -763,61 +763,61 @@ pub struct Row {
 }
 
 /// Creates an empty `Row`.
-pub fn Row.new(): Row {
+pub fn Row::new(): Row {
     return Row {
-        names: RowNames.owned { v: ArrayList<String>.new() },
-        vals: ArrayList<SqlValue>.new()
+        names: RowNames::owned { v: ArrayList<String>::new() },
+        vals: ArrayList<SqlValue>::new()
     };
 }
 
 /// An empty row sharing `header`'s names, with room for every column's value.
-pub fn Row.with_header(header: &RowHeader): Row {
+pub fn Row::with_header(header: &RowHeader): Row {
     return Row {
-        names: RowNames.shared { h: header.names.clone() },
-        vals: ArrayList<SqlValue>.with_capacity(header.len()),
+        names: RowNames::shared { h: header.names.clone() },
+        vals: ArrayList<SqlValue>::with_capacity(header.len()),
     };
 }
 
 /// Appends the value of the next header column (rows built by `with_header`).
-pub fn Row.push_value(self: &mut Self, val: SqlValue) {
+pub mut fn Row.push_value(val: SqlValue) {
     self.vals.push(move val);
 }
 
 /// Drops every value but keeps the names and the value buffer, so a cursor can refill the same
 /// row for the next result row (rows built by `with_header`).
-pub fn Row.clear_values(self: &mut Self) {
+pub mut fn Row.clear_values() {
     self.vals.clear();
 }
 
 /// Deep copy of `val`.
-pub fn SqlValue.copy(self: &Self): SqlValue {
+pub fn SqlValue.copy(): SqlValue {
     match self {
         .null_val => {
-            return SqlValue.null_val;
+            return SqlValue::null_val;
         },
         .bool_val { v } => {
-            return SqlValue.bool_val { v: *v };
+            return SqlValue::bool_val { v: *v };
         },
         .i64_val { v } => {
-            return SqlValue.i64_val { v: *v };
+            return SqlValue::i64_val { v: *v };
         },
         .f64_val { v } => {
-            return SqlValue.f64_val { v: *v };
+            return SqlValue::f64_val { v: *v };
         },
         .text_val { v } => {
-            return SqlValue.text_val { v: String.from(v.view()) };
+            return SqlValue::text_val { v: String::from(v.view()) };
         },
         .bytes_val { v } => {
-            var out = ArrayList<u8>.with_capacity(v.len());
+            var out = ArrayList<u8>::with_capacity(v.len());
             out.extend_from_slice(v.as_slice());
-            return SqlValue.bytes_val { v: move out };
+            return SqlValue::bytes_val { v: move out };
         },
     }
 }
 
 /// Deep copy of the row (shares the header when the row has one).
-pub fn Row.copy(self: &Self): Row {
-    var vals = ArrayList<SqlValue>.with_capacity(self.vals.len());
+pub fn Row.copy(): Row {
+    var vals = ArrayList<SqlValue>::with_capacity(self.vals.len());
     var i: usize = 0;
     while (i < self.vals.len()) {
         vals.push(self.vals[i].copy());
@@ -825,21 +825,21 @@ pub fn Row.copy(self: &Self): Row {
     }
     match &self.names {
         .shared { h } => {
-            return Row { names: RowNames.shared { h: h.clone() }, vals: move vals };
+            return Row { names: RowNames::shared { h: h.clone() }, vals: move vals };
         },
         .owned { v } => {
-            var names = ArrayList<String>.with_capacity(v.len());
+            var names = ArrayList<String>::with_capacity(v.len());
             var j: usize = 0;
             while (j < v.len()) {
-                names.push(String.from(v[j].view()));
+                names.push(String::from(v[j].view()));
                 j += 1;
             }
-            return Row { names: RowNames.owned { v: move names }, vals: move vals };
+            return Row { names: RowNames::owned { v: move names }, vals: move vals };
         },
     }
 }
 
-fn Row.names_list(self: &Self): &ArrayList<String> {
+fn Row.names_list(): &ArrayList<String> {
     match &self.names {
         .shared { h } => {
             return h.get();
@@ -851,16 +851,16 @@ fn Row.names_list(self: &Self): &ArrayList<String> {
 }
 
 /// Appends a column cell to `self`.
-pub fn Row.push<ref T: Text>(self: &mut Self, name: T, val: SqlValue) {
+pub mut fn Row.push<ref T: Text>(name: T, val: SqlValue) {
     var shared_copy: ArrayList<String>? = null;
     match &self.names {
         .shared { h } => {
             // Copy on write: keep the names of the cells already present, then own the list.
             let src = h.get();
-            var copied = ArrayList<String>.with_capacity(self.vals.len() + 1);
+            var copied = ArrayList<String>::with_capacity(self.vals.len() + 1);
             var i: usize = 0;
             while (i < self.vals.len() && i < src.len()) {
-                copied.push(String.from(src[i].view()));
+                copied.push(String::from(src[i].view()));
                 i += 1;
             }
             shared_copy = move copied;
@@ -868,11 +868,11 @@ pub fn Row.push<ref T: Text>(self: &mut Self, name: T, val: SqlValue) {
         .owned { v: _ } => {},
     }
     if let names = move shared_copy {
-        self.names = RowNames.owned { v: move names };
+        self.names = RowNames::owned { v: move names };
     }
     match &mut self.names {
         .owned { v } => {
-            v.push(String.from(name.view()));
+            v.push(String::from(name.view()));
         },
         .shared { h: _ } => {},
     }
@@ -880,28 +880,28 @@ pub fn Row.push<ref T: Text>(self: &mut Self, name: T, val: SqlValue) {
 }
 
 /// Number of columns in `self`.
-pub fn Row.len(self: &Self): usize {
+pub fn Row.len(): usize {
     return self.vals.len();
 }
 
 /// True when the row has zero columns.
-pub fn Row.is_empty(self: &Self): bool {
+pub fn Row.is_empty(): bool {
     return self.vals.is_empty();
 }
 
 /// Returns the column name at 0-based `index`.
-pub fn Row.col_name(self: &Self, index: usize): StringView {
+pub fn Row.col_name(index: usize): StringView {
     assert(index < self.vals.len(), "Row.col_name: index out of bounds");
     return self.names_list()[index].view();
 }
 
 /// Returns a reference to the cell value at 0-based `index`.
-pub fn Row.get_at(self: &Self, index: usize): &SqlValue {
+pub fn Row.get_at(index: usize): &SqlValue {
     return &self.vals[index];
 }
 
 /// Finds the first cell matching `col` (case-sensitive UTF-8 exact match), or `null`.
-pub fn Row.find_col(self: &Self, col: StringView): &SqlValue? {
+pub fn Row.find_col(col: StringView): &SqlValue? {
     let names = self.names_list();
     var i: usize = 0;
     while (i < self.vals.len()) {
@@ -915,7 +915,7 @@ pub fn Row.find_col(self: &Self, col: StringView): &SqlValue? {
 
 /// Index of the column named `col`, trying `hint` first (struct field order usually matches the
 /// SELECT list, so decode finds each column with one compare instead of a scan); `NO_COL` if absent.
-fn Row.col_index(self: &Self, col: StringView, hint: usize): usize {
+fn Row.col_index(col: StringView, hint: usize): usize {
     let names = self.names_list();
     let n = self.vals.len();
     if (hint < n && hint < names.len() && names[hint].view() == col) {
@@ -937,30 +937,30 @@ const NO_COL: usize = 18446744073709551615;
 fn cell_mismatch(val: &SqlValue): SqlError {
     match val {
         .null_val => {
-            return SqlError.of(.unexpected_null);
+            return SqlError::of(.unexpected_null);
         },
         _ => {
-            return SqlError.of(.type_mismatch);
+            return SqlError::of(.type_mismatch);
         },
     }
 }
 
 /// Moves a TEXT cell's `String` out (cell becomes NULL); other cells fail like `String.from_sql`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-fn Row.take_text(self: &mut Self, idx: usize): String fails SqlError {
+mut fn Row.take_text(idx: usize): String fails SqlError {
     match &self.vals[idx] {
         .text_val { v: _ } => {},
         _ => {
             return err(cell_mismatch(&self.vals[idx]));
         },
     }
-    let cell = memory::replace(&mut self.vals[idx], SqlValue.null_val);
+    let cell = memory::replace(&mut self.vals[idx], SqlValue::null_val);
     match move cell {
         .text_val { v } => {
             return ok(v);
         },
         _ => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
     }
 }
@@ -968,20 +968,20 @@ fn Row.take_text(self: &mut Self, idx: usize): String fails SqlError {
 /// Moves a BLOB cell's bytes out as `SqlBytes` (cell becomes NULL); other cells fail like
 /// `SqlBytes.from_sql`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-fn Row.take_bytes(self: &mut Self, idx: usize): SqlBytes fails SqlError {
+mut fn Row.take_bytes(idx: usize): SqlBytes fails SqlError {
     match &self.vals[idx] {
         .bytes_val { v: _ } => {},
         _ => {
             return err(cell_mismatch(&self.vals[idx]));
         },
     }
-    let cell = memory::replace(&mut self.vals[idx], SqlValue.null_val);
+    let cell = memory::replace(&mut self.vals[idx], SqlValue::null_val);
     match move cell {
         .bytes_val { v } => {
             return ok(SqlBytes { data: move v });
         },
         _ => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
     }
 }
@@ -990,7 +990,7 @@ fn Row.take_bytes(self: &mut Self, idx: usize): SqlBytes fails SqlError {
 pub interface SqlDecode {
     /// Converts `val` into `Self` or fails with `SqlError`.
     /// @fails Reports a SQL type mismatch or a value outside the target representation.
-    fn from_sql(val: &SqlValue): Self fails SqlError;
+    fn Self::from_sql(val: &SqlValue): Self fails SqlError;
 
     /// Decodes straight from a result cell (`Rows.next_as`, `RowRef.get`, `query`, `scalar`).
     /// The default materializes the cell once (no copy when it already is a `SqlValue`) and calls
@@ -998,12 +998,12 @@ pub interface SqlDecode {
     /// numbers and `Option` to read the backend's buffer directly (one copy for text / bytes).
     /// Overrides must accept and reject exactly what `from_sql` does on `col.to_value()`.
     /// @fails Reports a SQL type mismatch or a value outside the target representation.
-    fn from_col(col: &SqlCol): Self fails SqlError {
+    fn Self::from_col(col: &SqlCol): Self fails SqlError {
         if let v = col.as_value() {
-            return Self.from_sql(v);
+            return Self::from_sql(v);
         }
         let owned = try col.to_value();
-        return Self.from_sql(&owned);
+        return Self::from_sql(&owned);
     }
 }
 
@@ -1035,7 +1035,7 @@ pub enum ColumnKind: i32 impl Eq, Copy {
 }
 
 /// Compares column storage classes by their stable representation.
-pub fn ColumnKind.eq(self: &Self, other: &Self): bool {
+pub fn ColumnKind.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
@@ -1044,45 +1044,45 @@ pub fn ColumnKind.eq(self: &Self, other: &Self): bool {
 /// Implementations guarantee every `idx` below the column count is readable while they live.
 pub interface ColReader {
     /// Storage class of column `idx` (`ColumnKind`).
-    fn col_type(self: &Self, idx: usize): ColumnKind;
+    fn col_type(idx: usize): ColumnKind;
     /// Column `idx` as `i64` (caller checked `ColumnKind.integer`).
-    fn col_int64(self: &Self, idx: usize): i64;
+    fn col_int64(idx: usize): i64;
     /// Column `idx` as `f64` (caller checked `ColumnKind.floating`).
-    fn col_double(self: &Self, idx: usize): f64;
+    fn col_double(idx: usize): f64;
     /// Validated text of column `idx` (caller checked `ColumnKind.text`), no copy.
     /// @fails SqlError `sqlite_error` when the text is not valid UTF-8.
-    fn col_text(self: &Self, idx: usize): StringView fails SqlError from self;
+    fn col_text(idx: usize): StringView fails SqlError from self;
     /// Bytes of column `idx` (caller checked `ColumnKind.blob`), no copy.
-    fn col_blob(self: &Self, idx: usize): Slice<u8>;
+    fn col_blob(idx: usize): Slice<u8>;
     /// Column `idx` (a typed kind, `ColumnKind.boolean` ..= `ColumnKind.uuid`) as the `SqlValue` ODBC yields for it;
     /// readers that yield typed cells implement it as `typed_cell_value(self, idx)`. Readers that
     /// never yield the typed kinds (SQLite) keep this and the getters below as defaults, which are
     /// unreachable through a correct caller and link none of the rendering.
-    fn col_typed_value(self: &Self, idx: usize): SqlValue {
+    fn col_typed_value(idx: usize): SqlValue {
         discard idx;
         no_typed_cells();
-        return SqlValue.null_val;
+        return SqlValue::null_val;
     }
     /// Column `idx` as `bool` (caller checked `ColumnKind.boolean`).
-    fn col_bool(self: &Self, idx: usize): bool {
+    fn col_bool(idx: usize): bool {
         discard idx;
         no_typed_cells();
         return false;
     }
     /// Column `idx` as a `Date` (caller checked `ColumnKind.date`).
-    fn col_date(self: &Self, idx: usize): Date {
+    fn col_date(idx: usize): Date {
         discard idx;
         no_typed_cells();
         return Date { year: 1, month: 1, day: 1 };
     }
     /// Column `idx` as a `Time` (caller checked `ColumnKind.time`).
-    fn col_time(self: &Self, idx: usize): Time {
+    fn col_time(idx: usize): Time {
         discard idx;
         no_typed_cells();
         return Time { hour: 0, minute: 0, second: 0, nanosecond: 0 };
     }
     /// Column `idx` as a zoneless `Timestamp` (caller checked `ColumnKind.timestamp`).
-    fn col_timestamp(self: &Self, idx: usize): Timestamp {
+    fn col_timestamp(idx: usize): Timestamp {
         discard idx;
         no_typed_cells();
         return Timestamp {
@@ -1092,13 +1092,13 @@ pub interface ColReader {
     }
     /// Canonical decimal text of column `idx` (caller checked `ColumnKind.decimal`; what
     /// `Decimal.parse` accepts, e.g. `-12.50`), no copy.
-    fn col_decimal(self: &Self, idx: usize): StringView from self {
+    fn col_decimal(idx: usize): StringView from self {
         discard idx;
         no_typed_cells();
         return "";
     }
     /// Column `idx` as a `Uuid` (caller checked `ColumnKind.uuid`).
-    fn col_uuid(self: &Self, idx: usize): Uuid {
+    fn col_uuid(idx: usize): Uuid {
         discard idx;
         no_typed_cells();
         return Uuid { bytes: [0; 16] };
@@ -1115,20 +1115,20 @@ fn no_typed_cells() {
 /// canonical text (`Date.to_text` ...), DECIMAL -> its text.
 pub fn typed_cell_value(r: &ColReader, idx: usize): SqlValue {
     return match r.col_type(idx) {
-        .boolean => SqlValue.bool_val { v: r.col_bool(idx) },
-        .date => SqlValue.text_val { v: r.col_date(idx).to_text() },
-        .time => SqlValue.text_val { v: r.col_time(idx).to_text() },
-        .timestamp => SqlValue.text_val { v: r.col_timestamp(idx).to_text() },
-        .decimal => SqlValue.text_val { v: String.from(r.col_decimal(idx)) },
-        .uuid => SqlValue.text_val { v: r.col_uuid(idx).to_string() },
-        _ => SqlValue.null_val,
+        .boolean => SqlValue::bool_val { v: r.col_bool(idx) },
+        .date => SqlValue::text_val { v: r.col_date(idx).to_text() },
+        .time => SqlValue::text_val { v: r.col_time(idx).to_text() },
+        .timestamp => SqlValue::text_val { v: r.col_timestamp(idx).to_text() },
+        .decimal => SqlValue::text_val { v: String::from(r.col_decimal(idx)) },
+        .uuid => SqlValue::text_val { v: r.col_uuid(idx).to_string() },
+        _ => SqlValue::null_val,
     };
 }
 
 /// Borrowed handle to one cell of the current result row, handed to `SqlDecode.from_col` (valid
 /// only during that call). Either an owned `SqlValue` (ODBC rows, `Row` decoding) or a column of
 /// a backend row read in place (nothing copied until decoded).
-pub ref struct SqlCol impl Copy {
+pub ref struct SqlCol: Copy {
     /// Row reader (null for value cells).
     src: &ColReader?;
     /// Column index in `src`.
@@ -1138,30 +1138,30 @@ pub ref struct SqlCol impl Copy {
 }
 
 /// A cell backed by an existing `SqlValue`.
-pub fn SqlCol.of_value(v: &SqlValue): SqlCol {
+pub fn SqlCol::of_value(v: &SqlValue): SqlCol {
     return SqlCol { src: null, idx: 0, val: v };
 }
 
 /// Column `idx` of a backend row (`idx` below the reader's column count).
-pub fn SqlCol.of_reader(src: &ColReader, idx: usize): SqlCol {
+pub fn SqlCol::of_reader(src: &ColReader, idx: usize): SqlCol {
     return SqlCol { src: src, idx: idx, val: null };
 }
 
 /// The cell as a `SqlValue` when it already is one (no copy), else `null`.
-pub fn SqlCol.as_value(self: &Self): &SqlValue? {
+pub fn SqlCol.as_value(): &SqlValue? {
     return self.val;
 }
 
 /// Storage class of a reader cell (`ColumnKind.null_value` for value cells).
-fn SqlCol.col_type(self: &Self): ColumnKind {
+fn SqlCol.col_type(): ColumnKind {
     if let r = self.src {
         return r.col_type(self.idx);
     }
-    return ColumnKind.null_value;
+    return ColumnKind::null_value;
 }
 
 /// True when the cell is SQL NULL.
-pub fn SqlCol.is_null(self: &Self): bool {
+pub fn SqlCol.is_null(): bool {
     if let v = self.val {
         match v {
             .null_val => {
@@ -1172,7 +1172,7 @@ pub fn SqlCol.is_null(self: &Self): bool {
             },
         }
     }
-    return self.col_type() == ColumnKind.null_value;
+    return self.col_type() == ColumnKind::null_value;
 }
 
 /// Owned copy of the cell (TEXT validated and copied once, BLOB copied once, numbers in place);
@@ -1181,33 +1181,33 @@ pub fn SqlCol.is_null(self: &Self): bool {
 /// `bool_val`, DATE / TIME / TIMESTAMP / UUID -> their canonical text (`Date.to_text` ...),
 /// DECIMAL -> its text.
 /// @fails SqlError `sqlite_error` when a TEXT cell is not valid UTF-8.
-pub fn SqlCol.to_value(self: &Self): SqlValue fails SqlError {
+pub fn SqlCol.to_value(): SqlValue fails SqlError {
     if let v = self.val {
         return ok(v.copy());
     }
     if let r = self.src {
         let ty = r.col_type(self.idx);
-        if (ty == ColumnKind.integer) {
-            return ok(SqlValue.i64_val { v: r.col_int64(self.idx) });
+        if (ty == ColumnKind::integer) {
+            return ok(SqlValue::i64_val { v: r.col_int64(self.idx) });
         }
-        if (ty == ColumnKind.floating) {
-            return ok(SqlValue.f64_val { v: r.col_double(self.idx) });
+        if (ty == ColumnKind::floating) {
+            return ok(SqlValue::f64_val { v: r.col_double(self.idx) });
         }
-        if (ty == ColumnKind.text) {
+        if (ty == ColumnKind::text) {
             let t = try r.col_text(self.idx);
-            return ok(SqlValue.text_val { v: String.from(t) });
+            return ok(SqlValue::text_val { v: String::from(t) });
         }
-        if (ty == ColumnKind.blob) {
+        if (ty == ColumnKind::blob) {
             let b = r.col_blob(self.idx);
-            var out = ArrayList<u8>.with_capacity(b.len());
+            var out = ArrayList<u8>::with_capacity(b.len());
             out.extend_from_slice(b);
-            return ok(SqlValue.bytes_val { v: move out });
+            return ok(SqlValue::bytes_val { v: move out });
         }
-        if (ty != ColumnKind.null_value) {
+        if (ty != ColumnKind::null_value) {
             return ok(r.col_typed_value(self.idx));
         }
     }
-    return ok(SqlValue.null_val);
+    return ok(SqlValue::null_val);
 }
 
 /// Encodes a Agni value into an owned `SqlParam`.
@@ -1215,12 +1215,12 @@ pub interface SqlEncode {
     /// Converts `&self` into an owned `SqlParam`, or fails when the value has no lossless SQL
     /// representation (e.g. a `u64` above `i64::MAX`).
     /// @fails Reports a SQL type mismatch or a value outside the target representation.
-    fn to_sql_param(self: &Self): SqlParam fails SqlError;
+    fn to_sql_param(): SqlParam fails SqlError;
     /// Binds `self` as the next statement parameter (`exec_args`). The default binds the owned
     /// `to_sql_param` value (copied); std types bind in place (numbers direct, text / bytes
     /// borrowed without a copy). Binds exactly one value.
     /// @fails SqlError when `self` has no SQL representation.
-    fn bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+    fn bind_to(sink: &mut ParamSink) fails SqlError {
         let p = try self.to_sql_param();
         sink.param_copied(&p);
         return ok();
@@ -1233,42 +1233,42 @@ pub interface SqlEncode {
 /// arguments), which is what makes the borrowed `text` / `blob` binds sound.
 pub interface ParamSink {
     /// Binds SQL NULL.
-    fn null_value(self: &mut Self);
+    mut fn null_value();
     /// Binds an INTEGER.
-    fn int64(self: &mut Self, v: i64);
+    mut fn int64(v: i64);
     /// Binds a REAL.
-    fn double(self: &mut Self, v: f64);
+    mut fn double(v: f64);
     /// Binds TEXT without a copy (`v` outlives the step: it is borrowed from a call argument).
-    fn text(self: &mut Self, v: StringView);
+    mut fn text(v: StringView);
     /// Binds a BLOB without a copy (as `text`).
-    fn blob(self: &mut Self, v: Slice<u8>);
+    mut fn blob(v: Slice<u8>);
     /// Binds an owned value that dies before the step (TEXT / BLOB copied).
-    fn param_copied(self: &mut Self, p: &SqlParam);
+    mut fn param_copied(p: &SqlParam);
     /// Binds a DATE in place and returns true (native wire sinks encode it straight into the
     /// request). The default returns false: the caller then binds the `SqlParam` through
     /// `param_copied` (SQLite / ODBC keep their own copy of typed values), so sinks that keep the
     /// defaults link none of the conversions.
-    fn date(self: &mut Self, v: &Date): bool {
+    mut fn date(v: &Date): bool {
         discard v;
         return false;
     }
     /// Binds a TIME in place (as `date`).
-    fn time(self: &mut Self, v: &Time): bool {
+    mut fn time(v: &Time): bool {
         discard v;
         return false;
     }
     /// Binds a zoneless TIMESTAMP in place (as `date`).
-    fn timestamp(self: &mut Self, v: &Timestamp): bool {
+    mut fn timestamp(v: &Timestamp): bool {
         discard v;
         return false;
     }
     /// Binds an exact DECIMAL in place (as `date`).
-    fn decimal(self: &mut Self, v: &Decimal): bool {
+    mut fn decimal(v: &Decimal): bool {
         discard v;
         return false;
     }
     /// Binds a UUID in place (as `date`).
-    fn uuid(self: &mut Self, v: &Uuid): bool {
+    mut fn uuid(v: &Uuid): bool {
         discard v;
         return false;
     }
@@ -1325,16 +1325,16 @@ fn text_signed_range(t: StringView, min: i64, max: i64): i64 fails SqlError {
             // -mag >= min  <=>  mag - 1 <= -(min + 1)
             let lim = (0 - (min + 1)) as u64; // ffi: range checked for C ABI / wire boundary
             if (min >= 0 || it.mag - 1 > lim) {
-                return err(SqlError.of(.narrowing_overflow));
+                return err(SqlError::of(.narrowing_overflow));
             }
             return ok(0 - ((it.mag - 1) as i64) - 1); // ffi: range checked for C ABI / wire boundary
         }
         if (it.mag > (max as u64)) { // ffi: range checked for C ABI / wire boundary
-            return err(SqlError.of(.narrowing_overflow));
+            return err(SqlError::of(.narrowing_overflow));
         }
         return ok(it.mag as i64); // ffi: range checked for C ABI / wire boundary
     }
-    return err(SqlError.of(.type_mismatch));
+    return err(SqlError::of(.type_mismatch));
 }
 
 /// `integral_text` narrowed to [0, max]; type_mismatch when not an exact integer.
@@ -1342,39 +1342,39 @@ fn text_signed_range(t: StringView, min: i64, max: i64): i64 fails SqlError {
 fn text_unsigned_range(t: StringView, max: u64): u64 fails SqlError {
     if let it = integral_text(t) {
         if (it.neg || it.mag > max) {
-            return err(SqlError.of(.narrowing_overflow));
+            return err(SqlError::of(.narrowing_overflow));
         }
         return ok(it.mag);
     }
-    return err(SqlError.of(.type_mismatch));
+    return err(SqlError::of(.type_mismatch));
 }
 
 fn decode_signed_range(val: &SqlValue, min: i64, max: i64): i64 fails SqlError {
     match val {
         .i64_val { v } => {
             if (*v < min || *v > max) {
-                return err(SqlError.of(.narrowing_overflow));
+                return err(SqlError::of(.narrowing_overflow));
             }
             return ok(*v);
         },
         .bool_val { v } => {
             let n: i64 = if (*v) { 1 } else { 0 };
             if (n < min || n > max) {
-                return err(SqlError.of(.narrowing_overflow));
+                return err(SqlError::of(.narrowing_overflow));
             }
             return ok(n);
         },
         .null_val => {
-            return err(SqlError.of(.unexpected_null));
+            return err(SqlError::of(.unexpected_null));
         },
         .f64_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
         .text_val { v } => {
             return text_signed_range(v.view(), min, max);
         },
         .bytes_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
     }
 }
@@ -1383,28 +1383,28 @@ fn decode_unsigned_range(val: &SqlValue, max: u64): u64 fails SqlError {
     match val {
         .i64_val { v } => {
             if (*v < 0 || (*v as u64) > max) { // ffi: range checked for C ABI / wire boundary
-                return err(SqlError.of(.narrowing_overflow));
+                return err(SqlError::of(.narrowing_overflow));
             }
             return ok(*v as u64); // ffi: range checked for C ABI / wire boundary
         },
         .bool_val { v } => {
             let n: u64 = if (*v) { 1 } else { 0 };
             if (n > max) {
-                return err(SqlError.of(.narrowing_overflow));
+                return err(SqlError::of(.narrowing_overflow));
             }
             return ok(n);
         },
         .null_val => {
-            return err(SqlError.of(.unexpected_null));
+            return err(SqlError::of(.unexpected_null));
         },
         .f64_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
         .text_val { v } => {
             return text_unsigned_range(v.view(), max);
         },
         .bytes_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
     }
 }
@@ -1412,7 +1412,7 @@ fn decode_unsigned_range(val: &SqlValue, max: u64): u64 fails SqlError {
 bool impl SqlDecode, SqlEncode;
 /// Decodes SQL `bool` or `0`/`1` integer into `bool`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn bool.from_sql(val: &SqlValue): bool fails SqlError {
+pub fn bool::from_sql(val: &SqlValue): bool fails SqlError {
     match val {
         .bool_val { v } => {
             return ok(*v);
@@ -1424,27 +1424,27 @@ pub fn bool.from_sql(val: &SqlValue): bool fails SqlError {
             if (*v == 1) {
                 return ok(true);
             }
-            return err(SqlError.of(.narrowing_overflow));
+            return err(SqlError::of(.narrowing_overflow));
         },
         .null_val => {
-            return err(SqlError.of(.unexpected_null));
+            return err(SqlError::of(.unexpected_null));
         },
         .f64_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
         .text_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
         .bytes_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
     }
 }
 /// Decodes a BOOL cell in place; other cells as `from_sql`.
 /// @fails SqlError like `from_sql`.
-pub fn bool.from_col(col: &SqlCol): bool fails SqlError {
+pub fn bool::from_col(col: &SqlCol): bool fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == ColumnKind.boolean) {
+        if (r.col_type(col.idx) == ColumnKind::boolean) {
             return ok(r.col_bool(col.idx));
         }
     }
@@ -1453,69 +1453,69 @@ pub fn bool.from_col(col: &SqlCol): bool fails SqlError {
 
 /// Encodes `bool` as `SqlParam.bool_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn bool.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.bool_val { v: *self });
+pub fn bool.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::bool_val { v: *self });
 }
 
 i8 impl SqlDecode, SqlEncode;
 /// Decodes `SqlValue` into `i8`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn i8.from_sql(val: &SqlValue): i8 fails SqlError {
+pub fn i8::from_sql(val: &SqlValue): i8 fails SqlError {
     let n = try decode_signed_range(val, -128, 127);
     return ok(n as i8); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `i8` as `SqlParam.i64_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn i8.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.i64_val { v: *self as i64 });
+pub fn i8.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::i64_val { v: *self as i64 });
 }
 
 i16 impl SqlDecode, SqlEncode;
 /// Decodes `SqlValue` into `i16`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn i16.from_sql(val: &SqlValue): i16 fails SqlError {
+pub fn i16::from_sql(val: &SqlValue): i16 fails SqlError {
     let n = try decode_signed_range(val, -32768, 32767);
     return ok(n as i16); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `i16` as `SqlParam.i64_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn i16.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.i64_val { v: *self as i64 });
+pub fn i16.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::i64_val { v: *self as i64 });
 }
 
 i32 impl SqlDecode, SqlEncode;
 /// Decodes `SqlValue` into `i32`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn i32.from_sql(val: &SqlValue): i32 fails SqlError {
+pub fn i32::from_sql(val: &SqlValue): i32 fails SqlError {
     let n = try decode_signed_range(val, -2147483648, 2147483647);
     return ok(n as i32); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `i32` as `SqlParam.i64_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn i32.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.i64_val { v: *self as i64 });
+pub fn i32.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::i64_val { v: *self as i64 });
 }
 
 i64 impl SqlDecode, SqlEncode;
 /// Decodes `SqlValue` into `i64`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn i64.from_sql(val: &SqlValue): i64 fails SqlError {
+pub fn i64::from_sql(val: &SqlValue): i64 fails SqlError {
     return match val {
         .i64_val { v } => ok(*v),
         .bool_val { v } => ok(if (*v) { 1 } else { 0 }),
-        .null_val => err(SqlError.of(.unexpected_null)),
-        .f64_val { v: _ } => err(SqlError.of(.type_mismatch)),
+        .null_val => err(SqlError::of(.unexpected_null)),
+        .f64_val { v: _ } => err(SqlError::of(.type_mismatch)),
         .text_val {
             v
         } => text_signed_range(v.view(), -9223372036854775807 - 1, 9223372036854775807),
-        .bytes_val { v: _ } => err(SqlError.of(.type_mismatch)),
+        .bytes_val { v: _ } => err(SqlError::of(.type_mismatch)),
     };
 }
 /// Decodes an INTEGER cell in place; other cells as `from_sql`.
 /// @fails SqlError like `from_sql`.
-pub fn i64.from_col(col: &SqlCol): i64 fails SqlError {
+pub fn i64::from_col(col: &SqlCol): i64 fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == ColumnKind.integer) {
+        if (r.col_type(col.idx) == ColumnKind::integer) {
             return ok(r.col_int64(col.idx));
         }
     }
@@ -1526,109 +1526,109 @@ pub fn i64.from_col(col: &SqlCol): i64 fails SqlError {
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
 fn from_col_value<T: SqlDecode>(col: &SqlCol): T fails SqlError {
     if let v = col.val {
-        return T.from_sql(v);
+        return T::from_sql(v);
     }
     let owned = try col.to_value();
-    return T.from_sql(&owned);
+    return T::from_sql(&owned);
 }
 
 /// Binds in place (no `SqlParam`).
 /// @fails never.
-pub fn i64.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn i64.bind_to(sink: &mut ParamSink) fails SqlError {
     sink.int64(*self);
     return ok();
 }
 
 /// Encodes `i64` as `SqlParam.i64_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn i64.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.i64_val { v: *self });
+pub fn i64.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::i64_val { v: *self });
 }
 
 u8 impl SqlDecode, SqlEncode;
 /// Decodes `SqlValue` into `u8`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn u8.from_sql(val: &SqlValue): u8 fails SqlError {
+pub fn u8::from_sql(val: &SqlValue): u8 fails SqlError {
     let n = try decode_unsigned_range(val, 255);
     return ok(n as u8); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `u8` as `SqlParam.i64_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn u8.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.i64_val { v: *self as i64 });
+pub fn u8.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::i64_val { v: *self as i64 });
 }
 
 u16 impl SqlDecode, SqlEncode;
 /// Decodes `SqlValue` into `u16`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn u16.from_sql(val: &SqlValue): u16 fails SqlError {
+pub fn u16::from_sql(val: &SqlValue): u16 fails SqlError {
     let n = try decode_unsigned_range(val, 65535);
     return ok(n as u16); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `u16` as `SqlParam.i64_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn u16.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.i64_val { v: *self as i64 });
+pub fn u16.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::i64_val { v: *self as i64 });
 }
 
 u32 impl SqlDecode, SqlEncode;
 /// Decodes `SqlValue` into `u32`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn u32.from_sql(val: &SqlValue): u32 fails SqlError {
+pub fn u32::from_sql(val: &SqlValue): u32 fails SqlError {
     let n = try decode_unsigned_range(val, 4294967295);
     return ok(n as u32); // ffi: range checked for C ABI / wire boundary
 }
 /// Encodes `u32` as `SqlParam.i64_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn u32.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.i64_val { v: *self as i64 });
+pub fn u32.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::i64_val { v: *self as i64 });
 }
 
 u64 impl SqlDecode, SqlEncode;
 /// Decodes non-negative `i64` SQL value into `u64`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn u64.from_sql(val: &SqlValue): u64 fails SqlError {
+pub fn u64::from_sql(val: &SqlValue): u64 fails SqlError {
     return decode_unsigned_range(val, 9223372036854775807);
 }
 /// Encodes `u64` as signed `SqlParam.i64_val`.
 /// @fails SqlError `narrowing_overflow` above `i64::MAX` (SQL integers are signed 64-bit; storing
 /// the wrapped value would round-trip as a different number).
-pub fn u64.to_sql_param(self: &Self): SqlParam fails SqlError {
+pub fn u64.to_sql_param(): SqlParam fails SqlError {
     if (*self > 9223372036854775807) {
         return err(
-            SqlError.with_detail(
+            SqlError::with_detail(
                 .narrowing_overflow,
                 0,
                 "u64 value above i64::MAX has no SQL integer encoding"
             )
         );
     }
-    return ok(SqlParam.i64_val { v: *self as i64 }); // ffi: range checked above
+    return ok(SqlParam::i64_val { v: *self as i64 }); // ffi: range checked above
 }
 
 f64 impl SqlDecode, SqlEncode;
 /// Decodes `SqlValue` numeric value into `f64`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn f64.from_sql(val: &SqlValue): f64 fails SqlError {
+pub fn f64::from_sql(val: &SqlValue): f64 fails SqlError {
     return match val {
         .f64_val { v } => ok(*v),
         .i64_val { v } => ok(*v as f64),
-        .null_val => err(SqlError.of(.unexpected_null)),
-        .bool_val { v: _ } => err(SqlError.of(.type_mismatch)),
+        .null_val => err(SqlError::of(.unexpected_null)),
+        .bool_val { v: _ } => err(SqlError::of(.type_mismatch)),
         .text_val { v } => decode_numeric_text(v.view()),
-        .bytes_val { v: _ } => err(SqlError.of(.type_mismatch)),
+        .bytes_val { v: _ } => err(SqlError::of(.type_mismatch)),
     };
 }
 
 /// Decodes a REAL / INTEGER cell in place; other cells as `from_sql`.
 /// @fails SqlError like `from_sql`.
-pub fn f64.from_col(col: &SqlCol): f64 fails SqlError {
+pub fn f64::from_col(col: &SqlCol): f64 fails SqlError {
     if let r = col.src {
         let ty = r.col_type(col.idx);
-        if (ty == ColumnKind.floating) {
+        if (ty == ColumnKind::floating) {
             return ok(r.col_double(col.idx));
         }
-        if (ty == ColumnKind.integer) {
+        if (ty == ColumnKind::integer) {
             return ok(r.col_int64(col.idx) as f64);
         }
     }
@@ -1644,113 +1644,113 @@ fn decode_numeric_text(text: StringView): f64 fails SqlError {
             return ok(x);
         },
         err(_) => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
     }
 }
 /// Binds in place (no `SqlParam`).
 /// @fails never.
-pub fn f64.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn f64.bind_to(sink: &mut ParamSink) fails SqlError {
     sink.double(*self);
     return ok();
 }
 
 /// Encodes `f64` as `SqlParam.f64_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn f64.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.f64_val { v: *self });
+pub fn f64.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::f64_val { v: *self });
 }
 
 f32 impl SqlDecode, SqlEncode;
 /// Decodes numeric `SqlValue` into `f32`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn f32.from_sql(val: &SqlValue): f32 fails SqlError {
-    let x = try f64.from_sql(val);
+pub fn f32::from_sql(val: &SqlValue): f32 fails SqlError {
+    let x = try f64::from_sql(val);
     return ok(x as f32); // lossy intentional: explicit narrowing to f32
 }
 /// Encodes `f32` as `SqlParam.f64_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn f32.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.f64_val { v: *self as f64 });
+pub fn f32.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::f64_val { v: *self as f64 });
 }
 
 std::string::String impl SqlDecode, SqlEncode;
 /// Decodes UTF-8 `SqlValue.text_val` into `String`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn std::string::String.from_sql(val: &SqlValue): std::string::String fails SqlError {
+pub fn std::string::String::from_sql(val: &SqlValue): std::string::String fails SqlError {
     return match val {
-        .text_val { v } => ok(String.from(v.view())),
-        .null_val => err(SqlError.of(.unexpected_null)),
-        .bool_val { v: _ } => err(SqlError.of(.type_mismatch)),
-        .i64_val { v: _ } => err(SqlError.of(.type_mismatch)),
-        .f64_val { v: _ } => err(SqlError.of(.type_mismatch)),
-        .bytes_val { v: _ } => err(SqlError.of(.type_mismatch)),
+        .text_val { v } => ok(String::from(v.view())),
+        .null_val => err(SqlError::of(.unexpected_null)),
+        .bool_val { v: _ } => err(SqlError::of(.type_mismatch)),
+        .i64_val { v: _ } => err(SqlError::of(.type_mismatch)),
+        .f64_val { v: _ } => err(SqlError::of(.type_mismatch)),
+        .bytes_val { v: _ } => err(SqlError::of(.type_mismatch)),
     };
 }
 /// Decodes a TEXT cell with one exact copy (validated in place, no intermediate `SqlValue`).
 /// @fails SqlError like `from_sql`.
-pub fn std::string::String.from_col(col: &SqlCol): std::string::String fails SqlError {
+pub fn std::string::String::from_col(col: &SqlCol): std::string::String fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == ColumnKind.text) {
+        if (r.col_type(col.idx) == ColumnKind::text) {
             let t = try r.col_text(col.idx);
-            return ok(String.from(t));
+            return ok(String::from(t));
         }
     }
     return from_col_value<String>(col);
 }
 /// Binds the text in place without a copy (borrowed for the call).
 /// @fails never.
-pub fn std::string::String.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn std::string::String.bind_to(sink: &mut ParamSink) fails SqlError {
     sink.text(self.view());
     return ok();
 }
 
 /// Encodes `String` as `SqlParam.text_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn std::string::String.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.text_val { v: String.from(self.view()) });
+pub fn std::string::String.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::text_val { v: String::from(self.view()) });
 }
 
 /// Owned SQL byte buffer wrapper implementing `SqlDecode` and `SqlEncode` cleanly on every frontend.
-pub struct SqlBytes impl SqlDecode, SqlEncode, Eq {
+pub struct SqlBytes: SqlDecode, SqlEncode, Eq {
     /// Raw byte payload.
     pub data: ArrayList<u8>;
 }
 
 /// Decodes `SqlValue.bytes_val` into `SqlBytes`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn SqlBytes.from_sql(val: &SqlValue): SqlBytes fails SqlError {
+pub fn SqlBytes::from_sql(val: &SqlValue): SqlBytes fails SqlError {
     match val {
         .bytes_val { v } => {
-            var copy = ArrayList<u8>.new();
+            var copy = ArrayList<u8>::new();
             copy.extend_from_slice(v.as_slice());
             return ok(SqlBytes { data: move copy });
         },
         .null_val => {
-            return err(SqlError.of(.unexpected_null));
+            return err(SqlError::of(.unexpected_null));
         },
         .bool_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
         .i64_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
         .f64_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
         .text_val { v: _ } => {
-            return err(SqlError.of(.type_mismatch));
+            return err(SqlError::of(.type_mismatch));
         },
     }
 }
 
 /// Decodes a BLOB cell with one exact copy (no intermediate `SqlValue`).
 /// @fails SqlError like `from_sql`.
-pub fn SqlBytes.from_col(col: &SqlCol): SqlBytes fails SqlError {
+pub fn SqlBytes::from_col(col: &SqlCol): SqlBytes fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == ColumnKind.blob) {
+        if (r.col_type(col.idx) == ColumnKind::blob) {
             let b = r.col_blob(col.idx);
-            var copy = ArrayList<u8>.with_capacity(b.len());
+            var copy = ArrayList<u8>::with_capacity(b.len());
             copy.extend_from_slice(b);
             return ok(SqlBytes { data: move copy });
         }
@@ -1760,32 +1760,32 @@ pub fn SqlBytes.from_col(col: &SqlCol): SqlBytes fails SqlError {
 
 /// Binds the bytes in place without a copy (borrowed for the call).
 /// @fails never.
-pub fn SqlBytes.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn SqlBytes.bind_to(sink: &mut ParamSink) fails SqlError {
     sink.blob(self.data.as_slice());
     return ok();
 }
 
 /// Encodes `SqlBytes` as `SqlParam.bytes_val`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn SqlBytes.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.of_bytes(self.data.as_slice()));
+pub fn SqlBytes.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::of_bytes(self.data.as_slice()));
 }
 
 /// Equality check for `SqlBytes`.
-pub fn SqlBytes.eq(self: &Self, other: &Self): bool {
+pub fn SqlBytes.eq(other: &Self): bool {
     return self.data.eq(&other.data);
 }
 
 Option<T: SqlDecode> impl SqlDecode;
 /// Decodes SQL `NULL` as `null` and non-null cells via `T.from_sql`.
 /// @fails SqlError on SQL value mismatch, NULL in non-nullable type, overflow, or missing column.
-pub fn Option<T: SqlDecode>.from_sql(val: &SqlValue): Self fails SqlError {
+pub fn Option<T: SqlDecode>::from_sql(val: &SqlValue): Self fails SqlError {
     match val {
         .null_val => {
             return ok(null);
         },
         _ => {
-            let inner = try T.from_sql(val);
+            let inner = try T::from_sql(val);
             return ok(inner);
         },
     }
@@ -1793,37 +1793,37 @@ pub fn Option<T: SqlDecode>.from_sql(val: &SqlValue): Self fails SqlError {
 
 /// NULL cell -> `null`, others via `T.from_col`.
 /// @fails SqlError like `from_sql`.
-pub fn Option<T: SqlDecode>.from_col(col: &SqlCol): Self fails SqlError {
+pub fn Option<T: SqlDecode>::from_col(col: &SqlCol): Self fails SqlError {
     if (col.is_null()) {
         return ok(null);
     }
-    let inner = try T.from_col(col);
+    let inner = try T::from_col(col);
     return ok(inner);
 }
 
 sv::StringView impl SqlEncode;
 /// Encodes a text view as `SqlParam.text_val` (copied).
 /// @fails never.
-pub fn sv::StringView.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.text_val { v: String.from(*self) });
+pub fn sv::StringView.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::text_val { v: String::from(*self) });
 }
 
 /// Binds the text in place without a copy (borrowed for the call).
 /// @fails never.
-pub fn sv::StringView.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn sv::StringView.bind_to(sink: &mut ParamSink) fails SqlError {
     sink.text(*self);
     return ok();
 }
 
 /// A copy of this parameter.
 /// @fails never.
-pub fn SqlParam.to_sql_param(self: &Self): SqlParam fails SqlError {
+pub fn SqlParam.to_sql_param(): SqlParam fails SqlError {
     return ok(self.clone_param());
 }
 
 /// Binds the parameter's payload in place (text / bytes borrowed for the call).
 /// @fails never.
-pub fn SqlParam.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn SqlParam.bind_to(sink: &mut ParamSink) fails SqlError {
     match self {
         .null_val => {
             sink.null_value();
@@ -1853,7 +1853,7 @@ pub fn SqlParam.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
 Option<T: SqlEncode> impl SqlEncode;
 /// Binds `null` in place via `sink.null_value()`, or delegates to inner `SqlEncode.bind_to`.
 /// @fails SqlError when encoding the present value fails.
-pub fn Option<T: SqlEncode>.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn Option<T: SqlEncode>.bind_to(sink: &mut ParamSink) fails SqlError {
     if let inner = self {
         return inner.bind_to(sink);
     }
@@ -1863,11 +1863,11 @@ pub fn Option<T: SqlEncode>.bind_to(self: &Self, sink: &mut ParamSink) fails Sql
 
 /// Encodes `null` as `SqlParam.null_param()` or delegates to inner `SqlEncode`.
 /// @fails SqlError when encoding the present value fails.
-pub fn Option<T: SqlEncode>.to_sql_param(self: &Self): SqlParam fails SqlError {
+pub fn Option<T: SqlEncode>.to_sql_param(): SqlParam fails SqlError {
     if let inner = self {
         return ok(try inner.to_sql_param());
     }
-    return ok(SqlParam.null_param());
+    return ok(SqlParam::null_param());
 }
 
 type BytePtr = u8*;
@@ -1891,7 +1891,7 @@ fn check_extra_columns<T: meta::Record>(row: &Row): SqlError? {
                 }
             }
             if (!matched) {
-                return SqlError.for_column(.extra_column, cname);
+                return SqlError::for_column(.extra_column, cname);
             }
             i += 1;
         }
@@ -1916,7 +1916,7 @@ fn drop_decoded_prefix<T: meta::Record>(slot: &mut memory::Uninit<T>, init_count
 fn with_column(e: SqlError, col_name: StringView): SqlError {
     var fe = move e;
     if (fe.column.is_empty()) {
-        fe.column = String.from(col_name);
+        fe.column = String::from(col_name);
     }
     return fe;
 }
@@ -1937,12 +1937,12 @@ pub fn require_visible_fields<T: meta::Record>() {
 pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
     require_visible_fields<T>();
     if (meta::has_hidden<T>()) {
-        return err(SqlError.of(.missing_column));
+        return err(SqlError::of(.missing_column));
     }
     if let e = check_extra_columns<T>(row) {
         return err(e);
     }
-    var slot = memory::Uninit<T>.new();
+    var slot = memory::Uninit<T>::new();
     var init_count: usize = 0;
     var failed: SqlError? = null;
     const for <F: SqlDecode>(f in meta::fields<T>()) {
@@ -1953,9 +1953,9 @@ pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
             }
             let idx = row.col_index(col_name, f.index());
             if (idx == NO_COL) {
-                failed = SqlError.for_column(.missing_column, col_name);
+                failed = SqlError::for_column(.missing_column, col_name);
             } else {
-                match F.from_sql(&row.vals[idx]) {
+                match F::from_sql(&row.vals[idx]) {
                     ok(v) => {
                         /// SAFETY(init): `f.offset()` addresses uninitialized field `f: F` inside `slot` written once in declaration order.
                         unsafe {
@@ -1988,12 +1988,12 @@ pub fn decode_row<T: meta::Record>(row: &Row): T fails SqlError {
 pub fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
     require_visible_fields<T>();
     if (meta::has_hidden<T>()) {
-        return err(SqlError.of(.missing_column));
+        return err(SqlError::of(.missing_column));
     }
     if let e = check_extra_columns<T>(&*row) {
         return err(e);
     }
-    var slot = memory::Uninit<T>.new();
+    var slot = memory::Uninit<T>::new();
     var init_count: usize = 0;
     var failed: SqlError? = null;
     const for <F: SqlDecode>(f in meta::fields<T>()) {
@@ -2004,7 +2004,7 @@ pub fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
             }
             let idx = row.col_index(col_name, f.index());
             if (idx == NO_COL) {
-                failed = SqlError.for_column(.missing_column, col_name);
+                failed = SqlError::for_column(.missing_column, col_name);
             } else if (f.is<String>()) {
                 match row.take_text(idx) {
                     ok(v) => {
@@ -2040,7 +2040,7 @@ pub fn decode_row_take<T: meta::Record>(row: &mut Row): T fails SqlError {
                     },
                 }
             } else {
-                match F.from_sql(&row.vals[idx]) {
+                match F::from_sql(&row.vals[idx]) {
                     ok(v) => {
                         /// SAFETY(init): `f.offset()` addresses uninitialized field `f: F` inside `slot` written once in declaration order.
                         unsafe {
@@ -2078,7 +2078,7 @@ pub fn build_col_map<T: meta::Record>(
 ) fails SqlError {
     out.clear();
     if (meta::has_hidden<T>()) {
-        return err(SqlError.of(.missing_column));
+        return err(SqlError::of(.missing_column));
     }
     let n = header.len();
     if (meta::of<T>().has<DenyExtraColumns>()) {
@@ -2098,7 +2098,7 @@ pub fn build_col_map<T: meta::Record>(
                 }
             }
             if (!matched) {
-                return err(SqlError.for_column(.extra_column, cname));
+                return err(SqlError::for_column(.extra_column, cname));
             }
             i += 1;
         }
@@ -2137,7 +2137,7 @@ pub fn decode_reader_row<T: meta::Record>(
     map: Slice<usize>
 ): T fails SqlError {
     require_visible_fields<T>();
-    var slot = memory::Uninit<T>.new();
+    var slot = memory::Uninit<T>::new();
     var init_count: usize = 0;
     var failed: SqlError? = null;
     const for <F: SqlDecode>(f in meta::fields<T>()) {
@@ -2148,10 +2148,10 @@ pub fn decode_reader_row<T: meta::Record>(
             }
             let idx = if (f.index() < map.len()) { map[f.index()] } else { NO_COL };
             if (idx == NO_COL) {
-                failed = SqlError.for_column(.missing_column, col_name);
+                failed = SqlError::for_column(.missing_column, col_name);
             } else {
-                let col = SqlCol.of_reader(rd, idx);
-                match F.from_col(&col) {
+                let col = SqlCol::of_reader(rd, idx);
+                match F::from_col(&col) {
                     ok(v) => {
                         /// SAFETY(init): `f.offset()` addresses uninitialized field `f: F` inside `slot`, written once in declaration order.
                         unsafe {
@@ -2194,15 +2194,15 @@ fn text_of(val: &SqlValue): StringView fails SqlError {
 types::Date impl SqlDecode, SqlEncode;
 /// Decodes `YYYY-MM-DD` text (SQLite text, ODBC `DATE` read as text).
 /// @fails SqlError `type_mismatch` for other cells or text, `unexpected_null` for NULL.
-pub fn types::Date.from_sql(val: &SqlValue): Date fails SqlError {
-    return Date.parse(try text_of(val));
+pub fn types::Date::from_sql(val: &SqlValue): Date fails SqlError {
+    return Date::parse(try text_of(val));
 }
 
 /// Decodes a DATE cell in place; other cells as `from_sql`.
 /// @fails SqlError like `from_sql`.
-pub fn types::Date.from_col(col: &SqlCol): Date fails SqlError {
+pub fn types::Date::from_col(col: &SqlCol): Date fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == ColumnKind.date) {
+        if (r.col_type(col.idx) == ColumnKind::date) {
             return ok(r.col_date(col.idx));
         }
     }
@@ -2211,9 +2211,9 @@ pub fn types::Date.from_col(col: &SqlCol): Date fails SqlError {
 
 /// Binds in place (`ParamSink.date`).
 /// @fails never.
-pub fn types::Date.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn types::Date.bind_to(sink: &mut ParamSink) fails SqlError {
     if (!sink.date(self)) {
-        let p = SqlParam.date_val {
+        let p = SqlParam::date_val {
             v: Date { year: self.year, month: self.month, day: self.day }
         };
         sink.param_copied(&p);
@@ -2223,9 +2223,9 @@ pub fn types::Date.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
 
 /// Encodes as `SqlParam.date_val`.
 /// @fails never.
-pub fn types::Date.to_sql_param(self: &Self): SqlParam fails SqlError {
+pub fn types::Date.to_sql_param(): SqlParam fails SqlError {
     return ok(
-        SqlParam.date_val {
+        SqlParam::date_val {
             v: Date { year: self.year, month: self.month, day: self.day }
         }
     );
@@ -2234,15 +2234,15 @@ pub fn types::Date.to_sql_param(self: &Self): SqlParam fails SqlError {
 types::Time impl SqlDecode, SqlEncode;
 /// Decodes `HH:MM:SS[.f]` text.
 /// @fails SqlError `type_mismatch` for other cells or text, `unexpected_null` for NULL.
-pub fn types::Time.from_sql(val: &SqlValue): Time fails SqlError {
-    return Time.parse(try text_of(val));
+pub fn types::Time::from_sql(val: &SqlValue): Time fails SqlError {
+    return Time::parse(try text_of(val));
 }
 
 /// Decodes a TIME cell in place; other cells as `from_sql`.
 /// @fails SqlError like `from_sql`.
-pub fn types::Time.from_col(col: &SqlCol): Time fails SqlError {
+pub fn types::Time::from_col(col: &SqlCol): Time fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == ColumnKind.time) {
+        if (r.col_type(col.idx) == ColumnKind::time) {
             return ok(r.col_time(col.idx));
         }
     }
@@ -2251,9 +2251,9 @@ pub fn types::Time.from_col(col: &SqlCol): Time fails SqlError {
 
 /// Binds in place (`ParamSink.time`).
 /// @fails never.
-pub fn types::Time.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn types::Time.bind_to(sink: &mut ParamSink) fails SqlError {
     if (!sink.time(self)) {
-        let p = SqlParam.time_val { v: copy_time(self) };
+        let p = SqlParam::time_val { v: copy_time(self) };
         sink.param_copied(&p);
     }
     return ok();
@@ -2261,8 +2261,8 @@ pub fn types::Time.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
 
 /// Encodes as `SqlParam.time_val`.
 /// @fails never.
-pub fn types::Time.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.time_val { v: copy_time(self) });
+pub fn types::Time.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::time_val { v: copy_time(self) });
 }
 
 fn copy_time(t: &Time): Time {
@@ -2284,15 +2284,15 @@ fn copy_timestamp(t: &Timestamp): Timestamp {
 types::Timestamp impl SqlDecode, SqlEncode;
 /// Decodes zoneless `YYYY-MM-DD HH:MM:SS[.f]` text (`T` separator accepted).
 /// @fails SqlError `type_mismatch` for other cells, other text or text with a UTC offset.
-pub fn types::Timestamp.from_sql(val: &SqlValue): Timestamp fails SqlError {
-    return Timestamp.parse(try text_of(val));
+pub fn types::Timestamp::from_sql(val: &SqlValue): Timestamp fails SqlError {
+    return Timestamp::parse(try text_of(val));
 }
 
 /// Decodes a TIMESTAMP cell in place; other cells as `from_sql`.
 /// @fails SqlError like `from_sql`.
-pub fn types::Timestamp.from_col(col: &SqlCol): Timestamp fails SqlError {
+pub fn types::Timestamp::from_col(col: &SqlCol): Timestamp fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == ColumnKind.timestamp) {
+        if (r.col_type(col.idx) == ColumnKind::timestamp) {
             return ok(r.col_timestamp(col.idx));
         }
     }
@@ -2301,9 +2301,9 @@ pub fn types::Timestamp.from_col(col: &SqlCol): Timestamp fails SqlError {
 
 /// Binds in place (`ParamSink.timestamp`).
 /// @fails never.
-pub fn types::Timestamp.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn types::Timestamp.bind_to(sink: &mut ParamSink) fails SqlError {
     if (!sink.timestamp(self)) {
-        let p = SqlParam.timestamp_val { v: copy_timestamp(self) };
+        let p = SqlParam::timestamp_val { v: copy_timestamp(self) };
         sink.param_copied(&p);
     }
     return ok();
@@ -2311,15 +2311,15 @@ pub fn types::Timestamp.bind_to(self: &Self, sink: &mut ParamSink) fails SqlErro
 
 /// Encodes as `SqlParam.timestamp_val`.
 /// @fails never.
-pub fn types::Timestamp.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.timestamp_val { v: copy_timestamp(self) });
+pub fn types::Timestamp.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::timestamp_val { v: copy_timestamp(self) });
 }
 
 time_sys::DateTime impl SqlDecode, SqlEncode;
 /// Decodes timestamp text: with a UTC offset (`+02:00`, `+02`, `Z`) the wall time and offset are
 /// kept; zoneless text is read as UTC.
 /// @fails SqlError `type_mismatch` for other cells or text, `unexpected_null` for NULL.
-pub fn time_sys::DateTime.from_sql(val: &SqlValue): DateTime fails SqlError {
+pub fn time_sys::DateTime::from_sql(val: &SqlValue): DateTime fails SqlError {
     let z = try types::parse_zoned(try text_of(val));
     let ts = z.stamp;
     let off = z.offset_secs;
@@ -2341,33 +2341,33 @@ pub fn time_sys::DateTime.from_sql(val: &SqlValue): DateTime fails SqlError {
 /// `DATETIME2` columns).
 /// @fails SqlError `invalid_argument` when the UTC date falls outside years `1..=9999` or a field
 /// is out of range.
-pub fn time_sys::DateTime.to_sql_param(self: &Self): SqlParam fails SqlError {
-    let utc = DateTime.from_unix_secs(self.to_unix_secs(), self.nanosecond);
-    let d = try Date.new(utc.year, utc.month, utc.day);
-    let t = try Time.new(utc.hour, utc.minute, utc.second, self.nanosecond);
-    return ok(SqlParam.timestamp_val { v: Timestamp { date: d, time: t } });
+pub fn time_sys::DateTime.to_sql_param(): SqlParam fails SqlError {
+    let utc = DateTime::from_unix_secs(self.to_unix_secs(), self.nanosecond);
+    let d = try Date::new(utc.year, utc.month, utc.day);
+    let t = try Time::new(utc.hour, utc.minute, utc.second, self.nanosecond);
+    return ok(SqlParam::timestamp_val { v: Timestamp { date: d, time: t } });
 }
 
 std_decimal::Decimal impl SqlDecode, SqlEncode;
 /// Decodes DECIMAL / NUMERIC text exactly; an INTEGER cell exactly; a REAL cell (SQLite stores
 /// NUMERIC-affinity values as REAL) through its shortest round-trip text.
 /// @fails SqlError `type_mismatch` for other cells, non-numeric text or a non-finite REAL.
-pub fn std_decimal::Decimal.from_sql(val: &SqlValue): Decimal fails SqlError {
+pub fn std_decimal::Decimal::from_sql(val: &SqlValue): Decimal fails SqlError {
     match val {
         .text_val { v } => {
             return types::parse_decimal(v.view());
         },
         .i64_val { v } => {
-            return ok(Decimal.from_i64(*v));
+            return ok(Decimal::from_i64(*v));
         },
         .f64_val { v } => {
             let bits = memory::bitcast<u64>(*v);
             if ((bits & 0x7FF0000000000000) == 0x7FF0000000000000) {
-                return err(SqlError.of(.type_mismatch));
+                return err(SqlError::of(.type_mismatch));
             }
             var buf: u8[32] = [0; 32];
             let n = float::format_f64(*v, (&mut buf)[0..32]);
-            let text = String.from_utf8_lossy((&buf)[0..n]);
+            let text = String::from_utf8_lossy((&buf)[0..n]);
             return types::parse_decimal(text.view());
         },
         _ => {
@@ -2378,9 +2378,9 @@ pub fn std_decimal::Decimal.from_sql(val: &SqlValue): Decimal fails SqlError {
 
 /// Decodes a DECIMAL cell from its text in place (no `SqlValue`); other cells as `from_sql`.
 /// @fails SqlError like `from_sql`.
-pub fn std_decimal::Decimal.from_col(col: &SqlCol): Decimal fails SqlError {
+pub fn std_decimal::Decimal::from_col(col: &SqlCol): Decimal fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == ColumnKind.decimal) {
+        if (r.col_type(col.idx) == ColumnKind::decimal) {
             return types::parse_decimal(r.col_decimal(col.idx));
         }
     }
@@ -2389,9 +2389,9 @@ pub fn std_decimal::Decimal.from_col(col: &SqlCol): Decimal fails SqlError {
 
 /// Binds in place (`ParamSink.decimal`).
 /// @fails never.
-pub fn std_decimal::Decimal.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn std_decimal::Decimal.bind_to(sink: &mut ParamSink) fails SqlError {
     if (!sink.decimal(self)) {
-        let p = SqlParam.decimal_val { v: self.clone() };
+        let p = SqlParam::decimal_val { v: self.clone() };
         sink.param_copied(&p);
     }
     return ok();
@@ -2399,21 +2399,21 @@ pub fn std_decimal::Decimal.bind_to(self: &Self, sink: &mut ParamSink) fails Sql
 
 /// Encodes as `SqlParam.decimal_val`.
 /// @fails never.
-pub fn std_decimal::Decimal.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.decimal_val { v: self.clone() });
+pub fn std_decimal::Decimal.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::decimal_val { v: self.clone() });
 }
 
 std_uuid::Uuid impl SqlDecode, SqlEncode;
 /// Decodes UUID text (any case, hyphens / braces optional) or a 16-byte BLOB.
 /// @fails SqlError `type_mismatch` for other cells, other text or a BLOB of another length.
-pub fn std_uuid::Uuid.from_sql(val: &SqlValue): Uuid fails SqlError {
+pub fn std_uuid::Uuid::from_sql(val: &SqlValue): Uuid fails SqlError {
     match val {
         .text_val { v } => {
             return types::parse_uuid(v.view());
         },
         .bytes_val { v } => {
             if (v.len() != 16) {
-                return err(SqlError.of(.type_mismatch));
+                return err(SqlError::of(.type_mismatch));
             }
             var b: u8[16] = [0; 16];
             for (var i: usize = 0; i < 16; i += 1) {
@@ -2429,9 +2429,9 @@ pub fn std_uuid::Uuid.from_sql(val: &SqlValue): Uuid fails SqlError {
 
 /// Decodes a UUID cell in place; other cells as `from_sql`.
 /// @fails SqlError like `from_sql`.
-pub fn std_uuid::Uuid.from_col(col: &SqlCol): Uuid fails SqlError {
+pub fn std_uuid::Uuid::from_col(col: &SqlCol): Uuid fails SqlError {
     if let r = col.src {
-        if (r.col_type(col.idx) == ColumnKind.uuid) {
+        if (r.col_type(col.idx) == ColumnKind::uuid) {
             return ok(r.col_uuid(col.idx));
         }
     }
@@ -2440,9 +2440,9 @@ pub fn std_uuid::Uuid.from_col(col: &SqlCol): Uuid fails SqlError {
 
 /// Binds in place (`ParamSink.uuid`).
 /// @fails never.
-pub fn std_uuid::Uuid.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError {
+pub fn std_uuid::Uuid.bind_to(sink: &mut ParamSink) fails SqlError {
     if (!sink.uuid(self)) {
-        let p = SqlParam.uuid_val { v: Uuid { bytes: self.bytes } };
+        let p = SqlParam::uuid_val { v: Uuid { bytes: self.bytes } };
         sink.param_copied(&p);
     }
     return ok();
@@ -2450,6 +2450,6 @@ pub fn std_uuid::Uuid.bind_to(self: &Self, sink: &mut ParamSink) fails SqlError 
 
 /// Encodes as `SqlParam.uuid_val`.
 /// @fails never.
-pub fn std_uuid::Uuid.to_sql_param(self: &Self): SqlParam fails SqlError {
-    return ok(SqlParam.uuid_val { v: Uuid { bytes: self.bytes } });
+pub fn std_uuid::Uuid.to_sql_param(): SqlParam fails SqlError {
+    return ok(SqlParam::uuid_val { v: Uuid { bytes: self.bytes } });
 }

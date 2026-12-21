@@ -41,7 +41,7 @@ struct ChunkHeader {
 /// A region allocator over an owned `AllocRef`. Transfer, never Share (its `Cell` bump state
 /// mutates through `&Arena`): a frame arena may move to the thread that records the frame.
 /// SAFETY(alloc): Arena bump allocations satisfy `layout` and remain valid and immovable for all shared `&Arena` loans until reset or drop.
-pub struct Arena impl unsafe Region {
+pub struct Arena: unsafe Region {
     alloc: AllocRef;
     /// Newest chunk of the list of every chunk (linked through `ChunkHeader.prev`).
     head: Cell<u8*?>;
@@ -59,15 +59,15 @@ pub struct Arena impl unsafe Region {
 Arena impl unsafe Transfer;
 
 /// An empty arena that allocates from `alloc` (no chunk until the first `create`).
-pub fn Arena.new(alloc: AllocRef): Arena {
+pub fn Arena::new(alloc: AllocRef): Arena {
     return Arena {
         alloc: move alloc,
-        head: Cell.new(null),
-        first: Cell.new(null),
-        current: Cell.new(null),
-        used: Cell.new(0),
-        room: Cell.new(0),
-        next_size: Cell.new(FIRST_CHUNK),
+        head: Cell::new(null),
+        first: Cell::new(null),
+        current: Cell::new(null),
+        used: Cell::new(0),
+        room: Cell::new(0),
+        next_size: Cell::new(FIRST_CHUNK),
     };
 }
 
@@ -82,8 +82,8 @@ fn round_up(n: usize, align: usize): usize? {
 /// A new chunk block of `size` bytes aligned to `align`, pushed on the chunk list.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-fn Arena.chunk(self: &Arena, size: usize, align: usize): u8* fails AllocError {
-    let layout = try Layout.from_size_align(size, align);
+fn Arena.chunk(size: usize, align: usize): u8* fails AllocError {
+    let layout = try Layout::from_size_align(size, align);
     let block = try self.alloc.alloc(layout);
     /// SAFETY(alloc): `block` is freshly allocated with `size >= header_bytes` and alignment matching `ChunkHeader`.
     unsafe {
@@ -118,8 +118,8 @@ fn bump_in(block: u8*, used: usize, room: usize, size: usize, align: usize): usi
 /// a chunk of its own for a request too big for the next chunk.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-fn Arena.bump(self: &Arena, size: usize, align: usize): u8* fails AllocError {
-    let _layout = try Layout.from_size_align(size, align);
+fn Arena.bump(size: usize, align: usize): u8* fails AllocError {
+    let _layout = try Layout::from_size_align(size, align);
     if let block = self.current.get() {
         if let start = bump_in(
             block,
@@ -153,7 +153,7 @@ fn Arena.bump(self: &Arena, size: usize, align: usize): u8* fails AllocError {
         }
         let offset = round_up(hdr, chunk_align) ?? MAX_BYTES;
         if (offset == MAX_BYTES || size > MAX_BYTES - offset) {
-            return err(AllocError.invalid_layout);
+            return err(AllocError::invalid_layout);
         }
         let solo = try self.chunk(offset + size, chunk_align);
         /// SAFETY(raw-rw): Dedicated chunk `solo` has capacity `offset + size` bytes beyond `ChunkHeader`.
@@ -188,7 +188,7 @@ fn address(p: u8*?): usize {
 }
 
 /// Frees the chunks from `from` down the list to (not including) `keep`.
-fn Arena.free_until(self: &Arena, from: u8*?, keep: u8*?) {
+fn Arena.free_until(from: u8*?, keep: u8*?) {
     let stop = address(keep);
     var at = from;
     while (address(at) != stop) {
@@ -200,7 +200,7 @@ fn Arena.free_until(self: &Arena, from: u8*?, keep: u8*?) {
                 at = header.prev;
                 // The header holds the layout `chunk` made the block with, so a refused
                 // rebuild means a corrupted header: stop instead of leaking silently.
-                match Layout.from_size_align(header.size, header.align) {
+                match Layout::from_size_align(header.size, header.align) {
                     ok(layout) => self.alloc.free(block, layout),
                     err(_e) => {
                         assert(false, "Arena: corrupted chunk header");
@@ -216,7 +216,7 @@ fn Arena.free_until(self: &Arena, from: u8*?, keep: u8*?) {
 /// Allocates an uninitialized block for `layout` inside the arena; never moves or invalidates earlier slots across `&Arena`.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub unsafe fn Arena.alloc_raw(self: &Self, layout: Layout): u8* fails AllocError {
+pub unsafe fn Arena.alloc_raw(layout: Layout): u8* fails AllocError {
     return self.bump(layout.size(), layout.align());
 }
 
@@ -225,7 +225,7 @@ pub unsafe fn Arena.alloc_raw(self: &Self, layout: Layout): u8* fails AllocError
 /// the arena never runs one. `value` may borrow (a closure env that captures by reference): the
 /// result then carries those loans, so it cannot outlive what `value` borrowed.
 @runtime::lang_item("arena_create")
-pub fn Arena.create<ref T: NoDrop>(self: &Arena, value: T): &mut T {
+pub fn Arena.create<ref T: NoDrop>(value: T): &mut T {
     let found: u8*? = match self.bump(memory::size_of<T>(), memory::align_of<T>()) {
         ok(p) => p,
         err(_e) => null, // fallback: error translated to domain error type
@@ -238,7 +238,7 @@ pub fn Arena.create<ref T: NoDrop>(self: &Arena, value: T): &mut T {
         );
         slot.write(move value);
         var anchor = slot;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, slot, 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, slot, 1);
         return &mut view[0];
     }
 }
@@ -247,21 +247,21 @@ pub fn Arena.create<ref T: NoDrop>(self: &Arena, value: T): &mut T {
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 @runtime::lang_item("arena_try_create")
-pub fn Arena.try_create<ref T: NoDrop>(self: &Arena, value: T): &mut T fails AllocError {
+pub fn Arena.try_create<ref T: NoDrop>(value: T): &mut T fails AllocError {
     let found = try self.bump(memory::size_of<T>(), memory::align_of<T>());
     /// SAFETY(alloc): `found` is bump-allocated non-null memory aligned for `T`, initialized via `write` and loaned from `self`.
     unsafe {
         let slot = memory::transmute<SlotPtr<T>>(found);
         slot.write(move value);
         var anchor = slot;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, slot, 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, slot, 1);
         return ok(&mut view[0]);
     }
 }
 
 /// Clears the arena: every value created so far is gone. The first chunk stays for reuse; the
 /// others go back to the allocator.
-pub fn Arena.reset(self: &mut Arena) {
+pub mut fn Arena.reset() {
     let keep = self.first.get();
     self.free_until(self.head.get(), keep);
     // Own chunks made before the first bump chunk sit behind it: free them too.
@@ -289,7 +289,7 @@ pub fn Arena.reset(self: &mut Arena) {
 }
 
 /// Bytes held in chunks (bump chunks and own chunks), for tests and tuning.
-pub fn Arena.chunk_bytes(self: &Arena): usize {
+pub fn Arena.chunk_bytes(): usize {
     var total: usize = 0;
     var at = self.head.get();
     while (address(at) != 0) {
@@ -323,7 +323,7 @@ type ListSlot<ref T> = (T?)*;
 /// and leaves the old one to the arena. Elements left in the list are never dropped (as
 /// `Arena.create`): store values without a destructor, or take them out with `pop_front`.
 /// SAFETY(owner): ArenaList stores grow-only arena blocks and never moves or invalidates live slots across `&self` reads or `&mut self` pushes.
-pub ref struct ArenaList<ref T> impl Copy, unsafe StableList {
+pub ref struct ArenaList<ref T>: Copy, unsafe StableList {
     arena: &Arena;
     /// `room` slots from the arena; `start..count` hold elements.
     ptr: ListSlot<T>;
@@ -333,7 +333,7 @@ pub ref struct ArenaList<ref T> impl Copy, unsafe StableList {
 }
 
 /// An empty list in `arena`; nothing is allocated until the first push.
-pub fn ArenaList.new(arena: &Arena): Self {
+pub fn ArenaList::new(arena: &Arena): Self {
     /// SAFETY(pun): Empty `ArenaList` uses aligned dangling non-dereferenced sentinel with `count == 0` and `room == 0`.
     unsafe {
         return ArenaList<T> {
@@ -347,14 +347,14 @@ pub fn ArenaList.new(arena: &Arena): Self {
 }
 
 /// The number of elements not yet taken by `pop_front`.
-pub fn ArenaList.len(self: &Self): usize {
+pub fn ArenaList.len(): usize {
     return self.count - self.start;
 }
 
 /// Appends `value`; the list then carries the loans `value` carries. Grows by taking a block
 /// twice the size from the arena; stops the program (P0009) when the allocator fails.
 @runtime::lang_item("stable_list_push")
-pub fn ArenaList.push(self: &mut Self, value: T) {
+pub mut fn ArenaList.push(value: T) {
     if (self.count == self.room) {
         var room = self.room * 2;
         if (room < 4) {
@@ -391,7 +391,7 @@ pub fn ArenaList.push(self: &mut Self, value: T) {
 /// values hold is live. A frame graph runs its stored `&Fn` passes with `get(i)` in push order and
 /// keeps them for the next frame.
 @runtime::lang_item("stable_list_get")
-pub fn ArenaList.get(self: &Self, i: usize): &T? {
+pub fn ArenaList.get(i: usize): &T? {
     if (i >= self.count - self.start) {
         return null;
     }
@@ -407,7 +407,7 @@ pub fn ArenaList.get(self: &Self, i: usize): &T? {
 
 /// Moves the oldest element out (first pushed, first taken), or `null` when none is left. The
 /// result holds the loans the list holds (a frame graph's `execute` takes its passes in order).
-pub fn ArenaList.pop_front(self: &mut Self): T? {
+pub mut fn ArenaList.pop_front(): T? {
     if (self.start == self.count) {
         return null;
     }

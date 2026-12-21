@@ -66,22 +66,22 @@ pub struct DnsConfig {
 
 /// Returns empty `DnsConfig` defaults (`ndots = 1`, `timeout = 5s`, `attempts = 2`,
 /// `edns0 = true`, `use_hosts = true`, `max_cname_hops = 8`, `nameservers = []`).
-pub fn DnsConfig.defaults(): Self {
+pub fn DnsConfig::defaults(): Self {
     return DnsConfig {
-        nameservers: ArrayList<SocketAddr>.new(),
-        search: ArrayList<String>.new(),
+        nameservers: ArrayList<SocketAddr>::new(),
+        search: ArrayList<String>::new(),
         ndots: 1,
-        timeout: Duration.from_secs(DEFAULT_TIMEOUT_SECS),
+        timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECS),
         attempts: DEFAULT_ATTEMPTS,
         edns0: true,
         use_hosts: true,
-        hosts: ArrayList<HostEntry>.new(),
+        hosts: ArrayList<HostEntry>::new(),
         max_cname_hops: MAX_CNAME_HOPS,
     };
 }
 
 /// Appends one upstream nameserver `addr` (up to `MAX_NAMESERVERS`).
-pub fn DnsConfig.with_nameserver(self: Self, addr: SocketAddr): Self {
+pub move fn DnsConfig.with_nameserver(addr: SocketAddr): Self {
     var cfg = move self;
     if (cfg.nameservers.len() < MAX_NAMESERVERS) {
         cfg.nameservers.push(addr);
@@ -90,9 +90,9 @@ pub fn DnsConfig.with_nameserver(self: Self, addr: SocketAddr): Self {
 }
 
 /// Replaces `nameservers` with `addrs` (capped at `MAX_NAMESERVERS`).
-pub fn DnsConfig.with_nameservers(self: Self, addrs: Slice<SocketAddr>): Self {
+pub move fn DnsConfig.with_nameservers(addrs: Slice<SocketAddr>): Self {
     var cfg = move self;
-    cfg.nameservers = ArrayList<SocketAddr>.new();
+    cfg.nameservers = ArrayList<SocketAddr>::new();
     var i: usize = 0;
     while (i < addrs.len() && cfg.nameservers.len() < MAX_NAMESERVERS) {
         cfg.nameservers.push(addrs[i]);
@@ -102,9 +102,9 @@ pub fn DnsConfig.with_nameservers(self: Self, addrs: Slice<SocketAddr>): Self {
 }
 
 /// Replaces search suffixes with `domains` (capped at `MAX_SEARCH_DOMAINS`).
-pub fn DnsConfig.with_search(self: Self, domains: Slice<StringView>): Self {
+pub move fn DnsConfig.with_search(domains: Slice<StringView>): Self {
     var cfg = move self;
-    cfg.search = ArrayList<String>.new();
+    cfg.search = ArrayList<String>::new();
     var i: usize = 0;
     while (i < domains.len() && cfg.search.len() < MAX_SEARCH_DOMAINS) {
         match normalize_name(domains[i]) {
@@ -122,7 +122,7 @@ pub fn DnsConfig.with_search(self: Self, domains: Slice<StringView>): Self {
 }
 
 /// Sets `ndots` threshold (clamped to `0..=MAX_NDOTS`).
-pub fn DnsConfig.with_ndots(self: Self, ndots: u8): Self {
+pub move fn DnsConfig.with_ndots(ndots: u8): Self {
     var cfg = move self;
     if (ndots > MAX_NDOTS) {
         cfg.ndots = MAX_NDOTS;
@@ -133,35 +133,35 @@ pub fn DnsConfig.with_ndots(self: Self, ndots: u8): Self {
 }
 
 /// Sets per-attempt query timeout.
-pub fn DnsConfig.with_timeout(self: Self, timeout: Duration): Self {
+pub move fn DnsConfig.with_timeout(timeout: Duration): Self {
     var cfg = move self;
     cfg.timeout = timeout;
     return cfg;
 }
 
 /// Sets retry attempt rounds across configured nameservers.
-pub fn DnsConfig.with_attempts(self: Self, attempts: u8): Self {
+pub move fn DnsConfig.with_attempts(attempts: u8): Self {
     var cfg = move self;
     cfg.attempts = attempts;
     return cfg;
 }
 
 /// Enables or disables EDNS0 `OPT` advertisement.
-pub fn DnsConfig.with_edns0(self: Self, enabled: bool): Self {
+pub move fn DnsConfig.with_edns0(enabled: bool): Self {
     var cfg = move self;
     cfg.edns0 = enabled;
     return cfg;
 }
 
 /// Enables or disables consulting `hosts` before wire queries.
-pub fn DnsConfig.with_hosts(self: Self, enabled: bool): Self {
+pub move fn DnsConfig.with_hosts(enabled: bool): Self {
     var cfg = move self;
     cfg.use_hosts = enabled;
     return cfg;
 }
 
 /// Replaces `hosts` table entries (for deterministic offline overrides).
-pub fn DnsConfig.with_host_entries(self: Self, entries: ArrayList<HostEntry>): Self {
+pub move fn DnsConfig.with_host_entries(entries: ArrayList<HostEntry>): Self {
     var cfg = move self;
     cfg.hosts = move entries;
     return cfg;
@@ -221,9 +221,9 @@ fn parse_resolv_ip(tok: Slice<u8>): IpAddr? {
     var view: StringView = "";
     /// SAFETY(pun): `utf8::first_error(tok[0..end]) == null` confirmed valid UTF-8 before `StringView.from_utf8_unchecked`.
     unsafe {
-        view = StringView.from_utf8_unchecked(tok[0..end]);
+        view = StringView::from_utf8_unchecked(tok[0..end]);
     }
-    match IpAddr.parse(view) {
+    match IpAddr::parse(view) {
         ok(ip) => {
             return ip;
         },
@@ -240,7 +240,7 @@ fn add_search_token(search: &mut ArrayList<String>, tok: Slice<u8>) {
     var view: StringView = "";
     /// SAFETY(pun): `utf8::first_error(tok) == null` confirmed valid UTF-8 before `StringView.from_utf8_unchecked`.
     unsafe {
-        view = StringView.from_utf8_unchecked(tok);
+        view = StringView::from_utf8_unchecked(tok);
     }
     match normalize_name(view) {
         ok(norm) => {
@@ -291,7 +291,7 @@ fn apply_resolv_option(cfg: &mut DnsConfig, tok: Slice<u8>) {
             if (secs > MAX_RESOLV_TIMEOUT_SECS) {
                 secs = MAX_RESOLV_TIMEOUT_SECS;
             }
-            cfg.timeout = Duration.from_secs(secs);
+            cfg.timeout = Duration::from_secs(secs);
         } else if (tok_eq_ascii(key, "attempts")) {
             var att = num.saturating_to_u8();
             if (att < 1) {
@@ -312,10 +312,10 @@ fn apply_resolv_option(cfg: &mut DnsConfig, tok: Slice<u8>) {
 pub fn parse_resolv_conf(raw: Slice<u8>): DnsConfig fails DnsError {
     if (raw.len() > MAX_CONFIG_FILE_BYTES) {
         return err(
-            DnsError.with_detail(.limit_exceeded, "resolv.conf exceeds MAX_CONFIG_FILE_BYTES")
+            DnsError::with_detail(.limit_exceeded, "resolv.conf exceeds MAX_CONFIG_FILE_BYTES")
         );
     }
-    var cfg = DnsConfig.defaults();
+    var cfg = DnsConfig::defaults();
     var line_start: usize = 0;
     var i: usize = 0;
     while (i <= raw.len()) {
@@ -328,12 +328,12 @@ pub fn parse_resolv_conf(raw: Slice<u8>): DnsConfig fails DnsError {
                     if let val = next_resolv_tok(line, &mut pos) {
                         if (cfg.nameservers.len() < MAX_NAMESERVERS) {
                             if let ip = parse_resolv_ip(val) {
-                                cfg.nameservers.push(SocketAddr.new(ip, DEFAULT_DNS_PORT));
+                                cfg.nameservers.push(SocketAddr::new(ip, DEFAULT_DNS_PORT));
                             }
                         }
                     }
                 } else if (tok_eq_ascii(key, "search")) {
-                    cfg.search = ArrayList<String>.new();
+                    cfg.search = ArrayList<String>::new();
                     while (true) {
                         if let dom = next_resolv_tok(line, &mut pos) {
                             add_search_token(&mut cfg.search, dom);
@@ -342,7 +342,7 @@ pub fn parse_resolv_conf(raw: Slice<u8>): DnsConfig fails DnsError {
                         }
                     }
                 } else if (tok_eq_ascii(key, "domain")) {
-                    cfg.search = ArrayList<String>.new();
+                    cfg.search = ArrayList<String>::new();
                     if let dom = next_resolv_tok(line, &mut pos) {
                         add_search_token(&mut cfg.search, dom);
                     }
@@ -360,7 +360,7 @@ pub fn parse_resolv_conf(raw: Slice<u8>): DnsConfig fails DnsError {
         i += 1;
     }
     if (cfg.nameservers.is_empty()) {
-        cfg.nameservers.push(SocketAddr.v4(127, 0, 0, 1, DEFAULT_DNS_PORT));
+        cfg.nameservers.push(SocketAddr::v4(127, 0, 0, 1, DEFAULT_DNS_PORT));
     }
     return ok(cfg);
 }
@@ -503,15 +503,15 @@ unsafe fn win_decode_sockaddr(ptr: const u8*, len: c_int): SocketAddr? {
             if (port == 0) {
                 port = DEFAULT_DNS_PORT;
             }
-            let ip = IpAddr.v4 {
-                addr: Ipv4Addr.new(
+            let ip = IpAddr::v4 {
+                addr: Ipv4Addr::new(
                     *(ptr.add(4)),
                     *(ptr.add(5)),
                     *(ptr.add(6)),
                     *(ptr.add(7))
                 ),
             };
-            return SocketAddr.new(ip, port);
+            return SocketAddr::new(ip, port);
         }
         if (fam == WIN_AF_INET6 && len >= 28) {
             var port = ((*(ptr.add(2)) as u16) << 8) | (*(ptr.add(3)) as u16);
@@ -524,7 +524,7 @@ unsafe fn win_decode_sockaddr(ptr: const u8*, len: c_int): SocketAddr? {
                 octets[i] = *(ptr.add(8 + i));
                 i += 1;
             }
-            return SocketAddr.new(IpAddr.v6 { addr: Ipv6Addr.from_octets(octets) }, port);
+            return SocketAddr::new(IpAddr::v6 { addr: Ipv6Addr::from_octets(octets) }, port);
         }
     }
     return null;
@@ -532,7 +532,7 @@ unsafe fn win_decode_sockaddr(ptr: const u8*, len: c_int): SocketAddr? {
 
 @target::os("windows")
 unsafe fn win_wide_ptr_to_utf8(wptr: const u16*, max_units: usize): ArrayList<u8> {
-    var units = ArrayList<u16>.new();
+    var units = ArrayList<u16>::new();
     var i: usize = 0;
     /// SAFETY(raw-rw): caller guarantees `wptr` is readable for up to `max_units` `u16` elements or until a NUL unit.
     unsafe {
@@ -545,7 +545,7 @@ unsafe fn win_wide_ptr_to_utf8(wptr: const u16*, max_units: usize): ArrayList<u8
             i += 1;
         }
     }
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     discard utf16::to_wtf8(units.as_slice(), &mut out);
     return out;
 }
@@ -571,7 +571,7 @@ fn win_parse_delimited_search(raw: Slice<u8>, search: &mut ArrayList<String>) {
 
 @target::os("windows")
 fn win_zero_bytes(len: usize): ArrayList<u8> {
-    var out = ArrayList<u8>.with_capacity(len);
+    var out = ArrayList<u8>::with_capacity(len);
     var i: usize = 0;
     while (i < len) {
         out.push(0);
@@ -584,7 +584,7 @@ fn win_zero_bytes(len: usize): ArrayList<u8> {
 fn win_read_registry_search_list(search: &mut ArrayList<String>) {
     /// SAFETY(ffi): calls `RegOpenKeyExW`/`RegQueryValueExW`/`RegCloseKey` in `advapi32.dll` with NUL-terminated UTF-16 buffers and `MAX_REG_VALUE_BYTES` cap.
     unsafe {
-        let advapi = match Library.open("advapi32.dll") {
+        let advapi = match Library::open("advapi32.dll") {
             ok(lib) => move lib,
             err(_) => {
                 return;
@@ -621,7 +621,7 @@ fn win_read_registry_search_list(search: &mut ArrayList<String>) {
                 return;
             },
         };
-        var subkey_u16 = ArrayList<u16>.new();
+        var subkey_u16 = ArrayList<u16>::new();
         discard utf16::from_wtf8(
             "SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters".bytes(),
             &mut subkey_u16
@@ -642,9 +642,9 @@ fn win_read_registry_search_list(search: &mut ArrayList<String>) {
         }
         let guard = RegKeyGuard { handle: hkey, close_fn: reg_close };
         let val_names: StringView[3] = ["SearchList", "Domain", "DhcpDomain"];
-        var vname_u16 = ArrayList<u16>.new();
-        var units = ArrayList<u16>.new();
-        var utf8_bytes = ArrayList<u8>.new();
+        var vname_u16 = ArrayList<u16>::new();
+        var units = ArrayList<u16>::new();
+        var utf8_bytes = ArrayList<u8>::new();
         var vi: usize = 0;
         while (vi < 3 && search.len() < MAX_SEARCH_DOMAINS) {
             vname_u16.clear();
@@ -745,7 +745,7 @@ fn win_fallback_network_params(iphlpapi: &Library, cfg: &mut DnsConfig) {
                     if let ip = parse_resolv_ip((*p).ip_address[0..end]) {
                         push_unique_ns(
                             &mut cfg.nameservers,
-                            SocketAddr.new(ip, DEFAULT_DNS_PORT)
+                            SocketAddr::new(ip, DEFAULT_DNS_PORT)
                         );
                     }
                 }
@@ -760,17 +760,17 @@ fn win_fallback_network_params(iphlpapi: &Library, cfg: &mut DnsConfig) {
 
 @target::os("windows")
 fn load_windows_dns_config(): DnsConfig fails DnsError {
-    var cfg = DnsConfig.defaults();
-    var primary_ns = ArrayList<SocketAddr>.new();
-    var loopback_ns = ArrayList<SocketAddr>.new();
-    var site_local_fallback = ArrayList<SocketAddr>.new();
+    var cfg = DnsConfig::defaults();
+    var primary_ns = ArrayList<SocketAddr>::new();
+    var loopback_ns = ArrayList<SocketAddr>::new();
+    var site_local_fallback = ArrayList<SocketAddr>::new();
 
     /// SAFETY(ffi): calls `iphlpapi.dll` `GetAdaptersAddresses` under a 4 MiB cap and bounds-checks every adapter/`sockaddr`/UTF-16 pointer via `win_ptr_in_buf`.
     unsafe {
-        let iphlpapi = match Library.open("iphlpapi.dll") {
+        let iphlpapi = match Library::open("iphlpapi.dll") {
             ok(lib) => move lib,
             err(de) => {
-                return err(DnsError.with_detail(.io, de.os_message.view()));
+                return err(DnsError::with_detail(.io, de.os_message.view()));
             },
         };
         let get_aa = match iphlpapi.symbol<extern C fn(
@@ -782,18 +782,18 @@ fn load_windows_dns_config(): DnsConfig fails DnsError {
         ): u32>("GetAdaptersAddresses") {
             ok(s) => s.get(),
             err(de) => {
-                return err(DnsError.with_detail(.io, de.os_message.view()));
+                return err(DnsError::with_detail(.io, de.os_message.view()));
             },
         };
         let flags = WIN_GAA_FLAG_SKIP_ANYCAST | WIN_GAA_FLAG_SKIP_MULTICAST | WIN_GAA_FLAG_SKIP_FRIENDLY_NAME;
         var buf_len: u32 = 16384;
-        var buf = ArrayList<u8>.new();
+        var buf = ArrayList<u8>::new();
         var attempt: usize = 0;
         var status: u32 = WIN_ERROR_BUFFER_OVERFLOW;
         while (attempt < MAX_ADAPTERS_RETRIES) {
             if ((buf_len as usize) > MAX_ADAPTERS_BUF_BYTES) {
                 return err(
-                    DnsError.with_detail(
+                    DnsError::with_detail(
                         .limit_exceeded,
                         "GetAdaptersAddresses buffer exceeds 4 MiB cap"
                     )
@@ -817,7 +817,7 @@ fn load_windows_dns_config(): DnsConfig fails DnsError {
         }
         if (status == WIN_ERROR_BUFFER_OVERFLOW) {
             return err(
-                DnsError.with_detail(
+                DnsError::with_detail(
                     .limit_exceeded,
                     "GetAdaptersAddresses overflow retry limit exceeded"
                 )
@@ -926,7 +926,7 @@ fn load_windows_dns_config(): DnsConfig fails DnsError {
     win_read_registry_search_list(&mut cfg.search);
     if (cfg.nameservers.is_empty()) {
         return err(
-            DnsError.with_detail(
+            DnsError::with_detail(
                 .no_nameservers,
                 "Windows network configuration reported zero DNS servers"
             )
@@ -942,8 +942,8 @@ fn load_windows_dns_config(): DnsConfig fails DnsError {
 ///   and `advapi32.dll` (`SearchList`) dynamically, plus `%SystemRoot%\System32\drivers\etc\hosts`.
 ///
 /// @fails Returns `DnsError` on OS read/config failure or limit exceeded.
-pub fn DnsConfig.system(): DnsConfig fails DnsError {
-    var cfg = DnsConfig.defaults();
+pub fn DnsConfig::system(): DnsConfig fails DnsError {
+    var cfg = DnsConfig::defaults();
     @target::family("posix") {
         match read_file_capped("/etc/resolv.conf", MAX_CONFIG_FILE_BYTES) {
             ok(bytes) => {
@@ -954,7 +954,7 @@ pub fn DnsConfig.system(): DnsConfig fails DnsError {
                     match ioe.kind {
                         .not_found => {
                             cfg.nameservers.push(
-                                SocketAddr.v4(127, 0, 0, 1, DEFAULT_DNS_PORT)
+                                SocketAddr::v4(127, 0, 0, 1, DEFAULT_DNS_PORT)
                             );
                         },
                         _ => {

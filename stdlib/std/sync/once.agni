@@ -31,22 +31,22 @@ pub struct Once<T: Owned> {
 Once<T: Share + Transfer> impl unsafe Share;
 
 /// An empty once cell.
-pub const fn Once.new(): Once<T> {
+pub const fn Once::new(): Once<T> {
     return Once<T> {
-        state: Atomic<u32>.new(INCOMPLETE),
-        value: InteriorMut<Uninit<T>>.new(Uninit<T>.new())
+        state: Atomic<u32>::new(INCOMPLETE),
+        value: InteriorMut<Uninit<T>>::new(Uninit<T>::new())
     };
 }
 
 /// True once a `get_or_init` has finished.
-pub fn Once.is_completed(self: &Self): bool {
+pub fn Once.is_completed(): bool {
     return self.state.load_explicit(.acquire) == COMPLETE;
 }
 
 /// The value: runs `f` to make it when no call has yet (other callers block meanwhile), else
 /// returns the stored one (`f` is dropped unrun). `f` calling `get_or_init` on the same cell
 /// deadlocks.
-pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T {
+pub fn Once.get_or_init<F: FnOnce(): T>(f: F): &T {
     if (self.state.load_explicit(.acquire) != COMPLETE) {
         self.initialize(move f);
     }
@@ -83,7 +83,7 @@ pub fn Once.get_or_init<F: FnOnce(): T>(self: &Self, f: F): &T {
 ///     return 5;
 /// }
 /// ```
-pub fn Once.get(self: &Self): (&T)? {
+pub fn Once.get(): (&T)? {
     if (self.state.load_explicit(.acquire) != COMPLETE) {
         return null;
     }
@@ -95,7 +95,7 @@ pub fn Once.get(self: &Self): (&T)? {
 
 /// The value, mutably, when one is made, else `null`: the `&mut` proves no other thread can
 /// reach the cell.
-pub fn Once.get_mut(self: &mut Self): (&mut T)? {
+pub mut fn Once.get_mut(): (&mut T)? {
     if (self.state.load_explicit(.relaxed) != COMPLETE) {
         return null;
     }
@@ -112,7 +112,7 @@ pub fn Once.get_mut(self: &mut Self): (&mut T)? {
 pub fn Once.get_or_try_init<
     E,
     F: FnOnce(): Result<T, E>
->(self: &Self, f: F): &T fails E {
+>(f: F): &T fails E {
     if (self.state.load_explicit(.acquire) == COMPLETE) {
         /// SAFETY(sync): `acquire` load observed `COMPLETE`, synchronizing the initialized `T`.
         unsafe {
@@ -127,7 +127,7 @@ pub fn Once.get_or_try_init<
 }
 
 /// Removes the value when one is made and leaves the cell empty again, else `null`.
-pub fn Once.take(self: &mut Self): T? {
+pub mut fn Once.take(): T? {
     if (self.state.load_explicit(.relaxed) != COMPLETE) {
         return null;
     }
@@ -140,7 +140,7 @@ pub fn Once.take(self: &mut Self): T? {
 }
 
 /// Unwraps the value when one is made, else `null`.
-pub fn Once.into_inner(self: Self): T? {
+pub move fn Once.into_inner(): T? {
     var s = move self;
     let value = s.take();
     return value;
@@ -148,7 +148,7 @@ pub fn Once.into_inner(self: Self): T? {
 
 /// Stores `value` when the cell is empty and returns null; else gives `value` back. A value another
 /// thread is making meanwhile is waited for, so `get()` is never null afterwards.
-pub fn Once.set(self: &Self, value: T): T? {
+pub fn Once.set(value: T): T? {
     while (true) {
         let state = self.state.load_explicit(.acquire);
         if (state == COMPLETE) {
@@ -182,7 +182,7 @@ pub fn Once.set(self: &Self, value: T): T? {
 }
 
 /// Marks `RUNNING -> QUEUED` if needed and waits on the futex word.
-fn Once.wait_queued(self: &Self, state: u32) {
+fn Once.wait_queued(state: u32) {
     if (state == RUNNING) {
         match self.state.compare_exchange_explicit(RUNNING, QUEUED, .relaxed, .relaxed) {
             ok(_old) => {},
@@ -198,7 +198,7 @@ fn Once.wait_queued(self: &Self, state: u32) {
 }
 
 /// The slow path: claim the cell and run `f`, or wait for the claimer.
-fn Once.initialize<F: FnOnce(): T>(self: &Self, f: F) {
+fn Once.initialize<F: FnOnce(): T>(f: F) {
     var held: F? = move f;
     while (true) {
         let state = self.state.load_explicit(.acquire);
@@ -236,7 +236,7 @@ fn Once.initialize<F: FnOnce(): T>(self: &Self, f: F) {
 
 /// The fallible slow path: claim the cell and run `f`, resetting to `INCOMPLETE` on error.
 /// @fails Returns the initializer error without publishing a value.
-fn Once.try_initialize<E, F: FnOnce(): Result<T, E>>(self: &Self, f: F) fails E {
+fn Once.try_initialize<E, F: FnOnce(): Result<T, E>>(f: F) fails E {
     var held: F? = move f;
     while (true) {
         let state = self.state.load_explicit(.acquire);

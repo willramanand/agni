@@ -46,7 +46,7 @@ fn reflect_type_annotation<T, ref A>(): A?;
 fn reflect_variant_annotation<E, ref A>(tag: usize): A?;
 /// 128-bit structural layout identity returned by `reflect::layout_id<T>()`.
 @runtime::lang_item("LayoutId")
-pub struct LayoutId impl ops::Eq, hash::Hash, Copy, Plain {
+pub struct LayoutId: ops::Eq, hash::Hash, Copy, Plain {
     /// High 64 bits of the layout identity.
     pub hi: u64;
     /// Low 64 bits of the layout identity.
@@ -54,12 +54,12 @@ pub struct LayoutId impl ops::Eq, hash::Hash, Copy, Plain {
 }
 
 /// Equality check between two structural layout identifiers.
-pub fn LayoutId.eq(self: &Self, other: &LayoutId): bool {
+pub fn LayoutId.eq(other: &LayoutId): bool {
     return self.hi == other.hi && self.lo == other.lo;
 }
 
 /// Feeds both halves of `LayoutId` into `state`.
-pub fn LayoutId.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn LayoutId.hash(state: &mut hash::SipHash13) {
     state.write_u64(self.hi);
     state.write_u64(self.lo);
 }
@@ -70,7 +70,7 @@ pub fn layout_id<T>(): LayoutId;
 
 /// The closed kind of a reflected field (`isize` / `usize` are the fixed-width kind of the
 /// target's pointer width).
-pub enum FieldKind impl ops::Eq, Copy {
+pub enum FieldKind: ops::Eq, Copy {
     bool,
     i8,
     i16,
@@ -164,72 +164,72 @@ fn code_of(kind: FieldKind): u32 {
 }
 
 /// `a == b` on two kinds.
-pub fn FieldKind.eq(self: &FieldKind, other: &FieldKind): bool {
+pub fn FieldKind.eq(other: &FieldKind): bool {
     return code_of(*self) == code_of(*other);
 }
 
 // The FieldKind of code `code`.
 fn kind_of(code: u32): FieldKind {
     if (code == 0) {
-        return FieldKind.bool;
+        return FieldKind::bool;
     }
     if (code == 1) {
-        return FieldKind.i8;
+        return FieldKind::i8;
     }
     if (code == 2) {
-        return FieldKind.i16;
+        return FieldKind::i16;
     }
     if (code == 3) {
-        return FieldKind.i32;
+        return FieldKind::i32;
     }
     if (code == 4) {
-        return FieldKind.i64;
+        return FieldKind::i64;
     }
     if (code == 5) {
-        return FieldKind.u8;
+        return FieldKind::u8;
     }
     if (code == 6) {
-        return FieldKind.u16;
+        return FieldKind::u16;
     }
     if (code == 7) {
-        return FieldKind.u32;
+        return FieldKind::u32;
     }
     if (code == 8) {
-        return FieldKind.u64;
+        return FieldKind::u64;
     }
     if (code == 9) {
-        return FieldKind.f32;
+        return FieldKind::f32;
     }
     if (code == 10) {
-        return FieldKind.f64;
+        return FieldKind::f64;
     }
     if (code == 11) {
-        return FieldKind.structure;
+        return FieldKind::structure;
     }
     if (code == 12) {
-        return FieldKind.enumeration;
+        return FieldKind::enumeration;
     }
     if (code == 13) {
-        return FieldKind.array;
+        return FieldKind::array;
     }
     if (code == 14) {
-        return FieldKind.pointer;
+        return FieldKind::pointer;
     }
-    return FieldKind.other;
+    return FieldKind::other;
 }
 
 // The text of the descriptor entry `at..end` of `T`.
 fn entry_text<T>(at: usize, end: usize): StringView {
     /// SAFETY(pun): Compiler emits field descriptor names purely as ASCII identifiers (valid UTF-8).
     unsafe {
-        return StringView.from_utf8_unchecked(
+        return StringView::from_utf8_unchecked(
             reflect_descriptor<T>().bytes()[at..end]
         );
     }
 }
 
 /// The shape of reflect struct `T` (`reflect::info<T>()`).
-pub struct StructInfo<T> impl Copy {
+pub struct StructInfo<T>: Copy {
     /// `T`'s size in bytes (`memory::size_of<T>()`).
     pub size: usize;
     /// `T`'s alignment in bytes.
@@ -238,7 +238,7 @@ pub struct StructInfo<T> impl Copy {
 }
 
 /// One public field of reflect struct `T` (from `Fields.next`).
-pub struct FieldInfo<T> impl Copy {
+pub struct FieldInfo<T>: Copy {
     /// The zero-based declaration order index among `T`'s public fields.
     pub index: usize;
     /// The field's byte offset inside `T` (`memory::offset_of`).
@@ -254,7 +254,7 @@ pub struct FieldInfo<T> impl Copy {
 }
 
 /// The public fields of reflect struct `T` in declaration order (`reflect::fields<T>()`).
-pub struct Fields<T> impl Copy {
+pub struct Fields<T>: Copy {
     at: usize;
     next_index: usize;
 }
@@ -298,29 +298,29 @@ pub fn variant_annotation<E, ref A>(tag: usize): A? {
 pub fn fn_annotation<ref A>(f: fn()): A?;
 
 /// `T`'s declared name.
-pub fn StructInfo.name(self: &Self): StringView {
+pub fn StructInfo.name(): StringView {
     return entry_text<T>(0, self.name_end);
 }
 
 /// Returns the attached user annotation value of type `A` on `T`, or `null` if absent.
 @runtime::lang_item("ReflectStructAnnotation")
-pub fn StructInfo.annotation<ref A>(self: &Self): A? {
+pub fn StructInfo.annotation<ref A>(): A? {
     return reflect_type_annotation<T, A>();
 }
 
 /// Returns `true` if `T` carries a user annotation of type `A`.
 @runtime::lang_item("ReflectStructHas")
-pub fn StructInfo.has<ref A>(self: &Self): bool {
+pub fn StructInfo.has<ref A>(): bool {
     return reflect_type_annotation<T, A>() != null;
 }
 
 /// `T`'s public fields (`reflect::fields<T>()`).
-pub fn StructInfo.fields(self: &Self): Fields<T> {
+pub fn StructInfo.fields(): Fields<T> {
     return fields<T>();
 }
 
 /// The next public field, or null after the last.
-pub fn Fields.next(self: &mut Self): FieldInfo<T>? {
+pub mut fn Fields.next(): FieldInfo<T>? {
     let spec = reflect_descriptor<T>().bytes();
     if (self.at >= spec.len()) {
         return null;
@@ -350,33 +350,33 @@ pub fn Fields.next(self: &mut Self): FieldInfo<T>? {
 
 /// Returns the attached user annotation value of type `A` on this field, or `null` if absent.
 @runtime::lang_item("ReflectFieldAnnotation")
-pub fn FieldInfo.annotation<ref A>(self: &Self): A? {
+pub fn FieldInfo.annotation<ref A>(): A? {
     return reflect_field_annotation<T, A>(self.index);
 }
 
 /// Returns `true` if this field carries a user annotation of type `A`.
 @runtime::lang_item("ReflectFieldHas")
-pub fn FieldInfo.has<ref A>(self: &Self): bool {
+pub fn FieldInfo.has<ref A>(): bool {
     return reflect_field_annotation<T, A>(self.index) != null;
 }
 
 /// The field's declared name.
-pub fn FieldInfo.name(self: &Self): StringView {
+pub fn FieldInfo.name(): StringView {
     return entry_text<T>(self.name_at, self.name_end);
 }
 
 /// The field's kind.
-pub fn FieldInfo.kind(self: &Self): FieldKind {
+pub fn FieldInfo.kind(): FieldKind {
     return kind_of(self.code);
 }
 
 /// True when the field's type is an optional `X?`.
-pub fn FieldInfo.is_optional(self: &Self): bool {
+pub fn FieldInfo.is_optional(): bool {
     return self.optional;
 }
 
 /// The field's C symbol: its `@link::name("sym")` text, else its declared name.
-pub fn FieldInfo.link_name(self: &Self): StringView {
+pub fn FieldInfo.link_name(): StringView {
     if (self.link_end > self.link_at) {
         return entry_text<T>(self.link_at, self.link_end);
     }
@@ -385,7 +385,7 @@ pub fn FieldInfo.link_name(self: &Self): StringView {
 
 /// The bytes of `link_name` followed by their terminating NUL (a C string; std::dylib's symbol
 /// tables).
-pub fn FieldInfo.link_name_c(self: &Self): Slice<u8> {
+pub fn FieldInfo.link_name_c(): Slice<u8> {
     let spec = reflect_descriptor<T>().bytes();
     if (self.link_end > self.link_at) {
         return spec[self.link_at..self.link_end + 1];
@@ -402,7 +402,7 @@ fn accepts<V>(code: u32, size: usize): bool {
 }
 
 /// The field's value in `value` when `V` is its kind, else null.
-pub fn FieldInfo.get<V>(self: &Self, value: &T): V? {
+pub fn FieldInfo.get<V>(value: &T): V? {
     if (!accepts<V>(self.code, self.size)) {
         return null;
     }
@@ -415,7 +415,7 @@ pub fn FieldInfo.get<V>(self: &Self, value: &T): V? {
 
 /// Stores `v` into the field of `value` when `V` is its kind and answers true, else false and
 /// `value` is unchanged.
-pub fn FieldInfo.set<V>(self: &Self, value: &mut T, v: V): bool {
+pub fn FieldInfo.set<V>(value: &mut T, v: V): bool {
     if (!accepts<V>(self.code, self.size)) {
         return false;
     }
@@ -430,7 +430,7 @@ pub fn FieldInfo.set<V>(self: &Self, value: &mut T, v: V): bool {
 /// Runtime type identifier: first 128 bits of BLAKE3 over canonical type spelling. Deterministic
 /// across builds and targets for a given compiler version; not a durable wire format.
 @runtime::lang_item("TypeId")
-pub struct TypeId impl ops::Eq, ops::Order, hash::Hash, Copy, Plain {
+pub struct TypeId: ops::Eq, ops::Order, hash::Hash, Copy, Plain {
     /// High 64 bits of the type identity.
     pub hi: u64;
     /// Low 64 bits of the type identity.
@@ -438,12 +438,12 @@ pub struct TypeId impl ops::Eq, ops::Order, hash::Hash, Copy, Plain {
 }
 
 /// Equality check between two type identifiers.
-pub fn TypeId.eq(self: &Self, other: &TypeId): bool {
+pub fn TypeId.eq(other: &TypeId): bool {
     return self.hi == other.hi && self.lo == other.lo;
 }
 
 /// Total order on `TypeId` by `(hi, lo)`.
-pub fn TypeId.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn TypeId.compare(other: &Self): ops::Ordering {
     if (self.hi < other.hi) {
         return .less;
     }
@@ -460,7 +460,7 @@ pub fn TypeId.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// Feeds both halves of `TypeId` into `state`.
-pub fn TypeId.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn TypeId.hash(state: &mut hash::SipHash13) {
     state.write_u64(self.hi);
     state.write_u64(self.lo);
 }
@@ -492,22 +492,22 @@ pub struct TypeMap<V> {
 }
 
 /// Creates an empty `TypeMap<V>`.
-pub fn TypeMap.new(): Self {
-    return TypeMap<V> { slots: ArrayList<TypeMapSlot<V>>.new(), count: 0, filled: 0 };
+pub fn TypeMap::new(): Self {
+    return TypeMap<V> { slots: ArrayList<TypeMapSlot<V>>::new(), count: 0, filled: 0 };
 }
 
 /// Number of occupied entries in the map.
-pub fn TypeMap.len(self: &Self): usize {
+pub fn TypeMap.len(): usize {
     return self.count;
 }
 
 /// True when the map holds zero entries.
-pub fn TypeMap.is_empty(self: &Self): bool {
+pub fn TypeMap.is_empty(): bool {
     return self.count == 0;
 }
 
-fn TypeMap.rehash(self: &mut Self, new_cap: usize) {
-    var fresh: ArrayList<TypeMapSlot<V>> = ArrayList.with_capacity(new_cap);
+mut fn TypeMap.rehash(new_cap: usize) {
+    var fresh: ArrayList<TypeMapSlot<V>> = ArrayList::with_capacity(new_cap);
     var k: usize = 0;
     while (k < new_cap) {
         fresh.push(
@@ -516,7 +516,7 @@ fn TypeMap.rehash(self: &mut Self, new_cap: usize) {
         k = k + 1;
     }
     let mask = new_cap - 1;
-    var old_slots = ArrayList<TypeMapSlot<V>>.new();
+    var old_slots = ArrayList<TypeMapSlot<V>>::new();
     memory_core::swap(&mut self.slots, &mut old_slots);
     self.count = 0;
     self.filled = 0;
@@ -543,7 +543,7 @@ fn TypeMap.rehash(self: &mut Self, new_cap: usize) {
 }
 
 /// Returns true if an entry for `id` is present.
-pub fn TypeMap.contains(self: &Self, id: TypeId): bool {
+pub fn TypeMap.contains(id: TypeId): bool {
     let cap = self.slots.len();
     if (cap == 0 || self.count == 0) {
         return false;
@@ -566,7 +566,7 @@ pub fn TypeMap.contains(self: &Self, id: TypeId): bool {
 }
 
 /// Borrows the value stored for `id`, or `null` if absent.
-pub fn TypeMap.get(self: &Self, id: TypeId): (&V)? {
+pub fn TypeMap.get(id: TypeId): (&V)? {
     let cap = self.slots.len();
     if (cap == 0 || self.count == 0) {
         return null;
@@ -592,7 +592,7 @@ pub fn TypeMap.get(self: &Self, id: TypeId): (&V)? {
 }
 
 /// Mutably borrows the value stored for `id`, or `null` if absent.
-pub fn TypeMap.get_mut(self: &mut Self, id: TypeId): (&mut V)? {
+pub mut fn TypeMap.get_mut(id: TypeId): (&mut V)? {
     let cap = self.slots.len();
     if (cap == 0 || self.count == 0) {
         return null;
@@ -618,7 +618,7 @@ pub fn TypeMap.get_mut(self: &mut Self, id: TypeId): (&mut V)? {
 }
 
 /// Inserts `(id, value)`, returning the previous value if `id` was already present.
-pub fn TypeMap.insert(self: &mut Self, id: TypeId, value: V): V? {
+pub mut fn TypeMap.insert(id: TypeId, value: V): V? {
     let cap = self.slots.len();
     if (cap == 0) {
         self.rehash(8);
@@ -673,7 +673,7 @@ pub fn TypeMap.insert(self: &mut Self, id: TypeId, value: V): V? {
 }
 
 /// Removes `id` from the map, returning the removed value if present.
-pub fn TypeMap.remove(self: &mut Self, id: TypeId): V? {
+pub mut fn TypeMap.remove(id: TypeId): V? {
     let cap = self.slots.len();
     if (cap == 0 || self.count == 0) {
         return null;
@@ -700,7 +700,7 @@ pub fn TypeMap.remove(self: &mut Self, id: TypeId): V? {
 }
 
 /// Removes every entry while keeping allocated slot capacity.
-pub fn TypeMap.clear(self: &mut Self) {
+pub mut fn TypeMap.clear() {
     let cap = self.slots.len();
     var i: usize = 0;
     while (i < cap) {

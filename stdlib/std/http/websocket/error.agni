@@ -43,7 +43,7 @@ pub enum WsErrorKind: u8 impl fmt::Describe, Eq, Copy {
 }
 
 /// Equality check for `WsErrorKind`.
-pub fn WsErrorKind.eq(self: &Self, other: &Self): bool {
+pub fn WsErrorKind.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
@@ -65,7 +65,7 @@ fn kind_summary(k: WsErrorKind): StringView {
 }
 
 /// Human-readable description for `WsErrorKind`.
-pub fn WsErrorKind.description(self: &Self): StringView {
+pub fn WsErrorKind.description(): StringView {
     return kind_summary(*self);
 }
 
@@ -83,12 +83,12 @@ pub enum WsAlpnMode: u8 impl Eq, Copy {
 }
 
 /// Equality check for `WsAlpnMode`.
-pub fn WsAlpnMode.eq(self: &Self, other: &Self): bool {
+pub fn WsAlpnMode.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
 /// Error returned by WebSocket URL parsing, handshakes, and frame/message I/O.
-pub struct WsError impl fmt::Describe {
+pub struct WsError: fmt::Describe {
     /// Portable WebSocket error category.
     pub kind: WsErrorKind;
     /// Non-zero HTTP status code when an upgrade handshake returned an HTTP rejection (e.g. 400, 426).
@@ -100,71 +100,71 @@ pub struct WsError impl fmt::Describe {
 }
 
 /// Constructs a `WsError` with default text for `kind`.
-pub fn WsError.of(kind: WsErrorKind): Self {
+pub fn WsError::of(kind: WsErrorKind): Self {
     return WsError {
         kind: kind,
         status_code: 0,
         io_kind: null,
-        detail: String.from(kind_summary(kind)),
+        detail: String::from(kind_summary(kind)),
     };
 }
 
 /// Constructs a `WsError` with a custom diagnostic `detail`.
-pub fn WsError.with_detail(kind: WsErrorKind, detail: StringView): Self {
+pub fn WsError::with_detail(kind: WsErrorKind, detail: StringView): Self {
     return WsError {
         kind: kind,
         status_code: 0,
         io_kind: null,
-        detail: String.from(detail),
+        detail: String::from(detail),
     };
 }
 
 /// Constructs a `WsError` representing an HTTP rejection status during upgrade handshake.
-pub fn WsError.http_status(status_code: u16, detail: StringView): Self {
+pub fn WsError::http_status(status_code: u16, detail: StringView): Self {
     return WsError {
         kind: .handshake_failed,
         status_code: status_code,
         io_kind: null,
-        detail: String.from(detail),
+        detail: String::from(detail),
     };
 }
 
 /// Maps a `std::context::Reason` into the matching `WsError`.
-pub fn WsError.from_reason(reason: Reason): Self {
+pub fn WsError::from_reason(reason: Reason): Self {
     return match reason {
-        .cancelled => WsError.of(.cancelled),
-        .deadline_exceeded => WsError.of(.timeout),
+        .cancelled => WsError::of(.cancelled),
+        .deadline_exceeded => WsError::of(.timeout),
     };
 }
 
 /// Maps a transport `std::io::IoError` into the matching `WsError`.
-pub fn WsError.from_io(e: IoError): Self {
+pub fn WsError::from_io(e: IoError): Self {
     let kind = match e.kind {
-        .cancelled => WsErrorKind.cancelled,
-        .timed_out => WsErrorKind.timeout,
-        .unexpected_eof => WsErrorKind.io,
-        .connection_reset => WsErrorKind.io,
-        .broken_pipe => WsErrorKind.io,
-        .message_too_long => WsErrorKind.message_too_large,
-        _ => WsErrorKind.io,
+        .cancelled => WsErrorKind::cancelled,
+        .timed_out => WsErrorKind::timeout,
+        .unexpected_eof => WsErrorKind::io,
+        .connection_reset => WsErrorKind::io,
+        .broken_pipe => WsErrorKind::io,
+        .message_too_long => WsErrorKind::message_too_large,
+        _ => WsErrorKind::io,
     };
     return WsError {
         kind: kind,
         status_code: 0,
         io_kind: e.kind,
-        detail: String.from(e.description()),
+        detail: String::from(e.description()),
     };
 }
 
 /// Maps a `std::net::tls::TlsError` into the matching `WsError`.
-pub fn WsError.from_tls(e: TlsError): Self {
+pub fn WsError::from_tls(e: TlsError): Self {
     if let ik = e.io_kind {
         match ik {
             .cancelled => {
-                return WsError.of(.cancelled);
+                return WsError::of(.cancelled);
             },
             .timed_out => {
-                return WsError.with_detail(.timeout, e.description());
+                return WsError::with_detail(.timeout, e.description());
             },
             _ => {},
         }
@@ -173,12 +173,12 @@ pub fn WsError.from_tls(e: TlsError): Self {
         kind: .tls,
         status_code: 0,
         io_kind: e.io_kind,
-        detail: String.from(e.description()),
+        detail: String::from(e.description()),
     };
 }
 
 /// Human-readable description for `WsError`.
-pub fn WsError.description(self: &Self): StringView {
+pub fn WsError.description(): StringView {
     if (!self.detail.is_empty()) {
         return self.detail.view();
     }

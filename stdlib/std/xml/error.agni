@@ -10,7 +10,7 @@ import std::serial;
 import std::string::StringView;
 
 /// Trust-boundary bounds and parsing/writing options for `std::xml`.
-pub struct Options impl ops::Eq, Copy {
+pub struct Options: ops::Eq, Copy {
     /// Shared trust-boundary resource limits (default 64 MiB input, depth 128, 4 MiB string, 4096 number, 16M items).
     pub limits: serial::Limits;
     /// Maximum attributes allowed on a single start element (default 256).
@@ -24,9 +24,9 @@ pub struct Options impl ops::Eq, Copy {
 }
 
 /// Default `Options` with strict security and DoS limits (`allow_empty_doctype: false`).
-pub fn Options.default(): Self {
+pub fn Options::default(): Self {
     return Options {
-        limits: serial::Limits.default(),
+        limits: serial::Limits::default(),
         max_attributes: 256,
         max_name_bytes: 4096,
         allow_empty_doctype: false,
@@ -35,7 +35,7 @@ pub fn Options.default(): Self {
 }
 
 /// Equality check for `Options`.
-pub fn Options.eq(self: &Self, other: &Self): bool {
+pub fn Options.eq(other: &Self): bool {
     return self.limits == other.limits && self.max_attributes == other.max_attributes &&
         self.max_name_bytes == other.max_name_bytes &&
         self.allow_empty_doctype == other.allow_empty_doctype &&
@@ -43,7 +43,7 @@ pub fn Options.eq(self: &Self, other: &Self): bool {
 }
 
 /// Classification of an XML read, DOM, typed mapping, or write failure.
-pub enum ErrorKind impl ops::Eq, fmt::Describe, Copy {
+pub enum ErrorKind: ops::Eq, fmt::Describe, Copy {
     /// Underlying `std::io::Read` or `std::io::Write` failure.
     io_error,
     /// Invalid `Options` (zero limit).
@@ -154,12 +154,12 @@ fn xml_err_id(k: ErrorKind): u32 {
 }
 
 /// Equality check for `ErrorKind`.
-pub fn ErrorKind.eq(self: &Self, other: &Self): bool {
+pub fn ErrorKind.eq(other: &Self): bool {
     return xml_err_id(*self) == xml_err_id(*other);
 }
 
 /// Broad shared classification of an XML `ErrorKind`.
-pub fn ErrorKind.class(self: &Self): serial::ErrorClass {
+pub fn ErrorKind.class(): serial::ErrorClass {
     return match *self {
         .io_error => .io,
         .invalid_config => .config,
@@ -199,7 +199,7 @@ pub fn ErrorKind.class(self: &Self): serial::ErrorClass {
 }
 
 /// Human-readable description of an `ErrorKind`.
-pub fn ErrorKind.description(self: &Self): StringView {
+pub fn ErrorKind.description(): StringView {
     return match *self {
         .io_error => "XML underlying I/O error",
         .invalid_config => "invalid XML options",
@@ -239,7 +239,7 @@ pub fn ErrorKind.description(self: &Self): StringView {
 }
 
 /// XML error carrying kind, 1-based line/column, 0-based byte offset, and optional underlying I/O error.
-pub struct Error impl ops::Eq, fmt::Describe, Copy {
+pub struct Error: ops::Eq, fmt::Describe, Copy {
     /// Classification of the failure.
     pub kind: ErrorKind;
     /// 1-based physical line number (`0` when not applicable).
@@ -253,17 +253,17 @@ pub struct Error impl ops::Eq, fmt::Describe, Copy {
 }
 
 /// Creates an `Error` with `kind` and zeroed location fields.
-pub fn Error.from_kind(kind: ErrorKind): Self {
+pub fn Error::from_kind(kind: ErrorKind): Self {
     return Error { kind: kind, line: 0, column: 0, offset: 0, io: null };
 }
 
 /// Creates an `Error` wrapping an underlying `std::io::IoError`.
-pub fn Error.from_io(io: IoError): Self {
+pub fn Error::from_io(io: IoError): Self {
     return Error { kind: .io_error, line: 0, column: 0, offset: 0, io: io };
 }
 
 /// Equality check for `Error`.
-pub fn Error.eq(self: &Self, other: &Self): bool {
+pub fn Error.eq(other: &Self): bool {
     if (
         self.kind != other.kind || self.line != other.line || self.column != other.column ||
             self.offset != other.offset
@@ -283,7 +283,7 @@ pub fn Error.eq(self: &Self, other: &Self): bool {
 }
 
 /// Human-readable description of an `Error`.
-pub fn Error.description(self: &Self): StringView {
+pub fn Error.description(): StringView {
     if let e = &self.io {
         return e.description();
     }
@@ -304,7 +304,7 @@ pub(pkg) fn make_io_err(io: IoError, line: u64, column: u64, offset: usize): Err
 /// @fails Rejects incompatible XML settings before processing any records.
 pub(pkg) fn validate_options(opt: &Options) fails Error {
     if (!opt.limits.is_valid() || opt.max_attributes == 0 || opt.max_name_bytes == 0) {
-        return err(Error.from_kind(.invalid_config));
+        return err(Error::from_kind(.invalid_config));
     }
     return ok();
 }

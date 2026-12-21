@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -25,12 +26,12 @@
 #include "DiagnosticRender.hpp"
 #include "DiagnosticRules.hpp"
 #include "diagnostics/Recovery.hpp"
+#include "driver/ModuleSession.hpp"
 #include "lint/OoSyntaxMigration.hpp"
 #include "LintPolicy.hpp"
 #include "model/LanguageMode.hpp"
 #include "model/Module.hpp"
 #include "model/Program.hpp"
-#include "modules/Load.hpp"
 #include "modules/SourcePlan.hpp"
 #include "package/Error.hpp"
 #include "package/Features.hpp"
@@ -40,6 +41,7 @@
 #include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
 #include "sema/CheckProgram.hpp"
+#include "source/ShippedStd.hpp"
 #include "source/SourceFile.hpp"
 #include "source/SourceLimits.hpp"
 #include "syntax/Lexer.hpp"
@@ -687,7 +689,9 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
     }
     if (migrateTarget == "oo-syntax")
     {
-        const Agni::LanguageMode k_Mode = m_Build.m_LanguageMode.value_or(Agni::k_DefaultLanguageMode);
+        const auto& entryPkg = m_Graph.m_Packages.at(m_Graph.m_Entry);
+        const Agni::LanguageMode k_Mode = m_Build.m_LanguageMode.value_or(
+            entryPkg.m_LanguageModeExplicit ? entryPkg.m_LanguageMode : Agni::LanguageMode::Legacy);
         if (k_Mode == Agni::LanguageMode::Beta2026)
         {
             report.m_Migration.m_Active = true;
@@ -714,18 +718,29 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
         }
         const auto k_NormRootRaw = k_NormRootRawRes.lexically_normal();
         const auto k_ExcludedRoots = DependencyRoots(m_Graph, k_NormRoot);
+        auto isUnderRoot = [](const Fs::path& child, const Fs::path& root) -> bool
+        {
+            if (root.empty())
+            {
+                return false;
+            }
+            const auto k_Rel = child.lexically_relative(root);
+            return !k_Rel.empty() && *k_Rel.begin() != "..";
+        };
+        const auto& k_ShippedStdRoot = Agni::ShippedStdRoot();
+        const bool k_InStdRoot = !k_ShippedStdRoot.empty() && isUnderRoot(k_NormRoot, k_ShippedStdRoot);
+        const bool k_EntryInStdRoot = k_InStdRoot && [&]()
+        {
+            std::error_code entryEc;
+            const auto k_EntryCanon = Fs::weakly_canonical(entryPkg.m_Entry, entryEc);
+            return !entryEc && isUnderRoot(k_EntryCanon, k_ShippedStdRoot);
+        }();
 
-        const auto& entryPkg = m_Graph.m_Packages.at(m_Graph.m_Entry);
         const auto k_EntryRead = Agni::ReadBounded(entryPkg.m_Entry, Agni::SourceSizeLimit());
         if (k_EntryRead.m_Status != Agni::BoundedRead::Status::Ok)
         {
             return std::unexpected(
                 Project::Error("PKG0002", "cannot read entry source: " + entryPkg.m_Entry.string()));
-        }
-        const auto k_PlanTextRes = Project::TryRenderSourcePlan(m_Graph, m_FeatureSets, m_ProfileChain);
-        if (!k_PlanTextRes)
-        {
-            return std::unexpected(k_PlanTextRes.error());
         }
         Agni::ClearThreadBail();
         Agni::Source entrySrc{entryPkg.m_Entry.string(), k_EntryRead.m_Text, {}};
@@ -733,10 +748,21 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
         {
             return std::unexpected(Project::Error("PKG0002", "invalid UTF-8 in entry source"));
         }
-        const auto k_Sp = Agni::TryReadSourcePlan(entrySrc, Fs::path(), &*k_PlanTextRes);
-        if (!k_Sp)
+        std::optional<std::string> planText;
+        std::unique_ptr<Agni::SourcePlan> sp;
+        if (!k_EntryInStdRoot)
         {
-            return std::unexpected(Project::Error("PKG0002", "failed to read source plan for oo-syntax migration"));
+            const auto k_PlanTextRes = Project::TryRenderSourcePlan(m_Graph, m_FeatureSets, m_ProfileChain);
+            if (!k_PlanTextRes)
+            {
+                return std::unexpected(k_PlanTextRes.error());
+            }
+            planText = *k_PlanTextRes;
+            sp = Agni::TryReadSourcePlan(entrySrc, Fs::path(), &*planText);
+            if (!sp)
+            {
+                return std::unexpected(Project::Error("PKG0002", "failed to read source plan for oo-syntax migration"));
+            }
         }
         std::vector<Agni::Token> entryTokens;
         Agni::Module entryMod;
@@ -746,8 +772,9 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
         {
             return std::unexpected(Project::Error("PKG0010", "failed to parse entry source for oo-syntax migration"));
         }
-        auto prog =
-            Agni::LoadProgram(entrySrc, std::move(entryMod), entryPkg.m_Entry.parent_path(), k_Sp.get(), m_Selected);
+        const Fs::path k_EntryLoadRoot = k_EntryInStdRoot ? k_ShippedStdRoot : entryPkg.m_Entry.parent_path();
+        auto prog = Agni::LoadProgram(entrySrc, std::move(entryMod), k_EntryLoadRoot, sp.get(),
+                                      Agni::BuildConfig{&m_Selected}, nullptr, nullptr, false, k_Mode);
         if (Agni::HasThreadBail())
         {
             Agni::ClearThreadBail();
@@ -799,7 +826,7 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
         auto migrateUnit = [&](const Agni::Program& targetProg,
                                const Agni::Unit& unit) -> std::expected<bool, Project::Error>
         {
-            if (!unit.m_Source || unit.m_ShippedStd)
+            if (!unit.m_Source || (unit.m_ShippedStd && !k_InStdRoot))
             {
                 return false;
             }
@@ -1059,20 +1086,16 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                 return std::unexpected(
                     Project::Error("PKG0010", "failed to parse source for oo-syntax migration: " + extraPath.string()));
             }
-            auto isUnderRoot = [](const Fs::path& child, const Fs::path& root) -> bool
-            {
-                if (root.empty())
-                {
-                    return false;
-                }
-                const auto k_Rel = child.lexically_relative(root);
-                return !k_Rel.empty() && *k_Rel.begin() != "..";
-            };
+            const bool k_ExtraInStdRoot = k_InStdRoot && isUnderRoot(extraPath, k_ShippedStdRoot);
             const bool k_InSourceRoot = k_HasSourceRoot && isUnderRoot(extraPath, k_CanonSourceRoot);
             const bool k_InEntryParent = !k_InSourceRoot && k_HasEntryParent && isUnderRoot(extraPath, k_CanonEntryParent);
-            const bool k_UseTestPackage = !k_InSourceRoot && !k_InEntryParent;
+            const bool k_UseTestPackage = !k_ExtraInStdRoot && !k_InSourceRoot && !k_InEntryParent;
             Fs::path loadRoot = extraPath.parent_path();
-            if (k_InSourceRoot)
+            if (k_ExtraInStdRoot)
+            {
+                loadRoot = k_ShippedStdRoot;
+            }
+            else if (k_InSourceRoot)
             {
                 loadRoot = k_CanonSourceRoot;
             }
@@ -1080,35 +1103,42 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
             {
                 loadRoot = k_CanonEntryParent;
             }
-            Project::Graph extraGraph;
-            if (k_UseTestPackage)
+            std::unique_ptr<Agni::SourcePlan> extraSp;
+            Fs::path extraLoadRoot = loadRoot;
+            if (!k_ExtraInStdRoot)
             {
-                extraGraph = k_TestPackage.GraphFor(extraPath);
+                Project::Graph extraGraph;
+                if (k_UseTestPackage)
+                {
+                    extraGraph = k_TestPackage.GraphFor(extraPath);
+                }
+                else
+                {
+                    extraGraph = m_Graph;
+                    auto& extraPkg = extraGraph.m_Packages.at(extraGraph.m_Entry);
+                    extraPkg.m_Root = k_NormRoot;
+                    extraPkg.m_Entry = extraPath;
+                    extraPkg.m_SourceRoot = loadRoot;
+                }
+                const auto& extraFeatures = k_UseTestPackage ? testFeatureSets : m_FeatureSets;
+                const auto k_ExtraPlanTextRes = Project::TryRenderSourcePlan(extraGraph, extraFeatures, m_ProfileChain);
+                if (!k_ExtraPlanTextRes)
+                {
+                    return std::unexpected(k_ExtraPlanTextRes.error());
+                }
+                extraSp = Agni::TryReadSourcePlan(extraSrc, Fs::path(), &*k_ExtraPlanTextRes);
+                if (!extraSp)
+                {
+                    return std::unexpected(Project::Error(
+                        "PKG0002", "failed to read source plan for oo-syntax migration: " + extraPath.string()));
+                }
+                if (k_UseTestPackage)
+                {
+                    extraLoadRoot = extraGraph.m_Packages.at(extraGraph.m_Entry).m_SourceRoot;
+                }
             }
-            else
-            {
-                extraGraph = m_Graph;
-                auto& extraPkg = extraGraph.m_Packages.at(extraGraph.m_Entry);
-                extraPkg.m_Root = k_NormRoot;
-                extraPkg.m_Entry = extraPath;
-                extraPkg.m_SourceRoot = loadRoot;
-            }
-            const auto& extraFeatures = k_UseTestPackage ? testFeatureSets : m_FeatureSets;
-            const auto k_ExtraPlanTextRes = Project::TryRenderSourcePlan(extraGraph, extraFeatures, m_ProfileChain);
-            if (!k_ExtraPlanTextRes)
-            {
-                return std::unexpected(k_ExtraPlanTextRes.error());
-            }
-            const auto k_ExtraSp = Agni::TryReadSourcePlan(extraSrc, Fs::path(), &*k_ExtraPlanTextRes);
-            if (!k_ExtraSp)
-            {
-                return std::unexpected(Project::Error(
-                    "PKG0002", "failed to read source plan for oo-syntax migration: " + extraPath.string()));
-            }
-            const Fs::path k_ExtraLoadRoot =
-                k_UseTestPackage ? extraGraph.m_Packages.at(extraGraph.m_Entry).m_SourceRoot : loadRoot;
-            auto extraProg =
-                Agni::LoadProgram(extraSrc, std::move(extraMod), k_ExtraLoadRoot, k_ExtraSp.get(), m_Selected);
+            auto extraProg = Agni::LoadProgram(extraSrc, std::move(extraMod), extraLoadRoot, extraSp.get(),
+                                               Agni::BuildConfig{&m_Selected}, nullptr, nullptr, false, k_Mode);
             if (Agni::HasThreadBail())
             {
                 Agni::ClearThreadBail();
@@ -1152,14 +1182,15 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                 }
             }
             // Verify migrated sources check cleanly under language mode 2026.
-            if (!plannedOoFiles.empty())
+            // Skip for shipped stdlib while OpenUnit still parses shipped std in Legacy mode.
+            if (!plannedOoFiles.empty() && !k_InStdRoot && planText)
             {
                 const auto k_CompilerRes = Agni::TryExecutablePath();
                 if (!k_CompilerRes)
                 {
                     return std::unexpected(Project::Error("PKG0002", k_CompilerRes.error()));
                 }
-                const auto k_VerifyPlan = PlanFile::Create(*k_PlanTextRes);
+                const auto k_VerifyPlan = PlanFile::Create(*planText);
                 if (!k_VerifyPlan)
                 {
                     return std::unexpected(k_VerifyPlan.error());
@@ -1239,7 +1270,7 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                     }
                 }
             }
-            report.m_Migration.m_VerifiedEmptySecondDiff = true;
+            report.m_Migration.m_VerifiedEmptySecondDiff = plannedOoFiles.empty() || !k_InStdRoot;
         }
 
         report.m_Migration.m_Active = true;

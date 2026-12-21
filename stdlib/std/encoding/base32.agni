@@ -536,7 +536,7 @@ const HEX_DEC: u8[256] = [
 ];
 
 /// Error returned when encoding into a buffer or decoding Base32 / Base32hex fails strict RFC 4648 validation.
-pub enum Base32Error impl Eq, fmt::Describe, Copy {
+pub enum Base32Error: Eq, fmt::Describe, Copy {
     /// Input length is invalid for the selected padding mode.
     invalid_length,
     /// Input contains a byte outside the selected Base32 alphabet.
@@ -560,12 +560,12 @@ fn err_id(e: Base32Error): u32 {
 }
 
 /// Equality check for `Base32Error`.
-pub fn Base32Error.Eq.eq(self: &Self, other: &Self): bool {
+pub fn Base32Error::Eq.eq(other: &Self): bool {
     return err_id(*self) == err_id(*other);
 }
 
 /// Human-readable description of a `Base32Error`.
-pub fn Base32Error.description(self: &Self): StringView {
+pub fn Base32Error.description(): StringView {
     return match *self {
         .invalid_length => "invalid base32 input length",
         .invalid_byte => "invalid base32 byte",
@@ -714,20 +714,20 @@ fn encode_into_slice(
 
 fn encode_with(src: Slice<u8>, alphabet: Slice<u8>, padded: bool): String {
     if (src.len() == 0) {
-        return String.new();
+        return String::new();
     }
     let out_len = encoded_len(src.len(), padded) ?? 0;
     assert(out_len > 0, "base32: encoded length overflow");
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     out.resize_zeroed(out_len);
     encode_into_slice(src, out.as_mut_slice(), alphabet, padded);
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return s;
         },
         err(_) => {
             assert(false, "unreachable: base32 ASCII is valid UTF-8");
-            return String.new();
+            return String::new();
         },
     }
 }
@@ -740,11 +740,11 @@ fn encode_to_with(
 ): usize fails Base32Error {
     if let need = encoded_len(src.len(), padded) {
         if (dst.len() < need) {
-            return err(Base32Error.buffer_too_small);
+            return err(Base32Error::buffer_too_small);
         }
         return ok(encode_into_slice(src, move dst, alphabet, padded));
     }
-    return err(Base32Error.buffer_too_small);
+    return err(Base32Error::buffer_too_small);
 }
 
 fn write_with<ref W: Write>(
@@ -778,11 +778,11 @@ fn write_with<ref W: Write>(
 
 fn decode_digit(b: u8, table: Slice<u8>): u8 fails Base32Error {
     if (b == b'=') {
-        return err(Base32Error.invalid_padding);
+        return err(Base32Error::invalid_padding);
     }
     let v = table[b as usize];
     if (v == 255) {
-        return err(Base32Error.invalid_byte);
+        return err(Base32Error::invalid_byte);
     }
     return ok(v);
 }
@@ -797,31 +797,31 @@ fn padded_tail_bytes(bytes: Slice<u8>, full_end: usize): usize fails Base32Error
     let b6 = bytes[full_end + 6];
     let b7 = bytes[full_end + 7];
     if (b0 == b'=' || b1 == b'=') {
-        return err(Base32Error.invalid_padding);
+        return err(Base32Error::invalid_padding);
     }
     if (b2 == b'=') {
         if (b3 != b'=' || b4 != b'=' || b5 != b'=' || b6 != b'=' || b7 != b'=') {
-            return err(Base32Error.invalid_padding);
+            return err(Base32Error::invalid_padding);
         }
         return ok(1);
     }
     if (b3 == b'=') {
-        return err(Base32Error.invalid_padding);
+        return err(Base32Error::invalid_padding);
     }
     if (b4 == b'=') {
         if (b5 != b'=' || b6 != b'=' || b7 != b'=') {
-            return err(Base32Error.invalid_padding);
+            return err(Base32Error::invalid_padding);
         }
         return ok(2);
     }
     if (b5 == b'=') {
         if (b6 != b'=' || b7 != b'=') {
-            return err(Base32Error.invalid_padding);
+            return err(Base32Error::invalid_padding);
         }
         return ok(3);
     }
     if (b6 == b'=') {
-        return err(Base32Error.invalid_padding);
+        return err(Base32Error::invalid_padding);
     }
     if (b7 == b'=') {
         return ok(4);
@@ -844,7 +844,7 @@ fn decode_into_slice(
     var exact_out: usize = 0;
     if (padded) {
         if (n % 8 != 0) {
-            return err(Base32Error.invalid_length);
+            return err(Base32Error::invalid_length);
         }
         full_end = n - 8;
         let tail = try padded_tail_bytes(bytes, full_end);
@@ -863,13 +863,13 @@ fn decode_into_slice(
         } else if (rem == 7) {
             tail = 4;
         } else {
-            return err(Base32Error.invalid_length);
+            return err(Base32Error::invalid_length);
         }
         full_end = n - rem;
         exact_out = (full_end / 8) * 5 + tail;
     }
     if (dst.len() < exact_out) {
-        return err(Base32Error.buffer_too_small);
+        return err(Base32Error::buffer_too_small);
     }
     var i: usize = 0;
     var j: usize = 0;
@@ -896,7 +896,7 @@ fn decode_into_slice(
         let b2 = bytes[full_end + 2];
         if (b2 == b'=') {
             if ((v1 & 0x03) != 0) {
-                return err(Base32Error.non_canonical);
+                return err(Base32Error::non_canonical);
             }
             dst[j] = (v0 << 3) | (v1 >> 2);
             return ok(j + 1);
@@ -906,7 +906,7 @@ fn decode_into_slice(
         let b4 = bytes[full_end + 4];
         if (b4 == b'=') {
             if ((v3 & 0x0F) != 0) {
-                return err(Base32Error.non_canonical);
+                return err(Base32Error::non_canonical);
             }
             dst[j] = (v0 << 3) | (v1 >> 2);
             dst[j + 1] = ((v1 & 0x03) << 6) | (v2 << 1) | (v3 >> 4);
@@ -916,7 +916,7 @@ fn decode_into_slice(
         let b5 = bytes[full_end + 5];
         if (b5 == b'=') {
             if ((v4 & 0x01) != 0) {
-                return err(Base32Error.non_canonical);
+                return err(Base32Error::non_canonical);
             }
             dst[j] = (v0 << 3) | (v1 >> 2);
             dst[j + 1] = ((v1 & 0x03) << 6) | (v2 << 1) | (v3 >> 4);
@@ -928,7 +928,7 @@ fn decode_into_slice(
         let b7 = bytes[full_end + 7];
         if (b7 == b'=') {
             if ((v6 & 0x07) != 0) {
-                return err(Base32Error.non_canonical);
+                return err(Base32Error::non_canonical);
             }
             dst[j] = (v0 << 3) | (v1 >> 2);
             dst[j + 1] = ((v1 & 0x03) << 6) | (v2 << 1) | (v3 >> 4);
@@ -949,7 +949,7 @@ fn decode_into_slice(
         let v0 = try decode_digit(bytes[full_end], table);
         let v1 = try decode_digit(bytes[full_end + 1], table);
         if ((v1 & 0x03) != 0) {
-            return err(Base32Error.non_canonical);
+            return err(Base32Error::non_canonical);
         }
         dst[j] = (v0 << 3) | (v1 >> 2);
         return ok(j + 1);
@@ -959,7 +959,7 @@ fn decode_into_slice(
         let v2 = try decode_digit(bytes[full_end + 2], table);
         let v3 = try decode_digit(bytes[full_end + 3], table);
         if ((v3 & 0x0F) != 0) {
-            return err(Base32Error.non_canonical);
+            return err(Base32Error::non_canonical);
         }
         dst[j] = (v0 << 3) | (v1 >> 2);
         dst[j + 1] = ((v1 & 0x03) << 6) | (v2 << 1) | (v3 >> 4);
@@ -971,7 +971,7 @@ fn decode_into_slice(
         let v3 = try decode_digit(bytes[full_end + 3], table);
         let v4 = try decode_digit(bytes[full_end + 4], table);
         if ((v4 & 0x01) != 0) {
-            return err(Base32Error.non_canonical);
+            return err(Base32Error::non_canonical);
         }
         dst[j] = (v0 << 3) | (v1 >> 2);
         dst[j + 1] = ((v1 & 0x03) << 6) | (v2 << 1) | (v3 >> 4);
@@ -986,7 +986,7 @@ fn decode_into_slice(
         let v5 = try decode_digit(bytes[full_end + 5], table);
         let v6 = try decode_digit(bytes[full_end + 6], table);
         if ((v6 & 0x07) != 0) {
-            return err(Base32Error.non_canonical);
+            return err(Base32Error::non_canonical);
         }
         dst[j] = (v0 << 3) | (v1 >> 2);
         dst[j + 1] = ((v1 & 0x03) << 6) | (v2 << 1) | (v3 >> 4);
@@ -1003,10 +1003,10 @@ fn decode_with(
     padded: bool
 ): ArrayList<u8> fails Base32Error {
     if (src.is_empty()) {
-        return ok(ArrayList<u8>.new());
+        return ok(ArrayList<u8>::new());
     }
     let max_out = decoded_max_len(src.byte_len());
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     out.resize_zeroed(max_out);
     let written = try decode_into_slice(src, out.as_mut_slice(), table, padded);
     out.truncate(written);

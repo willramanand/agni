@@ -67,7 +67,7 @@ fn event_new(): usize {
 fn adopt(raw: usize): wait::WaitHandle {
     // SAFETY: `raw` is a fresh event only the WaitHandle closes.
     unsafe {
-        return wait::WaitHandle.from_raw(raw);
+        return wait::WaitHandle::from_raw(raw);
     }
 }
 
@@ -75,7 +75,7 @@ fn adopt(raw: usize): wait::WaitHandle {
 fn adopt(raw: usize): wait::WaitHandle {
     // SAFETY: `raw` is a fresh eventfd only the WaitHandle closes.
     unsafe {
-        return wait::WaitHandle.from_raw(raw as i32);
+        return wait::WaitHandle::from_raw(raw as i32);
     }
 }
 
@@ -137,15 +137,15 @@ ref struct CounterWait {
     registration: task::Registration?;
 }
 
-fn CounterWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::IoError?> {
+mut fn CounterWait.poll(cx: &mut task::Cx): task::Poll<io::IoError?> {
     if (self.counter.load() >= self.target) {
         self.registration = null;
-        return task::Poll<io::IoError?>.ready { value: null };
+        return task::Poll<io::IoError?>::ready { value: null };
     }
     reset(self.event);
     if (self.counter.load() >= self.target) {
         self.registration = null;
-        return task::Poll<io::IoError?>.ready { value: null };
+        return task::Poll<io::IoError?>::ready { value: null };
     }
     // A fired registration is spent; drop it before watching again (epoll refuses a second add).
     self.registration = null;
@@ -159,18 +159,18 @@ fn CounterWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::IoError?
             self.registration = move r;
         },
         err(error) => {
-            return task::Poll<io::IoError?>.ready { value: error };
+            return task::Poll<io::IoError?>::ready { value: error };
         },
     }
-    return task::Poll<io::IoError?>.pending;
+    return task::Poll<io::IoError?>::pending;
 }
 
 /// Rhift `FenceWait`: ready once the GPU finished submission `target`.
-ref struct FenceWait impl task::Operation {
+ref struct FenceWait: task::Operation {
     wait: CounterWait;
 }
-type FenceWait.Output = io::IoError?;
-fn FenceWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::IoError?> {
+type FenceWait::Output = io::IoError?;
+mut fn FenceWait.poll(cx: &mut task::Cx): task::Poll<io::IoError?> {
     return self.wait.poll(cx);
 }
 
@@ -187,11 +187,11 @@ fn fence_wait(timeline: &Timeline, event: &wait::WaitHandle, target: u64): Fence
 }
 
 /// Rhift `PresentWait`: ready once frame `target` reached the screen.
-ref struct PresentWait impl task::Operation {
+ref struct PresentWait: task::Operation {
     wait: CounterWait;
 }
-type PresentWait.Output = io::IoError?;
-fn PresentWait.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<io::IoError?> {
+type PresentWait::Output = io::IoError?;
+mut fn PresentWait.poll(cx: &mut task::Cx): task::Poll<io::IoError?> {
     return self.wait.poll(cx);
 }
 
@@ -233,7 +233,7 @@ async fn frame_loop(
     }
     var blinks: u64 = 0;
     while (blinks < 3) {
-        let e = await timer::sleep(Duration.from_millis(2));
+        let e = await timer::sleep(Duration::from_millis(2));
         if (e != null) {
             return 0;
         }
@@ -251,11 +251,11 @@ fn main(): i32 {
     }
     let fence = adopt(fence_raw);
     let present = adopt(present_raw);
-    let timeline = AtomicShared.new(
+    let timeline = AtomicShared::new(
         Timeline {
-            fence: Atomic.new(0 as u64),
-            present: Atomic.new(0 as u64),
-            armed: Atomic.new(0 as u64)
+            fence: Atomic::new(0 as u64),
+            present: Atomic::new(0 as u64),
+            armed: Atomic::new(0 as u64)
         }
     );
     let gpu_timeline = timeline.clone();
@@ -263,10 +263,10 @@ fn main(): i32 {
         fn [move gpu_timeline, move fence_raw, move present_raw, move frames](): u32 {
             var i: u64 = 1;
             while (i <= frames) {
-                thread::sleep(Duration.from_millis(1));
+                thread::sleep(Duration::from_millis(1));
                 gpu_timeline.get().fence.store(i);
                 signal(fence_raw);
-                thread::sleep(Duration.from_millis(1));
+                thread::sleep(Duration::from_millis(1));
                 gpu_timeline.get().present.store(i);
                 signal(present_raw);
                 i = i + 1;
@@ -275,7 +275,7 @@ fn main(): i32 {
         }
     );
     var result: u64 = 0;
-    match OsReactor.new() {
+    match OsReactor::new() {
         ok(reactor) => {
             var r = move reactor;
             match r.block_on(frame_loop(timeline.get(), &fence, &present, frames)) {

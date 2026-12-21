@@ -116,7 +116,7 @@ fn kind_id(k: DnsErrorKind): u8 {
 }
 
 /// Equality check for `DnsErrorKind`.
-pub fn DnsErrorKind.Eq.eq(self: &Self, other: &Self): bool {
+pub fn DnsErrorKind::Eq.eq(other: &Self): bool {
     return kind_id(*self) == kind_id(*other);
 }
 
@@ -141,12 +141,12 @@ fn kind_summary(k: DnsErrorKind): StringView {
 }
 
 /// Human-readable description for `DnsErrorKind`.
-pub fn DnsErrorKind.description(self: &Self): StringView {
+pub fn DnsErrorKind.description(): StringView {
     return kind_summary(*self);
 }
 
 /// Error returned by DNS wire parsing, OS config discovery, and `Resolver` lookups.
-pub struct DnsError impl fmt::Describe {
+pub struct DnsError: fmt::Describe {
     /// Portable error category.
     pub kind: DnsErrorKind;
     /// Raw wire or EDNS0 extended RCODE when failure came from a DNS response.
@@ -158,70 +158,70 @@ pub struct DnsError impl fmt::Describe {
 }
 
 /// Constructs a `DnsError` with default text for `kind`.
-pub fn DnsError.of(kind: DnsErrorKind): Self {
+pub fn DnsError::of(kind: DnsErrorKind): Self {
     return DnsError {
         kind: kind,
         rcode: null,
         io_error: null,
-        detail: String.from(kind_summary(kind)),
+        detail: String::from(kind_summary(kind)),
     };
 }
 
 /// Constructs a `DnsError` with custom diagnostic text `detail`.
-pub fn DnsError.with_detail(kind: DnsErrorKind, detail: StringView): Self {
+pub fn DnsError::with_detail(kind: DnsErrorKind, detail: StringView): Self {
     return DnsError {
         kind: kind,
         rcode: null,
         io_error: null,
-        detail: String.from(detail),
+        detail: String::from(detail),
     };
 }
 
 /// Constructs a `DnsError` recording a wire/EDNS0 response `rcode`.
-pub fn DnsError.with_rcode(kind: DnsErrorKind, rcode: u16, detail: StringView): Self {
+pub fn DnsError::with_rcode(kind: DnsErrorKind, rcode: u16, detail: StringView): Self {
     return DnsError {
         kind: kind,
         rcode: rcode,
         io_error: null,
-        detail: String.from(detail),
+        detail: String::from(detail),
     };
 }
 
 /// Converts a `std::io::IoError` into a `DnsError`, preserving cancel/timeout kinds and `io_error`.
-pub fn DnsError.from_io(e: io_error_::IoError): Self {
+pub fn DnsError::from_io(e: io_error_::IoError): Self {
     let k = match e.kind {
-        .cancelled => DnsErrorKind.cancelled,
-        .timed_out => DnsErrorKind.timed_out,
-        _ => DnsErrorKind.io,
+        .cancelled => DnsErrorKind::cancelled,
+        .timed_out => DnsErrorKind::timed_out,
+        _ => DnsErrorKind::io,
     };
     return DnsError {
         kind: k,
         rcode: null,
         io_error: e,
-        detail: String.from(e.description()),
+        detail: String::from(e.description()),
     };
 }
 
 /// Maps a `std::context::Reason` into a `DnsError`.
-pub fn DnsError.from_reason(r: Reason): Self {
+pub fn DnsError::from_reason(r: Reason): Self {
     return match r {
         .cancelled => DnsError {
             kind: .cancelled,
             rcode: null,
             io_error: r.to_io_error(),
-            detail: String.from(kind_summary(.cancelled)),
+            detail: String::from(kind_summary(.cancelled)),
         },
         .deadline_exceeded => DnsError {
             kind: .timed_out,
             rcode: null,
             io_error: r.to_io_error(),
-            detail: String.from(kind_summary(.timed_out)),
+            detail: String::from(kind_summary(.timed_out)),
         },
     };
 }
 
 /// Human-readable description for `DnsError`.
-pub fn DnsError.description(self: &Self): StringView {
+pub fn DnsError.description(): StringView {
     if (!self.detail.is_empty()) {
         return self.detail.view();
     }
@@ -229,7 +229,7 @@ pub fn DnsError.description(self: &Self): StringView {
 }
 
 /// DNS resource record / query type (`TYPE` / `QTYPE`).
-pub enum RecordType impl Eq, fmt::Describe, Copy {
+pub enum RecordType: Eq, fmt::Describe, Copy {
     /// Host IPv4 address (`1`).
     a,
     /// Authoritative name server (`2`).
@@ -253,7 +253,7 @@ pub enum RecordType impl Eq, fmt::Describe, Copy {
 }
 
 /// Returns the 16-bit wire DNS `TYPE` code.
-pub fn RecordType.code(self: &Self): u16 {
+pub fn RecordType.code(): u16 {
     return match *self {
         .a => 1,
         .ns => 2,
@@ -269,7 +269,7 @@ pub fn RecordType.code(self: &Self): u16 {
 }
 
 /// Converts a 16-bit wire DNS `TYPE` code into a `RecordType`.
-pub fn RecordType.from_code(code: u16): Self {
+pub fn RecordType::from_code(code: u16): Self {
     return match code {
         1 => .a,
         2 => .ns,
@@ -285,12 +285,12 @@ pub fn RecordType.from_code(code: u16): Self {
 }
 
 /// Equality check for `RecordType`.
-pub fn RecordType.Eq.eq(self: &Self, other: &Self): bool {
+pub fn RecordType::Eq.eq(other: &Self): bool {
     return self.code() == other.code();
 }
 
 /// Human-readable name for `RecordType`.
-pub fn RecordType.description(self: &Self): StringView {
+pub fn RecordType.description(): StringView {
     return match *self {
         .a => "A",
         .ns => "NS",
@@ -307,7 +307,7 @@ pub fn RecordType.description(self: &Self): StringView {
 
 /// Copies byte slice `src` into a newly allocated `ArrayList<u8>`.
 pub(pkg) fn clone_bytes(src: Slice<u8>): ArrayList<u8> {
-    var out = ArrayList<u8>.with_capacity(src.len());
+    var out = ArrayList<u8>::with_capacity(src.len());
     var i: usize = 0;
     while (i < src.len()) {
         out.push(src[i]);
@@ -318,11 +318,11 @@ pub(pkg) fn clone_bytes(src: Slice<u8>): ArrayList<u8> {
 
 /// Clones every string in `src` into a new `ArrayList<String>`.
 pub(pkg) fn clone_string_list(src: &ArrayList<String>): ArrayList<String> {
-    var out = ArrayList<String>.new();
+    var out = ArrayList<String>::new();
     out.reserve(src.len());
     var i: usize = 0;
     while (i < src.len()) {
-        out.push(String.from(src[i].view()));
+        out.push(String::from(src[i].view()));
         i += 1;
     }
     return out;

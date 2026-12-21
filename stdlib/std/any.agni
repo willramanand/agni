@@ -46,7 +46,7 @@ drop fn Any(self: &mut Any) {
 }
 
 /// Boxes `value` on the heap (or as an aligned ZST sentinel) and erases its concrete type.
-pub fn Any.new<T: Owned>(value: T): Any {
+pub fn Any::new<T: Owned>(value: T): Any {
     let sz = mem::size_of<T>();
     let al = mem::align_of<T>();
     if (sz == 0) {
@@ -82,37 +82,37 @@ pub fn Any.new<T: Owned>(value: T): Any {
 }
 
 /// Returns the `TypeId` of the erased concrete payload.
-pub fn Any.type_id(self: &Self): TypeId {
+pub fn Any.type_id(): TypeId {
     return self.id;
 }
 
 /// Returns `true` when the erased concrete payload has type `T`.
-pub fn Any.is<T>(self: &Self): bool {
+pub fn Any.is<T>(): bool {
     return self.id == reflect::type_id<T>();
 }
 
 /// Returns a shared borrow of the payload when its runtime type is `T`, else `null`.
-pub fn Any.downcast_ref<T>(self: &Self): (&T)? {
+pub fn Any.downcast_ref<T>(): (&T)? {
     if (self.id != reflect::type_id<T>()) {
         return null;
     }
     /// SAFETY(raw-rw): `self.id == type_id<T>()` guarantees `self.ptr` holds a live `T` for `self`'s borrow.
     unsafe {
         let typed = mem::transmute<T*>(self.ptr);
-        let view = Slice.from_raw_parts(self, typed.cast_const(), 1);
+        let view = Slice::from_raw_parts(self, typed.cast_const(), 1);
         return &view[0];
     }
 }
 
 /// Returns an exclusive borrow of the payload when its runtime type is `T`, else `null`.
-pub fn Any.downcast_mut<T>(self: &mut Self): (&mut T)? {
+pub mut fn Any.downcast_mut<T>(): (&mut T)? {
     if (self.id != reflect::type_id<T>()) {
         return null;
     }
     /// SAFETY(raw-rw): `self.id == type_id<T>()` and exclusive `&mut self` guarantee live unique access to `T`.
     unsafe {
         let typed = mem::transmute<T*>(self.ptr);
-        let view = SliceMut.from_raw_parts_mut(self, typed, 1);
+        let view = SliceMut::from_raw_parts_mut(self, typed, 1);
         return &mut view[0];
     }
 }
@@ -120,7 +120,7 @@ pub fn Any.downcast_mut<T>(self: &mut Self): (&mut T)? {
 /// Attempts to recover ownership of `T`.
 /// On type match, moves `T` out, frees the backing block without running the erased destructor,
 /// and skips `Any`'s destructor so `T` drops exactly once; on mismatch, drops `self` once.
-pub fn Any.downcast<T>(self: Self): T? {
+pub move fn Any.downcast<T>(): T? {
     if (self.id != reflect::type_id<T>()) {
         return null;
     }
@@ -143,7 +143,7 @@ pub fn Any.downcast<T>(self: Self): T? {
 
 /// Attempts to recover ownership of `T`, returning `self` untouched on type mismatch.
 /// @fails Returns the original container unchanged if its stored type differs from T.
-pub fn Any.try_downcast<T>(self: Self): Result<T, Any> {
+pub move fn Any.try_downcast<T>(): Result<T, Any> {
     if (self.id != reflect::type_id<T>()) {
         return err(self);
     }
@@ -173,44 +173,44 @@ TransferAny impl not Share;
 TransferAny impl unsafe Transfer;
 
 /// Boxes `value` (`T: Owned + Transfer`) for cross-thread type-erased transfer.
-pub fn TransferAny.new<T: Owned + Transfer>(value: T): TransferAny {
-    return TransferAny { inner: Any.new<T>(move value) };
+pub fn TransferAny::new<T: Owned + Transfer>(value: T): TransferAny {
+    return TransferAny { inner: Any::new<T>(move value) };
 }
 
 /// Unwraps the inner `Any` handle on the destination thread.
-pub fn TransferAny.into_any(self: Self): Any {
+pub move fn TransferAny.into_any(): Any {
     return self.inner;
 }
 
 /// Returns the `TypeId` of the erased concrete payload.
-pub fn TransferAny.type_id(self: &Self): TypeId {
+pub fn TransferAny.type_id(): TypeId {
     return self.inner.type_id();
 }
 
 /// Returns `true` when the erased concrete payload has type `T`.
-pub fn TransferAny.is<T>(self: &Self): bool {
+pub fn TransferAny.is<T>(): bool {
     return self.inner.is<T>();
 }
 
 /// Returns a shared borrow of the payload when its runtime type is `T`, else `null`.
-pub fn TransferAny.downcast_ref<T>(self: &Self): (&T)? {
+pub fn TransferAny.downcast_ref<T>(): (&T)? {
     return self.inner.downcast_ref<T>();
 }
 
 /// Returns an exclusive borrow of the payload when its runtime type is `T`, else `null`.
-pub fn TransferAny.downcast_mut<T>(self: &mut Self): (&mut T)? {
+pub mut fn TransferAny.downcast_mut<T>(): (&mut T)? {
     return self.inner.downcast_mut<T>();
 }
 
 /// Attempts to recover ownership of `T` with single-drop semantics.
-pub fn TransferAny.downcast<T>(self: Self): T? {
+pub move fn TransferAny.downcast<T>(): T? {
     let inner = move self.inner;
     return (move inner).downcast<T>();
 }
 
 /// Attempts to recover ownership of `T`, returning `self` untouched on type mismatch.
 /// @fails Returns the original container unchanged if its stored type differs from T.
-pub fn TransferAny.try_downcast<T>(self: Self): Result<T, TransferAny> {
+pub move fn TransferAny.try_downcast<T>(): Result<T, TransferAny> {
     let inner = move self.inner;
     match (move inner).try_downcast<T>() {
         ok(v) => {

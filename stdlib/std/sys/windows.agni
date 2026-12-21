@@ -256,7 +256,7 @@ pub(pkg) fn args(out: &mut ArrayList<OsString>) fails i32 {
     unsafe {
         line = GetCommandLineW();
     }
-    var units = ArrayList<u16>.new();
+    var units = ArrayList<u16>::new();
     if let p = line {
         var i: usize = 0;
         while (i < MAX_COMMAND_LINE) {
@@ -334,7 +334,7 @@ fn put_wtf8(units: Slice<u16>, out: &mut ArrayList<u8>): bool {
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     var named = match utf16::from_wtf8(name, &mut wide) {
         ok() => true,
         err(_e) => false, // fallback: error mapped to sentinel return status
@@ -346,7 +346,7 @@ pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
     if (!named) {
         return err(NO_MEMORY);
     }
-    var buf = ArrayList<u16>.new();
+    var buf = ArrayList<u16>::new();
     var size: u32 = 256;
     var tries: u32 = 0;
     while (true) {
@@ -393,7 +393,7 @@ pub(pkg) fn env_var(name: Slice<u8>, out: &mut ArrayList<u8>): bool fails i32 {
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn current_dir(out: &mut ArrayList<u8>) fails i32 {
-    var buf = ArrayList<u16>.new();
+    var buf = ArrayList<u16>::new();
     var size: u32 = 260;
     var tries: u32 = 0;
     while (true) {
@@ -451,8 +451,8 @@ pub(pkg) fn env_vars(
             if (u == 0) {
                 break;
             }
-            var k16 = ArrayList<u16>.new();
-            var v16 = ArrayList<u16>.new();
+            var k16 = ArrayList<u16>::new();
+            var v16 = ArrayList<u16>::new();
             var eq_seen = false;
             var hidden = false;
             var idx: usize = 0;
@@ -495,20 +495,20 @@ pub(pkg) fn env_vars(
                 break;
             }
             if (!hidden && eq_seen && k16.len() > 0) {
-                var k8 = ArrayList<u8>.new();
-                var v8 = ArrayList<u8>.new();
+                var k8 = ArrayList<u8>::new();
+                var v8 = ArrayList<u8>::new();
                 if (
                     !put_wtf8(k16.as_slice(), &mut k8) || !put_wtf8(v16.as_slice(), &mut v8)
                 ) {
                     failed = NO_MEMORY;
                     break;
                 }
-                let pushed_k = match out_keys.try_push(OsString.from_bytes(move k8)) {
+                let pushed_k = match out_keys.try_push(OsString::from_bytes(move k8)) {
                     ok() => true,
                     err(_e) => false, // fallback: error translated to domain error type
                 };
                 if (
-                    !pushed_k || !match out_vals.try_push(OsString.from_bytes(move v8)) {
+                    !pushed_k || !match out_vals.try_push(OsString::from_bytes(move v8)) {
                         ok() => true,
                         err(_e) => false, // fallback: error translated to domain error type
                     }
@@ -533,7 +533,7 @@ pub(pkg) fn env_vars(
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn set_current_dir(path: Slice<u8>) fails i32 {
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
     }
@@ -557,7 +557,7 @@ pub(pkg) fn set_current_dir(path: Slice<u8>) fails i32 {
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn temp_dir(out: &mut ArrayList<u8>) fails i32 {
-    var buf = ArrayList<u16>.new();
+    var buf = ArrayList<u16>::new();
     var size: u32 = 260;
     var tries: u32 = 0;
     while (true) {
@@ -606,7 +606,7 @@ const LONG_PATH: usize = 248;
 // Resolve potential long names with GetFullPathNameW before adding the same prefix. If
 // resolution fails the path goes to the OS as written and the call reports the error.
 fn wide_path(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
-    let view = PathView.with_style_bytes(path, Style.windows);
+    let view = PathView::with_style_bytes(path, Style::windows);
     var unc = false;
     match (view.prefix_kind()) {
         .disk => {
@@ -676,7 +676,7 @@ fn wide_path_nul(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn open_file(path: Slice<u8>, options: &OpenOptions): usize fails i32 {
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
     }
@@ -727,7 +727,7 @@ pub(pkg) fn close_handle(handle: usize) {
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn remove_file(path: Slice<u8>) fails i32 {
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
     }
@@ -758,8 +758,8 @@ const RENAME_RETRIES: u32 = 7;
 const RENAME_FIRST_WAIT_MS: u32 = 5;
 
 fn rename_replace_flags(from: Slice<u8>, to: Slice<u8>, flags: u32) fails i32 {
-    var wide_from = ArrayList<u16>.new();
-    var wide_to = ArrayList<u16>.new();
+    var wide_from = ArrayList<u16>::new();
+    var wide_to = ArrayList<u16>::new();
     if (!wide_path_nul(from, &mut wide_from) || !wide_path_nul(to, &mut wide_to)) {
         return err(NO_MEMORY);
     }
@@ -857,7 +857,7 @@ pub(pkg) const KIND_UNKNOWN: u8 = 4;
 
 /// What `stat` found. `mtime` = seconds + nanoseconds since the Unix epoch; `mode` = the file
 /// attributes (POSIX: `st_mode`).
-pub(pkg) struct FileStat impl Copy {
+pub(pkg) struct FileStat: Copy {
     /// One of the KIND_* values.
     pub kind: u8;
     /// Size in bytes.
@@ -896,7 +896,7 @@ fn kind_of(attrs: u32, tag: u32): u8 {
 // Opens `path` for its attributes only (directories too: BACKUP_SEMANTICS). `follow` = false
 // opens a symlink / junction itself (OPEN_REPARSE_POINT).
 fn open_meta(path: Slice<u8>, follow: bool): usize fails i32 {
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
     }
@@ -1050,7 +1050,7 @@ fn stat_open(handle: usize, follow: bool): FileStat fails i32 {
 
 // GetFullPathNameW of `path` (WTF-8, NUL-free) into `buf`; returns the length in units.
 fn full_units(path: Slice<u8>, buf: &mut ArrayList<u16>): usize fails i32 {
-    var name = ArrayList<u16>.new();
+    var name = ArrayList<u16>::new();
     if (
         !put_wide(path, &mut name) || !match name.try_push(0) {
             ok() => true,
@@ -1092,7 +1092,7 @@ fn full_units(path: Slice<u8>, buf: &mut ArrayList<u16>): usize fails i32 {
 
 // The verbatim form of a relative long path: GetFullPathNameW, then `\\?\` / `\\?\UNC\`.
 fn verbatim_of_full(path: Slice<u8>, out: &mut ArrayList<u16>): bool {
-    var full = ArrayList<u16>.new();
+    var full = ArrayList<u16>::new();
     var n: usize = 0;
     match full_units(path, &mut full) {
         ok(got) => {
@@ -1130,7 +1130,7 @@ fn put_units(units: Slice<u16>, out: &mut ArrayList<u16>): bool {
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn full_path(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
-    var full = ArrayList<u16>.new();
+    var full = ArrayList<u16>::new();
     let n = try full_units(path, &mut full);
     if (!put_wtf8(full.as_slice()[0..n], out)) {
         return err(NO_MEMORY);
@@ -1164,7 +1164,7 @@ pub(pkg) fn handle_path(handle: usize, out: &mut ArrayList<u8>) fails i32 {
     if (kind != 1) { // FILE_TYPE_DISK
         return err(win32_code(ERROR_FILE_NOT_FOUND));
     }
-    var found = ArrayList<u8>.new();
+    var found = ArrayList<u8>::new();
     try final_name(handle, &mut found);
     var info = Info24 { bytes: [0; 24] };
     var got: c_int = 0;
@@ -1201,7 +1201,7 @@ fn put_bytes(bytes: Slice<u8>, out: &mut ArrayList<u8>): bool {
 
 // GetFinalPathNameByHandleW of `handle` (normalized, DOS volume), appended to `out`.
 fn final_name(handle: usize, out: &mut ArrayList<u8>) fails i32 {
-    var buf = ArrayList<u16>.new();
+    var buf = ArrayList<u16>::new();
     var size: u32 = 260;
     var n: usize = 0;
     var tries: u32 = 0;
@@ -1242,7 +1242,7 @@ fn final_name(handle: usize, out: &mut ArrayList<u8>) fails i32 {
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn create_dir(path: Slice<u8>) fails i32 {
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
     }
@@ -1266,7 +1266,7 @@ pub(pkg) fn create_dir(path: Slice<u8>) fails i32 {
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn remove_dir(path: Slice<u8>) fails i32 {
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
     }
@@ -1295,7 +1295,7 @@ pub(pkg) fn read_dir(
     names: &mut ArrayList<OsString>,
     kinds: &mut ArrayList<u8>
 ) fails i32 {
-    var pattern = ArrayList<u8>.new();
+    var pattern = ArrayList<u8>::new();
     if (
         !match pattern.try_extend_from_slice(path) {
             ok() => true,
@@ -1309,7 +1309,7 @@ pub(pkg) fn read_dir(
         pattern.push(92);
     }
     pattern.push(42); // `*`
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!wide_path_nul(pattern.as_slice(), &mut wide)) {
         return err(NO_MEMORY);
     }
@@ -1337,7 +1337,7 @@ pub(pkg) fn read_dir(
     var failed: i32 = 0;
     while (true) {
         let v: Slice<u8> = &data.bytes;
-        var units = ArrayList<u16>.new();
+        var units = ArrayList<u16>::new();
         for (var i: usize = 0; i < 260; i += 1) {
             let unit = (v[44 + 2 * i] as u16) | ((v[45 + 2 * i] as u16) << 8);
             if (unit == 0) {
@@ -1348,12 +1348,12 @@ pub(pkg) fn read_dir(
         let dots = units.len() == 1 && units[0] == 46 || units.len() == 2 && units[0] == 46 &&
             units[1] == 46;
         if (!dots) {
-            var bytes = ArrayList<u8>.new();
+            var bytes = ArrayList<u8>::new();
             if (!put_wtf8(units.as_slice(), &mut bytes)) {
                 failed = NO_MEMORY;
                 break;
             }
-            let pushed = match names.try_push(OsString.from_bytes(move bytes)) {
+            let pushed = match names.try_push(OsString::from_bytes(move bytes)) {
                 ok() => true,
                 err(_e) => false, // fallback: error mapped to sentinel return status
             };
@@ -1581,7 +1581,7 @@ pub(pkg) fn file_set_len(handle: usize, size: u64) fails i32 {
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
     }
@@ -1650,7 +1650,7 @@ pub(pkg) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
         return err(win32_code(ERROR_INVALID_REPARSE_DATA));
     }
     let unit_count = sub_len / 2;
-    var units = ArrayList<u16>.new();
+    var units = ArrayList<u16>::new();
     match units.try_reserve(unit_count) {
         ok() => {},
         err(_e) => { // fallback: error translated to domain error type
@@ -1691,8 +1691,8 @@ pub(pkg) fn read_link(path: Slice<u8>, out: &mut ArrayList<u8>) fails i32 {
 }
 
 fn create_symlink_w(original: Slice<u8>, link: Slice<u8>, dir_flag: u32) fails i32 {
-    var wide_orig = ArrayList<u16>.new();
-    var wide_link = ArrayList<u16>.new();
+    var wide_orig = ArrayList<u16>::new();
+    var wide_link = ArrayList<u16>::new();
     if (
         !put_wide(original, &mut wide_orig) || !match wide_orig.try_push(0) {
             ok() => true,
@@ -1948,7 +1948,7 @@ pub(pkg) fn thread_set_name(name: Slice<u8>) {
             end -= 1;
         }
     }
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!put_wide(name[0..end], &mut wide)) {
         return;
     }
@@ -2031,7 +2031,7 @@ pub(pkg) fn thread_name_into(out: u8*, capacity: usize): usize {
     if let text = found {
         /// SAFETY(raw-rw): `text` is live NUL-terminated UTF-16 for `description_len(text)` units until `LocalFree` below.
         unsafe {
-            let units = Slice.from_raw_parts(text, description_len(text));
+            let units = Slice::from_raw_parts(text, description_len(text));
             var at: usize = 0;
             var bytes: u8[4] = [0; 4];
             while (at < units.len()) {
@@ -2080,7 +2080,7 @@ pub(pkg) fn thread_name(out: &mut ArrayList<u8>): bool {
     if let text = found {
         /// SAFETY(raw-rw): `text` is live NUL-terminated UTF-16 for `description_len(text)` units until `LocalFree` below.
         unsafe {
-            let units = Slice.from_raw_parts(text, description_len(text));
+            let units = Slice::from_raw_parts(text, description_len(text));
             if (units.len() > 0) {
                 named = match utf16::to_wtf8(units, out) {
                     ok() => true,
@@ -2264,7 +2264,7 @@ pub(pkg) fn dylib_open(
     message: &mut ArrayList<u8>
 ): usize fails i32 {
     // LoadLibraryExW wants `\` separators in a path.
-    var fixed = ArrayList<u8>.new();
+    var fixed = ArrayList<u8>::new();
     for (i in 0..name.len()) {
         var b = name[i];
         if (b == 47) {
@@ -2277,7 +2277,7 @@ pub(pkg) fn dylib_open(
             },
         }
     }
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!put_wide(fixed.as_slice(), &mut wide)) {
         return err(NO_MEMORY);
     }
@@ -2344,7 +2344,7 @@ pub(pkg) fn dylib_close(handle: usize) {
 /// reserved.
 pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     var size: u32 = 260;
-    var buf = ArrayList<u16>.new();
+    var buf = ArrayList<u16>::new();
     while (true) {
         if (!zeroed(&mut buf, size)) {
             return err(NO_MEMORY);
@@ -2505,7 +2505,7 @@ pub(pkg) fn timer_arm(timer: usize, secs: u64, nanos: u32) fails i32 {
     return ok();
 }
 
-static QPC_FREQ: Atomic<u64> = Atomic.new(0);
+static QPC_FREQ: Atomic<u64> = Atomic::new(0);
 
 fn qpc_frequency(): u64 {
     let cached = QPC_FREQ.load_explicit(.acquire);
@@ -2610,7 +2610,7 @@ pub(pkg) fn process_cpu_nanos(): u64 {
 }
 
 /// Snapshot of Windows `DYNAMIC_TIME_ZONE_INFORMATION` for `TimeZone.local()`.
-pub(pkg) struct DynamicTzInfo impl Copy {
+pub(pkg) struct DynamicTzInfo: Copy {
     /// Standard UTC offset in seconds (east positive).
     pub std_offset_secs: i32;
     /// Daylight UTC offset in seconds (east positive).
@@ -2784,7 +2784,7 @@ const STD_OUTPUT_HANDLE: u32 = 4294967285;
 const STD_ERROR_HANDLE: u32 = 4294967284;
 
 /// Result of spawning a child process.
-pub(pkg) struct SpawnedProcess impl Copy {
+pub(pkg) struct SpawnedProcess: Copy {
     /// Process handle (unused on POSIX, where it is 0).
     pub handle: usize;
     /// Process id.
@@ -2926,7 +2926,7 @@ fn build_env_block(
     env_clear: bool,
     out: &mut ArrayList<u16>
 ) fails i32 {
-    var pairs = ArrayList<WinEnvPair>.new();
+    var pairs = ArrayList<WinEnvPair>::new();
     if (!env_clear) {
         var raw_env: (const u16*)? = null;
         /// SAFETY(ffi): `GetEnvironmentStringsW` allocates a double-NUL block paired with `FreeEnvironmentStringsW`.
@@ -2944,8 +2944,8 @@ fn build_env_block(
                 if (u == 0) {
                     break;
                 }
-                var k = ArrayList<u16>.new();
-                var v = ArrayList<u16>.new();
+                var k = ArrayList<u16>::new();
+                var v = ArrayList<u16>::new();
                 var eq_seen = false;
                 var idx: usize = 0;
                 while (true) {
@@ -2978,8 +2978,8 @@ fn build_env_block(
     }
 
     for (i in 0..env_keys.len()) {
-        var k16 = ArrayList<u16>.new();
-        var v16 = ArrayList<u16>.new();
+        var k16 = ArrayList<u16>::new();
+        var v16 = ArrayList<u16>::new();
         let ok_k = match utf16::from_wtf8(env_keys[i].as_bytes(), &mut k16) {
             ok() => true,
             err(_e) => false, // fallback: error mapped to sentinel return status
@@ -3004,7 +3004,7 @@ fn build_env_block(
 
     // Sort case-insensitively via index permutation (`WinEnvPair` stays unmoved until emit).
     let n = pairs.len();
-    var order = ArrayList<usize>.new();
+    var order = ArrayList<usize>::new();
     for (i in 0..n) {
         order.push(i);
     }
@@ -3057,11 +3057,11 @@ pub(pkg) fn spawn_process(
     stderr_mode: u8,
     stderr_handle: usize
 ): SpawnedProcess fails i32 {
-    var app_u16 = ArrayList<u16>.new();
+    var app_u16 = ArrayList<u16>::new();
     if (!wide_path_nul(program, &mut app_u16)) {
         return err(NO_MEMORY);
     }
-    var cmd_u16 = ArrayList<u16>.new();
+    var cmd_u16 = ArrayList<u16>::new();
     match cmdline::join(program, args, &mut cmd_u16) {
         ok(valid) => {
             if (!valid) {
@@ -3073,15 +3073,15 @@ pub(pkg) fn spawn_process(
         },
     }
 
-    var cwd_u16 = ArrayList<u16>.new();
+    var cwd_u16 = ArrayList<u16>::new();
     if (cwd.len() > 0 && !wide_path_nul(cwd, &mut cwd_u16)) {
         return err(NO_MEMORY);
     }
 
-    var env_block = ArrayList<u16>.new();
+    var env_block = ArrayList<u16>::new();
     try build_env_block(env_keys, env_vals, env_set, env_clear, &mut env_block);
 
-    var close_after = ArrayList<usize>.new();
+    var close_after = ArrayList<usize>::new();
     let h_in = try resolve_child_std(
         stdin_mode,
         stdin_handle,
@@ -3146,7 +3146,7 @@ pub(pkg) fn spawn_process(
         }
     }
 
-    var attr_buf = ArrayList<u64>.new();
+    var attr_buf = ArrayList<u64>::new();
     var has_attr = false;
     var flags: u32 = CREATE_UNICODE_ENVIRONMENT;
     var inherit_flag: c_int = 0;
@@ -3369,7 +3369,7 @@ const ERROR_IO_INCOMPLETE: u32 = 996;
 const ERROR_IO_PENDING: u32 = 997;
 
 /// Both ends of a freshly created pipe.
-pub(pkg) struct PipePair impl Copy {
+pub(pkg) struct PipePair: Copy {
     /// Pipe end kept by the parent process.
     pub parent: usize;
     /// Pipe end handed to the child process.
@@ -3414,7 +3414,7 @@ pub(pkg) fn create_pipe_pair(
     seq: u64,
     rand_bits: u64
 ): PipePair fails i32 {
-    var name = ArrayList<u16>.new();
+    var name = ArrayList<u16>::new();
     if (!put_wide("\\\\.\\pipe\\crux-".bytes(), &mut name)) {
         return err(NO_MEMORY);
     }
@@ -3889,7 +3889,7 @@ const WATCH_NOTIFY_FILTER: u32 = 91; // FILE_NAME|DIR_NAME|SIZE|LAST_WRITE|CREAT
 /// @fails Returns the Windows error code on failure or NO_MEMORY if temporary storage cannot be
 /// reserved.
 pub(pkg) fn watch_dir_open(path: Slice<u8>): usize fails i32 {
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     if (!wide_path_nul(path, &mut wide)) {
         return err(NO_MEMORY);
     }
@@ -4008,16 +4008,16 @@ pub(pkg) fn decode_win32_watch_bytes(
             break;
         }
         let ulen = name_bytes / 2;
-        var u16s = ArrayList<u16>.new();
+        var u16s = ArrayList<u16>::new();
         for (i in 0..ulen) {
             let p = off + 12 + i * 2;
             let u = (bytes[p] as u16) | ((bytes[p + 1] as u16) << 8);
             u16s.push(u);
         }
-        var wtf8 = ArrayList<u8>.new();
+        var wtf8 = ArrayList<u8>::new();
         put_wtf8(u16s.as_slice(), &mut wtf8);
         out_actions.push(action);
-        out_names.push(OsString.from_bytes(move wtf8));
+        out_names.push(OsString::from_bytes(move wtf8));
         if (next == 0) {
             break;
         }

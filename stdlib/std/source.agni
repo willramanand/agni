@@ -8,7 +8,7 @@ import std::ops as ops;
 import std::string::StringView;
 
 /// Static rodata record emitted in the caller's CGU for a `Caller` call site.
-pub c struct LocationRecord impl Copy {
+pub c struct LocationRecord: Copy {
     /// Pointer to the UTF-8 bytes of the source file path.
     pub file_ptr: const u8*;
     /// Length of the source file path in bytes.
@@ -26,32 +26,32 @@ pub c struct LocationRecord impl Copy {
 /// Source code location of a call site, automatically synthesized by the compiler when declared as
 /// a trailing function/method parameter of type `std::source::Caller`.
 @runtime::lang_item("Caller")
-pub struct Caller impl ops::Eq, Copy {
+pub struct Caller: ops::Eq, Copy {
     record: const LocationRecord*;
 }
 
 /// Returns the caller's remapped source file path.
-pub fn Caller.file(self: &Self): StringView {
+pub fn Caller.file(): StringView {
     /// SAFETY(raw-rw): Static compiler `SourceLoc` record holds valid UTF-8 `file_ptr[0..file_len]`.
     unsafe {
         let rec = self.record.read();
-        let bytes = Slice.from_raw_parts(self, rec.file_ptr, rec.file_len);
-        return StringView.from_utf8_unchecked(bytes);
+        let bytes = Slice::from_raw_parts(self, rec.file_ptr, rec.file_len);
+        return StringView::from_utf8_unchecked(bytes);
     }
 }
 
 /// Returns the caller's enclosing function name.
-pub fn Caller.function(self: &Self): StringView {
+pub fn Caller.function(): StringView {
     /// SAFETY(raw-rw): Static compiler `SourceLoc` record holds valid UTF-8 `fn_ptr[0..fn_len]`.
     unsafe {
         let rec = self.record.read();
-        let bytes = Slice.from_raw_parts(self, rec.fn_ptr, rec.fn_len);
-        return StringView.from_utf8_unchecked(bytes);
+        let bytes = Slice::from_raw_parts(self, rec.fn_ptr, rec.fn_len);
+        return StringView::from_utf8_unchecked(bytes);
     }
 }
 
 /// Returns the 1-based source line number of the call site.
-pub fn Caller.line(self: &Self): u32 {
+pub fn Caller.line(): u32 {
     /// SAFETY(raw-rw): Reads `line` field from static compiler `SourceLoc` pointer `self.record`.
     unsafe {
         return self.record.read().line;
@@ -59,7 +59,7 @@ pub fn Caller.line(self: &Self): u32 {
 }
 
 /// Returns the 1-based source column number of the call site.
-pub fn Caller.column(self: &Self): u32 {
+pub fn Caller.column(): u32 {
     /// SAFETY(raw-rw): Reads `column` field from static compiler `SourceLoc` pointer `self.record`.
     unsafe {
         return self.record.read().column;
@@ -67,22 +67,22 @@ pub fn Caller.column(self: &Self): u32 {
 }
 
 /// Returns the caller's NUL-terminated file path as a `CStr` (for zero-copy C/Tracy interop).
-pub fn Caller.file_c(self: &Self): CStr {
+pub fn Caller.file_c(): CStr {
     /// SAFETY(raw-rw): Static compiler `SourceLoc` file string includes trailing NUL at `file_ptr[file_len]`.
     unsafe {
         let rec = self.record.read();
-        let bytes = Slice.from_raw_parts(self, rec.file_ptr, rec.file_len + 1);
-        return CStr.from_bytes_with_nul_unchecked(bytes);
+        let bytes = Slice::from_raw_parts(self, rec.file_ptr, rec.file_len + 1);
+        return CStr::from_bytes_with_nul_unchecked(bytes);
     }
 }
 
 /// Returns a unique address identifying this distinct call site within the running binary.
-pub fn Caller.id(self: &Self): usize {
+pub fn Caller.id(): usize {
     return self.record.addr();
 }
 
 /// Identity equality between two `Caller` values (comparing their static call-site records).
-pub fn Caller.eq(self: &Self, other: &Caller): bool {
+pub fn Caller.eq(other: &Caller): bool {
     return self.record.addr() == other.record.addr();
 }
 

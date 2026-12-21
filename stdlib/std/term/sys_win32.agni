@@ -33,7 +33,7 @@ struct CsbiBuf {
 }
 
 /// Saved Win32 console handle and original mode for `RawModeGuard`.
-pub(pkg) struct RawState impl Copy {
+pub(pkg) struct RawState: Copy {
     /// Win32 console handle.
     pub handle: usize;
     /// Original Win32 console mode captured before entering raw mode.
@@ -142,7 +142,7 @@ pub(pkg) fn enable_vt_stream(which: u32): bool fails IoError {
         }
     }
     if (got == 0) {
-        return err(IoError.from_os(win32_code(err_code)));
+        return err(IoError::from_os(win32_code(err_code)));
     }
     let flag = if (which == 0) {
         ENABLE_VIRTUAL_TERMINAL_INPUT
@@ -162,7 +162,7 @@ pub(pkg) fn enable_vt_stream(which: u32): bool fails IoError {
         }
     }
     if (set_ok == 0) {
-        return err(IoError.from_os(win32_code(err_code)));
+        return err(IoError::from_os(win32_code(err_code)));
     }
     return ok(true);
 }
@@ -171,7 +171,7 @@ pub(pkg) fn enable_vt_stream(which: u32): bool fails IoError {
 /// @fails IoError when `handle` is not a console or console mode calls fail.
 pub(pkg) fn enter_raw_handle(handle: usize): RawState fails IoError {
     if (!is_terminal_handle(handle)) {
-        return err(IoError { kind: IoErrorKind.invalid_input, code: 0 });
+        return err(IoError { kind: IoErrorKind::invalid_input, code: 0 });
     }
     var orig: u32 = 0;
     var got: c_int = 0;
@@ -184,7 +184,7 @@ pub(pkg) fn enter_raw_handle(handle: usize): RawState fails IoError {
         }
     }
     if (got == 0) {
-        return err(IoError.from_os(win32_code(err_code)));
+        return err(IoError::from_os(win32_code(err_code)));
     }
     let clear_mask = ENABLE_PROCESSED_INPUT | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT;
     let raw_mode = (orig & (~clear_mask)) | ENABLE_VIRTUAL_TERMINAL_INPUT;
@@ -197,7 +197,7 @@ pub(pkg) fn enter_raw_handle(handle: usize): RawState fails IoError {
         }
     }
     if (set_ok == 0) {
-        return err(IoError.from_os(win32_code(err_code)));
+        return err(IoError::from_os(win32_code(err_code)));
     }
     return ok(RawState { handle: handle, orig_mode: orig });
 }
@@ -215,7 +215,7 @@ pub(pkg) fn restore_raw(state: &RawState) fails IoError {
         }
     }
     if (set_ok == 0) {
-        return err(IoError.from_os(win32_code(err_code)));
+        return err(IoError::from_os(win32_code(err_code)));
     }
     return ok();
 }

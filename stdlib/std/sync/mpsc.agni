@@ -44,7 +44,7 @@ fn dangling<T: Owned>(): T* {
     }
 }
 
-fn Ring.with_room(room: usize): Ring<T> {
+fn Ring::with_room(room: usize): Ring<T> {
     let size = memory_core::size_of<T>();
     assert(room != 0, "channel capacity must be at least 1");
     // A zero-sized `T` needs no slots: a dangling aligned pointer (as `ArrayList`).
@@ -73,7 +73,7 @@ fn Ring.with_room(room: usize): Ring<T> {
 }
 
 /// Appends `value`; the caller checked `count < room`.
-fn Ring.push(self: &mut Self, value: T) {
+mut fn Ring.push(value: T) {
     var at = self.head + self.count;
     if (at >= self.room) {
         at -= self.room;
@@ -86,7 +86,7 @@ fn Ring.push(self: &mut Self, value: T) {
 }
 
 /// Takes the oldest value; the caller checked `count > 0`.
-fn Ring.pop(self: &mut Self): T {
+mut fn Ring.pop(): T {
     let at = self.head;
     self.head += 1;
     if (self.head == self.room) {
@@ -102,7 +102,7 @@ fn Ring.pop(self: &mut Self): T {
 /// After a pop: wake a sender asleep on a full ring only once the ring is down to half. Waking on
 /// every pop turns a full ring into one futex wake + wait per value (the sender refills the one
 /// slot and sleeps again); waiting for half lets it refill in a batch.
-fn Ring.wake_sender(self: &Self): bool {
+fn Ring.wake_sender(): bool {
     return self.full_waits != 0 && self.count <= self.room / 2;
 }
 
@@ -151,7 +151,7 @@ pub struct Channel<T: Owned> {
 }
 
 /// `send` found the receiver gone; the value comes back.
-pub struct SendError<T: Owned> impl fmt::Describe {
+pub struct SendError<T: Owned>: fmt::Describe {
     /// The value that was not sent.
     pub value: T;
 }
@@ -159,12 +159,12 @@ pub struct SendError<T: Owned> impl fmt::Describe {
 SendError<T: Copy> impl Copy;
 
 /// Human-readable description of a disconnected channel send error (`fmt::Describe`).
-pub fn SendError.description(self: &Self): StringView {
+pub fn SendError.description(): StringView {
     return "channel receiver disconnected";
 }
 
 /// `try_send` could not queue the value now; it comes back.
-pub struct TrySendError<T: Owned> impl fmt::Describe {
+pub struct TrySendError<T: Owned>: fmt::Describe {
     /// The value that was not sent.
     pub value: T;
     /// True when the receiver is gone, false when the channel was full.
@@ -174,12 +174,12 @@ pub struct TrySendError<T: Owned> impl fmt::Describe {
 TrySendError<T: Copy> impl Copy;
 
 /// Human-readable description of a non-blocking send error (`fmt::Describe`).
-pub fn TrySendError.description(self: &Self): StringView {
+pub fn TrySendError.description(): StringView {
     return if (self.disconnected) { "channel receiver disconnected" } else { "channel is full" };
 }
 
 /// Why `try_recv` returned nothing.
-pub enum TryRecvError impl fmt::Describe, Copy {
+pub enum TryRecvError: fmt::Describe, Copy {
     /// Nothing queued right now; a sender still lives.
     empty,
     /// Nothing queued and every sender is gone.
@@ -187,7 +187,7 @@ pub enum TryRecvError impl fmt::Describe, Copy {
 }
 
 /// Human-readable description of a non-blocking receive error (`fmt::Describe`).
-pub fn TryRecvError.description(self: &Self): StringView {
+pub fn TryRecvError.description(): StringView {
     return match *self {
         .empty => "channel is empty",
         .disconnected => "channel senders disconnected",
@@ -198,11 +198,11 @@ pub fn TryRecvError.description(self: &Self): StringView {
 /// `send` blocks while it is full, `recv` while it is empty. Several producers (clone the
 /// sender), one consumer; each sender's values arrive in the order it sent them.
 pub fn channel<T: Owned>(capacity: usize): Channel<T> {
-    let state = AtomicShared.new(
+    let state = AtomicShared::new(
         ChannelState<T> {
-            ring: Mutex.new(Ring<T>.with_room(capacity)),
-            filled: Condvar.new(),
-            emptied: Condvar.new()
+            ring: Mutex::new(Ring<T>::with_room(capacity)),
+            filled: Condvar::new(),
+            emptied: Condvar::new()
         }
     );
     let receiver = Receiver<T> { state: state.clone() };
@@ -212,7 +212,7 @@ pub fn channel<T: Owned>(capacity: usize): Channel<T> {
 /// Queues `value`, blocking while the channel is full; fails with the value when the receiver
 /// is gone (then or while waiting).
 /// @fails Returns the undelivered value when the receiving end is closed.
-pub fn Sender.send(self: &Self, value: T) fails SendError<T> {
+pub fn Sender.send(value: T) fails SendError<T> {
     let shared = self.state.get();
     var guard = shared.ring.lock();
     // A loop, not `wait_while`: a closure parameter cannot name `T` yet (hardening-debt row).
@@ -234,7 +234,7 @@ pub fn Sender.send(self: &Self, value: T) fails SendError<T> {
 /// Queues `value` if there is room now (never blocks); fails with the value when the channel
 /// is full or the receiver is gone.
 /// @fails Returns the value if the receiver is closed or the queue has no space.
-pub fn Sender.try_send(self: &Self, value: T) fails TrySendError<T> {
+pub fn Sender.try_send(value: T) fails TrySendError<T> {
     let shared = self.state.get();
     var guard = shared.ring.lock();
     if (!guard.get().receiving) {
@@ -251,7 +251,7 @@ pub fn Sender.try_send(self: &Self, value: T) fails TrySendError<T> {
 }
 
 /// Another sender on the same channel.
-pub fn Sender.clone(self: &Self): Self {
+pub fn Sender.clone(): Self {
     var guard = self.state.get().ring.lock();
     guard.get_mut().senders += 1;
     return Sender<T> { state: self.state.clone() };
@@ -269,7 +269,7 @@ drop fn Sender(self: &mut Self) {
 
 /// The oldest queued value, blocking while the channel is empty; `null` once it is empty and
 /// every sender is gone.
-pub fn Receiver.recv(self: &Self): T? {
+pub fn Receiver.recv(): T? {
     let shared = self.state.get();
     var guard = shared.ring.lock();
     while (guard.get().count == 0 && guard.get().senders != 0) {
@@ -290,7 +290,7 @@ pub fn Receiver.recv(self: &Self): T? {
 /// The oldest queued value if there is one now (never blocks).
 /// @fails empty No value is ready, but a sender remains connected.
 /// @fails disconnected The channel is drained and no sender remains.
-pub fn Receiver.try_recv(self: &Self): T fails TryRecvError {
+pub fn Receiver.try_recv(): T fails TryRecvError {
     let shared = self.state.get();
     var guard = shared.ring.lock();
     if (guard.get().count == 0) {

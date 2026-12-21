@@ -70,18 +70,18 @@ pub fn from_context(ctx: &context::Context): task::Scope {
     let dl = ctx.deadline();
     if let r = ctx.reason() {
         if (r == .cancelled) {
-            return task::Scope.cancelled(dl);
+            return task::Scope::cancelled(dl);
         }
         if let at = dl {
-            return task::Scope.from_deadline(at);
+            return task::Scope::from_deadline(at);
         }
-        return task::Scope.none();
+        return task::Scope::none();
     }
     if (!ctx.is_cancellable()) {
         if let at = dl {
-            return task::Scope.from_deadline(at);
+            return task::Scope::from_deadline(at);
         }
-        return task::Scope.none();
+        return task::Scope::none();
     }
     let raw = memory_core::alloc(
         memory_core::size_of<context::DoneHook>(),
@@ -89,7 +89,7 @@ pub fn from_context(ctx: &context::Context): task::Scope {
     );
     if let buf = raw {
         let addr = buf.expose_provenance();
-        let (sc, trigger) = task::Scope.from_bridged(drop_bridged_done_hook, addr, dl);
+        let (sc, trigger) = task::Scope::from_bridged(drop_bridged_done_hook, addr, dl);
         let weak_trigger = trigger.downgrade();
         let hook = ctx.on_done(
             fn [move weak_trigger](_r: context::Reason) {
@@ -105,14 +105,14 @@ pub fn from_context(ctx: &context::Context): task::Scope {
         return sc;
     }
     assert(false, "task::scope::from_context: hook allocation failed");
-    return task::Scope.none();
+    return task::Scope::none();
 }
 
 /// Runs `op` to completion via `task::block_on_ctx` under a `Scope` bridged from `std::context::Context`.
 pub fn block_on_context<ref O: task::Operation>(
     ctx: &context::Context,
     var op: O
-): O.Output {
+): O::Output {
     let sc = from_context(ctx);
     return task::block_on_ctx(&sc, move op);
 }

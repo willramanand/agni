@@ -67,7 +67,7 @@ fn release<T>(block: Block<T>*) {
 }
 
 /// Moves `value` into a new block with strong 1.
-pub fn Shared.new(value: T): Self {
+pub fn Shared::new(value: T): Self {
     let found = memory::alloc(
         memory::size_of<Block<T>>(),
         memory::align_of<Block<T>>()
@@ -79,7 +79,7 @@ pub fn Shared.new(value: T): Self {
             found ?? memory::without_provenance<u8>(0)
         );
         block.write(
-            Block<T> { strong: Cell.new(1), weak: Cell.new(1), value: move value }
+            Block<T> { strong: Cell::new(1), weak: Cell::new(1), value: move value }
         );
         return Shared<T> { block: block };
     }
@@ -87,43 +87,43 @@ pub fn Shared.new(value: T): Self {
 
 /// The block, as a one-element view anchored on `self` (a plain `&*p` cannot leave the function).
 /// Sound while `self` lives: a strong reference keeps the block and the value.
-fn Shared.inner(self: &Self): &Block<T> {
+fn Shared.inner(): &Block<T> {
     /// SAFETY(raw-rw): `strong >= 1` keeps `Block<T>` and `value` live for the returned `&Block<T>` loan.
     unsafe {
-        let view = Slice.from_raw_parts(self, self.block.cast_const(), 1);
+        let view = Slice::from_raw_parts(self, self.block.cast_const(), 1);
         return &view[0];
     }
 }
 
 /// A shared borrow of the value (no count change).
-pub fn Shared.get(self: &Self): &T {
+pub fn Shared.get(): &T {
     return &self.inner().value;
 }
 
 /// Another strong reference to the same value (strong + 1).
-pub fn Shared.clone(self: &Self): Self {
+pub fn Shared.clone(): Self {
     increment(&self.inner().strong);
     return Shared<T> { block: self.block };
 }
 
 /// A weak reference to the same block (weak + 1).
-pub fn Shared.downgrade(self: &Self): Weak<T> {
+pub fn Shared.downgrade(): Weak<T> {
     increment(&self.inner().weak);
     return Weak<T> { block: self.block };
 }
 
 /// The number of strong references (this one included).
-pub fn Shared.strong_count(self: &Self): usize {
+pub fn Shared.strong_count(): usize {
     return self.inner().strong.get();
 }
 
 /// The number of `Weak` references.
-pub fn Shared.weak_count(self: &Self): usize {
+pub fn Shared.weak_count(): usize {
     return self.inner().weak.get() - 1;
 }
 
 /// True when both refer to the same block.
-pub fn Shared.ptr_eq(self: &Self, other: &Shared<T>): bool {
+pub fn Shared.ptr_eq(other: &Shared<T>): bool {
     return self.block == other.block;
 }
 
@@ -150,16 +150,16 @@ drop fn Shared(self: &mut Self) {
 
 /// The block (anchored view, as `Shared.inner`). Sound while `self` lives: a weak reference
 /// keeps the block; its `value` may be gone, so only the counts are read through it.
-fn Weak.inner(self: &Self): &Block<T> {
+fn Weak.inner(): &Block<T> {
     /// SAFETY(raw-rw): `weak >= 1` keeps `Block<T>` header live while only counts are inspected.
     unsafe {
-        let view = Slice.from_raw_parts(self, self.block.cast_const(), 1);
+        let view = Slice::from_raw_parts(self, self.block.cast_const(), 1);
         return &view[0];
     }
 }
 
 /// A new strong reference while the value lives (strong + 1), else `null`.
-pub fn Weak.upgrade(self: &Self): Shared<T>? {
+pub fn Weak.upgrade(): Shared<T>? {
     let strong = &self.inner().strong;
     if (strong.get() == 0) {
         return null;
@@ -169,13 +169,13 @@ pub fn Weak.upgrade(self: &Self): Shared<T>? {
 }
 
 /// Another weak reference to the same block (weak + 1).
-pub fn Weak.clone(self: &Self): Self {
+pub fn Weak.clone(): Self {
     increment(&self.inner().weak);
     return Weak<T> { block: self.block };
 }
 
 /// The number of strong references left (0 once the value is gone).
-pub fn Weak.strong_count(self: &Self): usize {
+pub fn Weak.strong_count(): usize {
     return self.inner().strong.get();
 }
 

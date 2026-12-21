@@ -22,7 +22,7 @@ const UNBOUNDED: usize = 18446744073709551615;
 const MIN_CAPACITY: usize = 4;
 
 /// A double-ended queue backed by a contiguous growable ring buffer.
-pub struct Deque<T> impl ops::Index, ops::IndexMut {
+pub struct Deque<T>: ops::Index, ops::IndexMut {
     ptr: T*;
     head: usize;
     count: usize;
@@ -39,7 +39,7 @@ Deque<T: Transfer> impl unsafe Transfer;
 /// SAFETY(owner): `Deque<T>` holds no code pointers when `T: ReloadSafe`.
 Deque<T: ReloadSafe> impl unsafe ReloadSafe;
 
-type Deque.Output = T;
+type Deque::Output = T;
 
 fn dangling<T>(): T* {
     /// SAFETY(pun): synthesizes an aligned non-null sentinel `T*` with no provenance when `room == 0`.
@@ -51,18 +51,18 @@ fn dangling<T>(): T* {
 fn block_layout<T>(count: usize): Layout fails AllocError {
     let element = memory_core::size_of<T>();
     if (element != 0 && count > UNBOUNDED / element) {
-        return err(AllocError.invalid_layout);
+        return err(AllocError::invalid_layout);
     }
-    return Layout.from_size_align(count * element, memory_core::align_of<T>());
+    return Layout::from_size_align(count * element, memory_core::align_of<T>());
 }
 
 /// An empty queue on the global heap; allocates nothing until pushed to.
-pub fn Deque.new(): Self {
-    return Deque<T>.using(AllocRef.heap());
+pub fn Deque::new(): Self {
+    return Deque<T>::using(AllocRef::heap());
 }
 
 /// An empty queue backed by `allocator` (moved in); allocates nothing yet.
-pub fn Deque.using(allocator: AllocRef): Self {
+pub fn Deque::using(allocator: AllocRef): Self {
     var room: usize = 0;
     if (memory_core::size_of<T>() == 0) {
         room = UNBOUNDED;
@@ -79,15 +79,15 @@ pub fn Deque.using(allocator: AllocRef): Self {
 /// An empty queue backed by `allocator` with room for at least `cap` elements pre-allocated.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Deque.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
-    var dq = Deque<T>.using(move allocator);
+pub fn Deque::try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
+    var dq = Deque<T>::using(move allocator);
     try dq.try_reserve(cap);
     return ok(dq);
 }
 
 /// `try_with_capacity_in`; stops the program when the allocator fails.
-pub fn Deque.with_capacity_in(cap: usize, allocator: AllocRef): Self {
-    var dq = Deque<T>.using(move allocator);
+pub fn Deque::with_capacity_in(cap: usize, allocator: AllocRef): Self {
+    var dq = Deque<T>::using(move allocator);
     dq.reserve(cap);
     return dq;
 }
@@ -95,37 +95,37 @@ pub fn Deque.with_capacity_in(cap: usize, allocator: AllocRef): Self {
 /// An empty queue on the global heap with room for at least `cap` elements pre-allocated.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Deque.try_with_capacity(cap: usize): Self fails AllocError {
-    return Deque<T>.try_with_capacity_in(cap, AllocRef.heap());
+pub fn Deque::try_with_capacity(cap: usize): Self fails AllocError {
+    return Deque<T>::try_with_capacity_in(cap, AllocRef::heap());
 }
 
 /// `try_with_capacity`; stops the program when the allocator fails.
-pub fn Deque.with_capacity(cap: usize): Self {
-    return Deque<T>.with_capacity_in(cap, AllocRef.heap());
+pub fn Deque::with_capacity(cap: usize): Self {
+    return Deque<T>::with_capacity_in(cap, AllocRef::heap());
 }
 
 /// The number of elements.
-pub fn Deque.len(self: &Self): usize {
+pub fn Deque.len(): usize {
     return self.count;
 }
 
 /// The number of elements the current buffer holds without growing.
-pub fn Deque.capacity(self: &Self): usize {
+pub fn Deque.capacity(): usize {
     return self.room;
 }
 
 /// True when the queue holds no element.
-pub fn Deque.is_empty(self: &Self): bool {
+pub fn Deque.is_empty(): bool {
     return self.count == 0;
 }
 
 /// The allocator the queue uses.
-pub fn Deque.allocator(self: &Self): &AllocRef {
+pub fn Deque.allocator(): &AllocRef {
     return &self.alloc;
 }
 
 /// Maps logical index `i < count` to its physical slot via a single wrap compare (no division).
-fn Deque.phys(self: &Self, i: usize): usize {
+fn Deque.phys(i: usize): usize {
     let dist = self.room - self.head;
     if (i < dist) {
         return self.head + i;
@@ -134,7 +134,7 @@ fn Deque.phys(self: &Self, i: usize): usize {
 }
 
 /// True when the elements wrap past the physical end of the buffer.
-fn Deque.is_wrapped(self: &Self): bool {
+fn Deque.is_wrapped(): bool {
     return self.head > self.room - self.count;
 }
 
@@ -142,12 +142,12 @@ fn Deque.is_wrapped(self: &Self): bool {
 /// the queue keeps its buffer and elements unchanged.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Deque.try_reserve(self: &mut Self, additional: usize) fails AllocError {
+pub mut fn Deque.try_reserve(additional: usize) fails AllocError {
     if (self.room - self.count >= additional) {
         return ok();
     }
     if (additional > UNBOUNDED - self.count) {
-        return err(AllocError.invalid_layout);
+        return err(AllocError::invalid_layout);
     }
     var wanted = self.count + additional;
     if (self.room <= UNBOUNDED / 2 && wanted < self.room * 2) {
@@ -209,7 +209,7 @@ pub fn Deque.try_reserve(self: &mut Self, additional: usize) fails AllocError {
 }
 
 /// `try_reserve`; stops the program when the allocator fails.
-pub fn Deque.reserve(self: &mut Self, additional: usize) {
+pub mut fn Deque.reserve(additional: usize) {
     let grown = match self.try_reserve(additional) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -220,7 +220,7 @@ pub fn Deque.reserve(self: &mut Self, additional: usize) {
 /// Appends `value` to the back; on failure the queue is unchanged and `value` is dropped.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Deque.try_push_back(self: &mut Self, value: T) fails AllocError {
+pub mut fn Deque.try_push_back(value: T) fails AllocError {
     if (self.count == self.room) {
         try self.try_reserve(1);
     }
@@ -234,7 +234,7 @@ pub fn Deque.try_push_back(self: &mut Self, value: T) fails AllocError {
 }
 
 /// Appends `value` to the back; stops the program when the allocator fails.
-pub fn Deque.push_back(self: &mut Self, value: T) {
+pub mut fn Deque.push_back(value: T) {
     if (self.count == self.room) {
         self.reserve(1);
     }
@@ -249,7 +249,7 @@ pub fn Deque.push_back(self: &mut Self, value: T) {
 /// Prepends `value` to the front; on failure the queue is unchanged and `value` is dropped.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Deque.try_push_front(self: &mut Self, value: T) fails AllocError {
+pub mut fn Deque.try_push_front(value: T) fails AllocError {
     if (self.count == self.room) {
         try self.try_reserve(1);
     }
@@ -269,7 +269,7 @@ pub fn Deque.try_push_front(self: &mut Self, value: T) fails AllocError {
 }
 
 /// Prepends `value` to the front; stops the program when the allocator fails.
-pub fn Deque.push_front(self: &mut Self, value: T) {
+pub mut fn Deque.push_front(value: T) {
     if (self.count == self.room) {
         self.reserve(1);
     }
@@ -288,7 +288,7 @@ pub fn Deque.push_front(self: &mut Self, value: T) {
 }
 
 /// Removes and returns the front element, or `null` when empty.
-pub fn Deque.pop_front(self: &mut Self): T? {
+pub mut fn Deque.pop_front(): T? {
     if (self.count == 0) {
         return null;
     }
@@ -307,7 +307,7 @@ pub fn Deque.pop_front(self: &mut Self): T? {
 }
 
 /// Removes and returns the back element, or `null` when empty.
-pub fn Deque.pop_back(self: &mut Self): T? {
+pub mut fn Deque.pop_back(): T? {
     if (self.count == 0) {
         return null;
     }
@@ -320,17 +320,17 @@ pub fn Deque.pop_back(self: &mut Self): T? {
 }
 
 /// A shared borrow of the front element, or `null` when empty.
-pub fn Deque.front(self: &Self): &T? {
+pub fn Deque.front(): &T? {
     return self.get(0);
 }
 
 /// A writable borrow of the front element, or `null` when empty.
-pub fn Deque.front_mut(self: &mut Self): &mut T? {
+pub mut fn Deque.front_mut(): &mut T? {
     return self.get_mut(0);
 }
 
 /// A shared borrow of the back element, or `null` when empty.
-pub fn Deque.back(self: &Self): &T? {
+pub fn Deque.back(): &T? {
     if (self.count == 0) {
         return null;
     }
@@ -338,7 +338,7 @@ pub fn Deque.back(self: &Self): &T? {
 }
 
 /// A writable borrow of the back element, or `null` when empty.
-pub fn Deque.back_mut(self: &mut Self): &mut T? {
+pub mut fn Deque.back_mut(): &mut T? {
     if (self.count == 0) {
         return null;
     }
@@ -346,7 +346,7 @@ pub fn Deque.back_mut(self: &mut Self): &mut T? {
 }
 
 /// A shared borrow of logical index `i`, or `null` when `i >= len()`.
-pub fn Deque.get(self: &Self, i: usize): &T? {
+pub fn Deque.get(i: usize): &T? {
     if (i >= self.count) {
         return null;
     }
@@ -357,7 +357,7 @@ pub fn Deque.get(self: &Self, i: usize): &T? {
 }
 
 /// A writable borrow of logical index `i`, or `null` when `i >= len()`.
-pub fn Deque.get_mut(self: &mut Self, i: usize): &mut T? {
+pub mut fn Deque.get_mut(i: usize): &mut T? {
     if (i >= self.count) {
         return null;
     }
@@ -368,7 +368,7 @@ pub fn Deque.get_mut(self: &mut Self, i: usize): &mut T? {
 }
 
 /// `dq[i]`: panics unless `i < len()`.
-pub fn Deque.index(self: &Self, i: usize): &T {
+pub fn Deque.index(i: usize): &T {
     assert(i < self.count, "Deque: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `phys(i)` holds an initialized `T` borrowed from `self`.
     unsafe {
@@ -377,7 +377,7 @@ pub fn Deque.index(self: &Self, i: usize): &T {
 }
 
 /// `dq[i] = v`, `&mut dq[i]`: panics unless `i < len()`.
-pub fn Deque.index_mut(self: &mut Self, i: usize): &mut T {
+pub mut fn Deque.index_mut(i: usize): &mut T {
     assert(i < self.count, "Deque: index out of bounds");
     /// SAFETY(raw-rw): `i < self.count` asserted above so `phys(i)` holds an initialized `T` exclusively borrowed from `self`.
     unsafe {
@@ -386,7 +386,7 @@ pub fn Deque.index_mut(self: &mut Self, i: usize): &mut T {
 }
 
 /// Exchanges elements at logical indices `i` and `j`; panics unless both `< len()`.
-pub fn Deque.swap(self: &mut Self, i: usize, j: usize) {
+pub mut fn Deque.swap(i: usize, j: usize) {
     assert(i < self.count && j < self.count, "Deque::swap: index out of bounds");
     if (i == j || memory_core::size_of<T>() == 0) {
         return;
@@ -404,7 +404,7 @@ pub fn Deque.swap(self: &mut Self, i: usize, j: usize) {
 }
 
 /// Keeps the first `n` elements and drops the rest, front to back; capacity is kept.
-pub fn Deque.truncate(self: &mut Self, n: usize) {
+pub mut fn Deque.truncate(n: usize) {
     if (n >= self.count) {
         return;
     }
@@ -421,12 +421,12 @@ pub fn Deque.truncate(self: &mut Self, n: usize) {
 }
 
 /// Drops every element front to back; capacity is kept.
-pub fn Deque.clear(self: &mut Self) {
+pub mut fn Deque.clear() {
     self.truncate(0);
 }
 
 /// Keeps only the elements where `keep(&elem)` is true, preserving order. Never allocates.
-pub fn Deque.retain<F: FnMut(&T): bool>(self: &mut Self, var keep: F) {
+pub mut fn Deque.retain<F: FnMut(&T): bool>(var keep: F) {
     let orig = self.count;
     let zst = memory_core::size_of<T>() == 0;
     var read: usize = 0;
@@ -463,7 +463,7 @@ pub fn Deque.retain<F: FnMut(&T): bool>(self: &mut Self, var keep: F) {
 }
 
 /// True when any element equals `value`.
-pub fn Deque<T: ops::Eq>.contains(self: &Self, value: &T): bool {
+pub fn Deque<T: ops::Eq>.contains(value: &T): bool {
     var i: usize = 0;
     while (i < self.count) {
         if (&self[i] == value) {
@@ -477,7 +477,7 @@ pub fn Deque<T: ops::Eq>.contains(self: &Self, value: &T): bool {
 Deque<T: ops::Eq> impl ops::Eq;
 
 /// `a == b` element-by-element in logical order.
-pub fn Deque<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
+pub fn Deque<T: ops::Eq>.eq(other: &Self): bool {
     if (self.count != other.count) {
         return false;
     }
@@ -492,7 +492,7 @@ pub fn Deque<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
 }
 
 /// The two contiguous slices representing a queue's ring buffer (`Deque.as_slices`).
-pub ref struct DequeSlices<T> impl Copy {
+pub ref struct DequeSlices<T>: Copy {
     /// Front slice (`0..first.len()`).
     pub first: Slice<T>;
     /// Wrapped tail slice (empty when not wrapped).
@@ -500,17 +500,17 @@ pub ref struct DequeSlices<T> impl Copy {
 }
 
 /// Returns two read-only slices covering all elements in order (`DequeSlices`).
-pub fn Deque.as_slices(self: &Self): DequeSlices<T> {
+pub fn Deque.as_slices(): DequeSlices<T> {
     if (self.count == 0 || memory_core::size_of<T>() == 0 || !self.is_wrapped()) {
         /// SAFETY(raw-rw): `!self.is_wrapped()` so `self.ptr[self.head .. self.head + self.count)` is contiguous initialized `T`.
         unsafe {
             return DequeSlices<T> {
-                first: Slice.from_raw_parts(
+                first: Slice::from_raw_parts(
                     self,
                     self.ptr.add(self.head).cast_const(),
                     self.count
                 ),
-                second: Slice.from_raw_parts(self, self.ptr.cast_const(), 0),
+                second: Slice::from_raw_parts(self, self.ptr.cast_const(), 0),
             };
         }
     }
@@ -519,12 +519,12 @@ pub fn Deque.as_slices(self: &Self): DequeSlices<T> {
     /// SAFETY(parts): wrapped ring splits into disjoint ranges `[self.head..self.room)` and `[0..second_len)` borrowed from `self`.
     unsafe {
         return DequeSlices<T> {
-            first: Slice.from_raw_parts(
+            first: Slice::from_raw_parts(
                 self,
                 self.ptr.add(self.head).cast_const(),
                 first_len
             ),
-            second: Slice.from_raw_parts(self, self.ptr.cast_const(), second_len),
+            second: Slice::from_raw_parts(self, self.ptr.cast_const(), second_len),
         };
     }
 }
@@ -538,7 +538,7 @@ pub ref struct DequeSlicesMut<T> {
 }
 
 /// Returns two disjoint writable slices covering all elements in order (`DequeSlicesMut`).
-pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> {
+pub mut fn Deque.as_mut_slices(): DequeSlicesMut<T> {
     let n = self.count;
     let p = self.ptr;
     let h = self.head;
@@ -546,7 +546,7 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> {
     if (n == 0 || memory_core::size_of<T>() == 0 || !self.is_wrapped()) {
         /// SAFETY(raw-rw): `!is_wrapped` so `p[h .. h + n)` is contiguous initialized `T` exclusively borrowed from `self`.
         unsafe {
-            let whole = SliceMut.from_raw_parts_mut(self, p.add(h), n);
+            let whole = SliceMut::from_raw_parts_mut(self, p.add(h), n);
             let cut = (move whole).split_at_mut(n);
             return DequeSlicesMut<T> { first: move cut.left, second: move cut.right };
         }
@@ -554,7 +554,7 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> {
     let second_len = n - (r - h);
     /// SAFETY(parts): `second_len < h` when wrapped, so `split_at_mut` yields disjoint `[h..r)` and `[0..second_len)` slices.
     unsafe {
-        let whole = SliceMut.from_raw_parts_mut(self, p, r);
+        let whole = SliceMut::from_raw_parts_mut(self, p, r);
         let c1 = (move whole).split_at_mut(h);
         let c2 = (move c1.left).split_at_mut(second_len);
         return DequeSlicesMut<T> { first: move c1.right, second: move c2.left };
@@ -563,12 +563,12 @@ pub fn Deque.as_mut_slices(self: &mut Self): DequeSlicesMut<T> {
 
 /// Rearranges the internal buffer in place (zero allocations) if wrapped so all elements are
 /// contiguous, returning a single writable slice over them.
-pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> {
+pub mut fn Deque.make_contiguous(): SliceMut<T> {
     if (self.count == 0 || memory_core::size_of<T>() == 0) {
         self.head = 0;
         /// SAFETY(raw-rw): `self.count == 0` or ZST so `SliceMut` spans `self.count` elements from `self.ptr`.
         unsafe {
-            return SliceMut.from_raw_parts_mut(self, self.ptr, self.count);
+            return SliceMut::from_raw_parts_mut(self, self.ptr, self.count);
         }
     }
     if (self.is_wrapped()) {
@@ -597,7 +597,7 @@ pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> {
                     self.ptr.add(second_len),
                     first_len
                 );
-                let whole = SliceMut.from_raw_parts_mut(self, self.ptr, self.count);
+                let whole = SliceMut::from_raw_parts_mut(self, self.ptr, self.count);
                 whole.rotate_left(second_len);
             }
         }
@@ -605,13 +605,13 @@ pub fn Deque.make_contiguous(self: &mut Self): SliceMut<T> {
     }
     /// SAFETY(raw-rw): elements are contiguous at `self.ptr[self.head .. self.head + self.count)` and exclusively borrowed from `self`.
     unsafe {
-        return SliceMut.from_raw_parts_mut(self, self.ptr.add(self.head), self.count);
+        return SliceMut::from_raw_parts_mut(self, self.ptr.add(self.head), self.count);
     }
 }
 
 /// Rotates elements left by `mid` in logical order (O(1) when full, else O(len)). Panics unless
 /// `mid <= len()`.
-pub fn Deque.rotate_left(self: &mut Self, mid: usize) {
+pub mut fn Deque.rotate_left(mid: usize) {
     assert(mid <= self.count, "Deque::rotate_left: index out of bounds");
     if (mid == 0 || mid == self.count || self.count <= 1) {
         return;
@@ -624,7 +624,7 @@ pub fn Deque.rotate_left(self: &mut Self, mid: usize) {
 }
 
 /// Rotates elements right by `k` in logical order (`rotate_right`). Panics unless `k <= len()`.
-pub fn Deque.rotate_right(self: &mut Self, k: usize) {
+pub mut fn Deque.rotate_right(k: usize) {
     assert(k <= self.count, "Deque::rotate_right: count out of bounds");
     if (k == 0 || k == self.count || self.count <= 1) {
         return;
@@ -633,7 +633,7 @@ pub fn Deque.rotate_right(self: &mut Self, k: usize) {
 }
 
 /// Shrinks or frees unused capacity down to `len()` elements when the allocator supports it.
-pub fn Deque.shrink_to_fit(self: &mut Self) {
+pub mut fn Deque.shrink_to_fit() {
     if (memory_core::size_of<T>() == 0 || self.room == self.count) {
         return;
     }
@@ -643,7 +643,7 @@ pub fn Deque.shrink_to_fit(self: &mut Self) {
     }
 }
 
-fn Deque.shrink_block(self: &mut Self) fails AllocError {
+mut fn Deque.shrink_block() fails AllocError {
     if (self.count == 0) {
         let old = try block_layout<T>(self.room);
         /// SAFETY(alloc): `self.ptr` was allocated from `self.alloc` with `old = block_layout<T>(self.room)` and has 0 live items.
@@ -687,15 +687,15 @@ fn Deque.shrink_block(self: &mut Self) fails AllocError {
 }
 
 /// Iterator over shared element references from front to back (`Deque.iter`).
-pub ref struct DequeIter<T> impl iter::Iterator, iter::DoubleEnded, Copy {
+pub ref struct DequeIter<T>: iter::Iterator, iter::DoubleEnded, Copy {
     slices: DequeSlices<T>;
 }
 
-type DequeIter.Item = &T;
-type DequeIter.BackItem = &T;
+type DequeIter::Item = &T;
+type DequeIter::BackItem = &T;
 
 /// The next element reference, or `null` at the end.
-pub fn DequeIter.next(self: &mut Self): &T? from self.slices {
+pub mut fn DequeIter.next(): &T? from self.slices {
     let n1 = self.slices.first.len();
     if (n1 > 0) {
         let out = &self.slices.first[0];
@@ -712,7 +712,7 @@ pub fn DequeIter.next(self: &mut Self): &T? from self.slices {
 }
 
 /// The previous element reference from back to front, or `null` at the end.
-pub fn DequeIter.next_back(self: &mut Self): &T? from self.slices {
+pub mut fn DequeIter.next_back(): &T? from self.slices {
     let n2 = self.slices.second.len();
     if (n2 > 0) {
         let out = &self.slices.second[n2 - 1];
@@ -729,20 +729,20 @@ pub fn DequeIter.next_back(self: &mut Self): &T? from self.slices {
 }
 
 /// Iterator over shared element references from front to back (`for (x in dq.iter())`).
-pub fn Deque.iter(self: &Self): DequeIter<T> {
+pub fn Deque.iter(): DequeIter<T> {
     return DequeIter<T> { slices: self.as_slices() };
 }
 
 /// Iterator over writable element references from front to back (`Deque.iter_mut`).
-pub ref struct DequeIterMut<T> impl iter::Iterator, iter::DoubleEnded {
+pub ref struct DequeIterMut<T>: iter::Iterator, iter::DoubleEnded {
     rest: SliceMut<T>;
 }
 
-type DequeIterMut.Item = &mut T;
-type DequeIterMut.BackItem = &mut T;
+type DequeIterMut::Item = &mut T;
+type DequeIterMut::BackItem = &mut T;
 
 /// The next writable element reference, or `null` at the end.
-pub fn DequeIterMut.next(self: &mut Self): &mut T? from self.rest {
+pub mut fn DequeIterMut.next(): &mut T? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
@@ -752,7 +752,7 @@ pub fn DequeIterMut.next(self: &mut Self): &mut T? from self.rest {
 }
 
 /// The previous writable element reference from back to front, or `null` at the end.
-pub fn DequeIterMut.next_back(self: &mut Self): &mut T? from self.rest {
+pub mut fn DequeIterMut.next_back(): &mut T? from self.rest {
     if (self.rest.len() == 0) {
         return null;
     }
@@ -763,24 +763,24 @@ pub fn DequeIterMut.next_back(self: &mut Self): &mut T? from self.rest {
 
 /// Iterator over writable element references from front to back (`for (x in dq.iter_mut())`).
 /// Linearizes wrapped elements in place (zero allocations) before iterating sequentially.
-pub fn Deque.iter_mut(self: &mut Self): DequeIterMut<T> {
+pub mut fn Deque.iter_mut(): DequeIterMut<T> {
     return DequeIterMut<T> { rest: self.make_contiguous() };
 }
 
 /// Removes all elements from the queue and yields them from front to back (`Deque.drain`).
-pub fn Deque.drain(self: &mut Self): DequeDrain<T> {
+pub mut fn Deque.drain(): DequeDrain<T> {
     return DequeDrain<T> { dq: &mut *self };
 }
 
 /// Iterator draining elements front to back out of a `Deque`; dropping clears any remainder.
-pub ref struct DequeDrain<T> impl iter::Iterator {
+pub ref struct DequeDrain<T>: iter::Iterator {
     dq: &mut Deque<T>;
 }
 
-type DequeDrain.Item = T;
+type DequeDrain::Item = T;
 
 /// Yields the next front element, or `null` when drained.
-pub fn DequeDrain.next(self: &mut Self): T? {
+pub mut fn DequeDrain.next(): T? {
     return self.dq.pop_front();
 }
 

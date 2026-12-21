@@ -57,57 +57,57 @@ pub fn to_upper(b: u8): u8 {
 // `import std::string::ascii;`. The free functions above stay (D-C293).
 
 /// `A`..=`Z` or `a`..=`z`.
-pub fn u8.is_ascii_alphabetic(self: Self): bool {
+pub move fn u8.is_ascii_alphabetic(): bool {
     return is_alpha(self);
 }
 
 /// `0`..=`9`.
-pub fn u8.is_ascii_digit(self: Self): bool {
+pub move fn u8.is_ascii_digit(): bool {
     return is_digit(self);
 }
 
 /// `0`..=`9`, `A`..=`F` or `a`..=`f`.
-pub fn u8.is_ascii_hexdigit(self: Self): bool {
+pub move fn u8.is_ascii_hexdigit(): bool {
     return is_hexdigit(self);
 }
 
 /// A letter or a digit.
-pub fn u8.is_ascii_alphanumeric(self: Self): bool {
+pub move fn u8.is_ascii_alphanumeric(): bool {
     return is_alphanumeric(self);
 }
 
 /// Space, tab, line feed, form feed or carriage return (not vertical tab).
-pub fn u8.is_ascii_whitespace(self: Self): bool {
+pub move fn u8.is_ascii_whitespace(): bool {
     return is_whitespace(self);
 }
 
 /// `A`..=`Z`.
-pub fn u8.is_ascii_upper(self: Self): bool {
+pub move fn u8.is_ascii_upper(): bool {
     return is_upper(self);
 }
 
 /// `a`..=`z`.
-pub fn u8.is_ascii_lower(self: Self): bool {
+pub move fn u8.is_ascii_lower(): bool {
     return is_lower(self);
 }
 
 /// `A`..=`Z`.
-pub fn u8.is_ascii_uppercase(self: Self): bool {
+pub move fn u8.is_ascii_uppercase(): bool {
     return is_upper(self);
 }
 
 /// `a`..=`z`.
-pub fn u8.is_ascii_lowercase(self: Self): bool {
+pub move fn u8.is_ascii_lowercase(): bool {
     return is_lower(self);
 }
 
 /// `A`..=`Z` mapped to `a`..=`z`; every other byte unchanged.
-pub fn u8.to_ascii_lowercase(self: Self): u8 {
+pub move fn u8.to_ascii_lowercase(): u8 {
     return to_lower(self);
 }
 
 /// `a`..=`z` mapped to `A`..=`Z`; every other byte unchanged.
-pub fn u8.to_ascii_uppercase(self: Self): u8 {
+pub move fn u8.to_ascii_uppercase(): u8 {
     return to_upper(self);
 }
 
@@ -117,7 +117,7 @@ pub fn is_ows(b: u8): bool {
 }
 
 /// Optional HTTP whitespace (`SP` `0x20` or `HTAB` `0x09`).
-pub fn u8.is_ascii_ows(self: Self): bool {
+pub move fn u8.is_ascii_ows(): bool {
     return is_ows(self);
 }
 
@@ -170,18 +170,18 @@ pub fn hex_value(b: u8): u8? {
 }
 
 /// Hexadecimal digit value (`0..=15`) for ASCII `0-9`, `a-f`, `A-F`, or `null`.
-pub fn u8.hex_value(self: Self): u8? {
+pub move fn u8.hex_value(): u8? {
     return hex_value(self);
 }
 
 /// Lowercase hexadecimal digit character (`0-9`, `a-f`) for the low 4 bits of `self`.
-pub fn u8.to_hex_lower(self: Self): u8 {
+pub move fn u8.to_hex_lower(): u8 {
     let lo = self & 0x0F;
     return if (lo < 10) { b'0' + lo } else { b'a' + (lo - 10) };
 }
 
 /// Uppercase hexadecimal digit character (`0-9`, `A-F`) for the low 4 bits of `self`.
-pub fn u8.to_hex_upper(self: Self): u8 {
+pub move fn u8.to_hex_upper(): u8 {
     let lo = self & 0x0F;
     return if (lo < 10) { b'0' + lo } else { b'A' + (lo - 10) };
 }

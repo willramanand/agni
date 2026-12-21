@@ -183,7 +183,7 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
                 Module mod;
                 bool stopped = false;
                 const bool k_DeclOnly = k_DeclOnlyStd && req.m_ShippedStd;
-                const LanguageMode k_ExpectedMode = req.m_ShippedStd ? LanguageMode::Legacy : k_LanguageMode;
+                const LanguageMode k_ExpectedMode = req.m_ShippedStd ? LanguageMode::Beta2026 : k_LanguageMode;
                 bool astReused = m_Reuse.m_Decode(k_BodySkips, path, cached, *src, mod);
                 if (astReused && mod.m_LanguageMode != k_ExpectedMode)
                 {

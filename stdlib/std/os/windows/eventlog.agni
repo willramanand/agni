@@ -43,12 +43,12 @@ pub enum EventType: u16 impl Eq, fmt::Describe, Copy {
 }
 
 /// Returns `true` when both event types are equal.
-pub fn EventType.eq(self: &Self, other: &Self): bool {
+pub fn EventType.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
 /// Human-readable name for `EventType`.
-pub fn EventType.description(self: &Self): StringView {
+pub fn EventType.description(): StringView {
     return match *self {
         .error => "error",
         .warning => "warning",
@@ -62,7 +62,7 @@ fn encode_wide_nul(
 ): ArrayList<u16> fails io_error::IoError {
     if (!allow_empty && text.byte_len() == 0) {
         return err(
-            io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 }
+            io_error::IoError { kind: io_error::ErrorKind::invalid_input, code: 0 }
         );
     }
     let bytes = text.bytes();
@@ -70,17 +70,17 @@ fn encode_wide_nul(
     while (i < bytes.len()) {
         if (bytes[i] == 0) {
             return err(
-                io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 }
+                io_error::IoError { kind: io_error::ErrorKind::invalid_input, code: 0 }
             );
         }
         i += 1;
     }
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     match utf16::from_wtf8(bytes, &mut wide) {
         ok() => {},
         err(_) => {
             return err(
-                io_error::IoError { kind: io_error::ErrorKind.invalid_input, code: 0 }
+                io_error::IoError { kind: io_error::ErrorKind::invalid_input, code: 0 }
             );
         },
     }
@@ -96,7 +96,7 @@ pub struct EventLog {
 /// Registers an event source handle for `source_name` on the local machine via `RegisterEventSourceW`.
 ///
 /// @fails Returns `io::IoError` if `source_name` is invalid or `RegisterEventSourceW` fails.
-pub fn EventLog.open(source_name: StringView): Self fails io_error::IoError {
+pub fn EventLog::open(source_name: StringView): Self fails io_error::IoError {
     let wide = try encode_wide_nul(source_name, false);
     var handle: c_size = 0;
     var err_code: u32 = 0;
@@ -108,7 +108,7 @@ pub fn EventLog.open(source_name: StringView): Self fails io_error::IoError {
         }
     }
     if (handle == 0) {
-        return err(io_error::IoError.from_os(sys::win32_code(err_code)));
+        return err(io_error::IoError::from_os(sys::win32_code(err_code)));
     }
     return ok(EventLog { handle: handle });
 }
@@ -117,7 +117,7 @@ pub fn EventLog.open(source_name: StringView): Self fails io_error::IoError {
 ///
 /// @fails Returns `io::IoError` if `message` contains a NUL byte / invalid WTF-8 or `ReportEventW` fails.
 pub fn EventLog.report(
-    self: &Self,
+    
     kind: EventType,
     event_id: u32,
     message: StringView
@@ -144,7 +144,7 @@ pub fn EventLog.report(
         }
     }
     if (ok_call == 0) {
-        return err(io_error::IoError.from_os(sys::win32_code(err_code)));
+        return err(io_error::IoError::from_os(sys::win32_code(err_code)));
     }
     return ok();
 }

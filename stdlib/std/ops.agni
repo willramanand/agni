@@ -17,90 +17,90 @@ import std::meta;
 @runtime::lang_item("Add")
 pub interface Add<Rhs = Self> {
     type Output;
-    fn add(self: Self, rhs: Rhs): Self.Output;
+    move fn add(rhs: Rhs): Self::Output;
 }
 
 /// `a - b`.
 @runtime::lang_item("Sub")
 pub interface Sub<Rhs = Self> {
     type Output;
-    fn sub(self: Self, rhs: Rhs): Self.Output;
+    move fn sub(rhs: Rhs): Self::Output;
 }
 
 /// `a * b`.
 @runtime::lang_item("Mul")
 pub interface Mul<Rhs = Self> {
     type Output;
-    fn mul(self: Self, rhs: Rhs): Self.Output;
+    move fn mul(rhs: Rhs): Self::Output;
 }
 
 /// `a / b`.
 @runtime::lang_item("Div")
 pub interface Div<Rhs = Self> {
     type Output;
-    fn div(self: Self, rhs: Rhs): Self.Output;
+    move fn div(rhs: Rhs): Self::Output;
 }
 
 /// `a % b`.
 @runtime::lang_item("Rem")
 pub interface Rem<Rhs = Self> {
     type Output;
-    fn rem(self: Self, rhs: Rhs): Self.Output;
+    move fn rem(rhs: Rhs): Self::Output;
 }
 
 /// Unary `-a`.
 @runtime::lang_item("Neg")
 pub interface Neg {
     type Output;
-    fn neg(self: Self): Self.Output;
+    move fn neg(): Self::Output;
 }
 
 /// `a & b`.
 @runtime::lang_item("BitAnd")
 pub interface BitAnd<Rhs = Self> {
     type Output;
-    fn bitand(self: Self, rhs: Rhs): Self.Output;
+    move fn bitand(rhs: Rhs): Self::Output;
 }
 
 /// `a | b`.
 @runtime::lang_item("BitOr")
 pub interface BitOr<Rhs = Self> {
     type Output;
-    fn bitor(self: Self, rhs: Rhs): Self.Output;
+    move fn bitor(rhs: Rhs): Self::Output;
 }
 
 /// `a ^ b`.
 @runtime::lang_item("BitXor")
 pub interface BitXor<Rhs = Self> {
     type Output;
-    fn bitxor(self: Self, rhs: Rhs): Self.Output;
+    move fn bitxor(rhs: Rhs): Self::Output;
 }
 
 /// `a << b`.
 @runtime::lang_item("Shl")
 pub interface Shl<Rhs = Self> {
     type Output;
-    fn shl(self: Self, rhs: Rhs): Self.Output;
+    move fn shl(rhs: Rhs): Self::Output;
 }
 
 /// `a >> b`.
 @runtime::lang_item("Shr")
 pub interface Shr<Rhs = Self> {
     type Output;
-    fn shr(self: Self, rhs: Rhs): Self.Output;
+    move fn shr(rhs: Rhs): Self::Output;
 }
 
 /// Unary `~a`.
 @runtime::lang_item("BitNot")
 pub interface BitNot {
     type Output;
-    fn bitnot(self: Self): Self.Output;
+    move fn bitnot(): Self::Output;
 }
 
 /// `a == b` and `a != b` (`!=` is `!a.eq(&b)`).
 @runtime::lang_item("Eq")
 pub interface Eq<Rhs = Self> {
-    fn eq(self: &Self, other: &Rhs): bool {
+    fn eq(other: &Rhs): bool {
         const for <linear ref F: Eq>(f in meta::fields<Self>()) {
             if (!f.get(self).eq(f.get(other))) {
                 return false;
@@ -132,7 +132,7 @@ pub interface Eq<Rhs = Self> {
 sv::StringView impl Eq;
 
 /// `a == b` on borrowed text views: byte equality (no normalization, spec section 10).
-pub fn sv::StringView.eq(self: &sv::StringView, other: &sv::StringView): bool {
+pub fn sv::StringView.eq(other: &sv::StringView): bool {
     let a = (*self).bytes();
     let b = (*other).bytes();
     if (a.len() != b.len()) {
@@ -149,14 +149,14 @@ pub fn sv::StringView.eq(self: &sv::StringView, other: &sv::StringView): bool {
 }
 
 /// The result of `Order.compare`: how the receiver sorts against the other value.
-pub enum Ordering impl Eq, Copy, Clone {
+pub enum Ordering: Eq, Copy, Clone {
     less,
     equal,
     greater
 }
 
 /// `x == y` on two orderings.
-pub fn Ordering.eq(self: &Ordering, other: &Ordering): bool {
+pub fn Ordering.eq(other: &Ordering): bool {
     match (*self) {
         .less => {
             return other.is_lt();
@@ -171,7 +171,7 @@ pub fn Ordering.eq(self: &Ordering, other: &Ordering): bool {
 }
 
 /// `self` is `equal`.
-pub fn Ordering.is_eq(self: Ordering): bool {
+pub move fn Ordering.is_eq(): bool {
     match (self) {
         .less => {
             return false;
@@ -186,7 +186,7 @@ pub fn Ordering.is_eq(self: Ordering): bool {
 }
 
 /// `a < b` is `a.compare(&b).is_lt()`.
-pub fn Ordering.is_lt(self: Ordering): bool {
+pub move fn Ordering.is_lt(): bool {
     match (self) {
         .less => {
             return true;
@@ -201,7 +201,7 @@ pub fn Ordering.is_lt(self: Ordering): bool {
 }
 
 /// `a <= b` is `a.compare(&b).is_le()`.
-pub fn Ordering.is_le(self: Ordering): bool {
+pub move fn Ordering.is_le(): bool {
     match (self) {
         .less => {
             return true;
@@ -216,7 +216,7 @@ pub fn Ordering.is_le(self: Ordering): bool {
 }
 
 /// `a > b` is `a.compare(&b).is_gt()`.
-pub fn Ordering.is_gt(self: Ordering): bool {
+pub move fn Ordering.is_gt(): bool {
     match (self) {
         .less => {
             return false;
@@ -231,7 +231,7 @@ pub fn Ordering.is_gt(self: Ordering): bool {
 }
 
 /// `a >= b` is `a.compare(&b).is_ge()`.
-pub fn Ordering.is_ge(self: Ordering): bool {
+pub move fn Ordering.is_ge(): bool {
     match (self) {
         .less => {
             return false;
@@ -246,31 +246,31 @@ pub fn Ordering.is_ge(self: Ordering): bool {
 }
 
 /// Reverses the ordering: `less` <-> `greater`, `equal` stays `equal`.
-pub fn Ordering.reverse(self: Ordering): Ordering {
+pub move fn Ordering.reverse(): Ordering {
     match (self) {
         .less => {
-            return Ordering.greater;
+            return Ordering::greater;
         }
         .equal => {
-            return Ordering.equal;
+            return Ordering::equal;
         }
         .greater => {
-            return Ordering.less;
+            return Ordering::less;
         }
     }
 }
 
 /// Chains two comparisons lexicographically: `self` when non-equal, else `other`.
-pub fn Ordering.then(self: Ordering, other: Ordering): Ordering {
+pub move fn Ordering.then(other: Ordering): Ordering {
     match (self) {
         .equal => {
             return other;
         }
         .less => {
-            return Ordering.less;
+            return Ordering::less;
         }
         .greater => {
-            return Ordering.greater;
+            return Ordering::greater;
         }
     }
 }
@@ -280,7 +280,7 @@ pub fn Ordering.then(self: Ordering, other: Ordering): Ordering {
 @runtime::lang_item("Deref")
 pub interface Deref {
     type Target;
-    fn deref(self: &Self): &Self.Target;
+    fn deref(): &Self::Target;
 }
 
 /// Mutable dereference target contract: returns `&mut Self.Target` exclusively borrowed
@@ -288,20 +288,20 @@ pub interface Deref {
 @runtime::lang_item("DerefMut")
 pub interface DerefMut {
     type Target;
-    fn deref_mut(self: &mut Self): &mut Self.Target;
+    mut fn deref_mut(): &mut Self::Target;
 }
 
 /// Chains a lazy comparison: `self` when non-equal, else `f()`.
-pub fn Ordering.then_with<F: FnOnce(): Ordering>(self: Ordering, f: F): Ordering {
+pub move fn Ordering.then_with<F: FnOnce(): Ordering>(f: F): Ordering {
     match (self) {
         .equal => {
             return f();
         }
         .less => {
-            return Ordering.less;
+            return Ordering::less;
         }
         .greater => {
-            return Ordering.greater;
+            return Ordering::greater;
         }
     }
 }
@@ -310,7 +310,7 @@ pub fn Ordering.then_with<F: FnOnce(): Ordering>(self: Ordering, f: F): Ordering
 /// `Eq` (spec section 11 Operators). Floating-point types never implement `Order` (NaN).
 @runtime::lang_item("Order")
 pub interface Order {
-    fn compare(self: &Self, other: &Self): Ordering {
+    fn compare(other: &Self): Ordering {
         const for <linear ref F: Order>(f in meta::fields<Self>()) {
             let ord = f.get(self).compare(f.get(other));
             if (!ord.is_eq()) {
@@ -321,10 +321,10 @@ pub interface Order {
             let a = v.is(self);
             let b = v.is(other);
             if (a && !b) {
-                return Ordering.less;
+                return Ordering::less;
             }
             if (!a && b) {
-                return Ordering.greater;
+                return Ordering::greater;
             }
             if (a && b) {
                 const for <linear ref F: Order>(f in v.fields()) {
@@ -337,56 +337,56 @@ pub interface Order {
                         }
                     }
                 }
-                return Ordering.equal;
+                return Ordering::equal;
             }
         }
-        return Ordering.equal;
+        return Ordering::equal;
     }
 }
 
 sv::StringView impl Order;
 
 /// Lexicographical comparison on borrowed text views by unsigned UTF-8 bytes.
-pub fn sv::StringView.compare(self: &sv::StringView, other: &sv::StringView): Ordering {
+pub fn sv::StringView.compare(other: &sv::StringView): Ordering {
     let a = (*self).bytes();
     let b = (*other).bytes();
     let n = if (a.len() < b.len()) { a.len() } else { b.len() };
     var i: usize = 0;
     while (i < n) {
         if (a[i] < b[i]) {
-            return Ordering.less;
+            return Ordering::less;
         }
         if (a[i] > b[i]) {
-            return Ordering.greater;
+            return Ordering::greater;
         }
         i += 1;
     }
     if (a.len() < b.len()) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (a.len() > b.len()) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Wraps a value so its `Order` compares in reverse (turns max-heaps or ascending sorts into
 /// min-heaps or descending order).
-pub struct Reverse<T> impl Deref, DerefMut {
+pub struct Reverse<T>: Deref, DerefMut {
     /// The wrapped value.
     pub value: T;
 }
 
-type Reverse.Deref.Target = T;
-type Reverse.DerefMut.Target = T;
+type Reverse::Deref::Target = T;
+type Reverse::DerefMut::Target = T;
 
 /// Shared access to the wrapped value.
-pub fn Reverse.deref(self: &Self): &T {
+pub fn Reverse.deref(): &T {
     return &self.value;
 }
 
 /// Mutable access to the wrapped value.
-pub fn Reverse.deref_mut(self: &mut Self): &mut T {
+pub mut fn Reverse.deref_mut(): &mut T {
     return &mut self.value;
 }
 
@@ -395,31 +395,31 @@ Reverse<T: Eq> impl Eq;
 Reverse<T: Eq + Order> impl Order;
 
 /// `a == b` on wrapped values.
-pub fn Reverse<T: Eq>.eq(self: &Self, other: &Self): bool {
+pub fn Reverse<T: Eq>.eq(other: &Self): bool {
     return self.value.eq(&other.value);
 }
 
 /// Reversed comparison (`other` vs `self`).
-pub fn Reverse<T: Eq + Order>.compare(self: &Self, other: &Self): Ordering {
+pub fn Reverse<T: Eq + Order>.compare(other: &Self): Ordering {
     if (&other.value < &self.value) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (&other.value > &self.value) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Three-way comparison via `ops::Order` (`<` / `>`). Works for both built-in scalars and user
 /// `Order` types.
 pub fn compare<T: Eq + Order>(a: &T, b: &T): Ordering {
     if (a < b) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (a > b) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns the lesser of `a` and `b`; returns `a` when both compare equal.
@@ -469,7 +469,7 @@ pub fn clamp<T: Eq + Order>(value: T, lo: T, hi: T): T {
 @runtime::lang_item("Index")
 pub interface Index<Idx = usize> {
     type Output;
-    fn index(self: &Self, idx: Idx): &Self.Output;
+    fn index(idx: Idx): &Self::Output;
 }
 
 /// `a[i] = v`, `a[i] += v`, `&mut a[i]`: the place `*a.index_mut(i)`, an exclusive borrow of `a`.
@@ -477,13 +477,13 @@ pub interface Index<Idx = usize> {
 @runtime::lang_item("IndexMut")
 pub interface IndexMut<Idx = usize> {
     type Output;
-    fn index_mut(self: &mut Self, idx: Idx): &mut Self.Output;
+    mut fn index_mut(idx: Idx): &mut Self::Output;
 }
 
 /// `a..b` as a value: the integers from `start` up to, not including, `end`. `for (i in r)` counts
 /// like `for (i in a..b)` (the compiler's counting loop) over a copy, so `r` is unchanged.
 @runtime::lang_item("Range")
-pub struct Range<T: Copy> impl Copy, Clone {
+pub struct Range<T: Copy>: Copy, Clone {
     /// The first value.
     pub start: T;
     /// One past the last value.
@@ -492,7 +492,7 @@ pub struct Range<T: Copy> impl Copy, Clone {
 
 /// `a..=b` as a value: the integers from `start` through `end` (see `Range`).
 @runtime::lang_item("RangeInclusive")
-pub struct RangeInclusive<T: Copy> impl Copy, Clone {
+pub struct RangeInclusive<T: Copy>: Copy, Clone {
     /// The first value.
     pub start: T;
     /// The last value.
@@ -504,254 +504,254 @@ pub struct RangeInclusive<T: Copy> impl Copy, Clone {
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn bool.eq(self: &Self, other: &Self): bool {
+pub fn bool.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn char.eq(self: &Self, other: &Self): bool {
+pub fn char.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `char` values.
 @codegen::inline
-pub fn char.compare(self: &Self, other: &Self): Ordering {
+pub fn char.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn f32.eq(self: &Self, other: &Self): bool {
+pub fn f32.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn f64.eq(self: &Self, other: &Self): bool {
+pub fn f64.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn i8.eq(self: &Self, other: &Self): bool {
+pub fn i8.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i8` values.
 @codegen::inline
-pub fn i8.compare(self: &Self, other: &Self): Ordering {
+pub fn i8.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn i16.eq(self: &Self, other: &Self): bool {
+pub fn i16.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i16` values.
 @codegen::inline
-pub fn i16.compare(self: &Self, other: &Self): Ordering {
+pub fn i16.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn i32.eq(self: &Self, other: &Self): bool {
+pub fn i32.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i32` values.
 @codegen::inline
-pub fn i32.compare(self: &Self, other: &Self): Ordering {
+pub fn i32.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn i64.eq(self: &Self, other: &Self): bool {
+pub fn i64.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i64` values.
 @codegen::inline
-pub fn i64.compare(self: &Self, other: &Self): Ordering {
+pub fn i64.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn i128.eq(self: &Self, other: &Self): bool {
+pub fn i128.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `i128` values.
 @codegen::inline
-pub fn i128.compare(self: &Self, other: &Self): Ordering {
+pub fn i128.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn isize.eq(self: &Self, other: &Self): bool {
+pub fn isize.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `isize` values.
 @codegen::inline
-pub fn isize.compare(self: &Self, other: &Self): Ordering {
+pub fn isize.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn u8.eq(self: &Self, other: &Self): bool {
+pub fn u8.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u8` values.
 @codegen::inline
-pub fn u8.compare(self: &Self, other: &Self): Ordering {
+pub fn u8.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn u16.eq(self: &Self, other: &Self): bool {
+pub fn u16.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u16` values.
 @codegen::inline
-pub fn u16.compare(self: &Self, other: &Self): Ordering {
+pub fn u16.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn u32.eq(self: &Self, other: &Self): bool {
+pub fn u32.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u32` values.
 @codegen::inline
-pub fn u32.compare(self: &Self, other: &Self): Ordering {
+pub fn u32.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn u64.eq(self: &Self, other: &Self): bool {
+pub fn u64.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u64` values.
 @codegen::inline
-pub fn u64.compare(self: &Self, other: &Self): Ordering {
+pub fn u64.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn u128.eq(self: &Self, other: &Self): bool {
+pub fn u128.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `u128` values.
 @codegen::inline
-pub fn u128.compare(self: &Self, other: &Self): Ordering {
+pub fn u128.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 /// Returns `true` when `*self == *other`.
 @codegen::inline
-pub fn usize.eq(self: &Self, other: &Self): bool {
+pub fn usize.eq(other: &Self): bool {
     return *self == *other;
 }
 
 /// Three-way comparison of two `usize` values.
 @codegen::inline
-pub fn usize.compare(self: &Self, other: &Self): Ordering {
+pub fn usize.compare(other: &Self): Ordering {
     if (*self < *other) {
-        return Ordering.less;
+        return Ordering::less;
     }
     if (*self > *other) {
-        return Ordering.greater;
+        return Ordering::greater;
     }
-    return Ordering.equal;
+    return Ordering::equal;
 }
 
 type CloneBytePtr = u8*;
@@ -762,12 +762,12 @@ type CloneFieldPtr<linear ref T> = T*;
 /// non-`pub` fields must make fields `pub`, annotate `@meta::fields("all")`, or implement `fn
 /// T.clone` explicitly.
 pub interface Clone {
-    fn clone(self: &Self): Self {
+    fn clone(): Self {
         static_assert(
             !meta::has_hidden<Self>(),
             "derived ops::Clone needs every field pub or @meta::fields(\"all\")"
         );
-        var slot = memory::Uninit<Self>.new();
+        var slot = memory::Uninit<Self>::new();
         const for <linear ref F: Clone>(f in meta::fields<Self>()) {
             let val = f.get(self).clone();
             /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` before `assume_init`.
@@ -787,142 +787,142 @@ pub interface Clone {
 bool impl Eq, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn bool.clone(self: &Self): Self {
+pub fn bool.clone(): Self {
     return *self;
 }
 
 char impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn char.clone(self: &Self): Self {
+pub fn char.clone(): Self {
     return *self;
 }
 
 f32 impl Eq, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn f32.clone(self: &Self): Self {
+pub fn f32.clone(): Self {
     return *self;
 }
 
 f64 impl Eq, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn f64.clone(self: &Self): Self {
+pub fn f64.clone(): Self {
     return *self;
 }
 
 i8 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn i8.clone(self: &Self): Self {
+pub fn i8.clone(): Self {
     return *self;
 }
 
 i16 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn i16.clone(self: &Self): Self {
+pub fn i16.clone(): Self {
     return *self;
 }
 
 i32 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn i32.clone(self: &Self): Self {
+pub fn i32.clone(): Self {
     return *self;
 }
 
 i64 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn i64.clone(self: &Self): Self {
+pub fn i64.clone(): Self {
     return *self;
 }
 
 i128 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn i128.clone(self: &Self): Self {
+pub fn i128.clone(): Self {
     return *self;
 }
 
 isize impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn isize.clone(self: &Self): Self {
+pub fn isize.clone(): Self {
     return *self;
 }
 
 u8 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn u8.clone(self: &Self): Self {
+pub fn u8.clone(): Self {
     return *self;
 }
 
 u16 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn u16.clone(self: &Self): Self {
+pub fn u16.clone(): Self {
     return *self;
 }
 
 u32 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn u32.clone(self: &Self): Self {
+pub fn u32.clone(): Self {
     return *self;
 }
 
 u64 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn u64.clone(self: &Self): Self {
+pub fn u64.clone(): Self {
     return *self;
 }
 
 u128 impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn u128.clone(self: &Self): Self {
+pub fn u128.clone(): Self {
     return *self;
 }
 
 usize impl Eq, Order, Clone;
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn usize.clone(self: &Self): Self {
+pub fn usize.clone(): Self {
     return *self;
 }
 
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn Ordering.clone(self: &Self): Self {
+pub fn Ordering.clone(): Self {
     return *self;
 }
 
 Reverse<T: Clone> impl Clone;
 /// Clones the wrapped value.
-pub fn Reverse<T: Clone>.clone(self: &Self): Self {
+pub fn Reverse<T: Clone>.clone(): Self {
     return Reverse<T> { value: self.value.clone() };
 }
 
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn Range.clone(self: &Self): Self {
+pub fn Range.clone(): Self {
     return *self;
 }
 
 /// Returns a copy of `*self`.
 @codegen::inline
-pub fn RangeInclusive.clone(self: &Self): Self {
+pub fn RangeInclusive.clone(): Self {
     return *self;
 }
 
 Option<T: Clone> impl Clone;
 /// Clones the contained value if present, or returns `null`.
-pub fn Option<T: Clone>.clone(self: &Self): Self {
+pub fn Option<T: Clone>.clone(): Self {
     if let v = self {
         return v.clone();
     }
@@ -932,7 +932,7 @@ pub fn Option<T: Clone>.clone(self: &Self): Self {
 Result<T: Clone, E: Clone> impl Clone;
 /// Clones the `ok` value or the `err` value.
 /// @fails Cloning an error result produces an independent copy of that error.
-pub fn Result<T: Clone, E: Clone>.clone(self: &Self): Self {
+pub fn Result<T: Clone, E: Clone>.clone(): Self {
     match (self) {
         ok(v) => {
             return ok(v.clone());

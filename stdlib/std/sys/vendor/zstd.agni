@@ -255,7 +255,7 @@ pub extern C fn ZSTD_DCtx_setParameter(
 pub extern C fn ZSTD_DCtx_reset(dctx: ZSTD_DCtx*?, reset: ZSTD_ResetDirective): c_size;
 
 /// Binding of the C type `ZSTD_inBuffer_s`.
-pub c struct ZSTD_inBuffer_s impl Copy {
+pub c struct ZSTD_inBuffer_s: Copy {
     /// C field `src`.
     pub src: (const void*)?;
     /// C field `size`.
@@ -268,7 +268,7 @@ pub c struct ZSTD_inBuffer_s impl Copy {
 pub type ZSTD_inBuffer = ZSTD_inBuffer_s;
 
 /// Binding of the C type `ZSTD_outBuffer_s`.
-pub c struct ZSTD_outBuffer_s impl Copy {
+pub c struct ZSTD_outBuffer_s: Copy {
     /// C field `dst`.
     pub dst: void*?;
     /// C field `size`.

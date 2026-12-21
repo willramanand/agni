@@ -46,9 +46,9 @@ const MAX_POOL_CONNS: usize = 64;
 
 fn io_err_to_http(e: io_error::IoError): HttpError {
     return match e.kind {
-        .cancelled => HttpError.of(.cancelled),
-        .timed_out => HttpError.with_detail(.timeout, "HTTP socket operation timed out"),
-        _ => HttpError.from_io(e),
+        .cancelled => HttpError::of(.cancelled),
+        .timed_out => HttpError::with_detail(.timeout, "HTTP socket operation timed out"),
+        _ => HttpError::from_io(e),
     };
 }
 
@@ -56,14 +56,14 @@ fn check_deadline_and_scope(dl: Instant?, sc: &task::Scope): void fails HttpErro
     if let r = (*sc).reason() {
         return err(
             match r {
-                .cancelled => HttpError.of(.cancelled),
-                .deadline_exceeded => HttpError.of(.timeout),
+                .cancelled => HttpError::of(.cancelled),
+                .deadline_exceeded => HttpError::of(.timeout),
             }
         );
     }
     if let at = dl {
-        if (Instant.now() >= at) {
-            return err(HttpError.of(.timeout));
+        if (Instant::now() >= at) {
+            return err(HttpError::of(.timeout));
         }
     }
     return ok();
@@ -72,11 +72,11 @@ fn check_deadline_and_scope(dl: Instant?, sc: &task::Scope): void fails HttpErro
 fn effective_step_timeout(step: Duration, dl: Instant?): Duration {
     // Match the blocking socket timeout floor. A zero connect timeout
     // expires before opening a new transport.
-    var eff = if (step.is_zero()) { Duration.from_millis(1) } else { step };
+    var eff = if (step.is_zero()) { Duration::from_millis(1) } else { step };
     if let at = dl {
-        let now = Instant.now();
+        let now = Instant::now();
         if (now >= at) {
-            return Duration.from_millis(1);
+            return Duration::from_millis(1);
         }
         let rem = at.duration_since(now);
         if (rem < eff) {
@@ -88,20 +88,20 @@ fn effective_step_timeout(step: Duration, dl: Instant?): Duration {
 
 // ---------- Wire abstraction & TLS connect helper ----------
 
-enum ClientWire impl async_tcp::AsyncRead, async_tcp::AsyncWrite {
+enum ClientWire: async_tcp::AsyncRead, async_tcp::AsyncWrite {
     tcp { pub s: async_tcp::AsyncTcpStream },
     tls { pub s: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream> },
 }
 
-fn ClientWire.alpn_protocol(self: &Self): String? {
+fn ClientWire.alpn_protocol(): String? {
     return match self {
         .tcp { s: _ } => null,
         .tls { s } => (*s).alpn_protocol(),
     };
 }
 
-fn ClientWire.poll_read(
-    self: &mut Self,
+mut fn ClientWire.poll_read(
+    
     cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
@@ -111,7 +111,7 @@ fn ClientWire.poll_read(
     };
 }
 
-fn ClientWire.clear_read_watch(self: &mut Self) {
+mut fn ClientWire.clear_read_watch() {
     match self {
         .tcp { s } => {
             (*s).clear_read_watch();
@@ -122,8 +122,8 @@ fn ClientWire.clear_read_watch(self: &mut Self) {
     }
 }
 
-fn ClientWire.poll_write(
-    self: &mut Self,
+mut fn ClientWire.poll_write(
+    
     cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
@@ -133,8 +133,8 @@ fn ClientWire.poll_write(
     };
 }
 
-fn ClientWire.poll_flush(
-    self: &mut Self,
+mut fn ClientWire.poll_flush(
+    
     cx: &mut task::Cx
 ): task::Poll<io_error::IoError?> {
     return match self {
@@ -143,8 +143,8 @@ fn ClientWire.poll_flush(
     };
 }
 
-fn ClientWire.poll_shutdown(
-    self: &mut Self,
+mut fn ClientWire.poll_shutdown(
+    
     cx: &mut task::Cx
 ): task::Poll<io_error::IoError?> {
     return match self {
@@ -153,7 +153,7 @@ fn ClientWire.poll_shutdown(
     };
 }
 
-fn ClientWire.clear_write_watch(self: &mut Self) {
+mut fn ClientWire.clear_write_watch() {
     match self {
         .tcp { s } => {
             (*s).clear_write_watch();
@@ -173,7 +173,7 @@ fn noop_release(_data: usize) {}
 fn noop_waker(): task::Waker {
     /// SAFETY(handle): Static no-op waker vtable used only for immediate non-blocking idle probes.
     unsafe {
-        return task::Waker.from_raw(
+        return task::Waker::from_raw(
             0,
             task::WakerVtable { wake: noop_wake, clone: noop_clone, release: noop_release, }
         );
@@ -182,7 +182,7 @@ fn noop_waker(): task::Waker {
 
 fn async_tcp_is_clean_idle(s: &mut async_tcp::AsyncTcpStream): bool {
     let nw = noop_waker();
-    var cx = task::Cx.from_waker(&nw);
+    var cx = task::Cx::from_waker(&nw);
     var probe: u8[1] = [0; 1];
     let res = (*s).poll_read(&mut cx, &mut probe[..]);
     (*s).clear_read_watch();
@@ -233,8 +233,8 @@ fn make_tls_client_connect_op(
     tcp: async_tcp::AsyncTcpStream
 ): async_tls::TlsConnectOp<async_tcp::AsyncTcpStream> fails tls::TlsError {
     let sess = try (*ctx).new_session(host);
-    let st = async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>.unstarted(move tcp, move sess);
-    return ok(async_tls::TlsConnectOp<async_tcp::AsyncTcpStream>.new(move st));
+    let st = async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>::unstarted(move tcp, move sess);
+    return ok(async_tls::TlsConnectOp<async_tcp::AsyncTcpStream>::new(move st));
 }
 
 async fn read_wire_timed(
@@ -258,7 +258,7 @@ async fn read_wire_timed(
             if let e = value {
                 return err(io_err_to_http(e));
             }
-            return err(HttpError.with_detail(.timeout, "HTTP read timed out"));
+            return err(HttpError::with_detail(.timeout, "HTTP read timed out"));
         },
     }
 }
@@ -284,7 +284,7 @@ async fn write_all_wire_timed(
             if let e = value {
                 return io_err_to_http(e);
             }
-            return HttpError.with_detail(.timeout, "HTTP write timed out");
+            return HttpError::with_detail(.timeout, "HTTP write timed out");
         },
     }
 }
@@ -306,7 +306,7 @@ async fn flush_wire_timed(wire: &mut ClientWire, to: Duration): HttpError? {
             if let e = value {
                 return io_err_to_http(e);
             }
-            return HttpError.with_detail(.timeout, "HTTP flush timed out");
+            return HttpError::with_detail(.timeout, "HTTP flush timed out");
         },
     }
 }
@@ -321,8 +321,8 @@ struct AsyncPoolKey {
 
 fn make_pool_key(p: &ParsedUrl): AsyncPoolKey {
     return AsyncPoolKey {
-        scheme: String.from((*p).base.scheme()),
-        host: String.from((*p).host.view()),
+        scheme: String::from((*p).base.scheme()),
+        host: String::from((*p).host.view()),
         port: (*p).port,
     };
 }
@@ -340,20 +340,20 @@ struct AsyncH2Conn {
 /// SAFETY(carried): `AsyncH2Conn` wraps exclusive TLS socket + `nghttp2_session*` touched only by the checkout owner.
 AsyncH2Conn impl unsafe Transfer;
 
-fn AsyncH2Conn.new(
+fn AsyncH2Conn::new(
     tls: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>,
     cfg: &ClientConfig
 ): Self fails HttpError {
-    var h2_cfg = h2_core::H2Config.default(true);
+    var h2_cfg = h2_core::H2Config::default(true);
     h2_cfg.limits.max_header_bytes = (*cfg).max_header_bytes;
     h2_cfg.limits.max_header_count = (*cfg).max_header_count;
     h2_cfg.limits.max_body_bytes = (*cfg).max_response_bytes;
-    var core = try h2_core::H2SessionCore.client(h2_cfg);
+    var core = try h2_core::H2SessionCore::client(h2_cfg);
     core.aggregate_response_fields();
     return ok(AsyncH2Conn { tls: move tls, core: move core });
 }
 
-fn AsyncH2Conn.is_reusable(self: &Self): bool {
+fn AsyncH2Conn.is_reusable(): bool {
     if (self.core.goaway_last_stream_id() != null) {
         return false;
     }
@@ -406,8 +406,8 @@ fn serialize_h1_request(
         (*parsed).path_and_query.view(),
         (*parsed).authority.view()
     );
-    let body_len: usize? = if (!(*req).body.is_empty() || (*req).method == Method.post ||
-        (*req).method == Method.put || (*req).method == Method.patch) {
+    let body_len: usize? = if (!(*req).body.is_empty() || (*req).method == Method::post ||
+        (*req).method == Method::put || (*req).method == Method::patch) {
         (*req).body.len()
     } else {
         null
@@ -442,9 +442,9 @@ fn finish_h1_out(
         has_body: _,
     } = move head;
     let ver = if (version_minor == 0) {
-        String.from("HTTP/1.0")
+        String::from("HTTP/1.0")
     } else {
-        String.from("HTTP/1.1")
+        String::from("HTTP/1.1")
     };
     return H1ExchangeOut {
         resp: ClientResponse {
@@ -477,15 +477,15 @@ async fn run_h1_async_exchange(
         return err(fe);
     }
 
-    var core = h1_core::H1ClientCore.new(
+    var core = h1_core::H1ClientCore::new(
         (*cfg).max_header_bytes,
         (*cfg).max_header_count,
         (*cfg).max_response_bytes
     );
     core.charge_reason_bytes();
-    var rx_buf = ArrayList<u8>.new();
+    var rx_buf = ArrayList<u8>::new();
     rx_buf.resize(READ_CHUNK_BYTES, 0);
-    var chunk_out = ArrayList<u8>.new();
+    var chunk_out = ArrayList<u8>::new();
     chunk_out.resize(READ_CHUNK_BYTES, 0);
 
     var head_opt: h1_core::H1ResponseHead? = null;
@@ -513,7 +513,7 @@ async fn run_h1_async_exchange(
                 return err(fe);
             }
             return err(
-                HttpError.with_detail(.protocol, "unexpected EOF reading response headers")
+                HttpError::with_detail(.protocol, "unexpected EOF reading response headers")
             );
         }
         progress.saw_response = true;
@@ -523,9 +523,9 @@ async fn run_h1_async_exchange(
     let head = if let h = move head_opt {
         move h
     } else {
-        return err(HttpError.of(.protocol));
+        return err(HttpError::of(.protocol));
     };
-    var body = ArrayList<u8>.new();
+    var body = ArrayList<u8>::new();
     var eof_closed = false;
     if (head.has_body) {
         while (true) {
@@ -551,7 +551,7 @@ async fn run_h1_async_exchange(
                         body.len() > (*cfg).max_response_bytes - step_got
                 ) {
                     return err(
-                        HttpError.with_detail(
+                        HttpError::with_detail(
                             .body_too_large,
                             "response body exceeded max_response_bytes"
                         )
@@ -604,11 +604,11 @@ fn split_h2_conn(c: AsyncH2Conn): H2Split {
     return H2Split { tls: move tls, core: move core };
 }
 
-fn H2Split.take_tls(self: &mut Self): async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? {
+mut fn H2Split.take_tls(): async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? {
     return memory::replace(&mut self.tls, null);
 }
 
-fn H2Split.take_core(self: &mut Self): h2_core::H2SessionCore? {
+mut fn H2Split.take_core(): h2_core::H2SessionCore? {
     return memory::replace(&mut self.core, null);
 }
 
@@ -622,10 +622,10 @@ fn finish_h2_out(
 ): H2ExchangeOut {
     return H2ExchangeOut {
         resp: ClientResponse {
-            status: Status.from_code(status),
+            status: Status::from_code(status),
             headers: move headers,
             body: move body,
-            http_version: String.from("HTTP/2"),
+            http_version: String::from("HTTP/2"),
         },
         conn: AsyncH2Conn { tls: move tls, core: move core },
         reusable: reusable,
@@ -660,9 +660,9 @@ fn h2_drain_events_sync(
             if ((stream_id == sid || stream_id == 0) && err_status != 0) {
                 progress.saw_response = true;
                 if (err_status == 431) {
-                    return HttpError.with_detail(.header_too_large, err_detail.view());
+                    return HttpError::with_detail(.header_too_large, err_detail.view());
                 }
-                return HttpError.with_detail(.protocol, err_detail.view());
+                return HttpError::with_detail(.protocol, err_detail.view());
             }
             if (stream_id == sid) {
                 progress.saw_response = true;
@@ -671,7 +671,7 @@ fn h2_drain_events_sync(
                         *got_status = status;
                         *got_headers = move headers;
                     } else if (status == 0) {
-                        return HttpError.with_detail(
+                        return HttpError::with_detail(
                             .protocol,
                             "HTTP/2 response headers missing :status"
                         );
@@ -692,7 +692,7 @@ fn h2_drain_events_sync(
                 if (!de.data.is_empty()) {
                     let dlen = de.data.len();
                     if (dlen > max_resp_bytes || (*body).len() > max_resp_bytes - dlen) {
-                        return HttpError.with_detail(
+                        return HttpError::with_detail(
                             .body_too_large,
                             "HTTP/2 response body exceeded max_response_bytes"
                         );
@@ -712,10 +712,10 @@ fn h2_drain_events_sync(
         if let ce = (*core).pop_closed() {
             if (ce.stream_id == sid) {
                 if (ce.error_code != 0) {
-                    return HttpError.with_detail(.protocol, "HTTP/2 stream reset by peer");
+                    return HttpError::with_detail(.protocol, "HTTP/2 stream reset by peer");
                 }
                 if (*got_status == 0) {
-                    return HttpError.with_detail(
+                    return HttpError::with_detail(
                         .protocol,
                         "HTTP/2 stream closed before response headers"
                     );
@@ -743,15 +743,15 @@ async fn run_h2_async_exchange(
     let split_tls = if let t = split.take_tls() {
         move t
     } else {
-        return err(HttpError.of(.io));
+        return err(HttpError::of(.io));
     };
     var core = if let c = split.take_core() {
         move c
     } else {
-        return err(HttpError.of(.io));
+        return err(HttpError::of(.io));
     };
     discard move split;
-    var wire = ClientWire.tls { s: move split_tls };
+    var wire = ClientWire::tls { s: move split_tls };
     let sid = try core.submit_request(
         (*req).method.as_str(),
         (*parsed).base.scheme(),
@@ -763,14 +763,14 @@ async fn run_h2_async_exchange(
     );
 
     let sensitive = (*req).headers.has_sensitive();
-    var tx = RequestWire.empty(sensitive);
+    var tx = RequestWire::empty(sensitive);
     let tx_buf = &mut tx.bytes;
-    var rx_buf = ArrayList<u8>.new();
+    var rx_buf = ArrayList<u8>::new();
     rx_buf.resize(READ_CHUNK_BYTES, 0);
 
     var got_status: u16 = 0;
-    var got_headers = Headers.new();
-    var body = ArrayList<u8>.new();
+    var got_headers = Headers::new();
+    var body = ArrayList<u8>::new();
     var done = false;
 
     while (!done) {
@@ -822,7 +822,7 @@ async fn run_h2_async_exchange(
         if (n == 0) {
             if (!done) {
                 return err(
-                    HttpError.with_detail(.protocol, "unexpected EOF on HTTP/2 connection")
+                    HttpError::with_detail(.protocol, "unexpected EOF on HTTP/2 connection")
                 );
             }
             break;
@@ -830,7 +830,7 @@ async fn run_h2_async_exchange(
         try core.feed(rx_buf.as_slice()[0..n]);
     }
     if (got_status == 0) {
-        return err(HttpError.with_detail(.protocol, "HTTP/2 response missing :status"));
+        return err(HttpError::with_detail(.protocol, "HTTP/2 response missing :status"));
     }
 
     // Drain any trailing WINDOW_UPDATE/PING ACKs queued by nghttp2 before returning connection to pool.
@@ -851,7 +851,7 @@ async fn run_h2_async_exchange(
     ) {
         move s
     } else {
-        return err(HttpError.of(.io));
+        return err(HttpError::of(.io));
     };
     return ok(
         finish_h2_out(
@@ -867,7 +867,7 @@ async fn run_h2_async_exchange(
 
 // ---------- `Context` scope helper ----------
 
-ref struct ClientScopeOp<ref O: task::Operation> impl task::Operation {
+ref struct ClientScopeOp<ref O: task::Operation>: task::Operation {
     inner: O;
     scope: task::Scope;
     ctx_scope: task::Scope;
@@ -877,14 +877,14 @@ ref struct ClientScopeOp<ref O: task::Operation> impl task::Operation {
     amb_hook: task::CancelHook?;
 }
 
-type ClientScopeOp.Output = O.Output;
+type ClientScopeOp::Output = O::Output;
 
 drop fn ClientScopeOp(self: &mut ClientScopeOp<O>) {
     self.ctx_hook = null;
     self.amb_hook = null;
 }
 
-fn ClientScopeOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output> {
+fn ClientScopeOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O::Output> {
     if (
         self.ctx_scope.is_cancelled() || self.amb_scope.is_cancelled() || cx.is_cancelled()
     ) {
@@ -895,9 +895,9 @@ fn ClientScopeOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Outp
         .ready { value } => {
             self.ctx_hook = null;
             self.amb_hook = null;
-            let prev_taken = memory::replace(&mut prev, task::Scope.none());
+            let prev_taken = memory::replace(&mut prev, task::Scope::none());
             memory::replace(&mut (*cx).scope, move prev_taken);
-            return task::Poll<O.Output>.ready { value: move value };
+            return task::Poll<O::Output>::ready { value: move value };
         },
         .pending => {
             let tw = cx.waker().clone();
@@ -913,21 +913,21 @@ fn ClientScopeOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Outp
                     .ready { value } => {
                         self.ctx_hook = null;
                         self.amb_hook = null;
-                        let prev_taken = memory::replace(&mut prev, task::Scope.none());
+                        let prev_taken = memory::replace(&mut prev, task::Scope::none());
                         memory::replace(&mut (*cx).scope, move prev_taken);
-                        return task::Poll<O.Output>.ready { value: move value };
+                        return task::Poll<O::Output>::ready { value: move value };
                     },
                     .pending => {},
                 }
             }
-            let prev_taken = memory::replace(&mut prev, task::Scope.none());
+            let prev_taken = memory::replace(&mut prev, task::Scope::none());
             memory::replace(&mut (*cx).scope, move prev_taken);
-            return task::Poll<O.Output>.pending;
+            return task::Poll<O::Output>::pending;
         },
     }
 }
 
-ref struct CancelConnectOp impl task::Operation {
+ref struct CancelConnectOp: task::Operation {
     inner: async_tcp::AsyncConnectHostOp;
     sc: task::Scope;
     cs: CancelSource;
@@ -935,7 +935,7 @@ ref struct CancelConnectOp impl task::Operation {
     cx_hook: task::CancelHook?;
 }
 
-type CancelConnectOp.Output = Result<async_tcp::AsyncTcpStream, io_error::IoError>;
+type CancelConnectOp::Output = Result<async_tcp::AsyncTcpStream, io_error::IoError>;
 
 drop fn CancelConnectOp(self: &mut CancelConnectOp) {
     self.sc_hook = null;
@@ -953,7 +953,7 @@ fn CancelConnectOp.poll(
         .ready { value } => {
             self.sc_hook = null;
             self.cx_hook = null;
-            return task::Poll<Result<async_tcp::AsyncTcpStream, io_error::IoError>>.ready {
+            return task::Poll<Result<async_tcp::AsyncTcpStream, io_error::IoError>>::ready {
                 value: move value
             };
         },
@@ -971,14 +971,14 @@ fn CancelConnectOp.poll(
                     .ready { value } => {
                         self.sc_hook = null;
                         self.cx_hook = null;
-                        return task::Poll<Result<async_tcp::AsyncTcpStream, io_error::IoError>>.ready {
+                        return task::Poll<Result<async_tcp::AsyncTcpStream, io_error::IoError>>::ready {
                             value: move value
                         };
                     },
                     .pending => {},
                 }
             }
-            return task::Poll<Result<async_tcp::AsyncTcpStream, io_error::IoError>>.pending;
+            return task::Poll<Result<async_tcp::AsyncTcpStream, io_error::IoError>>::pending;
         },
     }
 }
@@ -996,41 +996,41 @@ pub struct AsyncClient {
 /// Creates an `AsyncClient` using `ClientConfig.default()` and system root certificates.
 ///
 /// @fails Returns `tls::TlsError` if OS trust store or TLS context creation fails.
-pub fn AsyncClient.new(): Self fails tls::TlsError {
-    return AsyncClient.with_config(ClientConfig.default());
+pub fn AsyncClient::new(): Self fails tls::TlsError {
+    return AsyncClient::with_config(ClientConfig::default());
 }
 
 /// Creates an `AsyncClient` with `cfg` and system root certificates.
 ///
 /// @fails Returns `tls::TlsError` if OS trust store or TLS context creation fails.
-pub fn AsyncClient.with_config(cfg: ClientConfig): Self fails tls::TlsError {
+pub fn AsyncClient::with_config(cfg: ClientConfig): Self fails tls::TlsError {
     let alpns: StringView[2] = ["h2", "http/1.1"];
-    let tls_cfg = try tls::ClientConfig.system().with_alpn(&alpns[..]);
-    return AsyncClient.with_tls(move cfg, move tls_cfg);
+    let tls_cfg = try tls::ClientConfig::system().with_alpn(&alpns[..]);
+    return AsyncClient::with_tls(move cfg, move tls_cfg);
 }
 
 /// Creates an `AsyncClient` with `cfg` and custom `tls_cfg` (for custom CAs or cert pinning).
 ///
 /// @fails Returns `tls::TlsError` if TLS context creation fails.
-pub fn AsyncClient.with_tls(
+pub fn AsyncClient::with_tls(
     cfg: ClientConfig,
     tls_cfg: tls::ClientConfig
 ): Self fails tls::TlsError {
     let eff_tls = try build_effective_tls_config(&cfg, move tls_cfg);
-    let ctx = try tls::ClientContext.new(move eff_tls);
+    let ctx = try tls::ClientContext::new(move eff_tls);
     return ok(
         AsyncClient {
             config: move cfg,
             tls_ctx: move ctx,
-            pool: Mutex<AsyncConnPool>.new(
-                AsyncConnPool { conns: ArrayList<IdleAsyncConn>.new() }
+            pool: Mutex<AsyncConnPool>::new(
+                AsyncConnPool { conns: ArrayList<IdleAsyncConn>::new() }
             ),
         }
     );
 }
 
 fn AsyncClient.checkout_transport(
-    self: &Self,
+    
     key: &AsyncPoolKey,
     is_https: bool
 ): AsyncPooledTransport? {
@@ -1096,7 +1096,7 @@ fn AsyncClient.checkout_transport(
 }
 
 fn AsyncClient.checkin_transport(
-    self: &Self,
+    
     key: AsyncPoolKey,
     transport: AsyncPooledTransport
 ) {
@@ -1135,20 +1135,20 @@ fn AsyncClient.checkin_transport(
 
 @task::local
 async fn AsyncClient.open_transport(
-    self: &Self,
+    
     parsed: &ParsedUrl,
     dl: Instant?,
     sc: &task::Scope
 ): AsyncPooledTransport fails HttpError {
     try check_deadline_and_scope(dl, sc);
     if (self.config.connect_timeout.is_zero()) {
-        return err(HttpError.of(.timeout));
+        return err(HttpError::of(.timeout));
     }
     let cto = effective_step_timeout(self.config.connect_timeout, dl);
-    let cs = CancelSource.new();
+    let cs = CancelSource::new();
     let cctx = if let d = dl { cs.context().with_deadline(d) } else { cs.context() };
     let cop = CancelConnectOp {
-        inner: async_tcp::AsyncTcpStream.connect_host(
+        inner: async_tcp::AsyncTcpStream::connect_host(
             &cctx,
             (*parsed).host.view(),
             (*parsed).port
@@ -1167,7 +1167,7 @@ async fn AsyncClient.open_transport(
             if let e = value {
                 return err(io_err_to_http(e));
             }
-            return err(HttpError.with_detail(.timeout, "TCP connect timed out"));
+            return err(HttpError::with_detail(.timeout, "TCP connect timed out"));
         },
     }
     var tcp_opt: async_tcp::AsyncTcpStream? = null;
@@ -1184,12 +1184,12 @@ async fn AsyncClient.open_transport(
     let tcp = if let s = move tcp_opt {
         move s
     } else {
-        return err(HttpError.of(.io));
+        return err(HttpError::of(.io));
     };
     discard tcp.set_nodelay(true);
 
     if ((*parsed).base.scheme() == "http") {
-        return ok(AsyncPooledTransport.h1_tcp { stream: move tcp });
+        return ok(AsyncPooledTransport::h1_tcp { stream: move tcp });
     }
 
     let op_res = make_tls_client_connect_op(
@@ -1213,7 +1213,7 @@ async fn AsyncClient.open_transport(
     let tls_op = if let o = move tls_op_opt {
         move o
     } else {
-        return err(HttpError.of(.protocol));
+        return err(HttpError::of(.protocol));
     };
     let hto = effective_step_timeout(self.config.connect_timeout, dl);
     var hs_res: Result<
@@ -1228,7 +1228,7 @@ async fn AsyncClient.open_transport(
             if let e = value {
                 return err(io_err_to_http(e));
             }
-            return err(HttpError.with_detail(.timeout, "TLS handshake timed out"));
+            return err(HttpError::with_detail(.timeout, "TLS handshake timed out"));
         },
     }
     var tls_opt: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? = null;
@@ -1245,7 +1245,7 @@ async fn AsyncClient.open_transport(
     var tls_stream = if let s = move tls_opt {
         move s
     } else {
-        return err(HttpError.of(.protocol));
+        return err(HttpError::of(.protocol));
     };
 
     try check_deadline_and_scope(dl, sc);
@@ -1256,10 +1256,10 @@ async fn AsyncClient.open_transport(
         }
     }
     if (use_h2) {
-        let h2 = try AsyncH2Conn.new(move tls_stream, &self.config);
-        return ok(AsyncPooledTransport.h2_tls { conn: move h2 });
+        let h2 = try AsyncH2Conn::new(move tls_stream, &self.config);
+        return ok(AsyncPooledTransport::h2_tls { conn: move h2 });
     }
-    return ok(AsyncPooledTransport.h1_tls { stream: move tls_stream });
+    return ok(AsyncPooledTransport::h1_tls { stream: move tls_stream });
 }
 
 fn complete_h1_tcp_attempt(
@@ -1272,7 +1272,7 @@ fn complete_h1_tcp_attempt(
         if let ts = take_tcp_from_wire(move wire) {
             (*client).checkin_transport(
                 move key,
-                AsyncPooledTransport.h1_tcp { stream: move ts }
+                AsyncPooledTransport::h1_tcp { stream: move ts }
             );
         }
     }
@@ -1289,7 +1289,7 @@ fn complete_h1_tls_attempt(
         if let ts = take_tls_from_wire(move wire) {
             (*client).checkin_transport(
                 move key,
-                AsyncPooledTransport.h1_tls { stream: move ts }
+                AsyncPooledTransport::h1_tls { stream: move ts }
             );
         }
     }
@@ -1303,14 +1303,14 @@ fn complete_h2_attempt(
 ): ClientResponse {
     let H2ExchangeOut { resp, conn, reusable } = move out;
     if (reusable && conn.is_reusable()) {
-        (*client).checkin_transport(move key, AsyncPooledTransport.h2_tls { conn: move conn });
+        (*client).checkin_transport(move key, AsyncPooledTransport::h2_tls { conn: move conn });
     }
     return resp;
 }
 
 @task::local
 async fn AsyncClient.send_single_attempt(
-    self: &Self,
+    
     req: &mut ClientRequest,
     parsed: &ParsedUrl,
     transport: AsyncPooledTransport,
@@ -1319,7 +1319,7 @@ async fn AsyncClient.send_single_attempt(
     progress: &mut AttemptProgress
 ): ClientResponse fails HttpError {
     var tr = move transport;
-    let is_head = (*req).method == Method.head;
+    let is_head = (*req).method == Method::head;
     let want_ka = self.config.max_idle_per_host > 0;
     let key = make_pool_key(parsed);
 
@@ -1341,7 +1341,7 @@ async fn AsyncClient.send_single_attempt(
     if let s = move h1_tcp_opt {
         let req_wire = try serialize_h1_request(req, parsed, want_ka);
         let out = try await run_h1_async_exchange(
-            ClientWire.tcp { s: move s },
+            ClientWire::tcp { s: move s },
             req_wire.bytes.as_slice(),
             is_head,
             &self.config,
@@ -1355,7 +1355,7 @@ async fn AsyncClient.send_single_attempt(
     if let s = move h1_tls_opt {
         let req_wire = try serialize_h1_request(req, parsed, want_ka);
         let out = try await run_h1_async_exchange(
-            ClientWire.tls { s: move s },
+            ClientWire::tls { s: move s },
             req_wire.bytes.as_slice(),
             is_head,
             &self.config,
@@ -1370,15 +1370,15 @@ async fn AsyncClient.send_single_attempt(
         // Submit a complete, buffered request. Its actual byte count wins over
         // a supplied length. Leave the streaming core's framing policy intact.
         if (
-            !req.body.is_empty() || req.method == Method.post || req.method == Method.put ||
-                req.method == Method.patch
+            !req.body.is_empty() || req.method == Method::post || req.method == Method::put ||
+                req.method == Method::patch
         ) {
             let size = req.body.len();
-            var value = String.new();
+            var value = String::new();
             match value.try_write($"{size}") {
                 ok() => {},
                 err(_) => {
-                    return err(HttpError.of(.io));
+                    return err(HttpError::of(.io));
                 },
             }
             try req.headers.set("content-length", value.view());
@@ -1397,12 +1397,12 @@ async fn AsyncClient.send_single_attempt(
         return ok(complete_h2_attempt(self, move key, move out));
     }
 
-    return err(HttpError.of(.io));
+    return err(HttpError::of(.io));
 }
 
 @task::local
 async fn AsyncClient.send_once(
-    self: &Self,
+    
     req: &mut ClientRequest,
     parsed: &ParsedUrl,
     dl: Instant?,
@@ -1412,7 +1412,7 @@ async fn AsyncClient.send_once(
     let is_https = (*parsed).base.scheme() == "https";
 
     if let pooled = self.checkout_transport(&key, is_https) {
-        var progress = AttemptProgress.new();
+        var progress = AttemptProgress::new();
         var attempt_err: HttpError? = null;
         match await self.send_single_attempt(
             req,
@@ -1439,7 +1439,7 @@ async fn AsyncClient.send_once(
 
     try check_deadline_and_scope(dl, sc);
     let fresh = try await self.open_transport(parsed, dl, sc);
-    var fresh_progress = AttemptProgress.new();
+    var fresh_progress = AttemptProgress::new();
     return await self.send_single_attempt(
         req,
         parsed,
@@ -1452,12 +1452,12 @@ async fn AsyncClient.send_once(
 
 @task::local
 async fn AsyncClient.send_with_scope(
-    self: &Self,
+    
     req: ClientRequest,
     sc: task::Scope
 ): ClientResponse fails HttpError {
     var dl: Instant? = sc.deadline();
-    if let tot = Instant.now().checked_add(self.config.total_timeout) {
+    if let tot = Instant::now().checked_add(self.config.total_timeout) {
         if let cur = dl {
             if (tot < cur) {
                 dl = tot;
@@ -1474,9 +1474,9 @@ async fn AsyncClient.send_with_scope(
     // origin continue to use the parsed URL. The next hop gets a new authority.
     if let host = cur_req.headers.get("host") {
         if (host.byte_len() == 0) {
-            return err(HttpError.with_detail(.invalid_header, "invalid Host header"));
+            return err(HttpError::with_detail(.invalid_header, "invalid Host header"));
         }
-        parsed.authority = String.from(host);
+        parsed.authority = String::from(host);
         cur_req.headers.remove("host");
     }
     var hops: usize = 0;
@@ -1513,7 +1513,7 @@ async fn send_client_scope_impl(
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL/headers, TLS/protocol failure, or I/O error.
 @task::local
 pub async fn AsyncClient.send(
-    self: &Self,
+    
     req: ClientRequest
 ): ClientResponse fails HttpError {
     let sc = await task::current_scope();
@@ -1525,7 +1525,7 @@ pub async fn AsyncClient.send(
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL/headers, TLS/protocol failure, or I/O error.
 @task::local
 pub async fn AsyncClient.send_ctx(
-    self: &Self,
+    
     ctx: &Context,
     req: ClientRequest
 ): ClientResponse fails HttpError {
@@ -1537,10 +1537,10 @@ pub async fn AsyncClient.send_ctx(
     }
     let amb_sc = await task::current_scope();
     if (amb_sc.is_cancelled()) {
-        return err(HttpError.of(.cancelled));
+        return err(HttpError::of(.cancelled));
     }
     let ctx_sc = scope::from_context(ctx);
-    let combined_cs = CancelSource.new();
+    let combined_cs = CancelSource::new();
     var combined_ctx = combined_cs.context();
     if let d = (*ctx).deadline() {
         combined_ctx = combined_ctx.with_deadline(d);
@@ -1571,8 +1571,8 @@ pub async fn AsyncClient.send_ctx(
 ///
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL, protocol failure, or I/O error.
 @task::local
-pub async fn AsyncClient.get(self: &Self, url: StringView): ClientResponse fails HttpError {
-    return await self.send(ClientRequest.get(url));
+pub async fn AsyncClient.get(url: StringView): ClientResponse fails HttpError {
+    return await self.send(ClientRequest::get(url));
 }
 
 /// Sends an asynchronous HTTP `GET` request to `url` bounded by `ctx`.
@@ -1580,11 +1580,11 @@ pub async fn AsyncClient.get(self: &Self, url: StringView): ClientResponse fails
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL, protocol failure, or I/O error.
 @task::local
 pub async fn AsyncClient.get_ctx(
-    self: &Self,
+    
     ctx: &Context,
     url: StringView
 ): ClientResponse fails HttpError {
-    return await self.send_ctx(ctx, ClientRequest.get(url));
+    return await self.send_ctx(ctx, ClientRequest::get(url));
 }
 
 /// Sends an asynchronous HTTP `POST` request with raw `body` bytes and `Content-Type: content_type`.
@@ -1592,12 +1592,12 @@ pub async fn AsyncClient.get_ctx(
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL/content_type, protocol failure, or I/O error.
 @task::local
 pub async fn AsyncClient.post_bytes(
-    self: &Self,
+    
     url: StringView,
     content_type: StringView,
     body: Slice<u8>
 ): ClientResponse fails HttpError {
-    var req = ClientRequest.post(url).body_bytes(body);
+    var req = ClientRequest::post(url).body_bytes(body);
     try req.headers.set("Content-Type", content_type);
     return await self.send(move req);
 }
@@ -1607,14 +1607,14 @@ pub async fn AsyncClient.post_bytes(
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL, protocol failure, or I/O error.
 @task::local
 pub async fn AsyncClient.post_json<T: json_typed::Encode>(
-    self: &Self,
+    
     url: StringView,
     val: &T
 ): ClientResponse fails HttpError {
-    let req = match ClientRequest.post(url).body_json<T>(val) {
+    let req = match ClientRequest::post(url).body_json<T>(val) {
         ok(r) => move r,
         err(e) => {
-            return err(HttpError.with_detail(.invalid_request, e.description()));
+            return err(HttpError::with_detail(.invalid_request, e.description()));
         },
     };
     return await self.send(move req);

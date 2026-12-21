@@ -8,13 +8,13 @@ import std::random::rng::Rng;
 import std::string::StringView;
 
 /// Failure from the operating-system random source (`std::random::os`).
-pub enum RandomError impl fmt::Describe, Copy {
+pub enum RandomError: fmt::Describe, Copy {
     /// The OS CSPRNG failed or is unavailable on this target.
     unavailable,
 }
 
 /// Human-readable description of an OS RNG error (`fmt::Describe`).
-pub fn RandomError.description(self: &Self): StringView {
+pub fn RandomError.description(): StringView {
     return "OS cryptographic random source unavailable";
 }
 
@@ -34,23 +34,23 @@ pub fn try_fill(out: SliceMut<u8>) fails RandomError {
     let ptr = out.as_mut_ptr();
     @target::os("windows") {
         if (!try_fill_from_runtime(ptr, total)) {
-            return err(RandomError.unavailable);
+            return err(RandomError::unavailable);
         }
         return ok();
     }
     @target::os("linux") {
         if (!try_fill_from_runtime(ptr, total)) {
-            return err(RandomError.unavailable);
+            return err(RandomError::unavailable);
         }
         return ok();
     }
     @target::os("macos") {
         if (!try_fill_from_runtime(ptr, total)) {
-            return err(RandomError.unavailable);
+            return err(RandomError::unavailable);
         }
         return ok();
     }
-    return err(RandomError.unavailable);
+    return err(RandomError::unavailable);
 }
 
 /// Fills `out` with cryptographically strong random bytes from the host OS.
@@ -74,21 +74,21 @@ fn try_fill_from_runtime(ptr: u8*, total: usize): bool {
 }
 
 /// Operating-system CSPRNG adapter implementing `std::random::rng::Rng`.
-pub struct OsRng impl Rng, Copy {}
+pub struct OsRng: Rng, Copy {}
 
 /// Returns an `OsRng` handle.
-pub fn OsRng.new(): Self {
+pub fn OsRng::new(): Self {
     return OsRng {};
 }
 
 /// Fills `out` from the OS CSPRNG.
 /// @fails unavailable on OS RNG failure.
-pub fn OsRng.try_fill_bytes(self: &mut Self, out: SliceMut<u8>) fails RandomError {
+pub mut fn OsRng.try_fill_bytes(out: SliceMut<u8>) fails RandomError {
     return try_fill(out);
 }
 
 /// Returns a random 64-bit word from the OS CSPRNG (panics if the OS source fails).
-pub fn OsRng.next_u64(self: &mut Self): u64 {
+pub mut fn OsRng.next_u64(): u64 {
     return seed_u64();
 }
 

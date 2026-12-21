@@ -54,7 +54,7 @@ pub type allocate_fptr = extern C fn(u8**?, c_size): c_int;
 pub type deallocate_fptr = extern C fn(u8*?, c_size);
 
 /// Binding of the C type `Argon2_Context`.
-pub c struct Argon2_Context impl Copy {
+pub c struct Argon2_Context: Copy {
     /// C field `out`.
     pub out: u8*?;
     /// C field `outlen`.

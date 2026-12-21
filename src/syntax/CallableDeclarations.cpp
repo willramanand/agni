@@ -887,6 +887,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
                 break;
             case Function::WrittenReceiverMode::ByValue:
                 selfParam.m_Type = Type{"Self"};
+                selfParam.m_MutableBinding = true;
                 break;
             case Function::WrittenReceiverMode::None:
             case Function::WrittenReceiverMode::FieldView:

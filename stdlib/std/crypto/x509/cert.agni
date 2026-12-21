@@ -22,7 +22,7 @@ import std::time::system::SystemTime;
 /// Automatically frees its underlying `X509*` on drop and increments its atomic reference count
 /// on `clone()`. Safe to send and share across threads.
 /// SAFETY(immutable): `raw` is an immutable AWS-LC `X509*` (cached flags warmed in `from_raw`), shared via atomic `X509_up_ref` and freed via `X509_free`.
-pub struct Certificate impl unsafe Transfer, unsafe Share {
+pub struct Certificate: unsafe Transfer, unsafe Share {
     raw: awslc::X509*?;
 }
 
@@ -37,7 +37,7 @@ drop fn Certificate(self: &mut Certificate) {
 }
 
 /// Wraps an owned AWS-LC `X509*` handle and warms its cached extension flags.
-pub(pkg) fn Certificate.from_raw(raw: awslc::X509*): Certificate {
+pub(pkg) fn Certificate::from_raw(raw: awslc::X509*): Certificate {
     /// SAFETY(ffi): `raw` is a valid newly constructed `X509*`; `X509_get_extension_flags` initializes cached flags before sharing.
     unsafe {
         // Warm cached extension flags before this Certificate can be shared across threads.
@@ -48,12 +48,12 @@ pub(pkg) fn Certificate.from_raw(raw: awslc::X509*): Certificate {
 }
 
 /// Returns the underlying borrowed AWS-LC `X509*` pointer.
-pub(pkg) fn Certificate.as_raw(self: &Self): awslc::X509*? {
+pub(pkg) fn Certificate.as_raw(): awslc::X509*? {
     return self.raw;
 }
 
 /// Clones the certificate handle by incrementing AWS-LC's atomic `X509` reference count.
-pub fn Certificate.clone(self: &Self): Certificate {
+pub fn Certificate.clone(): Certificate {
     /// SAFETY(ffi): `self.raw` is a live `X509*` whose atomic refcount is incremented via `X509_up_ref`.
     unsafe {
         if let x = self.raw {
@@ -77,12 +77,12 @@ pub fn Certificate.clone(self: &Self): Certificate {
 /// settings.
 /// @fails invalid_pem These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.from_der(der: Slice<u8>): Certificate fails X509Error {
+pub fn Certificate::from_der(der: Slice<u8>): Certificate fails X509Error {
     if (der.len() == 0) {
-        return err(X509Error.invalid_der);
+        return err(X509Error::invalid_der);
     }
     if (der.len() > DEFAULT_MAX_DER_BYTES) {
-        return err(X509Error.limit_exceeded);
+        return err(X509Error::limit_exceeded);
     }
     /// SAFETY(ffi): `der.len()` is bounded in `(0..=DEFAULT_MAX_DER_BYTES]` for `d2i_X509`; trailing bytes free `x509` via `X509_free`.
     unsafe {
@@ -99,11 +99,11 @@ pub fn Certificate.from_der(der: Slice<u8>): Certificate fails X509Error {
         if let x509 = x509_opt {
             if (cur != start.add(der.len())) {
                 awslc::X509_free(x509);
-                return err(X509Error.invalid_der);
+                return err(X509Error::invalid_der);
             }
-            return ok(Certificate.from_raw(x509));
+            return ok(Certificate::from_raw(x509));
         }
-        return err(X509Error.invalid_der);
+        return err(X509Error::invalid_der);
     }
 }
 
@@ -121,15 +121,15 @@ fn is_cert_pem_label(label: StringView): bool {
 /// settings.
 /// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.from_pem<ref T: Text>(pem_text: T): Certificate fails X509Error {
+pub fn Certificate::from_pem<ref T: Text>(pem_text: T): Certificate fails X509Error {
     let view = pem_text.view();
     if (view.byte_len() == 0) {
-        return err(X509Error.invalid_pem);
+        return err(X509Error::invalid_pem);
     }
     if (view.byte_len() > DEFAULT_MAX_PEM_BYTES) {
-        return err(X509Error.limit_exceeded);
+        return err(X509Error::limit_exceeded);
     }
-    var it = match pem::iter_with_limits(view, pem::Limits.defaults()) {
+    var it = match pem::iter_with_limits(view, pem::Limits::defaults()) {
         ok(iter) => move iter,
         err(e) => {
             return err(xsys::map_pem_error(e));
@@ -140,7 +140,7 @@ pub fn Certificate.from_pem<ref T: Text>(pem_text: T): Certificate fails X509Err
             ok(maybe_blk) => {
                 if let blk = move maybe_blk {
                     if (is_cert_pem_label(blk.label.view())) {
-                        return Certificate.from_der(blk.data.as_slice());
+                        return Certificate::from_der(blk.data.as_slice());
                     }
                 } else {
                     break;
@@ -151,7 +151,7 @@ pub fn Certificate.from_pem<ref T: Text>(pem_text: T): Certificate fails X509Err
             },
         }
     }
-    return err(X509Error.invalid_pem);
+    return err(X509Error::invalid_pem);
 }
 
 /// Parses all `CERTIFICATE` PEM blocks from `pem_text` (up to `DEFAULT_MAX_BUNDLE_CERTS`).
@@ -164,36 +164,36 @@ pub fn Certificate.from_pem<ref T: Text>(pem_text: T): Certificate fails X509Err
 /// settings.
 /// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.from_pem_bundle<ref T: Text>(
+pub fn Certificate::from_pem_bundle<ref T: Text>(
     pem_text: T
 ): ArrayList<Certificate> fails X509Error {
     let view = pem_text.view();
     if (view.byte_len() == 0) {
-        return err(X509Error.invalid_pem);
+        return err(X509Error::invalid_pem);
     }
     if (view.byte_len() > DEFAULT_MAX_PEM_BYTES) {
-        return err(X509Error.limit_exceeded);
+        return err(X509Error::limit_exceeded);
     }
-    var it = match pem::iter_with_limits(view, pem::Limits.defaults()) {
+    var it = match pem::iter_with_limits(view, pem::Limits::defaults()) {
         ok(iter) => move iter,
         err(e) => {
             return err(xsys::map_pem_error(e));
         },
     };
-    var certs = ArrayList<Certificate>.new();
+    var certs = ArrayList<Certificate>::new();
     while (true) {
         match it.next() {
             ok(maybe_blk) => {
                 if let blk = move maybe_blk {
                     if (is_cert_pem_label(blk.label.view())) {
                         if (certs.len() >= DEFAULT_MAX_BUNDLE_CERTS) {
-                            return err(X509Error.limit_exceeded);
+                            return err(X509Error::limit_exceeded);
                         }
-                        let cert = try Certificate.from_der(blk.data.as_slice());
+                        let cert = try Certificate::from_der(blk.data.as_slice());
                         match certs.try_push(move cert) {
                             ok() => {},
                             err(_) => {
-                                return err(X509Error.out_of_memory);
+                                return err(X509Error::out_of_memory);
                             },
                         }
                     }
@@ -207,7 +207,7 @@ pub fn Certificate.from_pem_bundle<ref T: Text>(
         }
     }
     if (certs.len() == 0) {
-        return err(X509Error.invalid_pem);
+        return err(X509Error::invalid_pem);
     }
     return ok(certs);
 }
@@ -222,7 +222,7 @@ pub fn Certificate.from_pem_bundle<ref T: Text>(
 /// settings.
 /// @fails invalid_pem These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.to_der(self: &Self): ArrayList<u8> fails X509Error {
+pub fn Certificate.to_der(): ArrayList<u8> fails X509Error {
     /// SAFETY(ffi): `self.raw` is a live `X509*`; `i2d_X509` allocates `raw_ptr` of `n` bytes which is copied and freed via `OPENSSL_free`.
     unsafe {
         if let x = self.raw {
@@ -233,16 +233,16 @@ pub fn Certificate.to_der(self: &Self): ArrayList<u8> fails X509Error {
                     awslc::OPENSSL_free(p.cast<void>());
                 }
                 awslc::ERR_clear_error();
-                return err(X509Error.invalid_der);
+                return err(X509Error::invalid_der);
             }
             if let p = raw_ptr {
                 let len = n as usize; // ffi: checked > 0
-                var out = ArrayList<u8>.new();
+                var out = ArrayList<u8>::new();
                 match out.try_reserve(len) {
                     ok() => {},
                     err(_) => {
                         awslc::OPENSSL_free(p.cast<void>());
-                        return err(X509Error.out_of_memory);
+                        return err(X509Error::out_of_memory);
                     },
                 }
                 var i: usize = 0;
@@ -255,7 +255,7 @@ pub fn Certificate.to_der(self: &Self): ArrayList<u8> fails X509Error {
             }
         }
     }
-    return err(X509Error.invalid_der);
+    return err(X509Error::invalid_der);
 }
 
 /// Serializes the certificate as an RFC 7468 `"CERTIFICATE"` PEM string.
@@ -268,7 +268,7 @@ pub fn Certificate.to_der(self: &Self): ArrayList<u8> fails X509Error {
 /// settings.
 /// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.to_pem(self: &Self): String fails X509Error {
+pub fn Certificate.to_pem(): String fails X509Error {
     let der = try self.to_der();
     match pem::encode("CERTIFICATE", der.as_slice()) {
         ok(s) => {
@@ -289,7 +289,7 @@ pub fn Certificate.to_pem(self: &Self): String fails X509Error {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.subject_cn(self: &Self): String? fails X509Error {
+pub fn Certificate.subject_cn(): String? fails X509Error {
     /// SAFETY(ffi): `self.raw` is a live `X509*`; `X509_get_subject_name` returns an interior `X509_NAME*` borrowed for this call.
     unsafe {
         if let x = self.raw {
@@ -309,7 +309,7 @@ pub fn Certificate.subject_cn(self: &Self): String? fails X509Error {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.issuer_cn(self: &Self): String? fails X509Error {
+pub fn Certificate.issuer_cn(): String? fails X509Error {
     /// SAFETY(ffi): `self.raw` is a live `X509*`; `X509_get_issuer_name` returns an interior `X509_NAME*` borrowed for this call.
     unsafe {
         if let x = self.raw {
@@ -329,14 +329,14 @@ pub fn Certificate.issuer_cn(self: &Self): String? fails X509Error {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.serial_bytes(self: &Self): ArrayList<u8> fails X509Error {
+pub fn Certificate.serial_bytes(): ArrayList<u8> fails X509Error {
     /// SAFETY(ffi): `X509_get0_serialNumber` returns a borrowed `ASN1_INTEGER*` whose `ASN1_STRING_get0_data` buffer has `ASN1_STRING_length` bytes.
     unsafe {
         if let x = self.raw {
             if let sn = awslc::X509_get0_serialNumber(x.cast_const()) {
                 let dptr = awslc::ASN1_STRING_get0_data(sn);
                 let dlen = awslc::ASN1_STRING_length(sn);
-                var out = ArrayList<u8>.new();
+                var out = ArrayList<u8>::new();
                 if (dptr == null || dlen <= 0) {
                     out.push(0);
                     return ok(out);
@@ -346,7 +346,7 @@ pub fn Certificate.serial_bytes(self: &Self): ArrayList<u8> fails X509Error {
                     match out.try_reserve(n) {
                         ok() => {},
                         err(_) => {
-                            return err(X509Error.out_of_memory);
+                            return err(X509Error::out_of_memory);
                         },
                     }
                     var i: usize = 0;
@@ -359,7 +359,7 @@ pub fn Certificate.serial_bytes(self: &Self): ArrayList<u8> fails X509Error {
             }
         }
     }
-    return err(X509Error.invalid_der);
+    return err(X509Error::invalid_der);
 }
 
 /// Returns the certificate's `notBefore` validity start as a UTC `SystemTime`.
@@ -371,20 +371,20 @@ pub fn Certificate.serial_bytes(self: &Self): ArrayList<u8> fails X509Error {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.not_before(self: &Self): SystemTime fails X509Error {
+pub fn Certificate.not_before(): SystemTime fails X509Error {
     /// SAFETY(ffi): `X509_get0_notBefore` returns a borrowed `ASN1_TIME*` converted into stack `secs` via `ASN1_TIME_to_posix`.
     unsafe {
         if let x = self.raw {
             if let t = awslc::X509_get0_notBefore(x.cast_const()) {
                 var secs: i64 = 0;
                 if (awslc::ASN1_TIME_to_posix(t, &raw mut secs) == 1) {
-                    return ok(SystemTime.from_unix_secs(secs, 0));
+                    return ok(SystemTime::from_unix_secs(secs, 0));
                 }
             }
         }
         awslc::ERR_clear_error();
     }
-    return err(X509Error.invalid_der);
+    return err(X509Error::invalid_der);
 }
 
 /// Returns the certificate's `notAfter` validity end as a UTC `SystemTime`.
@@ -396,20 +396,20 @@ pub fn Certificate.not_before(self: &Self): SystemTime fails X509Error {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.not_after(self: &Self): SystemTime fails X509Error {
+pub fn Certificate.not_after(): SystemTime fails X509Error {
     /// SAFETY(ffi): `X509_get0_notAfter` returns a borrowed `ASN1_TIME*` converted into stack `secs` via `ASN1_TIME_to_posix`.
     unsafe {
         if let x = self.raw {
             if let t = awslc::X509_get0_notAfter(x.cast_const()) {
                 var secs: i64 = 0;
                 if (awslc::ASN1_TIME_to_posix(t, &raw mut secs) == 1) {
-                    return ok(SystemTime.from_unix_secs(secs, 0));
+                    return ok(SystemTime::from_unix_secs(secs, 0));
                 }
             }
         }
         awslc::ERR_clear_error();
     }
-    return err(X509Error.invalid_der);
+    return err(X509Error::invalid_der);
 }
 
 /// Returns all DNS names in the Subject Alternative Name (`SAN`) extension.
@@ -421,9 +421,9 @@ pub fn Certificate.not_after(self: &Self): SystemTime fails X509Error {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.san_dns_names(self: &Self): ArrayList<String> fails X509Error {
-    var out = ArrayList<String>.new();
-    var dummy_ips = ArrayList<IpAddr>.new();
+pub fn Certificate.san_dns_names(): ArrayList<String> fails X509Error {
+    var out = ArrayList<String>::new();
+    var dummy_ips = ArrayList<IpAddr>::new();
     /// SAFETY(ffi): `X509_get_ext_d2i(NID_SUBJECT_ALT_NAME)` returns an owned `GENERAL_NAMES*` guarded by `GeneralNamesGuard`.
     unsafe {
         if let x = self.raw {
@@ -439,7 +439,7 @@ pub fn Certificate.san_dns_names(self: &Self): ArrayList<String> fails X509Error
             };
             awslc::ERR_clear_error();
             if (gens.ptr == null && crit != -1) {
-                return err(X509Error.invalid_der);
+                return err(X509Error::invalid_der);
             }
             if let g = gens.ptr {
                 try xsys::collect_sans_from_gens(g, true, &mut out, false, &mut dummy_ips);
@@ -458,9 +458,9 @@ pub fn Certificate.san_dns_names(self: &Self): ArrayList<String> fails X509Error
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error {
-    var dummy_dns = ArrayList<String>.new();
-    var out = ArrayList<IpAddr>.new();
+pub fn Certificate.san_ip_addrs(): ArrayList<IpAddr> fails X509Error {
+    var dummy_dns = ArrayList<String>::new();
+    var out = ArrayList<IpAddr>::new();
     /// SAFETY(ffi): `X509_get_ext_d2i(NID_SUBJECT_ALT_NAME)` returns an owned `GENERAL_NAMES*` guarded by `GeneralNamesGuard`.
     unsafe {
         if let x = self.raw {
@@ -476,7 +476,7 @@ pub fn Certificate.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error 
             };
             awslc::ERR_clear_error();
             if (gens.ptr == null && crit != -1) {
-                return err(X509Error.invalid_der);
+                return err(X509Error::invalid_der);
             }
             if let g = gens.ptr {
                 try xsys::collect_sans_from_gens(g, false, &mut dummy_dns, true, &mut out);
@@ -487,7 +487,7 @@ pub fn Certificate.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error 
 }
 
 /// True if the certificate has `BasicConstraints` with `CA:TRUE`.
-pub fn Certificate.is_ca(self: &Self): bool {
+pub fn Certificate.is_ca(): bool {
     /// SAFETY(ffi): `self.raw` is a live `X509*` queried read-only via `X509_get_extension_flags`.
     unsafe {
         if let x = self.raw {
@@ -507,7 +507,7 @@ pub fn Certificate.is_ca(self: &Self): bool {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn Certificate.fingerprint_sha256(self: &Self): u8[32] fails X509Error {
+pub fn Certificate.fingerprint_sha256(): u8[32] fails X509Error {
     var digest: u8[32] = [0; 32];
     /// SAFETY(ffi): `digest` has 32 writable bytes matching `EVP_sha256()` output in `X509_digest`.
     unsafe {
@@ -526,5 +526,5 @@ pub fn Certificate.fingerprint_sha256(self: &Self): u8[32] fails X509Error {
             awslc::ERR_clear_error();
         }
     }
-    return err(X509Error.invalid_der);
+    return err(X509Error::invalid_der);
 }

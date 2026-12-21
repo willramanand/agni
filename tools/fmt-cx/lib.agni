@@ -98,7 +98,7 @@ fn sort_order(
     components: bool
 ) {
     let n = order.len();
-    var tmp = ArrayList<usize>.new();
+    var tmp = ArrayList<usize>::new();
     var z: usize = 0;
     while (z < n) {
         tmp.push(0);
@@ -154,7 +154,7 @@ fn sort_order(
 }
 
 fn shown(bytes: Slice<u8>): String {
-    return String.from_utf8_lossy(bytes);
+    return String::from_utf8_lossy(bytes);
 }
 
 fn fail(code: StringView, message: StringView, what: Slice<u8>): void fails Stop {
@@ -164,7 +164,7 @@ fn fail(code: StringView, message: StringView, what: Slice<u8>): void fails Stop
 }
 
 fn absolute(given: Slice<u8>): Path fails Stop {
-    match fs::absolute(PathView.from_bytes(given)) {
+    match fs::absolute(PathView::from_bytes(given)) {
         ok(path) => {
             return ok(path.view().normalize());
         },
@@ -277,7 +277,7 @@ fn visit(tool: &mut Tool, child: &Path, kind: fs::FileKind, name: StringView): v
 /// Regular `.agni` files below `dir` in sorted order; hidden / tool directories and links skipped
 /// (C++ `project::directory_sources`).
 fn walk(tool: &mut Tool, dir: &Path): void fails Stop {
-    var entries = ArrayList<fs::DirEntry>.new();
+    var entries = ArrayList<fs::DirEntry>::new();
     var readable = false;
     match fs::read_dir(dir) {
         ok(list) => {
@@ -289,10 +289,10 @@ fn walk(tool: &mut Tool, dir: &Path): void fails Stop {
     if (!readable) {
         try fail("FMT0002", "cannot read directory: ", dir.as_bytes());
     }
-    var buf = ArrayList<u8>.new();
-    var starts = ArrayList<usize>.new();
-    var ends = ArrayList<usize>.new();
-    var order = ArrayList<usize>.new();
+    var buf = ArrayList<u8>::new();
+    var starts = ArrayList<usize>::new();
+    var ends = ArrayList<usize>::new();
+    var order = ArrayList<usize>::new();
     var i: usize = 0;
     while (i < entries.len()) {
         starts.push(buf.len());
@@ -327,7 +327,7 @@ fn response_file(tool: &mut Tool, list: Slice<u8>): void fails Stop {
         try io::eprintln("FMT0001: @ must be followed by a path list file");
         return err(.reported);
     }
-    let path = PathView.from_bytes(list).to_path();
+    let path = PathView::from_bytes(list).to_path();
     let bytes = try read_all(&path, "cannot read path list: @");
     let body = bytes.as_slice()[bom(bytes.as_slice())..bytes.len()];
     // C++ checks each line for a NUL byte, then for UTF-8, before using any path.
@@ -500,7 +500,7 @@ fn piece(row: StringView, from: usize, to: usize): StringView from row {
     // SAFETY: `row` is well-formed UTF-8 and `from` / `to` sit on ASCII bytes or its ends:
     // scalar boundaries, so the piece is well-formed too. It keeps `row`'s loan.
     unsafe {
-        return StringView.from_utf8_unchecked(row.bytes()[from..to]);
+        return StringView::from_utf8_unchecked(row.bytes()[from..to]);
     }
 }
 
@@ -764,9 +764,9 @@ fn run_files(
 ): i32 fails Stop {
     // Drop repeats by canonical target: a file named twice is an error, a file reached again
     // through a directory (or a link) is formatted once. Sort the keys, scan equal runs.
-    var starts = ArrayList<usize>.new();
-    var ends = ArrayList<usize>.new();
-    var order = ArrayList<usize>.new();
+    var starts = ArrayList<usize>::new();
+    var ends = ArrayList<usize>::new();
+    var order = ArrayList<usize>::new();
     var i: usize = 0;
     while (i < tool.entries.len()) {
         starts.push(tool.entries[i].key_start);
@@ -808,7 +808,7 @@ fn run_files(
     while (i < tool.entries.len()) {
         let e = tool.entries[i];
         if (!e.dropped) {
-            let path = PathView.from_bytes(
+            let path = PathView::from_bytes(
                 tool.names.as_slice()[e.name_start..e.name_end]
             ).to_path();
             let regular = match fs::metadata(&path) {
@@ -852,7 +852,7 @@ fn run_files(
         while (i < tool.entries.len()) {
             let e = tool.entries[i];
             if (!e.dropped) {
-                let path = PathView.from_bytes(
+                let path = PathView::from_bytes(
                     tool.names.as_slice()[e.name_start..e.name_end]
                 ).to_path();
                 let same_bytes = match fs::read_file(&path) {
@@ -883,7 +883,7 @@ fn run_files(
             } else {
                 // Write through links: replace the canonical target, not a link to it.
                 match fs::write_atomic(
-                    PathView.from_bytes(
+                    PathView::from_bytes(
                         tool.keys.as_slice()[e.key_start..e.key_end]
                     ),
                     tool.outs.as_slice()[e.out_start..e.out_end]
@@ -906,15 +906,15 @@ fn run_files(
 fn run(args: &ArrayList<OsString>, data: Slice<u8>, has_stdin: bool): i32 fails Stop {
     var tool = Tool {
         check: false,
-        names: ArrayList<u8>.new(),
-        keys: ArrayList<u8>.new(),
-        entries: ArrayList<Entry>.new(),
-        outs: ArrayList<u8>.new(),
-        ins: ArrayList<u8>.new(),
+        names: ArrayList<u8>::new(),
+        keys: ArrayList<u8>::new(),
+        entries: ArrayList<Entry>::new(),
+        outs: ArrayList<u8>::new(),
+        ins: ArrayList<u8>::new(),
         fixed: false,
         fixed_options: writer::defaults(),
         cached: false,
-        cache_dir: ArrayList<u8>.new(),
+        cache_dir: ArrayList<u8>::new(),
         cache_options: writer::defaults(),
     };
     var stdin_mode = false;
@@ -1007,13 +1007,13 @@ fn run(args: &ArrayList<OsString>, data: Slice<u8>, has_stdin: bool): i32 fails 
 // The command vector is encoded as native OS byte strings, each terminated
 // by NUL. A zero-length argument is distinct from a missing argument.
 fn invoke(packed: Slice<u8>, data: Slice<u8>, has_stdin: bool): i32 {
-    var args = ArrayList<OsString>.new();
+    var args = ArrayList<OsString>::new();
     var start: usize = 0;
     for (i in 0..packed.len()) {
         if (packed[i] == 0) {
-            var bytes = ArrayList<u8>.new();
+            var bytes = ArrayList<u8>::new();
             bytes.extend_from_slice(packed[start..i]);
-            args.push(OsString.from_bytes(move bytes));
+            args.push(OsString::from_bytes(move bytes));
             start = i + 1;
         }
     }
@@ -1044,9 +1044,9 @@ export C unsafe fn fmt_bridge_run(
         /// synchronously, under the lifetime of the caller's storage.
         unsafe {
             let anchor: u8 = 0;
-            let packed = Slice.from_raw_parts(&anchor, p, argv_len);
+            let packed = Slice::from_raw_parts(&anchor, p, argv_len);
             if let q = input {
-                return invoke(packed, Slice.from_raw_parts(&anchor, q, input_len), true);
+                return invoke(packed, Slice::from_raw_parts(&anchor, q, input_len), true);
             }
             if (input_len == 0) {
                 return invoke(packed, slice::empty<u8>(), false);

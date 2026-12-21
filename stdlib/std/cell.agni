@@ -14,13 +14,13 @@ pub struct Cell<T> {
 }
 
 /// A cell holding `value`.
-pub const fn Cell.new(value: T): Self {
-    return Cell<T> { inner: InteriorMut<T>.new(move value) };
+pub const fn Cell::new(value: T): Self {
+    return Cell<T> { inner: InteriorMut<T>::new(move value) };
 }
 
 /// Returns a copy of the contents. `T` must implement `Copy`.
 /// help: a non-Copy `T` moves out with `replace` or `into_inner`
-pub fn Cell<T: Copy>.get(self: &Self): T {
+pub fn Cell<T: Copy>.get(): T {
     /// SAFETY(raw-rw): Single-threaded (`not Share`) `Cell` keeps `inner` aligned and initialized for bitwise `Copy` read.
     unsafe {
         return self.inner.get_ptr().read();
@@ -28,12 +28,12 @@ pub fn Cell<T: Copy>.get(self: &Self): T {
 }
 
 /// Stores `value`; the old contents are dropped (any `T`).
-pub fn Cell.set(self: &Self, value: T) {
+pub fn Cell.set(value: T) {
     let _old = self.replace(move value);
 }
 
 /// Stores `value` and returns the old contents.
-pub fn Cell.replace(self: &Self, value: T): T {
+pub fn Cell.replace(value: T): T {
     /// SAFETY(raw-rw): Single-threaded (`not Share`) `Cell` reads the initialized slot once and overwrites it before returning.
     unsafe {
         let p = self.inner.get_ptr();
@@ -44,7 +44,7 @@ pub fn Cell.replace(self: &Self, value: T): T {
 }
 
 /// Exchanges the contents of two cells (the same cell twice is a no-op).
-pub fn Cell.swap(self: &Self, other: &Cell<T>) {
+pub fn Cell.swap(other: &Cell<T>) {
     /// SAFETY(raw-rw): Both `self` and `other` hold initialized `T` on the current thread (same-cell reads then writes in order).
     unsafe {
         let a = self.inner.get_ptr();
@@ -57,7 +57,7 @@ pub fn Cell.swap(self: &Self, other: &Cell<T>) {
 }
 
 /// Unwraps the contents.
-pub fn Cell.into_inner(self: Self): T {
+pub move fn Cell.into_inner(): T {
     /// SAFETY(raw-rw): Caller owns `self` uniquely, reads `inner` once, and `forget` avoids double-drop of `self`.
     unsafe {
         let value = self.inner.get_ptr().read();

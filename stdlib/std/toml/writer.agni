@@ -34,7 +34,7 @@ fn write_raw(w: &mut WriteRef, bytes: Slice<u8>) fails Error {
             return ok();
         },
         err(e) => {
-            return err(Error.from_io(e));
+            return err(Error::from_io(e));
         },
     }
 }
@@ -168,19 +168,19 @@ fn write_f64(w: &mut WriteRef, v: f64) fails Error {
 }
 
 fn write_date(w: &mut WriteRef, d: &Date) fails Error {
-    var out = ArrayList<u8>.with_capacity(10);
+    var out = ArrayList<u8>::with_capacity(10);
     val_mod::append_date_bytes(&mut out, d);
     return write_raw(w, out.as_slice());
 }
 
 fn write_time(w: &mut WriteRef, t: &Time) fails Error {
-    var out = ArrayList<u8>.with_capacity(18);
+    var out = ArrayList<u8>::with_capacity(18);
     val_mod::append_time_bytes(&mut out, t);
     return write_raw(w, out.as_slice());
 }
 
 fn write_datetime(w: &mut WriteRef, dt: &DateTime) fails Error {
-    var out = ArrayList<u8>.with_capacity(32);
+    var out = ArrayList<u8>::with_capacity(32);
     val_mod::append_datetime_bytes(&mut out, dt);
     return write_raw(w, out.as_slice());
 }
@@ -301,19 +301,19 @@ fn write_table_body(
     while (i < n) {
         let e = tbl.entry_at(i);
         if let sub = e.value.as_table() {
-            var kcopy = String.new();
-            match String.try_from(e.key.view()) {
+            var kcopy = String::new();
+            match String::try_from(e.key.view()) {
                 ok(s) => {
                     kcopy = move s;
                 },
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
             match prefix.try_push(move kcopy) {
                 ok() => {},
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
             if (*wrote_anything) {
@@ -327,19 +327,19 @@ fn write_table_body(
             prefix.pop();
         } else if let arr = e.value.as_array() {
             if (is_aot_array(arr)) {
-                var kcopy = String.new();
-                match String.try_from(e.key.view()) {
+                var kcopy = String::new();
+                match String::try_from(e.key.view()) {
                     ok(s) => {
                         kcopy = move s;
                     },
                     err(_) => {
-                        return err(Error.from_kind(.out_of_memory));
+                        return err(Error::from_kind(.out_of_memory));
                     },
                 }
                 match prefix.try_push(move kcopy) {
                     ok() => {},
                     err(_) => {
-                        return err(Error.from_kind(.out_of_memory));
+                        return err(Error::from_kind(.out_of_memory));
                     },
                 }
                 var j: usize = 0;
@@ -367,8 +367,8 @@ fn write_table_body(
 /// Serializes `table` as a TOML v1.0.0 table into any `std::io::Write` sink.
 /// @fails Error `io_error` or `out_of_memory` if writing or buffering fails.
 pub fn write_table<ref W: Write>(table: &Table, out: &mut W) fails Error {
-    var w = WriteRef.new(move out);
-    var prefix = ArrayList<String>.new();
+    var w = WriteRef::new(move out);
+    var prefix = ArrayList<String>::new();
     var wrote_anything = false;
     return write_table_body(&mut w, table, &mut prefix, &mut wrote_anything);
 }
@@ -376,14 +376,14 @@ pub fn write_table<ref W: Write>(table: &Table, out: &mut W) fails Error {
 /// Serializes `table` into a TOML v1.0.0 `String`.
 /// @fails Error `out_of_memory` or `invalid_utf8` if formatting fails.
 pub fn table_to_string(table: &Table): String fails Error {
-    var sink = ByteWriter.new();
+    var sink = ByteWriter::new();
     try write_table(table, &mut sink);
-    match String.from_utf8((move sink).into_bytes()) {
+    match String::from_utf8((move sink).into_bytes()) {
         ok(s) => {
             return ok(s);
         },
         err(_) => {
-            return err(Error.from_kind(.invalid_utf8));
+            return err(Error::from_kind(.invalid_utf8));
         },
     }
 }
@@ -391,17 +391,17 @@ pub fn table_to_string(table: &Table): String fails Error {
 /// Serializes a standalone `Value` in TOML inline literal syntax into `String`.
 /// @fails Error `out_of_memory` or `invalid_utf8` if formatting fails.
 pub fn value_to_string(val: &Value): String fails Error {
-    var sink = ByteWriter.new();
+    var sink = ByteWriter::new();
     {
-        var w = WriteRef.new(&mut sink);
+        var w = WriteRef::new(&mut sink);
         try write_inline_value(&mut w, val);
     }
-    match String.from_utf8((move sink).into_bytes()) {
+    match String::from_utf8((move sink).into_bytes()) {
         ok(s) => {
             return ok(s);
         },
         err(_) => {
-            return err(Error.from_kind(.invalid_utf8));
+            return err(Error::from_kind(.invalid_utf8));
         },
     }
 }
@@ -409,6 +409,6 @@ pub fn value_to_string(val: &Value): String fails Error {
 /// Serializes a standalone `Value` in TOML inline literal syntax directly to `out`.
 /// @fails Error `io_error` or `out_of_memory` if writing or buffering fails.
 pub fn write_value<ref W: Write>(val: &Value, out: &mut W) fails Error {
-    var w = WriteRef.new(move out);
+    var w = WriteRef::new(move out);
     return write_inline_value(&mut w, val);
 }

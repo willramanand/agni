@@ -28,7 +28,7 @@ import std::string::StringView;
 import std::string::unicode;
 
 /// Which stringprep profile to apply (RFC 3454 section 7).
-pub enum Profile impl Copy {
+pub enum Profile: Copy {
     /// Strings looked up or compared on arrival (a password sent by a client): unassigned code points pass.
     query,
     /// Strings kept for later (a password set on the server): unassigned code points are rejected.
@@ -59,7 +59,7 @@ fn rules(profile: Profile): Rules {
 }
 
 /// Why a string cannot be prepared. The offending code point is not reported: the text is often a secret.
-pub enum SaslprepError impl fmt::Describe, Copy {
+pub enum SaslprepError: fmt::Describe, Copy {
     /// The prepared text holds a prohibited code point (RFC 4013 section 2.3).
     prohibited,
     /// The text holds a code point unassigned in Unicode 3.2 (`stored` and `postgres` profiles, RFC 3454
@@ -73,7 +73,7 @@ pub enum SaslprepError impl fmt::Describe, Copy {
 }
 
 /// Human-readable description of a SASLprep error.
-pub fn SaslprepError.description(self: &Self): StringView {
+pub fn SaslprepError.description(): StringView {
     return match self {
         .prohibited => "SASLprep: prohibited character",
         .unassigned => "SASLprep: unassigned code point",
@@ -108,7 +108,7 @@ pub fn SaslprepError.description(self: &Self): StringView {
 /// }
 /// ```
 pub fn prepare(text: StringView, profile: Profile): String fails SaslprepError {
-    return prepare_in(text, profile, AllocRef.heap());
+    return prepare_in(text, profile, AllocRef::heap());
 }
 
 /// `prepare` with the result and the working buffers (freed before returning) from `allocator`.
@@ -129,26 +129,26 @@ pub fn prepare_in(
     }
     if (i < b.len() && b[i] < 0x80) {
         // ASCII controls are prohibited (table C.2.1) wherever they stand.
-        return err(SaslprepError.prohibited);
+        return err(SaslprepError::prohibited);
     }
     let r = rules(profile);
     if (i == b.len()) {
         // Printable ASCII: nothing maps, NFKC changes nothing, nothing is prohibited, no right-to-left.
         if (b.len() == 0 && r.postgres) {
-            return err(SaslprepError.prohibited);
+            return err(SaslprepError::prohibited);
         }
-        var copy = String.using(move allocator);
+        var copy = String::using(move allocator);
         match copy.try_push_str(text) {
             ok() => {},
             err(_e) => { // fallback: error translated to domain error type
-                return err(SaslprepError.out_of_memory);
+                return err(SaslprepError::out_of_memory);
             },
         }
         return ok(copy);
     }
     return match prepare_general(b, r, move allocator) {
         ok(made) => finish(move made),
-        err(_e) => err(SaslprepError.out_of_memory), // fallback: error translated to domain error type
+        err(_e) => err(SaslprepError::out_of_memory), // fallback: error translated to domain error type
     };
 }
 
@@ -173,7 +173,7 @@ fn prepare_general(
     // Step 1, mapping (RFC 4013 section 2.1, 2.2): C.1.2 before B.1, as PostgreSQL and libidn order it.
     // `stored` checks A.1 on the input so that code points assigned after Unicode 3.2 cannot slip through
     // the newer NFKC; `postgres` checks only the mapped text, as PostgreSQL does.
-    var mapped = String.using(allocator.clone());
+    var mapped = String::using(allocator.clone());
     try mapped.try_reserve(b.len());
     var at: usize = 0;
     while (at < b.len()) {
@@ -183,8 +183,8 @@ fn prepare_general(
         if (r.unassigned_input && (f & tbl::FLAG_UNASSIGNED) != 0) {
             return ok(
                 Prepared {
-                    text: String.using(move allocator),
-                    problem: SaslprepError.unassigned
+                    text: String::using(move allocator),
+                    problem: SaslprepError::unassigned
                 }
             );
         }
@@ -192,7 +192,7 @@ fn prepare_general(
             try mapped.try_push(' ');
         } else if ((f & tbl::FLAG_MAP_NOTHING) != 0) {
             continue;
-        } else if let c = char.from_u32(s.value) {
+        } else if let c = char::from_u32(s.value) {
             try mapped.try_push(c);
         }
     }
@@ -202,13 +202,13 @@ fn prepare_general(
         if (mapped.is_empty()) {
             return ok(
                 Prepared {
-                    text: String.using(move allocator),
-                    problem: SaslprepError.prohibited
+                    text: String::using(move allocator),
+                    problem: SaslprepError::prohibited
                 }
             );
         }
         if let problem = check(mapped.view(), r.unassigned_output) {
-            return ok(Prepared { text: String.using(move allocator), problem: problem });
+            return ok(Prepared { text: String::using(move allocator), problem: problem });
         }
         let made = try unicode::try_normalize_in(mapped.view(), .nfkc, move allocator);
         return ok(Prepared { text: move made, problem: null });
@@ -233,10 +233,10 @@ fn check(text: StringView, unassigned: bool): SaslprepError? {
         let s = next_scalar(b, at);
         let f = flags(s.value);
         if ((f & tbl::FLAG_PROHIBITED) != 0) {
-            return SaslprepError.prohibited;
+            return SaslprepError::prohibited;
         }
         if (unassigned && (f & tbl::FLAG_UNASSIGNED) != 0) {
-            return SaslprepError.unassigned;
+            return SaslprepError::unassigned;
         }
         let is_randal = (f & tbl::FLAG_RANDAL) != 0;
         if (at == 0) {
@@ -248,7 +248,7 @@ fn check(text: StringView, unassigned: bool): SaslprepError? {
         at += s.length;
     }
     if (randal && (lcat || !first_randal || !last_randal)) {
-        return SaslprepError.bidi;
+        return SaslprepError::bidi;
     }
     return null;
 }

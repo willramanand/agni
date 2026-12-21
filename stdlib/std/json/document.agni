@@ -26,7 +26,7 @@ import std::string::float;
 import std::string::view::Text;
 
 /// JSON value discriminator (`Value.kind()`).
-pub enum ValueKind impl ops::Eq, Copy {
+pub enum ValueKind: ops::Eq, Copy {
     missing,
     null_value,
     boolean,
@@ -36,7 +36,7 @@ pub enum ValueKind impl ops::Eq, Copy {
     object,
 }
 
-fn ValueKind.code(self: &Self): u32 {
+fn ValueKind.code(): u32 {
     return match *self {
         .missing => 0,
         .null_value => 1,
@@ -49,7 +49,7 @@ fn ValueKind.code(self: &Self): u32 {
 }
 
 /// Equality on `ValueKind`.
-pub fn ValueKind.eq(self: &Self, other: &Self): bool {
+pub fn ValueKind.eq(other: &Self): bool {
     return self.code() == other.code();
 }
 
@@ -90,13 +90,13 @@ pub struct Document {
 }
 
 /// Borrowed cursor into a parsed `Document` (`ValueKind.missing` when lookup missed).
-pub ref struct Value impl Copy {
+pub ref struct Value: Copy {
     doc: &Document;
     index: usize;
 }
 
 /// One object member `{ key, value }` yielded by `Value.members()`.
-pub ref struct Member impl Copy {
+pub ref struct Member: Copy {
     /// Member key.
     pub key: StringView;
     /// Member value.
@@ -104,16 +104,16 @@ pub ref struct Member impl Copy {
 }
 
 /// Iterator over an object's retained members in source order (`Value.members()`).
-pub ref struct Members impl iter::Iterator, Copy {
+pub ref struct Members: iter::Iterator, Copy {
     doc: &Document;
     cursor: usize;
     end_idx: usize;
 }
 
-type Members.Item = Member;
+type Members::Item = Member;
 
 /// Next object member, or `null` at the end.
-pub fn Members.next(self: &mut Self): Member? from self.doc {
+pub mut fn Members.next(): Member? from self.doc {
     if (self.cursor >= self.end_idx) {
         return null;
     }
@@ -123,7 +123,7 @@ pub fn Members.next(self: &mut Self): Member? from self.doc {
     var key_view = "";
     /// SAFETY(pun): Parsed JSON key slice `[kstart..kstart+klen]` is validated UTF-8 inside `doc.input`.
     unsafe {
-        key_view = StringView.from_utf8_unchecked(
+        key_view = StringView::from_utf8_unchecked(
             self.doc.input.as_slice()[kstart..kstart + klen]
         );
     }
@@ -139,16 +139,16 @@ pub fn Members.next(self: &mut Self): Member? from self.doc {
 }
 
 /// Iterator over an array value's elements in source order (`Value.items()`).
-pub ref struct Items impl iter::Iterator, Copy {
+pub ref struct Items: iter::Iterator, Copy {
     doc: &Document;
     cursor: usize;
     end_idx: usize;
 }
 
-type Items.Item = Value;
+type Items::Item = Value;
 
 /// Next array element, or `null` at the end.
-pub fn Items.next(self: &mut Self): Value? from self.doc {
+pub mut fn Items.next(): Value? from self.doc {
     if (self.cursor >= self.end_idx) {
         return null;
     }
@@ -362,7 +362,7 @@ fn try_index_members(
     let end = doc.tape[obj_idx].payload as usize;
     while (cursor < end) {
         let idx = node_index(cursor);
-        var hash = SipHash13.with_keys(0x4A534F4E5F4B4559, 0x4D454D424552535F);
+        var hash = SipHash13::with_keys(0x4A534F4E5F4B4559, 0x4D454D424552535F);
         hash.write(key_slice_at(doc, idx));
         var slot = (hash.finish() % (slots.len() as u64)) as usize;
         var probes: usize = 0;
@@ -552,8 +552,8 @@ fn build_document(
             err_mod::fail_at(input.as_slice(), .input_too_large, MAX_DOCUMENT_BYTES)
         );
     }
-    var tape = ArrayList<Node>.using(alloc.clone());
-    var frames = ArrayList<ContainerFrame>.using(alloc.clone());
+    var tape = ArrayList<Node>::using(alloc.clone());
+    var frames = ArrayList<ContainerFrame>::using(alloc.clone());
     var item_count: usize = 0;
 
     // Slot 0 = sentinel missing node, Slot 1 = root value.
@@ -564,7 +564,7 @@ fn build_document(
     {
         let input_slice = input.as_slice();
         let base_addr = input_slice.as_ptr().addr();
-        var r = Reader.new(input_slice, options);
+        var r = Reader::new(input_slice, options);
 
         while (true) {
             let tok = try r.next();
@@ -767,7 +767,7 @@ fn build_document(
     var doc = Document { input: move input, tape: move tape };
 
     // Phase 3: compare decoded keys. The default reject path never compacts.
-    var scratch = ArrayList<u32>.using(move alloc);
+    var scratch = ArrayList<u32>::using(move alloc);
     var changed = false;
     var ti: usize = 1;
     while (ti < doc.tape.len()) {
@@ -793,7 +793,7 @@ fn build_document(
 /// Parses UTF-8 JSON bytes into an owned `Document` using `Heap` allocator and `options`.
 /// @fails Reports invalid JSON input, incompatible settings or exceeded parser limits.
 pub fn parse_bytes(bytes: Slice<u8>, options: &Options): Document fails Error {
-    return Document.using(bytes, options, AllocRef.heap());
+    return Document::using(bytes, options, AllocRef::heap());
 }
 
 /// Parses any `Text` (`StringView`, `&String`) using strict RFC 8259 defaults (`Options.default()`).
@@ -809,14 +809,14 @@ pub fn parse_with<ref T: Text>(text: T, options: &Options): Document fails Error
 }
 
 fn parse_text_view(view: StringView): Document fails Error {
-    let opts = Options.default();
+    let opts = Options::default();
     return parse_bytes(view.bytes(), &opts);
 }
 
 /// Builds a `Document` taking ownership of `bytes` directly without copying the input buffer,
 /// using `bytes`'s allocator for the parsed node tape.
 /// @fails Reports invalid JSON input, incompatible settings or exceeded parser limits.
-pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails Error {
+pub fn Document::from_bytes(bytes: ArrayList<u8>, options: &Options): Document fails Error {
     try err_mod::validate_options(options);
     let alloc = bytes.allocator().clone();
     return build_document(move bytes, options, move alloc);
@@ -824,7 +824,7 @@ pub fn Document.from_bytes(bytes: ArrayList<u8>, options: &Options): Document fa
 
 /// Builds a `Document` copying `bytes` into an input buffer and node tape backed by `allocator`.
 /// @fails Rejects invalid JSON writer state or propagates a failure writing the next fragment.
-pub fn Document.using(
+pub fn Document::using(
     bytes: Slice<u8>,
     options: &Options,
     allocator: AllocRef
@@ -835,7 +835,7 @@ pub fn Document.using(
             err_mod::fail_at(bytes, .input_too_large, options.limits.max_input_bytes)
         );
     }
-    var buf = ArrayList<u8>.using(move allocator);
+    var buf = ArrayList<u8>::using(move allocator);
     match buf.try_extend_from_slice(bytes) {
         ok() => {},
         err(_ae) => { // fallback: error translated to domain error type
@@ -847,7 +847,7 @@ pub fn Document.using(
 }
 
 /// Returns the root `Value` of this `Document`.
-pub fn Document.root(self: &Self): Value {
+pub fn Document.root(): Value {
     if (self.tape.len() <= 1) {
         return Value { doc: self, index: MISSING_INDEX };
     }
@@ -860,7 +860,7 @@ fn doc_push_bytes(out: &mut ArrayList<u8>, s: Slice<u8>) fails Error {
             return ok();
         },
         err(_) => {
-            return err(Error.from_kind(.out_of_memory));
+            return err(Error::from_kind(.out_of_memory));
         },
     }
 }
@@ -871,7 +871,7 @@ fn doc_push_byte(out: &mut ArrayList<u8>, b: u8) fails Error {
             return ok();
         },
         err(_) => {
-            return err(Error.from_kind(.out_of_memory));
+            return err(Error::from_kind(.out_of_memory));
         },
     }
 }
@@ -944,7 +944,7 @@ fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
         if let fv = val.as_f64() {
             let bits = memory::bitcast<u64>(fv);
             if ((bits & 0x7FF0000000000000) == 0x7FF0000000000000) {
-                return err(Error.from_kind(.non_finite_float));
+                return err(Error::from_kind(.non_finite_float));
             }
             var fbuf: u8[32] = [0; 32];
             let fn_len = float::format_f64(fv, (&mut fbuf)[0..32]);
@@ -956,7 +956,7 @@ fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
             let len = (bnode.payload >> 32) as usize;
             return doc_push_bytes(out, val.doc.input.as_slice()[start..start + len]);
         }
-        return err(Error.from_kind(.writer_state));
+        return err(Error::from_kind(.writer_state));
     }
     if (k == .string) {
         return doc_push_quoted(out, val.as_str() ?? "");
@@ -987,26 +987,26 @@ fn doc_append_value(out: &mut ArrayList<u8>, val: Value) fails Error {
         }
         return doc_push_byte(out, b'}');
     }
-    return err(Error.from_kind(.writer_state));
+    return err(Error::from_kind(.writer_state));
 }
 
 /// Serializes this `Document` into a compact JSON `String`.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn Document.to_string(self: &Self): String fails Error {
-    var out = ArrayList<u8>.new();
+pub fn Document.to_string(): String fails Error {
+    var out = ArrayList<u8>::new();
     try doc_append_value(&mut out, self.root());
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return ok(s);
         },
         err(_) => {
-            return err(Error.from_kind(.writer_state));
+            return err(Error::from_kind(.writer_state));
         },
     }
 }
 
 /// Returns the `ValueKind` of this `Value`.
-pub fn Value.kind(self: Self): ValueKind {
+pub move fn Value.kind(): ValueKind {
     let nk = self.doc.tape[self.index].tag & 0xF;
     if (nk == NK_NULL) {
         return .null_value;
@@ -1030,7 +1030,7 @@ pub fn Value.kind(self: Self): ValueKind {
 }
 
 /// Returns number of elements (array) or retained members (object), or `0` otherwise.
-pub fn Value.len(self: Self): usize {
+pub move fn Value.len(): usize {
     let node = self.doc.tape[self.index];
     let nk = node.tag & 0xF;
     if (nk == NK_ARRAY || nk == NK_OBJECT) {
@@ -1040,11 +1040,11 @@ pub fn Value.len(self: Self): usize {
 }
 
 /// Looks up `key` on an object `Value`; returns `.missing` when absent or not an object.
-pub fn Value.get<ref T: Text>(self: Self, key: T): Value {
+pub move fn Value.get<ref T: Text>(key: T): Value {
     return self.get_view(key.view());
 }
 
-fn Value.get_view(self: Self, key: StringView): Value {
+move fn Value.get_view(key: StringView): Value {
     let node = self.doc.tape[self.index];
     if ((node.tag & 0xF) != NK_OBJECT) {
         return Value { doc: self.doc, index: MISSING_INDEX };
@@ -1073,7 +1073,7 @@ fn Value.get_view(self: Self, key: StringView): Value {
 }
 
 /// Indexes element `index` of an array `Value`; returns `.missing` if out of bounds or not an array.
-pub fn Value.at(self: Self, index: usize): Value {
+pub move fn Value.at(index: usize): Value {
     let node = self.doc.tape[self.index];
     if ((node.tag & 0xF) != NK_ARRAY) {
         return Value { doc: self.doc, index: MISSING_INDEX };
@@ -1124,11 +1124,11 @@ fn parse_pointer_index(token: Slice<u8>): usize? {
 }
 
 /// Evaluates an RFC 6901 JSON Pointer (`""` -> `self`, `"/a/0/b~1c"` -> member/index traversal).
-pub fn Value.pointer<ref T: Text>(self: Self, path: T): Value {
+pub move fn Value.pointer<ref T: Text>(path: T): Value {
     return self.pointer_view(path.view());
 }
 
-fn Value.pointer_view(self: Self, path: StringView): Value {
+move fn Value.pointer_view(path: StringView): Value {
     let bytes = path.bytes();
     if (bytes.is_empty()) {
         return self;
@@ -1155,7 +1155,7 @@ fn Value.pointer_view(self: Self, path: StringView): Value {
                 /// SAFETY(pun): JSON Pointer `raw_seg` is delimited by ASCII `/` in validated UTF-8 `path`.
                 unsafe {
                     cur_idx = (Value { doc: self.doc, index: cur_idx }).get_view(
-                        StringView.from_utf8_unchecked(raw_seg)
+                        StringView::from_utf8_unchecked(raw_seg)
                     ).index;
                 }
             } else if (cur_nk == NK_ARRAY) {
@@ -1169,7 +1169,7 @@ fn Value.pointer_view(self: Self, path: StringView): Value {
             }
         } else {
             // Decode ~1 -> '/', ~0 -> '~'
-            var heap_seg = ArrayList<u8>.new();
+            var heap_seg = ArrayList<u8>::new();
             let use_heap = raw_seg.len() > 256;
             if (use_heap) {
                 heap_seg.reserve(raw_seg.len());
@@ -1206,11 +1206,11 @@ fn Value.pointer_view(self: Self, path: StringView): Value {
                 unsafe {
                     if (use_heap) {
                         cur_idx = (Value { doc: self.doc, index: cur_idx }).get_view(
-                            StringView.from_utf8_unchecked(heap_seg.as_slice())
+                            StringView::from_utf8_unchecked(heap_seg.as_slice())
                         ).index;
                     } else {
                         cur_idx = (Value { doc: self.doc, index: cur_idx }).get_view(
-                            StringView.from_utf8_unchecked(stack_buf[0..dlen])
+                            StringView::from_utf8_unchecked(stack_buf[0..dlen])
                         ).index;
                     }
                 }
@@ -1227,7 +1227,7 @@ fn Value.pointer_view(self: Self, path: StringView): Value {
 }
 
 /// Returns boolean value if this `Value` is a boolean, else `null`.
-pub fn Value.as_bool(self: Self): bool? {
+pub move fn Value.as_bool(): bool? {
     let node = self.doc.tape[self.index];
     if ((node.tag & 0xF) != NK_BOOL) {
         return null;
@@ -1236,7 +1236,7 @@ pub fn Value.as_bool(self: Self): bool? {
 }
 
 /// Returns exact signed `i64` if this `Value` is an integer in `[i64::MIN, i64::MAX]`, else `null`.
-pub fn Value.as_i64(self: Self): i64? {
+pub move fn Value.as_i64(): i64? {
     let node = self.doc.tape[self.index];
     let nk = node.tag & 0xF;
     if (nk == NK_I64) {
@@ -1249,7 +1249,7 @@ pub fn Value.as_i64(self: Self): i64? {
 }
 
 /// Returns exact unsigned `u64` if this `Value` is a non-negative integer in `0..=u64::MAX`, else `null`.
-pub fn Value.as_u64(self: Self): u64? {
+pub move fn Value.as_u64(): u64? {
     let node = self.doc.tape[self.index];
     let nk = node.tag & 0xF;
     if (nk == NK_U64) {
@@ -1265,7 +1265,7 @@ pub fn Value.as_u64(self: Self): u64? {
 }
 
 /// Returns finite `f64` if this `Value` is a finite number, else `null`.
-pub fn Value.as_f64(self: Self): f64? {
+pub move fn Value.as_f64(): f64? {
     let node = self.doc.tape[self.index];
     let nk = node.tag & 0xF;
     if (nk == NK_F64) {
@@ -1281,7 +1281,7 @@ pub fn Value.as_f64(self: Self): f64? {
 }
 
 /// Returns string view if this `Value` is a string, else `null`.
-pub fn Value.as_str(self: Self): StringView? {
+pub move fn Value.as_str(): StringView? {
     let node = self.doc.tape[self.index];
     if ((node.tag & 0xF) != NK_STRING) {
         return null;
@@ -1290,14 +1290,14 @@ pub fn Value.as_str(self: Self): StringView? {
     let len = (node.payload >> 32) as usize;
     /// SAFETY(pun): Raw JSON tape span `[start..start+len]` is validated UTF-8 from `doc.input`.
     unsafe {
-        return StringView.from_utf8_unchecked(
+        return StringView::from_utf8_unchecked(
             self.doc.input.as_slice()[start..start + len]
         );
     }
 }
 
 /// Iterates the retained `(key, value)` members in source order, empty for other values.
-pub fn Value.members(self: Self): Members {
+pub move fn Value.members(): Members {
     let node = self.doc.tape[self.index];
     if ((node.tag & 0xF) != NK_OBJECT) {
         return Members { doc: self.doc, cursor: 0, end_idx: 0 };
@@ -1310,7 +1310,7 @@ pub fn Value.members(self: Self): Members {
 }
 
 /// Returns an iterator over an array's element `Value`s (empty if not an array).
-pub fn Value.items(self: Self): Items {
+pub move fn Value.items(): Items {
     let node = self.doc.tape[self.index];
     if ((node.tag & 0xF) != NK_ARRAY) {
         return Items { doc: self.doc, cursor: 0, end_idx: 0 };
@@ -1323,7 +1323,7 @@ pub fn Value.items(self: Self): Items {
 }
 
 /// Returns the original digits of an integer too large for 64 bits, or null for other values.
-pub(pkg) fn Value.bignum_raw(self: Self): StringView? {
+pub(pkg) move fn Value.bignum_raw(): StringView? {
     let node = self.doc.tape[self.index];
     if ((node.tag & 0xF) != NK_BIGNUM) {
         return null;
@@ -1332,7 +1332,7 @@ pub(pkg) fn Value.bignum_raw(self: Self): StringView? {
     let len = (node.payload >> 32) as usize;
     /// SAFETY(pun): Raw JSON tape span `[start..start+len]` is validated UTF-8 from `doc.input`.
     unsafe {
-        return StringView.from_utf8_unchecked(
+        return StringView::from_utf8_unchecked(
             self.doc.input.as_slice()[start..start + len]
         );
     }

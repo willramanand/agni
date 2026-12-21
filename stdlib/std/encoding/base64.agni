@@ -12,7 +12,7 @@ const STD_ALPHABET: StringView = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrst
 const URL_ALPHABET: StringView = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 /// Error returned when decoding Base64 or Base64URL input fails strict RFC 4648 validation.
-pub enum Base64Error impl fmt::Describe, Copy {
+pub enum Base64Error: fmt::Describe, Copy {
     /// Input length is invalid for the selected padding mode.
     invalid_length,
     /// Input contains a byte outside the selected Base64 alphabet.
@@ -24,7 +24,7 @@ pub enum Base64Error impl fmt::Describe, Copy {
 }
 
 /// Human-readable description of a `Base64Error`.
-pub fn Base64Error.description(self: &Self): StringView {
+pub fn Base64Error.description(): StringView {
     return match *self {
         .invalid_length => "invalid base64 input length",
         .invalid_byte => "invalid base64 byte",
@@ -168,7 +168,7 @@ fn append_str_with(
 }
 
 fn encode_with(src: Slice<u8>, alphabet: Slice<u8>, padded: bool): String {
-    var out = String.new();
+    var out = String::new();
     append_str_with(&mut out, src, alphabet, padded);
     return out;
 }
@@ -203,27 +203,27 @@ fn decode_char(b: u8, is_url: bool): u8? {
 
 fn decode_digit(b: u8, is_url: bool): u8 fails Base64Error {
     if (b == 61) {
-        return err(Base64Error.invalid_padding);
+        return err(Base64Error::invalid_padding);
     }
     if let v = decode_char(b, is_url) {
         return ok(v);
     }
-    return err(Base64Error.invalid_byte);
+    return err(Base64Error::invalid_byte);
 }
 
 fn decode_with(src: StringView, is_url: bool, padded: bool): ArrayList<u8> fails Base64Error {
     let bytes = src.bytes();
     let n = bytes.len();
     if (n == 0) {
-        return ok(ArrayList<u8>.new());
+        return ok(ArrayList<u8>::new());
     }
     if (padded) {
         if (n % 4 != 0) {
-            return err(Base64Error.invalid_length);
+            return err(Base64Error::invalid_length);
         }
     } else {
         if (n % 4 == 1) {
-            return err(Base64Error.invalid_length);
+            return err(Base64Error::invalid_length);
         }
     }
     var full_end: usize = 0;
@@ -232,7 +232,7 @@ fn decode_with(src: StringView, is_url: bool, padded: bool): ArrayList<u8> fails
     } else {
         full_end = n - (n % 4);
     }
-    var out = ArrayList<u8>.with_capacity((n / 4) * 3 + 3);
+    var out = ArrayList<u8>::with_capacity((n / 4) * 3 + 3);
     var i: usize = 0;
     while (i < full_end) {
         let v0 = try decode_digit(bytes[i], is_url);
@@ -251,17 +251,17 @@ fn decode_with(src: StringView, is_url: bool, padded: bool): ArrayList<u8> fails
         let b3 = bytes[full_end + 3];
         if (b2 == 61) {
             if (b3 != 61) {
-                return err(Base64Error.invalid_padding);
+                return err(Base64Error::invalid_padding);
             }
             if ((v1 & 0x0F) != 0) {
-                return err(Base64Error.non_canonical);
+                return err(Base64Error::non_canonical);
             }
             out.push((v0 << 2) | (v1 >> 4));
         } else {
             let v2 = try decode_digit(b2, is_url);
             if (b3 == 61) {
                 if ((v2 & 0x03) != 0) {
-                    return err(Base64Error.non_canonical);
+                    return err(Base64Error::non_canonical);
                 }
                 out.push((v0 << 2) | (v1 >> 4));
                 out.push(((v1 & 0x0F) << 4) | (v2 >> 2));
@@ -278,7 +278,7 @@ fn decode_with(src: StringView, is_url: bool, padded: bool): ArrayList<u8> fails
             let v0 = try decode_digit(bytes[full_end], is_url);
             let v1 = try decode_digit(bytes[full_end + 1], is_url);
             if ((v1 & 0x0F) != 0) {
-                return err(Base64Error.non_canonical);
+                return err(Base64Error::non_canonical);
             }
             out.push((v0 << 2) | (v1 >> 4));
         } else if (rem == 3) {
@@ -286,7 +286,7 @@ fn decode_with(src: StringView, is_url: bool, padded: bool): ArrayList<u8> fails
             let v1 = try decode_digit(bytes[full_end + 1], is_url);
             let v2 = try decode_digit(bytes[full_end + 2], is_url);
             if ((v2 & 0x03) != 0) {
-                return err(Base64Error.non_canonical);
+                return err(Base64Error::non_canonical);
             }
             out.push((v0 << 2) | (v1 >> 4));
             out.push(((v1 & 0x0F) << 4) | (v2 >> 2));

@@ -17,7 +17,7 @@ const EMPTY_BYTE: u8 = 0;
 const MAX_U64: u64 = 0xFFFFFFFFFFFFFFFF;
 
 /// Supported AEAD algorithms backed by AWS-LC.
-pub enum Algorithm impl Eq, Copy {
+pub enum Algorithm: Eq, Copy {
     aes_128_gcm,
     aes_256_gcm,
     chacha20_poly1305,
@@ -38,12 +38,12 @@ fn alg_id(alg: Algorithm): u32 {
 }
 
 /// Equality check for AEAD algorithm tags.
-pub fn Algorithm.Eq.eq(self: &Self, other: &Self): bool {
+pub fn Algorithm::Eq.eq(other: &Self): bool {
     return alg_id(*self) == alg_id(*other);
 }
 
 /// Required key length in bytes for `self`.
-pub fn Algorithm.key_len(self: &Self): usize {
+pub fn Algorithm.key_len(): usize {
     return match self {
         .aes_128_gcm => 16,
         .aes_256_gcm => 32,
@@ -56,7 +56,7 @@ pub fn Algorithm.key_len(self: &Self): usize {
 
 /// Required nonce length in bytes for `self` (12 bytes for GCM/ChaCha20-Poly1305/GCM-SIV, 24 bytes
 /// for XChaCha20-Poly1305).
-pub fn Algorithm.nonce_len(self: &Self): usize {
+pub fn Algorithm.nonce_len(): usize {
     return match self {
         .xchacha20_poly1305 => 24,
         _ => 12,
@@ -65,7 +65,7 @@ pub fn Algorithm.nonce_len(self: &Self): usize {
 
 /// Authentication tag overhead in bytes appended to sealed ciphertexts (16 bytes for all supported
 /// algorithms).
-pub fn Algorithm.tag_len(self: &Self): usize {
+pub fn Algorithm.tag_len(): usize {
     discard self;
     return 16;
 }
@@ -107,7 +107,7 @@ struct AeadCtx {
 ///
 /// Omits `ops::Eq`, prints redacted via `fmt::Describe`, and cleanses its key schedule state on
 /// drop. The schedule lives at a stable heap address, so a `Key` may be moved freely.
-pub struct Key impl fmt::Describe {
+pub struct Key: fmt::Describe {
     ctx: own AeadCtx;
     alg: Algorithm;
 }
@@ -124,7 +124,7 @@ drop fn Key(self: &mut Key) {
 }
 
 /// Prints `"Key(redacted)"` so AEAD key schedules cannot enter logs or traces.
-pub fn Key.description(self: &Self): StringView {
+pub fn Key.description(): StringView {
     discard self;
     return "Key(redacted)";
 }
@@ -136,9 +136,9 @@ pub fn Key.description(self: &Self): StringView {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
-pub fn Key.new(algorithm: Algorithm, bytes: Slice<u8>): Self fails CryptoError {
+pub fn Key::new(algorithm: Algorithm, bytes: Slice<u8>): Self fails CryptoError {
     if (bytes.len() != algorithm.key_len()) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     // NC review NC4: init in place at the context's final (heap) address.
     var boxed = new AeadCtx { ctx: memory_core::c_zeroed<sys::EVP_AEAD_CTX>() };
@@ -164,13 +164,13 @@ pub fn Key.new(algorithm: Algorithm, bytes: Slice<u8>): Self fails CryptoError {
                 memory_core::size_of<sys::EVP_AEAD_CTX>()
             );
         }
-        return err(CryptoError.unsupported);
+        return err(CryptoError::unsupported);
     }
     return ok(Key { ctx: move boxed, alg: algorithm });
 }
 
 /// Returns the algorithm configured for this key.
-pub fn Key.algorithm(self: &Self): Algorithm {
+pub fn Key.algorithm(): Algorithm {
     return self.alg;
 }
 
@@ -182,18 +182,18 @@ pub fn Key.algorithm(self: &Self): Algorithm {
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn Key.seal(
-    self: &Self,
+    
     nonce: Slice<u8>,
     aad: Slice<u8>,
     plain: Slice<u8>,
     out: SliceMut<u8>
 ): usize fails CryptoError {
     if (nonce.len() != self.alg.nonce_len()) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     let tag_len = self.alg.tag_len();
     if (out.len() < plain.len() || out.len() - plain.len() < tag_len) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     var out_len: c_size = 0;
     var ok_seal: c_int = 0;
@@ -213,7 +213,7 @@ pub fn Key.seal(
         );
     }
     if (ok_seal != 1) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     return ok(out_len as usize);
 }
@@ -227,7 +227,7 @@ pub fn Key.seal(
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails entropy These cases belong to other operations on the shared error type.
 pub fn Key.open(
-    self: &Self,
+    
     nonce: Slice<u8>,
     aad: Slice<u8>,
     sealed: Slice<u8>,
@@ -235,16 +235,16 @@ pub fn Key.open(
 ): usize fails CryptoError {
     if (nonce.len() != self.alg.nonce_len()) {
         crypto::cleanse(out);
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     let tag_len = self.alg.tag_len();
     if (sealed.len() < tag_len) {
         crypto::cleanse(out);
-        return err(CryptoError.authentication_failed);
+        return err(CryptoError::authentication_failed);
     }
     if (out.len() < sealed.len() - tag_len) {
         crypto::cleanse(out);
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     var out_len: c_size = 0;
     var ok_open: c_int = 0;
@@ -270,7 +270,7 @@ pub fn Key.open(
     }
     if (ok_open != 1) {
         crypto::cleanse(out);
-        return err(CryptoError.authentication_failed);
+        return err(CryptoError::authentication_failed);
     }
     return ok(out_len as usize);
 }
@@ -279,7 +279,7 @@ pub fn Key.open(
 ///
 /// Refuses to seal once `counter` reaches `u64::MAX` (`0xFFFFFFFFFFFFFFFF`) rather than wrapping.
 /// Omits `ops::Eq`, prints redacted via `fmt::Describe`, and cleanses state on drop.
-pub struct Sealer impl fmt::Describe {
+pub struct Sealer: fmt::Describe {
     aead_key: Key;
     prefix: u32;
     count: u64;
@@ -294,29 +294,29 @@ drop fn Sealer(self: &mut Sealer) {
 }
 
 /// Prints `"Sealer(redacted)"` so sealed key/counter state cannot leak into logs.
-pub fn Sealer.description(self: &Self): StringView {
+pub fn Sealer.description(): StringView {
     discard self;
     return "Sealer(redacted)";
 }
 
 /// Creates a `Sealer` starting at counter 0 with a 32-bit `prefix` for 96-bit nonce algorithms.
-pub fn Sealer.new(key: Key, prefix: u32): Self {
+pub fn Sealer::new(key: Key, prefix: u32): Self {
     return Sealer { aead_key: move key, prefix: prefix, count: 0 };
 }
 
 /// Creates a `Sealer` starting at `start_counter` with a 32-bit `prefix` (useful for tests or
 /// persisted epoch counters).
-pub fn Sealer.from_counter(key: Key, prefix: u32, start_counter: u64): Self {
+pub fn Sealer::from_counter(key: Key, prefix: u32, start_counter: u64): Self {
     return Sealer { aead_key: move key, prefix: prefix, count: start_counter };
 }
 
 /// Borrows the underlying AEAD `Key`.
-pub fn Sealer.key(self: &Self): &Key {
+pub fn Sealer.key(): &Key {
     return &self.aead_key;
 }
 
 /// Returns the next counter value that will be assigned.
-pub fn Sealer.counter(self: &Self): u64 {
+pub fn Sealer.counter(): u64 {
     return self.count;
 }
 
@@ -346,18 +346,18 @@ fn encode_nonce96(prefix: u32, counter: u64): u8[12] {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
-pub fn Sealer.seal(
-    self: &mut Self,
+pub mut fn Sealer.seal(
+    
     aad: Slice<u8>,
     plain: Slice<u8>,
     out_nonce: &mut u8[12],
     out: SliceMut<u8>
 ): usize fails CryptoError {
     if (self.aead_key.alg.nonce_len() != 12) {
-        return err(CryptoError.unsupported);
+        return err(CryptoError::unsupported);
     }
     if (self.count == MAX_U64) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     let nonce = encode_nonce96(self.prefix, self.count);
     let written = try self.aead_key.seal(&nonce[..], aad, plain, out);

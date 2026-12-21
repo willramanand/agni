@@ -32,14 +32,14 @@ import std::string::view::Text;
 
 /// JSON-only override for a struct field or enum variant wire name (takes precedence over `@serial::Rename`).
 @meta::annotation("field", "variant")
-pub ref struct Rename impl Copy {
+pub ref struct Rename: Copy {
     /// Wire name used in JSON.
     pub name: StringView;
 }
 
 /// Omits a struct or enum-variant field from JSON encoding when its value encodes as `null` (such as an absent `T?`).
 @meta::annotation("field")
-pub struct SkipIfNull impl Copy {}
+pub struct SkipIfNull: Copy {}
 
 const SERIAL: serial::Support = serial::Support {
     rename: true,
@@ -53,7 +53,7 @@ type FieldPtr<T> = T*;
 
 fn decode_string_owned(s: Str, r: &Reader): String fails Error {
     if let v = s.view() {
-        match String.try_from(v) {
+        match String::try_from(v) {
             ok(out) => {
                 return ok(out);
             },
@@ -62,7 +62,7 @@ fn decode_string_owned(s: Str, r: &Reader): String fails Error {
             },
         }
     }
-    var buf = ArrayList<u8>.new();
+    var buf = ArrayList<u8>::new();
     match buf.try_resize_zeroed(s.raw_len()) {
         ok() => {},
         err(_ae) => { // fallback: error translated to domain error type
@@ -75,7 +75,7 @@ fn decode_string_owned(s: Str, r: &Reader): String fails Error {
         decoded_len = dec.byte_len();
     }
     buf.truncate(decoded_len);
-    match String.from_utf8(move buf) {
+    match String::from_utf8(move buf) {
         ok(out) => {
             return ok(out);
         },
@@ -141,15 +141,15 @@ fn decode_unsigned_range(r: &mut Reader, max_v: u64): u64 fails Error {
 /// Typed JSON decoder. Structs implementing `Decode` without custom methods derive a
 /// `const for` object decoder honoring `@serial::{Rename, Skip, Default, DenyUnknown}` and `@json::Rename`.
 pub interface Decode {
-    fn is_optional_json(): bool {
+    fn Self::is_optional_json(): bool {
         return false;
     }
 
-    fn default_json(r: &Reader): Self fails Error {
+    fn Self::default_json(r: &Reader): Self fails Error {
         return err(r.error_at_token(.missing_field));
     }
 
-    fn decode_json(r: &mut Reader): Self fails Error {
+    fn Self::decode_json(r: &mut Reader): Self fails Error {
         // UA2: checked per conformance; a hidden field could never be filled in.
         static_assert(
             !meta::has_hidden<Self>(),
@@ -171,17 +171,17 @@ pub interface Decode {
         const for (_f in meta::fields<Self>()) {
             field_count += 1;
         }
-        var seen = match FieldMask.new(field_count) {
+        var seen = match FieldMask::new(field_count) {
             ok(mask) => move mask,
             err(_) => {
                 return err(r.error_at_token(.out_of_memory));
             },
         };
-        var slot = memory::Uninit<Self>.new();
+        var slot = memory::Uninit<Self>::new();
         var failed: Error? = null;
 
         while (true) {
-            var tok = Token.end;
+            var tok = Token::end;
             match r.next() {
                 ok(t) => {
                     tok = t;
@@ -200,7 +200,7 @@ pub interface Decode {
             }
             var target_idx: i64 = -1;
             {
-                var key_buf = ArrayList<u8>.new();
+                var key_buf = ArrayList<u8>::new();
                 match decode_str_view(r.str(), &mut key_buf, &*r) {
                     ok(key_sv) => {
                         const for <F: Decode>(f in meta::fields<Self>()) {
@@ -254,7 +254,7 @@ pub interface Decode {
                                 },
                             }
                         } else {
-                            match F.decode_json(r) {
+                            match F::decode_json(r) {
                                 ok(v) => {
                                     /// SAFETY(init): Slot already marked `seen`; drops prior initialized field value before writing replacement `v`.
                                     unsafe {
@@ -274,7 +274,7 @@ pub interface Decode {
                             }
                         }
                     } else {
-                        match F.decode_json(r) {
+                        match F::decode_json(r) {
                             ok(v) => {
                                 /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` from decoded JSON value before marking `seen`.
                                 unsafe {
@@ -311,9 +311,9 @@ pub interface Decode {
                         }
                         seen.set(f.index());
                     } else if (
-                        f.has<serial::Skip>() || f.has<serial::Default>() || F.is_optional_json()
+                        f.has<serial::Skip>() || f.has<serial::Default>() || F::is_optional_json()
                     ) {
-                        match F.default_json(&*r) {
+                        match F::default_json(&*r) {
                             ok(v) => {
                                 /// SAFETY(init): Initializes missing/skipped `f.offset()` slot inside `Uninit<Self>` via `default_json` before marking `seen`.
                                 unsafe {
@@ -360,15 +360,15 @@ pub interface Decode {
 /// Typed JSON encoder. Structs implementing `Encode` without custom methods derive a
 /// `const for` object serializer honoring `@serial::{Rename, Skip}` and `@json::{Rename, SkipIfNull}`.
 pub interface Encode {
-    fn is_null_json(self: &Self): bool {
+    fn is_null_json(): bool {
         return false;
     }
 
-    fn should_skip_json(self: &Self): bool {
+    fn should_skip_json(): bool {
         return false;
     }
 
-    fn encode_json(self: &Self, w: &mut Writer) fails Error {
+    fn encode_json(w: &mut Writer) fails Error {
         // UA2: checked per conformance; skipping a hidden field would drop data silently.
         static_assert(
             !meta::has_hidden<Self>(),
@@ -405,13 +405,13 @@ pub interface Encode {
 bool impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn bool.default_json(r: &Reader): bool fails Error {
+pub fn bool::default_json(r: &Reader): bool fails Error {
     discard r;
     return ok(false);
 }
 /// Decodes a boolean from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn bool.decode_json(r: &mut Reader): bool fails Error {
+pub fn bool::decode_json(r: &mut Reader): bool fails Error {
     let tok = try r.next();
     if (tok != .boolean) {
         return err(r.error_at_token(.type_mismatch));
@@ -420,77 +420,77 @@ pub fn bool.decode_json(r: &mut Reader): bool fails Error {
 }
 /// Writes a boolean as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn bool.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn bool.encode_json(w: &mut Writer) fails Error {
     return w.boolean(*self);
 }
 
 i8 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn i8.default_json(r: &Reader): i8 fails Error {
+pub fn i8::default_json(r: &Reader): i8 fails Error {
     discard r;
     return ok(0);
 }
 /// Decodes an 8-bit signed integer from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn i8.decode_json(r: &mut Reader): i8 fails Error {
+pub fn i8::decode_json(r: &mut Reader): i8 fails Error {
     let v = try decode_signed_range(r, -128, 127);
     return ok(v as i8); // bounded: value range validated by invariant
 }
 /// Writes an 8-bit signed integer as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn i8.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn i8.encode_json(w: &mut Writer) fails Error {
     return w.int((*self));
 }
 
 i16 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn i16.default_json(r: &Reader): i16 fails Error {
+pub fn i16::default_json(r: &Reader): i16 fails Error {
     discard r;
     return ok(0);
 }
 /// Decodes a 16-bit signed integer from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn i16.decode_json(r: &mut Reader): i16 fails Error {
+pub fn i16::decode_json(r: &mut Reader): i16 fails Error {
     let v = try decode_signed_range(r, -32768, 32767);
     return ok(v as i16); // bounded: value range validated by invariant
 }
 /// Writes a 16-bit signed integer as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn i16.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn i16.encode_json(w: &mut Writer) fails Error {
     return w.int((*self));
 }
 
 i32 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn i32.default_json(r: &Reader): i32 fails Error {
+pub fn i32::default_json(r: &Reader): i32 fails Error {
     discard r;
     return ok(0);
 }
 /// Decodes a 32-bit signed integer from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn i32.decode_json(r: &mut Reader): i32 fails Error {
+pub fn i32::decode_json(r: &mut Reader): i32 fails Error {
     let v = try decode_signed_range(r, -2147483648, 2147483647);
     return ok(v as i32); // bounded: value range validated by invariant
 }
 /// Writes a 32-bit signed integer as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn i32.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn i32.encode_json(w: &mut Writer) fails Error {
     return w.int((*self));
 }
 
 i64 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn i64.default_json(r: &Reader): i64 fails Error {
+pub fn i64::default_json(r: &Reader): i64 fails Error {
     discard r;
     return ok(0);
 }
 /// Decodes a 64-bit signed integer from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn i64.decode_json(r: &mut Reader): i64 fails Error {
+pub fn i64::decode_json(r: &mut Reader): i64 fails Error {
     let tok = try r.next();
     if (tok != .number) {
         return err(r.error_at_token(.type_mismatch));
@@ -499,96 +499,96 @@ pub fn i64.decode_json(r: &mut Reader): i64 fails Error {
 }
 /// Writes a 64-bit signed integer as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn i64.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn i64.encode_json(w: &mut Writer) fails Error {
     return w.int(*self);
 }
 
 isize impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn isize.default_json(r: &Reader): isize fails Error {
+pub fn isize::default_json(r: &Reader): isize fails Error {
     discard r;
     return ok(0);
 }
 /// Decodes a pointer-sized signed integer from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn isize.decode_json(r: &mut Reader): isize fails Error {
-    let v = try i64.decode_json(r);
+pub fn isize::decode_json(r: &mut Reader): isize fails Error {
+    let v = try i64::decode_json(r);
     return ok(v as isize);
 }
 /// Writes a pointer-sized signed integer as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn isize.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn isize.encode_json(w: &mut Writer) fails Error {
     return w.int((*self) as i64);
 }
 
 u8 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn u8.default_json(r: &Reader): u8 fails Error {
+pub fn u8::default_json(r: &Reader): u8 fails Error {
     discard r;
     return ok(0);
 }
 /// Decodes an 8-bit unsigned integer from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn u8.decode_json(r: &mut Reader): u8 fails Error {
+pub fn u8::decode_json(r: &mut Reader): u8 fails Error {
     let v = try decode_unsigned_range(r, 255);
     return ok(v as u8); // bounded: value range validated by invariant
 }
 /// Writes an 8-bit unsigned integer as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn u8.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn u8.encode_json(w: &mut Writer) fails Error {
     return w.uint((*self));
 }
 
 u16 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn u16.default_json(r: &Reader): u16 fails Error {
+pub fn u16::default_json(r: &Reader): u16 fails Error {
     discard r;
     return ok(0);
 }
 /// Decodes a 16-bit unsigned integer from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn u16.decode_json(r: &mut Reader): u16 fails Error {
+pub fn u16::decode_json(r: &mut Reader): u16 fails Error {
     let v = try decode_unsigned_range(r, 65535);
     return ok(v as u16); // bounded: value range validated by invariant
 }
 /// Writes a 16-bit unsigned integer as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn u16.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn u16.encode_json(w: &mut Writer) fails Error {
     return w.uint((*self));
 }
 
 u32 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn u32.default_json(r: &Reader): u32 fails Error {
+pub fn u32::default_json(r: &Reader): u32 fails Error {
     discard r;
     return ok(0);
 }
 /// Decodes a 32-bit unsigned integer from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn u32.decode_json(r: &mut Reader): u32 fails Error {
+pub fn u32::decode_json(r: &mut Reader): u32 fails Error {
     let v = try decode_unsigned_range(r, 4294967295);
     return ok(v as u32); // bounded: value range validated by invariant
 }
 /// Writes a 32-bit unsigned integer as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn u32.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn u32.encode_json(w: &mut Writer) fails Error {
     return w.uint((*self));
 }
 
 u64 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn u64.default_json(r: &Reader): u64 fails Error {
+pub fn u64::default_json(r: &Reader): u64 fails Error {
     discard r;
     return ok(0);
 }
 /// Decodes a 64-bit unsigned integer from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn u64.decode_json(r: &mut Reader): u64 fails Error {
+pub fn u64::decode_json(r: &mut Reader): u64 fails Error {
     let tok = try r.next();
     if (tok != .number) {
         return err(r.error_at_token(.type_mismatch));
@@ -597,39 +597,39 @@ pub fn u64.decode_json(r: &mut Reader): u64 fails Error {
 }
 /// Writes a 64-bit unsigned integer as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn u64.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn u64.encode_json(w: &mut Writer) fails Error {
     return w.uint(*self);
 }
 
 usize impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn usize.default_json(r: &Reader): usize fails Error {
+pub fn usize::default_json(r: &Reader): usize fails Error {
     discard r;
     return ok(0);
 }
 /// Decodes a pointer-sized unsigned integer from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn usize.decode_json(r: &mut Reader): usize fails Error {
-    let v = try u64.decode_json(r);
+pub fn usize::decode_json(r: &mut Reader): usize fails Error {
+    let v = try u64::decode_json(r);
     return ok(v as usize);
 }
 /// Writes a pointer-sized unsigned integer as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn usize.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn usize.encode_json(w: &mut Writer) fails Error {
     return w.uint((*self) as u64);
 }
 
 f32 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn f32.default_json(r: &Reader): f32 fails Error {
+pub fn f32::default_json(r: &Reader): f32 fails Error {
     discard r;
     return ok(0.0);
 }
 /// Decodes a 32-bit float from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn f32.decode_json(r: &mut Reader): f32 fails Error {
+pub fn f32::decode_json(r: &mut Reader): f32 fails Error {
     let tok = try r.next();
     if (tok != .number) {
         return err(r.error_at_token(.type_mismatch));
@@ -647,20 +647,20 @@ pub fn f32.decode_json(r: &mut Reader): f32 fails Error {
 }
 /// Writes a 32-bit float as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn f32.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn f32.encode_json(w: &mut Writer) fails Error {
     return w.float((*self) as f64);
 }
 
 f64 impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn f64.default_json(r: &Reader): f64 fails Error {
+pub fn f64::default_json(r: &Reader): f64 fails Error {
     discard r;
     return ok(0.0);
 }
 /// Decodes a 64-bit float from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn f64.decode_json(r: &mut Reader): f64 fails Error {
+pub fn f64::decode_json(r: &mut Reader): f64 fails Error {
     let tok = try r.next();
     if (tok != .number) {
         return err(r.error_at_token(.type_mismatch));
@@ -669,20 +669,20 @@ pub fn f64.decode_json(r: &mut Reader): f64 fails Error {
 }
 /// Writes a 64-bit float as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn f64.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn f64.encode_json(w: &mut Writer) fails Error {
     return w.float(*self);
 }
 
 std::string::String impl Decode, Encode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn std::string::String.default_json(r: &Reader): String fails Error {
+pub fn std::string::String::default_json(r: &Reader): String fails Error {
     discard r;
-    return ok(String.new());
+    return ok(String::new());
 }
 /// Decodes an owned string from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn std::string::String.decode_json(r: &mut Reader): String fails Error {
+pub fn std::string::String::decode_json(r: &mut Reader): String fails Error {
     let tok = try r.next();
     if (tok != .string) {
         return err(r.error_at_token(.type_mismatch));
@@ -691,25 +691,25 @@ pub fn std::string::String.decode_json(r: &mut Reader): String fails Error {
 }
 /// Writes an owned string as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn std::string::String.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn std::string::String.encode_json(w: &mut Writer) fails Error {
     return w.string_view(self.view());
 }
 
 array_list::ArrayList<T: Decode> impl Decode;
 /// Returns the value used when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn array_list::ArrayList<T: Decode>.default_json(r: &Reader): Self fails Error {
+pub fn array_list::ArrayList<T: Decode>::default_json(r: &Reader): Self fails Error {
     discard r;
-    return ok(ArrayList<T>.new());
+    return ok(ArrayList<T>::new());
 }
 /// Decodes a list from the next JSON value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn array_list::ArrayList<T: Decode>.decode_json(r: &mut Reader): Self fails Error {
+pub fn array_list::ArrayList<T: Decode>::decode_json(r: &mut Reader): Self fails Error {
     let open = try r.next();
     if (open != .begin_array) {
         return err(r.error_at_token(.type_mismatch));
     }
-    var out = ArrayList<T>.new();
+    var out = ArrayList<T>::new();
     while (true) {
         let next_tok = try r.peek();
         if (next_tok == .end_array) {
@@ -717,7 +717,7 @@ pub fn array_list::ArrayList<T: Decode>.decode_json(r: &mut Reader): Self fails 
             break;
         }
         try r.note_item();
-        let elem = try T.decode_json(r);
+        let elem = try T::decode_json(r);
         match out.try_push(move elem) {
             ok() => {},
             err(_ae) => { // fallback: error translated to domain error type
@@ -731,7 +731,7 @@ pub fn array_list::ArrayList<T: Decode>.decode_json(r: &mut Reader): Self fails 
 array_list::ArrayList<T: Encode> impl Encode;
 /// Writes a list as a JSON value.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn array_list::ArrayList<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn array_list::ArrayList<T: Encode>.encode_json(w: &mut Writer) fails Error {
     try w.begin_array();
     var i: usize = 0;
     while (i < self.len()) {
@@ -743,30 +743,30 @@ pub fn array_list::ArrayList<T: Encode>.encode_json(self: &Self, w: &mut Writer)
 
 Option<T: Decode> impl Decode;
 /// Reports that this type may be absent in JSON.
-pub fn Option<T: Decode>.is_optional_json(): bool {
+pub fn Option<T: Decode>::is_optional_json(): bool {
     return true;
 }
 /// Returns null when a JSON member is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn Option<T: Decode>.default_json(r: &Reader): Self fails Error {
+pub fn Option<T: Decode>::default_json(r: &Reader): Self fails Error {
     discard r;
     return ok(null);
 }
 /// Decodes null as absent, otherwise the inner value.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn Option<T: Decode>.decode_json(r: &mut Reader): Self fails Error {
+pub fn Option<T: Decode>::decode_json(r: &mut Reader): Self fails Error {
     let next_tok = try r.peek();
     if (next_tok == .null_value) {
         try r.next();
         return ok(null);
     }
-    let val = try T.decode_json(r);
+    let val = try T::decode_json(r);
     return ok(val);
 }
 
 Option<T: Encode> impl Encode;
 /// Reports whether this optional value is absent (`null`).
-pub fn Option<T: Encode>.is_null_json(self: &Self): bool {
+pub fn Option<T: Encode>.is_null_json(): bool {
     if let _inner = self {
         return false;
     }
@@ -774,7 +774,7 @@ pub fn Option<T: Encode>.is_null_json(self: &Self): bool {
 }
 /// Writes the inner value, or null when absent.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn Option<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn Option<T: Encode>.encode_json(w: &mut Writer) fails Error {
     if let inner = self {
         return inner.encode_json(w);
     }
@@ -783,17 +783,17 @@ pub fn Option<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails Error {
 
 /// Object-key conversion interface enabling `Map<K, V>` and `OrderedMap<K, V>` JSON `Decode` / `Encode`.
 pub interface JsonKey {
-    fn from_json_key(key: String): Self;
-    fn as_json_key(self: &Self): StringView from self;
+    fn Self::from_json_key(key: String): Self;
+    fn as_json_key(): StringView from self;
 }
 
 std::string::String impl JsonKey;
 /// Converts an owned JSON object key `String` into `String` without copying.
-pub fn std::string::String.from_json_key(key: String): String {
+pub fn std::string::String::from_json_key(key: String): String {
     return key;
 }
 /// Borrows this `String` as a `StringView` JSON object key.
-pub fn std::string::String.as_json_key(self: &Self): StringView {
+pub fn std::string::String.as_json_key(): StringView {
     return self.view();
 }
 
@@ -803,21 +803,21 @@ hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Decode> impl Decode;
 pub fn hash_map::Map<
     K: hash::Hash + ops::Eq + JsonKey,
     V: Decode
->.default_json(r: &Reader): Self fails Error {
+>::default_json(r: &Reader): Self fails Error {
     discard r;
-    return ok(hash_map::Map<K, V>.new());
+    return ok(hash_map::Map<K, V>::new());
 }
 /// Decodes a JSON object into a `Map<K, V>`, honoring `Options.duplicates`.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
 pub fn hash_map::Map<
     K: hash::Hash + ops::Eq + JsonKey,
     V: Decode
->.decode_json(r: &mut Reader): Self fails Error {
+>::decode_json(r: &mut Reader): Self fails Error {
     let open = try r.next();
     if (open != .begin_object) {
         return err(r.error_at_token(.type_mismatch));
     }
-    var out = hash_map::Map<K, V>.new();
+    var out = hash_map::Map<K, V>::new();
     while (true) {
         let tok = try r.next();
         if (tok == .end_object) {
@@ -827,14 +827,14 @@ pub fn hash_map::Map<
             return err(r.error_at_token(.type_mismatch));
         }
         let key_str = try decode_string_owned(r.str(), &*r);
-        let key = K.from_json_key(move key_str);
+        let key = K::from_json_key(move key_str);
         try r.note_item();
         if (out.contains_key(&key)) {
             if (!(try should_insert_duplicate_key(r))) {
                 continue;
             }
         }
-        let val = try V.decode_json(r);
+        let val = try V::decode_json(r);
         match out.try_insert(move key, move val) {
             ok(_) => {},
             err(_ae) => { // fallback: error translated to domain error type
@@ -851,7 +851,7 @@ hash_map::Map<K: hash::Hash + ops::Eq + JsonKey, V: Encode> impl Encode;
 pub fn hash_map::Map<
     K: hash::Hash + ops::Eq + JsonKey,
     V: Encode
->.encode_json(self: &Self, w: &mut Writer): void fails Error {
+>.encode_json(w: &mut Writer): void fails Error {
     try w.begin_object();
     for (kv in self.iter()) {
         try w.key_view(kv.key.as_json_key());
@@ -866,21 +866,21 @@ ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Decode> impl Decod
 pub fn ordered_map::OrderedMap<
     K: ops::Eq + ops::Order + JsonKey,
     V: Decode
->.default_json(r: &Reader): Self fails Error {
+>::default_json(r: &Reader): Self fails Error {
     discard r;
-    return ok(ordered_map::OrderedMap<K, V>.new());
+    return ok(ordered_map::OrderedMap<K, V>::new());
 }
 /// Decodes a JSON object into an `OrderedMap<K, V>`, honoring `Options.duplicates`.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
 pub fn ordered_map::OrderedMap<
     K: ops::Eq + ops::Order + JsonKey,
     V: Decode
->.decode_json(r: &mut Reader): Self fails Error {
+>::decode_json(r: &mut Reader): Self fails Error {
     let open = try r.next();
     if (open != .begin_object) {
         return err(r.error_at_token(.type_mismatch));
     }
-    var out = ordered_map::OrderedMap<K, V>.new();
+    var out = ordered_map::OrderedMap<K, V>::new();
     while (true) {
         let tok = try r.next();
         if (tok == .end_object) {
@@ -890,14 +890,14 @@ pub fn ordered_map::OrderedMap<
             return err(r.error_at_token(.type_mismatch));
         }
         let key_str = try decode_string_owned(r.str(), &*r);
-        let key = K.from_json_key(move key_str);
+        let key = K::from_json_key(move key_str);
         try r.note_item();
         if (out.contains_key(&key)) {
             if (!(try should_insert_duplicate_key(r))) {
                 continue;
             }
         }
-        let val = try V.decode_json(r);
+        let val = try V::decode_json(r);
         match out.try_insert(move key, move val) {
             ok(_) => {},
             err(_ae) => { // fallback: error translated to domain error type
@@ -914,7 +914,7 @@ ordered_map::OrderedMap<K: ops::Eq + ops::Order + JsonKey, V: Encode> impl Encod
 pub fn ordered_map::OrderedMap<
     K: ops::Eq + ops::Order + JsonKey,
     V: Encode
->.encode_json(self: &Self, w: &mut Writer): void fails Error {
+>.encode_json(w: &mut Writer): void fails Error {
     try w.begin_object();
     for (kv in self.iter()) {
         try w.key_view((*kv.0).as_json_key());
@@ -924,7 +924,7 @@ pub fn ordered_map::OrderedMap<
 }
 
 /// Dynamic JSON scalar leaf (`null`, `bool`, `i64`, `u64`, `f64`, or `String`).
-pub enum JsonScalar impl ops::Eq, Decode, Encode {
+pub enum JsonScalar: ops::Eq, Decode, Encode {
     null_value,
     boolean { pub value: bool, },
     int_value { pub value: i64, },
@@ -934,7 +934,7 @@ pub enum JsonScalar impl ops::Eq, Decode, Encode {
 }
 
 /// Returns `true` when this scalar is `null_value`.
-pub fn JsonScalar.is_null(self: &Self): bool {
+pub fn JsonScalar.is_null(): bool {
     return match self {
         .null_value => true,
         _ => false,
@@ -942,7 +942,7 @@ pub fn JsonScalar.is_null(self: &Self): bool {
 }
 
 /// Returns the boolean payload if this scalar is `boolean`, else `null`.
-pub fn JsonScalar.as_bool(self: &Self): bool? {
+pub fn JsonScalar.as_bool(): bool? {
     return match self {
         .boolean { value } => *value,
         _ => null,
@@ -950,7 +950,7 @@ pub fn JsonScalar.as_bool(self: &Self): bool? {
 }
 
 /// Returns an `i64` if this scalar is an integer within `[i64::MIN, i64::MAX]`, else `null`.
-pub fn JsonScalar.as_i64(self: &Self): i64? {
+pub fn JsonScalar.as_i64(): i64? {
     match self {
         .int_value { value } => {
             return *value;
@@ -968,7 +968,7 @@ pub fn JsonScalar.as_i64(self: &Self): i64? {
 }
 
 /// Returns a `u64` if this scalar is a non-negative integer, else `null`.
-pub fn JsonScalar.as_u64(self: &Self): u64? {
+pub fn JsonScalar.as_u64(): u64? {
     match self {
         .uint_value { value } => {
             return *value;
@@ -986,7 +986,7 @@ pub fn JsonScalar.as_u64(self: &Self): u64? {
 }
 
 /// Returns a `f64` if this scalar is numeric, else `null`.
-pub fn JsonScalar.as_f64(self: &Self): f64? {
+pub fn JsonScalar.as_f64(): f64? {
     return match self {
         .float_value { value } => *value,
         .int_value { value } => (*value) as f64,
@@ -996,7 +996,7 @@ pub fn JsonScalar.as_f64(self: &Self): f64? {
 }
 
 /// Returns a borrowed `StringView` if this scalar is `string`, else `null`.
-pub fn JsonScalar.as_str(self: &Self): StringView? {
+pub fn JsonScalar.as_str(): StringView? {
     return match self {
         .string { value } => value.view(),
         _ => null,
@@ -1004,7 +1004,7 @@ pub fn JsonScalar.as_str(self: &Self): StringView? {
 }
 
 /// Equality on `JsonScalar`.
-pub fn JsonScalar.eq(self: &Self, other: &Self): bool {
+pub fn JsonScalar.eq(other: &Self): bool {
     return match self {
         .null_value => other.is_null(),
         .boolean { value: a } => match other {
@@ -1032,35 +1032,35 @@ pub fn JsonScalar.eq(self: &Self, other: &Self): bool {
 
 /// Returns `JsonScalar.null_value` when a `@serial::Default` / `@serial::Skip` field is absent.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn JsonScalar.default_json(r: &Reader): Self fails Error {
+pub fn JsonScalar::default_json(r: &Reader): Self fails Error {
     discard r;
-    return ok(JsonScalar.null_value);
+    return ok(JsonScalar::null_value);
 }
 
 /// Decodes a JSON scalar value (`null`, `bool`, `i64`/`u64`/`f64`, or `String`); rejects arrays/objects with `.type_mismatch`.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn JsonScalar.decode_json(r: &mut Reader): Self fails Error {
+pub fn JsonScalar::decode_json(r: &mut Reader): Self fails Error {
     let tok = try r.next();
     if (tok == .null_value) {
-        return ok(JsonScalar.null_value);
+        return ok(JsonScalar::null_value);
     }
     if (tok == .boolean) {
-        return ok(JsonScalar.boolean { value: r.boolean() });
+        return ok(JsonScalar::boolean { value: r.boolean() });
     }
     if (tok == .number) {
         let num = r.number();
         match num.as_i64() {
             ok(iv) => {
-                return ok(JsonScalar.int_value { value: iv });
+                return ok(JsonScalar::int_value { value: iv });
             },
             err(_e1) => { // fallback: try unsigned u64 for >i64::MAX integers, else f64
                 match num.as_u64() {
                     ok(uv) => {
-                        return ok(JsonScalar.uint_value { value: uv });
+                        return ok(JsonScalar::uint_value { value: uv });
                     },
                     err(_e2) => { // fallback: fractional or exponent numbers decode as f64
                         let fv = try num.as_f64();
-                        return ok(JsonScalar.float_value { value: fv });
+                        return ok(JsonScalar::float_value { value: fv });
                     },
                 }
             },
@@ -1068,19 +1068,19 @@ pub fn JsonScalar.decode_json(r: &mut Reader): Self fails Error {
     }
     if (tok == .string) {
         let sv = try decode_string_owned(r.str(), &*r);
-        return ok(JsonScalar.string { value: move sv });
+        return ok(JsonScalar::string { value: move sv });
     }
     return err(r.error_at_token(.type_mismatch));
 }
 
 /// Reports whether this scalar is JSON `null`.
-pub fn JsonScalar.is_null_json(self: &Self): bool {
+pub fn JsonScalar.is_null_json(): bool {
     return self.is_null();
 }
 
 /// Writes this `JsonScalar` to `w`.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn JsonScalar.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn JsonScalar.encode_json(w: &mut Writer) fails Error {
     return match self {
         .null_value => w.null_value(),
         .boolean { value } => w.boolean(*value),
@@ -1101,7 +1101,7 @@ pub enum Patch<T> {
 Patch<T: Copy> impl Copy;
 
 /// Returns `true` when the field was omitted (`absent`).
-pub fn Patch.is_absent(self: &Self): bool {
+pub fn Patch.is_absent(): bool {
     return match self {
         .absent => true,
         _ => false,
@@ -1109,7 +1109,7 @@ pub fn Patch.is_absent(self: &Self): bool {
 }
 
 /// Returns `true` when the field was explicitly set to JSON `null` (`null_value`).
-pub fn Patch.is_null(self: &Self): bool {
+pub fn Patch.is_null(): bool {
     return match self {
         .null_value => true,
         _ => false,
@@ -1117,7 +1117,7 @@ pub fn Patch.is_null(self: &Self): bool {
 }
 
 /// Returns `true` when the field holds a present `value`.
-pub fn Patch.is_value(self: &Self): bool {
+pub fn Patch.is_value(): bool {
     return match self {
         .value { value: _ } => true,
         _ => false,
@@ -1125,7 +1125,7 @@ pub fn Patch.is_value(self: &Self): bool {
 }
 
 /// Returns a borrowed reference to the inner value if present, else `null`.
-pub fn Patch.as_ref(self: &Self): &T? {
+pub fn Patch.as_ref(): &T? {
     return match self {
         .value { value } => value,
         _ => null,
@@ -1133,7 +1133,7 @@ pub fn Patch.as_ref(self: &Self): &T? {
 }
 
 /// Consumes `self`, returning the inner value if present or `null` for `absent` / `null_value`.
-pub fn Patch.into_option(self: Self): T? {
+pub move fn Patch.into_option(): T? {
     return match move self {
         .value { value } => value,
         _ => null,
@@ -1141,7 +1141,7 @@ pub fn Patch.into_option(self: Self): T? {
 }
 
 /// Returns the inner value if present, otherwise `fallback`.
-pub fn Patch.unwrap_or(self: Self, fallback: T): T {
+pub move fn Patch.unwrap_or(fallback: T): T {
     return match move self {
         .value { value } => value,
         _ => fallback,
@@ -1150,7 +1150,7 @@ pub fn Patch.unwrap_or(self: Self, fallback: T): T {
 
 Patch<T: ops::Eq> impl ops::Eq;
 /// Equality on `Patch<T>`.
-pub fn Patch<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
+pub fn Patch<T: ops::Eq>.eq(other: &Self): bool {
     return match self {
         .absent => other.is_absent(),
         .null_value => other.is_null(),
@@ -1163,39 +1163,39 @@ pub fn Patch<T: ops::Eq>.eq(self: &Self, other: &Self): bool {
 
 Patch<T: Decode> impl Decode;
 /// Reports that a missing JSON member decodes to `Patch.absent`.
-pub fn Patch<T: Decode>.is_optional_json(): bool {
+pub fn Patch<T: Decode>::is_optional_json(): bool {
     return true;
 }
 /// Returns `Patch.absent` when the JSON member is missing.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn Patch<T: Decode>.default_json(r: &Reader): Self fails Error {
+pub fn Patch<T: Decode>::default_json(r: &Reader): Self fails Error {
     discard r;
-    return ok(Patch<T>.absent);
+    return ok(Patch<T>::absent);
 }
 /// Decodes `null` as `Patch.null_value` and any other value as `Patch.value`.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn Patch<T: Decode>.decode_json(r: &mut Reader): Self fails Error {
+pub fn Patch<T: Decode>::decode_json(r: &mut Reader): Self fails Error {
     let next_tok = try r.peek();
     if (next_tok == .null_value) {
         try r.next();
-        return ok(Patch<T>.null_value);
+        return ok(Patch<T>::null_value);
     }
-    let val = try T.decode_json(r);
-    return ok(Patch<T>.value { value: move val });
+    let val = try T::decode_json(r);
+    return ok(Patch<T>::value { value: move val });
 }
 
 Patch<T: Encode> impl Encode;
 /// Reports `true` for `Patch.absent` so derived encoders omit the member completely.
-pub fn Patch<T: Encode>.should_skip_json(self: &Self): bool {
+pub fn Patch<T: Encode>.should_skip_json(): bool {
     return self.is_absent();
 }
 /// Reports `true` for `Patch.absent` and `Patch.null_value`.
-pub fn Patch<T: Encode>.is_null_json(self: &Self): bool {
+pub fn Patch<T: Encode>.is_null_json(): bool {
     return !self.is_value();
 }
 /// Writes the inner value when present, or `null` otherwise.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
-pub fn Patch<T: Encode>.encode_json(self: &Self, w: &mut Writer) fails Error {
+pub fn Patch<T: Encode>.encode_json(w: &mut Writer) fails Error {
     return match self {
         .value { value } => (*value).encode_json(w),
         _ => w.null_value(),
@@ -1254,26 +1254,26 @@ pub fn encode_enum<E: meta::Enum>(value: &E, w: &mut Writer) fails Error {
             return w.end_object();
         }
     }
-    return err(Error.from_kind(.writer_state));
+    return err(Error::from_kind(.writer_state));
 }
 
 /// Decodes `T` from an active streaming `Reader` (alias for `decode_value`).
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
 pub fn decode_reader<T: Decode>(r: &mut Reader): T fails Error {
-    return T.decode_json(r);
+    return T::decode_json(r);
 }
 
 /// Decodes `T` from an active streaming `Reader` (useful inside custom `Decode` implementations).
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
 pub fn decode_value<T: Decode>(r: &mut Reader): T fails Error {
-    return T.decode_json(r);
+    return T::decode_json(r);
 }
 
 /// Decodes `T` directly from raw UTF-8 JSON bytes using custom `options`, rejecting trailing content.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
 pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error {
-    var r = Reader.new(bytes, options);
-    let val = try T.decode_json(&mut r);
+    var r = Reader::new(bytes, options);
+    let val = try T::decode_json(&mut r);
     let tail = try r.next();
     if (tail != .end) {
         return err(r.error_at_token(.trailing_content));
@@ -1290,7 +1290,7 @@ pub fn decode_with<T: Decode>(text: StringView, options: &Options): T fails Erro
 /// Decodes `T` from a `StringView` (or string literal) using strict RFC 8259 `Options.default()`.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
 pub fn decode<T: Decode>(text: StringView): T fails Error {
-    let opts = Options.default();
+    let opts = Options::default();
     return decode_bytes<T>(text.bytes(), &opts);
 }
 
@@ -1303,7 +1303,7 @@ pub fn decode_text<T: Decode, ref S: Text>(text: S, options: &Options): T fails 
 /// Serializes `value` directly to any `std::io::Write` destination using `format`.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
 pub fn encode_to<T: Encode>(value: &T, out: &mut Write, format: Format) fails Error {
-    var w = Writer.new(move out, format);
+    var w = Writer::new(move out, format);
     try value.encode_json(&mut w);
     return w.finish();
 }
@@ -1311,14 +1311,14 @@ pub fn encode_to<T: Encode>(value: &T, out: &mut Write, format: Format) fails Er
 /// Serializes `value` into an owned JSON `String` using custom `format`.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
 pub fn encode_with<T: Encode>(value: &T, format: Format): String fails Error {
-    var sink = ByteWriter.new();
+    var sink = ByteWriter::new();
     try encode_to(value, &mut sink, format);
-    match String.from_utf8((move sink).into_bytes()) {
+    match String::from_utf8((move sink).into_bytes()) {
         ok(s) => {
             return ok(s);
         },
         err(_ue) => { // fallback: error translated to domain error type
-            return err(Error.from_kind(.writer_state));
+            return err(Error::from_kind(.writer_state));
         },
     }
 }
@@ -1326,5 +1326,5 @@ pub fn encode_with<T: Encode>(value: &T, format: Format): String fails Error {
 /// Serializes `value` into a compact JSON `String`.
 /// @fails Reports values that cannot be encoded as JSON or a failure producing the output.
 pub fn encode<T: Encode>(value: &T): String fails Error {
-    return encode_with(value, Format.compact());
+    return encode_with(value, Format::compact());
 }

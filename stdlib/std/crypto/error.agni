@@ -9,7 +9,7 @@ import std::string::StringView;
 
 /// CryptoError returned by cryptographic operations. Secret-dependent failures collapse to a single
 /// variant per failure class so callers never leak timing or padding oracles.
-pub enum CryptoError impl fmt::Describe, Copy {
+pub enum CryptoError: fmt::Describe, Copy {
     invalid_length,
     bad_signature,
     authentication_failed,
@@ -20,7 +20,7 @@ pub enum CryptoError impl fmt::Describe, Copy {
 }
 
 /// Human-readable description of a cryptographic error.
-pub fn CryptoError.description(self: &Self): StringView {
+pub fn CryptoError.description(): StringView {
     return match self {
         .invalid_length => "invalid cryptographic input or output length",
         .bad_signature => "signature verification failed",

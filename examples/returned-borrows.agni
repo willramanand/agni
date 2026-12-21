@@ -4,11 +4,11 @@ struct Inventory {
     selected: i32;
 }
 
-fn Inventory.item(self: &Inventory): &i32 {
+fn Inventory.item(): &i32 {
     return &self.selected;
 }
 
-fn Inventory.edit(self: &mut Inventory): &mut i32 {
+mut fn Inventory.edit(): &mut i32 {
     return &mut self.selected;
 }
 

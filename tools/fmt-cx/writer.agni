@@ -16,13 +16,13 @@ import std::string::StringView;
 pub const max_groups: usize = 512;
 
 /// C++ `FormatOptions::Braces`: `next_line` puts a block / members / enum / match `{` on its own line.
-pub enum Braces impl Copy {
+pub enum Braces: Copy {
     attached,
     next_line,
 }
 
 /// C++ `FormatOptions::Wrapping`: when a list group breaks one item per line.
-pub enum Wrapping impl Copy {
+pub enum Wrapping: Copy {
     width,
     preserve,
     always,
@@ -30,13 +30,13 @@ pub enum Wrapping impl Copy {
 
 /// C++ `FormatOptions::Commas` (`trailing_commas`): `multiline` adds one after the last item of a
 /// broken list / enum.
-pub enum Commas impl Copy {
+pub enum Commas: Copy {
     keep,
     multiline,
 }
 
 /// C++ `FormatOptions::Newline`: `auto` = the input's first line end outside comments (D206).
-pub enum Newline impl Copy {
+pub enum Newline: Copy {
     auto,
     lf,
     crlf,
@@ -45,7 +45,7 @@ pub enum Newline impl Copy {
 /// C++ `FormatOptions` (`agni fmt` TOML keys `indent_width`, `line_width`, `use_tabs`,
 /// `brace_style`, `wrap`, `trailing_commas`, `newline`). Widths outside the C++ ranges (indent
 /// 1..16, line 40..240) refuse with `failed` 7 (C++ E0005).
-pub struct Options impl Copy {
+pub struct Options: Copy {
     pub indent_width: usize;
     pub line_width: usize;
     pub use_tabs: bool;
@@ -85,7 +85,7 @@ const is_arm_broken: u32 = 65536;
 
 /// One item: span [start, end) in the source, matching closer index (`none` unless an opener),
 /// packed role / kind / flags.
-pub struct Item impl Copy {
+pub struct Item: Copy {
     pub start: u32;
     pub end: u32;
     pub closing: u32;
@@ -118,9 +118,9 @@ pub fn empty(): Format {
     return Format {
         failed: 0,
         options: defaults(),
-        items: ArrayList<Item>.new(),
+        items: ArrayList<Item>::new(),
         item_count: 0,
-        out: ArrayList<u8>.new(),
+        out: ArrayList<u8>::new(),
         len: 0,
         base: 0,
         column: 0,
@@ -1180,7 +1180,7 @@ pub struct Check {
 
 /// Empty scratch, ready for `format_checked` / `safety_net`.
 pub fn check_empty(): Check {
-    return Check { out: ArrayList<u8>.new(), len: 0, splits: ArrayList<usize>.new(), split_count: 0 };
+    return Check { out: ArrayList<u8>::new(), len: 0, splits: ArrayList<usize>::new(), split_count: 0 };
 }
 
 // A signature piece: lexer kind code (tokens 0..6, `trivia` for comments / BOM, 4 end, 7 lex
@@ -1319,7 +1319,7 @@ fn net_code(failed: u32): u32 {
 // (`f.failed`) a non-UTF-8 input, so the view is never read as text unchecked.
 fn trusted_text(bytes: Slice<u8>): StringView {
     unsafe {
-        return StringView.from_utf8_unchecked(bytes);
+        return StringView::from_utf8_unchecked(bytes);
     }
 }
 

@@ -40,7 +40,7 @@ pub enum Poll<linear T> {
 Poll<T: Copy> impl Copy;
 
 /// True when the operation finished.
-pub fn Poll.is_ready(self: &Poll<T>): bool {
+pub fn Poll.is_ready(): bool {
     match self {
         .pending => {
             return false;
@@ -54,13 +54,13 @@ pub fn Poll.is_ready(self: &Poll<T>): bool {
 /// Custom parking strategy for `block_on_with` (embedded `WFI`, interrupt park, or tests).
 pub interface Park {
     /// Returns a `Waker` that unparks `self`.
-    fn waker(self: &mut Self): Waker;
+    mut fn waker(): Waker;
     /// Parks the calling thread until unparked by `waker` (may return early on spurious wakeup).
-    fn park(self: &mut Self);
+    mut fn park();
 }
 
 /// Why a task cancellation scope finished early.
-pub enum CancelReason impl Eq, Copy {
+pub enum CancelReason: Eq, Copy {
     /// A `CancelScope` / `Canceller` (or parent scope) cancelled the task.
     cancelled,
     /// The scope deadline expired.
@@ -75,12 +75,12 @@ fn cancel_reason_tag(r: CancelReason): u8 {
 }
 
 /// `a == b`: true when both values hold the same cancellation reason.
-pub fn CancelReason.Eq.eq(self: &Self, other: &Self): bool {
+pub fn CancelReason::Eq.eq(other: &Self): bool {
     return cancel_reason_tag(*self) == cancel_reason_tag(*other);
 }
 
 /// Converts a cancellation reason into its matching `io::IoError` (`.cancelled` or `.timed_out`).
-pub fn CancelReason.to_io_error(self: CancelReason): io_error::IoError {
+pub move fn CancelReason.to_io_error(): io_error::IoError {
     return match self {
         .cancelled => io_error::IoError { kind: .cancelled, code: 0 },
         .deadline_exceeded => io_error::IoError { kind: .timed_out, code: 0 },
@@ -142,7 +142,7 @@ drop fn CancelState(self: &mut CancelState) {
     /// SAFETY(sync): Last `AtomicShared<CancelState>` owner is dropping `self`; reads cleanup callback exclusively before releasing `self.inner`.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, self.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, self.inner.get_ptr(), 1);
         let links = &mut view[0];
         has_cleanup = links.has_cleanup;
         cleanup_fn = links.cleanup_fn;
@@ -156,7 +156,7 @@ drop fn CancelState(self: &mut CancelState) {
     }
 }
 
-ref struct CancelLockGuard impl not Transfer {
+ref struct CancelLockGuard: not Transfer {
     state: &CancelState;
 }
 
@@ -164,7 +164,7 @@ drop fn CancelLockGuard(self: &mut CancelLockGuard) {
     self.state.lock.store_explicit(0 as u32, .release);
 }
 
-fn CancelState.acquire_lock(self: &Self): CancelLockGuard {
+fn CancelState.acquire_lock(): CancelLockGuard {
     while (true) {
         match self.lock.compare_exchange_weak_explicit(
             0 as u32,
@@ -182,16 +182,16 @@ fn CancelState.acquire_lock(self: &Self): CancelLockGuard {
 }
 
 fn new_cancel_state(initial_cancelled: u8): AtomicShared<CancelState> {
-    return AtomicShared.new(
+    return AtomicShared::new(
         CancelState {
-            cancelled: Atomic<u8>.new(initial_cancelled),
-            lock: Atomic<u32>.new(0 as u32),
-            inner: InteriorMut.new(
+            cancelled: Atomic<u8>::new(initial_cancelled),
+            lock: Atomic<u32>::new(0 as u32),
+            inner: InteriorMut::new(
                 CancelLinks {
-                    hooks: ArrayList<CancelHookEntry>.new(),
-                    free_hooks: ArrayList<u32>.new(),
-                    children: ArrayList<CancelChildLink>.new(),
-                    free_children: ArrayList<u32>.new(),
+                    hooks: ArrayList<CancelHookEntry>::new(),
+                    free_hooks: ArrayList<u32>::new(),
+                    children: ArrayList<CancelChildLink>::new(),
+                    free_children: ArrayList<u32>::new(),
                     parent: null,
                     parent_slot: NO_CANCEL_SLOT,
                     parent_gen: 0,
@@ -204,7 +204,7 @@ fn new_cancel_state(initial_cancelled: u8): AtomicShared<CancelState> {
     );
 }
 
-fn CancelState.is_cancelled(self: &Self): bool {
+fn CancelState.is_cancelled(): bool {
     return self.cancelled.load_explicit(.acquire) != 0;
 }
 
@@ -222,13 +222,13 @@ fn fire_single_state(
     if (st.cancelled.swap_explicit(1 as u8, .acq_rel) != 0) {
         return;
     }
-    var fired_hooks = ArrayList<CancelHookEntry>.new();
+    var fired_hooks = ArrayList<CancelHookEntry>::new();
     {
         let _guard = st.acquire_lock();
         /// SAFETY(sync): `st.lock` is held by `_guard` for exclusive access to `st.inner`.
         unsafe {
             var anchor: u8 = 0;
-            let view = SliceMut.from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
             let links = &mut view[0];
             var i: usize = 0;
             while (i < links.hooks.len()) {
@@ -282,7 +282,7 @@ fn cancel_tree(root: &CancelState) {
     if (root.is_cancelled()) {
         return;
     }
-    var work = ArrayList<AtomicShared<CancelState>>.new();
+    var work = ArrayList<AtomicShared<CancelState>>::new();
     fire_single_state(root, &mut work);
     while (true) {
         if let next = work.pop() {
@@ -322,7 +322,7 @@ drop fn CancelHook(self: &mut CancelHook) {
             /// SAFETY(sync): `st.lock` is held by `_guard` for exclusive access to `hooks` slab.
             unsafe {
                 var anchor: u8 = 0;
-                let view = SliceMut.from_raw_parts_mut(
+                let view = SliceMut::from_raw_parts_mut(
                     &mut anchor,
                     st.inner.get_ptr(),
                     1
@@ -353,21 +353,21 @@ pub struct Scope {
 }
 
 /// A scope that is never cancelled and has no deadline (zero allocations, zero atomic checks).
-pub fn Scope.none(): Scope {
+pub fn Scope::none(): Scope {
     return Scope { state: null, due: null };
 }
 
 /// A deadline-only scope expiring `span` from now (zero allocations).
-pub fn Scope.timeout(span: Duration): Scope {
-    return Scope { state: null, due: Instant.now().checked_add(span) };
+pub fn Scope::timeout(span: Duration): Scope {
+    return Scope { state: null, due: Instant::now().checked_add(span) };
 }
 
 /// A deadline-only scope expiring at `at` (zero allocations).
-pub fn Scope.from_deadline(at: Instant): Scope {
+pub fn Scope::from_deadline(at: Instant): Scope {
     return Scope { state: null, due: at };
 }
 
-fn Scope.share_state(self: &Self): AtomicShared<CancelState>? {
+fn Scope.share_state(): AtomicShared<CancelState>? {
     if let s = &self.state {
         return s.clone();
     }
@@ -375,64 +375,64 @@ fn Scope.share_state(self: &Self): AtomicShared<CancelState>? {
 }
 
 /// Returns another handle to the same cancellation scope and deadline.
-pub fn Scope.clone(self: &Self): Scope {
+pub fn Scope.clone(): Scope {
     return Scope { state: self.share_state(), due: self.due };
 }
 
 /// Returns a narrowed scope ending at most `span` from now while sharing the same cancel state.
-pub fn Scope.with_timeout(self: &Self, span: Duration): Scope {
+pub fn Scope.with_timeout(span: Duration): Scope {
     return Scope {
         state: self.share_state(),
-        due: earlier_instant(self.due, Instant.now().checked_add(span)),
+        due: earlier_instant(self.due, Instant::now().checked_add(span)),
     };
 }
 
 /// Returns a narrowed scope ending at `at` at the latest while sharing the same cancel state.
-pub fn Scope.with_deadline(self: &Self, at: Instant): Scope {
+pub fn Scope.with_deadline(at: Instant): Scope {
     return Scope { state: self.share_state(), due: earlier_instant(self.due, at), };
 }
 
 /// The scope's deadline, if any.
-pub fn Scope.deadline(self: &Self): Instant? {
+pub fn Scope.deadline(): Instant? {
     return self.due;
 }
 
 /// Remaining duration until the deadline (`Duration.ZERO` once expired), or null when unbounded.
-pub fn Scope.remaining(self: &Self): Duration? {
+pub fn Scope.remaining(): Duration? {
     if let d = self.due {
-        return d.duration_since(Instant.now());
+        return d.duration_since(Instant::now());
     }
     return null;
 }
 
 /// Reason this scope is cancelled or expired, or null while still active.
-pub fn Scope.reason(self: &Self): CancelReason? {
+pub fn Scope.reason(): CancelReason? {
     if let s = &self.state {
         if (s.get().is_cancelled()) {
-            return CancelReason.cancelled;
+            return CancelReason::cancelled;
         }
     }
     if let d = self.due {
-        if (Instant.now() >= d) {
-            return CancelReason.deadline_exceeded;
+        if (Instant::now() >= d) {
+            return CancelReason::deadline_exceeded;
         }
     }
     return null;
 }
 
 /// True if the scope has been cancelled or its deadline has expired.
-pub fn Scope.is_cancelled(self: &Self): bool {
+pub fn Scope.is_cancelled(): bool {
     return self.reason() != null;
 }
 
 /// True if the scope has been cancelled or its deadline has expired.
-pub fn Scope.is_done(self: &Self): bool {
+pub fn Scope.is_done(): bool {
     return self.reason() != null;
 }
 
 /// Fails with `io::ErrorKind.cancelled` or `.timed_out` when done; returns `ok()` while active.
 /// @fails Reports cancellation or expiry of the active deadline.
-pub fn Scope.check(self: &Self): void fails io_error::IoError {
+pub fn Scope.check(): void fails io_error::IoError {
     if let r = self.reason() {
         return err(r.to_io_error());
     }
@@ -440,17 +440,17 @@ pub fn Scope.check(self: &Self): void fails io_error::IoError {
 }
 
 /// Creates a child `CancelScope` linked to `self` (cancelling `self` propagates; cancelling the child does not cancel `self`).
-pub fn Scope.child(self: &Self): CancelScope {
-    return CancelScope.child_of(self);
+pub fn Scope.child(): CancelScope {
+    return CancelScope::child_of(self);
 }
 
 /// Std-internal: true when this scope carries a cancellable token state.
-pub(pkg) fn Scope.has_state(self: &Self): bool {
+pub(pkg) fn Scope.has_state(): bool {
     return self.state != null;
 }
 
 /// Std-internal: true when this scope's cancel token itself has been signalled (ignoring deadline).
-pub(pkg) fn Scope.is_token_cancelled(self: &Self): bool {
+pub(pkg) fn Scope.is_token_cancelled(): bool {
     if let s = &self.state {
         return s.get().is_cancelled();
     }
@@ -458,7 +458,7 @@ pub(pkg) fn Scope.is_token_cancelled(self: &Self): bool {
 }
 
 /// Std-internal: creates an unowned cancellable `Scope` + `Canceller` pair backed by `cleanup(data)` on final `CancelState` drop.
-pub(pkg) fn Scope.from_bridged(
+pub(pkg) fn Scope::from_bridged(
     cleanup: fn(usize),
     data: usize,
     due: Instant?
@@ -470,7 +470,7 @@ pub(pkg) fn Scope.from_bridged(
         /// SAFETY(sync): `s.lock` is held by `_guard` during exclusive initialization of bridged cleanup hook.
         unsafe {
             var anchor: u8 = 0;
-            let view = SliceMut.from_raw_parts_mut(&mut anchor, s.inner.get_ptr(), 1);
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, s.inner.get_ptr(), 1);
             let links = &mut view[0];
             links.has_cleanup = true;
             links.cleanup_fn = cleanup;
@@ -483,12 +483,12 @@ pub(pkg) fn Scope.from_bridged(
 }
 
 /// Std-internal: returns a pre-cancelled `Scope` (`CancelReason.cancelled`), allocating only the done atomic.
-pub(pkg) fn Scope.cancelled(due: Instant?): Scope {
+pub(pkg) fn Scope::cancelled(due: Instant?): Scope {
     return Scope { state: new_cancel_state(1 as u8), due: due };
 }
 
 /// Std-internal: attaches a wake pair run once if this scope is cancelled (or immediately if already cancelled).
-pub(pkg) fn Scope.hook_waker(self: &Self, waker: Waker, reactor: Waker?): CancelHook {
+pub(pkg) fn Scope.hook_waker(waker: Waker, reactor: Waker?): CancelHook {
     if let s = &self.state {
         var immediate = false;
         var slot: u32 = NO_CANCEL_SLOT;
@@ -502,7 +502,7 @@ pub(pkg) fn Scope.hook_waker(self: &Self, waker: Waker, reactor: Waker?): Cancel
                 /// SAFETY(sync): `st.lock` is held by `_guard` for exclusive insertion into `hooks` slab.
                 unsafe {
                     var anchor: u8 = 0;
-                    let view = SliceMut.from_raw_parts_mut(
+                    let view = SliceMut::from_raw_parts_mut(
                         &mut anchor,
                         st.inner.get_ptr(),
                         1
@@ -554,12 +554,12 @@ pub struct CancelScope {
 }
 
 /// Creates a new root cancellation scope.
-pub fn CancelScope.new(): CancelScope {
+pub fn CancelScope::new(): CancelScope {
     return CancelScope { state: new_cancel_state(0 as u8), due: null };
 }
 
 /// Creates a child scope that is cancelled whenever `parent` is cancelled (cancelling the child never cancels `parent`).
-pub fn CancelScope.child_of(parent: &Scope): CancelScope {
+pub fn CancelScope::child_of(parent: &Scope): CancelScope {
     if let p = &parent.state {
         let pst = p.get();
         if (pst.is_cancelled()) {
@@ -577,7 +577,7 @@ pub fn CancelScope.child_of(parent: &Scope): CancelScope {
                 /// SAFETY(sync): `pst.lock` is held by `_guard` for exclusive insertion into `children` slab.
                 unsafe {
                     var anchor: u8 = 0;
-                    let view = SliceMut.from_raw_parts_mut(
+                    let view = SliceMut::from_raw_parts_mut(
                         &mut anchor,
                         pst.inner.get_ptr(),
                         1
@@ -607,7 +607,7 @@ pub fn CancelScope.child_of(parent: &Scope): CancelScope {
             /// SAFETY(sync): `cst.lock` is held by `_cguard` while setting parent link on fresh `child`.
             unsafe {
                 var anchor: u8 = 0;
-                let view = SliceMut.from_raw_parts_mut(
+                let view = SliceMut::from_raw_parts_mut(
                     &mut anchor,
                     cst.inner.get_ptr(),
                     1
@@ -624,50 +624,50 @@ pub fn CancelScope.child_of(parent: &Scope): CancelScope {
 }
 
 /// Creates a child scope under `self`; cancelling `self` cancels the child, while cancelling the child leaves `self` active.
-pub fn CancelScope.child(self: &Self): CancelScope {
+pub fn CancelScope.child(): CancelScope {
     let sc = self.scope();
-    return CancelScope.child_of(&sc);
+    return CancelScope::child_of(&sc);
 }
 
 /// Returns a read-side `Scope` view backed by this `CancelScope`.
-pub fn CancelScope.scope(self: &Self): Scope {
+pub fn CancelScope.scope(): Scope {
     return Scope { state: self.state.clone(), due: self.due };
 }
 
 /// Returns a clonable trigger handle (`Canceller`) for cancelling this scope from another task or thread.
-pub fn CancelScope.canceller(self: &Self): Canceller {
+pub fn CancelScope.canceller(): Canceller {
     return Canceller { state: self.state.clone(), due: self.due };
 }
 
 /// Alias for `canceller()`, returning a clonable cancellation token for this scope.
-pub fn CancelScope.token(self: &Self): Canceller {
+pub fn CancelScope.token(): Canceller {
     return Canceller { state: self.state.clone(), due: self.due };
 }
 
 /// Cancels this scope and recursively propagates cancellation to all child scopes.
-pub fn CancelScope.cancel(self: &Self) {
+pub fn CancelScope.cancel() {
     cancel_tree(self.state.get());
 }
 
 /// True if this scope has been cancelled (or its inherited deadline has expired).
-pub fn CancelScope.is_cancelled(self: &Self): bool {
+pub fn CancelScope.is_cancelled(): bool {
     if (self.state.get().is_cancelled()) {
         return true;
     }
     if let d = self.due {
-        return Instant.now() >= d;
+        return Instant::now() >= d;
     }
     return false;
 }
 
 /// Std-internal: registers a cleanup callback run once when this scope's underlying `CancelState` drops.
-pub(pkg) fn CancelScope.set_cleanup(self: &Self, cleanup: fn(usize), data: usize) {
+pub(pkg) fn CancelScope.set_cleanup(cleanup: fn(usize), data: usize) {
     let st = self.state.get();
     let _guard = st.acquire_lock();
     /// SAFETY(sync): `st.lock` is held by `_guard` for exclusive update of cleanup fields.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
         let links = &mut view[0];
         links.has_cleanup = true;
         links.cleanup_fn = cleanup;
@@ -686,7 +686,7 @@ drop fn CancelScope(self: &mut CancelScope) {
         /// SAFETY(sync): `st.lock` is held by `_guard` while detaching parent back-link.
         unsafe {
             var anchor: u8 = 0;
-            let view = SliceMut.from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, st.inner.get_ptr(), 1);
             let links = &mut view[0];
             parent = memory_core::replace(&mut links.parent, null);
             slot = links.parent_slot;
@@ -702,7 +702,7 @@ drop fn CancelScope(self: &mut CancelScope) {
             /// SAFETY(sync): `pst.lock` is held by `_pguard` while clearing matching child slot.
             unsafe {
                 var anchor: u8 = 0;
-                let view = SliceMut.from_raw_parts_mut(
+                let view = SliceMut::from_raw_parts_mut(
                     &mut anchor,
                     pst.inner.get_ptr(),
                     1
@@ -737,33 +737,33 @@ pub struct Canceller {
 pub type CancelToken = Canceller;
 
 /// Triggers cancellation on the associated scope and propagates to all children.
-pub fn Canceller.cancel(self: &Self) {
+pub fn Canceller.cancel() {
     cancel_tree(self.state.get());
 }
 
 /// True if the associated scope has been cancelled (or its inherited deadline expired).
-pub fn Canceller.is_cancelled(self: &Self): bool {
+pub fn Canceller.is_cancelled(): bool {
     if (self.state.get().is_cancelled()) {
         return true;
     }
     if let d = self.due {
-        return Instant.now() >= d;
+        return Instant::now() >= d;
     }
     return false;
 }
 
 /// Returns another handle to the same cancellation trigger.
-pub fn Canceller.clone(self: &Self): Canceller {
+pub fn Canceller.clone(): Canceller {
     return Canceller { state: self.state.clone(), due: self.due };
 }
 
 /// Returns a read-side `Scope` view sharing this token's cancellation state and deadline.
-pub fn Canceller.scope(self: &Self): Scope {
+pub fn Canceller.scope(): Scope {
     return Scope { state: self.state.clone(), due: self.due };
 }
 
 /// Returns a weak trigger handle used internally to avoid reference cycles across bridges.
-pub(pkg) fn Canceller.downgrade(self: &Self): WeakCanceller {
+pub(pkg) fn Canceller.downgrade(): WeakCanceller {
     return WeakCanceller { state: self.state.downgrade() };
 }
 
@@ -773,14 +773,14 @@ pub(pkg) struct WeakCanceller {
 }
 
 /// Triggers cancellation if the underlying scope is still alive (no-op once dropped).
-pub(pkg) fn WeakCanceller.cancel(self: &Self) {
+pub(pkg) fn WeakCanceller.cancel() {
     if let strong = self.state.upgrade() {
         cancel_tree(strong.get());
     }
 }
 
 /// RAII registration of a spawned task slot with an executor `Spawner`; dropping it unlinks the task.
-pub struct SpawnToken impl not Transfer {
+pub struct SpawnToken: not Transfer {
     owner: usize;
     index: usize;
     gen: u32;
@@ -790,7 +790,7 @@ pub struct SpawnToken impl not Transfer {
 /// Creates a `SpawnToken` invoking `unlink_fn(owner, index, gen)` when dropped while active.
 ///
 /// SAFETY: `unlink_fn` tolerates stale `gen` or a destroyed `owner` safely.
-pub unsafe fn SpawnToken.from_raw(
+pub unsafe fn SpawnToken::from_raw(
     owner: usize,
     index: usize,
     gen: u32,
@@ -800,7 +800,7 @@ pub unsafe fn SpawnToken.from_raw(
 }
 
 /// Disarms this token so dropping it will no longer unlink from the executor.
-pub fn SpawnToken.detach(self: &mut Self) {
+pub mut fn SpawnToken.detach() {
     self.owner = 0;
 }
 
@@ -821,8 +821,8 @@ drop fn SpawnToken(self: &mut SpawnToken) {
 /// Executor capability allowing structured task `Group`s to spawn sibling child operations concurrently.
 pub interface Spawner {
     /// Registers an unmoved operation slot `(task, poll, scope)` on the executor; returns null when full.
-    fn link(
-        self: &mut Self,
+    mut fn link(
+        
         task: usize,
         poll: fn(usize, &mut Cx): bool,
         scope: usize
@@ -844,19 +844,19 @@ pub ref struct Cx {
 }
 
 /// A poll context lending `waker` for one poll, with no reactor and root `Scope.none()`.
-pub fn Cx.from_waker(waker: &Waker): Cx {
+pub fn Cx::from_waker(waker: &Waker): Cx {
     return Cx {
         current: waker,
         hook: null,
         timer: null,
         spawner: null,
-        scope: Scope.none(),
+        scope: Scope::none(),
         shielded_active: false
     };
 }
 
 /// A poll context lending `waker` and `scope` for one poll, with no reactor.
-pub fn Cx.with_scope(waker: &Waker, scope: Scope): Cx {
+pub fn Cx::with_scope(waker: &Waker, scope: Scope): Cx {
     return Cx {
         current: waker,
         hook: null,
@@ -868,7 +868,7 @@ pub fn Cx.with_scope(waker: &Waker, scope: Scope): Cx {
 }
 
 /// A poll context lending `waker`, `scope`, and `spawner` for one poll, with no reactor.
-pub fn Cx.with_scope_spawner(waker: &Waker, scope: Scope, spawner: &mut Spawner): Cx {
+pub fn Cx::with_scope_spawner(waker: &Waker, scope: Scope, spawner: &mut Spawner): Cx {
     return Cx {
         current: waker,
         hook: null,
@@ -880,19 +880,19 @@ pub fn Cx.with_scope_spawner(waker: &Waker, scope: Scope, spawner: &mut Spawner)
 }
 
 /// A poll context lending `waker` and `reactor` for one poll, with root `Scope.none()`.
-pub fn Cx.with_reactor(waker: &Waker, reactor: &mut Reactor): Cx {
+pub fn Cx::with_reactor(waker: &Waker, reactor: &mut Reactor): Cx {
     return Cx {
         current: waker,
         hook: move reactor,
         timer: null,
         spawner: null,
-        scope: Scope.none(),
+        scope: Scope::none(),
         shielded_active: false
     };
 }
 
 /// A poll context lending `waker`, `reactor`, and cancellation `scope` for one poll.
-pub fn Cx.with_reactor_scope(waker: &Waker, reactor: &mut Reactor, scope: Scope): Cx {
+pub fn Cx::with_reactor_scope(waker: &Waker, reactor: &mut Reactor, scope: Scope): Cx {
     return Cx {
         current: waker,
         hook: move reactor,
@@ -904,7 +904,7 @@ pub fn Cx.with_reactor_scope(waker: &Waker, reactor: &mut Reactor, scope: Scope)
 }
 
 /// A poll context lending `waker`, `reactor`, cancellation `scope`, and `spawner` for one poll.
-pub fn Cx.with_reactor_scope_spawner(
+pub fn Cx::with_reactor_scope_spawner(
     waker: &Waker,
     reactor: &mut Reactor,
     scope: Scope,
@@ -920,7 +920,7 @@ pub fn Cx.with_reactor_scope_spawner(
     };
 }
 
-fn Cx.with_timer_scope(waker: &Waker, timer: &mut BlockTimer, scope: Scope): Cx {
+fn Cx::with_timer_scope(waker: &Waker, timer: &mut BlockTimer, scope: Scope): Cx {
     return Cx {
         current: waker,
         hook: null,
@@ -932,45 +932,45 @@ fn Cx.with_timer_scope(waker: &Waker, timer: &mut BlockTimer, scope: Scope): Cx 
 }
 
 /// The waker of the task being polled; a pending leaf clones it into its wake source.
-pub fn Cx.waker(self: &Cx): &Waker {
+pub fn Cx.waker(): &Waker {
     return self.current;
 }
 
 /// Reason this poll context is cancelled or timed out, or null while active.
-pub fn Cx.reason(self: &Cx): CancelReason? {
+pub fn Cx.reason(): CancelReason? {
     return self.scope.reason();
 }
 
 /// True if this poll context's ambient scope has been cancelled or timed out.
-pub fn Cx.is_cancelled(self: &Cx): bool {
+pub fn Cx.is_cancelled(): bool {
     return self.scope.is_cancelled();
 }
 
 /// Fails with `io::ErrorKind.cancelled` / `.timed_out` when `self.scope` is done; `ok()` otherwise.
 /// @fails Reports cancellation or expiry of the active deadline.
-pub fn Cx.check(self: &Cx): void fails io_error::IoError {
+pub fn Cx.check(): void fails io_error::IoError {
     return self.scope.check();
 }
 
 /// Returns the effective deadline from `self.scope`, if any.
-pub fn Cx.deadline(self: &Cx): Instant? {
+pub fn Cx.deadline(): Instant? {
     return self.scope.deadline();
 }
 
 /// Std-internal: swaps `self.scope` in-place and returns the previous scope without cloning atomics.
-pub(pkg) fn Cx.replace_scope(self: &mut Cx, next: Scope): Scope {
+pub(pkg) mut fn Cx.replace_scope(next: Scope): Scope {
     return memory_core::replace(&mut self.scope, move next);
 }
 
 /// Std-internal: updates whether an active `shield` section is currently running on `self`.
-pub(pkg) fn Cx.mark_shielded(self: &mut Cx, active: bool): bool {
+pub(pkg) mut fn Cx.mark_shielded(active: bool): bool {
     let prev = self.shielded_active;
     self.shielded_active = active;
     return prev;
 }
 
 /// Std-internal: reads whether an active `shield` section ran during the just-completed child poll.
-pub(pkg) fn Cx.is_shielded_active(self: &Cx): bool {
+pub(pkg) fn Cx.is_shielded_active(): bool {
     return self.shielded_active;
 }
 
@@ -981,18 +981,18 @@ pub const SOCKET_WRITABLE: u32 = 2;
 
 /// Std-internal: whether this poll runs under a reactor executor (`register*` then return a
 /// registration rather than null). A leaf that would otherwise block in place (a timer) checks it.
-pub(pkg) fn Cx.has_reactor(self: &Cx): bool {
+pub(pkg) fn Cx.has_reactor(): bool {
     return self.hook != null;
 }
 
 /// Std-internal: whether this poll context carries an executor `Spawner` (`Group` child spawning).
-pub(pkg) fn Cx.has_spawner(self: &Cx): bool {
+pub(pkg) fn Cx.has_spawner(): bool {
     return self.spawner != null;
 }
 
 /// Std-internal: links an unmoved child operation slot onto the current executor `Spawner`, if present.
-pub(pkg) fn Cx.spawn_link(
-    self: &mut Cx,
+pub(pkg) mut fn Cx.spawn_link(
+    
     task: usize,
     poll: fn(usize, &mut Cx): bool,
     scope: usize
@@ -1007,8 +1007,8 @@ pub(pkg) fn Cx.spawn_link(
 /// signalled: the registration (dropping it deregisters), or null when the executor has no
 /// reactor (the leaf then waits in place or reports that it cannot).
 /// @fails Reports failure to register the requested wakeup with the active reactor.
-pub fn Cx.register(
-    self: &mut Cx,
+pub mut fn Cx.register(
+    
     source: &wait::WaitHandle
 ): Registration? fails io_error::IoError {
     if let reactor = &mut self.hook {
@@ -1022,8 +1022,8 @@ pub fn Cx.register(
 /// reactor for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`), to wake `cx.waker()` once
 /// ready: the registration (dropping it deregisters), or null when the executor has no reactor.
 /// @fails Reports failure to register the requested wakeup with the active reactor.
-pub fn Cx.register_socket(
-    self: &mut Cx,
+pub mut fn Cx.register_socket(
+    
     socket: usize,
     interest: u32
 ): Registration? fails io_error::IoError {
@@ -1040,7 +1040,7 @@ pub fn Cx.register_socket(
 
 /// Registers a one-shot wake at the absolute monotonic deadline. Returns null without a reactor or timer hook.
 /// @fails Reports failure to register the requested wakeup with the active reactor.
-pub fn Cx.register_timer(self: &mut Cx, at: Instant): Registration? fails io_error::IoError {
+pub mut fn Cx.register_timer(at: Instant): Registration? fails io_error::IoError {
     if let reactor = &mut self.hook {
         let registration = try reactor.register_timer(at, self.current.clone());
         return ok(registration);
@@ -1053,7 +1053,7 @@ pub fn Cx.register_timer(self: &mut Cx, at: Instant): Registration? fails io_err
 }
 
 /// A cancellation hook may need to interrupt the reactor as well as schedule the task.
-pub(pkg) fn Cx.reactor_waker(self: &mut Cx): Waker? {
+pub(pkg) mut fn Cx.reactor_waker(): Waker? {
     if let reactor = &mut self.hook {
         let waker = reactor.waker();
         return waker;
@@ -1067,29 +1067,29 @@ pub interface Reactor {
     /// Watches `source` until it is signalled, then wakes `waker` (once; a leaf still pending
     /// registers again). The registration deregisters when dropped.
     /// @fails Reports failure to register the requested wakeup with the active reactor.
-    fn register(
-        self: &mut Self,
+    mut fn register(
+        
         source: &wait::WaitHandle,
         waker: Waker
     ): Registration fails io_error::IoError;
     /// Watches raw socket `socket` for `interest` (`SOCKET_READABLE` / `SOCKET_WRITABLE`) until
     /// ready, then wakes `waker` (once). The registration deregisters when dropped.
     /// @fails Reports failure to register the requested wakeup with the active reactor.
-    fn register_socket(
-        self: &mut Self,
+    mut fn register_socket(
+        
         socket: usize,
         interest: u32,
         waker: Waker
     ): Registration fails io_error::IoError;
     /// Wakes once at or after `at`. Dropping the registration cancels a pending wake.
     /// @fails Reports failure to register the requested wakeup with the active reactor.
-    fn register_timer(
-        self: &mut Self,
+    mut fn register_timer(
+        
         at: Instant,
         waker: Waker
     ): Registration fails io_error::IoError;
     /// Interrupts the current or next wait from any thread. Must be safe after shutdown.
-    fn waker(self: &Self): Waker;
+    fn waker(): Waker;
 }
 
 /// One reactor watch; dropping it deregisters (a no-op once it fired). Cancelling a leaf = dropping
@@ -1104,7 +1104,7 @@ pub struct Registration {
 ///
 /// SAFETY: `release` is thread-safe and tolerates an `id` that already fired as well as a reactor
 /// that was moved, already destroyed, or lives on another thread (no-op or safe deferred release).
-pub unsafe fn Registration.from_raw(
+pub unsafe fn Registration::from_raw(
     owner: usize,
     id: u64,
     release: fn(usize, u64)
@@ -1127,7 +1127,7 @@ pub interface Operation {
     type Output;
     /// Advances the operation: `ready` with the output, or `pending` after arranging for
     /// `cx.waker()` to fire. Polling again after `ready` is a contract violation.
-    fn poll(pin self: &mut Self, cx: &mut Cx): Poll<Self.Output>;
+    fn poll(pin self: &mut Self, cx: &mut Cx): Poll<Self::Output>;
 }
 
 const PARK_SLOT_COUNT: usize = 128;
@@ -1162,18 +1162,18 @@ ParkTable impl unsafe Share;
 ParkTable impl not Transfer;
 
 static PARK_TABLE: ParkTable = ParkTable {
-    slots: InteriorMut.new(
+    slots: InteriorMut::new(
         [
             ParkSlot {
-                word: Atomic.new(0 as u32),
-                next_timer_gen: Atomic.new(0 as u64),
+                word: Atomic::new(0 as u32),
+                next_timer_gen: Atomic::new(0 as u64),
                 timers: [
                     ParkTimerSlot {
-                        state: Atomic.new(0 as u64),
-                        deadline_nanos: Atomic.new(0 as u64)
+                        state: Atomic::new(0 as u64),
+                        deadline_nanos: Atomic::new(0 as u64)
                     }; BLOCK_TIMER_CAP
                 ],
-                refs: Atomic.new(0 as usize),
+                refs: Atomic::new(0 as usize),
             }; PARK_SLOT_COUNT
         ]
     ),
@@ -1275,7 +1275,7 @@ fn block_timer_release(owner: usize, id: u64) {
     }
 }
 
-fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io_error::IoError {
+mut fn BlockTimer.register(at: Instant): Registration fails io_error::IoError {
     let sp = handle_slot_ptr(self.handle);
     var k: usize = 0;
     while (k < BLOCK_TIMER_CAP) {
@@ -1294,7 +1294,7 @@ fn BlockTimer.register(self: &mut Self, at: Instant): Registration fails io_erro
                 let id = (raw_tgen << 8) | (k as u64);
                 // SAFETY: Static slots live for process lifetime; overflow slots retain `refs` until
                 // `block_timer_release` releases this registration's count.
-                return ok(Registration.from_raw(owner, id, block_timer_release));
+                return ok(Registration::from_raw(owner, id, block_timer_release));
             }
         }
         k += 1;
@@ -1452,15 +1452,15 @@ fn alloc_overflow_slot(): (usize, u32) {
         /// SAFETY(alloc): Initializes freshly allocated `ParkSlot` atomics before encoding tagged pointer.
         unsafe {
             let typed = memory_core::transmute<ParkSlotPtr>(raw);
-            (&raw mut (*typed).word).write(Atomic.new((slot_gen << 2) | 2));
-            (&raw mut (*typed).next_timer_gen).write(Atomic.new(0 as u64));
+            (&raw mut (*typed).word).write(Atomic::new((slot_gen << 2) | 2));
+            (&raw mut (*typed).next_timer_gen).write(Atomic::new(0 as u64));
             var i: usize = 0;
             while (i < BLOCK_TIMER_CAP) {
-                (&raw mut (*typed).timers[i].state).write(Atomic.new(0 as u64));
-                (&raw mut (*typed).timers[i].deadline_nanos).write(Atomic.new(0 as u64));
+                (&raw mut (*typed).timers[i].state).write(Atomic::new(0 as u64));
+                (&raw mut (*typed).timers[i].deadline_nanos).write(Atomic::new(0 as u64));
                 i += 1;
             }
-            (&raw mut (*typed).refs).write(Atomic.new(2 as usize));
+            (&raw mut (*typed).refs).write(Atomic::new(2 as usize));
             addr = raw.expose_provenance();
         }
         return (addr | 1, slot_gen);
@@ -1510,17 +1510,17 @@ fn earliest_nanos(a: u64?, b: u64?): u64? {
     return b;
 }
 
-fn block_on_inner<ref O: Operation>(var scope: Scope, var op: O): O.Output {
+fn block_on_inner<ref O: Operation>(var scope: Scope, var op: O): O::Output {
     let (handle, slot_gen) = acquire_park_slot();
     let guard = ParkSlotGuard { handle: handle, slot_gen: slot_gen };
     var timer = BlockTimer { handle: handle };
     let data = if ((handle & 1) != 0) { handle } else { ((slot_gen as usize) << 8) | handle };
     let base = (slot_gen << 2) | 2;
     let sp = handle_slot_ptr(handle);
-    var waker = Waker.noop();
+    var waker = Waker::noop();
     /// SAFETY(handle): `park_slot_wake`/`clone`/`release` preserve `ParkSlot` generation and refcount contract.
     unsafe {
-        waker = Waker.from_raw(
+        waker = Waker::from_raw(
             data,
             WakerVtable {
                 wake: park_slot_wake,
@@ -1538,14 +1538,14 @@ fn block_on_inner<ref O: Operation>(var scope: Scope, var op: O): O.Output {
                 (*sp).word.store_explicit(base, .seq_cst);
             }
             atomic::fence(.seq_cst);
-            var cx = Cx.with_timer_scope(
+            var cx = Cx::with_timer_scope(
                 &waker,
                 &mut timer,
-                memory_core::replace(&mut scope, Scope.none())
+                memory_core::replace(&mut scope, Scope::none())
             );
             let poll_res = held_op.poll(&mut cx);
             let shielded = cx.is_shielded_active();
-            scope = cx.replace_scope(Scope.none());
+            scope = cx.replace_scope(Scope::none());
             match move poll_res {
                 .ready { value } => {
                     discard move cancel_hook;
@@ -1562,7 +1562,7 @@ fn block_on_inner<ref O: Operation>(var scope: Scope, var op: O): O.Output {
             let effective_dl = earliest_nanos(next_block_deadline_nanos(handle), scope_dl);
             var wait_nanos: u64 = PARK_FOREVER;
             if let dl = effective_dl {
-                let now = Instant.now().as_nanos();
+                let now = Instant::now().as_nanos();
                 if (dl <= now) {
                     continue;
                 }
@@ -1580,19 +1580,19 @@ fn block_on_inner<ref O: Operation>(var scope: Scope, var op: O): O.Output {
 
 /// Runs `op` to completion on this thread under root `Scope.none()`, parking via OS futex / `WaitOnAddress`
 /// while pending and servicing deadlines registered via `Cx.register_timer` (for explicit busy-spin use `block_on_spin`).
-pub fn block_on<ref O: Operation>(var op: O): O.Output {
-    return block_on_inner(Scope.none(), move op);
+pub fn block_on<ref O: Operation>(var op: O): O::Output {
+    return block_on_inner(Scope::none(), move op);
 }
 
 /// Runs `op` to completion on this thread under cancellation/deadline `scope`, waking immediately on cancel or deadline expiry.
-pub fn block_on_ctx<ref O: Operation>(scope: &Scope, var op: O): O.Output {
+pub fn block_on_ctx<ref O: Operation>(scope: &Scope, var op: O): O::Output {
     return block_on_inner(scope.clone(), move op);
 }
 
 /// Runs `op` to completion by busy-polling with a no-op waker (`Waker.noop()`) and no OS parking.
-pub fn block_on_spin<ref O: Operation>(var op: O): O.Output {
-    let waker = Waker.noop();
-    var cx = Cx.from_waker(&waker);
+pub fn block_on_spin<ref O: Operation>(var op: O): O::Output {
+    let waker = Waker::noop();
+    var cx = Cx::from_waker(&waker);
     while (true) {
         match op.poll(&mut cx) {
             .ready { value } => {
@@ -1604,10 +1604,10 @@ pub fn block_on_spin<ref O: Operation>(var op: O): O.Output {
 }
 
 /// Runs `op` to completion using the caller-provided `Park` strategy to sleep when pending.
-pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): O.Output {
+pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): O::Output {
     let waker = parker.waker();
     while (true) {
-        var cx = Cx.from_waker(&waker);
+        var cx = Cx::from_waker(&waker);
         match op.poll(&mut cx) {
             .ready { value } => {
                 return value;
@@ -1619,12 +1619,12 @@ pub fn block_on_with<ref P: Park, ref O: Operation>(parker: &mut P, var op: O): 
     }
 }
 
-struct AsyncMainOp impl Operation {
+struct AsyncMainOp: Operation {
     op_addr: u8*;
     poll_step: fn(u8*, &mut Cx): Poll<i32>;
 }
 
-type AsyncMainOp.Output = i32;
+type AsyncMainOp::Output = i32;
 
 fn AsyncMainOp.poll(pin self: &mut Self, cx: &mut Cx): Poll<i32> {
     return (self.poll_step)(self.op_addr, cx);
@@ -1647,7 +1647,7 @@ pub enum Either<A, B> {
 Either<A: Copy, B: Copy> impl Copy;
 
 /// True when `self` holds the `left` variant.
-pub fn Either.is_left(self: &Self): bool {
+pub fn Either.is_left(): bool {
     match self {
         .left { value: _ } => {
             return true;
@@ -1659,23 +1659,23 @@ pub fn Either.is_left(self: &Self): bool {
 }
 
 /// True when `self` holds the `right` variant.
-pub fn Either.is_right(self: &Self): bool {
+pub fn Either.is_right(): bool {
     return !self.is_left();
 }
 
 /// Inline operation that polls `a` and `b` concurrently on the caller's task until both complete.
-pub ref struct Join<ref A: Operation, ref B: Operation> impl Operation {
+pub ref struct Join<ref A: Operation, ref B: Operation>: Operation {
     a: A?;
     b: B?;
-    out_a: A.Output?;
-    out_b: B.Output?;
+    out_a: A::Output?;
+    out_b: B::Output?;
     turn: u8;
     done: bool;
 }
-type Join.Output = (A.Output, B.Output);
+type Join::Output = (A::Output, B::Output);
 
 /// Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join`.
-pub fn Join.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output)> {
+pub fn Join.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A::Output, B::Output)> {
     assert(!self.done, "task::Join polled after completion");
     let start = self.turn;
     self.turn = (start + 1) % 2;
@@ -1709,11 +1709,11 @@ pub fn Join.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output)> {
         if let va = memory_core::replace(&mut self.out_a, null) {
             if let vb = memory_core::replace(&mut self.out_b, null) {
                 self.done = true;
-                return Poll<(A.Output, B.Output)>.ready { value: (move va, move vb) };
+                return Poll<(A::Output, B::Output)>::ready { value: (move va, move vb) };
             }
         }
     }
-    return Poll<(A.Output, B.Output)>.pending;
+    return Poll<(A::Output, B::Output)>::pending;
 }
 
 /// Joins two owned operations concurrently on the current task, returning `(A.Output, B.Output)`.
@@ -1729,20 +1729,20 @@ pub fn join<ref A: Operation, ref B: Operation>(a: A, b: B): Join<A, B> {
 }
 
 /// Inline operation that polls `a`, `b`, and `c` concurrently on the caller's task until all complete.
-pub ref struct Join3<ref A: Operation, ref B: Operation, ref C: Operation> impl Operation {
+pub ref struct Join3<ref A: Operation, ref B: Operation, ref C: Operation>: Operation {
     a: A?;
     b: B?;
     c: C?;
-    out_a: A.Output?;
-    out_b: B.Output?;
-    out_c: C.Output?;
+    out_a: A::Output?;
+    out_b: B::Output?;
+    out_c: C::Output?;
     turn: u8;
     done: bool;
 }
-type Join3.Output = (A.Output, B.Output, C.Output);
+type Join3::Output = (A::Output, B::Output, C::Output);
 
 /// Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`.
-pub fn Join3.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output, C.Output)> {
+pub fn Join3.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A::Output, B::Output, C::Output)> {
     assert(!self.done, "task::Join3 polled after completion");
     let start = self.turn;
     self.turn = (start + 1) % 3;
@@ -1787,14 +1787,14 @@ pub fn Join3.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A.Output, B.Output, C
             if let vb = memory_core::replace(&mut self.out_b, null) {
                 if let vc = memory_core::replace(&mut self.out_c, null) {
                     self.done = true;
-                    return Poll<(A.Output, B.Output, C.Output)>.ready {
+                    return Poll<(A::Output, B::Output, C::Output)>::ready {
                         value: (move va, move vb, move vc)
                     };
                 }
             }
         }
     }
-    return Poll<(A.Output, B.Output, C.Output)>.pending;
+    return Poll<(A::Output, B::Output, C::Output)>::pending;
 }
 
 /// Joins three owned operations concurrently on the current task, returning `(A.Output, B.Output, C.Output)`.
@@ -1820,16 +1820,16 @@ pub fn join3<
 }
 
 /// Inline operation that races two owned operations and cancels (drops) the losing branch on completion.
-pub ref struct Select<ref A: Operation, ref B: Operation> impl Operation {
+pub ref struct Select<ref A: Operation, ref B: Operation>: Operation {
     a: A?;
     b: B?;
     turn: u8;
     done: bool;
 }
-type Select.Output = Either<A.Output, B.Output>;
+type Select::Output = Either<A::Output, B::Output>;
 
 /// Polls branches in alternating order, returning the first ready result and immediately dropping both branches.
-pub fn Select.poll(pin self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Output>> {
+pub fn Select.poll(pin self: &mut Self, cx: &mut Cx): Poll<Either<A::Output, B::Output>> {
     assert(!self.done, "task::Select polled after completion");
     let start = self.turn;
     self.turn = (start + 1) % 2;
@@ -1843,8 +1843,8 @@ pub fn Select.poll(pin self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Ou
                         self.done = true;
                         self.a = null;
                         self.b = null;
-                        return Poll<Either<A.Output, B.Output>>.ready {
-                            value: Either<A.Output, B.Output>.left { value: move value },
+                        return Poll<Either<A::Output, B::Output>>::ready {
+                            value: Either<A::Output, B::Output>::left { value: move value },
                         };
                     }
                     .pending => {}
@@ -1857,8 +1857,8 @@ pub fn Select.poll(pin self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Ou
                         self.done = true;
                         self.a = null;
                         self.b = null;
-                        return Poll<Either<A.Output, B.Output>>.ready {
-                            value: Either<A.Output, B.Output>.right { value: move value },
+                        return Poll<Either<A::Output, B::Output>>::ready {
+                            value: Either<A::Output, B::Output>::right { value: move value },
                         };
                     }
                     .pending => {}
@@ -1867,7 +1867,7 @@ pub fn Select.poll(pin self: &mut Self, cx: &mut Cx): Poll<Either<A.Output, B.Ou
         }
         step = step + 1;
     }
-    return Poll<Either<A.Output, B.Output>>.pending;
+    return Poll<Either<A::Output, B::Output>>::pending;
 }
 
 /// Races two owned operations (`LD-036`: owned operations only; repeated `&mut` select stays restricted).
@@ -1877,23 +1877,23 @@ pub fn select<ref A: Operation, ref B: Operation>(a: A, b: B): Select<A, B> {
 
 /// One-shot cooperative yield returning `Poll.pending` once after waking `cx.waker()`, then `Poll.ready`.
 /// Returns `false` if the ambient `Cx.scope` is already cancelled/timed out before resuming, or `true` otherwise.
-pub struct YieldOnce impl Operation {
+pub struct YieldOnce: Operation {
     yielded: bool;
 }
 
-type YieldOnce.Output = bool;
+type YieldOnce::Output = bool;
 
 /// Polls once as pending (unless already cancelled), then completes with `!cx.is_cancelled()`.
 pub fn YieldOnce.poll(pin self: &mut Self, cx: &mut Cx): Poll<bool> {
     if (cx.is_cancelled()) {
-        return Poll<bool>.ready { value: false };
+        return Poll<bool>::ready { value: false };
     }
     if (!self.yielded) {
         self.yielded = true;
         cx.waker().wake();
-        return Poll<bool>.pending;
+        return Poll<bool>::pending;
     }
-    return Poll<bool>.ready { value: true };
+    return Poll<bool>::ready { value: true };
 }
 
 /// Yields control back to the executor once before resuming, returning `false` when cancelled.
@@ -1902,11 +1902,11 @@ pub fn yield_now(): YieldOnce {
 }
 
 /// Cooperative yield operation that fails with `io::ErrorKind.cancelled` / `.timed_out` if cancelled before or during the yield.
-pub struct YieldCheck impl Operation {
+pub struct YieldCheck: Operation {
     yielded: bool;
 }
 
-type YieldCheck.Output = Result<void, io_error::IoError>;
+type YieldCheck::Output = Result<void, io_error::IoError>;
 
 /// Checks cancellation, yields once while live, then re-checks cancellation on resume.
 pub fn YieldCheck.poll(
@@ -1914,14 +1914,14 @@ pub fn YieldCheck.poll(
     cx: &mut Cx
 ): Poll<Result<void, io_error::IoError>> {
     if let r = cx.reason() {
-        return Poll<Result<void, io_error::IoError>>.ready { value: err(r.to_io_error()) };
+        return Poll<Result<void, io_error::IoError>>::ready { value: err(r.to_io_error()) };
     }
     if (!self.yielded) {
         self.yielded = true;
         cx.waker().wake();
-        return Poll<Result<void, io_error::IoError>>.pending;
+        return Poll<Result<void, io_error::IoError>>::pending;
     }
-    return Poll<Result<void, io_error::IoError>>.ready { value: ok() };
+    return Poll<Result<void, io_error::IoError>>::ready { value: ok() };
 }
 
 /// Cooperatively yields once and checks ambient cancellation, returning `IoError` when cancelled/expired.
@@ -1930,11 +1930,11 @@ pub fn yield_check(): YieldCheck {
 }
 
 /// Synchronous checkpoint leaf checking `cx.reason()` without yielding.
-pub struct Checkpoint impl Operation {
+pub struct Checkpoint: Operation {
     done: bool;
 }
 
-type Checkpoint.Output = Result<void, io_error::IoError>;
+type Checkpoint::Output = Result<void, io_error::IoError>;
 
 /// Immediately returns `ok()` while active, or `err(IoError { kind: .cancelled / .timed_out })` once done.
 pub fn Checkpoint.poll(
@@ -1944,9 +1944,9 @@ pub fn Checkpoint.poll(
     assert(!self.done, "task::Checkpoint polled after completion");
     self.done = true;
     if let r = cx.reason() {
-        return Poll<Result<void, io_error::IoError>>.ready { value: err(r.to_io_error()) };
+        return Poll<Result<void, io_error::IoError>>::ready { value: err(r.to_io_error()) };
     }
-    return Poll<Result<void, io_error::IoError>>.ready { value: ok() };
+    return Poll<Result<void, io_error::IoError>>::ready { value: ok() };
 }
 
 /// Returns an immediate cancellation checkpoint failing with `.cancelled` / `.timed_out` when `Cx.scope` is done.
@@ -1955,17 +1955,17 @@ pub fn checkpoint(): Checkpoint {
 }
 
 /// Leaf operation that clones and returns the current ambient cancellation `Scope` (`Cx.scope`).
-pub struct CurrentScope impl Operation {
+pub struct CurrentScope: Operation {
     done: bool;
 }
 
-type CurrentScope.Output = Scope;
+type CurrentScope::Output = Scope;
 
 /// Immediately resolves to a clone of `cx.scope`.
 pub fn CurrentScope.poll(pin self: &mut Self, cx: &mut Cx): Poll<Scope> {
     assert(!self.done, "task::CurrentScope polled after completion");
     self.done = true;
-    return Poll<Scope>.ready { value: cx.scope.clone() };
+    return Poll<Scope>::ready { value: cx.scope.clone() };
 }
 
 /// Returns a cloned handle to the current ambient cancellation `Scope`.
@@ -1975,7 +1975,7 @@ pub fn current_scope(): CurrentScope {
 
 /// Wrapper operation bounding `inner` with an explicit relative deadline (`timeout(d, op)`).
 /// Shares outer cancel state without allocation and drops `inner` once on timeout, completion, or drop.
-pub ref struct Timeout<ref O: Operation> impl Operation {
+pub ref struct Timeout<ref O: Operation>: Operation {
     inner: O?;
     span: Duration;
     deadline: Instant?;
@@ -1986,22 +1986,22 @@ pub ref struct Timeout<ref O: Operation> impl Operation {
     done: bool;
 }
 
-type Timeout.Output = Result<O.Output, io_error::IoError>;
+type Timeout::Output = Result<O::Output, io_error::IoError>;
 
 /// Polls `inner` under a narrowed deadline, returning `err(.timed_out)` once expired (unless an inner `shield` is active).
 pub fn Timeout.poll(
     pin self: &mut Self,
     cx: &mut Cx
-): Poll<Result<O.Output, io_error::IoError>> {
+): Poll<Result<O::Output, io_error::IoError>> {
     assert(!self.done, "task::Timeout polled after completion");
     self.timer = null;
     if (!self.armed) {
         self.armed = true;
-        self.deadline = Instant.now().checked_add(self.span);
+        self.deadline = Instant::now().checked_add(self.span);
     }
     var expired = false;
     if let dl = self.deadline {
-        if (Instant.now() >= dl) {
+        if (Instant::now() >= dl) {
             expired = true;
         }
     }
@@ -2010,12 +2010,12 @@ pub fn Timeout.poll(
         self.inner = null;
         if let r = cx.reason() {
             if (r == .cancelled) {
-                return Poll<Result<O.Output, io_error::IoError>>.ready {
+                return Poll<Result<O::Output, io_error::IoError>>::ready {
                     value: err(r.to_io_error()),
                 };
             }
         }
-        return Poll<Result<O.Output, io_error::IoError>>.ready {
+        return Poll<Result<O::Output, io_error::IoError>>::ready {
             value: err(io_error::IoError { kind: .timed_out, code: 0 }),
         };
     }
@@ -2027,7 +2027,7 @@ pub fn Timeout.poll(
     var prev_scope = cx.replace_scope(move inner_scope);
     let prev_shield = cx.mark_shielded(false);
     self.polled = true;
-    var ready_val: O.Output? = null;
+    var ready_val: O::Output? = null;
     if let op = &mut self.inner {
         match op.poll(cx) {
             .ready { value } => {
@@ -2036,18 +2036,18 @@ pub fn Timeout.poll(
             .pending => {},
         }
     }
-    cx.replace_scope(memory_core::replace(&mut prev_scope, Scope.none()));
+    cx.replace_scope(memory_core::replace(&mut prev_scope, Scope::none()));
     let child_shielded = cx.is_shielded_active();
     self.in_shield = child_shielded;
     cx.mark_shielded(prev_shield || child_shielded);
     if let out = move ready_val {
         self.done = true;
         self.inner = null;
-        return Poll<Result<O.Output, io_error::IoError>>.ready { value: ok(move out) };
+        return Poll<Result<O::Output, io_error::IoError>>::ready { value: ok(move out) };
     }
     if (!expired) {
         if let dl = self.deadline {
-            if (Instant.now() >= dl) {
+            if (Instant::now() >= dl) {
                 expired = true;
             }
         }
@@ -2057,12 +2057,12 @@ pub fn Timeout.poll(
         self.inner = null;
         if let r = cx.reason() {
             if (r == .cancelled) {
-                return Poll<Result<O.Output, io_error::IoError>>.ready {
+                return Poll<Result<O::Output, io_error::IoError>>::ready {
                     value: err(r.to_io_error()),
                 };
             }
         }
-        return Poll<Result<O.Output, io_error::IoError>>.ready {
+        return Poll<Result<O::Output, io_error::IoError>>::ready {
             value: err(io_error::IoError { kind: .timed_out, code: 0 }),
         };
     }
@@ -2083,7 +2083,7 @@ pub fn Timeout.poll(
             }
         }
     }
-    return Poll<Result<O.Output, io_error::IoError>>.pending;
+    return Poll<Result<O::Output, io_error::IoError>>::pending;
 }
 
 /// Runs `op` with at most `span` remaining until it completes or fails with `io::ErrorKind.timed_out`.
@@ -2101,7 +2101,7 @@ pub fn timeout<ref O: Operation>(span: Duration, op: O): Timeout<O> {
 }
 
 /// Wrapper operation running `inner` inside a child `CancelScope` that responds to its `Canceller` or parent cancel.
-pub ref struct CancelScoped<ref O: Operation> impl Operation {
+pub ref struct CancelScoped<ref O: Operation>: Operation {
     inner: O?;
     scope: CancelScope;
     linked: bool;
@@ -2109,13 +2109,13 @@ pub ref struct CancelScoped<ref O: Operation> impl Operation {
     done: bool;
 }
 
-type CancelScoped.Output = Result<O.Output, io_error::IoError>;
+type CancelScoped::Output = Result<O::Output, io_error::IoError>;
 
 /// Polls `inner` under the child cancel scope, waking immediately on cancel and dropping `inner` once when aborted.
 pub fn CancelScoped.poll(
     pin self: &mut Self,
     cx: &mut Cx
-): Poll<Result<O.Output, io_error::IoError>> {
+): Poll<Result<O::Output, io_error::IoError>> {
     assert(!self.done, "task::CancelScoped polled after completion");
     self.hook = null;
     if (!self.linked) {
@@ -2137,7 +2137,7 @@ pub fn CancelScoped.poll(
                         /// SAFETY(sync): `parent_st.lock` is held while appending `CancelChildLink` to parent children slab.
                         unsafe {
                             var anchor: u8 = 0;
-                            let view = SliceMut.from_raw_parts_mut(
+                            let view = SliceMut::from_raw_parts_mut(
                                 &mut anchor,
                                 parent_st.inner.get_ptr(),
                                 1
@@ -2171,7 +2171,7 @@ pub fn CancelScoped.poll(
                     /// SAFETY(sync): `cst.lock` is held while wiring parent link on `self.scope`.
                     unsafe {
                         var anchor: u8 = 0;
-                        let view = SliceMut.from_raw_parts_mut(
+                        let view = SliceMut::from_raw_parts_mut(
                             &mut anchor,
                             cst.inner.get_ptr(),
                             1
@@ -2193,7 +2193,7 @@ pub fn CancelScoped.poll(
     };
     var prev_scope = cx.replace_scope(move child_scope);
     let prev_shield = cx.mark_shielded(false);
-    var ready_val: O.Output? = null;
+    var ready_val: O::Output? = null;
     var was_ready = false;
     if let op = &mut self.inner {
         match op.poll(cx) {
@@ -2204,7 +2204,7 @@ pub fn CancelScoped.poll(
             .pending => {},
         }
     }
-    let restored_outer = memory_core::replace(&mut prev_scope, Scope.none());
+    let restored_outer = memory_core::replace(&mut prev_scope, Scope::none());
     let outer_reason = restored_outer.reason();
     cx.replace_scope(move restored_outer);
     let child_shielded = cx.is_shielded_active();
@@ -2213,21 +2213,21 @@ pub fn CancelScoped.poll(
         self.done = true;
         self.inner = null;
         if let out = move ready_val {
-            return Poll<Result<O.Output, io_error::IoError>>.ready { value: ok(move out) };
+            return Poll<Result<O::Output, io_error::IoError>>::ready { value: ok(move out) };
         }
     }
     if (!child_shielded) {
         if (self.scope.state.get().is_cancelled()) {
             self.done = true;
             self.inner = null;
-            return Poll<Result<O.Output, io_error::IoError>>.ready {
+            return Poll<Result<O::Output, io_error::IoError>>::ready {
                 value: err(io_error::IoError { kind: .cancelled, code: 0 }),
             };
         }
         if let r = outer_reason {
             self.done = true;
             self.inner = null;
-            return Poll<Result<O.Output, io_error::IoError>>.ready {
+            return Poll<Result<O::Output, io_error::IoError>>::ready {
                 value: err(r.to_io_error())
             };
         }
@@ -2236,12 +2236,12 @@ pub fn CancelScoped.poll(
         let reactor_w = cx.reactor_waker();
         self.hook = self.scope.scope().hook_waker(cx.waker().clone(), move reactor_w);
     }
-    return Poll<Result<O.Output, io_error::IoError>>.pending;
+    return Poll<Result<O::Output, io_error::IoError>>::pending;
 }
 
 /// Runs `op` in a child cancellation scope, returning `(scoped_op, canceller)`.
 pub fn cancel_scope<ref O: Operation>(op: O): (CancelScoped<O>, Canceller) {
-    let cs = CancelScope.new();
+    let cs = CancelScope::new();
     let cancel = cs.canceller();
     let wrapped = CancelScoped<O> {
         inner: move op,
@@ -2255,19 +2255,19 @@ pub fn cancel_scope<ref O: Operation>(op: O): (CancelScoped<O>, Canceller) {
 
 /// Wrapper operation that shields `inner` from outer cancellation and outer deadlines while
 /// preserving any pending outer cancellation on exit.
-pub ref struct Shield<ref O: Operation> impl Operation {
+pub ref struct Shield<ref O: Operation>: Operation {
     inner: O?;
     done: bool;
 }
 
-type Shield.Output = O.Output;
+type Shield::Output = O::Output;
 
 /// Polls `inner` under uncancelled `Scope.none()`, restoring the outer `Cx.scope` before returning.
-pub fn Shield.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output> {
+pub fn Shield.poll(pin self: &mut Self, cx: &mut Cx): Poll<O::Output> {
     assert(!self.done, "task::Shield polled after completion");
-    var prev_scope = cx.replace_scope(Scope.none());
+    var prev_scope = cx.replace_scope(Scope::none());
     let prev_shield = cx.mark_shielded(true);
-    var ready_val: O.Output? = null;
+    var ready_val: O::Output? = null;
     var was_ready = false;
     if let op = &mut self.inner {
         match op.poll(cx) {
@@ -2278,17 +2278,17 @@ pub fn Shield.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output> {
             .pending => {},
         }
     }
-    cx.replace_scope(memory_core::replace(&mut prev_scope, Scope.none()));
+    cx.replace_scope(memory_core::replace(&mut prev_scope, Scope::none()));
     if (was_ready) {
         cx.mark_shielded(prev_shield);
         self.done = true;
         self.inner = null;
         if let out = move ready_val {
-            return Poll<O.Output>.ready { value: move out };
+            return Poll<O::Output>::ready { value: move out };
         }
     }
     cx.mark_shielded(true);
-    return Poll<O.Output>.pending;
+    return Poll<O::Output>::pending;
 }
 
 /// Runs `op` shielded from outer cancellation and deadlines while preserving outer cancellation state on return.
@@ -2297,7 +2297,7 @@ pub fn shield<ref O: Operation>(op: O): Shield<O> {
 }
 
 /// Wrapper operation shielding `inner` from outer cancellation while enforcing its own relative deadline `span`.
-pub ref struct ShieldFor<ref O: Operation> impl Operation {
+pub ref struct ShieldFor<ref O: Operation>: Operation {
     inner: O?;
     span: Duration;
     deadline: Instant?;
@@ -2307,41 +2307,41 @@ pub ref struct ShieldFor<ref O: Operation> impl Operation {
     done: bool;
 }
 
-type ShieldFor.Output = Result<O.Output, io_error::IoError>;
+type ShieldFor::Output = Result<O::Output, io_error::IoError>;
 
 /// Polls `inner` shielded from outer cancel under its own `span` deadline, returning `.timed_out` if `span` expires first.
 pub fn ShieldFor.poll(
     pin self: &mut Self,
     cx: &mut Cx
-): Poll<Result<O.Output, io_error::IoError>> {
+): Poll<Result<O::Output, io_error::IoError>> {
     assert(!self.done, "task::ShieldFor polled after completion");
     self.timer = null;
     if (!self.armed) {
         self.armed = true;
-        self.deadline = Instant.now().checked_add(self.span);
+        self.deadline = Instant::now().checked_add(self.span);
     }
     var expired = false;
     if let dl = self.deadline {
-        if (Instant.now() >= dl) {
+        if (Instant::now() >= dl) {
             expired = true;
         }
     }
     if (expired) {
         self.done = true;
         self.inner = null;
-        return Poll<Result<O.Output, io_error::IoError>>.ready {
+        return Poll<Result<O::Output, io_error::IoError>>::ready {
             value: err(io_error::IoError { kind: .timed_out, code: 0 }),
         };
     }
     let own_scope = if let dl = self.deadline {
-        Scope.from_deadline(dl)
+        Scope::from_deadline(dl)
     } else {
-        Scope.none()
+        Scope::none()
     };
     var prev_scope = cx.replace_scope(move own_scope);
     let prev_shield = cx.mark_shielded(true);
     self.polled = true;
-    var ready_val: O.Output? = null;
+    var ready_val: O::Output? = null;
     var was_ready = false;
     if let op = &mut self.inner {
         match op.poll(cx) {
@@ -2352,19 +2352,19 @@ pub fn ShieldFor.poll(
             .pending => {},
         }
     }
-    cx.replace_scope(memory_core::replace(&mut prev_scope, Scope.none()));
+    cx.replace_scope(memory_core::replace(&mut prev_scope, Scope::none()));
     if (was_ready) {
         cx.mark_shielded(prev_shield);
         self.done = true;
         self.inner = null;
         if let out = move ready_val {
-            return Poll<Result<O.Output, io_error::IoError>>.ready { value: ok(move out) };
+            return Poll<Result<O::Output, io_error::IoError>>::ready { value: ok(move out) };
         }
     }
     var post_expired = expired;
     if (!post_expired) {
         if let dl = self.deadline {
-            if (Instant.now() >= dl) {
+            if (Instant::now() >= dl) {
                 post_expired = true;
             }
         }
@@ -2373,7 +2373,7 @@ pub fn ShieldFor.poll(
         cx.mark_shielded(prev_shield);
         self.done = true;
         self.inner = null;
-        return Poll<Result<O.Output, io_error::IoError>>.ready {
+        return Poll<Result<O::Output, io_error::IoError>>::ready {
             value: err(io_error::IoError { kind: .timed_out, code: 0 }),
         };
     }
@@ -2393,7 +2393,7 @@ pub fn ShieldFor.poll(
             },
         }
     }
-    return Poll<Result<O.Output, io_error::IoError>>.pending;
+    return Poll<Result<O::Output, io_error::IoError>>::pending;
 }
 
 /// Runs `op` shielded from outer cancellation with an independent deadline `span`.
@@ -2414,7 +2414,7 @@ pub fn shield_for<ref O: Operation>(span: Duration, op: O): ShieldFor<O> {
 struct LocalBox<O: Operation> {
     lock: Atomic<u32>;
     op: O?;
-    out: memory_core::Uninit<O.Output>;
+    out: memory_core::Uninit<O::Output>;
     has_out: bool;
     done: bool;
     scope: Scope;
@@ -2449,7 +2449,7 @@ fn unlock_local_box<O: Operation>(bp: LocalBox<O>*) {
     }
 }
 
-fn poll_local_box_inner<O: Operation>(bp: LocalBox<O>*, cx: &mut Cx): Poll<O.Output>? {
+fn poll_local_box_inner<O: Operation>(bp: LocalBox<O>*, cx: &mut Cx): Poll<O::Output>? {
     /// SAFETY(confined): Executor owns exclusive poll right to `(*bp).op` while `SpawnToken` is linked.
     unsafe {
         if let op = &mut (*bp).op {
@@ -2511,17 +2511,17 @@ fn free_local_box<O: Operation>(box_addr: usize) {
 ///
 /// Awaiting `LocalTask<O>` joins the child and returns `O.Output`; dropping it before completion
 /// cancels the child scope and unlinks it cleanly (`not Transfer, not Share`).
-pub struct LocalTask<O: Operation> impl Operation, not Transfer, not Share {
+pub struct LocalTask<O: Operation>: Operation, not Transfer, not Share {
     box_addr: usize;
     token: SpawnToken?;
     inline_only: bool;
     consumed: bool;
 }
 
-type LocalTask.Output = O.Output;
+type LocalTask::Output = O::Output;
 
 /// Requests cancellation of the spawned local task's scope.
-pub fn LocalTask.cancel(self: &Self) {
+pub fn LocalTask.cancel() {
     if (self.box_addr != 0) {
         /// SAFETY(confined): `self.box_addr` points to a live `LocalBox<O>` until `drop fn LocalTask`.
         unsafe {
@@ -2542,23 +2542,23 @@ drop fn LocalTask(self: &mut LocalTask<O>) {
 }
 
 /// Polls until the spawned local child finishes and returns its output.
-pub fn LocalTask.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output> {
+pub fn LocalTask.poll(pin self: &mut Self, cx: &mut Cx): Poll<O::Output> {
     assert(!self.consumed, "task::LocalTask polled after completion");
     assert(self.box_addr != 0, "task::LocalTask polled without storage");
     /// SAFETY(confined): `self.box_addr` is live until `self.consumed` frees it or `drop fn LocalTask`.
     unsafe {
         let bp = memory_core::with_exposed_provenance<LocalBox<O>>(self.box_addr);
         if (self.inline_only) {
-            var child_scope = memory_core::replace(&mut (*bp).scope, Scope.none());
+            var child_scope = memory_core::replace(&mut (*bp).scope, Scope::none());
             var prev_scope = cx.replace_scope(move child_scope);
             let res = poll_local_box_inner<O>(bp, cx);
             (*bp).scope = cx.replace_scope(
-                memory_core::replace(&mut prev_scope, Scope.none())
+                memory_core::replace(&mut prev_scope, Scope::none())
             );
             if let r = move res {
                 match move r {
                     .pending => {
-                        return Poll<O.Output>.pending;
+                        return Poll<O::Output>::pending;
                     },
                     .ready { value } => {
                         (*bp).op = null;
@@ -2566,7 +2566,7 @@ pub fn LocalTask.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output> {
                         let addr = self.box_addr;
                         self.box_addr = 0;
                         free_local_box<O>(addr);
-                        return Poll<O.Output>.ready { value: move value };
+                        return Poll<O::Output>::ready { value: move value };
                     },
                 }
             }
@@ -2581,22 +2581,22 @@ pub fn LocalTask.poll(pin self: &mut Self, cx: &mut Cx): Poll<O.Output> {
             let addr = self.box_addr;
             self.box_addr = 0;
             free_local_box<O>(addr);
-            return Poll<O.Output>.ready { value: move out_val };
+            return Poll<O::Output>::ready { value: move out_val };
         }
         (*bp).waiter = cx.waker().clone();
         unlock_local_box<O>(bp);
-        return Poll<O.Output>.pending;
+        return Poll<O::Output>::pending;
     }
 }
 
 /// Operation that links `op` onto the current executor's `Cx.spawner` (or keeps it inline when
 /// no spawner is active) and yields a `LocalTask<O>` join handle.
-pub struct SpawnLocal<O: Operation> impl Operation, not Transfer, not Share {
+pub struct SpawnLocal<O: Operation>: Operation, not Transfer, not Share {
     op: O?;
     done: bool;
 }
 
-type SpawnLocal.Output = LocalTask<O>;
+type SpawnLocal::Output = LocalTask<O>;
 
 /// Links `op` onto `cx`'s executor spawner and immediately returns a `LocalTask<O>` join handle.
 pub fn SpawnLocal.poll(pin self: &mut Self, cx: &mut Cx): Poll<LocalTask<O>> {
@@ -2606,7 +2606,7 @@ pub fn SpawnLocal.poll(pin self: &mut Self, cx: &mut Cx): Poll<LocalTask<O>> {
     unsafe {
         moved_op = memory_core::replace(&mut self.op, null);
     }
-    let cancel = CancelScope.child_of(&cx.scope);
+    let cancel = CancelScope::child_of(&cx.scope);
     let child_scope = cancel.scope();
     let sz = memory_core::size_of<LocalBox<O>>();
     let al = memory_core::align_of<LocalBox<O>>();
@@ -2618,9 +2618,9 @@ pub fn SpawnLocal.poll(pin self: &mut Self, cx: &mut Cx): Poll<LocalTask<O>> {
             let bp = memory_core::with_exposed_provenance<LocalBox<O>>(addr);
             bp.write(
                 LocalBox<O> {
-                    lock: Atomic.new(0 as u32),
+                    lock: Atomic::new(0 as u32),
                     op: move moved_op,
-                    out: memory_core::Uninit<O.Output>.new(),
+                    out: memory_core::Uninit<O::Output>::new(),
                     has_out: false,
                     done: false,
                     scope: move child_scope,
@@ -2632,7 +2632,7 @@ pub fn SpawnLocal.poll(pin self: &mut Self, cx: &mut Cx): Poll<LocalTask<O>> {
             var tok = cx.spawn_link(addr, poll_local_box<O>, scope_addr);
             let inline_only = tok == null;
             self.done = true;
-            return Poll<LocalTask<O>>.ready {
+            return Poll<LocalTask<O>>::ready {
                 value: LocalTask<O> {
                     box_addr: addr,
                     token: move tok,
@@ -2644,7 +2644,7 @@ pub fn SpawnLocal.poll(pin self: &mut Self, cx: &mut Cx): Poll<LocalTask<O>> {
     }
     assert(false, "task::spawn_local: allocation failed");
     self.done = true;
-    return Poll<LocalTask<O>>.pending;
+    return Poll<LocalTask<O>>::pending;
 }
 
 /// Spawns `op` on the current shard / local executor (`Cx.spawner`) without requiring

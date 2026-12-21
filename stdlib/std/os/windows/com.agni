@@ -41,7 +41,7 @@ import std::string::String;
 import std::sys::windows as sys;
 
 /// A COM interface / class identifier (`GUID`, C layout).
-pub c struct Guid impl Copy, Plain {
+pub c struct Guid: Copy, Plain {
     /// First 8 hex digits.
     pub data1: u32;
     /// Next 4.
@@ -53,7 +53,7 @@ pub c struct Guid impl Copy, Plain {
 }
 
 /// Field-wise equality.
-pub fn Guid.equals(self: &Guid, other: &Guid): bool {
+pub fn Guid.equals(other: &Guid): bool {
     if (
         self.data1 != other.data1 || self.data2 != other.data2 || self.data3 != other.data3
     ) {
@@ -83,26 +83,26 @@ pub const E_POINTER: i32 = -2147467261;
 pub const E_FAIL: i32 = -2147467259;
 
 /// The `HResult` for a raw code.
-pub fn HResult.new(code: i32): HResult {
-    return HResult.from_repr(code);
+pub fn HResult::new(code: i32): HResult {
+    return HResult::from_repr(code);
 }
 
 /// The raw code.
-pub fn HResult.code(self: HResult): i32 {
+pub move fn HResult.code(): i32 {
     return self.repr();
 }
 
 /// Whether the code is a failure (negative).
-pub fn HResult.failed(self: HResult): bool {
+pub move fn HResult.failed(): bool {
     return self.repr() < 0;
 }
 
 /// The system text for the code (`FormatMessageW`, at most 512 UTF-16 units; empty when the OS
 /// has none, and always empty off Windows).
-pub fn HResult.message(self: HResult): String {
-    var bytes = ArrayList<u8>.new();
+pub move fn HResult.message(): String {
+    var bytes = ArrayList<u8>::new();
     message_text(self.repr(), &mut bytes);
-    return String.from_utf8_lossy(bytes.as_slice());
+    return String::from_utf8_lossy(bytes.as_slice());
 }
 
 @target::os("windows")
@@ -122,7 +122,7 @@ fn message_text(_code: i32, _out: &mut ArrayList<u8>) {}
 /// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn check(code: i32): i32 fails HResult {
     if (code < 0) {
-        return err(HResult.from_repr(code));
+        return err(HResult::from_repr(code));
     }
     return ok(code);
 }
@@ -132,7 +132,7 @@ pub fn check(code: i32): i32 fails HResult {
 /// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn require(code: i32) fails HResult {
     if (code < 0) {
-        return err(HResult.from_repr(code));
+        return err(HResult::from_repr(code));
     }
     return ok();
 }
@@ -142,9 +142,9 @@ pub fn require(code: i32) fails HResult {
 /// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn status(code: i32): HResult fails HResult {
     if (code < 0) {
-        return err(HResult.from_repr(code));
+        return err(HResult::from_repr(code));
     }
-    return ok(HResult.from_repr(code));
+    return ok(HResult::from_repr(code));
 }
 
 /// The interface pointer behind an interface-struct reference (the `this` a generated wrapper
@@ -209,11 +209,11 @@ drop fn Sealed(self: &mut Sealed) {}
 /// `agni bind-c --com` emits the conformance with the interface's IID.
 pub unsafe interface Interface {
     /// The interface identifier (IID).
-    fn iid(): Guid;
+    fn Self::iid(): Guid;
 }
 
 /// IUnknown's vtable (every interface's first three slots).
-pub c struct IUnknownVtbl impl Copy {
+pub c struct IUnknownVtbl: Copy {
     /// `QueryInterface(this, riid, ppv)`; null pointers as bind-c spells them (an Agni object
     /// answers a null `ppv` / `riid` with `E_POINTER`).
     pub QueryInterface: extern C fn(IUnknown*, (const Guid*)?, void**?): i32;
@@ -225,13 +225,13 @@ pub c struct IUnknownVtbl impl Copy {
 
 /// `IUnknown`: the root interface.
 /// SAFETY(ffi): Sealed vtable-prefixed COM layout matching `IID_IUnknown` ABI.
-pub struct IUnknown impl unsafe Interface {
+pub struct IUnknown: unsafe Interface {
     lpVtbl: const IUnknownVtbl*;
     com_seal: Sealed;
 }
 
 /// `IID_IUnknown` = 00000000-0000-0000-C000-000000000046.
-pub fn IUnknown.iid(): Guid {
+pub fn IUnknown::iid(): Guid {
     return Guid { data1: 0, data2: 0, data3: 0, data4: [192, 0, 0, 0, 0, 0, 0, 70] };
 }
 
@@ -259,24 +259,24 @@ fn unknown<T>(raw: T*): IUnknown* {
 
 /// Adopts one reference the caller owns (an out-parameter a COM call filled); released on drop.
 /// Unsafe: `raw` must be a live interface pointer of type `T` carrying a reference.
-pub unsafe fn Com.from_raw(raw: T*): Com<T> {
+pub unsafe fn Com::from_raw(raw: T*): Com<T> {
     return Com<T> { raw: raw };
 }
 
 /// Gives the reference back as a raw pointer (no Release); the caller owns it.
-pub fn Com.into_raw(self: Self): T* {
+pub move fn Com.into_raw(): T* {
     let raw = self.raw;
     memory_core::forget(move self);
     return raw;
 }
 
 /// The interface pointer (borrowed: no AddRef), for passing as a COM `this` / argument.
-pub fn Com.as_raw(self: &Self): T* {
+pub fn Com.as_raw(): T* {
     return self.raw;
 }
 
 /// The interface struct, to call its wrapper methods (`factory.get().CreateStream()`).
-pub fn Com.get(self: &Self): &T {
+pub fn Com.get(): &T {
     /// SAFETY(handle): `Com<T>` owns a live COM reference count for the duration of the `&Self` borrow.
     unsafe {
         return &*self.as_raw();
@@ -284,7 +284,7 @@ pub fn Com.get(self: &Self): &T {
 }
 
 /// Another reference to the same object (AddRef).
-pub fn Com.clone(self: &Self): Self {
+pub fn Com.clone(): Self {
     /// SAFETY(ffi): Invokes COM vtable slot 1 (`AddRef`) on live owned `self.raw`.
     unsafe {
         let u = unknown(self.raw);
@@ -296,8 +296,8 @@ pub fn Com.clone(self: &Self): Self {
 /// The same object through interface `U` (QueryInterface with `U`'s IID): fails with the
 /// HRESULT (`E_NOINTERFACE`) when the object does not implement it; nothing leaks either way.
 /// @fails Returns the failing COM status code so callers can distinguish native error conditions.
-pub fn Com.cast<U: Interface>(self: &Self): Com<U> fails HResult {
-    let iid = U.iid();
+pub fn Com.cast<U: Interface>(): Com<U> fails HResult {
+    let iid = U::iid();
     var out: void*? = null;
     var hr: i32 = 0;
     /// SAFETY(ffi): Invokes COM `QueryInterface` on live `self.raw`, writing an AddRef'd `U*` or null to `out`.
@@ -308,7 +308,7 @@ pub fn Com.cast<U: Interface>(self: &Self): Com<U> fails HResult {
     }
     /// SAFETY(handle): `QueryInterface` succeeded for `U.iid()`, yielding a typed `U` pointer carrying one COM ref.
     unsafe {
-        return Com<U>.adopt_out(hr, out);
+        return Com<U>::adopt_out(hr, out);
     }
 }
 
@@ -317,33 +317,33 @@ pub fn Com.cast<U: Interface>(self: &Self): Com<U> fails HResult {
 /// `E_POINTER` when the call succeeded but wrote null.
 /// Unsafe: on success `out` must be a `T` interface pointer carrying one reference.
 /// @fails Returns the failing COM status code so callers can distinguish native error conditions.
-pub unsafe fn Com.adopt_out(hr: i32, out: void*?): Com<T> fails HResult {
+pub unsafe fn Com::adopt_out(hr: i32, out: void*?): Com<T> fails HResult {
     if (hr < 0) {
-        return err(HResult.from_repr(hr));
+        return err(HResult::from_repr(hr));
     }
     if let p = out {
         /// SAFETY(handle): Caller guarantees successful out-param `p` holds one owned `T` COM reference.
         unsafe {
-            return ok(Com<T>.from_raw(memory_core::transmute<TPtr<T>>(p)));
+            return ok(Com<T>::from_raw(memory_core::transmute<TPtr<T>>(p)));
         }
     }
-    return err(HResult.from_repr(E_POINTER));
+    return err(HResult::from_repr(E_POINTER));
 }
 
 /// Adopts the reference a typed out-parameter call wrote to `out` (as `adopt_out`).
 /// Unsafe: on success `out` must be a `T` pointer carrying one reference.
 /// @fails Returns the failing COM status code so callers can distinguish native error conditions.
-pub unsafe fn Com.adopt_ptr(hr: i32, out: T*?): Com<T> fails HResult {
+pub unsafe fn Com::adopt_ptr(hr: i32, out: T*?): Com<T> fails HResult {
     if (hr < 0) {
-        return err(HResult.from_repr(hr));
+        return err(HResult::from_repr(hr));
     }
     if let p = out {
         /// SAFETY(handle): Caller guarantees typed out-param `p` holds one owned `T` COM reference.
         unsafe {
-            return ok(Com<T>.from_raw(p));
+            return ok(Com<T>::from_raw(p));
         }
     }
-    return err(HResult.from_repr(E_POINTER));
+    return err(HResult::from_repr(E_POINTER));
 }
 
 type TPtr<T> = T*;
@@ -419,14 +419,14 @@ pub unsafe fn new_object<I: Interface, V, T: Share + Transfer>(value: T, vtbl: V
         o.write(
             Object<V, T> { lpVtbl: own_vtbl, refs: 1, vtbl: move vtbl, value: move value }
         );
-        return Com<I>.from_raw(memory_core::transmute<TPtr<I>>(o));
+        return Com<I>::from_raw(memory_core::transmute<TPtr<I>>(o));
     }
 }
 
 /// The value behind an interface pointer, for a slot thunk to call its method.
 /// Unsafe: `this` must be an interface pointer of a live `Object<V, T>` whose caller holds a
 /// reference for as long as the returned pointer is used.
-pub unsafe fn Object.value_of<P>(this: P*): const T* {
+pub unsafe fn Object::value_of<P>(this: P*): const T* {
     /// SAFETY(raw-rw): Caller guarantees live `Object<V, T>` pointer `this`; returns pointer to pinned `value`.
     unsafe {
         let o = object_of<V, T, P>(this);
@@ -438,7 +438,7 @@ pub unsafe fn Object.value_of<P>(this: P*): const T* {
 /// object whose count already reached zero (it is being destroyed): either would hand out a
 /// pointer to freed memory.
 /// Unsafe: `this` must be an interface pointer of a live `Object<V, T>`.
-pub unsafe fn Object.add_ref<P>(this: P*): u32 {
+pub unsafe fn Object::add_ref<P>(this: P*): u32 {
     /// SAFETY(sync): Live object with existing refcount; increments atomic `refs` (`relaxed`).
     unsafe {
         let refs = object_refs(object_of<V, T, P>(this));
@@ -454,7 +454,7 @@ pub unsafe fn Object.add_ref<P>(this: P*): u32 {
 /// from inside the value's own destructor).
 /// Unsafe: `this` must be an interface pointer of a live `Object<V, T>`, giving up one
 /// reference its caller holds.
-pub unsafe fn Object.release<P>(this: P*): u32 {
+pub unsafe fn Object::release<P>(this: P*): u32 {
     /// SAFETY(sync): Release decrement + acquire fence pairs all uses before dropping and freeing `Object<V, T>`.
     unsafe {
         let o = object_of<V, T, P>(this);
@@ -485,7 +485,7 @@ pub unsafe fn Object.release<P>(this: P*): u32 {
 /// (nothing written), a null `riid` writes null and is `E_POINTER`.
 /// Unsafe: `this` must be an interface pointer of a live `Object<V, T>`; a non-null `riid` must
 /// point at a GUID and a non-null `ppv` at a writable pointer slot.
-pub unsafe fn Object.query<P>(
+pub unsafe fn Object::query<P>(
     this: P*,
     riid: (const Guid*)?,
     ppv: void**?,
@@ -497,7 +497,7 @@ pub unsafe fn Object.query<P>(
             let slot = memory_core::transmute<OptVoidPtrPtr>(out);
             slot.write(null);
             if let id = riid {
-                let unknown_iid = IUnknown.iid();
+                let unknown_iid = IUnknown::iid();
                 var known = (*id).equals(&unknown_iid);
                 var i: usize = 0;
                 while (!known && i < iids.len()) {
@@ -507,7 +507,7 @@ pub unsafe fn Object.query<P>(
                 if (!known) {
                     return E_NOINTERFACE;
                 }
-                Object<V, T>.add_ref(this);
+                Object<V, T>::add_ref(this);
                 slot.write(memory_core::transmute<VoidPtr>(this));
                 return S_OK;
             }
@@ -532,21 +532,21 @@ extern C fn owner_query<T: Share + Transfer>(
     /// SAFETY(handle): `this` points to live `Object<IUnknownVtbl, Owner<T>>` passed by COM.
     unsafe {
         let none: Guid[0] = [];
-        return Object<IUnknownVtbl, Owner<T>>.query(this, riid, ppv, &none);
+        return Object<IUnknownVtbl, Owner<T>>::query(this, riid, ppv, &none);
     }
 }
 
 extern C fn owner_add_ref<T: Share + Transfer>(this: IUnknown*): u32 {
     /// SAFETY(handle): `this` points to live `Object<IUnknownVtbl, Owner<T>>` carrying a ref.
     unsafe {
-        return Object<IUnknownVtbl, Owner<T>>.add_ref(this);
+        return Object<IUnknownVtbl, Owner<T>>::add_ref(this);
     }
 }
 
 extern C fn owner_release<T: Share + Transfer>(this: IUnknown*): u32 {
     /// SAFETY(handle): `this` points to live `Object<IUnknownVtbl, Owner<T>>` releasing its ref.
     unsafe {
-        return Object<IUnknownVtbl, Owner<T>>.release(this);
+        return Object<IUnknownVtbl, Owner<T>>::release(this);
     }
 }
 

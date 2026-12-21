@@ -731,6 +731,11 @@ auto Parser::UserAnnotationAttachable() const -> bool
     {
         ++fTok;
     }
+    if (m_LanguageMode == LanguageMode::Beta2026 && fTok < m_Tokens.size() &&
+        (m_Tokens[fTok].m_Text == "mut" || m_Tokens[fTok].m_Text == "move"))
+    {
+        ++fTok;
+    }
     return fTok < m_Tokens.size() && m_Tokens[fTok].m_Text == "fn";
 }
 
@@ -821,7 +826,12 @@ auto Parser::DirectiveAttachable() const -> bool
     // `@runtime::lang_item`.
     const bool k_UnsafeIface =
         word == "unsafe" && atToken + 1 < m_Tokens.size() && m_Tokens[atToken + 1].m_Text == "interface";
-    // SA.6 slice 3: `[pub] [unsafe] fn` takes `@runtime::builtin`.
+    // SA.6 slice 3: `[pub] [pub(pkg|std)] [const] [async|gen] [unsafe] [mut|move] fn`
+    // takes `@runtime::builtin` / `@runtime::lang_item`.
+    if (UserAnnotationAttachable())
+    {
+        return true;
+    }
     const bool k_Function =
         word == "fn" || (word == "unsafe" && atToken + 1 < m_Tokens.size() && m_Tokens[atToken + 1].m_Text == "fn");
     if (atToken == m_Position && m_Tokens[atToken].m_Text == "test" && atToken + 1 < m_Tokens.size() &&

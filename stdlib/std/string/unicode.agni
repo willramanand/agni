@@ -22,7 +22,7 @@ import std::string::StringView;
 import std::string::unicode_tables as tbl;
 
 /// A Unicode normalization form (UAX #15 section 1.2).
-pub enum Form impl Copy {
+pub enum Form: Copy {
     /// Canonical decomposition, then canonical composition.
     nfc,
     /// Canonical decomposition.
@@ -34,7 +34,7 @@ pub enum Form impl Copy {
 }
 
 /// The answer of the quick-check algorithm (UAX #15 section 9).
-pub enum QuickCheck impl Copy {
+pub enum QuickCheck: Copy {
     /// The text is in the form.
     yes,
     /// The text is not in the form.
@@ -204,7 +204,7 @@ pub fn is_normalized(text: StringView, form: Form): bool {
 
 fn same_after(text: StringView, from: usize, m: Mode): bool {
     let rest = text.bytes()[from..text.byte_len()];
-    var made = String.new();
+    var made = String::new();
     let done = match push_rest(&mut made, rest, m) {
         ok() => true,
         err(_e) => false, // fallback: any allocation failure stops the program below
@@ -238,7 +238,7 @@ pub fn is_nfkd(text: StringView): bool {
 /// @fails out_of_memory when the allocator cannot hold the result or the working buffer.
 /// @fails invalid_layout when a buffer size overflows `usize`.
 pub fn try_normalize(text: StringView, form: Form): String fails AllocError {
-    return try_normalize_in(text, form, AllocRef.heap());
+    return try_normalize_in(text, form, AllocRef::heap());
 }
 
 /// `try_normalize` with the result and the working buffer (reserved at 4 bytes per input byte after the
@@ -252,12 +252,12 @@ pub fn try_normalize_in(
 ): String fails AllocError {
     let m = mode(form);
     let found = scan(text, m);
-    var made = String.using(move allocator);
+    var made = String::using(move allocator);
     let b = text.bytes();
     try made.try_reserve(b.len());
     /// SAFETY(pun): Normalization quick-check stops only at a UTF-8 scalar boundary `found.stable`.
     unsafe {
-        try made.try_push_str(StringView.from_utf8_unchecked(b[0..found.stable]));
+        try made.try_push_str(StringView::from_utf8_unchecked(b[0..found.stable]));
     }
     if (found.stable < b.len()) {
         try push_rest(&mut made, b[found.stable..b.len()], m);
@@ -267,7 +267,7 @@ pub fn try_normalize_in(
 
 /// `try_normalize`; stops the program when the allocator fails.
 pub fn normalize(text: StringView, form: Form): String {
-    return match try_normalize_in(text, form, AllocRef.heap()) {
+    return match try_normalize_in(text, form, AllocRef::heap()) {
         ok(made) => made,
         err(_e) => fail_alloc(), // fallback: any allocation failure stops the program
     };
@@ -275,7 +275,7 @@ pub fn normalize(text: StringView, form: Form): String {
 
 fn fail_alloc(): String {
     assert(false, "unicode: allocation failed");
-    return String.new();
+    return String::new();
 }
 
 /// `text` in NFC (canonical composition) on the global heap.
@@ -332,7 +332,7 @@ pub fn nfkd(text: StringView): String {
 // Normalizes `rest` (well-formed UTF-8 starting at a stable code point) and appends it to `out`. The
 // working buffer comes from `out`'s allocator.
 fn push_rest(out: &mut String, rest: Slice<u8>, m: Mode) fails AllocError {
-    var buf = ArrayList<u32>.using(out.allocator().clone());
+    var buf = ArrayList<u32>::using(out.allocator().clone());
     try buf.try_reserve(rest.len());
     var at: usize = 0;
     while (at < rest.len()) {
@@ -346,7 +346,7 @@ fn push_rest(out: &mut String, rest: Slice<u8>, m: Mode) fails AllocError {
     }
     var i: usize = 0;
     while (i < buf.len()) {
-        if let c = char.from_u32(buf[i] & SCALAR_MASK) {
+        if let c = char::from_u32(buf[i] & SCALAR_MASK) {
             try out.try_push(c);
         }
         i += 1;
@@ -463,7 +463,7 @@ fn counting_sort(buf: &mut ArrayList<u32>, start: usize, end: usize) fails Alloc
         total += count;
         k += 1;
     }
-    var sorted = ArrayList<u32>.using(buf.allocator().clone());
+    var sorted = ArrayList<u32>::using(buf.allocator().clone());
     try sorted.try_resize(end - start, 0);
     i = start;
     while (i < end) {

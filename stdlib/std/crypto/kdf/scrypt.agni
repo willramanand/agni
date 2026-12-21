@@ -38,7 +38,7 @@ fn slice_cchar_ptr(bytes: Slice<u8>): (const c_char*)? {
 }
 
 /// Parameters and memory cap for scrypt (`RFC 7914`). `N` is `1 << log_n`.
-pub struct ScryptParams impl Eq, Copy {
+pub struct ScryptParams: Eq, Copy {
     /// Base-2 log of the CPU and memory cost N.
     pub log_n: u8;
     /// Block size parameter r.
@@ -50,18 +50,18 @@ pub struct ScryptParams impl Eq, Copy {
 }
 
 /// Equality check for `ScryptParams`.
-pub fn ScryptParams.Eq.eq(self: &Self, other: &Self): bool {
+pub fn ScryptParams::Eq.eq(other: &Self): bool {
     return self.log_n == other.log_n && self.r == other.r && self.p == other.p &&
         self.max_mem == other.max_mem;
 }
 
 /// Creates scrypt parameters with AWS-LC's default 32 MiB (`33554432` byte) memory cap.
-pub fn ScryptParams.new(log_n: u8, r: u32, p: u32): Self {
+pub fn ScryptParams::new(log_n: u8, r: u32, p: u32): Self {
     return ScryptParams { log_n: log_n, r: r, p: p, max_mem: DEFAULT_SCRYPT_MAX_MEM };
 }
 
 /// Creates scrypt parameters with an explicit `max_mem` cap in bytes (0 fails `.params_out_of_range`).
-pub fn ScryptParams.with_max_mem(log_n: u8, r: u32, p: u32, max_mem: usize): Self {
+pub fn ScryptParams::with_max_mem(log_n: u8, r: u32, p: u32, max_mem: usize): Self {
     return ScryptParams { log_n: log_n, r: r, p: p, max_mem: max_mem };
 }
 
@@ -81,10 +81,10 @@ pub fn scrypt(
         params.log_n == 0 || params.log_n > 31 || params.r == 0 || params.p == 0 ||
             params.max_mem == 0
     ) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     if (out.len() == 0) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     let n: u64 = (1 as u64) << (params.log_n as u64);
     var ok_kdf: c_int = 0;
@@ -105,7 +105,7 @@ pub fn scrypt(
         );
     }
     if (ok_kdf != 1) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     return ok();
 }

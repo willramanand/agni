@@ -114,7 +114,7 @@ extern C fn ChangeServiceConfig2W(service: c_size, level: u32, info: void*?): c_
 extern C fn CloseServiceHandle(handle: c_size): c_int;
 
 /// How the SCM host reports stopping (see the module doc).
-pub struct ServiceOptions impl Copy {
+pub struct ServiceOptions: Copy {
     /// Time the main needs to stop after an SCM stop / shutdown / preshutdown (drain plus
     /// cleanup): the `SERVICE_STOP_PENDING` wait hint, and how long the host keeps advancing
     /// the checkpoint. Default 5 s.
@@ -125,9 +125,9 @@ pub struct ServiceOptions impl Copy {
 }
 
 /// Default options: 5 s stop wait hint, no preshutdown.
-pub fn ServiceOptions.new(): Self {
+pub fn ServiceOptions::new(): Self {
     return ServiceOptions {
-        stop_wait_hint: Duration.from_millis(DEFAULT_STOP_WAIT_HINT_MS),
+        stop_wait_hint: Duration::from_millis(DEFAULT_STOP_WAIT_HINT_MS),
         preshutdown_timeout: null,
     };
 }
@@ -156,12 +156,12 @@ pub enum ServiceErrorKind: u8 impl Eq, fmt::Describe, Copy {
 }
 
 /// Returns `true` when both service error kinds are equal.
-pub fn ServiceErrorKind.eq(self: &Self, other: &Self): bool {
+pub fn ServiceErrorKind.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
 /// Human-readable summary of a `ServiceErrorKind`.
-pub fn ServiceErrorKind.description(self: &Self): StringView {
+pub fn ServiceErrorKind.description(): StringView {
     return match *self {
         .not_in_service_context => "process was not started by the Windows Service Control Manager",
         .already_running => "Windows service host is already running in this process",
@@ -171,7 +171,7 @@ pub fn ServiceErrorKind.description(self: &Self): StringView {
 }
 
 /// Error returned by `run_service` and `run_service_or_console`.
-pub struct ServiceError impl Eq, fmt::Describe {
+pub struct ServiceError: Eq, fmt::Describe {
     /// Portable failure category.
     pub kind: ServiceErrorKind;
     /// Win32 error code from `GetLastError()` (`0` when not from an OS call).
@@ -181,17 +181,17 @@ pub struct ServiceError impl Eq, fmt::Describe {
 }
 
 /// Constructs a `ServiceError` with `kind`, Win32 `code`, and diagnostic `detail`.
-pub fn ServiceError.of(kind: ServiceErrorKind, code: u32, detail: StringView): ServiceError {
-    return ServiceError { kind: kind, code: code, detail: String.from(detail) };
+pub fn ServiceError::of(kind: ServiceErrorKind, code: u32, detail: StringView): ServiceError {
+    return ServiceError { kind: kind, code: code, detail: String::from(detail) };
 }
 
 /// Structural equality on `ServiceError`.
-pub fn ServiceError.eq(self: &Self, other: &Self): bool {
+pub fn ServiceError.eq(other: &Self): bool {
     return self.kind == other.kind && self.code == other.code && self.detail == other.detail;
 }
 
 /// Human-readable description of a `ServiceError`.
-pub fn ServiceError.description(self: &Self): StringView {
+pub fn ServiceError.description(): StringView {
     if (!self.detail.is_empty()) {
         return self.detail.view();
     }
@@ -222,9 +222,9 @@ ref struct ServiceHostContext {
     reg_error: ServiceError?;
 }
 
-static SERVICE_ACTIVE: Atomic<u64> = Atomic<u64>.new(0);
-static ACTIVE_HOST_PTR: Atomic<usize> = Atomic<usize>.new(0);
-static CONSOLE_ACTIVE: Atomic<u64> = Atomic<u64>.new(0);
+static SERVICE_ACTIVE: Atomic<u64> = Atomic<u64>::new(0);
+static ACTIVE_HOST_PTR: Atomic<usize> = Atomic<usize>::new(0);
+static CONSOLE_ACTIVE: Atomic<u64> = Atomic<u64>::new(0);
 
 struct ActiveHostGuard {
     armed: bool;
@@ -297,8 +297,8 @@ fn stop_ticker(ptr: usize, wake: &Context, finish: &Context) {
     if (tick_ms < MIN_TICK_MS) {
         tick_ms = MIN_TICK_MS;
     }
-    let tick = Duration.from_millis(tick_ms);
-    let started = Instant.now();
+    let tick = Duration::from_millis(tick_ms);
+    let started = Instant::now();
     while (true) {
         finish.wait(tick);
         if (finish.is_done() || started.elapsed().as_millis() >= hint_ms) {
@@ -366,7 +366,7 @@ pub fn set_preshutdown_timeout(
     let code = preshutdown_config(wname.as_slice().as_ptr(), duration_ms_u32(timeout));
     if (code != NO_ERROR) {
         return err(
-            ServiceError.of(.os_error, code, "ChangeServiceConfig2W (preshutdown) failed")
+            ServiceError::of(.os_error, code, "ChangeServiceConfig2W (preshutdown) failed")
         );
     }
     return ok();
@@ -440,7 +440,7 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
         );
         if (h == 0) {
             let code = GetLastError();
-            (*ctx).reg_error = ServiceError.of(
+            (*ctx).reg_error = ServiceError::of(
                 .register_failed,
                 code,
                 "RegisterServiceCtrlHandlerExW failed",
@@ -469,12 +469,12 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
         let scope = (*ctx).stop.context();
         // `wake` fires on a stop control (child of `scope`) or once the main returned;
         // `finish` only on the latter.
-        let wake = CancelSource.child_of(&scope);
-        let finish = CancelSource.new();
+        let wake = CancelSource::child_of(&scope);
+        let finish = CancelSource::new();
         let wake_ctx = wake.context();
         let finish_ctx = finish.context();
         // A failed start only loses the checkpoint ticks: the stop still works.
-        let starter = thread::Builder.new().name("service-stop-ticker");
+        let starter = thread::Builder::new().name("service-stop-ticker");
         let ticker: thread::JoinHandle<i32>? = match (move starter).start(
             fn [move ptr, move wake_ctx, move finish_ctx](): i32 {
                 stop_ticker(ptr, &wake_ctx, &finish_ctx);
@@ -521,7 +521,7 @@ extern C fn service_main_entry(argc: u32, argv: void*?) {
 fn encode_wide_nul(name: StringView): ArrayList<u16> fails ServiceError {
     if (name.byte_len() == 0) {
         return err(
-            ServiceError.of(.register_failed, 0, "Windows service name cannot be empty")
+            ServiceError::of(.register_failed, 0, "Windows service name cannot be empty")
         );
     }
     let bytes = name.bytes();
@@ -529,17 +529,17 @@ fn encode_wide_nul(name: StringView): ArrayList<u16> fails ServiceError {
     while (i < bytes.len()) {
         if (bytes[i] == 0) {
             return err(
-                ServiceError.of(.register_failed, 0, "Windows service name contains NUL")
+                ServiceError::of(.register_failed, 0, "Windows service name contains NUL")
             );
         }
         i += 1;
     }
-    var wide = ArrayList<u16>.new();
+    var wide = ArrayList<u16>::new();
     match utf16::from_wtf8(bytes, &mut wide) {
         ok() => {},
         err(_) => {
             return err(
-                ServiceError.of(.register_failed, 0, "failed to encode service name as UTF-16")
+                ServiceError::of(.register_failed, 0, "failed to encode service name as UTF-16")
             );
         },
     }
@@ -571,7 +571,7 @@ pub fn run_service_with(
     service_name: StringView,
     main: &mut FnOnce(&Context): i32 + Transfer,
 ): i32 fails ServiceError {
-    return run_service_with_options(service_name, ServiceOptions.new(), main);
+    return run_service_with_options(service_name, ServiceOptions::new(), main);
 }
 
 /// `run_service_with` with `options`: the stop wait hint (how long stopping may take) and the
@@ -594,7 +594,7 @@ fn run_service_boxed(
         ok(_) => {},
         err(_) => {
             return err(
-                ServiceError.of(
+                ServiceError::of(
                     .already_running,
                     ERROR_SERVICE_ALREADY_RUNNING,
                     "Windows service host is already running in this process",
@@ -613,8 +613,8 @@ fn run_service_boxed(
         stop_wait_hint_ms: duration_ms_u32(options.stop_wait_hint),
         preshutdown_ms: preshutdown_ms,
         main_cb: move main,
-        stop: CancelSource.new(),
-        status: Mutex<ServiceStatusState>.new(
+        stop: CancelSource::new(),
+        status: Mutex<ServiceStatusState>::new(
             ServiceStatusState {
                 handle: 0,
                 stopped_reported: false,
@@ -647,7 +647,7 @@ fn run_service_boxed(
             }
             if (code == ERROR_FAILED_SERVICE_CONTROLLER_CONNECT) {
                 return err(
-                    ServiceError.of(
+                    ServiceError::of(
                         .not_in_service_context,
                         code,
                         "process was not started by the Windows Service Control Manager",
@@ -656,7 +656,7 @@ fn run_service_boxed(
             }
             if (code == ERROR_SERVICE_ALREADY_RUNNING) {
                 return err(
-                    ServiceError.of(
+                    ServiceError::of(
                         .already_running,
                         code,
                         "Windows service dispatcher is already initialized in this process",
@@ -664,7 +664,7 @@ fn run_service_boxed(
                 );
             }
             return err(
-                ServiceError.of(.os_error, code, "StartServiceCtrlDispatcherW failed")
+                ServiceError::of(.os_error, code, "StartServiceCtrlDispatcherW failed")
             );
         }
     }
@@ -707,7 +707,7 @@ pub fn run_service_or_console_with(
         ok(_) => {},
         err(_) => {
             return err(
-                ServiceError.of(
+                ServiceError::of(
                     .already_running,
                     ERROR_SERVICE_ALREADY_RUNNING,
                     "Windows console service host is already running in this process",
@@ -716,13 +716,13 @@ pub fn run_service_or_console_with(
         },
     }
     var host_guard = ConsoleHostGuard { armed: true };
-    let stop = CancelSource.new();
+    let stop = CancelSource::new();
     let console_events: signal::Signal[2] = [.interrupt, .terminate];
     let hook = match signal::cancel_on(&console_events, stop.canceller()) {
         ok(h) => move h,
         err(e) => {
             return err(
-                ServiceError.of(
+                ServiceError::of(
                     .os_error,
                     e.code as u32, // ffi: OS error code as the Win32 DWORD
                     "cannot hook Ctrl+C / console close (os::signal::cancel_on)",

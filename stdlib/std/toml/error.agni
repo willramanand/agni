@@ -10,26 +10,26 @@ import std::serial;
 import std::string::StringView;
 
 /// Trust-boundary bounds and options for TOML parsing.
-pub struct Options impl ops::Eq, Copy {
+pub struct Options: ops::Eq, Copy {
     /// Shared trust-boundary resource limits (default 16 MiB input, depth 128, 4 MiB string, 4096 number, 65,536 items).
     pub limits: serial::Limits;
 }
 
 /// Default TOML v1.0.0 parser options with conservative trust-boundary limits.
-pub fn Options.default(): Self {
-    var lim = serial::Limits.default();
+pub fn Options::default(): Self {
+    var lim = serial::Limits::default();
     lim.max_input_bytes = 16777216;
     lim.max_items = 65536;
     return Options { limits: lim };
 }
 
 /// Equality check for `Options`.
-pub fn Options.eq(self: &Self, other: &Self): bool {
+pub fn Options.eq(other: &Self): bool {
     return self.limits == other.limits;
 }
 
 /// Reason a TOML parse, serialization, or typed decode/encode failed.
-pub enum ErrorKind impl ops::Eq, fmt::Describe, Copy {
+pub enum ErrorKind: ops::Eq, fmt::Describe, Copy {
     /// Underlying `std::io::Write` failure during serialization.
     io_error,
     /// Invalid `Options` (zero limit).
@@ -116,12 +116,12 @@ fn err_kind_id(k: ErrorKind): u32 {
 }
 
 /// Equality check for `ErrorKind`.
-pub fn ErrorKind.eq(self: &Self, other: &Self): bool {
+pub fn ErrorKind.eq(other: &Self): bool {
     return err_kind_id(*self) == err_kind_id(*other);
 }
 
 /// Broad shared classification of a TOML `ErrorKind`.
-pub fn ErrorKind.class(self: &Self): serial::ErrorClass {
+pub fn ErrorKind.class(): serial::ErrorClass {
     return match *self {
         .io_error => .io,
         .invalid_config => .config,
@@ -153,7 +153,7 @@ pub fn ErrorKind.class(self: &Self): serial::ErrorClass {
 }
 
 /// Human-readable description of an `ErrorKind`.
-pub fn ErrorKind.description(self: &Self): StringView {
+pub fn ErrorKind.description(): StringView {
     return match *self {
         .io_error => "TOML underlying I/O error",
         .invalid_config => "invalid TOML parser options",
@@ -185,7 +185,7 @@ pub fn ErrorKind.description(self: &Self): StringView {
 }
 
 /// TOML error carrying kind, 1-based line/column, byte offset, and optional underlying I/O error.
-pub struct Error impl ops::Eq, fmt::Describe, Copy {
+pub struct Error: ops::Eq, fmt::Describe, Copy {
     /// Classification of the failure.
     pub kind: ErrorKind;
     /// 1-based physical line number (`0` when not applicable).
@@ -199,17 +199,17 @@ pub struct Error impl ops::Eq, fmt::Describe, Copy {
 }
 
 /// Creates an `Error` with `kind` and zeroed location fields.
-pub fn Error.from_kind(kind: ErrorKind): Self {
+pub fn Error::from_kind(kind: ErrorKind): Self {
     return Error { kind: kind, line: 0, column: 0, offset: 0, io: null, };
 }
 
 /// Creates an `Error` wrapping an underlying `std::io::IoError`.
-pub fn Error.from_io(io: IoError): Self {
+pub fn Error::from_io(io: IoError): Self {
     return Error { kind: .io_error, line: 0, column: 0, offset: 0, io: io, };
 }
 
 /// Equality check for `Error`.
-pub fn Error.eq(self: &Self, other: &Self): bool {
+pub fn Error.eq(other: &Self): bool {
     if (
         self.kind != other.kind || self.line != other.line || self.column != other.column ||
             self.offset != other.offset
@@ -229,7 +229,7 @@ pub fn Error.eq(self: &Self, other: &Self): bool {
 }
 
 /// Human-readable description of an `Error`.
-pub fn Error.description(self: &Self): StringView {
+pub fn Error.description(): StringView {
     if let e = &self.io {
         return e.description();
     }
@@ -266,7 +266,7 @@ pub(pkg) fn err_at(bytes: Slice<u8>, kind: ErrorKind, offset: usize): Error {
 /// @fails The error kind is `invalid_config` if any limit is zero.
 pub(pkg) fn validate_options(opt: &Options) fails Error {
     if (!opt.limits.is_valid()) {
-        return err(Error.from_kind(.invalid_config));
+        return err(Error::from_kind(.invalid_config));
     }
     return ok();
 }

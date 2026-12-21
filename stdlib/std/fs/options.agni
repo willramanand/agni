@@ -2,7 +2,7 @@
 module std::fs::options;
 
 /// How `File.open_with` opens a file (all false from `OpenOptions.new()`).
-pub struct OpenOptions impl Copy {
+pub struct OpenOptions: Copy {
     /// Read access.
     pub read: bool;
     /// Write access.
@@ -26,7 +26,7 @@ pub struct OpenOptions impl Copy {
 }
 
 /// No access, no creation.
-pub fn OpenOptions.new(): Self {
+pub fn OpenOptions::new(): Self {
     return OpenOptions {
         read: false,
         write: false,

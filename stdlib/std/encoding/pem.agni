@@ -33,7 +33,7 @@ const BOUNDARY_SUFFIX: StringView = "-----";
 const B64_STD_ALPHABET: StringView = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// Security and memory bounds enforced during PEM parsing.
-pub struct Limits impl Copy {
+pub struct Limits: Copy {
     /// Maximum total input bytes accepted by `parse` / `iter` / `parse_all`.
     pub max_input_bytes: usize;
     /// Maximum Base64 payload bytes (excluding whitespace) in a single block.
@@ -45,7 +45,7 @@ pub struct Limits impl Copy {
 }
 
 /// Default conservative PEM parsing limits.
-pub fn Limits.defaults(): Self {
+pub fn Limits::defaults(): Self {
     return Limits {
         max_input_bytes: DEFAULT_MAX_INPUT_BYTES,
         max_block_bytes: DEFAULT_MAX_BLOCK_BYTES,
@@ -55,7 +55,7 @@ pub fn Limits.defaults(): Self {
 }
 
 /// Error returned when parsing or encoding RFC 7468 PEM fails.
-pub enum PemError impl Eq, fmt::Describe, Copy {
+pub enum PemError: Eq, fmt::Describe, Copy {
     /// Input exceeds `Limits.max_input_bytes`.
     input_too_large,
     /// Block Base64 payload exceeds `Limits.max_block_bytes`.
@@ -97,12 +97,12 @@ fn pem_err_id(e: PemError): u32 {
 }
 
 /// Equality check for `PemError`.
-pub fn PemError.Eq.eq(self: &Self, other: &Self): bool {
+pub fn PemError::Eq.eq(other: &Self): bool {
     return pem_err_id(*self) == pem_err_id(*other);
 }
 
 /// Human-readable description of a `PemError`.
-pub fn PemError.description(self: &Self): StringView {
+pub fn PemError.description(): StringView {
     return match *self {
         .input_too_large => "PEM input exceeds maximum allowed byte size",
         .block_too_large => "PEM block payload exceeds maximum allowed size",
@@ -119,13 +119,13 @@ pub fn PemError.description(self: &Self): StringView {
 }
 
 /// Error returned when streaming PEM output to an `io::Write` sink.
-pub enum PemWriteError impl fmt::Describe, Copy {
+pub enum PemWriteError: fmt::Describe, Copy {
     pem wraps PemError,
     io wraps IoError,
 }
 
 /// Human-readable description of a `PemWriteError`.
-pub fn PemWriteError.description(self: &Self): StringView {
+pub fn PemWriteError.description(): StringView {
     return match self {
         .pem { cause: e } => e.description(),
         .io { cause: e } => e.description(),
@@ -133,7 +133,7 @@ pub fn PemWriteError.description(self: &Self): StringView {
 }
 
 /// A decoded RFC 7468 PEM encapsulation block (`-----BEGIN <label>-----` ... `-----END <label>-----`).
-pub struct PemBlock impl Eq {
+pub struct PemBlock: Eq {
     /// Validated ASCII encapsulation label (for example `"CERTIFICATE"` or `"PRIVATE KEY"`).
     pub label: String;
     /// Decoded raw binary payload bytes.
@@ -141,7 +141,7 @@ pub struct PemBlock impl Eq {
 }
 
 /// Equality check for `PemBlock`.
-pub fn PemBlock.Eq.eq(self: &Self, other: &Self): bool {
+pub fn PemBlock::Eq.eq(other: &Self): bool {
     return self.label == other.label && self.data.eq(&other.data);
 }
 
@@ -204,17 +204,17 @@ fn parse_boundary_label(line: Slice<u8>, prefix_len: usize): Slice<u8> fails Pem
         var j = close_at + 5;
         while (j < rest.len()) {
             if (!is_hws(rest[j])) {
-                return err(PemError.invalid_label);
+                return err(PemError::invalid_label);
             }
             j += 1;
         }
         return ok(rest[0..close_at]);
     }
-    return err(PemError.invalid_label);
+    return err(PemError::invalid_label);
 }
 
 /// Streaming RFC 7468 PEM block iterator borrowing the input text.
-pub ref struct PemIter impl Copy {
+pub ref struct PemIter: Copy {
     src: StringView;
     pos: usize;
     blocks_seen: usize;
@@ -223,19 +223,19 @@ pub ref struct PemIter impl Copy {
 }
 
 /// Byte offset consumed so far in the underlying input.
-pub fn PemIter.bytes_consumed(self: &Self): usize {
+pub fn PemIter.bytes_consumed(): usize {
     return self.pos;
 }
 
 /// Unparsed suffix of the underlying input, borrowing from `self`.
-pub fn PemIter.remaining(self: &Self): StringView {
+pub fn PemIter.remaining(): StringView {
     let bytes = self.src.bytes();
     if (self.pos >= bytes.len()) {
         return "";
     }
     /// SAFETY(pun): `self.pos` advances only past ASCII `\n` delimiters in validated UTF-8 input.
     unsafe {
-        return StringView.from_utf8_unchecked(bytes[self.pos..bytes.len()]);
+        return StringView::from_utf8_unchecked(bytes[self.pos..bytes.len()]);
     }
 }
 
@@ -268,7 +268,7 @@ fn next_line_from(bytes: Slice<u8>, pos: &mut usize): Slice<u8>? from bytes {
 /// expected PEM boundaries are missing, malformed or mismatched.
 /// @fails invalid_base64 The block body cannot be decoded as Base64.
 /// @fails alloc_failed Storage for the block could not be allocated.
-pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
+pub mut fn PemIter.next(): PemBlock? fails PemError {
     if (self.done) {
         return ok(null);
     }
@@ -282,13 +282,13 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
             if (line.starts_with(begin_p)) {
                 if (self.blocks_seen >= self.limits.max_blocks) {
                     self.done = true;
-                    return err(PemError.too_many_blocks);
+                    return err(PemError::too_many_blocks);
                 }
                 match parse_boundary_label(line, begin_p.len()) {
                     ok(lbl) => {
                         if (!validate_label_bytes(lbl, self.limits.max_label_len)) {
                             self.done = true;
-                            return err(PemError.invalid_label);
+                            return err(PemError::invalid_label);
                         }
                         label_slice = lbl;
                         found_begin = true;
@@ -301,7 +301,7 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
                 }
             } else if (line.starts_with(end_p)) {
                 self.done = true;
-                return err(PemError.unexpected_end);
+                return err(PemError::unexpected_end);
             }
         } else {
             self.done = true;
@@ -312,20 +312,20 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
         self.done = true;
         return ok(null);
     }
-    var b64 = ArrayList<u8>.new();
+    var b64 = ArrayList<u8>::new();
     var found_end = false;
     while (true) {
         if let line = next_line_from(bytes, &mut self.pos) {
             if (line.starts_with(begin_p)) {
                 self.done = true;
-                return err(PemError.nested_begin);
+                return err(PemError::nested_begin);
             }
             if (line.starts_with(end_p)) {
                 match parse_boundary_label(line, end_p.len()) {
                     ok(end_lbl) => {
                         if (!label_slice.eq(end_lbl)) {
                             self.done = true;
-                            return err(PemError.label_mismatch);
+                            return err(PemError::label_mismatch);
                         }
                         found_end = true;
                         break;
@@ -342,13 +342,13 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
                 if (!is_pem_ws(b)) {
                     if (b64.len() >= self.limits.max_block_bytes) {
                         self.done = true;
-                        return err(PemError.block_too_large);
+                        return err(PemError::block_too_large);
                     }
                     match b64.try_push(b) {
                         ok() => {},
                         err(_) => {
                             self.done = true;
-                            return err(PemError.alloc_failed);
+                            return err(PemError::alloc_failed);
                         },
                     }
                 }
@@ -360,41 +360,41 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
     }
     if (!found_end) {
         self.done = true;
-        return err(PemError.truncated_block);
+        return err(PemError::truncated_block);
     }
-    var b64_str: String = String.new();
-    match String.from_utf8(move b64) {
+    var b64_str: String = String::new();
+    match String::from_utf8(move b64) {
         ok(s) => {
             b64_str = move s;
         },
         err(_) => {
             self.done = true;
-            return err(PemError.invalid_base64);
+            return err(PemError::invalid_base64);
         },
     }
-    var decoded: ArrayList<u8> = ArrayList<u8>.new();
+    var decoded: ArrayList<u8> = ArrayList<u8>::new();
     match base64::decode(b64_str.view()) {
         ok(d) => {
             decoded = move d;
         },
         err(_) => {
             self.done = true;
-            return err(PemError.invalid_base64);
+            return err(PemError::invalid_base64);
         },
     }
     var label_view: StringView = "";
     /// SAFETY(pun): `label_slice` passed ASCII `[A-Z0-9 -]` label validation, hence valid UTF-8.
     unsafe {
-        label_view = StringView.from_utf8_unchecked(label_slice);
+        label_view = StringView::from_utf8_unchecked(label_slice);
     }
-    var label_str: String = String.new();
-    match String.try_from(label_view) {
+    var label_str: String = String::new();
+    match String::try_from(label_view) {
         ok(s) => {
             label_str = move s;
         },
         err(_) => {
             self.done = true;
-            return err(PemError.alloc_failed);
+            return err(PemError::alloc_failed);
         },
     }
     self.blocks_seen += 1;
@@ -403,7 +403,7 @@ pub fn PemIter.next(self: &mut Self): PemBlock? fails PemError {
 
 fn iter_view_with_limits(src: StringView, limits: Limits): PemIter fails PemError {
     if (src.byte_len() > limits.max_input_bytes) {
-        return err(PemError.input_too_large);
+        return err(PemError::input_too_large);
     }
     return ok(
         PemIter { src: src, pos: 0, blocks_seen: 0, limits: limits, done: false, }
@@ -418,7 +418,7 @@ fn iter_view_with_limits(src: StringView, limits: Limits): PemIter fails PemErro
 /// @fails invalid_base64 The block body cannot be decoded as Base64.
 /// @fails alloc_failed Storage for the block could not be allocated.
 pub fn iter(src: StringView): PemIter fails PemError {
-    return iter_view_with_limits(src, Limits.defaults());
+    return iter_view_with_limits(src, Limits::defaults());
 }
 
 /// Creates a `PemIter` over `src` enforcing explicit `limits`.
@@ -437,7 +437,7 @@ fn parse_view_with_limits(src: StringView, limits: Limits): PemBlock fails PemEr
     if let blk = try it.next() {
         return ok(blk);
     }
-    return err(PemError.no_block);
+    return err(PemError::no_block);
 }
 
 /// Parses the first RFC 7468 PEM encapsulation block in `src` using default limits.
@@ -448,7 +448,7 @@ fn parse_view_with_limits(src: StringView, limits: Limits): PemBlock fails PemEr
 /// @fails invalid_base64 The block body cannot be decoded as Base64.
 /// @fails alloc_failed Storage for the block could not be allocated.
 pub fn parse<ref T: Text>(src: T): PemBlock fails PemError {
-    return parse_view_with_limits(src.view(), Limits.defaults());
+    return parse_view_with_limits(src.view(), Limits::defaults());
 }
 
 /// Parses the first RFC 7468 PEM encapsulation block in `src` using explicit `limits`.
@@ -467,13 +467,13 @@ fn parse_all_view_with_limits(
     limits: Limits
 ): ArrayList<PemBlock> fails PemError {
     var it = try iter_view_with_limits(src, limits);
-    var blocks = ArrayList<PemBlock>.new();
+    var blocks = ArrayList<PemBlock>::new();
     while (true) {
         if let blk = try it.next() {
             match blocks.try_push(move blk) {
                 ok() => {},
                 err(_) => {
-                    return err(PemError.alloc_failed);
+                    return err(PemError::alloc_failed);
                 },
             }
         } else {
@@ -491,7 +491,7 @@ fn parse_all_view_with_limits(
 /// @fails invalid_base64 The block body cannot be decoded as Base64.
 /// @fails alloc_failed Storage for the block could not be allocated.
 pub fn parse_all<ref T: Text>(src: T): ArrayList<PemBlock> fails PemError {
-    return parse_all_view_with_limits(src.view(), Limits.defaults());
+    return parse_all_view_with_limits(src.view(), Limits::defaults());
 }
 
 /// Parses all RFC 7468 PEM encapsulation blocks in `src` using explicit `limits`.
@@ -546,10 +546,10 @@ fn encode_b64_chunk_48(src: Slice<u8>, dst: SliceMut<u8>): usize {
 }
 
 fn write_to_view(w: &mut Write, label: StringView, data: Slice<u8>) fails PemWriteError {
-    var wr = WriteRef.new(move w);
+    var wr = WriteRef::new(move w);
     let lbl = label.bytes();
     if (!validate_label_bytes(lbl, DEFAULT_MAX_LABEL_LEN)) {
-        return err(PemWriteError.pem { cause: PemError.invalid_label });
+        return err(PemWriteError::pem { cause: PemError::invalid_label });
     }
     try write_all(&mut wr, BEGIN_PREFIX.bytes());
     try write_all(&mut wr, lbl);
@@ -585,17 +585,17 @@ pub fn write_to<ref T: Text>(
     return write_to_view(move w, label.view(), data);
 }
 
-ref struct StringWrite impl Write {
+ref struct StringWrite: Write {
     out: &mut String;
 }
 
-fn StringWrite.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+mut fn StringWrite::Write.write(bytes: Slice<u8>): usize fails IoError {
     match self.out.try_push_utf8_lossy(bytes) {
         ok() => {
             return ok(bytes.len());
         },
         err(_) => {
-            return err(IoError { kind: IoErrorKind.out_of_memory, code: 0 });
+            return err(IoError { kind: IoErrorKind::out_of_memory, code: 0 });
         },
     }
 }
@@ -615,12 +615,12 @@ fn pem_estimated_bytes(label_len: usize, data_len: usize): usize {
 fn encode_to_view(out: &mut String, label: StringView, data: Slice<u8>) fails PemError {
     let lbl = label.bytes();
     if (!validate_label_bytes(lbl, DEFAULT_MAX_LABEL_LEN)) {
-        return err(PemError.invalid_label);
+        return err(PemError::invalid_label);
     }
     match out.try_reserve(pem_estimated_bytes(lbl.len(), data.len())) {
         ok() => {},
         err(_) => {
-            return err(PemError.alloc_failed);
+            return err(PemError::alloc_failed);
         },
     }
     var sink = StringWrite { out: move out };
@@ -631,14 +631,14 @@ fn encode_to_view(out: &mut String, label: StringView, data: Slice<u8>) fails Pe
         err(e) => {
             return match e {
                 .pem { cause: pe } => err(pe),
-                .io { cause: _ } => err(PemError.alloc_failed),
+                .io { cause: _ } => err(PemError::alloc_failed),
             };
         },
     }
 }
 
 fn encode_view(label: StringView, data: Slice<u8>): String fails PemError {
-    var out = String.new();
+    var out = String::new();
     try encode_to_view(&mut out, label, data);
     return ok(out);
 }

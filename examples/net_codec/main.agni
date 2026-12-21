@@ -67,8 +67,8 @@ fn verify_player(): i32 {
     };
 
     // Version 3: matches hand-written twin byte for byte and round-trips every non-skipped field.
-    var w_meta = net::BitWriter.new();
-    var w_hand = net::BitWriter.new();
+    var w_meta = net::BitWriter::new();
+    var w_hand = net::BitWriter::new();
     net::write(&mut w_meta, &p, 3);
     write_player_hand(&mut w_hand, &p, 3);
     w_meta.flush();
@@ -84,7 +84,7 @@ fn verify_player(): i32 {
         cached_path: 4242,
         stamina: 111,
     };
-    var r3 = net::BitReader.new(w_meta.as_slice());
+    var r3 = net::BitReader::new(w_meta.as_slice());
     match net::read(&mut r3, &mut out_v3, 3) {
         ok() => {},
         err(_) => { return 11; },
@@ -100,8 +100,8 @@ fn verify_player(): i32 {
     }
 
     // Version 1: omits `@net::Since { version: 3 } stamina`, still matches hand-written twin.
-    var w_meta_v1 = net::BitWriter.new();
-    var w_hand_v1 = net::BitWriter.new();
+    var w_meta_v1 = net::BitWriter::new();
+    var w_hand_v1 = net::BitWriter::new();
     net::write(&mut w_meta_v1, &p, 1);
     write_player_hand(&mut w_hand_v1, &p, 1);
     w_meta_v1.flush();
@@ -117,7 +117,7 @@ fn verify_player(): i32 {
         cached_path: 99,
         stamina: 321,
     };
-    var r1 = net::BitReader.new(w_meta_v1.as_slice());
+    var r1 = net::BitReader::new(w_meta_v1.as_slice());
     match net::read(&mut r1, &mut out_v1, 1) {
         ok() => {},
         err(_) => { return 16; },
@@ -129,14 +129,14 @@ fn verify_player(): i32 {
 }
 
 fn check_chunk_roundtrip(src: &chunk::Chunk): i32 {
-    var w = net::BitWriter.new();
+    var w = net::BitWriter::new();
     src.encode(&mut w);
     w.flush();
     if (w.overflow) {
         return 20;
     }
     var dst = chunk::Chunk { blocks: [0; 64] };
-    var r = net::BitReader.new(w.as_slice());
+    var r = net::BitReader::new(w.as_slice());
     match dst.decode(&mut r) {
         ok() => {},
         err(_) => { return 21; },
@@ -201,7 +201,7 @@ fn verify_quant_and_fuzz(): i32 {
     let pos_inf: f32 = one / zero;
     let neg_inf: f32 = -one / zero;
 
-    var qw = net::BitWriter.new();
+    var qw = net::BitWriter::new();
     qw.quantized(nan_val, 12, -512.0, 512.0);
     qw.quantized(pos_inf, 12, -512.0, 512.0);
     qw.quantized(neg_inf, 12, -512.0, 512.0);
@@ -209,7 +209,7 @@ fn verify_quant_and_fuzz(): i32 {
     qw.quantized(9999.0, 12, -512.0, 512.0);
     qw.flush();
 
-    var qr = net::BitReader.new(qw.as_slice());
+    var qr = net::BitReader::new(qw.as_slice());
     var k: i32 = 0;
     while (k < 5) {
         match qr.quantized(12, -512.0, 512.0) {
@@ -224,7 +224,7 @@ fn verify_quant_and_fuzz(): i32 {
     }
 
     // Invalid quantization metadata must fail cleanly, never divide by zero or shift UB.
-    var bad_r = net::BitReader.new(qw.as_slice());
+    var bad_r = net::BitReader::new(qw.as_slice());
     match bad_r.quantized(0, 0.0, 1.0) {
         ok(_) => { return 42; },
         err(_) => {},
@@ -259,7 +259,7 @@ fn verify_quant_and_fuzz(): i32 {
         }
         let ver: u16 = ((xorshift64(&mut rng) % 4) + 1) as u16;
         var pl = PlayerState { id: 0, team: 0, x: 0.0, cached_path: 0, stamina: 0 };
-        var rp = net::BitReader.new(raw[0..len]);
+        var rp = net::BitReader::new(raw[0..len]);
         match net::read(&mut rp, &mut pl, ver) {
             ok() => {
                 ok_players += 1;
@@ -274,7 +274,7 @@ fn verify_quant_and_fuzz(): i32 {
         }
 
         var ch = chunk::Chunk { blocks: [0; 64] };
-        var rc = net::BitReader.new(raw[0..len]);
+        var rc = net::BitReader::new(raw[0..len]);
         match ch.decode(&mut rc) {
             ok() => {
                 ok_chunks += 1;

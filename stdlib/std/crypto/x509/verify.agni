@@ -21,7 +21,7 @@ import std::time::system::SystemTime;
 ///
 /// Automatically frees its `X509_STORE*` on drop. Safe to send and share across threads.
 /// SAFETY(sync): `store` is an owned AWS-LC `X509_STORE*` with internal locking for concurrent lookups (`&Self`), `&mut Self` for `add_cert`, and `X509_STORE_free` on drop.
-pub struct TrustStore impl unsafe Transfer, unsafe Share {
+pub struct TrustStore: unsafe Transfer, unsafe Share {
     store: awslc::X509_STORE*?;
 }
 
@@ -44,7 +44,7 @@ drop fn TrustStore(self: &mut TrustStore) {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn TrustStore.new(): TrustStore fails X509Error {
+pub fn TrustStore::new(): TrustStore fails X509Error {
     /// SAFETY(ffi): `X509_STORE_new` allocation is null-checked before `X509_STORE_set_flags` and wrapped in `TrustStore`.
     unsafe {
         awslc::CRYPTO_library_init();
@@ -59,7 +59,7 @@ pub fn TrustStore.new(): TrustStore fails X509Error {
         }
         awslc::ERR_clear_error();
     }
-    return err(X509Error.out_of_memory);
+    return err(X509Error::out_of_memory);
 }
 
 /// Adds a trusted root (or pinned) certificate to `self`.
@@ -71,7 +71,7 @@ pub fn TrustStore.new(): TrustStore fails X509Error {
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn TrustStore.add_cert(self: &mut Self, cert: &Certificate) fails X509Error {
+pub mut fn TrustStore.add_cert(cert: &Certificate) fails X509Error {
     /// SAFETY(ffi): `&mut self` grants exclusive mutation access to `self.store` and `cert.as_raw()` is a live `X509*` for `X509_STORE_add_cert`.
     unsafe {
         if let s = self.store {
@@ -86,11 +86,11 @@ pub fn TrustStore.add_cert(self: &mut Self, cert: &Certificate) fails X509Error 
                 if ((err_code & 0xFFF) == 105) {
                     return ok();
                 }
-                return err(X509Error.verification_failed);
+                return err(X509Error::verification_failed);
             }
         }
     }
-    return err(X509Error.invalid_config);
+    return err(X509Error::invalid_config);
 }
 
 /// Parses all `CERTIFICATE` PEM blocks from `pem_text` and adds them to `self`.
@@ -104,15 +104,15 @@ pub fn TrustStore.add_cert(self: &mut Self, cert: &Certificate) fails X509Error 
 /// settings.
 /// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub fn TrustStore.add_pem_bundle<ref T: Text>(
-    self: &mut Self,
+pub mut fn TrustStore.add_pem_bundle<ref T: Text>(
+    
     pem_text: T
 ): usize fails X509Error {
     let view = pem_text.view();
     if (view.byte_len() > DEFAULT_MAX_PEM_BYTES) {
-        return err(X509Error.limit_exceeded);
+        return err(X509Error::limit_exceeded);
     }
-    let certs = try Certificate.from_pem_bundle(view);
+    let certs = try Certificate::from_pem_bundle(view);
     var i: usize = 0;
     while (i < certs.len()) {
         try self.add_cert(&certs[i]);
@@ -130,18 +130,18 @@ pub fn TrustStore.add_pem_bundle<ref T: Text>(
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
-pub fn TrustStore.system(): TrustStore fails X509Error {
-    var store = try TrustStore.new();
+pub fn TrustStore::system(): TrustStore fails X509Error {
+    var store = try TrustStore::new();
     if let s = store.store {
         if (!system_roots::load_into_store(s)) {
-            return err(X509Error.io);
+            return err(X509Error::io);
         }
     }
     return ok(store);
 }
 
 /// Parameters controlling X.509 certificate chain verification.
-pub ref struct VerifyOptions impl Copy {
+pub ref struct VerifyOptions: Copy {
     /// Expected DNS hostname to match against SubjectAltName DNS entries (`null` skips DNS check).
     pub hostname: StringView?;
     /// Expected IP address to match against SubjectAltName IP entries (`null` skips IP check).
@@ -155,7 +155,7 @@ pub ref struct VerifyOptions impl Copy {
 }
 
 /// Returns default `VerifyOptions` (`allow_self_signed: false`, `max_depth: 16`, current time).
-pub fn VerifyOptions.defaults(): VerifyOptions {
+pub fn VerifyOptions::defaults(): VerifyOptions {
     return VerifyOptions {
         hostname: null,
         ip: null,
@@ -166,7 +166,7 @@ pub fn VerifyOptions.defaults(): VerifyOptions {
 }
 
 /// Returns `VerifyOptions` configured to verify `hostname` against SAN DNS entries.
-pub fn VerifyOptions.for_host(hostname: StringView): VerifyOptions {
+pub fn VerifyOptions::for_host(hostname: StringView): VerifyOptions {
     return VerifyOptions {
         hostname: hostname,
         ip: null,
@@ -177,7 +177,7 @@ pub fn VerifyOptions.for_host(hostname: StringView): VerifyOptions {
 }
 
 /// Returns `VerifyOptions` configured to verify `ip` against SAN IP entries.
-pub fn VerifyOptions.for_ip(ip: IpAddr): VerifyOptions {
+pub fn VerifyOptions::for_ip(ip: IpAddr): VerifyOptions {
     return VerifyOptions {
         hostname: null,
         ip: ip,
@@ -188,35 +188,35 @@ pub fn VerifyOptions.for_ip(ip: IpAddr): VerifyOptions {
 }
 
 /// Sets `hostname` on `self`.
-pub fn VerifyOptions.with_hostname(self: Self, hostname: StringView): VerifyOptions from self, hostname {
+pub move fn VerifyOptions.with_hostname(hostname: StringView): VerifyOptions from self, hostname {
     var next = self;
     next.hostname = hostname;
     return next;
 }
 
 /// Sets `ip` on `self`.
-pub fn VerifyOptions.with_ip(self: Self, ip: IpAddr): VerifyOptions {
+pub move fn VerifyOptions.with_ip(ip: IpAddr): VerifyOptions {
     var next = self;
     next.ip = ip;
     return next;
 }
 
 /// Sets `at_time` on `self`.
-pub fn VerifyOptions.with_time(self: Self, at_time: SystemTime): VerifyOptions {
+pub move fn VerifyOptions.with_time(at_time: SystemTime): VerifyOptions {
     var next = self;
     next.at_time = at_time;
     return next;
 }
 
 /// Sets `allow_self_signed` on `self`.
-pub fn VerifyOptions.with_allow_self_signed(self: Self, allow: bool): VerifyOptions {
+pub move fn VerifyOptions.with_allow_self_signed(allow: bool): VerifyOptions {
     var next = self;
     next.allow_self_signed = allow;
     return next;
 }
 
 /// Sets `max_depth` on `self`.
-pub fn VerifyOptions.with_max_depth(self: Self, max_depth: u32): VerifyOptions {
+pub move fn VerifyOptions.with_max_depth(max_depth: u32): VerifyOptions {
     var next = self;
     next.max_depth = max_depth;
     return next;
@@ -280,7 +280,7 @@ fn configure_verify_param(
                 host_cstr.len() - 1
             ) != 1) {
                 awslc::ERR_clear_error();
-                return err(X509Error.invalid_config);
+                return err(X509Error::invalid_config);
             }
         }
         if let ip = options.ip {
@@ -289,14 +289,14 @@ fn configure_verify_param(
                     let octs = addr.octets();
                     if (awslc::X509_VERIFY_PARAM_set1_ip(param, &raw octs[0], 4) != 1) {
                         awslc::ERR_clear_error();
-                        return err(X509Error.invalid_config);
+                        return err(X509Error::invalid_config);
                     }
                 },
                 .v6 { addr } => {
                     let octs = addr.octets();
                     if (awslc::X509_VERIFY_PARAM_set1_ip(param, &raw octs[0], 16) != 1) {
                         awslc::ERR_clear_error();
-                        return err(X509Error.invalid_config);
+                        return err(X509Error::invalid_config);
                     }
                 },
             }
@@ -316,14 +316,14 @@ fn run_store_ctx_verify(
     unsafe {
         var sk_guard = xsys::StackGuard { ptr: awslc::OPENSSL_sk_new_null() };
         if (sk_guard.ptr == null) {
-            return err(X509Error.out_of_memory);
+            return err(X509Error::out_of_memory);
         }
         if let sk = sk_guard.ptr {
             var i: usize = 0;
             while (i < intermediates.len()) {
                 if let ix = intermediates[i].as_raw() {
                     if (awslc::OPENSSL_sk_push(sk, ix.cast<void>()) == 0) {
-                        return err(X509Error.out_of_memory);
+                        return err(X509Error::out_of_memory);
                     }
                 }
                 i += 1;
@@ -331,7 +331,7 @@ fn run_store_ctx_verify(
         }
         var ctx_guard = xsys::StoreCtxGuard { ptr: awslc::X509_STORE_CTX_new() };
         if (ctx_guard.ptr == null) {
-            return err(X509Error.out_of_memory);
+            return err(X509Error::out_of_memory);
         }
         if let ctx = ctx_guard.ptr {
             let x_chain: awslc::stack_st_X509*? = if let sk = sk_guard.ptr {
@@ -341,13 +341,13 @@ fn run_store_ctx_verify(
             };
             if (awslc::X509_STORE_CTX_init(ctx, store.store, leaf.as_raw(), x_chain) != 1) {
                 awslc::ERR_clear_error();
-                return err(X509Error.verification_failed);
+                return err(X509Error::verification_failed);
             }
             if let param = awslc::X509_STORE_CTX_get0_param(ctx) {
                 try configure_verify_param(param, options, host_cstr);
             } else {
                 awslc::ERR_clear_error();
-                return err(X509Error.verification_failed);
+                return err(X509Error::verification_failed);
             }
             let rc = awslc::X509_verify_cert(ctx);
             if (rc == 1) {
@@ -359,7 +359,7 @@ fn run_store_ctx_verify(
             return ok(err_code);
         }
     }
-    return err(X509Error.out_of_memory);
+    return err(X509Error::out_of_memory);
 }
 
 /// Verifies `leaf` against `store` using `intermediates` and `options`.
@@ -383,23 +383,23 @@ pub fn verify_chain(
     options: &VerifyOptions
 ) fails X509Error {
     if (options.max_depth == 0) {
-        return err(X509Error.invalid_config);
+        return err(X509Error::invalid_config);
     }
     if (options.max_depth > MAX_CHAIN_DEPTH_LIMIT) {
-        return err(X509Error.limit_exceeded);
+        return err(X509Error::limit_exceeded);
     }
     if (intermediates.len() > (MAX_CHAIN_DEPTH_LIMIT as usize)) {
-        return err(X509Error.limit_exceeded);
+        return err(X509Error::limit_exceeded);
     }
-    var host_cstr = ArrayList<u8>.new();
+    var host_cstr = ArrayList<u8>::new();
     if let h = options.hostname {
         if (h.byte_len() == 0 || h.byte_len() > 253) {
-            return err(X509Error.invalid_config);
+            return err(X509Error::invalid_config);
         }
         if let hz = xsys::make_cstr(h) {
             host_cstr = move hz;
         } else {
-            return err(X509Error.invalid_config);
+            return err(X509Error::invalid_config);
         }
     }
     let code = try run_store_ctx_verify(
@@ -439,7 +439,7 @@ pub fn verify_chain(
             }
         }
         if (self_signed) {
-            var temp_store = try TrustStore.new();
+            var temp_store = try TrustStore::new();
             try temp_store.add_cert(leaf);
             let empty_inter: Certificate[0] = [];
             let ss_code = try run_store_ctx_verify(
@@ -455,7 +455,7 @@ pub fn verify_chain(
             return err(map_verify_error(ss_code));
         }
         if (code == xsys::X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT) {
-            return err(X509Error.bad_signature);
+            return err(X509Error::bad_signature);
         }
     }
     return err(map_verify_error(code));

@@ -11,7 +11,7 @@ import std::memory::core::Layout;
 import std::task;
 
 /// Type-erased vtable for polling and dropping a placed concrete `Operation`.
-pub struct OpVtable<T> impl Copy {
+pub struct OpVtable<T>: Copy {
     /// Byte size of the concrete operation type (`0` for zero-sized operations).
     pub size: usize;
     /// Minimum alignment in bytes of the concrete operation type.
@@ -25,7 +25,7 @@ pub struct OpVtable<T> impl Copy {
 fn poll_erased<ref O: task::Operation>(
     addr: usize,
     cx: &mut task::Cx
-): task::Poll<O.Output> {
+): task::Poll<O::Output> {
     if (memory_core::size_of<O>() == 0) {
         /// SAFETY(pun): Zero-sized operation uses an aligned dangling slot address for `&mut O` poll.
         unsafe {
@@ -65,8 +65,8 @@ fn drop_erased<ref O: task::Operation>(addr: usize) {
 }
 
 /// Builds the `OpVtable<O.Output>` for concrete operation type `O`.
-pub fn vtable_for<ref O: task::Operation>(): OpVtable<O.Output> {
-    return OpVtable<O.Output> {
+pub fn vtable_for<ref O: task::Operation>(): OpVtable<O::Output> {
+    return OpVtable<O::Output> {
         size: memory_core::size_of<O>(),
         align: memory_core::align_of<O>(),
         poll: poll_erased<O>,
@@ -84,7 +84,7 @@ fn align_up(addr: usize, align: usize): usize {
 
 /// Type-erased owning `Operation` holding a concrete child operation in caller-provided buffer
 /// storage (`in_buffer`) or explicit allocator storage (`using` / `boxed`).
-pub ref struct ErasedOp<T> impl task::Operation {
+pub ref struct ErasedOp<T>: task::Operation {
     vtable: OpVtable<T>;
     storage: usize;
     alloc_base: usize;
@@ -96,26 +96,26 @@ pub ref struct ErasedOp<T> impl task::Operation {
     done: bool;
 }
 
-type ErasedOp.Output = T;
+type ErasedOp::Output = T;
 
 /// Heap-allocated alias for `ErasedOp<T>` (explicit allocation for recursive async or type erasure).
 pub type BoxedOp<T> = ErasedOp<T>;
 
 /// Places `op` directly into caller-owned slice `buf` with zero heap allocation (asserts size & alignment fit).
-pub fn ErasedOp.in_buffer<ref O: task::Operation>(
+pub fn ErasedOp::in_buffer<ref O: task::Operation>(
     var op: O,
     buf: SliceMut<u8>
-): ErasedOp<O.Output> {
+): ErasedOp<O::Output> {
     let vt = vtable_for<O>();
     if (vt.size == 0) {
         forget_zst<O>(move op);
-        return ErasedOp<O.Output> {
+        return ErasedOp<O::Output> {
             vtable: vt,
             storage: vt.align,
             alloc_base: 0,
             alloc_size: 0,
             alloc_align: 1,
-            alloc: AllocRef.heap(),
+            alloc: AllocRef::heap(),
             owns_alloc: false,
             live: true,
             done: false,
@@ -133,13 +133,13 @@ pub fn ErasedOp.in_buffer<ref O: task::Operation>(
         let dst = memory_core::with_exposed_provenance<O>(aligned);
         dst.write(move op);
     }
-    return ErasedOp<O.Output> {
+    return ErasedOp<O::Output> {
         vtable: vt,
         storage: aligned,
         alloc_base: 0,
         alloc_size: 0,
         alloc_align: 1,
-        alloc: AllocRef.heap(),
+        alloc: AllocRef::heap(),
         owns_alloc: false,
         live: true,
         done: false,
@@ -147,14 +147,14 @@ pub fn ErasedOp.in_buffer<ref O: task::Operation>(
 }
 
 /// Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`.
-pub fn ErasedOp.using<ref O: task::Operation>(
+pub fn ErasedOp::using<ref O: task::Operation>(
     var op: O,
     allocator: AllocRef
-): ErasedOp<O.Output> {
+): ErasedOp<O::Output> {
     let vt = vtable_for<O>();
     if (vt.size == 0) {
         forget_zst<O>(move op);
-        return ErasedOp<O.Output> {
+        return ErasedOp<O::Output> {
             vtable: vt,
             storage: vt.align,
             alloc_base: 0,
@@ -166,7 +166,7 @@ pub fn ErasedOp.using<ref O: task::Operation>(
             done: false,
         };
     }
-    match Layout.from_size_align(vt.size, vt.align) {
+    match Layout::from_size_align(vt.size, vt.align) {
         ok(layout) => {
             match allocator.alloc(layout) {
                 ok(raw) => {
@@ -176,7 +176,7 @@ pub fn ErasedOp.using<ref O: task::Operation>(
                         let dst = memory_core::with_exposed_provenance<O>(addr);
                         dst.write(move op);
                     }
-                    return ErasedOp<O.Output> {
+                    return ErasedOp<O::Output> {
                         vtable: vt,
                         storage: addr,
                         alloc_base: addr,
@@ -197,7 +197,7 @@ pub fn ErasedOp.using<ref O: task::Operation>(
     }
     assert(false, "ErasedOp.using: allocation failed");
     discard move op;
-    return ErasedOp<O.Output> {
+    return ErasedOp<O::Output> {
         vtable: vt,
         storage: 0,
         alloc_base: 0,
@@ -211,23 +211,23 @@ pub fn ErasedOp.using<ref O: task::Operation>(
 }
 
 /// Allocates storage from `allocator` and moves `op` into a type-erased `ErasedOp`.
-pub fn using<ref O: task::Operation>(op: O, allocator: AllocRef): ErasedOp<O.Output> {
-    return ErasedOp<O.Output>.using(move op, move allocator);
+pub fn using<ref O: task::Operation>(op: O, allocator: AllocRef): ErasedOp<O::Output> {
+    return ErasedOp<O::Output>::using(move op, move allocator);
 }
 
 /// Places `op` directly into caller-owned slice `buf` with zero heap allocation.
-pub fn in_buffer<ref O: task::Operation>(op: O, buf: SliceMut<u8>): ErasedOp<O.Output> {
-    return ErasedOp<O.Output>.in_buffer(move op, move buf);
+pub fn in_buffer<ref O: task::Operation>(op: O, buf: SliceMut<u8>): ErasedOp<O::Output> {
+    return ErasedOp<O::Output>::in_buffer(move op, move buf);
 }
 
 /// Heap-allocates and type-erases `op` via `AllocRef.heap()`.
-pub fn ErasedOp.boxed<ref O: task::Operation>(op: O): ErasedOp<O.Output> {
-    return ErasedOp<O.Output>.using(move op, AllocRef.heap());
+pub fn ErasedOp::boxed<ref O: task::Operation>(op: O): ErasedOp<O::Output> {
+    return ErasedOp<O::Output>::using(move op, AllocRef::heap());
 }
 
 /// Convenience wrapper for heap-erasing an operation (`await task::erased::boxed(op)`).
-pub fn boxed<ref O: task::Operation>(op: O): BoxedOp<O.Output> {
-    return ErasedOp<O.Output>.using(move op, AllocRef.heap());
+pub fn boxed<ref O: task::Operation>(op: O): BoxedOp<O::Output> {
+    return ErasedOp<O::Output>::using(move op, AllocRef::heap());
 }
 
 /// Polls the erased concrete operation and drops it immediately upon returning `Poll.ready`.
@@ -241,10 +241,10 @@ pub fn ErasedOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
                 self.live = false;
                 (self.vtable.drop_in_place)(self.storage);
             }
-            return task::Poll<T>.ready { value: move value };
+            return task::Poll<T>::ready { value: move value };
         },
         .pending => {
-            return task::Poll<T>.pending;
+            return task::Poll<T>::pending;
         },
     }
 }
@@ -259,7 +259,7 @@ drop fn ErasedOp(self: &mut ErasedOp<T>) {
         /// SAFETY(alloc): Frees the `alloc_size`/`alloc_align` block acquired in `ErasedOp.using`.
         unsafe {
             let ptr = memory_core::with_exposed_provenance<u8>(self.alloc_base);
-            match Layout.from_size_align(self.alloc_size, self.alloc_align) {
+            match Layout::from_size_align(self.alloc_size, self.alloc_align) {
                 ok(layout) => {
                     self.alloc.free(ptr, layout);
                 },

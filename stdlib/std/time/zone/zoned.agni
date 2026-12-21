@@ -45,7 +45,7 @@ const I64_MAX: i64 = 9223372036854775807;
 /// A time zone definition (fixed UTC offset or full IANA TZif transition table + POSIX rule).
 ///
 /// Users import it through `std::time::zone::TimeZone` or `std::time::TimeZone`.
-pub struct TimeZone impl ops::Eq {
+pub struct TimeZone: ops::Eq {
     id_str: String;
     fixed_offset: i32?;
     tzif: TzifData?;
@@ -60,12 +60,12 @@ fn zone_from_loaded(lz: LoadedZone): TimeZone {
 }
 
 /// Returns the UTC time zone (`"UTC"`).
-pub fn TimeZone.utc(): TimeZone {
-    return TimeZone { id_str: String.from("UTC"), fixed_offset: 0, tzif: null, };
+pub fn TimeZone::utc(): TimeZone {
+    return TimeZone { id_str: String::from("UTC"), fixed_offset: 0, tzif: null, };
 }
 
 /// Returns a fixed-offset time zone with no DST transitions, named by its offset (e.g. `"+05:30"`).
-pub fn TimeZone.fixed(offset: UtcOffset): TimeZone {
+pub fn TimeZone::fixed(offset: UtcOffset): TimeZone {
     return TimeZone {
         id_str: offset.to_string(),
         fixed_offset: offset.total_seconds(),
@@ -74,9 +74,9 @@ pub fn TimeZone.fixed(offset: UtcOffset): TimeZone {
 }
 
 /// Returns a fixed-offset time zone with custom identifier `id`.
-pub fn TimeZone.fixed_named(id: StringView, offset: UtcOffset): TimeZone {
+pub fn TimeZone::fixed_named(id: StringView, offset: UtcOffset): TimeZone {
     return TimeZone {
-        id_str: String.from(id),
+        id_str: String::from(id),
         fixed_offset: offset.total_seconds(),
         tzif: null,
     };
@@ -89,10 +89,10 @@ pub fn TimeZone.fixed_named(id: StringView, offset: UtcOffset): TimeZone {
 /// @fails out_of_range The requested date or offset falls outside the representable range.
 /// @fails ambiguous_local_time,nonexistent_local_time,unknown_zone,io_error These diagnostics cover
 /// zone loading and local-time resolution in the shared time API.
-pub fn TimeZone.from_tzif(id: StringView, bytes: Slice<u8>): TimeZone fails ZonedError {
+pub fn TimeZone::from_tzif(id: StringView, bytes: Slice<u8>): TimeZone fails ZonedError {
     let parsed = try tzif::parse_tzif(bytes);
     return ok(
-        TimeZone { id_str: String.from(id), fixed_offset: null, tzif: move parsed, }
+        TimeZone { id_str: String::from(id), fixed_offset: null, tzif: move parsed, }
     );
 }
 
@@ -103,24 +103,24 @@ pub fn TimeZone.from_tzif(id: StringView, bytes: Slice<u8>): TimeZone fails Zone
 /// @fails out_of_range The requested date or offset falls outside the representable range.
 /// @fails ambiguous_local_time,nonexistent_local_time,unknown_zone,io_error These diagnostics cover
 /// zone loading and local-time resolution in the shared time API.
-pub fn TimeZone.from_posix_tz(tz: StringView): TimeZone fails ZonedError {
+pub fn TimeZone::from_posix_tz(tz: StringView): TimeZone fails ZonedError {
     let px = try tzif::parse_posix_tz(tz);
-    var types = ArrayList<TtInfo>.with_capacity(1);
+    var types = ArrayList<TtInfo>::with_capacity(1);
     types.push(
         TtInfo {
             utoff: px.std_offset_secs,
             is_dst: false,
-            abbr: String.from(&px.std_abbr)
+            abbr: String::from(&px.std_abbr)
         }
     );
     let data = TzifData {
-        transitions: ArrayList<i64>.new(),
-        type_indices: ArrayList<u8>.new(),
+        transitions: ArrayList<i64>::new(),
+        type_indices: ArrayList<u8>::new(),
         types: move types,
         posix: move px,
     };
     return ok(
-        TimeZone { id_str: String.from(tz), fixed_offset: null, tzif: move data, }
+        TimeZone { id_str: String::from(tz), fixed_offset: null, tzif: move data, }
     );
 }
 
@@ -132,15 +132,15 @@ pub fn TimeZone.from_posix_tz(tz: StringView): TimeZone fails ZonedError {
 /// @fails out_of_range The requested date or offset falls outside the representable range.
 /// @fails ambiguous_local_time,nonexistent_local_time,invalid_format These diagnostics cover zone
 /// loading and local-time resolution in the shared time API.
-pub fn TimeZone.from_file<ref P: PathLike>(id: StringView, path: P): TimeZone fails ZonedError {
-    var file = match fs::File.open(path.as_path_view()) {
+pub fn TimeZone::from_file<ref P: PathLike>(id: StringView, path: P): TimeZone fails ZonedError {
+    var file = match fs::File::open(path.as_path_view()) {
         ok(f) => move f,
         err(_) => {
             return err(.io_error);
         },
     };
     let bytes = try tzdb::read_bounded_tzif_file(&mut file);
-    return TimeZone.from_tzif(id, bytes.as_slice());
+    return TimeZone::from_tzif(id, bytes.as_slice());
 }
 
 /// Loads `id` strictly from the host system zoneinfo database (`TZDIR` or `/usr/share/zoneinfo`),
@@ -152,7 +152,7 @@ pub fn TimeZone.from_file<ref P: PathLike>(id: StringView, path: P): TimeZone fa
 /// @fails out_of_range The requested date or offset falls outside the representable range.
 /// @fails ambiguous_local_time,nonexistent_local_time,invalid_format These diagnostics cover zone
 /// loading and local-time resolution in the shared time API.
-pub fn TimeZone.from_system(id: StringView): TimeZone fails ZonedError {
+pub fn TimeZone::from_system(id: StringView): TimeZone fails ZonedError {
     let lz = try tzdb::load_system_zone(id);
     return ok(zone_from_loaded(move lz));
 }
@@ -170,18 +170,18 @@ pub fn TimeZone.from_system(id: StringView): TimeZone fails ZonedError {
 /// @fails out_of_range The requested date or offset falls outside the representable range.
 /// @fails ambiguous_local_time,nonexistent_local_time,invalid_format These diagnostics cover zone
 /// loading and local-time resolution in the shared time API.
-pub fn TimeZone.get(id: StringView): TimeZone fails ZonedError {
+pub fn TimeZone::get(id: StringView): TimeZone fails ZonedError {
     let lz = try tzdb::load_zone_by_id(id);
     return ok(zone_from_loaded(move lz));
 }
 
 /// Number of IANA zone identifiers included in the embedded tzdb snapshot.
-pub fn TimeZone.zone_count(): usize {
+pub fn TimeZone::zone_count(): usize {
     return tzdb::embedded_zone_count();
 }
 
 /// Returns the embedded IANA zone identifier at `index`, or `null` if out of bounds.
-pub fn TimeZone.zone_id_at(index: usize): StringView? {
+pub fn TimeZone::zone_id_at(index: usize): StringView? {
     if (index >= tzdb::embedded_zone_count()) {
         return null;
     }
@@ -189,59 +189,59 @@ pub fn TimeZone.zone_id_at(index: usize): StringView? {
 }
 
 /// Returns all IANA zone identifiers included in the embedded tzdb snapshot.
-pub fn TimeZone.available_ids(): ArrayList<String> {
+pub fn TimeZone::available_ids(): ArrayList<String> {
     let count = tzdb::embedded_zone_count();
-    var out = ArrayList<String>.with_capacity(count);
+    var out = ArrayList<String>::with_capacity(count);
     for (i in 0..count) {
-        out.push(String.from(tzdb::embedded_zone_name(i)));
+        out.push(String::from(tzdb::embedded_zone_name(i)));
     }
     return out;
 }
 
 /// Returns the operating system's current local time zone, falling back to UTC on failure.
-pub fn TimeZone.local(): TimeZone {
+pub fn TimeZone::local(): TimeZone {
     return zone_from_loaded(tzdb::load_local_zone());
 }
 
 /// Canonical or assigned time zone identifier (for example `"America/New_York"` or `"UTC"`).
-pub fn TimeZone.id(self: &Self): StringView {
+pub fn TimeZone.id(): StringView {
     return self.id_str.view();
 }
 
 /// Returns `true` if this time zone is a fixed UTC offset with no DST transitions.
-pub fn TimeZone.is_fixed(self: &Self): bool {
+pub fn TimeZone.is_fixed(): bool {
     return self.fixed_offset != null;
 }
 
 /// Clones this `TimeZone`.
-pub fn TimeZone.clone(self: &Self): TimeZone {
+pub fn TimeZone.clone(): TimeZone {
     var cloned_tzif: TzifData? = null;
     if let d = &self.tzif {
         cloned_tzif = d.clone();
     }
     return TimeZone {
-        id_str: String.from(&self.id_str),
+        id_str: String::from(&self.id_str),
         fixed_offset: self.fixed_offset,
         tzif: move cloned_tzif,
     };
 }
 
-fn TimeZone.resolve_instant(self: &Self, unix_secs: i64): ResolvedOffset {
+fn TimeZone.resolve_instant(unix_secs: i64): ResolvedOffset {
     if let fixed = self.fixed_offset {
         return ResolvedOffset {
             utoff: fixed,
             is_dst: false,
-            abbr: String.from(&self.id_str),
+            abbr: String::from(&self.id_str),
         };
     }
     if let d = &self.tzif {
         return d.lookup_instant(unix_secs);
     }
-    return ResolvedOffset { utoff: 0, is_dst: false, abbr: String.from("UTC"), };
+    return ResolvedOffset { utoff: 0, is_dst: false, abbr: String::from("UTC"), };
 }
 
 fn TimeZone.intervals_in_window(
-    self: &Self,
+    
     win_lo: i64,
     win_hi: i64,
     out: &mut ArrayList<OffsetInterval>,
@@ -253,7 +253,7 @@ fn TimeZone.intervals_in_window(
                 end_utc: I64_MAX,
                 utoff: fixed,
                 is_dst: false,
-                abbr: String.from(&self.id_str),
+                abbr: String::from(&self.id_str),
             }
         );
         return;
@@ -268,34 +268,34 @@ fn TimeZone.intervals_in_window(
             end_utc: I64_MAX,
             utoff: 0,
             is_dst: false,
-            abbr: String.from("UTC"),
+            abbr: String::from("UTC"),
         }
     );
 }
 
 /// Returns the `UtcOffset` active in this time zone at `instant`.
-pub fn TimeZone.offset_at(self: &Self, instant: SystemTime): UtcOffset {
+pub fn TimeZone.offset_at(instant: SystemTime): UtcOffset {
     let r = self.resolve_instant(instant.unix_secs());
-    if let o = UtcOffset.from_seconds(r.utoff) {
+    if let o = UtcOffset::from_seconds(r.utoff) {
         return o;
     }
-    return UtcOffset.utc();
+    return UtcOffset::utc();
 }
 
 /// Returns `true` if Daylight Saving Time is active in this time zone at `instant`.
-pub fn TimeZone.is_dst_at(self: &Self, instant: SystemTime): bool {
+pub fn TimeZone.is_dst_at(instant: SystemTime): bool {
     return self.resolve_instant(instant.unix_secs()).is_dst;
 }
 
 /// Returns the zone abbreviation active at `instant` (for example `"EST"`, `"EDT"`, `"IST"`).
-pub fn TimeZone.abbreviation_at(self: &Self, instant: SystemTime): String {
+pub fn TimeZone.abbreviation_at(instant: SystemTime): String {
     let r = self.resolve_instant(instant.unix_secs());
     return r.abbr;
 }
 
 /// Converts an instant `SystemTime` to a `ZonedDateTime` in `self`.
-pub fn TimeZone.at(self: &Self, instant: SystemTime): ZonedDateTime {
-    return ZonedDateTime.from_system_time(instant, self.clone());
+pub fn TimeZone.at(instant: SystemTime): ZonedDateTime {
+    return ZonedDateTime::from_system_time(instant, self.clone());
 }
 
 /// Resolves a civil `LocalDateTime` in `self` using `disambig`.
@@ -305,15 +305,15 @@ pub fn TimeZone.at(self: &Self, instant: SystemTime): ZonedDateTime {
 /// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
 /// zone loading and local-time resolution in the shared time API.
 pub fn TimeZone.resolve(
-    self: &Self,
+    
     local: LocalDateTime,
     disambig: Disambiguation,
 ): ZonedDateTime fails ZonedError {
-    return ZonedDateTime.from_local(local, self.clone(), disambig);
+    return ZonedDateTime::from_local(local, self.clone(), disambig);
 }
 
 /// Equality check between two `TimeZone` values (by identifier and fixed offset if any).
-pub fn TimeZone.eq(self: &Self, other: &TimeZone): bool {
+pub fn TimeZone.eq(other: &TimeZone): bool {
     if (self.id_str.view() != other.id_str.view()) {
         return false;
     }
@@ -331,7 +331,7 @@ pub fn TimeZone.eq(self: &Self, other: &TimeZone): bool {
 /// A wall-clock date and time anchored to an exact `SystemTime` instant and a `TimeZone`.
 ///
 /// Users import it through `std::time::zone::ZonedDateTime` or `std::time::ZonedDateTime`.
-pub struct ZonedDateTime impl ops::Eq, ops::Order, hash::Hash, Parse {
+pub struct ZonedDateTime: ops::Eq, ops::Order, hash::Hash, Parse {
     instant_val: SystemTime;
     local_val: LocalDateTime;
     offset_val: UtcOffset;
@@ -339,7 +339,7 @@ pub struct ZonedDateTime impl ops::Eq, ops::Order, hash::Hash, Parse {
 }
 
 // Associate `Parse.Error` with `ZonedError`.
-type ZonedDateTime.Parse.Error = ZonedError;
+type ZonedDateTime::Parse::Error = ZonedError;
 
 fn checked_sub_clamped(a: i64, delta: i64): i64 {
     if (a < I64_MIN + delta) {
@@ -356,25 +356,25 @@ fn checked_add_clamped(a: i64, delta: i64): i64 {
 }
 
 fn clamp_local_for_instant(instant: SystemTime, offset: UtcOffset): LocalDateTime {
-    if let ldt = LocalDateTime.from_unix_secs_with_offset(
+    if let ldt = LocalDateTime::from_unix_secs_with_offset(
         instant.unix_secs(),
         instant.subsec_nanos(),
         offset
     ) {
         return ldt;
     }
-    let dt = DateTime.from_unix_secs(instant.unix_secs(), instant.subsec_nanos());
+    let dt = DateTime::from_unix_secs(instant.unix_secs(), instant.subsec_nanos());
     if let ldt = dt.local() {
         return ldt;
     }
-    if let epoch_ldt = LocalDateTime.from_ymd_hms(1970, 1, 1, 0, 0, 0, 0) {
+    if let epoch_ldt = LocalDateTime::from_ymd_hms(1970, 1, 1, 0, 0, 0, 0) {
         return epoch_ldt;
     }
-    return LocalDateTime.new(Date.epoch(), TimeOfDay.midnight());
+    return LocalDateTime::new(Date::epoch(), TimeOfDay::midnight());
 }
 
 /// Converts an instant `SystemTime` to a `ZonedDateTime` in `zone`.
-pub fn ZonedDateTime.from_system_time(instant: SystemTime, zone: TimeZone): ZonedDateTime {
+pub fn ZonedDateTime::from_system_time(instant: SystemTime, zone: TimeZone): ZonedDateTime {
     let offset = zone.offset_at(instant);
     let local = clamp_local_for_instant(instant, offset);
     return ZonedDateTime {
@@ -386,8 +386,8 @@ pub fn ZonedDateTime.from_system_time(instant: SystemTime, zone: TimeZone): Zone
 }
 
 /// Converts a `DateTime` (preserving its UTC instant) into a `ZonedDateTime` in `zone`.
-pub fn ZonedDateTime.from_datetime(dt: &DateTime, zone: TimeZone): ZonedDateTime {
-    return ZonedDateTime.from_system_time(dt.to_system_time(), move zone);
+pub fn ZonedDateTime::from_datetime(dt: &DateTime, zone: TimeZone): ZonedDateTime {
+    return ZonedDateTime::from_system_time(dt.to_system_time(), move zone);
 }
 
 /// Converts a civil `LocalDateTime` into a `ZonedDateTime` in `zone`, resolving DST gaps and
@@ -397,7 +397,7 @@ pub fn ZonedDateTime.from_datetime(dt: &DateTime, zone: TimeZone): ZonedDateTime
 /// @fails out_of_range The requested date or offset falls outside the representable range.
 /// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
 /// zone loading and local-time resolution in the shared time API.
-pub fn ZonedDateTime.from_local(
+pub fn ZonedDateTime::from_local(
     local: LocalDateTime,
     zone: TimeZone,
     disambig: Disambiguation,
@@ -406,10 +406,10 @@ pub fn ZonedDateTime.from_local(
     let win_lo = checked_sub_clamped(local_secs, 90000);
     let win_hi = checked_add_clamped(local_secs, 90000);
 
-    var intervals = ArrayList<OffsetInterval>.with_capacity(4);
+    var intervals = ArrayList<OffsetInterval>::with_capacity(4);
     zone.intervals_in_window(win_lo, win_hi, &mut intervals);
 
-    var matches = ArrayList<i64>.with_capacity(2);
+    var matches = ArrayList<i64>::with_capacity(2);
     for (iv in intervals.as_slice()) {
         let cand = local_secs - (iv.utoff as i64);
         if (cand >= iv.start_utc && cand < iv.end_utc) {
@@ -418,28 +418,28 @@ pub fn ZonedDateTime.from_local(
     }
 
     if (matches.len() == 1) {
-        let inst = SystemTime.from_unix_secs(matches[0], local.nanosecond());
-        return ok(ZonedDateTime.from_system_time(inst, move zone));
+        let inst = SystemTime::from_unix_secs(matches[0], local.nanosecond());
+        return ok(ZonedDateTime::from_system_time(inst, move zone));
     }
 
     if (matches.len() >= 2) {
         return match disambig {
             .reject => err(.ambiguous_local_time),
             .compatible => ok(
-                ZonedDateTime.from_system_time(
-                    SystemTime.from_unix_secs(matches[0], local.nanosecond()),
+                ZonedDateTime::from_system_time(
+                    SystemTime::from_unix_secs(matches[0], local.nanosecond()),
                     move zone
                 )
             ),
             .earlier => ok(
-                ZonedDateTime.from_system_time(
-                    SystemTime.from_unix_secs(matches[0], local.nanosecond()),
+                ZonedDateTime::from_system_time(
+                    SystemTime::from_unix_secs(matches[0], local.nanosecond()),
                     move zone
                 )
             ),
             .later => ok(
-                ZonedDateTime.from_system_time(
-                    SystemTime.from_unix_secs(
+                ZonedDateTime::from_system_time(
+                    SystemTime::from_unix_secs(
                         matches[matches.len() - 1],
                         local.nanosecond()
                     ),
@@ -475,132 +475,132 @@ pub fn ZonedDateTime.from_local(
     if (!found_gap && intervals.len() > 0) {
         resolved_utc = local_secs - (intervals[0].utoff as i64);
     }
-    let inst = SystemTime.from_unix_secs(resolved_utc, local.nanosecond());
-    return ok(ZonedDateTime.from_system_time(inst, move zone));
+    let inst = SystemTime::from_unix_secs(resolved_utc, local.nanosecond());
+    return ok(ZonedDateTime::from_system_time(inst, move zone));
 }
 
 /// Returns the current wall-clock time in `zone`.
-pub fn ZonedDateTime.now(zone: TimeZone): ZonedDateTime {
-    return ZonedDateTime.from_system_time(SystemTime.now(), move zone);
+pub fn ZonedDateTime::now(zone: TimeZone): ZonedDateTime {
+    return ZonedDateTime::from_system_time(SystemTime::now(), move zone);
 }
 
 /// Returns the current wall-clock time in the system's local time zone.
-pub fn ZonedDateTime.now_local(): ZonedDateTime {
-    return ZonedDateTime.from_system_time(SystemTime.now(), TimeZone.local());
+pub fn ZonedDateTime::now_local(): ZonedDateTime {
+    return ZonedDateTime::from_system_time(SystemTime::now(), TimeZone::local());
 }
 
 /// Returns the current wall-clock time in UTC.
-pub fn ZonedDateTime.now_utc(): ZonedDateTime {
-    return ZonedDateTime.from_system_time(SystemTime.now(), TimeZone.utc());
+pub fn ZonedDateTime::now_utc(): ZonedDateTime {
+    return ZonedDateTime::from_system_time(SystemTime::now(), TimeZone::utc());
 }
 
 /// Reads the current wall-clock time from `clock` and projects it into `zone`.
-pub fn ZonedDateTime.now_in<C: Clock>(clock: &C, zone: TimeZone): ZonedDateTime {
-    return ZonedDateTime.from_system_time(clock.now_system(), move zone);
+pub fn ZonedDateTime::now_in<C: Clock>(clock: &C, zone: TimeZone): ZonedDateTime {
+    return ZonedDateTime::from_system_time(clock.now_system(), move zone);
 }
 
 /// Underlying UTC instant as `SystemTime`.
-pub fn ZonedDateTime.instant(self: &Self): SystemTime {
+pub fn ZonedDateTime.instant(): SystemTime {
     return self.instant_val;
 }
 
 /// Underlying UTC instant as `SystemTime`.
-pub fn ZonedDateTime.to_system_time(self: &Self): SystemTime {
+pub fn ZonedDateTime.to_system_time(): SystemTime {
     return self.instant_val;
 }
 
 /// Civil date and time of day in `self.zone`.
-pub fn ZonedDateTime.local(self: &Self): LocalDateTime {
+pub fn ZonedDateTime.local(): LocalDateTime {
     return self.local_val;
 }
 
 /// Civil date in `self.zone`.
-pub fn ZonedDateTime.date(self: &Self): Date {
+pub fn ZonedDateTime.date(): Date {
     return self.local_val.date();
 }
 
 /// Wall-clock time of day in `self.zone`.
-pub fn ZonedDateTime.time(self: &Self): TimeOfDay {
+pub fn ZonedDateTime.time(): TimeOfDay {
     return self.local_val.time();
 }
 
 /// Active UTC offset at this instant in `self.zone`.
-pub fn ZonedDateTime.offset(self: &Self): UtcOffset {
+pub fn ZonedDateTime.offset(): UtcOffset {
     return self.offset_val;
 }
 
 /// Borrowed reference to this date-time's `TimeZone`.
-pub fn ZonedDateTime.zone(self: &Self): &TimeZone {
+pub fn ZonedDateTime.zone(): &TimeZone {
     return &self.zone_val;
 }
 
 /// Calendar year in `self.zone`.
-pub fn ZonedDateTime.year(self: &Self): i32 {
+pub fn ZonedDateTime.year(): i32 {
     return self.local_val.year();
 }
 
 /// Month of the year (`1..=12`) in `self.zone`.
-pub fn ZonedDateTime.month(self: &Self): u8 {
+pub fn ZonedDateTime.month(): u8 {
     return self.local_val.month();
 }
 
 /// Day of the month (`1..=31`) in `self.zone`.
-pub fn ZonedDateTime.day(self: &Self): u8 {
+pub fn ZonedDateTime.day(): u8 {
     return self.local_val.day();
 }
 
 /// Hour of the day (`0..=23`) in `self.zone`.
-pub fn ZonedDateTime.hour(self: &Self): u8 {
+pub fn ZonedDateTime.hour(): u8 {
     return self.local_val.hour();
 }
 
 /// Minute of the hour (`0..=59`) in `self.zone`.
-pub fn ZonedDateTime.minute(self: &Self): u8 {
+pub fn ZonedDateTime.minute(): u8 {
     return self.local_val.minute();
 }
 
 /// Second of the minute (`0..=59`) in `self.zone`.
-pub fn ZonedDateTime.second(self: &Self): u8 {
+pub fn ZonedDateTime.second(): u8 {
     return self.local_val.second();
 }
 
 /// Subsecond nanoseconds (`0..1_000_000_000`).
-pub fn ZonedDateTime.nanosecond(self: &Self): u32 {
+pub fn ZonedDateTime.nanosecond(): u32 {
     return self.local_val.nanosecond();
 }
 
 /// Day of the week in `self.zone`.
-pub fn ZonedDateTime.weekday(self: &Self): Weekday {
+pub fn ZonedDateTime.weekday(): Weekday {
     return self.local_val.weekday();
 }
 
 /// 1-based ordinal day of the year (`1..=366`) in `self.zone`.
-pub fn ZonedDateTime.day_of_year(self: &Self): u16 {
+pub fn ZonedDateTime.day_of_year(): u16 {
     return self.local_val.day_of_year();
 }
 
 /// Returns `true` if Daylight Saving Time is active at this instant in `self.zone`.
-pub fn ZonedDateTime.is_dst(self: &Self): bool {
+pub fn ZonedDateTime.is_dst(): bool {
     return self.zone_val.is_dst_at(self.instant_val);
 }
 
 /// Returns the active zone abbreviation (for example `"EST"` or `"EDT"`).
-pub fn ZonedDateTime.abbreviation(self: &Self): String {
+pub fn ZonedDateTime.abbreviation(): String {
     return self.zone_val.abbreviation_at(self.instant_val);
 }
 
 /// Converts to an offset-based `DateTime` preserving local wall-clock fields and `offset`.
-pub fn ZonedDateTime.to_datetime(self: &Self): DateTime {
-    return DateTime.from_local_offset(self.local_val, self.offset_val);
+pub fn ZonedDateTime.to_datetime(): DateTime {
+    return DateTime::from_local_offset(self.local_val, self.offset_val);
 }
 
 /// Projects the same UTC instant into `zone`.
-pub fn ZonedDateTime.with_zone(self: &Self, zone: TimeZone): ZonedDateTime {
-    return ZonedDateTime.from_system_time(self.instant_val, move zone);
+pub fn ZonedDateTime.with_zone(zone: TimeZone): ZonedDateTime {
+    return ZonedDateTime::from_system_time(self.instant_val, move zone);
 }
 
 /// Clones this `ZonedDateTime`.
-pub fn ZonedDateTime.clone(self: &Self): ZonedDateTime {
+pub fn ZonedDateTime.clone(): ZonedDateTime {
     return ZonedDateTime {
         instant_val: self.instant_val,
         local_val: self.local_val,
@@ -617,11 +617,11 @@ pub fn ZonedDateTime.clone(self: &Self): ZonedDateTime {
 /// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
 /// zone loading and local-time resolution in the shared time API.
 pub fn ZonedDateTime.add_duration(
-    self: &Self,
+    
     span: Duration
 ): ZonedDateTime fails ZonedError {
     if let next_inst = self.instant_val.checked_add(span) {
-        return ok(ZonedDateTime.from_system_time(next_inst, self.zone_val.clone()));
+        return ok(ZonedDateTime::from_system_time(next_inst, self.zone_val.clone()));
     }
     return err(.out_of_range);
 }
@@ -634,17 +634,17 @@ pub fn ZonedDateTime.add_duration(
 /// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
 /// zone loading and local-time resolution in the shared time API.
 pub fn ZonedDateTime.sub_duration(
-    self: &Self,
+    
     span: Duration
 ): ZonedDateTime fails ZonedError {
     if let prev_inst = self.instant_val.checked_sub(span) {
-        return ok(ZonedDateTime.from_system_time(prev_inst, self.zone_val.clone()));
+        return ok(ZonedDateTime::from_system_time(prev_inst, self.zone_val.clone()));
     }
     return err(.out_of_range);
 }
 
 /// Physical elapsed `Duration` from `earlier` to `self`, or `null` if `self` precedes `earlier`.
-pub fn ZonedDateTime.duration_since(self: &Self, earlier: &ZonedDateTime): Duration? {
+pub fn ZonedDateTime.duration_since(earlier: &ZonedDateTime): Duration? {
     return self.instant_val.duration_since(earlier.instant_val);
 }
 
@@ -656,12 +656,12 @@ pub fn ZonedDateTime.duration_since(self: &Self, earlier: &ZonedDateTime): Durat
 /// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
 /// zone loading and local-time resolution in the shared time API.
 pub fn ZonedDateTime.add_days(
-    self: &Self,
+    
     days: i64,
     disambig: Disambiguation,
 ): ZonedDateTime fails ZonedError {
     if let next_local = self.local_val.add_days(days) {
-        return ZonedDateTime.from_local(next_local, self.zone_val.clone(), disambig);
+        return ZonedDateTime::from_local(next_local, self.zone_val.clone(), disambig);
     }
     return err(.out_of_range);
 }
@@ -674,12 +674,12 @@ pub fn ZonedDateTime.add_days(
 /// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
 /// zone loading and local-time resolution in the shared time API.
 pub fn ZonedDateTime.add_months(
-    self: &Self,
+    
     months: i32,
     disambig: Disambiguation,
 ): ZonedDateTime fails ZonedError {
     if let next_local = self.local_val.add_months(months) {
-        return ZonedDateTime.from_local(next_local, self.zone_val.clone(), disambig);
+        return ZonedDateTime::from_local(next_local, self.zone_val.clone(), disambig);
     }
     return err(.out_of_range);
 }
@@ -692,20 +692,20 @@ pub fn ZonedDateTime.add_months(
 /// @fails unknown_zone,invalid_tzif,invalid_format,limit_exceeded,io_error These diagnostics cover
 /// zone loading and local-time resolution in the shared time API.
 pub fn ZonedDateTime.add_years(
-    self: &Self,
+    
     years: i32,
     disambig: Disambiguation,
 ): ZonedDateTime fails ZonedError {
     if let next_local = self.local_val.add_years(years) {
-        return ZonedDateTime.from_local(next_local, self.zone_val.clone(), disambig);
+        return ZonedDateTime::from_local(next_local, self.zone_val.clone(), disambig);
     }
     return err(.out_of_range);
 }
 
 // ---------------------------------------------------------------- RFC 3339 / RFC 9557
 
-fn ZonedDateTime.format_rfc_common(self: &Self, include_zone_bracket: bool): String {
-    var out = ArrayList<u8>.with_capacity(64);
+fn ZonedDateTime.format_rfc_common(include_zone_bracket: bool): String {
+    var out = ArrayList<u8>::with_capacity(64);
     let iso = self.local_val.format_iso();
     for (b in iso.as_bytes()) {
         out.push(*b);
@@ -740,27 +740,27 @@ fn ZonedDateTime.format_rfc_common(self: &Self, include_zone_bracket: bool): Str
         }
         out.push(b']');
     }
-    return String.from_formatted(move out);
+    return String::from_formatted(move out);
 }
 
 /// Formats this `ZonedDateTime` as an RFC 9557 string (for example
 /// `"2026-12-09T19:30:00-05:00[America/New_York]"`).
-pub fn ZonedDateTime.format_rfc9557(self: &Self): String {
+pub fn ZonedDateTime.format_rfc9557(): String {
     return self.format_rfc_common(true);
 }
 
 /// Formats this `ZonedDateTime` as an RFC 3339 string without the `[ZoneId]` suffix.
-pub fn ZonedDateTime.format_rfc3339(self: &Self): String {
+pub fn ZonedDateTime.format_rfc3339(): String {
     return self.format_rfc_common(false);
 }
 
 /// Formats this `ZonedDateTime` in canonical RFC 9557 form.
-pub fn ZonedDateTime.to_string(self: &Self): String {
+pub fn ZonedDateTime.to_string(): String {
     return self.format_rfc9557();
 }
 
 /// Appends canonical RFC 9557 text to `out`.
-pub fn ZonedDateTime.format_to(self: &Self, out: &mut String) {
+pub fn ZonedDateTime.format_to(out: &mut String) {
     let s = self.format_rfc9557();
     out.push_str(s.view());
 }
@@ -768,7 +768,7 @@ pub fn ZonedDateTime.format_to(self: &Self, out: &mut String) {
 /// Writes canonical RFC 9557 text to an `io::Write` sink.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn ZonedDateTime.write_to<ref W: io_stream::Write>(
-    self: &Self,
+    
     out: &mut W
 ): void fails io_error_::IoError {
     let s = self.format_rfc9557();
@@ -805,7 +805,7 @@ fn is_ext_val_char(b: u8): bool {
 /// @fails io_error on system zoneinfo read errors.
 /// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
 /// ambiguous or missing under the selected policy.
-pub fn ZonedDateTime.parse_rfc9557(text: StringView): ZonedDateTime fails ZonedError {
+pub fn ZonedDateTime::parse_rfc9557(text: StringView): ZonedDateTime fails ZonedError {
     let bytes = text.bytes();
     let len = bytes.len();
     var pos: usize = 0;
@@ -832,8 +832,8 @@ pub fn ZonedDateTime.parse_rfc9557(text: StringView): ZonedDateTime fails ZonedE
         },
     };
 
-    var ldt_val = LocalDateTime.new(Date.epoch(), TimeOfDay.midnight());
-    if let ldt = LocalDateTime.from_ymd_hms(
+    var ldt_val = LocalDateTime::new(Date::epoch(), TimeOfDay::midnight());
+    if let ldt = LocalDateTime::from_ymd_hms(
         ymd.year,
         ymd.month,
         ymd.day,
@@ -852,7 +852,7 @@ pub fn ZonedDateTime.parse_rfc9557(text: StringView): ZonedDateTime fails ZonedE
     }
 
     var is_z_or_neg_zero = false;
-    var parsed_offset = UtcOffset.utc();
+    var parsed_offset = UtcOffset::utc();
     let tz_ch = bytes[pos];
     if (tz_ch == b'Z' || tz_ch == b'z') {
         is_z_or_neg_zero = true;
@@ -879,7 +879,7 @@ pub fn ZonedDateTime.parse_rfc9557(text: StringView): ZonedDateTime fails ZonedE
             is_z_or_neg_zero = true;
         }
         let total = sign * (((off_h as i32) * 3600) + ((off_m as i32) * 60));
-        if let o = UtcOffset.from_seconds(total) {
+        if let o = UtcOffset::from_seconds(total) {
             parsed_offset = o;
         } else {
             return err(.out_of_range);
@@ -955,20 +955,20 @@ pub fn ZonedDateTime.parse_rfc9557(text: StringView): ZonedDateTime fails ZonedE
     }
 
     let unix_secs = ldt_val.to_unix_secs_with_offset(parsed_offset);
-    let instant = SystemTime.from_unix_secs(unix_secs, hms.nanosecond);
+    let instant = SystemTime::from_unix_secs(unix_secs, hms.nanosecond);
 
     if let zid = zone_id_opt {
         let zbytes = zid.bytes();
         let zone = if (zbytes.len() > 0 && (zbytes[0] == b'+' || zbytes[0] == b'-')) {
-            let bracket_off = match UtcOffset.parse_rfc3339(zid) {
+            let bracket_off = match UtcOffset::parse_rfc3339(zid) {
                 ok(o) => o,
                 err(e) => {
                     return err(map_time_parse_err(e));
                 },
             };
-            TimeZone.fixed(bracket_off)
+            TimeZone::fixed(bracket_off)
         } else {
-            try TimeZone.get(zid)
+            try TimeZone::get(zid)
         };
         if (!is_z_or_neg_zero) {
             let actual_offset = zone.offset_at(instant);
@@ -976,15 +976,15 @@ pub fn ZonedDateTime.parse_rfc9557(text: StringView): ZonedDateTime fails ZonedE
                 return err(.invalid_format);
             }
         }
-        return ok(ZonedDateTime.from_system_time(instant, move zone));
+        return ok(ZonedDateTime::from_system_time(instant, move zone));
     }
 
     let fixed_zone = if (is_z_or_neg_zero && parsed_offset.is_utc()) {
-        TimeZone.utc()
+        TimeZone::utc()
     } else {
-        TimeZone.fixed(parsed_offset)
+        TimeZone::fixed(parsed_offset)
     };
-    return ok(ZonedDateTime.from_system_time(instant, move fixed_zone));
+    return ok(ZonedDateTime::from_system_time(instant, move fixed_zone));
 }
 
 /// Alias for `ZonedDateTime.parse_rfc9557`.
@@ -996,8 +996,8 @@ pub fn ZonedDateTime.parse_rfc9557(text: StringView): ZonedDateTime fails ZonedE
 /// @fails io_error on system zoneinfo read errors.
 /// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
 /// ambiguous or missing under the selected policy.
-pub fn ZonedDateTime.parse(text: StringView): ZonedDateTime fails ZonedError {
-    return ZonedDateTime.parse_rfc9557(text);
+pub fn ZonedDateTime::parse(text: StringView): ZonedDateTime fails ZonedError {
+    return ZonedDateTime::parse_rfc9557(text);
 }
 
 /// `string::Parse` implementation for `ZonedDateTime`.
@@ -1009,19 +1009,19 @@ pub fn ZonedDateTime.parse(text: StringView): ZonedDateTime fails ZonedError {
 /// @fails io_error on system zoneinfo read errors.
 /// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time
 /// ambiguous or missing under the selected policy.
-pub fn ZonedDateTime.parse_str(text: StringView): ZonedDateTime fails ZonedError {
-    return ZonedDateTime.parse_rfc9557(text);
+pub fn ZonedDateTime::parse_str(text: StringView): ZonedDateTime fails ZonedError {
+    return ZonedDateTime::parse_rfc9557(text);
 }
 
 /// Equality check between two `ZonedDateTime` values (same instant, offset, and time zone).
-pub fn ZonedDateTime.eq(self: &Self, other: &ZonedDateTime): bool {
+pub fn ZonedDateTime.eq(other: &ZonedDateTime): bool {
     return self.instant_val == other.instant_val && self.offset_val == other.offset_val &&
         self.zone_val == other.zone_val;
 }
 
 /// Chronological ordering comparison between two `ZonedDateTime` values (by UTC instant,
 /// breaking ties by offset then zone identifier).
-pub fn ZonedDateTime.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn ZonedDateTime.compare(other: &Self): ops::Ordering {
     let ic = self.instant_val.compare(&other.instant_val);
     if (ic != .equal) {
         return ic;
@@ -1051,7 +1051,7 @@ pub fn ZonedDateTime.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// Feeds `ZonedDateTime` fields into `state`.
-pub fn ZonedDateTime.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn ZonedDateTime.hash(state: &mut hash::SipHash13) {
     self.instant_val.hash(state);
     self.offset_val.hash(state);
     for (b in self.zone_val.id().bytes()) {

@@ -40,13 +40,13 @@ pub const if_arm_role: u32 = 12;
 pub const max_depth: usize = 256;
 
 /// One role mark: token start byte + role number.
-pub struct Mark impl Copy {
+pub struct Mark: Copy {
     pub at: usize;
     pub role: u32;
 }
 
 /// One open `<` candidate of a D560 scan: its byte, angle height and paren depth at the `<`.
-pub struct Open impl Copy {
+pub struct Open: Copy {
     pub at: usize;
     pub height: i64;
     pub parens: i64;
@@ -111,14 +111,14 @@ pub fn empty(): Layout {
     return Layout {
         tok: lex::Token { kind: .end, start: 0, end: 0, error: 0 },
         failed: 0,
-        marks: ArrayList<Mark>.new(),
+        marks: ArrayList<Mark>::new(),
         mark_count: 0,
-        splits: ArrayList<usize>.new(),
+        splits: ArrayList<usize>::new(),
         split_count: 0,
-        verdicts: ArrayList<Mark>.new(),
+        verdicts: ArrayList<Mark>::new(),
         verdict_count: 0,
-        open: ArrayList<Open>.new(),
-        ends: ArrayList<usize>.new(),
+        open: ArrayList<Open>::new(),
+        ends: ArrayList<usize>::new(),
         end_count: 0,
         last_end: 0,
         depth: 0,
@@ -133,8 +133,8 @@ pub fn empty(): Layout {
         targeted: false,
         gpu_record: false,
         builtin_fn: false,
-        locals: ArrayList<lex::Token>.new(),
-        sig_params: ArrayList<lex::Token>.new(),
+        locals: ArrayList<lex::Token>::new(),
+        sig_params: ArrayList<lex::Token>::new(),
         tail_allowed: false,
         tail_found: false,
         user_anns: false,
@@ -1175,7 +1175,7 @@ fn builtin_annotation(src: StringView, p: &mut Layout, space: lex::Token) {
     var text = false;
     var constant = false;
     var targets_mask: u32 = 0;
-    var tags_seen = ArrayList<lex::Token>.new();
+    var tags_seen = ArrayList<lex::Token>::new();
     var arg = p.tok;
     if (at(src, p, "(")) {
         parenthesized = true;
@@ -2782,7 +2782,7 @@ const shape_place: u32 = 7;
 // R4d d2 (C++ `Parser::closure_literal`), after `fn`: `(params): R { .. }` / `=> e` (no `;`).
 // R4d d4: an optional `[move a, move b]` capture list; type parameters E0003.
 fn closure_literal(src: StringView, p: &mut Layout) {
-    var moves = ArrayList<lex::Token>.new();
+    var moves = ArrayList<lex::Token>::new();
     if (eat(src, p, "[")) {
         while (at(src, p, "]") == false && ended(p) == false) {
             need(src, p, "move");
@@ -3463,7 +3463,7 @@ fn interpolation(src: StringView, p: &mut Layout) {
     }
     let raw = quotes >= 3;
     let body_end = t.end - quotes;
-    var masked = ArrayList<u8>.new();
+    var masked = ArrayList<u8>::new();
     var holes: usize = 0;
     var copied = t.start + 1;
     while (p.failed == 0 && i < body_end) {
@@ -3508,7 +3508,7 @@ fn interpolation(src: StringView, p: &mut Layout) {
         // end at ASCII braces, so it stays well-formed UTF-8 when `src` is.
         unsafe {
             if (ones != holes || lex::raw_shape_ok(
-                StringView.from_utf8_unchecked(masked.as_slice())
+                StringView::from_utf8_unchecked(masked.as_slice())
             ) == false) {
                 fail(p);
             }
@@ -3537,7 +3537,7 @@ fn hole_expression(
     let last_end = p.last_end;
     let params_start = p.params_start;
     let params_end = p.params_end;
-    var outer = ArrayList<lex::Token>.new();
+    var outer = ArrayList<lex::Token>::new();
     var k: usize = 0;
     while (k < p.locals.len()) {
         outer.push(p.locals[k]);
@@ -4325,7 +4325,7 @@ fn let_condition(src: StringView, p: &mut Layout, statement_form: bool): usize {
         return outer;
     }
     match_pattern(src, p);
-    var pending = ArrayList<lex::Token>.new();
+    var pending = ArrayList<lex::Token>::new();
     pending.extend_from_slice(p.locals.as_slice()[outer..]);
     p.locals.truncate(outer);
     need(src, p, "=");

@@ -32,12 +32,12 @@ pub(pkg) fn fill_sockaddr(
 ): c_int {
     *out = memory_core::c_zeroed<SockAddrRaw>();
     var v4_opt: Ipv4Addr? = null;
-    var v6_addr = Ipv6Addr.unspecified();
+    var v6_addr = Ipv6Addr::unspecified();
     var use_v6 = is_v6_socket;
     match addr.ip {
         .v4 { addr: a } => {
             if (is_v6_socket) {
-                v6_addr = Ipv6Addr.from_ipv4_mapped(a);
+                v6_addr = Ipv6Addr::from_ipv4_mapped(a);
             } else {
                 v4_opt = a;
             }
@@ -112,13 +112,13 @@ fn decode(raw: &SockAddrRaw, namelen: c_int, dual_stack: bool): SocketAddr? {
     }
     let port = ((raw.data[2] as u16) << 8) | (raw.data[3] as u16);
     if (af == 2 && namelen >= 16) {
-        let v4 = Ipv4Addr.new(
+        let v4 = Ipv4Addr::new(
             raw.data[4],
             raw.data[5],
             raw.data[6],
             raw.data[7]
         );
-        return SocketAddr { ip: IpAddr.v4 { addr: v4 }, port: port };
+        return SocketAddr { ip: IpAddr::v4 { addr: v4 }, port: port };
     }
     if (af != (AF_INET6 as u16) || namelen < 28) {
         return null;
@@ -129,19 +129,19 @@ fn decode(raw: &SockAddrRaw, namelen: c_int, dual_stack: bool): SocketAddr? {
         octs[i] = raw.data[8 + i];
         i += 1;
     }
-    let v6 = Ipv6Addr.from_octets(octs);
+    let v6 = Ipv6Addr::from_octets(octs);
     if (dual_stack) {
         if let mapped = v6.to_ipv4_mapped() {
-            return SocketAddr { ip: IpAddr.v4 { addr: mapped }, port: port };
+            return SocketAddr { ip: IpAddr::v4 { addr: mapped }, port: port };
         }
     }
-    return SocketAddr.v6(v6, port);
+    return SocketAddr::v6(v6, port);
 }
 
 /// Decodes a native peer address, returning `0.0.0.0:0` for an invalid family or length.
 /// Dual-stack sockets report mapped IPv4 peers as IPv4.
 pub(pkg) fn read_sockaddr(raw: &SockAddrRaw, namelen: c_int, dual_stack: bool): SocketAddr {
-    return decode(raw, namelen, dual_stack) ?? SocketAddr.v4(0, 0, 0, 0, 0);
+    return decode(raw, namelen, dual_stack) ?? SocketAddr::v4(0, 0, 0, 0, 0);
 }
 
 @target::family("posix")
@@ -199,7 +199,7 @@ pub(pkg) fn posix_errno(): i32 {
 fn posix_adopt(fd: i32): wait::WaitHandle {
     /// SAFETY(handle): `fd` is a valid open socket descriptor (`fd >= 0`) transferred into `WaitHandle` ownership.
     unsafe {
-        return wait::WaitHandle.from_raw(fd);
+        return wait::WaitHandle::from_raw(fd);
     }
 }
 
@@ -211,14 +211,14 @@ pub(pkg) fn posix_set_nonblocking_fd(fd: c_int, nonblocking: bool) fails io_erro
     unsafe {
         let cur = sys_fcntl(fd, POSIX_F_GETFL, 0 as c_int);
         if (cur < 0) {
-            return err(io_error::IoError.from_os(posix_errno()));
+            return err(io_error::IoError::from_os(posix_errno()));
         }
         var next = cur & (~POSIX_O_NONBLOCK);
         if (nonblocking) {
             next = cur | POSIX_O_NONBLOCK;
         }
         if (sys_fcntl(fd, POSIX_F_SETFL, next) < 0) {
-            return err(io_error::IoError.from_os(posix_errno()));
+            return err(io_error::IoError::from_os(posix_errno()));
         }
     }
     return ok();
@@ -229,14 +229,14 @@ pub(pkg) fn posix_set_nonblocking_fd(fd: c_int, nonblocking: bool) fails io_erro
 @target::family("posix")
 fn own_socket(fd: c_int, nonblocking: bool): wait::WaitHandle fails io_error::IoError {
     if (fd < 0) {
-        return err(io_error::IoError.from_os(posix_errno()));
+        return err(io_error::IoError::from_os(posix_errno()));
     }
     let owner = posix_adopt(fd);
     @target::os("macos") {
         /// SAFETY(ffi): owner keeps the new descriptor live throughout setup.
         unsafe {
             if (sys_fcntl(fd, POSIX_F_SETFD, POSIX_FD_CLOEXEC) < 0) {
-                return err(io_error::IoError.from_os(posix_errno()));
+                return err(io_error::IoError::from_os(posix_errno()));
             }
         }
         try posix_set_nonblocking_fd(fd, nonblocking);
@@ -312,7 +312,7 @@ pub(pkg) fn accept_socket(
         }
         let code = posix_errno();
         if (code != interrupted) {
-            return err(io_error::IoError.from_os(code));
+            return err(io_error::IoError::from_os(code));
         }
     }
 }

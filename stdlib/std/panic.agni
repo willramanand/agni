@@ -10,7 +10,7 @@ import std::string::StringView;
 ///
 /// Field layout matches `AgniPanicInfo` in `runtime/panic.c` (`StringView` = 16 bytes, `u64` = 8 bytes).
 @runtime::lang_item("PanicInfo")
-pub ref struct PanicInfo impl Copy {
+pub ref struct PanicInfo: Copy {
     /// Panic message text.
     pub message: StringView;
     /// Source file of the panic site.

@@ -35,7 +35,7 @@ fn main(): i32 {
         return 1;
     }
     unsafe {
-        var rel = match Reloadable<GameApi>.open(&args[1]) {
+        var rel = match Reloadable<GameApi>::open(&args[1]) {
             ok(v) => move v,
             err(e) => {
                 return open_error(&e);
@@ -63,7 +63,7 @@ fn main(): i32 {
             }
             let val = (rel.fns().state_step)(state);
             discard io::println($"step={val}");
-            thread::sleep(Duration.from_millis(50));
+            thread::sleep(Duration::from_millis(50));
             i += 1;
         }
         (rel.fns().state_destroy)(state);

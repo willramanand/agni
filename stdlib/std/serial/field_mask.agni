@@ -13,8 +13,8 @@ pub(pkg) struct FieldMask {
 /// Starts with no initialized fields. The decoder owns rollback and error mapping.
 /// @fails out_of_memory The allocator refused the spill buffer.
 /// @fails invalid_layout The spill buffer would exceed the supported layout size.
-pub(pkg) fn FieldMask.new(field_count: usize): Self fails AllocError {
-    var extra = ArrayList<u64>.new();
+pub(pkg) fn FieldMask::new(field_count: usize): Self fails AllocError {
+    var extra = ArrayList<u64>::new();
     if (field_count > 256) {
         let words = 1 + (field_count - 1) / 64;
         try extra.try_resize_zeroed(words);
@@ -23,7 +23,7 @@ pub(pkg) fn FieldMask.new(field_count: usize): Self fails AllocError {
 }
 
 /// Whether initialization succeeded for this field index.
-pub(pkg) fn FieldMask.get(self: &Self, idx: usize): bool {
+pub(pkg) fn FieldMask.get(idx: usize): bool {
     let word = idx / 64;
     let bit = (idx % 64) as u64;
     let mask = (1 as u64) << bit;
@@ -34,7 +34,7 @@ pub(pkg) fn FieldMask.get(self: &Self, idx: usize): bool {
 }
 
 /// Mark a field only after its value is initialized.
-pub(pkg) fn FieldMask.set(self: &mut Self, idx: usize) {
+pub(pkg) mut fn FieldMask.set(idx: usize) {
     let word = idx / 64;
     let bit = (idx % 64) as u64;
     let mask = (1 as u64) << bit;

@@ -11,7 +11,7 @@ import std::string::StringView;
 import std::string::ascii;
 
 /// Why decimal float parsing failed (`std::string::ParseFloatError`).
-pub enum ParseFloatError impl ops::Eq, Copy {
+pub enum ParseFloatError: ops::Eq, Copy {
     /// Input text was empty.
     empty,
     /// Syntax was not a valid decimal float or exceeded the length cap.
@@ -19,7 +19,7 @@ pub enum ParseFloatError impl ops::Eq, Copy {
 }
 
 /// Equality on `ParseFloatError`.
-pub fn ParseFloatError.eq(self: &Self, other: &Self): bool {
+pub fn ParseFloatError.eq(other: &Self): bool {
     return match *self {
         .empty => match *other {
             .empty => true,
@@ -63,12 +63,12 @@ struct BigInt {
     len: usize;
 }
 
-fn BigInt.zero(): BigInt {
+fn BigInt::zero(): BigInt {
     return BigInt { limbs: [0; 160], len: 0 };
 }
 
-fn BigInt.from_u64(v: u64): BigInt {
-    var r = BigInt.zero();
+fn BigInt::from_u64(v: u64): BigInt {
+    var r = BigInt::zero();
     if (v != 0) {
         r.limbs[0] = v;
         r.len = 1;
@@ -76,13 +76,13 @@ fn BigInt.from_u64(v: u64): BigInt {
     return r;
 }
 
-fn BigInt.normalize(self: &mut Self) {
+mut fn BigInt.normalize() {
     while (self.len > 0 && self.limbs[self.len - 1] == 0) {
         self.len -= 1;
     }
 }
 
-fn BigInt.mul_add_small(self: &mut Self, mul: u64, add: u64) {
+mut fn BigInt.mul_add_small(mul: u64, add: u64) {
     var carry: u64 = add;
     var i: usize = 0;
     while (i < self.len) {
@@ -103,7 +103,7 @@ fn BigInt.mul_add_small(self: &mut Self, mul: u64, add: u64) {
     self.normalize();
 }
 
-fn BigInt.mul_pow5(self: &mut Self, power: i32) {
+mut fn BigInt.mul_pow5(power: i32) {
     var p = power;
     while (p >= 27) {
         self.mul_add_small(7450580596923828125, 0);
@@ -120,7 +120,7 @@ fn BigInt.mul_pow5(self: &mut Self, power: i32) {
     }
 }
 
-fn BigInt.shl(self: &mut Self, bits: u32) {
+mut fn BigInt.shl(bits: u32) {
     if (self.len == 0 || bits == 0) {
         return;
     }
@@ -173,7 +173,7 @@ fn BigInt.shl(self: &mut Self, bits: u32) {
     self.normalize();
 }
 
-fn BigInt.cmp(self: &Self, other: &Self): i32 {
+fn BigInt.cmp(other: &Self): i32 {
     if (self.len < other.len) {
         return -1;
     }
@@ -233,7 +233,7 @@ fn parse_big_decimal(
     dig_end: usize,
     raw_exp: i32
 ): (BigInt, i32) {
-    var dec = BigInt.zero();
+    var dec = BigInt::zero();
     var count: usize = 0;
     var int_extra: i32 = 0;
     var truncated_nonzero = false;
@@ -317,7 +317,7 @@ fn cmp_decimal_binary(dec_in: &BigInt, q: i32, mant: u64, e2: i32): i32 {
         return -1;
     }
     var lhs = *dec_in;
-    var rhs = BigInt.from_u64(mant);
+    var rhs = BigInt::from_u64(mant);
 
     let pow2_left: i32 = q;
     let pow2_right: i32 = e2;
@@ -448,10 +448,10 @@ fn parse_bigint_exact(
 fn parse_float_bits(text: StringView, is_f32: bool): u64 fails ParseFloatError {
     let bytes = text.bytes();
     if (bytes.len() == 0) {
-        return err(ParseFloatError.empty);
+        return err(ParseFloatError::empty);
     }
     if (bytes.len() > MAX_PARSE_BYTES) {
-        return err(ParseFloatError.invalid);
+        return err(ParseFloatError::invalid);
     }
 
     var i: usize = 0;
@@ -463,7 +463,7 @@ fn parse_float_bits(text: StringView, is_f32: bool): u64 fails ParseFloatError {
         i = 1;
     }
     if (i >= bytes.len()) {
-        return err(ParseFloatError.invalid);
+        return err(ParseFloatError::invalid);
     }
 
     let sig_start = i;
@@ -518,7 +518,7 @@ fn parse_float_bits(text: StringView, is_f32: bool): u64 fails ParseFloatError {
     }
 
     if (!any_digit) {
-        return err(ParseFloatError.invalid);
+        return err(ParseFloatError::invalid);
     }
     let sig_end = i;
 
@@ -533,7 +533,7 @@ fn parse_float_bits(text: StringView, is_f32: bool): u64 fails ParseFloatError {
             i += 1;
         }
         if (i >= bytes.len() || bytes[i] < b'0' || bytes[i] > b'9') {
-            return err(ParseFloatError.invalid);
+            return err(ParseFloatError::invalid);
         }
         while (i < bytes.len() && bytes[i].is_ascii_digit()) {
             if (exp_val < 100000) {
@@ -546,7 +546,7 @@ fn parse_float_bits(text: StringView, is_f32: bool): u64 fails ParseFloatError {
         }
     }
     if (i != bytes.len()) {
-        return err(ParseFloatError.invalid);
+        return err(ParseFloatError::invalid);
     }
 
     var sign_bit: u64 = 0;
@@ -1110,7 +1110,7 @@ pub fn fixed_len_bound(digits: usize): usize {
 }
 
 // self = round_half_even(self / 2^s).
-fn BigInt.shr_round_even(self: &mut Self, s: u32) {
+mut fn BigInt.shr_round_even(s: u32) {
     if (self.len == 0 || s == 0) {
         return;
     }
@@ -1153,7 +1153,7 @@ fn BigInt.shr_round_even(self: &mut Self, s: u32) {
 }
 
 // self = self / d, returning self % d (d < 2^32), on 32-bit halves so no 128-bit division.
-fn BigInt.div_small(self: &mut Self, d: u64): u64 {
+mut fn BigInt.div_small(d: u64): u64 {
     var rem: u64 = 0;
     var i = self.len;
     while (i > 0) {
@@ -1172,7 +1172,7 @@ fn BigInt.div_small(self: &mut Self, d: u64): u64 {
 }
 
 // The decimal digits of self (consumed), least significant first; none for 0.
-fn BigInt.decimal_rev(self: &mut Self, out: SliceMut<u8>): usize {
+mut fn BigInt.decimal_rev(out: SliceMut<u8>): usize {
     var count: usize = 0;
     while (self.len > 0) {
         var group = self.div_small(1000000000);
@@ -1216,7 +1216,7 @@ pub fn format_f64_fixed(value: f64, digits: usize, out: SliceMut<u8>): usize {
         exact = FIXED_EXACT_DIGITS;
     }
     // n = round(|value| * 10^exact) = round(m2 * 5^exact * 2^(e2 + exact)).
-    var n = BigInt.from_u64(m2);
+    var n = BigInt::from_u64(m2);
     n.mul_pow5(exact as i32); // bounded: value range validated by invariant
     let shift = e2 + (exact as i32); // bounded: value range validated by invariant
     if (shift >= 0) {

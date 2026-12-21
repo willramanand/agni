@@ -32,7 +32,7 @@ pub type SqliteInterruptFn = extern C fn(void*?);
 /// What a cancel reaches, as addresses (0 = none). Guarded by `QueryControl.target`: the owner
 /// clears an entry before the handle behind it is freed, and `cancel` uses entries only under
 /// the lock, so it never touches a freed handle.
-pub struct ControlTarget impl Copy {
+pub struct ControlTarget: Copy {
     /// The `sqlite3*` of a SQLite connection (until it closes).
     pub sqlite_db: usize;
     /// `SqliteInterruptFn` for `sqlite_db`.
@@ -74,13 +74,13 @@ pub struct QueryControl {
 }
 
 /// SQLite connections with a query timeout or bound context: while 0, statement steps skip arming.
-static SQLITE_TIMEOUTS: Atomic<u32> = Atomic.new(0);
+static SQLITE_TIMEOUTS: Atomic<u32> = Atomic::new(0);
 
 /// A new control with nothing registered.
-pub fn QueryControl.new(): AtomicShared<QueryControl> {
-    return AtomicShared<QueryControl>.new(
+pub fn QueryControl::new(): AtomicShared<QueryControl> {
+    return AtomicShared<QueryControl>::new(
         QueryControl {
-            target: Mutex<ControlTarget>.new(
+            target: Mutex<ControlTarget>::new(
                 ControlTarget {
                     sqlite_db: 0,
                     sqlite_interrupt: 0,
@@ -90,14 +90,14 @@ pub fn QueryControl.new(): AtomicShared<QueryControl> {
                     wire_wake: 0
                 }
             ),
-            bound_ctx: Mutex<Context?>.new(null),
-            cancel_hook: Mutex<DoneHook?>.new(null),
-            timeout_ns: Atomic<u64>.new(0),
-            sqlite_ctx: Atomic<u32>.new(0),
-            deadline_ns: Atomic<u64>.new(0),
-            timed_out: Atomic<u32>.new(0),
-            cancel_sent: Atomic<u32>.new(0),
-            base: Instant.now(),
+            bound_ctx: Mutex<Context?>::new(null),
+            cancel_hook: Mutex<DoneHook?>::new(null),
+            timeout_ns: Atomic<u64>::new(0),
+            sqlite_ctx: Atomic<u32>::new(0),
+            deadline_ns: Atomic<u64>::new(0),
+            timed_out: Atomic<u32>::new(0),
+            cancel_sent: Atomic<u32>::new(0),
+            base: Instant::now(),
         }
     );
 }
@@ -110,7 +110,7 @@ pub fn duration_ns(d: Duration): u64 {
     return U64_MAX;
 }
 
-fn QueryControl.now_ns(self: &Self): u64 {
+fn QueryControl.now_ns(): u64 {
     if let n = self.base.elapsed().as_nanos() {
         return n;
     }
@@ -118,17 +118,17 @@ fn QueryControl.now_ns(self: &Self): u64 {
 }
 
 /// Sets the statement time limit in nanoseconds. Zero disables the limit.
-pub fn QueryControl.set_timeout_ns(self: &Self, ns: u64) {
+pub fn QueryControl.set_timeout_ns(ns: u64) {
     self.timeout_ns.store(ns);
 }
 
 /// The statement time limit in nanoseconds (0 = none).
-pub fn QueryControl.timeout_limit_ns(self: &Self): u64 {
+pub fn QueryControl.timeout_limit_ns(): u64 {
     return self.timeout_ns.load();
 }
 
 /// SQLite: sets the per-step limit (0 = none) and keeps the count of connections with one.
-pub fn QueryControl.set_sqlite_timeout_ns(self: &Self, ns: u64) {
+pub fn QueryControl.set_sqlite_timeout_ns(ns: u64) {
     let old = self.timeout_ns.swap(ns);
     if (old == 0 && ns != 0) {
         SQLITE_TIMEOUTS.fetch_add_wrapping(1);
@@ -138,7 +138,7 @@ pub fn QueryControl.set_sqlite_timeout_ns(self: &Self, ns: u64) {
 }
 
 /// SQLite: marks whether a `Context` is bound and keeps `SQLITE_TIMEOUTS` balanced.
-pub fn QueryControl.set_sqlite_ctx_active(self: &Self, active: bool) {
+pub fn QueryControl.set_sqlite_ctx_active(active: bool) {
     let v: u32 = if (active) { 1 } else { 0 };
     let old = self.sqlite_ctx.swap(v);
     if (old == 0 && v != 0) {
@@ -149,12 +149,12 @@ pub fn QueryControl.set_sqlite_ctx_active(self: &Self, active: bool) {
 }
 
 /// SQLite: true when either a query timeout or a cancellation context requires the progress handler.
-pub fn QueryControl.sqlite_handler_needed(self: &Self): bool {
+pub fn QueryControl.sqlite_handler_needed(): bool {
     return self.timeout_ns.load() != 0 || self.sqlite_ctx.load() != 0;
 }
 
 /// Binds `ctx` for cross-thread cancellation on subsequent calls.
-pub fn QueryControl.set_context(ctl: &AtomicShared<QueryControl>, ctx: &Context) {
+pub fn QueryControl::set_context(ctl: &AtomicShared<QueryControl>, ctx: &Context) {
     let q = ctl.get();
     var prev: DoneHook? = null;
     {
@@ -179,7 +179,7 @@ pub fn QueryControl.set_context(ctl: &AtomicShared<QueryControl>, ctx: &Context)
 }
 
 /// Detaches any previously bound `Context` and its cancel hook.
-pub fn QueryControl.clear_context(ctl: &AtomicShared<QueryControl>) {
+pub fn QueryControl::clear_context(ctl: &AtomicShared<QueryControl>) {
     let q = ctl.get();
     {
         var bg = q.bound_ctx.lock();
@@ -194,7 +194,7 @@ pub fn QueryControl.clear_context(ctl: &AtomicShared<QueryControl>) {
 }
 
 /// True if a bound `Context` has been cancelled or its deadline expired.
-pub fn QueryControl.is_bound_cancelled(self: &Self): bool {
+pub fn QueryControl.is_bound_cancelled(): bool {
     var bg = self.bound_ctx.lock();
     if let c = bg.get() {
         return c.reason() != null;
@@ -203,7 +203,7 @@ pub fn QueryControl.is_bound_cancelled(self: &Self): bool {
 }
 
 /// Returns true if a bound `Context` is done, flagging `timed_out` on `deadline_exceeded`.
-pub fn QueryControl.check_bound_interrupt(self: &Self): bool {
+pub fn QueryControl.check_bound_interrupt(): bool {
     var bg = self.bound_ctx.lock();
     if let c = bg.get() {
         if let r = c.reason() {
@@ -217,7 +217,7 @@ pub fn QueryControl.check_bound_interrupt(self: &Self): bool {
 }
 
 /// True (consuming `timed_out`) when a deadline expiration rather than explicit cancel fired.
-pub fn QueryControl.is_deadline_interrupt(self: &Self): bool {
+pub fn QueryControl.is_deadline_interrupt(): bool {
     if (self.take_timed_out()) {
         return true;
     }
@@ -237,7 +237,7 @@ pub fn sqlite_timeouts_active(): bool {
 
 /// SQLite: starts the deadline for one `sqlite3_step` / `sqlite3_exec` call (none without a
 /// timeout). Armed per call, so a slowly read cursor is not charged for time between steps.
-pub fn QueryControl.arm_deadline(self: &Self) {
+pub fn QueryControl.arm_deadline() {
     let t = self.timeout_ns.load();
     if (t == 0) {
         self.deadline_ns.store(0);
@@ -248,13 +248,13 @@ pub fn QueryControl.arm_deadline(self: &Self) {
 }
 
 /// Clears the active deadline while retaining the configured timeout.
-pub fn QueryControl.disarm_deadline(self: &Self) {
+pub fn QueryControl.disarm_deadline() {
     self.deadline_ns.store(0);
 }
 
 /// SQLite: the connection this control cancels (0 when it closes).
 pub unsafe fn QueryControl.set_sqlite_db(
-    self: &Self,
+    
     db: usize,
     interrupt_fn: SqliteInterruptFn
 ) {
@@ -268,7 +268,7 @@ pub unsafe fn QueryControl.set_sqlite_db(
 
 /// ODBC: `stmt` is inside a driver call until `end_odbc_call` (`cancel_fn` = `SQLCancel`).
 pub unsafe fn QueryControl.begin_odbc_call(
-    self: &Self,
+    
     stmt: void*?,
     cancel_fn: OdbcCancelFn
 ) {
@@ -296,7 +296,7 @@ pub unsafe fn QueryControl.begin_odbc_call(
 }
 
 /// ODBC / wire: true when a cancel reached the most recent call or the bound context is cancelled.
-pub fn QueryControl.cancel_was_sent(self: &Self): bool {
+pub fn QueryControl.cancel_was_sent(): bool {
     if (self.cancel_sent.load() == 1) {
         return true;
     }
@@ -304,14 +304,14 @@ pub fn QueryControl.cancel_was_sent(self: &Self): bool {
 }
 
 /// Clears the active ODBC statement from the cancellation target.
-pub fn QueryControl.end_odbc_call(self: &Self) {
+pub fn QueryControl.end_odbc_call() {
     var g = self.target.lock();
     g.get_mut().odbc_stmt = 0;
 }
 
 /// Native wire driver: its owner thread is about to block in the wait at `wait` until
 /// `end_wire_call`; `cancel` wakes it through `wake`. Clears `cancel_was_sent`.
-pub unsafe fn QueryControl.begin_wire_call(self: &Self, wait: usize, wake: WireWakeFn) {
+pub unsafe fn QueryControl.begin_wire_call(wait: usize, wake: WireWakeFn) {
     var fire_now = false;
     {
         var g = self.target.lock();
@@ -336,18 +336,18 @@ pub unsafe fn QueryControl.begin_wire_call(self: &Self, wait: usize, wake: WireW
 }
 
 /// Native wire driver: the call ended; `cancel` no longer reaches its wait.
-pub fn QueryControl.end_wire_call(self: &Self) {
+pub fn QueryControl.end_wire_call() {
     var g = self.target.lock();
     g.get_mut().wire_wait = 0;
 }
 
 /// SQLite: true (once) when the last `SQLITE_INTERRUPT` came from the deadline.
-pub fn QueryControl.take_timed_out(self: &Self): bool {
+pub fn QueryControl.take_timed_out(): bool {
     return self.timed_out.swap(0) == 1;
 }
 
 /// Interrupts for `Context` reason `r`, recording `timed_out` when `deadline_exceeded`.
-pub fn QueryControl.cancel_for(self: &Self, r: Reason) {
+pub fn QueryControl.cancel_for(r: Reason) {
     if (r == .deadline_exceeded) {
         self.timed_out.store(1);
     }
@@ -355,7 +355,7 @@ pub fn QueryControl.cancel_for(self: &Self, r: Reason) {
 }
 
 /// Interrupts whatever statement runs on the connection right now (no-op when none).
-pub fn QueryControl.cancel(self: &Self) {
+pub fn QueryControl.cancel() {
     var g = self.target.lock();
     let t = g.get_mut();
     /// SAFETY(ffi): `self.target` mutex guarantees non-zero target handles/function pointers remain live until the driver's `end_*_call` clears them.

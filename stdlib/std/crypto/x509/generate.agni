@@ -39,12 +39,12 @@ pub struct SelfSignedParams {
 }
 
 /// Returns default `SelfSignedParams` for an ECDSA P-256 end-entity certificate valid for 365 days.
-pub fn SelfSignedParams.defaults<ref T: Text>(common_name: T): SelfSignedParams {
+pub fn SelfSignedParams::defaults<ref T: Text>(common_name: T): SelfSignedParams {
     return SelfSignedParams {
-        common_name: String.from(common_name.view()),
-        dns_names: ArrayList<String>.new(),
-        ip_addrs: ArrayList<IpAddr>.new(),
-        valid_for: Duration.from_secs(31536000),
+        common_name: String::from(common_name.view()),
+        dns_names: ArrayList<String>::new(),
+        ip_addrs: ArrayList<IpAddr>::new(),
+        valid_for: Duration::from_secs(31536000),
         not_before: null,
         is_ca: false,
         key_algorithm: .ecdsa_p256,
@@ -52,56 +52,56 @@ pub fn SelfSignedParams.defaults<ref T: Text>(common_name: T): SelfSignedParams 
 }
 
 /// Appends a DNS Subject Alternative Name entry.
-pub fn SelfSignedParams.with_dns<ref T: Text>(self: Self, name: T): SelfSignedParams {
+pub move fn SelfSignedParams.with_dns<ref T: Text>(name: T): SelfSignedParams {
     var next = move self;
-    next.dns_names.push(String.from(name.view()));
+    next.dns_names.push(String::from(name.view()));
     return next;
 }
 
 /// Appends a slice of DNS Subject Alternative Names.
-pub fn SelfSignedParams.with_dns_names(
-    self: Self,
+pub move fn SelfSignedParams.with_dns_names(
+    
     names: Slice<StringView>
 ): SelfSignedParams {
     var next = move self;
     var i: usize = 0;
     while (i < names.len()) {
-        next.dns_names.push(String.from(names[i]));
+        next.dns_names.push(String::from(names[i]));
         i += 1;
     }
     return next;
 }
 
 /// Appends an IP Subject Alternative Name entry.
-pub fn SelfSignedParams.with_ip(self: Self, ip: IpAddr): SelfSignedParams {
+pub move fn SelfSignedParams.with_ip(ip: IpAddr): SelfSignedParams {
     var next = move self;
     next.ip_addrs.push(ip);
     return next;
 }
 
 /// Sets `valid_for`.
-pub fn SelfSignedParams.with_valid_for(self: Self, valid_for: Duration): SelfSignedParams {
+pub move fn SelfSignedParams.with_valid_for(valid_for: Duration): SelfSignedParams {
     var next = move self;
     next.valid_for = valid_for;
     return next;
 }
 
 /// Sets an explicit `notBefore` timestamp.
-pub fn SelfSignedParams.with_not_before(self: Self, not_before: SystemTime): SelfSignedParams {
+pub move fn SelfSignedParams.with_not_before(not_before: SystemTime): SelfSignedParams {
     var next = move self;
     next.not_before = not_before;
     return next;
 }
 
 /// Sets whether `BasicConstraints` marks `CA:TRUE`.
-pub fn SelfSignedParams.with_is_ca(self: Self, is_ca: bool): SelfSignedParams {
+pub move fn SelfSignedParams.with_is_ca(is_ca: bool): SelfSignedParams {
     var next = move self;
     next.is_ca = is_ca;
     return next;
 }
 
 /// Sets the signing key algorithm (`.ecdsa_p256` or `.ed25519`).
-pub fn SelfSignedParams.with_key_algorithm(self: Self, alg: KeyAlgorithm): SelfSignedParams {
+pub move fn SelfSignedParams.with_key_algorithm(alg: KeyAlgorithm): SelfSignedParams {
     var next = move self;
     next.key_algorithm = alg;
     return next;
@@ -118,7 +118,7 @@ pub struct GeneratedCert {
 }
 
 /// Parameters for issuing a certificate from a CSR via `sign_csr`.
-pub struct IssueParams impl Copy {
+pub struct IssueParams: Copy {
     /// Certificate validity duration starting from `not_before`.
     pub valid_for: Duration;
     /// Optional explicit `notBefore` timestamp (`null` defaults to `SystemTime.now() - 60s`).
@@ -130,7 +130,7 @@ pub struct IssueParams impl Copy {
 }
 
 /// Returns `IssueParams` for an end-entity leaf certificate (`CA:FALSE`).
-pub fn IssueParams.leaf(valid_for: Duration): IssueParams {
+pub fn IssueParams::leaf(valid_for: Duration): IssueParams {
     return IssueParams {
         valid_for: valid_for,
         not_before: null,
@@ -140,7 +140,7 @@ pub fn IssueParams.leaf(valid_for: Duration): IssueParams {
 }
 
 /// Returns `IssueParams` for an intermediate or root CA certificate (`CA:TRUE`).
-pub fn IssueParams.ca(valid_for: Duration, path_len: u32?): IssueParams {
+pub fn IssueParams::ca(valid_for: Duration, path_len: u32?): IssueParams {
     return IssueParams {
         valid_for: valid_for,
         not_before: null,
@@ -155,16 +155,16 @@ fn resolve_validity_window(
 ): (i64, i64) fails X509Error {
     let dur_secs = valid_for.as_secs();
     if (dur_secs == 0 || dur_secs > 3153600000) {
-        return err(X509Error.invalid_config);
+        return err(X509Error::invalid_config);
     }
     let start_secs = if let nb = not_before {
         nb.unix_secs()
     } else {
-        SystemTime.now().unix_secs() - 60
+        SystemTime::now().unix_secs() - 60
     };
     let dur_i64 = dur_secs as i64; // ffi: bounded <= 3_153_600_000
     if (start_secs > I64_MAX - dur_i64) {
-        return err(X509Error.invalid_config);
+        return err(X509Error::invalid_config);
     }
     return ok((start_secs, start_secs + dur_i64));
 }
@@ -194,8 +194,8 @@ fn add_standard_extensions(
     path_len: u32?,
     san_cstr: Slice<u8>
 ): bool {
-    var bc_z = ArrayList<u8>.new();
-    var ku_z = ArrayList<u8>.new();
+    var bc_z = ArrayList<u8>::new();
+    var ku_z = ArrayList<u8>::new();
     if (is_ca) {
         if let plen = path_len {
             xsys::append_bytes(&mut bc_z, "critical,CA:TRUE,pathlen:".bytes());
@@ -230,7 +230,7 @@ fn add_standard_extensions(
             return false;
         }
         if (!is_ca) {
-            var eku_z = ArrayList<u8>.new();
+            var eku_z = ArrayList<u8>::new();
             xsys::append_bytes(&mut eku_z, "serverAuth,clientAuth".bytes());
             eku_z.push(0);
             if (!xsys::add_x509_ext_nid(
@@ -267,14 +267,14 @@ fn add_standard_extensions(
 pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509Error {
     let cn_view = params.common_name.view();
     if (!xsys::validate_cn(cn_view)) {
-        return err(X509Error.invalid_config);
+        return err(X509Error::invalid_config);
     }
     let (nb_secs, na_secs) = try resolve_validity_window(params.not_before, params.valid_for);
     var san_cstr_opt = try xsys::build_san_cstr_strings(
         params.dns_names.as_slice(),
         params.ip_addrs.as_slice()
     );
-    var san_buf = ArrayList<u8>.new();
+    var san_buf = ArrayList<u8>::new();
     if let sb = move san_cstr_opt {
         san_buf = move sb;
     }
@@ -287,7 +287,7 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
         let raw_opt = awslc::X509_new();
         if (raw_opt == null) {
             awslc::ERR_clear_error();
-            return err(X509Error.out_of_memory);
+            return err(X509Error::out_of_memory);
         }
         if let x509 = raw_opt {
             if let pk = pkey_guard.ptr {
@@ -304,7 +304,7 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
                 if (!ok_hdr) {
                     awslc::X509_free(x509);
                     awslc::ERR_clear_error();
-                    return err(X509Error.invalid_config);
+                    return err(X509Error::invalid_config);
                 }
                 let subj = awslc::X509_get_subject_name(x509.cast_const());
                 var cn_tag: u8[3] = [b'C', b'N', 0];
@@ -322,12 +322,12 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
                 ) {
                     awslc::X509_free(x509);
                     awslc::ERR_clear_error();
-                    return err(X509Error.invalid_config);
+                    return err(X509Error::invalid_config);
                 }
                 if (!add_standard_extensions(x509, params.is_ca, null, san_buf.as_slice())) {
                     awslc::X509_free(x509);
                     awslc::ERR_clear_error();
-                    return err(X509Error.invalid_config);
+                    return err(X509Error::invalid_config);
                 }
                 let md = match xsys::signing_md_for_pkey(pk.cast_const()) {
                     ok(m) => m,
@@ -339,9 +339,9 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
                 if (awslc::X509_sign(x509, pk, md) <= 0) {
                     awslc::X509_free(x509);
                     awslc::ERR_clear_error();
-                    return err(X509Error.bad_signature);
+                    return err(X509Error::bad_signature);
                 }
-                var cert = Certificate.from_raw(x509);
+                var cert = Certificate::from_raw(x509);
                 let cert_pem = try cert.to_pem();
                 let key_pem = try xsys::export_pkey_pem(pk);
                 return ok(
@@ -355,7 +355,7 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
             awslc::X509_free(x509);
         }
     }
-    return err(X509Error.out_of_memory);
+    return err(X509Error::out_of_memory);
 }
 
 /// Convenience one-call helper generating a self-signed ECDSA P-256 leaf certificate for `host`
@@ -372,15 +372,15 @@ pub fn generate_dev_cert<ref T: Text>(
     valid_for: Duration
 ): GeneratedCert fails X509Error {
     let host_view = host.view();
-    match IpAddr.parse(host_view) {
+    match IpAddr::parse(host_view) {
         ok(ip) => {
-            let params = SelfSignedParams.defaults(
+            let params = SelfSignedParams::defaults(
                 host_view
             ).with_valid_for(valid_for).with_ip(ip);
             return generate_self_signed(&params);
         },
         err(_) => {
-            let params = SelfSignedParams.defaults(
+            let params = SelfSignedParams::defaults(
                 host_view
             ).with_valid_for(valid_for).with_dns(host_view);
             return generate_self_signed(&params);
@@ -407,10 +407,10 @@ pub fn sign_csr<ref T: Text>(
     let (nb_secs, na_secs) = try resolve_validity_window(params.not_before, params.valid_for);
     let key_bytes = issuer_key_pem.view().bytes();
     if (key_bytes.len() == 0) {
-        return err(X509Error.invalid_key);
+        return err(X509Error::invalid_key);
     }
     if (key_bytes.len() > DEFAULT_MAX_PEM_BYTES) {
-        return err(X509Error.limit_exceeded);
+        return err(X509Error::limit_exceeded);
     }
     let csr_dns = try csr.san_dns_names();
     let csr_ips = try csr.san_ip_addrs();
@@ -418,7 +418,7 @@ pub fn sign_csr<ref T: Text>(
         csr_dns.as_slice(),
         csr_ips.as_slice()
     );
-    var san_buf = ArrayList<u8>.new();
+    var san_buf = ArrayList<u8>::new();
     if let sb = move san_cstr_opt {
         san_buf = move sb;
     }
@@ -433,7 +433,7 @@ pub fn sign_csr<ref T: Text>(
             ),
         };
         if (bio.ptr == null) {
-            return err(X509Error.out_of_memory);
+            return err(X509Error::out_of_memory);
         }
         var issuer_pkey = xsys::PkeyGuard {
             ptr: awslc::PEM_read_bio_PrivateKey(
@@ -445,7 +445,7 @@ pub fn sign_csr<ref T: Text>(
         };
         awslc::ERR_clear_error();
         if (issuer_pkey.ptr == null) {
-            return err(X509Error.invalid_key);
+            return err(X509Error::invalid_key);
         }
         let issuer_raw_opt = issuer_cert.as_raw();
         let req_raw_opt = csr.as_raw();
@@ -457,12 +457,12 @@ pub fn sign_csr<ref T: Text>(
                         ik.cast_const()
                     ) != 1) {
                         awslc::ERR_clear_error();
-                        return err(X509Error.invalid_key);
+                        return err(X509Error::invalid_key);
                     }
                     let leaf_opt = awslc::X509_new();
                     if (leaf_opt == null) {
                         awslc::ERR_clear_error();
-                        return err(X509Error.out_of_memory);
+                        return err(X509Error::out_of_memory);
                     }
                     if let leaf = leaf_opt {
                         let req_subj = awslc::X509_REQ_get_subject_name(req.cast_const());
@@ -484,7 +484,7 @@ pub fn sign_csr<ref T: Text>(
                         if (!ok_hdr) {
                             awslc::X509_free(leaf);
                             awslc::ERR_clear_error();
-                            return err(X509Error.invalid_config);
+                            return err(X509Error::invalid_config);
                         }
                         if (!add_standard_extensions(
                             leaf,
@@ -494,7 +494,7 @@ pub fn sign_csr<ref T: Text>(
                         )) {
                             awslc::X509_free(leaf);
                             awslc::ERR_clear_error();
-                            return err(X509Error.invalid_config);
+                            return err(X509Error::invalid_config);
                         }
                         let md = match xsys::signing_md_for_pkey(ik.cast_const()) {
                             ok(m) => m,
@@ -506,13 +506,13 @@ pub fn sign_csr<ref T: Text>(
                         if (awslc::X509_sign(leaf, ik, md) <= 0) {
                             awslc::X509_free(leaf);
                             awslc::ERR_clear_error();
-                            return err(X509Error.bad_signature);
+                            return err(X509Error::bad_signature);
                         }
-                        return ok(Certificate.from_raw(leaf));
+                        return ok(Certificate::from_raw(leaf));
                     }
                 }
             }
         }
     }
-    return err(X509Error.invalid_config);
+    return err(X509Error::invalid_config);
 }

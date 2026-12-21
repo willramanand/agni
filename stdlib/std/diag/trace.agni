@@ -96,22 +96,22 @@ fn hex_string(bytes: Slice<u8>): String {
 }
 
 /// 16-byte W3C Trace Context trace identifier.
-pub struct TraceId impl Eq, hash::Hash, Copy, Plain {
+pub struct TraceId: Eq, hash::Hash, Copy, Plain {
     bytes: u8[16];
 }
 
 /// Returns the all-zero (invalid) `TraceId`.
-pub fn TraceId.zero(): TraceId {
+pub fn TraceId::zero(): TraceId {
     return TraceId { bytes: [0; 16] };
 }
 
 /// Wraps raw 16 bytes into a `TraceId`.
-pub fn TraceId.from_bytes(bytes: u8[16]): TraceId {
+pub fn TraceId::from_bytes(bytes: u8[16]): TraceId {
     return TraceId { bytes: bytes };
 }
 
 /// Generates a non-zero random `TraceId` using the OS CSPRNG.
-pub fn TraceId.random(): TraceId {
+pub fn TraceId::random(): TraceId {
     var out: u8[16] = [0; 16];
     while (true) {
         os_rng::fill(&mut out[..]);
@@ -123,17 +123,17 @@ pub fn TraceId.random(): TraceId {
 }
 
 /// Returns `true` when at least one byte is non-zero.
-pub fn TraceId.is_valid(self: &Self): bool {
+pub fn TraceId.is_valid(): bool {
     return !all_zero(self.bytes[..]);
 }
 
 /// Borrows the 16 raw bytes of this `TraceId`.
-pub fn TraceId.as_bytes(self: &Self): Slice<u8> {
+pub fn TraceId.as_bytes(): Slice<u8> {
     return self.bytes[..];
 }
 
 /// Parses 32 hexadecimal characters into a valid (non-zero) `TraceId`, or `null`.
-pub fn TraceId.from_hex<ref S: Text>(hex: S): TraceId? {
+pub fn TraceId::from_hex<ref S: Text>(hex: S): TraceId? {
     return trace_id_from_hex(hex.view());
 }
 
@@ -159,21 +159,21 @@ fn trace_id_from_hex(hex: StringView): TraceId? {
 }
 
 /// Formats this `TraceId` as 32 lowercase hexadecimal characters.
-pub fn TraceId.to_hex(self: &Self): String {
+pub fn TraceId.to_hex(): String {
     return hex_string(self.bytes[..]);
 }
 
 /// Writes this `TraceId` as 32 lowercase hexadecimal ASCII bytes into `w`.
 /// @fails Write error from `w`.
 pub fn TraceId.write_hex<ref W: io_stream::Write>(
-    self: &Self,
+    
     w: &mut W
 ) fails io_error::IoError {
     return write_hex_bytes(self.bytes[..], w);
 }
 
 /// Structural equality for `TraceId`.
-pub fn TraceId.eq(self: &Self, other: &Self): bool {
+pub fn TraceId.eq(other: &Self): bool {
     var i: usize = 0;
     while (i < 16) {
         if (self.bytes[i] != other.bytes[i]) {
@@ -185,27 +185,27 @@ pub fn TraceId.eq(self: &Self, other: &Self): bool {
 }
 
 /// Feeds the 16 bytes of this `TraceId` into `state`.
-pub fn TraceId.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn TraceId.hash(state: &mut hash::SipHash13) {
     state.write(self.bytes[..]);
 }
 
 /// 8-byte W3C Trace Context span identifier.
-pub struct SpanId impl Eq, hash::Hash, Copy, Plain {
+pub struct SpanId: Eq, hash::Hash, Copy, Plain {
     bytes: u8[8];
 }
 
 /// Returns the all-zero (invalid) `SpanId`.
-pub fn SpanId.zero(): SpanId {
+pub fn SpanId::zero(): SpanId {
     return SpanId { bytes: [0; 8] };
 }
 
 /// Wraps raw 8 bytes into a `SpanId`.
-pub fn SpanId.from_bytes(bytes: u8[8]): SpanId {
+pub fn SpanId::from_bytes(bytes: u8[8]): SpanId {
     return SpanId { bytes: bytes };
 }
 
 /// Generates a non-zero random `SpanId` using the OS CSPRNG.
-pub fn SpanId.random(): SpanId {
+pub fn SpanId::random(): SpanId {
     var out: u8[8] = [0; 8];
     while (true) {
         os_rng::fill(&mut out[..]);
@@ -217,17 +217,17 @@ pub fn SpanId.random(): SpanId {
 }
 
 /// Returns `true` when at least one byte is non-zero.
-pub fn SpanId.is_valid(self: &Self): bool {
+pub fn SpanId.is_valid(): bool {
     return !all_zero(self.bytes[..]);
 }
 
 /// Borrows the 8 raw bytes of this `SpanId`.
-pub fn SpanId.as_bytes(self: &Self): Slice<u8> {
+pub fn SpanId.as_bytes(): Slice<u8> {
     return self.bytes[..];
 }
 
 /// Parses 16 hexadecimal characters into a valid (non-zero) `SpanId`, or `null`.
-pub fn SpanId.from_hex<ref S: Text>(hex: S): SpanId? {
+pub fn SpanId::from_hex<ref S: Text>(hex: S): SpanId? {
     return span_id_from_hex(hex.view());
 }
 
@@ -253,21 +253,21 @@ fn span_id_from_hex(hex: StringView): SpanId? {
 }
 
 /// Formats this `SpanId` as 16 lowercase hexadecimal characters.
-pub fn SpanId.to_hex(self: &Self): String {
+pub fn SpanId.to_hex(): String {
     return hex_string(self.bytes[..]);
 }
 
 /// Writes this `SpanId` as 16 lowercase hexadecimal ASCII bytes into `w`.
 /// @fails Write error from `w`.
 pub fn SpanId.write_hex<ref W: io_stream::Write>(
-    self: &Self,
+    
     w: &mut W
 ) fails io_error::IoError {
     return write_hex_bytes(self.bytes[..], w);
 }
 
 /// Structural equality for `SpanId`.
-pub fn SpanId.eq(self: &Self, other: &Self): bool {
+pub fn SpanId.eq(other: &Self): bool {
     var i: usize = 0;
     while (i < 8) {
         if (self.bytes[i] != other.bytes[i]) {
@@ -279,12 +279,12 @@ pub fn SpanId.eq(self: &Self, other: &Self): bool {
 }
 
 /// Feeds the 8 bytes of this `SpanId` into `state`.
-pub fn SpanId.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn SpanId.hash(state: &mut hash::SipHash13) {
     state.write(self.bytes[..]);
 }
 
 /// Error returned when parsing a W3C `traceparent` header fails.
-pub enum TraceContextError impl Eq, fmt::Describe, Copy {
+pub enum TraceContextError: Eq, fmt::Describe, Copy {
     /// Header length is not the 55-byte version-00 `traceparent` length.
     invalid_length,
     /// Required `'-'` separator at offset 2, 35, or 52 is missing.
@@ -311,12 +311,12 @@ fn tc_err_id(e: TraceContextError): u8 {
 }
 
 /// Equality check for `TraceContextError`.
-pub fn TraceContextError.eq(self: &Self, other: &Self): bool {
+pub fn TraceContextError.eq(other: &Self): bool {
     return tc_err_id(*self) == tc_err_id(*other);
 }
 
 /// Human-readable description of a `TraceContextError`.
-pub fn TraceContextError.description(self: &Self): StringView {
+pub fn TraceContextError.description(): StringView {
     return match *self {
         .invalid_length => "invalid W3C traceparent length",
         .invalid_delimiter => "invalid W3C traceparent delimiter",
@@ -328,7 +328,7 @@ pub fn TraceContextError.description(self: &Self): StringView {
 }
 
 /// Immutable trace propagation context carried explicitly across calls (`&SpanContext?`).
-pub struct SpanContext impl Eq, Copy {
+pub struct SpanContext: Eq, Copy {
     /// 16-byte trace identifier.
     pub trace_id: TraceId;
     /// 8-byte span identifier.
@@ -340,7 +340,7 @@ pub struct SpanContext impl Eq, Copy {
 }
 
 /// Constructs a `SpanContext`.
-pub fn SpanContext.new(
+pub fn SpanContext::new(
     trace_id: TraceId,
     span_id: SpanId,
     trace_flags: u8,
@@ -355,27 +355,27 @@ pub fn SpanContext.new(
 }
 
 /// Returns an invalid empty `SpanContext` with all-zero IDs.
-pub fn SpanContext.invalid(): SpanContext {
+pub fn SpanContext::invalid(): SpanContext {
     return SpanContext {
-        trace_id: TraceId.zero(),
-        span_id: SpanId.zero(),
+        trace_id: TraceId::zero(),
+        span_id: SpanId::zero(),
         trace_flags: 0,
         is_remote: false,
     };
 }
 
 /// Returns `true` when both `trace_id` and `span_id` are non-zero.
-pub fn SpanContext.is_valid(self: &Self): bool {
+pub fn SpanContext.is_valid(): bool {
     return self.trace_id.is_valid() && self.span_id.is_valid();
 }
 
 /// Returns `true` when `TRACE_FLAG_SAMPLED` is set.
-pub fn SpanContext.is_sampled(self: &Self): bool {
+pub fn SpanContext.is_sampled(): bool {
     return (self.trace_flags & TRACE_FLAG_SAMPLED) != 0;
 }
 
 /// Structural equality for `SpanContext`.
-pub fn SpanContext.eq(self: &Self, other: &Self): bool {
+pub fn SpanContext.eq(other: &Self): bool {
     return self.trace_id == other.trace_id && self.span_id == other.span_id &&
         self.trace_flags == other.trace_flags && self.is_remote == other.is_remote;
 }
@@ -388,7 +388,7 @@ pub fn SpanContext.eq(self: &Self, other: &Self): bool {
 /// @fails unsupported_version when version is not `"00"`.
 /// @fails zero_trace_id when `trace-id` is all zeros.
 /// @fails zero_span_id when `parent-id` is all zeros.
-pub fn SpanContext.parse_traceparent<ref S: Text>(
+pub fn SpanContext::parse_traceparent<ref S: Text>(
     header: S
 ): SpanContext fails TraceContextError {
     return parse_traceparent_view(header.view());
@@ -397,19 +397,19 @@ pub fn SpanContext.parse_traceparent<ref S: Text>(
 fn parse_traceparent_view(header: StringView): SpanContext fails TraceContextError {
     let raw = header.bytes();
     if (raw.len() != 55) {
-        return err(TraceContextError.invalid_length);
+        return err(TraceContextError::invalid_length);
     }
     if (raw[2] != b'-' || raw[35] != b'-' || raw[52] != b'-') {
-        return err(TraceContextError.invalid_delimiter);
+        return err(TraceContextError::invalid_delimiter);
     }
     var ver: u8 = 0;
     if let v = parse_hex_byte(raw[0], raw[1], true) {
         ver = v;
     } else {
-        return err(TraceContextError.invalid_hex);
+        return err(TraceContextError::invalid_hex);
     }
     if (ver != 0) {
-        return err(TraceContextError.unsupported_version);
+        return err(TraceContextError::unsupported_version);
     }
     var tid: u8[16] = [0; 16];
     var i: usize = 0;
@@ -418,12 +418,12 @@ fn parse_traceparent_view(header: StringView): SpanContext fails TraceContextErr
         if let b = parse_hex_byte(raw[idx], raw[idx + 1], true) {
             tid[i] = b;
         } else {
-            return err(TraceContextError.invalid_hex);
+            return err(TraceContextError::invalid_hex);
         }
         i += 1;
     }
     if (all_zero(tid[..])) {
-        return err(TraceContextError.zero_trace_id);
+        return err(TraceContextError::zero_trace_id);
     }
     var sid: u8[8] = [0; 8];
     var j: usize = 0;
@@ -432,18 +432,18 @@ fn parse_traceparent_view(header: StringView): SpanContext fails TraceContextErr
         if let b = parse_hex_byte(raw[idx], raw[idx + 1], true) {
             sid[j] = b;
         } else {
-            return err(TraceContextError.invalid_hex);
+            return err(TraceContextError::invalid_hex);
         }
         j += 1;
     }
     if (all_zero(sid[..])) {
-        return err(TraceContextError.zero_span_id);
+        return err(TraceContextError::zero_span_id);
     }
     var flags: u8 = 0;
     if let f = parse_hex_byte(raw[53], raw[54], true) {
         flags = f;
     } else {
-        return err(TraceContextError.invalid_hex);
+        return err(TraceContextError::invalid_hex);
     }
     return ok(
         SpanContext {
@@ -456,7 +456,7 @@ fn parse_traceparent_view(header: StringView): SpanContext fails TraceContextErr
 }
 
 /// Formats this `SpanContext` as a W3C `traceparent` header value (`00-<trace>-<span>-<flags>`).
-pub fn SpanContext.format_traceparent(self: &Self): String {
+pub fn SpanContext.format_traceparent(): String {
     var buf: u8[55] = [0; 55];
     buf[0] = b'0';
     buf[1] = b'0';
@@ -469,14 +469,14 @@ pub fn SpanContext.format_traceparent(self: &Self): String {
     write_hex_to_buf(&mut buf[53..55], flag_slice[..]);
     /// SAFETY(pun): All 55 formatted `traceparent` bytes are ASCII hex digits and `-`, hence valid UTF-8.
     unsafe {
-        return String.from(StringView.from_utf8_unchecked(buf[0..55]));
+        return String::from(StringView::from_utf8_unchecked(buf[0..55]));
     }
 }
 
 /// Writes this `SpanContext` in W3C `traceparent` format into `w`.
 /// @fails Write error from `w`.
 pub fn SpanContext.write_traceparent<ref W: io_stream::Write>(
-    self: &Self,
+    
     w: &mut W
 ) fails io_error::IoError {
     try io_stream::write_all(w, "00-".bytes());
@@ -503,12 +503,12 @@ pub enum SpanKind: u8 impl Eq, fmt::Describe, Copy {
 }
 
 /// Equality check for `SpanKind`.
-pub fn SpanKind.eq(self: &Self, other: &Self): bool {
+pub fn SpanKind.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
 /// Human-readable description of a `SpanKind`.
-pub fn SpanKind.description(self: &Self): StringView {
+pub fn SpanKind.description(): StringView {
     return match *self {
         .internal => "internal",
         .server => "server",
@@ -529,12 +529,12 @@ pub enum SpanStatusCode: u8 impl Eq, fmt::Describe, Copy {
 }
 
 /// Equality check for `SpanStatusCode`.
-pub fn SpanStatusCode.eq(self: &Self, other: &Self): bool {
+pub fn SpanStatusCode.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
 /// Human-readable description of a `SpanStatusCode`.
-pub fn SpanStatusCode.description(self: &Self): StringView {
+pub fn SpanStatusCode.description(): StringView {
     return match *self {
         .unset => "unset",
         .ok => "ok",
@@ -543,7 +543,7 @@ pub fn SpanStatusCode.description(self: &Self): StringView {
 }
 
 /// Completion status of a `Span`.
-pub struct SpanStatus impl Eq {
+pub struct SpanStatus: Eq {
     /// Status code (`unset`, `ok`, or `error`).
     pub code: SpanStatusCode;
     /// Optional status description (typically populated when `code == .error`).
@@ -551,32 +551,32 @@ pub struct SpanStatus impl Eq {
 }
 
 /// Returns `SpanStatus` with code `.unset` and empty message.
-pub fn SpanStatus.unset(): SpanStatus {
-    return SpanStatus { code: .unset, message: String.new() };
+pub fn SpanStatus::unset(): SpanStatus {
+    return SpanStatus { code: .unset, message: String::new() };
 }
 
 /// Returns `SpanStatus` with code `.ok` and empty message.
-pub fn SpanStatus.ok(): SpanStatus {
-    return SpanStatus { code: .ok, message: String.new() };
+pub fn SpanStatus::ok(): SpanStatus {
+    return SpanStatus { code: .ok, message: String::new() };
 }
 
 /// Returns `SpanStatus` with code `.error` and `message`.
-pub fn SpanStatus.error<ref S: Text>(message: S): SpanStatus {
-    return SpanStatus { code: .error, message: String.from(message.view()) };
+pub fn SpanStatus::error<ref S: Text>(message: S): SpanStatus {
+    return SpanStatus { code: .error, message: String::from(message.view()) };
 }
 
 /// Clones this `SpanStatus`.
-pub fn SpanStatus.clone(self: &Self): SpanStatus {
-    return SpanStatus { code: self.code, message: String.from(self.message.view()) };
+pub fn SpanStatus.clone(): SpanStatus {
+    return SpanStatus { code: self.code, message: String::from(self.message.view()) };
 }
 
 /// Structural equality for `SpanStatus`.
-pub fn SpanStatus.eq(self: &Self, other: &Self): bool {
+pub fn SpanStatus.eq(other: &Self): bool {
     return self.code == other.code && self.message == other.message;
 }
 
 /// Timestamped annotation event attached to a `Span`.
-pub struct SpanEvent impl Eq {
+pub struct SpanEvent: Eq {
     /// Event name.
     pub name: String;
     /// Monotonic capture timestamp.
@@ -586,22 +586,22 @@ pub struct SpanEvent impl Eq {
 }
 
 /// Clones this `SpanEvent`.
-pub fn SpanEvent.clone(self: &Self): SpanEvent {
-    var cloned_tags = ArrayList<OwnedTag>.with_capacity(self.tags.len());
+pub fn SpanEvent.clone(): SpanEvent {
+    var cloned_tags = ArrayList<OwnedTag>::with_capacity(self.tags.len());
     var i: usize = 0;
     while (i < self.tags.len()) {
         cloned_tags.push(self.tags[i].clone());
         i += 1;
     }
     return SpanEvent {
-        name: String.from(self.name.view()),
+        name: String::from(self.name.view()),
         timestamp: self.timestamp,
         tags: move cloned_tags,
     };
 }
 
 /// Structural equality for `SpanEvent`.
-pub fn SpanEvent.eq(self: &Self, other: &Self): bool {
+pub fn SpanEvent.eq(other: &Self): bool {
     if (
         self.name != other.name || self.timestamp != other.timestamp ||
             self.tags.len() != other.tags.len()
@@ -645,28 +645,28 @@ pub struct SpanRecord {
 }
 
 /// Returns the elapsed `Duration` of this completed span (`end_time - start_time`).
-pub fn SpanRecord.duration(self: &Self): Duration {
+pub fn SpanRecord.duration(): Duration {
     return self.end_time.duration_since(self.start_time);
 }
 
 /// Clones this `SpanRecord` (useful for exporters buffering spans asynchronously).
-pub fn SpanRecord.clone(self: &Self): SpanRecord {
-    var cloned_tags = ArrayList<OwnedTag>.with_capacity(self.tags.len());
+pub fn SpanRecord.clone(): SpanRecord {
+    var cloned_tags = ArrayList<OwnedTag>::with_capacity(self.tags.len());
     var i: usize = 0;
     while (i < self.tags.len()) {
         cloned_tags.push(self.tags[i].clone());
         i += 1;
     }
-    var cloned_events = ArrayList<SpanEvent>.with_capacity(self.events.len());
+    var cloned_events = ArrayList<SpanEvent>::with_capacity(self.events.len());
     var j: usize = 0;
     while (j < self.events.len()) {
         cloned_events.push(self.events[j].clone());
         j += 1;
     }
     return SpanRecord {
-        tracer_name: String.from(self.tracer_name.view()),
-        tracer_version: String.from(self.tracer_version.view()),
-        name: String.from(self.name.view()),
+        tracer_name: String::from(self.tracer_name.view()),
+        tracer_version: String::from(self.tracer_version.view()),
+        name: String::from(self.name.view()),
         context: self.context,
         parent_span_id: self.parent_span_id,
         kind: self.kind,
@@ -685,8 +685,8 @@ struct TraceEnabledFlag {
     val: Atomic<u32>;
 }
 
-static TRACE_ENABLED: TraceEnabledFlag = TraceEnabledFlag { val: Atomic<u32>.new(0) };
-static TRACE_DISPATCH: Atomic<usize> = Atomic.new(0);
+static TRACE_ENABLED: TraceEnabledFlag = TraceEnabledFlag { val: Atomic<u32>::new(0) };
+static TRACE_DISPATCH: Atomic<usize> = Atomic::new(0);
 
 /// Returns `true` when at least one `TraceListener` is currently registered.
 pub fn trace_enabled(): bool {
@@ -725,29 +725,29 @@ pub struct Tracer {
 
 fn tracer_new(name: StringView, version: StringView): Tracer {
     return Tracer {
-        info: AtomicShared.new(
-            TracerInfo { name: String.from(name), version: String.from(version) }
+        info: AtomicShared::new(
+            TracerInfo { name: String::from(name), version: String::from(version) }
         ),
     };
 }
 
 /// Creates a `Tracer` named `name` with semantic `version`.
-pub fn Tracer.new<ref N: Text, ref V: Text>(name: N, version: V): Tracer {
+pub fn Tracer::new<ref N: Text, ref V: Text>(name: N, version: V): Tracer {
     return tracer_new(name.view(), version.view());
 }
 
 /// Clones this `Tracer` handle (atomic reference-count increment).
-pub fn Tracer.clone(self: &Self): Tracer {
+pub fn Tracer.clone(): Tracer {
     return Tracer { info: self.info.clone() };
 }
 
 /// Returns this tracer's name.
-pub fn Tracer.name(self: &Self): StringView {
+pub fn Tracer.name(): StringView {
     return self.info.get().name.view();
 }
 
 /// Returns this tracer's version string.
-pub fn Tracer.version(self: &Self): StringView {
+pub fn Tracer.version(): StringView {
     return self.info.get().version.view();
 }
 
@@ -789,7 +789,7 @@ fn inert_span(parent: &SpanContext?): Span {
             return Span { record: null, ctx: *p };
         }
     }
-    return Span { record: null, ctx: SpanContext.invalid() };
+    return Span { record: null, ctx: SpanContext::invalid() };
 }
 
 fn start_span_active(
@@ -799,44 +799,44 @@ fn start_span_active(
     kind: SpanKind,
     tags: Slice<Tag>
 ): Span {
-    var trace_id = TraceId.zero();
+    var trace_id = TraceId::zero();
     var parent_span_id: SpanId? = null;
     if let p = parent {
         if (p.is_valid()) {
             trace_id = p.trace_id;
             parent_span_id = p.span_id;
         } else {
-            trace_id = TraceId.random();
+            trace_id = TraceId::random();
         }
     } else {
-        trace_id = TraceId.random();
+        trace_id = TraceId::random();
     }
     let ctx = SpanContext {
         trace_id: trace_id,
-        span_id: SpanId.random(),
+        span_id: SpanId::random(),
         trace_flags: TRACE_FLAG_SAMPLED,
         is_remote: false,
     };
-    var owned_tags = ArrayList<OwnedTag>.with_capacity(tags.len());
+    var owned_tags = ArrayList<OwnedTag>::with_capacity(tags.len());
     var i: usize = 0;
     while (i < tags.len()) {
         owned_tags.push(tags[i].to_owned());
         i += 1;
     }
-    let now = Instant.now();
+    let now = Instant::now();
     let ptr = alloc_span_record(
         SpanRecord {
-            tracer_name: String.from(info.name.view()),
-            tracer_version: String.from(info.version.view()),
-            name: String.from(name),
+            tracer_name: String::from(info.name.view()),
+            tracer_version: String::from(info.version.view()),
+            name: String::from(name),
             context: ctx,
             parent_span_id: parent_span_id,
             kind: kind,
             start_time: now,
             end_time: now,
             tags: move owned_tags,
-            events: ArrayList<SpanEvent>.new(),
-            status: SpanStatus.unset(),
+            events: ArrayList<SpanEvent>::new(),
+            status: SpanStatus::unset(),
         }
     );
     return Span { record: ptr, ctx: ctx };
@@ -846,7 +846,7 @@ fn start_span_active(
 ///
 /// Returns an inert zero-allocation `Span` when no `TraceListener` is registered.
 pub fn Tracer.start_span<ref N: Text>(
-    self: &Self,
+    
     name: N,
     parent: &SpanContext?,
     kind: SpanKind
@@ -868,7 +868,7 @@ pub fn Tracer.start_span<ref N: Text>(
 ///
 /// Returns an inert zero-allocation `Span` when no `TraceListener` is registered.
 pub fn Tracer.start_span_with_tags<ref N: Text>(
-    self: &Self,
+    
     name: N,
     parent: &SpanContext?,
     kind: SpanKind,
@@ -881,17 +881,17 @@ pub fn Tracer.start_span_with_tags<ref N: Text>(
 }
 
 /// Returns `true` if this span is actively recording for at least one `TraceListener`.
-pub fn Span.is_recording(self: &Self): bool {
+pub fn Span.is_recording(): bool {
     return self.record != null;
 }
 
 /// Borrows this span's propagation context (`SpanContext`).
-pub fn Span.context(self: &Self): &SpanContext {
+pub fn Span.context(): &SpanContext {
     return &self.ctx;
 }
 
 /// Attaches a single attribute tag to this span (no-op when not recording).
-pub fn Span.set_tag(self: &mut Self, tag: Tag) {
+pub mut fn Span.set_tag(tag: Tag) {
     if let ptr = self.record {
         /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
@@ -901,7 +901,7 @@ pub fn Span.set_tag(self: &mut Self, tag: Tag) {
 }
 
 /// Attaches multiple attribute tags to this span (no-op when not recording).
-pub fn Span.set_tags(self: &mut Self, tags: Slice<Tag>) {
+pub mut fn Span.set_tags(tags: Slice<Tag>) {
     if let ptr = self.record {
         /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
@@ -915,10 +915,10 @@ pub fn Span.set_tags(self: &mut Self, tags: Slice<Tag>) {
 }
 
 /// Records a timestamped event with optional `tags` on this span (no-op when not recording).
-pub fn Span.add_event<ref N: Text>(self: &mut Self, name: N, tags: Slice<Tag>) {
+pub mut fn Span.add_event<ref N: Text>(name: N, tags: Slice<Tag>) {
     if let ptr = self.record {
-        let ts = Instant.now();
-        var owned_tags = ArrayList<OwnedTag>.with_capacity(tags.len());
+        let ts = Instant::now();
+        var owned_tags = ArrayList<OwnedTag>::with_capacity(tags.len());
         var i: usize = 0;
         while (i < tags.len()) {
             owned_tags.push(tags[i].to_owned());
@@ -928,7 +928,7 @@ pub fn Span.add_event<ref N: Text>(self: &mut Self, name: N, tags: Slice<Tag>) {
         unsafe {
             (*ptr).events.push(
                 SpanEvent {
-                    name: String.from(name.view()),
+                    name: String::from(name.view()),
                     timestamp: ts,
                     tags: move owned_tags,
                 }
@@ -938,7 +938,7 @@ pub fn Span.add_event<ref N: Text>(self: &mut Self, name: N, tags: Slice<Tag>) {
 }
 
 /// Sets the span's final status (no-op when not recording).
-pub fn Span.set_status(self: &mut Self, status: SpanStatus) {
+pub mut fn Span.set_status(status: SpanStatus) {
     if let ptr = self.record {
         /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
@@ -948,21 +948,21 @@ pub fn Span.set_status(self: &mut Self, status: SpanStatus) {
 }
 
 /// Marks this span's status as `.ok` (no-op when not recording).
-pub fn Span.set_ok(self: &mut Self) {
+pub mut fn Span.set_ok() {
     if let ptr = self.record {
         /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
-            (*ptr).status = SpanStatus.ok();
+            (*ptr).status = SpanStatus::ok();
         }
     }
 }
 
 /// Marks this span's status as `.error` with `message` (zero-alloc no-op when not recording).
-pub fn Span.set_error<ref M: Text>(self: &mut Self, message: M) {
+pub mut fn Span.set_error<ref M: Text>(message: M) {
     if let ptr = self.record {
         /// SAFETY(raw-rw): `&mut Span` uniquely owns non-null `ptr` (`SpanRecord*`) while live.
         unsafe {
-            (*ptr).status = SpanStatus.error(message.view());
+            (*ptr).status = SpanStatus::error(message.view());
         }
     }
 }
@@ -978,14 +978,14 @@ fn finish_span(span: &mut Span) {
                 memory::size_of<SpanRecord>(),
                 memory::align_of<SpanRecord>()
             );
-            rec.end_time = Instant.now();
+            rec.end_time = Instant::now();
             emit_trace(&rec);
         }
     }
 }
 
 /// Explicitly ends this span before scope exit and notifies registered `TraceListener`s.
-pub fn Span.end(var self: Self) {
+pub move fn Span.end() {
     finish_span(&mut self);
 }
 

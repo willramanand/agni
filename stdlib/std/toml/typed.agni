@@ -37,7 +37,7 @@ import std::string;
 
 /// TOML-only override for a struct field or enum variant key name (takes precedence over `@serial::Rename`).
 @meta::annotation("field", "variant")
-pub ref struct Rename impl Copy {
+pub ref struct Rename: Copy {
     /// Wire key name used in TOML.
     pub name: StringView;
 }
@@ -57,19 +57,19 @@ const F64_EXP_MASK: u64 = 0x7FF0000000000000;
 /// `const for` table decoder honoring `@toml::{Rename, Skip, Default, DenyUnknown}`.
 pub interface Decode {
     /// Returns `true` when this field type treats an absent table key as `null` (`Option<T>`).
-    fn is_optional_toml(): bool {
+    fn Self::is_optional_toml(): bool {
         return false;
     }
 
     /// Returns the default value used for `@serial::Skip`, `@serial::Default`, or optional fields.
     /// @fails Propagates a missing or invalid default from the target type.
-    fn default_toml(): Self fails Error {
-        return err(Error.from_kind(.missing_field));
+    fn Self::default_toml(): Self fails Error {
+        return err(Error::from_kind(.missing_field));
     }
 
     /// Decodes `Self` from a TOML `Value`.
     /// @fails Propagates TOML decoding errors, including type mismatches and out-of-range values.
-    fn decode_toml(val: &Value): Self fails Error {
+    fn Self::decode_toml(val: &Value): Self fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
             "derived toml::Decode needs every field pub or @meta::fields(\"all\")"
@@ -79,7 +79,7 @@ pub interface Decode {
             "toml honors @serial::{Rename, Skip, Default, DenyUnknown} only"
         );
         if (meta::has_hidden<Self>()) {
-            return err(Error.from_kind(.type_mismatch));
+            return err(Error::from_kind(.type_mismatch));
         }
         if let tbl = val.as_table() {
             if (meta::of<Self>().has<serial::DenyUnknown>()) {
@@ -101,7 +101,7 @@ pub interface Decode {
                         }
                     }
                     if (!known) {
-                        return err(Error.from_kind(.unknown_field));
+                        return err(Error::from_kind(.unknown_field));
                     }
                 }
             }
@@ -110,13 +110,13 @@ pub interface Decode {
             const for (_f in meta::fields<Self>()) {
                 field_count += 1;
             }
-            var seen = match FieldMask.new(field_count) {
+            var seen = match FieldMask::new(field_count) {
                 ok(mask) => move mask,
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             };
-            var slot = memory::Uninit<Self>.new();
+            var slot = memory::Uninit<Self>::new();
             var failed: Error? = null;
 
             const for <F: Decode>(f in meta::fields<Self>()) {
@@ -135,7 +135,7 @@ pub interface Decode {
                             }
                             seen.set(fidx);
                         } else {
-                            match F.default_toml() {
+                            match F::default_toml() {
                                 ok(dv) => {
                                     /// SAFETY(init): Initializes skipped `f.offset()` slot inside `Uninit<Self>` via `default_toml` before marking `seen`.
                                     unsafe {
@@ -163,7 +163,7 @@ pub interface Decode {
                             wire_name = rn.name;
                         }
                         if let fval = tbl.get(wire_name) {
-                            match F.decode_toml(fval) {
+                            match F::decode_toml(fval) {
                                 ok(v) => {
                                     /// SAFETY(init): Initializes `f.offset()` slot inside `Uninit<Self>` from decoded TOML value before marking `seen`.
                                     unsafe {
@@ -192,8 +192,8 @@ pub interface Decode {
                                 fp.write(move dv);
                             }
                             seen.set(fidx);
-                        } else if (f.has<serial::Default>() || F.is_optional_toml()) {
-                            match F.default_toml() {
+                        } else if (f.has<serial::Default>() || F::is_optional_toml()) {
+                            match F::default_toml() {
                                 ok(dv) => {
                                     /// SAFETY(init): Initializes omitted `f.offset()` slot inside `Uninit<Self>` via `default_toml` before marking `seen`.
                                     unsafe {
@@ -212,7 +212,7 @@ pub interface Decode {
                                 },
                             }
                         } else {
-                            failed = Error.from_kind(.missing_field);
+                            failed = Error::from_kind(.missing_field);
                         }
                     }
                 }
@@ -237,7 +237,7 @@ pub interface Decode {
                 return ok(slot.assume_init());
             }
         }
-        return err(Error.from_kind(.type_mismatch));
+        return err(Error::from_kind(.type_mismatch));
     }
 }
 
@@ -245,13 +245,13 @@ pub interface Decode {
 /// `const for` table encoder honoring `@serial::{Rename, Skip}` and `@toml::Rename`.
 pub interface Encode {
     /// Returns `true` when this value should be omitted from its parent TOML table (e.g. `null` `Option<T>`).
-    fn should_skip_toml(self: &Self): bool {
+    fn should_skip_toml(): bool {
         return false;
     }
 
     /// Encodes `self` into a TOML `Value`.
     /// @fails Reports values that cannot be encoded as TOML or a failure producing the output.
-    fn encode_toml(self: &Self): Value fails Error {
+    fn encode_toml(): Value fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
             "derived toml::Encode needs every field pub or @meta::fields(\"all\")"
@@ -260,7 +260,7 @@ pub interface Encode {
             !serial::unsupported<Self>(SERIAL),
             "toml honors @serial::{Rename, Skip, Default, DenyUnknown} only"
         );
-        var tbl = Table.new();
+        var tbl = Table::new();
         const for <F: Encode>(f in meta::fields<Self>()) {
             if (!f.has<serial::Skip>()) {
                 let val = f.get(self);
@@ -272,13 +272,13 @@ pub interface Encode {
                     if let rn = f.annotation<Rename>() {
                         wire_name = rn.name;
                     }
-                    var k = String.new();
-                    match String.try_from(wire_name) {
+                    var k = String::new();
+                    match String::try_from(wire_name) {
                         ok(s) => {
                             k = move s;
                         },
                         err(_) => {
-                            return err(Error.from_kind(.out_of_memory));
+                            return err(Error::from_kind(.out_of_memory));
                         },
                     }
                     let encoded = try (*val).encode_toml();
@@ -286,17 +286,17 @@ pub interface Encode {
                 }
             }
         }
-        return ok(Value.table { entries: move tbl });
+        return ok(Value::table { entries: move tbl });
     }
 
     /// Writes `self` in TOML document/table format directly to `out`.
     /// @fails Rejects invalid TOML writer state or propagates a failure writing the next fragment.
-    fn write_toml(self: &Self, out: &mut WriteRef) fails Error {
+    fn write_toml(out: &mut WriteRef) fails Error {
         let val = try self.encode_toml();
         if let tbl = val.as_table() {
             return writer::write_table(tbl, out);
         }
-        return err(Error.from_kind(.type_mismatch));
+        return err(Error::from_kind(.type_mismatch));
     }
 }
 
@@ -305,314 +305,314 @@ pub interface Encode {
 bool impl Decode, Encode;
 /// Returns `false`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn bool.default_toml(): bool fails Error {
+pub fn bool::default_toml(): bool fails Error {
     return ok(false);
 }
 /// Decodes a TOML boolean value.
 /// @fails Error `type_mismatch` if `val` is not `.boolean`.
-pub fn bool.decode_toml(val: &Value): bool fails Error {
+pub fn bool::decode_toml(val: &Value): bool fails Error {
     if let b = val.as_bool() {
         return ok(b);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 /// Encodes a `bool` as `Value.boolean`.
 /// @fails Error never fails.
-pub fn bool.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.boolean { value: *self });
+pub fn bool.encode_toml(): Value fails Error {
+    return ok(Value::boolean { value: *self });
 }
 
 i8 impl Decode, Encode;
 /// Returns `0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn i8.default_toml(): i8 fails Error {
+pub fn i8::default_toml(): i8 fails Error {
     return ok(0);
 }
 /// Decodes a TOML integer in `-128..=127`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
-pub fn i8.decode_toml(val: &Value): i8 fails Error {
-    let raw = try i64.decode_toml(val);
+pub fn i8::decode_toml(val: &Value): i8 fails Error {
+    let raw = try i64::decode_toml(val);
     if let value = raw.checked_to_i8() {
         return ok(value);
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 /// Encodes an `i8` as `Value.integer`.
 /// @fails Error never fails.
-pub fn i8.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.integer { value: (*self) as i64 });
+pub fn i8.encode_toml(): Value fails Error {
+    return ok(Value::integer { value: (*self) as i64 });
 }
 
 i16 impl Decode, Encode;
 /// Returns `0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn i16.default_toml(): i16 fails Error {
+pub fn i16::default_toml(): i16 fails Error {
     return ok(0);
 }
 /// Decodes a TOML integer in `-32768..=32767`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
-pub fn i16.decode_toml(val: &Value): i16 fails Error {
-    let raw = try i64.decode_toml(val);
+pub fn i16::decode_toml(val: &Value): i16 fails Error {
+    let raw = try i64::decode_toml(val);
     if let value = raw.checked_to_i16() {
         return ok(value);
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 /// Encodes an `i16` as `Value.integer`.
 /// @fails Error never fails.
-pub fn i16.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.integer { value: (*self) as i64 });
+pub fn i16.encode_toml(): Value fails Error {
+    return ok(Value::integer { value: (*self) as i64 });
 }
 
 i32 impl Decode, Encode;
 /// Returns `0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn i32.default_toml(): i32 fails Error {
+pub fn i32::default_toml(): i32 fails Error {
     return ok(0);
 }
 /// Decodes a TOML integer in `-2147483648..=2147483647`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
-pub fn i32.decode_toml(val: &Value): i32 fails Error {
-    let raw = try i64.decode_toml(val);
+pub fn i32::decode_toml(val: &Value): i32 fails Error {
+    let raw = try i64::decode_toml(val);
     if let value = raw.checked_to_i32() {
         return ok(value);
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 /// Encodes an `i32` as `Value.integer`.
 /// @fails Error never fails.
-pub fn i32.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.integer { value: (*self) as i64 });
+pub fn i32.encode_toml(): Value fails Error {
+    return ok(Value::integer { value: (*self) as i64 });
 }
 
 i64 impl Decode, Encode;
 /// Returns `0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn i64.default_toml(): i64 fails Error {
+pub fn i64::default_toml(): i64 fails Error {
     return ok(0);
 }
 /// Decodes a TOML `i64` integer.
 /// @fails Error `type_mismatch` if `val` is not `.integer`.
-pub fn i64.decode_toml(val: &Value): i64 fails Error {
+pub fn i64::decode_toml(val: &Value): i64 fails Error {
     if let iv = val.as_i64() {
         return ok(iv);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 /// Encodes an `i64` as `Value.integer`.
 /// @fails Error never fails.
-pub fn i64.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.integer { value: *self });
+pub fn i64.encode_toml(): Value fails Error {
+    return ok(Value::integer { value: *self });
 }
 
 isize impl Decode, Encode;
 /// Returns `0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn isize.default_toml(): isize fails Error {
+pub fn isize::default_toml(): isize fails Error {
     return ok(0);
 }
 /// Decodes a TOML integer as `isize`.
 /// @fails Error `type_mismatch` if `val` is not `.integer`.
-pub fn isize.decode_toml(val: &Value): isize fails Error {
-    let raw = try i64.decode_toml(val);
+pub fn isize::decode_toml(val: &Value): isize fails Error {
+    let raw = try i64::decode_toml(val);
     if let value = raw.checked_to_isize() {
         return ok(value);
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 /// Encodes an `isize` as `Value.integer`.
 /// @fails Error never fails.
-pub fn isize.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.integer { value: (*self) as i64 });
+pub fn isize.encode_toml(): Value fails Error {
+    return ok(Value::integer { value: (*self) as i64 });
 }
 
 u8 impl Decode, Encode;
 /// Returns `0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn u8.default_toml(): u8 fails Error {
+pub fn u8::default_toml(): u8 fails Error {
     return ok(0);
 }
 /// Decodes a TOML integer in `0..=255`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
-pub fn u8.decode_toml(val: &Value): u8 fails Error {
-    let raw = try i64.decode_toml(val);
+pub fn u8::decode_toml(val: &Value): u8 fails Error {
+    let raw = try i64::decode_toml(val);
     if let value = raw.checked_to_u8() {
         return ok(value);
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 /// Encodes a `u8` as `Value.integer`.
 /// @fails Error never fails.
-pub fn u8.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.integer { value: (*self) as i64 });
+pub fn u8.encode_toml(): Value fails Error {
+    return ok(Value::integer { value: (*self) as i64 });
 }
 
 u16 impl Decode, Encode;
 /// Returns `0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn u16.default_toml(): u16 fails Error {
+pub fn u16::default_toml(): u16 fails Error {
     return ok(0);
 }
 /// Decodes a TOML integer in `0..=65535`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
-pub fn u16.decode_toml(val: &Value): u16 fails Error {
-    let raw = try i64.decode_toml(val);
+pub fn u16::decode_toml(val: &Value): u16 fails Error {
+    let raw = try i64::decode_toml(val);
     if let value = raw.checked_to_u16() {
         return ok(value);
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 /// Encodes a `u16` as `Value.integer`.
 /// @fails Error never fails.
-pub fn u16.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.integer { value: (*self) as i64 });
+pub fn u16.encode_toml(): Value fails Error {
+    return ok(Value::integer { value: (*self) as i64 });
 }
 
 u32 impl Decode, Encode;
 /// Returns `0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn u32.default_toml(): u32 fails Error {
+pub fn u32::default_toml(): u32 fails Error {
     return ok(0);
 }
 /// Decodes a TOML integer in `0..=4294967295`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
-pub fn u32.decode_toml(val: &Value): u32 fails Error {
-    let raw = try i64.decode_toml(val);
+pub fn u32::decode_toml(val: &Value): u32 fails Error {
+    let raw = try i64::decode_toml(val);
     if let value = raw.checked_to_u32() {
         return ok(value);
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 /// Encodes a `u32` as `Value.integer`.
 /// @fails Error never fails.
-pub fn u32.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.integer { value: (*self) as i64 });
+pub fn u32.encode_toml(): Value fails Error {
+    return ok(Value::integer { value: (*self) as i64 });
 }
 
 u64 impl Decode, Encode;
 /// Returns `0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn u64.default_toml(): u64 fails Error {
+pub fn u64::default_toml(): u64 fails Error {
     return ok(0);
 }
 /// Decodes a non-negative TOML integer (`0..=i64::MAX`) as `u64`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
-pub fn u64.decode_toml(val: &Value): u64 fails Error {
-    let raw = try i64.decode_toml(val);
+pub fn u64::decode_toml(val: &Value): u64 fails Error {
+    let raw = try i64::decode_toml(val);
     if let value = raw.checked_to_u64() {
         return ok(value);
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 /// Encodes a `u64` as `Value.integer` (`<= i64::MAX`).
 /// @fails Error `number_out_of_range` if `*self > i64::MAX`.
-pub fn u64.encode_toml(self: &Self): Value fails Error {
+pub fn u64.encode_toml(): Value fails Error {
     if let value = (*self).checked_to_i64() {
-        return ok(Value.integer { value: value });
+        return ok(Value::integer { value: value });
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 
 usize impl Decode, Encode;
 /// Returns `0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn usize.default_toml(): usize fails Error {
+pub fn usize::default_toml(): usize fails Error {
     return ok(0);
 }
 /// Decodes a non-negative TOML integer (`0..=i64::MAX`) as `usize`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
-pub fn usize.decode_toml(val: &Value): usize fails Error {
-    let raw = try i64.decode_toml(val);
+pub fn usize::decode_toml(val: &Value): usize fails Error {
+    let raw = try i64::decode_toml(val);
     if let value = raw.checked_to_usize() {
         return ok(value);
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 /// Encodes a `usize` as `Value.integer` (`<= i64::MAX`).
 /// @fails Error `number_out_of_range` if `*self > i64::MAX`.
-pub fn usize.encode_toml(self: &Self): Value fails Error {
+pub fn usize.encode_toml(): Value fails Error {
     if let value = (*self).checked_to_i64() {
-        return ok(Value.integer { value: value });
+        return ok(Value::integer { value: value });
     }
-    return err(Error.from_kind(.number_out_of_range));
+    return err(Error::from_kind(.number_out_of_range));
 }
 
 f32 impl Decode, Encode;
 /// Returns `0.0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn f32.default_toml(): f32 fails Error {
+pub fn f32::default_toml(): f32 fails Error {
     return ok(0.0);
 }
 /// Decodes a TOML float into `f32`.
 /// @fails Error `type_mismatch` or `number_out_of_range`.
-pub fn f32.decode_toml(val: &Value): f32 fails Error {
+pub fn f32::decode_toml(val: &Value): f32 fails Error {
     if let fv = val.as_f64() {
         let bits = memory::bitcast<u64>(fv);
         let is_non_finite = (bits & F64_EXP_MASK) == F64_EXP_MASK;
         if (!is_non_finite && (fv > 3.4028234663852886e+38 || fv < -3.4028234663852886e+38)) {
-            return err(Error.from_kind(.number_out_of_range));
+            return err(Error::from_kind(.number_out_of_range));
         }
         // Finite inputs are range checked. Conversion rounds to the requested precision.
         return ok(fv as f32);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 /// Encodes an `f32` as `Value.float`.
 /// @fails Error never fails.
-pub fn f32.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.float { value: (*self) as f64 });
+pub fn f32.encode_toml(): Value fails Error {
+    return ok(Value::float { value: (*self) as f64 });
 }
 
 f64 impl Decode, Encode;
 /// Returns `0.0`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn f64.default_toml(): f64 fails Error {
+pub fn f64::default_toml(): f64 fails Error {
     return ok(0.0);
 }
 /// Decodes a TOML `f64` float.
 /// @fails Error `type_mismatch` if `val` is not `.float`.
-pub fn f64.decode_toml(val: &Value): f64 fails Error {
+pub fn f64::decode_toml(val: &Value): f64 fails Error {
     if let fv = val.as_f64() {
         return ok(fv);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 /// Encodes an `f64` as `Value.float`.
 /// @fails Error never fails.
-pub fn f64.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.float { value: *self });
+pub fn f64.encode_toml(): Value fails Error {
+    return ok(Value::float { value: *self });
 }
 
 std::string::String impl Decode, Encode;
 /// Returns an empty `String`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn std::string::String.default_toml(): String fails Error {
-    return ok(String.new());
+pub fn std::string::String::default_toml(): String fails Error {
+    return ok(String::new());
 }
 /// Decodes a TOML `.string` into an owned `String`.
 /// @fails Error `type_mismatch` or `out_of_memory`.
-pub fn std::string::String.decode_toml(val: &Value): String fails Error {
+pub fn std::string::String::decode_toml(val: &Value): String fails Error {
     if let sv = val.as_str() {
-        match String.try_from(sv) {
+        match String::try_from(sv) {
             ok(s) => {
                 return ok(s);
             },
             err(_) => {
-                return err(Error.from_kind(.out_of_memory));
+                return err(Error::from_kind(.out_of_memory));
             },
         }
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 /// Encodes a `String` as `Value.string`.
 /// @fails Error `out_of_memory` if allocation fails.
-pub fn std::string::String.encode_toml(self: &Self): Value fails Error {
-    match String.try_from(self.view()) {
+pub fn std::string::String.encode_toml(): Value fails Error {
+    match String::try_from(self.view()) {
         ok(s) => {
-            return ok(Value.string { value: move s });
+            return ok(Value::string { value: move s });
         },
         err(_) => {
-            return err(Error.from_kind(.out_of_memory));
+            return err(Error::from_kind(.out_of_memory));
         },
     }
 }
@@ -620,61 +620,61 @@ pub fn std::string::String.encode_toml(self: &Self): Value fails Error {
 value::Date impl Decode, Encode;
 /// Decodes a TOML local date.
 /// @fails Error `type_mismatch` if `val` is not `.local_date`.
-pub fn value::Date.decode_toml(val: &Value): Date fails Error {
+pub fn value::Date::decode_toml(val: &Value): Date fails Error {
     if let d = val.as_date() {
         return ok(*d);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 /// Encodes a `Date` as `Value.local_date`.
 /// @fails Error never fails.
-pub fn value::Date.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.local_date { value: *self });
+pub fn value::Date.encode_toml(): Value fails Error {
+    return ok(Value::local_date { value: *self });
 }
 
 value::Time impl Decode, Encode;
 /// Decodes a TOML local time.
 /// @fails Error `type_mismatch` if `val` is not `.local_time`.
-pub fn value::Time.decode_toml(val: &Value): Time fails Error {
+pub fn value::Time::decode_toml(val: &Value): Time fails Error {
     if let t = val.as_time() {
         return ok(*t);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 /// Encodes a `Time` as `Value.local_time`.
 /// @fails Error never fails.
-pub fn value::Time.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.local_time { value: *self });
+pub fn value::Time.encode_toml(): Value fails Error {
+    return ok(Value::local_time { value: *self });
 }
 
 value::DateTime impl Decode, Encode;
 /// Decodes a TOML offset or local date-time.
 /// @fails Error `type_mismatch` if `val` is not `.offset_datetime` or `.local_datetime`.
-pub fn value::DateTime.decode_toml(val: &Value): DateTime fails Error {
+pub fn value::DateTime::decode_toml(val: &Value): DateTime fails Error {
     if let dt = val.as_datetime() {
         return ok(*dt);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 /// Encodes a `DateTime` as `Value.offset_datetime` or `Value.local_datetime`.
 /// @fails Error never fails.
-pub fn value::DateTime.encode_toml(self: &Self): Value fails Error {
+pub fn value::DateTime.encode_toml(): Value fails Error {
     if (self.is_offset()) {
-        return ok(Value.offset_datetime { value: *self });
+        return ok(Value::offset_datetime { value: *self });
     }
-    return ok(Value.local_datetime { value: *self });
+    return ok(Value::local_datetime { value: *self });
 }
 
 fn clone_table(tbl: &Table): Table fails Error {
-    var out = Table.new();
+    var out = Table::new();
     for (e in tbl.iter()) {
-        var k = String.new();
-        match String.try_from(e.key.view()) {
+        var k = String::new();
+        match String::try_from(e.key.view()) {
             ok(s) => {
                 k = move s;
             },
             err(_) => {
-                return err(Error.from_kind(.out_of_memory));
+                return err(Error::from_kind(.out_of_memory));
             },
         }
         let v = try clone_value(&e.value);
@@ -686,53 +686,53 @@ fn clone_table(tbl: &Table): Table fails Error {
 fn clone_value(val: &Value): Value fails Error {
     match val {
         .string { value } => {
-            match String.try_from(value.view()) {
+            match String::try_from(value.view()) {
                 ok(s) => {
-                    return ok(Value.string { value: move s });
+                    return ok(Value::string { value: move s });
                 },
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
         },
         .integer { value } => {
-            return ok(Value.integer { value: *value });
+            return ok(Value::integer { value: *value });
         },
         .float { value } => {
-            return ok(Value.float { value: *value });
+            return ok(Value::float { value: *value });
         },
         .boolean { value } => {
-            return ok(Value.boolean { value: *value });
+            return ok(Value::boolean { value: *value });
         },
         .offset_datetime { value } => {
-            return ok(Value.offset_datetime { value: *value });
+            return ok(Value::offset_datetime { value: *value });
         },
         .local_datetime { value } => {
-            return ok(Value.local_datetime { value: *value });
+            return ok(Value::local_datetime { value: *value });
         },
         .local_date { value } => {
-            return ok(Value.local_date { value: *value });
+            return ok(Value::local_date { value: *value });
         },
         .local_time { value } => {
-            return ok(Value.local_time { value: *value });
+            return ok(Value::local_time { value: *value });
         },
         .array { items } => {
-            var arr = ArrayList<Value>.new();
+            var arr = ArrayList<Value>::new();
             var i: usize = 0;
             while (i < items.len()) {
                 let c = try clone_value(&items[i]);
                 match arr.try_push(move c) {
                     ok() => {},
                     err(_) => {
-                        return err(Error.from_kind(.out_of_memory));
+                        return err(Error::from_kind(.out_of_memory));
                     },
                 }
                 i += 1;
             }
-            return ok(Value.array { items: move arr });
+            return ok(Value::array { items: move arr });
         },
         .table { entries } => {
-            return ok(Value.table { entries: try clone_table(entries) });
+            return ok(Value::table { entries: try clone_table(entries) });
         },
     }
 }
@@ -740,17 +740,17 @@ fn clone_value(val: &Value): Value fails Error {
 value::Value impl Decode, Encode;
 /// Decodes any TOML `Value` (deep copy).
 /// @fails Error `out_of_memory` if allocation fails.
-pub fn value::Value.decode_toml(val: &Value): Value fails Error {
+pub fn value::Value::decode_toml(val: &Value): Value fails Error {
     return clone_value(val);
 }
 /// Encodes `self` by deep-copying the `Value`.
 /// @fails Error `out_of_memory` if allocation fails.
-pub fn value::Value.encode_toml(self: &Self): Value fails Error {
+pub fn value::Value.encode_toml(): Value fails Error {
     return clone_value(self);
 }
 /// Writes `self` to `out` (table as TOML sections, non-table as inline literal).
 /// @fails Error `io_error` or `out_of_memory`.
-pub fn value::Value.write_toml(self: &Self, out: &mut WriteRef) fails Error {
+pub fn value::Value.write_toml(out: &mut WriteRef) fails Error {
     if let tbl = self.as_table() {
         return writer::write_table(tbl, out);
     }
@@ -760,73 +760,73 @@ pub fn value::Value.write_toml(self: &Self, out: &mut WriteRef) fails Error {
 value::Table impl Decode, Encode;
 /// Returns an empty `Table`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn value::Table.default_toml(): Table fails Error {
-    return ok(Table.new());
+pub fn value::Table::default_toml(): Table fails Error {
+    return ok(Table::new());
 }
 /// Decodes a TOML `Value.table` into `Table` (deep copy).
 /// @fails Error `type_mismatch` or `out_of_memory`.
-pub fn value::Table.decode_toml(val: &Value): Table fails Error {
+pub fn value::Table::decode_toml(val: &Value): Table fails Error {
     if let tbl = val.as_table() {
         return clone_table(tbl);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 /// Encodes `self` as `Value.table`.
 /// @fails Error `out_of_memory` if allocation fails.
-pub fn value::Table.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.table { entries: try clone_table(self) });
+pub fn value::Table.encode_toml(): Value fails Error {
+    return ok(Value::table { entries: try clone_table(self) });
 }
 /// Writes `self` directly to `out` with zero intermediate cloning.
 /// @fails Error `io_error` or `out_of_memory`.
-pub fn value::Table.write_toml(self: &Self, out: &mut WriteRef) fails Error {
+pub fn value::Table.write_toml(out: &mut WriteRef) fails Error {
     return writer::write_table(self, out);
 }
 
 document::Document impl Decode, Encode;
 /// Returns an empty `Document`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn document::Document.default_toml(): Document fails Error {
-    return ok(Document.new());
+pub fn document::Document::default_toml(): Document fails Error {
+    return ok(Document::new());
 }
 /// Decodes a TOML `Value.table` into `Document` (deep copy).
 /// @fails Error `type_mismatch` or `out_of_memory`.
-pub fn document::Document.decode_toml(val: &Value): Document fails Error {
+pub fn document::Document::decode_toml(val: &Value): Document fails Error {
     if let tbl = val.as_table() {
-        return ok(Document.from_root(try clone_table(tbl)));
+        return ok(Document::from_root(try clone_table(tbl)));
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 /// Encodes `self` as `Value.table`.
 /// @fails Error `out_of_memory` if allocation fails.
-pub fn document::Document.encode_toml(self: &Self): Value fails Error {
-    return ok(Value.table { entries: try clone_table(self.root()) });
+pub fn document::Document.encode_toml(): Value fails Error {
+    return ok(Value::table { entries: try clone_table(self.root()) });
 }
 /// Writes `self` directly to `out` with zero intermediate cloning.
 /// @fails Error `io_error` or `out_of_memory`.
-pub fn document::Document.write_toml(self: &Self, out: &mut WriteRef) fails Error {
+pub fn document::Document.write_toml(out: &mut WriteRef) fails Error {
     return writer::write_table(self.root(), out);
 }
 
 Option<T: Decode> impl Decode;
 /// Reports that absent TOML keys decode to `null`.
-pub fn Option<T: Decode>.is_optional_toml(): bool {
+pub fn Option<T: Decode>::is_optional_toml(): bool {
     return true;
 }
 /// Returns `null`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn Option<T: Decode>.default_toml(): Self fails Error {
+pub fn Option<T: Decode>::default_toml(): Self fails Error {
     return ok(null);
 }
 /// Decodes a present TOML `Value` via `T.decode_toml`.
 /// @fails Error `type_mismatch` or inner `T` decode failure.
-pub fn Option<T: Decode>.decode_toml(val: &Value): Self fails Error {
-    let inner = try T.decode_toml(val);
+pub fn Option<T: Decode>::decode_toml(val: &Value): Self fails Error {
+    let inner = try T::decode_toml(val);
     return ok(inner);
 }
 
 Option<T: Encode> impl Encode;
 /// Reports `true` when `self` is `null` so derived encoders omit the key.
-pub fn Option<T: Encode>.should_skip_toml(self: &Self): bool {
+pub fn Option<T: Encode>.should_skip_toml(): bool {
     if let _inner = self {
         return false;
     }
@@ -834,74 +834,74 @@ pub fn Option<T: Encode>.should_skip_toml(self: &Self): bool {
 }
 /// Encodes the inner `T` when present; fails `.type_mismatch` when `null`.
 /// @fails Error `type_mismatch` if `self` is `null`, or inner `T` encode failure.
-pub fn Option<T: Encode>.encode_toml(self: &Self): Value fails Error {
+pub fn Option<T: Encode>.encode_toml(): Value fails Error {
     if let inner = self {
         return inner.encode_toml();
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 
 array_list::ArrayList<T: Decode> impl Decode;
 /// Returns an empty `ArrayList<T>`.
 /// @fails This built-in default is constructed without reading input and always succeeds.
-pub fn array_list::ArrayList<T: Decode>.default_toml(): Self fails Error {
-    return ok(ArrayList<T>.new());
+pub fn array_list::ArrayList<T: Decode>::default_toml(): Self fails Error {
+    return ok(ArrayList<T>::new());
 }
 /// Decodes a TOML array (or array of tables) into `ArrayList<T>`.
 /// @fails Error `type_mismatch`, `out_of_memory`, or element decode failure.
-pub fn array_list::ArrayList<T: Decode>.decode_toml(val: &Value): Self fails Error {
+pub fn array_list::ArrayList<T: Decode>::decode_toml(val: &Value): Self fails Error {
     if let items = val.as_array() {
-        var out = ArrayList<T>.new();
+        var out = ArrayList<T>::new();
         var i: usize = 0;
         while (i < items.len()) {
-            let elem = try T.decode_toml(&items[i]);
+            let elem = try T::decode_toml(&items[i]);
             match out.try_push(move elem) {
                 ok() => {},
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
             i += 1;
         }
         return ok(out);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 
 array_list::ArrayList<T: Encode> impl Encode;
 /// Encodes `ArrayList<T>` as `Value.array`.
 /// @fails Error `out_of_memory` or element encode failure.
-pub fn array_list::ArrayList<T: Encode>.encode_toml(self: &Self): Value fails Error {
-    var items = ArrayList<Value>.new();
+pub fn array_list::ArrayList<T: Encode>.encode_toml(): Value fails Error {
+    var items = ArrayList<Value>::new();
     var i: usize = 0;
     while (i < self.len()) {
         let v = try self[i].encode_toml();
         match items.try_push(move v) {
             ok() => {},
             err(_) => {
-                return err(Error.from_kind(.out_of_memory));
+                return err(Error::from_kind(.out_of_memory));
             },
         }
         i += 1;
     }
-    return ok(Value.array { items: move items });
+    return ok(Value::array { items: move items });
 }
 
 /// Table-key conversion interface enabling `Map<K, V>` and `OrderedMap<K, V>` TOML `Decode` / `Encode`.
 pub interface TomlKey {
     /// Converts an owned `String` table key into `Self`.
-    fn from_toml_key(key: String): Self;
+    fn Self::from_toml_key(key: String): Self;
     /// Borrows `self` as a `StringView` table key.
-    fn as_toml_key(self: &Self): StringView from self;
+    fn as_toml_key(): StringView from self;
 }
 
 std::string::String impl TomlKey;
 /// Converts an owned `String` key without copying.
-pub fn std::string::String.from_toml_key(key: String): String {
+pub fn std::string::String::from_toml_key(key: String): String {
     return key;
 }
 /// Borrows `self` as a `StringView`.
-pub fn std::string::String.as_toml_key(self: &Self): StringView {
+pub fn std::string::String.as_toml_key(): StringView {
     return self.view();
 }
 
@@ -911,39 +911,39 @@ hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Decode> impl Decode;
 pub fn hash_map::Map<
     K: hash::Hash + ops::Eq + TomlKey,
     V: Decode
->.default_toml(): Self fails Error {
-    return ok(hash_map::Map<K, V>.new());
+>::default_toml(): Self fails Error {
+    return ok(hash_map::Map<K, V>::new());
 }
 /// Decodes a TOML table into `Map<K, V>`.
 /// @fails Error `type_mismatch`, `out_of_memory`, or value decode failure.
 pub fn hash_map::Map<
     K: hash::Hash + ops::Eq + TomlKey,
     V: Decode
->.decode_toml(val: &Value): Self fails Error {
+>::decode_toml(val: &Value): Self fails Error {
     if let tbl = val.as_table() {
-        var out = hash_map::Map<K, V>.new();
+        var out = hash_map::Map<K, V>::new();
         for (entry in tbl.iter()) {
-            var kstr = String.new();
-            match String.try_from(entry.key.view()) {
+            var kstr = String::new();
+            match String::try_from(entry.key.view()) {
                 ok(s) => {
                     kstr = move s;
                 },
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
-            let key = K.from_toml_key(move kstr);
-            let v = try V.decode_toml(&entry.value);
+            let key = K::from_toml_key(move kstr);
+            let v = try V::decode_toml(&entry.value);
             match out.try_insert(move key, move v) {
                 ok(_) => {},
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
         }
         return ok(out);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 
 hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Encode> impl Encode;
@@ -952,24 +952,24 @@ hash_map::Map<K: hash::Hash + ops::Eq + TomlKey, V: Encode> impl Encode;
 pub fn hash_map::Map<
     K: hash::Hash + ops::Eq + TomlKey,
     V: Encode
->.encode_toml(self: &Self): Value fails Error {
-    var tbl = Table.new();
+>.encode_toml(): Value fails Error {
+    var tbl = Table::new();
     for (kv in self.iter()) {
         if (!kv.value.should_skip_toml()) {
-            var k = String.new();
-            match String.try_from(kv.key.as_toml_key()) {
+            var k = String::new();
+            match String::try_from(kv.key.as_toml_key()) {
                 ok(s) => {
                     k = move s;
                 },
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
             let v = try kv.value.encode_toml();
             try tbl.try_insert(move k, move v);
         }
     }
-    return ok(Value.table { entries: move tbl });
+    return ok(Value::table { entries: move tbl });
 }
 
 ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Decode> impl Decode;
@@ -978,39 +978,39 @@ ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Decode> impl Decod
 pub fn ordered_map::OrderedMap<
     K: ops::Eq + ops::Order + TomlKey,
     V: Decode
->.default_toml(): Self fails Error {
-    return ok(ordered_map::OrderedMap<K, V>.new());
+>::default_toml(): Self fails Error {
+    return ok(ordered_map::OrderedMap<K, V>::new());
 }
 /// Decodes a TOML table into `OrderedMap<K, V>` in ascending key order.
 /// @fails Error `type_mismatch`, `out_of_memory`, or value decode failure.
 pub fn ordered_map::OrderedMap<
     K: ops::Eq + ops::Order + TomlKey,
     V: Decode
->.decode_toml(val: &Value): Self fails Error {
+>::decode_toml(val: &Value): Self fails Error {
     if let tbl = val.as_table() {
-        var out = ordered_map::OrderedMap<K, V>.new();
+        var out = ordered_map::OrderedMap<K, V>::new();
         for (entry in tbl.iter()) {
-            var kstr = String.new();
-            match String.try_from(entry.key.view()) {
+            var kstr = String::new();
+            match String::try_from(entry.key.view()) {
                 ok(s) => {
                     kstr = move s;
                 },
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
-            let key = K.from_toml_key(move kstr);
-            let v = try V.decode_toml(&entry.value);
+            let key = K::from_toml_key(move kstr);
+            let v = try V::decode_toml(&entry.value);
             match out.try_insert(move key, move v) {
                 ok(_) => {},
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
         }
         return ok(out);
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 
 ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Encode> impl Encode;
@@ -1019,24 +1019,24 @@ ordered_map::OrderedMap<K: ops::Eq + ops::Order + TomlKey, V: Encode> impl Encod
 pub fn ordered_map::OrderedMap<
     K: ops::Eq + ops::Order + TomlKey,
     V: Encode
->.encode_toml(self: &Self): Value fails Error {
-    var tbl = Table.new();
+>.encode_toml(): Value fails Error {
+    var tbl = Table::new();
     for (kv in self.iter()) {
         if (!(*kv.1).should_skip_toml()) {
-            var k = String.new();
-            match String.try_from((*kv.0).as_toml_key()) {
+            var k = String::new();
+            match String::try_from((*kv.0).as_toml_key()) {
                 ok(s) => {
                     k = move s;
                 },
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
             let v = try (*kv.1).encode_toml();
             try tbl.try_insert(move k, move v);
         }
     }
-    return ok(Value.table { entries: move tbl });
+    return ok(Value::table { entries: move tbl });
 }
 
 // ---- Top-Level Typed Entry Points ----
@@ -1065,18 +1065,18 @@ pub fn encode_enum<E: meta::Enum>(value: &E): Value fails Error {
                 }
             }
             if (!has_fields) {
-                var s = String.new();
-                match String.try_from(vname) {
+                var s = String::new();
+                match String::try_from(vname) {
                     ok(str_v) => {
                         s = move str_v;
                     },
                     err(_) => {
-                        return err(Error.from_kind(.out_of_memory));
+                        return err(Error::from_kind(.out_of_memory));
                     },
                 }
-                return ok(Value.string { value: move s });
+                return ok(Value::string { value: move s });
             }
-            var inner = Table.new();
+            var inner = Table::new();
             const for <F: Encode>(f in v.fields()) {
                 if (!f.has<serial::Skip>()) {
                     if let pf = f.get_in(value) {
@@ -1088,13 +1088,13 @@ pub fn encode_enum<E: meta::Enum>(value: &E): Value fails Error {
                             if let fm = f.annotation<Rename>() {
                                 fname = fm.name;
                             }
-                            var fk = String.new();
-                            match String.try_from(fname) {
+                            var fk = String::new();
+                            match String::try_from(fname) {
                                 ok(str_f) => {
                                     fk = move str_f;
                                 },
                                 err(_) => {
-                                    return err(Error.from_kind(.out_of_memory));
+                                    return err(Error::from_kind(.out_of_memory));
                                 },
                             }
                             let enc_f = try (*pf).encode_toml();
@@ -1103,35 +1103,35 @@ pub fn encode_enum<E: meta::Enum>(value: &E): Value fails Error {
                     }
                 }
             }
-            var vk = String.new();
-            match String.try_from(vname) {
+            var vk = String::new();
+            match String::try_from(vname) {
                 ok(str_v2) => {
                     vk = move str_v2;
                 },
                 err(_) => {
-                    return err(Error.from_kind(.out_of_memory));
+                    return err(Error::from_kind(.out_of_memory));
                 },
             }
-            var outer = Table.new();
-            try outer.try_insert(move vk, Value.table { entries: move inner });
-            return ok(Value.table { entries: move outer });
+            var outer = Table::new();
+            try outer.try_insert(move vk, Value::table { entries: move inner });
+            return ok(Value::table { entries: move outer });
         }
     }
-    return err(Error.from_kind(.type_mismatch));
+    return err(Error::from_kind(.type_mismatch));
 }
 
 /// Decodes `T` from an already-parsed TOML `Value`.
 /// @fails Error `type_mismatch`, `missing_field`, `unknown_field`, `number_out_of_range`, or `out_of_memory`.
 pub fn decode_value<T: Decode>(val: &Value): T fails Error {
-    return T.decode_toml(val);
+    return T::decode_toml(val);
 }
 
 /// Decodes `T` from an already-parsed TOML `Table`.
 /// @fails Error `type_mismatch`, `missing_field`, `unknown_field`, `number_out_of_range`, or `out_of_memory`.
 pub fn decode_table<T: Decode>(table: &Table): T fails Error {
     let copied = try clone_table(table);
-    let val = Value.table { entries: move copied };
-    return T.decode_toml(&val);
+    let val = Value::table { entries: move copied };
+    return T::decode_toml(&val);
 }
 
 /// Parses TOML v1.0.0 UTF-8 `bytes` with `options` and decodes the root table into `T`.
@@ -1139,8 +1139,8 @@ pub fn decode_table<T: Decode>(table: &Table): T fails Error {
 pub fn decode_bytes<T: Decode>(bytes: Slice<u8>, options: &Options): T fails Error {
     let doc = try parser::parse_bytes(bytes, options);
     let root = (move doc).into_root();
-    let val = Value.table { entries: move root };
-    return T.decode_toml(&val);
+    let val = Value::table { entries: move root };
+    return T::decode_toml(&val);
 }
 
 /// Parses TOML v1.0.0 text `src` with `options` and decodes the root table into `T`.
@@ -1152,28 +1152,28 @@ pub fn decode_with<T: Decode>(src: StringView, options: &Options): T fails Error
 /// Parses TOML v1.0.0 text `src` with default options and decodes the root table into `T`.
 /// @fails Error parse failure or typed decode failure.
 pub fn decode<T: Decode>(src: StringView): T fails Error {
-    let opts = Options.default();
+    let opts = Options::default();
     return decode_bytes<T>(src.bytes(), &opts);
 }
 
 /// Serializes `value` (`Document`, `Table`, `Value`, or any `Encode` struct) into `out`.
 /// @fails Error `io_error`, `number_out_of_range`, `type_mismatch`, or `out_of_memory`.
 pub fn encode_to<T: Encode, ref W: Write>(out: &mut W, value: &T) fails Error {
-    var wr = WriteRef.new(move out);
+    var wr = WriteRef::new(move out);
     return value.write_toml(&mut wr);
 }
 
 /// Serializes `value` (`Document`, `Table`, `Value`, or any `Encode` struct) into a TOML `String`.
 /// @fails Error `number_out_of_range`, `type_mismatch`, `out_of_memory`, or `invalid_utf8`.
 pub fn encode<T: Encode>(value: &T): String fails Error {
-    var sink = ByteWriter.new();
+    var sink = ByteWriter::new();
     try encode_to(&mut sink, value);
-    match String.from_utf8((move sink).into_bytes()) {
+    match String::from_utf8((move sink).into_bytes()) {
         ok(s) => {
             return ok(s);
         },
         err(_) => {
-            return err(Error.from_kind(.invalid_utf8));
+            return err(Error::from_kind(.invalid_utf8));
         },
     }
 }

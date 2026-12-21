@@ -61,7 +61,7 @@ pub enum SqlErrorKind: u8 impl Copy {
 }
 
 /// Returns a stable human-readable summary for `kind`.
-pub fn SqlErrorKind.summary(self: &Self): StringView {
+pub fn SqlErrorKind.summary(): StringView {
     return match *self {
         .missing_column => "missing result column",
         .extra_column => "unexpected extra column in row",
@@ -129,7 +129,7 @@ pub enum SqlCause: u8 impl Copy {
 }
 
 /// Rich SQL failure carrying portable `kind`, engine error `code`, and optional `detail`.
-pub struct SqlError impl Eq, fmt::Describe {
+pub struct SqlError: Eq, fmt::Describe {
     /// Portable error category.
     pub kind: SqlErrorKind;
     /// Native SQLite primary result code or ODBC native error number (`0` when diagnosed in Agni).
@@ -148,29 +148,29 @@ pub struct SqlError impl Eq, fmt::Describe {
 }
 
 /// Constructs a `SqlError` with no driver code and the default kind message.
-pub fn SqlError.of(kind: SqlErrorKind): Self {
-    return SqlError.with_detail(kind, 0, kind.summary());
+pub fn SqlError::of(kind: SqlErrorKind): Self {
+    return SqlError::with_detail(kind, 0, kind.summary());
 }
 
 /// Constructs a `SqlError` with a native engine code and diagnostic detail.
-pub fn SqlError.with_detail<ref T: Text>(kind: SqlErrorKind, code: i32, detail: T): Self {
+pub fn SqlError::with_detail<ref T: Text>(kind: SqlErrorKind, code: i32, detail: T): Self {
     return SqlError {
         kind: kind,
         code: code,
         extended_code: code,
         sqlstate: null,
         cause: .other,
-        column: String.new(),
-        detail: String.from(detail.view()),
+        column: String::new(),
+        detail: String::from(detail.view()),
     };
 }
 
 /// Constructs a column-scoped `SqlError` (`missing_column`, decode failures) naming `column`.
-pub fn SqlError.for_column<ref T: Text>(kind: SqlErrorKind, column: T): Self {
-    var e = SqlError.of(kind);
+pub fn SqlError::for_column<ref T: Text>(kind: SqlErrorKind, column: T): Self {
+    var e = SqlError::of(kind);
     e.detail.push_str(": ");
     e.detail.push_str(column.view());
-    e.column = String.from(column.view());
+    e.column = String::from(column.view());
     return e;
 }
 
@@ -382,13 +382,13 @@ pub fn odbc_cause(sqlstate: StringView, native: i32): SqlCause {
 /// A `server_error` a native driver read from the server: `sqlstate` (5 ASCII chars, or empty
 /// when the protocol has none, e.g. TDS) and the server's own number `code`. The cause comes from
 /// the SQLSTATE, else from `native_cause(dialect, code)`.
-pub fn SqlError.server(
+pub fn SqlError::server(
     dialect: Dialect,
     sqlstate: StringView,
     code: i32,
     detail: StringView
 ): SqlError {
-    var e = SqlError.with_detail(.server_error, code, detail);
+    var e = SqlError::with_detail(.server_error, code, detail);
     let b = sqlstate.bytes();
     if (b.len() == 5) {
         e.sqlstate = [b[0], b[1], b[2], b[3], b[4]];
@@ -401,7 +401,7 @@ pub fn SqlError.server(
 }
 
 /// Human-readable description for `$"{e}"` interpolation and `main fails SqlError`.
-pub fn SqlError.description(self: &Self): StringView {
+pub fn SqlError.description(): StringView {
     if (!self.detail.is_empty()) {
         return self.detail.view();
     }
@@ -409,7 +409,7 @@ pub fn SqlError.description(self: &Self): StringView {
 }
 
 /// True when the SQLSTATE equals `state` (always false when no SQLSTATE was reported).
-pub fn SqlError.sqlstate_is(self: &Self, state: StringView): bool {
+pub fn SqlError.sqlstate_is(state: StringView): bool {
     if let s = self.sqlstate {
         let b = state.bytes();
         if (b.len() != 5) {
@@ -426,12 +426,12 @@ pub fn SqlError.sqlstate_is(self: &Self, state: StringView): bool {
 }
 
 /// True for UNIQUE / PRIMARY KEY violations.
-pub fn SqlError.is_unique_violation(self: &Self): bool {
+pub fn SqlError.is_unique_violation(): bool {
     return self.cause == .unique_violation;
 }
 
 /// True for any integrity constraint violation (unique, foreign key, not null, check, other).
-pub fn SqlError.is_constraint_violation(self: &Self): bool {
+pub fn SqlError.is_constraint_violation(): bool {
     let c = self.cause;
     return c == .unique_violation || c == .foreign_key_violation || c == .not_null_violation ||
         c == .check_violation || c == .constraint_violation;
@@ -440,19 +440,19 @@ pub fn SqlError.is_constraint_violation(self: &Self): bool {
 /// True when the same work may succeed if retried from the start of the transaction: lock
 /// contention (`busy`, `locked`), deadlock victims, serialization failures and lock timeouts.
 /// Connection loss is not retryable on the same connection.
-pub fn SqlError.is_retryable(self: &Self): bool {
+pub fn SqlError.is_retryable(): bool {
     let c = self.cause;
     return c == .busy || c == .locked || c == .deadlock || c == .serialization_failure ||
         c == .timeout;
 }
 
 /// True when the connection that produced this error is no longer usable.
-pub fn SqlError.is_connection_lost(self: &Self): bool {
+pub fn SqlError.is_connection_lost(): bool {
     return self.cause == .connection_lost;
 }
 
 /// Structural equality on `SqlError`.
-pub fn SqlError.eq(self: &Self, other: &Self): bool {
+pub fn SqlError.eq(other: &Self): bool {
     if (
         self.kind != other.kind || self.code != other.code ||
             self.extended_code != other.extended_code || self.cause != other.cause

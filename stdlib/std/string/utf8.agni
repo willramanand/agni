@@ -8,7 +8,7 @@ module std::string::utf8;
 import std::string::StringView;
 
 /// Why a byte sequence is not well-formed UTF-8.
-pub enum Utf8ErrorKind impl Copy {
+pub enum Utf8ErrorKind: Copy {
     /// A continuation byte (0x80..=0xBF) where a sequence must start.
     stray_continuation,
     /// A byte that never starts a sequence (0xF5..=0xFF).
@@ -27,7 +27,7 @@ pub enum Utf8ErrorKind impl Copy {
 }
 
 /// The first invalid sequence: its byte offset and why it is invalid.
-pub struct Utf8Error impl Copy {
+pub struct Utf8Error: Copy {
     /// Byte offset where the invalid sequence starts.
     pub offset: usize;
     /// What is wrong with it.
@@ -35,7 +35,7 @@ pub struct Utf8Error impl Copy {
 }
 
 /// One decoded scalar and the number of bytes (1..=4) it occupied.
-pub struct Decoded impl Copy {
+pub struct Decoded: Copy {
     /// The Unicode scalar value.
     pub scalar: char;
     /// Encoded length in bytes.
@@ -184,7 +184,7 @@ pub fn decode_next(bytes: Slice<u8>, at: usize): Decoded? {
     if (!next.ok) {
         return null;
     }
-    if let scalar = char.from_u32(next.value) {
+    if let scalar = char::from_u32(next.value) {
         return Decoded { scalar: scalar, length: next.length };
     }
     return null;
@@ -305,6 +305,6 @@ pub fn view(bytes: Slice<u8>): StringView fails Utf8Error {
     }
     /// SAFETY(pun): `first_error` returned null, certifying `bytes` is well-formed UTF-8 sharing the caller loan.
     unsafe {
-        return ok(StringView.from_utf8_unchecked(bytes));
+        return ok(StringView::from_utf8_unchecked(bytes));
     }
 }

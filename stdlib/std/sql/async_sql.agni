@@ -80,7 +80,7 @@ fn flush_deferred_closes_locked(st: &mut AsyncConnState) {
     }
 }
 
-fn AsyncConnBox.new(wire: AsyncWireConn): AtomicShared<AsyncConnBox> {
+fn AsyncConnBox::new(wire: AsyncWireConn): AtomicShared<AsyncConnBox> {
     let st = AsyncConnState {
         wire: move wire,
         broken: false,
@@ -91,29 +91,29 @@ fn AsyncConnBox.new(wire: AsyncWireConn): AtomicShared<AsyncConnBox> {
         cursor_owns_stmt: false,
         cursor_gen: 0,
         row_gen: 0,
-        deferred_stmt_closes: ArrayList<u32>.new(),
+        deferred_stmt_closes: ArrayList<u32>::new(),
     };
-    return AtomicShared<AsyncConnBox>.new(
+    return AtomicShared<AsyncConnBox>::new(
         AsyncConnBox {
-            busy: Atomic<bool>.new(false),
-            inner: Mutex<AsyncConnState>.new(move st),
+            busy: Atomic<bool>::new(false),
+            inner: Mutex<AsyncConnState>::new(move st),
         }
     );
 }
 
-fn AsyncConnBox.try_acquire(self: &Self): bool {
+fn AsyncConnBox.try_acquire(): bool {
     return match self.busy.compare_exchange(false, true) {
         ok(_) => true,
         err(_) => false,
     };
 }
 
-fn AsyncConnBox.release(self: &Self) {
+fn AsyncConnBox.release() {
     self.busy.store(false);
 }
 
 fn conn_err_busy(): SqlError {
-    return SqlError.with_detail(
+    return SqlError::with_detail(
         .invalid_argument,
         0,
         "async SQL connection is already busy with an active operation or cursor"
@@ -121,20 +121,20 @@ fn conn_err_busy(): SqlError {
 }
 
 fn conn_err_broken(detail: StringView): SqlError {
-    var e = SqlError.with_detail(.io_error, 0, detail);
+    var e = SqlError::with_detail(.io_error, 0, detail);
     e.cause = .connection_lost;
     return e;
 }
 
 /// Concrete forwarding wrapper so generic `O: task::Operation + Transfer` can be `await`ed cleanly.
 /// SAFETY(carried): `op: O` is constrained by `O: Transfer`, so moving `ForwardOp<O>` across threads preserves `Transfer`.
-struct ForwardOp<O: task::Operation + Transfer> impl task::Operation, unsafe Transfer {
+struct ForwardOp<O: task::Operation + Transfer>: task::Operation, unsafe Transfer {
     op: O;
 }
 
-type ForwardOp.Output = O.Output;
+type ForwardOp::Output = O::Output;
 
-fn ForwardOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output> {
+mut fn ForwardOp.poll(cx: &mut task::Cx): task::Poll<O::Output> {
     return self.op.poll(cx);
 }
 
@@ -151,12 +151,12 @@ async fn unit_result_to_bool<O: task::Operation + Transfer>(op: O): bool {
 // Concrete non-ref task::Operation wrappers over AtomicShared<AsyncConnBox>
 // ---------------------------------------------------------------------------------------------
 
-struct ConnPrepareOp impl task::Operation {
+struct ConnPrepareOp: task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
 
-type ConnPrepareOp.Output = Result<u32, SqlError>;
+type ConnPrepareOp::Output = Result<u32, SqlError>;
 
 drop fn ConnPrepareOp(self: &mut ConnPrepareOp) {
     if (!self.done) {
@@ -174,8 +174,8 @@ drop fn ConnPrepareOp(self: &mut ConnPrepareOp) {
     }
 }
 
-fn ConnPrepareOp.poll(
-    self: &mut Self,
+mut fn ConnPrepareOp.poll(
+    
     cx: &mut task::Cx
 ): task::Poll<Result<u32, SqlError>> {
     let bx = self.conn.get();
@@ -183,7 +183,7 @@ fn ConnPrepareOp.poll(
     let st = g.get_mut();
     match st.wire.driver().poll_prepare(cx) {
         .pending => {
-            return task::Poll<Result<u32, SqlError>>.pending;
+            return task::Poll<Result<u32, SqlError>>::pending;
         },
         .ready { value } => {
             if (st.wire.driver_ref().is_broken()) {
@@ -191,17 +191,17 @@ fn ConnPrepareOp.poll(
             }
             self.done = true;
             bx.release();
-            return task::Poll<Result<u32, SqlError>>.ready { value: move value };
+            return task::Poll<Result<u32, SqlError>>::ready { value: move value };
         },
     }
 }
 
-struct ConnExecOp impl task::Operation {
+struct ConnExecOp: task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
 
-type ConnExecOp.Output = Result<u64, SqlError>;
+type ConnExecOp::Output = Result<u64, SqlError>;
 
 drop fn ConnExecOp(self: &mut ConnExecOp) {
     if (!self.done) {
@@ -219,13 +219,13 @@ drop fn ConnExecOp(self: &mut ConnExecOp) {
     }
 }
 
-fn ConnExecOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, SqlError>> {
+mut fn ConnExecOp.poll(cx: &mut task::Cx): task::Poll<Result<u64, SqlError>> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
     match st.wire.driver().poll_execute(cx) {
         .pending => {
-            return task::Poll<Result<u64, SqlError>>.pending;
+            return task::Poll<Result<u64, SqlError>>::pending;
         },
         .ready { value } => {
             if (st.wire.driver_ref().is_broken()) {
@@ -233,17 +233,17 @@ fn ConnExecOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<Result<u64, S
             }
             self.done = true;
             bx.release();
-            return task::Poll<Result<u64, SqlError>>.ready { value: move value };
+            return task::Poll<Result<u64, SqlError>>::ready { value: move value };
         },
     }
 }
 
-struct ConnOpenCursorOp impl task::Operation {
+struct ConnOpenCursorOp: task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
 
-type ConnOpenCursorOp.Output = SqlError?;
+type ConnOpenCursorOp::Output = SqlError?;
 
 drop fn ConnOpenCursorOp(self: &mut ConnOpenCursorOp) {
     if (!self.done) {
@@ -261,13 +261,13 @@ drop fn ConnOpenCursorOp(self: &mut ConnOpenCursorOp) {
     }
 }
 
-fn ConnOpenCursorOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
+mut fn ConnOpenCursorOp.poll(cx: &mut task::Cx): task::Poll<SqlError?> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
     match st.wire.driver().poll_open_cursor(cx) {
         .pending => {
-            return task::Poll<SqlError?>.pending;
+            return task::Poll<SqlError?>::pending;
         },
         .ready { value } => {
             if (st.wire.driver_ref().is_broken()) {
@@ -275,17 +275,17 @@ fn ConnOpenCursorOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlErro
             }
             self.done = true;
             bx.release();
-            return task::Poll<SqlError?>.ready { value: move value };
+            return task::Poll<SqlError?>::ready { value: move value };
         },
     }
 }
 
-struct ConnFetchOp impl task::Operation {
+struct ConnFetchOp: task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
 
-type ConnFetchOp.Output = Result<bool, SqlError>;
+type ConnFetchOp::Output = Result<bool, SqlError>;
 
 drop fn ConnFetchOp(self: &mut ConnFetchOp) {
     if (!self.done) {
@@ -303,8 +303,8 @@ drop fn ConnFetchOp(self: &mut ConnFetchOp) {
     }
 }
 
-fn ConnFetchOp.poll(
-    self: &mut Self,
+mut fn ConnFetchOp.poll(
+    
     cx: &mut task::Cx
 ): task::Poll<Result<bool, SqlError>> {
     let bx = self.conn.get();
@@ -312,7 +312,7 @@ fn ConnFetchOp.poll(
     let st = g.get_mut();
     match st.wire.driver().poll_fetch(cx) {
         .pending => {
-            return task::Poll<Result<bool, SqlError>>.pending;
+            return task::Poll<Result<bool, SqlError>>::pending;
         },
         .ready { value } => {
             if (st.wire.driver_ref().is_broken()) {
@@ -320,17 +320,17 @@ fn ConnFetchOp.poll(
             }
             self.done = true;
             bx.release();
-            return task::Poll<Result<bool, SqlError>>.ready { value: move value };
+            return task::Poll<Result<bool, SqlError>>::ready { value: move value };
         },
     }
 }
 
-struct ConnCloseCursorOp impl task::Operation {
+struct ConnCloseCursorOp: task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
 
-type ConnCloseCursorOp.Output = bool;
+type ConnCloseCursorOp::Output = bool;
 
 drop fn ConnCloseCursorOp(self: &mut ConnCloseCursorOp) {
     if (!self.done) {
@@ -365,29 +365,29 @@ fn finish_cursor_close_locked(st: &mut AsyncConnState, ok_flag: bool) {
     st.open_cursor_dropped = false;
 }
 
-fn ConnCloseCursorOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+mut fn ConnCloseCursorOp.poll(cx: &mut task::Cx): task::Poll<bool> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
     match st.wire.driver().poll_close_cursor(cx) {
         .pending => {
-            return task::Poll<bool>.pending;
+            return task::Poll<bool>::pending;
         },
         .ready { value: ok_flag } => {
             finish_cursor_close_locked(st, ok_flag);
             self.done = true;
             bx.release();
-            return task::Poll<bool>.ready { value: ok_flag };
+            return task::Poll<bool>::ready { value: ok_flag };
         },
     }
 }
 
-struct ConnUnitOp impl task::Operation {
+struct ConnUnitOp: task::Operation {
     conn: AtomicShared<AsyncConnBox>;
     done: bool;
 }
 
-type ConnUnitOp.Output = SqlError?;
+type ConnUnitOp::Output = SqlError?;
 
 drop fn ConnUnitOp(self: &mut ConnUnitOp) {
     if (!self.done) {
@@ -405,13 +405,13 @@ drop fn ConnUnitOp(self: &mut ConnUnitOp) {
     }
 }
 
-fn ConnUnitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
+mut fn ConnUnitOp.poll(cx: &mut task::Cx): task::Poll<SqlError?> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
     match st.wire.driver().poll_unit(cx) {
         .pending => {
-            return task::Poll<SqlError?>.pending;
+            return task::Poll<SqlError?>::pending;
         },
         .ready { value } => {
             if (st.wire.driver_ref().is_broken()) {
@@ -419,7 +419,7 @@ fn ConnUnitOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<SqlError?> {
             }
             self.done = true;
             bx.release();
-            return task::Poll<SqlError?>.ready { value: move value };
+            return task::Poll<SqlError?>::ready { value: move value };
         },
     }
 }
@@ -491,7 +491,7 @@ fn start_prepare_prefixed_sync(
     prefix: StringView,
     suffix: StringView
 ) fails SqlError {
-    var sql = String.from(prefix);
+    var sql = String::from(prefix);
     sql.push_str(suffix);
     return start_prepare_sync(bx, sql.view());
 }
@@ -531,13 +531,13 @@ fn start_exec_stmt_params(
     stmt_id: u32,
     params: Slice<SqlParam>
 ) fails SqlError {
-    let wa = WireArgs.params { p: params };
+    let wa = WireArgs::params { p: params };
     return start_exec_stmt_with(bx, stmt_id, &wa);
 }
 
 fn start_exec_stmt_sv(bx: &AsyncConnBox, stmt_id: u32) fails SqlError {
     let empty: SqlParam[0] = [];
-    let wa = WireArgs.params { p: empty[..] };
+    let wa = WireArgs::params { p: empty[..] };
     return start_exec_stmt_with(bx, stmt_id, &wa);
 }
 
@@ -586,7 +586,7 @@ fn start_open_cursor_params(
     owns_stmt: bool,
     params: Slice<SqlParam>
 ) fails SqlError {
-    let wa = WireArgs.params { p: params };
+    let wa = WireArgs::params { p: params };
     return start_open_cursor_with(bx, stmt_id, owns_stmt, &wa);
 }
 
@@ -608,7 +608,7 @@ async fn finish_open_cursor(
         return err(e);
     }
     var cgen: u64 = 0;
-    var names = ArrayList<String>.new();
+    var names = ArrayList<String>::new();
     {
         let bx = conn.get();
         var g = bx.inner.lock();
@@ -619,12 +619,12 @@ async fn finish_open_cursor(
         let h = st.wire.driver_ref().header();
         var i: usize = 0;
         while (i < h.len()) {
-            names.push(String.from(h.name(i)));
+            names.push(String::from(h.name(i)));
             i += 1;
         }
     }
-    let rs = AtomicShared<Mutex<AsyncRowsState>>.new(
-        Mutex<AsyncRowsState>.new(
+    let rs = AtomicShared<Mutex<AsyncRowsState>>::new(
+        Mutex<AsyncRowsState>::new(
             AsyncRowsState {
                 conn: move conn,
                 stmt_id: stmt_id,
@@ -637,7 +637,7 @@ async fn finish_open_cursor(
     return ok(
         AsyncRows {
             state: move rs,
-            header_cache: AtomicShared<RowHeader>.new(RowHeader.new(move names)),
+            header_cache: AtomicShared<RowHeader>::new(RowHeader::new(move names)),
         }
     );
 }
@@ -663,7 +663,7 @@ fn close_stmt_on_open_err(conn: &AtomicShared<AsyncConnBox>, stmt_id: u32) {
 
 async fn collect_rows_and_close(var rows: AsyncRows): ArrayList<Row> fails SqlError {
     let rs = rows.state.clone();
-    var out = ArrayList<Row>.new();
+    var out = ArrayList<Row>::new();
     var saved_err: SqlError? = null;
     while (true) {
         var has_row = false;
@@ -705,11 +705,11 @@ async fn collect_rows_and_close(var rows: AsyncRows): ArrayList<Row> fails SqlEr
 }
 
 fn materialize_reader_row(rd: &ColReader, header: &RowHeader): Row fails SqlError {
-    var row = Row.with_header(header);
+    var row = Row::with_header(header);
     let n = header.len();
     var i: usize = 0;
     while (i < n) {
-        let col = SqlCol.of_reader(rd, i);
+        let col = SqlCol::of_reader(rd, i);
         let val = try col.to_value();
         row.push_value(move val);
         i += 1;
@@ -727,7 +727,7 @@ async fn unit_begin_default_async(conn: AtomicShared<AsyncConnBox>) fails SqlErr
         var g = bx.inner.lock();
         let st = g.get_mut();
         flush_deferred_closes_locked(st);
-        let opts = TxOptions.default();
+        let opts = TxOptions::default();
         match st.wire.driver().start_begin(&opts) {
             ok() => {},
             err(e) => {
@@ -809,29 +809,29 @@ async fn unit_rollback_async(conn: AtomicShared<AsyncConnBox>) fails SqlError {
 /// `Transfer` and `!Share`: safely moved between tasks, never shared across threads.
 /// Single-flight guard (`busy`) + mutex ensure exclusive access to `AsyncWireConn`,
 /// and `impl not Share` forbids cross-thread `&AsyncConnection` sharing.
-pub struct AsyncConnection impl not Share {
+pub struct AsyncConnection: not Share {
     conn: AtomicShared<AsyncConnBox>;
 }
 
 /// Wraps an already connected type-erased `AsyncWireConn` in an `AsyncConnection`.
-pub fn AsyncConnection.from_wire(wire: AsyncWireConn): AsyncConnection {
-    return AsyncConnection { conn: AsyncConnBox.new(move wire), };
+pub fn AsyncConnection::from_wire(wire: AsyncWireConn): AsyncConnection {
+    return AsyncConnection { conn: AsyncConnBox::new(move wire), };
 }
 
 @task::no_share
 async fn connect_connector_async(connector: AsyncConnector): AsyncConnection fails SqlError {
     let op = connector.connect_wire();
     let wire = try await move op;
-    return ok(AsyncConnection.from_wire(move wire));
+    return ok(AsyncConnection::from_wire(move wire));
 }
 
 /// Connects asynchronously through a driver-agnostic `AsyncConnector` factory.
-pub fn AsyncConnection.connect_with(connector: AsyncConnector): AsyncResultOp<AsyncConnection> {
+pub fn AsyncConnection::connect_with(connector: AsyncConnector): AsyncResultOp<AsyncConnection> {
     return into_result_op(erase_op(connect_connector_async(move connector)));
 }
 
 /// Pool helper: boxes `AsyncConnection` into an erased `u8*` pointer for `PoolState.idle_async`.
-pub(pkg) fn AsyncConnection.into_boxed(self: Self): u8* {
+pub(pkg) move fn AsyncConnection.into_boxed(): u8* {
     let slot: AsyncConnection? = move self;
     return box_value<AsyncConnection?>(move slot);
 }
@@ -861,26 +861,26 @@ pub(pkg) fn async_conn_drop_boxed(raw: u8*) {
 }
 
 /// Returns the dialect of this connection.
-pub fn AsyncConnection.dialect(self: &Self): Dialect {
+pub fn AsyncConnection.dialect(): Dialect {
     let g = self.conn.get().inner.lock();
     return g.get().wire.driver_ref().dialect();
 }
 
 /// Returns the last auto-generated insert ID (MySQL), if available.
-pub fn AsyncConnection.last_insert_id(self: &Self): u64? {
+pub fn AsyncConnection.last_insert_id(): u64? {
     let g = self.conn.get().inner.lock();
     return g.get().wire.driver_ref().last_insert_id();
 }
 
 /// True when the connection has entered a broken/unusable state.
-pub fn AsyncConnection.is_broken(self: &Self): bool {
+pub fn AsyncConnection.is_broken(): bool {
     let g = self.conn.get().inner.lock();
     let st = g.get();
     return st.broken || st.uncommitted_tx_dropped || st.wire.driver_ref().is_broken();
 }
 
 /// Marks this connection as broken so it will not execute more queries or be pooled.
-pub fn AsyncConnection.mark_broken(self: &mut Self) {
+pub mut fn AsyncConnection.mark_broken() {
     var g = self.conn.get().inner.lock();
     let st = g.get_mut();
     st.broken = true;
@@ -888,14 +888,14 @@ pub fn AsyncConnection.mark_broken(self: &mut Self) {
 }
 
 /// True when the wire session currently has an open server transaction.
-pub fn AsyncConnection.in_transaction(self: &Self): bool {
+pub fn AsyncConnection.in_transaction(): bool {
     let g = self.conn.get().inner.lock();
     return g.get().wire.driver_ref().in_transaction();
 }
 
 /// Sets the per-operation / cursor fetch-step timeout (`null` disables timeout).
 /// @fails Reports invalid timeout settings or a driver that cannot apply them.
-pub fn AsyncConnection.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError {
+pub mut fn AsyncConnection.set_query_timeout(timeout: Duration?) fails SqlError {
     var g = self.conn.get().inner.lock();
     let st = g.get_mut();
     st.controls_dirty = true;
@@ -903,7 +903,7 @@ pub fn AsyncConnection.set_query_timeout(self: &mut Self, timeout: Duration?) fa
 }
 
 /// Binds `ctx` for cross-thread cancellation on active and subsequent operations on this connection.
-pub fn AsyncConnection.set_context(self: &mut Self, ctx: &Context) {
+pub mut fn AsyncConnection.set_context(ctx: &Context) {
     var g = self.conn.get().inner.lock();
     let st = g.get_mut();
     st.controls_dirty = true;
@@ -911,26 +911,26 @@ pub fn AsyncConnection.set_context(self: &mut Self, ctx: &Context) {
 }
 
 /// Detaches any previously bound cancellation `Context` from this connection.
-pub fn AsyncConnection.clear_context(self: &mut Self) {
+pub mut fn AsyncConnection.clear_context() {
     var g = self.conn.get().inner.lock();
     let st = g.get_mut();
     st.wire.driver().clear_context();
 }
 
 /// Returns true when the underlying transport uses TLS.
-pub fn AsyncConnection.is_tls(self: &Self): bool {
+pub fn AsyncConnection.is_tls(): bool {
     let g = self.conn.get().inner.lock();
     return g.get().wire.driver_ref().is_tls();
 }
 
 /// Returns the number of cached prepared statements currently retained by the driver's LRU cache.
-pub fn AsyncConnection.stmt_cache_len(self: &Self): usize {
+pub fn AsyncConnection.stmt_cache_len(): usize {
     let g = self.conn.get().inner.lock();
     return g.get().wire.driver_ref().stmt_cache_len();
 }
 
 /// Fast synchronous check whether this connection can return directly to an idle pool slot.
-pub fn AsyncConnection.is_clean_for_idle_sync(self: &Self): bool {
+pub fn AsyncConnection.is_clean_for_idle_sync(): bool {
     if (self.conn.get().busy.load()) {
         return false;
     }
@@ -950,7 +950,7 @@ pub fn AsyncConnection.is_clean_for_idle_sync(self: &Self): bool {
 }
 
 /// Synchronous idle check + control/deferred-statement reset for returning `self` to a pool.
-pub(pkg) fn AsyncConnection.clean_and_reset_for_pool_sync(self: &mut Self): bool {
+pub(pkg) mut fn AsyncConnection.clean_and_reset_for_pool_sync(): bool {
     if (self.conn.get().busy.load()) {
         return false;
     }
@@ -1026,7 +1026,7 @@ async fn reset_conn_box_async(conn: AtomicShared<AsyncConnBox>): bool {
 /// Asynchronously resets a checked-out connection for pool reuse (drains abandoned cursors,
 /// rolls back any open transaction, clears timeouts/cancel state). Returns `false` if broken
 /// or poisoned by an uncommitted dropped `AsyncTx`.
-pub async fn AsyncConnection.reset_for_reuse_async(self: &mut Self): bool {
+pub async mut fn AsyncConnection.reset_for_reuse_async(): bool {
     return await reset_conn_box_async(self.conn.clone());
 }
 
@@ -1049,11 +1049,11 @@ async fn prepare_owned(
 
 async fn begin_owned(conn: AtomicShared<AsyncConnBox>): AsyncTx fails SqlError {
     try await unit_begin_default_async(conn.clone());
-    return ok(AsyncTx.new_active(move conn));
+    return ok(AsyncTx::new_active(move conn));
 }
 
 fn encode_args_owned(args: Slice<&SqlEncode>): ArrayList<SqlParam> fails SqlError {
-    var out = ArrayList<SqlParam>.with_capacity(args.len());
+    var out = ArrayList<SqlParam>::with_capacity(args.len());
     var i: usize = 0;
     while (i < args.len()) {
         out.push(try args[i].to_sql_param());
@@ -1063,7 +1063,7 @@ fn encode_args_owned(args: Slice<&SqlEncode>): ArrayList<SqlParam> fails SqlErro
 }
 
 fn clone_params_owned(params: Slice<SqlParam>): ArrayList<SqlParam> {
-    var out = ArrayList<SqlParam>.with_capacity(params.len());
+    var out = ArrayList<SqlParam>::with_capacity(params.len());
     var i: usize = 0;
     while (i < params.len()) {
         out.push(params[i].clone_param());
@@ -1080,7 +1080,7 @@ async fn exec_stmt_owned_params(
 ): u64 fails SqlError {
     let plist = try move params_res;
     if (!is_open || stmt_id == 0) {
-        return err(SqlError.with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
+        return err(SqlError::with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
     }
     try await ensure_ready_async(conn.clone());
     try start_exec_stmt_params(conn.get(), stmt_id, plist.as_slice());
@@ -1100,7 +1100,7 @@ async fn open_cursor_stmt_owned_params(
 ): AsyncRows fails SqlError {
     let plist = try move params_res;
     if (!statement.is_open || stmt_id == 0) {
-        return err(SqlError.with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
+        return err(SqlError::with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
     }
     try await ensure_ready_async(conn.clone());
     try start_open_cursor_params(
@@ -1195,93 +1195,93 @@ async fn scalar_req_owned<T: SqlDecode + Transfer>(
     if let v = try await scalar_opt_owned<T>(move conn, move sql, move params_res) {
         return ok(v);
     }
-    return err(SqlError.of(.not_found));
+    return err(SqlError::of(.not_found));
 }
 
 /// Executes `sql` with `params` asynchronously, returning affected row count.
-pub fn AsyncConnection.exec(
-    self: &mut Self,
+pub mut fn AsyncConnection.exec(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<u64> {
     let op = exec_sql_owned_params(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         ok(clone_params_owned(params))
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Executes an inspectable `SqlStatement` asynchronously, returning affected row count.
-pub fn AsyncConnection.exec_stmt(self: &mut Self, stmt: &SqlStatement): AsyncResultOp<u64> {
+pub mut fn AsyncConnection.exec_stmt(stmt: &SqlStatement): AsyncResultOp<u64> {
     return self.exec(stmt.sql.view(), stmt.params.as_slice());
 }
 
 /// Executes `sql` with typed variadic `&SqlEncode` arguments asynchronously.
-pub fn AsyncConnection.exec_args(
-    self: &mut Self,
+pub mut fn AsyncConnection.exec_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<u64> {
     let op = exec_sql_owned_params(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         encode_args_owned(args)
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Executes `sql` with `params` and materializes all result rows asynchronously.
-pub fn AsyncConnection.query_rows(
-    self: &mut Self,
+pub mut fn AsyncConnection.query_rows(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<Row>> {
     let op = query_rows_owned_params(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         ok(clone_params_owned(params))
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Executes `sql` with typed variadic `&SqlEncode` arguments and materializes all result rows asynchronously.
-pub fn AsyncConnection.query_rows_args(
-    self: &mut Self,
+pub mut fn AsyncConnection.query_rows_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<Row>> {
     let op = query_rows_owned_params(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         encode_args_owned(args)
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Executes `sql` with `params` and decodes all rows as `T` asynchronously.
-pub fn AsyncConnection.query<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncConnection.query<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<T>> {
     let op = query_typed_owned<T>(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         ok(clone_params_owned(params))
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Executes `sql` with variadic `&SqlEncode` args and decodes all rows as `T` asynchronously.
-pub fn AsyncConnection.query_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncConnection.query_args<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<T>> {
     let op = query_typed_owned<T>(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         encode_args_owned(args)
     );
     return into_result_op(erase_op(move op));
@@ -1297,7 +1297,7 @@ enum QueryPhase: u8 impl Eq {
     closing,
 }
 
-fn QueryPhase.eq(self: &Self, other: &Self): bool {
+fn QueryPhase.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
@@ -1313,7 +1313,7 @@ enum QueryProgress: u8 {
 /// The constructors check field visibility before erasing the operation. The checker
 /// cannot follow the indirect call to `poll` to reach the row decoder.
 /// SAFETY(sync): holds `AtomicShared<AsyncConnBox>` (`Share + Transfer`) enforcing single-flight `busy` access, with `T: Transfer` and `QueryControl` atomic state.
-struct QueryOptOp<T: meta::Record + Transfer> impl task::Operation, unsafe Transfer {
+struct QueryOptOp<T: meta::Record + Transfer>: task::Operation, unsafe Transfer {
     conn: AtomicShared<AsyncConnBox>;
     sql: String?;
     params_res: Result<ArrayList<SqlParam>, SqlError>?;
@@ -1329,7 +1329,7 @@ struct QueryOptOp<T: meta::Record + Transfer> impl task::Operation, unsafe Trans
     pending_err: SqlError?;
 }
 
-type QueryOptOp.Output = Result<T?, SqlError>;
+type QueryOptOp::Output = Result<T?, SqlError>;
 
 drop fn QueryOptOp(self: &mut QueryOptOp<T>) {
     if (!self.done && self.acquired) {
@@ -1391,7 +1391,7 @@ fn QueryOptOp.finish_err(
     e: SqlError
 ): task::Poll<Result<T?, SqlError>> {
     self.release_query(bx, st);
-    return task::Poll<Result<T?, SqlError>>.ready { value: err(move e) };
+    return task::Poll<Result<T?, SqlError>>::ready { value: err(move e) };
 }
 
 fn QueryOptOp.finish_row(
@@ -1405,7 +1405,7 @@ fn QueryOptOp.finish_row(
     unsafe {
         value = memory::replace(&mut self.first_val, null);
     }
-    return task::Poll<Result<T?, SqlError>>.ready { value: ok(move value) };
+    return task::Poll<Result<T?, SqlError>>::ready { value: ok(move value) };
 }
 
 fn QueryOptOp.acquire_query(pin self: &mut Self, bx: &AsyncConnBox) fails SqlError {
@@ -1413,7 +1413,7 @@ fn QueryOptOp.acquire_query(pin self: &mut Self, bx: &AsyncConnBox) fails SqlErr
         self.params = try move params;
     }
     if (!self.owns_stmt && (!self.stmt_is_open || self.stmt_id == 0)) {
-        return err(SqlError.with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
+        return err(SqlError::with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
     }
     if (!bx.try_acquire()) {
         return err(conn_err_busy());
@@ -1426,7 +1426,7 @@ fn QueryOptOp.start_cursor(
     pin self: &mut Self,
     st: &mut AsyncConnState
 ): QueryProgress fails SqlError {
-    let args = WireArgs.params { p: self.params.as_slice() };
+    let args = WireArgs::params { p: self.params.as_slice() };
     try st.wire.driver().start_open_cursor(self.stmt_id, &args);
     st.cursor_stmt_id = self.stmt_id;
     st.cursor_owns_stmt = self.owns_stmt;
@@ -1573,7 +1573,7 @@ fn QueryOptOp.consume_row(
         return ok(.complete);
     }
     if (self.phase == .second_row) {
-        return self.begin_close(st, SqlError.of(.multiple_rows));
+        return self.begin_close(st, SqlError::of(.multiple_rows));
     }
     match value::decode_reader_row<T>(
         st.wire.driver_ref().row(),
@@ -1665,7 +1665,7 @@ fn QueryOptOp.poll(
     cx: &mut task::Cx
 ): task::Poll<Result<T?, SqlError>> {
     if (self.done) {
-        return task::Poll<Result<T?, SqlError>>.ready { value: err(conn_err_busy()) };
+        return task::Poll<Result<T?, SqlError>>::ready { value: err(conn_err_busy()) };
     }
     let conn_ref = self.conn.clone();
     let bx = conn_ref.get();
@@ -1674,7 +1674,7 @@ fn QueryOptOp.poll(
             ok() => {},
             err(e) => {
                 self.done = true;
-                return task::Poll<Result<T?, SqlError>>.ready { value: err(move e) };
+                return task::Poll<Result<T?, SqlError>>::ready { value: err(move e) };
             },
         }
     }
@@ -1688,7 +1688,7 @@ fn QueryOptOp.poll(
             ok(progress) => {
                 match progress {
                     .pending => {
-                        return task::Poll<Result<T?, SqlError>>.pending;
+                        return task::Poll<Result<T?, SqlError>>::pending;
                     },
                     .complete => {
                         return self.finish_row(bx, st);
@@ -1700,17 +1700,17 @@ fn QueryOptOp.poll(
     }
 }
 
-struct QueryOneOp<T: meta::Record + Transfer> impl task::Operation {
+struct QueryOneOp<T: meta::Record + Transfer>: task::Operation {
     inner: QueryOptOp<T>;
 }
 
-type QueryOneOp.Output = Result<T, SqlError>;
+type QueryOneOp::Output = Result<T, SqlError>;
 
 fn require_record<T: meta::Record>(result: Result<T?, SqlError>): T fails SqlError {
     if let row = try move result {
         return ok(row);
     }
-    return err(SqlError.of(.not_found));
+    return err(SqlError::of(.not_found));
 }
 
 fn QueryOneOp.poll(
@@ -1719,10 +1719,10 @@ fn QueryOneOp.poll(
 ): task::Poll<Result<T, SqlError>> {
     match self.inner.poll(cx) {
         .pending => {
-            return task::Poll<Result<T, SqlError>>.pending;
+            return task::Poll<Result<T, SqlError>>::pending;
         },
         .ready { value } => {
-            return task::Poll<Result<T, SqlError>>.ready {
+            return task::Poll<Result<T, SqlError>>::ready {
                 value: require_record<T>(move value)
             };
         },
@@ -1742,28 +1742,28 @@ fn query_record_op<T: meta::Record + Transfer>(
         conn: move conn,
         sql: move sql,
         params_res: move params_res,
-        params: ArrayList<SqlParam>.new(),
+        params: ArrayList<SqlParam>::new(),
         stmt_id: stmt_id,
         stmt_is_open: is_open,
         owns_stmt: owns,
         phase: .initial,
         acquired: false,
         done: false,
-        col_map: ArrayList<usize>.new(),
+        col_map: ArrayList<usize>::new(),
         first_val: null,
         pending_err: null,
     };
 }
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
-pub fn AsyncConnection.query_opt<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncConnection.query_opt<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
     let op = query_record_op<T>(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         ok(clone_params_owned(params)),
         0,
         true
@@ -1772,14 +1772,14 @@ pub fn AsyncConnection.query_opt<T: meta::Record + Transfer>(
 }
 
 /// Executes `sql` with `params` and decodes the single result row as `T` asynchronously.
-pub fn AsyncConnection.query_one<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncConnection.query_one<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
     let op = query_record_op<T>(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         ok(clone_params_owned(params)),
         0,
         true
@@ -1788,14 +1788,14 @@ pub fn AsyncConnection.query_one<T: meta::Record + Transfer>(
 }
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
-pub fn AsyncConnection.query_opt_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncConnection.query_opt_args<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
     let op = query_record_op<T>(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         encode_args_owned(args),
         0,
         true
@@ -1804,14 +1804,14 @@ pub fn AsyncConnection.query_opt_args<T: meta::Record + Transfer>(
 }
 
 /// Executes `sql` with variadic args and decodes the single result row as `T` asynchronously.
-pub fn AsyncConnection.query_one_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncConnection.query_one_args<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
     let op = query_record_op<T>(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         encode_args_owned(args),
         0,
         true
@@ -1820,101 +1820,101 @@ pub fn AsyncConnection.query_one_args<T: meta::Record + Transfer>(
 }
 
 /// Executes `sql` with `params` and decodes the single scalar cell of the single row.
-pub fn AsyncConnection.scalar<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncConnection.scalar<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
     let op = scalar_req_owned<T>(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         ok(clone_params_owned(params))
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Executes `sql` with variadic args and decodes the single scalar cell of the single row.
-pub fn AsyncConnection.scalar_args<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncConnection.scalar_args<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
     let op = scalar_req_owned<T>(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         encode_args_owned(args)
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Executes `sql` with `params`, returning `null` if zero rows or decoding the single scalar.
-pub fn AsyncConnection.scalar_opt<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncConnection.scalar_opt<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
     let op = scalar_opt_owned<T>(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         ok(clone_params_owned(params))
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Executes `sql` with variadic args, returning `null` if zero rows or decoding the single scalar.
-pub fn AsyncConnection.scalar_opt_args<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncConnection.scalar_opt_args<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
     let op = scalar_opt_owned<T>(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         encode_args_owned(args)
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Prepares `sql` asynchronously and returns a reusable `AsyncStatement`.
-pub fn AsyncConnection.prepare(
-    self: &mut Self,
+pub mut fn AsyncConnection.prepare(
+    
     sql: StringView
 ): AsyncResultOp<AsyncStatement> {
     return into_result_op(
-        erase_op(prepare_owned(self.conn.clone(), String.from(sql)))
+        erase_op(prepare_owned(self.conn.clone(), String::from(sql)))
     );
 }
 
 /// Opens a streaming cursor (`AsyncRows`) asynchronously for `sql` with `params`.
-pub fn AsyncConnection.cursor(
-    self: &mut Self,
+pub mut fn AsyncConnection.cursor(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<AsyncRows> {
     let op = open_cursor_sql_owned_params(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         ok(clone_params_owned(params))
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Opens a streaming cursor (`AsyncRows`) asynchronously for `sql` with variadic args.
-pub fn AsyncConnection.cursor_args(
-    self: &mut Self,
+pub mut fn AsyncConnection.cursor_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<AsyncRows> {
     let op = open_cursor_sql_owned_params(
         self.conn.clone(),
-        String.from(sql),
+        String::from(sql),
         encode_args_owned(args)
     );
     return into_result_op(erase_op(move op));
 }
 
 /// Begins an async transaction with default options.
-pub fn AsyncConnection.begin(self: &mut Self): AsyncResultOp<AsyncTx> {
+pub mut fn AsyncConnection.begin(): AsyncResultOp<AsyncTx> {
     return into_result_op(erase_op(begin_owned(self.conn.clone())));
 }
 
@@ -1923,11 +1923,11 @@ async fn begin_with_owned(
     opts: TxOptions
 ): AsyncTx fails SqlError {
     try await unit_begin_owned_async(conn.clone(), opts);
-    return ok(AsyncTx.new_active(move conn));
+    return ok(AsyncTx::new_active(move conn));
 }
 
 /// Begins an async transaction with `opts`.
-pub fn AsyncConnection.begin_with(self: &mut Self, opts: &TxOptions): AsyncResultOp<AsyncTx> {
+pub mut fn AsyncConnection.begin_with(opts: &TxOptions): AsyncResultOp<AsyncTx> {
     let owned = TxOptions { isolation: opts.isolation, read_only: opts.read_only };
     return into_result_op(erase_op(begin_with_owned(self.conn.clone(), owned)));
 }
@@ -1935,7 +1935,7 @@ pub fn AsyncConnection.begin_with(self: &mut Self, opts: &TxOptions): AsyncResul
 async fn finish_tx_run<
     O: task::Operation + Transfer,
     F: FnOnce(AsyncTx): O
->(tx_owner: AsyncTx, body: F): O.Output fails SqlError {
+>(tx_owner: AsyncTx, body: F): O::Output fails SqlError {
     let tx_scoped = tx_owner.clone_watch();
     let tx_state = tx_owner.tx.clone();
     let out = await (ForwardOp<O> { op: body(move tx_scoped) });
@@ -1959,22 +1959,22 @@ async fn finish_tx_run<
 /// Runs `body(tx)` inside a transaction, committing if no SQL error occurred and `mark_failed()`
 /// was not called, or rolling back otherwise.
 /// @fails Propagates transaction setup, callback or commit errors.
-pub async fn AsyncConnection.transaction<
+pub async mut fn AsyncConnection.transaction<
     O: task::Operation + Transfer,
     F: FnOnce(AsyncTx): O
->(self: &mut Self, body: F): O.Output fails SqlError {
+>(body: F): O::Output fails SqlError {
     try await unit_begin_default_async(self.conn.clone());
-    return await finish_tx_run<O, F>(AsyncTx.new_active(self.conn.clone()), move body);
+    return await finish_tx_run<O, F>(AsyncTx::new_active(self.conn.clone()), move body);
 }
 
 /// `transaction` with explicit `TxOptions`.
 /// @fails Propagates transaction setup, callback or commit errors.
-pub async fn AsyncConnection.transaction_with<
+pub async mut fn AsyncConnection.transaction_with<
     O: task::Operation + Transfer,
     F: FnOnce(AsyncTx): O
->(self: &mut Self, opts: &TxOptions, body: F): O.Output fails SqlError {
+>(opts: &TxOptions, body: F): O::Output fails SqlError {
     try await unit_begin_async(self.conn.clone(), opts);
-    return await finish_tx_run<O, F>(AsyncTx.new_active(self.conn.clone()), move body);
+    return await finish_tx_run<O, F>(AsyncTx::new_active(self.conn.clone()), move body);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1984,7 +1984,7 @@ pub async fn AsyncConnection.transaction_with<
 /// Reusable prepared asynchronous SQL statement.
 ///
 /// Releases its driver handle when closed or dropped.
-pub struct AsyncStatement impl not Share {
+pub struct AsyncStatement: not Share {
     conn: AtomicShared<AsyncConnBox>;
     stmt_id: u32;
     closed: bool;
@@ -2011,7 +2011,7 @@ drop fn AsyncStatement(self: &mut AsyncStatement) {
 }
 
 /// Explicitly closes this prepared statement handle.
-pub fn AsyncStatement.close(self: &mut Self) {
+pub mut fn AsyncStatement.close() {
     if (!self.closed && self.stmt_id != 0) {
         self.closed = true;
         stmt_close_locked_or_defer(&self.conn, self.stmt_id);
@@ -2081,11 +2081,11 @@ async fn stmt_scalar_req_owned<T: SqlDecode + Transfer>(
     ) {
         return ok(v);
     }
-    return err(SqlError.of(.not_found));
+    return err(SqlError::of(.not_found));
 }
 
 /// Executes this prepared statement with `params`.
-pub fn AsyncStatement.exec(self: &mut Self, params: Slice<SqlParam>): AsyncResultOp<u64> {
+pub mut fn AsyncStatement.exec(params: Slice<SqlParam>): AsyncResultOp<u64> {
     let op = exec_stmt_owned_params(
         self.conn.clone(),
         self.stmt_id,
@@ -2096,8 +2096,8 @@ pub fn AsyncStatement.exec(self: &mut Self, params: Slice<SqlParam>): AsyncResul
 }
 
 /// Executes this prepared statement with variadic `&SqlEncode` arguments.
-pub fn AsyncStatement.exec_args(
-    self: &mut Self,
+pub mut fn AsyncStatement.exec_args(
+    
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<u64> {
     let op = exec_stmt_owned_params(
@@ -2110,8 +2110,8 @@ pub fn AsyncStatement.exec_args(
 }
 
 /// Opens a streaming cursor (`AsyncRows`) for this prepared statement with `params`.
-pub fn AsyncStatement.cursor(
-    self: &mut Self,
+pub mut fn AsyncStatement.cursor(
+    
     params: Slice<SqlParam>
 ): AsyncResultOp<AsyncRows> {
     let op = open_cursor_stmt_owned_params(
@@ -2124,8 +2124,8 @@ pub fn AsyncStatement.cursor(
 }
 
 /// Opens a streaming cursor (`AsyncRows`) for this prepared statement with variadic args.
-pub fn AsyncStatement.cursor_args(
-    self: &mut Self,
+pub mut fn AsyncStatement.cursor_args(
+    
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<AsyncRows> {
     let op = open_cursor_stmt_owned_params(
@@ -2138,8 +2138,8 @@ pub fn AsyncStatement.cursor_args(
 }
 
 /// Materializes all rows produced by executing this prepared statement with `params`.
-pub fn AsyncStatement.query_rows(
-    self: &mut Self,
+pub mut fn AsyncStatement.query_rows(
+    
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<Row>> {
     let op = stmt_query_rows_owned(
@@ -2152,8 +2152,8 @@ pub fn AsyncStatement.query_rows(
 }
 
 /// Materializes all rows produced by executing this prepared statement with variadic `&SqlEncode` arguments.
-pub fn AsyncStatement.query_rows_args(
-    self: &mut Self,
+pub mut fn AsyncStatement.query_rows_args(
+    
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<Row>> {
     let op = stmt_query_rows_owned(
@@ -2166,8 +2166,8 @@ pub fn AsyncStatement.query_rows_args(
 }
 
 /// Decodes all rows produced by executing this prepared statement with `params` as `T`.
-pub fn AsyncStatement.query<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncStatement.query<T: meta::Record + Transfer>(
+    
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<T>> {
     let op = stmt_query_typed_owned<T>(
@@ -2180,8 +2180,8 @@ pub fn AsyncStatement.query<T: meta::Record + Transfer>(
 }
 
 /// Decodes all rows produced by executing this prepared statement with variadic args as `T`.
-pub fn AsyncStatement.query_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncStatement.query_args<T: meta::Record + Transfer>(
+    
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<T>> {
     let op = stmt_query_typed_owned<T>(
@@ -2194,8 +2194,8 @@ pub fn AsyncStatement.query_args<T: meta::Record + Transfer>(
 }
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
-pub fn AsyncStatement.query_opt<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncStatement.query_opt<T: meta::Record + Transfer>(
+    
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
     let op = query_record_op<T>(
@@ -2209,8 +2209,8 @@ pub fn AsyncStatement.query_opt<T: meta::Record + Transfer>(
 }
 
 /// Decodes the single row produced by this prepared statement with `params` as `T`.
-pub fn AsyncStatement.query_one<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncStatement.query_one<T: meta::Record + Transfer>(
+    
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
     let op = query_record_op<T>(
@@ -2224,8 +2224,8 @@ pub fn AsyncStatement.query_one<T: meta::Record + Transfer>(
 }
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
-pub fn AsyncStatement.query_opt_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncStatement.query_opt_args<T: meta::Record + Transfer>(
+    
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
     let op = query_record_op<T>(
@@ -2239,8 +2239,8 @@ pub fn AsyncStatement.query_opt_args<T: meta::Record + Transfer>(
 }
 
 /// Decodes the single row produced by this prepared statement with variadic args as `T`.
-pub fn AsyncStatement.query_one_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncStatement.query_one_args<T: meta::Record + Transfer>(
+    
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
     let op = query_record_op<T>(
@@ -2254,8 +2254,8 @@ pub fn AsyncStatement.query_one_args<T: meta::Record + Transfer>(
 }
 
 /// Decodes the single scalar produced by this prepared statement with `params`.
-pub fn AsyncStatement.scalar<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncStatement.scalar<T: SqlDecode + Transfer>(
+    
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
     let op = stmt_scalar_req_owned<T>(
@@ -2268,8 +2268,8 @@ pub fn AsyncStatement.scalar<T: SqlDecode + Transfer>(
 }
 
 /// Decodes the single scalar produced by this prepared statement with variadic args.
-pub fn AsyncStatement.scalar_args<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncStatement.scalar_args<T: SqlDecode + Transfer>(
+    
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
     let op = stmt_scalar_req_owned<T>(
@@ -2282,8 +2282,8 @@ pub fn AsyncStatement.scalar_args<T: SqlDecode + Transfer>(
 }
 
 /// Decodes an optional scalar produced by this prepared statement with `params`.
-pub fn AsyncStatement.scalar_opt<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncStatement.scalar_opt<T: SqlDecode + Transfer>(
+    
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
     let op = stmt_scalar_opt_owned<T>(
@@ -2296,8 +2296,8 @@ pub fn AsyncStatement.scalar_opt<T: SqlDecode + Transfer>(
 }
 
 /// Decodes an optional scalar produced by this prepared statement with variadic args.
-pub fn AsyncStatement.scalar_opt_args<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncStatement.scalar_opt_args<T: SqlDecode + Transfer>(
+    
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
     let op = stmt_scalar_opt_owned<T>(
@@ -2317,7 +2317,7 @@ async fn collect_typed_and_close<T: meta::Record + Transfer>(
     var rows: AsyncRows
 ): ArrayList<T> fails SqlError {
     let rs = rows.state.clone();
-    var col_map = ArrayList<usize>.new();
+    var col_map = ArrayList<usize>::new();
     var map_err: SqlError? = null;
     match value::build_col_map<T>(rows.header(), &mut col_map) {
         ok() => {},
@@ -2329,7 +2329,7 @@ async fn collect_typed_and_close<T: meta::Record + Transfer>(
         await rows_close_state(move rs);
         return err(me);
     }
-    var out = ArrayList<T>.new();
+    var out = ArrayList<T>::new();
     var row_err: SqlError? = null;
     while (true) {
         var has_row = false;
@@ -2374,7 +2374,7 @@ async fn optional_typed_and_close<T: meta::Record + Transfer>(
     var rows: AsyncRows
 ): T? fails SqlError {
     let rs = rows.state.clone();
-    var col_map = ArrayList<usize>.new();
+    var col_map = ArrayList<usize>::new();
     var map_err: SqlError? = null;
     match value::build_col_map<T>(rows.header(), &mut col_map) {
         ok() => {},
@@ -2446,12 +2446,12 @@ async fn optional_typed_and_close<T: meta::Record + Transfer>(
         return err(se);
     }
     if (has_extra) {
-        return err(SqlError.of(.multiple_rows));
+        return err(SqlError::of(.multiple_rows));
     }
     if let val = move first_val {
         return ok(val);
     }
-    return err(SqlError.of(.not_found));
+    return err(SqlError::of(.not_found));
 }
 
 async fn scalar_opt_and_close<T: SqlDecode + Transfer>(var rows: AsyncRows): T? fails SqlError {
@@ -2459,11 +2459,11 @@ async fn scalar_opt_and_close<T: SqlDecode + Transfer>(var rows: AsyncRows): T? 
     let hlen = rows.header().len();
     if (hlen == 0) {
         await rows_close_state(move rs);
-        return err(SqlError.of(.missing_column));
+        return err(SqlError::of(.missing_column));
     }
     if (hlen != 1) {
         await rows_close_state(move rs);
-        return err(SqlError.of(.multiple_rows));
+        return err(SqlError::of(.multiple_rows));
     }
     var first_val: T? = null;
     var found_row = false;
@@ -2525,7 +2525,7 @@ async fn scalar_opt_and_close<T: SqlDecode + Transfer>(var rows: AsyncRows): T? 
         return err(se);
     }
     if (has_extra) {
-        return err(SqlError.of(.multiple_rows));
+        return err(SqlError::of(.multiple_rows));
     }
     return ok(first_val);
 }
@@ -2544,7 +2544,7 @@ struct AsyncRowsState {
 /// remain on the socket, `open_cursor_dropped` is flagged on the connection so the very next
 /// async operation drains the remainder safely before issuing any new command (preventing
 /// wire framing corruption), and `AsyncPooledConn` discards or closes dirty connections cleanly.
-pub struct AsyncRows impl not Share {
+pub struct AsyncRows: not Share {
     state: AtomicShared<Mutex<AsyncRowsState>>;
     header_cache: AtomicShared<RowHeader>;
 }
@@ -2601,7 +2601,7 @@ drop fn AsyncRows(self: &mut AsyncRows) {
 }
 
 /// Column metadata header for this result set.
-pub fn AsyncRows.header(self: &Self): &RowHeader {
+pub fn AsyncRows.header(): &RowHeader {
     return self.header_cache.get();
 }
 
@@ -2656,7 +2656,7 @@ async fn rows_close_state(state: AtomicShared<Mutex<AsyncRowsState>>) {
 
 /// Explicitly closes and drains remaining unread rows asynchronously so the connection is
 /// immediately clean for follow-up commands or pool return.
-pub fn AsyncRows.close(self: &mut Self): AsyncOp<bool> {
+pub mut fn AsyncRows.close(): AsyncOp<bool> {
     return erase_op(unit_result_to_bool(rows_close_state(self.state.clone())));
 }
 
@@ -2676,7 +2676,7 @@ async fn rows_step_fetch_state(
         let rg = state.get().lock();
         let rs = rg.get();
         if (!rs.active) {
-            return ok(FetchStepResult.eof);
+            return ok(FetchStepResult::eof);
         }
         owns_stmt = rs.owns_stmt;
         stmt_id = rs.stmt_id;
@@ -2704,7 +2704,7 @@ async fn rows_step_fetch_state(
         if (st.cursor_gen != cgen) {
             bx.release();
             return err(
-                SqlError.with_detail(
+                SqlError::with_detail(
                     .invalid_argument,
                     0,
                     "AsyncRows cursor is closed or stale"
@@ -2762,7 +2762,7 @@ async fn rows_step_fetch_state(
                 rg.get_mut().active = false;
             }
             return err(
-                SqlError.with_detail(
+                SqlError::with_detail(
                     .invalid_argument,
                     0,
                     "AsyncRows cursor was invalidated during fetch"
@@ -2781,12 +2781,12 @@ async fn rows_step_fetch_state(
                 st.cursor_stmt_id = 0;
                 st.cursor_owns_stmt = false;
             }
-            return ok(FetchStepResult.eof);
+            return ok(FetchStepResult::eof);
         }
         st.row_gen += 1;
         rgen = st.row_gen;
     }
-    return ok(FetchStepResult.row { conn: move conn, cursor_gen: cgen, row_gen: rgen });
+    return ok(FetchStepResult::row { conn: move conn, cursor_gen: cgen, row_gen: rgen });
 }
 
 fn rows_materialize_current_row(
@@ -2815,8 +2815,8 @@ fn rows_decode_scalar0_state<T: SqlDecode + Transfer>(
     let rg = state.get().lock();
     let g = rg.get().conn.get().inner.lock();
     let rd = g.get().wire.driver_ref().row();
-    let col = SqlCol.of_reader(rd, 0);
-    return T.from_col(&col);
+    let col = SqlCol::of_reader(rd, 0);
+    return T::from_col(&col);
 }
 
 async fn rows_next_owned(
@@ -2865,7 +2865,7 @@ async fn rows_next_as_owned<T: meta::Record + Transfer>(
         },
         .row { conn, cursor_gen: _, row_gen: _ } => {
             discard move conn;
-            var col_map = ArrayList<usize>.new();
+            var col_map = ArrayList<usize>::new();
             try value::build_col_map<T>(header.get(), &mut col_map);
             return ok(try rows_decode_current_state<T>(&state, col_map.as_slice()));
         },
@@ -2873,7 +2873,7 @@ async fn rows_next_as_owned<T: meta::Record + Transfer>(
 }
 
 /// Fetches the next row as an owned `Row`, or `null` at end of results.
-pub fn AsyncRows.next(self: &mut Self): AsyncResultOp<Row?> {
+pub mut fn AsyncRows.next(): AsyncResultOp<Row?> {
     return into_result_op(
         erase_op(rows_next_owned(self.state.clone(), self.header_cache.clone()))
     );
@@ -2881,7 +2881,7 @@ pub fn AsyncRows.next(self: &mut Self): AsyncResultOp<Row?> {
 
 /// Fetches the next row as an `AsyncRowRef` reading cells zero-copy from the driver buffer
 /// (valid until the next `next*()` or `close()` call). Returns `null` at end of results.
-pub fn AsyncRows.next_ref(self: &mut Self): AsyncResultOp<AsyncRowRef?> {
+pub mut fn AsyncRows.next_ref(): AsyncResultOp<AsyncRowRef?> {
     return into_result_op(
         erase_op(
             rows_next_ref_owned(self.state.clone(), self.header_cache.get().len())
@@ -2890,7 +2890,7 @@ pub fn AsyncRows.next_ref(self: &mut Self): AsyncResultOp<AsyncRowRef?> {
 }
 
 /// Fetches and decodes the next row directly into `T` without intermediate `Row` allocation.
-pub fn AsyncRows.next_as<T: meta::Record + Transfer>(self: &mut Self): AsyncResultOp<T?> {
+pub mut fn AsyncRows.next_as<T: meta::Record + Transfer>(): AsyncResultOp<T?> {
     return into_result_op(
         erase_op(
             rows_next_as_owned<T>(self.state.clone(), self.header_cache.clone())
@@ -2902,7 +2902,7 @@ pub fn AsyncRows.next_as<T: meta::Record + Transfer>(self: &mut Self): AsyncResu
 ///
 /// Validates `cursor_gen` and `row_gen` before every read so stale access after advancing
 /// or closing `AsyncRows` fails cleanly instead of reading stale/wrong-row memory.
-pub struct AsyncRowRef impl not Share {
+pub struct AsyncRowRef: not Share {
     conn: AtomicShared<AsyncConnBox>;
     cursor_gen: u64;
     row_gen: u64;
@@ -2910,12 +2910,12 @@ pub struct AsyncRowRef impl not Share {
 }
 
 /// Number of columns in the row.
-pub fn AsyncRowRef.len(self: &Self): usize {
+pub fn AsyncRowRef.len(): usize {
     return self.col_count;
 }
 
 /// True when the cursor has not yet advanced, broken, or closed since this `AsyncRowRef` was yielded.
-pub fn AsyncRowRef.is_valid(self: &Self): bool {
+pub fn AsyncRowRef.is_valid(): bool {
     let g = self.conn.get().inner.lock();
     let st = g.get();
     return !st.broken && !st.wire.driver_ref().is_broken() && st.cursor_gen == self.cursor_gen &&
@@ -2928,7 +2928,7 @@ fn check_row_ref_gen(st: &AsyncConnState, cursor_gen: u64, row_gen: u64) fails S
             st.row_gen != row_gen
     ) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "AsyncRowRef is no longer current")
+            SqlError::with_detail(.invalid_argument, 0, "AsyncRowRef is no longer current")
         );
     }
     return ok();
@@ -2936,48 +2936,48 @@ fn check_row_ref_gen(st: &AsyncConnState, cursor_gen: u64, row_gen: u64) fails S
 
 /// Returns the column name at 0-based `index`.
 /// @fails Reports a cursor, row-access or driver error while handling the result.
-pub fn AsyncRowRef.col_name(self: &Self, index: usize): String fails SqlError {
+pub fn AsyncRowRef.col_name(index: usize): String fails SqlError {
     let g = self.conn.get().inner.lock();
     let st = g.get();
     try check_row_ref_gen(st, self.cursor_gen, self.row_gen);
     if (index >= self.col_count) {
-        return err(SqlError.of(.missing_column));
+        return err(SqlError::of(.missing_column));
     }
     let h = st.wire.driver_ref().header();
-    return ok(String.from(h.name(index)));
+    return ok(String::from(h.name(index)));
 }
 
 /// True when column `index` is SQL `NULL`.
 /// @fails Reports a cursor, row-access or driver error while handling the result.
-pub fn AsyncRowRef.is_null(self: &Self, index: usize): bool fails SqlError {
+pub fn AsyncRowRef.is_null(index: usize): bool fails SqlError {
     let g = self.conn.get().inner.lock();
     let st = g.get();
     try check_row_ref_gen(st, self.cursor_gen, self.row_gen);
     if (index >= self.col_count) {
-        return err(SqlError.of(.missing_column));
+        return err(SqlError::of(.missing_column));
     }
     let rd = st.wire.driver_ref().row();
-    let col = SqlCol.of_reader(rd, index);
+    let col = SqlCol::of_reader(rd, index);
     return ok(col.is_null());
 }
 
 /// Decodes column `index` directly into `T` without intermediate `Row` allocation.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn AsyncRowRef.get<T: SqlDecode + Transfer>(self: &Self, index: usize): T fails SqlError {
+pub fn AsyncRowRef.get<T: SqlDecode + Transfer>(index: usize): T fails SqlError {
     let g = self.conn.get().inner.lock();
     let st = g.get();
     try check_row_ref_gen(st, self.cursor_gen, self.row_gen);
     if (index >= self.col_count) {
-        return err(SqlError.of(.missing_column));
+        return err(SqlError::of(.missing_column));
     }
     let rd = st.wire.driver_ref().row();
-    let col = SqlCol.of_reader(rd, index);
-    return T.from_col(&col);
+    let col = SqlCol::of_reader(rd, index);
+    return T::from_col(&col);
 }
 
 /// Materializes all columns into an owned `Row`.
 /// @fails Reports a cursor, row-access or driver error while handling the result.
-pub fn AsyncRowRef.to_row(self: &Self): Row fails SqlError {
+pub fn AsyncRowRef.to_row(): Row fails SqlError {
     let g = self.conn.get().inner.lock();
     let st = g.get();
     try check_row_ref_gen(st, self.cursor_gen, self.row_gen);
@@ -2987,12 +2987,12 @@ pub fn AsyncRowRef.to_row(self: &Self): Row fails SqlError {
 
 /// Decodes the full row directly into `T`.
 /// @fails Reports a SQL type mismatch or a value outside the target representation.
-pub fn AsyncRowRef.decode<T: meta::Record + Transfer>(self: &Self): T fails SqlError {
+pub fn AsyncRowRef.decode<T: meta::Record + Transfer>(): T fails SqlError {
     let g = self.conn.get().inner.lock();
     let st = g.get();
     try check_row_ref_gen(st, self.cursor_gen, self.row_gen);
     let dr = st.wire.driver_ref();
-    var col_map = ArrayList<usize>.new();
+    var col_map = ArrayList<usize>::new();
     try value::build_col_map<T>(dr.header(), &mut col_map);
     return value::decode_reader_row<T>(dr.row(), col_map.as_slice());
 }
@@ -3016,22 +3016,22 @@ struct AsyncTxState {
 /// rollback) and guarantees a `Pool` NEVER returns an open uncommitted transaction to another
 /// caller. Call `await tx.commit()`, `await tx.rollback()`, `await tx.close()`, or
 /// `conn.transaction(...)` for clean connection reuse.
-pub struct AsyncTx impl not Share {
+pub struct AsyncTx: not Share {
     tx: AtomicShared<Mutex<AsyncTxState>>;
     is_owner: bool;
 }
 
-fn AsyncTx.new_active(conn: AtomicShared<AsyncConnBox>): AsyncTx {
-    let inner = Mutex<AsyncTxState>.new(
+fn AsyncTx::new_active(conn: AtomicShared<AsyncConnBox>): AsyncTx {
+    let inner = Mutex<AsyncTxState>::new(
         AsyncTxState { conn: move conn, active: true, had_error: false, }
     );
     return AsyncTx {
-        tx: AtomicShared<Mutex<AsyncTxState>>.new(move inner),
+        tx: AtomicShared<Mutex<AsyncTxState>>::new(move inner),
         is_owner: true,
     };
 }
 
-fn AsyncTx.clone_watch(self: &Self): AsyncTx {
+fn AsyncTx.clone_watch(): AsyncTx {
     return AsyncTx { tx: self.tx.clone(), is_owner: false, };
 }
 
@@ -3052,19 +3052,19 @@ drop fn AsyncTx(self: &mut AsyncTx) {
 }
 
 /// True when this transaction has not yet committed or rolled back.
-pub fn AsyncTx.is_active(self: &Self): bool {
+pub fn AsyncTx.is_active(): bool {
     let tg = self.tx.get().lock();
     return tg.get().active;
 }
 
 /// True when any operation in this transaction failed or `mark_failed()` was called.
-pub fn AsyncTx.had_error(self: &Self): bool {
+pub fn AsyncTx.had_error(): bool {
     let tg = self.tx.get().lock();
     return tg.get().had_error;
 }
 
 /// Marks this transaction as failed so `conn.transaction(...)` rolls it back on exit.
-pub fn AsyncTx.mark_failed(self: &mut Self) {
+pub mut fn AsyncTx.mark_failed() {
     var tg = self.tx.get().lock();
     tg.get_mut().had_error = true;
 }
@@ -3076,7 +3076,7 @@ fn tx_state_peek_conn(
     let st = tg.get();
     if (!st.active) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "AsyncTx is no longer active")
+            SqlError::with_detail(.invalid_argument, 0, "AsyncTx is no longer active")
         );
     }
     return ok(st.conn.clone());
@@ -3167,24 +3167,24 @@ async fn tx_state_rollback_bool(
 }
 
 /// Commits the transaction asynchronously.
-pub fn AsyncTx.commit(self: &mut Self): AsyncResultOp<bool> {
+pub mut fn AsyncTx.commit(): AsyncResultOp<bool> {
     return into_result_op(erase_op(tx_state_commit_bool(self.tx.clone())));
 }
 
 /// Rolls back the transaction asynchronously.
-pub fn AsyncTx.rollback(self: &mut Self): AsyncResultOp<bool> {
+pub mut fn AsyncTx.rollback(): AsyncResultOp<bool> {
     return into_result_op(erase_op(tx_state_rollback_bool(self.tx.clone())));
 }
 
 /// Async close: rolls back cleanly if still active.
-pub fn AsyncTx.close(self: &mut Self): AsyncOp<bool> {
+pub mut fn AsyncTx.close(): AsyncOp<bool> {
     return erase_op(unit_result_to_bool(tx_state_close_quiet(self.tx.clone())));
 }
 
 /// Finalizes a transaction from `res`: commits on `ok`, rolls back on `err`.
 /// @fails Reports the original transaction failure or a failure finalizing the transaction.
-pub async fn AsyncTx.finish<R>(
-    self: &mut Self,
+pub async mut fn AsyncTx.finish<R>(
+    
     res: Result<R, SqlError>
 ): R fails SqlError {
     var ok_val: R? = null;
@@ -3306,7 +3306,7 @@ async fn tx_scalar_req_owned<T: SqlDecode + Transfer>(
     if let v = move opt {
         return ok(v);
     }
-    return err(SqlError.of(.not_found));
+    return err(SqlError::of(.not_found));
 }
 
 async fn tx_cursor_owned(
@@ -3335,8 +3335,8 @@ async fn tx_prepare_owned(
 }
 
 /// Executes SQL with bound parameters and yields the affected row count.
-pub fn AsyncTx.exec(
-    self: &mut Self,
+pub mut fn AsyncTx.exec(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<u64> {
@@ -3344,7 +3344,7 @@ pub fn AsyncTx.exec(
         erase_op(
             tx_exec_owned(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 ok(clone_params_owned(params))
             )
         )
@@ -3352,7 +3352,7 @@ pub fn AsyncTx.exec(
 }
 
 /// Executes an inspectable `SqlStatement` inside this transaction and yields the affected row count.
-pub fn AsyncTx.exec_stmt(self: &mut Self, stmt: &SqlStatement): AsyncResultOp<u64> {
+pub mut fn AsyncTx.exec_stmt(stmt: &SqlStatement): AsyncResultOp<u64> {
     return self.exec(stmt.sql.view(), stmt.params.as_slice());
 }
 
@@ -3363,15 +3363,15 @@ fn tx_active_conn(
     let st = tg.get();
     if (!st.active) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "AsyncTx is no longer active")
+            SqlError::with_detail(.invalid_argument, 0, "AsyncTx is no longer active")
         );
     }
     return ok(st.conn.clone());
 }
 
 /// Executes SQL with variadic `SqlEncode` arguments and yields the affected row count.
-pub fn AsyncTx.exec_args(
-    self: &mut Self,
+pub mut fn AsyncTx.exec_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<u64> {
@@ -3379,7 +3379,7 @@ pub fn AsyncTx.exec_args(
         erase_op(
             tx_exec_owned(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 encode_args_owned(args)
             )
         )
@@ -3387,8 +3387,8 @@ pub fn AsyncTx.exec_args(
 }
 
 /// Collects owned rows from a parameterized query.
-pub fn AsyncTx.query_rows(
-    self: &mut Self,
+pub mut fn AsyncTx.query_rows(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<Row>> {
@@ -3396,7 +3396,7 @@ pub fn AsyncTx.query_rows(
         erase_op(
             tx_query_rows_owned(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 ok(clone_params_owned(params))
             )
         )
@@ -3404,8 +3404,8 @@ pub fn AsyncTx.query_rows(
 }
 
 /// Collects owned rows from a query with variadic `SqlEncode` arguments.
-pub fn AsyncTx.query_rows_args(
-    self: &mut Self,
+pub mut fn AsyncTx.query_rows_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<Row>> {
@@ -3413,7 +3413,7 @@ pub fn AsyncTx.query_rows_args(
         erase_op(
             tx_query_rows_owned(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 encode_args_owned(args)
             )
         )
@@ -3421,8 +3421,8 @@ pub fn AsyncTx.query_rows_args(
 }
 
 /// Decodes each result row of a parameterized query as a record of type `T`.
-pub fn AsyncTx.query<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncTx.query<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<T>> {
@@ -3430,7 +3430,7 @@ pub fn AsyncTx.query<T: meta::Record + Transfer>(
         erase_op(
             tx_query_typed_owned<T>(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 ok(clone_params_owned(params))
             )
         )
@@ -3438,8 +3438,8 @@ pub fn AsyncTx.query<T: meta::Record + Transfer>(
 }
 
 /// Binds variadic arguments and decodes each result row as a record of type `T`.
-pub fn AsyncTx.query_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncTx.query_args<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<T>> {
@@ -3447,7 +3447,7 @@ pub fn AsyncTx.query_args<T: meta::Record + Transfer>(
         erase_op(
             tx_query_typed_owned<T>(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 encode_args_owned(args)
             )
         )
@@ -3455,8 +3455,8 @@ pub fn AsyncTx.query_args<T: meta::Record + Transfer>(
 }
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
-pub fn AsyncTx.query_opt<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncTx.query_opt<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
@@ -3464,7 +3464,7 @@ pub fn AsyncTx.query_opt<T: meta::Record + Transfer>(
         erase_op(
             tx_query_opt_typed_owned<T>(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 ok(clone_params_owned(params))
             )
         )
@@ -3472,8 +3472,8 @@ pub fn AsyncTx.query_opt<T: meta::Record + Transfer>(
 }
 
 /// Runs a parameterized query that must return exactly one record of type `T`.
-pub fn AsyncTx.query_one<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncTx.query_one<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
@@ -3481,7 +3481,7 @@ pub fn AsyncTx.query_one<T: meta::Record + Transfer>(
         erase_op(
             tx_query_one_typed_owned<T>(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 ok(clone_params_owned(params))
             )
         )
@@ -3489,8 +3489,8 @@ pub fn AsyncTx.query_one<T: meta::Record + Transfer>(
 }
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
-pub fn AsyncTx.query_opt_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncTx.query_opt_args<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
@@ -3498,7 +3498,7 @@ pub fn AsyncTx.query_opt_args<T: meta::Record + Transfer>(
         erase_op(
             tx_query_opt_typed_owned<T>(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 encode_args_owned(args)
             )
         )
@@ -3506,8 +3506,8 @@ pub fn AsyncTx.query_opt_args<T: meta::Record + Transfer>(
 }
 
 /// Binds variadic arguments and requires exactly one result record of type `T`.
-pub fn AsyncTx.query_one_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncTx.query_one_args<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
@@ -3515,7 +3515,7 @@ pub fn AsyncTx.query_one_args<T: meta::Record + Transfer>(
         erase_op(
             tx_query_one_typed_owned<T>(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 encode_args_owned(args)
             )
         )
@@ -3523,8 +3523,8 @@ pub fn AsyncTx.query_one_args<T: meta::Record + Transfer>(
 }
 
 /// Decodes a single scalar result from a parameterized query.
-pub fn AsyncTx.scalar<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncTx.scalar<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
@@ -3532,7 +3532,7 @@ pub fn AsyncTx.scalar<T: SqlDecode + Transfer>(
         erase_op(
             tx_scalar_req_owned<T>(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 ok(clone_params_owned(params))
             )
         )
@@ -3540,8 +3540,8 @@ pub fn AsyncTx.scalar<T: SqlDecode + Transfer>(
 }
 
 /// Decodes a single scalar result after binding variadic arguments.
-pub fn AsyncTx.scalar_args<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncTx.scalar_args<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
@@ -3549,7 +3549,7 @@ pub fn AsyncTx.scalar_args<T: SqlDecode + Transfer>(
         erase_op(
             tx_scalar_req_owned<T>(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 encode_args_owned(args)
             )
         )
@@ -3557,8 +3557,8 @@ pub fn AsyncTx.scalar_args<T: SqlDecode + Transfer>(
 }
 
 /// Decodes one scalar with bound parameters, yielding `null` for no rows.
-pub fn AsyncTx.scalar_opt<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncTx.scalar_opt<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
@@ -3566,7 +3566,7 @@ pub fn AsyncTx.scalar_opt<T: SqlDecode + Transfer>(
         erase_op(
             tx_scalar_opt_owned<T>(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 ok(clone_params_owned(params))
             )
         )
@@ -3574,8 +3574,8 @@ pub fn AsyncTx.scalar_opt<T: SqlDecode + Transfer>(
 }
 
 /// Decodes one scalar with variadic arguments, yielding `null` for no rows.
-pub fn AsyncTx.scalar_opt_args<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncTx.scalar_opt_args<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
@@ -3583,7 +3583,7 @@ pub fn AsyncTx.scalar_opt_args<T: SqlDecode + Transfer>(
         erase_op(
             tx_scalar_opt_owned<T>(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 encode_args_owned(args)
             )
         )
@@ -3591,8 +3591,8 @@ pub fn AsyncTx.scalar_opt_args<T: SqlDecode + Transfer>(
 }
 
 /// Opens a streaming result cursor with the supplied parameters.
-pub fn AsyncTx.cursor(
-    self: &mut Self,
+pub mut fn AsyncTx.cursor(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<AsyncRows> {
@@ -3600,7 +3600,7 @@ pub fn AsyncTx.cursor(
         erase_op(
             tx_cursor_owned(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 ok(clone_params_owned(params))
             )
         )
@@ -3608,8 +3608,8 @@ pub fn AsyncTx.cursor(
 }
 
 /// Opens a streaming result cursor with variadic arguments.
-pub fn AsyncTx.cursor_args(
-    self: &mut Self,
+pub mut fn AsyncTx.cursor_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<AsyncRows> {
@@ -3617,7 +3617,7 @@ pub fn AsyncTx.cursor_args(
         erase_op(
             tx_cursor_owned(
                 self.tx.clone(),
-                String.from(sql),
+                String::from(sql),
                 encode_args_owned(args)
             )
         )
@@ -3625,9 +3625,9 @@ pub fn AsyncTx.cursor_args(
 }
 
 /// Prepares SQL for repeated asynchronous execution.
-pub fn AsyncTx.prepare(self: &mut Self, sql: StringView): AsyncResultOp<AsyncStatement> {
+pub mut fn AsyncTx.prepare(sql: StringView): AsyncResultOp<AsyncStatement> {
     return into_result_op(
-        erase_op(tx_prepare_owned(self.tx.clone(), String.from(sql)))
+        erase_op(tx_prepare_owned(self.tx.clone(), String::from(sql)))
     );
 }
 
@@ -3635,14 +3635,14 @@ fn validate_savepoint_name(name: StringView) fails SqlError {
     let b = name.bytes();
     if (b.len() == 0 || b.len() > 128) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "savepoint name must be 1..128 bytes")
+            SqlError::with_detail(.invalid_argument, 0, "savepoint name must be 1..128 bytes")
         );
     }
     let first = b[0];
     let first_alpha = first.is_ascii_alphabetic();
     if (!first_alpha) {
         return err(
-            SqlError.with_detail(
+            SqlError::with_detail(
                 .invalid_argument,
                 0,
                 "savepoint name must start with an ASCII letter"
@@ -3655,7 +3655,7 @@ fn validate_savepoint_name(name: StringView) fails SqlError {
         let ok_ch = ch.is_ascii_alphanumeric() || ch == b'_';
         if (!ok_ch) {
             return err(
-                SqlError.with_detail(.invalid_argument, 0, "invalid SQL savepoint identifier")
+                SqlError::with_detail(.invalid_argument, 0, "invalid SQL savepoint identifier")
             );
         }
         i += 1;
@@ -3678,11 +3678,11 @@ async fn tx_savepoint_owned(
     var is_mssql = false;
     {
         let cg = conn.get().inner.lock();
-        is_mssql = cg.get().wire.driver_ref().dialect() == Dialect.mssql;
+        is_mssql = cg.get().wire.driver_ref().dialect() == Dialect::mssql;
     }
     if (is_mssql && name.view().byte_len() > 32) {
         return err(
-            SqlError.with_detail(
+            SqlError::with_detail(
                 .invalid_argument,
                 0,
                 "SQL Server savepoint name must be 1..32 bytes"
@@ -3690,11 +3690,11 @@ async fn tx_savepoint_owned(
         );
     }
     let prefix = if (is_mssql) {
-        String.from("SAVE TRANSACTION ")
+        String::from("SAVE TRANSACTION ")
     } else {
-        String.from("SAVEPOINT ")
+        String::from("SAVEPOINT ")
     };
-    match await exec_prefixed_owned(move conn, move prefix, String.from(name.view())) {
+    match await exec_prefixed_owned(move conn, move prefix, String::from(name.view())) {
         ok(_) => {},
         err(e) => {
             var tg = tx.get().lock();
@@ -3702,8 +3702,8 @@ async fn tx_savepoint_owned(
             return err(e);
         },
     }
-    let st = AtomicShared<Mutex<AsyncSavepointState>>.new(
-        Mutex<AsyncSavepointState>.new(
+    let st = AtomicShared<Mutex<AsyncSavepointState>>::new(
+        Mutex<AsyncSavepointState>::new(
             AsyncSavepointState { tx: move tx, name: move name, active: true }
         )
     );
@@ -3711,9 +3711,9 @@ async fn tx_savepoint_owned(
 }
 
 /// Creates an asynchronous savepoint inside this transaction.
-pub fn AsyncTx.savepoint(self: &mut Self, name: StringView): AsyncResultOp<AsyncSavepoint> {
+pub mut fn AsyncTx.savepoint(name: StringView): AsyncResultOp<AsyncSavepoint> {
     return into_result_op(
-        erase_op(tx_savepoint_owned(self.tx.clone(), String.from(name)))
+        erase_op(tx_savepoint_owned(self.tx.clone(), String::from(name)))
     );
 }
 
@@ -3721,7 +3721,7 @@ pub fn AsyncTx.savepoint(self: &mut Self, name: StringView): AsyncResultOp<Async
 ///
 /// If dropped while active (`!released`), marks the enclosing `AsyncTx` failed / connection
 /// broken so partial savepoints cannot silently leak uncommitted state.
-pub struct AsyncSavepoint impl not Share {
+pub struct AsyncSavepoint: not Share {
     state: AtomicShared<Mutex<AsyncSavepointState>>;
 }
 
@@ -3744,7 +3744,7 @@ drop fn AsyncSavepoint(self: &mut AsyncSavepoint) {
 }
 
 /// Reports whether the savepoint is still active.
-pub fn AsyncSavepoint.is_active(self: &Self): bool {
+pub fn AsyncSavepoint.is_active(): bool {
     let sg = self.state.get().lock();
     return sg.get().active;
 }
@@ -3754,41 +3754,41 @@ async fn savepoint_finish_owned(
     is_rollback: bool
 ): bool fails SqlError {
     var tx_opt: AtomicShared<Mutex<AsyncTxState>>? = null;
-    var sp_name = String.new();
+    var sp_name = String::new();
     {
         var sg = state.get().lock();
         let sp = sg.get_mut();
         if (!sp.active) {
             return err(
-                SqlError.with_detail(.invalid_argument, 0, "AsyncSavepoint is no longer active")
+                SqlError::with_detail(.invalid_argument, 0, "AsyncSavepoint is no longer active")
             );
         }
         let tg = sp.tx.get().lock();
         if (!tg.get().active) {
             sp.active = false;
             return err(
-                SqlError.with_detail(.invalid_argument, 0, "enclosing AsyncTx is closed")
+                SqlError::with_detail(.invalid_argument, 0, "enclosing AsyncTx is closed")
             );
         }
         tx_opt = sp.tx.clone();
-        sp_name = String.from(sp.name.view());
+        sp_name = String::from(sp.name.view());
     }
     let tx = if let t = move tx_opt {
         move t
     } else {
-        return err(SqlError.of(.invalid_argument));
+        return err(SqlError::of(.invalid_argument));
     };
     let conn = try tx_active_conn(&tx);
     var is_mssql = false;
     {
         let cg = conn.get().inner.lock();
-        is_mssql = cg.get().wire.driver_ref().dialect() == Dialect.mssql;
+        is_mssql = cg.get().wire.driver_ref().dialect() == Dialect::mssql;
     }
     if (is_mssql) {
         if (is_rollback) {
             match await exec_prefixed_owned(
                 move conn,
-                String.from("ROLLBACK TRANSACTION "),
+                String::from("ROLLBACK TRANSACTION "),
                 move sp_name
             ) {
                 ok(_) => {},
@@ -3805,8 +3805,8 @@ async fn savepoint_finish_owned(
     if (is_rollback) {
         match await exec_prefixed_owned(
             conn.clone(),
-            String.from("ROLLBACK TO SAVEPOINT "),
-            String.from(sp_name.view())
+            String::from("ROLLBACK TO SAVEPOINT "),
+            String::from(sp_name.view())
         ) {
             ok(_) => {},
             err(e) => {
@@ -3817,7 +3817,7 @@ async fn savepoint_finish_owned(
     }
     match await exec_prefixed_owned(
         move conn,
-        String.from("RELEASE SAVEPOINT "),
+        String::from("RELEASE SAVEPOINT "),
         move sp_name
     ) {
         ok(_) => {
@@ -3833,14 +3833,14 @@ async fn savepoint_finish_owned(
 }
 
 /// Releases the savepoint (`RELEASE SAVEPOINT name`).
-pub fn AsyncSavepoint.release(self: &mut Self): AsyncResultOp<bool> {
+pub mut fn AsyncSavepoint.release(): AsyncResultOp<bool> {
     return into_result_op(
         erase_op(savepoint_finish_owned(self.state.clone(), false))
     );
 }
 
 /// Rolls back to the savepoint (`ROLLBACK TO SAVEPOINT name`) and releases it.
-pub fn AsyncSavepoint.rollback(self: &mut Self): AsyncResultOp<bool> {
+pub mut fn AsyncSavepoint.rollback(): AsyncResultOp<bool> {
     return into_result_op(erase_op(savepoint_finish_owned(self.state.clone(), true)));
 }
 
@@ -3857,7 +3857,7 @@ pub(pkg) type AsyncPoolReleaseFn = fn(u8*, AsyncConnection?, bool);
 /// pool and wakes any waiting `acquire()` or `acquire_async()` caller; a broken connection or
 /// one dropped with an uncommitted transaction / un-drained cursor is discarded and replaced.
 /// SAFETY(owner): owns `inner: AsyncConnection?` (`Transfer`) and unique boxed `AsyncLeaseCookie?` (`pool_ptr`) consumed once on drop or `release()`.
-pub struct AsyncPooledConn impl unsafe Transfer, not Share {
+pub struct AsyncPooledConn: unsafe Transfer, not Share {
     inner: AsyncConnection?;
     pool_ptr: u8*;
     release_fn: AsyncPoolReleaseFn;
@@ -3865,7 +3865,7 @@ pub struct AsyncPooledConn impl unsafe Transfer, not Share {
 }
 
 /// Internal constructor invoked by `Pool.acquire_async`.
-pub(pkg) fn AsyncPooledConn.new_with_hook(
+pub(pkg) fn AsyncPooledConn::new_with_hook(
     conn: AsyncConnection,
     pool_ptr: u8*,
     release_fn: AsyncPoolReleaseFn
@@ -3893,7 +3893,7 @@ drop fn AsyncPooledConn(self: &mut AsyncPooledConn) {
 }
 
 /// Marks this lease to be closed/discarded rather than returned to the idle pool.
-pub fn AsyncPooledConn.discard_conn(self: &mut Self) {
+pub mut fn AsyncPooledConn.discard_conn() {
     self.discard_flag = true;
 }
 
@@ -3906,7 +3906,7 @@ fn unwrap_conn_opt(opt: AsyncConnection?): AsyncConnection {
 }
 
 /// SAFETY(owner): owns `AtomicShared<AsyncConnBox>?`, `AsyncOp<bool>?`, and the unique boxed `AsyncLeaseCookie?` (`pool_ptr`) consumed once on completion or drop.
-struct PoolReleaseOp impl task::Operation, unsafe Transfer {
+struct PoolReleaseOp: task::Operation, unsafe Transfer {
     conn: AtomicShared<AsyncConnBox>?;
     reset_op: AsyncOp<bool>?;
     pool_ptr: u8*;
@@ -3915,7 +3915,7 @@ struct PoolReleaseOp impl task::Operation, unsafe Transfer {
     done: bool;
 }
 
-type PoolReleaseOp.Output = bool;
+type PoolReleaseOp::Output = bool;
 
 drop fn PoolReleaseOp(self: &mut PoolReleaseOp) {
     if (!self.done) {
@@ -3927,9 +3927,9 @@ drop fn PoolReleaseOp(self: &mut PoolReleaseOp) {
     }
 }
 
-fn PoolReleaseOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
+mut fn PoolReleaseOp.poll(cx: &mut task::Cx): task::Poll<bool> {
     if (self.done) {
-        return task::Poll<bool>.ready { value: true };
+        return task::Poll<bool>::ready { value: true };
     }
     if (self.force_discard) {
         self.done = true;
@@ -3937,13 +3937,13 @@ fn PoolReleaseOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
         self.conn = null;
         let f = self.release_fn;
         f(self.pool_ptr, null, false);
-        return task::Poll<bool>.ready { value: false };
+        return task::Poll<bool>::ready { value: false };
     }
     var ok_clean = false;
     if let rop = &mut self.reset_op {
         match rop.poll(cx) {
             .pending => {
-                return task::Poll<bool>.pending;
+                return task::Poll<bool>::pending;
             },
             .ready { value } => {
                 ok_clean = value;
@@ -3957,28 +3957,28 @@ fn PoolReleaseOp.poll(self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (ok_clean) {
         if let bx = move c_opt {
             f(self.pool_ptr, AsyncConnection { conn: move bx }, true);
-            return task::Poll<bool>.ready { value: true };
+            return task::Poll<bool>::ready { value: true };
         }
     }
     f(self.pool_ptr, null, false);
-    return task::Poll<bool>.ready { value: false };
+    return task::Poll<bool>::ready { value: false };
 }
 
 /// Explicitly resets and returns the connection asynchronously to the pool (draining any
 /// abandoned cursor or open transaction cleanly before returning it idle). Dropping the
 /// returned operation mid-flight discards the connection cleanly without leaking pool capacity.
-struct ReadyBoolOp impl task::Operation {
+struct ReadyBoolOp: task::Operation {
     val: bool;
 }
 
-type ReadyBoolOp.Output = bool;
+type ReadyBoolOp::Output = bool;
 
-fn ReadyBoolOp.poll(self: &mut Self, _cx: &mut task::Cx): task::Poll<bool> {
-    return task::Poll<bool>.ready { value: self.val };
+mut fn ReadyBoolOp.poll(_cx: &mut task::Cx): task::Poll<bool> {
+    return task::Poll<bool>::ready { value: self.val };
 }
 
 /// Relinquishes this checkout and returns an operation that completes pool cleanup.
-pub fn AsyncPooledConn.release(self: &mut Self): AsyncOp<bool> {
+pub mut fn AsyncPooledConn.release(): AsyncOp<bool> {
     let opt = memory::replace(&mut self.inner, null);
     if (opt == null) {
         return erase_op(ReadyBoolOp { val: true });
@@ -4014,7 +4014,7 @@ async fn reset_conn_box_bool(conn: AtomicShared<AsyncConnBox>): bool {
 }
 
 /// Mutable borrow of the underlying `AsyncConnection`.
-pub fn AsyncPooledConn.conn(self: &mut Self): &mut AsyncConnection {
+pub mut fn AsyncPooledConn.conn(): &mut AsyncConnection {
     if let c = &mut self.inner {
         return c;
     }
@@ -4023,54 +4023,54 @@ pub fn AsyncPooledConn.conn(self: &mut Self): &mut AsyncConnection {
 }
 
 /// Returns the SQL dialect used by the server.
-pub fn AsyncPooledConn.dialect(self: &mut Self): Dialect {
+pub mut fn AsyncPooledConn.dialect(): Dialect {
     return self.conn().dialect();
 }
 
 /// Returns the generated ID from the last insert status, if available.
-pub fn AsyncPooledConn.last_insert_id(self: &mut Self): u64? {
+pub mut fn AsyncPooledConn.last_insert_id(): u64? {
     return self.conn().last_insert_id();
 }
 
 /// Reports whether the driver can no longer safely reuse this connection.
-pub fn AsyncPooledConn.is_broken(self: &mut Self): bool {
+pub mut fn AsyncPooledConn.is_broken(): bool {
     return self.conn().is_broken();
 }
 
 /// Reports whether the connection uses TLS.
-pub fn AsyncPooledConn.is_tls(self: &mut Self): bool {
+pub mut fn AsyncPooledConn.is_tls(): bool {
     return self.conn().is_tls();
 }
 
 /// Returns the number of cached prepared statements.
-pub fn AsyncPooledConn.stmt_cache_len(self: &mut Self): usize {
+pub mut fn AsyncPooledConn.stmt_cache_len(): usize {
     return self.conn().stmt_cache_len();
 }
 
 /// Marks the connection unusable so it cannot return to service.
-pub fn AsyncPooledConn.mark_broken(self: &mut Self) {
+pub mut fn AsyncPooledConn.mark_broken() {
     self.conn().mark_broken();
 }
 
 /// Sets a time limit for subsequent queries. Pass `null` to remove it.
 /// @fails The driver rejected the timeout.
-pub fn AsyncPooledConn.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError {
+pub mut fn AsyncPooledConn.set_query_timeout(timeout: Duration?) fails SqlError {
     return self.conn().set_query_timeout(timeout);
 }
 
 /// Binds `ctx` for cross-thread cancellation on active and subsequent operations.
-pub fn AsyncPooledConn.set_context(self: &mut Self, ctx: &Context) {
+pub mut fn AsyncPooledConn.set_context(ctx: &Context) {
     self.conn().set_context(ctx);
 }
 
 /// Detaches any previously bound cancellation `Context`.
-pub fn AsyncPooledConn.clear_context(self: &mut Self) {
+pub mut fn AsyncPooledConn.clear_context() {
     self.conn().clear_context();
 }
 
 /// Executes SQL with bound parameters and yields the affected row count.
-pub fn AsyncPooledConn.exec(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.exec(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<u64> {
@@ -4078,13 +4078,13 @@ pub fn AsyncPooledConn.exec(
 }
 
 /// Executes an inspectable `SqlStatement` and yields the affected row count.
-pub fn AsyncPooledConn.exec_stmt(self: &mut Self, stmt: &SqlStatement): AsyncResultOp<u64> {
+pub mut fn AsyncPooledConn.exec_stmt(stmt: &SqlStatement): AsyncResultOp<u64> {
     return self.conn().exec_stmt(stmt);
 }
 
 /// Executes SQL with variadic `SqlEncode` arguments and yields the affected row count.
-pub fn AsyncPooledConn.exec_args(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.exec_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<u64> {
@@ -4092,8 +4092,8 @@ pub fn AsyncPooledConn.exec_args(
 }
 
 /// Collects owned rows from a parameterized query.
-pub fn AsyncPooledConn.query_rows(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.query_rows(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<Row>> {
@@ -4101,8 +4101,8 @@ pub fn AsyncPooledConn.query_rows(
 }
 
 /// Collects owned rows from a query with variadic `SqlEncode` arguments.
-pub fn AsyncPooledConn.query_rows_args(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.query_rows_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<Row>> {
@@ -4110,8 +4110,8 @@ pub fn AsyncPooledConn.query_rows_args(
 }
 
 /// Decodes each result row of a parameterized query as a record of type `T`.
-pub fn AsyncPooledConn.query<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.query<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<T>> {
@@ -4119,8 +4119,8 @@ pub fn AsyncPooledConn.query<T: meta::Record + Transfer>(
 }
 
 /// Binds variadic arguments and decodes each result row as a record of type `T`.
-pub fn AsyncPooledConn.query_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.query_args<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<T>> {
@@ -4128,8 +4128,8 @@ pub fn AsyncPooledConn.query_args<T: meta::Record + Transfer>(
 }
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
-pub fn AsyncPooledConn.query_opt<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.query_opt<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
@@ -4137,8 +4137,8 @@ pub fn AsyncPooledConn.query_opt<T: meta::Record + Transfer>(
 }
 
 /// Runs a parameterized query that must return exactly one record of type `T`.
-pub fn AsyncPooledConn.query_one<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.query_one<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
@@ -4146,8 +4146,8 @@ pub fn AsyncPooledConn.query_one<T: meta::Record + Transfer>(
 }
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
-pub fn AsyncPooledConn.query_opt_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.query_opt_args<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
@@ -4155,8 +4155,8 @@ pub fn AsyncPooledConn.query_opt_args<T: meta::Record + Transfer>(
 }
 
 /// Binds variadic arguments and requires exactly one result record of type `T`.
-pub fn AsyncPooledConn.query_one_args<T: meta::Record + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.query_one_args<T: meta::Record + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
@@ -4164,8 +4164,8 @@ pub fn AsyncPooledConn.query_one_args<T: meta::Record + Transfer>(
 }
 
 /// Decodes a single scalar result from a parameterized query.
-pub fn AsyncPooledConn.scalar<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.scalar<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
@@ -4173,8 +4173,8 @@ pub fn AsyncPooledConn.scalar<T: SqlDecode + Transfer>(
 }
 
 /// Decodes a single scalar result after binding variadic arguments.
-pub fn AsyncPooledConn.scalar_args<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.scalar_args<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
@@ -4182,8 +4182,8 @@ pub fn AsyncPooledConn.scalar_args<T: SqlDecode + Transfer>(
 }
 
 /// Decodes one scalar with bound parameters, yielding `null` for no rows.
-pub fn AsyncPooledConn.scalar_opt<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.scalar_opt<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
@@ -4191,8 +4191,8 @@ pub fn AsyncPooledConn.scalar_opt<T: SqlDecode + Transfer>(
 }
 
 /// Decodes one scalar with variadic arguments, yielding `null` for no rows.
-pub fn AsyncPooledConn.scalar_opt_args<T: SqlDecode + Transfer>(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.scalar_opt_args<T: SqlDecode + Transfer>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
@@ -4200,16 +4200,16 @@ pub fn AsyncPooledConn.scalar_opt_args<T: SqlDecode + Transfer>(
 }
 
 /// Prepares SQL for repeated asynchronous execution.
-pub fn AsyncPooledConn.prepare(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.prepare(
+    
     sql: StringView
 ): AsyncResultOp<AsyncStatement> {
     return self.conn().prepare(sql);
 }
 
 /// Opens a streaming result cursor with the supplied parameters.
-pub fn AsyncPooledConn.cursor(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.cursor(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<AsyncRows> {
@@ -4217,8 +4217,8 @@ pub fn AsyncPooledConn.cursor(
 }
 
 /// Opens a streaming result cursor with variadic arguments.
-pub fn AsyncPooledConn.cursor_args(
-    self: &mut Self,
+pub mut fn AsyncPooledConn.cursor_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<AsyncRows> {
@@ -4226,29 +4226,29 @@ pub fn AsyncPooledConn.cursor_args(
 }
 
 /// Begins a transaction with the default options.
-pub fn AsyncPooledConn.begin(self: &mut Self): AsyncResultOp<AsyncTx> {
+pub mut fn AsyncPooledConn.begin(): AsyncResultOp<AsyncTx> {
     return self.conn().begin();
 }
 
 /// Begins a transaction with the supplied options.
-pub fn AsyncPooledConn.begin_with(self: &mut Self, opts: &TxOptions): AsyncResultOp<AsyncTx> {
+pub mut fn AsyncPooledConn.begin_with(opts: &TxOptions): AsyncResultOp<AsyncTx> {
     return self.conn().begin_with(opts);
 }
 
 /// Runs `body` in a transaction, rolling back on a SQL error or an explicit failure mark.
 /// @fails The driver could not start or finish the transaction.
-pub async fn AsyncPooledConn.transaction<
+pub async mut fn AsyncPooledConn.transaction<
     O: task::Operation + Transfer,
     F: FnOnce(AsyncTx): O
->(self: &mut Self, body: F): O.Output fails SqlError {
+>(body: F): O::Output fails SqlError {
     return await self.conn().transaction<O, F>(move body);
 }
 
 /// Runs `body` in a transaction with the supplied options and the same rollback rules as `transaction`.
 /// @fails The driver could not start or finish the transaction.
-pub async fn AsyncPooledConn.transaction_with<
+pub async mut fn AsyncPooledConn.transaction_with<
     O: task::Operation + Transfer,
     F: FnOnce(AsyncTx): O
->(self: &mut Self, opts: &TxOptions, body: F): O.Output fails SqlError {
+>(opts: &TxOptions, body: F): O::Output fails SqlError {
     return await self.conn().transaction_with<O, F>(opts, move body);
 }

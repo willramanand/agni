@@ -20,7 +20,7 @@ const RSA_PKCS1_OAEP_PADDING: c_int = 4;
 const EVP_PKEY_RSA: c_int = 6;
 
 /// Hash used for both the OAEP label hash and the MGF1 mask function.
-pub enum OaepHash impl Copy {
+pub enum OaepHash: Copy {
     /// SHA-1 (legacy, protocol compatibility only).
     sha1,
     /// SHA-256.
@@ -28,7 +28,7 @@ pub enum OaepHash impl Copy {
 }
 
 /// Digest algorithm used for RSASSA-PKCS1-v1_5 (`RS256` / `RS384` / `RS512`) signature verification.
-pub enum RsaSigHash impl Copy {
+pub enum RsaSigHash: Copy {
     /// SHA-256 (`RS256`).
     sha256,
     /// SHA-384 (`RS384`).
@@ -38,7 +38,7 @@ pub enum RsaSigHash impl Copy {
 }
 
 /// Digest size in bytes of the OAEP hash (`hLen`).
-pub fn OaepHash.digest_len(self: &Self): usize {
+pub fn OaepHash.digest_len(): usize {
     return match self {
         .sha1 => 20,
         .sha256 => 32,
@@ -112,7 +112,7 @@ extern C fn reject_pem_password(
 /// Holds only public material. Immutable after parsing, so it may be shared and sent across
 /// threads.
 /// SAFETY(immutable): `pkey` is an immutable AWS-LC RSA `EVP_PKEY*` validated at construction and freed on unique drop.
-pub struct RsaPublicKey impl unsafe Transfer, unsafe Share {
+pub struct RsaPublicKey: unsafe Transfer, unsafe Share {
     pkey: sys::EVP_PKEY*?;
     bit_len: usize;
 }
@@ -137,9 +137,9 @@ drop fn RsaPublicKey(self: &mut RsaPublicKey) {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
-pub fn RsaPublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
+pub fn RsaPublicKey::from_pem(pem: Slice<u8>): Self fails CryptoError {
     if (pem.len() == 0 || pem.len() > MAX_PEM_BYTES) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     /// SAFETY(ffi): `pem` length is bounded in `(0..=MAX_PEM_BYTES]` for `BIO_new_mem_buf`/`PEM_read_bio_PUBKEY`, and `bio` is freed.
     unsafe {
@@ -156,17 +156,17 @@ pub fn RsaPublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
             if let pkey = pkey_opt {
                 if (sys::EVP_PKEY_id(pkey.cast_const()) != EVP_PKEY_RSA) {
                     sys::EVP_PKEY_free(pkey);
-                    return err(CryptoError.unsupported);
+                    return err(CryptoError::unsupported);
                 }
                 let bits_c = sys::EVP_PKEY_bits(pkey.cast_const());
                 if (bits_c <= 0 || (bits_c as usize) > MAX_MODULUS_BITS) { // ffi: sign checked first
                     sys::EVP_PKEY_free(pkey);
-                    return err(CryptoError.params_out_of_range);
+                    return err(CryptoError::params_out_of_range);
                 }
                 return ok(RsaPublicKey { pkey: pkey, bit_len: bits_c as usize }); // ffi: sign checked above
             }
         }
-        return err(CryptoError.malformed);
+        return err(CryptoError::malformed);
     }
 }
 
@@ -181,27 +181,27 @@ pub fn RsaPublicKey.from_pem(pem: Slice<u8>): Self fails CryptoError {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
-pub fn RsaPublicKey.from_components(
+pub fn RsaPublicKey::from_components(
     n_be: Slice<u8>,
     e_be: Slice<u8>
 ): Self fails CryptoError {
     let n = strip_leading_zeros(n_be);
     let e = strip_leading_zeros(e_be);
     if (n.len() == 0 || e.len() == 0 || e.len() > 8) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     let n_bits = (n.len() - 1) * 8 + top_byte_bits(n[0]);
     if (n_bits < 1024 || n_bits > MAX_MODULUS_BITS) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     if ((n[n.len() - 1] & 1) == 0) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     if ((e[e.len() - 1] & 1) == 0 || (e.len() == 1 && e[0] < 3)) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     if (be_ge(e, n)) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     /// SAFETY(ffi): `n` and `e` slice bounds are validated; `BIGNUM`, `RSA`, and `EVP_PKEY` ownership transfers cleanly or frees on failure.
     unsafe {
@@ -217,45 +217,45 @@ pub fn RsaPublicKey.from_components(
                 sys::BN_free(e_bn_opt);
             }
             sys::ERR_clear_error();
-            return err(CryptoError.malformed);
+            return err(CryptoError::malformed);
         }
         let rsa_opt = sys::RSA_new();
         if (rsa_opt == null) {
             sys::BN_free(n_bn_opt);
             sys::BN_free(e_bn_opt);
             sys::ERR_clear_error();
-            return err(CryptoError.malformed);
+            return err(CryptoError::malformed);
         }
         if (sys::RSA_set0_key(rsa_opt, n_bn_opt, e_bn_opt, null) != 1) {
             sys::BN_free(n_bn_opt);
             sys::BN_free(e_bn_opt);
             sys::RSA_free(rsa_opt);
             sys::ERR_clear_error();
-            return err(CryptoError.malformed);
+            return err(CryptoError::malformed);
         }
         let pkey_opt = sys::EVP_PKEY_new();
         if (pkey_opt == null) {
             sys::RSA_free(rsa_opt);
             sys::ERR_clear_error();
-            return err(CryptoError.malformed);
+            return err(CryptoError::malformed);
         }
         if (sys::EVP_PKEY_assign_RSA(pkey_opt, rsa_opt) != 1) {
             sys::RSA_free(rsa_opt);
             sys::EVP_PKEY_free(pkey_opt);
             sys::ERR_clear_error();
-            return err(CryptoError.malformed);
+            return err(CryptoError::malformed);
         }
         if let pkey = pkey_opt {
             let bits_c = sys::EVP_PKEY_bits(pkey.cast_const());
             if (bits_c < 1024 || (bits_c as usize) > MAX_MODULUS_BITS) { // ffi: sign checked first
                 sys::EVP_PKEY_free(pkey);
                 sys::ERR_clear_error();
-                return err(CryptoError.params_out_of_range);
+                return err(CryptoError::params_out_of_range);
             }
             sys::ERR_clear_error();
             return ok(RsaPublicKey { pkey: pkey, bit_len: bits_c as usize }); // ffi: sign checked above
         }
-        return err(CryptoError.malformed);
+        return err(CryptoError::malformed);
     }
 }
 
@@ -269,9 +269,9 @@ pub fn RsaPublicKey.from_components(
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
-pub fn RsaPublicKey.from_x509_der(der: Slice<u8>): Self fails CryptoError {
+pub fn RsaPublicKey::from_x509_der(der: Slice<u8>): Self fails CryptoError {
     if (der.len() == 0 || der.len() > MAX_PEM_BYTES) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     /// SAFETY(ffi): `der` length is bounded in `(0..=MAX_PEM_BYTES]` for `d2i_X509`, and `x509`/`pkey` are checked and freed on failure.
     unsafe {
@@ -288,7 +288,7 @@ pub fn RsaPublicKey.from_x509_der(der: Slice<u8>): Self fails CryptoError {
             if (cur != start.add(der.len())) {
                 sys::X509_free(x509);
                 sys::ERR_clear_error();
-                return err(CryptoError.malformed);
+                return err(CryptoError::malformed);
             }
             let pkey_opt = sys::X509_get_pubkey(x509.cast_const());
             sys::X509_free(x509);
@@ -296,35 +296,35 @@ pub fn RsaPublicKey.from_x509_der(der: Slice<u8>): Self fails CryptoError {
             if let pkey = pkey_opt {
                 if (sys::EVP_PKEY_id(pkey.cast_const()) != EVP_PKEY_RSA) {
                     sys::EVP_PKEY_free(pkey);
-                    return err(CryptoError.unsupported);
+                    return err(CryptoError::unsupported);
                 }
                 let bits_c = sys::EVP_PKEY_bits(pkey.cast_const());
                 if (bits_c < 1024 || (bits_c as usize) > MAX_MODULUS_BITS) { // ffi: sign checked first
                     sys::EVP_PKEY_free(pkey);
-                    return err(CryptoError.params_out_of_range);
+                    return err(CryptoError::params_out_of_range);
                 }
                 return ok(RsaPublicKey { pkey: pkey, bit_len: bits_c as usize }); // ffi: sign checked above
             }
-            return err(CryptoError.malformed);
+            return err(CryptoError::malformed);
         }
         sys::ERR_clear_error();
-        return err(CryptoError.malformed);
+        return err(CryptoError::malformed);
     }
 }
 
 /// Modulus size in bits.
-pub fn RsaPublicKey.bits(self: &Self): usize {
+pub fn RsaPublicKey.bits(): usize {
     return self.bit_len;
 }
 
 /// Modulus (and ciphertext) size in bytes (`k`).
-pub fn RsaPublicKey.modulus_len(self: &Self): usize {
+pub fn RsaPublicKey.modulus_len(): usize {
     return (self.bit_len + 7) / 8;
 }
 
 /// Largest message `encrypt_oaep` accepts for `hash`: `k - 2 * hLen - 2` bytes, or 0 when the
 /// modulus is too small for that hash.
-pub fn RsaPublicKey.max_message_len(self: &Self, hash: OaepHash): usize {
+pub fn RsaPublicKey.max_message_len(hash: OaepHash): usize {
     let k = self.modulus_len();
     let overhead = 2 * hash.digest_len() + 2;
     if (k < overhead) {
@@ -345,7 +345,7 @@ pub fn RsaPublicKey.max_message_len(self: &Self, hash: OaepHash): usize {
 /// @fails bad_signature,authentication_failed These cases belong to other operations on the shared
 /// error type.
 pub fn RsaPublicKey.encrypt_oaep(
-    self: &Self,
+    
     hash: OaepHash,
     msg: Slice<u8>
 ): ArrayList<u8> fails CryptoError {
@@ -354,7 +354,7 @@ pub fn RsaPublicKey.encrypt_oaep(
         k > MAX_MODULUS_BYTES || k < 2 * hash.digest_len() + 2 ||
             msg.len() > self.max_message_len(hash)
     ) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     var buf: u8[2048] = [0; 2048];
     var out_len: c_size = k;
@@ -388,10 +388,10 @@ pub fn RsaPublicKey.encrypt_oaep(
         }
         sys::ERR_clear_error();
         if (!done || out_len != k) {
-            return err(CryptoError.unsupported);
+            return err(CryptoError::unsupported);
         }
     }
-    var out = ArrayList<u8>.with_capacity(k);
+    var out = ArrayList<u8>::with_capacity(k);
     var i: usize = 0;
     while (i < k) {
         out.push(buf[i]);
@@ -411,7 +411,7 @@ pub fn RsaPublicKey.encrypt_oaep(
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails entropy These cases belong to other operations on the shared error type.
 pub fn RsaPublicKey.verify_pkcs1v15(
-    self: &Self,
+    
     hash: RsaSigHash,
     msg: Slice<u8>,
     sig: Slice<u8>
@@ -438,7 +438,7 @@ pub fn RsaPublicKey.verify_pkcs1v15(
             if (!init_ok) {
                 sys::EVP_MD_CTX_free(mctx);
                 sys::ERR_clear_error();
-                return err(CryptoError.unsupported);
+                return err(CryptoError::unsupported);
             }
             let rc = sys::EVP_DigestVerifyFinal(mctx, &raw sig[0], sig.len());
             sys::EVP_MD_CTX_free(mctx);
@@ -449,9 +449,9 @@ pub fn RsaPublicKey.verify_pkcs1v15(
             if (rc == 0) {
                 return ok(false);
             }
-            return err(CryptoError.unsupported);
+            return err(CryptoError::unsupported);
         }
         sys::ERR_clear_error();
-        return err(CryptoError.unsupported);
+        return err(CryptoError::unsupported);
     }
 }

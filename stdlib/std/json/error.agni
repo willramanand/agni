@@ -10,7 +10,7 @@ import std::serial;
 import std::string::StringView;
 
 /// Reason a JSON read, write, or typed decode/encode failed.
-pub enum ErrorKind impl ops::Eq, Copy {
+pub enum ErrorKind: ops::Eq, Copy {
     unexpected_end,
     unexpected_byte,
     invalid_number,
@@ -36,7 +36,7 @@ pub enum ErrorKind impl ops::Eq, Copy {
     writer_state,
 }
 
-fn ErrorKind.code(self: &Self): u32 {
+fn ErrorKind.code(): u32 {
     return match *self {
         .unexpected_end => 0,
         .unexpected_byte => 1,
@@ -65,12 +65,12 @@ fn ErrorKind.code(self: &Self): u32 {
 }
 
 /// Equality on `ErrorKind`.
-pub fn ErrorKind.eq(self: &Self, other: &Self): bool {
+pub fn ErrorKind.eq(other: &Self): bool {
     return self.code() == other.code();
 }
 
 /// Broad shared classification of a JSON `ErrorKind`.
-pub fn ErrorKind.class(self: &Self): serial::ErrorClass {
+pub fn ErrorKind.class(): serial::ErrorClass {
     return match *self {
         .unexpected_end => .syntax,
         .unexpected_byte => .syntax,
@@ -99,7 +99,7 @@ pub fn ErrorKind.class(self: &Self): serial::ErrorClass {
 }
 
 /// JSON error with kind, 1-based line/column, byte offset, and optional underlying I/O error.
-pub struct Error impl fmt::Describe, ops::Eq, Copy {
+pub struct Error: fmt::Describe, ops::Eq, Copy {
     /// What went wrong.
     pub kind: ErrorKind;
     /// 1-based line of the error (`0` when not applicable).
@@ -113,17 +113,17 @@ pub struct Error impl fmt::Describe, ops::Eq, Copy {
 }
 
 /// Creates an `Error` with `kind` and zeroed location fields.
-pub fn Error.from_kind(kind: ErrorKind): Self {
+pub fn Error::from_kind(kind: ErrorKind): Self {
     return Error { kind: kind, line: 0, column: 0, offset: 0, io: null };
 }
 
 /// Creates an `Error` wrapping an underlying `std::io::IoError`.
-pub fn Error.from_io(io: IoError): Self {
+pub fn Error::from_io(io: IoError): Self {
     return Error { kind: .io_error, line: 0, column: 0, offset: 0, io: io };
 }
 
 /// Equality on `Error`.
-pub fn Error.eq(self: &Self, other: &Self): bool {
+pub fn Error.eq(other: &Self): bool {
     if (
         self.kind != other.kind || self.offset != other.offset || self.line != other.line ||
             self.column != other.column
@@ -143,7 +143,7 @@ pub fn Error.eq(self: &Self, other: &Self): bool {
 }
 
 /// Readable kind description for `$"{err}"` and `main(): .. fails json::Error`.
-pub fn Error.description(self: &Self): StringView {
+pub fn Error.description(): StringView {
     if let e = &self.io {
         return e.description();
     }
@@ -175,7 +175,7 @@ pub fn Error.description(self: &Self): StringView {
 }
 
 /// How `Document` handles repeated object keys.
-pub enum Duplicates impl ops::Eq, Copy {
+pub enum Duplicates: ops::Eq, Copy {
     /// Reject objects containing duplicate keys (default, RFC 7493 I-JSON).
     reject,
     /// Retain the first occurrence of each decoded key at its source position.
@@ -184,7 +184,7 @@ pub enum Duplicates impl ops::Eq, Copy {
     keep_last,
 }
 
-fn Duplicates.code(self: &Self): u32 {
+fn Duplicates.code(): u32 {
     return match *self {
         .reject => 0,
         .keep_first => 1,
@@ -193,19 +193,19 @@ fn Duplicates.code(self: &Self): u32 {
 }
 
 /// Equality on `Duplicates`.
-pub fn Duplicates.eq(self: &Self, other: &Self): bool {
+pub fn Duplicates.eq(other: &Self): bool {
     return self.code() == other.code();
 }
 
 /// How JSON string decoding handles lone UTF-16 surrogates (`\uD800`..`\uDFFF`).
-pub enum Surrogates impl ops::Eq, Copy {
+pub enum Surrogates: ops::Eq, Copy {
     /// Reject lone surrogates (default, preserves strict UTF-8).
     reject,
     /// Replace lone surrogates with U+FFFD (`\xEF\xBF\xBD`).
     replace,
 }
 
-fn Surrogates.code(self: &Self): u32 {
+fn Surrogates.code(): u32 {
     return match *self {
         .reject => 0,
         .replace => 1,
@@ -213,12 +213,12 @@ fn Surrogates.code(self: &Self): u32 {
 }
 
 /// Equality on `Surrogates`.
-pub fn Surrogates.eq(self: &Self, other: &Self): bool {
+pub fn Surrogates.eq(other: &Self): bool {
     return self.code() == other.code();
 }
 
 /// Trust-boundary bounds and parser options.
-pub struct Options impl ops::Eq, Copy {
+pub struct Options: ops::Eq, Copy {
     /// Shared trust-boundary resource limits (default 1 GiB input, depth 128, 64 MiB string, 4096 number, 16M items).
     pub limits: serial::Limits;
     /// How repeated object keys are handled.
@@ -234,7 +234,7 @@ pub struct Options impl ops::Eq, Copy {
 }
 
 /// Structural equality on `Options`.
-pub fn Options.eq(self: &Self, other: &Self): bool {
+pub fn Options.eq(other: &Self): bool {
     return self.limits == other.limits && self.duplicates == other.duplicates &&
         self.surrogates == other.surrogates && self.comments == other.comments &&
         self.trailing_commas == other.trailing_commas &&
@@ -243,8 +243,8 @@ pub fn Options.eq(self: &Self, other: &Self): bool {
 
 /// Strict RFC 8259 options with trust-boundary defaults (depth 128, 1 GiB input, 64 MiB string,
 /// 4096-byte number, 16M items, duplicate keys rejected, lone surrogates rejected).
-pub fn Options.default(): Self {
-    var lim = serial::Limits.default();
+pub fn Options::default(): Self {
+    var lim = serial::Limits::default();
     lim.max_input_bytes = 1073741824;
     lim.max_string_bytes = 67108864;
     return Options {
@@ -258,16 +258,16 @@ pub fn Options.default(): Self {
 }
 
 /// Lenient JSONC options (adds `//` + `/* */` comments and trailing commas).
-pub fn Options.jsonc(): Self {
-    var opt = Options.default();
+pub fn Options::jsonc(): Self {
+    var opt = Options::default();
     opt.comments = true;
     opt.trailing_commas = true;
     return opt;
 }
 
 /// Strict RFC 7493 I-JSON options (also rejects noncharacters and integers beyond +-(2^53 - 1)).
-pub fn Options.i_json(): Self {
-    var opt = Options.default();
+pub fn Options::i_json(): Self {
+    var opt = Options::default();
     opt.enforce_i_json = true;
     return opt;
 }
@@ -303,7 +303,7 @@ pub(pkg) fn fail_at(bytes: Slice<u8>, kind: ErrorKind, offset: usize): Error {
 /// @fails Rejects incompatible JSON settings before processing any records.
 pub(pkg) fn validate_options(opt: &Options) fails Error {
     if (!opt.limits.is_valid()) {
-        return err(Error.from_kind(.invalid_config));
+        return err(Error::from_kind(.invalid_config));
     }
     return ok();
 }

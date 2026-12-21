@@ -20,7 +20,7 @@ pub enum Dialect: u8 impl Copy {
 }
 
 /// Appends a dialect-quoted identifier (`"x"`, `` `x` ``, `[x]`) directly into `out` without a temporary string.
-pub fn Dialect.append_quoted_ident(self: Self, out: &mut String, name: StringView) {
+pub move fn Dialect.append_quoted_ident(out: &mut String, name: StringView) {
     let qbyte: u8 = match self {
         .mssql => b']',
         .mysql => b'`',
@@ -58,8 +58,8 @@ pub fn Dialect.append_quoted_ident(self: Self, out: &mut String, name: StringVie
 }
 
 /// Quotes one literal identifier. Dots are part of the identifier.
-pub fn Dialect.quote_ident(self: &Self, name: StringView): String {
-    var out = String.with_capacity(name.bytes().len() + 2);
+pub fn Dialect.quote_ident(name: StringView): String {
+    var out = String::with_capacity(name.bytes().len() + 2);
     (*self).append_quoted_ident(&mut out, name);
     return out;
 }

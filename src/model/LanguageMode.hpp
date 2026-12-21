@@ -16,9 +16,9 @@ enum class LanguageMode : uint8_t
     Beta2026 = 1,
 };
 
-// Default during Stages A1-F1 while first-party sources remain on Legacy;
-// Stage G migrates the corpus and flips the default to Beta2026.
-inline constexpr LanguageMode k_DefaultLanguageMode = LanguageMode::Legacy;
+// Default language mode after Edition 3 Beta2026 cutover; legacy sources remain
+// supported via `--language=legacy` or `[package] language = "legacy"`.
+inline constexpr LanguageMode k_DefaultLanguageMode = LanguageMode::Beta2026;
 
 [[nodiscard]]
 inline constexpr auto LanguageModeName(LanguageMode mode) noexcept -> std::string_view

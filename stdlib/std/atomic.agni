@@ -13,7 +13,7 @@ import std::memory::core::InteriorMut;
 
 /// The C11 / C++20 orderings (no `consume`).
 @runtime::lang_item("MemoryOrder")
-pub enum MemoryOrder impl Copy {
+pub enum MemoryOrder: Copy {
     relaxed,
     acquire,
     release,
@@ -31,24 +31,24 @@ pub fn compiler_fence(order: MemoryOrder);
 
 /// SAFETY(sync): Every access uses LLVM atomic instructions so concurrent shared access is race-free; ownership transfers `T` cleanly (`Atomic` rule 7).
 @runtime::lang_item("Atomic")
-pub struct Atomic<T> impl unsafe Share, unsafe Transfer {
+pub struct Atomic<T>: unsafe Share, unsafe Transfer {
     value: InteriorMut<T>;
 }
 
 /// An atomic holding `value`.
-pub const fn Atomic.new(value: T): Self {
-    return Atomic<T> { value: InteriorMut<T>.new(move value) };
+pub const fn Atomic::new(value: T): Self {
+    return Atomic<T> { value: InteriorMut<T>::new(move value) };
 }
 
 /// The value's address, for a C handoff. Getting it is safe; access through it is `unsafe`
 /// and must stay atomic (mixed atomic / non-atomic access is UB).
-pub fn Atomic.as_ptr(self: &Self): T* {
+pub fn Atomic.as_ptr(): T* {
     return self.value.get_ptr();
 }
 
 /// The value, mutably: the `&mut` proves no other thread can see the atomic, so plain
 /// (non-atomic) access is race-free.
-pub fn Atomic.get_mut(self: &mut Self): &mut T {
+pub mut fn Atomic.get_mut(): &mut T {
     /// SAFETY(raw-rw): `&mut Self` grants exclusive access, so non-atomic dereference of `value.get_ptr()` cannot race.
     unsafe {
         return &mut *self.value.get_ptr();
@@ -57,12 +57,12 @@ pub fn Atomic.get_mut(self: &mut Self): &mut T {
 
 /// Whether the operations are lock-free: always true, since an `Atomic<T>` with no lock-free atomic
 /// on the target is E0860 where it is formed.
-pub fn Atomic.is_lock_free(self: &Self): bool {
+pub fn Atomic.is_lock_free(): bool {
     return true;
 }
 
 /// Unwraps the value (the owner has it exclusively, no other thread can see it).
-pub fn Atomic.into_inner(self: Self): T {
+pub move fn Atomic.into_inner(): T {
     /// SAFETY(raw-rw): Caller owns `self` exclusively and `forget` suppresses double-drop after reading `self.value`.
     unsafe {
         let value = (&raw self.value).read().into_inner();

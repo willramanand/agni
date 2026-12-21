@@ -58,19 +58,19 @@ fn zero_sha512_ctx(): sys::SHA512_CTX {
 }
 
 /// Streaming SHA-256 hasher.
-pub struct Sha256 impl Write, Copy, Plain {
+pub struct Sha256: Write, Copy, Plain {
     ctx: sys::SHA256_CTX;
 }
 
 /// Feeds `bytes` into the SHA-256 state (`std::io::Write`).
 /// @fails This in-memory writer consumes the entire input without performing fallible I/O.
-pub fn Sha256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Sha256::Write.write(bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
 }
 
 /// Creates a fresh SHA-256 hasher.
-pub fn Sha256.new(): Self {
+pub fn Sha256::new(): Self {
     var ctx = zero_sha256_ctx();
     /// SAFETY(ffi): `ctx` is an owned stack `SHA256_CTX` initialized via `CRYPTO_library_init` and `SHA256_Init`.
     unsafe {
@@ -81,7 +81,7 @@ pub fn Sha256.new(): Self {
 }
 
 /// Feeds `bytes` into the hash state.
-pub fn Sha256.update(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn Sha256.update(bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `SHA256_Update`.
     unsafe {
         assert(
@@ -92,7 +92,7 @@ pub fn Sha256.update(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Resets the hasher back to its initial state.
-pub fn Sha256.reset(self: &mut Self) {
+pub mut fn Sha256.reset() {
     /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `SHA256_Init`.
     unsafe {
         assert(sys::SHA256_Init(&raw mut self.ctx) == 1, "SHA256_Init failed");
@@ -100,7 +100,7 @@ pub fn Sha256.reset(self: &mut Self) {
 }
 
 /// Finalizes the digest, returns the 32-byte hash, and resets the hasher for reuse.
-pub fn Sha256.finish(self: &mut Self): u8[32] {
+pub mut fn Sha256.finish(): u8[32] {
     var out: u8[32] = [0; 32];
     /// SAFETY(ffi): `out` has 32 writable bytes and `&mut self.ctx` is initialized for `SHA256_Final`.
     unsafe {
@@ -132,19 +132,19 @@ pub fn sha256(bytes: Slice<u8>): u8[32] {
 }
 
 /// Streaming SHA-384 hasher.
-pub struct Sha384 impl Write, Copy, Plain {
+pub struct Sha384: Write, Copy, Plain {
     ctx: sys::SHA512_CTX;
 }
 
 /// Feeds `bytes` into the SHA-384 state (`std::io::Write`).
 /// @fails This in-memory writer consumes the entire input without performing fallible I/O.
-pub fn Sha384.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Sha384::Write.write(bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
 }
 
 /// Creates a fresh SHA-384 hasher.
-pub fn Sha384.new(): Self {
+pub fn Sha384::new(): Self {
     var ctx = zero_sha512_ctx();
     /// SAFETY(ffi): `ctx` is an owned stack `SHA512_CTX` initialized via `CRYPTO_library_init` and `SHA384_Init`.
     unsafe {
@@ -155,7 +155,7 @@ pub fn Sha384.new(): Self {
 }
 
 /// Feeds `bytes` into the hash state.
-pub fn Sha384.update(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn Sha384.update(bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `SHA384_Update`.
     unsafe {
         assert(
@@ -166,7 +166,7 @@ pub fn Sha384.update(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Resets the hasher back to its initial state.
-pub fn Sha384.reset(self: &mut Self) {
+pub mut fn Sha384.reset() {
     /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `SHA384_Init`.
     unsafe {
         assert(sys::SHA384_Init(&raw mut self.ctx) == 1, "SHA384_Init failed");
@@ -174,7 +174,7 @@ pub fn Sha384.reset(self: &mut Self) {
 }
 
 /// Finalizes the digest, returns the 48-byte hash, and resets the hasher for reuse.
-pub fn Sha384.finish(self: &mut Self): u8[48] {
+pub mut fn Sha384.finish(): u8[48] {
     var out: u8[48] = [0; 48];
     /// SAFETY(ffi): `out` has 48 writable bytes and `&mut self.ctx` is initialized for `SHA384_Final`.
     unsafe {
@@ -206,19 +206,19 @@ pub fn sha384(bytes: Slice<u8>): u8[48] {
 }
 
 /// Streaming SHA-512 hasher.
-pub struct Sha512 impl Write, Copy, Plain {
+pub struct Sha512: Write, Copy, Plain {
     ctx: sys::SHA512_CTX;
 }
 
 /// Feeds `bytes` into the SHA-512 state (`std::io::Write`).
 /// @fails This in-memory writer consumes the entire input without performing fallible I/O.
-pub fn Sha512.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Sha512::Write.write(bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
 }
 
 /// Creates a fresh SHA-512 hasher.
-pub fn Sha512.new(): Self {
+pub fn Sha512::new(): Self {
     var ctx = zero_sha512_ctx();
     /// SAFETY(ffi): `ctx` is an owned stack `SHA512_CTX` initialized via `CRYPTO_library_init` and `SHA512_Init`.
     unsafe {
@@ -229,7 +229,7 @@ pub fn Sha512.new(): Self {
 }
 
 /// Feeds `bytes` into the hash state.
-pub fn Sha512.update(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn Sha512.update(bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `SHA512_Update`.
     unsafe {
         assert(
@@ -240,7 +240,7 @@ pub fn Sha512.update(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Resets the hasher back to its initial state.
-pub fn Sha512.reset(self: &mut Self) {
+pub mut fn Sha512.reset() {
     /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `SHA512_Init`.
     unsafe {
         assert(sys::SHA512_Init(&raw mut self.ctx) == 1, "SHA512_Init failed");
@@ -248,7 +248,7 @@ pub fn Sha512.reset(self: &mut Self) {
 }
 
 /// Finalizes the digest, returns the 64-byte hash, and resets the hasher for reuse.
-pub fn Sha512.finish(self: &mut Self): u8[64] {
+pub mut fn Sha512.finish(): u8[64] {
     var out: u8[64] = [0; 64];
     /// SAFETY(ffi): `out` has 64 writable bytes and `&mut self.ctx` is initialized for `SHA512_Final`.
     unsafe {
@@ -280,19 +280,19 @@ pub fn sha512(bytes: Slice<u8>): u8[64] {
 }
 
 /// Streaming SHA-512/256 hasher.
-pub struct Sha512_256 impl Write, Copy, Plain {
+pub struct Sha512_256: Write, Copy, Plain {
     ctx: sys::SHA512_CTX;
 }
 
 /// Feeds `bytes` into the SHA-512/256 state (`std::io::Write`).
 /// @fails This in-memory writer consumes the entire input without performing fallible I/O.
-pub fn Sha512_256.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
+pub mut fn Sha512_256::Write.write(bytes: Slice<u8>): usize fails IoError {
     self.update(bytes);
     return ok(bytes.len());
 }
 
 /// Creates a fresh SHA-512/256 hasher.
-pub fn Sha512_256.new(): Self {
+pub fn Sha512_256::new(): Self {
     var ctx = zero_sha512_ctx();
     /// SAFETY(ffi): `ctx` is an owned stack `SHA512_CTX` initialized via `CRYPTO_library_init` and `SHA512_256_Init`.
     unsafe {
@@ -303,7 +303,7 @@ pub fn Sha512_256.new(): Self {
 }
 
 /// Feeds `bytes` into the hash state.
-pub fn Sha512_256.update(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn Sha512_256.update(bytes: Slice<u8>) {
     /// SAFETY(ffi): `&mut self.ctx` is initialized and `data_ptr(bytes)` is valid for `bytes.len()` bytes in `SHA512_256_Update`.
     unsafe {
         assert(
@@ -318,7 +318,7 @@ pub fn Sha512_256.update(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Resets the hasher back to its initial state.
-pub fn Sha512_256.reset(self: &mut Self) {
+pub mut fn Sha512_256.reset() {
     /// SAFETY(ffi): `&mut self.ctx` is uniquely borrowed for re-initialization via `SHA512_256_Init`.
     unsafe {
         assert(sys::SHA512_256_Init(&raw mut self.ctx) == 1, "SHA512_256_Init failed");
@@ -326,7 +326,7 @@ pub fn Sha512_256.reset(self: &mut Self) {
 }
 
 /// Finalizes the digest, returns the 32-byte hash, and resets the hasher for reuse.
-pub fn Sha512_256.finish(self: &mut Self): u8[32] {
+pub mut fn Sha512_256.finish(): u8[32] {
     var out: u8[32] = [0; 32];
     /// SAFETY(ffi): `out` has 32 writable bytes and `&mut self.ctx` is initialized for `SHA512_256_Final`.
     unsafe {

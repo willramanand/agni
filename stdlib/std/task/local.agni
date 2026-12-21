@@ -30,7 +30,7 @@ import std::time::instant::Instant;
 @runtime::lang_item("Task")
 pub struct Task<O: task::Operation> {
     op: O;
-    output: O.Output?;
+    output: O::Output?;
     link: Link;
     task_scope: task::Scope;
 }
@@ -85,7 +85,7 @@ struct ExecCore {
 /// SAFETY(sync): `alive` and `q_lock` are atomics; `q_lock` serializes access to `inner` and each task `poll` executes on the single executor thread.
 ExecCore impl unsafe Share;
 
-ref struct ExecLockGuard impl not Transfer {
+ref struct ExecLockGuard: not Transfer {
     core: &ExecCore;
 }
 
@@ -93,7 +93,7 @@ drop fn ExecLockGuard(self: &mut ExecLockGuard) {
     self.core.q_lock.store_explicit(UNLOCKED, .release);
 }
 
-fn ExecCore.acquire_lock(self: &Self): ExecLockGuard {
+fn ExecCore.acquire_lock(): ExecLockGuard {
     while (true) {
         match self.q_lock.compare_exchange_weak_explicit(
             UNLOCKED,
@@ -110,12 +110,12 @@ fn ExecCore.acquire_lock(self: &Self): ExecLockGuard {
     }
 }
 
-struct LocalSpawner impl task::Spawner {
+struct LocalSpawner: task::Spawner {
     core: AtomicShared<ExecCore>;
 }
 
 fn core_into_raw(c: AtomicShared<ExecCore>): usize {
-    var slot = memory_core::Uninit<AtomicShared<ExecCore>>.new();
+    var slot = memory_core::Uninit<AtomicShared<ExecCore>>::new();
     /// SAFETY(pun): Packs single strong `AtomicShared<ExecCore>` reference into raw `usize` token owner word.
     unsafe {
         slot.write(move c);
@@ -139,8 +139,8 @@ fn unlink_spawn_token(owner: usize, index: usize, expected_gen: u32) {
     release_entry_with_gen(core, index, expected_gen, true);
 }
 
-fn LocalSpawner.link(
-    self: &mut Self,
+mut fn LocalSpawner.link(
+    
     task_addr: usize,
     poll: fn(usize, &mut task::Cx): bool,
     scope_addr: usize
@@ -157,7 +157,7 @@ fn LocalSpawner.link(
         /// SAFETY(sync): `core.q_lock` is held by `_guard` for exclusive access to `core.inner`.
         unsafe {
             var anchor: u8 = 0;
-            let view = SliceMut.from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
             let q = &mut view[0];
             if let free_idx = q.free.pop() {
                 let entry = &mut q.entries[free_idx];
@@ -185,7 +185,7 @@ fn LocalSpawner.link(
     let owner_word = core_into_raw(self.core.clone());
     /// SAFETY(handle): `unlink_spawn_token` balances `core_into_raw` once and checks `claimed_gen` under `q_lock`.
     unsafe {
-        return task::SpawnToken.from_raw(
+        return task::SpawnToken::from_raw(
             owner_word,
             claimed_idx,
             claimed_gen,
@@ -197,23 +197,23 @@ fn LocalSpawner.link(
 /// The executor: a fixed table of entries driven by an O(ready) FIFO queue. Safe to move
 /// while empty or holding spawned tasks; wakers must still not outlive the executor.
 @runtime::lang_item("LocalExecutor")
-pub struct LocalExecutor impl not Transfer, not Share {
+pub struct LocalExecutor: not Transfer, not Share {
     core: AtomicShared<ExecCore>;
     cap: usize;
 }
 
 /// A task over `op`, not yet spawned, using root `Scope.none()`.
-pub fn Task.new(op: O): Self {
+pub fn Task::new(op: O): Self {
     return Task {
         op: move op,
         output: null,
         link: Link { owner: 0, index: 0 },
-        task_scope: task::Scope.none()
+        task_scope: task::Scope::none()
     };
 }
 
 /// A task over `op` running under ambient cancellation/deadline `scope`.
-pub fn Task.with_scope(op: O, scope: task::Scope): Self {
+pub fn Task::with_scope(op: O, scope: task::Scope): Self {
     return Task {
         op: move op,
         output: null,
@@ -223,29 +223,29 @@ pub fn Task.with_scope(op: O, scope: task::Scope): Self {
 }
 
 /// Returns a borrowed view of this task's cancellation scope.
-pub fn Task.scope(self: &Self): &task::Scope {
+pub fn Task.scope(): &task::Scope {
     return &self.task_scope;
 }
 
 /// True while an executor drives this task.
-pub fn Task.is_spawned(self: &Self): bool {
+pub fn Task.is_spawned(): bool {
     return self.link.owner != 0;
 }
 
 /// The operation (finished or not).
-pub fn Task.operation(self: &Self): &O {
+pub fn Task.operation(): &O {
     return &self.op;
 }
 
 /// The output once the operation finished, moved out (null before, and after a take).
-pub fn Task.take(pin self: &mut Self): O.Output? {
+pub fn Task.take(pin self: &mut Self): O::Output? {
     return memory_core::replace(&mut self.output, null);
 }
 
 /// The output once the operation finished, moved out from an unpinned `spawn_slot` location.
 ///
 /// SAFETY: Caller upholds non-aliased access after completion or unlinking (paired with `spawn_slot`).
-pub unsafe fn Task.take_slot(self: &mut Self): O.Output? {
+pub unsafe mut fn Task.take_slot(): O::Output? {
     return memory_core::replace(&mut self.output, null);
 }
 
@@ -262,16 +262,16 @@ drop fn Task(self: &mut Self) {
 }
 
 /// An executor with room for `capacity` tasks, its tables from the heap.
-pub fn LocalExecutor.new(capacity: usize): Self {
-    return LocalExecutor.using(capacity, AllocRef.heap());
+pub fn LocalExecutor::new(capacity: usize): Self {
+    return LocalExecutor::using(capacity, AllocRef::heap());
 }
 
 /// An executor with room for `capacity` tasks, its tables from `allocator` (allocated here,
 /// once; nothing else allocates).
-pub fn LocalExecutor.using(capacity: usize, allocator: AllocRef): Self {
-    var entries = ArrayList<Entry>.using(allocator.clone());
+pub fn LocalExecutor::using(capacity: usize, allocator: AllocRef): Self {
+    var entries = ArrayList<Entry>::using(allocator.clone());
     entries.reserve(capacity);
-    var free = ArrayList<usize>.using(allocator.clone());
+    var free = ArrayList<usize>::using(allocator.clone());
     free.reserve(capacity);
     var i: usize = 0;
     while (i < capacity) {
@@ -285,7 +285,7 @@ pub fn LocalExecutor.using(capacity: usize, allocator: AllocRef): Self {
                 exec: 0,
                 idx: i,
                 enqueued: false,
-                state: Atomic.new(STATE_EMPTY),
+                state: Atomic::new(STATE_EMPTY),
             }
         );
         i += 1;
@@ -295,12 +295,12 @@ pub fn LocalExecutor.using(capacity: usize, allocator: AllocRef): Self {
         j -= 1;
         free.push_within_capacity(j);
     }
-    let ready = Deque<usize>.with_capacity_in(capacity, move allocator);
-    let core = AtomicShared.new(
+    let ready = Deque<usize>::with_capacity_in(capacity, move allocator);
+    let core = AtomicShared::new(
         ExecCore {
-            alive: Atomic.new(true),
-            q_lock: Atomic.new(UNLOCKED),
-            inner: InteriorMut.new(
+            alive: Atomic::new(true),
+            q_lock: Atomic::new(UNLOCKED),
+            inner: InteriorMut::new(
                 ExecQueue {
                     entries: move entries,
                     ready: move ready,
@@ -314,7 +314,7 @@ pub fn LocalExecutor.using(capacity: usize, allocator: AllocRef): Self {
     /// SAFETY(sync): Exclusive initialization of `exec` back-pointer on pinned `ExecCore` before returning `LocalExecutor`.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(
+        let view = SliceMut::from_raw_parts_mut(
             &mut anchor,
             core.get().inner.get_ptr(),
             1
@@ -330,24 +330,24 @@ pub fn LocalExecutor.using(capacity: usize, allocator: AllocRef): Self {
 }
 
 /// The most tasks spawned at once.
-pub fn LocalExecutor.capacity(self: &Self): usize {
+pub fn LocalExecutor.capacity(): usize {
     return self.cap;
 }
 
 /// The tasks spawned and not yet finished.
-pub fn LocalExecutor.len(self: &Self): usize {
+pub fn LocalExecutor.len(): usize {
     let core = self.core.get();
     let _guard = core.acquire_lock();
     /// SAFETY(sync): `core.q_lock` is held by `_guard` while reading `q.live`.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
         return view[0].live;
     }
 }
 
-fn LocalExecutor.link_slot_raw<O: task::Operation>(
-    self: &mut Self,
+mut fn LocalExecutor.link_slot_raw<O: task::Operation>(
+    
     slot_addr: usize,
     link_ptr: Link*,
     scope_addr: usize
@@ -361,7 +361,7 @@ fn LocalExecutor.link_slot_raw<O: task::Operation>(
         let core_addr = (&raw *core).expose_provenance();
         let _guard = core.acquire_lock();
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
         let q = &mut view[0];
         if let free_idx = q.free.pop() {
             let entry = &mut q.entries[free_idx];
@@ -386,8 +386,8 @@ fn LocalExecutor.link_slot_raw<O: task::Operation>(
 
 /// Safely spawns a flow-pinned `slot` and schedules its first poll.
 /// Returns false when the table is full or `slot` is already spawned.
-pub fn LocalExecutor.spawn_in<O: task::Operation>(
-    self: &mut Self,
+pub mut fn LocalExecutor.spawn_in<O: task::Operation>(
+    
     pin slot: &mut Task<O>
 ): bool {
     /// SAFETY(confined): `pin slot` keeps the caller's `Task<O>` stationary until overwritten or dropped, and `drop fn Task` unlinks before free.
@@ -404,8 +404,8 @@ pub fn LocalExecutor.spawn_in<O: task::Operation>(
 ///
 /// SAFETY: `slot` does not move until it finishes or is dropped
 /// (dropping either the executor or `slot` first cleanly unlinks the other).
-pub unsafe fn LocalExecutor.spawn_slot<O: task::Operation>(
-    self: &mut Self,
+pub unsafe mut fn LocalExecutor.spawn_slot<O: task::Operation>(
+    
     slot: &mut Task<O>
 ): bool {
     /// SAFETY(confined): Caller upholds non-relocation of `slot` (e.g., pre-reserved `ArrayList<Task<O>>`) until task completion or drop.
@@ -419,34 +419,34 @@ pub unsafe fn LocalExecutor.spawn_slot<O: task::Operation>(
 
 /// Polls every woken task once (a task woken during its own poll waits for the next call).
 /// Returns the polls made: 0 means nothing is ready, so a frame loop moves on.
-pub fn LocalExecutor.run_until_stalled(self: &mut Self): usize {
+pub mut fn LocalExecutor.run_until_stalled(): usize {
     return self.poll_woken(null);
 }
 
 /// Polls every woken task once with `reactor` in its context (so tasks awaiting timers or
 /// reactor-backed sockets can register and wake cleanly). Returns the polls made: 0 means
 /// nothing is ready.
-pub fn LocalExecutor.run_until_stalled_with(
-    self: &mut Self,
+pub mut fn LocalExecutor.run_until_stalled_with(
+    
     reactor: &mut task::Reactor
 ): usize {
     return self.poll_woken(move reactor);
 }
 
 /// Polls woken tasks until idle or `budget` elapses; returns total polls executed.
-pub fn LocalExecutor.run_for(self: &mut Self, budget: Duration): usize {
+pub mut fn LocalExecutor.run_for(budget: Duration): usize {
     if let n = budget.as_nanos() {
         if (n == 0) {
             return 0;
         }
     }
-    let deadline = Instant.now().checked_add(budget);
+    let deadline = Instant::now().checked_add(budget);
     return self.poll_budgeted(null, 0, true, deadline);
 }
 
 /// Polls woken tasks with `reactor` until idle or `budget` elapses; returns total polls executed.
-pub fn LocalExecutor.run_for_with(
-    self: &mut Self,
+pub mut fn LocalExecutor.run_for_with(
+    
     budget: Duration,
     reactor: &mut task::Reactor
 ): usize {
@@ -455,24 +455,24 @@ pub fn LocalExecutor.run_for_with(
             return 0;
         }
     }
-    let deadline = Instant.now().checked_add(budget);
+    let deadline = Instant::now().checked_add(budget);
     return self.poll_budgeted(move reactor, 0, true, deadline);
 }
 
 /// Polls at most `max_polls` woken tasks (stopping early if stalled); returns total polls executed.
-pub fn LocalExecutor.run_polls(self: &mut Self, max_polls: usize): usize {
+pub mut fn LocalExecutor.run_polls(max_polls: usize): usize {
     if (max_polls == 0) {
         return 0;
     }
     return self.poll_budgeted(null, max_polls, false, null);
 }
 
-fn LocalExecutor.poll_woken(self: &mut Self, var reactor: (&mut task::Reactor)?): usize {
+mut fn LocalExecutor.poll_woken(var reactor: (&mut task::Reactor)?): usize {
     return self.poll_run(move reactor, 0, false, null, true);
 }
 
-fn LocalExecutor.poll_budgeted(
-    self: &mut Self,
+mut fn LocalExecutor.poll_budgeted(
+    
     var reactor: (&mut task::Reactor)?,
     max_polls: usize,
     use_deadline: bool,
@@ -481,8 +481,8 @@ fn LocalExecutor.poll_budgeted(
     return self.poll_run(move reactor, max_polls, use_deadline, deadline, false);
 }
 
-fn LocalExecutor.poll_run(
-    self: &mut Self,
+mut fn LocalExecutor.poll_run(
+    
     var reactor: (&mut task::Reactor)?,
     max_polls: usize,
     use_deadline: bool,
@@ -501,7 +501,7 @@ fn LocalExecutor.poll_run(
         }
         if (!single_pass && use_deadline) {
             if let dl = deadline {
-                if (Instant.now() >= dl) {
+                if (Instant::now() >= dl) {
                     break;
                 }
             }
@@ -512,7 +512,7 @@ fn LocalExecutor.poll_run(
             /// SAFETY(sync): `core.q_lock` is held by `_guard` to snapshot ready-queue length.
             unsafe {
                 var anchor: u8 = 0;
-                let view = SliceMut.from_raw_parts_mut(
+                let view = SliceMut::from_raw_parts_mut(
                     &mut anchor,
                     core.inner.get_ptr(),
                     1
@@ -533,7 +533,7 @@ fn LocalExecutor.poll_run(
             }
             if (!single_pass && use_deadline) {
                 if let dl = deadline {
-                    if (Instant.now() >= dl) {
+                    if (Instant::now() >= dl) {
                         exhausted = true;
                         break;
                     }
@@ -552,7 +552,7 @@ fn LocalExecutor.poll_run(
                 /// SAFETY(sync): `core.q_lock` is held by `_guard` to pop one ready slot and check it out as `STATE_RUNNING`.
                 unsafe {
                     var anchor: u8 = 0;
-                    let view = SliceMut.from_raw_parts_mut(
+                    let view = SliceMut::from_raw_parts_mut(
                         &mut anchor,
                         core.inner.get_ptr(),
                         1
@@ -587,23 +587,23 @@ fn LocalExecutor.poll_run(
                 var hook_to_store: task::CancelHook? = null;
                 /// SAFETY(confined): Executor owns live unmoved slot (`spawn_slot` / `Spawner.link`) and polls it via thread-safe `Waker`.
                 unsafe {
-                    let waker = task::Waker.from_raw(
+                    let waker = task::Waker::from_raw(
                         data,
                         task::WakerVtable { wake: wake, clone: same, release: nothing }
                     );
-                    var task_scope = task::Scope.none();
+                    var task_scope = task::Scope::none();
                     if (scope_address != 0) {
                         var anchor_sc: u8 = 0;
                         let sp = memory_core::with_exposed_provenance<task::Scope>(scope_address);
-                        let sview = SliceMut.from_raw_parts_mut(&mut anchor_sc, sp, 1);
+                        let sview = SliceMut::from_raw_parts_mut(&mut anchor_sc, sp, 1);
                         task_scope = memory_core::replace(
                             &mut sview[0],
-                            task::Scope.none()
+                            task::Scope::none()
                         );
                     }
                     let arm_hook = need_hook && task_scope.has_state();
                     if let r = &mut reactor {
-                        var cx = task::Cx.with_reactor_scope_spawner(
+                        var cx = task::Cx::with_reactor_scope_spawner(
                             &waker,
                             *r,
                             move task_scope,
@@ -614,9 +614,9 @@ fn LocalExecutor.poll_run(
                             hook_to_store = cx.scope.hook_waker(waker.clone(), move rw);
                         }
                         done = poll(task_address, &mut cx);
-                        task_scope = cx.replace_scope(task::Scope.none());
+                        task_scope = cx.replace_scope(task::Scope::none());
                     } else {
-                        var cx = task::Cx.with_scope_spawner(
+                        var cx = task::Cx::with_scope_spawner(
                             &waker,
                             move task_scope,
                             &mut spawner
@@ -625,14 +625,14 @@ fn LocalExecutor.poll_run(
                             hook_to_store = cx.scope.hook_waker(waker.clone(), null);
                         }
                         done = poll(task_address, &mut cx);
-                        task_scope = cx.replace_scope(task::Scope.none());
+                        task_scope = cx.replace_scope(task::Scope::none());
                     }
                     if (scope_address != 0) {
                         var anchor_back: u8 = 0;
                         let sp_back = memory_core::with_exposed_provenance<task::Scope>(
                             scope_address
                         );
-                        let sview_back = SliceMut.from_raw_parts_mut(
+                        let sview_back = SliceMut::from_raw_parts_mut(
                             &mut anchor_back,
                             sp_back,
                             1
@@ -651,7 +651,7 @@ fn LocalExecutor.poll_run(
                         /// SAFETY(sync): `core.q_lock` is held by `_hguard` while attaching `CancelHook` on live slot.
                         unsafe {
                             var anchor_h: u8 = 0;
-                            let view_h = SliceMut.from_raw_parts_mut(
+                            let view_h = SliceMut::from_raw_parts_mut(
                                 &mut anchor_h,
                                 core.inner.get_ptr(),
                                 1
@@ -669,7 +669,7 @@ fn LocalExecutor.poll_run(
                     /// SAFETY(sync): Atomic CAS updates live `Entry.state` checked out at `claimed_gen`.
                     unsafe {
                         var anchor_st: u8 = 0;
-                        let view_st = SliceMut.from_raw_parts_mut(
+                        let view_st = SliceMut::from_raw_parts_mut(
                             &mut anchor_st,
                             core.inner.get_ptr(),
                             1
@@ -697,7 +697,7 @@ fn LocalExecutor.poll_run(
                         /// SAFETY(sync): `core.q_lock` is held by `_qguard` to push re-woken `idx` into `ready`.
                         unsafe {
                             var anchor_rq: u8 = 0;
-                            let view_rq = SliceMut.from_raw_parts_mut(
+                            let view_rq = SliceMut::from_raw_parts_mut(
                                 &mut anchor_rq,
                                 core.inner.get_ptr(),
                                 1
@@ -732,7 +732,7 @@ fn LocalExecutor.poll_run(
 
 /// Polls woken tasks until none is spawned (spinning while all are pending: leaves that wait
 /// on the OS belong under a reactor executor).
-pub fn LocalExecutor.run(self: &mut Self) {
+pub mut fn LocalExecutor.run() {
     while (self.len() > 0) {
         let ran = self.run_until_stalled();
         if (ran == 0 && self.len() == 0) {
@@ -748,7 +748,7 @@ drop fn LocalExecutor(self: &mut LocalExecutor) {
     /// SAFETY(raw-rw): Live unmoved `Task` slot `entry.link` gets `owner = 0` detached during executor drop.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
         let q = &mut view[0];
         var i: usize = 0;
         while (i < q.entries.len()) {
@@ -779,7 +779,7 @@ fn release_entry_with_gen(core: &ExecCore, i: usize, expected_gen: u32, check_ge
     /// SAFETY(raw-rw): `core.q_lock` serializes slot release, generation increment, and `Task.link` detach.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, core.inner.get_ptr(), 1);
         let q = &mut view[0];
         if (i >= q.entries.len()) {
             return;
@@ -888,7 +888,7 @@ fn wake(data: usize) {
                                 ) {
                                     if (!(*entry).enqueued) {
                                         var anchor: u8 = 0;
-                                        let view = SliceMut.from_raw_parts_mut(
+                                        let view = SliceMut::from_raw_parts_mut(
                                             &mut anchor,
                                             (*exec).inner.get_ptr(),
                                             1

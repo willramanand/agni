@@ -33,7 +33,7 @@ const LIMB_BASE: u64 = 1000000000;
 const LIMB_BASE_U32: u32 = 1000000000;
 
 /// Error returned when parsing, converting, rounding, or performing arithmetic on `Decimal`.
-pub enum DecimalError impl ops::Eq, fmt::Describe, Copy {
+pub enum DecimalError: ops::Eq, fmt::Describe, Copy {
     /// Input text is empty.
     empty,
     /// Input text is not valid decimal syntax or value is not an exact integer in `to_i64` / `to_i128`.
@@ -60,12 +60,12 @@ fn decimal_err_id(e: DecimalError): u32 {
 }
 
 /// Equality check for `DecimalError`.
-pub fn DecimalError.eq(self: &Self, other: &Self): bool {
+pub fn DecimalError.eq(other: &Self): bool {
     return decimal_err_id(*self) == decimal_err_id(*other);
 }
 
 /// Human-readable description of a `DecimalError`.
-pub fn DecimalError.description(self: &Self): StringView {
+pub fn DecimalError.description(): StringView {
     return match *self {
         .empty => "empty decimal input",
         .invalid_syntax => "invalid decimal syntax",
@@ -77,7 +77,7 @@ pub fn DecimalError.description(self: &Self): StringView {
 }
 
 /// Rounding strategy used by `Decimal.round`, `Decimal.rescale`, and `Decimal.div_with`.
-pub enum RoundingMode impl ops::Eq, fmt::Describe, Copy {
+pub enum RoundingMode: ops::Eq, fmt::Describe, Copy {
     /// Round to nearest neighbor; exact `.5` ties round toward an even last kept digit.
     half_even,
     /// Round to nearest neighbor; exact `.5` ties round away from zero (`2.5 -> 3`, `-2.5 -> -3`).
@@ -104,12 +104,12 @@ fn rounding_mode_id(m: RoundingMode): u32 {
 }
 
 /// Equality check for `RoundingMode`.
-pub fn RoundingMode.eq(self: &Self, other: &Self): bool {
+pub fn RoundingMode.eq(other: &Self): bool {
     return rounding_mode_id(*self) == rounding_mode_id(*other);
 }
 
 /// Human-readable name of a `RoundingMode`.
-pub fn RoundingMode.description(self: &Self): StringView {
+pub fn RoundingMode.description(): StringView {
     return match *self {
         .half_even => "half_even",
         .half_up => "half_up",
@@ -125,11 +125,11 @@ pub fn RoundingMode.description(self: &Self): StringView {
 ///
 /// Scale (trailing fractional zeros) is preserved (`1.50` has scale 2), while equality (`Eq`) and
 /// ordering (`Order`) are numeric (`1.50 == 1.5`).
-pub struct Decimal impl ops::Eq, ops::Order, Hash, fmt::Describe, Parse {
+pub struct Decimal: ops::Eq, ops::Order, Hash, fmt::Describe, Parse {
     text: String;
 }
 
-type Decimal.Error = DecimalError;
+type Decimal::Error = DecimalError;
 
 fn from_digit_parts(
     negative: bool,
@@ -147,7 +147,7 @@ fn from_digit_parts(
             break;
         }
     }
-    var out = ArrayList<u8>.with_capacity(
+    var out = ArrayList<u8>::with_capacity(
         int_digits.len() - start + frac_digits.len() + 3
     );
     if (negative && !zero) {
@@ -162,11 +162,11 @@ fn from_digit_parts(
         out.push(b'.');
         out.extend_from_slice(frac_digits);
     }
-    let text = match String.from_utf8(move out) {
+    let text = match String::from_utf8(move out) {
         ok(s) => move s,
         err(_) => {
             assert(false, "unreachable: Decimal ASCII digits are valid UTF-8");
-            return Decimal { text: String.new() };
+            return Decimal { text: String::new() };
         },
     };
     return Decimal { text: move text };
@@ -175,15 +175,15 @@ fn from_digit_parts(
 fn format_u128_with_scale(negative: bool, mag: u128, scale: usize): Decimal {
     if (mag == 0) {
         if (scale == 0) {
-            return Decimal.zero();
+            return Decimal::zero();
         }
-        var out = ArrayList<u8>.with_capacity(scale + 2);
+        var out = ArrayList<u8>::with_capacity(scale + 2);
         out.push(b'0');
         out.push(b'.');
         for (_i in 0..scale) {
             out.push(b'0');
         }
-        return Decimal { text: String.from_utf8_lossy(out.as_slice()) };
+        return Decimal { text: String::from_utf8_lossy(out.as_slice()) };
     }
     // Extract decimal digits into stack buffer (max 39 digits for u128::MAX).
     var buf: u8[48] = [0; 48];
@@ -195,7 +195,7 @@ fn format_u128_with_scale(negative: bool, mag: u128, scale: usize): Decimal {
         x /= (10 as u128);
     }
     let total_len = if (n > scale) { n } else { scale + 1 };
-    var out = ArrayList<u8>.with_capacity(total_len + 2);
+    var out = ArrayList<u8>::with_capacity(total_len + 2);
     if (negative) {
         out.push(b'-');
     }
@@ -231,17 +231,17 @@ fn format_u128_with_scale(negative: bool, mag: u128, scale: usize): Decimal {
             out.push(buf[i]);
         }
     }
-    return Decimal { text: String.from_utf8_lossy(out.as_slice()) };
+    return Decimal { text: String::from_utf8_lossy(out.as_slice()) };
 }
 
 /// Returns `0`.
-pub fn Decimal.zero(): Decimal {
-    return Decimal { text: String.from("0") };
+pub fn Decimal::zero(): Decimal {
+    return Decimal { text: String::from("0") };
 }
 
 /// Returns `1`.
-pub fn Decimal.one(): Decimal {
-    return Decimal { text: String.from("1") };
+pub fn Decimal::one(): Decimal {
+    return Decimal { text: String::from("1") };
 }
 
 /// Parses decimal text: optional sign, digits with an optional `.` (`.5` and `5.` accepted), and
@@ -252,10 +252,10 @@ pub fn Decimal.one(): Decimal {
 /// @fails overflow if the expanded scale exceeds supported bounds.
 /// @fails division_by_zero,invalid_scale These cases belong to other operations on the shared error
 /// type.
-pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
+pub fn Decimal::parse(text: StringView): Decimal fails DecimalError {
     let b = text.bytes();
     if (b.len() == 0) {
-        return err(DecimalError.empty);
+        return err(DecimalError::empty);
     }
     var i: usize = 0;
     var negative = false;
@@ -290,13 +290,13 @@ pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
         frac_end = i;
     }
     if (int_end == int_start && frac_end == frac_start) {
-        return err(DecimalError.invalid_syntax);
+        return err(DecimalError::invalid_syntax);
     }
     let int_slice = b[int_start..int_end];
     let frac_slice = b[frac_start..frac_end];
     if (i == b.len()) {
         if (frac_slice.len() > MAX_SCALE) {
-            return err(DecimalError.overflow);
+            return err(DecimalError::overflow);
         }
         let int_len = int_end - int_start;
         let frac_len = frac_end - frac_start;
@@ -304,7 +304,7 @@ pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
         let canonical_frac = !has_dot || frac_len > 0;
         let canonical_sign = !has_plus && (!negative || any_nonzero);
         if (canonical_int && canonical_frac && canonical_sign) {
-            return ok(Decimal { text: String.from(text) });
+            return ok(Decimal { text: String::from(text) });
         }
         return ok(from_digit_parts(negative, int_slice, frac_slice));
     }
@@ -320,32 +320,32 @@ pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
         while (i < b.len() && b[i].is_ascii_digit()) {
             exp = exp * 10 + ((b[i] - b'0') as usize);
             if (exp > MAX_DECIMAL_EXPONENT) {
-                return err(DecimalError.exponent_out_of_range);
+                return err(DecimalError::exponent_out_of_range);
             }
             i += 1;
         }
         if (i == start) {
-            return err(DecimalError.invalid_syntax);
+            return err(DecimalError::invalid_syntax);
         }
     }
     if (i != b.len()) {
-        return err(DecimalError.invalid_syntax);
+        return err(DecimalError::invalid_syntax);
     }
     if (exp == 0) {
         if (frac_slice.len() > MAX_SCALE) {
-            return err(DecimalError.overflow);
+            return err(DecimalError::overflow);
         }
         return ok(from_digit_parts(negative, int_slice, frac_slice));
     }
-    var all = ArrayList<u8>.with_capacity(int_slice.len() + frac_slice.len());
+    var all = ArrayList<u8>::with_capacity(int_slice.len() + frac_slice.len());
     all.extend_from_slice(int_slice);
     all.extend_from_slice(frac_slice);
-    var ip = ArrayList<u8>.new();
-    var fp = ArrayList<u8>.new();
+    var ip = ArrayList<u8>::new();
+    var fp = ArrayList<u8>::new();
     if (exp_neg && exp >= int_slice.len()) {
         let lead_zeros = exp - int_slice.len();
         if (lead_zeros > MAX_SCALE || all.len() > MAX_SCALE - lead_zeros) {
-            return err(DecimalError.overflow);
+            return err(DecimalError::overflow);
         }
         for (_z in 0..lead_zeros) {
             fp.push(b'0');
@@ -354,7 +354,7 @@ pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
     } else if (!exp_neg && exp >= frac_slice.len()) {
         let p = int_slice.len() + exp;
         if (p - all.len() > (MAX_SCALE * 2)) {
-            return err(DecimalError.overflow);
+            return err(DecimalError::overflow);
         }
         ip.extend_from_slice(all.as_slice());
         for (_z in all.len()..p) {
@@ -363,7 +363,7 @@ pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
     } else {
         let p = if (exp_neg) { int_slice.len() - exp } else { int_slice.len() + exp };
         if (all.len() - p > MAX_SCALE) {
-            return err(DecimalError.overflow);
+            return err(DecimalError::overflow);
         }
         ip.extend_from_slice(all.as_slice()[0..p]);
         fp.extend_from_slice(all.as_slice()[p..all.len()]);
@@ -378,13 +378,13 @@ pub fn Decimal.parse(text: StringView): Decimal fails DecimalError {
 /// @fails overflow if the expanded scale exceeds supported bounds.
 /// @fails division_by_zero,invalid_scale These cases belong to other operations on the shared error
 /// type.
-pub fn Decimal.parse_str(text: StringView): Decimal fails DecimalError {
-    return Decimal.parse(text);
+pub fn Decimal::parse_str(text: StringView): Decimal fails DecimalError {
+    return Decimal::parse(text);
 }
 
 /// Constructs an exact `Decimal` from an `i64`.
-pub fn Decimal.from_i64(v: i64): Decimal {
-    var out = ArrayList<u8>.with_capacity(20);
+pub fn Decimal::from_i64(v: i64): Decimal {
+    var out = ArrayList<u8>::with_capacity(20);
     let mag = v.unsigned_abs();
     push_padded_u64(&mut out, mag, 1);
     let none: u8[0] = [];
@@ -392,22 +392,22 @@ pub fn Decimal.from_i64(v: i64): Decimal {
 }
 
 /// Constructs an exact `Decimal` from a `u64`.
-pub fn Decimal.from_u64(v: u64): Decimal {
-    var out = ArrayList<u8>.with_capacity(20);
+pub fn Decimal::from_u64(v: u64): Decimal {
+    var out = ArrayList<u8>::with_capacity(20);
     push_padded_u64(&mut out, v, 1);
     let none: u8[0] = [];
     return from_digit_parts(false, out.as_slice(), (&none)[0..0]);
 }
 
 /// Constructs an exact `Decimal` from an `i128`.
-pub fn Decimal.from_i128(v: i128): Decimal {
+pub fn Decimal::from_i128(v: i128): Decimal {
     let neg = v < 0;
     let mag = v.unsigned_abs();
     return format_u128_with_scale(neg, mag, 0);
 }
 
 /// Constructs an exact `Decimal` from a `u128`.
-pub fn Decimal.from_u128(v: u128): Decimal {
+pub fn Decimal::from_u128(v: u128): Decimal {
     return format_u128_with_scale(false, v, 0);
 }
 
@@ -416,9 +416,9 @@ pub fn Decimal.from_u128(v: u128): Decimal {
 /// @fails overflow The coefficient or result cannot be represented at the required scale.
 /// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
 /// operations on the shared error type.
-pub fn Decimal.from_parts(mantissa: i128, scale: usize): Decimal fails DecimalError {
+pub fn Decimal::from_parts(mantissa: i128, scale: usize): Decimal fails DecimalError {
     if (scale > MAX_SCALE) {
-        return err(DecimalError.invalid_scale);
+        return err(DecimalError::invalid_scale);
     }
     let neg = mantissa < 0;
     let mag = mantissa.unsigned_abs();
@@ -430,45 +430,45 @@ pub fn Decimal.from_parts(mantissa: i128, scale: usize): Decimal fails DecimalEr
 /// @fails overflow The coefficient or result cannot be represented at the required scale.
 /// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
 /// operations on the shared error type.
-pub fn Decimal.from_unsigned_parts(
+pub fn Decimal::from_unsigned_parts(
     negative: bool,
     mantissa: u128,
     scale: usize
 ): Decimal fails DecimalError {
     if (scale > MAX_SCALE) {
-        return err(DecimalError.invalid_scale);
+        return err(DecimalError::invalid_scale);
     }
     return ok(format_u128_with_scale(negative, mantissa, scale));
 }
 
 /// Returns a copy of this `Decimal`.
-pub fn Decimal.clone(self: &Self): Decimal {
-    return Decimal { text: String.from(self.text.view()) };
+pub fn Decimal.clone(): Decimal {
+    return Decimal { text: String::from(self.text.view()) };
 }
 
 /// Canonical text view (`-12.340`, `0.5`, `7`), borrowing `self`.
-pub fn Decimal.view(self: &Self): StringView {
+pub fn Decimal.view(): StringView {
     return self.text.view();
 }
 
 /// `fmt::Describe` conformance (canonical decimal text).
-pub fn Decimal.description(self: &Self): StringView {
+pub fn Decimal.description(): StringView {
     return self.text.view();
 }
 
 /// Returns an owned canonical `String`.
-pub fn Decimal.to_string(self: &Self): String {
-    return String.from(self.text.view());
+pub fn Decimal.to_string(): String {
+    return String::from(self.text.view());
 }
 
 /// Appends the canonical decimal text to `out`.
-pub fn Decimal.format_to(self: &Self, out: &mut String) {
+pub fn Decimal.format_to(out: &mut String) {
     out.push_str(self.text.view());
 }
 
 /// Writes the canonical decimal text to `out`.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn Decimal.write_to<ref W: Write>(self: &Self, out: &mut W): void fails IoError {
+pub fn Decimal.write_to<ref W: Write>(out: &mut W): void fails IoError {
     return write_all(out, self.text.view().bytes());
 }
 
@@ -495,7 +495,7 @@ fn split_canonical(d: &Decimal): (bool, Slice<u8>, Slice<u8>) {
 }
 
 /// Digits after the point (`1.250` -> `3`, `7` -> `0`).
-pub fn Decimal.scale(self: &Self): usize {
+pub fn Decimal.scale(): usize {
     let b = self.text.view().bytes();
     for (i in 0..b.len()) {
         if (b[i] == b'.') {
@@ -507,7 +507,7 @@ pub fn Decimal.scale(self: &Self): usize {
 
 /// Significant digits a SQL `NUMERIC(p, s)` needs for this value: integer digits (none for a
 /// leading `0`) plus the scale, at least `1`.
-pub fn Decimal.precision(self: &Self): usize {
+pub fn Decimal.precision(): usize {
     let b = self.text.view().bytes();
     var int_digits: usize = 0;
     var i: usize = 0;
@@ -527,7 +527,7 @@ pub fn Decimal.precision(self: &Self): usize {
 }
 
 /// Returns `true` if this decimal equals zero (`0`, `0.00`, ...).
-pub fn Decimal.is_zero(self: &Self): bool {
+pub fn Decimal.is_zero(): bool {
     let b = self.text.view().bytes();
     for (i in 0..b.len()) {
         if (b[i] >= b'1' && b[i] <= b'9') {
@@ -538,18 +538,18 @@ pub fn Decimal.is_zero(self: &Self): bool {
 }
 
 /// Returns `true` if this decimal is strictly less than zero.
-pub fn Decimal.is_negative(self: &Self): bool {
+pub fn Decimal.is_negative(): bool {
     let b = self.text.view().bytes();
     return b.len() > 0 && b[0] == b'-';
 }
 
 /// Returns `true` if this decimal is strictly greater than zero.
-pub fn Decimal.is_positive(self: &Self): bool {
+pub fn Decimal.is_positive(): bool {
     return !self.is_negative() && !self.is_zero();
 }
 
 /// Returns `true` if this decimal has no non-zero fractional digits (`12.00` is `true`).
-pub fn Decimal.is_integer(self: &Self): bool {
+pub fn Decimal.is_integer(): bool {
     let (_neg, _ip, fp) = split_canonical(self);
     for (i in 0..fp.len()) {
         if (fp[i] != b'0') {
@@ -559,7 +559,7 @@ pub fn Decimal.is_integer(self: &Self): bool {
     return true;
 }
 
-fn Decimal.trimmed_len(self: &Self): usize {
+fn Decimal.trimmed_len(): usize {
     let b = self.text.view().bytes();
     if (self.scale() == 0) {
         return b.len();
@@ -575,13 +575,13 @@ fn Decimal.trimmed_len(self: &Self): usize {
 }
 
 /// Returns a copy with trailing fractional zeros (and trailing `.` if integer) removed.
-pub fn Decimal.normalize(self: &Self): Decimal {
+pub fn Decimal.normalize(): Decimal {
     let n = self.trimmed_len();
-    return Decimal { text: String.from(self.text.view().slice(0, n)) };
+    return Decimal { text: String::from(self.text.view().slice(0, n)) };
 }
 
 /// Numeric equality (`1.50 == 1.5`, `0.00 == 0`).
-pub fn Decimal.eq(self: &Self, other: &Self): bool {
+pub fn Decimal.eq(other: &Self): bool {
     let n = self.trimmed_len();
     if (n != other.trimmed_len()) {
         return false;
@@ -605,18 +605,18 @@ fn compare_abs_slices(
     let a_eff: usize = if (a_int.len() == 1 && a_int[0] == b'0') { 0 } else { a_int.len() };
     let b_eff: usize = if (b_int.len() == 1 && b_int[0] == b'0') { 0 } else { b_int.len() };
     if (a_eff < b_eff) {
-        return ops::Ordering.less;
+        return ops::Ordering::less;
     }
     if (a_eff > b_eff) {
-        return ops::Ordering.greater;
+        return ops::Ordering::greater;
     }
     if (a_eff > 0) {
         for (i in 0..a_eff) {
             if (a_int[i] < b_int[i]) {
-                return ops::Ordering.less;
+                return ops::Ordering::less;
             }
             if (a_int[i] > b_int[i]) {
-                return ops::Ordering.greater;
+                return ops::Ordering::greater;
             }
         }
     }
@@ -625,32 +625,32 @@ fn compare_abs_slices(
         let da = if (i < a_frac.len()) { a_frac[i] } else { b'0' };
         let db = if (i < b_frac.len()) { b_frac[i] } else { b'0' };
         if (da < db) {
-            return ops::Ordering.less;
+            return ops::Ordering::less;
         }
         if (da > db) {
-            return ops::Ordering.greater;
+            return ops::Ordering::greater;
         }
     }
-    return ops::Ordering.equal;
+    return ops::Ordering::equal;
 }
 
 /// Numeric total ordering (`-1.5 < 0 == 0.00 < 1.50 == 1.5`).
-pub fn Decimal.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn Decimal.compare(other: &Self): ops::Ordering {
     let sz = self.is_zero();
     let oz = other.is_zero();
     if (sz && oz) {
-        return ops::Ordering.equal;
+        return ops::Ordering::equal;
     }
     let (a_neg, a_int, a_frac) = split_canonical(self);
     let (b_neg, b_int, b_frac) = split_canonical(other);
     if (sz) {
-        return if (b_neg) { ops::Ordering.greater } else { ops::Ordering.less };
+        return if (b_neg) { ops::Ordering::greater } else { ops::Ordering::less };
     }
     if (oz) {
-        return if (a_neg) { ops::Ordering.less } else { ops::Ordering.greater };
+        return if (a_neg) { ops::Ordering::less } else { ops::Ordering::greater };
     }
     if (a_neg != b_neg) {
-        return if (a_neg) { ops::Ordering.less } else { ops::Ordering.greater };
+        return if (a_neg) { ops::Ordering::less } else { ops::Ordering::greater };
     }
     let mag_ord = compare_abs_slices(a_int, a_frac, b_int, b_frac);
     if (a_neg) {
@@ -661,7 +661,7 @@ pub fn Decimal.compare(self: &Self, other: &Self): ops::Ordering {
 
 /// Feeds the normalized (trailing-zero-trimmed) canonical bytes into `state`, preserving
 /// `a == b => a.hash == b.hash`.
-pub fn Decimal.hash(self: &Self, state: &mut SipHash13) {
+pub fn Decimal.hash(state: &mut SipHash13) {
     let n = self.trimmed_len();
     state.write(self.text.view().bytes()[0..n]);
     let sentinel: u8[1] = [0xFF];
@@ -674,12 +674,12 @@ pub fn Decimal.hash(self: &Self, state: &mut SipHash13) {
 /// @fails invalid_scale The requested scale is outside the supported range.
 /// @fails empty,exponent_out_of_range,division_by_zero These cases belong to other operations on the
 /// shared error type.
-pub fn Decimal.to_i64(self: &Self): i64 fails DecimalError {
+pub fn Decimal.to_i64(): i64 fails DecimalError {
     let v = try self.to_i128();
     let min_i64: i64 = -9223372036854775807 - 1;
     let max_i64: i64 = 9223372036854775807;
     if (v < (min_i64 as i128) || v > (max_i64 as i128)) {
-        return err(DecimalError.overflow);
+        return err(DecimalError::overflow);
     }
     return ok(v as i64); // Both signed endpoints were checked in i128.
 }
@@ -690,11 +690,11 @@ pub fn Decimal.to_i64(self: &Self): i64 fails DecimalError {
 /// @fails invalid_scale The requested scale is outside the supported range.
 /// @fails empty,exponent_out_of_range,division_by_zero These cases belong to other operations on the
 /// shared error type.
-pub fn Decimal.to_i128(self: &Self): i128 fails DecimalError {
+pub fn Decimal.to_i128(): i128 fails DecimalError {
     let (neg, ip, fp) = split_canonical(self);
     for (k in 0..fp.len()) {
         if (fp[k] != b'0') {
-            return err(DecimalError.invalid_syntax);
+            return err(DecimalError::invalid_syntax);
         }
     }
     let max_u: u128 = ((0 as u128) -% 1) >> 1;
@@ -703,7 +703,7 @@ pub fn Decimal.to_i128(self: &Self): i128 fails DecimalError {
     for (i in 0..ip.len()) {
         let d = (ip[i] - b'0') as u128;
         if (mag > (limit - d) / (10 as u128)) {
-            return err(DecimalError.overflow);
+            return err(DecimalError::overflow);
         }
         mag = mag * (10 as u128) + d;
     }
@@ -721,27 +721,27 @@ pub fn Decimal.to_i128(self: &Self): i128 fails DecimalError {
 }
 
 /// Negates `self` (preserving scale; zero remains non-negative).
-pub fn Decimal.neg(self: &Self): Decimal {
+pub fn Decimal.neg(): Decimal {
     if (self.is_zero()) {
         return self.clone();
     }
     let v = self.text.view();
     if (self.is_negative()) {
-        return Decimal { text: String.from(v.slice(1, v.byte_len())) };
+        return Decimal { text: String::from(v.slice(1, v.byte_len())) };
     }
-    var out = String.with_capacity(v.byte_len() + 1);
+    var out = String::with_capacity(v.byte_len() + 1);
     out.push('-');
     out.push_str(v);
     return Decimal { text: move out };
 }
 
 /// Absolute value of `self` (preserving scale).
-pub fn Decimal.abs(self: &Self): Decimal {
+pub fn Decimal.abs(): Decimal {
     if (!self.is_negative()) {
         return self.clone();
     }
     let v = self.text.view();
-    return Decimal { text: String.from(v.slice(1, v.byte_len())) };
+    return Decimal { text: String::from(v.slice(1, v.byte_len())) };
 }
 
 // ---- Fast u128 helpers + base-10^9 BigUint arithmetic ----
@@ -792,27 +792,27 @@ struct BigUint {
     limbs: ArrayList<u32>;
 }
 
-fn BigUint.zero(): BigUint {
-    return BigUint { limbs: ArrayList<u32>.new() };
+fn BigUint::zero(): BigUint {
+    return BigUint { limbs: ArrayList<u32>::new() };
 }
 
-fn BigUint.trim(self: &mut Self) {
+mut fn BigUint.trim() {
     while (self.limbs.len() > 0 && self.limbs[self.limbs.len() - 1] == 0) {
         self.limbs.pop();
     }
 }
 
-fn BigUint.is_zero(self: &Self): bool {
+fn BigUint.is_zero(): bool {
     return self.limbs.len() == 0;
 }
 
-fn BigUint.from_digits_padded(
+fn BigUint::from_digits_padded(
     int_digits: Slice<u8>,
     frac_digits: Slice<u8>,
     pad_zeros: usize
 ): BigUint {
     let total = int_digits.len() + frac_digits.len() + pad_zeros;
-    var digits = ArrayList<u8>.with_capacity(total);
+    var digits = ArrayList<u8>::with_capacity(total);
     digits.extend_from_slice(int_digits);
     digits.extend_from_slice(frac_digits);
     for (_i in 0..pad_zeros) {
@@ -824,11 +824,11 @@ fn BigUint.from_digits_padded(
         start += 1;
     }
     if (start == sl.len()) {
-        return BigUint.zero();
+        return BigUint::zero();
     }
     let nz = sl[start..sl.len()];
     let limb_cap = (nz.len() + 8) / 9;
-    var limbs = ArrayList<u32>.with_capacity(limb_cap);
+    var limbs = ArrayList<u32>::with_capacity(limb_cap);
     var pos = nz.len();
     while (pos > 0) {
         let chunk_start = if (pos >= 9) { pos - 9 } else { 0 };
@@ -844,33 +844,33 @@ fn BigUint.from_digits_padded(
     return out;
 }
 
-fn BigUint.compare(self: &Self, other: &Self): ops::Ordering {
+fn BigUint.compare(other: &Self): ops::Ordering {
     if (self.limbs.len() < other.limbs.len()) {
-        return ops::Ordering.less;
+        return ops::Ordering::less;
     }
     if (self.limbs.len() > other.limbs.len()) {
-        return ops::Ordering.greater;
+        return ops::Ordering::greater;
     }
     var i = self.limbs.len();
     while (i > 0) {
         i -= 1;
         if (self.limbs[i] < other.limbs[i]) {
-            return ops::Ordering.less;
+            return ops::Ordering::less;
         }
         if (self.limbs[i] > other.limbs[i]) {
-            return ops::Ordering.greater;
+            return ops::Ordering::greater;
         }
     }
-    return ops::Ordering.equal;
+    return ops::Ordering::equal;
 }
 
-fn BigUint.add(self: &Self, other: &Self): BigUint {
+fn BigUint.add(other: &Self): BigUint {
     let n = if (self.limbs.len() > other.limbs.len()) {
         self.limbs.len()
     } else {
         other.limbs.len()
     };
-    var out = ArrayList<u32>.with_capacity(n + 1);
+    var out = ArrayList<u32>::with_capacity(n + 1);
     var carry: u32 = 0;
     for (i in 0..n) {
         let a = if (i < self.limbs.len()) { self.limbs[i] } else { 0 };
@@ -893,8 +893,8 @@ fn BigUint.add(self: &Self, other: &Self): BigUint {
 }
 
 // Requires `self >= other`.
-fn BigUint.sub_ge(self: &Self, other: &Self): BigUint {
-    var out = ArrayList<u32>.with_capacity(self.limbs.len());
+fn BigUint.sub_ge(other: &Self): BigUint {
+    var out = ArrayList<u32>::with_capacity(self.limbs.len());
     var borrow: i64 = 0;
     for (i in 0..self.limbs.len()) {
         let a = self.limbs[i] as i64;
@@ -913,13 +913,13 @@ fn BigUint.sub_ge(self: &Self, other: &Self): BigUint {
     return res;
 }
 
-fn BigUint.mul(self: &Self, other: &Self): BigUint {
+fn BigUint.mul(other: &Self): BigUint {
     if (self.is_zero() || other.is_zero()) {
-        return BigUint.zero();
+        return BigUint::zero();
     }
     let na = self.limbs.len();
     let nb = other.limbs.len();
-    var out = ArrayList<u32>.with_capacity(na + nb);
+    var out = ArrayList<u32>::with_capacity(na + nb);
     for (var k: usize = 0; k < na + nb; k += 1) {
         out.push(0);
     }
@@ -939,11 +939,11 @@ fn BigUint.mul(self: &Self, other: &Self): BigUint {
     return res;
 }
 
-fn BigUint.mul_u32(self: &Self, m: u32): BigUint {
+fn BigUint.mul_u32(m: u32): BigUint {
     if (self.is_zero() || m == 0) {
-        return BigUint.zero();
+        return BigUint::zero();
     }
-    var out = ArrayList<u32>.with_capacity(self.limbs.len() + 1);
+    var out = ArrayList<u32>::with_capacity(self.limbs.len() + 1);
     var carry: u64 = 0;
     let m64 = m as u64;
     for (i in 0..self.limbs.len()) {
@@ -959,13 +959,13 @@ fn BigUint.mul_u32(self: &Self, m: u32): BigUint {
     return res;
 }
 
-fn BigUint.add_u32(self: &Self, v: u32): BigUint {
+fn BigUint.add_u32(v: u32): BigUint {
     if (v == 0) {
-        var copy = ArrayList<u32>.with_capacity(self.limbs.len());
+        var copy = ArrayList<u32>::with_capacity(self.limbs.len());
         copy.extend_from_slice(self.limbs.as_slice());
         return BigUint { limbs: move copy };
     }
-    var out = ArrayList<u32>.with_capacity(self.limbs.len() + 1);
+    var out = ArrayList<u32>::with_capacity(self.limbs.len() + 1);
     var carry = v as u64;
     for (i in 0..self.limbs.len()) {
         let sum = (self.limbs[i] as u64) + carry;
@@ -980,9 +980,9 @@ fn BigUint.add_u32(self: &Self, v: u32): BigUint {
     return res;
 }
 
-fn BigUint.mul_pow10(self: &Self, exp: usize): BigUint {
+fn BigUint.mul_pow10(exp: usize): BigUint {
     if (self.is_zero() || exp == 0) {
-        var copy = ArrayList<u32>.with_capacity(self.limbs.len());
+        var copy = ArrayList<u32>::with_capacity(self.limbs.len());
         copy.extend_from_slice(self.limbs.as_slice());
         return BigUint { limbs: move copy };
     }
@@ -995,13 +995,13 @@ fn BigUint.mul_pow10(self: &Self, exp: usize): BigUint {
     let scaled = if (rem_pow > 1) {
         self.mul_u32(rem_pow)
     } else {
-        let copy = BigUint.add_u32(self, 0);
+        let copy = BigUint::add_u32(self, 0);
         move copy
     };
     if (whole_limbs == 0) {
         return scaled;
     }
-    var out = ArrayList<u32>.with_capacity(whole_limbs + scaled.limbs.len());
+    var out = ArrayList<u32>::with_capacity(whole_limbs + scaled.limbs.len());
     for (_z in 0..whole_limbs) {
         out.push(0);
     }
@@ -1009,18 +1009,18 @@ fn BigUint.mul_pow10(self: &Self, exp: usize): BigUint {
     return BigUint { limbs: move out };
 }
 
-fn BigUint.is_odd(self: &Self): bool {
+fn BigUint.is_odd(): bool {
     if (self.limbs.len() == 0) {
         return false;
     }
     return (self.limbs[0] & 1) == 1;
 }
 
-fn BigUint.div_mod_u32(self: &Self, d: u32): (BigUint, u32) {
+fn BigUint.div_mod_u32(d: u32): (BigUint, u32) {
     if (self.is_zero()) {
-        return (BigUint.zero(), 0);
+        return (BigUint::zero(), 0);
     }
-    var q_rev = ArrayList<u32>.with_capacity(self.limbs.len());
+    var q_rev = ArrayList<u32>::with_capacity(self.limbs.len());
     var rem: u64 = 0;
     let d64 = d as u64;
     var i = self.limbs.len();
@@ -1030,7 +1030,7 @@ fn BigUint.div_mod_u32(self: &Self, d: u32): (BigUint, u32) {
         q_rev.push((cur / d64) as u32); // rem < d64 bounds the quotient below LIMB_BASE.
         rem = cur % d64;
     }
-    var q_limbs = ArrayList<u32>.with_capacity(q_rev.len());
+    var q_limbs = ArrayList<u32>::with_capacity(q_rev.len());
     var j = q_rev.len();
     while (j > 0) {
         j -= 1;
@@ -1043,20 +1043,20 @@ fn BigUint.div_mod_u32(self: &Self, d: u32): (BigUint, u32) {
 
 // Multi-limb BigUint division (`self / other`, `self % other`), binary-searching each base-10^9
 // quotient limb after shifting limbs from top to bottom.
-fn BigUint.div_mod(self: &Self, other: &Self): (BigUint, BigUint) {
+fn BigUint.div_mod(other: &Self): (BigUint, BigUint) {
     let ord = self.compare(other);
     if (ord.is_lt()) {
-        return (BigUint.zero(), self.add_u32(0));
+        return (BigUint::zero(), self.add_u32(0));
     }
     if (ord.is_eq()) {
-        return (BigUint.zero().add_u32(1), BigUint.zero());
+        return (BigUint::zero().add_u32(1), BigUint::zero());
     }
     if (other.limbs.len() == 1) {
         let (q, r) = self.div_mod_u32(other.limbs[0]);
-        return (move q, BigUint.zero().add_u32(r));
+        return (move q, BigUint::zero().add_u32(r));
     }
-    var q_rev = ArrayList<u32>.with_capacity(self.limbs.len());
-    var rem = BigUint.zero();
+    var q_rev = ArrayList<u32>::with_capacity(self.limbs.len());
+    var rem = BigUint::zero();
     var i = self.limbs.len();
     while (i > 0) {
         i -= 1;
@@ -1089,7 +1089,7 @@ fn BigUint.div_mod(self: &Self, other: &Self): (BigUint, BigUint) {
         rem = rem.sub_ge(&sub_val);
         q_rev.push(best);
     }
-    var q_limbs = ArrayList<u32>.with_capacity(q_rev.len());
+    var q_limbs = ArrayList<u32>::with_capacity(q_rev.len());
     var j = q_rev.len();
     while (j > 0) {
         j -= 1;
@@ -1100,14 +1100,14 @@ fn BigUint.div_mod(self: &Self, other: &Self): (BigUint, BigUint) {
     return (move q, move rem);
 }
 
-fn BigUint.to_decimal_digits(self: &Self): ArrayList<u8> {
-    var digits = ArrayList<u8>.new();
+fn BigUint.to_decimal_digits(): ArrayList<u8> {
+    var digits = ArrayList<u8>::new();
     if (self.is_zero()) {
         digits.push(b'0');
         return digits;
     }
     let top = self.limbs.len() - 1;
-    var first = ArrayList<u8>.with_capacity(9);
+    var first = ArrayList<u8>::with_capacity(9);
     push_padded_u64(&mut first, self.limbs[top], 1);
     digits.extend_from_slice(first.as_slice());
     var i = top;
@@ -1126,7 +1126,7 @@ fn format_biguint_with_scale(negative: bool, mag: &BigUint, scale: usize): Decim
         return from_digit_parts(negative, ds, (&none)[0..0]);
     }
     if (mag.is_zero()) {
-        var fp = ArrayList<u8>.with_capacity(scale);
+        var fp = ArrayList<u8>::with_capacity(scale);
         for (_i in 0..scale) {
             fp.push(b'0');
         }
@@ -1134,7 +1134,7 @@ fn format_biguint_with_scale(negative: bool, mag: &BigUint, scale: usize): Decim
         return from_digit_parts(false, (&zero_ip)[0..1], fp.as_slice());
     }
     if (ds.len() <= scale) {
-        var fp = ArrayList<u8>.with_capacity(scale);
+        var fp = ArrayList<u8>::with_capacity(scale);
         let pad = scale - ds.len();
         for (_i in 0..pad) {
             fp.push(b'0');
@@ -1169,7 +1169,7 @@ fn should_increment(
 /// @fails invalid_scale The requested scale is outside the supported range.
 /// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
 /// operations on the shared error type.
-pub fn Decimal.add(self: &Self, other: &Self): Decimal fails DecimalError {
+pub fn Decimal.add(other: &Self): Decimal fails DecimalError {
     let (a_neg, a_int, a_frac) = split_canonical(self);
     let (b_neg, b_int, b_frac) = split_canonical(other);
 
@@ -1189,8 +1189,8 @@ pub fn Decimal.add(self: &Self, other: &Self): Decimal fails DecimalError {
         return ok(format_u128_with_scale(b_neg, ub - ua, out_scale));
     }
 
-    let ba = BigUint.from_digits_padded(a_int, a_frac, out_scale - a_frac.len());
-    let bb = BigUint.from_digits_padded(b_int, b_frac, out_scale - b_frac.len());
+    let ba = BigUint::from_digits_padded(a_int, a_frac, out_scale - a_frac.len());
+    let bb = BigUint::from_digits_padded(b_int, b_frac, out_scale - b_frac.len());
     if (a_neg == b_neg) {
         let sum = ba.add(&bb);
         return ok(format_biguint_with_scale(a_neg, &sum, out_scale));
@@ -1208,7 +1208,7 @@ pub fn Decimal.add(self: &Self, other: &Self): Decimal fails DecimalError {
 /// @fails invalid_scale The requested scale is outside the supported range.
 /// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
 /// operations on the shared error type.
-pub fn Decimal.sub(self: &Self, other: &Self): Decimal fails DecimalError {
+pub fn Decimal.sub(other: &Self): Decimal fails DecimalError {
     let neg_other = other.neg();
     return self.add(&neg_other);
 }
@@ -1218,7 +1218,7 @@ pub fn Decimal.sub(self: &Self, other: &Self): Decimal fails DecimalError {
 /// @fails invalid_scale The requested scale is outside the supported range.
 /// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
 /// operations on the shared error type.
-pub fn Decimal.mul(self: &Self, other: &Self): Decimal fails DecimalError {
+pub fn Decimal.mul(other: &Self): Decimal fails DecimalError {
     let (a_neg, a_int, a_frac) = split_canonical(self);
     let (b_neg, b_int, b_frac) = split_canonical(other);
 
@@ -1226,7 +1226,7 @@ pub fn Decimal.mul(self: &Self, other: &Self): Decimal fails DecimalError {
         a_frac.len() > MAX_SCALE || b_frac.len() > MAX_SCALE ||
             a_frac.len() > MAX_SCALE - b_frac.len()
     ) {
-        return err(DecimalError.overflow);
+        return err(DecimalError::overflow);
     }
     let out_scale = a_frac.len() + b_frac.len();
     let out_neg = a_neg != b_neg;
@@ -1241,8 +1241,8 @@ pub fn Decimal.mul(self: &Self, other: &Self): Decimal fails DecimalError {
         return ok(format_u128_with_scale(out_neg, ua * ub, out_scale));
     }
 
-    let ba = BigUint.from_digits_padded(a_int, a_frac, 0);
-    let bb = BigUint.from_digits_padded(b_int, b_frac, 0);
+    let ba = BigUint::from_digits_padded(a_int, a_frac, 0);
+    let bb = BigUint::from_digits_padded(b_int, b_frac, 0);
     let prod = ba.mul(&bb);
     return ok(format_biguint_with_scale(out_neg, &prod, out_scale));
 }
@@ -1255,14 +1255,14 @@ fn div_core(
     trim_exact: bool
 ): Decimal fails DecimalError {
     if (b.is_zero()) {
-        return err(DecimalError.division_by_zero);
+        return err(DecimalError::division_by_zero);
     }
     if (target_scale > MAX_SCALE) {
-        return err(DecimalError.invalid_scale);
+        return err(DecimalError::invalid_scale);
     }
     if (a.is_zero()) {
         if (trim_exact || target_scale == 0) {
-            return ok(Decimal.zero());
+            return ok(Decimal::zero());
         }
         return ok(format_u128_with_scale(false, 0, target_scale));
     }
@@ -1306,10 +1306,10 @@ fn div_core(
         return ok(res);
     }
 
-    var ba = BigUint.from_digits_padded(a_int, a_frac, 0);
-    var bb = BigUint.from_digits_padded(b_int, b_frac, 0);
+    var ba = BigUint::from_digits_padded(a_int, a_frac, 0);
+    var bb = BigUint::from_digits_padded(b_int, b_frac, 0);
     if (num_shift > MAX_SCALE * 2 || den_shift > MAX_SCALE * 2) {
-        return err(DecimalError.overflow);
+        return err(DecimalError::overflow);
     }
     if (num_shift > 0) {
         ba = ba.mul_pow10(num_shift);
@@ -1342,7 +1342,7 @@ fn div_core(
 /// @fails invalid_scale The requested scale is outside the supported range.
 /// @fails empty,invalid_syntax,exponent_out_of_range These cases belong to other operations on the
 /// shared error type.
-pub fn Decimal.div(self: &Self, other: &Self): Decimal fails DecimalError {
+pub fn Decimal.div(other: &Self): Decimal fails DecimalError {
     let sa = self.scale();
     let sb = other.scale();
     let base_scale = if (sa > sb) { sa } else { sb };
@@ -1354,7 +1354,7 @@ pub fn Decimal.div(self: &Self, other: &Self): Decimal fails DecimalError {
     if (target > MAX_SCALE) {
         target = MAX_SCALE;
     }
-    let d = try div_core(self, other, target, RoundingMode.half_even, true);
+    let d = try div_core(self, other, target, RoundingMode::half_even, true);
     if (d.scale() > base_scale) {
         return ok(d.normalize());
     }
@@ -1368,7 +1368,7 @@ pub fn Decimal.div(self: &Self, other: &Self): Decimal fails DecimalError {
 /// @fails empty,invalid_syntax,exponent_out_of_range These cases belong to other operations on the
 /// shared error type.
 pub fn Decimal.div_with(
-    self: &Self,
+    
     other: &Self,
     scale: usize,
     mode: RoundingMode
@@ -1383,9 +1383,9 @@ pub fn Decimal.div_with(
 /// @fails overflow The coefficient or result cannot be represented at the required scale.
 /// @fails empty,invalid_syntax,exponent_out_of_range These cases belong to other operations on the
 /// shared error type.
-pub fn Decimal.rem(self: &Self, other: &Self): Decimal fails DecimalError {
+pub fn Decimal.rem(other: &Self): Decimal fails DecimalError {
     if (other.is_zero()) {
-        return err(DecimalError.division_by_zero);
+        return err(DecimalError::division_by_zero);
     }
     let (a_neg, a_int, a_frac) = split_canonical(self);
     let (b_neg, b_int, b_frac) = split_canonical(other);
@@ -1401,8 +1401,8 @@ pub fn Decimal.rem(self: &Self, other: &Self): Decimal fails DecimalError {
         return ok(format_u128_with_scale(a_neg, ua % ub, out_scale));
     }
 
-    let ba = BigUint.from_digits_padded(a_int, a_frac, out_scale - a_frac.len());
-    let bb = BigUint.from_digits_padded(b_int, b_frac, out_scale - b_frac.len());
+    let ba = BigUint::from_digits_padded(a_int, a_frac, out_scale - a_frac.len());
+    let bb = BigUint::from_digits_padded(b_int, b_frac, out_scale - b_frac.len());
     let (_q, r) = ba.div_mod(&bb);
     return ok(format_biguint_with_scale(a_neg, &r, out_scale));
 }
@@ -1419,7 +1419,7 @@ fn round_digits_to_scale(
         if (!pad_shorter || frac_digits.len() == scale) {
             return from_digit_parts(negative, int_digits, frac_digits);
         }
-        var fp = ArrayList<u8>.with_capacity(scale);
+        var fp = ArrayList<u8>::with_capacity(scale);
         fp.extend_from_slice(frac_digits);
         for (_i in frac_digits.len()..scale) {
             fp.push(b'0');
@@ -1462,7 +1462,7 @@ fn round_digits_to_scale(
 
     // Add 1 ULP to `[int_digits | frac_digits[0..scale]]`.
     let kept_total = int_digits.len() + scale;
-    var buf = ArrayList<u8>.with_capacity(kept_total + 1);
+    var buf = ArrayList<u8>::with_capacity(kept_total + 1);
     buf.push(b'0'); // reserve room for carry out of MSB
     buf.extend_from_slice(int_digits);
     buf.extend_from_slice(frac_digits[0..scale]);
@@ -1491,12 +1491,12 @@ fn round_digits_to_scale(
 /// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
 /// operations on the shared error type.
 pub fn Decimal.round(
-    self: &Self,
+    
     scale: usize,
     mode: RoundingMode
 ): Decimal fails DecimalError {
     if (scale > MAX_SCALE) {
-        return err(DecimalError.invalid_scale);
+        return err(DecimalError::invalid_scale);
     }
     let (neg, ip, fp) = split_canonical(self);
     return ok(round_digits_to_scale(neg, ip, fp, scale, mode, false));
@@ -1509,31 +1509,31 @@ pub fn Decimal.round(
 /// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
 /// operations on the shared error type.
 pub fn Decimal.rescale(
-    self: &Self,
+    
     scale: usize,
     mode: RoundingMode
 ): Decimal fails DecimalError {
     if (scale > MAX_SCALE) {
-        return err(DecimalError.invalid_scale);
+        return err(DecimalError::invalid_scale);
     }
     let (neg, ip, fp) = split_canonical(self);
     return ok(round_digits_to_scale(neg, ip, fp, scale, mode, true));
 }
 
 /// Rounds toward negative infinity to scale 0.
-pub fn Decimal.floor(self: &Self): Decimal {
+pub fn Decimal.floor(): Decimal {
     let (neg, ip, fp) = split_canonical(self);
-    return round_digits_to_scale(neg, ip, fp, 0, RoundingMode.floor, false);
+    return round_digits_to_scale(neg, ip, fp, 0, RoundingMode::floor, false);
 }
 
 /// Rounds toward positive infinity to scale 0.
-pub fn Decimal.ceil(self: &Self): Decimal {
+pub fn Decimal.ceil(): Decimal {
     let (neg, ip, fp) = split_canonical(self);
-    return round_digits_to_scale(neg, ip, fp, 0, RoundingMode.ceil, false);
+    return round_digits_to_scale(neg, ip, fp, 0, RoundingMode::ceil, false);
 }
 
 /// Truncates fractional digits toward zero (scale 0).
-pub fn Decimal.trunc(self: &Self): Decimal {
+pub fn Decimal.trunc(): Decimal {
     let (neg, ip, fp) = split_canonical(self);
-    return round_digits_to_scale(neg, ip, fp, 0, RoundingMode.trunc, false);
+    return round_digits_to_scale(neg, ip, fp, 0, RoundingMode::trunc, false);
 }

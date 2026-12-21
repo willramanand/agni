@@ -28,22 +28,22 @@ pub struct HostEntry {
 ///
 /// @fails Returns `DnsError` (`io` or `limit_exceeded`).
 pub(pkg) fn read_file_capped(path: StringView, max_bytes: usize): ArrayList<u8> fails DnsError {
-    var opts = OpenOptions.new();
+    var opts = OpenOptions::new();
     opts.read = true;
     opts.regular_only = true;
-    var file = match File.open_with(PathView.from_bytes(path.bytes()), &opts) {
+    var file = match File::open_with(PathView::from_bytes(path.bytes()), &opts) {
         ok(f) => move f,
         err(e) => {
-            return err(DnsError.from_io(e));
+            return err(DnsError::from_io(e));
         },
     };
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     var buf: u8[4096] = [0; 4096];
     while (true) {
         let n = match file.read(&mut buf[..]) {
             ok(k) => k,
             err(e) => {
-                return err(DnsError.from_io(e));
+                return err(DnsError::from_io(e));
             },
         };
         if (n == 0) {
@@ -51,7 +51,7 @@ pub(pkg) fn read_file_capped(path: StringView, max_bytes: usize): ArrayList<u8> 
         }
         if (out.len() + n > max_bytes) {
             return err(
-                DnsError.with_detail(
+                DnsError::with_detail(
                     .limit_exceeded,
                     "DNS config or hosts file exceeds size cap"
                 )
@@ -103,13 +103,13 @@ fn tok_to_lower_name(tok: Slice<u8>): String? {
     if (end == 0 || utf8::first_error(tok[0..end]) != null) {
         return null;
     }
-    var out = ArrayList<u8>.with_capacity(end);
+    var out = ArrayList<u8>::with_capacity(end);
     var i: usize = 0;
     while (i < end) {
         out.push(tok[i].to_ascii_lowercase());
         i += 1;
     }
-    return String.from_utf8_lossy(out.as_slice());
+    return String::from_utf8_lossy(out.as_slice());
 }
 
 /// Parses OS `hosts` file bytes (comments `#`, whitespace-separated `IP host [alias...]`),
@@ -119,10 +119,10 @@ fn tok_to_lower_name(tok: Slice<u8>): String? {
 pub fn parse_hosts(raw: Slice<u8>): ArrayList<HostEntry> fails DnsError {
     if (raw.len() > MAX_HOSTS_FILE_BYTES) {
         return err(
-            DnsError.with_detail(.limit_exceeded, "hosts file exceeds MAX_HOSTS_FILE_BYTES")
+            DnsError::with_detail(.limit_exceeded, "hosts file exceeds MAX_HOSTS_FILE_BYTES")
         );
     }
-    var entries = ArrayList<HostEntry>.new();
+    var entries = ArrayList<HostEntry>::new();
     var line_start: usize = 0;
     var i: usize = 0;
     while (i <= raw.len()) {
@@ -136,11 +136,11 @@ pub fn parse_hosts(raw: Slice<u8>): ArrayList<HostEntry> fails DnsError {
                     var ip_view: StringView = "";
                     /// SAFETY(pun): `utf8::first_error(ip_clean) == null` confirmed valid UTF-8 before `StringView.from_utf8_unchecked`.
                     unsafe {
-                        ip_view = StringView.from_utf8_unchecked(ip_clean);
+                        ip_view = StringView::from_utf8_unchecked(ip_clean);
                     }
-                    match IpAddr.parse(ip_view) {
+                    match IpAddr::parse(ip_view) {
                         ok(ip) => {
-                            var names = ArrayList<String>.new();
+                            var names = ArrayList<String>::new();
                             while (true) {
                                 if let htok = next_token(line, &mut pos) {
                                     if let hname = tok_to_lower_name(htok) {
@@ -170,7 +170,7 @@ pub(pkg) fn lookup_hosts_ips(
     entries: &ArrayList<HostEntry>,
     name_norm: StringView
 ): ArrayList<IpAddr> {
-    var out = ArrayList<IpAddr>.new();
+    var out = ArrayList<IpAddr>::new();
     var ei: usize = 0;
     while (ei < entries.len()) {
         let e = &entries[ei];
@@ -196,12 +196,12 @@ pub(pkg) fn lookup_hosts_ptrs(
     entries: &ArrayList<HostEntry>,
     ip: IpAddr
 ): ArrayList<String> {
-    var out = ArrayList<String>.new();
+    var out = ArrayList<String>::new();
     var ei: usize = 0;
     while (ei < entries.len()) {
         let e = &entries[ei];
         if (e.ip == ip && e.names.len() > 0) {
-            out.push(String.from(e.names[0].view()));
+            out.push(String::from(e.names[0].view()));
         }
         ei += 1;
     }
@@ -213,16 +213,16 @@ pub(pkg) fn lookup_hosts_ptrs(
 ///
 /// @fails Returns `DnsError` (`io` or `limit_exceeded`) on non-missing read errors or oversized files.
 pub fn load_system_hosts(): ArrayList<HostEntry> fails DnsError {
-    var path = String.from("/etc/hosts");
+    var path = String::from("/etc/hosts");
     @target::os("windows") {
-        var root = String.from("C:\\Windows");
+        var root = String::from("C:\\Windows");
         match env::var_os("SystemRoot") {
             ok(maybe_os) => {
                 if let val = move maybe_os {
                     match val.to_str() {
                         ok(s) => {
                             if (!s.is_empty()) {
-                                root = String.from(s);
+                                root = String::from(s);
                             }
                         },
                         // Keep the default Windows root as a fallback for a non-text path.
@@ -233,7 +233,7 @@ pub fn load_system_hosts(): ArrayList<HostEntry> fails DnsError {
             // Keep the default Windows root as a fallback if the environment is unavailable.
             err(_) => {},
         }
-        var full = String.from(root.view());
+        var full = String::from(root.view());
         full.push_str("\\System32\\drivers\\etc\\hosts");
         path = move full;
     }
@@ -245,7 +245,7 @@ pub fn load_system_hosts(): ArrayList<HostEntry> fails DnsError {
             if let ioe = e.io_error {
                 match ioe.kind {
                     .not_found => {
-                        return ok(ArrayList<HostEntry>.new());
+                        return ok(ArrayList<HostEntry>::new());
                     },
                     _ => {},
                 }

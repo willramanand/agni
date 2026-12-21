@@ -45,7 +45,7 @@ pub c struct Bencher {
 /// Advances one benchmark iteration; returns `false` when the batch completes.
 /// Clocks start on the first call to `next()` (after any pre-loop setup) and
 /// stop when the loop exits.
-pub fn Bencher.next(self: &mut Self): bool {
+pub mut fn Bencher.next(): bool {
     if (self.state == 1) {
         if (self.remaining > 0) {
             self.remaining = self.remaining - 1;
@@ -73,6 +73,6 @@ pub fn Bencher.next(self: &mut Self): bool {
 }
 
 /// Records `per_iteration` bytes processed per iteration for MB/s reporting.
-pub fn Bencher.bytes(self: &mut Self, per_iteration: u64) {
+pub mut fn Bencher.bytes(per_iteration: u64) {
     self.bytes_per_iter = per_iteration;
 }

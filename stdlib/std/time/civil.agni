@@ -28,7 +28,7 @@ const MAX_DAYS: i64 = 365241780471;
 /// Day of the week (`monday` through `sunday`).
 ///
 /// Users import it through `std::time::Weekday`.
-pub enum Weekday impl ops::Eq, fmt::Describe, Copy {
+pub enum Weekday: ops::Eq, fmt::Describe, Copy {
     /// Monday.
     monday,
     /// Tuesday.
@@ -46,7 +46,7 @@ pub enum Weekday impl ops::Eq, fmt::Describe, Copy {
 }
 
 /// 1-based day number starting at Monday (`monday = 1` ..= `sunday = 7`).
-pub fn Weekday.number_from_monday(self: Self): u8 {
+pub move fn Weekday.number_from_monday(): u8 {
     return match self {
         .monday => 1,
         .tuesday => 2,
@@ -59,7 +59,7 @@ pub fn Weekday.number_from_monday(self: Self): u8 {
 }
 
 /// 1-based day number starting at Sunday (`sunday = 1`, `monday = 2` ..= `saturday = 7`).
-pub fn Weekday.number_from_sunday(self: Self): u8 {
+pub move fn Weekday.number_from_sunday(): u8 {
     return match self {
         .sunday => 1,
         .monday => 2,
@@ -72,12 +72,12 @@ pub fn Weekday.number_from_sunday(self: Self): u8 {
 }
 
 /// Equality check between two weekdays.
-pub fn Weekday.eq(self: &Self, other: &Self): bool {
+pub fn Weekday.eq(other: &Self): bool {
     return self.number_from_monday() == other.number_from_monday();
 }
 
 /// English weekday name (`"Monday"` ..= `"Sunday"`) for `fmt::Describe`.
-pub fn Weekday.description(self: &Self): StringView {
+pub fn Weekday.description(): StringView {
     return match *self {
         .monday => "Monday",
         .tuesday => "Tuesday",
@@ -92,7 +92,7 @@ pub fn Weekday.description(self: &Self): StringView {
 /// Error returned when parsing an ISO 8601 / RFC 3339 civil time or UTC offset fails.
 ///
 /// Users import it through `std::time::TimeParseError`.
-pub enum TimeParseError impl ops::Eq, fmt::Describe, Copy {
+pub enum TimeParseError: ops::Eq, fmt::Describe, Copy {
     /// Input text did not conform to expected syntax.
     invalid_format,
     /// Calendar, time-of-day, or UTC offset component was out of valid bounds.
@@ -100,7 +100,7 @@ pub enum TimeParseError impl ops::Eq, fmt::Describe, Copy {
 }
 
 /// Equality check between two `TimeParseError` values.
-pub fn TimeParseError.eq(self: &Self, other: &Self): bool {
+pub fn TimeParseError.eq(other: &Self): bool {
     return match *self {
         .invalid_format => match *other {
             .invalid_format => true,
@@ -114,7 +114,7 @@ pub fn TimeParseError.eq(self: &Self, other: &Self): bool {
 }
 
 /// Human-readable error message for `fmt::Describe`.
-pub fn TimeParseError.description(self: &Self): StringView {
+pub fn TimeParseError.description(): StringView {
     return match *self {
         .invalid_format => "invalid RFC 3339 date-time format",
         .out_of_range => "RFC 3339 date-time component out of range",
@@ -193,13 +193,13 @@ pub(pkg) fn days_from_civil(y_in: i32, m_in: u8, d_in: u8): i64 {
 pub(pkg) fn weekday_from_days(days: i64): Weekday {
     let idx = (((days + 3) % 7) + 7) % 7;
     return match idx {
-        0 => Weekday.monday,
-        1 => Weekday.tuesday,
-        2 => Weekday.wednesday,
-        3 => Weekday.thursday,
-        4 => Weekday.friday,
-        5 => Weekday.saturday,
-        _ => Weekday.sunday,
+        0 => Weekday::monday,
+        1 => Weekday::tuesday,
+        2 => Weekday::wednesday,
+        3 => Weekday::thursday,
+        4 => Weekday::friday,
+        5 => Weekday::saturday,
+        _ => Weekday::sunday,
     };
 }
 
@@ -253,7 +253,7 @@ pub(pkg) fn parse_u8_field(
 }
 
 /// Parsed `YYYY-MM-DD` fields before calendar validation.
-pub(pkg) struct ParsedYmd impl Copy {
+pub(pkg) struct ParsedYmd: Copy {
     /// Calendar year (`0..=9999`).
     pub year: i32;
     /// Month (`1..=99`).
@@ -284,7 +284,7 @@ pub(pkg) fn parse_ymd_fields(
 }
 
 /// Parsed `HH:MM:SS[.frac]` fields before range validation.
-pub(pkg) struct ParsedHms impl Copy {
+pub(pkg) struct ParsedHms: Copy {
     /// Hour (`0..=99`).
     pub hour: u8;
     /// Minute (`0..=99`).
@@ -329,7 +329,7 @@ pub(pkg) fn parse_hms_fields(
 }
 
 fn bytes_to_string(out: ArrayList<u8>): String {
-    return String.from_formatted(move out);
+    return String::from_formatted(move out);
 }
 
 // ---------------------------------------------------------------- UtcOffset
@@ -338,20 +338,20 @@ fn bytes_to_string(out: ArrayList<u8>): String {
 ///
 /// Positive values are east of UTC (for example `+05:30` -> `19800`), negative values are west
 /// of UTC (for example `-05:00` -> `-18000`). Users import it through `std::time::UtcOffset`.
-pub struct UtcOffset impl ops::Eq, ops::Order, hash::Hash, Parse, Copy {
+pub struct UtcOffset: ops::Eq, ops::Order, hash::Hash, Parse, Copy {
     seconds: i32;
 }
 
 // Associate `Parse.Error` with `TimeParseError`.
-type UtcOffset.Parse.Error = TimeParseError;
+type UtcOffset::Parse::Error = TimeParseError;
 
 /// Returns the zero UTC offset (`+00:00` / `Z`).
-pub fn UtcOffset.utc(): UtcOffset {
+pub fn UtcOffset::utc(): UtcOffset {
     return UtcOffset { seconds: 0 };
 }
 
 /// Constructs a `UtcOffset` from `seconds` east of UTC, or `null` if outside `-86399..=86399`.
-pub fn UtcOffset.from_seconds(seconds: i32): UtcOffset? {
+pub fn UtcOffset::from_seconds(seconds: i32): UtcOffset? {
     if (seconds < -86399 || seconds > 86399) {
         return null;
     }
@@ -363,14 +363,14 @@ pub fn UtcOffset.from_seconds(seconds: i32): UtcOffset? {
 /// All non-zero components must share the same sign (for example `from_hm(-5, -30)` or
 /// `from_hm(-5, 0)` for `-05:30` / `-05:00`, and `from_hm(0, -30)` for `-00:30`). Returns `null`
 /// on out-of-range or mixed-sign inputs.
-pub fn UtcOffset.from_hm(hours: i8, minutes: i8): UtcOffset? {
-    return UtcOffset.from_hms(hours, minutes, 0);
+pub fn UtcOffset::from_hm(hours: i8, minutes: i8): UtcOffset? {
+    return UtcOffset::from_hms(hours, minutes, 0);
 }
 
 /// Constructs a `UtcOffset` from signed `hours`, `minutes`, and `seconds`.
 ///
 /// All non-zero components must share the same sign; returns `null` on out-of-range or mixed signs.
-pub fn UtcOffset.from_hms(hours: i8, minutes: i8, seconds: i8): UtcOffset? {
+pub fn UtcOffset::from_hms(hours: i8, minutes: i8, seconds: i8): UtcOffset? {
     if (
         hours < -23 || hours > 23 || minutes < -59 || minutes > 59 || seconds < -59 || seconds > 59
     ) {
@@ -386,27 +386,27 @@ pub fn UtcOffset.from_hms(hours: i8, minutes: i8, seconds: i8): UtcOffset? {
 }
 
 /// Total offset east of UTC in seconds.
-pub fn UtcOffset.total_seconds(self: &Self): i32 {
+pub fn UtcOffset.total_seconds(): i32 {
     return self.seconds;
 }
 
 /// Returns `true` when the offset is zero (`UTC`).
-pub fn UtcOffset.is_utc(self: &Self): bool {
+pub fn UtcOffset.is_utc(): bool {
     return self.seconds == 0;
 }
 
 /// Whole-hour component of the offset (`-23..=23`), preserving sign.
-pub fn UtcOffset.whole_hours(self: &Self): i8 {
+pub fn UtcOffset.whole_hours(): i8 {
     return (self.seconds / 3600) as i8; // bounded: |seconds| <= 86399 -> |h| <= 23
 }
 
 /// Minutes past the hour (`-59..=59`), preserving sign.
-pub fn UtcOffset.minutes_past_hour(self: &Self): i8 {
+pub fn UtcOffset.minutes_past_hour(): i8 {
     return ((self.seconds % 3600) / 60) as i8; // bounded: |m| <= 59
 }
 
 /// Seconds past the minute (`-59..=59`), preserving sign.
-pub fn UtcOffset.seconds_past_minute(self: &Self): i8 {
+pub fn UtcOffset.seconds_past_minute(): i8 {
     return (self.seconds % 60) as i8; // bounded: |s| <= 59
 }
 
@@ -439,8 +439,8 @@ fn push_offset_bytes(out: &mut ArrayList<u8>, seconds: i32, include_subminute: b
 
 /// Appends the canonical representation (`Z`, `±HH:MM`, or `±HH:MM:SS` if sub-minute seconds are
 /// non-zero) to `out`.
-pub fn UtcOffset.format_to(self: &Self, out: &mut String) {
-    var buf = ArrayList<u8>.with_capacity(9);
+pub fn UtcOffset.format_to(out: &mut String) {
+    var buf = ArrayList<u8>::with_capacity(9);
     push_offset_bytes(&mut buf, self.seconds, true);
     let s = bytes_to_string(move buf);
     out.push_str(s.view());
@@ -449,25 +449,25 @@ pub fn UtcOffset.format_to(self: &Self, out: &mut String) {
 /// Writes the canonical representation to an `io::Write` sink.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn UtcOffset.write_to<ref W: io_stream::Write>(
-    self: &Self,
+    
     out: &mut W
 ): void fails io_error::IoError {
-    var buf = ArrayList<u8>.with_capacity(9);
+    var buf = ArrayList<u8>::with_capacity(9);
     push_offset_bytes(&mut buf, self.seconds, true);
     return io_stream::write_all(out, buf.as_slice());
 }
 
 /// Formats this offset in canonical form (`Z`, `±HH:MM`, or `±HH:MM:SS` when sub-minute seconds
 /// are present).
-pub fn UtcOffset.to_string(self: &Self): String {
-    var buf = ArrayList<u8>.with_capacity(9);
+pub fn UtcOffset.to_string(): String {
+    var buf = ArrayList<u8>::with_capacity(9);
     push_offset_bytes(&mut buf, self.seconds, true);
     return bytes_to_string(move buf);
 }
 
 /// Formats this offset strictly for RFC 3339 (`Z` or `±HH:MM`, dropping any sub-minute seconds).
-pub fn UtcOffset.format_rfc3339(self: &Self): String {
-    var buf = ArrayList<u8>.with_capacity(6);
+pub fn UtcOffset.format_rfc3339(): String {
+    var buf = ArrayList<u8>::with_capacity(6);
     push_offset_bytes(&mut buf, self.seconds, false);
     return bytes_to_string(move buf);
 }
@@ -475,14 +475,14 @@ pub fn UtcOffset.format_rfc3339(self: &Self): String {
 /// Parses an RFC 3339 offset (`Z`, `z`, or `±HH:MM`) strictly from `text`.
 /// @fails invalid_format on syntax errors.
 /// @fails out_of_range if hours > 23 or minutes > 59.
-pub fn UtcOffset.parse_rfc3339(text: StringView): UtcOffset fails TimeParseError {
+pub fn UtcOffset::parse_rfc3339(text: StringView): UtcOffset fails TimeParseError {
     let bytes = text.bytes();
     let len = bytes.len();
     if (len == 0) {
         return err(.invalid_format);
     }
     if (len == 1 && (bytes[0] == b'Z' || bytes[0] == b'z')) {
-        return ok(UtcOffset.utc());
+        return ok(UtcOffset::utc());
     }
     if (len != 6) {
         return err(.invalid_format);
@@ -505,14 +505,14 @@ pub fn UtcOffset.parse_rfc3339(text: StringView): UtcOffset fails TimeParseError
 /// Parses a UTC offset (`Z`, `z`, `±HH:MM`, `±HHMM`, or `±HH:MM:SS`) from `text`.
 /// @fails invalid_format on syntax errors.
 /// @fails out_of_range on invalid components.
-pub fn UtcOffset.parse(text: StringView): UtcOffset fails TimeParseError {
+pub fn UtcOffset::parse(text: StringView): UtcOffset fails TimeParseError {
     let bytes = text.bytes();
     let len = bytes.len();
     if (len == 0) {
         return err(.invalid_format);
     }
     if (len == 1 && (bytes[0] == b'Z' || bytes[0] == b'z')) {
-        return ok(UtcOffset.utc());
+        return ok(UtcOffset::utc());
     }
     var sign: i32 = 1;
     if (bytes[0] == b'-') {
@@ -562,17 +562,17 @@ pub fn UtcOffset.parse(text: StringView): UtcOffset fails TimeParseError {
 
 /// `string::Parse` implementation for `UtcOffset`.
 /// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
-pub fn UtcOffset.parse_str(text: StringView): UtcOffset fails TimeParseError {
-    return UtcOffset.parse(text);
+pub fn UtcOffset::parse_str(text: StringView): UtcOffset fails TimeParseError {
+    return UtcOffset::parse(text);
 }
 
 /// Equality check between two `UtcOffset` values.
-pub fn UtcOffset.eq(self: &Self, other: &UtcOffset): bool {
+pub fn UtcOffset.eq(other: &UtcOffset): bool {
     return self.seconds == other.seconds;
 }
 
 /// Ordering comparison between two `UtcOffset` values (numeric seconds east of UTC).
-pub fn UtcOffset.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn UtcOffset.compare(other: &Self): ops::Ordering {
     if (self.seconds < other.seconds) {
         return .less;
     }
@@ -583,7 +583,7 @@ pub fn UtcOffset.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// Feeds `self.seconds` into `state`.
-pub fn UtcOffset.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn UtcOffset.hash(state: &mut hash::SipHash13) {
     state.write_u32(memory::bitcast<u32>(self.seconds));
 }
 
@@ -592,17 +592,17 @@ pub fn UtcOffset.hash(self: &Self, state: &mut hash::SipHash13) {
 /// A proleptic Gregorian calendar date without time of day or time zone.
 ///
 /// Users import it through `std::time::Date`.
-pub struct Date impl ops::Eq, ops::Order, hash::Hash, Parse, Copy {
+pub struct Date: ops::Eq, ops::Order, hash::Hash, Parse, Copy {
     year_val: i32;
     month_val: u8;
     day_val: u8;
 }
 
 // Associate `Parse.Error` with `TimeParseError`.
-type Date.Parse.Error = TimeParseError;
+type Date::Parse::Error = TimeParseError;
 
 /// Constructs a validated `Date`, or `null` if `year`, `month`, or `day` is invalid.
-pub fn Date.new(year: i32, month: u8, day: u8): Date? {
+pub fn Date::new(year: i32, month: u8, day: u8): Date? {
     if (year < MIN_YEAR || year > MAX_YEAR || month < 1 || month > 12) {
         return null;
     }
@@ -614,52 +614,52 @@ pub fn Date.new(year: i32, month: u8, day: u8): Date? {
 }
 
 /// Returns the Unix epoch calendar date (`1970-01-01`).
-pub fn Date.epoch(): Date {
+pub fn Date::epoch(): Date {
     return Date { year_val: 1970, month_val: 1, day_val: 1 };
 }
 
 /// Converts days since `1970-01-01` to a `Date`, or `null` on calendar overflow.
-pub fn Date.from_days_since_epoch(days: i64): Date? {
+pub fn Date::from_days_since_epoch(days: i64): Date? {
     if (days < MIN_DAYS || days > MAX_DAYS) {
         return null;
     }
     var ymd: i32[3] = [0, 0, 0];
     civil_from_days(days, &mut ymd);
-    return Date.new(ymd[0], ymd[1] as u8, ymd[2] as u8); // bounded: month 1..=12, day 1..=31
+    return Date::new(ymd[0], ymd[1] as u8, ymd[2] as u8); // bounded: month 1..=12, day 1..=31
 }
 
 /// Days relative to `1970-01-01` (negative before 1970).
-pub fn Date.to_days_since_epoch(self: &Self): i64 {
+pub fn Date.to_days_since_epoch(): i64 {
     return days_from_civil(self.year_val, self.month_val, self.day_val);
 }
 
 /// Calendar year (for example `2026`).
-pub fn Date.year(self: &Self): i32 {
+pub fn Date.year(): i32 {
     return self.year_val;
 }
 
 /// Month of the year (`1..=12`).
-pub fn Date.month(self: &Self): u8 {
+pub fn Date.month(): u8 {
     return self.month_val;
 }
 
 /// Day of the month (`1..=31`).
-pub fn Date.day(self: &Self): u8 {
+pub fn Date.day(): u8 {
     return self.day_val;
 }
 
 /// Returns `true` if `self.year` is a leap year.
-pub fn Date.is_leap_year(self: &Self): bool {
+pub fn Date.is_leap_year(): bool {
     return is_leap_year(self.year_val);
 }
 
 /// Returns the day of the week for `self`.
-pub fn Date.weekday(self: &Self): Weekday {
+pub fn Date.weekday(): Weekday {
     return weekday_from_days(self.to_days_since_epoch());
 }
 
 /// Returns the 1-based ordinal day of the year (`1..=366`).
-pub fn Date.day_of_year(self: &Self): u16 {
+pub fn Date.day_of_year(): u16 {
     var total: u16 = 0;
     var m: u8 = 1;
     while (m < self.month_val && m <= 12) {
@@ -670,12 +670,12 @@ pub fn Date.day_of_year(self: &Self): u16 {
 }
 
 /// Signed number of days from `other` to `self` (`self - other`).
-pub fn Date.days_since(self: &Self, other: Date): i64 {
+pub fn Date.days_since(other: Date): i64 {
     return self.to_days_since_epoch() - other.to_days_since_epoch();
 }
 
 /// Adds `days` (positive or negative) to `self`, returning `null` if out of calendar bounds.
-pub fn Date.add_days(self: &Self, days: i64): Date? {
+pub fn Date.add_days(days: i64): Date? {
     let base = self.to_days_since_epoch();
     if (days > 0 && base > MAX_DAYS - days) {
         return null;
@@ -683,11 +683,11 @@ pub fn Date.add_days(self: &Self, days: i64): Date? {
     if (days < 0 && base < MIN_DAYS - days) {
         return null;
     }
-    return Date.from_days_since_epoch(base + days);
+    return Date::from_days_since_epoch(base + days);
 }
 
 /// Adds `months` (positive or negative), clamping the day to the target month's length.
-pub fn Date.add_months(self: &Self, months: i32): Date? {
+pub fn Date.add_months(months: i32): Date? {
     let total_months = (self.year_val as i64) * 12 + ((self.month_val as i64) - 1) + (months as i64);
     var new_year = total_months / 12;
     var rem = total_months % 12;
@@ -706,7 +706,7 @@ pub fn Date.add_months(self: &Self, months: i32): Date? {
 }
 
 /// Adds `years` (positive or negative), clamping `Feb 29` to `Feb 28` on non-leap years.
-pub fn Date.add_years(self: &Self, years: i32): Date? {
+pub fn Date.add_years(years: i32): Date? {
     let y64 = (self.year_val as i64) + (years as i64);
     if (y64 < (MIN_YEAR as i64) || y64 > (MAX_YEAR as i64)) {
         return null;
@@ -726,20 +726,20 @@ fn push_date_bytes(out: &mut ArrayList<u8>, d: &Date) {
 }
 
 /// Formats this date as ISO-8601 `YYYY-MM-DD`.
-pub fn Date.format_iso(self: &Self): String {
-    var out = ArrayList<u8>.with_capacity(12);
+pub fn Date.format_iso(): String {
+    var out = ArrayList<u8>::with_capacity(12);
     push_date_bytes(&mut out, self);
     return bytes_to_string(move out);
 }
 
 /// Formats this date as ISO-8601 `YYYY-MM-DD`.
-pub fn Date.to_string(self: &Self): String {
+pub fn Date.to_string(): String {
     return self.format_iso();
 }
 
 /// Appends ISO-8601 `YYYY-MM-DD` to `out`.
-pub fn Date.format_to(self: &Self, out: &mut String) {
-    var buf = ArrayList<u8>.with_capacity(12);
+pub fn Date.format_to(out: &mut String) {
+    var buf = ArrayList<u8>::with_capacity(12);
     push_date_bytes(&mut buf, self);
     let s = bytes_to_string(move buf);
     out.push_str(s.view());
@@ -748,10 +748,10 @@ pub fn Date.format_to(self: &Self, out: &mut String) {
 /// Writes ISO-8601 `YYYY-MM-DD` to an `io::Write` sink.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn Date.write_to<ref W: io_stream::Write>(
-    self: &Self,
+    
     out: &mut W
 ): void fails io_error::IoError {
-    var buf = ArrayList<u8>.with_capacity(12);
+    var buf = ArrayList<u8>::with_capacity(12);
     push_date_bytes(&mut buf, self);
     return io_stream::write_all(out, buf.as_slice());
 }
@@ -759,7 +759,7 @@ pub fn Date.write_to<ref W: io_stream::Write>(
 /// Parses a strict ISO-8601 date (`YYYY-MM-DD`).
 /// @fails invalid_format on syntax errors or trailing bytes.
 /// @fails out_of_range on invalid month or day values.
-pub fn Date.parse_iso(text: StringView): Date fails TimeParseError {
+pub fn Date::parse_iso(text: StringView): Date fails TimeParseError {
     let bytes = text.bytes();
     if (bytes.len() != 10) {
         return err(.invalid_format);
@@ -769,7 +769,7 @@ pub fn Date.parse_iso(text: StringView): Date fails TimeParseError {
     if (pos != bytes.len()) {
         return err(.invalid_format);
     }
-    if let d = Date.new(ymd.year, ymd.month, ymd.day) {
+    if let d = Date::new(ymd.year, ymd.month, ymd.day) {
         return ok(d);
     }
     return err(.out_of_range);
@@ -777,18 +777,18 @@ pub fn Date.parse_iso(text: StringView): Date fails TimeParseError {
 
 /// `string::Parse` implementation for `Date`.
 /// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
-pub fn Date.parse_str(text: StringView): Date fails TimeParseError {
-    return Date.parse_iso(text);
+pub fn Date::parse_str(text: StringView): Date fails TimeParseError {
+    return Date::parse_iso(text);
 }
 
 /// Equality check between two dates.
-pub fn Date.eq(self: &Self, other: &Date): bool {
+pub fn Date.eq(other: &Date): bool {
     return self.year_val == other.year_val && self.month_val == other.month_val &&
         self.day_val == other.day_val;
 }
 
 /// Chronological ordering comparison between two dates.
-pub fn Date.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn Date.compare(other: &Self): ops::Ordering {
     if (self.year_val < other.year_val) {
         return .less;
     }
@@ -811,7 +811,7 @@ pub fn Date.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// Feeds `Date` fields into `state`.
-pub fn Date.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn Date.hash(state: &mut hash::SipHash13) {
     state.write_u32(memory::bitcast<u32>(self.year_val));
     state.write_u8(self.month_val);
     state.write_u8(self.day_val);
@@ -822,7 +822,7 @@ pub fn Date.hash(self: &Self, state: &mut hash::SipHash13) {
 /// A wall-clock time of day (`00:00:00` ..= `23:59:59.999999999`) with nanosecond precision.
 ///
 /// Users import it through `std::time::TimeOfDay`.
-pub struct TimeOfDay impl ops::Eq, ops::Order, hash::Hash, Parse, Copy {
+pub struct TimeOfDay: ops::Eq, ops::Order, hash::Hash, Parse, Copy {
     hour_val: u8;
     minute_val: u8;
     second_val: u8;
@@ -830,10 +830,10 @@ pub struct TimeOfDay impl ops::Eq, ops::Order, hash::Hash, Parse, Copy {
 }
 
 // Associate `Parse.Error` with `TimeParseError`.
-type TimeOfDay.Parse.Error = TimeParseError;
+type TimeOfDay::Parse::Error = TimeParseError;
 
 /// Constructs a validated `TimeOfDay`, or `null` if any field is out of range.
-pub fn TimeOfDay.new(hour: u8, minute: u8, second: u8, nanosecond: u32): TimeOfDay? {
+pub fn TimeOfDay::new(hour: u8, minute: u8, second: u8, nanosecond: u32): TimeOfDay? {
     if (hour > 23 || minute > 59 || second > 59 || nanosecond >= NANOS_PER_SEC_U32) {
         return null;
     }
@@ -846,17 +846,17 @@ pub fn TimeOfDay.new(hour: u8, minute: u8, second: u8, nanosecond: u32): TimeOfD
 }
 
 /// Constructs a `TimeOfDay` with zero nanoseconds, or `null` if any field is out of range.
-pub fn TimeOfDay.from_hms(hour: u8, minute: u8, second: u8): TimeOfDay? {
-    return TimeOfDay.new(hour, minute, second, 0);
+pub fn TimeOfDay::from_hms(hour: u8, minute: u8, second: u8): TimeOfDay? {
+    return TimeOfDay::new(hour, minute, second, 0);
 }
 
 /// Returns midnight (`00:00:00.000000000`).
-pub fn TimeOfDay.midnight(): TimeOfDay {
+pub fn TimeOfDay::midnight(): TimeOfDay {
     return TimeOfDay { hour_val: 0, minute_val: 0, second_val: 0, nanosecond_val: 0 };
 }
 
 /// Constructs a `TimeOfDay` from nanoseconds since midnight (`0..86_400_000_000_000`).
-pub fn TimeOfDay.from_nanos_since_midnight(nanos: u64): TimeOfDay? {
+pub fn TimeOfDay::from_nanos_since_midnight(nanos: u64): TimeOfDay? {
     if (nanos >= NANOS_PER_DAY_U64) {
         return null;
     }
@@ -869,32 +869,32 @@ pub fn TimeOfDay.from_nanos_since_midnight(nanos: u64): TimeOfDay? {
 }
 
 /// Hour of the day (`0..=23`).
-pub fn TimeOfDay.hour(self: &Self): u8 {
+pub fn TimeOfDay.hour(): u8 {
     return self.hour_val;
 }
 
 /// Minute of the hour (`0..=59`).
-pub fn TimeOfDay.minute(self: &Self): u8 {
+pub fn TimeOfDay.minute(): u8 {
     return self.minute_val;
 }
 
 /// Second of the minute (`0..=59`).
-pub fn TimeOfDay.second(self: &Self): u8 {
+pub fn TimeOfDay.second(): u8 {
     return self.second_val;
 }
 
 /// Subsecond nanoseconds (`0..1_000_000_000`).
-pub fn TimeOfDay.nanosecond(self: &Self): u32 {
+pub fn TimeOfDay.nanosecond(): u32 {
     return self.nanosecond_val;
 }
 
 /// Whole seconds elapsed since midnight (`0..86400`).
-pub fn TimeOfDay.secs_since_midnight(self: &Self): u32 {
+pub fn TimeOfDay.secs_since_midnight(): u32 {
     return ((self.hour_val as u32) * 3600) + ((self.minute_val as u32) * 60) + (self.second_val as u32);
 }
 
 /// Nanoseconds elapsed since midnight (`0..86_400_000_000_000`).
-pub fn TimeOfDay.nanos_since_midnight(self: &Self): u64 {
+pub fn TimeOfDay.nanos_since_midnight(): u64 {
     return ((self.secs_since_midnight() as u64) * NANOS_PER_SEC_U64) + (self.nanosecond_val as u64);
 }
 
@@ -917,20 +917,20 @@ fn push_time_bytes(out: &mut ArrayList<u8>, t: &TimeOfDay) {
 }
 
 /// Formats this time of day as ISO-8601 `HH:MM:SS[.f]`.
-pub fn TimeOfDay.format_iso(self: &Self): String {
-    var out = ArrayList<u8>.with_capacity(18);
+pub fn TimeOfDay.format_iso(): String {
+    var out = ArrayList<u8>::with_capacity(18);
     push_time_bytes(&mut out, self);
     return bytes_to_string(move out);
 }
 
 /// Formats this time of day as ISO-8601 `HH:MM:SS[.f]`.
-pub fn TimeOfDay.to_string(self: &Self): String {
+pub fn TimeOfDay.to_string(): String {
     return self.format_iso();
 }
 
 /// Appends ISO-8601 `HH:MM:SS[.f]` to `out`.
-pub fn TimeOfDay.format_to(self: &Self, out: &mut String) {
-    var buf = ArrayList<u8>.with_capacity(18);
+pub fn TimeOfDay.format_to(out: &mut String) {
+    var buf = ArrayList<u8>::with_capacity(18);
     push_time_bytes(&mut buf, self);
     let s = bytes_to_string(move buf);
     out.push_str(s.view());
@@ -939,10 +939,10 @@ pub fn TimeOfDay.format_to(self: &Self, out: &mut String) {
 /// Writes ISO-8601 `HH:MM:SS[.f]` to an `io::Write` sink.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn TimeOfDay.write_to<ref W: io_stream::Write>(
-    self: &Self,
+    
     out: &mut W
 ): void fails io_error::IoError {
-    var buf = ArrayList<u8>.with_capacity(18);
+    var buf = ArrayList<u8>::with_capacity(18);
     push_time_bytes(&mut buf, self);
     return io_stream::write_all(out, buf.as_slice());
 }
@@ -950,14 +950,14 @@ pub fn TimeOfDay.write_to<ref W: io_stream::Write>(
 /// Parses an ISO-8601 time of day (`HH:MM:SS[.f]`).
 /// @fails invalid_format on syntax errors.
 /// @fails out_of_range on invalid components.
-pub fn TimeOfDay.parse(text: StringView): TimeOfDay fails TimeParseError {
+pub fn TimeOfDay::parse(text: StringView): TimeOfDay fails TimeParseError {
     let bytes = text.bytes();
     var pos: usize = 0;
     let hms = try parse_hms_fields(bytes, &mut pos);
     if (pos != bytes.len()) {
         return err(.invalid_format);
     }
-    if let t = TimeOfDay.new(hms.hour, hms.minute, hms.second, hms.nanosecond) {
+    if let t = TimeOfDay::new(hms.hour, hms.minute, hms.second, hms.nanosecond) {
         return ok(t);
     }
     return err(.out_of_range);
@@ -965,18 +965,18 @@ pub fn TimeOfDay.parse(text: StringView): TimeOfDay fails TimeParseError {
 
 /// `string::Parse` implementation for `TimeOfDay`.
 /// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
-pub fn TimeOfDay.parse_str(text: StringView): TimeOfDay fails TimeParseError {
-    return TimeOfDay.parse(text);
+pub fn TimeOfDay::parse_str(text: StringView): TimeOfDay fails TimeParseError {
+    return TimeOfDay::parse(text);
 }
 
 /// Equality check between two times of day.
-pub fn TimeOfDay.eq(self: &Self, other: &TimeOfDay): bool {
+pub fn TimeOfDay.eq(other: &TimeOfDay): bool {
     return self.hour_val == other.hour_val && self.minute_val == other.minute_val &&
         self.second_val == other.second_val && self.nanosecond_val == other.nanosecond_val;
 }
 
 /// Chronological ordering comparison within a day.
-pub fn TimeOfDay.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn TimeOfDay.compare(other: &Self): ops::Ordering {
     let a = self.nanos_since_midnight();
     let b = other.nanos_since_midnight();
     if (a < b) {
@@ -989,7 +989,7 @@ pub fn TimeOfDay.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// Feeds `TimeOfDay` fields into `state`.
-pub fn TimeOfDay.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn TimeOfDay.hash(state: &mut hash::SipHash13) {
     state.write_u8(self.hour_val);
     state.write_u8(self.minute_val);
     state.write_u8(self.second_val);
@@ -1001,21 +1001,21 @@ pub fn TimeOfDay.hash(self: &Self, state: &mut hash::SipHash13) {
 /// A civil date and time of day without a UTC offset or time zone.
 ///
 /// Users import it through `std::time::LocalDateTime`.
-pub struct LocalDateTime impl ops::Eq, ops::Order, hash::Hash, Parse, Copy {
+pub struct LocalDateTime: ops::Eq, ops::Order, hash::Hash, Parse, Copy {
     date_val: Date;
     time_val: TimeOfDay;
 }
 
 // Associate `Parse.Error` with `TimeParseError`.
-type LocalDateTime.Parse.Error = TimeParseError;
+type LocalDateTime::Parse::Error = TimeParseError;
 
 /// Combines `date` and `time` into a `LocalDateTime`.
-pub fn LocalDateTime.new(date: Date, time: TimeOfDay): LocalDateTime {
+pub fn LocalDateTime::new(date: Date, time: TimeOfDay): LocalDateTime {
     return LocalDateTime { date_val: date, time_val: time };
 }
 
 /// Constructs a validated `LocalDateTime`, or `null` if any field is out of range.
-pub fn LocalDateTime.from_ymd_hms(
+pub fn LocalDateTime::from_ymd_hms(
     year: i32,
     month: u8,
     day: u8,
@@ -1024,8 +1024,8 @@ pub fn LocalDateTime.from_ymd_hms(
     second: u8,
     nanosecond: u32,
 ): LocalDateTime? {
-    if let d = Date.new(year, month, day) {
-        if let t = TimeOfDay.new(hour, minute, second, nanosecond) {
+    if let d = Date::new(year, month, day) {
+        if let t = TimeOfDay::new(hour, minute, second, nanosecond) {
             return LocalDateTime { date_val: d, time_val: t };
         }
     }
@@ -1033,75 +1033,75 @@ pub fn LocalDateTime.from_ymd_hms(
 }
 
 /// Civil date component.
-pub fn LocalDateTime.date(self: &Self): Date {
+pub fn LocalDateTime.date(): Date {
     return self.date_val;
 }
 
 /// Wall-clock time-of-day component.
-pub fn LocalDateTime.time(self: &Self): TimeOfDay {
+pub fn LocalDateTime.time(): TimeOfDay {
     return self.time_val;
 }
 
 /// Calendar year.
-pub fn LocalDateTime.year(self: &Self): i32 {
+pub fn LocalDateTime.year(): i32 {
     return self.date_val.year_val;
 }
 
 /// Month of the year (`1..=12`).
-pub fn LocalDateTime.month(self: &Self): u8 {
+pub fn LocalDateTime.month(): u8 {
     return self.date_val.month_val;
 }
 
 /// Day of the month (`1..=31`).
-pub fn LocalDateTime.day(self: &Self): u8 {
+pub fn LocalDateTime.day(): u8 {
     return self.date_val.day_val;
 }
 
 /// Hour of the day (`0..=23`).
-pub fn LocalDateTime.hour(self: &Self): u8 {
+pub fn LocalDateTime.hour(): u8 {
     return self.time_val.hour_val;
 }
 
 /// Minute of the hour (`0..=59`).
-pub fn LocalDateTime.minute(self: &Self): u8 {
+pub fn LocalDateTime.minute(): u8 {
     return self.time_val.minute_val;
 }
 
 /// Second of the minute (`0..=59`).
-pub fn LocalDateTime.second(self: &Self): u8 {
+pub fn LocalDateTime.second(): u8 {
     return self.time_val.second_val;
 }
 
 /// Subsecond nanoseconds (`0..1_000_000_000`).
-pub fn LocalDateTime.nanosecond(self: &Self): u32 {
+pub fn LocalDateTime.nanosecond(): u32 {
     return self.time_val.nanosecond_val;
 }
 
 /// Day of the week.
-pub fn LocalDateTime.weekday(self: &Self): Weekday {
+pub fn LocalDateTime.weekday(): Weekday {
     return self.date_val.weekday();
 }
 
 /// 1-based ordinal day of the year (`1..=366`).
-pub fn LocalDateTime.day_of_year(self: &Self): u16 {
+pub fn LocalDateTime.day_of_year(): u16 {
     return self.date_val.day_of_year();
 }
 
 /// Wall-clock seconds since `1970-01-01T00:00:00` (without any UTC offset applied).
-pub(pkg) fn LocalDateTime.wall_unix_secs(self: &Self): i64 {
+pub(pkg) fn LocalDateTime.wall_unix_secs(): i64 {
     let days = self.date_val.to_days_since_epoch();
     return (days * SECS_PER_DAY_I64) + (self.time_val.secs_since_midnight() as i64);
 }
 
 /// Converts a wall-clock second count and subsecond nanoseconds to `LocalDateTime`.
-pub(pkg) fn LocalDateTime.from_wall_unix_secs(wall_secs: i64, nanos: u32): LocalDateTime? {
+pub(pkg) fn LocalDateTime::from_wall_unix_secs(wall_secs: i64, nanos: u32): LocalDateTime? {
     if (nanos >= NANOS_PER_SEC_U32) {
         return null;
     }
     var days: i64 = 0;
     var sod: i64 = 0;
     split_unix_secs(wall_secs, &mut days, &mut sod);
-    if let d = Date.from_days_since_epoch(days) {
+    if let d = Date::from_days_since_epoch(days) {
         let h = (sod / 3600) as u8; // bounded: sod in 0..86400
         let m = ((sod % 3600) / 60) as u8; // bounded: 0..=59
         let s = (sod % 60) as u8; // bounded: 0..=59
@@ -1119,12 +1119,12 @@ pub(pkg) fn LocalDateTime.from_wall_unix_secs(wall_secs: i64, nanos: u32): Local
 }
 
 /// Computes whole Unix seconds assuming `self` is in fixed `offset`.
-pub fn LocalDateTime.to_unix_secs_with_offset(self: &Self, offset: UtcOffset): i64 {
+pub fn LocalDateTime.to_unix_secs_with_offset(offset: UtcOffset): i64 {
     return self.wall_unix_secs() - (offset.seconds as i64);
 }
 
 /// Converts Unix seconds + nanoseconds at fixed `offset` to a `LocalDateTime`.
-pub fn LocalDateTime.from_unix_secs_with_offset(
+pub fn LocalDateTime::from_unix_secs_with_offset(
     secs: i64,
     nanos: u32,
     offset: UtcOffset,
@@ -1136,11 +1136,11 @@ pub fn LocalDateTime.from_unix_secs_with_offset(
     if (off < 0 && secs < -9223372036854775808 - off) {
         return null;
     }
-    return LocalDateTime.from_wall_unix_secs(secs + off, nanos);
+    return LocalDateTime::from_wall_unix_secs(secs + off, nanos);
 }
 
 /// Adds `days` to the calendar date while keeping `self.time`.
-pub fn LocalDateTime.add_days(self: &Self, days: i64): LocalDateTime? {
+pub fn LocalDateTime.add_days(days: i64): LocalDateTime? {
     if let d = self.date_val.add_days(days) {
         return LocalDateTime { date_val: d, time_val: self.time_val };
     }
@@ -1148,7 +1148,7 @@ pub fn LocalDateTime.add_days(self: &Self, days: i64): LocalDateTime? {
 }
 
 /// Adds `months` to the calendar date (clamping day to month length) while keeping `self.time`.
-pub fn LocalDateTime.add_months(self: &Self, months: i32): LocalDateTime? {
+pub fn LocalDateTime.add_months(months: i32): LocalDateTime? {
     if let d = self.date_val.add_months(months) {
         return LocalDateTime { date_val: d, time_val: self.time_val };
     }
@@ -1156,7 +1156,7 @@ pub fn LocalDateTime.add_months(self: &Self, months: i32): LocalDateTime? {
 }
 
 /// Adds `years` to the calendar date (clamping `Feb 29` on non-leap years) while keeping `self.time`.
-pub fn LocalDateTime.add_years(self: &Self, years: i32): LocalDateTime? {
+pub fn LocalDateTime.add_years(years: i32): LocalDateTime? {
     if let d = self.date_val.add_years(years) {
         return LocalDateTime { date_val: d, time_val: self.time_val };
     }
@@ -1164,7 +1164,7 @@ pub fn LocalDateTime.add_years(self: &Self, years: i32): LocalDateTime? {
 }
 
 /// Adds `span` to this civil date-time without time-zone transitions, returning `null` on overflow.
-pub fn LocalDateTime.add_duration(self: &Self, span: Duration): LocalDateTime? {
+pub fn LocalDateTime.add_duration(span: Duration): LocalDateTime? {
     let sum_nanos = self.time_val.nanosecond_val + span.subsec_nanos();
     var nanos = sum_nanos;
     var carry: u64 = 0;
@@ -1181,11 +1181,11 @@ pub fn LocalDateTime.add_duration(self: &Self, span: Duration): LocalDateTime? {
     if (base > 9223372036854775807 - delta) {
         return null;
     }
-    return LocalDateTime.from_wall_unix_secs(base + delta, nanos);
+    return LocalDateTime::from_wall_unix_secs(base + delta, nanos);
 }
 
 /// Subtracts `span` from this civil date-time without time-zone transitions, returning `null` on underflow.
-pub fn LocalDateTime.sub_duration(self: &Self, span: Duration): LocalDateTime? {
+pub fn LocalDateTime.sub_duration(span: Duration): LocalDateTime? {
     var nanos: u32 = 0;
     var borrow: u64 = 0;
     if (self.time_val.nanosecond_val >= span.subsec_nanos()) {
@@ -1203,7 +1203,7 @@ pub fn LocalDateTime.sub_duration(self: &Self, span: Duration): LocalDateTime? {
     if (base < -9223372036854775808 + delta) {
         return null;
     }
-    return LocalDateTime.from_wall_unix_secs(base - delta, nanos);
+    return LocalDateTime::from_wall_unix_secs(base - delta, nanos);
 }
 
 fn push_local_bytes(out: &mut ArrayList<u8>, ldt: &LocalDateTime) {
@@ -1213,20 +1213,20 @@ fn push_local_bytes(out: &mut ArrayList<u8>, ldt: &LocalDateTime) {
 }
 
 /// Formats this `LocalDateTime` as ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]`.
-pub fn LocalDateTime.format_iso(self: &Self): String {
-    var out = ArrayList<u8>.with_capacity(30);
+pub fn LocalDateTime.format_iso(): String {
+    var out = ArrayList<u8>::with_capacity(30);
     push_local_bytes(&mut out, self);
     return bytes_to_string(move out);
 }
 
 /// Formats this `LocalDateTime` as ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]`.
-pub fn LocalDateTime.to_string(self: &Self): String {
+pub fn LocalDateTime.to_string(): String {
     return self.format_iso();
 }
 
 /// Appends ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]` to `out`.
-pub fn LocalDateTime.format_to(self: &Self, out: &mut String) {
-    var buf = ArrayList<u8>.with_capacity(30);
+pub fn LocalDateTime.format_to(out: &mut String) {
+    var buf = ArrayList<u8>::with_capacity(30);
     push_local_bytes(&mut buf, self);
     let s = bytes_to_string(move buf);
     out.push_str(s.view());
@@ -1235,10 +1235,10 @@ pub fn LocalDateTime.format_to(self: &Self, out: &mut String) {
 /// Writes ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]` to an `io::Write` sink.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn LocalDateTime.write_to<ref W: io_stream::Write>(
-    self: &Self,
+    
     out: &mut W
 ): void fails io_error::IoError {
-    var buf = ArrayList<u8>.with_capacity(30);
+    var buf = ArrayList<u8>::with_capacity(30);
     push_local_bytes(&mut buf, self);
     return io_stream::write_all(out, buf.as_slice());
 }
@@ -1246,7 +1246,7 @@ pub fn LocalDateTime.write_to<ref W: io_stream::Write>(
 /// Parses an ISO-8601 local date-time (`YYYY-MM-DD[T|t| ]HH:MM:SS[.f]`).
 /// @fails invalid_format on syntax errors.
 /// @fails out_of_range on invalid components.
-pub fn LocalDateTime.parse_iso(text: StringView): LocalDateTime fails TimeParseError {
+pub fn LocalDateTime::parse_iso(text: StringView): LocalDateTime fails TimeParseError {
     let bytes = text.bytes();
     let len = bytes.len();
     var pos: usize = 0;
@@ -1263,7 +1263,7 @@ pub fn LocalDateTime.parse_iso(text: StringView): LocalDateTime fails TimeParseE
     if (pos != len) {
         return err(.invalid_format);
     }
-    if let ldt = LocalDateTime.from_ymd_hms(
+    if let ldt = LocalDateTime::from_ymd_hms(
         ymd.year,
         ymd.month,
         ymd.day,
@@ -1279,17 +1279,17 @@ pub fn LocalDateTime.parse_iso(text: StringView): LocalDateTime fails TimeParseE
 
 /// `string::Parse` implementation for `LocalDateTime`.
 /// @fails invalid_format,out_of_range The required fields are missing, malformed or out of range.
-pub fn LocalDateTime.parse_str(text: StringView): LocalDateTime fails TimeParseError {
-    return LocalDateTime.parse_iso(text);
+pub fn LocalDateTime::parse_str(text: StringView): LocalDateTime fails TimeParseError {
+    return LocalDateTime::parse_iso(text);
 }
 
 /// Equality check between two `LocalDateTime` values.
-pub fn LocalDateTime.eq(self: &Self, other: &LocalDateTime): bool {
+pub fn LocalDateTime.eq(other: &LocalDateTime): bool {
     return self.date_val.eq(&other.date_val) && self.time_val.eq(&other.time_val);
 }
 
 /// Chronological ordering comparison between two `LocalDateTime` values.
-pub fn LocalDateTime.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn LocalDateTime.compare(other: &Self): ops::Ordering {
     let dc = self.date_val.compare(&other.date_val);
     if (dc != .equal) {
         return dc;
@@ -1298,7 +1298,7 @@ pub fn LocalDateTime.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// Feeds `LocalDateTime` fields into `state`.
-pub fn LocalDateTime.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn LocalDateTime.hash(state: &mut hash::SipHash13) {
     self.date_val.hash(state);
     self.time_val.hash(state);
 }

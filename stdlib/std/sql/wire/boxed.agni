@@ -9,7 +9,7 @@ module std::sql::wire::boxed;
 import std::memory::core as memory;
 
 /// The two words of an interface reference (data first, then the vtable).
-pub struct RawParts impl Copy {
+pub struct RawParts: Copy {
     /// Address of the concrete value behind the erased interface.
     pub data: u8*;
     /// Dispatch table paired with that value.
@@ -59,14 +59,14 @@ pub struct OwnedBox {
 }
 
 /// Moves `value` into a fresh heap allocation managed by `OwnedBox`.
-pub fn OwnedBox.make<T>(value: T): OwnedBox {
+pub fn OwnedBox::make<T>(value: T): OwnedBox {
     let raw = box_value<T>(move value);
     let rel: ReleaseFn = release_boxed_fn<T>;
     return OwnedBox { raw: raw, release: rel };
 }
 
 /// Raw pointer to the boxed `T` managed by `self`.
-pub fn OwnedBox.as_ptr(self: &Self): u8* {
+pub fn OwnedBox.as_ptr(): u8* {
     return self.raw;
 }
 

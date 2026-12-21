@@ -48,7 +48,7 @@ const MAX_POOL_CONNS: usize = 64;
 const MAX_INFO_RESPONSES: usize = 8;
 
 /// Redirect-following behavior for `Client`.
-pub enum RedirectPolicy impl Copy {
+pub enum RedirectPolicy: Copy {
     /// Return 3xx responses directly without following `Location`.
     none,
     /// Follow 301/302/303/307/308 up to `max_hops`. On a change of origin, strip
@@ -66,7 +66,7 @@ pub enum RedirectPolicy impl Copy {
 }
 
 /// Configuration knobs and safety limits for `Client`.
-pub struct ClientConfig impl Copy {
+pub struct ClientConfig: Copy {
     /// Timeout for DNS-resolved TCP connection establishment (default 10s, zero expires before a new connection).
     pub connect_timeout: Duration;
     /// Per-operation socket read/write timeout (default 30s, zero uses a 1 ms minimum).
@@ -91,11 +91,11 @@ pub struct ClientConfig impl Copy {
 }
 
 /// Returns default `ClientConfig` (`10s` connect, `30s` read, `60s` total, `16 MiB` max body, `64 KiB` / `128` headers, `follow_strip_auth { max_hops: 10 }`, `allow_http2: true`, `max_idle_per_host: 8`).
-pub fn ClientConfig.default(): Self {
+pub fn ClientConfig::default(): Self {
     return ClientConfig {
-        connect_timeout: Duration.from_secs(10),
-        read_timeout: Duration.from_secs(30),
-        total_timeout: Duration.from_secs(60),
+        connect_timeout: Duration::from_secs(10),
+        read_timeout: Duration::from_secs(30),
+        total_timeout: Duration::from_secs(60),
         max_response_bytes: 16777216,
         max_header_bytes: 65536,
         max_header_count: 128,
@@ -106,7 +106,7 @@ pub fn ClientConfig.default(): Self {
 }
 
 /// Outbound HTTP request built and dispatched via `Client.send`.
-pub struct ClientRequest impl fmt::Describe {
+pub struct ClientRequest: fmt::Describe {
     /// HTTP method.
     pub method: Method;
     /// Target `http://` or `https://` URL.
@@ -118,29 +118,29 @@ pub struct ClientRequest impl fmt::Describe {
 }
 
 /// Hides the URL, headers and body in diagnostic output.
-pub fn ClientRequest.description(self: &Self): StringView {
+pub fn ClientRequest.description(): StringView {
     discard self;
     return "ClientRequest(redacted)";
 }
 
 /// Constructs an outbound `ClientRequest` for `method` and `url`.
-pub fn ClientRequest.new(method: Method, url: StringView): Self {
+pub fn ClientRequest::new(method: Method, url: StringView): Self {
     return ClientRequest {
         method: method,
-        url: String.from(url),
-        headers: Headers.new(),
-        body: ArrayList<u8>.new(),
+        url: String::from(url),
+        headers: Headers::new(),
+        body: ArrayList<u8>::new(),
     };
 }
 
 /// Constructs a `GET` `ClientRequest` for `url`.
-pub fn ClientRequest.get(url: StringView): Self {
-    return ClientRequest.new(.get, url);
+pub fn ClientRequest::get(url: StringView): Self {
+    return ClientRequest::new(.get, url);
 }
 
 /// Constructs a `POST` `ClientRequest` for `url`.
-pub fn ClientRequest.post(url: StringView): Self {
-    return ClientRequest.new(.post, url);
+pub fn ClientRequest::post(url: StringView): Self {
+    return ClientRequest::new(.post, url);
 }
 
 /// Sets or replaces header `(name, val)` on the request.
@@ -150,8 +150,8 @@ pub fn ClientRequest.post(url: StringView): Self {
 /// from the buffered body, ignoring caller-supplied lengths.
 ///
 /// @fails Returns `HttpError` if `name` or `val` contains CR/LF/NUL or invalid header bytes.
-pub fn ClientRequest.header(
-    self: Self,
+pub move fn ClientRequest.header(
+    
     name: StringView,
     val: StringView
 ): Self fails HttpError {
@@ -163,14 +163,14 @@ pub fn ClientRequest.header(
 /// Sets `Authorization: Bearer <token>` on the request.
 ///
 /// @fails Returns `HttpError` if `token` contains CR/LF/NUL or invalid header bytes.
-pub fn ClientRequest.bearer_auth(self: Self, token: StringView): Self fails HttpError {
+pub move fn ClientRequest.bearer_auth(token: StringView): Self fails HttpError {
     var next = move self;
     try next.headers.set_bearer(token);
     return ok(next);
 }
 
 /// Replaces the request body with `data`.
-pub fn ClientRequest.body_bytes(self: Self, data: Slice<u8>): Self {
+pub move fn ClientRequest.body_bytes(data: Slice<u8>): Self {
     var next = move self;
     next.body.clear();
     next.body.extend_from_slice(data);
@@ -178,7 +178,7 @@ pub fn ClientRequest.body_bytes(self: Self, data: Slice<u8>): Self {
 }
 
 /// Replaces the request body with UTF-8 `text`.
-pub fn ClientRequest.body_text(self: Self, text: StringView): Self {
+pub move fn ClientRequest.body_text(text: StringView): Self {
     var next = move self;
     next.body.clear();
     next.body.extend_from_slice(text.bytes());
@@ -187,8 +187,8 @@ pub fn ClientRequest.body_text(self: Self, text: StringView): Self {
 
 /// Encodes `val` as compact JSON and sets `Content-Type: application/json`.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn ClientRequest.body_json<T: json_typed::Encode>(
-    self: Self,
+pub move fn ClientRequest.body_json<T: json_typed::Encode>(
+    
     val: &T
 ): Self fails json_error::Error {
     let encoded = try json_typed::encode<T>(val);
@@ -200,7 +200,7 @@ pub fn ClientRequest.body_json<T: json_typed::Encode>(
 }
 
 /// Sets the request body to pre-encoded `form_body` and sets `Content-Type: application/x-www-form-urlencoded`.
-pub fn ClientRequest.body_raw_form(self: Self, form_body: StringView): Self {
+pub move fn ClientRequest.body_raw_form(form_body: StringView): Self {
     var next = move self;
     next.body.clear();
     next.body.extend_from_slice(form_body.bytes());
@@ -209,7 +209,7 @@ pub fn ClientRequest.body_raw_form(self: Self, form_body: StringView): Self {
 }
 
 /// URL-encodes `pairs` as `application/x-www-form-urlencoded` and sets the request body and `Content-Type`.
-pub fn ClientRequest.body_form(self: Self, pairs: Slice<QueryParam>): Self {
+pub move fn ClientRequest.body_form(pairs: Slice<QueryParam>): Self {
     let encoded = form_urlencode(pairs);
     return (move self).body_raw_form(encoded.view());
 }
@@ -229,21 +229,21 @@ pub struct ClientResponse {
 /// Borrows the response body as a validated UTF-8 `StringView`.
 ///
 /// @fails Returns `HttpError` if the response body is not valid UTF-8.
-pub fn ClientResponse.text(self: &Self): StringView fails HttpError {
+pub fn ClientResponse.text(): StringView fails HttpError {
     if (!utf8::validate(self.body.as_slice())) {
-        return err(HttpError.with_detail(.protocol, "response body is not valid UTF-8"));
+        return err(HttpError::with_detail(.protocol, "response body is not valid UTF-8"));
     }
     /// SAFETY(pun): `utf8::validate(self.body.as_slice())` returned `true` immediately above.
     unsafe {
-        return ok(StringView.from_utf8_unchecked(self.body.as_slice()));
+        return ok(StringView::from_utf8_unchecked(self.body.as_slice()));
     }
 }
 
 /// Decodes the JSON response body into `T`.
 ///
 /// @fails Returns `std::json::Error` if the body is invalid UTF-8 or malformed/mismatched JSON.
-pub fn ClientResponse.json<T: json_typed::Decode>(self: &Self): T fails json_error::Error {
-    let opts = json_error::Options.default();
+pub fn ClientResponse.json<T: json_typed::Decode>(): T fails json_error::Error {
+    let opts = json_error::Options::default();
     return json_typed::decode_bytes<T>(self.body.as_slice(), &opts);
 }
 
@@ -281,13 +281,13 @@ fn check_http_authority(text: StringView) fails HttpError {
     while (end < b.len() && b[end] != b'/' && b[end] != b'?' && b[end] != b'#') {
         if (b[end] == b'@') {
             return err(
-                HttpError.with_detail(.invalid_uri, "userinfo not permitted in HTTP URL")
+                HttpError::with_detail(.invalid_uri, "userinfo not permitted in HTTP URL")
             );
         }
         end += 1;
     }
     if (end > start && b[end - 1] == b':') {
-        return err(HttpError.with_detail(.invalid_uri, "empty port in URL"));
+        return err(HttpError::with_detail(.invalid_uri, "empty port in URL"));
     }
     return ok();
 }
@@ -295,39 +295,39 @@ fn check_http_authority(text: StringView) fails HttpError {
 fn http_target(url: Url): ParsedUrl fails HttpError {
     if (url.scheme() != "http" && url.scheme() != "https") {
         return err(
-            HttpError.with_detail(.invalid_uri, "URL scheme must be http:// or https://")
+            HttpError::with_detail(.invalid_uri, "URL scheme must be http:// or https://")
         );
     }
     if (url.username() != null || url.password() != null) {
         return err(
-            HttpError.with_detail(.invalid_uri, "userinfo not permitted in HTTP URL")
+            HttpError::with_detail(.invalid_uri, "userinfo not permitted in HTTP URL")
         );
     }
     let port = url.port_or_known_default() ?? 0;
     if (port == 0) {
-        return err(HttpError.with_detail(.invalid_uri, "invalid port in URL"));
+        return err(HttpError::with_detail(.invalid_uri, "invalid port in URL"));
     }
     let name = url.host() ?? "";
     if (name.is_empty()) {
-        return err(HttpError.with_detail(.invalid_uri, "missing host in URL"));
+        return err(HttpError::with_detail(.invalid_uri, "missing host in URL"));
     }
     let literal = name.starts_with("[");
-    var host = String.new();
+    var host = String::new();
     if (literal) {
-        match net_addr::Ipv6Addr.parse(name.slice(1, name.byte_len() - 1)) {
+        match net_addr::Ipv6Addr::parse(name.slice(1, name.byte_len() - 1)) {
             ok(ip) => {
                 host = ip.to_string();
             },
             err(_) => {
                 return err(
-                    HttpError.with_detail(.invalid_uri, "invalid IPv6 address in URL")
+                    HttpError::with_detail(.invalid_uri, "invalid IPv6 address in URL")
                 );
             },
         }
     } else {
-        host = String.from(name);
+        host = String::from(name);
     }
-    var authority = String.with_capacity(host.len() + 8);
+    var authority = String::with_capacity(host.len() + 8);
     if (literal) {
         authority.push_byte(b'[');
     }
@@ -343,7 +343,7 @@ fn http_target(url: Url): ParsedUrl fails HttpError {
 
     let path = url.path();
     let query = url.query();
-    var target = String.with_capacity(path.byte_len() + (query ?? "").byte_len() + 2);
+    var target = String::with_capacity(path.byte_len() + (query ?? "").byte_len() + 2);
     if (path.is_empty()) {
         target.push_byte(b'/');
     } else {
@@ -368,20 +368,20 @@ fn http_target(url: Url): ParsedUrl fails HttpError {
 /// @fails Returns `invalid_uri` for malformed or unsupported request URLs.
 pub(pkg) fn parse_url(raw: StringView): ParsedUrl fails HttpError {
     try check_http_authority(raw);
-    return match Url.parse(raw) {
+    return match Url::parse(raw) {
         ok(url) => http_target(move url),
-        err(e) => err(HttpError.with_detail(.invalid_uri, e.description())),
+        err(e) => err(HttpError::with_detail(.invalid_uri, e.description())),
     };
 }
 
 fn resolve_location(base: &ParsedUrl, location: StringView): ParsedUrl fails HttpError {
     if (location.is_empty()) {
-        return err(HttpError.with_detail(.invalid_uri, "empty redirect Location header"));
+        return err(HttpError::with_detail(.invalid_uri, "empty redirect Location header"));
     }
     try check_http_authority(location);
     return match base.base.join(location) {
         ok(url) => http_target(move url),
-        err(e) => err(HttpError.with_detail(.invalid_uri, e.description())),
+        err(e) => err(HttpError::with_detail(.invalid_uri, e.description())),
     };
 }
 
@@ -418,14 +418,14 @@ pub(pkg) fn follow_redirect(
         },
     }
     if (hops >= limit) {
-        return err(HttpError.with_detail(.protocol, "exceeded maximum redirect hops"));
+        return err(HttpError::with_detail(.protocol, "exceeded maximum redirect hops"));
     }
     let next = try resolve_location(&*parsed, location ?? "");
     let same = parsed.base.scheme() == next.base.scheme() && parsed.port == next.port &&
         parsed.host.view() == next.host.view();
     if (same_only && !same) {
         return err(
-            HttpError.with_detail(
+            HttpError::with_detail(
                 .protocol,
                 "cross-origin redirect disallowed by RedirectPolicy.follow_same_origin"
             )
@@ -439,10 +439,10 @@ pub(pkg) fn follow_redirect(
         req.headers.remove_sensitive();
     }
     if (
-        (code == 303 && req.method != Method.get && req.method != Method.head) ||
-            ((code == 301 || code == 302) && req.method == Method.post)
+        (code == 303 && req.method != Method::get && req.method != Method::head) ||
+            ((code == 301 || code == 302) && req.method == Method::post)
     ) {
-        req.method = Method.get;
+        req.method = Method::get;
         req.body.clear();
         req.headers.remove("content-length");
         req.headers.remove("content-type");
@@ -456,7 +456,7 @@ pub(pkg) fn follow_redirect(
 
 fn check_http_ctx(ctx: &Context): void fails HttpError {
     if let r = (*ctx).reason() {
-        return err(HttpError.from_reason(r));
+        return err(HttpError::from_reason(r));
     }
     return ok();
 }
@@ -466,23 +466,23 @@ fn min_timeout(step_limit: Duration, ctx: &Context): Duration fails HttpError {
     var effective = step_limit;
     if let rem = (*ctx).remaining() {
         if (rem.is_zero()) {
-            return err(HttpError.from_reason(Reason.deadline_exceeded));
+            return err(HttpError::from_reason(Reason::deadline_exceeded));
         }
         if (rem < effective) {
             effective = rem;
         }
     }
     if (effective.is_zero()) {
-        return ok(Duration.from_millis(1));
+        return ok(Duration::from_millis(1));
     }
     return ok(effective);
 }
 
 fn io_err_to_http(e: io_error::IoError): HttpError {
     return match e.kind {
-        .cancelled => HttpError.of(.cancelled),
-        .timed_out => HttpError.with_detail(.timeout, "HTTP socket operation timed out"),
-        _ => HttpError.from_io(e),
+        .cancelled => HttpError::of(.cancelled),
+        .timed_out => HttpError::with_detail(.timeout, "HTTP socket operation timed out"),
+        _ => HttpError::from_io(e),
     };
 }
 
@@ -491,10 +491,10 @@ pub(pkg) fn tls_err_to_http(e: tls::TlsError): HttpError {
     if let ik = e.io_kind {
         match ik {
             .cancelled => {
-                return HttpError.of(.cancelled);
+                return HttpError::of(.cancelled);
             },
             .timed_out => {
-                return HttpError.with_detail(.timeout, "TLS operation timed out");
+                return HttpError::with_detail(.timeout, "TLS operation timed out");
             },
             _ => {},
         }
@@ -504,9 +504,9 @@ pub(pkg) fn tls_err_to_http(e: tls::TlsError): HttpError {
         _ => false,
     };
     if (is_io) {
-        return HttpError.with_detail(.io, e.description());
+        return HttpError::with_detail(.io, e.description());
     }
-    return HttpError.with_detail(.protocol, e.description());
+    return HttpError::with_detail(.protocol, e.description());
 }
 
 fn apply_tcp_timeout_dur(tcp: &TcpStream, eff: Duration): HttpError? {
@@ -557,7 +557,7 @@ struct H1RespState {
     body_buf: ArrayList<u8>;
 }
 
-fn H1RespState.new(
+fn H1RespState::new(
     max_header_bytes: usize,
     max_header_count: usize,
     max_response_bytes: usize,
@@ -574,15 +574,15 @@ fn H1RespState.new(
         headers_complete: false,
         message_complete: false,
         error_kind: null,
-        error_detail: String.new(),
-        field_buf: ArrayList<u8>.new(),
-        val_buf: ArrayList<u8>.new(),
-        headers: Headers.new(),
-        body_buf: ArrayList<u8>.new(),
+        error_detail: String::new(),
+        field_buf: ArrayList<u8>::new(),
+        val_buf: ArrayList<u8>::new(),
+        headers: Headers::new(),
+        body_buf: ArrayList<u8>::new(),
     };
 }
 
-fn H1RespState.reset_for_final(self: &mut Self) {
+mut fn H1RespState.reset_for_final() {
     self.header_bytes = 0;
     self.header_count = 0;
     self.in_header_value = false;
@@ -590,7 +590,7 @@ fn H1RespState.reset_for_final(self: &mut Self) {
     self.message_complete = false;
     self.field_buf.clear();
     self.val_buf.clear();
-    self.headers = Headers.new();
+    self.headers = Headers::new();
     self.body_buf.clear();
 }
 
@@ -607,7 +607,7 @@ unsafe fn h1_append_c_bytes(
         unsafe {
             let up = memory::transmute<const u8*>(p);
             let anchor: u8 = 0;
-            dst.extend_from_slice(Slice.from_raw_parts(&anchor, up, len));
+            dst.extend_from_slice(Slice::from_raw_parts(&anchor, up, len));
         }
     }
 }
@@ -628,33 +628,33 @@ fn h1_flush_header(st: &mut H1RespState): bool {
     if (st.field_buf.is_empty()) {
         return true;
     }
-    var f_bytes = ArrayList<u8>.new();
+    var f_bytes = ArrayList<u8>::new();
     f_bytes.extend_from_slice(st.field_buf.as_slice());
-    var v_bytes = ArrayList<u8>.new();
+    var v_bytes = ArrayList<u8>::new();
     v_bytes.extend_from_slice(st.val_buf.as_slice());
     st.field_buf.clear();
     st.val_buf.clear();
     st.in_header_value = false;
 
-    var name_str = String.new();
-    match String.from_utf8(move f_bytes) {
+    var name_str = String::new();
+    match String::from_utf8(move f_bytes) {
         ok(s) => {
             name_str = move s;
         },
         err(_) => {
             st.error_kind = .invalid_header;
-            st.error_detail = String.from("non-UTF-8 HTTP response header name");
+            st.error_detail = String::from("non-UTF-8 HTTP response header name");
             return false;
         },
     }
-    var val_str = String.new();
-    match String.from_utf8(move v_bytes) {
+    var val_str = String::new();
+    match String::from_utf8(move v_bytes) {
         ok(s) => {
             val_str = move s;
         },
         err(_) => {
             st.error_kind = .invalid_header;
-            st.error_detail = String.from("non-UTF-8 HTTP response header value");
+            st.error_detail = String::from("non-UTF-8 HTTP response header value");
             return false;
         },
     }
@@ -662,7 +662,7 @@ fn h1_flush_header(st: &mut H1RespState): bool {
         !is_valid_header_name(name_str.view()) || !is_valid_header_value(val_str.view())
     ) {
         st.error_kind = .invalid_header;
-        st.error_detail = String.from("invalid bytes in HTTP response header");
+        st.error_detail = String::from("invalid bytes in HTTP response header");
         return false;
     }
     if (st.headers_complete) {
@@ -675,7 +675,7 @@ fn h1_flush_header(st: &mut H1RespState): bool {
         },
         err(_) => {
             st.error_kind = .invalid_header;
-            st.error_detail = String.from("rejected HTTP response header");
+            st.error_detail = String::from("rejected HTTP response header");
             return false;
         },
     }
@@ -694,7 +694,7 @@ extern C fn h1_cb_status(
             let n = len as usize;
             if (st.header_bytes + n > st.max_header_bytes) {
                 st.error_kind = .header_too_large;
-                st.error_detail = String.from(
+                st.error_detail = String::from(
                     "HTTP response status line exceeds max_header_bytes"
                 );
                 return -1;
@@ -723,14 +723,14 @@ extern C fn h1_cb_header_field(
             let n = len as usize;
             if (st.header_bytes + n > st.max_header_bytes) {
                 st.error_kind = .header_too_large;
-                st.error_detail = String.from("HTTP response headers exceed max_header_bytes");
+                st.error_detail = String::from("HTTP response headers exceed max_header_bytes");
                 return -1;
             }
             if (st.field_buf.is_empty()) {
                 st.header_count += 1;
                 if (st.header_count > st.max_header_count) {
                     st.error_kind = .header_too_large;
-                    st.error_detail = String.from(
+                    st.error_detail = String::from(
                         "HTTP response header count exceeds max_header_count"
                     );
                     return -1;
@@ -757,7 +757,7 @@ extern C fn h1_cb_header_value(
             let n = len as usize;
             if (st.header_bytes + n > st.max_header_bytes) {
                 st.error_kind = .header_too_large;
-                st.error_detail = String.from(
+                st.error_detail = String::from(
                     "HTTP response header value exceeds max_header_bytes"
                 );
                 return -1;
@@ -815,7 +815,7 @@ extern C fn h1_cb_body(
             let n = len as usize;
             if (st.body_buf.len() + n > st.max_response_bytes) {
                 st.error_kind = .body_too_large;
-                st.error_detail = String.from("HTTP response body exceeds max_response_bytes");
+                st.error_detail = String::from("HTTP response body exceeds max_response_bytes");
                 return -1;
             }
             h1_append_c_bytes(&mut st.body_buf, at, n);
@@ -831,7 +831,7 @@ extern C fn h1_cb_message_complete(p: llhttp::llhttp__internal_s*?): c_int {
         unsafe {
             let st = &mut *sp;
             st.message_complete = true;
-            return llhttp::llhttp_errno.HPE_PAUSED.raw() as c_int; // ffi: range checked for C ABI / wire boundary
+            return llhttp::llhttp_errno::HPE_PAUSED.raw() as c_int; // ffi: range checked for C ABI / wire boundary
         }
     }
     return -1;
@@ -839,13 +839,13 @@ extern C fn h1_cb_message_complete(p: llhttp::llhttp__internal_s*?): c_int {
 
 fn h1_error_to_http(st: &H1RespState, parser: &llhttp::llhttp_t): HttpError {
     if let k = st.error_kind {
-        return HttpError.with_detail(k, st.error_detail.view());
+        return HttpError::with_detail(k, st.error_detail.view());
     }
     /// SAFETY(ffi): `&raw *parser` is live and `llhttp_get_error_reason` returns a static NUL-terminated C string bounded to `i < 256`.
     unsafe {
         if let rp = llhttp::llhttp_get_error_reason(&raw *parser) {
             let up = memory::transmute<const u8*>(rp);
-            var bytes = ArrayList<u8>.new();
+            var bytes = ArrayList<u8>::new();
             var i: usize = 0;
             while (i < 256) {
                 let b = *up.add(i);
@@ -855,16 +855,16 @@ fn h1_error_to_http(st: &H1RespState, parser: &llhttp::llhttp_t): HttpError {
                 bytes.push(b);
                 i += 1;
             }
-            match String.from_utf8(move bytes) {
+            match String::from_utf8(move bytes) {
                 ok(s) => {
-                    return HttpError.with_detail(.protocol, s.view());
+                    return HttpError::with_detail(.protocol, s.view());
                 },
                 // Use the generic protocol error as a fallback for invalid UTF-8.
                 err(_) => {},
             }
         }
     }
-    return HttpError.with_detail(.protocol, "malformed HTTP/1.1 response");
+    return HttpError::with_detail(.protocol, "malformed HTTP/1.1 response");
 }
 
 /// Serialized request storage that wipes sensitive bytes on drop.
@@ -875,21 +875,21 @@ pub(pkg) struct RequestWire {
 }
 
 /// Creates an empty output buffer with the given cleanup policy.
-pub(pkg) fn RequestWire.empty(sensitive: bool): Self {
-    return RequestWire { bytes: ArrayList<u8>.new(), sensitive: sensitive };
+pub(pkg) fn RequestWire::empty(sensitive: bool): Self {
+    return RequestWire { bytes: ArrayList<u8>::new(), sensitive: sensitive };
 }
 
 drop fn RequestWire(self: &mut RequestWire) {
     if (self.sensitive) {
-        SecretBytes.from_list(
-            memory::replace(&mut self.bytes, ArrayList<u8>.new())
+        SecretBytes::from_list(
+            memory::replace(&mut self.bytes, ArrayList<u8>::new())
         );
     }
 }
 
 /// Reserves room for the HTTP/1 request and selects the cleanup policy from its headers.
 pub(pkg) fn ClientRequest.start_h1(
-    self: &Self,
+    
     target: StringView,
     host: StringView
 ): RequestWire {
@@ -906,7 +906,7 @@ pub(pkg) fn ClientRequest.start_h1(
         size += name.byte_len() + 4 + hdrs[i].value.view().byte_len();
         i += 1;
     }
-    return RequestWire { bytes: ArrayList<u8>.with_capacity(size), sensitive: sensitive };
+    return RequestWire { bytes: ArrayList<u8>::with_capacity(size), sensitive: sensitive };
 }
 
 fn serialize_h1_request(
@@ -914,12 +914,12 @@ fn serialize_h1_request(
     parsed: &ParsedUrl,
     keep_alive: bool
 ): RequestWire fails HttpError {
-    var host_val = String.from((*parsed).authority.view());
+    var host_val = String::from((*parsed).authority.view());
     if let user_host = (*req).headers.get("host") {
         if (user_host.byte_len() == 0 || !is_valid_header_value(user_host)) {
-            return err(HttpError.with_detail(.invalid_header, "invalid Host header"));
+            return err(HttpError::with_detail(.invalid_header, "invalid Host header"));
         }
-        host_val = String.from(user_host);
+        host_val = String::from(user_host);
     }
 
     var wire = req.start_h1((*parsed).path_and_query.view(), host_val.view());
@@ -937,7 +937,7 @@ fn serialize_h1_request(
         let nm = hdrs[i].name.view();
         let vl = hdrs[i].value.view();
         if (!is_valid_header_name(nm) || !is_valid_header_value(vl)) {
-            return err(HttpError.with_detail(.invalid_header, "invalid request header"));
+            return err(HttpError::with_detail(.invalid_header, "invalid request header"));
         }
         if (
             !nm.eq_ignore_ascii_case("host") && !nm.eq_ignore_ascii_case("content-length") &&
@@ -953,8 +953,8 @@ fn serialize_h1_request(
     }
 
     let body_len = (*req).body.len();
-    let needs_cl = body_len > 0 || (*req).method == Method.post || (*req).method == Method.put ||
-        (*req).method == Method.patch;
+    let needs_cl = body_len > 0 || (*req).method == Method::post || (*req).method == Method::put ||
+        (*req).method == Method::patch;
     if (needs_cl) {
         out.extend_from_slice("Content-Length: ".bytes());
         push_padded_u64(out, body_len as u64, 0);
@@ -1010,7 +1010,7 @@ fn run_h1_exchange<
 
     var settings = memory::c_zeroed<llhttp::llhttp_settings_t>();
     var parser = memory::c_zeroed<llhttp::llhttp_t>();
-    var state = H1RespState.new(
+    var state = H1RespState::new(
         (*cfg).max_header_bytes,
         (*cfg).max_header_count,
         (*cfg).max_response_bytes,
@@ -1030,7 +1030,7 @@ fn run_h1_exchange<
     }
 
     var rbuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
-    var buf = ArrayList<u8>.new();
+    var buf = ArrayList<u8>::new();
     var buf_pos: usize = 0;
     var info_count: usize = 0;
 
@@ -1048,7 +1048,7 @@ fn run_h1_exchange<
                 let base = buf.as_slice();
                 let dp = (&raw base[start]).cast<c_char>();
                 rc = llhttp::llhttp_execute(&raw mut parser, dp, avail);
-                if (rc.raw() != llhttp::llhttp_errno.HPE_OK.raw()) {
+                if (rc.raw() != llhttp::llhttp_errno::HPE_OK.raw()) {
                     if let ep = llhttp::llhttp_get_error_pos(&raw parser) {
                         let base_addr = memory::transmute<usize>(dp);
                         let err_addr = memory::transmute<usize>(ep);
@@ -1061,14 +1061,14 @@ fn run_h1_exchange<
             buf_pos += consumed;
             let rc_u = rc.raw();
             if (
-                rc_u == llhttp::llhttp_errno.HPE_PAUSED.raw() && state.message_complete
+                rc_u == llhttp::llhttp_errno::HPE_PAUSED.raw() && state.message_complete
             ) {
                 let code = parser.status_code;
                 if (code >= 100 && code < 200 && code != 101) {
                     info_count += 1;
                     if (info_count > MAX_INFO_RESPONSES) {
                         return err(
-                            HttpError.with_detail(
+                            HttpError::with_detail(
                                 .protocol,
                                 "too many 1xx informational responses"
                             )
@@ -1083,7 +1083,7 @@ fn run_h1_exchange<
                 }
                 break;
             }
-            if (rc_u != llhttp::llhttp_errno.HPE_OK.raw() || state.error_kind != null) {
+            if (rc_u != llhttp::llhttp_errno::HPE_OK.raw() || state.error_kind != null) {
                 return err(h1_error_to_http(&state, &parser));
             }
             continue;
@@ -1117,13 +1117,13 @@ fn run_h1_exchange<
             }
             let fin_u = fin.raw();
             if (
-                (fin_u == llhttp::llhttp_errno.HPE_OK.raw() ||
-                    fin_u == llhttp::llhttp_errno.HPE_PAUSED.raw()) && state.message_complete
+                (fin_u == llhttp::llhttp_errno::HPE_OK.raw() ||
+                    fin_u == llhttp::llhttp_errno::HPE_PAUSED.raw()) && state.message_complete
             ) {
                 break;
             }
             return err(
-                HttpError.with_detail(
+                HttpError::with_detail(
                     .protocol,
                     "unexpected EOF while reading HTTP/1.1 response"
                 )
@@ -1143,12 +1143,12 @@ fn run_h1_exchange<
     let keep_alive = should_ka && !needs_eof && buf_pos == buf.len() &&
         (*cfg).max_idle_per_host > 0;
     let ver_str = if (parser.http_major == 1 && parser.http_minor == 0) {
-        String.from("HTTP/1.0")
+        String::from("HTTP/1.0")
     } else {
-        String.from("HTTP/1.1")
+        String::from("HTTP/1.1")
     };
     let resp = ClientResponse {
-        status: Status.from_code(parser.status_code),
+        status: Status::from_code(parser.status_code),
         headers: move state.headers,
         body: move state.body_buf,
         http_version: move ver_str,
@@ -1185,8 +1185,8 @@ struct H2ClientState {
     err_detail: String;
 }
 
-fn H2ClientState.reset_for_stream(
-    self: &mut Self,
+mut fn H2ClientState.reset_for_stream(
+    
     cfg: &ClientConfig,
     body_bytes: Slice<u8>
 ) {
@@ -1200,7 +1200,7 @@ fn H2ClientState.reset_for_stream(
     self.status_code = 0;
     self.is_informational = false;
     self.saw_final_headers = false;
-    self.headers = Headers.new();
+    self.headers = Headers::new();
     self.body.clear();
     self.req_body.clear();
     self.req_body.extend_from_slice(body_bytes);
@@ -1228,7 +1228,7 @@ fn h2_state_from_user(user_data: void*?): H2ClientState*? {
 fn h2_fail_stream(st: &mut H2ClientState, kind: HttpErrorKind, detail: StringView) {
     if (st.err_kind == null) {
         st.err_kind = kind;
-        st.err_detail = String.from(detail);
+        st.err_detail = String::from(detail);
     }
 }
 
@@ -1246,7 +1246,7 @@ extern C fn h2_cli_on_begin_headers(
                 let ftype = (*fp).hd.type_ as c_uint;
                 let sid = (*fp).hd.stream_id;
                 if (
-                    ftype == nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() &&
+                    ftype == nghttp2::nghttp2_frame_type::NGHTTP2_HEADERS.raw() &&
                         sid == st.active_stream_id
                 ) {
                     st.saw_stream_progress = true;
@@ -1254,7 +1254,7 @@ extern C fn h2_cli_on_begin_headers(
                         st.saw_status = false;
                         st.status_code = 0;
                         st.is_informational = false;
-                        st.headers = Headers.new();
+                        st.headers = Headers::new();
                         st.header_bytes = 0;
                         st.header_count = 0;
                     }
@@ -1285,14 +1285,14 @@ extern C fn h2_cli_on_header(
                 let ftype = (*fp).hd.type_ as c_uint;
                 let sid = (*fp).hd.stream_id;
                 if (
-                    ftype != nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw() ||
+                    ftype != nghttp2::nghttp2_frame_type::NGHTTP2_HEADERS.raw() ||
                         sid != st.active_stream_id
                 ) {
                     return 0;
                 }
                 st.saw_stream_progress = true;
                 if (st.err_kind != null) {
-                    return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                    return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
                 }
                 let nlen = namelen as usize;
                 let vlen = valuelen as usize;
@@ -1306,7 +1306,7 @@ extern C fn h2_cli_on_header(
                         .header_too_large,
                         "HTTP/2 response headers exceed limits"
                     );
-                    return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                    return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
                 }
                 if (st.saw_final_headers) {
                     // Ignore trailer fields after limits check.
@@ -1320,13 +1320,13 @@ extern C fn h2_cli_on_header(
                         .invalid_header,
                         "invalid UTF-8 in HTTP/2 response header"
                     );
-                    return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                    return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
                 }
-                var nm = String.new();
+                var nm = String::new();
                 if let ns = move nm_opt {
                     nm = move ns;
                 }
-                var vl = String.new();
+                var vl = String::new();
                 if let vs = move vl_opt {
                     vl = move vs;
                 }
@@ -1338,7 +1338,7 @@ extern C fn h2_cli_on_header(
                         return 0;
                     }
                     h2_fail_stream(st, .protocol, "invalid HTTP/2 :status pseudo-header");
-                    return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                    return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
                 }
                 if (nm.view().starts_with(":")) {
                     return 0;
@@ -1349,7 +1349,7 @@ extern C fn h2_cli_on_header(
                     },
                     err(_) => {
                         h2_fail_stream(st, .invalid_header, "invalid HTTP/2 response header");
-                        return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                        return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
                     },
                 }
             }
@@ -1377,7 +1377,7 @@ extern C fn h2_cli_on_data_chunk_recv(
             }
             st.saw_stream_progress = true;
             if (st.err_kind != null) {
-                return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
             }
             let n = len as usize;
             if (st.body.len() + n > st.max_response_bytes) {
@@ -1386,12 +1386,12 @@ extern C fn h2_cli_on_data_chunk_recv(
                     .body_too_large,
                     "HTTP/2 response body exceeds max_response_bytes"
                 );
-                return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
             }
             if (n > 0) {
                 if let dp = data {
                     let anchor: u8 = 0;
-                    st.body.extend_from_slice(Slice.from_raw_parts(&anchor, dp, n));
+                    st.body.extend_from_slice(Slice::from_raw_parts(&anchor, dp, n));
                 }
             }
         }
@@ -1413,7 +1413,7 @@ extern C fn h2_cli_on_frame_recv(
                 let ftype = (*fp).hd.type_ as c_uint;
                 let flags = (*fp).hd.flags as c_uint;
                 let sid = (*fp).hd.stream_id;
-                if (ftype == nghttp2::nghttp2_frame_type.NGHTTP2_GOAWAY.raw()) {
+                if (ftype == nghttp2::nghttp2_frame_type::NGHTTP2_GOAWAY.raw()) {
                     st.saw_goaway = true;
                     st.goaway_last_stream_id = (*fp).goaway.last_stream_id;
                     return 0;
@@ -1421,20 +1421,20 @@ extern C fn h2_cli_on_frame_recv(
                 if (sid != st.active_stream_id) {
                     return 0;
                 }
-                if (ftype == nghttp2::nghttp2_frame_type.NGHTTP2_RST_STREAM.raw()) {
+                if (ftype == nghttp2::nghttp2_frame_type::NGHTTP2_RST_STREAM.raw()) {
                     st.saw_rst = true;
                     st.rst_error = (*fp).rst_stream.error_code;
                     return 0;
                 }
-                if (ftype == nghttp2::nghttp2_frame_type.NGHTTP2_HEADERS.raw()) {
+                if (ftype == nghttp2::nghttp2_frame_type::NGHTTP2_HEADERS.raw()) {
                     if (st.saw_status && !st.is_informational) {
                         st.saw_final_headers = true;
                     }
-                    if ((flags & nghttp2::nghttp2_flag.NGHTTP2_FLAG_END_STREAM.raw()) != 0) {
+                    if ((flags & nghttp2::nghttp2_flag::NGHTTP2_FLAG_END_STREAM.raw()) != 0) {
                         st.end_stream = true;
                     }
-                } else if (ftype == nghttp2::nghttp2_frame_type.NGHTTP2_DATA.raw()) {
-                    if ((flags & nghttp2::nghttp2_flag.NGHTTP2_FLAG_END_STREAM.raw()) != 0) {
+                } else if (ftype == nghttp2::nghttp2_frame_type::NGHTTP2_DATA.raw()) {
+                    if ((flags & nghttp2::nghttp2_flag::NGHTTP2_FLAG_END_STREAM.raw()) != 0) {
                         st.end_stream = true;
                     }
                 }
@@ -1477,7 +1477,7 @@ extern C fn h2_cli_data_read_cb(
     stream_id;
     user_data;
     if (source == null || data_flags == null) {
-        return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+        return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
     }
     /// SAFETY(raw-rw): `source.ptr` is `own H2ClientState`, `data_flags` is non-null, and `buf` has capacity `length` (`copy_n <= length`).
     unsafe {
@@ -1510,17 +1510,17 @@ extern C fn h2_cli_data_read_cb(
             }
             if (st.req_body_off >= total) {
                 if let df = data_flags {
-                    *df = *df | (nghttp2::nghttp2_data_flag.NGHTTP2_DATA_FLAG_EOF.raw() as u32);
+                    *df = *df | (nghttp2::nghttp2_data_flag::NGHTTP2_DATA_FLAG_EOF.raw() as u32);
                 }
             }
             return copy_n as nghttp2::nghttp2_ssize; // ffi: range checked for C ABI / wire boundary
         }
-        return nghttp2::nghttp2_error.NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+        return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
     }
 }
 
 /// SAFETY(owner): `H2Conn` exclusively owns its `nghttp2_session`, heap-pinned `H2ClientState`, and `TlsStream<TcpStream>`; `drop fn` frees the session before `state`.
-struct H2Conn impl unsafe Transfer {
+struct H2Conn: unsafe Transfer {
     tls: tls::TlsStream<TcpStream>;
     session: nghttp2::nghttp2_session*?;
     state: own H2ClientState;
@@ -1536,7 +1536,7 @@ drop fn H2Conn(self: &mut H2Conn) {
     }
 }
 
-fn H2Conn.new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails HttpError {
+fn H2Conn::new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails HttpError {
     var cbs: nghttp2::nghttp2_session_callbacks*? = null;
     /// SAFETY(ffi): allocates `nghttp2_session_callbacks*` via `nghttp2_session_callbacks_new` and registers static `extern C` callbacks.
     unsafe {
@@ -1544,7 +1544,7 @@ fn H2Conn.new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails Ht
             (&raw mut cbs).cast<nghttp2::nghttp2_session_callbacks*>()
         ) != 0) {
             return err(
-                HttpError.with_detail(.protocol, "failed to allocate nghttp2 callbacks")
+                HttpError::with_detail(.protocol, "failed to allocate nghttp2 callbacks")
             );
         }
         nghttp2::nghttp2_session_callbacks_set_on_begin_headers_callback(
@@ -1574,9 +1574,9 @@ fn H2Conn.new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails Ht
         status_code: 0,
         is_informational: false,
         saw_final_headers: false,
-        headers: Headers.new(),
-        body: ArrayList<u8>.new(),
-        req_body: ArrayList<u8>.new(),
+        headers: Headers::new(),
+        body: ArrayList<u8>::new(),
+        req_body: ArrayList<u8>::new(),
         req_body_off: 0,
         end_stream: false,
         stream_closed: false,
@@ -1587,7 +1587,7 @@ fn H2Conn.new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails Ht
         goaway_last_stream_id: 2147483647,
         saw_stream_progress: false,
         err_kind: null,
-        err_detail: String.new(),
+        err_detail: String::new(),
     };
     var state_ptr: void*? = null;
     /// SAFETY(pun): `state` is heap-allocated `own H2ClientState` moved into `H2Conn` so its address remains pinned.
@@ -1609,18 +1609,18 @@ fn H2Conn.new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails Ht
         nghttp2::nghttp2_session_callbacks_del(cbs);
         if (rc != 0 || session == null) {
             return err(
-                HttpError.with_detail(.protocol, "failed to initialize nghttp2 client session")
+                HttpError::with_detail(.protocol, "failed to initialize nghttp2 client session")
             );
         }
     }
 
     var settings: nghttp2::nghttp2_settings_entry[2] = [
         nghttp2::nghttp2_settings_entry {
-            settings_id: nghttp2::nghttp2_settings_id.NGHTTP2_SETTINGS_ENABLE_PUSH.raw() as i32, // ffi: range checked for C ABI / wire boundary
+            settings_id: nghttp2::nghttp2_settings_id::NGHTTP2_SETTINGS_ENABLE_PUSH.raw() as i32, // ffi: range checked for C ABI / wire boundary
             value: 0,
         },
         nghttp2::nghttp2_settings_entry {
-            settings_id: nghttp2::nghttp2_settings_id.NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE.raw() as i32, // ffi: range checked for C ABI / wire boundary
+            settings_id: nghttp2::nghttp2_settings_id::NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE.raw() as i32, // ffi: range checked for C ABI / wire boundary
             value: H2_CLIENT_WINDOW,
         }
     ];
@@ -1628,13 +1628,13 @@ fn H2Conn.new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails Ht
     unsafe {
         nghttp2::nghttp2_submit_settings(
             session,
-            nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
+            nghttp2::nghttp2_flag::NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
             &raw settings[0],
             2 as c_size
         );
         nghttp2::nghttp2_session_set_local_window_size(
             session,
-            nghttp2::nghttp2_flag.NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
+            nghttp2::nghttp2_flag::NGHTTP2_FLAG_NONE.raw() as u8, // ffi: range checked for C ABI / wire boundary
             0,
             H2_CLIENT_CONN_WINDOW
         );
@@ -1647,7 +1647,7 @@ fn h2_flush_send(
     tls: &mut tls::TlsStream<TcpStream>,
     sensitive: bool
 ) fails HttpError {
-    var wire = RequestWire.empty(sensitive);
+    var wire = RequestWire::empty(sensitive);
     let buf = &mut wire.bytes;
     while (true) {
         var data_ptr: (const u8*)? = null;
@@ -1662,7 +1662,7 @@ fn h2_flush_send(
         let ni = n as isize;
         if (ni < 0) {
             return err(
-                HttpError.with_detail(.protocol, "nghttp2_session_mem_send2 failed")
+                HttpError::with_detail(.protocol, "nghttp2_session_mem_send2 failed")
             );
         }
         if (ni == 0) {
@@ -1672,7 +1672,7 @@ fn h2_flush_send(
             /// SAFETY(raw-rw): `nghttp2_session_mem_send2` guarantees `dp` points to `ni` valid bytes until the next `nghttp2` call.
             unsafe {
                 let anchor: u8 = 0;
-                let sl = Slice.from_raw_parts(&anchor, dp, ni as usize); // ffi: range checked for C ABI / wire boundary
+                let sl = Slice::from_raw_parts(&anchor, dp, ni as usize); // ffi: range checked for C ABI / wire boundary
                 if (sl.len() >= 16384) {
                     if (!buf.is_empty()) {
                         match io_stream::write_all(tls, buf.as_slice()) {
@@ -1725,9 +1725,9 @@ fn h2_make_nv(name: StringView, value: StringView): nghttp2::nghttp2_nv {
     let nb = name.bytes();
     let vb = value.bytes();
     let flags = if (is_sensitive_header(name)) {
-        nghttp2::nghttp2_nv_flag.NGHTTP2_NV_FLAG_NO_INDEX
+        nghttp2::nghttp2_nv_flag::NGHTTP2_NV_FLAG_NO_INDEX
     } else {
-        nghttp2::nghttp2_nv_flag.NGHTTP2_NV_FLAG_NONE
+        nghttp2::nghttp2_nv_flag::NGHTTP2_NV_FLAG_NONE
     };
     /// SAFETY(raw-rw): Borrowed inputs stay live through nghttp2_submit_request2.
     /// Neither flag suppresses the library's synchronous copy of these bytes.
@@ -1757,8 +1757,8 @@ fn is_forbidden_h2_req_header(nm: StringView): bool {
         nm.eq_ignore_ascii_case("content-length");
 }
 
-fn H2Conn.send_request(
-    self: &mut Self,
+mut fn H2Conn.send_request(
+    
     req: &ClientRequest,
     parsed: &ParsedUrl,
     cfg: &ClientConfig,
@@ -1768,23 +1768,23 @@ fn H2Conn.send_request(
     try check_http_ctx(ctx);
     if (self.state.saw_goaway) {
         return err(
-            HttpError.with_detail(.protocol, "HTTP/2 connection already received GOAWAY")
+            HttpError::with_detail(.protocol, "HTTP/2 connection already received GOAWAY")
         );
     }
 
-    var authority = String.from((*parsed).authority.view());
+    var authority = String::from((*parsed).authority.view());
     if let user_host = (*req).headers.get("host") {
         if (user_host.byte_len() == 0 || !is_valid_header_value(user_host)) {
-            return err(HttpError.with_detail(.invalid_header, "invalid Host header"));
+            return err(HttpError::with_detail(.invalid_header, "invalid Host header"));
         }
-        authority = String.from(user_host);
+        authority = String::from(user_host);
     }
 
     // The normalized names and computed length own their storage until submission.
     // Regular header values stay in the borrowed request.
     let hdrs = (*req).headers.as_slice();
-    var owned_names = ArrayList<String>.with_capacity(hdrs.len());
-    var nva = ArrayList<nghttp2::nghttp2_nv>.with_capacity(hdrs.len() + 5);
+    var owned_names = ArrayList<String>::with_capacity(hdrs.len());
+    var nva = ArrayList<nghttp2::nghttp2_nv>::with_capacity(hdrs.len() + 5);
     nva.push(h2_make_nv(":method", (*req).method.as_str()));
     nva.push(h2_make_nv(":scheme", (*parsed).base.scheme()));
     nva.push(h2_make_nv(":authority", authority.view()));
@@ -1794,7 +1794,7 @@ fn H2Conn.send_request(
         let nm = hdrs[i].name.view();
         let vl = hdrs[i].value.view();
         if (!is_valid_header_name(nm) || !is_valid_header_value(vl)) {
-            return err(HttpError.with_detail(.invalid_header, "invalid request header"));
+            return err(HttpError::with_detail(.invalid_header, "invalid request header"));
         }
         if (!is_forbidden_h2_req_header(nm)) {
             let idx = owned_names.len();
@@ -1805,13 +1805,13 @@ fn H2Conn.send_request(
     }
 
     let body_len = (*req).body.len();
-    let needs_cl = body_len > 0 || (*req).method == Method.post || (*req).method == Method.put ||
-        (*req).method == Method.patch;
-    var length = String.new();
+    let needs_cl = body_len > 0 || (*req).method == Method::post || (*req).method == Method::put ||
+        (*req).method == Method::patch;
+    var length = String::new();
     if (needs_cl) {
-        var cl_buf = ArrayList<u8>.new();
+        var cl_buf = ArrayList<u8>::new();
         push_padded_u64(&mut cl_buf, body_len as u64, 0);
-        length = String.from_utf8_lossy(cl_buf.as_slice());
+        length = String::from_utf8_lossy(cl_buf.as_slice());
         nva.push(h2_make_nv("content-length", length.view()));
     }
 
@@ -1848,7 +1848,7 @@ fn H2Conn.send_request(
     }
     if (sid <= 0) {
         self.state.req_body.clear();
-        return err(HttpError.with_detail(.protocol, "nghttp2_submit_request2 failed"));
+        return err(HttpError::with_detail(.protocol, "nghttp2_submit_request2 failed"));
     }
     self.state.active_stream_id = sid;
 
@@ -1861,13 +1861,13 @@ fn H2Conn.send_request(
 
         if let ek = self.state.err_kind {
             self.state.req_body.clear();
-            return err(HttpError.with_detail(ek, self.state.err_detail.view()));
+            return err(HttpError::with_detail(ek, self.state.err_detail.view()));
         }
         if (
             self.state.saw_rst && (!self.state.end_stream || self.state.rst_error != 0)
         ) {
             self.state.req_body.clear();
-            return err(HttpError.with_detail(.protocol, "HTTP/2 stream reset by server"));
+            return err(HttpError::with_detail(.protocol, "HTTP/2 stream reset by server"));
         }
         if (self.state.end_stream || self.state.stream_closed) {
             break;
@@ -1875,7 +1875,7 @@ fn H2Conn.send_request(
         if (self.state.saw_goaway && sid > self.state.goaway_last_stream_id) {
             self.state.req_body.clear();
             return err(
-                HttpError.with_detail(.protocol, "HTTP/2 stream rejected by server GOAWAY")
+                HttpError::with_detail(.protocol, "HTTP/2 stream rejected by server GOAWAY")
             );
         }
 
@@ -1909,7 +1909,7 @@ fn H2Conn.send_request(
                     progress.saw_response = true;
                 }
                 self.state.req_body.clear();
-                return err(HttpError.with_detail(.protocol, "HTTP/2 protocol error"));
+                return err(HttpError::with_detail(.protocol, "HTTP/2 protocol error"));
             }
             if (ci == 0) {
                 break;
@@ -1921,13 +1921,13 @@ fn H2Conn.send_request(
         }
         if let ek = self.state.err_kind {
             self.state.req_body.clear();
-            return err(HttpError.with_detail(ek, self.state.err_detail.view()));
+            return err(HttpError::with_detail(ek, self.state.err_detail.view()));
         }
         if (
             self.state.saw_rst && (!self.state.end_stream || self.state.rst_error != 0)
         ) {
             self.state.req_body.clear();
-            return err(HttpError.with_detail(.protocol, "HTTP/2 stream reset by server"));
+            return err(HttpError::with_detail(.protocol, "HTTP/2 stream reset by server"));
         }
         if (self.state.end_stream || self.state.stream_closed) {
             var want_w: c_int = 0;
@@ -1946,34 +1946,34 @@ fn H2Conn.send_request(
     try check_http_ctx(ctx);
     if (!self.state.end_stream && !self.state.stream_closed) {
         return err(
-            HttpError.with_detail(.protocol, "unexpected EOF while reading HTTP/2 response")
+            HttpError::with_detail(.protocol, "unexpected EOF while reading HTTP/2 response")
         );
     }
     if (
         self.state.stream_closed && self.state.close_error != 0 && !self.state.end_stream
     ) {
-        return err(HttpError.with_detail(.protocol, "HTTP/2 stream closed with error"));
+        return err(HttpError::with_detail(.protocol, "HTTP/2 stream closed with error"));
     }
     if (!self.state.saw_status) {
         return err(
-            HttpError.with_detail(.protocol, "HTTP/2 response missing :status header")
+            HttpError::with_detail(.protocol, "HTTP/2 response missing :status header")
         );
     }
 
-    var resp_body = ArrayList<u8>.new();
+    var resp_body = ArrayList<u8>::new();
     memory::swap(&mut resp_body, &mut self.state.body);
-    let resp_headers = memory::replace(&mut self.state.headers, Headers.new());
+    let resp_headers = memory::replace(&mut self.state.headers, Headers::new());
     return ok(
         ClientResponse {
-            status: Status.from_code(self.state.status_code),
+            status: Status::from_code(self.state.status_code),
             headers: move resp_headers,
             body: move resp_body,
-            http_version: String.from("HTTP/2"),
+            http_version: String::from("HTTP/2"),
         }
     );
 }
 
-fn H2Conn.is_reusable(self: &Self): bool {
+fn H2Conn.is_reusable(): bool {
     if (self.state.saw_goaway || self.state.err_kind != null || self.session == null) {
         return false;
     }
@@ -2001,8 +2001,8 @@ fn pool_key_eq(a: &PoolKey, b: &PoolKey): bool {
 
 fn make_pool_key(u: &ParsedUrl): PoolKey {
     return PoolKey {
-        scheme: String.from((*u).base.scheme()),
-        host: String.from((*u).host.view()),
+        scheme: String::from((*u).base.scheme()),
+        host: String::from((*u).host.view()),
         port: (*u).port,
     };
 }
@@ -2022,8 +2022,8 @@ struct ConnPool {
     conns: ArrayList<IdleConn>;
 }
 
-fn ConnPool.new(): Self {
-    return ConnPool { conns: ArrayList<IdleConn>.new() };
+fn ConnPool::new(): Self {
+    return ConnPool { conns: ArrayList<IdleConn>::new() };
 }
 
 fn tcp_is_clean_idle(tcp: &TcpStream): bool {
@@ -2105,38 +2105,38 @@ pub(pkg) fn build_effective_tls_config(
 /// Creates a `Client` using `ClientConfig.default()` and OS root certificates (`ALPN ["h2", "http/1.1"]`).
 ///
 /// @fails Returns `tls::TlsError` if OS trust store or TLS context setup fails.
-pub fn Client.new(): Self fails tls::TlsError {
-    return Client.with_config(ClientConfig.default());
+pub fn Client::new(): Self fails tls::TlsError {
+    return Client::with_config(ClientConfig::default());
 }
 
 /// Creates a `Client` with `cfg` and OS root certificates.
 ///
 /// @fails Returns `tls::TlsError` if OS trust store or TLS context setup fails.
-pub fn Client.with_config(cfg: ClientConfig): Self fails tls::TlsError {
+pub fn Client::with_config(cfg: ClientConfig): Self fails tls::TlsError {
     let alpns: StringView[2] = ["h2", "http/1.1"];
-    let tls_cfg = try tls::ClientConfig.system().with_alpn(&alpns[..]);
-    return Client.with_tls(move cfg, move tls_cfg);
+    let tls_cfg = try tls::ClientConfig::system().with_alpn(&alpns[..]);
+    return Client::with_tls(move cfg, move tls_cfg);
 }
 
 /// Creates a `Client` with `cfg` and custom `tls_cfg` (for custom CAs, certificate pinning, or TLS bounds).
 ///
 /// @fails Returns `tls::TlsError` if TLS context initialization fails.
-pub fn Client.with_tls(
+pub fn Client::with_tls(
     cfg: ClientConfig,
     tls_cfg: tls::ClientConfig
 ): Self fails tls::TlsError {
     let eff_tls = try build_effective_tls_config(&cfg, move tls_cfg);
-    let ctx = try tls::ClientContext.new(move eff_tls);
+    let ctx = try tls::ClientContext::new(move eff_tls);
     return ok(
         Client {
             config: move cfg,
             tls_ctx: move ctx,
-            pool: Mutex<ConnPool>.new(ConnPool.new()),
+            pool: Mutex<ConnPool>::new(ConnPool::new()),
         }
     );
 }
 
-fn Client.checkout_transport(self: &Self, key: &PoolKey, is_https: bool): PooledTransport? {
+fn Client.checkout_transport(key: &PoolKey, is_https: bool): PooledTransport? {
     if (self.config.max_idle_per_host == 0) {
         return null;
     }
@@ -2198,7 +2198,7 @@ fn Client.checkout_transport(self: &Self, key: &PoolKey, is_https: bool): Pooled
     }
 }
 
-fn Client.checkin_transport(self: &Self, key: PoolKey, transport: PooledTransport) {
+fn Client.checkin_transport(key: PoolKey, transport: PooledTransport) {
     if (self.config.max_idle_per_host == 0) {
         return;
     }
@@ -2233,13 +2233,13 @@ fn Client.checkin_transport(self: &Self, key: PoolKey, transport: PooledTranspor
 }
 
 fn Client.open_transport(
-    self: &Self,
+    
     ctx: &Context,
     parsed: &ParsedUrl
 ): PooledTransport fails HttpError {
     try check_http_ctx(ctx);
     let conn_ctx = (*ctx).with_timeout(self.config.connect_timeout);
-    var tcp = match TcpStream.connect_host(
+    var tcp = match TcpStream::connect_host(
         &conn_ctx,
         (*parsed).host.view(),
         (*parsed).port
@@ -2253,7 +2253,7 @@ fn Client.open_transport(
     try apply_socket_timeouts(&tcp, self.config.read_timeout, ctx);
 
     if ((*parsed).base.scheme() == "http") {
-        return ok(PooledTransport.h1_tcp { stream: move tcp });
+        return ok(PooledTransport::h1_tcp { stream: move tcp });
     }
 
     match tcp.set_context(ctx) {
@@ -2277,24 +2277,24 @@ fn Client.open_transport(
         }
     }
     if (use_h2) {
-        let h2 = try H2Conn.new(move tls_stream, &self.config);
-        return ok(PooledTransport.h2_tls { conn: move h2 });
+        let h2 = try H2Conn::new(move tls_stream, &self.config);
+        return ok(PooledTransport::h2_tls { conn: move h2 });
     }
-    return ok(PooledTransport.h1_tls { stream: move tls_stream });
+    return ok(PooledTransport::h1_tls { stream: move tls_stream });
 }
 
 fn normalize_tls_err(ctx: &Context, e: tls::TlsError): HttpError {
     if let r = (*ctx).reason() {
-        return HttpError.from_reason(r);
+        return HttpError::from_reason(r);
     }
     return tls_err_to_http(move e);
 }
 
 fn normalize_attempt_err(ctx: &Context, e: HttpError): HttpError {
-    if (e.kind != HttpErrorKind.cancelled) {
+    if (e.kind != HttpErrorKind::cancelled) {
         if let r = (*ctx).reason() {
             if (r == .cancelled) {
-                return HttpError.of(.cancelled);
+                return HttpError::of(.cancelled);
             }
         }
     }
@@ -2302,7 +2302,7 @@ fn normalize_attempt_err(ctx: &Context, e: HttpError): HttpError {
 }
 
 fn Client.send_single_attempt(
-    self: &Self,
+    
     ctx: &Context,
     req: &ClientRequest,
     parsed: &ParsedUrl,
@@ -2310,7 +2310,7 @@ fn Client.send_single_attempt(
     progress: &mut AttemptProgress
 ): ClientResponse fails HttpError {
     var tr = move transport;
-    let is_head = (*req).method == Method.head;
+    let is_head = (*req).method == Method::head;
     let want_ka = self.config.max_idle_per_host > 0;
     let key = make_pool_key(parsed);
 
@@ -2343,7 +2343,7 @@ fn Client.send_single_attempt(
             };
             s.clear_context();
             if (res.keep_alive && !(*ctx).is_done()) {
-                self.checkin_transport(move key, PooledTransport.h1_tcp { stream: move s });
+                self.checkin_transport(move key, PooledTransport::h1_tcp { stream: move s });
             }
             return ok(res.resp);
         },
@@ -2375,7 +2375,7 @@ fn Client.send_single_attempt(
             };
             s.get_mut().clear_context();
             if (res.keep_alive && !(*ctx).is_done()) {
-                self.checkin_transport(move key, PooledTransport.h1_tls { stream: move s });
+                self.checkin_transport(move key, PooledTransport::h1_tls { stream: move s });
             }
             return ok(res.resp);
         },
@@ -2396,7 +2396,7 @@ fn Client.send_single_attempt(
             };
             c.tls.get_mut().clear_context();
             if (c.is_reusable() && !(*ctx).is_done()) {
-                self.checkin_transport(move key, PooledTransport.h2_tls { conn: move c });
+                self.checkin_transport(move key, PooledTransport::h2_tls { conn: move c });
             }
             return ok(resp);
         },
@@ -2424,14 +2424,14 @@ pub(pkg) struct AttemptProgress {
 }
 
 /// Starts tracking a request before any network I/O.
-pub(pkg) fn AttemptProgress.new(): Self {
+pub(pkg) fn AttemptProgress::new(): Self {
     return AttemptProgress { saw_response: false, write_attempted: false };
 }
 
 /// A pooled attempt may retry once on a fresh connection, never after response progress.
 /// Once a write starts, only an idempotent request is eligible.
 pub(pkg) fn AttemptProgress.retry_pooled(
-    self: &Self,
+    
     method: Method,
     kind: HttpErrorKind
 ): bool {
@@ -2448,7 +2448,7 @@ pub(pkg) fn AttemptProgress.retry_pooled(
 }
 
 fn Client.send_once(
-    self: &Self,
+    
     ctx: &Context,
     req: &ClientRequest,
     parsed: &ParsedUrl
@@ -2457,7 +2457,7 @@ fn Client.send_once(
     let is_https = (*parsed).base.scheme() == "https";
 
     if let pooled = self.checkout_transport(&key, is_https) {
-        var progress = AttemptProgress.new();
+        var progress = AttemptProgress::new();
         match self.send_single_attempt(ctx, req, parsed, move pooled, &mut progress) {
             ok(resp) => {
                 return ok(resp);
@@ -2473,7 +2473,7 @@ fn Client.send_once(
 
     try check_http_ctx(ctx);
     let fresh = try self.open_transport(ctx, parsed);
-    var fresh_progress = AttemptProgress.new();
+    var fresh_progress = AttemptProgress::new();
     return self.send_single_attempt(ctx, req, parsed, move fresh, &mut fresh_progress);
 }
 
@@ -2482,7 +2482,7 @@ fn Client.send_once(
 ///
 /// @fails Returns `HttpError` on cancellation, invalid URL/headers, timeout, limit violation, TLS/protocol failure, or I/O error.
 pub fn Client.send(
-    self: &Self,
+    
     ctx: &Context,
     req: ClientRequest
 ): ClientResponse fails HttpError {
@@ -2513,24 +2513,24 @@ pub fn Client.send(
 ///
 /// @fails Returns `HttpError` on cancellation, invalid URL, timeout, limit violation, protocol failure, or I/O error.
 pub fn Client.get(
-    self: &Self,
+    
     ctx: &Context,
     url: StringView
 ): ClientResponse fails HttpError {
-    return self.send(ctx, ClientRequest.get(url));
+    return self.send(ctx, ClientRequest::get(url));
 }
 
 /// Sends an HTTP `POST` request to `url` under `ctx` with `Content-Type: content_type` and raw `body` bytes.
 ///
 /// @fails Returns `HttpError` on cancellation, invalid URL/content_type, timeout, limit violation, protocol failure, or I/O error.
 pub fn Client.post_bytes(
-    self: &Self,
+    
     ctx: &Context,
     url: StringView,
     content_type: StringView,
     body: Slice<u8>
 ): ClientResponse fails HttpError {
-    var req = ClientRequest.post(url).body_bytes(body);
+    var req = ClientRequest::post(url).body_bytes(body);
     try req.headers.set("Content-Type", content_type);
     return self.send(ctx, move req);
 }
@@ -2539,15 +2539,15 @@ pub fn Client.post_bytes(
 ///
 /// @fails Returns `HttpError` on cancellation, invalid URL, timeout, limit violation, protocol failure, or I/O error.
 pub fn Client.post_json<T: json_typed::Encode>(
-    self: &Self,
+    
     ctx: &Context,
     url: StringView,
     val: &T
 ): ClientResponse fails HttpError {
-    let req = match ClientRequest.post(url).body_json<T>(val) {
+    let req = match ClientRequest::post(url).body_json<T>(val) {
         ok(r) => move r,
         err(e) => {
-            return err(HttpError.with_detail(.invalid_request, e.description()));
+            return err(HttpError::with_detail(.invalid_request, e.description()));
         },
     };
     return self.send(ctx, move req);

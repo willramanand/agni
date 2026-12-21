@@ -246,6 +246,7 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
             gated.m_Doc = module.m_Doc;
             gated.m_TargetConditions = std::move(module.m_TargetConditions);
             gated.m_Inactive = true;
+            gated.m_LanguageMode = module.m_LanguageMode;
             gated.m_ConditionInputs.assign(inputs.begin(), inputs.end());
             module = std::move(gated);
             inactiveSpans.push_back({0, source.m_Text.size()});

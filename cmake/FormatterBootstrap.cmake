@@ -5,7 +5,7 @@ set(AGNI_FMT_ARCHIVE "${CMAKE_STATIC_LIBRARY_PREFIX}agni_fmt${CMAKE_STATIC_LIBRA
 add_custom_command(
   OUTPUT "${AGNI_FMT_DIR}/${AGNI_FMT_ARCHIVE}" "${AGNI_FMT_DIR}/agni_fmt.h"
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${AGNI_FMT_DIR}"
-  COMMAND agni_bootstrap build "${AGNI_FMT_ROOT}/lib.agni" --lib static --no-daemon
+  COMMAND agni_bootstrap build "${AGNI_FMT_ROOT}/lib.agni" --lib static --no-daemon --language=2026
           --cache-root "${AGNI_FMT_DIR}/cache"
           "$<$<NOT:$<CONFIG:Debug>>:--release>" --emit-header "${AGNI_FMT_DIR}/agni_fmt.h"
           --emit-deps "${AGNI_FMT_DIR}/agni_fmt.d"

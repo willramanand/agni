@@ -49,7 +49,7 @@ import std::sys::windows as sys;
 import std::sys::posix as sys;
 
 /// Why a load or a lookup failed.
-pub enum DylibErrorKind impl Copy {
+pub enum DylibErrorKind: Copy {
     /// A path with a separator that is not absolute (`./x.so`, `lib/x.dll`, `C:x.dll`).
     relative_path,
     /// Linux: a bare name while `LD_LIBRARY_PATH` holds an empty or relative element.
@@ -68,7 +68,7 @@ pub enum DylibErrorKind impl Copy {
 /// A failed `Library.open` / `open_beside_exe` / `symbol` / `require_abi`: the kind, the name
 /// asked for, the OS text (`dlerror` / `FormatMessageW`, at most 1 KiB) for `missing` and the
 /// two versions for `abi_mismatch`.
-pub struct DylibError impl fmt::Describe {
+pub struct DylibError: fmt::Describe {
     /// What failed.
     pub kind: DylibErrorKind;
     /// The library or symbol name asked for (invalid UTF-8 shown as U+FFFD).
@@ -82,7 +82,7 @@ pub struct DylibError impl fmt::Describe {
 }
 
 /// Human-readable description of a dynamic-library error (`fmt::Describe`).
-pub fn DylibError.description(self: &Self): StringView {
+pub fn DylibError.description(): StringView {
     return match self.kind {
         .relative_path => "dylib path must not be relative",
         .unsafe_search_path => "unsafe dynamic library search path",
@@ -103,7 +103,7 @@ extern C fn agni_rt_host_table(): const void*;
 /// Binds this process's runtime allocator, stdout, and panic hooks into a reloadable library
 /// built with `--lib reloadable` (`agni_rt_bind_host`). Safe no-op if the library does not
 /// export `agni_rt_bind_host`.
-pub unsafe fn Library.bind_host_runtime(self: &Self) {
+pub unsafe fn Library.bind_host_runtime() {
     /// SAFETY(ffi): Caller guarantees target DLL exports `agni_rt_bind_host` matching `extern C fn(const void*)`.
     unsafe {
         match self.symbol<extern C fn(const void*)>("agni_rt_bind_host") {
@@ -117,7 +117,7 @@ pub unsafe fn Library.bind_host_runtime(self: &Self) {
 
 /// A symbol of a `Library`, typed `F` (an `extern C fn` pointer type or a raw pointer, E0872).
 /// It borrows the library, so the library stays loaded while the symbol is in use.
-pub ref struct Symbol<F> impl Copy {
+pub ref struct Symbol<F>: Copy {
     library: &Library;
     address: u8*;
 }
@@ -129,8 +129,8 @@ drop fn Library(self: &mut Library) {
 fn fail(kind: DylibErrorKind, name: Slice<u8>, os: Slice<u8>): DylibError {
     return DylibError {
         kind: kind,
-        name: String.from_utf8_lossy(name),
-        os_message: String.from_utf8_lossy(os),
+        name: String::from_utf8_lossy(name),
+        os_message: String::from_utf8_lossy(os),
         expected: 0,
         found: 0,
     };
@@ -182,7 +182,7 @@ fn is_path(bytes: Slice<u8>): bool {
 }
 
 fn load(bytes: Slice<u8>, absolute: bool): Library fails DylibError {
-    var message = ArrayList<u8>.new();
+    var message = ArrayList<u8>::new();
     match sys::dylib_open(bytes, absolute, &mut message) {
         ok(handle) => {
             return ok(Library { handle: handle });
@@ -190,10 +190,10 @@ fn load(bytes: Slice<u8>, absolute: bool): Library fails DylibError {
         err(code) => {
             if (code == sys::NO_MEMORY) {
                 return err(
-                    fail(DylibErrorKind.out_of_memory, bytes, message.as_slice())
+                    fail(DylibErrorKind::out_of_memory, bytes, message.as_slice())
                 );
             }
-            return err(fail(DylibErrorKind.missing, bytes, message.as_slice()));
+            return err(fail(DylibErrorKind::missing, bytes, message.as_slice()));
         },
     }
 }
@@ -206,7 +206,7 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
 @target::os("linux")
 fn load_bare(bytes: Slice<u8>): Library fails DylibError {
     if (!sys::dylib_search_path_safe()) {
-        return err(fail(DylibErrorKind.unsafe_search_path, bytes, "".bytes()));
+        return err(fail(DylibErrorKind::unsafe_search_path, bytes, "".bytes()));
     }
     return load(bytes, false);
 }
@@ -215,10 +215,10 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
 // absolute candidate goes straight to dlopen; never the executable's directory.
 @target::os("macos")
 fn load_bare(bytes: Slice<u8>): Library fails DylibError {
-    var lib = ArrayList<u8>.new();
+    var lib = ArrayList<u8>::new();
     lib.extend_from_slice("/usr/lib/".bytes());
     lib.extend_from_slice(bytes);
-    var message = ArrayList<u8>.new();
+    var message = ArrayList<u8>::new();
     match sys::dylib_open(lib.as_slice(), true, &mut message) {
         ok(handle) => {
             return ok(Library { handle: handle });
@@ -226,7 +226,7 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
         // fallback: retry under /System/Library/Frameworks/
         err(_) => {},
     }
-    var framework = ArrayList<u8>.new();
+    var framework = ArrayList<u8>::new();
     framework.extend_from_slice("/System/Library/Frameworks/".bytes());
     framework.extend_from_slice(bytes);
     framework.extend_from_slice(".framework/".bytes());
@@ -238,20 +238,20 @@ fn load_bare(bytes: Slice<u8>): Library fails DylibError {
 /// directories only (module doc). Unsafe: the library's initializers run now, with no check of what
 /// they do.
 /// @fails Reports an invalid library path or a loader error.
-pub unsafe fn Library.open<ref P: PathLike>(path: P): Library fails DylibError {
+pub unsafe fn Library::open<ref P: PathLike>(path: P): Library fails DylibError {
     return open_view(path.as_path_view());
 }
 
 fn open_view(path: PathView): Library fails DylibError {
     let bytes = path.as_bytes();
     if (!name_ok(bytes)) {
-        return err(fail(DylibErrorKind.invalid_name, bytes, "".bytes()));
+        return err(fail(DylibErrorKind::invalid_name, bytes, "".bytes()));
     }
     if (!is_path(bytes)) {
         return load_bare(bytes);
     }
     if (!path.is_absolute()) {
-        return err(fail(DylibErrorKind.relative_path, bytes, "".bytes()));
+        return err(fail(DylibErrorKind::relative_path, bytes, "".bytes()));
     }
     return load(bytes, true);
 }
@@ -263,7 +263,7 @@ fn open_view(path: PathView): Library fails DylibError {
 /// prefer the static CRT (MSVC `/MT`) or ship its dependencies
 /// in the same directory.
 /// @fails Reports an invalid library path or a loader error.
-pub unsafe fn Library.open_beside_exe<ref T: Text>(name: T): Library fails DylibError {
+pub unsafe fn Library::open_beside_exe<ref T: Text>(name: T): Library fails DylibError {
     /// SAFETY(ffi): Caller upholds `open_beside_exe_view` dynamic library loading contract.
     unsafe {
         return open_beside_exe_view(name.view());
@@ -273,14 +273,14 @@ pub unsafe fn Library.open_beside_exe<ref T: Text>(name: T): Library fails Dylib
 unsafe fn open_beside_exe_view(name: StringView): Library fails DylibError {
     let bytes = name.bytes();
     if (!name_ok(bytes) || is_path(bytes) || dots(bytes)) {
-        return err(fail(DylibErrorKind.invalid_name, bytes, "".bytes()));
+        return err(fail(DylibErrorKind::invalid_name, bytes, "".bytes()));
     }
-    var exe = ArrayList<u8>.new();
+    var exe = ArrayList<u8>::new();
     match sys::exe_path(&mut exe) {
         ok() => {},
         err(_code) => { // fallback: error translated to domain error type
             return err(
-                fail(DylibErrorKind.missing, bytes, "executable path unavailable".bytes())
+                fail(DylibErrorKind::missing, bytes, "executable path unavailable".bytes())
             );
         },
     }
@@ -289,7 +289,7 @@ unsafe fn open_beside_exe_view(name: StringView): Library fails DylibError {
     while (cut > 0 && !is_path(exe.as_slice()[cut - 1..cut])) {
         cut -= 1;
     }
-    var full = ArrayList<u8>.new();
+    var full = ArrayList<u8>::new();
     full.extend_from_slice(exe.as_slice()[0..cut]);
     full.extend_from_slice(bytes);
     return load(full.as_slice(), true);
@@ -299,12 +299,12 @@ unsafe fn open_beside_exe_view(name: StringView): Library fails DylibError {
 /// pointer (E0872 otherwise). Unsafe: nothing checks that the symbol has type `F`.
 /// @fails Reports an invalid symbol name or a missing export.
 @runtime::lang_item("foreign_symbol")
-pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fails DylibError {
+pub unsafe fn Library.symbol<F>(name: StringView): Symbol<F> fails DylibError {
     let bytes = name.bytes();
     if (!name_ok(bytes)) {
-        return err(fail(DylibErrorKind.invalid_name, bytes, "".bytes()));
+        return err(fail(DylibErrorKind::invalid_name, bytes, "".bytes()));
     }
-    var cname = ArrayList<u8>.new();
+    var cname = ArrayList<u8>::new();
     var copied = match cname.try_extend_from_slice(bytes) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -314,13 +314,13 @@ pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fai
         err(_e) => false, // fallback: error translated to domain error type
     };
     if (!copied) {
-        return err(fail(DylibErrorKind.out_of_memory, bytes, "".bytes()));
+        return err(fail(DylibErrorKind::out_of_memory, bytes, "".bytes()));
     }
-    var message = ArrayList<u8>.new();
+    var message = ArrayList<u8>::new();
     if let address = sys::dylib_symbol(self.handle, cname.as_slice(), &mut message) {
         return ok(Symbol<F> { library: self, address: address });
     }
-    return err(fail(DylibErrorKind.missing, bytes, message.as_slice()));
+    return err(fail(DylibErrorKind::missing, bytes, message.as_slice()));
 }
 
 /// Checks the library's ABI handshake before any other call: calls the exported
@@ -330,7 +330,7 @@ pub unsafe fn Library.symbol<F>(self: &Library, name: StringView): Symbol<F> fai
 /// really has that type, and the function runs now.
 /// @fails Reports a missing handshake export or an incompatible ABI version.
 pub unsafe fn Library.require_abi(
-    self: &Library,
+    
     symbol: StringView,
     expected: u32
 ) fails DylibError {
@@ -339,7 +339,7 @@ pub unsafe fn Library.require_abi(
         let version = try self.symbol<extern C fn(): u32>(symbol);
         let found = version.get()();
         if (found != expected) {
-            var e = fail(DylibErrorKind.abi_mismatch, symbol.bytes(), "".bytes());
+            var e = fail(DylibErrorKind::abi_mismatch, symbol.bytes(), "".bytes());
             e.expected = expected;
             e.found = found;
             return err(e);
@@ -350,7 +350,7 @@ pub unsafe fn Library.require_abi(
 
 /// The symbol's value: the function pointer (or data pointer) itself. The copy no longer
 /// borrows the library; using it after the library is dropped is the caller's obligation.
-pub fn Symbol.get(self: &Self): F {
+pub fn Symbol.get(): F {
     let at: const (u8*)* = &raw self.address;
     /// SAFETY(pun): `E0872` constrains `F` to pointer size, matching `self.address` resolved via `symbol`.
     unsafe {
@@ -373,19 +373,19 @@ pub struct Loaded<T> {
 /// symbol has its field's type.
 /// @fails Reports the required symbol that could not be resolved.
 @runtime::lang_item("foreign_table")
-pub unsafe fn Library.load_table<T>(self: Library): Loaded<T> fails DylibError {
-    var slot = memory_core::Uninit<T>.new();
+pub unsafe move fn Library.load_table<T>(): Loaded<T> fails DylibError {
+    var slot = memory_core::Uninit<T>::new();
     let base = slot.as_mut_ptr().cast<u8>();
     var fields = reflect::fields<T>();
     while (true) {
         if let f = fields.next() {
             let symbol = f.link_name_c();
-            var message = ArrayList<u8>.new();
+            var message = ArrayList<u8>::new();
             let found = sys::dylib_symbol(self.handle, symbol, &mut message);
             if (found == null && !f.is_optional()) {
                 return err(
                     fail(
-                        DylibErrorKind.missing,
+                        DylibErrorKind::missing,
                         symbol[0..symbol.len() - 1],
                         message.as_slice()
                     )
@@ -406,7 +406,7 @@ pub unsafe fn Library.load_table<T>(self: Library): Loaded<T> fails DylibError {
 }
 
 /// The resolved table; it borrows this `Loaded`, so the library stays loaded while it is used.
-pub fn Loaded.fns(self: &Self): &T {
+pub fn Loaded.fns(): &T {
     return &self.table;
 }
 
@@ -420,7 +420,7 @@ pub fn Loaded.fns(self: &Self): &T {
 pub unsafe fn resolve_table<T>(
     lookup: &mut FnMut(const c_char*): void*?
 ): T fails DylibError {
-    var slot = memory_core::Uninit<T>.new();
+    var slot = memory_core::Uninit<T>::new();
     let base = slot.as_mut_ptr().cast<u8>();
     var fields = reflect::fields<T>();
     while (true) {
@@ -430,7 +430,7 @@ pub unsafe fn resolve_table<T>(
             if (found == null && !f.is_optional()) {
                 return err(
                     fail(
-                        DylibErrorKind.missing,
+                        DylibErrorKind::missing,
                         symbol[0..symbol.len() - 1],
                         "".bytes()
                     )

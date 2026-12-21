@@ -42,7 +42,7 @@ Bstr impl unsafe Transfer;
 Bstr impl unsafe Share;
 
 /// The empty string (a null `BSTR`; nothing allocated).
-pub fn Bstr.empty(): Bstr {
+pub fn Bstr::empty(): Bstr {
     return Bstr { raw: null };
 }
 
@@ -51,13 +51,13 @@ pub fn Bstr.empty(): Bstr {
 /// empty `units` gives a null `Bstr`.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Bstr.from_units(units: Slice<u16>): Bstr fails AllocError {
+pub fn Bstr::from_units(units: Slice<u16>): Bstr fails AllocError {
     let n = units.len();
     if (n == 0) {
-        return ok(Bstr.empty());
+        return ok(Bstr::empty());
     }
     if (n > MAX_UNITS) {
-        return err(AllocError.invalid_layout);
+        return err(AllocError::invalid_layout);
     }
     var raw: u16*? = null;
     /// SAFETY(ffi): `units` holds `n` valid `u16` elements for `SysAllocStringLen` to copy.
@@ -65,7 +65,7 @@ pub fn Bstr.from_units(units: Slice<u16>): Bstr fails AllocError {
         raw = SysAllocStringLen(units.as_ptr(), n as u32); // ffi: range checked for C ABI / wire boundary
     }
     if (raw == null) {
-        return err(AllocError.out_of_memory);
+        return err(AllocError::out_of_memory);
     }
     return ok(Bstr { raw: raw });
 }
@@ -73,32 +73,32 @@ pub fn Bstr.from_units(units: Slice<u16>): Bstr fails AllocError {
 /// `text` converted to UTF-16 (a WTF-8 / lone-surrogate-free UTF-8 `StringView` round-trips).
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Bstr.from_str(text: StringView): Bstr fails AllocError {
-    var wide = ArrayList<u16>.new();
+pub fn Bstr::from_str(text: StringView): Bstr fails AllocError {
+    var wide = ArrayList<u16>::new();
     try utf16::from_wtf8(text.bytes(), &mut wide);
-    return Bstr.from_units(wide.as_slice());
+    return Bstr::from_units(wide.as_slice());
 }
 
 /// Adopts a `BSTR` the caller owns (a callee-allocated `[out]` value); freed on drop.
 /// Unsafe: `raw` must be null or a live `BSTR` from the OLE allocator nobody else frees.
-pub unsafe fn Bstr.from_raw(raw: u16*?): Bstr {
+pub unsafe fn Bstr::from_raw(raw: u16*?): Bstr {
     return Bstr { raw: raw };
 }
 
 /// Gives the string back as a raw `BSTR` (no free); the caller owns it.
-pub fn Bstr.into_raw(self: Self): u16*? {
+pub move fn Bstr.into_raw(): u16*? {
     let raw = self.raw;
     memory_core::forget(move self);
     return raw;
 }
 
 /// The `BSTR` for an `[in]` argument (borrowed: the callee must not free or keep it).
-pub fn Bstr.as_raw(self: &Self): u16*? {
+pub fn Bstr.as_raw(): u16*? {
     return self.raw;
 }
 
 /// Number of UTF-16 units (the length prefix; 0 for null).
-pub fn Bstr.len(self: &Self): usize {
+pub fn Bstr.len(): usize {
     if let p = self.raw {
         /// SAFETY(raw-rw): Valid non-null `BSTR` stores its `u32` byte count immediately at `p - 2` `u16` words.
         unsafe {
@@ -110,22 +110,22 @@ pub fn Bstr.len(self: &Self): usize {
 }
 
 /// True when the string has no units.
-pub fn Bstr.is_empty(self: &Self): bool {
+pub fn Bstr.is_empty(): bool {
     return self.len() == 0;
 }
 
 /// The units (no terminator; embedded NULs included), borrowing the string.
-pub fn Bstr.units(self: &Self): Slice<u16> {
+pub fn Bstr.units(): Slice<u16> {
     let n = self.len();
     if let p = self.raw {
         /// SAFETY(raw-rw): Live `Bstr` owns `n` initialized `u16` units at `p` for the borrow of `self`.
         unsafe {
-            return Slice.from_raw_parts(self, p.cast_const(), n);
+            return Slice::from_raw_parts(self, p.cast_const(), n);
         }
     }
     /// SAFETY(pun): Returns empty 0-length aligned `Slice<u16>` anchored to `self` without dereferencing.
     unsafe {
-        return Slice.from_raw_parts(
+        return Slice::from_raw_parts(
             self,
             memory_core::without_provenance<u16>(2).cast_const(),
             0
@@ -135,15 +135,15 @@ pub fn Bstr.units(self: &Self): Slice<u16> {
 
 /// The units as well-formed UTF-16, or the first unpaired surrogate.
 /// @fails Rejects unpaired surrogates in the input.
-pub fn Bstr.view(self: &Self): Utf16View fails Utf16Error {
+pub fn Bstr.view(): Utf16View fails Utf16Error {
     return utf16::view(self.units());
 }
 
 /// The text as UTF-8, lossy: each unpaired surrogate becomes one U+FFFD (`units()` / `view()`
 /// keep the exact units).
-pub fn Bstr.to_string(self: &Self): String {
+pub fn Bstr.to_string(): String {
     let units = self.units();
-    var clean = ArrayList<u16>.new();
+    var clean = ArrayList<u16>::new();
     var i: usize = 0;
     while (i < units.len()) {
         let u = units[i];
@@ -163,12 +163,12 @@ pub fn Bstr.to_string(self: &Self): String {
             i += 1;
         }
     }
-    var bytes = ArrayList<u8>.new();
+    var bytes = ArrayList<u8>::new();
     match utf16::to_wtf8(clean.as_slice(), &mut bytes) {
         ok() => {},
         err(_e) => {}, // fallback: error translated to domain error type
     }
-    return String.from_utf8_lossy(bytes.as_slice());
+    return String::from_utf8_lossy(bytes.as_slice());
 }
 
 /// The `BSTR*` out slot over `out` (a callee-allocated `[out]` parameter).

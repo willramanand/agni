@@ -72,13 +72,13 @@ drop fn Apartment(self: &mut Apartment) {
 /// HRESULT (`REGDB_E_CLASSNOTREG`, `E_NOINTERFACE`, `CO_E_NOTINITIALIZED`, ...).
 /// @fails Returns the failing COM status code so callers can distinguish native error conditions.
 pub fn create_instance<U: Interface>(clsid: &Guid): Com<U> fails HResult {
-    let iid = U.iid();
+    let iid = U::iid();
     var out: void*? = null;
     var hr: i32 = 0;
     /// SAFETY(ffi): Passes stack GUIDs and `void**` out-slot to `CoCreateInstance`, adopting returned COM ref.
     unsafe {
         let slot: void** = memory_core::transmute<VoidPtrPtr>(&raw mut out);
         hr = CoCreateInstance(&raw *clsid, null, 1, &raw iid, slot);
-        return Com<U>.adopt_out(hr, out);
+        return Com<U>::adopt_out(hr, out);
     }
 }

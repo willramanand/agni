@@ -33,28 +33,28 @@ const U64_MAX: u64 = 18446744073709551615;
 ///
 /// Invariant: zero is canonically normalized to `sign == Sign.zero` and `mag.is_zero() == true`
 /// (there is no `-0`).
-pub struct BigInt impl ops::Add, ops::Sub, ops::Mul, ops::Div, ops::Rem, ops::Neg, ops::BitAnd, ops::BitOr, ops::BitXor, ops::BitNot, ops::Shl<usize>, ops::Shr<usize>, ops::Eq, ops::Order, hash::Hash, string::Parse {
+pub struct BigInt: ops::Add, ops::Sub, ops::Mul, ops::Div, ops::Rem, ops::Neg, ops::BitAnd, ops::BitOr, ops::BitXor, ops::BitNot, ops::Shl<usize>, ops::Shr<usize>, ops::Eq, ops::Order, hash::Hash, string::Parse {
     sign_val: Sign;
     mag: BigUint;
 }
 
-type BigInt.ops::Add.Output = BigInt;
-type BigInt.ops::Sub.Output = BigInt;
-type BigInt.ops::Mul.Output = BigInt;
-type BigInt.ops::Div.Output = BigInt;
-type BigInt.ops::Rem.Output = BigInt;
-type BigInt.ops::Neg.Output = BigInt;
-type BigInt.ops::BitAnd.Output = BigInt;
-type BigInt.ops::BitOr.Output = BigInt;
-type BigInt.ops::BitXor.Output = BigInt;
-type BigInt.ops::BitNot.Output = BigInt;
-type BigInt.ops::Shl<usize>.Output = BigInt;
-type BigInt.ops::Shr<usize>.Output = BigInt;
-type BigInt.Error = BigIntError;
+type BigInt::ops::Add::Output = BigInt;
+type BigInt::ops::Sub::Output = BigInt;
+type BigInt::ops::Mul::Output = BigInt;
+type BigInt::ops::Div::Output = BigInt;
+type BigInt::ops::Rem::Output = BigInt;
+type BigInt::ops::Neg::Output = BigInt;
+type BigInt::ops::BitAnd::Output = BigInt;
+type BigInt::ops::BitOr::Output = BigInt;
+type BigInt::ops::BitXor::Output = BigInt;
+type BigInt::ops::BitNot::Output = BigInt;
+type BigInt::ops::Shl<usize>::Output = BigInt;
+type BigInt::ops::Shr<usize>::Output = BigInt;
+type BigInt::Error = BigIntError;
 
 fn normalize(sign: Sign, mag: BigUint): BigInt {
     if (mag.is_zero() || sign == .zero) {
-        return BigInt { sign_val: Sign.zero, mag: BigUint.zero() };
+        return BigInt { sign_val: Sign::zero, mag: BigUint::zero() };
     }
     return BigInt { sign_val: sign, mag: move mag };
 }
@@ -62,57 +62,57 @@ fn normalize(sign: Sign, mag: BigUint): BigInt {
 // ---- Constructors & Conversions ----
 
 /// Returns `0` (allocates nothing).
-pub fn BigInt.zero(): BigInt {
-    return BigInt { sign_val: Sign.zero, mag: BigUint.zero() };
+pub fn BigInt::zero(): BigInt {
+    return BigInt { sign_val: Sign::zero, mag: BigUint::zero() };
 }
 
 /// Returns `1`.
-pub fn BigInt.one(): BigInt {
-    return BigInt { sign_val: Sign.positive, mag: BigUint.one() };
+pub fn BigInt::one(): BigInt {
+    return BigInt { sign_val: Sign::positive, mag: BigUint::one() };
 }
 
 /// Constructs a `BigInt` from a `Sign` and `BigUint` magnitude (`0` normalizes to `Sign.zero`).
-pub fn BigInt.from_parts(sign: Sign, mag: BigUint): BigInt {
+pub fn BigInt::from_parts(sign: Sign, mag: BigUint): BigInt {
     return normalize(sign, move mag);
 }
 
 /// Constructs a non-negative `BigInt` from a `BigUint`.
-pub fn BigInt.from_biguint(mag: BigUint): BigInt {
-    return normalize(Sign.positive, move mag);
+pub fn BigInt::from_biguint(mag: BigUint): BigInt {
+    return normalize(Sign::positive, move mag);
 }
 
 /// Constructs a `BigInt` from an `i64` (handles `i64::MIN` without overflow).
-pub fn BigInt.from_i64(v: i64): BigInt {
+pub fn BigInt::from_i64(v: i64): BigInt {
     if (v == 0) {
-        return BigInt.zero();
+        return BigInt::zero();
     }
-    let sign = if (v < 0) { Sign.negative } else { Sign.positive };
-    return BigInt { sign_val: sign, mag: BigUint.from_u64(v.unsigned_abs()) };
+    let sign = if (v < 0) { Sign::negative } else { Sign::positive };
+    return BigInt { sign_val: sign, mag: BigUint::from_u64(v.unsigned_abs()) };
 }
 
 /// Constructs a `BigInt` from a `u64`.
-pub fn BigInt.from_u64(v: u64): BigInt {
+pub fn BigInt::from_u64(v: u64): BigInt {
     if (v == 0) {
-        return BigInt.zero();
+        return BigInt::zero();
     }
-    return BigInt { sign_val: Sign.positive, mag: BigUint.from_u64(v) };
+    return BigInt { sign_val: Sign::positive, mag: BigUint::from_u64(v) };
 }
 
 /// Constructs a `BigInt` from an `i128` (handles `i128::MIN` without overflow).
-pub fn BigInt.from_i128(v: i128): BigInt {
+pub fn BigInt::from_i128(v: i128): BigInt {
     if (v == 0) {
-        return BigInt.zero();
+        return BigInt::zero();
     }
-    let sign = if (v < 0) { Sign.negative } else { Sign.positive };
-    return BigInt { sign_val: sign, mag: BigUint.from_u128(v.unsigned_abs()) };
+    let sign = if (v < 0) { Sign::negative } else { Sign::positive };
+    return BigInt { sign_val: sign, mag: BigUint::from_u128(v.unsigned_abs()) };
 }
 
 /// Constructs a `BigInt` from a `u128`.
-pub fn BigInt.from_u128(v: u128): BigInt {
+pub fn BigInt::from_u128(v: u128): BigInt {
     if (v == 0) {
-        return BigInt.zero();
+        return BigInt::zero();
     }
-    return BigInt { sign_val: Sign.positive, mag: BigUint.from_u128(v) };
+    return BigInt { sign_val: Sign::positive, mag: BigUint::from_u128(v) };
 }
 
 /// Returns an independent copy of `self`, failing with `out_of_memory` on OOM.
@@ -120,53 +120,53 @@ pub fn BigInt.from_u128(v: u128): BigInt {
 /// @fails limit_exceeded,empty,invalid_digit,invalid_radix Not returned here.
 /// @fails division_by_zero,negative_exponent,negative_value,overflow Not returned here.
 /// @fails invalid_config,io_error Not returned here.
-pub fn BigInt.try_clone(self: &Self): BigInt fails BigIntError {
+pub fn BigInt.try_clone(): BigInt fails BigIntError {
     let m = try self.mag.try_clone();
     return ok(normalize(self.sign_val, move m));
 }
 
 /// Returns an independent copy of `self` (panics on OOM).
-pub fn BigInt.clone(self: &Self): BigInt {
+pub fn BigInt.clone(): BigInt {
     return normalize(self.sign_val, self.mag.clone());
 }
 
 /// Returns the `Sign` of `self` (`negative`, `zero`, or `positive`).
-pub fn BigInt.sign(self: &Self): Sign {
+pub fn BigInt.sign(): Sign {
     return self.sign_val;
 }
 
 /// True when `self == 0`.
-pub fn BigInt.is_zero(self: &Self): bool {
+pub fn BigInt.is_zero(): bool {
     return self.sign_val == .zero;
 }
 
 /// True when `self > 0`.
-pub fn BigInt.is_positive(self: &Self): bool {
+pub fn BigInt.is_positive(): bool {
     return self.sign_val == .positive;
 }
 
 /// True when `self < 0`.
-pub fn BigInt.is_negative(self: &Self): bool {
+pub fn BigInt.is_negative(): bool {
     return self.sign_val == .negative;
 }
 
 /// True when `self` is even (`0` is even).
-pub fn BigInt.is_even(self: &Self): bool {
+pub fn BigInt.is_even(): bool {
     return self.mag.is_even();
 }
 
 /// True when `self` is odd.
-pub fn BigInt.is_odd(self: &Self): bool {
+pub fn BigInt.is_odd(): bool {
     return self.mag.is_odd();
 }
 
 /// Borrows the unsigned magnitude `|self|`.
-pub fn BigInt.magnitude(self: &Self): &BigUint {
+pub fn BigInt.magnitude(): &BigUint {
     return &self.mag;
 }
 
 /// Consumes `self` and returns its unsigned magnitude `|self|`.
-pub fn BigInt.into_magnitude(self: Self): BigUint {
+pub move fn BigInt.into_magnitude(): BigUint {
     return self.mag;
 }
 
@@ -176,9 +176,9 @@ pub fn BigInt.into_magnitude(self: Self): BigUint {
 /// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
 /// @fails negative_exponent,overflow,limit_exceeded,invalid_config Not returned here.
 /// @fails io_error Not returned here.
-pub fn BigInt.to_biguint(self: &Self): BigUint fails BigIntError {
+pub fn BigInt.to_biguint(): BigUint fails BigIntError {
     if (self.sign_val == .negative) {
-        return err(BigIntError.negative_value);
+        return err(BigIntError::negative_value);
     }
     return self.mag.try_clone();
 }
@@ -189,9 +189,9 @@ pub fn BigInt.to_biguint(self: &Self): BigUint fails BigIntError {
 /// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
 /// @fails negative_exponent,limit_exceeded,out_of_memory,invalid_config Not returned here.
 /// @fails io_error Not returned here.
-pub fn BigInt.to_u64(self: &Self): u64 fails BigIntError {
+pub fn BigInt.to_u64(): u64 fails BigIntError {
     if (self.sign_val == .negative) {
-        return err(BigIntError.negative_value);
+        return err(BigIntError::negative_value);
     }
     return self.mag.to_u64();
 }
@@ -202,9 +202,9 @@ pub fn BigInt.to_u64(self: &Self): u64 fails BigIntError {
 /// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
 /// @fails negative_exponent,limit_exceeded,out_of_memory,invalid_config Not returned here.
 /// @fails io_error Not returned here.
-pub fn BigInt.to_u128(self: &Self): u128 fails BigIntError {
+pub fn BigInt.to_u128(): u128 fails BigIntError {
     if (self.sign_val == .negative) {
-        return err(BigIntError.negative_value);
+        return err(BigIntError::negative_value);
     }
     return self.mag.to_u128();
 }
@@ -214,7 +214,7 @@ pub fn BigInt.to_u128(self: &Self): u128 fails BigIntError {
 /// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
 /// @fails negative_exponent,negative_value,limit_exceeded,out_of_memory Not returned here.
 /// @fails invalid_config,io_error Not returned here.
-pub fn BigInt.to_i64(self: &Self): i64 fails BigIntError {
+pub fn BigInt.to_i64(): i64 fails BigIntError {
     if (self.sign_val == .zero) {
         return ok(0);
     }
@@ -224,12 +224,12 @@ pub fn BigInt.to_i64(self: &Self): i64 fails BigIntError {
     let u = match self.mag.to_u64() {
         ok(v) => v,
         err(_e) => {
-            return err(BigIntError.overflow);
+            return err(BigIntError::overflow);
         },
     };
     let min_mag: u64 = 9223372036854775808;
     if (u > min_mag) {
-        return err(BigIntError.overflow);
+        return err(BigIntError::overflow);
     }
     if (u == min_mag) {
         return ok(-9223372036854775807 - 1);
@@ -242,7 +242,7 @@ pub fn BigInt.to_i64(self: &Self): i64 fails BigIntError {
 /// @fails empty,invalid_digit,invalid_radix,division_by_zero Not returned here.
 /// @fails negative_exponent,negative_value,limit_exceeded,out_of_memory Not returned here.
 /// @fails invalid_config,io_error Not returned here.
-pub fn BigInt.to_i128(self: &Self): i128 fails BigIntError {
+pub fn BigInt.to_i128(): i128 fails BigIntError {
     if (self.sign_val == .zero) {
         return ok(0);
     }
@@ -252,13 +252,13 @@ pub fn BigInt.to_i128(self: &Self): i128 fails BigIntError {
     let u = match self.mag.to_u128() {
         ok(v) => v,
         err(_e) => {
-            return err(BigIntError.overflow);
+            return err(BigIntError::overflow);
         },
     };
     let max_i128_u: u128 = ((0 as u128) -% 1) >> 1;
     let min_mag: u128 = max_i128_u + 1;
     if (u > min_mag) {
-        return err(BigIntError.overflow);
+        return err(BigIntError::overflow);
     }
     if (u == min_mag) {
         return ok(memory::bitcast<i128>(min_mag));
@@ -286,7 +286,7 @@ fn decode_neg_twos_bytes(
         }
     }
     if (tail_len == 0) {
-        return ok(BigInt.from_i64(-1));
+        return ok(BigInt::from_i64(-1));
     }
     let lead = if (is_be) { bytes[start] } else { bytes[tail_len - 1] };
     var below_all_zero = true;
@@ -314,7 +314,7 @@ fn decode_neg_twos_bytes(
     if (below_all_zero && lead == 0) {
         // Result magnitude is 2^(8 * tail_len), requiring 8 * tail_len + 1 bits.
         if (1 > limits.max_bits || tail_len > (limits.max_bits - 1) / 8) {
-            return err(BigIntError.limit_exceeded);
+            return err(BigIntError::limit_exceeded);
         }
         total_bits = tail_len * 8 + 1;
     } else {
@@ -322,7 +322,7 @@ fn decode_neg_twos_bytes(
         let msb_bits = (64 - val_lead.leading_zeros()) as usize;
         let tail_m1 = tail_len - 1;
         if (msb_bits > limits.max_bits || tail_m1 > (limits.max_bits - msb_bits) / 8) {
-            return err(BigIntError.limit_exceeded);
+            return err(BigIntError::limit_exceeded);
         }
         total_bits = tail_m1 * 8 + msb_bits;
     }
@@ -332,7 +332,7 @@ fn decode_neg_twos_bytes(
         let limb_idx = tail_len / 8;
         let bit_shift = ((tail_len % 8) * 8) as u32;
         out[limb_idx] = (1 as u64) << bit_shift;
-        return ok(normalize(Sign.negative, BigUint.from_raw_limbs(move out)));
+        return ok(normalize(Sign::negative, BigUint::from_raw_limbs(move out)));
     }
     var carry: u16 = 1;
     var byte_idx: usize = 0;
@@ -352,7 +352,7 @@ fn decode_neg_twos_bytes(
         byte_idx += 1;
     }
     trim_limbs(&mut out);
-    return ok(normalize(Sign.negative, BigUint.from_raw_limbs(move out)));
+    return ok(normalize(Sign::negative, BigUint::from_raw_limbs(move out)));
 }
 
 /// Decodes a signed big-endian two's-complement byte slice under `limits` (empty slice -> `0`).
@@ -366,20 +366,20 @@ fn decode_neg_twos_bytes(
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.from_be_bytes_with_limits(
+pub fn BigInt::from_be_bytes_with_limits(
     bytes: Slice<u8>,
     limits: BigLimits
 ): BigInt fails BigIntError {
     try limits.validate();
     if (bytes.len() > limits.max_input_bytes) {
-        return err(BigIntError.limit_exceeded);
+        return err(BigIntError::limit_exceeded);
     }
     if (bytes.len() == 0) {
-        return ok(BigInt.zero());
+        return ok(BigInt::zero());
     }
     if ((bytes[0] & 0x80) == 0) {
-        let mag = try BigUint.from_be_bytes_with_limits(bytes, limits);
-        return ok(normalize(Sign.positive, move mag));
+        let mag = try BigUint::from_be_bytes_with_limits(bytes, limits);
+        return ok(normalize(Sign::positive, move mag));
     }
     return decode_neg_twos_bytes(bytes, true, limits);
 }
@@ -394,8 +394,8 @@ pub fn BigInt.from_be_bytes_with_limits(
 /// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
 /// bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.from_be_bytes(bytes: Slice<u8>): BigInt fails BigIntError {
-    return BigInt.from_be_bytes_with_limits(bytes, BigLimits.defaults());
+pub fn BigInt::from_be_bytes(bytes: Slice<u8>): BigInt fails BigIntError {
+    return BigInt::from_be_bytes_with_limits(bytes, BigLimits::defaults());
 }
 
 /// Decodes a signed little-endian two's-complement byte slice under `limits` (empty slice -> `0`).
@@ -409,20 +409,20 @@ pub fn BigInt.from_be_bytes(bytes: Slice<u8>): BigInt fails BigIntError {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.from_le_bytes_with_limits(
+pub fn BigInt::from_le_bytes_with_limits(
     bytes: Slice<u8>,
     limits: BigLimits
 ): BigInt fails BigIntError {
     try limits.validate();
     if (bytes.len() > limits.max_input_bytes) {
-        return err(BigIntError.limit_exceeded);
+        return err(BigIntError::limit_exceeded);
     }
     if (bytes.len() == 0) {
-        return ok(BigInt.zero());
+        return ok(BigInt::zero());
     }
     if ((bytes[bytes.len() - 1] & 0x80) == 0) {
-        let mag = try BigUint.from_le_bytes_with_limits(bytes, limits);
-        return ok(normalize(Sign.positive, move mag));
+        let mag = try BigUint::from_le_bytes_with_limits(bytes, limits);
+        return ok(normalize(Sign::positive, move mag));
     }
     return decode_neg_twos_bytes(bytes, false, limits);
 }
@@ -437,14 +437,14 @@ pub fn BigInt.from_le_bytes_with_limits(
 /// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
 /// bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.from_le_bytes(bytes: Slice<u8>): BigInt fails BigIntError {
-    return BigInt.from_le_bytes_with_limits(bytes, BigLimits.defaults());
+pub fn BigInt::from_le_bytes(bytes: Slice<u8>): BigInt fails BigIntError {
+    return BigInt::from_le_bytes_with_limits(bytes, BigLimits::defaults());
 }
 
 /// Encodes `self` as minimal signed two's-complement big-endian bytes (`0` -> `[0x00]`, `-1` -> `[0xFF]`).
-pub fn BigInt.to_be_bytes(self: &Self): ArrayList<u8> {
+pub fn BigInt.to_be_bytes(): ArrayList<u8> {
     if (self.sign_val == .zero) {
-        var z = ArrayList<u8>.with_capacity(1);
+        var z = ArrayList<u8>::with_capacity(1);
         z.push(0);
         return z;
     }
@@ -453,17 +453,17 @@ pub fn BigInt.to_be_bytes(self: &Self): ArrayList<u8> {
         if ((raw[0] & 0x80) == 0) {
             return raw;
         }
-        var out = ArrayList<u8>.with_capacity(raw.len() + 1);
+        var out = ArrayList<u8>::with_capacity(raw.len() + 1);
         out.push(0x00);
         out.extend_from_slice(raw.as_slice());
         return out;
     }
     // Negative: invert (|self| - 1) in big-endian; prepend 0xFF if MSB is clear.
-    let one = BigUint.one();
+    let one = BigUint::one();
     let m1 = self.mag.clone() - move one;
     let raw = m1.to_be_bytes();
     let need_prefix = ((raw[0] ^ 0xFF) & 0x80) == 0;
-    var out = ArrayList<u8>.with_capacity(raw.len() + (if (need_prefix) { 1 } else { 0 }));
+    var out = ArrayList<u8>::with_capacity(raw.len() + (if (need_prefix) { 1 } else { 0 }));
     if (need_prefix) {
         out.push(0xFF);
     }
@@ -476,9 +476,9 @@ pub fn BigInt.to_be_bytes(self: &Self): ArrayList<u8> {
 }
 
 /// Encodes `self` as minimal signed two's-complement little-endian bytes.
-pub fn BigInt.to_le_bytes(self: &Self): ArrayList<u8> {
+pub fn BigInt.to_le_bytes(): ArrayList<u8> {
     let be = self.to_be_bytes();
-    var le = ArrayList<u8>.with_capacity(be.len());
+    var le = ArrayList<u8>::with_capacity(be.len());
     var i = be.len();
     while (i > 0) {
         i -= 1;
@@ -490,7 +490,7 @@ pub fn BigInt.to_le_bytes(self: &Self): ArrayList<u8> {
 // ---- Comparison & Hashing ----
 
 /// Exact numerical equality (`-0 == 0`).
-pub fn BigInt.eq(self: &Self, other: &Self): bool {
+pub fn BigInt.eq(other: &Self): bool {
     if (self.sign_val != other.sign_val) {
         return false;
     }
@@ -498,20 +498,20 @@ pub fn BigInt.eq(self: &Self, other: &Self): bool {
 }
 
 /// Total numerical ordering.
-pub fn BigInt.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn BigInt.compare(other: &Self): ops::Ordering {
     let s_ord = self.sign_val.compare(&other.sign_val);
     if (s_ord != .equal) {
         return s_ord;
     }
     return match self.sign_val {
-        .zero => ops::Ordering.equal,
+        .zero => ops::Ordering::equal,
         .positive => self.mag.compare(&other.mag),
         .negative => other.mag.compare(&self.mag),
     };
 }
 
 /// Feeds normalized sign and canonical magnitude into `state` (consistent with `Eq`).
-pub fn BigInt.hash(self: &Self, state: &mut hash::SipHash13) {
+pub fn BigInt.hash(state: &mut hash::SipHash13) {
     self.sign_val.hash(state);
     self.mag.hash(state);
 }
@@ -519,17 +519,17 @@ pub fn BigInt.hash(self: &Self, state: &mut hash::SipHash13) {
 // ---- Bitwise Operations (Infinite Two's-Complement Semantics) ----
 
 /// Number of bits needed for `|self|` (`0` for zero).
-pub fn BigInt.bit_len(self: &Self): usize {
+pub fn BigInt.bit_len(): usize {
     return self.mag.bit_len();
 }
 
 /// Number of trailing zero bits, or `null` when `self == 0`.
-pub fn BigInt.trailing_zeros(self: &Self): usize? {
+pub fn BigInt.trailing_zeros(): usize? {
     return self.mag.trailing_zeros();
 }
 
 /// Returns bit `index` in infinite two's-complement representation.
-pub fn BigInt.bit(self: &Self, index: usize): bool {
+pub fn BigInt.bit(index: usize): bool {
     if (self.sign_val != .negative) {
         return self.mag.bit(index);
     }
@@ -557,21 +557,21 @@ pub fn BigInt.bit(self: &Self, index: usize): bool {
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_bitnot(self: &Self): BigInt fails BigIntError {
-    let one = BigInt.one();
+pub fn BigInt.try_bitnot(): BigInt fails BigIntError {
+    let one = BigInt::one();
     let plus_one = try self.try_add(&one);
     return plus_one.try_neg();
 }
 
 /// Bitwise NOT operator `~a` (panics on limit/OOM).
-pub fn BigInt.bitnot(self: Self): BigInt {
+pub move fn BigInt.bitnot(): BigInt {
     match self.try_bitnot() {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.bitnot: limit exceeded or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
@@ -608,7 +608,7 @@ fn bitwise_op_bigint_with_limits(
 ): BigInt fails BigIntError {
     try limits.validate();
     if (a.bit_len() > limits.max_bits || b.bit_len() > limits.max_bits) {
-        return err(BigIntError.limit_exceeded);
+        return err(BigIntError::limit_exceeded);
     }
     let (al, a_ext) = try twos_limbs(a);
     let (bl, b_ext) = try twos_limbs(b);
@@ -628,9 +628,9 @@ fn bitwise_op_bigint_with_limits(
         out[i] = if (op_kind == 0) { av & bv } else if (op_kind == 1) { av | bv } else { av ^ bv };
         i += 1;
     }
-    var res = BigInt.zero();
+    var res = BigInt::zero();
     if (res_ext == 0) {
-        res = normalize(Sign.positive, BigUint.from_raw_limbs(move out));
+        res = normalize(Sign::positive, BigUint::from_raw_limbs(move out));
     } else {
         // Negative result in two's complement: invert limbs then add 1.
         i = 0;
@@ -641,10 +641,10 @@ fn bitwise_op_bigint_with_limits(
         trim_limbs(&mut out);
         let one_limbs: u64[1] = [1];
         let mag_limbs = try add_limbs(out.as_slice(), &one_limbs);
-        res = normalize(Sign.negative, BigUint.from_raw_limbs(move mag_limbs));
+        res = normalize(Sign::negative, BigUint::from_raw_limbs(move mag_limbs));
     }
     if (res.bit_len() > limits.max_bits) {
-        return err(BigIntError.limit_exceeded);
+        return err(BigIntError::limit_exceeded);
     }
     return ok(res);
 }
@@ -661,7 +661,7 @@ fn bitwise_op_bigint_with_limits(
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_bitand_with_limits(
-    self: &Self,
+    
     rhs: &Self,
     limits: BigLimits
 ): BigInt fails BigIntError {
@@ -678,8 +678,8 @@ pub fn BigInt.try_bitand_with_limits(
 /// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
 /// bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_bitand(self: &Self, rhs: &Self): BigInt fails BigIntError {
-    return self.try_bitand_with_limits(rhs, BigLimits.defaults());
+pub fn BigInt.try_bitand(rhs: &Self): BigInt fails BigIntError {
+    return self.try_bitand_with_limits(rhs, BigLimits::defaults());
 }
 
 /// Bitwise OR `self | rhs` in infinite two's complement under `limits`.
@@ -694,7 +694,7 @@ pub fn BigInt.try_bitand(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_bitor_with_limits(
-    self: &Self,
+    
     rhs: &Self,
     limits: BigLimits
 ): BigInt fails BigIntError {
@@ -711,8 +711,8 @@ pub fn BigInt.try_bitor_with_limits(
 /// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
 /// bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_bitor(self: &Self, rhs: &Self): BigInt fails BigIntError {
-    return self.try_bitor_with_limits(rhs, BigLimits.defaults());
+pub fn BigInt.try_bitor(rhs: &Self): BigInt fails BigIntError {
+    return self.try_bitor_with_limits(rhs, BigLimits::defaults());
 }
 
 /// Bitwise XOR `self ^ rhs` in infinite two's complement under `limits`.
@@ -727,7 +727,7 @@ pub fn BigInt.try_bitor(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_bitxor_with_limits(
-    self: &Self,
+    
     rhs: &Self,
     limits: BigLimits
 ): BigInt fails BigIntError {
@@ -744,8 +744,8 @@ pub fn BigInt.try_bitxor_with_limits(
 /// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
 /// bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_bitxor(self: &Self, rhs: &Self): BigInt fails BigIntError {
-    return self.try_bitxor_with_limits(rhs, BigLimits.defaults());
+pub fn BigInt.try_bitxor(rhs: &Self): BigInt fails BigIntError {
+    return self.try_bitxor_with_limits(rhs, BigLimits::defaults());
 }
 
 /// Left shift `self << bits` under `limits`.
@@ -760,7 +760,7 @@ pub fn BigInt.try_bitxor(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_shl_with_limits(
-    self: &Self,
+    
     bits: usize,
     limits: BigLimits
 ): BigInt fails BigIntError {
@@ -778,8 +778,8 @@ pub fn BigInt.try_shl_with_limits(
 /// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
 /// bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_shl(self: &Self, bits: usize): BigInt fails BigIntError {
-    return self.try_shl_with_limits(bits, BigLimits.defaults());
+pub fn BigInt.try_shl(bits: usize): BigInt fails BigIntError {
+    return self.try_shl_with_limits(bits, BigLimits::defaults());
 }
 
 /// Arithmetic right shift `self >> bits` (`floor(self / 2^bits)`).
@@ -792,7 +792,7 @@ pub fn BigInt.try_shl(self: &Self, bits: usize): BigInt fails BigIntError {
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_shr(self: &Self, bits: usize): BigInt fails BigIntError {
+pub fn BigInt.try_shr(bits: usize): BigInt fails BigIntError {
     if (self.sign_val != .negative) {
         let shifted = try self.mag.try_shr(bits);
         return ok(normalize(self.sign_val, move shifted));
@@ -802,70 +802,70 @@ pub fn BigInt.try_shr(self: &Self, bits: usize): BigInt fails BigIntError {
     let m1 = try sub_limbs(self.mag.limbs(), &one_limbs);
     let m1_shifted = try shr_limbs(m1.as_slice(), bits);
     let mag_limbs = try add_limbs(m1_shifted.as_slice(), &one_limbs);
-    return ok(normalize(Sign.negative, BigUint.from_raw_limbs(move mag_limbs)));
+    return ok(normalize(Sign::negative, BigUint::from_raw_limbs(move mag_limbs)));
 }
 
 /// Bitwise AND operator `a & b` (panics on limit exceeded or OOM).
-pub fn BigInt.bitand(self: Self, rhs: BigInt): BigInt {
+pub move fn BigInt.bitand(rhs: BigInt): BigInt {
     match self.try_bitand(&rhs) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.bitand: limit exceeded or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
 
 /// Bitwise OR operator `a | b` (panics on limit exceeded or OOM).
-pub fn BigInt.bitor(self: Self, rhs: BigInt): BigInt {
+pub move fn BigInt.bitor(rhs: BigInt): BigInt {
     match self.try_bitor(&rhs) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.bitor: limit exceeded or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
 
 /// Bitwise XOR operator `a ^ b` (panics on limit exceeded or OOM).
-pub fn BigInt.bitxor(self: Self, rhs: BigInt): BigInt {
+pub move fn BigInt.bitxor(rhs: BigInt): BigInt {
     match self.try_bitxor(&rhs) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.bitxor: limit exceeded or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
 
 /// Left-shift operator `a << bits` (panics on limit exceeded or OOM).
-pub fn BigInt.shl(self: Self, rhs: usize): BigInt {
+pub move fn BigInt.shl(rhs: usize): BigInt {
     match self.try_shl(rhs) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.shl: limit exceeded or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
 
 /// Arithmetic right-shift operator `a >> bits` (panics on OOM).
-pub fn BigInt.shr(self: Self, rhs: usize): BigInt {
+pub move fn BigInt.shr(rhs: usize): BigInt {
     match self.try_shr(rhs) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.shr: out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
@@ -873,11 +873,11 @@ pub fn BigInt.shr(self: Self, rhs: usize): BigInt {
 // ---- Arithmetic ----
 
 /// Returns `|self|` as a non-negative `BigInt`.
-pub fn BigInt.abs(self: &Self): BigInt {
+pub fn BigInt.abs(): BigInt {
     if (self.sign_val == .zero) {
-        return BigInt.zero();
+        return BigInt::zero();
     }
-    return BigInt { sign_val: Sign.positive, mag: self.mag.clone() };
+    return BigInt { sign_val: Sign::positive, mag: self.mag.clone() };
 }
 
 /// Borrowing negation `-self` (zero stays zero).
@@ -890,13 +890,13 @@ pub fn BigInt.abs(self: &Self): BigInt {
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_neg(self: &Self): BigInt fails BigIntError {
+pub fn BigInt.try_neg(): BigInt fails BigIntError {
     let m = try self.mag.try_clone();
     return ok(normalize(self.sign_val.neg(), move m));
 }
 
 /// Unary negation operator `-a` (zero stays zero).
-pub fn BigInt.neg(self: Self): BigInt {
+pub move fn BigInt.neg(): BigInt {
     return normalize(self.sign_val.neg(), move self.mag);
 }
 
@@ -908,7 +908,7 @@ fn add_signed_with_limits(
 ): BigInt fails BigIntError {
     try limits.validate();
     if (a.mag.bit_len() > limits.max_bits || b_mag.bit_len() > limits.max_bits) {
-        return err(BigIntError.limit_exceeded);
+        return err(BigIntError::limit_exceeded);
     }
     if (a.sign_val == .zero) {
         let m = try b_mag.try_clone();
@@ -923,7 +923,7 @@ fn add_signed_with_limits(
     }
     let ord = a.mag.compare(b_mag);
     if (ord == .equal) {
-        return ok(BigInt.zero());
+        return ok(BigInt::zero());
     }
     if (ord == .greater) {
         let diff = try a.mag.try_sub(b_mag);
@@ -945,7 +945,7 @@ fn add_signed_with_limits(
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_add_with_limits(
-    self: &Self,
+    
     rhs: &Self,
     limits: BigLimits
 ): BigInt fails BigIntError {
@@ -962,8 +962,8 @@ pub fn BigInt.try_add_with_limits(
 /// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
 /// bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_add(self: &Self, rhs: &Self): BigInt fails BigIntError {
-    return self.try_add_with_limits(rhs, BigLimits.defaults());
+pub fn BigInt.try_add(rhs: &Self): BigInt fails BigIntError {
+    return self.try_add_with_limits(rhs, BigLimits::defaults());
 }
 
 /// Borrowing subtraction `self - rhs` under `limits`.
@@ -977,7 +977,7 @@ pub fn BigInt.try_add(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_sub_with_limits(
-    self: &Self,
+    
     rhs: &Self,
     limits: BigLimits
 ): BigInt fails BigIntError {
@@ -993,8 +993,8 @@ pub fn BigInt.try_sub_with_limits(
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_sub(self: &Self, rhs: &Self): BigInt fails BigIntError {
-    return self.try_sub_with_limits(rhs, BigLimits.defaults());
+pub fn BigInt.try_sub(rhs: &Self): BigInt fails BigIntError {
+    return self.try_sub_with_limits(rhs, BigLimits::defaults());
 }
 
 /// Borrowing multiplication `self * rhs` under `limits`.
@@ -1008,12 +1008,12 @@ pub fn BigInt.try_sub(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_mul_with_limits(
-    self: &Self,
+    
     rhs: &Self,
     limits: BigLimits
 ): BigInt fails BigIntError {
     let prod = try self.mag.try_mul_with_limits(&rhs.mag, limits);
-    let s = if (self.sign_val == rhs.sign_val) { Sign.positive } else { Sign.negative };
+    let s = if (self.sign_val == rhs.sign_val) { Sign::positive } else { Sign::negative };
     return ok(normalize(s, move prod));
 }
 
@@ -1027,8 +1027,8 @@ pub fn BigInt.try_mul_with_limits(
 /// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
 /// bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_mul(self: &Self, rhs: &Self): BigInt fails BigIntError {
-    return self.try_mul_with_limits(rhs, BigLimits.defaults());
+pub fn BigInt.try_mul(rhs: &Self): BigInt fails BigIntError {
+    return self.try_mul_with_limits(rhs, BigLimits::defaults());
 }
 
 /// Truncated division toward zero `(quotient, remainder)`:
@@ -1044,12 +1044,12 @@ pub fn BigInt.try_mul(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.div_rem(self: &Self, rhs: &Self): (BigInt, BigInt) fails BigIntError {
+pub fn BigInt.div_rem(rhs: &Self): (BigInt, BigInt) fails BigIntError {
     if (rhs.is_zero()) {
-        return err(BigIntError.division_by_zero);
+        return err(BigIntError::division_by_zero);
     }
     let (q_mag, r_mag) = try self.mag.div_rem(&rhs.mag);
-    let q_sign = if (self.sign_val == rhs.sign_val) { Sign.positive } else { Sign.negative };
+    let q_sign = if (self.sign_val == rhs.sign_val) { Sign::positive } else { Sign::negative };
     return ok((normalize(q_sign, move q_mag), normalize(self.sign_val, move r_mag)));
 }
 
@@ -1063,7 +1063,7 @@ pub fn BigInt.div_rem(self: &Self, rhs: &Self): (BigInt, BigInt) fails BigIntErr
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_div(self: &Self, rhs: &Self): BigInt fails BigIntError {
+pub fn BigInt.try_div(rhs: &Self): BigInt fails BigIntError {
     let (q, _r) = try self.div_rem(rhs);
     return ok(q);
 }
@@ -1078,7 +1078,7 @@ pub fn BigInt.try_div(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_rem(self: &Self, rhs: &Self): BigInt fails BigIntError {
+pub fn BigInt.try_rem(rhs: &Self): BigInt fails BigIntError {
     let (_q, r) = try self.div_rem(rhs);
     return ok(r);
 }
@@ -1095,12 +1095,12 @@ pub fn BigInt.try_rem(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.div_rem_euclid(self: &Self, rhs: &Self): (BigInt, BigInt) fails BigIntError {
+pub fn BigInt.div_rem_euclid(rhs: &Self): (BigInt, BigInt) fails BigIntError {
     let (q, r) = try self.div_rem(rhs);
     if (!r.is_negative()) {
         return ok((move q, move r));
     }
-    let one = BigInt.one();
+    let one = BigInt::one();
     if (rhs.is_positive()) {
         let q_adj = try q.try_sub(&one);
         let r_adj = try r.try_add(rhs);
@@ -1121,7 +1121,7 @@ pub fn BigInt.div_rem_euclid(self: &Self, rhs: &Self): (BigInt, BigInt) fails Bi
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.div_euclid(self: &Self, rhs: &Self): BigInt fails BigIntError {
+pub fn BigInt.div_euclid(rhs: &Self): BigInt fails BigIntError {
     let (q, _r) = try self.div_rem_euclid(rhs);
     return ok(q);
 }
@@ -1136,72 +1136,72 @@ pub fn BigInt.div_euclid(self: &Self, rhs: &Self): BigInt fails BigIntError {
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.rem_euclid(self: &Self, rhs: &Self): BigInt fails BigIntError {
+pub fn BigInt.rem_euclid(rhs: &Self): BigInt fails BigIntError {
     let (_q, r) = try self.div_rem_euclid(rhs);
     return ok(r);
 }
 
 /// Addition operator `a + b` (panics on limit exceeded or OOM).
-pub fn BigInt.add(self: Self, rhs: BigInt): BigInt {
+pub move fn BigInt.add(rhs: BigInt): BigInt {
     match self.try_add(&rhs) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.add: limit exceeded or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
 
 /// Subtraction operator `a - b` (panics on limit exceeded or OOM).
-pub fn BigInt.sub(self: Self, rhs: BigInt): BigInt {
+pub move fn BigInt.sub(rhs: BigInt): BigInt {
     match self.try_sub(&rhs) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.sub: limit exceeded or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
 
 /// Multiplication operator `a * b` (panics on limit exceeded or OOM).
-pub fn BigInt.mul(self: Self, rhs: BigInt): BigInt {
+pub move fn BigInt.mul(rhs: BigInt): BigInt {
     match self.try_mul(&rhs) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.mul: limit exceeded or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
 
 /// Truncated division operator `a / b` (panics on division by zero or OOM).
-pub fn BigInt.div(self: Self, rhs: BigInt): BigInt {
+pub move fn BigInt.div(rhs: BigInt): BigInt {
     match self.try_div(&rhs) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.div: division by zero or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
 
 /// Truncated remainder operator `a % b` (panics on division by zero or OOM).
-pub fn BigInt.rem(self: Self, rhs: BigInt): BigInt {
+pub move fn BigInt.rem(rhs: BigInt): BigInt {
     match self.try_rem(&rhs) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.rem: division by zero or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
@@ -1220,15 +1220,15 @@ pub fn BigInt.rem(self: Self, rhs: BigInt): BigInt {
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigInt.try_pow_with_limits(
-    self: &Self,
+    
     exp: u64,
     limits: BigLimits
 ): BigInt fails BigIntError {
     let mag = try self.mag.try_pow_with_limits(exp, limits);
     let s = if (self.sign_val == .negative && (exp & 1) != 0) {
-        Sign.negative
+        Sign::negative
     } else {
-        Sign.positive
+        Sign::positive
     };
     return ok(normalize(s, move mag));
 }
@@ -1243,19 +1243,19 @@ pub fn BigInt.try_pow_with_limits(
 /// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
 /// bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_pow(self: &Self, exp: u64): BigInt fails BigIntError {
-    return self.try_pow_with_limits(exp, BigLimits.defaults());
+pub fn BigInt.try_pow(exp: u64): BigInt fails BigIntError {
+    return self.try_pow_with_limits(exp, BigLimits::defaults());
 }
 
 /// Computes `self ^ exp` under default `BigLimits` (panics on limit exceeded or OOM).
-pub fn BigInt.pow(self: &Self, exp: u64): BigInt {
+pub fn BigInt.pow(exp: u64): BigInt {
     match self.try_pow(exp) {
         ok(v) => {
             return v;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.pow: limit exceeded or out of memory");
-            return BigInt.zero();
+            return BigInt::zero();
         }
     }
 }
@@ -1272,19 +1272,19 @@ pub fn BigInt.pow(self: &Self, exp: u64): BigInt {
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.mod_pow(self: &Self, exp: &Self, modulus: &Self): BigInt fails BigIntError {
+pub fn BigInt.mod_pow(exp: &Self, modulus: &Self): BigInt fails BigIntError {
     if (exp.is_negative()) {
-        return err(BigIntError.negative_exponent);
+        return err(BigIntError::negative_exponent);
     }
     if (modulus.is_zero()) {
-        return err(BigIntError.division_by_zero);
+        return err(BigIntError::division_by_zero);
     }
     if (modulus.is_negative()) {
-        return err(BigIntError.negative_value);
+        return err(BigIntError::negative_value);
     }
     let rem = try self.rem_euclid(modulus);
     let res = try rem.mag.mod_pow(&exp.mag, &modulus.mag);
-    return ok(BigInt.from_biguint(move res));
+    return ok(BigInt::from_biguint(move res));
 }
 
 /// Greatest common divisor `gcd(|self|, |other|)` (always non-negative; `gcd(0, 0) == 0`).
@@ -1296,9 +1296,9 @@ pub fn BigInt.mod_pow(self: &Self, exp: &Self, modulus: &Self): BigInt fails Big
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.gcd(self: &Self, other: &Self): BigInt fails BigIntError {
+pub fn BigInt.gcd(other: &Self): BigInt fails BigIntError {
     let g = try self.mag.gcd(&other.mag);
-    return ok(BigInt.from_biguint(move g));
+    return ok(BigInt::from_biguint(move g));
 }
 
 /// Least common multiple `lcm(|self|, |other|)` (always non-negative; `0` if either operand is `0`).
@@ -1310,9 +1310,9 @@ pub fn BigInt.gcd(self: &Self, other: &Self): BigInt fails BigIntError {
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.lcm(self: &Self, other: &Self): BigInt fails BigIntError {
+pub fn BigInt.lcm(other: &Self): BigInt fails BigIntError {
     let l = try self.mag.lcm(&other.mag);
-    return ok(BigInt.from_biguint(move l));
+    return ok(BigInt::from_biguint(move l));
 }
 
 // ---- Radix Parsing & Formatting ----
@@ -1330,26 +1330,26 @@ pub fn BigInt.lcm(self: &Self, other: &Self): BigInt fails BigIntError {
 /// rejects a divisor, exponent or sign.
 /// @fails overflow Size and storage failures are part of the shared integer error type.
 /// @fails io_error These require a rejected configuration or a failing output writer.
-pub fn BigInt.parse_radix_with_limits<ref T: Text>(
+pub fn BigInt::parse_radix_with_limits<ref T: Text>(
     text: T,
     radix: u32,
     limits: BigLimits
 ): BigInt fails BigIntError {
     try limits.validate();
     if (radix < 2 || radix > 36) {
-        return err(BigIntError.invalid_radix);
+        return err(BigIntError::invalid_radix);
     }
     let bytes = text.view().bytes();
     if (bytes.len() > limits.max_input_bytes) {
-        return err(BigIntError.limit_exceeded);
+        return err(BigIntError::limit_exceeded);
     }
     if (bytes.len() == 0) {
-        return err(BigIntError.empty);
+        return err(BigIntError::empty);
     }
-    var sign = Sign.positive;
+    var sign = Sign::positive;
     var start: usize = 0;
     if (bytes[0] == b'-') {
-        sign = Sign.negative;
+        sign = Sign::negative;
         start = 1;
     } else if (bytes[0] == b'+') {
         start = 1;
@@ -1369,8 +1369,8 @@ pub fn BigInt.parse_radix_with_limits<ref T: Text>(
 /// rejects a divisor, exponent or sign.
 /// @fails overflow Size and storage failures are part of the shared integer error type.
 /// @fails invalid_config,io_error These require a rejected configuration or a failing output writer.
-pub fn BigInt.parse_radix<ref T: Text>(text: T, radix: u32): BigInt fails BigIntError {
-    return BigInt.parse_radix_with_limits(move text, radix, BigLimits.defaults());
+pub fn BigInt::parse_radix<ref T: Text>(text: T, radix: u32): BigInt fails BigIntError {
+    return BigInt::parse_radix_with_limits(move text, radix, BigLimits::defaults());
 }
 
 /// Parses a signed integer under `limits`, supporting optional `+`/`-` and `0x`/`0b`/`0o` prefixes.
@@ -1386,22 +1386,22 @@ pub fn BigInt.parse_radix<ref T: Text>(text: T, radix: u32): BigInt fails BigInt
 /// rejects a divisor, exponent or sign.
 /// @fails overflow Size and storage failures are part of the shared integer error type.
 /// @fails io_error These require a rejected configuration or a failing output writer.
-pub fn BigInt.parse_with_limits<ref T: Text>(
+pub fn BigInt::parse_with_limits<ref T: Text>(
     text: T,
     limits: BigLimits
 ): BigInt fails BigIntError {
     try limits.validate();
     let bytes = text.view().bytes();
     if (bytes.len() > limits.max_input_bytes) {
-        return err(BigIntError.limit_exceeded);
+        return err(BigIntError::limit_exceeded);
     }
     if (bytes.len() == 0) {
-        return err(BigIntError.empty);
+        return err(BigIntError::empty);
     }
-    var sign = Sign.positive;
+    var sign = Sign::positive;
     var pos: usize = 0;
     if (bytes[0] == b'-') {
-        sign = Sign.negative;
+        sign = Sign::negative;
         pos = 1;
     } else if (bytes[0] == b'+') {
         pos = 1;
@@ -1435,8 +1435,8 @@ pub fn BigInt.parse_with_limits<ref T: Text>(
 /// rejects a divisor, exponent or sign.
 /// @fails overflow Size and storage failures are part of the shared integer error type.
 /// @fails invalid_config,io_error These require a rejected configuration or a failing output writer.
-pub fn BigInt.parse<ref T: Text>(text: T): BigInt fails BigIntError {
-    return BigInt.parse_with_limits(move text, BigLimits.defaults());
+pub fn BigInt::parse<ref T: Text>(text: T): BigInt fails BigIntError {
+    return BigInt::parse_with_limits(move text, BigLimits::defaults());
 }
 
 /// `string::Parse` implementation (`"-12345".parse<BigInt>()`).
@@ -1450,8 +1450,8 @@ pub fn BigInt.parse<ref T: Text>(text: T): BigInt fails BigIntError {
 /// @fails overflow,invalid_config Size checks distinguish an unrepresentable result, an exceeded
 /// bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.parse_str(text: StringView): BigInt fails BigIntError {
-    return BigInt.parse(text);
+pub fn BigInt::parse_str(text: StringView): BigInt fails BigIntError {
+    return BigInt::parse(text);
 }
 
 /// Formats `self` in `radix` (`2..=36`, leading `-` when negative).
@@ -1464,47 +1464,47 @@ pub fn BigInt.parse_str(text: StringView): BigInt fails BigIntError {
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.to_radix_string(self: &Self, radix: u32): String fails BigIntError {
+pub fn BigInt.to_radix_string(radix: u32): String fails BigIntError {
     let digits = try format_radix_digits(self.mag.limbs(), radix);
     if (self.sign_val != .negative) {
-        return match String.from_utf8(move digits) {
+        return match String::from_utf8(move digits) {
             ok(s) => ok(s),
-            err(_e) => err(BigIntError.out_of_memory),
+            err(_e) => err(BigIntError::out_of_memory),
         };
     }
-    var out = match ArrayList<u8>.try_with_capacity(digits.len() + 1) {
+    var out = match ArrayList<u8>::try_with_capacity(digits.len() + 1) {
         ok(v) => move v,
         err(_e) => {
-            return err(BigIntError.out_of_memory);
+            return err(BigIntError::out_of_memory);
         },
     };
     match out.try_push(b'-') {
         ok() => {},
         err(_e) => {
-            return err(BigIntError.out_of_memory);
+            return err(BigIntError::out_of_memory);
         },
     }
     match out.try_extend_from_slice(digits.as_slice()) {
         ok() => {},
         err(_e) => {
-            return err(BigIntError.out_of_memory);
+            return err(BigIntError::out_of_memory);
         },
     }
-    return match String.from_utf8(move out) {
+    return match String::from_utf8(move out) {
         ok(s) => ok(s),
-        err(_e) => err(BigIntError.out_of_memory),
+        err(_e) => err(BigIntError::out_of_memory),
     };
 }
 
 /// Formats `self` as a decimal `String` (panics on OOM).
-pub fn BigInt.to_string(self: &Self): String {
+pub fn BigInt.to_string(): String {
     match self.to_radix_string(10) {
         ok(s) => {
             return s;
         }
         err(_e) => { // fallback: error translated to domain panic
             assert(false, "BigInt.to_string: out of memory");
-            return String.new();
+            return String::new();
         }
     }
 }
@@ -1519,14 +1519,14 @@ pub fn BigInt.to_string(self: &Self): String {
 /// operands and requires a nonzero divisor.
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
-pub fn BigInt.write_radix_to(self: &Self, w: &mut Write, radix: u32) fails BigIntError {
+pub fn BigInt.write_radix_to(w: &mut Write, radix: u32) fails BigIntError {
     let digits = try format_radix_digits(self.mag.limbs(), radix);
-    var wr = WriteRef.new(move w);
+    var wr = WriteRef::new(move w);
     if (self.sign_val == .negative) {
         match write_all(&mut wr, "-".bytes()) {
             ok() => {},
             err(_e) => {
-                return err(BigIntError.io_error);
+                return err(BigIntError::io_error);
             },
         }
     }
@@ -1535,7 +1535,7 @@ pub fn BigInt.write_radix_to(self: &Self, w: &mut Write, radix: u32) fails BigIn
             return ok();
         }
         err(_e) => {
-            return err(BigIntError.io_error);
+            return err(BigIntError::io_error);
         }
     }
 }
@@ -1550,6 +1550,6 @@ pub fn BigInt.write_radix_to(self: &Self, w: &mut Write, radix: u32) fails BigIn
 /// operands and requires a nonzero divisor.
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
-pub fn BigInt.write_to(self: &Self, w: &mut Write) fails BigIntError {
+pub fn BigInt.write_to(w: &mut Write) fails BigIntError {
     return self.write_radix_to(move w, 10);
 }

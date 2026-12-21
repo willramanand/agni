@@ -44,96 +44,96 @@ import std::time::duration::Duration;
 /// Functions accepting `<ref E: SqlExecutor>` operate uniformly across connections, transactions, and savepoints.
 pub interface SqlExecutor {
     /// Returns the active backend SQL dialect (`sqlite`, `mssql`, `postgres`, or `mysql`).
-    fn dialect(self: &Self): Dialect;
+    fn dialect(): Dialect;
     /// Executes a SQL string view with bound parameters and returns affected row count.
     /// @fails Propagates driver and parameter errors from the database operation.
-    fn exec(
-        self: &mut Self,
+    mut fn exec(
+        
         sql: StringView,
         params: Slice<SqlParam>
     ): u64 fails SqlError;
     /// Executes a SQL string view with bound parameters and returns raw `Row` values.
     /// @fails Propagates driver and parameter errors from the database operation.
-    fn query_rows(
-        self: &mut Self,
+    mut fn query_rows(
+        
         sql: StringView,
         params: Slice<SqlParam>
     ): ArrayList<Row> fails SqlError;
     /// Compiles `sql` into a reusable `Statement` borrowing `self`.
     /// @fails Propagates driver and parameter errors from the database operation.
-    fn prepare(self: &mut Self, sql: StringView): Statement fails SqlError;
+    mut fn prepare(sql: StringView): Statement fails SqlError;
 }
 
 /// Unified database connection over any driver implementing `WireDriver` (type-erased behind `WireConn`).
 ///
 /// SAFETY: `Connection` owns its `WireConn` (`Transfer` and not `Share`) exclusively (`&mut self`),
 /// so transferring ownership across threads or pooling is race-free.
-pub struct Connection impl SqlExecutor {
+pub struct Connection: SqlExecutor {
     conn: WireConn;
     broken: bool;
 }
 
 /// Wraps an already connected type-erased `WireConn` in a `Connection`.
-pub fn Connection.from_wire(conn: WireConn): Connection {
+pub fn Connection::from_wire(conn: WireConn): Connection {
     return Connection { conn: move conn, broken: false };
 }
 
 /// Exposes `&mut WireConn` within `std` for driver-module downcasts (`as_pg`, `as_mysql`, `as_tds`, etc.).
-pub fn Connection.wire_mut(self: &mut Self): &mut WireConn {
+pub mut fn Connection.wire_mut(): &mut WireConn {
     return &mut self.conn;
 }
 
 /// Returns the active SQL dialect (`sqlite`, `mssql`, `postgres`, or `mysql`).
-pub fn Connection.dialect(self: &Self): Dialect {
+pub fn Connection.dialect(): Dialect {
     return self.conn.driver_ref().dialect();
 }
 
 /// Configures SQLite's lock-wait timeout in milliseconds; no-op for other backends.
 /// @fails SqlError when the driver rejects the timeout value.
-pub fn Connection.set_busy_timeout_ms(self: &mut Self, ms: i32) fails SqlError {
+pub mut fn Connection.set_busy_timeout_ms(ms: i32) fails SqlError {
     return self.conn.driver().set_busy_timeout_ms(ms);
 }
 
 /// Limits each later statement call to `timeout` (`null`: none). Cleared when returned to a pool.
 /// @fails SqlError when the backend rejects the setting.
-pub fn Connection.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError {
+pub mut fn Connection.set_query_timeout(timeout: Duration?) fails SqlError {
     return self.conn.driver().set_query_timeout(timeout);
 }
 
 /// Binds `ctx` so cancelling it from any thread interrupts active or subsequent statements.
-pub fn Connection.set_context(self: &mut Self, ctx: &Context) {
+pub mut fn Connection.set_context(ctx: &Context) {
     self.conn.driver().set_context(ctx);
 }
 
 /// Detaches any previously bound cancellation `Context` from this connection.
-pub fn Connection.clear_context(self: &mut Self) {
+pub mut fn Connection.clear_context() {
     self.conn.driver().clear_context();
 }
 
 /// Returns SQLite `last_insert_rowid()`, or `null` when backed by another driver.
-pub fn Connection.last_insert_rowid(self: &Self): i64? {
+pub fn Connection.last_insert_rowid(): i64? {
     return self.conn.driver_ref().last_insert_rowid();
 }
 
 /// Returns `true` while the connection has an open transaction.
-pub fn Connection.in_transaction(self: &Self): bool {
+pub fn Connection.in_transaction(): bool {
     return self.conn.driver_ref().in_transaction();
 }
 
 /// Returns `true` once the connection is broken and must be discarded.
-pub fn Connection.is_broken(self: &Self): bool {
+pub fn Connection.is_broken(): bool {
     return self.broken || self.conn.driver_ref().is_broken();
 }
 
 /// Marks this connection as broken so `reset_for_reuse()` returns `false` and pools discard it.
-pub fn Connection.mark_broken(self: &mut Self) {
+pub mut fn Connection.mark_broken() {
     self.broken = true;
     self.conn.driver().set_broken();
 }
 
 /// Prepares the connection for reuse by another owner (pool return). Returns `false` when the
 /// connection must be discarded instead.
-pub fn Connection.reset_for_reuse(self: &mut Self): bool {
+pub mut fn Connection.reset_for_reuse(): bool {
     self.conn.driver().reset_controls();
     if (self.is_broken()) {
         return false;
@@ -150,44 +150,44 @@ pub fn Connection.reset_for_reuse(self: &mut Self): bool {
 
 /// Executes a parameterized SQL statement (`INSERT`, `UPDATE`, `DELETE`, DDL) and returns affected rows.
 /// @fails SqlError when prepare, bind, or execution fails.
-pub fn Connection.exec(
-    self: &mut Self,
+pub mut fn Connection.exec(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): u64 fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.params { p: params };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::params { p: params };
     return st.exec(&a);
 }
 
 /// Executes a parameterized SQL query and returns raw `Row` values.
 /// @fails SqlError when prepare, bind, execution, or column decoding fails.
-pub fn Connection.query_rows(
-    self: &mut Self,
+pub mut fn Connection.query_rows(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<Row> fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.params { p: params };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::params { p: params };
     return st.query_rows(&a);
 }
 
 /// Executes a SQL query with typed arguments (`params args: Slice<&SqlEncode>`) and returns raw `Row` values.
 /// @fails SqlError when prepare, bind, execution, or column decoding fails.
-pub fn Connection.query_rows_args(
-    self: &mut Self,
+pub mut fn Connection.query_rows_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<Row> fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.args { a: args };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::args { a: args };
     return st.query_rows(&a);
 }
 
 /// Owned `SqlParam`s of `args` (backends without in-place binding).
 /// @fails Propagates driver and parameter errors from the database operation.
 fn args_to_params(args: Slice<&SqlEncode>): ArrayList<SqlParam> fails SqlError {
-    var out = ArrayList<SqlParam>.with_capacity(args.len());
+    var out = ArrayList<SqlParam>::with_capacity(args.len());
     var i: usize = 0;
     while (i < args.len()) {
         out.push(try args[i].to_sql_param());
@@ -200,19 +200,19 @@ fn args_to_params(args: Slice<&SqlEncode>): ArrayList<SqlParam> fails SqlError {
 /// On SQLite each argument binds in place (`SqlEncode.bind_to`: numbers direct, `String` /
 /// `StringView` / `SqlBytes` borrowed without a copy). Returns affected rows.
 /// @fails SqlError when prepare, bind, or execution fails.
-pub fn Connection.exec_args(
-    self: &mut Self,
+pub mut fn Connection.exec_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): u64 fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.args { a: args };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::args { a: args };
     return st.exec(&a);
 }
 
 /// Executes an inspectable `SqlStatement` and returns affected rows.
 /// @fails SqlError when prepare, bind, or execution fails.
-pub fn Connection.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails SqlError {
+pub mut fn Connection.exec_stmt(stmt: &SqlStatement): u64 fails SqlError {
     return self.exec(stmt.sql.view(), stmt.params.as_slice());
 }
 
@@ -223,7 +223,7 @@ fn one_from_rows<T: meta::Record>(rows: &mut ArrayList<Row>): T? fails SqlError 
         return ok(null);
     }
     if (rows.len() > 1) {
-        return err(SqlError.of(.multiple_rows));
+        return err(SqlError::of(.multiple_rows));
     }
     let item = try decode_row_take<T>(&mut rows[0]);
     return ok(item);
@@ -233,12 +233,12 @@ fn one_from_rows<T: meta::Record>(rows: &mut ArrayList<Row>): T? fails SqlError 
 /// @fails Reports an unexpected result shape or a cell conversion error.
 fn scalar_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): T fails SqlError {
     if (rows.is_empty()) {
-        return err(SqlError.of(.not_found));
+        return err(SqlError::of(.not_found));
     }
     if (rows.len() > 1 || rows[0].len() != 1) {
-        return err(SqlError.of(.multiple_rows));
+        return err(SqlError::of(.multiple_rows));
     }
-    return T.from_sql(rows[0].get_at(0));
+    return T::from_sql(rows[0].get_at(0));
 }
 
 /// 0 or 1 row with one nullable column (ODBC path of `scalar_opt`).
@@ -248,7 +248,7 @@ fn scalar_opt_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): T? fails SqlError 
         return ok(null);
     }
     if (rows.len() > 1 || rows[0].len() != 1) {
-        return err(SqlError.of(.multiple_rows));
+        return err(SqlError::of(.multiple_rows));
     }
     let cell = rows[0].get_at(0);
     match cell {
@@ -256,7 +256,7 @@ fn scalar_opt_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): T? fails SqlError 
             return ok(null);
         },
         _ => {
-            let v = try T.from_sql(cell);
+            let v = try T::from_sql(cell);
             return ok(v);
         },
     }
@@ -264,33 +264,33 @@ fn scalar_opt_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): T? fails SqlError 
 
 /// Executes a parameterized SQL query and maps every row into struct `T` by field name / `@sql::Column`.
 /// @fails SqlError on SQL error or row-to-struct mapping failure.
-pub fn Connection.query<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.query<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.params { p: params };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::params { p: params };
     return st.query_as<T>(&a);
 }
 
 /// Executes a SQL query with borrowed typed arguments (`params args: Slice<&SqlEncode>`)
 /// and maps every row into struct `T`.
 /// @fails SqlError on SQL error, bind error, or row-to-struct mapping failure.
-pub fn Connection.query_args<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.query_args<T: meta::Record>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.args { a: args };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::args { a: args };
     return st.query_as<T>(&a);
 }
 
 fn find_sql_for_pk<T: meta::Record>(dialect: Dialect): String fails SqlError {
-    let table = try Table.of<T>();
+    let table = try Table::of<T>();
     var pk_col: StringView? = null;
-    var cols = String.new();
+    var cols = String::new();
     var first = true;
     const for <F>(f in meta::fields<T>()) {
         var cname = f.name();
@@ -300,7 +300,7 @@ fn find_sql_for_pk<T: meta::Record>(dialect: Dialect): String fails SqlError {
         if (f.has<PrimaryKey>()) {
             if (pk_col != null) {
                 return err(
-                    SqlError.with_detail(
+                    SqlError::with_detail(
                         .missing_table_metadata,
                         0,
                         "multiple @PrimaryKey fields"
@@ -319,9 +319,9 @@ fn find_sql_for_pk<T: meta::Record>(dialect: Dialect): String fails SqlError {
     let pk = if let p = pk_col {
         p
     } else {
-        return err(SqlError.of(.missing_table_metadata));
+        return err(SqlError::of(.missing_table_metadata));
     };
-    var sql = String.from("SELECT ");
+    var sql = String::from("SELECT ");
     sql.push_str(cols.view());
     sql.push_str(" FROM ");
     table.append_quoted(&mut sql, dialect);
@@ -334,7 +334,7 @@ fn find_sql_for_pk<T: meta::Record>(dialect: Dialect): String fails SqlError {
 
 /// Looks up one row of `T` by its `@sql::PrimaryKey` (`null` if missing).
 /// @fails SqlError if `T` lacks metadata, backend query fails, or row decoding fails.
-pub fn Connection.find<T: meta::Record>(self: &mut Self, pk: SqlParam): T? fails SqlError {
+pub mut fn Connection.find<T: meta::Record>(pk: SqlParam): T? fails SqlError {
     let sql = try find_sql_for_pk<T>(self.dialect());
     let params: SqlParam[1] = [move pk];
     return self.query_opt<T>(sql.view(), &params);
@@ -342,105 +342,105 @@ pub fn Connection.find<T: meta::Record>(self: &mut Self, pk: SqlParam): T? fails
 
 /// Looks up one row of `T` by an `i64` `@sql::PrimaryKey` (`null` if missing).
 /// @fails SqlError if `T` lacks metadata, backend query fails, or row decoding fails.
-pub fn Connection.find_i64<T: meta::Record>(self: &mut Self, id: i64): T? fails SqlError {
-    return self.find<T>(SqlParam.of_i64(id));
+pub mut fn Connection.find_i64<T: meta::Record>(id: i64): T? fails SqlError {
+    return self.find<T>(SqlParam::of_i64(id));
 }
 
 /// Executes a query expecting 0 or 1 row (`null` if empty, `SqlErrorKind.multiple_rows` if >1 row).
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
-pub fn Connection.query_opt<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.query_opt<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.params { p: params };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::params { p: params };
     return st.query_opt_as<T>(&a);
 }
 
 /// Exactly one record. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
-pub fn Connection.query_one<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.query_one<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.params { p: params };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::params { p: params };
     return st.query_one_as<T>(&a);
 }
 
 /// Executes a query with borrowed typed arguments expecting 0 or 1 row (`null` if empty,
 /// `SqlErrorKind.multiple_rows` if >1 row).
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
-pub fn Connection.query_opt_args<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.query_opt_args<T: meta::Record>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.args { a: args };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::args { a: args };
     return st.query_opt_as<T>(&a);
 }
 
 /// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
-pub fn Connection.query_one_args<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.query_one_args<T: meta::Record>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.args { a: args };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::args { a: args };
     return st.query_one_as<T>(&a);
 }
 
 /// Executes a single-column scalar query (0 rows -> `not_found`, >1 rows -> `multiple_rows`).
 /// @fails SqlError on SQL error, row count != 1, or column type mismatch.
-pub fn Connection.scalar<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Connection.scalar<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.params { p: params };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::params { p: params };
     return st.scalar<T>(&a);
 }
 
 /// Executes a single-column scalar query with borrowed typed arguments.
 /// @fails SqlError on SQL error, row count != 1, or column type mismatch.
-pub fn Connection.scalar_args<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Connection.scalar_args<T: SqlDecode>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.args { a: args };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::args { a: args };
     return st.scalar<T>(&a);
 }
 
 /// Executes an optional single-column scalar query (`null` if 0 rows or scalar value is `NULL`).
 /// @fails SqlError on SQL error, >1 row/column returned, or scalar type mismatch.
-pub fn Connection.scalar_opt<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Connection.scalar_opt<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.params { p: params };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::params { p: params };
     return st.scalar_opt<T>(&a);
 }
 
 /// Decodes column 0 of every row as `T`.
 /// @fails Reports an unexpected result shape or a cell conversion error.
 fn column_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): ArrayList<T> fails SqlError {
-    var out = ArrayList<T>.with_capacity(rows.len());
+    var out = ArrayList<T>::with_capacity(rows.len());
     var i: usize = 0;
     while (i < rows.len()) {
         if (rows[i].is_empty()) {
-            return err(SqlError.of(.missing_column));
+            return err(SqlError::of(.missing_column));
         }
-        out.push(try T.from_sql(rows[i].get_at(0)));
+        out.push(try T::from_sql(rows[i].get_at(0)));
         i += 1;
     }
     return ok(out);
@@ -448,20 +448,20 @@ fn column_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): ArrayList<T> fails Sql
 
 /// Executes an optional single-column scalar query with borrowed typed arguments.
 /// @fails SqlError on SQL error, >1 row/column returned, or scalar type mismatch.
-pub fn Connection.scalar_opt_args<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Connection.scalar_opt_args<T: SqlDecode>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
-    var st = try WireStmt.prepare(&mut self.conn, sql);
-    let a = WireArgs.args { a: args };
+    var st = try WireStmt::prepare(&mut self.conn, sql);
+    let a = WireArgs::args { a: args };
     return st.scalar_opt<T>(&a);
 }
 
 /// Executes a SQL query and decodes column 0 of every returned row into `T`.
 /// @fails SqlError on SQL error, row with zero columns, or column decoding mismatch.
-pub fn Connection.query_column<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Connection.query_column<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
@@ -471,8 +471,8 @@ pub fn Connection.query_column<T: SqlDecode>(
 
 /// Executes a SQL query with borrowed typed arguments and decodes column 0 of every returned row into `T`.
 /// @fails SqlError on SQL error, bind error, row with zero columns, or column decoding mismatch.
-pub fn Connection.query_column_args<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Connection.query_column_args<T: SqlDecode>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
@@ -482,8 +482,8 @@ pub fn Connection.query_column_args<T: SqlDecode>(
 
 /// Executes a SQL statement using named `@param` placeholders and returns affected rows.
 /// @fails SqlError on invalid named parameter binding, prepare, bind, or execution failure.
-pub fn Connection.exec_named(
-    self: &mut Self,
+pub mut fn Connection.exec_named(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): u64 fails SqlError {
@@ -493,8 +493,8 @@ pub fn Connection.exec_named(
 
 /// Executes a query using named `@param` placeholders and maps every row into struct `T`.
 /// @fails SqlError on invalid named parameter binding, SQL error, or row-to-struct mapping failure.
-pub fn Connection.query_named<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.query_named<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): ArrayList<T> fails SqlError {
@@ -504,8 +504,8 @@ pub fn Connection.query_named<T: meta::Record>(
 
 /// Executes a query using named `@param` placeholders expecting 0 or 1 row (`null` if empty).
 /// @fails SqlError on invalid named parameter binding, SQL error, >1 rows, or decoding failure.
-pub fn Connection.query_opt_named<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.query_opt_named<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): T? fails SqlError {
@@ -515,8 +515,8 @@ pub fn Connection.query_opt_named<T: meta::Record>(
 
 /// Exactly one record using named parameters. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
-pub fn Connection.query_one_named<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.query_one_named<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): T fails SqlError {
@@ -526,8 +526,8 @@ pub fn Connection.query_one_named<T: meta::Record>(
 
 /// Executes a single-column scalar query using named `@param` placeholders.
 /// @fails SqlError on invalid named parameter binding, SQL error, row count != 1, or decoding failure.
-pub fn Connection.scalar_named<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Connection.scalar_named<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): T fails SqlError {
@@ -537,8 +537,8 @@ pub fn Connection.scalar_named<T: SqlDecode>(
 
 /// Executes a query using named `@param` placeholders and decodes column 0 of every row as `T`.
 /// @fails SqlError on invalid named parameter binding, SQL error, missing column, or decoding failure.
-pub fn Connection.query_column_named<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Connection.query_column_named<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): ArrayList<T> fails SqlError {
@@ -558,8 +558,8 @@ pub fn Connection.query_column_named<T: SqlDecode>(
 /// @fails SqlError `invalid_argument` for an `id_column` that is not a plain identifier,
 /// `unexpected_null` when the table has no generated key or no row was inserted, or the
 /// statement's own error.
-pub fn Connection.insert_returning_id(
-    self: &mut Self,
+pub mut fn Connection.insert_returning_id(
+    
     sql: StringView,
     params: Slice<SqlParam>,
     id_column: StringView,
@@ -567,7 +567,7 @@ pub fn Connection.insert_returning_id(
     if (self.dialect() == .mysql) {
         if (!is_plain_identifier(id_column)) {
             return err(
-                SqlError.with_detail(
+                SqlError::with_detail(
                     .invalid_argument,
                     0,
                     "id_column must be a plain identifier"
@@ -581,7 +581,7 @@ pub fn Connection.insert_returning_id(
             if (id <= 9223372036854775807) {
                 return ok(id as i64); // bounded: checked above
             }
-            return err(SqlError.of(.narrowing_overflow));
+            return err(SqlError::of(.narrowing_overflow));
         }
         let rows = try self.query_rows(
             "SELECT CAST(LAST_INSERT_ID() AS SIGNED)",
@@ -595,8 +595,8 @@ pub fn Connection.insert_returning_id(
 /// `Connection.insert_returning_id` with borrowed typed arguments (defaulting PostgreSQL
 /// `RETURNING` column to `"id"`).
 /// @fails SqlError `unexpected_null` when no row was inserted or no generated id exists, or statement error.
-pub fn Connection.insert_returning_id_args(
-    self: &mut Self,
+pub mut fn Connection.insert_returning_id_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): i64 fails SqlError {
@@ -615,7 +615,7 @@ pub fn Connection.insert_returning_id_args(
                 if (id <= 9223372036854775807) {
                     return ok(id as i64); // bounded: checked above
                 }
-                return err(SqlError.of(.narrowing_overflow));
+                return err(SqlError::of(.narrowing_overflow));
             }
             return self.scalar<i64>(
                 "SELECT CAST(LAST_INSERT_ID() AS SIGNED)",
@@ -665,11 +665,11 @@ fn trim_statement_end(sql: StringView): String {
     ) {
         end -= 1;
     }
-    return String.from_utf8_lossy(b[0..end]);
+    return String::from_utf8_lossy(b[0..end]);
 }
 
 fn no_row_inserted(): SqlError {
-    return SqlError.with_detail(
+    return SqlError::with_detail(
         .unexpected_null,
         0,
         "the INSERT inserted no row, so there is no generated id"
@@ -686,7 +686,7 @@ pub fn insert_returning_id<ref E: SqlExecutor>(
 ): i64 fails SqlError {
     if (!is_plain_identifier(id_column)) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "id_column must be a plain identifier")
+            SqlError::with_detail(.invalid_argument, 0, "id_column must be a plain identifier")
         );
     }
     match conn.dialect() {
@@ -731,7 +731,7 @@ pub fn insert_returning_id<ref E: SqlExecutor>(
 }
 
 fn backend_begin(conn: &mut Connection) fails SqlError {
-    let o = TxOptions.default();
+    let o = TxOptions::default();
     return conn.conn.driver().begin(&o);
 }
 
@@ -753,7 +753,7 @@ fn backend_rollback(conn: &mut Connection) fails SqlError {
 
 /// RAII database transaction handle borrowing its `Connection`.
 /// Dropping a `Tx` before calling `commit()` automatically rolls back the transaction.
-pub ref struct Tx impl SqlExecutor {
+pub ref struct Tx: SqlExecutor {
     conn: &mut Connection;
     active: bool;
 }
@@ -768,7 +768,7 @@ drop fn Tx(self: &mut Tx) {
 /// Begins a new immediate/backend transaction borrowing `self`.
 /// Automatically rolls back on drop unless committed.
 /// @fails SqlError when the backend cannot start a transaction.
-pub fn Connection.begin(self: &mut Self): Tx fails SqlError {
+pub mut fn Connection.begin(): Tx fails SqlError {
     try backend_begin(self);
     return ok(Tx { conn: move self, active: true });
 }
@@ -776,7 +776,7 @@ pub fn Connection.begin(self: &mut Self): Tx fails SqlError {
 /// Begins a deferred read/write transaction borrowing `self` (`BEGIN DEFERRED` on SQLite).
 /// Prefer this for read-mostly transactions under concurrent SQLite access; automatically rolls back on drop unless committed.
 /// @fails SqlError when the backend cannot start a transaction.
-pub fn Connection.begin_deferred(self: &mut Self): Tx fails SqlError {
+pub mut fn Connection.begin_deferred(): Tx fails SqlError {
     try backend_begin_deferred(self);
     return ok(Tx { conn: move self, active: true });
 }
@@ -785,7 +785,7 @@ pub fn Connection.begin_deferred(self: &mut Self): Tx fails SqlError {
 /// `let tx = try db.begin_with(&TxOptions { isolation: .serializable, read_only: false });`.
 /// Options last only for this transaction. See `TxOptions` for per-backend behaviour.
 /// @fails SqlError when the backend rejects an option or cannot start the transaction.
-pub fn Connection.begin_with(self: &mut Self, opts: &TxOptions): Tx fails SqlError {
+pub mut fn Connection.begin_with(opts: &TxOptions): Tx fails SqlError {
     try backend_begin_with(self, opts);
     return ok(Tx { conn: move self, active: true });
 }
@@ -820,15 +820,15 @@ fn rollback_error(tx: &mut Tx): SqlError? {
 /// @fails begin when the transaction cannot start. The callback has not run.
 /// @fails callback when the callback returns an error. The runner attempts rollback.
 /// @fails commit when commit fails. The outcome may be unknown even after rollback.
-pub fn Connection.transaction_typed<
+pub mut fn Connection.transaction_typed<
     R,
     E,
     F: FnOnce(&mut Tx): Result<R, E>
->(self: &mut Self, f: F,): R fails TxFailure<E> {
+>(f: F,): R fails TxFailure<E> {
     var tx = match self.begin() {
         ok(t) => move t,
         err(e) => {
-            return err(TxFailure<E>.begin { cause: move e });
+            return err(TxFailure<E>::begin { cause: move e });
         },
     };
     let value = match f(&mut tx) {
@@ -836,7 +836,7 @@ pub fn Connection.transaction_typed<
         err(e) => {
             let cleanup = rollback_error(&mut tx);
             return err(
-                TxFailure<E>.callback { cause: move e, rollback_error: move cleanup }
+                TxFailure<E>::callback { cause: move e, rollback_error: move cleanup }
             );
         },
     };
@@ -847,7 +847,7 @@ pub fn Connection.transaction_typed<
         err(e) => {
             let cleanup = rollback_error(&mut tx);
             return err(
-                TxFailure<E>.commit { cause: move e, rollback_error: move cleanup }
+                TxFailure<E>::commit { cause: move e, rollback_error: move cleanup }
             );
         },
     }
@@ -856,10 +856,10 @@ pub fn Connection.transaction_typed<
 /// Runs `f(&mut tx)` inside a transaction, committing on `ok` and rolling back on `err`.
 /// Accepts closures (`FnOnce`) as well as function pointers.
 /// @fails SqlError when beginning, running `f`, or committing fails.
-pub fn Connection.transaction<
+pub mut fn Connection.transaction<
     R,
     F: FnOnce(&mut Tx): Result<R, SqlError>
->(self: &mut Self, f: F,): R fails SqlError {
+>(f: F,): R fails SqlError {
     var tx = try self.begin();
     let res = try f(&mut tx);
     try tx.commit();
@@ -869,11 +869,11 @@ pub fn Connection.transaction<
 /// Runs `f(&mut tx)` inside a transaction at isolation level `iso`, committing on `ok` and
 /// rolling back on `err`.
 /// @fails SqlError when beginning, running `f`, or committing fails.
-pub fn Connection.transaction_with<
+pub mut fn Connection.transaction_with<
     R,
     F: FnOnce(&mut Tx): Result<R, SqlError>
->(self: &mut Self, iso: IsolationLevel, f: F,): R fails SqlError {
-    var opts = TxOptions.default();
+>(iso: IsolationLevel, f: F,): R fails SqlError {
+    var opts = TxOptions::default();
     opts.isolation = iso;
     var tx = try self.begin_with(&opts);
     let res = try f(&mut tx);
@@ -885,9 +885,9 @@ pub fn Connection.transaction_with<
 /// When the backend `COMMIT` fails (e.g. SQLite `SQLITE_BUSY`) the transaction stays open and this
 /// guard stays armed: retry `commit()`, or drop the `Tx` to roll back.
 /// @fails SqlError if already closed or if the backend `COMMIT` fails.
-pub fn Tx.commit(self: &mut Self) fails SqlError {
+pub mut fn Tx.commit() fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     try backend_commit(self.conn);
     self.active = false;
@@ -897,9 +897,9 @@ pub fn Tx.commit(self: &mut Self) fails SqlError {
 /// Rolls back this transaction explicitly.
 /// When the backend `ROLLBACK` fails the guard stays armed so drop retries the rollback.
 /// @fails SqlError if already closed or if the backend `ROLLBACK` fails.
-pub fn Tx.rollback(self: &mut Self) fails SqlError {
+pub mut fn Tx.rollback() fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     try backend_rollback(self.conn);
     self.active = false;
@@ -907,111 +907,111 @@ pub fn Tx.rollback(self: &mut Self) fails SqlError {
 }
 
 /// Returns `true` until this transaction has been committed or rolled back successfully.
-pub fn Tx.is_active(self: &Self): bool {
+pub fn Tx.is_active(): bool {
     return self.active;
 }
 
 /// Returns the active SQL dialect of the underlying connection.
-pub fn Tx.dialect(self: &Self): Dialect {
+pub fn Tx.dialect(): Dialect {
     return (*self.conn).dialect();
 }
 
 /// Executes a parameterized SQL statement inside this transaction (`SqlExecutor` conformance).
 /// @fails SqlError if the transaction is closed or execution fails.
-pub fn Tx.exec(
-    self: &mut Self,
+pub mut fn Tx.exec(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): u64 fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).exec(sql, params);
 }
 
 /// The connection behind an open transaction.
 /// @fails SqlError `transaction_closed` after commit / rollback.
-pub(pkg) fn Tx.live_conn(self: &mut Self): &mut Connection fails SqlError {
+pub(pkg) mut fn Tx.live_conn(): &mut Connection fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return ok(&mut *self.conn);
 }
 
 /// Queries raw rows inside this transaction (`SqlExecutor` conformance).
 /// @fails SqlError if the transaction is closed or query fails.
-pub fn Tx.query_rows(
-    self: &mut Self,
+pub mut fn Tx.query_rows(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<Row> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_rows(sql, params);
 }
 
 /// `Connection.query_rows_args` inside this transaction.
 /// @fails SqlError if the transaction is closed or query fails.
-pub fn Tx.query_rows_args(
-    self: &mut Self,
+pub mut fn Tx.query_rows_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<Row> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_rows_args(sql, args);
 }
 
 /// `Connection.exec_args` inside this transaction.
 /// @fails SqlError if the transaction is closed or execution fails.
-pub fn Tx.exec_args(
-    self: &mut Self,
+pub mut fn Tx.exec_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): u64 fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).exec_args(sql, args);
 }
 
 /// Executes an inspectable `SqlStatement` inside this transaction.
 /// @fails SqlError if the transaction is closed or execution fails.
-pub fn Tx.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails SqlError {
+pub mut fn Tx.exec_stmt(stmt: &SqlStatement): u64 fails SqlError {
     return self.exec(stmt.sql.view(), stmt.params.as_slice());
 }
 
 /// Executes a query inside this transaction and maps all rows to struct `T`.
 /// @fails SqlError if the transaction is closed, SQL fails, or row mapping fails.
-pub fn Tx.query<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.query<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query<T>(sql, params);
 }
 
 /// `Connection.query_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, SQL fails, or row mapping fails.
-pub fn Tx.query_args<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.query_args<T: meta::Record>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_args<T>(sql, args);
 }
 
 /// Looks up one row of `T` by its `@sql::PrimaryKey` inside this transaction (`null` if missing).
 /// @fails SqlError if the transaction is closed, `T` lacks metadata, or query/decode fails.
-pub fn Tx.find<T: meta::Record>(self: &mut Self, pk: SqlParam): T? fails SqlError {
+pub mut fn Tx.find<T: meta::Record>(pk: SqlParam): T? fails SqlError {
     let sql = try find_sql_for_pk<T>(self.dialect());
     let params: SqlParam[1] = [move pk];
     return self.query_opt<T>(sql.view(), &params);
@@ -1019,241 +1019,241 @@ pub fn Tx.find<T: meta::Record>(self: &mut Self, pk: SqlParam): T? fails SqlErro
 
 /// Looks up one row of `T` by an `i64` `@sql::PrimaryKey` inside this transaction (`null` if missing).
 /// @fails SqlError if the transaction is closed, `T` lacks metadata, or query/decode fails.
-pub fn Tx.find_i64<T: meta::Record>(self: &mut Self, id: i64): T? fails SqlError {
-    return self.find<T>(SqlParam.of_i64(id));
+pub mut fn Tx.find_i64<T: meta::Record>(id: i64): T? fails SqlError {
+    return self.find<T>(SqlParam::of_i64(id));
 }
 
 /// Executes a query inside this transaction expecting 0 or 1 row (`null` on 0, error on >1).
 /// @fails SqlError if the transaction is closed, >1 rows returned, or decoding fails.
-pub fn Tx.query_opt<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.query_opt<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_opt<T>(sql, params);
 }
 
 /// Exactly one record. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
-pub fn Tx.query_one<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.query_one<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_one<T>(sql, params);
 }
 
 /// `Connection.query_opt_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, >1 rows returned, or decoding fails.
-pub fn Tx.query_opt_args<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.query_opt_args<T: meta::Record>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_opt_args<T>(sql, args);
 }
 
 /// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
-pub fn Tx.query_one_args<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.query_one_args<T: meta::Record>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_one_args<T>(sql, args);
 }
 
 /// Executes a single-column scalar query inside this transaction.
 /// @fails SqlError if the transaction is closed, row count != 1, or decoding fails.
-pub fn Tx.scalar<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Tx.scalar<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).scalar<T>(sql, params);
 }
 
 /// `Connection.scalar_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, row count != 1, or decoding fails.
-pub fn Tx.scalar_args<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Tx.scalar_args<T: SqlDecode>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).scalar_args<T>(sql, args);
 }
 
 /// Executes an optional scalar query inside this transaction.
 /// @fails SqlError if the transaction is closed, >1 row returned, or decoding fails.
-pub fn Tx.scalar_opt<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Tx.scalar_opt<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).scalar_opt<T>(sql, params);
 }
 
 /// `Connection.scalar_opt_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, >1 row returned, or decoding fails.
-pub fn Tx.scalar_opt_args<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Tx.scalar_opt_args<T: SqlDecode>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).scalar_opt_args<T>(sql, args);
 }
 
 /// `Connection.query_column` inside this transaction.
 /// @fails SqlError if the transaction is closed, SQL fails, or decoding fails.
-pub fn Tx.query_column<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Tx.query_column<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_column<T>(sql, params);
 }
 
 /// `Connection.query_column_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, SQL fails, or decoding fails.
-pub fn Tx.query_column_args<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Tx.query_column_args<T: SqlDecode>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_column_args<T>(sql, args);
 }
 
 /// `Connection.exec_named` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.exec_named`.
-pub fn Tx.exec_named(
-    self: &mut Self,
+pub mut fn Tx.exec_named(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): u64 fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).exec_named(sql, params);
 }
 
 /// `Connection.query_named` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.query_named`.
-pub fn Tx.query_named<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.query_named<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): ArrayList<T> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_named<T>(sql, params);
 }
 
 /// `Connection.query_opt_named` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.query_opt_named`.
-pub fn Tx.query_opt_named<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.query_opt_named<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): T? fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_opt_named<T>(sql, params);
 }
 
 /// Exactly one record using named parameters. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
-pub fn Tx.query_one_named<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.query_one_named<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): T fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_one_named<T>(sql, params);
 }
 
 /// `Connection.scalar_named` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.scalar_named`.
-pub fn Tx.scalar_named<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Tx.scalar_named<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): T fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).scalar_named<T>(sql, params);
 }
 
 /// `Connection.query_column_named` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.query_column_named`.
-pub fn Tx.query_column_named<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Tx.query_column_named<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<NamedParam>,
 ): ArrayList<T> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_column_named<T>(sql, params);
 }
 
 /// `insert_returning_id` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `insert_returning_id`.
-pub fn Tx.insert_returning_id(
-    self: &mut Self,
+pub mut fn Tx.insert_returning_id(
+    
     sql: StringView,
     params: Slice<SqlParam>,
     id_column: StringView,
 ): i64 fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).insert_returning_id(sql, params, id_column);
 }
 
 /// `Connection.insert_returning_id_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.insert_returning_id_args`.
-pub fn Tx.insert_returning_id_args(
-    self: &mut Self,
+pub mut fn Tx.insert_returning_id_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): i64 fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).insert_returning_id_args(sql, args);
 }
@@ -1293,7 +1293,7 @@ fn quote_checked_table(dialect: Dialect, table: StringView): String fails SqlErr
         if (b[i] == b'.') {
             if (dot_pos != null) {
                 return err(
-                    SqlError.with_detail(
+                    SqlError::with_detail(
                         .invalid_argument,
                         0,
                         "table identifier may have at most one '.'"
@@ -1309,7 +1309,7 @@ fn quote_checked_table(dialect: Dialect, table: StringView): String fails SqlErr
             ok(s) => s,
             err(_) => {
                 return err(
-                    SqlError.with_detail(
+                    SqlError::with_detail(
                         .invalid_argument,
                         0,
                         "invalid table schema identifier"
@@ -1321,23 +1321,23 @@ fn quote_checked_table(dialect: Dialect, table: StringView): String fails SqlErr
             ok(s) => s,
             err(_) => {
                 return err(
-                    SqlError.with_detail(.invalid_argument, 0, "invalid table identifier")
+                    SqlError::with_detail(.invalid_argument, 0, "invalid table identifier")
                 );
             },
         };
         if (!is_plain_identifier(schema) || !is_plain_identifier(name)) {
             return err(
-                SqlError.with_detail(.invalid_argument, 0, "table must be a plain identifier")
+                SqlError::with_detail(.invalid_argument, 0, "table must be a plain identifier")
             );
         }
         let target = Table { schema: schema, name: name };
-        var out = String.new();
+        var out = String::new();
         target.append_quoted(&mut out, dialect);
         return ok(out);
     }
     if (!is_plain_identifier(table)) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "table must be a plain identifier")
+            SqlError::with_detail(.invalid_argument, 0, "table must be a plain identifier")
         );
     }
     return ok(dialect.quote_ident(table));
@@ -1349,7 +1349,7 @@ fn insert_head_for_table<T: meta::Record>(
     skip_auto_inc: bool,
     strict_cols: bool
 ): InsertHead fails SqlError {
-    var sql = String.from("INSERT INTO ");
+    var sql = String::from("INSERT INTO ");
     sql.push_str(quoted_table);
     sql.push_str(" (");
     var count: usize = 0;
@@ -1373,12 +1373,12 @@ fn insert_head_for_table<T: meta::Record>(
     }
     if (bad_col) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "column name must be a plain identifier")
+            SqlError::with_detail(.invalid_argument, 0, "column name must be a plain identifier")
         );
     }
     if (count == 0) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "record has no insertable fields")
+            SqlError::with_detail(.invalid_argument, 0, "record has no insertable fields")
         );
     }
     sql.push_str(") VALUES ");
@@ -1389,8 +1389,8 @@ fn insert_head<T: meta::Record>(
     dialect: Dialect,
     skip_auto_inc: bool
 ): InsertHead fails SqlError {
-    let table = try Table.of<T>();
-    var qt = String.new();
+    let table = try Table::of<T>();
+    var qt = String::new();
     table.append_quoted(&mut qt, dialect);
     return insert_head_for_table<T>(dialect, qt.view(), skip_auto_inc, false);
 }
@@ -1419,12 +1419,12 @@ struct InsertBatch {
     params: ArrayList<SqlParam>;
 }
 
-fn InsertBatch.new_for_head<T: meta::Record>(
+fn InsertBatch::new_for_head<T: meta::Record>(
     head: InsertHead,
     per: usize,
     skip_auto_inc: bool
 ): InsertBatch fails SqlError {
-    var row_sql = String.from("(");
+    var row_sql = String::from("(");
     var c: usize = 0;
     while (c < head.ncols) {
         if (c > 0) {
@@ -1440,31 +1440,31 @@ fn InsertBatch.new_for_head<T: meta::Record>(
             row_sql: move row_sql,
             per: per,
             skip_auto_inc: skip_auto_inc,
-            sql: String.new(),
+            sql: String::new(),
             sql_rows: 0,
-            params: ArrayList<SqlParam>.new(),
+            params: ArrayList<SqlParam>::new(),
         }
     );
 }
 
-fn InsertBatch.new<T: meta::Record>(
+fn InsertBatch::new<T: meta::Record>(
     dialect: Dialect,
     skip_auto_inc: bool
 ): InsertBatch fails SqlError {
     if (meta::has_hidden<T>()) {
-        return err(SqlError.of(.missing_table_metadata));
+        return err(SqlError::of(.missing_table_metadata));
     }
     let head = try insert_head<T>(dialect, skip_auto_inc);
     let per = batch_rows(dialect, head.ncols);
-    return InsertBatch.new_for_head<T>(move head, per, skip_auto_inc);
+    return InsertBatch::new_for_head<T>(move head, per, skip_auto_inc);
 }
 
 /// Starts a chunk of at most `left` rows; returns its row count.
-fn InsertBatch.begin_chunk(self: &mut Self, left: usize): usize {
+mut fn InsertBatch.begin_chunk(left: usize): usize {
     let n = if (left < self.per) { left } else { self.per };
     // Full chunks share one SQL text, so backends reuse the prepared statement.
     if (n != self.sql_rows) {
-        self.sql = String.from(self.head.prefix.view());
+        self.sql = String::from(self.head.prefix.view());
         var r: usize = 0;
         while (r < n) {
             if (r > 0) {
@@ -1479,7 +1479,7 @@ fn InsertBatch.begin_chunk(self: &mut Self, left: usize): usize {
     return n;
 }
 
-fn InsertBatch.push_row<T: meta::Record>(self: &mut Self, value: &T) fails SqlError {
+mut fn InsertBatch.push_row<T: meta::Record>(value: &T) fails SqlError {
     return push_insert_params<T>(value, self.skip_auto_inc, &mut self.params);
 }
 
@@ -1490,7 +1490,7 @@ fn insert_many_on<T: meta::Record>(
     values: Slice<T>,
     skip_auto_inc: bool
 ): u64 fails SqlError {
-    var b = try InsertBatch.new<T>(conn.dialect(), skip_auto_inc);
+    var b = try InsertBatch::new<T>(conn.dialect(), skip_auto_inc);
     var total: u64 = 0;
     var start: usize = 0;
     while (start < values.len()) {
@@ -1513,8 +1513,8 @@ fn insert_many_on<T: meta::Record>(
 /// all-or-nothing.
 /// @fails SqlError on missing metadata, invalid record, or backend execution failure (rows of
 /// earlier statements stay inserted outside a transaction).
-pub fn Connection.insert_many<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.insert_many<T: meta::Record>(
+    
     values: Slice<T>
 ): u64 fails SqlError {
     return insert_many_on<T>(self, values, false);
@@ -1522,8 +1522,8 @@ pub fn Connection.insert_many<T: meta::Record>(
 
 /// `insert_many` that skips `@sql::AutoIncrement` fields so the database assigns keys.
 /// @fails SqlError as `insert_many`.
-pub fn Connection.insert_many_auto<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.insert_many_auto<T: meta::Record>(
+    
     values: Slice<T>
 ): u64 fails SqlError {
     return insert_many_on<T>(self, values, true);
@@ -1531,8 +1531,8 @@ pub fn Connection.insert_many_auto<T: meta::Record>(
 
 /// `Connection.insert_many` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.insert_many`.
-pub fn Tx.insert_many<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.insert_many<T: meta::Record>(
+    
     values: Slice<T>
 ): u64 fails SqlError {
     return insert_many_on<T>(try self.live_conn(), values, false);
@@ -1540,8 +1540,8 @@ pub fn Tx.insert_many<T: meta::Record>(
 
 /// `Connection.insert_many_auto` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.insert_many`.
-pub fn Tx.insert_many_auto<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.insert_many_auto<T: meta::Record>(
+    
     values: Slice<T>
 ): u64 fails SqlError {
     return insert_many_on<T>(try self.live_conn(), values, true);
@@ -1594,12 +1594,12 @@ fn bulk_insert_on<T: meta::Record>(
     skip_auto_inc: bool
 ): u64 fails SqlError {
     if (meta::has_hidden<T>()) {
-        return err(SqlError.of(.missing_table_metadata));
+        return err(SqlError::of(.missing_table_metadata));
     }
     let dialect = conn.dialect();
     let quoted_table = try quote_checked_table(dialect, table);
 
-    var col_names = ArrayList<String>.new();
+    var col_names = ArrayList<String>::new();
     var bad_col = false;
     const for <F: SqlEncode>(f in meta::fields<T>()) {
         if (!skip_auto_inc || !f.has<AutoIncrement>()) {
@@ -1610,18 +1610,18 @@ fn bulk_insert_on<T: meta::Record>(
             if (!is_plain_identifier(cname)) {
                 bad_col = true;
             } else {
-                col_names.push(String.from(cname));
+                col_names.push(String::from(cname));
             }
         }
     }
     if (bad_col) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "column name must be a plain identifier")
+            SqlError::with_detail(.invalid_argument, 0, "column name must be a plain identifier")
         );
     }
     if (col_names.is_empty()) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "record has no insertable fields")
+            SqlError::with_detail(.invalid_argument, 0, "record has no insertable fields")
         );
     }
     if (values.is_empty()) {
@@ -1631,7 +1631,7 @@ fn bulk_insert_on<T: meta::Record>(
     if (conn.conn.driver_ref().supports_bulk_copy()) {
         let drv = conn.conn.driver();
         try drv.bulk_copy_begin(quoted_table.view(), col_names.as_slice());
-        var row_params = ArrayList<SqlParam>.with_capacity(col_names.len());
+        var row_params = ArrayList<SqlParam>::with_capacity(col_names.len());
         var ri: usize = 0;
         while (ri < values.len()) {
             row_params.clear();
@@ -1642,7 +1642,7 @@ fn bulk_insert_on<T: meta::Record>(
                     return err(e);
                 },
             }
-            let args = WireArgs.params { p: row_params.as_slice() };
+            let args = WireArgs::params { p: row_params.as_slice() };
             match drv.bulk_copy_row(&args) {
                 ok() => {},
                 err(e) => {
@@ -1685,7 +1685,7 @@ fn bulk_insert_on<T: meta::Record>(
             mysql_chunk_bytes = safe_cap;
         }
     }
-    var b = try InsertBatch.new_for_head<T>(move head, per, skip_auto_inc);
+    var b = try InsertBatch::new_for_head<T>(move head, per, skip_auto_inc);
     var total: u64 = 0;
     var start: usize = 0;
     while (start < values.len()) {
@@ -1710,7 +1710,7 @@ fn bulk_insert_on<T: meta::Record>(
         // Full chunks reuse one prepared SQL string; at most one trailing partial chunk per call
         // prepares a distinct placeholder count (bounded O(1) cache footprint).
         if (taken != b.sql_rows) {
-            b.sql = String.from(b.head.prefix.view());
+            b.sql = String::from(b.head.prefix.view());
             var r: usize = 0;
             while (r < taken) {
                 if (r > 0) {
@@ -1733,8 +1733,8 @@ fn bulk_insert_on<T: meta::Record>(
 ///   65,535 parameters and packet budgets.
 /// - Other backends (SQLite / ODBC): chunked multi-row `INSERT`s.
 /// @fails SqlError on invalid table/column identifier, record metadata error, or backend error.
-pub fn Connection.bulk_insert<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.bulk_insert<T: meta::Record>(
+    
     table: StringView,
     rows: Slice<T>
 ): u64 fails SqlError {
@@ -1743,8 +1743,8 @@ pub fn Connection.bulk_insert<T: meta::Record>(
 
 /// `bulk_insert` that skips `@sql::AutoIncrement` fields so the database assigns keys.
 /// @fails SqlError as `bulk_insert`.
-pub fn Connection.bulk_insert_auto<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Connection.bulk_insert_auto<T: meta::Record>(
+    
     table: StringView,
     rows: Slice<T>
 ): u64 fails SqlError {
@@ -1753,8 +1753,8 @@ pub fn Connection.bulk_insert_auto<T: meta::Record>(
 
 /// `Connection.bulk_insert` inside this transaction.
 /// @fails SqlError if closed, or as `bulk_insert`.
-pub fn Tx.bulk_insert<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.bulk_insert<T: meta::Record>(
+    
     table: StringView,
     rows: Slice<T>
 ): u64 fails SqlError {
@@ -1763,8 +1763,8 @@ pub fn Tx.bulk_insert<T: meta::Record>(
 
 /// `Connection.bulk_insert_auto` inside this transaction.
 /// @fails SqlError if closed, or as `bulk_insert`.
-pub fn Tx.bulk_insert_auto<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Tx.bulk_insert_auto<T: meta::Record>(
+    
     table: StringView,
     rows: Slice<T>
 ): u64 fails SqlError {
@@ -1787,118 +1787,118 @@ pub ref struct Rows {
 /// Borrowed view of the current row of a `Rows` cursor, from `Rows.next_ref`. It borrows the
 /// cursor, so the cursor cannot advance while the view or any `text` / `bytes` slice taken from it
 /// lives (compile error, not a runtime check).
-pub ref struct RowRef impl Copy {
+pub ref struct RowRef: Copy {
     r: WireRowRef;
 }
 
 /// Compiles `sql` into a reusable `Statement` borrowing `self`.
 /// @fails SqlError if preparing the SQL fails on the active backend.
-pub fn Connection.prepare(self: &mut Self, sql: StringView): Statement fails SqlError {
-    let st = try WireStmt.prepare(&mut self.conn, sql);
+pub mut fn Connection.prepare(sql: StringView): Statement fails SqlError {
+    let st = try WireStmt::prepare(&mut self.conn, sql);
     return ok(Statement { stmt: move st });
 }
 
 /// Compiles `sql` into a reusable `Statement` inside this active transaction.
 /// @fails SqlError if the transaction is closed or SQL preparation fails.
-pub fn Tx.prepare(self: &mut Self, sql: StringView): Statement fails SqlError {
+pub mut fn Tx.prepare(sql: StringView): Statement fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).prepare(sql);
 }
 
 /// Executes this prepared statement with `params` and returns affected row count.
 /// @fails SqlError on parameter mismatch or backend execution error.
-pub fn Statement.exec(self: &mut Self, params: Slice<SqlParam>): u64 fails SqlError {
-    let a = WireArgs.params { p: params };
+pub mut fn Statement.exec(params: Slice<SqlParam>): u64 fails SqlError {
+    let a = WireArgs::params { p: params };
     return self.stmt.exec(&a);
 }
 
 /// Executes this prepared statement with typed arguments, no parameter array:
 /// `st.exec_args(&id, &name, &score)` (see `Connection.exec_args`). Returns affected rows.
 /// @fails SqlError on parameter mismatch or backend execution error.
-pub fn Statement.exec_args(
-    self: &mut Self,
+pub mut fn Statement.exec_args(
+    
     params args: Slice<&SqlEncode>
 ): u64 fails SqlError {
-    let a = WireArgs.args { a: args };
+    let a = WireArgs::args { a: args };
     return self.stmt.exec(&a);
 }
 
 /// Executes this prepared statement and materializes all returned rows.
 /// @fails SqlError on parameter mismatch, execution, or value decoding error.
-pub fn Statement.query_rows(
-    self: &mut Self,
+pub mut fn Statement.query_rows(
+    
     params: Slice<SqlParam>
 ): ArrayList<Row> fails SqlError {
-    let a = WireArgs.params { p: params };
+    let a = WireArgs::params { p: params };
     return self.stmt.query_rows(&a);
 }
 
 /// Executes this prepared statement with typed arguments and materializes all returned rows.
 /// @fails SqlError on parameter mismatch, execution, or value decoding error.
-pub fn Statement.query_rows_args(
-    self: &mut Self,
+pub mut fn Statement.query_rows_args(
+    
     params args: Slice<&SqlEncode>
 ): ArrayList<Row> fails SqlError {
-    let a = WireArgs.args { a: args };
+    let a = WireArgs::args { a: args };
     return self.stmt.query_rows(&a);
 }
 
 /// Executes this prepared statement and maps all returned rows into `T`.
 /// @fails SqlError on execution or row-mapping error.
-pub fn Statement.query<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Statement.query<T: meta::Record>(
+    
     params: Slice<SqlParam>
 ): ArrayList<T> fails SqlError {
-    let a = WireArgs.params { p: params };
+    let a = WireArgs::params { p: params };
     return self.stmt.query_as<T>(&a);
 }
 
 /// Executes this prepared statement expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1).
 /// @fails SqlError on execution, >1 rows, or row-mapping error.
-pub fn Statement.query_opt<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Statement.query_opt<T: meta::Record>(
+    
     params: Slice<SqlParam>
 ): T? fails SqlError {
-    let a = WireArgs.params { p: params };
+    let a = WireArgs::params { p: params };
     return self.stmt.query_opt_as<T>(&a);
 }
 
 /// Exactly one record. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
-pub fn Statement.query_one<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Statement.query_one<T: meta::Record>(
+    
     params: Slice<SqlParam>
 ): T fails SqlError {
-    let a = WireArgs.params { p: params };
+    let a = WireArgs::params { p: params };
     return self.stmt.query_one_as<T>(&a);
 }
 
 /// Executes this prepared statement expecting 1 row with 1 column decoded as `T`.
 /// @fails SqlError on execution, wrong row/column count, or decoding error.
-pub fn Statement.scalar<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Statement.scalar<T: SqlDecode>(
+    
     params: Slice<SqlParam>
 ): T fails SqlError {
-    let a = WireArgs.params { p: params };
+    let a = WireArgs::params { p: params };
     return self.stmt.scalar<T>(&a);
 }
 
 /// Executes this prepared statement expecting 0 or 1 row with 1 nullable column decoded as `T?`.
 /// @fails SqlError on execution, >1 rows, or decoding error.
-pub fn Statement.scalar_opt<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Statement.scalar_opt<T: SqlDecode>(
+    
     params: Slice<SqlParam>
 ): T? fails SqlError {
-    let a = WireArgs.params { p: params };
+    let a = WireArgs::params { p: params };
     return self.stmt.scalar_opt<T>(&a);
 }
 
 /// Executes this prepared statement and decodes column 0 of every returned row as `T`.
 /// @fails SqlError on execution, row with zero columns, or decoding error.
-pub fn Statement.query_column<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Statement.query_column<T: SqlDecode>(
+    
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
     let rows = try self.query_rows(params);
@@ -1908,8 +1908,8 @@ pub fn Statement.query_column<T: SqlDecode>(
 /// Executes this prepared statement with borrowed typed arguments and decodes column 0 of every
 /// returned row as `T`.
 /// @fails SqlError on bind, execution, row with zero columns, or decoding error.
-pub fn Statement.query_column_args<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Statement.query_column_args<T: SqlDecode>(
+    
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
     let p = try args_to_params(args);
@@ -1918,27 +1918,27 @@ pub fn Statement.query_column_args<T: SqlDecode>(
 
 /// Binds `params` and opens a streaming `Rows` cursor borrowing `self`.
 /// @fails SqlError on parameter binding or query execution failure.
-pub fn Statement.cursor(self: &mut Self, params: Slice<SqlParam>): Rows fails SqlError {
-    let a = WireArgs.params { p: params };
+pub mut fn Statement.cursor(params: Slice<SqlParam>): Rows fails SqlError {
+    let a = WireArgs::params { p: params };
     let r = try self.stmt.cursor(&a);
     return ok(Rows { rows: move r });
 }
 
 /// Fetches the next row from the streaming cursor (`null` when exhausted).
 /// @fails SqlError on backend fetch or UTF-8 decoding failure.
-pub fn Rows.next(self: &mut Self): Row? fails SqlError {
+pub mut fn Rows.next(): Row? fails SqlError {
     return self.rows.next();
 }
 
 /// Fetches the next row from the streaming cursor and decodes it directly into `T`.
 /// @fails SqlError on backend fetch failure or decoding mismatch.
-pub fn Rows.next_as<T: meta::Record>(self: &mut Self): T? fails SqlError {
+pub mut fn Rows.next_as<T: meta::Record>(): T? fails SqlError {
     return self.rows.next_as<T>();
 }
 
 /// Fetches the next row as a borrowed view (`null` when exhausted); see `RowRef`.
 /// @fails SqlError on backend fetch failure.
-pub fn Rows.next_ref(self: &mut Self): RowRef? fails SqlError {
+pub mut fn Rows.next_ref(): RowRef? fails SqlError {
     if let v = try self.rows.next_ref() {
         return ok(RowRef { r: move v });
     }
@@ -1946,49 +1946,49 @@ pub fn Rows.next_ref(self: &mut Self): RowRef? fails SqlError {
 }
 
 /// Number of columns.
-pub fn RowRef.len(self: &Self): usize {
+pub fn RowRef.len(): usize {
     return self.r.len();
 }
 
 /// Name of column `idx` (panics when out of range, like `Row.col_name`).
-pub fn RowRef.name(self: &Self, idx: usize): StringView {
+pub fn RowRef.name(idx: usize): StringView {
     return self.r.name(idx);
 }
 
 /// True when column `idx` is SQL NULL (or out of range).
-pub fn RowRef.is_null(self: &Self, idx: usize): bool {
+pub fn RowRef.is_null(idx: usize): bool {
     return self.r.is_null(idx);
 }
 
 /// Text of TEXT column `idx` without copying. NULL -> `unexpected_null`, non-text ->
 /// `type_mismatch`, out of range -> `invalid_argument`.
 /// @fails SqlError on NULL, a non-text cell, or a bad index.
-pub fn RowRef.text(self: &Self, idx: usize): StringView fails SqlError {
+pub fn RowRef.text(idx: usize): StringView fails SqlError {
     return self.r.text(idx);
 }
 
 /// Bytes of BLOB column `idx` without copying. NULL -> `unexpected_null`, non-blob ->
 /// `type_mismatch`, out of range -> `invalid_argument`.
 /// @fails SqlError on NULL, a non-blob cell, or a bad index.
-pub fn RowRef.bytes(self: &Self, idx: usize): Slice<u8> fails SqlError {
+pub fn RowRef.bytes(idx: usize): Slice<u8> fails SqlError {
     return self.r.bytes(idx);
 }
 
 /// Decodes column `idx` as `T` (same rules as `T.from_sql` on the owned cell).
 /// @fails SqlError on a bad index or a value `T` cannot hold.
-pub fn RowRef.get<T: SqlDecode>(self: &Self, idx: usize): T fails SqlError {
+pub fn RowRef.get<T: SqlDecode>(idx: usize): T fails SqlError {
     return self.r.get<T>(idx);
 }
 
 /// Owned copy of the whole row.
 /// @fails SqlError when a TEXT cell is not valid UTF-8.
-pub fn RowRef.to_row(self: &Self): Row fails SqlError {
+pub fn RowRef.to_row(): Row fails SqlError {
     return self.r.to_row();
 }
 
 /// Decodes the row into `T` by field name (same rules and errors as `Rows.next_as`).
 /// @fails SqlError on a missing / mistyped / NULL column.
-pub fn RowRef.decode<T: meta::Record>(self: &Self): T fails SqlError {
+pub fn RowRef.decode<T: meta::Record>(): T fails SqlError {
     return self.r.decode<T>();
 }
 
@@ -2015,10 +2015,10 @@ fn is_valid_savepoint_name(name: StringView): bool {
 }
 
 fn exec_savepoint_begin(conn: &mut Connection, name: StringView) fails SqlError {
-    var sql = if (conn.dialect() == Dialect.mssql) {
-        String.from("SAVE TRANSACTION ")
+    var sql = if (conn.dialect() == Dialect::mssql) {
+        String::from("SAVE TRANSACTION ")
     } else {
-        String.from("SAVEPOINT ")
+        String::from("SAVEPOINT ")
     };
     sql.push_str(name);
     try conn.exec(sql.view(), slice::empty());
@@ -2026,26 +2026,26 @@ fn exec_savepoint_begin(conn: &mut Connection, name: StringView) fails SqlError 
 }
 
 fn exec_savepoint_release(conn: &mut Connection, name: StringView) fails SqlError {
-    if (conn.dialect() == Dialect.mssql) {
+    if (conn.dialect() == Dialect::mssql) {
         return ok();
     }
-    var sql = String.from("RELEASE SAVEPOINT ");
+    var sql = String::from("RELEASE SAVEPOINT ");
     sql.push_str(name);
     try conn.exec(sql.view(), slice::empty());
     return ok();
 }
 
 fn exec_savepoint_rollback(conn: &mut Connection, name: StringView) fails SqlError {
-    let is_mssql = conn.dialect() == Dialect.mssql;
+    let is_mssql = conn.dialect() == Dialect::mssql;
     var sql = if (is_mssql) {
-        String.from("ROLLBACK TRANSACTION ")
+        String::from("ROLLBACK TRANSACTION ")
     } else {
-        String.from("ROLLBACK TO SAVEPOINT ")
+        String::from("ROLLBACK TO SAVEPOINT ")
     };
     sql.push_str(name);
     try conn.exec(sql.view(), slice::empty());
     if (!is_mssql) {
-        var rel = String.from("RELEASE SAVEPOINT ");
+        var rel = String::from("RELEASE SAVEPOINT ");
         rel.push_str(name);
         try conn.exec(rel.view(), slice::empty());
     }
@@ -2054,7 +2054,7 @@ fn exec_savepoint_rollback(conn: &mut Connection, name: StringView) fails SqlErr
 
 /// RAII nested transaction savepoint borrowing its parent `Tx`.
 /// Automatically rolls back to the savepoint on drop unless `.release()` or `.rollback()` was called.
-pub ref struct Savepoint impl SqlExecutor {
+pub ref struct Savepoint: SqlExecutor {
     conn: &mut Connection;
     name: String;
     active: bool;
@@ -2070,27 +2070,27 @@ drop fn Savepoint(self: &mut Savepoint) {
 /// Opens a named nested savepoint inside this active transaction.
 /// `name` must be a non-empty SQL identifier matching `[A-Za-z_][A-Za-z0-9_]*`.
 /// @fails SqlError if the parent `Tx` is closed, `name` is invalid, or `SAVEPOINT` fails.
-pub fn Tx.savepoint(self: &mut Self, name: StringView): Savepoint fails SqlError {
+pub mut fn Tx.savepoint(name: StringView): Savepoint fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     if (!is_valid_savepoint_name(name)) {
         return err(
-            SqlError.with_detail(.invalid_argument, 0, "invalid SQL savepoint name")
+            SqlError::with_detail(.invalid_argument, 0, "invalid SQL savepoint name")
         );
     }
     try exec_savepoint_begin(self.conn, name);
     return ok(
-        Savepoint { conn: &mut *self.conn, name: String.from(name), active: true }
+        Savepoint { conn: &mut *self.conn, name: String::from(name), active: true }
     );
 }
 
 /// Commits/releases this savepoint into its parent transaction.
 /// When `RELEASE SAVEPOINT` fails the guard stays armed, so drop rolls back to the savepoint.
 /// @fails SqlError if already closed or if `RELEASE SAVEPOINT` fails.
-pub fn Savepoint.release(self: &mut Self) fails SqlError {
+pub mut fn Savepoint.release() fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     try exec_savepoint_release(self.conn, self.name.view());
     self.active = false;
@@ -2100,9 +2100,9 @@ pub fn Savepoint.release(self: &mut Self) fails SqlError {
 /// Explicitly rolls back changes made since this savepoint was created.
 /// When the rollback fails the guard stays armed, so drop retries it.
 /// @fails SqlError if already closed or if `ROLLBACK TO SAVEPOINT` fails.
-pub fn Savepoint.rollback(self: &mut Self) fails SqlError {
+pub mut fn Savepoint.rollback() fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     try exec_savepoint_rollback(self.conn, self.name.view());
     self.active = false;
@@ -2110,247 +2110,247 @@ pub fn Savepoint.rollback(self: &mut Self) fails SqlError {
 }
 
 /// Returns `true` until this savepoint has been released or rolled back successfully.
-pub fn Savepoint.is_active(self: &Self): bool {
+pub fn Savepoint.is_active(): bool {
     return self.active;
 }
 
 /// Returns the active SQL dialect.
-pub fn Savepoint.dialect(self: &Self): Dialect {
+pub fn Savepoint.dialect(): Dialect {
     return (*self.conn).dialect();
 }
 
 /// Executes a parameterized SQL statement inside this savepoint (`SqlExecutor` conformance).
 /// @fails SqlError if the savepoint is closed or execution fails.
-pub fn Savepoint.exec(
-    self: &mut Self,
+pub mut fn Savepoint.exec(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): u64 fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).exec(sql, params);
 }
 
 /// Queries raw rows inside this savepoint (`SqlExecutor` conformance).
 /// @fails SqlError if the savepoint is closed or query fails.
-pub fn Savepoint.query_rows(
-    self: &mut Self,
+pub mut fn Savepoint.query_rows(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<Row> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_rows(sql, params);
 }
 
 /// `Connection.query_rows_args` inside this savepoint.
 /// @fails SqlError if the savepoint is closed or query fails.
-pub fn Savepoint.query_rows_args(
-    self: &mut Self,
+pub mut fn Savepoint.query_rows_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<Row> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_rows_args(sql, args);
 }
 
 /// Compiles `sql` into a reusable `Statement` inside this active savepoint.
 /// @fails SqlError if closed or preparation fails.
-pub fn Savepoint.prepare(self: &mut Self, sql: StringView): Statement fails SqlError {
+pub mut fn Savepoint.prepare(sql: StringView): Statement fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).prepare(sql);
 }
 
 /// `Connection.exec_args` inside this savepoint.
 /// @fails SqlError if the savepoint is closed or execution fails.
-pub fn Savepoint.exec_args(
-    self: &mut Self,
+pub mut fn Savepoint.exec_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): u64 fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).exec_args(sql, args);
 }
 
 /// Executes an inspectable `SqlStatement` inside this savepoint.
 /// @fails SqlError if closed or execution fails.
-pub fn Savepoint.exec_stmt(self: &mut Self, stmt: &SqlStatement): u64 fails SqlError {
+pub mut fn Savepoint.exec_stmt(stmt: &SqlStatement): u64 fails SqlError {
     return self.exec(stmt.sql.view(), stmt.params.as_slice());
 }
 
 /// Executes a query inside this savepoint and maps all rows to struct `T`.
 /// @fails SqlError if closed, SQL fails, or row mapping fails.
-pub fn Savepoint.query<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Savepoint.query<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<T> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query<T>(sql, params);
 }
 
 /// `Connection.query_args` inside this savepoint.
 /// @fails SqlError if closed, SQL fails, or row mapping fails.
-pub fn Savepoint.query_args<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Savepoint.query_args<T: meta::Record>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<T> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_args<T>(sql, args);
 }
 
 /// Executes a query inside this savepoint expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1).
 /// @fails SqlError if closed, >1 rows returned, or decoding fails.
-pub fn Savepoint.query_opt<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Savepoint.query_opt<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): T? fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_opt<T>(sql, params);
 }
 
 /// Exactly one record. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
-pub fn Savepoint.query_one<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Savepoint.query_one<T: meta::Record>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): T fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_one<T>(sql, params);
 }
 
 /// `Connection.query_opt_args` inside this savepoint.
 /// @fails SqlError if closed, >1 rows returned, or decoding fails.
-pub fn Savepoint.query_opt_args<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Savepoint.query_opt_args<T: meta::Record>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): T? fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_opt_args<T>(sql, args);
 }
 
 /// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
-pub fn Savepoint.query_one_args<T: meta::Record>(
-    self: &mut Self,
+pub mut fn Savepoint.query_one_args<T: meta::Record>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): T fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_one_args<T>(sql, args);
 }
 
 /// Executes a single-column scalar query inside this savepoint.
 /// @fails SqlError if closed, wrong row/column count, or decoding fails.
-pub fn Savepoint.scalar<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Savepoint.scalar<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): T fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).scalar<T>(sql, params);
 }
 
 /// `Connection.scalar_args` inside this savepoint.
 /// @fails SqlError if closed, wrong row/column count, or decoding fails.
-pub fn Savepoint.scalar_args<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Savepoint.scalar_args<T: SqlDecode>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): T fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).scalar_args<T>(sql, args);
 }
 
 /// Executes an optional scalar query inside this savepoint.
 /// @fails SqlError if closed, >1 rows, or decoding fails.
-pub fn Savepoint.scalar_opt<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Savepoint.scalar_opt<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): T? fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).scalar_opt<T>(sql, params);
 }
 
 /// `Connection.scalar_opt_args` inside this savepoint.
 /// @fails SqlError if closed, >1 rows, or decoding fails.
-pub fn Savepoint.scalar_opt_args<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Savepoint.scalar_opt_args<T: SqlDecode>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): T? fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).scalar_opt_args<T>(sql, args);
 }
 
 /// `Connection.query_column` inside this savepoint.
 /// @fails SqlError if closed, SQL fails, or decoding fails.
-pub fn Savepoint.query_column<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Savepoint.query_column<T: SqlDecode>(
+    
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<T> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_column<T>(sql, params);
 }
 
 /// `Connection.query_column_args` inside this savepoint.
 /// @fails SqlError if closed, SQL fails, or decoding fails.
-pub fn Savepoint.query_column_args<T: SqlDecode>(
-    self: &mut Self,
+pub mut fn Savepoint.query_column_args<T: SqlDecode>(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<T> fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).query_column_args<T>(sql, args);
 }
 
 /// `Connection.insert_returning_id_args` inside this savepoint.
 /// @fails SqlError if closed, or as `Connection.insert_returning_id_args`.
-pub fn Savepoint.insert_returning_id_args(
-    self: &mut Self,
+pub mut fn Savepoint.insert_returning_id_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): i64 fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
     return (*self.conn).insert_returning_id_args(sql, args);
 }
@@ -2366,22 +2366,22 @@ pub struct BatchResults {
 }
 
 /// Total number of results in this batch response.
-pub fn BatchResults.len(self: &Self): usize {
+pub fn BatchResults.len(): usize {
     return self.items.len();
 }
 
 /// Number of unconsumed results remaining.
-pub fn BatchResults.remaining(self: &Self): usize {
+pub fn BatchResults.remaining(): usize {
     return self.items.len() - self.pos;
 }
 
-fn BatchResults.take_next(self: &mut Self): BatchResult fails SqlError {
+mut fn BatchResults.take_next(): BatchResult fails SqlError {
     if (self.pos >= self.items.len()) {
-        return err(SqlError.with_detail(.invalid_argument, 0, "no more batch results"));
+        return err(SqlError::with_detail(.invalid_argument, 0, "no more batch results"));
     }
     let item = memory::replace(
         &mut self.items[self.pos],
-        BatchResult.affected { n: 0 }
+        BatchResult::affected { n: 0 }
     );
     self.pos += 1;
     return ok(item);
@@ -2389,7 +2389,7 @@ fn BatchResults.take_next(self: &mut Self): BatchResult fails SqlError {
 
 /// Consumes the next result as an affected row count from a queued `exec` statement.
 /// @fails SqlError if exhausted, the item was a query, or that statement (or an earlier one) failed.
-pub fn BatchResults.next_exec(self: &mut Self): u64 fails SqlError {
+pub mut fn BatchResults.next_exec(): u64 fails SqlError {
     let item = try self.take_next();
     match move item {
         .affected { n } => {
@@ -2397,7 +2397,7 @@ pub fn BatchResults.next_exec(self: &mut Self): u64 fails SqlError {
         },
         .rows { r: _ } => {
             return err(
-                SqlError.with_detail(.type_mismatch, 0, "batch item was a query, not an exec")
+                SqlError::with_detail(.type_mismatch, 0, "batch item was a query, not an exec")
             );
         },
         .failed { err: e } => {
@@ -2408,7 +2408,7 @@ pub fn BatchResults.next_exec(self: &mut Self): u64 fails SqlError {
 
 /// Consumes the next result as raw `Row`s from a queued `query` statement.
 /// @fails SqlError if exhausted, the item was an exec, or that statement (or an earlier one) failed.
-pub fn BatchResults.next_rows(self: &mut Self): ArrayList<Row> fails SqlError {
+pub mut fn BatchResults.next_rows(): ArrayList<Row> fails SqlError {
     let item = try self.take_next();
     match move item {
         .rows { r } => {
@@ -2416,7 +2416,7 @@ pub fn BatchResults.next_rows(self: &mut Self): ArrayList<Row> fails SqlError {
         },
         .affected { n: _ } => {
             return err(
-                SqlError.with_detail(.type_mismatch, 0, "batch item was an exec, not a query")
+                SqlError::with_detail(.type_mismatch, 0, "batch item was an exec, not a query")
             );
         },
         .failed { err: e } => {
@@ -2427,9 +2427,9 @@ pub fn BatchResults.next_rows(self: &mut Self): ArrayList<Row> fails SqlError {
 
 /// Consumes the next query result and maps every row into `T`.
 /// @fails SqlError if exhausted, not a query, SQL failed, or row mapping fails.
-pub fn BatchResults.next_as<T: meta::Record>(self: &mut Self): ArrayList<T> fails SqlError {
+pub mut fn BatchResults.next_as<T: meta::Record>(): ArrayList<T> fails SqlError {
     var rows = try self.next_rows();
-    var out = ArrayList<T>.with_capacity(rows.len());
+    var out = ArrayList<T>::with_capacity(rows.len());
     var i: usize = 0;
     while (i < rows.len()) {
         out.push(try decode_row_take<T>(&mut rows[i]));
@@ -2440,21 +2440,21 @@ pub fn BatchResults.next_as<T: meta::Record>(self: &mut Self): ArrayList<T> fail
 
 /// Consumes the next query result expecting 0 or 1 row (`null` if empty, `multiple_rows` if >1).
 /// @fails SqlError if exhausted, not a query, SQL failed, >1 row, or row mapping fails.
-pub fn BatchResults.next_one<T: meta::Record>(self: &mut Self): T? fails SqlError {
+pub mut fn BatchResults.next_one<T: meta::Record>(): T? fails SqlError {
     var rows = try self.next_rows();
     return one_from_rows<T>(&mut rows);
 }
 
 /// Consumes the next query result as a single scalar value.
 /// @fails SqlError if exhausted, not a query, SQL failed, row/column count != 1, or decode fails.
-pub fn BatchResults.next_scalar<T: SqlDecode>(self: &mut Self): T fails SqlError {
+pub mut fn BatchResults.next_scalar<T: SqlDecode>(): T fails SqlError {
     let rows = try self.next_rows();
     return scalar_from_rows<T>(&rows);
 }
 
 /// Consumes the next query result as an optional scalar value (`null` on 0 rows or SQL `NULL`).
 /// @fails SqlError if exhausted, not a query, SQL failed, >1 row/column, or decode fails.
-pub fn BatchResults.next_scalar_opt<T: SqlDecode>(self: &mut Self): T? fails SqlError {
+pub mut fn BatchResults.next_scalar_opt<T: SqlDecode>(): T? fails SqlError {
     let rows = try self.next_rows();
     return scalar_opt_from_rows<T>(&rows);
 }
@@ -2469,43 +2469,43 @@ pub ref struct SqlBatch {
 }
 
 /// Opens a new empty batch borrowing `self`.
-pub fn Connection.batch(self: &mut Self): SqlBatch {
-    return SqlBatch { conn: &mut *self, items: ArrayList<BatchOp>.new(), };
+pub mut fn Connection.batch(): SqlBatch {
+    return SqlBatch { conn: &mut *self, items: ArrayList<BatchOp>::new(), };
 }
 
 /// Opens a new empty batch inside this transaction.
 /// @fails SqlError if the transaction is already closed.
-pub fn Tx.batch(self: &mut Self): SqlBatch fails SqlError {
+pub mut fn Tx.batch(): SqlBatch fails SqlError {
     let c = try self.live_conn();
-    return ok(SqlBatch { conn: &mut *c, items: ArrayList<BatchOp>.new(), });
+    return ok(SqlBatch { conn: &mut *c, items: ArrayList<BatchOp>::new(), });
 }
 
 /// Opens a new empty batch inside this savepoint.
 /// @fails SqlError if the savepoint is already closed.
-pub fn Savepoint.batch(self: &mut Self): SqlBatch fails SqlError {
+pub mut fn Savepoint.batch(): SqlBatch fails SqlError {
     if (!self.active) {
-        return err(SqlError.of(.transaction_closed));
+        return err(SqlError::of(.transaction_closed));
     }
-    return ok(SqlBatch { conn: &mut *self.conn, items: ArrayList<BatchOp>.new(), });
+    return ok(SqlBatch { conn: &mut *self.conn, items: ArrayList<BatchOp>::new(), });
 }
 
 /// Number of queued statements in this batch.
-pub fn SqlBatch.len(self: &Self): usize {
+pub fn SqlBatch.len(): usize {
     return self.items.len();
 }
 
 /// True when no statements are queued.
-pub fn SqlBatch.is_empty(self: &Self): bool {
+pub fn SqlBatch.is_empty(): bool {
     return self.items.is_empty();
 }
 
 /// Discards all queued statements without executing them.
-pub fn SqlBatch.clear(self: &mut Self) {
+pub mut fn SqlBatch.clear() {
     self.items.clear();
 }
 
 fn clone_param_slice(params: Slice<SqlParam>): ArrayList<SqlParam> {
-    var out = ArrayList<SqlParam>.with_capacity(params.len());
+    var out = ArrayList<SqlParam>::with_capacity(params.len());
     var i: usize = 0;
     while (i < params.len()) {
         out.push(params[i].clone_param());
@@ -2515,10 +2515,10 @@ fn clone_param_slice(params: Slice<SqlParam>): ArrayList<SqlParam> {
 }
 
 /// Queues a non-query statement (`INSERT`, `UPDATE`, `DELETE`, DDL) with owned `SqlParam`s.
-pub fn SqlBatch.push_exec(self: &mut Self, sql: StringView, params: Slice<SqlParam>) {
+pub mut fn SqlBatch.push_exec(sql: StringView, params: Slice<SqlParam>) {
     self.items.push(
         BatchOp {
-            sql: String.from(sql),
+            sql: String::from(sql),
             params: clone_param_slice(params),
             is_query: false,
         }
@@ -2527,23 +2527,23 @@ pub fn SqlBatch.push_exec(self: &mut Self, sql: StringView, params: Slice<SqlPar
 
 /// Queues a non-query statement with borrowed typed arguments.
 /// @fails SqlError when an argument has no SQL representation.
-pub fn SqlBatch.push_exec_args(
-    self: &mut Self,
+pub mut fn SqlBatch.push_exec_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ) fails SqlError {
     let params = try args_to_params(args);
     self.items.push(
-        BatchOp { sql: String.from(sql), params: move params, is_query: false, }
+        BatchOp { sql: String::from(sql), params: move params, is_query: false, }
     );
     return ok();
 }
 
 /// Queues a row-returning query (`SELECT`, `... RETURNING`) with owned `SqlParam`s.
-pub fn SqlBatch.push_query(self: &mut Self, sql: StringView, params: Slice<SqlParam>) {
+pub mut fn SqlBatch.push_query(sql: StringView, params: Slice<SqlParam>) {
     self.items.push(
         BatchOp {
-            sql: String.from(sql),
+            sql: String::from(sql),
             params: clone_param_slice(params),
             is_query: true,
         }
@@ -2552,14 +2552,14 @@ pub fn SqlBatch.push_query(self: &mut Self, sql: StringView, params: Slice<SqlPa
 
 /// Queues a row-returning query with borrowed typed arguments.
 /// @fails SqlError when an argument has no SQL representation.
-pub fn SqlBatch.push_query_args(
-    self: &mut Self,
+pub mut fn SqlBatch.push_query_args(
+    
     sql: StringView,
     params args: Slice<&SqlEncode>
 ) fails SqlError {
     let params = try args_to_params(args);
     self.items.push(
-        BatchOp { sql: String.from(sql), params: move params, is_query: true, }
+        BatchOp { sql: String::from(sql), params: move params, is_query: true, }
     );
     return ok();
 }
@@ -2573,17 +2573,17 @@ pub fn SqlBatch.push_query_args(
 /// (`"batch command aborted by earlier error"`), and the failing statement retains its engine
 /// `SqlError`.
 /// @fails SqlError on connection failure, timeout, cancellation, or wire protocol error.
-pub fn SqlBatch.execute(self: &mut Self): BatchResults fails SqlError {
+pub mut fn SqlBatch.execute(): BatchResults fails SqlError {
     if (self.items.is_empty()) {
-        return ok(BatchResults { items: ArrayList<BatchResult>.new(), pos: 0 });
+        return ok(BatchResults { items: ArrayList<BatchResult>::new(), pos: 0 });
     }
-    let ops = memory::replace(&mut self.items, ArrayList<BatchOp>.new());
+    let ops = memory::replace(&mut self.items, ArrayList<BatchOp>::new());
     let results = try (*self.conn).conn.driver().execute_batch(ops.as_slice());
     return ok(BatchResults { items: move results, pos: 0 });
 }
 
 /// Alias for `SqlBatch.execute()`.
 /// @fails SqlError as `execute()`.
-pub fn SqlBatch.send(self: &mut Self): BatchResults fails SqlError {
+pub mut fn SqlBatch.send(): BatchResults fails SqlError {
     return self.execute();
 }

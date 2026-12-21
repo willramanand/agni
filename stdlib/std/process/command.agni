@@ -25,10 +25,10 @@ import std::sys::posix as sys;
 @target::os("windows")
 import std::sys::windows as sys;
 
-static PIPE_SEQ: Atomic<u64> = Atomic.new(0);
+static PIPE_SEQ: Atomic<u64> = Atomic::new(0);
 
 /// Configuration for one standard stream (`stdin`, `stdout`, `stderr`) of a spawned child.
-pub enum Stdio impl Copy {
+pub enum Stdio: Copy {
     inherit,
     null_io,
     piped,
@@ -56,7 +56,7 @@ fn io_err(code: i32): io_error::IoError {
     if (code == sys::NO_MEMORY) {
         return io_error::IoError { kind: .out_of_memory, code: 0 };
     }
-    return io_error::IoError.from_os(code);
+    return io_error::IoError::from_os(code);
 }
 
 fn has_nul(bytes: Slice<u8>): bool {
@@ -69,9 +69,9 @@ fn has_nul(bytes: Slice<u8>): bool {
 }
 
 fn bytes_to_os_string(bytes: Slice<u8>): OsString {
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     out.extend_from_slice(bytes);
-    return OsString.from_bytes(move out);
+    return OsString::from_bytes(move out);
 }
 
 fn ends_with_ci4(slice: Slice<u8>, a: u8, b: u8, c: u8, d: u8): bool {
@@ -127,18 +127,18 @@ fn validate_windows_program(bytes: Slice<u8>): bool {
 }
 
 /// Starts a `Command` targeting `program` literally (no shell, no implicit PATH search).
-pub fn Command.new<ref P: PathLike>(program: P): Self {
-    return Command.new_view(program.as_path_view());
+pub fn Command::new<ref P: PathLike>(program: P): Self {
+    return Command::new_view(program.as_path_view());
 }
 
-fn Command.new_view(program: PathView): Command {
+fn Command::new_view(program: PathView): Command {
     return Command {
         program: bytes_to_os_string(program.as_bytes()),
-        args: ArrayList<OsString>.new(),
+        args: ArrayList<OsString>::new(),
         cwd_path: null,
-        env_keys: ArrayList<OsString>.new(),
-        env_vals: ArrayList<OsString>.new(),
-        env_set: ArrayList<u8>.new(),
+        env_keys: ArrayList<OsString>::new(),
+        env_vals: ArrayList<OsString>::new(),
+        env_set: ArrayList<u8>::new(),
         env_cleared: false,
         in_mode: .inherit,
         out_mode: .inherit,
@@ -147,7 +147,7 @@ fn Command.new_view(program: PathView): Command {
 }
 
 /// Appends one argument `arg` (`Text`) verbatim.
-pub fn Command.arg<ref T: Text>(self: Self, arg: T): Self {
+pub move fn Command.arg<ref T: Text>(arg: T): Self {
     var item = bytes_to_os_string(arg.view().bytes());
     var next = move self;
     next.args.push(move item);
@@ -155,7 +155,7 @@ pub fn Command.arg<ref T: Text>(self: Self, arg: T): Self {
 }
 
 /// Appends one OS-native argument `arg` (`OsStr`) verbatim.
-pub fn Command.arg_os(self: Self, arg: OsStr): Self {
+pub move fn Command.arg_os(arg: OsStr): Self {
     var item = bytes_to_os_string(arg.as_bytes());
     var next = move self;
     next.args.push(move item);
@@ -163,7 +163,7 @@ pub fn Command.arg_os(self: Self, arg: OsStr): Self {
 }
 
 /// Sets environment variable `key = value` in the child process.
-pub fn Command.env<ref K: Text, ref V: Text>(self: Self, key: K, value: V): Self {
+pub move fn Command.env<ref K: Text, ref V: Text>(key: K, value: V): Self {
     var ko = bytes_to_os_string(key.view().bytes());
     var vo = bytes_to_os_string(value.view().bytes());
     var next = move self;
@@ -174,17 +174,17 @@ pub fn Command.env<ref K: Text, ref V: Text>(self: Self, key: K, value: V): Self
 }
 
 /// Removes environment variable `key` from the child process environment.
-pub fn Command.env_remove<ref K: Text>(self: Self, key: K): Self {
+pub move fn Command.env_remove<ref K: Text>(key: K): Self {
     var ko = bytes_to_os_string(key.view().bytes());
     var next = move self;
     next.env_keys.push(move ko);
-    next.env_vals.push(OsString.new());
+    next.env_vals.push(OsString::new());
     next.env_set.push(0);
     return next;
 }
 
 /// Clears inherited environment variables (only explicit `.env(...)` remain).
-pub fn Command.env_clear(self: Self): Self {
+pub move fn Command.env_clear(): Self {
     var next = move self;
     next.env_cleared = true;
     next.env_keys.clear();
@@ -194,7 +194,7 @@ pub fn Command.env_clear(self: Self): Self {
 }
 
 /// Sets the child process working directory to `dir`.
-pub fn Command.cwd<ref P: PathLike>(self: Self, dir: P): Self {
+pub move fn Command.cwd<ref P: PathLike>(dir: P): Self {
     var co = bytes_to_os_string(dir.as_path_view().as_bytes());
     var next = move self;
     next.cwd_path = move co;
@@ -202,21 +202,21 @@ pub fn Command.cwd<ref P: PathLike>(self: Self, dir: P): Self {
 }
 
 /// Configures child standard input.
-pub fn Command.stdin(self: Self, s: Stdio): Self {
+pub move fn Command.stdin(s: Stdio): Self {
     var next = move self;
     next.in_mode = s;
     return next;
 }
 
 /// Configures child standard output.
-pub fn Command.stdout(self: Self, s: Stdio): Self {
+pub move fn Command.stdout(s: Stdio): Self {
     var next = move self;
     next.out_mode = s;
     return next;
 }
 
 /// Configures child standard error.
-pub fn Command.stderr(self: Self, s: Stdio): Self {
+pub move fn Command.stderr(s: Stdio): Self {
     var next = move self;
     next.err_mode = s;
     return next;
@@ -252,12 +252,12 @@ fn make_pipe(child_writes: bool): sys::PipePair fails io_error::IoError {
 
 /// Validates inputs and starts the child process (`start` matches `thread::Builder.start`; `spawn` is a keyword).
 /// @fails Reports an OS failure managing the child process or its handles.
-pub fn Command.start(self: &Self): Child fails io_error::IoError {
+pub fn Command.start(): Child fails io_error::IoError {
     return self.start_with_modes(self.in_mode, self.out_mode, self.err_mode);
 }
 
 fn Command.start_with_modes(
-    self: &Self,
+    
     in_m: Stdio,
     out_m: Stdio,
     err_m: Stdio
@@ -368,7 +368,7 @@ fn Command.start_with_modes(
             }
             return err(invalid_input());
         }
-        var abs_prog = ArrayList<u8>.new();
+        var abs_prog = ArrayList<u8>::new();
         match sys::full_path(prog_bytes, &mut abs_prog) {
             ok() => {},
             err(ec) => {
@@ -506,14 +506,14 @@ fn Command.start_with_modes(
 /// Runs the command with null stdin and piped stdout/stderr using the global heap allocator,
 /// drains both without deadlock, and waits.
 /// @fails Reports process or pipe failures while collecting the child output.
-pub fn Command.output(self: &Self): Output fails io_error::IoError {
-    return self.output_in(AllocRef.heap());
+pub fn Command.output(): Output fails io_error::IoError {
+    return self.output_in(AllocRef::heap());
 }
 
 /// Runs the command with null stdin and piped stdout/stderr using `allocator`, drains both
 /// without deadlock, and waits.
 /// @fails Reports process or pipe failures while collecting the child output.
-pub fn Command.output_in(self: &Self, allocator: AllocRef): Output fails io_error::IoError {
+pub fn Command.output_in(allocator: AllocRef): Output fails io_error::IoError {
     var child = try self.start_with_modes(.null_io, .piped, .piped);
     return child.wait_with_output_in(move allocator);
 }
@@ -568,7 +568,7 @@ fn find_program_view(name_bytes: Slice<u8>): Path? fails io_error::IoError {
             return err(e);
         },
     };
-    var path_os = OsString.new();
+    var path_os = OsString::new();
     if let v = move path_env {
         path_os = move v;
     } else {
@@ -591,7 +591,7 @@ fn find_program_view(name_bytes: Slice<u8>): Path? fails io_error::IoError {
         // Skip empty entries and bare `.` so cwd is never implicitly searched.
         let is_dot = dir.len() == 1 && dir[0] == b'.';
         if (dir.len() > 0 && !is_dot) {
-            var joined = ArrayList<u8>.new();
+            var joined = ArrayList<u8>::new();
             joined.extend_from_slice(dir);
             let last = dir[dir.len() - 1];
             if (last != b'/' && last != b'\\') {
@@ -603,7 +603,7 @@ fn find_program_view(name_bytes: Slice<u8>): Path? fails io_error::IoError {
                 }
             }
             joined.extend_from_slice(name_bytes);
-            let cand1 = Path.from_os(OsString.from_bytes(move joined));
+            let cand1 = Path::from_os(OsString::from_bytes(move joined));
             if (check_candidate_file(&cand1)) {
                 return ok(cand1);
             }
@@ -617,14 +617,14 @@ fn find_program_view(name_bytes: Slice<u8>): Path? fails io_error::IoError {
                 if (!has_ext) {
                     let exts: Slice<u8>[2] = [".exe".bytes(), ".com".bytes()];
                     for (var ei: usize = 0; ei < 2; ei += 1) {
-                        var j2 = ArrayList<u8>.new();
+                        var j2 = ArrayList<u8>::new();
                         j2.extend_from_slice(dir);
                         if (last != b'/' && last != b'\\') {
                             j2.push(b'\\');
                         }
                         j2.extend_from_slice(name_bytes);
                         j2.extend_from_slice(exts[ei]);
-                        let cand2 = Path.from_os(OsString.from_bytes(move j2));
+                        let cand2 = Path::from_os(OsString::from_bytes(move j2));
                         if (check_candidate_file(&cand2)) {
                             return ok(cand2);
                         }

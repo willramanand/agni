@@ -31,7 +31,7 @@ const ENT_HTML_APOS: StringView = "&#39;";
 const ENT_XML_APOS: StringView = "&apos;";
 
 /// Error returned by buffer-based escaping or strict entity unescaping.
-pub enum EscapeError impl Eq, fmt::Describe, Copy {
+pub enum EscapeError: Eq, fmt::Describe, Copy {
     /// Destination `SliceMut<u8>` is too small for the escaped output.
     buffer_too_small,
     /// Unterminated, empty, or unsupported entity reference (only XML 1.0 predefined and numeric entities are supported).
@@ -52,7 +52,7 @@ fn esc_err_id(e: &EscapeError): u32 {
 }
 
 /// Equality check for `EscapeError` (compares `io` errors by `kind` and `code`).
-pub fn EscapeError.Eq.eq(self: &Self, other: &Self): bool {
+pub fn EscapeError::Eq.eq(other: &Self): bool {
     let a = esc_err_id(self);
     let b = esc_err_id(other);
     if (a != b) {
@@ -75,7 +75,7 @@ pub fn EscapeError.Eq.eq(self: &Self, other: &Self): bool {
 }
 
 /// Human-readable description of an `EscapeError`.
-pub fn EscapeError.description(self: &Self): StringView {
+pub fn EscapeError.description(): StringView {
     return match self {
         .buffer_too_small => "destination buffer too small for escaped output",
         .invalid_entity => "invalid or unsupported HTML/XML entity reference",
@@ -117,7 +117,7 @@ fn needs_escape(b: u8, mode: u8): bool {
 }
 
 fn write_escaped_mode(w: &mut Write, src: StringView, mode: u8) fails IoError {
-    var wr = WriteRef.new(move w);
+    var wr = WriteRef::new(move w);
     let bytes = src.bytes();
     let len = bytes.len();
     var run_start: usize = 0;
@@ -151,14 +151,14 @@ fn escape_to_mode(src: StringView, dst: SliceMut<u8>, mode: u8): usize fails Esc
             let run_len = i - run_start;
             let rep = entity_for(b, mode);
             if (run_len > dst.len() - out_pos) {
-                return err(EscapeError.buffer_too_small);
+                return err(EscapeError::buffer_too_small);
             }
             if (run_len > 0) {
                 dst[out_pos..out_pos + run_len].copy_from(bytes[run_start..i]);
                 out_pos += run_len;
             }
             if (rep.len() > dst.len() - out_pos) {
-                return err(EscapeError.buffer_too_small);
+                return err(EscapeError::buffer_too_small);
             }
             dst[out_pos..out_pos + rep.len()].copy_from(rep);
             out_pos += rep.len();
@@ -168,7 +168,7 @@ fn escape_to_mode(src: StringView, dst: SliceMut<u8>, mode: u8): usize fails Esc
     }
     let tail_len = len - run_start;
     if (tail_len > dst.len() - out_pos) {
-        return err(EscapeError.buffer_too_small);
+        return err(EscapeError::buffer_too_small);
     }
     if (tail_len > 0) {
         dst[out_pos..out_pos + tail_len].copy_from(bytes[run_start..len]);
@@ -180,9 +180,9 @@ fn escape_string_mode(src: StringView, mode: u8): String {
     let bytes = src.bytes();
     let len = bytes.len();
     if (len == 0) {
-        return String.new();
+        return String::new();
     }
-    var out = ArrayList<u8>.with_capacity(len);
+    var out = ArrayList<u8>::with_capacity(len);
     var run_start: usize = 0;
     var i: usize = 0;
     while (i < len) {
@@ -199,13 +199,13 @@ fn escape_string_mode(src: StringView, mode: u8): String {
     if (run_start < len) {
         out.extend_from_slice(bytes[run_start..len]);
     }
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return s;
         },
         err(_) => {
             assert(false, "unreachable: escaping well-formed UTF-8 preserves UTF-8");
-            return String.new();
+            return String::new();
         },
     }
 }
@@ -272,7 +272,7 @@ fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
     if (body.len() >= 2 && (body[1] == b'x' || body[1] == b'X')) {
         let digits = body[2..body.len()];
         if (digits.is_empty()) {
-            return err(EscapeError.invalid_codepoint);
+            return err(EscapeError::invalid_codepoint);
         }
         var i: usize = 0;
         while (i < digits.len()) {
@@ -280,10 +280,10 @@ fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
             if let hv = digits[i].hex_value() {
                 d = hv as u32;
             } else {
-                return err(EscapeError.invalid_codepoint);
+                return err(EscapeError::invalid_codepoint);
             }
             if (cp > (0x10FFFF - d) / 16) {
-                return err(EscapeError.invalid_codepoint);
+                return err(EscapeError::invalid_codepoint);
             }
             cp = cp * 16 + d;
             i += 1;
@@ -291,42 +291,42 @@ fn parse_numeric_entity(body: Slice<u8>): u32 fails EscapeError {
     } else {
         let digits = body[1..body.len()];
         if (digits.is_empty()) {
-            return err(EscapeError.invalid_codepoint);
+            return err(EscapeError::invalid_codepoint);
         }
         var i: usize = 0;
         while (i < digits.len()) {
             let b = digits[i];
             if (b < b'0' || b > b'9') {
-                return err(EscapeError.invalid_codepoint);
+                return err(EscapeError::invalid_codepoint);
             }
             let d = (b - b'0') as u32;
             if (cp > (0x10FFFF - d) / 10) {
-                return err(EscapeError.invalid_codepoint);
+                return err(EscapeError::invalid_codepoint);
             }
             cp = cp * 10 + d;
             i += 1;
         }
     }
     if (cp == 0) {
-        return err(EscapeError.invalid_codepoint);
+        return err(EscapeError::invalid_codepoint);
     }
     return ok(cp);
 }
 
 fn decode_entity_bytes(body: Slice<u8>, out: SliceMut<u8>): usize fails EscapeError {
     if (body.is_empty()) {
-        return err(EscapeError.invalid_entity);
+        return err(EscapeError::invalid_entity);
     }
     if (body[0] == b'#') {
         let cp = try parse_numeric_entity(body);
-        if let ch = char.from_u32(cp) {
+        if let ch = char::from_u32(cp) {
             let n = utf8::encode(ch, move out);
             if (n == 0) {
-                return err(EscapeError.invalid_codepoint);
+                return err(EscapeError::invalid_codepoint);
             }
             return ok(n);
         }
-        return err(EscapeError.invalid_codepoint);
+        return err(EscapeError::invalid_codepoint);
     }
     if (body.eq("amp".bytes())) {
         out[0] = b'&';
@@ -348,7 +348,7 @@ fn decode_entity_bytes(body: Slice<u8>, out: SliceMut<u8>): usize fails EscapeEr
         out[0] = b'\'';
         return ok(1);
     }
-    return err(EscapeError.invalid_entity);
+    return err(EscapeError::invalid_entity);
 }
 
 fn find_entity_end(bytes: Slice<u8>, start: usize): usize? {
@@ -367,7 +367,7 @@ fn find_entity_end(bytes: Slice<u8>, start: usize): usize? {
 }
 
 fn write_unescaped_view(w: &mut Write, src: StringView) fails EscapeError {
-    var wr = WriteRef.new(move w);
+    var wr = WriteRef::new(move w);
     let bytes = src.bytes();
     let len = bytes.len();
     var run_start: usize = 0;
@@ -385,7 +385,7 @@ fn write_unescaped_view(w: &mut Write, src: StringView) fails EscapeError {
                 run_start = i;
                 continue;
             }
-            return err(EscapeError.invalid_entity);
+            return err(EscapeError::invalid_entity);
         }
         i += 1;
     }
@@ -407,9 +407,9 @@ fn unescape_view(src: StringView): String fails EscapeError {
     let bytes = src.bytes();
     let len = bytes.len();
     if (len == 0) {
-        return ok(String.new());
+        return ok(String::new());
     }
-    var out = ArrayList<u8>.with_capacity(len);
+    var out = ArrayList<u8>::with_capacity(len);
     var run_start: usize = 0;
     var i: usize = 0;
     var ch_buf: u8[4] = [0; 4];
@@ -425,19 +425,19 @@ fn unescape_view(src: StringView): String fails EscapeError {
                 run_start = i;
                 continue;
             }
-            return err(EscapeError.invalid_entity);
+            return err(EscapeError::invalid_entity);
         }
         i += 1;
     }
     if (run_start < len) {
         out.extend_from_slice(bytes[run_start..len]);
     }
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return ok(s);
         },
         err(_) => {
-            return err(EscapeError.invalid_codepoint);
+            return err(EscapeError::invalid_codepoint);
         },
     }
 }
@@ -505,9 +505,9 @@ pub fn escape_js_string(src: StringView): String {
     let bytes = src.bytes();
     let len = bytes.len();
     if (len == 0) {
-        return String.new();
+        return String::new();
     }
-    var out = ArrayList<u8>.with_capacity(len + 8);
+    var out = ArrayList<u8>::with_capacity(len + 8);
     var run_start: usize = 0;
     var i: usize = 0;
     var rep_buf: u8[6] = [0; 6];
@@ -526,14 +526,14 @@ pub fn escape_js_string(src: StringView): String {
     if (run_start < len) {
         out.extend_from_slice(bytes[run_start..len]);
     }
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return s;
         },
         // ignore: escaping well-formed UTF-8 produces valid UTF-8
         err(_) => {
             assert(false, "unreachable: escape_js_string preserves valid UTF-8");
-            return String.new();
+            return String::new();
         },
     }
 }
@@ -543,7 +543,7 @@ pub fn escape_js_string(src: StringView): String {
 pub fn write_escaped_js_string(w: &mut Write, src: StringView) fails IoError {
     let bytes = src.bytes();
     let len = bytes.len();
-    var wr = WriteRef.new(move w);
+    var wr = WriteRef::new(move w);
     var run_start: usize = 0;
     var i: usize = 0;
     var rep_buf: u8[6] = [0; 6];

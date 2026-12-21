@@ -31,7 +31,7 @@ fn tls_err_from_io(e: io_error::IoError): tls::TlsError {
     return tls::TlsError {
         kind: .io,
         io_kind: e.kind,
-        detail: String.from(e.description()),
+        detail: String::from(e.description()),
     };
 }
 
@@ -50,7 +50,7 @@ fn io_err_from_tls(e: tls::TlsError): io_error::IoError {
 /// and a sans-IO `tls::TlsSession`.
 /// Invariant: `sess` (`TlsSession`), output buffers, and shutdown error state are `Transfer`;
 /// transferring `AsyncTlsStream<S>` across threads is sound whenever `S` itself is `Transfer`.
-pub struct AsyncTlsStream<S: AsyncRead + AsyncWrite> impl AsyncRead, AsyncWrite {
+pub struct AsyncTlsStream<S: AsyncRead + AsyncWrite>: AsyncRead, AsyncWrite {
     inner: S;
     sess: tls::TlsSession;
     out_buf: ArrayList<u8>;
@@ -62,11 +62,11 @@ pub struct AsyncTlsStream<S: AsyncRead + AsyncWrite> impl AsyncRead, AsyncWrite 
 }
 
 /// Wraps `stream` and `session` without running the handshake yet (call `handshake()` to drive it).
-pub fn AsyncTlsStream.unstarted(stream: S, session: tls::TlsSession): Self {
+pub fn AsyncTlsStream::unstarted(stream: S, session: tls::TlsSession): Self {
     return AsyncTlsStream<S> {
         inner: move stream,
         sess: move session,
-        out_buf: ArrayList<u8>.new(),
+        out_buf: ArrayList<u8>::new(),
         out_pos: 0,
         shutdown_err: null,
         flushing_shutdown_err: false,
@@ -78,61 +78,61 @@ pub fn AsyncTlsStream.unstarted(stream: S, session: tls::TlsSession): Self {
 /// Wraps `stream` around `session` and completes the session's TLS handshake asynchronously.
 ///
 /// @fails Returns `tls::TlsError` if handshake or verification fails.
-pub async fn AsyncTlsStream.from_session(
+pub async fn AsyncTlsStream::from_session(
     stream: S,
     session: tls::TlsSession
 ): AsyncTlsStream<S> fails tls::TlsError {
-    let op = TlsConnectOp<S>.new(AsyncTlsStream<S>.unstarted(move stream, move session));
+    let op = TlsConnectOp<S>::new(AsyncTlsStream<S>::unstarted(move stream, move session));
     return await move op;
 }
 
 /// Wraps `stream` in client TLS and completes a handshake verifying `server_name`.
 ///
 /// @fails Returns `tls::TlsError` if `server_name` is invalid, verification fails, or handshake fails.
-pub async fn AsyncTlsStream.connect(
+pub async fn AsyncTlsStream::connect(
     ctx: &tls::ClientContext,
     server_name: StringView,
     stream: S
 ): AsyncTlsStream<S> fails tls::TlsError {
     let session = try ctx.new_session(server_name);
-    let out = try await AsyncTlsStream<S>.from_session(move stream, move session);
+    let out = try await AsyncTlsStream<S>::from_session(move stream, move session);
     return ok(out);
 }
 
 /// Wraps `stream` in client TLS for `std::sql` async drivers, optionally verifying `server_name`.
 ///
 /// @fails Returns `tls::TlsError` if `server_name` is invalid, verification fails, or handshake fails.
-pub(pkg) async fn AsyncTlsStream.connect_sql(
+pub(pkg) async fn AsyncTlsStream::connect_sql(
     ctx: &tls::ClientContext,
     server_name: StringView,
     verify_hostname: bool,
     stream: S
 ): AsyncTlsStream<S> fails tls::TlsError {
     let session = try ctx.new_session_sql(server_name, verify_hostname);
-    let out = try await AsyncTlsStream<S>.from_session(move stream, move session);
+    let out = try await AsyncTlsStream<S>::from_session(move stream, move session);
     return ok(out);
 }
 
 /// Accepts an inbound TLS handshake asynchronously over `stream`.
 ///
 /// @fails Returns `tls::TlsError` if the TLS handshake or ALPN negotiation fails.
-pub async fn AsyncTlsStream.accept(
+pub async fn AsyncTlsStream::accept(
     ctx: &tls::ServerContext,
     stream: S
 ): AsyncTlsStream<S> fails tls::TlsError {
     let session = try ctx.new_session();
-    let out = try await AsyncTlsStream<S>.from_session(move stream, move session);
+    let out = try await AsyncTlsStream<S>::from_session(move stream, move session);
     return ok(out);
 }
 
-fn AsyncTlsStream.has_pending_output(self: &Self): bool {
+fn AsyncTlsStream.has_pending_output(): bool {
     return self.out_pos < self.out_buf.len() || self.sess.pending_output() > 0;
 }
 
 // Flushes staged `out_buf` bytes and queued `sess` ciphertext to `self.inner` without losing
 // unwritten bytes across `Poll.pending` or short writes.
-fn AsyncTlsStream.poll_flush_output(
-    self: &mut Self,
+mut fn AsyncTlsStream.poll_flush_output(
+    
     cx: &mut task::Cx
 ): task::Poll<io_error::IoError?> {
     while (true) {
@@ -143,25 +143,25 @@ fn AsyncTlsStream.poll_flush_output(
                 self.out_buf.as_slice()[self.out_pos..self.out_buf.len()]
             ) {
                 .pending => {
-                    return task::Poll<io_error::IoError?>.pending;
+                    return task::Poll<io_error::IoError?>::pending;
                 },
                 .ready { value } => {
                     match value {
                         ok(n) => {
                             if (n == 0) {
-                                return task::Poll<io_error::IoError?>.ready {
+                                return task::Poll<io_error::IoError?>::ready {
                                     value: io_error::IoError { kind: .write_zero, code: 0 },
                                 };
                             }
                             if (n > rem) {
-                                return task::Poll<io_error::IoError?>.ready {
+                                return task::Poll<io_error::IoError?>::ready {
                                     value: io_error::IoError { kind: .other, code: 0 },
                                 };
                             }
                             self.out_pos += n;
                         },
                         err(error) => {
-                            return task::Poll<io_error::IoError?>.ready { value: error };
+                            return task::Poll<io_error::IoError?>::ready { value: error };
                         },
                     }
                 },
@@ -173,7 +173,7 @@ fn AsyncTlsStream.poll_flush_output(
         }
         let pending = self.sess.pending_output();
         if (pending == 0) {
-            return task::Poll<io_error::IoError?>.ready { value: null };
+            return task::Poll<io_error::IoError?>::ready { value: null };
         }
         var want = pending;
         if (want > IO_CHUNK_BYTES) {
@@ -184,7 +184,7 @@ fn AsyncTlsStream.poll_flush_output(
         if (got == 0) {
             self.out_buf.clear();
             self.out_pos = 0;
-            return task::Poll<io_error::IoError?>.ready { value: null };
+            return task::Poll<io_error::IoError?>::ready { value: null };
         }
         if (got < want) {
             self.out_buf.resize(got, 0);
@@ -193,18 +193,18 @@ fn AsyncTlsStream.poll_flush_output(
     }
 }
 
-fn AsyncTlsStream.clear_watches(self: &mut Self) {
+mut fn AsyncTlsStream.clear_watches() {
     self.inner.clear_read_watch();
     self.inner.clear_write_watch();
 }
 
 // Attempts to flush pending TLS output without arming any reactor write watch.
-fn AsyncTlsStream.try_flush_output_nowait(self: &mut Self) {
+mut fn AsyncTlsStream.try_flush_output_nowait() {
     if (!self.has_pending_output()) {
         return;
     }
-    let nw = task::Waker.noop();
-    var ncx = task::Cx.from_waker(&nw);
+    let nw = task::Waker::noop();
+    var ncx = task::Cx::from_waker(&nw);
     match self.poll_flush_output(&mut ncx) {
         .pending => {
             self.inner.clear_write_watch();
@@ -215,13 +215,13 @@ fn AsyncTlsStream.try_flush_output_nowait(self: &mut Self) {
 
 // Reads ciphertext from `self.inner` bounded by `sess.input_room()` (`MAX_SESSION_INPUT_BYTES`)
 // and feeds it into `self.sess`. Returns `false` at clean transport EOF.
-fn AsyncTlsStream.poll_fill_input(
-    self: &mut Self,
+mut fn AsyncTlsStream.poll_fill_input(
+    
     cx: &mut task::Cx
 ): task::Poll<Result<bool, io_error::IoError>> {
     let room = self.sess.input_room();
     if (room == 0) {
-        return task::Poll<Result<bool, io_error::IoError>>.ready {
+        return task::Poll<Result<bool, io_error::IoError>>::ready {
             value: err(io_error::IoError { kind: .invalid_data, code: 0 }),
         };
     }
@@ -232,41 +232,41 @@ fn AsyncTlsStream.poll_fill_input(
     var tmp: u8[IO_CHUNK_BYTES] = [0; IO_CHUNK_BYTES];
     match self.inner.poll_read(cx, (&mut tmp)[0..want]) {
         .pending => {
-            return task::Poll<Result<bool, io_error::IoError>>.pending;
+            return task::Poll<Result<bool, io_error::IoError>>::pending;
         },
         .ready { value } => {
             match value {
                 ok(n) => {
                     if (n == 0) {
-                        return task::Poll<Result<bool, io_error::IoError>>.ready {
+                        return task::Poll<Result<bool, io_error::IoError>>::ready {
                             value: ok(false),
                         };
                     }
                     if (n > want) {
-                        return task::Poll<Result<bool, io_error::IoError>>.ready {
+                        return task::Poll<Result<bool, io_error::IoError>>::ready {
                             value: err(io_error::IoError { kind: .other, code: 0 }),
                         };
                     }
                     match self.sess.feed((&tmp)[0..n]) {
                         ok(fed) => {
                             if (fed != n) {
-                                return task::Poll<Result<bool, io_error::IoError>>.ready {
+                                return task::Poll<Result<bool, io_error::IoError>>::ready {
                                     value: err(io_error::IoError { kind: .other, code: 0 }),
                                 };
                             }
-                            return task::Poll<Result<bool, io_error::IoError>>.ready {
+                            return task::Poll<Result<bool, io_error::IoError>>::ready {
                                 value: ok(true),
                             };
                         },
                         err(e) => {
-                            return task::Poll<Result<bool, io_error::IoError>>.ready {
+                            return task::Poll<Result<bool, io_error::IoError>>::ready {
                                 value: err(io_err_from_tls(move e)),
                             };
                         },
                     }
                 },
                 err(error) => {
-                    return task::Poll<Result<bool, io_error::IoError>>.ready {
+                    return task::Poll<Result<bool, io_error::IoError>>::ready {
                         value: err(error)
                     };
                 },
@@ -276,14 +276,14 @@ fn AsyncTlsStream.poll_fill_input(
 }
 
 /// Operation leaf driving `AsyncTlsStream.handshake` to completion without busy-spinning.
-pub ref struct TlsHandshakeOp<S: AsyncRead + AsyncWrite> impl task::Operation {
+pub ref struct TlsHandshakeOp<S: AsyncRead + AsyncWrite>: task::Operation {
     stream: &mut AsyncTlsStream<S>;
     saved_err: tls::TlsError?;
     flushing_err: bool;
     pending: bool;
 }
 
-type TlsHandshakeOp.Output = tls::TlsError?;
+type TlsHandshakeOp::Output = tls::TlsError?;
 
 drop fn TlsHandshakeOp(self: &mut TlsHandshakeOp<S>) {
     if (self.pending) {
@@ -301,12 +301,12 @@ fn poll_handshake_step<S: AsyncRead + AsyncWrite>(
     if (*flushing_err) {
         match stream.poll_flush_output(cx) {
             .pending => {
-                return task::Poll<tls::TlsError?>.pending;
+                return task::Poll<tls::TlsError?>::pending;
             },
             .ready { value: _ } => {
                 *flushing_err = false;
                 let err_out = memory_core::replace<tls::TlsError?>(saved_err, null);
-                return task::Poll<tls::TlsError?>.ready { value: move err_out };
+                return task::Poll<tls::TlsError?>::ready { value: move err_out };
             },
         }
     }
@@ -314,11 +314,11 @@ fn poll_handshake_step<S: AsyncRead + AsyncWrite>(
         if (stream.has_pending_output()) {
             match stream.poll_flush_output(cx) {
                 .pending => {
-                    return task::Poll<tls::TlsError?>.pending;
+                    return task::Poll<tls::TlsError?>::pending;
                 },
                 .ready { value: io_opt } => {
                     if let fe = io_opt {
-                        return task::Poll<tls::TlsError?>.ready { value: tls_err_from_io(fe) };
+                        return task::Poll<tls::TlsError?>::ready { value: tls_err_from_io(fe) };
                     }
                 },
             }
@@ -326,13 +326,13 @@ fn poll_handshake_step<S: AsyncRead + AsyncWrite>(
         if (stream.sess.is_handshake_done()) {
             match stream.inner.poll_flush(cx) {
                 .pending => {
-                    return task::Poll<tls::TlsError?>.pending;
+                    return task::Poll<tls::TlsError?>::pending;
                 },
                 .ready { value: io_opt } => {
                     if let fe = io_opt {
-                        return task::Poll<tls::TlsError?>.ready { value: tls_err_from_io(fe) };
+                        return task::Poll<tls::TlsError?>::ready { value: tls_err_from_io(fe) };
                     }
-                    return task::Poll<tls::TlsError?>.ready { value: null };
+                    return task::Poll<tls::TlsError?>::ready { value: null };
                 },
             }
         }
@@ -341,11 +341,11 @@ fn poll_handshake_step<S: AsyncRead + AsyncWrite>(
                 if (stream.has_pending_output()) {
                     match stream.poll_flush_output(cx) {
                         .pending => {
-                            return task::Poll<tls::TlsError?>.pending;
+                            return task::Poll<tls::TlsError?>::pending;
                         },
                         .ready { value: io_opt } => {
                             if let fe = io_opt {
-                                return task::Poll<tls::TlsError?>.ready {
+                                return task::Poll<tls::TlsError?>::ready {
                                     value: tls_err_from_io(fe),
                                 };
                             }
@@ -355,31 +355,31 @@ fn poll_handshake_step<S: AsyncRead + AsyncWrite>(
                 if (done) {
                     match stream.inner.poll_flush(cx) {
                         .pending => {
-                            return task::Poll<tls::TlsError?>.pending;
+                            return task::Poll<tls::TlsError?>::pending;
                         },
                         .ready { value: io_opt } => {
                             if let fe = io_opt {
-                                return task::Poll<tls::TlsError?>.ready {
+                                return task::Poll<tls::TlsError?>::ready {
                                     value: tls_err_from_io(fe),
                                 };
                             }
-                            return task::Poll<tls::TlsError?>.ready { value: null };
+                            return task::Poll<tls::TlsError?>::ready { value: null };
                         },
                     }
                 }
                 match stream.poll_fill_input(cx) {
                     .pending => {
-                        return task::Poll<tls::TlsError?>.pending;
+                        return task::Poll<tls::TlsError?>::pending;
                     },
                     .ready { value } => {
                         match value {
                             ok(fed) => {
                                 if (!fed) {
-                                    return task::Poll<tls::TlsError?>.ready {
+                                    return task::Poll<tls::TlsError?>::ready {
                                         value: tls::TlsError {
                                             kind: .handshake_failed,
                                             io_kind: .unexpected_eof,
-                                            detail: String.from(
+                                            detail: String::from(
                                                 "unexpected EOF during TLS handshake"
                                             ),
                                         },
@@ -387,7 +387,7 @@ fn poll_handshake_step<S: AsyncRead + AsyncWrite>(
                                 }
                             },
                             err(error) => {
-                                return task::Poll<tls::TlsError?>.ready {
+                                return task::Poll<tls::TlsError?>::ready {
                                     value: tls_err_from_io(error),
                                 };
                             },
@@ -400,12 +400,12 @@ fn poll_handshake_step<S: AsyncRead + AsyncWrite>(
                 *flushing_err = true;
                 match stream.poll_flush_output(cx) {
                     .pending => {
-                        return task::Poll<tls::TlsError?>.pending;
+                        return task::Poll<tls::TlsError?>::pending;
                     },
                     .ready { value: _ } => {
                         *flushing_err = false;
                         let err_out = memory_core::replace<tls::TlsError?>(saved_err, null);
-                        return task::Poll<tls::TlsError?>.ready { value: move err_out };
+                        return task::Poll<tls::TlsError?>::ready { value: move err_out };
                     },
                 }
             },
@@ -426,26 +426,26 @@ pub fn TlsHandshakeOp.poll(
     ) {
         .ready { value } => {
             self.pending = false;
-            return task::Poll<tls::TlsError?>.ready { value: move value };
+            return task::Poll<tls::TlsError?>::ready { value: move value };
         },
         .pending => {
             self.pending = true;
-            return task::Poll<tls::TlsError?>.pending;
+            return task::Poll<tls::TlsError?>::pending;
         },
     }
 }
 
 /// Owning operation leaf driving a TLS handshake and returning the ready `AsyncTlsStream<S>`.
-pub struct TlsConnectOp<S: AsyncRead + AsyncWrite> impl task::Operation {
+pub struct TlsConnectOp<S: AsyncRead + AsyncWrite>: task::Operation {
     stream: AsyncTlsStream<S>?;
     saved_err: tls::TlsError?;
     flushing_err: bool;
 }
 
-type TlsConnectOp.Output = Result<AsyncTlsStream<S>, tls::TlsError>;
+type TlsConnectOp::Output = Result<AsyncTlsStream<S>, tls::TlsError>;
 
 /// Creates an owning `TlsConnectOp<S>` over an unstarted `AsyncTlsStream<S>`.
-pub fn TlsConnectOp.new(stream: AsyncTlsStream<S>): Self {
+pub fn TlsConnectOp::new(stream: AsyncTlsStream<S>): Self {
     return TlsConnectOp<S> { stream: move stream, saved_err: null, flushing_err: false };
 }
 
@@ -461,7 +461,7 @@ pub fn TlsConnectOp.poll(
     pin self: &mut Self,
     cx: &mut task::Cx
 ): task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>> {
-    var step = task::Poll<tls::TlsError?>.pending;
+    var step = task::Poll<tls::TlsError?>::pending;
     /// SAFETY(confined): `self.stream` is an inner transport (not pinned on its own) driven until handshake finishes, then moved once into `Poll.ready`.
     unsafe {
         if let s = &mut self.stream {
@@ -472,47 +472,47 @@ pub fn TlsConnectOp.poll(
                 cx
             );
         } else {
-            return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
-                value: err(tls::TlsError.of(.closed)),
+            return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>::ready {
+                value: err(tls::TlsError::of(.closed)),
             };
         }
         match move step {
             .pending => {
-                return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.pending;
+                return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>::pending;
             },
             .ready { value: err_opt } => {
                 let owned = memory_core::replace(&mut self.stream, null);
                 if let te = move err_opt {
-                    return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
+                    return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>::ready {
                         value: err(move te),
                     };
                 }
                 if let s = move owned {
-                    return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
+                    return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>::ready {
                         value: ok(move s),
                     };
                 }
-                return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>.ready {
-                    value: err(tls::TlsError.of(.closed)),
+                return task::Poll<Result<AsyncTlsStream<S>, tls::TlsError>>::ready {
+                    value: err(tls::TlsError::of(.closed)),
                 };
             },
         }
     }
 }
 
-fn AsyncTlsStream.poll_shutdown_step(
-    self: &mut Self,
+mut fn AsyncTlsStream.poll_shutdown_step(
+    
     cx: &mut task::Cx
 ): task::Poll<tls::TlsError?> {
     if (self.flushing_shutdown_err) {
         match self.poll_flush_output(cx) {
             .pending => {
-                return task::Poll<tls::TlsError?>.pending;
+                return task::Poll<tls::TlsError?>::pending;
             },
             .ready { value: _ } => {
                 self.flushing_shutdown_err = false;
                 let err_out = memory_core::replace(&mut self.shutdown_err, null);
-                return task::Poll<tls::TlsError?>.ready { value: move err_out };
+                return task::Poll<tls::TlsError?>::ready { value: move err_out };
             },
         }
     }
@@ -520,11 +520,11 @@ fn AsyncTlsStream.poll_shutdown_step(
         if (self.has_pending_output()) {
             match self.poll_flush_output(cx) {
                 .pending => {
-                    return task::Poll<tls::TlsError?>.pending;
+                    return task::Poll<tls::TlsError?>::pending;
                 },
                 .ready { value: io_opt } => {
                     if let fe = io_opt {
-                        return task::Poll<tls::TlsError?>.ready { value: tls_err_from_io(fe) };
+                        return task::Poll<tls::TlsError?>::ready { value: tls_err_from_io(fe) };
                     }
                 },
             }
@@ -534,11 +534,11 @@ fn AsyncTlsStream.poll_shutdown_step(
                 if (self.has_pending_output()) {
                     match self.poll_flush_output(cx) {
                         .pending => {
-                            return task::Poll<tls::TlsError?>.pending;
+                            return task::Poll<tls::TlsError?>::pending;
                         },
                         .ready { value: io_opt } => {
                             if let fe = io_opt {
-                                return task::Poll<tls::TlsError?>.ready {
+                                return task::Poll<tls::TlsError?>::ready {
                                     value: tls_err_from_io(fe),
                                 };
                             }
@@ -548,31 +548,31 @@ fn AsyncTlsStream.poll_shutdown_step(
                 if (done) {
                     match self.inner.poll_flush(cx) {
                         .pending => {
-                            return task::Poll<tls::TlsError?>.pending;
+                            return task::Poll<tls::TlsError?>::pending;
                         },
                         .ready { value: io_opt } => {
                             if let fe = io_opt {
-                                return task::Poll<tls::TlsError?>.ready {
+                                return task::Poll<tls::TlsError?>::ready {
                                     value: tls_err_from_io(fe),
                                 };
                             }
-                            return task::Poll<tls::TlsError?>.ready { value: null };
+                            return task::Poll<tls::TlsError?>::ready { value: null };
                         },
                     }
                 }
                 match self.poll_fill_input(cx) {
                     .pending => {
-                        return task::Poll<tls::TlsError?>.pending;
+                        return task::Poll<tls::TlsError?>::pending;
                     },
                     .ready { value } => {
                         match value {
                             ok(fed) => {
                                 if (!fed) {
-                                    return task::Poll<tls::TlsError?>.ready { value: null };
+                                    return task::Poll<tls::TlsError?>::ready { value: null };
                                 }
                             },
                             err(error) => {
-                                return task::Poll<tls::TlsError?>.ready {
+                                return task::Poll<tls::TlsError?>::ready {
                                     value: tls_err_from_io(error),
                                 };
                             },
@@ -585,12 +585,12 @@ fn AsyncTlsStream.poll_shutdown_step(
                 self.flushing_shutdown_err = true;
                 match self.poll_flush_output(cx) {
                     .pending => {
-                        return task::Poll<tls::TlsError?>.pending;
+                        return task::Poll<tls::TlsError?>::pending;
                     },
                     .ready { value: _ } => {
                         self.flushing_shutdown_err = false;
                         let err_out = memory_core::replace(&mut self.shutdown_err, null);
-                        return task::Poll<tls::TlsError?>.ready { value: move err_out };
+                        return task::Poll<tls::TlsError?>::ready { value: move err_out };
                     },
                 }
             },
@@ -599,12 +599,12 @@ fn AsyncTlsStream.poll_shutdown_step(
 }
 
 /// Operation leaf sending and flushing TLS `close_notify`.
-pub ref struct TlsShutdownOp<S: AsyncRead + AsyncWrite> impl task::Operation {
+pub ref struct TlsShutdownOp<S: AsyncRead + AsyncWrite>: task::Operation {
     stream: &mut AsyncTlsStream<S>;
     pending: bool;
 }
 
-type TlsShutdownOp.Output = tls::TlsError?;
+type TlsShutdownOp::Output = tls::TlsError?;
 
 drop fn TlsShutdownOp(self: &mut TlsShutdownOp<S>) {
     if (self.pending) {
@@ -621,18 +621,18 @@ pub fn TlsShutdownOp.poll(
     match self.stream.poll_shutdown_step(cx) {
         .ready { value } => {
             self.pending = false;
-            return task::Poll<tls::TlsError?>.ready { value: move value };
+            return task::Poll<tls::TlsError?>::ready { value: move value };
         },
         .pending => {
             self.pending = true;
-            return task::Poll<tls::TlsError?>.pending;
+            return task::Poll<tls::TlsError?>::pending;
         },
     }
 }
 
 /// Polls decrypted plaintext into `buf` (`0` on peer `close_notify`, `unexpected_eof` on raw EOF).
-pub fn AsyncTlsStream.AsyncRead.poll_read(
-    self: &mut Self,
+pub mut fn AsyncTlsStream::AsyncRead.poll_read(
+    
     cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
@@ -640,11 +640,11 @@ pub fn AsyncTlsStream.AsyncRead.poll_read(
         ok() => {},
         err(e) => {
             self.clear_watches();
-            return task::Poll<Result<usize, io_error::IoError>>.ready { value: err(e) };
+            return task::Poll<Result<usize, io_error::IoError>>::ready { value: err(e) };
         },
     }
     if (buf.len() == 0) {
-        return task::Poll<Result<usize, io_error::IoError>>.ready { value: ok(0) };
+        return task::Poll<Result<usize, io_error::IoError>>::ready { value: ok(0) };
     }
     var write_armed = false;
     while (true) {
@@ -656,7 +656,7 @@ pub fn AsyncTlsStream.AsyncRead.poll_read(
                 if (n == 0) {
                     self.try_flush_output_nowait();
                 }
-                return task::Poll<Result<usize, io_error::IoError>>.ready { value: ok(n) };
+                return task::Poll<Result<usize, io_error::IoError>>::ready { value: ok(n) };
             },
             err(e) => {
                 if (!is_would_block(&e)) {
@@ -664,7 +664,7 @@ pub fn AsyncTlsStream.AsyncRead.poll_read(
                         self.inner.clear_write_watch();
                     }
                     self.try_flush_output_nowait();
-                    return task::Poll<Result<usize, io_error::IoError>>.ready { value: err(e) };
+                    return task::Poll<Result<usize, io_error::IoError>>::ready { value: err(e) };
                 }
             },
         }
@@ -678,7 +678,7 @@ pub fn AsyncTlsStream.AsyncRead.poll_read(
                 .ready { value: io_opt } => {
                     write_armed = false;
                     if let fe = io_opt {
-                        return task::Poll<Result<usize, io_error::IoError>>.ready {
+                        return task::Poll<Result<usize, io_error::IoError>>::ready {
                             value: err(fe),
                         };
                     }
@@ -687,7 +687,7 @@ pub fn AsyncTlsStream.AsyncRead.poll_read(
         }
         match self.poll_fill_input(cx) {
             .pending => {
-                return task::Poll<Result<usize, io_error::IoError>>.pending;
+                return task::Poll<Result<usize, io_error::IoError>>::pending;
             },
             .ready { value } => {
                 match value {
@@ -696,7 +696,7 @@ pub fn AsyncTlsStream.AsyncRead.poll_read(
                             if (write_armed) {
                                 self.inner.clear_write_watch();
                             }
-                            return task::Poll<Result<usize, io_error::IoError>>.ready {
+                            return task::Poll<Result<usize, io_error::IoError>>::ready {
                                 value: err(
                                     io_error::IoError { kind: .unexpected_eof, code: 0 }
                                 ),
@@ -707,7 +707,7 @@ pub fn AsyncTlsStream.AsyncRead.poll_read(
                         if (write_armed) {
                             self.inner.clear_write_watch();
                         }
-                        return task::Poll<Result<usize, io_error::IoError>>.ready {
+                        return task::Poll<Result<usize, io_error::IoError>>::ready {
                             value: err(error),
                         };
                     },
@@ -718,13 +718,13 @@ pub fn AsyncTlsStream.AsyncRead.poll_read(
 }
 
 /// Clears any underlying reactor registrations left pending by a cancelled read.
-pub fn AsyncTlsStream.AsyncRead.clear_read_watch(self: &mut Self) {
+pub mut fn AsyncTlsStream::AsyncRead.clear_read_watch() {
     self.clear_watches();
 }
 
 /// Encrypts a prefix of `bytes` and flushes queued ciphertext to the underlying stream.
-pub fn AsyncTlsStream.AsyncWrite.poll_write(
-    self: &mut Self,
+pub mut fn AsyncTlsStream::AsyncWrite.poll_write(
+    
     cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
@@ -732,11 +732,11 @@ pub fn AsyncTlsStream.AsyncWrite.poll_write(
         ok() => {},
         err(e) => {
             self.clear_watches();
-            return task::Poll<Result<usize, io_error::IoError>>.ready { value: err(e) };
+            return task::Poll<Result<usize, io_error::IoError>>::ready { value: err(e) };
         },
     }
     if (bytes.len() == 0) {
-        return task::Poll<Result<usize, io_error::IoError>>.ready { value: ok(0) };
+        return task::Poll<Result<usize, io_error::IoError>>::ready { value: ok(0) };
     }
     while (true) {
         if (
@@ -745,11 +745,11 @@ pub fn AsyncTlsStream.AsyncWrite.poll_write(
         ) {
             match self.poll_flush_output(cx) {
                 .pending => {
-                    return task::Poll<Result<usize, io_error::IoError>>.pending;
+                    return task::Poll<Result<usize, io_error::IoError>>::pending;
                 },
                 .ready { value: io_opt } => {
                     if let fe = io_opt {
-                        return task::Poll<Result<usize, io_error::IoError>>.ready {
+                        return task::Poll<Result<usize, io_error::IoError>>::ready {
                             value: err(fe),
                         };
                     }
@@ -761,12 +761,12 @@ pub fn AsyncTlsStream.AsyncWrite.poll_write(
                 // `sess.write` already accepted `n` plaintext bytes: flush best-effort without
                 // leaving a `write_reg` armed on `.ready`.
                 self.try_flush_output_nowait();
-                return task::Poll<Result<usize, io_error::IoError>>.ready { value: ok(n) };
+                return task::Poll<Result<usize, io_error::IoError>>::ready { value: ok(n) };
             },
             err(e) => {
                 if (!is_would_block(&e)) {
                     self.try_flush_output_nowait();
-                    return task::Poll<Result<usize, io_error::IoError>>.ready { value: err(e) };
+                    return task::Poll<Result<usize, io_error::IoError>>::ready { value: err(e) };
                 }
             },
         }
@@ -779,7 +779,7 @@ pub fn AsyncTlsStream.AsyncWrite.poll_write(
                 },
                 .ready { value: io_opt } => {
                     if let fe = io_opt {
-                        return task::Poll<Result<usize, io_error::IoError>>.ready {
+                        return task::Poll<Result<usize, io_error::IoError>>::ready {
                             value: err(fe),
                         };
                     }
@@ -788,11 +788,11 @@ pub fn AsyncTlsStream.AsyncWrite.poll_write(
             }
         }
         if (write_pending && queued >= tls::MAX_SESSION_OUTPUT_BYTES) {
-            return task::Poll<Result<usize, io_error::IoError>>.pending;
+            return task::Poll<Result<usize, io_error::IoError>>::pending;
         }
         match self.poll_fill_input(cx) {
             .pending => {
-                return task::Poll<Result<usize, io_error::IoError>>.pending;
+                return task::Poll<Result<usize, io_error::IoError>>::pending;
             },
             .ready { value } => {
                 match value {
@@ -801,7 +801,7 @@ pub fn AsyncTlsStream.AsyncWrite.poll_write(
                             if (write_pending) {
                                 self.inner.clear_write_watch();
                             }
-                            return task::Poll<Result<usize, io_error::IoError>>.ready {
+                            return task::Poll<Result<usize, io_error::IoError>>::ready {
                                 value: err(
                                     io_error::IoError { kind: .unexpected_eof, code: 0 }
                                 ),
@@ -812,7 +812,7 @@ pub fn AsyncTlsStream.AsyncWrite.poll_write(
                         if (write_pending) {
                             self.inner.clear_write_watch();
                         }
-                        return task::Poll<Result<usize, io_error::IoError>>.ready {
+                        return task::Poll<Result<usize, io_error::IoError>>::ready {
                             value: err(error),
                         };
                     },
@@ -823,17 +823,17 @@ pub fn AsyncTlsStream.AsyncWrite.poll_write(
 }
 
 /// Flushes any queued encrypted TLS records and the underlying stream.
-pub fn AsyncTlsStream.AsyncWrite.poll_flush(
-    self: &mut Self,
+pub mut fn AsyncTlsStream::AsyncWrite.poll_flush(
+    
     cx: &mut task::Cx
 ): task::Poll<io_error::IoError?> {
     match self.poll_flush_output(cx) {
         .pending => {
-            return task::Poll<io_error::IoError?>.pending;
+            return task::Poll<io_error::IoError?>::pending;
         },
         .ready { value: io_opt } => {
             if let fe = io_opt {
-                return task::Poll<io_error::IoError?>.ready { value: fe };
+                return task::Poll<io_error::IoError?>::ready { value: fe };
             }
         },
     }
@@ -841,25 +841,25 @@ pub fn AsyncTlsStream.AsyncWrite.poll_flush(
 }
 
 /// Sends TLS `close_notify` and flushes it to the underlying stream.
-pub fn AsyncTlsStream.AsyncWrite.poll_shutdown(
-    self: &mut Self,
+pub mut fn AsyncTlsStream::AsyncWrite.poll_shutdown(
+    
     cx: &mut task::Cx
 ): task::Poll<io_error::IoError?> {
     match self.poll_shutdown_step(cx) {
         .pending => {
-            return task::Poll<io_error::IoError?>.pending;
+            return task::Poll<io_error::IoError?>::pending;
         },
         .ready { value: tls_err_opt } => {
             if let te = move tls_err_opt {
-                return task::Poll<io_error::IoError?>.ready { value: io_err_from_tls(move te) };
+                return task::Poll<io_error::IoError?>::ready { value: io_err_from_tls(move te) };
             }
-            return task::Poll<io_error::IoError?>.ready { value: null };
+            return task::Poll<io_error::IoError?>::ready { value: null };
         },
     }
 }
 
 /// Clears any underlying reactor registrations left pending by a cancelled write/flush/shutdown.
-pub fn AsyncTlsStream.AsyncWrite.clear_write_watch(self: &mut Self) {
+pub mut fn AsyncTlsStream::AsyncWrite.clear_write_watch() {
     self.clear_watches();
 }
 
@@ -883,7 +883,7 @@ fn make_tls_shutdown_op<S: AsyncRead + AsyncWrite>(
 /// Drives the TLS handshake to completion asynchronously (idempotent once complete).
 ///
 /// @fails Returns `tls::TlsError` if handshake or verification fails.
-pub async fn AsyncTlsStream.handshake(self: &mut Self) fails tls::TlsError {
+pub async mut fn AsyncTlsStream.handshake() fails tls::TlsError {
     if let e = await make_tls_handshake_op<S>(move self) {
         return err(e);
     }
@@ -894,8 +894,8 @@ pub async fn AsyncTlsStream.handshake(self: &mut Self) fails tls::TlsError {
 ///
 /// @fails Returns `io::IoError` if underlying stream I/O fails, decryption fails, or EOF occurs
 /// without `close_notify`.
-pub async fn AsyncTlsStream.read(
-    self: &mut Self,
+pub async mut fn AsyncTlsStream.read(
+    
     buf: SliceMut<u8>
 ): usize fails io_error::IoError {
     let n = try await async_tcp::read(self, buf);
@@ -905,8 +905,8 @@ pub async fn AsyncTlsStream.read(
 /// Encrypts and sends a prefix of `bytes` asynchronously, returning plaintext bytes accepted.
 ///
 /// @fails Returns `io::IoError` if encryption or underlying stream writes fail.
-pub async fn AsyncTlsStream.write(
-    self: &mut Self,
+pub async mut fn AsyncTlsStream.write(
+    
     bytes: Slice<u8>
 ): usize fails io_error::IoError {
     let n = try await async_tcp::write(self, bytes);
@@ -916,8 +916,8 @@ pub async fn AsyncTlsStream.write(
 /// Encrypts and sends all of `bytes` asynchronously and flushes all TLS records to `S`.
 ///
 /// @fails Returns `io::IoError` if encryption, writing, or flushing fails.
-pub async fn AsyncTlsStream.write_all(
-    self: &mut Self,
+pub async mut fn AsyncTlsStream.write_all(
+    
     bytes: Slice<u8>
 ) fails io_error::IoError {
     try await async_tcp::write_all(self, bytes);
@@ -928,7 +928,7 @@ pub async fn AsyncTlsStream.write_all(
 /// Flushes any pending encrypted TLS records and the underlying stream.
 ///
 /// @fails Returns `io::IoError` if writing or flushing fails.
-pub async fn AsyncTlsStream.flush(self: &mut Self) fails io_error::IoError {
+pub async mut fn AsyncTlsStream.flush() fails io_error::IoError {
     try await async_tcp::flush(self);
     return ok();
 }
@@ -936,19 +936,19 @@ pub async fn AsyncTlsStream.flush(self: &mut Self) fails io_error::IoError {
 /// Sends the TLS `close_notify` alert and flushes it to the underlying stream.
 ///
 /// @fails Returns `tls::TlsError` if writing or flushing the shutdown alert fails.
-pub async fn AsyncTlsStream.shutdown(self: &mut Self) fails tls::TlsError {
+pub async mut fn AsyncTlsStream.shutdown() fails tls::TlsError {
     if let e = await make_tls_shutdown_op<S>(move self) {
         return err(e);
     }
     return ok();
 }
 
-ref struct TlsCloseNotifyOp<S: AsyncRead + AsyncWrite> impl task::Operation {
+ref struct TlsCloseNotifyOp<S: AsyncRead + AsyncWrite>: task::Operation {
     stream: &mut AsyncTlsStream<S>;
     pending: bool;
 }
 
-type TlsCloseNotifyOp.Output = bool;
+type TlsCloseNotifyOp::Output = bool;
 
 drop fn TlsCloseNotifyOp(self: &mut TlsCloseNotifyOp<S>) {
     if (self.pending) {
@@ -963,11 +963,11 @@ fn TlsCloseNotifyOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<boo
             self.stream.close_notify_err = move value;
             self.stream.close_notify_done = true;
             self.pending = false;
-            return task::Poll<bool>.ready { value: true };
+            return task::Poll<bool>::ready { value: true };
         },
         .pending => {
             self.pending = true;
-            return task::Poll<bool>.pending;
+            return task::Poll<bool>::pending;
         },
     }
 }
@@ -985,8 +985,8 @@ fn make_tls_close_notify_op<S: AsyncRead + AsyncWrite>(
 /// Clears pending underlying watches if `grace` expires or flushing fails.
 ///
 /// @fails Returns `tls::TlsError` (`io` with `.timed_out` on `grace` expiry, or TLS/I-O error).
-pub async fn AsyncTlsStream.close_notify_with_grace(
-    self: &mut Self,
+pub async mut fn AsyncTlsStream.close_notify_with_grace(
+    
     grace: Duration
 ) fails tls::TlsError {
     self.close_notify_done = false;
@@ -1006,56 +1006,56 @@ pub async fn AsyncTlsStream.close_notify_with_grace(
 /// (`DEFAULT_CLOSE_NOTIFY_GRACE_MS`, 2000 ms), suitable for `defer discard await stream.close_notify()`.
 ///
 /// @fails Returns `tls::TlsError` (`io` with `.timed_out` on grace expiry, or TLS/I-O error).
-pub async fn AsyncTlsStream.close_notify(self: &mut Self) fails tls::TlsError {
+pub async mut fn AsyncTlsStream.close_notify() fails tls::TlsError {
     try await self.close_notify_with_grace(
-        Duration.from_millis(DEFAULT_CLOSE_NOTIFY_GRACE_MS)
+        Duration::from_millis(DEFAULT_CLOSE_NOTIFY_GRACE_MS)
     );
     return ok();
 }
 
 /// Returns the sans-IO `tls::TlsSession` under this stream.
-pub fn AsyncTlsStream.session(self: &Self): &tls::TlsSession {
+pub fn AsyncTlsStream.session(): &tls::TlsSession {
     return &self.sess;
 }
 
 /// Returns the DER of the peer's leaf X.509 certificate, if available.
-pub fn AsyncTlsStream.peer_cert_der(self: &Self): Slice<u8>? {
+pub fn AsyncTlsStream.peer_cert_der(): Slice<u8>? {
     return self.sess.peer_cert_der();
 }
 
 /// Returns the SHA-256 hash of the peer's leaf X.509 certificate, if available.
-pub fn AsyncTlsStream.peer_cert_sha256(self: &Self): u8[32]? {
+pub fn AsyncTlsStream.peer_cert_sha256(): u8[32]? {
     return self.sess.peer_cert_sha256();
 }
 
 /// RFC 5929 `tls-server-end-point` channel binding of the peer certificate.
 ///
 /// @fails Returns `tls::TlsError` as `tls::TlsSession.tls_server_end_point` does.
-pub fn AsyncTlsStream.tls_server_end_point(self: &Self): ArrayList<u8> fails tls::TlsError {
+pub fn AsyncTlsStream.tls_server_end_point(): ArrayList<u8> fails tls::TlsError {
     return self.sess.tls_server_end_point();
 }
 
 /// Returns the negotiated ALPN protocol name, or `null` when none was negotiated.
-pub fn AsyncTlsStream.alpn_protocol(self: &Self): String? {
+pub fn AsyncTlsStream.alpn_protocol(): String? {
     return self.sess.alpn_protocol();
 }
 
 /// Returns the negotiated TLS protocol version string (for example `"TLSv1.3"`).
-pub fn AsyncTlsStream.protocol_version(self: &Self): StringView {
+pub fn AsyncTlsStream.protocol_version(): StringView {
     return self.sess.protocol_version();
 }
 
 /// Returns whether input is already buffered inside the TLS layer.
-pub fn AsyncTlsStream.has_buffered_input(self: &Self): bool {
+pub fn AsyncTlsStream.has_buffered_input(): bool {
     return self.sess.has_buffered_input();
 }
 
 /// Returns a shared reference to the underlying stream `S`.
-pub fn AsyncTlsStream.get_ref(self: &Self): &S {
+pub fn AsyncTlsStream.get_ref(): &S {
     return &self.inner;
 }
 
 /// Returns a mutable reference to the underlying stream `S`.
-pub fn AsyncTlsStream.get_mut(self: &mut Self): &mut S {
+pub mut fn AsyncTlsStream.get_mut(): &mut S {
     return &mut self.inner;
 }

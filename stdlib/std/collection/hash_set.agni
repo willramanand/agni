@@ -29,7 +29,7 @@ import std::ops;
 import std::string::view::Text;
 
 /// The zero-sized map value of a set entry.
-pub struct Present impl Copy, ops::Clone {}
+pub struct Present: Copy, ops::Clone {}
 
 /// A hash set (see the module doc).
 pub struct Set<T: hash::Hash + ops::Eq> {
@@ -39,32 +39,32 @@ pub struct Set<T: hash::Hash + ops::Eq> {
 Set<T: ops::Clone> impl ops::Clone;
 
 /// Deep-clones all elements into a new set (`ops::Clone`).
-pub fn Set<T: ops::Clone>.clone(self: &Self): Self {
+pub fn Set<T: ops::Clone>.clone(): Self {
     return Set<T> { map: self.map.clone() };
 }
 
 /// An empty set on the global heap with the default key; nothing is allocated yet.
-pub fn Set.new(): Self {
-    return Set<T> { map: Map<T, Present>.new() };
+pub fn Set::new(): Self {
+    return Set<T> { map: Map<T, Present>::new() };
 }
 
 /// An empty set whose table comes from `allocator` (moved in), default key.
-pub fn Set.using(allocator: AllocRef): Self {
-    return Set<T> { map: Map<T, Present>.using(move allocator) };
+pub fn Set::using(allocator: AllocRef): Self {
+    return Set<T> { map: Map<T, Present>::using(move allocator) };
 }
 
 /// An empty set backed by `allocator` pre-sized for at least `cap` elements without rebuilding.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Set.try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
-    var s = Set<T>.using(move allocator);
+pub fn Set::try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
+    var s = Set<T>::using(move allocator);
     try s.try_reserve(cap);
     return ok(s);
 }
 
 /// `try_with_capacity_in`; stops the program when the allocator fails.
-pub fn Set.with_capacity_in(cap: usize, allocator: AllocRef): Self {
-    var s = Set<T>.using(move allocator);
+pub fn Set::with_capacity_in(cap: usize, allocator: AllocRef): Self {
+    var s = Set<T>::using(move allocator);
     s.reserve(cap);
     return s;
 }
@@ -72,48 +72,48 @@ pub fn Set.with_capacity_in(cap: usize, allocator: AllocRef): Self {
 /// An empty set on the global heap pre-sized for at least `cap` elements without rebuilding.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Set.try_with_capacity(cap: usize): Self fails AllocError {
-    return Set<T>.try_with_capacity_in(cap, AllocRef.heap());
+pub fn Set::try_with_capacity(cap: usize): Self fails AllocError {
+    return Set<T>::try_with_capacity_in(cap, AllocRef::heap());
 }
 
 /// `try_with_capacity`; stops the program when the allocator fails.
-pub fn Set.with_capacity(cap: usize): Self {
-    return Set<T>.with_capacity_in(cap, AllocRef.heap());
+pub fn Set::with_capacity(cap: usize): Self {
+    return Set<T>::with_capacity_in(cap, AllocRef::heap());
 }
 
 /// An empty set on the global heap hashing with SipHash-1-3 key (`k0`, `k1`): pick a secret random
 /// key for sets that hold untrusted values.
-pub fn Set.with_seed(k0: u64, k1: u64): Self {
-    return Set<T> { map: Map<T, Present>.with_seed(k0, k1) };
+pub fn Set::with_seed(k0: u64, k1: u64): Self {
+    return Set<T> { map: Map<T, Present>::with_seed(k0, k1) };
 }
 
 /// The number of values.
-pub fn Set.len(self: &Self): usize {
+pub fn Set.len(): usize {
     return self.map.len();
 }
 
 /// True when the set holds no value.
-pub fn Set.is_empty(self: &Self): bool {
+pub fn Set.is_empty(): bool {
     return self.map.is_empty();
 }
 
 /// The number of values the set holds without rebuilding.
-pub fn Set.capacity(self: &Self): usize {
+pub fn Set.capacity(): usize {
     return self.map.capacity();
 }
 
 /// The allocator the set uses.
-pub fn Set.allocator(self: &Self): &AllocRef {
+pub fn Set.allocator(): &AllocRef {
     return self.map.allocator();
 }
 
 /// True when the set holds `value`.
-pub fn Set.contains(self: &Self, value: &T): bool {
+pub fn Set.contains(value: &T): bool {
     return self.map.contains_key(value);
 }
 
 /// The stored value equal to `value`, or `null`.
-pub fn Set.get(self: &Self, value: &T): &T? {
+pub fn Set.get(value: &T): &T? {
     if let entry = self.map.get_entry(value) {
         return &entry.key;
     }
@@ -122,7 +122,7 @@ pub fn Set.get(self: &Self, value: &T): &T? {
 
 /// Adds `value`; `true` when it was new (else the stored value stays and `value` is dropped). Stops
 /// the program when the allocator fails.
-pub fn Set.insert(self: &mut Self, value: T): bool {
+pub mut fn Set.insert(value: T): bool {
     // One probe: a present key keeps the stored value and drops `value` (Map.insert).
     return self.map.insert(move value, Present {}) == null;
 }
@@ -131,7 +131,7 @@ pub fn Set.insert(self: &mut Self, value: T): bool {
 /// is dropped.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Set.try_insert(self: &mut Self, value: T): bool fails AllocError {
+pub mut fn Set.try_insert(value: T): bool fails AllocError {
     // One probe: the entry remembers the slot (or the hash for a vacant insert).
     var entry = self.map.entry(move value);
     if (entry.is_occupied()) {
@@ -142,12 +142,12 @@ pub fn Set.try_insert(self: &mut Self, value: T): bool fails AllocError {
 }
 
 /// Removes `value`; `true` when it was present (the stored value is dropped).
-pub fn Set.remove(self: &mut Self, value: &T): bool {
+pub mut fn Set.remove(value: &T): bool {
     return self.map.remove(value) != null;
 }
 
 /// Removes `value` and returns the stored one, or `null` when absent.
-pub fn Set.take(self: &mut Self, value: &T): T? {
+pub mut fn Set.take(value: &T): T? {
     if let entry = self.map.remove_entry(value) {
         return entry.key;
     }
@@ -156,13 +156,13 @@ pub fn Set.take(self: &mut Self, value: &T): T? {
 
 /// True when the set holds an element matching borrowed `Text` `value`.
 /// `T`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Set<T: Text>.contains_str<ref Q: Text>(self: &Self, value: Q): bool {
+pub fn Set<T: Text>.contains_str<ref Q: Text>(value: Q): bool {
     return self.map.contains_str(value.view());
 }
 
 /// Returns the stored element matching borrowed `Text` `value`, or `null`.
 /// `T`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Set<T: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &T? {
+pub fn Set<T: Text>.get_str<ref Q: Text>(value: Q): &T? {
     if let entry = self.map.get_entry_str(value.view()) {
         return &entry.key;
     }
@@ -171,7 +171,7 @@ pub fn Set<T: Text>.get_str<ref Q: Text>(self: &Self, value: Q): &T? {
 
 /// Removes an element matching borrowed `Text` `value`; `true` when it was present.
 /// `T`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub fn Set<T: Text>.remove_str<ref Q: Text>(self: &mut Self, value: Q): bool {
+pub mut fn Set<T: Text>.remove_str<ref Q: Text>(value: Q): bool {
     return self.map.remove_str(value.view()) != null;
 }
 
@@ -179,29 +179,29 @@ pub fn Set<T: Text>.remove_str<ref Q: Text>(self: &mut Self, value: Q): bool {
 /// set is unchanged.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Set.try_reserve(self: &mut Self, additional: usize) fails AllocError {
+pub mut fn Set.try_reserve(additional: usize) fails AllocError {
     return self.map.try_reserve(additional);
 }
 
 /// `try_reserve`; stops the program when the allocator fails.
-pub fn Set.reserve(self: &mut Self, additional: usize) {
+pub mut fn Set.reserve(additional: usize) {
     self.map.reserve(additional);
 }
 
 /// Drops every value; the capacity is kept.
-pub fn Set.clear(self: &mut Self) {
+pub mut fn Set.clear() {
     self.map.clear();
 }
 
 /// Takes every value out in `iter` order, borrowing the set; the set is empty once the drain is
 /// dropped, even when it stopped early.
-pub fn Set.drain(self: &mut Self): SetDrain<T> {
+pub mut fn Set.drain(): SetDrain<T> {
     return SetDrain<T> { inner: self.map.drain() };
 }
 
 /// Moves every value of `other` into the set; a value already present stays and `other`'s copy is
 /// dropped. Stops the program when the allocator fails.
-pub fn Set.extend(self: &mut Self, other: Set<T>) {
+pub mut fn Set.extend(other: Set<T>) {
     let o = move other;
     self.map.extend(move o.map);
 }
@@ -210,14 +210,14 @@ pub fn Set.extend(self: &mut Self, other: Set<T>) {
 /// is dropped).
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Set.try_extend(self: &mut Self, other: Set<T>) fails AllocError {
+pub mut fn Set.try_extend(other: Set<T>) fails AllocError {
     let o = move other;
     try self.map.try_extend(move o.map);
     return ok();
 }
 
 /// True when every value of `self` is in `other`.
-pub fn Set.is_subset(self: &Self, other: &Set<T>): bool {
+pub fn Set.is_subset(other: &Set<T>): bool {
     if (self.len() > other.len()) {
         return false;
     }
@@ -230,12 +230,12 @@ pub fn Set.is_subset(self: &Self, other: &Set<T>): bool {
 }
 
 /// True when every value of `other` is in `self`.
-pub fn Set.is_superset(self: &Self, other: &Set<T>): bool {
+pub fn Set.is_superset(other: &Set<T>): bool {
     return other.is_subset(self);
 }
 
 /// True when `self` and `other` share no value.
-pub fn Set.is_disjoint(self: &Self, other: &Set<T>): bool {
+pub fn Set.is_disjoint(other: &Set<T>): bool {
     for (value in self.map.keys()) {
         if (other.contains(value)) {
             return false;
@@ -246,13 +246,13 @@ pub fn Set.is_disjoint(self: &Self, other: &Set<T>): bool {
 
 /// The values in slot order (unspecified, stable while the set is unchanged), borrowing the
 /// set: `for (v in set) { .. *v .. }`.
-pub fn Set.iter(self: &Self): SetIter<T> {
+pub fn Set.iter(): SetIter<T> {
     return SetIter<T> { inner: self.map.keys() };
 }
 
 /// The values in both `self` and `other`, borrowing both sets. Walks the smaller set and probes the
 /// larger, so the items are the smaller set's stored values.
-pub fn Set.intersection(self: &Self, other: &Set<T>): Intersection<T> from self, other {
+pub fn Set.intersection(other: &Set<T>): Intersection<T> from self, other {
     if (other.len() < self.len()) {
         return Intersection<T> { inner: other.iter(), other: self };
     }
@@ -260,12 +260,12 @@ pub fn Set.intersection(self: &Self, other: &Set<T>): Intersection<T> from self,
 }
 
 /// The values of `self` that are not in `other`, borrowing both sets.
-pub fn Set.difference(self: &Self, other: &Set<T>): Difference<T> from self, other {
+pub fn Set.difference(other: &Set<T>): Difference<T> from self, other {
     return Difference<T> { inner: self.iter(), other: other };
 }
 
 /// The values of `self` followed by values of `other` not in `self` (lazy).
-pub fn Set.union(self: &Self, other: &Set<T>): Union<T> from self, other {
+pub fn Set.union(other: &Set<T>): Union<T> from self, other {
     return Union<T> {
         pair: SetPair<T> { a: self, b: other },
         iter_a: self.iter(),
@@ -277,7 +277,7 @@ pub fn Set.union(self: &Self, other: &Set<T>): Union<T> from self, other {
 
 /// The values in `self` or `other` but not both (lazy).
 pub fn Set.symmetric_difference(
-    self: &Self,
+    
     other: &Set<T>
 ): SymmetricDifference<T> from self, other {
     return SymmetricDifference<T> {
@@ -291,7 +291,7 @@ pub fn Set.symmetric_difference(
 }
 
 /// Allocates a new set holding cloned elements present in either `self` or `other`.
-pub fn Set<T: ops::Clone>.union_set(self: &Self, other: &Self): Set<T> {
+pub fn Set<T: ops::Clone>.union_set(other: &Self): Set<T> {
     var out = self.clone();
     for (value in other.iter()) {
         if (!out.contains(value)) {
@@ -302,8 +302,8 @@ pub fn Set<T: ops::Clone>.union_set(self: &Self, other: &Self): Set<T> {
 }
 
 /// Allocates a new set holding cloned elements present in both `self` and `other`.
-pub fn Set<T: ops::Clone>.intersection_set(self: &Self, other: &Self): Set<T> {
-    var out = Set<T>.using(self.allocator().clone());
+pub fn Set<T: ops::Clone>.intersection_set(other: &Self): Set<T> {
+    var out = Set<T>::using(self.allocator().clone());
     for (value in self.intersection(other)) {
         out.insert(value.clone());
     }
@@ -311,8 +311,8 @@ pub fn Set<T: ops::Clone>.intersection_set(self: &Self, other: &Self): Set<T> {
 }
 
 /// Allocates a new set holding cloned elements of `self` not present in `other`.
-pub fn Set<T: ops::Clone>.difference_set(self: &Self, other: &Self): Set<T> {
-    var out = Set<T>.using(self.allocator().clone());
+pub fn Set<T: ops::Clone>.difference_set(other: &Self): Set<T> {
+    var out = Set<T>::using(self.allocator().clone());
     for (value in self.difference(other)) {
         out.insert(value.clone());
     }
@@ -323,10 +323,10 @@ pub fn Set<T: ops::Clone>.difference_set(self: &Self, other: &Self): Set<T> {
 /// fails (leaving all elements owned and dropped safely on error).
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
+pub move fn Set.try_freeze(): FrozenSet<T> fails AllocError {
     var s = move self;
     if (s.len() == 0) {
-        return ok(FrozenSet<T>.using(s.allocator().clone()));
+        return ok(FrozenSet<T>::using(s.allocator().clone()));
     }
     let n = s.len();
     let keys_buf = try frozen::alloc_buffer<T>(s.allocator(), n);
@@ -343,7 +343,7 @@ pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
     let seeds = s.map.seed();
     /// SAFETY(init): `keys_buf[0..n)` is initialized by the loop and `s.map.clear_without_drop()` transfers ownership to `FrozenSet` without double-drop.
     unsafe {
-        let fs = try FrozenSet<T>.try_from_owned_keys_in(
+        let fs = try FrozenSet<T>::try_from_owned_keys_in(
             keys_buf,
             n,
             seeds.0,
@@ -356,7 +356,7 @@ pub fn Set.try_freeze(self: Self): FrozenSet<T> fails AllocError {
 }
 
 /// Consumes `self` and builds an immutable `FrozenSet<T>`. Panics if allocation fails.
-pub fn Set.freeze(self: Self): FrozenSet<T> {
+pub move fn Set.freeze(): FrozenSet<T> {
     match (move self).try_freeze() {
         ok(fs) => {
             return fs;
@@ -370,26 +370,26 @@ pub fn Set.freeze(self: Self): FrozenSet<T> {
 }
 
 /// Iterator over a set's values (`Set.iter`); items borrow the set.
-pub ref struct SetIter<T> impl iter::Iterator, Copy {
+pub ref struct SetIter<T>: iter::Iterator, Copy {
     inner: MapKeys<T, Present>;
 }
 
-type SetIter.Item = &T;
+type SetIter::Item = &T;
 
 /// The next value, or `null` at the end.
-pub fn SetIter.next(self: &mut Self): &T? from self.inner {
+pub mut fn SetIter.next(): &T? from self.inner {
     return self.inner.next();
 }
 
 /// Iterator taking a set's values out (`Set.drain`); dropping it empties the set.
-pub ref struct SetDrain<T: hash::Hash + ops::Eq> impl iter::Iterator {
+pub ref struct SetDrain<T: hash::Hash + ops::Eq>: iter::Iterator {
     inner: MapDrain<T, Present>;
 }
 
-type SetDrain.Item = T;
+type SetDrain::Item = T;
 
 /// The next value, moved out of the set, or `null` at the end.
-pub fn SetDrain.next(self: &mut Self): T? {
+pub mut fn SetDrain.next(): T? {
     if let kv = self.inner.next() {
         let entry = move kv;
         return entry.key;
@@ -398,15 +398,15 @@ pub fn SetDrain.next(self: &mut Self): T? {
 }
 
 /// Iterator over the values of one set that are in another (`Set.intersection`).
-pub ref struct Intersection<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
+pub ref struct Intersection<T: hash::Hash + ops::Eq>: iter::Iterator, Copy {
     inner: SetIter<T>;
     other: &Set<T>;
 }
 
-type Intersection.Item = &T;
+type Intersection::Item = &T;
 
 /// The next value also in the other set, or `null` at the end.
-pub fn Intersection.next(self: &mut Self): &T? from self.inner {
+pub mut fn Intersection.next(): &T? from self.inner {
     while (true) {
         if let value = self.inner.next() {
             if (self.other.contains(value)) {
@@ -420,15 +420,15 @@ pub fn Intersection.next(self: &mut Self): &T? from self.inner {
 }
 
 /// Iterator over the values of one set that are not in another (`Set.difference`).
-pub ref struct Difference<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
+pub ref struct Difference<T: hash::Hash + ops::Eq>: iter::Iterator, Copy {
     inner: SetIter<T>;
     other: &Set<T>;
 }
 
-type Difference.Item = &T;
+type Difference::Item = &T;
 
 /// The next value not in the other set, or `null` at the end.
-pub fn Difference.next(self: &mut Self): &T? from self.inner {
+pub mut fn Difference.next(): &T? from self.inner {
     while (true) {
         if let value = self.inner.next() {
             if (!self.other.contains(value)) {
@@ -454,7 +454,7 @@ fn borrow_from_set_pair<T: hash::Hash + ops::Eq>(_pair: SetPair<T>, ptr: const T
 }
 
 /// Iterator over the values in either set without duplicates (`Set.union`).
-pub ref struct Union<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
+pub ref struct Union<T: hash::Hash + ops::Eq>: iter::Iterator, Copy {
     pair: SetPair<T>;
     iter_a: SetIter<T>;
     iter_b: SetIter<T>;
@@ -462,10 +462,10 @@ pub ref struct Union<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
     in_b: bool;
 }
 
-type Union.Item = &T;
+type Union::Item = &T;
 
 /// The next value in `self` or in `other` and absent from `self`, or `null` at the end.
-pub fn Union.next(self: &mut Self): &T? from self.pair {
+pub mut fn Union.next(): &T? from self.pair {
     if (!self.in_b) {
         if let value = self.iter_a.next() {
             return borrow_from_set_pair(self.pair, &raw *value);
@@ -485,7 +485,7 @@ pub fn Union.next(self: &mut Self): &T? from self.pair {
 }
 
 /// Iterator over the values in one set or the other, but not both (`Set.symmetric_difference`).
-pub ref struct SymmetricDifference<T: hash::Hash + ops::Eq> impl iter::Iterator, Copy {
+pub ref struct SymmetricDifference<T: hash::Hash + ops::Eq>: iter::Iterator, Copy {
     pair: SetPair<T>;
     iter_a: SetIter<T>;
     iter_b: SetIter<T>;
@@ -494,10 +494,10 @@ pub ref struct SymmetricDifference<T: hash::Hash + ops::Eq> impl iter::Iterator,
     in_b: bool;
 }
 
-type SymmetricDifference.Item = &T;
+type SymmetricDifference::Item = &T;
 
 /// The next value present in exactly one of the two sets, or `null` at the end.
-pub fn SymmetricDifference.next(self: &mut Self): &T? from self.pair {
+pub mut fn SymmetricDifference.next(): &T? from self.pair {
     if (!self.in_b) {
         while (true) {
             if let value = self.iter_a.next() {

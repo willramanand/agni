@@ -28,7 +28,7 @@ pub interface MetricListener {
     /// Invoked synchronously when a `Counter`, `CounterF64`, `Gauge`, `GaugeF64`, or `Histogram`
     /// records a measurement.
     fn on_metric(
-        self: &Self,
+        
         info: &InstrumentInfo,
         value: MetricValue,
         tags: Slice<Tag>
@@ -40,7 +40,7 @@ pub interface MetricListener {
 /// Implementations must be `Share + Transfer`.
 pub interface TraceListener {
     /// Invoked synchronously when a recording `Span` ends via `end()` or `drop fn Span`.
-    fn on_span_end(self: &Self, span: &SpanRecord);
+    fn on_span_end(span: &SpanRecord);
 }
 
 struct ErasedMetric {
@@ -87,14 +87,14 @@ Registry<L: Share + Transfer> impl unsafe Transfer;
 
 fn new_registry<L: Share + Transfer>(): Registry<L> {
     return Registry<L> {
-        mu: Mutex<RegistryInner<L>>.new(
+        mu: Mutex<RegistryInner<L>>::new(
             RegistryInner<L> {
-                slots: ArrayList<Slot<L>>.new(),
-                free: ArrayList<u32>.new(),
+                slots: ArrayList<Slot<L>>::new(),
+                free: ArrayList<u32>::new(),
                 active_count: 0,
             }
         ),
-        cv: Condvar.new(),
+        cv: Condvar::new(),
     };
 }
 
@@ -158,7 +158,7 @@ fn registry_register<L: Share + Transfer>(
                 gen: 0,
                 in_free: false,
                 listener: move item,
-                active_tids: ArrayList<ActiveInvocation>.new(),
+                active_tids: ArrayList<ActiveInvocation>::new(),
             }
         );
     }
@@ -227,7 +227,7 @@ fn registry_dispatch<
                     first = move snap;
                 } else {
                     if (rest == null) {
-                        rest = ArrayList<Snapshot<L>>.new();
+                        rest = ArrayList<Snapshot<L>>::new();
                     }
                     if let list = &mut rest {
                         list.push(move snap);
@@ -282,8 +282,8 @@ fn registry_dispatch<
     rest = null;
 }
 
-static METRIC_REG: Once<Registry<ErasedMetric>> = Once.new();
-static TRACE_REG: Once<Registry<ErasedTrace>> = Once.new();
+static METRIC_REG: Once<Registry<ErasedMetric>> = Once::new();
+static TRACE_REG: Once<Registry<ErasedTrace>> = Once::new();
 
 fn dispatch_metric_impl(info: &InstrumentInfo, value: MetricValue, tags: Slice<Tag>) {
     if let reg = METRIC_REG.get() {
@@ -346,7 +346,7 @@ pub struct ListenerGuard {
 }
 
 /// Detaches this guard so the listener stays registered until process exit.
-pub fn ListenerGuard.detach(var self: Self) {
+pub move fn ListenerGuard.detach() {
     self.slot = NO_SLOT;
 }
 
@@ -376,14 +376,14 @@ drop fn ListenerGuard(self: &mut ListenerGuard) {
 pub fn register_metric_listener<L: MetricListener + Share + Transfer>(
     listener: L
 ): ListenerGuard {
-    return register_metric_listener_shared(AtomicShared.new(move listener));
+    return register_metric_listener_shared(AtomicShared::new(move listener));
 }
 
 /// Registers a shared `MetricListener` (`AtomicShared<L>`) and returns its RAII `ListenerGuard`.
 pub fn register_metric_listener_shared<L: MetricListener + Share + Transfer>(
     listener: AtomicShared<L>
 ): ListenerGuard {
-    let erased = AtomicShared.new(
+    let erased = AtomicShared::new(
         ErasedMetric {
             call: new fn [move listener](
                 info: &InstrumentInfo,
@@ -403,14 +403,14 @@ pub fn register_metric_listener_shared<L: MetricListener + Share + Transfer>(
 
 /// Registers a `TraceListener` and returns its RAII `ListenerGuard`.
 pub fn register_trace_listener<L: TraceListener + Share + Transfer>(listener: L): ListenerGuard {
-    return register_trace_listener_shared(AtomicShared.new(move listener));
+    return register_trace_listener_shared(AtomicShared::new(move listener));
 }
 
 /// Registers a shared `TraceListener` (`AtomicShared<L>`) and returns its RAII `ListenerGuard`.
 pub fn register_trace_listener_shared<L: TraceListener + Share + Transfer>(
     listener: AtomicShared<L>
 ): ListenerGuard {
-    let erased = AtomicShared.new(
+    let erased = AtomicShared::new(
         ErasedTrace {
             call: new fn [move listener](span: &SpanRecord) {
                 listener.get().on_span_end(span);

@@ -16,7 +16,7 @@ import std::meta;
 /// bytes. Structs and enums can opt into the derived `const for` implementation via `impl Hash`.
 @runtime::lang_item("Hash")
 pub interface Hash {
-    fn hash(self: &Self, state: &mut SipHash13) {
+    fn hash(state: &mut SipHash13) {
         const for <linear ref F: Hash>(f in meta::fields<Self>()) {
             f.get(self).hash(state);
         }
@@ -37,13 +37,13 @@ pub interface Hash {
 /// A streaming 64-bit hash: `write` any number of times, then `finish` (which does not reset
 /// the state, so writing may continue).
 pub interface Hasher {
-    fn write(self: &mut Self, bytes: Slice<u8>);
-    fn finish(self: &Self): u64;
+    mut fn write(bytes: Slice<u8>);
+    fn finish(): u64;
 }
 
 /// Keyed SipHash-1-3, 64-bit output. `with_keys` picks the 128-bit key as two little-endian halves;
 /// the same key and bytes always give the same hash, also across differently split `write` calls.
-pub struct SipHash13 impl Hasher, Copy, Plain {
+pub struct SipHash13: Hasher, Copy, Plain {
     v0: u64;
     v1: u64;
     v2: u64;
@@ -55,12 +55,12 @@ pub struct SipHash13 impl Hasher, Copy, Plain {
 }
 
 /// A hasher with the all-zero key.
-pub fn SipHash13.new(): SipHash13 {
-    return SipHash13.with_keys(0, 0);
+pub fn SipHash13::new(): SipHash13 {
+    return SipHash13::with_keys(0, 0);
 }
 
 /// A hasher keyed by `k0` (key bytes 0..8, little-endian) and `k1` (bytes 8..16).
-pub fn SipHash13.with_keys(k0: u64, k1: u64): SipHash13 {
+pub fn SipHash13::with_keys(k0: u64, k1: u64): SipHash13 {
     return SipHash13 {
         v0: k0 ^ 0x736f6d6570736575,
         v1: k1 ^ 0x646f72616e646f6d,
@@ -76,7 +76,7 @@ fn rotl(x: u64, b: u64): u64 {
     return (x << b) | (x >> (64 - b));
 }
 
-fn SipHash13.round(self: &mut Self) {
+mut fn SipHash13.round() {
     self.v0 = self.v0 +% self.v1;
     self.v1 = rotl(self.v1, 13) ^ self.v0;
     self.v0 = rotl(self.v0, 32);
@@ -90,14 +90,14 @@ fn SipHash13.round(self: &mut Self) {
 }
 
 // One message word, c = 1 round.
-fn SipHash13.compress(self: &mut Self, m: u64) {
+mut fn SipHash13.compress(m: u64) {
     self.v3 = self.v3 ^ m;
     self.round();
     self.v0 = self.v0 ^ m;
 }
 
 /// Feeds the low `size` bytes (1..=8) of `x`, little-endian; the upper bytes of `x` are zero.
-fn SipHash13.short_write(self: &mut Self, x: u64, size: usize) {
+mut fn SipHash13.short_write(x: u64, size: usize) {
     self.length += size;
     let filled = self.ntail;
     self.tail = self.tail | (x << ((8 * filled) as u64));
@@ -127,7 +127,7 @@ fn word_le(bytes: Slice<u8>, at: usize): u64 {
 }
 
 /// Feeds `bytes` in order.
-pub fn SipHash13.write(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn SipHash13.write(bytes: Slice<u8>) {
     let n = bytes.len();
     var i: usize = 0;
     while (self.ntail != 0 && i < n) {
@@ -149,7 +149,7 @@ pub fn SipHash13.write(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// The 64-bit hash of everything written so far; the state is unchanged.
-pub fn SipHash13.finish(self: &Self): u64 {
+pub fn SipHash13.finish(): u64 {
     var s = SipHash13 {
         v0: self.v0,
         v1: self.v1,
@@ -169,33 +169,33 @@ pub fn SipHash13.finish(self: &Self): u64 {
 }
 
 /// Feeds one byte.
-pub fn SipHash13.write_u8(self: &mut Self, x: u8) {
+pub mut fn SipHash13.write_u8(x: u8) {
     self.short_write(x, 1);
 }
 
 /// Feeds 2 little-endian bytes.
-pub fn SipHash13.write_u16(self: &mut Self, x: u16) {
+pub mut fn SipHash13.write_u16(x: u16) {
     self.short_write(x, 2);
 }
 
 /// Feeds 4 little-endian bytes.
-pub fn SipHash13.write_u32(self: &mut Self, x: u32) {
+pub mut fn SipHash13.write_u32(x: u32) {
     self.short_write(x, 4);
 }
 
 /// Feeds 8 little-endian bytes.
-pub fn SipHash13.write_u64(self: &mut Self, x: u64) {
+pub mut fn SipHash13.write_u64(x: u64) {
     self.short_write(x, 8);
 }
 
 /// Feeds 8 little-endian bytes (`usize` is 64-bit on every Agni target).
-pub fn SipHash13.write_usize(self: &mut Self, x: usize) {
+pub mut fn SipHash13.write_usize(x: usize) {
     self.short_write(x as u64, 8);
 }
 
 /// Feeds text as UTF-8 bytes, then `0xff` (a byte no UTF-8 text contains, so `("ab", "c")` and
 /// `("a", "bc")` feed different bytes). `text` is any `Text`.
-pub fn SipHash13.write_str<ref T: Text>(self: &mut Self, text: T) {
+pub mut fn SipHash13.write_str<ref T: Text>(text: T) {
     self.write(text.view().bytes());
     self.write_u8(0xff);
 }
@@ -232,7 +232,7 @@ pub fn SipHash13.write_str<ref T: Text>(self: &mut Self, text: T) {
 /// }
 /// ```
 pub fn hash_one<ref T: Hash>(k0: u64, k1: u64, value: &T): u64 {
-    var state = SipHash13.with_keys(k0, k1);
+    var state = SipHash13::with_keys(k0, k1);
     value.hash(&mut state);
     return state.finish();
 }
@@ -240,7 +240,7 @@ pub fn hash_one<ref T: Hash>(k0: u64, k1: u64, value: &T): u64 {
 sv::StringView impl Hash;
 
 /// Feeds borrowed UTF-8 text via `write_str`, matching `std::string::String.hash`.
-pub fn sv::StringView.hash(self: &sv::StringView, state: &mut SipHash13) {
+pub fn sv::StringView.hash(state: &mut SipHash13) {
     state.write_str(*self);
 }
 
@@ -258,27 +258,27 @@ bool impl Hash;
 char impl Hash;
 
 /// Feeds 1 byte.
-pub fn u8.hash(self: &u8, state: &mut SipHash13) {
+pub fn u8.hash(state: &mut SipHash13) {
     state.write_u8(*self);
 }
 
 /// Feeds 2 little-endian bytes.
-pub fn u16.hash(self: &u16, state: &mut SipHash13) {
+pub fn u16.hash(state: &mut SipHash13) {
     state.write_u16(*self);
 }
 
 /// Feeds 4 little-endian bytes.
-pub fn u32.hash(self: &u32, state: &mut SipHash13) {
+pub fn u32.hash(state: &mut SipHash13) {
     state.write_u32(*self);
 }
 
 /// Feeds 8 little-endian bytes.
-pub fn u64.hash(self: &u64, state: &mut SipHash13) {
+pub fn u64.hash(state: &mut SipHash13) {
     state.write_u64(*self);
 }
 
 /// Feeds 8 little-endian bytes.
-pub fn usize.hash(self: &usize, state: &mut SipHash13) {
+pub fn usize.hash(state: &mut SipHash13) {
     state.write_usize(*self);
 }
 
@@ -298,32 +298,32 @@ fn twos(v: i64, width: u64): u64 {
 }
 
 /// Feeds the two's-complement byte.
-pub fn i8.hash(self: &i8, state: &mut SipHash13) {
+pub fn i8.hash(state: &mut SipHash13) {
     state.short_write(twos(*self, 8), 1);
 }
 
 /// Feeds 2 two's-complement little-endian bytes.
-pub fn i16.hash(self: &i16, state: &mut SipHash13) {
+pub fn i16.hash(state: &mut SipHash13) {
     state.short_write(twos(*self, 16), 2);
 }
 
 /// Feeds 4 two's-complement little-endian bytes.
-pub fn i32.hash(self: &i32, state: &mut SipHash13) {
+pub fn i32.hash(state: &mut SipHash13) {
     state.short_write(twos(*self, 32), 4);
 }
 
 /// Feeds 8 two's-complement little-endian bytes.
-pub fn i64.hash(self: &i64, state: &mut SipHash13) {
+pub fn i64.hash(state: &mut SipHash13) {
     state.short_write(twos(*self, 64), 8);
 }
 
 /// Feeds 8 two's-complement little-endian bytes.
-pub fn isize.hash(self: &isize, state: &mut SipHash13) {
+pub fn isize.hash(state: &mut SipHash13) {
     state.short_write(twos((*self) as i64, 64), 8);
 }
 
 /// Feeds 1 byte: 1 for `true`, 0 for `false`.
-pub fn bool.hash(self: &bool, state: &mut SipHash13) {
+pub fn bool.hash(state: &mut SipHash13) {
     if (*self) {
         state.write_u8(1);
     } else {
@@ -332,7 +332,7 @@ pub fn bool.hash(self: &bool, state: &mut SipHash13) {
 }
 
 /// Feeds the scalar value as 4 little-endian bytes.
-pub fn char.hash(self: &char, state: &mut SipHash13) {
+pub fn char.hash(state: &mut SipHash13) {
     state.write_u32((*self) as u32);
 }
 
@@ -2411,38 +2411,38 @@ const T7: u32[256] = [
 /// Incremental IEEE 802.3 CRC-32 hasher (`update` bytes, then `finish` without resetting).
 /// Polynomial `0x04C11DB7` (reflected `0xEDB88320`), initial state `0xFFFFFFFF`, final XOR
 /// `0xFFFFFFFF` (matches RFC 1952 gzip, PKWARE ZIP, and PNG).
-pub struct Crc32 impl Eq, Copy, Plain {
+pub struct Crc32: Eq, Copy, Plain {
     state: u32;
 }
 
 /// Equality check comparing the internal CRC-32 accumulator state.
-pub fn Crc32.Eq.eq(self: &Self, other: &Self): bool {
+pub fn Crc32::Eq.eq(other: &Self): bool {
     return self.state == other.state;
 }
 
 /// Creates a new `Crc32` hasher initialized to the standard initial state.
-pub fn Crc32.new(): Self {
+pub fn Crc32::new(): Self {
     return Crc32 { state: 0xFFFFFFFF };
 }
 
 /// Creates a `Crc32` hasher seeded from a previously finalized CRC-32 checksum `crc`.
-pub fn Crc32.from_initial(crc: u32): Self {
+pub fn Crc32::from_initial(crc: u32): Self {
     return Crc32 { state: ~crc };
 }
 
 /// Resets the hasher back to its initial state.
-pub fn Crc32.reset(self: &mut Self) {
+pub mut fn Crc32.reset() {
     self.state = 0xFFFFFFFF;
 }
 
 /// Feeds a single byte into the CRC-32 state.
-pub fn Crc32.update_byte(self: &mut Self, b: u8) {
+pub mut fn Crc32.update_byte(b: u8) {
     let c = self.state;
     self.state = T0[((c ^ (b as u32)) & 0xFF) as usize] ^ (c >> 8);
 }
 
 /// Feeds `bytes` into the CRC-32 state using slicing-by-8 over 8-byte blocks.
-pub fn Crc32.update(self: &mut Self, bytes: Slice<u8>) {
+pub mut fn Crc32.update(bytes: Slice<u8>) {
     var c = self.state;
     let n = bytes.len();
     var i: usize = 0;
@@ -2461,13 +2461,13 @@ pub fn Crc32.update(self: &mut Self, bytes: Slice<u8>) {
 }
 
 /// Returns the finalized IEEE 802.3 CRC-32 checksum without mutating or resetting the state.
-pub fn Crc32.finish(self: &Self): u32 {
+pub fn Crc32.finish(): u32 {
     return ~self.state;
 }
 
 /// Computes the IEEE 802.3 CRC-32 checksum of `bytes`.
 pub fn crc32(bytes: Slice<u8>): u32 {
-    var h = Crc32.new();
+    var h = Crc32::new();
     h.update(bytes);
     return h.finish();
 }

@@ -32,23 +32,23 @@ pub struct Notify {
 }
 
 /// Operation returned by `Notify.notified()` completing once woken or claiming a stored permit.
-pub struct Notified impl task::Operation {
+pub struct Notified: task::Operation {
     state: AtomicShared<Mutex<NotifyState>>;
     waiter_id: u64;
     done: bool;
 }
 
-type Notified.Output = bool;
+type Notified::Output = bool;
 
 /// Creates a new `Notify` with no stored permits.
-pub fn Notify.new(): Notify {
+pub fn Notify::new(): Notify {
     return Notify {
-        state: AtomicShared<Mutex<NotifyState>>.new(
-            Mutex<NotifyState>.new(
+        state: AtomicShared<Mutex<NotifyState>>::new(
+            Mutex<NotifyState>::new(
                 NotifyState {
                     stored_permits: 0,
                     next_id: 1,
-                    waiters: ArrayList<WaiterSlot>.new(),
+                    waiters: ArrayList<WaiterSlot>::new(),
                 }
             )
         ),
@@ -56,17 +56,17 @@ pub fn Notify.new(): Notify {
 }
 
 /// Returns another handle sharing the same underlying notification state.
-pub fn Notify.clone(self: &Self): Notify {
+pub fn Notify.clone(): Notify {
     return Notify { state: self.state.clone() };
 }
 
 /// Returns an `Operation` that completes on the next permit or notification.
-pub fn Notify.notified(self: &Self): Notified {
+pub fn Notify.notified(): Notified {
     return Notified { state: self.state.clone(), waiter_id: 0, done: false, };
 }
 
 /// Wakes one registered waiter (at most once), or stores one permit if none is waiting.
-pub fn Notify.notify_one(self: &Self) {
+pub fn Notify.notify_one() {
     var wake_target: Waker? = null;
     {
         var guard = self.state.get().lock();
@@ -92,8 +92,8 @@ pub fn Notify.notify_one(self: &Self) {
 }
 
 /// Wakes every currently registered un-notified waiter once.
-pub fn Notify.notify_all(self: &Self) {
-    var to_wake = ArrayList<Waker>.new();
+pub fn Notify.notify_all() {
+    var to_wake = ArrayList<Waker>::new();
     {
         var guard = self.state.get().lock();
         let st = guard.get_mut();
@@ -120,7 +120,7 @@ pub fn Notify.notify_all(self: &Self) {
 /// Polls readiness of this notification operation, registering `cx.waker()` while pending.
 pub fn Notified.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
     if (self.done) {
-        return task::Poll<bool>.ready { value: true };
+        return task::Poll<bool>::ready { value: true };
     }
     var guard = self.state.get().lock();
     let st = guard.get_mut();
@@ -128,7 +128,7 @@ pub fn Notified.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
         if (st.stored_permits > 0) {
             st.stored_permits = 0;
             self.done = true;
-            return task::Poll<bool>.ready { value: true };
+            return task::Poll<bool>::ready { value: true };
         }
         let id = st.next_id;
         st.next_id += 1;
@@ -136,7 +136,7 @@ pub fn Notified.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
             WaiterSlot { id: id, waker: cx.waker().clone(), wake_kind: 0 }
         );
         self.waiter_id = id;
-        return task::Poll<bool>.pending;
+        return task::Poll<bool>::pending;
     }
     var i: usize = 0;
     while (i < st.waiters.len()) {
@@ -145,7 +145,7 @@ pub fn Notified.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
                 st.waiters.remove(i);
                 self.waiter_id = 0;
                 self.done = true;
-                return task::Poll<bool>.ready { value: true };
+                return task::Poll<bool>::ready { value: true };
             }
             var replace_waker = true;
             if let existing = &st.waiters[i].waker {
@@ -156,13 +156,13 @@ pub fn Notified.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
             if (replace_waker) {
                 st.waiters[i].waker = cx.waker().clone();
             }
-            return task::Poll<bool>.pending;
+            return task::Poll<bool>::pending;
         }
         i += 1;
     }
     self.waiter_id = 0;
     self.done = true;
-    return task::Poll<bool>.ready { value: true };
+    return task::Poll<bool>::ready { value: true };
 }
 
 /// Removes an unconsumed waiter registration and forwards its permit if already notified.

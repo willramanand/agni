@@ -34,7 +34,7 @@ const LOCK_HELD: u32 = 1;
 
 ref struct GroupSlot<ref O: task::Operation> {
     op: O?;
-    out: memory_core::Uninit<O.Output>;
+    out: memory_core::Uninit<O::Output>;
     has_out: bool;
     scope: task::Scope;
     core: AtomicShared<GroupCore>;
@@ -71,7 +71,7 @@ struct GroupCore {
 /// SAFETY(sync): `lock` is an atomic spinlock serializing every mutation of `inner`; all stored wakers and cancel state are `Share + Transfer`.
 GroupCore impl unsafe Share;
 
-ref struct GroupLockGuard impl not Transfer {
+ref struct GroupLockGuard: not Transfer {
     core: &GroupCore;
 }
 
@@ -79,7 +79,7 @@ drop fn GroupLockGuard(self: &mut GroupLockGuard) {
     self.core.lock.store_explicit(LOCK_FREE, .release);
 }
 
-fn GroupCore.acquire_lock(self: &Self): GroupLockGuard {
+fn GroupCore.acquire_lock(): GroupLockGuard {
     while (true) {
         match self.lock.compare_exchange_weak_explicit(
             LOCK_FREE,
@@ -98,7 +98,7 @@ fn GroupCore.acquire_lock(self: &Self): GroupLockGuard {
 
 /// Summary reported by `await (move g).close()` detailing remaining completed outputs dropped
 /// unobserved and unfinished tasks that were cancelled.
-pub struct Unobserved<T> impl Copy {
+pub struct Unobserved<T>: Copy {
     /// Number of completed child outputs dropped without being retrieved via `next`.
     pub count: usize;
     /// Number of children that were cancelled or aborted during shutdown.
@@ -107,7 +107,7 @@ pub struct Unobserved<T> impl Copy {
 
 /// Linear borrowing task group bounding `cap` concurrent child operations `O`. Must be consumed via
 /// `await (move g).close()` (or `group::collect_all` / `group::join_results`).
-pub linear ref struct Group<ref O: task::Operation> impl not Transfer {
+pub linear ref struct Group<ref O: task::Operation>: not Transfer {
     core: AtomicShared<GroupCore>;
     cap: usize;
     // Anchor carries `O` borrow positions onto `*self` so child loans stay tracked by Agni (`D1023`).
@@ -125,7 +125,7 @@ fn slot_ptr_at<ref O: task::Operation>(buf_addr: usize, idx: usize): GroupSlot<O
 fn poll_slot_op<ref O: task::Operation>(
     sp: GroupSlot<O>*,
     cx: &mut task::Cx
-): task::Poll<O.Output>? {
+): task::Poll<O::Output>? {
     /// SAFETY(confined): `sp` points to a live slot exclusively owned by the current polling context.
     unsafe {
         if let op = &mut (*sp).op {
@@ -153,7 +153,7 @@ fn poll_group_slot<ref O: task::Operation>(slot_addr: usize, cx: &mut task::Cx):
                     {
                         let _guard = core.acquire_lock();
                         var ianchor: u8 = 0;
-                        let iview = SliceMut.from_raw_parts_mut(
+                        let iview = SliceMut::from_raw_parts_mut(
                             &mut ianchor,
                             core.inner.get_ptr(),
                             1
@@ -180,12 +180,12 @@ fn poll_group_slot<ref O: task::Operation>(slot_addr: usize, cx: &mut task::Cx):
 }
 
 /// Creates a structured `Group<O>` backed by the global heap with room for `cap` children (`cap >= 1`).
-pub fn Group.new(cap: usize): Group<O> {
-    return Group<O>.using(cap, AllocRef.heap());
+pub fn Group::new(cap: usize): Group<O> {
+    return Group<O>::using(cap, AllocRef::heap());
 }
 
 /// Creates a structured `Group<O>` backed by `allocator` with one slot-table allocation for `cap` children (`cap >= 1`).
-pub fn Group.using(cap: usize, allocator: AllocRef): Group<O> {
+pub fn Group::using(cap: usize, allocator: AllocRef): Group<O> {
     let effective_cap = if (cap == 0) { 1 as usize } else { cap };
     let slot_size = memory_core::size_of<GroupSlot<O>>();
     let slot_align = memory_core::align_of<GroupSlot<O>>();
@@ -195,21 +195,21 @@ pub fn Group.using(cap: usize, allocator: AllocRef): Group<O> {
         "task::Group: slot capacity overflow"
     );
     let total_bytes = slot_size * effective_cap;
-    let cs = task::CancelScope.new();
+    let cs = task::CancelScope::new();
     let base_scope = cs.scope();
-    var free = ArrayList<usize>.using(allocator.clone());
+    var free = ArrayList<usize>::using(allocator.clone());
     free.reserve(effective_cap);
     var j = effective_cap;
     while (j > 0) {
         j -= 1;
         free.push_within_capacity(j);
     }
-    let completed = Deque<usize>.with_capacity_in(effective_cap, allocator.clone());
-    var tokens = ArrayList<task::SpawnToken?>.using(allocator.clone());
+    let completed = Deque<usize>::with_capacity_in(effective_cap, allocator.clone());
+    var tokens = ArrayList<task::SpawnToken?>::using(allocator.clone());
     tokens.reserve(effective_cap);
     var buf_addr: usize = 0;
     if (total_bytes > 0) {
-        match Layout.from_size_align(total_bytes, slot_align) {
+        match Layout::from_size_align(total_bytes, slot_align) {
             ok(layout) => {
                 match allocator.alloc(layout) {
                     ok(raw) => {
@@ -229,10 +229,10 @@ pub fn Group.using(cap: usize, allocator: AllocRef): Group<O> {
         tokens.push_within_capacity(null);
         i += 1;
     }
-    let core = AtomicShared.new(
+    let core = AtomicShared::new(
         GroupCore {
-            lock: Atomic.new(LOCK_FREE),
-            inner: InteriorMut.new(
+            lock: Atomic::new(LOCK_FREE),
+            inner: InteriorMut::new(
                 GroupCoreInner {
                     cancel: move cs,
                     linked_outer: false,
@@ -262,7 +262,7 @@ pub fn Group.using(cap: usize, allocator: AllocRef): Group<O> {
             p.write(
                 GroupSlot<O> {
                     op: null,
-                    out: memory_core::Uninit<O.Output>.new(),
+                    out: memory_core::Uninit<O::Output>::new(),
                     has_out: false,
                     scope: base_scope.clone(),
                     core: core.clone(),
@@ -277,7 +277,7 @@ pub fn Group.using(cap: usize, allocator: AllocRef): Group<O> {
 }
 
 /// Returns the fixed maximum number of concurrent children this group can hold.
-pub fn Group.capacity(self: &Self): usize {
+pub fn Group.capacity(): usize {
     return self.cap;
 }
 
@@ -286,7 +286,7 @@ fn core_active(c: &GroupCore): usize {
     /// SAFETY(sync): `c.lock` is held while reading `running`.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
         let gi = &view[0];
         if (gi.closed) {
             return 0;
@@ -296,18 +296,18 @@ fn core_active(c: &GroupCore): usize {
 }
 
 /// Returns the number of child operations currently active (pending, spawned, or running inline).
-pub fn Group.active(self: &Self): usize {
+pub fn Group.active(): usize {
     return core_active(self.core.get());
 }
 
 /// Returns total occupied slots (both active children and finished results waiting for `next`).
-pub fn Group.len(self: &Self): usize {
+pub fn Group.len(): usize {
     let c = self.core.get();
     let _guard = c.acquire_lock();
     /// SAFETY(sync): `c.lock` is held while reading slot counts.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
         let gi = &view[0];
         if (gi.closed) {
             return 0;
@@ -321,24 +321,24 @@ fn core_is_cancelled(c: &GroupCore): bool {
     /// SAFETY(sync): `c.lock` is held while reading `cancel.is_cancelled()`.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
         return view[0].cancel.is_cancelled();
     }
 }
 
 /// True if this group's `CancelScope` has been cancelled.
-pub fn Group.is_cancelled(self: &Self): bool {
+pub fn Group.is_cancelled(): bool {
     return core_is_cancelled(self.core.get());
 }
 
 fn core_cancel(c: &GroupCore) {
-    var child_scope = task::Scope.none();
+    var child_scope = task::Scope::none();
     {
         let _guard = c.acquire_lock();
         /// SAFETY(sync): `c.lock` is held while firing group `CancelScope`.
         unsafe {
             var anchor: u8 = 0;
-            let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
             let gi = &mut view[0];
             gi.cancel.cancel();
             child_scope = gi.cancel.scope();
@@ -348,7 +348,7 @@ fn core_cancel(c: &GroupCore) {
 }
 
 /// Cancels this group's `CancelScope` and propagates cancellation to all spawned children without cancelling the parent scope.
-pub fn Group.cancel(self: &Self) {
+pub fn Group.cancel() {
     core_cancel(self.core.get());
 }
 
@@ -357,12 +357,12 @@ fn ensure_linked_slots<ref O: task::Operation>(c: &GroupCore, outer_scope: &task
     /// SAFETY(sync): `c.lock` is held while linking `Group`'s `CancelScope` under `outer_scope` at most once.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
         let gi = &mut view[0];
         if (!gi.closed && !gi.linked_outer && outer_scope.has_state()) {
             gi.linked_outer = true;
             let was_cancelled = gi.cancel.is_cancelled();
-            var child_cs = task::CancelScope.child_of(outer_scope);
+            var child_cs = task::CancelScope::child_of(outer_scope);
             if (was_cancelled) {
                 child_cs.cancel();
             }
@@ -386,7 +386,7 @@ fn dispatch_slots<ref O: task::Operation>(c: &GroupCore, cx: &mut task::Cx) {
         /// SAFETY(sync): `c.lock` is held while reading slot table bounds.
         unsafe {
             var anchor: u8 = 0;
-            let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
             if (view[0].closed) {
                 return;
             }
@@ -408,7 +408,7 @@ fn dispatch_slots<ref O: task::Operation>(c: &GroupCore, cx: &mut task::Cx) {
                     {
                         let _tguard = c.acquire_lock();
                         var tanchor: u8 = 0;
-                        let tview = SliceMut.from_raw_parts_mut(
+                        let tview = SliceMut::from_raw_parts_mut(
                             &mut tanchor,
                             c.inner.get_ptr(),
                             1
@@ -441,7 +441,7 @@ fn poll_inline_slots<ref O: task::Operation>(c: &GroupCore, cx: &mut task::Cx): 
         /// SAFETY(sync): `c.lock` is held while advancing round-robin cursor.
         unsafe {
             var anchor: u8 = 0;
-            let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
             let gi = &mut view[0];
             if (gi.closed || gi.cap == 0) {
                 return false;
@@ -465,7 +465,7 @@ fn poll_inline_slots<ref O: task::Operation>(c: &GroupCore, cx: &mut task::Cx): 
                 var prev_scope = cx.replace_scope(move child_scope);
                 let ready_now = poll_group_slot<O>(sp.expose_provenance(), cx);
                 cx.replace_scope(
-                    memory_core::replace(&mut prev_scope, task::Scope.none())
+                    memory_core::replace(&mut prev_scope, task::Scope::none())
                 );
                 if (ready_now) {
                     any_finished = true;
@@ -478,13 +478,13 @@ fn poll_inline_slots<ref O: task::Operation>(c: &GroupCore, cx: &mut task::Cx): 
 
 fn claim_free_slot(c: &GroupCore): (usize?, task::Scope, usize) {
     var free_idx: usize? = null;
-    var child_scope = task::Scope.none();
+    var child_scope = task::Scope::none();
     var buf: usize = 0;
     let _guard = c.acquire_lock();
     /// SAFETY(sync): `c.lock` is held while claiming a free slot index.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
         let gi = &mut view[0];
         if (!gi.closed) {
             if let idx = gi.free.pop() {
@@ -503,7 +503,7 @@ fn register_group_waiter(c: &GroupCore, w: task::Waker) {
     /// SAFETY(sync): `c.lock` is held while saving `waiter` for child completion wakeup.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
         if (!view[0].closed) {
             view[0].waiter = move w;
         }
@@ -512,7 +512,7 @@ fn register_group_waiter(c: &GroupCore, w: task::Waker) {
 
 /// Attempts to place `op` in a free slot synchronously without waiting; fails with `op` if full.
 /// @fails Returns ownership of the operation when no slot is available.
-pub fn Group.try_spawn(self: &mut Self, op: O): void fails O from op {
+pub mut fn Group.try_spawn(op: O): void fails O from op {
     let (free_idx, child_scope, buf) = claim_free_slot(self.core.get());
     if let idx = free_idx {
         let sp = slot_ptr_at<O>(buf, idx);
@@ -527,7 +527,7 @@ pub fn Group.try_spawn(self: &mut Self, op: O): void fails O from op {
     return err(op);
 }
 
-fn pop_completed_slot<ref O: task::Operation>(c: &GroupCore): O.Output? {
+fn pop_completed_slot<ref O: task::Operation>(c: &GroupCore): O::Output? {
     var idx_opt: usize? = null;
     var buf: usize = 0;
     var tok: task::SpawnToken? = null;
@@ -536,7 +536,7 @@ fn pop_completed_slot<ref O: task::Operation>(c: &GroupCore): O.Output? {
         /// SAFETY(sync): `c.lock` is held while popping a completed child index and detaching its token handle.
         unsafe {
             var anchor: u8 = 0;
-            let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
             let gi = &mut view[0];
             if (!gi.closed) {
                 if let idx = gi.completed.pop_front() {
@@ -561,7 +561,7 @@ fn pop_completed_slot<ref O: task::Operation>(c: &GroupCore): O.Output? {
                 let _guard2 = c.acquire_lock();
                 // `c.lock` is held while returning `idx` to `free`.
                 var anchor2: u8 = 0;
-                let view2 = SliceMut.from_raw_parts_mut(
+                let view2 = SliceMut::from_raw_parts_mut(
                     &mut anchor2,
                     c.inner.get_ptr(),
                     1
@@ -572,7 +572,7 @@ fn pop_completed_slot<ref O: task::Operation>(c: &GroupCore): O.Output? {
             let _guard3 = c.acquire_lock();
             // `c.lock` is held while returning `idx` to `free`.
             var anchor3: u8 = 0;
-            let view3 = SliceMut.from_raw_parts_mut(&mut anchor3, c.inner.get_ptr(), 1);
+            let view3 = SliceMut::from_raw_parts_mut(&mut anchor3, c.inner.get_ptr(), 1);
             view3[0].free.push(idx);
             return null;
         }
@@ -585,7 +585,7 @@ fn core_has_active_or_pending(c: &GroupCore): bool {
     /// SAFETY(sync): `c.lock` is held while inspecting `running` and `completed`.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
         let gi = &view[0];
         if (gi.closed) {
             return false;
@@ -599,7 +599,7 @@ fn core_has_running(c: &GroupCore): bool {
     /// SAFETY(sync): `c.lock` is held while reading `running`.
     unsafe {
         var anchor: u8 = 0;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
         let gi = &view[0];
         if (gi.closed) {
             return false;
@@ -622,13 +622,13 @@ fn free_completed_slots<ref O: task::Operation>(c: &GroupCore): usize {
 }
 
 /// Operation spawning `op` onto `group`, waiting cleanly for a free slot if `group` is at capacity.
-pub ref struct GroupSpawn<ref O: task::Operation> impl task::Operation, not Transfer {
+pub ref struct GroupSpawn<ref O: task::Operation>: task::Operation, not Transfer {
     core: AtomicShared<GroupCore>;
     pending: O?;
     done: bool;
 }
 
-type GroupSpawn.Output = bool;
+type GroupSpawn::Output = bool;
 
 /// Polls until `pending` is claimed into a group slot and scheduled via `cx.spawner` (or inline).
 pub fn GroupSpawn.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool> {
@@ -655,7 +655,7 @@ pub fn GroupSpawn.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool>
             }
             dispatch_slots<O>(c, cx);
             self.done = true;
-            return task::Poll<bool>.ready { value: true };
+            return task::Poll<bool>::ready { value: true };
         }
     }
     // Group was full: free finished void/drain inline children or await a completion wakeup.
@@ -679,7 +679,7 @@ pub fn GroupSpawn.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool>
             }
             dispatch_slots<O>(c, cx);
             self.done = true;
-            return task::Poll<bool>.ready { value: true };
+            return task::Poll<bool>::ready { value: true };
         }
     }
     if (!core_has_running(c)) {
@@ -689,62 +689,62 @@ pub fn GroupSpawn.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool>
         unsafe {
             discard memory_core::replace(&mut self.pending, null);
         }
-        return task::Poll<bool>.ready { value: false };
+        return task::Poll<bool>::ready { value: false };
     }
     register_group_waiter(c, cx.waker().clone());
-    return task::Poll<bool>.pending;
+    return task::Poll<bool>::pending;
 }
 
 /// Spawns `op` into this group (waiting when the slot table is full for backpressure).
-pub fn Group.spawn (self: &mut Self, op: O): GroupSpawn<O> from op {
+pub mut fn Group.spawn (op: O): GroupSpawn<O> from op {
     return GroupSpawn<O> { core: self.core.clone(), pending: move op, done: false };
 }
 
 /// Operation returning the next completed child output in completion order, or `null` when empty.
-pub struct GroupNext<ref O: task::Operation> impl task::Operation, not Transfer {
+pub struct GroupNext<ref O: task::Operation>: task::Operation, not Transfer {
     core: AtomicShared<GroupCore>;
     done: bool;
 }
 
-type GroupNext.Output = O.Output?;
+type GroupNext::Output = O::Output?;
 
 /// Polls for a completed child output; awaits children or drives inline ones when pending.
-pub fn GroupNext.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O.Output?> {
+pub fn GroupNext.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<O::Output?> {
     assert(!self.done, "task::GroupNext polled after completion");
     let c = self.core.get();
     ensure_linked_slots<O>(c, &cx.scope);
     dispatch_slots<O>(c, cx);
     if let val = pop_completed_slot<O>(c) {
         self.done = true;
-        return task::Poll<O.Output?>.ready { value: move val };
+        return task::Poll<O::Output?>::ready { value: move val };
     }
     if (!core_has_active_or_pending(c)) {
         self.done = true;
-        return task::Poll<O.Output?>.ready { value: null };
+        return task::Poll<O::Output?>::ready { value: null };
     }
     if (poll_inline_slots<O>(c, cx)) {
         if let val = pop_completed_slot<O>(c) {
             self.done = true;
-            return task::Poll<O.Output?>.ready { value: move val };
+            return task::Poll<O::Output?>::ready { value: move val };
         }
     }
     register_group_waiter(c, cx.waker().clone());
-    return task::Poll<O.Output?>.pending;
+    return task::Poll<O::Output?>::pending;
 }
 
 /// Awaits the next completed child output in completion order (`null` once all children finished).
-pub fn Group.next(self: &mut Self): GroupNext<O> {
+pub mut fn Group.next(): GroupNext<O> {
     return GroupNext<O> { core: self.core.clone(), done: false };
 }
 
 /// Operation joining all currently spawned children without cancelling, draining their results.
-pub struct GroupWait<ref O: task::Operation> impl task::Operation, not Transfer {
+pub struct GroupWait<ref O: task::Operation>: task::Operation, not Transfer {
     core: AtomicShared<GroupCore>;
     drained: usize;
     done: bool;
 }
 
-type GroupWait.Output = usize;
+type GroupWait::Output = usize;
 
 /// Polls until every child currently in the group completes, returning total outputs drained.
 pub fn GroupWait.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<usize> {
@@ -759,20 +759,20 @@ pub fn GroupWait.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<usize>
     self.drained += free_completed_slots<O>(c);
     if (!core_has_active_or_pending(c)) {
         self.done = true;
-        return task::Poll<usize>.ready { value: self.drained };
+        return task::Poll<usize>::ready { value: self.drained };
     }
     register_group_waiter(c, cx.waker().clone());
-    return task::Poll<usize>.pending;
+    return task::Poll<usize>::pending;
 }
 
 /// Awaits and drains all active children cleanly without cancelling them first.
-pub fn Group.wait(self: &mut Self): GroupWait<O> {
+pub mut fn Group.wait(): GroupWait<O> {
     return GroupWait<O> { core: self.core.clone(), drained: 0, done: false };
 }
 
 /// Consuming shutdown operation for `Group`: cancels remaining unfinished children, awaits and
 /// drains all running tasks before exit, and releases slot storage cleanly (`await (move g).close()`).
-pub ref struct GroupClose<ref O: task::Operation> impl task::Operation, not Transfer {
+pub ref struct GroupClose<ref O: task::Operation>: task::Operation, not Transfer {
     core: AtomicShared<GroupCore>;
     loan_anchor: O?;
     unobserved: usize;
@@ -780,10 +780,10 @@ pub ref struct GroupClose<ref O: task::Operation> impl task::Operation, not Tran
     done: bool;
 }
 
-type GroupClose.Output = Unobserved<O.Output>;
+type GroupClose::Output = Unobserved<O::Output>;
 
 fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
-    var toks = ArrayList<task::SpawnToken?>.new();
+    var toks = ArrayList<task::SpawnToken?>::new();
     var buf: usize = 0;
     var cap: usize = 0;
     var layout_size: usize = 0;
@@ -794,7 +794,7 @@ fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
         /// SAFETY(sync): `c.lock` is held while marking `closed` and extracting slot table ownership once.
         unsafe {
             var anchor: u8 = 0;
-            let view = SliceMut.from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
+            let view = SliceMut::from_raw_parts_mut(&mut anchor, c.inner.get_ptr(), 1);
             let gi = &mut view[0];
             if (gi.closed) {
                 return;
@@ -806,7 +806,7 @@ fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
             gi.waiter = null;
             toks = memory_core::replace(
                 &mut gi.tokens,
-                ArrayList<task::SpawnToken?>.new()
+                ArrayList<task::SpawnToken?>::new()
             );
             buf = gi.buf;
             cap = gi.cap;
@@ -836,7 +836,7 @@ fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
         unsafe {
             let raw = memory_core::with_exposed_provenance<u8>(buf);
             if let a = move alloc_copy {
-                match Layout.from_size_align(layout_size, layout_align) {
+                match Layout::from_size_align(layout_size, layout_align) {
                     ok(layout) => {
                         a.free(raw, layout);
                     },
@@ -852,7 +852,7 @@ fn cleanup_group_table<ref O: task::Operation>(c: &GroupCore) {
 pub fn GroupClose.poll(
     pin self: &mut Self,
     cx: &mut task::Cx
-): task::Poll<Unobserved<O.Output>> {
+): task::Poll<Unobserved<O::Output>> {
     assert(!self.done, "task::GroupClose polled after completion");
     let c = self.core.get();
     ensure_linked_slots<O>(c, &cx.scope);
@@ -869,12 +869,12 @@ pub fn GroupClose.poll(
     self.unobserved += free_completed_slots<O>(c);
     if (core_has_running(c)) {
         register_group_waiter(c, cx.waker().clone());
-        return task::Poll<Unobserved<O.Output>>.pending;
+        return task::Poll<Unobserved<O::Output>>::pending;
     }
     self.done = true;
     cleanup_group_table<O>(c);
-    return task::Poll<Unobserved<O.Output>>.ready {
-        value: Unobserved<O.Output> { count: self.unobserved, cancelled: self.cancelled },
+    return task::Poll<Unobserved<O::Output>>::ready {
+        value: Unobserved<O::Output> { count: self.unobserved, cancelled: self.cancelled },
     };
 }
 
@@ -884,7 +884,7 @@ drop fn GroupClose(self: &mut GroupClose<O>) {
 
 /// Consumes `self`, cancels any still-running children, awaits all remaining children cleanly, and
 /// returns `Unobserved<O.Output>`.
-pub fn Group.close(var self: Self): GroupClose<O> {
+pub move fn Group.close(): GroupClose<O> {
     let Group { core, cap: _, loan_anchor } = move self;
     return GroupClose<O> {
         core: move core,
@@ -906,7 +906,7 @@ drop fn Group(self: &mut Group<O>) {
 pub async fn join_results<T, E>(
     var g: Group<ErasedOp<Result<T, E>>>
 ): ArrayList<T> fails E {
-    var results = ArrayList<T>.new();
+    var results = ArrayList<T>::new();
     var first_err: E? = null;
     while (true) {
         let next_res = await g.next();
@@ -938,7 +938,7 @@ pub async fn join_results<T, E>(
 /// Awaits all infallible erased children in `g` and returns all outputs in completion order.
 @task::local
 pub async fn collect_all<T>(var g: Group<ErasedOp<T>>): ArrayList<T> {
-    var results = ArrayList<T>.new();
+    var results = ArrayList<T>::new();
     while (true) {
         if let v = await g.next() {
             results.push(move v);

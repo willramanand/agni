@@ -26,32 +26,32 @@ import std::ops::Deref;
 /// and untouched.
 ///
 /// SAFETY(alloc): Scrubs released blocks before delegating unchanged `Allocator` calls to inner `A: Allocator`.
-pub struct Cleansing<A: Allocator> impl unsafe Allocator, ops::Deref {
+pub struct Cleansing<A: Allocator>: unsafe Allocator, ops::Deref {
     wrapped: A;
 }
 
-type Cleansing.Target = A;
+type Cleansing::Target = A;
 
 /// Shared access to the wrapped allocator.
-pub fn Cleansing.deref(self: &Self): &A {
+pub fn Cleansing.deref(): &A {
     return &self.wrapped;
 }
 
 /// Wraps `inner` so every freed or relocated block is wiped before release.
-pub fn Cleansing.new(inner: A): Self {
+pub fn Cleansing::new(inner: A): Self {
     return Cleansing<A> { wrapped: move inner };
 }
 
 /// The wrapped allocator.
-pub fn Cleansing.inner(self: &Self): &A {
+pub fn Cleansing.inner(): &A {
     return &self.wrapped;
 }
 
 /// Unwraps the inner allocator (the owner has it exclusively).
-pub fn Cleansing.into_inner(self: Self): A {
+pub move fn Cleansing.into_inner(): A {
     // Bitwise read + never-dropped Uninit husk, matching InteriorMut.into_inner (avoids E9000 on
     // generic field move when `A` has a destructor, e.g. `Cleansing<AllocRef>`).
-    var spent = memory::Uninit<Cleansing<A>>.new();
+    var spent = memory::Uninit<Cleansing<A>>::new();
     /// SAFETY(raw-rw): Moves `self.wrapped` out once and retires `self` in `Uninit` without double-dropping `A`.
     unsafe {
         let inner = (&raw self.wrapped).read();
@@ -103,12 +103,12 @@ unsafe fn cleanse_ptr(block: u8*, len: usize) {
 /// Forwards `alloc` to the wrapped allocator.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
-pub fn Cleansing.alloc(self: &Self, layout: Layout): u8* fails AllocError {
+pub fn Cleansing.alloc(layout: Layout): u8* fails AllocError {
     return self.wrapped.alloc(layout);
 }
 
 /// Wipes `layout.size()` bytes of `block` (when non-zero) and forwards `free` to `A`.
-pub unsafe fn Cleansing.free(self: &Self, block: u8*, layout: Layout) {
+pub unsafe fn Cleansing.free(block: u8*, layout: Layout) {
     /// SAFETY(alloc): Caller guarantees `block` belongs to `self.wrapped` with `layout`; wipes `layout.size()` bytes before freeing.
     unsafe {
         if (layout.size() > 0) {
@@ -125,12 +125,12 @@ pub unsafe fn Cleansing.free(self: &Self, block: u8*, layout: Layout) {
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn Cleansing.realloc(
-    self: &Self,
+    
     block: u8*,
     old: Layout,
     new_size: usize
 ): u8* fails AllocError {
-    let resized = try Layout.from_size_align(new_size, old.align());
+    let resized = try Layout::from_size_align(new_size, old.align());
     let fresh = try self.wrapped.alloc(resized);
     let old_size = old.size();
     let copy_len = if (old_size < new_size) { old_size } else { new_size };

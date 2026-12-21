@@ -78,11 +78,11 @@ pub ref struct Reader<ref R: Read> {
 }
 
 /// Creates a streaming XML `Reader` over `inner` with `Options.default()`.
-pub fn Reader.new(inner: R): Self {
+pub fn Reader::new(inner: R): Self {
     return Reader<R> {
         inner: move inner,
-        options: Options.default(),
-        io_buf: ArrayList<u8>.new(),
+        options: Options::default(),
+        io_buf: ArrayList<u8>::new(),
         io_pos: 0,
         io_len: 0,
         eof: false,
@@ -95,16 +95,16 @@ pub fn Reader.new(inner: R): Self {
         pending_empty_end: false,
         last_was_empty: false,
         failed: null,
-        stack_buf: ArrayList<u8>.new(),
-        stack_ends: ArrayList<usize>.new(),
+        stack_buf: ArrayList<u8>::new(),
+        stack_ends: ArrayList<usize>::new(),
         cur_kind: .eof,
-        tok_buf: ArrayList<u8>.new(),
+        tok_buf: ArrayList<u8>::new(),
         name_start: 0,
         name_end: 0,
         text_start: 0,
         text_end: 0,
-        attr_spans: ArrayList<AttrSpan>.new(),
-        attr_buckets: ArrayList<u32>.new(),
+        attr_spans: ArrayList<AttrSpan>::new(),
+        attr_buckets: ArrayList<u32>::new(),
         attr_seed0: 0x584D4C5F41545452,
         decl_has_encoding: false,
         cur_decl_standalone: null,
@@ -114,47 +114,47 @@ pub fn Reader.new(inner: R): Self {
 
 /// Creates a streaming XML `Reader` over `inner` with validated `options`.
 /// @fails Rejects incompatible XML settings before processing any records.
-pub fn Reader.with_options(inner: R, options: Options): Self fails Error {
+pub fn Reader::with_options(inner: R, options: Options): Self fails Error {
     try err_mod::validate_options(&options);
-    var r = Reader<R>.new(move inner);
+    var r = Reader<R>::new(move inner);
     r.options = options;
     return ok(r);
 }
 
 /// Creates an XML `Reader` borrowing `src` with `Options.default()`.
-pub fn Reader.from_str(src: StringView): Reader<SliceReader> {
-    return Reader<SliceReader>.new(SliceReader.new(src.bytes()));
+pub fn Reader::from_str(src: StringView): Reader<SliceReader> {
+    return Reader<SliceReader>::new(SliceReader::new(src.bytes()));
 }
 
 /// Creates an XML `Reader` borrowing `bytes` with `Options.default()`.
-pub fn Reader.from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
-    return Reader<SliceReader>.new(SliceReader.new(bytes));
+pub fn Reader::from_bytes(bytes: Slice<u8>): Reader<SliceReader> {
+    return Reader<SliceReader>::new(SliceReader::new(bytes));
 }
 
 /// Creates an XML `Reader` borrowing `src` with validated `options`.
 /// @fails Reports invalid XML input, incompatible settings or exceeded parser limits.
-pub fn Reader.from_str_with(
+pub fn Reader::from_str_with(
     src: StringView,
     options: Options
 ): Reader<SliceReader> fails Error {
-    return Reader<SliceReader>.with_options(SliceReader.new(src.bytes()), options);
+    return Reader<SliceReader>::with_options(SliceReader::new(src.bytes()), options);
 }
 
 /// Creates an XML `Reader` borrowing `bytes` with validated `options`.
 /// @fails Reports invalid XML input, incompatible settings or exceeded parser limits.
-pub fn Reader.from_bytes_with(
+pub fn Reader::from_bytes_with(
     bytes: Slice<u8>,
     options: Options
 ): Reader<SliceReader> fails Error {
-    return Reader<SliceReader>.with_options(SliceReader.new(bytes), options);
+    return Reader<SliceReader>::with_options(SliceReader::new(bytes), options);
 }
 
 /// Constructs an XML `Error` at the reader's current cursor position.
-pub(pkg) fn Reader.err_here(self: &Self, kind: ErrorKind): Error {
+pub(pkg) fn Reader.err_here(kind: ErrorKind): Error {
     return err_mod::make_err(kind, self.cur_line, self.cur_col, self.cur_offset);
 }
 
-fn Reader.fill_buf(self: &mut Self): bool fails Error {
+mut fn Reader.fill_buf(): bool fails Error {
     if (self.io_pos < self.io_len) {
         return ok(true);
     }
@@ -179,7 +179,7 @@ fn Reader.fill_buf(self: &mut Self): bool fails Error {
                 if (n > IO_BUF_SIZE) {
                     return err(
                         err_mod::make_io_err(
-                            IoError { kind: IoErrorKind.other, code: 0 },
+                            IoError { kind: IoErrorKind::other, code: 0 },
                             self.cur_line,
                             self.cur_col,
                             self.cur_offset
@@ -209,7 +209,7 @@ fn Reader.fill_buf(self: &mut Self): bool fails Error {
     }
 }
 
-fn Reader.peek_byte(self: &mut Self): u8? fails Error {
+mut fn Reader.peek_byte(): u8? fails Error {
     if (self.io_pos >= self.io_len) {
         if (!(try self.fill_buf())) {
             return ok(null);
@@ -218,7 +218,7 @@ fn Reader.peek_byte(self: &mut Self): u8? fails Error {
     return ok(self.io_buf[self.io_pos]);
 }
 
-fn Reader.consume_byte(self: &mut Self): u8? fails Error {
+mut fn Reader.consume_byte(): u8? fails Error {
     if (self.io_pos >= self.io_len) {
         if (!(try self.fill_buf())) {
             return ok(null);
@@ -239,22 +239,22 @@ fn Reader.consume_byte(self: &mut Self): u8? fails Error {
     return ok(b);
 }
 
-fn Reader.peek_or(self: &mut Self, eof_kind: ErrorKind): u8 fails Error {
+mut fn Reader.peek_or(eof_kind: ErrorKind): u8 fails Error {
     if let b = try self.peek_byte() {
         return ok(b);
     }
     return err(self.err_here(eof_kind));
 }
 
-fn Reader.consume_or(self: &mut Self, eof_kind: ErrorKind): u8 fails Error {
+mut fn Reader.consume_or(eof_kind: ErrorKind): u8 fails Error {
     if let b = try self.consume_byte() {
         return ok(b);
     }
     return err(self.err_here(eof_kind));
 }
 
-fn Reader.expect_byte(
-    self: &mut Self,
+mut fn Reader.expect_byte(
+    
     expected: u8,
     eof_kind: ErrorKind,
     bad_kind: ErrorKind
@@ -269,8 +269,8 @@ fn Reader.expect_byte(
     return err(self.err_here(eof_kind));
 }
 
-fn Reader.push_tok_byte(
-    self: &mut Self,
+mut fn Reader.push_tok_byte(
+    
     b: u8,
     start: usize,
     limit: usize,
@@ -314,8 +314,8 @@ fn push_buf_slice(
     }
 }
 
-fn Reader.push_tok_slice(
-    self: &mut Self,
+mut fn Reader.push_tok_slice(
+    
     bytes: Slice<u8>,
     start: usize,
     limit: usize,
@@ -333,7 +333,7 @@ fn Reader.push_tok_slice(
     );
 }
 
-fn Reader.reset_event_buf(self: &mut Self) {
+mut fn Reader.reset_event_buf() {
     self.tok_buf.clear();
     self.name_start = 0;
     self.name_end = 0;
@@ -347,7 +347,7 @@ fn Reader.reset_event_buf(self: &mut Self) {
     self.last_was_empty = false;
 }
 
-fn Reader.skip_ws(self: &mut Self): bool fails Error {
+mut fn Reader.skip_ws(): bool fails Error {
     var saw_ws = false;
     while (true) {
         let b_opt = try self.peek_byte();
@@ -363,7 +363,7 @@ fn Reader.skip_ws(self: &mut Self): bool fails Error {
     return ok(saw_ws);
 }
 
-fn Reader.check_bom(self: &mut Self) fails Error {
+mut fn Reader.check_bom() fails Error {
     if (self.bom_checked) {
         return ok();
     }
@@ -383,8 +383,8 @@ fn Reader.check_bom(self: &mut Self) fails Error {
 }
 
 // Consumes one UTF-8 scalar (either ASCII < 0x80 or 2..4 byte sequence) and checks validity.
-fn Reader.read_utf8_scalar_to(
-    self: &mut Self,
+mut fn Reader.read_utf8_scalar_to(
+    
     out: SliceMut<u8>
 ): (u32, usize) fails Error {
     let b0 = try self.peek_or(.unexpected_end);
@@ -422,7 +422,7 @@ fn Reader.read_utf8_scalar_to(
     return err(self.err_here(.invalid_utf8));
 }
 
-fn Reader.read_name(self: &mut Self): (usize, usize) fails Error {
+mut fn Reader.read_name(): (usize, usize) fails Error {
     let start = self.tok_buf.len();
     let max_name = self.options.max_name_bytes;
     let first = try self.peek_or(.unexpected_end);
@@ -517,8 +517,8 @@ fn Reader.read_name(self: &mut Self): (usize, usize) fails Error {
     return ok((start, self.tok_buf.len()));
 }
 
-fn Reader.decode_entity_into(
-    self: &mut Self,
+mut fn Reader.decode_entity_into(
+    
     start: usize,
     limit: usize,
     limit_kind: ErrorKind
@@ -585,7 +585,7 @@ fn Reader.decode_entity_into(
         if (!chars::is_xml_char(cp)) {
             return err(self.err_here(.invalid_codepoint));
         }
-        if let ch = char.from_u32(cp) {
+        if let ch = char::from_u32(cp) {
             var utf8_buf: u8[4] = [0; 4];
             let n = utf8::encode(ch, &mut utf8_buf);
             if (n == 0) {
@@ -617,7 +617,7 @@ fn Reader.decode_entity_into(
 }
 
 fn hash_attr_name(seed0: u64, seed1: u64, name: Slice<u8>): u64 {
-    var h = SipHash13.with_keys(seed0, seed1);
+    var h = SipHash13::with_keys(seed0, seed1);
     h.write(name);
     return h.finish();
 }
@@ -632,7 +632,7 @@ fn rebuild_attr_buckets_raw(
     cur_col: u64,
     cap: usize
 ) fails Error {
-    var nb = ArrayList<u32>.new();
+    var nb = ArrayList<u32>::new();
     match nb.try_resize_zeroed(cap) {
         ok() => {},
         err(_) => {
@@ -657,7 +657,7 @@ fn rebuild_attr_buckets_raw(
     return ok();
 }
 
-fn Reader.check_and_push_attr(self: &mut Self, span: AttrSpan) fails Error {
+mut fn Reader.check_and_push_attr(span: AttrSpan) fails Error {
     let n = self.attr_spans.len();
     if (n < ATTR_HASH_THRESHOLD) {
         let new_name = self.tok_buf.as_slice()[span.name_start..span.name_end];
@@ -724,7 +724,7 @@ fn Reader.check_and_push_attr(self: &mut Self, span: AttrSpan) fails Error {
     }
 }
 
-fn Reader.read_attr_value(self: &mut Self, quote: u8): (usize, usize) fails Error {
+mut fn Reader.read_attr_value(quote: u8): (usize, usize) fails Error {
     let start = self.tok_buf.len();
     let max_tok = self.options.limits.max_string_bytes;
     var has_non_ascii = false;
@@ -867,7 +867,7 @@ fn pop_stack_raw(
     return ok();
 }
 
-fn Reader.read_start_element(self: &mut Self): EventKind fails Error {
+mut fn Reader.read_start_element(): EventKind fails Error {
     self.reset_event_buf();
     let (ns, ne) = try self.read_name();
     self.name_start = ns;
@@ -926,7 +926,7 @@ fn Reader.read_start_element(self: &mut Self): EventKind fails Error {
     return ok(.start_element);
 }
 
-fn Reader.read_end_element(self: &mut Self): EventKind fails Error {
+mut fn Reader.read_end_element(): EventKind fails Error {
     self.reset_event_buf();
     let (ns, ne) = try self.read_name();
     self.name_start = ns;
@@ -949,7 +949,7 @@ fn Reader.read_end_element(self: &mut Self): EventKind fails Error {
     return ok(.end_element);
 }
 
-fn Reader.read_comment(self: &mut Self): EventKind fails Error {
+mut fn Reader.read_comment(): EventKind fails Error {
     self.reset_event_buf();
     let start = self.tok_buf.len();
     let max_tok = self.options.limits.max_string_bytes;
@@ -1060,7 +1060,7 @@ fn Reader.read_comment(self: &mut Self): EventKind fails Error {
     return ok(.comment);
 }
 
-fn Reader.read_cdata(self: &mut Self): EventKind fails Error {
+mut fn Reader.read_cdata(): EventKind fails Error {
     self.reset_event_buf();
     let start = self.tok_buf.len();
     let max_tok = self.options.limits.max_string_bytes;
@@ -1170,7 +1170,7 @@ fn Reader.read_cdata(self: &mut Self): EventKind fails Error {
     return ok(.cdata);
 }
 
-fn Reader.read_decl_attr_quoted(self: &mut Self, max_len: usize): (usize, usize) fails Error {
+mut fn Reader.read_decl_attr_quoted(max_len: usize): (usize, usize) fails Error {
     let q = try self.consume_or(.invalid_xml_decl);
     if (q != b'"' && q != b'\'') {
         return err(self.err_here(.invalid_xml_decl));
@@ -1189,7 +1189,7 @@ fn Reader.read_decl_attr_quoted(self: &mut Self, max_len: usize): (usize, usize)
     return ok((start, self.tok_buf.len()));
 }
 
-fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails Error {
+mut fn Reader.read_xml_decl_body(): EventKind fails Error {
     // Caller already verified target == "xml" at PHASE_START.
     let saw_ws1 = try self.skip_ws();
     if (!saw_ws1) {
@@ -1207,7 +1207,7 @@ fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails Error {
     let (vs, ve) = try self.read_decl_attr_quoted(32);
     /// SAFETY(pun): `self.tok_buf[vs..ve]` holds UTF-8 bytes decoded cleanly into `tok_buf`.
     unsafe {
-        let ver_view = StringView.from_utf8_unchecked(self.tok_buf.as_slice()[vs..ve]);
+        let ver_view = StringView::from_utf8_unchecked(self.tok_buf.as_slice()[vs..ve]);
         if (!chars::is_valid_version_num(ver_view)) {
             return err(self.err_here(.invalid_xml_decl));
         }
@@ -1236,7 +1236,7 @@ fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails Error {
             let (es, ee) = try self.read_decl_attr_quoted(128);
             /// SAFETY(pun): `self.tok_buf[es..ee]` holds UTF-8 bytes decoded cleanly into `tok_buf`.
             unsafe {
-                let enc_view = StringView.from_utf8_unchecked(
+                let enc_view = StringView::from_utf8_unchecked(
                     self.tok_buf.as_slice()[es..ee]
                 );
                 if (!chars::is_valid_enc_name(enc_view)) {
@@ -1302,7 +1302,7 @@ fn Reader.read_xml_decl_body(self: &mut Self): EventKind fails Error {
     return ok(.xml_decl);
 }
 
-fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails Error {
+mut fn Reader.read_pi(allow_xml_decl: bool): EventKind fails Error {
     self.reset_event_buf();
     let (ts, te) = try self.read_name();
     self.name_start = ts;
@@ -1385,7 +1385,7 @@ fn Reader.read_pi(self: &mut Self, allow_xml_decl: bool): EventKind fails Error 
     return ok(.processing_instruction);
 }
 
-fn Reader.skip_doctype(self: &mut Self) fails Error {
+mut fn Reader.skip_doctype() fails Error {
     if (
         !self.options.allow_empty_doctype || self.seen_doctype || self.phase >= PHASE_CONTENT
     ) {
@@ -1408,7 +1408,7 @@ fn Reader.skip_doctype(self: &mut Self) fails Error {
     return ok();
 }
 
-fn Reader.handle_bang_markup(self: &mut Self): EventKind? fails Error {
+mut fn Reader.handle_bang_markup(): EventKind? fails Error {
     // Already consumed "<!".
     let b = try self.consume_or(.unexpected_end);
     if (b == b'-') {
@@ -1448,7 +1448,7 @@ fn Reader.handle_bang_markup(self: &mut Self): EventKind? fails Error {
     return err(self.err_here(.dtd_forbidden));
 }
 
-fn Reader.read_text(self: &mut Self): EventKind? fails Error {
+mut fn Reader.read_text(): EventKind? fails Error {
     self.reset_event_buf();
     let start = self.tok_buf.len();
     let max_tok = self.options.limits.max_string_bytes;
@@ -1576,7 +1576,7 @@ fn Reader.read_text(self: &mut Self): EventKind? fails Error {
     return ok(.text);
 }
 
-fn Reader.next_event_inner(self: &mut Self): EventKind fails Error {
+mut fn Reader.next_event_inner(): EventKind fails Error {
     if (self.pending_empty_end) {
         self.pending_empty_end = false;
         self.reset_event_buf();
@@ -1726,7 +1726,7 @@ fn Reader.next_event_inner(self: &mut Self): EventKind fails Error {
 /// Inspect payload via `name()`, `text()`, `attr_count()`, `attr_name()`, `attr_value()`, `attr()`,
 /// `decl_version()`, `decl_encoding()`, `decl_standalone()`. Errors are sticky.
 /// @fails Reports malformed or incomplete XML input or an underlying read error.
-pub fn Reader.next_event(self: &mut Self): EventKind fails Error {
+pub mut fn Reader.next_event(): EventKind fails Error {
     if let f = &self.failed {
         return err(*f);
     }
@@ -1747,14 +1747,14 @@ fn clone_tok_string(
     col: u64,
     offset: usize
 ): String fails Error {
-    var buf = ArrayList<u8>.new();
+    var buf = ArrayList<u8>::new();
     match buf.try_extend_from_slice(bytes) {
         ok() => {},
         err(_) => {
             return err(err_mod::make_err(.out_of_memory, line, col, offset));
         },
     }
-    match String.from_utf8(move buf) {
+    match String::from_utf8(move buf) {
         ok(s) => {
             return ok(s);
         },
@@ -1766,7 +1766,7 @@ fn clone_tok_string(
 
 /// Advances to the next XML event and returns an owned `Event` (`Event.eof` at end of document).
 /// @fails Reports malformed or incomplete XML input or an underlying read error.
-pub fn Reader.next(self: &mut Self): Event fails Error {
+pub mut fn Reader.next(): Event fails Error {
     let kind = try self.next_event();
     let tok = self.tok_buf.as_slice();
     match kind {
@@ -1787,7 +1787,7 @@ pub fn Reader.next(self: &mut Self): Event fails Error {
                 );
             }
             return ok(
-                Event.xml_decl {
+                Event::xml_decl {
                     version: move ver,
                     encoding: move enc,
                     standalone: self.cur_decl_standalone
@@ -1801,7 +1801,7 @@ pub fn Reader.next(self: &mut Self): Event fails Error {
                 self.cur_col,
                 self.cur_offset
             );
-            var attrs = ArrayList<Attr>.new();
+            var attrs = ArrayList<Attr>::new();
             var i: usize = 0;
             while (i < self.attr_spans.len()) {
                 let sp = self.attr_spans[i];
@@ -1825,7 +1825,7 @@ pub fn Reader.next(self: &mut Self): Event fails Error {
                 }
                 i += 1;
             }
-            return ok(Event.start_element { name: move nm, attributes: move attrs });
+            return ok(Event::start_element { name: move nm, attributes: move attrs });
         },
         .end_element => {
             let nm = try clone_tok_string(
@@ -1834,7 +1834,7 @@ pub fn Reader.next(self: &mut Self): Event fails Error {
                 self.cur_col,
                 self.cur_offset
             );
-            return ok(Event.end_element { name: move nm });
+            return ok(Event::end_element { name: move nm });
         },
         .text => {
             let c = try clone_tok_string(
@@ -1843,7 +1843,7 @@ pub fn Reader.next(self: &mut Self): Event fails Error {
                 self.cur_col,
                 self.cur_offset
             );
-            return ok(Event.text { content: move c });
+            return ok(Event::text { content: move c });
         },
         .cdata => {
             let c = try clone_tok_string(
@@ -1852,7 +1852,7 @@ pub fn Reader.next(self: &mut Self): Event fails Error {
                 self.cur_col,
                 self.cur_offset
             );
-            return ok(Event.cdata { content: move c });
+            return ok(Event::cdata { content: move c });
         },
         .comment => {
             let c = try clone_tok_string(
@@ -1861,7 +1861,7 @@ pub fn Reader.next(self: &mut Self): Event fails Error {
                 self.cur_col,
                 self.cur_offset
             );
-            return ok(Event.comment { content: move c });
+            return ok(Event::comment { content: move c });
         },
         .processing_instruction => {
             let tgt = try clone_tok_string(
@@ -1876,69 +1876,69 @@ pub fn Reader.next(self: &mut Self): Event fails Error {
                 self.cur_col,
                 self.cur_offset
             );
-            return ok(Event.processing_instruction { target: move tgt, data: move data });
+            return ok(Event::processing_instruction { target: move tgt, data: move data });
         },
         .eof => {
-            return ok(Event.eof);
+            return ok(Event::eof);
         },
     }
 }
 
 /// Zero-copy `StringView` of the current element name or PI target (empty if not applicable).
-pub fn Reader.name(self: &Self): StringView {
+pub fn Reader.name(): StringView {
     /// SAFETY(pun): `self.tok_buf` maintains valid UTF-8 across element-name token boundaries.
     unsafe {
-        return StringView.from_utf8_unchecked(
+        return StringView::from_utf8_unchecked(
             self.tok_buf.as_slice()[self.name_start..self.name_end]
         );
     }
 }
 
 /// Zero-copy `StringView` of the current `text`, `cdata`, `comment`, or `processing_instruction` data.
-pub fn Reader.text(self: &Self): StringView {
+pub fn Reader.text(): StringView {
     /// SAFETY(pun): `self.tok_buf` maintains valid UTF-8 across text/CDATA/comment/PI boundaries.
     unsafe {
-        return StringView.from_utf8_unchecked(
+        return StringView::from_utf8_unchecked(
             self.tok_buf.as_slice()[self.text_start..self.text_end]
         );
     }
 }
 
 /// Number of attributes on the current `start_element` event (`0` otherwise).
-pub fn Reader.attr_count(self: &Self): usize {
+pub fn Reader.attr_count(): usize {
     return self.attr_spans.len();
 }
 
 /// Zero-copy `StringView` of attribute `idx`'s name, or `null` if out of bounds.
-pub fn Reader.attr_name(self: &Self, idx: usize): StringView? {
+pub fn Reader.attr_name(idx: usize): StringView? {
     if (idx >= self.attr_spans.len()) {
         return null;
     }
     let sp = self.attr_spans[idx];
     /// SAFETY(pun): `sp.name_start..sp.name_end` brackets a validated UTF-8 attribute name in `tok_buf`.
     unsafe {
-        return StringView.from_utf8_unchecked(
+        return StringView::from_utf8_unchecked(
             self.tok_buf.as_slice()[sp.name_start..sp.name_end]
         );
     }
 }
 
 /// Zero-copy `StringView` of attribute `idx`'s decoded value, or `null` if out of bounds.
-pub fn Reader.attr_value(self: &Self, idx: usize): StringView? {
+pub fn Reader.attr_value(idx: usize): StringView? {
     if (idx >= self.attr_spans.len()) {
         return null;
     }
     let sp = self.attr_spans[idx];
     /// SAFETY(pun): `sp.val_start..sp.val_end` brackets a validated UTF-8 attribute value in `tok_buf`.
     unsafe {
-        return StringView.from_utf8_unchecked(
+        return StringView::from_utf8_unchecked(
             self.tok_buf.as_slice()[sp.val_start..sp.val_end]
         );
     }
 }
 
 /// Zero-copy lookup of attribute value by exact attribute `name` on the current `start_element`.
-pub fn Reader.attr(self: &Self, name: StringView): StringView? {
+pub fn Reader.attr(name: StringView): StringView? {
     let nb = name.bytes();
     let tok = self.tok_buf.as_slice();
     var i: usize = 0;
@@ -1947,7 +1947,7 @@ pub fn Reader.attr(self: &Self, name: StringView): StringView? {
         if (tok[sp.name_start..sp.name_end].eq(nb)) {
             /// SAFETY(pun): `sp.val_start..sp.val_end` brackets a validated UTF-8 attribute value in `tok`.
             unsafe {
-                return StringView.from_utf8_unchecked(tok[sp.val_start..sp.val_end]);
+                return StringView::from_utf8_unchecked(tok[sp.val_start..sp.val_end]);
             }
         }
         i += 1;
@@ -1956,61 +1956,61 @@ pub fn Reader.attr(self: &Self, name: StringView): StringView? {
 }
 
 /// Zero-copy `StringView` of the `version` attribute on the current `xml_decl` event.
-pub fn Reader.decl_version(self: &Self): StringView {
+pub fn Reader.decl_version(): StringView {
     return self.name();
 }
 
 /// Zero-copy `StringView` of the optional `encoding` attribute on the current `xml_decl` event.
-pub fn Reader.decl_encoding(self: &Self): StringView? {
+pub fn Reader.decl_encoding(): StringView? {
     if (!self.decl_has_encoding) {
         return null;
     }
     /// SAFETY(pun): `self.tok_buf[text_start..text_end]` holds validated UTF-8 PI data.
     unsafe {
-        return StringView.from_utf8_unchecked(
+        return StringView::from_utf8_unchecked(
             self.tok_buf.as_slice()[self.text_start..self.text_end]
         );
     }
 }
 
 /// Optional `standalone` flag (`true` = `"yes"`, `false` = `"no"`) on the current `xml_decl` event.
-pub fn Reader.decl_standalone(self: &Self): bool? {
+pub fn Reader.decl_standalone(): bool? {
     return self.cur_decl_standalone;
 }
 
 /// Returns `true` when the current `start_element` came from a self-closing tag (`<name .../>`).
-pub fn Reader.is_empty_element(self: &Self): bool {
+pub fn Reader.is_empty_element(): bool {
     return self.last_was_empty;
 }
 
 /// Current element nesting depth (number of open elements on the stack).
-pub fn Reader.depth(self: &Self): usize {
+pub fn Reader.depth(): usize {
     return self.stack_ends.len();
 }
 
 /// Current 1-based physical line number.
-pub fn Reader.line(self: &Self): u64 {
+pub fn Reader.line(): u64 {
     return self.cur_line;
 }
 
 /// Current 1-based byte column on the current line.
-pub fn Reader.column(self: &Self): u64 {
+pub fn Reader.column(): u64 {
     return self.cur_col;
 }
 
 /// Total raw input bytes consumed so far.
-pub fn Reader.offset(self: &Self): usize {
+pub fn Reader.offset(): usize {
     return self.cur_offset;
 }
 
 /// Returns the active `Options` configured on this `Reader`.
-pub fn Reader.get_options(self: &Self): &Options {
+pub fn Reader.get_options(): &Options {
     return &self.options;
 }
 
 /// Increments the cumulative decoded collection item count and checks `options.limits.max_items`.
 /// @fails Error `too_many_items` when `options.limits.max_items` is exceeded.
-pub fn Reader.note_item(self: &mut Self) fails Error {
+pub mut fn Reader.note_item() fails Error {
     if (self.item_count >= self.options.limits.max_items) {
         return err(self.err_here(.too_many_items));
     }
@@ -2020,7 +2020,7 @@ pub fn Reader.note_item(self: &mut Self) fails Error {
 
 /// Skips events until the matching `end_element` of the just-entered `start_element`.
 /// @fails Reports malformed or incomplete XML input or an underlying read error.
-pub fn Reader.skip_element(self: &mut Self) fails Error {
+pub mut fn Reader.skip_element() fails Error {
     var depth: usize = 1;
     while (depth > 0) {
         let k = try self.next_event();
@@ -2039,9 +2039,9 @@ pub fn Reader.skip_element(self: &mut Self) fails Error {
 /// `end_element`, ignoring comments/PIs, failing `type_mismatch` on a nested element and
 /// `string_too_long` if concatenated bytes exceed `Options.limits.max_string_bytes`.
 /// @fails Reports malformed or incomplete XML input or an underlying read error.
-pub fn Reader.read_element_text(self: &mut Self): String fails Error {
+pub mut fn Reader.read_element_text(): String fails Error {
     let max_len = self.options.limits.max_string_bytes;
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     while (true) {
         let k = try self.next_event();
         if (k == .end_element) {
@@ -2064,7 +2064,7 @@ pub fn Reader.read_element_text(self: &mut Self): String fails Error {
             return err(self.err_here(.unexpected_end));
         }
     }
-    match String.from_utf8(move out) {
+    match String::from_utf8(move out) {
         ok(s) => {
             return ok(s);
         },

@@ -26,8 +26,8 @@
 #include "cli/ProjectReport.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "doc/Check.hpp"
+#include "driver/ModuleSession.hpp"
 #include "model/Module.hpp"
-#include "modules/Load.hpp"
 #include "modules/SourcePlan.hpp"
 #include "package/Features.hpp"
 #include "platform/Files.hpp"
@@ -134,7 +134,8 @@ auto EmitConventionViolations(const ProjectBuild& build, const Project::FeatureS
     {
         return std::unexpected(Project::Error("PKG0002", "compilation stopped"));
     }
-    auto prog = Agni::LoadProgram(src, std::move(mod), entryPkg.m_Entry.parent_path(), k_Sp.get(), build.m_Selected);
+    auto prog = Agni::LoadProgram(src, std::move(mod), entryPkg.m_Entry.parent_path(), k_Sp.get(),
+                                  Agni::BuildConfig{&build.m_Selected}, nullptr, nullptr, false, k_EffectiveLanguage);
     if (Agni::HasThreadBail())
     {
         return k_BailError();

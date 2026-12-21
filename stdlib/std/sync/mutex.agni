@@ -48,22 +48,22 @@ pub struct Mutex<linear T: Owned> {
 Mutex<T: Transfer> impl unsafe Share;
 
 /// An unlocked mutex holding `value`.
-pub const fn Mutex.new(value: T): Self {
+pub const fn Mutex::new(value: T): Self {
     return Mutex<T> {
-        state: Atomic<u32>.new(UNLOCKED),
-        value: InteriorMut<T>.new(move value)
+        state: Atomic<u32>::new(UNLOCKED),
+        value: InteriorMut<T>::new(move value)
     };
 }
 
 /// Blocks until this thread holds the lock; the guard gives the `T` and unlocks when it drops.
 /// Locking again on the same thread while the guard lives deadlocks.
-pub fn Mutex.lock(self: &Self): MutexGuard<T> {
+pub fn Mutex.lock(): MutexGuard<T> {
     self.acquire();
     return MutexGuard<T> { mutex: self };
 }
 
 /// The lock when it is free right now, else `null` (never blocks).
-pub fn Mutex.lock_if_free(self: &Self): MutexGuard<T>? {
+pub fn Mutex.lock_if_free(): MutexGuard<T>? {
     match self.state.compare_exchange_explicit(UNLOCKED, LOCKED, .acquire, .relaxed) {
         ok(_old) => {
             return MutexGuard<T> { mutex: self };
@@ -75,14 +75,14 @@ pub fn Mutex.lock_if_free(self: &Self): MutexGuard<T>? {
 }
 
 /// Runs `f` with the locked `T` and returns what it returned; unlocks after.
-pub fn Mutex.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
+pub fn Mutex.with<R, F: FnOnce(&mut T): R>(f: F): R {
     var guard = self.lock();
     let result = f(guard.get_mut());
     return result;
 }
 
 /// The `T`, mutably, without locking: the `&mut` proves no other thread can reach the mutex.
-pub fn Mutex.get_mut(self: &mut Self): &mut T {
+pub mut fn Mutex.get_mut(): &mut T {
     /// SAFETY(raw-rw): `&mut Mutex<T>` proves exclusive access with no concurrent lock holders.
     unsafe {
         return &mut *self.value.get_ptr();
@@ -90,9 +90,9 @@ pub fn Mutex.get_mut(self: &mut Self): &mut T {
 }
 
 /// Unwraps the `T` (the owner has the mutex exclusively).
-pub fn Mutex.into_inner(self: Self): T {
+pub move fn Mutex.into_inner(): T {
     // The husk ends in a never-dropped slot: `forget` refuses a linear T (F-044).
-    var spent = Uninit<Mutex<T>>.new();
+    var spent = Uninit<Mutex<T>>::new();
     /// SAFETY(raw-rw): Owns `Mutex<T>` exclusively; moves inner `T` out once and retires husk in `Uninit`.
     unsafe {
         let value = (&raw self.value).read().into_inner();
@@ -102,7 +102,7 @@ pub fn Mutex.into_inner(self: Self): T {
 }
 
 /// Takes the lock (no guard): CAS 0 -> 1, else the contended path.
-fn Mutex.acquire(self: &Self) {
+fn Mutex.acquire() {
     match self.state.compare_exchange_weak_explicit(UNLOCKED, LOCKED, .acquire, .relaxed) {
         ok(_old) => {},
         err(_current) => { // fallback: error translated to domain error type
@@ -113,7 +113,7 @@ fn Mutex.acquire(self: &Self) {
 
 /// Spins a little while another thread holds the lock, then marks it contended and sleeps
 /// until an unlock wakes this thread. Returns holding the lock.
-fn Mutex.acquire_contended(self: &Self) {
+fn Mutex.acquire_contended() {
     var state = self.spin();
     if (state == UNLOCKED) {
         match self.state.compare_exchange_explicit(UNLOCKED, LOCKED, .acquire, .relaxed) {
@@ -143,7 +143,7 @@ fn Mutex.acquire_contended(self: &Self) {
 
 /// Re-reads the state while it is plainly LOCKED (a short critical section may end soon);
 /// returns the first other state, or LOCKED after SPINS reads.
-fn Mutex.spin(self: &Self): u32 {
+fn Mutex.spin(): u32 {
     var left = SPINS;
     while (true) {
         let state = self.state.load_explicit(.relaxed);
@@ -157,7 +157,7 @@ fn Mutex.spin(self: &Self): u32 {
 
 /// Releases the lock; wakes one sleeper when there may be one. The mutex may be freed by
 /// another thread as soon as the swap lands; the wake only uses its address as a key.
-fn Mutex.release(self: &Self) {
+fn Mutex.release() {
     let word = key(&self.state);
     if (self.state.swap_explicit(UNLOCKED, .release) == CONTENDED) {
         sys::futex_wake(word);
@@ -175,21 +175,21 @@ MutexGuard<T: Share> impl unsafe Share;
 MutexGuard<T> impl not Transfer;
 
 MutexGuard<linear T: Owned> impl Deref, DerefMut;
-type MutexGuard.Deref.Target = T;
-type MutexGuard.DerefMut.Target = T;
+type MutexGuard::Deref::Target = T;
+type MutexGuard::DerefMut::Target = T;
 
 /// Shared dereference to the locked `T` (`Deref`).
-pub fn MutexGuard.deref(self: &Self): &T {
+pub fn MutexGuard.deref(): &T {
     return self.get();
 }
 
 /// Mutable dereference to the locked `T` (`DerefMut`).
-pub fn MutexGuard.deref_mut(self: &mut Self): &mut T {
+pub mut fn MutexGuard.deref_mut(): &mut T {
     return self.get_mut();
 }
 
 /// The locked `T`.
-pub fn MutexGuard.get(self: &Self): &T {
+pub fn MutexGuard.get(): &T {
     /// SAFETY(sync): Guard holds the mutex lock, granting shared read access to `self.mutex.value`.
     unsafe {
         return &*self.mutex.value.get_ptr();
@@ -197,7 +197,7 @@ pub fn MutexGuard.get(self: &Self): &T {
 }
 
 /// The locked `T`, mutably.
-pub fn MutexGuard.get_mut(self: &mut Self): &mut T {
+pub mut fn MutexGuard.get_mut(): &mut T {
     /// SAFETY(sync): `&mut MutexGuard` holds the mutex lock exclusively, granting `&mut T` access.
     unsafe {
         return &mut *self.mutex.value.get_ptr();
@@ -217,13 +217,13 @@ pub struct Condvar {
 }
 
 /// A condvar nobody waits on.
-pub const fn Condvar.new(): Condvar {
-    return Condvar { seq: Atomic<u32>.new(0) };
+pub const fn Condvar::new(): Condvar {
+    return Condvar { seq: Atomic<u32>::new(0) };
 }
 
 /// Unlocks `guard`'s mutex, sleeps until notified (or a spurious wake), then locks it again (the
 /// guard stays valid throughout). A notify between the unlock and the sleep is not lost.
-pub fn Condvar.wait<linear T: Owned>(self: &Self, guard: &mut MutexGuard<T>) {
+pub fn Condvar.wait<linear T: Owned>(guard: &mut MutexGuard<T>) {
     self.sleep(guard, sys::FUTEX_FOREVER);
 }
 
@@ -232,7 +232,7 @@ pub fn Condvar.wait<linear T: Owned>(self: &Self, guard: &mut MutexGuard<T>) {
 pub fn Condvar.wait_while<
     T: Owned,
     F: FnMut(&mut T): bool
->(self: &Self, guard: &mut MutexGuard<T>, condition: F) {
+>(guard: &mut MutexGuard<T>, condition: F) {
     var check = move condition;
     while (check(guard.get_mut())) {
         self.sleep(guard, sys::FUTEX_FOREVER);
@@ -242,7 +242,7 @@ pub fn Condvar.wait_while<
 /// Waits (as `wait`) at most about `span`; false when the time ran out, true on a notify or a
 /// spurious wake. The lock is held again either way.
 pub fn Condvar.wait_timeout<linear T: Owned>(
-    self: &Self,
+    
     guard: &mut MutexGuard<T>,
     span: Duration
 ): bool {
@@ -251,7 +251,7 @@ pub fn Condvar.wait_timeout<linear T: Owned>(
 
 /// The wait: read the sequence, unlock, sleep while the sequence is unchanged, lock.
 fn Condvar.sleep<linear T: Owned>(
-    self: &Self,
+    
     guard: &mut MutexGuard<T>,
     nanos: u64
 ): bool {
@@ -268,13 +268,13 @@ fn Condvar.sleep<linear T: Owned>(
 }
 
 /// Wakes one waiting thread, if any.
-pub fn Condvar.notify_one(self: &Self) {
+pub fn Condvar.notify_one() {
     self.seq.fetch_add_wrapping_explicit(1, .relaxed);
     sys::futex_wake(key(&self.seq));
 }
 
 /// Wakes every waiting thread.
-pub fn Condvar.notify_all(self: &Self) {
+pub fn Condvar.notify_all() {
     self.seq.fetch_add_wrapping_explicit(1, .relaxed);
     sys::futex_wake_all(key(&self.seq));
 }

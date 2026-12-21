@@ -16,7 +16,7 @@ import std::string::float;
 import std::string::utf8;
 
 /// Token returned by `Reader.next()`.
-pub enum Token impl ops::Eq, Copy {
+pub enum Token: ops::Eq, Copy {
     begin_object,
     end_object,
     begin_array,
@@ -29,7 +29,7 @@ pub enum Token impl ops::Eq, Copy {
     end,
 }
 
-fn Token.code(self: &Self): u32 {
+fn Token.code(): u32 {
     return match *self {
         .begin_object => 0,
         .end_object => 1,
@@ -45,38 +45,38 @@ fn Token.code(self: &Self): u32 {
 }
 
 /// Equality on `Token`.
-pub fn Token.eq(self: &Self, other: &Self): bool {
+pub fn Token.eq(other: &Self): bool {
     return self.code() == other.code();
 }
 
 /// Borrowed JSON string token payload (unescaped on demand).
-pub ref struct Str impl Copy {
+pub ref struct Str: Copy {
     data: Slice<u8>;
     has_escapes: bool;
     replace_surrogates: bool;
 }
 
 /// Raw encoded bytes inside quotes (without surrounding quotes).
-pub fn Str.raw(self: Self): StringView {
+pub move fn Str.raw(): StringView {
     /// SAFETY(pun): `Str.data` holds validated raw UTF-8 JSON token payload bytes.
     unsafe {
-        return StringView.from_utf8_unchecked(self.data);
+        return StringView::from_utf8_unchecked(self.data);
     }
 }
 
 /// Length in bytes of the raw encoded token payload (`decode_to` buffer >= `raw_len()` always fits).
-pub fn Str.raw_len(self: Self): usize {
+pub move fn Str.raw_len(): usize {
     return self.data.len();
 }
 
 /// Zero-copy `StringView` if the string held no backslash escapes; otherwise `null`.
-pub fn Str.view(self: Self): StringView? {
+pub move fn Str.view(): StringView? {
     if (self.has_escapes) {
         return null;
     }
     /// SAFETY(pun): Unescaped `Str.data` contains validated UTF-8 directly from the JSON source.
     unsafe {
-        return StringView.from_utf8_unchecked(self.data);
+        return StringView::from_utf8_unchecked(self.data);
     }
 }
 
@@ -122,7 +122,7 @@ fn encode_utf8(cp: u32, out: SliceMut<u8>, pos: usize): usize {
 
 /// Unescapes `self` into `buf` (`buf.len() >= self.raw_len()` always fits).
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
-pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails Error from buf {
+pub move fn Str.decode_to(buf: SliceMut<u8>): StringView fails Error from buf {
     if (buf.len() < self.data.len()) {
         return err(err_mod::fail_at(self.data, .out_of_memory, 0));
     }
@@ -202,7 +202,7 @@ pub fn Str.decode_to(self: Self, buf: SliceMut<u8>): StringView fails Error from
     }
     /// SAFETY(pun): Decoded JSON string bytes in `buf[0..dst]` were validated UTF-8 during escape decoding.
     unsafe {
-        return ok(StringView.from_utf8_unchecked(buf[0..dst]));
+        return ok(StringView::from_utf8_unchecked(buf[0..dst]));
     }
 }
 
@@ -276,27 +276,27 @@ pub(pkg) fn unescape_in_place(
 }
 
 /// Borrowed JSON number token payload.
-pub ref struct Number impl Copy {
+pub ref struct Number: Copy {
     raw_bytes: Slice<u8>;
     is_int: bool;
 }
 
 /// Exact raw JSON number slice.
-pub fn Number.raw(self: Self): StringView {
+pub move fn Number.raw(): StringView {
     /// SAFETY(pun): `Number.raw_bytes` contains strictly ASCII JSON number grammar bytes, hence valid UTF-8.
     unsafe {
-        return StringView.from_utf8_unchecked(self.raw_bytes);
+        return StringView::from_utf8_unchecked(self.raw_bytes);
     }
 }
 
 /// True when the token had neither a fraction (`.`) nor an exponent (`e`/`E`).
-pub fn Number.is_integer(self: Self): bool {
+pub move fn Number.is_integer(): bool {
     return self.is_int;
 }
 
 /// Parses an integer token strictly as signed `i64`; rejects fractional/exponent or out-of-range values.
 /// @fails Rejects a token that cannot be represented by the requested numeric type.
-pub fn Number.as_i64(self: Self): i64 fails Error {
+pub move fn Number.as_i64(): i64 fails Error {
     if (!self.is_int || self.raw_bytes.len() == 0) {
         return err(err_mod::fail_at(self.raw_bytes, .number_out_of_range, 0));
     }
@@ -328,7 +328,7 @@ pub fn Number.as_i64(self: Self): i64 fails Error {
 
 /// Parses a non-negative integer token strictly as `u64`.
 /// @fails Rejects a token that cannot be represented by the requested numeric type.
-pub fn Number.as_u64(self: Self): u64 fails Error {
+pub move fn Number.as_u64(): u64 fails Error {
     if (!self.is_int || self.raw_bytes.len() == 0) {
         return err(err_mod::fail_at(self.raw_bytes, .number_out_of_range, 0));
     }
@@ -354,7 +354,7 @@ pub fn Number.as_u64(self: Self): u64 fails Error {
 
 /// Parses the JSON number as IEEE 754 `f64` (`number_out_of_range` on overflow to Inf).
 /// @fails Rejects a token that cannot be represented by the requested numeric type.
-pub fn Number.as_f64(self: Self): f64 fails Error {
+pub move fn Number.as_f64(): f64 fails Error {
     let view = self.raw();
     let parsed = match float::parse_f64(view) {
         ok(v) => v,
@@ -381,7 +381,7 @@ enum Phase {
 }
 
 /// Zero-allocation pull parser over `Slice<u8>` (core layer, 1024-level inline stack).
-pub ref struct Reader impl Copy {
+pub ref struct Reader: Copy {
     bytes: Slice<u8>;
     pos: usize;
     options: Options;
@@ -405,7 +405,7 @@ pub ref struct Reader impl Copy {
 }
 
 /// Creates a `Reader` borrowing `input` with `options`. Input is validated upfront on first `next()`.
-pub fn Reader.new(input: Slice<u8>, options: &Options): Self from input {
+pub fn Reader::new(input: Slice<u8>, options: &Options): Self from input {
     var eff_depth = options.limits.max_depth;
     if (eff_depth > 1024) {
         eff_depth = 1024;
@@ -422,7 +422,7 @@ pub fn Reader.new(input: Slice<u8>, options: &Options): Self from input {
         checked_utf8: false,
         failed: null,
         has_peek: false,
-        peek_tok: Token.end,
+        peek_tok: Token::end,
         last_token_pos: 0,
         last_start: 0,
         last_end: 0,
@@ -433,44 +433,44 @@ pub fn Reader.new(input: Slice<u8>, options: &Options): Self from input {
 }
 
 /// Creates a `Reader` borrowing `input` with custom `options`.
-pub fn Reader.with_options(input: Slice<u8>, options: &Options): Self from input {
-    return Reader.new(input, options);
+pub fn Reader::with_options(input: Slice<u8>, options: &Options): Self from input {
+    return Reader::new(input, options);
 }
 
 /// Creates a `Reader` borrowing `bytes` with `Options.default()`.
-pub fn Reader.from_bytes(bytes: Slice<u8>): Self {
-    let opts = Options.default();
-    return Reader.new(bytes, &opts);
+pub fn Reader::from_bytes(bytes: Slice<u8>): Self {
+    let opts = Options::default();
+    return Reader::new(bytes, &opts);
 }
 
 /// Creates a `Reader` borrowing `bytes` with `options`.
-pub fn Reader.from_bytes_with(bytes: Slice<u8>, options: &Options): Self from bytes {
-    return Reader.new(bytes, options);
+pub fn Reader::from_bytes_with(bytes: Slice<u8>, options: &Options): Self from bytes {
+    return Reader::new(bytes, options);
 }
 
 /// Creates a `Reader` borrowing `src` with `Options.default()`.
-pub fn Reader.from_str(src: StringView): Self {
-    let opts = Options.default();
-    return Reader.new(src.bytes(), &opts);
+pub fn Reader::from_str(src: StringView): Self {
+    let opts = Options::default();
+    return Reader::new(src.bytes(), &opts);
 }
 
 /// Creates a `Reader` borrowing `src` with `options`.
-pub fn Reader.from_str_with(src: StringView, options: &Options): Self from src {
-    return Reader.new(src.bytes(), options);
+pub fn Reader::from_str_with(src: StringView, options: &Options): Self from src {
+    return Reader::new(src.bytes(), options);
 }
 
-fn Reader.fail(self: &Self, kind: ErrorKind, offset: usize): Error {
+fn Reader.fail(kind: ErrorKind, offset: usize): Error {
     return err_mod::fail_at(self.bytes, kind, offset);
 }
 
 /// Returns the active `Options` configured on this `Reader`.
-pub fn Reader.get_options(self: &Self): &Options {
+pub fn Reader.get_options(): &Options {
     return &self.options;
 }
 
 /// Increments the cumulative decoded container item count and checks `options.limits.max_items`.
 /// @fails Error `too_many_items` when `options.limits.max_items` is exceeded.
-pub fn Reader.note_item(self: &mut Self) fails Error {
+pub mut fn Reader.note_item() fails Error {
     if (self.item_count >= self.options.limits.max_items) {
         return err(self.error_at_token(.too_many_items));
     }
@@ -479,12 +479,12 @@ pub fn Reader.note_item(self: &mut Self) fails Error {
 }
 
 /// Constructs a structured `Error` anchored at the start of the most recent token.
-pub fn Reader.error_at_token(self: &Self, kind: ErrorKind): Error {
+pub fn Reader.error_at_token(kind: ErrorKind): Error {
     return self.fail(kind, self.last_token_pos);
 }
 
 /// Returns the string payload after `.key` or `.string`.
-pub fn Reader.str(self: &Self): Str {
+pub fn Reader.str(): Str {
     return Str {
         data: self.bytes[self.last_start..self.last_end],
         has_escapes: self.last_escaped,
@@ -493,7 +493,7 @@ pub fn Reader.str(self: &Self): Str {
 }
 
 /// Returns the number payload after `.number`.
-pub fn Reader.number(self: &Self): Number {
+pub fn Reader.number(): Number {
     return Number {
         raw_bytes: self.bytes[self.last_start..self.last_end],
         is_int: self.last_is_int
@@ -501,7 +501,7 @@ pub fn Reader.number(self: &Self): Number {
 }
 
 /// Returns the boolean payload after `.boolean`.
-pub fn Reader.boolean(self: &Self): bool {
+pub fn Reader.boolean(): bool {
     return self.last_bool;
 }
 
@@ -509,7 +509,7 @@ fn is_ws(b: u8): bool {
     return b == b' ' || b == b'\t' || b == b'\n' || b == b'\r';
 }
 
-fn Reader.skip_ws(self: &mut Self) fails Error {
+mut fn Reader.skip_ws() fails Error {
     while (self.pos < self.bytes.len()) {
         let b = self.bytes[self.pos];
         if (is_ws(b)) {
@@ -551,7 +551,7 @@ fn Reader.skip_ws(self: &mut Self) fails Error {
     return ok();
 }
 
-fn Reader.push_container(self: &mut Self, is_object: bool, at: usize) fails Error {
+mut fn Reader.push_container(is_object: bool, at: usize) fails Error {
     if (self.depth >= self.max_depth) {
         return err(self.fail(.too_deep, at));
     }
@@ -569,7 +569,7 @@ fn Reader.push_container(self: &mut Self, is_object: bool, at: usize) fails Erro
     return ok();
 }
 
-fn Reader.pop_container(self: &mut Self) {
+mut fn Reader.pop_container() {
     self.depth -= 1;
     if (self.depth == 0) {
         self.phase = .after_root;
@@ -585,7 +585,7 @@ fn Reader.pop_container(self: &mut Self) {
     }
 }
 
-fn Reader.advance_after_scalar(self: &mut Self) {
+mut fn Reader.advance_after_scalar() {
     if (self.depth == 0) {
         self.phase = .after_root;
         return;
@@ -604,7 +604,7 @@ fn is_noncharacter(cp: u32): bool {
     return (cp >= 0xFDD0 && cp <= 0xFDEF) || ((cp & 0xFFFF) >= 0xFFFE);
 }
 
-fn Reader.scan_string(self: &mut Self) fails Error {
+mut fn Reader.scan_string() fails Error {
     // Caller sits on opening `"`.
     self.pos += 1;
     let content_start = self.pos;
@@ -714,7 +714,7 @@ fn Reader.scan_string(self: &mut Self) fails Error {
     return err(self.fail(.unexpected_end, self.bytes.len()));
 }
 
-fn Reader.scan_number(self: &mut Self) fails Error {
+mut fn Reader.scan_number() fails Error {
     let start = self.pos;
     if (self.bytes[self.pos] == b'-') {
         self.pos += 1;
@@ -807,7 +807,7 @@ fn Reader.scan_number(self: &mut Self) fails Error {
     return ok();
 }
 
-fn Reader.scan_value(self: &mut Self): Token fails Error {
+mut fn Reader.scan_value(): Token fails Error {
     self.last_token_pos = self.pos;
     if (self.pos >= self.bytes.len()) {
         return err(self.fail(.unexpected_end, self.pos));
@@ -817,23 +817,23 @@ fn Reader.scan_value(self: &mut Self): Token fails Error {
         let at = self.pos;
         self.pos += 1;
         try self.push_container(true, at);
-        return ok(Token.begin_object);
+        return ok(Token::begin_object);
     }
     if (b == b'[') {
         let at = self.pos;
         self.pos += 1;
         try self.push_container(false, at);
-        return ok(Token.begin_array);
+        return ok(Token::begin_array);
     }
     if (b == b'"') {
         try self.scan_string();
         self.advance_after_scalar();
-        return ok(Token.string);
+        return ok(Token::string);
     }
     if (b == b'-' || b.is_ascii_digit()) {
         try self.scan_number();
         self.advance_after_scalar();
-        return ok(Token.number);
+        return ok(Token::number);
     }
     if (b == b't') {
         if (
@@ -845,7 +845,7 @@ fn Reader.scan_value(self: &mut Self): Token fails Error {
         self.pos += 4;
         self.last_bool = true;
         self.advance_after_scalar();
-        return ok(Token.boolean);
+        return ok(Token::boolean);
     }
     if (b == b'f') {
         if (
@@ -858,7 +858,7 @@ fn Reader.scan_value(self: &mut Self): Token fails Error {
         self.pos += 5;
         self.last_bool = false;
         self.advance_after_scalar();
-        return ok(Token.boolean);
+        return ok(Token::boolean);
     }
     if (b == b'n') {
         if (
@@ -869,14 +869,14 @@ fn Reader.scan_value(self: &mut Self): Token fails Error {
         }
         self.pos += 4;
         self.advance_after_scalar();
-        return ok(Token.null_value);
+        return ok(Token::null_value);
     }
     return err(self.fail(.unexpected_byte, self.pos));
 }
 
 /// Peeks at the next structural or scalar JSON `Token` without consuming it.
 /// @fails Reports malformed or incomplete JSON input or an underlying read error.
-pub fn Reader.peek(self: &mut Self): Token fails Error {
+pub mut fn Reader.peek(): Token fails Error {
     if (self.has_peek) {
         return ok(self.peek_tok);
     }
@@ -889,12 +889,12 @@ pub fn Reader.peek(self: &mut Self): Token fails Error {
 /// Advances to and returns the next structural or scalar JSON `Token`. An error is sticky:
 /// once `next` fails, every later call returns the same error.
 /// @fails Reports malformed or incomplete JSON input or an underlying read error.
-pub fn Reader.next(self: &mut Self): Token fails Error {
+pub mut fn Reader.next(): Token fails Error {
     if let f = self.failed {
         return err(f);
     }
     if (!self.options.limits.is_valid()) {
-        let e = Error.from_kind(.invalid_config);
+        let e = Error::from_kind(.invalid_config);
         self.failed = e;
         return err(e);
     }
@@ -909,7 +909,7 @@ pub fn Reader.next(self: &mut Self): Token fails Error {
     }
 }
 
-fn Reader.next_token(self: &mut Self): Token fails Error {
+mut fn Reader.next_token(): Token fails Error {
     if (self.has_peek) {
         self.has_peek = false;
         return ok(self.peek_tok);
@@ -935,7 +935,7 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
 
     match self.phase {
         .done => {
-            return ok(Token.end);
+            return ok(Token::end);
         },
         .after_root => {
             try self.skip_ws();
@@ -944,7 +944,7 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
                 return err(self.fail(.trailing_content, self.pos));
             }
             self.phase = .done;
-            return ok(Token.end);
+            return ok(Token::end);
         },
         .start => {
             try self.skip_ws();
@@ -956,7 +956,7 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
                 self.last_token_pos = self.pos;
                 self.pos += 1;
                 self.pop_container();
-                return ok(Token.end_array);
+                return ok(Token::end_array);
             }
             return self.scan_value();
         },
@@ -970,7 +970,7 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
                 self.last_token_pos = self.pos;
                 self.pos += 1;
                 self.pop_container();
-                return ok(Token.end_array);
+                return ok(Token::end_array);
             }
             if (b != b',') {
                 return err(self.fail(.unexpected_byte, self.pos));
@@ -984,7 +984,7 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
                 self.last_token_pos = self.pos;
                 self.pos += 1;
                 self.pop_container();
-                return ok(Token.end_array);
+                return ok(Token::end_array);
             }
             return self.scan_value();
         },
@@ -997,7 +997,7 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
                 self.last_token_pos = self.pos;
                 self.pos += 1;
                 self.pop_container();
-                return ok(Token.end_object);
+                return ok(Token::end_object);
             }
             if (self.bytes[self.pos] != b'"') {
                 return err(self.fail(.unexpected_byte, self.pos));
@@ -1005,7 +1005,7 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
             self.last_token_pos = self.pos;
             try self.scan_string();
             self.phase = .obj_colon;
-            return ok(Token.key);
+            return ok(Token::key);
         },
         .obj_colon => {
             try self.skip_ws();
@@ -1029,7 +1029,7 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
                 self.last_token_pos = self.pos;
                 self.pos += 1;
                 self.pop_container();
-                return ok(Token.end_object);
+                return ok(Token::end_object);
             }
             if (b != b',') {
                 return err(self.fail(.unexpected_byte, self.pos));
@@ -1043,7 +1043,7 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
                 self.last_token_pos = self.pos;
                 self.pos += 1;
                 self.pop_container();
-                return ok(Token.end_object);
+                return ok(Token::end_object);
             }
             if (self.pos >= self.bytes.len()) {
                 return err(self.fail(.unexpected_end, self.pos));
@@ -1054,14 +1054,14 @@ fn Reader.next_token(self: &mut Self): Token fails Error {
             self.last_token_pos = self.pos;
             try self.scan_string();
             self.phase = .obj_colon;
-            return ok(Token.key);
+            return ok(Token::key);
         },
     }
 }
 
 /// Skips the complete next JSON value (including nested arrays and objects).
 /// @fails Reports malformed or incomplete JSON input or an underlying read error.
-pub fn Reader.skip(self: &mut Self) fails Error {
+pub mut fn Reader.skip() fails Error {
     let first = try self.next();
     if (first != .begin_object && first != .begin_array) {
         return ok();

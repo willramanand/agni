@@ -17,12 +17,12 @@ const MAX_LANES: u32 = 0xFFFFFF;
 
 const ARGON2_V13: u32 = 19;
 
-static ALLOC_LOCK: Once<Mutex<u8>> = Once.new();
+static ALLOC_LOCK: Once<Mutex<u8>> = Once::new();
 
-static ACTIVE_ALLOC: Atomic<usize> = Atomic<usize>.new(0);
+static ACTIVE_ALLOC: Atomic<usize> = Atomic<usize>::new(0);
 
 /// Argon2 variant (`Argon2d`, `Argon2i`, `Argon2id`).
-pub enum Argon2 impl Eq, Copy {
+pub enum Argon2: Eq, Copy {
     d,
     i,
     id,
@@ -37,20 +37,20 @@ fn argon2_id(v: Argon2): u32 {
 }
 
 /// Equality check for Argon2 variants.
-pub fn Argon2.Eq.eq(self: &Self, other: &Self): bool {
+pub fn Argon2::Eq.eq(other: &Self): bool {
     return argon2_id(*self) == argon2_id(*other);
 }
 
 fn to_sys_argon2_type(v: Argon2): a2::argon2_type {
     return match v {
-        .d => a2::Argon2_type.Argon2_d,
-        .i => a2::Argon2_type.Argon2_i,
-        .id => a2::Argon2_type.Argon2_id,
+        .d => a2::Argon2_type::Argon2_d,
+        .i => a2::Argon2_type::Argon2_i,
+        .id => a2::Argon2_type::Argon2_id,
     };
 }
 
 /// Work parameters (or verification upper caps) for Argon2 and PHC password hashing.
-pub struct Params impl Eq, Copy {
+pub struct Params: Eq, Copy {
     /// Memory cost in KiB.
     pub m_cost_kib: u32;
     /// Time cost (number of passes over memory).
@@ -62,28 +62,28 @@ pub struct Params impl Eq, Copy {
 }
 
 /// Equality check for `Params`.
-pub fn Params.Eq.eq(self: &Self, other: &Self): bool {
+pub fn Params::Eq.eq(other: &Self): bool {
     return self.m_cost_kib == other.m_cost_kib && self.t_cost == other.t_cost &&
         self.p == other.p && self.threads == other.threads;
 }
 
 /// Creates Argon2 `Params` with multi-threaded lane execution enabled (`threads = true`).
-pub fn Params.new(m_cost_kib: u32, t_cost: u32, p: u32): Self {
+pub fn Params::new(m_cost_kib: u32, t_cost: u32, p: u32): Self {
     return Params { m_cost_kib: m_cost_kib, t_cost: t_cost, p: p, threads: true };
 }
 
 /// Creates Argon2 `Params` with single-threaded lane execution (`threads = false`).
-pub fn Params.single_threaded(m_cost_kib: u32, t_cost: u32, p: u32): Self {
+pub fn Params::single_threaded(m_cost_kib: u32, t_cost: u32, p: u32): Self {
     return Params { m_cost_kib: m_cost_kib, t_cost: t_cost, p: p, threads: false };
 }
 
 /// Default Argon2id hashing parameters (`m = 65536 KiB` = 64 MiB, `t = 3`, `p = 4`).
-pub fn Params.default(): Self {
+pub fn Params::default(): Self {
     return Params { m_cost_kib: 65536, t_cost: 3, p: 4, threads: true };
 }
 
 /// Default upper caps accepted by `password::verify` (`m <= 256 MiB`, `t <= 10`, `p <= 16`).
-pub fn Params.default_caps(): Self {
+pub fn Params::default_caps(): Self {
     return Params { m_cost_kib: 262144, t_cost: 10, p: 16, threads: true };
 }
 
@@ -93,19 +93,19 @@ pub fn Params.default_caps(): Self {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
-pub fn Params.validate(self: &Self) fails CryptoError {
+pub fn Params.validate() fails CryptoError {
     if (self.t_cost == 0 || self.p == 0 || self.p > MAX_LANES) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     let min_m = self.p * 8;
     if (self.m_cost_kib < min_m) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     return ok();
 }
 
 /// Checks whether `self` satisfies `validate()` and does not exceed any cost field of `caps`.
-pub fn Params.within(self: &Self, caps: Params): bool {
+pub fn Params.within(caps: Params): bool {
     if (self.t_cost == 0 || self.p == 0 || self.p > MAX_LANES) {
         return false;
     }
@@ -121,7 +121,7 @@ extern C fn argon2_alloc_cb(out_mem: u8**?, bytes: c_size): c_int {
     if (raw_ptr == 0) {
         return -22;
     }
-    let layout = match Layout.from_size_align(bytes, 64) {
+    let layout = match Layout::from_size_align(bytes, 64) {
         ok(l) => l,
         err(_) => { // fallback: error translated to domain error type
             return -22;
@@ -149,7 +149,7 @@ extern C fn argon2_free_cb(block: u8*?, bytes: c_size) {
     if (raw_ptr == 0) {
         return;
     }
-    let layout = match Layout.from_size_align(bytes, 64) {
+    let layout = match Layout::from_size_align(bytes, 64) {
         ok(l) => l,
         err(_) => { // fallback: error translated to domain error type
             return;
@@ -186,15 +186,15 @@ fn argon2_impl(
     free_cb: a2::deallocate_fptr?
 ) fails CryptoError {
     if (out.len() < 4 || out.len() > 0xFFFFFFFF) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     if (salt.len() < 8 || salt.len() > 0xFFFFFFFF) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     if (
         password.len() > 0xFFFFFFFF || secret.len() > 0xFFFFFFFF || data.len() > 0xFFFFFFFF
     ) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     try params.validate();
     var threads: u32 = 1;
@@ -232,7 +232,7 @@ fn argon2_impl(
         rc = a2::argon2_ctx(&raw mut ctx, to_sys_argon2_type(variant));
     }
     if (rc != 0) {
-        return err(CryptoError.params_out_of_range);
+        return err(CryptoError::params_out_of_range);
     }
     return ok();
 }
@@ -276,10 +276,10 @@ pub fn argon2_using(
     if (
         out.len() < 4 || out.len() > 0xFFFFFFFF || salt.len() < 8 || salt.len() > 0xFFFFFFFF
     ) {
-        return err(CryptoError.invalid_length);
+        return err(CryptoError::invalid_length);
     }
     try params.validate();
-    let lock = ALLOC_LOCK.get_or_init(fn(): Mutex<u8> => Mutex<u8>.new(0));
+    let lock = ALLOC_LOCK.get_or_init(fn(): Mutex<u8> => Mutex<u8>::new(0));
     var _guard = lock.lock();
     var exposed: usize = 0;
     /// SAFETY(sync): `ALLOC_LOCK` serializes `argon2_using` callers so `allocator` outlives `ACTIVE_ALLOC` across `argon2_impl`.

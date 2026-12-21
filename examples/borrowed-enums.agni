@@ -20,15 +20,15 @@ fn read(event: &Event): i32 {
 }
 
 fn main(): i32 {
-    let absent = Event.none;
+    let absent = Event::none;
     if (read(&absent) != 0) {
         return 1;
     }
-    var empty = Event.none;
+    var empty = Event::none;
     if let value = selected(&mut empty) {
         return 2;
     }
-    var event = Event.count { value: 40 };
+    var event = Event::count { value: 40 };
     if let value = selected(&mut event) {
         *value += 2;
     }

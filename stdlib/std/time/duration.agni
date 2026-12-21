@@ -14,59 +14,59 @@ const NANOS_PER_MICRO: u32 = 1000;
 const U64_MAX: u64 = 18446744073709551615;
 
 /// A span of time: whole seconds plus `nanos` (always below one second).
-pub struct Duration impl ops::Eq, ops::Order, ops::Add, ops::Sub, Copy {
+pub struct Duration: ops::Eq, ops::Order, ops::Add, ops::Sub, Copy {
     secs: u64;
     nanos: u32;
 }
 
-type Duration.ops::Add.Output = Duration;
-type Duration.ops::Sub.Output = Duration;
+type Duration::ops::Add::Output = Duration;
+type Duration::ops::Sub::Output = Duration;
 
 /// `secs` seconds.
-pub fn Duration.from_secs(secs: u64): Duration {
+pub fn Duration::from_secs(secs: u64): Duration {
     return Duration { secs: secs, nanos: 0 };
 }
 
 /// `millis` milliseconds.
-pub fn Duration.from_millis(millis: u64): Duration {
+pub fn Duration::from_millis(millis: u64): Duration {
     let rest = (millis % 1000) as u32;
     return Duration { secs: millis / 1000, nanos: rest * NANOS_PER_MILLI };
 }
 
 /// `micros` microseconds.
-pub fn Duration.from_micros(micros: u64): Duration {
+pub fn Duration::from_micros(micros: u64): Duration {
     let rest = (micros % 1000000) as u32;
     return Duration { secs: micros / 1000000, nanos: rest * NANOS_PER_MICRO };
 }
 
 /// `nanos` nanoseconds.
-pub fn Duration.from_nanos(nanos: u64): Duration {
+pub fn Duration::from_nanos(nanos: u64): Duration {
     let rest = (nanos % 1000000000) as u32;
     return Duration { secs: nanos / 1000000000, nanos: rest };
 }
 
 /// The whole seconds.
-pub fn Duration.as_secs(self: &Self): u64 {
+pub fn Duration.as_secs(): u64 {
     return self.secs;
 }
 
 /// The nanoseconds past the whole seconds (below one second).
-pub fn Duration.subsec_nanos(self: &Self): u32 {
+pub fn Duration.subsec_nanos(): u32 {
     return self.nanos;
 }
 
 /// The whole milliseconds past the whole seconds (`0..999`).
-pub fn Duration.subsec_millis(self: &Self): u32 {
+pub fn Duration.subsec_millis(): u32 {
     return self.nanos / NANOS_PER_MILLI;
 }
 
 /// The whole microseconds past the whole seconds (`0..999999`).
-pub fn Duration.subsec_micros(self: &Self): u32 {
+pub fn Duration.subsec_micros(): u32 {
     return self.nanos / NANOS_PER_MICRO;
 }
 
 /// The span in whole microseconds, saturating at `u64::MAX`.
-pub fn Duration.as_micros(self: &Self): u64 {
+pub fn Duration.as_micros(): u64 {
     let limit: u64 = U64_MAX;
     let whole = self.secs;
     if (whole > limit / 1000000) {
@@ -81,7 +81,7 @@ pub fn Duration.as_micros(self: &Self): u64 {
 }
 
 /// The span in whole milliseconds, saturating at `u64::MAX`.
-pub fn Duration.as_millis(self: &Self): u64 {
+pub fn Duration.as_millis(): u64 {
     let limit: u64 = 18446744073709551615;
     let whole = self.secs;
     if (whole > limit / 1000) {
@@ -96,12 +96,12 @@ pub fn Duration.as_millis(self: &Self): u64 {
 }
 
 /// True when the span is zero.
-pub fn Duration.is_zero(self: &Self): bool {
+pub fn Duration.is_zero(): bool {
     return self.secs == 0 && self.nanos == 0;
 }
 
 /// Whole nanoseconds represented by `self`, or `null` if it overflows `u64`.
-pub fn Duration.as_nanos(self: &Self): u64? {
+pub fn Duration.as_nanos(): u64? {
     let max_secs = U64_MAX / NANOS_PER_SEC;
     if (self.secs > max_secs) {
         return null;
@@ -115,12 +115,12 @@ pub fn Duration.as_nanos(self: &Self): u64? {
 }
 
 /// Total length in seconds as `f64`.
-pub fn Duration.as_secs_f64(self: &Self): f64 {
+pub fn Duration.as_secs_f64(): f64 {
     return (self.secs as f64) + ((self.nanos as f64) / 1000000000.0);
 }
 
 /// Returns `self + rhs`, or `null` on `u64` second overflow.
-pub fn Duration.checked_add(self: Duration, rhs: Duration): Duration? {
+pub move fn Duration.checked_add(rhs: Duration): Duration? {
     let sum_nanos = self.nanos + rhs.nanos;
     var nanos = sum_nanos;
     var carry: u64 = 0;
@@ -139,7 +139,7 @@ pub fn Duration.checked_add(self: Duration, rhs: Duration): Duration? {
 }
 
 /// Returns `self - rhs`, or `null` if `rhs > self`.
-pub fn Duration.checked_sub(self: Duration, rhs: Duration): Duration? {
+pub move fn Duration.checked_sub(rhs: Duration): Duration? {
     if (self.secs < rhs.secs) {
         return null;
     }
@@ -156,15 +156,15 @@ pub fn Duration.checked_sub(self: Duration, rhs: Duration): Duration? {
 }
 
 /// Returns `self - rhs`, clamping to `Duration.from_secs(0)` if `rhs > self`.
-pub fn Duration.saturating_sub(self: Duration, rhs: Duration): Duration {
+pub move fn Duration.saturating_sub(rhs: Duration): Duration {
     if let d = self.checked_sub(rhs) {
         return d;
     }
-    return Duration.from_secs(0);
+    return Duration::from_secs(0);
 }
 
 /// Returns `self + rhs`, saturating at `Duration { secs: u64::MAX, nanos: 999_999_999 }` on overflow.
-pub fn Duration.saturating_add(self: Duration, rhs: Duration): Duration {
+pub move fn Duration.saturating_add(rhs: Duration): Duration {
     if let d = self.checked_add(rhs) {
         return d;
     }
@@ -172,7 +172,7 @@ pub fn Duration.saturating_add(self: Duration, rhs: Duration): Duration {
 }
 
 /// Returns the smaller of `self` and `other`.
-pub fn Duration.min(self: Self, other: Self): Self {
+pub move fn Duration.min(other: Self): Self {
     if (self.compare(&other) != .greater) {
         return self;
     }
@@ -180,7 +180,7 @@ pub fn Duration.min(self: Self, other: Self): Self {
 }
 
 /// Returns the larger of `self` and `other`.
-pub fn Duration.max(self: Self, other: Self): Self {
+pub move fn Duration.max(other: Self): Self {
     if (self.compare(&other) != .less) {
         return self;
     }
@@ -188,7 +188,7 @@ pub fn Duration.max(self: Self, other: Self): Self {
 }
 
 /// Multiplies `self` by integer `rhs`, or returns `null` if whole seconds overflow `u64`.
-pub fn Duration.checked_mul(self: Duration, rhs: u64): Duration? {
+pub move fn Duration.checked_mul(rhs: u64): Duration? {
     let ns_per_sec = NANOS_PER_SEC as u128;
     let total_nanos = (self.nanos as u128) * (rhs as u128);
     let carry_secs = total_nanos / ns_per_sec;
@@ -201,7 +201,7 @@ pub fn Duration.checked_mul(self: Duration, rhs: u64): Duration? {
 }
 
 /// Multiplies `self` by integer `rhs`, saturating at the maximum `Duration` on overflow.
-pub fn Duration.saturating_mul(self: Duration, rhs: u64): Duration {
+pub move fn Duration.saturating_mul(rhs: u64): Duration {
     if let d = self.checked_mul(rhs) {
         return d;
     }
@@ -209,16 +209,16 @@ pub fn Duration.saturating_mul(self: Duration, rhs: u64): Duration {
 }
 
 /// Multiplies `self` by integer `rhs`, panicking on `u64` second overflow.
-pub fn Duration.mul(self: Duration, rhs: u64): Duration {
+pub move fn Duration.mul(rhs: u64): Duration {
     if let d = self.checked_mul(rhs) {
         return d;
     }
     assert(false, "overflow when multiplying duration");
-    return Duration.from_secs(0);
+    return Duration::from_secs(0);
 }
 
 /// Divides `self` by integer `rhs`, or returns `null` when `rhs == 0`.
-pub fn Duration.checked_div(self: Duration, rhs: u64): Duration? {
+pub move fn Duration.checked_div(rhs: u64): Duration? {
     if (rhs == 0) {
         return null;
     }
@@ -232,21 +232,21 @@ pub fn Duration.checked_div(self: Duration, rhs: u64): Duration? {
 }
 
 /// Divides `self` by integer `rhs`, panicking when `rhs == 0`.
-pub fn Duration.div(self: Duration, rhs: u64): Duration {
+pub move fn Duration.div(rhs: u64): Duration {
     if let d = self.checked_div(rhs) {
         return d;
     }
     assert(false, "attempt to divide duration by zero");
-    return Duration.from_secs(0);
+    return Duration::from_secs(0);
 }
 
 /// Equality check between two durations.
-pub fn Duration.eq(self: &Self, other: &Duration): bool {
+pub fn Duration.eq(other: &Duration): bool {
     return self.secs == other.secs && self.nanos == other.nanos;
 }
 
 /// Ordering comparison between two durations.
-pub fn Duration.compare(self: &Self, other: &Self): ops::Ordering {
+pub fn Duration.compare(other: &Self): ops::Ordering {
     if (self.secs < other.secs) {
         return .less;
     }
@@ -263,21 +263,21 @@ pub fn Duration.compare(self: &Self, other: &Self): ops::Ordering {
 }
 
 /// Adds two durations (`self + rhs`), panicking on overflow.
-pub fn Duration.add(self: Duration, rhs: Duration): Duration {
+pub move fn Duration.add(rhs: Duration): Duration {
     if let d = self.checked_add(rhs) {
         return d;
     }
     assert(false, "overflow when adding durations");
-    return Duration.from_secs(0);
+    return Duration::from_secs(0);
 }
 
 /// Subtracts `rhs` from `self` (`self - rhs`), panicking on underflow.
-pub fn Duration.sub(self: Duration, rhs: Duration): Duration {
+pub move fn Duration.sub(rhs: Duration): Duration {
     if let d = self.checked_sub(rhs) {
         return d;
     }
     assert(false, "underflow when subtracting durations");
-    return Duration.from_secs(0);
+    return Duration::from_secs(0);
 }
 
 // ---------------------------------------------------------------- parsing
@@ -293,7 +293,7 @@ const MAX_FRACTION_DIGITS: usize = 19;
 /// Why `Duration.parse` rejected its input.
 ///
 /// Users import it through `std::time::DurationParseError`.
-pub enum DurationParseError impl ops::Eq, fmt::Describe, Copy {
+pub enum DurationParseError: ops::Eq, fmt::Describe, Copy {
     /// The text was empty (or only a sign).
     empty,
     /// The text was longer than `MAX_DURATION_TEXT` bytes.
@@ -311,7 +311,7 @@ pub enum DurationParseError impl ops::Eq, fmt::Describe, Copy {
     overflow,
 }
 
-fn DurationParseError.code(self: &Self): u8 {
+fn DurationParseError.code(): u8 {
     return match *self {
         .empty => 0,
         .too_long => 1,
@@ -324,12 +324,12 @@ fn DurationParseError.code(self: &Self): u8 {
 }
 
 /// Equality check between two `DurationParseError` values.
-pub fn DurationParseError.eq(self: &Self, other: &Self): bool {
+pub fn DurationParseError.eq(other: &Self): bool {
     return self.code() == other.code();
 }
 
 /// Human-readable error message for `fmt::Describe`.
-pub fn DurationParseError.description(self: &Self): StringView {
+pub fn DurationParseError.description(): StringView {
     return match *self {
         .empty => "empty duration",
         .too_long => "duration text too long",
@@ -398,7 +398,7 @@ fn unit_nanos(bytes: Slice<u8>, start: usize, end: usize): u64 {
 /// @fails missing_unit when a number has no unit (`"10"`, `"1m30"`).
 /// @fails unknown_unit on any other unit (`"5d"`, `"5sec"`).
 /// @fails overflow when the total exceeds the largest `Duration`.
-pub fn Duration.parse(text: StringView): Duration fails DurationParseError {
+pub fn Duration::parse(text: StringView): Duration fails DurationParseError {
     let b = text.bytes();
     let n = b.len();
     if (n > MAX_DURATION_TEXT) {
@@ -414,7 +414,7 @@ pub fn Duration.parse(text: StringView): Duration fails DurationParseError {
         return err(.empty);
     }
     if (n - i == 1 && b[i] == b'0') {
-        return ok(Duration.from_secs(0));
+        return ok(Duration::from_secs(0));
     }
     let ns_per_sec = NANOS_PER_SEC as u128;
     let max_total = (U64_MAX as u128) * ns_per_sec + (ns_per_sec - 1);

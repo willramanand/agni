@@ -29,12 +29,12 @@ pub enum InstrumentKind: u8 impl Eq, fmt::Describe, Copy {
 }
 
 /// Equality check for `InstrumentKind`.
-pub fn InstrumentKind.eq(self: &Self, other: &Self): bool {
+pub fn InstrumentKind.eq(other: &Self): bool {
     return self.raw() == other.raw();
 }
 
 /// Human-readable description of an `InstrumentKind`.
-pub fn InstrumentKind.description(self: &Self): StringView {
+pub fn InstrumentKind.description(): StringView {
     return match *self {
         .counter_u64 => "counter_u64",
         .counter_f64 => "counter_f64",
@@ -61,7 +61,7 @@ pub struct InstrumentInfo {
 }
 
 /// Measurement payload delivered to a `MetricListener`.
-pub enum MetricValue impl Eq, Copy {
+pub enum MetricValue: Eq, Copy {
     /// Delta added to a `Counter`.
     counter_u64 {
         /// Non-negative integer increment.
@@ -90,7 +90,7 @@ pub enum MetricValue impl Eq, Copy {
 }
 
 /// Structural equality for `MetricValue`.
-pub fn MetricValue.eq(self: &Self, other: &Self): bool {
+pub fn MetricValue.eq(other: &Self): bool {
     return match *self {
         .counter_u64 { delta: a } => match *other {
             .counter_u64 { delta: b } => a == b,
@@ -122,8 +122,8 @@ struct EnabledFlag {
     val: Atomic<u32>;
 }
 
-static METRIC_ENABLED: EnabledFlag = EnabledFlag { val: Atomic<u32>.new(0) };
-static METRIC_DISPATCH: Atomic<usize> = Atomic.new(0);
+static METRIC_ENABLED: EnabledFlag = EnabledFlag { val: Atomic<u32>::new(0) };
+static METRIC_DISPATCH: Atomic<usize> = Atomic::new(0);
 
 /// Returns `true` when at least one `MetricListener` is currently registered.
 pub fn metrics_enabled(): bool {
@@ -162,29 +162,29 @@ pub struct Meter {
 
 fn meter_new(name: StringView, version: StringView): Meter {
     return Meter {
-        info: AtomicShared.new(
-            MeterInfo { name: String.from(name), version: String.from(version) }
+        info: AtomicShared::new(
+            MeterInfo { name: String::from(name), version: String::from(version) }
         ),
     };
 }
 
 /// Creates a `Meter` named `name` with semantic `version`.
-pub fn Meter.new<ref N: Text, ref V: Text>(name: N, version: V): Meter {
+pub fn Meter::new<ref N: Text, ref V: Text>(name: N, version: V): Meter {
     return meter_new(name.view(), version.view());
 }
 
 /// Clones this `Meter` handle (atomic reference-count increment).
-pub fn Meter.clone(self: &Self): Meter {
+pub fn Meter.clone(): Meter {
     return Meter { info: self.info.clone() };
 }
 
 /// Returns this meter's name.
-pub fn Meter.name(self: &Self): StringView {
+pub fn Meter.name(): StringView {
     return self.info.get().name.view();
 }
 
 /// Returns this meter's version string.
-pub fn Meter.version(self: &Self): StringView {
+pub fn Meter.version(): StringView {
     return self.info.get().version.view();
 }
 
@@ -195,13 +195,13 @@ fn make_instrument_info(
     description: StringView,
     kind: InstrumentKind
 ): AtomicShared<InstrumentInfo> {
-    return AtomicShared.new(
+    return AtomicShared::new(
         InstrumentInfo {
-            meter_name: String.from(meter.name.view()),
-            meter_version: String.from(meter.version.view()),
-            name: String.from(name),
-            unit: String.from(unit),
-            description: String.from(description),
+            meter_name: String::from(meter.name.view()),
+            meter_version: String::from(meter.version.view()),
+            name: String::from(name),
+            unit: String::from(unit),
+            description: String::from(description),
             kind: kind,
         }
     );
@@ -212,7 +212,7 @@ pub fn Meter.counter<
     ref N: Text,
     ref U: Text,
     ref D: Text
->(self: &Self, name: N, unit: U, description: D): Counter {
+>(name: N, unit: U, description: D): Counter {
     return Counter {
         inner: make_instrument_info(
             self.info.get(),
@@ -229,7 +229,7 @@ pub fn Meter.counter_f64<
     ref N: Text,
     ref U: Text,
     ref D: Text
->(self: &Self, name: N, unit: U, description: D): CounterF64 {
+>(name: N, unit: U, description: D): CounterF64 {
     return CounterF64 {
         inner: make_instrument_info(
             self.info.get(),
@@ -246,7 +246,7 @@ pub fn Meter.gauge<
     ref N: Text,
     ref U: Text,
     ref D: Text
->(self: &Self, name: N, unit: U, description: D): Gauge {
+>(name: N, unit: U, description: D): Gauge {
     return Gauge {
         inner: make_instrument_info(
             self.info.get(),
@@ -263,7 +263,7 @@ pub fn Meter.gauge_f64<
     ref N: Text,
     ref U: Text,
     ref D: Text
->(self: &Self, name: N, unit: U, description: D): GaugeF64 {
+>(name: N, unit: U, description: D): GaugeF64 {
     return GaugeF64 {
         inner: make_instrument_info(
             self.info.get(),
@@ -280,7 +280,7 @@ pub fn Meter.histogram<
     ref N: Text,
     ref U: Text,
     ref D: Text
->(self: &Self, name: N, unit: U, description: D): Histogram {
+>(name: N, unit: U, description: D): Histogram {
     return Histogram {
         inner: make_instrument_info(
             self.info.get(),
@@ -298,25 +298,25 @@ pub struct Counter {
 }
 
 /// Clones this `Counter` handle.
-pub fn Counter.clone(self: &Self): Counter {
+pub fn Counter.clone(): Counter {
     return Counter { inner: self.inner.clone() };
 }
 
 /// Returns this counter's metadata.
-pub fn Counter.info(self: &Self): &InstrumentInfo {
+pub fn Counter.info(): &InstrumentInfo {
     return self.inner.get();
 }
 
 /// Adds `delta` with `tags` (no-op when no `MetricListener` is registered).
-pub fn Counter.add(self: &Self, delta: u64, tags: Slice<Tag>) {
+pub fn Counter.add(delta: u64, tags: Slice<Tag>) {
     if (METRIC_ENABLED.val.load_explicit(.acquire) == 0) {
         return;
     }
-    emit_metric(self.inner.get(), MetricValue.counter_u64 { delta: delta }, tags);
+    emit_metric(self.inner.get(), MetricValue::counter_u64 { delta: delta }, tags);
 }
 
 /// Increments this counter by `1` with `tags`.
-pub fn Counter.inc(self: &Self, tags: Slice<Tag>) {
+pub fn Counter.inc(tags: Slice<Tag>) {
     self.add(1, tags);
 }
 
@@ -326,25 +326,25 @@ pub struct CounterF64 {
 }
 
 /// Clones this `CounterF64` handle.
-pub fn CounterF64.clone(self: &Self): CounterF64 {
+pub fn CounterF64.clone(): CounterF64 {
     return CounterF64 { inner: self.inner.clone() };
 }
 
 /// Returns this counter's metadata.
-pub fn CounterF64.info(self: &Self): &InstrumentInfo {
+pub fn CounterF64.info(): &InstrumentInfo {
     return self.inner.get();
 }
 
 /// Adds non-negative `delta` with `tags` (ignores negative or `NaN` deltas, and is a no-op when
 /// no `MetricListener` is registered).
-pub fn CounterF64.add(self: &Self, delta: f64, tags: Slice<Tag>) {
+pub fn CounterF64.add(delta: f64, tags: Slice<Tag>) {
     if (METRIC_ENABLED.val.load_explicit(.acquire) == 0) {
         return;
     }
     if (!(delta >= 0.0)) {
         return;
     }
-    emit_metric(self.inner.get(), MetricValue.counter_f64 { delta: delta }, tags);
+    emit_metric(self.inner.get(), MetricValue::counter_f64 { delta: delta }, tags);
 }
 
 /// Signed 64-bit integer point-in-time gauge (`set`).
@@ -353,21 +353,21 @@ pub struct Gauge {
 }
 
 /// Clones this `Gauge` handle.
-pub fn Gauge.clone(self: &Self): Gauge {
+pub fn Gauge.clone(): Gauge {
     return Gauge { inner: self.inner.clone() };
 }
 
 /// Returns this gauge's metadata.
-pub fn Gauge.info(self: &Self): &InstrumentInfo {
+pub fn Gauge.info(): &InstrumentInfo {
     return self.inner.get();
 }
 
 /// Sets the gauge to `value` with `tags` (no-op when no `MetricListener` is registered).
-pub fn Gauge.set(self: &Self, value: i64, tags: Slice<Tag>) {
+pub fn Gauge.set(value: i64, tags: Slice<Tag>) {
     if (METRIC_ENABLED.val.load_explicit(.acquire) == 0) {
         return;
     }
-    emit_metric(self.inner.get(), MetricValue.gauge_i64 { value: value }, tags);
+    emit_metric(self.inner.get(), MetricValue::gauge_i64 { value: value }, tags);
 }
 
 /// 64-bit floating-point point-in-time gauge (`set`).
@@ -376,21 +376,21 @@ pub struct GaugeF64 {
 }
 
 /// Clones this `GaugeF64` handle.
-pub fn GaugeF64.clone(self: &Self): GaugeF64 {
+pub fn GaugeF64.clone(): GaugeF64 {
     return GaugeF64 { inner: self.inner.clone() };
 }
 
 /// Returns this gauge's metadata.
-pub fn GaugeF64.info(self: &Self): &InstrumentInfo {
+pub fn GaugeF64.info(): &InstrumentInfo {
     return self.inner.get();
 }
 
 /// Sets the gauge to `value` with `tags` (no-op when no `MetricListener` is registered).
-pub fn GaugeF64.set(self: &Self, value: f64, tags: Slice<Tag>) {
+pub fn GaugeF64.set(value: f64, tags: Slice<Tag>) {
     if (METRIC_ENABLED.val.load_explicit(.acquire) == 0) {
         return;
     }
-    emit_metric(self.inner.get(), MetricValue.gauge_f64 { value: value }, tags);
+    emit_metric(self.inner.get(), MetricValue::gauge_f64 { value: value }, tags);
 }
 
 /// 64-bit floating-point distribution histogram (`record`).
@@ -399,23 +399,23 @@ pub struct Histogram {
 }
 
 /// Clones this `Histogram` handle.
-pub fn Histogram.clone(self: &Self): Histogram {
+pub fn Histogram.clone(): Histogram {
     return Histogram { inner: self.inner.clone() };
 }
 
 /// Returns this histogram's metadata.
-pub fn Histogram.info(self: &Self): &InstrumentInfo {
+pub fn Histogram.info(): &InstrumentInfo {
     return self.inner.get();
 }
 
 /// Records `value` with `tags` (ignores `NaN`, and is a no-op when no `MetricListener` is
 /// registered).
-pub fn Histogram.record(self: &Self, value: f64, tags: Slice<Tag>) {
+pub fn Histogram.record(value: f64, tags: Slice<Tag>) {
     if (METRIC_ENABLED.val.load_explicit(.acquire) == 0) {
         return;
     }
     if (value != value) {
         return;
     }
-    emit_metric(self.inner.get(), MetricValue.histogram_f64 { value: value }, tags);
+    emit_metric(self.inner.get(), MetricValue::histogram_f64 { value: value }, tags);
 }

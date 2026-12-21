@@ -48,5 +48,5 @@ pub fn id(): u32 {
 
 /// Returns cumulative CPU time (user + system across process threads) consumed by this process.
 pub fn cpu_time(): Duration {
-    return Duration.from_nanos(sys::process_cpu_nanos());
+    return Duration::from_nanos(sys::process_cpu_nanos());
 }

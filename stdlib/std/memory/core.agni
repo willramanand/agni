@@ -139,22 +139,22 @@ pub struct Uninit<linear T> {
 }
 
 /// A fresh slot; nothing is stored.
-pub const fn Uninit.new(): Self {
+pub const fn Uninit::new(): Self {
     return uninit_value<Uninit<T>>();
 }
 
 /// A pointer to the (possibly uninitialized) contents; reading through it needs a write first.
-pub fn Uninit.as_ptr(self: &Self): const T* {
+pub fn Uninit.as_ptr(): const T* {
     return &raw self.value;
 }
 
 /// A writable pointer to the contents, for out-parameters and in-place array init.
-pub fn Uninit.as_mut_ptr(self: &mut Self): T* {
+pub mut fn Uninit.as_mut_ptr(): T* {
     return &raw mut self.value;
 }
 
 /// Stores `value` without dropping what was there before (unsafe when `T` is Linear).
-pub fn Uninit.write(self: &mut Self, value: T) {
+pub mut fn Uninit.write(value: T) {
     /// SAFETY(init): Writes initialized `T` bitwise into exclusive `&mut Uninit<T>` slot without reading old bytes.
     unsafe {
         (&raw mut self.value).write(move value);
@@ -163,7 +163,7 @@ pub fn Uninit.write(self: &mut Self, value: T) {
 
 /// Takes the value out (a bitwise move; the slot stays, still never dropped). Unsafe: the contents
 /// must be fully initialized, and taking a non-Copy value twice duplicates it.
-pub unsafe fn Uninit.assume_init(self: &mut Self): T {
+pub unsafe mut fn Uninit.assume_init(): T {
     /// SAFETY(init): Caller guarantees `self.value` is initialized and moves it out once without duplicating non-`Copy` `T`.
     unsafe {
         return (&raw self.value).read();
@@ -180,23 +180,23 @@ pub struct InteriorMut<linear T> {
 }
 
 /// Wraps `value`.
-pub const fn InteriorMut.new(value: T): Self {
+pub const fn InteriorMut::new(value: T): Self {
     return InteriorMut<T> { value: move value };
 }
 
 /// A writable pointer to the contents, from a shared `&`. Getting it is safe; reading or writing
 /// through it is `unsafe`: the caller keeps no other live `&` / `&mut` into the contents across the
 /// access.
-pub fn InteriorMut.get_ptr(self: &Self): T* {
+pub fn InteriorMut.get_ptr(): T* {
     return (&raw self.value).cast_mut();
 }
 
 /// Unwraps the value (the owner has it exclusively).
-pub fn InteriorMut.into_inner(self: Self): T {
+pub move fn InteriorMut.into_inner(): T {
     // A bitwise read, then the husk is forgotten (a by-value field move out of a generic
     // parameter is not lowered yet: E9000 "partial move has no drop flag").
     // The husk ends in a never-dropped slot: `forget` refuses a linear T (F-044).
-    var spent = Uninit<InteriorMut<T>>.new();
+    var spent = Uninit<InteriorMut<T>>::new();
     /// SAFETY(raw-rw): Owns `InteriorMut<T>` exclusively; reads `value` once and places `self` in `Uninit` to prevent double drop.
     unsafe {
         let value = (&raw self.value).read();
@@ -207,7 +207,7 @@ pub fn InteriorMut.into_inner(self: Self): T {
 
 /// Why an allocation request failed. Nothing is allocated when it is returned.
 @runtime::lang_item("AllocError")
-pub enum AllocError impl Copy {
+pub enum AllocError: Copy {
     /// The allocator has no block for the request (the system heap returned null, or a
     /// `testing::Failing` allocator chose to fail).
     out_of_memory,
@@ -219,7 +219,7 @@ pub enum AllocError impl Copy {
 /// The size and alignment of one allocation request. Every `Layout` is valid: `align` is a power of
 /// two and `size` rounded up to `align` fits in `isize::MAX` bytes, so the allocator never needs to
 /// re-check it (an invalid request fails at construction instead).
-pub struct Layout impl Copy, Plain {
+pub struct Layout: Copy, Plain {
     bytes: usize;
     alignment: usize;
 }
@@ -228,7 +228,7 @@ pub struct Layout impl Copy, Plain {
 const MAX_OBJECT_BYTES: usize = 9223372036854775807;
 
 /// The layout of one `T`.
-pub fn Layout.of<T>(): Layout {
+pub fn Layout::of<T>(): Layout {
     return Layout { bytes: size_of<T>(), alignment: align_of<T>() };
 }
 
@@ -236,14 +236,14 @@ pub fn Layout.of<T>(): Layout {
 /// fit in `isize::MAX` bytes; otherwise `AllocError.invalid_layout`.
 /// @fails invalid_layout The requested size or alignment cannot form a valid layout.
 /// @fails out_of_memory Computing the layout does not request backing storage.
-pub fn Layout.from_size_align(size: usize, align: usize): Layout fails AllocError {
+pub fn Layout::from_size_align(size: usize, align: usize): Layout fails AllocError {
     // Power of two (0 and 2^63 included in the rejects: 2^63 > isize::MAX).
     if (align == 0 || (align & (align - 1)) != 0 || align > MAX_OBJECT_BYTES) {
-        return err(AllocError.invalid_layout);
+        return err(AllocError::invalid_layout);
     }
     // Rounded size = size + (align - 1) masked; check before adding so nothing wraps.
     if (size > MAX_OBJECT_BYTES - (align - 1)) {
-        return err(AllocError.invalid_layout);
+        return err(AllocError::invalid_layout);
     }
     return ok(Layout { bytes: size, alignment: align });
 }
@@ -252,22 +252,22 @@ pub fn Layout.from_size_align(size: usize, align: usize): Layout fails AllocErro
 /// product past `isize::MAX` bytes is `AllocError.invalid_layout`, never a wrapped size.
 /// @fails invalid_layout The requested size or alignment cannot form a valid layout.
 /// @fails out_of_memory Computing the layout does not request backing storage.
-pub fn Layout.array<T>(count: usize): Layout fails AllocError {
+pub fn Layout::array<T>(count: usize): Layout fails AllocError {
     let element = size_of<T>();
     let align = align_of<T>();
     if (element != 0 && count > (MAX_OBJECT_BYTES - (align - 1)) / element) {
-        return err(AllocError.invalid_layout);
+        return err(AllocError::invalid_layout);
     }
-    return Layout.from_size_align(count * element, align);
+    return Layout::from_size_align(count * element, align);
 }
 
 /// The size in bytes.
-pub fn Layout.size(self: &Self): usize {
+pub fn Layout.size(): usize {
     return self.bytes;
 }
 
 /// The alignment in bytes (a power of two).
-pub fn Layout.align(self: &Self): usize {
+pub fn Layout.align(): usize {
     return self.alignment;
 }
 
@@ -284,10 +284,10 @@ pub unsafe interface Allocator {
     /// uninitialized. Size 0 still gives a unique block that must be freed.
     /// @fails out_of_memory The allocator could not supply the requested storage.
     /// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
-    fn alloc(self: &Self, layout: Layout): u8* fails AllocError;
+    fn alloc(layout: Layout): u8* fails AllocError;
     /// Frees `block`. Unsafe: `block` came from this allocator with exactly `layout` and is
     /// not used afterwards.
-    unsafe fn free(self: &Self, block: u8*, layout: Layout);
+    unsafe fn free(block: u8*, layout: Layout);
     /// Resizes `block` (allocated with `old`) to `new_size` bytes, same alignment, keeping the
     /// first `min(old.size(), new_size)` bytes. On failure `block` stays live and unchanged;
     /// a shrink may fail too (callers keep the larger block).
@@ -297,7 +297,7 @@ pub unsafe interface Allocator {
     /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout
     /// bounds.
     unsafe fn realloc(
-        self: &Self,
+        
         block: u8*,
         old: Layout,
         new_size: usize
@@ -306,20 +306,20 @@ pub unsafe interface Allocator {
 
 /// The global system heap (the runtime `agni_rt_*` trio; zero-sized, default).
 /// SAFETY(alloc): Delegates `alloc`/`free`/`realloc` directly to the C runtime heap (`agni_rt_*`).
-pub struct Heap impl unsafe Allocator, Copy {}
+pub struct Heap: unsafe Allocator, Copy {}
 
 /// `memory::alloc` on the system heap; null -> `AllocError.out_of_memory`.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
-pub fn Heap.alloc(self: &Self, layout: Layout): u8* fails AllocError {
+pub fn Heap.alloc(layout: Layout): u8* fails AllocError {
     if let block = alloc(layout.bytes, layout.alignment) {
         return ok(block);
     }
-    return err(AllocError.out_of_memory);
+    return err(AllocError::out_of_memory);
 }
 
 /// `memory::free` on the system heap.
-pub unsafe fn Heap.free(self: &Self, block: u8*, layout: Layout) {
+pub unsafe fn Heap.free(block: u8*, layout: Layout) {
     /// SAFETY(alloc): Caller guarantees `block` was allocated on the runtime heap with `layout` and not yet freed.
     unsafe {
         free(block, layout.bytes, layout.alignment);
@@ -330,19 +330,19 @@ pub unsafe fn Heap.free(self: &Self, block: u8*, layout: Layout) {
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn Heap.realloc(
-    self: &Self,
+    
     block: u8*,
     old: Layout,
     new_size: usize
 ): u8* fails AllocError {
-    let resized = try Layout.from_size_align(new_size, old.alignment);
+    let resized = try Layout::from_size_align(new_size, old.alignment);
     /// SAFETY(alloc): Caller guarantees `block` is a live runtime heap block matching `old`, resized cleanly to `resized`.
     unsafe {
         if let moved = realloc(block, old.bytes, resized.alignment, resized.bytes) {
             return ok(moved);
         }
     }
-    return err(AllocError.out_of_memory);
+    return err(AllocError::out_of_memory);
 }
 
 /// An owning non-null pointer wrapper (spec section 15). Represents exclusive ownership of a
@@ -366,12 +366,12 @@ Unique<T: Transfer> impl unsafe Transfer;
 Unique<T: ReloadSafe> impl unsafe ReloadSafe;
 
 /// Wraps a raw non-null `ptr` with unique ownership semantics.
-pub unsafe fn Unique.new_unchecked(ptr: T*): Self {
+pub unsafe fn Unique::new_unchecked(ptr: T*): Self {
     return Unique<T> { ptr: ptr };
 }
 
 /// An aligned non-null sentinel `Unique<T>` with no provenance, for empty or zero-sized containers.
-pub fn Unique.dangling(): Self {
+pub fn Unique::dangling(): Self {
     /// SAFETY(pun): Synthesizes an aligned non-null sentinel pointer with no provenance for `align_of<T>()`.
     unsafe {
         return Unique<T> { ptr: without_provenance<T>(align_of<T>()) };
@@ -379,24 +379,24 @@ pub fn Unique.dangling(): Self {
 }
 
 /// Returns the wrapped pointer as `const T*` for shared reads.
-pub fn Unique.as_ptr(self: &Self): const T* {
+pub fn Unique.as_ptr(): const T* {
     return self.ptr.cast_const();
 }
 
 /// Returns the wrapped pointer as `T*` for exclusive mutations or cleanup.
-pub fn Unique.as_mut_ptr(self: &mut Self): T* {
+pub mut fn Unique.as_mut_ptr(): T* {
     return self.ptr;
 }
 
 /// Replaces the wrapped raw pointer with `ptr`, returning the previous pointer without dropping.
-pub unsafe fn Unique.set_raw(self: &mut Self, ptr: T*): T* {
+pub unsafe mut fn Unique.set_raw(ptr: T*): T* {
     let old = self.ptr;
     self.ptr = ptr;
     return old;
 }
 
 /// Unwraps the inner raw pointer, consuming this `Unique<T>`.
-pub fn Unique.into_raw(self: Self): T* {
+pub move fn Unique.into_raw(): T* {
     return self.ptr;
 }
 
@@ -406,7 +406,7 @@ pub fn Unique.into_raw(self: Self): T* {
 /// and no `&self` method invalidates previously allocated slots.
 @runtime::lang_item("Region")
 pub unsafe interface Region {
-    unsafe fn alloc_raw(self: &Self, layout: Layout): u8* fails AllocError;
+    unsafe fn alloc_raw(layout: Layout): u8* fails AllocError;
 }
 
 type RegionSlotPtr<ref T> = T*;
@@ -430,7 +430,7 @@ pub fn region_create<R: Region, ref T: NoDrop>(region: &R, value: T): &mut T {
         let slot = transmute<RegionSlotPtr<T>>(found ?? without_provenance<u8>(0));
         slot.write(move value);
         var anchor = slot;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, slot, 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, slot, 1);
         return &mut view[0];
     }
 }
@@ -450,7 +450,7 @@ pub fn region_try_create<
         let slot = transmute<RegionSlotPtr<T>>(found);
         slot.write(move value);
         var anchor = slot;
-        let view = SliceMut.from_raw_parts_mut(&mut anchor, slot, 1);
+        let view = SliceMut::from_raw_parts_mut(&mut anchor, slot, 1);
         return ok(&mut view[0]);
     }
 }

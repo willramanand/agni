@@ -81,44 +81,44 @@ fn copy_time(t: &Time): Time {
     };
 }
 
-fn FakeCell.copy(self: &Self): FakeCell {
+fn FakeCell.copy(): FakeCell {
     match self {
         .empty => {
-            return FakeCell.empty;
+            return FakeCell::empty;
         },
         .int { v } => {
-            return FakeCell.int { v: *v };
+            return FakeCell::int { v: *v };
         },
         .float { v } => {
-            return FakeCell.float { v: *v };
+            return FakeCell::float { v: *v };
         },
         .text { v } => {
-            return FakeCell.text { v: String.from(v.view()) };
+            return FakeCell::text { v: String::from(v.view()) };
         },
         .blob { v } => {
-            var b = ArrayList<u8>.new();
+            var b = ArrayList<u8>::new();
             b.extend_from_slice(v.as_slice());
-            return FakeCell.blob { v: move b };
+            return FakeCell::blob { v: move b };
         },
         .boolean { v } => {
-            return FakeCell.boolean { v: *v };
+            return FakeCell::boolean { v: *v };
         },
         .date { v } => {
-            return FakeCell.date { v: copy_date(v) };
+            return FakeCell::date { v: copy_date(v) };
         },
         .time { v } => {
-            return FakeCell.time { v: copy_time(v) };
+            return FakeCell::time { v: copy_time(v) };
         },
         .timestamp { v } => {
-            return FakeCell.timestamp {
+            return FakeCell::timestamp {
                 v: Timestamp { date: copy_date(&v.date), time: copy_time(&v.time) }
             };
         },
         .decimal { v } => {
-            return FakeCell.decimal { v: v.clone() };
+            return FakeCell::decimal { v: v.clone() };
         },
         .uuid { v } => {
-            return FakeCell.uuid { v: Uuid { bytes: v.bytes } };
+            return FakeCell::uuid { v: Uuid { bytes: v.bytes } };
         },
     }
 }
@@ -130,41 +130,41 @@ pub struct FakeResult {
 }
 
 /// An empty result (no columns, no rows).
-pub fn FakeResult.new(): FakeResult {
+pub fn FakeResult::new(): FakeResult {
     return FakeResult {
-        names: ArrayList<String>.new(),
-        rows: ArrayList<ArrayList<FakeCell>>.new()
+        names: ArrayList<String>::new(),
+        rows: ArrayList<ArrayList<FakeCell>>::new()
     };
 }
 
 /// Appends a column named `name`.
-pub fn FakeResult.col(self: &mut Self, name: StringView) {
-    self.names.push(String.from(name));
+pub mut fn FakeResult.col(name: StringView) {
+    self.names.push(String::from(name));
 }
 
 /// Starts a new row; `cell` fills it left to right.
-pub fn FakeResult.row(self: &mut Self) {
-    self.rows.push(ArrayList<FakeCell>.new());
+pub mut fn FakeResult.row() {
+    self.rows.push(ArrayList<FakeCell>::new());
 }
 
 /// Appends `c` to the last row (panics before the first `row`).
-pub fn FakeResult.cell(self: &mut Self, c: FakeCell) {
+pub mut fn FakeResult.cell(c: FakeCell) {
     let n = self.rows.len();
     assert(n > 0, "FakeResult.cell: call row() first");
     self.rows[n - 1].push(move c);
 }
 
-fn FakeResult.copy(self: &Self): FakeResult {
-    var names = ArrayList<String>.new();
+fn FakeResult.copy(): FakeResult {
+    var names = ArrayList<String>::new();
     var i: usize = 0;
     while (i < self.names.len()) {
-        names.push(String.from(self.names[i].view()));
+        names.push(String::from(self.names[i].view()));
         i += 1;
     }
-    var rows = ArrayList<ArrayList<FakeCell>>.new();
+    var rows = ArrayList<ArrayList<FakeCell>>::new();
     var r: usize = 0;
     while (r < self.rows.len()) {
-        var row = ArrayList<FakeCell>.new();
+        var row = ArrayList<FakeCell>::new();
         var c: usize = 0;
         while (c < self.rows[r].len()) {
             row.push(self.rows[r][c].copy());
@@ -207,44 +207,44 @@ pub struct FakeServer {
 }
 
 /// A server speaking `dialect`, with no scripts.
-pub fn FakeServer.new(dialect: Dialect): FakeServer {
+pub fn FakeServer::new(dialect: Dialect): FakeServer {
     let data = FakeData {
-        scripts: ArrayList<Script>.new(),
-        log: String.new(),
+        scripts: ArrayList<Script>::new(),
+        log: String::new(),
         connects: 0,
         connect_err: null,
     };
     return FakeServer {
-        shared: AtomicShared<FakeShared>.new(
-            FakeShared { dialect: dialect, data: Mutex<FakeData>.new(move data) }
+        shared: AtomicShared<FakeShared>::new(
+            FakeShared { dialect: dialect, data: Mutex<FakeData>::new(move data) }
         ),
     };
 }
 
 /// Another handle to the same server.
-pub fn FakeServer.clone(self: &Self): FakeServer {
+pub fn FakeServer.clone(): FakeServer {
     return FakeServer { shared: self.shared.clone() };
 }
 
-fn FakeServer.script(self: &Self, sql: StringView, reply: Reply) {
+fn FakeServer.script(sql: StringView, reply: Reply) {
     var g = self.shared.get().data.lock();
-    g.get_mut().scripts.push(Script { sql: String.from(sql), reply: move reply });
+    g.get_mut().scripts.push(Script { sql: String::from(sql), reply: move reply });
 }
 
 /// `sql` affects `affected` rows.
-pub fn FakeServer.on_exec(self: &Self, sql: StringView, affected: u64) {
-    self.script(sql, Reply.affected { n: affected });
+pub fn FakeServer.on_exec(sql: StringView, affected: u64) {
+    self.script(sql, Reply::affected { n: affected });
 }
 
 /// `sql` returns `result`.
-pub fn FakeServer.on_query(self: &Self, sql: StringView, result: FakeResult) {
-    self.script(sql, Reply.rows { r: move result });
+pub fn FakeServer.on_query(sql: StringView, result: FakeResult) {
+    self.script(sql, Reply::rows { r: move result });
 }
 
 /// `sql` fails with a server error: `sqlstate` (5 chars, or empty), the server's `code`, and
 /// `message` (classified like a native driver's error, `SqlError.cause`).
 pub fn FakeServer.on_error(
-    self: &Self,
+    
     sql: StringView,
     sqlstate: StringView,
     code: i32,
@@ -252,55 +252,55 @@ pub fn FakeServer.on_error(
 ) {
     self.script(
         sql,
-        Reply.fail {
-            sqlstate: String.from(sqlstate),
+        Reply::fail {
+            sqlstate: String::from(sqlstate),
             code: code,
-            message: String.from(message)
+            message: String::from(message)
         }
     );
 }
 
 /// `sql` blocks until a bound `Context` cancels it (cause `cancelled`) or the connection's query
 /// timeout passes (cause `timeout`); 10 s without either fails it with cause `other`.
-pub fn FakeServer.on_block(self: &Self, sql: StringView) {
-    self.script(sql, Reply.block);
+pub fn FakeServer.on_block(sql: StringView) {
+    self.script(sql, Reply::block);
 }
 
 /// The request log since the last `take_log`, one request per line, and clears it.
-pub fn FakeServer.take_log(self: &Self): String {
+pub fn FakeServer.take_log(): String {
     var g = self.shared.get().data.lock();
     let d = g.get_mut();
-    let out = String.from(d.log.view());
-    d.log = String.new();
+    let out = String::from(d.log.view());
+    d.log = String::new();
     return out;
 }
 
 /// Connections made so far.
-pub fn FakeServer.connect_count(self: &Self): usize {
+pub fn FakeServer.connect_count(): usize {
     var g = self.shared.get().data.lock();
     return g.get().connects;
 }
 
 /// Configures subsequent `Pool` / `WireConnector` connects to fail with `message` (`null` clears).
-pub fn FakeServer.set_connect_error(self: &Self, message: StringView?) {
+pub fn FakeServer.set_connect_error(message: StringView?) {
     var g = self.shared.get().data.lock();
     if let msg = message {
-        g.get_mut().connect_err = String.from(msg);
+        g.get_mut().connect_err = String::from(msg);
     } else {
         g.get_mut().connect_err = null;
     }
 }
 
 /// A new connection to this server.
-pub fn FakeServer.connect(self: &Self): Connection {
-    return Connection.from_wire(open_fake(&self.shared));
+pub fn FakeServer.connect(): Connection {
+    return Connection::from_wire(open_fake(&self.shared));
 }
 
 /// A pool of connections to this server (`Pool.connect` with the fake as its driver).
 /// @fails SqlError never (the fake always connects); kept for the `Pool` constructor shape.
-pub fn FakeServer.pool(self: &Self, cfg: PoolConfig): Pool fails SqlError {
-    let c = WireConnector.new(FakeConnector { shared: self.shared.clone() });
-    return Pool.from_connector(move c, cfg);
+pub fn FakeServer.pool(cfg: PoolConfig): Pool fails SqlError {
+    let c = WireConnector::new(FakeConnector { shared: self.shared.clone() });
+    return Pool::from_connector(move c, cfg);
 }
 
 fn log_line(shared: &AtomicShared<FakeShared>, line: StringView) {
@@ -317,102 +317,102 @@ fn open_fake(shared: &AtomicShared<FakeShared>): WireConn {
         g.get_mut().connects += 1;
     }
     log_line(shared, "connect");
-    return WireConn.new(
+    return WireConn::new(
         FakeDriver {
             shared: shared.clone(),
             dia: dialect,
-            stmts: ArrayList<String?>.new(),
+            stmts: ArrayList<String?>::new(),
             cur: FakeCursor {
-                header: RowHeader.new(ArrayList<String>.new()),
-                rows: ArrayList<ArrayList<FakeCell>>.new(),
+                header: RowHeader::new(ArrayList<String>::new()),
+                rows: ArrayList<ArrayList<FakeCell>>::new(),
                 pos: 0
             },
             open: false,
             in_tx: false,
             broken: false,
-            ctl: QueryControl.new(),
-            wire: Transport.of_stream(FakePipe { buf: ArrayList<u8>.new(), at: 0 }),
+            ctl: QueryControl::new(),
+            wire: Transport::of_stream(FakePipe { buf: ArrayList<u8>::new(), at: 0 }),
         }
     );
 }
 
-struct FakeConnector impl WireConnect {
+struct FakeConnector: WireConnect {
     shared: AtomicShared<FakeShared>;
 }
 
-fn FakeConnector.connect(self: &Self): WireConn fails SqlError {
+fn FakeConnector.connect(): WireConn fails SqlError {
     var fail_msg: String? = null;
     {
         var g = self.shared.get().data.lock();
         if let msg = &g.get().connect_err {
-            fail_msg = String.from(msg.view());
+            fail_msg = String::from(msg.view());
         }
     }
     if let msg = move fail_msg {
-        return err(SqlError.with_detail(.io_error, 0, msg.view()));
+        return err(SqlError::with_detail(.io_error, 0, msg.view()));
     }
     return ok(open_fake(&self.shared));
 }
 
 /// The open result of a fake connection; `pos` = 1-based current row (0 before the first).
-struct FakeCursor impl ColReader {
+struct FakeCursor: ColReader {
     header: RowHeader;
     rows: ArrayList<ArrayList<FakeCell>>;
     pos: usize;
 }
 
-fn FakeCursor.cell(self: &Self, idx: usize): &FakeCell {
+fn FakeCursor.cell(idx: usize): &FakeCell {
     assert(self.pos > 0 && self.pos <= self.rows.len(), "FakeCursor: not on a row");
     return &self.rows[self.pos - 1][idx];
 }
 
-fn FakeCursor.col_typed_value(self: &Self, idx: usize): SqlValue {
+fn FakeCursor.col_typed_value(idx: usize): SqlValue {
     return value::typed_cell_value(self, idx);
 }
 
-fn FakeCursor.col_type(self: &Self, idx: usize): ColumnKind {
+fn FakeCursor.col_type(idx: usize): ColumnKind {
     match self.cell(idx) {
         .empty => {
-            return ColumnKind.null_value;
+            return ColumnKind::null_value;
         },
         .int { v: _ } => {
-            return ColumnKind.integer;
+            return ColumnKind::integer;
         },
         .float { v: _ } => {
-            return ColumnKind.floating;
+            return ColumnKind::floating;
         },
         .text { v: _ } => {
-            return ColumnKind.text;
+            return ColumnKind::text;
         },
         .blob { v: _ } => {
-            return ColumnKind.blob;
+            return ColumnKind::blob;
         },
         .boolean { v: _ } => {
-            return ColumnKind.boolean;
+            return ColumnKind::boolean;
         },
         .date { v: _ } => {
-            return ColumnKind.date;
+            return ColumnKind::date;
         },
         .time { v: _ } => {
-            return ColumnKind.time;
+            return ColumnKind::time;
         },
         .timestamp { v: _ } => {
-            return ColumnKind.timestamp;
+            return ColumnKind::timestamp;
         },
         .decimal { v: _ } => {
-            return ColumnKind.decimal;
+            return ColumnKind::decimal;
         },
         .uuid { v: _ } => {
-            return ColumnKind.uuid;
+            return ColumnKind::uuid;
         },
     }
 }
 
 fn wrong_kind(): SqlError {
-    return SqlError.with_detail(.protocol_error, 0, "fake: cell read as the wrong kind");
+    return SqlError::with_detail(.protocol_error, 0, "fake: cell read as the wrong kind");
 }
 
-fn FakeCursor.col_int64(self: &Self, idx: usize): i64 {
+fn FakeCursor.col_int64(idx: usize): i64 {
     match self.cell(idx) {
         .int { v } => {
             return *v;
@@ -424,7 +424,7 @@ fn FakeCursor.col_int64(self: &Self, idx: usize): i64 {
     }
 }
 
-fn FakeCursor.col_double(self: &Self, idx: usize): f64 {
+fn FakeCursor.col_double(idx: usize): f64 {
     match self.cell(idx) {
         .float { v } => {
             return *v;
@@ -436,7 +436,7 @@ fn FakeCursor.col_double(self: &Self, idx: usize): f64 {
     }
 }
 
-fn FakeCursor.col_text(self: &Self, idx: usize): StringView fails SqlError {
+fn FakeCursor.col_text(idx: usize): StringView fails SqlError {
     match self.cell(idx) {
         .text { v } => {
             return ok(v.view());
@@ -447,7 +447,7 @@ fn FakeCursor.col_text(self: &Self, idx: usize): StringView fails SqlError {
     }
 }
 
-fn FakeCursor.col_blob(self: &Self, idx: usize): Slice<u8> {
+fn FakeCursor.col_blob(idx: usize): Slice<u8> {
     match self.cell(idx) {
         .blob { v } => {
             return v.as_slice();
@@ -459,7 +459,7 @@ fn FakeCursor.col_blob(self: &Self, idx: usize): Slice<u8> {
     }
 }
 
-fn FakeCursor.col_bool(self: &Self, idx: usize): bool {
+fn FakeCursor.col_bool(idx: usize): bool {
     match self.cell(idx) {
         .boolean { v } => {
             return *v;
@@ -471,7 +471,7 @@ fn FakeCursor.col_bool(self: &Self, idx: usize): bool {
     }
 }
 
-fn FakeCursor.col_date(self: &Self, idx: usize): Date {
+fn FakeCursor.col_date(idx: usize): Date {
     match self.cell(idx) {
         .date { v } => {
             return copy_date(v);
@@ -483,7 +483,7 @@ fn FakeCursor.col_date(self: &Self, idx: usize): Date {
     }
 }
 
-fn FakeCursor.col_time(self: &Self, idx: usize): Time {
+fn FakeCursor.col_time(idx: usize): Time {
     match self.cell(idx) {
         .time { v } => {
             return copy_time(v);
@@ -495,7 +495,7 @@ fn FakeCursor.col_time(self: &Self, idx: usize): Time {
     }
 }
 
-fn FakeCursor.col_timestamp(self: &Self, idx: usize): Timestamp {
+fn FakeCursor.col_timestamp(idx: usize): Timestamp {
     match self.cell(idx) {
         .timestamp { v } => {
             return Timestamp { date: copy_date(&v.date), time: copy_time(&v.time) };
@@ -510,7 +510,7 @@ fn FakeCursor.col_timestamp(self: &Self, idx: usize): Timestamp {
     }
 }
 
-fn FakeCursor.col_decimal(self: &Self, idx: usize): StringView {
+fn FakeCursor.col_decimal(idx: usize): StringView {
     match self.cell(idx) {
         .decimal { v } => {
             return v.view();
@@ -522,7 +522,7 @@ fn FakeCursor.col_decimal(self: &Self, idx: usize): StringView {
     }
 }
 
-fn FakeCursor.col_uuid(self: &Self, idx: usize): Uuid {
+fn FakeCursor.col_uuid(idx: usize): Uuid {
     match self.cell(idx) {
         .uuid { v } => {
             return Uuid { bytes: v.bytes };
@@ -548,35 +548,35 @@ fn push_i64(out: &mut String, v: i64) {
 }
 
 /// Logs each bound argument (` kind:value`).
-struct FakeSink impl ParamSink {
+struct FakeSink: ParamSink {
     out: String;
 }
 
-fn FakeSink.null_value(self: &mut Self) {
+mut fn FakeSink.null_value() {
     self.out.push_str(" null");
 }
 
-fn FakeSink.int64(self: &mut Self, v: i64) {
+mut fn FakeSink.int64(v: i64) {
     self.out.push_str(" i64:");
     push_i64(&mut self.out, v);
 }
 
-fn FakeSink.double(self: &mut Self, v: f64) {
+mut fn FakeSink.double(v: f64) {
     v;
     self.out.push_str(" f64");
 }
 
-fn FakeSink.text(self: &mut Self, v: StringView) {
+mut fn FakeSink.text(v: StringView) {
     self.out.push_str(" text:");
     self.out.push_str(v);
 }
 
-fn FakeSink.blob(self: &mut Self, v: Slice<u8>) {
+mut fn FakeSink.blob(v: Slice<u8>) {
     self.out.push_str(" blob:");
     push_length(&mut self.out, v.len());
 }
 
-fn FakeSink.param_copied(self: &mut Self, p: &SqlParam) {
+mut fn FakeSink.param_copied(p: &SqlParam) {
     self.out.push_str(" param:");
     match p {
         .null_val => {
@@ -615,31 +615,31 @@ fn FakeSink.param_copied(self: &mut Self, p: &SqlParam) {
     }
 }
 
-fn FakeSink.date(self: &mut Self, v: &Date): bool {
+mut fn FakeSink.date(v: &Date): bool {
     self.out.push_str(" date:");
     self.out.push_str(v.to_text().view());
     return true;
 }
 
-fn FakeSink.time(self: &mut Self, v: &Time): bool {
+mut fn FakeSink.time(v: &Time): bool {
     self.out.push_str(" time:");
     self.out.push_str(v.to_text().view());
     return true;
 }
 
-fn FakeSink.timestamp(self: &mut Self, v: &Timestamp): bool {
+mut fn FakeSink.timestamp(v: &Timestamp): bool {
     self.out.push_str(" timestamp:");
     self.out.push_str(v.to_text().view());
     return true;
 }
 
-fn FakeSink.decimal(self: &mut Self, v: &Decimal): bool {
+mut fn FakeSink.decimal(v: &Decimal): bool {
     self.out.push_str(" decimal:");
     self.out.push_str(v.view());
     return true;
 }
 
-fn FakeSink.uuid(self: &mut Self, v: &Uuid): bool {
+mut fn FakeSink.uuid(v: &Uuid): bool {
     self.out.push_str(" uuid:");
     self.out.push_str(v.to_string().view());
     return true;
@@ -647,7 +647,7 @@ fn FakeSink.uuid(self: &mut Self, v: &Uuid): bool {
 
 /// One fake connection: prepared statement texts by id (null once closed), the open cursor,
 /// transaction state, and its own timeout / cancel control.
-struct FakeDriver impl WireDriver {
+struct FakeDriver: WireDriver {
     shared: AtomicShared<FakeShared>;
     dia: Dialect;
     stmts: ArrayList<String?>;
@@ -661,7 +661,7 @@ struct FakeDriver impl WireDriver {
 }
 
 drop fn FakeDriver(self: &mut FakeDriver) {
-    QueryControl.clear_context(&self.ctl);
+    QueryControl::clear_context(&self.ctl);
 }
 
 /// The cancel wake of a fake call: the fake polls `cancel_was_sent` itself, so nothing to wake.
@@ -679,12 +679,12 @@ enum Answer {
 
 /// The fake's wire: each request travels as bytes through a `Transport` over this in-memory
 /// pipe (the `Transport.stream` arm a TLS stream uses), and the server logs what arrives.
-struct FakePipe impl WireStream {
+struct FakePipe: WireStream {
     buf: ArrayList<u8>;
     at: usize;
 }
 
-fn FakePipe.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::IoError {
+mut fn FakePipe.read(buf: SliceMut<u8>): usize fails io_error_::IoError {
     var n: usize = 0;
     while (n < buf.len() && self.at < self.buf.len()) {
         buf[n] = self.buf[self.at];
@@ -698,20 +698,20 @@ fn FakePipe.read(self: &mut Self, buf: SliceMut<u8>): usize fails io_error_::IoE
     return ok(n);
 }
 
-fn FakePipe.write(self: &mut Self, bytes: Slice<u8>): usize fails io_error_::IoError {
+mut fn FakePipe.write(bytes: Slice<u8>): usize fails io_error_::IoError {
     self.buf.extend_from_slice(bytes);
     return ok(bytes.len());
 }
 
 /// Sends `line` over the wire; the server side reads it back (in small chunks) and logs it.
-fn FakeDriver.log(self: &mut Self, line: StringView) {
+mut fn FakeDriver.log(line: StringView) {
     match self.wire.write_all(line.bytes()) {
         ok() => {},
         err(_) => {
             assert(false, "std::sql::testing: fake pipe write failed");
         },
     }
-    var got = ArrayList<u8>.new();
+    var got = ArrayList<u8>::new();
     var chunk: u8[7] = [0; 7];
     while (true) {
         var n: usize = 0;
@@ -728,28 +728,28 @@ fn FakeDriver.log(self: &mut Self, line: StringView) {
         }
         got.extend_from_slice(chunk[0..n]);
     }
-    log_line(&self.shared, String.from_utf8_lossy(got.as_slice()).view());
+    log_line(&self.shared, String::from_utf8_lossy(got.as_slice()).view());
 }
 
 /// Logs `verb <sql><binds>` and finds the script for statement `id`.
 /// @fails Propagates driver and parameter errors from the database operation.
-fn FakeDriver.request(
-    self: &mut Self,
+mut fn FakeDriver.request(
+    
     verb: StringView,
     id: u32,
     args: &WireArgs
 ): Answer fails SqlError {
-    var sql = String.new();
+    var sql = String::new();
     if let s = &self.stmts[id as usize] {
-        sql = String.from(s.view());
+        sql = String::from(s.view());
     } else {
         return err(
-            SqlError.with_detail(.protocol_error, 0, "fake: statement already closed")
+            SqlError::with_detail(.protocol_error, 0, "fake: statement already closed")
         );
     }
-    var sink = FakeSink { out: String.new() };
+    var sink = FakeSink { out: String::new() };
     try args.bind_all(&mut sink);
-    var line = String.from(verb);
+    var line = String::from(verb);
     line.push_str(" ");
     line.push_str(sql.view());
     line.push_str(sink.out.view());
@@ -761,15 +761,15 @@ fn FakeDriver.request(
         if (d.scripts[i].sql.view() == sql.view()) {
             match &d.scripts[i].reply {
                 .affected { n } => {
-                    return ok(Answer.affected { n: *n });
+                    return ok(Answer::affected { n: *n });
                 },
                 .rows { r } => {
-                    return ok(Answer.rows { r: r.copy() });
+                    return ok(Answer::rows { r: r.copy() });
                 },
                 .fail { sqlstate, code, message } => {
                     return ok(
-                        Answer.fail {
-                            e: SqlError.server(
+                        Answer::fail {
+                            e: SqlError::server(
                                 self.dia,
                                 sqlstate.view(),
                                 *code,
@@ -779,32 +779,32 @@ fn FakeDriver.request(
                     );
                 },
                 .block => {
-                    return ok(Answer.block);
+                    return ok(Answer::block);
                 },
             }
         }
         i += 1;
     }
-    var msg = String.from("fake: no script for SQL: ");
+    var msg = String::from("fake: no script for SQL: ");
     msg.push_str(sql.view());
     return ok(
-        Answer.fail { e: SqlError.server(self.dia, "42601", 0, msg.view()) }
+        Answer::fail { e: SqlError::server(self.dia, "42601", 0, msg.view()) }
     );
 }
 
 /// Blocks like a server call stuck in `Wait`, until cancel / timeout / 10 s.
-fn FakeDriver.block(self: &mut Self): SqlError {
+mut fn FakeDriver.block(): SqlError {
     let ctl = self.ctl.get();
     /// SAFETY(ffi): fake driver registers dummy wait id `1` with noop `fake_wake` before `end_wire_call`.
     unsafe {
         ctl.begin_wire_call(1, fake_wake);
     }
-    let start = Instant.now();
-    var out = SqlError.with_detail(.server_error, 0, "fake: blocked call never released");
+    let start = Instant::now();
+    var out = SqlError::with_detail(.server_error, 0, "fake: blocked call never released");
     while (true) {
         if (ctl.cancel_was_sent()) {
             if (ctl.is_deadline_interrupt()) {
-                out = SqlError.server(
+                out = SqlError::server(
                     self.dia,
                     "57014",
                     0,
@@ -812,7 +812,7 @@ fn FakeDriver.block(self: &mut Self): SqlError {
                 );
                 out.cause = .timeout;
             } else {
-                out = SqlError.server(
+                out = SqlError::server(
                     self.dia,
                     "57014",
                     0,
@@ -825,7 +825,7 @@ fn FakeDriver.block(self: &mut Self): SqlError {
         let limit = ctl.timeout_limit_ns();
         let spent = control::duration_ns(start.elapsed());
         if (limit != 0 && spent >= limit) {
-            out = SqlError.server(
+            out = SqlError::server(
                 self.dia,
                 "57014",
                 0,
@@ -837,54 +837,54 @@ fn FakeDriver.block(self: &mut Self): SqlError {
         if (spent >= 10000000000) {
             break;
         }
-        thread::sleep(Duration.from_millis(1));
+        thread::sleep(Duration::from_millis(1));
     }
     ctl.end_wire_call();
     return out;
 }
 
-fn FakeDriver.dialect(self: &Self): Dialect {
+fn FakeDriver.dialect(): Dialect {
     return self.dia;
 }
 
-fn FakeDriver.note_error(self: &mut Self, e: SqlError): SqlError {
+mut fn FakeDriver.note_error(e: SqlError): SqlError {
     if (e.is_connection_lost()) {
         self.broken = true;
     }
     return e;
 }
 
-fn FakeDriver.prepare(self: &mut Self, sql: StringView): u32 fails SqlError {
+mut fn FakeDriver.prepare(sql: StringView): u32 fails SqlError {
     if (self.broken) {
-        return err(SqlError.with_detail(.io_error, 0, "fake: connection is broken"));
+        return err(SqlError::with_detail(.io_error, 0, "fake: connection is broken"));
     }
-    var line = String.from("prepare ");
+    var line = String::from("prepare ");
     line.push_str(sql);
     self.log(line.view());
     if let id = self.stmts.len().checked_to_u32() {
-        self.stmts.push(String.from(sql));
+        self.stmts.push(String::from(sql));
         return ok(id);
     }
     return err(
-        SqlError.with_detail(.invalid_argument, 0, "fake: statement table is full")
+        SqlError::with_detail(.invalid_argument, 0, "fake: statement table is full")
     );
 }
 
-fn FakeDriver.close_stmt(self: &mut Self, id: u32) {
+mut fn FakeDriver.close_stmt(id: u32) {
     if (self.open) {
         self.close_cursor();
     }
     if let s = &self.stmts[id as usize] {
-        var line = String.from("close ");
+        var line = String::from("close ");
         line.push_str(s.view());
         self.log(line.view());
     }
     self.stmts[id as usize] = null;
 }
 
-fn FakeDriver.execute(self: &mut Self, id: u32, args: &WireArgs): u64 fails SqlError {
+mut fn FakeDriver.execute(id: u32, args: &WireArgs): u64 fails SqlError {
     if (self.broken) {
-        return err(SqlError.with_detail(.io_error, 0, "fake: connection is broken"));
+        return err(SqlError::with_detail(.io_error, 0, "fake: connection is broken"));
     }
     let answer = try self.request("exec", id, args);
     match move answer {
@@ -903,23 +903,23 @@ fn FakeDriver.execute(self: &mut Self, id: u32, args: &WireArgs): u64 fails SqlE
     }
 }
 
-fn FakeDriver.open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlError {
+mut fn FakeDriver.open_cursor(id: u32, args: &WireArgs) fails SqlError {
     if (self.broken) {
-        return err(SqlError.with_detail(.io_error, 0, "fake: connection is broken"));
+        return err(SqlError::with_detail(.io_error, 0, "fake: connection is broken"));
     }
     let answer = try self.request("query", id, args);
     match move answer {
         .affected { n: _ } => {
             self.cur = FakeCursor {
-                header: RowHeader.new(ArrayList<String>.new()),
-                rows: ArrayList<ArrayList<FakeCell>>.new(),
+                header: RowHeader::new(ArrayList<String>::new()),
+                rows: ArrayList<ArrayList<FakeCell>>::new(),
                 pos: 0,
             };
         },
         .rows { r } => {
             var res = move r;
             self.cur = FakeCursor {
-                header: RowHeader.new(move res.names),
+                header: RowHeader::new(move res.names),
                 rows: move res.rows,
                 pos: 0
             };
@@ -935,11 +935,11 @@ fn FakeDriver.open_cursor(self: &mut Self, id: u32, args: &WireArgs) fails SqlEr
     return ok();
 }
 
-fn FakeDriver.header(self: &Self): &RowHeader {
+fn FakeDriver.header(): &RowHeader {
     return &self.cur.header;
 }
 
-fn FakeDriver.fetch(self: &mut Self): bool fails SqlError {
+mut fn FakeDriver.fetch(): bool fails SqlError {
     if (!self.open || self.cur.pos >= self.cur.rows.len()) {
         return ok(false);
     }
@@ -947,24 +947,24 @@ fn FakeDriver.fetch(self: &mut Self): bool fails SqlError {
     return ok(true);
 }
 
-fn FakeDriver.row(self: &Self): &ColReader {
+fn FakeDriver.row(): &ColReader {
     return &self.cur;
 }
 
-fn FakeDriver.close_cursor(self: &mut Self) {
+mut fn FakeDriver.close_cursor() {
     if (self.open) {
         self.open = false;
         self.log("close_cursor");
     }
 }
 
-fn FakeDriver.begin(self: &mut Self, opts: &TxOptions) fails SqlError {
+mut fn FakeDriver.begin(opts: &TxOptions) fails SqlError {
     if (self.in_tx) {
         return err(
-            SqlError.server(self.dia, "25001", 0, "fake: transaction already open")
+            SqlError::server(self.dia, "25001", 0, "fake: transaction already open")
         );
     }
-    var line = String.from("begin");
+    var line = String::from("begin");
     if let iso = opts.isolation {
         line.push_str(" ");
         line.push_str(iso.sql_name());
@@ -977,7 +977,7 @@ fn FakeDriver.begin(self: &mut Self, opts: &TxOptions) fails SqlError {
     return ok();
 }
 
-fn FakeDriver.commit(self: &mut Self) fails SqlError {
+mut fn FakeDriver.commit() fails SqlError {
     self.log("commit");
     var fail_err: SqlError? = null;
     {
@@ -988,7 +988,7 @@ fn FakeDriver.commit(self: &mut Self) fails SqlError {
             if (d.scripts[i].sql.view() == "COMMIT") {
                 match &d.scripts[i].reply {
                     .fail { sqlstate, code, message } => {
-                        fail_err = SqlError.server(
+                        fail_err = SqlError::server(
                             self.dia,
                             sqlstate.view(),
                             *code,
@@ -1009,21 +1009,21 @@ fn FakeDriver.commit(self: &mut Self) fails SqlError {
     return ok();
 }
 
-fn FakeDriver.rollback(self: &mut Self) fails SqlError {
+mut fn FakeDriver.rollback() fails SqlError {
     self.log("rollback");
     self.in_tx = false;
     return ok();
 }
 
-fn FakeDriver.in_transaction(self: &Self): bool {
+fn FakeDriver.in_transaction(): bool {
     return self.in_tx;
 }
 
-fn FakeDriver.is_broken(self: &Self): bool {
+fn FakeDriver.is_broken(): bool {
     return self.broken;
 }
 
-fn FakeDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlError {
+mut fn FakeDriver.set_query_timeout(timeout: Duration?) fails SqlError {
     var ns: u64 = 0;
     if let t = timeout {
         ns = control::duration_ns(t);
@@ -1032,16 +1032,16 @@ fn FakeDriver.set_query_timeout(self: &mut Self, timeout: Duration?) fails SqlEr
     return ok();
 }
 
-fn FakeDriver.set_context(self: &mut Self, ctx: &Context) {
-    QueryControl.set_context(&self.ctl, ctx);
+mut fn FakeDriver.set_context(ctx: &Context) {
+    QueryControl::set_context(&self.ctl, ctx);
 }
 
-fn FakeDriver.clear_context(self: &mut Self) {
-    QueryControl.clear_context(&self.ctl);
+mut fn FakeDriver.clear_context() {
+    QueryControl::clear_context(&self.ctl);
 }
 
-fn FakeDriver.reset_controls(self: &mut Self) {
+mut fn FakeDriver.reset_controls() {
     // Detach any bound Context / hook and reset timeout state.
-    QueryControl.clear_context(&self.ctl);
-    self.ctl = QueryControl.new();
+    QueryControl::clear_context(&self.ctl);
+    self.ctl = QueryControl::new();
 }

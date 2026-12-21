@@ -2,7 +2,7 @@ module chunk;
 
 import net;
 
-pub struct Chunk impl net::Encode, net::Decode {
+pub struct Chunk: net::Encode, net::Decode {
     pub blocks: u16[64];
 }
 
@@ -15,7 +15,7 @@ pub struct ChunkWire {
     pub run_count: u32;
 }
 
-pub fn Chunk.encode(self: &Self, w: &mut net::BitWriter) {
+pub fn Chunk.encode(w: &mut net::BitWriter) {
     var palette: u16[16] = [0; 16];
     var palette_len: u32 = 0;
     var overflow = false;
@@ -115,13 +115,13 @@ pub fn Chunk.encode(self: &Self, w: &mut net::BitWriter) {
     }
 }
 
-pub fn Chunk.decode(self: &mut Self, r: &mut net::BitReader) fails net::DecodeError {
+pub mut fn Chunk.decode(r: &mut net::BitReader) fails net::DecodeError {
     var hdr = ChunkWire { palette_len: 0, bits_per_entry: 0, run_count: 0 };
     try net::read(r, &mut hdr, 1);
 
     if (hdr.palette_len == 0) {
         if (hdr.bits_per_entry != 0 || hdr.run_count != 64) {
-            return err(net::DecodeError.InvalidChunk);
+            return err(net::DecodeError::InvalidChunk);
         }
         var i: usize = 0;
         while (i < 64) {
@@ -132,7 +132,7 @@ pub fn Chunk.decode(self: &mut Self, r: &mut net::BitReader) fails net::DecodeEr
     }
 
     if (hdr.palette_len > 16 || hdr.bits_per_entry > 4 || hdr.run_count == 0 || hdr.run_count > 64) {
-        return err(net::DecodeError.InvalidChunk);
+        return err(net::DecodeError::InvalidChunk);
     }
 
     var palette: u16[16] = [0; 16];
@@ -151,7 +151,7 @@ pub fn Chunk.decode(self: &mut Self, r: &mut net::BitReader) fails net::DecodeEr
         }
         let rlen = (try r.bits(6)) + 1;
         if (pidx >= hdr.palette_len || written + rlen > 64) {
-            return err(net::DecodeError.InvalidChunk);
+            return err(net::DecodeError::InvalidChunk);
         }
         let blk = palette[pidx as usize];
         var k: u32 = 0;
@@ -164,7 +164,7 @@ pub fn Chunk.decode(self: &mut Self, r: &mut net::BitReader) fails net::DecodeEr
     }
 
     if (written != 64) {
-        return err(net::DecodeError.InvalidChunk);
+        return err(net::DecodeError::InvalidChunk);
     }
     return ok();
 }

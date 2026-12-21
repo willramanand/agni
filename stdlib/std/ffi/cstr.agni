@@ -13,28 +13,28 @@ import std::string::StringView;
 /// It borrows the bytes it views (a ref struct): a literal's `CStr` borrows static data.
 /// Invariant: `data` excludes the NUL, and the byte right after it is the NUL.
 @runtime::lang_item("CStr")
-pub ref struct CStr impl Copy {
+pub ref struct CStr: Copy {
     data: Slice<u8>;
 }
 
 /// A `CStr` over `bytes`, whose last byte is the NUL; it borrows what `bytes` borrows. The caller
 /// ensures `bytes` is non-empty, ends in 0 and holds no other 0.
-pub unsafe fn CStr.from_bytes_with_nul_unchecked(bytes: Slice<u8>): CStr {
+pub unsafe fn CStr::from_bytes_with_nul_unchecked(bytes: Slice<u8>): CStr {
     return CStr { data: bytes[0..bytes.len() - 1] };
 }
 
 /// The NUL-terminated bytes for a C `const char*` parameter; valid while the bytes live.
-pub fn CStr.ptr(self: Self): const c_char* {
+pub move fn CStr.ptr(): const c_char* {
     return self.data.as_ptr().cast<c_char>();
 }
 
 /// Length in bytes without the NUL.
-pub fn CStr.len(self: Self): usize {
+pub move fn CStr.len(): usize {
     return self.data.len();
 }
 
 /// The bytes without the NUL, borrowing what the `CStr` borrows.
-pub fn CStr.bytes(self: Self): Slice<u8> {
+pub move fn CStr.bytes(): Slice<u8> {
     return self.data;
 }
 
@@ -65,7 +65,7 @@ pub fn CStr.bytes(self: Self): Slice<u8> {
 ///     return 1;
 /// }
 /// ```
-pub unsafe fn CStr.from_ptr_bounded<ref A>(
+pub unsafe fn CStr::from_ptr_bounded<ref A>(
     anchor: &A,
     ptr: const c_char*,
     max_len: usize
@@ -76,7 +76,7 @@ pub unsafe fn CStr.from_ptr_bounded<ref A>(
     unsafe {
         while (n < max_len) {
             if (*bytes.add(n) == 0) {
-                return CStr { data: Slice.from_raw_parts(anchor, bytes, n) };
+                return CStr { data: Slice::from_raw_parts(anchor, bytes, n) };
             }
             n += 1;
         }
@@ -85,7 +85,7 @@ pub unsafe fn CStr.from_ptr_bounded<ref A>(
 }
 
 /// True when both strings hold the same bytes (the NULs aside).
-pub fn CStr.eq(self: Self, other: CStr): bool {
+pub move fn CStr.eq(other: CStr): bool {
     if (self.data.len() != other.data.len()) {
         return false;
     }
@@ -102,7 +102,7 @@ pub fn CStr.eq(self: Self, other: CStr): bool {
 /// The string as printable ASCII text in `out`, for logs: each byte outside 0x20..=0x7E
 /// becomes `?`, and the text stops at `out.len()` bytes (no allocation). The C bytes may be in
 /// any encoding; this never fails.
-pub fn CStr.to_ascii_lossy(self: Self, out: SliceMut<u8>): StringView from out {
+pub move fn CStr.to_ascii_lossy(out: SliceMut<u8>): StringView from out {
     var n = self.data.len();
     if (n > out.len()) {
         n = out.len();
@@ -119,7 +119,7 @@ pub fn CStr.to_ascii_lossy(self: Self, out: SliceMut<u8>): StringView from out {
     }
     /// SAFETY(pun): All bytes in `out[0..n]` were masked/mapped to ASCII, guaranteeing valid UTF-8.
     unsafe {
-        return StringView.from_utf8_unchecked(out[0..n]);
+        return StringView::from_utf8_unchecked(out[0..n]);
     }
 }
 
@@ -127,27 +127,27 @@ pub fn CStr.to_ascii_lossy(self: Self, out: SliceMut<u8>): StringView from out {
 /// length, 16 bytes, Copy. Invariant: `data` excludes the NUL, and the unit right after it is
 /// the NUL.
 @runtime::lang_item("WStr")
-pub ref struct WStr impl Copy {
+pub ref struct WStr: Copy {
     data: Slice<u16>;
 }
 
 /// A `WStr` over `units`, whose last unit is the NUL; it borrows what `units` borrows. The caller
 /// ensures `units` is non-empty, ends in 0 and holds no other 0.
-pub unsafe fn WStr.from_units_with_nul_unchecked(units: Slice<u16>): WStr {
+pub unsafe fn WStr::from_units_with_nul_unchecked(units: Slice<u16>): WStr {
     return WStr { data: units[0..units.len() - 1] };
 }
 
 /// The NUL-terminated units for a `const u16*` parameter; valid while the units live.
-pub fn WStr.ptr(self: Self): const u16* {
+pub move fn WStr.ptr(): const u16* {
     return self.data.as_ptr();
 }
 
 /// Length in UTF-16 units without the NUL.
-pub fn WStr.len(self: Self): usize {
+pub move fn WStr.len(): usize {
     return self.data.len();
 }
 
 /// The units without the NUL, borrowing what the `WStr` borrows.
-pub fn WStr.units(self: Self): Slice<u16> {
+pub move fn WStr.units(): Slice<u16> {
     return self.data;
 }
