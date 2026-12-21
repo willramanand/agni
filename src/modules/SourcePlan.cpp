@@ -2,6 +2,7 @@
 #include "source/PackagePlan.hpp"
 
 #include "diagnostics/Recovery.hpp"
+#include "model/LanguageMode.hpp"
 #include "platform/Files.hpp"
 #include "source/SourceFile.hpp"
 #include "platform/InputLimits.hpp"
@@ -234,8 +235,8 @@ auto TryReadSourcePlan(Source& diagnostics, const Fs::path& path, const std::str
         {
             (void)unused;
             static const std::set<std::string_view> k_Fields = {
-                "id",    "name",         "version",           "root",    "source_root",
-                "entry", "dependencies", "declared_features", "features"};
+                "id",    "name",         "version",           "root",     "source_root",
+                "entry", "dependencies", "declared_features", "features", "language"};
             if (!k_Fields.contains(key.str()))
             {
                 return k_Fail("unknown compiler package field: " + std::string(key.str()));
@@ -284,6 +285,11 @@ auto TryReadSourcePlan(Source& diagnostics, const Fs::path& path, const std::str
         }
         package.m_Name = (*table)["name"].value_or(std::string{});
         package.m_Version = (*table)["version"].value_or(std::string{});
+        package.m_Language = (*table)["language"].value_or(std::string{});
+        if (!package.m_Language.empty() && !ParseLanguageMode(package.m_Language))
+        {
+            return k_Fail("source-plan package language must be \"legacy\" or \"2026\": " + package.m_Language);
+        }
         package.m_Root = Fs::canonical(k_Root, ec);
         if (ec)
         {

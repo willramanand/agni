@@ -167,7 +167,7 @@ auto ModuleLoader::Fetch(Fetched& fetched) const -> bool
     bool astReused = false;
     const bool k_DeclOnly = k_DeclOnlyStd && fetched.m_Candidate.m_IsStd;
     std::vector<Span> usedSkips;
-    const LanguageMode k_ExpectedMode = fetched.m_Candidate.m_IsStd ? LanguageMode::Beta2026 : k_LanguageMode;
+    const LanguageMode k_ExpectedMode = UnitLanguageMode(fetched.m_Candidate.m_IsStd, fetched.m_Candidate.m_Package);
     astReused = m_Reuse.m_Decode(k_BodySkips, fetched.m_Canonical, cached, *fetched.m_Source, fetched.m_Module);
     if (astReused && fetched.m_Module.m_LanguageMode != k_ExpectedMode)
     {
@@ -177,7 +177,7 @@ auto ModuleLoader::Fetch(Fetched& fetched) const -> bool
     if (!astReused)
     {
         if ((!k_SourceCached && !TryValidateSource(*fetched.m_Source)) ||
-            !LexAndParse(*fetched.m_Source, fetched.m_Module, &usedSkips, k_DeclOnly, fetched.m_Candidate.m_IsStd))
+            !LexAndParse(*fetched.m_Source, fetched.m_Module, &usedSkips, k_DeclOnly, k_ExpectedMode))
         {
             fetched.m_Stopped = true;
         }

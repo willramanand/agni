@@ -215,12 +215,12 @@ def add_link_library(block, lib_name):
 
 
 def add_capabilities(item_name, block, plain_types):
-    """Attach LC3/LC6 capabilities (`impl Copy[, Plain]`) to `c struct`/`union`/`enum`."""
-    cap = "impl Copy, Plain" if item_name in plain_types else "impl Copy"
+    """Attach LC3/LC6 capabilities (`: Copy[, Plain]`) to `c struct`/`union` and standalone `impl` to `c enum`."""
+    cap = ": Copy, Plain" if item_name in plain_types else ": Copy"
     lines = block.splitlines()
     for idx, line in enumerate(lines):
         if re.match(r"^pub c (?:struct|union) [A-Za-z_][A-Za-z0-9_]*\s*\{", line):
-            lines[idx] = re.sub(r"\s*\{$", f" {cap} {{", line)
+            lines[idx] = re.sub(r"\s*\{$", f"{cap} {{", line)
             return "\n".join(lines)
         m = re.match(r"^pub c enum ([A-Za-z_][A-Za-z0-9_]*)\s*:", line)
         if m:

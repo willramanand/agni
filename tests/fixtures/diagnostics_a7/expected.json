@@ -176,7 +176,7 @@
         [
           "contract",
           "stdlib/std/collection/array_list.agni",
-          902,
+          893,
           "pub"
         ]
       ]

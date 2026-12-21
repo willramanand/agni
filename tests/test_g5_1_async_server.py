@@ -84,16 +84,16 @@ fn push_u16(dst: &mut String, v: u16) {
         n = n / 10;
         len += 1;
     }
-    var rev = ArrayList<u8>.new();
+    var rev = ArrayList<u8>::new();
     while (len > 0) {
         len -= 1;
         rev.push(buf[len]);
     }
-    dst.push_str(String.from_utf8_lossy(rev.as_slice()).view());
+    dst.push_str(String::from_utf8_lossy(rev.as_slice()).view());
 }
 
 fn make_url(scheme: StringView, port: u16, path: StringView): String {
-    var out = String.from(scheme);
+    var out = String::from(scheme);
     out.push_str("://127.0.0.1:");
     push_u16(&mut out, port);
     out.push_str(path);
@@ -101,7 +101,7 @@ fn make_url(scheme: StringView, port: u16, path: StringView): String {
 }
 
 fn bind_loopback(): (tcp::TcpListener, u16) {
-    match tcp::TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0)) {
+    match tcp::TcpListener::bind(SocketAddr::v4(127, 0, 0, 1, 0)) {
         ok(lst) => {
             let port = match lst.local_addr() {
                 ok(a) => a.port,
@@ -119,12 +119,12 @@ fn bind_loopback(): (tcp::TcpListener, u16) {
 
 fn make_tls_pair(alpns: Slice<StringView>): (tls::ServerContext, u8[32]) {
     let hosts: StringView[2] = ["127.0.0.1", "localhost"];
-    match tls::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+    match tls::Identity::self_signed(&hosts[..], Duration::from_secs(3600)) {
         ok(ident) => {
             let pin = ident.cert_hash();
-            match tls::ServerConfig.new(move ident).with_alpn(alpns) {
+            match tls::ServerConfig::new(move ident).with_alpn(alpns) {
                 ok(scfg) => {
-                    match tls::ServerContext.new(move scfg) {
+                    match tls::ServerContext::new(move scfg) {
                         ok(sctx) => { return (move sctx, pin); },
                         err(_) => {},
                     }
@@ -138,40 +138,40 @@ fn make_tls_pair(alpns: Slice<StringView>): (tls::ServerContext, u8[32]) {
     while (true) {}
 }
 
-struct AppHandler impl http::AsyncHandler {
+struct AppHandler: http::AsyncHandler {
     req_count: sync::AtomicShared<Atomic<usize>>;
     conn_opened: sync::AtomicShared<Atomic<usize>>;
     conn_closed: sync::AtomicShared<Atomic<usize>>;
     server_limits: http::ServerLimits;
 }
 
-async fn AppHandler.handle(self: &Self, ex: &mut http::Exchange): http::Response {
+async fn AppHandler.handle(ex: &mut http::Exchange): http::Response {
     discard self.req_count.get().fetch_add_wrapping(1);
     let path = (*ex).req.uri.path.view();
     if (path == "/hello") {
         if ((*ex).req.scheme != .http || (*ex).req.is_secure) {
-            return http::Response.text(500, "bad-plain-h1-scheme");
+            return http::Response::text(500, "bad-plain-h1-scheme");
         }
-        return http::Response.text(200, "hello-async");
+        return http::Response::text(200, "hello-async");
     }
     if (path == "/proto") {
         if ((*ex).req.scheme != .https || !(*ex).req.is_secure) {
-            return http::Response.text(500, "bad-tls-scheme");
+            return http::Response::text(500, "bad-tls-scheme");
         }
         if ((*ex).req.version_major == 2) {
-            return http::Response.text(200, "h2");
+            return http::Response::text(200, "h2");
         }
-        return http::Response.text(200, "h1");
+        return http::Response::text(200, "h1");
     }
     if (path == "/echo") {
         var reader = match (*ex).async_body() {
             ok(r) => move r,
             err(e) => {
-                return http::Response.problem(400, "Bad Request", e.description());
+                return http::Response::problem(400, "Bad Request", e.description());
             },
         };
-        var out = ArrayList<u8>.new();
-        var tmp = ArrayList<u8>.new();
+        var out = ArrayList<u8>::new();
+        var tmp = ArrayList<u8>::new();
         tmp.resize(1024, 0);
         while (true) {
             match await reader.read_chunk(tmp.as_mut_slice()) {
@@ -182,36 +182,36 @@ async fn AppHandler.handle(self: &Self, ex: &mut http::Exchange): http::Response
                     out.extend_from_slice(tmp.as_slice()[0..n]);
                 },
                 err(e) => {
-                    return http::Response.problem(400, "Bad Request", e.description());
+                    return http::Response::problem(400, "Bad Request", e.description());
                 },
             }
         }
-        return http::Response.bytes(200, "application/octet-stream", move out);
+        return http::Response::bytes(200, "application/octet-stream", move out);
     }
     if (path == "/redir") {
-        var r = http::Response.text(302, "");
+        var r = http::Response::text(302, "");
         discard r.headers.set("Location", "/final");
         return move r;
     }
     if (path == "/final") {
-        return http::Response.text(200, "final-ok");
+        return http::Response::text(200, "final-ok");
     }
     if (path == "/slow") {
-        discard await timer::sleep(Duration.from_millis(800));
-        return http::Response.text(200, "slow-done");
+        discard await timer::sleep(Duration::from_millis(800));
+        return http::Response::text(200, "slow-done");
     }
-    return http::Response.text(404, "missing");
+    return http::Response::text(404, "missing");
 }
 
-fn AppHandler.limits(self: &Self): http::ServerLimits {
+fn AppHandler.limits(): http::ServerLimits {
     return self.server_limits;
 }
 
-fn AppHandler.has_server_events(self: &Self): bool {
+fn AppHandler.has_server_events(): bool {
     return true;
 }
 
-fn AppHandler.emit_server_event(self: &Self, event: &http::ServerEvent) {
+fn AppHandler.emit_server_event(event: &http::ServerEvent) {
     match (*event).kind {
         .conn_opened => { discard self.conn_opened.get().fetch_add_wrapping(1); },
         .conn_closed => { discard self.conn_closed.get().fetch_add_wrapping(1); },
@@ -221,7 +221,7 @@ fn AppHandler.emit_server_event(self: &Self, event: &http::ServerEvent) {
 
 @task::local
 async fn h1_client_suite(port: u16): bool {
-    let cli = match http::AsyncClient.new() {
+    let cli = match http::AsyncClient::new() {
         ok(c) => move c,
         err(_) => { return false; },
     };
@@ -292,8 +292,8 @@ async fn h1_client_suite(port: u16): bool {
     }
 
     // 4. Concurrent Group requests on AsyncClient.
-    let cli_shared = sync::AtomicShared.new(move cli);
-    var grp = Group<BoxedOp<Result<http::ClientResponse, http::HttpError>>>.new(8);
+    let cli_shared = sync::AtomicShared::new(move cli);
+    var grp = Group<BoxedOp<Result<http::ClientResponse, http::HttpError>>>::new(8);
     var ci: usize = 0;
     while (ci < 6) {
         let c_ref = cli_shared.clone();
@@ -322,9 +322,9 @@ async fn h1_client_suite(port: u16): bool {
     }
 
     // 5. AsyncClient.get_ctx cancellation (< 500ms against 800ms /slow).
-    let cs = CancelSource.new();
-    let slow_ctx = cs.context().with_timeout(Duration.from_millis(60));
-    let t0 = Instant.now();
+    let cs = CancelSource::new();
+    let slow_ctx = cs.context().with_timeout(Duration::from_millis(60));
+    let t0 = Instant::now();
     var saw_cancel = false;
     let u_slow = make_url("http", port, "/slow");
     match await cli_shared.get().get_ctx(&slow_ctx, u_slow.view()) {
@@ -333,7 +333,7 @@ async fn h1_client_suite(port: u16): bool {
             saw_cancel = e.kind == .cancelled || e.kind == .timeout;
         },
     }
-    return saw_cancel && t0.elapsed() < Duration.from_millis(500);
+    return saw_cancel && t0.elapsed() < Duration::from_millis(500);
 }
 
 @task::local
@@ -346,12 +346,12 @@ async fn fetch_one_get(
 
 fn test_async_h1_client_redirects_cancel() {
     let (lst, port) = bind_loopback();
-    let count = sync::AtomicShared.new(Atomic<usize>.new(0));
-    let opened = sync::AtomicShared.new(Atomic<usize>.new(0));
-    let closed = sync::AtomicShared.new(Atomic<usize>.new(0));
-    var lim = http::ServerLimits.default();
+    let count = sync::AtomicShared::new(Atomic<usize>::new(0));
+    let opened = sync::AtomicShared::new(Atomic<usize>::new(0));
+    let closed = sync::AtomicShared::new(Atomic<usize>::new(0));
+    var lim = http::ServerLimits::default();
     lim.workers = 2;
-    let app = sync::AtomicShared.new(
+    let app = sync::AtomicShared::new(
         AppHandler {
             req_count: count.clone(),
             conn_opened: opened.clone(),
@@ -359,17 +359,17 @@ fn test_async_h1_client_redirects_cancel() {
             server_limits: lim,
         }
     );
-    let stop = CancelSource.new();
+    let stop = CancelSource::new();
     let sctx = stop.context();
     let app_srv = app.clone();
     let th = thread::start(
         fn [move app_srv, move lst, move sctx](): bool {
-            return http_server::serve_async_with_drain(&app_srv, &lst, &sctx, Duration.from_secs(2));
+            return http_server::serve_async_with_drain(&app_srv, &lst, &sctx, Duration::from_secs(2));
         }
     );
 
     var r_opt: OsReactor? = null;
-    match OsReactor.new() {
+    match OsReactor::new() {
         ok(r) => { r_opt = move r; },
         err(_) => {},
     }
@@ -406,10 +406,10 @@ async fn post_one_h2_echo(ch: sync::AtomicShared<http::AsyncClient>, url: String
 @task::local
 async fn tls_h1_h2_client_suite(port: u16, pin: u8[32]): bool {
     // 1. H2 ALPN AsyncClient (allow_http2 = true).
-    var cfg_h2 = http::ClientConfig.default();
+    var cfg_h2 = http::ClientConfig::default();
     cfg_h2.allow_http2 = true;
-    let tls_h2 = tls::ClientConfig.new(tls::Trust.pinned_one(pin));
-    let cli_h2 = match http::AsyncClient.with_tls(cfg_h2, move tls_h2) {
+    let tls_h2 = tls::ClientConfig::new(tls::Trust::pinned_one(pin));
+    let cli_h2 = match http::AsyncClient::with_tls(cfg_h2, move tls_h2) {
         ok(c) => move c,
         err(_) => { return false; },
     };
@@ -430,8 +430,8 @@ async fn tls_h1_h2_client_suite(port: u16, pin: u8[32]): bool {
     }
 
     // Concurrent H2 POST + GET over pooled AsyncClient.
-    let h2_shared = sync::AtomicShared.new(move cli_h2);
-    var h2_grp = Group<BoxedOp<bool>>.new(8);
+    let h2_shared = sync::AtomicShared::new(move cli_h2);
+    var h2_grp = Group<BoxedOp<bool>>::new(8);
     var hi: usize = 0;
     while (hi < 4) {
         let ch = h2_shared.clone();
@@ -455,10 +455,10 @@ async fn tls_h1_h2_client_suite(port: u16, pin: u8[32]): bool {
     }
 
     // 2. H1-over-TLS AsyncClient (allow_http2 = false) + keep-alive reuse.
-    var cfg_h1 = http::ClientConfig.default();
+    var cfg_h1 = http::ClientConfig::default();
     cfg_h1.allow_http2 = false;
-    let tls_h1 = tls::ClientConfig.new(tls::Trust.pinned_one(pin));
-    let cli_h1 = match http::AsyncClient.with_tls(cfg_h1, move tls_h1) {
+    let tls_h1 = tls::ClientConfig::new(tls::Trust::pinned_one(pin));
+    let cli_h1 = match http::AsyncClient::with_tls(cfg_h1, move tls_h1) {
         ok(c) => move c,
         err(_) => { return false; },
     };
@@ -494,13 +494,13 @@ fn test_async_tls_h1_and_h2_client() {
     let (lst, port) = bind_loopback();
     let alpns: StringView[2] = ["h2", "http/1.1"];
     let (sctx_raw, pin) = make_tls_pair(&alpns[..]);
-    let sctx = sync::AtomicShared.new(move sctx_raw);
-    let count = sync::AtomicShared.new(Atomic<usize>.new(0));
-    let opened = sync::AtomicShared.new(Atomic<usize>.new(0));
-    let closed = sync::AtomicShared.new(Atomic<usize>.new(0));
-    var lim = http::ServerLimits.default();
+    let sctx = sync::AtomicShared::new(move sctx_raw);
+    let count = sync::AtomicShared::new(Atomic<usize>::new(0));
+    let opened = sync::AtomicShared::new(Atomic<usize>::new(0));
+    let closed = sync::AtomicShared::new(Atomic<usize>::new(0));
+    var lim = http::ServerLimits::default();
     lim.workers = 2;
-    let app = sync::AtomicShared.new(
+    let app = sync::AtomicShared::new(
         AppHandler {
             req_count: count.clone(),
             conn_opened: opened.clone(),
@@ -508,7 +508,7 @@ fn test_async_tls_h1_and_h2_client() {
             server_limits: lim,
         }
     );
-    let stop = CancelSource.new();
+    let stop = CancelSource::new();
     let tok = stop.context();
     let app_srv = app.clone();
     let tls_srv = sctx.clone();
@@ -519,13 +519,13 @@ fn test_async_tls_h1_and_h2_client() {
                 &lst,
                 &tls_srv,
                 &tok,
-                Duration.from_secs(2)
+                Duration::from_secs(2)
             );
         }
     );
 
     var r_opt: OsReactor? = null;
-    match OsReactor.new() {
+    match OsReactor::new() {
         ok(r) => { r_opt = move r; },
         err(_) => {},
     }
@@ -540,25 +540,25 @@ fn test_async_tls_h1_and_h2_client() {
     assert((move th).join(), "async tls server drained");
 }
 
-struct AsyncWsEchoHandler impl http::AsyncHandler {
+struct AsyncWsEchoHandler: http::AsyncHandler {
     entered: sync::AtomicShared<Atomic<bool>>;
     expect_tls: bool;
     server_limits: http::ServerLimits;
 }
 
-async fn AsyncWsEchoHandler.handle(self: &Self, ex: &mut http::Exchange): http::Response {
+async fn AsyncWsEchoHandler.handle(ex: &mut http::Exchange): http::Response {
     if ((*ex).req.uri.path.view() == "/deny") {
-        return http::Response.text(403, "origin-denied");
+        return http::Response::text(403, "origin-denied");
     }
-    var ws = match await (*ex).upgrade_ws(websocket::WsServerConfig.new()) {
+    var ws = match await (*ex).upgrade_ws(websocket::WsServerConfig::new()) {
         ok(w) => move w,
         err(e) => {
-            return http::Response.problem(400, "Bad Request", e.description());
+            return http::Response::problem(400, "Bad Request", e.description());
         },
     };
     assert((*ex).req.is_secure == self.expect_tls, "ws req.is_secure");
     assert(
-        (*ex).req.scheme == if (self.expect_tls) { http::Scheme.wss } else { http::Scheme.ws },
+        (*ex).req.scheme == if (self.expect_tls) { http::Scheme::wss } else { http::Scheme::ws },
         "ws req.scheme"
     );
     self.entered.get().store_explicit(true, .release);
@@ -579,7 +579,7 @@ async fn AsyncWsEchoHandler.handle(self: &Self, ex: &mut http::Exchange): http::
             var reply_bin: ArrayList<u8>? = null;
             match move msg {
                 .text { data } => {
-                    var reply = String.from("pong:");
+                    var reply = String::from("pong:");
                     reply.push_str(data.view());
                     reply_txt = move reply;
                 },
@@ -606,35 +606,35 @@ async fn AsyncWsEchoHandler.handle(self: &Self, ex: &mut http::Exchange): http::
 
     let close_op = ws.close_if_open(1001, "going away");
     discard await task::shield_for(
-        Duration.from_secs(2),
+        Duration::from_secs(2),
         move close_op
     );
-    return http::Response.text(200, "");
+    return http::Response::text(200, "");
 }
 
-fn AsyncWsEchoHandler.limits(self: &Self): http::ServerLimits {
+fn AsyncWsEchoHandler.limits(): http::ServerLimits {
     return self.server_limits;
 }
 
-fn AsyncWsEchoHandler.has_server_events(self: &Self): bool {
+fn AsyncWsEchoHandler.has_server_events(): bool {
     return false;
 }
 
-fn AsyncWsEchoHandler.emit_server_event(self: &Self, _event: &http::ServerEvent) {}
+fn AsyncWsEchoHandler.emit_server_event(_event: &http::ServerEvent) {}
 
 fn run_ws_1001_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode) {
     let (lst, port) = bind_loopback();
-    let entered = sync::AtomicShared.new(Atomic<bool>.new(false));
-    var lim = http::ServerLimits.default();
+    let entered = sync::AtomicShared::new(Atomic<bool>::new(false));
+    var lim = http::ServerLimits::default();
     lim.workers = 2;
-    let app = sync::AtomicShared.new(
+    let app = sync::AtomicShared::new(
         AsyncWsEchoHandler {
             entered: entered.clone(),
             expect_tls: use_tls,
             server_limits: lim,
         }
     );
-    let stop = CancelSource.new();
+    let stop = CancelSource::new();
     let tok = stop.context();
 
     var pin: u8[32] = [0; 32];
@@ -643,7 +643,7 @@ fn run_ws_1001_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode) {
         let alpns: StringView[2] = ["h2", "http/1.1"];
         let (sc, p_hash) = make_tls_pair(&alpns[..]);
         pin = p_hash;
-        sctx_opt = sync::AtomicShared.new(move sc);
+        sctx_opt = sync::AtomicShared::new(move sc);
     }
 
     let app_srv = app.clone();
@@ -655,7 +655,7 @@ fn run_ws_1001_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode) {
                     &lst,
                     &sc_shared,
                     &tok,
-                    Duration.from_secs(3)
+                    Duration::from_secs(3)
                 );
             }
         )
@@ -666,19 +666,19 @@ fn run_ws_1001_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode) {
                     &app_srv,
                     &lst,
                     &tok,
-                    Duration.from_secs(3)
+                    Duration::from_secs(3)
                 );
             }
         )
     };
 
-    let cctx = Context.none().with_timeout(Duration.from_secs(5));
+    let cctx = Context::none().with_timeout(Duration::from_secs(5));
     let ccfg = if (use_tls) {
-        websocket::WsClientConfig.new()
+        websocket::WsClientConfig::new()
             .with_alpn(alpn_mode)
-            .with_tls_config(tls::ClientConfig.new(tls::Trust.pinned_one(pin)))
+            .with_tls_config(tls::ClientConfig::new(tls::Trust::pinned_one(pin)))
     } else {
-        websocket::WsClientConfig.new().with_alpn(alpn_mode)
+        websocket::WsClientConfig::new().with_alpn(alpn_mode)
     };
     let scheme = if (use_tls) { "wss" } else { "ws" };
     let url = make_url(scheme, port, "/ws");
@@ -690,7 +690,7 @@ fn run_ws_1001_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode) {
     assert(ws_opt != null, "ws client connect");
     var ws = if let w = move ws_opt { move w } else { while (true) {} };
     while (!entered.get().load_explicit(.acquire)) {
-        thread::sleep(Duration.from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
 
     match ws.send_text(&cctx, "ping-async") {
@@ -712,9 +712,9 @@ fn run_ws_1001_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode) {
     assert(got_echo, "ws echo before cancel");
 
     if (use_tls) {
-        let deny_cfg = websocket::WsClientConfig.new()
+        let deny_cfg = websocket::WsClientConfig::new()
             .with_alpn(alpn_mode)
-            .with_tls_config(tls::ClientConfig.new(tls::Trust.pinned_one(pin)));
+            .with_tls_config(tls::ClientConfig::new(tls::Trust::pinned_one(pin)));
         let deny_url = make_url(scheme, port, "/deny");
         var deny_status: u16 = 0;
         match websocket::connect_with(&cctx, deny_url.view(), move deny_cfg) {
@@ -754,19 +754,19 @@ fn test_g3_5_async_ws_graceful_1001_h1_tls_h2() {
     run_ws_1001_case(true, .h2_only);
 }
 
-struct AsyncWsPushHandler impl http_server::AsyncHandler {
+struct AsyncWsPushHandler: http_server::AsyncHandler {
     tx_slot: sync::AtomicShared<sync::Mutex<websocket::AsyncWsSender?>>;
     max_send_buf: usize;
     server_limits: http::ServerLimits;
 }
 
-async fn AsyncWsPushHandler.handle(self: &Self, ex: &mut http::Exchange): http::Response {
+async fn AsyncWsPushHandler.handle(ex: &mut http::Exchange): http::Response {
     var ws_opt: websocket::AsyncWebSocket? = null;
-    match await (*ex).upgrade_ws(websocket::WsServerConfig.new()) {
+    match await (*ex).upgrade_ws(websocket::WsServerConfig::new()) {
         ok(w) => { ws_opt = move w; },
-        err(_) => { return http::Response.text(400, "bad ws"); },
+        err(_) => { return http::Response::text(400, "bad ws"); },
     }
-    var ws = if let w = move ws_opt { move w } else { return http::Response.text(500, "err"); };
+    var ws = if let w = move ws_opt { move w } else { return http::Response::text(500, "err"); };
     ws.set_max_send_buffer_bytes(self.max_send_buf);
     let tx = ws.sender();
     {
@@ -786,34 +786,34 @@ async fn AsyncWsPushHandler.handle(self: &Self, ex: &mut http::Exchange): http::
         }
     }
     let close_op = ws.close_if_open(1001, "going away");
-    discard await task::shield_for(Duration.from_secs(2), move close_op);
-    return http::Response.text(200, "");
+    discard await task::shield_for(Duration::from_secs(2), move close_op);
+    return http::Response::text(200, "");
 }
 
-fn AsyncWsPushHandler.limits(self: &Self): http::ServerLimits {
+fn AsyncWsPushHandler.limits(): http::ServerLimits {
     return self.server_limits;
 }
 
-fn AsyncWsPushHandler.has_server_events(self: &Self): bool {
+fn AsyncWsPushHandler.has_server_events(): bool {
     return false;
 }
 
-fn AsyncWsPushHandler.emit_server_event(self: &Self, _event: &http::ServerEvent) {}
+fn AsyncWsPushHandler.emit_server_event(_event: &http::ServerEvent) {}
 
 fn run_ws_cross_thread_push_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode) {
     let (lst, port) = bind_loopback();
     let tx_slot: sync::AtomicShared<sync::Mutex<websocket::AsyncWsSender?>> =
-        sync::AtomicShared.new(sync::Mutex<websocket::AsyncWsSender?>.new(null));
-    var lim = http::ServerLimits.default();
+        sync::AtomicShared::new(sync::Mutex<websocket::AsyncWsSender?>::new(null));
+    var lim = http::ServerLimits::default();
     lim.workers = 2;
-    let app = sync::AtomicShared.new(
+    let app = sync::AtomicShared::new(
         AsyncWsPushHandler {
             tx_slot: tx_slot.clone(),
             max_send_buf: websocket::DEFAULT_WS_MAX_SEND_BUFFER_BYTES,
             server_limits: lim,
         }
     );
-    let stop = CancelSource.new();
+    let stop = CancelSource::new();
     let tok = stop.context();
 
     var pin: u8[32] = [0; 32];
@@ -822,7 +822,7 @@ fn run_ws_cross_thread_push_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode
         let alpns: StringView[2] = ["h2", "http/1.1"];
         let (sc, p_hash) = make_tls_pair(&alpns[..]);
         pin = p_hash;
-        sctx_opt = sync::AtomicShared.new(move sc);
+        sctx_opt = sync::AtomicShared::new(move sc);
     }
 
     let app_srv = app.clone();
@@ -834,7 +834,7 @@ fn run_ws_cross_thread_push_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode
                     &lst,
                     &sc_shared,
                     &tok,
-                    Duration.from_secs(3)
+                    Duration::from_secs(3)
                 );
             }
         )
@@ -845,19 +845,19 @@ fn run_ws_cross_thread_push_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode
                     &app_srv,
                     &lst,
                     &tok,
-                    Duration.from_secs(3)
+                    Duration::from_secs(3)
                 );
             }
         )
     };
 
-    let cctx = Context.none().with_timeout(Duration.from_secs(5));
+    let cctx = Context::none().with_timeout(Duration::from_secs(5));
     let ccfg = if (use_tls) {
-        websocket::WsClientConfig.new()
+        websocket::WsClientConfig::new()
             .with_alpn(alpn_mode)
-            .with_tls_config(tls::ClientConfig.new(tls::Trust.pinned_one(pin)))
+            .with_tls_config(tls::ClientConfig::new(tls::Trust::pinned_one(pin)))
     } else {
-        websocket::WsClientConfig.new().with_alpn(alpn_mode)
+        websocket::WsClientConfig::new().with_alpn(alpn_mode)
     };
     let scheme = if (use_tls) { "wss" } else { "ws" };
     let url = make_url(scheme, port, "/ws");
@@ -878,15 +878,15 @@ fn run_ws_cross_thread_push_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode
             }
         }
         if (tx_opt == null) {
-            thread::sleep(Duration.from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
     }
     let tx = if let t = move tx_opt { move t } else { while (true) {} };
     assert(tx.max_send_buffer_bytes() == websocket::DEFAULT_WS_MAX_SEND_BUFFER_BYTES, "default tx cap");
 
     // Let shard park completely idle in AsyncWebSocket.recv() before pushing from another OS thread.
-    thread::sleep(Duration.from_millis(25));
-    let push_started = Instant.now();
+    thread::sleep(Duration::from_millis(25));
+    let push_started = Instant::now();
     let tx_bg = tx.clone();
     let pusher = thread::start(
         fn [move tx_bg](): bool {
@@ -894,7 +894,7 @@ fn run_ws_cross_thread_push_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode
                 ok() => {},
                 err(_) => { return false; },
             }
-            var bin = ArrayList<u8>.new();
+            var bin = ArrayList<u8>::new();
             bin.push(11);
             bin.push(22);
             bin.push(33);
@@ -924,7 +924,7 @@ fn run_ws_cross_thread_push_case(use_tls: bool, alpn_mode: websocket::WsAlpnMode
     }
     let wake_elapsed = push_started.elapsed();
     assert(got_txt, "client received cross-thread pushed text");
-    assert(wake_elapsed < Duration.from_secs(2), "cross-thread push woke idle shard promptly");
+    assert(wake_elapsed < Duration::from_secs(2), "cross-thread push woke idle shard promptly");
 
     var got_bin = false;
     match ws.read_message(&cctx) {
@@ -969,18 +969,18 @@ fn test_async_ws_sender_cross_thread_push() {
 fn test_async_ws_bounded_send_buffer_backpressure() {
     let (lst, port) = bind_loopback();
     let tx_slot: sync::AtomicShared<sync::Mutex<websocket::AsyncWsSender?>> =
-        sync::AtomicShared.new(sync::Mutex<websocket::AsyncWsSender?>.new(null));
-    var lim = http::ServerLimits.default();
+        sync::AtomicShared::new(sync::Mutex<websocket::AsyncWsSender?>::new(null));
+    var lim = http::ServerLimits::default();
     lim.workers = 1;
     let cap: usize = 512;
-    let app = sync::AtomicShared.new(
+    let app = sync::AtomicShared::new(
         AsyncWsPushHandler {
             tx_slot: tx_slot.clone(),
             max_send_buf: cap,
             server_limits: lim,
         }
     );
-    let stop = CancelSource.new();
+    let stop = CancelSource::new();
     let tok = stop.context();
     let app_srv = app.clone();
     let th = thread::start(
@@ -989,15 +989,15 @@ fn test_async_ws_bounded_send_buffer_backpressure() {
                 &app_srv,
                 &lst,
                 &tok,
-                Duration.from_secs(3)
+                Duration::from_secs(3)
             );
         }
     );
 
-    let cctx = Context.none().with_timeout(Duration.from_secs(5));
+    let cctx = Context::none().with_timeout(Duration::from_secs(5));
     let url = make_url("ws", port, "/ws");
     var ws_opt: websocket::WebSocket? = null;
-    match websocket::connect_with(&cctx, url.view(), websocket::WsClientConfig.new()) {
+    match websocket::connect_with(&cctx, url.view(), websocket::WsClientConfig::new()) {
         ok(w) => { ws_opt = move w; },
         err(_) => {},
     }
@@ -1014,14 +1014,14 @@ fn test_async_ws_bounded_send_buffer_backpressure() {
             }
         }
         if (tx_opt == null) {
-            thread::sleep(Duration.from_millis(2));
+            thread::sleep(Duration::from_millis(2));
         }
     }
     let tx = if let t = move tx_opt { move t } else { while (true) {} };
     assert(tx.max_send_buffer_bytes() == cap, "configured max_send_buffer_bytes");
 
     // 1. Frame larger than cap must immediately fail with backpressure (would_block).
-    var big = ArrayList<u8>.new();
+    var big = ArrayList<u8>::new();
     big.resize(cap + 64, 0x41);
     var big_would_block = false;
     match tx.send_binary(big.as_slice()) {
@@ -1039,7 +1039,7 @@ fn test_async_ws_bounded_send_buffer_backpressure() {
     assert(tx.buffered_bytes() <= cap, "buffer never exceeds cap after oversized rejection");
 
     // 2. Flood smaller frames against stalled reader until backpressure triggers.
-    var chunk = ArrayList<u8>.new();
+    var chunk = ArrayList<u8>::new();
     chunk.resize(200, 0x42);
     var hit_backpressure = false;
     var i: usize = 0;
@@ -1099,9 +1099,9 @@ fn find_header_value(raw: StringView, key: StringView): String? {
             while (end < rb.len() && rb[end] != 13 && rb[end] != 10) {
                 end += 1;
             }
-            var out = ArrayList<u8>.new();
+            var out = ArrayList<u8>::new();
             out.extend_from_slice(rb[start..end]);
-            match String.from_utf8(move out) {
+            match String::from_utf8(move out) {
                 ok(s) => { return move s; },
                 err(_) => { return null; },
             }
@@ -1114,7 +1114,7 @@ fn find_header_value(raw: StringView, key: StringView): String? {
 fn test_ws_mid_fragment_idle_timeout_safety() {
     // Part A: WsConnCore mid-fragment abort clears partial buffer and fails closed.
     {
-        var core = ws_core::WsConnCore.new(.server);
+        var core = ws_core::WsConnCore::new(.server);
         // Masked client non-FIN text fragment ("hi"): fin=0, opcode=1, mask=1, len=2, key=0,0,0,0, payload="hi"
         var frag1: u8[8] = [0x01, 0x82, 0x00, 0x00, 0x00, 0x00, 0x68, 0x69];
         core.feed((&frag1)[..]);
@@ -1138,7 +1138,7 @@ fn test_ws_mid_fragment_idle_timeout_safety() {
 
     // Part B: Real TCP WebSocket.read_message mid-fragment idle timeout fails closed without corruption.
     let (lst, port) = bind_loopback();
-    let release_srv = sync::AtomicShared.new(Atomic<bool>.new(false));
+    let release_srv = sync::AtomicShared::new(Atomic<bool>::new(false));
     let release_w = release_srv.clone();
     let srv_th = thread::start(
         fn [move lst, move release_w](): bool {
@@ -1148,14 +1148,14 @@ fn test_ws_mid_fragment_idle_timeout_safety() {
                 err(_) => { return false; },
             }
             var stream = if let s = move stream_opt { move s } else { return false; };
-            var req_buf = ArrayList<u8>.new();
+            var req_buf = ArrayList<u8>::new();
             var tmp: u8[1024] = [0; 1024];
             while (req_buf.len() < 4096) {
                 match stream.read(&mut tmp[..]) {
                     ok(n) => {
                         if (n == 0) { break; }
                         req_buf.extend_from_slice((&tmp)[0..n]);
-                        let view = String.from_utf8_lossy(req_buf.as_slice());
+                        let view = String::from_utf8_lossy(req_buf.as_slice());
                         if (find_header_value(view.view(), "sec-websocket-key") != null) {
                             break;
                         }
@@ -1163,14 +1163,14 @@ fn test_ws_mid_fragment_idle_timeout_safety() {
                     err(_) => { return false; },
                 }
             }
-            let req_str = String.from_utf8_lossy(req_buf.as_slice());
+            let req_str = String::from_utf8_lossy(req_buf.as_slice());
             let key = if let k = find_header_value(req_str.view(), "sec-websocket-key") {
                 move k
             } else {
                 return false;
             };
             let accept = websocket::compute_accept_key(key.view());
-            var resp = String.from("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ");
+            var resp = String::from("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ");
             resp.push_str(accept.view());
             resp.push_str("\r\n\r\n");
             match io_stream::write_all(&mut stream, resp.view().bytes()) {
@@ -1184,23 +1184,23 @@ fn test_ws_mid_fragment_idle_timeout_safety() {
                 err(_) => { return false; },
             }
             while (!release_w.get().load_explicit(.acquire)) {
-                thread::sleep(Duration.from_millis(5));
+                thread::sleep(Duration::from_millis(5));
             }
             return true;
         }
     );
 
-    let cctx = Context.none().with_timeout(Duration.from_secs(5));
+    let cctx = Context::none().with_timeout(Duration::from_secs(5));
     let url = make_url("ws", port, "/frag");
     var ws_opt: websocket::WebSocket? = null;
-    match websocket::connect_with(&cctx, url.view(), websocket::WsClientConfig.new()) {
+    match websocket::connect_with(&cctx, url.view(), websocket::WsClientConfig::new()) {
         ok(w) => { ws_opt = move w; },
         err(_) => {},
     }
     assert(ws_opt != null, "mid-fragment client connect");
     var ws = if let w = move ws_opt { move w } else { while (true) {} };
 
-    let idle_ctx = Context.none().with_timeout(Duration.from_millis(120));
+    let idle_ctx = Context::none().with_timeout(Duration::from_millis(120));
     var timed_out = false;
     match ws.read_message(&idle_ctx) {
         ok(_) => {},

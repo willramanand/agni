@@ -119,6 +119,7 @@ mut fn ParseState.reset_for_next(limits: ServerLimits) {
     self.body_wire_init = false;
 }
 
+/// Appends a raw C byte slice from `llhttp` into `dst`.
 pub(pkg) unsafe fn append_c_bytes(
     dst: &mut ArrayList<u8>,
     at: (const c_char*)?,

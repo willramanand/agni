@@ -112,8 +112,9 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
         const bool k_DeclOnly = k_DeclOnlyStd && req.m_ShippedStd;
         overlaySrc = std::make_unique<Source>(Source{path.string(), *open, {}});
         std::vector<Span> usedSkips;
+        const LanguageMode k_ExpectedMode = UnitLanguageMode(req.m_ShippedStd, req.m_PackageId);
         if (!TryValidateSource(*overlaySrc) ||
-            !LexAndParse(*overlaySrc, overlayMod, &usedSkips, k_DeclOnly, req.m_ShippedStd))
+            !LexAndParse(*overlaySrc, overlayMod, &usedSkips, k_DeclOnly, k_ExpectedMode))
         {
             return &m_ExportSummaryCache.emplace(k_CacheKey, std::move(summary)).first->second;
         }
@@ -183,7 +184,7 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
                 Module mod;
                 bool stopped = false;
                 const bool k_DeclOnly = k_DeclOnlyStd && req.m_ShippedStd;
-                const LanguageMode k_ExpectedMode = req.m_ShippedStd ? LanguageMode::Beta2026 : k_LanguageMode;
+                const LanguageMode k_ExpectedMode = UnitLanguageMode(req.m_ShippedStd, req.m_PackageId);
                 bool astReused = m_Reuse.m_Decode(k_BodySkips, path, cached, *src, mod);
                 if (astReused && mod.m_LanguageMode != k_ExpectedMode)
                 {
@@ -199,7 +200,7 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
                     else
                     {
                         std::vector<Span> usedSkips;
-                        if (!LexAndParse(*src, mod, &usedSkips, k_DeclOnly, req.m_ShippedStd))
+                        if (!LexAndParse(*src, mod, &usedSkips, k_DeclOnly, k_ExpectedMode))
                         {
                             stopped = true;
                         }

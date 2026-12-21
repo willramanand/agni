@@ -181,15 +181,20 @@ auto TryRenderSourcePlan(const Graph& graph, const FeatureSets& features, const 
                 enabled.push_back(name);
             }
         }
-        nodes.push_back(toml::table{{"id", k_Id},
-                                    {"name", k_Package.m_Name},
-                                    {"version", k_Package.m_Version},
-                                    {"root", k_Package.m_Root.generic_string()},
-                                    {"source_root", Internal::PortablePath(k_Package.m_SourceRoot, k_Package.m_Root)},
-                                    {"entry", Internal::PortablePath(k_Package.m_Entry, k_Package.m_Root)},
-                                    {"dependencies", std::move(dependencies)},
-                                    {"declared_features", std::move(declared)},
-                                    {"features", std::move(enabled)}});
+        toml::table node{{"id", k_Id},
+                         {"name", k_Package.m_Name},
+                         {"version", k_Package.m_Version},
+                         {"root", k_Package.m_Root.generic_string()},
+                         {"source_root", Internal::PortablePath(k_Package.m_SourceRoot, k_Package.m_Root)},
+                         {"entry", Internal::PortablePath(k_Package.m_Entry, k_Package.m_Root)},
+                         {"dependencies", std::move(dependencies)},
+                         {"declared_features", std::move(declared)},
+                         {"features", std::move(enabled)}};
+        if (k_Package.m_LanguageModeExplicit)
+        {
+            node.insert("language", std::string(Agni::LanguageModeName(k_Package.m_LanguageMode)));
+        }
+        nodes.push_back(std::move(node));
     }
     toml::table data{{"schema_version", 2}, {"entry_package", graph.m_Entry}, {"packages", std::move(nodes)}};
     if (!profiles.empty())

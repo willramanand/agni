@@ -67,14 +67,22 @@ def write_plan(pkgs_root, app_root, entry_rel, needed, plan):
             lines.append(f'{pid}="{pid}"')
     for pid in ordered:
         dir_name, deps = _L57_PACKAGES[pid]
+        pkg_dir = (pkgs_root / dir_name).resolve()
+        lib_file = pkg_dir / "src" / "lib.agni"
+        legacy_pkg = False
+        if lib_file.is_file():
+            head = lib_file.read_text(encoding="utf-8", errors="ignore")
+            legacy_pkg = "self: &" in head or "self: &mut" in head or "struct " in head and " impl " in head
         lines.extend([
             "",
             "[[packages]]",
             f'id="{pid}"',
-            f"root={json.dumps((pkgs_root / dir_name).resolve().as_posix())}",
+            f"root={json.dumps(pkg_dir.as_posix())}",
             'source_root="src"',
             'entry="src/lib.agni"',
         ])
+        if legacy_pkg:
+            lines.append('language="legacy"')
         if deps:
             lines.append("[packages.dependencies]")
             for d in deps:

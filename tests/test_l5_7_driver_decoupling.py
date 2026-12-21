@@ -191,7 +191,7 @@ def main():
         "module app;\n"
         "import std::sql::pool::PoolConfig;\n"
         "fn main(): i32 {\n"
-        "    let cfg = PoolConfig.default();\n"
+        "    let cfg = PoolConfig::default();\n"
         "    if (cfg.max_size == 0) { return 1; }\n"
         "    return 0;\n"
         "}\n",
@@ -232,7 +232,7 @@ def main():
         "import std::http::message::alt_svc_value;\n"
         "import std::time::duration::Duration;\n"
         "fn main(): i32 {\n"
-        "    let s = alt_svc_value(443, Duration.from_secs(86400));\n"
+        "    let s = alt_svc_value(443, Duration::from_secs(86400));\n"
         "    if (s == \"h3=\\\":443\\\"; ma=86400\") { return 0; }\n"
         "    return 1;\n"
         "}\n",
@@ -293,7 +293,7 @@ def main():
         "import std::time::duration::Duration;\n"
         "fn check_call(s: &http::Server) {\n"
         "    discard s;\n"
-        "    let alt = alt_svc_value(443, Duration.from_secs(60));\n"
+        "    let alt = alt_svc_value(443, Duration::from_secs(60));\n"
         "    discard move alt;\n"
         "}\n"
         "fn main(): i32 { return 0; }\n",
@@ -339,6 +339,8 @@ def main():
             AGNI_STD_CACHE="off",
             AGNI_INTERNAL_VENDOR_ROOT=str(vendor_stage),
         )
+        legacy_pkgs = "self: &" in (pkgs_root / "sql-sqlite" / "src" / "lib.agni").read_text(encoding="utf-8")
+        lang_flags = ["--language=legacy"] if legacy_pkgs else []
         for pkg_name in EXTRACTED_PACKAGES:
             pkg_toml = pkgs_root / pkg_name / "agni.toml"
             assert pkg_toml.is_file(), f"missing extracted package manifest: {pkg_toml}"
@@ -353,6 +355,7 @@ def main():
                         target,
                         "--cache-dir",
                         str(pkg_cache_dir),
+                        *lang_flags,
                     ],
                     capture_output=True,
                     text=True,
@@ -377,7 +380,7 @@ def main():
             encoding="utf-8",
             newline="\n",
         )
-        (app_dir / "src" / "main.agni").write_text(
+        main_src = (
             "module main;\n"
             "import http_conditional;\n"
             "import jobs;\n"
@@ -392,11 +395,11 @@ def main():
             "struct Item { pub id: i64; pub name: String; }\n"
             "\n"
             "fn run_sqlite(): i32 fails SqlError {\n"
-            "    var pool = try sql_sqlite::open_memory_pool(PoolConfig.default());\n"
+            "    var pool = try sql_sqlite::open_memory_pool(PoolConfig::default());\n"
             "    var lease = try pool.acquire();\n"
             "    let empty: SqlParam[0] = [];\n"
             "    discard try lease.exec(\"CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL)\", &empty);\n"
-            "    let name_val = String.from(\"alpha\");\n"
+            "    let name_val = String::from(\"alpha\");\n"
             "    let rows_ins = try lease.exec_args(\"INSERT INTO items (name) VALUES (?)\", &name_val);\n"
             "    if (rows_ins != 1) { return ok(2); }\n"
             "    var st = try lease.conn().prepare(\"SELECT id, name FROM items ORDER BY id\");\n"
@@ -426,7 +429,12 @@ def main():
             "        ok(code) => { return code; },\n"
             "        err(_) => { return 99; },\n"
             "    }\n"
-            "}\n",
+            "}\n"
+        )
+        if legacy_pkgs:
+            main_src = main_src.replace("PoolConfig::default()", "PoolConfig.default()").replace("String::from(", "String.from(")
+        (app_dir / "src" / "main.agni").write_text(
+            main_src,
             encoding="utf-8",
             newline="\n",
         )
@@ -439,7 +447,7 @@ def main():
         )
         assert f_res.returncode == 0, f"pkg consumer fetch failed:\n{f_res.stdout}\n{f_res.stderr}"
         b_res = subprocess.run(
-            [str(agni), "build", "--manifest-path", str(app_dir / "agni.toml")],
+            [str(agni), "build", "--manifest-path", str(app_dir / "agni.toml"), *lang_flags],
             capture_output=True,
             text=True,
             env=pkg_env,
@@ -537,7 +545,7 @@ def main():
         "module main;\nimport std::thread;\n"
         "struct Holder { s: &thread::Scope; }\n"
         "@runtime::scope(\"spawn\")\n"
-        "fn Holder.start<F: FnOnce(): i32 + Transfer>(self: &Self, f: F): i32 {\n"
+        "fn Holder.start<F: FnOnce(): i32 + Transfer>(f: F): i32 {\n"
         "    var x = 0;\n"
         "    unsafe { let _p = &raw x; }\n"
         "    discard f;\n"
@@ -578,28 +586,28 @@ def main():
         "@target::os(\"windows\")\nimport std::sys::windows as sys;\n"
         "@target::family(\"posix\")\nimport std::sys::posix as sys;\n"
         "import std::atomic::Atomic;\n"
-        "fn main() { let a = Atomic<u32>.new(0); discard sys::futex_wait(a.as_ptr().cast_const(), 0, 1); }\n",
+        "fn main() { let a = Atomic<u32>::new(0); discard sys::futex_wait(a.as_ptr().cast_const(), 0, 1); }\n",
         "E0830",
     )
     expect_fail(
         "safe_sql_control_set_sqlite_db",
         "module main;\nimport std::sql::control::QueryControl;\n"
         "extern C fn noop_int(p: void*?) {}\n"
-        "fn main() { let c = QueryControl.new(); c.get().set_sqlite_db(0, noop_int); }\n",
+        "fn main() { let c = QueryControl::new(); c.get().set_sqlite_db(0, noop_int); }\n",
         "E0830",
     )
     expect_fail(
         "safe_sql_control_begin_odbc_call",
         "module main;\nimport std::sql::control::QueryControl;\n"
         "extern C fn noop_cancel(p: void*?): c_short { return 0; }\n"
-        "fn main() { let c = QueryControl.new(); c.get().begin_odbc_call(null, noop_cancel); }\n",
+        "fn main() { let c = QueryControl::new(); c.get().begin_odbc_call(null, noop_cancel); }\n",
         "E0830",
     )
     expect_fail(
         "safe_sql_control_begin_wire_call",
         "module main;\nimport std::sql::control::QueryControl;\n"
         "extern C fn noop_wake(addr: usize) { discard addr; }\n"
-        "fn main() { let c = QueryControl.new(); c.get().begin_wire_call(1, noop_wake); }\n",
+        "fn main() { let c = QueryControl::new(); c.get().begin_wire_call(1, noop_wake); }\n",
         "E0830",
     )
     expect_fail(

@@ -68,7 +68,7 @@ import std::thread;
 import std::time::duration::Duration;
 
 fn pump_h2_wire(src: &mut http_core::H2SessionCore, dst: &mut http_core::H2SessionCore): usize {
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     var total: usize = 0;
     while (true) {
         let n = match src.drain_tx(&mut out, http_core::H2_DEFAULT_FLUSH_CAP) {
@@ -97,16 +97,16 @@ fn pump_h2_wire(src: &mut http_core::H2SessionCore, dst: &mut http_core::H2Sessi
 }
 
 fn test_sans_io_h1() {
-    let limits = http::ServerLimits.default();
-    var srv = http_core::H1ServerCore.new(limits);
+    let limits = http::ServerLimits::default();
+    var srv = http_core::H1ServerCore::new(limits);
 
-    var req_hdrs = http::Headers.new();
+    var req_hdrs = http::Headers::new();
     match req_hdrs.append("X-Trace", "abc-123") {
         ok() => {},
         err(_) => { assert(false, "append req header"); },
     }
 
-    var wire_req = ArrayList<u8>.new();
+    var wire_req = ArrayList<u8>::new();
     match http_core::encode_request_head(
         &mut wire_req,
         .post,
@@ -123,7 +123,7 @@ fn test_sans_io_h1() {
     http_core::encode_chunk_end(&mut wire_req);
 
     // Append a second pipelined GET request immediately behind the first body.
-    var get_hdrs = http::Headers.new();
+    var get_hdrs = http::Headers::new();
     match http_core::encode_request_head(
         &mut wire_req,
         .get,
@@ -159,7 +159,7 @@ fn test_sans_io_h1() {
         assert(false, "missing h1 parsed head");
     }
 
-    var body = ArrayList<u8>.new();
+    var body = ArrayList<u8>::new();
     var tmp: u8[4] = [0; 4];
     var body_eof = false;
     while (!body_eof) {
@@ -202,15 +202,15 @@ fn test_sans_io_h1() {
     }
 
     // Response encoder -> H1ClientCore decode roundtrip.
-    var resp_hdrs = http::Headers.new();
+    var resp_hdrs = http::Headers::new();
     match resp_hdrs.append("Content-Type", "text/plain") {
         ok() => {},
         err(_) => { assert(false, "append resp hdr"); },
     }
-    var wire_resp = ArrayList<u8>.new();
+    var wire_resp = ArrayList<u8>::new();
     match http_core::encode_response_head(
         &mut wire_resp,
-        http::Status.created(),
+        http::Status::created(),
         &resp_hdrs,
         http_core::HeadOptions { chunked: true, keep_alive: true, .. }
     ) {
@@ -220,7 +220,7 @@ fn test_sans_io_h1() {
     http_core::encode_chunk_frame(&mut wire_resp, "ok-chunk".bytes());
     http_core::encode_chunk_end(&mut wire_resp);
 
-    var cli = http_core::H1ClientCore.new(limits.max_header_bytes, limits.max_header_count, limits.max_body_bytes);
+    var cli = http_core::H1ClientCore::new(limits.max_header_bytes, limits.max_header_count, limits.max_body_bytes);
     cli.feed(wire_resp.as_slice());
     match cli.poll_head(false) {
         ok(rh_opt) => {
@@ -235,7 +235,7 @@ fn test_sans_io_h1() {
         },
         err(_) => { assert(false, "client poll_head"); },
     }
-    var rbody = ArrayList<u8>.new();
+    var rbody = ArrayList<u8>::new();
     var rbuf: u8[16] = [0; 16];
     var reof = false;
     while (!reof) {
@@ -252,8 +252,8 @@ fn test_sans_io_h1() {
     assert(rbody.as_slice().eq("ok-chunk".bytes()), "client chunk body mismatch");
 
     // Verify encode_request_head rejects CRLF / space request splitting in target & host.
-    let empty_hdrs = http::Headers.new();
-    var bad_req = ArrayList<u8>.new();
+    let empty_hdrs = http::Headers::new();
+    var bad_req = ArrayList<u8>::new();
     match http_core::encode_request_head(&mut bad_req, .get, "/bad path", "example.com", &empty_hdrs, http_core::HeadOptions { keep_alive: true, .. }) {
         ok() => { assert(false, "target space must fail"); },
         err(_) => {},
@@ -272,7 +272,7 @@ fn test_sans_io_h1() {
     }
 
     // Verify HEAD response with Content-Length completes with has_body=false and clean finish_eof().
-    var head_cli = http_core::H1ClientCore.new(16384, 64, 65536);
+    var head_cli = http_core::H1ClientCore::new(16384, 64, 65536);
     head_cli.feed("HTTP/1.1 200 OK\r\nContent-Length: 123\r\n\r\n".bytes());
     match head_cli.poll_head(true) {
         ok(rh_opt) => {
@@ -288,7 +288,7 @@ fn test_sans_io_h1() {
     assert(head_cli.finish_eof() == null, "HEAD finish_eof clean");
 
     // Verify 101 Switching Protocols accepts HPE_PAUSED_UPGRADE with has_body=false and clean finish_eof().
-    var upg_cli = http_core::H1ClientCore.new(16384, 64, 65536);
+    var upg_cli = http_core::H1ClientCore::new(16384, 64, 65536);
     upg_cli.feed("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n".bytes());
     match upg_cli.poll_head(false) {
         ok(rh_opt) => {
@@ -305,11 +305,11 @@ fn test_sans_io_h1() {
 }
 
 fn test_sans_io_h2() {
-    var srv = match http_core::H2SessionCore.server(http_core::H2Config.default(true)) {
+    var srv = match http_core::H2SessionCore::server(http_core::H2Config::default(true)) {
         ok(s) => move s,
         err(_) => { assert(false, "H2SessionCore.server"); return; },
     };
-    var cli = match http_core::H2SessionCore.client(http_core::H2Config.default(true)) {
+    var cli = match http_core::H2SessionCore::client(http_core::H2Config::default(true)) {
         ok(c) => move c,
         err(_) => { assert(false, "H2SessionCore.client"); return; },
     };
@@ -320,7 +320,7 @@ fn test_sans_io_h2() {
     discard pump_h2_wire(&mut cli, &mut srv);
 
     // Submit a streaming POST request from client -> server.
-    var req_h = http::Headers.new();
+    var req_h = http::Headers::new();
     match req_h.append("x-mode", "sans-io") {
         ok() => {},
         err(_) => { assert(false, "h2 req header"); },
@@ -355,7 +355,7 @@ fn test_sans_io_h2() {
         assert(false, "expected h2 server head");
     }
 
-    var rx_body = ArrayList<u8>.new();
+    var rx_body = ArrayList<u8>::new();
     var got_end = false;
     while (true) {
         if let d = srv.pop_data() {
@@ -374,7 +374,7 @@ fn test_sans_io_h2() {
     assert(rx_body.as_slice().eq("hello-h2".bytes()), "h2 body mismatch");
 
     // Server streams response back.
-    var resp_h = http::Headers.new();
+    var resp_h = http::Headers::new();
     match resp_h.append("x-reply", "async") {
         ok() => {},
         err(_) => { assert(false, "h2 resp header"); },
@@ -400,7 +400,7 @@ fn test_sans_io_h2() {
     } else {
         assert(false, "expected h2 client head");
     }
-    var cbody = ArrayList<u8>.new();
+    var cbody = ArrayList<u8>::new();
     var cend = false;
     while (true) {
         if let d = cli.pop_data() {
@@ -429,18 +429,18 @@ fn test_sans_io_h2() {
     }
 
     // Cleartext h2c rejects spoofed :scheme https with err_status = 400.
-    var h2c_srv = match http_core::H2SessionCore.server(http_core::H2Config.default(false)) {
+    var h2c_srv = match http_core::H2SessionCore::server(http_core::H2Config::default(false)) {
         ok(s) => move s,
         err(_) => { assert(false, "h2c server"); return; },
     };
-    var h2c_cli = match http_core::H2SessionCore.client(http_core::H2Config.default(false)) {
+    var h2c_cli = match http_core::H2SessionCore::client(http_core::H2Config::default(false)) {
         ok(c) => move c,
         err(_) => { assert(false, "h2c client"); return; },
     };
     discard pump_h2_wire(&mut h2c_cli, &mut h2c_srv);
     discard pump_h2_wire(&mut h2c_srv, &mut h2c_cli);
     discard pump_h2_wire(&mut h2c_cli, &mut h2c_srv);
-    let empty_h = http::Headers.new();
+    let empty_h = http::Headers::new();
     discard h2c_cli.submit_request("GET", "https", "example.test", "/", &empty_h, "".bytes(), true);
     discard pump_h2_wire(&mut h2c_cli, &mut h2c_srv);
     if let bad_h = h2c_srv.pop_head() {
@@ -450,11 +450,11 @@ fn test_sans_io_h2() {
     }
 
     // Large streaming StreamTx (> 80 KiB queued) exercises StreamTx.buf compaction across chunks.
-    var big_srv = match http_core::H2SessionCore.server(http_core::H2Config.default(true)) {
+    var big_srv = match http_core::H2SessionCore::server(http_core::H2Config::default(true)) {
         ok(s) => move s,
         err(_) => { assert(false, "big h2 server"); return; },
     };
-    var big_cli = match http_core::H2SessionCore.client(http_core::H2Config.default(true)) {
+    var big_cli = match http_core::H2SessionCore::client(http_core::H2Config::default(true)) {
         ok(c) => move c,
         err(_) => { assert(false, "big h2 client"); return; },
     };
@@ -467,13 +467,13 @@ fn test_sans_io_h2() {
     };
     discard pump_h2_wire(&mut big_cli, &mut big_srv);
     discard big_srv.pop_head();
-    var chunk = ArrayList<u8>.new();
+    var chunk = ArrayList<u8>::new();
     var ci: usize = 0;
     while (ci < 24576) {
         chunk.push((ci & 0x7f) as u8);
         ci += 1;
     }
-    var big_ok_hdr = http::Headers.new();
+    var big_ok_hdr = http::Headers::new();
     // 4 chunks * 24 KiB = 96 KiB (> 32 KiB compaction threshold)
     match big_srv.submit_response(big_sid, 200, &big_ok_hdr, chunk.as_slice(), false) {
         ok() => {},
@@ -515,8 +515,8 @@ fn test_sans_io_h2() {
 fn test_sans_io_ws() {
     let mask_chk: u8[4] = [0x11, 0x22, 0x33, 0x44];
     // max_fragments == 0 must reject initial fragmented frame without mutating state.
-    var srv_no_frag = http_core::WsConnCore.with_limits(.server, 65536, 16, 0);
-    var nf_wire = ArrayList<u8>.new();
+    var srv_no_frag = http_core::WsConnCore::with_limits(.server, 65536, 16, 0);
+    var nf_wire = ArrayList<u8>::new();
     websocket::encode_frame_header(&mut nf_wire, false, .text, 2, mask_chk);
     let nf_start = nf_wire.len();
     nf_wire.extend_from_slice("ab".bytes());
@@ -529,8 +529,8 @@ fn test_sans_io_ws() {
     }
 
     // max_message_bytes must reject oversized masked single frame cleanly.
-    var srv_small = http_core::WsConnCore.with_limits(.server, 65536, 4, 4);
-    var ov_wire = ArrayList<u8>.new();
+    var srv_small = http_core::WsConnCore::with_limits(.server, 65536, 4, 4);
+    var ov_wire = ArrayList<u8>::new();
     websocket::encode_frame_header(&mut ov_wire, true, .text, 5, mask_chk);
     let ov_start = ov_wire.len();
     ov_wire.extend_from_slice("12345".bytes());
@@ -542,12 +542,12 @@ fn test_sans_io_ws() {
         err(_) => {},
     }
 
-    var cli = http_core::WsConnCore.new(.client);
-    var srv = http_core::WsConnCore.new(.server);
+    var cli = http_core::WsConnCore::new(.client);
+    var srv = http_core::WsConnCore::new(.server);
     let mask: u8[4] = [0x12, 0x34, 0x56, 0x78];
 
     // Manually build a masked fragmented UTF-8 text message splitting 4-byte '🚀' (F0 9F 9A 80) across two frames.
-    var wire = ArrayList<u8>.new();
+    var wire = ArrayList<u8>::new();
     let msg = "hi🚀!";
     let mb = msg.bytes(); // len == 7: [h, i, F0, 9F, 9A, 80, !]
     websocket::encode_frame_header(&mut wire, false, .text, 4, mask);
@@ -623,7 +623,7 @@ async fn bump_owned(start: i32, delta: i32): i32 {
 }
 
 async fn slow_sleep_child(done_flag: sync::AtomicShared<Atomic<bool>>): i32 {
-    discard await timer::sleep(Duration.from_millis(500));
+    discard await timer::sleep(Duration::from_millis(500));
     done_flag.get().store_explicit(true, .release);
     return 1;
 }
@@ -645,7 +645,7 @@ async fn run_spawn_local_check(early_flag: sync::AtomicShared<Atomic<bool>>): i3
     discard move cancelled_task;
     // 3. Borrowing child via `task::Group` + `ErasedOp`:
     var local_val: i32 = 10;
-    var g = Group<erased::BoxedOp<i32>>.new(2);
+    var g = Group<erased::BoxedOp<i32>>::new(2);
     assert(await g.spawn(erased::boxed(bump_borrowed(&mut local_val, 32))), "Group.spawn");
     let v2 = (await g.next()) ?? 0;
     let _u = await (move g).close();
@@ -654,13 +654,13 @@ async fn run_spawn_local_check(early_flag: sync::AtomicShared<Atomic<bool>>): i3
 
 fn test_spawn_local() {
     // Runs on LocalExecutor (linked via Cx.spawner).
-    let early_flag = sync::AtomicShared.new(Atomic<bool>.new(false));
-    var reactor = match OsReactor.new() {
+    let early_flag = sync::AtomicShared::new(Atomic<bool>::new(false));
+    var reactor = match OsReactor::new() {
         ok(r) => move r,
         err(_) => { assert(false, "OsReactor.new"); return; },
     };
-    var exec = LocalExecutor.new(16);
-    var slot = Task.new(run_spawn_local_check(early_flag.clone()));
+    var exec = LocalExecutor::new(16);
+    var slot = Task::new(run_spawn_local_check(early_flag.clone()));
     assert(exec.spawn_in(&mut slot), "spawn_in spawn_local test");
     match reactor.run_local(&mut exec) {
         ok() => {},
@@ -674,7 +674,7 @@ fn test_spawn_local() {
     assert(!early_flag.get().load_explicit(.acquire), "dropped LocalTask never completed slow sleep");
 
     // Inline fallback when no Cx.spawner is active (block_on).
-    let early2 = sync::AtomicShared.new(Atomic<bool>.new(false));
+    let early2 = sync::AtomicShared::new(Atomic<bool>::new(false));
     let res2 = task::block_on(run_spawn_local_check(move early2));
     assert(res2 == 84, "spawn_local block_on inline == 84");
 }
@@ -720,7 +720,7 @@ async fn write_close_after_cancel(s: &mut async_tcp::AsyncTcpStream): bool {
 async fn server_cancel_and_close(var srv: async_tcp::AsyncTcpStream): bool {
     // Wait until timeout cancels read via ambient task::Scope, then verify write half stays open.
     var saw_cancel = false;
-    match await task::timeout(Duration.from_millis(20), read_into_cancel_flag(&mut srv)) {
+    match await task::timeout(Duration::from_millis(20), read_into_cancel_flag(&mut srv)) {
         ok(inner_cancelled) => {
             saw_cancel = inner_cancelled;
         },
@@ -730,7 +730,7 @@ async fn server_cancel_and_close(var srv: async_tcp::AsyncTcpStream): bool {
     }
     assert(saw_cancel, "async read stopped on timeout/cancel");
     match await task::shield_for(
-        Duration.from_secs(2),
+        Duration::from_secs(2),
         write_close_after_cancel(&mut srv)
     ) {
         ok(wrote_ok) => {
@@ -745,7 +745,7 @@ async fn server_cancel_and_close(var srv: async_tcp::AsyncTcpStream): bool {
 }
 
 async fn read_peer_after_cancel(var cli: async_tcp::AsyncTcpStream): ArrayList<u8> {
-    var out = ArrayList<u8>.new();
+    var out = ArrayList<u8>::new();
     var rbuf: u8[32] = [0; 32];
     match await async_tcp::read(&mut cli, &mut rbuf[..]) {
         ok(got) => {
@@ -760,7 +760,7 @@ async fn read_peer_after_cancel(var cli: async_tcp::AsyncTcpStream): ArrayList<u
 
 @task::local
 async fn drive_async_read_cancel_half_close(): bool {
-    var listener = match async_tcp::AsyncTcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0)) {
+    var listener = match async_tcp::AsyncTcpListener::bind(SocketAddr::v4(127, 0, 0, 1, 0)) {
         ok(l) => move l,
         err(_) => { assert(false, "AsyncTcpListener.bind"); return false; },
     };
@@ -768,8 +768,8 @@ async fn drive_async_read_cancel_half_close(): bool {
         ok(a) => a,
         err(_) => { assert(false, "local_addr"); return false; },
     };
-    let ctx = Context.timeout(Duration.from_secs(5));
-    let cli_task = await task::spawn_local(async_tcp::AsyncTcpStream.connect(&ctx, addr));
+    let ctx = Context::timeout(Duration::from_secs(5));
+    let cli_task = await task::spawn_local(async_tcp::AsyncTcpStream::connect(&ctx, addr));
     var srv_s = match await listener.accept() {
         ok(s) => move s,
         err(_) => { assert(false, "accept"); return false; },
@@ -789,12 +789,12 @@ async fn drive_async_read_cancel_half_close(): bool {
 }
 
 fn test_g3_5_async_read_cancel_preserves_write_half() {
-    var reactor = match OsReactor.new() {
+    var reactor = match OsReactor::new() {
         ok(r) => move r,
         err(_) => { assert(false, "OsReactor.new g3_5"); return; },
     };
-    var exec = LocalExecutor.new(16);
-    var slot = Task.new(drive_async_read_cancel_half_close());
+    var exec = LocalExecutor::new(16);
+    var slot = Task::new(drive_async_read_cancel_half_close());
     assert(exec.spawn_in(&mut slot), "spawn_in g3_5");
     match reactor.run_local(&mut exec) {
         ok() => {},
@@ -804,7 +804,7 @@ fn test_g3_5_async_read_cancel_preserves_write_half() {
 }
 
 fn test_g3_5_sync_h1_ws_close_1001() {
-    let lst = match tcp::TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0)) {
+    let lst = match tcp::TcpListener::bind(SocketAddr::v4(127, 0, 0, 1, 0)) {
         ok(l) => move l,
         err(_) => { assert(false, "sync ws bind"); return; },
     };
@@ -813,14 +813,14 @@ fn test_g3_5_sync_h1_ws_close_1001() {
         err(_) => { assert(false, "sync ws local_addr"); return; },
     };
 
-    let entered = sync::AtomicShared.new(Atomic<bool>.new(false));
+    let entered = sync::AtomicShared::new(Atomic<bool>::new(false));
     let en = entered.clone();
-    let srv = http::Server.new(
+    let srv = http::Server::new(
         fn [move en](ex: &mut http::Exchange): http::Response {
             let e_i = en.clone();
             return websocket::upgrade_or_reject(
                 &(*ex).req,
-                websocket::WsServerConfig.new(),
+                websocket::WsServerConfig::new(),
                 fn [move e_i](ws: &mut websocket::WebSocket, sc: &Context) {
                     e_i.get().store_explicit(true, .release);
                     match (*ws).read_message(sc) {
@@ -828,7 +828,7 @@ fn test_g3_5_sync_h1_ws_close_1001() {
                         err(e) => {
                             if (e.kind == .cancelled) {
                                 // G3.5: H1 write half must remain open to send Close(1001).
-                                let c_ctx = Context.timeout(Duration.from_secs(2));
+                                let c_ctx = Context::timeout(Duration::from_secs(2));
                                 match (*ws).close(&c_ctx, 1001, "shutting down") {
                                     ok() => {},
                                     err(_) => { assert(false, "ws.close(1001) failed after read cancel"); },
@@ -840,16 +840,16 @@ fn test_g3_5_sync_h1_ws_close_1001() {
             );
         }
     );
-    let sa = sync::AtomicShared.new(move srv);
-    let stop = CancelSource.new();
+    let sa = sync::AtomicShared::new(move srv);
+    let stop = CancelSource::new();
     let tok = stop.context();
     let th = thread::start(
         fn [move sa, move lst, move tok](): bool {
-            return http::Server.serve_with_drain(&sa, &lst, &tok, Duration.from_secs(3));
+            return http::Server::serve_with_drain(&sa, &lst, &tok, Duration::from_secs(3));
         }
     );
 
-    var url = String.from("ws://127.0.0.1:");
+    var url = String::from("ws://127.0.0.1:");
     var d: u8[8] = [0; 8];
     var dlen: usize = 0;
     var p = addr.port;
@@ -864,7 +864,7 @@ fn test_g3_5_sync_h1_ws_close_1001() {
     }
     url.push_str("/hold");
 
-    let cctx = Context.timeout(Duration.from_secs(5));
+    let cctx = Context::timeout(Duration::from_secs(5));
     var ws = match websocket::connect(&cctx, url.view()) {
         ok(w) => move w,
         err(_) => {
@@ -875,7 +875,7 @@ fn test_g3_5_sync_h1_ws_close_1001() {
         },
     };
     while (!entered.get().load_explicit(.acquire)) {
-        thread::sleep(Duration.from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
     stop.cancel();
     var got_close_eof = false;
@@ -896,7 +896,7 @@ fn test_g3_5_sync_h1_ws_close_1001() {
 }
 
 fn test_g3_5_sync_h1_tls_ws_close_1001() {
-    let lst = match tcp::TcpListener.bind(SocketAddr.v4(127, 0, 0, 1, 0)) {
+    let lst = match tcp::TcpListener::bind(SocketAddr::v4(127, 0, 0, 1, 0)) {
         ok(l) => move l,
         err(_) => { assert(false, "tls ws bind"); return; },
     };
@@ -905,29 +905,29 @@ fn test_g3_5_sync_h1_tls_ws_close_1001() {
         err(_) => { assert(false, "tls ws local_addr"); return; },
     };
     let hosts: StringView[2] = ["127.0.0.1", "localhost"];
-    let ident = match tls::Identity.self_signed(&hosts[..], Duration.from_secs(3600)) {
+    let ident = match tls::Identity::self_signed(&hosts[..], Duration::from_secs(3600)) {
         ok(i) => move i,
         err(_) => { assert(false, "tls self_signed"); return; },
     };
     let pin = ident.cert_hash();
     let alpns: StringView[1] = ["http/1.1"];
-    let scfg = match tls::ServerConfig.new(move ident).with_alpn(&alpns[..]) {
+    let scfg = match tls::ServerConfig::new(move ident).with_alpn(&alpns[..]) {
         ok(c) => move c,
         err(_) => { assert(false, "tls ServerConfig"); return; },
     };
-    let sctx = match tls::ServerContext.new(move scfg) {
-        ok(s) => sync::AtomicShared.new(move s),
+    let sctx = match tls::ServerContext::new(move scfg) {
+        ok(s) => sync::AtomicShared::new(move s),
         err(_) => { assert(false, "tls ServerContext"); return; },
     };
 
-    let entered = sync::AtomicShared.new(Atomic<bool>.new(false));
+    let entered = sync::AtomicShared::new(Atomic<bool>::new(false));
     let en = entered.clone();
-    let srv = http::Server.new(
+    let srv = http::Server::new(
         fn [move en](ex: &mut http::Exchange): http::Response {
             let e_i = en.clone();
             return websocket::upgrade_or_reject(
                 &(*ex).req,
-                websocket::WsServerConfig.new(),
+                websocket::WsServerConfig::new(),
                 fn [move e_i](ws: &mut websocket::WebSocket, sc: &Context) {
                     e_i.get().store_explicit(true, .release);
                     match (*ws).read_message(sc) {
@@ -935,7 +935,7 @@ fn test_g3_5_sync_h1_tls_ws_close_1001() {
                         err(e) => {
                             if (e.kind == .cancelled) {
                                 // G3.5: H1 TLS write half remains intact to encrypt Close(1001).
-                                let c_ctx = Context.timeout(Duration.from_secs(2));
+                                let c_ctx = Context::timeout(Duration::from_secs(2));
                                 match (*ws).close(&c_ctx, 1001, "tls bye") {
                                     ok() => {},
                                     err(_) => { assert(false, "tls ws.close(1001) failed"); },
@@ -947,16 +947,16 @@ fn test_g3_5_sync_h1_tls_ws_close_1001() {
             );
         }
     );
-    let sa = sync::AtomicShared.new(move srv);
-    let stop = CancelSource.new();
+    let sa = sync::AtomicShared::new(move srv);
+    let stop = CancelSource::new();
     let tok = stop.context();
     let th = thread::start(
         fn [move sa, move lst, move sctx, move tok](): bool {
-            return http::Server.serve_tls_with_drain(&sa, &lst, &sctx, &tok, Duration.from_secs(3));
+            return http::Server::serve_tls_with_drain(&sa, &lst, &sctx, &tok, Duration::from_secs(3));
         }
     );
 
-    var url = String.from("wss://127.0.0.1:");
+    var url = String::from("wss://127.0.0.1:");
     var d: u8[8] = [0; 8];
     var dlen: usize = 0;
     var p = addr.port;
@@ -971,10 +971,10 @@ fn test_g3_5_sync_h1_tls_ws_close_1001() {
     }
     url.push_str("/hold");
 
-    let cctx = Context.timeout(Duration.from_secs(5));
-    let ccfg = websocket::WsClientConfig.new()
+    let cctx = Context::timeout(Duration::from_secs(5));
+    let ccfg = websocket::WsClientConfig::new()
         .with_alpn(.http1_only)
-        .with_tls_config(tls::ClientConfig.new(tls::Trust.pinned_one(pin)));
+        .with_tls_config(tls::ClientConfig::new(tls::Trust::pinned_one(pin)));
     var ws = match websocket::connect_with(&cctx, url.view(), move ccfg) {
         ok(w) => move w,
         err(_) => {
@@ -985,7 +985,7 @@ fn test_g3_5_sync_h1_tls_ws_close_1001() {
         },
     };
     while (!entered.get().load_explicit(.acquire)) {
-        thread::sleep(Duration.from_millis(2));
+        thread::sleep(Duration::from_millis(2));
     }
     stop.cancel();
     var got_close_eof = false;

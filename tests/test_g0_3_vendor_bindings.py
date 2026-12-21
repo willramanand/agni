@@ -321,7 +321,7 @@ class G03VendorBindingsTests(unittest.TestCase):
             '            on_chunk_complete: null, on_reset: null,\n'
             '        };\n'
             '        vhttp::llhttp_settings_init(&raw mut settings);\n'
-            '        if (vhttp::llhttp_errno_name(vhttp::llhttp_errno.HPE_OK) == null) { return 6; }\n'
+            '        if (vhttp::llhttp_errno_name(vhttp::llhttp_errno::HPE_OK) == null) { return 6; }\n'
             '        var cb: vh2::nghttp2_session_callbacks*? = null;\n'
             '        if (vh2::nghttp2_session_callbacks_new((&raw mut cb).cast<vh2::nghttp2_session_callbacks*>()) != 0 || cb == null) { return 7; }\n'
             '        vh2::nghttp2_session_callbacks_del(cb);\n'

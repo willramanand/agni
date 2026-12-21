@@ -34,6 +34,9 @@
             "blocks": "no",
             "thread": "any"
           },
+          "receiver_mode": "none",
+          "required_parameters": 0,
+          "parameters": [],
           "summary": "Starts the app with a {@link Point} from {@link geo::shift}.",
           "doc": "Starts the app with a {@link Point} from {@link geo::shift}.",
           "tags": [
@@ -152,6 +155,20 @@
             "blocks": "no",
             "thread": "any"
           },
+          "receiver_mode": "none",
+          "required_parameters": 2,
+          "parameters": [
+            {
+              "name": "p",
+              "required": true,
+              "default": null
+            },
+            {
+              "name": "by",
+              "required": true,
+              "default": null
+            }
+          ],
           "summary": "Moves a point; see {@link Point.x} and {@link Side.left the left side}.",
           "doc": "Moves a point; see {@link Point.x} and {@link Side.left the left side}.\n\n```agni\n{@link not_a_link_in_a_fence}\n```",
           "tags": [

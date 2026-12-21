@@ -13,8 +13,8 @@ struct CompilerPackage
 {
     std::filesystem::path m_Root, m_SourceRoot, m_Entry;
     // name/version: optional plan fields; label: the runtime panic path prefix
-    // (modules/SourcePlan.cpp).
-    std::string m_Name, m_Version, m_Label;
+    // (modules/SourcePlan.cpp). language: optional per-package mode ("legacy" or "2026").
+    std::string m_Name, m_Version, m_Label, m_Language;
     std::map<std::string, std::string> m_Dependencies;
     // H5.3a slice 2 (plan schema 2): sorted enabled / declared feature names of
     // this package.

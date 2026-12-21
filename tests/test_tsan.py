@@ -34,7 +34,7 @@ RACE = """module demo::race;
 import std::thread;
 
 /// Test only: points at a local of `main`, which joins the thread before it returns.
-struct Racy impl unsafe Transfer { p: i64*; }
+struct Racy: unsafe Transfer { p: i64*; }
 
 fn main(): i32 {
     var x: i64 = 0;
@@ -68,11 +68,11 @@ import std::cell::Cell;
 import std::io;
 import std::io::Write;
 
-static SHARED: Mutex<u64> = Mutex.new(0);
-thread_local static DEPTH: Cell<u32> = Cell.new(0);
+static SHARED: Mutex<u64> = Mutex::new(0);
+thread_local static DEPTH: Cell<u32> = Cell::new(0);
 
 /// Test only: points at an atomic local of `main`, which joins every thread before it returns.
-struct Counter impl unsafe Transfer { p: Atomic<i64>*; }
+struct Counter: unsafe Transfer { p: Atomic<i64>*; }
 
 fn bump(c: Counter): i64 {
     var i: i64 = 0;
@@ -86,7 +86,7 @@ fn bump(c: Counter): i64 {
 }
 
 fn main(): i32 {
-    var total = Atomic<i64>.new(0);
+    var total = Atomic<i64>::new(0);
     let a = Counter { p: &raw mut total };
     let b = Counter { p: &raw mut total };
     let ha = thread::start(fn [move a](): i64 { return bump(a); });
@@ -118,11 +118,11 @@ fn main(): i32 {
     }
     // R8.4: plain (non-atomic) data behind a Mutex, a Condvar handoff, a Once and a Barrier;
     // only their futex-word acquire / release edges order the accesses.
-    let hits = Mutex<u64>.new(0);
-    let ready = Mutex<u32>.new(0);
-    let changed = Condvar.new();
-    let table = Once<u64>.new();
-    let gate = Barrier.new(4);
+    let hits = Mutex<u64>::new(0);
+    let ready = Mutex<u32>::new(0);
+    let changed = Condvar::new();
+    let table = Once<u64>::new();
+    let gate = Barrier::new(4);
     thread::scope(fn(s: &thread::Scope) {
         var n: u32 = 0;
         while (n < 4) {
@@ -182,7 +182,7 @@ fn main(): i32 {
     let rx = move ch.receiver;
     let tx = move ch.sender;
     let five: u64 = 5;
-    let boxed = AtomicShared.new(five);
+    let boxed = AtomicShared::new(five);
     var p: u32 = 0;
     while (p < 4) {
         let mine = tx.clone();
@@ -210,7 +210,7 @@ fn main(): i32 {
     // R8.7: jobs on a 3-worker pool (and the shared pool) borrow main's array and write a
     // `&mut` capture from an unjoined job; nested scopes; only the queue lock, the done flags
     // and the scope count order them.
-    let pool = jobs::Pool.new(3);
+    let pool = jobs::Pool::new(3);
     var jlate: u64 = 0;
     let jsum = pool.scope(fn(s: &jobs::Scope): u64 {
         let ja = s.start(fn(): u64 { return data[0] + data[1]; });

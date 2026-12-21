@@ -150,10 +150,10 @@ auto TryRefuseStdOnly(const Unit& unit) -> bool
 }
 
 auto ModuleLoader::LexAndParse(Source& source, Module& module, std::vector<Span>* usedSkips, bool declOnly,
-                               bool shippedStd) const -> bool
+                               LanguageMode languageMode) const -> bool
 {
     ParseOptions parseOptions;
-    parseOptions.m_LanguageMode = shippedStd ? LanguageMode::Beta2026 : k_LanguageMode;
+    parseOptions.m_LanguageMode = languageMode;
     if (usedSkips)
     {
         usedSkips->clear();
@@ -403,7 +403,7 @@ auto ModuleLoader::OpenUnit(Fs::path& path, const Fs::path& allowedRoot, bool sh
     }
     else
     {
-        const LanguageMode k_ExpectedMode = shippedStd ? LanguageMode::Beta2026 : k_LanguageMode;
+        const LanguageMode k_ExpectedMode = UnitLanguageMode(shippedStd, packageId);
         bool astReused = !open && m_Reuse.m_Decode(k_BodySkips, path, cached, *target.m_Source, target.m_Module);
         if (astReused && target.m_Module.m_LanguageMode != k_ExpectedMode)
         {
@@ -418,7 +418,7 @@ auto ModuleLoader::OpenUnit(Fs::path& path, const Fs::path& allowedRoot, bool sh
             }
             const bool k_DeclOnly = k_DeclOnlyStd && shippedStd;
             std::vector<Span> usedSkips;
-            if (!LexAndParse(*target.m_Source, target.m_Module, &usedSkips, k_DeclOnly, shippedStd))
+            if (!LexAndParse(*target.m_Source, target.m_Module, &usedSkips, k_DeclOnly, k_ExpectedMode))
             {
                 return Opened::Stopped;
             }

@@ -7050,7 +7050,7 @@ fn main() {}
         self.assertEqual([d["code"] for d in data["diagnostics"]], ["W0701"])
         # W0701 false positive (was: every `///` on an interface / requirement / associated type).
         interface = self.fixture("module m;\n/// Equality.\npub interface Eq<Rhs = Self> {\n"
-                                 "    /// The test.\n    fn eq(self: &Self, other: &Rhs): bool;\n}\n"
+                                 "    /// The test.\n    fn eq(other: &Rhs): bool;\n}\n"
                                  "/// Items.\npub interface Seq {\n    /// The item.\n    type Item;\n"
                                  "    /// Borrowed.\n    ref type View;\n}\nfn main() {}")
         data = self.envelope(self.invoke("check", interface, "--format", "json", "--doc-check"))
@@ -7100,7 +7100,7 @@ fn main() {}
     def test_doc_checks_requirements(self):
         prefix = ("module m;\n/// Error.\npub enum E {\n/// Bad input.\nbad,\n}\n"
                   "/// Reader.\npub interface Reader {\n/// Read a value.\n")
-        signature = "fn read(self: &Self, n: i32): i32 fails E;\n}\nfn main() {}"
+        signature = "fn read(n: i32): i32 fails E;\n}\nfn main() {}"
         valid = "/// @param n length\n/// @returns value\n/// @fails bad invalid length\n"
         for tags, codes in [
             (valid, []),
@@ -7118,11 +7118,11 @@ fn main() {}
         # C nits 2: `self` is no documentable parameter, method / module-alias link targets,
         # a two-module project, diagnostics in source order (orphan, item check, link mixed).
         pt = "module m;\nstruct P {\nx: i32;\n}\n"
-        method = self.fixture(pt + "/// Reads.\n/// @param self the receiver\nfn P.get(self: &P): i32 { return self.x; }\nfn main() {}")
+        method = self.fixture(pt + "/// Reads.\n/// @param self the receiver\nfn P.get(): i32 { return self.x; }\nfn main() {}")
         found = self.doc_check(method)
         self.assertEqual([d["code"] for d in found], ["E0702"], found)
         self.assertIn("'self'", found[0]["message"])
-        clean = self.fixture(pt + "/// Adds.\n/// @param n amount\n/// @returns the sum\nfn P.add(self: &P, n: i32): i32 { return self.x + n; }\n"
+        clean = self.fixture(pt + "/// Adds.\n/// @param n amount\n/// @returns the sum\nfn P.add(n: i32): i32 { return self.x + n; }\n"
                              "/// See {@link P.add} and {@link P.nope}.\nfn f() {}\nfn main() {}")
         found = self.doc_check(clean)
         self.assertEqual([(d["code"], d["message"]) for d in found],
@@ -32461,7 +32461,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         # A user file at the same relative path cannot declare a reserved module.
         # With an ordinary name it reaches type checking without std privileges.
         body = ('pub fn f(): i32 { var b: u8[1] = [65];'
-                ' unsafe { let v = StringView.from_utf8_unchecked(b[0..1]); } return 0; }')
+                ' unsafe { let v = StringView::from_utf8_unchecked(b[0..1]); } return 0; }')
         for module in ('std/string/utf8.agni', 'std.agni'):
             logical = module.removesuffix('.agni').replace('/', '::')
             for name, code in ((logical, 'E0116'), ('consumer', 'E0110')):
@@ -70521,7 +70521,7 @@ fn main() { let release: fn(Op*) = abandon<Op>; }
                 source = ROOT / "benchmarks" / name
                 exe = RUN / (source.stem + (".exe" if os.name == "nt" else ""))
                 plan = package_plan.benchmark_plan(source, exe)
-                r = self.invoke("build", source, "--source-plan", plan, "-o", exe, "--format", "json", timeout=180)
+                r = self.invoke("build", source, "--language=legacy", "--source-plan", plan, "-o", exe, "--format", "json", timeout=180)
                 self.assertEqual(r.returncode, 0, self.envelope(r))
 
     def test_std_sql_async_cursor_cleanup(self):
