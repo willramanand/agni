@@ -253,13 +253,13 @@ auto Instantiator::SubstituteIn(const Type& t, const Function* g, const std::vec
                 {
                     const std::string_view k_Base =
                         st->m_InstanceOf ? std::string_view(st->m_InstanceOf->m_Type.m_Name.Str()) : std::string_view{};
-                    if (const auto k_Probe = k_TryExistingArgs(st->m_InstanceArgs, k_Base, st->m_Tuple))
+                    if (auto probe = k_TryExistingArgs(st->m_InstanceArgs, k_Base, st->m_Tuple))
                     {
                         if (st->m_Tuple)
                         {
-                            return *k_Probe;
+                            return probe;
                         }
-                        if (const Structure* found = FindStructure(k_Probe->m_Name);
+                        if (const Structure* found = FindStructure(probe->m_Name);
                             found && AtomicInstanceLockFree(m_Program, found->m_Type).empty())
                         {
                             return found->m_Type;
