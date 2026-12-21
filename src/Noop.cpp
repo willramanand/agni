@@ -332,7 +332,7 @@ auto MakeNoopToolchain(const Fs::path& compiler, std::string_view buildId) -> No
 
 auto NoopToolchain::Identity() const -> std::string
 {
-    return "crux-noop-toolchain-2\nbuild_id=" + m_BuildId + "\nllvm=" + m_Llvm + "\ncompiler=" + m_Compiler +
+    return "agni-noop-toolchain-2\nbuild_id=" + m_BuildId + "\nllvm=" + m_Llvm + "\ncompiler=" + m_Compiler +
            "\nenvironment=" + m_Environment + "\nlinker=" + m_Linker;
 }
 
@@ -356,7 +356,7 @@ auto CacheSlot(const std::string& sourcePath, const Fs::path& destination, const
 {
     // H1.5 (D509): a sanitizer set gets its own slot; off keeps the slot name it always had.
     // R10.3: `--lto=thin` gets its own slot and ThinLTO cache dir.
-    return Fs::path("cache") / Fingerprint("crux-cache-5\n" + sourcePath + '\n' + destination.string() + '\n' + option +
+    return Fs::path("cache") / Fingerprint("agni-cache-5\n" + sourcePath + '\n' + destination.string() + '\n' + option +
                                            "\ntrace=" + (trace ? "1" : "0") +
                                            (sanitize.empty() ? std::string() : "\nsanitize=" + sanitize) +
                                            (lto.empty() ? std::string() : "\nlto=" + lto));
@@ -428,11 +428,11 @@ auto BuildNoopContextFields(const NoopRequest& request, StatIndex* statIndex, st
     {
         return std::nullopt;
     }
-    // crux-input-3 (H1.3a): + debug level + remap pairs, so a build of one level never takes
-    // the executable another level recorded. crux-input-4 (H5.3a slice 2): + `conditions=`
+    // agni-input-3 (H1.3a): + debug level + remap pairs, so a build of one level never takes
+    // the executable another level recorded. agni-input-4 (H5.3a slice 2): + `conditions=`
     // (CGU keys stopped carrying the profile / feature key; the plan identity carries it).
-    // crux-input-5 (VG G3a): + link_archives + link_cpp.
-    std::vector<std::string> fields{"crux-input-5",
+    // agni-input-5 (VG G3a): + link_archives + link_cpp.
+    std::vector<std::string> fields{"agni-input-5",
                                     "conditions=" + request.m_Conditions,
                                     "debug=" + request.m_Debug,
                                     request.m_Remap,
@@ -796,14 +796,14 @@ auto ResolveDevSharedDeps(std::optional<bool> cliFlag, int optLevel, std::string
 
 namespace
 {
-constexpr std::string_view k_SidecarHeader = "crux-dev-deps-sidecar-1\n";
+constexpr std::string_view k_SidecarHeader = "agni-dev-deps-sidecar-1\n";
 constexpr std::size_t k_SidecarMaxBytes = 512;
 constexpr std::uint64_t k_SidecarMaxRuntimeBytes = std::uint64_t{256} << 20U;
 
 auto SidecarMac(const Digest& secret, std::string_view body) -> Digest
 {
     Hasher h(secret);
-    h.Update("crux-dev-deps-sidecar-mac-1\n");
+    h.Update("agni-dev-deps-sidecar-mac-1\n");
     h.Update(body);
     return h.GetDigest();
 }

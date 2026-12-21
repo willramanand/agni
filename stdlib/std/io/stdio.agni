@@ -88,7 +88,7 @@ pub fn Stdin.Read.read(self: &mut Self, buf: SliceMut<u8>): usize fails IoError 
 pub fn Stdout.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     /// SAFETY(ffi): Flushes runtime stdout buffer before raw OS write.
     unsafe {
-        rt::crux_rt_flush_stdout();
+        rt::agni_rt_flush_stdout();
     }
     if (self.console) {
         return write_console(self.handle, &mut self.text, bytes);
@@ -151,7 +151,7 @@ drop fn StdoutLock(self: &mut StdoutLock) {
 pub fn Stderr.Write.write(self: &mut Self, bytes: Slice<u8>): usize fails IoError {
     /// SAFETY(ffi): Flushes runtime stdout buffer before stderr OS write.
     unsafe {
-        rt::crux_rt_flush_stdout();
+        rt::agni_rt_flush_stdout();
     }
     if (self.console) {
         return write_console(self.handle, &mut self.text, bytes);
@@ -624,13 +624,13 @@ static OUT: OutLock = OutLock {
 };
 
 // Registers the exit / panic flush (runtime/stdout.c takes a `void (*)(void)`).
-extern C fn crux_rt_stdout_hook(flush: extern C fn());
+extern C fn agni_rt_stdout_hook(flush: extern C fn());
 
 // The runtime's exit / panic / `process::exit` / stderr-first flush (registered on the first
 // buffered write). It never blocks: while another thread holds the buffer, or this thread is
 // inside a buffer operation (a panic there), it does nothing. A failure has nobody to report
 // to and is dropped.
-export C fn crux_rt_io_flush_stdout() {
+export C fn agni_rt_io_flush_stdout() {
     let held = out_enter_try();
     if (held == 0) {
         return;
@@ -770,7 +770,7 @@ fn out_mode(out: &mut OutBuffer): u32 {
     out.mode = out_mode_for(console, !console && terminal_of(handle));
     /// SAFETY(ffi): Registers thread-safe module stdout flush callback once with `runtime/stdout.c`.
     unsafe {
-        crux_rt_stdout_hook(crux_rt_io_flush_stdout);
+        agni_rt_stdout_hook(agni_rt_io_flush_stdout);
     }
     return out.mode;
 }
@@ -925,7 +925,7 @@ pub fn Stdin.read_line(self: &mut Self, out: &mut String): usize fails IoError {
     // A prompt printed without a newline shows before the program waits (R6a.4f).
     /// SAFETY(ffi): Flushes buffered stdout prompt before blocking on `Stdin.read`.
     unsafe {
-        rt::crux_rt_flush_stdout();
+        rt::agni_rt_flush_stdout();
     }
     var line = ArrayList<u8>.new();
     var one: u8[1] = [0; 1];

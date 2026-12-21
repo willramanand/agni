@@ -72,20 +72,20 @@ type BytePtr = u8*;
 
 // The runtime's panic hooks (runtime/panic.c, D868): registered before the first thread
 // starts, they serialize panics and label each panic line with the thread's name.
-extern C fn crux_rt_threads_started(
+extern C fn agni_rt_threads_started(
     label: extern C fn(u8*, usize): usize,
     current: extern C fn(): u64,
     main_thread: u64
 );
-extern C fn crux_rt_main_thread(): u64;
-extern C fn crux_rt_crash_thread_stack_init();
+extern C fn agni_rt_main_thread(): u64;
+extern C fn agni_rt_crash_thread_stack_init();
 
 /// Whether the calling thread is the main thread the runtime recorded.
 fn is_main_thread(): bool {
     var main: u64 = 0;
-    /// SAFETY(ffi): `crux_rt_main_thread` takes no pointers and reads static main-thread identity.
+    /// SAFETY(ffi): `agni_rt_main_thread` takes no pointers and reads static main-thread identity.
     unsafe {
-        main = crux_rt_main_thread();
+        main = agni_rt_main_thread();
     }
     return main != 0 && main == sys::current_thread_id();
 }
@@ -125,7 +125,7 @@ fn put_label(out: u8*, capacity: usize, text: Slice<u8>): usize {
 /// The panic line's thread name (`<unnamed>` when it has none), at most `capacity` bytes and
 /// never a cut character. Allocation-free: it runs inside a panic, where an allocation failure
 /// would panic again.
-export C fn crux_rt_thread_label(out: u8*, capacity: usize): usize {
+export C fn agni_rt_thread_label(out: u8*, capacity: usize): usize {
     if (is_main_thread()) {
         return put_label(out, capacity, "main".bytes());
     }
@@ -137,7 +137,7 @@ export C fn crux_rt_thread_label(out: u8*, capacity: usize): usize {
 }
 
 /// The calling thread's OS id, for the runtime's panic owner.
-export C fn crux_rt_thread_current(): u64 {
+export C fn agni_rt_thread_current(): u64 {
     return sys::current_thread_id();
 }
 
@@ -253,20 +253,20 @@ fn run_job(parameter: void*) {
             // there (no call elsewhere).
             sys::thread_clear_inherited_name();
         }
-        crux_rt_crash_thread_stack_init();
+        agni_rt_crash_thread_stack_init();
         let run = move job.run;
         run();
     }
 }
 
 @target::os("windows")
-export C fn crux_rt_thread_start(parameter: void*): u32 {
+export C fn agni_rt_thread_start(parameter: void*): u32 {
     run_job(parameter);
     return 0;
 }
 
 @target::family("posix")
-export C fn crux_rt_thread_start(parameter: void*): void*? {
+export C fn agni_rt_thread_start(parameter: void*): void*? {
     run_job(parameter);
     return null;
 }
@@ -347,9 +347,9 @@ fn launch_job(run: own FnOnce(): void, name: Slice<u8>, stack: usize): usize fai
     // SAFETY: the hooks are this module's exported C functions; the first call installs them
     /// SAFETY(ffi): Registers C runtime thread label/lookup callbacks and main-thread id once.
     unsafe {
-        crux_rt_threads_started(
-            crux_rt_thread_label,
-            crux_rt_thread_current,
+        agni_rt_threads_started(
+            agni_rt_thread_label,
+            agni_rt_thread_current,
             sys::current_thread_id()
         );
     }
@@ -362,7 +362,7 @@ fn launch_job(run: own FnOnce(): void, name: Slice<u8>, stack: usize): usize fai
         let block = memory_core::transmute<JobPtr>(spot);
         block.write(Job { run: move run, name: label, name_len: name.len() });
         match sys::thread_create(
-            crux_rt_thread_start,
+            agni_rt_thread_start,
             spot.cast<void>(),
             stack_bytes(stack)
         ) {
@@ -750,7 +750,7 @@ pub fn MainThread.with<R, F: FnOnce(&mut T): R>(self: &Self, f: F): R {
 }
 
 // R8.5: runtime/panic.c; the main thread's id, claimed by `id` when none was recorded yet.
-extern C fn crux_rt_claim_main_thread(id: u64): u64;
+extern C fn agni_rt_claim_main_thread(id: u64): u64;
 
 /// Whether the calling thread is the main thread: the one the entry shim recorded, else (a
 /// library build) the first caller claims it.
@@ -758,9 +758,9 @@ extern C fn crux_rt_claim_main_thread(id: u64): u64;
 fn on_main_thread(): bool {
     let me = sys::current_thread_id();
     var main: u64 = 0;
-    /// SAFETY(ffi): `crux_rt_claim_main_thread` atomically claims main-thread ownership from value argument `me`.
+    /// SAFETY(ffi): `agni_rt_claim_main_thread` atomically claims main-thread ownership from value argument `me`.
     unsafe {
-        main = crux_rt_claim_main_thread(me);
+        main = agni_rt_claim_main_thread(me);
     }
     return main == me;
 }
@@ -773,8 +773,8 @@ pub fn adopt_current<ref T: Text>(name: T) {
     if (view.bytes().len() > 0) {
         sys::thread_set_name(view.bytes());
     }
-    /// SAFETY(ffi): Allocation-free idempotent stack registration hook `crux_rt_crash_thread_stack_init`.
+    /// SAFETY(ffi): Allocation-free idempotent stack registration hook `agni_rt_crash_thread_stack_init`.
     unsafe {
-        crux_rt_crash_thread_stack_init();
+        agni_rt_crash_thread_stack_init();
     }
 }

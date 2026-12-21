@@ -43,7 +43,7 @@ auto WriteSurfaceDeps(const Digest& secret, const std::filesystem::path& dir, co
     -> bool;
 
 // L4.9 (docs/architecture/l4-3-l4-4-l4-9-incremental.md): upstream dependency
-// surface record for per-package checked snapshots (`.cxpkgmod`), consuming
+// surface record for per-package checked snapshots (`.agnipkgmod`), consuming
 // ONLY the facets in `consumed_mask`.
 struct PackageSnapshotDep
 {

@@ -150,8 +150,8 @@ void TestCSymbols()
     }
     Reject(R"(module one; @link::name("same") extern C fn first(); @link::name("same") extern C fn second();)", "E0611",
            53, 94, "duplicate C symbol 'same' (also declared in module one)");
-    Reject("module one; extern C fn crux_rt_secret();", "E0611", 12, 41,
-           "C symbol 'crux_rt_secret' conflicts with the Agni runtime "
+    Reject("module one; extern C fn agni_rt_secret();", "E0611", 12, 41,
+           "C symbol 'agni_rt_secret' conflicts with the Agni runtime "
            "(`main`, `crux_*` reserved)");
 }
 

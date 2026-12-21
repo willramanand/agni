@@ -172,7 +172,7 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
     if (op == "arch.has_feature")
     {
         // H7.4 (spec 15 SIMD rule 8): a profile feature folds to true; a detected one reads the
-        // lazily filled word (runtime/cpu.c): one atomic load, crux_cpu_detect on first use
+        // lazily filled word (runtime/cpu.c): one atomic load, agni_cpu_detect on first use
         // (bit 63 marks it filled, so a filled word is never 0). No constructor runs.
         const auto& name = e.m_Args[0]->m_Text;
         if (m_Program.m_Build.TargetFeature(name))
@@ -185,10 +185,10 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
             return m_Fn.Boolean(false);
         }
         const auto k_I64 = m_Types.I64();
-        auto& wordPlace = m_Constants["crux_cpu_features"]; // declared once per CGU
+        auto& wordPlace = m_Constants["agni_cpu_features"]; // declared once per CGU
         if (!wordPlace)
         {
-            wordPlace = m_Module.ExternalGlobal("@crux_cpu_features", k_I64, false);
+            wordPlace = m_Module.ExternalGlobal("@agni_cpu_features", k_I64, false);
         }
         const auto k_Loaded = m_Fn.AtomicLoad(k_I64, wordPlace.Value(m_Types), 8, AtomicOrder::Acquire);
         const auto k_From = m_Fn.Current();
@@ -197,7 +197,7 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         const auto k_Zero = m_Fn.Integer(k_I64, "0");
         m_Fn.Br(m_Fn.Icmp(Pred::Eq, k_Loaded, k_Zero), k_Detect, k_Done);
         Begin(k_Detect);
-        const auto k_Filled = m_Fn.Call(m_Module.LookupCallee("crux_cpu_detect"), {}).value_or(Value{});
+        const auto k_Filled = m_Fn.Call(m_Module.LookupCallee("agni_cpu_detect"), {}).value_or(Value{});
         const auto k_Detected = m_Fn.Current();
         Jump(k_Done);
         Begin(k_Done);
@@ -349,7 +349,7 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
     }
     if (op == "alloc" || op == "free" || op == "realloc")
     {
-        // R5.1b: runtime crux_rt_* (NULL = None). A non-constant align is checked here (P0010,
+        // R5.1b: runtime agni_rt_* (NULL = None). A non-constant align is checked here (P0010,
         // always on: alloc is safe); a constant one was checked by the checker (E0844).
         std::vector<Arg> args;
         args.reserve(e.m_Args.size());
@@ -368,11 +368,11 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
             Guard(m_Fn.Binary(BinOp::Or, m_Fn.Icmp(Pred::Eq, k_Align, k_Zero), m_Fn.Icmp(Pred::Ne, k_Low, k_Zero)),
                   "P0010", e.m_Span);
         }
-        // realloc(p, old, align, new) -> crux_rt_reallocate(p, old, align, new): same order.
+        // realloc(p, old, align, new) -> agni_rt_reallocate(p, old, align, new): same order.
         // Runtime symbols keep their long names (internal; D823).
-        const char* runtime = op == "alloc"  ? "crux_rt_allocate"
-                              : op == "free" ? "crux_rt_deallocate"
-                                             : "crux_rt_reallocate";
+        const char* runtime = op == "alloc"  ? "agni_rt_allocate"
+                              : op == "free" ? "agni_rt_deallocate"
+                                             : "agni_rt_reallocate";
         auto result = m_Fn.Call(m_Module.LookupCallee(runtime), args);
         if (op == "free")
         {

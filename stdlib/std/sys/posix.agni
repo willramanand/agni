@@ -15,8 +15,8 @@ extern C fn getenv(name: const u8*): (const u8*)?;
 extern C fn getcwd(buffer: u8*, size: c_size): u8*?;
 extern C fn chdir(path: const u8*): c_int;
 // runtime/args.c: argv as the entry shim handed it over (only when std::env is imported, D982).
-extern C fn crux_rt_args_count(): c_int;
-extern C fn crux_rt_arg(index: c_int): (const u8*)?;
+extern C fn agni_rt_args_count(): c_int;
+extern C fn agni_rt_arg(index: c_int): (const u8*)?;
 extern C fn write(fd: c_int, buffer: const u8*, count: c_size): c_ptrdiff;
 extern C fn exit(code: c_int);
 // `open` is variadic in C: the mode goes in the variadic slot (Apple arm64 passes it on the
@@ -196,15 +196,15 @@ fn copy_c_string(p: const u8*, out: &mut ArrayList<u8>): bool {
 /// reserved.
 pub(pkg) fn args(out: &mut ArrayList<OsString>) fails i32 {
     var count: c_int = 0;
-    /// SAFETY(ffi): `crux_rt_args_count` reads runtime `argc` initialized before `main`.
+    /// SAFETY(ffi): `agni_rt_args_count` reads runtime `argc` initialized before `main`.
     unsafe {
-        count = crux_rt_args_count();
+        count = agni_rt_args_count();
     }
     for (i in 0..count) {
         var arg: (const u8*)? = null;
         /// SAFETY(ffi): `i` is within `0..count` and `argv` entries live for the entire process.
         unsafe {
-            arg = crux_rt_arg(i);
+            arg = agni_rt_arg(i);
         }
         var bytes = ArrayList<u8>.new();
         if let p = arg {
@@ -298,9 +298,9 @@ pub(pkg) fn env_vars(
     out_vals: &mut ArrayList<OsString>
 ) fails i32 {
     var environ_opt: (const ((const u8*)?)*)? = null;
-    /// SAFETY(ffi): `crux_rt_environ` returns the process `environ` vector pointer.
+    /// SAFETY(ffi): `agni_rt_environ` returns the process `environ` vector pointer.
     unsafe {
-        environ_opt = crux_rt_environ();
+        environ_opt = agni_rt_environ();
     }
     if let env_base = environ_opt {
         var ei: usize = 0;
@@ -2488,8 +2488,8 @@ pub(pkg) fn process_id(): u32 {
 
 // ---- Process spawn / wait / kill (RO.1, docs/history.md#vortex-mid-gaps) ----
 
-extern C fn crux_rt_environ(): (const ((const u8*)?)*)?;
-extern C fn crux_rt_posix_spawn(
+extern C fn agni_rt_environ(): (const ((const u8*)?)*)?;
+extern C fn agni_rt_posix_spawn(
     prog: const u8*,
     argv: const ((const u8*)?)*,
     envp: const ((const u8*)?)*,
@@ -2500,7 +2500,7 @@ extern C fn crux_rt_posix_spawn(
     extra_close: (const c_int*)?,
     extra_close_count: c_size
 ): c_int;
-extern C fn crux_rt_waitpid(pid: c_int, nohang: c_int, raw_status: c_int*): c_int;
+extern C fn agni_rt_waitpid(pid: c_int, nohang: c_int, raw_status: c_int*): c_int;
 extern C fn kill(pid: c_int, sig: c_int): c_int;
 
 /// Result of spawning a child process.
@@ -2605,9 +2605,9 @@ pub(pkg) fn spawn_process(
     var env_ptrs = ArrayList<(const u8*)?>.new();
     if (!env_clear) {
         var environ_opt: (const ((const u8*)?)*)? = null;
-        /// SAFETY(ffi): `crux_rt_environ` returns the process `environ` vector pointer.
+        /// SAFETY(ffi): `agni_rt_environ` returns the process `environ` vector pointer.
         unsafe {
-            environ_opt = crux_rt_environ();
+            environ_opt = agni_rt_environ();
         }
         if let env_base = environ_opt {
             var ei: usize = 0;
@@ -2688,9 +2688,9 @@ pub(pkg) fn spawn_process(
     }
 
     var res: c_int = 0;
-    /// SAFETY(ffi): `prog_z`, `argv_ptrs`, `env_ptrs`, and `cwd_ptr` remain live and NUL/NULL-terminated across `crux_rt_posix_spawn`.
+    /// SAFETY(ffi): `prog_z`, `argv_ptrs`, `env_ptrs`, and `cwd_ptr` remain live and NUL/NULL-terminated across `agni_rt_posix_spawn`.
     unsafe {
-        res = crux_rt_posix_spawn(
+        res = agni_rt_posix_spawn(
             prog_z.as_slice().as_ptr(),
             argv_ptrs.as_slice().as_ptr(),
             env_ptrs.as_slice().as_ptr(),
@@ -2713,9 +2713,9 @@ pub(pkg) fn spawn_process(
 pub(pkg) fn process_wait(pid: u32): u32 fails i32 {
     var status: c_int = 0;
     var r: c_int = 0;
-    /// SAFETY(ffi): `status` is a live `c_int` writable by `crux_rt_waitpid`.
+    /// SAFETY(ffi): `status` is a live `c_int` writable by `agni_rt_waitpid`.
     unsafe {
-        r = crux_rt_waitpid(pid as c_int, 0, &raw mut status); // ffi: range checked for C ABI / wire boundary
+        r = agni_rt_waitpid(pid as c_int, 0, &raw mut status); // ffi: range checked for C ABI / wire boundary
     }
     if (r < 0) {
         return err((0 - r) as i32);
@@ -2728,9 +2728,9 @@ pub(pkg) fn process_wait(pid: u32): u32 fails i32 {
 pub(pkg) fn process_try_wait(pid: u32): u32? fails i32 {
     var status: c_int = 0;
     var r: c_int = 0;
-    /// SAFETY(ffi): `status` is a live `c_int` writable by nonblocking `crux_rt_waitpid`.
+    /// SAFETY(ffi): `status` is a live `c_int` writable by nonblocking `agni_rt_waitpid`.
     unsafe {
-        r = crux_rt_waitpid(pid as c_int, 1, &raw mut status); // ffi: range checked for C ABI / wire boundary
+        r = agni_rt_waitpid(pid as c_int, 1, &raw mut status); // ffi: range checked for C ABI / wire boundary
     }
     if (r < 0) {
         return err((0 - r) as i32);
@@ -2757,9 +2757,9 @@ pub(pkg) fn process_kill(pid: u32) fails i32 {
 
 // ---- Process pipes + poll dual-drain + pidfd (RO.2) ----
 
-extern C fn crux_rt_pipe2(fds: c_int*): c_int;
-extern C fn crux_rt_poll2(fd0: c_int, fd1: c_int, rev0: i16*, rev1: i16*): c_int;
-extern C fn crux_rt_pidfd_open(pid: c_int): c_int;
+extern C fn agni_rt_pipe2(fds: c_int*): c_int;
+extern C fn agni_rt_poll2(fd0: c_int, fd1: c_int, rev0: i16*, rev1: i16*): c_int;
+extern C fn agni_rt_pidfd_open(pid: c_int): c_int;
 
 /// Both ends of a freshly created pipe.
 pub(pkg) struct PipePair impl Copy {
@@ -2778,9 +2778,9 @@ pub(pkg) fn create_pipe_pair(
 ): PipePair fails i32 {
     var fds: c_int[2] = [-1, -1];
     var r: c_int = 0;
-    /// SAFETY(ffi): `fds` is a live 2-`c_int` array writable by `crux_rt_pipe2`.
+    /// SAFETY(ffi): `fds` is a live 2-`c_int` array writable by `agni_rt_pipe2`.
     unsafe {
-        r = crux_rt_pipe2(&raw mut fds[0]);
+        r = agni_rt_pipe2(&raw mut fds[0]);
     }
     if (r < 0) {
         return err((0 - r) as i32);
@@ -2795,9 +2795,9 @@ pub(pkg) fn create_pipe_pair(
 /// @fails Propagates the native wait error code if the OS cannot complete the wait.
 pub(pkg) fn process_wait_fd(pid: u32): usize fails i32 {
     var r: c_int = 0;
-    /// SAFETY(ffi): `crux_rt_pidfd_open` takes only `pid` with no caller pointers.
+    /// SAFETY(ffi): `agni_rt_pidfd_open` takes only `pid` with no caller pointers.
     unsafe {
-        r = crux_rt_pidfd_open(pid as c_int); // ffi: range checked for C ABI / wire boundary
+        r = agni_rt_pidfd_open(pid as c_int); // ffi: range checked for C ABI / wire boundary
     }
     if (r < 0) {
         return err((0 - r) as i32);
@@ -2821,9 +2821,9 @@ pub(pkg) fn drain_two_pipes(
         var r0: i16 = 0;
         var r1: i16 = 0;
         var pr: c_int = 0;
-        /// SAFETY(ffi): `r0` and `r1` are live `i16` locals writable by `crux_rt_poll2`.
+        /// SAFETY(ffi): `r0` and `r1` are live `i16` locals writable by `agni_rt_poll2`.
         unsafe {
-            pr = crux_rt_poll2(fd0, fd1, &raw mut r0, &raw mut r1);
+            pr = agni_rt_poll2(fd0, fd1, &raw mut r0, &raw mut r1);
         }
         if (pr < 0) {
             return err((0 - pr) as i32);
@@ -2872,17 +2872,17 @@ pub(pkg) fn drain_two_pipes(
 
 // ---- Linux inotify watching (RO.3) ----
 
-extern C fn crux_rt_inotify_init(): c_int;
-extern C fn crux_rt_inotify_add_watch(fd: c_int, path: const u8*): c_int;
-extern C fn crux_rt_inotify_read(fd: c_int, buf: u8*, cap: c_size): c_int;
+extern C fn agni_rt_inotify_init(): c_int;
+extern C fn agni_rt_inotify_add_watch(fd: c_int, path: const u8*): c_int;
+extern C fn agni_rt_inotify_read(fd: c_int, buf: u8*, cap: c_size): c_int;
 
 /// Opens an inotify fd (`IN_NONBLOCK | IN_CLOEXEC`).
 /// @fails Returns the POSIX status code if the operating system rejects the request.
 pub(pkg) fn inotify_open(): usize fails i32 {
     var r: c_int = 0;
-    /// SAFETY(ffi): `crux_rt_inotify_init` takes no arguments or pointers.
+    /// SAFETY(ffi): `agni_rt_inotify_init` takes no arguments or pointers.
     unsafe {
-        r = crux_rt_inotify_init();
+        r = agni_rt_inotify_init();
     }
     if (r < 0) {
         return err((0 - r) as i32);
@@ -2899,9 +2899,9 @@ pub(pkg) fn inotify_add(fd: usize, path: Slice<u8>): i32 fails i32 {
         return err(NO_MEMORY);
     }
     var r: c_int = 0;
-    /// SAFETY(ffi): `pz` is NUL-terminated and outlives `crux_rt_inotify_add_watch` on open `fd`.
+    /// SAFETY(ffi): `pz` is NUL-terminated and outlives `agni_rt_inotify_add_watch` on open `fd`.
     unsafe {
-        r = crux_rt_inotify_add_watch(fd as c_int, pz.as_slice().as_ptr()); // ffi: range checked for C ABI / wire boundary
+        r = agni_rt_inotify_add_watch(fd as c_int, pz.as_slice().as_ptr()); // ffi: range checked for C ABI / wire boundary
     }
     if (r < 0) {
         return err((0 - r) as i32);
@@ -2913,9 +2913,9 @@ pub(pkg) fn inotify_add(fd: usize, path: Slice<u8>): i32 fails i32 {
 /// @fails Returns the POSIX status code if the operating system rejects the request.
 pub(pkg) fn inotify_read(fd: usize, buf: SliceMut<u8>): usize fails i32 {
     var r: c_int = 0;
-    /// SAFETY(ffi): `buf` is live and writable for `buf.len()` bytes across `crux_rt_inotify_read`.
+    /// SAFETY(ffi): `buf` is live and writable for `buf.len()` bytes across `agni_rt_inotify_read`.
     unsafe {
-        r = crux_rt_inotify_read(fd as c_int, buf.as_mut_ptr(), buf.len()); // ffi: range checked for C ABI / wire boundary
+        r = agni_rt_inotify_read(fd as c_int, buf.as_mut_ptr(), buf.len()); // ffi: range checked for C ABI / wire boundary
     }
     if (r < 0) {
         return err((0 - r) as i32);

@@ -16,7 +16,7 @@ import std::sys::posix as sys;
 /// line: text after a line break is not shown. Outside `agni test` the process prints the
 /// same line and exits with status 77 (the automake "skipped" status).
 pub fn skip(reason: StringView): never {
-    discard io_stdio::print("crux-test-skip ");
+    discard io_stdio::print("agni-test-skip ");
     discard io_stdio::println(reason);
     process::exit(77);
 }

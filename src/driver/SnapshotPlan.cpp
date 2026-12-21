@@ -155,7 +155,7 @@ auto CommonPackageContext(const FilePlan& filePlan, const BuildIdentity& buildId
 {
     const std::string k_StdRootStr = stdRootCanon.string();
 
-    std::string commonPkgCtx = "crux-pkg-snapshot-2\n" + buildIdentity.m_CompilerIdentity + "\n" +
+    std::string commonPkgCtx = "agni-pkg-snapshot-2\n" + buildIdentity.m_CompilerIdentity + "\n" +
                                TargetDescriptionJson(*filePlan.m_Selected) + "\ncpu=" + filePlan.m_Build.m_ResolvedCpu +
                                "\nfeatures=" + filePlan.m_Build.m_ResolvedFeatures +
                                "\ntarget-config=" + TargetConfigKey(filePlan.m_Build) +
@@ -216,7 +216,7 @@ auto StdSummaryContext(const FileRequest& fileRequest, const FilePlan& filePlan,
     -> std::string
 {
     std::string ctx =
-        "crux-std-summary-ctx-6\n" + buildIdentity.m_CompilerIdentity + "\nbackend=" + filePlan.m_BackendKey +
+        "agni-std-summary-ctx-6\n" + buildIdentity.m_CompilerIdentity + "\nbackend=" + filePlan.m_BackendKey +
         "\nllvm=" + std::to_string(buildIdentity.m_LlvmIdentity.size()) + ':' + buildIdentity.m_LlvmIdentity + "\n" +
         TargetDescriptionJson(*filePlan.m_Selected) + "\ncpu=" + filePlan.m_Build.m_ResolvedCpu +
         "\nfeatures=" + filePlan.m_Build.m_ResolvedFeatures + "\ntarget-config=" + TargetConfigKey(filePlan.m_Build) +
@@ -261,7 +261,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         NoopProbe& inputProbe, Timings& timings, SnapshotOptions options)
     -> std::expected<void, std::string>
 {
-    // Phase 8A: binary precompiled checked-stdlib snapshot (`std.cxmod`) inside
+    // Phase 8A: binary precompiled checked-stdlib snapshot (`std.agnimod`) inside
     // `AGNI_STD_CACHE` (eliminates redundant stdlib parse, check, and
     // borrow-check on cold and direct non-daemon builds).
     m_StdSnapshotWant = !options.m_Warm && StdSnapshotEnabled() && !fileRequest.m_NoIncremental && !options.m_Retry &&
@@ -293,7 +293,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
         const std::string k_StdCtxStr = StdSummaryContext(fileRequest, filePlan, buildIdentity);
         m_StdCtxKey = StdlibCache::SummaryContextKey(sec, k_StdCtxStr);
         m_StdSnapCtxDigest = StdSnapshotContextDigest(k_StdCtxStr, m_StdRootCanon);
-        // Key `.cxmod` filename by `std_snap_ctx_digest` (which binds
+        // Key `.agnimod` filename by `std_snap_ctx_digest` (which binds
         // `std_root_canon`) so distinct worktrees sharing `AGNI_STD_CACHE` never
         // overwrite each other's snapshot.
         m_StdSnapKey = StdlibCache::SummaryContextKey(sec, CacheInternal::DigestBytes(m_StdSnapCtxDigest));
@@ -308,7 +308,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             });
         }
     }
-    // L4.9 Part 2: Per-package `.cxpkgmod` snapshot loading & pre-checking in
+    // L4.9 Part 2: Per-package `.agnipkgmod` snapshot loading & pre-checking in
     // topological dependency DAG order under `<cache_root>/packages/`.
     std::unordered_map<std::string, Digest> pkgSurfaceKeys;
     const bool k_PkgSnapshotWant =
@@ -377,7 +377,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                     pkgSurfaceKeys[depId] = k_BaseCtxDigest;
                     const Digest k_SlotKey =
                         StdlibCache::SummaryContextKey(sec, CacheInternal::DigestBytes(k_BaseCtxDigest));
-                    const std::string k_SlotFilename = ToHex(k_SlotKey) + ".cxpkgmod";
+                    const std::string k_SlotFilename = ToHex(k_SlotKey) + ".agnipkgmod";
                     const Fs::path k_SlotPath = k_PkgCacheDir / k_SlotFilename;
 
                     bool hitOk = false;
@@ -564,7 +564,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                     {
                         continue;
                     }
-                    // Opportunistically publish std.cxmod after checking the first leaf
+                    // Opportunistically publish std.agnimod after checking the first leaf
                     // package so subsequent packages in the same build reuse stdlib
                     // instantly.
                     if (!m_StdSnapshot && m_StdSnapshotWant && !m_StdRootCanon.empty() && m_StdCache &&

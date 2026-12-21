@@ -16,10 +16,10 @@ import benchmark_runtime as bench  # noqa: E402
 COMPILER = WORK = None
 
 STEP_COFF = """
-0000000000000000 <crux_fn_runtime_bench$step>:
+0000000000000000 <agni_fn_runtime_bench$step>:
        0:      \tsubq\t$0x28, %rsp
        4:      \tincq\t%r8
-       7:      \tje\t0x42 <crux_fn_runtime_bench$step+0x42>
+       7:      \tje\t0x42 <agni_fn_runtime_bench$step+0x42>
        e:      \tmovl\t%edx, %r10d
       11:      \tshll\t$0xd, %r10d
       15:      \txorl\t%edx, %r10d
@@ -28,32 +28,32 @@ STEP_COFF = """
       37:      \tmovl\t%r10d, (%rcx)
       41:      \tretq
       42:      \tleaq\t0x10(%rip), %rcx
-      5c:      \tcallq\t0x61 <crux_fn_runtime_bench$step+0x61>
-\t\t000000000000005d:  IMAGE_REL_AMD64_REL32\tcrux_panic
+      5c:      \tcallq\t0x61 <agni_fn_runtime_bench$step+0x61>
+\t\t000000000000005d:  IMAGE_REL_AMD64_REL32\tagni_panic
       61:      \tint3
 """
 
 KERNEL_COFF = """
-0000000000000070 <crux_fn_runtime_bench$kernel>:
+0000000000000070 <agni_fn_runtime_bench$kernel>:
       70:      \tpushq\t%rsi
       86:      \tmovl\t$0x5f5e100, %edi
       a0:      \tmovq\t%rax, 0x20(%rsp)
       a5:      \tmovq\t%rsi, %rcx
-      a8:      \tcallq\t0xad <crux_fn_runtime_bench$kernel+0x3d>
-\t\t00000000000000a9:  IMAGE_REL_AMD64_REL32\tcrux_fn_runtime_bench$step
+      a8:      \tcallq\t0xad <agni_fn_runtime_bench$kernel+0x3d>
+\t\t00000000000000a9:  IMAGE_REL_AMD64_REL32\tagni_fn_runtime_bench$step
       ad:      \tmovl\t0x28(%rsp), %edx
       c0:      \tdecl\t%edi
-      c2:      \tjne\t0xa0 <crux_fn_runtime_bench$kernel+0x30>
+      c2:      \tjne\t0xa0 <agni_fn_runtime_bench$kernel+0x30>
       cc:      \tretq
 """
 
 # ELF, call resolved in-section by the assembler: no relocation, exact `<symbol>` target.
 KERNEL_ELF = """
-0000000000000070 <crux_fn_runtime_bench$kernel>:
+0000000000000070 <agni_fn_runtime_bench$kernel>:
       a0:      \tmovq\t%rax, 0x20(%rsp)
-      a8:      \tcallq\t0x0 <crux_fn_runtime_bench$step>
+      a8:      \tcallq\t0x0 <agni_fn_runtime_bench$step>
       c0:      \tdecl\t%edi
-      c2:      \tjne\t0xa0 <crux_fn_runtime_bench$kernel+0x30>
+      c2:      \tjne\t0xa0 <agni_fn_runtime_bench$kernel+0x30>
       cc:      \tretq
 """
 
@@ -84,12 +84,12 @@ class CannedTests(unittest.TestCase):
         self.assertEqual(evidence["static_instructions_per_iteration"], 16)
 
     def test_elf_in_section_call_and_section_relocation(self):
-        self.assertEqual(bench.call_site_evidence(STEP_COFF + KERNEL_ELF, 10)["step"], "crux_fn_runtime_bench$step")
+        self.assertEqual(bench.call_site_evidence(STEP_COFF + KERNEL_ELF, 10)["step"], "agni_fn_runtime_bench$step")
         self.assertEqual(bench.call_site_evidence(C_ELF, 10)["loop"], "50-89")
 
     def test_inlined_step_fails(self):
         inlined = KERNEL_COFF.replace("      ad:      \tmovl\t0x28(%rsp), %edx",
-                                      "      ad:      \tshll\t$0xd, %edx").replace("IMAGE_REL_AMD64_REL32\tcrux_fn_runtime_bench$step", "IMAGE_REL_AMD64_REL32\tother")
+                                      "      ad:      \tshll\t$0xd, %edx").replace("IMAGE_REL_AMD64_REL32\tagni_fn_runtime_bench$step", "IMAGE_REL_AMD64_REL32\tother")
         with self.assertRaisesRegex(RuntimeError, "kernel shifts"):
             bench.call_site_evidence(inlined, 10)
 
@@ -100,7 +100,7 @@ class CannedTests(unittest.TestCase):
 
     def test_two_calls_per_iteration_fail(self):
         doubled = KERNEL_COFF.replace("      ad:      \tmovl\t0x28(%rsp), %edx",
-                                      "      ad:      \tcallq\t0x0 <crux_fn_runtime_bench$step>")
+                                      "      ad:      \tcallq\t0x0 <agni_fn_runtime_bench$step>")
         with self.assertRaisesRegex(RuntimeError, "exactly one call"):
             bench.call_site_evidence(STEP_COFF + doubled, 10)
 

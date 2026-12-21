@@ -997,8 +997,8 @@ auto CheckPayload(const Fs::path& payload, const Fs::path& tool) -> std::expecte
         return MakeError("PKG0007", "expected the standard library under share/agni/stdlib");
     }
     for (const char* name :
-         {"share/agni/stdlib/std/math.agni", "share/agni/debug/crux.natvis", "share/agni/debug/crux_lldb.py",
-          "share/agni/debug/crux_gdb.py", "share/licenses/agni/tomlplusplus/LICENSE",
+         {"share/agni/stdlib/std/math.agni", "share/agni/debug/agni.natvis", "share/agni/debug/agni_lldb.py",
+          "share/agni/debug/agni_gdb.py", "share/licenses/agni/tomlplusplus/LICENSE",
           "share/licenses/agni/tomlplusplus/NOTICE.md", "share/licenses/agni/LICENSE-LLVM.txt",
           "share/licenses/agni/LICENSE-compiler-rt.txt", "share/licenses/agni/LICENSE-llvm-libc.txt",
           "share/licenses/agni/LICENSE-CORE-MATH.txt", "share/licenses/agni/LICENSE-BLAKE3.txt"})

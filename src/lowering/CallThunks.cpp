@@ -123,7 +123,7 @@ void AppendArguments(FunctionBuilder& fn, const IrTypes& types, const Callee& si
 auto Backend::GetPointerThunk(const Type& pointer) -> std::string
 {
     const auto k_Target = Signature(PointerShape(pointer, "fnptr"));
-    const std::string k_Name = MangleThunk(k_Target, "crux_fnthunk$", m_Types);
+    const std::string k_Name = MangleThunk(k_Target, "agni_fnthunk$", m_Types);
     if (m_FnThunks.insert(k_Name).second)
     {
         m_Module.Declare(WithEnvironment(k_Target, k_Name, m_Types));
@@ -167,7 +167,7 @@ auto Backend::GetOnceThunk(const Type& env, const std::string& closure) -> std::
     {
         const Callee k_Target = Signature(PointerShape(env, "refonce_own"));
         const std::string k_Name =
-            MangleThunk(k_Target, closure == "$refonce_own1" ? "crux_refonce_own1$" : "crux_refonce_own0$", m_Types);
+            MangleThunk(k_Target, closure == "$refonce_own1" ? "agni_refonce_own1$" : "agni_refonce_own0$", m_Types);
         if (m_OnceThunks.insert(k_Name).second)
         {
             m_Module.Declare(WithEnvironment(k_Target, k_Name, m_Types));
@@ -180,7 +180,7 @@ auto Backend::GetOnceThunk(const Type& env, const std::string& closure) -> std::
         const Callee k_Target =
             closure.empty() ? Signature(PointerShape(env, "fnptr")) : m_Module.LookupCallee(closure);
         const std::string k_Name =
-            closure.empty() ? MangleThunk(k_Target, "crux_fnptrowner$", m_Types) : ("crux_fnstatic$" + closure);
+            closure.empty() ? MangleThunk(k_Target, "agni_fnptrowner$", m_Types) : ("agni_fnstatic$" + closure);
         if (m_OnceThunks.insert(k_Name).second)
         {
             m_Module.Declare(WithEnvironment(k_Target, k_Name, m_Types));
@@ -190,7 +190,7 @@ auto Backend::GetOnceThunk(const Type& env, const std::string& closure) -> std::
     }
     const bool k_RefOnce = closure.starts_with("$refonce$");
     const std::string& realClosure = k_RefOnce ? closure.substr(9) : closure;
-    std::string name = (k_RefOnce ? "crux_refoncethunk$" : "crux_oncethunk$") + realClosure;
+    std::string name = (k_RefOnce ? "agni_refoncethunk$" : "agni_oncethunk$") + realClosure;
     if (m_OnceThunks.insert(name).second)
     {
         // The env leads the closure fn's IR parameters: a pointer (Fn / FnMut), or the env

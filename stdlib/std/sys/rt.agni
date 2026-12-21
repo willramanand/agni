@@ -4,4 +4,4 @@
 module std::sys::rt;
 
 /// Writes out what `std::io` buffered for standard output; a no-op before the first print.
-pub(pkg) extern C fn crux_rt_flush_stdout();
+pub(pkg) extern C fn agni_rt_flush_stdout();

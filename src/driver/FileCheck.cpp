@@ -300,7 +300,7 @@ void PublishCheckedStd(const ModuleLoad& modules, SnapshotPlan& snapshots, Progr
 {
     // Phase 8A: best-effort atomic publish/merge of checked `shipped_std` units
     // into
-    // `<std_cache>/snapshot/<ctx_key>.cxmod` whenever any `shipped_std` unit was
+    // `<std_cache>/snapshot/<ctx_key>.agnimod` whenever any `shipped_std` unit was
     // checked fresh (zero write cost when all imported stdlib units hit the
     // snapshot!).
     if (snapshots.m_StdSnapshotWant && !modules.m_DeclOnlyStd && !snapshots.m_StdRootCanon.empty() &&

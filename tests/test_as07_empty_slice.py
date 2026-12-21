@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 ALLOC_CALL_RE = re.compile(
-    r"\bcall\b[^\n]*@(?:crux_allocate|crux_alloc|crux_realloc|malloc|calloc|realloc|aligned_alloc|_aligned_malloc|HeapAlloc)\b"
+    r"\bcall\b[^\n]*@(?:agni_allocate|crux_alloc|crux_realloc|malloc|calloc|realloc|aligned_alloc|_aligned_malloc|HeapAlloc)\b"
 )
 
 
@@ -169,9 +169,9 @@ def main(argv=None):
         ll_files = list(cache_dir.rglob("*.ll"))
         assert ll_files, f"no .ll files emitted under {cache_dir}"
         ir_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in ll_files)
-        probe_ir = extract_llvm_define(ir_text, "crux_fn_main$zero_alloc_probe")
+        probe_ir = extract_llvm_define(ir_text, "agni_fn_main$zero_alloc_probe")
         assert not ALLOC_CALL_RE.search(probe_ir), f"unexpected alloc in zero_alloc_probe:\n{probe_ir}"
-        ctrl_ir = extract_llvm_define(ir_text, "crux_fn_main$alloc_control_probe")
+        ctrl_ir = extract_llvm_define(ir_text, "agni_fn_main$alloc_control_probe")
         assert ALLOC_CALL_RE.search(ctrl_ir), f"positive alloc control failed to detect alloc:\n{ctrl_ir}"
 
         # Cached rebuild (warm std snapshot + build cache).

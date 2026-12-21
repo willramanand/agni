@@ -62,13 +62,13 @@ auto Backend::InterfaceReference(const Expr& coercion) -> Value
         {
             slotNames = {GetOnceThunk(*coercion.m_Args[0]->m_Type.m_Element, "$refonce$" + slotNames[0])};
         }
-        tableName = "crux_vt$" + slotNames[0];
+        tableName = "agni_vt$" + slotNames[0];
     }
     else if (tableName == k_FnPointerVtable)
     {
         // d3 slice 6 (D754): `&p` of a `fn(A): R` -> one thunk slot per IR signature.
         slotNames = {GetPointerThunk(*coercion.m_Args[0]->m_Type.m_Element)};
-        tableName = "crux_vt$" + slotNames[0];
+        tableName = "agni_vt$" + slotNames[0];
     }
     else if (k_StaticFn)
     {
@@ -77,13 +77,13 @@ auto Backend::InterfaceReference(const Expr& coercion) -> Value
                                           ? coercion.m_Args[0]->m_LinkName.Str()
                                           : slotNames[0];
         slotNames = {GetOnceThunk(coercion.m_Args[0]->m_Type, targetFn)};
-        tableName = "crux_vt$" + slotNames[0];
+        tableName = "agni_vt$" + slotNames[0];
     }
     else if (k_OwnedFnptr)
     {
         // L-DX.4: runtime `fn(A): R` pointer -> `own Fn` with code pointer as data, 0 alloc.
         slotNames = {GetOnceThunk(coercion.m_Args[0]->m_Type, "")};
-        tableName = "crux_vt$" + slotNames[0];
+        tableName = "agni_vt$" + slotNames[0];
     }
     if (!k_StaticFn && !k_OwnedFnptr && coercion.m_Type.OwnedClosure() &&
         coercion.m_Type.m_Element->FnInterfaceOnce() && slotNames.size() == 1 && !slotNames[0].empty())
@@ -142,7 +142,7 @@ void Backend::ReleaseOwnedClosure(const Value& fat, bool drop, std::size_t metho
         const auto k_End = Label();
         m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_GlueSlot, m_Fn.NullPointer()), k_Yes, k_End);
         Begin(k_Yes);
-        const Callee k_Glue{"crux_drop", m_Types.VoidType(), {m_Types.Ptr()}, {IrType{}}, {}};
+        const Callee k_Glue{"agni_drop", m_Types.VoidType(), {m_Types.Ptr()}, {IrType{}}, {}};
         m_Fn.CallIndirect(k_Glue, k_GlueSlot, {Arg(k_Data)});
         Jump(k_End);
         Begin(k_End);
@@ -153,7 +153,7 @@ void Backend::ReleaseOwnedClosure(const Value& fat, bool drop, std::size_t metho
     m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_Size, m_Fn.Integer(m_Types.I64(), "0")), k_Nonzero, k_Released);
     Begin(k_Nonzero);
     const auto k_Align = m_Fn.Cast(CastOp::PtrToInt, k_Slot(methodSlots + 2), m_Types.I64());
-    m_Fn.Call(m_Module.LookupCallee("crux_deallocate"),
+    m_Fn.Call(m_Module.LookupCallee("agni_deallocate"),
               {k_Data, k_Size, k_Align, TypeLabel(labelType ? *labelType : Type{"closure"}).Value(m_Types)});
     Jump(k_Released);
     Begin(k_Released);
@@ -302,7 +302,7 @@ auto Backend::AttemptNew(const Expr& e, const Addr& dest) -> Value
     Consume(*made.m_Args[0]);
     const auto k_Held = Ir(payload);
     const auto k_AllocatedOpt =
-        m_Fn.Call(m_Module.LookupCallee("crux_try_allocate"),
+        m_Fn.Call(m_Module.LookupCallee("agni_try_allocate"),
                   {m_Fn.SizeOf(k_Held), m_Fn.Integer(m_Types.I64(), std::to_string(m_Types.Alignment(k_Held))),
                    BoxLabel(payload).Value(m_Types)});
     if (!k_AllocatedOpt || HasFailure())
@@ -406,7 +406,7 @@ void Backend::RecordErrorTrace(uint32_t kind, size_t offset)
     (void)TextGlobalName(m_CurrentFunctionName);
     const auto k_FnGlobal = m_TextConstants.at(m_CurrentFunctionName).first.Value(m_Types);
     const auto k_FileGlobal = m_SourceGlobal.Value(m_Types);
-    m_Fn.Call(m_Module.LookupCallee("crux_error_trace_record"),
+    m_Fn.Call(m_Module.LookupCallee("agni_error_trace_record"),
               {m_Fn.Integer(m_Types.I32(), std::to_string(kind)), k_FnGlobal, k_FileGlobal,
                m_Fn.Integer(m_Types.I32(), std::to_string(k_Line)),
                m_Fn.Integer(m_Types.I32(), std::to_string(k_Column))});

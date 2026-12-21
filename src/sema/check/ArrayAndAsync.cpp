@@ -617,7 +617,7 @@ void Checker::ResolveOperation(const Type& op, Span exprSpan, Span errSpan, cons
                 const auto* methods = structure.m_InterfaceMethods.get();
                 outLink = methods && methods->contains("poll")
                               ? methods->at("poll").first->m_LinkName
-                              : "crux_fn_" + structure.m_ModuleName + '$' + structure.m_Name + ".poll";
+                              : "agni_fn_" + structure.m_ModuleName + '$' + structure.m_Name + ".poll";
                 // RF2.d.6 (Rhift F-046): a concrete instance (`await GenOp<Tag> { .. }`)
                 // polls its template's `poll` instantiated with the instance's args, like
                 // a bound call on the instance (D479).

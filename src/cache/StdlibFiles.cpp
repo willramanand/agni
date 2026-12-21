@@ -62,7 +62,7 @@ auto StreamRegularFile(const Fs::path& file, uint64_t limit, const Digest* produ
     if (productSecret)
     {
         prod.emplace(*productSecret);
-        prod->Update("crux-file-1\n");
+        prod->Update("agni-file-1\n");
     }
 #ifdef _WIN32
     const HANDLE k_Handle =

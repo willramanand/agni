@@ -158,7 +158,7 @@ auto Instantiator::FnVtable(E c) -> E
              c->m_Span);
         return c;
     }
-    c->m_LinkName = "crux_vt$" + k_Concrete.m_Name.Str() + '$' + sig.m_Name.Str().substr(0, sig.m_Name.Str().find('('));
+    c->m_LinkName = "agni_vt$" + k_Concrete.m_Name.Str() + '$' + sig.m_Name.Str().substr(0, sig.m_Name.Str().find('('));
     c->m_FieldNames = {ClosureLink(*found, c->m_Span)};
     return c;
 }

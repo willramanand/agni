@@ -15,8 +15,8 @@ namespace Agni::SnapshotInternal
 namespace
 {
 
-constexpr std::string_view k_SnapshotMacDomain = "crux-std-cxmod-mac-1\n";
-constexpr std::string_view k_SnapshotManifestDomain = "crux-std-cxmod-manifest-1\n";
+constexpr std::string_view k_SnapshotMacDomain = "agni-std-agnimod-mac-1\n";
+constexpr std::string_view k_SnapshotManifestDomain = "agni-std-agnimod-manifest-1\n";
 
 } // namespace
 

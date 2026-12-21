@@ -20,7 +20,7 @@ def share_files() -> dict[str, Path]:
     files = {"agni/stdlib/" + p.relative_to(standard).as_posix(): p for p in standard.rglob("*.agni")}
     if "agni/stdlib/std/math.agni" not in files:
         raise ValueError("cannot verify the staged standard library without its build inputs")
-    for name in ("crux.natvis", "crux_gdb.py", "crux_lldb.py"):
+    for name in ("agni.natvis", "agni_gdb.py", "agni_lldb.py"):
         files["agni/debug/" + name] = ROOT / "runtime/debug" / name
     for name, src in {
         "tomlplusplus/LICENSE": "tomlplusplus/LICENSE",

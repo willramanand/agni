@@ -35,7 +35,7 @@ auto LowerToLlvm(const Program& program, const Partition& partition, std::size_t
         return std::unexpected(k_Api.error());
     }
     Lowering::IrTypes types;
-    LlvmSink sink(**k_Api, context, "crux", *program.m_Target, keepNames);
+    LlvmSink sink(**k_Api, context, "agni", *program.m_Target, keepNames);
     sink.EnableDebug(options.m_Debug);
     auto lowered = Lowering::Lower(program, partition, cgu, options, types, sink);
     if (!lowered.Ok())

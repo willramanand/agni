@@ -8,7 +8,7 @@
 
 namespace Agni::Cli
 {
-// H1.6 (D85): `log` with each `crux-frame` line of a panic trace rewritten
+// H1.6 (D85): `log` with each `agni-frame` line of a panic trace rewritten
 // through llvm-symbolizer against `executable`; unchanged (and `warning` set)
 // when it cannot.
 auto SymbolizeLog(const std::filesystem::path& executable, const std::string& log, std::string& warning) -> std::string;
@@ -29,13 +29,13 @@ struct TraceFrame
 {
     size_t m_Begin, m_End;     // the frame line's bytes in the log, line break included
     std::string_view m_Ending; // "\r\n", "\n" or "" (last line)
-    unsigned m_Index;          // the `crux-frame <n>` field: 0 starts a trace
+    unsigned m_Index;          // the `agni-frame <n>` field: 0 starts a trace
     unsigned long long m_Address;
 };
 struct TraceScan
 {
     std::vector<TraceFrame> m_Frames;
-    std::vector<std::string> m_BuildIds; // each `crux-trace build-id=` header (may be empty)
+    std::vector<std::string> m_BuildIds; // each `agni-trace build-id=` header (may be empty)
     bool m_OverFrames = false;
 };
 // The pure (fuzzed) parts of SymbolizeLog: scan the log, rewrite its frame

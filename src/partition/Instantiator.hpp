@@ -232,7 +232,7 @@ private:
     void DynVtable(Expr& c);
     // c4 slice 2 (D467): an enum's or a primitive's methods all come from impls
     // (D570), written in the type's or the interface's module (coherence) and
-    // linked `crux_fn_<module>$<T>.<m>`. The one whose receiver is this type is
+    // linked `agni_fn_<module>$<T>.<m>`. The one whose receiver is this type is
     // the method (D118: one name per receiver type).
     auto ImplMethod(const Expr& e, const Type& type) const -> std::string;
     // c7 slice 3 (D735): an operator on a type parameter became a bound std::ops

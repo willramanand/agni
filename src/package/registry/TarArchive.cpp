@@ -767,7 +767,7 @@ auto PackTarGzDeterministic(const Fs::path& packageRoot) -> std::expected<Packed
     PackedArchive packed;
     std::vector<uint8_t> tar;
     Hasher treeHasher;
-    treeHasher.Update("crux-git-tree-1\n");
+    treeHasher.Update("agni-git-tree-1\n");
 
     for (const auto& [k_Rel, k_FullPath] : files)
     {

@@ -263,7 +263,7 @@ auto Backend::Arithmetic(const Expr& e, const Value& x, const Value& y) -> Value
         const auto& count = e.m_Args[1]->m_Type;
         const Wide k_Width = t.Bits();
         // RF2.d.5 (F-040): a constant count in [0, bits) cannot trap: no guard, so
-        // `raw >> 60` on a u64 reaches no crux_panic (--deny-panic-from stays quiet).
+        // `raw >> 60` on a u64 reaches no agni_panic (--deny-panic-from stays quiet).
         const auto& folded = e.m_Args[1]->m_Constant;
         const bool k_InRange = folded && *folded >= 0 && *folded < k_Width;
         Value invalid;
@@ -436,7 +436,7 @@ auto Backend::FloatRounding(std::string_view op, const Value& x) -> Value
     return m_Fn.Select(m_Fn.Fcmp(FPred::Olt, k_A, k_Constant(k_F32 ? 0x1p23 : 0x1p52)), r, x);
 }
 // D931: `llvm.fma` without the FMA feature becomes a libm `fma` call: call the exact software
-// fma member of builtins.a instead (crux_math_fma{f}, runtime/math.cpp), lane by lane.
+// fma member of builtins.a instead (agni_math_fma{f}, runtime/math.cpp), lane by lane.
 auto Backend::FloatFma(const Value& a, const Value& b, const Value& c) -> Value
 {
     const class IrType k_Type = a.m_Type;
@@ -447,7 +447,7 @@ auto Backend::FloatFma(const Value& a, const Value& b, const Value& c) -> Value
     const bool k_Vector = k_Type->m_Kind == IrTypeNode::Kind::Vector;
     const class IrType k_Scalar = k_Vector ? k_Type->m_Element : k_Type;
     const auto& callee =
-        m_Module.LookupCallee(k_Scalar->m_Kind == IrTypeNode::Kind::Float ? "crux_math_fmaf" : "crux_math_fma");
+        m_Module.LookupCallee(k_Scalar->m_Kind == IrTypeNode::Kind::Float ? "agni_math_fmaf" : "agni_math_fma");
     if (!k_Vector)
     {
         return m_Fn.Call(callee, {a, b, c}).value_or(Value{});
@@ -491,7 +491,7 @@ auto Backend::FloatMethod(const Expr& e) -> Value
     // The vendored LLVM libc symbol (runtime/math.cpp): libm name, `f` suffix for f32.
     const auto k_Runtime = [&](std::string_view name, const std::vector<Value>& args)
     {
-        const auto& callee = m_Module.LookupCallee("crux_math_" + std::string(name) + (k_F32 ? "f" : ""));
+        const auto& callee = m_Module.LookupCallee("agni_math_" + std::string(name) + (k_F32 ? "f" : ""));
         const std::vector<Arg> k_Passed(args.begin(), args.end());
         return m_Fn.Call(callee, k_Passed).value_or(Value{});
     };
@@ -571,12 +571,12 @@ auto Backend::FloatMethod(const Expr& e) -> Value
     FailInternal("internal error: unknown float method " + std::string(k_Op));
     return {};
 }
-// `x.sin_cos()`: crux_math_sincos{f}(x, &out.0, &out.1) straight into the destination tuple.
+// `x.sin_cos()`: agni_math_sincos{f}(x, &out.0, &out.1) straight into the destination tuple.
 void Backend::FloatSinCos(const Expr& e, const Addr& dest)
 {
     const bool k_F32 = e.m_CastType->m_Name == "f32";
     const auto k_X = Expression(*e.m_Args[0]);
-    const auto& callee = m_Module.LookupCallee(k_F32 ? "crux_math_sincosf" : "crux_math_sincos");
+    const auto& callee = m_Module.LookupCallee(k_F32 ? "agni_math_sincosf" : "agni_math_sincos");
     const auto k_SinOut = m_Fn.Field(dest, 0).Value(m_Types);
     const auto k_CosOut = m_Fn.Field(dest, 1).Value(m_Types);
     m_Fn.Call(callee, {k_X, k_SinOut, k_CosOut});

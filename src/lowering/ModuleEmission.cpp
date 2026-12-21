@@ -20,11 +20,11 @@ void DeclareRuntime(ModuleBuilder& module, const IrTypes& types)
     const auto k_Pointer = types.Ptr();
     const auto k_I32 = types.I32();
     const auto k_Void = types.VoidType();
-    module.Declare({"crux_panic", k_Void, {k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}});
+    module.Declare({"agni_panic", k_Void, {k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}});
     module.Declare(
-        {"crux_allocate", k_Pointer, {types.I64(), types.I64(), k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}});
-    module.Declare({"crux_deallocate", k_Void, {k_Pointer, types.I64(), types.I64(), k_Pointer}, {}, {}});
-    module.Declare({"crux_note_drop", k_Void, {k_Pointer}, {}, {}});
+        {"agni_allocate", k_Pointer, {types.I64(), types.I64(), k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}});
+    module.Declare({"agni_deallocate", k_Void, {k_Pointer, types.I64(), types.I64(), k_Pointer}, {}, {}});
+    module.Declare({"agni_note_drop", k_Void, {k_Pointer}, {}, {}});
 }
 } // namespace
 

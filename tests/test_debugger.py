@@ -18,16 +18,16 @@ MODE:
             (nested, of structs), a view's len + elements via ptr, real fn signatures (H1.2c).
   lldb-async DEBUGGER = lldb: tests/debugger/async.agni at --debug=full O0: an async fn's frame
             locals (parameter, local, awaited result) print after its await resumes (R9).
-  lldb-formatters DEBUGGER = lldb: runtime/debug/crux_lldb.py loaded, views / payload enums /
+  lldb-formatters DEBUGGER = lldb: runtime/debug/agni_lldb.py loaded, views / payload enums /
             optionals / results / i8 print formatted (H1.3b); ArrayList lists its elements and
             String shows its text (R5.4c / R5.5c, tests/debugger/lists.agni).
-  natvis    runtime/debug/crux.natvis is well-formed natvis; Windows: the debug PDB embeds it +
+  natvis    runtime/debug/agni.natvis is well-formed natvis; Windows: the debug PDB embeds it +
             one entry per payload enum (D500).
   pdb       (Windows) the PDB is published with the executable under `<out>.pdb`, which the
             executable names; nothing staged is left; --debug=none retires it.
   lldb | gdb | cdb
             DEBUGGER (the tool path, or "" when CMake found none) breaks by file:line in
-            tests/debugger/lines.agni, `bt` shows the Crux caller line, and a break on crux_panic
+            tests/debugger/lines.agni, `bt` shows the Crux caller line, and a break on agni_panic
             shows the failing check's line. A missing debugger FAILS with an install hint (D77,
             D290, D292), never skips.
 """
@@ -289,7 +289,7 @@ def session(kind: str, debugger: str, exe: Path, breakpoint: str) -> list[str]:
         return [debugger, "-batch", "-ex", f"break {breakpoint}", "-ex", "run", "-ex", "bt", str(exe)]
     # cdb: a source-line breakpoint is `bp `file:line``; a symbol one is `bp module!name`.
     # cdb names the module with `-` as `_` (lines-cdb.exe -> lines_cdb): `lines-cdb!x` only
-    # resolved by chance, so the crux_panic case was flaky.
+    # resolved by chance, so the agni_panic case was flaky.
     command = (cdb_source_breakpoint(breakpoint) if ":" in breakpoint
                else f"bp {exe.stem.replace('-', '_')}!{breakpoint}")
     return [debugger, "-y", str(exe.parent), "-lines", "-c", f"{command}; g; k; q", str(exe)]
@@ -304,7 +304,7 @@ def check_debugger(kind: str, debugger: str, cruxc: str, work: Path) -> int:
     failures = 0
     cases = [
         (f"lines.agni:{TWICE_LINE}", [f"lines.agni:{TWICE_LINE}", f"lines.agni:{CALL_LINE}"]),
-        ("crux_panic", [f"lines.agni:{PANIC_LINE}", f"lines.agni:{BUMP_CALL_LINE}"]),
+        ("agni_panic", [f"lines.agni:{PANIC_LINE}", f"lines.agni:{BUMP_CALL_LINE}"]),
     ]
     for breakpoint, expected in cases:
         result = subprocess.run(session(kind, debugger, exe, breakpoint), capture_output=True, text=True,
@@ -587,13 +587,13 @@ def formatter_cases(kind: str) -> list[tuple[Path, str, int, list[str], list[str
 def formatter_session(kind: str, debugger: str, exe: Path, file: str, line: int,
                       expressions: list[str]) -> list[str]:
     if kind == "lldb":
-        command = [debugger, "-b", "-o", f"command script import {FORMATTERS / 'crux_lldb.py'}",
+        command = [debugger, "-b", "-o", f"command script import {FORMATTERS / 'agni_lldb.py'}",
                    "-o", f"b {file}:{line}", "-o", "run"]
         for expression in expressions:
             command += ["-o", f"frame variable {expression}"]
         return command + ["-o", "kill", str(exe)]
     if kind == "gdb":
-        command = [debugger, "-batch", "-ex", f"source {FORMATTERS / 'crux_gdb.py'}",
+        command = [debugger, "-batch", "-ex", f"source {FORMATTERS / 'agni_gdb.py'}",
                    "-ex", f"break {file}:{line}", "-ex", "run"]
         for expression in expressions:
             command += ["-ex", f"print {expression}"]
@@ -654,17 +654,17 @@ def natvis_errors(text: str, where: str) -> list[str]:
 def check_natvis(cruxc: str, llvm_bin: Path, work: Path) -> int:
     # H1.3b (D500): the shipped natvis is well-formed; on Windows a debug PDB carries it plus one
     # entry per payload enum (not per C-like enum / result shape), and debug off links no natvis.
-    shipped = (FORMATTERS / "crux.natvis").read_text(encoding="utf-8")
-    errors = natvis_errors(shipped, "crux.natvis")
+    shipped = (FORMATTERS / "agni.natvis").read_text(encoding="utf-8")
+    errors = natvis_errors(shipped, "agni.natvis")
     if os.name == "nt":
         exe = work / f"natvis{EXE}"
         build(cruxc, ENUMS, exe, work / "cache-natvis", "--debug=full")
         pdbutil = str(llvm_bin / "llvm-pdbutil")
         streams = subprocess.run([pdbutil, "dump", "-streams", str(exe.with_suffix(".pdb"))],
                                  capture_output=True, text=True, timeout=120).stdout
-        found = re.search(r"Stream (\d+) .*Named Stream \"/src/files/[^\"]*crux\.natvis\"", streams)
+        found = re.search(r"Stream (\d+) .*Named Stream \"/src/files/[^\"]*agni\.natvis\"", streams)
         if not found:
-            errors.append(f"PDB has no crux.natvis stream:\n{streams[-2000:]}")
+            errors.append(f"PDB has no agni.natvis stream:\n{streams[-2000:]}")
         else:
             out = work / "linked.natvis"
             subprocess.run([pdbutil, "export", f"--stream={found.group(1)}", f"--out={out}",
@@ -676,7 +676,7 @@ def check_natvis(cruxc: str, llvm_bin: Path, work: Path) -> int:
                          'Name="std::collection::array_list::ArrayList&lt;*&gt;"', 'Name="std::string::String"'):
                 if want not in linked:
                     errors.append(f"linked natvis lacks {want}")
-            for unwanted in ('Name="enums::Color"', 'Name="Result&lt;i32', "crux:enums"):
+            for unwanted in ('Name="enums::Color"', 'Name="Result&lt;i32', "agni:enums"):
                 if unwanted in linked:
                     errors.append(f"linked natvis has {unwanted}")
     for error in errors:

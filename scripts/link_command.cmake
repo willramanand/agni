@@ -18,7 +18,7 @@ endif()
 set(agni_link_input "agni-link-input.o")
 if(WIN32)
   set(AGNI_RUNTIME_TRIPLE "x86_64-pc-windows-msvc")
-  set(agni_link_output "crux-link-output.exe")
+  set(agni_link_output "agni-link-output.exe")
   # 8 MiB main stack, the Linux/macOS default: values up to the 1 MiB storage limit live in
   # frames. Overflow still faults on the guard page (__chkstk probes).
   # Vendored C step 6c (D-C39): dead sections out, also in /DEBUG builds. An explicit /OPT:REF
@@ -37,7 +37,7 @@ if(WIN32)
   set(agni_link_environment "LIB=${AGNI_HOST_LIB}")
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(AGNI_RUNTIME_TRIPLE "x86_64-unknown-linux-gnu")
-  set(agni_link_output "crux-link-output")
+  set(agni_link_output "agni-link-output")
   set(agni_link_flags "-Wl,--gc-sections")
   if(AGNI_SELECTED_LLD)
     # D-C39: safe ICF (ld.lld only) folds just the sections the objects' address-significance

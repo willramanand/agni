@@ -146,8 +146,8 @@ auto FormatReachMap(const Digest& secret, const SummaryReachMap& map) -> std::st
         }
     }
     Hasher h(secret);
-    h.Update("crux-summary-reach-mac-1\n").Update(body);
-    return std::string("crux-summary-reach-1\nmac ") + ToHex(h.GetDigest()) + '\n' + body;
+    h.Update("agni-summary-reach-mac-1\n").Update(body);
+    return std::string("agni-summary-reach-1\nmac ") + ToHex(h.GetDigest()) + '\n' + body;
 }
 
 // Best-effort cross-process exclusive advisory lock file (non-blocking or short
@@ -348,14 +348,14 @@ StdlibCache::StdlibCache(std::optional<Fs::path> root, const Digest& secret) : m
 auto StdlibCache::ObjectKey(const Digest& secret, const Digest& cguKey) -> Digest
 {
     Hasher h(secret);
-    h.Update("crux-std-obj-key-1\n").Update(cguKey.data(), cguKey.size());
+    h.Update("agni-std-obj-key-1\n").Update(cguKey.data(), cguKey.size());
     return h.GetDigest();
 }
 
 auto StdlibCache::SummaryContextKey(const Digest& secret, std::string_view stdContext) -> Digest
 {
     Hasher h(secret);
-    h.Update("crux-std-summary-ctx-1\n").Update(stdContext);
+    h.Update("agni-std-summary-ctx-1\n").Update(stdContext);
     return h.GetDigest();
 }
 
@@ -406,7 +406,7 @@ auto StdlibCache::ReachPath(const Digest& ctxKey) const -> Fs::path
 
 auto StdlibCache::SnapshotPath(const Digest& ctxKey) const -> Fs::path
 {
-    return m_Root / "snapshot" / (ToHex(ctxKey) + ".cxmod");
+    return m_Root / "snapshot" / (ToHex(ctxKey) + ".agnimod");
 }
 
 auto StdlibCache::LoadSummaries(const Digest& ctxKey) const -> std::optional<SummaryFile>

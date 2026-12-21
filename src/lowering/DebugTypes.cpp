@@ -159,7 +159,7 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
         const Type k_Element = *type.m_Element->m_Element;
         const auto k_Pointer = std::make_shared<Lowering::DebugType>();
         k_Pointer->m_Kind = DebugType::Kind::Pointer;
-        k_Pointer->m_Key = "crux.view.ptr " + DisplayType(k_Element);
+        k_Pointer->m_Key = "agni.view.ptr " + DisplayType(k_Element);
         k_Pointer->m_Name = "*" + DisplayType(k_Element);
         k_Pointer->m_Target = DebugType(k_Element);
         k_Pointer->m_SizeBits = 64;
@@ -176,7 +176,7 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
         {
             const auto k_Pointer = std::make_shared<Lowering::DebugType>();
             k_Pointer->m_Kind = DebugType::Kind::Pointer;
-            k_Pointer->m_Key = "crux.dyn.ptr";
+            k_Pointer->m_Key = "agni.dyn.ptr";
             k_Pointer->m_Name = "*u8";
             k_Pointer->m_Target = DebugType(Type("u8"));
             k_Pointer->m_SizeBits = 64;
@@ -242,7 +242,7 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
             made->m_Name += "Optional<";
         }
         made->m_Name += DisplayType(*innermost) + std::string(depth, '>');
-        made->m_Members.push_back({"tag", 0, k_Tag("crux.optional.tag", "OptionalTag", 8, {{"none", 0}, {"some", 1}})});
+        made->m_Members.push_back({"tag", 0, k_Tag("agni.optional.tag", "OptionalTag", 8, {{"none", 0}, {"some", 1}})});
         const auto k_Element = ComputeStorageLayout(m_Program, *type.m_Element);
         made->m_Members.push_back({"value", AlignUp(1, k_Element.m_Align) * 8, DebugType(*type.m_Element)});
     }
@@ -250,7 +250,7 @@ auto Backend::DebugType(const Type& type) -> std::shared_ptr<const struct DebugT
     {
         // D296: `{tag: ok | err (u32), ok: T, err: E}`; both payloads have their own storage.
         made->m_Kind = DebugType::Kind::Struct;
-        made->m_Members.push_back({"tag", 0, k_Tag("crux.result.tag", "ResultTag", 32, {{"ok", 0}, {"err", 1}})});
+        made->m_Members.push_back({"tag", 0, k_Tag("agni.result.tag", "ResultTag", 32, {{"ok", 0}, {"err", 1}})});
         uint64_t offset = 4;
         const auto k_Element = ComputeStorageLayout(m_Program, *type.m_Element);
         offset = AlignUp(offset, k_Element.m_Align);

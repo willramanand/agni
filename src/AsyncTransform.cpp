@@ -183,7 +183,7 @@ auto TransformBodiesNonthrowing(Program& program, bool rootOnly, OriginCounters 
         }
         if (unit.m_SnapshotHydrated)
         {
-            // G5.0: std.cxmod carries the transformed body and laid-out frame (and its
+            // G5.0: std.agnimod carries the transformed body and laid-out frame (and its
             // layout); transforming again would re-lift the lifted awaits.
             if (!program.m_NominalLayouts->contains(f.m_AsyncOp->m_Type.m_Name.Str()))
             {

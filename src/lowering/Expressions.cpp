@@ -32,7 +32,7 @@
 
 namespace Agni::Lowering
 {
-// A runtime allocation (crux_allocate / crux_try_allocate) is untyped memory that now holds
+// A runtime allocation (agni_allocate / agni_try_allocate) is untyped memory that now holds
 // the payload: the one escape both `new` paths share.
 auto Allocation(IrTypes& types, const Value& pointer, class IrType payload) -> Addr
 {
@@ -350,7 +350,7 @@ auto Backend::ExpressionValue(const Expr& e) -> Value
         // R5.1a: the payload's own alignment (`@layout::align(64)` gets a 64-aligned block).
         const auto k_Held = Ir(payload);
         auto allocated =
-            m_Fn.Call(m_Module.LookupCallee("crux_allocate"),
+            m_Fn.Call(m_Module.LookupCallee("agni_allocate"),
                       {m_Fn.SizeOf(k_Held), m_Fn.Integer(m_Types.I64(), std::to_string(m_Types.Alignment(k_Held))),
                        k_Label, m_SourceGlobal.Value(m_Types), m_Fn.Integer(m_Types.I32(), std::to_string(ln)),
                        m_Fn.Integer(m_Types.I32(), std::to_string(col))});

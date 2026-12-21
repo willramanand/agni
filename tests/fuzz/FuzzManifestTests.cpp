@@ -68,8 +68,8 @@ void Require(bool condition, const char* what)
 auto Sign(const Digest& key, std::string_view body) -> std::string
 {
     Agni::Hasher mac(key);
-    mac.Update("crux-cgu-manifest-mac-1\n").Update(body);
-    return "crux-cgu-manifest 4\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
+    mac.Update("agni-cgu-manifest-mac-1\n").Update(body);
+    return "agni-cgu-manifest 4\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
 }
 
 // Parses `bytes` under both bounds and checks every accepted manifest. Returns whether the
@@ -99,8 +99,8 @@ constexpr size_t k_SmallInputBound = 1024;
 auto SignInput(const Digest& key, std::string_view body) -> std::string
 {
     Agni::Hasher mac(key);
-    mac.Update("crux-input-manifest-mac-1\n").Update(body);
-    return "crux-input-manifest 1\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
+    mac.Update("agni-input-manifest-mac-1\n").Update(body);
+    return "agni-input-manifest 1\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
 }
 
 auto ExerciseInput(std::string_view bytes) -> bool
@@ -180,12 +180,12 @@ void WriteInputSeeds(const Put& put)
     const auto& text = *k_Formatted;
     const auto k_Head = "context " + Agni::ToHex(MakeKey(60)) + "\noutput 0:\ncgus " + Agni::ToHex(MakeKey(61)) +
                         " 0\nexe " + Agni::ToHex(MakeKey(62)) + '\n';
-    const auto k_File = "file " + Agni::ToHex(MakeKey(63)) + " 1 7:main.agni\n";
+    const auto k_File = "file " + Agni::ToHex(MakeKey(63)) + " 1 9:main.agni\n";
     put("accept-input-valid", text);
     put("accept-input-minimal", SignInput(k_Secret, k_Head + k_File + "end\n"));
     put("refuse-input-truncated", text.substr(0, text.size() - 1));
     put("refuse-input-empty", "");
-    put("refuse-input-header-only", "crux-input-manifest 1\n");
+    put("refuse-input-header-only", "agni-input-manifest 1\n");
     auto badMac = text;
     badMac[26] = badMac[26] == '0' ? '1' : '0';
     put("refuse-input-bad-mac", badMac);
@@ -206,13 +206,13 @@ void WriteInputSeeds(const Put& put)
         SignInput(k_Secret, k_Head + "file " + Agni::ToHex(MakeKey(63)) + " 1 99:main.agni\nend\n"));
     put("refuse-input-size-over-limit",
         SignInput(k_Secret, k_Head + "file " + Agni::ToHex(MakeKey(63)) + ' ' +
-                                std::to_string(Agni::k_ObjectSizeLimit + 1) + " 7:main.agni\nend\n"));
+                                std::to_string(Agni::k_ObjectSizeLimit + 1) + " 9:main.agni\nend\n"));
     put("refuse-input-leading-zero",
-        SignInput(k_Secret, k_Head + "file " + Agni::ToHex(MakeKey(63)) + " 01 7:main.agni\nend\n"));
+        SignInput(k_Secret, k_Head + "file " + Agni::ToHex(MakeKey(63)) + " 01 9:main.agni\nend\n"));
     put("refuse-input-probe-kind", SignInput(k_Secret, k_Head + k_File + "probe z 1:a 0: 1:0\nend\n"));
     put("refuse-input-probe-first", SignInput(k_Secret, k_Head + "probe e 1:a 0: 1:0\n" + k_File + "end\n"));
     put("refuse-input-crlf",
-        SignInput(k_Secret, k_Head + "file " + Agni::ToHex(MakeKey(63)) + " 1 7:main.agni\r\nend\n"));
+        SignInput(k_Secret, k_Head + "file " + Agni::ToHex(MakeKey(63)) + " 1 9:main.agni\r\nend\n"));
     put("refuse-input-trailing-bytes", SignInput(k_Secret, k_Head + k_File + "end\nx"));
     put("refuse-input-cgu-count",
         SignInput(k_Secret, "context " + Agni::ToHex(MakeKey(60)) + "\noutput 0:\ncgus " + Agni::ToHex(MakeKey(61)) +
@@ -260,7 +260,7 @@ auto WriteSeeds(const std::filesystem::path& directory) -> int
     k_Put("accept-size-limit", Sign(k_Secret, Line(k_Key, k_Digest, std::to_string(Agni::k_ObjectSizeLimit)) + k_Exe));
     k_Put("refuse-truncated", text.substr(0, text.size() - 1));
     k_Put("refuse-empty", "");
-    k_Put("refuse-header-only", "crux-cgu-manifest 4\n");
+    k_Put("refuse-header-only", "agni-cgu-manifest 4\n");
     auto padded = text;
     padded.resize(Agni::ManifestSizeBound(k_SmallBound) + 1, '\n');
     k_Put("refuse-oversized", padded);

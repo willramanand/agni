@@ -160,19 +160,19 @@ void FastX64Sink::EntryPoint(const Callee& mainCallee, const Attributes&, const 
     };
     if (hooks.m_Args)
     {
-        k_CallHook("crux_rt_set_args", {m_Types.I32(), m_Types.Ptr()}, {ParamRef("%argc"), ParamRef("%argv")});
+        k_CallHook("agni_rt_set_args", {m_Types.I32(), m_Types.Ptr()}, {ParamRef("%argc"), ParamRef("%argv")});
     }
     if (hooks.m_IgnoreSigpipe)
     {
-        k_CallHook("crux_rt_ignore_sigpipe", {}, {});
+        k_CallHook("agni_rt_ignore_sigpipe", {}, {});
     }
     if (hooks.m_MainThread)
     {
-        k_CallHook("crux_rt_record_main_thread", {}, {});
+        k_CallHook("agni_rt_record_main_thread", {}, {});
     }
     if (hooks.m_Executable)
     {
-        k_CallHook("crux_rt_mark_executable", {}, {});
+        k_CallHook("agni_rt_mark_executable", {}, {});
     }
     if (!hooks.m_PanicHook.empty())
     {
@@ -180,7 +180,7 @@ void FastX64Sink::EntryPoint(const Callee& mainCallee, const Attributes&, const 
         ph.m_Name = hooks.m_PanicHook;
         ph.m_Result = m_Types.VoidType();
         ph.m_Params = {m_Types.Ptr()};
-        k_CallHook("crux_rt_set_panic_hook", {m_Types.Ptr()}, {FunctionAddress(ph)});
+        k_CallHook("agni_rt_set_panic_hook", {m_Types.Ptr()}, {FunctionAddress(ph)});
     }
     const Ref k_Res = Call(mainCallee, {}, {});
     if (mainCallee.m_Result->m_Kind == IrTypeNode::Kind::Int)
@@ -212,13 +212,13 @@ void FastX64Sink::FuzzEntryPoint(const Callee&, const Attributes&)
 void FastX64Sink::TestEntryPoint(const std::vector<Callee>& tests, const std::string& list,
                                  const Attributes& attributes)
 {
-    EmitRunnerEntryPoint("crux_test_main", ".test.table", ".test.list", tests, list, attributes);
+    EmitRunnerEntryPoint("agni_test_main", ".test.table", ".test.list", tests, list, attributes);
 }
 
 void FastX64Sink::BenchEntryPoint(const std::vector<Callee>& benches, const std::string& list,
                                   const Attributes& attributes)
 {
-    EmitRunnerEntryPoint("crux_bench_main", ".bench.table", ".bench.list", benches, list, attributes);
+    EmitRunnerEntryPoint("agni_bench_main", ".bench.table", ".bench.list", benches, list, attributes);
 }
 
 auto FastX64Sink::Vtable(const std::string& name, bool comdat, const std::vector<Callee>& slots,

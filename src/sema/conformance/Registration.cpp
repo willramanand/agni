@@ -363,7 +363,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     {
                         if (r.m_DefaultTemplate)
                         {
-                            const std::string k_Link = "crux_fn_" + unit.m_Module.m_Name + "$stmt$" +
+                            const std::string k_Link = "agni_fn_" + unit.m_Module.m_Name + "$stmt$" +
                                                        std::to_string(index) + '$' + k_Key + '.' + r.m_Name;
                             Function* fn = SynthesizeDefaultMethod(
                                 program, m_Defaults, unit, *interface, r, target, impl.m_Target.m_Name.Str(), k_Link,
@@ -869,7 +869,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                             }
                         }
                         const std::string k_Link =
-                            "crux_fn_" + unit.m_Module.m_Name + '$' + decl.m_Target.m_Name.Str() + '.' + r.m_Name;
+                            "agni_fn_" + unit.m_Module.m_Name + '$' + decl.m_Target.m_Name.Str() + '.' + r.m_Name;
                         f = SynthesizeDefaultMethod(program, m_Defaults, unit, interface, r, target,
                                                     decl.m_Target.m_Name.Str(), k_Link, decl.m_Span, k_Exposed,
                                                     ownerGenerics, entry.m_Interface.m_InstanceArguments,

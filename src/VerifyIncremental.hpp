@@ -19,7 +19,7 @@
 
 namespace Agni
 {
-// Record lines (tab-separated): "crux-build-record-1", "output <abs path>", "noop 0|1", then one
+// Record lines (tab-separated): "agni-build-record-1", "output <abs path>", "noop 0|1", then one
 // "cgu <index> <name> <key hex> <digest hex> <reused 0|1> <object path>" per CGU.
 auto BuildRecordHeader(const std::filesystem::path& output, bool noop) -> std::string;
 auto BuildRecordCgu(size_t index, const std::string& name, const std::string& key, const std::string& digest,

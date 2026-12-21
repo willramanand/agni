@@ -30,8 +30,8 @@ using CacheInternal::ParseSize;
 
 namespace
 {
-constexpr std::string_view k_InputHeader = "crux-input-manifest 1\n";
-constexpr std::string_view k_InputMacDomain = "crux-input-manifest-mac-1\n";
+constexpr std::string_view k_InputHeader = "agni-input-manifest 1\n";
+constexpr std::string_view k_InputMacDomain = "agni-input-manifest-mac-1\n";
 auto InputMac(const Digest& secret, std::string_view body) -> Digest
 {
     Hasher hasher(secret);
@@ -110,7 +110,7 @@ auto InputManifestSizeBound() -> size_t
 auto InputContext(const Digest& secret, const std::vector<std::string>& fields) -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-input-context-1\n");
+    hasher.Update("agni-input-context-1\n");
     HashField(hasher, std::to_string(fields.size()));
     for (const auto& value : fields)
     {

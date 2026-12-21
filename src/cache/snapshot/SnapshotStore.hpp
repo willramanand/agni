@@ -1,16 +1,16 @@
 #pragma once
 
-// Phase 8A: MAC-verified binary pre-compiled stdlib snapshot (`std.cxmod`) in
+// Phase 8A: MAC-verified binary pre-compiled stdlib snapshot (`std.agnimod`) in
 // `AGNI_STD_CACHE`.
 //
 // Stores a self-contained, position-independent binary bundle of checked &
 // borrow-checked `shipped_std` units (source text + target-selected, checked
 // `Module` AST + borrow results + `Program`-level
 // nominal/conformance/layout/body-check tables) under
-// `<std_cache>/snapshot/<ctx_key>.cxmod`.
+// `<std_cache>/snapshot/<ctx_key>.agnimod`.
 //
 // Security & soundness invariants:
-//   - Magic `"CXMD01\0\0"`, version `kStdSnapshotVersion`, keyed BLAKE3 MAC
+//   - Magic `"AGMD01\0\0"`, version `kStdSnapshotVersion`, keyed BLAKE3 MAC
 //   verified in
 //     constant time over the entire header + payload BEFORE parsing any payload
 //     byte.
@@ -197,7 +197,7 @@ auto AttachStdAsyncPoll(Program& program, StdSnapshotUnitFixups::AsyncFnFixup& f
 
 // Serializes all checked `shipped_std` units & pure-std `Program` tables from
 // `program` (optionally union-merging untouched valid units from
-// `existing_to_merge`) into a MAC-signed `std.cxmod` byte buffer. Returns
+// `existing_to_merge`) into a MAC-signed `std.agnimod` byte buffer. Returns
 // nullopt if any unit is un-snapshotable or size exceeds cap.
 auto SerializeStdSnapshot(const Digest& secret, const Digest& contextDigest, const Program& program,
                           const std::filesystem::path& stdRoot, const StdSnapshot* existingToMerge = nullptr)

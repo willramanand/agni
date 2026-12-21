@@ -51,8 +51,8 @@ using CacheInternal::UnitPlacementDigest;
 
 namespace
 {
-constexpr std::string_view k_PartitionMemoHeader = "crux-partition-memo 1\n";
-constexpr std::string_view k_PartitionMemoMacDomain = "crux-partition-memo-mac-1\n";
+constexpr std::string_view k_PartitionMemoHeader = "agni-partition-memo 1\n";
+constexpr std::string_view k_PartitionMemoMacDomain = "agni-partition-memo-mac-1\n";
 
 auto PartitionMemoMac(const Digest& secret, std::string_view body) -> Digest
 {
@@ -109,7 +109,7 @@ auto ComputePartitionSlotKey(const Digest& secret, const Program& program, int o
                              const ReachabilityOptions& reachOpts) -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-partition-slot-1\n");
+    hasher.Update("agni-partition-slot-1\n");
     HashField(hasher, PartitionCompilerFingerprint(program));
     HashField(hasher, std::to_string(optLevel));
     const auto k_O2Env = TryEnvironmentValue("AGNI_INTERNAL_O2_CGUS");
@@ -191,7 +191,7 @@ auto ComputePartitionMemoKey(const Digest& secret, const Program& program, int o
     }
 
     Hasher progHasher(secret);
-    progHasher.Update("crux-partition-program-1\n");
+    progHasher.Update("agni-partition-program-1\n");
     HashField(progHasher, info.m_SlotKey);
     HashField(progHasher, std::to_string(program.m_Order.size()));
     for (const size_t k_U : program.m_Order)

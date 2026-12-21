@@ -48,12 +48,12 @@ LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvmContext, const std::s
             m_Resources.m_Module, functionName,
             m_Api.m_LlvmFunctionType(result, params.data(), static_cast<unsigned>(params.size()), 0));
     };
-    auto* panic = k_DeclareRuntime("crux_panic", none, {ptr, ptr, i32, i32});
+    auto* panic = k_DeclareRuntime("agni_panic", none, {ptr, ptr, i32, i32});
     AddAttributes(panic, nullptr, static_cast<unsigned>(LLVMAttributeFunctionIndex),
                   {{Lowering::Attribute::Cold, Lowering::Attribute::NoUnwind, Lowering::Attribute::NoReturn}});
-    k_DeclareRuntime("crux_allocate", ptr, {i64, i64, ptr, ptr, i32, i32});
-    k_DeclareRuntime("crux_deallocate", none, {ptr, i64, i64, ptr});
-    k_DeclareRuntime("crux_note_drop", none, {ptr});
+    k_DeclareRuntime("agni_allocate", ptr, {i64, i64, ptr, ptr, i32, i32});
+    k_DeclareRuntime("agni_deallocate", none, {ptr, i64, i64, ptr});
+    k_DeclareRuntime("agni_note_drop", none, {ptr});
 }
 LlvmSink::~LlvmSink()
 {

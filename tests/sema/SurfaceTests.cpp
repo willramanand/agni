@@ -48,7 +48,7 @@ pkg_only helper
 fn World.step(&mut (surface.World),):i32 receiver=1 abi=0C references=non_escaping rview=mut:events,&:velocities replace=0 unsafe=0 never=0 async=0 const=0 features=
 fn World.noop(&(surface.World),):i32 receiver=1 abi=0C references=non_escaping rview= replace=0 unsafe=0 never=0 async=0 const=0 features=
 fn identity<T>(T,):T receiver=0 abi=0C references=non_escaping replace=0 unsafe=0 never=0 async=0 const=0 features=
-const fn crux_fn_surface$bump  $0{0  - - -{8 (6 + i32(3 n i32 $0)(3 offset i32 5 0 0 0)) - - - - - -} - - - -}
+const fn agni_fn_surface$bump  $0{0  - - -{8 (6 + i32(3 n i32 $0)(3 offset i32 5 0 0 0)) - - - - - -} - - - -}
 fn bump(i32,):i32 receiver=0 abi=0C references=non_escaping replace=0 unsafe=0 never=0 async=0 const=1 features=
 fn helper():i32 receiver=0 abi=0C references=non_escaping replace= unsafe=0 never=0 async=0 const=0 features=
 )";

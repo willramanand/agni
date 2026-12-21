@@ -366,7 +366,7 @@ auto UnitEffectMultisetDigest(const Program& program, size_t index, const Summar
 
     std::sort(items.begin(), items.end());
     Hasher hasher;
-    hasher.Update("crux-unit-fx-multiset-1\n");
+    hasher.Update("agni-unit-fx-multiset-1\n");
     HashField(hasher, std::to_string(items.size()));
     for (const auto& item : items)
     {
@@ -383,7 +383,7 @@ auto UnitPlacementDigest(const Digest& secret, const Program& program, size_t in
     const auto& unit = *program.m_Units.at(index);
     const auto& text = unit.m_Source->m_Text;
     Hasher hasher(secret);
-    hasher.Update("crux-unit-placement-2\n");
+    hasher.Update("agni-unit-placement-2\n");
     HashField(hasher, UnitProviderContextDigest(program, index));
     // PartitionMemo caches the exact per-CGU `non_generic_fns` list, so include
     // every function's link_name (including private helpers and closures omitted

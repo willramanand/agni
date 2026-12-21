@@ -12,7 +12,7 @@ namespace Agni
 class StatIndex;
 
 // Keyed digest of a build product (object or executable): keyed BLAKE3 of
-// "crux-file-1\n" + `bytes`. The domain prefix keeps a product digest from ever
+// "agni-file-1\n" + `bytes`. The domain prefix keeps a product digest from ever
 // equalling a manifest MAC or key.
 auto ProductDigest(const Digest& secret, std::string_view bytes) -> Digest;
 

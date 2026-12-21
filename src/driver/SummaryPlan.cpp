@@ -142,10 +142,10 @@ auto SummaryPlan::Read(const FileRequest& fileRequest, const FilePlan& filePlan,
                         std::error_code ec;
                         summaries->m_Miss = !Fs::exists(k_SummaryFile, ec) && !ec ? "missing_file" : "invalid_file";
                     }
-                    // When `std.cxmod` snapshot is active, leave `std_loaded` off so any
+                    // When `std.agnimod` snapshot is active, leave `std_loaded` off so any
                     // unhydrated stdlib units check with complete bodies and publish a 100%
                     // self-contained snapshot (avoiding partial/skipped bodies in
-                    // `std.cxmod`).
+                    // `std.agnimod`).
                     if (snapshots.m_StdCache && snapshots.m_StdCache->Enabled() && !snapshots.m_StdSnapshotWant)
                     {
                         if (auto stdSum = snapshots.m_StdCache->LoadSummaries(snapshots.m_StdCtxKey))

@@ -556,8 +556,8 @@ fn main(): i32 {
         self.assertTrue(ll_files, "expected --emit-llvm output")
         if ll_files:
             all_ir = [(p, p.read_text(encoding="utf-8", errors="replace")) for p in ll_files]
-            self.assertFalse(any("crux_std_task_reactor" in ir or "crux_fn_std.task.reactor" in ir for _, ir in all_ir))
-            self.assertFalse(any("crux_fn_std.thread$" in ir for _, ir in all_ir))
+            self.assertFalse(any("crux_std_task_reactor" in ir or "agni_fn_std.task.reactor" in ir for _, ir in all_ir))
+            self.assertFalse(any("agni_fn_std.thread$" in ir for _, ir in all_ir))
             spin_irs = [ir for _, ir in all_ir if "block_on_spin" in ir]
             self.assertTrue(spin_irs, "expected IR instantiating block_on_spin")
             for ir in spin_irs:

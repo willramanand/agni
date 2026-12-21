@@ -1,4 +1,4 @@
-"""L4.9 Part 1: Generalized Per-Package Checked Snapshots (.cxpkgmod) tests.
+"""L4.9 Part 1: Generalized Per-Package Checked Snapshots (.agnipkgmod) tests.
 
 The CMake-built package snapshot probe checks the following behaviors.
   1. Real Agni multi-module package load -> check -> check_borrows -> async_transform ->
@@ -66,7 +66,7 @@ def run_probe(work: Path) -> str:
         os.symlink(cache_dir, linked_dir, target_is_directory=True)
     try:
         link_res = subprocess.run(
-            [str(probe_exe), "--refuse-link", str(linked_dir), str(cache_dir / "pkg_alpha.cxpkgmod")],
+            [str(probe_exe), "--refuse-link", str(linked_dir), str(cache_dir / "pkg_alpha.agnipkgmod")],
             capture_output=True,
             text=True,
             timeout=60,
@@ -75,7 +75,7 @@ def run_probe(work: Path) -> str:
             raise AssertionError(
                 f"symlink refusal probe failed ({link_res.returncode}):\nSTDOUT:\n{link_res.stdout}\nSTDERR:\n{link_res.stderr}"
             )
-        assert not (cache_dir / "victim.cxpkgmod").exists()
+        assert not (cache_dir / "victim.agnipkgmod").exists()
         assert "ok l4_9_symlink_refusal" in link_res.stdout
     finally:
         if os.name == "nt" and linked_dir.exists() and not linked_dir.is_symlink():
@@ -227,14 +227,14 @@ class L49PackageSnapshotTests(unittest.TestCase):
             for p in (dep_lib, mid_dir / "src" / "lib.agni", app_dir / "src" / "main.agni"):
                 os.utime(p, ns=(old_ns, old_ns))
 
-            # 1. Cold check: misses both dependency packages and writes two .cxpkgmod snapshots.
+            # 1. Cold check: misses both dependency packages and writes two .agnipkgmod snapshots.
             c1 = run_check("cold")
             self.assertEqual(c1["pkg_snapshot_misses"], 2, c1)
             self.assertEqual(c1["pkg_snapshot_hits"], 0, c1)
-            pkg_mods = list((cache_dir / "packages").glob("*.cxpkgmod"))
+            pkg_mods = list((cache_dir / "packages").glob("*.agnipkgmod"))
             self.assertEqual(len(pkg_mods), 2, pkg_mods)
 
-            # 2. Warm check: hits both dep and mid and hydrates both from `.cxpkgmod`.
+            # 2. Warm check: hits both dep and mid and hydrates both from `.agnipkgmod`.
             c2 = run_check("warm")
             self.assertEqual(c2["pkg_snapshot_hits"], 2, c2)
             self.assertEqual(c2["pkg_snapshot_misses"], 0, c2)
@@ -326,7 +326,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             run_app = subprocess.run([str(exe_out)], capture_output=True, timeout=30)
             self.assertEqual(run_app.returncode, 26)  # mid_calc(5) = (5 + 15 + 5) + 1 = 26
 
-            # 7. Verify direct `agni check` with `--source-plan` + `--timings` hits both `.cxpkgmod`,
+            # 7. Verify direct `agni check` with `--source-plan` + `--timings` hits both `.agnipkgmod`,
             # and verify consumed `@codegen::inline` edit in `dep` DOES invalidate `mid` when used.
             plan_path = ws / "direct_source_plan.toml"
             plan_text = (
@@ -588,7 +588,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             self.assertEqual(c4["pkg_snapshot_misses"], 2, c4)
             self.assertEqual(c4["pkg_snapshot_hits"], 0, c4)
 
-            # 3) Error inside non-entry dep module refuses caching `.cxpkgmod`.
+            # 3) Error inside non-entry dep module refuses caching `.agnipkgmod`.
             bad_cache = ws / "bad_cache"
             (dep_dir / "src" / "sub.agni").write_text(
                 "module sub;\npub fn broken(): i32 { return true; }\n",
@@ -616,7 +616,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
                 timeout=120,
             )
             self.assertNotEqual(bad_res.returncode, 0)
-            pkg_snaps = list((bad_cache / "packages").glob("*.cxpkgmod")) if (bad_cache / "packages").exists() else []
+            pkg_snaps = list((bad_cache / "packages").glob("*.agnipkgmod")) if (bad_cache / "packages").exists() else []
             self.assertEqual(pkg_snaps, [], f"broken non-entry module must not cache: {pkg_snaps}")
 
     def test_pkg_snapshot_parametric_entry_methods_and_tuples(self) -> None:
@@ -733,7 +733,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             c1 = run_cmd("check", "cold")
             self.assertEqual(c1["pkg_snapshot_misses"], 1, c1)
 
-            # Edit app so `check` and `build` run fresh against hydrated `dep.cxpkgmod`:
+            # Edit app so `check` and `build` run fresh against hydrated `dep.agnipkgmod`:
             # - generic wrapper calls `.join()` on entry-unit parametric `Handle<R>`
             # - tuple destructuring consumes `(u16, u16)` and `(ArrayList<String?>, i32)`
             app_main.write_text(

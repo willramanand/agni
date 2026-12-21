@@ -46,7 +46,7 @@ auto LowerIrType(IrTypes& types, const Program& program, const Type& t) -> IrTyp
                                      return LowerIrType(types, program, *k_Found->second->m_ReprType);
                                  }
                              }
-                             return types.Named("crux_user_" + named.m_Name);
+                             return types.Named("agni_user_" + named.m_Name);
                          });
     if (!shape)
     {
@@ -218,7 +218,7 @@ auto Backend::DropName(const Type& type) -> std::string
     }
     // Named after the type, not a counter: every CGU that drops the type defines the same
     // helper, which the linker folds (D34).
-    auto name = "crux_drop$" + type.m_Name;
+    auto name = "agni_drop$" + type.m_Name;
     m_DropNames[type.m_Name] = name;
     m_DropTypes.push_back(type);
     m_Module.Declare({name, m_Types.VoidType(), {m_Types.Ptr()}, {Ir(type)}, {}});
@@ -229,14 +229,14 @@ auto Backend::DropName(const Type& type) -> std::string
 // struct reaches itself only through a pointer, which never names the pointee.
 void Backend::DefineNamed(IrType named)
 {
-    // `%crux_user_Res`, or `%"crux_user_Opt<i32>"` (llvm_name quotes a generic instance; an Agni
+    // `%agni_user_Res`, or `%"agni_user_Opt<i32>"` (llvm_name quotes a generic instance; an Agni
     if (HasFailure())
     {
         return;
     }
     // type name holds no `"` / `\` / control byte, so nothing inside is escaped).
-    static constexpr std::string_view k_Prefix = "%crux_user_";
-    static constexpr std::string_view k_Quoted = "%\"crux_user_";
+    static constexpr std::string_view k_Prefix = "%agni_user_";
+    static constexpr std::string_view k_Quoted = "%\"agni_user_";
     const auto& spelling = named.Text();
     std::string name;
     if (spelling.starts_with(k_Prefix))

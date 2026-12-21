@@ -36,7 +36,7 @@ MAXIMUM = {
     "abi.cpp": {"assume": 1},
     # Assume: an async poll's `self` pointer (R9 step 4) and its `Cx` pointer (L10.6b/L10.8).
     "async.cpp": {"assume": 2},
-    # Assume: referent() (dereference, borrowed match / if-let scrutinee) and crux_allocate result.
+    # Assume: referent() (dereference, borrowed match / if-let scrutinee) and agni_allocate result.
     "expressions.cpp": {"assume": 2},
     # Assume: slice data in array_storage().
     "References.cpp": {"assume": 1},

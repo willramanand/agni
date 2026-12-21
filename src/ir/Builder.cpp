@@ -1024,7 +1024,7 @@ void FunctionBuilder::Guard(const Value& failure, const Addr& message, const Add
         return;
     }
     begin(k_Fail);
-    const auto& panic = m_Module.LookupCallee("crux_panic");
+    const auto& panic = m_Module.LookupCallee("agni_panic");
     if (HasError())
     {
         return;

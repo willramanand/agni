@@ -194,7 +194,7 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
     if (m_Options.m_TypeFault)
     {
         // Fault injection: an i64 stored through a pointer to i32 must never print.
-        m_Fn.Store(m_Fn.Integer(m_Types.I64(), "0"), m_Fn.StackSlot("%crux.fault", m_Types.I32()));
+        m_Fn.Store(m_Fn.Integer(m_Types.I64(), "0"), m_Fn.StackSlot("%agni.fault", m_Types.I32()));
         if (m_Fn.HasError())
         {
             FailInternal(std::string(m_Fn.Error()));
@@ -310,8 +310,8 @@ void Backend::EmitFaults()
     {
         // Fault injection: a definition whose entry block never ends; only the LLVM verifier
         // can reject it (the builder takes it as already terminated).
-        m_Module.Declare({"crux.fault", m_Types.VoidType(), {}, {}, {}});
-        m_Fn.Define("internal", m_Module.LookupCallee("crux.fault"), {}, {});
+        m_Module.Declare({"agni.fault", m_Types.VoidType(), {}, {}, {}});
+        m_Fn.Define("internal", m_Module.LookupCallee("agni.fault"), {}, {});
         m_Fn.SetEnded(true);
         CloseFunction();
     }
@@ -319,8 +319,8 @@ void Backend::EmitFaults()
     {
         // Fault injection (D24): an AArch64-only intrinsic the verifier accepts and x86
         // instruction selection cannot select, so LLVM reports a fatal error during emission.
-        m_Module.Declare({"crux.fault.fatal", m_Types.VoidType(), {}, {}, {}});
-        m_Fn.Define("internal", m_Module.LookupCallee("crux.fault.fatal"), {}, {});
+        m_Module.Declare({"agni.fault.fatal", m_Types.VoidType(), {}, {}, {}});
+        m_Fn.Define("internal", m_Module.LookupCallee("agni.fault.fatal"), {}, {});
         const auto k_Pointer = m_Types.Ptr();
         const auto& irg = m_Module.Intrinsic({"llvm.aarch64.irg", k_Pointer, {k_Pointer, m_Types.I64()}, {{}, {}}, {}});
         m_Fn.Call(irg, {m_Fn.Poison(k_Pointer), m_Fn.Integer(m_Types.I64(), "0")});

@@ -746,8 +746,8 @@ auto TestKey(unsigned char seed) -> Digest
 auto SignedManifest(const Digest& secret, const std::string& body) -> std::string
 {
     Hasher mac(secret);
-    mac.Update("crux-cgu-manifest-mac-1\n").Update(body);
-    return "crux-cgu-manifest 4\nmac " + mac.GetHexDigest() + '\n' + body;
+    mac.Update("agni-cgu-manifest-mac-1\n").Update(body);
+    return "agni-cgu-manifest 4\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 void ManifestFormat(const Digest& secret)
 {
@@ -859,8 +859,8 @@ void ManifestFormat(const Digest& secret)
 auto SignedCopies(const Digest& secret, const std::string& body) -> std::string
 {
     Hasher mac(secret);
-    mac.Update("crux-cgu-copies-mac-1\n").Update(body);
-    return "crux-cgu-copies 1\nmac " + mac.GetHexDigest() + '\n' + body;
+    mac.Update("agni-cgu-copies-mac-1\n").Update(body);
+    return "agni-cgu-copies 1\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 // P2 a4 (D-P2.31): copy records only steer which key a build tries; still MAC'd + bounded.
 void CopiesFormat(const Digest& secret, const Fs::path& directory)
@@ -1055,8 +1055,8 @@ void ObjectStore(const Fs::path& directory, const Digest& secret)
 auto SignedInput(const Digest& secret, const std::string& body) -> std::string
 {
     Hasher mac(secret);
-    mac.Update("crux-input-manifest-mac-1\n").Update(body);
-    return "crux-input-manifest 1\nmac " + mac.GetHexDigest() + '\n' + body;
+    mac.Update("agni-input-manifest-mac-1\n").Update(body);
+    return "agni-input-manifest 1\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 auto SampleInput() -> InputManifest
 {
@@ -1118,9 +1118,9 @@ void InputManifestFormat(const Digest& secret, const Fs::path& directory)
     const auto k_Body = text.substr(text.find('\n', 22) + 1);
     {
         Hasher mac(secret);
-        mac.Update("crux-cgu-manifest-mac-1\n").Update(k_Body);
+        mac.Update("agni-cgu-manifest-mac-1\n").Update(k_Body);
         Require(
-            !ParseInputManifest(secret, "crux-input-manifest 1\nmac " + mac.GetHexDigest() + '\n' + k_Body, k_Bound),
+            !ParseInputManifest(secret, "agni-input-manifest 1\nmac " + mac.GetHexDigest() + '\n' + k_Body, k_Bound),
             "input: a CGU-manifest MAC does not authenticate an input manifest");
     }
     // Correctly MAC'd, grammatically wrong.
@@ -1211,20 +1211,20 @@ void InputManifestFormat(const Digest& secret, const Fs::path& directory)
 auto SignedSummary(const Digest& secret, const std::string& body) -> std::string
 {
     Hasher mac(secret);
-    mac.Update("crux-summary-mac-3\n").Update(body);
-    return "crux-summary-3\nmac " + mac.GetHexDigest() + '\n' + body;
+    mac.Update("agni-summary-mac-3\n").Update(body);
+    return "agni-summary-3\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 auto SignedSummaryV4(const Digest& secret, const std::string& body) -> std::string
 {
     Hasher mac(secret);
-    mac.Update("crux-summary-mac-4\n").Update(body);
-    return "crux-summary-4\nmac " + mac.GetHexDigest() + '\n' + body;
+    mac.Update("agni-summary-mac-4\n").Update(body);
+    return "agni-summary-4\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 auto SignedSummaryV5(const Digest& secret, const std::string& body) -> std::string
 {
     Hasher mac(secret);
-    mac.Update("crux-summary-mac-5\n").Update(body);
-    return "crux-summary-5\nmac " + mac.GetHexDigest() + '\n' + body;
+    mac.Update("agni-summary-mac-5\n").Update(body);
+    return "agni-summary-5\nmac " + mac.GetHexDigest() + '\n' + body;
 }
 
 // P2 b4 slice 2: the size sidecar bounds the pre-load read; it is MAC'd like the file.
@@ -1409,7 +1409,7 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
     };
     written.m_Units.push_back(u);
     const auto k_Text = FormatSummaries(secret, written);
-    Require(k_Text.starts_with("crux-summary-4\n"), "v4 header written");
+    Require(k_Text.starts_with("agni-summary-4\n"), "v4 header written");
 
     const auto k_Read = k_ParseChecked(secret, k_Text, k_Text.size());
     Require(k_Read.m_Units.size() == 1 && k_Read.m_Units[0].m_Effects == u.m_Effects, "v4 fx round trip");
@@ -1498,8 +1498,8 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
                   {
                       Hasher mac(secret);
                       const std::string k_Body = "unit " + k_P + ' ' + k_I + " 0\n";
-                      mac.Update("crux-summary-mac-4\n").Update(k_Body);
-                      return ParseSummariesChecked(secret, "crux-summary-3\nmac " + mac.GetHexDigest() + '\n' + k_Body,
+                      mac.Update("agni-summary-mac-4\n").Update(k_Body);
+                      return ParseSummariesChecked(secret, "agni-summary-3\nmac " + mac.GetHexDigest() + '\n' + k_Body,
                                                    1U << 20U)
                           .has_value();
                   });
@@ -1508,8 +1508,8 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
                   {
                       Hasher mac(secret);
                       const std::string k_Body = "unit " + k_P + ' ' + k_I + " 0\n";
-                      mac.Update("crux-summary-mac-4\n").Update(k_Body);
-                      return ParseSummariesChecked(secret, "crux-summary-5\nmac " + mac.GetHexDigest() + '\n' + k_Body,
+                      mac.Update("agni-summary-mac-4\n").Update(k_Body);
+                      return ParseSummariesChecked(secret, "agni-summary-5\nmac " + mac.GetHexDigest() + '\n' + k_Body,
                                                    1U << 20U)
                           .has_value();
                   });
@@ -1518,8 +1518,8 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
                   {
                       Hasher mac(secret);
                       const std::string k_Body = "unit " + k_P + ' ' + k_I + " 0\n";
-                      mac.Update("crux-summary-mac-5\n").Update(k_Body);
-                      return ParseSummariesChecked(secret, "crux-summary-6\nmac " + mac.GetHexDigest() + '\n' + k_Body,
+                      mac.Update("agni-summary-mac-5\n").Update(k_Body);
+                      return ParseSummariesChecked(secret, "agni-summary-6\nmac " + mac.GetHexDigest() + '\n' + k_Body,
                                                    1U << 20U)
                           .has_value();
                   });
@@ -1605,7 +1605,7 @@ void SummaryFxFormat(const Digest& secret, const Fs::path& directory)
         const std::string k_Ctx = "test-ctx";
         const std::string k_Udigest = UnitInputDigest(prog, 0);
         Hasher ph(secret);
-        ph.Update("crux-summary-predict-1\n");
+        ph.Update("agni-summary-predict-1\n");
         ph.Update(std::to_string(k_Ctx.size()) + "\n").Update(k_Ctx);
         ph.Update(k_Udigest);
         const Digest k_Pred = ph.GetDigest();
@@ -1661,8 +1661,8 @@ void SummaryReachFormat(const Digest& secret, const Fs::path& directory)
     const auto k_SignedReach = [&](const std::string& body)
     {
         Hasher hasher(secret);
-        hasher.Update("crux-summary-reach-mac-1\n").Update(body);
-        return "crux-summary-reach-1\nmac " + ToHex(hasher.GetDigest()) + '\n' + body;
+        hasher.Update("agni-summary-reach-mac-1\n").Update(body);
+        return "agni-summary-reach-1\nmac " + ToHex(hasher.GetDigest()) + '\n' + body;
     };
     const auto k_P = ToHex(TestKey(5));
     const std::string k_Valid = k_SignedReach("unit " + k_P + " 1\nfn 3:foo 1 1\nc 3:bar\nt 3:Baz\n");
@@ -1794,7 +1794,7 @@ void SplitSurfaceFormat(const Digest& secret, const Fs::path& directory)
     Require(!SurfaceDependencyMatches({k_UpstreamKey, k_MBorrow, true, k_Base}, k_Base, false),
             "replace bit flip true->false must invalidate");
 
-    // 2. crux-summary-5 sdep round-trip, tamper/bounded rejection -> SummaryStale.
+    // 2. agni-summary-5 sdep round-trip, tamper/bounded rejection -> SummaryStale.
     SummaryFile sf;
     UnitSummary u;
     u.m_Predict = TestKey(60);
@@ -1807,7 +1807,7 @@ void SplitSurfaceFormat(const Digest& secret, const Fs::path& directory)
     };
     sf.m_Units.push_back(u);
     const std::string k_S5 = FormatSummaries(secret, sf);
-    Require(k_S5.starts_with("crux-summary-5\n"), "format_summaries emits v5");
+    Require(k_S5.starts_with("agni-summary-5\n"), "format_summaries emits v5");
     const auto k_S5Parsed = ParseSummariesChecked(secret, k_S5, k_S5.size());
     Require(k_S5Parsed && k_S5Parsed->m_Units.size() == 1 && k_S5Parsed->m_Units[0].m_SurfaceDeps == u.m_SurfaceDeps,
             "sdep round trip");
@@ -1905,7 +1905,7 @@ void SplitSurfaceFormat(const Digest& secret, const Fs::path& directory)
         const std::string k_Ctx = "sdep-live";
         const std::string k_Udigest = UnitInputDigest(prog, 0);
         Hasher ph(secret);
-        ph.Update("crux-summary-predict-1\n");
+        ph.Update("agni-summary-predict-1\n");
         ph.Update(std::to_string(k_Ctx.size()) + '\n').Update(k_Ctx);
         ph.Update(k_Udigest);
         const Digest k_Pred = ph.GetDigest();
@@ -2483,8 +2483,8 @@ auto StatIndexTests(const Fs::path& scratch) -> int
     {
         const std::string k_Body = "count 999999999\n";
         Hasher mac(k_Secret);
-        mac.Update("crux-stat-index-mac-2\n").Update(k_Body);
-        const std::string k_Forged = "crux-stat-index-2\nmac " + mac.GetHexDigest() + '\n' + k_Body;
+        mac.Update("agni-stat-index-mac-2\n").Update(k_Body);
+        const std::string k_Forged = "agni-stat-index-2\nmac " + mac.GetHexDigest() + '\n' + k_Body;
         Require(!ParseStatIndex(k_Secret, k_Forged).has_value(), "stat-index: forged huge count accepted");
     }
     // 2. Live StatIndex: racily-clean guard, persisted hit, same-size modification invalidation,
@@ -2611,8 +2611,8 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
     {
         const std::string k_Body = "count 999999999\n";
         Hasher mac(k_Secret);
-        mac.Update("crux-std-callees-mac-1\n").Update(k_Body);
-        const std::string k_Forged = "crux-std-callees-1\nmac " + mac.GetHexDigest() + '\n' + k_Body;
+        mac.Update("agni-std-callees-mac-1\n").Update(k_Body);
+        const std::string k_Forged = "agni-std-callees-1\nmac " + mac.GetHexDigest() + '\n' + k_Body;
         Require(!ParseStdCallees(k_Secret, k_Forged).has_value(), "stdlib-cache: forged huge callees count accepted");
     }
     // 2. Live StdlibCache publish, materialize, and corruption fallback.
@@ -2923,7 +2923,7 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
         cands.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_internal_holder"}, {}, {"internal_only_static"}}, true});
         cands.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_safe_4"}, {}, {}}, true});
         cands.push_back({DevDepsCandidate::Kind::StdCgu, {{"fn_safe_5"}, {}, {}}, true});
-        cands.push_back({DevDepsCandidate::Kind::Runtime, {{"crux_allocate"}, {}, {}}, true});
+        cands.push_back({DevDepsCandidate::Kind::Runtime, {{"agni_allocate"}, {}, {}}, true});
         const auto k_Mask = PartitionDevDepsWindows({exeObj}, cands);
         Require(k_Mask.size() == cands.size(), "dev-deps: partition unexpectedly failed");
         Require(!k_Mask[0] && !k_Mask[1], "dev-deps: data-exporting cand 0 and its caller cand 1 must stay in EXE");
@@ -3143,7 +3143,7 @@ void CompilerIdentityTests(const Fs::path& scratch)
         }
     };
     std::string valid(1024, '\0');
-    valid.replace(512, 72, "CRUXID01" + k_Id);
+    valid.replace(512, 72, "AGNIID01" + k_Id);
 #ifdef _WIN32
     valid.replace(0, 2, "MZ");
     put(valid, 60, 64, 4);
@@ -3154,7 +3154,7 @@ void CompilerIdentityTests(const Fs::path& scratch)
     put(valid, 88, 0x20b, 2);
     constexpr size_t k_Entry = 64 + 24 + 240;
     constexpr size_t k_Stride = 40;
-    valid.replace(k_Entry, 7, ".cruxid");
+    valid.replace(k_Entry, 7, ".agniid");
     put(valid, k_Entry + 8, 73, 4);
     put(valid, k_Entry + 16, 512, 4);
     put(valid, k_Entry + 20, 512, 4);
@@ -3172,7 +3172,7 @@ void CompilerIdentityTests(const Fs::path& scratch)
     put(valid, 128 + 4, 3, 4); // SHT_STRTAB
     put(valid, 128 + 24, 384, 8);
     put(valid, 128 + 32, 9, 8);
-    valid.replace(385, 7, ".cruxid");
+    valid.replace(385, 7, ".agniid");
     constexpr size_t k_Entry = 192;
     constexpr size_t k_Stride = 64;
     put(valid, k_Entry, 1, 4);
@@ -3383,7 +3383,7 @@ auto DaemonTests(const Fs::path& scratch) -> int
 
         DaemonFrame out;
         // Truncated header
-        Require(!DecodeDaemonFrame("CLXD01", out), "daemon: reject truncated header");
+        Require(!DecodeDaemonFrame("AGND01", out), "daemon: reject truncated header");
         // Bad magic
         std::string badMagic = "BADMAGIC";
         k_PushU32(badMagic, k_DaemonProtocolVersion);
@@ -4451,7 +4451,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
         k_PutU32(12, 0);
         out.append(payload);
         Hasher h(k_Secret);
-        h.Update("crux-std-cxmod-mac-1\n")
+        h.Update("agni-std-agnimod-mac-1\n")
             .Update(std::string_view(out.data(), 16))
             .Update(std::string_view(out.data() + k_StdSnapshotHeaderBytes, payload.size()));
         const Digest k_Mac = h.GetDigest();
@@ -4569,7 +4569,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
     const Fs::path k_PathOld = k_Cache.SnapshotPath(k_CtxKeyOld);
     const Fs::path k_PathNew = k_Cache.SnapshotPath(k_CtxKeyNew);
     Require(Fs::exists(k_PathOld) && Fs::exists(k_PathNew),
-            "std-snapshot: publish_snapshot did not write .cxmod files");
+            "std-snapshot: publish_snapshot did not write .agnimod files");
     Require(k_Cache.LoadSnapshot(k_CtxKeyOld, k_CtxDigest).has_value(),
             "std-snapshot: load_snapshot failed on published file");
     const uint64_t k_OneSize = Fs::file_size(k_PathNew);
@@ -4577,7 +4577,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
     Fs::last_write_time(k_PathOld, Fs::last_write_time(k_PathNew) - std::chrono::hours(2));
     k_Cache.TrimToBudget(k_OneSize + 64);
     Require(!Fs::exists(k_PathOld) && Fs::exists(k_PathNew),
-            "std-snapshot: LRU GC did not evict older .cxmod while retaining newer");
+            "std-snapshot: LRU GC did not evict older .agnimod while retaining newer");
 
     // 8 (M1). Atomic all-or-nothing hydration cancellation on partial/unhydrated dependency:
     // if unit 1 is decoded from snapshot but imports unhydrated unit 2, hydration MUST cancel
@@ -4633,7 +4633,7 @@ auto StdSnapshotTests(const Fs::path& scratch) -> int
 }
 
 // G5.0: std units with `async fn`s (std::task, std::net::async_tcp) round-trip through
-// std.cxmod: the transformed bodies, the operation types (frame slots) and the polls. Every new
+// std.agnimod: the transformed bodies, the operation types (frame slots) and the polls. Every new
 // field is bounded at the reader: corrupt frames, oversized state counts and truncated unit
 // blobs are rejected (hydration falls back), never crash; an older format version is refused.
 auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
@@ -4775,7 +4775,7 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
     // Before G5.0 any std unit with an async fn refused the whole snapshot.
     if (!k_Bytes.has_value())
     {
-        Fail("std-snapshot-async: std with async fns refused std.cxmod");
+        Fail("std-snapshot-async: std with async fns refused std.agnimod");
     }
     const auto& bytes = *k_Bytes;
     const auto k_Snap = ParseStdSnapshot(k_Secret, k_Ctx, bytes);
@@ -4787,7 +4787,7 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
     const auto k_TcpIdx = snap.FindModule("std.net.async_tcp");
     if (!k_TcpIdx.has_value())
     {
-        Fail("std-snapshot-async: std.net.async_tcp not in std.cxmod");
+        Fail("std-snapshot-async: std.net.async_tcp not in std.agnimod");
     }
     const size_t k_TcpIdxVal = *k_TcpIdx;
     const auto& tcpEntry = snap.m_Units[k_TcpIdxVal];
@@ -4836,7 +4836,7 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
         }
         Require(linked > 0, "std-snapshot-async: no hydrated async fn");
         // The checker's signature-phase fixpoint re-settles every instance present when it
-        // runs. Cold, operation instances are made later (in bodies); warm, std.cxmod brings
+        // runs. Cold, operation instances are made later (in bodies); warm, std.agnimod brings
         // them in first, so the fixpoint must keep their noncopyable + cleanup overrides.
         size_t earlyOps = 0;
         for (const auto& s : warm.m_StructureInstances)
@@ -5139,7 +5139,7 @@ auto StdSnapshotAsyncTests(const Fs::path& scratch) -> int
             old[8 + i] = static_cast<char>((k_V >> (8 * i)) & 0xFFu);
         }
         Hasher h(k_Secret);
-        h.Update("crux-std-cxmod-mac-1\n")
+        h.Update("agni-std-agnimod-mac-1\n")
             .Update(std::string_view(old.data(), 16))
             .Update(std::string_view(old.data() + k_StdSnapshotHeaderBytes, old.size() - k_StdSnapshotHeaderBytes));
         const Digest k_Mac = h.GetDigest();

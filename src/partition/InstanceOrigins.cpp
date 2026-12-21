@@ -358,9 +358,9 @@ auto OriginIndex::IsStandardSymbol(std::string_view name, std::vector<size_t>& e
             return IsStandardUnit(k_It->second);
         }
     }
-    return name.starts_with("crux_rt_") || name.starts_with("crux_math_") || name.starts_with("crux_cpu_") ||
-           name.starts_with("crux_try_") || name == "crux_panic" || name == "crux_allocate" ||
-           name == "crux_deallocate" || name == "crux_note_drop";
+    return name.starts_with("agni_rt_") || name.starts_with("agni_math_") || name.starts_with("crux_cpu_") ||
+           name.starts_with("agni_try_") || name == "agni_panic" || name == "agni_allocate" ||
+           name == "agni_deallocate" || name == "agni_note_drop";
 }
 
 auto OriginIndex::IsStandardNode(const Stmt& stmt, std::vector<size_t>&) -> bool
@@ -399,7 +399,7 @@ auto OriginIndex::IsStandardNode(const Expr& e, std::vector<size_t>& edges) -> b
         }
     }
     // Interface casts carry a vtable name. Check the slot symbols instead.
-    if (e.m_Kind == Expr::Kind::Cast && (e.m_DynInterface != nullptr || e.m_LinkName.StartsWith("crux_vt$")))
+    if (e.m_Kind == Expr::Kind::Cast && (e.m_DynInterface != nullptr || e.m_LinkName.StartsWith("agni_vt$")))
     {
         for (const auto& slot : e.m_FieldNames)
         {

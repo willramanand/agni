@@ -19,13 +19,13 @@ namespace Agni
 
 namespace
 {
-constexpr std::string_view k_StdBundleMetaHeader = "crux-std-bundle-meta-1\n";
+constexpr std::string_view k_StdBundleMetaHeader = "agni-std-bundle-meta-1\n";
 constexpr std::size_t k_HexSize = k_HashSize * 2;
 
 auto StdBundleMetaMac(const Digest& secret, std::string_view body) -> Digest
 {
     Hasher h(secret);
-    h.Update("crux-std-bundle-meta-mac-1\n");
+    h.Update("agni-std-bundle-meta-mac-1\n");
     h.Update(body);
     return h.GetDigest();
 }
@@ -62,11 +62,11 @@ auto ParseBundleHex64(std::string_view text) -> std::optional<Digest>
     return out;
 }
 
-constexpr std::string_view k_DevDepsMetaHeader = "crux-dev-deps-meta-1\n";
+constexpr std::string_view k_DevDepsMetaHeader = "agni-dev-deps-meta-1\n";
 auto DevDepsMetaMac(const Digest& secret, std::string_view body) -> Digest
 {
     Hasher h(secret);
-    h.Update("crux-dev-deps-meta-mac-1\n");
+    h.Update("agni-dev-deps-meta-mac-1\n");
     h.Update(body);
     return h.GetDigest();
 }
@@ -75,7 +75,7 @@ auto StdBundleKey(const Digest& secret, std::string_view triple, std::string_vie
                   const std::vector<StdBundleMember>& members) -> Digest
 {
     Hasher h(secret);
-    h.Update("crux-std-bundle-1\n");
+    h.Update("agni-std-bundle-1\n");
     const auto k_PushField = [&](std::string_view field)
     {
         const std::string k_Len = std::to_string(field.size());
@@ -151,7 +151,7 @@ auto ParseStdBundleMeta(const Digest& secret, std::string_view bytes) -> std::op
 auto DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) -> Digest
 {
     Hasher h(secret);
-    h.Update("crux-dev-deps-3\n");
+    h.Update("agni-dev-deps-3\n");
     const auto k_PushField = [&](std::string_view field)
     {
         const std::string k_Len = std::to_string(field.size());

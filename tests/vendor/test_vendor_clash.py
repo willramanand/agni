@@ -48,16 +48,16 @@ HARNESS = r"""#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "zlib-ng.h"  /* installed header: the host's own names stay unprefixed */
-void crux_panic(void* a, void* b, int c, int d) { (void)a; (void)b; (void)c; (void)d; abort(); }
-void* crux_allocate(long long n, long long m, void* a, void* b, int c, int d) {
+void agni_panic(void* a, void* b, int c, int d) { (void)a; (void)b; (void)c; (void)d; abort(); }
+void* agni_allocate(long long n, long long m, void* a, void* b, int c, int d) {
     (void)n; (void)m; (void)a; (void)b; (void)c; (void)d; abort(); return 0; }
-void crux_deallocate(void* a, long long n, long long m, void* b) {
+void agni_deallocate(void* a, long long n, long long m, void* b) {
     (void)a; (void)n; (void)m; (void)b; abort(); }
-void crux_note_drop(void* a) { (void)a; }
-unsigned long long unit_a_version(void) __asm__("crux_fn_main$unit_a_version");
-unsigned long long unit_a_bound(void) __asm__("crux_fn_main$unit_a_bound");
-unsigned long long unit_b_version(void) __asm__("crux_fn_main$unit_b_version");
-unsigned long long unit_b_bound(void) __asm__("crux_fn_main$unit_b_bound");
+void agni_note_drop(void* a) { (void)a; }
+unsigned long long unit_a_version(void) __asm__("agni_fn_main$unit_a_version");
+unsigned long long unit_a_bound(void) __asm__("agni_fn_main$unit_a_bound");
+unsigned long long unit_b_version(void) __asm__("agni_fn_main$unit_b_version");
+unsigned long long unit_b_bound(void) __asm__("agni_fn_main$unit_b_bound");
 /* The host's own copy, by its plain names (the installed header renames only for Crux callers;
    the host spells the plain symbols with __asm__ so the header's macros do not reach them). */
 const char* host_version(void) __asm__("zlibng_version");
@@ -87,12 +87,12 @@ def crux_ir(cruxc, folder, unit, size):
         return None
     ir = files[0].read_text(encoding="utf-8")
     for name in (f"{unit}_version", f"{unit}_bound"):
-        ir, made = re.subn(r"^define internal ([^@\n]*@crux_fn_main\$" + name + r"\()", r"define \1", ir, flags=re.M)
+        ir, made = re.subn(r"^define internal ([^@\n]*@agni_fn_main\$" + name + r"\()", r"define \1", ir, flags=re.M)
         if not expect(f"{unit}: {name} made external", made == 1, ir):
             return None
     prefix = "crux_zlib_ng_2_2_"
     for stub, target in (("vendored_version", "zlibng_version"), ("vendored_bound", "zng_compressBound")):
-        body = re.compile(r"^define internal ([^@\n]*)@crux_fn_main\$" + stub + r"\(([^)\n]*)\)[^\n]*\{\n.*?\n\}\n",
+        body = re.compile(r"^define internal ([^@\n]*)@agni_fn_main\$" + stub + r"\(([^)\n]*)\)[^\n]*\{\n.*?\n\}\n",
                           re.M | re.S)
         found = body.findall(ir)
         if not expect(f"{unit}: {stub} stub found", len(found) == 1, ir):
@@ -100,7 +100,7 @@ def crux_ir(cruxc, folder, unit, size):
         result, params = found[0]
         types = re.sub(r"\s+%[-\w.$]+", "", params).strip()
         ir = body.sub(lambda m: f"declare {result}@{prefix}{target}({types})\n", ir)
-        ir = ir.replace(f"@crux_fn_main${stub}(", f"@{prefix}{target}(")
+        ir = ir.replace(f"@agni_fn_main${stub}(", f"@{prefix}{target}(")
     ir, made = re.subn(r"^define ([^@\n]*)@main\(\)", rf"define \1@crux_shim_main_{unit}()", ir, flags=re.M)
     expect(f"{unit}: main renamed", made == 1, ir)
     path = folder / f"{unit}.ll"

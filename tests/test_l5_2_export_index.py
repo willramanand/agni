@@ -230,8 +230,8 @@ class ExportIndexTests(unittest.TestCase):
             self.assertEqual(c_warm["std_bodies_checked"], 0, c_warm)
             self.assertEqual(subprocess.run([str(exe_warm)], check=False).returncode, 0)
 
-            # 3. Corrupt export index / header bytes in .cxmod -> strict refusal + self-heal.
-            snap_files = list((std_cache2 / "snapshot").glob("*.cxmod"))
+            # 3. Corrupt export index / header bytes in .agnimod -> strict refusal + self-heal.
+            snap_files = list((std_cache2 / "snapshot").glob("*.agnimod"))
             self.assertTrue(snap_files)
             for sf in snap_files:
                 raw = bytearray(sf.read_bytes())

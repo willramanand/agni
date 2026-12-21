@@ -197,11 +197,11 @@ auto FastX64SelftestObjects() -> FastObjTestResult
         FastX64Sink sink(types, isWindows, true);
         sink.DebugFile("pkg", "demo.agni");
         Callee c;
-        c.m_Name = "crux_fn_demo$calc";
+        c.m_Name = "agni_fn_demo$calc";
         c.m_Result = types.I64();
         c.m_Params = {types.I64()};
         sink.Define("external", c, {{{}, "%x"}}, {});
-        sink.Open("crux_fn_demo$calc", types.I64());
+        sink.Open("agni_fn_demo$calc", types.I64());
         sink.DebugFunction("calc", c.m_Name, 10, {});
         sink.Location(11, 5);
         const Ref k_X = sink.ParamRef("%x");

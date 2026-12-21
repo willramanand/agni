@@ -604,8 +604,8 @@ pub fn main(): i32 {
         Fail("serialize_package_snapshot failed");
     }
     const auto& bytes = *k_BytesOpt;
-    Require(WritePackageSnapshot(k_CacheDir, "pkg_alpha.cxpkgmod", bytes), "write_package_snapshot failed");
-    const Fs::path k_SnapPath = k_CacheDir / "pkg_alpha.cxpkgmod";
+    Require(WritePackageSnapshot(k_CacheDir, "pkg_alpha.agnipkgmod", bytes), "write_package_snapshot failed");
+    const Fs::path k_SnapPath = k_CacheDir / "pkg_alpha.agnipkgmod";
 
     // Parse & hydrate into a Program that already holds the live shipped_std
     // units.
@@ -1297,7 +1297,7 @@ auto RunRefuseLink(const Fs::path& linkedDir, const Fs::path& realSnapPath, cons
     Require(k_Valid.has_value(), "real pkg snapshot should read before symlink check");
     Require(!ReadPackageSnapshot(k_Secret, k_PkgId, k_Ctx, linkedDir / realSnapPath.filename()).has_value(),
             "read_package_snapshot MUST refuse junction/symlink path");
-    const bool k_WriteOk = WritePackageSnapshot(linkedDir, "victim.cxpkgmod", "bad");
+    const bool k_WriteOk = WritePackageSnapshot(linkedDir, "victim.agnipkgmod", "bad");
     Require(!k_WriteOk, "write_package_snapshot MUST refuse junction/symlink directory");
     std::printf("ok l4_9_symlink_refusal\n");
     return 0;

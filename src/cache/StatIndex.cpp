@@ -55,8 +55,8 @@ auto MatchesCachedProduct(const Digest& secret, StatIndex* statIndex, const Fs::
 
 namespace
 {
-constexpr std::string_view k_StatIndexHeader = "crux-stat-index-2\n";
-constexpr std::string_view k_StatIndexMacDomain = "crux-stat-index-mac-2\n";
+constexpr std::string_view k_StatIndexHeader = "agni-stat-index-2\n";
+constexpr std::string_view k_StatIndexMacDomain = "agni-stat-index-mac-2\n";
 
 auto StatIndexMac(const Digest& secret, std::string_view body) -> Digest
 {
@@ -352,7 +352,7 @@ auto StatIndex::Resolve(const Fs::path& file, uint64_t limit, bool* hit, uint64_
     }
     Hasher raw;
     Hasher prod(m_Secret);
-    prod.Update("crux-file-1\n");
+    prod.Update("agni-file-1\n");
     const auto k_Streamed = StreamFile(raw, file, limit, &prod, bytesStreamed);
     if (!k_Streamed || k_Streamed->m_More)
     {

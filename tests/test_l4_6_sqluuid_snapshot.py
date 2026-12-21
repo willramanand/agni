@@ -160,7 +160,7 @@ def test_uuid_then_sqluuid_union_merge(agni, work):
         cwd=case,
         env_extra=env_on,
     )
-    # 2. sqluuid hydrates the 53 uuid units, checks SQL units, and merges them into std.cxmod.
+    # 2. sqluuid hydrates the 53 uuid units, checks SQL units, and merges them into std.agnimod.
     t_s1 = case / "s1.json"
     run_agni(
         agni,
@@ -232,9 +232,9 @@ def test_diagnostics_parity_and_corruption_refusal(agni, work):
     assert r_on.returncode != 0 and r_on.returncode == r_off.returncode
     assert json.loads(r_on.stdout)["diagnostics"] == json.loads(r_off.stdout)["diagnostics"]
 
-    # Corrupt / truncate `.cxmod` snapshot and verify strict refusal + clean self-heal
-    snap_files = list((std_cache / "snapshot").glob("*.cxmod"))
-    assert snap_files, "expected .cxmod file"
+    # Corrupt / truncate `.agnimod` snapshot and verify strict refusal + clean self-heal
+    snap_files = list((std_cache / "snapshot").glob("*.agnimod"))
+    assert snap_files, "expected .agnimod file"
     for mode in ("truncate", "tamper_mac", "bad_magic"):
         for sf in snap_files:
             raw = bytearray(sf.read_bytes())

@@ -52,9 +52,9 @@ constexpr auto ManifestReadEntries(size_t cgus) -> size_t
 
 // P2 a4 (D-P2.31) copy records, one file per slot (`<slot>/copies`) beside the
 // manifest:
-//   "crux-cgu-copies 1\n" "mac <hex64>\n" ("base <hex64> <count>\n" ("fn
+//   "agni-cgu-copies 1\n" "mac <hex64>\n" ("base <hex64> <count>\n" ("fn
 //   <name>\n"){count})*
-// MAC = keyed BLAKE3 of "crux-cgu-copies-mac-1\n" + the bytes after the mac
+// MAC = keyed BLAKE3 of "agni-cgu-copies-mac-1\n" + the bytes after the mac
 // line, checked in constant time before any parsing. Per record: a cgu_keys key
 // (hex lower case, bases distinct) and `count` (decimal, no leading zero) link
 // names, strictly ascending, non-empty, without
@@ -85,9 +85,9 @@ auto ReadCopies(const Digest& secret, const std::filesystem::path& file, size_t 
     -> std::optional<std::vector<CopyRecord>>;
 
 // D40 manifest, one per slot:
-//   "crux-cgu-manifest 4\n" "mac <hex64>\n" ("cgu <key hex64> <digest hex64>
+//   "agni-cgu-manifest 4\n" "mac <hex64>\n" ("cgu <key hex64> <digest hex64>
 //   <size>\n")* "exe <hex64>\n"
-// MAC = keyed BLAKE3 of "crux-cgu-manifest-mac-1\n" + the bytes after the mac
+// MAC = keyed BLAKE3 of "agni-cgu-manifest-mac-1\n" + the bytes after the mac
 // line. Hex is lower case, 64 digits; size is decimal without leading zeros, <=
 // object_size_limit; at most manifest_entry_limit entries, keys distinct.
 struct ManifestEntry

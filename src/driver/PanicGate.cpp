@@ -61,7 +61,7 @@ Symbols::Symbols(const Program& program)
 {
     for (const auto& unit : program.m_Units)
     {
-        const auto k_Prefix = "crux_fn_" + unit->m_Module.m_Name + '$';
+        const auto k_Prefix = "agni_fn_" + unit->m_Module.m_Name + '$';
         // The source spelling of the module path (`rhift::hash`; stored dotted).
         // RF2.d.6 (F-043): a project build stores `p_<identity>.lib`; display_name
         // spells the root package's modules bare (`lib`) and a dependency's under
@@ -116,7 +116,7 @@ Symbols::Symbols(const Program& program)
 
 // The allowlist (D1008): `name: reason` per line, `#` comments and blank lines
 // skipped. Every name must be a program function (by its display name) or
-// `crux_allocate`, and every entry needs a reason, so the file documents each
+// `agni_allocate`, and every entry needs a reason, so the file documents each
 // accepted panic.
 auto ReadPanicAllowlist(const Program& program, Source& report, const PanicGateOptions& options, const Symbols& symbols,
                         std::set<std::string>& allowed) -> bool
@@ -222,7 +222,7 @@ auto ReadPanicAllowlist(const Program& program, Source& report, const PanicGateO
                 where += name;
                 where += "', which is no function of the program (C functions by symbol, "
                          "others "
-                         "as `module::name`) and not `crux_allocate`";
+                         "as `module::name`) and not `agni_allocate`";
                 return k_Fail("E0005", where);
             }
             allowed.insert(name);

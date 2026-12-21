@@ -262,8 +262,8 @@ struct CacheState
     DaemonLru<std::string, std::unique_ptr<WarmProgramEntry>> m_Programs{4, size_t{384} << 20U};
 
     std::mutex m_SnapshotMu;
-    // Bounded decoded snapshot caches for `std.cxmod` (16 entries / 64 MiB) and
-    // `.cxpkgmod` (48 entries / 64 MiB) so warm daemon requests reuse decoded
+    // Bounded decoded snapshot caches for `std.agnimod` (16 entries / 64 MiB) and
+    // `.agnipkgmod` (48 entries / 64 MiB) so warm daemon requests reuse decoded
     // tables without disk re-parse.
     DaemonLru<std::string, CachedStdSnapshot> m_StdSnapshots{16, size_t{64} << 20U};
     DaemonLru<std::string, CachedPackageSnapshot> m_PkgSnapshots{48, size_t{64} << 20U};
@@ -796,7 +796,7 @@ void DaemonStoreWarmProgram(std::unique_ptr<WarmProgramEntry> entry)
     State().m_Programs.Put(k_Key, std::move(entry), k_Bytes);
 }
 
-// --- 5. In-memory Decoded Snapshot Cache (`std.cxmod` & `.cxpkgmod`) ---
+// --- 5. In-memory Decoded Snapshot Cache (`std.agnimod` & `.agnipkgmod`) ---
 
 auto DaemonLookupStdSnapshot(const Digest& secret, const Digest& expectedContextDigest, const Digest& contentMac,
                              size_t byteSize) -> std::optional<StdSnapshot>

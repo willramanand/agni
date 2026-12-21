@@ -235,9 +235,9 @@ auto CheckDropQueue() -> bool
     const auto k_Outcome = Agni::Lowering::Lower(program, partition, 0, {}, types, sink);
     const auto k_Text = sink.Finish();
     if (!k_Outcome.Ok() || k_Outcome.m_Counts.m_Functions != 3 ||
-        k_Text.find("call void @crux_deallocate(") == std::string::npos ||
-        k_Text.find(R"ir(call void @"crux_drop$(own (i32))[2]")ir") == std::string::npos ||
-        k_Text.find(R"ir(call void @"crux_drop$own (i32)")ir") == std::string::npos)
+        k_Text.find("call void @agni_deallocate(") == std::string::npos ||
+        k_Text.find(R"ir(call void @"agni_drop$(own (i32))[2]")ir") == std::string::npos ||
+        k_Text.find(R"ir(call void @"agni_drop$own (i32)")ir") == std::string::npos)
     {
         std::fputs(k_Text.c_str(), stderr);
         return false;
@@ -282,7 +282,7 @@ auto CheckPointerThunk() -> bool
     Agni::Lowering::TextSink sink(types, target.m_LlvmDatalayout, target.m_LlvmTriple);
     const auto k_Outcome = Agni::Lowering::Lower(program, partition, 0, {}, types, sink);
     const auto k_Text = sink.Finish();
-    if (!k_Outcome.Ok() || k_Outcome.m_Counts.m_Functions != 2 || k_Text.find("crux_fnthunk$") == std::string::npos ||
+    if (!k_Outcome.Ok() || k_Outcome.m_Counts.m_Functions != 2 || k_Text.find("agni_fnthunk$") == std::string::npos ||
         k_Text.find("call i32 %") == std::string::npos ||
         k_Text.find("(i32 %a0, ptr nonnull noundef dereferenceable(36) %a1)") == std::string::npos)
     {
@@ -303,22 +303,22 @@ auto CheckFaultRouting() -> bool
     options.m_Test = true;
     options.m_VerifyFault = true;
     const auto k_Plain = Agni::LlvmIr(program, partition, 0, options);
-    if (!k_Plain.Ok() || k_Plain.m_Text.find("@crux.fault") != std::string::npos)
+    if (!k_Plain.Ok() || k_Plain.m_Text.find("@agni.fault") != std::string::npos)
     {
         return false;
     }
     options.m_FatalFault = true;
     const auto k_Worker = Agni::LlvmIr(program, partition, 0, options);
-    if (!k_Worker.Ok() || k_Worker.m_Text.find("define internal void @crux.fault.fatal()") == std::string::npos ||
-        k_Worker.m_Text.find("@crux.fault()") != std::string::npos)
+    if (!k_Worker.Ok() || k_Worker.m_Text.find("define internal void @agni.fault.fatal()") == std::string::npos ||
+        k_Worker.m_Text.find("@agni.fault()") != std::string::npos)
     {
         return false;
     }
     cgu.m_Entry = true;
     options.m_FatalFault = false;
     const auto k_Entry = Agni::LlvmIr(program, partition, 0, options);
-    return k_Entry.Ok() && k_Entry.m_Text.find("define internal void @crux.fault()") != std::string::npos &&
-           k_Entry.m_Text.find("@crux.fault.fatal()") == std::string::npos;
+    return k_Entry.Ok() && k_Entry.m_Text.find("define internal void @agni.fault()") != std::string::npos &&
+           k_Entry.m_Text.find("@agni.fault.fatal()") == std::string::npos;
 }
 } // namespace
 

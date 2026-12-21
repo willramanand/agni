@@ -6,7 +6,7 @@
 namespace Agni
 {
 
-inline constexpr char k_StdSnapshotMagic[8] = {'C', 'X', 'M', 'D', '0', '1', '\0', '\0'};
+inline constexpr char k_StdSnapshotMagic[8] = {'A', 'G', 'M', 'D', '0', '1', '\0', '\0'};
 // 3: closure env struct refs; 4: async fn operation types + polls (G5.0)
 // 5: scoped type parameters and parametric instance names (L3.4)
 // 6: sealed enum annotations (LC2)
@@ -33,7 +33,7 @@ inline constexpr size_t k_StdSnapshotMaxExportHops = 32;
 inline constexpr size_t k_StdSnapshotMaxStrings = size_t{1} << 22u;
 inline constexpr size_t k_StdSnapshotMaxDepth = 512;
 
-inline constexpr char k_PkgSnapshotMagic[8] = {'C', 'X', 'P', 'K', '0', '1', '\0', '\0'};
+inline constexpr char k_PkgSnapshotMagic[8] = {'A', 'G', 'P', 'K', '0', '1', '\0', '\0'};
 // v10 binds checked package types to their standard library inputs, including
 // source offsets that occur in generic type identities.
 // v11 includes package-local re-export files bypassed by the loader.

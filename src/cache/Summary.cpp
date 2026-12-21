@@ -65,7 +65,7 @@ auto ComputeImporterSummaryKey(const Digest& secret, std::string_view context, c
                                const std::vector<SurfaceDependency>& deps) -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-summary-importer-key-1\n");
+    hasher.Update("agni-summary-importer-key-1\n");
     hasher.Update(std::to_string(context.size()) + '\n').Update(context);
     const Digest k_SrcKey = SummarySourceKey(secret, context, importerSource);
     hasher.Update(k_SrcKey.data(), k_SrcKey.size());
@@ -77,7 +77,7 @@ auto ComputeImporterSummaryKey(const Digest& secret, std::string_view context, c
 auto SummarySourceKey(const Digest& secret, std::string_view context, const Source& source) -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-summary-source-1\n");
+    hasher.Update("agni-summary-source-1\n");
     hasher.Update(std::to_string(context.size()) + "\n").Update(context);
     hasher.Update(std::to_string(source.m_Path.size()) + "\n").Update(source.m_Path);
     hasher.Update(std::to_string(source.m_Text.size()) + "\n").Update(source.m_Text);
@@ -111,7 +111,7 @@ namespace
 auto UnitSelfCtxKey(const Digest& secret, const Unit& unit) -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-sdep-self-key-1\n");
+    hasher.Update("agni-sdep-self-key-1\n");
     const std::string& p = unit.m_Source ? unit.m_Source->m_Path : std::string{};
     hasher.Update(std::to_string(p.size()) + '\n').Update(p);
     return hasher.GetDigest();
@@ -121,7 +121,7 @@ auto UnitSelfInputsVal(const Program& program, size_t index) -> Digest
 {
     const auto& unit = *program.m_Units[index];
     Hasher hasher;
-    hasher.Update("crux-sdep-self-val-1\n");
+    hasher.Update("agni-sdep-self-val-1\n");
     const auto k_Put = [&](std::string_view sv)
     {
         hasher.Update(std::to_string(sv.size()) + '\n').Update(sv);
@@ -389,7 +389,7 @@ auto BodySummaries::TakeSummary(Program& program, std::size_t index) -> std::exp
     const std::string k_UnitDigest = UnitInputDigest(program, index);
     {
         Hasher hasher(m_Secret);
-        hasher.Update("crux-summary-predict-1\n");
+        hasher.Update("agni-summary-predict-1\n");
         hasher.Update(std::to_string(m_Context.size()) + "\n").Update(m_Context);
         hasher.Update(k_UnitDigest);
         m_Predict[index] = hasher.GetDigest();
@@ -398,7 +398,7 @@ auto BodySummaries::TakeSummary(Program& program, std::size_t index) -> std::exp
     if (k_IsStd && !m_StdContext.empty())
     {
         Hasher hasher(m_Secret);
-        hasher.Update("crux-summary-predict-1\n");
+        hasher.Update("agni-summary-predict-1\n");
         hasher.Update(std::to_string(m_StdContext.size()) + "\n").Update(m_StdContext);
         hasher.Update(k_UnitDigest);
         m_StdPredict[index] = hasher.GetDigest();

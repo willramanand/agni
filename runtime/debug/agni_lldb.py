@@ -1,7 +1,7 @@
 """Crux LLDB formatters (H1.3b, docs/history.md#debug-sanitizers H1.3; docs/history.md#toolchain).
 
 Load once per session (or from ~/.lldbinit):
-    command script import <toolchain>/share/crux/debug/crux_lldb.py
+    command script import <toolchain>/share/agni/debug/agni_lldb.py
 
 Shapes as cruxc describes them (D296, D297, D501):
   Slice<T> / SliceMut<T>   {ptr: *T, len: usize}         -> len=N + the N elements

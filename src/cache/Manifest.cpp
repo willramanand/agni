@@ -30,8 +30,8 @@ using CacheInternal::ParseSize;
 namespace
 {
 
-constexpr std::string_view k_ManifestHeader = "crux-cgu-manifest 4\n";
-constexpr std::string_view k_ManifestMacDomain = "crux-cgu-manifest-mac-1\n";
+constexpr std::string_view k_ManifestHeader = "agni-cgu-manifest 4\n";
+constexpr std::string_view k_ManifestMacDomain = "agni-cgu-manifest-mac-1\n";
 auto ManifestMac(const Digest& secret, std::string_view body) -> Digest
 {
     Hasher hasher(secret);
@@ -189,11 +189,11 @@ auto ReadManifest(const Digest& secret, const Fs::path& file, size_t maxEntries)
 
 namespace
 {
-constexpr std::string_view k_CopiesHeader = "crux-cgu-copies 1\n";
+constexpr std::string_view k_CopiesHeader = "agni-cgu-copies 1\n";
 auto CopiesMac(const Digest& secret, std::string_view body) -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-cgu-copies-mac-1\n").Update(body);
+    hasher.Update("agni-cgu-copies-mac-1\n").Update(body);
     return hasher.GetDigest();
 }
 // "base " + hex + ' ' + count + '\n', then "fn " + name + '\n' per callee.

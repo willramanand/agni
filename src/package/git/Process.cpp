@@ -524,7 +524,7 @@ auto TryTreeChecksum(const Fs::path& root) -> std::expected<std::string, Error>
     }
     std::sort(files.begin(), files.end());
     Hasher hasher;
-    hasher.Update("crux-git-tree-1\n");
+    hasher.Update("agni-git-tree-1\n");
     std::vector<char> buffer(size_t{1} << 16U);
     for (const auto& [k_Name, k_Path] : files)
     {

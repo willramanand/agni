@@ -21,8 +21,8 @@ namespace Agni
 #if defined(_WIN32) || defined(__linux__)
 namespace
 {
-constexpr std::string_view k_SectionName(".cruxid\0", 8);
-constexpr std::string_view k_Signature = "CRUXID01";
+constexpr std::string_view k_SectionName(".agniid\0", 8);
+constexpr std::string_view k_Signature = "AGNIID01";
 constexpr size_t k_RecordSize = k_Signature.size() + k_CompilerIdSize + 1;
 
 // Only the fixed header, section table, ELF section names and one record are

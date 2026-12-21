@@ -1,9 +1,9 @@
 """Crux GDB pretty-printers (H1.3b, docs/history.md#debug-sanitizers H1.3; docs/history.md#toolchain).
 
 Load once per session (or from ~/.gdbinit):
-    source <toolchain>/share/crux/debug/crux_gdb.py
+    source <toolchain>/share/agni/debug/agni_gdb.py
 
-Same kinds as crux_lldb.py (D296, D297, D501): Slice<T> / SliceMut<T> -> len + elements;
+Same kinds as agni_lldb.py (D296, D297, D501): Slice<T> / SliceMut<T> -> len + elements;
 std::collection::array_list::ArrayList<T> -> len + elements; std::string::String -> its text;
 Optional<T> -> none | some(v); Result<T, E> -> ok(v) | err(e); payload enums -> the active
 variant + its fields; i8 / u8 print as numbers.

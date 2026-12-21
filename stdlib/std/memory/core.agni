@@ -304,8 +304,8 @@ pub unsafe interface Allocator {
     ): u8* fails AllocError;
 }
 
-/// The global system heap (the runtime `crux_rt_*` trio; zero-sized, default).
-/// SAFETY(alloc): Delegates `alloc`/`free`/`realloc` directly to the C runtime heap (`crux_rt_*`).
+/// The global system heap (the runtime `agni_rt_*` trio; zero-sized, default).
+/// SAFETY(alloc): Delegates `alloc`/`free`/`realloc` directly to the C runtime heap (`agni_rt_*`).
 pub struct Heap impl unsafe Allocator, Copy {}
 
 /// `memory::alloc` on the system heap; null -> `AllocError.out_of_memory`.

@@ -1,7 +1,7 @@
 main.cx:4:8: P0006: index out of bounds
-crux-trace build-id=00ff
-crux-frame 0 0x1139
-crux-frame 1 0x1160
+agni-trace build-id=00ff
+agni-frame 0 0x1139
+agni-frame 1 0x1160
 
 --crux-symbolizer--
 main::inner

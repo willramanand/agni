@@ -390,7 +390,7 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
                 names += (names.empty() ? "" : ", ") + n;
             }
             std::fprintf(stderr,
-                         "internal: std.cxmod drops %zu std async operation table "
+                         "internal: std.agnimod drops %zu std async operation table "
                          "entr(ies): %s\n",
                          gaps.size(), names.c_str());
             std::fflush(stderr);

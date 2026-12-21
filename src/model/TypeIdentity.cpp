@@ -281,7 +281,7 @@ auto IdentityWords(std::string_view key) -> std::pair<uint64_t, uint64_t>
 } // namespace
 auto InstanceLinkName(const std::string& base, const std::vector<Type>& args) -> std::string
 {
-    std::string text = "crux-instance-1\n" + std::to_string(args.size()) + ';';
+    std::string text = "agni-instance-1\n" + std::to_string(args.size()) + ';';
     for (const auto& argument : args)
     {
         AppendCanonicalType(argument, text);
@@ -291,13 +291,13 @@ auto InstanceLinkName(const std::string& base, const std::vector<Type>& args) ->
 }
 auto ReflectTypeId(const Type& type) -> std::pair<uint64_t, uint64_t>
 {
-    std::string key = "crux-type-id-1\n";
+    std::string key = "agni-type-id-1\n";
     AppendCanonicalType(type, key);
     return IdentityWords(key);
 }
 auto ReflectLayoutId(const Program& program, const Type& type) -> std::pair<uint64_t, uint64_t>
 {
-    std::string key = "crux-layout-id-1\n";
+    std::string key = "agni-layout-id-1\n";
     std::set<std::string> open;
     AppendStructuralLayout(program, type, open, key);
     return IdentityWords(key);

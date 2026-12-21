@@ -30,16 +30,16 @@ void Require(bool condition, const std::string& message)
 
 using Emit = std::function<void(IrTypes&, ModuleBuilder&, FunctionBuilder&)>;
 
-// The runtime signatures lowering registers (ModuleEmission.cpp), so guard() finds crux_panic.
+// The runtime signatures lowering registers (ModuleEmission.cpp), so guard() finds agni_panic.
 void DeclareRuntime(const IrTypes& t, ModuleBuilder& m)
 {
     const auto k_Ptr = t.Ptr();
     const auto k_I32 = t.I32();
     const auto k_None = t.VoidType();
-    m.Declare({"crux_panic", k_None, {k_Ptr, k_Ptr, k_I32, k_I32}, {}, {}});
-    m.Declare({"crux_allocate", k_Ptr, {t.I64(), t.I64(), k_Ptr, k_Ptr, k_I32, k_I32}, {}, {}});
-    m.Declare({"crux_deallocate", k_None, {k_Ptr, t.I64(), t.I64(), k_Ptr}, {}, {}});
-    m.Declare({"crux_note_drop", k_None, {k_Ptr}, {}, {}});
+    m.Declare({"agni_panic", k_None, {k_Ptr, k_Ptr, k_I32, k_I32}, {}, {}});
+    m.Declare({"agni_allocate", k_Ptr, {t.I64(), t.I64(), k_Ptr, k_Ptr, k_I32, k_I32}, {}, {}});
+    m.Declare({"agni_deallocate", k_None, {k_Ptr, t.I64(), t.I64(), k_Ptr}, {}, {}});
+    m.Declare({"agni_note_drop", k_None, {k_Ptr}, {}, {}});
 }
 
 auto Parse(const LlvmApi& api, LLVMContextRef context, const std::string& text) -> LLVMModuleRef
@@ -111,7 +111,7 @@ void Equivalent(const std::string& what, const Emit& emit)
 // Allocas, frame stores, loads, stores, every GEP form, leaf moves, memcpy / memset.
 void EmitMemory(IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn)
 {
-    const auto k_Named = t.Named("crux_user_S");
+    const auto k_Named = t.Named("agni_user_S");
     m.DefineType(k_Named, t.Literal({t.I32(), t.Array(4, t.I32())}, true));
     const auto k_Nested = t.Literal({t.I32(), t.Literal({t.I32(), t.I64()}, true)}, true);
     m.Declare({"memory", t.I64(), {t.Ptr()}, {}, {}});
@@ -335,7 +335,7 @@ void Aggregates()
                });
 }
 
-// Branches, a real switch and a compare chain, phi, guard (crux_panic), a counter loop.
+// Branches, a real switch and a compare chain, phi, guard (agni_panic), a counter loop.
 void Control()
 {
     Equivalent("control",
@@ -426,7 +426,7 @@ void Calls()
     Equivalent("calls",
                [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn)
                {
-                   auto pair = t.Named("crux_user_P");
+                   auto pair = t.Named("agni_user_P");
                    m.DefineType(pair, t.Literal({t.I64(), t.I64()}, true));
                    Callee make{"make", t.VoidType(), {t.I8(), t.Ptr()}, {{}, pair}, pair};
                    make.m_ParamAttributes = {{{Attribute::ZeroExt}}, {}};
@@ -470,17 +470,17 @@ void Globals()
     Equivalent("globals",
                [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn)
                {
-                   m.Global("@crux_user_k", "internal constant", t.I32(), Init::Integer("-42"));
-                   m.Global("@crux_user_big", "internal constant", t.Integer(128),
+                   m.Global("@agni_user_k", "internal constant", t.I32(), Init::Integer("-42"));
+                   m.Global("@agni_user_big", "internal constant", t.Integer(128),
                             Init::Integer("170141183460469231731687303715884105727"));
-                   m.Global("@crux_user_d", "internal constant", t.F64(), Init::Floating("0x400921FB54442D18"));
-                   m.Global("@crux_user_f", "internal constant", t.F32(), Init::Floating("0x3FB99999A0000000"));
+                   m.Global("@agni_user_d", "internal constant", t.F64(), Init::Floating("0x400921FB54442D18"));
+                   m.Global("@agni_user_f", "internal constant", t.F32(), Init::Floating("0x3FB99999A0000000"));
                    const auto k_S = t.Literal({t.I32(), t.F64()}, true);
-                   m.Global("@crux_user_z", "internal global", k_S, Init::Zero());
+                   m.Global("@agni_user_z", "internal global", k_S, Init::Zero());
                    m.Global("@.str0", "private unnamed_addr constant", t.Array(4, t.I8()),
                             Init::Bytes(std::string("a\0\"", 3)));
                    const auto k_Row = t.Array(2, t.F64());
-                   m.Global("@crux_user_grid", "internal constant", t.Array(2, k_Row),
+                   m.Global("@agni_user_grid", "internal constant", t.Array(2, k_Row),
                             Init::Array(k_Row, {Init::Array(t.F64(), {Init::Floating("0x0000000000000000"),
                                                                       Init::Floating("0x3FF0000000000000")}),
                                                 Init::Zero()}));
@@ -506,7 +506,7 @@ void ConstantGepOnGlobal()
         [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn)
         {
             const auto k_S = t.Literal({t.I32(), t.I32(), t.Array(4, t.I32()), t.I64()}, true);
-            const auto k_G = m.Global("@crux_user_g", "internal global", k_S, Init::Zero());
+            const auto k_G = m.Global("@agni_user_g", "internal global", k_S, Init::Zero());
             m.Declare({"user_main", t.I32(), {}, {}, {}});
             fn.Define("internal", m.LookupCallee("user_main"), {}, {});
             fn.Store(fn.Load(fn.Field(k_G, 1)), fn.Field(k_G, 0));
@@ -523,16 +523,16 @@ void ConstantGepOnGlobal()
     // The driver hook still names the class if a new fold ever splits the sinks again.
     const std::string k_Mismatch =
         "mismatch in @user_main: text '  %v1 = load i32, ptr getelementptr inbounds nuw (i8, ptr "
-        "@crux_user_g, i64 4), align 4' vs llvm '  %v1 = load i32, ptr getelementptr ({ i32, i32 "
-        "}, ptr @crux_user_g, i32 0, i32 1), align 4'";
+        "@agni_user_g, i64 4), align 4' vs llvm '  %v1 = load i32, ptr getelementptr ({ i32, i32 "
+        "}, ptr @agni_user_g, i32 0, i32 1), align 4'";
     Require(KnownSinkDifference(k_Mismatch) == "W1b (constant GEP on a global)", "w1b not classified: " + k_Mismatch);
     // Only the same global on both sides: a GEP on another global is a new class.
     std::string other = k_Mismatch;
-    other.replace(other.find("@crux_user_g", other.find("' vs llvm '")), 12, "@crux_user_h");
+    other.replace(other.find("@agni_user_g", other.find("' vs llvm '")), 12, "@agni_user_h");
     Require(KnownSinkDifference(other).empty(), "w1b classified across globals: " + other);
     // A name that only starts with the text side's global is another global (`@g` is not `@g2`).
     std::string prefixed = k_Mismatch;
-    prefixed.replace(prefixed.find("@crux_user_g", prefixed.find("' vs llvm '")), 12, "@crux_user_g2");
+    prefixed.replace(prefixed.find("@agni_user_g", prefixed.find("' vs llvm '")), 12, "@agni_user_g2");
     Require(KnownSinkDifference(prefixed).empty(), "w1b classified on a prefix: " + prefixed);
 }
 
@@ -650,14 +650,14 @@ void TestStartupHooks()
 }
 
 // R10.1 / R10.2: TextSink and LlvmSink parity for new parameter/sret attributes, cold
-// crux_panic preamble, and weighted branches.
+// agni_panic preamble, and weighted branches.
 void R10AttributesAndWeights()
 {
     Equivalent(
         "r10_attrs_weights",
         [](IrTypes& t, ModuleBuilder& m, FunctionBuilder& fn)
         {
-            const auto k_Pair = t.Named("crux_user_Pair");
+            const auto k_Pair = t.Named("agni_user_Pair");
             m.DefineType(k_Pair, t.Literal({t.I64(), t.I64()}, true));
             const auto k_Msg =
                 m.Global("@.panic.P0001", "private unnamed_addr constant", t.Array(5, t.I8()), Init::Bytes("boom"));

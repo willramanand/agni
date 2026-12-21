@@ -211,9 +211,9 @@ void CheckObjects()
     CheckBytes("pic_vis_elf", k_Objects.m_PicVisElf,
                "afb36d3bba19bdae28095539f66c0871f3a34a49be7980f749038590c0a0407f");
     CheckBytes("debug_lines_coff", k_Objects.m_DebugLinesCoff,
-               "050e3d19181aeab503af407c3bcf8685e36460740ef7064a13065b8f93a1be42");
+               "f61fc503b4ab2f0a5cfbf5c61914846468a87f35cad962d91eef8528d234d1b8");
     CheckBytes("debug_lines_elf", k_Objects.m_DebugLinesElf,
-               "3ed9d495d95c71a9443dfbe0e92373a76acfc1cebc2382989435229d165e2413");
+               "69d4e8d4bf4d621cbabe5db7052e8632a0a2f696681fe9d94cc0717405b019f0");
     CheckBytes("bigobj_coff", k_Objects.m_BigobjCoff,
                "710cef9e86c109662f58f8f330a672c58804a46802f6a6b14f58ddbbbb2fe6c2");
     CheckBytes("elf_xindex", k_Objects.m_ElfXindex, "3bcbf12f3923fa3e7b301730d86f13094ab90bfaca6a9d211c3bc12c0f0e0947");

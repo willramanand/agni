@@ -85,7 +85,7 @@ auto main() -> int
         return Fail("unknown nominal argument classified as standard");
     }
     inst.m_ArgsOf[2].clear();
-    AddCall(*partition.m_Instances[6], "crux_rt_probe");
+    AddCall(*partition.m_Instances[6], "agni_rt_probe");
     if (!k_Classify()[6])
     {
         return Fail("runtime symbol rejected");
@@ -93,7 +93,7 @@ auto main() -> int
     auto& cast = *partition.m_Instances[6]->m_Body->m_Expr;
     cast.m_Kind = Agni::Expr::Kind::Cast;
     cast.m_CastType = Agni::Type{"i32"};
-    cast.m_LinkName = "crux_vt$example";
+    cast.m_LinkName = "agni_vt$example";
     cast.m_FieldNames = {"", "fn3"};
     if (!k_Classify()[6])
     {
@@ -104,7 +104,7 @@ auto main() -> int
     {
         return Fail("user vtable slot classified as standard");
     }
-    cast.m_FieldNames = {"crux_rt_probe"};
+    cast.m_FieldNames = {"agni_rt_probe"};
     if (k_Classify()[6])
     {
         return Fail("runtime symbol accepted as a vtable slot");

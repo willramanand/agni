@@ -44,7 +44,7 @@ void CollectLinkedModulesExpr(const Expr* e, std::unordered_set<std::string_view
         return;
     }
     std::string_view link = e->m_LinkName.Str();
-    for (const std::string_view k_Prefix : {"crux_fn_", "crux_const_", "crux_static_"})
+    for (const std::string_view k_Prefix : {"agni_fn_", "crux_const_", "agni_static_"})
     {
         if (link.starts_with(k_Prefix))
         {

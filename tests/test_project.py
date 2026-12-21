@@ -577,7 +577,7 @@ fn main(): i32 {
         # the rewritten file then serves the next build (a comment edit rebuilds main only).
         copies=list(app.glob('.agni/**/copies'))
         self.assertEqual(len(copies),1,copies)
-        copies[0].write_bytes(b'crux-cgu-copies 1\nmac '+b'0'*64+b'\nbase '+b'1'*64+b' 0\n')
+        copies[0].write_bytes(b'agni-cgu-copies 1\nmac '+b'0'*64+b'\nbase '+b'1'*64+b' 0\n')
         main=app/'src/main.agni'
         main.write_text(main.read_text()+'// forged\n')
         self.assertEqual(build(2,5,''),(4,5))
@@ -2648,7 +2648,7 @@ fn main(): i32 {
         self.assertEqual(human.returncode,0,human.stdout+human.stderr)
         self.assertIn('test main::needs a gpu ... skipped: no adapter',human.stdout)
         self.assertIn('test result: ok. 1 passed; 0 failed; 2 skipped; 0 filtered out',human.stdout)
-        self.assertNotIn('crux-test-skip',human.stdout)
+        self.assertNotIn('agni-test-skip',human.stdout)
 
     def progress_app(self):
         app=self.new('progress-lines')
@@ -2751,7 +2751,7 @@ fn main(): i32 {
                 self.assertNotIn('progress:',default.stderr)
 
     def test_unit_test_count_is_not_capped(self):
-        # P2 a1 (Vortex shape, ~5000 root-package tests): one `--crux-test-run` argv with every
+        # P2 a1 (Vortex shape, ~5000 root-package tests): one `--agni-test-run` argv with every
         # index overflowed the Windows command line ("PKG0002: cannot launch"); runs are now
         # batched. A failing test in a later batch still restarts the binary and is reported.
         app=self.new('unit-tests-many')
@@ -3143,22 +3143,22 @@ fn main(): i32 {
         app=self.new('trace-app')
         (app/'src/main.agni').write_text('module main;\nfn inner(i:usize):i32{\nlet a:u8[2]=[1,2];\nreturn a[i] as i32;}\n'
                                        'fn outer(i:usize):i32{\nreturn inner(i)+1;}\nfn main():i32{\nreturn outer(2);}\n')
-        panic_code=3  # a panic leaves through _exit(3) on every host (runtime/panic.c crux_panic_exit)
+        panic_code=3  # a panic leaves through _exit(3) on every host (runtime/panic.c agni_panic_exit)
         report=self.invoke('run','--manifest-path',app/'agni.toml','--offline',expected=panic_code)
         stderr=report['program_stderr']
         self.assertTrue(stderr.startswith('main.agni:4:8: P0006'),stderr)
-        self.assertRegex(stderr,r'crux-trace build-id=[0-9a-f]{16,}\r?\n')
+        self.assertRegex(stderr,r'agni-trace build-id=[0-9a-f]{16,}\r?\n')
         # H1.6b (D523): the remapped path as the panic line prints it, never the build's cwd;
         # each trace restarts at #0 and stops after the Agni main (no CRT / libc frames).
         self.assertRegex(stderr,r'  #0 (main::)?inner at main\.agni:4:',stderr)
         self.assertRegex(stderr,r'  #1 (main::)?outer at main\.agni:6:',stderr)
         self.assertRegex(stderr,r'  #2 (main::)?main at main\.agni:8:',stderr)
         self.assertNotRegex(stderr,r'  #3 ',stderr)
-        self.assertNotIn('crux-frame 0 ',stderr)
+        self.assertNotIn('agni-frame 0 ',stderr)
         executable=self.root/('trace.exe' if os.name=='nt' else 'trace')
         self.invoke('build','--manifest-path',app/'agni.toml','--offline','-o',executable)
         raw=subprocess.run([str(executable)],capture_output=True,text=True,timeout=10*SLOW)
-        self.assertRegex(raw.stderr,r'crux-frame 0 0x[0-9a-f]+')
+        self.assertRegex(raw.stderr,r'agni-frame 0 0x[0-9a-f]+')
         log=self.root/'trace.log'
         log.write_text(raw.stderr)
         symbolized=subprocess.run([str(TOOL),'symbolize',str(executable),str(log)],capture_output=True,text=True,timeout=30*SLOW)
@@ -3171,14 +3171,14 @@ fn main(): i32 {
         def symbolize(exe,data):
             return subprocess.run([str(TOOL),'symbolize',str(exe)],input=data,capture_output=True,timeout=30*SLOW)
         # Only frame lines change: CRLF and other lines pass through byte for byte.
-        frame=re.search(r'crux-frame 0 0x[0-9a-f]+',raw.stderr).group(0)
+        frame=re.search(r'agni-frame 0 0x[0-9a-f]+',raw.stderr).group(0)
         crlf=symbolize(executable,('a\r\n'+frame+'\r\nb\r\n').encode())
         self.assertRegex(crlf.stdout,rb'^a\r\n  #0 (main::)?inner at main\.agni:4:\d+\r\nb\r\n$')
         # Bounds (D524): over 256 frames -> the rest raw + warning; a log over 64 MiB is refused.
         many=symbolize(executable,((frame+'\n')*300).encode())
         self.assertEqual(many.returncode,0)
         self.assertIn(b'over 256 frames',many.stderr)
-        self.assertEqual(many.stdout.count(b'crux-frame 0 '),44)
+        self.assertEqual(many.stdout.count(b'agni-frame 0 '),44)
         big_log=self.root/'big.log'
         big_log.write_bytes(b'x'*(64*1024*1024+1))
         big=subprocess.run([str(TOOL),'symbolize',str(executable),str(big_log)],capture_output=True,timeout=30*SLOW)
@@ -3186,7 +3186,7 @@ fn main(): i32 {
         self.assertIn(b'log over 64 MiB',big.stderr)
         # A --release build has no debug info by default: raw frames + why (D520).
         report=self.invoke('run','--manifest-path',app/'agni.toml','--offline','--release',expected=panic_code)
-        self.assertIn('crux-frame 0 ',report['program_stderr'])
+        self.assertIn('agni-frame 0 ',report['program_stderr'])
         self.assertIn('no debug info in',report['program_stderr'])
         self.assertIn('(build with --debug)',report['program_stderr'])
         # A trace from another build is not symbolized against this one (D525).
@@ -3205,7 +3205,7 @@ fn main(): i32 {
         executable=self.root/'bounds'
         self.invoke('build','--manifest-path',app/'agni.toml','--offline','-o',executable)
         log=subprocess.run([str(executable)],capture_output=True,timeout=10*SLOW).stderr
-        self.assertIn(b'crux-frame 0 ',log)
+        self.assertIn(b'agni-frame 0 ',log)
         def fake(name,body,timeout_ms=None):
             script=self.root/name
             script.write_text('#!/bin/sh\n'+body+'\n')
@@ -3403,7 +3403,7 @@ fn main(): i32 {
             @target::family("posix") pub struct Value{pub n:bool;}
             @target::os("windows") pub struct Value{pub n:i32;}''')
         (app/'src/main.agni').write_text('module main;import library::Value;fn check(){let value:Value={n:true};}')
-        # L4.9 caches dependency `.cxpkgmod` snapshots under `.agni/compiler/packages` on `check`;
+        # L4.9 caches dependency `.agnipkgmod` snapshots under `.agni/compiler/packages` on `check`;
         # verify project sources, manifests, and lockfile remain untouched.
         compiler_cache = ('.agni/compiler/', '.agni/compiler/')
         project_files = lambda: {
@@ -4034,7 +4034,7 @@ fn main(): i32 {
                 self.assertEqual(run.returncode,0,run.stdout+run.stderr)
                 self.assertIn('libraries thoth_native was built for the dynamic C runtime',run.stderr)
             self.assertEqual(crt.stat().st_mtime_ns,crt_stamp)
-            crt.write_bytes(b'crux-link-crt-2\nnot a row\n') # damaged: ignored, rescanned
+            crt.write_bytes(b'agni-link-crt-2\nnot a row\n') # damaged: ignored, rescanned
             run=subprocess.run([str(TOOL),'build','--manifest-path',str(manifest),'--offline'],cwd=self.root,
                                capture_output=True,text=True,timeout=120*SLOW)
             self.assertEqual(run.returncode,0,run.stdout+run.stderr)
@@ -4217,7 +4217,7 @@ fn main(): i32 {
         rows_v2=v2.read_text().splitlines()[1:]
         self.assertTrue(rows_v2)
         digest=rows_v2[0].split()[0]
-        v1.write_text(f'crux-link-crt-1\n{digest} 0\n')
+        v1.write_text(f'agni-link-crt-1\n{digest} 0\n')
         v2.unlink()
         run=subprocess.run([str(TOOL),'build','--manifest-path',str(manifest),'--offline'],cwd=self.root,
                            capture_output=True,text=True,timeout=120*SLOW)
@@ -5438,7 +5438,7 @@ fn main(): i32 {
         self.assertEqual(cs_rows['calc']['license'], 'MIT')
         self.assertEqual(cs_rows['calc']['notice'], 'LICENSE')
 
-        # 2. Header change tracked via depfile (crux-cobj-1) invalidates cache and relinks.
+        # 2. Header change tracked via depfile (agni-cobj-1) invalidates cache and relinks.
         (app / 'vendor_c/include/bias.h').write_text('#define EXTRA_VAL 5\n')
         self.invoke('run', '--manifest-path', app / 'agni.toml', '--offline', expected=47)
 

@@ -48,7 +48,7 @@ auto IsStdMathIntClamp(const Expr& expr) -> bool
         return false;
     }
     const std::string_view k_TypeName = expr.m_Type.m_Name.Str();
-    const std::string k_ExpectedLink = "crux_fn_std.math$" + std::string(k_TypeName) + ".clamp";
+    const std::string k_ExpectedLink = "agni_fn_std.math$" + std::string(k_TypeName) + ".clamp";
     if (expr.m_LinkName == k_ExpectedLink)
     {
         return true;

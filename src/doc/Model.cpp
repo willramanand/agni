@@ -536,7 +536,7 @@ auto CastMayPanic(const Expr& e) -> bool
 
 auto NormalizeSymbolName(std::string_view raw) -> std::string
 {
-    if (raw.starts_with("crux_fn_"))
+    if (raw.starts_with("agni_fn_"))
     {
         raw.remove_prefix(8);
     }
@@ -557,7 +557,7 @@ auto NormalizeSymbolName(std::string_view raw) -> std::string
 
 auto IsAllocatingSymbol(std::string_view name) -> bool
 {
-    return name == "crux_allocate" || name == "malloc" || name == "calloc" || name == "realloc" ||
+    return name == "agni_allocate" || name == "malloc" || name == "calloc" || name == "realloc" ||
            name == "HeapAlloc" || name == "std.memory.core.alloc" || name == "std.memory.core.realloc" ||
            name == "std.memory.alloc_ref.AllocRef.alloc" || name == "std.memory.alloc_ref.AllocRef.realloc" ||
            name == "std.memory.core.Heap.alloc" || name == "std.memory.core.Heap.realloc" ||
@@ -567,7 +567,7 @@ auto IsAllocatingSymbol(std::string_view name) -> bool
 
 auto IsExplicitPanicSymbol(std::string_view name) -> bool
 {
-    return name == "crux_panic" || name == "std.panic.panic" || name == "std.panic.unreachable" || name == "panic" ||
+    return name == "agni_panic" || name == "std.panic.panic" || name == "std.panic.unreachable" || name == "panic" ||
            name == "unreachable" || name == "assert" || name == "debug_assert";
 }
 

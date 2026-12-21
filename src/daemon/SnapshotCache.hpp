@@ -15,7 +15,7 @@
 namespace Agni
 {
 
-// --- 5. In-memory Decoded Snapshot Cache (`std.cxmod` & `.cxpkgmod`) ---
+// --- 5. In-memory Decoded Snapshot Cache (`std.agnimod` & `.agnipkgmod`) ---
 
 inline constexpr size_t k_SnapshotMemCacheMaxEntries = 64;
 inline constexpr size_t k_SnapshotMemCacheMaxBytes = size_t{128} << 20U; // 128 MiB
@@ -42,14 +42,14 @@ struct PackageSnapshotLookup
     std::optional<Digest> m_FreshDigest;
 };
 
-// Looks up a decoded `.cxpkgmod` `PackageSnapshot` by canonical path + (secret,
+// Looks up a decoded `.agnipkgmod` `PackageSnapshot` by canonical path + (secret,
 // package_id, context_digest), verified by FileStatMeta (outside 2s racy
 // window) or full BLAKE3 digest.
 auto DaemonLookupPackageSnapshot(const std::filesystem::path& file, const Digest& secret,
                                  std::string_view expectedPackageId, const Digest& expectedContextDigest,
                                  size_t maxBytes, PackageSnapshotLookup& out) -> bool;
 
-// Stores a decoded `.cxpkgmod` `PackageSnapshot` in the bounded daemon LRU
+// Stores a decoded `.agnipkgmod` `PackageSnapshot` in the bounded daemon LRU
 // cache.
 void DaemonStorePackageSnapshot(const std::filesystem::path& file, const Digest& secret,
                                 std::string_view expectedPackageId, const Digest& expectedContextDigest,

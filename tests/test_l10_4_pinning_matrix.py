@@ -1269,7 +1269,7 @@ fn main(): i32 {
         cold_counters = json.loads(cold_timings.read_text(encoding="utf-8"))["counters"]
         self.assertEqual(cold_counters["std_snapshot_hit"], 0, cold_counters)
 
-        # Edit user source and run a warm build: std.cxmod must hydrate (std_snapshot_hit == 1)
+        # Edit user source and run a warm build: std.agnimod must hydrate (std_snapshot_hit == 1)
         # while preserving Parameter::pinning on std::task::Operation.poll(pin self, ...).
         op_src.write_text(good_template.replace("%VAL%", "77"), encoding="utf-8")
         warm_timings = op_dir / "warm_timings.json"

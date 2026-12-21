@@ -17,7 +17,7 @@ namespace Agni::Project
 {
 
 // VG G3a/G3b (PK.2 / PK.2b): host C / C++ `[c-source.<name>]` compilation, bounded depfile
-// parsing, object cache (`crux-cobj-1`), static archiving, dedup/clash detection, and `[c-import]`
+// parsing, object cache (`agni-cobj-1`), static archiving, dedup/clash detection, and `[c-import]`
 // binding bridge.
 inline constexpr size_t k_MaxCSourceDepfileBytes = size_t{1024} * 1024;
 inline constexpr size_t k_MaxCSourceDepfileDeps = 4096;

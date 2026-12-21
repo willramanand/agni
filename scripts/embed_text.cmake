@@ -1,4 +1,4 @@
-# Writes one text file as a C++ byte array (H1.3b: runtime/debug/crux.natvis, included by
+# Writes one text file as a C++ byte array (H1.3b: runtime/debug/agni.natvis, included by
 # src/runtime_embed.cpp). Inputs: INPUT (file), OUTPUT (.inc), NAME (array identifier).
 foreach(required INPUT OUTPUT NAME)
   if(NOT DEFINED ${required})

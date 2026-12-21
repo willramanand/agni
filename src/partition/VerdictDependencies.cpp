@@ -130,7 +130,7 @@ void Canonicalize(std::vector<Digest>& deps)
 auto InstanceVerdictKeyInputs::CombinedKey(const Digest& secret) const -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-instance-verdict-key-1\n");
+    hasher.Update("agni-instance-verdict-key-1\n");
     hasher.UpdateField(m_InstanceId);
     const auto k_AppendDigest = [&](const Digest& digest)
     {

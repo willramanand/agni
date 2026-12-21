@@ -165,7 +165,7 @@ auto MacroPrefix(const std::string& fileName) -> std::string
     }
     if (out.empty() || (out[0] >= '0' && out[0] <= '9'))
     {
-        out = "CRUX_" + out;
+        out = "AGNI_" + out;
     }
     return out;
 }
@@ -331,7 +331,7 @@ private:
         return k_Found == k_Table.end() ? std::string{} : k_Found->second;
     }
 
-    // `crux_f32x4`: one typedef per Simd shape, guarded so two generated headers
+    // `agni_f32x4`: one typedef per Simd shape, guarded so two generated headers
     // can meet.
     auto Simd(const Type& t) -> std::string
     {
@@ -341,11 +341,11 @@ private:
             Refuse("`" + DisplayName(t.m_Name.Str()) + "` has no C lane type");
             return {};
         }
-        const std::string k_Name = "crux_" + t.m_Element->m_Name.Str() + "x" + std::to_string(t.m_Length);
+        const std::string k_Name = "agni_" + t.m_Element->m_Name.Str() + "x" + std::to_string(t.m_Length);
         if (m_SimdDone.insert(k_Name).second)
         {
             const auto k_Shape = SimdLayout(t);
-            const std::string k_Guard = "CRUX_SIMD_" + t.m_Element->m_Name.Str() + "X" + std::to_string(t.m_Length);
+            const std::string k_Guard = "AGNI_SIMD_" + t.m_Element->m_Name.Str() + "X" + std::to_string(t.m_Length);
             std::string upper;
             for (const char k_C : k_Guard)
             {
@@ -729,7 +729,7 @@ private:
         // link with the symbol named.
         // `/include:` on MSVC-style links (a DLL's data is reached through
         // `__imp_`).
-        const std::string k_Symbol = m_Prefix + "_CRUX_ABI_" + Fingerprint(out).substr(0, 16);
+        const std::string k_Symbol = m_Prefix + "_AGNI_ABI_" + Fingerprint(out).substr(0, 16);
         out += "\n// ABI check: the library generated with this header defines " + k_Symbol +
                ".\n// \"undefined symbol " + k_Symbol +
                "\" = this header and the library come from different builds;\n// "
@@ -738,7 +738,7 @@ private:
                std::string(k_ToolName) + " --emit-header).\n" + m_Prefix + "_API extern const unsigned char " +
                k_Symbol + ";\n#if defined(_MSC_VER)\n#pragma comment(linker, \"/include:" + (m_Shared ? "__imp_" : "") +
                k_Symbol + "\")\n#else\nstatic const unsigned char* const " + m_Prefix +
-               "_crux_abi_ref __attribute__((used)) = &" + k_Symbol + ";\n#endif\n";
+               "_agni_abi_ref __attribute__((used)) = &" + k_Symbol + ";\n#endif\n";
         out += "\n#if defined(__cplusplus)\n}\n#endif\n\n#endif // " + k_Guard + "\n";
         return {out, k_Symbol};
     }

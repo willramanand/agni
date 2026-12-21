@@ -57,29 +57,29 @@ void LlvmSink::EntryPoint(const Lowering::Callee& main, const Lowering::Attribut
     if (hooks.m_Args)
     {
         LLVMValueRef args[] = {m_Api.m_LlvmGetParam(entryFunction, 0), m_Api.m_LlvmGetParam(entryFunction, 1)};
-        k_Hook("crux_rt_set_args", args, 2);
+        k_Hook("agni_rt_set_args", args, 2);
     }
     if (hooks.m_IgnoreSigpipe)
     {
-        k_Hook("crux_rt_ignore_sigpipe", nullptr, 0);
+        k_Hook("agni_rt_ignore_sigpipe", nullptr, 0);
     }
     if (hooks.m_MainThread)
     {
-        k_Hook("crux_rt_record_main_thread", nullptr, 0); // std::thread (D-R8.10)
+        k_Hook("agni_rt_record_main_thread", nullptr, 0); // std::thread (D-R8.10)
     }
     if (hooks.m_Executable)
     {
-        k_Hook("crux_rt_mark_executable", nullptr, 0);
+        k_Hook("agni_rt_mark_executable", nullptr, 0);
     }
     if (!hooks.m_PanicHook.empty())
     {
         LLVMTypeRef panicParams[] = {ptr};
         auto* voidType = m_Api.m_LlvmVoidTypeInContext(m_Context);
         auto* setType = m_Api.m_LlvmFunctionType(voidType, panicParams, 1, 0);
-        auto* setTarget = m_Api.m_LlvmGetNamedFunction(m_Resources.m_Module, "crux_rt_set_panic_hook");
+        auto* setTarget = m_Api.m_LlvmGetNamedFunction(m_Resources.m_Module, "agni_rt_set_panic_hook");
         if (!setTarget)
         {
-            setTarget = m_Api.m_LlvmAddFunction(m_Resources.m_Module, "crux_rt_set_panic_hook", setType);
+            setTarget = m_Api.m_LlvmAddFunction(m_Resources.m_Module, "agni_rt_set_panic_hook", setType);
         }
         auto* hookTarget = m_Api.m_LlvmGetNamedFunction(m_Resources.m_Module, hooks.m_PanicHook.c_str());
         if (!hookTarget)
@@ -142,7 +142,7 @@ void LlvmSink::TestEntryPoint(const std::vector<Lowering::Callee>& tests, const 
                                   m_Api.m_LlvmConstStringInContext2(m_Context, list.data(), list.size(), 0));
     LLVMTypeRef runnerParams[] = {i32, ptr, i64, ptr, ptr};
     auto* runnerType = m_Api.m_LlvmFunctionType(i32, runnerParams, 5, 0);
-    auto* runner = m_Api.m_LlvmAddFunction(m_Resources.m_Module, "crux_test_main", runnerType);
+    auto* runner = m_Api.m_LlvmAddFunction(m_Resources.m_Module, "agni_test_main", runnerType);
     LLVMTypeRef mainParams[] = {i32, ptr};
     auto* shim = m_Api.m_LlvmAddFunction(m_Resources.m_Module, "main", m_Api.m_LlvmFunctionType(i32, mainParams, 2, 0));
     AddAttributes(shim, nullptr, static_cast<unsigned>(LLVMAttributeFunctionIndex), attributes);
@@ -195,7 +195,7 @@ void LlvmSink::BenchEntryPoint(const std::vector<Lowering::Callee>& benches, con
                                   m_Api.m_LlvmConstStringInContext2(m_Context, list.data(), list.size(), 0));
     LLVMTypeRef runnerParams[] = {i32, ptr, i64, ptr, ptr};
     auto* runnerType = m_Api.m_LlvmFunctionType(i32, runnerParams, 5, 0);
-    auto* runner = m_Api.m_LlvmAddFunction(m_Resources.m_Module, "crux_bench_main", runnerType);
+    auto* runner = m_Api.m_LlvmAddFunction(m_Resources.m_Module, "agni_bench_main", runnerType);
     LLVMTypeRef mainParams[] = {i32, ptr};
     auto* shim = m_Api.m_LlvmAddFunction(m_Resources.m_Module, "main", m_Api.m_LlvmFunctionType(i32, mainParams, 2, 0));
     AddAttributes(shim, nullptr, static_cast<unsigned>(LLVMAttributeFunctionIndex), attributes);

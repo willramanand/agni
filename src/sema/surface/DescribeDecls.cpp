@@ -223,7 +223,7 @@ auto InterfaceText(const Module& module) -> std::string
         AppendSurfaceBool(out, structure.m_CLayout);
         out += " u=";
         AppendSurfaceBool(out, structure.m_CUnion);
-        out += " linear="; // DF.4a: must-consume (crux-deep-12)
+        out += " linear="; // DF.4a: must-consume (agni-deep-12)
         AppendSurfaceBool(out, structure.m_Linear);
         k_CapContracts(structure);
         if (structure.m_Distinct)
@@ -404,7 +404,7 @@ auto InterfaceText(const Module& module) -> std::string
         out += " {";
         for (const auto& a : interface.m_Types)
         {
-            out += a.m_Ref ? "ref type " : "type "; // DF.3b, crux-deep-9
+            out += a.m_Ref ? "ref type " : "type "; // DF.3b, agni-deep-9
             out += a.m_Name;
             AppendGenericNames(out, a.m_Bound);
             out.push_back(';');
@@ -596,7 +596,7 @@ auto InterfaceText(const Module& module) -> std::string
                 out += f.m_Name;
             }
             AppendGenericNames(out, f.m_Generics);
-            // R5c.1 (D-R5c.11, crux-deep-10): a bound edit (a bounded member's added
+            // R5c.1 (D-R5c.11, agni-deep-10): a bound edit (a bounded member's added
             // `T: Eq`) changes which calls an importer may make, so it rekeys the
             // importer.
             for (const auto& g : f.m_Generics)
@@ -716,7 +716,7 @@ auto InterfaceText(const Module& module) -> std::string
             }
             k_UserAnnotations(f.m_UserAnnotations);
             out.push_back('\n');
-            // D787 (crux-deep-11): an importer's lowering inlines a projection body,
+            // D787 (agni-deep-11): an importer's lowering inlines a projection body,
             // so the body is interface: editing it rekeys every importer.
             if (const auto* body = InlineProjection(f))
             {

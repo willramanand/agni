@@ -28,47 +28,47 @@ auto RuntimeSignature(const IrTypes& types, const std::string& name) -> std::opt
     // programs that never call it).
     const auto k_Pointer = types.Ptr();
     const auto k_I64 = types.I64();
-    if (name.starts_with("crux_math_"))
+    if (name.starts_with("agni_math_"))
     {
         // H7.7 (D920): the correctly-rounded math members of builtins.a (runtime/math.cpp),
         // declared on first use: f32 names end in `f`; sincos writes through two pointers.
         const auto k_Float = name.ends_with('f') ? types.F32() : types.F64();
-        if (name.starts_with("crux_math_sincos"))
+        if (name.starts_with("agni_math_sincos"))
         {
             return Callee{name, types.VoidType(), {k_Float, k_Pointer, k_Pointer}, {}, {}};
         }
-        if (name.starts_with("crux_math_hypot") || name.starts_with("crux_math_pow") ||
-            name.starts_with("crux_math_atan2"))
+        if (name.starts_with("agni_math_hypot") || name.starts_with("agni_math_pow") ||
+            name.starts_with("agni_math_atan2"))
         {
             return Callee{name, k_Float, {k_Float, k_Float}, {}, {}};
         }
-        if (name.starts_with("crux_math_fma"))
+        if (name.starts_with("agni_math_fma"))
         {
             return Callee{name, k_Float, {k_Float, k_Float, k_Float}, {}, {}}; // D931
         }
         return Callee{name, k_Float, {k_Float}, {}, {}};
     }
-    if (name == "crux_cpu_detect")
-    { // H7.4: runtime/cpu.c, fills crux_cpu_features
+    if (name == "agni_cpu_detect")
+    { // H7.4: runtime/cpu.c, fills agni_cpu_features
         return Callee{name, k_I64, {}, {}, {}};
     }
-    if (name == "crux_rt_allocate")
+    if (name == "agni_rt_allocate")
     {
         return Callee{name, k_Pointer, {k_I64, k_I64}, {}, {}};
     }
-    if (name == "crux_try_allocate")
+    if (name == "agni_try_allocate")
     { // RF1.l `try new`: (bytes, align, type label)
         return Callee{name, k_Pointer, {k_I64, k_I64, k_Pointer}, {}, {}};
     }
-    if (name == "crux_rt_deallocate")
+    if (name == "agni_rt_deallocate")
     {
         return Callee{name, types.VoidType(), {k_Pointer, k_I64, k_I64}, {}, {}};
     }
-    if (name == "crux_rt_reallocate")
+    if (name == "agni_rt_reallocate")
     {
         return Callee{name, k_Pointer, {k_Pointer, k_I64, k_I64, k_I64}, {}, {}};
     }
-    if (name == "crux_error_trace_record")
+    if (name == "agni_error_trace_record")
     {
         const auto k_I32 = types.I32();
         return Callee{name, types.VoidType(), {k_I32, k_Pointer, k_Pointer, k_I32, k_I32}, {}, {}};

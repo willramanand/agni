@@ -30,7 +30,7 @@ pub enum Signal impl Copy {
     hangup,
 }
 
-extern C fn crux_rt_is_executable(): c_int;
+extern C fn agni_rt_is_executable(): c_int;
 
 @target::os("windows")
 extern C fn SetConsoleCtrlHandler(handler: extern C fn(u32): c_int, add: c_int): c_int;
@@ -53,13 +53,13 @@ extern C fn CloseHandle(h: c_size): c_int;
 extern C fn GetLastError(): u32;
 
 @target::family("posix")
-extern C fn crux_rt_signal_install(mask: c_int, read_fd_out: i32*): c_int;
+extern C fn agni_rt_signal_install(mask: c_int, read_fd_out: i32*): c_int;
 @target::family("posix")
-extern C fn crux_rt_signal_read(read_fd: i32): c_int;
+extern C fn agni_rt_signal_read(read_fd: i32): c_int;
 @target::family("posix")
-extern C fn crux_rt_signal_wake();
+extern C fn agni_rt_signal_wake();
 @target::family("posix")
-extern C fn crux_rt_signal_uninstall();
+extern C fn agni_rt_signal_uninstall();
 
 // Signal set bits (shared with the POSIX runtime): 1 = interrupt, 2 = terminate, 4 = hangup.
 const BIT_INTERRUPT: u64 = 1;
@@ -149,9 +149,9 @@ pub fn SignalListener.listen(): Self fails io_error::IoError {
 /// @fails Reports a listener setup error or a failure waiting for the next signal.
 @runtime::hook("executable")
 fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
-    /// SAFETY(ffi): Queries runtime `crux_rt_is_executable` flag with no arguments.
+    /// SAFETY(ffi): Queries runtime `agni_rt_is_executable` flag with no arguments.
     unsafe {
-        if (crux_rt_is_executable() == 0) {
+        if (agni_rt_is_executable() == 0) {
             return err(io_error::IoError { kind: .other, code: 0 });
         }
     }
@@ -204,7 +204,7 @@ fn listen_mask(mask: u64): SignalListener fails io_error::IoError {
         /// SAFETY(ffi): Installs POSIX signal handler and populates stack-live `rfd` pipe fd.
         unsafe {
             // Only BIT_INTERRUPT, BIT_TERMINATE and BIT_HANGUP cross the POSIX ABI.
-            rc = crux_rt_signal_install(mask as c_int, &raw mut rfd);
+            rc = agni_rt_signal_install(mask as c_int, &raw mut rfd);
         }
         if (rc < 0) {
             LISTENER_ACTIVE.store(0 as u64);
@@ -264,7 +264,7 @@ pub fn SignalListener.next_nonblocking(self: &mut Self): Signal? {
         var code: c_int = 0;
         /// SAFETY(ffi): Reads one signal byte from live signal pipe `self.wait_obj`.
         unsafe {
-            code = crux_rt_signal_read(self.wait_obj.as_raw());
+            code = agni_rt_signal_read(self.wait_obj.as_raw());
         }
         if (code == 1) {
             return Signal.interrupt;
@@ -345,7 +345,7 @@ drop fn SignalListener(self: &mut SignalListener) {
     @target::family("posix") {
         /// SAFETY(ffi): Uninstalls POSIX signal handlers and closes signal pipe once `SignalListener` drops.
         unsafe {
-            crux_rt_signal_uninstall();
+            agni_rt_signal_uninstall();
         }
     }
     LISTENER_ACTIVE.store(0 as u64);
@@ -512,9 +512,9 @@ drop fn SignalCancel(self: &mut SignalCancel) {
             }
         }
         @target::family("posix") {
-            /// SAFETY(ffi): `crux_rt_signal_wake` writes wake byte to self-pipe while listener lives.
+            /// SAFETY(ffi): `agni_rt_signal_wake` writes wake byte to self-pipe while listener lives.
             unsafe {
-                crux_rt_signal_wake();
+                agni_rt_signal_wake();
             }
         }
         // The listener's drop restores the handlers and frees the slot.

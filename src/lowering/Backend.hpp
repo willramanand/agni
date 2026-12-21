@@ -30,7 +30,7 @@ namespace Agni::Lowering
 {
 // The IR type of an Agni type, interned in `types`.
 auto LowerIrType(IrTypes& types, const Program& program, const Type& t) -> IrType;
-// A runtime allocation (crux_allocate / crux_try_allocate) is untyped memory that now holds
+// A runtime allocation (agni_allocate / agni_try_allocate) is untyped memory that now holds
 // the payload: the one escape both `new` paths share.
 auto Allocation(IrTypes& types, const Value& pointer, class IrType payload) -> Addr;
 
@@ -680,7 +680,7 @@ class Backend
     // Simd<f32, N>): inline polynomial IR, no FMA, no libm. `cosine` receives sin_cos's cos.
     auto FastMath(const Expr& e, Value* cosine = nullptr) -> Value;
     void FastSinCos(const Expr& e, const Addr& dest);
-    // H7.8 float Simd `v.sin()` ..: the scalar correctly rounded crux_math_* call per lane.
+    // H7.8 float Simd `v.sin()` ..: the scalar correctly rounded agni_math_* call per lane.
     auto SimdLaneMath(const Expr& e, std::string_view op, const Value& v) -> Value;
     static auto SimdLaneMathOp(std::string_view op) -> bool;
     // D931: floor / ceil / trunc / round and fma of an f32 / f64 scalar or `<N x T>` without a
@@ -715,7 +715,7 @@ class Backend
     // R4d d1: `&T` -> `&I` (a Cast with dyn_interface): {data pointer, this module's vtable}.
     auto InterfaceReference(const Expr& coercion) -> Value;
     // R4d d4 slice 3 (D753): frees an `own Fn(..)` {env, vtable}: the vtable drop slot (null =
-    // no cleanup) on the env, then crux_deallocate by the size / align slots (D828 layout).
+    // no cleanup) on the env, then agni_deallocate by the size / align slots (D828 layout).
     // d4 slice 4 (D756): `drop` false after an `own FnOnce(..)` call (slot 0 consumed the env):
     // free only.
     void ReleaseOwnedClosure(const Value& fat, bool drop = true, std::size_t methodSlots = 1,
@@ -771,7 +771,7 @@ class Backend
                     std::map<size_t, std::string>& retries);
     auto Coalesce(const Expr& e, const Addr& dest = {}) -> Value;
     auto Attempt(const Expr& e, const Addr& dest = {}) -> Value;
-    // `try new T { .. }` (RF1.l): crux_try_allocate; null -> drop the payload, return the error.
+    // `try new T { .. }` (RF1.l): agni_try_allocate; null -> drop the payload, return the error.
     auto AttemptNew(const Expr& e, const Addr& dest) -> Value;
     void RecordErrorTrace(uint32_t kind, size_t offset);
 

@@ -103,7 +103,7 @@ def test_panic_trace_and_line_numbers(agni, work):
         proc = run_cmd([str(exe)], cwd=case, check=False)
         assert proc.returncode != 0, f"expected panic exit code for {tag}"
         err = proc.stderr
-        assert "crux-error-trace count=3" in err, f"missing trace header in {tag} stderr:\n{err}"
+        assert "agni-error-trace count=3" in err, f"missing trace header in {tag} stderr:\n{err}"
         trace_lines = [
             ln.strip()
             for ln in err.splitlines()
@@ -162,7 +162,7 @@ fn main() {
     ok_panic = run_cmd([str(ok_exe)], cwd=ok_case, check=False)
     assert ok_panic.returncode != 0
     assert "clean ok panic check" in ok_panic.stderr
-    assert "crux-error-trace" not in ok_panic.stderr, (
+    assert "agni-error-trace" not in ok_panic.stderr, (
         f"ok path should not record error-trace frames:\n{ok_panic.stderr}"
     )
 
@@ -193,7 +193,7 @@ fn main() {
     )
     wraps_panic = run_cmd([str(wraps_exe)], cwd=wraps_case, check=False)
     assert wraps_panic.returncode != 0
-    assert "crux-error-trace count=3" in wraps_panic.stderr, wraps_panic.stderr
+    assert "agni-error-trace count=3" in wraps_panic.stderr, wraps_panic.stderr
     trace_lines = [
         ln.strip()
         for ln in wraps_panic.stderr.splitlines()
@@ -234,7 +234,7 @@ fn main() {
     )
     handled_panic = run_cmd([str(handled_exe)], cwd=handled_case, check=False)
     assert handled_panic.returncode != 0
-    assert "crux-error-trace count=2" in handled_panic.stderr, handled_panic.stderr
+    assert "agni-error-trace count=2" in handled_panic.stderr, handled_panic.stderr
     handled_trace = [
         ln.strip()
         for ln in handled_panic.stderr.splitlines()
@@ -278,8 +278,8 @@ fn main() {
     )
     off_bytes = sorted(obj_off.glob("cgu-*.o"))[0].read_bytes()
     on_bytes = sorted(obj_on.glob("cgu-*.o"))[0].read_bytes()
-    assert b"crux_error_trace_record" not in off_bytes, "--emit-obj without --error-traces leaked trace hook"
-    assert b"crux_error_trace_record" in on_bytes, "--emit-obj --error-traces dropped trace hook"
+    assert b"agni_error_trace_record" not in off_bytes, "--emit-obj without --error-traces leaked trace hook"
+    assert b"agni_error_trace_record" in on_bytes, "--emit-obj --error-traces dropped trace hook"
 
 
 def test_zero_cost_ir_parity_when_disabled(agni, work):
@@ -335,7 +335,7 @@ fn main() {
 
     assert ir_off_a == ir_off_b, "deterministic trace-off IR mismatch"
     assert "crux_error_trace" not in ir_off_a, "trace-off IR must contain zero error-trace hooks"
-    assert "crux_error_trace_record" in ir_on, "trace-on IR missing crux_error_trace_record"
+    assert "agni_error_trace_record" in ir_on, "trace-on IR missing agni_error_trace_record"
     # Verify struct layout / ABI type definitions remain unchanged between trace-off and trace-on.
     assert extract_type_defs(ir_off_a) == extract_type_defs(ir_on), (
         "trace-on changed struct layouts/ABI type definitions"
@@ -378,7 +378,7 @@ fn main() {
     )
     p1 = run_cmd([str(exe)], cwd=case, check=False)
     assert p1.returncode != 0
-    assert "crux-error-trace" not in p1.stderr, f"unexpected trace in trace-off binary:\n{p1.stderr}"
+    assert "agni-error-trace" not in p1.stderr, f"unexpected trace in trace-off binary:\n{p1.stderr}"
 
     # 2. Rebuild same output & cache with --error-traces (must not hit trace-off cache)
     run_cmd(
@@ -387,7 +387,7 @@ fn main() {
     )
     p2 = run_cmd([str(exe)], cwd=case, check=False)
     assert p2.returncode != 0
-    assert "crux-error-trace count=2" in p2.stderr, f"stale cache reused trace-off build:\n{p2.stderr}"
+    assert "agni-error-trace count=2" in p2.stderr, f"stale cache reused trace-off build:\n{p2.stderr}"
 
     # 3. Rebuild same output & cache without --error-traces (must restore trace-off binary)
     run_cmd(
@@ -396,7 +396,7 @@ fn main() {
     )
     p3 = run_cmd([str(exe)], cwd=case, check=False)
     assert p3.returncode != 0
-    assert "crux-error-trace" not in p3.stderr, f"stale cache reused trace-on build:\n{p3.stderr}"
+    assert "agni-error-trace" not in p3.stderr, f"stale cache reused trace-on build:\n{p3.stderr}"
 
 
 def main():

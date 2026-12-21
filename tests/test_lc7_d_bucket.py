@@ -113,11 +113,11 @@ class Lc7DBucketTests(unittest.TestCase):
             self.assertEqual(json.loads(r_nolib.stdout)["diagnostics"][0]["code"], "E0801")
 
             # Reserved crux_* runtime symbols cannot be aliased via @link::vendor unless matching
-            # `@link::library("<lib>")` -> `crux_<norm_lib>_*` (excluding crux_rt_* / crux_fn_*).
+            # `@link::library("<lib>")` -> `crux_<norm_lib>_*` (excluding agni_rt_* / agni_fn_*).
             for bad_sym, lib in (
-                ("crux_panic", "myvendor"),
-                ("crux_allocate", "myvendor"),
-                ("crux_rt_args", "rt"),
+                ("agni_panic", "myvendor"),
+                ("agni_allocate", "myvendor"),
+                ("agni_rt_args", "rt"),
                 ("crux_other_fn", "myvendor"),
             ):
                 bad_vendor = tmp / f"bad_{bad_sym}.agni"

@@ -71,11 +71,11 @@ auto TextSink::Finish() const -> std::string
         "; Agni typed value lowering; runtime checks precede optimization\n" +
         (m_Datalayout.empty() ? std::string() : std::string("target datalayout = \"") + m_Datalayout + "\"\n") +
         std::string("target triple = \"") + m_Triple + "\"\n" + m_TypeDefs.str() + m_Globals.str() +
-        "\ndeclare void @crux_panic(ptr, ptr, i32, i32) cold nounwind "
+        "\ndeclare void @agni_panic(ptr, ptr, i32, i32) cold nounwind "
         "noreturn\n" +
-        "declare ptr @crux_allocate(i64, i64, ptr, ptr, i32, i32)\n"
-        "declare void @crux_deallocate(ptr, i64, i64, ptr)\n"
-        "declare void @crux_note_drop(ptr)\n" +
+        "declare ptr @agni_allocate(i64, i64, ptr, ptr, i32, i32)\n"
+        "declare void @agni_deallocate(ptr, i64, i64, ptr)\n"
+        "declare void @agni_note_drop(ptr)\n" +
         m_Declarations.str() + "\n" + m_Code.str();
     for (size_t i = 0; i < m_BranchWeights.size(); ++i)
     {
@@ -216,33 +216,33 @@ void TextSink::EntryPoint(const Callee& main, const Attributes& attributes, cons
            << Spaced(attributes) << " {\nentry:\n";
     if (hooks.m_Args)
     {
-        m_Declarations << "declare void @crux_rt_set_args(i32, ptr)\n";
-        m_Code << "  call void @crux_rt_set_args(i32 %argc, ptr %argv)\n";
+        m_Declarations << "declare void @agni_rt_set_args(i32, ptr)\n";
+        m_Code << "  call void @agni_rt_set_args(i32 %argc, ptr %argv)\n";
     }
     if (hooks.m_IgnoreSigpipe)
     {
-        m_Declarations << "declare void @crux_rt_ignore_sigpipe()\n";
-        m_Code << "  call void @crux_rt_ignore_sigpipe()\n";
+        m_Declarations << "declare void @agni_rt_ignore_sigpipe()\n";
+        m_Code << "  call void @agni_rt_ignore_sigpipe()\n";
     }
     if (hooks.m_MainThread)
     {
-        m_Declarations << "declare void @crux_rt_record_main_thread()\n";
-        m_Code << "  call void @crux_rt_record_main_thread()\n";
+        m_Declarations << "declare void @agni_rt_record_main_thread()\n";
+        m_Code << "  call void @agni_rt_record_main_thread()\n";
     }
     if (hooks.m_Executable)
     {
-        m_Declarations << "declare void @crux_rt_mark_executable()\n";
-        m_Code << "  call void @crux_rt_mark_executable()\n";
+        m_Declarations << "declare void @agni_rt_mark_executable()\n";
+        m_Code << "  call void @agni_rt_mark_executable()\n";
     }
     if (!hooks.m_PanicHook.empty())
     {
         const std::string k_HookSym = FunctionName(hooks.m_PanicHook);
-        m_Declarations << "declare void @crux_rt_set_panic_hook(ptr)\n";
+        m_Declarations << "declare void @agni_rt_set_panic_hook(ptr)\n";
         if (hooks.m_PanicHookExternal)
         {
             m_Declarations << "declare void " << k_HookSym << "(ptr)\n";
         }
-        m_Code << "  call void @crux_rt_set_panic_hook(ptr " << k_HookSym << ")\n";
+        m_Code << "  call void @agni_rt_set_panic_hook(ptr " << k_HookSym << ")\n";
     }
     if (k_ReturnsStatus)
     {
@@ -278,9 +278,9 @@ void TextSink::TestEntryPoint(const std::vector<Callee>& tests, const std::strin
     m_Globals << (tests.empty() ? "\n" : "]\n");
     Global("@.test.list", "private unnamed_addr constant", m_Types.Array(list.size() + 1, m_Types.I8()),
            Init::Bytes(list));
-    m_Declarations << "declare i32 @crux_test_main(i32, ptr, i64, ptr, ptr)\n";
+    m_Declarations << "declare i32 @agni_test_main(i32, ptr, i64, ptr, ptr)\n";
     m_Code << "define i32 @main(i32 %argc, ptr %argv)" << Spaced(attributes)
-           << " {\nentry:\n  %status = call i32 @crux_test_main(i32 %argc, ptr "
+           << " {\nentry:\n  %status = call i32 @agni_test_main(i32 %argc, ptr "
               "%argv, i64 "
            << k_Count << ", ptr @.test.table, ptr @.test.list)\n  ret i32 %status\n}\n";
 }
@@ -300,9 +300,9 @@ void TextSink::BenchEntryPoint(const std::vector<Callee>& benches, const std::st
     m_Globals << (benches.empty() ? "\n" : "]\n");
     Global("@.bench.list", "private unnamed_addr constant", m_Types.Array(list.size() + 1, m_Types.I8()),
            Init::Bytes(list));
-    m_Declarations << "declare i32 @crux_bench_main(i32, ptr, i64, ptr, ptr)\n";
+    m_Declarations << "declare i32 @agni_bench_main(i32, ptr, i64, ptr, ptr)\n";
     m_Code << "define i32 @main(i32 %argc, ptr %argv)" << Spaced(attributes)
-           << " {\nentry:\n  %status = call i32 @crux_bench_main(i32 %argc, ptr "
+           << " {\nentry:\n  %status = call i32 @agni_bench_main(i32 %argc, ptr "
               "%argv, i64 "
            << k_Count << ", ptr @.bench.table, ptr @.bench.list)\n  ret i32 %status\n}\n";
 }

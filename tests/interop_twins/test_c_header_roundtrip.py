@@ -152,8 +152,8 @@ def main():
         # `__attribute__((visibility("default")))`: not a constant either way; empty when static.
         expected = EXPECTED_SKIPS | ({"macro API_API"} if kind == "shared" else set())
         # The ABI-check variable (bind-c binds no variables); a Crux host needs no link tie.
-        skipped = {name for name in skipped if not name.startswith("variable API_CRUX_ABI_")
-                   and name != "variable API_crux_abi_ref"}
+        skipped = {name for name in skipped if not name.startswith("variable API_AGNI_ABI_")
+                   and name != "variable API_agni_abi_ref"}
         check(f"{kind} bind-c binds every declaration", skipped == expected,
               sorted(skipped ^ expected))
         text = bound.read_text(encoding="utf-8")

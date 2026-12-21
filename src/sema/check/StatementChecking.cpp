@@ -1320,7 +1320,7 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
                                     st.m_Place->m_Span);
                     return false;
                 }
-                if (root->m_Kind == Expr::Kind::Name && root->m_LinkName.StartsWith("crux_static_"))
+                if (root->m_Kind == Expr::Kind::Name && root->m_LinkName.StartsWith("agni_static_"))
                 {
                     // H4.3 (spec 4): no `static mut`; T's own API mutates it.
                     FailNonthrowing(m_S, "E0862",

@@ -16,12 +16,12 @@ namespace Agni
 
 // D42 / D64 no-op input manifest, one per build request (source, explicit
 // output, options):
-//   "crux-input-manifest 1\n" "mac <hex64>\n" "context <hex64>\n" "output
+//   "agni-input-manifest 1\n" "mac <hex64>\n" "context <hex64>\n" "output
 //   <field>\n" "cgus <hex64> <count>\n" "exe <hex64>\n" ("file <hex64> <size>
 //   <field>\n")+
 //   ("probe <kind> <field> <field> <field>\n")* "end\n"
 // field = "<decimal length>:<bytes>" (any bytes, newlines included). MAC =
-// keyed BLAKE3 of "crux-input-manifest-mac-1\n" + the bytes after the mac line,
+// keyed BLAKE3 of "agni-input-manifest-mac-1\n" + the bytes after the mac line,
 // checked in constant time before anything is parsed. The whole file is bounded
 // by `max_bytes` (input_manifest_size_bound).
 struct InputFile
@@ -50,7 +50,7 @@ struct InputManifest
 // before any parsing. A program whose manifest would exceed it writes none.
 auto InputManifestSizeBound() -> size_t;
 // Keyed digest of the build context fields (length-prefixed,
-// "crux-input-context-1").
+// "agni-input-context-1").
 auto InputContext(const Digest& secret, const std::vector<std::string>& fields) -> Digest;
 // Nothing when the text would exceed `max_bytes` (the caller removes the stale
 // manifest).

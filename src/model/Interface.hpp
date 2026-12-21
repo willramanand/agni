@@ -18,7 +18,7 @@ struct Module;
 auto InterfaceText(const Module& module) -> std::string;
 
 // The unit's public interface folded with those of everything it imports,
-// transitively (P1c 14a): BLAKE3("crux-deep-16\n" + <interface_text byte count>
+// transitively (P1c 14a): BLAKE3("agni-deep-16\n" + <interface_text byte count>
 // + "\n" + interface_text + the deep hash of each distinct direct import, in
 // deep_import_order), 64 hex digits. Equal deep hashes = the unit's own
 // interface and every interface it can observe are unchanged, so dependents
@@ -29,7 +29,7 @@ auto InterfaceText(const Module& module) -> std::string;
 auto DeepInterfaceHash(const Program& program, size_t unit)
     -> std::expected<std::reference_wrapper<const std::string>, std::string>;
 // P2 b5 early cutoff (D-P2.3): the part of the program a direct importer of
-// `unit` can observe through it. BLAKE3("crux-iface-5\n" + <text byte count> +
+// `unit` can observe through it. BLAKE3("agni-iface-5\n" + <text byte count> +
 // "\n" + text) + the sorted surface hashes of every unit the text names, 64 hex
 // digits; text = interface_text + "reexports\n" + the `pub import` identities.
 // A unit is named when a `module.Item` spelling in interface_text has its

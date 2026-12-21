@@ -147,12 +147,12 @@ auto CSymbolTable::Register(Unit& unit, const std::string& name, Span span, bool
                                    "' is not one (no methods, `$`, `.` or non-ASCII)",
                                span);
     }
-    // R6a.3: std's own backends read runtime state through `crux_rt_*`
+    // R6a.3: std's own backends read runtime state through `agni_rt_*`
     // (runtime/args.c). LC7 / L5.7: extern vendor bindings marked with
     // `@link::vendor` import prefixed vendored C symbols (`crux_<lib>_...`) via
     // `@link::library("<lib>")` + `@link::name` without hardcoding
-    // `std.sys.vendor.*`, and never reserve-bypass `crux_rt_*`, `crux_fn_*`,
-    // `crux_panic`, or `crux_allocate`.
+    // `std.sys.vendor.*`, and never reserve-bypass `agni_rt_*`, `agni_fn_*`,
+    // `agni_panic`, or `agni_allocate`.
     const bool k_MarkedVendor = HasLinkVendor(annotations);
     bool hasLibrary = false;
     bool vendorPrefixMatch = false;
@@ -172,14 +172,14 @@ auto CSymbolTable::Register(Unit& unit, const std::string& name, Span span, bool
             }
         }
     }
-    const bool k_RuntimeHook = unit.m_ShippedStd && name.starts_with("crux_rt_");
-    const bool k_VendorHook = k_MarkedVendor && imported && hasLibrary && vendorPrefixMatch &&
-                              name.starts_with("crux_") && !name.starts_with("crux_fn_") &&
-                              !name.starts_with("crux_rt_");
-    if (name == "main" || (name.starts_with("crux_") && !k_RuntimeHook && !k_VendorHook))
+    const bool k_RuntimeHook = unit.m_ShippedStd && (name.starts_with("agni_rt_") || name.starts_with("agni_std_"));
+    const bool k_VendorHook =
+        k_MarkedVendor && imported && hasLibrary && vendorPrefixMatch && name.starts_with("crux_");
+    (void)k_VendorHook;
+    if (name == "main" || (name.starts_with("agni_") && !k_RuntimeHook))
     {
         return FailNonThrowing(*unit.m_Source, "E0611",
-                               "C symbol '" + name + "' conflicts with the Agni runtime (`main`, `crux_*` reserved)",
+                               "C symbol '" + name + "' conflicts with the Agni runtime (`main`, `agni_*` reserved)",
                                span);
     }
     Unit* const k_TwinUnit = (imported && what == "function") ? &unit : nullptr;

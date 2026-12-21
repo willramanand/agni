@@ -81,7 +81,7 @@ auto MakeCrashEnvelope(FileSession& session, IrFault fault) -> CrashEnvelope
     envelope.m_RefaultForTest = fault == IrFault::LlvmFatalRefault;
     envelope.m_Crash = k_ReportText("internal compiler error: compiler crashed during code generation; "
                                     "please report");
-    const std::string k_ReasonMark = "@crux-llvm-reason@";
+    const std::string k_ReasonMark = "@agni-llvm-reason@";
     const auto k_Fatal = k_ReportText("internal compiler error: LLVM failed: " + k_ReasonMark + "; please report");
     const auto k_ReasonAt = k_Fatal.find(k_ReasonMark);
     envelope.m_FatalPrefix = k_Fatal.substr(0, k_ReasonAt);

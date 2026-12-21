@@ -101,7 +101,7 @@ void CtorsToInitArray(const LlvmApi& api, LLVMModuleRef module)
         LLVMValueRef entry = api.m_LlvmGetOperand(list, static_cast<unsigned>(i));
         const auto k_Priority = api.m_LlvmConstIntGetZExtValue(api.m_LlvmGetOperand(entry, 0));
         const std::string k_Section = k_Priority == 65535 ? ".init_array" : ".init_array." + std::to_string(k_Priority);
-        auto* slot = api.m_LlvmAddGlobal(module, pointer, ("crux.init_array." + std::to_string(i)).c_str());
+        auto* slot = api.m_LlvmAddGlobal(module, pointer, ("agni.init_array." + std::to_string(i)).c_str());
         api.m_LlvmSetInitializer(slot, api.m_LlvmGetOperand(entry, 1));
         api.m_LlvmSetLinkage(slot, LLVMInternalLinkage);
         api.m_LlvmSetSection(slot, k_Section.c_str());

@@ -21,7 +21,7 @@
 namespace Agni
 {
 
-// L4.9: Generalized per-package checked snapshots (`.cxpkgmod`).
+// L4.9: Generalized per-package checked snapshots (`.agnipkgmod`).
 struct PackageSourceInput
 {
     std::string m_RelPath;

@@ -20,7 +20,7 @@ const WIN_TICKS_PER_SEC: u64 = 10000000;
 @target::family("posix")
 extern C fn clock_gettime(clock_id: c_int, tp: i64*): c_int;
 @target::family("posix")
-extern C fn crux_rt_localtime(secs: i64, out: i32*): c_int;
+extern C fn agni_rt_localtime(secs: i64, out: i32*): c_int;
 
 /// Current Unix wall-clock time as `(secs, nanos)`.
 @target::os("windows")
@@ -137,9 +137,9 @@ pub(pkg) fn wall_local_calendar(
     utc_minute;
     utc_second;
     var ok_call: c_int = 0;
-    /// SAFETY(ffi): `out` is a live 6-`i32` stack buffer writable by `crux_rt_localtime`.
+    /// SAFETY(ffi): `out` is a live 6-`i32` stack buffer writable by `agni_rt_localtime`.
     unsafe {
-        ok_call = crux_rt_localtime(secs, &raw mut out[0]);
+        ok_call = agni_rt_localtime(secs, &raw mut out[0]);
     }
     return ok_call != 0;
 }

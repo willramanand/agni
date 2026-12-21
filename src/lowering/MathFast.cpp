@@ -479,7 +479,7 @@ auto Backend::SimdLaneMathOp(std::string_view op) -> bool
 {
     return LaneLibm().contains(op);
 }
-// H7.8: `v.sin()` .. on a float Simd = the scalar crux_math_* call per lane (D-H7.10 CR).
+// H7.8: `v.sin()` .. on a float Simd = the scalar agni_math_* call per lane (D-H7.10 CR).
 auto Backend::SimdLaneMath(const Expr& e, std::string_view op, const Value& v) -> Value
 {
     const auto k_Found = LaneLibm().find(op);
@@ -490,7 +490,7 @@ auto Backend::SimdLaneMath(const Expr& e, std::string_view op, const Value& v) -
     }
     const Type& t = e.m_CastType;
     const bool k_F32 = *t.m_Element == Type{"f32"};
-    const auto& callee = m_Module.LookupCallee("crux_math_" + k_Found->second + (k_F32 ? "f" : ""));
+    const auto& callee = m_Module.LookupCallee("agni_math_" + k_Found->second + (k_F32 ? "f" : ""));
     const std::optional<Value> k_Other =
         e.m_Args.size() == 2 ? std::optional<Value>(Expression(*e.m_Args[1])) : std::nullopt;
     auto out = m_Fn.Poison(Ir(t));

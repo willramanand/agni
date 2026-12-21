@@ -518,7 +518,7 @@ auto TargetFeatureClosure(const TargetDescription& target, const std::vector<std
 }
 auto RuntimeFeatureBit(const TargetDescription& target, std::string_view name) -> int
 {
-    // Keep in the order of runtime/cpu.c `crux_cpu_feature_names` (the bit = the index).
+    // Keep in the order of runtime/cpu.c `agni_cpu_feature_names` (the bit = the index).
     static constexpr std::string_view k_X86Detected[] = {
         "sse3", "ssse3", "sse4.1", "sse4.2", "popcnt", "avx", "avx2", "fma", "f16c", "bmi", "bmi2", "lzcnt", "movbe",
         "xsave", "avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl", "avx512vnni", "aes", "pclmul", "sha",

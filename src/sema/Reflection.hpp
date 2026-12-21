@@ -41,7 +41,7 @@ auto MetaHasHidden(const Program& program, const Type& type, const std::string& 
 // UA2: the `link_name` of a block `static_assert` the checker deferred to its
 // instances (an Expr::Kind::Boolean keeping args = {condition, message}); the
 // instantiator folds it per instance.
-inline constexpr std::string_view k_DeferredStaticAssertMark = "crux.deferred_static_assert";
+inline constexpr std::string_view k_DeferredStaticAssertMark = "agni.deferred_static_assert";
 auto CloneConstantExpr(const Expr& e, Span span) -> E;
 
 } // namespace Agni

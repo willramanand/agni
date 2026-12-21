@@ -46,7 +46,7 @@ void RequireHostObject(std::string_view object, const std::string& name)
                     Byte(object, 4) == 2 && Byte(object, 5) == 1 && Byte(object, 16) == 1 && Byte(object, 18) == 62,
                 name + ": expected an x86-64 ELF relocatable object");
     }
-    for (const char* symbol : {"crux_panic", "crux_allocate", "crux_deallocate", "crux_note_drop"})
+    for (const char* symbol : {"agni_panic", "agni_allocate", "agni_deallocate", "agni_note_drop"})
     {
         Require(object.find(symbol) != std::string_view::npos, name + ": missing runtime symbol " + symbol);
     }
@@ -127,11 +127,11 @@ void Run()
             const auto k_Label = k_Name + " " + labels[i];
             RequireHostObject(variants[i], k_Label);
             // The tracing variants print allocation events; the plain ones carry no such code.
-            const bool k_Traced = variants[i].find("crux.alloc %llu") != std::string_view::npos;
+            const bool k_Traced = variants[i].find("agni.alloc %llu") != std::string_view::npos;
             Require(k_Traced == (i % 2 == 1), k_Label + ": resource tracing variant mismatch");
             // runtime/panic.c records the optimization level clang actually used and the
             // tracing switch: catches O0/O2 (or trace) objects embedded under the wrong slot.
-            std::string marker = "crux-runtime-variant opt=";
+            std::string marker = "agni-runtime-variant opt=";
             marker += (i >= 2 ? "O2" : "O0");
             marker += " trace=";
             marker += (i % 2 ? "1" : "0");

@@ -18,6 +18,6 @@ auto EmbeddedRuntimeHasTsan() -> bool;
 auto EmbeddedInt128(std::string_view llvmTriple) -> std::string_view;
 // The triple the embedded objects were built for; empty when there are none.
 auto EmbeddedRuntimeTriple() -> std::string_view;
-// H1.3b: runtime/debug/crux.natvis as shipped (the fixed views; D500).
+// H1.3b: runtime/debug/agni.natvis as shipped (the fixed views; D500).
 auto EmbeddedNatvis() -> std::string_view;
 } // namespace Agni

@@ -57,7 +57,7 @@ if(AGNI_RUNTIME_TRIPLE)
       OUTPUT "${object}"
       COMMAND "${AGNI_CLANG}" -target "${AGNI_RUNTIME_TRIPLE}" "-${level}" -ffunction-sections
               -fdata-sections -c "${CMAKE_CURRENT_SOURCE_DIR}/runtime/panic.c" ${AGNI_RUNTIME_INCLUDES}
-              "-DCRUX_TRACE_RESOURCES=${trace}" ${sanitize} -MD -MF "${object}.d" -o "${object}"
+              "-DAGNI_TRACE_RESOURCES=${trace}" ${sanitize} -MD -MF "${object}.d" -o "${object}"
       DEPENDS ${panic_inputs} "${AGNI_ASAN_OPTIONS_H}"
       DEPFILE "${object}.d"
       COMMENT "Precompiling the panic runtime (${variant})"
@@ -98,7 +98,7 @@ if(AGNI_RUNTIME_TRIPLE)
   endforeach()
   # H7.7 (D-H7.10, D920): the correctly-rounded math functions behind the f32 / f64
   # methods, from the vendored LLVM libc (third_party/llvm-libc, MANIFEST pins source 6dfe1677).
-  # One -O2 object per function (runtime/math.cpp), symbol crux_math_<name>, archived into
+  # One -O2 object per function (runtime/math.cpp), symbol agni_math_<name>, archived into
   # builtins.a with the int128 helpers: lazy, so programs without math link none of it. Built
   # freestanding with the libc OS / errno / fenv / assert layers configured away
   # (scripts/vendor_llvm_headers.py LIBC_MATH_FLAGS, same flags); kind = runtime/math.cpp signature.
@@ -120,14 +120,14 @@ if(AGNI_RUNTIME_TRIPLE)
     set(header -include "shared/math/${name}.h")
     set(header_file "${CRUX_LIBC_DIR}/shared/math/${name}.h")
     if(kind EQUAL 7)
-      set(header "-I${AGNI_CORE_MATH_DIR}/${name}" "-Dcr_${name}=crux_math_${name}")
+      set(header "-I${AGNI_CORE_MATH_DIR}/${name}" "-Dcr_${name}=agni_math_${name}")
       set(header_file "${AGNI_CORE_MATH_DIR}/${name}/${name}.c")
     elseif(kind EQUAL 8 OR kind EQUAL 9)
       # D931: the software fma behind `mul_add` below the FMA feature (no shared/math header).
       set(header "")
       set(header_file "${CRUX_LIBC_DIR}/src/__support/FPUtil/generic/FMA.h")
     endif()
-    set(member "${AGNI_RUNTIME_DIR}/math/crux_math_${name}.o")
+    set(member "${AGNI_RUNTIME_DIR}/math/agni_math_${name}.o")
     set(math_inputs "${CMAKE_CURRENT_SOURCE_DIR}/runtime/math.cpp" "${header_file}")
     list(APPEND AGNI_RUNTIME_INPUTS ${math_inputs})
     add_custom_command(
@@ -138,16 +138,16 @@ if(AGNI_RUNTIME_TRIPLE)
               -U__APPLE__ -U__MACH__ -DLIBC_FULL_BUILD -DLIBC_ERRNO_MODE=LIBC_ERRNO_MODE_UNDEFINED
               -DLIBC_COPT_USE_C_ASSERT "-DLIBC_ASSERT(x)=" -DLIBC_NAMESPACE=__crux_libc -DLIBC_MATH=0x2C
               "-I${CRUX_LIBC_DIR}" "-I${CRUX_LIBC_DIR}/include" ${header}
-              "-DCRUX_MATH_NAME=${name}" "-DCRUX_MATH_KIND=${kind}" -ffunction-sections -fdata-sections
+              "-DAGNI_MATH_NAME=${name}" "-DAGNI_MATH_KIND=${kind}" -ffunction-sections -fdata-sections
               -c "${CMAKE_CURRENT_SOURCE_DIR}/runtime/math.cpp" -MD -MF "${member}.d" -o "${member}"
       DEPENDS ${math_inputs}
       DEPFILE "${member}.d"
-      COMMENT "Precompiling crux_math_${name}"
+      COMMENT "Precompiling agni_math_${name}"
       VERBATIM)
     list(APPEND AGNI_INT128_MEMBERS "${member}")
   endforeach()
   # VG5 (pay for what you use): the OS CSPRNG (runtime/os_random.c) as its own lazy member, so
-  # only programs referencing crux_rt_os_random pull it and (Windows) its bcrypt directive.
+  # only programs referencing agni_rt_os_random pull it and (Windows) its bcrypt directive.
   set(member "${AGNI_RUNTIME_DIR}/os_random.o")
   set(random_input "${CMAKE_CURRENT_SOURCE_DIR}/runtime/os_random.c")
   list(APPEND AGNI_RUNTIME_INPUTS "${random_input}")
@@ -184,14 +184,14 @@ else()
 endif()
 # H1.3b: the natvis views every Windows debug link embeds in its PDB (D500).
 set(AGNI_NATVIS_INC "${CMAKE_CURRENT_BINARY_DIR}/generated/natvis.inc")
-set(AGNI_NATVIS_INPUT "${CMAKE_CURRENT_SOURCE_DIR}/runtime/debug/crux.natvis")
+set(AGNI_NATVIS_INPUT "${CMAKE_CURRENT_SOURCE_DIR}/runtime/debug/agni.natvis")
 list(APPEND AGNI_RUNTIME_INPUTS "${AGNI_NATVIS_INPUT}")
 add_custom_command(
   OUTPUT "${AGNI_NATVIS_INC}"
   COMMAND "${CMAKE_COMMAND}" "-DINPUT=${AGNI_NATVIS_INPUT}"
           "-DOUTPUT=${AGNI_NATVIS_INC}" -DNAME=natvis_text -P "${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_text.cmake"
   DEPENDS "${AGNI_NATVIS_INPUT}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/embed_text.cmake"
-  COMMENT "Embedding crux.natvis"
+  COMMENT "Embedding agni.natvis"
   VERBATIM)
 add_library(agni_runtime STATIC src/RuntimeEmbed.cpp "${AGNI_RUNTIME_INC}" "${AGNI_NATVIS_INC}")
 target_include_directories(agni_runtime PUBLIC src "${CMAKE_CURRENT_BINARY_DIR}/generated")

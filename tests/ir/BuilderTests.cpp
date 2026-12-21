@@ -23,7 +23,7 @@ void Require(bool condition, const std::string& message)
     }
 }
 
-// A module with one open function `@f` returning `result`, and the crux_panic
+// A module with one open function `@f` returning `result`, and the agni_panic
 // signature.
 struct Fixture
 {
@@ -35,7 +35,7 @@ struct Fixture
     {
         const auto k_Ptr = m_Types.Ptr();
         const auto k_I32 = m_Types.I32();
-        m_Module.Declare({"crux_panic", m_Types.VoidType(), {k_Ptr, k_Ptr, k_I32, k_I32}, {{}, {}, {}, {}}, {}});
+        m_Module.Declare({"agni_panic", m_Types.VoidType(), {k_Ptr, k_Ptr, k_I32, k_I32}, {{}, {}, {}, {}}, {}});
         m_Fn.Open("f", voidResult ? m_Types.VoidType() : k_I32);
     }
     // The body text emitted so far (the function is closed).
@@ -69,13 +69,13 @@ void Types()
 {
     IrTypes t;
     Require(t.Integer(32) == t.I32(), "integers interned");
-    const auto k_P = t.Named("crux_user_P");
-    Require(k_P.Text() == "%crux_user_P", "named spelling");
+    const auto k_P = t.Named("agni_user_P");
+    Require(k_P.Text() == "%agni_user_P", "named spelling");
     Require(t.Fields(k_P) == nullptr, "no body before set_body");
     t.SetBody(k_P, {t.I32(), t.I64()});
     Require(t.Fields(k_P) && t.Fields(k_P)->size() == 2, "body registered");
     const auto k_Result = t.Literal({t.I32(), t.Literal({t.I32()}, false), t.Literal({k_P}, false)}, true);
-    Require(k_Result.Text() == "{ i32, {i32}, {%crux_user_P} }", "Result spelling " + k_Result.Text());
+    Require(k_Result.Text() == "{ i32, {i32}, {%agni_user_P} }", "Result spelling " + k_Result.Text());
     Require(t.Literal({}, false).Text() == "{}", "empty literal");
     Require(t.Literal({t.I1(), t.I32()}, true).Text() == "{ i1, i32 }", "optional spelling");
     Require(t.Literal({t.I1(), t.I32()}, false) != t.Literal({t.I1(), t.I32()}, true),
@@ -95,7 +95,7 @@ void Types()
     t.SetBody(k_P, {t.I32()});
     Require(t.HasError(), "a different second body records an error");
     IrTypes opaque;
-    opaque.AllocSize(opaque.Named("crux_user_Opaque"));
+    opaque.AllocSize(opaque.Named("agni_user_Opaque"));
     Require(opaque.HasError(), "no layout without a body");
 }
 
@@ -118,7 +118,7 @@ void Goldens()
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            const auto k_P = t.Named("crux_user_P");
+            const auto k_P = t.Named("agni_user_P");
             t.SetBody(k_P, {t.I32(), t.Literal({t.I64(), t.I1()}, false)});
             const auto k_A = f.m_Fn.StackSlot("%agg0", k_P);
             const auto k_B = f.m_Fn.StackSlot("%agg1", k_P);
@@ -128,11 +128,11 @@ void Goldens()
             Require(k_Inner.m_Pointee == t.I64() && f.m_Sink.Text(k_Inner.m_Root) == "%agg0", "field type and root");
             f.m_Fn.Unreachable();
         },
-        k_Head + "  %agg0 = alloca %crux_user_P\n  %agg1 = alloca %crux_user_P\n"
+        k_Head + "  %agg0 = alloca %agni_user_P\n  %agg1 = alloca %agni_user_P\n"
                  "  call void @llvm.memcpy.p0.p0.i64(ptr %agg0, ptr %agg1, i64 24, i1 "
                  "false)\n"
                  "  call void @llvm.memset.p0.i64(ptr %agg1, i8 0, i64 24, i1 false)\n"
-                 "  %v0 = getelementptr inbounds %crux_user_P, ptr %agg0, i32 0, i32 "
+                 "  %v0 = getelementptr inbounds %agni_user_P, ptr %agg0, i32 0, i32 "
                  "1, i32 0\n  "
                  "unreachable\n}\n\n",
         "memcpy/memset/field");
@@ -175,7 +175,7 @@ void Goldens()
                  "  %v1 = extractvalue { i32, i1 } %v0, 0\n  %v2 = extractvalue { "
                  "i32, i1 } %v0, 1\n"
                  "  br i1 %v2, label %b0, label %b1, !prof !0\nb0:\n"
-                 "  call void @crux_panic(ptr @.msg0, ptr @.source.0, i32 3, i32 7)\n "
+                 "  call void @agni_panic(ptr @.msg0, ptr @.source.0, i32 3, i32 7)\n "
                  " "
                  "unreachable\nb1:\n"
                  "  %v3 = icmp slt i32 %v1, 2\n  %v4 = xor i1 %v3, true\n  %v5 = zext "
@@ -233,7 +233,7 @@ void Goldens()
             auto slice = t.Literal({t.Ptr(), t.I64()}, true);
             const auto k_V = f.m_Fn.Insert(f.m_Fn.Poison(slice), Value{t.Ptr(), f.m_Sink.Named("%p")}, 0);
             const auto k_W = f.m_Fn.Insert(k_V, f.m_Fn.Integer(t.I64(), "3"), 1);
-            auto big = t.Named("crux_user_Big");
+            auto big = t.Named("agni_user_Big");
             t.SetBody(big, {t.Array(4096, t.I8())});
             f.m_Module.Declare({"g", t.VoidType(), {slice, t.Ptr()}, {{}, big}, big});
             const auto k_Ret = f.m_Fn.StackSlot("%agg0", big);
@@ -241,11 +241,11 @@ void Goldens()
             f.m_Fn.Call(f.m_Module.LookupCallee("g"), {k_W, Arg(k_Copy, t)}, &k_Ret);
             f.m_Fn.Unreachable();
         },
-        k_Head + "  %agg0 = alloca %crux_user_Big\n  %agg1 = alloca %crux_user_Big\n"
+        k_Head + "  %agg0 = alloca %agni_user_Big\n  %agg1 = alloca %agni_user_Big\n"
                  "  %v0 = insertvalue { ptr, i64 } poison, ptr %p, 0\n  %v1 = "
                  "insertvalue { ptr, i64 } "
                  "%v0, i64 3, 1\n"
-                 "  call void @g(ptr noalias sret(%crux_user_Big) %agg0, { ptr, i64 } "
+                 "  call void @g(ptr noalias sret(%agni_user_Big) %agg0, { ptr, i64 } "
                  "%v1, ptr %agg1)\n"
                  "  unreachable\n}\n\n",
         "insert/call sret");
@@ -353,11 +353,11 @@ void Goldens()
     // Type definitions: an enum body is spaced, a struct body tight.
     Fixture d;
     auto& t = d.m_Types;
-    const auto k_E = t.Named("crux_user_E");
-    auto s = t.Named("crux_user_S");
+    const auto k_E = t.Named("agni_user_E");
+    auto s = t.Named("agni_user_S");
     d.m_Module.DefineType(k_E, t.Literal({t.I32(), t.Literal({t.I64(), t.I1()}, false), t.Literal({}, false)}, true));
     d.m_Module.DefineType(s, t.Literal({}, false));
-    Require(d.m_Sink.DeclarationsText() == "%crux_user_E = type { i32, {i64, i1}, {} }\n%crux_user_S = type "
+    Require(d.m_Sink.DeclarationsText() == "%agni_user_E = type { i32, {i64, i1}, {} }\n%agni_user_S = type "
                                            "{}\n",
             "type definitions: " + d.m_Sink.DeclarationsText());
     Require(t.Fields(k_E) && t.Fields(k_E)->size() == 3 && t.Fields(s) && t.Fields(s)->empty(),
@@ -377,7 +377,7 @@ void Goldens()
     h.m_Module.Declare(k_Entry);
     h.m_Module.EntryPoint(h.m_Module.LookupCallee("user_main"));
     const auto k_Code = h.m_Sink.TakeCode();
-    Require(k_Code == "define internal void @big(ptr noalias sret(%crux_user_S) %ret, ptr "
+    Require(k_Code == "define internal void @big(ptr noalias sret(%agni_user_S) %ret, ptr "
                       "noalias "
                       "readonly captures(none) %s0, i64 %arg1) inlinehint "
                       "\"probe-stack\"=\"inline-asm\" {\nentry:\n  ret void\n}\n\n"
@@ -394,14 +394,14 @@ void Goldens()
         hooked.m_Sink.TakeCode();
         hooked.m_Module.EntryPoint(hooked.m_Module.LookupCallee("user_main"), {k_Args, true});
         const auto k_Shim = hooked.m_Sink.TakeCode();
-        const std::string k_SetArgs = k_Args ? "  call void @crux_rt_set_args(i32 %argc, ptr %argv)\n" : "";
+        const std::string k_SetArgs = k_Args ? "  call void @agni_rt_set_args(i32 %argc, ptr %argv)\n" : "";
         Require(k_Shim == "define i32 @main(i32 %argc, ptr %argv) {\nentry:\n" + k_SetArgs +
-                              "  call void @crux_rt_ignore_sigpipe()\n"
+                              "  call void @agni_rt_ignore_sigpipe()\n"
                               "  call void @user_main()\n  ret i32 0\n}\n",
                 "entry point with hooks: " + k_Shim);
         const auto k_Declared = hooked.m_Sink.DeclarationsText();
-        Require((k_Declared.find("declare void @crux_rt_set_args(i32, ptr)") != std::string::npos) == k_Args &&
-                    k_Declared.find("declare void @crux_rt_ignore_sigpipe()") != std::string::npos,
+        Require((k_Declared.find("declare void @agni_rt_set_args(i32, ptr)") != std::string::npos) == k_Args &&
+                    k_Declared.find("declare void @agni_rt_ignore_sigpipe()") != std::string::npos,
                 "hook declarations: " + k_Declared);
     }
 }
@@ -411,9 +411,9 @@ void Mismatches()
     ExpectMismatch(
         [](Fixture& f)
         {
-            f.m_Module.DefineType(f.m_Types.Named("crux_user_X"), f.m_Types.I32());
+            f.m_Module.DefineType(f.m_Types.Named("agni_user_X"), f.m_Types.I32());
         },
-        "body of %crux_user_X: expected a literal struct, got i32", "type body not a struct");
+        "body of %agni_user_X: expected a literal struct, got i32", "type body not a struct");
     ExpectMismatch(
         [](Fixture& f)
         {
@@ -443,49 +443,49 @@ void Mismatches()
     ExpectMismatch(
         [](Fixture& f)
         {
-            f.m_Fn.Call(f.m_Module.LookupCallee("crux_panic"), {f.m_Fn.Integer(f.m_Types.I32(), "1")});
+            f.m_Fn.Call(f.m_Module.LookupCallee("agni_panic"), {f.m_Fn.Integer(f.m_Types.I32(), "1")});
         },
-        "call @crux_panic: expected 4 arguments, got 1", "call arity");
+        "call @agni_panic: expected 4 arguments, got 1", "call arity");
     ExpectMismatch(
         [](Fixture& f)
         {
             const auto& t = f.m_Types;
-            f.m_Fn.Call(f.m_Module.LookupCallee("crux_panic"),
+            f.m_Fn.Call(f.m_Module.LookupCallee("agni_panic"),
                         {Value{t.Ptr(), f.m_Sink.Named("@a")}, Value{t.Ptr(), f.m_Sink.Named("@b")},
                          f.m_Fn.Integer(t.I64(), "1"), f.m_Fn.Integer(t.I32(), "1")});
         },
-        "call @crux_panic argument 2: expected i32, got i64", "call argument");
+        "call @agni_panic argument 2: expected i32, got i64", "call argument");
     ExpectMismatch(
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            const auto k_Big = t.Named("crux_user_Big");
+            const auto k_Big = t.Named("agni_user_Big");
             t.SetBody(k_Big, {t.Array(4096, t.I8())});
             f.m_Module.Declare({"g", t.VoidType(), {}, {}, k_Big});
             const auto k_Wrong = f.m_Fn.StackSlot("%agg0", t.Array(4096, t.I8()));
             f.m_Fn.Call(f.m_Module.LookupCallee("g"), {}, &k_Wrong);
         },
-        "call @g sret: expected %crux_user_Big, got [4096 x i8]", "call sret");
+        "call @g sret: expected %agni_user_Big, got [4096 x i8]", "call sret");
     ExpectMismatch(
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            auto big = t.Named("crux_user_Big");
+            auto big = t.Named("agni_user_Big");
             t.SetBody(big, {t.I64()});
             f.m_Module.Declare({"h", t.VoidType(), {t.Ptr()}, {big}, {}});
             const auto k_Wrong = f.m_Fn.StackSlot("%agg0", t.I64());
             f.m_Fn.Call(f.m_Module.LookupCallee("h"), {Arg(k_Wrong, t)});
         },
-        "call @h argument 0: expected %crux_user_Big, got i64", "call argument pointee");
+        "call @h argument 0: expected %agni_user_Big, got i64", "call argument pointee");
     ExpectMismatch(
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            const auto k_P = t.Named("crux_user_P");
+            const auto k_P = t.Named("agni_user_P");
             t.SetBody(k_P, {t.I32()});
             f.m_Fn.Field(f.m_Fn.StackSlot("%s0", k_P), 1);
         },
-        "field 1: expected a struct with at least 2 fields, got %crux_user_P", "gep range");
+        "field 1: expected a struct with at least 2 fields, got %agni_user_P", "gep range");
     ExpectMismatch(
         [](Fixture& f)
         {
@@ -543,18 +543,18 @@ void Mismatches()
         [](Fixture& f)
         {
             auto& t = f.m_Types;
-            const auto k_Big = t.Named("crux_user_Big");
+            const auto k_Big = t.Named("agni_user_Big");
             t.SetBody(k_Big, {t.I64()});
             f.m_Module.Declare({"k", t.VoidType(), {}, {}, k_Big});
             f.m_Fn.Call(f.m_Module.LookupCallee("k"), {});
         },
-        "call @k sret: expected %crux_user_Big, got nothing", "missing sret");
+        "call @k sret: expected %agni_user_Big, got nothing", "missing sret");
     ExpectMismatch(
         [](Fixture& f)
         {
-            f.m_Fn.Field(f.m_Fn.StackSlot("%s0", f.m_Types.Named("crux_user_Opaque")), 0);
+            f.m_Fn.Field(f.m_Fn.StackSlot("%s0", f.m_Types.Named("agni_user_Opaque")), 0);
         },
-        "field: expected a struct with a body, got %crux_user_Opaque", "field on bodyless struct");
+        "field: expected a struct with a body, got %agni_user_Opaque", "field on bodyless struct");
     ExpectMismatch(
         [](Fixture& f)
         {
@@ -600,9 +600,9 @@ void Mismatches()
     ExpectMismatch(
         [](Fixture& f)
         {
-            f.m_Module.Declare({"crux_panic", f.m_Types.VoidType(), {}, {}, {}});
+            f.m_Module.Declare({"agni_panic", f.m_Types.VoidType(), {}, {}, {}});
         },
-        "two signatures for @crux_panic", "conflicting signature");
+        "two signatures for @agni_panic", "conflicting signature");
     ExpectMismatch(
         [](Fixture& f)
         {
@@ -686,7 +686,7 @@ void CguLinkage()
     TextSink sink{t};
     ModuleBuilder module{t, sink};
     FunctionBuilder fn{t, module};
-    const Callee k_Other{"crux_fn_a$b", t.I32(), {t.I8()}, {{}}, {}, {{{Attribute::ZeroExt}}}};
+    const Callee k_Other{"agni_fn_a$b", t.I32(), {t.I8()}, {{}}, {}, {{{Attribute::ZeroExt}}}};
     int resolved = 0;
     module.m_Resolve = [&](const std::string& name) -> std::optional<Callee>
     {
@@ -701,7 +701,7 @@ void CguLinkage()
     ModuleBuilder missingModule{missingTypes, missingSink};
     (void)missingModule.LookupCallee("missing");
     Require(missingModule.HasError(), "an unresolved callee is an internal error");
-    const Callee k_Helper{"crux_drop$a.T", t.VoidType(), {t.Ptr()}, {IrType{}}, {}};
+    const Callee k_Helper{"agni_drop$a.T", t.VoidType(), {t.Ptr()}, {IrType{}}, {}};
     const Callee k_Spaced{"odd \"name\"", t.VoidType(), {}, {}, {}};
     module.Declare(k_Helper);
     module.Declare(k_Spaced);
@@ -715,11 +715,11 @@ void CguLinkage()
         fn.Ret();
         fn.Close();
     }
-    Require(sink.DeclarationsText() == "declare hidden i32 @crux_fn_a$b(i8 zeroext)\n"
-                                       "$crux_drop$a.T = comdat any\n",
+    Require(sink.DeclarationsText() == "declare hidden i32 @agni_fn_a$b(i8 zeroext)\n"
+                                       "$agni_drop$a.T = comdat any\n",
             "declarations: " + sink.DeclarationsText());
     const auto k_Code = sink.TakeCode();
-    Require(k_Code == "define linkonce_odr hidden void @crux_drop$a.T(ptr %object) "
+    Require(k_Code == "define linkonce_odr hidden void @agni_drop$a.T(ptr %object) "
                       "comdat {\nentry:\n"
                       "  br label %b0\nb0:\n  ret void\n}\n\n"
                       "define hidden void @\"odd \\22name\\22\"() {\nentry:\n  br "
@@ -732,20 +732,20 @@ void CguLinkage()
     TextSink mach{machTypes, {}, "arm64-apple-darwin"};
     ModuleBuilder machModule{machTypes, mach};
     FunctionBuilder machFn{machTypes, machModule};
-    const Callee k_MachHelper{"crux_drop$a.T", machTypes.VoidType(), {machTypes.Ptr()}, {IrType{}}, {}};
+    const Callee k_MachHelper{"agni_drop$a.T", machTypes.VoidType(), {machTypes.Ptr()}, {IrType{}}, {}};
     machModule.Declare(k_MachHelper);
     machFn.Define("linkonce_odr hidden", k_MachHelper, {{{}, "%object"}}, {});
     machFn.Ret();
     machFn.Close();
     Require(mach.DeclarationsText().empty(), "Mach-O declarations: " + mach.DeclarationsText());
     const auto k_MachCode = mach.TakeCode();
-    Require(k_MachCode == "define linkonce_odr hidden void @crux_drop$a.T(ptr %object) "
+    Require(k_MachCode == "define linkonce_odr hidden void @agni_drop$a.T(ptr %object) "
                           "{\nentry:\n"
                           "  ret void\n}\n\n",
             "Mach-O definition: " + k_MachCode);
 }
 
-// R10.1 / R10.2: parameter/sret attributes, cold crux_panic preamble, and
+// R10.1 / R10.2: parameter/sret attributes, cold agni_panic preamble, and
 // branch_weights metadata.
 void AttributesAndBranchWeights()
 {
@@ -755,9 +755,9 @@ void AttributesAndBranchWeights()
     FunctionBuilder fn{t, module};
     auto ptr = t.Ptr();
     auto i32 = t.I32();
-    const auto k_S = t.Named("crux_user_Big");
+    const auto k_S = t.Named("agni_user_Big");
     module.DefineType(k_S, t.Literal({t.I64(), t.I64()}, true));
-    module.Declare({"crux_panic", t.VoidType(), {ptr, ptr, i32, i32}, {{}, {}, {}, {}}, {}});
+    module.Declare({"agni_panic", t.VoidType(), {ptr, ptr, i32, i32}, {{}, {}, {}, {}}, {}});
 
     Attributes refMut;
     refMut.m_Kinds = {Attribute::NoAlias, Attribute::NonNull, Attribute::NoUndef};
@@ -792,11 +792,11 @@ void AttributesAndBranchWeights()
     fn.Close();
 
     const auto k_Full = sink.Finish();
-    Require(k_Full.find("declare void @crux_panic(ptr, ptr, i32, i32) cold "
+    Require(k_Full.find("declare void @agni_panic(ptr, ptr, i32, i32) cold "
                         "nounwind noreturn\n") != std::string::npos,
-            "cold crux_panic preamble:\n" + k_Full);
+            "cold agni_panic preamble:\n" + k_Full);
     Require(k_Full.find("define internal void @work("
-                        "ptr noalias sret(%crux_user_Big) nonnull noundef align 8 "
+                        "ptr noalias sret(%agni_user_Big) nonnull noundef align 8 "
                         "dereferenceable(16) %ret, "
                         "ptr noalias nonnull noundef align 8 dereferenceable(16) %arg0, "
                         "ptr noalias readonly nonnull noundef align 4 dereferenceable(4) "

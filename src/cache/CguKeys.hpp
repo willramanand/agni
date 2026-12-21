@@ -53,7 +53,7 @@ struct CguKeyContext
     // never collide.
     std::string m_Backend = {};
 };
-// The per-unit part of cgu_keys (raw 32-byte BLAKE3 of "crux-cgu-unit-4" and
+// The per-unit part of cgu_keys (raw 32-byte BLAKE3 of "agni-cgu-unit-4" and
 // the unit's source, path, package, runtime path, module name, embeds,
 // condition inputs, symbol import identities and each direct import's name,
 // package and interface_surface_hash). P2 b4 summaries verify a skipped unit
@@ -88,7 +88,7 @@ private:
     std::vector<std::optional<std::string>> m_Inputs;
 };
 // One key per CGU of `cgus`, in CGU order: keyed BLAKE3 under `secret` of
-// "crux-cgu-11", the context (at O2 with the CGU strategy, P2 a3), and per unit
+// "agni-cgu-11", the context (at O2 with the CGU strategy, P2 a3), and per unit
 // the CGU lowers (one, or every unit for the whole-program CGU) its unit input
 // (unit_input_digest: source path, package id, runtime path, module name,
 // source bytes, condition inputs (H5.3a) plus the module name, package id and
@@ -104,7 +104,7 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
              UnitInputs& unitInput) -> std::vector<Digest>;
 // P2 a4 (D-P2.31): the key of a CGU of Partition::cross_unit_inline (O2
 // per-module, D-P2.30), whose lowering copies bodies of other units it calls:
-// keyed BLAKE3 of "crux-cgu-copy-1", its cgu_keys key `base`, and per name of
+// keyed BLAKE3 of "agni-cgu-copy-1", its cgu_keys key `base`, and per name of
 // `callees` (the other units' functions its lowering referenced,
 // IrCounts::cross_unit_callees) the name and what partition/cross_unit.h
 // CopiedFrom answers now: a copy -> the copied unit's unit input (+ for an

@@ -31,7 +31,7 @@ struct StatIndexEntry
     std::string m_Path; // normalized UTF-8 path key
     FileStatMeta m_Stat{};
     Digest m_Blake3Digest{};  // raw unkeyed BLAKE3 of file bytes
-    Digest m_ProductDigest{}; // keyed BLAKE3 of "crux-file-1\n" + file bytes
+    Digest m_ProductDigest{}; // keyed BLAKE3 of "agni-file-1\n" + file bytes
     auto operator==(const StatIndexEntry&) const -> bool = default;
 };
 

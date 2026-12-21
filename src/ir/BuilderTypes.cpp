@@ -470,7 +470,7 @@ auto IrTypes::Named(const std::string& name) -> IrType
     {
         return k_Cached->second;
     }
-    // A generic instance (`crux_user_Opt<i32>`) needs the quoted spelling in text
+    // A generic instance (`agni_user_Opt<i32>`) needs the quoted spelling in text
     // IR.
     auto spelling = LlvmName('%', name);
     const auto k_Found = m_Nodes.find(spelling);

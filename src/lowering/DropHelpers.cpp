@@ -90,11 +90,11 @@ void Backend::EmitDrop(const Type& type)
         m_Sink.DebugArtificial(name);
     }
     const auto k_Object = m_Fn.ParamAddr("%object", Ir(type));
-    // crux_note_drop(label) under --trace-resources.
+    // agni_note_drop(label) under --trace-resources.
     const auto k_Note = [&]
     {
         const auto k_LabelText = TypeLabel(type).Value(m_Types);
-        m_Fn.Call(m_Module.LookupCallee("crux_note_drop"), {k_LabelText});
+        m_Fn.Call(m_Module.LookupCallee("agni_note_drop"), {k_LabelText});
     };
     if (type.OwnedClosure())
     {
@@ -140,7 +140,7 @@ void Backend::EmitDrop(const Type& type)
         const auto k_LabelText = BoxLabel(*type.m_Element).Value(m_Types);
         // R5.1a: the block's size + align pick the matching free (_aligned_free above 16).
         const auto k_Held = Ir(*type.m_Element);
-        m_Fn.Call(m_Module.LookupCallee("crux_deallocate"),
+        m_Fn.Call(m_Module.LookupCallee("agni_deallocate"),
                   {k_Payload, m_Fn.SizeOf(k_Held),
                    m_Fn.Integer(m_Types.I64(), std::to_string(m_Types.Alignment(k_Held))), k_LabelText});
     }

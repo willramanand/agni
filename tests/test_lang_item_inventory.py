@@ -196,7 +196,7 @@ class LangItemInventory(unittest.TestCase):
         self.assertCountEqual(found, expected)
 
     def test_no_builtin_dispatch_by_link_name_or_module(self):
-        shortcut = re.compile(r'crux_fn_std\.meta\$|(?:==|!=)\s*"std\.(?:atomic|memory(?:\.core)?)"'
+        shortcut = re.compile(r'agni_fn_std\.meta\$|(?:==|!=)\s*"std\.(?:atomic|memory(?:\.core)?)"'
                               r'|"std\.(?:atomic|memory(?:\.core)?)"\s*(?:==|!=)')
         for source, text in sources():
             if source == ('syntax/Declarations.cpp' if 'syntax/Declarations.cpp' in INDEX else 'parser.cpp'):

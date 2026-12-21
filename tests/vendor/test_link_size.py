@@ -36,36 +36,36 @@ WINDOWS = os.name == "nt"
 EXE = ".exe" if WINDOWS else ""
 TRIPLE = "x86_64-pc-windows-msvc" if WINDOWS else "x86_64-unknown-linux-gnu"
 # A debug (O0) hello world keeps the Crux body beside the C entry point.
-HELLO_DEBUG = {"main", "crux_fn_hello$main"}
+HELLO_DEBUG = {"main", "agni_fn_hello$main"}
 # Reached from main: validate + its private helpers, used_helper (not unused_helper, not the other
 # utf8 functions).
-MULTI_DEBUG = {"main", "crux_fn_multi$main", "crux_fn_multi$used_helper", "crux_fn_std.string.utf8$validate",
-               "crux_fn_std.string.utf8$step", "crux_fn_std.string.utf8$fail",
-               "crux_fn_std.string.utf8$continuation"}
+MULTI_DEBUG = {"main", "agni_fn_multi$main", "agni_fn_multi$used_helper", "agni_fn_std.string.utf8$validate",
+               "agni_fn_std.string.utf8$step", "agni_fn_std.string.utf8$fail",
+               "agni_fn_std.string.utf8$continuation"}
 # Reached from an io-only main (generic instances without their `$g<hash>` suffix).
-SYS = "crux_fn_std.sys." + ("windows" if WINDOWS else "posix")
-IO_DEBUG = {"main", "crux_fn_io_only$main", "crux_fn_std.io.stdio$stdout", "crux_fn_std.io.stream$write_all",
-            "crux_fn_std.io.stdio$Stdout.Write.write", "crux_fn_std.io.stdio$write_os", "crux_fn_std.io.error$os_error",
-            "crux_fn_std.io.error$kind_of", SYS + "$std_handle", SYS + "$write_handle"}
+SYS = "agni_fn_std.sys." + ("windows" if WINDOWS else "posix")
+IO_DEBUG = {"main", "agni_fn_io_only$main", "agni_fn_std.io.stdio$stdout", "agni_fn_std.io.stream$write_all",
+            "agni_fn_std.io.stdio$Stdout.Write.write", "agni_fn_std.io.stdio$write_os", "agni_fn_std.io.error$os_error",
+            "agni_fn_std.io.error$kind_of", SYS + "$std_handle", SYS + "$write_handle"}
 IO_DEBUG.add(SYS + ("$win32_code" if WINDOWS else "$errno"))
 # R6a.2b: stdout() asks whether the handle is a console; on Windows the console branch converts
 # UTF-8 -> UTF-16 (std::string::utf16 converter + the utf8 decoder it uses) for WriteConsoleW.
-IO_DEBUG.add("crux_fn_std.io.stdio$console_of")
+IO_DEBUG.add("agni_fn_std.io.stdio$console_of")
 if WINDOWS:
     # Windows write_console checks bytes.is_empty() before conversion. The
     # debug build retains that slice method. The POSIX stub never calls it.
-    IO_DEBUG.add("crux_fn_std.slice$Slice.is_empty")
-    IO_DEBUG.update({"crux_fn_std.io.stdio$write_console", SYS + "$is_console", SYS + "$write_console",
-                     "crux_fn_std.string.utf16$Utf8ToUtf16.new", "crux_fn_std.string.utf16$Utf8ToUtf16.convert",
-                     "crux_fn_std.string.utf16$convert_step", "crux_fn_std.string.utf16$put_point",
-                     "crux_fn_std.string.utf8$decode_next", "crux_fn_std.string.utf8$first_error",
-                     "crux_fn_std.string.utf8$maximal_subpart", "crux_fn_std.string.utf8$step",
-                     "crux_fn_std.string.utf8$fail", "crux_fn_std.string.utf8$continuation"})
+    IO_DEBUG.add("agni_fn_std.slice$Slice.is_empty")
+    IO_DEBUG.update({"agni_fn_std.io.stdio$write_console", SYS + "$is_console", SYS + "$write_console",
+                     "agni_fn_std.string.utf16$Utf8ToUtf16.new", "agni_fn_std.string.utf16$Utf8ToUtf16.convert",
+                     "agni_fn_std.string.utf16$convert_step", "agni_fn_std.string.utf16$put_point",
+                     "agni_fn_std.string.utf8$decode_next", "agni_fn_std.string.utf8$first_error",
+                     "agni_fn_std.string.utf8$maximal_subpart", "agni_fn_std.string.utf8$step",
+                     "agni_fn_std.string.utf8$fail", "agni_fn_std.string.utf8$continuation"})
 else:
     # POSIX: errno values that differ per OS map through `os_kind`; the console branch keeps the
     # POSIX `write_console` stub and its `Utf8ToUtf16.new` state (pinned from a Linux run).
-    IO_DEBUG.update({"crux_fn_std.io.error$os_kind", "crux_fn_std.io.stdio$write_console",
-                     "crux_fn_std.string.utf16$Utf8ToUtf16.new"})
+    IO_DEBUG.update({"agni_fn_std.io.error$os_kind", "agni_fn_std.io.stdio$write_console",
+                     "agni_fn_std.string.utf16$Utf8ToUtf16.new"})
 # D780 (sv-std2d): `"..".bytes()` is the std leaf's `StringView.bytes`; D787 inlines that
 # projection at the call site at O0 too, so no `StringView.bytes` body is linked (the exact
 # sets above stay pinned).
@@ -106,7 +106,7 @@ def surviving_symbols(map_text, inputs):
     symbols = set()
     if WINDOWS:
         # lld-link: ` 0001:00000000  <symbol>  <address>  [f] [i] <object>`; an archive member
-        # reads `<lib stem>:<member>.o` (`builtins:crux_math_sin.o`, no `.a`), so an archive
+        # reads `<lib stem>:<member>.o` (`builtins:agni_math_sin.o`, no `.a`), so an archive
         # input also matches by its stem.
         if names is not None:
             names = names | {Path(name).stem for name in names if name.endswith((".a", ".lib"))}
@@ -180,10 +180,10 @@ def main():
     # no OS thread import, no std::thread panic hooks.
     image = exe.read_bytes()
     threads = [name for name in (b"CreateThread", b"pthread_create") if name in image]
-    threads += [name for name in ("crux_rt_threads_started", "crux_rt_main_thread",
-                                  "crux_rt_record_main_thread",
-                                  "crux_rt_thread_label", "crux_rt_thread_current",
-                                  "crux_rt_thread_start") if name in release_map]
+    threads += [name for name in ("agni_rt_threads_started", "agni_rt_main_thread",
+                                  "agni_rt_record_main_thread",
+                                  "agni_rt_thread_label", "agni_rt_thread_current",
+                                  "agni_rt_thread_start") if name in release_map]
     expect("hello: no thread runtime linked", not threads, f"{threads}")
     inputs = agni_inputs(line, work)
     expect("link line has Crux object + runtime inputs", len(inputs) >= 3, f"{line}")
@@ -205,7 +205,7 @@ def main():
     # 1. From Crux objects + runtime only the pinned entry symbols survive, plus CRT inline
     # COMDATs the C twin links too (e.g. UCRT `__local_stdio_printf_options`: the runtime's copy
     # wins as the first definition, but the CRT needs it anyway). Debug (O0) keeps the Crux
-    # body `crux_fn_hello$main` beside the C `main` (inlined at O2).
+    # body `agni_fn_hello$main` beside the C `main` (inlined at O2).
     def check_symbols(label, symbols, pinned):
         # `<fn>.<local>`: a function-local static of a CRT-shared inline (the CRT's own copy
         # names it the MSVC way, so the twin's map spells it differently).
@@ -237,10 +237,10 @@ def main():
         if expect(f"{label}: builds", built.returncode == 0 and multi_exe.is_file(), built.stdout + built.stderr):
             expect(f"{label}: runs", subprocess.run([str(multi_exe)]).returncode == 0)
             # Crux functions pinned exactly; the O0 bounds checks reach the panic runtime, whose
-            # symbols (crux_panic, its printf / literals) are not Crux functions.
+            # symbols (agni_panic, its printf / literals) are not Crux functions.
             symbols = surviving_symbols(text, agni_inputs(multi_line, work))
             print(f"     {label} symbols from Crux inputs: {sorted(symbols)}")
-            own = {s for s in symbols if s.startswith("crux_fn_") or s == "main"}
+            own = {s for s in symbols if s.startswith("agni_fn_") or s == "main"}
             expect(f"{label}: Crux functions == reachable set", own == pinned, f"{sorted(own)}")
 
     # 5. R6a.2a io-only: a program writing stdout through std::io keeps only the stream path
@@ -257,14 +257,14 @@ def main():
             ran = subprocess.run([str(io_exe)], capture_output=True)
             expect(f"{label}: runs", ran.returncode == 0 and ran.stdout == b"io-ok", f"{ran}")
             symbols = surviving_symbols(text, agni_inputs(io_line, work))
-            own = {s for s in symbols if s.startswith("crux_fn_") or s == "main"}
+            own = {s for s in symbols if s.startswith("agni_fn_") or s == "main"}
             print(f"     {label} Crux functions: {sorted(own)}")
             banned = [s for s in own if any(p in s for p in (
                 "std.process", "std.fs", "read", "stdin", "stderr", "collection"))]
             expect(f"{label}: no read / process / fs / collection code", not banned, f"{sorted(banned)}")
             # H7.7: the CR math members sit in the runtime archive; a program without math
             # methods links none of them (hello --release stayed 156672 B through H7.7).
-            math = sorted(s for s in symbols if s.startswith("crux_math_"))
+            math = sorted(s for s in symbols if s.startswith("agni_math_"))
             expect(f"{label}: no CR math member linked", not math, f"{math}")
             if label == "io-debug":
                 plain = {re.sub(r"\$g[0-9a-f]+$", "", s) for s in own}
@@ -272,13 +272,13 @@ def main():
                        f"extra={sorted(plain - IO_DEBUG)} missing={sorted(IO_DEBUG - plain)}")
 
     # Positive control for the check above: a program calling `.sin()` links a CR math member
-    # (Windows map rows name it `builtins:crux_math_<fn>.o`), so the filter can see one.
+    # (Windows map rows name it `builtins:agni_math_<fn>.o`), so the filter can see one.
     (work / "math.agni").write_text(
         "module math_only;\n\n"
         "fn main(): i32 {\n    let x: f32 = 0.5;\n    return (x.sin() * 2.0) as i32;\n}\n", encoding="utf-8")
     built, math_exe, math_line, text = build(cruxc, work, "math", "--release", source="math.agni")
     if expect("math: builds", built.returncode == 0 and math_exe.is_file(), built.stdout + built.stderr):
-        math = sorted(s for s in surviving_symbols(text, agni_inputs(math_line, work)) if s.startswith("crux_math_"))
+        math = sorted(s for s in surviving_symbols(text, agni_inputs(math_line, work)) if s.startswith("agni_math_"))
         expect("math: a `.sin()` program links a CR math member", bool(math), f"{math}")
 
     # 6. R6a.3 args-only: a program counting env::args keeps the args path (Windows: own
@@ -292,13 +292,13 @@ def main():
             ran = subprocess.run([str(args_exe), "one", "two words", ""])
             expect(f"{label}: runs", ran.returncode == 4, f"{ran}")
             symbols = surviving_symbols(text, agni_inputs(args_line, work))
-            own = {s for s in symbols if s.startswith("crux_fn_") or s == "main"}
+            own = {s for s in symbols if s.startswith("agni_fn_") or s == "main"}
             print(f"     {label} Crux functions: {sorted(own)}")
             banned = [s for s in own if any(p in s for p in (
                 "var_os", "current_dir", "env_var", "stdout", "write", "std.process", "std.fs"))]
             expect(f"{label}: no var / cwd / stream code", not banned, f"{sorted(banned)}")
             if label == "args-debug":
-                expect(f"{label}: args path kept", any(s.startswith("crux_fn_std.env$args") for s in own) and
+                expect(f"{label}: args path kept", any(s.startswith("agni_fn_std.env$args") for s in own) and
                        any(s.startswith(SYS + "$args") for s in own), f"{sorted(own)}")
 
     # 7. R6a.4b fs read-only: a program calling fs::read_file keeps the open / read / close path
@@ -315,7 +315,7 @@ def main():
             ran = subprocess.run([str(fs_exe)], cwd=work)
             expect(f"{label}: runs", ran.returncode == 0, f"{ran}")
             symbols = surviving_symbols(text, agni_inputs(fs_line, work))
-            own = {s for s in symbols if s.startswith("crux_fn_") or s == "main"}
+            own = {s for s in symbols if s.startswith("agni_fn_") or s == "main"}
             print(f"     {label} Crux functions: {sorted(own)}")
             banned = [s for s in own if any(p in s for p in (
                 "write", "atomic", "remove", "rename", "entropy", "stdout", "std.env", "std.process"))]
@@ -348,7 +348,7 @@ def main():
         reached = sorted(s for s in symbols if "random" in s.lower() or "bcrypt" in s.lower())
         libs = [arg for arg in vg_line if "bcrypt" in arg.lower()]
         if label == "vg5_default":
-            expect(f"{label}: OS random source linked", "crux_rt_os_random" in symbols, f"{reached}")
+            expect(f"{label}: OS random source linked", "agni_rt_os_random" in symbols, f"{reached}")
         else:
             expect(f"{label}: no OS random code", not reached, f"{reached}")
             expect(f"{label}: no bcrypt on the link line", not libs, f"{libs}")

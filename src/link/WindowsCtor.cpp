@@ -10,9 +10,9 @@ namespace Agni
 namespace LinkInternal
 {
 // Synthesizes a minimal deterministic Win64 COFF object whose `.CRT$XCU`
-// constructor tail-jumps to `crux_rt_mark_executable()`. Linked ONLY into
+// constructor tail-jumps to `agni_rt_mark_executable()`. Linked ONLY into
 // `dev-deps-<key32>.dll` (which is exclusively used by executable builds, never
-// `--lib shared` DLLs), guaranteeing `crux_rt_is_executable() == 1` before
+// `--lib shared` DLLs), guaranteeing `agni_rt_is_executable() == 1` before
 // `main()` even when the program does not import `std::crash` /
 // `std::os::signal`.
 auto MakeWindowsMarkExecutableCtorObj() -> std::string
@@ -39,7 +39,7 @@ auto MakeWindowsMarkExecutableCtorObj() -> std::string
         strtab.push_back('\0');
         return k_Off;
     };
-    const std::uint32_t k_Sym0Off = k_AddStr("crux_rt_mark_executable");
+    const std::uint32_t k_Sym0Off = k_AddStr("agni_rt_mark_executable");
     const std::uint32_t k_Sym1Off = k_AddStr("crux_dev_deps_mark_exe_fn");
     const std::uint32_t k_Sym2Off = k_AddStr("crux_dev_deps_mark_exe_ctor");
     const auto k_StrSz = static_cast<std::uint32_t>(strtab.size());
@@ -91,7 +91,7 @@ auto MakeWindowsMarkExecutableCtorObj() -> std::string
     k_PushLe32(obj,
                0x40400040U); // CNT_INITIALIZED_DATA | ALIGN_8BYTES | MEM_READ
 
-    // .text payload: jmp rel32 (crux_rt_mark_executable)
+    // .text payload: jmp rel32 (agni_rt_mark_executable)
     obj.push_back(static_cast<char>(0xE9U));
     k_PushLe32(obj, 0U);
     // .text reloc: VirtualAddress=1, SymbolTableIndex=0,
@@ -109,7 +109,7 @@ auto MakeWindowsMarkExecutableCtorObj() -> std::string
     k_PushLe32(obj, 1U);
     k_PushLe16(obj, 1U);
 
-    // Symbol 0: extern crux_rt_mark_executable (undefined external)
+    // Symbol 0: extern agni_rt_mark_executable (undefined external)
     k_PushLe32(obj, 0U);
     k_PushLe32(obj, k_Sym0Off);
     k_PushLe32(obj, 0U);

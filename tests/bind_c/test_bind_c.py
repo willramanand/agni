@@ -667,11 +667,11 @@ def idiom_cases(agni, work):
            result.stderr + text)
     # Untrusted header declaring the generator's own variable names: no throw, no hijack.
     (idiom / "hostile.h").write_text(
-        "int crux_bind_c_macro_x;\nstatic const int crux_bind_c_macro_0 = 99;\n"
-        "int crux_bind_c_macro_99999999999999999999999;\n#define M 5\n", encoding="utf-8")
+        "int agni_bind_c_macro_x;\nstatic const int agni_bind_c_macro_0 = 99;\n"
+        "int agni_bind_c_macro_99999999999999999999999;\n#define M 5\n", encoding="utf-8")
     result = bind(agni, idiom / "hostile.h", idiom / "hostile.agni")
     text = (idiom / "hostile.agni").read_text(encoding="utf-8") if result.returncode == 0 else ""
-    expect("header declaring crux_bind_c_macro_* names -> exit 0, never supplies a macro value",
+    expect("header declaring agni_bind_c_macro_* names -> exit 0, never supplies a macro value",
            result.returncode == 0 and "= 99" not in text and "terminate" not in result.stderr,
            result.stderr + text)
 
@@ -680,7 +680,7 @@ SDK_HEADER = r"""#include <sdk_system.h>
 void f(const float a[4]);
 void g(int b[]);
 static const unsigned long long K = 1ULL << 40;
-static const int crux_x = 1;
+static const int agni_x = 1;
 typedef int T;
 typedef int T;
 void h(T t);
@@ -721,10 +721,10 @@ def sdk_idiom_cases(agni, work):
         expect(f"sdk idioms {target}: array parameters decay to a nullable element pointer, const kept",
                "pub extern C fn f(a: (const f32*)?);" in text and "pub extern C fn g(b: c_int*?);" in text,
                text)
-        expect(f"sdk idioms {target}: static const global -> pub const; crux_ name skipped",
+        expect(f"sdk idioms {target}: static const global -> pub const; agni_ name skipped",
                "pub const K: u64 = 1099511627776;" in text
-               and "crux_x" not in text.split("// Not bound:")[0]
-               and "variable crux_x: name reserved by the Agni runtime" in text, text)
+               and "agni_x" not in text.split("// Not bound:")[0]
+               and "variable agni_x: name reserved by the Agni runtime" in text, text)
         expect(f"sdk idioms {target}: restated typedef bound once, no E0611",
                text.count("pub type T = c_int;") == 1 and "E0611" not in result.stderr
                and "pub extern C fn h(t: T);" in text, result.stderr + text)

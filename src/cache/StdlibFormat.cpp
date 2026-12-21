@@ -19,10 +19,10 @@ using CacheInternal::ParseU64;
 namespace
 {
 
-constexpr std::string_view k_ObjMetaHeader = "crux-std-obj-1\n";
-constexpr std::string_view k_ObjMetaMacDomain = "crux-std-obj-mac-1\n";
-constexpr std::string_view k_CalleesHeader = "crux-std-callees-1\n";
-constexpr std::string_view k_CalleesMacDomain = "crux-std-callees-mac-1\n";
+constexpr std::string_view k_ObjMetaHeader = "agni-std-obj-1\n";
+constexpr std::string_view k_ObjMetaMacDomain = "agni-std-obj-mac-1\n";
+constexpr std::string_view k_CalleesHeader = "agni-std-callees-1\n";
+constexpr std::string_view k_CalleesMacDomain = "agni-std-callees-mac-1\n";
 constexpr size_t k_HexSize = 2 * k_HashSize;
 
 auto ParseHex64(std::string_view text) -> std::optional<Digest>

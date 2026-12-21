@@ -312,7 +312,7 @@ class Lc3Lc6Tests(unittest.TestCase):
                 "fn main() { check_all<FixedBitSet<64>>(); check_all<Handle<i32>>(); }\n"
             ).encode("utf-8"))
             env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE=str(cache))
-            # Cold build publishes std.cxmod; warm build hits it with same capability semantics.
+            # Cold build publishes std.agnimod; warm build hits it with same capability semantics.
             for expected_hit in (0, 1):
                 timings = root / f"timings_{expected_hit}.json"
                 args = [str(CLI), "build", str(main_source), "-o", str(root / f"app{EXE}"),
@@ -324,7 +324,7 @@ class Lc3Lc6Tests(unittest.TestCase):
                 counters = json.loads(timings.read_text(encoding="utf-8"))["counters"]
                 self.assertEqual(counters["std_snapshot_hit"], expected_hit, counters)
 
-            # Check opt-out behavior under warm std.cxmod for AsyncConnection (check-only, no vendor link).
+            # Check opt-out behavior under warm std.agnimod for AsyncConnection (check-only, no vendor link).
             sql_source = root / "sql_check.agni"
             sql_source.write_bytes((
                 "module main;\n"

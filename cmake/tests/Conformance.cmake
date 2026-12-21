@@ -106,7 +106,7 @@ add_test(NAME borrow-scaling COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SO
 set_tests_properties(borrow-scaling PROPERTIES LABELS slow ENVIRONMENT AGNI_SLOW_TESTS=1
                      FAIL_REGULAR_EXPRESSION "skipped")
 # Conformance runs with AGNI_STD_CACHE=off; this lane reruns the std thread / jobs / sync tests
-# against one shared std cache, so all but the first build hydrate std from `std.cxmod` (generic
+# against one shared std cache, so all but the first build hydrate std from `std.agnimod` (generic
 # closure envs in std generics broke only there). AGNI_TEST_EXPECT_STD_SNAPSHOT makes every
 # build prove a snapshot hit (tests/test_compiler.py invoke); the STRICT switch fails a publish
 # that drops a std instance. G5.0: std async fns are in the snapshot too, so the async tests

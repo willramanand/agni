@@ -1,5 +1,5 @@
 // H7.5 vendor intrinsics (spec 15 SIMD rule 9, D-H7.7): `x86_64::_mm_add_ps(a, b)` calls
-// an internal `alwaysinline` thunk `@crux.arch._mm_add_ps` carrying the row's target features,
+// an internal `alwaysinline` thunk `@agni.arch._mm_add_ps` carrying the row's target features,
 // whose body replays the clang -O1 IR the generator recorded (arch_intrinsics.inc). The thunk
 // is clang's own shape: a caller with the features inlines it (LLVM rule), one without them
 // keeps a real call (correct under `unsafe` / a has_feature guard). Vectors over 16 bytes cross
@@ -431,11 +431,11 @@ struct Replay
     }
 };
 
-// `crux.arch._mm_add_ps`; an immediate row gets one thunk per value (`.._mm_shuffle_ps.27`,
+// `agni.arch._mm_add_ps`; an immediate row gets one thunk per value (`.._mm_shuffle_ps.27`,
 // negative `.m3`), since the value changes the IR (D-C395).
 auto ThunkName(const ArchIntrinsic& row, long long immediate) -> std::string
 {
-    std::string name = "crux.arch." + std::string(row.m_Name);
+    std::string name = "agni.arch." + std::string(row.m_Name);
     if (row.m_Imm >= 0)
     {
         name += immediate < 0 ? ".m" + std::to_string(-immediate) : "." + std::to_string(immediate);

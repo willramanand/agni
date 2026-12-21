@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 EXE = ".exe" if os.name == "nt" else ""
 ALLOC_CALL_RE = re.compile(
-    r"\bcall\b[^\n]*@(?:crux_allocate|crux_alloc|crux_realloc|malloc|calloc|realloc|aligned_alloc|_aligned_malloc|HeapAlloc)\b"
+    r"\bcall\b[^\n]*@(?:agni_allocate|crux_alloc|crux_realloc|malloc|calloc|realloc|aligned_alloc|_aligned_malloc|HeapAlloc)\b"
 )
 
 
@@ -505,12 +505,12 @@ def main(argv=None):
         assert ll_files, f"no .ll files emitted under {ir_cache}"
         ir_text = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in ll_files)
 
-        caller_ir = extract_llvm_define(ir_text, "crux_fn_main$caller")
+        caller_ir = extract_llvm_define(ir_text, "agni_fn_main$caller")
         assert "alloca" in caller_ir, f"expected stack pack alloca in caller IR:\n{caller_ir}"
-        assert "crux_fn_main$sum" in caller_ir, f"expected call to main$sum in caller IR:\n{caller_ir}"
+        assert "agni_fn_main$sum" in caller_ir, f"expected call to main$sum in caller IR:\n{caller_ir}"
         assert not ALLOC_CALL_RE.search(caller_ir), f"unexpected heap allocation in caller IR:\n{caller_ir}"
 
-        ctrl_ir = extract_llvm_define(ir_text, "crux_fn_main$alloc_control")
+        ctrl_ir = extract_llvm_define(ir_text, "agni_fn_main$alloc_control")
         assert ALLOC_CALL_RE.search(ctrl_ir), f"positive allocator control failed to detect allocation:\n{ctrl_ir}"
         print("ok   3. params pack zero heap allocation verified in exact LLVM IR define + positive control")
 

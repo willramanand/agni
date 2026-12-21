@@ -151,7 +151,7 @@ class DeclOnlyStdLoadingPart1Tests(unittest.TestCase):
             stdroot_counters = json.loads(stdroot_timings.read_text(encoding="utf-8"))["counters"]
             self.assertEqual(stdroot_counters["bodies_unparsed"], 0, stdroot_counters)
 
-            # Build seeds complete std.cxmod (decl-only check never corrupts snapshot), and warm
+            # Build seeds complete std.agnimod (decl-only check never corrupts snapshot), and warm
             # build hits std_snapshot cleanly.
             warm_cache = td_path / "cache_warm"
             env_warm = {

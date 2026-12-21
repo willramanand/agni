@@ -28,8 +28,8 @@ struct PanicGateOptions
 
 // Lowers the program to text IR (the build's own partition and checks), builds
 // the call graph of every CGU and walks it from each entry. A reachable
-// `crux_panic` (checked-op trap, bounds / unwrap failure, `panic`),
-// `crux_allocate` (allocation failure, P0005) or call through a function
+// `agni_panic` (checked-op trap, bounds / unwrap failure, `panic`),
+// `agni_allocate` (allocation failure, P0005) or call through a function
 // pointer (assumed to panic) is an E0613 on the entry naming the shortest call
 // chain; all entries are reported, then returns with diagnostics recorded.
 // Allowlisted functions are not entered. A bad entry or allowlist is E0005.

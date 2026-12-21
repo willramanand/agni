@@ -28,30 +28,30 @@ define void @"generic$g123"() {
   call void @llvm.trap()
 }
 define void @allocate() {
-  call ptr @crux_allocate()
+  call ptr @agni_allocate()
 }
 define void @indirect() {
   call void %f()
 }
 )ir");
     const std::unordered_map<std::string, std::string> k_Names{{"generic", "lib::generic"}};
-    if (graph.ShortestPath("entry", k_Names, {}) != "entry -> cycle -> allocate -> crux_allocate (P0005 allocation "
+    if (graph.ShortestPath("entry", k_Names, {}) != "entry -> cycle -> allocate -> agni_allocate (P0005 allocation "
                                                     "failure)")
     {
         return Fail("allocation path or cycle handling");
     }
-    if (graph.ShortestPath("entry", k_Names, {"crux_allocate"}))
+    if (graph.ShortestPath("entry", k_Names, {"agni_allocate"}))
     {
         return Fail("allowlisted allocation or LLVM intrinsic");
     }
     // Repeated linkonce definitions add edges across codegen units. Prefer the
     // shortest path, preserve the first panic code and display generic names.
     graph.AddModule(R"ir(define void @"generic$g123"() {
-  call void @crux_panic(ptr @.panic.P0001)
-  call void @crux_panic(ptr @.panic.P0002)
+  call void @agni_panic(ptr @.panic.P0001)
+  call void @agni_panic(ptr @.panic.P0002)
 }
 )ir");
-    if (graph.ShortestPath("entry", k_Names, {}) != "entry -> lib::generic -> crux_panic (P0001)")
+    if (graph.ShortestPath("entry", k_Names, {}) != "entry -> lib::generic -> agni_panic (P0001)")
     {
         return Fail("cross-module panic path");
     }

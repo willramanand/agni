@@ -79,7 +79,7 @@ void Backend::Locate(std::pair<size_t, size_t> position)
 void Backend::Guard(const Value& failure, const std::string& category, Span span)
 {
     auto [ln, col] = m_Source->Position(span.m_Start);
-    // The check and its crux_panic call carry the failing site (H1.1).
+    // The check and its agni_panic call carry the failing site (H1.1).
     const DebugRestore k_At(*this, span.m_Start);
     auto found = m_PanicMessages.find(category);
     if (found == m_PanicMessages.end())

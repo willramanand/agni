@@ -67,7 +67,7 @@ struct Counters
     // Phase 5A: CGUs emitted via the fast non-LLVM x86_64 backend vs LLVM this build.
     uint64_t m_FastCgus = 0;
     uint64_t m_LlvmCgus = 0;
-    // Phase 8A: 1 when precompiled binary `std.cxmod` hydrated `shipped_std` units this build.
+    // Phase 8A: 1 when precompiled binary `std.agnimod` hydrated `shipped_std` units this build.
     uint64_t m_StdSnapshotHit = 0;
     uint64_t m_DaemonProgramHit = 0;
     // L4.3 Part 2 / L4.4 Part 2 / L-OWN.8 incremental semantic counters.
@@ -166,7 +166,7 @@ auto MakeNoopToolchain(const std::filesystem::path& compiler, std::string_view b
 // another recipe's objects or executable.
 auto OptOption(int level) -> std::string;
 
-// The per-output cache slot (crux-cache-5) under the cache root; `option` = opt_option(level).
+// The per-output cache slot (agni-cache-5) under the cache root; `option` = opt_option(level).
 auto CacheSlot(const std::string& sourcePath, const std::filesystem::path& destination, const std::string& option,
                bool trace, const std::string& sanitize = {}, const std::string& lto = {}) -> std::filesystem::path;
 // Refuses a cache root / slot reached through a link (see main.cpp history: staging is emptied

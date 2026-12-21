@@ -114,7 +114,7 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                 auto tmpl = std::make_unique<Function>();
                 tmpl->m_Name = "$default$" + interface.m_Name + '.' + r.m_Name;
                 tmpl->m_LinkName =
-                    "crux_fn_" + unit->m_Module.m_Name + "$$default$" + interface.m_Name + '.' + r.m_Name;
+                    "agni_fn_" + unit->m_Module.m_Name + "$$default$" + interface.m_Name + '.' + r.m_Name;
                 tmpl->m_Span = r.m_Span;
                 tmpl->m_PublicSymbol = interface.m_PublicSymbol;
                 tmpl->m_UnsafeFunction = r.m_UnsafeFunction;

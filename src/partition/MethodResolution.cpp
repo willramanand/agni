@@ -243,7 +243,7 @@ auto Instantiator::ConcreteMethod(const Expr& e, const Type& receiver) const -> 
     }
     else
     {
-        link = "crux_fn_" + structure->m_ModuleName + '$' + structure->m_Name + '.' + e.m_Text;
+        link = "agni_fn_" + structure->m_ModuleName + '$' + structure->m_Name + '.' + e.m_Text;
     }
     if (!m_Result.m_Functions.contains(link))
     {
@@ -287,7 +287,7 @@ void Instantiator::DynVtable(Expr& c)
                 NoteCallee(c.m_FieldNames[i]);
             }
         }
-        c.m_LinkName = "crux_vt$" + k_Type.m_Name.Str() + '$' + interface.m_ModuleName + '.' + interface.m_Name;
+        c.m_LinkName = "agni_vt$" + k_Type.m_Name.Str() + '$' + interface.m_ModuleName + '.' + interface.m_Name;
         if (any)
         {
             c.m_DynSlotCalls = std::move(calls);
@@ -332,7 +332,7 @@ auto Instantiator::ImplMethod(const Expr& e, const Type& type) const -> std::str
     {
         for (const auto& suffix : suffixes)
         {
-            const auto k_Link = "crux_fn_" + unit->m_Module.m_Name + suffix;
+            const auto k_Link = "agni_fn_" + unit->m_Module.m_Name + suffix;
             const auto k_F = m_Result.m_Functions.find(k_Link);
             if (k_F == m_Result.m_Functions.end() || k_F->second->m_Parameters.empty())
             {

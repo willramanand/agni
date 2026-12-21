@@ -112,7 +112,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
     }
     report.m_Compiler.reset();
     report.m_UnitRan = true;
-    const auto k_Listing = Agni::TryCaptureProcess({k_Binary.string(), "--crux-test-list"}, k_ProgramOutputLimit);
+    const auto k_Listing = Agni::TryCaptureProcess({k_Binary.string(), "--agni-test-list"}, k_ProgramOutputLimit);
     if (!k_Listing)
     {
         return std::unexpected(Cp::Error("PKG0010", "test binary did not list its tests: " + k_Listing.error()));
@@ -289,7 +289,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         }
         k_FlushOrdered();
     };
-    // L-3 (D1049): `std::test::skip(reason)` printed `crux-test-skip <reason>`
+    // L-3 (D1049): `std::test::skip(reason)` printed `agni-test-skip <reason>`
     // and exited 77.
     const auto k_Skipped = [&](size_t index, const std::string& reason)
     {
@@ -338,8 +338,8 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                 {
                     line.remove_suffix(1);
                 }
-                const bool k_Begin = line.starts_with("crux-test-begin ");
-                if (k_Begin || line.starts_with("crux-test-end "))
+                const bool k_Begin = line.starts_with("agni-test-begin ");
+                if (k_Begin || line.starts_with("agni-test-end "))
                 {
                     const auto k_Digits = line.substr(k_Begin ? 16 : 14);
                     const auto k_Index = Agni::ParseCount(k_Digits);
@@ -363,7 +363,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         while (pos < sliceEnd)
         {
             partialLine.clear();
-            std::vector<std::string> run{k_Binary.string(), "--crux-test-run"};
+            std::vector<std::string> run{k_Binary.string(), "--agni-test-run"};
             size_t length = k_Binary.string().size() + 20;
             size_t batchEnd = pos;
             for (; batchEnd < sliceEnd; ++batchEnd)
@@ -398,9 +398,9 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                 {
                     line.pop_back();
                 }
-                if (line.starts_with("crux-test-begin ") || line.starts_with("crux-test-end "))
+                if (line.starts_with("agni-test-begin ") || line.starts_with("agni-test-end "))
                 {
-                    const bool k_Begin = line.starts_with("crux-test-begin ");
+                    const bool k_Begin = line.starts_with("agni-test-begin ");
                     const auto k_ParsedIndex = Agni::ParseCount(line.substr(k_Begin ? 16 : 14));
                     if (!k_ParsedIndex)
                     {
@@ -426,7 +426,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
                     }
                     continue;
                 }
-                if (current && line.starts_with("crux-test-skip "))
+                if (current && line.starts_with("agni-test-skip "))
                 {
                     skipReason = line.substr(15);
                     continue;
@@ -472,7 +472,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
             // The process died inside `*current`: the panic line is `file:line:col:
             // Pxxxx: ...`.
             std::string err = result->m_Err;
-            if (err.find("crux-frame ") != std::string::npos)
+            if (err.find("agni-frame ") != std::string::npos)
             {
                 std::string warning;
                 err = SymbolizeLog(k_Binary, err, warning);

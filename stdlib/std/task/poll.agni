@@ -172,7 +172,7 @@ const STATUS_PENDING: i32 = 259;
 const STATUS_CANCELLED: u32 = 3221225760;
 const WAIT_TIMEOUT: u32 = 258;
 const INVALID_HANDLE: usize = 18446744073709551615;
-// `\Device\Afd\CruxPoll` (any name under \Device\Afd opens the AFD driver).
+// `\Device\Afd\AgniPoll` (any name under \Device\Afd opens the AFD driver).
 const AFD_NAME: u16[20] = [
     92,
     68,

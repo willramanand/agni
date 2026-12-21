@@ -8,7 +8,7 @@ import std::string::StringView;
 
 /// Panic payload passed by `&PanicInfo` to a `@runtime::panic` function.
 ///
-/// Field layout matches `CruxPanicInfo` in `runtime/panic.c` (`StringView` = 16 bytes, `u64` = 8 bytes).
+/// Field layout matches `AgniPanicInfo` in `runtime/panic.c` (`StringView` = 16 bytes, `u64` = 8 bytes).
 @runtime::lang_item("PanicInfo")
 pub ref struct PanicInfo impl Copy {
     /// Panic message text.
@@ -25,21 +25,21 @@ pub ref struct PanicInfo impl Copy {
     pub thread_id: u64;
 }
 
-extern C fn crux_rt_panic_report(info: const void*);
-extern C fn crux_rt_panic_exit(): never;
+extern C fn agni_rt_panic_report(info: const void*);
+extern C fn agni_rt_panic_exit(): never;
 
 /// Prints the standard runtime panic line, thread label (if any), and stack trace to `stderr`.
 pub fn report(info: &PanicInfo) {
-    /// SAFETY(ffi): Passes borrowed `&PanicInfo` pointer to C runtime `crux_rt_panic_report`.
+    /// SAFETY(ffi): Passes borrowed `&PanicInfo` pointer to C runtime `agni_rt_panic_report`.
     unsafe {
-        crux_rt_panic_report(memory::transmute<const void*>(info));
+        agni_rt_panic_report(memory::transmute<const void*>(info));
     }
 }
 
 /// Terminates the process in the panicked state (status 3 / abort under libFuzzer).
 pub fn exit_panicked(): never {
-    /// SAFETY(ffi): Calls noreturn C runtime terminator `crux_rt_panic_exit`.
+    /// SAFETY(ffi): Calls noreturn C runtime terminator `agni_rt_panic_exit`.
     unsafe {
-        crux_rt_panic_exit();
+        agni_rt_panic_exit();
     }
 }

@@ -33,7 +33,7 @@ namespace Agni
 {
 namespace
 {
-constexpr const char* k_RecordMagic = "crux-build-record-1";
+constexpr const char* k_RecordMagic = "agni-build-record-1";
 
 void SetVariable(const char* name, const std::string& value)
 {
@@ -137,7 +137,7 @@ auto TempName() -> std::string
     const auto k_Pid = static_cast<unsigned long long>(getpid());
 #endif
     const auto k_Now = std::chrono::steady_clock::now().time_since_epoch().count();
-    return "crux-verify-" + std::to_string(k_Pid) + "-" + std::to_string(k_Now);
+    return "agni-verify-" + std::to_string(k_Pid) + "-" + std::to_string(k_Now);
 }
 
 auto HasArgument(const std::vector<std::string>& arguments, const std::string& name) -> bool

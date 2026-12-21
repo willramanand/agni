@@ -31,7 +31,7 @@ class Payload:
         self.exe = "bin/agni" + self.ext
         write(self.input, self.exe, "#!/inert\nnew").chmod(0o755)
         for name in ["share/agni/stdlib/std/math.agni", "lib/agni/vendor/zlib-ng/ARCHIVES",
-                     "share/licenses/agni/LICENSE-LLVM.txt", "share/agni/debug/crux.natvis"]:
+                     "share/licenses/agni/LICENSE-LLVM.txt", "share/agni/debug/agni.natvis"]:
             write(self.input, name, "new")
         for name in ["bin/my-program", "lib/other/a", "share/other/b", "share/agni/examples/c",
                      "stdlib/other/d", "share/licenses/other/e"]:

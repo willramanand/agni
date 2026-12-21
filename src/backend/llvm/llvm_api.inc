@@ -238,7 +238,7 @@ AGNI_LLVM_INIT(m_LlvmInitializeRiscvAsmPrinter, LLVMInitializeRISCVAsmPrinter)
 // H6.1: foreign calling conventions (sysv64 / win64 / vectorcall) on fns and calls.
 AGNI_LLVM_FN(m_LlvmSetFunctionCallConv, LLVMSetFunctionCallConv)
 AGNI_LLVM_FN(m_LlvmSetInstructionCallConv, LLVMSetInstructionCallConv)
-// UA-11: constant named struct initializers (`%crux_user_* { ... }`) in LlvmSink.
+// UA-11: constant named struct initializers (`%agni_user_* { ... }`) in LlvmSink.
 AGNI_LLVM_FN(m_LlvmConstNamedStruct, LLVMConstNamedStruct)
 // R10.2: branch_weights (`!prof`) metadata on weighted conditional branches.
 AGNI_LLVM_FN(m_LlvmGetMdKindIdInContext, LLVMGetMDKindIDInContext)

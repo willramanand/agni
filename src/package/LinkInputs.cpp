@@ -62,7 +62,7 @@ auto InsideRoot(const Fs::path& root, const Fs::path& path) -> bool
 // ignored, a failed write is not an error.
 constexpr size_t k_MaxLinkCrtEntries = 256;
 
-constexpr std::string_view k_LinkCrtHeader = "crux-link-crt-2\n";
+constexpr std::string_view k_LinkCrtHeader = "agni-link-crt-2\n";
 
 auto ReadLinkCrt(const Fs::path& file) -> std::vector<std::pair<std::string, bool>>
 {

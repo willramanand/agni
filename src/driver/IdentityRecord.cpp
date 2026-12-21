@@ -14,14 +14,14 @@ static_assert(Agni::ValidCompilerId(AGNI_BUILD_ID));
 extern "C"
 {
 #ifdef _WIN32
-#pragma section(".cruxid", read)
+#pragma section(".agniid", read)
     // The Windows linker keeps this C symbol by its exact name.
     // NOLINTNEXTLINE(readability-identifier-naming)
-    __declspec(allocate(".cruxid")) extern const char crux_compiler_identity[] = "CRUXID01" AGNI_BUILD_ID;
+    __declspec(allocate(".agniid")) extern const char agni_compiler_identity[] = "AGNIID01" AGNI_BUILD_ID;
 #elif defined(__linux__)
-    __attribute__((used, retain, section(".cruxid"), no_sanitize("address")))
+    __attribute__((used, retain, section(".agniid"), no_sanitize("address")))
     // Keep the same externally visible C name as the Windows identity record.
     // NOLINTNEXTLINE(readability-identifier-naming)
-    extern const char crux_compiler_identity[] = "CRUXID01" AGNI_BUILD_ID;
+    extern const char agni_compiler_identity[] = "AGNIID01" AGNI_BUILD_ID;
 #endif
 }

@@ -152,7 +152,7 @@ if(WIN32)
   target_link_options(agni_frontend INTERFACE "LINKER:/STACK:8388608")
   foreach(tool IN ITEMS agni agni_bootstrap)
     target_link_options(${tool} PRIVATE "LINKER:/MANIFEST:EMBED"
-      "LINKER:/INCLUDE:crux_compiler_identity"
+      "LINKER:/INCLUDE:agni_compiler_identity"
       "LINKER:/MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/src/agni.manifest")
     set_property(TARGET ${tool} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/agni.manifest")
   endforeach()

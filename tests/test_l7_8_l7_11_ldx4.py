@@ -337,7 +337,7 @@ fn main(): i32 {
     return 0;
 }
 """
-        # Build & run cleanly, AND verify emitted IR has ZERO crux_allocate for capture-free coercion
+        # Build & run cleanly, AND verify emitted IR has ZERO agni_allocate for capture-free coercion
         # and uses null env pointer (`insertvalue ... ptr null, 0`).
         ir_src = self.root / "ldx4_ir_only.agni"
         ir_src.write_text(
@@ -365,8 +365,8 @@ fn main(): i32 {
         self.assertEqual(run_ir.returncode, 0, (run_ir.stdout, run_ir.stderr))
 
         ir = "".join(p.read_text(encoding="utf-8") for p in ir_cache.rglob("*.ll"))
-        self.assertIn("crux_fnstatic$", ir)
-        self.assertNotRegex(ir, r"call .*@crux_allocate\(")
+        self.assertIn("agni_fnstatic$", ir)
+        self.assertNotRegex(ir, r"call .*@agni_allocate\(")
         self.assertRegex(ir, r"insertvalue \{ ptr, ptr \} poison, ptr null, 0")
 
         self.build_and_run("ldx4_all", source)

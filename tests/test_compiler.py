@@ -498,7 +498,7 @@ class CompilerTests(unittest.TestCase):
         not. The 20 s timeout is only the hang guard.
 
         AGNI_TEST_EXPECT_STD_SNAPSHOT=1 (ctest std-snapshot-threads): every successful `build`
-        must hydrate std from `std.cxmod`. A cold miss (no snapshot yet for this context)
+        must hydrate std from `std.agnimod`. A cold miss (no snapshot yet for this context)
         reruns the build into a fresh project cache, which must hit; its result is returned."""
         if isinstance(args, tuple):
             args = list(args)
@@ -537,7 +537,7 @@ class CompilerTests(unittest.TestCase):
         if result.returncode == 0:
             warm = json.loads((probe / "warm.json").read_text(encoding="utf-8"))["counters"]
             self.assertEqual(warm["std_snapshot_hit"], 1,
-                             f"warm rebuild missed std.cxmod: {args} {warm}")
+                             f"warm rebuild missed std.agnimod: {args} {warm}")
         return result
 
     def invoke_once(self, *args, env=None, timeout=20):
@@ -636,11 +636,11 @@ class CompilerTests(unittest.TestCase):
         allocated, released, destroyed = [], [], []
         for event in run.stderr.splitlines():
             parts = event.split()
-            if parts[0] == "crux.alloc":
+            if parts[0] == "agni.alloc":
                 allocated.append((int(parts[1]), parts[2]))
-            elif parts[0] == "crux.free":
+            elif parts[0] == "agni.free":
                 released.append((int(parts[1]), parts[2]))
-            elif parts[0] == "crux.drop":
+            elif parts[0] == "agni.drop":
                 destroyed.append(parts[1])
             else:
                 self.fail(event)
@@ -1090,8 +1090,8 @@ class CompilerTests(unittest.TestCase):
                 self.assertEqual(json.loads(timing.read_text())["cache_hit"],hit)
                 run=subprocess.run([str(executable)],capture_output=True,text=True,timeout=10 * SCALE)
                 self.assertEqual(run.returncode,42,run.stderr)
-                self.assertEqual("crux.alloc" in run.stderr,traced)
-                self.assertEqual("crux.free" in run.stderr,traced)
+                self.assertEqual("agni.alloc" in run.stderr,traced)
+                self.assertEqual("agni.free" in run.stderr,traced)
                 if not traced: self.assertEqual(run.stderr,"")
 
     def test_owned_modules_and_traits(self):
@@ -1195,7 +1195,7 @@ class CompilerTests(unittest.TestCase):
                 # Store drops old 3 first; at scope end `old` (1) then the list in index order.
                 _, _, run = self.resources(prefix + body, exit_code=23, frees=[3, 1, 4, 5, 2],
                                            mode=mode)
-                self.assertEqual(run.stderr.splitlines().count("crux.drop resources.D"), 5,
+                self.assertEqual(run.stderr.splitlines().count("agni.drop resources.D"), 5,
                                  run.stderr)
         # Rejections: moving out of a view element; copying one out; views of linear elements.
         dtor = "module m; struct D{v:i32;} drop fn D(self:&mut D){} "
@@ -1325,7 +1325,7 @@ class CompilerTests(unittest.TestCase):
         self.assertEqual(result.returncode,0,self.envelope(result))
         run=subprocess.run([str(executable)],capture_output=True,text=True,timeout=10 * SCALE)
         self.assertEqual(run.returncode,42,run.stderr)
-        self.assertEqual(run.stderr.splitlines(),["crux.drop data.Value","crux.alloc 1 data.Marker","crux.free 1 data.Marker"])
+        self.assertEqual(run.stderr.splitlines(),["agni.drop data.Value","agni.alloc 1 data.Marker","agni.free 1 data.Marker"])
         source.write_text('module app; import data as d; drop fn d.Value(self:&mut d::Value){} fn main(){}')
         result=self.invoke("check",source,"--format","json")
         self.assertEqual(self.envelope(result)["diagnostics"][0]["code"],"E0111")
@@ -3665,7 +3665,7 @@ fn main(): i32 {
         records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
-        main = function_body("".join(slot_ir(path.parent) for path in records), "crux_fn_params_core$main")
+        main = function_body("".join(slot_ir(path.parent) for path in records), "agni_fn_params_core$main")
         # D615: a stack array sized N in the caller; D617: no array for zero arguments; no heap.
         self.assertIn("alloca [3 x i16]", main)
         self.assertIn("alloca [2 x i32]", main)
@@ -3735,7 +3735,7 @@ fn main(): i32 {
         for mode in ("debug", "release"):
             with self.subTest(mode=mode):
                 _, _, run = self.resources(body, exit_code=10, mode=mode)
-                self.assertEqual(run.stderr.splitlines().count("crux.drop resources.D"), 4,
+                self.assertEqual(run.stderr.splitlines().count("agni.drop resources.D"), 4,
                                  run.stderr)
         # Drop order: the packed array drops like an array literal, in reverse index order
         # (args 3, 2, 1 here). The trace ids of `resources` are allocation order, not values:
@@ -3783,7 +3783,7 @@ fn main(): i32 {
         initial = build()
         self.assertEqual(initial.returncode, 0, initial.stdout + initial.stderr)
         for fault, line, reason in (("ir-text", "crux_internal_ir_fault ir-text", "expected top-level entity"),
-                                    ("ir-verify", "define internal void @crux.fault()", "does not have terminator")):
+                                    ("ir-verify", "define internal void @agni.fault()", "does not have terminator")):
             with self.subTest(fault=fault):
                 for attempt in range(2):
                     result = build(fault)
@@ -3835,7 +3835,7 @@ fn main(): i32 {
         diagnostic = json.loads(result.stdout)["diagnostics"][0]
         self.assertEqual(diagnostic["code"], "E9000", diagnostic)
         self.assertEqual(diagnostic["message"],
-                         "internal error: IR type mismatch: store: expected i32, got i64 in @crux_fn_main$main", diagnostic)
+                         "internal error: IR type mismatch: store: expected i32, got i64 in @agni_fn_main$main", diagnostic)
         # The builder stops lowering before any IR is written: nothing reaches clang, nothing is dumped.
         self.assertEqual(sorted(cache_root.rglob("failed-module.ll")), [])
         # A producer that returns the wrong width (`42` as i64) is caught where it is produced.
@@ -3844,7 +3844,7 @@ fn main(): i32 {
         diagnostic = json.loads(result.stdout)["diagnostics"][0]
         self.assertEqual(diagnostic["code"], "E9000", diagnostic)
         self.assertEqual(diagnostic["message"],
-                         "internal error: IR type mismatch: expression: expected i32, got i64 in @crux_fn_main$main", diagnostic)
+                         "internal error: IR type mismatch: expression: expected i32, got i64 in @agni_fn_main$main", diagnostic)
         self.assertEqual(sorted(cache_root.rglob("failed-module.ll")), [])
         result = build()
         self.assertEqual(result.returncode, 0, result.stdout)
@@ -8584,10 +8584,10 @@ fn main(): i32 {
         optimized = source.parent / "view_for.o2.ll"
         subprocess.run([clang, "-O2", "-S", "-emit-llvm", "-Wno-override-module", str(emitted),
                         "-o", str(optimized)], check=True)
-        before = function_body(emitted.read_text(), "crux_fn_main$sum")  # clang -O2 quotes it
-        self.assertIn("@crux_panic", before)  # the unoptimized loop checks each index
-        body = function_body(optimized.read_text(), '"crux_fn_main$sum"')
-        self.assertNotIn("crux_panic", body)
+        before = function_body(emitted.read_text(), "agni_fn_main$sum")  # clang -O2 quotes it
+        self.assertIn("@agni_panic", before)  # the unoptimized loop checks each index
+        body = function_body(optimized.read_text(), '"agni_fn_main$sum"')
+        self.assertNotIn("agni_panic", body)
         self.assertIn("<4 x i32>", body)
 
     def test_if_let_and_guard_flow_matrix(self):
@@ -9629,7 +9629,7 @@ fn main(): i32 {
             body = re.search(r"define [^\n]*\$main\(\)[^\n]*\{\n(.*?)\n\}", ir, re.S)
             self.assertIsNotNone(body, ir)
             self.assertRegex(body.group(1), r"insertvalue \{ ptr, i64 \} [^\n]*, i64 3, 1")
-            self.assertNotIn("crux_allocate", body.group(1))
+            self.assertNotIn("agni_allocate", body.group(1))
 
     def test_match_value_switch_ir(self):
         # Literal arms (more than switch_chain_limit = 4) -> one `switch`; the range -> sub + ule.
@@ -9715,7 +9715,7 @@ fn main(): i32 {
         self.assertTrue(records)
         ir = slot_ir(records[0].parent)
         self.assertRegex(ir, r"define [^\n]*void @[^\n(]*two\(ptr [^\n]*sret")
-        self.assertRegex(ir, r"define [^\n]*%crux_user_wide_abi\.Mix @[^\n(]*mix\(\)")
+        self.assertRegex(ir, r"define [^\n]*%agni_user_wide_abi\.Mix @[^\n(]*mix\(\)")
 
     def test_wrapping_operators_all_widths(self):
         # R1d step 4 (D49): `+% -% *%`, unary `-%` and compound forms wrap mod 2^bits at every
@@ -10277,9 +10277,9 @@ fn main(): i32 {
                      if json.loads(path.read_text())["output"] == str(executable)]
             return "".join(slot_ir(slot) for slot in slots)
         debug = build_ir()
-        self.assertRegex(debug, r"call [^\n]*@\"?crux_fn_main\$S\.make\"?\(")
+        self.assertRegex(debug, r"call [^\n]*@\"?agni_fn_main\$S\.make\"?\(")
         for ir in (debug, build_ir("--release")):
-            self.assertNotIn("crux_vt$", ir)
+            self.assertNotIn("agni_vt$", ir)
             self.assertNotRegex(ir, r"call [^\n@]*%\w+\(")
 
     def test_static_interface_type_param_shadows_global_type(self):
@@ -10408,7 +10408,7 @@ fn main(): i32 {
                                          "--emit-llvm", "--cache-root", cache))
         self.assertEqual(data["status"], "success", data)
         holders = [ll for ll in cache.rglob("*.ll")
-                   if "@crux_vt$geo.Sq$geo.Shape = linkonce_odr hidden constant [4 x ptr]"
+                   if "@agni_vt$geo.Sq$geo.Shape = linkonce_odr hidden constant [4 x ptr]"
                    in ll.read_text(encoding="utf-8")]
         self.assertEqual(len(holders), 2, [str(p) for p in cache.rglob("*.ll")])
 
@@ -10474,11 +10474,11 @@ fn main(): i32 {
                                          "--emit-llvm", "--cache-root", cache))
         self.assertEqual(data["status"], "success", data)
         text = "".join(ll.read_text(encoding="utf-8") for ll in cache.rglob("*.ll"))
-        self.assertIn("@crux_vt$main.Res$main.Shape = linkonce_odr hidden constant [5 x ptr] "
-                      "[ptr @crux_fn_main$Res.area, ptr null, ptr @crux_drop$main.Res, "
+        self.assertIn("@agni_vt$main.Res$main.Shape = linkonce_odr hidden constant [5 x ptr] "
+                      "[ptr @agni_fn_main$Res.area, ptr null, ptr @agni_drop$main.Res, "
                       "ptr inttoptr (i64 8 to ptr), ptr inttoptr (i64 8 to ptr)], comdat", text)
-        self.assertIn('@"crux_vt$main.Box2<u8>$main.Shape" = linkonce_odr hidden constant '
-                      '[5 x ptr] [ptr @crux_fn_main$Box2.area$g', text)
+        self.assertIn('@"agni_vt$main.Box2<u8>$main.Shape" = linkonce_odr hidden constant '
+                      '[5 x ptr] [ptr @agni_fn_main$Box2.area$g', text)
         self.assertIn("ptr null, ptr inttoptr (i64 0 to ptr), ptr inttoptr (i64 1 to ptr)], "
                       "comdat", text)  # Heap: zero-sized, no drop
 
@@ -10529,7 +10529,7 @@ fn main(): i32 {
                                          "--emit-llvm", "--cache-root", cache))
         self.assertEqual(data["status"], "success", data)
         holders = [ll for ll in cache.rglob("*.ll")
-                   if '@"crux_vt$geo.Cell<u8>$geo.Shape" = linkonce_odr hidden constant'
+                   if '@"agni_vt$geo.Cell<u8>$geo.Shape" = linkonce_odr hidden constant'
                    in ll.read_text(encoding="utf-8")]
         self.assertEqual(len(holders), 2, [str(p) for p in cache.rglob("*.ll")])
 
@@ -10837,7 +10837,7 @@ fn main(): i32 {
                                  "--release", "--emit-llvm", "--cache-root", str(cache))
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             ir = "".join(p.read_text(encoding="utf-8") for p in cache.rglob("*.ll"))
-            self.assertIn("call i32 @crux_fn_main$$closure0(", ir)
+            self.assertIn("call i32 @agni_fn_main$$closure0(", ir)
             self.assertNotRegex(ir, r"call i32 %")
 
     def test_closure_expression_result(self):
@@ -13335,7 +13335,7 @@ fn Ticket.finish(self: Ticket) {}
 
     def test_deny_panic_from(self):
         # R6a-5 (D1004-D1009): `--deny-panic-from` proves `export C fn`s reach no panic
-        # (crux_panic, crux_allocate, a call through a fn pointer) and names the chain;
+        # (agni_panic, agni_allocate, a call through a fn pointer) and names the chain;
         # `--panic-allowlist` lines need a reason. Old code: E0005 unknown option.
         source = self.fixture(
             "module lib;\n"
@@ -13362,8 +13362,8 @@ fn Ticket.finish(self: Ticket) {}
             return [d["message"] for d in data["diagnostics"] if d["code"] == code]
 
         for entry, chain in {
-                "direct": "direct -> crux_panic (P0001)",
-                "chain": "chain -> lib::mid -> lib::leaf -> crux_panic (P0002)",
+                "direct": "direct -> agni_panic (P0001)",
+                "chain": "chain -> lib::mid -> lib::leaf -> agni_panic (P0002)",
                 "pointer": "pointer -> <call through a function pointer> (assumed to panic)",
         }.items():
             with self.subTest(entry=entry):
@@ -13427,7 +13427,7 @@ fn Ticket.finish(self: Ticket) {}
 
     def test_deny_panic_from_constant_shift_and_guarded_allowlist(self):
         # RF2.d.5 (F-040, D-C389): a constant shift count < bitwidth emits no P0003 guard, so
-        # `raw >> 60` passes the gate (old code: E0613 unpack -> crux_panic (P0003)); a
+        # `raw >> 60` passes the gate (old code: E0613 unpack -> agni_panic (P0003)); a
         # variable count still traps. Allowlist lines take `@target::os(..)` and a `name?`
         # optional marker (old code: E0005 on both).
         source = self.fixture(
@@ -13509,7 +13509,7 @@ fn Ticket.finish(self: Ticket) {}
         data = check("rhift_version,rhift_digest,rhift_count")
         found = [d for d in data["diagnostics"] if d["code"] == "E0613"]
         self.assertEqual(len(found), 1, data)
-        self.assertIn("rhift_count -> rhift::hash::grow -> crux_panic (P0001)",
+        self.assertIn("rhift_count -> rhift::hash::grow -> agni_panic (P0001)",
                       found[0]["message"])
         self.assertTrue(found[0]["primary_span"]["file"].endswith("api.agni"), found)
 
@@ -15465,7 +15465,7 @@ fn Ticket.finish(self: Ticket) {}
         ir = slot_ir(records[0].parent)
         for name in ("look", "cell"):
             with self.subTest(fn=name):
-                body = function_body(ir, "crux_fn_ctab$" + name)
+                body = function_body(ir, "agni_fn_ctab$" + name)
                 self.assertNotIn("memcpy", body)
                 self.assertNotRegex(body, r"alloca \[")
                 self.assertRegex(body, r"getelementptr inbounds \[[^\n]*@\.array\.\d+")
@@ -17227,7 +17227,7 @@ fn main() {}
                 ("@link::name(\"-lfoo\") extern C fn f();", "E0603"),
                 ("@link::name(\"a.b\") extern C var v: c_int;", "E0603"),
                 ("@link::name(\"main\") extern C fn f();", "E0611"),
-                ("@link::name(\"crux_panic\") extern C fn f();", "E0611"),
+                ("@link::name(\"agni_panic\") extern C fn f();", "E0611"),
                 ("extern C fn abs(x: c_int): c_int;\n@link::name(\"abs\") extern C fn a2(x: c_int): c_int;",
                  "E0611"),
                 ("@link::name(abs) extern C fn f();", "E0802"),
@@ -18481,7 +18481,7 @@ fn main() {}
 
     def test_interface_is1_qualified_member_interface_hash(self):
         # IS1 A6 slice 2: a pub member turning qualified changes its link name, so the public
-        # interface text (deep hash, crux-deep-5) must change too, or dependents keep linking
+        # interface text (deep hash, agni-deep-5) must change too, or dependents keep linking
         # the old `Sq.score` (old: same fingerprint).
         api = ("module api;pub interface Score{fn score(self:&Self):i32;}"
                "pub struct Sq impl Score{pub v:i32;}pub fn Sq.QUALscore(self:&Sq):i32{return self.v;}")
@@ -18504,7 +18504,7 @@ fn main() {}
         self.assertNotEqual(build(), plain)
 
     def test_bounded_member_interface_hash(self):
-        # R5c.1 slice 2 (crux-deep-10): a bounded member's bound is hashed, so editing it rekeys
+        # R5c.1 slice 2 (agni-deep-10): a bounded member's bound is hashed, so editing it rekeys
         # the importer (old: generic fn bounds were not in the interface text).
         api = ("module api;import std::ops;pub struct B<T>{pub v:T;}"
                "pub fn B<T:ops::BOUND>.same(self:&Self):bool{return true;}\n")
@@ -18586,8 +18586,8 @@ fn main() {}
         records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
-        main = function_body("".join(slot_ir(path.parent) for path in records), "crux_fn_main$main")
-        self.assertIsNone(re.search(r"call [^\n]*@crux_fn_", main), main[:400])
+        main = function_body("".join(slot_ir(path.parent) for path in records), "agni_fn_main$main")
+        self.assertIsNone(re.search(r"call [^\n]*@agni_fn_", main), main[:400])
         run = subprocess.run([str(executable)], timeout=60 * CPU_FACTOR)
         self.assertEqual(run.returncode, 4 + 2 + 4 + 2 + 5 + 5)
 
@@ -18674,8 +18674,8 @@ fn main() {}
         records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
-        main = function_body("".join(slot_ir(path.parent) for path in records), "crux_fn_main$main")
-        self.assertIsNone(re.search(r"call [^\n]*@crux_fn_main\$pick", main), main[:400])
+        main = function_body("".join(slot_ir(path.parent) for path in records), "agni_fn_main$main")
+        self.assertIsNone(re.search(r"call [^\n]*@agni_fn_main\$pick", main), main[:400])
         self.assertLessEqual(len(re.findall(r"%agg\d+ = alloca", main)), 2, main[:800])
         run = subprocess.run([str(executable)], timeout=60 * CPU_FACTOR)
         self.assertEqual(run.returncode, 8 * (4 + 2) + 8)
@@ -19482,7 +19482,7 @@ fn main() {}
         slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                  if json.loads(path.read_text())["output"] == str(executable)]
         text_ir = "".join(p.read_text() for slot in slots for p in (slot / "ir").glob("*.ll"))
-        definitions = re.findall(r"define (.*) i32 @\"?crux_fn_tests\.inst\$id\$g[0-9a-f]{32}\"?\(", text_ir)
+        definitions = re.findall(r"define (.*) i32 @\"?agni_fn_tests\.inst\$id\$g[0-9a-f]{32}\"?\(", text_ir)
         self.assertEqual(definitions, ["hidden"], text_ir[:2000])
         # Polymorphic recursion (an expanding cycle, D117): E0002 at once, not after 4096 clones.
         poly = ("module tests::poly;\n"
@@ -19522,7 +19522,7 @@ fn main() {}
         # h2-6d (D689): `sanitize_address` comes from lowering, so the TextSink prints it on every
         # definition the LlvmSink builds: generic drop glue (`Holder<own Item>`, an aggregate of
         # owners), instance bodies and the `main` shim. The old LLVM-module-only pass left the
-        # text without it -> sink check E9000 on `crux_drop$...`.
+        # text without it -> sink check E9000 on `agni_drop$...`.
         source = self.fixture("module resources;\nstruct Item { value: i32; }\n"
                               "struct Holder<T> { item: T; }\nstruct Pair { a: own Item; b: own Item; }\n"
                               "fn wrap<T>(x: T): Holder<T> { return Holder { item: move x }; }\n"
@@ -19685,7 +19685,7 @@ fn main(): i32 {
 
     def test_generic_instance_foreign_impl(self):
         # c4 slice 1 fix: a bound call on a type whose impl of the interface is written in the
-        # interface's module (not the type's) links `crux_fn_<interface module>$T.m`; O0 and O2.
+        # interface's module (not the type's) links `agni_fn_<interface module>$T.m`; O0 and O2.
         self.import_program({
             "main.agni": "module app; import geo; import shp; fn main(): i32 { let s = geo::Sq { side: 3 }; return shp::area_of(&s); }",
             "geo.agni": "module geo; pub struct Sq { pub side: i32; }",
@@ -20218,7 +20218,7 @@ fn main(): i32 {
         self.assertEqual(len(files), 1, files)
         good = files[0].read_bytes()
         forged = bytearray(good); forged[-3] ^= 1
-        for step, bad in enumerate([bytes(forged), good[:-5], b"crux-summary-2\nmac " + b"0" * 64 + b"\n"]):
+        for step, bad in enumerate([bytes(forged), good[:-5], b"agni-summary-2\nmac " + b"0" * 64 + b"\n"]):
             files[0].write_bytes(bad)
             main.write_text(main.read_text().replace(f"a + {3 + step}", f"a + {4 + step}"))
             self.assertEqual(build(10 + step), 0, step)
@@ -20685,12 +20685,12 @@ fn main(): i32 {
                  if json.loads(path.read_text())["output"] == str(executable)]
         text_ir = "".join(p.read_text() for slot in slots for p in (slot / "ir").glob("*.ll"))
         # H2.6b: an instance name holds `<`, `>`, `,` and a space, so text IR quotes it.
-        self.assertIn('%"crux_user_tests.gtypes.Pair<u8, u64>" = type {i8, i64}\n', text_ir)
-        self.assertIn('%"crux_user_tests.gtypes.Pair<tests.gtypes.Opt<u8>, u32>" = type '
-                      '{%"crux_user_tests.gtypes.Opt<u8>", i32}\n', text_ir)
-        self.assertIn('%"crux_user_tests.gtypes.Opt<u8>" = type { i32, {i8}, {} }\n', text_ir)
+        self.assertIn('%"agni_user_tests.gtypes.Pair<u8, u64>" = type {i8, i64}\n', text_ir)
+        self.assertIn('%"agni_user_tests.gtypes.Pair<tests.gtypes.Opt<u8>, u32>" = type '
+                      '{%"agni_user_tests.gtypes.Opt<u8>", i32}\n', text_ir)
+        self.assertIn('%"agni_user_tests.gtypes.Opt<u8>" = type { i32, {i8}, {} }\n', text_ir)
         # An instance's fn clone uses the instance made for its substituted args.
-        self.assertIn('getelementptr inbounds %"crux_user_tests.gtypes.Pair<i32, u8>", ptr %v0, i32 0, i32 1', text_ir)
+        self.assertIn('getelementptr inbounds %"agni_user_tests.gtypes.Pair<i32, u8>", ptr %v0, i32 0, i32 1', text_ir)
 
     def test_generic_types_cleanup(self):
         # c5 (D471): instances get copy / cleanup traits per arguments: `Pair<own Item, own Item>`
@@ -21163,7 +21163,7 @@ fn main(): i32 {
             for mode in ("debug", "release"):
                 with self.subTest(case=label, mode=mode):
                     _, _, run = self.resources(prelude + text, exit_code=code, mode=mode, drops=drops)
-                    allocs = [e for e in run.stderr.splitlines() if e.startswith("crux.alloc")]
+                    allocs = [e for e in run.stderr.splitlines() if e.startswith("agni.alloc")]
                     self.assertEqual(len(allocs), 1, run.stderr)  # the one destructor ran once
 
     def test_generic_literal_call_argument(self):
@@ -21792,7 +21792,7 @@ fn main(): i32 {
         records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
-        body = function_body(slot_ir(records[0].parent), "crux_fn_main$same")
+        body = function_body(slot_ir(records[0].parent), "agni_fn_main$same")
         self.assertIn("(ptr %arg0, ptr %arg1)", body)
         for compare in ("icmp eq ptr", "icmp ne ptr", "icmp ult ptr", "icmp uge ptr"):
             self.assertIn(compare, body)
@@ -21854,8 +21854,8 @@ fn main(): i32 {
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = slot_ir(records[0].parent)
-        keep = re.search(r"define [^\n]*@crux_fn_main\$keep\(([^\n]*)", ir)
-        plain = re.search(r"define [^\n]*@crux_fn_main\$plain\(([^\n]*)", ir)
+        keep = re.search(r"define [^\n]*@agni_fn_main\$keep\(([^\n]*)", ir)
+        plain = re.search(r"define [^\n]*@agni_fn_main\$plain\(([^\n]*)", ir)
         self.assertTrue(keep and plain, ir[:2000])
         self.assertIn("readonly", keep.group(1))
         self.assertNotIn("captures(none)", keep.group(1))
@@ -21924,7 +21924,7 @@ fn main(): i32 {
         records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
-        body = function_body(slot_ir(records[0].parent), "crux_fn_main$bump")
+        body = function_body(slot_ir(records[0].parent), "agni_fn_main$bump")
         accesses = [line.strip() for line in body.splitlines()
                     if re.search(r"(load|store) i32", line)]
         self.assertEqual(len(accesses), 2, body)
@@ -22017,26 +22017,26 @@ fn main(): i32 {
         ir = slot_ir(records[0].parent)
         self.assertNotIn("inttoptr", ir)
         for name in ["ia", "isub", "io"]:
-            body = function_body(ir, "crux_fn_main$" + name)
+            body = function_body(ir, "agni_fn_main$" + name)
             self.assertRegex(body, r"getelementptr inbounds i32, ptr %v\d+, i64 %v\d+", name)
         for name in ["wa", "wo"]:
-            body = function_body(ir, "crux_fn_main$" + name)
+            body = function_body(ir, "agni_fn_main$" + name)
             self.assertRegex(body, r"getelementptr i32, ptr %v\d+, i64 %v\d+", name)
             self.assertNotIn("getelementptr inbounds i32", body, name)
             self.assertRegex(body, r"ptrtoaddr ptr %v\d+ to i64", name)
         for name in ["ia", "isub", "io", "wa", "wo", "ad", "wd", "df", "dz", "ca"]:
-            self.assertNotIn("ptrtoint", function_body(ir, "crux_fn_main$" + name), name)
-        self.assertRegex(function_body(ir, "crux_fn_main$ad"), r"ptrtoaddr ptr %v\d+ to i64")
-        self.assertRegex(function_body(ir, "crux_fn_main$ex"), r"ptrtoint ptr %v\d+ to i64")
-        self.assertNotIn("ptrtoaddr", function_body(ir, "crux_fn_main$ex"))
-        with_addr = function_body(ir, "crux_fn_main$wd")
+            self.assertNotIn("ptrtoint", function_body(ir, "agni_fn_main$" + name), name)
+        self.assertRegex(function_body(ir, "agni_fn_main$ad"), r"ptrtoaddr ptr %v\d+ to i64")
+        self.assertRegex(function_body(ir, "agni_fn_main$ex"), r"ptrtoint ptr %v\d+ to i64")
+        self.assertNotIn("ptrtoaddr", function_body(ir, "agni_fn_main$ex"))
+        with_addr = function_body(ir, "agni_fn_main$wd")
         self.assertRegex(with_addr, r"getelementptr i8, ptr %v\d+, i64 %v\d+")
         self.assertNotIn("getelementptr inbounds i8", with_addr)
-        self.assertRegex(function_body(ir, "crux_fn_main$df"), r"sdiv exact i64 %v\d+, 4")
-        zst = function_body(ir, "crux_fn_main$dz")
+        self.assertRegex(function_body(ir, "agni_fn_main$df"), r"sdiv exact i64 %v\d+, 4")
+        zst = function_body(ir, "agni_fn_main$dz")
         self.assertNotIn("sdiv", zst)
         self.assertRegex(zst, r"ret i64 0")
-        self.assertNotIn("getelementptr", function_body(ir, "crux_fn_main$ca"))
+        self.assertNotIn("getelementptr", function_body(ir, "agni_fn_main$ca"))
         for body, code in [
             # Unsafe operations row 3: add / sub / offset / diff outside `unsafe { }`.
             ("fn f(p:i32*):i32*{return p.add(1);}", "E0830"),
@@ -22143,23 +22143,23 @@ fn main(): i32 {
         records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         ir = slot_ir(records[0].parent)
-        self.assertRegex(function_body(ir, "crux_fn_main$we"), r"inttoptr i64 %v\d+ to ptr")
+        self.assertRegex(function_body(ir, "agni_fn_main$we"), r"inttoptr i64 %v\d+ to ptr")
         # Only `we` may lower to inttoptr; std leaves pulled in by the std::memory facade
         # (R5.3d slice 2) carry their own and are not this test's subject.
         user_ir = "".join(chunk for chunk in re.split(r"(?m)^(?=define )", ir)
-                          if chunk.startswith("define") and "@crux_fn_main$" in chunk.split("\n", 1)[0])
+                          if chunk.startswith("define") and "@agni_fn_main$" in chunk.split("\n", 1)[0])
         self.assertEqual(user_ir.count("inttoptr"), 1, user_ir)
-        wo = function_body(ir, "crux_fn_main$wo")
+        wo = function_body(ir, "agni_fn_main$wo")
         self.assertRegex(wo, r"getelementptr i8, ptr null, i64 %v\d+")
         self.assertNotIn("inttoptr", wo)
-        self.assertRegex(function_body(ir, "crux_fn_main$ru"), r"load i32, ptr %v\d+, align 1")
-        self.assertRegex(function_body(ir, "crux_fn_main$wu"),
+        self.assertRegex(function_body(ir, "agni_fn_main$ru"), r"load i32, ptr %v\d+, align 1")
+        self.assertRegex(function_body(ir, "agni_fn_main$wu"),
                          r"store i32 %v\d+, ptr %v\d+, align 1")
-        self.assertRegex(function_body(ir, "crux_fn_main$rv"), r"load volatile i32, ptr %v\d+")
-        self.assertEqual(function_body(ir, "crux_fn_main$wv").count("store volatile i32"), 2)
-        self.assertIn("@llvm.memmove.p0.p0.i64", function_body(ir, "crux_fn_main$cp"))
-        self.assertIn("@llvm.memcpy.p0.p0.i64", function_body(ir, "crux_fn_main$cn"))
-        self.assertIn("@llvm.memset.p0.i64", function_body(ir, "crux_fn_main$sb"))
+        self.assertRegex(function_body(ir, "agni_fn_main$rv"), r"load volatile i32, ptr %v\d+")
+        self.assertEqual(function_body(ir, "agni_fn_main$wv").count("store volatile i32"), 2)
+        self.assertIn("@llvm.memmove.p0.p0.i64", function_body(ir, "agni_fn_main$cp"))
+        self.assertIn("@llvm.memcpy.p0.p0.i64", function_body(ir, "agni_fn_main$cn"))
+        self.assertIn("@llvm.memset.p0.i64", function_body(ir, "agni_fn_main$sb"))
         # A19: both volatile stores survive O2 (a plain write pair merges to the last store).
         objdump = shutil.which("llvm-objdump") or next(
             (str(p) for p in [Path("C:/Program Files/LLVM/bin/llvm-objdump.exe")] if p.exists()),
@@ -23094,7 +23094,7 @@ fn main(): i32 {
         ir = "".join(slot_ir(path.parent) for path in
                      COMPILER_CACHE.glob("*/metadata.json")
                      if json.loads(path.read_text())["output"] == str(executable))
-        body = re.search(r"define internal i32 @crux_fn_main\$main\(.*?\n}\n", ir, re.S)
+        body = re.search(r"define internal i32 @agni_fn_main\$main\(.*?\n}\n", ir, re.S)
         self.assertIsNotNone(body, ir[:2000])
         # No alignment check at all; the one overflow check is the `u8` add making `z`. (The
         # zero-address checks guard the views; the overlap check runs on 0-byte spans.)
@@ -23219,8 +23219,8 @@ fn main(): i32 {
                 slots = [path.parent for path in COMPILER_CACHE.glob("*/metadata.json")
                          if json.loads(path.read_text())["output"] == str(executable)]
                 text = "".join(slot_ir(slot) for slot in slots)
-                wrap = function_body(text, "crux_fn_main$w")
-                add = function_body(text, "crux_fn_main$g")
+                wrap = function_body(text, "agni_fn_main$w")
+                add = function_body(text, "agni_fn_main$g")
                 self.assertNotIn("P0008", wrap)
                 self.assertNotIn("inbounds", wrap)
                 self.assertIn("getelementptr inbounds", add)
@@ -23939,7 +23939,7 @@ fn main(): i32 {
         self.assertTrue(records)
         ir = "".join(slot_ir(path.parent) for path in records)
         seen = set()
-        for match in re.finditer(r"^define [^\n]*@(crux_fn_std\.slice\$[^\s(]+)\(([^\n]*)", ir, re.M):
+        for match in re.finditer(r"^define [^\n]*@(agni_fn_std\.slice\$[^\s(]+)\(([^\n]*)", ir, re.M):
             body = function_body(ir, match.group(1))
             name = re.sub(r"\$g[0-9a-f]+(?:\.copy)?$", "", match.group(1))
             calls = {kind: body.count("@llvm." + kind + ".") for kind in ("memcpy", "memset",
@@ -23952,8 +23952,8 @@ fn main(): i32 {
                 self.assertEqual(calls, {"memcpy": 0, "memset": 1, "memmove": 0}, name)
                 seen.add("fill<u8>")
             seen.add(name)
-        self.assertTrue({"crux_fn_std.slice$SliceMut.copy_from", "crux_fn_std.slice$SliceMut.fill", "fill<u8>",
-                         "crux_fn_std.slice$copy_within"} <= seen, seen)
+        self.assertTrue({"agni_fn_std.slice$SliceMut.copy_from", "agni_fn_std.slice$SliceMut.fill", "fill<u8>",
+                         "agni_fn_std.slice$copy_within"} <= seen, seen)
         # Each guard panics (P0009) before the raw copy: length mismatch, source range past the
         # end / reversed, destination past the end incl. a dest that would wrap `dest + count`.
         for body, message in (
@@ -24036,7 +24036,7 @@ fn main(): i32 {
         for ir in self.generated_ir(scan):
             heads = {}
             for name in ("byval", "nested", "plain", "by_ref"):
-                head = re.search(r"define [^\n]*@crux_fn_main\$" + name + r"\(([^\n]*)", ir)
+                head = re.search(r"define [^\n]*@agni_fn_main\$" + name + r"\(([^\n]*)", ir)
                 self.assertTrue(head, ir[:2000])
                 heads[name] = head.group(1)
             for name in ("byval", "nested", "by_ref"):
@@ -24458,11 +24458,11 @@ fn main(): i32 {
                  if json.loads(path.read_text())["output"]==str(executable)]
         ir="".join(slot_ir(path.parent) for path in records)
         # No InteriorMut inside -> read-only (`constant`), else writable; all-zero -> zeroinitializer.
-        self.assertIn("@crux_static_app$LIMIT = hidden constant [4 x i8] [i8 42, i8 0, i8 0, i8 0], align 4",ir)
-        self.assertIn("@crux_static_app$TICKS = hidden global [8 x i8] [i8 5,",ir)
-        self.assertIn("@crux_static_counter$HITS = hidden global [8 x i8] zeroinitializer, align 8",ir)
-        self.assertIn("@crux_static_counter$HITS = external hidden global [8 x i8], align 8",ir)
-        self.assertRegex(ir,r"@crux_static_app\$WIDE = hidden constant \[8 x i8\] [^\n]*, align 64")
+        self.assertIn("@agni_static_app$LIMIT = hidden constant [4 x i8] [i8 42, i8 0, i8 0, i8 0], align 4",ir)
+        self.assertIn("@agni_static_app$TICKS = hidden global [8 x i8] [i8 5,",ir)
+        self.assertIn("@agni_static_counter$HITS = hidden global [8 x i8] zeroinitializer, align 8",ir)
+        self.assertIn("@agni_static_counter$HITS = external hidden global [8 x i8], align 8",ir)
+        self.assertRegex(ir,r"@agni_static_app\$WIDE = hidden constant \[8 x i8\] [^\n]*, align 64")
         # No load-time constructor: statics are plain data (no .init_array / .CRT$XC* entry).
         self.assertNotIn("llvm.global_ctors",ir)
 
@@ -24724,7 +24724,7 @@ fn main(): i32 {
         ir = "".join(slot_ir(path.parent) for path in records)
         # Windows: the general model (its `_tls_index` read links the CRT TLS directory).
         model = "thread_local" if os.name == "nt" else r"thread_local\(localexec\)"
-        self.assertRegex(ir, r"@crux_static_main\$DEPTH = hidden " + model + r" global \[8 x i8\]")
+        self.assertRegex(ir, r"@agni_static_main\$DEPTH = hidden " + model + r" global \[8 x i8\]")
         other = self.invoke("check", self.fixture(program), "--target", "linux-x64", "--format", "json")
         self.assertEqual(other.returncode, 0, self.envelope(other))
         head = "module main; import std::cell::Cell; import std::thread;\n"
@@ -24793,10 +24793,10 @@ fn main(): i32 {
         runner = tests.parent / ("runner.exe" if os.name == "nt" else "runner")
         data = self.envelope(self.invoke("build", tests, "-o", runner, "--test", "--format", "json"))
         self.assertEqual(data["status"], "success", data)
-        run = subprocess.run([str(runner), "--crux-test-run", "0"], capture_output=True, text=True,
+        run = subprocess.run([str(runner), "--agni-test-run", "0"], capture_output=True, text=True,
                              timeout=10 * SCALE)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("crux-test-end 0", run.stdout)
+        self.assertIn("agni-test-end 0", run.stdout)
 
     def test_static_aggregates_and_locks(self):
         # R8.5 (D878): struct / array literal statics and the std lock constructors as const
@@ -24912,7 +24912,7 @@ fn main(): i32 {
         }
         for name, pattern in expected.items():
             with self.subTest(ir=name):
-                self.assertRegex(function_body(ir, "crux_fn_main$" + name), pattern)
+                self.assertRegex(function_body(ir, "agni_fn_main$" + name), pattern)
         # x86-64 asm: RMW with a used result = `lock xadd`, a seq_cst store = `xchg`, a seq_cst
         # fence = mfence or a locked no-op on the stack (D857).
         objdump = shutil.which("llvm-objdump") or next(
@@ -25039,7 +25039,7 @@ fn main(): i32 {
         records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
         atomic_cgu = next(path for path in (records[0].parent / "ir").glob("*.ll")
-                          if "crux_fn_main$ld(" in path.read_text())
+                          if "agni_fn_main$ld(" in path.read_text())
         retargeted = re.sub(r'target triple = "[^"]*"',
                             'target triple = "aarch64-unknown-linux-gnu"', atomic_cgu.read_text())
         retargeted = re.sub(r"(?m)^target datalayout.*$", "", retargeted)
@@ -25052,7 +25052,7 @@ fn main(): i32 {
         self.assertEqual(compiled.returncode, 0, compiled.stderr[-2000:])
         listing = subprocess.run([objdump, "-d", "--no-show-raw-insn", str(a64_object)],
                                  capture_output=True, text=True).stdout
-        sections = dict(re.findall(r"<crux_fn_main\$(\w+)>:\n(.*?)(?=\n\n|\Z)", listing, re.S))
+        sections = dict(re.findall(r"<agni_fn_main\$(\w+)>:\n(.*?)(?=\n\n|\Z)", listing, re.S))
         a64 = {"ld": r"\tldar\tw", "rl": r"\tstlr\tw", "ad": r"\tldaxr\tx.*\tstlxr\t",
                "cx": r"\tldaxr\tx.*\tstlxr\t", "fe": r"\tdmb\tishld"}
         for name, pattern in a64.items():
@@ -25063,7 +25063,7 @@ fn main(): i32 {
     def test_cross_object_emission(self):
         # H7.0b (D919): `build --emit-obj` emits one object per CGU for any profile, no link and
         # no embedded runtime. Each object has the target's format and machine, defines the
-        # program's functions and leaves `crux_panic` undefined; aarch64 code disassembles as
+        # program's functions and leaves `agni_panic` undefined; aarch64 code disassembles as
         # aarch64 (checked add = `adds` + `cset vs`).
         objdump = shutil.which("llvm-objdump") or next(
             (str(p) for p in [Path("C:/Program Files/LLVM/bin/llvm-objdump.exe")] if p.exists()),
@@ -25096,9 +25096,9 @@ fn main(): i32 {
                     # fast_x64 O0 backend packs every fn in one .text, so main's offset is not 0.
                     self.assertRegex(listing, r"(?m)\bg\b.* _?main$|\(scl +2\) \(nx \d+\) 0x[0-9a-f]+ main$")
                     if not mode:  # O2 folds add + its panic path into main
-                        self.assertRegex(listing, r"crux_fn_cross\$main")
-                        self.assertIn("crux_panic", listing)  # referenced, never defined
-                        self.assertNotRegex(listing, r"<_?crux_panic>:")
+                        self.assertRegex(listing, r"agni_fn_cross\$main")
+                        self.assertIn("agni_panic", listing)  # referenced, never defined
+                        self.assertNotRegex(listing, r"<_?agni_panic>:")
                     if target.endswith("arm64") and not mode:
                         self.assertRegex(listing, r"\tadds\tw\d+, w\d+, w\d+")
         # Host profile: byte-identical to the object the linking build stores (x86 unchanged).
@@ -25323,7 +25323,7 @@ fn main(): i32 {
             self.assertEqual(built.returncode, 0, built.stderr[-2000:])
 
     def test_float_math_lowering(self):
-        # H7.7: transcendentals call crux_math_* (declared on use; no libm name), exact methods
+        # H7.7: transcendentals call agni_math_* (declared on use; no libm name), exact methods
         # are intrinsics, and a program without math links no math member (lazy archive).
         source = self.fixture("module mathir;\n"
                               "fn main(): i32 {\n    let x: f32 = 0.5;\n"
@@ -25336,9 +25336,9 @@ fn main(): i32 {
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = "".join(slot_ir(path.parent) for path in records)
-        self.assertRegex(ir, r"declare (hidden )?float @crux_math_sinf\(float\)")
+        self.assertRegex(ir, r"declare (hidden )?float @agni_math_sinf\(float\)")
         # D931: no FMA at the default CPU -> the exact software fma member, not llvm.fma's libm call.
-        self.assertRegex(ir, r"declare (hidden )?float @crux_math_fmaf\(float, float, float\)")
+        self.assertRegex(ir, r"declare (hidden )?float @agni_math_fmaf\(float, float, float\)")
         self.assertNotIn("@llvm.fma", ir)
         self.assertNotIn("roundeven", ir)
         self.assertNotRegex(ir, r"@(sinf|sin|expf|powf)\(")
@@ -25548,7 +25548,7 @@ fn main(): i32 {
         self.assertEqual(result.returncode, 0, self.envelope(result))
         records = [path for path in COMPILER_CACHE.glob("*/metadata.json")
                    if json.loads(path.read_text())["output"] == str(executable)]
-        self.assertRegex(function_body(slot_ir(records[0].parent), "crux_fn_main$main"),
+        self.assertRegex(function_body(slot_ir(records[0].parent), "agni_fn_main$main"),
                          r"fence seq_cst\n\s*fence syncscope\(\"singlethread\"\) acquire")
         data = self.reject("module main; import std::atomic::fence; fn main() { fence(.relaxed); }",
                            "E0861")
@@ -26619,7 +26619,7 @@ fn main(): i32 {
             "    unsafe { discard SetConsoleCtrlHandler(null, 0); }\n"
             "    let argv = env::args();\n"
             "    if (argv.len() > 1) {\n"
-            '        match svc::run_service_or_console("CruxTestService", false, console_main) {\n'
+            '        match svc::run_service_or_console("AgniTestService", false, console_main) {\n'
             "            ok(_) => { return 13; },\n"
             "            err(e) => {\n"
             "                if (e.kind != .not_in_service_context) { return 14; }\n"
@@ -26637,19 +26637,19 @@ fn main(): i32 {
             "        ok(_) => { return 22; },\n"
             "        err(e) => { if (e.kind != .register_failed) { return 23; } },\n"
             "    }\n"
-            '    match svc::run_service("CruxTestService", console_main) {\n'
+            '    match svc::run_service("AgniTestService", console_main) {\n'
             "        ok(_) => { return 10; },\n"
             "        err(e) => {\n"
             "            if (e.kind != .not_in_service_context) { return 11; }\n"
             "        },\n"
             "    }\n"
-            '    match svc::run_service_or_console("CruxTestService", false, console_main) {\n'
+            '    match svc::run_service_or_console("AgniTestService", false, console_main) {\n'
             "        ok(_) => { return 15; },\n"
             "        err(e) => {\n"
             "            if (e.kind != .already_running) { return 16; }\n"
             "        },\n"
             "    }\n"
-            '    match svc::run_service_or_console("CruxTestService", true, console_main) {\n'
+            '    match svc::run_service_or_console("AgniTestService", true, console_main) {\n'
             "        ok(rc) => {\n"
             "            if (rc != 42) { return rc; }\n"
             "        },\n"
@@ -26661,7 +26661,7 @@ fn main(): i32 {
             "            ok(s) => move s,\n"
             "            err(_) => { return 17; },\n"
             "        };\n"
-            '        match svc::run_service_or_console("CruxTestService", true, console_main) {\n'
+            '        match svc::run_service_or_console("AgniTestService", true, console_main) {\n'
             "            ok(_) => { return 18; },\n"
             "            err(e) => {\n"
             "                if (e.kind != .os_error) { return 19; }\n"
@@ -26721,13 +26721,13 @@ fn main(): i32 {
             "    unsafe { discard SetConsoleCtrlHandler(null, 0); }\n"
             "    var host = Host { runs: 0, saw_cancel: false };\n"
             "    var scm_cb = fn(ctx: &Context): i32 => host.run(ctx);\n"
-            '    match svc::run_service_with("CruxTestService", &mut scm_cb) {\n'
+            '    match svc::run_service_with("AgniTestService", &mut scm_cb) {\n'
             "        ok(_) => { return 1; },\n"
             "        err(e) => { if (e.kind != .not_in_service_context) { return 2; } },\n"
             "    }\n"
             "    if (host.runs != 0) { return 3; }\n"
             "    var console_cb = fn(ctx: &Context): i32 => host.run(ctx);\n"
-            '    match svc::run_service_or_console_with("CruxTestService", true, &mut console_cb) {\n'
+            '    match svc::run_service_or_console_with("AgniTestService", true, &mut console_cb) {\n'
             "        ok(rc) => { if (rc != 41) { return 4; } },\n"
             "        err(_) => { return 5; },\n"
             "    }\n"
@@ -26798,7 +26798,7 @@ fn main(): i32 {
             "    let t1 = bonus(Tok { bonus: 7 });\n"
             "    {\n"
             "        var cb1 = fn [move t1](ctx: &Context): i32 => st.step(task::block_on(move t1), ctx);\n"
-            '        match svc::run_service_with("CruxTestService", &mut cb1) {\n'
+            '        match svc::run_service_with("AgniTestService", &mut cb1) {\n'
             "            ok(_) => { return 1; },\n"
             "            err(e) => { if (e.kind != .not_in_service_context) { return 2; } },\n"
             "        }\n"
@@ -26808,7 +26808,7 @@ fn main(): i32 {
             "    let t2 = Tok { bonus: 3 };\n"
             "    {\n"
             "        var cb2 = fn [move t2](ctx: &Context): i32 => st.step(t2.bonus, ctx);\n"
-            '        match svc::run_service_or_console_with("CruxTestService", true, &mut cb2) {\n'
+            '        match svc::run_service_or_console_with("AgniTestService", true, &mut cb2) {\n'
             "            ok(rc) => { if (rc != 1) { return 4; } },\n"
             "            err(_) => { return 5; },\n"
             "        }\n"
@@ -26850,7 +26850,7 @@ fn main(): i32 {
             "        runs += 1;\n"
             "        return 0;\n"
             "    };\n"
-            '    match svc::run_service_with_options("CruxTestService", move opts, &mut opt_cb) {\n'
+            '    match svc::run_service_with_options("AgniTestService", move opts, &mut opt_cb) {\n'
             "        ok(_) => { return 3; },\n"
             "        err(e) => { if (e.kind != .not_in_service_context) { return 4; } },\n"
             "    }\n"
@@ -30295,7 +30295,7 @@ fn main(): i32 {
             self.assertRegex(lines[0], r"^thread '<unnamed>' panicked at main\.agni:2:\d+: P0009: "
                                        r"assertion failed: race \(false\)$")
             for line in lines[1:]:
-                self.assertRegex(line, r"^crux-(trace|frame) ")
+                self.assertRegex(line, r"^agni-(trace|frame) ")
         self.assertGreaterEqual(rounds, 5)
 
     def test_linear_through_parameter(self):
@@ -30814,14 +30814,14 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
                    if json.loads(path.read_text())["output"] == str(executable)]
         self.assertTrue(records)
         ir = slot_ir(records[0].parent)
-        define = re.search(r"define [^\n]*@crux_fn_main\$die\([^\n]*", ir)
+        define = re.search(r"define [^\n]*@agni_fn_main\$die\([^\n]*", ir)
         self.assertIsNotNone(define, ir)
         group = re.search(r"#\d+", define.group(0))
         attributes = (re.search(r"attributes " + group.group(0) + r" = \{[^}]*\}", ir).group(0)
                       if group else define.group(0))
         self.assertIn("noreturn", attributes)
-        body = function_body(ir, "crux_fn_main$pick")
-        self.assertRegex(body, r"call void @crux_fn_main\$die\(i32 0\)[^\n]*\n\s*unreachable")
+        body = function_body(ir, "agni_fn_main$pick")
+        self.assertRegex(body, r"call void @agni_fn_main\$die\(i32 0\)[^\n]*\n\s*unreachable")
         for text, code in [
             ("fn f(): never {}", "E0815"),
             ("fn f(x: bool): never { if (x) { while (true) {} } }", "E0815"),
@@ -31849,7 +31849,7 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         self.assertEqual(subprocess.run([str(output)]).returncode,42)
 
     def test_sink_check_quotes_generic_named_types(self):
-        """H2.6b: a generic instance names its IR struct `crux_user_Holder<Pair<u8, i32>>`; the text
+        """H2.6b: a generic instance names its IR struct `agni_user_Holder<Pair<u8, i32>>`; the text
         sink must print it quoted (`%"..."`) or the sink check's parse fails (E9000). Nested args,
         a space after the comma and a generic enum with a destructor; debug + release."""
         body=("module sinkgen; struct Pair<A, B> { a: A; b: B; } struct Holder<T> { inner: T; }\n"
@@ -32019,12 +32019,12 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
         timing=source.parent/"timings.json"
         # A private cache root keeps the cold build cold regardless of earlier tests.
         cache_root=source.parent/"cache root"
-        # Leftovers of the old shared runtime cache (crux-runtime-3) are never read: a damaged
+        # Leftovers of the old shared runtime cache (agni-runtime-3) are never read: a damaged
         # slot object would fail the link if it were.
         stale=cache_root/"runtime"/("0"*32)
         stale.mkdir(parents=True)
         (stale/"panic.o").write_bytes(b"damaged runtime")
-        (stale/"runtime-inputs").write_text("crux-runtime-3\n")
+        (stale/"runtime-inputs").write_text("agni-runtime-3\n")
         # C header search overrides cannot matter: nothing is compiled from C at build time.
         poisoned=source.parent/"poisoned include"
         poisoned.mkdir()
@@ -33610,14 +33610,14 @@ test "unannotated_always_checked" {{
         build_test = self.envelope(self.invoke('build', source, '-o', runner, '--test',
                                                '--cache-root', cache, '--format', 'json'))
         self.assertEqual(build_test['status'], 'success', build_test)
-        listed = subprocess.run([str(runner), '--crux-test-list'], capture_output=True, text=True,
+        listed = subprocess.run([str(runner), '--agni-test-list'], capture_output=True, text=True,
                                 timeout=10 * SCALE)
         self.assertEqual(listed.returncode, 0, listed.stderr)
         self.assertEqual(listed.stdout.splitlines(),
                          ['build_test_cond\t-\tuses_io_and_helpers',
                           'build_test_cond\t-\tunannotated_always_checked'])
         for idx in ('0', '1'):
-            ran = subprocess.run([str(runner), '--crux-test-run', idx], capture_output=True,
+            ran = subprocess.run([str(runner), '--agni-test-run', idx], capture_output=True,
                                  text=True, timeout=10 * SCALE)
             self.assertEqual(ran.returncode, 0, ran.stderr)
         # @build::test import is NOT opened in non-test builds (even cross-target).
@@ -34094,14 +34094,14 @@ test "unannotated_always_checked" {{
         data=self.envelope(self.invoke('build',source,'-o',output,'--cache-root',cache,'--format','json','--emit-llvm'))
         self.assertEqual(data['status'],'success',data)
         ir=''.join(path.read_text() for path in (cache/'cache').glob('*/ir/*.ll'))
-        self.assertRegex(ir,r'%crux_user_main\.Big = type \{i32, \[0 x <64 x i8>\]\}')
+        self.assertRegex(ir,r'%agni_user_main\.Big = type \{i32, \[0 x <64 x i8>\]\}')
         # L2: align at or below natural never lowers and adds no marker.
         source=self.fixture('module main; @layout::align(1) struct W{a:u8;b:u64;} fn main():i32{ let w=W{a:1,b:2}; return w.a as i32; }')
         cache=source.parent/'cache'
         output=source.parent/('w.exe' if os.name=='nt' else 'w')
         data=self.envelope(self.invoke('build',source,'-o',output,'--cache-root',cache,'--format','json','--emit-llvm'))
         ir=''.join(path.read_text() for path in (cache/'cache').glob('*/ir/*.ll'))
-        self.assertIn('%crux_user_main.W = type {i8, i64}',ir)
+        self.assertIn('%agni_user_main.W = type {i8, i64}',ir)
         # R5.1a (old compilers: E0843 for align > 16): `new` allocates at the type's alignment.
         self.accept('module main; @layout::align(32) struct A{v:i32;} fn main(){ let a=new A{v:1}; }')
         self.accept('module main; @layout::align(16) struct A{v:i32;} fn main(){ let a=new A{v:1}; }')
@@ -34129,7 +34129,7 @@ test "unannotated_always_checked" {{
         data=self.envelope(self.invoke('build',source,'-o',output,'--cache-root',cache,'--format','json','--emit-llvm'))
         self.assertEqual(data['status'],'success',data)
         ir=''.join(path.read_text() for path in (cache/'cache').glob('*/ir/*.ll'))
-        self.assertIn('%crux_user_main.Fa = type {i8, [0 x <16 x i8>], i8, i8}',ir)
+        self.assertIn('%agni_user_main.Fa = type {i8, [0 x <16 x i8>], i8, i8}',ir)
     def test_layout_packed_records(self):
         # H3.2a (history.md#layout-control "Packed", L9-L12, D708): native `@layout::packed[(N)]` caps
         # field alignment at N (1 bare) like clang `__attribute__((packed))` / `#pragma pack(N)`;
@@ -34168,8 +34168,8 @@ test "unannotated_always_checked" {{
                                        '--emit-llvm','--emit-layout',report))
         self.assertEqual(data['status'],'success',data)
         ir=''.join(path.read_text() for path in (cache/'cache').glob('*/ir/*.ll'))
-        self.assertIn('%crux_user_main.P = type {i8, [4 x i8], [2 x i8], [8 x i8]}',ir)
-        self.assertIn('%crux_user_main.Q = type {i8, [0 x <2 x i8>], [4 x i8], i8, [0 x <2 x i8>], [8 x i8]}',ir)
+        self.assertIn('%agni_user_main.P = type {i8, [4 x i8], [2 x i8], [8 x i8]}',ir)
+        self.assertIn('%agni_user_main.Q = type {i8, [0 x <2 x i8>], [4 x i8], i8, [0 x <2 x i8>], [8 x i8]}',ir)
         self.assertRegex(ir,r'load i32, ptr %v\d+, align 1')
         self.assertRegex(ir,r'store i64 %v\d+, ptr %v\d+, align 1')
         self.assertRegex(ir,r'store i64 4, ptr %v\d+, align 2')
@@ -34724,7 +34724,7 @@ test "unannotated_always_checked" {{
 
     def test_raw_allocation(self):
         # R5.1b (history.md#r5-alloc-collections): memory::alloc / free / realloc on the
-        # runtime crux_rt_* trio. Old compilers: E0100 (no such memory function).
+        # runtime agni_rt_* trio. Old compilers: E0100 (no such memory function).
         program = ('module main; import std::memory;'
                    'fn grow(p:u8*,old:usize,align:usize,size:usize,f:u8*):u8*{'
                    ' unsafe{return memory::realloc(p,old,align,size)??f;}}'
@@ -35591,11 +35591,11 @@ fn main(): i32 {
             self.assertIsNotNone(m, symbol)
             return m.group(1)
 
-        wipe_block = body("crux_fn_std.memory.secret$wipe_block")
+        wipe_block = body("agni_fn_std.memory.secret$wipe_block")
         self.assertRegex(wipe_block, r"movq\t\$0x0, \(%\w+,%\w+\)")
         self.assertRegex(wipe_block, r"movb\t\$0x0, ")
-        for caller in ("crux_fn_std.memory.secret$$drop.SecretBytes",
-                       "crux_fn_std.memory.secret$SecretBytes.wipe"):
+        for caller in ("agni_fn_std.memory.secret$$drop.SecretBytes",
+                       "agni_fn_std.memory.secret$SecretBytes.wipe"):
             with self.subTest(caller=caller):
                 self.assertRegex(body(caller), r"R_X86_64_PLT32\t[.\w]*secret\$wipe_block")
 
@@ -35633,7 +35633,7 @@ fn main(): i32 {
             with self.subTest(drop=mode):
                 run = self.resources(body, 42, frees=[1], mode=mode)[2]
                 drops = [line.split()[1] for line in run.stderr.splitlines()
-                         if line.startswith('crux.drop')]
+                         if line.startswith('agni.drop')]
                 self.assertEqual(drops, ['std.shared.Shared<resources.D>',
                                          'std.shared.Shared<resources.D>', 'resources.D',
                                          'std.shared.Weak<resources.D>'], run.stderr)
@@ -35653,9 +35653,9 @@ fn main(): i32 {
         run = subprocess.run([str(executable)], capture_output=True, text=True, timeout=10 * SCALE)
         self.assertEqual(run.returncode, 42, run.stderr)
         events = [line.split()[0] + ' ' + line.split()[-1] for line in run.stderr.splitlines()]
-        self.assertEqual(events, ['crux.alloc resources.Item', 'crux.alloc resources.Item',
-                                  'crux.drop std.shared.Shared<resources.Node>',
-                                  'crux.drop std.shared.Shared<resources.Node>'], run.stderr)
+        self.assertEqual(events, ['agni.alloc resources.Item', 'agni.alloc resources.Item',
+                                  'agni.drop std.shared.Shared<resources.Node>',
+                                  'agni.drop std.shared.Shared<resources.Node>'], run.stderr)
         # Linear and borrowed T are refused by the generic-parameter rules (D-C216, D824).
         rejects = [('fn f<linear T>(v: T) { let s = Shared.new(move v); }', 'E0126', 'is linear'),
                    ('fn f() { let x = 1; let s = Shared.new(&x); }', 'E0213', 'borrowed'),
@@ -35711,7 +35711,7 @@ fn main(): i32 {
             with self.subTest(trace=mode):
                 run = self.resources(body, 42, mode=mode)[2]
                 drops = [line.split()[1] for line in run.stderr.splitlines()
-                         if line.startswith("crux.drop")]
+                         if line.startswith("agni.drop")]
                 held = "std.memory.testing.Counting<std.memory.core.Heap>"
                 shared = "std.sync.arc.AtomicShared<" + held + ">"
                 self.assertEqual(drops, [shared,
@@ -35761,7 +35761,7 @@ fn main(): i32 {
                               timeout=60 * SCALE)
         self.assertEqual(done.returncode, 0, done.stderr)
         text = optimized.read_text(encoding="utf-8")
-        self.assertIn("@crux_rt_allocate(", text)
+        self.assertIn("@agni_rt_allocate(", text)
         self.assertEqual(indirect.findall(text), [])
 
     ARRAYLIST_PRELUDE = (
@@ -39958,9 +39958,9 @@ fn main(): i32 {
         for function, size in (("stat_open", 52), ("stat_open", 8), ("read_dir", 592),
                                ("set_permissions", 40)):
             with self.subTest(function=function, size=size):
-                body = function_body(ir, "crux_fn_std.sys.windows$" + function)
+                body = function_body(ir, "agni_fn_std.sys.windows$" + function)
                 self.assertFalse(f"alloca [{size} x i8]" in body, "1-aligned buffer")
-                names = re.findall(r"alloca (%crux_user_std\.sys\.windows\.\w+)", body)
+                names = re.findall(r"alloca (%agni_user_std\.sys\.windows\.\w+)", body)
                 kinds = [re.search("^" + re.escape(name) + r" = type ([^\n]*)", ir, re.M).group(1)
                          for name in names]
                 self.assertIn(f"{{[{size} x i8], [0 x <8 x i8>]}}", kinds)
@@ -40668,14 +40668,14 @@ fn main(): i32 {
         self.assertEqual(data["status"], "success", data)
         run = subprocess.run([str(traced)], capture_output=True, text=True, timeout=30 * SCALE)
         events = [line.split()[0] for line in run.stderr.splitlines()]
-        self.assertEqual((events.count("crux.alloc"), events.count("crux.free")), (3, 3), run)
+        self.assertEqual((events.count("agni.alloc"), events.count("agni.free")), (3, 3), run)
         run = subprocess.run([str(traced)], capture_output=True, text=True, timeout=30 * SCALE,
                              env=dict(os.environ, AGNI_INTERNAL_RUNTIME_FAULT="try-alloc"))
         self.assertEqual(run.returncode, 150, run)
         lines = run.stderr.splitlines()
         # Two failed `try new`s, each dropping its built Node (and nothing allocated).
-        self.assertEqual(lines.count("crux.drop main.Node"), 2, run)
-        self.assertFalse([line for line in lines if line.startswith("crux.alloc")], run)
+        self.assertEqual(lines.count("agni.drop main.Node"), 2, run)
+        self.assertFalse([line for line in lines if line.startswith("agni.alloc")], run)
         self.reject("module m; import std::memory::AllocError; struct P { v: i32; }\n"
                     "fn f(): i32 { let p = try new P { v: 1 }; return p.v; }", "E0302")
         self.reject("module m; import std::memory::AllocError; struct P { v: i32; }\n"
@@ -42122,15 +42122,15 @@ fn main(): i32 {
             "hello": ("module hello;\nfn main(): i32 {\n    return 0;\n}\n", set()),
             "envuse": ("module envuse;\nimport std::env;\nfn main(): i32 {\n"
                        "    return env::args().len() as i32 - 1;\n}\n",
-                       {"crux_rt_set_args", "crux_rt_ignore_sigpipe"}),
+                       {"agni_rt_set_args", "agni_rt_ignore_sigpipe"}),
             "iouse": ("module iouse;\nimport std::io;\nfn main(): i32 {\n    var out = io::stdout();\n"
                       "    match io::write_all(&mut out, \"\".bytes()) { ok() => { return 0; },"
-                      " err(e) => { return 1; }, }\n}\n", {"crux_rt_ignore_sigpipe"}),
+                      " err(e) => { return 1; }, }\n}\n", {"agni_rt_ignore_sigpipe"}),
             # SO.1: an io leaf imported directly (never the `std::io` facade) still ignores SIGPIPE.
             "ioleaf": ("module ioleaf;\nimport std::io::stdio::stdout;\nimport std::io::stream::write_all;\n"
                        "fn main(): i32 {\n    var out = stdout();\n"
                        "    match write_all(&mut out, \"\".bytes()) { ok() => { return 0; },"
-                       " err(e) => { return 1; }, }\n}\n", {"crux_rt_ignore_sigpipe"}),
+                       " err(e) => { return 1; }, }\n}\n", {"agni_rt_ignore_sigpipe"}),
         }
         for name, (text, hooks) in programs.items():
             with self.subTest(program=name):
@@ -42149,7 +42149,7 @@ fn main(): i32 {
                 header = re.search(r"^define [^\n]*@main\(([^)]*)\)", ir, re.M)
                 self.assertTrue(header, ir[:400])
                 self.assertEqual(bool(header.group(1)), bool(hooks), header.group(0))
-                for hook in ("crux_rt_set_args", "crux_rt_ignore_sigpipe"):
+                for hook in ("agni_rt_set_args", "agni_rt_ignore_sigpipe"):
                     self.assertEqual(f"call void @{hook}" in ir, hook in hooks, hook)
 
     UTF16_PROGRAM = """\
@@ -43919,14 +43919,14 @@ fn main(): i32 {
         self.assertTrue(records)
         ir = ''.join(slot_ir(path.parent) for path in records)
         writers = set()
-        for match in re.finditer(r'^define [^\n]*@(crux_fn_[^\s(]+)\(', ir, re.M):
+        for match in re.finditer(r'^define [^\n]*@(agni_fn_[^\s(]+)\(', ir, re.M):
             body = function_body(ir, match.group(1))
             if 'Cell.set$' in body or 'std.shared$increment' in body:
                 writers.add(re.sub(r'\$g[0-9a-f]+$', '', match.group(1)))
-        expected = {'crux_fn_std.shared$increment', 'crux_fn_std.shared$Shared.clone',
-                    'crux_fn_std.shared$Shared.downgrade', 'crux_fn_std.shared$$drop.Shared',
-                    'crux_fn_std.shared$Weak.upgrade', 'crux_fn_std.shared$Weak.clone',
-                    'crux_fn_std.shared$$drop.Weak', 'crux_fn_std.cell$Cell.set'}
+        expected = {'agni_fn_std.shared$increment', 'agni_fn_std.shared$Shared.clone',
+                    'agni_fn_std.shared$Shared.downgrade', 'agni_fn_std.shared$$drop.Shared',
+                    'agni_fn_std.shared$Weak.upgrade', 'agni_fn_std.shared$Weak.clone',
+                    'agni_fn_std.shared$$drop.Weak', 'agni_fn_std.cell$Cell.set'}
         self.assertEqual(writers, expected)
 
     def test_layout_gpu_rules(self):
@@ -44752,7 +44752,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
 
     def test_cpu_feature_bit_order(self):
         # H7.5 review nit: the bit has_feature loads = the index in src/Target.cpp
-        # runtime_feature_bit, which runtime/cpu.c fills by crux_cpu_feature_names + its enum:
+        # runtime_feature_bit, which runtime/cpu.c fills by agni_cpu_feature_names + its enum:
         # all three lists must agree per arch, or a guard tests the wrong cpuid bit.
         target = (ROOT / 'src' / 'Target.cpp').read_text()
         cpu = (ROOT / 'runtime' / 'cpu.c').read_text()
@@ -44762,11 +44762,11 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         compiler = {arch: strings(re.search(r'%s_detected\[\] = \{(.*?)\};' % arch, target,
                                             re.S).group(1)) for arch in ('x86', 'aarch64')}
         runtime = [strings(m) for m in re.findall(
-            r'crux_cpu_feature_names\[\] = \{(.*?)\};', cpu, re.S)]
+            r'agni_cpu_feature_names\[\] = \{(.*?)\};', cpu, re.S)]
         enums = [re.findall(r'(CRUX_\w+)', m) for m in re.findall(
-            r'crux_cpu_feature_names\[\] = \{.*?\};\s*enum \{(.*?)\}', cpu, re.S)]
+            r'agni_cpu_feature_names\[\] = \{.*?\};\s*enum \{(.*?)\}', cpu, re.S)]
         self.assertEqual(runtime, [compiler['x86'], compiler['aarch64']])
-        self.assertEqual([e[-1] for e in enums], ['CRUX_FEATURE_COUNT'] * 2)
+        self.assertEqual([e[-1] for e in enums], ['AGNI_FEATURE_COUNT'] * 2)
         self.assertEqual([len(e) - 1 for e in enums], [len(r) for r in runtime])
         self.assertLess(len(compiler['x86']), 63)  # bit 63 = the filled flag
 
@@ -44792,7 +44792,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                     work += table.get(next_name, [])
             return seen
         # Requires closure per arch, over the detected names (enum order = name order).
-        for block in re.findall(r'crux_cpu_feature_names\[\] = \{(.*?)\};\s*enum \{(.*?)\}'
+        for block in re.findall(r'agni_cpu_feature_names\[\] = \{(.*?)\};\s*enum \{(.*?)\}'
                                 r'(.*?)crux_cpu_requires\[\]\[2\] = \{(.*?)\};', cpu, re.S):
             names = re.findall(r'"([^"]+)"', block[0])
             enum = re.findall(r'(CRUX_\w+)', block[1])[:-1]
@@ -45144,7 +45144,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
             ' if (arch::has_feature("fma")) { n = n + 4; } return n; }')
         text = ''.join(self.generated_ir(source))
         self.assertRegex(text, r'define [^\n]*dot8[^\n]*"target-features"="\+avx2,\+fma"')
-        self.assertEqual(text.count('load atomic i64, ptr @crux_cpu_features acquire'), 2)
+        self.assertEqual(text.count('load atomic i64, ptr @agni_cpu_features acquire'), 2)
         self.assertNotIn('llvm.global_ctors', text)
 
     def test_gpu_layout_fixtures(self):
@@ -45335,12 +45335,12 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
                                        'json','--emit-llvm','--emit-layout',report))
         self.assertEqual(data['status'],'success',data)
         ir=''.join(path.read_text() for path in (cache/'cache').glob('*/ir/*.ll'))
-        self.assertIn('define internal i64 @crux_fn_main$ph(i64 %arg0)',ir)
-        self.assertIn('define internal float @crux_fn_main$pf(float %arg0)',ir)
-        self.assertIn('define internal ptr @crux_fn_main$pd(ptr %arg0)',ir)  # VkDevice shape
-        self.assertIn('%crux_user_main.CS = type {i8, i64}',ir)
-        self.assertIn('%crux_user_main.Pair = type {float, float}',ir)
-        self.assertNotIn('crux_user_main.H',ir)
+        self.assertIn('define internal i64 @agni_fn_main$ph(i64 %arg0)',ir)
+        self.assertIn('define internal float @agni_fn_main$pf(float %arg0)',ir)
+        self.assertIn('define internal ptr @agni_fn_main$pd(ptr %arg0)',ir)  # VkDevice shape
+        self.assertIn('%agni_user_main.CS = type {i8, i64}',ir)
+        self.assertIn('%agni_user_main.Pair = type {float, float}',ir)
+        self.assertNotIn('agni_user_main.H',ir)
         records={r['name']:r for r in json.loads(report.read_text())['records']}
         self.assertEqual((records['main.H']['kind'],records['main.H']['size'],records['main.H']['align']),
                          ('distinct',8,8))
@@ -45383,7 +45383,7 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
 
     def test_test_declarations(self):
         # L3 (D637-D640): `test "name" [panics P....] { }` is checked in every build and lowered
-        # only by `--test`, whose `main` is crux_test_main (list / run protocol of `agni test`).
+        # only by `--test`, whose `main` is agni_test_main (list / run protocol of `agni test`).
         # `assert` panics P0009 with the message, the condition text and the call's location.
         program=('module main; fn add(a:i32,b:i32):i32{ return a+b; }'
                  'fn main():i32{ return add(1,2); }'
@@ -45399,26 +45399,26 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         self.assertEqual(data['status'],'success',data)
         ir=''.join(path.read_text() for path in (cache/'cache').glob('*/ir/*.ll'))
         self.assertNotIn('$test',ir)  # zero cost outside test builds
-        self.assertNotIn('crux_test_main',ir)
+        self.assertNotIn('agni_test_main',ir)
         self.assertEqual(subprocess.run([str(plain)],timeout=10*SCALE).returncode,3)
         runner=source.parent/('tests'+suffix)
         data=self.envelope(self.invoke('build',source,'-o',runner,'--test','--format','json'))
         self.assertEqual(data['status'],'success',data)
-        listed=subprocess.run([str(runner),'--crux-test-list'],capture_output=True,text=True,
+        listed=subprocess.run([str(runner),'--agni-test-list'],capture_output=True,text=True,
                               timeout=10*SCALE)
         self.assertEqual(listed.stdout.splitlines(),
                          ['main\t-\tadds','main\t-\tbroken','main\tP0001\toverflow'])
-        passed=subprocess.run([str(runner),'--crux-test-run','0'],capture_output=True,text=True,
+        passed=subprocess.run([str(runner),'--agni-test-run','0'],capture_output=True,text=True,
                               timeout=10*SCALE)
         self.assertEqual(passed.returncode,0,passed.stderr)
-        self.assertIn('crux-test-end 0',passed.stdout)
-        failed=subprocess.run([str(runner),'--crux-test-run','1','0'],capture_output=True,
+        self.assertIn('agni-test-end 0',passed.stdout)
+        failed=subprocess.run([str(runner),'--agni-test-run','1','0'],capture_output=True,
                               text=True,timeout=10*SCALE)
         self.assertNotEqual(failed.returncode,0)
-        self.assertNotIn('crux-test-begin 0',failed.stdout)  # the abort ends the run
+        self.assertNotIn('agni-test-begin 0',failed.stdout)  # the abort ends the run
         self.assertIn('main.agni:1:',failed.stderr)
         self.assertIn('P0009: assertion failed: math is broken (add(1,2)==4)',failed.stderr)
-        overflow=subprocess.run([str(runner),'--crux-test-run','2'],capture_output=True,
+        overflow=subprocess.run([str(runner),'--agni-test-run','2'],capture_output=True,
                                 text=True,timeout=10*SCALE)
         self.assertIn('P0001',overflow.stderr)
         self.native('module main; fn main():i32{ assert(1+1==2); assert(true, "m"); return 7; }',7)
@@ -45445,10 +45445,10 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         runner = source.parent / ("runner.exe" if os.name == "nt" else "runner")
         data = self.envelope(self.invoke("build", source, "-o", runner, "--test", "--format", "json"))
         self.assertEqual(data["status"], "success", data)
-        run = subprocess.run([str(runner), "--crux-test-run", "0"], capture_output=True, text=True,
+        run = subprocess.run([str(runner), "--agni-test-run", "0"], capture_output=True, text=True,
                              timeout=10 * SCALE)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-        self.assertIn("crux-test-end 0", run.stdout)
+        self.assertIn("agni-test-end 0", run.stdout)
 
     def test_distinct_interface_cache(self):
         # H3.1c: a pub distinct's representation is in the module interface: changing it
@@ -46321,7 +46321,7 @@ fn main(): i32 {
     # `{ iN, i1 }` stay first-class. `{ i32, i32` is the flat leaf literal of a nested Direct
     # result (D26: `{ i32, {i32}, {i32} }` -> `{ i32, i32, i32 }`); `{ i32, {` is the pre-D26
     # nested spelling.
-    MEMORY_TYPES = (" %crux_user_", " [", " { i1, ", " { i32, {", " { i32, i32")
+    MEMORY_TYPES = (" %agni_user_", " [", " { i1, ", " { i32, {", " { i32, i32")
 
     # A Direct call result is unpacked at the boundary: one single-index extractvalue per scalar
     # leaf straight off the `call` (fast-builds step 6 (a); FastISel selects no aggregate store;
@@ -46602,20 +46602,20 @@ fn main(): i32 { var i: usize = 4; return pick(Holder { n: 1, d: [5, 6, 7, 8] },
             ptr_meta = r"nonnull noundef(?: align \d+)? dereferenceable\(\d+\)"
             for signature in (
                     # Direct parameters pass one scalar per leaf (fast-builds step 6 (b)).
-                    r"%crux_user_main\.Pair @crux_fn_main\$swap\(i32 %arg0\.0, i32 %arg0\.1\)",
-                    r"%crux_user_main\.Trio @crux_fn_main\$spin\(i64 %arg0\.0, i64 %arg0\.1, "
+                    r"%agni_user_main\.Pair @agni_fn_main\$swap\(i32 %arg0\.0, i32 %arg0\.1\)",
+                    r"%agni_user_main\.Trio @agni_fn_main\$spin\(i64 %arg0\.0, i64 %arg0\.1, "
                     r"i64 %arg0\.2\)",
-                    rf"void @crux_fn_main\$grow\(ptr noalias sret\(%crux_user_main\.Big\) {ptr_meta} %ret, "
+                    rf"void @agni_fn_main\$grow\(ptr noalias sret\(%agni_user_main\.Big\) {ptr_meta} %ret, "
                     rf"ptr {ptr_meta} noalias %s\d+, i64 %arg1\)",
-                    rf"i64 @crux_fn_main\$total\(ptr {ptr_meta} noalias readonly captures\(none\) %s\d+, "
+                    rf"i64 @agni_fn_main\$total\(ptr {ptr_meta} noalias readonly captures\(none\) %s\d+, "
                     rf"ptr noalias {ptr_meta} %arg1\)",
-                    rf"void @crux_fn_main\$check\(ptr noalias sret\([^)]*\) {ptr_meta} %ret, i64 %arg0\)",
-                    rf"void @crux_fn_main\$bytes\(ptr noalias sret\(\[4 x i8\]\) {ptr_meta} %ret, "
+                    rf"void @agni_fn_main\$check\(ptr noalias sret\([^)]*\) {ptr_meta} %ret, i64 %arg0\)",
+                    rf"void @agni_fn_main\$bytes\(ptr noalias sret\(\[4 x i8\]\) {ptr_meta} %ret, "
                     rf"ptr {ptr_meta} noalias %s\d+\)",
-                    r"\{ i32, i32, i32 \} @crux_fn_main\$half\(i32 %arg0\)",
-                    rf"i8 @crux_fn_main\$pick\(ptr {ptr_meta} noalias readonly captures\(none\) %s\d+, "
+                    r"\{ i32, i32, i32 \} @agni_fn_main\$half\(i32 %arg0\)",
+                    rf"i8 @agni_fn_main\$pick\(ptr {ptr_meta} noalias readonly captures\(none\) %s\d+, "
                     r"i64 %arg1\)",
-                    rf"void @crux_fn_main\$idv\(ptr noalias sret\(%crux_user_main\.Big\) {ptr_meta} %ret, "
+                    rf"void @agni_fn_main\$idv\(ptr noalias sret\(%agni_user_main\.Big\) {ptr_meta} %ret, "
                     rf"ptr {ptr_meta} noalias readonly captures\(none\) %s\d+\)"):
                 self.assertRegex(ir, "define internal " + signature + " ")
         # More than 3 leaves (fast-builds step 6 (d)): Direct parameters stay scalar leaves, the
@@ -46635,19 +46635,19 @@ fn main(): i32 { var w = 0; later(&mut w); let h = held(5); return w + h.c + h.i
                 self.resources(owned, frees=[2, 1, 3, 4, 5],
                                drops=["Duo", "Held", "Duo", "Held", "Held"], mode=mode)
         for ir in self.generated_ir("module resources; " + owned):
-            self.assertRegex(ir, r"define internal void @crux_fn_resources\$held\(ptr noalias "
-                                 r"sret\(%crux_user_resources\.Held\) nonnull noundef align \d+ "
+            self.assertRegex(ir, r"define internal void @agni_fn_resources\$held\(ptr noalias "
+                                 r"sret\(%agni_user_resources\.Held\) nonnull noundef align \d+ "
                                  r"dereferenceable\(\d+\) %ret, i32 %arg0\) ")
-            self.assertRegex(ir, r"define internal %crux_user_resources\.Duo "
-                                 r"@crux_fn_resources\$duo\(i32 %arg0\) ")
+            self.assertRegex(ir, r"define internal %agni_user_resources\.Duo "
+                                 r"@agni_fn_resources\$duo\(i32 %arg0\) ")
         # The boundary exemption is per function: `%v1` is a call in @a but a load in @b.
-        unpacked = "  %v2 = extractvalue %crux_user_main.Pair %v1, 0\n"
-        self.assert_memory_values("define void @a() {\n  %v1 = call %crux_user_main.Pair @p()\n"
+        unpacked = "  %v2 = extractvalue %agni_user_main.Pair %v1, 0\n"
+        self.assert_memory_values("define void @a() {\n  %v1 = call %agni_user_main.Pair @p()\n"
                                   + unpacked + "}\n")
         with self.assertRaises(AssertionError):
             self.assert_memory_values(
-                "define void @a() {\n  %v1 = call %crux_user_main.Pair @p()\n}\n"
-                "define void @b() {\n  %v1 = load %crux_user_main.Pair, ptr %s\n" + unpacked + "}\n")
+                "define void @a() {\n  %v1 = call %agni_user_main.Pair @p()\n}\n"
+                "define void @b() {\n  %v1 = load %agni_user_main.Pair, ptr %s\n" + unpacked + "}\n")
         # D26: a nested Direct result is the flat literal; only a single-index extract straight off
         # the call is exempt (pre-D26 `{ i32, {i32}, {i32} }` unpacked with `1, 0`).
         flat = "{ i32, i32, i32 }"
@@ -46660,24 +46660,24 @@ fn main(): i32 { var w = 0; later(&mut w); let h = held(5); return w + h.c + h.i
             with self.assertRaises(AssertionError, msg=stray):
                 self.assert_memory_values(
                     f"define void @a() {{\n  %v1 = call {flat} @h(i32 1)\n" + stray + "}\n")
-        quad = r"%crux_user_main\.Quad"
-        four = r"%crux_user_main\.Four"
-        nest = r"%crux_user_main\.Nest"
-        result = r"\{ i32, \{%crux_user_main\.Pair\}, \{i32\} \}"
+        quad = r"%agni_user_main\.Quad"
+        four = r"%agni_user_main\.Four"
+        nest = r"%agni_user_main\.Nest"
+        result = r"\{ i32, \{%agni_user_main\.Pair\}, \{i32\} \}"
         for ir in self.generated_ir(self.AGGREGATE_LEAVES):
             self.assert_memory_values(ir)
             self.assert_call_boundaries(ir)
             ptr_meta = r"nonnull noundef(?: align \d+)? dereferenceable\(\d+\)"
             for signature in (
-                    rf"void @crux_fn_main\$quad\(ptr noalias sret\({quad}\) {ptr_meta} %ret, i64 %arg0\.0, "
+                    rf"void @agni_fn_main\$quad\(ptr noalias sret\({quad}\) {ptr_meta} %ret, i64 %arg0\.0, "
                     r"i64 %arg0\.1, i64 %arg0\.2, i64 %arg0\.3\)",
-                    rf"void @crux_fn_main\$four\(ptr noalias sret\({four}\) {ptr_meta} %ret, i32 %arg0\.0, "
+                    rf"void @agni_fn_main\$four\(ptr noalias sret\({four}\) {ptr_meta} %ret, i32 %arg0\.0, "
                     r"i32 %arg0\.1, i32 %arg0\.2, i32 %arg0\.3\)",
-                    rf"void @crux_fn_main\$nest\(ptr noalias sret\({nest}\) {ptr_meta} %ret, i32 %arg0\.0, "
+                    rf"void @agni_fn_main\$nest\(ptr noalias sret\({nest}\) {ptr_meta} %ret, i32 %arg0\.0, "
                     r"i32 %arg0\.1, i32 %arg0\.2, i32 %arg0\.3\)",
-                    rf"void @crux_fn_main\$res\(ptr noalias sret\({result}\) {ptr_meta} %ret, i32 %arg0\.0, "
+                    rf"void @agni_fn_main\$res\(ptr noalias sret\({result}\) {ptr_meta} %ret, i32 %arg0\.0, "
                     r"i32 %arg0\.1, i8 zeroext %arg1\)",
-                    rf"void @crux_fn_main\$relay\(ptr noalias sret\({result}\) {ptr_meta} %ret, "
+                    rf"void @agni_fn_main\$relay\(ptr noalias sret\({result}\) {ptr_meta} %ret, "
                     r"i32 %arg0\.0, i32 %arg0\.1, i32 %arg0\.2, i32 %arg0\.3\)"):
                 self.assertRegex(ir, "define internal " + signature + " ")
         # An argument copy is dead once its call returns: four calls in one expression share
@@ -46690,8 +46690,8 @@ fn main(): i32 { let w = Wide { a: 1, b: 2, c: 3, d: 4, e: 5 };
 """
         self.native(repeated, 24)
         for ir in self.generated_ir(repeated):
-            body = function_body(ir, "crux_fn_main$main")
-            self.assertEqual(len(re.findall(r"= alloca %crux_user_main\.Wide\b", body)), 2, body)
+            body = function_body(ir, "agni_fn_main$main")
+            self.assertEqual(len(re.findall(r"= alloca %agni_user_main\.Wide\b", body)), 2, body)
 
     # Bool parameters (scalar, Direct leaves, optional payloads, deferred calls, > 3-leaf values)
     # and bool results round-trip through calls in both modes.
@@ -46755,24 +46755,24 @@ fn main(): i32 {
                 self.native(self.BOOL_CALLS, 42, mode=mode)
         ir = self.generated_ir(self.BOOL_CALLS)[0]
         for line in ir.splitlines():
-            match = re.search(r"(?:define internal|call) (.*?)@(crux_fn_\S+)\((.*)\)", line)
+            match = re.search(r"(?:define internal|call) (.*?)@(agni_fn_\S+)\((.*)\)", line)
             if match:
                 self.assertNotRegex(match.group(3), r"(^|, )i1 ", line)
                 self.assertNotRegex(match.group(1), r"^i1 $", line)
         for signature in (
-                r"zeroext i1 @crux_fn_main\$pick\(i8 zeroext %arg0, i64 %arg1\)",
-                r"%crux_user_main\.Flag @crux_fn_main\$flip\(i8 zeroext %arg0\.0, i64 %arg0\.1\)",
-                r"void @crux_fn_main\$wide\(ptr noalias sret\(%crux_user_main\.Wide\) "
+                r"zeroext i1 @agni_fn_main\$pick\(i8 zeroext %arg0, i64 %arg1\)",
+                r"%agni_user_main\.Flag @agni_fn_main\$flip\(i8 zeroext %arg0\.0, i64 %arg0\.1\)",
+                r"void @agni_fn_main\$wide\(ptr noalias sret\(%agni_user_main\.Wide\) "
                 r"nonnull noundef align 4 dereferenceable\(16\) %ret, "
                 r"i8 zeroext %arg0\.0, i32 %arg0\.1, i8 zeroext %arg0\.2, i32 %arg0\.3\)",
-                r"i32 @crux_fn_main\$take\(i8 zeroext %arg0\.0, i8 zeroext %arg0\.1\)",
-                r"void @crux_fn_main\$mark\(ptr noalias nonnull noundef align 4 "
+                r"i32 @agni_fn_main\$take\(i8 zeroext %arg0\.0, i8 zeroext %arg0\.1\)",
+                r"void @agni_fn_main\$mark\(ptr noalias nonnull noundef align 4 "
                 r"dereferenceable\(4\) %arg0, i8 zeroext %arg1\.0, i64 %arg1\.1\)",
-                r"i32 @crux_fn_main\$rank\(i32 %arg0\.0, i8 zeroext %arg0\.1, i32 %arg0\.2\)",
-                r"i32 @crux_fn_main\$read\(i32 %arg0\.0, i8 zeroext %arg0\.1, i32 %arg0\.2\)"):
+                r"i32 @agni_fn_main\$rank\(i32 %arg0\.0, i8 zeroext %arg0\.1, i32 %arg0\.2\)",
+                r"i32 @agni_fn_main\$read\(i32 %arg0\.0, i8 zeroext %arg0\.1, i32 %arg0\.2\)"):
             self.assertRegex(ir, "define internal " + signature + " ")
         # Constant bool arguments fold to `i8 0` / `i8 1`; no `zext` of a constant.
-        self.assertRegex(ir, r"call zeroext i1 @crux_fn_main\$pick\(i8 zeroext 1, i64 3\)")
+        self.assertRegex(ir, r"call zeroext i1 @agni_fn_main\$pick\(i8 zeroext 1, i64 3\)")
         self.assertNotRegex(ir, r"zext i1 (true|false|0|1) to")
 
     def test_bool_call_isel(self):
@@ -46837,7 +46837,7 @@ fn main(): i32 {
             "module other;\nexport C fn c_abs(x: c_int): c_int { return x; }\n")
         data = self.envelope(self.invoke("check", source, "--format", "json"))
         self.assertIn("E0611", [d["code"] for d in data["diagnostics"]], data)
-        self.reject("module main;\nexport C fn crux_panic(): c_int { return 0; }\n"
+        self.reject("module main;\nexport C fn agni_panic(): c_int { return 0; }\n"
                     "fn main() {}\n", "E0611")
         # H6.1: the body form `extern C fn f(..) {..}` is a local fn with the C convention.
         self.accept("module main;\nextern C fn c_abs(x: c_int): c_int { return x; }\n"
@@ -47081,22 +47081,22 @@ fn main(): i32 {
         for ir in self.generated_ir(text):
             for function in functions:
                 with self.subTest(function=function):
-                    body = function_body(ir, f"crux_fn_main${function}")
-                    slots = re.findall(r"(%[\w.$]+) = alloca %crux_user_main\.Big\b", body)
+                    body = function_body(ir, f"agni_fn_main${function}")
+                    slots = re.findall(r"(%[\w.$]+) = alloca %agni_user_main\.Big\b", body)
                     expected = 0 if function in ("indexed", "held", "dropped") else 1
                     self.assertEqual(len(slots), expected, slots)
                     # At most one slot per large type: no site takes a slot of its own.
                     large = [t for t in re.findall(r"= alloca (.+)$", body, re.M)
                              if any(name in t for name in ("Big", "Holder", "Res", "37500"))]
                     self.assertEqual(len(large), len(set(large)), large)
-            body = function_body(ir, "crux_fn_main$dereferenced")
-            self.assertNotRegex(body, r"alloca %crux_user_main\.Big\b")
+            body = function_body(ir, "agni_fn_main$dereferenced")
+            self.assertNotRegex(body, r"alloca %agni_user_main\.Big\b")
             # Lazy defer lowers the body at each exit. Verify the actual sret destination
             # on all paths, independent of the scratch slot's generated name.
-            deferred = function_body(ir, "crux_fn_main$deferred")
-            slot, = re.findall(r"(%[\w.$]+) = alloca %crux_user_main\.Big\b", deferred)
+            deferred = function_body(ir, "agni_fn_main$deferred")
+            slot, = re.findall(r"(%[\w.$]+) = alloca %agni_user_main\.Big\b", deferred)
             destinations = re.findall(
-                r"call void @crux_fn_main\$make\(ptr [^,]*sret\(%crux_user_main\.Big\)[^,]* "
+                r"call void @agni_fn_main\$make\(ptr [^,]*sret\(%agni_user_main\.Big\)[^,]* "
                 r"(%[\w.$]+), i64 1\)", deferred)
             self.assertEqual(destinations, [slot] * (len(sites) + 1))
 
@@ -47184,7 +47184,7 @@ fn main(): i32 {
         for ir in self.generated_ir(text):
             for function in ("zeros", "grid"):
                 with self.subTest(function=function):
-                    body = function_body(ir, f"crux_fn_main${function}")
+                    body = function_body(ir, f"agni_fn_main${function}")
                     self.assertIn("@llvm.memset.p0.i64", body)
             self.assertNotRegex(ir, r"constant \[4 x double\]")
             self.assertNotRegex(ir, r"constant \[2 x \[3 x float\]\]")
@@ -51694,7 +51694,7 @@ fn main(): i32 {
             "}\n"
         )
         run = self.native(panic_prog, exit_code=3, mode="debug")
-        self.assertEqual(run.stderr.count("crux-trace build-id="), 1, run.stderr)
+        self.assertEqual(run.stderr.count("agni-trace build-id="), 1, run.stderr)
 
     def test_ro5_panic_hook_and_signal(self):
         # 1. @runtime::panic E0810 validation: wrong param/return, method/generic, duplicate, --lib.
@@ -51764,7 +51764,7 @@ fn main(): i32 {
                 run = self.native(hook_prog, exit_code=3, mode=mode)
                 self.assertIn("HOSTED_HOOK_OK", run.stdout + run.stderr)
                 self.assertIn("boom-ro5", run.stderr)
-                self.assertIn("crux-trace build-id=", run.stderr)
+                self.assertIn("agni-trace build-id=", run.stderr)
 
         # 3. Recursive panic inside @runtime::panic terminates cleanly with code 3.
         rec_prog = (
@@ -51896,7 +51896,7 @@ fn main(): i32 {
                 for p in dmps:
                     self.assertTrue(p.read_bytes().startswith(b"MDMP"), p.name)
 
-            # 4. Null-write fault writes minidump + crux-crash-1 report and exits non-zero.
+            # 4. Null-write fault writes minidump + agni-crash-1 report and exits non-zero.
             fault_dir = work_dir / "fault"
             fault_dir.mkdir(parents=True, exist_ok=True)
             fault_esc = str(fault_dir).replace("\\", "\\\\")
@@ -51927,7 +51927,7 @@ fn main(): i32 {
             self.assertNotEqual(f_run.returncode, 0)
             txts = list(fault_dir.glob("*.txt"))
             self.assertGreaterEqual(len(txts), 1, f_run.stderr)
-            self.assertIn("crux-crash-1", txts[0].read_text(encoding="utf-8"))
+            self.assertIn("agni-crash-1", txts[0].read_text(encoding="utf-8"))
             if os.name == "nt":
                 dmps = list(fault_dir.glob("*.dmp"))
                 self.assertGreaterEqual(len(dmps), 1)
@@ -52071,7 +52071,7 @@ fn main(): i32 {
                 "        *p = 0x41;\n"
                 "    }\n"), "rowrite")
             self.assertEqual(run.returncode, -signal.SIGSEGV, run.stderr)
-            self.assertIn("crux-crash-1", run.stderr)
+            self.assertIn("agni-crash-1", run.stderr)
             self.assertNotIn("P0007", run.stderr)
 
             # 6 + 7: a std thread's stack overflow runs the handler on that thread's own signal
@@ -52351,8 +52351,8 @@ fn main(): i32 {
         self.assertEqual(h_res.returncode, 0, self.envelope(h_res))
         host_run = subprocess.run([str(host_exe)], capture_output=True, text=True, timeout=10 * SCALE)
         self.assertEqual(host_run.returncode, 0, host_run.stderr)
-        allocs = [l for l in host_run.stderr.splitlines() if l.startswith("crux.alloc ")]
-        frees = [l for l in host_run.stderr.splitlines() if l.startswith("crux.free ")]
+        allocs = [l for l in host_run.stderr.splitlines() if l.startswith("agni.alloc ")]
+        frees = [l for l in host_run.stderr.splitlines() if l.startswith("agni.free ")]
         self.assertEqual(len(allocs), 1, host_run.stderr)
         self.assertEqual(len(frees), 1, host_run.stderr)
 
@@ -52543,8 +52543,8 @@ fn main(): i32 {
             out = host_stdout.read_text(encoding="utf-8", errors="replace")
             err = host_stderr.read_text(encoding="utf-8", errors="replace")
             self.assertEqual(proc.returncode, 0, f"stdout={out}\nstderr={err}")
-            allocs = [l for l in err.splitlines() if l.startswith("crux.alloc ")]
-            frees = [l for l in err.splitlines() if l.startswith("crux.free ")]
+            allocs = [l for l in err.splitlines() if l.startswith("agni.alloc ")]
+            frees = [l for l in err.splitlines() if l.startswith("agni.free ")]
             self.assertEqual(len(allocs), len(frees), err)
             self.assertEqual(len(allocs), 2, err)
         finally:
@@ -59188,7 +59188,7 @@ fn main(): i32 {
                 break
         self.assertTrue(len(ll_text) > 0, 'missing emitted LLVM IR')
         scan_ir = ''
-        for m in re.finditer(r'^define [^\n]*@crux_fn_main\$scan[^\n]*\(', ll_text, re.M):
+        for m in re.finditer(r'^define [^\n]*@agni_fn_main\$scan[^\n]*\(', ll_text, re.M):
             body = ll_text[m.start():]
             scan_ir += body[:body.index('\n}\n')]
         self.assertTrue(len(scan_ir) > 0, 'missing monomorphized scan IR')
@@ -59259,11 +59259,11 @@ fn main(): i32 {
                 txt = p.read_text(encoding='utf-8', errors='replace')
                 if not meta_hit:
                     found = extract_define(
-                        txt, lambda sym, body: sym.startswith('crux_fn_net$write$g') and 'BitWriter.quantized' in body)
+                        txt, lambda sym, body: sym.startswith('agni_fn_net$write$g') and 'BitWriter.quantized' in body)
                     if found:
                         meta_hit = (p, found[0], found[1])
                 if not hand_hit:
-                    found = extract_define(txt, lambda sym, _body: sym == 'crux_fn_main$write_player_hand')
+                    found = extract_define(txt, lambda sym, _body: sym == 'agni_fn_main$write_player_hand')
                     if found:
                         hand_hit = (p, found[0], found[1])
             self.assertIsNotNone(meta_hit, 'missing monomorphized net::write<PlayerState>')
@@ -59309,11 +59309,11 @@ fn main(): i32 {
         self.assertEqual(
             meta_calls,
             [
-                ('crux_fn_net$u32.encode', []),
-                ('crux_fn_net$BitWriter.bits', ['i8 5']),
-                ('crux_fn_net$BitWriter.quantized',
+                ('agni_fn_net$u32.encode', []),
+                ('agni_fn_net$BitWriter.bits', ['i8 5']),
+                ('agni_fn_net$BitWriter.quantized',
                  ['i8 12', 'float 0xC080000000000000', 'float 0x4080000000000000']),
-                ('crux_fn_net$u16.encode', []),
+                ('agni_fn_net$u16.encode', []),
             ],
         )
 
@@ -60044,11 +60044,11 @@ fn main(): i32 {
                 txt = p.read_text(encoding='utf-8', errors='replace')
                 if not meta_hit:
                     found = extract_define(
-                        txt, lambda sym, _b: sym.startswith('crux_fn_main$write_packet$g'))
+                        txt, lambda sym, _b: sym.startswith('agni_fn_main$write_packet$g'))
                     if found:
                         meta_hit = (p, found[0], found[1])
                 if not hand_hit:
-                    found = extract_define(txt, lambda sym, _b: sym == 'crux_fn_main$write_packet_hand')
+                    found = extract_define(txt, lambda sym, _b: sym == 'agni_fn_main$write_packet_hand')
                     if found:
                         hand_hit = (p, found[0], found[1])
             self.assertIsNotNone(meta_hit, 'missing monomorphized write_packet<Packet>')
@@ -60092,13 +60092,13 @@ fn main(): i32 {
         self.assertEqual(
             meta_calls,
             [
-                ('crux_fn_net$BitWriter.bits', ['i32 1', 'i8 4']),
-                ('crux_fn_net$BitWriter.bits', ['i8 6']),
-                ('crux_fn_net$BitWriter.quantized',
+                ('agni_fn_net$BitWriter.bits', ['i32 1', 'i8 4']),
+                ('agni_fn_net$BitWriter.bits', ['i8 6']),
+                ('agni_fn_net$BitWriter.quantized',
                  ['i8 12', 'float 0xC050000000000000', 'float 0x4050000000000000']),
-                ('crux_fn_net$BitWriter.bits', ['i32 2', 'i8 4']),
-                ('crux_fn_net$u16.encode', []),
-                ('crux_fn_net$BitWriter.bits', ['i32 3', 'i8 4']),
+                ('agni_fn_net$BitWriter.bits', ['i32 2', 'i8 4']),
+                ('agni_fn_net$u16.encode', []),
+                ('agni_fn_net$BitWriter.bits', ['i32 3', 'i8 4']),
             ],
         )
 
@@ -61820,7 +61820,7 @@ fn main(): i32 {
     def test_r10_ir_attributes_and_cold_panics(self):
         # R10.1 / R10.2: reference, Indirect/sret & split slice parameter attributes, exclusions
         # (raw ptrs, fat interface refs, interior-mut slices, C ABI), cold/nounwind/noreturn
-        # @crux_panic, weighted guard branches, and -O2 LICM/DSE/cold-panic placement, verified
+        # @agni_panic, weighted guard branches, and -O2 LICM/DSE/cold-panic placement, verified
         # under AGNI_INTERNAL_SINK_CHECK=1.
         program = self.CELL_PRELUDE + """
 struct Empty {}
@@ -61934,8 +61934,8 @@ fn main(): i32 {
         self.assertEqual(len(slots), 1)
         ir = slot_ir(slots[0])
 
-        # R10.2: cold nounwind noreturn on @crux_panic, and branch_weights metadata on guards.
-        self.assertIn("declare void @crux_panic(ptr, ptr, i32, i32) cold nounwind noreturn\n", ir)
+        # R10.2: cold nounwind noreturn on @agni_panic, and branch_weights metadata on guards.
+        self.assertIn("declare void @agni_panic(ptr, ptr, i32, i32) cold nounwind noreturn\n", ir)
         self.assertRegex(ir, r"br i1 %v\d+, label %b\d+, label %b\d+, !prof !0\n")
         self.assertIn('!0 = !{!"branch_weights", i32 1, i32 2000}\n', ir)
 
@@ -61945,54 +61945,54 @@ fn main(): i32 {
             return m.group(1)
 
         self.assertEqual(
-            fn_header("crux_fn_main$mut_i64"),
+            fn_header("agni_fn_main$mut_i64"),
             "ptr noalias nonnull noundef align 8 dereferenceable(8) %arg0",
         )
         self.assertEqual(
-            fn_header("crux_fn_main$mut_u8"),
+            fn_header("agni_fn_main$mut_u8"),
             "ptr noalias nonnull noundef dereferenceable(1) %arg0",
         )
         self.assertEqual(
-            fn_header("crux_fn_main$mut_empty"),
+            fn_header("agni_fn_main$mut_empty"),
             "ptr noalias nonnull noundef %arg0",
         )
         self.assertEqual(
-            fn_header("crux_fn_main$ref_pair"),
+            fn_header("agni_fn_main$ref_pair"),
             "ptr noalias readonly nonnull noundef align 8 dereferenceable(16) %arg0",
         )
-        for interior_fn in ("crux_fn_main$ref_cell", "crux_fn_main$ref_wrapper"):
+        for interior_fn in ("agni_fn_main$ref_cell", "agni_fn_main$ref_wrapper"):
             hdr = fn_header(interior_fn)
             self.assertEqual(hdr, "ptr nonnull noundef align 4 dereferenceable(4) %arg0", interior_fn)
             self.assertNotIn("noalias", hdr, interior_fn)
             self.assertNotIn("readonly", hdr, interior_fn)
 
-        indirect_hdr = fn_header("crux_fn_main$indirect_and_sret")
+        indirect_hdr = fn_header("agni_fn_main$indirect_and_sret")
         self.assertRegex(
             indirect_hdr,
-            r"^ptr noalias sret\(%crux_user_main\.R10Big\) nonnull noundef align 8 "
+            r"^ptr noalias sret\(%agni_user_main\.R10Big\) nonnull noundef align 8 "
             r"dereferenceable\(40\) %ret, ptr nonnull noundef align 8 dereferenceable\(40\) "
             r"noalias readonly captures\(none\) %s\d+$",
         )
-        self.assertEqual(fn_header("crux_fn_main$raw_ptrs"), "ptr %arg0, ptr %arg1")
-        self.assertEqual(fn_header("crux_fn_main$fat_ref"), "{ ptr, ptr } %arg0")
+        self.assertEqual(fn_header("agni_fn_main$raw_ptrs"), "ptr %arg0, ptr %arg1")
+        self.assertEqual(fn_header("agni_fn_main$fat_ref"), "{ ptr, ptr } %arg0")
         self.assertEqual(
-            fn_header("crux_fn_main$slice_ref"),
+            fn_header("agni_fn_main$slice_ref"),
             "ptr noalias readonly noundef align 4 %arg0.0, i64 noundef %arg0.1",
         )
         self.assertEqual(
-            fn_header("crux_fn_main$slice_mut_i64"),
+            fn_header("agni_fn_main$slice_mut_i64"),
             "ptr noalias noundef align 8 %arg0.0, i64 noundef %arg0.1",
         )
         self.assertEqual(
-            fn_header("crux_fn_main$slice_bytes"),
+            fn_header("agni_fn_main$slice_bytes"),
             "ptr noalias readonly noundef %arg0.0, i64 noundef %arg0.1",
         )
-        slice_cells_hdr = fn_header("crux_fn_main$slice_cells")
+        slice_cells_hdr = fn_header("agni_fn_main$slice_cells")
         self.assertEqual(slice_cells_hdr, "ptr noundef align 4 %arg0.0, i64 noundef %arg0.1")
         self.assertNotIn("noalias", slice_cells_hdr)
         self.assertNotIn("readonly", slice_cells_hdr)
         self.assertRegex(
-            fn_header("crux_fn_main$slice_then_big"),
+            fn_header("agni_fn_main$slice_then_big"),
             r"^ptr noalias readonly noundef align 4 %arg0\.0, i64 noundef %arg0\.1, "
             r"ptr nonnull noundef align 8 dereferenceable\(40\) noalias readonly "
             r"captures\(none\) %s\d+$",
@@ -62009,20 +62009,20 @@ fn main(): i32 {
         clang = benchmark_compile.cache_values(COMPILER.parent).get("AGNI_CLANG")
         if clang:
             main_ll = next(p.read_text() for p in (slots[0] / "ir").glob("*.ll")
-                           if "crux_fn_main$dse_mut" in p.read_text())
+                           if "agni_fn_main$dse_mut" in p.read_text())
             ll_path = source.parent / "r10.ll"
             ll_path.write_text(main_ll)
             o2_path = source.parent / "r10.o2.ll"
             subprocess.run([clang, "-O2", "-S", "-emit-llvm", "-Wno-override-module",
                             str(ll_path), "-o", str(o2_path)], check=True)
             o2_ir = o2_path.read_text()
-            dse_body = function_body(o2_ir, '"crux_fn_main$dse_mut"')
+            dse_body = function_body(o2_ir, '"agni_fn_main$dse_mut"')
             self.assertNotIn("store i64 111", dse_body, dse_body)
-            sum_body = function_body(o2_ir, '"crux_fn_main$sum_loop"')
+            sum_body = function_body(o2_ir, '"agni_fn_main$sum_loop"')
             self.assertLessEqual(sum_body.count("load i64, ptr %arg0"), 1, sum_body)
-            prefix_body = function_body(o2_ir, '"crux_fn_main$slice_prefix"')
+            prefix_body = function_body(o2_ir, '"agni_fn_main$slice_prefix"')
             self.assertNotIn("i64 -8", prefix_body, prefix_body)
-            checked_body = function_body(o2_ir, '"crux_fn_main$checked_add"')
+            checked_body = function_body(o2_ir, '"agni_fn_main$checked_add"')
             self.assertIn("!prof !", checked_body, checked_body)
             self.assertIn("cold", o2_ir)
             asm_path = source.parent / "r10.s"
@@ -62030,13 +62030,13 @@ fn main(): i32 {
                             str(ll_path), "-o", str(asm_path)], check=True)
             asm_text = asm_path.read_text()
             asm_fn = re.search(
-                r'crux_fn_main\$checked_add.*?(?=\n\s*\.seh_endproc|\n\s*\.size|\Z)',
+                r'agni_fn_main\$checked_add.*?(?=\n\s*\.seh_endproc|\n\s*\.size|\Z)',
                 asm_text,
                 re.S,
             )
             self.assertIsNotNone(asm_fn, "missing checked_add in assembly")
             ret_pos = asm_fn.group(0).find("\tret")
-            panic_pos = asm_fn.group(0).find("crux_panic")
+            panic_pos = asm_fn.group(0).find("agni_panic")
             self.assertNotEqual(ret_pos, -1, asm_fn.group(0))
             self.assertNotEqual(panic_pos, -1, asm_fn.group(0))
             self.assertLess(ret_pos, panic_pos, asm_fn.group(0))
@@ -62631,11 +62631,11 @@ fn main(): i32 {
         self.assertTrue(records, "expected metadata record for --emit-llvm output")
         ir_text = slot_ir(records[0].parent)
         il_bodies = [m.group(0) for m in re.finditer(
-            r"^define [^\n]*@(?:crux_fn_(?:tests\.il_ir|std\.collection\.inline_list)\$|\"crux_drop\$std\.collection\.inline_list\.)[^\n]*\{.*?^\}",
+            r"^define [^\n]*@(?:agni_fn_(?:tests\.il_ir|std\.collection\.inline_list)\$|\"agni_drop\$std\.collection\.inline_list\.)[^\n]*\{.*?^\}",
             ir_text, re.M | re.S)]
         self.assertTrue(il_bodies, "expected InlineList / main IR definitions")
         for body_ir in il_bodies:
-            for sym in ("crux_allocate", "crux_reallocate", "crux_deallocate", "alloc_ref", "Heap"):
+            for sym in ("agni_allocate", "crux_reallocate", "agni_deallocate", "alloc_ref", "Heap"):
                 self.assertNotIn(sym, body_ir)
 
         program = (
@@ -63843,17 +63843,17 @@ fn main(): i32 {
             run = subprocess.run([str(exe)], capture_output=True)
             self.assertEqual(run.returncode, 0)
             target_ll = next(
-                (p for p in sorted(cache.rglob("*.ll")) if "crux_fn_main$sum_chain" in p.read_text(encoding="utf-8")),
+                (p for p in sorted(cache.rglob("*.ll")) if "agni_fn_main$sum_chain" in p.read_text(encoding="utf-8")),
                 None,
             )
             self.assertIsNotNone(target_ll)
             optimized = Path(directory) / "main.o2.ll"
             subprocess.run([clang, "-O2", "-S", "-emit-llvm", "-Wno-override-module",
                             str(target_ll), "-o", str(optimized)], check=True)
-            body = function_body(optimized.read_text(encoding="utf-8"), '"crux_fn_main$sum_chain"')
+            body = function_body(optimized.read_text(encoding="utf-8"), '"agni_fn_main$sum_chain"')
             self.assertNotRegex(body, r"\bcall\b[^\n@]*%")
-            self.assertNotIn("@crux_fn_std.iter", body)
-            self.assertNotIn("@crux_fn_main$$closure", body)
+            self.assertNotIn("@agni_fn_std.iter", body)
+            self.assertNotIn("@agni_fn_main$$closure", body)
 
     def test_dx_rich_colored_diagnostics_and_json_fixes(self):
         err_src = self.fixture(
@@ -65368,7 +65368,7 @@ fn main(): i32 {
             "fn main(): i32 {\n"
             "    let avail = odbc::is_odbc_available();\n"
             "    match odbc::OdbcConn.connect(\n"
-            "        \"DRIVER={NonExistentCruxTestDriver};SERVER=127.0.0.1;\",\n"
+            "        \"DRIVER={NonExistentAgniTestDriver};SERVER=127.0.0.1;\",\n"
             "        Dialect.mssql,\n"
             "    ) {\n"
             "        ok(_) => { return 1; },\n"
@@ -76486,7 +76486,7 @@ fn main(): i32 {
         self.assertNotIn("SSL_", ir_text)
         self.assertNotIn("OPENSSL_", ir_text)
         self.assertNotIn("aws_lc", ir_text)
-        self.assertNotIn("crux_rt_os_random", ir_text)
+        self.assertNotIn("agni_rt_os_random", ir_text)
 
     def test_std_toml_invalid_and_bounds(self):
         code = r"""module test_std_toml_invalid_and_bounds;
@@ -79038,7 +79038,7 @@ fn main(): i32 {{
                 "            }\n"
                 "        },\n"
                 "    }\n"
-                "    match evlog::EventLog.open(\"CruxTestObs\") {\n"
+                "    match evlog::EventLog.open(\"AgniTestObs\") {\n"
                 "        ok(el) => {\n"
                 "            match el.report(.information, 1001, \"Crux W7 eventlog test\") {\n"
                 "                ok() => {},\n"
@@ -79821,25 +79821,25 @@ fn main(): i32 {
         reach_file.write_bytes(lines[0] + flipped + b"".join(lines[2:]))
         c_tamper = build_and_run(2, 12)
         self.assertEqual(c_tamper["units_summarized"], 0, c_tamper)
-        self.assertTrue(reach_file.read_bytes().startswith(b"crux-summary-reach-1\nmac "))
+        self.assertTrue(reach_file.read_bytes().startswith(b"agni-summary-reach-1\nmac "))
 
         # 2. Truncated summaries.reach.
         reach_file.write_bytes(orig_bytes[: len(orig_bytes) // 2])
         c_trunc = build_and_run(3, 13)
         self.assertEqual(c_trunc["units_summarized"], 0, c_trunc)
-        self.assertTrue(reach_file.read_bytes().startswith(b"crux-summary-reach-1\nmac "))
+        self.assertTrue(reach_file.read_bytes().startswith(b"agni-summary-reach-1\nmac "))
 
         # 3. Missing summaries.reach.
         reach_file.unlink()
         c_miss = build_and_run(4, 14)
         self.assertEqual(c_miss["units_summarized"], 0, c_miss)
-        self.assertTrue(reach_file.read_bytes().startswith(b"crux-summary-reach-1\nmac "))
+        self.assertTrue(reach_file.read_bytes().startswith(b"agni-summary-reach-1\nmac "))
 
         # 4. Oversized summaries.reach (> 16 MiB + 4 * total_source_bytes).
         reach_file.write_bytes(orig_bytes + b"\n" * (17 * 1024 * 1024))
         c_over = build_and_run(5, 15)
         self.assertEqual(c_over["units_summarized"], 0, c_over)
-        self.assertTrue(reach_file.read_bytes().startswith(b"crux-summary-reach-1\nmac "))
+        self.assertTrue(reach_file.read_bytes().startswith(b"agni-summary-reach-1\nmac "))
 
         # Clean follow-up uses regenerated summaries.reach cleanly.
         c_ok = build_and_run(6, 16)
@@ -79869,9 +79869,9 @@ fn main(): i32 {
         self.assertEqual(t_res.returncode, 0, self.envelope(t_res))
         t_ir = "\n".join(p.read_text(encoding="utf-8") for p in t_cache.rglob("*.ll"))
         self.assertNotIn("dead_dep", t_ir)
-        t_exec = subprocess.run([str(t_runner), "--crux-test-run", "0"], capture_output=True, text=True, timeout=10 * SCALE)
+        t_exec = subprocess.run([str(t_runner), "--agni-test-run", "0"], capture_output=True, text=True, timeout=10 * SCALE)
         self.assertEqual(t_exec.returncode, 0, t_exec.stdout + t_exec.stderr)
-        self.assertIn("crux-test-end 0", t_exec.stdout)
+        self.assertIn("agni-test-end 0", t_exec.stdout)
 
         b_runner = tb_src.parent / f"b_run{exe_ext}"
         b_cache = tb_src.parent / "b_cache"
@@ -79880,7 +79880,7 @@ fn main(): i32 {
         self.assertEqual(b_res.returncode, 0, self.envelope(b_res))
         b_ir = "\n".join(p.read_text(encoding="utf-8") for p in b_cache.rglob("*.ll"))
         self.assertNotIn("dead_dep", b_ir)
-        b_list = subprocess.run([str(b_runner), "--crux-bench-list"], capture_output=True, text=True, timeout=10 * SCALE)
+        b_list = subprocess.run([str(b_runner), "--agni-bench-list"], capture_output=True, text=True, timeout=10 * SCALE)
         self.assertEqual(b_list.returncode, 0, b_list.stdout + b_list.stderr)
         self.assertIn("smoke_b", b_list.stdout)
 
@@ -80002,7 +80002,7 @@ fn main(): i32 {
                 exe_a = src_a.parent / f"a{exe_ext}"
                 cache_a = src_a.parent / "cache_a"
                 tim_a = src_a.parent / "tim_a.json"
-                # Snapshot off: a std.cxmod hit hydrates std without body summaries, and this
+                # Snapshot off: a std.agnimod hit hydrates std without body summaries, and this
                 # test covers the summary path (the snapshot has its own tests).
                 env_on = {"AGNI_STD_CACHE": str(std_cache_dir), "AGNI_STD_SNAPSHOT": "off"}
                 res_a = self.invoke("build", src_a, "-o", exe_a, "--cache-root", cache_a,
@@ -80185,7 +80185,7 @@ fn main(): i32 {
 
         # Tampered / truncated stat-index.v1 falls back cleanly without breaking builds.
         orig = stat_file.read_bytes()
-        stat_file.write_bytes(b"crux-stat-index-2\nmac " + b"0" * 64 + b"\ncount 99999999\n")
+        stat_file.write_bytes(b"agni-stat-index-2\nmac " + b"0" * 64 + b"\ncount 99999999\n")
         t5 = build()
         self.assertTrue(t5["cache_hit"])
         stat_file.write_bytes(orig[: len(orig) // 2])
@@ -80305,15 +80305,15 @@ fn main(): i32 {
         # Inspect main's CGU IR: tiny::fast_add copied, huge::giant_fn NOT copied, total copies bounded.
         main_ll = next(
             (p.read_text(encoding="utf-8") for p in sorted(cache_ir.rglob("*.ll"))
-             if 'define ' in p.read_text(encoding="utf-8") and 'crux_fn_app$main' in p.read_text(encoding="utf-8")),
+             if 'define ' in p.read_text(encoding="utf-8") and 'agni_fn_app$main' in p.read_text(encoding="utf-8")),
             None,
         )
         self.assertIsNotNone(main_ll)
-        self.assertIn("define internal i32 @crux_fn_tiny$fast_add", main_ll)
-        self.assertNotIn("define internal i32 @crux_fn_huge$giant_fn", main_ll)
-        self.assertIn("declare hidden i32 @crux_fn_huge$giant_fn", main_ll)
+        self.assertIn("define internal i32 @agni_fn_tiny$fast_add", main_ll)
+        self.assertNotIn("define internal i32 @agni_fn_huge$giant_fn", main_ll)
+        self.assertIn("declare hidden i32 @agni_fn_huge$giant_fn", main_ll)
         copied_helpers = [line for line in main_ll.splitlines()
-                          if line.startswith("define internal i32 @crux_fn_h")]
+                          if line.startswith("define internal i32 @agni_fn_h")]
         self.assertEqual(len(copied_helpers), 64, len(copied_helpers))
 
         # Incremental verification at O2 matches a clean build byte-for-byte.
@@ -82255,7 +82255,7 @@ fn main(): i32 {
         run_h = subprocess.run([str(hook_exe)], capture_output=True, text=True, timeout=10 * SCALE)
         self.assertEqual(run_h.returncode, 3, run_h.stdout + run_h.stderr)
         self.assertIn("P4B_HOOK_OK", run_h.stdout + run_h.stderr)
-        self.assertIn("crux-trace build-id=", run_h.stderr)
+        self.assertIn("agni-trace build-id=", run_h.stderr)
 
     def test_phase4b_stdlib_cache_vendor_env_isolation(self):
         """Phase 3/4B follow-up: AGNI_INTERNAL_VENDOR_LINKS and AGNI_INTERNAL_VENDOR_ROOT isolate global stdlib summary contexts."""
@@ -82704,8 +82704,8 @@ fn main(): i32 {
                 self.assertEqual(run_fast.stdout, run_llvm.stdout, f"{name} stdout mismatch")
                 def norm_stderr(text):
                     import re
-                    text = re.sub(r"crux-trace build-id=[0-9a-fA-F]+", "crux-trace build-id=<ID>", text)
-                    text = re.sub(r"(crux-frame \d+) 0x[0-9a-fA-F]+", r"\1 0x<ADDR>", text)
+                    text = re.sub(r"agni-trace build-id=[0-9a-fA-F]+", "agni-trace build-id=<ID>", text)
+                    text = re.sub(r"(agni-frame \d+) 0x[0-9a-fA-F]+", r"\1 0x<ADDR>", text)
                     return text
                 self.assertEqual(norm_stderr(run_fast.stderr), norm_stderr(run_llvm.stderr),
                                  f"{name} stderr mismatch:\nfast={run_fast.stderr}\nllvm={run_llvm.stderr}")
@@ -83423,7 +83423,7 @@ fn main(): i32 {
             # Explicit std root checks full bodies so the snapshot is actually serialized.
             result = self.invoke("check", source, "--std-root", ROOT / "stdlib", env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
-            snapshots = list((cache / "snapshot").glob("*.cxmod"))
+            snapshots = list((cache / "snapshot").glob("*.agnimod"))
             self.assertTrue(snapshots)
             for path in snapshots:
                 self.assertFalse(b"private_l34_binder" in path.read_bytes(), path)
@@ -83432,7 +83432,7 @@ fn main(): i32 {
         """A std generic fn whose body boxes a closure (`thread::launch`, `Scope.start`,
         `jobs::Scope.start`, `sort_key_unstable`) makes a parametric env instance
         (`$closure0$env<R, F>`) whose `instance_of` is a closure env template, not a module
-        structure: `std.cxmod` must keep and re-link it, or a warm build (snapshot hit) leaves
+        structure: `std.agnimod` must keep and re-link it, or a warm build (snapshot hit) leaves
         the instance unsubstituted (E0102 `a bounded &F as &Fn ... got $closure0$env<R, F>`).
         Cold build publishes; a brand-new project then hits the snapshot and must build + run
         exactly like `AGNI_STD_SNAPSHOT=off`."""
@@ -83462,7 +83462,7 @@ fn main(): i32 {
     def test_std_snapshot_generic_async_ops(self):
         """Generic std async fns (`async_tcp::write_all<W>` / `read_exact<R>` / `flush<W>`) make
         parametric async op instances (`read$op<R>`) whose template is an async op env in
-        `closure_environments`. G5.0: std.cxmod carries async fns (transformed body, operation
+        `closure_environments`. G5.0: std.agnimod carries async fns (transformed body, operation
         type, poll), so the warm build hits the snapshot (was a fail-closed miss); it builds and
         runs cold / warm / off, and the STRICT publish audit finds no dropped std instance or
         operation type."""
@@ -83508,7 +83508,7 @@ fn main(): i32 {
         self.snapshot_cold_warm_off(root, env_on, program, warm_hit=1)
 
     def test_std_snapshot_async_program_parity(self):
-        """G5.0: programs importing `std::task` / `std::net::async_tcp` hit `std.cxmod` (before,
+        """G5.0: programs importing `std::task` / `std::net::async_tcp` hit `std.agnimod` (before,
         any std unit with an async fn refused the whole snapshot, so every async-std build paid
         a full std check). A printing user async program (async fns awaiting async fns under
         `task::block_on`) and the real `tcp_1000_echo` fixture (OsReactor + LocalExecutor +
@@ -83571,7 +83571,7 @@ fn main(): i32 {
                         self.assertEqual(runs["off"][1].split(), ["chain=45", "again=10"], runs)
 
     def snapshot_cold_warm_off(self, root, env_on, program, warm_hit):
-        """Builds `program` (exit 42) in brand-new projects: cold (publishes `std.cxmod`), warm
+        """Builds `program` (exit 42) in brand-new projects: cold (publishes `std.agnimod`), warm
         (`std_snapshot_hit == warm_hit`) and AGNI_STD_SNAPSHOT=off."""
         exe_ext = ".exe" if os.name == "nt" else ""
         for name, env, hit in (("cold", env_on, 0), ("warm", env_on, warm_hit),
@@ -83593,8 +83593,8 @@ fn main(): i32 {
                 self.assertEqual(ran.returncode, 42, ran.stdout + ran.stderr)
 
     def test_phase8a_std_cxmod_snapshot_and_parity(self):
-        """Phase 8A: MAC-verified binary stdlib snapshot (`std.cxmod`) in AGNI_STD_CACHE:
-        1. Brand-new project with warm AGNI_STD_CACHE hits `std.cxmod` (`std_snapshot_hit == 1`,
+        """Phase 8A: MAC-verified binary stdlib snapshot (`std.agnimod`) in AGNI_STD_CACHE:
+        1. Brand-new project with warm AGNI_STD_CACHE hits `std.agnimod` (`std_snapshot_hit == 1`,
            `--explain-cache`, `modules_checked == 1`, dramatically lower `borrow_work`), produces
            identical output to `AGNI_STD_SNAPSHOT=off`, and union-merges extra std modules cleanly.
         2. `--verify-incremental` with `AGNI_INTERNAL_VERIFY_WITH_FAST_CACHES=1` passes at both
@@ -83645,8 +83645,8 @@ fn main(): i32 {
                          "--cache-root", proj_a / "cache", "--timings", tim_a,
                          "--explain-cache", env=env_on)
         self.assertEqual(ra.returncode, 0, ra.stdout + ra.stderr)
-        cxmods = list((std_cache / "snapshot").glob("*.cxmod"))
-        self.assertGreaterEqual(len(cxmods), 1, f"expected .cxmod published in {std_cache / 'snapshot'}")
+        cxmods = list((std_cache / "snapshot").glob("*.agnimod"))
+        self.assertGreaterEqual(len(cxmods), 1, f"expected .agnimod published in {std_cache / 'snapshot'}")
 
         # Brand-new Project B with rich user generics + trait conformances + closures + stdlib types.
         proj_b = root / "proj_b"
@@ -83729,7 +83729,7 @@ fn main(): i32 {
         self.assertEqual((run_on.returncode, run_on.stdout), (run_off.returncode, run_off.stdout))
 
         # Union-merge check: Project C imports an additional stdlib module (`std::math`) -> merges into
-        # `std.cxmod`; brand-new Project D importing both `std::string` and `std::math` hits fully.
+        # `std.agnimod`; brand-new Project D importing both `std::string` and `std::math` hits fully.
         proj_c = root / "proj_c"
         proj_c.mkdir()
         src_c = proj_c / "main.agni"
@@ -83829,13 +83829,13 @@ fn main(): i32 {
 
         # 3. Corruption mitigations: tampered bytes, truncated file, oversized (>64 MiB) file.
         cxmod_o0 = None
-        for p in (std_cache / "snapshot").glob("*.cxmod"):
+        for p in (std_cache / "snapshot").glob("*.agnimod"):
             # Pick the O0 snapshot by verifying Project B hits it; both O0 and O2 exist, so tamper ALL
-            # `.cxmod` files in each round to guarantee we hit the active O0 one!
+            # `.agnimod` files in each round to guarantee we hit the active O0 one!
             cxmod_o0 = p
         self.assertIsNotNone(cxmod_o0)
         for mode in ("tamper", "truncate", "oversize"):
-            snap_files = list((std_cache / "snapshot").glob("*.cxmod"))
+            snap_files = list((std_cache / "snapshot").glob("*.agnimod"))
             self.assertGreaterEqual(len(snap_files), 1)
             for sf in snap_files:
                 raw = bytearray(sf.read_bytes())
@@ -83857,7 +83857,7 @@ fn main(): i32 {
             self.assertEqual(r_heal.returncode, 0, f"{mode} fallback failed:\n{r_heal.stdout}\n{r_heal.stderr}")
             d_heal = json.loads(t_heal.read_text(encoding="utf-8"))
             self.assertEqual(d_heal["counters"]["std_snapshot_hit"], 0, f"{mode} should miss: {d_heal['counters']}")
-            # Next brand-new build must hit the self-healed `.cxmod`!
+            # Next brand-new build must hit the self-healed `.agnimod`!
             t_after = root / f"tim_after_{mode}.json"
             r_after = self.invoke("build", src_b, "-o", root / f"after_{mode}{exe_ext}",
                                   "--cache-root", root / f"cafter_{mode}", "--timings", t_after,
@@ -83938,7 +83938,7 @@ fn main(): i32 {
 
         # 5. RV-8A regression #5 (pure-stdlib tuple first created by `units[0]`):
         #    Proj T1 creates pure-stdlib tuple `(u64, bool)` in `units[0]` alongside `std::math`,
-        #    publishes `std.cxmod`; Proj T2 imports `std::math` without mentioning `(u64, bool)`
+        #    publishes `std.agnimod`; Proj T2 imports `std::math` without mentioning `(u64, bool)`
         #    and calls `sin_cos()` (which returns `(f64, f64)`), plus a second build mentioning
         #    `(u64, bool)` verifies clean hydration & execution.
         tup_cache = root / "std_cache_tuple"
@@ -84017,7 +84017,7 @@ fn main(): i32 {
         self.assertTrue(default_exe.is_file(), f"missing default exe {default_exe}")
         self.assertEqual(subprocess.run([str(default_exe)], timeout=30 * SCALE).returncode, 0)
 
-        # 7. Minor #6: Daemon + `std.cxmod` composition (cold daemon build hits `std.cxmod`,
+        # 7. Minor #6: Daemon + `std.agnimod` composition (cold daemon build hits `std.agnimod`,
         #    followed by warm root edit and warm non-root edit via `WarmProgramCache`).
         d_dir = root / "daemon_snap"
         d_dir.mkdir()
@@ -84054,7 +84054,7 @@ fn main(): i32 {
         dm_exe = d_dir / f"dm{exe_ext}"
         dm_cache = d_dir / "cache"
         try:
-            # Cold daemon build must hit `std.cxmod`!
+            # Cold daemon build must hit `std.agnimod`!
             t_dm1 = d_dir / "t1.json"
             r_dm1 = subprocess.run(
                 [str(COMPILER), "build", str(d_main), "-o", str(dm_exe),
@@ -84084,7 +84084,7 @@ fn main(): i32 {
             self.assertEqual(subprocess.run([str(dm_exe)], timeout=30 * SCALE).returncode, 30)
 
             # Warm root edit adding a distinct `T: Copy` over `ArrayList<T>` to a daemon
-            # program hydrated from `std.cxmod` (same imports enter `recheck_root`),
+            # program hydrated from `std.agnimod` (same imports enter `recheck_root`),
             # followed by a non-root edit on `helper.agni` calling a `T: Copy` generic over
             # `ArrayList<T>` — both must match `--no-daemon` identically.
             d_main.write_text(
@@ -84262,7 +84262,7 @@ fn main(): i32 {
 
             # Corruption mitigation: tampered .sha, .dll, and idx-*.idx cleanly rebuild.
             for sha in (cache_root / "dev-deps").glob("*.sha"):
-                sha.write_text("crux-dev-deps-meta-1\nmac " + ("0" * 64) + "\n", encoding="utf-8")
+                sha.write_text("agni-dev-deps-meta-1\nmac " + ("0" * 64) + "\n", encoding="utf-8")
             for idx_f in (cache_root / "dev-deps").glob("idx-*.idx"):
                 raw_idx = bytearray(idx_f.read_bytes())
                 raw_idx[25] ^= 0xFF
@@ -84466,10 +84466,10 @@ fn main(): i32 {
         run_h = subprocess.run([str(hook_exe)], capture_output=True, text=True, timeout=10 * SCALE)
         self.assertEqual(run_h.returncode, 3, run_h.stdout + run_h.stderr)
         self.assertIn("P8B_HOOK_OK", run_h.stdout + run_h.stderr)
-        self.assertIn("crux-trace build-id=", run_h.stderr)
+        self.assertIn("agni-trace build-id=", run_h.stderr)
 
         # 5. Plain executable WITHOUT std::crash/std::os::signal built with --debug=lines
-        # --dev-shared-deps emits executable `crux-frame 0` AND symbolizes `main.agni:<line>` cleanly.
+        # --dev-shared-deps emits executable `agni-frame 0` AND symbolizes `main.agni:<line>` cleanly.
         trace_src = self.module_fixture({
             "main.agni": (
                 "module p8b_trace;\n"
@@ -84493,8 +84493,8 @@ fn main(): i32 {
         self.assertEqual(rt_build.returncode, 0, rt_build.stdout + rt_build.stderr)
         run_t = subprocess.run([str(trace_exe)], capture_output=True, text=True, timeout=10 * SCALE)
         self.assertEqual(run_t.returncode, 3, run_t.stdout + run_t.stderr)
-        self.assertIn("crux-trace build-id=", run_t.stderr)
-        self.assertIn("crux-frame 0 ", run_t.stderr)
+        self.assertIn("agni-trace build-id=", run_t.stderr)
+        self.assertIn("agni-frame 0 ", run_t.stderr)
         sym = subprocess.run(
             [str(COMPILER), "symbolize", str(trace_exe)],
             input=run_t.stderr, capture_output=True, text=True, timeout=15 * SCALE,
@@ -84674,7 +84674,7 @@ fn main(): i32 {
 
     def test_phase9_cross_module_shared_expr_and_std_snapshot_daemon(self):
         """Phase 9: cross-module Type::length_expr, Expr::count ([v; N]), and static_assert
-        wrapped in heap-owned shared_ptr<const Expr> survive module drops and std.cxmod
+        wrapped in heap-owned shared_ptr<const Expr> survive module drops and std.agnimod
         hydration across warm daemon edits."""
         root = Path(tempfile.mkdtemp(dir=RUN, prefix="phase9_shared_"))
         std_cache = root / "std_cache"
@@ -84686,7 +84686,7 @@ fn main(): i32 {
             "AGNI_DAEMON": "0",
         }
 
-        # Warm std.cxmod with a tiny project first so daemon cold build hydrates from std.cxmod.
+        # Warm std.agnimod with a tiny project first so daemon cold build hydrates from std.agnimod.
         warm_cx = root / "warm.agni"
         warm_cx.write_text(
             "module p9_warm;\n"
@@ -84964,7 +84964,7 @@ fn main(): i32 {
             r_bld = run_agni("build", str(single_cx), "--test", "-o", str(single_exe),
                               "--cache-root", str(single_dir / "cache"), "--format", "json")
             self.assertEqual(r_bld.returncode, 0, r_bld.stdout + r_bld.stderr)
-            r_run = subprocess.run([str(single_exe), "--crux-test-run", "0"],
+            r_run = subprocess.run([str(single_exe), "--agni-test-run", "0"],
                                    capture_output=True, text=True, timeout=30 * SCALE)
             self.assertEqual(r_run.returncode, 0, r_run.stdout + r_run.stderr)
 
@@ -85020,7 +85020,7 @@ fn main(): i32 {
             r_sbld = run_agni("build", str(split_main), "--test", "-o", str(split_exe),
                                "--cache-root", str(split_dir / "cache"), "--format", "json")
             self.assertEqual(r_sbld.returncode, 0, r_sbld.stdout + r_sbld.stderr)
-            r_srun = subprocess.run([str(split_exe), "--crux-test-run", "0"],
+            r_srun = subprocess.run([str(split_exe), "--agni-test-run", "0"],
                                     capture_output=True, text=True, timeout=30 * SCALE)
             self.assertEqual(r_srun.returncode, 0, r_srun.stdout + r_srun.stderr)
 
@@ -85041,7 +85041,7 @@ fn main(): i32 {
             r_bbld = run_agni("build", str(bench_cx), "--bench", "-o", str(bench_exe),
                                "--cache-root", str(bench_dir / "cache"), "--format", "json")
             self.assertEqual(r_bbld.returncode, 0, r_bbld.stdout + r_bbld.stderr)
-            r_blist = subprocess.run([str(bench_exe), "--crux-bench-list"],
+            r_blist = subprocess.run([str(bench_exe), "--agni-bench-list"],
                                      capture_output=True, text=True, timeout=30 * SCALE)
             self.assertEqual(r_blist.returncode, 0, r_blist.stdout + r_blist.stderr)
             self.assertIn("v019_cached_bench", r_blist.stdout)
@@ -87545,7 +87545,7 @@ fn main(): i32 {
                    if json.loads(path.read_text())["output"] == str(exe)]
         self.assertTrue(records)
         ir_text = "".join(slot_ir(path.parent) for path in records)
-        for forbidden in ("EVP_", "SSL_", "bcrypt", "BCrypt", "crux_rt_os_random", "WSAStartup"):
+        for forbidden in ("EVP_", "SSL_", "bcrypt", "BCrypt", "agni_rt_os_random", "WSAStartup"):
             self.assertNotIn(forbidden, ir_text, f"unexpected crypto/OS symbol in IR: {forbidden}")
 
         # Downstream --doc-check and agni doc verification.
@@ -88410,7 +88410,7 @@ fn main(): i32 {
         self.assertTrue(records, "expected emitted LLVM IR slot for pure_diag_metric")
         ir_text = "".join(slot_ir(p.parent) for p in records)
         for forbidden in (
-            "crux_rt_os_random", "BCryptGenRandom", "getrandom",
+            "agni_rt_os_random", "BCryptGenRandom", "getrandom",
             "ListenerGuard", "TraceListener", "MetricListener", "monotonic_nanos",
         ):
             self.assertNotIn(forbidden, ir_text, f"pure metric caller must not pull {forbidden}")

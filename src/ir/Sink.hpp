@@ -105,7 +105,7 @@ public:
     // L3 (D639): `define i32 @main(i32, ptr)` passing argc / argv, the test
     // count, a private
     // `[N x ptr]` table of the `tests` (each `() -> void`) and the NUL-terminated
-    // `list` (one line per test) to the runtime's `crux_test_main`, returning its
+    // `list` (one line per test) to the runtime's `agni_test_main`, returning its
     // status.
     virtual void TestEntryPoint(const std::vector<Callee>& tests, const std::string& list,
                                 const Attributes& attributes) = 0;

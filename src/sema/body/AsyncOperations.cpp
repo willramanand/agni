@@ -52,7 +52,7 @@ void MakePollMethod(Program& program, Unit& unit, Source& source, Function& f, c
     auto made = std::make_unique<Function>();
     auto& p = *made;
     p.m_Name = f.m_Name + "$poll";
-    p.m_LinkName = "crux_fn_" + op.m_ModuleName + '$' + op.m_Name + ".poll";
+    p.m_LinkName = "agni_fn_" + op.m_ModuleName + '$' + op.m_Name + ".poll";
     p.m_Span = f.m_Span;
     p.m_PublicSymbol = f.m_PublicSymbol;
     p.m_Receiver = true;
@@ -113,9 +113,9 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
         effect->AsyncOperation(f);
     }
     // The fn's own module (a call may come from another): its link name is
-    // `crux_fn_<module>$<name>`.
+    // `agni_fn_<module>$<name>`.
     std::string home = unit.m_Module.m_Name;
-    if (const std::string_view k_Prefix = "crux_fn_";
+    if (const std::string_view k_Prefix = "agni_fn_";
         f.m_LinkName.starts_with(k_Prefix) && f.m_LinkName.ends_with("$" + f.m_Name))
     {
         home = f.m_LinkName.substr(k_Prefix.size(), f.m_LinkName.size() - k_Prefix.size() - f.m_Name.size() - 1);

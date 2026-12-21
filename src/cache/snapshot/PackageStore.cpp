@@ -56,8 +56,8 @@ using SnapshotInternal::WriteSourceStamp;
 namespace
 {
 
-constexpr std::string_view k_PkgSnapshotMacDomain = "crux-pkg-cxpkgmod-mac-1\n";
-constexpr std::string_view k_PkgSnapshotCtxDomain = "crux-pkg-cxpkgmod-ctx-1\n";
+constexpr std::string_view k_PkgSnapshotMacDomain = "agni-pkg-agnipkgmod-mac-1\n";
+constexpr std::string_view k_PkgSnapshotCtxDomain = "agni-pkg-agnipkgmod-ctx-1\n";
 
 } // namespace
 

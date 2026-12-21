@@ -1278,7 +1278,7 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
         e.m_Type = resolvedType;
         e.m_BoundInterface = owner;
         e.m_Symbol = -1;
-        e.m_LinkName = "crux_assoc$" + owner->m_ModuleName + '$' + owner->m_Name + '$' + k_Name;
+        e.m_LinkName = "agni_assoc$" + owner->m_ModuleName + '$' + owner->m_Name + '$' + k_Name;
         e.m_IsPlace = true;
         e.m_MutablePlace = false;
         return true;

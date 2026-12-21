@@ -95,7 +95,7 @@ void InjectSinkFault(std::string& checkedText, IrFault fault)
     if (fault == IrFault::SinkMismatch)
     {
         // A function only the text side has: parses, verifies, and the LlvmSink never builds it.
-        checkedText += "define internal void @crux.sink.fault() {\n"
+        checkedText += "define internal void @agni.sink.fault() {\n"
                        "entry:\n"
                        "  ret void\n"
                        "}\n";

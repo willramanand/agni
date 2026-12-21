@@ -451,7 +451,7 @@ def blake3_tree_checksum(tf: tarfile.TarFile) -> str:
             f = tf.extractfile(m)
             entries.append((m.name, f.read() if f else b""))
     entries.sort(key=lambda kv: kv[0])
-    buf = bytearray(b"crux-git-tree-1\n")
+    buf = bytearray(b"agni-git-tree-1\n")
     for name, raw in entries:
         buf.extend(name.encode("utf-8"))
         buf.append(0)

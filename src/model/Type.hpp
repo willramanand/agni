@@ -51,9 +51,9 @@ struct Type
 {
     enum class Form : uint8_t
     {
-#define CRUX_CAPABILITY(name, storage, leaf) name,
+#define AGNI_CAPABILITY(name, storage, leaf) name,
 #include "language/capabilities.inc"
-#undef CRUX_CAPABILITY
+#undef AGNI_CAPABILITY
     };
     Form m_Form = Form::Named;
     // R4c c5 slice 5: the parser's `Self` substitution in an impl method (written
@@ -430,9 +430,9 @@ struct Type
     }
 };
 inline constexpr std::array k_StorageRules{
-#define CRUX_CAPABILITY(name, storage, leaf) StorageRule::storage,
+#define AGNI_CAPABILITY(name, storage, leaf) StorageRule::storage,
 #include "language/capabilities.inc"
-#undef CRUX_CAPABILITY
+#undef AGNI_CAPABILITY
 };
 static_assert(k_StorageRules.size() == static_cast<size_t>(Type::Form::Tuple) + 1);
 inline constexpr auto StorageRule(Type::Form form) -> StorageRule
@@ -441,9 +441,9 @@ inline constexpr auto StorageRule(Type::Form form) -> StorageRule
 }
 
 inline constexpr std::array k_CapLeafRules{
-#define CRUX_CAPABILITY(name, storage, leaf) CapLeafRule::leaf,
+#define AGNI_CAPABILITY(name, storage, leaf) CapLeafRule::leaf,
 #include "language/capabilities.inc"
-#undef CRUX_CAPABILITY
+#undef AGNI_CAPABILITY
 };
 static_assert(k_CapLeafRules.size() == static_cast<size_t>(Type::Form::Tuple) + 1);
 inline constexpr auto CapLeafRule(Type::Form form) -> CapLeafRule

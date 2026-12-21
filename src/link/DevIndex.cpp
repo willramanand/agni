@@ -29,7 +29,7 @@ namespace Fs = std::filesystem;
 
 namespace
 {
-constexpr std::string_view k_DevDepsIdxHeader = "crux-dev-deps-idx-2\n";
+constexpr std::string_view k_DevDepsIdxHeader = "agni-dev-deps-idx-2\n";
 constexpr std::size_t k_DevDepsDataBloomBytes = 16384;  // 131,072 bits
 constexpr std::size_t k_DevDepsUndefBloomBytes = 16384; // 131,072 bits (Rules 3 & 4)
 constexpr std::size_t k_DevDepsIdxPayloadBytes = 32U + k_DevDepsDataBloomBytes + k_DevDepsUndefBloomBytes;
@@ -38,7 +38,7 @@ constexpr std::size_t k_DevDepsIdxTotalBytes = k_DevDepsIdxHeader.size() + k_Has
 auto DevDepsIdxMac(const Digest& secret, std::string_view payload) -> Digest
 {
     Hasher h(secret);
-    h.Update("crux-dev-deps-idx-mac-2\n");
+    h.Update("agni-dev-deps-idx-mac-2\n");
     h.Update(payload);
     return h.GetDigest();
 }

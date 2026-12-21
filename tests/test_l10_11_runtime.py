@@ -841,10 +841,10 @@ fn main(): i32 {
         all_ir = [p.read_text(encoding="utf-8", errors="replace") for p in ll_files]
         for forbidden in (
             "crux_std_task_reactor",
-            "crux_fn_std.task.reactor",
-            "crux_fn_std.thread$",
-            "crux_fn_std.jobs$",
-            "crux_fn_std.task.blocking$",
+            "agni_fn_std.task.reactor",
+            "agni_fn_std.thread$",
+            "agni_fn_std.jobs$",
+            "agni_fn_std.task.blocking$",
         ):
             self.assertFalse(
                 any(forbidden in ir for ir in all_ir),

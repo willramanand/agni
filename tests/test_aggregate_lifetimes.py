@@ -80,12 +80,12 @@ async fn main(): i32 {
 
 class Lifetimes(unittest.TestCase):
     def destinations(self, ir, name, producer, typ, values):
-        start = re.search(r"^define [^\n]*@crux_fn_main\$" + re.escape(name) + r"\(", ir, re.M)
+        start = re.search(r"^define [^\n]*@agni_fn_main\$" + re.escape(name) + r"\(", ir, re.M)
         self.assertIsNotNone(start, name)
         body = ir[start.start():ir.index("\n}", start.end())]
-        slots = re.findall(r"(%[\w.$]+) = alloca %crux_user_main\." + typ + r"\b", body)
-        calls = re.findall(r"call void @crux_fn_main\$" + producer +
-                           r"\(ptr [^,]*sret\(%crux_user_main\." + typ +
+        slots = re.findall(r"(%[\w.$]+) = alloca %agni_user_main\." + typ + r"\b", body)
+        calls = re.findall(r"call void @agni_fn_main\$" + producer +
+                           r"\(ptr [^,]*sret\(%agni_user_main\." + typ +
                            r"\)[^,]* (%[\w.$]+), i32 (\d+)\)", body)
         self.assertEqual([int(n) for _, n in calls], values, name)
         self.assertTrue(all(slot in slots for slot, _ in calls), (name, slots, calls))
@@ -114,9 +114,9 @@ class Lifetimes(unittest.TestCase):
         events, ids = [], []
         for line in stderr.splitlines():
             parts = line.split()
-            self.assertIn(parts[0], ("crux.alloc", "crux.free", "crux.drop"), line)
+            self.assertIn(parts[0], ("agni.alloc", "agni.free", "agni.drop"), line)
             if parts[-1] == "main.Item":
-                if parts[0] == "crux.alloc":
+                if parts[0] == "agni.alloc":
                     ids.append(parts[1])
                 events.append((parts[0], parts[1]))
             elif parts[-1] == "main.Held":
@@ -125,9 +125,9 @@ class Lifetimes(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
         expected = []
         for size in groups:
-            expected.extend(("crux.alloc", i) for i in ids[:size])
+            expected.extend(("agni.alloc", i) for i in ids[:size])
             for i in reversed(ids[:size]):
-                expected.extend([("crux.drop", None), ("crux.free", i)])
+                expected.extend([("agni.drop", None), ("agni.free", i)])
             ids = ids[size:]
         self.assertEqual(events, expected)
 
@@ -158,7 +158,7 @@ class Lifetimes(unittest.TestCase):
                     if opt == 0:
                         ir = "".join(p.read_text(encoding="utf-8") for p in cache.glob("cache/*/ir/*.ll"))
                         # The LLVM printer quotes symbols containing '$' in sanitizer builds.
-                        ir = re.sub(r'@"(crux_fn_main\$[\w.$]+)"', r'@\1', ir)
+                        ir = re.sub(r'@"(agni_fn_main\$[\w.$]+)"', r'@\1', ir)
                         if case == "sync":
                             self.check_sync(ir)
                         else:

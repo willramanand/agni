@@ -26,7 +26,7 @@
 namespace Agni
 {
 
-inline constexpr char k_DaemonMagic[8] = {'C', 'L', 'X', 'D', '0', '1', '\0', '\0'};
+inline constexpr char k_DaemonMagic[8] = {'A', 'G', 'N', 'D', '0', '1', '\0', '\0'};
 inline constexpr uint32_t k_DaemonProtocolVersion = 2;
 inline constexpr uint32_t k_DaemonHeaderBytes = 20;
 inline constexpr uint32_t k_DaemonMaxFrameBytes = 4U * 1024U * 1024U; // 4 MiB

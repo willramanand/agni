@@ -97,7 +97,7 @@ auto ProgramRun::Execute(CompileResult& out) const -> std::expected<int, Project
         out.m_Phases.push_back({"execution", ElapsedMilliseconds(k_PhaseStart), std::nullopt});
         // H1.6 (D85): a panic trace in stderr is symbolized against the exe just
         // run.
-        if (out.m_Program->m_Err.find("crux-frame ") != std::string::npos)
+        if (out.m_Program->m_Err.find("agni-frame ") != std::string::npos)
         {
             std::string warning;
             out.m_Program->m_Err = SymbolizeLog(m_Destination, out.m_Program->m_Err, warning);

@@ -29,7 +29,7 @@ void AppendGenericNames(std::string& out, const std::vector<GenericParam>& gener
     {
         const auto& g = generics[gi];
         // DF.3a: the `linear` / `ref` prefixes change which instances exist
-        // (crux-deep-9).
+        // (agni-deep-9).
         out.push_back(gi == 0 ? '<' : ',');
         if (g.m_Linear)
         {

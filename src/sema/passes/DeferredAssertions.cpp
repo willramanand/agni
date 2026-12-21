@@ -572,7 +572,7 @@ void SpecializeDualKindDefaults(const Program& program,
                     const AstArenaScope k_ArenaScope(EnsureArena(use.m_Unit->m_Module).get());
                     auto spec = std::make_unique<Function>();
                     spec->m_Name = tmpl->m_Name + (k_KeepRecord ? "$rec" : "$enum");
-                    spec->m_LinkName = "crux_fn_" + use.m_Unit->m_Module.m_Name + "$$spec$" +
+                    spec->m_LinkName = "agni_fn_" + use.m_Unit->m_Module.m_Name + "$$spec$" +
                                        (use.m_Interface ? use.m_Interface->m_ModuleName : std::string{}) + '$' +
                                        (use.m_Interface ? use.m_Interface->m_Name : std::string{}) + '.' +
                                        use.m_Method + (k_KeepRecord ? "$rec" : "$enum");

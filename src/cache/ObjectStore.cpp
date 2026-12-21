@@ -39,7 +39,7 @@ auto ExecutableRecord(const Digest& secret, std::string_view linkIdentity, const
                       const Fs::path& executable, FileDigest* product) -> std::optional<Digest>
 {
     Hasher hasher(secret);
-    hasher.Update("crux-exe-1\n");
+    hasher.Update("agni-exe-1\n");
     HashField(hasher, linkIdentity);
     HashField(hasher, std::to_string(keys.size()));
     for (const auto& key : keys)
@@ -47,7 +47,7 @@ auto ExecutableRecord(const Digest& secret, std::string_view linkIdentity, const
         HashField(hasher, key);
     }
     Hasher file(secret);
-    file.Update("crux-file-1\n");
+    file.Update("agni-file-1\n");
     // No size limit: a large executable must not fail every build.
     const auto k_Streamed = StreamFile(hasher, executable, UINT64_MAX, product ? &file : nullptr);
     if (!k_Streamed)
@@ -90,7 +90,7 @@ auto ObjectStore::Get(const Digest& key, const Digest& digest, uint64_t size, St
     // bytes of a regular non-link file and compares the keyed BLAKE3
     // `product_digest` against the MAC'd manifest.
     Hasher hasher(m_Secret);
-    hasher.Update("crux-file-1\n");
+    hasher.Update("agni-file-1\n");
     const auto k_Streamed = StreamFile(hasher, k_File, size, nullptr, bytes);
     if (!k_Streamed || k_Streamed->m_Size != size || k_Streamed->m_More)
     {

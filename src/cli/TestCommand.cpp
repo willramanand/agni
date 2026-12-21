@@ -100,7 +100,7 @@ auto RunBundledProgram(const Fs::path& executable, size_t slot) -> std::expected
     }
     result.m_Program = std::move(*proc);
     result.m_Phases.push_back({"execution", Agni::Cli::ElapsedMilliseconds(k_PhaseStart), std::nullopt});
-    if (result.m_Program->m_Err.find("crux-frame ") != std::string::npos)
+    if (result.m_Program->m_Err.find("agni-frame ") != std::string::npos)
     {
         std::string warning;
         result.m_Program->m_Err = SymbolizeLog(executable, result.m_Program->m_Err, warning);

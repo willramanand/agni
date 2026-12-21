@@ -85,7 +85,7 @@ auto CheckSnapshot(bool package) -> bool
         auto outer = Agni::ParsePackageSnapshot(k_Secret, "demo", k_Context, std::move(data));
         return outer ? std::optional<Agni::StdSnapshot>(std::move(outer->m_Bundle)) : std::nullopt;
     };
-    const std::string_view k_Magic(package ? "CXPK01\0\0" : "CXMD01\0\0", 8);
+    const std::string_view k_Magic(package ? "AGPK01\0\0" : "AGMD01\0\0", 8);
     const char k_Version = package ? 11 : 23;
     if (!Require(k_Bytes->size() >= 48 && k_Bytes->starts_with(k_Magic) && (*k_Bytes)[8] == k_Version &&
                      k_Bytes->substr(9, 7) == std::string(7, '\0'),

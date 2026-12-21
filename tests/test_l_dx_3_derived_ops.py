@@ -192,7 +192,7 @@ fn main(): i32 {
         warm_cache = self.root / "warm-proj"
         for opt in ("--opt-level=0", "--opt-level=2"):
             self.build_and_run(f"structs_clean", program, opt=opt, std_cache=clean_std)
-        # Second build reusing populated std_cache checks hydrated std.cxmod parity.
+        # Second build reusing populated std_cache checks hydrated std.agnimod parity.
         self.build_and_run(
             "structs_hydrated",
             program,

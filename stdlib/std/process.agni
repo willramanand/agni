@@ -30,7 +30,7 @@ pub import std::process::pipe::ChildStdout;
 pub fn exit(code: i64): never {
     /// SAFETY(ffi): Flushes buffered runtime stdout prior to terminating process.
     unsafe {
-        rt::crux_rt_flush_stdout();
+        rt::agni_rt_flush_stdout();
     }
     // The low 32 bits as a C `int` (two's complement), like `main`'s status (D-B4).
     var low = code & 0xFFFFFFFF;

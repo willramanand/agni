@@ -1,7 +1,7 @@
 install(TARGETS agni RUNTIME DESTINATION bin)
 install(DIRECTORY "${AGNI_STDLIB_DIR}/" DESTINATION share/agni/stdlib FILES_MATCHING PATTERN "*.agni")
 # H1.3b debugger formatters (docs/history.md#toolchain "Debugger formatters").
-install(FILES runtime/debug/crux.natvis runtime/debug/crux_lldb.py runtime/debug/crux_gdb.py
+install(FILES runtime/debug/agni.natvis runtime/debug/agni_lldb.py runtime/debug/agni_gdb.py
   DESTINATION share/agni/debug)
 install(FILES third_party/tomlplusplus/LICENSE third_party/tomlplusplus/NOTICE.md DESTINATION share/licenses/agni/tomlplusplus)
 install(FILES third_party/llvm/LICENSE.TXT DESTINATION share/licenses/agni RENAME LICENSE-LLVM.txt)

@@ -38,7 +38,7 @@ def build(executable, root, name, jobs, placement):
         raise AssertionError((name, run.returncode, run.stdout, run.stderr))
     verdict = json.loads(report.read_text(encoding="utf-8"))
     expected = {
-        f"crux_fn_main${fn}(N{len(arg)}:{arg})"
+        f"agni_fn_main${fn}(N{len(arg)}:{arg})"
         for fn in ("relay", "leaf", "$drop.Holder")
         for arg in ("u8", "u16")
     }

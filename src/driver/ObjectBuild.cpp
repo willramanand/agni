@@ -54,7 +54,7 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
     // H7.0b (D919): `build --emit-obj` lowers and emits every CGU for the
     // selected profile into the `output` directory as `cgu-<i>.o` (COFF / ELF /
     // Mach-O per the triple) and stops: no store, no runtime object, no link, no
-    // no-op manifest. The objects reference the runtime (`crux_panic` ..)
+    // no-op manifest. The objects reference the runtime (`agni_panic` ..)
     // undefined; linking them is the caller's (H8 owns cross links). Sequential,
     // one LLVM context per CGU.
     const auto k_Fail = [&](std::string code, std::string message) -> int

@@ -56,7 +56,7 @@ struct Unit
     // primitives such as the unchecked StringView retype (D556).
     bool m_ShippedStd = false;
     // Phase 8A: true when this `shipped_std` unit was hydrated from a verified
-    // binary `std.cxmod` snapshot (already target-selected, checked, and
+    // binary `std.agnimod` snapshot (already target-selected, checked, and
     // borrow-checked).
     bool m_SnapshotHydrated = false;
     std::vector<Span> m_InactiveSpans;

@@ -61,7 +61,7 @@ static DEFAULT_K1: Atomic<u64> = Atomic.new(0);
 // runtime/os_random.c (shared with std::random::os). Referenced only from the generic
 // `Map.default_keys`, so the reference (and on Windows the bcrypt import library) exists only
 // in programs that instantiate a default-keyed map; this module imports no OS-layer module.
-extern C fn crux_rt_os_random(out: u8*, len: usize): i32;
+extern C fn agni_rt_os_random(out: u8*, len: usize): i32;
 
 // The published default key, if any.
 fn cached_default_keys(): (u64, u64)? {
@@ -403,9 +403,9 @@ fn Map.default_keys(): (u64, u64) {
     }
     var buf: u8[16] = [0; 16];
     var status: i32 = -1;
-    /// SAFETY(ffi): `buf` is a live 16-byte stack buffer writable by `crux_rt_os_random`.
+    /// SAFETY(ffi): `buf` is a live 16-byte stack buffer writable by `agni_rt_os_random`.
     unsafe {
-        status = crux_rt_os_random(&raw mut buf[0], 16);
+        status = agni_rt_os_random(&raw mut buf[0], 16);
     }
     assert(status == 0, "std::collection::Map: OS random source failed");
     return publish_default_keys(

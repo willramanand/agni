@@ -511,7 +511,7 @@ class L43InstanceVerdictCacheTests(unittest.TestCase):
             ("payload_flip", bytes(payload_flipped)),
             ("truncated", valid[: max(16, len(valid) // 2)]),
             ("trailing", valid + b"TRAILING_GARBAGE\n"),
-            ("oversized", b"crux-instance-verdict 1\n" + b"A" * (9 * 1024 * 1024)),
+            ("oversized", b"agni-instance-verdict 1\n" + b"A" * (9 * 1024 * 1024)),
         ]
         nonce = 1
         for label, corrupt in cases:

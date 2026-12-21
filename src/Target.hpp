@@ -101,7 +101,7 @@ auto KnownTargetFeature(const TargetDescription& target, std::string_view name) 
 auto TargetFeatureClosure(const TargetDescription& target, const std::vector<std::string>& names)
     -> std::vector<std::string>;
 // H7.4 (spec 15 SIMD rule 8): the bit of `name` in the run-time detected feature word
-// (runtime/cpu.c `crux_cpu_features`, same order), or -1 when `target` does not detect it.
+// (runtime/cpu.c `agni_cpu_features`, same order), or -1 when `target` does not detect it.
 // Bit 63 marks the word as filled.
 auto RuntimeFeatureBit(const TargetDescription& target, std::string_view name) -> int;
 // The LLVM `target-features` string (`+a,+b,-c`) of a non-default configuration; empty for

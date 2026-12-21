@@ -22,7 +22,7 @@ pub fn RandomError.description(self: &Self): StringView {
 // (BCryptGenRandom / getrandom / arc4random_buf), which also names the bcrypt import library
 // on Windows, so only programs that reach this source link it (pay for what you use). `0` once
 // `len` bytes at `out` are filled, `-1` when the OS source failed.
-extern C fn crux_rt_os_random(out: u8*, len: usize): i32;
+extern C fn agni_rt_os_random(out: u8*, len: usize): i32;
 
 /// Fills `out` with cryptographically strong random bytes from the host OS.
 /// @fails unavailable if the OS random source failed or is unsupported on this target.
@@ -66,9 +66,9 @@ pub fn fill(out: SliceMut<u8>) {
 
 fn try_fill_from_runtime(ptr: u8*, total: usize): bool {
     var status: i32 = -1;
-    /// SAFETY(ffi): `ptr` spans `total` writable bytes in caller `out` slice for `crux_rt_os_random`.
+    /// SAFETY(ffi): `ptr` spans `total` writable bytes in caller `out` slice for `agni_rt_os_random`.
     unsafe {
-        status = crux_rt_os_random(ptr, total);
+        status = agni_rt_os_random(ptr, total);
     }
     return status == 0;
 }

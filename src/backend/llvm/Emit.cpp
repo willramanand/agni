@@ -66,7 +66,7 @@ void InitializeCoffAsanOptions(const LlvmApi& api)
                    [&api]
                    {
                        // COFF has no weak non-COMDAT symbols for ASan's `__odr_asan_gen_*`
-                       // indicators, so multi-CGU `linkonce_odr` COMDAT vtables (`crux_vt$*`)
+                       // indicators, so multi-CGU `linkonce_odr` COMDAT vtables (`agni_vt$*`)
                        // would fail linking with duplicate ODR indicator symbols unless ODR
                        // indicators are disabled for COFF ASan builds.
                        static const char* const k_Arguments[] = {k_ToolName.data(), "-asan-use-odr-indicator=0"};

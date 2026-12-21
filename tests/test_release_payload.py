@@ -66,7 +66,7 @@ class Distribution(unittest.TestCase):
         stage = self.root / "stage"
         synthetic_stage(stage, True)
         for name in ("bin/agni.exe", "share/agni/stdlib/std/math.agni", "share/licenses/agni/LICENSE-LLVM.txt",
-                     "share/agni/debug/crux_gdb.py", payload.VENDOR + "/zlib-ng/ARCHIVES"):
+                     "share/agni/debug/agni_gdb.py", payload.VENDOR + "/zlib-ng/ARCHIVES"):
             with self.subTest(name=name):
                 p = stage / name
                 original = p.read_bytes()

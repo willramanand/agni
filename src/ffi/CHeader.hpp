@@ -29,7 +29,7 @@ struct CHeaderOptions
 struct CHeader
 {
     std::string m_Text;
-    // `<PREFIX>_CRUX_ABI_<hash>`: hash of the header's declarations. The header
+    // `<PREFIX>_AGNI_ABI_<hash>`: hash of the header's declarations. The header
     // references it, the library must define it (LoweringOptions::abi_symbol): a
     // stale header fails to link.
     std::string m_AbiSymbol;

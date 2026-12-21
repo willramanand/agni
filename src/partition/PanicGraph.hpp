@@ -15,7 +15,7 @@ namespace Agni
 class PanicGraph
 {
 public:
-    static constexpr std::string_view k_AllocationSymbol = "crux_allocate";
+    static constexpr std::string_view k_AllocationSymbol = "agni_allocate";
     void AddModule(std::string_view text);
 
     // Breadth-first search in first-call order. Display names are also the

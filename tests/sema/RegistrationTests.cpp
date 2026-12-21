@@ -58,7 +58,7 @@ void TestOperationReadiness()
     auto& unit = *program.m_Units.front();
     auto& function = unit.m_Module.m_Functions.front();
     function.m_AsyncFunction = true;
-    function.m_LinkName = "crux_fn_test$work";
+    function.m_LinkName = "agni_fn_test$work";
     const auto k_Count = program.m_Structures->size();
     std::map<std::string, Type> types;
     RecordAssociatedOperation(program, unit, nullptr, function, "work", types);

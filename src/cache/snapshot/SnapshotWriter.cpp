@@ -92,7 +92,7 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
         {
             if (k_StrictStdAudit)
             {
-                std::fprintf(stderr, "internal: std.cxmod refuses %s: %s `%s`\n", u.m_Module.m_Name.c_str(), why,
+                std::fprintf(stderr, "internal: std.agnimod refuses %s: %s `%s`\n", u.m_Module.m_Name.c_str(), why,
                              f.m_Name.c_str());
                 std::fflush(stderr);
                 std::_Exit(70);
@@ -334,7 +334,7 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
                     names += (names.empty() ? "" : ", ") + n;
                 }
                 std::fprintf(stderr,
-                             "internal: std.cxmod drops %zu std async operation "
+                             "internal: std.agnimod drops %zu std async operation "
                              "type(s) it cannot "
                              "write: %s\n",
                              droppedOps.size(), names.c_str());
@@ -431,7 +431,7 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
         {
             names += (names.empty() ? "" : ", ") + n;
         }
-        std::fprintf(stderr, "internal: std.cxmod drops %zu std instance(s) it cannot write: %s\n",
+        std::fprintf(stderr, "internal: std.agnimod drops %zu std instance(s) it cannot write: %s\n",
                      selection.m_Unwritable.size(), names.c_str());
         std::fflush(stderr);
         std::_Exit(70);

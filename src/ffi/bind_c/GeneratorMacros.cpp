@@ -389,7 +389,7 @@ auto FloatLiteral(double value) -> std::string
 
 // Numeric object-like macros (R6a.9b): a second parse of a synthetic TU that
 // includes the header and declares `static const __typeof__((M))
-// crux_bind_c_macro_N = (M);` per macro; clang evaluates each initializer. Not
+// agni_bind_c_macro_N = (M);` per macro; clang evaluates each initializer. Not
 // an integer / finite floating constant -> listed (E0606).
 void EvaluateMacros(const LibClang& clang, CXIndex index, const Fs::path& header,
                     const std::vector<std::string>& arguments, Generator& generator, bool stringMacros)
@@ -405,7 +405,7 @@ void EvaluateMacros(const LibClang& clang, CXIndex index, const Fs::path& header
         const std::string& m = macros[i];
         source += "static const __typeof__((";
         source += m;
-        source += ")) crux_bind_c_macro_";
+        source += ")) agni_bind_c_macro_";
         source += std::to_string(i);
         source += " = (";
         source += m;
@@ -444,7 +444,7 @@ void EvaluateMacros(const LibClang& clang, CXIndex index, const Fs::path& header
                     return CxChildVisitContinue;
                 }
                 // Only the synthetic file's own declarations: the untrusted header
-                // may declare a `crux_bind_c_macro_*` name too (a non-number must not
+                // may declare a `agni_bind_c_macro_*` name too (a non-number must not
                 // throw, nor win).
                 CXFile file = nullptr;
                 unsigned line = 0;
@@ -458,7 +458,7 @@ void EvaluateMacros(const LibClang& clang, CXIndex index, const Fs::path& header
                     return CxChildVisitContinue;
                 }
                 const std::string k_Var = Text(*s.m_Clang, s.m_Clang->m_ClangGetCursorSpelling(cursor));
-                constexpr std::string_view k_Prefix = "crux_bind_c_macro_";
+                constexpr std::string_view k_Prefix = "agni_bind_c_macro_";
                 if (k_Var.starts_with(k_Prefix))
                 {
                     const std::string_view k_Digits = std::string_view(k_Var).substr(k_Prefix.size());

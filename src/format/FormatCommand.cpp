@@ -268,7 +268,7 @@ auto RunAgniFormatter(int argc, const char* const* argv, const std::string* stan
             data = &k_Empty;
         }
     }
-    return agni_fmt_run(packed.data(), packed.size(), data, inputSize);
+    return fmt_bridge_run(packed.data(), packed.size(), data, inputSize);
 }
 
 auto Input() -> std::expected<std::string, FormatError>
@@ -400,8 +400,8 @@ void Report(int code, bool check, const std::vector<FileEdit>& files, const std:
 // Called synchronously before any edit. Reuse the parser's locations on the
 // exact rejected bytes. Do not reopen the file, re-read stdin or apply edits.
 // NOLINTNEXTLINE(readability-identifier-naming) -- Exported C ABI callback for bootstrapped agni_fmt.
-extern "C" void agni_fmt_refused(const uint8_t* name, size_t nameLen, const uint8_t* data, size_t len,
-                                 uint32_t reason) noexcept
+extern "C" void fmt_bridge_refused(const uint8_t* name, size_t nameLen, const uint8_t* data, size_t len,
+                                   uint32_t reason) noexcept
 {
     std::cerr << "FMT0003: source cannot be formatted safely; no edits applied\n";
     const std::string k_Path = name ? BytesToString(name, nameLen) : std::string("<input>");

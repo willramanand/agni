@@ -313,7 +313,7 @@ fn need_plain<T: Plain>(v: T) {}
                 src.write_text(text, encoding="utf-8")
                 t_clean = self.root / f"{label}.clean.json"
                 t_warm = self.root / f"{label}.warm.json"
-                # `build` (full stdlib) populates `std.cxmod` under L5.3 and verifies snapshot hits;
+                # `build` (full stdlib) populates `std.agnimod` under L5.3 and verifies snapshot hits;
                 # `check` also verifies parity across clean and cached runs.
                 clean = self.invoke("check", src, "--format", "json", "--diagnostics-version", "1.2",
                                     "--timings", t_clean, "-j", "2", AGNI_STD_SNAPSHOT="off")
@@ -338,7 +338,7 @@ fn need_plain<T: Plain>(v: T) {}
                     self.assertEqual(warm_counters["std_snapshot_hit"], 1, warm_counters)
 
         # Corrupted snapshot bytes must fail verification and fall back cleanly.
-        snaps = list(std_cache.rglob("*.cxmod"))
+        snaps = list(std_cache.rglob("*.agnimod"))
         self.assertTrue(snaps, list(std_cache.rglob("*")))
         for snap in snaps:
             raw = bytearray(snap.read_bytes())

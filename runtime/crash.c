@@ -10,17 +10,17 @@
 // library adds nothing to a program that never installs the handler.
 #pragma comment(lib, "advapi32.lib")
 
-typedef BOOL(WINAPI* CruxMiniDumpWriteDumpFn)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE,
+typedef BOOL(WINAPI* AgniMiniDumpWriteDumpFn)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE,
                                               PMINIDUMP_EXCEPTION_INFORMATION,
                                               PMINIDUMP_USER_STREAM_INFORMATION,
                                               PMINIDUMP_CALLBACK_INFORMATION);
 
-#define CRUX_CRASH_ERR_NOT_EXE (-1)
-#define CRUX_CRASH_ERR_ALREADY (-2)
-#define CRUX_CRASH_ERR_INVALID (-3)
-#define CRUX_CRASH_DIR_CAP (MAX_PATH * 2)
+#define AGNI_CRASH_ERR_NOT_EXE (-1)
+#define AGNI_CRASH_ERR_ALREADY (-2)
+#define AGNI_CRASH_ERR_INVALID (-3)
+#define AGNI_CRASH_DIR_CAP (MAX_PATH * 2)
 // How long a faulting thread or dump_now waits for the dump thread (design: at most 30 s).
-#define CRUX_CRASH_WAIT_MS 30000
+#define AGNI_CRASH_WAIT_MS 30000
 
 static int crux_crash_installed = 0;
 static long crux_crash_busy = 0;
@@ -31,16 +31,16 @@ static uint64_t crux_crash_seq = 0;
 static int crux_crash_worker_stuck = 0;
 // The directory of the request in flight. The request never points at a caller's stack, so a
 // dump_now that timed out cannot leave the dump thread reading a dead frame.
-static wchar_t crux_crash_req_dir_w[CRUX_CRASH_DIR_CAP];
+static wchar_t crux_crash_req_dir_w[AGNI_CRASH_DIR_CAP];
 // Owner-only DACL for dumps / reports ("D:P(A;;FA;;;OW)", built at install: the filter never
 // allocates). NULL until install; dump_now without install builds a temporary one.
 static PSECURITY_DESCRIPTOR crux_crash_sd = NULL;
 
 static HMODULE crux_dbghelp_mod = NULL;
-static CruxMiniDumpWriteDumpFn crux_minidump_fn = NULL;
-static LPTOP_LEVEL_EXCEPTION_FILTER crux_prev_filter = NULL;
+static AgniMiniDumpWriteDumpFn crux_minidump_fn = NULL;
+static LPTOP_LEVEL_EXCEPTION_FILTER agni_prev_filter = NULL;
 
-static wchar_t crux_crash_dir_w[CRUX_CRASH_DIR_CAP];
+static wchar_t crux_crash_dir_w[AGNI_CRASH_DIR_CAP];
 static int crux_crash_dump_kind = 0;
 static uint32_t crux_crash_keep_last = 5;
 
@@ -57,7 +57,7 @@ typedef struct {
     uint32_t keep_last;
     int quit;
     int err;
-} CruxCrashRequest;
+} AgniCrashRequest;
 
 // A protected DACL with one ACE: full access for the file's owner (OWNER RIGHTS), nobody else.
 // Free with LocalFree. NULL on failure (the caller then refuses to write).
@@ -70,23 +70,23 @@ static PSECURITY_DESCRIPTOR crux_crash_owner_only_sd(void) {
     return sd;
 }
 
-static CruxCrashRequest crux_crash_req;
+static AgniCrashRequest crux_crash_req;
 
 static void crux_crash_stack_init(void) {
     ULONG guarantee = 65536;
     SetThreadStackGuarantee(&guarantee);
 }
 
-static int crux_utf8_to_wide_dir(const char* dir_utf8, size_t dir_len, wchar_t* out,
+static int agni_utf8_to_wide_dir(const char* dir_utf8, size_t dir_len, wchar_t* out,
                                  size_t out_cap) {
     if (!dir_utf8 || dir_len == 0 || dir_len > 32767) {
-        return CRUX_CRASH_ERR_INVALID;
+        return AGNI_CRASH_ERR_INVALID;
     }
     int needed = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, dir_utf8, (int)dir_len, out,
                                      (int)(out_cap - 1));
     if (needed <= 0) {
         DWORD err = GetLastError();
-        return err ? (int)err : CRUX_CRASH_ERR_INVALID;
+        return err ? (int)err : AGNI_CRASH_ERR_INVALID;
     }
     while (needed > 1 && (out[needed - 1] == L'\\' || out[needed - 1] == L'/')) {
         --needed;
@@ -103,7 +103,7 @@ static int crux_utf8_to_wide_dir(const char* dir_utf8, size_t dir_len, wchar_t* 
     return 0;
 }
 
-static void crux_write_stderr_raw(const char* text) {
+static void agni_write_stderr_raw(const char* text) {
     if (!text) {
         return;
     }
@@ -114,12 +114,12 @@ static void crux_write_stderr_raw(const char* text) {
     }
 }
 
-static void crux_prune_crash_dir(const wchar_t* dir_w, uint32_t keep_last) {
+static void agni_prune_crash_dir(const wchar_t* dir_w, uint32_t keep_last) {
     if (keep_last == 0 || !dir_w || !dir_w[0]) {
         return;
     }
-    wchar_t pattern[CRUX_CRASH_DIR_CAP + 16];
-    swprintf(pattern, CRUX_CRASH_DIR_CAP + 16, L"%ls\\*.dmp", dir_w);
+    wchar_t pattern[AGNI_CRASH_DIR_CAP + 16];
+    swprintf(pattern, AGNI_CRASH_DIR_CAP + 16, L"%ls\\*.dmp", dir_w);
     for (;;) {
         WIN32_FIND_DATAW fd;
         HANDLE hf = FindFirstFileW(pattern, &fd);
@@ -143,8 +143,8 @@ static void crux_prune_crash_dir(const wchar_t* dir_w, uint32_t keep_last) {
         if (count <= keep_last || !oldest[0]) {
             return;
         }
-        wchar_t target[CRUX_CRASH_DIR_CAP + MAX_PATH + 4];
-        swprintf(target, CRUX_CRASH_DIR_CAP + MAX_PATH + 4, L"%ls\\%ls", dir_w, oldest);
+        wchar_t target[AGNI_CRASH_DIR_CAP + MAX_PATH + 4];
+        swprintf(target, AGNI_CRASH_DIR_CAP + MAX_PATH + 4, L"%ls\\%ls", dir_w, oldest);
         if (!DeleteFileW(target)) {
             // A locked / ACL-protected oldest dump stays the oldest: retrying it would spin
             // forever (and hang dump_now behind the dump thread). Leave the rest (RO review 10).
@@ -153,13 +153,13 @@ static void crux_prune_crash_dir(const wchar_t* dir_w, uint32_t keep_last) {
         size_t len = wcslen(oldest);
         if (len >= 4 && wcscmp(oldest + len - 4, L".dmp") == 0) {
             oldest[len - 4] = L'\0';
-            swprintf(target, CRUX_CRASH_DIR_CAP + MAX_PATH + 4, L"%ls\\%ls.txt", dir_w, oldest);
+            swprintf(target, AGNI_CRASH_DIR_CAP + MAX_PATH + 4, L"%ls\\%ls.txt", dir_w, oldest);
             DeleteFileW(target);
         }
     }
 }
 
-static int crux_execute_dump_request(const CruxCrashRequest* req, CruxMiniDumpWriteDumpFn md_fn) {
+static int crux_execute_dump_request(const AgniCrashRequest* req, AgniMiniDumpWriteDumpFn md_fn) {
     FILETIME ft;
     GetSystemTimeAsFileTime(&ft);
     uint64_t ts = ((uint64_t)ft.dwHighDateTime << 32) | (uint64_t)ft.dwLowDateTime;
@@ -170,8 +170,8 @@ static int crux_execute_dump_request(const CruxCrashRequest* req, CruxMiniDumpWr
     swprintf(base_name, 96, L"%016llx-%lu-%06llu", (unsigned long long)ts, (unsigned long)pid,
              (unsigned long long)seq);
 
-    wchar_t dmp_path[CRUX_CRASH_DIR_CAP + 128];
-    swprintf(dmp_path, CRUX_CRASH_DIR_CAP + 128, L"%ls\\%ls.dmp", req->dir_w, base_name);
+    wchar_t dmp_path[AGNI_CRASH_DIR_CAP + 128];
+    swprintf(dmp_path, AGNI_CRASH_DIR_CAP + 128, L"%ls\\%ls.dmp", req->dir_w, base_name);
 
     if (req->sd == NULL) {
         return (int)ERROR_INVALID_SECURITY_DESCR;
@@ -213,14 +213,14 @@ static int crux_execute_dump_request(const CruxCrashRequest* req, CruxMiniDumpWr
         uint64_t ex_addr = req->ep->ExceptionRecord
                                ? (uint64_t)(uintptr_t)req->ep->ExceptionRecord->ExceptionAddress
                                : 0;
-        wchar_t txt_path[CRUX_CRASH_DIR_CAP + 128];
-        swprintf(txt_path, CRUX_CRASH_DIR_CAP + 128, L"%ls\\%ls.txt", req->dir_w, base_name);
+        wchar_t txt_path[AGNI_CRASH_DIR_CAP + 128];
+        swprintf(txt_path, AGNI_CRASH_DIR_CAP + 128, L"%ls\\%ls.txt", req->dir_w, base_name);
         HANDLE h_txt =
             CreateFileW(txt_path, GENERIC_WRITE, 0, &sa, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
         char report[512];
         int is_so = (ex_code == EXCEPTION_STACK_OVERFLOW);
         int n = snprintf(report, sizeof(report),
-                         "crux-crash-1\ncode=0x%08lx\naddress=0x%llx\nthread=%lu\n%s"
+                         "agni-crash-1\ncode=0x%08lx\naddress=0x%llx\nthread=%lu\n%s"
                          "dump=%016llx-%lu-%06llu.dmp\n",
                          (unsigned long)ex_code, (unsigned long long)ex_addr,
                          (unsigned long)req->tid, is_so ? "error=P0007 stack overflow\n" : "",
@@ -231,17 +231,17 @@ static int crux_execute_dump_request(const CruxCrashRequest* req, CruxMiniDumpWr
             CloseHandle(h_txt);
         }
         if (is_so) {
-            crux_write_stderr_raw("P0007 stack overflow (crux-crash-1)\n");
+            agni_write_stderr_raw("P0007 stack overflow (agni-crash-1)\n");
         } else {
             char msg[160];
-            snprintf(msg, sizeof(msg), "crux-crash-1 code=0x%08lx thread=%lu\n",
+            snprintf(msg, sizeof(msg), "agni-crash-1 code=0x%08lx thread=%lu\n",
                      (unsigned long)ex_code, (unsigned long)req->tid);
-            crux_write_stderr_raw(msg);
+            agni_write_stderr_raw(msg);
         }
     }
 
     if (result == 0) {
-        crux_prune_crash_dir(req->dir_w, req->keep_last);
+        agni_prune_crash_dir(req->dir_w, req->keep_last);
     }
     return result;
 }
@@ -254,14 +254,14 @@ static DWORD WINAPI crux_crash_worker(LPVOID unused) {
             SetEvent(crux_crash_done_ev);
             return 0;
         }
-        CruxMiniDumpWriteDumpFn fn = crux_minidump_fn;
+        AgniMiniDumpWriteDumpFn fn = crux_minidump_fn;
         crux_crash_req.err =
             fn ? crux_execute_dump_request(&crux_crash_req, fn) : (int)ERROR_MOD_NOT_FOUND;
         SetEvent(crux_crash_done_ev);
     }
 }
 
-static LONG WINAPI crux_unhandled_exception_filter(EXCEPTION_POINTERS* ep) {
+static LONG WINAPI agni_unhandled_exception_filter(EXCEPTION_POINTERS* ep) {
     if (__atomic_exchange_n(&crux_crash_in_filter, 1, __ATOMIC_ACQ_REL) != 0) {
         for (;;) {
             Sleep(1000);
@@ -277,26 +277,26 @@ static LONG WINAPI crux_unhandled_exception_filter(EXCEPTION_POINTERS* ep) {
         crux_crash_req.quit = 0;
         crux_crash_req.err = 0;
         SetEvent(crux_crash_req_ev);
-        WaitForSingleObject(crux_crash_done_ev, CRUX_CRASH_WAIT_MS);
+        WaitForSingleObject(crux_crash_done_ev, AGNI_CRASH_WAIT_MS);
     }
     // Design: the fault continues to the previous filter, else to the OS (WER, a JIT / attached
     // debugger, the exception exit status), never swallowed here (RO review 8).
-    if (crux_prev_filter != NULL) {
-        return crux_prev_filter(ep);
+    if (agni_prev_filter != NULL) {
+        return agni_prev_filter(ep);
     }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-int crux_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, uint32_t keep_last) {
-    if (crux_rt_is_executable() == 0) {
-        return CRUX_CRASH_ERR_NOT_EXE;
+int agni_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, uint32_t keep_last) {
+    if (agni_rt_is_executable() == 0) {
+        return AGNI_CRASH_ERR_NOT_EXE;
     }
     while (__atomic_exchange_n(&crux_crash_busy, 1, __ATOMIC_ACQUIRE) != 0) {}
     if (crux_crash_installed) {
         __atomic_store_n(&crux_crash_busy, 0, __ATOMIC_RELEASE);
-        return CRUX_CRASH_ERR_ALREADY;
+        return AGNI_CRASH_ERR_ALREADY;
     }
-    int dir_err = crux_utf8_to_wide_dir(dir_utf8, dir_len, crux_crash_dir_w, CRUX_CRASH_DIR_CAP);
+    int dir_err = agni_utf8_to_wide_dir(dir_utf8, dir_len, crux_crash_dir_w, AGNI_CRASH_DIR_CAP);
     if (dir_err != 0) {
         __atomic_store_n(&crux_crash_busy, 0, __ATOMIC_RELEASE);
         return dir_err;
@@ -307,8 +307,8 @@ int crux_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, u
         __atomic_store_n(&crux_crash_busy, 0, __ATOMIC_RELEASE);
         return err ? (int)err : (int)ERROR_MOD_NOT_FOUND;
     }
-    CruxMiniDumpWriteDumpFn fn =
-        (CruxMiniDumpWriteDumpFn)(void*)GetProcAddress(mod, "MiniDumpWriteDump");
+    AgniMiniDumpWriteDumpFn fn =
+        (AgniMiniDumpWriteDumpFn)(void*)GetProcAddress(mod, "MiniDumpWriteDump");
     if (!fn) {
         DWORD err = GetLastError();
         FreeLibrary(mod);
@@ -361,23 +361,23 @@ int crux_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, u
     crux_crash_thread = th;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     crux_crash_stack_init();
-    crux_rt_set_thread_stack_init_hook(crux_crash_stack_init);
-    crux_prev_filter = SetUnhandledExceptionFilter(crux_unhandled_exception_filter);
+    agni_rt_set_thread_stack_init_hook(crux_crash_stack_init);
+    agni_prev_filter = SetUnhandledExceptionFilter(agni_unhandled_exception_filter);
     crux_crash_installed = 1;
     __atomic_store_n(&crux_crash_busy, 0, __ATOMIC_RELEASE);
     return 0;
 }
 
-int crux_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind,
+int agni_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind,
                            uint32_t keep_last) {
-    wchar_t dir_w[CRUX_CRASH_DIR_CAP];
-    int dir_err = crux_utf8_to_wide_dir(dir_utf8, dir_len, dir_w, CRUX_CRASH_DIR_CAP);
+    wchar_t dir_w[AGNI_CRASH_DIR_CAP];
+    int dir_err = agni_utf8_to_wide_dir(dir_utf8, dir_len, dir_w, AGNI_CRASH_DIR_CAP);
     if (dir_err != 0) {
         return dir_err;
     }
     while (__atomic_exchange_n(&crux_crash_busy, 1, __ATOMIC_ACQUIRE) != 0) {}
     HMODULE temp_mod = NULL;
-    CruxMiniDumpWriteDumpFn fn = crux_minidump_fn;
+    AgniMiniDumpWriteDumpFn fn = crux_minidump_fn;
     if (!fn) {
         temp_mod = LoadLibraryExW(L"dbghelp.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!temp_mod) {
@@ -385,7 +385,7 @@ int crux_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind,
             __atomic_store_n(&crux_crash_busy, 0, __ATOMIC_RELEASE);
             return err ? (int)err : (int)ERROR_MOD_NOT_FOUND;
         }
-        fn = (CruxMiniDumpWriteDumpFn)(void*)GetProcAddress(temp_mod, "MiniDumpWriteDump");
+        fn = (AgniMiniDumpWriteDumpFn)(void*)GetProcAddress(temp_mod, "MiniDumpWriteDump");
         if (!fn) {
             DWORD err = GetLastError();
             FreeLibrary(temp_mod);
@@ -403,8 +403,8 @@ int crux_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind,
             }
             crux_crash_worker_stuck = 0;
         }
-        wcsncpy(crux_crash_req_dir_w, dir_w, CRUX_CRASH_DIR_CAP - 1);
-        crux_crash_req_dir_w[CRUX_CRASH_DIR_CAP - 1] = L'\0';
+        wcsncpy(crux_crash_req_dir_w, dir_w, AGNI_CRASH_DIR_CAP - 1);
+        crux_crash_req_dir_w[AGNI_CRASH_DIR_CAP - 1] = L'\0';
         crux_crash_req.tid = GetCurrentThreadId();
         crux_crash_req.ep = NULL;
         crux_crash_req.dir_w = crux_crash_req_dir_w;
@@ -416,7 +416,7 @@ int crux_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind,
         SetEvent(crux_crash_req_ev);
         // Bounded (RO review 10): a dump thread stuck in dbghelp or on a locked file cannot
         // hang the caller.
-        if (WaitForSingleObject(crux_crash_done_ev, CRUX_CRASH_WAIT_MS) == WAIT_OBJECT_0) {
+        if (WaitForSingleObject(crux_crash_done_ev, AGNI_CRASH_WAIT_MS) == WAIT_OBJECT_0) {
             res = crux_crash_req.err;
         } else {
             crux_crash_worker_stuck = 1;
@@ -424,7 +424,7 @@ int crux_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind,
         }
     } else {
         PSECURITY_DESCRIPTOR sd = crux_crash_owner_only_sd();
-        CruxCrashRequest req;
+        AgniCrashRequest req;
         req.tid = GetCurrentThreadId();
         req.ep = NULL;
         req.dir_w = dir_w;
@@ -445,15 +445,15 @@ int crux_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind,
     return res;
 }
 
-void crux_rt_crash_uninstall(void) {
+void agni_rt_crash_uninstall(void) {
     while (__atomic_exchange_n(&crux_crash_busy, 1, __ATOMIC_ACQUIRE) != 0) {}
     if (!crux_crash_installed) {
         __atomic_store_n(&crux_crash_busy, 0, __ATOMIC_RELEASE);
         return;
     }
-    SetUnhandledExceptionFilter(crux_prev_filter);
-    crux_prev_filter = NULL;
-    crux_rt_set_thread_stack_init_hook(NULL);
+    SetUnhandledExceptionFilter(agni_prev_filter);
+    agni_prev_filter = NULL;
+    agni_rt_set_thread_stack_init_hook(NULL);
     int worker_exited = 1;
     if (crux_crash_thread && crux_crash_req_ev && crux_crash_done_ev) {
         if (crux_crash_worker_stuck && WaitForSingleObject(crux_crash_done_ev, 0) == WAIT_OBJECT_0) {
@@ -501,41 +501,41 @@ void crux_rt_crash_uninstall(void) {
 #include <sys/mman.h>
 #include <unistd.h>
 
-#define CRUX_CRASH_ERR_NOT_EXE (-1)
-#define CRUX_CRASH_ERR_ALREADY (-2)
-#define CRUX_CRASH_ERR_INVALID (-3)
+#define AGNI_CRASH_ERR_NOT_EXE (-1)
+#define AGNI_CRASH_ERR_ALREADY (-2)
+#define AGNI_CRASH_ERR_INVALID (-3)
 // Per-thread signal stack (the handler runs here when the thread's own stack overflowed).
-#define CRUX_CRASH_ALTSTACK_SIZE (64 * 1024)
+#define AGNI_CRASH_ALTSTACK_SIZE (64 * 1024)
 // How far below a thread's lowest stack address a fault still counts as an overflow: the main
 // thread's guard gap (Linux stack_guard_gap, 256 pages) and one large frame past it.
-#define CRUX_CRASH_GUARD_SLACK (1024 * 1024)
+#define AGNI_CRASH_GUARD_SLACK (1024 * 1024)
 // Report names: <16 hex ns timestamp>-<pid>-<6-digit seq>.txt (as the Windows <name>.dmp).
-#define CRUX_CRASH_NAME_CAP 64
+#define AGNI_CRASH_NAME_CAP 64
 
 static int crux_crash_installed = 0;
 static char crux_crash_dir_posix[1024];
 static uint32_t crux_crash_keep_last = 5;
 static uint64_t crux_crash_seq = 0;
-static stack_t crux_prev_altstack;
+static stack_t agni_prev_altstack;
 static int crux_have_prev_altstack = 0;
 static void* crux_install_altstack = NULL;
-static pthread_key_t crux_altstack_key;
-static int crux_altstack_key_ok = 0;
-static struct sigaction crux_old_segv, crux_old_bus, crux_old_ill, crux_old_fpe, crux_old_abrt;
+static pthread_key_t agni_altstack_key;
+static int agni_altstack_key_ok = 0;
+static struct sigaction agni_old_segv, agni_old_bus, agni_old_ill, agni_old_fpe, agni_old_abrt;
 // Each signal stack this file maps starts with this header: the owning thread's stack [lo, hi)
 // for the P0007 test, recorded by the stack-init hook (never in the handler: pthread_getattr_np
 // is not async-signal-safe). The handler finds it through sigaltstack (the bottom of the stack
 // it runs on, so always mapped); a foreign signal stack fails the magic check. Not __thread: the
 // runtime object is linked into shared libraries too, where local-exec TLS cannot link.
-#define CRUX_ALTSTACK_MAGIC 0x6372757873746b31ULL // "cruxstk1"
-typedef struct CruxAltstackHeader {
+#define AGNI_ALTSTACK_MAGIC 0x6372757873746b31ULL // "agnistk1"
+typedef struct AgniAltstackHeader {
     uint64_t magic;
     uintptr_t lo;
     uintptr_t hi;
     uint64_t check; // magic ^ lo ^ hi
-} CruxAltstackHeader;
+} AgniAltstackHeader;
 
-static void crux_write_fd_str(int fd, const char* s) {
+static void agni_write_fd_str(int fd, const char* s) {
     size_t len = 0;
     while (s[len]) {
         ++len;
@@ -663,7 +663,7 @@ static int crux_crash_name_cmp(const void* a, const void* b) {
 
 // Keeps the newest `keep` std-generated reports in `dir` (names sort by timestamp first).
 // keep == 0 keeps everything. Never runs in the signal handler (opendir / qsort allocate).
-static void crux_prune_crash_dir_posix(const char* dir, uint32_t keep) {
+static void agni_prune_crash_dir_posix(const char* dir, uint32_t keep) {
     if (keep == 0 || !dir || !dir[0]) {
         return;
     }
@@ -671,17 +671,17 @@ static void crux_prune_crash_dir_posix(const char* dir, uint32_t keep) {
     if (!d) {
         return;
     }
-    char (*names)[CRUX_CRASH_NAME_CAP] = NULL;
+    char (*names)[AGNI_CRASH_NAME_CAP] = NULL;
     size_t count = 0;
     size_t cap = 0;
     struct dirent* e;
     while ((e = readdir(d)) != NULL) {
-        if (strlen(e->d_name) >= CRUX_CRASH_NAME_CAP || !crux_crash_is_report_name(e->d_name)) {
+        if (strlen(e->d_name) >= AGNI_CRASH_NAME_CAP || !crux_crash_is_report_name(e->d_name)) {
             continue;
         }
         if (count == cap) {
             size_t next = cap ? cap * 2 : 16;
-            void* grown = realloc(names, next * CRUX_CRASH_NAME_CAP);
+            void* grown = realloc(names, next * AGNI_CRASH_NAME_CAP);
             if (!grown) {
                 break;
             }
@@ -693,7 +693,7 @@ static void crux_prune_crash_dir_posix(const char* dir, uint32_t keep) {
     }
     closedir(d);
     if (count > keep) {
-        qsort(names, count, CRUX_CRASH_NAME_CAP, crux_crash_name_cmp);
+        qsort(names, count, AGNI_CRASH_NAME_CAP, crux_crash_name_cmp);
         for (size_t i = 0; i < count - keep; ++i) {
             char path[1152];
             if (crux_crash_join(path, sizeof(path), dir, names[i]) && unlink(path) != 0) {
@@ -704,17 +704,17 @@ static void crux_prune_crash_dir_posix(const char* dir, uint32_t keep) {
     free(names);
 }
 
-static void crux_altstack_free(void* stack) {
+static void agni_altstack_free(void* stack) {
     if (stack) {
         stack_t off;
         memset(&off, 0, sizeof(off));
         off.ss_flags = SS_DISABLE;
         sigaltstack(&off, NULL);
-        munmap(stack, CRUX_CRASH_ALTSTACK_SIZE);
+        munmap(stack, AGNI_CRASH_ALTSTACK_SIZE);
     }
 }
 
-static void crux_record_stack_bounds(CruxAltstackHeader* h) {
+static void agni_record_stack_bounds(AgniAltstackHeader* h) {
     uintptr_t lo = 0;
     uintptr_t hi = 0;
 #if defined(__linux__)
@@ -738,34 +738,34 @@ static void crux_record_stack_bounds(CruxAltstackHeader* h) {
 #endif
     h->lo = lo;
     h->hi = hi;
-    h->magic = CRUX_ALTSTACK_MAGIC;
-    h->check = CRUX_ALTSTACK_MAGIC ^ (uint64_t)lo ^ (uint64_t)hi;
+    h->magic = AGNI_ALTSTACK_MAGIC;
+    h->check = AGNI_ALTSTACK_MAGIC ^ (uint64_t)lo ^ (uint64_t)hi;
 }
 
 // The header at the bottom of the signal stack this thread has registered, or NULL when it is
 // not one this file mapped. Async-signal-safe (one syscall, reads of the registered stack).
-static CruxAltstackHeader* crux_current_altstack_header(void) {
+static AgniAltstackHeader* crux_current_altstack_header(void) {
     stack_t cur;
     if (sigaltstack(NULL, &cur) != 0 || (cur.ss_flags & SS_DISABLE) != 0 || !cur.ss_sp ||
-        cur.ss_size < sizeof(CruxAltstackHeader)) {
+        cur.ss_size < sizeof(AgniAltstackHeader)) {
         return NULL;
     }
-    CruxAltstackHeader* h = (CruxAltstackHeader*)cur.ss_sp;
-    if (h->magic != CRUX_ALTSTACK_MAGIC ||
-        h->check != (CRUX_ALTSTACK_MAGIC ^ (uint64_t)h->lo ^ (uint64_t)h->hi)) {
+    AgniAltstackHeader* h = (AgniAltstackHeader*)cur.ss_sp;
+    if (h->magic != AGNI_ALTSTACK_MAGIC ||
+        h->check != (AGNI_ALTSTACK_MAGIC ^ (uint64_t)h->lo ^ (uint64_t)h->hi)) {
         return NULL;
     }
     return h;
 }
 
 // Maps a signal stack whose header holds the calling thread's stack bounds; NULL on failure.
-static void* crux_altstack_map(void) {
-    void* stack = mmap(NULL, CRUX_CRASH_ALTSTACK_SIZE, PROT_READ | PROT_WRITE,
+static void* agni_altstack_map(void) {
+    void* stack = mmap(NULL, AGNI_CRASH_ALTSTACK_SIZE, PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (stack == MAP_FAILED) {
         return NULL;
     }
-    crux_record_stack_bounds((CruxAltstackHeader*)stack);
+    agni_record_stack_bounds((AgniAltstackHeader*)stack);
     return stack;
 }
 
@@ -775,26 +775,26 @@ static void* crux_altstack_map(void) {
 static void crux_crash_stack_init(void) {
     stack_t cur;
     if (sigaltstack(NULL, &cur) == 0 && (cur.ss_flags & SS_DISABLE) == 0) {
-        CruxAltstackHeader* h = crux_current_altstack_header();
+        AgniAltstackHeader* h = crux_current_altstack_header();
         if (h) {
-            crux_record_stack_bounds(h);
+            agni_record_stack_bounds(h);
         }
         return;
     }
-    void* stack = crux_altstack_map();
+    void* stack = agni_altstack_map();
     if (!stack) {
         return;
     }
     stack_t ss;
     memset(&ss, 0, sizeof(ss));
     ss.ss_sp = stack;
-    ss.ss_size = CRUX_CRASH_ALTSTACK_SIZE;
+    ss.ss_size = AGNI_CRASH_ALTSTACK_SIZE;
     if (sigaltstack(&ss, NULL) != 0) {
-        munmap(stack, CRUX_CRASH_ALTSTACK_SIZE);
+        munmap(stack, AGNI_CRASH_ALTSTACK_SIZE);
         return;
     }
-    if (crux_altstack_key_ok) {
-        pthread_setspecific(crux_altstack_key, stack);
+    if (agni_altstack_key_ok) {
+        pthread_setspecific(agni_altstack_key, stack);
     }
 }
 
@@ -805,19 +805,19 @@ static int crux_is_stack_overflow(int signo, const siginfo_t* info) {
     if ((signo != SIGSEGV && signo != SIGBUS) || !info) {
         return 0;
     }
-    const CruxAltstackHeader* h = crux_current_altstack_header();
+    const AgniAltstackHeader* h = crux_current_altstack_header();
     if (!h || h->hi == 0) {
         return 0;
     }
     uintptr_t addr = (uintptr_t)info->si_addr;
-    uintptr_t floor = h->lo > CRUX_CRASH_GUARD_SLACK ? h->lo - CRUX_CRASH_GUARD_SLACK : 0;
+    uintptr_t floor = h->lo > AGNI_CRASH_GUARD_SLACK ? h->lo - AGNI_CRASH_GUARD_SLACK : 0;
     return addr >= floor && addr < h->hi;
 }
 
-static void crux_posix_crash_handler(int signo, siginfo_t* info, void* uctx) {
+static void agni_posix_crash_handler(int signo, siginfo_t* info, void* uctx) {
     (void)uctx;
     int saved_errno = errno;
-    char name[CRUX_CRASH_NAME_CAP];
+    char name[AGNI_CRASH_NAME_CAP];
     char path[1152];
     crux_crash_name(name);
     int fd = -1;
@@ -831,32 +831,32 @@ static void crux_posix_crash_handler(int signo, siginfo_t* info, void* uctx) {
     const int so = crux_is_stack_overflow(signo, info);
 
     if (fd >= 0) {
-        crux_write_fd_str(fd, "crux-crash-1\nsignal=");
-        crux_write_fd_str(fd, num);
-        crux_write_fd_str(fd, "\naddress=0x");
-        crux_write_fd_str(fd, addr);
-        crux_write_fd_str(fd, "\n");
+        agni_write_fd_str(fd, "agni-crash-1\nsignal=");
+        agni_write_fd_str(fd, num);
+        agni_write_fd_str(fd, "\naddress=0x");
+        agni_write_fd_str(fd, addr);
+        agni_write_fd_str(fd, "\n");
         if (so) {
-            crux_write_fd_str(fd, "error=P0007 stack overflow\n");
+            agni_write_fd_str(fd, "error=P0007 stack overflow\n");
         }
         close(fd);
     }
-    crux_write_fd_str(STDERR_FILENO, "crux-crash-1 signal=");
-    crux_write_fd_str(STDERR_FILENO, num);
+    agni_write_fd_str(STDERR_FILENO, "agni-crash-1 signal=");
+    agni_write_fd_str(STDERR_FILENO, num);
     if (so) {
-        crux_write_fd_str(STDERR_FILENO, " P0007 stack overflow");
+        agni_write_fd_str(STDERR_FILENO, " P0007 stack overflow");
     }
-    crux_write_fd_str(STDERR_FILENO, "\n");
+    agni_write_fd_str(STDERR_FILENO, "\n");
 
     // Re-raise under the previous disposition (SIG_DFL unless someone else had one) so a core
     // is written when policy allows and the parent sees WIFSIGNALED (RO review 8). The signal
     // stays blocked until this handler returns; a hardware fault re-executes into the same
     // signal, a raised one (abort) is delivered pending.
-    const struct sigaction* old = signo == SIGSEGV  ? &crux_old_segv
-                                  : signo == SIGBUS ? &crux_old_bus
-                                  : signo == SIGILL ? &crux_old_ill
-                                  : signo == SIGFPE ? &crux_old_fpe
-                                                    : &crux_old_abrt;
+    const struct sigaction* old = signo == SIGSEGV  ? &agni_old_segv
+                                  : signo == SIGBUS ? &agni_old_bus
+                                  : signo == SIGILL ? &agni_old_ill
+                                  : signo == SIGFPE ? &agni_old_fpe
+                                                    : &agni_old_abrt;
     if (sigaction(signo, old, NULL) != 0) {
         struct sigaction dfl;
         memset(&dfl, 0, sizeof(dfl));
@@ -868,17 +868,17 @@ static void crux_posix_crash_handler(int signo, siginfo_t* info, void* uctx) {
     errno = saved_errno;
 }
 
-int crux_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, uint32_t keep_last) {
+int agni_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, uint32_t keep_last) {
     (void)dump_kind;
-    if (crux_rt_is_executable() == 0) {
-        return CRUX_CRASH_ERR_NOT_EXE;
+    if (agni_rt_is_executable() == 0) {
+        return AGNI_CRASH_ERR_NOT_EXE;
     }
     if (crux_crash_installed) {
-        return CRUX_CRASH_ERR_ALREADY;
+        return AGNI_CRASH_ERR_ALREADY;
     }
     if (!dir_utf8 || dir_len == 0 || dir_len >= sizeof(crux_crash_dir_posix) ||
         memchr(dir_utf8, '\0', dir_len) != NULL) {
-        return CRUX_CRASH_ERR_INVALID;
+        return AGNI_CRASH_ERR_INVALID;
     }
     memcpy(crux_crash_dir_posix, dir_utf8, dir_len);
     crux_crash_dir_posix[dir_len] = '\0';
@@ -887,23 +887,23 @@ int crux_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, u
     }
     crux_crash_keep_last = keep_last;
     // Room for this run's fault report within keep_last (the handler cannot prune).
-    crux_prune_crash_dir_posix(crux_crash_dir_posix, keep_last > 1 ? keep_last - 1 : keep_last);
+    agni_prune_crash_dir_posix(crux_crash_dir_posix, keep_last > 1 ? keep_last - 1 : keep_last);
 
-    if (!crux_altstack_key_ok && pthread_key_create(&crux_altstack_key, crux_altstack_free) == 0) {
-        crux_altstack_key_ok = 1;
+    if (!agni_altstack_key_ok && pthread_key_create(&agni_altstack_key, agni_altstack_free) == 0) {
+        agni_altstack_key_ok = 1;
     }
     // The installing thread: its own signal stack, restored at uninstall.
-    void* stack = crux_altstack_map();
+    void* stack = agni_altstack_map();
     if (!stack) {
         return errno ? errno : ENOMEM;
     }
     stack_t ss;
     memset(&ss, 0, sizeof(ss));
     ss.ss_sp = stack;
-    ss.ss_size = CRUX_CRASH_ALTSTACK_SIZE;
-    if (sigaltstack(&ss, &crux_prev_altstack) != 0) {
+    ss.ss_size = AGNI_CRASH_ALTSTACK_SIZE;
+    if (sigaltstack(&ss, &agni_prev_altstack) != 0) {
         int err = errno;
-        munmap(stack, CRUX_CRASH_ALTSTACK_SIZE);
+        munmap(stack, AGNI_CRASH_ALTSTACK_SIZE);
         return err;
     }
     crux_install_altstack = stack;
@@ -911,25 +911,25 @@ int crux_rt_crash_install(const char* dir_utf8, size_t dir_len, int dump_kind, u
 
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
-    sa.sa_sigaction = crux_posix_crash_handler;
+    sa.sa_sigaction = agni_posix_crash_handler;
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_ONSTACK | SA_SIGINFO | SA_RESETHAND;
-    sigaction(SIGSEGV, &sa, &crux_old_segv);
-    sigaction(SIGBUS, &sa, &crux_old_bus);
-    sigaction(SIGILL, &sa, &crux_old_ill);
-    sigaction(SIGFPE, &sa, &crux_old_fpe);
-    sigaction(SIGABRT, &sa, &crux_old_abrt);
+    sigaction(SIGSEGV, &sa, &agni_old_segv);
+    sigaction(SIGBUS, &sa, &agni_old_bus);
+    sigaction(SIGILL, &sa, &agni_old_ill);
+    sigaction(SIGFPE, &sa, &agni_old_fpe);
+    sigaction(SIGABRT, &sa, &agni_old_abrt);
     // std threads (run_job) and adopted threads get their own signal stack (RO review 6).
-    crux_rt_set_thread_stack_init_hook(crux_crash_stack_init);
+    agni_rt_set_thread_stack_init_hook(crux_crash_stack_init);
     crux_crash_installed = 1;
     return 0;
 }
 
-int crux_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind,
+int agni_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind,
                            uint32_t keep_last) {
     (void)dump_kind;
     if (!dir_utf8 || dir_len == 0 || dir_len >= 1024 || memchr(dir_utf8, '\0', dir_len) != NULL) {
-        return CRUX_CRASH_ERR_INVALID;
+        return AGNI_CRASH_ERR_INVALID;
     }
     char dir[1024];
     memcpy(dir, dir_utf8, dir_len);
@@ -937,40 +937,40 @@ int crux_rt_crash_dump_now(const char* dir_utf8, size_t dir_len, int dump_kind,
     while (dir_len > 1 && dir[dir_len - 1] == '/') {
         dir[--dir_len] = '\0';
     }
-    char name[CRUX_CRASH_NAME_CAP];
+    char name[AGNI_CRASH_NAME_CAP];
     char path[1152];
     crux_crash_name(name);
     if (!crux_crash_join(path, sizeof(path), dir, name)) {
-        return CRUX_CRASH_ERR_INVALID;
+        return AGNI_CRASH_ERR_INVALID;
     }
     int fd = open(path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0) {
         return errno;
     }
-    crux_write_fd_str(fd, "crux-crash-1\ndump=manual\n");
+    agni_write_fd_str(fd, "agni-crash-1\ndump=manual\n");
     close(fd);
     // While the handler is installed, keep one slot for a fault report.
     uint32_t keep = keep_last;
     if (crux_crash_installed && keep > 1) {
         keep -= 1;
     }
-    crux_prune_crash_dir_posix(dir, keep);
+    agni_prune_crash_dir_posix(dir, keep);
     return 0;
 }
 
-void crux_rt_crash_uninstall(void) {
+void agni_rt_crash_uninstall(void) {
     if (!crux_crash_installed) {
         return;
     }
-    crux_rt_set_thread_stack_init_hook(NULL);
-    sigaction(SIGSEGV, &crux_old_segv, NULL);
-    sigaction(SIGBUS, &crux_old_bus, NULL);
-    sigaction(SIGILL, &crux_old_ill, NULL);
-    sigaction(SIGFPE, &crux_old_fpe, NULL);
-    sigaction(SIGABRT, &crux_old_abrt, NULL);
+    agni_rt_set_thread_stack_init_hook(NULL);
+    sigaction(SIGSEGV, &agni_old_segv, NULL);
+    sigaction(SIGBUS, &agni_old_bus, NULL);
+    sigaction(SIGILL, &agni_old_ill, NULL);
+    sigaction(SIGFPE, &agni_old_fpe, NULL);
+    sigaction(SIGABRT, &agni_old_abrt, NULL);
     if (crux_have_prev_altstack) {
-        if (sigaltstack(&crux_prev_altstack, NULL) == 0 && crux_install_altstack) {
-            munmap(crux_install_altstack, CRUX_CRASH_ALTSTACK_SIZE);
+        if (sigaltstack(&agni_prev_altstack, NULL) == 0 && crux_install_altstack) {
+            munmap(crux_install_altstack, AGNI_CRASH_ALTSTACK_SIZE);
         }
         crux_install_altstack = NULL;
         crux_have_prev_altstack = 0;

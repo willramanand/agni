@@ -537,7 +537,7 @@ class L42bPartitionMemoTests(unittest.TestCase):
         payload_flipped[mid] = ord("X") if payload_flipped[mid] != ord("X") else ord("Y")
         cases.append(("payload_flip", bytes(payload_flipped)))
         # 5. Oversized file exceeding bounded .pmem limit
-        cases.append(("oversized", b"crux-partition-memo 1\n" + b"A" * (17 * 1024 * 1024)))
+        cases.append(("oversized", b"agni-partition-memo 1\n" + b"A" * (17 * 1024 * 1024)))
 
         for step, (label, corrupted) in enumerate(cases, start=2):
             pmem.write_bytes(corrupted)

@@ -271,7 +271,7 @@ class UpgradeTests(unittest.TestCase):
         self.assertFalse((self.stdlib_dir / "std/old_only.agni").exists())
         self.assertEqual((self.stdlib_dir / "std/math.agni").read_bytes(),
                          (REPO / "stdlib/std/math.agni").read_bytes())
-        self.assertTrue((self.install_dir / "share/agni/debug/crux.natvis").is_file())
+        self.assertTrue((self.install_dir / "share/agni/debug/agni.natvis").is_file())
         self.assertTrue((self.install_dir / "share/licenses/agni/LICENSE-LLVM.txt").is_file())
         self.assertTrue((self.install_dir / release_payload.VENDOR / "zlib-ng/ARCHIVES").is_file())
         saved = list(self.install_dir.glob(".agni-recovery.*"))

@@ -1231,7 +1231,7 @@ private:
     auto IntMethod(E& e, const IntegerMethod* info = nullptr) -> bool;
     // H7.7 (D-H7.10, D920-D923): compiler-known math methods on `f32` / `f64`.
     // `x.op(..)` becomes Expr::Kind::PointerMethod "float.<op>" (args = the receiver + its operands,
-    // cast_type = the float type). Transcendentals call the correctly-rounded crux_math_*
+    // cast_type = the float type). Transcendentals call the correctly-rounded agni_math_*
     // runtime members; the rest are exact IEEE operations. f16 / bf16 have none yet (debt).
     auto FloatMethodType(Type receiver, const FloatMethod& method, Span span = {}) -> Type;
     // `x.sqrt()` .. on an f32 / f64 receiver; false when `e` is not one.

@@ -17,11 +17,11 @@ namespace Agni
 
 namespace
 {
-// The runtime callees that end the process (D1005): `crux_panic` (every check,
-// trap and `panic`) and `crux_allocate` (allocation failure, P0005). Other
+// The runtime callees that end the process (D1005): `agni_panic` (every check,
+// trap and `panic`) and `agni_allocate` (allocation failure, P0005). Other
 // runtime and `extern C` callees have no Agni body and are taken as returning
 // (D1006).
-constexpr std::string_view k_PanicSymbol = "crux_panic";
+constexpr std::string_view k_PanicSymbol = "agni_panic";
 // The graph node for a call through a function pointer (`call ... %reg(`): any
 // target, so assumed to panic (D1007); never a function name (no `<` in a
 // symbol).
@@ -101,7 +101,7 @@ auto DefinedSymbol(std::string_view line) -> std::optional<std::string>
     return name;
 }
 
-// The panic code a `crux_panic` call passes (`@.panic.P0001`), else "panic".
+// The panic code a `agni_panic` call passes (`@.panic.P0001`), else "panic".
 auto PanicCode(std::string_view line) -> std::string
 {
     const auto k_At = line.find("@.panic.");

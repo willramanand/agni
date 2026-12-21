@@ -44,19 +44,19 @@ pub fn CrashConfig.new<ref P: PathLike>(dir: P): Self {
     };
 }
 
-extern C fn crux_rt_crash_install(
+extern C fn agni_rt_crash_install(
     dir_utf8: const u8*,
     dir_len: usize,
     dump_kind: c_int,
     keep_last: u32
 ): c_int;
-extern C fn crux_rt_crash_dump_now(
+extern C fn agni_rt_crash_dump_now(
     dir_utf8: const u8*,
     dir_len: usize,
     dump_kind: c_int,
     keep_last: u32
 ): c_int;
-extern C fn crux_rt_crash_uninstall();
+extern C fn agni_rt_crash_uninstall();
 
 /// Process-wide crash handler registration guard; dropping uninstalls the handler.
 pub struct CrashGuard {
@@ -67,7 +67,7 @@ drop fn CrashGuard(self: &mut CrashGuard) {
     if (self.active) {
         /// SAFETY(ffi): Uninstalls process crash handler registered by `CrashGuard` on drop.
         unsafe {
-            crux_rt_crash_uninstall();
+            agni_rt_crash_uninstall();
         }
         self.active = false;
     }
@@ -103,9 +103,9 @@ fn kind_code(kind: DumpKind): c_int {
 pub fn install(config: CrashConfig): CrashGuard fails io_error::IoError {
     let bytes = config.dir.as_bytes();
     var rc: c_int = 0;
-    /// SAFETY(ffi): `bytes.as_ptr()` and `bytes.len()` delimit directory path slice for `crux_rt_crash_install`.
+    /// SAFETY(ffi): `bytes.as_ptr()` and `bytes.len()` delimit directory path slice for `agni_rt_crash_install`.
     unsafe {
-        rc = crux_rt_crash_install(
+        rc = agni_rt_crash_install(
             bytes.as_ptr(),
             bytes.len(),
             kind_code(config.kind),
@@ -132,9 +132,9 @@ fn dump_now_view(dir: PathView, kind: DumpKind, keep_last: u32) fails io_error::
     let copy = path_copy(dir);
     let bytes = copy.as_bytes();
     var rc: c_int = 0;
-    /// SAFETY(ffi): `bytes.as_ptr()` and `bytes.len()` delimit copied dump directory slice for `crux_rt_crash_dump_now`.
+    /// SAFETY(ffi): `bytes.as_ptr()` and `bytes.len()` delimit copied dump directory slice for `agni_rt_crash_dump_now`.
     unsafe {
-        rc = crux_rt_crash_dump_now(
+        rc = agni_rt_crash_dump_now(
             bytes.as_ptr(),
             bytes.len(),
             kind_code(kind),

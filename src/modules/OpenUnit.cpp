@@ -283,13 +283,13 @@ auto ModuleLoader::OpenUnit(Fs::path& path, const Fs::path& allowedRoot, bool sh
     // lex and parse ran on a worker); anything else is read and parsed here.
     auto hit = open ? std::nullopt : TakePrefetched(path);
     const bool k_SnapshotAllowed = m_Snapshots.k_Enabled && m_Snapshots.CanRead(shippedStd, packageId);
-    // Never hydrate a non-`shipped_std` import from `std.cxmod` or unconfigured
+    // Never hydrate a non-`shipped_std` import from `std.agnimod` or unconfigured
     // package.
     if (hit && hit->m_FromSnapshot && !k_SnapshotAllowed)
     {
         hit.reset();
     }
-    // Phase 8A / L4.9: also check `std.cxmod` or `<pkg>.cxpkgmod` directly here
+    // Phase 8A / L4.9: also check `std.agnimod` or `<pkg>.agnipkgmod` directly here
     // (covers `-j 1`).
     if (!hit && !open && k_SnapshotAllowed)
     {

@@ -76,7 +76,7 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
     m_Request.m_Jobs = fileRequest.m_Jobs;
     m_Request.m_BorrowWorkScale = BorrowWorkScale();
     // H1.3a: debug level + remap are input-manifest context fields
-    // (crux-input-3), so debug builds take the no-op too and a level change is a
+    // (agni-input-3), so debug builds take the no-op too and a level change is a
     // miss.
     // --emit-llvm builds never use the store (D59), nor this; the rest is
     // noop_allowed. R6a-5: the panic gate is no part of the request identity, so
@@ -106,22 +106,22 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     }
     // The panic runtime is precompiled into this compiler (runtime_embed.hpp);
     // its bytes are keyed by content, so no runtime cache slot exists
-    // (crux-runtime-3 slots are ignored). crux-runtime-5 (H1.7): the H1.5 variant
-    // set (ASan runtimes) + the H1.6 trace printer. crux-runtime-6 (R1d step 2,
-    // D531): + the int128 helper archive. crux-runtime-7 (H7.2): that archive
-    // (builtins.a) gains the f16 / bf16 helpers. crux-runtime-8 (H7.7, D920): +
-    // the crux_math_* functions (vendored LLVM libc).
+    // (agni-runtime-3 slots are ignored). agni-runtime-5 (H1.7): the H1.5 variant
+    // set (ASan runtimes) + the H1.6 trace printer. agni-runtime-6 (R1d step 2,
+    // D531): + the int128 helper archive. agni-runtime-7 (H7.2): that archive
+    // (builtins.a) gains the f16 / bf16 helpers. agni-runtime-8 (H7.7, D920): +
+    // the agni_math_* functions (vendored LLVM libc).
     m_RuntimeFp = Fingerprint(filePlan.m_RuntimeBytes);
     m_Int128Fp = Fingerprint(filePlan.m_Int128Bytes);
-    const std::string k_RuntimeContext = "crux-runtime-8\n" + m_RuntimeFp + "\n" + m_Int128Fp;
+    const std::string k_RuntimeContext = "agni-runtime-8\n" + m_RuntimeFp + "\n" + m_Int128Fp;
     // What the executable is linked with besides the CGU objects (D40 executable
     // record). H1.1 (D76): the debug level shapes the link (Windows /DEBUG +
-    // PDB). crux-link-3: H1.6b /PDBSOURCEPATH (D523) changes the PDB. crux-link-4
-    // (VG G3a/G3b): + [c-source] archives and C++ runtime flag. crux-link-6
+    // PDB). agni-link-3: H1.6b /PDBSOURCEPATH (D523) changes the PDB. agni-link-4
+    // (VG G3a/G3b): + [c-source] archives and C++ runtime flag. agni-link-6
     // (Phase 4B): fast dev link tuning (O0 NOICF, Windows lldignoreenv +
     // winsysroot, and pre-archived stdlib bundles).
-    // crux-link-7 (Phase 5A): fast_x64 vs LLVM backend isolation.
-    m_LinkIdentity = "crux-link-7\n" + toolchain + "\n" + filePlan.m_Triple + "\n" + filePlan.m_Option + "\n" +
+    // agni-link-7 (Phase 5A): fast_x64 vs LLVM backend isolation.
+    m_LinkIdentity = "agni-link-7\n" + toolchain + "\n" + filePlan.m_Triple + "\n" + filePlan.m_Option + "\n" +
                      k_RuntimeContext + "\ndebug=" + filePlan.m_DebugName + "\nbackend=" + filePlan.m_BackendKey;
     if (const auto k_StdBundle = TryEnvironmentValue("AGNI_INTERNAL_STD_BUNDLE");
         k_StdBundle && *k_StdBundle == std::optional<std::string>("off"))

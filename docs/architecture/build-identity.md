@@ -99,7 +99,7 @@ ninja -C <build> -t deps
    `llvm-libc` and `tomlplusplus`.
    Include their source pins where present. Share the runtime command input lists with the identity
    rule, including `panic.c`, the C files it includes, `cpu.c`, `os_random.c`, `math.cpp`, compiler-rt
-   builtins, forced math headers, CORE-MATH C sources and `runtime/debug/crux.natvis`. This bounded
+   builtins, forced math headers, CORE-MATH C sources and `runtime/debug/agni.natvis`. This bounded
    overestimate can invalidate an unused header. It works before Ninja has observed the first include.
 3. Include `CMakeLists.txt`, `scripts/compiler_identity.cmake`, `scripts/build_id.cmake`,
    `scripts/find_libclang.cmake`,
@@ -109,7 +109,7 @@ ninja -C <build> -t deps
    tool identities and flags. Exclude `build_id.hpp`, the two identity control files and the linked
    binaries from the source hash. The control files are dependencies of the hash command. Never add a
    dependency from the hash command to either consuming target.
-4. Version the context as `crux-build-id-2`. Record platform, architecture, runtime triple and variants,
+4. Version the context as `agni-build-id-1`. Record platform, architecture, runtime triple and variants,
    active configuration, C and C++ compiler paths, IDs and versions, pinned clang version, linker and
    archiver selection, configured include and link search paths, sanitizer and fuzz settings. Include
    global and per-configuration C, C++ and link flags, target options and definitions, and per-source
@@ -138,7 +138,7 @@ A compile fallback invokes the same executable path with `--no-daemon` and drops
 also use the executable's own command line when the identity cannot be verified.
 The no-op context records the build ID, resolved executable path, size and modification time.
 
-`src/driver/identity_record.cc` emits a retained, read-only `.cruxid` section. Its 73 bytes contain `CRUXID01`,
+`src/driver/identity_record.cc` emits a retained, read-only `.agniid` section. Its 73 bytes contain `AGNIID01`,
 64 lowercase hexadecimal bytes and a terminating zero. `src/compiler_identity.cpp` reads the
 PE32+ or ELF64 section table without loading the binary. Unsupported hosts use the child path.
 

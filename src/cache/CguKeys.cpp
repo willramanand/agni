@@ -48,7 +48,7 @@ auto UnitInputDigest(const Program& program, size_t index, uint64_t* sourceBytes
         *sourceBytesHashed += text.size();
     }
     Hasher hasher;
-    hasher.Update("crux-cgu-unit-4\n"); // 4: import surfaces (P2 b5), 3: R5.3d
+    hasher.Update("agni-cgu-unit-4\n"); // 4: import surfaces (P2 b5), 3: R5.3d
     HashField(hasher, unit.m_Source->m_Path);
     HashField(hasher, unit.m_PackageId);
     HashField(hasher, unit.m_RuntimePath);
@@ -163,7 +163,7 @@ auto GenericTemplateDigest(const Program& program, size_t unitIndex, const Funct
     const bool k_HasBody = tmpl.m_Body && tmpl.m_Body->m_Span.m_Start < tmpl.m_Body->m_Span.m_End &&
                            tmpl.m_Body->m_Span.m_End <= text.size();
     Hasher hasher;
-    hasher.Update("crux-cgu-generic-tmpl-1\n");
+    hasher.Update("agni-cgu-generic-tmpl-1\n");
     HashField(hasher, tmpl.m_LinkName);
     if (!k_HasSpan || !k_HasBody)
     {
@@ -217,7 +217,7 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
     // user annotations (UA.1), 9: owned instances (P2 b7), 8: O2 CGU strategy (P2
     // a3, on top of b5; a4: copies keyed by copy_key), 7: early cutoff (P2 b5),
     // 5: PF1.a layouts.
-    base.Update("crux-cgu-22\n");
+    base.Update("agni-cgu-22\n");
     HashField(base, context.m_BuildId);
     HashField(base, context.m_LlvmIdentity);
     HashField(base, context.m_TargetJson);
@@ -574,7 +574,7 @@ auto CopiedFunctionDigest(const Program& program, const Partition& cgus, size_t 
     const auto& unit = *program.m_Units.at(unitIdx);
     const auto& text = unit.m_Source->m_Text;
     Hasher hasher;
-    hasher.Update("crux-cgu-copied-fn-1\n");
+    hasher.Update("agni-cgu-copied-fn-1\n");
     HashField(hasher, ctx);
 
     std::vector<const Function*> worklist{&root};
@@ -658,7 +658,7 @@ auto CopyKey(const Digest& secret, const Digest& base, const Program& program, c
              const std::vector<std::string>& callees, UnitInputs& inputs, size_t cguUnit) -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-cgu-copy-3\n");
+    hasher.Update("agni-cgu-copy-3\n");
     HashField(hasher, base);
     HashField(hasher, std::to_string(callees.size()));
     std::unordered_map<size_t, std::string> providerCtxMemo;

@@ -32,7 +32,7 @@ struct ProgramStaticAssertReq
     const Expr* m_Condition = nullptr;
     std::string m_Message;
     std::string m_SiteModule;
-    std::shared_ptr<Expr> m_OwnedCondition = {}; // populated when hydrated from `std.cxmod`
+    std::shared_ptr<Expr> m_OwnedCondition = {}; // populated when hydrated from `std.agnimod`
 };
 struct ProgramGenericCallEdge
 {

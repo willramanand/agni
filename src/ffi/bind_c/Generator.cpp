@@ -601,9 +601,9 @@ void Generator::TopLevel(CXCursor cursor)
         const std::string k_Literal = m_Clang.m_ClangIsConstQualifiedType(k_Type)
                                           ? EvaluatedLiteral(m_Clang, m_Clang.m_ClangCursorEvaluate(cursor))
                                           : std::string();
-        if (k_Name.starts_with("crux_"))
+        if (k_Name.starts_with("agni_"))
         {
-            // The generator's own names (`crux_bind_c_macro_N`) never come from a
+            // The generator's own names (`agni_bind_c_macro_N`) never come from a
             // header.
             Skip("variable", k_Name, "name reserved by the " + std::string(BrandTitle()) + " runtime");
         }

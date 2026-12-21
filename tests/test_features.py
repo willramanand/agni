@@ -304,7 +304,7 @@ def cli_probe(name, want, cwd, tool, programs):
                    "--cache-root", cwd / "cache", "--timings", timing)
             require(json.loads(timing.read_bytes())["cache_hit"] is hit, "unexpected build cache state")
         trace = invoke(cwd, exe, exit_code=42).stderr
-        require(b"crux.alloc" in trace and b"crux.free" in trace, trace)
+        require(b"agni.alloc" in trace and b"agni.free" in trace, trace)
     elif name == "@missing_symbol":
         src.write_text("module main; extern C fn no_link_inventory_1234(): c_int;\n"
                        "fn main(): i32 { var v=0; unsafe { v=no_link_inventory_1234(); } return v; }",

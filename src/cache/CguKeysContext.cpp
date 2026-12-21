@@ -450,7 +450,7 @@ auto UnitProviderContextDigest(const Program& program, size_t index) -> std::str
     const auto& unit = *program.m_Units.at(index);
     const auto& text = unit.m_Source->m_Text;
     Hasher hasher;
-    hasher.Update("crux-cgu-provider-ctx-2\n");
+    hasher.Update("agni-cgu-provider-ctx-2\n");
     HashField(hasher, unit.m_Source->m_Path);
     HashField(hasher, unit.m_PackageId);
     HashField(hasher, unit.m_RuntimePath);
@@ -700,7 +700,7 @@ auto UnitProviderContextDigest(const Program& program, size_t index) -> std::str
         return c == ' ' || c == '\t' || c == '\r' || c == '\n';
     };
     Hasher masked;
-    masked.Update("crux-masked-src-2\n");
+    masked.Update("agni-masked-src-2\n");
     size_t pos = 0;
     for (const auto& range : maskedRanges)
     {

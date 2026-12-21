@@ -378,7 +378,7 @@ auto DepfileMetaMatches(const Fs::path& metaPath, const Fs::path& objPath, const
     }
     std::istringstream in(k_Meta.m_Text);
     std::string line;
-    if (!std::getline(in, line) || line != "crux-cobj-2")
+    if (!std::getline(in, line) || line != "agni-cobj-2")
     {
         return false;
     }
@@ -863,7 +863,7 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                 return MakeCsError("PKG0002", k_Where + ": cache directory failed: " + dirEc.message());
             }
 
-            // Compile each translation unit with object cache (`crux-cobj-2`) & bounded depfile.
+            // Compile each translation unit with object cache (`agni-cobj-2`) & bounded depfile.
             std::vector<Fs::path> objects(srcFiles.size());
             struct PendingTu
             {
@@ -899,7 +899,7 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                 }
                 const auto& srcDigest = *k_SrcDigestRes;
                 std::ostringstream keyBuf;
-                keyBuf << "crux-cobj-2|" << k_Tools << "|" << profile << "|" << target.m_LlvmTriple << "|" << k_OptFlag
+                keyBuf << "agni-cobj-2|" << k_Tools << "|" << profile << "|" << target.m_LlvmTriple << "|" << k_OptFlag
                        << "|" << debugLevel << "|" << k_Cs.m_Lang << "|" << EffectiveStd(k_Cs) << "|"
                        << (k_BuiltinInc ? k_BuiltinInc->generic_string() : "") << "|" << k_Hash << "|" << idx << "|"
                        << srcDigest;
@@ -1054,7 +1054,7 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                         return false;
                     }
                     std::ostringstream metaOut;
-                    metaOut << "crux-cobj-2\n" << item.m_CompileKey << "\n";
+                    metaOut << "agni-cobj-2\n" << item.m_CompileKey << "\n";
                     metaOut << item.m_SrcDigest << "\t" << item.m_Src.string() << "\n";
                     for (const auto& d : *k_Deps)
                     {

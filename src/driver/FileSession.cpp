@@ -91,14 +91,14 @@
 // Sanitized builds (clang __has_feature, gcc __SANITIZE_*) exit through the
 // normal return path.
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-#define CRUX_NO_FAST_EXIT 1
+#define AGNI_NO_FAST_EXIT 1
 #elif defined(__has_feature)
 #if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
-#define CRUX_NO_FAST_EXIT 1
+#define AGNI_NO_FAST_EXIT 1
 #endif
 #endif
-#ifndef CRUX_NO_FAST_EXIT
-#define CRUX_NO_FAST_EXIT 0
+#ifndef AGNI_NO_FAST_EXIT
+#define AGNI_NO_FAST_EXIT 0
 #endif
 
 namespace Agni
@@ -283,9 +283,9 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     // directories are never shared with a concurrent writer. The output lock
     // lives beside the output, not under the cache root: builds with different
     // --cache-root values (or working directories) that write the same output
-    // must still serialize. crux-cache-5 (P1c 14b): the slot holds the CGU
+    // must still serialize. agni-cache-5 (P1c 14b): the slot holds the CGU
     // manifest (D40), metadata.json, ir/ and staging; objects live in the shared
-    // store `objects/`. Slots of crux-cache-4 (one whole-program key, cgu-<i>.o
+    // store `objects/`. Slots of agni-cache-4 (one whole-program key, cgu-<i>.o
     // per slot) are orphaned by the new name.
     const auto k_Slot = k_SlotFor(m_FileRequest.m_Output);
     if (const auto k_LinksOk = TryCheckCacheLinks(m_FileRequest.m_CacheRoot, k_Slot); !k_LinksOk)
@@ -653,7 +653,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     // finalizers (TSan's exit 66 on a report, ASan/LSan's leak check), which
     // would blind G10 and the asan suite on exactly the path where the CGU pool
     // runs. A normal return keeps them.
-#if CRUX_NO_FAST_EXIT
+#if AGNI_NO_FAST_EXIT
     return 0;
 #else
     std::cout.flush();

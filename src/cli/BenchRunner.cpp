@@ -44,7 +44,7 @@ struct BenchSampleRun
 };
 auto ListBenchEntries(const Fs::path& binary) -> std::expected<std::vector<BenchEntry>, Cp::Error>
 {
-    const auto k_Listing = Agni::TryCaptureProcess({binary.string(), "--crux-bench-list"}, k_ProgramOutputLimit);
+    const auto k_Listing = Agni::TryCaptureProcess({binary.string(), "--agni-bench-list"}, k_ProgramOutputLimit);
     if (!k_Listing)
     {
         return std::unexpected(Cp::Error("PKG0010", "bench binary did not list its benches: " + k_Listing.error()));
@@ -78,7 +78,7 @@ auto ListBenchEntries(const Fs::path& binary) -> std::expected<std::vector<Bench
 auto RunBenchProcess(const Fs::path& binary, size_t index, size_t warmupMs, size_t samples)
     -> std::expected<BenchSampleRun, Cp::Error>
 {
-    auto res = Agni::TryCaptureProcess({binary.string(), "--crux-bench-run", std::to_string(index), "--warmup-ms",
+    auto res = Agni::TryCaptureProcess({binary.string(), "--agni-bench-run", std::to_string(index), "--warmup-ms",
                                         std::to_string(warmupMs), "--samples", std::to_string(samples)},
                                        k_ProgramOutputLimit, false, 0, nullptr, nullptr, nullptr, nullptr, false, true);
     if (!res)
@@ -97,7 +97,7 @@ auto RunBenchProcess(const Fs::path& binary, size_t index, size_t warmupMs, size
         {
             line.pop_back();
         }
-        if (line.starts_with("crux-bench-sample "))
+        if (line.starts_with("agni-bench-sample "))
         {
             std::istringstream ls(line.substr(18));
             size_t idx = 0;
@@ -110,7 +110,7 @@ auto RunBenchProcess(const Fs::path& binary, size_t index, size_t warmupMs, size
                 out.m_NsPerIter.push_back(static_cast<double>(wall) / static_cast<double>(iters));
             }
         }
-        else if (line.starts_with("crux-bench-end "))
+        else if (line.starts_with("agni-bench-end "))
         {
             std::istringstream ls(line.substr(15));
             size_t idx = 0;

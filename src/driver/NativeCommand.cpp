@@ -64,7 +64,7 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
         // H1.3b (D500): the Agni natvis views (fixed + this program's payload
         // enums) go into the PDB; they change the PDB only, never the objects or
         // the exe code.
-        const auto k_Natvis = m_Staging.m_Path / "crux.natvis";
+        const auto k_Natvis = m_Staging.m_Path / "agni.natvis";
         if (auto wr = TryWriteWholeFile(k_Natvis, NatvisFor(m_Program, EmbeddedNatvis())); !wr)
         {
             return std::unexpected(wr.error());
@@ -201,7 +201,7 @@ auto NativeCommandPlan::AddExports(Source& source, std::vector<std::string>& lin
             std::string defText = "LIBRARY \"" + m_FileRequest.m_Output.filename().string() + "\"\n";
             if (m_IsReloadable)
             {
-                defText += "EXPORTS\n  crux_rt_bind_host\n";
+                defText += "EXPORTS\n  agni_rt_bind_host\n";
             }
             if (auto wr = TryWriteWholeFile(k_Definition, defText); !wr)
             {
@@ -229,8 +229,8 @@ auto NativeCommandPlan::AddExports(Source& source, std::vector<std::string>& lin
             }
             if (m_IsReloadable)
             {
-                script += "    crux_rt_bind_host;\n";
-                linkExtra.emplace_back("--undefined=crux_rt_bind_host");
+                script += "    agni_rt_bind_host;\n";
+                linkExtra.emplace_back("--undefined=agni_rt_bind_host");
             }
             script += "  local: *;\n};\n";
             const auto k_Exports = m_Staging.m_Path / "exports.map";

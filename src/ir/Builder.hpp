@@ -612,8 +612,8 @@ auto InitSpelling(const Init& init) -> std::optional<std::string>;
 
 // `<sigil>name`, or `<sigil>"name"` when the name holds a character an unquoted
 // LLVM identifier cannot (a drop helper or a generic instance names its type:
-// `crux_drop$Owner<main.Node>`,
-// `%"crux_user_Holder<Pair<u8, i32>>"`); `"`, `\` and control bytes are escaped
+// `agni_drop$Owner<main.Node>`,
+// `%"agni_user_Holder<Pair<u8, i32>>"`); `"`, `\` and control bytes are escaped
 // as `\XX`, as LLVM prints them. Both sinks share it: the text sink prints it,
 // the API sink strips it (unsigiled).
 auto LlvmName(char sigil, const std::string& name) -> std::string;
@@ -1034,7 +1034,7 @@ public:
     void Ret();
     void Ret(const Value& value);
     void Unreachable();
-    // Branches on `failure` to a block that calls crux_panic(message, source,
+    // Branches on `failure` to a block that calls agni_panic(message, source,
     // line, column).
     void Guard(const Value& failure, const Addr& message, const Addr& source, size_t lineNumber, size_t column);
     // for (i = 0; i < count; ++i) body(i), with an i64 counter in an entry-block

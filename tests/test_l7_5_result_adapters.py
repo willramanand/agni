@@ -276,8 +276,8 @@ fn main(): i32 {
         self.assertIn("Result.or_err", ir_text)
         self.assertIn("Result.unwrap_or", ir_text)
         self.assertIsNone(
-            re.search(r"call[^\n]*@crux_allocate", ir_text),
-            "Result adapters must not call crux_allocate",
+            re.search(r"call[^\n]*@agni_allocate", ir_text),
+            "Result adapters must not call agni_allocate",
         )
 
     def test_result_owner_is_sealed_and_hints_std_result(self):

@@ -359,7 +359,7 @@ auto Generator::MapType(CXType type, Use use, std::string& reason) -> std::optio
     case k_CxTypeVector:
     case k_CxTypeExtVector:
         // RF2.b2: a clang / gcc vector whose lanes fill 64-512 bits = the Agni
-        // `TxN` alias with the same size and alignment (the `crux_f32x4`
+        // `TxN` alias with the same size and alignment (the `agni_f32x4`
         // typedef of a generated header).
         if (auto lanes = VectorAlias(type))
         {

@@ -558,7 +558,7 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexicalBinders, CSymbolT
             continue;
         }
         f.m_LinkName =
-            "crux_fn_" + unit.m_Module.m_Name + '$' + (f.m_ConformanceQualifier ? QualifiedMemberName(f) : f.m_Name);
+            "agni_fn_" + unit.m_Module.m_Name + '$' + (f.m_ConformanceQualifier ? QualifiedMemberName(f) : f.m_Name);
     }
     for (auto& c : unit.m_Module.m_Constants)
     {
@@ -568,7 +568,7 @@ void UnitDeclarations::DeclareFunctions(LexicalBinders& lexicalBinders, CSymbolT
     {
         if (g.m_IsStatic)
         {
-            g.m_LinkName = "crux_static_" + unit.m_Module.m_Name + '$' + g.m_Name; // H4.3
+            g.m_LinkName = "agni_static_" + unit.m_Module.m_Name + '$' + g.m_Name; // H4.3
         }
     }
 }

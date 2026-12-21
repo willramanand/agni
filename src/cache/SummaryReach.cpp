@@ -30,8 +30,8 @@ using CacheInternal::DigestBytes;
 
 namespace
 {
-constexpr std::string_view k_ReachHeader = "crux-summary-reach-1\n";
-constexpr std::string_view k_ReachMacDomain = "crux-summary-reach-mac-1\n";
+constexpr std::string_view k_ReachHeader = "agni-summary-reach-1\n";
+constexpr std::string_view k_ReachMacDomain = "agni-summary-reach-mac-1\n";
 constexpr size_t k_HexDigits = 2 * k_HashSize;
 
 auto ReachMac(const Digest& secret, std::string_view body) -> Digest

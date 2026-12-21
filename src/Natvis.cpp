@@ -103,7 +103,7 @@ auto NatvisFor(const Program& program, std::string_view fixed) -> std::string
         }
     }
     // The marker alone (line endings may be CRLF in a checkout).
-    constexpr std::string_view k_Marker = "<!-- crux:enums -->";
+    constexpr std::string_view k_Marker = "<!-- agni:enums -->";
     std::string out(fixed);
     if (const auto k_At = out.find(k_Marker); k_At != std::string::npos)
     {

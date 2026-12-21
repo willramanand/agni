@@ -122,7 +122,7 @@ public:
                           const SummaryReachMap& freshStdReach) const;
 
     // Phase 8A: MAC-verified binary checked-stdlib snapshot
-    // (`<root>/snapshot/<ctx_key>.cxmod`).
+    // (`<root>/snapshot/<ctx_key>.agnimod`).
     [[nodiscard]]
     auto LoadSnapshot(const Digest& ctxKey, const Digest& expectedContextDigest) const -> std::optional<StdSnapshot>;
     void PublishSnapshot(const Digest& ctxKey, const Digest& contextDigest, const Program& program,

@@ -59,7 +59,7 @@ using SnapshotInternal::ValidExportToken;
 namespace
 {
 
-constexpr std::string_view k_SnapshotCtxDomain = "crux-std-cxmod-ctx-1\n";
+constexpr std::string_view k_SnapshotCtxDomain = "agni-std-agnimod-ctx-1\n";
 auto AsciiIequals(std::string_view a, std::string_view b) -> bool
 {
     if (a.size() != b.size())

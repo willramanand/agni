@@ -917,7 +917,7 @@ void Checker::FnInterfaceCoercion(E& e, const Type& target)
         return;
     }
     cast->m_LinkName =
-        "crux_vt$" + k_Concrete.m_Name.Str() + '$' + sig.m_Name.Str().substr(0, sig.m_Name.Str().find('('));
+        "agni_vt$" + k_Concrete.m_Name.Str() + '$' + sig.m_Name.Str().substr(0, sig.m_Name.Str().find('('));
     cast->m_FieldNames = {closure.m_LinkName};
     cast->m_Args.push_back(std::move(e));
     e = std::move(cast);
@@ -1170,7 +1170,7 @@ void Checker::InterfaceCoercion(E& e, const Type& target)
         slots.push_back(InstanceLinkName(method->m_LinkName, call->m_Args));
         slotCalls.push_back(std::move(call));
     }
-    cast->m_LinkName = "crux_vt$" + (instanceArgs ? k_Concrete.m_Name.Str() : k_Key) + '$' + interface->m_ModuleName +
+    cast->m_LinkName = "agni_vt$" + (instanceArgs ? k_Concrete.m_Name.Str() : k_Key) + '$' + interface->m_ModuleName +
                        '.' + interface->m_Name;
     cast->m_FieldNames = std::move(slots);
     if (std::ranges::any_of(slotCalls,

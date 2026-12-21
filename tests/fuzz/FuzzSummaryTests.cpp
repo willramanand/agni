@@ -67,8 +67,8 @@ void Require(bool condition, const char* what)
 auto Sign(const Digest& key, std::string_view body) -> std::string
 {
     Agni::Hasher mac(key);
-    mac.Update("crux-summary-mac-4\n").Update(body);
-    return "crux-summary-4\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
+    mac.Update("agni-summary-mac-4\n").Update(body);
+    return "agni-summary-4\nmac " + mac.GetHexDigest() + '\n' + std::string(body);
 }
 
 // The spans one accepted unit records, lexed against `text`.
@@ -118,7 +118,7 @@ auto Exercise(std::string_view bytes) -> bool
         return false;
     }
     Require(k_Parsed->m_Units.size() <= Agni::k_SummaryUnitLimit, "accepted over the unit bound");
-    if (!bytes.starts_with("crux-summary-3\n"))
+    if (!bytes.starts_with("agni-summary-3\n"))
     {
         Require(Agni::FormatSummaries(k_Secret, *k_Parsed) == bytes, "accepted bytes are not the canonical encoding");
     }
@@ -192,10 +192,10 @@ auto WriteSeeds(const std::filesystem::path& directory) -> int
         }
     };
     Agni::SummaryFile valid;
-    Agni::SummaryFunction lazy{2, "crux_fn_lib$f", {true, false}};
+    Agni::SummaryFunction lazy{2, "agni_fn_lib$f", {true, false}};
     lazy.m_BodyStart = 3;
     lazy.m_BodyEnd = 9;
-    valid.m_Units.push_back({MakeKey(10), MakeKey(11), MakeKey(12), {{0, "crux_fn_lib$a", {}}, lazy}, {}, {}, {}, {}});
+    valid.m_Units.push_back({MakeKey(10), MakeKey(11), MakeKey(12), {{0, "agni_fn_lib$a", {}}, lazy}, {}, {}, {}, {}});
     valid.m_Units.push_back({MakeKey(13), MakeKey(11), MakeKey(14), {}, {MakeKey(10)}, {}, {}, {}});
     const auto k_Text = Agni::FormatSummaries(k_Secret, valid);
     const auto k_P = Agni::ToHex(MakeKey(20));
@@ -210,7 +210,7 @@ auto WriteSeeds(const std::filesystem::path& directory) -> int
     k_Put("refuse-empty", "");
     k_Put("refuse-truncated", k_Text.substr(0, k_Text.size() - 1));
     k_Put("refuse-foreign-secret", Agni::FormatSummaries(k_Foreign, valid));
-    k_Put("refuse-v1-header", "crux-summary-1\nmac " + std::string(64, '0') + '\n');
+    k_Put("refuse-v1-header", "agni-summary-1\nmac " + std::string(64, '0') + '\n');
     auto badMac = k_Text;
     badMac[20] = badMac[20] == '0' ? '1' : '0';
     k_Put("refuse-bad-mac", badMac);
@@ -222,13 +222,13 @@ auto WriteSeeds(const std::filesystem::path& directory) -> int
           Sign(k_Secret, k_Unit + "0\nunit " + Agni::ToHex(MakeKey(23)) + ' ' + k_I + ' ' + k_S + " 0\n"));
     k_Put("refuse-index-order", Sign(k_Secret, k_Unit + "2\nfn 1 - - 1:a\nfn 1 - - 1:b\n"));
     k_Put("refuse-crlf", Sign(k_Secret, k_Unit + "0\r\n"));
-    k_Put("refuse-v2-header", "crux-summary-2\nmac " + std::string(64, '0') + '\n');
+    k_Put("refuse-v2-header", "agni-summary-2\nmac " + std::string(64, '0') + '\n');
     k_Put("refuse-dep-order", Sign(k_Secret, k_Unit + "0\ndep " + k_S + "\ndep " + k_P + '\n'));
     // P2 a7: a unit never copies from itself (summary_copies), so a self dep is forged.
     k_Put("refuse-dep-self", Sign(k_Secret, k_Unit + "0\ndep " + k_P + '\n'));
     k_Put("accept-size-valid", Agni::FormatSummarySize(k_Secret, 4096));
     k_Put("refuse-size-foreign", Agni::FormatSummarySize(k_Foreign, 4096));
-    k_Put("refuse-size-leading-zero", "crux-summary-size-1 04096 " + std::string(64, '0') + '\n');
+    k_Put("refuse-size-leading-zero", "agni-summary-size-1 04096 " + std::string(64, '0') + '\n');
     std::printf("wrote seeds to %s\n", directory.string().c_str());
     return 0;
 }

@@ -38,8 +38,8 @@ using CacheInternal::PartitionCompilerFingerprint;
 
 namespace
 {
-constexpr std::string_view k_InstanceVerdictHeader = "crux-instance-verdict 1\n";
-constexpr std::string_view k_InstanceVerdictMacDomain = "crux-instance-verdict-mac-1\n";
+constexpr std::string_view k_InstanceVerdictHeader = "agni-instance-verdict 1\n";
+constexpr std::string_view k_InstanceVerdictMacDomain = "agni-instance-verdict-mac-1\n";
 } // namespace
 
 auto InstanceVerdictSizeBound(size_t entries) -> size_t
@@ -79,7 +79,7 @@ auto ComputeInstanceVerdictSlotKey(const Digest& secret, const Program& program,
                                    bool crossUnitInline, bool recheckBorrows) -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-instance-verdict-slot-1\n");
+    hasher.Update("agni-instance-verdict-slot-1\n");
     HashField(hasher, PartitionCompilerFingerprint(program));
     HashField(hasher, wholeProgram ? "1" : "0");
     HashField(hasher, crossUnitInline ? "1" : "0");

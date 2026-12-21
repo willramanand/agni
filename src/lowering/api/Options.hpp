@@ -16,11 +16,11 @@ struct LoweringOptions
     // Fault injection: an integer constant is produced at i64 whatever its type,
     // which the producer check in expression() must reject.
     bool m_WidthFault = false;
-    // Fault injection: lowering adds `@crux.fault` with an unterminated entry
+    // Fault injection: lowering adds `@agni.fault` with an unterminated entry
     // block, which the LLVM verifier must reject
     // (AGNI_INTERNAL_IR_FAULT=ir-verify).
     bool m_VerifyFault = false;
-    // Fault injection: lowering adds `@crux.fault.fatal`, which calls the
+    // Fault injection: lowering adds `@agni.fault.fatal`, which calls the
     // AArch64-only `llvm.aarch64.irg`: the verifier accepts it, x86 instruction
     // selection reports a fatal error ("Cannot select";
     // AGNI_INTERNAL_IR_FAULT=llvm-fatal, D24). Set by the driver for the one CGU
@@ -56,12 +56,12 @@ struct LoweringOptions
     // address). Off = no IR at all.
     bool m_UnsafeChecks = false;
     // L3 (D639): `agni build <source> --test`: `test` declarations are lowered
-    // and the entry CGU's `main` runs them through the runtime's crux_test_main
+    // and the entry CGU's `main` runs them through the runtime's agni_test_main
     // (the root module's own `main` is not the entry). Off = tests are not
     // lowered, IR byte-identical.
     bool m_Test = false;
     // VG (G1b): `agni build <source> --bench`: `bench` declarations are lowered
-    // and `main` runs `crux_bench_main`.
+    // and `main` runs `agni_bench_main`.
     bool m_Bench = false;
     // RF2.a1 (history.md#library-output, D-C380): `--lib shared` on Windows:
     // every `export C fn` gets the `dllexport` storage class (lld-link builds the

@@ -34,13 +34,13 @@ class GraphTest(unittest.TestCase):
         # accidental rename before a full compiler link on either platform.
         root = Path(__file__).resolve().parents[1]
         library = (root / "tools/fmt-cx/lib.agni").read_text(encoding="utf-8")
-        self.assertRegex(library, r"\bextern\s+C\s+fn\s+agni_fmt_refused\s*\(")
+        self.assertRegex(library, r"\bextern\s+C\s+fn\s+fmt_bridge_refused\s*\(")
         definitions = []
         for path in source_paths(root / "src", {".cc", ".cpp"}):
             code = path.read_text(encoding="utf-8")
-            if "agni_fmt_refused" in code:
+            if "fmt_bridge_refused" in code:
                 definitions.extend(re.findall(
-                    r'\bextern\s+"C"\s+void\s+agni_fmt_refused\s*\([^;{}]*\)\s*noexcept\s*\{',
+                    r'\bextern\s+"C"\s+void\s+fmt_bridge_refused\s*\([^;{}]*\)\s*noexcept\s*\{',
                     without_comments(code)))
         self.assertEqual(len(definitions), 1, "expected one noexcept C formatter refusal callback")
 

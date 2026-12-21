@@ -28,7 +28,7 @@ auto ErrorLimitNote(size_t limit) -> std::string;
 // Per-file source bound (entry file, every imported module, `agni fmt` input
 // and output). Not a size policy - a program may hold any number of files - but
 // a representation limit: runtime panics and allocation traces pass a source
-// line and column as i32 (`crux_panic`), and both are at most the file's byte
+// line and column as i32 (`agni_panic`), and both are at most the file's byte
 // count + 1 (Source::position, end-of-file spans included), so a file of at
 // most INT32_MAX - 1 bytes always fits.
 constexpr size_t k_SourceSizeRepresentationLimit = size_t{INT32_MAX} - 1;

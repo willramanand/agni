@@ -478,16 +478,16 @@ def main():
         )
 
     expect_fail(
-        "vendor_crux_panic",
+        "vendor_agni_panic",
         'module main;\n@link::library("myvendor")\n@link::vendor\n'
-        'extern C fn crux_panic(msg: const u8*, len: usize): never;\n'
+        'extern C fn agni_panic(msg: const u8*, len: usize): never;\n'
         "fn main() {}\n",
         "E0611",
     )
     expect_fail(
-        "vendor_crux_allocate",
+        "vendor_agni_allocate",
         'module main;\n@link::library("myvendor")\n@link::vendor\n'
-        'extern C fn crux_allocate(size: usize, align: usize): u8*;\n'
+        'extern C fn agni_allocate(size: usize, align: usize): u8*;\n'
         "fn main() {}\n",
         "E0611",
     )

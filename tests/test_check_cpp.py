@@ -312,11 +312,11 @@ class ChangedScope(unittest.TestCase):
         self.fixture({"src/a.cpp": '#include "build_id.hpp"',
                       "src/b.cpp": '#include "agni_fmt.h"',
                       "src/nested/embed.cc": '#include "runtime_objects.inc"\n#include "natvis.inc"',
-                      "runtime/panic.c": "", "runtime/debug/crux.natvis": "", "tools/fmt-cx/lib.agni": "",
+                      "runtime/panic.c": "", "runtime/debug/agni.natvis": "", "tools/fmt-cx/lib.agni": "",
                       "stdlib/io.agni": "", "build/generated/identity-inputs.txt":
-                          "runtime/panic.c\nruntime/debug/crux.natvis\ntools/fmt-cx/lib.agni"})
+                          "runtime/panic.c\nruntime/debug/agni.natvis\ntools/fmt-cx/lib.agni"})
         a, b, embed = self.sources
-        for name, expected in (("runtime/panic.c", [a, embed]), ("runtime/debug/crux.natvis", [a, embed]),
+        for name, expected in (("runtime/panic.c", [a, embed]), ("runtime/debug/agni.natvis", [a, embed]),
                                ("tools/fmt-cx/lib.agni", [a, b]), ("stdlib/io.agni", [b])):
             with self.subTest(name=name), contextlib.redirect_stdout(io.StringIO()):
                 (WORK / name).write_text("// v2\n", encoding="utf-8")

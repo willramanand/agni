@@ -83,10 +83,10 @@ auto ComputeSplitSurfaceHash(std::string_view declText, std::string_view layoutT
                              std::string_view inlineText) -> SplitSurfaceHash
 {
     SplitSurfaceHash out;
-    out.m_Decl = HashSurfaceFacet("crux-surface-decl-1\n", declText);
-    out.m_Layout = HashSurfaceFacet("crux-surface-layout-1\n", layoutText);
-    out.m_BorrowExport = HashSurfaceFacet("crux-surface-borrow-1\n", borrowText);
-    out.m_InlineBody = HashSurfaceFacet("crux-surface-inline-1\n", inlineText);
+    out.m_Decl = HashSurfaceFacet("agni-surface-decl-1\n", declText);
+    out.m_Layout = HashSurfaceFacet("agni-surface-layout-1\n", layoutText);
+    out.m_BorrowExport = HashSurfaceFacet("agni-surface-borrow-1\n", borrowText);
+    out.m_InlineBody = HashSurfaceFacet("agni-surface-inline-1\n", inlineText);
     return out;
 }
 
@@ -154,7 +154,7 @@ auto DeepInterfaceHash(const Program& program, size_t unit)
         }
         const auto k_Text = InterfaceText(program.m_Units[k_At]->m_Module) + "reexports\n" + *k_ReexportsRes;
         Hasher hasher;
-        hasher.Update("crux-deep-16\n").Update(std::to_string(k_Text.size()) + '\n').Update(k_Text);
+        hasher.Update("agni-deep-16\n").Update(std::to_string(k_Text.size()) + '\n').Update(k_Text);
         for (const auto k_Import : imports)
         {
             if (memo[k_Import].empty())
@@ -196,7 +196,7 @@ auto UnitSurfaceKey(const Program& program, size_t unit) -> Digest
     }
     const auto& here = *program.m_Units[unit];
     Hasher hasher;
-    hasher.Update("crux-unit-skey-1\n");
+    hasher.Update("agni-unit-skey-1\n");
     const auto k_Put = [&](std::string_view sv)
     {
         hasher.Update(std::to_string(sv.size()) + '\n').Update(sv);
@@ -352,7 +352,7 @@ auto PrepareUnitSurface(const Program& program, const Program::InterfaceSurfaces
     size_t lenChars = k_Ec == std::errc{} ? static_cast<size_t>(k_LenEnd - lenBuf) : 0;
     lenBuf[lenChars++] = '\n';
     out.m_Hasher = Hasher{};
-    out.m_Hasher.Update("crux-iface-5\n")
+    out.m_Hasher.Update("agni-iface-5\n")
         .Update(lenBuf, lenChars)
         .Update(k_Surface)
         .Update("reexports\n")
@@ -630,7 +630,7 @@ auto InterfaceSurfaceHash(const Program& program, size_t unit)
         size_t lenChars = k_Ec == std::errc{} ? static_cast<size_t>(k_LenEnd - lenBuf) : 0;
         lenBuf[lenChars++] = '\n';
         Hasher hasher;
-        hasher.Update("crux-iface-5\n")
+        hasher.Update("agni-iface-5\n")
             .Update(lenBuf, lenChars)
             .Update(k_Surface)
             .Update("reexports\n")

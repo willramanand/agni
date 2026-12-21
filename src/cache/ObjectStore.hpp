@@ -18,7 +18,7 @@ namespace Agni
 // copied program.
 auto MatchesDevRuntime(const Digest& secret, const std::filesystem::path& file, const FileDigest& expected) -> bool;
 // The record the manifest keeps for an executable: keyed BLAKE3 of
-// "crux-exe-1\n", the link identity (linker, environment, runtime, options),
+// "agni-exe-1\n", the link identity (linker, environment, runtime, options),
 // the CGU keys in link order and the executable's bytes. Any change to how or
 // from what it would be linked changes the record, so a stale executable is
 // relinked even when every object is reused. `product` (optional) gets the

@@ -390,7 +390,7 @@ struct Program
     // links.
     ResolutionIndex* m_Resolutions = nullptr;
     // Phase 4A: storage of non-root units' const_for/generic_edges/static_assert
-    // checks so daemon root-only rechecks and `std.cxmod` hydration still
+    // checks so daemon root-only rechecks and `std.agnimod` hydration still
     // validate user conformances against non-root defaults. When compiling a
     // dependency snapshot, its entry module is also a non-root unit from the
     // consuming project's perspective.
@@ -404,14 +404,14 @@ struct Program
     // programs without compile-time reflection loops.
     bool m_HasConstFor = false;
     // Phase 8A: true when >= 1 `shipped_std` unit in `program` was hydrated from
-    // `std.cxmod`.
+    // `std.agnimod`.
     bool m_HasSnapshotHydrated = false;
     // Phase 8A: set when a non-hydrated unit reuses a hydrated parametric stdlib
     // instance whose parameter traits differ from the requested arguments,
     // triggering a clean full-check fallback.
     bool m_SnapshotReclaimFailed = false;
     // Phase 8A: transient per-unit fixup data collected while hydrating units
-    // from `std.cxmod` during `load_program` (cleared once
+    // from `std.agnimod` during `load_program` (cleared once
     // `HydrateStdSnapshotProgram` completes).
     std::shared_ptr<StdSnapshotHydration> m_SnapshotHydration;
     // Phase 5B: transient O(1) lookup index active only while run_phases()

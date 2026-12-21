@@ -135,14 +135,14 @@ extern "C" {
 
 API_API int32_t api_add(int32_t a, int32_t b);
 
-// ABI check: the library generated with this header defines API_CRUX_ABI_ae1dc4e7bc46cc34.
-// "undefined symbol API_CRUX_ABI_ae1dc4e7bc46cc34" = this header and the library come from different builds;
+// ABI check: the library generated with this header defines API_AGNI_ABI_ae1dc4e7bc46cc34.
+// "undefined symbol API_AGNI_ABI_ae1dc4e7bc46cc34" = this header and the library come from different builds;
 // regenerate the header with the library (agni --emit-header).
-API_API extern const unsigned char API_CRUX_ABI_ae1dc4e7bc46cc34;
+API_API extern const unsigned char API_AGNI_ABI_ae1dc4e7bc46cc34;
 #if defined(_MSC_VER)
-#pragma comment(linker, "/include:__imp_API_CRUX_ABI_ae1dc4e7bc46cc34")
+#pragma comment(linker, "/include:__imp_API_AGNI_ABI_ae1dc4e7bc46cc34")
 #else
-static const unsigned char* const API_crux_abi_ref __attribute__((used)) = &API_CRUX_ABI_ae1dc4e7bc46cc34;
+static const unsigned char* const API_agni_abi_ref __attribute__((used)) = &API_AGNI_ABI_ae1dc4e7bc46cc34;
 #endif
 
 #if defined(__cplusplus)

@@ -44,13 +44,13 @@ struct UnitSummary
     // from; each must be taken by a skipped unit of this build, else this unit's
     // CGUs would miss (copy keys).
     std::vector<Digest> m_Deps;
-    // L4.2 (crux-summary-4): deterministic replayable effects recorded for this
+    // L4.2 (agni-summary-4): deterministic replayable effects recorded for this
     // unit's plain fns.
     std::vector<RecordedEffect> m_Effects;
-    // L4.4 (crux-summary-5): upstream split surface deps consumed by this unit
+    // L4.4 (agni-summary-5): upstream split surface deps consumed by this unit
     // for early cutoff.
     std::vector<SurfaceDependency> m_SurfaceDeps;
-    // L-OWN.8 (crux-summary-5): package-internal inferred receiver views (local
+    // L-OWN.8 (agni-summary-5): package-internal inferred receiver views (local
     // summary only; excluded from external `interface_surface_hash` /
     // `SplitSurfaceHash`).
     std::vector<SummaryReceiverView> m_InferredViews;

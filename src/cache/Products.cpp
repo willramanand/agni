@@ -167,13 +167,13 @@ using CacheInternal::StreamFile;
 auto ProductDigest(const Digest& secret, std::string_view bytes) -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-file-1\n").Update(bytes);
+    hasher.Update("agni-file-1\n").Update(bytes);
     return hasher.GetDigest();
 }
 auto FileProductDigest(const Digest& secret, const Fs::path& file, uint64_t limit) -> std::optional<FileDigest>
 {
     Hasher hasher(secret);
-    hasher.Update("crux-file-1\n");
+    hasher.Update("agni-file-1\n");
     const auto k_Streamed = StreamFile(hasher, file, limit);
     if (!k_Streamed || k_Streamed->m_More)
     {

@@ -231,7 +231,7 @@ class L42EffectReplayTests(unittest.TestCase):
         summary_file = find_summary_file(cache_dir)
         summary_bytes = summary_file.read_bytes()
         self.assertTrue(
-            summary_bytes.startswith((b"crux-summary-4\nmac ", b"crux-summary-5\nmac ")),
+            summary_bytes.startswith((b"agni-summary-4\nmac ", b"agni-summary-5\nmac ")),
             summary_bytes[:80],
         )
         self.assertIn(b"\nfx ", summary_bytes)

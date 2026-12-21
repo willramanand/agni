@@ -59,7 +59,7 @@ struct Tool {
 
 // Called only while the original buffers are live. The host reports the
 // refusal, including parser locations, and never applies an alternative edit.
-extern C fn agni_fmt_refused(
+extern C fn fmt_bridge_refused(
     name: (const u8*)?,
     name_len: usize,
     src: (const u8*)?,
@@ -726,7 +726,7 @@ fn format_one(
         if (!src.is_empty()) {
             src_bytes = &raw src[0];
         }
-        agni_fmt_refused(path_bytes, name.len(), src_bytes, src.len(), f.failed);
+        fmt_bridge_refused(path_bytes, name.len(), src_bytes, src.len(), f.failed);
     }
     return err(.reported);
 }
@@ -1030,7 +1030,7 @@ fn invoke(packed: Slice<u8>, data: Slice<u8>, has_stdin: bool): i32 {
 /// check and 2 for a refusal or error. No borrowed data escapes the call.
 /// SAFETY(ffi): the caller supplies immutable, readable spans for the duration
 /// of this call. The first argument is fmt. A null input means file mode.
-export C unsafe fn agni_fmt_run(
+export C unsafe fn fmt_bridge_run(
     argv: (const u8*)?,
     argv_len: usize,
     input: (const u8*)?,

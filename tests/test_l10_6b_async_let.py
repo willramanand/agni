@@ -761,9 +761,9 @@ fn main(): i32 {
             self.assertEqual(res.returncode, 0, (mode, res.stdout, res.stderr))
             run = subprocess.run([str(exe)], cwd=self.root, capture_output=True, text=True, timeout=30)
             self.assertEqual(run.returncode, 0, (mode, run.stdout, run.stderr))
-            allocs = [line for line in run.stderr.splitlines() if line.startswith("crux.alloc")]
+            allocs = [line for line in run.stderr.splitlines() if line.startswith("agni.alloc")]
             self.assertEqual(allocs, [], (mode, run.stderr))
-            self.assertIn("crux.drop main.child_work$op", run.stderr, (mode, run.stderr))
+            self.assertIn("agni.drop main.child_work$op", run.stderr, (mode, run.stderr))
 
     def test_formatter_preserves_async_let(self):
         src = self.root / "fmt_sample.agni"

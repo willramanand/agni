@@ -31,14 +31,14 @@ namespace Agni
 using CacheInternal::DigestBytes;
 namespace
 {
-constexpr std::string_view k_SummaryHeaderV3 = "crux-summary-3\n";
-constexpr std::string_view k_SummaryMacDomainV3 = "crux-summary-mac-3\n";
-constexpr std::string_view k_SummaryHeaderV4 = "crux-summary-4\n";
-constexpr std::string_view k_SummaryMacDomainV4 = "crux-summary-mac-4\n";
-constexpr std::string_view k_SummaryHeaderV5 = "crux-summary-5\n";
-constexpr std::string_view k_SummaryMacDomainV5 = "crux-summary-mac-5\n";
-constexpr std::string_view k_SizeHeader = "crux-summary-size-1 ";
-constexpr std::string_view k_SizeMacDomain = "crux-summary-size-mac-1\n";
+constexpr std::string_view k_SummaryHeaderV3 = "agni-summary-3\n";
+constexpr std::string_view k_SummaryMacDomainV3 = "agni-summary-mac-3\n";
+constexpr std::string_view k_SummaryHeaderV4 = "agni-summary-4\n";
+constexpr std::string_view k_SummaryMacDomainV4 = "agni-summary-mac-4\n";
+constexpr std::string_view k_SummaryHeaderV5 = "agni-summary-5\n";
+constexpr std::string_view k_SummaryMacDomainV5 = "agni-summary-mac-5\n";
+constexpr std::string_view k_SizeHeader = "agni-summary-size-1 ";
+constexpr std::string_view k_SizeMacDomain = "agni-summary-size-mac-1\n";
 constexpr size_t k_HexDigits = 2 * k_HashSize;
 
 constexpr std::array<std::string_view, 13> k_SummaryEffectWireNames{

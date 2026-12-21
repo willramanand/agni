@@ -33,8 +33,8 @@ using CacheInternal::ParseHex;
 
 namespace
 {
-constexpr std::string_view k_SurfaceDepsHeader = "crux-surface-deps 1\n";
-constexpr std::string_view k_SurfaceDepsMacDomain = "crux-surface-deps-mac-1\n";
+constexpr std::string_view k_SurfaceDepsHeader = "agni-surface-deps 1\n";
+constexpr std::string_view k_SurfaceDepsMacDomain = "agni-surface-deps-mac-1\n";
 
 auto ParseStrictDecimal(std::string_view sv, size_t minVal, size_t maxVal) -> std::optional<size_t>
 {
@@ -94,7 +94,7 @@ auto ConsumedSurfaceDigest(const Digest& secret, const Digest& unitKey, uint8_t 
                            const SplitSurfaceHash& upstream) -> Digest
 {
     Hasher hasher(secret);
-    hasher.Update("crux-consumed-surface-1\n");
+    hasher.Update("agni-consumed-surface-1\n");
     HashField(hasher, unitKey);
     HashField(hasher, std::to_string(consumedMask));
     HashField(hasher, replaceBit ? "1" : "0");
@@ -131,7 +131,7 @@ auto CombineConsumedSurfaceKey(const Digest& secret, const std::vector<SurfaceDe
                                                       b.m_UnitKey.end());
               });
     Hasher hasher(secret);
-    hasher.Update("crux-importer-surface-key-1\n");
+    hasher.Update("agni-importer-surface-key-1\n");
     HashField(hasher, std::to_string(sorted.size()));
     for (const auto& dep : sorted)
     {
@@ -347,7 +347,7 @@ auto PackageSurfaceContextDigest(const Digest& secret, std::string_view summaryC
                   return a.m_PackageId < b.m_PackageId;
               });
     Hasher hasher(secret);
-    hasher.Update("crux-pkg-snapshot-ctx-1\n");
+    hasher.Update("agni-pkg-snapshot-ctx-1\n");
     HashField(hasher, summaryContext);
     HashField(hasher, packageId);
     HashField(hasher, packageRoot.generic_string());

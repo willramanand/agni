@@ -168,7 +168,7 @@ void Generator::BindFunction(CXCursor cursor, const std::string& name)
     {
         logical = logical.substr(m_StripPrefix.size());
     }
-    if (logical == "main" || logical.starts_with("crux_"))
+    if (logical == "main" || logical.starts_with("agni_"))
     {
         Skip("function", name, "symbol reserved by the " + std::string(BrandTitle()) + " runtime");
         return;

@@ -1,4 +1,4 @@
-"""Perf Track 3 tests: resident daemon in-memory snapshot cache (`std.cxmod` & `.cxpkgmod`),
+"""Perf Track 3 tests: resident daemon in-memory snapshot cache (`std.agnimod` & `.agnipkgmod`),
 invalidation soundness, idle-timeout/directory-lock hygiene, and warm latency measurement."""
 
 import json
@@ -81,7 +81,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 )
                 self.assertEqual(rf.returncode, 0, rf.stdout + rf.stderr)
 
-            # Cold check on app1 populates `.cxpkgmod` on disk and in daemon RAM cache.
+            # Cold check on app1 populates `.agnipkgmod` on disk and in daemon RAM cache.
             r1 = subprocess.run(
                 [str(AGNI_BIN), "check", "--daemon"],
                 cwd=ws / "app1",
@@ -91,8 +91,8 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 timeout=60,
             )
             self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
-            pkg_snaps = list((ws / "app1").rglob("*.cxpkgmod"))
-            self.assertTrue(pkg_snaps, "Expected `.cxpkgmod` snapshot to be published")
+            pkg_snaps = list((ws / "app1").rglob("*.agnipkgmod"))
+            self.assertTrue(pkg_snaps, "Expected `.agnipkgmod` snapshot to be published")
 
             # Warm check on app1 with a different root edit (forcing WarmProgramCache miss or
             # fresh load via `--no-incremental`? No, edit a second entry file or switch roots!).
@@ -131,9 +131,9 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 f"Expected daemon_snapshot_mem_hit > 0, got status={status}",
             )
 
-            # Invalidation check 1: corrupting `.cxpkgmod` on disk must invalidate RAM cache and
+            # Invalidation check 1: corrupting `.agnipkgmod` on disk must invalidate RAM cache and
             # still succeed via clean fallback + republish (no stale RAM hit!).
-            for snap in (ws / "app1").rglob("*.cxpkgmod"):
+            for snap in (ws / "app1").rglob("*.agnipkgmod"):
                 raw = bytearray(snap.read_bytes())
                 self.assertGreater(len(raw), 64)
                 raw[48] ^= 0xFF
@@ -205,7 +205,7 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 )
                 files.append(p)
 
-            # Cold build publishes `std.cxmod`.
+            # Cold build publishes `std.agnimod`.
             r0 = subprocess.run(
                 [str(AGNI_BIN), "build", "--daemon", str(files[0]), "-o", str(work / "a0.exe")],
                 cwd=work,
@@ -215,10 +215,10 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
                 timeout=120,
             )
             self.assertEqual(r0.returncode, 0, r0.stdout + r0.stderr)
-            snaps = list((work / "std-cache").rglob("*.cxmod"))
-            self.assertTrue(snaps, "Expected std.cxmod to be published")
+            snaps = list((work / "std-cache").rglob("*.agnimod"))
+            self.assertTrue(snaps, "Expected std.agnimod to be published")
 
-            # Warm builds on distinct roots hit in-memory `std.cxmod` cache after first load.
+            # Warm builds on distinct roots hit in-memory `std.agnimod` cache after first load.
             load_ms = []
             wall_ms = []
             for i in range(1, 6):
@@ -249,10 +249,10 @@ class DaemonWarmSnapshotCacheTests(unittest.TestCase):
             status = daemon_status_json(env)
             hits = int(status.get("daemon_snapshot_mem_hit", 0))
             self.assertGreaterEqual(
-                hits, 4, f"Expected >= 4 std.cxmod in-memory hits, got status={status}"
+                hits, 4, f"Expected >= 4 std.agnimod in-memory hits, got status={status}"
             )
 
-            # Corrupt `std.cxmod` on disk -> MAC fails -> in-memory cache is NOT reused -> clean
+            # Corrupt `std.agnimod` on disk -> MAC fails -> in-memory cache is NOT reused -> clean
             # fallback & self-heal!
             for s in snaps:
                 raw = bytearray(s.read_bytes())

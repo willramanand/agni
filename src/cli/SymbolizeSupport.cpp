@@ -1,5 +1,5 @@
 // H1.6 (D85, D86, D519-D525): out-of-process symbolization of an Agni panic
-// trace. The program prints `crux-trace build-id=<hex>` + `crux-frame <n>
+// trace. The program prints `agni-trace build-id=<hex>` + `agni-frame <n>
 // 0x<image-relative return address>` after the panic line (runtime/panic.c);
 // this rewrites each frame line through llvm-symbolizer (argv spawn, never a
 // shell) into `  #<n> <function> at <file:line:col>`.
@@ -68,10 +68,10 @@ auto AllHex(std::string_view text) -> bool
     }
     return true;
 }
-// `crux-frame <n> 0x<hex>` (line already Trimmed and within max_line).
+// `agni-frame <n> 0x<hex>` (line already Trimmed and within max_line).
 auto ParseFrame(std::string_view line, TraceFrame& frame) -> bool
 {
-    constexpr std::string_view k_Prefix = "crux-frame ";
+    constexpr std::string_view k_Prefix = "agni-frame ";
     if (!line.starts_with(k_Prefix))
     {
         return false;
@@ -102,12 +102,12 @@ auto ParseFrame(std::string_view line, TraceFrame& frame) -> bool
     return true;
 }
 // DWARF and the ELF symbol table carry the linkage name:
-// `crux_fn_p_<hash>.<module>$<fn>` in a package, `crux_fn_<module>$<fn>`
+// `agni_fn_p_<hash>.<module>$<fn>` in a package, `agni_fn_<module>$<fn>`
 // outside one (PDB the short one): show `<module>::<fn>`.
 auto DisplayName(std::string_view name) -> std::string
 {
-    constexpr std::string_view k_PackagePrefix = "crux_fn_p_";
-    constexpr std::string_view k_Prefix = "crux_fn_";
+    constexpr std::string_view k_PackagePrefix = "agni_fn_p_";
+    constexpr std::string_view k_Prefix = "agni_fn_";
     const auto k_Dot = name.find('.');
     std::string_view rest;
     if (name.starts_with(k_PackagePrefix) && k_Dot != std::string_view::npos)
@@ -338,7 +338,7 @@ auto ScanTrace(std::string_view log) -> TraceScan
         const auto k_Line = Trimmed(log.substr(start, k_Content));
         if (k_Line.size() <= SymbolizeLimits::k_Line)
         {
-            constexpr std::string_view k_Header = "crux-trace build-id=";
+            constexpr std::string_view k_Header = "agni-trace build-id=";
             TraceFrame frame{start, k_Next, k_Crlf ? "\r\n" : (k_Next > end ? "\n" : ""), 0, 0};
             if (k_Line.starts_with(k_Header))
             {
