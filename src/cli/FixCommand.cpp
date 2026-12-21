@@ -749,6 +749,53 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
         }
         std::optional<std::string> planText;
         std::unique_ptr<Agni::SourcePlan> sp;
+        const auto k_AssignDepModes = [&](Agni::SourcePlan& plan, std::string_view keepLegacyId)
+        {
+            for (auto& [k_PkgId, pkg] : plan.m_Packages)
+            {
+                if (k_PkgId == plan.m_EntryPackage || k_PkgId == keepLegacyId || !pkg.m_Language.empty())
+                {
+                    continue;
+                }
+                bool isLegacy = false;
+                Fs::path scanDir = pkg.m_SourceRoot.empty() ? pkg.m_Root : pkg.m_SourceRoot;
+                if (scanDir.is_relative() && !pkg.m_Root.empty())
+                {
+                    scanDir = pkg.m_Root / scanDir;
+                }
+                std::error_code depEc;
+                if (Fs::is_directory(scanDir, depEc) && !depEc)
+                {
+                    Fs::recursive_directory_iterator it(scanDir, Fs::directory_options::skip_permission_denied, depEc);
+                    const Fs::recursive_directory_iterator k_End;
+                    for (; !depEc && it != k_End && !isLegacy; it.increment(depEc))
+                    {
+                        std::error_code fileEc;
+                        if (!it->is_regular_file(fileEc) || fileEc || it->path().extension() != ".agni")
+                        {
+                            continue;
+                        }
+                        const auto k_Buf = Agni::ReadBounded(it->path(), Agni::SourceSizeLimit());
+                        if (k_Buf.m_Status != Agni::BoundedRead::Status::Ok)
+                        {
+                            continue;
+                        }
+                        Agni::Source depSrc{it->path().string(), k_Buf.m_Text, {}};
+                        std::vector<Agni::Token> depToks;
+                        Agni::Module depMod;
+                        Agni::ParseOptions betaOpts;
+                        betaOpts.m_LanguageMode = Agni::LanguageMode::Beta2026;
+                        if (!depSrc.TryValidate() || !Agni::TryLex(depSrc, depToks) ||
+                            !Agni::TryParse(depSrc, depToks, depMod, betaOpts))
+                        {
+                            isLegacy = true;
+                            break;
+                        }
+                    }
+                }
+                pkg.m_Language = isLegacy ? "legacy" : "2026";
+            }
+        };
         if (!k_EntryInStdRoot)
         {
             const auto k_PlanTextRes = Project::TryRenderSourcePlan(m_Graph, m_FeatureSets, m_ProfileChain);
@@ -762,6 +809,7 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
             {
                 return std::unexpected(Project::Error("PKG0002", "failed to read source plan for oo-syntax migration"));
             }
+            k_AssignDepModes(*sp, sp->m_EntryPackage);
         }
         std::vector<Agni::Token> entryTokens;
         Agni::Module entryMod;
@@ -947,10 +995,20 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
             {
                 return true;
             }
-            // Skip build/output/vendor dirs only at the project root so nested
-            // source modules such as `src/build` or `src/target` are still migrated.
+            // Skip build/output/vendor dirs at the project root, and compile-fail
+            // fixture directories (`tests/reject`, `tests/compile_fail`) that are
+            // intentionally invalid under type/ownership checking.
             if (k_Canon.parent_path() == k_NormRoot && (k_Name == "build" || k_Name == "target" || k_Name == "vendor" ||
                                                         k_Name == "third_party" || k_Name == "node_modules"))
+            {
+                return true;
+            }
+            if (k_Canon.parent_path() == k_NormRoot / "tests" &&
+                (k_Name == "reject" || k_Name == "compile_fail" || k_Name == "fail"))
+            {
+                return true;
+            }
+            if (k_Canon != k_NormRoot && Fs::is_regular_file(k_Canon / "agni.toml", dirEc) && !dirEc)
             {
                 return true;
             }
@@ -1134,6 +1192,9 @@ auto FixRequest::RunMigration(const ProjectFixOptions& options, ProjectReport& r
                     return std::unexpected(Project::Error(
                         "PKG0002", "failed to read source plan for oo-syntax migration: " + extraPath.string()));
                 }
+                const std::string k_KeepLegacyId =
+                    k_UseTestPackage ? (sp ? sp->m_EntryPackage : std::string{}) : extraSp->m_EntryPackage;
+                k_AssignDepModes(*extraSp, k_KeepLegacyId);
                 if (k_UseTestPackage)
                 {
                     extraLoadRoot = extraGraph.m_Packages.at(extraGraph.m_Entry).m_SourceRoot;
