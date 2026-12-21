@@ -18,7 +18,6 @@ import std::string::utf8;
 @target::os("windows")
 import std::sys::windows as sys;
 import std::time::zone::tzdb_data as data;
-import std::time::zone::tzif;
 import std::time::zone::tzif::MAX_TZIF_BYTES;
 import std::time::zone::tzif::PosixRule;
 import std::time::zone::tzif::PosixRuleKind;
@@ -26,6 +25,7 @@ import std::time::zone::tzif::PosixTz;
 import std::time::zone::tzif::TtInfo;
 import std::time::zone::tzif::TzifData;
 import std::time::zone::tzif::ZonedError;
+import std::time::zone::tzif;
 
 /// Maximum accepted IANA zone identifier length.
 pub const MAX_ZONE_ID_LEN: usize = 255;

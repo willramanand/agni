@@ -8,14 +8,12 @@
 /// Layer: os.
 module std::http::h2;
 
-import std::fs::File;
-import std::http::types::h2_string_from_c_slice;
 import std::atomic::Atomic;
-import std::string::push_padded_u64;
 import std::collection::array_list::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
 import std::context::Reason;
+import std::fs::File;
 import std::http::events::ServerEvent;
 import std::http::events::ServerEventKind;
 import std::http::message::ChunkPoll;
@@ -31,13 +29,15 @@ import std::http::types::Method;
 import std::http::types::QueryParam;
 import std::http::types::ServerLimits;
 import std::http::types::Uri;
+import std::http::types::h2_string_from_c_slice;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
-import std::io::stream as io_stream;
 import std::io::error::IoError;
+import std::io::stream as io_stream;
 import std::memory::core as memory;
 import std::string::String;
 import std::string::StringView;
+import std::string::push_padded_u64;
 import std::sync::arc::AtomicShared;
 import std::sync::mutex::Condvar;
 import std::sync::mutex::Mutex;
@@ -2611,6 +2611,7 @@ pub fn serve_h2_conn<
 
 /// Serves multiplexed HTTP/2 (`h2`) streams over `stream`, forwarding transport/protocol
 /// observability events to `on_event`.
+// agni:allow(public_excessive_parameters) - HTTP/2 server loop callbacks and limits
 pub fn serve_h2_conn_with_events<
     S: io_stream::Read + io_stream::Write,
     F: Fn(Request): Response,
@@ -2699,6 +2700,7 @@ pub fn serve_h2_conn_shared<
 }
 
 /// Shared worker-pool HTTP/2 (`h2`) connection loop forwarding transport/protocol events to `on_event`.
+// agni:allow(public_excessive_parameters) - HTTP/2 shared server loop callbacks and limits
 pub fn serve_h2_conn_shared_with_events<
     S: io_stream::Read + io_stream::Write,
     F: Fn(Request): Response + Share + Transfer,

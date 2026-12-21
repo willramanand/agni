@@ -85,7 +85,7 @@ pub move fn Field.index(): usize;
 @runtime::builtin
 pub move fn Field.offset(): usize;
 
-/// Returns the attached user annotation value of type `A`, or `nil` if absent.
+/// Returns the attached user annotation value of type `A`, or `null` if absent.
 @runtime::builtin
 pub move fn Field.annotation<ref A>(): A?;
 
@@ -113,27 +113,27 @@ pub move fn Field.get(v: &T): &F;
 @runtime::builtin
 pub move fn Field.get_mut(v: &mut T): &mut F;
 
-/// Projects a shared reference when `F` is `X`, or `nil` otherwise.
+/// Projects a shared reference when `F` is `X`, or `null` otherwise.
 @runtime::builtin
 pub move fn Field.get_if<ref X>(v: &T): &X?;
 
-/// Projects a mutable reference when `F` is `X`, or `nil` otherwise.
+/// Projects a mutable reference when `F` is `X`, or `null` otherwise.
 @runtime::builtin
 pub move fn Field.get_mut_if<ref X>(v: &mut T): &mut X?;
 
-/// Projects a shared reference to this variant payload field from `&E`, or `nil` if `v` holds another variant.
+/// Projects a shared reference to this variant payload field from `&E`, or `null` if `v` holds another variant.
 @runtime::builtin
 pub move fn Field.get_in(v: &T): &F?;
 
-/// Projects a mutable reference to this variant payload field from `&mut E`, or `nil` if `v` holds another variant.
+/// Projects a mutable reference to this variant payload field from `&mut E`, or `null` if `v` holds another variant.
 @runtime::builtin
 pub move fn Field.get_mut_in(v: &mut T): &mut F?;
 
-/// Projects a shared reference to this variant payload field when `F` is `X` and `v` holds this variant, or `nil` otherwise.
+/// Projects a shared reference to this variant payload field when `F` is `X` and `v` holds this variant, or `null` otherwise.
 @runtime::builtin
 pub move fn Field.get_if_in<ref X>(v: &T): &X?;
 
-/// Projects a mutable reference to this variant payload field when `F` is `X` and `v` holds this variant, or `nil` otherwise.
+/// Projects a mutable reference to this variant payload field when `F` is `X` and `v` holds this variant, or `null` otherwise.
 @runtime::builtin
 pub move fn Field.get_mut_if_in<ref X>(v: &mut T): &mut X?;
 
@@ -145,7 +145,7 @@ pub move fn Variant.name(): StringView;
 @runtime::builtin
 pub move fn Variant.tag(): usize;
 
-/// Returns the attached user annotation value of type `A`, or `nil` if absent.
+/// Returns the attached user annotation value of type `A`, or `null` if absent.
 @runtime::builtin
 pub move fn Variant.annotation<ref A>(): A?;
 

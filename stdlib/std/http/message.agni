@@ -4,10 +4,8 @@
 /// Layer: os.
 module std::http::message;
 
-import std::math;
-import std::atomic as atomic;
-import std::string::push_padded_u64;
 import std::atomic::Atomic;
+import std::atomic as atomic;
 import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::fs::File;
@@ -15,6 +13,8 @@ import std::http::cookie::Cookie;
 import std::http::cookie::SetCookie;
 import std::http::cookie::parse_cookie_header;
 import std::http::cookie::parse_cookie_pair_bounds;
+import std::math;
+import std::string::push_padded_u64;
 
 import std::http::types::Headers;
 import std::http::types::HttpError;
@@ -25,24 +25,24 @@ import std::http::types::Status;
 import std::http::types::Uri;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
-import std::io::stream as io_stream;
 import std::io::buffered::ByteWriter;
 import std::io::error::IoError;
+import std::io::stream as io_stream;
 import std::json::error as json_error;
 import std::json::typed::Encode;
 import std::json::typed::encode;
 import std::json::writer::Format;
 import std::json::writer::Writer;
 import std::ops::Eq;
+import std::string::String;
+import std::string::StringView;
+import std::string::ascii;
 import std::sync::mutex::Mutex;
 import std::sync::once::Once;
 import std::thread;
 import std::time::duration::Duration;
 import std::time::system::DateTime;
 import std::time::system::SystemTime;
-import std::string::String;
-import std::string::StringView;
-import std::string::ascii;
 
 const STREAM_CHUNK_BYTES: usize = 65536;
 

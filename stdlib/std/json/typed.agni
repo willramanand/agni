@@ -4,11 +4,11 @@
 module std::json::typed;
 
 import std::collection::array_list::ArrayList;
-import std::serial::field_mask::FieldMask;
 import std::collection::array_list;
 import std::collection::hash_map;
 import std::collection::ordered_map;
 import std::hash;
+import std::serial::field_mask::FieldMask;
 
 import std::io::buffered::ByteWriter;
 import std::io::stream::Write;
@@ -27,8 +27,8 @@ import std::serial;
 
 import std::string::String;
 import std::string::StringView;
-import std::string;
 import std::string::view::Text;
+import std::string;
 
 /// JSON-only override for a struct field or enum variant wire name (takes precedence over `@serial::Rename`).
 @meta::annotation("field", "variant")

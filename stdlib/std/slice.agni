@@ -5,10 +5,10 @@
 module std::slice;
 
 import std::iter;
-import std::memory::core as memory;
+import std::memory::alloc_ref::AllocRef;
 import std::memory::core::AllocError;
 import std::memory::core::Layout;
-import std::memory::alloc_ref::AllocRef;
+import std::memory::core as memory;
 import std::ops;
 
 /// A byte pointer spelling for `transmute` type arguments.
@@ -621,7 +621,7 @@ pub move fn Slice.partition_point<F: FnMut(&T): bool>(var pred: F): usize {
 }
 
 /// Binary-searches a sorted view using comparator `f(&elem)` (returning how `elem` compares to the
-/// target). Returns `Search.found { index }` or `Search.missing { insert_at }`.
+/// target). Returns `Search::found { index }` or `Search::missing { insert_at }`.
 /// @example run expect-exit=0
 /// ```agni
 /// module ex::slice_binary_search;
@@ -1109,7 +1109,7 @@ pub move fn SliceMut.sort_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(key: F) 
 type SortBytePtr = u8*;
 type SortElemPtr<T> = T*;
 
-/// A size limit matching `isize::MAX` for checked layout math.
+/// Maximum `usize` value used for checked element-count arithmetic.
 const MAX_USIZE: usize = 18446744073709551615;
 
 /// Small-partition threshold for both sorting algorithms.

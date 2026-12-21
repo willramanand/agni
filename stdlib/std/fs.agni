@@ -8,13 +8,13 @@
 /// no inheritable security attributes; POSIX: O_CLOEXEC).
 module std::fs;
 
-import std::math;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
+import std::ffi::OsString;
 import std::io::buffered as io_buffered;
 import std::io::error as io_error;
 import std::io::stream as io_stream;
-import std::ffi::OsString;
+import std::math;
 import std::memory::alloc_ref::AllocRef;
 import std::path::Path;
 import std::path::PathLike;
@@ -562,7 +562,9 @@ fn fill(
         // EPERM / ENOTSUP) keeps the default mode; the write below still decides success.
         match sys::set_permissions(f.handle, mode) {
             ok() => {},
-            err(_code) => {},
+            err(_code) => {
+                // Best effort: keep default mode if the file system refuses permission changes.
+            },
         }
     }
     try io_stream::write_all(&mut f, bytes);

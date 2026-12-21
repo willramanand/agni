@@ -8,8 +8,8 @@
 /// allocation: safe in signal handlers and ISRs.
 module std::atomic;
 
-import std::memory::core as memory;
 import std::memory::core::InteriorMut;
+import std::memory::core as memory;
 
 /// The C11 / C++20 orderings (no `consume`).
 @runtime::lang_item("MemoryOrder")

@@ -5,9 +5,9 @@ module std::sync::mpsc;
 import std::fmt;
 import std::memory::core as memory_core;
 import std::string::StringView;
-import std::sync::mutex::Mutex;
-import std::sync::mutex::Condvar;
 import std::sync::arc::AtomicShared;
+import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
 
 /// Pointer spelling for `transmute` type arguments.
 type BytePtr = u8*;

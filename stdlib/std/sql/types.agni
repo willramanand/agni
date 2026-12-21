@@ -14,11 +14,11 @@
 module std::sql::types;
 
 import std::collection::array_list::ArrayList;
-import std::string::push_padded_u64;
 import std::ops::Eq;
 import std::sql::error::SqlError;
 import std::string::String;
 import std::string::StringView;
+import std::string::push_padded_u64;
 pub import std::math::decimal::Decimal;
 pub import std::math::decimal::RoundingMode;
 pub import std::uuid::Uuid;

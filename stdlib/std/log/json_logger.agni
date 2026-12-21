@@ -4,8 +4,6 @@
 /// Layer: os.
 module std::log::json_logger;
 
-import std::string::push_padded_u64;
-import std::string::push_i64_dec;
 import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::fs;
@@ -17,6 +15,8 @@ import std::path::Path;
 import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
+import std::string::push_i64_dec;
+import std::string::push_padded_u64;
 import std::sync::arc::AtomicShared;
 import std::sync::mutex::Mutex;
 @target::os("windows")

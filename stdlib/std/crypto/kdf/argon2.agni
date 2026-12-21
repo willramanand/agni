@@ -244,6 +244,7 @@ fn argon2_impl(
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
+// agni:allow(public_excessive_parameters) - RFC 9106 Argon2 low-level parameters
 pub fn argon2(
     variant: Argon2,
     password: Slice<u8>,
@@ -263,6 +264,7 @@ pub fn argon2(
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
+// agni:allow(public_excessive_parameters) - RFC 9106 Argon2 low-level parameters
 pub fn argon2_using(
     variant: Argon2,
     password: Slice<u8>,

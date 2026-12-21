@@ -6,8 +6,8 @@ module std::net::tls;
 
 import std::collection::array_list::ArrayList;
 import std::context::Context;
-import std::crypto;
 import std::crypto::sha2;
+import std::crypto;
 import std::fmt;
 import std::io::error as io_error;
 import std::io::stream as io_stream;

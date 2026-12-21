@@ -11,10 +11,10 @@ module std::collection::frozen;
 
 import std::hash;
 import std::iter;
-import std::memory::core as memory;
-import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
 import std::memory::core::Layout;
+import std::memory::core as memory;
 import std::ops;
 import std::string::view::StringView;
 import std::string::view::Text;

@@ -1,9 +1,9 @@
 /// A type-erased owned allocator handle. Containers store an `AllocRef`, never a borrowed allocator
 /// (spec section 6: owned / shared / static allocator context only).
 ///
-/// - `AllocRef.heap()` is the global `Heap`: no state, no indirect call (each method tests one
+/// - `AllocRef::heap()` is the global `Heap`: no state, no indirect call (each method tests one
 ///   word and calls `Heap` directly, so an O2 build of a Heap-only path holds no indirect call).
-/// - `AllocRef.shared(s)` keeps one strong reference of an `AtomicShared<A>` and forwards every
+/// - `AllocRef::shared(s)` keeps one strong reference of an `AtomicShared<A>` and forwards every
 ///   request to the shared `A` through its `&Allocator` vtable. Dropping the `AllocRef` gives the
 ///   strong reference back (through the vtable's drop slot), so the strong count returns to what
 ///   it was.
@@ -15,13 +15,13 @@
 /// allocator it uses.
 module std::memory::alloc_ref;
 
-import std::memory::core as memory;
-import std::memory::core::Layout;
 import std::memory::core::AllocError;
 import std::memory::core::Allocator;
 import std::memory::core::Heap;
-import std::sync::arc;
+import std::memory::core::Layout;
+import std::memory::core as memory;
 import std::sync::arc::AtomicShared;
+import std::sync::arc;
 
 /// Forwards every request to the shared allocator. One pointer wide (the `AtomicShared` block), so its
 /// bits fit `AllocRef.word` and `&AllocRef.word` is a valid `&ByShared<A>` (see `AllocRef`).
@@ -70,7 +70,7 @@ const ALIGN_SLOT: usize = 5;
 ///
 /// Invariant (the one unsafe fact everything below relies on): either `table` is 0 (the heap;
 /// `word` unused), or `table` is the exposed address of the `&Allocator` vtable of `ByShared<A>`
-/// for the `A` given to `AllocRef.shared`, and `word` holds the bits of that `ByShared<A>` (its
+/// for the `A` given to `AllocRef::shared`, and `word` holds the bits of that `ByShared<A>` (its
 /// `AtomicShared` block pointer, provenance exposed), which this `AllocRef` owns. `ByShared<A>` is
 /// one pointer (vtable size 8, align 8: checked in `shared`), so the address of `word` is a valid
 /// `&ByShared<A>` for the vtable's methods and its drop glue. Unsafe impl: forwards to `Heap` or to

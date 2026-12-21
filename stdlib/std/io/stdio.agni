@@ -9,14 +9,14 @@ import std::memory::core::InteriorMut;
 import std::slice;
 import std::string::String;
 import std::string::StringView;
-import std::string::view::Text;
 import std::string::utf16::Utf8ToUtf16;
 import std::string::utf8;
+import std::string::view::Text;
 @target::os("windows")
 import std::sys::windows as sys;
 @target::family("posix")
 import std::sys::posix as sys;
-import std::sys::rt;
+import std::io::buffered::after_last_newline;
 import std::io::error::ErrorKind;
 import std::io::error::IoError;
 import std::io::error::os_error;
@@ -24,7 +24,7 @@ import std::io::stream::Flush;
 import std::io::stream::Read;
 import std::io::stream::Write;
 import std::io::stream::write_all;
-import std::io::buffered::after_last_newline;
+import std::sys::rt;
 
 /// Standard input.
 pub struct Stdin: Read {
@@ -279,6 +279,7 @@ pub struct Printer: fmt::Handler {
 }
 
 /// A printer for `kind`: 0 `print`, 1 `println`, 2 `eprint`, 3 `eprintln`.
+// agni:allow(raw_integer_discriminant) - compiler @runtime::print desugaring emits Printer::to(k) with u8 index 0..3 in caller modules
 pub fn Printer::to(kind: u8): Printer {
     var handle: usize = 0;
     var console = false;

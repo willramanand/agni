@@ -47,10 +47,14 @@ def check_boundary(agni: Path, work: Path) -> None:
     probe.parent.mkdir(parents=True)
     shutil.copy2(agni, binary)
     shutil.copyfile(STDLIB / POLICY, library / POLICY)
-    probe.write_bytes(b"module std::probe;\npub fn value(): i32 { discard 7; return 2; }\n")
+    probe.write_bytes(b"module std::probe;\n/// Probe value.\npub fn value(): i32 { discard 7; return 2; }\n")
     errors = [d["code"] for d in check(binary, probe, 1)["diagnostics"] if d["severity"] == "error"]
     if errors != ["W0938"]:
         raise RuntimeError(f"first-party std source policy was not enforced: {errors}")
+    probe.write_bytes(b"module std::probe;\npub fn value(): i32 { return 2; }\n")
+    undoc_errors = [d["code"] for d in check(binary, probe, 1)["diagnostics"] if d["severity"] == "error"]
+    if undoc_errors != ["W0972"]:
+        raise RuntimeError(f"first-party std missing_public_doc policy was not enforced: {undoc_errors}")
     app = work / "main.agni"
     app.write_bytes(b"module main;\nimport std::probe;\nfn main(): i32 { return probe::value(); }\n")
     if check(binary, app)["diagnostics"]:
@@ -61,6 +65,9 @@ def main(agni: Path) -> None:
     config = tomllib.loads((STDLIB / POLICY).read_text(encoding="utf-8"))
     if config != {"profile": "first-party", "generated": sorted(GENERATED)}:
         raise RuntimeError("standard library policy or generated source inventory changed")
+    fmt_config = tomllib.loads((STDLIB / "agni-fmt.toml").read_text(encoding="utf-8"))
+    if fmt_config != {"profile": "first-party"}:
+        raise RuntimeError("standard library formatter configuration changed")
     sources = sorted(STDLIB.rglob("*.agni"))
     paths = {p.relative_to(STDLIB).as_posix() for p in sources}
     if not GENERATED < paths or "std/math/linalg.agni" not in paths:

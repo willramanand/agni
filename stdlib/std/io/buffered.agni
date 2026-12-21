@@ -8,11 +8,6 @@ import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
 import std::fmt;
 
-import std::memory::alloc_ref::AllocRef;
-import std::string::String;
-import std::string::StringView;
-import std::string::utf8;
-import std::string::view::Text;
 import std::io::error::ErrorKind;
 import std::io::error::IoError;
 import std::io::stream::BufRead;
@@ -20,6 +15,11 @@ import std::io::stream::Flush;
 import std::io::stream::Read;
 import std::io::stream::Write;
 import std::io::stream::write_all;
+import std::memory::alloc_ref::AllocRef;
+import std::string::String;
+import std::string::StringView;
+import std::string::utf8;
+import std::string::view::Text;
 
 /// Reads until end of input, appending to `out`, and returns how many bytes were added. Retries
 /// `ErrorKind.interrupted`; on any other read failure the bytes read so far stay in `out`.

@@ -7,13 +7,12 @@
 /// Layer: os.
 module std::http::core::h1;
 
-import std::http::parser::append_c_bytes;
-import std::http::parser::drain_body_bytes;
-import std::http::parser::compact_input;
 import std::collection::array_list::ArrayList;
-import std::string::push_padded_u64;
 import std::http::parser::HttpReader;
 import std::http::parser::ParsedHead;
+import std::http::parser::append_c_bytes;
+import std::http::parser::compact_input;
+import std::http::parser::drain_body_bytes;
 import std::http::types::Headers;
 import std::http::types::HttpError;
 import std::http::types::HttpErrorKind;
@@ -25,6 +24,7 @@ import std::http::types::is_valid_header_value;
 import std::memory::core as memory;
 import std::string::String;
 import std::string::StringView;
+import std::string::push_padded_u64;
 import std::sys::vendor::llhttp;
 
 const EMPTY_BYTE: u8 = 0;

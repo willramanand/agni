@@ -4,28 +4,28 @@
 /// `StringView` only when the bytes are well-formed UTF-8.
 module std::ffi;
 
-import std::collection::array_list as collection_array_list;
-import std::memory::core as memory_core;
 import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 import std::ffi::cstr::CStr;
 import std::ffi::cstr::WStr;
+import std::memory::core as memory_core;
 pub import std::ffi::callback::Callback;
 pub import std::ffi::callback::CallbackBox;
 pub import std::ffi::callback::CallbackContext;
-pub import std::ffi::callback::ctx_raw;
 pub import std::ffi::callback::LocalStatusCallback;
 pub import std::ffi::callback::LocalVoidCallback;
 pub import std::ffi::callback::StatusCallback;
 pub import std::ffi::callback::VoidCallback;
+pub import std::ffi::callback::ctx_raw;
 import std::fmt;
-import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
 import std::string::String;
-import std::string::utf16;
 import std::string::StringView;
-import std::string::view::Text;
-import std::string::utf8;
+import std::string::utf16;
 import std::string::utf8::Utf8Error;
+import std::string::utf8;
+import std::string::view::Text;
 
 /// An owned OS string (POSIX bytes / Windows WTF-8).
 pub struct OsString {

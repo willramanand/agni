@@ -4,27 +4,27 @@
 /// Layer: coll.
 module std::xml::typed;
 
-import std::fmt;
 import std::collection::array_list::ArrayList;
-import std::serial::field_mask::FieldMask;
 import std::collection::array_list as collection_array_list;
+import std::fmt;
 import std::io::buffered::ByteWriter;
 import std::io::stream::SliceReader;
 import std::io::stream::Write;
 import std::io::stream::WriteRef;
 import std::memory::core as memory;
 import std::meta;
+import std::serial::field_mask::FieldMask;
 import std::serial;
-import std::string;
 import std::string::ParseIntError;
 import std::string::String;
 import std::string::StringView;
 import std::string::float;
 import std::string::view::Text as TextIface;
+import std::string;
 import std::xml::chars;
-import std::xml::error as err_mod;
 import std::xml::error::Error;
 import std::xml::error::Options;
+import std::xml::error as err_mod;
 import std::xml::event;
 import std::xml::reader::Reader;
 import std::xml::writer::Writer;

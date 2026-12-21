@@ -4,13 +4,13 @@ module std::collection::ordered_set;
 
 import std::collection::ordered_map::Bound;
 import std::collection::ordered_map::OrderedMap;
-import std::collection::ordered_map::OrderedMapIter;
-import std::collection::ordered_map::OrderedMapRevIter;
-import std::collection::ordered_map::OrderedMapRange;
 import std::collection::ordered_map::OrderedMapDrain;
+import std::collection::ordered_map::OrderedMapIter;
+import std::collection::ordered_map::OrderedMapRange;
+import std::collection::ordered_map::OrderedMapRevIter;
 import std::iter;
-import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
 import std::ops;
 
 /// An ordered set implemented over `OrderedMap<T, u8>`.

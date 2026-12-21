@@ -13,8 +13,8 @@ module std::string::utf16;
 
 import std::collection::array_list::ArrayList;
 import std::fmt;
-import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
 import std::string::StringView;
 import std::string::utf8;
 

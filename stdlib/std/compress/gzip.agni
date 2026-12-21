@@ -5,8 +5,8 @@ module std::compress::gzip;
 
 import std::collection::array_list::ArrayList;
 import std::compress::error::CompressError;
-import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
+import std::io::error::IoError;
 import std::sys::vendor::zlib as sys;
 
 const GZIP_WBITS: i32 = 31;

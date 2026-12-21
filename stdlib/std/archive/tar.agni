@@ -6,18 +6,18 @@
 /// Layer: os.
 module std::archive::tar;
 
-import std::math;
-import std::archive::error as err_mod;
 import std::archive::error::ArchiveError;
 import std::archive::error::ArchiveErrorKind;
 import std::archive::error::ArchiveLimits;
 import std::archive::error::EntryKind;
 import std::archive::error::ExtractOptions;
+import std::archive::error as err_mod;
 import std::archive::path as apath;
 import std::collection::array_list::ArrayList;
+import std::math;
 
-import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
+import std::io::error::IoError;
 import std::io::stream::Read;
 import std::io::stream::SliceReader;
 import std::io::stream::Write;
@@ -1684,18 +1684,25 @@ pub mut fn TarWriter.add_bytes(name: StringView, data: Slice<u8>) fails ArchiveE
     return self.add_file_entry(name, data, 0x1A4, 0);
 }
 
-/// Writes a regular file entry with explicit POSIX `mode` and Unix `mtime`.
+/// Writes a regular file entry with explicit POSIX `unix_mode` and Unix `mtime`.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub mut fn TarWriter.add_file_entry(
 
     name: StringView,
     data: Slice<u8>,
-    mode: u32,
+    unix_mode: u32,
     mtime: i64
 ) fails ArchiveError {
     let nb = name.bytes();
     let empty_link: u8[0] = [];
-    try self.write_header_block(nb, &empty_link, b'0', data.len() as u64, mode, mtime);
+    try self.write_header_block(
+        nb,
+        &empty_link,
+        b'0',
+        data.len() as u64,
+        unix_mode,
+        mtime
+    );
     try self.write_all_checked(data);
     let pad = pad_to_512(data.len() as u64);
     if (pad > 0) {
@@ -1712,17 +1719,17 @@ pub mut fn TarWriter.add_dir(name: StringView) fails ArchiveError {
     return self.add_dir_with(name, 0x1ED, 0);
 }
 
-/// Writes a directory entry with explicit POSIX `mode` and Unix `mtime`.
+/// Writes a directory entry with explicit POSIX `unix_mode` and Unix `mtime`.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub mut fn TarWriter.add_dir_with(
 
     name: StringView,
-    mode: u32,
+    unix_mode: u32,
     mtime: i64
 ) fails ArchiveError {
     let nb = name.bytes();
     let empty_link: u8[0] = [];
-    try self.write_header_block(nb, &empty_link, b'5', 0, mode, mtime);
+    try self.write_header_block(nb, &empty_link, b'5', 0, unix_mode, mtime);
     self.entry_count += 1;
     return ok();
 }
@@ -1746,13 +1753,13 @@ pub mut fn TarWriter.add_entry_from(
 
     name: StringView,
     size: u64,
-    mode: u32,
+    unix_mode: u32,
     mtime: i64,
     r: &mut Read
 ) fails ArchiveError {
     let nb = name.bytes();
     let empty_link: u8[0] = [];
-    try self.write_header_block(nb, &empty_link, b'0', size, mode, mtime);
+    try self.write_header_block(nb, &empty_link, b'0', size, unix_mode, mtime);
     var rem = size;
     var chunk: u8[IO_CHUNK] = [0; IO_CHUNK];
     while (rem > 0) {

@@ -3,14 +3,14 @@
 /// Layer: os.
 module std::archive::path;
 
-import std::archive::error as err_mod;
 import std::archive::error::ArchiveError;
 import std::archive::error::ArchiveErrorKind;
 import std::archive::error::ExtractOptions;
+import std::archive::error as err_mod;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
-import std::io::stream as io_stream;
 import std::fs;
+import std::io::stream as io_stream;
 import std::path::Path;
 import std::path::PathView;
 import std::path::PrefixKind;

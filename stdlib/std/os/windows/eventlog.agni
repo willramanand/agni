@@ -6,13 +6,13 @@
 @target::os("windows")
 module std::os::windows::eventlog;
 
-import std::sys::windows as sys;
 import std::collection::array_list::ArrayList;
 import std::fmt;
 import std::io::error as io_error;
 import std::ops::Eq;
 import std::string::StringView;
 import std::string::utf16;
+import std::sys::windows as sys;
 
 @link::library("advapi32")
 extern C fn RegisterEventSourceW(

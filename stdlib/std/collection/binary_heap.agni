@@ -9,9 +9,9 @@ module std::collection::binary_heap;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list::ArrayListDrain;
 import std::iter;
-import std::memory::core as memory_core;
-import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
+import std::memory::core as memory_core;
 import std::ops;
 import std::slice;
 

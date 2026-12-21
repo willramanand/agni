@@ -16,12 +16,12 @@
 @target::os("windows")
 module std::os::windows::service;
 
-import std::math;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::context::CancelSource;
 import std::context::Context;
 import std::fmt;
+import std::math;
 import std::memory::core as memory;
 import std::ops::Eq;
 import std::os::signal;

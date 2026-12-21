@@ -1,7 +1,7 @@
 /// Operator interfaces (spec section 11 Operators, c7). A user type gets an operator only by
-/// implementing the matching interface: `struct Vec3 impl ops::Add { .. }` makes `a + b` call `fn
+/// implementing the matching interface: `struct Vec3: ops::Add { .. }` makes `a + b` call `fn
 /// Vec3.add`. The left operand's type selects the conformance; mixed operand types are explicit
-/// conformances (`impl ops::Mul<f32>`) with qualified methods (`fn Vec3.Mul<f32>.mul`). Operator
+/// conformances (`: ops::Mul<f32>`) with qualified methods (`fn Vec3::Mul<f32>.mul`). Operator
 /// methods cannot declare `fails`; they may trap like built-in arithmetic. `&&`, `||`, `??`,
 /// assignment, `move`, `&` and `as` are not overloadable.
 ///
@@ -10,8 +10,8 @@
 module std::ops;
 
 import std::memory::core as memory;
-import std::string::view as sv;
 import std::meta;
+import std::string::view as sv;
 
 /// `a + b`.
 @runtime::lang_item("Add")
@@ -275,7 +275,7 @@ pub move fn Ordering.then(other: Ordering): Ordering {
     }
 }
 
-/// Shared dereference target contract: returns `&Self.Target` borrowed from `self`.
+/// Shared dereference target contract: returns `&Self::Target` borrowed from `self`.
 /// Never implemented for lock primitives (`Mutex`, `RwLock`) that would hide blocking or locks.
 @runtime::lang_item("Deref")
 pub interface Deref {
@@ -283,7 +283,7 @@ pub interface Deref {
     fn deref(): &Self::Target;
 }
 
-/// Mutable dereference target contract: returns `&mut Self.Target` exclusively borrowed
+/// Mutable dereference target contract: returns `&mut Self::Target` exclusively borrowed
 /// from `&mut self`.
 @runtime::lang_item("DerefMut")
 pub interface DerefMut {
@@ -473,7 +473,7 @@ pub interface Index<Idx = usize> {
 }
 
 /// `a[i] = v`, `a[i] += v`, `&mut a[i]`: the place `*a.index_mut(i)`, an exclusive borrow of `a`.
-/// Its `Output` must be the `Index` one (one `type T.Output = X;` meets both).
+/// Its `Output` must be the `Index` one (one `type T::Output = X;` meets both).
 @runtime::lang_item("IndexMut")
 pub interface IndexMut<Idx = usize> {
     type Output;

@@ -682,14 +682,17 @@ fn validate_server_subprotocol_choice(
 /// Validates an HTTP/1.1 `101 Switching Protocols` response against RFC 6455 §4.1.
 /// @fails Reports transport setup errors or a rejected WebSocket handshake.
 pub fn validate_client_h1_response(
-    status: u16,
+    status_code: u16,
     headers: &Headers,
     client_key: StringView,
     offered_subprotocols: Slice<String>
 ): String? fails WsError {
-    if (status != 101) {
+    if (status_code != 101) {
         return err(
-            WsError::http_status(status, "server did not switch protocols (expected HTTP 101)")
+            WsError::http_status(
+                status_code,
+                "server did not switch protocols (expected HTTP 101)"
+            )
         );
     }
     if (!header_has_csv_token_icase(headers, "Upgrade", "websocket")) {
@@ -732,13 +735,16 @@ pub fn validate_client_h1_response(
 /// Validates an RFC 8441 HTTP/2 Extended `CONNECT` response (`:status == 200`).
 /// @fails Reports transport setup errors or a rejected WebSocket handshake.
 pub fn validate_client_h2_response(
-    status: u16,
+    status_code: u16,
     headers: &Headers,
     offered_subprotocols: Slice<String>
 ): String? fails WsError {
-    if (status != 200) {
+    if (status_code != 200) {
         return err(
-            WsError::http_status(status, "RFC 8441 Extended CONNECT failed (expected status 200)")
+            WsError::http_status(
+                status_code,
+                "RFC 8441 Extended CONNECT failed (expected status 200)"
+            )
         );
     }
     if ((*headers).contains("Sec-WebSocket-Extensions")) {

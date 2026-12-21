@@ -3,20 +3,9 @@
 /// Layer: coll.
 module std::toml::parser;
 
-import std::math;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
-import std::toml::error::Error;
-import std::toml::error::ErrorKind;
-import std::toml::error::Options;
-import std::toml::error as err_mod;
-import std::toml::document::Document;
-import std::toml::value as val_mod;
-import std::toml::value::Date;
-import std::toml::value::DateTime;
-import std::toml::value::Table;
-import std::toml::value::Time;
-import std::toml::value::Value;
+import std::math;
 import std::memory::core as memory;
 import std::slice;
 import std::string::String;
@@ -25,6 +14,17 @@ import std::string::ascii;
 import std::string::float;
 import std::string::utf8;
 import std::string::view::Text;
+import std::toml::document::Document;
+import std::toml::error::Error;
+import std::toml::error::ErrorKind;
+import std::toml::error::Options;
+import std::toml::error as err_mod;
+import std::toml::value::Date;
+import std::toml::value::DateTime;
+import std::toml::value::Table;
+import std::toml::value::Time;
+import std::toml::value::Value;
+import std::toml::value as val_mod;
 
 const I64_MAX_U64: u64 = 9223372036854775807;
 const I64_MIN_MAG_U64: u64 = 9223372036854775808;

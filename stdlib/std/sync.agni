@@ -20,18 +20,18 @@ pub import std::sync::arc::AtomicShared;
 pub import std::sync::arc::AtomicWeak;
 
 // SO.1 (D940): items live in the leaves; this facade re-exports them.
+pub import std::sync::barrier::Barrier;
+pub import std::sync::mpsc::Channel;
+pub import std::sync::mpsc::Receiver;
+pub import std::sync::mpsc::SendError;
+pub import std::sync::mpsc::Sender;
+pub import std::sync::mpsc::TryRecvError;
+pub import std::sync::mpsc::TrySendError;
+pub import std::sync::mpsc::channel;
+pub import std::sync::mutex::Condvar;
 pub import std::sync::mutex::Mutex;
 pub import std::sync::mutex::MutexGuard;
-pub import std::sync::mutex::Condvar;
+pub import std::sync::once::Once;
 pub import std::sync::rwlock::RwLock;
 pub import std::sync::rwlock::RwLockReadGuard;
 pub import std::sync::rwlock::RwLockWriteGuard;
-pub import std::sync::once::Once;
-pub import std::sync::barrier::Barrier;
-pub import std::sync::mpsc::Sender;
-pub import std::sync::mpsc::Receiver;
-pub import std::sync::mpsc::Channel;
-pub import std::sync::mpsc::SendError;
-pub import std::sync::mpsc::TrySendError;
-pub import std::sync::mpsc::TryRecvError;
-pub import std::sync::mpsc::channel;

@@ -12,13 +12,13 @@
 /// destructors, so `create` takes only types without one (E0102).
 module std::memory::arena;
 
-import std::memory::core as memory;
-import std::memory::core::AllocError;
+import std::cell::Cell;
 import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
 import std::memory::core::Layout;
 import std::memory::core::Region;
 import std::memory::core::StableList;
-import std::cell::Cell;
+import std::memory::core as memory;
 
 type SlotPtr<ref T> = T*;
 // `block.cast<ChunkHeader>()` trips tools/fmt (debt row), so headers go through transmute.
@@ -321,7 +321,7 @@ type ListSlot<ref T> = (T?)*;
 /// on the sealed audited store list: each pushed value's loans join the list's own, so every borrow
 /// a stored value holds outlives the list. Growth takes a new block from the arena (twice the size)
 /// and leaves the old one to the arena. Elements left in the list are never dropped (as
-/// `Arena.create`): store values without a destructor, or take them out with `pop_front`.
+/// `Arena::create`): store values without a destructor, or take them out with `pop_front`.
 /// SAFETY(owner): ArenaList stores grow-only arena blocks and never moves or invalidates live slots across `&self` reads or `&mut self` pushes.
 pub ref struct ArenaList<ref T>: Copy, unsafe StableList {
     arena: &Arena;

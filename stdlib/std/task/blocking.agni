@@ -13,8 +13,8 @@ import std::collection::deque::Deque;
 import std::memory::core as memory_core;
 import std::sync::mutex::Condvar;
 import std::sync::mutex::Mutex;
-import std::task;
 import std::task::waker::Waker;
+import std::task;
 import std::thread;
 
 type BytePtr = u8*;

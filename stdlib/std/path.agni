@@ -21,8 +21,8 @@ import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
-import std::string::view as sv;
 import std::string::view::Text;
+import std::string::view as sv;
 import std::string;
 
 const SLASH: u8 = 47;

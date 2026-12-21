@@ -3,18 +3,18 @@
 /// Layer: coll.
 module std::json::document;
 
-import std::fmt;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
+import std::fmt;
 import std::hash::SipHash13;
 import std::iter;
-import std::json::error as err_mod;
 import std::json::error::Duplicates;
 import std::json::error::Error;
+import std::json::error as err_mod;
 
 import std::json::error::Options;
-import std::json::reader as reader_mod;
 import std::json::reader::Reader;
+import std::json::reader as reader_mod;
 
 import std::memory::alloc_ref::AllocRef;
 import std::memory::core as memory;

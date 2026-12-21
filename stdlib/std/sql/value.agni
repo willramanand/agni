@@ -11,26 +11,26 @@ import std::ops::Eq;
 import std::slice;
 import std::sql::error::SqlError;
 import std::sql::error::SqlErrorKind;
-import std::string::ascii;
-import std::string;
 import std::string::String;
-import std::string::float;
 import std::string::StringView;
+import std::string::ascii;
+import std::string::float;
 import std::string::utf8;
-import std::string::view as sv;
 import std::string::view::Text;
+import std::string::view as sv;
+import std::string;
 import std::sync::arc::AtomicShared;
 pub import std::sql::dialect::Dialect;
 import std::math::decimal as std_decimal;
-import std::sql::types;
 import std::sql::types::Date;
 import std::sql::types::Decimal;
 import std::sql::types::Time;
 import std::sql::types::Timestamp;
 import std::sql::types::Uuid;
-import std::uuid as std_uuid;
-import std::time::system as time_sys;
+import std::sql::types;
 import std::time::system::DateTime;
+import std::time::system as time_sys;
+import std::uuid as std_uuid;
 
 /// Transaction isolation level (`TxOptions.isolation`).
 pub enum IsolationLevel: u8 impl Copy {

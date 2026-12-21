@@ -3,7 +3,6 @@
 /// Layer: coll.
 module std::math::big::int;
 
-import std::math;
 import std::collection::array_list::ArrayList;
 import std::hash;
 import std::io::stream::Write;
@@ -20,12 +19,13 @@ import std::math::big::uint::parse_unsigned_digits;
 import std::math::big::uint::shr_limbs;
 import std::math::big::uint::sub_limbs;
 import std::math::big::uint::trim_limbs;
+import std::math;
 import std::memory::core as memory;
 import std::ops;
-import std::string;
 import std::string::String;
 import std::string::StringView;
 import std::string::view::Text;
+import std::string;
 
 const U64_MAX: u64 = 18446744073709551615;
 

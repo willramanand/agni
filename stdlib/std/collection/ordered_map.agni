@@ -7,10 +7,10 @@
 module std::collection::ordered_map;
 
 import std::iter;
-import std::memory::core as memory_core;
-import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
 import std::memory::core::Layout;
+import std::memory::core as memory_core;
 import std::ops;
 import std::slice;
 
@@ -806,6 +806,7 @@ pub mut fn OrderedMap.insert(key: K, value: V): V? {
 }
 
 /// Inserts a key and value, returning the displaced value, or null for a new key.
+/// Existing borrows must end before mutation; node splits may allocate and rebalance the tree.
 /// On replacement the stored key is retained and the supplied key is dropped.
 /// On failure the map stays unchanged and both supplied inputs are dropped.
 /// @fails out_of_memory when the allocator cannot reserve a tree node.
@@ -1330,6 +1331,8 @@ pub mut fn OrderedMapEntry.or_insert(default: V): &mut V {
 }
 
 /// Inserts `default` if vacant, returning `AllocError` if allocation fails.
+/// On failure the map is unchanged, the entry stays vacant without retaining its key, and both
+/// supplied inputs are dropped.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub mut fn OrderedMapEntry.try_or_insert(default: V): &mut V fails AllocError {

@@ -3,10 +3,10 @@
 /// Layer: core.
 module std::json::reader;
 
-import std::json::error as err_mod;
 import std::json::error::Error;
 import std::json::error::ErrorKind;
 import std::json::error::Options;
+import std::json::error as err_mod;
 
 import std::memory::core as memory;
 import std::ops as ops;

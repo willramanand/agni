@@ -13,15 +13,14 @@
 /// Layer: os.
 module std::sql::testing;
 
-import std::sql::value::ColumnKind;
-import std::math;
-import std::fmt;
 import std::collection::array_list::ArrayList;
 import std::context::Context;
+import std::fmt;
 import std::io::error as io_error_;
+import std::math;
 import std::sql::conn::Connection;
-import std::sql::control;
 import std::sql::control::QueryControl;
+import std::sql::control;
 import std::sql::dialect::Dialect;
 import std::sql::error::SqlError;
 import std::sql::pool::Pool;
@@ -31,13 +30,14 @@ import std::sql::types::Decimal;
 import std::sql::types::Time;
 import std::sql::types::Timestamp;
 import std::sql::types::Uuid;
-import std::sql::value;
 import std::sql::value::ColReader;
+import std::sql::value::ColumnKind;
 import std::sql::value::ParamSink;
 import std::sql::value::RowHeader;
 import std::sql::value::SqlParam;
 import std::sql::value::SqlValue;
 import std::sql::value::TxOptions;
+import std::sql::value;
 import std::sql::wire::driver::WireArgs;
 import std::sql::wire::driver::WireConn;
 import std::sql::wire::driver::WireConnect;

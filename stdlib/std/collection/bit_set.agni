@@ -8,8 +8,8 @@ module std::collection::bit_set;
 
 import std::collection::array_list::ArrayList;
 import std::iter;
-import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
 import std::ops;
 
 const MAX_USIZE: usize = 18446744073709551615;

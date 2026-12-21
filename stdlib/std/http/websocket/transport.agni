@@ -7,21 +7,21 @@
 /// Layer: os.
 module std::http::websocket::transport;
 
-import std::http::types::parse_h2_status;
-import std::http::types::h2_string_from_c_slice;
 import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::encoding::base64;
 import std::http::message::UpgradeStream;
 import std::http::types::Headers;
+import std::http::types::h2_string_from_c_slice;
+import std::http::types::parse_h2_status;
 import std::http::websocket::error::WsAlpnMode;
 import std::http::websocket::error::WsError;
 import std::http::websocket::error::WsErrorKind;
 import std::http::websocket::handshake::WsUrl;
 import std::http::websocket::handshake::validate_client_h1_response;
 import std::http::websocket::handshake::validate_client_h2_response;
-import std::io::stream as io_stream;
 import std::io::error::IoError;
+import std::io::stream as io_stream;
 import std::memory::core as memory;
 import std::net::tcp::TcpStream;
 import std::net::tls;
@@ -1664,7 +1664,7 @@ fn tls_handshake_with_ctx(
 /// Dials `parsed`, completes either HTTP/1.1 Upgrade or HTTP/2 RFC 8441 Extended CONNECT,
 /// and returns `(WsTransport, negotiated_subprotocol)` ready for WebSocket frame I/O.
 /// @fails Reports transport setup errors or a rejected WebSocket handshake.
-pub fn dial_client_transport(
+pub(pkg) fn dial_client_transport(
     ctx: &Context,
     parsed: &WsUrl,
     alpn_mode: WsAlpnMode,

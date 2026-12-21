@@ -4,36 +4,36 @@
 /// Layer: coll.
 module std::toml::typed;
 
-import std::math;
 import std::collection::array_list::ArrayList;
-import std::serial::field_mask::FieldMask;
 import std::collection::array_list;
 import std::collection::hash_map;
 import std::collection::ordered_map;
+import std::hash;
+import std::io::buffered::ByteWriter;
+import std::io::stream::Write;
+import std::io::stream::WriteRef;
+import std::math;
+import std::memory::core as memory;
+import std::meta;
+import std::ops;
+import std::serial::field_mask::FieldMask;
+import std::serial;
+import std::string::String;
+import std::string::StringView;
+import std::string;
+import std::toml::document::Document;
+import std::toml::document;
 import std::toml::error::Error;
 import std::toml::error::ErrorKind;
 import std::toml::error::Options;
 import std::toml::parser;
-import std::toml::document;
-import std::toml::document::Document;
-import std::toml::value;
 import std::toml::value::Date;
 import std::toml::value::DateTime;
 import std::toml::value::Table;
 import std::toml::value::Time;
 import std::toml::value::Value;
+import std::toml::value;
 import std::toml::writer;
-import std::hash;
-import std::io::buffered::ByteWriter;
-import std::io::stream::Write;
-import std::io::stream::WriteRef;
-import std::memory::core as memory;
-import std::meta;
-import std::ops;
-import std::serial;
-import std::string::String;
-import std::string::StringView;
-import std::string;
 
 /// TOML-only override for a struct field or enum variant key name (takes precedence over `@serial::Rename`).
 @meta::annotation("field", "variant")
@@ -54,7 +54,7 @@ type FieldPtr<T> = T*;
 const F64_EXP_MASK: u64 = 0x7FF0000000000000;
 
 /// Typed TOML decoder. Structs implementing `Decode` without custom methods derive a
-/// `const for` table decoder honoring `@toml::{Rename, Skip, Default, DenyUnknown}`.
+/// `const for` table decoder honoring `@serial::{Rename, Skip, Default, DenyUnknown}` and `@toml::Rename`.
 pub interface Decode {
     /// Returns `true` when this field type treats an absent table key as `null` (`Option<T>`).
     fn Self::is_optional_toml(): bool {

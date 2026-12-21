@@ -6,7 +6,7 @@ module std::http::websocket::conn;
 
 import std::collection::array_list::ArrayList;
 import std::context::Context;
-import std::io::error::ErrorKind as IoErrorKind;
+import std::http::message::UpgradeStream;
 import std::http::websocket::error::DEFAULT_MAX_FRAGMENTS;
 import std::http::websocket::error::MAX_CLOSE_DRAIN_BYTES;
 import std::http::websocket::error::MAX_CLOSE_DRAIN_FRAMES;
@@ -24,7 +24,7 @@ import std::http::websocket::frame::validate_utf8;
 import std::http::websocket::frame::xor_mask_in_place;
 import std::http::websocket::transport::RawUpgradeAdapter;
 import std::http::websocket::transport::WsTransport;
-import std::http::message::UpgradeStream;
+import std::io::error::ErrorKind as IoErrorKind;
 
 import std::random::os as os_rand;
 import std::string::String;

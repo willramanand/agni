@@ -2,10 +2,10 @@
 /// allocator for a separate buffer only when the requested capacity exceeds `N`.
 module std::collection::small_list;
 
-import std::memory::core as memory_core;
-import std::memory::core::Layout;
 import std::memory::core::AllocError;
+import std::memory::core::Layout;
 import std::memory::core::Unique;
+import std::memory::core as memory_core;
 
 import std::memory::alloc_ref::AllocRef;
 import std::ops;

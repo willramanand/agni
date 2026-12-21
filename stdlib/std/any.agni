@@ -5,8 +5,8 @@
 module std::any;
 
 import std::memory::core as mem;
-import std::reflect;
 import std::reflect::TypeId;
+import std::reflect;
 
 fn drop_erased<T>(raw: u8*) {
     /// SAFETY(alloc): `raw` holds an initialized `T` (or aligned ZST sentinel) moved out once to drop.
@@ -169,7 +169,7 @@ pub struct TransferAny {
 
 TransferAny impl not Copy;
 TransferAny impl not Share;
-/// SAFETY(owner): `TransferAny.new` requires `T: Owned + Transfer`, so the boxed value can move across threads.
+/// SAFETY(owner): `TransferAny::new` requires `T: Owned + Transfer`, so the boxed value can move across threads.
 TransferAny impl unsafe Transfer;
 
 /// Boxes `value` (`T: Owned + Transfer`) for cross-thread type-erased transfer.

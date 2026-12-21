@@ -5,12 +5,12 @@ module std::collection::array_list;
 
 import std::hash;
 import std::iter;
-import std::memory::core as memory_core;
-import std::memory::core::Layout;
+import std::memory::alloc_ref::AllocRef;
 import std::memory::core::AllocError;
 import std::memory::core::Allocator;
+import std::memory::core::Layout;
 import std::memory::core::Unique;
-import std::memory::alloc_ref::AllocRef;
+import std::memory::core as memory_core;
 import std::ops;
 import std::slice;
 
@@ -26,7 +26,7 @@ const UNBOUNDED: usize = 18446744073709551615;
 const MIN_CAPACITY: usize = 4;
 
 /// A contiguous growable list. Invariant: `ptr` points to a block of `room` elements from `alloc`
-/// (laid out as `Layout.array<T>(room)`) whose first `count` are initialized; when no block is held
+/// (laid out as `Layout::array<T>(room)`) whose first `count` are initialized; when no block is held
 /// (`room == 0`, or a zero-sized `T`), `ptr` is a dangling pointer aligned for `T`. A linear `T`
 /// makes the list linear too: it is never dropped implicitly (E0208), so its elements are `pop`ped
 /// / `swap_remove`d and consumed, then `destroy_empty` ends it.
@@ -59,7 +59,7 @@ fn dangling<linear T>(): T* {
 }
 
 /// Returns the allocation layout for `count` elements. Sizes above `isize::MAX` bytes fail with
-/// `AllocError.invalid_layout` before multiplication.
+/// `AllocError::invalid_layout` before multiplication.
 /// @fails invalid_layout The requested size or alignment cannot form a valid layout.
 /// @fails out_of_memory Computing the layout does not request backing storage.
 fn block_layout<linear T>(count: usize): Layout fails AllocError {
@@ -171,6 +171,7 @@ fn ArrayList.grown(layout: Layout): u8* fails AllocError {
 }
 
 /// Makes room for at least `additional` more elements (capacity grows to at least double).
+/// Existing views must end before mutation. Growth may relocate storage.
 /// On failure nothing changes: the list keeps its block and elements.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
@@ -220,8 +221,8 @@ pub mut fn ArrayList.push_within_capacity(value: T) {
     self.count = self.count + 1;
 }
 
-/// Appends `value`, growing the block when full. On failure the list is unchanged and `value`
-/// is dropped.
+/// Appends `value`, growing the block when full. Existing views must end before mutation; growth
+/// may relocate storage. On failure the list is unchanged and `value` is dropped.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub mut fn ArrayList.try_push(value: T) fails AllocError {
@@ -233,6 +234,7 @@ pub mut fn ArrayList.try_push(value: T) fails AllocError {
 }
 
 /// Appends `value`, growing the block when full; stops the program when the allocator fails.
+/// Existing views must end before mutation; growth may relocate storage.
 pub mut fn ArrayList.push(value: T) {
     if (self.count == self.room) {
         self.reserve(1);
@@ -1309,7 +1311,7 @@ pub unsafe fn FrozenList::try_from_ptr_copy_in(
 }
 
 /// Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)`
-/// previously allocated from `allocator` with `Layout.array<T>(count)`.
+/// previously allocated from `allocator` with `Layout::array<T>(count)`.
 pub unsafe fn FrozenList::from_owned_buffer_in(
     ptr: T*,
     count: usize,

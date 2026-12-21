@@ -5,8 +5,8 @@ module std::http::websocket::error;
 
 import std::context::Reason;
 import std::fmt;
-import std::io::error::IoError;
 import std::io::error::ErrorKind as IoErrorKind;
+import std::io::error::IoError;
 import std::net::tls::TlsError;
 import std::net::tls::TlsErrorKind;
 import std::ops::Eq;

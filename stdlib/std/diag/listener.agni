@@ -5,11 +5,11 @@
 module std::diag::listener;
 
 import std::collection::array_list::ArrayList;
-import std::diag::metric;
 import std::diag::metric::InstrumentInfo;
 import std::diag::metric::MetricValue;
-import std::diag::trace;
+import std::diag::metric;
 import std::diag::trace::SpanRecord;
+import std::diag::trace;
 import std::diag::value::Tag;
 import std::memory::core as mem_core;
 import std::sync::arc::AtomicShared;

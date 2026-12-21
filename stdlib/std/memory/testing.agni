@@ -1,22 +1,22 @@
 /// Allocators for tests. Both wrap another allocator and pass every request on to it.
 ///
 /// - `Failing<A>` makes exactly one request fail: the `k`-th call to `alloc` or
-///   `realloc` (0-based, counted together) returns `AllocError.out_of_memory` without
+///   `realloc` (0-based, counted together) returns `AllocError::out_of_memory` without
 ///   reaching `A`. Sweeping `k` over 0..n checks every error path of a function that makes
 ///   n requests.
 /// - `Counting<A>` tracks live blocks, live bytes and the peak of live bytes, so a test can
 ///   assert that nothing leaks (`live_blocks() == 0` once all owners are gone).
 ///
 /// Both are `Share` + `Transfer` when `A` is (state in relaxed `Atomic<usize>` counters, carry), so
-/// a test can hand one to `AllocRef.shared` through an `AtomicShared`.
+/// a test can hand one to `AllocRef::shared` through an `AtomicShared`.
 module std::memory::testing;
 
 import std::atomic::Atomic;
-import std::memory::core::Layout;
 import std::memory::core::AllocError;
 import std::memory::core::Allocator;
-import std::ops;
+import std::memory::core::Layout;
 import std::ops::Deref;
+import std::ops;
 
 /// Fails the `k`-th request (0-based) and forwards the rest to `inner`.
 /// SAFETY(alloc): Returns `OutOfMemory` on the injected failure index and forwards all other `Allocator` calls unchanged to `A`.

@@ -10,12 +10,12 @@ module std::task;
 import std::sys::windows as sys;
 @target::family("posix")
 import std::sys::posix as sys;
-import std::atomic;
 import std::atomic::Atomic;
+import std::atomic;
 import std::collection::array_list::ArrayList;
 import std::io::error as io_error;
-import std::memory::core as memory_core;
 import std::memory::core::InteriorMut;
+import std::memory::core as memory_core;
 import std::ops::Eq;
 import std::os::wait;
 import std::sync::arc::AtomicShared;

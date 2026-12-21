@@ -117,7 +117,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::http::websocket::frame` (14 items, `stdlib/std/http/websocket/frame.agni`)
 - `std::http::websocket::handshake` (16 items, `stdlib/std/http/websocket/handshake.agni`)
 - `std::http::websocket::server` (5 items, `stdlib/std/http/websocket/server.agni`)
-- `std::http::websocket::transport` (12 items, `stdlib/std/http/websocket/transport.agni`)
+- `std::http::websocket::transport` (11 items, `stdlib/std/http/websocket/transport.agni`)
 - `std::io` (34 items, `stdlib/std/io.agni`)
 - `std::io::buffered` (28 items, `stdlib/std/io/buffered.agni`)
 - `std::io::error` (4 items, `stdlib/std/io/error.agni`)
@@ -449,41 +449,41 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `FrozenList` | re-export | `pub import std::collection::array_list::FrozenList` |  |
+| `FrozenListIter` | re-export | `pub import std::collection::array_list::FrozenListIter` |  |
 | `BinaryHeap` | re-export | `pub import std::collection::binary_heap::BinaryHeap` |  |
 | `BinaryHeapDrain` | re-export | `pub import std::collection::binary_heap::BinaryHeapDrain` |  |
 | `BitSet` | re-export | `pub import std::collection::bit_set::BitSet` |  |
 | `BitSetIter` | re-export | `pub import std::collection::bit_set::BitSetIter` |  |
 | `Deque` | re-export | `pub import std::collection::deque::Deque` |  |
-| `DequeSlices` | re-export | `pub import std::collection::deque::DequeSlices` |  |
-| `DequeSlicesMut` | re-export | `pub import std::collection::deque::DequeSlicesMut` |  |
+| `DequeDrain` | re-export | `pub import std::collection::deque::DequeDrain` |  |
 | `DequeIter` | re-export | `pub import std::collection::deque::DequeIter` |  |
 | `DequeIterMut` | re-export | `pub import std::collection::deque::DequeIterMut` |  |
-| `DequeDrain` | re-export | `pub import std::collection::deque::DequeDrain` |  |
-| `FrozenMapKeys` | re-export | `pub import std::collection::frozen::FrozenMapKeys` |  |
-| `FrozenList` | re-export | `pub import std::collection::array_list::FrozenList` |  |
-| `FrozenListIter` | re-export | `pub import std::collection::array_list::FrozenListIter` |  |
+| `DequeSlices` | re-export | `pub import std::collection::deque::DequeSlices` |  |
+| `DequeSlicesMut` | re-export | `pub import std::collection::deque::DequeSlicesMut` |  |
 | `FrozenMap` | re-export | `pub import std::collection::frozen::FrozenMap` |  |
 | `FrozenMapIter` | re-export | `pub import std::collection::frozen::FrozenMapIter` |  |
+| `FrozenMapKeys` | re-export | `pub import std::collection::frozen::FrozenMapKeys` |  |
+| `FrozenMapValues` | re-export | `pub import std::collection::frozen::FrozenMapValues` |  |
 | `FrozenSet` | re-export | `pub import std::collection::frozen::FrozenSet` |  |
 | `FrozenSetIter` | re-export | `pub import std::collection::frozen::FrozenSetIter` |  |
-| `FrozenMapValues` | re-export | `pub import std::collection::frozen::FrozenMapValues` |  |
 | `FromStrKey` | re-export | `pub import std::collection::hash_map::FromStrKey` |  |
-| `Map` | re-export | `pub import std::collection::hash_map::Map` |  |
 | `KeyValue` | re-export | `pub import std::collection::hash_map::KeyValue` |  |
 | `KeyValueMut` | re-export | `pub import std::collection::hash_map::KeyValueMut` |  |
+| `Map` | re-export | `pub import std::collection::hash_map::Map` |  |
+| `MapDrain` | re-export | `pub import std::collection::hash_map::MapDrain` |  |
 | `MapIter` | re-export | `pub import std::collection::hash_map::MapIter` |  |
 | `MapIterMut` | re-export | `pub import std::collection::hash_map::MapIterMut` |  |
 | `MapKeys` | re-export | `pub import std::collection::hash_map::MapKeys` |  |
 | `MapValues` | re-export | `pub import std::collection::hash_map::MapValues` |  |
 | `MapValuesMut` | re-export | `pub import std::collection::hash_map::MapValuesMut` |  |
-| `MapDrain` | re-export | `pub import std::collection::hash_map::MapDrain` |  |
-| `Set` | re-export | `pub import std::collection::hash_set::Set` |  |
-| `SetIter` | re-export | `pub import std::collection::hash_set::SetIter` |  |
-| `Intersection` | re-export | `pub import std::collection::hash_set::Intersection` |  |
 | `Difference` | re-export | `pub import std::collection::hash_set::Difference` |  |
-| `Union` | re-export | `pub import std::collection::hash_set::Union` |  |
-| `SymmetricDifference` | re-export | `pub import std::collection::hash_set::SymmetricDifference` |  |
+| `Intersection` | re-export | `pub import std::collection::hash_set::Intersection` |  |
+| `Set` | re-export | `pub import std::collection::hash_set::Set` |  |
 | `SetDrain` | re-export | `pub import std::collection::hash_set::SetDrain` |  |
+| `SetIter` | re-export | `pub import std::collection::hash_set::SetIter` |  |
+| `SymmetricDifference` | re-export | `pub import std::collection::hash_set::SymmetricDifference` |  |
+| `Union` | re-export | `pub import std::collection::hash_set::Union` |  |
 | `Bound` | re-export | `pub import std::collection::ordered_map::Bound` |  |
 | `OrderedMap` | re-export | `pub import std::collection::ordered_map::OrderedMap` |  |
 | `OrderedMapDrain` | re-export | `pub import std::collection::ordered_map::OrderedMapDrain` |  |
@@ -507,10 +507,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ArrayList` | re-export | `pub import std::collection::array_list::ArrayList` |  |
 | `ArrayListDrain` | re-export | `pub import std::collection::array_list::ArrayListDrain` |  |
 | `ArrayListIntoIter` | re-export | `pub import std::collection::array_list::ArrayListIntoIter` |  |
-| `InlineList` | re-export | `pub import std::collection::inline_list::InlineList` |  |
-| `Full` | re-export | `pub import std::collection::inline_list::Full` |  |
 | `FixedBitSet` | re-export | `pub import std::collection::fixed_bit_set::FixedBitSet` |  |
 | `FixedBitSetIter` | re-export | `pub import std::collection::fixed_bit_set::FixedBitSetIter` |  |
+| `Full` | re-export | `pub import std::collection::inline_list::Full` |  |
+| `InlineList` | re-export | `pub import std::collection::inline_list::InlineList` |  |
 | `SmallList` | re-export | `pub import std::collection::small_list::SmallList` |  |
 | `Handle` | re-export | `pub import std::collection::store::Handle` |  |
 | `Store` | re-export | `pub import std::collection::store::Store` |  |
@@ -554,7 +554,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `FrozenList::empty` | fn | `pub fn FrozenList::empty(): Self` | An empty frozen list on the global heap; allocates nothing. |
 | `FrozenList::using` | fn | `pub fn FrozenList::using(allocator: AllocRef): Self` | An empty frozen list associated with `allocator`; allocates nothing. |
 | `FrozenList::try_from_ptr_copy_in` | fn | `pub unsafe fn FrozenList::try_from_ptr_copy_in(src: const T*, count: usize, allocator: AllocRef): Self fails AllocError` | Builds a `FrozenList<T>` by copying `count` bitwise-moved elements from `src`. |
-| `FrozenList::from_owned_buffer_in` | fn | `pub unsafe fn FrozenList::from_owned_buffer_in(ptr: T*, count: usize, allocator: AllocRef): Self` | Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)` previously allocated from `allocator` with `Layout.array<T>(count)`. |
+| `FrozenList::from_owned_buffer_in` | fn | `pub unsafe fn FrozenList::from_owned_buffer_in(ptr: T*, count: usize, allocator: AllocRef): Self` | Builds a `FrozenList<T>` by taking ownership of an exact-size buffer `(ptr, count)` previously allocated from `allocator` with `Layout::array<T>(count)`. |
 | `FrozenList.len` | fn | `pub fn FrozenList.len(): usize` | The number of stored elements. |
 | `FrozenList.is_empty` | fn | `pub fn FrozenList.is_empty(): bool` | True when empty. |
 | `FrozenList.allocator` | fn | `pub fn FrozenList.allocator(): &AllocRef` | The allocator owning the list's block. |
@@ -916,9 +916,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Store::with_first_generation` | fn | `pub fn Store::with_first_generation(generation: u32): Self` | An empty store on the global heap whose newly allocated slots begin at generation `generation`. |
 | `Store::with_first_generation_in` | fn | `pub fn Store::with_first_generation_in(generation: u32, allocator: AllocRef): Self` | An empty store backed by `allocator` whose newly allocated slots begin at `generation`. |
 | `Store::with_capacity` | fn | `pub fn Store::with_capacity(capacity: usize): Self` | An empty store on the global heap preallocated for at least `capacity` slots. |
-| `Store::try_with_capacity` | fn | `pub fn Store::try_with_capacity(capacity: usize): Self fails AllocError` | `Store.with_capacity`, returning `AllocError` instead of panicking on allocation failure. |
+| `Store::try_with_capacity` | fn | `pub fn Store::try_with_capacity(capacity: usize): Self fails AllocError` | `Store::with_capacity`, returning `AllocError` instead of panicking on allocation failure. |
 | `Store::with_capacity_in` | fn | `pub fn Store::with_capacity_in(capacity: usize, allocator: AllocRef): Self` | An empty store backed by `allocator` preallocated for at least `capacity` slots. |
-| `Store::try_with_capacity_in` | fn | `pub fn Store::try_with_capacity_in(capacity: usize, allocator: AllocRef): Self fails AllocError` | `Store.with_capacity_in`, returning `AllocError` instead of panicking. |
+| `Store::try_with_capacity_in` | fn | `pub fn Store::try_with_capacity_in(capacity: usize, allocator: AllocRef): Self fails AllocError` | `Store::with_capacity_in`, returning `AllocError` instead of panicking. |
 | `Store.id` | fn | `pub fn Store.id(): u64` | The process-unique identity of this store. |
 | `Store.len` | fn | `pub fn Store.len(): usize` | The number of live items stored. |
 | `Store.is_empty` | fn | `pub fn Store.is_empty(): bool` | True when no live items are stored (`len() == 0`). |
@@ -1202,8 +1202,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Params::default_caps` | fn | `pub fn Params::default_caps(): Self` | Default upper caps accepted by `password::verify` (`m <= 256 MiB`, `t <= 10`, `p <= 16`). |
 | `Params.validate` | fn | `pub fn Params.validate() fails CryptoError` | Validates RFC 9106 / libargon2 invariants (`t >= 1`, `1 <= p <= 0xFFFFFF`, `m >= 8 * p`). |
 | `Params.within` | fn | `pub fn Params.within(caps: Params): bool` | Checks whether `self` satisfies `validate()` and does not exceed any cost field of `caps`. |
-| `argon2` | fn | `pub fn argon2(variant: Argon2, password: Slice<u8>, salt: Slice<u8>, secret: Slice<u8>, data: Slice<u8>, params: Params, out: SliceMut<u8>) fails CryptoError` | Derives `out.len()` bytes using RFC 9106 Argon2 (`d`, `i`, or `id`) with optional `secret` key `K` and associated `data` `X`. |
-| `argon2_using` | fn | `pub fn argon2_using(variant: Argon2, password: Slice<u8>, salt: Slice<u8>, secret: Slice<u8>, data: Slice<u8>, params: Params, out: SliceMut<u8>, allocator: AllocRef) fails CryptoError` | Like `argon2`, routing libargon2's working-memory allocations through `allocator` (serialized across custom-allocator callers because libargon2 callbacks carry no context pointer). |
+| `argon2` | fn | `pub fn argon2(variant: Argon2, password: Slice<u8>, salt: Slice<u8>, secret: Slice<u8>, data: Slice<u8>, params: Params, out: SliceMut<u8>) fails CryptoError` |  |
+| `argon2_using` | fn | `pub fn argon2_using(variant: Argon2, password: Slice<u8>, salt: Slice<u8>, secret: Slice<u8>, data: Slice<u8>, params: Params, out: SliceMut<u8>, allocator: AllocRef) fails CryptoError` |  |
 
 ## `std::crypto::kdf::pbkdf2`
 
@@ -1807,13 +1807,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `decode_url` | re-export | `pub import std::encoding::base64::decode_url` |  |
 | `decode_url_nopad` | re-export | `pub import std::encoding::base64::decode_url_nopad` |  |
 | `encode` | re-export | `pub import std::encoding::base64::encode` |  |
-| `encode_to` | re-export | `pub import std::encoding::base64::encode_to` |  |
 | `encode_nopad` | re-export | `pub import std::encoding::base64::encode_nopad` |  |
 | `encode_nopad_to` | re-export | `pub import std::encoding::base64::encode_nopad_to` |  |
+| `encode_to` | re-export | `pub import std::encoding::base64::encode_to` |  |
 | `encode_url` | re-export | `pub import std::encoding::base64::encode_url` |  |
-| `encode_url_to` | re-export | `pub import std::encoding::base64::encode_url_to` |  |
 | `encode_url_nopad` | re-export | `pub import std::encoding::base64::encode_url_nopad` |  |
 | `encode_url_nopad_to` | re-export | `pub import std::encoding::base64::encode_url_nopad_to` |  |
+| `encode_url_to` | re-export | `pub import std::encoding::base64::encode_url_to` |  |
 | `EscapeError` | re-export | `pub import std::encoding::escape::EscapeError` |  |
 | `escape_attr` | re-export | `pub import std::encoding::escape::escape_attr` |  |
 | `escape_text` | re-export | `pub import std::encoding::escape::escape_text` |  |
@@ -1963,11 +1963,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Callback` | re-export | `pub import std::ffi::callback::Callback` |  |
 | `CallbackBox` | re-export | `pub import std::ffi::callback::CallbackBox` |  |
 | `CallbackContext` | re-export | `pub import std::ffi::callback::CallbackContext` |  |
-| `ctx_raw` | re-export | `pub import std::ffi::callback::ctx_raw` |  |
 | `LocalStatusCallback` | re-export | `pub import std::ffi::callback::LocalStatusCallback` |  |
 | `LocalVoidCallback` | re-export | `pub import std::ffi::callback::LocalVoidCallback` |  |
 | `StatusCallback` | re-export | `pub import std::ffi::callback::StatusCallback` |  |
 | `VoidCallback` | re-export | `pub import std::ffi::callback::VoidCallback` |  |
+| `ctx_raw` | re-export | `pub import std::ffi::callback::ctx_raw` |  |
 | `OsString` | struct | `pub struct OsString` | An owned OS string (POSIX bytes / Windows WTF-8). |
 | `OsStr:` | ref struct | `pub ref struct OsStr: Copy` | A borrowed OS string. |
 | `OsString::new` | fn | `pub fn OsString::new(): Self` | An empty OS string. |
@@ -2243,14 +2243,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ServerEventFn` | re-export | `pub import std::http::events::ServerEventFn` |  |
 | `ServerEventKind` | re-export | `pub import std::http::events::ServerEventKind` |  |
 | `ChunkPoll` | re-export | `pub import std::http::message::ChunkPoll` |  |
-| `Scheme` | re-export | `pub import std::http::message::Scheme` |  |
-| `TransferChunkProducer` | re-export | `pub import std::http::message::TransferChunkProducer` |  |
-| `TransferUpgradeCallback` | re-export | `pub import std::http::message::TransferUpgradeCallback` |  |
-| `UpgradeCallback` | re-export | `pub import std::http::message::UpgradeCallback` |  |
 | `Request` | re-export | `pub import std::http::message::Request` |  |
 | `Response` | re-export | `pub import std::http::message::Response` |  |
 | `ResponseBody` | re-export | `pub import std::http::message::ResponseBody` |  |
 | `ResponseWriteOptions` | re-export | `pub import std::http::message::ResponseWriteOptions` |  |
+| `Scheme` | re-export | `pub import std::http::message::Scheme` |  |
+| `TransferChunkProducer` | re-export | `pub import std::http::message::TransferChunkProducer` |  |
+| `TransferUpgradeCallback` | re-export | `pub import std::http::message::TransferUpgradeCallback` |  |
+| `UpgradeCallback` | re-export | `pub import std::http::message::UpgradeCallback` |  |
 | `MultipartLimits` | re-export | `pub import std::http::multipart::MultipartLimits` |  |
 | `MultipartPart` | re-export | `pub import std::http::multipart::MultipartPart` |  |
 | `MultipartReader` | re-export | `pub import std::http::multipart::MultipartReader` |  |
@@ -2346,9 +2346,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `H1ClientCore` | re-export | `pub import std::http::core::h1::H1ClientCore` |  |
 | `H1ResponseHead` | re-export | `pub import std::http::core::h1::H1ResponseHead` |  |
 | `H1ServerCore` | re-export | `pub import std::http::core::h1::H1ServerCore` |  |
+| `HeadOptions` | re-export | `pub import std::http::core::h1::HeadOptions` |  |
 | `encode_chunk_end` | re-export | `pub import std::http::core::h1::encode_chunk_end` |  |
 | `encode_chunk_frame` | re-export | `pub import std::http::core::h1::encode_chunk_frame` |  |
-| `HeadOptions` | re-export | `pub import std::http::core::h1::HeadOptions` |  |
 | `encode_request_head` | re-export | `pub import std::http::core::h1::encode_request_head` |  |
 | `encode_response_head` | re-export | `pub import std::http::core::h1::encode_response_head` |  |
 | `H2ClosedEvent` | re-export | `pub import std::http::core::h2::H2ClosedEvent` |  |
@@ -2434,9 +2434,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `serve_h2_conn` | fn | `pub fn serve_h2_conn<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(&mut S): bool>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F)` | Serves multiplexed HTTP/2 (`h2`) streams over an established transport `stream` using vendored `nghttp2` until EOF, protocol termination, or cooperative shutdown (`GOAWAY`). |
-| `serve_h2_conn_with_events` | fn | `pub fn serve_h2_conn_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(&mut S): bool, E: Fn(&ServerEvent): void>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F, on_event: E)` | Serves multiplexed HTTP/2 (`h2`) streams over `stream`, forwarding transport/protocol observability events to `on_event`. |
+| `serve_h2_conn_with_events` | fn | `pub fn serve_h2_conn_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response, G: Fn(): bool, R: Fn(&mut S): bool, E: Fn(&ServerEvent): void>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F, on_event: E)` |  |
 | `serve_h2_conn_shared` | fn | `pub fn serve_h2_conn_shared<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(&mut S): bool>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F)` | Serves multiplexed HTTP/2 (`h2`) streams with thread-safe `dispatch`, dispatching requests concurrently on a worker pool without blocking the connection I/O loop, so slow handlers on one stream nev... |
-| `serve_h2_conn_shared_with_events` | fn | `pub fn serve_h2_conn_shared_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(&mut S): bool, E: Fn(&ServerEvent): void>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F, on_event: E)` | Shared worker-pool HTTP/2 (`h2`) connection loop forwarding transport/protocol events to `on_event`. |
+| `serve_h2_conn_shared_with_events` | fn | `pub fn serve_h2_conn_shared_with_events<S: io_stream::Read + io_stream::Write, F: Fn(Request): Response + Share + Transfer, G: Fn(): bool, R: Fn(&mut S): bool, E: Fn(&ServerEvent): void>(stream: &mut S, limits: ServerLimits, remote_addr: StringView, is_shutdown: G, input_ready: R, dispatch: F, on_event: E)` |  |
 
 ## `std::http::message`
 
@@ -2798,8 +2798,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `negotiate_subprotocol` | fn | `pub fn negotiate_subprotocol(offered: Slice<String>, supported: Slice<String>): String?` | Negotiates the first server-supported subprotocol matching the client's offered list. |
 | `ServerUpgradeCheck` | struct | `pub struct ServerUpgradeCheck` | Result of validating an incoming WebSocket upgrade request on the server. |
 | `validate_server_upgrade_request` | fn | `pub fn validate_server_upgrade_request(req: &Request, supported_subprotocols: Slice<String>, allowed_origins: Slice<String>): ServerUpgradeCheck fails WsError` | Strictly validates an incoming HTTP/1.1 `GET` or HTTP/2 Extended `CONNECT` WebSocket upgrade request against RFC 6455 §4.2.1 / §4.4 and RFC 8441. |
-| `validate_client_h1_response` | fn | `pub fn validate_client_h1_response(status: u16, headers: &Headers, client_key: StringView, offered_subprotocols: Slice<String>): String? fails WsError` | Validates an HTTP/1.1 `101 Switching Protocols` response against RFC 6455 §4.1. |
-| `validate_client_h2_response` | fn | `pub fn validate_client_h2_response(status: u16, headers: &Headers, offered_subprotocols: Slice<String>): String? fails WsError` | Validates an RFC 8441 HTTP/2 Extended `CONNECT` response (`:status == 200`). |
+| `validate_client_h1_response` | fn | `pub fn validate_client_h1_response(status_code: u16, headers: &Headers, client_key: StringView, offered_subprotocols: Slice<String>): String? fails WsError` | Validates an HTTP/1.1 `101 Switching Protocols` response against RFC 6455 §4.1. |
+| `validate_client_h2_response` | fn | `pub fn validate_client_h2_response(status_code: u16, headers: &Headers, offered_subprotocols: Slice<String>): String? fails WsError` | Validates an RFC 8441 HTTP/2 Extended `CONNECT` response (`:status == 200`). |
 
 ## `std::http::websocket::server`
 
@@ -2826,46 +2826,45 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `WsTransport` | enum | `pub enum WsTransport` | Tagged WebSocket underlying stream supporting client owned transports and server borrowed streams. |
 | `WsTransport.has_buffered_input` | fn | `pub fn WsTransport.has_buffered_input(): bool` | Reports whether the transport already holds unread input. |
 | `H2WsAttempt` | enum | `pub enum H2WsAttempt` | Outcome of extended CONNECT negotiation, either an upgraded HTTP/2 stream or a request to retry on HTTP/1.1. |
-| `dial_client_transport` | fn | `pub fn dial_client_transport(ctx: &Context, parsed: &WsUrl, alpn_mode: WsAlpnMode, tls_cfg: tls::ClientConfig, connect_timeout: Duration, handshake_timeout: Duration, subprotocols: Slice<String>, origin: (&String)?, extra_headers: &Headers, max_header_bytes: usize, max_header_count: usize): (WsTransport, String?) fails WsError` | Dials `parsed`, completes either HTTP/1.1 Upgrade or HTTP/2 RFC 8441 Extended CONNECT, and returns `(WsTransport, negotiated_subprotocol)` ready for WebSocket frame I/O. |
 
 ## `std::io`
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `BufFinishError` | re-export | `pub import std::io::buffered::BufFinishError` |  |
+| `BufReader` | re-export | `pub import std::io::buffered::BufReader` |  |
+| `BufWriter` | re-export | `pub import std::io::buffered::BufWriter` |  |
+| `ByteWriter` | re-export | `pub import std::io::buffered::ByteWriter` |  |
+| `read_line` | re-export | `pub import std::io::buffered::read_line` |  |
+| `read_to_end` | re-export | `pub import std::io::buffered::read_to_end` |  |
+| `read_until` | re-export | `pub import std::io::buffered::read_until` |  |
 | `ErrorKind` | re-export | `pub import std::io::error::ErrorKind` |  |
 | `IoError` | re-export | `pub import std::io::error::IoError` |  |
-| `Read` | re-export | `pub import std::io::stream::Read` |  |
-| `Write` | re-export | `pub import std::io::stream::Write` |  |
-| `Flush` | re-export | `pub import std::io::stream::Flush` |  |
-| `BufRead` | re-export | `pub import std::io::stream::BufRead` |  |
-| `SeekFrom` | re-export | `pub import std::io::stream::SeekFrom` |  |
-| `Seek` | re-export | `pub import std::io::stream::Seek` |  |
-| `SliceReader` | re-export | `pub import std::io::stream::SliceReader` |  |
-| `WriteRef` | re-export | `pub import std::io::stream::WriteRef` |  |
-| `ReadRef` | re-export | `pub import std::io::stream::ReadRef` |  |
-| `write_all` | re-export | `pub import std::io::stream::write_all` |  |
-| `read_exact` | re-export | `pub import std::io::stream::read_exact` |  |
-| `copy` | re-export | `pub import std::io::stream::copy` |  |
-| `write_str` | re-export | `pub import std::io::stream::write_str` |  |
-| `read_to_end` | re-export | `pub import std::io::buffered::read_to_end` |  |
-| `read_line` | re-export | `pub import std::io::buffered::read_line` |  |
-| `read_until` | re-export | `pub import std::io::buffered::read_until` |  |
-| `ByteWriter` | re-export | `pub import std::io::buffered::ByteWriter` |  |
-| `BufReader` | re-export | `pub import std::io::buffered::BufReader` |  |
-| `BufFinishError` | re-export | `pub import std::io::buffered::BufFinishError` |  |
-| `BufWriter` | re-export | `pub import std::io::buffered::BufWriter` |  |
+| `Printer` | re-export | `pub import std::io::stdio::Printer` |  |
+| `Stderr` | re-export | `pub import std::io::stdio::Stderr` |  |
 | `Stdin` | re-export | `pub import std::io::stdio::Stdin` |  |
 | `Stdout` | re-export | `pub import std::io::stdio::Stdout` |  |
-| `Stderr` | re-export | `pub import std::io::stdio::Stderr` |  |
-| `stdin` | re-export | `pub import std::io::stdio::stdin` |  |
-| `stdout` | re-export | `pub import std::io::stdio::stdout` |  |
-| `stderr` | re-export | `pub import std::io::stdio::stderr` |  |
 | `StdoutLock` | re-export | `pub import std::io::stdio::StdoutLock` |  |
-| `print` | re-export | `pub import std::io::stdio::print` |  |
-| `println` | re-export | `pub import std::io::stdio::println` |  |
 | `eprint` | re-export | `pub import std::io::stdio::eprint` |  |
 | `eprintln` | re-export | `pub import std::io::stdio::eprintln` |  |
-| `Printer` | re-export | `pub import std::io::stdio::Printer` |  |
+| `print` | re-export | `pub import std::io::stdio::print` |  |
+| `println` | re-export | `pub import std::io::stdio::println` |  |
+| `stderr` | re-export | `pub import std::io::stdio::stderr` |  |
+| `stdin` | re-export | `pub import std::io::stdio::stdin` |  |
+| `stdout` | re-export | `pub import std::io::stdio::stdout` |  |
+| `BufRead` | re-export | `pub import std::io::stream::BufRead` |  |
+| `Flush` | re-export | `pub import std::io::stream::Flush` |  |
+| `Read` | re-export | `pub import std::io::stream::Read` |  |
+| `ReadRef` | re-export | `pub import std::io::stream::ReadRef` |  |
+| `Seek` | re-export | `pub import std::io::stream::Seek` |  |
+| `SeekFrom` | re-export | `pub import std::io::stream::SeekFrom` |  |
+| `SliceReader` | re-export | `pub import std::io::stream::SliceReader` |  |
+| `Write` | re-export | `pub import std::io::stream::Write` |  |
+| `WriteRef` | re-export | `pub import std::io::stream::WriteRef` |  |
+| `copy` | re-export | `pub import std::io::stream::copy` |  |
+| `read_exact` | re-export | `pub import std::io::stream::read_exact` |  |
+| `write_all` | re-export | `pub import std::io::stream::write_all` |  |
+| `write_str` | re-export | `pub import std::io::stream::write_str` |  |
 
 ## `std::io::buffered`
 
@@ -2926,7 +2925,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `eprint` | fn | `pub fn eprint(text: StringView) fails IoError` | Writes `text` to standard error; takes `$".."` like `print`. |
 | `eprintln` | fn | `pub fn eprintln(text: StringView) fails IoError` | Writes `text` and a newline to standard error; takes `$".."` like `print`. |
 | `Printer:` | struct | `pub struct Printer: fmt::Handler` | The `$".."` handler behind `print` and friends: the statement `try io::println($"a{x}")` formats into a `Printer` local, the one `fmt::Handler` type of this module. |
-| `Printer::to` | fn | `pub fn Printer::to(kind: u8): Printer` | A printer for `kind`: 0 `print`, 1 `println`, 2 `eprint`, 3 `eprintln`. |
+| `Printer::to` | fn | `pub fn Printer::to(kind: u8): Printer` |  |
 
 ## `std::io::stream`
 
@@ -3012,47 +3011,47 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `Duplicates` | re-export | `pub import std::json::error::Duplicates` |  |
 | `Error` | re-export | `pub import std::json::error::Error` |  |
 | `ErrorKind` | re-export | `pub import std::json::error::ErrorKind` |  |
-| `Duplicates` | re-export | `pub import std::json::error::Duplicates` |  |
-| `Surrogates` | re-export | `pub import std::json::error::Surrogates` |  |
 | `Options` | re-export | `pub import std::json::error::Options` |  |
-| `Token` | re-export | `pub import std::json::reader::Token` |  |
-| `Str` | re-export | `pub import std::json::reader::Str` |  |
+| `Surrogates` | re-export | `pub import std::json::error::Surrogates` |  |
 | `Number` | re-export | `pub import std::json::reader::Number` |  |
 | `Reader` | re-export | `pub import std::json::reader::Reader` |  |
-| `ValueKind` | re-export | `pub import std::json::document::ValueKind` |  |
+| `Str` | re-export | `pub import std::json::reader::Str` |  |
+| `Token` | re-export | `pub import std::json::reader::Token` |  |
 | `Document` | re-export | `pub import std::json::document::Document` |  |
-| `Value` | re-export | `pub import std::json::document::Value` |  |
-| `Members` | re-export | `pub import std::json::document::Members` |  |
 | `Items` | re-export | `pub import std::json::document::Items` |  |
+| `Members` | re-export | `pub import std::json::document::Members` |  |
+| `Value` | re-export | `pub import std::json::document::Value` |  |
+| `ValueKind` | re-export | `pub import std::json::document::ValueKind` |  |
 | `parse` | re-export | `pub import std::json::document::parse` |  |
 | `parse_bytes` | re-export | `pub import std::json::document::parse_bytes` |  |
 | `parse_with` | re-export | `pub import std::json::document::parse_with` |  |
 | `Format` | re-export | `pub import std::json::writer::Format` |  |
 | `Writer` | re-export | `pub import std::json::writer::Writer` |  |
-| `write_value` | re-export | `pub import std::json::writer::write_value` |  |
-| `write_document` | re-export | `pub import std::json::writer::write_document` |  |
-| `value_to_string` | re-export | `pub import std::json::writer::value_to_string` |  |
-| `to_string` | re-export | `pub import std::json::writer::to_string` |  |
 | `to_compact_string` | re-export | `pub import std::json::writer::to_compact_string` |  |
-| `Rename` | re-export | `pub import std::json::typed::Rename` |  |
-| `SkipIfNull` | re-export | `pub import std::json::typed::SkipIfNull` |  |
+| `to_string` | re-export | `pub import std::json::writer::to_string` |  |
+| `value_to_string` | re-export | `pub import std::json::writer::value_to_string` |  |
+| `write_document` | re-export | `pub import std::json::writer::write_document` |  |
+| `write_value` | re-export | `pub import std::json::writer::write_value` |  |
+| `Decode` | re-export | `pub import std::json::typed::Decode` |  |
+| `Encode` | re-export | `pub import std::json::typed::Encode` |  |
 | `JsonKey` | re-export | `pub import std::json::typed::JsonKey` |  |
 | `JsonScalar` | re-export | `pub import std::json::typed::JsonScalar` |  |
 | `Patch` | re-export | `pub import std::json::typed::Patch` |  |
-| `Decode` | re-export | `pub import std::json::typed::Decode` |  |
-| `Encode` | re-export | `pub import std::json::typed::Encode` |  |
-| `encode_enum` | re-export | `pub import std::json::typed::encode_enum` |  |
-| `decode_reader` | re-export | `pub import std::json::typed::decode_reader` |  |
-| `decode_value` | re-export | `pub import std::json::typed::decode_value` |  |
+| `Rename` | re-export | `pub import std::json::typed::Rename` |  |
+| `SkipIfNull` | re-export | `pub import std::json::typed::SkipIfNull` |  |
 | `decode` | re-export | `pub import std::json::typed::decode` |  |
-| `decode_with` | re-export | `pub import std::json::typed::decode_with` |  |
-| `decode_text` | re-export | `pub import std::json::typed::decode_text` |  |
 | `decode_bytes` | re-export | `pub import std::json::typed::decode_bytes` |  |
+| `decode_reader` | re-export | `pub import std::json::typed::decode_reader` |  |
+| `decode_text` | re-export | `pub import std::json::typed::decode_text` |  |
+| `decode_value` | re-export | `pub import std::json::typed::decode_value` |  |
+| `decode_with` | re-export | `pub import std::json::typed::decode_with` |  |
+| `encode` | re-export | `pub import std::json::typed::encode` |  |
+| `encode_enum` | re-export | `pub import std::json::typed::encode_enum` |  |
 | `encode_to` | re-export | `pub import std::json::typed::encode_to` |  |
 | `encode_with` | re-export | `pub import std::json::typed::encode_with` |  |
-| `encode` | re-export | `pub import std::json::typed::encode` |  |
 
 ## `std::json::document`
 
@@ -3702,40 +3701,40 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `swap` | re-export | `pub import std::memory::core::swap` |  |
-| `replace` | re-export | `pub import std::memory::core::replace` |  |
-| `Uninit` | re-export | `pub import std::memory::core::Uninit` |  |
-| `InteriorMut` | re-export | `pub import std::memory::core::InteriorMut` |  |
-| `AllocError` | re-export | `pub import std::memory::core::AllocError` |  |
-| `Layout` | re-export | `pub import std::memory::core::Layout` |  |
-| `Allocator` | re-export | `pub import std::memory::core::Allocator` |  |
-| `Heap` | re-export | `pub import std::memory::core::Heap` |  |
-| `Unique` | re-export | `pub import std::memory::core::Unique` |  |
-| `Region` | re-export | `pub import std::memory::core::Region` |  |
-| `StableList` | re-export | `pub import std::memory::core::StableList` |  |
 | `AllocRef` | re-export | `pub import std::memory::alloc_ref::AllocRef` |  |
 | `Arena` | re-export | `pub import std::memory::arena::Arena` |  |
 | `Cleansing` | re-export | `pub import std::memory::cleansing::Cleansing` |  |
 | `secure_zero` | re-export | `pub import std::memory::cleansing::secure_zero` |  |
-| `size_of` | re-export | `pub import std::memory::core::size_of` |  |
+| `AllocError` | re-export | `pub import std::memory::core::AllocError` |  |
+| `Allocator` | re-export | `pub import std::memory::core::Allocator` |  |
+| `Heap` | re-export | `pub import std::memory::core::Heap` |  |
+| `InteriorMut` | re-export | `pub import std::memory::core::InteriorMut` |  |
+| `Layout` | re-export | `pub import std::memory::core::Layout` |  |
+| `Region` | re-export | `pub import std::memory::core::Region` |  |
+| `StableList` | re-export | `pub import std::memory::core::StableList` |  |
+| `Uninit` | re-export | `pub import std::memory::core::Uninit` |  |
+| `Unique` | re-export | `pub import std::memory::core::Unique` |  |
 | `align_of` | re-export | `pub import std::memory::core::align_of` |  |
-| `offset_of` | re-export | `pub import std::memory::core::offset_of` |  |
+| `alloc` | re-export | `pub import std::memory::core::alloc` |  |
 | `bitcast` | re-export | `pub import std::memory::core::bitcast` |  |
-| `transmute` | re-export | `pub import std::memory::core::transmute` |  |
 | `bytes_of` | re-export | `pub import std::memory::core::bytes_of` |  |
 | `bytes_of_mut` | re-export | `pub import std::memory::core::bytes_of_mut` |  |
-| `zeroed` | re-export | `pub import std::memory::core::zeroed` |  |
 | `c_zeroed` | re-export | `pub import std::memory::core::c_zeroed` |  |
-| `read_from` | re-export | `pub import std::memory::core::read_from` |  |
-| `forget` | re-export | `pub import std::memory::core::forget` |  |
 | `copy` | re-export | `pub import std::memory::core::copy` |  |
 | `copy_nonoverlapping` | re-export | `pub import std::memory::core::copy_nonoverlapping` |  |
+| `forget` | re-export | `pub import std::memory::core::forget` |  |
+| `free` | re-export | `pub import std::memory::core::free` |  |
+| `offset_of` | re-export | `pub import std::memory::core::offset_of` |  |
+| `read_from` | re-export | `pub import std::memory::core::read_from` |  |
+| `realloc` | re-export | `pub import std::memory::core::realloc` |  |
+| `replace` | re-export | `pub import std::memory::core::replace` |  |
 | `set_bytes` | re-export | `pub import std::memory::core::set_bytes` |  |
+| `size_of` | re-export | `pub import std::memory::core::size_of` |  |
+| `swap` | re-export | `pub import std::memory::core::swap` |  |
+| `transmute` | re-export | `pub import std::memory::core::transmute` |  |
 | `with_exposed_provenance` | re-export | `pub import std::memory::core::with_exposed_provenance` |  |
 | `without_provenance` | re-export | `pub import std::memory::core::without_provenance` |  |
-| `alloc` | re-export | `pub import std::memory::core::alloc` |  |
-| `free` | re-export | `pub import std::memory::core::free` |  |
-| `realloc` | re-export | `pub import std::memory::core::realloc` |  |
+| `zeroed` | re-export | `pub import std::memory::core::zeroed` |  |
 
 ## `std::memory::alloc_ref`
 
@@ -3799,9 +3798,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `set_bytes` | fn | `pub unsafe fn set_bytes<T>(dest: T*, value: u8, count: usize)` | memset of `count` elements. |
 | `with_exposed_provenance` | fn | `pub unsafe fn with_exposed_provenance<T>(address: usize): T*` | Integer to pointer (`inttoptr`); the address must belong to an exposed allocation or to non-Agni memory. |
 | `without_provenance` | fn | `pub unsafe fn without_provenance<T>(address: usize): T*` | A pointer with no provenance (sentinels, ZST pointers); reading or writing through it is undefined. |
-| `alloc` | fn | `pub fn alloc(size: usize, align: usize): u8*?` | Raw allocation (runtime); `None` on failure, `align` a power of two. |
+| `alloc` | fn | `pub fn alloc(size: usize, align: usize): u8*?` | Raw allocation (runtime); `null` on failure, `align` a power of two. |
 | `free` | fn | `pub unsafe fn free(p: u8*, size: usize, align: usize)` | Frees `p` from `alloc` / `realloc` with the same `size` and `align`. |
-| `realloc` | fn | `pub unsafe fn realloc(p: u8*, old_size: usize, align: usize, new_size: usize): u8*?` | Grows or shrinks `p` from `alloc` / `realloc` (same `align`); `None` on failure. |
+| `realloc` | fn | `pub unsafe fn realloc(p: u8*, old_size: usize, align: usize, new_size: usize): u8*?` | Grows or shrinks `p` from `alloc` / `realloc` (same `align`); `null` on failure. |
 | `replace` | fn | `pub fn replace<linear ref T>(dest: &mut T, value: T): T from dest` | Stores `value` in `dest` and returns the value that was there (any `T`, moved bitwise; nothing is dropped). |
 | `Uninit` | struct | `pub struct Uninit<linear T>` | A slot with the size and alignment of `T` that may hold no value yet (spec section 15 Raw memory rule 8). |
 | `fn` | const | `pub const fn Uninit::new(): Self` | A fresh slot; nothing is stored. |
@@ -3812,13 +3811,13 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AllocError:` | enum | `pub enum AllocError: Copy` | Why an allocation request failed. |
 | `Layout:` | struct | `pub struct Layout: Copy, Plain` | The size and alignment of one allocation request. |
 | `Layout::of` | fn | `pub fn Layout::of<T>(): Layout` | The layout of one `T`. |
-| `Layout::from_size_align` | fn | `pub fn Layout::from_size_align(size: usize, align: usize): Layout fails AllocError` | A checked layout: `align` must be a power of two and `size` rounded up to `align` must fit in `isize::MAX` bytes; otherwise `AllocError.invalid_layout`. |
+| `Layout::from_size_align` | fn | `pub fn Layout::from_size_align(size: usize, align: usize): Layout fails AllocError` | A checked layout: `align` must be a power of two and `size` rounded up to `align` must fit in `isize::MAX` bytes; otherwise `AllocError::invalid_layout`. |
 | `Layout::array` | fn | `pub fn Layout::array<T>(count: usize): Layout fails AllocError` | The layout of `count` consecutive `T` (size `count * size_of<T>()`, align of `T`). |
 | `Layout.size` | fn | `pub fn Layout.size(): usize` | The size in bytes. |
 | `Layout.align` | fn | `pub fn Layout.align(): usize` | The alignment in bytes (a power of two). |
 | `Allocator` | interface | `pub unsafe interface Allocator` | A source of memory blocks (spec section 6). |
 | `Heap:` | struct | `pub struct Heap: unsafe Allocator, Copy` | The global system heap (the runtime `agni_rt_*` trio; zero-sized, default). |
-| `Heap.alloc` | fn | `pub fn Heap.alloc(layout: Layout): u8* fails AllocError` | `memory::alloc` on the system heap; null -> `AllocError.out_of_memory`. |
+| `Heap.alloc` | fn | `pub fn Heap.alloc(layout: Layout): u8* fails AllocError` | `memory::alloc` on the system heap; null -> `AllocError::out_of_memory`. |
 | `Heap.free` | fn | `pub unsafe fn Heap.free(block: u8*, layout: Layout)` | `memory::free` on the system heap. |
 | `Heap.realloc` | fn | `pub unsafe fn Heap.realloc(block: u8*, old: Layout, new_size: usize): u8* fails AllocError` | `memory::realloc` on the system heap; `new_size` is checked as a `Layout` first. |
 | `Unique` | struct | `pub struct Unique<linear T>` | An owning non-null pointer wrapper (spec section 15). |
@@ -3970,7 +3969,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Ipv4Addr.write_to` | fn | `pub fn Ipv4Addr.write_to<ref W: Write>(out: &mut W): void fails IoError` | Writes the formatted IPv4 address to `out`. |
 | `Ipv4Addr.to_string` | fn | `pub fn Ipv4Addr.to_string(): String` | Returns an owned `String` formatted as `a.b.c.d`. |
 | `Ipv6Addr:` | struct | `pub struct Ipv6Addr: Eq, Hash, Copy, Plain` | An IPv6 address stored as 16 octets in network byte order. |
-| `Ipv6Addr::new` | fn | `pub fn Ipv6Addr::new(a: u16, b: u16, c: u16, d: u16, e: u16, f: u16, g: u16, h: u16): Self` | Constructs an IPv6 address from eight 16-bit segments. |
+| `Ipv6Addr::new` | fn | `pub fn Ipv6Addr::new(a: u16, b: u16, c: u16, d: u16, e: u16, f: u16, g: u16, h: u16): Self` |  |
 | `Ipv6Addr::from_octets` | fn | `pub fn Ipv6Addr::from_octets(octets: u8[16]): Self` | Constructs an IPv6 address from 16 raw octets in network byte order. |
 | `Ipv6Addr.octets` | fn | `pub fn Ipv6Addr.octets(): u8[16]` | Returns the 16 raw octets in network byte order. |
 | `Ipv6Addr.segments` | fn | `pub fn Ipv6Addr.segments(): u16[8]` | Returns the eight 16-bit big-endian segments. |
@@ -4465,8 +4464,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `sv::StringView.eq` | fn | `pub fn sv::StringView.eq(other: &sv::StringView): bool` | `a == b` on borrowed text views: byte equality (no normalization, spec section 10). |
 | `Ordering:` | enum | `pub enum Ordering: Eq, Copy, Clone` | The result of `Order.compare`: how the receiver sorts against the other value. |
 | `Ordering.eq` | fn | `pub fn Ordering.eq(other: &Ordering): bool` | `x == y` on two orderings. |
-| `Deref` | interface | `pub interface Deref` | Shared dereference target contract: returns `&Self.Target` borrowed from `self`. |
-| `DerefMut` | interface | `pub interface DerefMut` | Mutable dereference target contract: returns `&mut Self.Target` exclusively borrowed from `&mut self`. |
+| `Deref` | interface | `pub interface Deref` | Shared dereference target contract: returns `&Self::Target` borrowed from `self`. |
+| `DerefMut` | interface | `pub interface DerefMut` | Mutable dereference target contract: returns `&mut Self::Target` exclusively borrowed from `&mut self`. |
 | `Order` | interface | `pub interface Order` | `a < b`, `a <= b`, `a > b`, `a >= b`. |
 | `sv::StringView.compare` | fn | `pub fn sv::StringView.compare(other: &sv::StringView): Ordering` | Lexicographical comparison on borrowed text views by unsigned UTF-8 bytes. |
 | `Reverse` | struct | `pub struct Reverse<T>: Deref, DerefMut` | Wraps a value so its `Order` compares in reverse (turns max-heaps or ascending sorts into min-heaps or descending order). |
@@ -4545,14 +4544,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `WaitResult` | re-export | `pub import std::os::wait::WaitResult` |  |
-| `WaitOutcome` | re-export | `pub import std::os::wait::WaitOutcome` |  |
-| `WaitHandle` | re-export | `pub import std::os::wait::WaitHandle` |  |
 | `Signal` | re-export | `pub import std::os::signal::Signal` |  |
-| `SignalOutcome` | re-export | `pub import std::os::signal::SignalOutcome` |  |
-| `SignalNext` | re-export | `pub import std::os::signal::SignalNext` |  |
-| `SignalListener` | re-export | `pub import std::os::signal::SignalListener` |  |
 | `SignalCancel` | re-export | `pub import std::os::signal::SignalCancel` |  |
+| `SignalListener` | re-export | `pub import std::os::signal::SignalListener` |  |
+| `SignalNext` | re-export | `pub import std::os::signal::SignalNext` |  |
+| `SignalOutcome` | re-export | `pub import std::os::signal::SignalOutcome` |  |
+| `WaitHandle` | re-export | `pub import std::os::wait::WaitHandle` |  |
+| `WaitOutcome` | re-export | `pub import std::os::wait::WaitOutcome` |  |
+| `WaitResult` | re-export | `pub import std::os::wait::WaitResult` |  |
 
 ## `std::os::signal`
 
@@ -5043,11 +5042,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `insertion_sort_by` | re-export | `pub import std::slice::insertion_sort_by` |  |
-| `sort_order_unstable` | re-export | `pub import std::slice::sort_order_unstable` |  |
 | `select_nth_order_unstable` | re-export | `pub import std::slice::select_nth_order_unstable` |  |
-| `try_sort_order_in` | re-export | `pub import std::slice::try_sort_order_in` |  |
 | `sort_key_unstable` | re-export | `pub import std::slice::sort_key_unstable` |  |
+| `sort_order_unstable` | re-export | `pub import std::slice::sort_order_unstable` |  |
 | `try_sort_key_in` | re-export | `pub import std::slice::try_sort_key_in` |  |
+| `try_sort_order_in` | re-export | `pub import std::slice::try_sort_order_in` |  |
 
 ## `std::source`
 
@@ -5068,40 +5067,6 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `SqlError` | re-export | `pub import std::sql::error::SqlError` |  |
-| `SqlErrorKind` | re-export | `pub import std::sql::error::SqlErrorKind` |  |
-| `SqlCause` | re-export | `pub import std::sql::error::SqlCause` |  |
-| `Date` | re-export | `pub import std::sql::types::Date` |  |
-| `Decimal` | re-export | `pub import std::sql::types::Decimal` |  |
-| `RoundingMode` | re-export | `pub import std::sql::types::RoundingMode` |  |
-| `Time` | re-export | `pub import std::sql::types::Time` |  |
-| `Timestamp` | re-export | `pub import std::sql::types::Timestamp` |  |
-| `Uuid` | re-export | `pub import std::sql::types::Uuid` |  |
-| `parse_decimal` | re-export | `pub import std::sql::types::parse_decimal` |  |
-| `parse_uuid` | re-export | `pub import std::sql::types::parse_uuid` |  |
-| `AutoIncrement` | re-export | `pub import std::sql::value::AutoIncrement` |  |
-| `Column` | re-export | `pub import std::sql::value::Column` |  |
-| `ColumnKind` | re-export | `pub import std::sql::value::ColumnKind` |  |
-| `DenyExtraColumns` | re-export | `pub import std::sql::value::DenyExtraColumns` |  |
-| `Dialect` | re-export | `pub import std::sql::value::Dialect` |  |
-| `IsolationLevel` | re-export | `pub import std::sql::value::IsolationLevel` |  |
-| `TxOptions` | re-export | `pub import std::sql::value::TxOptions` |  |
-| `NamedCell` | re-export | `pub import std::sql::value::NamedCell` |  |
-| `NamedParam` | re-export | `pub import std::sql::value::NamedParam` |  |
-| `PrimaryKey` | re-export | `pub import std::sql::value::PrimaryKey` |  |
-| `Row` | re-export | `pub import std::sql::value::Row` |  |
-| `SqlBytes` | re-export | `pub import std::sql::value::SqlBytes` |  |
-| `SqlDecode` | re-export | `pub import std::sql::value::SqlDecode` |  |
-| `SqlEncode` | re-export | `pub import std::sql::value::SqlEncode` |  |
-| `SqlParam` | re-export | `pub import std::sql::value::SqlParam` |  |
-| `SqlStatement` | re-export | `pub import std::sql::value::SqlStatement` |  |
-| `SqlValue` | re-export | `pub import std::sql::value::SqlValue` |  |
-| `Table` | re-export | `pub import std::sql::value::Table` |  |
-| `bind_named` | re-export | `pub import std::sql::value::bind_named` |  |
-| `decode_enum` | re-export | `pub import std::sql::value::decode_enum` |  |
-| `decode_row` | re-export | `pub import std::sql::value::decode_row` |  |
-| `escape_like` | re-export | `pub import std::sql::value::escape_like` |  |
-| `escape_like_default` | re-export | `pub import std::sql::value::escape_like_default` |  |
 | `AsyncConnection` | re-export | `pub import std::sql::async_sql::AsyncConnection` |  |
 | `AsyncOp` | re-export | `pub import std::sql::async_sql::AsyncOp` |  |
 | `AsyncPooledConn` | re-export | `pub import std::sql::async_sql::AsyncPooledConn` |  |
@@ -5117,14 +5082,48 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Savepoint` | re-export | `pub import std::sql::conn::Savepoint` |  |
 | `SqlBatch` | re-export | `pub import std::sql::conn::SqlBatch` |  |
 | `SqlExecutor` | re-export | `pub import std::sql::conn::SqlExecutor` |  |
-| `insert_returning_id` | re-export | `pub import std::sql::conn::insert_returning_id` |  |
 | `Statement` | re-export | `pub import std::sql::conn::Statement` |  |
 | `Tx` | re-export | `pub import std::sql::conn::Tx` |  |
 | `TxFailure` | re-export | `pub import std::sql::conn::TxFailure` |  |
+| `insert_returning_id` | re-export | `pub import std::sql::conn::insert_returning_id` |  |
+| `SqlCause` | re-export | `pub import std::sql::error::SqlCause` |  |
+| `SqlError` | re-export | `pub import std::sql::error::SqlError` |  |
+| `SqlErrorKind` | re-export | `pub import std::sql::error::SqlErrorKind` |  |
 | `Pool` | re-export | `pub import std::sql::pool::Pool` |  |
 | `PoolConfig` | re-export | `pub import std::sql::pool::PoolConfig` |  |
 | `PoolMetrics` | re-export | `pub import std::sql::pool::PoolMetrics` |  |
 | `PooledConn` | re-export | `pub import std::sql::pool::PooledConn` |  |
+| `Date` | re-export | `pub import std::sql::types::Date` |  |
+| `Decimal` | re-export | `pub import std::sql::types::Decimal` |  |
+| `RoundingMode` | re-export | `pub import std::sql::types::RoundingMode` |  |
+| `Time` | re-export | `pub import std::sql::types::Time` |  |
+| `Timestamp` | re-export | `pub import std::sql::types::Timestamp` |  |
+| `Uuid` | re-export | `pub import std::sql::types::Uuid` |  |
+| `parse_decimal` | re-export | `pub import std::sql::types::parse_decimal` |  |
+| `parse_uuid` | re-export | `pub import std::sql::types::parse_uuid` |  |
+| `AutoIncrement` | re-export | `pub import std::sql::value::AutoIncrement` |  |
+| `Column` | re-export | `pub import std::sql::value::Column` |  |
+| `ColumnKind` | re-export | `pub import std::sql::value::ColumnKind` |  |
+| `DenyExtraColumns` | re-export | `pub import std::sql::value::DenyExtraColumns` |  |
+| `Dialect` | re-export | `pub import std::sql::value::Dialect` |  |
+| `IsolationLevel` | re-export | `pub import std::sql::value::IsolationLevel` |  |
+| `NamedCell` | re-export | `pub import std::sql::value::NamedCell` |  |
+| `NamedParam` | re-export | `pub import std::sql::value::NamedParam` |  |
+| `PrimaryKey` | re-export | `pub import std::sql::value::PrimaryKey` |  |
+| `Row` | re-export | `pub import std::sql::value::Row` |  |
+| `SqlBytes` | re-export | `pub import std::sql::value::SqlBytes` |  |
+| `SqlDecode` | re-export | `pub import std::sql::value::SqlDecode` |  |
+| `SqlEncode` | re-export | `pub import std::sql::value::SqlEncode` |  |
+| `SqlParam` | re-export | `pub import std::sql::value::SqlParam` |  |
+| `SqlStatement` | re-export | `pub import std::sql::value::SqlStatement` |  |
+| `SqlValue` | re-export | `pub import std::sql::value::SqlValue` |  |
+| `Table` | re-export | `pub import std::sql::value::Table` |  |
+| `TxOptions` | re-export | `pub import std::sql::value::TxOptions` |  |
+| `bind_named` | re-export | `pub import std::sql::value::bind_named` |  |
+| `decode_enum` | re-export | `pub import std::sql::value::decode_enum` |  |
+| `decode_row` | re-export | `pub import std::sql::value::decode_row` |  |
+| `escape_like` | re-export | `pub import std::sql::value::escape_like` |  |
+| `escape_like_default` | re-export | `pub import std::sql::value::escape_like_default` |  |
 
 ## `std::sql::async_sql`
 
@@ -5789,21 +5788,21 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `AtomicShared` | re-export | `pub import std::sync::arc::AtomicShared` |  |
 | `AtomicWeak` | re-export | `pub import std::sync::arc::AtomicWeak` |  |
+| `Barrier` | re-export | `pub import std::sync::barrier::Barrier` |  |
+| `Channel` | re-export | `pub import std::sync::mpsc::Channel` |  |
+| `Receiver` | re-export | `pub import std::sync::mpsc::Receiver` |  |
+| `SendError` | re-export | `pub import std::sync::mpsc::SendError` |  |
+| `Sender` | re-export | `pub import std::sync::mpsc::Sender` |  |
+| `TryRecvError` | re-export | `pub import std::sync::mpsc::TryRecvError` |  |
+| `TrySendError` | re-export | `pub import std::sync::mpsc::TrySendError` |  |
+| `channel` | re-export | `pub import std::sync::mpsc::channel` |  |
+| `Condvar` | re-export | `pub import std::sync::mutex::Condvar` |  |
 | `Mutex` | re-export | `pub import std::sync::mutex::Mutex` |  |
 | `MutexGuard` | re-export | `pub import std::sync::mutex::MutexGuard` |  |
-| `Condvar` | re-export | `pub import std::sync::mutex::Condvar` |  |
+| `Once` | re-export | `pub import std::sync::once::Once` |  |
 | `RwLock` | re-export | `pub import std::sync::rwlock::RwLock` |  |
 | `RwLockReadGuard` | re-export | `pub import std::sync::rwlock::RwLockReadGuard` |  |
 | `RwLockWriteGuard` | re-export | `pub import std::sync::rwlock::RwLockWriteGuard` |  |
-| `Once` | re-export | `pub import std::sync::once::Once` |  |
-| `Barrier` | re-export | `pub import std::sync::barrier::Barrier` |  |
-| `Sender` | re-export | `pub import std::sync::mpsc::Sender` |  |
-| `Receiver` | re-export | `pub import std::sync::mpsc::Receiver` |  |
-| `Channel` | re-export | `pub import std::sync::mpsc::Channel` |  |
-| `SendError` | re-export | `pub import std::sync::mpsc::SendError` |  |
-| `TrySendError` | re-export | `pub import std::sync::mpsc::TrySendError` |  |
-| `TryRecvError` | re-export | `pub import std::sync::mpsc::TryRecvError` |  |
-| `channel` | re-export | `pub import std::sync::mpsc::channel` |  |
 
 ## `std::sync::arc`
 
@@ -6392,38 +6391,38 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `CancelReason` | re-export | `pub import std::task::CancelReason` |  |
-| `Scope` | re-export | `pub import std::task::Scope` |  |
-| `CancelScope` | re-export | `pub import std::task::CancelScope` |  |
-| `Canceller` | re-export | `pub import std::task::Canceller` |  |
-| `CancelToken` | re-export | `pub import std::task::CancelToken` |  |
 | `CancelHook` | re-export | `pub import std::task::CancelHook` |  |
-| `Checkpoint` | re-export | `pub import std::task::Checkpoint` |  |
-| `YieldOnce` | re-export | `pub import std::task::YieldOnce` |  |
-| `YieldCheck` | re-export | `pub import std::task::YieldCheck` |  |
-| `CurrentScope` | re-export | `pub import std::task::CurrentScope` |  |
-| `Timeout` | re-export | `pub import std::task::Timeout` |  |
+| `CancelReason` | re-export | `pub import std::task::CancelReason` |  |
+| `CancelScope` | re-export | `pub import std::task::CancelScope` |  |
 | `CancelScoped` | re-export | `pub import std::task::CancelScoped` |  |
+| `CancelToken` | re-export | `pub import std::task::CancelToken` |  |
+| `Canceller` | re-export | `pub import std::task::Canceller` |  |
+| `Checkpoint` | re-export | `pub import std::task::Checkpoint` |  |
+| `CurrentScope` | re-export | `pub import std::task::CurrentScope` |  |
+| `Scope` | re-export | `pub import std::task::Scope` |  |
 | `Shield` | re-export | `pub import std::task::Shield` |  |
 | `ShieldFor` | re-export | `pub import std::task::ShieldFor` |  |
-| `checkpoint` | re-export | `pub import std::task::checkpoint` |  |
+| `Timeout` | re-export | `pub import std::task::Timeout` |  |
+| `YieldCheck` | re-export | `pub import std::task::YieldCheck` |  |
+| `YieldOnce` | re-export | `pub import std::task::YieldOnce` |  |
 | `LocalTask` | re-export | `pub import std::task::LocalTask` |  |
 | `SpawnLocal` | re-export | `pub import std::task::SpawnLocal` |  |
-| `spawn_local` | re-export | `pub import std::task::spawn_local` |  |
-| `yield_now` | re-export | `pub import std::task::yield_now` |  |
-| `yield_check` | re-export | `pub import std::task::yield_check` |  |
-| `current_scope` | re-export | `pub import std::task::current_scope` |  |
-| `timeout` | re-export | `pub import std::task::timeout` |  |
-| `cancel_scope` | re-export | `pub import std::task::cancel_scope` |  |
-| `shield` | re-export | `pub import std::task::shield` |  |
-| `shield_for` | re-export | `pub import std::task::shield_for` |  |
 | `block_on_ctx` | re-export | `pub import std::task::block_on_ctx` |  |
-| `Group` | re-export | `pub import std::task::group::Group` |  |
-| `Unobserved` | re-export | `pub import std::task::group::Unobserved` |  |
+| `cancel_scope` | re-export | `pub import std::task::cancel_scope` |  |
+| `checkpoint` | re-export | `pub import std::task::checkpoint` |  |
+| `current_scope` | re-export | `pub import std::task::current_scope` |  |
+| `BoxedOp` | re-export | `pub import std::task::erased::BoxedOp` |  |
 | `ErasedOp` | re-export | `pub import std::task::erased::ErasedOp` |  |
 | `OpVtable` | re-export | `pub import std::task::erased::OpVtable` |  |
-| `BoxedOp` | re-export | `pub import std::task::erased::BoxedOp` |  |
 | `boxed` | re-export | `pub import std::task::erased::boxed` |  |
+| `Group` | re-export | `pub import std::task::group::Group` |  |
+| `Unobserved` | re-export | `pub import std::task::group::Unobserved` |  |
+| `shield` | re-export | `pub import std::task::shield` |  |
+| `shield_for` | re-export | `pub import std::task::shield_for` |  |
+| `spawn_local` | re-export | `pub import std::task::spawn_local` |  |
+| `timeout` | re-export | `pub import std::task::timeout` |  |
+| `yield_check` | re-export | `pub import std::task::yield_check` |  |
+| `yield_now` | re-export | `pub import std::task::yield_now` |  |
 | `from_context` | fn | `pub fn from_context(ctx: &context::Context): task::Scope` | Converts a `&std::context::Context` into a `task::Scope` so async leaves and cancellation combinators observe existing `std::context` cancellations and deadlines without changing `std::context` imp... |
 | `block_on_context` | fn | `pub fn block_on_context<ref O: task::Operation>(ctx: &context::Context, var op: O): O::Output` | Runs `op` to completion via `task::block_on_ctx` under a `Scope` bridged from `std::context::Context`. |
 
@@ -6707,7 +6706,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TimeOfDay.hash` | fn | `pub fn TimeOfDay.hash(state: &mut hash::SipHash13)` | Feeds `TimeOfDay` fields into `state`. |
 | `LocalDateTime:` | struct | `pub struct LocalDateTime: ops::Eq, ops::Order, hash::Hash, Parse, Copy` | A civil date and time of day without a UTC offset or time zone. |
 | `LocalDateTime::new` | fn | `pub fn LocalDateTime::new(date: Date, time: TimeOfDay): LocalDateTime` | Combines `date` and `time` into a `LocalDateTime`. |
-| `LocalDateTime::from_ymd_hms` | fn | `pub fn LocalDateTime::from_ymd_hms(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8, nanosecond: u32): LocalDateTime?` | Constructs a validated `LocalDateTime`, or `null` if any field is out of range. |
+| `LocalDateTime::from_ymd_hms` | fn | `pub fn LocalDateTime::from_ymd_hms(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8, nanosecond: u32): LocalDateTime?` |  |
 | `LocalDateTime.date` | fn | `pub fn LocalDateTime.date(): Date` | Civil date component. |
 | `LocalDateTime.time` | fn | `pub fn LocalDateTime.time(): TimeOfDay` | Wall-clock time-of-day component. |
 | `LocalDateTime.year` | fn | `pub fn LocalDateTime.year(): i32` | Calendar year. |
@@ -6834,8 +6833,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `DateTime.compare` | fn | `pub fn DateTime.compare(other: &Self): ops::Ordering` | Chronological ordering comparison between two `DateTime` values. |
 | `DateTime.hash` | fn | `pub fn DateTime.hash(state: &mut hash::SipHash13)` | Feeds the `DateTime` fields into `state`. |
 | `DateTime.is_leap_year` | fn | `pub fn DateTime.is_leap_year(): bool` | Returns `true` if `self.year` is a leap year in the proleptic Gregorian calendar. |
-| `DateTime::from_ymd_hms` | fn | `pub fn DateTime::from_ymd_hms(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8, nanosecond: u32): DateTime?` | Constructs a UTC `DateTime` (`utc_offset_secs = 0`) if all calendar and time fields are valid. |
-| `DateTime::from_ymd_hms_offset` | fn | `pub fn DateTime::from_ymd_hms_offset(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8, nanosecond: u32, utc_offset_secs: i32): DateTime?` | Constructs a `DateTime` with `utc_offset_secs` (`-86340..=86340`) if all fields are valid. |
+| `DateTime::from_ymd_hms` | fn | `pub fn DateTime::from_ymd_hms(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8, nanosecond: u32): DateTime?` |  |
+| `DateTime::from_ymd_hms_offset` | fn | `pub fn DateTime::from_ymd_hms_offset(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8, nanosecond: u32, utc_offset_secs: i32): DateTime?` |  |
 | `DateTime::from_local_offset` | fn | `pub fn DateTime::from_local_offset(local: LocalDateTime, offset: UtcOffset): DateTime` | Constructs a `DateTime` from a `LocalDateTime` and a `UtcOffset`. |
 | `DateTime.offset` | fn | `pub fn DateTime.offset(): UtcOffset` | Returns this `DateTime`'s UTC offset as a `UtcOffset` (clamped if out of bounds). |
 | `DateTime.date` | fn | `pub fn DateTime.date(): Date?` | Returns the calendar `Date` component of this `DateTime` (or `null` if invalid). |

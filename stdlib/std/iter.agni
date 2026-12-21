@@ -45,7 +45,7 @@ pub interface Iterator {
         return from(filter_map(move self, move f));
     }
 
-    /// Yields `(usize, Self.Item)` pairs starting at index `0`.
+    /// Yields `(usize, Self::Item)` pairs starting at index `0`.
     move fn enumerate(): Iter<Enumerate<Self>> from self {
         return from(enumerate(move self));
     }

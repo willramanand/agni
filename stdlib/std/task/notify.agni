@@ -11,8 +11,8 @@ import std::collection::array_list::ArrayList;
 import std::memory::core as memory_core;
 import std::sync::arc::AtomicShared;
 import std::sync::mutex::Mutex;
-import std::task;
 import std::task::waker::Waker;
+import std::task;
 
 struct WaiterSlot {
     id: u64;

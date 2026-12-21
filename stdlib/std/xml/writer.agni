@@ -6,11 +6,6 @@ module std::xml::writer;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
 import std::encoding::escape;
-import std::xml::chars;
-import std::xml::error as err_mod;
-import std::xml::error::Error;
-import std::xml::error::Options;
-import std::xml::event::Event;
 import std::hash::SipHash13;
 import std::io::buffered::ByteWriter;
 import std::io::stream::Write;
@@ -20,6 +15,11 @@ import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::string::view::Text;
+import std::xml::chars;
+import std::xml::error::Error;
+import std::xml::error::Options;
+import std::xml::error as err_mod;
+import std::xml::event::Event;
 
 const ATTR_HASH_THRESHOLD: usize = 16;
 

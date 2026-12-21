@@ -5,14 +5,11 @@
 /// Layer: os.
 module std::http::client;
 
-import std::http::parser::append_c_bytes;
-import std::http::types::parse_h2_status;
-import std::http::types::h2_string_from_c_slice;
 import std::collection::array_list::ArrayList;
-import std::string::push_padded_u64;
 import std::context::Context;
 import std::context::Reason;
 import std::fmt;
+import std::http::parser::append_c_bytes;
 import std::http::types::Headers;
 import std::http::types::HttpError;
 import std::http::types::HttpErrorKind;
@@ -21,9 +18,11 @@ import std::http::types::QueryParam;
 import std::http::types::Status;
 import std::http::types::append_h2_frame;
 import std::http::types::form_urlencode;
+import std::http::types::h2_string_from_c_slice;
 import std::http::types::is_sensitive_header;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
+import std::http::types::parse_h2_status;
 import std::io::error as io_error;
 import std::io::stream as io_stream;
 import std::json::error as json_error;
@@ -36,6 +35,7 @@ import std::net::tls;
 import std::net::url::Url;
 import std::string::String;
 import std::string::StringView;
+import std::string::push_padded_u64;
 import std::string::utf8;
 import std::sync::mutex::Mutex;
 import std::sys::vendor::llhttp;

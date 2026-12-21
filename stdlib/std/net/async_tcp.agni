@@ -17,8 +17,8 @@ import std::net::tcp;
 import std::string::String;
 import std::string::StringView;
 import std::sync::once::Once;
-import std::task;
 import std::task::blocking;
+import std::task;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
 

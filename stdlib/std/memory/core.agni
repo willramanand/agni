@@ -91,7 +91,7 @@ pub unsafe fn with_exposed_provenance<T>(address: usize): T*;
 @runtime::builtin
 pub unsafe fn without_provenance<T>(address: usize): T*;
 
-/// Raw allocation (runtime); `None` on failure, `align` a power of two.
+/// Raw allocation (runtime); `null` on failure, `align` a power of two.
 @runtime::builtin
 pub fn alloc(size: usize, align: usize): u8*?;
 
@@ -99,11 +99,11 @@ pub fn alloc(size: usize, align: usize): u8*?;
 @runtime::builtin
 pub unsafe fn free(p: u8*, size: usize, align: usize);
 
-/// Grows or shrinks `p` from `alloc` / `realloc` (same `align`); `None` on failure.
+/// Grows or shrinks `p` from `alloc` / `realloc` (same `align`); `null` on failure.
 @runtime::builtin
 pub unsafe fn realloc(p: u8*, old_size: usize, align: usize, new_size: usize): u8*?;
 
-// A `T` with no store (Uninit.new's body); std::memory only.
+// A `T` with no store (Uninit::new's body); std::memory only.
 @runtime::builtin
 fn uninit_value<T>(): T;
 
@@ -233,7 +233,7 @@ pub fn Layout::of<T>(): Layout {
 }
 
 /// A checked layout: `align` must be a power of two and `size` rounded up to `align` must
-/// fit in `isize::MAX` bytes; otherwise `AllocError.invalid_layout`.
+/// fit in `isize::MAX` bytes; otherwise `AllocError::invalid_layout`.
 /// @fails invalid_layout The requested size or alignment cannot form a valid layout.
 /// @fails out_of_memory Computing the layout does not request backing storage.
 pub fn Layout::from_size_align(size: usize, align: usize): Layout fails AllocError {
@@ -249,7 +249,7 @@ pub fn Layout::from_size_align(size: usize, align: usize): Layout fails AllocErr
 }
 
 /// The layout of `count` consecutive `T` (size `count * size_of<T>()`, align of `T`). A
-/// product past `isize::MAX` bytes is `AllocError.invalid_layout`, never a wrapped size.
+/// product past `isize::MAX` bytes is `AllocError::invalid_layout`, never a wrapped size.
 /// @fails invalid_layout The requested size or alignment cannot form a valid layout.
 /// @fails out_of_memory Computing the layout does not request backing storage.
 pub fn Layout::array<T>(count: usize): Layout fails AllocError {
@@ -303,7 +303,7 @@ pub unsafe interface Allocator {
 /// SAFETY(alloc): Delegates `alloc`/`free`/`realloc` directly to the C runtime heap (`agni_rt_*`).
 pub struct Heap: unsafe Allocator, Copy {}
 
-/// `memory::alloc` on the system heap; null -> `AllocError.out_of_memory`.
+/// `memory::alloc` on the system heap; null -> `AllocError::out_of_memory`.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout Reserved for layout errors. Callers supply a checked layout here.
 pub fn Heap.alloc(layout: Layout): u8* fails AllocError {
@@ -396,6 +396,9 @@ pub move fn Unique.into_raw(): T* {
 /// and no `&self` method invalidates previously allocated slots.
 @runtime::lang_item("Region")
 pub unsafe interface Region {
+    /// Allocates an uninitialized block satisfying `layout` whose address stays valid for all `&self` loans.
+    /// @fails out_of_memory The region could not supply the requested storage.
+    /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
     unsafe fn alloc_raw(layout: Layout): u8* fails AllocError;
 }
 

@@ -11,11 +11,11 @@ import std::io::stream::write_all;
 import std::math::big::error::BigIntError;
 import std::math::big::error::BigLimits;
 import std::ops;
-import std::string::ascii;
-import std::string;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::view::Text;
+import std::string;
 
 /// Limb count at and above which multiplication switches from schoolbook to Karatsuba (32 limbs = 2048 bits).
 pub const KARATSUBA_THRESHOLD: usize = 32;

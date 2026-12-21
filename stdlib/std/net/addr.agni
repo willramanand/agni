@@ -221,6 +221,7 @@ pub struct Ipv6Addr: Eq, Hash, Copy, Plain {
 }
 
 /// Constructs an IPv6 address from eight 16-bit segments.
+// agni:allow(public_excessive_parameters) - RFC 4291 eight 16-bit IPv6 segments
 pub fn Ipv6Addr::new(
     a: u16,
     b: u16,

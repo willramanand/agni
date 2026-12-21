@@ -14,7 +14,7 @@
 ///   (double, or the same size when tombstones made most of the load).
 /// - `remove` leaves a tombstone unless the slot's group already holds an `EMPTY` byte (then no
 ///   probe passes that group).
-/// - Hash = keyed SipHash-1-3 (`std::hash`). `Map.new()` uses a per-process key from the OS CSPRNG;
+/// - Hash = keyed SipHash-1-3 (`std::hash`). `Map::new()` uses a per-process key from the OS CSPRNG;
 ///   `with_seed(k0, k1)` picks the key. A fixed key lets a party that chooses the keys force long
 ///   probe runs (HashDoS), so seed maps that hold untrusted keys. Only programs that build a
 ///   default-keyed map reach the OS source.
@@ -28,19 +28,19 @@
 module std::collection::hash_map;
 
 import std::atomic::Atomic;
-import std::collection::frozen as frozen;
 import std::collection::frozen::FrozenMap;
+import std::collection::frozen as frozen;
 import std::hash;
 import std::iter;
-import std::memory::core as memory_core;
-import std::memory::core::Layout;
-import std::memory::core::AllocError;
 import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
+import std::memory::core::Layout;
+import std::memory::core as memory_core;
 import std::ops;
 import std::slice;
-import std::string;
 import std::string::view::StringView;
 import std::string::view::Text;
+import std::string;
 
 type SlotPtr<K, V> = KeyValue<K, V>*;
 type BytePtr = u8*;
@@ -59,7 +59,7 @@ static DEFAULT_K1: Atomic<u64> = Atomic::new(0);
 
 // VG5 seam (pay for what you use): the OS CSPRNG in the runtime's lazy member
 // runtime/os_random.c (shared with std::random::os). Referenced only from the generic
-// `Map.default_keys`, so the reference (and on Windows the bcrypt import library) exists only
+// `Map::default_keys`, so the reference (and on Windows the bcrypt import library) exists only
 // in programs that instantiate a default-keyed map; this module imports no OS-layer module.
 extern C fn agni_rt_os_random(out: u8*, len: usize): i32;
 
@@ -711,6 +711,7 @@ pub fn Map.contains_key(key: &K): bool {
 }
 
 /// Maps `key` to `value` and returns the previous value, or null for a new key.
+/// Existing borrows must end before mutation; growth may rehash storage.
 /// On replacement the original key stays in the map and the supplied key is dropped.
 /// On failure the map stays unchanged and both supplied inputs are dropped.
 /// @fails out_of_memory when the allocator cannot reserve space for the entry.
@@ -894,6 +895,8 @@ pub mut fn Map<K: Text, V>.remove_entry_str<ref Q: Text>(key: Q): KeyValue<K, V>
 
 /// Key types constructible from a borrowed `StringView` (`std::string::String`).
 pub interface FromStrKey {
+    /// Allocates an owned key from borrowed `key`.
+    /// @fails Returns `AllocError` if the allocator refuses storage or layout bounds are exceeded.
     fn Self::from_str_key(key: StringView): Self fails AllocError;
 }
 
@@ -906,7 +909,7 @@ pub fn std::string::String::from_str_key(key: StringView): std::string::String f
 }
 
 /// Fallible `get_or_insert_str`: probes once with `key` (zero allocation on hit) and inserts
-/// `(K.from_str_key(key), value)` on miss; returns `AllocError` if allocation fails.
+/// `(K::from_str_key(key), value)` on miss; returns `AllocError` if allocation fails.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub mut fn Map<
@@ -943,7 +946,7 @@ pub mut fn Map<
     return ok(&mut self.slot_mut(at).value);
 }
 
-/// The value for borrowed `key`, inserting `(String.from(key), value)` on a miss without
+/// The value for borrowed `key`, inserting `(String::from(key), value)` on a miss without
 /// double-hashing or allocating a `String` on a hit (`value` is dropped on a hit). Stops the
 /// program when the allocator fails.
 pub mut fn Map<K: Text + FromStrKey, V>.get_or_insert_str(key: StringView, value: V): &mut V {
@@ -958,7 +961,7 @@ pub mut fn Map<K: Text + FromStrKey, V>.get_or_insert_str(key: StringView, value
     }
 }
 
-/// The value for borrowed `key`, inserting `(String.from(key), make())` on a miss (`make` runs and
+/// The value for borrowed `key`, inserting `(String::from(key), make())` on a miss (`make` runs and
 /// `key` allocates only on a miss). Stops the program when the allocator fails.
 pub mut fn Map<
     K: Text + FromStrKey,

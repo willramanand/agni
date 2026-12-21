@@ -42,12 +42,12 @@
 module std::collection::store;
 
 import std::atomic::Atomic;
-import std::hash;
 import std::hash::SipHash13;
+import std::hash;
 import std::iter;
-import std::memory::core as memory_core;
-import std::memory::core::Layout;
 import std::memory::core::AllocError;
+import std::memory::core::Layout;
+import std::memory::core as memory_core;
 
 import std::memory::alloc_ref::AllocRef;
 import std::ops;
@@ -93,7 +93,7 @@ fn dangling<T: Owned>(): Slot<T>* {
     }
 }
 
-/// `Layout.array<Slot<T>>(count)`, rejecting byte-size overflow.
+/// `Layout::array<Slot<T>>(count)`, rejecting byte-size overflow.
 /// @fails invalid_layout when `count * size_of<Slot<T>>()` overflows `usize::MAX`.
 /// @fails out_of_memory Computing the layout does not request backing storage.
 fn block_layout<T: Owned>(count: usize): Layout fails AllocError {
@@ -200,7 +200,7 @@ pub fn Store::using(allocator: AllocRef): Self {
 
 /// An empty store on the global heap whose newly allocated slots begin at generation `generation`.
 ///
-/// Useful for generation-exhaustion testing (`Store<T>.with_first_generation(0xFFFFFFFF)`).
+/// Useful for generation-exhaustion testing (`Store<T>::with_first_generation(0xFFFFFFFF)`).
 pub fn Store::with_first_generation(generation: u32): Self {
     return Store<T>::with_first_generation_in(generation, AllocRef::heap());
 }
@@ -218,7 +218,7 @@ pub fn Store::with_capacity(capacity: usize): Self {
     return Store<T>::with_capacity_in(capacity, AllocRef::heap());
 }
 
-/// `Store.with_capacity`, returning `AllocError` instead of panicking on allocation failure.
+/// `Store::with_capacity`, returning `AllocError` instead of panicking on allocation failure.
 /// @fails out_of_memory when the allocator fails to reserve capacity.
 /// @fails invalid_layout when `capacity` overflows the slot layout size.
 pub fn Store::try_with_capacity(capacity: usize): Self fails AllocError {
@@ -232,7 +232,7 @@ pub fn Store::with_capacity_in(capacity: usize, allocator: AllocRef): Self {
     return out;
 }
 
-/// `Store.with_capacity_in`, returning `AllocError` instead of panicking.
+/// `Store::with_capacity_in`, returning `AllocError` instead of panicking.
 /// @fails out_of_memory when `allocator` fails to reserve capacity.
 /// @fails invalid_layout when `capacity` overflows the slot layout size.
 pub fn Store::try_with_capacity_in(

@@ -9,20 +9,20 @@
 /// Layer: coll.
 module std::math::decimal;
 
-import std::math;
 import std::collection::array_list::ArrayList;
-import std::string::push_padded_u64;
 import std::fmt;
 import std::hash::Hash;
 import std::hash::SipHash13;
 import std::io::error::IoError;
 import std::io::stream::Write;
 import std::io::stream::write_all;
+import std::math;
 import std::ops;
 import std::string::Parse;
 import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
+import std::string::push_padded_u64;
 
 /// Maximum decimal exponent / scale supported by `Decimal` (`131072`, matching PostgreSQL NUMERIC).
 pub const MAX_SCALE: usize = 131072;

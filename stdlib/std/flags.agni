@@ -1,7 +1,7 @@
 /// A set of variants from a fieldless enum `E`. Each bit of `Flags<E>` represents one variant in
 /// declaration order.
 ///
-/// Where a `Flags<E>` is expected, a variant literal `.v` (or `E.v`) is the one-bit set, so
+/// Where a `Flags<E>` is expected, a variant literal `.v` (or `E::v`) is the one-bit set, so
 /// `let usage: Flags<BufferUsage> = .vertex | .copy_dst;` and `usage.contains(.vertex)` read
 /// like C flag enums. The representation is one `u32` (`bits`, public: a C flag value maps
 /// straight in and out), so the C ABI of `Flags<E>` is `uint32_t`. `E` may have at most 32

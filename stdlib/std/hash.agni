@@ -7,13 +7,13 @@
 /// little-endian bytes. `StringView` uses `write_str`, while a raw byte view uses `write`.
 module std::hash;
 
-import std::string::view as sv;
+import std::meta;
 import std::ops::Eq;
 import std::string::view::Text;
-import std::meta;
+import std::string::view as sv;
 
 /// A value that feeds its identity into a hasher: equal values (`ops::Eq`) must feed equal
-/// bytes. Structs and enums can opt into the derived `const for` implementation via `impl Hash`.
+/// bytes. Structs and enums can opt into the derived `const for` implementation via `: Hash`.
 @runtime::lang_item("Hash")
 pub interface Hash {
     fn hash(state: &mut SipHash13) {

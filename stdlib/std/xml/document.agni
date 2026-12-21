@@ -15,9 +15,9 @@ import std::ops;
 import std::string::String;
 import std::string::StringView;
 import std::string::view::Text;
-import std::xml::error as err_mod;
 import std::xml::error::Error;
 import std::xml::error::Options;
+import std::xml::error as err_mod;
 import std::xml::reader::Reader;
 import std::xml::writer::Writer;
 

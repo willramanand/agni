@@ -5,10 +5,10 @@
 module std::io::stream;
 
 import std::fmt;
-import std::memory::core as memory;
-import std::string::view::Text;
 import std::io::error::ErrorKind;
 import std::io::error::IoError;
+import std::memory::core as memory;
+import std::string::view::Text;
 
 /// A byte source.
 pub interface Read {

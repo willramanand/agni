@@ -3,12 +3,12 @@
 module std::net::socket_abi;
 
 import std::io::error as io_error;
-import std::os::wait;
 import std::memory::core as memory_core;
 import std::net::addr::IpAddr;
 import std::net::addr::Ipv4Addr;
 import std::net::addr::Ipv6Addr;
 import std::net::addr::SocketAddr;
+import std::os::wait;
 
 /// Aligned native address storage shared by TCP and UDP socket calls.
 pub(pkg) c struct SockAddrRaw {

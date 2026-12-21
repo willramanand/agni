@@ -2,8 +2,8 @@
 /// `std::sync::Barrier.wait` receives `true`.
 module std::sync::barrier;
 
-import std::sync::mutex::Mutex;
 import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
 
 /// Holds `n` threads at `wait` until all `n` have arrived, then releases them together; it
 /// can be used again for the next round (frame sync).

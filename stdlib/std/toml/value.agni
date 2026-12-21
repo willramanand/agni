@@ -3,18 +3,18 @@
 /// Layer: coll.
 module std::toml::value;
 
-import std::math;
 import std::collection::array_list::ArrayList;
-import std::string::push_padded_u64;
-import std::toml::error::Error;
-import std::toml::error::ErrorKind;
 import std::hash;
 import std::iter::Iterator;
+import std::math;
 import std::memory::core as memory;
 import std::ops;
 import std::string::String;
 import std::string::StringView;
+import std::string::push_padded_u64;
 import std::string::view::Text;
+import std::toml::error::Error;
+import std::toml::error::ErrorKind;
 
 /// A table introduced by a table header.
 pub(pkg) const TBL_EXPLICIT: u8 = 0;

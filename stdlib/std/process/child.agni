@@ -7,10 +7,10 @@ import std::collection::array_list::ArrayList;
 import std::io::error as io_error;
 import std::memory::alloc_ref::AllocRef;
 import std::os::wait::WaitHandle;
-import std::process::pipe as pipe_mod;
 import std::process::pipe::ChildStderr;
 import std::process::pipe::ChildStdin;
 import std::process::pipe::ChildStdout;
+import std::process::pipe as pipe_mod;
 @target::family("posix")
 import std::sys::posix as sys;
 @target::os("windows")

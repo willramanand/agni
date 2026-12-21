@@ -7,22 +7,22 @@
 /// Layer: os.
 module std::http::core::h2;
 
-import std::math;
-import std::string::push_padded_u64;
-import std::http::types::h2_string_from_c_slice;
 import std::collection::array_list::ArrayList;
 import std::collection::deque::Deque;
 import std::http::types::Headers;
 import std::http::types::HttpError;
 import std::http::types::ServerLimits;
 import std::http::types::append_h2_frame;
+import std::http::types::h2_string_from_c_slice;
 import std::http::types::is_valid_header_name;
 import std::http::types::is_valid_header_value;
+import std::math;
 import std::memory::core as memory;
 import std::ops::Eq;
 import std::slice;
 import std::string::String;
 import std::string::StringView;
+import std::string::push_padded_u64;
 import std::sys::vendor::nghttp2;
 
 const H2_EMPTY_BYTE: u8 = 0;
@@ -1027,7 +1027,7 @@ fn attach_stream_tx(
 pub mut fn H2SessionCore.submit_response(
 
     stream_id: i32,
-    status: u16,
+    status_code: u16,
     headers: &Headers,
     body: Slice<u8>,
     end_stream: bool
@@ -1037,7 +1037,7 @@ pub mut fn H2SessionCore.submit_response(
             HttpError::with_detail(.protocol, "duplicate submit_response for stream")
         );
     }
-    let status_text = status_u16_str(status);
+    let status_text = status_u16_str(status_code);
     var names = ArrayList<String>::with_capacity(headers.len());
     var nva = ArrayList<nghttp2::nghttp2_nv>::with_capacity(headers.len() + 1);
     nva.push(make_nv(":status", status_text.view()));
@@ -1124,6 +1124,7 @@ pub mut fn H2SessionCore.write_stream_data(
 
 /// Submits a client request on the HTTP/2 session and returns the allocated `stream_id`.
 /// @fails Propagates HTTP framing, stream state or transport errors.
+// agni:allow(public_excessive_parameters) - RFC 9113 HTTP/2 request pseudo-headers and body
 pub mut fn H2SessionCore.submit_request(
 
     method: StringView,

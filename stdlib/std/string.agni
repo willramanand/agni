@@ -10,27 +10,27 @@
 /// allocation failed") when the allocator fails.
 module std::string;
 
-import std::memory::core::AllocError;
-import std::memory::alloc_ref::AllocRef;
-import std::collection::array_list as collection_array_list;
 import std::collection::array_list::ArrayList;
+import std::collection::array_list as collection_array_list;
 import std::fmt;
 import std::hash::Hash;
 import std::hash::SipHash13;
 import std::iter;
-import std::ops;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
 import std::ops::Eq;
+import std::ops;
 import std::slice;
 import std::string::StringView;
-import std::string::view as sv;
 import std::string::view::Text;
+import std::string::view as sv;
 
 import std::string::float as float;
 // Why decimal float parsing refused its text (`std::string::float`).
 pub import std::string::float::ParseFloatError;
 import std::string::ascii;
-import std::string::utf8;
 import std::string::utf8::Utf8Error;
+import std::string::utf8;
 
 /// Owned, growable, always well-formed UTF-8 text. Invariant: `bytes` holds well-formed UTF-8.
 pub struct String:
@@ -1109,6 +1109,8 @@ pub fn ParseIntError.description(): StringView {
 /// A type `StringView.parse<T>()` reads from text (integers, `f32`, `f64`).
 pub interface Parse {
     type Error;
+    /// Parses `text` as `Self`.
+    /// @fails Returns `Self::Error` when `text` is not a valid representation of `Self`.
     fn Self::parse_str(text: StringView): Self fails Self::Error;
 }
 

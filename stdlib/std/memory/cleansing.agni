@@ -10,12 +10,12 @@
 module std::memory::cleansing;
 
 import std::atomic;
-import std::memory::core as memory;
 import std::memory::core::AllocError;
 import std::memory::core::Allocator;
 import std::memory::core::Layout;
-import std::ops;
+import std::memory::core as memory;
 import std::ops::Deref;
+import std::ops;
 
 /// Allocator wrapper that zeroes every block before forwarding `free` or relocating in `realloc`.
 ///

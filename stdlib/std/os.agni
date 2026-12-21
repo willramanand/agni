@@ -30,11 +30,11 @@
 module std::os;
 
 // SO.1 (D940): items live in the leaves; this facade re-exports them.
-pub import std::os::wait::WaitResult;
-pub import std::os::wait::WaitOutcome;
-pub import std::os::wait::WaitHandle;
 pub import std::os::signal::Signal;
-pub import std::os::signal::SignalOutcome;
-pub import std::os::signal::SignalNext;
-pub import std::os::signal::SignalListener;
 pub import std::os::signal::SignalCancel;
+pub import std::os::signal::SignalListener;
+pub import std::os::signal::SignalNext;
+pub import std::os::signal::SignalOutcome;
+pub import std::os::wait::WaitHandle;
+pub import std::os::wait::WaitOutcome;
+pub import std::os::wait::WaitResult;

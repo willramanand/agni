@@ -7,9 +7,9 @@
 module std::collection::deque;
 
 import std::iter;
-import std::memory::core as memory_core;
-import std::memory::core::Layout;
 import std::memory::core::AllocError;
+import std::memory::core::Layout;
+import std::memory::core as memory_core;
 
 import std::memory::alloc_ref::AllocRef;
 import std::ops;

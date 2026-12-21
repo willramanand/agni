@@ -8,12 +8,12 @@
 /// Layer: os.
 module std::archive::zip;
 
-import std::archive::error as err_mod;
 import std::archive::error::ArchiveError;
 import std::archive::error::ArchiveErrorKind;
 import std::archive::error::ArchiveLimits;
 import std::archive::error::EntryKind;
 import std::archive::error::ExtractOptions;
+import std::archive::error as err_mod;
 import std::archive::path as apath;
 import std::collection::array_list::ArrayList;
 import std::compress::error::CompressError;
@@ -37,8 +37,8 @@ import std::string::String;
 import std::string::StringView;
 import std::string::utf8;
 import std::string::view::Text;
-import std::time::system::DateTime;
 import std::time::civil::days_in_month;
+import std::time::system::DateTime;
 
 const LFH_SIG: u32 = 0x04034b50;
 const DATA_DESC_SIG: u32 = 0x08074b50;
@@ -1169,17 +1169,17 @@ pub mut fn ZipWriter.add_bytes(
     return self.add_file_entry(name, data, method, 0x1A4, 0);
 }
 
-/// Writes a regular file entry with explicit POSIX `mode` and Unix `mtime`.
+/// Writes a regular file entry with explicit POSIX `unix_mode` and Unix `mtime`.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub mut fn ZipWriter.add_file_entry(
 
     name: StringView,
     data: Slice<u8>,
     method: CompressionMethod,
-    mode: u32,
+    unix_mode: u32,
     mtime: i64
 ) fails ArchiveError {
-    let ext_attrs = (0x8000 | (mode & 0xFFF)) << 16;
+    let ext_attrs = (0x8000 | (unix_mode & 0xFFF)) << 16;
     return self.add_raw_entry(
         name.bytes(),
         data,
