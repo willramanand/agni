@@ -103,6 +103,39 @@ def default_tidy_jobs():
     return max(1,(os.cpu_count() or 2)//2)
 
 
+def parse_shard(spec):
+    """Parse an INDEX/TOTAL shard specification."""
+    match = re.fullmatch(r"(-?[0-9]+)/(-?[0-9]+)", spec)
+    if not match:
+        raise ValueError(f"invalid --shard {spec!r}; expected INDEX/TOTAL")
+    index, total = int(match.group(1)), int(match.group(2))
+    if total < 1:
+        raise ValueError(f"invalid --shard {spec!r}; TOTAL must be >= 1")
+    if not 0 <= index < total:
+        raise ValueError(f"invalid --shard {spec!r}; INDEX must satisfy 0 <= INDEX < TOTAL")
+    return index, total
+
+
+def shard_sources(sources, index, total):
+    """Partition sources into `total` size-balanced shards via deterministic LPT bin-packing."""
+    if total < 1:
+        raise ValueError(f"invalid shard total {total}; must be >= 1")
+    if not 0 <= index < total:
+        raise ValueError(f"invalid shard index {index} for total {total}")
+    sized = sorted(
+        ((path.stat().st_size, path.as_posix(), path) for path in sources),
+        key=lambda item: (-item[0], item[1]),
+    )
+    loads = [0] * total
+    assigned = []
+    for size, _, path in sized:
+        target = loads.index(min(loads))
+        loads[target] += size
+        if target == index:
+            assigned.append(path)
+    return assigned
+
+
 def tidy_files(command, sources, build, env, root=ROOT, jobs=1):
     """Runs clang-tidy (`command` + source + -p build) on every source, `jobs` at a time, then raises
     once naming every failing file, not just the first: one red file used to hide the rest.
@@ -380,8 +413,12 @@ def main():
     parser.add_argument("--clang-format")
     parser.add_argument("--clang-tidy")
     parser.add_argument("--jobs",type=int,help="clang-tidy processes at once (default $AGNI_TIDY_JOBS, else half the CPUs)")
+    parser.add_argument("--shard",metavar="INDEX/TOTAL",help="check only one deterministic size-balanced shard of selected clang-tidy sources")
     args=parser.parse_args()
     if args.jobs is not None and args.jobs<1: parser.error("--jobs must be >= 1")
+    if args.shard is not None:
+        try: parse_shard(args.shard)
+        except ValueError as error: parser.error(str(error))
     if args.require_committed and args.fix_format:
         parser.error("--fix-format cannot be combined with --require-committed")
     if args.require_committed:
@@ -437,6 +474,12 @@ def check(args, report):
         with compile_database(build, cache, args.config) as (database, commands):
             active = registered_sources(sources, commands, report, root=ROOT)
             selected = changed_scope(active, args.changed_since, root=ROOT, build=build) if args.changed_since else active
+            if args.shard is not None:
+                idx, total = parse_shard(args.shard)
+                pre_shard_count = len(selected)
+                selected = shard_sources(selected, idx, total)
+                report["shard"] = {"index": idx, "total": total}
+                print(f"clang-tidy shard {idx}/{total}: {len(selected)} of {pre_shard_count} sources", flush=True)
             report["tidy_selected"] = names(selected)
             print(f"clang-tidy selected: {len(selected)} of {len(active)} sources", flush=True)
             tidy_files([tidy], selected, database, env, root=ROOT, jobs=jobs)
