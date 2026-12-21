@@ -42,9 +42,9 @@ pub enum Newline: Copy {
     crlf,
 }
 
-/// C++ `FormatOptions` (`agni fmt` TOML keys `indent_width`, `line_width`, `use_tabs`,
-/// `brace_style`, `wrap`, `trailing_commas`, `newline`). Widths outside the C++ ranges (indent
-/// 1..16, line 40..240) refuse with `failed` 7 (C++ E0005).
+/// C++ `FormatOptions` (`agni fmt` TOML keys `profile`, `indent_width`, `line_width`, `use_tabs`,
+/// `brace_style`, `wrap`, `trailing_commas`, `newline`, `sort_imports`). Widths outside the C++
+/// ranges (indent 1..16, line 40..240) refuse with `failed` 7 (C++ E0005).
 pub struct Options: Copy {
     pub indent_width: usize;
     pub line_width: usize;
@@ -53,9 +53,11 @@ pub struct Options: Copy {
     pub wrapping: Wrapping;
     pub commas: Commas;
     pub newline: Newline;
+    pub sort_imports: bool;
 }
 
-/// The C++ defaults: 4 spaces, width 100, attached braces, width wrapping, commas kept, auto.
+/// The C++ defaults: 4 spaces, width 100, attached braces, width wrapping, commas kept, auto,
+/// imports untouched.
 pub fn defaults(): Options {
     return Options {
         indent_width: 4,
@@ -65,6 +67,22 @@ pub fn defaults(): Options {
         wrapping: .width,
         commas: .keep,
         newline: .auto,
+        sort_imports: false,
+    };
+}
+
+/// First-party defaults (`profile = "first-party"`): 4 spaces, width 100, attached braces, width
+/// wrapping, preserved trailing commas, LF line endings, imports sorted.
+pub fn first_party_defaults(): Options {
+    return Options {
+        indent_width: 4,
+        line_width: 100,
+        use_tabs: false,
+        braces: .attached,
+        wrapping: .width,
+        commas: .keep,
+        newline: .lf,
+        sort_imports: true,
     };
 }
 
@@ -84,12 +102,13 @@ const is_arm_flat: u32 = 32768;
 const is_arm_broken: u32 = 65536;
 
 /// One item: span [start, end) in the source, matching closer index (`none` unless an opener),
-/// packed role / kind / flags.
+/// packed role / kind / flags, and pre-sort newline count from the previous item.
 pub struct Item: Copy {
     pub start: u32;
     pub end: u32;
     pub closing: u32;
     pub info: u32;
+    pub newlines_before: usize;
 }
 
 /// Items + Writer state + output. `failed` != 0 = no output: 1 parse error, 3 nesting over a cap, 4 delimiter mismatch (C++ logic_error), 5 `$"` nesting over
@@ -184,8 +203,27 @@ fn columns(src: StringView, start: usize, end: usize): usize {
     return n;
 }
 
+// Number of line feeds in src.bytes()[left, right); 0 when left >= right.
+fn count_newlines(src: StringView, left: usize, right: usize): usize {
+    if (left >= right) {
+        return 0;
+    }
+    var n: usize = 0;
+    var i = left;
+    while (i < right) {
+        if (src.byte(i) == b'\n') {
+            n += 1;
+        }
+        i += 1;
+    }
+    return n;
+}
+
 // At least `minimum` line feeds in src.bytes()[left, right).
 fn newlines(src: StringView, left: usize, right: usize, minimum: usize): bool {
+    if (left >= right) {
+        return minimum == 0;
+    }
     var n: usize = 0;
     var i = left;
     while (i < right) {
@@ -290,7 +328,9 @@ fn write(src: StringView, f: &mut Format, start: usize, end: usize) {
             i += 1;
         }
         f.column = f.depth * f.options.indent_width;
-    } else if (f.pending_space && f.len > f.base && last_byte(f) != b' ' && last_byte(f) != b'\t') {
+    } else if (
+        f.pending_space && f.len > f.base && last_byte(f) != b' ' && last_byte(f) != b'\t'
+    ) {
         push(f, b' ');
         f.column += 1;
     }
@@ -332,20 +372,26 @@ fn write_item(src: StringView, f: &mut Format, index: usize) {
 // ---- Formatter (C++ `Formatter`) ----
 
 fn space_between(src: StringView, left: Item, right: Item): bool {
-    if (is(src, right, ",") || is(src, right, ";") || is(src, right, ":") ||
-        is(src, right, "::") || role(right) == layout::suffix ||
-        role(right) == layout::angle_close) {
+    if (
+        is(src, right, ",") || is(src, right, ";") || is(src, right, ":") ||
+            is(src, right, "::") || role(right) == layout::suffix ||
+            role(right) == layout::angle_close
+    ) {
         return false;
     }
-    if (is(src, left, "..") || is(src, left, "..=") || is(src, right, "..") ||
-        is(src, right, "..=")) {
+    if (
+        is(src, left, "..") || is(src, left, "..=") || is(src, right, "..") ||
+            is(src, right, "..=")
+    ) {
         return false;
     }
     if (is(src, right, ".") && role(right) != layout::prefix) {
         return kind(left) == 1;
     }
-    if (is(src, left, ".") || is(src, left, "::") || is(src, left, "(") ||
-        is(src, left, "[") || role(left) == layout::angle_open) {
+    if (
+        is(src, left, ".") || is(src, left, "::") || is(src, left, "(") || is(src, left, "[") ||
+            role(left) == layout::angle_open
+    ) {
         return false;
     }
     if (role(left) == layout::prefix) {
@@ -362,13 +408,16 @@ fn space_between(src: StringView, left: Item, right: Item): bool {
             return false;
         }
         if (role(right) == layout::list) {
-            if (is(src, left, ")") || is(src, left, "]") || role(left) == layout::angle_close) {
+            if (
+                is(src, left, ")") || is(src, left, "]") || role(left) == layout::angle_close
+            ) {
                 return false;
             }
             if (kind(left) == 2 && left.end > left.start) {
                 let tail = src.byte(left.end as usize - 1);
-                if ((tail >= b'a' && tail <= b'z') || (tail >= b'A' && tail <= b'Z') ||
-                    tail == b'_') {
+                if (
+                    (tail >= b'a' && tail <= b'z') || (tail >= b'A' && tail <= b'Z') || tail == b'_'
+                ) {
                     return false;
                 }
             }
@@ -376,11 +425,11 @@ fn space_between(src: StringView, left: Item, right: Item): bool {
                 return true;
             }
             return is(src, left, "let") || is(src, left, "var") || is(src, left, "return") ||
-                is(src, left, "match") || is(src, left, "in") ||
-                is(src, left, "discard") || is(src, left, "defer") || is(src, left, "move") ||
-                is(src, left, "try") || is(src, left, "await") || is(src, left, "spawn") ||
-                is(src, left, "else") || is(src, left, "as") || is(src, left, "if") ||
-                is(src, left, "while") || is(src, left, "for") || is(src, left, "fails");
+                is(src, left, "match") || is(src, left, "in") || is(src, left, "discard") ||
+                is(src, left, "defer") || is(src, left, "move") || is(src, left, "try") ||
+                is(src, left, "await") || is(src, left, "spawn") || is(src, left, "else") ||
+                is(src, left, "as") || is(src, left, "if") || is(src, left, "while") ||
+                is(src, left, "for") || is(src, left, "fails");
         }
         return true;
     }
@@ -431,7 +480,9 @@ fn flat_width(src: StringView, f: &mut Format, begin: usize, end: usize): usize 
                 return 0;
             }
         }
-        if ((it.info & is_open) != 0 && hard(role(it)) && it.closing as usize > i + 1) {
+        if (
+            (it.info & is_open) != 0 && hard(role(it)) && it.closing as usize > i + 1
+        ) {
             return 0;
         }
         length += item_columns(src, it) + 1;
@@ -454,13 +505,20 @@ fn has_top_level_comma(src: StringView, f: &mut Format, begin: usize, end: usize
     return false;
 }
 
-fn has_top_level_logical_op(src: StringView, f: &mut Format, begin: usize, end: usize): bool {
+fn has_top_level_logical_op(
+    src: StringView,
+    f: &mut Format,
+    begin: usize,
+    end: usize
+): bool {
     var i = begin + 1;
     while (i < end) {
         let it = f.items[i];
         if ((it.info & is_open) != 0) {
             i = it.closing as usize;
-        } else if ((it.info & is_comment) == 0 && (is(src, it, "&&") || is(src, it, "||"))) {
+        } else if (
+            (it.info & is_comment) == 0 && (is(src, it, "&&") || is(src, it, "||"))
+        ) {
             return true;
         }
         i += 1;
@@ -483,12 +541,18 @@ fn for_control_header(src: StringView, f: &mut Format, begin: usize, end: usize)
 }
 
 fn logical_context(context: u32): bool {
-    return context == 0 || context == layout::block ||
-        context == layout::if_arm_role || context == layout::control;
+    return context == 0 || context == layout::block || context == layout::if_arm_role ||
+        context == layout::control;
 }
 
-fn inline_tail_width(src: StringView, f: &mut Format, end: usize, limit_end: usize,
-                     parent_multi: bool, parent_context: u32): usize {
+fn inline_tail_width(
+    src: StringView,
+    f: &mut Format,
+    end: usize,
+    limit_end: usize,
+    parent_multi: bool,
+    parent_context: u32
+): usize {
     var tail: usize = 0;
     var prev = end;
     var saw_comma_or_stop = false;
@@ -519,9 +583,11 @@ fn inline_tail_width(src: StringView, f: &mut Format, end: usize, limit_end: usi
         }
         tail += item_columns(src, it);
         prev = k;
-        if (is(src, it, ";") || (it.info & is_statement_end) != 0 ||
-            (is_width_wrapping(f) && logical_context(parent_context) &&
-                (is(src, it, "&&") || is(src, it, "||")))) {
+        if (
+            is(src, it, ";") || (it.info & is_statement_end) != 0 ||
+                (is_width_wrapping(f) && logical_context(parent_context) &&
+                    (is(src, it, "&&") || is(src, it, "||")))
+        ) {
             saw_comma_or_stop = true;
             break;
         }
@@ -530,8 +596,11 @@ fn inline_tail_width(src: StringView, f: &mut Format, end: usize, limit_end: usi
             var m = k + 1;
             while (m <= nested_end && m < limit_end) {
                 let mit = f.items[m];
-                if ((mit.info & (is_comment | is_statement_end | has_newline)) != 0 ||
-                    ((mit.info & is_open) != 0 && hard(role(mit)) && mit.closing as usize > m + 1)) {
+                if (
+                    (mit.info & (is_comment | is_statement_end | has_newline)) != 0 ||
+                        ((mit.info & is_open) != 0 && hard(role(mit)) &&
+                            mit.closing as usize > m + 1)
+                ) {
                     return tail;
                 }
                 if (space_between(src, f.items[prev], mit)) {
@@ -545,15 +614,22 @@ fn inline_tail_width(src: StringView, f: &mut Format, end: usize, limit_end: usi
         }
         k += 1;
     }
-    if (saw_comma_or_stop == false && parent_multi && multiline_commas(f) &&
-        (parent_context == layout::list || parent_context == layout::enumeration)) {
+    if (
+        saw_comma_or_stop == false && parent_multi && multiline_commas(f) &&
+            (parent_context == layout::list || parent_context == layout::enumeration)
+    ) {
         tail += 1;
     }
     return tail;
 }
 
-fn logical_clause_width(src: StringView, f: &mut Format, after_op: usize, limit_end: usize,
-                        parent_multi: bool): usize {
+fn logical_clause_width(
+    src: StringView,
+    f: &mut Format,
+    after_op: usize,
+    limit_end: usize,
+    parent_multi: bool
+): usize {
     var len: usize = 0;
     var has_prev = false;
     var prev: usize = 0;
@@ -614,8 +690,10 @@ fn if_arm_open(f: &mut Format, k: usize): bool {
 
 // The arm after the arm closing at `last` (`} else {` / `} else if c {`), `none` at the chain end.
 fn next_arm(src: StringView, f: &mut Format, last: usize): usize {
-    if (last + 2 >= f.item_count || (f.items[last + 1].info & is_comment) != 0 ||
-        is(src, f.items[last + 1], "else") == false) {
+    if (
+        last + 2 >= f.item_count || (f.items[last + 1].info & is_comment) != 0 ||
+            is(src, f.items[last + 1], "else") == false
+    ) {
         return none as usize;
     }
     var k = last + 2;
@@ -629,8 +707,14 @@ fn next_arm(src: StringView, f: &mut Format, last: usize): usize {
     return if k < f.item_count { k } else { none as usize };
 }
 
-fn if_chain(src: StringView, f: &mut Format, first: usize, limit_end: usize, parent_multi: bool,
-              parent_context: u32) {
+fn if_chain(
+    src: StringView,
+    f: &mut Format,
+    first: usize,
+    limit_end: usize,
+    parent_multi: bool,
+    parent_context: u32
+) {
     var last = f.items[first].closing as usize;
     var k = next_arm(src, f, last);
     while (k != none as usize) {
@@ -645,7 +729,9 @@ fn if_chain(src: StringView, f: &mut Format, first: usize, limit_end: usize, par
         s += 1;
     }
     let width = if values { flat_width(src, f, first, last) } else { 0 };
-    let tail = if is_width_wrapping(f) {
+    let tail = if is_width_wrapping(
+        f
+    ) {
         inline_tail_width(src, f, last, limit_end, parent_multi, parent_context)
     } else {
         0 as usize
@@ -658,8 +744,15 @@ fn if_chain(src: StringView, f: &mut Format, first: usize, limit_end: usize, par
     }
 }
 
-fn multiline(src: StringView, f: &mut Format, begin: usize, end: usize, limit_end: usize,
-             parent_multi: bool, parent_context: u32): bool {
+fn multiline(
+    src: StringView,
+    f: &mut Format,
+    begin: usize,
+    end: usize,
+    limit_end: usize,
+    parent_multi: bool,
+    parent_context: u32
+): bool {
     if (end == begin + 1) {
         return false;
     }
@@ -685,7 +778,12 @@ fn multiline(src: StringView, f: &mut Format, begin: usize, end: usize, limit_en
     let tail = inline_tail_width(src, f, end, limit_end, parent_multi, parent_context);
     return match f.options.wrapping {
         .always => true,
-        .preserve => newlines(src, f.items[begin].end as usize, f.items[end].start as usize, 1),
+        .preserve => newlines(
+            src,
+            f.items[begin].end as usize,
+            f.items[end].start as usize,
+            1
+        ),
         .width => fits(f, width + tail) == false,
     };
 }
@@ -706,8 +804,14 @@ fn multiline_commas(f: &mut Format): bool {
 
 // R4-14 (C++ `borrow_sources`): a signature's `from a, b` (contextual `from`: not a field `from:`,
 // a binding or a call).
-fn borrow_sources(src: StringView, f: &mut Format, i: usize, end: usize, has_previous: bool,
-                  previous: usize): bool {
+fn borrow_sources(
+    src: StringView,
+    f: &mut Format,
+    i: usize,
+    end: usize,
+    has_previous: bool,
+    previous: usize
+): bool {
     if (is(src, f.items[i], "from") == false || has_previous == false || i + 1 >= end) {
         return false;
     }
@@ -716,9 +820,10 @@ fn borrow_sources(src: StringView, f: &mut Format, i: usize, end: usize, has_pre
         return false;
     }
     let before = f.items[previous];
-    if (is(src, before, "{") || is(src, before, ",") ||
-        is(src, before, "(") || is(src, before, "let") ||
-        is(src, before, "var") || is(src, before, ".")) {
+    if (
+        is(src, before, "{") || is(src, before, ",") || is(src, before, "(") ||
+            is(src, before, "let") || is(src, before, "var") || is(src, before, ".")
+    ) {
         return false;
     }
     return is(src, next, ":") == false && is(src, next, "=") == false &&
@@ -762,8 +867,12 @@ struct ConWidth {
     has_comma: bool;
 }
 
-fn conformance_list_width(src: StringView, f: &mut Format, after_colon: usize,
-                          limit_end: usize): ConWidth {
+fn conformance_list_width(
+    src: StringView,
+    f: &mut Format,
+    after_colon: usize,
+    limit_end: usize
+): ConWidth {
     var has_comma = false;
     var len: usize = 0;
     var has_prev = false;
@@ -775,9 +884,16 @@ fn conformance_list_width(src: StringView, f: &mut Format, after_colon: usize,
             return ConWidth { ok: false, len: 0, has_comma: has_comma };
         }
         if ((it.info & is_comment) != 0) {
-            if (newlines(src, f.items[k - 1].end as usize, it.start as usize, 1) ||
-                (k + 1 < f.item_count &&
-                    newlines(src, it.end as usize, f.items[k + 1].start as usize, 1))) {
+            if (
+                newlines(src, f.items[k - 1].end as usize, it.start as usize, 1) ||
+                    (k + 1 < f.item_count &&
+                        newlines(
+                            src,
+                            it.end as usize,
+                            f.items[k + 1].start as usize,
+                            1
+                        ))
+            ) {
                 return ConWidth { ok: false, len: 0, has_comma: has_comma };
             }
             len += item_columns(src, it) + 1;
@@ -825,17 +941,34 @@ fn conformance_list_width(src: StringView, f: &mut Format, after_colon: usize,
                     return ConWidth { ok: false, len: 0, has_comma: has_comma };
                 }
                 if ((nested.info & is_comment) != 0) {
-                    if (newlines(src, f.items[m - 1].end as usize, nested.start as usize, 1) ||
-                        (m + 1 < f.item_count &&
-                            newlines(src, nested.end as usize, f.items[m + 1].start as usize, 1))) {
+                    if (
+                        newlines(
+                            src,
+                            f.items[m - 1].end as usize,
+                            nested.start as usize,
+                            1
+                        ) ||
+                            (m + 1 < f.item_count &&
+                                newlines(
+                                    src,
+                                    nested.end as usize,
+                                    f.items[m + 1].start as usize,
+                                    1
+                                ))
+                    ) {
                         return ConWidth { ok: false, len: 0, has_comma: has_comma };
                     }
                 }
-                if ((nested.info & is_open) != 0 && hard(role(nested)) &&
-                    nested.closing as usize > m + 1) {
+                if (
+                    (nested.info & is_open) != 0 && hard(role(nested)) &&
+                        nested.closing as usize > m + 1
+                ) {
                     return ConWidth { ok: false, len: 0, has_comma: has_comma };
                 }
-                if ((nested.info & is_comment) == 0 && space_between(src, f.items[prev], nested)) {
+                if (
+                    (nested.info & is_comment) == 0 &&
+                        space_between(src, f.items[prev], nested)
+                ) {
                     len += 1;
                 } else if ((nested.info & is_comment) != 0) {
                     len += 1;
@@ -852,7 +985,14 @@ fn conformance_list_width(src: StringView, f: &mut Format, after_colon: usize,
 }
 
 // C++ `render(begin, end, context, multi)`.
-fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u32, multi: bool) {
+fn render(
+    src: StringView,
+    f: &mut Format,
+    begin: usize,
+    end: usize,
+    context: u32,
+    multi: bool
+) {
     if (f.failed != 0) {
         return;
     }
@@ -875,12 +1015,16 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
         let start = it.start as usize;
         let is_beta_type_kw = context == 0 && (it.info & is_comment) == 0 &&
             (is(src, it, "struct") || is(src, it, "enum") || is(src, it, "interface"));
-        if ((it.info & is_comment) == 0 &&
-            (is(src, it, "impl") || borrow_sources(src, f, i, end, has_previous, previous))) {
+        if (
+            (it.info & is_comment) == 0 &&
+                (is(src, it, "impl") || borrow_sources(src, f, i, end, has_previous, previous))
+        ) {
             conformance_head = true;
         } else if (is_beta_type_kw) {
             type_decl_head = true;
-        } else if ((it.info & is_comment) == 0 && (is(src, it, ";") || is(src, it, "{"))) {
+        } else if (
+            (it.info & is_comment) == 0 && (is(src, it, ";") || is(src, it, "{"))
+        ) {
             if (conformance_wrapped) {
                 f.depth -= 1;
                 conformance_wrapped = false;
@@ -891,14 +1035,11 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
             conformance_head = false;
             type_decl_head = false;
         }
-        if (multi && i > 0 && starts_line(f)) {
-            let before = f.items[i - 1].end as usize;
-            if (newlines(src, before, start, 2)) {
-                line(f, 2);
-            }
+        if (multi && i > 0 && starts_line(f) && it.newlines_before >= 2) {
+            line(f, 2);
         }
         if ((it.info & is_comment) != 0) {
-            if (i > 0 && newlines(src, f.items[i - 1].end, start, 1) == false) {
+            if (i > 0 && it.newlines_before == 0) {
                 attach_comment(f);
             } else {
                 line(f, 1);
@@ -906,8 +1047,7 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
             write_item(src, f, i);
             var breaks = (it.info & (is_line_comment | has_newline)) != 0;
             if (breaks == false && i + 1 < f.item_count) {
-                let after = f.items[i + 1].start as usize;
-                breaks = newlines(src, it.end, after, 1);
+                breaks = f.items[i + 1].newlines_before >= 1;
             }
             if (breaks) {
                 line(f, 1);
@@ -922,13 +1062,17 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
         }
         if ((it.info & is_open) != 0) {
             let last = it.closing as usize;
-            if (role(it) == layout::if_arm_role &&
-                (f.items[i].info & (is_arm_flat | is_arm_broken)) == 0) {
+            if (
+                role(it) == layout::if_arm_role &&
+                    (f.items[i].info & (is_arm_flat | is_arm_broken)) == 0
+            ) {
                 if_chain(src, f, i, end, multi, context);
             }
             let wrapped = multiline(src, f, i, last, end, multi, context);
-            if ((hard(role(it)) || (role(it) == layout::if_arm_role && wrapped)) &&
-                next_line_braces(f)) {
+            if (
+                (hard(role(it)) || (role(it) == layout::if_arm_role && wrapped)) &&
+                    next_line_braces(f)
+            ) {
                 line(f, 1);
             }
             write_item(src, f, i);
@@ -941,16 +1085,18 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
                 line(f, 1);
                 f.depth += 1;
                 let r = role(it);
-                if (multiline_commas(f) && (r == layout::list || r == layout::enumeration)) {
+                if (
+                    multiline_commas(f) && (r == layout::list || r == layout::enumeration)
+                ) {
                     var tail = last - 1;
                     while (tail > i && (f.items[tail].info & is_comment) != 0) {
                         tail -= 1;
                     }
-                    if (tail > i && is(src, f.items[tail], ",") == false && is(
-                        src,
-                        f.items[tail],
-                        "..."
-                    ) == false && repeat_literal(src, f, i, last) == false) {
+                    if (
+                        tail > i && is(src, f.items[tail], ",") == false &&
+                            is(src, f.items[tail], "...") == false &&
+                            repeat_literal(src, f, i, last) == false
+                    ) {
                         f.items[tail].info = f.items[tail].info | is_extra_comma;
                     }
                 }
@@ -970,14 +1116,15 @@ fn render(src: StringView, f: &mut Format, begin: usize, end: usize, context: u3
             write_item(src, f, last);
             suffix(f, last, multi);
             let r = role(it);
-            if (r == layout::block || r == layout::members || r == layout::enumeration ||
-                (f.items[last].info & is_statement_end) != 0) {
+            if (
+                r == layout::block || r == layout::members || r == layout::enumeration ||
+                    (f.items[last].info & is_statement_end) != 0
+            ) {
                 var breaks = true;
                 if (last + 1 < end) {
                     let next = f.items[last + 1];
-                    breaks = is(src, next, "else") == false &&
-                        is(src, next, ",") == false && is(src, next, ";") == false &&
-                        is(src, next, ")") == false;
+                    breaks = is(src, next, "else") == false && is(src, next, ",") == false &&
+                        is(src, next, ";") == false && is(src, next, ")") == false;
                 }
                 if (breaks) {
                     line(f, 1);
@@ -1098,13 +1245,30 @@ fn statement_end(p: &mut layout::Layout, at: usize): bool {
 }
 
 fn add(f: &mut Format, start: usize, end: usize, info: u32) {
-    layout::room<Item>(&mut f.items, f.item_count, Item { start: 0, end: 0, closing: 0, info: 0 });
+    layout::room<Item>(
+        &mut f.items,
+        f.item_count,
+        Item { start: 0, end: 0, closing: 0, info: 0, newlines_before: 0 }
+    );
     let at = f.item_count;
-    f.items[at] = Item { start: start as u32, end: end as u32, closing: none, info: info };
+    f.items[at] = Item {
+        start: start as u32,
+        end: end as u32,
+        closing: none,
+        info: info,
+        newlines_before: 0,
+    };
     f.item_count += 1;
 }
 
-fn add_token(src: StringView, p: &mut layout::Layout, f: &mut Format, start: usize, end: usize, code: u32) {
+fn add_token(
+    src: StringView,
+    p: &mut layout::Layout,
+    f: &mut Format,
+    start: usize,
+    end: usize,
+    code: u32
+) {
     let r = role_at(p, start);
     var info = r | (code << 4);
     if (statement_end(p, end)) {
@@ -1113,12 +1277,20 @@ fn add_token(src: StringView, p: &mut layout::Layout, f: &mut Format, start: usi
     if (newlines(src, start, end, 1)) {
         info = info | has_newline;
     }
-    let it = Item { start: start as u32, end: end as u32, closing: none, info: info };
-    if (is(src, it, "(") || is(src, it, "{") || is(src, it, "[") ||
-        r == layout::angle_open) {
+    let it = Item {
+        start: start as u32,
+        end: end as u32,
+        closing: none,
+        info: info,
+        newlines_before: 0
+    };
+    if (
+        is(src, it, "(") || is(src, it, "{") || is(src, it, "[") || r == layout::angle_open
+    ) {
         info = info | is_open;
-    } else if (is(src, it, ")") || is(src, it, "}") || is(src, it, "]") ||
-        r == layout::angle_close) {
+    } else if (
+        is(src, it, ")") || is(src, it, "}") || is(src, it, "]") || r == layout::angle_close
+    ) {
         info = info | is_close;
     }
     add(f, start, end, info);
@@ -1159,7 +1331,13 @@ fn collect(src: StringView, p: &mut layout::Layout, f: &mut Format) {
             if (code == 9) {
                 info = info | is_line_comment;
             }
-            let probe = Item { start: t.start as u32, end: t.end as u32, closing: none, info: info };
+            let probe = Item {
+                start: t.start as u32,
+                end: t.end as u32,
+                closing: none,
+                info: info,
+                newlines_before: 0,
+            };
             if (newlines(src, t.start, text_end(src, probe), 1)) {
                 info = info | has_newline;
             }
@@ -1215,7 +1393,9 @@ fn mark_beta2026_delegation_parens(src: StringView, f: &mut Format) {
             i += 1;
             continue;
         }
-        if (is(src, it, "struct") || is(src, it, "enum") || is(src, it, "interface")) {
+        if (
+            is(src, it, "struct") || is(src, it, "enum") || is(src, it, "interface")
+        ) {
             type_decl_head = true;
             after_colon = false;
             angle_depth = 0;
@@ -1253,15 +1433,414 @@ fn mark_pattern_signs(src: StringView, f: &mut Format) {
         }
         if (is(src, it, "-") && role(it) == 0 && has_before && i + 1 < f.item_count) {
             let b = f.items[before];
-            if ((is(src, b, "..=") || is(src, b, "..") || is(src, b, "|") ||
-                is(src, b, ",") || is(src, b, "{") || is(src, b, "(") ||
-                is(src, b, ":")) && kind(f.items[i + 1]) == 1) {
+            if (
+                (is(src, b, "..=") || is(src, b, "..") || is(src, b, "|") || is(src, b, ",") ||
+                    is(src, b, "{") || is(src, b, "(") || is(src, b, ":")) &&
+                    kind(f.items[i + 1]) == 1
+            ) {
                 f.items[i].info = it.info | layout::prefix;
             }
         }
         has_before = true;
         before = i;
         i += 1;
+    }
+}
+
+// ---- Deterministic import sorting (`sort_imports`, matching C++ `SortImportRuns`) ----
+
+struct TokenSpan {
+    start: usize;
+    end: usize;
+    newlines_before: usize;
+    is_comment: bool;
+}
+
+struct ImportStmt {
+    start: usize;
+    end: usize;
+    group: u32;
+}
+
+fn span_is(src: StringView, sp: TokenSpan, word: StringView): bool {
+    if (sp.is_comment || sp.end - sp.start != word.byte_len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < word.byte_len()) {
+        if (src.byte(sp.start + i) != word.byte(i)) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn span_bracket_open(src: StringView, sp: TokenSpan): bool {
+    return !sp.is_comment &&
+        (span_is(src, sp, "(") || span_is(src, sp, "[") || span_is(src, sp, "{"));
+}
+
+fn span_bracket_close(src: StringView, sp: TokenSpan): bool {
+    return !sp.is_comment &&
+        (span_is(src, sp, ")") || span_is(src, sp, "]") || span_is(src, sp, "}"));
+}
+
+fn is_trailing_comma_in_stmt(
+    src: StringView,
+    spans: Slice<TokenSpan>,
+    idx: usize,
+    end: usize
+): bool {
+    return idx < end && span_is(src, spans[idx], ",") &&
+        span_bracket_close(src, spans[idx + 1]);
+}
+
+// Pure unsigned-byte lexicographical order over canonical keys (token byte slices in [start..end]
+// separated by a single 0x20 space byte, skipping trailing commas before closing delimiters).
+fn import_stmt_less(
+    src: StringView,
+    spans: Slice<TokenSpan>,
+    a: ImportStmt,
+    b: ImportStmt
+): bool {
+    var ia = a.start;
+    var ib = b.start;
+    var oa: usize = 0;
+    var ob: usize = 0;
+    var started_a = false;
+    var started_b = false;
+    while (true) {
+        var done_a = false;
+        var ba: u8 = 0;
+        while (
+            ia <= a.end &&
+                (spans[ia].start + oa >= spans[ia].end ||
+                    (oa == 0 && is_trailing_comma_in_stmt(src, spans, ia, a.end)))
+        ) {
+            ia += 1;
+            oa = 0;
+        }
+        if (ia > a.end) {
+            done_a = true;
+        } else if (oa == 0 && started_a) {
+            ba = 32;
+            started_a = false;
+        } else {
+            ba = src.byte(spans[ia].start + oa);
+            oa += 1;
+            if (spans[ia].start + oa >= spans[ia].end) {
+                ia += 1;
+                oa = 0;
+                started_a = true;
+            }
+        }
+        var done_b = false;
+        var bb: u8 = 0;
+        while (
+            ib <= b.end &&
+                (spans[ib].start + ob >= spans[ib].end ||
+                    (ob == 0 && is_trailing_comma_in_stmt(src, spans, ib, b.end)))
+        ) {
+            ib += 1;
+            ob = 0;
+        }
+        if (ib > b.end) {
+            done_b = true;
+        } else if (ob == 0 && started_b) {
+            bb = 32;
+            started_b = false;
+        } else {
+            bb = src.byte(spans[ib].start + ob);
+            ob += 1;
+            if (spans[ib].start + ob >= spans[ib].end) {
+                ib += 1;
+                ob = 0;
+                started_b = true;
+            }
+        }
+        if (done_a || done_b) {
+            return done_a && !done_b;
+        }
+        if (ba != bb) {
+            return ba < bb;
+        }
+    }
+}
+
+fn flush_import_run(
+    src: StringView,
+    spans: Slice<TokenSpan>,
+    run: &mut ArrayList<ImportStmt>,
+    order: &mut ArrayList<usize>,
+    tmp: &mut ArrayList<usize>,
+    perm: &mut ArrayList<usize>,
+    nl_out: &mut ArrayList<usize>
+): bool {
+    let n = run.len();
+    if (n < 2) {
+        run.clear();
+        return false;
+    }
+    order.clear();
+    tmp.clear();
+    var k: usize = 0;
+    while (k < n) {
+        order.push(k);
+        tmp.push(0);
+        k += 1;
+    }
+    var width: usize = 1;
+    while (width < n) {
+        var lo: usize = 0;
+        while (lo < n) {
+            var mid = lo + width;
+            if (mid > n) {
+                mid = n;
+            }
+            var hi = lo + 2 * width;
+            if (hi > n) {
+                hi = n;
+            }
+            var a = lo;
+            var b = mid;
+            var o = lo;
+            while (o < hi) {
+                var take_a = false;
+                if (a < mid && b < hi) {
+                    take_a = !import_stmt_less(
+                        src,
+                        spans,
+                        run[order[b]],
+                        run[order[a]]
+                    );
+                } else {
+                    take_a = a < mid;
+                }
+                if (take_a) {
+                    tmp[o] = order[a];
+                    a += 1;
+                } else {
+                    tmp[o] = order[b];
+                    b += 1;
+                }
+                o += 1;
+            }
+            lo += 2 * width;
+        }
+        k = 0;
+        while (k < n) {
+            order[k] = tmp[k];
+            k += 1;
+        }
+        width *= 2;
+    }
+    var changed = false;
+    k = 0;
+    while (k < n) {
+        if (order[k] != k) {
+            changed = true;
+            break;
+        }
+        k += 1;
+    }
+    if (changed) {
+        let before_run = spans[run[0].start].newlines_before;
+        var dst = run[0].start;
+        k = 0;
+        while (k < n) {
+            let st = run[order[k]];
+            var p = st.start;
+            while (p <= st.end) {
+                perm[dst] = p;
+                if (p == st.start) {
+                    nl_out[dst] = if k == 0 { before_run } else { 1 };
+                } else {
+                    nl_out[dst] = spans[p].newlines_before;
+                }
+                dst += 1;
+                p += 1;
+            }
+            k += 1;
+        }
+    }
+    run.clear();
+    return changed;
+}
+
+// Computes the index permutation and updated `newlines_before` counts from stably sorting every
+// contiguous top-level plain import run. Returns true when at least one statement moved.
+fn compute_import_permutation(
+    src: StringView,
+    spans: Slice<TokenSpan>,
+    perm: &mut ArrayList<usize>,
+    nl_out: &mut ArrayList<usize>
+): bool {
+    let count = spans.len();
+    perm.clear();
+    nl_out.clear();
+    var k: usize = 0;
+    while (k < count) {
+        perm.push(k);
+        nl_out.push(spans[k].newlines_before);
+        k += 1;
+    }
+    var run = ArrayList<ImportStmt>::new();
+    var order = ArrayList<usize>::new();
+    var tmp = ArrayList<usize>::new();
+    var moved = false;
+    var depth: usize = 0;
+    var prev_can_start = true;
+    var i: usize = 0;
+    while (i < count) {
+        let sp = spans[i];
+        if (sp.is_comment) {
+            if (run.len() > 0) {
+                moved = flush_import_run(
+                    src,
+                    spans,
+                    &mut run,
+                    &mut order,
+                    &mut tmp,
+                    perm,
+                    nl_out
+                ) || moved;
+            }
+            i += 1;
+            continue;
+        }
+        if (depth == 0 && prev_can_start) {
+            var group: u32 = 0;
+            if (span_is(src, sp, "import")) {
+                group = 1;
+            } else if (
+                span_is(src, sp, "pub") && i + 1 < count && !spans[i + 1].is_comment &&
+                    span_is(src, spans[i + 1], "import")
+            ) {
+                group = 2;
+            }
+            if (group != 0) {
+                var rel: usize = 0;
+                var j = i;
+                var ok_stmt = false;
+                var end = i;
+                while (j < count) {
+                    let jt = spans[j];
+                    if (jt.is_comment) {
+                        break;
+                    }
+                    if (span_bracket_open(src, jt)) {
+                        rel += 1;
+                    } else if (span_bracket_close(src, jt)) {
+                        if (rel == 0) {
+                            break;
+                        }
+                        rel -= 1;
+                    } else if (rel == 0 && span_is(src, jt, ";")) {
+                        end = j;
+                        ok_stmt = true;
+                        break;
+                    }
+                    j += 1;
+                }
+                let has_trailing_comment = ok_stmt && end + 1 < count &&
+                    spans[end + 1].is_comment &&
+                    count_newlines(src, spans[end].end, spans[end + 1].start) == 0;
+                if (ok_stmt && !has_trailing_comment) {
+                    let extends_run = run.len() > 0 && run[run.len() - 1].group == group &&
+                        i == run[run.len() - 1].end + 1 &&
+                        count_newlines(
+                            src,
+                            spans[run[run.len() - 1].end].end,
+                            sp.start
+                        ) < 2;
+                    if (!extends_run && run.len() > 0) {
+                        moved = flush_import_run(
+                            src,
+                            spans,
+                            &mut run,
+                            &mut order,
+                            &mut tmp,
+                            perm,
+                            nl_out
+                        ) || moved;
+                    }
+                    run.push(ImportStmt { start: i, end: end, group: group });
+                    prev_can_start = true;
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        if (run.len() > 0) {
+            moved = flush_import_run(
+                src,
+                spans,
+                &mut run,
+                &mut order,
+                &mut tmp,
+                perm,
+                nl_out
+            ) || moved;
+        }
+        if (span_bracket_open(src, sp)) {
+            depth += 1;
+        } else if (span_bracket_close(src, sp) && depth > 0) {
+            depth -= 1;
+        }
+        prev_can_start = span_is(src, sp, ";");
+        i += 1;
+    }
+    if (run.len() > 0) {
+        moved = flush_import_run(
+            src,
+            spans,
+            &mut run,
+            &mut order,
+            &mut tmp,
+            perm,
+            nl_out
+        ) || moved;
+    }
+    return moved;
+}
+
+fn sort_imports(src: StringView, f: &mut Format) {
+    let count = f.item_count;
+    if (count < 2) {
+        return;
+    }
+    var spans = ArrayList<TokenSpan>::new();
+    var k: usize = 0;
+    while (k < count) {
+        let it = f.items[k];
+        spans.push(
+            TokenSpan {
+                start: it.start as usize,
+                end: it.end as usize,
+                newlines_before: it.newlines_before,
+                is_comment: (it.info & is_comment) != 0,
+            }
+        );
+        k += 1;
+    }
+    var perm = ArrayList<usize>::new();
+    var nl_out = ArrayList<usize>::new();
+    if (!compute_import_permutation(src, spans.as_slice(), &mut perm, &mut nl_out)) {
+        return;
+    }
+    var sorted = ArrayList<Item>::new();
+    k = 0;
+    while (k < count) {
+        var it = f.items[perm[k]];
+        it.newlines_before = nl_out[k];
+        sorted.push(it);
+        k += 1;
+    }
+    k = 0;
+    while (k < count) {
+        f.items[k] = sorted[k];
+        k += 1;
     }
 }
 
@@ -1294,7 +1873,10 @@ fn match_brackets(f: &mut Format) {
 /// `format_checked`): parses into `p`, renders into `f.out[0, f.len)`. `f.failed` != 0 = refused
 /// (no output).
 pub fn format(src: StringView, p: &mut layout::Layout, f: &mut Format) {
-    if (src.bytes().len() >= none as usize || lex::code(lex::check_utf8(src.bytes()).kind) == 7) {
+    if (
+        src.bytes().len() >= none as usize ||
+            lex::code(lex::check_utf8(src.bytes()).kind) == 7
+    ) {
         f.failed = 1;
         f.item_count = 0;
         f.len = 0;
@@ -1317,7 +1899,9 @@ fn format_valid(src: StringView, p: &mut layout::Layout, f: &mut Format) {
     f.crlf = false;
     f.groups = 0;
     let o = f.options;
-    if (o.indent_width < 1 || o.indent_width > 16 || o.line_width < 40 || o.line_width > 240) {
+    if (
+        o.indent_width < 1 || o.indent_width > 16 || o.line_width < 40 || o.line_width > 240
+    ) {
         f.failed = 7;
         return;
     }
@@ -1337,6 +1921,21 @@ fn format_valid(src: StringView, p: &mut layout::Layout, f: &mut Format) {
     };
     mark_pattern_signs(src, f);
     mark_beta2026_delegation_parens(src, f);
+    if (f.item_count > 0) {
+        f.items[0].newlines_before = 0;
+        var k: usize = 1;
+        while (k < f.item_count) {
+            f.items[k].newlines_before = count_newlines(
+                src,
+                f.items[k - 1].end as usize,
+                f.items[k].start as usize
+            );
+            k += 1;
+        }
+    }
+    if (o.sort_imports) {
+        sort_imports(src, f);
+    }
     match_brackets(f);
     if (f.failed != 0) {
         return;
@@ -1367,7 +1966,12 @@ pub struct Check {
 
 /// Empty scratch, ready for `format_checked` / `safety_net`.
 pub fn check_empty(): Check {
-    return Check { out: ArrayList<u8>::new(), len: 0, splits: ArrayList<usize>::new(), split_count: 0 };
+    return Check {
+        out: ArrayList<u8>::new(),
+        len: 0,
+        splits: ArrayList<usize>::new(),
+        split_count: 0
+    };
 }
 
 // A signature piece: lexer kind code (tokens 0..6, `trivia` for comments / BOM, 4 end, 7 lex
@@ -1466,8 +2070,11 @@ fn signature_next(src: StringView, splits: Slice<usize>, cur: &mut Cursor): Piec
             while (next.code == trivia) {
                 next = logical(src, splits, &mut look);
             }
-            if (next.code == 3 && (piece_is(src, next, ")") || piece_is(src, next, "}") ||
-                piece_is(src, next, "]"))) {
+            if (
+                next.code == 3 &&
+                    (piece_is(src, next, ")") || piece_is(src, next, "}") ||
+                        piece_is(src, next, "]"))
+            ) {
                 continue;
             }
         }
@@ -1476,13 +2083,20 @@ fn signature_next(src: StringView, splits: Slice<usize>, cur: &mut Cursor): Piec
 }
 
 // C++ `signature(source) == signature(formatted)`: same pieces, kinds and texts in order.
-fn same_signature(a: StringView, a_splits: Slice<usize>, b: StringView, b_splits: Slice<usize>): bool {
+fn same_signature(
+    a: StringView,
+    a_splits: Slice<usize>,
+    b: StringView,
+    b_splits: Slice<usize>
+): bool {
     var ca = Cursor { at: 0, split: 0, tok_code: 0, tok_end: 0 };
     var cb = Cursor { at: 0, split: 0, tok_code: 0, tok_end: 0 };
     while (true) {
         let pa = signature_next(a, a_splits, &mut ca);
         let pb = signature_next(b, b_splits, &mut cb);
-        if (pa.code != pb.code || pa.code == 7 || pa.end - pa.start != pb.end - pb.start) {
+        if (
+            pa.code != pb.code || pa.code == 7 || pa.end - pa.start != pb.end - pb.start
+        ) {
             return false;
         }
         if (!a.bytes()[pa.start..pa.end].eq(b.bytes()[pb.start..pb.end])) {
@@ -1492,6 +2106,97 @@ fn same_signature(a: StringView, a_splits: Slice<usize>, b: StringView, b_splits
             return true;
         }
     }
+}
+
+fn collect_signature_pieces(
+    src: StringView,
+    splits: Slice<usize>,
+    out: &mut ArrayList<Piece>
+): bool {
+    var cur = Cursor { at: 0, split: 0, tok_code: 0, tok_end: 0 };
+    while (true) {
+        let pc = signature_next(src, splits, &mut cur);
+        if (pc.code == 7) {
+            return false;
+        }
+        if (pc.code == 4) {
+            return true;
+        }
+        out.push(pc);
+    }
+}
+
+fn canonicalize_pieces(src: StringView, pieces: &mut ArrayList<Piece>) {
+    let count = pieces.len();
+    if (count < 2) {
+        return;
+    }
+    var spans = ArrayList<TokenSpan>::new();
+    var k: usize = 0;
+    while (k < count) {
+        let pc = pieces[k];
+        spans.push(
+            TokenSpan {
+                start: pc.start,
+                end: pc.end,
+                newlines_before: 0,
+                is_comment: pc.code == trivia,
+            }
+        );
+        k += 1;
+    }
+    var perm = ArrayList<usize>::new();
+    var nl_out = ArrayList<usize>::new();
+    if (!compute_import_permutation(src, spans.as_slice(), &mut perm, &mut nl_out)) {
+        return;
+    }
+    var sorted = ArrayList<Piece>::new();
+    k = 0;
+    while (k < count) {
+        sorted.push(pieces[perm[k]]);
+        k += 1;
+    }
+    k = 0;
+    while (k < count) {
+        pieces[k] = sorted[k];
+        k += 1;
+    }
+}
+
+fn same_signature_sorted(
+    a: StringView,
+    a_splits: Slice<usize>,
+    b: StringView,
+    b_splits: Slice<usize>
+): bool {
+    var pa = ArrayList<Piece>::new();
+    var pb = ArrayList<Piece>::new();
+    if (
+        !collect_signature_pieces(a, a_splits, &mut pa) ||
+            !collect_signature_pieces(b, b_splits, &mut pb)
+    ) {
+        return false;
+    }
+    canonicalize_pieces(a, &mut pa);
+    canonicalize_pieces(b, &mut pb);
+    if (pa.len() != pb.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < pa.len()) {
+        let xa = pa[i];
+        let xb = pb[i];
+        if (
+            xa.code != xb.code || xa.code == 7 || xa.end - xa.start != xb.end - xb.start
+        ) {
+            return false;
+        }
+        if (!a.bytes()[xa.start..xa.end].eq(b.bytes()[xb.start..xb.end])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
 }
 
 // A refusal while checking the output: depth caps keep their code, anything else = F0001.
@@ -1514,9 +2219,16 @@ fn trusted_text(bytes: Slice<u8>): StringView {
 /// output): the output must reparse, carry the same token / comment signature as `src`, and
 /// format to itself (fixpoint). Pass: `f.out` holds the output again. Else `f.failed` 6 (C++
 /// F0001, source unchanged) or a depth cap code (3 / 5) the reformat hit.
-pub fn safety_net(src: StringView, p: &mut layout::Layout, f: &mut Format, c: &mut Check) {
+pub fn safety_net(
+    src: StringView,
+    p: &mut layout::Layout,
+    f: &mut Format,
+    c: &mut Check
+) {
     // Byte-identical output already parsed cleanly and trivially preserves signature + fixpoint.
-    if (f.len == src.bytes().len() && src.bytes().eq(f.out.as_slice()[0..f.len])) {
+    if (
+        f.len == src.bytes().len() && src.bytes().eq(f.out.as_slice()[0..f.len])
+    ) {
         return;
     }
     c.splits.clear();
@@ -1534,16 +2246,29 @@ pub fn safety_net(src: StringView, p: &mut layout::Layout, f: &mut Format, c: &m
     }
     let source_splits = c.splits.as_slice()[0..c.split_count];
     let output_splits = p.splits.as_slice()[0..p.split_count];
-    if (same_signature(src, source_splits, out, output_splits) == false || f.len != c.len ||
-        !f.out.as_slice()[0..f.len].eq(out.bytes())) {
+    let sig_ok = if f.options.sort_imports {
+        same_signature_sorted(src, source_splits, out, output_splits)
+    } else {
+        same_signature(src, source_splits, out, output_splits)
+    };
+    if (
+        sig_ok == false || f.len != c.len || !f.out.as_slice()[0..f.len].eq(out.bytes())
+    ) {
         f.failed = 6;
     }
 }
 
 /// `format_checked` on raw bytes (a file or standard input): they become `StringView` text only
 /// after `check_utf8` passes; else `f.failed` 1 (C++ E0001), no output.
-pub fn format_bytes(bytes: Slice<u8>, p: &mut layout::Layout, f: &mut Format, c: &mut Check) {
-    if (bytes.len() >= none as usize || lex::code(lex::check_utf8(bytes).kind) == 7) {
+pub fn format_bytes(
+    bytes: Slice<u8>,
+    p: &mut layout::Layout,
+    f: &mut Format,
+    c: &mut Check
+) {
+    if (
+        bytes.len() >= none as usize || lex::code(lex::check_utf8(bytes).kind) == 7
+    ) {
         f.failed = 1;
         f.item_count = 0;
         f.len = 0;
@@ -1558,7 +2283,12 @@ pub fn format_bytes(bytes: Slice<u8>, p: &mut layout::Layout, f: &mut Format, c:
 }
 
 /// `format` + `safety_net`: C++ `format_source` (refusal = `f.failed` != 0, no output).
-pub fn format_checked(src: StringView, p: &mut layout::Layout, f: &mut Format, c: &mut Check) {
+pub fn format_checked(
+    src: StringView,
+    p: &mut layout::Layout,
+    f: &mut Format,
+    c: &mut Check
+) {
     format(src, p, f);
     if (f.failed != 0) {
         return;

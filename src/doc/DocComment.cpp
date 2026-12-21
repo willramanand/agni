@@ -99,6 +99,16 @@ auto IsTagNameChar(char c) -> bool
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
 
+auto IsLintDirectiveLine(const std::string& text, const Trivia& t) -> bool
+{
+    if (t.m_Kind != Trivia::Kind::LineComment || t.m_Span.m_Start >= t.m_Span.m_End || t.m_Span.m_End > text.size())
+    {
+        return false;
+    }
+    const auto k_Line = std::string_view(text).substr(t.m_Span.m_Start, t.m_Span.m_End - t.m_Span.m_Start);
+    return k_Line.starts_with("//") && !k_Line.starts_with("///") && TrimLeft(k_Line.substr(2)).starts_with("agni:");
+}
+
 } // namespace
 
 auto DocBlocks(const std::string& text, const std::vector<Trivia>& trivia) -> std::vector<DocBlock>
@@ -127,20 +137,32 @@ auto DocBlocks(const std::string& text, const std::vector<Trivia>& trivia) -> st
             block.m_Span.m_End = trivia[next + 1].m_Span.m_End;
             next += 2;
         }
+        // Allow `// agni:...` lint directive lines between a `///` doc block and
+        // the documented declaration (one newline apart, no blank lines).
+        size_t after = next;
+        size_t prevEnd = block.m_Span.m_End;
+        while (after + 1 < trivia.size() && trivia[after].m_Kind == Trivia::Kind::Whitespace &&
+               trivia[after].m_Span.m_Start == prevEnd && Newlines(text, trivia[after].m_Span) == 1 &&
+               trivia[after + 1].m_Span.m_Start == trivia[after].m_Span.m_End &&
+               IsLintDirectiveLine(text, trivia[after + 1]))
+        {
+            prevEnd = trivia[after + 1].m_Span.m_End;
+            after += 2;
+        }
         // Directly above a token: at most one newline of whitespace, then no
         // further trivia.
-        if (next < trivia.size() && trivia[next].m_Kind == Trivia::Kind::Whitespace &&
-            trivia[next].m_Span.m_Start == block.m_Span.m_End && Newlines(text, trivia[next].m_Span) <= 1)
+        if (after < trivia.size() && trivia[after].m_Kind == Trivia::Kind::Whitespace &&
+            trivia[after].m_Span.m_Start == prevEnd && Newlines(text, trivia[after].m_Span) <= 1)
         {
-            const auto k_End = trivia[next].m_Span.m_End;
-            const bool k_TriviaFollows = next + 1 < trivia.size() && trivia[next + 1].m_Span.m_Start == k_End;
+            const auto k_End = trivia[after].m_Span.m_End;
+            const bool k_TriviaFollows = after + 1 < trivia.size() && trivia[after + 1].m_Span.m_Start == k_End;
             if (!k_TriviaFollows && k_End < text.size())
             {
                 block.m_Target = k_End;
             }
         }
         blocks.push_back(block);
-        i = next;
+        i = after;
     }
     return blocks;
 }

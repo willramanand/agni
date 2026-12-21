@@ -62,6 +62,118 @@ fn main(): i32 { let x = example(); return x.tag; }
 '''
 
 
+FIRST_PARTY_CODES = {f"W09{n}" for n in range(69, 78)}
+FIRST_PARTY_VIOLATIONS = '''module main;
+/// Sample error.
+pub enum SampleErr { fail }
+/// Fallible helper.
+fn maybe_value(flag: bool): i32 fails SampleErr {
+    if (flag) {
+        return ok(1);
+    }
+    return err(SampleErr::fail);
+}
+/// Bad type name.
+pub struct bad_type {
+    /// Good field.
+    pub value: i32;
+}
+/// Bad function and parameter names.
+pub fn badFunc(BadParam: i32): i32 {
+    return BadParam;
+}
+/// Bad constant name.
+pub const bad_const: i32 = 1;
+pub fn no_doc(): i32 {
+    return 1;
+}
+/// Underscore-prefixed public function.
+pub fn _internal_api(): i32 {
+    return 1;
+}
+/// Placeholder parameter name.
+pub fn copy_pair(data2: i32): i32 {
+    return data2;
+}
+/// Empty error arm without comment.
+pub fn swallow(flag: bool): i32 {
+    match maybe_value(flag) {
+        ok(v) => { return v; },
+        err(_) => {},
+    }
+    return 0;
+}
+/// Too many parameters.
+pub fn many(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32): i32 {
+    return a + b + c + d + e + f + g;
+}
+/// Raw integer discriminant parameter.
+pub fn dispatch(kind: i32): i32 {
+    return kind;
+}
+fn main(): i32 {
+    return bad_type { value: 0 }.value + badFunc(bad_const) + no_doc() +
+        _internal_api() + copy_pair(1) + swallow(true) + many(1, 2, 3, 4, 5, 6, 7) + dispatch(1);
+}
+'''
+FIRST_PARTY_VALID = '''module main;
+/// Sample error.
+pub enum SampleErr { fail }
+/// Fallible helper.
+fn maybe_value(flag: bool): i32 fails SampleErr {
+    if (flag) {
+        return ok(1);
+    }
+    return err(SampleErr::fail);
+}
+/// SHA3-256 digest state.
+pub struct Sha3_256 {
+    /// Digest seed.
+    pub value: i32;
+}
+/// Foreign C layout struct.
+pub c struct foreign_layout {
+    /// Raw value.
+    pub raw_field: i32;
+}
+extern C fn ForeignCall(RawArg: i32): i32;
+pub(pkg) struct pkg_only_type {
+    pkg_field: i32;
+}
+pub(pkg) fn PkgHelper(PkgArg: i32): i32 {
+    return PkgArg;
+}
+pub(pkg) const pkg_const: i32 = 3;
+pub(pkg) fn _pkg_internal(): i32 {
+    return 0;
+}
+/// Max limit.
+pub const MAX_LIMIT: i32 = 8;
+/// Shared count.
+pub static SHARED_COUNT: i32 = 0;
+/// Documented public API with commented fallback.
+pub fn valid_fn(value: i32): i32 {
+    match maybe_value(value > 0) {
+        ok(v) => { return v; },
+        err(_) => { /* intentionally ignored on fallback */ },
+    }
+    return 0;
+}
+/// Suppressed public API.
+// agni:allow(public_excessive_parameters) - matches fixed legacy signature
+pub fn allowed_many(a: i32, b: i32, c: i32, d: i32, e: i32, f: i32, g: i32): i32 {
+    return a + b + c + d + e + f + g;
+}
+fn main(): i32 {
+    let s = Sha3_256 { value: 1 };
+    let f = foreign_layout { raw_field: 1 };
+    let p = pkg_only_type { pkg_field: 1 };
+    return s.value + f.raw_field + p.pkg_field + valid_fn(PkgHelper(pkg_const) + _pkg_internal() +
+        MAX_LIMIT + SHARED_COUNT + allowed_many(1, 2, 3, 4, 5, 6, 7));
+}
+'''
+
+
 class ProjectRestrictions(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="agni lint restrictions ")
@@ -255,6 +367,70 @@ fn main(): i32 { return 0; }
         policy = '[rules]\n"recursion.direct" = "error"\n"unsafe.explicit-block" = "error"'
         hits = self.check(text, policy, status=1)
         self.assertCountEqual([d["code"] for d in hits], ["W0926", "W0940", "W0941"])
+
+    def test_first_party_rules_off_in_recommended_and_strict(self):
+        for config in (None, 'profile = "recommended"\n', 'profile = "strict"\n'):
+            with self.subTest(config=config):
+                hits = self.check(FIRST_PARTY_VIOLATIONS, config)
+                codes = {d["code"] for d in hits}
+                self.assertFalse(codes & FIRST_PARTY_CODES, hits)
+
+    def test_first_party_rules_fire_with_expected_severities_and_exceptions(self):
+        policy = 'profile = "first-party"\n'
+        hits = self.check(FIRST_PARTY_VIOLATIONS, policy, status=1)
+        by_code = {}
+        for d in hits:
+            if d["code"] in FIRST_PARTY_CODES:
+                by_code.setdefault(d["code"], set()).add(d["severity"])
+        expected = {
+            "W0969": {"error"},
+            "W0970": {"error"},
+            "W0971": {"error"},
+            "W0972": {"error"},
+            "W0973": {"error"},
+            "W0974": {"error"},
+            "W0975": {"error"},
+            "W0976": {"warning"},
+            "W0977": {"warning"},
+        }
+        self.assertEqual(by_code, expected, hits)
+        self.assertFalse(self.check(FIRST_PARTY_VALID, policy))
+
+    def test_first_party_rule_toggles_and_overrides(self):
+        enable_doc = 'profile = "recommended"\n[rules]\nmissing_public_doc = "error"\n'
+        hits = self.check(FIRST_PARTY_VIOLATIONS, enable_doc, status=1)
+        fp_hits = [d for d in hits if d["code"] in FIRST_PARTY_CODES]
+        self.assertEqual({d["code"] for d in fp_hits}, {"W0972"}, hits)
+        self.assertTrue(all(d["severity"] == "error" for d in fp_hits), fp_hits)
+
+        disable_params = 'profile = "first-party"\n[rules]\npublic_excessive_parameters = "off"\n'
+        hits = self.check(FIRST_PARTY_VIOLATIONS, disable_params, status=1)
+        self.assertNotIn("W0976", {d["code"] for d in hits}, hits)
+        self.assertIn("W0977", {d["code"] for d in hits}, hits)
+
+        override_policy = (
+            'profile = "recommended"\n'
+            '[[overrides]]\n'
+            'files = ["src/main.agni"]\n'
+            '[overrides.rules]\n'
+            'raw_integer_discriminant = "error"\n'
+        )
+        hits = self.check(FIRST_PARTY_VIOLATIONS, override_policy, status=1)
+        fp_hits = [d for d in hits if d["code"] in FIRST_PARTY_CODES]
+        self.assertEqual({d["code"] for d in fp_hits}, {"W0977"}, hits)
+        self.assertTrue(all(d["severity"] == "error" for d in fp_hits), fp_hits)
+
+        forbid_policy = 'profile = "recommended"\n[rules]\nmissing_public_doc = "forbid"\n'
+        suppressed = (
+            "module main;\n"
+            "// agni:allow(missing_public_doc) - legacy export\n"
+            "pub fn undocumented(): i32 { return 1; }\n"
+            "fn main(): i32 { return undocumented(); }\n"
+        )
+        hits = self.check(suppressed, forbid_policy, status=1)
+        self.assertCountEqual([d["code"] for d in hits], ["W0942", "W0972"], hits)
+        for d in hits:
+            self.assertIn("agni-lint.toml", d["message"])
 
 
 if __name__ == "__main__":

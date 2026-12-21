@@ -365,7 +365,8 @@ class FormatterTests(unittest.TestCase):
         cases=['indent_width=0','indent_width=17','indent_width=2.0','use_tabs=1','line_width=39',
                'line_width=241','brace_style="guess"','wrap="binary"','trailing_commas="never"',
                'unknown=true','[format]\nindent_width=4','indent_width=','newline="cr"','newline=true',
-               'newline="CRLF"']
+               'newline="CRLF"','profile="guess"','profile=1','profile=""','sort_imports=1',
+               'sort_imports="true"']
         original=source.read_bytes()
         config=self.root/'options.toml'
         for text in cases:
@@ -560,6 +561,82 @@ class FormatterTests(unittest.TestCase):
         self.assertLess(formatted.index(b'import z::Value;'),formatted.index(b'import a::Value as Other;'))
         self.assertIn(b'1_000u32',formatted)
         self.assertIn(b'1.00e+02f64',formatted)
+
+    def test_profile_presets_and_explicit_overrides(self):
+        source=('module test;\r\n'
+                'import z::Value;\r\n'
+                'import a::Value;\r\n'
+                'fn example(first:i32,\r\nsecond:i32):i32{return first+second;}\r\n')
+        standard=self.stable(source,'profile="standard"\n')
+        self.assertLess(standard.index(b'import z::Value;'),standard.index(b'import a::Value;'))
+
+        first_party=self.stable(source,'profile="first-party"\n')
+        self.assertNotIn(b'\r',first_party)
+        self.assertLess(first_party.index(b'import a::Value;'),first_party.index(b'import z::Value;'))
+        self.assertIn(b'fn example(first: i32, second: i32): i32 {\n    return first + second;\n}\n',first_party)
+        multiline_call='module test;\nfn f(){\n    call(alpha_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,beta_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,gamma_cccccccccccccccccccccccccccccc);\n}\n'
+        fp_wrapped=self.stable(multiline_call,'profile="first-party"\n')
+        self.assertIn(b'gamma_cccccccccccccccccccccccccccccc\n',fp_wrapped)
+
+        override=self.stable(multiline_call,'profile="first-party"\ntrailing_commas="multiline"\n')
+        self.assertIn(b'gamma_cccccccccccccccccccccccccccccc,\n',override)
+        narrow_source='module test;\nimport z::Value;\nimport a::Value;\nfn call_long(alpha_aaaaaaaaaaaa:i32,beta_bbbbbbbbbbbbbb:i32,gamma_cccccccccccccc:i32,delta_dddddddddd:i32){}\n'
+        no_sort=self.stable(narrow_source,'profile="first-party"\nline_width=80\nsort_imports=false\n')
+        self.assertLess(no_sort.index(b'import z::Value;'),no_sort.index(b'import a::Value;'))
+        self.assertIn(b'delta_dddddddddd: i32\n',no_sort)
+
+    def test_sort_imports_groups_comments_targets_and_parity(self):
+        source=(
+            'module test;\n'
+            'import std::z;\n'
+            'import std::a;\n'
+            '\n'
+            'import pkg::y;\n'
+            'import pkg::b;\n'
+            'pub import exp::w;\n'
+            'pub import exp::c;\n'
+            '// Keep comment barrier\n'
+            'import after::z;\n'
+            'import after::a;\n'
+            'import pinned::b; // trailing comment\n'
+            'import pinned::a;\n'
+            '@target::os("linux") import linux::z;\n'
+            '@target::os("linux") import linux::a;\n'
+            'fn main(): i32 {\n'
+            '    return 0;\n'
+            '}\n'
+        )
+        config='sort_imports=true\n'
+        formatted=self.stable(source,config)
+        expected=(
+            b'module test;\n'
+            b'import std::a;\n'
+            b'import std::z;\n'
+            b'\n'
+            b'import pkg::b;\n'
+            b'import pkg::y;\n'
+            b'pub import exp::c;\n'
+            b'pub import exp::w;\n'
+            b'// Keep comment barrier\n'
+            b'import after::a;\n'
+            b'import after::z;\n'
+            b'import pinned::b; // trailing comment\n'
+            b'import pinned::a;\n'
+            b'@target::os("linux")\n'
+            b'import linux::z;\n'
+            b'@target::os("linux")\n'
+            b'import linux::a;\n'
+            b'fn main(): i32 {\n'
+            b'    return 0;\n'
+            b'}\n'
+        )
+        self.assertEqual(formatted,expected)
+        cxx_env=dict(os.environ,AGNI_FMT_ENGINE='cxx')
+        agni_env=dict(os.environ,AGNI_FMT_ENGINE='agni')
+        cxx_out=self.format(source,config,env=cxx_env)
+        agni_out=self.format(source,config,env=agni_env)
+        self.assertEqual(agni_out,cxx_out)
+        self.assertEqual(self.format(agni_out,config,env=agni_env),agni_out)
 
     def test_tuples_and_destructuring_patterns(self):
         source=(

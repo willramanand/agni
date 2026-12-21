@@ -440,6 +440,15 @@ The standard library and first-party packages select `profile = "first-party"`. 
 | W0966 `ambiguous_boolean_parameters` | warn | A group of adjacent boolean parameters in a public function with a body, excluding tests, foreign ABI and required conformances. |
 | W0967 `allocation_in_loop` | info | A shipped ArrayList capacity constructor in a loop with a potentially nonzero capacity. Separate owners may be necessary. |
 | W0968 `unnecessary_clone` | warn | A shipped String clone queried directly for its length or emptiness. User methods are excluded. |
+| W0969 `api_naming_type` | error | Public types, interfaces, aliases and annotations must use PascalCase (preserving standard acronyms and digit segments such as `Sha3_256`). Foreign `c struct` / `extern C` items are excluded. |
+| W0970 `api_naming_value` | error | Public functions, methods, fields, parameters and native enum variants must use `lower_snake_case`. Foreign ABI items and `pub(pkg)` / private items are excluded. |
+| W0971 `api_naming_const` | error | Public constants and statics must use `SCREAMING_SNAKE_CASE`. Foreign ABI items and `pub(pkg)` / private items are excluded. |
+| W0972 `missing_public_doc` | error | Public declarations must carry a `///` documentation comment. |
+| W0973 `public_internal_symbol` | error | Public declarations must not expose underscore-prefixed internal names; use `pub(pkg)` or private visibility. |
+| W0974 `public_placeholder_parameter` | error | Public non-C-ABI parameters with opaque placeholder names such as `data2`, `idx2`, `arg0`, `tmp` or `foo`. Name parameters by meaning. |
+| W0975 `unexplained_empty_error_arm` | error | An empty `err(_)` match arm requires an explanatory comment inside the arm or immediately above it. |
+| W0976 `public_excessive_parameters` | warn | Public functions with more than six parameters should group related inputs into an options struct. Foreign ABI items are excluded. |
+| W0977 `raw_integer_discriminant` | warn | Use a typed enum instead of a raw integer for a public discriminant parameter. Foreign ABI items are excluded. |
 
 The offline repository audit compares declaration documentation, unsafe justifications and empty error handlers, including platform branches absent from the active build. It also reports naming, typed API and complexity candidates. An individual build cannot certify that review.
 
@@ -578,6 +587,19 @@ indent_width = 2
 line_width = 100
 newline = "lf"
 ```
+
+Supported profile and import-ordering settings:
+
+- `profile = "standard" | "first-party"`: selects a base preset. Projects without
+  `agni-fmt.toml` keep existing defaults (`"standard"`). `"first-party"` sets
+  `indent_width = 4`, `line_width = 100`, `use_tabs = false`,
+  `brace_style = "attached"`, `wrap = "width"`, `trailing_commas = "preserve"`,
+  `newline = "lf"`, and `sort_imports = true`. Any explicit key in the same file
+  overrides the profile value.
+- `sort_imports = false | true`: when `true`, orders contiguous runs of imports
+  deterministically (separating `pub import` and `import`, preserving blank-line
+  group boundaries, attached comments, and `@target` conditions). Defaults to
+  `false` under `"standard"`.
 
 The formatter checks syntax, preservation of tokens and comments, and whether the
 result is stable on a second pass. It checks all inputs before editing files.

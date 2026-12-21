@@ -785,6 +785,24 @@ RENDER_SNIPPETS = {
         b"test \"p\" panics P0001 { assert(false); }\n"
         b"bench \"b\" (b: &mut test::Bencher) {}\n"
     ),
+    "render-sort-imports": (
+        b"module m;\n"
+        b"import std::z;\n"
+        b"import std::a;\n"
+        b"\n"
+        b"import pkg::y;\n"
+        b"import pkg::b;\n"
+        b"pub import exp::w;\n"
+        b"pub import exp::c;\n"
+        b"// comment barrier\n"
+        b"import after::z;\n"
+        b"import after::a;\n"
+        b"import pinned::b; // keep\n"
+        b"import pinned::a;\n"
+        b"@target::os(\"linux\") import linux::z;\n"
+        b"@target::os(\"linux\") import linux::a;\n"
+        b"fn f() {}\n"
+    ),
 }
 
 DEEP_PROGRAM = """module fmt_check;
@@ -871,6 +889,15 @@ OPTION_SETS = [
     ("commas-multiline", 'trailing_commas = "multiline"\n', ["commas = .multiline"]),
     ("newline-lf", 'newline = "lf"\n', ["newline = .lf"]),
     ("newline-crlf", 'newline = "crlf"\n', ["newline = .crlf"]),
+    ("sort-imports", "sort_imports = true\n", ["sort_imports = true"]),
+    ("profile-standard", 'profile = "standard"\n', []),
+    ("profile-first-party", 'profile = "first-party"\n',
+     ["indent_width = 4", "line_width = 100", "use_tabs = false", "braces = .attached",
+      "wrapping = .width", "commas = .keep", "newline = .lf", "sort_imports = true"]),
+    ("profile-first-party-override",
+     'profile = "first-party"\nline_width = 80\nsort_imports = false\n',
+     ["indent_width = 4", "line_width = 80", "use_tabs = false", "braces = .attached",
+      "wrapping = .width", "commas = .keep", "newline = .lf", "sort_imports = false"]),
     ("combo-tabs-next-line", 'use_tabs = true\nline_width = 60\nbrace_style = "next_line"\n'
      'trailing_commas = "multiline"\n',
      ["use_tabs = true", "line_width = 60", "braces = .next_line", "commas = .multiline"]),
@@ -1223,6 +1250,48 @@ def check_cli(agni, work):
     (root / "bad.toml").write_bytes(b"line_width = 300\n")
     r = run("--config", "bad.toml", "a.agni")
     expect("config-range", r.returncode == 2 and b"invalid formatter setting" in r.stderr, r.stderr)
+    for label, cfg in (("bad-profile", b'profile = "guess"\n'),
+                       ("bad-sort-imports", b"sort_imports = 1\n")):
+        (root / "bad.toml").write_bytes(cfg)
+        r = run("--config", "bad.toml", "a.agni")
+        expect(label, r.returncode == 2 and b"FMT0001" in r.stderr, r.stderr)
+    imp_src = (
+        b"module m;\r\nimport z::B;\r\nimport a::A;\r\n\r\n"
+        b"pub import y::P;\r\npub import b::Q;\r\n"
+        b"// barrier\r\nimport d::D;\r\nimport c::C;\r\n"
+        b"@target::os(\"linux\") import linux::Z;\r\n"
+        b"@target::os(\"linux\") import linux::A;\r\n"
+        b"fn f() {}\r\n"
+    )
+    imp_sorted = (
+        b"module m;\nimport a::A;\nimport z::B;\n\n"
+        b"pub import b::Q;\npub import y::P;\n"
+        b"// barrier\nimport c::C;\nimport d::D;\n"
+        b"@target::os(\"linux\")\nimport linux::Z;\n"
+        b"@target::os(\"linux\")\nimport linux::A;\n"
+        b"fn f() {}\n"
+    )
+    for label, cfg, want in (
+        ("profile-standard", b'profile = "standard"\nnewline = "lf"\n',
+         imp_src.replace(b"\r\n", b"\n").replace(b") import", b")\nimport")),
+        ("profile-first-party", b'profile = "first-party"\n', imp_sorted),
+        ("profile-fp-override", b'profile = "first-party"\nline_width = 80\nsort_imports = false\n',
+         imp_src.replace(b"\r\n", b"\n").replace(b") import", b")\nimport")),
+        ("sort-imports", b"sort_imports = true\nnewline = \"lf\"\n", imp_sorted),
+    ):
+        (root / "mode.toml").write_bytes(cfg)
+        got = run("--stdin", "--stdin-filepath", "in.agni", "--config", "mode.toml", data=imp_src)
+        oracle = subprocess.run([agni, "fmt", "--stdin", "--stdin-filepath", "in.agni",
+                                 "--config", "mode.toml"],
+                                input=imp_src, capture_output=True, cwd=root,
+                                env=engine_env("cxx"), timeout=60)
+        expect(label, got.returncode == 0 and oracle.returncode == 0 and
+               got.stdout == want and oracle.stdout == want,
+               (got.stdout, oracle.stdout, got.stderr, oracle.stderr))
+        again = run("--stdin", "--stdin-filepath", "in.agni", "--config", "mode.toml",
+                    data=got.stdout)
+        expect(label + "-idempotent", again.returncode == 0 and again.stdout == got.stdout,
+               again.stderr)
     r = run("a.agni", "a.agni")
     expect("duplicate", r.returncode == 2 and b"duplicate formatter target" in r.stderr, r.stderr)
     r = run("missing.agni")

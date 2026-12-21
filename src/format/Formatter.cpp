@@ -37,7 +37,207 @@ struct Item
     Token::Kind m_Kind = Token::Kind::Symbol;
     bool m_Comment = false, m_LineComment = false, m_StatementEnd = false;
     char m_ArmLayout = 0; // an `if` expression arm (IfArm): 0 undecided, 1 one line, 2 broken
+    size_t m_NewlinesBefore = 0;
 };
+auto CountNewlines(std::string_view sourceText, size_t left, size_t right) -> size_t
+{
+    if (left >= right)
+    {
+        return 0;
+    }
+    const auto k_Gap = sourceText.substr(left, right - left);
+    return static_cast<size_t>(std::count(k_Gap.begin(), k_Gap.end(), '\n'));
+}
+auto ByteLess(std::string_view left, std::string_view right) -> bool
+{
+    const size_t k_Common = std::min(left.size(), right.size());
+    for (size_t i = 0; i < k_Common; ++i)
+    {
+        const auto k_Left = static_cast<unsigned char>(left[i]);
+        const auto k_Right = static_cast<unsigned char>(right[i]);
+        if (k_Left != k_Right)
+        {
+            return k_Left < k_Right;
+        }
+    }
+    return left.size() < right.size();
+}
+// Sorts contiguous runs of plain top-level `import ...;` or `pub import ...;`
+// statements in place by unsigned-byte lexicographical key (tokens joined by a
+// single ASCII space). Runs break on comments, visibility group changes, blank
+// lines, or non-plain statements (annotations, `pub(pkg) import`, comments
+// inside or trailing on the same line).
+template <typename T>
+void SortImportRuns(std::vector<T>& items, std::string_view sourceText)
+{
+    struct ImportStmt
+    {
+        size_t m_Start = 0;
+        size_t m_End = 0;
+        int m_Group = 0;
+    };
+    std::vector<ImportStmt> run;
+    const auto k_FlushRun = [&]()
+    {
+        if (run.size() < 2)
+        {
+            run.clear();
+            return;
+        }
+        std::vector<std::string> keys;
+        keys.reserve(run.size());
+        for (const auto& stmt : run)
+        {
+            std::string key;
+            for (size_t k = stmt.m_Start; k <= stmt.m_End; ++k)
+            {
+                if (items[k].m_Text == "," && k + 1 <= stmt.m_End &&
+                    (items[k + 1].m_Text == "}" || items[k + 1].m_Text == ")" || items[k + 1].m_Text == "]"))
+                {
+                    continue;
+                }
+                if (!key.empty())
+                {
+                    key.push_back(' ');
+                }
+                key.append(items[k].m_Text);
+            }
+            keys.push_back(std::move(key));
+        }
+        std::vector<size_t> order(run.size());
+        for (size_t i = 0; i < run.size(); ++i)
+        {
+            order[i] = i;
+        }
+        std::stable_sort(order.begin(), order.end(),
+                         [&](size_t left, size_t right)
+                         {
+                             return ByteLess(keys[left], keys[right]);
+                         });
+        if (std::is_sorted(order.begin(), order.end()))
+        {
+            run.clear();
+            return;
+        }
+        const size_t k_RunStart = run.front().m_Start;
+        const size_t k_RunEnd = run.back().m_End;
+        const size_t k_BeforeRun = [&]() -> size_t
+        {
+            if constexpr (requires(T& item) { item.m_NewlinesBefore; })
+            {
+                return items[k_RunStart].m_NewlinesBefore;
+            }
+            return 0;
+        }();
+        std::vector<T> reordered;
+        reordered.reserve(k_RunEnd - k_RunStart + 1);
+        for (size_t pos = 0; pos < order.size(); ++pos)
+        {
+            const auto& stmt = run[order[pos]];
+            for (size_t k = stmt.m_Start; k <= stmt.m_End; ++k)
+            {
+                reordered.push_back(std::move(items[k]));
+                if constexpr (requires(T& item) { item.m_NewlinesBefore; })
+                {
+                    if (k == stmt.m_Start)
+                    {
+                        reordered.back().m_NewlinesBefore = pos == 0 ? k_BeforeRun : 1;
+                    }
+                }
+            }
+        }
+        for (size_t offset = 0; offset < reordered.size(); ++offset)
+        {
+            items[k_RunStart + offset] = std::move(reordered[offset]);
+        }
+        run.clear();
+    };
+    const size_t k_Count = items.size();
+    size_t depth = 0;
+    bool prevCanStartImport = true;
+    for (size_t i = 0; i < k_Count;)
+    {
+        if (items[i].m_Comment)
+        {
+            k_FlushRun();
+            ++i;
+            continue;
+        }
+        if (depth == 0 && prevCanStartImport)
+        {
+            int group = 0;
+            if (items[i].m_Text == "import")
+            {
+                group = 1;
+            }
+            else if (items[i].m_Text == "pub" && i + 1 < k_Count && !items[i + 1].m_Comment &&
+                     items[i + 1].m_Text == "import")
+            {
+                group = 2;
+            }
+            if (group != 0)
+            {
+                size_t relDepth = 0;
+                std::optional<size_t> end;
+                for (size_t k = i; k < k_Count; ++k)
+                {
+                    if (items[k].m_Comment)
+                    {
+                        break;
+                    }
+                    const auto& text = items[k].m_Text;
+                    if (text == "(" || text == "[" || text == "{")
+                    {
+                        ++relDepth;
+                    }
+                    else if (text == ")" || text == "]" || text == "}")
+                    {
+                        if (relDepth == 0)
+                        {
+                            break;
+                        }
+                        --relDepth;
+                    }
+                    else if (relDepth == 0 && text == ";")
+                    {
+                        end = k;
+                        break;
+                    }
+                }
+                const bool k_HasTrailingComment =
+                    end && *end + 1 < k_Count && items[*end + 1].m_Comment &&
+                    CountNewlines(sourceText, items[*end].m_Span.m_End, items[*end + 1].m_Span.m_Start) == 0;
+                if (end && !k_HasTrailingComment)
+                {
+                    const bool k_ExtendsRun =
+                        !run.empty() && run.back().m_Group == group && i == run.back().m_End + 1 &&
+                        CountNewlines(sourceText, items[run.back().m_End].m_Span.m_End, items[i].m_Span.m_Start) < 2;
+                    if (!k_ExtendsRun)
+                    {
+                        k_FlushRun();
+                    }
+                    run.push_back({i, *end, group});
+                    prevCanStartImport = true;
+                    i = *end + 1;
+                    continue;
+                }
+            }
+        }
+        k_FlushRun();
+        const auto& text = items[i].m_Text;
+        if (text == "(" || text == "[" || text == "{")
+        {
+            ++depth;
+        }
+        else if ((text == ")" || text == "]" || text == "}") && depth > 0)
+        {
+            --depth;
+        }
+        prevCanStartImport = (text == ";");
+        ++i;
+    }
+    k_FlushRun();
+}
 struct Syntax
 {
     SyntaxLayout m_Layout;
@@ -513,8 +713,7 @@ class Formatter
     [[nodiscard]]
     auto NewlineBetween(size_t left, size_t right, size_t minimum = 1) const -> bool
     {
-        const auto k_Gap = std::string_view(m_Source.m_Text).substr(left, right - left);
-        return static_cast<size_t>(std::count(k_Gap.begin(), k_Gap.end(), '\n')) >= minimum;
+        return CountNewlines(m_Source.m_Text, left, right) >= minimum;
     }
     [[nodiscard]]
     auto FlatWidth(size_t begin, size_t end) const -> std::optional<size_t>
@@ -971,14 +1170,13 @@ class Formatter
                 conformanceHead = false;
                 typeDeclHead = false;
             }
-            if (multi && i > 0 && m_Out.StartsLine() &&
-                NewlineBetween(m_Items[i - 1].m_Span.m_End, item.m_Span.m_Start, 2))
+            if (multi && i > 0 && m_Out.StartsLine() && item.m_NewlinesBefore >= 2)
             {
                 m_Out.Line(2);
             }
             if (item.m_Comment)
             {
-                if (i > 0 && !NewlineBetween(m_Items[i - 1].m_Span.m_End, item.m_Span.m_Start))
+                if (i > 0 && item.m_NewlinesBefore == 0)
                 {
                     m_Out.AttachComment();
                 }
@@ -988,7 +1186,7 @@ class Formatter
                 }
                 m_Out.Write(item.m_Text);
                 if (item.m_LineComment || item.m_Text.find('\n') != std::string::npos ||
-                    (i + 1 < m_Items.size() && NewlineBetween(item.m_Span.m_End, m_Items[i + 1].m_Span.m_Start)))
+                    (i + 1 < m_Items.size() && m_Items[i + 1].m_NewlinesBefore >= 1))
                 {
                     m_Out.Line();
                 }
@@ -1277,6 +1475,19 @@ public:
                   });
         MarkPatternSigns();
         MarkBeta2026DelegationParens();
+        if (!m_Items.empty())
+        {
+            m_Items[0].m_NewlinesBefore = 0;
+            for (size_t i = 1; i < m_Items.size(); ++i)
+            {
+                m_Items[i].m_NewlinesBefore =
+                    CountNewlines(m_Source.m_Text, m_Items[i - 1].m_Span.m_End, m_Items[i].m_Span.m_Start);
+            }
+        }
+        if (m_Options.m_SortImports)
+        {
+            SortImportRuns(m_Items, m_Source.m_Text);
+        }
         m_Closing.resize(m_Items.size());
         std::vector<size_t> stack;
         for (size_t i = 0; i < m_Items.size(); ++i)
@@ -1318,8 +1529,53 @@ public:
         return m_Source.m_Text.starts_with("\xef\xbb\xbf") ? "\xef\xbb\xbf" + *text : std::move(*text);
     }
 };
-auto Signature(const Source& source, const Syntax& syntax) -> std::vector<std::string>
+auto Signature(const Source& source, const Syntax& syntax, bool sortImports = false) -> std::vector<std::string>
 {
+    if (sortImports)
+    {
+        struct SigItem
+        {
+            std::string m_Text;
+            std::string m_Sig;
+            Span m_Span;
+            bool m_Comment = false;
+        };
+        std::vector<SigItem> items;
+        items.reserve(syntax.m_Layout.m_Tokens.size() + syntax.m_Trivia.size());
+        for (size_t i = 0; i < syntax.m_Layout.m_Tokens.size(); ++i)
+        {
+            const auto& token = syntax.m_Layout.m_Tokens[i];
+            if (token.m_Text == "," && i + 1 < syntax.m_Layout.m_Tokens.size() &&
+                (syntax.m_Layout.m_Tokens[i + 1].m_Text == ")" || syntax.m_Layout.m_Tokens[i + 1].m_Text == "}" ||
+                 syntax.m_Layout.m_Tokens[i + 1].m_Text == "]"))
+            {
+                continue;
+            }
+            items.push_back(
+                {token.m_Text, std::to_string(std::to_underlying(token.m_Kind)) + ':' + token.m_Text, token.m_Span});
+        }
+        for (const auto& trivia : syntax.m_Trivia)
+        {
+            if (trivia.m_Kind != Trivia::Kind::Whitespace)
+            {
+                const auto k_Text = CommentText(source, trivia);
+                items.push_back({k_Text, "trivia:" + k_Text, trivia.m_Span, true});
+            }
+        }
+        std::stable_sort(items.begin(), items.end(),
+                         [](const SigItem& left, const SigItem& right)
+                         {
+                             return left.m_Span.m_Start < right.m_Span.m_Start;
+                         });
+        SortImportRuns(items, source.m_Text);
+        std::vector<std::string> result;
+        result.reserve(items.size());
+        for (auto& item : items)
+        {
+            result.push_back(std::move(item.m_Sig));
+        }
+        return result;
+    }
     std::vector<std::pair<size_t, std::string>> pieces;
     pieces.reserve(syntax.m_Layout.m_Tokens.size() + syntax.m_Trivia.size());
     for (size_t i = 0; i < syntax.m_Layout.m_Tokens.size(); ++i)
@@ -1404,7 +1660,7 @@ auto FormatSource(Source& source, const FormatOptions& options) -> std::expected
         return std::unexpected(
             RecordStop(source, "F0001", "formatter could not reparse its output; source unchanged", {0, 0}));
     }
-    if (Signature(source, *original) == Signature(formatted, *checked))
+    if (Signature(source, *original, options.m_SortImports) == Signature(formatted, *checked, options.m_SortImports))
     {
         auto reformat = Formatter(formatted, *checked, k_Resolve(formatted, *checked)).Run();
         if (!reformat)

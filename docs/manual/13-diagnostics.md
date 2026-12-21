@@ -707,6 +707,15 @@ A reserved code identifies a planned check. The compiler does not yet issue that
 | `W0966` | lint `ambiguous_boolean_parameters`. Consider named modes for adjacent public boolean parameters | [2](02-toolchain.md) |
 | `W0967` | lint `allocation_in_loop`. Review repeated standard collection capacity allocation in a loop | [2](02-toolchain.md) |
 | `W0968` | lint `unnecessary_clone`. Query a standard string directly instead of cloning it to read its length | [2](02-toolchain.md) |
+| `W0969` | lint `api_naming_type`. Public types, interfaces, aliases and annotations must use PascalCase | [2](02-toolchain.md) |
+| `W0970` | lint `api_naming_value`. Public functions, methods, fields, parameters and native enum variants must use lower_snake_case | [2](02-toolchain.md) |
+| `W0971` | lint `api_naming_const`. Public constants and statics must use SCREAMING_SNAKE_CASE | [2](02-toolchain.md) |
+| `W0972` | lint `missing_public_doc`. Public declarations must carry a /// documentation comment | [2](02-toolchain.md) |
+| `W0973` | lint `public_internal_symbol`. Public declarations must not expose underscore-prefixed internal names; use pub(pkg) or private | [2](02-toolchain.md) |
+| `W0974` | lint `public_placeholder_parameter`. Name public parameters by meaning instead of opaque placeholders like data2 or idx2 | [2](02-toolchain.md) |
+| `W0975` | lint `unexplained_empty_error_arm`. Empty err(_) match arm requires an explanatory comment | [2](02-toolchain.md) |
+| `W0976` | lint `public_excessive_parameters`. Public functions with more than six parameters should group related inputs into an options struct | [2](02-toolchain.md) |
+| `W0977` | lint `raw_integer_discriminant`. Use a typed enum instead of a raw integer for a public discriminant parameter | [2](02-toolchain.md) |
 | `W0700` | doc check: `pub` item without a `///` doc comment | 13 |
 | `E0700` | doc check: `W0700` in a `std` module (an error there) | 13 |
 | `W0701` | doc check: detached `///` block or a second block on an already documented field | 13 |

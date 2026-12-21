@@ -10,6 +10,7 @@
 #include "DiagnosticRules.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "language/Capabilities.hpp"
+#include "lint/ApiStandardRules.hpp"
 #include "lint/CallableHygiene.hpp"
 #include "lint/DeclarationRules.hpp"
 #include "lint/IntegerBounds.hpp"
@@ -73,7 +74,7 @@ struct Linter
     IntegerGuards m_IntegerGuards = {};
     const bool k_QualityEnabled =
         std::any_of(m_Rules.m_Policy.m_Settings.begin() + static_cast<size_t>(Idiom::UnnecessaryMutability),
-                    m_Rules.m_Policy.m_Settings.end(),
+                    m_Rules.m_Policy.m_Settings.begin() + static_cast<size_t>(Idiom::UnnecessaryClone) + 1,
                     [](const auto& setting)
                     {
                         return setting.m_Level != LintLevel::Off;
@@ -709,6 +710,7 @@ auto TryLintWithPolicy(const Program& program, const Source* only, bool checkFor
         {
             DeadItems(*unit, rules, conformanceFns);
         }
+        CheckApiStandardUnit(program, *unit, rules, index, conformanceFns, k_MergedInactive);
         rules.Finish();
         RedundantMarkerOverrides(*unit, out);
         CheckRedundantFromUnit(*unit, out);

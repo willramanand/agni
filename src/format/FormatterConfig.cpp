@@ -176,9 +176,32 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
         return std::unexpected(FormatError("FMT0001", "invalid formatter TOML: " + parsed.error().m_Description));
     }
     const toml::table& table = *parsed;
+    if (const toml::node* profile = table.get("profile"))
+    {
+        const auto k_Text = profile->value<std::string>();
+        if (!k_Text || (*k_Text != "standard" && *k_Text != "first-party"))
+        {
+            return std::unexpected(FormatError("FMT0001", "invalid formatter setting 'profile' in " + *k_PathText));
+        }
+        if (*k_Text == "first-party")
+        {
+            result.m_Options.m_IndentWidth = 4;
+            result.m_Options.m_LineWidth = 100;
+            result.m_Options.m_UseTabs = false;
+            result.m_Options.m_Braces = FormatOptions::Braces::Attached;
+            result.m_Options.m_Wrapping = FormatOptions::Wrapping::Width;
+            result.m_Options.m_Commas = FormatOptions::Commas::Keep;
+            result.m_Options.m_Newline = FormatOptions::Newline::Lf;
+            result.m_Options.m_SortImports = true;
+        }
+    }
     for (const auto& [key, value] : table)
     {
         const std::string k_Name{key.str()};
+        if (k_Name == "profile")
+        {
+            continue;
+        }
         const auto k_Invalid = [&]()
         {
             return std::unexpected(
@@ -204,6 +227,15 @@ auto ReadFormatConfiguration(const Fs::path& logicalFile, const Fs::path& explic
                 return k_Invalid();
             }
             result.m_Options.m_UseTabs = *k_Boolean;
+        }
+        else if (k_Name == "sort_imports")
+        {
+            const auto k_Boolean = value.value<bool>();
+            if (!value.is_boolean() || !k_Boolean)
+            {
+                return k_Invalid();
+            }
+            result.m_Options.m_SortImports = *k_Boolean;
         }
         else if (k_Name == "brace_style")
         {

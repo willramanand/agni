@@ -257,7 +257,12 @@ fn is_source(name: StringView): bool {
 
 /// One directory entry of `walk`: `name` is the entry's validated (or, for a name that is not
 /// UTF-8, lossy) text; the ASCII tests above match either the same.
-fn visit(tool: &mut Tool, child: &Path, kind: fs::FileKind, name: StringView): void fails Stop {
+fn visit(
+    tool: &mut Tool,
+    child: &Path,
+    kind: fs::FileKind,
+    name: StringView
+): void fails Stop {
     match kind {
         .directory => {
             if (!hidden_or_unowned(name)) {
@@ -409,7 +414,8 @@ fn operand(tool: &mut Tool, given: Slice<u8>): void fails Stop {
 fn blank(b: u8): bool => b == 32 || b == 9 || b == 13;
 
 fn bare_key(b: u8): bool {
-    return (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95 || b == 45;
+    return (b >= 97 && b <= 122) || (b >= 65 && b <= 90) || (b >= 48 && b <= 57) || b == 95 ||
+        b == 45;
 }
 
 fn invalid_setting(key: StringView, config: Slice<u8>): void fails Stop {
@@ -425,10 +431,27 @@ fn toml_error(config: Slice<u8>, line: usize): void fails Stop {
 }
 
 /// The `agni-fmt.toml` subset the C++ keys need: `key = value` lines, `#` comments, integers,
-/// booleans, basic / literal strings without escapes.
-fn parse_config(text: StringView, config: Slice<u8>, o: &mut writer::Options): void fails Stop {
+/// booleans, basic / literal strings without escapes. Two passes apply `profile` before any other
+/// key so order in the file never matters (matching C++ `toml::table` lookup order).
+fn parse_config(
+    text: StringView,
+    config: Slice<u8>,
+    o: &mut writer::Options
+): void fails Stop {
     *o = writer::defaults();
     var seen: u32 = 0;
+    try parse_config_pass(text, config, o, &mut seen, true);
+    try parse_config_pass(text, config, o, &mut seen, false);
+    return ok();
+}
+
+fn parse_config_pass(
+    text: StringView,
+    config: Slice<u8>,
+    o: &mut writer::Options,
+    seen: &mut u32,
+    profile_pass: bool
+): void fails Stop {
     var line: usize = 0;
     for (row in text.split("\n")) {
         line += 1;
@@ -489,7 +512,23 @@ fn parse_config(text: StringView, config: Slice<u8>, o: &mut writer::Options): v
                 try toml_error(config, line);
             }
             let value = piece(row, value_start, value_end);
-            try setting(key, value, quoted, config, o, &mut seen, line);
+            if (profile_pass) {
+                if (same(key, "profile")) {
+                    if ((*seen & 128) != 0) {
+                        try toml_error(config, line);
+                    }
+                    *seen = *seen | 128;
+                    if (quoted && same(value, "standard")) {
+                        *o = writer::defaults();
+                    } else if (quoted && same(value, "first-party")) {
+                        *o = writer::first_party_defaults();
+                    } else {
+                        try invalid_setting(key, config);
+                    }
+                }
+            } else if (!same(key, "profile")) {
+                try setting(key, value, quoted, config, o, seen, line);
+            }
         }
     }
     return ok();
@@ -605,6 +644,12 @@ fn setting(
         } else {
             try invalid_setting(key, config);
         }
+    } else if (same(key, "sort_imports")) {
+        bit = 256;
+        if (quoted || !(same(value, "true") || same(value, "false"))) {
+            try invalid_setting(key, config);
+        }
+        o.sort_imports = same(value, "true");
     } else {
         let c = shown(config);
         try io::eprintln($"FMT0001: unknown formatter setting '{key}' in {c}");
@@ -634,7 +679,11 @@ fn load_config(path: &Path, o: &mut writer::Options): void fails Stop {
     return ok();
 }
 
-fn probe_config_candidate(dir: PathView, name: StringView, o: &mut writer::Options): bool fails Stop {
+fn probe_config_candidate(
+    dir: PathView,
+    name: StringView,
+    o: &mut writer::Options
+): bool fails Stop {
     let candidate = dir.join(name);
     var kind = 0;
     match fs::metadata(&candidate) {
@@ -647,11 +696,7 @@ fn probe_config_candidate(dir: PathView, name: StringView, o: &mut writer::Optio
         err(e) => {},
     }
     if (kind == 2) {
-        try fail(
-            "FMT0001",
-            "formatter configuration is not a file: ",
-            candidate.as_bytes()
-        );
+        try fail("FMT0001", "formatter configuration is not a file: ", candidate.as_bytes());
     }
     if (kind == 1) {
         var loaded = writer::defaults();
@@ -782,14 +827,20 @@ fn run_files(
     while (k < order.len()) {
         let keep = order[k];
         var m = k + 1;
-        while (m < order.len() && tool.keys.as_slice()[starts[order[m]]..ends[order[m]]].eq(
-            tool.keys.as_slice()[starts[keep]..ends[keep]]
-        )) {
+        while (
+            m < order.len() &&
+                tool.keys.as_slice()[starts[order[m]]..ends[order[m]]].eq(
+                    tool.keys.as_slice()[starts[keep]..ends[keep]]
+                )
+        ) {
             let dup = order[m];
-            if (tool.entries[dup].explicit && tool.entries[keep].explicit && dup < conflict) {
+            if (
+                tool.entries[dup].explicit && tool.entries[keep].explicit && dup < conflict
+            ) {
                 conflict = dup;
             }
-            tool.entries[keep].explicit = tool.entries[keep].explicit || tool.entries[dup].explicit;
+            tool.entries[keep].explicit = tool.entries[keep].explicit ||
+                tool.entries[dup].explicit;
             tool.entries[dup].dropped = true;
             m += 1;
         }
@@ -950,16 +1001,17 @@ fn run(args: &ArrayList<OsString>, data: Slice<u8>, has_stdin: bool): i32 fails 
         }
         i += 1;
     }
-    if (stdin_mode != has_stdin || (stdin_mode && (operands || stdin_at == 0)) || (!stdin_mode && stdin_at != 0)) {
+    if (
+        stdin_mode != has_stdin || (stdin_mode && (operands || stdin_at == 0)) ||
+            (!stdin_mode && stdin_at != 0)
+    ) {
         try io::eprintln(
             "FMT0001: provide files, directories or @FILE lists, or --stdin --stdin-filepath PATH without file arguments"
         );
         return err(.reported);
     }
     if (!stdin_mode && !operands) {
-        try io::eprintln(
-            "FMT0001: expected files, directories or @FILE lists"
-        );
+        try io::eprintln("FMT0001: expected files, directories or @FILE lists");
         return err(.reported);
     }
     if (config_at != 0) {
@@ -1017,7 +1069,9 @@ fn invoke(packed: Slice<u8>, data: Slice<u8>, has_stdin: bool): i32 {
             start = i + 1;
         }
     }
-    if (start != packed.len() || args.is_empty() || !is(args[0].as_bytes(), "fmt")) {
+    if (
+        start != packed.len() || args.is_empty() || !is(args[0].as_bytes(), "fmt")
+    ) {
         return 2;
     }
     return match run(&args, data, has_stdin) {
@@ -1046,7 +1100,11 @@ export C unsafe fn fmt_bridge_run(
             let anchor: u8 = 0;
             let packed = Slice::from_raw_parts(&anchor, p, argv_len);
             if let q = input {
-                return invoke(packed, Slice::from_raw_parts(&anchor, q, input_len), true);
+                return invoke(
+                    packed,
+                    Slice::from_raw_parts(&anchor, q, input_len),
+                    true
+                );
             }
             if (input_len == 0) {
                 return invoke(packed, slice::empty<u8>(), false);

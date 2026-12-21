@@ -43,6 +43,7 @@ struct FormatOptions
     Wrapping m_Wrapping = Wrapping::Width;
     Commas m_Commas = Commas::Keep;
     Newline m_Newline = Newline::Auto;
+    bool m_SortImports = false;
     LanguageMode m_LanguageMode = k_DefaultLanguageMode;
 };
 struct FormatConfiguration

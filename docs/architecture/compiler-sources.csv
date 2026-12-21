@@ -1341,6 +1341,8 @@ src/sema/inference/Explain.hpp,src/sema/inference/Explain.hpp,sema,src/sema/infe
 src/sema/inference/Explain.cpp,src/sema/inference/Explain.cpp,sema,src/sema/inference/Explain.cpp,7,all,crux_frontend,lazy inference diagnostics and internal name sanitization
 src/lint/OoSyntaxMigration.hpp,src/lint/OoSyntaxMigration.hpp,lint,src/lint/OoSyntaxMigration.hpp,7,all,,semantic symbol-resolved Edition 3 OO syntax migrator
 src/lint/OoSyntaxMigration.cpp,src/lint/OoSyntaxMigration.cpp,lint,src/lint/OoSyntaxMigration.cpp,7,all,crux_frontend,semantic symbol-resolved Edition 3 OO syntax migrator
+src/lint/ApiStandardRules.hpp,src/lint/ApiStandardRules.hpp,lint,src/lint/ApiStandardRules.hpp,7,all,,configurable first-party API design standard lint checks W0969-W0977
+src/lint/ApiStandardRules.cpp,src/lint/ApiStandardRules.cpp,lint,src/lint/ApiStandardRules.cpp,7,all,crux_frontend,configurable first-party API design standard lint checks W0969-W0977
 src/sema/conformance/InterfaceGraph.hpp,src/sema/conformance/InterfaceGraph.hpp,sema,src/sema/conformance/InterfaceGraph.hpp,7,all,,interface parent composition resolution cycle detection and flattened slot layout
 src/sema/conformance/InterfaceGraph.cpp,src/sema/conformance/InterfaceGraph.cpp,sema,src/sema/conformance/InterfaceGraph.cpp,7,all,crux_frontend,interface parent composition resolution cycle detection and flattened slot layout
 src/sema/conformance/Delegation.hpp,src/sema/conformance/Delegation.hpp,sema,src/sema/conformance/Delegation.hpp,7,all,,explicit field delegation validation and checked forwarder synthesis

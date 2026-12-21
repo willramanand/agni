@@ -751,6 +751,8 @@ MODULES = {
         'WindowsCtor.hpp': 'cpp_header',
     },
     'src/lint': {
+        'ApiStandardRules.cpp': 'cpp_source',
+        'ApiStandardRules.hpp': 'cpp_header',
         'CallableHygiene.cpp': 'cpp_source',
         'CallableHygiene.hpp': 'cpp_header',
         'DeclarationRules.cpp': 'cpp_source',
