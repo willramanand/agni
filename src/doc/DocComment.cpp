@@ -132,11 +132,11 @@ auto DocBlocks(const std::string& text, const std::vector<Trivia>& trivia) -> st
         if (next < trivia.size() && trivia[next].m_Kind == Trivia::Kind::Whitespace &&
             trivia[next].m_Span.m_Start == block.m_Span.m_End && Newlines(text, trivia[next].m_Span) <= 1)
         {
-            auto end = trivia[next].m_Span.m_End;
-            const bool k_TriviaFollows = next + 1 < trivia.size() && trivia[next + 1].m_Span.m_Start == end;
-            if (!k_TriviaFollows && end < text.size())
+            const auto k_End = trivia[next].m_Span.m_End;
+            const bool k_TriviaFollows = next + 1 < trivia.size() && trivia[next + 1].m_Span.m_Start == k_End;
+            if (!k_TriviaFollows && k_End < text.size())
             {
-                block.m_Target = end;
+                block.m_Target = k_End;
             }
         }
         blocks.push_back(block);

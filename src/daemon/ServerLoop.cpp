@@ -554,14 +554,15 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
 
     addr.sun_family = AF_UNIX;
     std::memcpy(addr.sun_path, k_EndpointAddr.data(), k_EndpointAddr.size() + 1);
-    const mode_t k_OldUmask = ::umask(0077);
-    const int k_BindRc = ::bind(k_ListenFd, static_cast<struct sockaddr*>(static_cast<void*>(&addr)), sizeof(addr));
+    const mode_t k_OldUmask = ::umask(0077U);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    const int k_BindRc = ::bind(k_ListenFd, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr));
     ::umask(k_OldUmask);
     if (k_BindRc != 0)
     {
         return 1;
     }
-    if (::chmod(k_EndpointAddr.c_str(), 0600) != 0 || ::listen(k_ListenFd, 16) != 0)
+    if (::chmod(k_EndpointAddr.c_str(), 0600U) != 0 || ::listen(k_ListenFd, 16) != 0)
     {
         return 1;
     }

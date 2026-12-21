@@ -721,7 +721,7 @@ auto EnsureSecureSocketDir(const Fs::path& dir) -> bool
     {
         return false;
     }
-    if ((st.st_mode & 0077) != 0)
+    if ((st.st_mode & 0077U) != 0)
     {
         // Never chmod a pre-existing directory (e.g., shared parent dir of a custom
         // AGNI_DAEMON_SOCKET): only tighten a directory we just created; refuse unsafe existing.
@@ -729,8 +729,8 @@ auto EnsureSecureSocketDir(const Fs::path& dir) -> bool
         {
             return false;
         }
-        if (::chmod(dir.c_str(), 0700) != 0 || ::lstat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) ||
-            st.st_uid != ::geteuid() || (st.st_mode & 0077) != 0)
+        if (::chmod(dir.c_str(), 0700U) != 0 || ::lstat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) ||
+            st.st_uid != ::geteuid() || (st.st_mode & 0077U) != 0)
         {
             return false;
         }
@@ -904,7 +904,8 @@ auto ConnectPosixSocket(const std::string& sockPath, uint32_t timeoutMs, bool& n
         {
             return -1;
         }
-        if (::connect(k_Fd, static_cast<struct sockaddr*>(static_cast<void*>(&addr)), sizeof(addr)) == 0)
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        if (::connect(k_Fd, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr)) == 0)
         {
 #ifdef SO_NOSIGPIPE
             const int k_One = 1;

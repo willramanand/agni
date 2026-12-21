@@ -452,6 +452,7 @@ auto Publish(const Fs::path& temp, const Fs::path& target, bool replace, [[maybe
     }
     return std::unexpected("cannot publish cache key " + target.string() + " (error " + std::to_string(k_Error) + ")");
 #else
+    denied = 0;
     if (!replace)
     {
         // link() never replaces: EEXIST = a concurrent creator won.

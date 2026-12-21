@@ -78,6 +78,7 @@ struct Change
     std::string m_Before;
     const Payload* m_Payload;
 
+    [[nodiscard]]
     auto Publish() const -> std::expected<void, Error>
     {
         if (m_Payload->m_Source.empty())
