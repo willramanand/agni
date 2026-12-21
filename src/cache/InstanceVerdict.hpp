@@ -16,9 +16,9 @@ struct Program;
 
 // --- L4.3 Instance Verdict Cache ---
 
-constexpr size_t k_InstanceVerdictMaxBytes = size_t{64} << 20;
-constexpr size_t k_InstanceVerdictEntryLimit = size_t{1} << 20;
-constexpr size_t k_InstanceVerdictDepLimit = size_t{1} << 16;
+constexpr size_t k_InstanceVerdictMaxBytes = size_t{64} << 20U;
+constexpr size_t k_InstanceVerdictEntryLimit = size_t{1} << 20U;
+constexpr size_t k_InstanceVerdictDepLimit = size_t{1} << 16U;
 
 auto InstanceVerdictSizeBound(size_t entries) -> size_t;
 auto InstanceVerdictCacheEnabled() -> bool;

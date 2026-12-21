@@ -105,8 +105,8 @@ auto ParseCount(std::string_view text, size_t limit) -> std::optional<size_t>
         return std::nullopt;
     }
     size_t value = 0;
-    const auto [end, k_Error] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (k_Error != std::errc{} || end != text.data() + text.size() || value > limit)
+    const auto [k_End, k_Error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (k_Error != std::errc{} || k_End != text.data() + text.size() || value > limit)
     {
         return std::nullopt;
     }
@@ -116,25 +116,25 @@ auto ParseCount(std::string_view text, size_t limit) -> std::optional<size_t>
 // missing newline.
 auto NextLine(std::string_view& bytes) -> std::optional<std::string_view>
 {
-    const auto end = bytes.find('\n');
-    if (end == std::string_view::npos)
+    const auto k_End = bytes.find('\n');
+    if (k_End == std::string_view::npos)
     {
         return std::nullopt;
     }
-    const auto k_Line = bytes.substr(0, end);
-    bytes.remove_prefix(end + 1);
+    const auto k_Line = bytes.substr(0, k_End);
+    bytes.remove_prefix(k_End + 1);
     return k_Line;
 }
 // Splits off the text up to the next space.
 auto Word(std::string_view& line) -> std::optional<std::string_view>
 {
-    const auto end = line.find(' ');
-    if (end == std::string_view::npos)
+    const auto k_End = line.find(' ');
+    if (k_End == std::string_view::npos)
     {
         return std::nullopt;
     }
-    const auto k_Token = line.substr(0, end);
-    line.remove_prefix(end + 1);
+    const auto k_Token = line.substr(0, k_End);
+    line.remove_prefix(k_End + 1);
     return k_Token;
 }
 auto SizeMac(const Digest& secret, uint64_t size) -> Digest
@@ -156,13 +156,13 @@ auto ParseBodySpan(std::string_view text, SummaryFunction& function) -> bool
         return false;
     }
     const auto k_Start = ParseCount(text.substr(0, k_Colon), k_SummaryOffsetLimit);
-    const auto end = ParseCount(text.substr(k_Colon + 1), k_SummaryOffsetLimit);
-    if (!k_Start || !end || *k_Start >= *end)
+    const auto k_End = ParseCount(text.substr(k_Colon + 1), k_SummaryOffsetLimit);
+    if (!k_Start || !k_End || *k_Start >= *k_End)
     {
         return false;
     }
     function.m_BodyStart = static_cast<uint32_t>(*k_Start);
-    function.m_BodyEnd = static_cast<uint32_t>(*end);
+    function.m_BodyEnd = static_cast<uint32_t>(*k_End);
     return true;
 }
 auto ParseSizedField(std::string_view& line, size_t maxLen, bool requireTrailingSpace)
@@ -692,7 +692,7 @@ auto ParseSummarySize(const Digest& secret, std::string_view bytes) -> std::opti
     {
         return std::nullopt;
     }
-    const auto k_Size = ParseCount(*k_SizeText, SummarySizeBound(uint64_t{1} << 41));
+    const auto k_Size = ParseCount(*k_SizeText, SummarySizeBound(uint64_t{1} << 41U));
     const auto k_Recorded = ParseDigest(bytes);
     if (!k_Size || !k_Recorded || !DigestEqual(*k_Recorded, SizeMac(secret, *k_Size)))
     {

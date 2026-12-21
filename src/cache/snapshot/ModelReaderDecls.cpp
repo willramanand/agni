@@ -275,29 +275,29 @@ void AstReader::ReadStructure(Structure& s, bool isProgramOwned, size_t structId
     s.m_ModuleName = m_R.ReadString();
     ReadType(s.m_Type, true);
     const uint32_t k_Flags = static_cast<uint32_t>(m_R.ReadVarUint());
-    s.m_PublicSymbol = (k_Flags & (1u << 0)) != 0;
-    s.m_Poisoned = (k_Flags & (1u << 1)) != 0;
-    s.m_Placeholder = (k_Flags & (1u << 2)) != 0;
-    s.m_CLayout = (k_Flags & (1u << 3)) != 0;
-    s.m_Reflect = (k_Flags & (1u << 4)) != 0;
-    s.m_CUnion = (k_Flags & (1u << 5)) != 0;
-    s.m_RefStruct = (k_Flags & (1u << 6)) != 0;
-    s.m_Tuple = (k_Flags & (1u << 7)) != 0;
-    s.m_Linear = (k_Flags & (1u << 8)) != 0;
-    s.m_ClosureMutable = (k_Flags & (1u << 9)) != 0;
-    s.m_ClosureOnce = (k_Flags & (1u << 10)) != 0;
-    s.m_Distinct = (k_Flags & (1u << 11)) != 0;
-    s.m_CEnum = (k_Flags & (1u << 12)) != 0;
-    s.m_COpaque = (k_Flags & (1u << 13)) != 0;
-    s.m_UnsafeShare = (k_Flags & (1u << 14)) != 0;
-    s.m_UnsafeTransfer = (k_Flags & (1u << 15)) != 0;
-    s.m_UnsafeReloadSafe = (k_Flags & (1u << 16)) != 0;
-    s.m_NotShare = (k_Flags & (1u << 17)) != 0;
-    s.m_NotTransfer = (k_Flags & (1u << 18)) != 0;
-    s.m_NotReloadSafe = (k_Flags & (1u << 19)) != 0;
-    s.m_NotCopy = (k_Flags & (1u << 20)) != 0;
-    s.m_PromisedCopy = (k_Flags & (1u << 21)) != 0;
-    s.m_PromisedPlain = (k_Flags & (1u << 22)) != 0;
+    s.m_PublicSymbol = (k_Flags & (1u << 0u)) != 0;
+    s.m_Poisoned = (k_Flags & (1u << 1u)) != 0;
+    s.m_Placeholder = (k_Flags & (1u << 2u)) != 0;
+    s.m_CLayout = (k_Flags & (1u << 3u)) != 0;
+    s.m_Reflect = (k_Flags & (1u << 4u)) != 0;
+    s.m_CUnion = (k_Flags & (1u << 5u)) != 0;
+    s.m_RefStruct = (k_Flags & (1u << 6u)) != 0;
+    s.m_Tuple = (k_Flags & (1u << 7u)) != 0;
+    s.m_Linear = (k_Flags & (1u << 8u)) != 0;
+    s.m_ClosureMutable = (k_Flags & (1u << 9u)) != 0;
+    s.m_ClosureOnce = (k_Flags & (1u << 10u)) != 0;
+    s.m_Distinct = (k_Flags & (1u << 11u)) != 0;
+    s.m_CEnum = (k_Flags & (1u << 12u)) != 0;
+    s.m_COpaque = (k_Flags & (1u << 13u)) != 0;
+    s.m_UnsafeShare = (k_Flags & (1u << 14u)) != 0;
+    s.m_UnsafeTransfer = (k_Flags & (1u << 15u)) != 0;
+    s.m_UnsafeReloadSafe = (k_Flags & (1u << 16u)) != 0;
+    s.m_NotShare = (k_Flags & (1u << 17u)) != 0;
+    s.m_NotTransfer = (k_Flags & (1u << 18u)) != 0;
+    s.m_NotReloadSafe = (k_Flags & (1u << 19u)) != 0;
+    s.m_NotCopy = (k_Flags & (1u << 20u)) != 0;
+    s.m_PromisedCopy = (k_Flags & (1u << 21u)) != 0;
+    s.m_PromisedPlain = (k_Flags & (1u << 22u)) != 0;
     s.m_RootMade = false;
     s.m_NonRootUsed = true;
     const auto k_ReadU8Vec = [&](std::vector<uint8_t>& v)
@@ -391,6 +391,10 @@ void AstReader::ReadCapFormulas(CapFormulas& f, size_t paramCount)
         const auto k_NodeOp = static_cast<CapFormulaNode::Op>(k_Op);
         switch (k_NodeOp)
         {
+        case CapFormulaNode::Op::ConstFalse:
+        case CapFormulaNode::Op::ConstTrue:
+            m_R.Fail();
+            return;
         case CapFormulaNode::Op::Param:
             if (k_ParamIdx >= paramCount || k_ParamIdx > std::numeric_limits<uint16_t>::max() ||
                 k_Prop >= k_CapPropCount || k_Lhs != 0 || k_Rhs != 0)
@@ -603,19 +607,19 @@ void AstReader::ReadEnumeration(Enumeration& e, bool isProgramOwned, size_t enum
     }
     ReadTargetPreds(e.m_TargetConditions);
     const uint16_t k_Flags = m_R.ReadU16();
-    e.m_RefEnum = (k_Flags & (1u << 0)) != 0;
-    e.m_Linear = (k_Flags & (1u << 1)) != 0;
-    e.m_Poisoned = (k_Flags & (1u << 2)) != 0;
-    e.m_Placeholder = (k_Flags & (1u << 3)) != 0;
-    e.m_UnsafeShare = (k_Flags & (1u << 4)) != 0;
-    e.m_UnsafeTransfer = (k_Flags & (1u << 5)) != 0;
-    e.m_UnsafeReloadSafe = (k_Flags & (1u << 6)) != 0;
-    e.m_NotShare = (k_Flags & (1u << 7)) != 0;
-    e.m_NotTransfer = (k_Flags & (1u << 8)) != 0;
-    e.m_NotReloadSafe = (k_Flags & (1u << 9)) != 0;
-    e.m_NotCopy = (k_Flags & (1u << 10)) != 0;
-    e.m_PromisedCopy = (k_Flags & (1u << 11)) != 0;
-    e.m_PromisedPlain = (k_Flags & (1u << 12)) != 0;
+    e.m_RefEnum = (k_Flags & (1u << 0u)) != 0;
+    e.m_Linear = (k_Flags & (1u << 1u)) != 0;
+    e.m_Poisoned = (k_Flags & (1u << 2u)) != 0;
+    e.m_Placeholder = (k_Flags & (1u << 3u)) != 0;
+    e.m_UnsafeShare = (k_Flags & (1u << 4u)) != 0;
+    e.m_UnsafeTransfer = (k_Flags & (1u << 5u)) != 0;
+    e.m_UnsafeReloadSafe = (k_Flags & (1u << 6u)) != 0;
+    e.m_NotShare = (k_Flags & (1u << 7u)) != 0;
+    e.m_NotTransfer = (k_Flags & (1u << 8u)) != 0;
+    e.m_NotReloadSafe = (k_Flags & (1u << 9u)) != 0;
+    e.m_NotCopy = (k_Flags & (1u << 10u)) != 0;
+    e.m_PromisedCopy = (k_Flags & (1u << 11u)) != 0;
+    e.m_PromisedPlain = (k_Flags & (1u << 12u)) != 0;
     e.m_RootMade = false;
     e.m_NonRootUsed = true;
     e.m_ImportPhase = static_cast<int>(m_R.ReadVarInt());

@@ -32,7 +32,7 @@ struct PendingCompile
 #ifdef _WIN32
     HANDLE m_Pipe = INVALID_HANDLE_VALUE;
 #else
-    int client_fd = -1;
+    int m_ClientFd = -1;
 #endif
     DaemonCompileReq m_Req;
 };

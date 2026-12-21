@@ -24,12 +24,12 @@ struct StoreInto
     };
     struct Source
     {
-        size_t m_Index;
-        Kind m_Kind;
+        size_t m_Index = 0;
+        Kind m_Kind = Kind::Value;
     };
     std::vector<Source> m_Sources;
-    size_t m_Dest;
-    bool m_Exact;
+    size_t m_Dest = 0;
+    bool m_Exact = false;
     // R4-5 (D1018, D1023): the `Value` sources' loans may land anywhere in `*d`
     // (position unknown): `ArenaList.push` (sealed, `opaque`) or a container
     // store (`d: &mut R`, `R` a borrow-carrying type other than `T`, by-value

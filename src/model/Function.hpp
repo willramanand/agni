@@ -55,7 +55,8 @@ struct ReceiverView
 struct ReplacementCall
 {
     std::string m_Callee;
-    size_t m_CalleeParameter, m_Parameter;
+    size_t m_CalleeParameter = 0;
+    size_t m_Parameter = 0;
     Span m_Span;
     auto operator==(const ReplacementCall& other) const -> bool
     {

@@ -55,7 +55,7 @@ auto DaemonNeutralWorkingDir(const Fs::path& fallbackExe) -> Fs::path
     }
     return {};
 #else
-    (void)fallback_exe;
+    (void)fallbackExe;
     return Fs::path("/");
 #endif
 }
@@ -105,44 +105,44 @@ auto daemon_spawn_server_process(const Fs::path& compilerExe, std::optional<uint
     return true;
 #else
     std::vector<std::string> args;
-    args.push_back(compiler_exe.string());
+    args.push_back(compilerExe.string());
     args.push_back("--daemon-serve");
-    if (pool_slot > 0)
+    if (poolSlot > 0)
     {
-        args.push_back("--pool-slot=" + std::to_string(pool_slot));
+        args.push_back("--pool-slot=" + std::to_string(poolSlot));
     }
-    if (idle_secs)
+    if (idleSecs)
     {
-        args.push_back("--idle-timeout=" + std::to_string(*idle_secs));
+        args.push_back("--idle-timeout=" + std::to_string(*idleSecs));
     }
-    if (max_rss_mib)
+    if (maxRssMib)
     {
-        args.push_back("--max-rss-mib=" + std::to_string(*max_rss_mib));
+        args.push_back("--max-rss-mib=" + std::to_string(*maxRssMib));
     }
-    const pid_t pid = ::fork();
-    if (pid < 0)
+    const pid_t k_Pid = ::fork();
+    if (k_Pid < 0)
     {
         return false;
     }
-    if (pid == 0)
+    if (k_Pid == 0)
     {
         // Grandchild double-fork so the daemon is reparented to init (no zombies) and fully
         // detached from the caller's session & stdio pipes.
         (void)::setsid();
-        const pid_t grand = ::fork();
-        if (grand != 0)
+        const pid_t k_Grand = ::fork();
+        if (k_Grand != 0)
         {
-            ::_exit(grand < 0 ? 1 : 0);
+            ::_exit(k_Grand < 0 ? 1 : 0);
         }
-        const int devnull = ::open("/dev/null", O_RDWR);
-        if (devnull >= 0)
+        const int k_DevNull = ::open("/dev/null", O_RDWR);
+        if (k_DevNull >= 0)
         {
-            (void)::dup2(devnull, 0);
-            (void)::dup2(devnull, 1);
-            (void)::dup2(devnull, 2);
-            if (devnull > 2)
+            (void)::dup2(k_DevNull, 0);
+            (void)::dup2(k_DevNull, 1);
+            (void)::dup2(k_DevNull, 2);
+            if (k_DevNull > 2)
             {
-                ::close(devnull);
+                ::close(k_DevNull);
             }
         }
         daemon_close_inherited_fds();
@@ -154,12 +154,12 @@ auto daemon_spawn_server_process(const Fs::path& compilerExe, std::optional<uint
             cargv.push_back(a.data());
         }
         cargv.push_back(nullptr);
-        ::execv(compiler_exe.c_str(), cargv.data());
+        ::execv(compilerExe.c_str(), cargv.data());
         ::_exit(127);
     }
     // Reap intermediate child immediately.
     int status = 0;
-    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR)
+    while (::waitpid(k_Pid, &status, 0) < 0 && errno == EINTR)
     {
     }
     return true;
@@ -206,9 +206,9 @@ auto daemon_start_detached(const Fs::path& compilerExe, std::string_view buildId
 void daemon_close_inherited_fds() noexcept
 {
 #ifndef _WIN32
-    const long max_fd = ::sysconf(_SC_OPEN_MAX);
-    const int limit = max_fd > 3 ? static_cast<int>(std::min<long>(max_fd, 4096L)) : 256;
-    for (int fd = 3; fd < limit; ++fd)
+    const long k_MaxFd = ::sysconf(_SC_OPEN_MAX);
+    const int k_Limit = k_MaxFd > 3 ? static_cast<int>(std::min<long>(k_MaxFd, 4096L)) : 256;
+    for (int fd = 3; fd < k_Limit; ++fd)
     {
         ::close(fd);
     }

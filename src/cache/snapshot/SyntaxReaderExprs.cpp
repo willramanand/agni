@@ -149,10 +149,10 @@ void AstDecoder::ReadMatchArm(MatchArm& arm)
     }
     arm.m_VariantIndex = static_cast<size_t>(m_R.ReadVarUint());
     const uint8_t k_Flags = m_R.ReadU8();
-    arm.m_Wildcard = (k_Flags & (1u << 0)) != 0;
-    arm.m_Terminates = (k_Flags & (1u << 1)) != 0;
-    arm.m_Positional = (k_Flags & (1u << 2)) != 0;
-    arm.m_IsStructPattern = (k_Flags & (1u << 3)) != 0;
+    arm.m_Wildcard = (k_Flags & (1u << 0u)) != 0;
+    arm.m_Terminates = (k_Flags & (1u << 1u)) != 0;
+    arm.m_Positional = (k_Flags & (1u << 2u)) != 0;
+    arm.m_IsStructPattern = (k_Flags & (1u << 3u)) != 0;
     const size_t k_Vn = m_R.Count(k_AstCodecMaxVecItems, 4);
     if (m_R.m_Failed)
     {
@@ -298,7 +298,7 @@ void AstDecoder::ReadExpr(Expr& e)
     const uint16_t k_Ext = m_R.ReadU16();
     ReadType(e.m_Type);
 
-    if (k_Ext & (1u << 0))
+    if (k_Ext & (1u << 0u))
     {
         const size_t k_An = m_R.Count(k_AstCodecMaxVecItems, 1);
         if (m_R.m_Failed)
@@ -315,7 +315,7 @@ void AstDecoder::ReadExpr(Expr& e)
             }
         }
     }
-    if (k_Ext & (1u << 1))
+    if (k_Ext & (1u << 1u))
     {
         const size_t k_Mn = m_R.Count(k_AstCodecMaxVecItems, 1);
         if (m_R.m_Failed)
@@ -341,39 +341,39 @@ void AstDecoder::ReadExpr(Expr& e)
             }
         }
     }
-    if (k_Ext & (1u << 2))
+    if (k_Ext & (1u << 2u))
     {
         e.m_Count = ReadSharedExpr();
     }
-    if (k_Ext & (1u << 3))
+    if (k_Ext & (1u << 3u))
     {
         Type ct;
         ReadType(ct);
         e.m_CastType = std::move(ct);
     }
-    if (k_Ext & (1u << 4))
+    if (k_Ext & (1u << 4u))
     {
         e.m_Constant = m_R.ReadWideConst();
     }
-    if (k_Ext & (1u << 5))
+    if (k_Ext & (1u << 5u))
     {
         e.m_FloatingConstant = m_R.ReadF64();
     }
-    if (k_Ext & (1u << 6))
+    if (k_Ext & (1u << 6u))
     {
         e.m_Symbol = static_cast<int>(m_R.ReadVarInt());
         e.m_DynSlot = static_cast<int>(m_R.ReadVarInt());
         e.m_Wrap = static_cast<int>(m_R.ReadVarInt());
     }
-    if (k_Ext & (1u << 7))
+    if (k_Ext & (1u << 7u))
     {
         e.m_LinkName = m_R.ReadString();
     }
-    if (k_Ext & (1u << 8))
+    if (k_Ext & (1u << 8u))
     {
         e.m_TypeArgs = ReadTypeArgs();
     }
-    if (k_Ext & (1u << 9))
+    if (k_Ext & (1u << 9u))
     {
         const size_t k_Ban = m_R.Count(k_AstCodecMaxVecItems, 3);
         if (m_R.m_Failed)
@@ -391,7 +391,7 @@ void AstDecoder::ReadExpr(Expr& e)
         }
         e.m_BoundArguments = std::move(ba);
     }
-    if (k_Ext & (1u << 10))
+    if (k_Ext & (1u << 10u))
     {
         if (m_R.ReadBool())
         {
@@ -422,14 +422,14 @@ void AstDecoder::ReadExpr(Expr& e)
             e.m_BorrowSourcesMore = std::move(bsm);
         }
     }
-    if (k_Ext & (1u << 11))
+    if (k_Ext & (1u << 11u))
     {
         e.m_PackedAlign = m_R.ReadVarUint();
         e.m_BitWidth = m_R.ReadVarUint();
         e.m_TreeDepth = static_cast<size_t>(m_R.ReadVarUint());
         e.m_ModuleSegments = static_cast<size_t>(m_R.ReadVarUint());
     }
-    if (k_Ext & (1u << 12))
+    if (k_Ext & (1u << 12u))
     {
         const size_t k_Fnn = m_R.Count(k_AstCodecMaxVecItems, 1);
         if (m_R.m_Failed)
@@ -470,28 +470,28 @@ void AstDecoder::ReadStmt(Stmt& s)
     }
     s.m_Kind = static_cast<Stmt::Kind>(k_KindRaw);
     const uint16_t k_Flags = m_R.ReadU16();
-    s.m_MutableBinding = (k_Flags & (1u << 0)) != 0;
-    s.m_ValueFirst = (k_Flags & (1u << 1)) != 0;
-    s.m_UnsafeBlock = (k_Flags & (1u << 2)) != 0;
-    s.m_IfLetPattern = (k_Flags & (1u << 3)) != 0;
-    s.m_RangeFor = (k_Flags & (1u << 4)) != 0;
-    s.m_ForIn = (k_Flags & (1u << 5)) != 0;
-    s.m_ForExclusive = (k_Flags & (1u << 6)) != 0;
-    s.m_ForEnumerate = (k_Flags & (1u << 7)) != 0;
-    s.m_DestructurePart = (k_Flags & (1u << 8)) != 0;
-    s.m_DestructureEnd = (k_Flags & (1u << 9)) != 0;
-    s.m_AsyncLet = (k_Flags & (1u << 14)) != 0;
-    s.m_ConsumeSelf = (k_Flags & (1u << 15)) != 0;
+    s.m_MutableBinding = (k_Flags & (1u << 0u)) != 0;
+    s.m_ValueFirst = (k_Flags & (1u << 1u)) != 0;
+    s.m_UnsafeBlock = (k_Flags & (1u << 2u)) != 0;
+    s.m_IfLetPattern = (k_Flags & (1u << 3u)) != 0;
+    s.m_RangeFor = (k_Flags & (1u << 4u)) != 0;
+    s.m_ForIn = (k_Flags & (1u << 5u)) != 0;
+    s.m_ForExclusive = (k_Flags & (1u << 6u)) != 0;
+    s.m_ForEnumerate = (k_Flags & (1u << 7u)) != 0;
+    s.m_DestructurePart = (k_Flags & (1u << 8u)) != 0;
+    s.m_DestructureEnd = (k_Flags & (1u << 9u)) != 0;
+    s.m_AsyncLet = (k_Flags & (1u << 14u)) != 0;
+    s.m_ConsumeSelf = (k_Flags & (1u << 15u)) != 0;
     s.m_Span = m_R.ReadSpan();
     s.m_Symbol = static_cast<int>(m_R.ReadVarInt());
     s.m_LoopDepth = static_cast<int>(m_R.ReadVarInt());
     s.m_Name = m_R.ReadString();
-    if (k_Flags & (1u << 13))
+    if (k_Flags & (1u << 13u))
     {
         s.m_Op = m_R.ReadString();
         s.m_Label = m_R.ReadString();
     }
-    if (k_Flags & (1u << 10))
+    if (k_Flags & (1u << 10u))
     {
         auto d = std::make_shared<Stmt::Destructure>();
         ReadType(d->m_Type);
@@ -541,7 +541,7 @@ void AstDecoder::ReadStmt(Stmt& s)
         d->m_AllowRef = m_R.ReadBool();
         s.m_Destructure = std::move(d);
     }
-    if (k_Flags & (1u << 11))
+    if (k_Flags & (1u << 11u))
     {
         auto cf = std::make_shared<Stmt::ConstForInfo>();
         const uint8_t k_CfKind = m_R.ReadU8();
@@ -570,7 +570,7 @@ void AstDecoder::ReadStmt(Stmt& s)
         cf->m_ParentVariantSymbol = static_cast<int>(m_R.ReadVarInt());
         s.m_ConstFor = std::move(cf);
     }
-    if (k_Flags & (1u << 12))
+    if (k_Flags & (1u << 12u))
     {
         Type ann;
         ReadType(ann);

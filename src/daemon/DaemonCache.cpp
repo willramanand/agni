@@ -1,6 +1,8 @@
 #include "daemon/DaemonCache.hpp"
 
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -54,11 +56,19 @@ using DaemonInternal::WallNowNs;
 namespace
 {
 
+void AppendDigest(std::string& key, const Digest& digest)
+{
+    for (const auto k_Byte : digest)
+    {
+        key.push_back(static_cast<char>(k_Byte));
+    }
+}
+
 auto CacheKeyWithSecret(const Fs::path& file, const Digest& secret) -> std::string
 {
     std::string key = file.generic_string();
     key.push_back('\0');
-    key.append(reinterpret_cast<const char*>(secret.data()), secret.size());
+    AppendDigest(key, secret);
     return key;
 }
 
@@ -210,11 +220,12 @@ auto StdSnapshotMemKey(const Digest& secret, const Digest& expectedContextDigest
 {
     std::string key;
     key.reserve(k_HashSize * 3 + sizeof(uint64_t));
-    key.append(reinterpret_cast<const char*>(secret.data()), secret.size());
-    key.append(reinterpret_cast<const char*>(expectedContextDigest.data()), expectedContextDigest.size());
-    key.append(reinterpret_cast<const char*>(contentMac.data()), contentMac.size());
+    AppendDigest(key, secret);
+    AppendDigest(key, expectedContextDigest);
+    AppendDigest(key, contentMac);
     const auto k_Sz = static_cast<uint64_t>(byteSize);
-    key.append(reinterpret_cast<const char*>(&k_Sz), sizeof(k_Sz));
+    const auto k_Bytes = std::bit_cast<std::array<char, sizeof(k_Sz)>>(k_Sz);
+    key.append(k_Bytes.data(), k_Bytes.size());
     return key;
 }
 
@@ -226,10 +237,10 @@ auto PkgSnapshotMemKey(const Fs::path& canonicalPath, const Digest& secret, std:
     key.reserve(k_PathStr.size() + 2 + k_HashSize * 2 + expectedPackageId.size());
     key.append(k_PathStr);
     key.push_back('\0');
-    key.append(reinterpret_cast<const char*>(secret.data()), secret.size());
+    AppendDigest(key, secret);
     key.append(expectedPackageId.data(), expectedPackageId.size());
     key.push_back('\0');
-    key.append(reinterpret_cast<const char*>(expectedContextDigest.data()), expectedContextDigest.size());
+    AppendDigest(key, expectedContextDigest);
     return key;
 }
 
@@ -239,35 +250,44 @@ struct CacheState
     DaemonLru<std::string, CachedModuleSource> m_Sources{k_ModuleSourceCacheMaxEntries, k_ModuleSourceCacheMaxBytes};
 
     std::mutex m_StatMu;
-    DaemonLru<std::string, CachedStatIndex> m_StatIndices{16, size_t{64} << 20};
+    DaemonLru<std::string, CachedStatIndex> m_StatIndices{16, size_t{64} << 20U};
 
     std::mutex m_SummaryMu;
-    DaemonLru<std::string, CachedSummaryFile> m_Summaries{32, size_t{64} << 20};
-    DaemonLru<std::string, CachedSummaryReach> m_Reaches{32, size_t{64} << 20};
+    DaemonLru<std::string, CachedSummaryFile> m_Summaries{32, size_t{64} << 20U};
+    DaemonLru<std::string, CachedSummaryReach> m_Reaches{32, size_t{64} << 20U};
 
     std::mutex m_ProgramMu;
     // Keep up to 4 recent checked programs (e.g. O0 + O2, or two active
     // projects), capped at 384 MiB.
-    DaemonLru<std::string, std::unique_ptr<WarmProgramEntry>> m_Programs{4, size_t{384} << 20};
+    DaemonLru<std::string, std::unique_ptr<WarmProgramEntry>> m_Programs{4, size_t{384} << 20U};
 
     std::mutex m_SnapshotMu;
     // Bounded decoded snapshot caches for `std.cxmod` (16 entries / 64 MiB) and
     // `.cxpkgmod` (48 entries / 64 MiB) so warm daemon requests reuse decoded
     // tables without disk re-parse.
-    DaemonLru<std::string, CachedStdSnapshot> m_StdSnapshots{16, size_t{64} << 20};
-    DaemonLru<std::string, CachedPackageSnapshot> m_PkgSnapshots{48, size_t{64} << 20};
+    DaemonLru<std::string, CachedStdSnapshot> m_StdSnapshots{16, size_t{64} << 20U};
+    DaemonLru<std::string, CachedPackageSnapshot> m_PkgSnapshots{48, size_t{64} << 20U};
 
     std::mutex m_HooksMu;
     std::vector<DaemonExtraEvictHook> m_ExtraEvictHooks;
 };
 
-std::atomic<bool> g_RequestHit{false};
-std::atomic<uint64_t> g_AstReuseCount{0};
-std::atomic<uint64_t> g_AstMissCount{0};
-std::atomic<uint64_t> g_AstCorruptFallbackCount{0};
-std::atomic<uint64_t> g_SnapshotMemHitCount{0};
-std::atomic<uint64_t> g_SnapshotMemMissCount{0};
-std::mutex g_AstTraceMu;
+struct CacheCounters
+{
+    std::atomic<bool> m_RequestHit{false};
+    std::atomic<uint64_t> m_AstReuseCount{0};
+    std::atomic<uint64_t> m_AstMissCount{0};
+    std::atomic<uint64_t> m_AstCorruptFallbackCount{0};
+    std::atomic<uint64_t> m_SnapshotMemHitCount{0};
+    std::atomic<uint64_t> m_SnapshotMemMissCount{0};
+    std::mutex m_AstTraceMu;
+};
+
+auto Counters() noexcept -> CacheCounters&
+{
+    static CacheCounters instance;
+    return instance;
+}
 
 auto AstTraceEnabled() -> bool
 {
@@ -299,7 +319,7 @@ void TraceSnapshotLine(std::string_view line)
     {
         return;
     }
-    const std::lock_guard<std::mutex> k_Lock(g_AstTraceMu);
+    const std::lock_guard<std::mutex> k_Lock(Counters().m_AstTraceMu);
     std::cerr << line << '\n';
 }
 
@@ -319,7 +339,7 @@ void TraceAstLine(std::string_view line)
     {
         return;
     }
-    const std::lock_guard<std::mutex> k_Lock(g_AstTraceMu);
+    const std::lock_guard<std::mutex> k_Lock(Counters().m_AstTraceMu);
     std::cerr << line << '\n';
 }
 
@@ -407,7 +427,7 @@ auto DaemonLookupModuleAst(const Fs::path& canonicalPath, size_t sourceLimit, Mo
     std::string missReason = "not_cached";
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SourcesMu);
-        if (auto* entry = State().m_Sources.Get(k_Key))
+        if (const auto* entry = State().m_Sources.Get(k_Key))
         {
             if (entry->m_Stat == *k_CurStat)
             {
@@ -434,7 +454,7 @@ auto DaemonLookupModuleAst(const Fs::path& canonicalPath, size_t sourceLimit, Mo
     }
     if (!found)
     {
-        const uint64_t k_Misses = g_AstMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t k_Misses = Counters().m_AstMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
         TraceAstLine("daemon-ast miss path=" + k_Key + " reason=" + missReason + " misses=" + std::to_string(k_Misses));
         return false;
     }
@@ -489,7 +509,7 @@ auto DaemonLookupModuleAst(const Fs::path& canonicalPath, size_t sourceLimit, Mo
     // and return fresh bytes so caller avoids re-reading disk.
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SourcesMu);
-        if (auto* entry = State().m_Sources.Get(k_Key))
+        if (const auto* entry = State().m_Sources.Get(k_Key))
         {
             if (entry->m_SourceText == snapshot.m_SourceText)
             {
@@ -497,7 +517,7 @@ auto DaemonLookupModuleAst(const Fs::path& canonicalPath, size_t sourceLimit, Mo
             }
         }
     }
-    const uint64_t k_Misses = g_AstMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t k_Misses = Counters().m_AstMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
     TraceAstLine("daemon-ast miss path=" + k_Key + " reason=content_changed misses=" + std::to_string(k_Misses));
     out.m_SourceText = std::move(read.m_Text);
     return false;
@@ -529,11 +549,12 @@ auto DaemonDecodeModuleAst(const Fs::path& canonicalPath, const std::string& byt
         std::string broken = bytes;
         if (broken.size() > k_AstCodecHeaderBytes)
         {
-            broken[k_AstCodecHeaderBytes + (broken.size() - k_AstCodecHeaderBytes) / 2] ^= 0x5Au;
+            const size_t k_Pos = k_AstCodecHeaderBytes + (broken.size() - k_AstCodecHeaderBytes) / 2;
+            broken[k_Pos] = static_cast<char>(static_cast<unsigned char>(broken[k_Pos]) ^ 0x5AU);
         }
         else if (!broken.empty())
         {
-            broken[0] ^= 0x5Au;
+            broken[0] = static_cast<char>(static_cast<unsigned char>(broken[0]) ^ 0x5AU);
         }
         decodedOk = DecodeModuleAst(broken, sourceSize, out);
     }
@@ -543,12 +564,12 @@ auto DaemonDecodeModuleAst(const Fs::path& canonicalPath, const std::string& byt
     }
     if (!decodedOk)
     {
-        const uint64_t k_Fallbacks = g_AstCorruptFallbackCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t k_Fallbacks = Counters().m_AstCorruptFallbackCount.fetch_add(1, std::memory_order_relaxed) + 1;
         TraceAstLine("daemon-ast corrupt-fallback path=" + canonicalPath.generic_string() +
                      " fallbacks=" + std::to_string(k_Fallbacks));
         return false;
     }
-    const uint64_t k_Reuses = g_AstReuseCount.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t k_Reuses = Counters().m_AstReuseCount.fetch_add(1, std::memory_order_relaxed) + 1;
     DaemonNoteCacheHit();
     TraceAstLine("daemon-ast hit path=" + canonicalPath.generic_string() + " reuse_count=" + std::to_string(k_Reuses));
     return true;
@@ -579,29 +600,29 @@ void DaemonStoreModuleAst(const Fs::path& canonicalPath, const FileStatMeta& sta
 
 auto DaemonAstReuseCount() noexcept -> uint64_t
 {
-    return g_AstReuseCount.load(std::memory_order_relaxed);
+    return Counters().m_AstReuseCount.load(std::memory_order_relaxed);
 }
 
 auto DaemonAstMissCount() noexcept -> uint64_t
 {
-    return g_AstMissCount.load(std::memory_order_relaxed);
+    return Counters().m_AstMissCount.load(std::memory_order_relaxed);
 }
 
 auto DaemonAstCorruptFallbackCount() noexcept -> uint64_t
 {
-    return g_AstCorruptFallbackCount.load(std::memory_order_relaxed);
+    return Counters().m_AstCorruptFallbackCount.load(std::memory_order_relaxed);
 }
 
 void DaemonResetAstReuseCount() noexcept
 {
-    g_AstReuseCount.store(0, std::memory_order_relaxed);
-    g_AstMissCount.store(0, std::memory_order_relaxed);
-    g_AstCorruptFallbackCount.store(0, std::memory_order_relaxed);
+    Counters().m_AstReuseCount.store(0, std::memory_order_relaxed);
+    Counters().m_AstMissCount.store(0, std::memory_order_relaxed);
+    Counters().m_AstCorruptFallbackCount.store(0, std::memory_order_relaxed);
 }
 
 void DaemonNoteAstSkipMismatch(const std::filesystem::path& canonicalPath)
 {
-    const uint64_t k_Misses = g_AstMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t k_Misses = Counters().m_AstMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
     TraceAstLine("daemon-ast miss path=" + canonicalPath.generic_string() +
                  " reason=skip_mismatch misses=" + std::to_string(k_Misses));
 }
@@ -628,7 +649,7 @@ auto DaemonLookupStatIndex(const Fs::path& file, const Digest& secret,
     }
     const std::string k_Key = CacheKeyWithSecret(file, secret);
     const std::lock_guard<std::mutex> k_Lock(State().m_StatMu);
-    if (auto* entry = State().m_StatIndices.Get(k_Key))
+    if (const auto* entry = State().m_StatIndices.Get(k_Key))
     {
         if (entry->m_Stat == *k_CurStat && StatCacheTrustworthy(*k_CurStat, entry->m_StoredAtNs))
         {
@@ -788,20 +809,20 @@ auto DaemonLookupStdSnapshot(const Digest& secret, const Digest& expectedContext
     std::shared_ptr<const StdSnapshot> hitSnap;
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
-        if (auto* entry = State().m_StdSnapshots.Get(k_Key))
+        if (const auto* entry = State().m_StdSnapshots.Get(k_Key))
         {
             hitSnap = entry->m_Snapshot;
         }
     }
     if (hitSnap)
     {
-        const uint64_t k_Hits = g_SnapshotMemHitCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t k_Hits = Counters().m_SnapshotMemHitCount.fetch_add(1, std::memory_order_relaxed) + 1;
         DaemonNoteCacheHit();
         TraceSnapshotLine("daemon-snapshot hit kind=std bytes=" + std::to_string(byteSize) +
                           " daemon_snapshot_mem_hit=" + std::to_string(k_Hits));
         return *hitSnap;
     }
-    const uint64_t k_Misses = g_SnapshotMemMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t k_Misses = Counters().m_SnapshotMemMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
     TraceSnapshotLine("daemon-snapshot miss kind=std reason=not_cached misses=" + std::to_string(k_Misses));
     return std::nullopt;
 }
@@ -854,7 +875,7 @@ auto DaemonLookupPackageSnapshot(const Fs::path& file, const Digest& secret, std
     std::string missReason = "not_cached";
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
-        if (auto* entry = State().m_PkgSnapshots.Get(k_Key))
+        if (const auto* entry = State().m_PkgSnapshots.Get(k_Key))
         {
             if (entry->m_Stat == *k_CurStat)
             {
@@ -877,7 +898,7 @@ auto DaemonLookupPackageSnapshot(const Fs::path& file, const Digest& secret, std
     }
     if (!found || !cached.m_Snapshot)
     {
-        const uint64_t k_Misses = g_SnapshotMemMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t k_Misses = Counters().m_SnapshotMemMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
         TraceSnapshotLine("daemon-snapshot miss kind=pkg path=" + keyPath.generic_string() + " reason=" + missReason +
                           " misses=" + std::to_string(k_Misses));
         return false;
@@ -887,7 +908,7 @@ auto DaemonLookupPackageSnapshot(const Fs::path& file, const Digest& secret, std
     if (statExact && StatOutsideRacyWindow(*k_CurStat, cached.m_StoredAtNs) &&
         StatOutsideRacyWindow(*k_CurStat, k_NowNs))
     {
-        const uint64_t k_Hits = g_SnapshotMemHitCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t k_Hits = Counters().m_SnapshotMemHitCount.fetch_add(1, std::memory_order_relaxed) + 1;
         DaemonNoteCacheHit();
         TraceSnapshotLine("daemon-snapshot hit kind=pkg path=" + keyPath.generic_string() +
                           " fast_stat=1 daemon_snapshot_mem_hit=" + std::to_string(k_Hits));
@@ -922,7 +943,7 @@ auto DaemonLookupPackageSnapshot(const Fs::path& file, const Digest& secret, std
                 }
             }
         }
-        const uint64_t k_Hits = g_SnapshotMemHitCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t k_Hits = Counters().m_SnapshotMemHitCount.fetch_add(1, std::memory_order_relaxed) + 1;
         DaemonNoteCacheHit();
         TraceSnapshotLine("daemon-snapshot hit kind=pkg path=" + keyPath.generic_string() +
                           " fast_stat=0 daemon_snapshot_mem_hit=" + std::to_string(k_Hits));
@@ -935,7 +956,7 @@ auto DaemonLookupPackageSnapshot(const Fs::path& file, const Digest& secret, std
     // to caller.
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
-        if (auto* entry = State().m_PkgSnapshots.Get(k_Key))
+        if (const auto* entry = State().m_PkgSnapshots.Get(k_Key))
         {
             if (DigestEqual(entry->m_ContentDigest, cached.m_ContentDigest))
             {
@@ -943,7 +964,7 @@ auto DaemonLookupPackageSnapshot(const Fs::path& file, const Digest& secret, std
             }
         }
     }
-    const uint64_t k_Misses = g_SnapshotMemMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t k_Misses = Counters().m_SnapshotMemMissCount.fetch_add(1, std::memory_order_relaxed) + 1;
     TraceSnapshotLine("daemon-snapshot miss kind=pkg path=" + keyPath.generic_string() +
                       " reason=content_changed misses=" + std::to_string(k_Misses));
     out.m_Stat = (k_PostStat && *k_PostStat == *k_CurStat) ? k_PostStat : std::nullopt;
@@ -985,30 +1006,30 @@ void DaemonStorePackageSnapshot(const Fs::path& file, const Digest& secret, std:
 
 auto DaemonSnapshotMemHitCount() noexcept -> uint64_t
 {
-    return g_SnapshotMemHitCount.load(std::memory_order_relaxed);
+    return Counters().m_SnapshotMemHitCount.load(std::memory_order_relaxed);
 }
 
 auto DaemonSnapshotMemMissCount() noexcept -> uint64_t
 {
-    return g_SnapshotMemMissCount.load(std::memory_order_relaxed);
+    return Counters().m_SnapshotMemMissCount.load(std::memory_order_relaxed);
 }
 
 void DaemonResetSnapshotMemCounts() noexcept
 {
-    g_SnapshotMemHitCount.store(0, std::memory_order_relaxed);
-    g_SnapshotMemMissCount.store(0, std::memory_order_relaxed);
+    Counters().m_SnapshotMemHitCount.store(0, std::memory_order_relaxed);
+    Counters().m_SnapshotMemMissCount.store(0, std::memory_order_relaxed);
 }
 
 // --- Management & stats ---
 
 void DaemonNoteCacheHit() noexcept
 {
-    g_RequestHit.store(true, std::memory_order_relaxed);
+    Counters().m_RequestHit.store(true, std::memory_order_relaxed);
 }
 
 auto DaemonConsumeCacheHit() noexcept -> bool
 {
-    return g_RequestHit.exchange(false, std::memory_order_acq_rel);
+    return Counters().m_RequestHit.exchange(false, std::memory_order_acq_rel);
 }
 
 auto DaemonCacheTotalEntries() -> uint64_t

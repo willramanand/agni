@@ -77,13 +77,13 @@ auto CImportSegments(std::string_view path) -> std::vector<std::string>
     size_t start = 0;
     while (true)
     {
-        const size_t end = path.find("::", start);
-        segments.emplace_back(path.substr(start, end == std::string_view::npos ? end : end - start));
-        if (end == std::string_view::npos)
+        const size_t k_End = path.find("::", start);
+        segments.emplace_back(path.substr(start, k_End == std::string_view::npos ? k_End : k_End - start));
+        if (k_End == std::string_view::npos)
         {
             return segments;
         }
-        start = end + 2;
+        start = k_End + 2;
     }
 }
 

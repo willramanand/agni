@@ -18,7 +18,7 @@ namespace Agni
 // --- 5. In-memory Decoded Snapshot Cache (`std.cxmod` & `.cxpkgmod`) ---
 
 inline constexpr size_t k_SnapshotMemCacheMaxEntries = 64;
-inline constexpr size_t k_SnapshotMemCacheMaxBytes = size_t{128} << 20; // 128 MiB
+inline constexpr size_t k_SnapshotMemCacheMaxBytes = size_t{128} << 20U; // 128 MiB
 
 // Looks up a decoded `StdSnapshot` in the resident daemon by (secret,
 // expected_context_digest, verified MAC digest, byte size). Returns nullopt

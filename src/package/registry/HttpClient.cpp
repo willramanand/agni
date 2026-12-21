@@ -1,3 +1,5 @@
+#include "package/registry/HttpClient.hpp"
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -5,17 +7,14 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-// clang-format off
 #include <windows.h>
+
 #include <aclapi.h>
-// clang-format on
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
-
-#include "package/registry/HttpClient.hpp"
 
 #include "diagnostic_render.hpp"
 #include "package/Error.hpp"
@@ -26,11 +25,13 @@
 #include "protocol/Json.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <expected>
 #include <filesystem>
 #include <fstream>
@@ -106,7 +107,7 @@ auto RegistryDirId(std::string_view canonicalUrl) -> std::string
 
 auto JsonTextView(const std::vector<uint8_t>& bytes) -> std::string
 {
-    return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    return std::string(bytes.begin(), bytes.end());
 }
 
 auto AllowInsecureRegistry() -> bool
@@ -237,34 +238,36 @@ auto AtomicWriteText(const Fs::path& target, std::string_view content, bool owne
     tmp += ".tmp-" + std::to_string(k_Nonce);
     {
 #ifndef _WIN32
-        const mode_t mode = owner_only ? 0600 : 0644;
-        const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL, mode);
-        if (fd < 0)
+        const mode_t k_Mode = ownerOnly ? 0600U : 0644U;
+        const int k_OpenFlags = static_cast<int>(static_cast<unsigned>(O_WRONLY) | static_cast<unsigned>(O_CREAT) |
+                                                 static_cast<unsigned>(O_EXCL));
+        const int k_Fd = ::open(tmp.c_str(), k_OpenFlags, k_Mode);
+        if (k_Fd < 0)
         {
-            return reg_error("PKG0003", "cannot stage file " + tmp.string());
+            return RegError("PKG0003", "cannot stage file " + tmp.string());
         }
         size_t written = 0;
         while (written < content.size())
         {
-            const ssize_t n = ::write(fd, content.data() + written, content.size() - written);
-            if (n <= 0)
+            const ssize_t k_N = ::write(k_Fd, content.data() + written, content.size() - written);
+            if (k_N <= 0)
             {
-                ::close(fd);
+                ::close(k_Fd);
                 Fs::remove(tmp, ec);
-                return reg_error("PKG0003", "cannot write file " + tmp.string());
+                return RegError("PKG0003", "cannot write file " + tmp.string());
             }
-            written += static_cast<size_t>(n);
+            written += static_cast<size_t>(k_N);
         }
-        if (owner_only && ::fchmod(fd, 0600) != 0)
+        if (ownerOnly && ::fchmod(k_Fd, 0600) != 0)
         {
-            ::close(fd);
+            ::close(k_Fd);
             Fs::remove(tmp, ec);
-            return reg_error("PKG0003", "cannot restrict permissions on " + tmp.string());
+            return RegError("PKG0003", "cannot restrict permissions on " + tmp.string());
         }
-        if (::close(fd) != 0)
+        if (::close(k_Fd) != 0)
         {
             Fs::remove(tmp, ec);
-            return reg_error("PKG0003", "cannot finalize file " + tmp.string());
+            return RegError("PKG0003", "cannot finalize file " + tmp.string());
         }
 #else
         if (ownerOnly)
@@ -277,19 +280,21 @@ auto AtomicWriteText(const Fs::path& target, std::string_view content, bool owne
             DWORD needed = 0;
             GetTokenInformation(tokenHandle, TokenUser, nullptr, 0, &needed);
             std::vector<uint8_t> tokBuf(needed);
-            if (needed == 0 || !GetTokenInformation(tokenHandle, TokenUser, tokBuf.data(), needed, &needed))
+            if (needed < sizeof(TOKEN_USER) ||
+                !GetTokenInformation(tokenHandle, TokenUser, tokBuf.data(), needed, &needed))
             {
                 CloseHandle(tokenHandle);
                 return RegError("PKG0003", "cannot query user SID for credentials ACL");
             }
-            const auto* user = reinterpret_cast<const TOKEN_USER*>(tokBuf.data());
+            TOKEN_USER user{};
+            std::memcpy(&user, tokBuf.data(), sizeof(TOKEN_USER));
             EXPLICIT_ACCESSW ea{};
             ea.grfAccessPermissions = FILE_ALL_ACCESS;
             ea.grfAccessMode = SET_ACCESS;
             ea.grfInheritance = NO_INHERITANCE;
             ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
             ea.Trustee.TrusteeType = TRUSTEE_IS_USER;
-            ea.Trustee.ptstrName = static_cast<LPWSTR>(user->User.Sid);
+            ea.Trustee.ptstrName = static_cast<LPWSTR>(user.User.Sid);
             PACL newDacl = nullptr;
             if (SetEntriesInAclW(1, &ea, nullptr, &newDacl) != ERROR_SUCCESS || !newDacl)
             {
@@ -339,7 +344,8 @@ auto AtomicWriteText(const Fs::path& target, std::string_view content, bool owne
         }
         else
         {
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+            std::ofstream out(tmp, static_cast<std::ios::openmode>(static_cast<unsigned>(std::ios::binary) |
+                                                                   static_cast<unsigned>(std::ios::trunc)));
             if (!out)
             {
                 return RegError("PKG0003", "cannot stage file " + tmp.string());
@@ -368,21 +374,21 @@ auto CheckCredentialsPermissions(const Fs::path& credPath) -> std::expected<void
 {
 #ifndef _WIN32
     struct stat st{};
-    if (::lstat(cred_path.c_str(), &st) == 0)
+    if (::lstat(credPath.c_str(), &st) == 0)
     {
         if (!S_ISREG(st.st_mode))
         {
-            return reg_error("PKG0003",
-                             "credentials file " + cred_path.string() + " must be a regular file (not a symlink)");
+            return RegError("PKG0003",
+                            "credentials file " + credPath.string() + " must be a regular file (not a symlink)");
         }
         if (st.st_uid != ::getuid())
         {
-            return reg_error("PKG0003", "credentials file " + cred_path.string() + " is not owned by the current user");
+            return RegError("PKG0003", "credentials file " + credPath.string() + " is not owned by the current user");
         }
-        if ((st.st_mode & 0077) != 0)
+        if ((st.st_mode & 0077U) != 0U)
         {
-            return reg_error("PKG0003", "credentials file " + cred_path.string() +
-                                            " is accessible by group/others; fix with `chmod 600`");
+            return RegError("PKG0003", "credentials file " + credPath.string() +
+                                           " is accessible by group/others; fix with `chmod 600`");
         }
     }
 #else
@@ -401,8 +407,8 @@ auto FindCurlProgram() -> std::expected<std::string, Error>
     constexpr char k_Sep = ';';
     constexpr const char* k_Name = "curl.exe";
 #else
-    constexpr char sep = ':';
-    constexpr const char* name = "curl";
+    constexpr char k_Sep = ':';
+    constexpr const char* k_Name = "curl";
 #endif
     const auto k_PathVal = TryEnvironmentValue("PATH");
     if (!k_PathVal)
@@ -551,14 +557,23 @@ auto HttpRequest(const std::string& method, const std::string& url,
     }
     if (reqBody != nullptr)
     {
-        std::ofstream reqOut(k_ReqPath, std::ios::binary | std::ios::trunc);
+        std::ofstream reqOut(k_ReqPath, static_cast<std::ios::openmode>(static_cast<unsigned>(std::ios::binary) |
+                                                                        static_cast<unsigned>(std::ios::trunc)));
         if (!reqOut)
         {
             return RegError("PKG0002", "cannot stage HTTP request payload");
         }
         if (!reqBody->empty())
         {
-            reqOut.write(reinterpret_cast<const char*>(reqBody->data()), static_cast<std::streamsize>(reqBody->size()));
+            std::array<char, 65536> buf{};
+            size_t written = 0;
+            while (written < reqBody->size())
+            {
+                const size_t k_Chunk = std::min(buf.size(), reqBody->size() - written);
+                std::memcpy(buf.data(), reqBody->data() + written, k_Chunk);
+                reqOut.write(buf.data(), static_cast<std::streamsize>(k_Chunk));
+                written += k_Chunk;
+            }
         }
         reqOut.close();
         const auto k_EscReq = EscapeCurlCfg("@" + k_ReqPath.string());
@@ -623,7 +638,21 @@ auto HttpRequest(const std::string& method, const std::string& url,
             std::ifstream bf(k_OutPath, std::ios::binary);
             if (k_Sz > 0)
             {
-                bf.read(reinterpret_cast<char*>(resp.m_Body.data()), static_cast<std::streamsize>(k_Sz));
+                std::array<char, 65536> buf{};
+                size_t got = 0;
+                const size_t k_Total = static_cast<size_t>(k_Sz);
+                while (got < k_Total && bf)
+                {
+                    const size_t k_Chunk = std::min(buf.size(), k_Total - got);
+                    bf.read(buf.data(), static_cast<std::streamsize>(k_Chunk));
+                    const auto k_Read = static_cast<size_t>(bf.gcount());
+                    if (k_Read == 0)
+                    {
+                        break;
+                    }
+                    std::memcpy(resp.m_Body.data() + got, buf.data(), k_Read);
+                    got += k_Read;
+                }
             }
         }
     }
@@ -636,8 +665,8 @@ auto BodyErrorHint(const HttpResponse& resp) -> std::string
     {
         return {};
     }
-    const std::string k_Text(reinterpret_cast<const char*>(resp.m_Body.data()),
-                             std::min(resp.m_Body.size(), size_t{4096}));
+    const size_t k_PreviewLen = std::min(resp.m_Body.size(), size_t{4096});
+    const std::string k_Text(resp.m_Body.begin(), resp.m_Body.begin() + static_cast<std::ptrdiff_t>(k_PreviewLen));
     auto parsed = Agni::Protocol::TryParseJson(k_Text);
     if (!parsed.m_Value)
     {

@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_CACHE_CGU_KEYS_INTERNAL_H_
-#define AGNI_SRC_CACHE_CGU_KEYS_INTERNAL_H_
+#pragma once
 
 #include <cstddef>
 #include <string>
@@ -18,5 +17,3 @@ void AppendImportedSurfaces(Hasher& hasher, const Program& program, size_t index
 void CollectBodyCallsStmt(const Stmt& st, std::vector<std::string_view>& out);
 
 } // namespace Agni::CacheInternal
-
-#endif // AGNI_SRC_CACHE_CGU_KEYS_INTERNAL_H_

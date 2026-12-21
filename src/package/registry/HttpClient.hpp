@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_PACKAGE_REGISTRY_HTTP_CLIENT_HPP_
-#define AGNI_SRC_PACKAGE_REGISTRY_HTTP_CLIENT_HPP_
+#pragma once
 
 #include "package/Error.hpp"
 #include "registry_source.hpp"
@@ -74,5 +73,3 @@ auto HydrateConfigJson(RegistryConfig& cfg, bool offline, bool allowRemote, bool
                        bool fillDl = true) -> std::expected<void, Error>;
 
 } // namespace Agni::Project::RegistryInternal
-
-#endif // AGNI_SRC_PACKAGE_REGISTRY_HTTP_CLIENT_HPP_

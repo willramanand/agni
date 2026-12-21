@@ -13,6 +13,7 @@
 #include "base/Hash.hpp"
 #include "base/LengthPrefix.hpp"
 #include "cache/CguKeys.hpp"
+#include "cache/DigestBytes.hpp"
 #include "cache/RecordFields.hpp"
 #include "model/Ast.hpp"
 #include "model/BodyEffects.hpp"
@@ -175,7 +176,7 @@ auto UnitEffectMultisetDigest(const Program& program, size_t index, const Summar
     if (k_Skipped && summaryReach && index < program.m_BodySummaries->m_Predict.size())
     {
         const auto& pred = program.m_BodySummaries->m_Predict[index];
-        const std::string k_Key(reinterpret_cast<const char*>(pred.data()), pred.size());
+        const std::string k_Key = CacheInternal::DigestBytes(pred);
         if (const auto k_UIt = summaryReach->m_Units.find(k_Key); k_UIt != summaryReach->m_Units.end())
         {
             for (const auto& [k_FnName, k_Sr] : k_UIt->second)

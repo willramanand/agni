@@ -42,7 +42,7 @@ auto HistogramJson(const Histogram& counts) -> std::string
         {
             out += ',';
         }
-        out += Agni::Support::JsonString(std::string(k_Name)) + ":" + std::to_string(k_Count);
+        out += Agni::Support::JsonString(k_Name) + ":" + std::to_string(k_Count);
     }
     return out + "}";
 }

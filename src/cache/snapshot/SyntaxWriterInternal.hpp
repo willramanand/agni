@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_CACHE_SNAPSHOT_SYNTAX_WRITER_INTERNAL_HPP_
-#define AGNI_SRC_CACHE_SNAPSHOT_SYNTAX_WRITER_INTERNAL_HPP_
+#pragma once
 
 #include <cstddef>
 #include <cstdint>
@@ -145,8 +144,8 @@ public:
         {
             return;
         }
-        m_Buf.push_back(static_cast<char>(v & 0xFFu));
-        m_Buf.push_back(static_cast<char>((v >> 8u) & 0xFFu));
+        m_Buf.push_back(static_cast<char>(static_cast<uint32_t>(v) & 0xFFu));
+        m_Buf.push_back(static_cast<char>((static_cast<uint32_t>(v) >> 8u) & 0xFFu));
         CheckBufLimit();
     }
 
@@ -188,7 +187,7 @@ public:
     void WriteVarInt(int64_t v)
     {
         const uint64_t k_Uv = static_cast<uint64_t>(v);
-        const uint64_t k_Zz = (k_Uv << 1u) ^ static_cast<uint64_t>(v >> 63);
+        const uint64_t k_Zz = (k_Uv << 1u) ^ (uint64_t{0} - (k_Uv >> 63u));
         WriteVarUint(k_Zz);
     }
 
@@ -353,5 +352,3 @@ struct AstEncoder
 };
 
 } // namespace Agni::SyntaxCodecInternal
-
-#endif // AGNI_SRC_CACHE_SNAPSHOT_SYNTAX_WRITER_INTERNAL_HPP_

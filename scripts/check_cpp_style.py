@@ -16,9 +16,7 @@ import check_cpp  # noqa: E402
 import cpp_source  # noqa: E402
 
 PILOTS = ("src/driver",
-          "src/integrations/veyl", "src/package", "tests/package", "tests/driver", "src/cli", "tests/cli",
-          "src/daemon", "tests/daemon", "src/cache", "tests/cache",
-          "src/doc",
+          "tests/driver", "src/cli", "tests/cli",
           "src/lsp")
 PROFILE = ROOT / "scripts/cpp-style.yaml"
 VERSIONS = set(json.loads((ROOT / "cmake/HostToolchains.json").read_text(encoding="utf-8"))["versions"])

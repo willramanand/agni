@@ -1,5 +1,6 @@
 #include "cache/CguKeys.hpp"
 #include "cache/CguKeysInternal.hpp"
+#include "cache/DigestBytes.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -736,7 +737,7 @@ auto UnitProviderContextDigest(const Program& program, size_t index) -> std::str
     }
     HashField(hasher, masked.GetDigest());
     const auto k_Digest = hasher.GetDigest();
-    return {reinterpret_cast<const char*>(k_Digest.data()), k_Digest.size()};
+    return CacheInternal::DigestBytes(k_Digest);
 }
 
 } // namespace Agni

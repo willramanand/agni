@@ -352,7 +352,8 @@ auto PackageReuse() -> bool
     if (!Require(k_Reused.m_SnapshotHydration && !k_Reused.m_SnapshotHydration->m_AnyStaleOnDisk &&
                      k_Reused.m_Units.size() == 2 && k_Reused.m_Units[1]->m_SnapshotHydrated,
                  "hydrate current package source") ||
-        !Require(!k_Reused.m_SnapshotHydration->m_UnitFixups.at(0) && k_Reused.m_SnapshotHydration->m_UnitFixups.at(1) &&
+        !Require(!k_Reused.m_SnapshotHydration->m_UnitFixups.at(0) &&
+                     k_Reused.m_SnapshotHydration->m_UnitFixups.at(1) &&
                      k_Reused.m_Units[1]->m_Module.m_Name == "root.child",
                  "attach only the imported unit at its walk index"))
     {

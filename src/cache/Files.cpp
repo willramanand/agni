@@ -60,7 +60,7 @@ auto AtomicWriteFile(const Fs::path& dir, const std::string& name, std::string_v
 #ifdef _WIN32
     const unsigned long k_Pid = static_cast<unsigned long>(_getpid());
 #else
-    const unsigned long pid = static_cast<unsigned long>(::getpid());
+    const unsigned long k_Pid = static_cast<unsigned long>(::getpid());
 #endif
     const Fs::path k_Staged =
         k_Norm / ("." + name + ".tmp-" + std::to_string(k_Pid) + "-" + std::to_string(++writeSeq));

@@ -45,13 +45,13 @@ auto ReadLe32(const uint8_t* p) -> uint32_t
 void WriteLe16(std::vector<uint8_t>& out, uint16_t v)
 {
     out.push_back(static_cast<uint8_t>(v & 0xFFU));
-    out.push_back(static_cast<uint8_t>((v >> 8U) & 0xFFU));
+    out.push_back(static_cast<uint8_t>((static_cast<unsigned>(v) >> 8U) & 0xFFU));
 }
 
 void WriteLe32(std::vector<uint8_t>& out, uint32_t v)
 {
     out.push_back(static_cast<uint8_t>(v & 0xFFU));
-    out.push_back(static_cast<uint8_t>((v >> 8U) & 0xFFU));
+    out.push_back(static_cast<uint8_t>((static_cast<unsigned>(v) >> 8U) & 0xFFU));
     out.push_back(static_cast<uint8_t>((v >> 16U) & 0xFFU));
     out.push_back(static_cast<uint8_t>((v >> 24U) & 0xFFU));
 }
@@ -84,7 +84,7 @@ auto BitStream::ReadBits(int n) -> std::expected<uint32_t, Error>
 
 void BitStream::AlignByte()
 {
-    const int k_Drop = m_BitCnt & 7;
+    const int k_Drop = static_cast<int>(static_cast<unsigned>(m_BitCnt) & 7U);
     m_BitBuf >>= static_cast<unsigned>(k_Drop);
     m_BitCnt -= k_Drop;
 }
@@ -130,7 +130,7 @@ auto HuffTable::Build(const uint8_t* lengths, size_t numSyms) -> std::expected<v
     uint16_t total = 0;
     for (int b = 1; b <= k_MaxBits; ++b)
     {
-        left <<= 1;
+        left = static_cast<int>(static_cast<unsigned>(left) << 1U);
         left -= static_cast<int>(m_Counts[static_cast<size_t>(b)]);
         if (left < 0)
         {
@@ -153,9 +153,9 @@ auto HuffTable::Build(const uint8_t* lengths, size_t numSyms) -> std::expected<v
 
 auto HuffTable::Decode(BitStream& bs) const -> std::expected<uint16_t, Error>
 {
-    int code = 0;
-    int first = 0;
-    int index = 0;
+    uint32_t code = 0;
+    uint32_t first = 0;
+    size_t index = 0;
     for (int len = 1; len <= k_MaxBits; ++len)
     {
         const auto k_Bit = bs.ReadBits(1);
@@ -163,16 +163,16 @@ auto HuffTable::Decode(BitStream& bs) const -> std::expected<uint16_t, Error>
         {
             return std::unexpected(k_Bit.error());
         }
-        code |= static_cast<int>(*k_Bit);
-        const int k_Count = m_Counts[static_cast<size_t>(len)];
-        if (code - k_Count < first)
+        code |= *k_Bit;
+        const uint32_t k_Count = m_Counts[static_cast<size_t>(len)];
+        if (code < first + k_Count)
         {
-            return m_Symbols[static_cast<size_t>(index) + (static_cast<size_t>(code) - static_cast<size_t>(first))];
+            return m_Symbols[index + static_cast<size_t>(code - first)];
         }
         index += k_Count;
         first += k_Count;
-        first <<= 1;
-        code <<= 1;
+        first <<= 1U;
+        code <<= 1U;
     }
     return RegError("PKG0007", "invalid Huffman symbol in archive");
 }

@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_PACKAGE_REGISTRY_TAR_ARCHIVE_HPP_
-#define AGNI_SRC_PACKAGE_REGISTRY_TAR_ARCHIVE_HPP_
+#pragma once
 
 #include "package/Error.hpp"
 #include "registry_source.hpp"
@@ -59,5 +58,3 @@ auto UnpackTarGzVerified(const std::vector<uint8_t>& bytes, const std::filesyste
 auto PackTarGzDeterministic(const std::filesystem::path& packageRoot) -> std::expected<PackedArchive, Error>;
 
 } // namespace Agni::Project::RegistryInternal
-
-#endif // AGNI_SRC_PACKAGE_REGISTRY_TAR_ARCHIVE_HPP_

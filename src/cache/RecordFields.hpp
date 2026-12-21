@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <string_view>
 
@@ -18,7 +20,9 @@ inline void HashField(Hasher& hasher, std::string_view bytes)
 }
 inline void HashField(Hasher& hasher, const Digest& digest)
 {
-    HashField(hasher, std::string_view(reinterpret_cast<const char*>(digest.data()), digest.size()));
+    std::array<char, k_HashSize> bytes{};
+    std::memcpy(bytes.data(), digest.data(), digest.size());
+    HashField(hasher, std::string_view(bytes.data(), bytes.size()));
 }
 inline constexpr size_t k_HexSize = 2 * k_HashSize;
 

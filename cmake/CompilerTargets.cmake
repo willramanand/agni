@@ -109,9 +109,7 @@ agni_host_core(agni_ast_arena)
 add_library(agni_cache_key STATIC src/cache/KeyFile.cpp)
 target_include_directories(agni_cache_key PUBLIC src)
 target_link_libraries(agni_cache_key PRIVATE agni_platform)
-target_compile_features(agni_cache_key PUBLIC cxx_std_23)
-set_target_properties(agni_cache_key PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_cache_key PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_cache_key)
 if(WIN32)
   target_link_libraries(agni_cache_key PUBLIC bcrypt advapi32)
 endif()
@@ -132,16 +130,12 @@ add_library(agni_syntax_codec STATIC src/cache/snapshot/SyntaxCodec.cpp
   src/cache/snapshot/SyntaxWriterDecls.cpp)
 target_include_directories(agni_syntax_codec PUBLIC src)
 target_link_libraries(agni_syntax_codec PUBLIC agni_ast_arena PRIVATE agni_cache_hash)
-target_compile_features(agni_syntax_codec PRIVATE cxx_std_23)
-set_target_properties(agni_syntax_codec PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_syntax_codec PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_syntax_codec)
 
 # Raw program tables and scalar encoding have no checker or driver dependency.
 add_library(agni_snapshot_format STATIC src/cache/snapshot/ProgramTables.cpp)
 target_include_directories(agni_snapshot_format PUBLIC src)
-target_compile_features(agni_snapshot_format PRIVATE cxx_std_23)
-set_target_properties(agni_snapshot_format PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_snapshot_format PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_snapshot_format)
 
 # The shared spelling and builder layer has no driver or backend dependency.
 add_library(agni_ir STATIC src/ir/OperandText.cpp src/ir/RecordLayout.cpp
@@ -429,6 +423,31 @@ set_source_files_properties(
   src/sema/types/VoidResult.cpp
   src/ir/TypeShape.cpp src/ir/DataLayout.cpp src/ir/ArrayPassing.cpp
   src/ir/CheckedShape.cpp src/ir/Reflection.cpp src/ffi/CHeader.cpp
+  src/cache/Summary.cpp src/cache/SummaryReport.cpp src/cache/Products.cpp
+  src/cache/StatIndex.cpp src/cache/ObjectStore.cpp src/cache/Files.cpp
+  src/cache/Manifest.cpp src/cache/InputManifest.cpp src/cache/CguKeys.cpp
+  src/cache/CguKeysContext.cpp src/cache/InstanceVerdict.cpp
+  src/cache/PartitionEffects.cpp src/cache/PartitionMemo.cpp
+  src/cache/SurfaceDependencies.cpp src/cache/SummaryFormat.cpp
+  src/cache/SummaryFiles.cpp src/cache/StdlibFormat.cpp
+  src/cache/snapshot/PointerLookup.cpp src/cache/snapshot/ModelWriter.cpp
+  src/cache/snapshot/ModelWriterTypes.cpp src/cache/snapshot/ModelWriterExprs.cpp
+  src/cache/snapshot/ModelWriterFunctions.cpp src/cache/snapshot/ModelWriterDecls.cpp
+  src/cache/snapshot/ModelReader.cpp src/cache/snapshot/ModelReaderTypes.cpp
+  src/cache/snapshot/ModelReaderExprs.cpp src/cache/snapshot/ModelReaderFunctions.cpp
+  src/cache/snapshot/ModelReaderDecls.cpp src/cache/snapshot/PackageSurface.cpp
+  src/cache/snapshot/PackageSurfaceWrite.cpp src/cache/snapshot/PackageSurfaceDeps.cpp
+  src/cache/snapshot/Hydrate.cpp src/cache/snapshot/HydrateFixups.cpp
+  src/cache/snapshot/HydrateTables.cpp src/cache/snapshot/Manifest.cpp
+  src/cache/snapshot/SnapshotStore.cpp src/cache/snapshot/SnapshotWriter.cpp
+  src/cache/snapshot/SnapshotWriterDeps.cpp src/cache/snapshot/SnapshotWriterTables.cpp
+  src/cache/snapshot/SnapshotWriterMerge.cpp src/cache/snapshot/PackageStore.cpp
+  src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp
+  src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp
+  src/daemon/WireProtocol.cpp src/daemon/DaemonCache.cpp src/daemon/WarmProgram.cpp
+  src/lint/SourceIndex.cpp src/lint/IntegerBounds.cpp src/lint/SafetyComments.cpp
+  src/lint/LocalUses.cpp src/lint/UnitRules.cpp src/lint/UnitDeclarations.cpp
+  src/lint/DeclarationRules.cpp src/lint/CallableHygiene.cpp src/lint/StatementChecks.cpp
   PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 # The no-op build check (P1c 15, D70): shared by file and project builds, no LLVM (the worker pool lives in
 # crux_frontend since P2 b3: the loader prefetches on it).
@@ -600,6 +619,11 @@ target_link_libraries(crux_codegen PUBLIC agni_partition crux_frontend crux_noop
 target_compile_features(crux_codegen PRIVATE cxx_std_23)
 set_target_properties(crux_codegen PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(crux_codegen PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+set_source_files_properties(
+  src/cache/StdlibCache.cpp src/cache/StdlibEligibility.cpp
+  src/cache/StdlibFiles.cpp src/cache/StdlibObjects.cpp
+  src/cache/StdlibSummaries.cpp src/cache/SummaryReach.cpp
+  PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
 add_library(agni_markdown STATIC src/doc/markdown/Markdown.cpp)
 target_include_directories(agni_markdown PUBLIC src)
 agni_host_core(agni_markdown)
@@ -616,9 +640,7 @@ add_library(agni_doc STATIC
 )
 target_include_directories(agni_doc PUBLIC src)
 target_link_libraries(agni_doc PUBLIC agni_markdown crux_frontend agni_protocol)
-target_compile_features(agni_doc PRIVATE cxx_std_23)
-set_target_properties(agni_doc PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_doc PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_doc)
 
 # Compile the compiler once. A private, build-only entry point compiles the
 # formatter before it can be linked into the installed project and file tool.
@@ -634,9 +656,7 @@ target_compile_options(agni_compiler PRIVATE -fno-exceptions -fno-rtti -Wall -We
 add_library(agni_veyl_export STATIC src/integrations/veyl/ModelExport.cpp)
 target_link_libraries(agni_veyl_export PUBLIC crux_frontend)
 target_include_directories(agni_veyl_export SYSTEM PRIVATE third_party/tomlplusplus)
-target_compile_features(agni_veyl_export PRIVATE cxx_std_23)
-set_target_properties(agni_veyl_export PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni_veyl_export PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni_veyl_export)
 add_executable(agni_bootstrap src/cli/bootstrap_main.cc)
 target_link_libraries(agni_bootstrap PRIVATE agni_compiler agni_veyl_export)
 target_compile_features(agni_bootstrap PRIVATE cxx_std_23)

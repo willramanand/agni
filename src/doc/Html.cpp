@@ -536,8 +536,8 @@ private:
         bool code = false;
         for (size_t line = 0; line <= text.size();)
         {
-            const size_t end = std::min(text.find('\n', line), text.size());
-            const std::string_view k_Row = text.substr(line, end - line);
+            const size_t k_End = std::min(text.find('\n', line), text.size());
+            const std::string_view k_Row = text.substr(line, k_End - line);
             const auto k_First = k_Row.find_first_not_of(" \t\r");
             const std::string_view k_Stripped = k_First == std::string_view::npos ? "" : k_Row.substr(k_First);
             if (k_Stripped.starts_with("```"))
@@ -610,7 +610,7 @@ private:
                 at = k_Close + 1;
             }
             source += '\n';
-            line = end + 1;
+            line = k_End + 1;
         }
         const auto k_Rendered = Agni::Doc::RenderMarkdown(source);
         if (k_Rendered.m_Error)
@@ -1006,12 +1006,12 @@ private:
         size_t number = 1;
         for (size_t line = 0; line <= text.size(); ++number)
         {
-            const size_t end = std::min(text.find('\n', line), text.size());
+            const size_t k_End = std::min(text.find('\n', line), text.size());
             if (line == text.size() && line != 0)
             {
                 break;
             }
-            auto row = text.substr(line, end - line);
+            auto row = text.substr(line, k_End - line);
             if (row.ends_with('\r'))
             {
                 row.remove_suffix(1);
@@ -1026,7 +1026,7 @@ private:
             out += "</a>";
             out += Escape(row);
             out += "</span>";
-            line = end + 1;
+            line = k_End + 1;
         }
         return Page(file, path, "", out + "</pre>\n");
     }
@@ -1096,8 +1096,8 @@ auto RenderSite(std::string_view docJson, const SourceTexts& sources) -> Site
 {
     Site site;
     Agni::Protocol::JsonLimits limits;
-    limits.m_MaxArray = limits.m_MaxNodes = size_t{1} << 26;
-    limits.m_MaxString = size_t{1} << 28;
+    limits.m_MaxArray = limits.m_MaxNodes = size_t{1} << 26U;
+    limits.m_MaxString = size_t{1} << 28U;
     auto parsed = Agni::Protocol::TryParseJson(docJson, limits);
     if (!parsed.m_Value)
     {

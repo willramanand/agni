@@ -30,8 +30,8 @@ namespace Agni::Doc
 // documents nothing).
 struct DocBlock
 {
-    Span m_Span;
-    size_t m_Target;
+    Span m_Span{};
+    size_t m_Target = 0;
 };
 auto DocBlocks(const std::string& text, const std::vector<Trivia>& trivia) -> std::vector<DocBlock>;
 

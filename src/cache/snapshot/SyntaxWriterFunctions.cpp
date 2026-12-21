@@ -220,31 +220,31 @@ void AstEncoder::WriteFunction(const Function& f)
         uint8_t cbits = 0;
         if (c.m_Assigned)
         {
-            cbits |= (1u << 0);
+            cbits |= (1u << 0u);
         }
         if (c.m_Receiver)
         {
-            cbits |= (1u << 1);
+            cbits |= (1u << 1u);
         }
         if (c.m_Called)
         {
-            cbits |= (1u << 2);
+            cbits |= (1u << 2u);
         }
         if (c.m_ByCopy)
         {
-            cbits |= (1u << 3);
+            cbits |= (1u << 3u);
         }
         if (c.m_WrittenThrough)
         {
-            cbits |= (1u << 4);
+            cbits |= (1u << 4u);
         }
         if (c.m_Moved)
         {
-            cbits |= (1u << 5);
+            cbits |= (1u << 5u);
         }
         if (c.m_Consumed)
         {
-            cbits |= (1u << 6);
+            cbits |= (1u << 6u);
         }
         m_W.WriteU8(cbits);
         m_W.WriteU8(c.m_Reborrow);

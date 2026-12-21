@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -54,7 +53,9 @@ auto BuildSignedRecord(std::string_view payload) -> std::string
     std::string out;
     out.reserve(Agni::k_AstCodecHeaderBytes + payload.size());
     out.append(prefix);
-    out.append(reinterpret_cast<const char*>(k_D.data()), k_D.size());
+    const size_t k_DigestOffset = out.size();
+    out.resize(k_DigestOffset + k_D.size());
+    std::memcpy(out.data() + k_DigestOffset, k_D.data(), k_D.size());
     out.append(payload);
     return out;
 }
@@ -147,43 +148,41 @@ test "corpus_smoke" {
 )CX";
 
     Agni::Source source{"corpus.agni", k_SrcText, {}};
-    try
+    if (!source.TryValidate())
     {
-        if (!source.TryValidate())
-        {
-            std::cerr << "FAIL: corpus validate failed\n";
-            return false;
-        }
-        const auto k_Tokens = Agni::Lex(source);
-        const Agni::Module k_Parsed = Agni::Parse(source, k_Tokens);
-        if (!source.m_Diagnostics.empty())
-        {
-            std::cerr << "FAIL: corpus parse had " << source.m_Diagnostics.size()
-                      << " diagnostics: " << source.m_Diagnostics.front().m_Message << "\n";
-            return false;
-        }
-        const auto k_Encoded = Agni::EncodeModuleAst(k_Parsed);
-        if (!k_Encoded)
-        {
-            std::cerr << "FAIL: encode_module_ast returned nullopt\n";
-            return false;
-        }
-        Agni::Module decoded;
-        if (!Agni::DecodeModuleAst(k_Encoded->m_Bytes, source.m_Text.size(), decoded))
-        {
-            std::cerr << "FAIL: decode_module_ast failed on valid corpus\n";
-            return false;
-        }
-        std::string mismatch;
-        if (!Agni::ParsedModulesEquivalent(k_Parsed, decoded, &mismatch))
-        {
-            std::cerr << "FAIL: decoded module != parsed: " << mismatch << "\n";
-            return false;
-        }
-        // L10.10 Part 1: verify AST + codec roundtrip for async interface
-        // requirements, H.m.Op / Self.m.Op associated op paths, async closures, and
-        // async fn main.
-        const std::string k_L1010Src = R"CX(module l10_10_codec;
+        std::cerr << "FAIL: corpus validate failed\n";
+        return false;
+    }
+    const auto k_Tokens = Agni::Lex(source);
+    const Agni::Module k_Parsed = Agni::Parse(source, k_Tokens);
+    if (!source.m_Diagnostics.empty())
+    {
+        std::cerr << "FAIL: corpus parse had " << source.m_Diagnostics.size()
+                  << " diagnostics: " << source.m_Diagnostics.front().m_Message << "\n";
+        return false;
+    }
+    const auto k_Encoded = Agni::EncodeModuleAst(k_Parsed);
+    if (!k_Encoded)
+    {
+        std::cerr << "FAIL: encode_module_ast returned nullopt\n";
+        return false;
+    }
+    Agni::Module decoded;
+    if (!Agni::DecodeModuleAst(k_Encoded->m_Bytes, source.m_Text.size(), decoded))
+    {
+        std::cerr << "FAIL: decode_module_ast failed on valid corpus\n";
+        return false;
+    }
+    std::string mismatch;
+    if (!Agni::ParsedModulesEquivalent(k_Parsed, decoded, &mismatch))
+    {
+        std::cerr << "FAIL: decoded module != parsed: " << mismatch << "\n";
+        return false;
+    }
+    // L10.10 Part 1: verify AST + codec roundtrip for async interface
+    // requirements, H.m.Op / Self.m.Op associated op paths, async closures, and
+    // async fn main.
+    const std::string k_L1010Src = R"CX(module l10_10_codec;
 
 pub struct Holder<T> {
     pub item: T;
@@ -205,72 +204,62 @@ pub async fn main(): i32 {
     return 0;
 }
 )CX";
-        Agni::Source l10Source{"l10_10_codec.agni", k_L1010Src, {}};
-        if (!l10Source.TryValidate())
-        {
-            std::cerr << "FAIL: l10_10 validate failed\n";
-            return false;
-        }
-        const auto k_L10Tokens = Agni::Lex(l10Source);
-        Agni::SyntaxLayout l10Layout;
-        Agni::Module l10Parsed = Agni::Parse(l10Source, k_L10Tokens, {.m_Layout = &l10Layout});
-        if (!l10Source.m_Diagnostics.empty())
-        {
-            std::cerr << "FAIL: l10_10 parse had " << l10Source.m_Diagnostics.size()
-                      << " diagnostics: " << l10Source.m_Diagnostics.front().m_Message << "\n";
-            return false;
-        }
-        if (l10Parsed.m_Interfaces.size() != 1 || !l10Parsed.m_Interfaces[0].HasAsyncRequirement())
-        {
-            std::cerr << "FAIL: interface async requirement flag missing in AST\n";
-            return false;
-        }
-        bool sawAsyncClosure = false;
-        bool sawAsyncMain = false;
-        for (const auto& fn : l10Parsed.m_Functions)
-        {
-            if (fn.IsAsyncClosure())
-            {
-                sawAsyncClosure = true;
-            }
-            if (fn.m_Name == "main" && fn.m_AsyncFunction)
-            {
-                sawAsyncMain = true;
-            }
-        }
-        if (!sawAsyncClosure || !sawAsyncMain)
-        {
-            std::cerr << "FAIL: async closure or async fn main missing in AST\n";
-            return false;
-        }
-        const auto k_L10Enc = Agni::EncodeModuleAst(l10Parsed);
-        if (!k_L10Enc)
-        {
-            std::cerr << "FAIL: encode_module_ast failed on l10_10 fixture\n";
-            return false;
-        }
-        Agni::Module l10Dec;
-        if (!Agni::DecodeModuleAst(k_L10Enc->m_Bytes, l10Source.m_Text.size(), l10Dec))
-        {
-            std::cerr << "FAIL: decode_module_ast failed on l10_10 fixture\n";
-            return false;
-        }
-        if (!Agni::ParsedModulesEquivalent(l10Parsed, l10Dec, &mismatch))
-        {
-            std::cerr << "FAIL: decoded l10_10 module != parsed: " << mismatch << "\n";
-            return false;
-        }
-        return true;
-    }
-    catch (const std::exception& ex)
+    Agni::Source l10Source{"l10_10_codec.agni", k_L1010Src, {}};
+    if (!l10Source.TryValidate())
     {
-        std::cerr << "FAIL: exception in corpus test: " << ex.what() << "\n";
-        for (const auto& d : source.m_Diagnostics)
-        {
-            std::cerr << "  diag: " << d.m_Message << "\n";
-        }
+        std::cerr << "FAIL: l10_10 validate failed\n";
         return false;
     }
+    const auto k_L10Tokens = Agni::Lex(l10Source);
+    Agni::SyntaxLayout l10Layout;
+    const Agni::Module k_L10Parsed = Agni::Parse(l10Source, k_L10Tokens, {.m_Layout = &l10Layout});
+    if (!l10Source.m_Diagnostics.empty())
+    {
+        std::cerr << "FAIL: l10_10 parse had " << l10Source.m_Diagnostics.size()
+                  << " diagnostics: " << l10Source.m_Diagnostics.front().m_Message << "\n";
+        return false;
+    }
+    if (k_L10Parsed.m_Interfaces.size() != 1 || !k_L10Parsed.m_Interfaces[0].HasAsyncRequirement())
+    {
+        std::cerr << "FAIL: interface async requirement flag missing in AST\n";
+        return false;
+    }
+    bool sawAsyncClosure = false;
+    bool sawAsyncMain = false;
+    for (const auto& fn : k_L10Parsed.m_Functions)
+    {
+        if (fn.IsAsyncClosure())
+        {
+            sawAsyncClosure = true;
+        }
+        if (fn.m_Name == "main" && fn.m_AsyncFunction)
+        {
+            sawAsyncMain = true;
+        }
+    }
+    if (!sawAsyncClosure || !sawAsyncMain)
+    {
+        std::cerr << "FAIL: async closure or async fn main missing in AST\n";
+        return false;
+    }
+    const auto k_L10Enc = Agni::EncodeModuleAst(k_L10Parsed);
+    if (!k_L10Enc)
+    {
+        std::cerr << "FAIL: encode_module_ast failed on l10_10 fixture\n";
+        return false;
+    }
+    Agni::Module l10Dec;
+    if (!Agni::DecodeModuleAst(k_L10Enc->m_Bytes, l10Source.m_Text.size(), l10Dec))
+    {
+        std::cerr << "FAIL: decode_module_ast failed on l10_10 fixture\n";
+        return false;
+    }
+    if (!Agni::ParsedModulesEquivalent(k_L10Parsed, l10Dec, &mismatch))
+    {
+        std::cerr << "FAIL: decoded l10_10 module != parsed: " << mismatch << "\n";
+        return false;
+    }
+    return true;
 }
 
 auto TestRejectMalformedAndBounds() -> bool
@@ -315,7 +304,7 @@ auto TestRejectMalformedAndBounds() -> bool
     // 3. Bit flip in payload (checksum mismatch)
     {
         std::string bad = k_Valid;
-        bad.back() ^= 0x01;
+        bad.back() = static_cast<char>(static_cast<unsigned char>(bad.back()) ^ 0x01U);
         if (Agni::DecodeModuleAst(bad, source.m_Text.size(), out))
         {
             std::cerr << "FAIL: corrupted payload accepted\n";
@@ -516,7 +505,7 @@ auto TestDaemonAstCacheLifecycle() -> bool
     Agni::DaemonStoreModuleAst(modPath, *k_St1, s1, {}, k_M1);
 
     Agni::ModuleAstLookup hit;
-    if (!Agni::DaemonLookupModuleAst(modPath, 1U << 20, hit) || !hit.m_SourceHit || !hit.m_AstHit || !hit.m_AstBytes)
+    if (!Agni::DaemonLookupModuleAst(modPath, 1U << 20U, hit) || !hit.m_SourceHit || !hit.m_AstHit || !hit.m_AstBytes)
     {
         std::cerr << "FAIL: warm daemon AST lookup missed\n";
         Fs::remove_all(k_Work, ec);
@@ -547,7 +536,8 @@ auto TestDaemonAstCacheLifecycle() -> bool
     // Corrupt AST bytes fallback safely without crashing or incrementing reuse
     // count.
     std::string badBlob = *hit.m_AstBytes;
-    badBlob[badBlob.size() / 2] ^= 0x55;
+    auto& mid = badBlob[badBlob.size() / 2];
+    mid = static_cast<char>(static_cast<unsigned char>(mid) ^ 0x55U);
     Agni::Module mBad;
     if (Agni::DaemonDecodeModuleAst(modPath, badBlob, hit.m_SourceText.size(), mBad))
     {
@@ -566,11 +556,11 @@ auto TestDaemonAstCacheLifecycle() -> bool
     // MUST invalidate.
     const std::string k_V2 = "module mod;\npub fn add2(x: i32): i32 { return x + 2; }\n";
     {
-        std::ofstream f(modPath, std::ios::binary | std::ios::trunc);
+        std::ofstream f(modPath, std::ios::binary);
         f << k_V2;
     }
     Agni::ModuleAstLookup miss;
-    if (Agni::DaemonLookupModuleAst(modPath, 1U << 20, miss) || miss.m_AstHit || miss.m_AstBytes)
+    if (Agni::DaemonLookupModuleAst(modPath, 1U << 20U, miss) || miss.m_AstHit || miss.m_AstBytes)
     {
         std::cerr << "FAIL: mutated file still hit stale AST cache\n";
         Fs::remove_all(k_Work, ec);
@@ -587,31 +577,18 @@ auto TestDaemonAstCacheLifecycle() -> bool
 
 auto main() -> int
 {
-    try
+    if (!TestRoundtripCorpus())
     {
-        if (!TestRoundtripCorpus())
-        {
-            return 1;
-        }
-        if (!TestRejectMalformedAndBounds())
-        {
-            return 1;
-        }
-        if (!TestDaemonAstCacheLifecycle())
-        {
-            return 1;
-        }
-        std::cout << "AST_CODEC_SELFTEST: OK\n";
-        return 0;
-    }
-    catch (const std::exception& e)
-    {
-        std::fprintf(stderr, "FAIL: %s\n", e.what());
         return 1;
     }
-    catch (...)
+    if (!TestRejectMalformedAndBounds())
     {
-        std::fprintf(stderr, "FAIL: unknown exception\n");
         return 1;
     }
+    if (!TestDaemonAstCacheLifecycle())
+    {
+        return 1;
+    }
+    std::cout << "AST_CODEC_SELFTEST: OK\n";
+    return 0;
 }

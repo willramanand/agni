@@ -47,7 +47,7 @@
 namespace Agni
 {
 struct Program;
-constexpr uint64_t k_StdCacheDefaultMaxBytes = uint64_t{512} << 20; // 512 MiB total cache cap
+constexpr uint64_t k_StdCacheDefaultMaxBytes = uint64_t{512} << 20U; // 512 MiB total cache cap
 
 // Resolves the global stdlib cache directory, or nullopt when disabled or
 // unavailable.

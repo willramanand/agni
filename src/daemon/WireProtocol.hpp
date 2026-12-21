@@ -58,9 +58,11 @@ public:
         {
             return false;
         }
-        const auto* p = reinterpret_cast<const unsigned char*>(m_Data.data() + m_Pos);
-        out = static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8U) | (static_cast<uint32_t>(p[2]) << 16U) |
-              (static_cast<uint32_t>(p[3]) << 24U);
+        const auto k_B0 = static_cast<uint32_t>(static_cast<uint8_t>(m_Data[m_Pos]));
+        const auto k_B1 = static_cast<uint32_t>(static_cast<uint8_t>(m_Data[m_Pos + 1]));
+        const auto k_B2 = static_cast<uint32_t>(static_cast<uint8_t>(m_Data[m_Pos + 2]));
+        const auto k_B3 = static_cast<uint32_t>(static_cast<uint8_t>(m_Data[m_Pos + 3]));
+        out = k_B0 | (k_B1 << 8U) | (k_B2 << 16U) | (k_B3 << 24U);
         m_Pos += 4;
         return true;
     }
@@ -82,11 +84,10 @@ public:
         {
             return false;
         }
-        const auto* p = reinterpret_cast<const unsigned char*>(m_Data.data() + m_Pos);
         uint64_t v = 0;
         for (unsigned i = 0; i < 8; ++i)
         {
-            v |= static_cast<uint64_t>(p[i]) << (i * 8U);
+            v |= static_cast<uint64_t>(static_cast<uint8_t>(m_Data[m_Pos + i])) << (i * 8U);
         }
         out = v;
         m_Pos += 8;

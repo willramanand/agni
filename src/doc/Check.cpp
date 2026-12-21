@@ -57,9 +57,9 @@ auto HasCruxFence(std::string_view text) -> bool
 {
     for (size_t pos = 0; pos <= text.size();)
     {
-        const size_t end = std::min(text.find('\n', pos), text.size());
-        const auto k_Line = text.substr(pos, end - pos);
-        pos = end + 1;
+        const size_t k_End = std::min(text.find('\n', pos), text.size());
+        const auto k_Line = text.substr(pos, k_End - pos);
+        pos = k_End + 1;
         if (AgniInfo(FenceInfo(k_Line)))
         {
             return true;

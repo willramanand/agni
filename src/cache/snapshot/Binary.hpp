@@ -23,7 +23,7 @@
 namespace Agni::SnapshotInternal
 {
 
-inline constexpr size_t k_MaxVecItems = size_t{1} << 20;
+inline constexpr size_t k_MaxVecItems = size_t{1} << 20u;
 
 inline void AppendU32Le(std::string& out, uint32_t v)
 {
@@ -51,86 +51,86 @@ inline auto ReadU32LeRaw(const char* p) -> uint32_t
 
 inline auto PackTraits(const TypeTraits& t) -> uint32_t
 {
-    uint32_t bits = static_cast<uint32_t>(t.m_Literal) << 20;
+    uint32_t bits = static_cast<uint32_t>(t.m_Literal) << 20u;
     if (t.m_Copyable)
     {
-        bits |= (1u << 0);
+        bits |= (1u << 0u);
     }
     if (t.m_Cleanup)
     {
-        bits |= (1u << 1);
+        bits |= (1u << 1u);
     }
     if (t.m_Destructor)
     {
-        bits |= (1u << 2);
+        bits |= (1u << 2u);
     }
     if (t.m_Enumeration)
     {
-        bits |= (1u << 3);
+        bits |= (1u << 3u);
     }
     if (t.m_Results)
     {
-        bits |= (1u << 4);
+        bits |= (1u << 4u);
     }
     if (t.m_Parametric)
     {
-        bits |= (1u << 5);
+        bits |= (1u << 5u);
     }
     if (t.m_NeverDrops)
     {
-        bits |= (1u << 6);
+        bits |= (1u << 6u);
     }
     if (t.m_InteriorRoot)
     {
-        bits |= (1u << 7);
+        bits |= (1u << 7u);
     }
     if (t.m_Interior)
     {
-        bits |= (1u << 8);
+        bits |= (1u << 8u);
     }
     if (t.m_Borrows)
     {
-        bits |= (1u << 9);
+        bits |= (1u << 9u);
     }
     if (t.m_MutableBorrows)
     {
-        bits |= (1u << 10);
+        bits |= (1u << 10u);
     }
     if (t.m_LoanDrop)
     {
-        bits |= (1u << 11);
+        bits |= (1u << 11u);
     }
     if (t.m_LinearRoot)
     {
-        bits |= (1u << 12);
+        bits |= (1u << 12u);
     }
     if (t.m_Linear)
     {
-        bits |= (1u << 13);
+        bits |= (1u << 13u);
     }
     if (t.m_ReleasedLinear)
     {
-        bits |= (1u << 14);
+        bits |= (1u << 14u);
     }
     if (t.m_Share)
     {
-        bits |= (1u << 15);
+        bits |= (1u << 15u);
     }
     if (t.m_Transfer)
     {
-        bits |= (1u << 16);
+        bits |= (1u << 16u);
     }
     if (t.m_ReloadSafe)
     {
-        bits |= (1u << 17);
+        bits |= (1u << 17u);
     }
     if (t.m_Plain)
     {
-        bits |= (1u << 18);
+        bits |= (1u << 18u);
     }
     if (t.m_ZeroValid)
     {
-        bits |= (1u << 19);
+        bits |= (1u << 19u);
     }
     return bits;
 }
@@ -138,27 +138,27 @@ inline auto PackTraits(const TypeTraits& t) -> uint32_t
 inline auto UnpackTraits(uint32_t bits) -> TypeTraits
 {
     TypeTraits t;
-    t.m_Literal = static_cast<LiteralRole>(bits >> 20);
-    t.m_Copyable = (bits & (1u << 0)) != 0;
-    t.m_Cleanup = (bits & (1u << 1)) != 0;
-    t.m_Destructor = (bits & (1u << 2)) != 0;
-    t.m_Enumeration = (bits & (1u << 3)) != 0;
-    t.m_Results = (bits & (1u << 4)) != 0;
-    t.m_Parametric = (bits & (1u << 5)) != 0;
-    t.m_NeverDrops = (bits & (1u << 6)) != 0;
-    t.m_InteriorRoot = (bits & (1u << 7)) != 0;
-    t.m_Interior = (bits & (1u << 8)) != 0;
-    t.m_Borrows = (bits & (1u << 9)) != 0;
-    t.m_MutableBorrows = (bits & (1u << 10)) != 0;
-    t.m_LoanDrop = (bits & (1u << 11)) != 0;
-    t.m_LinearRoot = (bits & (1u << 12)) != 0;
-    t.m_Linear = (bits & (1u << 13)) != 0;
-    t.m_ReleasedLinear = (bits & (1u << 14)) != 0;
-    t.m_Share = (bits & (1u << 15)) != 0;
-    t.m_Transfer = (bits & (1u << 16)) != 0;
-    t.m_ReloadSafe = (bits & (1u << 17)) != 0;
-    t.m_Plain = (bits & (1u << 18)) != 0;
-    t.m_ZeroValid = (bits & (1u << 19)) != 0;
+    t.m_Literal = static_cast<LiteralRole>(bits >> 20u);
+    t.m_Copyable = (bits & (1u << 0u)) != 0;
+    t.m_Cleanup = (bits & (1u << 1u)) != 0;
+    t.m_Destructor = (bits & (1u << 2u)) != 0;
+    t.m_Enumeration = (bits & (1u << 3u)) != 0;
+    t.m_Results = (bits & (1u << 4u)) != 0;
+    t.m_Parametric = (bits & (1u << 5u)) != 0;
+    t.m_NeverDrops = (bits & (1u << 6u)) != 0;
+    t.m_InteriorRoot = (bits & (1u << 7u)) != 0;
+    t.m_Interior = (bits & (1u << 8u)) != 0;
+    t.m_Borrows = (bits & (1u << 9u)) != 0;
+    t.m_MutableBorrows = (bits & (1u << 10u)) != 0;
+    t.m_LoanDrop = (bits & (1u << 11u)) != 0;
+    t.m_LinearRoot = (bits & (1u << 12u)) != 0;
+    t.m_Linear = (bits & (1u << 13u)) != 0;
+    t.m_ReleasedLinear = (bits & (1u << 14u)) != 0;
+    t.m_Share = (bits & (1u << 15u)) != 0;
+    t.m_Transfer = (bits & (1u << 16u)) != 0;
+    t.m_ReloadSafe = (bits & (1u << 17u)) != 0;
+    t.m_Plain = (bits & (1u << 18u)) != 0;
+    t.m_ZeroValid = (bits & (1u << 19u)) != 0;
     return t;
 }
 
@@ -199,8 +199,8 @@ public:
     }
     void WriteU16(uint16_t v)
     {
-        WriteU8(static_cast<uint8_t>(v & 0xFFu));
-        WriteU8(static_cast<uint8_t>((v >> 8u) & 0xFFu));
+        WriteU8(static_cast<uint8_t>(static_cast<uint32_t>(v) & 0xFFu));
+        WriteU8(static_cast<uint8_t>((static_cast<uint32_t>(v) >> 8u) & 0xFFu));
     }
     void WriteU32(uint32_t v)
     {
@@ -226,7 +226,7 @@ public:
     void WriteVarInt(int64_t v)
     {
         const uint64_t k_Uv = static_cast<uint64_t>(v);
-        const uint64_t k_Zz = (k_Uv << 1u) ^ static_cast<uint64_t>(v >> 63);
+        const uint64_t k_Zz = (k_Uv << 1u) ^ (uint64_t{0} - (k_Uv >> 63u));
         WriteVarUint(k_Zz);
     }
     void WriteF64(double v)
@@ -239,7 +239,7 @@ public:
     {
         if (n > 0)
         {
-            m_Buf.append(reinterpret_cast<const char*>(data), n);
+            m_Buf.append(static_cast<const char*>(data), n);
         }
     }
     void WriteRawString(std::string_view s)
@@ -323,16 +323,15 @@ public:
 class BinReader
 {
 public:
-    const uint8_t* m_Ptr = nullptr;
-    const uint8_t* m_End = nullptr;
+    const char* m_Ptr = nullptr;
+    const char* m_End = nullptr;
     bool m_Failed = false;
     size_t m_Depth = 0;
     std::vector<std::string> m_Strings;
     std::vector<std::optional<TypeName>> m_TypeNames;
     std::unordered_map<uint32_t, std::shared_ptr<TypeTraits>> m_SharedTraits;
 
-    BinReader(const char* data, size_t size)
-        : m_Ptr(reinterpret_cast<const uint8_t*>(data)), m_End(reinterpret_cast<const uint8_t*>(data) + size)
+    BinReader(const char* data, size_t size) : m_Ptr(data), m_End(data + size)
     {
     }
 
@@ -370,7 +369,7 @@ public:
             m_Failed = true;
             return 0;
         }
-        return *m_Ptr++;
+        return static_cast<uint8_t>(*m_Ptr++);
     }
     auto ReadBool() noexcept -> bool
     {
@@ -389,8 +388,8 @@ public:
             m_Failed = true;
             return 0;
         }
-        const uint16_t k_V =
-            static_cast<uint16_t>(static_cast<uint32_t>(m_Ptr[0]) | (static_cast<uint32_t>(m_Ptr[1]) << 8u));
+        const uint16_t k_V = static_cast<uint16_t>(static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[0])) |
+                                                   (static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[1])) << 8u));
         m_Ptr += 2;
         return k_V;
     }
@@ -401,8 +400,10 @@ public:
             m_Failed = true;
             return 0;
         }
-        const uint32_t k_V = static_cast<uint32_t>(m_Ptr[0]) | (static_cast<uint32_t>(m_Ptr[1]) << 8u) |
-                             (static_cast<uint32_t>(m_Ptr[2]) << 16u) | (static_cast<uint32_t>(m_Ptr[3]) << 24u);
+        const uint32_t k_V = static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[0])) |
+                             (static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[1])) << 8u) |
+                             (static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[2])) << 16u) |
+                             (static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[3])) << 24u);
         m_Ptr += 4;
         return k_V;
     }
@@ -416,7 +417,7 @@ public:
         uint64_t v = 0;
         for (unsigned i = 0; i < 8; ++i)
         {
-            v |= static_cast<uint64_t>(m_Ptr[i]) << (8u * i);
+            v |= static_cast<uint64_t>(static_cast<uint8_t>(m_Ptr[i])) << (8u * i);
         }
         m_Ptr += 8;
         return v;
@@ -436,7 +437,7 @@ public:
                 m_Failed = true;
                 return 0;
             }
-            const uint8_t k_Byte = *m_Ptr++;
+            const uint8_t k_Byte = static_cast<uint8_t>(*m_Ptr++);
             if (shift == 63 && k_Byte > 1)
             {
                 m_Failed = true;
@@ -493,7 +494,7 @@ public:
         {
             return {};
         }
-        std::string s(reinterpret_cast<const char*>(m_Ptr), k_N);
+        std::string s(m_Ptr, k_N);
         m_Ptr += k_N;
         return s;
     }
@@ -540,11 +541,12 @@ public:
             return {};
         }
         const auto k_Idx = static_cast<size_t>(k_Id);
-        if (!m_TypeNames[k_Idx])
+        auto& slot = m_TypeNames[k_Idx];
+        if (!slot.has_value())
         {
-            m_TypeNames[k_Idx].emplace(m_Strings[k_Idx]);
+            return slot.emplace(m_Strings[k_Idx]);
         }
-        return *m_TypeNames[k_Idx];
+        return *slot;
     }
     auto InternTraits(uint32_t bits) -> std::shared_ptr<TypeTraits>
     {

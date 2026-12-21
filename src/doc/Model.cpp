@@ -176,19 +176,19 @@ auto DocLinks(std::string_view text, Span doc) -> std::vector<DocLink>
     size_t line = doc.m_Start;
     while (line < doc.m_End && line < text.size())
     {
-        const size_t end = std::min(text.find('\n', line), std::min<size_t>(doc.m_End, text.size()));
+        const size_t k_End = std::min(text.find('\n', line), std::min<size_t>(doc.m_End, text.size()));
         // D348: every search stops at the line end; an unbounded `find` scanned the
         // rest of the file per doc line (quadratic: +3.6 s on a 100k-line
         // documented file, Debug).
-        const std::string_view k_Upto = text.substr(0, end);
+        const std::string_view k_Upto = text.substr(0, k_End);
         size_t at = k_Upto.find("///", line);
-        if (at == std::string_view::npos || at >= end)
+        if (at == std::string_view::npos || at >= k_End)
         {
-            line = end + 1;
+            line = k_End + 1;
             continue;
         }
         at += 3;
-        const std::string_view k_Content = text.substr(at, end - at);
+        const std::string_view k_Content = text.substr(at, k_End - at);
         const std::string_view k_Stripped = Trim(k_Content);
         if (k_Stripped.starts_with("```"))
         {
@@ -204,7 +204,7 @@ auto DocLinks(std::string_view text, Span doc) -> std::vector<DocLink>
             if (k_Stripped.starts_with("@see") && k_Stripped.size() > 4 && Blank(k_Stripped[4]))
             {
                 size_t start = at + static_cast<size_t>(k_Stripped.data() - k_Content.data()) + 4;
-                while (start < end && Blank(text[start]))
+                while (start < k_End && Blank(text[start]))
                 {
                     ++start;
                 }
@@ -215,11 +215,11 @@ auto DocLinks(std::string_view text, Span doc) -> std::vector<DocLink>
                     links.push_back({std::string(k_Target), "", {start, stop}});
                 }
             }
-            for (size_t open = k_Upto.find("{@link", at); open != std::string_view::npos && open < end;
+            for (size_t open = k_Upto.find("{@link", at); open != std::string_view::npos && open < k_End;
                  open = k_Upto.find("{@link", open + 6))
             {
                 size_t start = open + 6;
-                if (start < end && !Blank(text[start]) && text[start] != '}')
+                if (start < k_End && !Blank(text[start]) && text[start] != '}')
                 {
                     continue; // `{@linkx`
                 }
@@ -227,20 +227,20 @@ auto DocLinks(std::string_view text, Span doc) -> std::vector<DocLink>
                 {
                     continue; // inside an inline code span
                 }
-                while (start < end && Blank(text[start]))
+                while (start < k_End && Blank(text[start]))
                 {
                     ++start;
                 }
                 size_t stop = WordEnd(text, start, '}');
                 const size_t k_Close = k_Upto.find('}', stop);
-                const size_t k_LabelEnd = k_Close == std::string_view::npos || k_Close > end ? end : k_Close;
+                const size_t k_LabelEnd = k_Close == std::string_view::npos || k_Close > k_End ? k_End : k_Close;
                 links.push_back({std::string(text.substr(start, stop - start)),
                                  std::string(Trim(text.substr(stop, k_LabelEnd - stop))),
                                  {start, stop}});
             }
-            code = code != (std::count(text.data() + at, text.data() + end, '`') % 2 == 1);
+            code = code != (std::count(text.data() + at, text.data() + k_End, '`') % 2 == 1);
         }
-        line = end + 1;
+        line = k_End + 1;
     }
     return links;
 }
@@ -967,7 +967,26 @@ private:
                 }
             }
             return;
-        default:
+        case Expr::Kind::Integer:
+        case Expr::Kind::Float:
+        case Expr::Kind::Boolean:
+        case Expr::Kind::Name:
+        case Expr::Kind::Initializer:
+        case Expr::Kind::Member:
+        case Expr::Kind::Null:
+        case Expr::Kind::Present:
+        case Expr::Kind::OptionalTest:
+        case Expr::Kind::Borrow:
+        case Expr::Kind::Dereference:
+        case Expr::Kind::Move:
+        case Expr::Kind::Temporary:
+        case Expr::Kind::PlaceValue:
+        case Expr::Kind::Variant:
+        case Expr::Kind::Await:
+        case Expr::Kind::ArrayLiteral:
+        case Expr::Kind::ArrayRepeat:
+        case Expr::Kind::Length:
+        case Expr::Kind::RawAddress:
             break;
         }
         for (const auto& arg : e.m_Args)
@@ -1077,7 +1096,14 @@ private:
                 WalkStmt(*st.m_Body, card, conditional);
             }
             return;
-        default:
+        case Stmt::Kind::Binding:
+        case Stmt::Kind::Expression:
+        case Stmt::Kind::Assign:
+        case Stmt::Kind::Return:
+        case Stmt::Kind::Break:
+        case Stmt::Kind::Continue:
+        case Stmt::Kind::Match:
+        case Stmt::Kind::Discard:
             if (st.m_Body)
             {
                 WalkStmt(*st.m_Body, card, conditional);

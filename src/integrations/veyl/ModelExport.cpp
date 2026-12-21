@@ -44,7 +44,8 @@ struct Selection final : ModelSelection
     std::string m_Module, m_Generated;
     std::vector<std::string> m_Enums;
     std::vector<std::pair<std::string, std::vector<std::string>>> m_Records;
-    auto Load(Source& entry, Module module, const Fs::path& root, const BuildConfig& build) const -> Program override;
+    auto Load(Source& entry, Module entryModule, const Fs::path& root, const BuildConfig& build) const
+        -> Program override;
     [[nodiscard]]
     auto Render(const Program& program) const -> std::map<std::string, std::string> override;
 };

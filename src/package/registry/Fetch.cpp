@@ -346,9 +346,9 @@ auto try_registry_checkout(const RegistryConfig& cfg, const std::string& pkgName
             return RegError("PKG0007", "cached registry package '" + pkgName + "' (" + version +
                                            ") content does not match expected tree_checksum");
         }
-        const Fs::path k_OutDir = k_CanonDir(k_FinalDir);
-        OriginMap()[k_OutDir] = RegistryOrigin{cfg.canonical_url, pkgName, version, expectedArchiveSha256, *k_GotSum};
-        return k_OutDir;
+        Fs::path outDir = k_CanonDir(k_FinalDir);
+        OriginMap()[outDir] = RegistryOrigin{cfg.canonical_url, pkgName, version, expectedArchiveSha256, *k_GotSum};
+        return outDir;
     }
 
     if (fetch == GitFetch::offline)
@@ -374,8 +374,8 @@ auto try_registry_checkout(const RegistryConfig& cfg, const std::string& pkgName
                                        std::to_string(k_Resp->m_Status) + "): " + BodyErrorHint(*k_Resp));
     }
 
-    const std::string k_GotSha =
-        Agni::sha256_hex(std::string_view(reinterpret_cast<const char*>(k_Resp->m_Body.data()), k_Resp->m_Body.size()));
+    const std::string k_BodyText(k_Resp->m_Body.begin(), k_Resp->m_Body.end());
+    const std::string k_GotSha = Agni::sha256_hex(k_BodyText);
     if (k_GotSha != expectedArchiveSha256)
     {
         return RegError("PKG0007", "archive_sha256 mismatch for '" + pkgName + "' " + version + ": expected " +
@@ -429,9 +429,9 @@ auto try_registry_checkout(const RegistryConfig& cfg, const std::string& pkgName
         staging->m_Dir.clear();
     }
 
-    const Fs::path k_OutDir = k_CanonDir(k_FinalDir);
-    OriginMap()[k_OutDir] = RegistryOrigin{cfg.canonical_url, pkgName, version, expectedArchiveSha256, *k_GotTree};
-    return k_OutDir;
+    Fs::path outDir = k_CanonDir(k_FinalDir);
+    OriginMap()[outDir] = RegistryOrigin{cfg.canonical_url, pkgName, version, expectedArchiveSha256, *k_GotTree};
+    return outDir;
 }
 
 auto registry_origin(const Fs::path& root) -> const RegistryOrigin*

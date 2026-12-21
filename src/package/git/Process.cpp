@@ -99,8 +99,8 @@ auto GitProgram() -> std::expected<std::string, Error>
     constexpr char k_Separator = ';';
     constexpr const char* k_Name = "git.exe";
 #else
-    constexpr char separator = ':';
-    constexpr const char* name = "git";
+    constexpr char k_Separator = ':';
+    constexpr const char* k_Name = "git";
 #endif
     const auto k_PathVal = TryEnvironmentValue("PATH");
     if (!k_PathVal)
@@ -381,19 +381,19 @@ auto CreateGitScratch(const Fs::path& cache, const std::string& prefix, bool all
     std::error_code error;
     Fs::create_directories(cache, error);
     const auto k_ScratchRoot = cache / (prefix + TemporarySuffix());
-    const Scratch k_Where{k_ScratchRoot / "no-hooks", k_ScratchRoot / "repo.git", k_ScratchRoot / "tree",
-                          k_ScratchRoot / "no-config"};
+    Scratch where{k_ScratchRoot / "no-hooks", k_ScratchRoot / "repo.git", k_ScratchRoot / "tree",
+                  k_ScratchRoot / "no-config"};
     ScratchDir cleanup{k_ScratchRoot};
-    Fs::create_directories(k_Where.m_Tree, error);
+    Fs::create_directories(where.m_Tree, error);
     if (error)
     {
-        return GitError("PKG0002", "cannot create the git scratch directory " + k_Where.m_Tree.string());
+        return GitError("PKG0002", "cannot create the git scratch directory " + where.m_Tree.string());
     }
-    if (auto ok = RequireCleanConfigGit(k_Where); !ok)
+    if (auto ok = RequireCleanConfigGit(where); !ok)
     {
         return std::unexpected(ok.error());
     }
-    auto init = RunGit(k_Where, {"init", "-q"}, allowFileProtocol);
+    auto init = RunGit(where, {"init", "-q"}, allowFileProtocol);
     if (!init)
     {
         return std::unexpected(init.error());
@@ -404,7 +404,7 @@ auto CreateGitScratch(const Fs::path& cache, const std::string& prefix, bool all
                                        "): " + Shown(init->m_Err));
     }
     cleanup.Release();
-    return k_Where;
+    return where;
 }
 
 auto CheckFetchAllowed(const std::string& url, GitFetch fetch) -> std::expected<void, Error>
@@ -480,13 +480,13 @@ auto try_git_cache_root() -> std::expected<Fs::path, Error>
         return *k_Local / "agni" / "git";
     }
 #else
-    if (const auto xdg = git_internal::absolute_environment("XDG_CACHE_HOME"))
+    if (const auto k_Xdg = GitInternal::AbsoluteEnvironment("XDG_CACHE_HOME"))
     {
-        return *xdg / "agni" / "git";
+        return *k_Xdg / "agni" / "git";
     }
-    if (const auto home = git_internal::absolute_environment("HOME"))
+    if (const auto k_Home = GitInternal::AbsoluteEnvironment("HOME"))
     {
-        return *home / ".cache" / "agni" / "git";
+        return *k_Home / ".cache" / "agni" / "git";
     }
 #endif
     return GitInternal::GitError("PKG0002",
@@ -525,7 +525,7 @@ auto try_tree_checksum(const Fs::path& root) -> std::expected<std::string, Error
     std::sort(files.begin(), files.end());
     Hasher hasher;
     hasher.Update("crux-git-tree-1\n");
-    std::vector<char> buffer(1 << 16);
+    std::vector<char> buffer(size_t{1} << 16U);
     for (const auto& [k_Name, k_Path] : files)
     {
         std::ifstream input(k_Path, std::ios::binary);

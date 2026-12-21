@@ -128,47 +128,47 @@ void AstEncoder::WriteType(const Type& t)
     uint16_t flags = static_cast<uint16_t>(t.m_Form) & 0x0Fu;
     if (t.m_SelfSpelled)
     {
-        flags |= (1u << 4);
+        flags |= (1u << 4u);
     }
     if (t.m_Length != 0)
     {
-        flags |= (1u << 5);
+        flags |= (1u << 5u);
     }
     if (!t.m_LengthText.Empty())
     {
-        flags |= (1u << 6);
+        flags |= (1u << 6u);
     }
     if (!t.m_Spelling.Empty())
     {
-        flags |= (1u << 7);
+        flags |= (1u << 7u);
     }
     if (t.m_LengthExpr)
     {
-        flags |= (1u << 8);
+        flags |= (1u << 8u);
     }
     if (t.m_Element)
     {
-        flags |= (1u << 9);
+        flags |= (1u << 9u);
     }
     if (t.m_Error)
     {
-        flags |= (1u << 10);
+        flags |= (1u << 10u);
     }
     if (t.m_Traits)
     {
-        flags |= (1u << 11);
+        flags |= (1u << 11u);
     }
     if (t.m_Args)
     {
-        flags |= (1u << 12);
+        flags |= (1u << 12u);
     }
     if (t.m_Params)
     {
-        flags |= (1u << 13);
+        flags |= (1u << 13u);
     }
     if (!t.m_ParameterScope.Empty())
     {
-        flags |= (1u << 14);
+        flags |= (1u << 14u);
     }
     m_W.WriteU16(flags);
     m_W.WriteString(t.m_Name.Str());
@@ -245,71 +245,71 @@ void AstEncoder::WriteGenericParam(const GenericParam& g)
     uint32_t flags = 0;
     if (g.m_Linear)
     {
-        flags |= (1u << 0);
+        flags |= (1u << 0u);
     }
     if (g.m_Ref)
     {
-        flags |= (1u << 1);
+        flags |= (1u << 1u);
     }
     if (g.m_CopyBound)
     {
-        flags |= (1u << 2);
+        flags |= (1u << 2u);
     }
     if (g.m_LinearBound)
     {
-        flags |= (1u << 3);
+        flags |= (1u << 3u);
     }
     if (g.m_PlainBound)
     {
-        flags |= (1u << 4);
+        flags |= (1u << 4u);
     }
     if (g.m_ShareBound)
     {
-        flags |= (1u << 5);
+        flags |= (1u << 5u);
     }
     if (g.m_TransferBound)
     {
-        flags |= (1u << 6);
+        flags |= (1u << 6u);
     }
     if (g.m_ReloadSafeBound)
     {
-        flags |= (1u << 7);
+        flags |= (1u << 7u);
     }
     if (g.m_RecordBound)
     {
-        flags |= (1u << 8);
+        flags |= (1u << 8u);
     }
     if (g.m_EnumBound)
     {
-        flags |= (1u << 9);
+        flags |= (1u << 9u);
     }
     if (g.m_FnBoundMutable)
     {
-        flags |= (1u << 10);
+        flags |= (1u << 10u);
     }
     if (g.m_FnBoundOnce)
     {
-        flags |= (1u << 11);
+        flags |= (1u << 11u);
     }
     if (g.m_RequiresResultFree)
     {
-        flags |= (1u << 12);
+        flags |= (1u << 12u);
     }
     if (g.m_RequiresSharedBorrows)
     {
-        flags |= (1u << 13);
+        flags |= (1u << 13u);
     }
     if (g.m_NoDropBound)
     {
-        flags |= (1u << 14);
+        flags |= (1u << 14u);
     }
     if (g.m_OwnedBound)
     {
-        flags |= (1u << 15);
+        flags |= (1u << 15u);
     }
     if (g.m_FnBoundLending)
     {
-        flags |= (1u << 16);
+        flags |= (1u << 16u);
     }
     m_W.WriteU32(flags);
     WriteOptType(g.m_DefaultType);

@@ -116,31 +116,31 @@ void WriteFnBorrowSurface(BinWriter& w, AstWriter& aw, const Function& f)
     uint16_t bflags = 0;
     if (f.m_BorrowCarried)
     {
-        bflags |= (1u << 0);
+        bflags |= (1u << 0u);
     }
     if (f.m_LinearConsumer)
     {
-        bflags |= (1u << 1);
+        bflags |= (1u << 1u);
     }
     if (f.m_FreshLoan)
     {
-        bflags |= (1u << 2);
+        bflags |= (1u << 2u);
     }
     if (f.m_CarriedView)
     {
-        bflags |= (1u << 3);
+        bflags |= (1u << 3u);
     }
     if (f.m_StoreResult)
     {
-        bflags |= (1u << 4);
+        bflags |= (1u << 4u);
     }
     if (f.m_ScopedSpawn)
     {
-        bflags |= (1u << 5);
+        bflags |= (1u << 5u);
     }
     if (f.m_ScopeEntry)
     {
-        bflags |= (1u << 6);
+        bflags |= (1u << 6u);
     }
     w.WriteU16(bflags);
     w.WriteVarUint(f.m_ReplacesParameters.size());

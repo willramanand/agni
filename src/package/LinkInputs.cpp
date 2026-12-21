@@ -93,7 +93,10 @@ void WriteLinkCrt(const Fs::path& file, const std::vector<std::pair<std::string,
     {
         text += rows[i].first + (rows[i].second ? " 1\n" : " 0\n");
     }
-    (void)TryReplaceFileContents(file, text); // advisory cache
+    if (const auto k_Wrote = TryReplaceFileContents(file, text); !k_Wrote)
+    {
+        return; // advisory cache
+    }
 }
 
 constexpr std::string_view k_LinkLibraryLockKey = "link_library";
@@ -428,7 +431,7 @@ auto TryResolveLinkInputs(const Graph& graph, const TargetDescription& target, c
                 if (error || k_Size > k_MaxProjectLibraryBytes)
                 {
                     return Internal::PackageError("PKG0001", k_At + " exceeds " +
-                                                                 std::to_string(k_MaxProjectLibraryBytes >> 20) +
+                                                                 std::to_string(k_MaxProjectLibraryBytes >> 20U) +
                                                                  " MiB or cannot be read");
                 }
                 bool dynamicCrt = false;
@@ -436,7 +439,7 @@ auto TryResolveLinkInputs(const Graph& graph, const TargetDescription& target, c
                 if (!k_Digest)
                 {
                     return Internal::PackageError("PKG0001", k_At + " exceeds " +
-                                                                 std::to_string(k_MaxProjectLibraryBytes >> 20) +
+                                                                 std::to_string(k_MaxProjectLibraryBytes >> 20U) +
                                                                  " MiB or cannot be read");
                 }
                 out.m_Files.push_back({name, k_File, *k_Digest, dynamicCrt});

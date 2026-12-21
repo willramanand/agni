@@ -90,7 +90,7 @@ auto DaemonTakeWarmProgram(const std::string& contextKey) -> std::unique_ptr<War
 // Captures & verifies a single unit's file stamp (and embedded file stamps)
 // against its compiled bytes to reject mid-build edits before storing into
 // WarmProgramCache.
-auto DaemonCaptureSingleWarmStamp(const Unit& unit, size_t sourceLimit, WarmUnitStamp& out) -> bool;
+auto DaemonCaptureSingleWarmStamp(const Unit& u, size_t sourceLimit, WarmUnitStamp& stamp) -> bool;
 
 // Captures & verifies non-root file stamps against the exact compiled Program
 // bytes to reject mid-build edits before storing into WarmProgramCache.

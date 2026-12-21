@@ -155,7 +155,7 @@ void StdlibCache::PublishObject(const Digest& cguKey, const Fs::path& localObjec
         if (k_Budget > 0)
         {
             const uint64_t k_Threshold =
-                std::min<uint64_t>(std::max<uint64_t>(k_Budget / 4, uint64_t{64} << 10), uint64_t{4} << 20);
+                std::min<uint64_t>(std::max<uint64_t>(k_Budget / 4, uint64_t{64} << 10U), uint64_t{4} << 20U);
             const uint64_t k_Acc = m_WrittenBytes.fetch_add(expectedSize, std::memory_order_relaxed) + expectedSize;
             if (k_Acc >= k_Threshold)
             {

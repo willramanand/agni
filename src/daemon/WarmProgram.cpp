@@ -300,13 +300,13 @@ auto DaemonDiffWarmProgram(const WarmProgramEntry& entry, const Source& rootSour
 
     for (size_t idx = 0; idx < k_UnitCount; ++idx)
     {
-        if (dirtySlots[idx])
+        if (auto& dirty = dirtySlots[idx])
         {
-            diff.m_DirtyNonRoot.push_back(std::move(*dirtySlots[idx]));
+            diff.m_DirtyNonRoot.push_back(std::move(*dirty));
         }
-        else if (refreshedSlots[idx])
+        else if (const auto& refreshed = refreshedSlots[idx])
         {
-            diff.m_RefreshedStamps.emplace_back(idx + 1, refreshedSlots[idx]->first, refreshedSlots[idx]->second);
+            diff.m_RefreshedStamps.emplace_back(idx + 1, refreshed->first, refreshed->second);
         }
     }
     diff.m_Usable = true;

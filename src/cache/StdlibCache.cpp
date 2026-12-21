@@ -96,8 +96,8 @@ auto EnvPath(const char* name) -> std::optional<Fs::path>
     const std::unique_ptr<wchar_t, decltype(&std::free)> k_Storage(value, &std::free);
     return value && *value ? std::optional<Fs::path>(Fs::path(value)) : std::nullopt;
 #else
-    const auto value = TryEnvironmentValue(name);
-    return value && *value && !(*value)->empty() ? std::optional<Fs::path>(Fs::path(**value)) : std::nullopt;
+    const auto k_Value = TryEnvironmentValue(name);
+    return k_Value && *k_Value && !(*k_Value)->empty() ? std::optional<Fs::path>(Fs::path(**k_Value)) : std::nullopt;
 #endif
 }
 
@@ -105,7 +105,7 @@ auto FormatReachMap(const Digest& secret, const SummaryReachMap& map) -> std::st
 {
     std::vector<std::string> unitKeys;
     unitKeys.reserve(map.m_Units.size());
-    for (const auto& [k_K, k__] : map.m_Units)
+    for (const auto& [k_K, k_Unused] : map.m_Units)
     {
         if (k_K.size() == k_HashSize)
         {
@@ -121,7 +121,7 @@ auto FormatReachMap(const Digest& secret, const SummaryReachMap& map) -> std::st
         const auto& fnMap = map.m_Units.at(k);
         std::vector<const SummaryFunctionReach*> entries;
         entries.reserve(fnMap.size());
-        for (const auto& [k__, k_FnReach] : fnMap)
+        for (const auto& [k_Unused, k_FnReach] : fnMap)
         {
             entries.push_back(&k_FnReach);
         }
@@ -201,30 +201,30 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
 #else
-        fd_ = ::open(lock_file.c_str(), O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
-        if (fd_ < 0)
+        m_Fd = ::open(lockFile.c_str(), O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (m_Fd < 0)
         {
             return;
         }
         struct stat st{};
-        if (::fstat(fd_, &st) != 0 || !S_ISREG(st.st_mode))
+        if (::fstat(m_Fd, &st) != 0 || !S_ISREG(st.st_mode))
         {
-            ::close(fd_);
-            fd_ = -1;
+            ::close(m_Fd);
+            m_Fd = -1;
             return;
         }
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(retry_ms);
+        const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(retryMs);
         for (;;)
         {
-            if (::flock(fd_, LOCK_EX | LOCK_NB) == 0)
+            if (::flock(m_Fd, LOCK_EX | LOCK_NB) == 0)
             {
-                locked_ = true;
+                m_Locked = true;
                 return;
             }
-            if (retry_ms == 0 || std::chrono::steady_clock::now() >= deadline)
+            if (retryMs == 0 || std::chrono::steady_clock::now() >= k_Deadline)
             {
-                ::close(fd_);
-                fd_ = -1;
+                ::close(m_Fd);
+                m_Fd = -1;
                 return;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -246,13 +246,13 @@ public:
             CloseHandle(m_Handle);
         }
 #else
-        if (fd_ >= 0)
+        if (m_Fd >= 0)
         {
-            if (locked_)
+            if (m_Locked)
             {
-                (void)::flock(fd_, LOCK_UN);
+                (void)::flock(m_Fd, LOCK_UN);
             }
-            ::close(fd_);
+            ::close(m_Fd);
         }
 #endif
     }
@@ -266,7 +266,7 @@ private:
 #ifdef _WIN32
     HANDLE m_Handle = INVALID_HANDLE_VALUE;
 #else
-    int fd_ = -1;
+    int m_Fd = -1;
 #endif
     bool m_Locked = false;
 };
@@ -280,7 +280,7 @@ auto ResolveStdlibCacheMaxBytes() -> uint64_t
         {
             return 0;
         }
-        if (const auto k_Mib = ParseU64(**k_Raw, uint64_t{1} << 20); k_Mib && *k_Mib > 0)
+        if (const auto k_Mib = ParseU64(**k_Raw, uint64_t{1} << 20U); k_Mib && *k_Mib > 0)
         {
             return *k_Mib << 20U;
         }
@@ -319,13 +319,13 @@ auto ResolveStdlibCacheDir(bool noIncremental, bool verifyIncremental) -> std::o
     }
     return std::nullopt;
 #else
-    if (const auto xdg = EnvPath("XDG_CACHE_HOME"); xdg && xdg->is_absolute())
+    if (const auto k_Xdg = EnvPath("XDG_CACHE_HOME"); k_Xdg && k_Xdg->is_absolute())
     {
-        return (*xdg / "agni" / "std-cache").lexically_normal();
+        return (*k_Xdg / "agni" / "std-cache").lexically_normal();
     }
-    if (const auto home = EnvPath("HOME"); home && home->is_absolute())
+    if (const auto k_Home = EnvPath("HOME"); k_Home && k_Home->is_absolute())
     {
-        return (*home / ".cache" / "agni" / "std-cache").lexically_normal();
+        return (*k_Home / ".cache" / "agni" / "std-cache").lexically_normal();
     }
     return std::nullopt;
 #endif
@@ -677,7 +677,7 @@ void StdlibCache::MaybeTrim() const
     // Throttle automatic trims to at most once per 60s under production budgets
     // (>= 16 MiB) so normal builds pay zero directory-scan cost; small explicit
     // test budgets trim right away.
-    if (k_Budget >= (uint64_t{16} << 20))
+    if (k_Budget >= (uint64_t{16} << 20U))
     {
         std::error_code ec;
         const Fs::path k_Stamp = m_Root / "gc.stamp";
@@ -823,7 +823,7 @@ void StdlibCache::TrimImpl(uint64_t maxBytes, unsigned lockWaitMs) const
     {
         std::vector<CacheEntry*> ordered;
         ordered.reserve(groups.size());
-        for (auto& [k__, entry] : groups)
+        for (auto& [k_Unused, entry] : groups)
         {
             ordered.push_back(&entry);
         }

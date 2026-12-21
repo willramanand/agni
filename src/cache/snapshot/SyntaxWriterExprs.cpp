@@ -100,19 +100,19 @@ void AstEncoder::WriteMatchArm(const MatchArm& arm)
     uint8_t flags = 0;
     if (arm.m_Wildcard)
     {
-        flags |= (1u << 0);
+        flags |= (1u << 0u);
     }
     if (arm.m_Terminates)
     {
-        flags |= (1u << 1);
+        flags |= (1u << 1u);
     }
     if (arm.m_Positional)
     {
-        flags |= (1u << 2);
+        flags |= (1u << 2u);
     }
     if (arm.m_IsStructPattern)
     {
-        flags |= (1u << 3);
+        flags |= (1u << 3u);
     }
     m_W.WriteU8(flags);
     m_W.VecSize(arm.m_Values.size());
@@ -221,60 +221,60 @@ void AstEncoder::WriteExpr(const Expr& e)
     uint16_t ext = 0;
     if (!e.m_Args.empty())
     {
-        ext |= (1u << 0);
+        ext |= (1u << 0u);
     }
     if (!e.m_Arms.empty())
     {
-        ext |= (1u << 1);
+        ext |= (1u << 1u);
     }
     if (e.m_Count)
     {
-        ext |= (1u << 2);
+        ext |= (1u << 2u);
     }
     if (e.m_CastType.Present())
     {
-        ext |= (1u << 3);
+        ext |= (1u << 3u);
     }
     if (e.m_Constant)
     {
-        ext |= (1u << 4);
+        ext |= (1u << 4u);
     }
     if (e.m_FloatingConstant)
     {
-        ext |= (1u << 5);
+        ext |= (1u << 5u);
     }
     if (e.m_Symbol != -1 || e.m_DynSlot != -1 || e.m_Wrap != -1)
     {
-        ext |= (1u << 6);
+        ext |= (1u << 6u);
     }
     if (!e.m_LinkName.Empty())
     {
-        ext |= (1u << 7);
+        ext |= (1u << 7u);
     }
     if (e.m_TypeArgs)
     {
-        ext |= (1u << 8);
+        ext |= (1u << 8u);
     }
     if (e.m_BoundArguments)
     {
-        ext |= (1u << 9);
+        ext |= (1u << 9u);
     }
     if (e.m_BorrowSource || !e.m_BorrowField.empty() || e.m_BorrowSourcesMore)
     {
-        ext |= (1u << 10);
+        ext |= (1u << 10u);
     }
     if (e.m_PackedAlign != 0 || e.m_BitWidth != 0 || e.m_TreeDepth != 1 || e.m_ModuleSegments != 0)
     {
-        ext |= (1u << 11);
+        ext |= (1u << 11u);
     }
     if (!e.m_FieldNames.empty() || !e.m_FieldIndices.empty())
     {
-        ext |= (1u << 12);
+        ext |= (1u << 12u);
     }
     m_W.WriteU16(ext);
     WriteType(e.m_Type);
 
-    if (ext & (1u << 0))
+    if (ext & (1u << 0u))
     {
         m_W.VecSize(e.m_Args.size());
         for (const auto& a : e.m_Args)
@@ -282,7 +282,7 @@ void AstEncoder::WriteExpr(const Expr& e)
             WriteOptExpr(a.Get());
         }
     }
-    if (ext & (1u << 1))
+    if (ext & (1u << 1u))
     {
         m_W.VecSize(e.m_Arms.size());
         for (const auto& arm : e.m_Arms)
@@ -294,37 +294,37 @@ void AstEncoder::WriteExpr(const Expr& e)
             }
         }
     }
-    if (ext & (1u << 2))
+    if (ext & (1u << 2u))
     {
         WriteExpr(*e.m_Count);
     }
-    if (ext & (1u << 3))
+    if (ext & (1u << 3u))
     {
         WriteType(e.m_CastType.Get());
     }
-    if (ext & (1u << 4))
+    if (ext & (1u << 4u))
     {
         m_W.WriteWideConst(e.m_Constant);
     }
-    if (ext & (1u << 5))
+    if ((ext & (1u << 5u)) != 0u && e.m_FloatingConstant.has_value())
     {
         m_W.WriteF64(*e.m_FloatingConstant);
     }
-    if (ext & (1u << 6))
+    if (ext & (1u << 6u))
     {
         m_W.WriteVarInt(e.m_Symbol);
         m_W.WriteVarInt(e.m_DynSlot);
         m_W.WriteVarInt(e.m_Wrap);
     }
-    if (ext & (1u << 7))
+    if (ext & (1u << 7u))
     {
         m_W.WriteString(e.m_LinkName);
     }
-    if (ext & (1u << 8))
+    if (ext & (1u << 8u))
     {
         WriteTypeArgs(*e.m_TypeArgs);
     }
-    if (ext & (1u << 9))
+    if (ext & (1u << 9u))
     {
         m_W.VecSize(e.m_BoundArguments->size());
         for (const auto& t : *e.m_BoundArguments)
@@ -332,7 +332,7 @@ void AstEncoder::WriteExpr(const Expr& e)
             WriteType(t);
         }
     }
-    if (ext & (1u << 10))
+    if (ext & (1u << 10u))
     {
         m_W.WriteBool(e.m_BorrowSource.has_value());
         if (e.m_BorrowSource)
@@ -354,14 +354,14 @@ void AstEncoder::WriteExpr(const Expr& e)
             }
         }
     }
-    if (ext & (1u << 11))
+    if (ext & (1u << 11u))
     {
         m_W.WriteVarUint(e.m_PackedAlign);
         m_W.WriteVarUint(e.m_BitWidth);
         m_W.WriteVarUint(e.m_TreeDepth);
         m_W.WriteVarUint(e.m_ModuleSegments);
     }
-    if (ext & (1u << 12))
+    if (ext & (1u << 12u))
     {
         m_W.VecSize(e.m_FieldNames.size());
         for (const auto& fn : e.m_FieldNames)
@@ -388,74 +388,74 @@ void AstEncoder::WriteStmt(const Stmt& s)
     uint16_t flags = 0;
     if (s.m_MutableBinding)
     {
-        flags |= (1u << 0);
+        flags |= (1u << 0u);
     }
     if (s.m_ValueFirst)
     {
-        flags |= (1u << 1);
+        flags |= (1u << 1u);
     }
     if (s.m_UnsafeBlock)
     {
-        flags |= (1u << 2);
+        flags |= (1u << 2u);
     }
     if (s.m_IfLetPattern)
     {
-        flags |= (1u << 3);
+        flags |= (1u << 3u);
     }
     if (s.m_RangeFor)
     {
-        flags |= (1u << 4);
+        flags |= (1u << 4u);
     }
     if (s.m_ForIn)
     {
-        flags |= (1u << 5);
+        flags |= (1u << 5u);
     }
     if (s.m_ForExclusive)
     {
-        flags |= (1u << 6);
+        flags |= (1u << 6u);
     }
     if (s.m_ForEnumerate)
     {
-        flags |= (1u << 7);
+        flags |= (1u << 7u);
     }
     if (s.m_DestructurePart)
     {
-        flags |= (1u << 8);
+        flags |= (1u << 8u);
     }
     if (s.m_DestructureEnd)
     {
-        flags |= (1u << 9);
+        flags |= (1u << 9u);
     }
     if (s.m_Destructure)
     {
-        flags |= (1u << 10);
+        flags |= (1u << 10u);
     }
     if (s.m_ConstFor)
     {
-        flags |= (1u << 11);
+        flags |= (1u << 11u);
     }
     if (s.m_Annotation)
     {
-        flags |= (1u << 12);
+        flags |= (1u << 12u);
     }
     if (!s.m_Op.Empty() || !s.m_Label.Empty())
     {
-        flags |= (1u << 13);
+        flags |= (1u << 13u);
     }
     if (s.m_AsyncLet)
     {
-        flags |= (1u << 14);
+        flags |= (1u << 14u);
     }
     if (s.m_ConsumeSelf)
     {
-        flags |= (1u << 15);
+        flags |= (1u << 15u);
     }
     m_W.WriteU16(flags);
     m_W.WriteSpan(s.m_Span);
     m_W.WriteVarInt(s.m_Symbol);
     m_W.WriteVarInt(s.m_LoopDepth);
     m_W.WriteString(s.m_Name);
-    if (flags & (1u << 13))
+    if (flags & (1u << 13u))
     {
         m_W.WriteString(s.m_Op);
         m_W.WriteString(s.m_Label);

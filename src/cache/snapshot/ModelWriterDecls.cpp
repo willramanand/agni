@@ -331,55 +331,55 @@ void AstWriter::WriteEnumeration(const Enumeration& e, bool isProgramOwned, cons
     uint16_t flags = 0;
     if (e.m_RefEnum)
     {
-        flags |= (1u << 0);
+        flags |= (1u << 0u);
     }
     if (e.m_Linear)
     {
-        flags |= (1u << 1);
+        flags |= (1u << 1u);
     }
     if (e.m_Poisoned)
     {
-        flags |= (1u << 2);
+        flags |= (1u << 2u);
     }
     if (e.m_Placeholder)
     {
-        flags |= (1u << 3);
+        flags |= (1u << 3u);
     }
     if (e.m_UnsafeShare)
     {
-        flags |= (1u << 4);
+        flags |= (1u << 4u);
     }
     if (e.m_UnsafeTransfer)
     {
-        flags |= (1u << 5);
+        flags |= (1u << 5u);
     }
     if (e.m_UnsafeReloadSafe)
     {
-        flags |= (1u << 6);
+        flags |= (1u << 6u);
     }
     if (e.m_NotShare)
     {
-        flags |= (1u << 7);
+        flags |= (1u << 7u);
     }
     if (e.m_NotTransfer)
     {
-        flags |= (1u << 8);
+        flags |= (1u << 8u);
     }
     if (e.m_NotReloadSafe)
     {
-        flags |= (1u << 9);
+        flags |= (1u << 9u);
     }
     if (e.m_NotCopy)
     {
-        flags |= (1u << 10);
+        flags |= (1u << 10u);
     }
     if (e.m_PromisedCopy)
     {
-        flags |= (1u << 11);
+        flags |= (1u << 11u);
     }
     if (e.m_PromisedPlain)
     {
-        flags |= (1u << 12);
+        flags |= (1u << 12u);
     }
     m_W.WriteU16(flags);
     m_W.WriteVarInt(e.m_ImportPhase);

@@ -74,7 +74,7 @@ auto ParseU64Decimal(std::string_view sv, uint64_t& out) -> bool
 
 auto PartitionMemoSizeBound(size_t units) -> size_t
 {
-    const uint64_t k_Floor = uint64_t{16} << 20;
+    const uint64_t k_Floor = uint64_t{16} << 20U;
     const uint64_t k_Scaled = k_Floor + static_cast<uint64_t>(units) * 8192;
     return static_cast<size_t>(std::min<uint64_t>(k_Scaled, k_PartitionMemoMaxBytes));
 }

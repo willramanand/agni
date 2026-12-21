@@ -78,8 +78,8 @@ auto TomlBasicString(std::string_view text) -> std::string
         {
             static constexpr char k_Hex[] = "0123456789ABCDEF";
             out += "\\u00";
-            out.push_back(k_Hex[(k_C >> 4) & 0xf]);
-            out.push_back(k_Hex[k_C & 0xf]);
+            out.push_back(k_Hex[(static_cast<unsigned>(k_C) >> 4U) & 0xfU]);
+            out.push_back(k_Hex[static_cast<unsigned>(k_C) & 0xfU]);
         }
         else
         {

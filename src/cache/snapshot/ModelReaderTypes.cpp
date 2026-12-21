@@ -78,44 +78,44 @@ void AstReader::ReadType(Type& t, bool ownTraits)
         return;
     }
     t.m_Form = static_cast<Type::Form>(k_Form);
-    t.m_SelfSpelled = (k_Flags & (1u << 4)) != 0;
+    t.m_SelfSpelled = (k_Flags & (1u << 4u)) != 0;
     t.m_Name = m_R.ReadTypeName();
-    if (k_Flags & (1u << 14))
+    if (k_Flags & (1u << 14u))
     {
         t.m_ParameterScope = m_R.ReadString();
     }
-    t.m_Length = (k_Flags & (1u << 5)) != 0 ? m_R.ReadVarUint() : 0;
-    if (k_Flags & (1u << 6))
+    t.m_Length = (k_Flags & (1u << 5u)) != 0 ? m_R.ReadVarUint() : 0;
+    if (k_Flags & (1u << 6u))
     {
         t.m_LengthText = m_R.ReadString();
     }
-    if (k_Flags & (1u << 7))
+    if (k_Flags & (1u << 7u))
     {
         t.m_Spelling = m_R.ReadString();
     }
-    if (k_Flags & (1u << 8))
+    if (k_Flags & (1u << 8u))
     {
         const AstArenaPauseGuard k_Pause;
         auto ex = std::make_shared<Expr>();
         ReadExpr(*ex);
         t.m_LengthExpr = std::move(ex);
     }
-    if (k_Flags & (1u << 9))
+    if (k_Flags & (1u << 9u))
     {
         auto el = std::make_shared<Type>();
         ReadType(*el, false);
         t.m_Element = std::move(el);
     }
-    if (k_Flags & (1u << 10))
+    if (k_Flags & (1u << 10u))
     {
         auto er = std::make_shared<Type>();
         ReadType(*er, false);
         t.m_Error = std::move(er);
     }
-    if (k_Flags & (1u << 11))
+    if (k_Flags & (1u << 11u))
     {
         const auto k_Packed = m_R.ReadVarUint();
-        if ((k_Packed >> 20) > static_cast<uint64_t>(LiteralRole::WText))
+        if ((k_Packed >> 20u) > static_cast<uint64_t>(LiteralRole::WText))
         {
             m_R.Fail();
             return;
@@ -130,11 +130,11 @@ void AstReader::ReadType(Type& t, bool ownTraits)
             t.m_Traits = m_R.InternTraits(k_Tbits);
         }
     }
-    if (k_Flags & (1u << 12))
+    if (k_Flags & (1u << 12u))
     {
         t.m_Args = ReadTypeArgs();
     }
-    if (k_Flags & (1u << 13))
+    if (k_Flags & (1u << 13u))
     {
         const size_t k_N = m_R.Count(k_MaxVecItems, 3);
         if (m_R.m_Failed)
@@ -223,22 +223,22 @@ void AstReader::ReadGenericParam(GenericParam& g)
         }
     }
     const uint16_t k_Flags = m_R.ReadU16();
-    g.m_Linear = (k_Flags & (1u << 0)) != 0;
-    g.m_Ref = (k_Flags & (1u << 1)) != 0;
-    g.m_CopyBound = (k_Flags & (1u << 2)) != 0;
-    g.m_LinearBound = (k_Flags & (1u << 3)) != 0;
-    g.m_PlainBound = (k_Flags & (1u << 4)) != 0;
-    g.m_ShareBound = (k_Flags & (1u << 5)) != 0;
-    g.m_TransferBound = (k_Flags & (1u << 6)) != 0;
-    g.m_ReloadSafeBound = (k_Flags & (1u << 7)) != 0;
-    g.m_RecordBound = (k_Flags & (1u << 8)) != 0;
-    g.m_EnumBound = (k_Flags & (1u << 9)) != 0;
-    g.m_FnBoundMutable = (k_Flags & (1u << 10)) != 0;
-    g.m_FnBoundOnce = (k_Flags & (1u << 11)) != 0;
-    g.m_RequiresResultFree = (k_Flags & (1u << 12)) != 0;
-    g.m_RequiresSharedBorrows = (k_Flags & (1u << 13)) != 0;
-    g.m_FnBoundLending = (k_Flags & (1u << 15)) != 0;
-    if (k_Flags & (1u << 14))
+    g.m_Linear = (k_Flags & (1u << 0u)) != 0;
+    g.m_Ref = (k_Flags & (1u << 1u)) != 0;
+    g.m_CopyBound = (k_Flags & (1u << 2u)) != 0;
+    g.m_LinearBound = (k_Flags & (1u << 3u)) != 0;
+    g.m_PlainBound = (k_Flags & (1u << 4u)) != 0;
+    g.m_ShareBound = (k_Flags & (1u << 5u)) != 0;
+    g.m_TransferBound = (k_Flags & (1u << 6u)) != 0;
+    g.m_ReloadSafeBound = (k_Flags & (1u << 7u)) != 0;
+    g.m_RecordBound = (k_Flags & (1u << 8u)) != 0;
+    g.m_EnumBound = (k_Flags & (1u << 9u)) != 0;
+    g.m_FnBoundMutable = (k_Flags & (1u << 10u)) != 0;
+    g.m_FnBoundOnce = (k_Flags & (1u << 11u)) != 0;
+    g.m_RequiresResultFree = (k_Flags & (1u << 12u)) != 0;
+    g.m_RequiresSharedBorrows = (k_Flags & (1u << 13u)) != 0;
+    g.m_FnBoundLending = (k_Flags & (1u << 15u)) != 0;
+    if (k_Flags & (1u << 14u))
     {
         auto unit = ReadUnitRef();
         auto site = std::make_shared<ValueRequirement>();

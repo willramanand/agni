@@ -101,7 +101,7 @@ private:
 // under copy_key of this key instead (P2 a4). Calls interface_surface_hash
 // (single thread).
 auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& program, const Partition& cgus,
-             UnitInputs& inputs) -> std::vector<Digest>;
+             UnitInputs& unitInput) -> std::vector<Digest>;
 // P2 a4 (D-P2.31): the key of a CGU of Partition::cross_unit_inline (O2
 // per-module, D-P2.30), whose lowering copies bodies of other units it calls:
 // keyed BLAKE3 of "crux-cgu-copy-1", its cgu_keys key `base`, and per name of

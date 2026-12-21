@@ -91,9 +91,9 @@ auto ValidLibraryDir(std::string_view text) -> bool
 namespace Agni::Project
 {
 
-auto ValidAlias(const std::string& value) -> bool
+auto ValidAlias(const std::string& text) -> bool
 {
-    if (value.empty() || ((value[0] < 'a' || value[0] > 'z') && (value[0] < 'A' || value[0] > 'Z') && value[0] != '_'))
+    if (text.empty() || ((text[0] < 'a' || text[0] > 'z') && (text[0] < 'A' || text[0] > 'Z') && text[0] != '_'))
     {
         return false;
     }
@@ -101,12 +101,12 @@ auto ValidAlias(const std::string& value) -> bool
         "module", "import", "as",    "fn",       "struct", "enum", "let",    "var",       "return", "if",      "else",
         "while",  "for",    "break", "continue", "move",   "own",  "new",    "drop",      "defer",  "discard", "try",
         "fails",  "match",  "pub",   "true",     "false",  "null", "unsafe", "interface", "impl",   "const",   "std"};
-    return !k_Reserved.contains(value) && std::all_of(value.begin(), value.end(),
-                                                      [](char c)
-                                                      {
-                                                          return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                                                                 (c >= '0' && c <= '9') || c == '_';
-                                                      });
+    return !k_Reserved.contains(text) && std::all_of(text.begin(), text.end(),
+                                                     [](char c)
+                                                     {
+                                                         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                                                                (c >= '0' && c <= '9') || c == '_';
+                                                     });
 }
 
 } // namespace Agni::Project

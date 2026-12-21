@@ -47,7 +47,7 @@ set_tests_properties(input-limits PROPERTIES LABELS fast)
 
 add_executable(agni-package-resolution-tests tests/package/ResolutionTests.cpp)
 target_link_libraries(agni-package-resolution-tests PRIVATE agni_package)
-target_compile_options(agni-package-resolution-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-package-resolution-tests)
 add_test(NAME package-resolution COMMAND agni-package-resolution-tests
   "${CMAKE_CURRENT_BINARY_DIR}/test-package-resolution")
 set_tests_properties(package-resolution PROPERTIES LABELS fast)
@@ -653,12 +653,12 @@ add_test(NAME hash COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DI
   "$<TARGET_FILE:crux-hash-tests>" "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/test-hash-work")
 add_executable(agni-cache-wire-tests tests/cache/RecordWireTests.cpp)
 target_link_libraries(agni-cache-wire-tests PRIVATE crux_frontend crux_noop)
-target_compile_options(agni-cache-wire-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-cache-wire-tests)
 add_test(NAME cache-record-wire COMMAND agni-cache-wire-tests)
 
 add_executable(agni-summary-tests tests/cache/SummaryTests.cpp)
 target_link_libraries(agni-summary-tests PRIVATE crux_frontend crux_noop)
-target_compile_options(agni-summary-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-summary-tests)
 add_test(NAME summary-body-skips COMMAND agni-summary-tests)
 set_tests_properties(summary-body-skips PROPERTIES LABELS fast)
 
@@ -724,20 +724,19 @@ set_tests_properties(verdict-dependencies PROPERTIES LABELS fast)
 
 add_executable(agni-stdlib-eligibility-tests tests/cache/StdlibEligibilityTests.cpp)
 target_link_libraries(agni-stdlib-eligibility-tests PRIVATE crux_codegen)
-target_compile_options(agni-stdlib-eligibility-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-stdlib-eligibility-tests)
 add_test(NAME stdlib-cache-eligibility COMMAND agni-stdlib-eligibility-tests)
 set_tests_properties(stdlib-cache-eligibility PROPERTIES LABELS fast)
 
 add_executable(agni-daemon-cache-tests tests/daemon/WarmProgramTests.cpp)
 target_link_libraries(agni-daemon-cache-tests PRIVATE crux_frontend crux_noop)
-target_compile_options(agni-daemon-cache-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-daemon-cache-tests)
 add_test(NAME daemon-cache-requests COMMAND agni-daemon-cache-tests)
 set_tests_properties(daemon-cache-requests PROPERTIES LABELS fast)
 
 add_executable(agni-program-tables-tests tests/cache/ProgramTablesTests.cpp)
 target_link_libraries(agni-program-tables-tests PRIVATE agni_snapshot_format)
-set_target_properties(agni-program-tables-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni-program-tables-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-program-tables-tests)
 add_test(NAME snapshot-program-tables COMMAND agni-program-tables-tests)
 
 add_executable(agni-module-load-tests tests/modules/LoadTests.cpp)
@@ -757,8 +756,7 @@ add_test(NAME import-candidates COMMAND agni-import-candidates-tests)
 
 add_executable(agni-snapshot-format-tests tests/cache/SnapshotFormatTests.cpp)
 target_link_libraries(agni-snapshot-format-tests PRIVATE crux_frontend crux_noop)
-set_target_properties(agni-snapshot-format-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(agni-snapshot-format-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-snapshot-format-tests)
 add_test(NAME snapshot-format COMMAND agni-snapshot-format-tests)
 
 add_executable(agni-syntax-codec-wire-tests tests/cache/SyntaxCodecWireTests.cpp)
@@ -773,13 +771,13 @@ if(WIN32)
   target_link_options(agni-syntax-codec-wire-tests PRIVATE "LINKER:/STACK:8388608")
   target_link_libraries(agni-syntax-codec-wire-tests PRIVATE "${CRUX_BUILTINS}")
 endif()
-target_compile_options(agni-syntax-codec-wire-tests PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(agni-syntax-codec-wire-tests)
 add_test(NAME syntax-codec-wire COMMAND agni-syntax-codec-wire-tests)
 
 add_executable(crux-ast-codec-tests tests/cache/AstCodecTests.cpp
   tests/cache/ParsedModuleEquivalenceTests.cpp)
 target_link_libraries(crux-ast-codec-tests PRIVATE crux_frontend crux_noop)
-target_compile_options(crux-ast-codec-tests PRIVATE -Wall -Wextra -Wconversion -Wshadow)
+agni_host_core(crux-ast-codec-tests)
 # target.cpp datalayouts vs clang, IrTypes sizes vs LLVM under each (fast-builds step 6).
 add_executable(crux-layout-probe tests/layout_probe.cpp)
 target_link_libraries(crux-layout-probe PRIVATE crux_frontend)

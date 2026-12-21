@@ -232,31 +232,31 @@ void AstWriter::WriteFunction(const Function& f, bool asPoll)
         uint8_t cflags = 0;
         if (cap.m_Assigned)
         {
-            cflags |= (1u << 0);
+            cflags |= (1u << 0u);
         }
         if (cap.m_Receiver)
         {
-            cflags |= (1u << 1);
+            cflags |= (1u << 1u);
         }
         if (cap.m_Called)
         {
-            cflags |= (1u << 2);
+            cflags |= (1u << 2u);
         }
         if (cap.m_ByCopy)
         {
-            cflags |= (1u << 3);
+            cflags |= (1u << 3u);
         }
         if (cap.m_WrittenThrough)
         {
-            cflags |= (1u << 4);
+            cflags |= (1u << 4u);
         }
         if (cap.m_Moved)
         {
-            cflags |= (1u << 5);
+            cflags |= (1u << 5u);
         }
         if (cap.m_Consumed)
         {
-            cflags |= (1u << 6);
+            cflags |= (1u << 6u);
         }
         m_W.WriteU8(cflags);
         m_W.WriteU8(cap.m_Reborrow);

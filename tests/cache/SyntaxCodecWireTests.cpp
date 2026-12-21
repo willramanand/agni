@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <string_view>
 
@@ -37,7 +38,9 @@ auto Require(bool ok, const char* message) -> bool
 
 auto CheckWireFormat() -> bool
 {
-    const std::string_view k_Wire(reinterpret_cast<const char*>(k_Version6), sizeof k_Version6);
+    std::string wireStorage(sizeof k_Version6, '\0');
+    std::memcpy(wireStorage.data(), k_Version6, sizeof k_Version6);
+    const std::string_view k_Wire(wireStorage);
     Agni::Module decoded;
     if (!Require(Agni::DecodeModuleAst(k_Wire, 24, decoded), "existing syntax record"))
     {

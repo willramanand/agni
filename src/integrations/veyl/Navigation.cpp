@@ -5,7 +5,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -286,9 +285,9 @@ auto Query(const fs::path& index, const NavigationQuery& query) -> std::optional
     {
         const LineIndex k_Source(k_Entry.m_Text);
         auto edits = Json::Array();
-        for (const auto& [k_Start, end] : k_Entry.m_Spans)
+        for (const auto& [k_Start, k_End] : k_Entry.m_Spans)
         {
-            auto range = k_Source.Range({k_Start, end}, k_Utf8);
+            auto range = k_Source.Range({k_Start, k_End}, k_Utf8);
             if (!k_Rename)
             {
                 results.Push(Json::Object().Set("uri", Json::String(k_Entry.m_Uri)).Set("range", std::move(range)));

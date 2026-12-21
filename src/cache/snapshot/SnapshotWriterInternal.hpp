@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_CACHE_SNAPSHOT_SNAPSHOT_WRITER_INTERNAL_HPP_
-#define AGNI_SRC_CACHE_SNAPSHOT_SNAPSHOT_WRITER_INTERNAL_HPP_
+#pragma once
 
 #include <cstddef>
 #include <cstdint>
@@ -79,5 +78,3 @@ auto AssembleSnapshotBytes(const Digest& secret, const Digest& contextDigest, co
                            const ProgramTablesBlob& pt, bool tracePkg) -> std::optional<std::string>;
 
 } // namespace Agni::SnapshotInternal
-
-#endif // AGNI_SRC_CACHE_SNAPSHOT_SNAPSHOT_WRITER_INTERNAL_HPP_

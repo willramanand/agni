@@ -334,35 +334,35 @@ void AstWriter::WriteUnitBlob(const Unit& u, bool allowBypassedHops)
         uint16_t gflags = 0;
         if (g.m_MutableBinding)
         {
-            gflags |= (1u << 0);
+            gflags |= (1u << 0u);
         }
         if (g.m_PublicSymbol)
         {
-            gflags |= (1u << 1);
+            gflags |= (1u << 1u);
         }
         if (g.m_CExtern)
         {
-            gflags |= (1u << 2);
+            gflags |= (1u << 2u);
         }
         if (g.m_Dllimport)
         {
-            gflags |= (1u << 3);
+            gflags |= (1u << 3u);
         }
         if (g.m_Poisoned)
         {
-            gflags |= (1u << 4);
+            gflags |= (1u << 4u);
         }
         if (g.m_IsStatic)
         {
-            gflags |= (1u << 5);
+            gflags |= (1u << 5u);
         }
         if (g.m_Writable)
         {
-            gflags |= (1u << 6);
+            gflags |= (1u << 6u);
         }
         if (g.m_PerThread)
         {
-            gflags |= (1u << 7);
+            gflags |= (1u << 7u);
         }
         m_W.WriteU16(gflags);
         m_W.WriteVarUint(g.m_Size);

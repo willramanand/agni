@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_CACHE_SNAPSHOT_SYNTAX_READER_INTERNAL_HPP_
-#define AGNI_SRC_CACHE_SNAPSHOT_SYNTAX_READER_INTERNAL_HPP_
+#pragma once
 
 #include <cstddef>
 #include <cstdint>
@@ -27,8 +26,8 @@ namespace Agni::SyntaxCodecInternal
 class CodecReader
 {
 public:
-    const uint8_t* m_Ptr = nullptr;
-    const uint8_t* m_End = nullptr;
+    const char* m_Ptr = nullptr;
+    const char* m_End = nullptr;
     size_t m_SourceSize = SIZE_MAX;
     bool m_Failed = false;
     size_t m_Depth = 0;
@@ -40,8 +39,7 @@ public:
     std::vector<MatchArm*> m_ArmById;
 
     CodecReader(const char* data, size_t size, size_t srcSize) noexcept
-        : m_Ptr(reinterpret_cast<const uint8_t*>(data)), m_End(reinterpret_cast<const uint8_t*>(data) + size),
-          m_SourceSize(srcSize)
+        : m_Ptr(data), m_End(data + size), m_SourceSize(srcSize)
     {
     }
 
@@ -99,7 +97,7 @@ public:
             m_Failed = true;
             return 0;
         }
-        return *m_Ptr++;
+        return static_cast<uint8_t>(*m_Ptr++);
     }
 
     auto ReadBool() noexcept -> bool
@@ -120,8 +118,8 @@ public:
             m_Failed = true;
             return 0;
         }
-        const uint16_t k_V =
-            static_cast<uint16_t>(static_cast<uint32_t>(m_Ptr[0]) | (static_cast<uint32_t>(m_Ptr[1]) << 8u));
+        const uint16_t k_V = static_cast<uint16_t>(static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[0])) |
+                                                   (static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[1])) << 8u));
         m_Ptr += 2;
         return k_V;
     }
@@ -133,8 +131,10 @@ public:
             m_Failed = true;
             return 0;
         }
-        const uint32_t k_V = static_cast<uint32_t>(m_Ptr[0]) | (static_cast<uint32_t>(m_Ptr[1]) << 8u) |
-                             (static_cast<uint32_t>(m_Ptr[2]) << 16u) | (static_cast<uint32_t>(m_Ptr[3]) << 24u);
+        const uint32_t k_V = static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[0])) |
+                             (static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[1])) << 8u) |
+                             (static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[2])) << 16u) |
+                             (static_cast<uint32_t>(static_cast<uint8_t>(m_Ptr[3])) << 24u);
         m_Ptr += 4;
         return k_V;
     }
@@ -149,7 +149,7 @@ public:
         uint64_t v = 0;
         for (unsigned i = 0; i < 8; ++i)
         {
-            v |= static_cast<uint64_t>(m_Ptr[i]) << (8u * i);
+            v |= static_cast<uint64_t>(static_cast<uint8_t>(m_Ptr[i])) << (8u * i);
         }
         m_Ptr += 8;
         return v;
@@ -166,7 +166,7 @@ public:
                 m_Failed = true;
                 return 0;
             }
-            const uint8_t k_Byte = *m_Ptr++;
+            const uint8_t k_Byte = static_cast<uint8_t>(*m_Ptr++);
             if (shift == 63 && k_Byte > 1)
             {
                 m_Failed = true;
@@ -222,7 +222,7 @@ public:
             {
                 return false;
             }
-            m_Strings[i].assign(reinterpret_cast<const char*>(m_Ptr), k_Slen);
+            m_Strings[i].assign(m_Ptr, k_Slen);
             m_Ptr += k_Slen;
         }
         return !m_Failed;
@@ -348,5 +348,3 @@ struct AstDecoder
 };
 
 } // namespace Agni::SyntaxCodecInternal
-
-#endif // AGNI_SRC_CACHE_SNAPSHOT_SYNTAX_READER_INTERNAL_HPP_

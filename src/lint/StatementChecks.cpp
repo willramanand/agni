@@ -462,9 +462,16 @@ void CheckDiscardedErrorExpr(const Program& program, const Unit& unit, const Sou
         case Stmt::Kind::If:
         case Stmt::Kind::IfLet:
             return self(self, st->m_Body.Get()) && self(self, st->m_Otherwise.Get());
-        default:
+        case Stmt::Kind::Binding:
+        case Stmt::Kind::Assign:
+        case Stmt::Kind::While:
+        case Stmt::Kind::For:
+        case Stmt::Kind::Defer:
+        case Stmt::Kind::Discard:
+        case Stmt::Kind::ConstFor:
             return false;
         }
+        return false;
     };
     const auto k_ArmDivergesOrReturnsErr = [&](const MatchArm& arm) -> bool
     {

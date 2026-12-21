@@ -186,7 +186,7 @@ auto UnitRules::Allow(std::string_view name, Span site) -> bool
 
 void UnitRules::Finish()
 {
-    for (const auto& [k__, k_Group] : m_Exceptions)
+    for (const auto& [k_Unused, k_Group] : m_Exceptions)
     {
         for (const auto& ex : k_Group)
         {
@@ -224,6 +224,10 @@ void UnitRules::MigrationNote(Diagnostic& d, const Rule& rule, Span site) const
     const auto k_Rest = StripSpace(k_Body.substr(k_Old.size()));
     const auto k_Reason = k_Rest.starts_with('-') ? StripSpace(k_Rest.substr(1)) : std::string_view{};
     if (!k_Rest.empty() && k_Reason.empty())
+    {
+        return;
+    }
+    if (!d.m_Facts)
     {
         return;
     }

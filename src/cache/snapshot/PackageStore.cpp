@@ -261,7 +261,7 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
     for (const auto* inputs : {&stdInputs, &facadeInputs})
     {
         pw.WriteVarUint(inputs->size());
-        for (const auto& [k__, k_Input] : *inputs)
+        for (const auto& [k_Unused, k_Input] : *inputs)
         {
             WriteSourceStamp(pw, k_Input);
         }

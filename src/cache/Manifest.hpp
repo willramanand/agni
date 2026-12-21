@@ -26,9 +26,9 @@ namespace Agni
 // bytes. 2^20 CGUs = one per module of a million-module program (a
 // representation limit, not a project cap); a build of more CGUs writes no
 // manifest. The entry ceiling D60 retention keeps is 100000.
-constexpr size_t k_ManifestEntryLimit = size_t{1} << 20;
+constexpr size_t k_ManifestEntryLimit = size_t{1} << 20U;
 constexpr size_t k_ManifestRetentionCeiling = 100000;
-constexpr uint64_t k_ObjectSizeLimit = uint64_t{1} << 40;
+constexpr uint64_t k_ObjectSizeLimit = uint64_t{1} << 40U;
 // Bytes a manifest of `entries` entries can take: header + mac line + `entries`
 // longest `cgu` lines ("cgu " + 64 + ' ' + 64 + ' ' + 13 digits + '\n' = 148) +
 // the exe line.

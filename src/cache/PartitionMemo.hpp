@@ -22,11 +22,11 @@ struct SummaryReachMap;
 // memoization, keyed per build by target/opt/strategy configuration plus
 // ordered per-unit placement digests (masked declaration/template/non-plain
 // context + canonical unit effect multiset).
-constexpr size_t k_PartitionMemoMaxBytes = size_t{64} << 20;
-constexpr size_t k_PartitionMemoUnitLimit = size_t{1} << 20;
-constexpr size_t k_PartitionMemoCguLimit = size_t{1} << 20;
-constexpr size_t k_PartitionMemoInstanceLimit = size_t{1} << 20;
-constexpr size_t k_PartitionMemoFnLimit = size_t{1} << 22;
+constexpr size_t k_PartitionMemoMaxBytes = size_t{64} << 20U;
+constexpr size_t k_PartitionMemoUnitLimit = size_t{1} << 20U;
+constexpr size_t k_PartitionMemoCguLimit = size_t{1} << 20U;
+constexpr size_t k_PartitionMemoInstanceLimit = size_t{1} << 20U;
+constexpr size_t k_PartitionMemoFnLimit = size_t{1} << 22U;
 
 auto PartitionMemoSizeBound(size_t units) -> size_t;
 auto PartitionMemoEnabled() -> bool;

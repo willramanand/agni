@@ -31,7 +31,7 @@ using CacheInternal::StreamFile;
 
 auto MatchesDevRuntime(const Digest& secret, const Fs::path& file, const FileDigest& expected) -> bool
 {
-    constexpr uint64_t k_MaxBytes = uint64_t{512} << 20;
+    constexpr uint64_t k_MaxBytes = uint64_t{512} << 20U;
     const auto k_Actual = FileProductDigest(secret, file, k_MaxBytes);
     return k_Actual && k_Actual->m_Size == expected.m_Size && DigestEqual(k_Actual->m_Digest, expected.m_Digest);
 }

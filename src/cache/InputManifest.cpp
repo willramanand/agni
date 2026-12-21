@@ -1,5 +1,3 @@
-#include <utility>
-
 #include "cache/InputManifest.hpp"
 
 #include <algorithm>

@@ -1,5 +1,6 @@
 #include "cache/CguKeys.hpp"
 #include "cache/CguKeysInternal.hpp"
+#include "cache/DigestBytes.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -91,7 +92,7 @@ auto UnitInputDigest(const Program& program, size_t index, uint64_t* sourceBytes
     HashField(hasher, *k_IdentitiesRes);
     AppendImportedSurfaces(hasher, program, index);
     const auto k_Digest = hasher.GetDigest();
-    return {reinterpret_cast<const char*>(k_Digest.data()), k_Digest.size()};
+    return CacheInternal::DigestBytes(k_Digest);
 }
 
 UnitInputs::UnitInputs(const Program& program, uint64_t* sourceBytesHashed, const std::vector<std::string>* precomputed)
@@ -192,7 +193,7 @@ auto GenericTemplateDigest(const Program& program, size_t unitIndex, const Funct
         }
     }
     const auto k_Digest = hasher.GetDigest();
-    return {reinterpret_cast<const char*>(k_Digest.data()), k_Digest.size()};
+    return CacheInternal::DigestBytes(k_Digest);
 }
 } // namespace
 
@@ -649,7 +650,7 @@ auto CopiedFunctionDigest(const Program& program, const Partition& cgus, size_t 
         }
     }
     const auto k_Digest = hasher.GetDigest();
-    return {reinterpret_cast<const char*>(k_Digest.data()), k_Digest.size()};
+    return CacheInternal::DigestBytes(k_Digest);
 }
 } // namespace
 

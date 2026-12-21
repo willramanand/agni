@@ -23,7 +23,7 @@ namespace Agni
 // `--verify-incremental` or `AGNI_INTERNAL_NO_STAT_CACHE=1`, and guarded by a
 // 2-second racily-clean window on both record and lookup.
 constexpr size_t k_StatIndexEntryLimit = 65536;
-constexpr size_t k_StatIndexMaxBytes = size_t{8} << 20;       // 8 MiB
+constexpr size_t k_StatIndexMaxBytes = size_t{8} << 20U;      // 8 MiB
 constexpr int64_t k_StatIndexRacilyCleanNs = 2'000'000'000LL; // 2 seconds
 
 struct StatIndexEntry
@@ -90,7 +90,7 @@ private:
         Digest m_Raw{};
         Digest m_Product{};
     };
-    auto Resolve(const std::filesystem::path& file, uint64_t limit, bool* hit, uint64_t* streamed = nullptr)
+    auto Resolve(const std::filesystem::path& file, uint64_t limit, bool* hit, uint64_t* bytesStreamed = nullptr)
         -> std::optional<DualResult>;
 
     Digest m_Secret{};

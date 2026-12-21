@@ -12,9 +12,9 @@
 namespace Agni
 {
 
-constexpr size_t k_StdCacheMaxObjBytes = size_t{64} << 20;    // 64 MiB per stdlib object
-constexpr size_t k_StdCacheMaxMetaBytes = 512;                // .sha integrity sidecar
-constexpr size_t k_StdCacheMaxCalleesBytes = size_t{1} << 20; // 1 MiB per O2 copy callees file
+constexpr size_t k_StdCacheMaxObjBytes = size_t{64} << 20U;    // 64 MiB per stdlib object
+constexpr size_t k_StdCacheMaxMetaBytes = 512;                 // .sha integrity sidecar
+constexpr size_t k_StdCacheMaxCalleesBytes = size_t{1} << 20U; // 1 MiB per O2 copy callees file
 
 // Integrity metadata companion for a cached stdlib object (`<key>.sha`).
 struct StdObjectMeta

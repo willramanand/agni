@@ -45,7 +45,7 @@ struct DigestHash
         size_t h = 0;
         for (size_t i = 0; i < sizeof(size_t) && i < d.size(); ++i)
         {
-            h = (h << 8) | d[i];
+            h = (h << 8U) | d[i];
         }
         return h;
     }
@@ -142,13 +142,13 @@ auto ParseManifest(const Digest& secret, std::string_view bytes, size_t maxEntri
     seen.reserve(k_Est);
     while (true)
     {
-        const auto end = bytes.find('\n');
-        if (end == std::string_view::npos)
+        const auto k_End = bytes.find('\n');
+        if (k_End == std::string_view::npos)
         {
             return std::nullopt;
         }
-        const auto k_Line = bytes.substr(0, end);
-        bytes.remove_prefix(end + 1);
+        const auto k_Line = bytes.substr(0, k_End);
+        bytes.remove_prefix(k_End + 1);
         if (k_Line.starts_with("exe "))
         {
             const auto k_Executable = ParseHex(k_Line.substr(4));
@@ -223,8 +223,8 @@ auto WellFormed(const CopyRecord& record) -> bool
 } // namespace
 auto CopiesSizeBound(size_t cgus) -> size_t
 {
-    constexpr size_t k_Floor = size_t{16} << 20;
-    constexpr size_t k_PerCgu = size_t{64} << 10;
+    constexpr size_t k_Floor = size_t{16} << 20U;
+    constexpr size_t k_PerCgu = size_t{64} << 10U;
     const size_t k_Limit = std::numeric_limits<size_t>::max() / k_PerCgu;
     return std::max(k_Floor, (cgus > k_Limit ? k_Limit : cgus) * k_PerCgu);
 }
@@ -317,13 +317,13 @@ auto ParseCopies(const Digest& secret, std::string_view bytes, size_t maxBytes)
     std::set<Digest> seen;
     const auto k_NextLine = [&]() -> std::optional<std::string_view>
     {
-        const auto end = bytes.find('\n');
-        if (end == std::string_view::npos)
+        const auto k_End = bytes.find('\n');
+        if (k_End == std::string_view::npos)
         {
             return std::nullopt;
         }
-        const auto k_Line = bytes.substr(0, end);
-        bytes.remove_prefix(end + 1);
+        const auto k_Line = bytes.substr(0, k_End);
+        bytes.remove_prefix(k_End + 1);
         return k_Line;
     };
     while (!bytes.empty())

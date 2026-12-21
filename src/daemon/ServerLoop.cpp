@@ -46,18 +46,26 @@ namespace Fs = std::filesystem;
 namespace
 {
 
-std::atomic<bool> g_StopRequested{false};
+auto StopRequestedFlag() noexcept -> std::atomic<bool>&
+{
+    static std::atomic<bool> stopRequested{false};
+    return stopRequested;
+}
 
 #ifdef _WIN32
-std::atomic<HANDLE> g_StopEvent{nullptr};
+auto StopEventHandle() noexcept -> std::atomic<HANDLE>&
+{
+    static std::atomic<HANDLE> stopEvent{nullptr};
+    return stopEvent;
+}
 
-BOOL WINAPI DaemonCtrlHandler(DWORD ctrlType)
+auto WINAPI DaemonCtrlHandler(DWORD ctrlType) -> BOOL
 {
     if (ctrlType == CTRL_C_EVENT || ctrlType == CTRL_BREAK_EVENT || ctrlType == CTRL_CLOSE_EVENT ||
         ctrlType == CTRL_SHUTDOWN_EVENT)
     {
-        g_StopRequested.store(true, std::memory_order_release);
-        if (HANDLE ev = g_StopEvent.load(std::memory_order_acquire))
+        StopRequestedFlag().store(true, std::memory_order_release);
+        if (HANDLE ev = StopEventHandle().load(std::memory_order_acquire))
         {
             SetEvent(ev);
         }
@@ -68,16 +76,16 @@ BOOL WINAPI DaemonCtrlHandler(DWORD ctrlType)
 
 void DaemonSignalHandler(int)
 {
-    g_StopRequested.store(true, std::memory_order_release);
-    if (HANDLE ev = g_StopEvent.load(std::memory_order_acquire))
+    StopRequestedFlag().store(true, std::memory_order_release);
+    if (HANDLE ev = StopEventHandle().load(std::memory_order_acquire))
     {
         SetEvent(ev);
     }
 }
 #else
-void daemon_signal_handler(int)
+void DaemonSignalHandler(int)
 {
-    g_stop_requested.store(true, std::memory_order_release);
+    StopRequestedFlag().store(true, std::memory_order_release);
 }
 #endif
 
@@ -93,10 +101,10 @@ using DaemonInternal::ReadFrameFromPipeOverlapped;
 using DaemonInternal::Utf8ToUtf16;
 using DaemonInternal::VerifyWindowsPipeClientIdentity;
 #else
-using daemon_internal::ensure_secure_socket_dir;
-using daemon_internal::fd_write_exact;
-using daemon_internal::read_frame_from_fd;
-using daemon_internal::verify_peer_uid;
+using DaemonInternal::EnsureSecureSocketDir;
+using DaemonInternal::FdWriteExact;
+using DaemonInternal::ReadFrameFromFd;
+using DaemonInternal::VerifyPeerUid;
 #endif
 
 } // namespace
@@ -126,7 +134,7 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
     // resident daemon never interferes with foreground interactive apps.
     SetProcessPriority(ResolveProcessPriority(""));
     daemon_set_server_process(true);
-    g_StopRequested.store(false, std::memory_order_release);
+    StopRequestedFlag().store(false, std::memory_order_release);
 
     struct ServerReset
     {
@@ -134,7 +142,7 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
         {
             daemon_set_server_process(false);
         }
-    } serverReset;
+    } const k_ServerReset;
 
     const auto k_Started = std::chrono::steady_clock::now();
     const auto k_ElapsedSinceStartMs = [&]() -> int64_t
@@ -185,10 +193,10 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
     };
 
     CompileWorkerContext workerCtx{
-        handler,        cacheCount,     k_CheckRssGuardrail, k_Started,
-        lastActivityMs, requestsServed, inflightCompiles,    g_StopRequested,
+        handler,           cacheCount,     k_CheckRssGuardrail, k_Started,
+        lastActivityMs,    requestsServed, inflightCompiles,    StopRequestedFlag(),
 #ifdef _WIN32
-        g_StopEvent,
+        StopEventHandle(),
 #endif
     };
 
@@ -210,7 +218,7 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
                 LocalFree(m_P);
             }
         }
-    } sdGuard{sd};
+    } const k_SdGuard{sd};
 
     SECURITY_ATTRIBUTES sa{};
     sa.nLength = sizeof(sa);
@@ -267,7 +275,7 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
         }
         return 1;
     }
-    g_StopEvent.store(stopEv, std::memory_order_release);
+    StopEventHandle().store(stopEv, std::memory_order_release);
     SetConsoleCtrlHandler(DaemonCtrlHandler, TRUE);
     std::signal(SIGINT, DaemonSignalHandler);
     std::signal(SIGTERM, DaemonSignalHandler);
@@ -279,18 +287,18 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
             SetConsoleCtrlHandler(DaemonCtrlHandler, FALSE);
             std::signal(SIGINT, SIG_DFL);
             std::signal(SIGTERM, SIG_DFL);
-            g_StopEvent.store(nullptr, std::memory_order_release);
+            StopEventHandle().store(nullptr, std::memory_order_release);
             CloseHandle(m_C);
             CloseHandle(m_S);
         }
-    } winCleanup{connectEv, stopEv};
+    } const k_WinCleanup{connectEv, stopEv};
     // Spawn worker AFTER WinCleanup so exception unwind always joins compile_thread before
     // closing stop_ev/connect_ev or the listening pipe handle.
     CompileWorker compileWorker(workerCtx);
     compileWorker.Start();
 
     bool shouldExit = false;
-    while (!shouldExit && !g_StopRequested.load(std::memory_order_acquire))
+    while (!shouldExit && !StopRequestedFlag().load(std::memory_order_acquire))
     {
         ResetEvent(connectEv);
         OVERLAPPED ov{};
@@ -309,17 +317,17 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
             }
             else if (k_Err == ERROR_IO_PENDING)
             {
-                HANDLE waits[2] = {connectEv, stopEv};
+                const HANDLE k_Waits[2] = {connectEv, stopEv};
                 for (;;)
                 {
-                    const DWORD k_Rc = WaitForMultipleObjects(2, waits, FALSE, 250);
+                    const DWORD k_Rc = WaitForMultipleObjects(2, k_Waits, FALSE, 250);
                     if (k_Rc == WAIT_OBJECT_0)
                     {
                         DWORD dummy = 0;
                         connected = GetOverlappedResult(pipe, &ov, &dummy, FALSE) != 0;
                         break;
                     }
-                    if (k_Rc == WAIT_OBJECT_0 + 1 || g_StopRequested.load(std::memory_order_acquire))
+                    if (k_Rc == WAIT_OBJECT_0 + 1 || StopRequestedFlag().load(std::memory_order_acquire))
                     {
                         CancelIoEx(pipe, &ov);
                         DWORD canceledN = 0;
@@ -466,39 +474,39 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
     }
     return 0;
 #else
-    const Fs::path sock_path(endpoint_addr);
-    if (!ensure_secure_socket_dir(sock_path.parent_path()))
+    const Fs::path k_SockPath(k_EndpointAddr);
+    if (!EnsureSecureSocketDir(k_SockPath.parent_path()))
     {
         std::fprintf(stderr, "%s: daemon: cannot secure socket directory %s\n", std::string(k_ToolName).c_str(),
-                     sock_path.parent_path().c_str());
+                     k_SockPath.parent_path().c_str());
         return 1;
     }
     struct sockaddr_un addr{};
-    if (endpoint_addr.size() >= sizeof(addr.sun_path))
+    if (k_EndpointAddr.size() >= sizeof(addr.sun_path))
     {
         std::fprintf(stderr, "%s: daemon: socket path exceeds sun_path limit\n", std::string(k_ToolName).c_str());
         return 1;
     }
 
     // Exclusive lockfile guarantees single daemon instance per endpoint and safe stale unlink.
-    const Fs::path lock_path = sock_path.string() + ".lock";
-    const int lock_fd = ::open(lock_path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (lock_fd < 0)
+    const Fs::path k_LockPath = k_SockPath.string() + ".lock";
+    const int k_LockFd = ::open(k_LockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (k_LockFd < 0)
     {
         return 1;
     }
     struct LockGuard
     {
-        int fd;
+        int m_Fd;
         ~LockGuard()
         {
-            if (fd >= 0)
+            if (m_Fd >= 0)
             {
-                ::close(fd);
+                ::close(m_Fd);
             }
         }
-    } lock_guard{lock_fd};
-    if (::flock(lock_fd, LOCK_EX | LOCK_NB) != 0)
+    } const k_LockGuard{k_LockFd};
+    if (::flock(k_LockFd, LOCK_EX | LOCK_NB) != 0)
     {
         // Another daemon already holds this endpoint: exit cleanly.
         return 0;
@@ -506,13 +514,13 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
 
     {
         struct stat existing{};
-        if (::lstat(endpoint_addr.c_str(), &existing) == 0)
+        if (::lstat(k_EndpointAddr.c_str(), &existing) == 0)
         {
             if (!S_ISSOCK(existing.st_mode))
             {
                 return 1;
             }
-            if (::unlink(endpoint_addr.c_str()) != 0)
+            if (::unlink(k_EndpointAddr.c_str()) != 0)
             {
                 return 1;
             }
@@ -522,61 +530,61 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
             return 1;
         }
     }
-    const int listen_fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (listen_fd < 0)
+    const int k_ListenFd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (k_ListenFd < 0)
     {
         return 1;
     }
     struct ListenGuard
     {
-        int fd;
-        std::string path;
+        int m_Fd;
+        std::string m_Path;
         ~ListenGuard()
         {
-            if (fd >= 0)
+            if (m_Fd >= 0)
             {
-                ::close(fd);
+                ::close(m_Fd);
             }
-            if (!path.empty())
+            if (!m_Path.empty())
             {
-                ::unlink(path.c_str());
+                ::unlink(m_Path.c_str());
             }
         }
-    } listen_guard{listen_fd, endpoint_addr};
+    } listenGuard{k_ListenFd, k_EndpointAddr};
 
     addr.sun_family = AF_UNIX;
-    std::memcpy(addr.sun_path, endpoint_addr.data(), endpoint_addr.size() + 1);
-    const mode_t old_umask = ::umask(0077);
-    const int bind_rc = ::bind(listen_fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr));
-    ::umask(old_umask);
-    if (bind_rc != 0)
+    std::memcpy(addr.sun_path, k_EndpointAddr.data(), k_EndpointAddr.size() + 1);
+    const mode_t k_OldUmask = ::umask(0077);
+    const int k_BindRc = ::bind(k_ListenFd, static_cast<struct sockaddr*>(static_cast<void*>(&addr)), sizeof(addr));
+    ::umask(k_OldUmask);
+    if (k_BindRc != 0)
     {
         return 1;
     }
-    if (::chmod(endpoint_addr.c_str(), 0600) != 0 || ::listen(listen_fd, 16) != 0)
+    if (::chmod(k_EndpointAddr.c_str(), 0600) != 0 || ::listen(k_ListenFd, 16) != 0)
     {
         return 1;
     }
 
     std::signal(SIGPIPE, SIG_IGN);
     struct sigaction sa{};
-    sa.sa_handler = daemon_signal_handler;
+    sa.sa_handler = DaemonSignalHandler;
     sigemptyset(&sa.sa_mask);
     ::sigaction(SIGINT, &sa, nullptr);
     ::sigaction(SIGTERM, &sa, nullptr);
     // Spawn worker AFTER LockGuard and ListenGuard so exception unwind always joins
     // compile_thread before unlinking the socket or unlocking the lockfile.
-    CompileWorker compile_worker(worker_ctx);
-    compile_worker.start();
+    CompileWorker compileWorker(workerCtx);
+    compileWorker.Start();
 
-    bool should_exit = false;
-    while (!should_exit && !g_stop_requested.load(std::memory_order_acquire))
+    bool shouldExit = false;
+    while (!shouldExit && !StopRequestedFlag().load(std::memory_order_acquire))
     {
         struct pollfd pfd{};
-        pfd.fd = listen_fd;
+        pfd.fd = k_ListenFd;
         pfd.events = POLLIN;
-        const int prc = ::poll(&pfd, 1, 250);
-        if (prc < 0)
+        const int k_Prc = ::poll(&pfd, 1, 250);
+        if (k_Prc < 0)
         {
             if (errno == EINTR)
             {
@@ -584,30 +592,31 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
             }
             break;
         }
-        if (prc == 0)
+        if (k_Prc == 0)
         {
-            if (inflight_compiles.load(std::memory_order_acquire) == 0)
+            if (inflightCompiles.load(std::memory_order_acquire) == 0)
             {
-                const int64_t now_ms = elapsed_since_start_ms();
-                const int64_t last_ms = last_activity_ms.load(std::memory_order_acquire);
-                if (now_ms >= last_ms && static_cast<uint64_t>((now_ms - last_ms) / 1000) >= options.idle_timeout_secs)
+                const int64_t k_NowMs = k_ElapsedSinceStartMs();
+                const int64_t k_LastMs = lastActivityMs.load(std::memory_order_acquire);
+                if (k_NowMs >= k_LastMs &&
+                    static_cast<uint64_t>((k_NowMs - k_LastMs) / 1000) >= options.idle_timeout_secs)
                 {
                     break;
                 }
             }
             continue;
         }
-        int client_fd = -1;
+        int clientFd = -1;
 #ifdef __linux__
-        client_fd = ::accept4(listen_fd, nullptr, nullptr, SOCK_CLOEXEC);
+        clientFd = ::accept4(k_ListenFd, nullptr, nullptr, SOCK_CLOEXEC);
 #else
-        client_fd = ::accept(listen_fd, nullptr, nullptr);
-        if (client_fd >= 0)
+        clientFd = ::accept(k_ListenFd, nullptr, nullptr);
+        if (clientFd >= 0)
         {
-            (void)::fcntl(client_fd, F_SETFD, FD_CLOEXEC);
+            (void)::fcntl(clientFd, F_SETFD, FD_CLOEXEC);
         }
 #endif
-        if (client_fd < 0)
+        if (clientFd < 0)
         {
             if (errno == EINTR || errno == EAGAIN)
             {
@@ -617,68 +626,68 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
         }
         struct ClientGuard
         {
-            int fd;
+            int m_Fd;
             ~ClientGuard()
             {
-                if (fd >= 0)
+                if (m_Fd >= 0)
                 {
-                    ::close(fd);
+                    ::close(m_Fd);
                 }
             }
-        } client_guard{client_fd};
+        } clientGuard{clientFd};
 
         // Strictly verify peer UID matches current user before reading a single byte.
-        if (!verify_peer_uid(client_fd))
+        if (!VerifyPeerUid(clientFd))
         {
             continue;
         }
 #ifdef SO_NOSIGPIPE
         {
-            const int one = 1;
-            (void)::setsockopt(client_fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+            const int k_One = 1;
+            (void)::setsockopt(clientFd, SOL_SOCKET, SO_NOSIGPIPE, &k_One, sizeof(k_One));
         }
 #endif
-        DaemonFrame req_frame;
-        if (read_frame_from_fd(client_fd, req_frame, 5000))
+        DaemonFrame reqFrame;
+        if (ReadFrameFromFd(clientFd, reqFrame, 5000))
         {
-            if (req_frame.type == DaemonMsgType::StatusReq)
+            if (reqFrame.type == DaemonMsgType::StatusReq)
             {
-                if (req_frame.payload.empty())
+                if (reqFrame.payload.empty())
                 {
-                    if (const auto body = encode_status_resp(make_status()))
+                    if (const auto k_Body = encode_status_resp(k_MakeStatus()))
                     {
-                        if (const auto resp_bytes = encode_daemon_frame(DaemonMsgType::StatusResp, *body))
+                        if (const auto k_RespBytes = encode_daemon_frame(DaemonMsgType::StatusResp, *k_Body))
                         {
-                            (void)fd_write_exact(client_fd, resp_bytes->data(), resp_bytes->size(), 5000);
+                            (void)FdWriteExact(clientFd, k_RespBytes->data(), k_RespBytes->size(), 5000);
                         }
                     }
                 }
-                last_activity_ms.store(elapsed_since_start_ms(), std::memory_order_release);
+                lastActivityMs.store(k_ElapsedSinceStartMs(), std::memory_order_release);
                 continue;
             }
-            if (req_frame.type == DaemonMsgType::StopReq)
+            if (reqFrame.type == DaemonMsgType::StopReq)
             {
-                if (req_frame.payload.empty())
+                if (reqFrame.payload.empty())
                 {
-                    should_exit = true;
-                    if (const auto body = encode_stop_resp(true))
+                    shouldExit = true;
+                    if (const auto k_Body = encode_stop_resp(true))
                     {
-                        if (const auto resp_bytes = encode_daemon_frame(DaemonMsgType::StopResp, *body))
+                        if (const auto k_RespBytes = encode_daemon_frame(DaemonMsgType::StopResp, *k_Body))
                         {
-                            (void)fd_write_exact(client_fd, resp_bytes->data(), resp_bytes->size(), 5000);
+                            (void)FdWriteExact(clientFd, k_RespBytes->data(), k_RespBytes->size(), 5000);
                         }
                     }
                 }
                 continue;
             }
-            if (req_frame.type == DaemonMsgType::CompileReq)
+            if (reqFrame.type == DaemonMsgType::CompileReq)
             {
                 DaemonCompileReq creq;
-                if (decode_compile_req(req_frame.payload, creq) && creq.build_id == options.build_id)
+                if (decode_compile_req(reqFrame.payload, creq) && creq.build_id == options.build_id)
                 {
-                    if (compile_worker.try_enqueue(PendingCompile{client_fd, std::move(creq)}))
+                    if (compileWorker.TryEnqueue(PendingCompile{clientFd, std::move(creq)}))
                     {
-                        client_guard.fd = -1; // transferred to compile_thread
+                        clientGuard.m_Fd = -1; // transferred to compile_thread
                     }
                 }
                 continue;
@@ -687,20 +696,20 @@ auto daemon_serve(const DaemonServeOptions& options, const DaemonCompileHandler&
     }
     // Unlink and close listening socket before joining compile_thread so status sees stopped
     // immediately.
-    if (listen_guard.fd >= 0)
+    if (listenGuard.m_Fd >= 0)
     {
-        ::close(listen_guard.fd);
-        listen_guard.fd = -1;
+        ::close(listenGuard.m_Fd);
+        listenGuard.m_Fd = -1;
     }
-    if (!listen_guard.path.empty())
+    if (!listenGuard.m_Path.empty())
     {
-        ::unlink(listen_guard.path.c_str());
-        listen_guard.path.clear();
+        ::unlink(listenGuard.m_Path.c_str());
+        listenGuard.m_Path.clear();
     }
-    compile_worker.stop_and_join();
-    if (on_evict)
+    compileWorker.StopAndJoin();
+    if (onEvict)
     {
-        on_evict();
+        onEvict();
     }
     return 0;
 #endif

@@ -360,13 +360,13 @@ void AstDecoder::ReadModule(Module& m)
         }
         ReadTargetPreds(en.m_TargetConditions);
         const uint16_t k_Eflags = m_R.ReadU16();
-        en.m_RefEnum = (k_Eflags & (1u << 0)) != 0;
-        en.m_Linear = (k_Eflags & (1u << 1)) != 0;
-        en.m_Poisoned = (k_Eflags & (1u << 2)) != 0;
-        en.m_Placeholder = (k_Eflags & (1u << 3)) != 0;
-        en.m_UnsafeShare = (k_Eflags & (1u << 4)) != 0;
-        en.m_UnsafeTransfer = (k_Eflags & (1u << 5)) != 0;
-        en.m_UnsafeReloadSafe = (k_Eflags & (1u << 6)) != 0;
+        en.m_RefEnum = (k_Eflags & (1u << 0u)) != 0;
+        en.m_Linear = (k_Eflags & (1u << 1u)) != 0;
+        en.m_Poisoned = (k_Eflags & (1u << 2u)) != 0;
+        en.m_Placeholder = (k_Eflags & (1u << 3u)) != 0;
+        en.m_UnsafeShare = (k_Eflags & (1u << 4u)) != 0;
+        en.m_UnsafeTransfer = (k_Eflags & (1u << 5u)) != 0;
+        en.m_UnsafeReloadSafe = (k_Eflags & (1u << 6u)) != 0;
         en.m_Doc = m_R.ReadSpan();
         const size_t k_Shn = m_R.Count(k_AstCodecMaxVecItems, 1);
         if (m_R.m_Failed)
@@ -424,14 +424,14 @@ void AstDecoder::ReadModule(Module& m)
         g.m_MetaAnnotationTargets = m_R.ReadU8();
         g.m_Doc = m_R.ReadSpan();
         const uint8_t k_Gflags = m_R.ReadU8();
-        g.m_MutableBinding = (k_Gflags & (1u << 0)) != 0;
-        g.m_PublicSymbol = (k_Gflags & (1u << 1)) != 0;
-        g.m_CExtern = (k_Gflags & (1u << 2)) != 0;
-        g.m_Dllimport = (k_Gflags & (1u << 3)) != 0;
-        g.m_Poisoned = (k_Gflags & (1u << 4)) != 0;
-        g.m_IsStatic = (k_Gflags & (1u << 5)) != 0;
-        g.m_Writable = (k_Gflags & (1u << 6)) != 0;
-        g.m_PerThread = (k_Gflags & (1u << 7)) != 0;
+        g.m_MutableBinding = (k_Gflags & (1u << 0u)) != 0;
+        g.m_PublicSymbol = (k_Gflags & (1u << 1u)) != 0;
+        g.m_CExtern = (k_Gflags & (1u << 2u)) != 0;
+        g.m_Dllimport = (k_Gflags & (1u << 3u)) != 0;
+        g.m_Poisoned = (k_Gflags & (1u << 4u)) != 0;
+        g.m_IsStatic = (k_Gflags & (1u << 5u)) != 0;
+        g.m_Writable = (k_Gflags & (1u << 6u)) != 0;
+        g.m_PerThread = (k_Gflags & (1u << 7u)) != 0;
         if (m_R.m_Failed)
         {
             return;

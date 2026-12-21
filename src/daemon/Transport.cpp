@@ -98,7 +98,7 @@ auto CurrentUserSidWide() -> std::wstring
                 CloseHandle(m_H);
             }
         }
-    } closer{token};
+    } const k_Closer{token};
     DWORD size = 0;
     GetTokenInformation(token, TokenUser, nullptr, 0, &size);
     if (size == 0)
@@ -110,7 +110,13 @@ auto CurrentUserSidWide() -> std::wstring
     {
         return {};
     }
-    PSID sid = reinterpret_cast<TOKEN_USER*>(buffer.data())->User.Sid;
+    TOKEN_USER tokenUser{};
+    if (buffer.size() < sizeof(tokenUser))
+    {
+        return {};
+    }
+    std::memcpy(&tokenUser, buffer.data(), sizeof(tokenUser));
+    PSID sid = tokenUser.User.Sid;
     LPWSTR text = nullptr;
     if (!ConvertSidToStringSidW(sid, &text) || !text)
     {
@@ -139,7 +145,7 @@ auto QueryProcessIdentity(HANDLE process, WindowsProcessIdentity& out) -> bool
                 CloseHandle(m_H);
             }
         }
-    } closer{token};
+    } const k_Closer{token};
 
     // 1. User SID
     DWORD size = 0;
@@ -153,7 +159,13 @@ auto QueryProcessIdentity(HANDLE process, WindowsProcessIdentity& out) -> bool
     {
         return false;
     }
-    out.m_Sid = reinterpret_cast<TOKEN_USER*>(out.m_SidBuf.data())->User.Sid;
+    TOKEN_USER tokenUser{};
+    if (out.m_SidBuf.size() < sizeof(tokenUser))
+    {
+        return false;
+    }
+    std::memcpy(&tokenUser, out.m_SidBuf.data(), sizeof(tokenUser));
+    out.m_Sid = tokenUser.User.Sid;
     if (!out.m_Sid || !IsValidSid(out.m_Sid))
     {
         return false;
@@ -171,7 +183,13 @@ auto QueryProcessIdentity(HANDLE process, WindowsProcessIdentity& out) -> bool
     {
         return false;
     }
-    PSID ilSid = reinterpret_cast<TOKEN_MANDATORY_LABEL*>(ilBuf.data())->Label.Sid;
+    TOKEN_MANDATORY_LABEL label{};
+    if (ilBuf.size() < sizeof(label))
+    {
+        return false;
+    }
+    std::memcpy(&label, ilBuf.data(), sizeof(label));
+    PSID ilSid = label.Label.Sid;
     if (!ilSid || !IsValidSid(ilSid))
     {
         return false;
@@ -238,7 +256,7 @@ auto PipeReadExactOverlapped(HANDLE pipe, void* dst, size_t len, DWORD timeoutMs
         {
             CloseHandle(m_H);
         }
-    } guard{ev};
+    } const k_Guard{ev};
     const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (gotTotal < len)
     {
@@ -303,7 +321,7 @@ auto PipeWriteExactOverlapped(HANDLE pipe, const void* src, size_t len, DWORD ti
         {
             CloseHandle(m_H);
         }
-    } guard{ev};
+    } const k_Guard{ev};
     const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     while (sentTotal < len)
     {
@@ -368,7 +386,7 @@ void PipeWaitClientCloseBounded(HANDLE pipe, DWORD timeoutMs)
         {
             CloseHandle(m_H);
         }
-    } guard{ev};
+    } const k_Guard{ev};
     char dummy = 0;
     DWORD n = 0;
     OVERLAPPED ov{};
@@ -512,7 +530,7 @@ auto VerifyWindowsPipeServerIdentity(HANDLE pipe) -> bool
                 LocalFree(m_P);
             }
         }
-    } sdGuard{sd};
+    } const k_SdGuard{sd};
     if (k_SecRc != ERROR_SUCCESS || !ownerSid || !EqualSid(ownerSid, caller.m_Sid))
     {
         return false;
@@ -540,7 +558,7 @@ auto VerifyWindowsPipeServerIdentity(HANDLE pipe) -> bool
                 CloseHandle(m_H);
             }
         }
-    } procGuard{serverProc};
+    } const k_ProcGuard{serverProc};
     WindowsProcessIdentity server;
     if (!QueryProcessIdentity(serverProc, server))
     {
@@ -579,7 +597,7 @@ auto VerifyWindowsPipeClientIdentity(HANDLE pipe) -> bool
                 CloseHandle(m_H);
             }
         }
-    } procGuard{clientProc};
+    } const k_ProcGuard{clientProc};
     WindowsProcessIdentity client;
     if (!QueryProcessIdentity(clientProc, client))
     {
@@ -673,28 +691,28 @@ auto QuoteWinArg(const std::wstring& arg) -> std::wstring
 
 #else // POSIX
 
-std::string current_user_identity()
+auto CurrentUserIdentity() -> std::string
 {
     return std::to_string(static_cast<unsigned long long>(::geteuid()));
 }
 
-bool ensure_secure_socket_dir(const Fs::path& dir)
+auto EnsureSecureSocketDir(const Fs::path& dir) -> bool
 {
     if (dir.empty() || !dir.is_absolute())
     {
         return false;
     }
     std::error_code ec;
-    if (const auto parent = dir.parent_path(); !parent.empty())
+    if (const auto k_Parent = dir.parent_path(); !k_Parent.empty())
     {
-        Fs::create_directories(parent, ec);
+        Fs::create_directories(k_Parent, ec);
         if (ec)
         {
             return false;
         }
     }
-    const bool created = (::mkdir(dir.c_str(), 0700) == 0);
-    if (!created && errno != EEXIST)
+    const bool k_Created = (::mkdir(dir.c_str(), 0700) == 0);
+    if (!k_Created && errno != EEXIST)
     {
         return false;
     }
@@ -707,7 +725,7 @@ bool ensure_secure_socket_dir(const Fs::path& dir)
     {
         // Never chmod a pre-existing directory (e.g., shared parent dir of a custom
         // AGNI_DAEMON_SOCKET): only tighten a directory we just created; refuse unsafe existing.
-        if (!created)
+        if (!k_Created)
         {
             return false;
         }
@@ -720,7 +738,7 @@ bool ensure_secure_socket_dir(const Fs::path& dir)
     return true;
 }
 
-bool verify_peer_uid(int fd)
+auto VerifyPeerUid(int fd) -> bool
 {
 #if defined(__linux__)
     struct ucred cred{};
@@ -744,29 +762,29 @@ bool verify_peer_uid(int fd)
 #endif
 }
 
-bool fd_read_exact(int fd, void* dst, size_t len, int timeout_ms)
+auto FdReadExact(int fd, void* dst, size_t len, int timeoutMs) -> bool
 {
     auto* bytes = static_cast<unsigned char*>(dst);
-    size_t got_total = 0;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-    while (got_total < len)
+    size_t gotTotal = 0;
+    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (gotTotal < len)
     {
-        if (timeout_ms > 0)
+        if (timeoutMs > 0)
         {
-            const auto now = std::chrono::steady_clock::now();
-            if (now >= deadline)
+            const auto k_Now = std::chrono::steady_clock::now();
+            if (k_Now >= k_Deadline)
             {
                 return false;
             }
-            const int rem = static_cast<int>(
-                std::max<long long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count()));
+            const int k_Rem = static_cast<int>(std::max<long long>(
+                1, std::chrono::duration_cast<std::chrono::milliseconds>(k_Deadline - k_Now).count()));
             struct pollfd pfd{};
             pfd.fd = fd;
             pfd.events = POLLIN;
             int prc = 0;
             do
             {
-                prc = ::poll(&pfd, 1, rem);
+                prc = ::poll(&pfd, 1, k_Rem);
             } while (prc < 0 && errno == EINTR);
             if (prc <= 0)
             {
@@ -776,40 +794,40 @@ bool fd_read_exact(int fd, void* dst, size_t len, int timeout_ms)
         ssize_t n = 0;
         do
         {
-            n = ::read(fd, bytes + got_total, len - got_total);
+            n = ::read(fd, bytes + gotTotal, len - gotTotal);
         } while (n < 0 && errno == EINTR);
         if (n <= 0)
         {
             return false;
         }
-        got_total += static_cast<size_t>(n);
+        gotTotal += static_cast<size_t>(n);
     }
     return true;
 }
 
-bool fd_write_exact(int fd, const void* src, size_t len, int timeout_ms)
+auto FdWriteExact(int fd, const void* src, size_t len, int timeoutMs) -> bool
 {
     const auto* bytes = static_cast<const unsigned char*>(src);
-    size_t sent_total = 0;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-    while (sent_total < len)
+    size_t sentTotal = 0;
+    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (sentTotal < len)
     {
-        if (timeout_ms > 0)
+        if (timeoutMs > 0)
         {
-            const auto now = std::chrono::steady_clock::now();
-            if (now >= deadline)
+            const auto k_Now = std::chrono::steady_clock::now();
+            if (k_Now >= k_Deadline)
             {
                 return false;
             }
-            const int rem = static_cast<int>(
-                std::max<long long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count()));
+            const int k_Rem = static_cast<int>(std::max<long long>(
+                1, std::chrono::duration_cast<std::chrono::milliseconds>(k_Deadline - k_Now).count()));
             struct pollfd pfd{};
             pfd.fd = fd;
             pfd.events = POLLOUT;
             int prc = 0;
             do
             {
-                prc = ::poll(&pfd, 1, rem);
+                prc = ::poll(&pfd, 1, k_Rem);
             } while (prc < 0 && errno == EINTR);
             if (prc <= 0)
             {
@@ -820,24 +838,24 @@ bool fd_write_exact(int fd, const void* src, size_t len, int timeout_ms)
         do
         {
 #ifdef MSG_NOSIGNAL
-            n = ::send(fd, bytes + sent_total, len - sent_total, MSG_NOSIGNAL);
+            n = ::send(fd, bytes + sentTotal, len - sentTotal, MSG_NOSIGNAL);
 #else
-            n = ::send(fd, bytes + sent_total, len - sent_total, 0);
+            n = ::send(fd, bytes + sentTotal, len - sentTotal, 0);
 #endif
         } while (n < 0 && errno == EINTR);
         if (n <= 0)
         {
             return false;
         }
-        sent_total += static_cast<size_t>(n);
+        sentTotal += static_cast<size_t>(n);
     }
     return true;
 }
 
-bool read_frame_from_fd(int fd, DaemonFrame& out, int timeout_ms)
+auto ReadFrameFromFd(int fd, DaemonFrame& out, int timeoutMs) -> bool
 {
     std::array<char, daemon_header_bytes> hdr{};
-    if (!fd_read_exact(fd, hdr.data(), hdr.size(), timeout_ms))
+    if (!FdReadExact(fd, hdr.data(), hdr.size(), timeoutMs))
     {
         return false;
     }
@@ -846,19 +864,21 @@ bool read_frame_from_fd(int fd, DaemonFrame& out, int timeout_ms)
         return false;
     }
     WireReader r(std::string_view(hdr.data() + 8, 12));
-    uint32_t ver = 0, type_raw = 0, payload_len = 0;
-    if (!r.read_u32(ver) || !r.read_u32(type_raw) || !r.read_u32(payload_len))
+    uint32_t ver = 0;
+    uint32_t typeRaw = 0;
+    uint32_t payloadLen = 0;
+    if (!r.ReadU32(ver) || !r.ReadU32(typeRaw) || !r.ReadU32(payloadLen))
     {
         return false;
     }
-    if (ver != daemon_protocol_version || !valid_msg_type(type_raw) || payload_len > daemon_max_frame_bytes)
+    if (ver != daemon_protocol_version || !ValidMsgType(typeRaw) || payloadLen > daemon_max_frame_bytes)
     {
         return false;
     }
     out.version = ver;
-    out.type = static_cast<DaemonMsgType>(type_raw);
-    out.payload.resize(payload_len);
-    if (payload_len > 0 && !fd_read_exact(fd, out.payload.data(), payload_len, timeout_ms))
+    out.type = static_cast<DaemonMsgType>(typeRaw);
+    out.payload.resize(payloadLen);
+    if (payloadLen > 0 && !FdReadExact(fd, out.payload.data(), payloadLen, timeoutMs))
     {
         out.payload.clear();
         return false;
@@ -866,49 +886,49 @@ bool read_frame_from_fd(int fd, DaemonFrame& out, int timeout_ms)
     return true;
 }
 
-int connect_posix_socket(const std::string& sock_path, uint32_t timeout_ms, bool& not_found_out)
+auto ConnectPosixSocket(const std::string& sockPath, uint32_t timeoutMs, bool& notFoundOut) -> int
 {
-    not_found_out = false;
+    notFoundOut = false;
     struct sockaddr_un addr{};
-    if (sock_path.empty() || sock_path.size() >= sizeof(addr.sun_path))
+    if (sockPath.empty() || sockPath.size() >= sizeof(addr.sun_path))
     {
         return -1;
     }
     addr.sun_family = AF_UNIX;
-    std::memcpy(addr.sun_path, sock_path.data(), sock_path.size() + 1);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    std::memcpy(addr.sun_path, sockPath.data(), sockPath.size() + 1);
+    const auto k_Deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     for (;;)
     {
-        int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        if (fd < 0)
+        const int k_Fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (k_Fd < 0)
         {
             return -1;
         }
-        if (::connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0)
+        if (::connect(k_Fd, static_cast<struct sockaddr*>(static_cast<void*>(&addr)), sizeof(addr)) == 0)
         {
 #ifdef SO_NOSIGPIPE
-            const int one = 1;
-            (void)::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+            const int k_One = 1;
+            (void)::setsockopt(k_Fd, SOL_SOCKET, SO_NOSIGPIPE, &k_One, sizeof(k_One));
 #endif
-            if (!verify_peer_uid(fd))
+            if (!VerifyPeerUid(k_Fd))
             {
-                ::close(fd);
+                ::close(k_Fd);
                 return -1;
             }
-            return fd;
+            return k_Fd;
         }
-        const int err = errno;
-        ::close(fd);
-        if (err == ENOENT || err == ECONNREFUSED)
+        const int k_Err = errno;
+        ::close(k_Fd);
+        if (k_Err == ENOENT || k_Err == ECONNREFUSED)
         {
-            not_found_out = true;
+            notFoundOut = true;
             return -1;
         }
-        if (err != EAGAIN && err != EINTR)
+        if (k_Err != EAGAIN && k_Err != EINTR)
         {
             return -1;
         }
-        if (std::chrono::steady_clock::now() >= deadline)
+        if (std::chrono::steady_clock::now() >= k_Deadline)
         {
             return -1;
         }
@@ -936,31 +956,31 @@ auto SendRpc(const std::string& endpointAddr, const std::string& encodedReq, Dae
         {
             CloseHandle(m_H);
         }
-    } guard{pipe};
+    } const k_Guard{pipe};
     if (!PipeWriteExactSync(pipe, encodedReq.data(), encodedReq.size()))
     {
         return false;
     }
     return ReadFrameFromPipeSync(pipe, respOut);
 #else
-    int fd = connect_posix_socket(endpoint_addr, connect_timeout_ms, not_found_out);
-    if (fd < 0)
+    const int k_Fd = ConnectPosixSocket(endpointAddr, connectTimeoutMs, notFoundOut);
+    if (k_Fd < 0)
     {
         return false;
     }
     struct FdGuard
     {
-        int f;
+        int m_Fd;
         ~FdGuard()
         {
-            ::close(f);
+            ::close(m_Fd);
         }
-    } guard{fd};
-    if (!fd_write_exact(fd, encoded_req.data(), encoded_req.size()))
+    } const k_Guard{k_Fd};
+    if (!FdWriteExact(k_Fd, encodedReq.data(), encodedReq.size()))
     {
         return false;
     }
-    return read_frame_from_fd(fd, resp_out, 0);
+    return ReadFrameFromFd(k_Fd, respOut, 0);
 #endif
 }
 

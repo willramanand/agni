@@ -59,8 +59,8 @@ auto RandomBytes(unsigned char* out, size_t size) -> std::expected<void, std::st
     while (size > 0)
     {
 #ifdef __linux__
-        const ssize_t got = ::getrandom(out, size, 0);
-        if (got < 0)
+        const ssize_t k_Got = ::getrandom(out, size, 0);
+        if (k_Got < 0)
         {
             if (errno == EINTR)
             {
@@ -68,16 +68,16 @@ auto RandomBytes(unsigned char* out, size_t size) -> std::expected<void, std::st
             }
             return std::unexpected(std::string("cannot draw random bytes for the cache key: ") + std::strerror(errno));
         }
-        out += got;
-        size -= static_cast<size_t>(got);
+        out += k_Got;
+        size -= static_cast<size_t>(k_Got);
 #else
-        const size_t chunk = size < 256 ? size : 256;
-        if (::getentropy(out, chunk) != 0)
+        const size_t k_Chunk = size < 256 ? size : 256;
+        if (::getentropy(out, k_Chunk) != 0)
         {
             return std::unexpected(std::string("cannot draw random bytes for the cache key: ") + std::strerror(errno));
         }
-        out += chunk;
-        size -= chunk;
+        out += k_Chunk;
+        size -= k_Chunk;
 #endif
     }
 #endif
@@ -205,22 +205,28 @@ auto ReadProcessTokenUser() -> std::expected<std::vector<unsigned char>, std::st
     }
     return buffer;
 }
-auto UserSid(std::vector<unsigned char>& user) -> PSID
+auto UserSid(const std::vector<unsigned char>& user) -> PSID
 {
-    return reinterpret_cast<TOKEN_USER*>(user.data())->User.Sid;
+    TOKEN_USER tokenUser{};
+    if (user.size() < sizeof(tokenUser))
+    {
+        return nullptr;
+    }
+    std::memcpy(&tokenUser, user.data(), sizeof(tokenUser));
+    return tokenUser.User.Sid;
 }
 #else
-std::string OctalMode(mode_t mode)
+auto OctalMode(mode_t mode) -> std::string
 {
-    char text[8];
-    std::snprintf(text, sizeof(text), "%04o", static_cast<unsigned>(mode & 07777));
-    return text;
+    std::array<char, 8> text{};
+    std::snprintf(text.data(), text.size(), "%04o", static_cast<unsigned>(mode) & 07777U);
+    return text.data();
 }
 
 // How to recover from a key / key directory another user owns. Root (sudo
 // keeping HOME) must not remove or take over the invoking user's cache: it gets
 // a cache of its own instead (D62).
-std::string ForeignOwnerFix(const char* what)
+auto ForeignOwnerFix(const char* what) -> std::string
 {
     if (::geteuid() == 0)
     {
@@ -256,7 +262,7 @@ auto CheckKeyDirectory([[maybe_unused]] const Fs::path& directory) -> std::expec
         return std::unexpected("refusing to use cache key directory " + directory.string() + ": owned by another user" +
                                ForeignOwnerFix("directory"));
     }
-    if ((info.st_mode & 022) != 0)
+    if ((static_cast<unsigned>(info.st_mode) & 022U) != 0)
     {
         return std::unexpected("refusing to use cache key directory " + directory.string() +
                                ": writable by other users (mode " + OctalMode(info.st_mode) +
@@ -293,7 +299,8 @@ auto CheckKeyOwner(const Fs::path& key) -> std::expected<OwnerCheck, std::string
         return std::unexpected("cannot read the owner of cache key " + key.string() + " (error " +
                                std::to_string(k_Status) + ")");
     }
-    const bool k_Mine = owner != nullptr && EqualSid(owner, UserSid(*user));
+    const PSID k_UserSid = UserSid(*user);
+    const bool k_Mine = owner != nullptr && k_UserSid != nullptr && EqualSid(owner, k_UserSid);
     LocalFree(descriptor);
     if (!k_Mine)
     {
@@ -308,7 +315,7 @@ auto CheckKeyOwner(const Fs::path& key) -> std::expected<OwnerCheck, std::string
     {
         if (errno == ENOENT)
         {
-            return OwnerCheck::kMissing;
+            return OwnerCheck::Missing;
         }
         return std::unexpected("cannot inspect cache key " + key.string() + ": " + std::strerror(errno));
     }
@@ -317,13 +324,13 @@ auto CheckKeyOwner(const Fs::path& key) -> std::expected<OwnerCheck, std::string
         return std::unexpected("refusing to use cache key " + key.string() + ": owned by another user" +
                                ForeignOwnerFix("key"));
     }
-    if ((info.st_mode & 077) != 0)
+    if ((static_cast<unsigned>(info.st_mode) & 077U) != 0)
     {
         return std::unexpected("refusing to use cache key " + key.string() +
                                ": readable or writable by other users (mode " + OctalMode(info.st_mode) +
                                "); remove it so a new key can be created");
     }
-    return OwnerCheck::kMine;
+    return OwnerCheck::Mine;
 #endif
 }
 
@@ -337,8 +344,9 @@ auto KeyFileSddl() -> std::expected<std::wstring, std::string>
     {
         return std::unexpected(user.error());
     }
+    const PSID k_UserSid = UserSid(*user);
     LPWSTR text = nullptr;
-    if (!ConvertSidToStringSidW(UserSid(*user), &text))
+    if (k_UserSid == nullptr || !ConvertSidToStringSidW(k_UserSid, &text))
     {
         return std::unexpected("cannot format the user SID for the cache key");
     }
@@ -384,8 +392,8 @@ auto WriteNewKeyFile(const Fs::path& path, const Digest& key) -> std::expected<v
         return std::unexpected("cannot write " + path.string());
     }
 #else
-    const int file = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (file < 0)
+    const int k_File = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (k_File < 0)
     {
         return std::unexpected("cannot create " + path.string() + ": " + std::strerror(errno));
     }
@@ -393,16 +401,16 @@ auto WriteNewKeyFile(const Fs::path& path, const Digest& key) -> std::expected<v
     bool ok = true;
     while (ok && done < key.size())
     {
-        const ssize_t wrote = ::write(file, key.data() + done, key.size() - done);
-        if (wrote < 0 && errno == EINTR)
+        const ssize_t k_Wrote = ::write(k_File, key.data() + done, key.size() - done);
+        if (k_Wrote < 0 && errno == EINTR)
         {
             continue;
         }
-        ok = wrote > 0;
-        done += ok ? static_cast<size_t>(wrote) : 0;
+        ok = k_Wrote > 0;
+        done += ok ? static_cast<size_t>(k_Wrote) : 0;
     }
-    ok = ok && ::fsync(file) == 0;
-    ok = ::close(file) == 0 && ok;
+    ok = ok && ::fsync(k_File) == 0;
+    ok = ::close(k_File) == 0 && ok;
     if (!ok)
     {
         return std::unexpected("cannot write " + path.string());
@@ -449,11 +457,11 @@ auto Publish(const Fs::path& temp, const Fs::path& target, bool replace, [[maybe
         // link() never replaces: EEXIST = a concurrent creator won.
         if (::link(temp.c_str(), target.c_str()) == 0)
         {
-            return Published::kDone;
+            return Published::Done;
         }
         if (errno == EEXIST)
         {
-            return Published::kLost;
+            return Published::Lost;
         }
         // File systems without hard links: fall back to rename (last writer wins;
         // every creator re-reads, so all of them continue with the key on disk).
@@ -462,7 +470,7 @@ auto Publish(const Fs::path& temp, const Fs::path& target, bool replace, [[maybe
     {
         return std::unexpected("cannot publish cache key " + target.string() + ": " + std::strerror(errno));
     }
-    return Published::kDone;
+    return Published::Done;
 #endif
 }
 
@@ -483,8 +491,8 @@ auto TempSuffix() -> std::expected<std::string, std::string>
     for (const auto k_Byte : nonce)
     {
         static constexpr char k_Digits[] = "0123456789abcdef";
-        text += k_Digits[k_Byte >> 4];
-        text += k_Digits[k_Byte & 15];
+        text += k_Digits[static_cast<unsigned>(k_Byte) >> 4U];
+        text += k_Digits[static_cast<unsigned>(k_Byte) & 15U];
     }
     return text;
 }

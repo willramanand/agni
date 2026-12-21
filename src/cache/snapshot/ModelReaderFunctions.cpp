@@ -416,13 +416,13 @@ void AstReader::ReadFunction(Function& f, bool asPoll)
             auto& cap = f.m_ClosureCaptures[i];
             cap.m_Name = m_R.ReadString();
             const uint8_t k_Cflags = m_R.ReadU8();
-            cap.m_Assigned = (k_Cflags & (1u << 0)) != 0;
-            cap.m_Receiver = (k_Cflags & (1u << 1)) != 0;
-            cap.m_Called = (k_Cflags & (1u << 2)) != 0;
-            cap.m_ByCopy = (k_Cflags & (1u << 3)) != 0;
-            cap.m_WrittenThrough = (k_Cflags & (1u << 4)) != 0;
-            cap.m_Moved = (k_Cflags & (1u << 5)) != 0;
-            cap.m_Consumed = (k_Cflags & (1u << 6)) != 0;
+            cap.m_Assigned = (k_Cflags & (1u << 0u)) != 0;
+            cap.m_Receiver = (k_Cflags & (1u << 1u)) != 0;
+            cap.m_Called = (k_Cflags & (1u << 2u)) != 0;
+            cap.m_ByCopy = (k_Cflags & (1u << 3u)) != 0;
+            cap.m_WrittenThrough = (k_Cflags & (1u << 4u)) != 0;
+            cap.m_Moved = (k_Cflags & (1u << 5u)) != 0;
+            cap.m_Consumed = (k_Cflags & (1u << 6u)) != 0;
             cap.m_Reborrow = m_R.ReadU8();
             const size_t k_Mn = m_R.Count(k_MaxVecItems, 1);
             if (m_R.m_Failed)

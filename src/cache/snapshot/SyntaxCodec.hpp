@@ -30,11 +30,11 @@ inline constexpr uint32_t k_AstCodecVersion = 6;
 inline constexpr size_t k_AstCodecPrefixBytes = 20;
 inline constexpr size_t k_AstCodecHeaderBytes = 52; // 8 magic + 4 ver + 4 flags + 4 len + 32 BLAKE3
 
-inline constexpr size_t k_AstCodecMaxBytes = size_t{32} << 20;       // 32 MiB encoded payload
-inline constexpr size_t k_AstCodecMaxNodes = 2000000;                // Expr + Stmt + MatchArm + Type
-inline constexpr size_t k_AstCodecMaxStrings = size_t{1} << 20;      // 1M interned strings
-inline constexpr size_t k_AstCodecMaxStringBytes = size_t{16} << 20; // 16 MiB per string
-inline constexpr size_t k_AstCodecMaxVecItems = size_t{256} << 10;   // 256K elements per vector
+inline constexpr size_t k_AstCodecMaxBytes = size_t{32} << 20u;       // 32 MiB encoded payload
+inline constexpr size_t k_AstCodecMaxNodes = 2000000;                 // Expr + Stmt + MatchArm + Type
+inline constexpr size_t k_AstCodecMaxStrings = size_t{1} << 20u;      // 1M interned strings
+inline constexpr size_t k_AstCodecMaxStringBytes = size_t{16} << 20u; // 16 MiB per string
+inline constexpr size_t k_AstCodecMaxVecItems = size_t{256} << 10u;   // 256K elements per vector
 inline constexpr size_t k_AstCodecMaxDepth = 512;
 
 struct EncodedModuleAst

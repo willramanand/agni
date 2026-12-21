@@ -37,10 +37,10 @@ void CompileWorker::ClosePendingItem(PendingCompile& item)
         item.m_Pipe = INVALID_HANDLE_VALUE;
     }
 #else
-    if (item.client_fd >= 0)
+    if (item.m_ClientFd >= 0)
     {
-        ::close(item.client_fd);
-        item.client_fd = -1;
+        ::close(item.m_ClientFd);
+        item.m_ClientFd = -1;
     }
 #endif
 }
@@ -147,7 +147,7 @@ void CompileWorker::Run()
                     m_Self.m_Ctx.m_LastActivityMs.store(m_Self.ElapsedSinceStartMs(), std::memory_order_release);
                     m_Self.m_Ctx.m_InflightCompiles.fetch_sub(1, std::memory_order_acq_rel);
                 }
-            } inflightGuard{item, *this};
+            } const k_InflightGuard{item, *this};
             DaemonCompileResp cresp = m_Ctx.m_Handler(item.m_Req);
             const uint64_t k_Served = m_Ctx.m_RequestsServed.fetch_add(1, std::memory_order_acq_rel) + 1;
             cresp.requests_served = k_Served;
@@ -163,7 +163,7 @@ void CompileWorker::Run()
                         PipeWaitClientCloseBounded(item.m_Pipe, 500);
                     }
 #else
-                    (void)fd_write_exact(item.client_fd, resp_bytes->data(), resp_bytes->size(), 30000);
+                    (void)FdWriteExact(item.m_ClientFd, k_RespBytes->data(), k_RespBytes->size(), 30000);
 #endif
                 }
             }

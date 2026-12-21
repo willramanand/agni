@@ -71,8 +71,9 @@ auto CheckSnapshot(bool package) -> bool
     const auto k_Context = Agni::HashBytes("snapshot context");
     const auto k_Bytes = package ? Agni::SerializePackageSnapshot(k_Secret, k_Context, "demo", k_Root, {}, {}, program)
                                  : Agni::SerializeStdSnapshot(k_Secret, k_Context, program, k_Root);
-    if (!Require(k_Bytes.has_value(), "serializing fixture"))
+    if (!k_Bytes)
     {
+        std::fprintf(stderr, "serializing fixture\n");
         return false;
     }
     const auto k_Parse = [&](std::string data)
@@ -115,8 +116,9 @@ auto CheckSnapshot(bool package) -> bool
         }
     }
     auto snapshot = k_Parse(*k_Bytes);
-    if (!Require(snapshot && snapshot->m_Units.size() == 1, "reading fixture"))
+    if (!snapshot || snapshot->m_Units.size() != 1)
     {
+        std::fprintf(stderr, "reading fixture\n");
         return false;
     }
     auto& index = snapshot->m_Units.front();

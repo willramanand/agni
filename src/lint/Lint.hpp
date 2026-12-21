@@ -12,6 +12,6 @@ struct Source;
 // Lints of the entry package's units after a clean check (src/lint.cpp):
 // warnings, each with its location; W0920 (D-C219) carries a fix. `only` = just
 // that unit (the editor).
-std::vector<Diagnostic> Lint(const Program& program, const Source* only = nullptr, bool checkFormat = false);
+auto Lint(const Program& program, const Source* only = nullptr, bool checkFormat = false) -> std::vector<Diagnostic>;
 
 } // namespace Agni

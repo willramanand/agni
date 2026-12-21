@@ -16,6 +16,7 @@
 
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
+#include "cache/DigestBytes.hpp"
 #include "cache/Files.hpp"
 #include "cache/RecordFields.hpp"
 #include "model/SurfaceHash.hpp"
@@ -154,8 +155,7 @@ auto FormatSurfaceDeps(const Digest& secret, const SurfaceDepManifest& manifest)
     body += "deps " + std::to_string(manifest.m_Deps.size()) + '\n';
     for (const auto& dep : manifest.m_Deps)
     {
-        if (!ValidSurfaceMask(dep.m_ConsumedMask) ||
-            !seen.emplace(reinterpret_cast<const char*>(dep.m_UnitKey.data()), dep.m_UnitKey.size()).second)
+        if (!ValidSurfaceMask(dep.m_ConsumedMask) || !seen.emplace(CacheInternal::DigestBytes(dep.m_UnitKey)).second)
         {
             return std::nullopt;
         }
@@ -285,7 +285,7 @@ auto ParseSurfaceDeps(const Digest& secret, std::string_view bytes, size_t maxBy
         {
             return std::nullopt;
         }
-        if (!seen.emplace(reinterpret_cast<const char*>(k_UnitKey->data()), k_UnitKey->size()).second)
+        if (!seen.emplace(CacheInternal::DigestBytes(*k_UnitKey)).second)
         {
             return std::nullopt;
         }

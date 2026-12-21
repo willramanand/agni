@@ -59,8 +59,9 @@ auto DecodeModuleAst(std::string_view bytes, size_t sourceSize, Module& out) -> 
     const std::string_view k_Prefix = bytes.substr(0, k_AstCodecPrefixBytes);
     const std::string_view k_Payload(bytes.data() + k_AstCodecHeaderBytes, k_PayloadBytes);
     const Digest k_Expected = AstCodecChecksum(k_Prefix, k_Payload);
-    const auto* actual = reinterpret_cast<const uint8_t*>(bytes.data() + k_AstCodecPrefixBytes);
-    if (!CtDigestEqual(actual, k_Expected))
+    Digest actual{};
+    std::memcpy(actual.data(), bytes.data() + k_AstCodecPrefixBytes, actual.size());
+    if (!CtDigestEqual(actual.data(), k_Expected))
     {
         return false;
     }

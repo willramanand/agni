@@ -153,7 +153,9 @@ auto WriteIfChanged(const std::vector<std::pair<Fs::path, std::string>>& files) 
         // A rename would replace a read-only file the in-place writer refused;
         // keep refusing.
         std::error_code existsEc;
-        if (Fs::exists(k_Path, existsEc) && !existsEc && !std::ofstream(k_Path, std::ios::binary | std::ios::app))
+        if (Fs::exists(k_Path, existsEc) && !existsEc &&
+            !std::ofstream(k_Path, static_cast<std::ios::openmode>(static_cast<unsigned>(std::ios::binary) |
+                                                                   static_cast<unsigned>(std::ios::app))))
         {
             k_Discard(0);
             return PackageError("", "cannot write " + k_Path.string());

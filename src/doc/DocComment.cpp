@@ -304,11 +304,11 @@ auto ParseDocComment(std::string_view text, Span span) -> DocComment
     size_t pos = span.m_Start;
     while (pos < span.m_End)
     {
-        const auto end = std::min(text.find('\n', pos), static_cast<size_t>(span.m_End));
-        const auto k_Full = text.substr(pos, end - pos);
+        const auto k_End = std::min(text.find('\n', pos), static_cast<size_t>(span.m_End));
+        const auto k_Full = text.substr(pos, k_End - pos);
         const auto k_Raw = TrimLeft(k_Full);
         const size_t k_LineStart = pos + (k_Full.size() - k_Raw.size());
-        pos = end + 1;
+        pos = k_End + 1;
         if (!k_Raw.starts_with("///"))
         {
             continue; // the whitespace between block lines
@@ -398,11 +398,11 @@ auto DocExamples(std::string_view text, Span span) -> std::vector<DocExample>
     size_t pos = span.m_Start;
     while (pos < span.m_End)
     {
-        const auto end = std::min(text.find('\n', pos), static_cast<size_t>(span.m_End));
-        const auto k_Full = text.substr(pos, end - pos);
+        const auto k_End = std::min(text.find('\n', pos), static_cast<size_t>(span.m_End));
+        const auto k_Full = text.substr(pos, k_End - pos);
         const auto k_Raw = TrimLeft(k_Full);
         const size_t k_LineStart = pos + (k_Full.size() - k_Raw.size());
-        pos = end + 1;
+        pos = k_End + 1;
         if (!k_Raw.starts_with("///"))
         {
             continue;
@@ -462,7 +462,10 @@ auto DocExamples(std::string_view text, Span span) -> std::vector<DocExample>
         }
         else if (stage == 3)
         {
-            *pending.back().m_Output += std::string(line) + "\n";
+            if (auto& output = pending.back().m_Output)
+            {
+                *output += std::string(line) + "\n";
+            }
         }
     }
     k_Flush();

@@ -37,18 +37,18 @@ auto ResolveRelativeManifestPath(const Fs::path& root, const std::string& relati
         return PackageError("PKG0001", where + " paths must be relative to the package root, without '..'");
     }
     std::error_code error;
-    const auto k_Path = Fs::weakly_canonical(root / k_Given, error);
-    const auto k_Inside = k_Path.lexically_relative(root);
+    auto path = Fs::weakly_canonical(root / k_Given, error);
+    const auto k_Inside = path.lexically_relative(root);
     if (error || k_Inside.empty() || *k_Inside.begin() == ".." || k_Inside.is_absolute())
     {
         return PackageError("PKG0001", where + " path resolves outside the package root");
     }
-    if (requireExists && (directory ? !Fs::is_directory(k_Path, error) : !Fs::is_regular_file(k_Path, error)))
+    if (requireExists && (directory ? !Fs::is_directory(path, error) : !Fs::is_regular_file(path, error)))
     {
         return PackageError("PKG0002", where + (directory ? " include is not a directory inside the package"
                                                           : " header is not a file inside the package"));
     }
-    return k_Path;
+    return path;
 }
 
 // Slice 3 (D793): an include root `${NAME}` or `${NAME}/rel/dir` outside the
@@ -103,21 +103,20 @@ auto ResolveEnvManifestPath(const std::string& text, const std::string& where, F
         return PackageError("PKG0001", where + " environment variable " + k_Name + " must hold an absolute path");
     }
     const auto k_Base = Fs::weakly_canonical(k_BaseGiven, error);
-    const auto k_Path =
-        error ? Fs::path{} : (k_Relative.empty() ? k_Base : Fs::weakly_canonical(k_Base / k_Relative, error));
+    auto path = error ? Fs::path{} : (k_Relative.empty() ? k_Base : Fs::weakly_canonical(k_Base / k_Relative, error));
     // An empty relative result = no lexical path (another drive / UNC root):
     // outside too.
-    const auto k_Inside = k_Path.lexically_relative(k_Base);
-    if (error || k_Path.empty() || k_Inside.empty() || *k_Inside.begin() == ".." || k_Inside.is_absolute())
+    const auto k_Inside = path.lexically_relative(k_Base);
+    if (error || path.empty() || k_Inside.empty() || *k_Inside.begin() == ".." || k_Inside.is_absolute())
     {
         return PackageError("PKG0001", where + " ${" + k_Name + "} sub-path resolves outside " + k_Name);
     }
-    if (requireExists && !Fs::is_directory(k_Path, error))
+    if (requireExists && !Fs::is_directory(path, error))
     {
         return PackageError("PKG0002", where + " ${" + k_Name + "} include is not a directory");
     }
     baseOut = k_Base;
-    return k_Path;
+    return path;
 }
 
 } // namespace Agni::Project::Internal

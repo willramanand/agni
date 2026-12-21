@@ -86,11 +86,11 @@ auto TypeLabel(const Json& node) -> std::string
 }
 auto Location(const Position& position) -> Json
 {
-    const auto& [k_File, k_Start, end] = position;
+    const auto& [k_File, k_Start, k_End] = position;
     auto result = Json::Object();
     result.Set("file", Json::String(k_File));
     result.Set("start", Json::Number(static_cast<int64_t>(k_Start)));
-    result.Set("end", Json::Number(static_cast<int64_t>(end)));
+    result.Set("end", Json::Number(static_cast<int64_t>(k_End)));
     return result;
 }
 
@@ -122,13 +122,13 @@ auto UixTokens(std::string_view text) -> std::vector<Token>
         const auto k_Rest = text.substr(k_Start);
         if (k_Rest.starts_with("<!--") || k_Rest.starts_with("/*") || k_Rest.starts_with("//"))
         {
-            const std::string_view end = k_C == '<' ? "-->" : text[i] == '*' ? "*/" : "\n";
-            const auto k_Pos = text.find(end, i + 1);
+            const std::string_view k_End = k_C == '<' ? "-->" : text[i] == '*' ? "*/" : "\n";
+            const auto k_Pos = text.find(k_End, i + 1);
             if (k_Pos == std::string_view::npos)
             {
                 break;
             }
-            i = k_Pos + end.size();
+            i = k_Pos + k_End.size();
             continue;
         }
         if (markup && !tag && !expr && !control && k_C != '@' && k_C != '<' && k_C != '{' && k_C != '}')
@@ -242,8 +242,8 @@ struct File
     auto Locate(const Json& decl, const std::string& name) const -> std::optional<Position>
     {
         const auto k_Start = decl.IntegerAt("start").value_or(-1);
-        const auto end = decl.IntegerAt("end").value_or(-1);
-        if (k_Start < 0 || end <= k_Start || static_cast<uint64_t>(end) > m_Text.size())
+        const auto k_End = decl.IntegerAt("end").value_or(-1);
+        if (k_Start < 0 || k_End <= k_Start || static_cast<uint64_t>(k_End) > m_Text.size())
         {
             return {};
         }
@@ -252,7 +252,7 @@ struct File
                                       {
                                           return item.m_Span.m_Start < byte;
                                       });
-        for (; token != m_Tokens.end() && token->m_Span.m_End <= static_cast<size_t>(end); ++token)
+        for (; token != m_Tokens.end() && token->m_Span.m_End <= static_cast<size_t>(k_End); ++token)
         {
             if (token->m_Kind == Token::Kind::Word && token->m_Text == name)
             {
@@ -337,8 +337,8 @@ struct Index
         {
             return;
         }
-        const auto& [k_Path, begin, end] = pos;
-        if (m_Files.at(k_Path).m_Text.compare(begin, end - begin, Leaf(key)) == 0)
+        const auto& [k_Path, k_Begin, k_End] = pos;
+        if (m_Files.at(k_Path).m_Text.compare(k_Begin, k_End - k_Begin, Leaf(key)) == 0)
         {
             k_It->second.m_Uses.insert(pos);
         }
@@ -472,19 +472,19 @@ struct Index
             symbol.m_Definition = *k_Pos;
             if (symbol.m_Detail.empty())
             {
-                const auto begin = std::get<1>(*k_Pos);
+                const auto k_Begin = std::get<1>(*k_Pos);
                 const bool k_Param = k_Kind == "parameter" || k_Kind == "content_parameter";
-                auto end = f.m_Text.find_first_of(k_Param ? ",)\r\n" : "{\r\n", begin);
+                auto end = f.m_Text.find_first_of(k_Param ? ",)\r\n" : "{\r\n", k_Begin);
                 if (end == std::string::npos)
                 {
                     end = f.m_Text.size();
                 }
-                while (end > begin && (f.m_Text[end - 1] == ' ' || f.m_Text[end - 1] == '\t'))
+                while (end > k_Begin && (f.m_Text[end - 1] == ' ' || f.m_Text[end - 1] == '\t'))
                 {
                     --end;
                 }
                 const std::string k_Heading = k_Kind == "handler" ? "fn " : k_Param ? "" : k_Kind + " ";
-                symbol.m_Detail = k_Heading + f.m_Text.substr(begin, std::min(size_t{256}, end - begin));
+                symbol.m_Detail = k_Heading + f.m_Text.substr(k_Begin, std::min(size_t{256}, end - k_Begin));
             }
         }
         return {};
@@ -1037,12 +1037,12 @@ auto TryIndexSymbols(const Package& owner, std::string_view module, const Fs::pa
     }
     std::set<Fs::path> consumers;
     Fs::recursive_directory_iterator it(owner.m_SourceRoot, ec);
-    const Fs::recursive_directory_iterator end;
+    const Fs::recursive_directory_iterator k_End;
     if (ec)
     {
         return std::unexpected(ec.message());
     }
-    for (; it != end; it.increment(ec))
+    for (; it != k_End; it.increment(ec))
     {
         std::error_code entryEc;
         const auto& path = it->path();

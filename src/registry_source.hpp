@@ -112,14 +112,14 @@ std::string canonical_package_name(std::string_view name);
 
 // Sparse index fetch (ETag / 304 conditional cache) and cache-only read.
 [[nodiscard]] std::expected<std::vector<RegistryIndexVersion>, Error> try_fetch_sparse_index(
-    const RegistryConfig& cfg, const std::string& pkg_name, bool offline);
+    const RegistryConfig& cfg, const std::string& pkgName, bool offline);
 [[nodiscard]] std::expected<std::vector<RegistryIndexVersion>, Error> try_read_cached_sparse_index(
-    const RegistryConfig& cfg, const std::string& pkg_name);
+    const RegistryConfig& cfg, const std::string& pkgName);
 
 // Zero-trust archive download + SHA-256 + strict POSIX ustar/PAX extraction + tree_checksum check.
 [[nodiscard]] std::expected<std::filesystem::path, Error> try_registry_checkout(
-    const RegistryConfig& cfg, const std::string& pkg_name, const std::string& version,
-    const std::string& expected_archive_sha256, const std::string& expected_tree_blake3,
+    const RegistryConfig& cfg, const std::string& pkgName, const std::string& version,
+    const std::string& expectedArchiveSha256, const std::string& expectedTreeBlake3,
     GitFetch fetch);
 const RegistryOrigin* registry_origin(const std::filesystem::path& root);
 
@@ -137,17 +137,17 @@ const RegistryOrigin* registry_origin(const std::filesystem::path& root);
 [[nodiscard]] std::expected<std::string, Error> try_registry_login_device(
     const RegistryConfig& cfg);
 [[nodiscard]] std::expected<PublishSummary, Error> try_registry_publish(
-    const std::filesystem::path& project_root, const std::string& registry_opt, bool dry_run,
-    bool allow_dirty);
+    const std::filesystem::path& projectRoot, const std::string& registryOpt, bool dryRun,
+    bool allowDirty);
 [[nodiscard]] std::expected<void, Error> try_registry_yank(const RegistryConfig& cfg,
-                                                           const std::string& pkg_name,
+                                                           const std::string& pkgName,
                                                            const std::string& version, bool undo,
                                                            const std::string& reason);
 [[nodiscard]] std::expected<std::vector<std::pair<std::string, std::string>>, Error>
-try_registry_owners(const RegistryConfig& cfg, const std::string& pkg_name);
+try_registry_owners(const RegistryConfig& cfg, const std::string& pkgName);
 [[nodiscard]] std::expected<void, Error> try_registry_owner_mutate(const RegistryConfig& cfg,
-                                                                   const std::string& pkg_name,
-                                                                   const std::string& github_login,
+                                                                   const std::string& pkgName,
+                                                                   const std::string& githubLogin,
                                                                    bool add);
 
 // Helpers exposed for testing or unit verification of archive/index helpers cleanly.

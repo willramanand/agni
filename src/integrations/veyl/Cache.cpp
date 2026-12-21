@@ -5,7 +5,6 @@
 #include <functional>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -58,12 +57,12 @@ auto TreeHash(const Fs::path& root) -> std::expected<std::string, Error>
     std::set<Fs::path> files;
     std::error_code ec;
     Fs::recursive_directory_iterator it(root, ec);
-    const Fs::recursive_directory_iterator end;
+    const Fs::recursive_directory_iterator k_End;
     if (ec)
     {
         return Internal::PackageError("PKG0002", "cannot scan Veyl artifacts: " + root.string());
     }
-    for (; it != end; it.increment(ec))
+    for (; it != k_End; it.increment(ec))
     {
         std::error_code entryEc;
         if (it->is_symlink(entryEc) || entryEc)
@@ -112,13 +111,13 @@ auto Attach(Graph& graph, const std::string& sdkVersion, const Fs::path& src) ->
     {
         generated.m_Dependencies.emplace("veyl_host", graph.m_Entry);
     }
-    const auto k_Id = generated.m_Id;
-    if (!owner.m_Dependencies.emplace(generated.m_Name, k_Id).second ||
-        !graph.m_Packages.emplace(k_Id, std::move(generated)).second)
+    auto id = generated.m_Id;
+    if (!owner.m_Dependencies.emplace(generated.m_Name, id).second ||
+        !graph.m_Packages.emplace(id, std::move(generated)).second)
     {
         return Internal::PackageError("PKG0001", "[veyl].module conflicts with a project dependency");
     }
-    return k_Id;
+    return id;
 }
 auto Generation(const Fs::path& cache, const Json& current, const char* key)
     -> std::expected<std::optional<Fs::path>, Error>

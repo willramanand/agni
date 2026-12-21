@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_PACKAGE_REGISTRY_GZIP_CODEC_HPP_
-#define AGNI_SRC_PACKAGE_REGISTRY_GZIP_CODEC_HPP_
+#pragma once
 
 #include <array>
 #include <cstddef>
@@ -50,5 +49,3 @@ auto GunzipBounded(const std::vector<uint8_t>& gz, size_t maxOut) -> std::expect
 auto GzipStoredDeterministic(const std::vector<uint8_t>& raw) -> std::vector<uint8_t>;
 
 } // namespace Agni::Project::RegistryInternal
-
-#endif // AGNI_SRC_PACKAGE_REGISTRY_GZIP_CODEC_HPP_

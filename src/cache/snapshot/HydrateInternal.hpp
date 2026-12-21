@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_CACHE_SNAPSHOT_HYDRATE_INTERNAL_H_
-#define AGNI_SRC_CACHE_SNAPSHOT_HYDRATE_INTERNAL_H_
+#pragma once
 
 #include <cstddef>
 #include <functional>
@@ -132,5 +131,3 @@ auto HydrateConformanceAndChecks(HydrateContext& ctx, const ProgramTablesBlob& p
 auto CheckHydrationCompleteness(HydrateContext& ctx) -> bool;
 
 } // namespace Agni::SnapshotInternal
-
-#endif // AGNI_SRC_CACHE_SNAPSHOT_HYDRATE_INTERNAL_H_

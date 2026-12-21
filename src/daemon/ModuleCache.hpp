@@ -19,7 +19,7 @@ namespace Agni
 // --- 1. In-memory Module Source & Parsed-AST Cache ---
 
 inline constexpr size_t k_ModuleSourceCacheMaxEntries = 512;
-inline constexpr size_t k_ModuleSourceCacheMaxBytes = size_t{256} << 20; // 256 MiB
+inline constexpr size_t k_ModuleSourceCacheMaxBytes = size_t{256} << 20U; // 256 MiB
 
 struct ModuleSourceLookup
 {

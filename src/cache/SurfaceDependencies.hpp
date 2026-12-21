@@ -16,8 +16,8 @@
 namespace Agni
 {
 
-constexpr size_t k_SurfaceDepEntryLimit = size_t{1} << 20;
-constexpr size_t k_SurfaceDepMaxBytes = size_t{64} << 20;
+constexpr size_t k_SurfaceDepEntryLimit = size_t{1} << 20U;
+constexpr size_t k_SurfaceDepMaxBytes = size_t{64} << 20U;
 auto SurfaceDepSizeBound(size_t entries) -> size_t;
 
 struct SurfaceDepManifest

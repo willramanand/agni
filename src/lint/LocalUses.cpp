@@ -104,9 +104,14 @@ auto StmtTerminates(const Source& source, const Stmt& st) -> bool
     case Stmt::Kind::Assign:
     case Stmt::Kind::Match:
         return st.m_Expr && st.m_Expr->m_Terminates;
-    default:
+    case Stmt::Kind::IfLet:
+    case Stmt::Kind::While:
+    case Stmt::Kind::For:
+    case Stmt::Kind::Defer:
+    case Stmt::Kind::ConstFor:
         return false;
     }
+    return false;
 }
 
 void AddPatternBindingSpans(const Source& source, const MatchArm& arm, std::string_view name, Span& outSpan)

@@ -210,43 +210,43 @@ auto ComputePackageSplitSurface(const Program& program, std::string_view package
             uint16_t sb = 0;
             if (s.m_Linear)
             {
-                sb |= (1u << 0);
+                sb |= (1u << 0u);
             }
             if (s.m_UnsafeShare)
             {
-                sb |= (1u << 1);
+                sb |= (1u << 1u);
             }
             if (s.m_UnsafeTransfer)
             {
-                sb |= (1u << 2);
+                sb |= (1u << 2u);
             }
             if (s.m_UnsafeReloadSafe)
             {
-                sb |= (1u << 3);
+                sb |= (1u << 3u);
             }
             if (s.m_NotShare)
             {
-                sb |= (1u << 4);
+                sb |= (1u << 4u);
             }
             if (s.m_NotTransfer)
             {
-                sb |= (1u << 5);
+                sb |= (1u << 5u);
             }
             if (s.m_NotReloadSafe)
             {
-                sb |= (1u << 6);
+                sb |= (1u << 6u);
             }
             if (s.m_NotCopy)
             {
-                sb |= (1u << 7);
+                sb |= (1u << 7u);
             }
             if (s.m_PromisedCopy)
             {
-                sb |= (1u << 8);
+                sb |= (1u << 8u);
             }
             if (s.m_PromisedPlain)
             {
-                sb |= (1u << 9);
+                sb |= (1u << 9u);
             }
             bw.WriteU16(sb);
             baw.WriteFnRef(s.m_Destructor);
@@ -293,43 +293,43 @@ auto ComputePackageSplitSurface(const Program& program, std::string_view package
             uint16_t eb = 0;
             if (e.m_Linear)
             {
-                eb |= (1u << 0);
+                eb |= (1u << 0u);
             }
             if (e.m_UnsafeShare)
             {
-                eb |= (1u << 1);
+                eb |= (1u << 1u);
             }
             if (e.m_UnsafeTransfer)
             {
-                eb |= (1u << 2);
+                eb |= (1u << 2u);
             }
             if (e.m_UnsafeReloadSafe)
             {
-                eb |= (1u << 3);
+                eb |= (1u << 3u);
             }
             if (e.m_NotShare)
             {
-                eb |= (1u << 4);
+                eb |= (1u << 4u);
             }
             if (e.m_NotTransfer)
             {
-                eb |= (1u << 5);
+                eb |= (1u << 5u);
             }
             if (e.m_NotReloadSafe)
             {
-                eb |= (1u << 6);
+                eb |= (1u << 6u);
             }
             if (e.m_NotCopy)
             {
-                eb |= (1u << 7);
+                eb |= (1u << 7u);
             }
             if (e.m_PromisedCopy)
             {
-                eb |= (1u << 8);
+                eb |= (1u << 8u);
             }
             if (e.m_PromisedPlain)
             {
-                eb |= (1u << 9);
+                eb |= (1u << 9u);
             }
             bw.WriteU16(eb);
             baw.WriteFnRef(e.m_Destructor);

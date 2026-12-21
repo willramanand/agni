@@ -1,9 +1,11 @@
 #include "package/CoffRuntime.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -776,7 +778,7 @@ auto ScanCoffMemberDynamicCrt(std::istream& in, uint64_t memberStart, uint64_t s
         }
         hasStrTable = true;
     }
-    constexpr uint32_t k_MaxInmemStrtab = 16U << 20;
+    constexpr uint32_t k_MaxInmemStrtab = 16U << 20U;
     bool strLoaded = false;
     std::string strTable;
     std::string longBuf;
@@ -852,10 +854,12 @@ auto ScanCoffMemberDynamicCrt(std::istream& in, uint64_t memberStart, uint64_t s
             // value == 0).
             if (k_Sclass == 2U && k_SecNum == 0 && k_Value == 0U)
             {
+                std::array<char, 8> shortBuf{};
                 std::string_view symName;
                 if (k_NZeros != 0U)
                 {
-                    const std::string_view k_ShortName(reinterpret_cast<const char*>(rec), 8);
+                    std::memcpy(shortBuf.data(), rec, shortBuf.size());
+                    const std::string_view k_ShortName(shortBuf.data(), shortBuf.size());
                     const size_t k_Nul = k_ShortName.find('\0');
                     symName = k_Nul == std::string_view::npos ? k_ShortName : k_ShortName.substr(0, k_Nul);
                 }
@@ -979,7 +983,7 @@ auto BoundedFileDigest(const std::filesystem::path& file, uintmax_t limit, bool*
         return std::nullopt;
     }
     Hasher hasher;
-    std::vector<char> buffer(size_t{1} << 16);
+    std::vector<char> buffer(size_t{1} << 16U);
     uintmax_t total = 0;
     std::string window; // the previous chunk's tail + this chunk, lower-cased
     constexpr size_t k_Carry = 32;

@@ -25,12 +25,12 @@ inline constexpr char k_StdSnapshotMagic[8] = {'C', 'X', 'M', 'D', '0', '1', '\0
 // instances 23: charge result positions only to the snapshot that owns each
 // unit
 inline constexpr uint32_t k_StdSnapshotVersion = 23;
-inline constexpr size_t k_StdSnapshotHeaderBytes = 48;            // 8 magic + 4 ver + 4 flags + 32 MAC
-inline constexpr size_t k_StdSnapshotMaxBytes = size_t{64} << 20; // 64 MiB
+inline constexpr size_t k_StdSnapshotHeaderBytes = 48;             // 8 magic + 4 ver + 4 flags + 32 MAC
+inline constexpr size_t k_StdSnapshotMaxBytes = size_t{64} << 20u; // 64 MiB
 inline constexpr size_t k_StdSnapshotMaxUnits = 4096;
 inline constexpr size_t k_StdSnapshotMaxExportRoutes = 16384;
 inline constexpr size_t k_StdSnapshotMaxExportHops = 32;
-inline constexpr size_t k_StdSnapshotMaxStrings = size_t{1} << 22;
+inline constexpr size_t k_StdSnapshotMaxStrings = size_t{1} << 22u;
 inline constexpr size_t k_StdSnapshotMaxDepth = 512;
 
 inline constexpr char k_PkgSnapshotMagic[8] = {'C', 'X', 'P', 'K', '0', '1', '\0', '\0'};

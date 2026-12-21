@@ -120,14 +120,14 @@ auto PtrLookup::BuildFiltered(const Program& program, const std::unordered_set<s
         for (size_t qi = 0; qi < q.size(); ++qi)
         {
             const auto& u = *program.m_Units[q[qi]];
-            for (const auto& [k__, k_DepIdx] : u.m_Imports)
+            for (const auto& [k_Unused, k_DepIdx] : u.m_Imports)
             {
                 if (k_DepIdx < program.m_Units.size() && visited.insert(k_DepIdx).second)
                 {
                     q.push_back(k_DepIdx);
                 }
             }
-            for (const auto& [k__, k_Sym] : u.m_ImportedSymbols)
+            for (const auto& [k_Unused, k_Sym] : u.m_ImportedSymbols)
             {
                 if (k_Sym.m_Unit < program.m_Units.size() && visited.insert(k_Sym.m_Unit).second)
                 {

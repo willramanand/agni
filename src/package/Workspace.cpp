@@ -178,13 +178,16 @@ auto LocateGitPackage(const Fs::path& checkout, const std::string& packageName, 
         {
             return std::unexpected(k_Ws.error());
         }
-        for (const auto& member : (*k_Ws)->m_Members)
+        if (*k_Ws)
         {
-            if (const auto k_M = ManifestIn(member))
+            for (const auto& member : (*k_Ws)->m_Members)
             {
-                if (auto ok = k_CheckManifest(member, *k_M); !ok)
+                if (const auto k_M = ManifestIn(member))
                 {
-                    return std::unexpected(ok.error());
+                    if (auto ok = k_CheckManifest(member, *k_M); !ok)
+                    {
+                        return std::unexpected(ok.error());
+                    }
                 }
             }
         }
@@ -454,7 +457,8 @@ auto RefuseVirtualRoot(const LockScope& scope, const Fs::path& root, const char*
 {
     if (scope.m_Workspace && scope.m_Workspace->m_VirtualRoot && root == scope.m_Workspace->m_Root)
     {
-        const std::string k_Mname = ManifestIn(root) ? ManifestIn(root)->filename().string() : std::string("agni.toml");
+        const auto k_Manifest = ManifestIn(root);
+        const std::string k_Mname = k_Manifest ? k_Manifest->filename().string() : std::string("agni.toml");
         return PackageError("PKG0001", std::string(command) +
                                            " needs a package; run it in a workspace member (--manifest-path "
                                            "MEMBER/" +

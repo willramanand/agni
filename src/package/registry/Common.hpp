@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_PACKAGE_REGISTRY_COMMON_HPP_
-#define AGNI_SRC_PACKAGE_REGISTRY_COMMON_HPP_
+#pragma once
 
 #include <expected>
 #include <string>
@@ -22,5 +21,3 @@ auto UrlDecode(std::string_view in) -> std::string;
 auto UrlEncode(std::string_view in) -> std::string;
 
 } // namespace Agni::Project::RegistryInternal
-
-#endif // AGNI_SRC_PACKAGE_REGISTRY_COMMON_HPP_

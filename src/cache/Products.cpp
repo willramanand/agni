@@ -64,7 +64,8 @@ auto StreamFile(Hasher& hasher, const Fs::path& file, uint64_t limit, Hasher* al
         {
             CloseHandle(m_Handle);
         }
-    } closer{k_Handle};
+    };
+    const Closer k_Closer{k_Handle};
     // symlink_status's "regular file": not a directory, not a name-surrogate
     // reparse point.
     FILE_ATTRIBUTE_TAG_INFO tag{};
@@ -76,7 +77,7 @@ auto StreamFile(Hasher& hasher, const Fs::path& file, uint64_t limit, Hasher* al
     }
     // One block per thread, reused: a fresh 1 MiB allocation per file is a fresh
     // mapping (page faults + zeroing) on Windows' heap.
-    constexpr DWORD k_Block = DWORD{1} << 20;
+    constexpr DWORD k_Block = DWORD{1} << 20U;
     thread_local const std::unique_ptr<char[]> k_Buffer(new char[k_Block]);
     Streamed streamed;
     while (streamed.m_Size < limit)
@@ -126,34 +127,34 @@ auto StreamFile(Hasher& hasher, const Fs::path& file, uint64_t limit, Hasher* al
     }
     std::array<char, 65536> buffer{};
     Streamed streamed;
-    while (in && streamed.size < limit)
+    while (in && streamed.m_Size < limit)
     {
-        const auto want = std::min<uint64_t>(buffer.size(), limit - streamed.size);
-        in.read(buffer.data(), static_cast<std::streamsize>(want));
-        const auto got = static_cast<uint64_t>(in.gcount());
-        if (got == 0)
+        const auto k_Want = std::min<uint64_t>(buffer.size(), limit - streamed.m_Size);
+        in.read(buffer.data(), static_cast<std::streamsize>(k_Want));
+        const auto k_Got = static_cast<uint64_t>(in.gcount());
+        if (k_Got == 0)
         {
             break;
         }
-        streamed.size += got;
-        if (bytes_streamed)
+        streamed.m_Size += k_Got;
+        if (bytesStreamed)
         {
-            *bytes_streamed += got;
+            *bytesStreamed += k_Got;
         }
-        hasher.Update(buffer.data(), static_cast<size_t>(got));
+        hasher.Update(buffer.data(), static_cast<size_t>(k_Got));
         if (also)
         {
-            also->Update(buffer.data(), static_cast<size_t>(got));
+            also->Update(buffer.data(), static_cast<size_t>(k_Got));
         }
     }
     if (in.bad())
     {
         return std::nullopt;
     }
-    if (in && streamed.size == limit)
+    if (in && streamed.m_Size == limit)
     {
         char extra = 0;
-        streamed.more = static_cast<bool>(in.read(&extra, 1)) && in.gcount() == 1;
+        streamed.m_More = static_cast<bool>(in.read(&extra, 1)) && in.gcount() == 1;
     }
     return streamed;
 #endif

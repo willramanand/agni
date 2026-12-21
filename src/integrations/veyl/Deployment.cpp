@@ -1,6 +1,5 @@
 #include <expected>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>

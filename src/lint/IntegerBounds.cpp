@@ -11,6 +11,16 @@
 namespace Agni
 {
 
+namespace
+{
+using UnsignedWide = unsigned _BitInt(256);
+
+auto WidePow2(int shift) -> Wide
+{
+    return static_cast<Wide>(UnsignedWide{1} << static_cast<unsigned>(shift));
+}
+} // namespace
+
 auto IntegerFits(Wide value, int bits, bool isSigned) -> bool
 {
     if (bits <= 0 || bits > 128)
@@ -23,10 +33,10 @@ auto IntegerFits(Wide value, int bits, bool isSigned) -> bool
         {
             return false;
         }
-        const Wide k_MaxU = (Wide{1} << bits) - Wide{1};
+        const Wide k_MaxU = WidePow2(bits) - Wide{1};
         return value <= k_MaxU;
     }
-    const Wide k_Half = Wide{1} << (bits - 1);
+    const Wide k_Half = WidePow2(bits - 1);
     return value >= -k_Half && value <= k_Half - Wide{1};
 }
 
@@ -149,7 +159,7 @@ auto ExprFitsInteger(const Expr& expr, int dstBits, bool dstSigned, int depth) -
         return IntegerFits(*expr.m_Constant, dstBits, dstSigned);
     }
     if (expr.m_Kind == Expr::Kind::Binary && (expr.m_Text == "+" || expr.m_Text == "*") &&
-        UnsignedLimit(expr, (Wide{1} << (dstBits - (dstSigned ? 1 : 0))) - 1, depth))
+        UnsignedLimit(expr, WidePow2(dstBits - (dstSigned ? 1 : 0)) - 1, depth))
     {
         return true;
     }
@@ -415,7 +425,7 @@ auto IntegerGuards::Fits(const Expr& value, const Type& dst) const -> bool
         return false;
     }
     const bool k_Sign = value.m_Type.SignedInt();
-    const Wide k_Boundary = Wide{1} << (k_Width - (k_Sign ? 1 : 0));
+    const Wide k_Boundary = WidePow2(k_Width - (k_Sign ? 1 : 0));
     IntegerInterval interval{k_Sign ? -k_Boundary : Wide{0}, k_Boundary - 1};
     for (auto* range = m_Ranges; range; range = range->m_Outer)
     {

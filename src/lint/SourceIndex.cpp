@@ -227,12 +227,12 @@ auto LineIsBlank(std::string_view line) -> bool
 
 auto StripSpace(std::string_view text) -> std::string_view
 {
-    const size_t begin = text.find_first_not_of(" \t\r");
-    if (begin == std::string_view::npos)
+    const size_t k_Begin = text.find_first_not_of(" \t\r");
+    if (k_Begin == std::string_view::npos)
     {
         return {};
     }
-    return text.substr(begin, text.find_last_not_of(" \t\r") - begin + 1);
+    return text.substr(k_Begin, text.find_last_not_of(" \t\r") - k_Begin + 1);
 }
 
 void CollectCommentsOverlapping(const SourceIndex& index, Span range, std::vector<Span>& out)

@@ -9,7 +9,6 @@
 #include <map>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -95,11 +94,11 @@ auto SdkFor(const std::string& target) -> std::expected<Sdk, Error>
     const auto k_Runtime = root / "bin/veyl.dll";
     const auto k_System = "Windows";
 #elif defined(__linux__)
-    const auto cli = root / "bin/veyl";
-    const auto runtime = root / "lib/libveyl.so";
-    const auto system = "Linux";
+    const auto k_Cli = root / "bin/veyl";
+    const auto k_Runtime = root / "lib/libveyl.so";
+    const auto k_System = "Linux";
 #else
-    return internal::PackageError("PKG0002", "[veyl] SDK unavailable for this platform");
+    return Internal::PackageError("PKG0002", "[veyl] SDK unavailable for this platform");
 #endif
     const auto k_Veneer = root / "bindings/agni/veyl.agni";
     const auto k_Version = root / "VERSION";
@@ -118,14 +117,14 @@ auto SdkFor(const std::string& target) -> std::expected<Sdk, Error>
     }
     auto info = std::move(*infoRes);
     std::erase(info, '\r');
-    const auto end = info.find('\n');
-    if (!info.starts_with("Veyl ") || end == std::string::npos ||
-        info.substr(end) != std::string("\nUIX SDK 2\n") + k_System + "\nagni " CRUX_COMPILER_VERSION "\n" ||
-        !VeylCache::CompatibleVersion(info.substr(5, end - 5)))
+    const auto k_End = info.find('\n');
+    if (!info.starts_with("Veyl ") || k_End == std::string::npos ||
+        info.substr(k_End) != std::string("\nUIX SDK 2\n") + k_System + "\nagni " CRUX_COMPILER_VERSION "\n" ||
+        !VeylCache::CompatibleVersion(info.substr(5, k_End - 5)))
     {
         return Internal::PackageError("PKG0002", "incompatible Veyl SDK platform or version in " + k_Version.string());
     }
-    return Sdk{k_Cli, k_Runtime, k_Veneer, k_Version, info.substr(5, end - 5)};
+    return Sdk{k_Cli, k_Runtime, k_Veneer, k_Version, info.substr(5, k_End - 5)};
 }
 
 auto Run(const std::vector<std::string>& command, const char* phase) -> std::expected<void, Error>
@@ -164,12 +163,12 @@ auto Watch(Hasher& key, const Fs::path& path) -> std::expected<void, Error>
         VeylCache::Part(key, "directory");
         std::set<std::string> names;
         Fs::directory_iterator it(path, ec);
-        const Fs::directory_iterator end;
+        const Fs::directory_iterator k_End;
         if (ec)
         {
             return Internal::PackageError("", ec.message());
         }
-        for (; it != end; it.increment(ec))
+        for (; it != k_End; it.increment(ec))
         {
             std::error_code entryEc;
             names.insert(it->path().filename().generic_string() + (it->is_directory(entryEc) && !entryEc ? "/" : ""));
@@ -232,12 +231,12 @@ auto Inputs(const Package& package, const ProjectInputs& options, const Fs::path
         }
         std::set<Fs::path> files;
         Fs::recursive_directory_iterator it(package.m_SourceRoot, ec);
-        const Fs::recursive_directory_iterator end;
+        const Fs::recursive_directory_iterator k_End;
         if (ec)
         {
             return Internal::PackageError("", ec.message());
         }
-        for (; it != end; it.increment(ec))
+        for (; it != k_End; it.increment(ec))
         {
             std::error_code entryEc;
             const auto& path = it->path();

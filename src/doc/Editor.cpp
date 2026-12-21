@@ -73,8 +73,8 @@ auto LinkText(std::string_view body) -> std::string
     bool code = false;
     for (size_t line = 0; line <= body.size();)
     {
-        const size_t end = std::min(body.find('\n', line), body.size());
-        const auto k_Row = body.substr(line, end - line);
+        const size_t k_End = std::min(body.find('\n', line), body.size());
+        const auto k_Row = body.substr(line, k_End - line);
         const auto k_Stripped = Trim(k_Row);
         if (k_Stripped.starts_with("```"))
         {
@@ -115,11 +115,11 @@ auto LinkText(std::string_view body) -> std::string
             out += LinkLabel(k_Row.substr(k_Start, k_Close - k_Start));
             at = k_Close + 1;
         }
-        if (end < body.size())
+        if (k_End < body.size())
         {
             out += '\n';
         }
-        line = end + 1;
+        line = k_End + 1;
     }
     return out;
 }
@@ -265,14 +265,14 @@ auto TagLine(std::string_view text) -> std::string
     std::string folded;
     for (size_t line = 0; line <= text.size();)
     {
-        const size_t end = std::min(text.find('\n', line), text.size());
-        const auto k_Part = Trim(text.substr(line, end - line));
+        const size_t k_End = std::min(text.find('\n', line), text.size());
+        const auto k_Part = Trim(text.substr(line, k_End - line));
         if (!k_Part.empty())
         {
             folded += folded.empty() ? "" : " ";
             folded += k_Part;
         }
-        line = end + 1;
+        line = k_End + 1;
     }
     return LinkText(folded);
 }

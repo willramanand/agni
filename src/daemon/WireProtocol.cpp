@@ -2,6 +2,7 @@
 
 #include "compiler_identity.hpp"
 
+#include <array>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -20,13 +21,13 @@ void AppendU8(std::string& out, uint8_t v)
 
 void AppendU32(std::string& out, uint32_t v)
 {
-    const unsigned char k_Buf[4] = {
-        static_cast<unsigned char>(v & 0xFFU),
-        static_cast<unsigned char>((v >> 8U) & 0xFFU),
-        static_cast<unsigned char>((v >> 16U) & 0xFFU),
-        static_cast<unsigned char>((v >> 24U) & 0xFFU),
+    const std::array<char, 4> k_Buf = {
+        static_cast<char>(static_cast<unsigned char>(v & 0xFFU)),
+        static_cast<char>(static_cast<unsigned char>((v >> 8U) & 0xFFU)),
+        static_cast<char>(static_cast<unsigned char>((v >> 16U) & 0xFFU)),
+        static_cast<char>(static_cast<unsigned char>((v >> 24U) & 0xFFU)),
     };
-    out.append(reinterpret_cast<const char*>(k_Buf), 4);
+    out.append(k_Buf.data(), k_Buf.size());
 }
 
 void AppendI32(std::string& out, int32_t v)

@@ -343,13 +343,13 @@ void AstDecoder::ReadFunction(Function& f)
         auto& c = f.m_ClosureCaptures[i];
         c.m_Name = m_R.ReadString();
         const uint8_t k_Cbits = m_R.ReadU8();
-        c.m_Assigned = (k_Cbits & (1u << 0)) != 0;
-        c.m_Receiver = (k_Cbits & (1u << 1)) != 0;
-        c.m_Called = (k_Cbits & (1u << 2)) != 0;
-        c.m_ByCopy = (k_Cbits & (1u << 3)) != 0;
-        c.m_WrittenThrough = (k_Cbits & (1u << 4)) != 0;
-        c.m_Moved = (k_Cbits & (1u << 5)) != 0;
-        c.m_Consumed = (k_Cbits & (1u << 6)) != 0;
+        c.m_Assigned = (k_Cbits & (1u << 0u)) != 0;
+        c.m_Receiver = (k_Cbits & (1u << 1u)) != 0;
+        c.m_Called = (k_Cbits & (1u << 2u)) != 0;
+        c.m_ByCopy = (k_Cbits & (1u << 3u)) != 0;
+        c.m_WrittenThrough = (k_Cbits & (1u << 4u)) != 0;
+        c.m_Moved = (k_Cbits & (1u << 5u)) != 0;
+        c.m_Consumed = (k_Cbits & (1u << 6u)) != 0;
         c.m_Reborrow = m_R.ReadU8();
         const size_t k_Mn = m_R.Count(k_AstCodecMaxVecItems, 1);
         if (m_R.m_Failed)

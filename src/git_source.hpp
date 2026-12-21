@@ -87,7 +87,7 @@ std::optional<GitTagRef> select_semver_tag(const std::vector<GitTagRef>& tags,
 std::string_view git_subdir_basename(std::string_view subdir);
 // Returns true if `tag` is a semver tag (for `package` if non-empty) matching all `reqs`.
 bool tag_matches_semver_reqs(std::string_view tag, const std::vector<std::string>& reqs,
-                             std::string_view package = {}, bool has_pkg_prefixed_tags = false);
+                             std::string_view package = {}, bool hasPkgPrefixedTags = false);
 bool has_package_semver_tags(const std::vector<GitTagRef>& tags, std::string_view package);
 bool has_package_semver_tags(const std::vector<std::string>& tags, std::string_view package);
 // `$AGNI_HOME/git` when AGNI_HOME is set (absolute), else `%LOCALAPPDATA%\agni\git` on Windows

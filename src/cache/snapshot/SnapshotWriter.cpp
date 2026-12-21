@@ -193,7 +193,7 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
         rec.m_Index.m_Stat = st;
         rec.m_Index.m_StoredAtNs = k_NowNs;
         std::set<std::string> deps;
-        for (const auto& [k__, k_DepIdx] : u.m_Imports)
+        for (const auto& [k_Unused, k_DepIdx] : u.m_Imports)
         {
             if (k_DepIdx < program.m_Units.size() &&
                 ptrs.m_StdModules.contains(program.m_Units[k_DepIdx]->m_Module.m_Name))
@@ -201,7 +201,7 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
                 deps.insert(program.m_Units[k_DepIdx]->m_Module.m_Name);
             }
         }
-        for (const auto& [k__, k_Sym] : u.m_ImportedSymbols)
+        for (const auto& [k_Unused, k_Sym] : u.m_ImportedSymbols)
         {
             if (k_Sym.m_Unit < program.m_Units.size() &&
                 ptrs.m_StdModules.contains(program.m_Units[k_Sym.m_Unit]->m_Module.m_Name))

@@ -86,19 +86,19 @@ void AstWriter::WriteMatchArm(const MatchArm& arm)
     uint8_t flags = 0;
     if (arm.m_Wildcard)
     {
-        flags |= (1u << 0);
+        flags |= (1u << 0u);
     }
     if (arm.m_Terminates)
     {
-        flags |= (1u << 1);
+        flags |= (1u << 1u);
     }
     if (arm.m_Positional)
     {
-        flags |= (1u << 2);
+        flags |= (1u << 2u);
     }
     if (arm.m_IsStructPattern)
     {
-        flags |= (1u << 3);
+        flags |= (1u << 3u);
     }
     m_W.WriteU8(flags);
     m_W.WriteVarUint(arm.m_Values.size());
@@ -202,171 +202,171 @@ void AstWriter::WriteExpr(const Expr& e)
     uint32_t flags = 0;
     if (e.m_Parenthesized)
     {
-        flags |= (1u << 0);
+        flags |= (1u << 0u);
     }
     if (e.m_RawValueRead)
     {
-        flags |= (1u << 1);
+        flags |= (1u << 1u);
     }
     if (e.m_RangeIndex)
     {
-        flags |= (1u << 2);
+        flags |= (1u << 2u);
     }
     if (e.m_RestDefaults)
     {
-        flags |= (1u << 3);
+        flags |= (1u << 3u);
     }
     if (e.m_TypeArgsOnType)
     {
-        flags |= (1u << 4);
+        flags |= (1u << 4u);
     }
     if (e.m_SelfSpelled)
     {
-        flags |= (1u << 5);
+        flags |= (1u << 5u);
     }
     if (e.m_ParamsPack)
     {
-        flags |= (1u << 6);
+        flags |= (1u << 6u);
     }
     if (e.m_BorrowCarried)
     {
-        flags |= (1u << 7);
+        flags |= (1u << 7u);
     }
     if (e.m_IsPlace)
     {
-        flags |= (1u << 8);
+        flags |= (1u << 8u);
     }
     if (e.m_MutablePlace)
     {
-        flags |= (1u << 9);
+        flags |= (1u << 9u);
     }
     if (e.m_RedundantCast)
     {
-        flags |= (1u << 11);
+        flags |= (1u << 11u);
     }
     if (e.m_UnionMember)
     {
-        flags |= (1u << 12);
+        flags |= (1u << 12u);
     }
     if (e.m_Terminates)
     {
-        flags |= (1u << 13);
+        flags |= (1u << 13u);
     }
     if (e.m_StatementMatch)
     {
-        flags |= (1u << 14);
+        flags |= (1u << 14u);
     }
     if (e.m_OperandsFirst)
     {
-        flags |= (1u << 15);
+        flags |= (1u << 15u);
     }
     if (e.m_FreshLoan)
     {
-        flags |= (1u << 16);
+        flags |= (1u << 16u);
     }
     if (e.m_CarriedView)
     {
-        flags |= (1u << 17);
+        flags |= (1u << 17u);
     }
     if (e.m_StoreResult)
     {
-        flags |= (1u << 18);
+        flags |= (1u << 18u);
     }
     if (e.m_ScopedSpawn)
     {
-        flags |= (1u << 19);
+        flags |= (1u << 19u);
     }
     if (e.m_Interpolation)
     {
-        flags |= (1u << 20);
+        flags |= (1u << 20u);
     }
     if (e.m_Prechecked)
     {
-        flags |= (1u << 21);
+        flags |= (1u << 21u);
     }
     if (e.m_ResultConstructor)
     {
-        flags |= (1u << 22);
+        flags |= (1u << 22u);
     }
     if (e.m_LayoutQuery)
     {
-        flags |= (1u << 23);
+        flags |= (1u << 23u);
     }
     if (e.m_EmbedPending)
     {
-        flags |= (1u << 24);
+        flags |= (1u << 24u);
     }
     if (e.m_MovesOpaqueInputs)
     {
-        flags |= (1u << 25);
+        flags |= (1u << 25u);
     }
     if (e.m_Autoref)
     {
-        flags |= (1u << 26);
+        flags |= (1u << 26u);
     }
     // Optional-section presence bits in top bits / second mask to keep common
     // Exprs tiny:
     uint16_t ext = 0;
     if (!e.m_Args.empty())
     {
-        ext |= (1u << 0);
+        ext |= (1u << 0u);
     }
     if (!e.m_Arms.empty())
     {
-        ext |= (1u << 1);
+        ext |= (1u << 1u);
     }
     if (e.m_Count)
     {
-        ext |= (1u << 2);
+        ext |= (1u << 2u);
     }
     if (e.m_CastType.Present())
     {
-        ext |= (1u << 3);
+        ext |= (1u << 3u);
     }
     if (e.m_Constant)
     {
-        ext |= (1u << 4);
+        ext |= (1u << 4u);
     }
     if (e.m_FloatingConstant)
     {
-        ext |= (1u << 5);
+        ext |= (1u << 5u);
     }
     if (e.m_Symbol != -1 || e.m_DynSlot != -1 || e.m_Wrap != -1)
     {
-        ext |= (1u << 6);
+        ext |= (1u << 6u);
     }
     if (!e.m_LinkName.Empty())
     {
-        ext |= (1u << 7);
+        ext |= (1u << 7u);
     }
     if (e.m_TypeArgs)
     {
-        ext |= (1u << 8);
+        ext |= (1u << 8u);
     }
     if (e.m_InstanceCall)
     {
-        ext |= (1u << 9);
+        ext |= (1u << 9u);
     }
     if (e.m_BoundInterface || e.m_DynInterface || e.m_DynSlotCalls || e.m_BoundArguments)
     {
-        ext |= (1u << 10);
+        ext |= (1u << 10u);
     }
     if (e.m_BorrowSource || !e.m_BorrowField.empty() || e.m_BorrowSourcesMore || e.m_StoreInto)
     {
-        ext |= (1u << 11);
+        ext |= (1u << 11u);
     }
     if (e.m_PackedAlign != 0 || e.m_BitWidth != 0 || e.m_TreeDepth != 1 || e.m_ModuleSegments != 0)
     {
-        ext |= (1u << 12);
+        ext |= (1u << 12u);
     }
     if (!e.m_FieldNames.empty() || !e.m_FieldIndices.empty())
     {
-        ext |= (1u << 13);
+        ext |= (1u << 13u);
     }
     m_W.WriteVarUint(flags);
     m_W.WriteU16(ext);
     WriteType(e.m_Type);
-    if (ext & (1u << 0))
+    if (ext & (1u << 0u))
     {
         m_W.WriteVarUint(e.m_Args.size());
         for (const auto& a : e.m_Args)
@@ -374,7 +374,7 @@ void AstWriter::WriteExpr(const Expr& e)
             WriteOptExpr(a.Get());
         }
     }
-    if (ext & (1u << 1))
+    if (ext & (1u << 1u))
     {
         m_W.WriteVarUint(e.m_Arms.size());
         for (const auto& arm : e.m_Arms)
@@ -386,41 +386,41 @@ void AstWriter::WriteExpr(const Expr& e)
             }
         }
     }
-    if (ext & (1u << 2))
+    if (ext & (1u << 2u))
     {
         WriteExpr(*e.m_Count);
     }
-    if (ext & (1u << 3))
+    if (ext & (1u << 3u))
     {
         WriteType(e.m_CastType.Get());
     }
-    if (ext & (1u << 4))
+    if (ext & (1u << 4u))
     {
         m_W.WriteWide(*e.m_Constant);
     }
-    if (ext & (1u << 5))
+    if ((ext & (1u << 5u)) != 0u && e.m_FloatingConstant.has_value())
     {
         m_W.WriteF64(*e.m_FloatingConstant);
     }
-    if (ext & (1u << 6))
+    if (ext & (1u << 6u))
     {
         m_W.LocalSym(e.m_Symbol);
         m_W.WriteVarInt(e.m_DynSlot);
         m_W.WriteVarInt(e.m_Wrap);
     }
-    if (ext & (1u << 7))
+    if (ext & (1u << 7u))
     {
         m_W.WriteString(e.m_LinkName);
     }
-    if (ext & (1u << 8))
+    if (ext & (1u << 8u))
     {
         WriteTypeArgs(*e.m_TypeArgs);
     }
-    if (ext & (1u << 9))
+    if (ext & (1u << 9u))
     {
         WriteInstanceCall(*e.m_InstanceCall);
     }
-    if (ext & (1u << 10))
+    if (ext & (1u << 10u))
     {
         WriteIfaceRef(e.m_BoundInterface);
         WriteIfaceRef(e.m_DynInterface);
@@ -447,7 +447,7 @@ void AstWriter::WriteExpr(const Expr& e)
             }
         }
     }
-    if (ext & (1u << 11))
+    if (ext & (1u << 11u))
     {
         m_W.WriteBool(e.m_BorrowSource.has_value());
         if (e.m_BorrowSource)
@@ -470,14 +470,14 @@ void AstWriter::WriteExpr(const Expr& e)
         }
         WriteStorePlan(e.m_StoreInto);
     }
-    if (ext & (1u << 12))
+    if (ext & (1u << 12u))
     {
         m_W.WriteVarUint(e.m_PackedAlign);
         m_W.WriteVarUint(e.m_BitWidth);
         m_W.WriteVarUint(e.m_TreeDepth);
         m_W.WriteVarUint(e.m_ModuleSegments);
     }
-    if (ext & (1u << 13))
+    if (ext & (1u << 13u))
     {
         m_W.WriteVarUint(e.m_FieldNames.size());
         for (const auto& fn : e.m_FieldNames)
@@ -507,66 +507,66 @@ void AstWriter::WriteStmt(const Stmt& s)
     uint16_t flags = 0;
     if (s.m_MutableBinding)
     {
-        flags |= (1u << 0);
+        flags |= (1u << 0u);
     }
     if (s.m_ValueFirst)
     {
-        flags |= (1u << 1);
+        flags |= (1u << 1u);
     }
     if (s.m_UnsafeBlock)
     {
-        flags |= (1u << 2);
+        flags |= (1u << 2u);
     }
     if (s.m_IfLetPattern)
     {
-        flags |= (1u << 3);
+        flags |= (1u << 3u);
     }
     if (s.m_RangeFor)
     {
-        flags |= (1u << 4);
+        flags |= (1u << 4u);
     }
     if (s.m_ForIn)
     {
-        flags |= (1u << 5);
+        flags |= (1u << 5u);
     }
     if (s.m_ForExclusive)
     {
-        flags |= (1u << 6);
+        flags |= (1u << 6u);
     }
     if (s.m_ForEnumerate)
     {
-        flags |= (1u << 7);
+        flags |= (1u << 7u);
     }
     if (s.m_DestructurePart)
     {
-        flags |= (1u << 8);
+        flags |= (1u << 8u);
     }
     if (s.m_DestructureEnd)
     {
-        flags |= (1u << 9);
+        flags |= (1u << 9u);
     }
     if (s.m_Destructure)
     {
-        flags |= (1u << 10);
+        flags |= (1u << 10u);
     }
     if (s.m_ConstFor)
     {
-        flags |= (1u << 11);
+        flags |= (1u << 11u);
     }
     if (s.m_Annotation)
     {
-        flags |= (1u << 12);
+        flags |= (1u << 12u);
     }
     if (!s.m_Op.Empty() || !s.m_Label.Empty())
     {
-        flags |= (1u << 13);
+        flags |= (1u << 13u);
     }
     m_W.WriteU16(flags);
     m_W.WriteSpan(s.m_Span);
     m_W.LocalSym(s.m_Symbol);
     m_W.WriteVarInt(s.m_LoopDepth);
     m_W.WriteString(s.m_Name);
-    if (flags & (1u << 13))
+    if (flags & (1u << 13u))
     {
         m_W.WriteString(s.m_Op);
         m_W.WriteString(s.m_Label);

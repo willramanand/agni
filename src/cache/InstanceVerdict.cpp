@@ -44,7 +44,7 @@ constexpr std::string_view k_InstanceVerdictMacDomain = "crux-instance-verdict-m
 
 auto InstanceVerdictSizeBound(size_t entries) -> size_t
 {
-    const uint64_t k_Floor = uint64_t{8} << 20;
+    const uint64_t k_Floor = uint64_t{8} << 20U;
     const uint64_t k_Scaled = k_Floor + static_cast<uint64_t>(entries) * 1024;
     return static_cast<size_t>(std::min<uint64_t>(k_Scaled, k_InstanceVerdictMaxBytes));
 }

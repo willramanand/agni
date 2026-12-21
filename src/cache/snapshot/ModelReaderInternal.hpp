@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_CACHE_SNAPSHOT_MODEL_READER_INTERNAL_HPP_
-#define AGNI_SRC_CACHE_SNAPSHOT_MODEL_READER_INTERNAL_HPP_
+#pragma once
 
 #include "cache/snapshot/Binary.hpp"
 
@@ -25,5 +24,3 @@ struct DepthGuard
 };
 
 } // namespace Agni::SnapshotInternal
-
-#endif // AGNI_SRC_CACHE_SNAPSHOT_MODEL_READER_INTERNAL_HPP_

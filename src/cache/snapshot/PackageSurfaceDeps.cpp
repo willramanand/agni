@@ -185,9 +185,10 @@ void ScanAstDeps(const Expr& e, const std::unordered_map<std::string, std::strin
             if (const auto k_Lit = linkToPkgInline.find(e.m_InstanceCall->m_Generic->m_LinkName);
                 k_Lit != linkToPkgInline.end() && k_Lit->second.first != selfPkg)
             {
-                masks[k_Lit->second.first] |= SurfaceFacetMask(SurfaceFacet::Decl) |
-                                              SurfaceFacetMask(SurfaceFacet::BorrowExport) |
-                                              SurfaceFacetMask(SurfaceFacet::Inline);
+                masks[k_Lit->second.first] |=
+                    static_cast<uint8_t>(static_cast<uint32_t>(SurfaceFacetMask(SurfaceFacet::Decl)) |
+                                         static_cast<uint32_t>(SurfaceFacetMask(SurfaceFacet::BorrowExport)) |
+                                         static_cast<uint32_t>(SurfaceFacetMask(SurfaceFacet::Inline)));
             }
         }
         if (e.m_BoundInterface && !e.m_BoundInterface->m_ModuleName.empty())
@@ -196,7 +197,8 @@ void ScanAstDeps(const Expr& e, const std::unordered_map<std::string, std::strin
                 k_Mit != modToPkg.end() && k_Mit->second != selfPkg)
             {
                 masks[k_Mit->second] |=
-                    SurfaceFacetMask(SurfaceFacet::Decl) | SurfaceFacetMask(SurfaceFacet::BorrowExport);
+                    static_cast<uint8_t>(static_cast<uint32_t>(SurfaceFacetMask(SurfaceFacet::Decl)) |
+                                         static_cast<uint32_t>(SurfaceFacetMask(SurfaceFacet::BorrowExport)));
             }
         }
         if (e.m_DynInterface && !e.m_DynInterface->m_ModuleName.empty())
@@ -205,7 +207,8 @@ void ScanAstDeps(const Expr& e, const std::unordered_map<std::string, std::strin
                 k_Mit != modToPkg.end() && k_Mit->second != selfPkg)
             {
                 masks[k_Mit->second] |=
-                    SurfaceFacetMask(SurfaceFacet::Decl) | SurfaceFacetMask(SurfaceFacet::BorrowExport);
+                    static_cast<uint8_t>(static_cast<uint32_t>(SurfaceFacetMask(SurfaceFacet::Decl)) |
+                                         static_cast<uint32_t>(SurfaceFacetMask(SurfaceFacet::BorrowExport)));
             }
         }
     }
@@ -308,7 +311,7 @@ auto ComputePackageSnapshotDeps(
         {
             continue;
         }
-        for (const auto& [k__, k_DepIdx] : u->m_Imports)
+        for (const auto& [k_Unused, k_DepIdx] : u->m_Imports)
         {
             if (k_DepIdx < program.m_Units.size())
             {
@@ -319,7 +322,7 @@ auto ComputePackageSnapshotDeps(
                 }
             }
         }
-        for (const auto& [k__, k_Sym] : u->m_ImportedSymbols)
+        for (const auto& [k_Unused, k_Sym] : u->m_ImportedSymbols)
         {
             if (k_Sym.m_Unit >= program.m_Units.size())
             {

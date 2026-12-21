@@ -5,13 +5,13 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-// clang-format off
 #include <winsock2.h>
 #include <ws2tcpip.h>
+
 #include <windows.h>
+
 #include <bcrypt.h>
 #include <shellapi.h>
-// clang-format on
 #else
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -33,6 +33,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <expected>
 #include <iostream>
 #include <optional>
@@ -114,7 +115,8 @@ auto HexDecodeBytes(std::string_view hex) -> std::vector<uint8_t>
     };
     for (size_t i = 0; i + 1 < hex.size(); i += 2)
     {
-        out.push_back(static_cast<uint8_t>((k_Nibble(hex[i]) << 4U) | k_Nibble(hex[i + 1])));
+        out.push_back(static_cast<uint8_t>((static_cast<unsigned>(k_Nibble(hex[i])) << 4U) |
+                                           static_cast<unsigned>(k_Nibble(hex[i + 1]))));
     }
     return out;
 }
@@ -159,27 +161,27 @@ void OpenBrowserUrl(const std::string& url)
     }
 #else
 #if defined(__APPLE__)
-    constexpr const char* opener = "open";
+    constexpr const char* k_Opener = "open";
 #else
-    constexpr const char* opener = "xdg-open";
+    constexpr const char* k_Opener = "xdg-open";
 #endif
-    const pid_t pid = fork();
-    if (pid == 0)
+    const pid_t k_Pid = fork();
+    if (k_Pid == 0)
     {
-        const pid_t grand = fork();
-        if (grand == 0)
+        const pid_t k_Grand = fork();
+        if (k_Grand == 0)
         {
             ::unsetenv("AGNI_REGISTRY_TOKEN");
             ::unsetenv("CRUX_REGISTRY_TOKEN");
-            execlp(opener, opener, url.c_str(), nullptr);
+            execlp(k_Opener, k_Opener, url.c_str(), static_cast<char*>(nullptr));
             _exit(127);
         }
-        _exit(grand < 0 ? 1 : 0);
+        _exit(k_Grand < 0 ? 1 : 0);
     }
-    if (pid > 0)
+    if (k_Pid > 0)
     {
         int status = 0;
-        (void)::waitpid(pid, &status, 0);
+        (void)::waitpid(k_Pid, &status, 0);
     }
 #endif
 }
@@ -240,8 +242,9 @@ auto try_registry_login_browser(const RegistryConfig& cfg) -> std::expected<std:
         {
             WSACleanup();
         }
-    } wsaGuard;
-    SOCKET const k_Srv = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    };
+    const WsaGuard k_WsaGuard;
+    const SOCKET k_Srv = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (k_Srv == INVALID_SOCKET)
     {
         return RegError("PKG0002", "cannot open loopback socket for browser login");
@@ -256,39 +259,45 @@ auto try_registry_login_browser(const RegistryConfig& cfg) -> std::expected<std:
                 closesocket(m_S);
             }
         }
-    } srvGuard{k_Srv};
+    };
+    const SockGuard k_SrvGuard{k_Srv};
 #else
-    int srv = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (srv < 0)
+    const int k_Srv = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (k_Srv < 0)
     {
-        return reg_error("PKG0002", "cannot open loopback socket for browser login");
+        return RegError("PKG0002", "cannot open loopback socket for browser login");
     }
     struct SockGuard
     {
-        int s;
+        int m_S;
         ~SockGuard()
         {
-            if (s >= 0)
+            if (m_S >= 0)
             {
-                ::close(s);
+                ::close(m_S);
             }
         }
-    } srv_guard{srv};
+    };
+    const SockGuard k_SrvGuard{k_Srv};
 #endif
 
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = 0;
-    if (::bind(k_Srv, reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) != 0 || ::listen(k_Srv, 1) != 0)
+    sockaddr rawAddr{};
+    static_assert(sizeof(addr) == sizeof(rawAddr));
+    std::memcpy(&rawAddr, &addr, sizeof(rawAddr));
+    if (::bind(k_Srv, &rawAddr, sizeof(rawAddr)) != 0 || ::listen(k_Srv, 1) != 0)
     {
         return RegError("PKG0002", "cannot bind loopback listener for browser login");
     }
-    socklen_t addrLen = sizeof(addr);
-    if (::getsockname(k_Srv, reinterpret_cast<sockaddr*>(&addr), &addrLen) != 0)
+    socklen_t addrLen = sizeof(rawAddr);
+    if (::getsockname(k_Srv, &rawAddr, &addrLen) != 0)
     {
         return RegError("PKG0002", "cannot query loopback port");
     }
+    std::memcpy(&addr, &rawAddr, sizeof(addr));
     const uint16_t k_Port = ntohs(addr.sin_port);
 
     const std::string k_Origin =
@@ -308,30 +317,30 @@ auto try_registry_login_browser(const RegistryConfig& cfg) -> std::expected<std:
     {
         return RegError("PKG0002", "browser login timed out waiting for OAuth callback");
     }
-    SOCKET const k_Cli = ::accept(k_Srv, nullptr, nullptr);
+    const SOCKET k_Cli = ::accept(k_Srv, nullptr, nullptr);
     const SockGuard k_CliGuard{k_Cli};
     if (k_Cli == INVALID_SOCKET)
     {
         return RegError("PKG0002", "failed to accept loopback login callback");
     }
 #else
-    pollfd pfd{srv, POLLIN, 0};
+    pollfd pfd{k_Srv, POLLIN, 0};
     if (::poll(&pfd, 1, 180 * 1000) <= 0)
     {
-        return reg_error("PKG0002", "browser login timed out waiting for OAuth callback");
+        return RegError("PKG0002", "browser login timed out waiting for OAuth callback");
     }
-    int cli = ::accept(srv, nullptr, nullptr);
-    SockGuard cli_guard{cli};
-    if (cli < 0)
+    const int k_Cli = ::accept(k_Srv, nullptr, nullptr);
+    const SockGuard k_CliGuard{k_Cli};
+    if (k_Cli < 0)
     {
-        return reg_error("PKG0002", "failed to accept loopback login callback");
+        return RegError("PKG0002", "failed to accept loopback login callback");
     }
 #endif
     std::array<char, 8192> reqBuf{};
 #ifdef _WIN32
     const int k_N = ::recv(k_Cli, reqBuf.data(), static_cast<int>(reqBuf.size() - 1), 0);
 #else
-    const ssize_t n = ::recv(cli, req_buf.data(), req_buf.size() - 1, 0);
+    const ssize_t k_N = ::recv(k_Cli, reqBuf.data(), reqBuf.size() - 1, 0);
 #endif
     const std::string k_ReqStr(k_N > 0 ? reqBuf.data() : "", k_N > 0 ? static_cast<size_t>(k_N) : 0);
 
@@ -388,7 +397,7 @@ auto try_registry_login_browser(const RegistryConfig& cfg) -> std::expected<std:
 #ifdef _WIN32
         ::send(k_Cli, k_BadHtml.data(), static_cast<int>(k_BadHtml.size()), 0);
 #else
-        ::send(cli, bad_html.data(), bad_html.size(), 0);
+        ::send(k_Cli, k_BadHtml.data(), k_BadHtml.size(), 0);
 #endif
         return RegError("PKG0002", "browser login callback failed state verification or lacked code");
     }
@@ -399,7 +408,7 @@ auto try_registry_login_browser(const RegistryConfig& cfg) -> std::expected<std:
 #ifdef _WIN32
     ::send(k_Cli, k_OkHtml.data(), static_cast<int>(k_OkHtml.size()), 0);
 #else
-    ::send(cli, ok_html.data(), ok_html.size(), 0);
+    ::send(k_Cli, k_OkHtml.data(), k_OkHtml.size(), 0);
 #endif
 
     auto body = Agni::Protocol::Json::Object();
@@ -527,7 +536,7 @@ auto try_registry_login_device(const RegistryConfig& cfg) -> std::expected<std::
 #ifdef _WIN32
         Sleep(static_cast<DWORD>(k_IntervalS * 1000));
 #else
-        sleep(static_cast<unsigned>(interval_s));
+        sleep(static_cast<unsigned>(k_IntervalS));
 #endif
     }
     return RegError("PKG0002", "device flow login timed out");

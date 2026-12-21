@@ -151,7 +151,7 @@ auto CImportRows(const toml::table& data) -> std::expected<std::vector<CImportLo
         entry.m_Output = std::move(*output);
         const auto* generator = row->get("generator");
         if (!generator || !generator->as_integer() || generator->as_integer()->get() < 1 ||
-            generator->as_integer()->get() > (int64_t{1} << 31))
+            generator->as_integer()->get() > static_cast<int64_t>(uint64_t{1} << 31U))
         {
             return k_Bad("generator must be a positive integer");
         }

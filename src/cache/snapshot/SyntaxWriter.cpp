@@ -35,7 +35,10 @@ auto EncodeModuleAst(const Module& module) -> std::optional<EncodedModuleAst>
     out.m_StringCount = writer.m_Strings.size();
     out.m_Bytes.reserve(k_AstCodecHeaderBytes + payload->size());
     out.m_Bytes.append(prefix);
-    out.m_Bytes.append(reinterpret_cast<const char*>(k_Csum.data()), k_Csum.size());
+    for (const uint8_t k_Byte : k_Csum)
+    {
+        out.m_Bytes.push_back(static_cast<char>(k_Byte));
+    }
     out.m_Bytes.append(*payload);
     return out;
 }

@@ -303,7 +303,7 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
             continue;
         }
         bool ok = true;
-        for (const auto& [k__, k_T] : k_Mp)
+        for (const auto& [k_Unused, k_T] : k_Mp)
         {
             if (!CollectTypeStdModules(k_T, program, ptrs, pureNominals, instanceDeps, baseDeps))
             {
@@ -345,7 +345,7 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
             pt.m_AssociatedTypes.push_back({k, ToSortedVec(deps), bw.FinishWithStrings()});
             if (!k_HasArgs && stdAsyncOps.contains(baseTarget))
             {
-                for (const auto& [k_Aname, k__] : k_Mp)
+                for (const auto& [k_Aname, k_Unused] : k_Mp)
                 {
                     std::string tableKey = baseTarget;
                     tableKey += '|';
@@ -422,7 +422,7 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
             continue;
         }
         bool ok = true;
-        for (const auto& [k__, k_C] : k_Mp)
+        for (const auto& [k_Unused, k_C] : k_Mp)
         {
             const auto k_Cit = ptrs.m_ConstToRef.find(k_C);
             if (k_Cit == ptrs.m_ConstToRef.end())
@@ -596,7 +596,7 @@ auto WriteProgramConformanceTables(const Program& program, const PtrLookup& ptrs
             {
                 continue;
             }
-            for (const auto& [k__, k_Bi] : req.m_Bound.m_Interfaces)
+            for (const auto& [k_Unused, k_Bi] : req.m_Bound.m_Interfaces)
             {
                 if (const auto k_Bit = ptrs.m_IfaceToRef.find(k_Bi); k_Bit != ptrs.m_IfaceToRef.end())
                 {

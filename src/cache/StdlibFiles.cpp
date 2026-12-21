@@ -49,7 +49,7 @@ auto UniqueTempSuffix() -> std::string
 #ifdef _WIN32
     const auto k_Pid = static_cast<unsigned long long>(_getpid());
 #else
-    const auto pid = static_cast<unsigned long long>(::getpid());
+    const auto k_Pid = static_cast<unsigned long long>(::getpid());
 #endif
     return std::to_string(k_Pid) + "-" + std::to_string(++counter);
 }
@@ -82,7 +82,8 @@ auto StreamRegularFile(const Fs::path& file, uint64_t limit, const Digest* produ
                 CloseHandle(m_H);
             }
         }
-    } closer{k_Handle};
+    };
+    const Closer k_Closer{k_Handle};
     FILE_ATTRIBUTE_TAG_INFO tag{};
     if (!GetFileInformationByHandleEx(k_Handle, FileAttributeTagInfo, &tag, sizeof tag) ||
         (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
@@ -102,7 +103,7 @@ auto StreamRegularFile(const Fs::path& file, uint64_t limit, const Digest* produ
         }
         outCloser.m_H = outHandle;
     }
-    constexpr DWORD k_Block = DWORD{1} << 20;
+    constexpr DWORD k_Block = DWORD{1} << 20U;
     thread_local const std::unique_ptr<char[]> k_Buffer(new char[k_Block]);
     uint64_t total = 0;
     while (total < limit)
@@ -180,43 +181,49 @@ auto StreamRegularFile(const Fs::path& file, uint64_t limit, const Digest* produ
     }
     struct FdCloser
     {
-        int fd;
+        int m_Fd;
+        explicit FdCloser(int f) : m_Fd(f)
+        {
+        }
+        FdCloser(const FdCloser&) = delete;
+        auto operator=(const FdCloser&) -> FdCloser& = delete;
         ~FdCloser()
         {
-            if (fd >= 0)
+            if (m_Fd >= 0)
             {
-                ::close(fd);
+                ::close(m_Fd);
             }
         }
-    } in_closer{fd};
+    };
+    const FdCloser k_InCloser{fd};
     struct stat st{};
     if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
     {
         return std::nullopt;
     }
-    int out_fd = -1;
-    FdCloser out_closer{-1};
-    if (copy_to)
+    int outFd = -1;
+    FdCloser outCloser{-1};
+    if (copyTo)
     {
         do
         {
-            out_fd = ::open(copy_to->c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666);
-        } while (out_fd < 0 && errno == EINTR);
-        if (out_fd < 0)
+            outFd = ::open(copyTo->c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666);
+        } while (outFd < 0 && errno == EINTR);
+        if (outFd < 0)
         {
             return std::nullopt;
         }
-        out_closer.fd = out_fd;
+        outCloser.m_Fd = outFd;
     }
     std::array<char, 65536> buffer{};
     uint64_t total = 0;
     while (total < limit)
     {
-        const auto want = static_cast<size_t>(std::min<uint64_t>(buffer.size(), limit - total));
+        const auto k_Want = static_cast<size_t>(std::min<uint64_t>(buffer.size(), limit - total));
         ssize_t got = -1;
         do
         {
-            got = ::read(fd, buffer.data(), want);
+            got = ::read(fd, buffer.data(), k_Want);
         } while (got < 0 && errno == EINTR);
         if (got < 0)
         {
@@ -227,31 +234,31 @@ auto StreamRegularFile(const Fs::path& file, uint64_t limit, const Digest* produ
             break;
         }
         total += static_cast<uint64_t>(got);
-        if (bytes_streamed)
+        if (bytesStreamed)
         {
-            *bytes_streamed += static_cast<uint64_t>(got);
+            *bytesStreamed += static_cast<uint64_t>(got);
         }
         raw.Update(buffer.data(), static_cast<size_t>(got));
         if (prod)
         {
             prod->Update(buffer.data(), static_cast<size_t>(got));
         }
-        if (out_fd >= 0)
+        if (outFd >= 0)
         {
-            size_t written_total = 0;
-            while (written_total < static_cast<size_t>(got))
+            size_t writtenTotal = 0;
+            while (writtenTotal < static_cast<size_t>(got))
             {
-                const ssize_t chunk =
-                    ::write(out_fd, buffer.data() + written_total, static_cast<size_t>(got) - written_total);
-                if (chunk < 0 && errno == EINTR)
+                const ssize_t k_Chunk =
+                    ::write(outFd, buffer.data() + writtenTotal, static_cast<size_t>(got) - writtenTotal);
+                if (k_Chunk < 0 && errno == EINTR)
                 {
                     continue;
                 }
-                if (chunk <= 0)
+                if (k_Chunk <= 0)
                 {
                     return std::nullopt;
                 }
-                written_total += static_cast<size_t>(chunk);
+                writtenTotal += static_cast<size_t>(k_Chunk);
             }
         }
     }
@@ -268,21 +275,21 @@ auto StreamRegularFile(const Fs::path& file, uint64_t limit, const Digest* produ
             return std::nullopt;
         }
     }
-    if (out_fd >= 0)
+    if (outFd >= 0)
     {
-        const bool closed = ::close(out_fd) == 0;
-        out_closer.fd = -1;
-        if (!closed)
+        const bool k_Closed = ::close(outFd) == 0;
+        outCloser.m_Fd = -1;
+        if (!k_Closed)
         {
             return std::nullopt;
         }
     }
     DualHash out;
-    out.size = total;
-    out.raw = raw.GetDigest();
+    out.m_Size = total;
+    out.m_Raw = raw.GetDigest();
     if (prod)
     {
-        out.product = prod->GetDigest();
+        out.m_Product = prod->GetDigest();
     }
     return out;
 #endif
@@ -390,7 +397,8 @@ auto ReadRegularFileBounded(const Fs::path& file, size_t limit) -> std::optional
                 CloseHandle(m_H);
             }
         }
-    } closer{k_Handle};
+    };
+    const Closer k_Closer{k_Handle};
     FILE_ATTRIBUTE_TAG_INFO tag{};
     if (!GetFileInformationByHandleEx(k_Handle, FileAttributeTagInfo, &tag, sizeof tag) ||
         (tag.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
@@ -436,15 +444,21 @@ auto ReadRegularFileBounded(const Fs::path& file, size_t limit) -> std::optional
     }
     struct FdCloser
     {
-        int fd;
+        int m_Fd;
+        explicit FdCloser(int f) : m_Fd(f)
+        {
+        }
+        FdCloser(const FdCloser&) = delete;
+        auto operator=(const FdCloser&) -> FdCloser& = delete;
         ~FdCloser()
         {
-            if (fd >= 0)
+            if (m_Fd >= 0)
             {
-                ::close(fd);
+                ::close(m_Fd);
             }
         }
-    } closer{fd};
+    };
+    const FdCloser k_Closer{fd};
     struct stat st{};
     if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0 || static_cast<uint64_t>(st.st_size) > limit)
     {

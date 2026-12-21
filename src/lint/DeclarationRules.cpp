@@ -623,7 +623,7 @@ void CheckDerefShadowUnit(const Program& program, const Unit& unit,
                 {
                     if (gp.m_Name == cur.m_Name.Str())
                     {
-                        for (const auto& [k__, k_Iface] : gp.m_Interfaces)
+                        for (const auto& [k_Unused, k_Iface] : gp.m_Interfaces)
                         {
                             if (k_Iface)
                             {
@@ -672,7 +672,7 @@ void CheckDerefShadowUnit(const Program& program, const Unit& unit,
                     {
                         if (table)
                         {
-                            for (const auto& [k_Mname, k__] : *table)
+                            for (const auto& [k_Mname, k_Unused] : *table)
                             {
                                 members.try_emplace(k_Mname, baseSt->m_Name);
                             }

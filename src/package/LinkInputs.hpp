@@ -21,7 +21,7 @@ namespace Agni::Project
 // other names (R6a.8 `--link-lib`). A name several packages use appears once
 // and must resolve the same way in each (PKG0001 otherwise).
 inline constexpr size_t k_MaxLibraryDirs = 16, k_MaxLibraryDirBytes = 256;
-inline constexpr uintmax_t k_MaxProjectLibraryBytes = uintmax_t{1} << 30;
+inline constexpr uintmax_t k_MaxProjectLibraryBytes = uintmax_t{1} << 30U;
 inline constexpr size_t k_MaxLinkLibraryLockEntries = 256;
 struct ProjectLibrary
 {

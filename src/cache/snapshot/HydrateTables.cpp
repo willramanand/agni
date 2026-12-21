@@ -529,7 +529,7 @@ auto CheckHydrationCompleteness(HydrateContext& ctx) -> bool
             }
         }
     }
-    for (const auto& [k_Key, k__] : program.m_AssociatedTypes)
+    for (const auto& [k_Key, k_Unused] : program.m_AssociatedTypes)
     {
         if (!k_HasConf(k_Key.first, k_Key.second))
         {
@@ -539,7 +539,7 @@ auto CheckHydrationCompleteness(HydrateContext& ctx) -> bool
             }
         }
     }
-    for (const auto& [k_Key, k__] : program.m_AssociatedConsts)
+    for (const auto& [k_Key, k_Unused] : program.m_AssociatedConsts)
     {
         if (!k_HasConf(k_Key.first, k_Key.second))
         {
@@ -549,7 +549,7 @@ auto CheckHydrationCompleteness(HydrateContext& ctx) -> bool
             }
         }
     }
-    for (const auto& [k_Key, k__] : program.m_ConformanceConditions)
+    for (const auto& [k_Key, k_Unused] : program.m_ConformanceConditions)
     {
         if (!k_HasConf(k_Key.first, k_Key.second))
         {
@@ -559,7 +559,7 @@ auto CheckHydrationCompleteness(HydrateContext& ctx) -> bool
             }
         }
     }
-    for (const auto& [k_Key, k__] : program.m_ConformanceHomes)
+    for (const auto& [k_Key, k_Unused] : program.m_ConformanceHomes)
     {
         const auto& [k_Iface, k_Tgt, k_ArgsText] = k_Key;
         bool found = k_HasConf(k_Iface, k_Tgt);

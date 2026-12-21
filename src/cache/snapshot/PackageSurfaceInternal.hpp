@@ -1,5 +1,4 @@
-#ifndef AGNI_SRC_CACHE_SNAPSHOT_PACKAGE_SURFACE_INTERNAL_HPP_
-#define AGNI_SRC_CACHE_SNAPSHOT_PACKAGE_SURFACE_INTERNAL_HPP_
+#pragma once
 
 #include <string>
 #include <string_view>
@@ -70,5 +69,3 @@ struct PkgReachState
 };
 
 } // namespace Agni::SnapshotInternal
-
-#endif // AGNI_SRC_CACHE_SNAPSHOT_PACKAGE_SURFACE_INTERNAL_HPP_

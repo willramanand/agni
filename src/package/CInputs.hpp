@@ -57,9 +57,8 @@ struct CImportLock
     bool m_OptionsUnchecked = false;
 };
 inline constexpr size_t k_MaxCImportLockEntries = 1024;
-// G0.3 Phase 2A: declarative `[c-interop]`, `[c-interop.target.<t>]`,
-// `[c-interop.<name>]`. NOLINTNEXTLINE(bugprone-exception-escape): std::map
-// move allocates on MSVC
+// G0.3 Phase 2A: declarative `[c-interop]`, `[c-interop.target.<t>]`, `[c-interop.<name>]`.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct CInteropConfig
 {
     std::vector<std::string> m_IncludeDirs;
@@ -88,8 +87,8 @@ struct CInteropSpec
 inline constexpr size_t k_MaxCImportTargetBytes = 64;
 // VG G3a/G3b (PK.2 / PK.2b): `[c-source.<name>]` host C / C++ library source
 // definition. Typed fields only (no arbitrary cflags / script hooks). Untrusted
-// manifest bounds below. NOLINTNEXTLINE(bugprone-exception-escape): std::map
-// move allocates on MSVC
+// manifest bounds below.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map move allocates on MSVC
 struct CSource
 {
     std::string m_Name;

@@ -122,7 +122,7 @@ void MergeExistingSnapshot(const Digest& contextDigest, const Fs::path& rootDir,
     const ProgramTablesBlob& ept = *eptPtr;
     std::unordered_set<std::string> validMods;
     validMods.reserve(mergedUnits.size());
-    for (const auto& [k_M, k__] : mergedUnits)
+    for (const auto& [k_M, k_Unused] : mergedUnits)
     {
         validMods.insert(k_M);
     }
@@ -176,7 +176,7 @@ auto AssembleSnapshotBytes(const Digest& secret, const Digest& contextDigest, co
     ordered.reserve(mergedUnits.size());
     std::vector<StdSnapshotUnitIndex> manifestUnits;
     manifestUnits.reserve(mergedUnits.size());
-    for (auto& [k__, rec] : mergedUnits)
+    for (auto& [k_Unused, rec] : mergedUnits)
     {
         ordered.push_back(&rec);
         manifestUnits.push_back(rec.m_Index);
@@ -206,7 +206,7 @@ auto AssembleSnapshotBytes(const Digest& secret, const Digest& contextDigest, co
     }
     std::vector<ModuleExportRoute> orderedRoutes;
     orderedRoutes.reserve(std::min(mergedRoutes.size(), k_StdSnapshotMaxExportRoutes));
-    for (auto& [k__, route] : mergedRoutes)
+    for (auto& [k_Unused, route] : mergedRoutes)
     {
         if (orderedRoutes.size() >= k_StdSnapshotMaxExportRoutes)
         {

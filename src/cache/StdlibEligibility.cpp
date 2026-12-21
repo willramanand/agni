@@ -37,7 +37,7 @@ auto IsStdCacheEligible(const Program& program, const Partition& cgus, size_t in
     }
     if (cgu.m_StdInstances)
     {
-        for (const auto& [k_U, k__] : cgu.m_GenericProviders)
+        for (const auto& [k_U, k_Unused] : cgu.m_GenericProviders)
         {
             if (k_U == 0 || k_U >= program.m_Units.size() || !program.m_Units[k_U]->m_ShippedStd)
             {

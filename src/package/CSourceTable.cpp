@@ -58,19 +58,19 @@ auto CSourcesFromToml(const toml::node& node) -> std::expected<std::map<std::str
         {
             return PackageError("PKG0001", where + " path must not start with '-'");
         }
-        const Fs::path k_P(raw);
-        if (k_P.is_absolute() || k_P.has_root_name() || k_P.has_root_directory())
+        Fs::path path(raw);
+        if (path.is_absolute() || path.has_root_name() || path.has_root_directory())
         {
             return PackageError("PKG0001", where + " must be a relative path");
         }
-        for (const auto& seg : k_P)
+        for (const auto& seg : path)
         {
             if (seg == "..")
             {
                 return PackageError("PKG0001", where + " must not contain '..'");
             }
         }
-        return k_P;
+        return path;
     };
     std::map<std::string, CSource> result;
     for (const auto& [key, value] : *tables)

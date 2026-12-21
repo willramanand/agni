@@ -230,7 +230,7 @@ auto ReadTarCstr(const uint8_t* p, size_t n) -> std::string
     {
         ++len;
     }
-    return std::string(reinterpret_cast<const char*>(p), len);
+    return std::string(p, p + len);
 }
 
 void WriteTarOctal(uint8_t* dst, size_t width, uint64_t val)
@@ -306,14 +306,15 @@ auto ParsePaxOverrides(const uint8_t* buf, size_t len, std::optional<std::string
         {
             return RegError("PKG0007", "unterminated PAX record in archive");
         }
-        const std::string_view k_Kv(reinterpret_cast<const char*>(buf + sp + 1), k_RecEnd - (sp + 1) - 1);
-        const auto k_Eq = k_Kv.find('=');
+        const std::string k_Kv(buf + sp + 1, buf + k_RecEnd - 1);
+        const std::string_view k_KvView(k_Kv);
+        const auto k_Eq = k_KvView.find('=');
         if (k_Eq == std::string_view::npos)
         {
             return RegError("PKG0007", "malformed PAX key/value record");
         }
-        const std::string_view k_Key = k_Kv.substr(0, k_Eq);
-        const std::string_view k_Val = k_Kv.substr(k_Eq + 1);
+        const std::string_view k_Key = k_KvView.substr(0, k_Eq);
+        const std::string_view k_Val = k_KvView.substr(k_Eq + 1);
         if (k_Key == "path")
         {
             outPath = std::string(k_Val);
@@ -662,14 +663,23 @@ auto UnpackTarGzVerified(const std::vector<uint8_t>& bytes, const Fs::path& stag
             {
                 return RegError("PKG0002", "cannot create parent directory in staging cache: " + Shown(rel));
             }
-            std::ofstream out(k_Dst, std::ios::binary | std::ios::trunc);
+            std::ofstream out(k_Dst, static_cast<std::ios::openmode>(static_cast<unsigned>(std::ios::binary) |
+                                                                     static_cast<unsigned>(std::ios::trunc)));
             if (!out)
             {
                 return RegError("PKG0002", "cannot write extracted file: " + Shown(rel));
             }
             if (size > 0)
             {
-                out.write(reinterpret_cast<const char*>(tar.data() + offset), static_cast<std::streamsize>(size));
+                std::array<char, 65536> buf{};
+                size_t written = 0;
+                while (written < size)
+                {
+                    const size_t k_Chunk = std::min(buf.size(), static_cast<size_t>(size) - written);
+                    std::memcpy(buf.data(), tar.data() + offset + written, k_Chunk);
+                    out.write(buf.data(), static_cast<std::streamsize>(k_Chunk));
+                    written += k_Chunk;
+                }
             }
             out.close();
             if (!out)
@@ -778,10 +788,19 @@ auto PackTarGzDeterministic(const Fs::path& packageRoot) -> std::expected<Packed
         }
         if (k_Sz > 0)
         {
-            in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(k_Sz));
-            if (!in)
+            std::array<char, 65536> buf{};
+            size_t got = 0;
+            const size_t k_Total = static_cast<size_t>(k_Sz);
+            while (got < k_Total)
             {
-                return RegError("PKG0002", "failed reading file for packing: " + Shown(k_Rel));
+                const size_t k_Chunk = std::min(buf.size(), k_Total - got);
+                in.read(buf.data(), static_cast<std::streamsize>(k_Chunk));
+                if (!in)
+                {
+                    return RegError("PKG0002", "failed reading file for packing: " + Shown(k_Rel));
+                }
+                std::memcpy(data.data() + got, buf.data(), k_Chunk);
+                got += k_Chunk;
             }
         }
         packed.uncompressed_bytes += data.size();
@@ -845,8 +864,8 @@ auto PackTarGzDeterministic(const Fs::path& packageRoot) -> std::expected<Packed
     {
         return RegError("PKG0001", "compressed package archive exceeds 10 MiB limit");
     }
-    packed.archive_sha256 =
-        Agni::sha256_hex(std::string_view(reinterpret_cast<const char*>(packed.bytes.data()), packed.bytes.size()));
+    const std::string k_ArchiveText(packed.bytes.begin(), packed.bytes.end());
+    packed.archive_sha256 = Agni::sha256_hex(k_ArchiveText);
     return packed;
 }
 

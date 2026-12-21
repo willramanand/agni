@@ -81,8 +81,8 @@ auto ParseUint(std::string_view text, size_t limit) -> std::optional<size_t>
         return std::nullopt;
     }
     size_t value = 0;
-    const auto [end, k_Error] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (k_Error != std::errc{} || end != text.data() + text.size() || value > limit)
+    const auto [k_End, k_Error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (k_Error != std::errc{} || k_End != text.data() + text.size() || value > limit)
     {
         return std::nullopt;
     }
@@ -91,25 +91,25 @@ auto ParseUint(std::string_view text, size_t limit) -> std::optional<size_t>
 
 auto NextLine(std::string_view& bytes) -> std::optional<std::string_view>
 {
-    const auto end = bytes.find('\n');
-    if (end == std::string_view::npos)
+    const auto k_End = bytes.find('\n');
+    if (k_End == std::string_view::npos)
     {
         return std::nullopt;
     }
-    const auto k_Line = bytes.substr(0, end);
-    bytes.remove_prefix(end + 1);
+    const auto k_Line = bytes.substr(0, k_End);
+    bytes.remove_prefix(k_End + 1);
     return k_Line;
 }
 
 auto NextWord(std::string_view& line) -> std::optional<std::string_view>
 {
-    const auto end = line.find(' ');
-    if (end == std::string_view::npos)
+    const auto k_End = line.find(' ');
+    if (k_End == std::string_view::npos)
     {
         return std::nullopt;
     }
-    const auto k_Token = line.substr(0, end);
-    line.remove_prefix(end + 1);
+    const auto k_Token = line.substr(0, k_End);
+    line.remove_prefix(k_End + 1);
     return k_Token;
 }
 

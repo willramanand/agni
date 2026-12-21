@@ -15,7 +15,7 @@ namespace Agni
 struct Program;
 struct Partition;
 
-constexpr size_t k_StdCacheMaxSummaryBytes = size_t{32} << 20; // 32 MiB per summary/reach bundle
+constexpr size_t k_StdCacheMaxSummaryBytes = size_t{32} << 20U; // 32 MiB per summary/reach bundle
 constexpr size_t k_StdCacheMaxSummaryUnits = 4096;
 
 // Collects project-independent summaries strictly for non-tainted `shipped_std`

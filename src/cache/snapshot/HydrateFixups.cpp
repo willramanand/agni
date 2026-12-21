@@ -107,7 +107,7 @@ auto ApplyUnitFixups(HydrateContext& ctx, StdSnapshotHydration& hydration) -> bo
         }
         for (const auto& modName : fx.m_ImplicitImportModules)
         {
-            if (Unit* im = k_ResolveUnit({modName}))
+            if (const Unit* im = k_ResolveUnit({modName}))
             {
                 u.m_ImplicitImportUses.push_back(&im->m_Module);
             }
@@ -241,7 +241,7 @@ auto ApplyUnitFixups(HydrateContext& ctx, StdSnapshotHydration& hydration) -> bo
             }
             if (f.m_InstanceCall)
             {
-                Function* g = k_ResolveFn(f.m_InstanceCall->first);
+                const Function* g = k_ResolveFn(f.m_InstanceCall->first);
                 if (!g)
                 {
                     return false;
@@ -259,7 +259,7 @@ auto ApplyUnitFixups(HydrateContext& ctx, StdSnapshotHydration& hydration) -> bo
                 {
                     if (f.m_DynSlotCalls[k])
                     {
-                        Function* g = k_ResolveFn(f.m_DynSlotCalls[k]->first);
+                        const Function* g = k_ResolveFn(f.m_DynSlotCalls[k]->first);
                         if (!g)
                         {
                             return false;
@@ -446,7 +446,12 @@ auto HydrateNominalTables(HydrateContext& ctx, const StdSnapshotHydration& hydra
         {
             continue;
         }
-        for (const auto& a : hydration.m_UnitFixups[i]->m_AsyncFns)
+        const auto& fixup = hydration.m_UnitFixups[i];
+        if (!fixup)
+        {
+            return false;
+        }
+        for (const auto& a : fixup->m_AsyncFns)
         {
             const auto k_Found = program.m_Structures->find(a.m_Op.m_EnvName);
             Structure* op = k_Found == program.m_Structures->end() ? nullptr : k_Found->second;

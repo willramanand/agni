@@ -204,7 +204,7 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
         {
             return k_AbortAll();
         }
-        for (const auto& [k__, k_DepIdx] : u.m_Imports)
+        for (const auto& [k_Unused, k_DepIdx] : u.m_Imports)
         {
             if (k_DepIdx >= program.m_Units.size())
             {
@@ -216,7 +216,7 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
                 return k_AbortAll();
             }
         }
-        for (const auto& [k__, k_Sym] : u.m_ImportedSymbols)
+        for (const auto& [k_Unused, k_Sym] : u.m_ImportedSymbols)
         {
             if (k_Sym.m_Unit >= program.m_Units.size())
             {

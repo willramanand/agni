@@ -123,25 +123,25 @@ auto StatIsClean(const FileStatMeta& st, int64_t nowNs) -> bool
 
 auto StatNextLine(std::string_view& bytes) -> std::optional<std::string_view>
 {
-    const auto end = bytes.find('\n');
-    if (end == std::string_view::npos)
+    const auto k_End = bytes.find('\n');
+    if (k_End == std::string_view::npos)
     {
         return std::nullopt;
     }
-    const auto k_Line = bytes.substr(0, end);
-    bytes.remove_prefix(end + 1);
+    const auto k_Line = bytes.substr(0, k_End);
+    bytes.remove_prefix(k_End + 1);
     return k_Line;
 }
 
 auto StatNextWord(std::string_view& line) -> std::optional<std::string_view>
 {
-    const auto end = line.find(' ');
-    if (end == std::string_view::npos)
+    const auto k_End = line.find(' ');
+    if (k_End == std::string_view::npos)
     {
         return std::nullopt;
     }
-    const auto k_Token = line.substr(0, end);
-    line.remove_prefix(end + 1);
+    const auto k_Token = line.substr(0, k_End);
+    line.remove_prefix(k_End + 1);
     return k_Token;
 }
 } // namespace
@@ -494,7 +494,7 @@ void StatIndex::Save() const
             return;
         }
         snapshot.reserve(m_Entries.size());
-        for (const auto& [k__, k_Entry] : m_Entries)
+        for (const auto& [k_Unused, k_Entry] : m_Entries)
         {
             snapshot.push_back(k_Entry);
         }
@@ -528,7 +528,7 @@ void StatIndex::Save() const
 #ifdef _WIN32
     const auto k_Pid = static_cast<unsigned long long>(_getpid());
 #else
-    const auto pid = static_cast<unsigned long long>(::getpid());
+    const auto k_Pid = static_cast<unsigned long long>(::getpid());
 #endif
     const Fs::path k_Staged = m_File.parent_path() / ("." + m_File.filename().string() + ".tmp-" +
                                                       std::to_string(k_Pid) + "-" + std::to_string(++saveSeq));

@@ -363,13 +363,14 @@ auto BodySummaries::EnterUnit(Program& program, std::size_t index, bool (&parseL
     // parser changed under one compiler identity): rerun with summaries off.
     auto& unit = *program.m_Units[index];
     const AstArenaScope k_ArenaScope(EnsureArena(unit.m_Module).get());
+    bool (*const k_ParseLazy)(Source&, Function&) = &parseLazyBody;
     for (auto& f : unit.m_Module.m_Functions)
     {
         if (f.m_LazyBody.m_End == 0 || f.m_SummarySkipped)
         {
             continue;
         }
-        if (!parseLazyBody(*unit.m_Source, f))
+        if (!k_ParseLazy(*unit.m_Source, f))
         {
             return std::unexpected(SummaryStale{});
         }
@@ -773,12 +774,13 @@ auto CollectSummaryCopies(const Program& program, const Partition& cgus,
     }
     for (size_t i = 0; i < callees.size() && i < cgus.m_Cgus.size(); ++i)
     {
-        if (!callees[i])
+        const auto& optCallees = callees[i];
+        if (!optCallees)
         {
             continue;
         }
         const size_t k_Unit = cgus.m_Cgus[i].m_Unit;
-        for (const auto& entry : *callees[i])
+        for (const auto& entry : *optCallees)
         {
             const auto [k_Name, k_LoopHot] = DecodeCrossUnitCallee(entry);
             const auto k_Found = cgus.m_Functions.find(k_Name);

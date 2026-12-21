@@ -61,15 +61,15 @@ auto QuoteWinArg(const std::wstring& arg) -> std::wstring;
 
 #else // POSIX
 
-bool ensure_secure_socket_dir(const std::filesystem::path& dir);
-bool verify_peer_uid(int fd);
+auto EnsureSecureSocketDir(const std::filesystem::path& dir) -> bool;
+auto VerifyPeerUid(int fd) -> bool;
 
-bool fd_read_exact(int fd, void* dst, size_t len, int timeout_ms);
-bool fd_write_exact(int fd, const void* src, size_t len, int timeout_ms = 0);
+auto FdReadExact(int fd, void* dst, size_t len, int timeoutMs) -> bool;
+auto FdWriteExact(int fd, const void* src, size_t len, int timeoutMs = 0) -> bool;
 
-bool read_frame_from_fd(int fd, DaemonFrame& out, int timeout_ms);
+auto ReadFrameFromFd(int fd, DaemonFrame& out, int timeoutMs) -> bool;
 
-int connect_posix_socket(const std::string& sock_path, uint32_t timeout_ms, bool& not_found_out);
+auto ConnectPosixSocket(const std::string& sockPath, uint32_t timeoutMs, bool& notFoundOut) -> int;
 
 #endif
 

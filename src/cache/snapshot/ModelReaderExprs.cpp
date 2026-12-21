@@ -164,10 +164,10 @@ void AstReader::ReadMatchArm(MatchArm& arm)
     }
     arm.m_VariantIndex = static_cast<size_t>(m_R.ReadVarUint());
     const uint8_t k_Flags = m_R.ReadU8();
-    arm.m_Wildcard = (k_Flags & (1u << 0)) != 0;
-    arm.m_Terminates = (k_Flags & (1u << 1)) != 0;
-    arm.m_Positional = (k_Flags & (1u << 2)) != 0;
-    arm.m_IsStructPattern = (k_Flags & (1u << 3)) != 0;
+    arm.m_Wildcard = (k_Flags & (1u << 0u)) != 0;
+    arm.m_Terminates = (k_Flags & (1u << 1u)) != 0;
+    arm.m_Positional = (k_Flags & (1u << 2u)) != 0;
+    arm.m_IsStructPattern = (k_Flags & (1u << 3u)) != 0;
     {
         const size_t k_N = m_R.Count(k_MaxVecItems, 3);
         if (m_R.m_Failed)
@@ -359,35 +359,35 @@ void AstReader::ReadExpr(Expr& e)
     {
         return;
     }
-    e.m_Parenthesized = (k_Flags & (1u << 0)) != 0;
-    e.m_RawValueRead = (k_Flags & (1u << 1)) != 0;
-    e.m_RangeIndex = (k_Flags & (1u << 2)) != 0;
-    e.m_RestDefaults = (k_Flags & (1u << 3)) != 0;
-    e.m_TypeArgsOnType = (k_Flags & (1u << 4)) != 0;
-    e.m_SelfSpelled = (k_Flags & (1u << 5)) != 0;
-    e.m_ParamsPack = (k_Flags & (1u << 6)) != 0;
-    e.m_BorrowCarried = (k_Flags & (1u << 7)) != 0;
-    e.m_IsPlace = (k_Flags & (1u << 8)) != 0;
-    e.m_MutablePlace = (k_Flags & (1u << 9)) != 0;
-    e.m_RedundantCast = (k_Flags & (1u << 11)) != 0;
-    e.m_UnionMember = (k_Flags & (1u << 12)) != 0;
-    e.m_Terminates = (k_Flags & (1u << 13)) != 0;
-    e.m_StatementMatch = (k_Flags & (1u << 14)) != 0;
-    e.m_OperandsFirst = (k_Flags & (1u << 15)) != 0;
-    e.m_FreshLoan = (k_Flags & (1u << 16)) != 0;
-    e.m_CarriedView = (k_Flags & (1u << 17)) != 0;
-    e.m_StoreResult = (k_Flags & (1u << 18)) != 0;
-    e.m_ScopedSpawn = (k_Flags & (1u << 19)) != 0;
-    e.m_Interpolation = (k_Flags & (1u << 20)) != 0;
-    e.m_Prechecked = (k_Flags & (1u << 21)) != 0;
-    e.m_ResultConstructor = (k_Flags & (1u << 22)) != 0;
-    e.m_LayoutQuery = (k_Flags & (1u << 23)) != 0;
-    e.m_EmbedPending = (k_Flags & (1u << 24)) != 0;
-    e.m_MovesOpaqueInputs = (k_Flags & (1u << 25)) != 0;
-    e.m_Autoref = (k_Flags & (1u << 26)) != 0;
+    e.m_Parenthesized = (k_Flags & (1u << 0u)) != 0;
+    e.m_RawValueRead = (k_Flags & (1u << 1u)) != 0;
+    e.m_RangeIndex = (k_Flags & (1u << 2u)) != 0;
+    e.m_RestDefaults = (k_Flags & (1u << 3u)) != 0;
+    e.m_TypeArgsOnType = (k_Flags & (1u << 4u)) != 0;
+    e.m_SelfSpelled = (k_Flags & (1u << 5u)) != 0;
+    e.m_ParamsPack = (k_Flags & (1u << 6u)) != 0;
+    e.m_BorrowCarried = (k_Flags & (1u << 7u)) != 0;
+    e.m_IsPlace = (k_Flags & (1u << 8u)) != 0;
+    e.m_MutablePlace = (k_Flags & (1u << 9u)) != 0;
+    e.m_RedundantCast = (k_Flags & (1u << 11u)) != 0;
+    e.m_UnionMember = (k_Flags & (1u << 12u)) != 0;
+    e.m_Terminates = (k_Flags & (1u << 13u)) != 0;
+    e.m_StatementMatch = (k_Flags & (1u << 14u)) != 0;
+    e.m_OperandsFirst = (k_Flags & (1u << 15u)) != 0;
+    e.m_FreshLoan = (k_Flags & (1u << 16u)) != 0;
+    e.m_CarriedView = (k_Flags & (1u << 17u)) != 0;
+    e.m_StoreResult = (k_Flags & (1u << 18u)) != 0;
+    e.m_ScopedSpawn = (k_Flags & (1u << 19u)) != 0;
+    e.m_Interpolation = (k_Flags & (1u << 20u)) != 0;
+    e.m_Prechecked = (k_Flags & (1u << 21u)) != 0;
+    e.m_ResultConstructor = (k_Flags & (1u << 22u)) != 0;
+    e.m_LayoutQuery = (k_Flags & (1u << 23u)) != 0;
+    e.m_EmbedPending = (k_Flags & (1u << 24u)) != 0;
+    e.m_MovesOpaqueInputs = (k_Flags & (1u << 25u)) != 0;
+    e.m_Autoref = (k_Flags & (1u << 26u)) != 0;
 
     ReadType(e.m_Type, false);
-    if (k_Ext & (1u << 0))
+    if (k_Ext & (1u << 0u))
     {
         const size_t k_N = m_R.Count(k_MaxVecItems, 1);
         if (m_R.m_Failed)
@@ -404,7 +404,7 @@ void AstReader::ReadExpr(Expr& e)
             }
         }
     }
-    if (k_Ext & (1u << 1))
+    if (k_Ext & (1u << 1u))
     {
         const size_t k_N = m_R.Count(k_MaxVecItems, 1);
         if (m_R.m_Failed)
@@ -425,38 +425,38 @@ void AstReader::ReadExpr(Expr& e)
             }
         }
     }
-    if (k_Ext & (1u << 2))
+    if (k_Ext & (1u << 2u))
     {
         const AstArenaPauseGuard k_Pause;
         auto c = std::make_shared<Expr>();
         ReadExpr(*c);
         e.m_Count = std::move(c);
     }
-    if (k_Ext & (1u << 3))
+    if (k_Ext & (1u << 3u))
     {
         Type ct;
         ReadType(ct, false);
         e.m_CastType = std::move(ct);
     }
-    if (k_Ext & (1u << 4))
+    if (k_Ext & (1u << 4u))
     {
         e.m_Constant = m_R.ReadWide();
     }
-    if (k_Ext & (1u << 5))
+    if (k_Ext & (1u << 5u))
     {
         e.m_FloatingConstant = m_R.ReadF64();
     }
-    if (k_Ext & (1u << 6))
+    if (k_Ext & (1u << 6u))
     {
         e.m_Symbol = static_cast<int>(m_R.ReadVarInt());
         e.m_DynSlot = static_cast<int>(m_R.ReadVarInt());
         e.m_Wrap = static_cast<int>(m_R.ReadVarInt());
     }
-    if (k_Ext & (1u << 7))
+    if (k_Ext & (1u << 7u))
     {
         e.m_LinkName = m_R.ReadString();
     }
-    if (k_Ext & (1u << 8))
+    if (k_Ext & (1u << 8u))
     {
         e.m_TypeArgs = ReadTypeArgs();
     }
@@ -464,7 +464,7 @@ void AstReader::ReadExpr(Expr& e)
     StdSnapshotUnitFixups::ExprPtrFixup efix;
     efix.m_Expr = &e;
     bool needEfix = false;
-    if (k_Ext & (1u << 9))
+    if (k_Ext & (1u << 9u))
     {
         auto ic = ReadInstanceCallRaw();
         if (m_Fixups)
@@ -485,7 +485,7 @@ void AstReader::ReadExpr(Expr& e)
             e.m_InstanceCall = std::move(made);
         }
     }
-    if (k_Ext & (1u << 10))
+    if (k_Ext & (1u << 10u))
     {
         auto bi = ReadIfaceRef();
         auto di = ReadIfaceRef();
@@ -586,7 +586,7 @@ void AstReader::ReadExpr(Expr& e)
     {
         m_Fixups->m_ExprPtrs.push_back(std::move(efix));
     }
-    if (k_Ext & (1u << 11))
+    if (k_Ext & (1u << 11u))
     {
         if (m_R.ReadBool())
         {
@@ -619,14 +619,14 @@ void AstReader::ReadExpr(Expr& e)
         }
         e.m_StoreInto = ReadStorePlan();
     }
-    if (k_Ext & (1u << 12))
+    if (k_Ext & (1u << 12u))
     {
         e.m_PackedAlign = m_R.ReadVarUint();
         e.m_BitWidth = m_R.ReadVarUint();
         e.m_TreeDepth = static_cast<size_t>(m_R.ReadVarUint());
         e.m_ModuleSegments = static_cast<size_t>(m_R.ReadVarUint());
     }
-    if (k_Ext & (1u << 13))
+    if (k_Ext & (1u << 13u))
     {
         const size_t k_Fnn = m_R.Count(k_MaxVecItems, 1);
         if (m_R.m_Failed)
@@ -685,26 +685,26 @@ void AstReader::ReadStmt(Stmt& s)
     {
         return;
     }
-    s.m_MutableBinding = (k_Flags & (1u << 0)) != 0;
-    s.m_ValueFirst = (k_Flags & (1u << 1)) != 0;
-    s.m_UnsafeBlock = (k_Flags & (1u << 2)) != 0;
-    s.m_IfLetPattern = (k_Flags & (1u << 3)) != 0;
-    s.m_RangeFor = (k_Flags & (1u << 4)) != 0;
-    s.m_ForIn = (k_Flags & (1u << 5)) != 0;
-    s.m_ForExclusive = (k_Flags & (1u << 6)) != 0;
-    s.m_ForEnumerate = (k_Flags & (1u << 7)) != 0;
-    s.m_DestructurePart = (k_Flags & (1u << 8)) != 0;
-    s.m_DestructureEnd = (k_Flags & (1u << 9)) != 0;
+    s.m_MutableBinding = (k_Flags & (1u << 0u)) != 0;
+    s.m_ValueFirst = (k_Flags & (1u << 1u)) != 0;
+    s.m_UnsafeBlock = (k_Flags & (1u << 2u)) != 0;
+    s.m_IfLetPattern = (k_Flags & (1u << 3u)) != 0;
+    s.m_RangeFor = (k_Flags & (1u << 4u)) != 0;
+    s.m_ForIn = (k_Flags & (1u << 5u)) != 0;
+    s.m_ForExclusive = (k_Flags & (1u << 6u)) != 0;
+    s.m_ForEnumerate = (k_Flags & (1u << 7u)) != 0;
+    s.m_DestructurePart = (k_Flags & (1u << 8u)) != 0;
+    s.m_DestructureEnd = (k_Flags & (1u << 9u)) != 0;
     s.m_Span = m_R.ReadSpan();
     s.m_Symbol = static_cast<int>(m_R.ReadVarInt());
     s.m_LoopDepth = static_cast<int>(m_R.ReadVarInt());
     s.m_Name = m_R.ReadString();
-    if (k_Flags & (1u << 13))
+    if (k_Flags & (1u << 13u))
     {
         s.m_Op = m_R.ReadString();
         s.m_Label = m_R.ReadString();
     }
-    if (k_Flags & (1u << 10))
+    if (k_Flags & (1u << 10u))
     {
         auto d = std::make_shared<Stmt::Destructure>();
         ReadType(d->m_Type, false);
@@ -754,7 +754,7 @@ void AstReader::ReadStmt(Stmt& s)
         d->m_AllowRef = m_R.ReadBool();
         s.m_Destructure = std::move(d);
     }
-    if (k_Flags & (1u << 11))
+    if (k_Flags & (1u << 11u))
     {
         auto cf = std::make_shared<Stmt::ConstForInfo>();
         const uint8_t k_Ck = m_R.ReadU8();
@@ -783,7 +783,7 @@ void AstReader::ReadStmt(Stmt& s)
         cf->m_ParentVariantSymbol = static_cast<int>(m_R.ReadVarInt());
         s.m_ConstFor = std::move(cf);
     }
-    if (k_Flags & (1u << 12))
+    if (k_Flags & (1u << 12u))
     {
         Type at;
         ReadType(at, false);
