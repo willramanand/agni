@@ -202,10 +202,7 @@ mut fn TarReader.fail_sticky(e: ArchiveError): ArchiveError {
 
 // Reads up to `buf.len()` bytes into `buf`, returning 0 only at EOF, or failing on I/O error.
 // Note: if `allow_short_eof` is false and EOF happens mid-buffer, fails `.unexpected_eof`.
-mut fn TarReader.read_block_or_eof(
-    
-    buf: SliceMut<u8>
-): usize fails ArchiveError {
+mut fn TarReader.read_block_or_eof(buf: SliceMut<u8>): usize fails ArchiveError {
     var got: usize = 0;
     while (got < buf.len()) {
         match self.inner.read(buf[got..buf.len()]) {
@@ -603,7 +600,7 @@ fn pad_to_512(size: u64): usize {
 }
 
 mut fn TarReader.read_metadata_payload(
-    
+
     size: u64,
     cap: usize,
     entry_off: u64
@@ -1174,10 +1171,7 @@ pub mut fn TarReader.read_entry_bytes(): ArrayList<u8> fails ArchiveError {
 
 /// Streams the entire remaining payload of the current TAR entry into `out`, returning bytes written.
 /// @fails Reports invalid archive data, configured limits or a failure reading the archive.
-pub mut fn TarReader.read_entry_to<ref W: Write>(
-    
-    out: &mut W
-): u64 fails ArchiveError {
+pub mut fn TarReader.read_entry_to<ref W: Write>(out: &mut W): u64 fails ArchiveError {
     if let err_sticky = self.failed {
         return err(err_sticky);
     }
@@ -1225,7 +1219,7 @@ pub mut fn TarReader.extract_to<ref P: PathLike>(dest_dir: P) fails ArchiveError
 /// default, and parent directory symlink confinement before creating any file or directory.
 /// @fails Reports invalid archive paths, policy violations or filesystem errors during extraction.
 pub mut fn TarReader.extract_to_with<ref P: PathLike>(
-    
+
     dest_dir: P,
     opts: ExtractOptions
 ) fails ArchiveError {
@@ -1591,7 +1585,7 @@ mut fn TarWriter.write_all_checked(bytes: Slice<u8>) fails ArchiveError {
 }
 
 mut fn TarWriter.write_header_block(
-    
+
     name: Slice<u8>,
     link_name: Slice<u8>,
     typeflag: u8,
@@ -1686,18 +1680,14 @@ mut fn TarWriter.write_header_block(
 
 /// Writes a regular file entry with default mode `0o644` and `mtime = 0`.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
-pub mut fn TarWriter.add_bytes(
-    
-    name: StringView,
-    data: Slice<u8>
-) fails ArchiveError {
+pub mut fn TarWriter.add_bytes(name: StringView, data: Slice<u8>) fails ArchiveError {
     return self.add_file_entry(name, data, 0x1A4, 0);
 }
 
 /// Writes a regular file entry with explicit POSIX `mode` and Unix `mtime`.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub mut fn TarWriter.add_file_entry(
-    
+
     name: StringView,
     data: Slice<u8>,
     mode: u32,
@@ -1725,7 +1715,7 @@ pub mut fn TarWriter.add_dir(name: StringView) fails ArchiveError {
 /// Writes a directory entry with explicit POSIX `mode` and Unix `mtime`.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub mut fn TarWriter.add_dir_with(
-    
+
     name: StringView,
     mode: u32,
     mtime: i64
@@ -1739,11 +1729,7 @@ pub mut fn TarWriter.add_dir_with(
 
 /// Writes a symbolic link entry `name` pointing to `target`.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
-pub mut fn TarWriter.add_symlink(
-    
-    name: StringView,
-    target: StringView
-) fails ArchiveError {
+pub mut fn TarWriter.add_symlink(name: StringView, target: StringView) fails ArchiveError {
     let nb = name.bytes();
     let tb = target.bytes();
     if (tb.len() == 0) {
@@ -1757,7 +1743,7 @@ pub mut fn TarWriter.add_symlink(
 /// Streams a regular file entry of exact byte length `size` from `r`.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub mut fn TarWriter.add_entry_from(
-    
+
     name: StringView,
     size: u64,
     mode: u32,

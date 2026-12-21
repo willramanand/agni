@@ -214,7 +214,10 @@ fn query_tcp_single(
     var resp = try decode_response(rbuf.as_slice());
     if (!response_matches_query(&resp, txid, qname_norm, rtype)) {
         return err(
-            DnsError::with_detail(.malformed_packet, "TCP DNS response TXID or question mismatch")
+            DnsError::with_detail(
+                .malformed_packet,
+                "TCP DNS response TXID or question mismatch"
+            )
         );
     }
     if (resp.truncated) {
@@ -224,7 +227,7 @@ fn query_tcp_single(
 }
 
 fn Resolver.query_udp_or_tcp_once(
-    
+
     ctx: &Context,
     ns: SocketAddr,
     qname_norm: StringView,
@@ -374,7 +377,7 @@ fn Resolver.query_udp_or_tcp_once(
 }
 
 fn Resolver.query_ns_with_edns_fallback(
-    
+
     ctx: &Context,
     ns: SocketAddr,
     qname_norm: StringView,
@@ -399,7 +402,7 @@ fn Resolver.query_ns_with_edns_fallback(
 }
 
 fn Resolver.query_with_retries(
-    
+
     ctx: &Context,
     qname_norm: StringView,
     rtype: RecordType
@@ -544,7 +547,7 @@ fn contains_icase(list: &ArrayList<String>, target: StringView): bool {
 }
 
 fn Resolver.resolve_exact_with_cname(
-    
+
     ctx: &Context,
     qname_norm: StringView,
     rtype: RecordType
@@ -643,11 +646,7 @@ fn try_join_search(name_norm: StringView, suffix_norm: StringView): String? {
     return combined;
 }
 
-fn Resolver.build_search_candidates(
-    
-    raw_name: StringView,
-    norm: StringView
-): ArrayList<String> {
+fn Resolver.build_search_candidates(raw_name: StringView, norm: StringView): ArrayList<String> {
     var out = ArrayList<String>::new();
     let raw_bytes = raw_name.bytes();
     let trailing_dot = raw_bytes.len() > 0 && raw_bytes[raw_bytes.len() - 1] == 46;
@@ -719,7 +718,7 @@ fn pick_better_err(ctx: &Context, current: DnsError?, next: DnsError): DnsError 
 ///
 /// @fails Returns `DnsError` on invalid domain name, cancellation, timeout, server error RCODE, or I/O error.
 pub fn Resolver.query<ref T: Text>(
-    
+
     ctx: &Context,
     name: T,
     rtype: RecordType
@@ -728,7 +727,7 @@ pub fn Resolver.query<ref T: Text>(
 }
 
 fn Resolver.query_view(
-    
+
     ctx: &Context,
     name: StringView,
     rtype: RecordType
@@ -742,7 +741,7 @@ fn Resolver.query_view(
 ///
 /// @fails Returns `DnsError` on cancellation, timeout, NXDOMAIN, NODATA, CNAME loop, or I/O failure.
 pub fn Resolver.resolve<ref T: Text>(
-    
+
     ctx: &Context,
     name: T,
     rtype: RecordType
@@ -751,7 +750,7 @@ pub fn Resolver.resolve<ref T: Text>(
 }
 
 fn Resolver.resolve_view(
-    
+
     ctx: &Context,
     name: StringView,
     rtype: RecordType
@@ -792,18 +791,14 @@ fn Resolver.resolve_view(
 ///
 /// @fails Returns `DnsError` on invalid hostname, cancellation, timeout, NXDOMAIN, or NODATA.
 pub fn Resolver.lookup_ip<ref T: Text>(
-    
+
     ctx: &Context,
     host: T
 ): ArrayList<IpAddr> fails DnsError {
     return self.lookup_ip_view(ctx, host.view());
 }
 
-fn Resolver.lookup_ip_view(
-    
-    ctx: &Context,
-    host: StringView
-): ArrayList<IpAddr> fails DnsError {
+fn Resolver.lookup_ip_view(ctx: &Context, host: StringView): ArrayList<IpAddr> fails DnsError {
     try check_ctx(ctx);
     match IpAddr::parse(host) {
         ok(ip) => {
@@ -918,7 +913,7 @@ fn Resolver.lookup_ip_view(
 ///
 /// @fails Returns `DnsError` on invalid hostname, cancellation, timeout, NXDOMAIN, or NODATA.
 pub fn Resolver.lookup_a<ref T: Text>(
-    
+
     ctx: &Context,
     host: T
 ): ArrayList<Ipv4Addr> fails DnsError {
@@ -926,7 +921,7 @@ pub fn Resolver.lookup_a<ref T: Text>(
 }
 
 fn Resolver.lookup_a_view(
-    
+
     ctx: &Context,
     host: StringView
 ): ArrayList<Ipv4Addr> fails DnsError {
@@ -996,7 +991,7 @@ fn Resolver.lookup_a_view(
 ///
 /// @fails Returns `DnsError` on invalid hostname, cancellation, timeout, NXDOMAIN, or NODATA.
 pub fn Resolver.lookup_aaaa<ref T: Text>(
-    
+
     ctx: &Context,
     host: T
 ): ArrayList<Ipv6Addr> fails DnsError {
@@ -1004,7 +999,7 @@ pub fn Resolver.lookup_aaaa<ref T: Text>(
 }
 
 fn Resolver.lookup_aaaa_view(
-    
+
     ctx: &Context,
     host: StringView
 ): ArrayList<Ipv6Addr> fails DnsError {
@@ -1072,11 +1067,7 @@ fn Resolver.lookup_aaaa_view(
 /// Resolves the canonical `CNAME` target for `host`.
 ///
 /// @fails Returns `DnsError` on invalid name, cancellation, timeout, NXDOMAIN, or NODATA.
-pub fn Resolver.lookup_cname<ref T: Text>(
-    
-    ctx: &Context,
-    host: T
-): String fails DnsError {
+pub fn Resolver.lookup_cname<ref T: Text>(ctx: &Context, host: T): String fails DnsError {
     let recs = try self.resolve_view(ctx, host.view(), .cname);
     var i: usize = 0;
     while (i < recs.len()) {
@@ -1095,7 +1086,7 @@ pub fn Resolver.lookup_cname<ref T: Text>(
 ///
 /// @fails Returns `DnsError` on invalid name, cancellation, timeout, NXDOMAIN, or NODATA.
 pub fn Resolver.lookup_ns<ref T: Text>(
-    
+
     ctx: &Context,
     host: T
 ): ArrayList<String> fails DnsError {
@@ -1122,7 +1113,7 @@ pub fn Resolver.lookup_ns<ref T: Text>(
 ///
 /// @fails Returns `DnsError` on invalid name, non-UTF-8 TXT payload (`malformed_packet`), cancel, timeout, NXDOMAIN, or NODATA.
 pub fn Resolver.lookup_txt<ref T: Text>(
-    
+
     ctx: &Context,
     host: T
 ): ArrayList<String> fails DnsError {
@@ -1171,7 +1162,7 @@ pub fn Resolver.lookup_txt<ref T: Text>(
 ///
 /// @fails Returns `DnsError` on invalid name, cancellation, timeout, NXDOMAIN, or NODATA.
 pub fn Resolver.lookup_mx<ref T: Text>(
-    
+
     ctx: &Context,
     host: T
 ): ArrayList<MxRecord> fails DnsError {
@@ -1224,7 +1215,7 @@ fn srv_precedes(a: &SrvRecord, b: &SrvRecord): bool {
 ///
 /// @fails Returns `DnsError` on invalid name, cancellation, timeout, NXDOMAIN, or NODATA.
 pub fn Resolver.lookup_srv_name<ref T: Text>(
-    
+
     ctx: &Context,
     name: T
 ): ArrayList<SrvRecord> fails DnsError {
@@ -1305,13 +1296,7 @@ pub fn Resolver.lookup_srv<
     ref S: Text,
     ref P: Text,
     ref D: Text
->(
-    
-    ctx: &Context,
-    service: S,
-    proto: P,
-    domain: D
-): ArrayList<SrvRecord> fails DnsError {
+>(ctx: &Context, service: S, proto: P, domain: D): ArrayList<SrvRecord> fails DnsError {
     let dom = try normalize_name(domain.view());
     if (dom == ".") {
         return err(
@@ -1331,7 +1316,7 @@ pub fn Resolver.lookup_srv<
 ///
 /// @fails Returns `DnsError` on invalid name, cancellation, timeout, NXDOMAIN, or NODATA.
 pub fn Resolver.lookup_caa<ref T: Text>(
-    
+
     ctx: &Context,
     domain: T
 ): ArrayList<CaaRecord> fails DnsError {
@@ -1365,11 +1350,7 @@ pub fn Resolver.lookup_caa<ref T: Text>(
 /// `.in-addr.arpa` / `.ip6.arpa`.
 ///
 /// @fails Returns `DnsError` on cancellation, timeout, NXDOMAIN, NODATA, or I/O error.
-pub fn Resolver.lookup_ptr(
-    
-    ctx: &Context,
-    ip: IpAddr
-): ArrayList<String> fails DnsError {
+pub fn Resolver.lookup_ptr(ctx: &Context, ip: IpAddr): ArrayList<String> fails DnsError {
     try check_ctx(ctx);
     if (self.cfg.use_hosts) {
         var hptrs = lookup_hosts_ptrs(&self.cfg.hosts, ip);

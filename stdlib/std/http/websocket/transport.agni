@@ -64,10 +64,7 @@ pub(pkg) fn RawUpgradeAdapter::from_ref(stream: &mut UpgradeStream): Self {
 
 /// Reads upgraded bytes into `buf` and returns the count.
 /// @fails The stream could not provide data.
-pub mut fn RawUpgradeAdapter.read_upgraded(
-    
-    buf: SliceMut<u8>
-): usize fails IoError {
+pub mut fn RawUpgradeAdapter.read_upgraded(buf: SliceMut<u8>): usize fails IoError {
     /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
@@ -77,10 +74,7 @@ pub mut fn RawUpgradeAdapter.read_upgraded(
 
 /// Writes upgraded bytes and returns the number accepted.
 /// @fails The stream could not accept data.
-pub mut fn RawUpgradeAdapter.write_upgraded(
-    
-    bytes: Slice<u8>
-): usize fails IoError {
+pub mut fn RawUpgradeAdapter.write_upgraded(bytes: Slice<u8>): usize fails IoError {
     /// SAFETY(pun): `self.data` and `self.table` hold the live `DynUpgradeStream` pair for the borrowed `UpgradeStream` lifetime.
     unsafe {
         let parts = RawIfaceParts { data: self.data, table: self.table };
@@ -145,10 +139,7 @@ pub struct WsClientH1TcpStream {
 
 /// Drains bytes buffered during the handshake before reading the stream. Returns the byte count.
 /// @fails Reading the underlying stream failed.
-pub mut fn WsClientH1TcpStream.read_upgraded(
-    
-    buf: SliceMut<u8>
-): usize fails IoError {
+pub mut fn WsClientH1TcpStream.read_upgraded(buf: SliceMut<u8>): usize fails IoError {
     if (self.pos < self.pending.len()) {
         var avail = self.pending.len() - self.pos;
         if (avail > buf.len()) {
@@ -171,10 +162,7 @@ pub mut fn WsClientH1TcpStream.read_upgraded(
 
 /// Writes upgraded bytes and returns the number accepted.
 /// @fails The stream could not accept data.
-pub mut fn WsClientH1TcpStream.write_upgraded(
-    
-    bytes: Slice<u8>
-): usize fails IoError {
+pub mut fn WsClientH1TcpStream.write_upgraded(bytes: Slice<u8>): usize fails IoError {
     return self.tcp.write(bytes);
 }
 
@@ -215,10 +203,7 @@ pub struct WsClientH1TlsStream {
 
 /// Drains bytes buffered during the handshake before reading the stream. Returns the byte count.
 /// @fails Reading the underlying stream failed.
-pub mut fn WsClientH1TlsStream.read_upgraded(
-    
-    buf: SliceMut<u8>
-): usize fails IoError {
+pub mut fn WsClientH1TlsStream.read_upgraded(buf: SliceMut<u8>): usize fails IoError {
     if (self.pos < self.pending.len()) {
         var avail = self.pending.len() - self.pos;
         if (avail > buf.len()) {
@@ -241,10 +226,7 @@ pub mut fn WsClientH1TlsStream.read_upgraded(
 
 /// Writes upgraded bytes and returns the number accepted.
 /// @fails The stream could not accept data.
-pub mut fn WsClientH1TlsStream.write_upgraded(
-    
-    bytes: Slice<u8>
-): usize fails IoError {
+pub mut fn WsClientH1TlsStream.write_upgraded(bytes: Slice<u8>): usize fails IoError {
     return self.tls.write(bytes);
 }
 
@@ -743,10 +725,7 @@ mut fn WsClientH2Stream.consume_if_needed(force: bool) fails IoError {
 
 /// Reads upgraded bytes into `buf` and returns the count.
 /// @fails The stream could not provide data.
-pub mut fn WsClientH2Stream.read_upgraded(
-    
-    buf: SliceMut<u8>
-): usize fails IoError {
+pub mut fn WsClientH2Stream.read_upgraded(buf: SliceMut<u8>): usize fails IoError {
     if (buf.len() == 0) {
         return ok(0);
     }
@@ -824,10 +803,7 @@ pub mut fn WsClientH2Stream.read_upgraded(
 
 /// Writes upgraded bytes and returns the number accepted.
 /// @fails The stream could not accept data.
-pub mut fn WsClientH2Stream.write_upgraded(
-    
-    bytes: Slice<u8>
-): usize fails IoError {
+pub mut fn WsClientH2Stream.write_upgraded(bytes: Slice<u8>): usize fails IoError {
     if (bytes.len() == 0) {
         return ok(0);
     }
@@ -1106,7 +1082,10 @@ fn parse_h1_status_line(line: Slice<u8>): u16 fails WsError {
     while (i < 12) {
         if (line[i] < 48 || line[i] > 57) {
             return err(
-                WsError::with_detail(.handshake_failed, "invalid status code in upgrade response")
+                WsError::with_detail(
+                    .handshake_failed,
+                    "invalid status code in upgrade response"
+                )
             );
         }
         code = code * 10 + ((line[i] - 48) as u16);
@@ -1350,7 +1329,9 @@ fn try_h2_extended_connect(
         if (nghttp2::nghttp2_session_callbacks_new(
             (&raw mut cbs).cast<nghttp2::nghttp2_session_callbacks*>()
         ) != 0) {
-            return err(WsError::with_detail(.http2, "nghttp2_session_callbacks_new failed"));
+            return err(
+                WsError::with_detail(.http2, "nghttp2_session_callbacks_new failed")
+            );
         }
         nghttp2::nghttp2_session_callbacks_set_on_begin_headers_callback(
             cbs,

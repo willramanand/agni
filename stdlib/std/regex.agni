@@ -367,7 +367,7 @@ mut fn Compiler.alt_frags(a: Frag, b: Frag): Frag fails RegexError {
 }
 
 mut fn Compiler.clone_frag(
-    
+
     base: usize,
     end: usize,
     src: &Frag
@@ -602,7 +602,7 @@ fn sort_and_merge_ranges(local: &mut ArrayList<CharRange>) {
 }
 
 mut fn Compiler.emit_class(
-    
+
     local: &mut ArrayList<CharRange>,
     negated: bool
 ): Frag fails RegexError {
@@ -1142,7 +1142,7 @@ mut fn Compiler.wrap_opt(frag: Frag, greedy: bool): Frag fails RegexError {
 }
 
 mut fn Compiler.apply_quantifier(
-    
+
     base: usize,
     end: usize,
     frag: Frag,
@@ -1549,12 +1549,7 @@ fn add_nfa_thread(
     }
 }
 
-fn Regex.find_nfa(
-    
-    text: StringView,
-    start_at: usize,
-    stop_on_first: bool
-): Match? {
+fn Regex.find_nfa(text: StringView, start_at: usize, stop_on_first: bool): Match? {
     if (!text.is_char_boundary(start_at)) {
         return null;
     }

@@ -657,12 +657,9 @@ auto Parser::ShorthandClosureKind(const Token& first) const -> ShorthandClosureF
                     return ShorthandClosureForm::None;
                 }
             }
-            else if (tok.m_Text == ":" && j > m_Position && m_Tokens[j - 1].m_Kind == Token::Kind::Word)
-            {
-                sawTypeOrMod = true;
-            }
-            else if (tok.m_Kind == Token::Kind::Word &&
-                     (tok.m_Text == "var" || tok.m_Text == "pin" || tok.m_Text == "params" || tok.m_Text == "move"))
+            else if ((tok.m_Text == ":" && j > m_Position && m_Tokens[j - 1].m_Kind == Token::Kind::Word) ||
+                     (tok.m_Kind == Token::Kind::Word &&
+                      (tok.m_Text == "var" || tok.m_Text == "pin" || tok.m_Text == "params" || tok.m_Text == "move")))
             {
                 sawTypeOrMod = true;
             }

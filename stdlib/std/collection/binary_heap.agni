@@ -34,7 +34,10 @@ pub fn BinaryHeap::using(allocator: AllocRef): Self {
 /// An empty max-heap backed by `allocator` pre-sized for `cap` elements.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub fn BinaryHeap::try_with_capacity_in(cap: usize, allocator: AllocRef): Self fails AllocError {
+pub fn BinaryHeap::try_with_capacity_in(
+    cap: usize,
+    allocator: AllocRef
+): Self fails AllocError {
     let data = try ArrayList<T>::try_with_capacity_in(cap, move allocator);
     return ok(BinaryHeap<T> { data: move data });
 }

@@ -19,19 +19,20 @@ enum class ReceiverMode : uint8_t
     FieldView,
 };
 
-[[nodiscard]] inline auto HasSelfParameter(const std::vector<Parameter>& params) noexcept -> bool
+[[nodiscard]]
+inline auto HasSelfParameter(const std::vector<Parameter>& params) noexcept -> bool
 {
     return !params.empty() && params[0].m_Name == "self";
 }
 
-[[nodiscard]] inline auto IsByValueSelfParameter(const std::vector<Parameter>& params) noexcept -> bool
+[[nodiscard]]
+inline auto IsByValueSelfParameter(const std::vector<Parameter>& params) noexcept -> bool
 {
-    return HasSelfParameter(params) && !params[0].m_Type.Reference() &&
-           params[0].m_Type.m_Form != Type::Form::Owner;
+    return HasSelfParameter(params) && !params[0].m_Type.Reference() && params[0].m_Type.m_Form != Type::Form::Owner;
 }
 
-[[nodiscard]] inline auto ClassifyReceiverMode(const std::vector<Parameter>& params, bool hasFieldView) noexcept
-    -> ReceiverMode
+[[nodiscard]]
+inline auto ClassifyReceiverMode(const std::vector<Parameter>& params, bool hasFieldView) noexcept -> ReceiverMode
 {
     if (!HasSelfParameter(params))
     {
@@ -57,14 +58,16 @@ enum class ReceiverMode : uint8_t
     return ReceiverMode::ByValue;
 }
 
-[[nodiscard]] inline auto ClassifyFunctionReceiver(const Function& f) noexcept -> ReceiverMode
+[[nodiscard]]
+inline auto ClassifyFunctionReceiver(const Function& f) noexcept -> ReceiverMode
 {
     const bool k_HasFieldView =
         f.m_ExportedReceiverView.m_Active || f.m_InferredReceiverView.m_Active || !f.m_ReceiverViewEntries.empty();
     return ClassifyReceiverMode(f.m_Parameters, k_HasFieldView);
 }
 
-[[nodiscard]] inline auto StripReceiverIndirection(Type t) -> Type
+[[nodiscard]]
+inline auto StripReceiverIndirection(Type t) -> Type
 {
     if ((t.Reference() || t.m_Form == Type::Form::Owner) && t.m_Element)
     {
@@ -73,7 +76,8 @@ enum class ReceiverMode : uint8_t
     return t;
 }
 
-[[nodiscard]] inline auto StripAllReceiverIndirection(Type t) -> Type
+[[nodiscard]]
+inline auto StripAllReceiverIndirection(Type t) -> Type
 {
     while (t.Reference() && t.m_Element)
     {

@@ -168,12 +168,12 @@ auto RequirementMatcher::ResolveNonThrowing(Unit& unit, const Interface& interfa
             const std::string k_ArgsText = CanonicalInterfaceArgs(reach.m_Args);
             for (const auto& a : reach.m_Interface->m_Types)
             {
-                if (a.m_Name == k_Name &&
-                    std::ranges::none_of(assocOrigins,
-                                         [&](const auto& o)
-                                         {
-                                             return o.first == reach.m_Interface && o.second == k_ArgsText;
-                                         }))
+                if (a.m_Name == k_Name && std::ranges::none_of(assocOrigins,
+                                                               [&](const auto& o)
+                                                               {
+                                                                   return o.first == reach.m_Interface &&
+                                                                          o.second == k_ArgsText;
+                                                               }))
                 {
                     assocOrigins.emplace_back(reach.m_Interface, k_ArgsText);
                     break;
@@ -357,7 +357,7 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
                 }
                 const auto k_ParentKey = ConformanceKey(m_Program, *c.m_Self);
                 const std::string k_ArgsText = CanonicalInterfaceArgs(reach.m_Args);
-                const auto k_WithArgs = k_ParentKey + '|' + k_ArgsText;
+                const std::string k_WithArgs = std::string(k_ParentKey).append(1, '|').append(k_ArgsText);
                 auto table = m_Program.m_AssociatedTypes.find({reach.m_Interface, k_WithArgs});
                 if (table == m_Program.m_AssociatedTypes.end())
                 {
@@ -389,14 +389,13 @@ auto RequirementMatcher::MatchesType(const Type& want, const Type& got, const Re
                 bail = FailNonThrowing(*c.m_Owner->m_Source, "E0416",
                                        "associated type '" + k_AssocName + "' is ambiguous for " +
                                            c.m_Interface->m_Name + ": inherited from both " +
-                                           std::get<0>(matches[0])->m_Name + " and " +
-                                           std::get<0>(matches[1])->m_Name,
+                                           std::get<0>(matches[0])->m_Name + " and " + std::get<0>(matches[1])->m_Name,
                                        span);
                 return false;
             }
         }
-        bail = FailNonThrowing(*c.m_Owner->m_Source, "E0102",
-                               "interface has no associated type '" + k_AssocName + "'", span);
+        bail = FailNonThrowing(*c.m_Owner->m_Source, "E0102", "interface has no associated type '" + k_AssocName + "'",
+                               span);
         return false;
     }
     if (want.m_Form == Type::Form::Tuple && want.m_Params)

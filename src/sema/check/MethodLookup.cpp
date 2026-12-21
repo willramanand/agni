@@ -33,7 +33,7 @@ struct ExpandedAssocBound
     size_t m_Depth = 0;
 };
 
-auto FindInterfaceUnitForLookup(Program& program, const Interface* interface) -> Unit*
+auto FindInterfaceUnitForLookup(const Program& program, const Interface* interface) -> Unit*
 {
     if (!interface)
     {
@@ -201,8 +201,8 @@ auto ExpandParamBounds(Program& program, const GenericParam& param) -> std::vect
         {
             continue;
         }
-        const auto& k_Args = j < param.m_InterfaceArgs.size() ? param.m_InterfaceArgs[j] : k_EmptyArgs;
-        const std::string k_Key = BoundArgumentsText(*k_Interface, k_Args, param.m_Type);
+        const auto& args = j < param.m_InterfaceArgs.size() ? param.m_InterfaceArgs[j] : k_EmptyArgs;
+        const std::string k_Key = BoundArgumentsText(*k_Interface, args, param.m_Type);
         const bool k_Seen = std::ranges::any_of(expanded,
                                                 [&](const ExpandedAssocBound& e)
                                                 {
@@ -210,8 +210,8 @@ auto ExpandParamBounds(Program& program, const GenericParam& param) -> std::vect
                                                 });
         if (!k_Seen)
         {
-            expanded.push_back({k_UnitOf ? k_UnitOf : FindInterfaceUnitForLookup(program, k_Interface), k_Interface,
-                                k_Args, k_Key, 0});
+            expanded.push_back(
+                {k_UnitOf ? k_UnitOf : FindInterfaceUnitForLookup(program, k_Interface), k_Interface, args, k_Key, 0});
         }
     }
     for (size_t cursor = 0; cursor < expanded.size(); ++cursor)
@@ -222,7 +222,7 @@ auto ExpandParamBounds(Program& program, const GenericParam& param) -> std::vect
         {
             continue;
         }
-        const std::vector<Type> currentArgs = expanded[cursor].m_Args;
+        const std::vector<Type> k_CurrentArgs = expanded[cursor].m_Args;
         for (const auto& parent : current->m_Parents)
         {
             if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
@@ -233,15 +233,15 @@ auto ExpandParamBounds(Program& program, const GenericParam& param) -> std::vect
             parentArgs.reserve(parent.m_Args.size());
             for (const auto& arg : parent.m_Args)
             {
-                parentArgs.push_back(SubstituteAssocArg(program, *current, currentArgs, arg, param.m_Type));
+                parentArgs.push_back(SubstituteAssocArg(program, *current, k_CurrentArgs, arg, param.m_Type));
             }
             const std::string k_ParentKey = BoundArgumentsText(*parent.m_Resolved, parentArgs, param.m_Type);
-            const bool k_Seen = std::ranges::any_of(expanded,
-                                                    [&](const ExpandedAssocBound& e)
-                                                    {
-                                                        return e.m_Interface == parent.m_Resolved &&
-                                                               e.m_Key == k_ParentKey;
-                                                    });
+            const bool k_Seen =
+                std::ranges::any_of(expanded,
+                                    [&](const ExpandedAssocBound& e)
+                                    {
+                                        return e.m_Interface == parent.m_Resolved && e.m_Key == k_ParentKey;
+                                    });
             if (!k_Seen)
             {
                 expanded.push_back({FindInterfaceUnitForLookup(program, parent.m_Resolved), parent.m_Resolved,
@@ -262,9 +262,9 @@ auto Checker::SimpleTypeMemberCall(const Expr& e) -> bool
 auto Checker::CharFromU32(const Expr& e) const -> bool
 {
     const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
-    const bool k_Call = e.m_Kind == Expr::Kind::Call &&
-                        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0)
-                                : e.m_ModuleSegments == 0);
+    const bool k_Call =
+        e.m_Kind == Expr::Kind::Call &&
+        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0) : e.m_ModuleSegments == 0);
     return k_Call && e.m_Text == "char.from_u32" && !m_Scopes.HasLocalRoot(e.m_Text);
 }
 // D687 (H2.5, was D556 std-only): `StringView.from_utf8_unchecked(bytes)` is an ordinary
@@ -274,9 +274,9 @@ auto Checker::RetypePrimitive(const Expr& e) const -> bool
 {
     constexpr std::string_view k_Member = ".from_utf8_unchecked";
     const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
-    const bool k_Call = e.m_Kind == Expr::Kind::Call &&
-                        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0)
-                                : e.m_ModuleSegments == 0);
+    const bool k_Call =
+        e.m_Kind == Expr::Kind::Call &&
+        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0) : e.m_ModuleSegments == 0);
     if (!k_Call || e.m_TypeArgs || e.m_OwnerTypeArgs || !e.m_Text.ends_with(k_Member) ||
         m_Scopes.HasLocalRoot(e.m_Text))
     {
@@ -296,11 +296,11 @@ auto Checker::RetypePrimitive(const Expr& e) const -> bool
 auto Checker::RawViewCall(const Expr& e) const -> bool
 {
     const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
-    const bool k_Call = e.m_Kind == Expr::Kind::Call &&
-                        (k_Beta ? (e.m_TypeLevelPath
-                                       ? (e.m_ModuleSegments == 1 || (e.m_TypeArgsOnType && e.m_ModuleSegments == 0))
-                                       : e.m_ModuleSegments == 0)
-                                : e.m_ModuleSegments == 0);
+    const bool k_Call =
+        e.m_Kind == Expr::Kind::Call &&
+        (k_Beta ? (e.m_TypeLevelPath ? (e.m_ModuleSegments == 1 || (e.m_TypeArgsOnType && e.m_ModuleSegments == 0))
+                                     : e.m_ModuleSegments == 0)
+                : e.m_ModuleSegments == 0);
     return k_Call && (!e.m_TypeArgs || e.m_TypeArgsOnType) && !e.m_OwnerTypeArgs &&
            (e.m_Text == "Slice.from_raw_parts" || e.m_Text == "SliceMut.from_raw_parts_mut" ||
             e.m_Text == "SliceMut.from_raw_parts_split") &&
@@ -990,8 +990,7 @@ void Checker::ValidateQualification(const E& e)
         {
             const Type k_T{p};
             if (k_T.Integer() || k_T.Floating() || k_T.Character() || p == "bool" || SimdAlias(p).has_value() ||
-                p == "Atomic" || p == "Slice" || p == "SliceMut" || p == "Option" || p == "Result" ||
-                p == "StringView")
+                p == "Atomic" || p == "Slice" || p == "SliceMut" || p == "Option" || p == "Result" || p == "StringView")
             {
                 return true;
             }
@@ -1243,8 +1242,8 @@ void Checker::ValidateQualification(const E& e)
     {
         return;
     }
-    const bool k_BuiltinStatic = CharFromU32(*e) || IntStatic(*e) || SimdStatic(*e) || RetypePrimitive(*e) ||
-                                 RawViewCall(*e);
+    const bool k_BuiltinStatic =
+        CharFromU32(*e) || IntStatic(*e) || SimdStatic(*e) || RetypePrimitive(*e) || RawViewCall(*e);
     if (k_BuiltinStatic)
     {
         if (k_Beta && !e->m_TypeLevelPath)
@@ -1287,10 +1286,9 @@ void Checker::ValidateQualification(const E& e)
                     k_PrevDot != std::string::npos && k_IsKnownType(k_Prefix.substr(0, k_PrevDot));
                 if (!k_QualifiedTypeMember)
                 {
-                    RecordStop(
-                        m_S, DiagnosticRules::WithSubject(m_S, "E0110",
-                                                          "unknown or unimported module or type path '" + k_Prefix + "'",
-                                                          e->m_Span, MissingModule{k_Prefix}));
+                    RecordStop(m_S, DiagnosticRules::WithSubject(
+                                        m_S, "E0110", "unknown or unimported module or type path '" + k_Prefix + "'",
+                                        e->m_Span, MissingModule{k_Prefix}));
                     return;
                 }
             }
@@ -1321,8 +1319,8 @@ void Checker::ValidateQualification(const E& e)
     else if (!k_Local && !e->m_TypeLevelPath && k_Root != "self" &&
              (k_Beta && (k_IsKnownType(k_Root) || StaticBoundParam(e->m_Text) != nullptr)))
     {
-        FailNonthrowing(m_S, "E0003",
-                        "use '::' for type-level access '" + k_SuggestTypePath(e->m_Text) + "', not '.'", e->m_Span);
+        FailNonthrowing(m_S, "E0003", "use '::' for type-level access '" + k_SuggestTypePath(e->m_Text) + "', not '.'",
+                        e->m_Span);
         return;
     }
     else if (!k_Local && !m_Program.m_Structures->contains(m_Module.m_Name + '.' + k_Root) &&
@@ -1645,12 +1643,12 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
         const auto k_Expanded = ExpandParamBounds(m_Program, *param);
         for (const auto& entry : k_Expanded)
         {
-            const Interface* k_Interface = entry.m_Interface;
-            if (!k_Qualifier.empty() && k_Interface->m_Name != k_Qualifier)
+            const Interface* iface = entry.m_Interface;
+            if (!k_Qualifier.empty() && iface->m_Name != k_Qualifier)
             {
                 continue;
             }
-            for (const auto& c : k_Interface->m_Constants)
+            for (const auto& c : iface->m_Constants)
             {
                 if (c.m_Name != k_Name)
                 {
@@ -1660,13 +1658,12 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
                 {
                     FailNonthrowing(m_S, "E0416",
                                     "bounds of '" + param->m_Name + "' declare constant '" + k_Name +
-                                        "' more than once (in '" + owner->m_Name + "' and '" + k_Interface->m_Name +
-                                        "')",
+                                        "' more than once (in '" + owner->m_Name + "' and '" + iface->m_Name + "')",
                                     e.m_Span);
                     return true;
                 }
                 declared = &c;
-                owner = k_Interface;
+                owner = iface;
                 declaredUnit = entry.m_Owner;
             }
         }

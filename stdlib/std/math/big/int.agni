@@ -33,7 +33,24 @@ const U64_MAX: u64 = 18446744073709551615;
 ///
 /// Invariant: zero is canonically normalized to `sign == Sign.zero` and `mag.is_zero() == true`
 /// (there is no `-0`).
-pub struct BigInt: ops::Add, ops::Sub, ops::Mul, ops::Div, ops::Rem, ops::Neg, ops::BitAnd, ops::BitOr, ops::BitXor, ops::BitNot, ops::Shl<usize>, ops::Shr<usize>, ops::Eq, ops::Order, hash::Hash, string::Parse {
+pub struct BigInt:
+    ops::Add,
+    ops::Sub,
+    ops::Mul,
+    ops::Div,
+    ops::Rem,
+    ops::Neg,
+    ops::BitAnd,
+    ops::BitOr,
+    ops::BitXor,
+    ops::BitNot,
+    ops::Shl<usize>,
+    ops::Shr<usize>,
+    ops::Eq,
+    ops::Order,
+    hash::Hash,
+    string::Parse
+{
     sign_val: Sign;
     mag: BigUint;
 }
@@ -463,7 +480,9 @@ pub fn BigInt.to_be_bytes(): ArrayList<u8> {
     let m1 = self.mag.clone() - move one;
     let raw = m1.to_be_bytes();
     let need_prefix = ((raw[0] ^ 0xFF) & 0x80) == 0;
-    var out = ArrayList<u8>::with_capacity(raw.len() + (if (need_prefix) { 1 } else { 0 }));
+    var out = ArrayList<u8>::with_capacity(
+        raw.len() + (if (need_prefix) { 1 } else { 0 })
+    );
     if (need_prefix) {
         out.push(0xFF);
     }
@@ -660,11 +679,7 @@ fn bitwise_op_bigint_with_limits(
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_bitand_with_limits(
-    
-    rhs: &Self,
-    limits: BigLimits
-): BigInt fails BigIntError {
+pub fn BigInt.try_bitand_with_limits(rhs: &Self, limits: BigLimits): BigInt fails BigIntError {
     return bitwise_op_bigint_with_limits(self, rhs, 0, limits);
 }
 
@@ -693,11 +708,7 @@ pub fn BigInt.try_bitand(rhs: &Self): BigInt fails BigIntError {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_bitor_with_limits(
-    
-    rhs: &Self,
-    limits: BigLimits
-): BigInt fails BigIntError {
+pub fn BigInt.try_bitor_with_limits(rhs: &Self, limits: BigLimits): BigInt fails BigIntError {
     return bitwise_op_bigint_with_limits(self, rhs, 1, limits);
 }
 
@@ -726,11 +737,7 @@ pub fn BigInt.try_bitor(rhs: &Self): BigInt fails BigIntError {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_bitxor_with_limits(
-    
-    rhs: &Self,
-    limits: BigLimits
-): BigInt fails BigIntError {
+pub fn BigInt.try_bitxor_with_limits(rhs: &Self, limits: BigLimits): BigInt fails BigIntError {
     return bitwise_op_bigint_with_limits(self, rhs, 2, limits);
 }
 
@@ -759,11 +766,7 @@ pub fn BigInt.try_bitxor(rhs: &Self): BigInt fails BigIntError {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_shl_with_limits(
-    
-    bits: usize,
-    limits: BigLimits
-): BigInt fails BigIntError {
+pub fn BigInt.try_shl_with_limits(bits: usize, limits: BigLimits): BigInt fails BigIntError {
     let shifted = try self.mag.try_shl_with_limits(bits, limits);
     return ok(normalize(self.sign_val, move shifted));
 }
@@ -944,11 +947,7 @@ fn add_signed_with_limits(
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_add_with_limits(
-    
-    rhs: &Self,
-    limits: BigLimits
-): BigInt fails BigIntError {
+pub fn BigInt.try_add_with_limits(rhs: &Self, limits: BigLimits): BigInt fails BigIntError {
     return add_signed_with_limits(self, rhs.sign_val, &rhs.mag, limits);
 }
 
@@ -976,11 +975,7 @@ pub fn BigInt.try_add(rhs: &Self): BigInt fails BigIntError {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_sub_with_limits(
-    
-    rhs: &Self,
-    limits: BigLimits
-): BigInt fails BigIntError {
+pub fn BigInt.try_sub_with_limits(rhs: &Self, limits: BigLimits): BigInt fails BigIntError {
     return add_signed_with_limits(self, rhs.sign_val.neg(), &rhs.mag, limits);
 }
 
@@ -1007,11 +1002,7 @@ pub fn BigInt.try_sub(rhs: &Self): BigInt fails BigIntError {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_mul_with_limits(
-    
-    rhs: &Self,
-    limits: BigLimits
-): BigInt fails BigIntError {
+pub fn BigInt.try_mul_with_limits(rhs: &Self, limits: BigLimits): BigInt fails BigIntError {
     let prod = try self.mag.try_mul_with_limits(&rhs.mag, limits);
     let s = if (self.sign_val == rhs.sign_val) { Sign::positive } else { Sign::negative };
     return ok(normalize(s, move prod));
@@ -1219,11 +1210,7 @@ pub move fn BigInt.rem(rhs: BigInt): BigInt {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigInt.try_pow_with_limits(
-    
-    exp: u64,
-    limits: BigLimits
-): BigInt fails BigIntError {
+pub fn BigInt.try_pow_with_limits(exp: u64, limits: BigLimits): BigInt fails BigIntError {
     let mag = try self.mag.try_pow_with_limits(exp, limits);
     let s = if (self.sign_val == .negative && (exp & 1) != 0) {
         Sign::negative

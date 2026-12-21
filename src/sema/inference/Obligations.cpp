@@ -235,29 +235,29 @@ void ObligationQueue::Rollback(const Mark& mark)
 {
     while (m_UndoLog.size() > mark.m_UndoCount)
     {
-        const UndoEntry entry = std::move(m_UndoLog.back());
+        const UndoEntry k_Entry = std::move(m_UndoLog.back());
         m_UndoLog.pop_back();
-        if (entry.m_Id < m_Obligations.size())
+        if (k_Entry.m_Id < m_Obligations.size())
         {
-            Obligation& ob = m_Obligations[entry.m_Id];
-            if (entry.m_WaitSlotsChanged)
+            Obligation& ob = m_Obligations[k_Entry.m_Id];
+            if (k_Entry.m_WaitSlotsChanged)
             {
-                UnsubscribeSlots(entry.m_Id, ob.m_WaitSlots);
-                ob.m_WaitSlots = entry.m_PrevWaitSlots;
-                if (!entry.m_PrevDone)
+                UnsubscribeSlots(k_Entry.m_Id, ob.m_WaitSlots);
+                ob.m_WaitSlots = k_Entry.m_PrevWaitSlots;
+                if (!k_Entry.m_PrevDone)
                 {
-                    SubscribeSlots(entry.m_Id, ob.m_WaitSlots);
+                    SubscribeSlots(k_Entry.m_Id, ob.m_WaitSlots);
                 }
             }
-            else if (ob.m_Done && !entry.m_PrevDone)
+            else if (ob.m_Done && !k_Entry.m_PrevDone)
             {
-                SubscribeSlots(entry.m_Id, ob.m_WaitSlots);
+                SubscribeSlots(k_Entry.m_Id, ob.m_WaitSlots);
             }
-            ob.m_Ready = entry.m_PrevReady;
-            ob.m_Done = entry.m_PrevDone;
-            ob.m_RetryCount = entry.m_PrevRetryCount;
+            ob.m_Ready = k_Entry.m_PrevReady;
+            ob.m_Done = k_Entry.m_PrevDone;
+            ob.m_RetryCount = k_Entry.m_PrevRetryCount;
         }
-        m_PendingCount = entry.m_PrevPendingCount;
+        m_PendingCount = k_Entry.m_PrevPendingCount;
     }
 
     while (m_Obligations.size() > mark.m_ObligationCount)

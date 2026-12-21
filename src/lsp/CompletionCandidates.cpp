@@ -87,8 +87,8 @@ auto UnwrapFactoryType(const Type* type) -> const Type*
     return type;
 }
 
-auto ReturnsExpectedType(const Function& fn, const std::string& key, const std::string& shortName,
-                         const Type& expected) -> bool
+auto ReturnsExpectedType(const Function& fn, const std::string& key, const std::string& shortName, const Type& expected)
+    -> bool
 {
     const Type* unwrapped = UnwrapFactoryType(&fn.m_Result);
     if (!unwrapped || unwrapped->m_Name == "void")
@@ -271,8 +271,8 @@ public:
             Add({k_Label,
                  static_cast<int>(ItemKind::MethodItem),
                  Group::Items,
-                 ShortDetail(DisplayFunction(
-                     *df.m_Method, owner.m_Source ? std::string_view(owner.m_Source->m_Text) : std::string_view{})),
+                 ShortDetail(DisplayFunction(*df.m_Method, owner.m_Source ? std::string_view(owner.m_Source->m_Text)
+                                                                          : std::string_view{})),
                  std::move(doc),
                  m_Snippets && m_CallSnippets ? CallSnippet(*df.m_Method, k_Label, df.m_Method->m_Receiver)
                                               : std::string{},

@@ -30,7 +30,7 @@ namespace
 
 using Testing::Require;
 
-auto MakeParam(std::string name, std::string scope = {}) -> GenericParam
+auto MakeParam(const std::string& name, const std::string& scope = {}) -> GenericParam
 {
     GenericParam gp;
     gp.m_Name = name;
@@ -118,7 +118,7 @@ void TestSlotIndex()
 
 void TestUnifyAndOccurs()
 {
-    Program program;
+    const Program k_Program;
     Function fn;
     fn.m_Name = "combine";
     fn.m_Generics.push_back(MakeParam("T", "scope_a"));
@@ -126,52 +126,57 @@ void TestUnifyAndOccurs()
     const Type k_T = fn.m_Generics[0].m_Type;
     const Type k_U = fn.m_Generics[1].m_Type;
 
-    UnifyHooks hooks{program, {}, {}, {}};
+    const UnifyHooks k_Hooks{k_Program, {}, {}, {}};
 
     // Binding + reborrow (`&T` matches `&mut i32`) + evidence provenance.
     {
         Bindings bound(2);
         InferenceEvidence evidence;
         evidence.m_SubjectName = "combine";
-        EvidenceOrigin arg0{EvidenceKind::Argument, Span{1, 4}, {}, 0, true};
-        Require(UnifyTypes(hooks, fn, MakeSharedRef(k_T), MakeMutRef(Type{"i32"}), bound, &evidence, &arg0),
+        const EvidenceOrigin k_Arg0{EvidenceKind::Argument, Span{1, 4}, {}, 0, true};
+        Require(UnifyTypes(k_Hooks, fn, MakeSharedRef(k_T), MakeMutRef(Type{"i32"}), bound, &evidence, &k_Arg0),
                 "&T must unify with &mut i32");
-        Require(bound[0].has_value() && *bound[0] == Type{"i32"}, "T must bind to i32");
+        const auto& bound0 = bound[0];
+        Require(bound0.has_value() && *bound0 == Type{"i32"}, "T must bind to i32");
         Require(evidence.SlotOrigin(0) != nullptr && evidence.SlotOrigin(0)->m_Kind == EvidenceKind::Argument &&
                     evidence.SlotOrigin(0)->m_HasArgIndex && evidence.SlotOrigin(0)->m_ArgIndex == 0,
                 "first origin must be recorded on slot 0");
 
         // Conflict: second argument supplies `f64` for `T`.
-        EvidenceOrigin arg1{EvidenceKind::Argument, Span{6, 9}, {}, 1, true};
-        Require(!UnifyTypes(hooks, fn, k_T, Type{"f64"}, bound, &evidence, &arg1), "T conflict must fail");
-        Require(evidence.m_Conflict.has_value(), "conflict must be recorded in evidence");
-        Require(evidence.m_Conflict->m_ParamName == "T" && evidence.m_Conflict->m_First == Type{"i32"} &&
-                    evidence.m_Conflict->m_Second == Type{"f64"},
+        const EvidenceOrigin k_Arg1{EvidenceKind::Argument, Span{6, 9}, {}, 1, true};
+        Require(!UnifyTypes(k_Hooks, fn, k_T, Type{"f64"}, bound, &evidence, &k_Arg1), "T conflict must fail");
+        const auto& conflict = evidence.m_Conflict;
+        Require(conflict.has_value(), "conflict must be recorded in evidence");
+        if (!conflict.has_value())
+        {
+            return;
+        }
+        Require(conflict->m_ParamName == "T" && conflict->m_First == Type{"i32"} && conflict->m_Second == Type{"f64"},
                 "conflict types mismatch");
-        Require(evidence.m_Conflict->m_FirstOrigin.m_ArgIndex == 0 &&
-                    evidence.m_Conflict->m_SecondOrigin.m_ArgIndex == 1,
+        Require(conflict->m_FirstOrigin.m_ArgIndex == 0 && conflict->m_SecondOrigin.m_ArgIndex == 1,
                 "conflict origins mismatch");
     }
 
     // OccursInType: direct, nested, transitive through bindings, and paramScope filtering.
     {
         Bindings bound(2);
-        Require(OccursInType(program, fn, 0, k_T, bound, "scope_a"), "direct occurs check must hit");
-        Require(!OccursInType(program, fn, 0, k_T, bound, "other_scope"), "mismatched paramScope must not hit");
-        Require(OccursInType(program, fn, 0, MakeArray(MakeSharedRef(k_T), 4), bound), "nested occurs check must hit");
-        Require(!OccursInType(program, fn, 0, k_U, bound), "unrelated parameter must not hit");
+        Require(OccursInType(k_Program, fn, 0, k_T, bound, "scope_a"), "direct occurs check must hit");
+        Require(!OccursInType(k_Program, fn, 0, k_T, bound, "other_scope"), "mismatched paramScope must not hit");
+        Require(OccursInType(k_Program, fn, 0, MakeArray(MakeSharedRef(k_T), 4), bound),
+                "nested occurs check must hit");
+        Require(!OccursInType(k_Program, fn, 0, k_U, bound), "unrelated parameter must not hit");
 
         // Transitive occurs: U -> &T.
         bound[1] = MakeSharedRef(k_T);
-        Require(OccursInType(program, fn, 0, k_U, bound), "transitive occurs check through bound U must hit");
+        Require(OccursInType(k_Program, fn, 0, k_U, bound), "transitive occurs check through bound U must hit");
     }
 
     // UnifyTypes with occursCheck rejects infinite self-reference `T = &T`.
     {
         Bindings bound(2);
         InferenceEvidence evidence;
-        EvidenceOrigin origin{EvidenceKind::Argument, Span{10, 15}, {}, 0, true};
-        Require(!UnifyTypes(hooks, fn, k_T, MakeSharedRef(k_T), bound, &evidence, &origin, nullptr, nullptr, true),
+        const EvidenceOrigin k_Origin{EvidenceKind::Argument, Span{10, 15}, {}, 0, true};
+        Require(!UnifyTypes(k_Hooks, fn, k_T, MakeSharedRef(k_T), bound, &evidence, &k_Origin, nullptr, nullptr, true),
                 "occursCheck must reject T = &T");
         Require(!bound[0].has_value(), "rejected occurs-check binding must not be committed");
         Require(evidence.m_Conflict.has_value(), "occursCheck failure must record conflict evidence");
@@ -183,7 +188,7 @@ void TestUnifyAndOccurs()
         InferenceStats stats;
         InferenceLimits limits;
         limits.m_MaxNodes = 0;
-        Require(!UnifyTypes(hooks, fn, k_T, Type{"i32"}, bound, nullptr, nullptr, &stats, &limits),
+        Require(!UnifyTypes(k_Hooks, fn, k_T, Type{"i32"}, bound, nullptr, nullptr, &stats, &limits),
                 "zero node budget must fail unification");
     }
 }
@@ -192,12 +197,16 @@ void TestObligationQueue()
 {
     ObligationQueue queue;
     InferenceStats stats;
-    InferenceLimits limits;
+    const InferenceLimits k_Limits;
 
-    const auto k_Ob0 = queue.Add(ObligationKind::DeferredCall, Span{1, 2}, {}, 10, &stats, &limits);
-    const auto k_Ob1 = queue.Add(ObligationKind::DeferredClosure, Span{3, 4}, {7, 3, 7}, 20, &stats, &limits);
-    const auto k_Ob2 = queue.Add(ObligationKind::DeferredNumeric, Span{5, 6}, {3, 9}, 30, &stats, &limits);
+    const auto k_Ob0 = queue.Add(ObligationKind::DeferredCall, Span{1, 2}, {}, 10, &stats, &k_Limits);
+    const auto k_Ob1 = queue.Add(ObligationKind::DeferredClosure, Span{3, 4}, {7, 3, 7}, 20, &stats, &k_Limits);
+    const auto k_Ob2 = queue.Add(ObligationKind::DeferredNumeric, Span{5, 6}, {3, 9}, 30, &stats, &k_Limits);
     Require(k_Ob0.has_value() && k_Ob1.has_value() && k_Ob2.has_value(), "adding obligations failed");
+    if (!k_Ob0.has_value() || !k_Ob1.has_value() || !k_Ob2.has_value())
+    {
+        return;
+    }
     Require(queue.PendingCount() == 3, "pending count mismatch");
 
     // Immediate-ready obligation drains first.
@@ -213,16 +222,21 @@ void TestObligationQueue()
     Require(k_Woken.size() == 2 && k_Woken[0] == *k_Ob1 && k_Woken[1] == *k_Ob2, "wake order must be ascending id");
 
     // Requeue ob1 on slot 11 and add ob3 after mark, then rollback.
-    Require(queue.Requeue(*k_Ob1, {11}, &stats, &limits), "requeue failed");
-    const auto k_Ob3 = queue.Add(ObligationKind::DeferredContextual, Span{7, 8}, {11}, 40, &stats, &limits);
+    Require(queue.Requeue(*k_Ob1, {11}, &stats, &k_Limits), "requeue failed");
+    const auto k_Ob3 = queue.Add(ObligationKind::DeferredContextual, Span{7, 8}, {11}, 40, &stats, &k_Limits);
     Require(k_Ob3.has_value() && queue.PendingCount() == 3, "post-mark add failed");
+    if (!k_Ob3.has_value())
+    {
+        return;
+    }
     queue.Complete(*k_Ob2);
     Require(queue.PendingCount() == 2, "post-mark complete failed");
 
     queue.Rollback(k_Mark);
     Require(queue.PendingCount() == 2, "rollback must restore pending count");
     Require(queue.Get(*k_Ob3) == nullptr, "rollback must discard obligations added after mark");
-    Require(queue.Get(*k_Ob2) != nullptr && !queue.Get(*k_Ob2)->m_Done, "rollback must restore completed obligation");
+    const Obligation* ob2 = queue.Get(*k_Ob2);
+    Require(ob2 != nullptr && !ob2->m_Done, "rollback must restore completed obligation");
 
     // Slot 11 subscription from rolled-back ob1/ob3 must be gone.
     queue.WakeSlot(11);
@@ -243,7 +257,7 @@ void TestObligationQueue()
 
 void TestNumericPolicy()
 {
-    Program program;
+    const Program k_Program;
 
     Require(DefaultIntType() == Type{"i32"}, "default int type must be i32");
     Require(DefaultFloatType() == Type{"f64"}, "default float type must be f64");
@@ -279,25 +293,26 @@ void TestNumericPolicy()
     Require(!LiteralCategory(nameExpr).has_value(), "non-literal must have no numeric category");
 
     // Fits / overflow checks (negative -128 fits i8, +128 overflows i8; 65520 overflows f16).
-    Require(CheckLiteralFits(program, intLit, Type{"i8"}, true, nullptr), "-128 must fit i8");
-    Require(!CheckLiteralFits(program, intLit, Type{"i8"}, false, nullptr), "128 must overflow i8");
-    Require(CheckLiteralFits(program, intLit, Type{"u8"}, false, nullptr), "128 must fit u8");
-    Require(!CheckLiteralFits(program, intLit, Type{"u8"}, true, nullptr), "-128 must overflow u8");
-    Require(!CheckLiteralFits(program, floatLit, Type{"f16"}, false, nullptr), "65520 must overflow f16");
+    Require(CheckLiteralFits(k_Program, intLit, Type{"i8"}, true, nullptr), "-128 must fit i8");
+    Require(!CheckLiteralFits(k_Program, intLit, Type{"i8"}, false, nullptr), "128 must overflow i8");
+    Require(CheckLiteralFits(k_Program, intLit, Type{"u8"}, false, nullptr), "128 must fit u8");
+    Require(!CheckLiteralFits(k_Program, intLit, Type{"u8"}, true, nullptr), "-128 must overflow u8");
+    Require(!CheckLiteralFits(k_Program, floatLit, Type{"f16"}, false, nullptr), "65520 must overflow f16");
 
-    const std::string k_IntDiag = FormatNumericRangeDiagnostic(program, NumericCategory::Integer, Type{"i8"}, "128");
+    const std::string k_IntDiag = FormatNumericRangeDiagnostic(k_Program, NumericCategory::Integer, Type{"i8"}, "128");
     Require(k_IntDiag == "integer literal '128' is outside the range of i8", "integer range diagnostic mismatch");
 
-    const std::string k_IntNoText = FormatNumericRangeDiagnostic(program, NumericCategory::Integer, Type{"u8"});
+    const std::string k_IntNoText = FormatNumericRangeDiagnostic(k_Program, NumericCategory::Integer, Type{"u8"});
     Require(k_IntNoText == "integer literal is outside the range of u8", "integer diagnostic without text mismatch");
 
-    const std::string k_FloatDiag = FormatNumericRangeDiagnostic(program, NumericCategory::Float, Type{"f16"}, "65520");
+    const std::string k_FloatDiag =
+        FormatNumericRangeDiagnostic(k_Program, NumericCategory::Float, Type{"f16"}, "65520");
     Require(k_FloatDiag == "floating literal '65520' is out of range for f16", "float range diagnostic mismatch");
 }
 
 void TestExplainSanitization()
 {
-    Program program;
+    const Program k_Program;
 
     const std::string k_Sanitized = SanitizeDisplayType("Map<$Fn0, $closure_42>");
     Require(k_Sanitized.find("$Fn") == std::string::npos && k_Sanitized.find("$closure") == std::string::npos,
@@ -309,7 +324,7 @@ void TestExplainSanitization()
     evidence.RecordSlot(0, "T", Type{"$closure_7"}, EvidenceOrigin{EvidenceKind::Argument, Span{0, 1}, {}, 0, true});
     evidence.RecordSlot(1, "$Fn0", Type{"i32"}, EvidenceOrigin{EvidenceKind::Argument, Span{2, 3}, {}, 1, true});
 
-    const std::string k_Unresolved = ExplainUnresolvedSlot(program, evidence, "U");
+    const std::string k_Unresolved = ExplainUnresolvedSlot(k_Program, evidence, "U");
     Require(k_Unresolved.find("$Fn") == std::string::npos && k_Unresolved.find("$closure") == std::string::npos,
             "ExplainUnresolvedSlot must not leak synthetic identifiers");
     Require(k_Unresolved.find("T = <closure>") != std::string::npos,
@@ -317,7 +332,7 @@ void TestExplainSanitization()
 
     evidence.RecordConflict("T", Type{"$Fn2"}, EvidenceOrigin{EvidenceKind::Argument, Span{0, 1}, {}, 0, true},
                             Type{"$closure_3"}, EvidenceOrigin{EvidenceKind::ExpectedResult, Span{4, 5}, {}, 0, false});
-    const std::string k_Conflict = ExplainTypeConflict(program, evidence);
+    const std::string k_Conflict = ExplainTypeConflict(k_Program, evidence);
     Require(k_Conflict.find("$Fn") == std::string::npos && k_Conflict.find("$closure") == std::string::npos,
             "ExplainTypeConflict must not leak synthetic identifiers");
     Require(k_Conflict.find("argument 1") != std::string::npos &&

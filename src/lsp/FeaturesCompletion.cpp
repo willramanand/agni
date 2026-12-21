@@ -422,11 +422,10 @@ auto Server::Completion(Document& document, const Json& params) -> Json
             effectiveProbe.m_Kind != CompletionProbe::Kind::TypeMember)
         {
             const size_t k_Before = SkipBlankBack(text, start);
-            const bool k_LeadingDot =
-                k_Before > 0 && text[k_Before - 1] == '.' &&
-                (k_Before == 1 || (!IdentifierChar(text[k_Before - 2]) && text[k_Before - 2] != ')' &&
-                                   text[k_Before - 2] != ']' && text[k_Before - 2] != '}' &&
-                                   text[k_Before - 2] != '.'));
+            const bool k_LeadingDot = k_Before > 0 && text[k_Before - 1] == '.' &&
+                                      (k_Before == 1 || (!IdentifierChar(text[k_Before - 2]) &&
+                                                         text[k_Before - 2] != ')' && text[k_Before - 2] != ']' &&
+                                                         text[k_Before - 2] != '}' && text[k_Before - 2] != '.'));
             if (k_LeadingDot)
             {
                 const auto& program = *analyzed->m_Program;
@@ -438,17 +437,15 @@ auto Server::Completion(Document& document, const Json& params) -> Json
                         return {};
                     }
                     const auto k_Dot = raw.rfind('.');
-                    const std::string k_LocalKey =
-                        k_Dot == std::string::npos ? root.m_Module.m_Name + '.' + raw : raw;
-                    if (program.m_Structures->contains(k_LocalKey) ||
-                        (program.m_Enumerations && program.m_Enumerations->contains(k_LocalKey)))
+                    std::string localKey = k_Dot == std::string::npos ? root.m_Module.m_Name + '.' + raw : raw;
+                    if (program.m_Structures->contains(localKey) ||
+                        (program.m_Enumerations && program.m_Enumerations->contains(localKey)))
                     {
-                        return k_LocalKey;
+                        return localKey;
                     }
                     if (k_Dot == std::string::npos)
                     {
-                        if (const auto k_Sym = root.m_ImportedSymbols.find(raw);
-                            k_Sym != root.m_ImportedSymbols.end())
+                        if (const auto k_Sym = root.m_ImportedSymbols.find(raw); k_Sym != root.m_ImportedSymbols.end())
                         {
                             const auto& target = *program.m_Units.at(k_Sym->second.m_Unit);
                             const std::string k_SymKey = target.m_Module.m_Name + '.' + k_Sym->second.m_Name;
@@ -521,8 +518,8 @@ auto Server::Completion(Document& document, const Json& params) -> Json
                                 typeText = typeText.substr(k_Open + 1, k_End - k_Open - 1);
                                 const auto k_Tf = typeText.find_first_not_of(" \t\r\n");
                                 const auto k_Tl = typeText.find_last_not_of(" \t\r\n");
-                                typeText = k_Tf == std::string::npos ? std::string()
-                                                                     : typeText.substr(k_Tf, k_Tl - k_Tf + 1);
+                                typeText =
+                                    k_Tf == std::string::npos ? std::string() : typeText.substr(k_Tf, k_Tl - k_Tf + 1);
                             }
                             std::string normalized;
                             for (size_t idx = 0; idx < typeText.size(); ++idx)
@@ -555,13 +552,9 @@ auto Server::Completion(Document& document, const Json& params) -> Json
                             const Type* ret = &fn.m_Result;
                             for (int d = 0; d < 8 && ret; ++d)
                             {
-                                if ((ret->m_Form == Type::Form::Result || ret->m_Form == Type::Form::Optional) &&
-                                    ret->m_Element)
-                                {
-                                    ret = ret->m_Element.get();
-                                }
-                                else if (ret->m_Element && (ret->m_Name.Str() == "Future" ||
-                                                            ret->m_Name.Str().ends_with(".Future")))
+                                if (ret->m_Element &&
+                                    (ret->m_Form == Type::Form::Result || ret->m_Form == Type::Form::Optional ||
+                                     ret->m_Name.Str() == "Future" || ret->m_Name.Str().ends_with(".Future")))
                                 {
                                     ret = ret->m_Element.get();
                                 }

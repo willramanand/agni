@@ -257,7 +257,7 @@ pub fn Command.start(): Child fails io_error::IoError {
 }
 
 fn Command.start_with_modes(
-    
+
     in_m: Stdio,
     out_m: Stdio,
     err_m: Stdio

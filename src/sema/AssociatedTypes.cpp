@@ -107,8 +107,7 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
                             const std::vector<Type>* written =
                                 j < base.m_InterfaceArgs.size() ? &base.m_InterfaceArgs[j] : nullptr;
                             std::vector<ReachableInterface> candidates;
-                            candidates.push_back(
-                                {k_Interface, written ? *written : std::vector<Type>{}, {}, false});
+                            candidates.push_back({k_Interface, written ? *written : std::vector<Type>{}, {}, false});
                             auto parents = CollectTransitiveParents(
                                 *k_Interface, written ? *written : std::vector<Type>{}, program, &base.m_Type);
                             candidates.insert(candidates.end(), parents.begin(), parents.end());
@@ -119,7 +118,8 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
                                 {
                                     continue;
                                 }
-                                Unit* candOwner = candIface == k_Interface ? k_Owner : FindInterfaceUnit(program, *candIface);
+                                Unit* candOwner =
+                                    candIface == k_Interface ? k_Owner : FindInterfaceUnit(program, *candIface);
                                 const std::vector<Type>& candArgs = cand.m_Args;
                                 for (const auto& r : candIface->m_Requirements)
                                 {
@@ -138,13 +138,12 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
                                             if (t.m_Name.StartsWith("Self."))
                                             {
                                                 const auto k_Sub = t.m_Name.Str().substr(5);
-                                                const auto k_Q =
-                                                    std::ranges::find_if(base.m_Projections,
-                                                                         [&](const GenericParam& qp)
-                                                                         {
-                                                                             return qp.m_Name ==
-                                                                                    base.m_Name + "." + k_Sub;
-                                                                         });
+                                                const auto k_Q = std::ranges::find_if(
+                                                    base.m_Projections,
+                                                    [&](const GenericParam& qp)
+                                                    {
+                                                        return qp.m_Name == base.m_Name + "." + k_Sub;
+                                                    });
                                                 if (k_Q != base.m_Projections.end())
                                                 {
                                                     return k_Q->m_Type;
@@ -155,13 +154,12 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
                                                                         {
                                                                             return a.m_Name == k_Sub && a.m_Ref;
                                                                         });
-                                                const bool k_IsCp =
-                                                    std::ranges::any_of(candIface->m_Types,
-                                                                        [&](const auto& a)
-                                                                        {
-                                                                            return a.m_Name == k_Sub &&
-                                                                                   AssociatedCopies(a);
-                                                                        });
+                                                const bool k_IsCp = std::ranges::any_of(candIface->m_Types,
+                                                                                        [&](const auto& a)
+                                                                                        {
+                                                                                            return a.m_Name == k_Sub &&
+                                                                                                   AssociatedCopies(a);
+                                                                                        });
                                                 return ProjectionType(base.m_Type, k_Sub, k_IsRef, k_IsCp);
                                             }
                                             for (size_t gi = 0; gi < candIface->m_Generics.size(); ++gi)
@@ -362,8 +360,7 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
                 if (std::ranges::none_of(parentMatches,
                                          [&](const auto& m)
                                          {
-                                             return std::get<0>(m) == reach.m_Interface &&
-                                                    std::get<1>(m) == k_ArgsText;
+                                             return std::get<0>(m) == reach.m_Interface && std::get<1>(m) == k_ArgsText;
                                          }))
                 {
                     parentMatches.emplace_back(reach.m_Interface, k_ArgsText, std::move(*resolved));
@@ -508,9 +505,9 @@ auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const 
     {
         return {};
     }
-    const auto k_CheckOwner = [&](const Interface* k_Owner) -> std::string
+    const auto k_CheckOwner = [&](const Interface* owner) -> std::string
     {
-        for (const auto& a : k_Owner->m_Types)
+        for (const auto& a : owner->m_Types)
         {
             if (a.m_Name != name || !a.m_BoundResolved || a.m_Bound.empty())
             {
@@ -519,7 +516,7 @@ auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const 
             const auto& bound = a.m_Bound.front();
             if (const char* marker = AssociatedMarkerMiss(program, bound, projected))
             {
-                return "associated type '" + name + "' of " + k_Owner->m_Name + " for " +
+                return "associated type '" + name + "' of " + owner->m_Name + " for " +
                        DisplayDiagnosticType(program, argument) + " is `" + DisplayDiagnosticType(program, projected) +
                        "`, which is not " + marker + " (its bound in the interface)" +
                        BoundFailureTail(program, marker, projected);
@@ -531,7 +528,7 @@ auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const 
                 const auto& written = j < bound.m_InterfaceArgs.size() ? bound.m_InterfaceArgs[j] : k_None;
                 if (interface && !SatisfiesBound(program, projected, interface, written))
                 {
-                    return "associated type '" + name + "' of " + k_Owner->m_Name + " for " +
+                    return "associated type '" + name + "' of " + owner->m_Name + " for " +
                            DisplayDiagnosticType(program, argument) + " is `" +
                            DisplayDiagnosticType(program, projected) + "`, which does not implement " +
                            BoundDisplay(program, interface, written) + " (its bound in the interface)";
@@ -543,17 +540,17 @@ auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const 
     static const std::vector<Type> k_None;
     for (size_t idx = 0; idx < parameter.m_Interfaces.size(); ++idx)
     {
-        const auto* k_Owner = parameter.m_Interfaces[idx].second;
-        if (!k_Owner)
+        const auto* owner = parameter.m_Interfaces[idx].second;
+        if (!owner)
         {
             continue;
         }
-        if (auto miss = k_CheckOwner(k_Owner); !miss.empty())
+        if (auto miss = k_CheckOwner(owner); !miss.empty())
         {
             return miss;
         }
         const auto& written = idx < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[idx] : k_None;
-        for (const auto& reach : CollectTransitiveParents(*k_Owner, written, program, &argument))
+        for (const auto& reach : CollectTransitiveParents(*owner, written, program, &argument))
         {
             if (reach.m_Interface)
             {

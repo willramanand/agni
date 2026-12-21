@@ -345,7 +345,7 @@ pub fn RsaPublicKey.max_message_len(hash: OaepHash): usize {
 /// @fails bad_signature,authentication_failed These cases belong to other operations on the shared
 /// error type.
 pub fn RsaPublicKey.encrypt_oaep(
-    
+
     hash: OaepHash,
     msg: Slice<u8>
 ): ArrayList<u8> fails CryptoError {
@@ -411,7 +411,7 @@ pub fn RsaPublicKey.encrypt_oaep(
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails entropy These cases belong to other operations on the shared error type.
 pub fn RsaPublicKey.verify_pkcs1v15(
-    
+
     hash: RsaSigHash,
     msg: Slice<u8>,
     sig: Slice<u8>

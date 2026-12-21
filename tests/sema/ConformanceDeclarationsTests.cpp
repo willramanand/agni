@@ -26,8 +26,7 @@ void Reject(std::string_view body, std::string_view code, std::string_view messa
 }
 void TestRejections()
 {
-    Reject("struct H<T>{v:T;} fn H<T>.m() {}", "E0419", "parameters come from `struct H<T>`; write `fn H.m`",
-           35, 38);
+    Reject("struct H<T>{v:T;} fn H<T>.m() {}", "E0419", "parameters come from `struct H<T>`; write `fn H.m`", 35, 38);
     Reject("struct P: Share{a:i32;}", "E0863",
            "'Share' is inferred from the type's parts; a type whose invariant "
            "makes it safe anyway writes `impl unsafe Share` with a `///` comment "

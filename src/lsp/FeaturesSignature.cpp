@@ -46,8 +46,8 @@ auto Space(char c) -> bool
 }
 // Words that precede a parenthesis without calling anything.
 constexpr std::array<std::string_view, 21> k_NotCallees = {
-    "if",     "while", "match", "return",   "else", "let",   "var",   "as",    "try",  "move", "fn",
-    "new",    "defer", "discard", "drop",   "break", "continue", "true", "false", "async", "await"};
+    "if",  "while", "match",   "return", "else",  "let",      "var",  "as",    "try",   "move", "fn",
+    "new", "defer", "discard", "drop",   "break", "continue", "true", "false", "async", "await"};
 // True when a closed `(...)` frame is immediately followed by `=>` (shorthand
 // closure parameter list or match pattern arm, not a call).
 auto IsFollowedByArrow(const std::string& text, const ScanFrame& frame) -> bool
@@ -484,8 +484,9 @@ auto BuildFnPointerSignature(const Type& fnType, size_t active) -> Json
     {
         const auto k_Start = cursorUtf16.Advance(k_From);
         const auto k_End = cursorUtf16.Advance(k_To);
-        paramsJson.Push(Json::Object().Set(
-            "label", Json::Array().Push(Json::Number(static_cast<int64_t>(k_Start))).Push(Json::Number(static_cast<int64_t>(k_End)))));
+        paramsJson.Push(Json::Object().Set("label", Json::Array()
+                                                        .Push(Json::Number(static_cast<int64_t>(k_Start)))
+                                                        .Push(Json::Number(static_cast<int64_t>(k_End)))));
     }
     auto sigObj = Json::Object().Set("label", Json::String(sigLabel)).Set("parameters", std::move(paramsJson));
     return Json::Object()
@@ -753,14 +754,14 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
     }
     // A method's receiver is not an argument of the call. For Beta2026 implicit
     // receivers, DisplayFunction already excluded synthesized `self`.
-    size_t firstArgument = (k_OmittedSelf || function.m_Receiver) ? 1 : 0;
+    const size_t k_FirstArgument = (k_OmittedSelf || function.m_Receiver) ? 1 : 0;
     if (!k_OmittedSelf && function.m_Receiver && !ranges.empty())
     {
         ranges.erase(ranges.begin());
     }
     // R5.8b (D615): a `params` parameter takes every argument from its position
     // on.
-    if (!ranges.empty() && ranges.size() + firstArgument == function.m_Parameters.size() &&
+    if (!ranges.empty() && ranges.size() + k_FirstArgument == function.m_Parameters.size() &&
         function.m_Parameters.back().m_Params)
     {
         active = std::min(active, ranges.size() - 1);
@@ -779,7 +780,7 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
                                                          .Push(Json::Number(static_cast<int64_t>(k_End))));
         // The parameter's `@param` text (D310): the client shows it for the active
         // parameter.
-        const auto& name = function.m_Parameters[i + firstArgument].m_Name;
+        const auto& name = function.m_Parameters[i + k_FirstArgument].m_Name;
         const auto k_Tag = std::find_if(comment.m_Tags.begin(), comment.m_Tags.end(),
                                         [&](const auto& t)
                                         {
@@ -813,9 +814,9 @@ auto Server::SignatureHelp(Document& document, const Json& params) -> Json
     if (HasParameterDefaults(function))
     {
         const size_t k_ReqTotal = RequiredParameterCount(function);
-        const size_t k_ReqArgs = k_ReqTotal > firstArgument ? k_ReqTotal - firstArgument : 0;
+        const size_t k_ReqArgs = k_ReqTotal > k_FirstArgument ? k_ReqTotal - k_FirstArgument : 0;
         const size_t k_AllArgs =
-            function.m_Parameters.size() > firstArgument ? function.m_Parameters.size() - firstArgument : 0;
+            function.m_Parameters.size() > k_FirstArgument ? function.m_Parameters.size() - k_FirstArgument : 0;
         if (k_ReqArgs < k_AllArgs)
         {
             const bool k_IsReq = resolvedAnalysis && resolvedAnalysis->m_Program &&

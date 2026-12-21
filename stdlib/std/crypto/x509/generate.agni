@@ -59,10 +59,7 @@ pub move fn SelfSignedParams.with_dns<ref T: Text>(name: T): SelfSignedParams {
 }
 
 /// Appends a slice of DNS Subject Alternative Names.
-pub move fn SelfSignedParams.with_dns_names(
-    
-    names: Slice<StringView>
-): SelfSignedParams {
+pub move fn SelfSignedParams.with_dns_names(names: Slice<StringView>): SelfSignedParams {
     var next = move self;
     var i: usize = 0;
     while (i < names.len()) {

@@ -281,10 +281,7 @@ pub mut fn SignalListener.next_nonblocking(): Signal? {
 
 /// Waits up to `timeout` for the next signal (`null` on timeout).
 /// @fails Reports a listener setup error or a failure waiting for the next signal.
-pub mut fn SignalListener.next_timeout(
-    
-    timeout: Duration
-): Signal? fails io_error::IoError {
+pub mut fn SignalListener.next_timeout(timeout: Duration): Signal? fails io_error::IoError {
     let start = Instant::now();
     while (true) {
         if let sig = self.next_nonblocking() {

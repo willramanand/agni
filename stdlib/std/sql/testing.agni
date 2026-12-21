@@ -244,7 +244,7 @@ pub fn FakeServer.on_query(sql: StringView, result: FakeResult) {
 /// `sql` fails with a server error: `sqlstate` (5 chars, or empty), the server's `code`, and
 /// `message` (classified like a native driver's error, `SqlError.cause`).
 pub fn FakeServer.on_error(
-    
+
     sql: StringView,
     sqlstate: StringView,
     code: i32,
@@ -734,7 +734,7 @@ mut fn FakeDriver.log(line: StringView) {
 /// Logs `verb <sql><binds>` and finds the script for statement `id`.
 /// @fails Propagates driver and parameter errors from the database operation.
 mut fn FakeDriver.request(
-    
+
     verb: StringView,
     id: u32,
     args: &WireArgs

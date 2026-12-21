@@ -448,10 +448,7 @@ pub fn UtcOffset.format_to(out: &mut String) {
 
 /// Writes the canonical representation to an `io::Write` sink.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn UtcOffset.write_to<ref W: io_stream::Write>(
-    
-    out: &mut W
-): void fails io_error::IoError {
+pub fn UtcOffset.write_to<ref W: io_stream::Write>(out: &mut W): void fails io_error::IoError {
     var buf = ArrayList<u8>::with_capacity(9);
     push_offset_bytes(&mut buf, self.seconds, true);
     return io_stream::write_all(out, buf.as_slice());
@@ -747,10 +744,7 @@ pub fn Date.format_to(out: &mut String) {
 
 /// Writes ISO-8601 `YYYY-MM-DD` to an `io::Write` sink.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn Date.write_to<ref W: io_stream::Write>(
-    
-    out: &mut W
-): void fails io_error::IoError {
+pub fn Date.write_to<ref W: io_stream::Write>(out: &mut W): void fails io_error::IoError {
     var buf = ArrayList<u8>::with_capacity(12);
     push_date_bytes(&mut buf, self);
     return io_stream::write_all(out, buf.as_slice());
@@ -938,10 +932,7 @@ pub fn TimeOfDay.format_to(out: &mut String) {
 
 /// Writes ISO-8601 `HH:MM:SS[.f]` to an `io::Write` sink.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
-pub fn TimeOfDay.write_to<ref W: io_stream::Write>(
-    
-    out: &mut W
-): void fails io_error::IoError {
+pub fn TimeOfDay.write_to<ref W: io_stream::Write>(out: &mut W): void fails io_error::IoError {
     var buf = ArrayList<u8>::with_capacity(18);
     push_time_bytes(&mut buf, self);
     return io_stream::write_all(out, buf.as_slice());
@@ -1235,7 +1226,7 @@ pub fn LocalDateTime.format_to(out: &mut String) {
 /// Writes ISO-8601 `YYYY-MM-DDTHH:MM:SS[.f]` to an `io::Write` sink.
 /// @fails Propagates output errors after any prefix already accepted by the writer.
 pub fn LocalDateTime.write_to<ref W: io_stream::Write>(
-    
+
     out: &mut W
 ): void fails io_error::IoError {
     var buf = ArrayList<u8>::with_capacity(30);

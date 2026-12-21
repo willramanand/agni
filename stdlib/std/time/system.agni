@@ -92,9 +92,9 @@ pub fn SystemTime.duration_since(earlier: SystemTime): Duration? {
         diff_secs = (self.secs as u64) + neg_part; // bounded: calendar component / timestamp range checked
     }
     if (self.nanos >= earlier.nanos) {
-        return Duration::from_secs(diff_secs) + Duration::from_nanos(
-            (self.nanos - earlier.nanos)
-        );
+        return Duration::from_secs(
+            diff_secs
+        ) + Duration::from_nanos((self.nanos - earlier.nanos));
     }
     return Duration::from_secs(
         diff_secs - 1

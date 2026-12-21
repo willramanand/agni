@@ -520,8 +520,7 @@ pub fn Reloadable.info(): ReloadInfo {
     return self.cur_info;
 }
 
-unsafe mut fn Reloadable.stage_next(
-    ): (Loaded<Api>?, ReloadInfo?, ReloadOutcome?) fails DylibError {
+unsafe mut fn Reloadable.stage_next(): (Loaded<Api>?, ReloadInfo?, ReloadOutcome?) fails DylibError {
     var next_stamp = ArrayList<u8>::new();
     if let st = read_stamp(&self.stamp_path) {
         next_stamp = move st;
@@ -629,7 +628,7 @@ pub unsafe mut fn Reloadable.poll(): ReloadOutcome? fails DylibError {
 /// `migrate(old_fns, new_fns, old_info, new_info, ctx)` and commits the swap only when it returns `true`.
 /// @fails Reports a load or compatibility failure for the proposed generation.
 pub unsafe mut fn Reloadable.poll_migrating(
-    
+
     ctx: u8*,
     migrate: fn(&Api, &Api, &ReloadInfo, &ReloadInfo, u8*): bool
 ): ReloadOutcome? fails DylibError {

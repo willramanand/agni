@@ -855,26 +855,23 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
         }
         if (elseArm && !elseArm->m_Terminates && elseArm->m_Expr)
         {
-            bool hasLocal = elseArm->m_Body && elseArm->m_Body->m_Kind == Stmt::Kind::Block &&
-                            std::ranges::any_of(elseArm->m_Body->m_Statements,
-                                                [](const auto& st)
-                                                {
-                                                    return st && st->m_Kind == Stmt::Kind::Binding;
-                                                });
-            if (hasLocal)
+            const bool k_HasLocal = elseArm->m_Body && elseArm->m_Body->m_Kind == Stmt::Kind::Block &&
+                                    std::ranges::any_of(elseArm->m_Body->m_Statements,
+                                                        [](const auto& st)
+                                                        {
+                                                            return st && st->m_Kind == Stmt::Kind::Binding;
+                                                        });
+            const auto k_ElseCat = k_HasLocal ? std::nullopt : LiteralCategory(*elseArm->m_Expr);
+            if (k_HasLocal || (!k_ElseCat && IsDeferrableInferenceExpr(*elseArm->m_Expr)))
             {
                 allNumeric = false;
             }
-            else if (const auto k_Cat = LiteralCategory(*elseArm->m_Expr))
+            else if (k_ElseCat)
             {
-                if (*k_Cat == NumericCategory::Float)
+                if (*k_ElseCat == NumericCategory::Float)
                 {
                     anyFloat = true;
                 }
-            }
-            else if (IsDeferrableInferenceExpr(*elseArm->m_Expr))
-            {
-                allNumeric = false;
             }
             else
             {

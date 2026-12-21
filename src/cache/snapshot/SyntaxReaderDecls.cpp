@@ -522,7 +522,7 @@ void AstDecoder::ReadModule(Module& m)
         iface.m_Poisoned = m_R.ReadBool();
         iface.m_Placeholder = m_R.ReadBool();
         const uint8_t k_IfaceFlags = m_R.ReadU8();
-        if (m_R.m_Failed || (k_IfaceFlags & ~uint8_t{3u}) != 0)
+        if (m_R.m_Failed || (static_cast<unsigned>(k_IfaceFlags) & ~3u) != 0u)
         {
             m_R.Fail();
             return;
@@ -608,7 +608,7 @@ void AstDecoder::ReadModule(Module& m)
         }
         cd.m_OwnerEnumeration = m_R.ReadBool();
         const uint8_t k_CdFlags = m_R.ReadU8();
-        if (m_R.m_Failed || (k_CdFlags & ~uint8_t{3u}) != 0)
+        if (m_R.m_Failed || (static_cast<unsigned>(k_CdFlags) & ~3u) != 0u)
         {
             m_R.Fail();
             return;

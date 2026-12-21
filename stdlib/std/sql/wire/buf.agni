@@ -305,7 +305,7 @@ pub mut fn Reader.read_i64_le(): i64 fails BufError {
 /// @fails too_large Additional wire-buffer errors distinguish a bad encoding, missing bytes and
 /// capacity limits.
 pub mut fn Reader.read_prefixed(
-    
+
     width: usize,
     big_endian: bool
 ): Slice<u8> fails BufError from self.data {
@@ -840,13 +840,7 @@ pub mut fn WriteBuf.finish_len32_be(at: usize) fails BufError {
     return self.patch_u32_be(at, n as u32); // bounded: checked above
 }
 
-mut fn WriteBuf.patch(
-    
-    at: usize,
-    v: u64,
-    width: usize,
-    big_endian: bool
-) fails BufError {
+mut fn WriteBuf.patch(at: usize, v: u64, width: usize, big_endian: bool) fails BufError {
     if (at > self.data.len() || self.data.len() - at < width) {
         return err(BufError::out_of_bounds);
     }

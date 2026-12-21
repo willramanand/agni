@@ -192,7 +192,9 @@ pub interface Decode {
                                 fp.write(move dv);
                             }
                             seen.set(fidx);
-                        } else if (f.has<serial::Default>() || F::is_optional_toml()) {
+                        } else if (
+                            f.has<serial::Default>() || F::is_optional_toml()
+                        ) {
                             match F::default_toml() {
                                 ok(dv) => {
                                     /// SAFETY(init): Initializes omitted `f.offset()` slot inside `Uninit<Self>` via `default_toml` before marking `seen`.

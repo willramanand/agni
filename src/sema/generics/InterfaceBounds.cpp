@@ -266,13 +266,13 @@ auto SubstituteSelfPure(const Interface& interface, const Type& t, const Type& s
     }
     if (t.m_Form == Type::Form::Parameter && !t.m_Args && !ProjectionParts(t))
     {
-        if (t.m_Name == "Self" ||
-            std::ranges::any_of(interface.m_Generics,
-                                [&](const GenericParam& g)
-                                {
-                                    return g.m_Name == t.m_Name && !g.m_Type.m_ParameterScope.Empty() &&
-                                           g.m_Type.m_ParameterScope == t.m_ParameterScope;
-                                }))
+        if (t.m_Name == "Self" || std::ranges::any_of(interface.m_Generics,
+                                                      [&](const GenericParam& g)
+                                                      {
+                                                          return g.m_Name == t.m_Name &&
+                                                                 !g.m_Type.m_ParameterScope.Empty() &&
+                                                                 g.m_Type.m_ParameterScope == t.m_ParameterScope;
+                                                      }))
         {
             return self;
         }
@@ -344,8 +344,8 @@ auto SubstituteSelfPure(const Interface& interface, const Type& t, const Type& s
     return element == *t.m_Element ? t : Type::Compose(t.m_Form, std::move(element));
 }
 
-auto SubstituteInterfaceArg(Program& program, const Interface& child, const std::vector<Type>& childArgs,
-                            const Type& t, const Type& selfType) -> Type
+auto SubstituteInterfaceArg(Program& program, const Interface& child, const std::vector<Type>& childArgs, const Type& t,
+                            const Type& selfType) -> Type
 {
     Type withSelf = SubstituteSelfInType(program, t, selfType);
     if (child.m_Generics.empty())
@@ -461,11 +461,10 @@ auto SatisfiesInterface(Program& program, const Type& type, const Interface* int
                            {
                                for (size_t j = 0; j < p.m_Interfaces.size(); ++j)
                                {
-                                   const auto* k_Bound = p.m_Interfaces[j].second;
+                                   const auto* bound = p.m_Interfaces[j].second;
                                    static const std::vector<Type> k_EmptyArgs;
-                                   const auto& k_Args = j < p.m_InterfaceArgs.size() ? p.m_InterfaceArgs[j]
-                                                                                     : k_EmptyArgs;
-                                   if (BoundIncludesInterface(program, k_Bound, k_Args, interface, nullptr, type))
+                                   const auto& args = j < p.m_InterfaceArgs.size() ? p.m_InterfaceArgs[j] : k_EmptyArgs;
+                                   if (BoundIncludesInterface(program, bound, args, interface, nullptr, type))
                                    {
                                        met = true;
                                    }
@@ -573,11 +572,10 @@ auto SatisfiesBound(Program& program, const Type& type, const Interface* interfa
                            {
                                for (size_t j = 0; j < p.m_Interfaces.size(); ++j)
                                {
-                                   const auto* k_Bound = p.m_Interfaces[j].second;
+                                   const auto* bound = p.m_Interfaces[j].second;
                                    static const std::vector<Type> k_EmptyArgs;
-                                   const auto& k_Args = j < p.m_InterfaceArgs.size() ? p.m_InterfaceArgs[j]
-                                                                                     : k_EmptyArgs;
-                                   if (BoundIncludesInterface(program, k_Bound, k_Args, interface, &written, type))
+                                   const auto& args = j < p.m_InterfaceArgs.size() ? p.m_InterfaceArgs[j] : k_EmptyArgs;
+                                   if (BoundIncludesInterface(program, bound, args, interface, &written, type))
                                    {
                                        met = true;
                                    }

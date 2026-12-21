@@ -349,7 +349,7 @@ pub fn Waiter.take_interrupt(): bool fails io_error::IoError {
 ///
 /// @fails Returns `io::IoError` if the OS poll fails or a fresh wake object cannot be created.
 pub fn Waiter.wait(
-    
+
     sock: usize,
     interest: Interest,
     deadline: Instant?
@@ -416,7 +416,7 @@ pub fn DiagnosticWaiter.take_interrupt(): bool fails io_error::IoError {
 ///
 /// @fails Returns `io::IoError` if the OS poll fails or a fresh wake object cannot be created.
 pub fn DiagnosticWaiter.wait(
-    
+
     sock: usize,
     interest: Interest,
     deadline: Instant?

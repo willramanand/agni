@@ -406,10 +406,9 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
         bool stoppedAtArgs = false;
         while (Eat("::"))
         {
-            const bool k_AllowNew =
-                Peek().m_Text == "new" &&
-                (m_Position + 1 >= m_Tokens.size() ||
-                 (m_Tokens[m_Position + 1].m_Text != "::" && m_Tokens[m_Position + 1].m_Text != "."));
+            const bool k_AllowNew = Peek().m_Text == "new" &&
+                                    (m_Position + 1 >= m_Tokens.size() || (m_Tokens[m_Position + 1].m_Text != "::" &&
+                                                                           m_Tokens[m_Position + 1].m_Text != "."));
             segs.push_back(k_AllowNew ? MemberName() : ParseIdentifier());
             if (m_Stopped)
             {
@@ -437,8 +436,8 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
         if (At("<") && (stoppedAtArgs || segs.size() == 1))
         {
             const size_t k_ArgsStart = m_Position;
-            auto maybeOwnerArgs = SkipOwnerArgs();
-            if (maybeOwnerArgs)
+            const auto k_MaybeOwnerArgs = SkipOwnerArgs();
+            if (k_MaybeOwnerArgs)
             {
                 const bool k_IsBounded = BoundedOwnerArgs(k_ArgsStart);
                 m_Position = k_ArgsStart;
@@ -594,7 +593,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
                                     qualPath += '.' + qSegs[i].m_Text;
                                 }
                                 f.m_ReceiverPath = Type{f.m_Name};
-                                f.m_ConformanceQualifier = Type{std::move(qualPath)};
+                                f.m_ConformanceQualifier = Type{qualPath};
                                 f.m_Name += '.' + k_Member.m_Text;
                                 f.m_AssociatedSyntax = false;
                                 isInstanceMethod = true;
@@ -613,7 +612,7 @@ void Parser::ParseFunctionDeclaration(Module& m, Function& f, bool writtenUnsafe
                                     qualPath += '.' + qSegs[i].m_Text;
                                 }
                                 f.m_ReceiverPath = Type{f.m_Name};
-                                f.m_ConformanceQualifier = Type{std::move(qualPath)};
+                                f.m_ConformanceQualifier = Type{qualPath};
                                 f.m_Name += '.' + memberTok.m_Text;
                                 f.m_AssociatedSyntax = true;
                                 isInstanceMethod = false;

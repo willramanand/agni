@@ -206,11 +206,7 @@ pub ref struct OrderedSetRange<T: ops::Eq + ops::Order>: iter::Iterator, Copy {
 type OrderedSetRange::Item = &T;
 
 /// Returns an ascending iterator over stored elements matching `start`..`end`.
-pub fn OrderedSet.range(
-    
-    start: Bound<&T>,
-    end: Bound<&T>
-): OrderedSetRange<T> from self, end {
+pub fn OrderedSet.range(start: Bound<&T>, end: Bound<&T>): OrderedSetRange<T> from self, end {
     return OrderedSetRange<T> { inner: self.map.range(move start, move end) };
 }
 
@@ -318,10 +314,7 @@ pub ref struct OrderedSetIntersection<T: ops::Eq + ops::Order>: iter::Iterator, 
 type OrderedSetIntersection::Item = &T;
 
 /// Returns a lazy zero-alloc intersection iterator (`self ∩ other`) in ascending order.
-pub fn OrderedSet.intersection(
-    
-    other: &OrderedSet<T>
-): OrderedSetIntersection<T> from self, other {
+pub fn OrderedSet.intersection(other: &OrderedSet<T>): OrderedSetIntersection<T> from self, other {
     return OrderedSetIntersection<T> { a: self.iter(), b: other.iter() };
 }
 
@@ -359,10 +352,7 @@ pub ref struct OrderedSetDifference<T: ops::Eq + ops::Order>: iter::Iterator, Co
 type OrderedSetDifference::Item = &T;
 
 /// Returns a lazy zero-alloc difference iterator (`self \ other`) in ascending order.
-pub fn OrderedSet.difference(
-    
-    other: &OrderedSet<T>
-): OrderedSetDifference<T> from self, other {
+pub fn OrderedSet.difference(other: &OrderedSet<T>): OrderedSetDifference<T> from self, other {
     return OrderedSetDifference<T> { a: self.iter(), b: other.iter() };
 }
 
@@ -472,7 +462,7 @@ type OrderedSetSymmetricDifference::Item = &T;
 
 /// Returns a lazy zero-alloc symmetric-difference iterator (`self △ other`) in ascending order.
 pub fn OrderedSet.symmetric_difference(
-    
+
     other: &OrderedSet<T>
 ): OrderedSetSymmetricDifference<T> from self, other {
     return OrderedSetSymmetricDifference<T> {

@@ -101,7 +101,7 @@ fn ClientWire.alpn_protocol(): String? {
 }
 
 mut fn ClientWire.poll_read(
-    
+
     cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
@@ -123,7 +123,7 @@ mut fn ClientWire.clear_read_watch() {
 }
 
 mut fn ClientWire.poll_write(
-    
+
     cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
@@ -133,20 +133,14 @@ mut fn ClientWire.poll_write(
     };
 }
 
-mut fn ClientWire.poll_flush(
-    
-    cx: &mut task::Cx
-): task::Poll<io_error::IoError?> {
+mut fn ClientWire.poll_flush(cx: &mut task::Cx): task::Poll<io_error::IoError?> {
     return match self {
         .tcp { s } => (*s).poll_flush(cx),
         .tls { s } => (*s).poll_flush(cx),
     };
 }
 
-mut fn ClientWire.poll_shutdown(
-    
-    cx: &mut task::Cx
-): task::Poll<io_error::IoError?> {
+mut fn ClientWire.poll_shutdown(cx: &mut task::Cx): task::Poll<io_error::IoError?> {
     return match self {
         .tcp { s } => (*s).poll_shutdown(cx),
         .tls { s } => (*s).poll_shutdown(cx),
@@ -1029,11 +1023,7 @@ pub fn AsyncClient::with_tls(
     );
 }
 
-fn AsyncClient.checkout_transport(
-    
-    key: &AsyncPoolKey,
-    is_https: bool
-): AsyncPooledTransport? {
+fn AsyncClient.checkout_transport(key: &AsyncPoolKey, is_https: bool): AsyncPooledTransport? {
     if (self.config.max_idle_per_host == 0) {
         return null;
     }
@@ -1095,11 +1085,7 @@ fn AsyncClient.checkout_transport(
     }
 }
 
-fn AsyncClient.checkin_transport(
-    
-    key: AsyncPoolKey,
-    transport: AsyncPooledTransport
-) {
+fn AsyncClient.checkin_transport(key: AsyncPoolKey, transport: AsyncPooledTransport) {
     if (self.config.max_idle_per_host == 0) {
         return;
     }
@@ -1135,7 +1121,7 @@ fn AsyncClient.checkin_transport(
 
 @task::local
 async fn AsyncClient.open_transport(
-    
+
     parsed: &ParsedUrl,
     dl: Instant?,
     sc: &task::Scope
@@ -1303,14 +1289,17 @@ fn complete_h2_attempt(
 ): ClientResponse {
     let H2ExchangeOut { resp, conn, reusable } = move out;
     if (reusable && conn.is_reusable()) {
-        (*client).checkin_transport(move key, AsyncPooledTransport::h2_tls { conn: move conn });
+        (*client).checkin_transport(
+            move key,
+            AsyncPooledTransport::h2_tls { conn: move conn }
+        );
     }
     return resp;
 }
 
 @task::local
 async fn AsyncClient.send_single_attempt(
-    
+
     req: &mut ClientRequest,
     parsed: &ParsedUrl,
     transport: AsyncPooledTransport,
@@ -1402,7 +1391,7 @@ async fn AsyncClient.send_single_attempt(
 
 @task::local
 async fn AsyncClient.send_once(
-    
+
     req: &mut ClientRequest,
     parsed: &ParsedUrl,
     dl: Instant?,
@@ -1452,7 +1441,7 @@ async fn AsyncClient.send_once(
 
 @task::local
 async fn AsyncClient.send_with_scope(
-    
+
     req: ClientRequest,
     sc: task::Scope
 ): ClientResponse fails HttpError {
@@ -1512,10 +1501,7 @@ async fn send_client_scope_impl(
 ///
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL/headers, TLS/protocol failure, or I/O error.
 @task::local
-pub async fn AsyncClient.send(
-    
-    req: ClientRequest
-): ClientResponse fails HttpError {
+pub async fn AsyncClient.send(req: ClientRequest): ClientResponse fails HttpError {
     let sc = await task::current_scope();
     return await self.send_with_scope(move req, move sc);
 }
@@ -1525,7 +1511,7 @@ pub async fn AsyncClient.send(
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL/headers, TLS/protocol failure, or I/O error.
 @task::local
 pub async fn AsyncClient.send_ctx(
-    
+
     ctx: &Context,
     req: ClientRequest
 ): ClientResponse fails HttpError {
@@ -1580,7 +1566,7 @@ pub async fn AsyncClient.get(url: StringView): ClientResponse fails HttpError {
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL, protocol failure, or I/O error.
 @task::local
 pub async fn AsyncClient.get_ctx(
-    
+
     ctx: &Context,
     url: StringView
 ): ClientResponse fails HttpError {
@@ -1592,7 +1578,7 @@ pub async fn AsyncClient.get_ctx(
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL/content_type, protocol failure, or I/O error.
 @task::local
 pub async fn AsyncClient.post_bytes(
-    
+
     url: StringView,
     content_type: StringView,
     body: Slice<u8>
@@ -1607,7 +1593,7 @@ pub async fn AsyncClient.post_bytes(
 /// @fails Returns `HttpError` on cancellation, timeout, invalid URL, protocol failure, or I/O error.
 @task::local
 pub async fn AsyncClient.post_json<T: json_typed::Encode>(
-    
+
     url: StringView,
     val: &T
 ): ClientResponse fails HttpError {

@@ -51,7 +51,8 @@ auto DecodeModuleAst(std::string_view bytes, size_t sourceSize, Module& out) -> 
     const uint32_t k_Version = ReadU32LeRaw(bytes.data() + 8);
     const uint32_t k_Flags = ReadU32LeRaw(bytes.data() + 12);
     const uint32_t k_PayloadBytes = ReadU32LeRaw(bytes.data() + 16);
-    if (k_Version != k_AstCodecVersion || (k_Flags & ~k_AstCodecKnownFlags) != 0 || k_PayloadBytes > k_AstCodecMaxBytes ||
+    if (k_Version != k_AstCodecVersion || (k_Flags & ~k_AstCodecKnownFlags) != 0 ||
+        k_PayloadBytes > k_AstCodecMaxBytes ||
         bytes.size() != k_AstCodecHeaderBytes + static_cast<size_t>(k_PayloadBytes))
     {
         return false;

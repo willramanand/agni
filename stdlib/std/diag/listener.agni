@@ -27,12 +27,7 @@ const NO_SLOT: u32 = 4294967295;
 pub interface MetricListener {
     /// Invoked synchronously when a `Counter`, `CounterF64`, `Gauge`, `GaugeF64`, or `Histogram`
     /// records a measurement.
-    fn on_metric(
-        
-        info: &InstrumentInfo,
-        value: MetricValue,
-        tags: Slice<Tag>
-    );
+    fn on_metric(info: &InstrumentInfo, value: MetricValue, tags: Slice<Tag>);
 }
 
 /// Listener receiving completed `SpanRecord`s when spans end.

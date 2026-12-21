@@ -93,8 +93,8 @@ auto ParseSyntax(Source& source, LanguageMode languageMode) -> std::optional<Syn
 {
     Syntax result;
     Module module;
-    if (!TryValidateLexParse(source, &result.m_Trivia,
-                             {.m_Layout = &result.m_Layout, .m_LanguageMode = languageMode}, module) ||
+    if (!TryValidateLexParse(source, &result.m_Trivia, {.m_Layout = &result.m_Layout, .m_LanguageMode = languageMode},
+                             module) ||
         !source.m_Diagnostics.empty())
     {
         return std::nullopt;
@@ -887,13 +887,9 @@ class Formatter
             {
                 hasComma = true;
             }
-            if (prev && SpaceBetween(prev, item))
+            if (!prev || SpaceBetween(prev, item))
             {
-                ++len;
-            }
-            else if (!prev)
-            {
-                ++len; // leading space after `:`
+                ++len; // leading space after `:` when !prev
             }
             len += Columns(item.m_Text);
             prev = &item;
@@ -911,20 +907,16 @@ class Formatter
                 for (size_t m = k + 1; m <= k_NestedEnd; ++m)
                 {
                     const auto& nested = m_Items[m];
-                    if (nested.m_LineComment || nested.m_StatementEnd || nested.m_Text.find('\n') != std::string::npos ||
-                        (nested.m_Comment &&
-                         (NewlineBetween(m_Items[m - 1].m_Span.m_End, nested.m_Span.m_Start) ||
-                          (m + 1 < m_Items.size() &&
-                           NewlineBetween(nested.m_Span.m_End, m_Items[m + 1].m_Span.m_Start)))) ||
+                    if (nested.m_LineComment || nested.m_StatementEnd ||
+                        nested.m_Text.find('\n') != std::string::npos ||
+                        (nested.m_Comment && (NewlineBetween(m_Items[m - 1].m_Span.m_End, nested.m_Span.m_Start) ||
+                                              (m + 1 < m_Items.size() &&
+                                               NewlineBetween(nested.m_Span.m_End, m_Items[m + 1].m_Span.m_Start)))) ||
                         (Opening(nested) && Hard(nested.m_Role) && m_Closing[m] > m + 1))
                     {
                         return std::nullopt;
                     }
-                    if (!nested.m_Comment && SpaceBetween(prev, nested))
-                    {
-                        ++len;
-                    }
-                    else if (nested.m_Comment)
+                    if (nested.m_Comment || SpaceBetween(prev, nested))
                     {
                         ++len;
                     }
@@ -952,9 +944,9 @@ class Formatter
                 return;
             }
             const auto& item = m_Items[i];
-            const bool k_IsBetaTypeKw = m_Options.m_LanguageMode == LanguageMode::Beta2026 &&
-                                        context == SyntaxLayout::Role::None && !item.m_Comment &&
-                                        (item.m_Text == "struct" || item.m_Text == "enum" || item.m_Text == "interface");
+            const bool k_IsBetaTypeKw =
+                m_Options.m_LanguageMode == LanguageMode::Beta2026 && context == SyntaxLayout::Role::None &&
+                !item.m_Comment && (item.m_Text == "struct" || item.m_Text == "enum" || item.m_Text == "interface");
             // R4-14 (D949): `fn f(..): &T from a, b {` keeps its source list on the
             // head line too.
             if (!item.m_Comment && (item.m_Text == "impl" || BorrowSources(i, end, previous)))
@@ -1128,11 +1120,7 @@ class Formatter
             }
             else if (item.m_Text == ",")
             {
-                if (conformanceWrapped)
-                {
-                    m_Out.Line();
-                }
-                else if (multi && context != SyntaxLayout::Role::Control && !conformanceHead)
+                if (conformanceWrapped || (multi && context != SyntaxLayout::Role::Control && !conformanceHead))
                 {
                     m_Out.Line();
                 }

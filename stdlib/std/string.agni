@@ -33,7 +33,16 @@ import std::string::utf8;
 import std::string::utf8::Utf8Error;
 
 /// Owned, growable, always well-formed UTF-8 text. Invariant: `bytes` holds well-formed UTF-8.
-pub struct String: Eq, Eq<StringView>, ops::Order, Hash, fmt::Describe, Text, fmt::Handler, ops::Clone {
+pub struct String:
+    Eq,
+    Eq<StringView>,
+    ops::Order,
+    Hash,
+    fmt::Describe,
+    Text,
+    fmt::Handler,
+    ops::Clone
+{
     bytes: ArrayList<u8>;
 }
 
@@ -343,7 +352,7 @@ mut fn String.try_push_repeated(byte: u8, count: u64) fails AllocError {
 }
 
 mut fn String.try_append_padded(
-    
+
     text: Slice<u8>,
     zeros: u64,
     align: i64,
@@ -417,7 +426,7 @@ pub mut fn String.fmt_char(value: char, align: i64): bool {
 }
 
 mut fn String.fmt_digits(
-    
+
     magnitude: u64,
     sign: u8,
     radix: u64,
@@ -472,13 +481,7 @@ mut fn String.fmt_digits(
 }
 
 /// Appends an unsigned integer hole (`D` / `X` / `x` / `B`).
-pub mut fn String.fmt_unsigned(
-    
-    value: u64,
-    align: i64,
-    spec: u8,
-    digits: u64
-): bool {
+pub mut fn String.fmt_unsigned(value: u64, align: i64, spec: u8, digits: u64): bool {
     if (spec == 0x58) {
         return self.fmt_digits(value, 0, 16, true, digits, align);
     }
@@ -493,7 +496,7 @@ pub mut fn String.fmt_unsigned(
 
 /// Appends a signed integer hole (`D` / `X` / `x` / `B`).
 pub mut fn String.fmt_signed(
-    
+
     value: i64,
     bits: u64,
     align: i64,
@@ -515,7 +518,7 @@ pub mut fn String.fmt_signed(
 
 /// Appends a floating-point hole (`{v}` shortest round-trip or `{v:F[n]}` fixed).
 pub mut fn String.fmt_float(
-    
+
     value: f64,
     bits: u64,
     align: i64,
@@ -883,11 +886,7 @@ pub mut fn Chars.next(): char? {
 /// (including empty `from`), or `AllocError`.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub move fn StringView.try_replace(
-    
-    from: StringView,
-    to: StringView
-): String fails AllocError {
+pub move fn StringView.try_replace(from: StringView, to: StringView): String fails AllocError {
     var out = String::new();
     let bytes = self.bytes();
     let len = bytes.len();

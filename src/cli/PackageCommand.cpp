@@ -86,9 +86,8 @@ auto RunNew(const ProjectOptions& options, const ProjectReport& report) -> std::
         if (k_Mode == Agni::LanguageMode::Beta2026)
         {
             const auto k_Entry = options.m_Library ? (k_Dest / "src" / "lib.agni") : (k_Dest / "src" / "main.agni");
-            const std::string k_Source = options.m_Library
-                                             ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
-                                             : "module main;\n\nfn main(): i32 { return 0; }\n";
+            const std::string k_Source = options.m_Library ? "module lib;\n\npub fn value(): i32 { return 42; }\n"
+                                                           : "module main;\n\nfn main(): i32 { return 0; }\n";
             if (auto ok = Agni::TryReplaceFileContents(k_Entry, k_Source); !ok)
             {
                 return std::unexpected(Cp::Error("", ok.error()));

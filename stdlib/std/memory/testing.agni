@@ -80,7 +80,7 @@ pub unsafe fn Failing.free(block: u8*, layout: Layout) {
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn Failing.realloc(
-    
+
     block: u8*,
     old: Layout,
     new_size: usize
@@ -185,7 +185,7 @@ pub unsafe fn Counting.free(block: u8*, layout: Layout) {
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn Counting.realloc(
-    
+
     block: u8*,
     old: Layout,
     new_size: usize

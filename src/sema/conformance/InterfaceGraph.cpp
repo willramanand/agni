@@ -170,7 +170,30 @@ struct CycleFrame
     std::string m_ArgsText;
 };
 
-void CheckCyclesDfs(Program& program, Interface& current, const std::vector<Type>& currentArgs,
+void PoisonInterface(const Program& program, const Interface* target)
+{
+    if (!target)
+    {
+        return;
+    }
+    for (const auto& u : program.m_Units)
+    {
+        if (u->m_Module.m_Name != target->m_ModuleName)
+        {
+            continue;
+        }
+        for (auto& iface : u->m_Module.m_Interfaces)
+        {
+            if (&iface == target)
+            {
+                iface.m_Poisoned = true;
+                return;
+            }
+        }
+    }
+}
+
+void CheckCyclesDfs(Program& program, const Interface& current, const std::vector<Type>& currentArgs,
                     const std::string& currentArgsText, std::vector<CycleFrame>& stack,
                     std::set<const Interface*>& clean)
 {
@@ -186,14 +209,14 @@ void CheckCyclesDfs(Program& program, Interface& current, const std::vector<Type
             continue;
         }
         const Interface* nextIface = parent.m_Resolved;
-        std::vector<Type> nextArgs = BuildParentArgs(program, current, currentArgs, parent.m_Args, nullptr);
-        std::string nextArgsText = CanonicalInterfaceArgs(nextArgs);
+        const auto k_NextArgs = BuildParentArgs(program, current, currentArgs, parent.m_Args, nullptr);
+        const auto k_NextArgsText = CanonicalInterfaceArgs(k_NextArgs);
 
         bool foundCycle = false;
         size_t cycleStart = 0;
         for (size_t i = 0; i < stack.size(); ++i)
         {
-            if (stack[i].m_Interface == nextIface && stack[i].m_ArgsText == nextArgsText)
+            if (stack[i].m_Interface == nextIface && stack[i].m_ArgsText == k_NextArgsText)
             {
                 foundCycle = true;
                 cycleStart = i;
@@ -222,22 +245,21 @@ void CheckCyclesDfs(Program& program, Interface& current, const std::vector<Type
             {
                 pathFrames.emplace_back(f.m_Interface, f.m_ArgsText);
             }
-            const std::string k_Path = FormatCyclePath(pathFrames, cycleStart, *nextIface, nextArgsText);
-            const std::string k_Message =
-                depthExceeded
-                    ? "expanding generic interface inheritance cycle (depth limit " +
-                          std::to_string(k_MaxParentExpansionDepth) + "): " + k_Path
-                    : "interface inheritance cycle detected: " + k_Path;
-            if (Unit* owner = FindInterfaceUnit(program, current))
+            const std::string k_Path = FormatCyclePath(pathFrames, cycleStart, *nextIface, k_NextArgsText);
+            const std::string k_Message = depthExceeded
+                                              ? "expanding generic interface inheritance cycle (depth limit " +
+                                                    std::to_string(k_MaxParentExpansionDepth) + "): " + k_Path
+                                              : "interface inheritance cycle detected: " + k_Path;
+            if (const Unit* owner = FindInterfaceUnit(program, current))
             {
-                RecordFailure(*owner->m_Source, Diagnostic{"E0102", k_Message, parent.m_Span,
-                                                           owner->m_Source->Locate(parent.m_Span)});
+                RecordFailure(*owner->m_Source,
+                              Diagnostic{"E0102", k_Message, parent.m_Span, owner->m_Source->Locate(parent.m_Span)});
             }
             for (size_t i = cycleStart; i < stack.size(); ++i)
             {
-                const_cast<Interface*>(stack[i].m_Interface)->m_Poisoned = true;
+                PoisonInterface(program, stack[i].m_Interface);
             }
-            const_cast<Interface*>(nextIface)->m_Poisoned = true;
+            PoisonInterface(program, nextIface);
             continue;
         }
         // Only expand further if we haven't hit depth limit; for non-generic interfaces
@@ -248,7 +270,7 @@ void CheckCyclesDfs(Program& program, Interface& current, const std::vector<Type
         }
         // Also guard against expanding generic cycles faster than depth 32: if nextIface
         // is already on stack with different args, continue until either repeat or depth 32.
-        CheckCyclesDfs(program, *const_cast<Interface*>(nextIface), nextArgs, nextArgsText, stack, clean);
+        CheckCyclesDfs(program, *nextIface, k_NextArgs, k_NextArgsText, stack, clean);
     }
     stack.pop_back();
     if (!current.m_Poisoned && current.m_Generics.empty())
@@ -270,19 +292,7 @@ auto CanonicalInterfaceArgs(const std::vector<Type>& args) -> std::string
     return text;
 }
 
-auto FindInterfaceUnit(Program& program, const Interface& interface) -> Unit*
-{
-    for (const auto& u : program.m_Units)
-    {
-        if (u->m_Module.m_Name == interface.m_ModuleName)
-        {
-            return u.get();
-        }
-    }
-    return nullptr;
-}
-
-auto FindInterfaceUnit(const Program& program, const Interface& interface) -> const Unit*
+auto FindInterfaceUnit(const Program& program, const Interface& interface) -> Unit*
 {
     for (const auto& u : program.m_Units)
     {
@@ -332,12 +342,12 @@ void ResolveInterfaceParents(Program& program, const PhaseUnits& units, Declarat
                     {
                         parent.m_Resolved = nullptr;
                         parent.m_Args.clear();
-                        const auto k_Resolved = ResolveInterface(
-                            program, *unit, parent.m_Type, parent.m_Span,
-                            [&]() -> std::expected<Type, SemaBailKind>
-                            {
-                                return ScopedParameter(*unit, interface.m_Span, "Self");
-                            });
+                        const auto k_Resolved =
+                            ResolveInterface(program, *unit, parent.m_Type, parent.m_Span,
+                                             [&]() -> std::expected<Type, SemaBailKind>
+                                             {
+                                                 return ScopedParameter(*unit, interface.m_Span, "Self");
+                                             });
                         if (k_Resolved.m_Bail != SemaBailKind::None)
                         {
                             return k_Resolved.m_Bail;
@@ -393,8 +403,8 @@ void ResolveInterfaceParents(Program& program, const PhaseUnits& units, Declarat
     std::set<const Interface*> clean;
     for (const size_t k_Index : units.DeclarationOrder())
     {
-        auto& unit = program.m_Units[k_Index];
-        for (auto& interface : unit->m_Module.m_Interfaces)
+        const auto& unit = program.m_Units[k_Index];
+        for (const auto& interface : unit->m_Module.m_Interfaces)
         {
             if (interface.m_Parents.empty() || interface.m_Poisoned)
             {
@@ -414,7 +424,7 @@ void ResolveInterfaceParents(Program& program, const PhaseUnits& units, Declarat
     // Pass 3: Populate deterministic flattened vtable slots for non-generic interfaces with parents.
     for (const size_t k_Index : units.DeclarationOrder())
     {
-        auto& unit = program.m_Units[k_Index];
+        const auto& unit = program.m_Units[k_Index];
         for (auto& interface : unit->m_Module.m_Interfaces)
         {
             if (interface.m_Parents.empty() || interface.m_Poisoned || !interface.m_Generics.empty())
@@ -475,28 +485,29 @@ auto CollectTransitiveParents(const Interface& root, const std::vector<Type>& ro
     }
     while (!queue.empty())
     {
-        QueueItem cur = std::move(queue.front());
+        const QueueItem k_Cur = std::move(queue.front());
         queue.pop_front();
-        if (!cur.m_Interface || cur.m_Interface->m_Poisoned)
+        if (!k_Cur.m_Interface || k_Cur.m_Interface->m_Poisoned)
         {
             continue;
         }
-        out.push_back({cur.m_Interface, cur.m_Args, cur.m_OriginSpan, cur.m_Interface->m_UnsafeInterface});
-        if (cur.m_Depth >= k_MaxParentExpansionDepth)
+        out.push_back({k_Cur.m_Interface, k_Cur.m_Args, k_Cur.m_OriginSpan, k_Cur.m_Interface->m_UnsafeInterface});
+        if (k_Cur.m_Depth >= k_MaxParentExpansionDepth)
         {
             continue;
         }
-        for (const auto& parent : cur.m_Interface->m_Parents)
+        for (const auto& parent : k_Cur.m_Interface->m_Parents)
         {
             if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
             {
                 continue;
             }
-            std::vector<Type> args = BuildParentArgs(program, *cur.m_Interface, cur.m_Args, parent.m_Args, selfType);
+            std::vector<Type> args =
+                BuildParentArgs(program, *k_Cur.m_Interface, k_Cur.m_Args, parent.m_Args, selfType);
             std::string argsText = CanonicalInterfaceArgs(args);
             if (seen.emplace(parent.m_Resolved, std::move(argsText)).second)
             {
-                queue.push_back({parent.m_Resolved, std::move(args), parent.m_Span, cur.m_Depth + 1});
+                queue.push_back({parent.m_Resolved, std::move(args), parent.m_Span, k_Cur.m_Depth + 1});
             }
         }
     }

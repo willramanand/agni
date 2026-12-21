@@ -1461,9 +1461,9 @@ void Parser::ParseSignature(Function& f)
                         }
                         parsedDefault = MakeExpr();
                         parsedDefault->m_Kind = Expr::Kind::Integer;
-                        parsedDefault->m_Literal =
-                            (!k_Ch.m_Text.empty() && k_Ch.m_Text.front() == 'b') ? Expr::Literal::Byte
-                                                                                 : Expr::Literal::Char;
+                        parsedDefault->m_Literal = (!k_Ch.m_Text.empty() && k_Ch.m_Text.front() == 'b')
+                                                       ? Expr::Literal::Byte
+                                                       : Expr::Literal::Char;
                         parsedDefault->m_Text = std::to_string(ch);
                         parsedDefault->m_Span = k_Ch.m_Span;
                     }

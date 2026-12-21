@@ -59,6 +59,22 @@ namespace Agni
 
 namespace
 {
+[[nodiscard]]
+auto FindMutableInterface(Unit* owner, const Interface* target) -> Interface*
+{
+    if (!owner || !target)
+    {
+        return nullptr;
+    }
+    for (auto& iface : owner->m_Module.m_Interfaces)
+    {
+        if (&iface == target)
+        {
+            return &iface;
+        }
+    }
+    return nullptr;
+}
 auto ReceiverModeLabel(ReceiverMode mode) noexcept -> std::string_view
 {
     switch (mode)
@@ -128,8 +144,7 @@ auto RejectInterfaceImplDefaults(Source& source, const Function& f, const std::s
     return SemaBailKind::None;
 }
 void CheckConformanceSafetyWithParents(Source& source, bool unsafeMarker, const Interface& interface,
-                                       const std::vector<ReachableInterface>& parents, Span span,
-                                       bool beta2026 = false)
+                                       const std::vector<ReachableInterface>& parents, Span span, bool beta2026 = false)
 {
     if (interface.m_UnsafeInterface)
     {
@@ -337,7 +352,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 const Module* home = resolved.m_Home;
                 Unit* owner = resolved.m_Owner;
                 const std::string& instance = resolved.m_Instance;
-                auto& arguments = resolved.m_Arguments;
+                const std::map<std::string, Type>& arguments = resolved.m_Arguments;
                 auto& instanceArguments = resolved.m_InstanceArguments;
                 const bool k_LocalArgument = resolved.m_LocalArgument;
                 const auto& target = *impl.m_ResolvedTarget;
@@ -531,8 +546,13 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     {
                         parentNamedArgs.emplace(reach.m_Interface->m_Generics[gi].m_Name, reach.m_Args[gi]);
                     }
-                    contracts.push_back({reach.m_Interface, FindInterfaceUnit(program, *reach.m_Interface),
-                                         std::move(parentNamedArgs), reach.m_Args, k_ParentArgsText, {}, reused});
+                    contracts.push_back({reach.m_Interface,
+                                         FindInterfaceUnit(program, *reach.m_Interface),
+                                         std::move(parentNamedArgs),
+                                         reach.m_Args,
+                                         k_ParentArgsText,
+                                         {},
+                                         reused});
                 }
                 std::optional<TypeParameters> stmtScope;
                 if (!impl.m_StatementGenerics.empty())
@@ -591,15 +611,14 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     m_AssociatedChecks.Enqueue(
                         {&unit, targetContract.m_Owner, targetContract.m_Interface, a.m_Name, k_AssocType, a.m_Span});
                 }
-                for (auto& sc : contracts)
+                for (const auto& sc : contracts)
                 {
                     if (sc.m_Reused)
                     {
                         continue;
                     }
-                    const std::string k_ContractWhat =
-                        DisplayType(target) + " impl " +
-                        (sc.m_Interface == interface ? k_Path : sc.m_Interface->m_Name);
+                    const std::string k_ContractWhat = DisplayType(target) + " impl " +
+                                                       (sc.m_Interface == interface ? k_Path : sc.m_Interface->m_Name);
                     for (const auto& r : sc.m_Interface->m_Types)
                     {
                         if (!sc.m_Types.contains(r.m_Name))
@@ -612,12 +631,18 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                                                   impl.m_Span));
                         }
                     }
-                    if (const auto k_Bail = m_Constants.CheckNonThrowing(
-                            program, unit, sc.m_Owner, *const_cast<Interface*>(sc.m_Interface),
-                            impl.m_Target.m_Name.Str(), k_Key, k_ContractWhat, impl.m_Span);
-                        k_Bail != SemaBailKind::None)
+                    Interface* mutableInterface = FindMutableInterface(
+                        sc.m_Owner ? sc.m_Owner : FindInterfaceUnit(program, *sc.m_Interface), sc.m_Interface);
+                    assert(mutableInterface != nullptr);
+                    if (mutableInterface)
                     {
-                        return k_Bail;
+                        if (const auto k_Bail = m_Constants.CheckNonThrowing(
+                                program, unit, sc.m_Owner, *mutableInterface, impl.m_Target.m_Name.Str(), k_Key,
+                                k_ContractWhat, impl.m_Span);
+                            k_Bail != SemaBailKind::None)
+                        {
+                            return k_Bail;
+                        }
                     }
                     // D475: `T.Name` maps through this once a generic instance binds T.
                     if (&unit == program.m_Units[0].get() &&
@@ -685,8 +710,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     for (auto& [sc, r] : matchedReqs)
                     {
                         implemented[{sc->m_Interface, sc->m_ArgumentsText}].insert(k_Method);
-                        const std::string k_ReqPath =
-                            sc->m_Interface == interface ? k_Path : sc->m_Interface->m_Name;
+                        const std::string k_ReqPath = sc->m_Interface == interface ? k_Path : sc->m_Interface->m_Name;
                         if (const auto k_Bail = RejectInterfaceImplDefaults(source, f, k_ReqPath, r->m_Name, k_What);
                             k_Bail != SemaBailKind::None)
                         {
@@ -707,14 +731,15 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                         {
                             return k_Bail;
                         }
-                        RequirementBindings c{sc->m_Owner, &target, sc->m_Types, sc->m_Interface, sc->m_NamedArgs};
-                        if (const auto k_Bail = CheckLendingImplementation(source, *c.m_Interface, *r, f);
+                        const RequirementBindings k_C{sc->m_Owner, &target, sc->m_Types, sc->m_Interface,
+                                                      sc->m_NamedArgs};
+                        if (const auto k_Bail = CheckLendingImplementation(source, *k_C.m_Interface, *r, f);
                             k_Bail != SemaBailKind::None)
                         {
                             return k_Bail;
                         }
                         SemaBailKind matchBail = SemaBailKind::None;
-                        const bool k_Same = m_Requirements.MatchesNonThrowing(*r, f, c, matchBail);
+                        const bool k_Same = m_Requirements.MatchesNonThrowing(*r, f, k_C, matchBail);
                         if (matchBail != SemaBailKind::None)
                         {
                             return matchBail;
@@ -756,8 +781,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                     {
                         continue;
                     }
-                    const std::string k_ContractPath =
-                        sc.m_Interface == interface ? k_Path : sc.m_Interface->m_Name;
+                    const std::string k_ContractPath = sc.m_Interface == interface ? k_Path : sc.m_Interface->m_Name;
                     const std::string k_ContractWhat = DisplayType(target) + " impl " + k_ContractPath;
                     const bool k_ContractExposed = sc.m_Interface->m_PublicSymbol && typePublic;
                     for (const auto& r : sc.m_Interface->m_Requirements)
@@ -790,29 +814,30 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                                         }
                                     }
                                 }
-                                std::string k_Link = "agni_fn_" + unit.m_Module.m_Name + "$stmt$" +
-                                                     std::to_string(index) + '$' + k_Key;
+                                std::string link =
+                                    "agni_fn_" + unit.m_Module.m_Name + "$stmt$" + std::to_string(index) + '$' + k_Key;
                                 if (contracts.size() > 1 || !sc.m_ArgumentsText.empty())
                                 {
-                                    k_Link += '$' + SanitizeLinkToken(sc.m_Interface->m_Name);
+                                    link += '$' + SanitizeLinkToken(sc.m_Interface->m_Name);
                                     if (!sc.m_ArgumentsText.empty())
                                     {
-                                        k_Link += '$' + SanitizeLinkToken(sc.m_ArgumentsText);
+                                        link += '$' + SanitizeLinkToken(sc.m_ArgumentsText);
                                     }
                                 }
-                                k_Link += '.' + r.m_Name;
+                                link += '.' + r.m_Name;
                                 const auto k_MergedTypes = MergeParentAssociatedTypes(
                                     program, *sc.m_Interface, sc.m_InstanceArgs, target, k_TargetKey, sc.m_Types);
                                 Function* fn = SynthesizeDefaultMethod(
                                     program, m_Defaults, unit, *sc.m_Interface, r, target, impl.m_Target.m_Name.Str(),
-                                    k_Link, impl.m_Span, k_ContractExposed,
+                                    link, impl.m_Span, k_ContractExposed,
                                     impl.m_StatementGenerics.empty() ? nullptr : &impl.m_StatementGenerics,
                                     sc.m_InstanceArgs, k_MergedTypes, index);
                                 program.m_ConformanceMethods[{sc.m_Interface, k_Key, sc.m_ArgumentsText, r.m_Name}] = {
                                     fn, &module};
                                 if (r.m_AsyncFunction)
                                 {
-                                    RecordAssociatedOperation(program, unit, operationSource, *fn, r.m_Name, sc.m_Types);
+                                    RecordAssociatedOperation(program, unit, operationSource, *fn, r.m_Name,
+                                                              sc.m_Types);
                                 }
                                 if (const auto k_StIt = program.m_Structures->find(k_Key);
                                     k_StIt != program.m_Structures->end())
@@ -1030,8 +1055,8 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                     return k_Bail;
                 }
                 RequirementBindings c{resolved.m_Owner, &target, {}, resolved.m_Interface, resolved.m_Arguments};
-                list.push_back({&decl, std::move(resolved), std::move(c), k_Key, arguments, false,
-                                decl.m_DelegateField, decl.m_DelegateSpan});
+                list.push_back({&decl, std::move(resolved), std::move(c), k_Key, arguments, false, decl.m_DelegateField,
+                                decl.m_DelegateSpan});
                 return SemaBailKind::None;
             });
         k_NoteFailure();
@@ -1042,7 +1067,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
     std::vector<ListConformance> inheritedEntries;
     for (size_t i = 0; i < k_ExplicitCount; ++i)
     {
-        auto& entry = list[i];
+        const auto& entry = list[i];
         auto& decl = *entry.m_Declaration;
         if (decl.m_Poisoned || !entry.m_Interface.m_Interface || !decl.m_ResolvedTarget)
         {
@@ -1062,8 +1087,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 continue;
             }
             const std::string k_ParentArgs = CanonicalInterfaceArgs(reach.m_Args);
-            const std::string k_ParentInstance =
-                reach.m_Interface->m_ModuleName + '.' + reach.m_Interface->m_Name;
+            const std::string k_ParentInstance = reach.m_Interface->m_ModuleName + '.' + reach.m_Interface->m_Name;
             auto& parentLists = m_Declared[{k_ParentInstance, target.m_Name.Str()}];
             if (std::ranges::find(parentLists, reach.m_Args) != parentLists.end())
             {
@@ -1072,8 +1096,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                 {
                     const auto k_RecordConflict = [&](ListConformance& existing)
                     {
-                        if (existing.m_IsInherited &&
-                            existing.m_Interface.m_Interface == reach.m_Interface &&
+                        if (existing.m_IsInherited && existing.m_Interface.m_Interface == reach.m_Interface &&
                             existing.m_Arguments == k_ParentArgs &&
                             existing.m_Declaration->m_Target.m_Name == decl.m_Target.m_Name &&
                             !existing.m_DelegateField.empty() && existing.m_DelegateField != k_DelegateField)
@@ -1124,16 +1147,10 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
             {
                 parentNamedArgs.emplace(reach.m_Interface->m_Generics[gi].m_Name, reach.m_Args[gi]);
             }
-            ResolvedInterface parentResolved{const_cast<Interface*>(reach.m_Interface),
-                                             parentHome,
-                                             parentOwner,
-                                             k_ParentInstance,
-                                             parentNamedArgs,
-                                             reach.m_Args,
-                                             false,
-                                             SemaBailKind::None};
-            RequirementBindings parentBindings{parentOwner, &target, {}, reach.m_Interface,
-                                               std::move(parentNamedArgs)};
+            Interface* mutableParent = FindMutableInterface(parentOwner, reach.m_Interface);
+            ResolvedInterface parentResolved{mutableParent,   parentHome,   parentOwner, k_ParentInstance,
+                                             parentNamedArgs, reach.m_Args, false,       SemaBailKind::None};
+            RequirementBindings parentBindings{parentOwner, &target, {}, reach.m_Interface, std::move(parentNamedArgs)};
             inheritedEntries.push_back({&decl, std::move(parentResolved), std::move(parentBindings), k_EntryKey,
                                         k_ParentArgs, true, k_DelegateField, k_DelegateSpan});
         }
@@ -1380,9 +1397,9 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
             placed.insert(idx);
             order.push_back(idx);
         };
-        for (const auto& [k_Unused, indices] : delegatedByStruct)
+        for (const auto& [k_Unused, k_Indices] : delegatedByStruct)
         {
-            for (const size_t k_Idx : indices)
+            for (const size_t k_Idx : k_Indices)
             {
                 k_TopoVisit(k_TopoVisit, k_Idx);
             }
@@ -1406,8 +1423,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
             {
                 Interface& interface = *entry.m_Interface.m_Interface;
                 const auto& target = *decl.m_ResolvedTarget;
-                const std::string k_Path =
-                    entry.m_IsInherited ? interface.m_Name : decl.m_InterfaceType.m_Name.Str();
+                const std::string k_Path = entry.m_IsInherited ? interface.m_Name : decl.m_InterfaceType.m_Name.Str();
                 const auto k_RequirementSite = [&](Diagnostic d, Span span, const char* what) -> SemaBailKind
                 {
                     if (entry.m_Interface.m_Owner)
@@ -1447,8 +1463,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         // For delegated conformances, inherit the field's associated type if unambiguous.
                         if (validatedDelegation)
                         {
-                            const std::string k_FieldKey =
-                                ConformanceKey(program, validatedDelegation->m_FieldType);
+                            const std::string k_FieldKey = ConformanceKey(program, validatedDelegation->m_FieldType);
                             const std::string k_FieldWithArgs = k_FieldKey + '|' + entry.m_Arguments;
                             auto table = program.m_AssociatedTypes.find({&interface, k_FieldWithArgs});
                             if (table == program.m_AssociatedTypes.end())
@@ -1546,8 +1561,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         {
                             if (&other == &entry || other.m_Declaration->m_Poisoned ||
                                 other.m_Declaration->m_Target.m_Name != decl.m_Target.m_Name ||
-                                !other.m_Interface.m_Interface ||
-                                other.m_Interface.m_Interface == &interface)
+                                !other.m_Interface.m_Interface || other.m_Interface.m_Interface == &interface)
                             {
                                 continue;
                             }
@@ -1563,16 +1577,22 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                     o.m_DefaultTemplate != r.m_DefaultTemplate)
                                 {
                                     const std::string k_OtherPath =
-                                        other.m_IsInherited
-                                            ? other.m_Interface.m_Interface->m_Name
-                                            : other.m_Declaration->m_InterfaceType.m_Name.Str();
-                                    return FailNonThrowing(
-                                        source, "E0416",
-                                        "'" + r.m_Name + "' has colliding default implementations from " + k_Path +
-                                            " and " + k_OtherPath + " for " + DisplayType(target) +
-                                            "; implement `fn " + decl.m_Target.m_Name.Str() + '.' + r.m_Name +
-                                            "` or qualified members explicitly",
-                                        decl.m_Span);
+                                        other.m_IsInherited ? other.m_Interface.m_Interface->m_Name
+                                                            : other.m_Declaration->m_InterfaceType.m_Name.Str();
+                                    std::string message = "'";
+                                    message += r.m_Name;
+                                    message += "' has colliding default implementations from ";
+                                    message += k_Path;
+                                    message += " and ";
+                                    message += k_OtherPath;
+                                    message += " for ";
+                                    message += DisplayType(target);
+                                    message += "; implement `fn ";
+                                    message += decl.m_Target.m_Name.Str();
+                                    message += '.';
+                                    message += r.m_Name;
+                                    message += "` or qualified members explicitly";
+                                    return FailNonThrowing(source, "E0416", std::move(message), decl.m_Span);
                                 }
                             }
                         }
@@ -1594,22 +1614,21 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                                             return o.m_Name == r.m_Name;
                                                         });
                                                 });
-                        std::string k_Link =
-                            "agni_fn_" + unit.m_Module.m_Name + '$' + decl.m_Target.m_Name.Str();
+                        std::string link = "agni_fn_" + unit.m_Module.m_Name + '$' + decl.m_Target.m_Name.Str();
                         if (k_NeedsLinkQualify)
                         {
-                            k_Link += '$' + SanitizeLinkToken(interface.m_Name);
+                            link += '$' + SanitizeLinkToken(interface.m_Name);
                             if (!entry.m_Arguments.empty())
                             {
-                                k_Link += '$' + SanitizeLinkToken(entry.m_Arguments);
+                                link += '$' + SanitizeLinkToken(entry.m_Arguments);
                             }
                         }
-                        k_Link += '.' + r.m_Name;
-                        const auto k_MergedTypes = MergeParentAssociatedTypes(
-                            program, interface, entry.m_Interface.m_InstanceArguments, target, entry.m_Key,
-                            entry.m_Bindings.m_Types);
+                        link += '.' + r.m_Name;
+                        const auto k_MergedTypes =
+                            MergeParentAssociatedTypes(program, interface, entry.m_Interface.m_InstanceArguments,
+                                                       target, entry.m_Key, entry.m_Bindings.m_Types);
                         f = SynthesizeDefaultMethod(program, m_Defaults, unit, interface, r, target,
-                                                    decl.m_Target.m_Name.Str(), k_Link, decl.m_Span, k_Exposed,
+                                                    decl.m_Target.m_Name.Str(), link, decl.m_Span, k_Exposed,
                                                     ownerGenerics, entry.m_Interface.m_InstanceArguments,
                                                     k_MergedTypes);
                         if (const auto k_StIt = program.m_Structures->find(entry.m_Key);
@@ -1621,8 +1640,8 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                     std::make_unique<std::map<std::string, std::pair<Function*, const Module*>>>();
                             }
                             (*k_StIt->second->m_InterfaceMethods)[r.m_Name] = {f, &module};
-                            if (!TypeMentionsParameter(target) && k_StIt->second->m_Linear &&
-                                !f->m_AssociatedSyntax && IsByValueSelfParameter(f->m_Parameters))
+                            if (!TypeMentionsParameter(target) && k_StIt->second->m_Linear && !f->m_AssociatedSyntax &&
+                                IsByValueSelfParameter(f->m_Parameters))
                             {
                                 f->m_LinearConsumer = true;
                                 auto& consumers = k_StIt->second->m_LinearConsumers;
@@ -1647,14 +1666,14 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         // D06: check for conflicting delegated fields converging on the same deduplicated parent.
                         if (!entry.m_ConflictingDelegates.empty())
                         {
-                            return FailNonThrowing(
-                                source, "E0416",
-                                "'" + r.m_Name + "' is ambiguously delegated for " + DisplayType(target) +
-                                    " through field '" + entry.m_DelegateField + "' (" + k_Path +
-                                    ") and field '" + entry.m_ConflictingDelegates[0].first + "' (" +
-                                    entry.m_ConflictingDelegates[0].second + "); implement `fn " +
-                                    decl.m_Target.m_Name.Str() + '.' + r.m_Name + "` explicitly",
-                                decl.m_Span);
+                            return FailNonThrowing(source, "E0416",
+                                                   "'" + r.m_Name + "' is ambiguously delegated for " +
+                                                       DisplayType(target) + " through field '" +
+                                                       entry.m_DelegateField + "' (" + k_Path + ") and field '" +
+                                                       entry.m_ConflictingDelegates[0].first + "' (" +
+                                                       entry.m_ConflictingDelegates[0].second + "); implement `fn " +
+                                                       decl.m_Target.m_Name.Str() + '.' + r.m_Name + "` explicitly",
+                                                   decl.m_Span);
                         }
                         // D06: check for competing distinct delegated fields providing the same requirement name.
                         for (const auto& other : list)
@@ -1671,25 +1690,35 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                             {
                                 continue;
                             }
-                            const bool k_OtherRequires = std::ranges::any_of(
-                                other.m_Interface.m_Interface->m_Requirements,
-                                [&](const Function& o)
-                                {
-                                    return o.m_Name == r.m_Name && !o.m_DefaultTemplate;
-                                });
+                            const bool k_OtherRequires =
+                                std::ranges::any_of(other.m_Interface.m_Interface->m_Requirements,
+                                                    [&](const Function& o)
+                                                    {
+                                                        return o.m_Name == r.m_Name && !o.m_DefaultTemplate;
+                                                    });
                             if (k_OtherRequires)
                             {
-                                const std::string k_OtherPath =
-                                    other.m_IsInherited ? other.m_Interface.m_Interface->m_Name
-                                                        : other.m_Declaration->m_InterfaceType.m_Name.Str();
-                                return FailNonThrowing(
-                                    source, "E0416",
-                                    "'" + r.m_Name + "' is ambiguously delegated for " + DisplayType(target) +
-                                        " through field '" + entry.m_DelegateField + "' (" + k_Path +
-                                        ") and field '" + other.m_DelegateField + "' (" + k_OtherPath +
-                                        "); implement `fn " + decl.m_Target.m_Name.Str() + '.' + r.m_Name +
-                                        "` explicitly",
-                                    decl.m_Span);
+                                const std::string k_OtherPath = other.m_IsInherited
+                                                                    ? other.m_Interface.m_Interface->m_Name
+                                                                    : other.m_Declaration->m_InterfaceType.m_Name.Str();
+                                std::string message = "'";
+                                message += r.m_Name;
+                                message += "' is ambiguously delegated for ";
+                                message += DisplayType(target);
+                                message += " through field '";
+                                message += entry.m_DelegateField;
+                                message += "' (";
+                                message += k_Path;
+                                message += ") and field '";
+                                message += other.m_DelegateField;
+                                message += "' (";
+                                message += k_OtherPath;
+                                message += "); implement `fn ";
+                                message += decl.m_Target.m_Name.Str();
+                                message += '.';
+                                message += r.m_Name;
+                                message += "` explicitly";
+                                return FailNonThrowing(source, "E0416", std::move(message), decl.m_Span);
                             }
                         }
                         // D07: verify requirement eligibility; report E0413 on ineligible requirements
@@ -1697,14 +1726,13 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                         if (auto reason = IsDelegationEligibleRequirement(r))
                         {
                             hadIneligible = true;
-                            RecordFailure(
-                                source,
-                                Diagnostic{"E0413",
-                                           "requirement '" + r.m_Name + "' of " + k_Path +
-                                               " cannot be delegated through field '" + entry.m_DelegateField +
-                                               "' (" + *reason + "); write `fn " + decl.m_Target.m_Name.Str() + '.' +
-                                               r.m_Name + "` explicitly",
-                                           entry.m_DelegateSpan, source.Locate(entry.m_DelegateSpan)});
+                            RecordFailure(source,
+                                          Diagnostic{"E0413",
+                                                     "requirement '" + r.m_Name + "' of " + k_Path +
+                                                         " cannot be delegated through field '" +
+                                                         entry.m_DelegateField + "' (" + *reason + "); write `fn " +
+                                                         decl.m_Target.m_Name.Str() + '.' + r.m_Name + "` explicitly",
+                                                     entry.m_DelegateSpan, source.Locate(entry.m_DelegateSpan)});
                             continue;
                         }
                         const bool k_NeedsLinkQualify =
@@ -1725,23 +1753,22 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                                             return o.m_Name == r.m_Name;
                                                         });
                                                 });
-                        std::string k_BaseLink =
-                            "agni_fn_" + unit.m_Module.m_Name + '$' + decl.m_Target.m_Name.Str();
+                        std::string baseLink = "agni_fn_" + unit.m_Module.m_Name + '$' + decl.m_Target.m_Name.Str();
                         if (k_NeedsLinkQualify)
                         {
-                            k_BaseLink += '$' + SanitizeLinkToken(interface.m_Name);
+                            baseLink += '$' + SanitizeLinkToken(interface.m_Name);
                             if (!entry.m_Arguments.empty())
                             {
-                                k_BaseLink += '$' + SanitizeLinkToken(entry.m_Arguments);
+                                baseLink += '$' + SanitizeLinkToken(entry.m_Arguments);
                             }
                         }
-                        k_BaseLink += '.' + r.m_Name;
-                        const auto k_MergedTypes = MergeParentAssociatedTypes(
-                            program, interface, entry.m_Interface.m_InstanceArguments, target, entry.m_Key,
-                            entry.m_Bindings.m_Types);
+                        baseLink += '.' + r.m_Name;
+                        const auto k_MergedTypes =
+                            MergeParentAssociatedTypes(program, interface, entry.m_Interface.m_InstanceArguments,
+                                                       target, entry.m_Key, entry.m_Bindings.m_Types);
                         f = SynthesizeDelegatedMethod(
                             program, unit, m_Requirements, *validatedDelegation->m_Owner, *validatedDelegation,
-                            interface, entry.m_Interface.m_Owner, r, target, decl.m_Target.m_Name.Str(), k_BaseLink,
+                            interface, entry.m_Interface.m_Owner, r, target, decl.m_Target.m_Name.Str(), baseLink,
                             entry.m_DelegateSpan, k_Exposed, ownerGenerics, entry.m_Interface.m_InstanceArguments,
                             k_MergedTypes, entry.m_Bindings.m_Arguments);
                         if (!f)
@@ -1834,14 +1861,18 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                 if (o.m_Name == r.m_Name)
                                 {
                                     const std::string k_OtherPath =
-                                        other.m_IsInherited
-                                            ? other.m_Interface.m_Interface->m_Name
-                                            : other.m_Declaration->m_InterfaceType.m_Name.Str();
-                                    return FailNonThrowing(source, "E0416",
-                                                           "'" + r.m_Name + "' is required by " + k_Path + " and " +
-                                                               k_OtherPath + " with incompatible signatures for " +
-                                                               DisplayType(target) + "; one method cannot meet both",
-                                                           f->m_Span);
+                                        other.m_IsInherited ? other.m_Interface.m_Interface->m_Name
+                                                            : other.m_Declaration->m_InterfaceType.m_Name.Str();
+                                    std::string message = "'";
+                                    message += r.m_Name;
+                                    message += "' is required by ";
+                                    message += k_Path;
+                                    message += " and ";
+                                    message += k_OtherPath;
+                                    message += " with incompatible signatures for ";
+                                    message += DisplayType(target);
+                                    message += "; one method cannot meet both";
+                                    return FailNonThrowing(source, "E0416", std::move(message), f->m_Span);
                                 }
                             }
                         }

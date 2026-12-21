@@ -589,7 +589,7 @@ mut fn Reader.peek_byte(): u8? fails Error {
 }
 
 mut fn Reader.consume_byte(
-    
+
     rec_bytes: &mut usize,
     rec_idx: u64,
     field_idx: usize
@@ -672,7 +672,7 @@ fn finish_field(
 }
 
 mut fn Reader.consume_separator(
-    
+
     rec_bytes: &mut usize,
     rec_idx: u64,
     field_idx: usize
@@ -713,7 +713,7 @@ mut fn Reader.consume_separator(
 }
 
 mut fn Reader.read_quoted_field(
-    
+
     out: &mut Record,
     field_start: usize,
     f_line: u64,
@@ -865,7 +865,7 @@ mut fn Reader.read_quoted_field(
 }
 
 mut fn Reader.read_unquoted_field(
-    
+
     out: &mut Record,
     field_start: usize,
     f_line: u64,
@@ -1005,7 +1005,7 @@ mut fn Reader.read_unquoted_field(
 }
 
 mut fn Reader.finalize_record_count(
-    
+
     field_idx: usize,
     rec_start_line: u64,
     rec_idx: u64
@@ -2418,10 +2418,7 @@ pub fn std::string::String::decode_csv_field(cell: StringView): String fails Err
 }
 /// Appends the UTF-8 bytes of `self` to `out`.
 /// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
-pub fn std::string::String.encode_csv_field(
-    
-    out: &mut ArrayList<u8>
-) fails Error {
+pub fn std::string::String.encode_csv_field(out: &mut ArrayList<u8>) fails Error {
     match out.try_extend_from_slice(self.view().bytes()) {
         ok() => {
             return ok();
@@ -2458,10 +2455,7 @@ pub fn Option<T: DecodeField>::decode_csv_field(cell: StringView): Self fails Er
 Option<T: EncodeField> impl EncodeField;
 /// Encodes `null` as an empty cell `""`, otherwise delegates to `T.encode_csv_field`.
 /// @fails Reports values that cannot be encoded as CSV or a failure producing the output.
-pub fn Option<T: EncodeField>.encode_csv_field(
-    
-    out: &mut ArrayList<u8>
-) fails Error {
+pub fn Option<T: EncodeField>.encode_csv_field(out: &mut ArrayList<u8>) fails Error {
     if let inner = self {
         return inner.encode_csv_field(out);
     }

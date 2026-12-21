@@ -581,7 +581,7 @@ pub move fn Builder.start<
 /// Runs a void-returning `f` on a new thread with these settings; the OS error when it cannot start one.
 /// @fails Reports an OS refusal to start the thread.
 pub move fn Builder.start_void<F: FnOnce(): void + Transfer>(
-    
+
     f: F
 ): VoidJoinHandle fails io_error::IoError {
     let label = try self.validate_label();

@@ -54,9 +54,9 @@ auto IsDelegationEligibleRequirement(const Function& r) -> std::optional<std::st
 [[nodiscard]]
 auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMatcher& requirements,
                                const Structure& owner, const ValidatedDelegation& targetField,
-                               const Interface& interface, Unit* interfaceUnit, const Function& r,
-                               const Type& target, const std::string& targetSpelling, const std::string& linkName,
-                               Span conformanceSpan, bool exposed, const std::vector<GenericParam>* ownerGenerics,
+                               const Interface& interface, Unit* interfaceUnit, const Function& r, const Type& target,
+                               const std::string& targetSpelling, const std::string& linkName, Span conformanceSpan,
+                               bool exposed, const std::vector<GenericParam>* ownerGenerics,
                                const std::vector<Type>& interfaceArgs,
                                const std::map<std::string, Type>& associatedTypes,
                                const std::map<std::string, Type>& namedInterfaceArgs) -> Function*;

@@ -735,9 +735,9 @@ auto Checker::PayloadlessVariantReceiver(const Expr& e) -> bool
     {
         boundary = e.m_Text.find('.', boundary + (i == 0 ? 0 : 1));
     }
-    if (e.m_ModuleSegments &&
-        (m_Module.m_LanguageMode == LanguageMode::Beta2026 && e.m_TypeLevelPath ? k_TagDot < boundary || k_Last <= boundary
-                                                                                : k_TagDot <= boundary))
+    if (e.m_ModuleSegments && (m_Module.m_LanguageMode == LanguageMode::Beta2026 && e.m_TypeLevelPath
+                                   ? k_TagDot < boundary || k_Last <= boundary
+                                   : k_TagDot <= boundary))
     {
         return false; // `q::v.m`: the variant needs its enum
     }

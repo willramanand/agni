@@ -446,8 +446,8 @@ auto GenericAt(const Analysis& analysis, size_t offset) -> std::optional<Generic
                                                      {
                                                          return t.m_Span.m_Start < use.m_End;
                                                      });
-            if (k_Next != tokens.end() && (k_Next->m_Text == "." || k_Next->m_Text == "::") && k_Next + 1 != tokens.end() &&
-                k_Next[1].m_Kind == Token::Kind::Word && k_Inside(k_Next[1].m_Span))
+            if (k_Next != tokens.end() && (k_Next->m_Text == "." || k_Next->m_Text == "::") &&
+                k_Next + 1 != tokens.end() && k_Next[1].m_Kind == Token::Kind::Word && k_Inside(k_Next[1].m_Span))
             {
                 return GenericHit{site, &unit, use, k_Next[1].m_Span};
             }
@@ -543,17 +543,13 @@ auto MethodInstanceNote(const Analysis& analysis, const SymbolReference& found,
     std::string_view restLine = k_Line;
     for (;;)
     {
-        if (restLine.starts_with("pub "))
+        if (restLine.starts_with("pub ") || restLine.starts_with("mut "))
         {
             restLine.remove_prefix(4);
         }
         else if (restLine.starts_with("unsafe "))
         {
             restLine.remove_prefix(7);
-        }
-        else if (restLine.starts_with("mut "))
-        {
-            restLine.remove_prefix(4);
         }
         else if (restLine.starts_with("move "))
         {

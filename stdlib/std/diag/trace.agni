@@ -165,10 +165,7 @@ pub fn TraceId.to_hex(): String {
 
 /// Writes this `TraceId` as 32 lowercase hexadecimal ASCII bytes into `w`.
 /// @fails Write error from `w`.
-pub fn TraceId.write_hex<ref W: io_stream::Write>(
-    
-    w: &mut W
-) fails io_error::IoError {
+pub fn TraceId.write_hex<ref W: io_stream::Write>(w: &mut W) fails io_error::IoError {
     return write_hex_bytes(self.bytes[..], w);
 }
 
@@ -259,10 +256,7 @@ pub fn SpanId.to_hex(): String {
 
 /// Writes this `SpanId` as 16 lowercase hexadecimal ASCII bytes into `w`.
 /// @fails Write error from `w`.
-pub fn SpanId.write_hex<ref W: io_stream::Write>(
-    
-    w: &mut W
-) fails io_error::IoError {
+pub fn SpanId.write_hex<ref W: io_stream::Write>(w: &mut W) fails io_error::IoError {
     return write_hex_bytes(self.bytes[..], w);
 }
 
@@ -476,7 +470,7 @@ pub fn SpanContext.format_traceparent(): String {
 /// Writes this `SpanContext` in W3C `traceparent` format into `w`.
 /// @fails Write error from `w`.
 pub fn SpanContext.write_traceparent<ref W: io_stream::Write>(
-    
+
     w: &mut W
 ) fails io_error::IoError {
     try io_stream::write_all(w, "00-".bytes());
@@ -567,7 +561,10 @@ pub fn SpanStatus::error<ref S: Text>(message: S): SpanStatus {
 
 /// Clones this `SpanStatus`.
 pub fn SpanStatus.clone(): SpanStatus {
-    return SpanStatus { code: self.code, message: String::from(self.message.view()) };
+    return SpanStatus {
+        code: self.code,
+        message: String::from(self.message.view())
+    };
 }
 
 /// Structural equality for `SpanStatus`.
@@ -846,7 +843,7 @@ fn start_span_active(
 ///
 /// Returns an inert zero-allocation `Span` when no `TraceListener` is registered.
 pub fn Tracer.start_span<ref N: Text>(
-    
+
     name: N,
     parent: &SpanContext?,
     kind: SpanKind
@@ -868,7 +865,7 @@ pub fn Tracer.start_span<ref N: Text>(
 ///
 /// Returns an inert zero-allocation `Span` when no `TraceListener` is registered.
 pub fn Tracer.start_span_with_tags<ref N: Text>(
-    
+
     name: N,
     parent: &SpanContext?,
     kind: SpanKind,

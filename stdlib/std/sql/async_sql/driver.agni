@@ -35,12 +35,12 @@ import std::time::duration::Duration;
 /// An asynchronous byte stream underlying `AsyncTransport.stream` (e.g. `AsyncTlsStream`).
 pub interface AsyncStream {
     mut fn poll_read(
-        
+
         cx: &mut task::Cx,
         buf: SliceMut<u8>
     ): task::Poll<Result<usize, io_error::IoError>>;
     mut fn poll_write(
-        
+
         cx: &mut task::Cx,
         bytes: Slice<u8>
     ): task::Poll<Result<usize, io_error::IoError>>;
@@ -112,7 +112,7 @@ pub fn AsyncTransport::of_stream<S: AsyncStream + Transfer>(stream: S): AsyncTra
 
 /// Polls a non-blocking read into `buf`.
 pub mut fn AsyncTransport.poll_read(
-    
+
     cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
@@ -128,7 +128,7 @@ pub mut fn AsyncTransport.poll_read(
 
 /// Polls a non-blocking write of a prefix of `bytes`.
 pub mut fn AsyncTransport.poll_write(
-    
+
     cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
@@ -143,10 +143,7 @@ pub mut fn AsyncTransport.poll_write(
 }
 
 /// Polls flushing buffered outgoing bytes.
-pub mut fn AsyncTransport.poll_flush(
-    
-    cx: &mut task::Cx
-): task::Poll<io_error::IoError?> {
+pub mut fn AsyncTransport.poll_flush(cx: &mut task::Cx): task::Poll<io_error::IoError?> {
     match self {
         .tcp { s } => {
             return s.poll_flush(cx);
@@ -158,10 +155,7 @@ pub mut fn AsyncTransport.poll_flush(
 }
 
 /// Polls shutting down the write half cleanly.
-pub mut fn AsyncTransport.poll_shutdown(
-    
-    cx: &mut task::Cx
-): task::Poll<io_error::IoError?> {
+pub mut fn AsyncTransport.poll_shutdown(cx: &mut task::Cx): task::Poll<io_error::IoError?> {
     match self {
         .tcp { s } => {
             return s.poll_shutdown(cx);
@@ -314,19 +308,13 @@ fn make_tr_flush_op(tr: &mut AsyncTransport): TransportFlushOp {
 
 /// Reads asynchronously into `buf` (`0` = EOF).
 /// @fails Propagates input errors from the underlying stream or operating system.
-pub async mut fn AsyncTransport.read(
-    
-    buf: SliceMut<u8>
-): usize fails io_error::IoError {
+pub async mut fn AsyncTransport.read(buf: SliceMut<u8>): usize fails io_error::IoError {
     return await make_tr_read_op(move self, move buf);
 }
 
 /// Writes all of `bytes` and flushes asynchronously.
 /// @fails Reports a stalled write or an output error. A prefix may already have been written.
-pub async mut fn AsyncTransport.write_all(
-    
-    bytes: Slice<u8>
-) fails io_error::IoError {
+pub async mut fn AsyncTransport.write_all(bytes: Slice<u8>) fails io_error::IoError {
     var done: usize = 0;
     while (done < bytes.len()) {
         let rem = bytes.len() - done;

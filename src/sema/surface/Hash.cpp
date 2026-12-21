@@ -46,7 +46,8 @@ auto ComputeUnitSplitSurfaceHash(const Program& program, size_t unit) -> std::ex
     {
         return std::unexpected(k_Parts.error());
     }
-    auto split = ComputeSplitSurfaceHash(k_Parts->m_Decl, k_Parts->m_Layout, k_Parts->m_BorrowExport, k_Parts->m_InlineBody);
+    auto split =
+        ComputeSplitSurfaceHash(k_Parts->m_Decl, k_Parts->m_Layout, k_Parts->m_BorrowExport, k_Parts->m_InlineBody);
     const auto k_Mode = program.m_Units[unit]->m_Module.m_LanguageMode;
     if (k_Mode != LanguageMode::Legacy)
     {

@@ -821,12 +821,7 @@ drop fn SpawnToken(self: &mut SpawnToken) {
 /// Executor capability allowing structured task `Group`s to spawn sibling child operations concurrently.
 pub interface Spawner {
     /// Registers an unmoved operation slot `(task, poll, scope)` on the executor; returns null when full.
-    mut fn link(
-        
-        task: usize,
-        poll: fn(usize, &mut Cx): bool,
-        scope: usize
-    ): SpawnToken?;
+    mut fn link(task: usize, poll: fn(usize, &mut Cx): bool, scope: usize): SpawnToken?;
 }
 
 /// What one `poll` sees: the waker of the task being polled, ambient cancellation `scope`, and
@@ -992,7 +987,7 @@ pub(pkg) fn Cx.has_spawner(): bool {
 
 /// Std-internal: links an unmoved child operation slot onto the current executor `Spawner`, if present.
 pub(pkg) mut fn Cx.spawn_link(
-    
+
     task: usize,
     poll: fn(usize, &mut Cx): bool,
     scope: usize
@@ -1007,10 +1002,7 @@ pub(pkg) mut fn Cx.spawn_link(
 /// signalled: the registration (dropping it deregisters), or null when the executor has no
 /// reactor (the leaf then waits in place or reports that it cannot).
 /// @fails Reports failure to register the requested wakeup with the active reactor.
-pub mut fn Cx.register(
-    
-    source: &wait::WaitHandle
-): Registration? fails io_error::IoError {
+pub mut fn Cx.register(source: &wait::WaitHandle): Registration? fails io_error::IoError {
     if let reactor = &mut self.hook {
         let registration = try reactor.register(source, self.current.clone());
         return ok(registration);
@@ -1023,7 +1015,7 @@ pub mut fn Cx.register(
 /// ready: the registration (dropping it deregisters), or null when the executor has no reactor.
 /// @fails Reports failure to register the requested wakeup with the active reactor.
 pub mut fn Cx.register_socket(
-    
+
     socket: usize,
     interest: u32
 ): Registration? fails io_error::IoError {
@@ -1068,7 +1060,7 @@ pub interface Reactor {
     /// registers again). The registration deregisters when dropped.
     /// @fails Reports failure to register the requested wakeup with the active reactor.
     mut fn register(
-        
+
         source: &wait::WaitHandle,
         waker: Waker
     ): Registration fails io_error::IoError;
@@ -1076,18 +1068,14 @@ pub interface Reactor {
     /// ready, then wakes `waker` (once). The registration deregisters when dropped.
     /// @fails Reports failure to register the requested wakeup with the active reactor.
     mut fn register_socket(
-        
+
         socket: usize,
         interest: u32,
         waker: Waker
     ): Registration fails io_error::IoError;
     /// Wakes once at or after `at`. Dropping the registration cancels a pending wake.
     /// @fails Reports failure to register the requested wakeup with the active reactor.
-    mut fn register_timer(
-        
-        at: Instant,
-        waker: Waker
-    ): Registration fails io_error::IoError;
+    mut fn register_timer(at: Instant, waker: Waker): Registration fails io_error::IoError;
     /// Interrupts the current or next wait from any thread. Must be safe after shutdown.
     fn waker(): Waker;
 }
@@ -1742,7 +1730,10 @@ pub ref struct Join3<ref A: Operation, ref B: Operation, ref C: Operation>: Oper
 type Join3::Output = (A::Output, B::Output, C::Output);
 
 /// Polls unfinished branches in rotating order; never repolls a finished branch or completed `Join3`.
-pub fn Join3.poll(pin self: &mut Self, cx: &mut Cx): Poll<(A::Output, B::Output, C::Output)> {
+pub fn Join3.poll(
+    pin self: &mut Self,
+    cx: &mut Cx
+): Poll<(A::Output, B::Output, C::Output)> {
     assert(!self.done, "task::Join3 polled after completion");
     let start = self.turn;
     self.turn = (start + 1) % 3;

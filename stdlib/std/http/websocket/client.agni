@@ -89,10 +89,7 @@ pub move fn WsClientConfig.with_subprotocol(proto: StringView): Self fails WsErr
 
 /// Sets the offered `Sec-WebSocket-Protocol` list after validating every RFC 9110 token.
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
-pub move fn WsClientConfig.with_subprotocols(
-    
-    protos: Slice<StringView>
-): Self fails WsError {
+pub move fn WsClientConfig.with_subprotocols(protos: Slice<StringView>): Self fails WsError {
     var list = ArrayList<String>::with_capacity(protos.len());
     var i: usize = 0;
     while (i < protos.len()) {
@@ -113,7 +110,9 @@ pub move fn WsClientConfig.with_subprotocols(
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub move fn WsClientConfig.with_origin(origin: StringView): Self fails WsError {
     if (origin.byte_len() == 0 || !validate_ws_header_value(origin)) {
-        return err(WsError::with_detail(.invalid_header, "invalid WebSocket Origin header"));
+        return err(
+            WsError::with_detail(.invalid_header, "invalid WebSocket Origin header")
+        );
     }
     var next = move self;
     next.origin = String::from(origin);
@@ -124,7 +123,7 @@ pub move fn WsClientConfig.with_origin(origin: StringView): Self fails WsError {
 /// framing headers, and pseudo-headers are rejected).
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub move fn WsClientConfig.with_header(
-    
+
     name: StringView,
     value: StringView
 ): Self fails WsError {

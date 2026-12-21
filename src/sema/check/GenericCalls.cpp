@@ -235,12 +235,11 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         if (!k_Slots)
         {
             const bool k_TooMany = k_Beta && written.size() > k_Plan.m_VisibleCount;
-            const Span k_ErrSpan = k_TooMany
-                                       ? Span{written[k_Plan.m_VisibleCount].m_Span.m_Start,
-                                              written.back().m_Span.m_End}
-                                       : (onType && !written.empty()
-                                              ? Span{written.front().m_Span.m_Start, written.back().m_Span.m_End}
-                                              : GenericNameSpan(m_S, *e));
+            const Span k_ErrSpan =
+                k_TooMany
+                    ? Span{written[k_Plan.m_VisibleCount].m_Span.m_Start, written.back().m_Span.m_End}
+                    : (onType && !written.empty() ? Span{written.front().m_Span.m_Start, written.back().m_Span.m_End}
+                                                  : GenericNameSpan(m_S, *e));
             if (k_TooMany)
             {
                 FailNonthrowing(m_S, "E0102",
@@ -262,8 +261,8 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         }
         for (size_t wi = 0; wi < written.size(); ++wi)
         {
-            const size_t slot = (*k_Slots)[wi];
-            const auto& param = f.m_Generics[slot];
+            const size_t k_Slot = (*k_Slots)[wi];
+            const auto& param = f.m_Generics[k_Slot];
             if (k_Beta && !written[wi].m_Value && !written[wi].m_Resolved &&
                 written[wi].m_Type.m_Form == Type::Form::Named && written[wi].m_Type.m_Name == "_")
             {
@@ -279,9 +278,10 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                                                               }));
                 if (!k_BoundUnderscore)
                 {
-                    FailNonthrowing(m_S, "E0102",
-                                    "'_' is not a type-argument placeholder; omit trailing type arguments to infer them",
-                                    written[wi].m_Span);
+                    FailNonthrowing(
+                        m_S, "E0102",
+                        "'_' is not a type-argument placeholder; omit trailing type arguments to infer them",
+                        written[wi].m_Span);
                     return false;
                 }
             }
@@ -289,20 +289,20 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             {
                 if (written[wi].m_Resolved)
                 {
-                    bound[slot] = written[wi].m_Type;
+                    bound[k_Slot] = written[wi].m_Type;
                 }
                 else
                 {
                     const LocalNames k_Locals = LocalBindingNames(m_Scopes);
-                    bound[slot] = ConstTypeArgument(m_Program, m_Unit, param, e->m_Text, written[wi], &k_Locals);
+                    bound[k_Slot] = ConstTypeArgument(m_Program, m_Unit, param, e->m_Text, written[wi], &k_Locals);
                     if (Aborted())
                     {
                         return false;
                     }
                 }
-                if (k_Beta && bound[slot])
+                if (k_Beta && bound[k_Slot])
                 {
-                    evidence.RecordSlot(slot, param.m_Name, *bound[slot],
+                    evidence.RecordSlot(k_Slot, param.m_Name, *bound[k_Slot],
                                         {EvidenceKind::ExplicitTypeArg, written[wi].m_Span, {}, 0, false}, true);
                 }
                 continue;
@@ -316,20 +316,19 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                 return false;
             }
             const bool k_UninitArg =
-                onType &&
-                ((f.m_MethodType && f.m_MethodType->m_Traits && f.m_MethodType->m_Traits->m_NeverDrops) ||
-                 (f.m_Result.m_Traits && f.m_Result.m_Traits->m_NeverDrops));
+                onType && ((f.m_MethodType && f.m_MethodType->m_Traits && f.m_MethodType->m_Traits->m_NeverDrops) ||
+                           (f.m_Result.m_Traits && f.m_Result.m_Traits->m_NeverDrops));
             const UninitLinearArrayScope k_UninitScope(k_UninitArg);
-            bound[slot] = written[wi].m_Resolved
-                              ? written[wi].m_Type
-                              : ResolveLocalType(m_Program, m_Unit, m_Scopes, written[wi].m_Type, written[wi].m_Span);
+            bound[k_Slot] = written[wi].m_Resolved
+                                ? written[wi].m_Type
+                                : ResolveLocalType(m_Program, m_Unit, m_Scopes, written[wi].m_Type, written[wi].m_Span);
             if (Aborted())
             {
                 return false;
             }
-            if (k_Beta && bound[slot])
+            if (k_Beta && bound[k_Slot])
             {
-                evidence.RecordSlot(slot, param.m_Name, *bound[slot],
+                evidence.RecordSlot(k_Slot, param.m_Name, *bound[k_Slot],
                                     {EvidenceKind::ExplicitTypeArg, written[wi].m_Span, {}, 0, false}, false);
             }
         }
@@ -391,10 +390,9 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
     }
     if (expected && MentionsUnbound(f, f.m_Result, bound))
     {
-        const Type& k_ResultExpected = k_Beta ? PeelAwaitExpected(*expected) : *expected;
-        const bool k_SkipAnyErr =
-            k_Beta && IsProjectedExpected(k_ResultExpected) && k_ResultExpected.m_Error &&
-            IsAnyErrorType(*k_ResultExpected.m_Error) && f.m_Result.m_Form != Type::Form::Result;
+        const Type k_ResultExpected = k_Beta ? PeelAwaitExpected(*expected) : *expected;
+        const bool k_SkipAnyErr = k_Beta && IsProjectedExpected(k_ResultExpected) && k_ResultExpected.m_Error &&
+                                  IsAnyErrorType(*k_ResultExpected.m_Error) && f.m_Result.m_Form != Type::Form::Result;
         if (!k_SkipAnyErr)
         {
             // A clash is not an error here: the ordinary result check reports it.
@@ -641,14 +639,13 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             return false;
         }
         checked[i] = true;
-        const bool k_Fit =
-            k_Beta ? [&]
-            {
-                const EvidenceOrigin k_Origin{EvidenceKind::Argument, e->m_Args[i]->m_Span, {}, i, true};
-                return UnifyTypes(k_UnifyHooks, f, pattern, e->m_Args[i]->m_Type, bound, &evidence, &k_Origin, &stats,
-                                  &limits, false);
-            }()
-                   : Unify(f, pattern, e->m_Args[i]->m_Type, bound);
+        const bool k_Fit = k_Beta ? [&]
+        {
+            const EvidenceOrigin k_Origin{EvidenceKind::Argument, e->m_Args[i]->m_Span, {}, i, true};
+            return UnifyTypes(k_UnifyHooks, f, pattern, e->m_Args[i]->m_Type, bound, &evidence, &k_Origin, &stats,
+                              &limits, false);
+        }()
+                                  : Unify(f, pattern, e->m_Args[i]->m_Type, bound);
         if (!k_Fit)
         {
             if (Aborted())
@@ -822,6 +819,26 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                 }
             }
         };
+        const auto k_BoundMask = [&]() -> std::vector<bool>
+        {
+            std::vector<bool> mask;
+            mask.reserve(bound.size());
+            for (const auto& slot : bound)
+            {
+                mask.push_back(slot.has_value());
+            }
+            return mask;
+        };
+        const auto k_WakeMaskDiff = [&](const std::vector<bool>& prevMask)
+        {
+            for (size_t s = 0; s < prevMask.size() && s < bound.size(); ++s)
+            {
+                if (!prevMask[s] && bound[s])
+                {
+                    queue.WakeSlot(s);
+                }
+            }
+        };
         const auto k_LiteralText = [](const Expr& lit) -> std::string
         {
             if (lit.m_Kind == Expr::Kind::Unary && lit.m_Text == "-" && !lit.m_Args.empty() && lit.m_Args[0])
@@ -888,9 +905,8 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         };
         const auto k_AddObligation = [&](ObligationKind kind, size_t argIdx, std::vector<size_t> waits) -> bool
         {
-            const auto k_Id =
-                queue.Add(kind, e->m_Args[argIdx]->m_Span, std::move(waits), static_cast<uint64_t>(argIdx), &stats,
-                          &limits);
+            const auto k_Id = queue.Add(kind, e->m_Args[argIdx]->m_Span, std::move(waits),
+                                        static_cast<uint64_t>(argIdx), &stats, &limits);
             if (!k_Id)
             {
                 evidence.RecordBudgetExceeded("pending obligation budget exceeded");
@@ -949,14 +965,13 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             const auto& value = k_Borrowed ? *arg.m_Args[0] : arg;
             if (const Function* cl = k_ClosureLit(value))
             {
-                auto [k_HasSig, k_ParamWaits] = k_ClosureParamSlots(i);
-                const bool k_OmitsResult =
-                    cl->m_InferClosureResult ||
-                    (cl->m_Result.m_Form == Type::Form::Named && cl->m_Result.m_Name.Empty());
-                if (k_HasSig && (!k_ParamWaits.empty() || k_OmitsResult))
+                auto [hasSig, paramWaits] = k_ClosureParamSlots(i);
+                const bool k_OmitsResult = cl->m_InferClosureResult ||
+                                           (cl->m_Result.m_Form == Type::Form::Named && cl->m_Result.m_Name.Empty());
+                if (hasSig && (!paramWaits.empty() || k_OmitsResult))
                 {
                     if (!k_AddObligation(ObligationKind::DeferredClosure, i,
-                                         k_ParamWaits.empty() ? std::move(waits) : std::move(k_ParamWaits)))
+                                         paramWaits.empty() ? std::move(waits) : std::move(paramWaits)))
                     {
                         return {};
                     }
@@ -992,14 +1007,14 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                 {
                     origin.m_Label = "argument '" + arg.m_Text + "' (" + DisplayDiagnosticType(m_Program, *told) + ")";
                 }
-                Bindings prev = bound;
+                const Bindings k_Prev = bound;
                 Bindings trial = bound;
                 InferenceEvidence trialEvidence = evidence;
                 if (UnifyTypes(k_UnifyHooks, f, pattern, *told, trial, &trialEvidence, &origin, &stats, &limits, false))
                 {
                     bound = std::move(trial);
                     evidence = std::move(trialEvidence);
-                    k_WakeDiff(prev, bound);
+                    k_WakeDiff(k_Prev, bound);
                 }
                 else if (trialEvidence.m_BudgetExceeded)
                 {
@@ -1047,7 +1062,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         };
         const auto k_ExtractFnSignatures = [&]() -> bool
         {
-            Bindings prev = bound;
+            const Bindings k_Prev = bound;
             for (size_t s = 0; s < f.m_Generics.size(); ++s)
             {
                 const auto& gp = f.m_Generics[s];
@@ -1067,7 +1082,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                     }
                 }
             }
-            k_WakeDiff(prev, bound);
+            k_WakeDiff(k_Prev, bound);
             return true;
         };
         // Phase 3: Worklist drain (order-independent resolution).
@@ -1075,12 +1090,12 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         {
             while (true)
             {
-                auto ready = queue.TakeReady();
-                if (ready.empty())
+                const auto k_Ready = queue.TakeReady();
+                if (k_Ready.empty())
                 {
                     return true;
                 }
-                for (const ObligationId k_Id : ready)
+                for (const ObligationId k_Id : k_Ready)
                 {
                     const Obligation* ob = queue.Get(k_Id);
                     if (!ob || ob->m_Done)
@@ -1149,10 +1164,10 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                     }
                     if (ob->m_Kind == ObligationKind::DeferredClosure)
                     {
-                        auto [k_HasSig, k_ParamWaits] = k_ClosureParamSlots(k_ArgIdx);
-                        if (k_HasSig && !k_ParamWaits.empty())
+                        auto [hasSig, paramWaits] = k_ClosureParamSlots(k_ArgIdx);
+                        if (hasSig && !paramWaits.empty())
                         {
-                            if (!queue.Requeue(k_Id, std::move(k_ParamWaits), &stats, &limits))
+                            if (!queue.Requeue(k_Id, std::move(paramWaits), &stats, &limits))
                             {
                                 evidence.RecordBudgetExceeded("obligation retry limit exceeded");
                                 FailNonthrowing(m_S, "E0102", ExplainBudgetExceeded(evidence), ob->m_Span);
@@ -1166,13 +1181,13 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                             queue.Complete(k_Id);
                             continue;
                         }
-                        Bindings prev = bound;
+                        const std::vector<bool> k_PrevMask = k_BoundMask();
                         k_InferFrom(k_ArgIdx, false);
                         if (Aborted())
                         {
                             return false;
                         }
-                        k_WakeDiff(prev, bound);
+                        k_WakeMaskDiff(k_PrevMask);
                         queue.Complete(k_Id);
                         continue;
                     }
@@ -1216,8 +1231,8 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                     const Expr& val = k_Borrowed ? *argExpr.m_Args[0] : argExpr;
                     if (k_ClosureLit(val))
                     {
-                        auto [k_HasSig, k_ParamWaits] = k_ClosureParamSlots(idx);
-                        if (k_HasSig && !k_ParamWaits.empty())
+                        auto [hasSig, paramWaits] = k_ClosureParamSlots(idx);
+                        if (hasSig && !paramWaits.empty())
                         {
                             return false;
                         }
@@ -1261,13 +1276,13 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                     {
                         break;
                     }
-                    Bindings prev = bound;
+                    const std::vector<bool> k_PrevMask = k_BoundMask();
                     k_InferFrom(i, false);
                     if (Aborted())
                     {
                         return false;
                     }
-                    k_WakeDiff(prev, bound);
+                    k_WakeMaskDiff(k_PrevMask);
                     if (!k_ExtractFnSignatures() || !k_DrainWorklist())
                     {
                         return false;
@@ -1312,28 +1327,27 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         }
         // Phase 4a: Declared generic parameter defaults (only after stronger evidence settles).
         {
-            Bindings prev = bound;
+            const Bindings k_Prev = bound;
             for (size_t s = 0; s < f.m_Generics.size(); ++s)
             {
                 if (!bound[s] && f.m_Generics[s].m_DefaultType && !f.m_Generics[s].m_DefaultType->m_Name.Empty() &&
                     f.m_Generics[s].m_DefaultType->m_Name != "Self")
                 {
-                    Type defType = *f.m_Generics[s].m_DefaultType;
-                    if (!MentionsUnbound(f, defType, bound))
+                    const Type k_DefType = *f.m_Generics[s].m_DefaultType;
+                    if (!MentionsUnbound(f, k_DefType, bound))
                     {
-                        bound[s] = Substitute(f, defType, bound);
+                        bound[s] = Substitute(f, k_DefType, bound);
                         if (Aborted())
                         {
                             return {};
                         }
-                        evidence.RecordSlot(s, f.m_Generics[s].m_Name, *bound[s],
-                                            {EvidenceKind::GenericDefault, f.m_Generics[s].m_Span, "generic default", 0,
-                                             false},
-                                            false);
+                        evidence.RecordSlot(
+                            s, f.m_Generics[s].m_Name, *bound[s],
+                            {EvidenceKind::GenericDefault, f.m_Generics[s].m_Span, "generic default", 0, false}, false);
                     }
                 }
             }
-            k_WakeDiff(prev, bound);
+            k_WakeDiff(k_Prev, bound);
             if (!k_DrainWorklist())
             {
                 return {};
@@ -1365,7 +1379,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                     }
                     numPattern = *numPattern.m_Element;
                 }
-                Bindings prev = bound;
+                const Bindings k_Prev = bound;
                 Bindings trial = bound;
                 InferenceEvidence trialEvidence = evidence;
                 const EvidenceOrigin k_FallbackOrigin{EvidenceKind::NumericFallback, e->m_Args[i]->m_Span,
@@ -1375,7 +1389,7 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                 {
                     bound = std::move(trial);
                     evidence = std::move(trialEvidence);
-                    k_WakeDiff(prev, bound);
+                    k_WakeDiff(k_Prev, bound);
                     if (!k_DrainWorklist())
                     {
                         return {};

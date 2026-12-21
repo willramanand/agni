@@ -119,7 +119,11 @@ mut fn ParseState.reset_for_next(limits: ServerLimits) {
     self.body_wire_init = false;
 }
 
-unsafe fn append_c_bytes(dst: &mut ArrayList<u8>, at: (const c_char*)?, len: usize) {
+pub(pkg) unsafe fn append_c_bytes(
+    dst: &mut ArrayList<u8>,
+    at: (const c_char*)?,
+    len: usize
+) {
     if (len == 0) {
         return;
     }
@@ -558,7 +562,7 @@ pub(pkg) fn HttpReader.fixed_body_len(): u64? {
 /// Reads once from `stream` into the buffer (a non-blocking stream surfaces `would_block`).
 /// @fails Propagates input errors from the underlying stream or operating system.
 pub(pkg) mut fn HttpReader.read_more<ref S: io_stream::Read>(
-    
+
     stream: &mut S
 ): usize fails io_error::IoError {
     if (self.buf_pos > 0 && self.buf_pos >= self.buf.len()) {
@@ -658,10 +662,7 @@ mut fn HttpReader.pump_head_buffered(): bool fails HttpError {
     return ok(self.state.headers_complete);
 }
 
-mut fn HttpReader.finish_parsed_head(
-    
-    remote_addr: StringView
-): ParsedHead fails HttpError {
+mut fn HttpReader.finish_parsed_head(remote_addr: StringView): ParsedHead fails HttpError {
     // Resume with 0 bytes so llhttp runs `after_headers_complete`: validates Transfer-Encoding and
     // marks bodyless requests (`on_message_complete`) without touching body bytes yet.
     self.sync_parser_ptrs();
@@ -753,7 +754,7 @@ mut fn HttpReader.finish_parsed_head(
 /// Sans-IO request-head step over previously fed bytes; returns `null` when more bytes are needed.
 /// @fails Propagates HTTP framing, stream state or transport errors.
 pub(pkg) mut fn HttpReader.poll_head(
-    
+
     limits: ServerLimits,
     remote_addr: StringView
 ): ParsedHead? fails HttpError {
@@ -775,7 +776,7 @@ pub(pkg) mut fn HttpReader.finish_eof(): HttpError? {
 /// Sans-IO body decode step into `out`, returning `(bytes_copied, is_body_eof)`.
 /// @fails Propagates HTTP framing, stream state or transport errors.
 pub(pkg) mut fn HttpReader.poll_body_chunk(
-    
+
     out: SliceMut<u8>,
     max_total: usize
 ): (usize, bool) fails HttpError {
@@ -856,11 +857,7 @@ mut fn HttpReader.sync_parser_ptrs() {
     self.parser.data = (&raw mut self.state).cast<void>();
 }
 
-mut fn HttpReader.exec_slice(
-    
-    start: usize,
-    len: usize
-): (llhttp::llhttp_errno_t, usize) {
+mut fn HttpReader.exec_slice(start: usize, len: usize): (llhttp::llhttp_errno_t, usize) {
     self.sync_parser_ptrs();
     if (len == 0) {
         /// SAFETY(ffi): `self.parser` is synced via `sync_parser_ptrs()` and `EMPTY_SENTINEL` with `len == 0` satisfies `llhttp_execute` non-null buffer check.
@@ -891,10 +888,7 @@ mut fn HttpReader.exec_slice(
     }
 }
 
-mut fn HttpReader.fill_buffer<ref S: io_stream::Read>(
-    
-    stream: &mut S
-): usize fails HttpError {
+mut fn HttpReader.fill_buffer<ref S: io_stream::Read>(stream: &mut S): usize fails HttpError {
     if (self.buf_pos > 0 && self.buf_pos >= self.buf.len()) {
         self.buf.clear();
         self.buf_pos = 0;
@@ -986,7 +980,7 @@ mut fn HttpReader.clear_body_out() {
 ///
 /// @fails Returns `HttpError` if headers exceed `limits`, violate RFC 9112 framing, or transport fails.
 pub mut fn HttpReader.read_head<ref S: io_stream::Read>(
-    
+
     stream: &mut S,
     limits: ServerLimits,
     remote_addr: StringView
@@ -1039,7 +1033,7 @@ pub mut fn HttpReader.read_head<ref S: io_stream::Read>(
 ///
 /// @fails Returns `HttpError` (`.body_too_large` -> 413, `.timeout` -> 408, framing -> 400, or `.io`).
 pub mut fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
-    
+
     stream: &mut S,
     out: SliceMut<u8>,
     max_total: usize
@@ -1130,7 +1124,7 @@ pub mut fn HttpReader.read_body_chunk<ref S: io_stream::Read>(
 ///
 /// @fails Returns `HttpError` (`.body_too_large` -> 413, framing error -> 400, or `.io`).
 pub mut fn HttpReader.read_body<ref S: io_stream::Read>(
-    
+
     stream: &mut S,
     dst: &mut ArrayList<u8>,
     max_body_bytes: usize

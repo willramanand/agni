@@ -97,38 +97,37 @@ auto ParameterSatisfiesInterface(Program& program, const Type& paramType, const 
 {
     const std::string k_ReqArgs = CanonicalInterfaceArgs(requiredArgs);
     bool met = false;
-    EachNamedParameter(ActiveTypeParameters(program), paramType.m_Name.Str(),
-                       [&](const GenericParam& gp)
-                       {
-                           for (size_t j = 0; j < gp.m_Interfaces.size() && !met; ++j)
-                           {
-                               const Interface* bound = gp.m_Interfaces[j].second;
-                               if (!bound)
-                               {
-                                   continue;
-                               }
-                               const std::vector<Type> k_BoundArgs =
-                                   j < gp.m_InterfaceArgs.size() ? gp.m_InterfaceArgs[j] : std::vector<Type>{};
-                               if (bound == &required &&
-                                   (required.m_Generics.empty() || CanonicalInterfaceArgs(k_BoundArgs) == k_ReqArgs))
-                               {
-                                   met = true;
-                                   break;
-                               }
-                               const auto k_Parents =
-                                   CollectTransitiveParents(*bound, k_BoundArgs, program, &paramType);
-                               for (const auto& reach : k_Parents)
-                               {
-                                   if (reach.m_Interface == &required &&
-                                       (required.m_Generics.empty() ||
-                                        CanonicalInterfaceArgs(reach.m_Args) == k_ReqArgs))
-                                   {
-                                       met = true;
-                                       break;
-                                   }
-                               }
-                           }
-                       });
+    EachNamedParameter(
+        ActiveTypeParameters(program), paramType.m_Name.Str(),
+        [&](const GenericParam& gp)
+        {
+            for (size_t j = 0; j < gp.m_Interfaces.size() && !met; ++j)
+            {
+                const Interface* bound = gp.m_Interfaces[j].second;
+                if (!bound)
+                {
+                    continue;
+                }
+                const std::vector<Type> k_BoundArgs =
+                    j < gp.m_InterfaceArgs.size() ? gp.m_InterfaceArgs[j] : std::vector<Type>{};
+                if (bound == &required &&
+                    (required.m_Generics.empty() || CanonicalInterfaceArgs(k_BoundArgs) == k_ReqArgs))
+                {
+                    met = true;
+                    break;
+                }
+                const auto k_Parents = CollectTransitiveParents(*bound, k_BoundArgs, program, &paramType);
+                for (const auto& reach : k_Parents)
+                {
+                    if (reach.m_Interface == &required &&
+                        (required.m_Generics.empty() || CanonicalInterfaceArgs(reach.m_Args) == k_ReqArgs))
+                    {
+                        met = true;
+                        break;
+                    }
+                }
+            }
+        });
     return met;
 }
 
@@ -147,8 +146,8 @@ auto FieldSatisfiesInterfaceNominal(Program& program, const Type& fieldType, con
 }
 
 auto CheckDelegationCycleDfs(Program& program, const Structure* current, const Interface* required,
-                             std::vector<const Structure*>& stack,
-                             std::set<const Structure*>& visited) -> std::optional<std::string>
+                             std::vector<const Structure*>& stack, std::set<const Structure*>& visited)
+    -> std::optional<std::string>
 {
     if (!current || !required)
     {
@@ -246,8 +245,7 @@ auto ResolveRequirementType(Program& program, Unit& unit, Unit* interfaceUnit, c
 {
     if (!MentionsRequirementSelf(interface, want))
     {
-        if (const auto k_Found = requirements.Parts().find({&interface, &want});
-            k_Found != requirements.Parts().end())
+        if (const auto k_Found = requirements.Parts().find({&interface, &want}); k_Found != requirements.Parts().end())
         {
             return k_Found->second;
         }
@@ -257,9 +255,8 @@ auto ResolveRequirementType(Program& program, Unit& unit, Unit* interfaceUnit, c
     if (want.m_Form == Type::Form::Named && want.m_Args)
     {
         Unit* resolveUnit = interfaceUnit ? interfaceUnit : &unit;
-        const Type k_Parametric =
-            ResolveSelfArgs(program, *resolveUnit, &interface, want, ScopedParameter(*resolveUnit, interface.m_Span, "Self"),
-                            span);
+        const Type k_Parametric = ResolveSelfArgs(program, *resolveUnit, &interface, want,
+                                                  ScopedParameter(*resolveUnit, interface.m_Span, "Self"), span);
         const auto k_Map = [&](const auto& self, const Type& t) -> Type
         {
             if (t.m_Form == Type::Form::Parameter)
@@ -412,8 +409,8 @@ auto ValidateDelegationTarget(Program& program, Unit& unit, const ConformanceDec
     auto& source = *unit.m_Source;
     if (!decl.m_Owner || decl.m_OwnerEnumeration)
     {
-        return std::unexpected(FailNonThrowing(
-            source, "E0102", "field delegation is only supported on structs", decl.m_DelegateSpan));
+        return std::unexpected(
+            FailNonThrowing(source, "E0102", "field delegation is only supported on structs", decl.m_DelegateSpan));
     }
     const Structure& owner = unit.m_Module.m_Structures[*decl.m_Owner];
     std::optional<TypeParameters> scope;
@@ -435,11 +432,11 @@ auto ValidateDelegationTarget(Program& program, Unit& unit, const ConformanceDec
     }
     if (!foundField)
     {
-        return std::unexpected(FailNonThrowing(
-            source, "E0100",
-            "struct '" + owner.m_Name + "' has no field '" + decl.m_DelegateField + "' to delegate " + interfacePath +
-                " to; available fields: " + FormatAvailableFields(owner),
-            decl.m_DelegateSpan));
+        return std::unexpected(FailNonThrowing(source, "E0100",
+                                               "struct '" + owner.m_Name + "' has no field '" + decl.m_DelegateField +
+                                                   "' to delegate " + interfacePath +
+                                                   " to; available fields: " + FormatAvailableFields(owner),
+                                               decl.m_DelegateSpan));
     }
 
     // D06: Detect delegation cycles (direct A -> A and multi-hop A -> B -> A).
@@ -448,9 +445,8 @@ auto ValidateDelegationTarget(Program& program, Unit& unit, const ConformanceDec
         std::set<const Structure*> visited;
         if (auto cyc = CheckDelegationCycleDfs(program, &owner, &interface, stack, visited))
         {
-            return std::unexpected(
-                FailNonThrowing(source, "E0102", "delegation cycle detected for " + interfacePath + ": " + *cyc,
-                                decl.m_DelegateSpan));
+            return std::unexpected(FailNonThrowing(
+                source, "E0102", "delegation cycle detected for " + interfacePath + ": " + *cyc, decl.m_DelegateSpan));
         }
     }
 
@@ -471,11 +467,11 @@ auto ValidateDelegationTarget(Program& program, Unit& unit, const ConformanceDec
         {
             tail = " (missing required conformance for '" + interface.m_Requirements.front().m_Name + "')";
         }
-        return std::unexpected(FailNonThrowing(
-            source, "E0413",
-            "field '" + foundField->m_Name + "' of type '" + DisplayDiagnosticType(program, k_FieldType) +
-                "' does not implement " + interfacePath + tail,
-            decl.m_DelegateSpan));
+        return std::unexpected(FailNonThrowing(source, "E0413",
+                                               "field '" + foundField->m_Name + "' of type '" +
+                                                   DisplayDiagnosticType(program, k_FieldType) +
+                                                   "' does not implement " + interfacePath + tail,
+                                               decl.m_DelegateSpan));
     }
 
     return ValidatedDelegation{&owner, foundField, foundIndex, k_FieldType};
@@ -520,9 +516,9 @@ auto IsDelegationEligibleRequirement(const Function& r) -> std::optional<std::st
 
 auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMatcher& requirements,
                                const Structure& owner, const ValidatedDelegation& targetField,
-                               const Interface& interface, Unit* interfaceUnit, const Function& r,
-                               const Type& target, const std::string& targetSpelling, const std::string& linkName,
-                               Span conformanceSpan, bool exposed, const std::vector<GenericParam>* ownerGenerics,
+                               const Interface& interface, Unit* interfaceUnit, const Function& r, const Type& target,
+                               const std::string& targetSpelling, const std::string& linkName, Span conformanceSpan,
+                               bool exposed, const std::vector<GenericParam>* ownerGenerics,
                                const std::vector<Type>& interfaceArgs,
                                const std::map<std::string, Type>& associatedTypes,
                                const std::map<std::string, Type>& namedInterfaceArgs) -> Function*
@@ -633,9 +629,8 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
     recvBorrow->m_Kind = Expr::Kind::Borrow;
     recvBorrow->m_Span = conformanceSpan;
     recvBorrow->m_Text = k_MutableRecv ? "&mut" : "&";
-    recvBorrow->m_Type =
-        Type::Compose(k_MutableRecv ? Type::Form::MutableReference : Type::Form::SharedReference,
-                      targetField.m_FieldType);
+    recvBorrow->m_Type = Type::Compose(k_MutableRecv ? Type::Form::MutableReference : Type::Form::SharedReference,
+                                       targetField.m_FieldType);
     recvBorrow->m_Args.push_back(std::move(member));
 
     auto call = MakeExpr();
@@ -663,14 +658,11 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
     else
     {
         const std::string k_FieldKey = ConformanceKey(program, k_FieldType);
-        const auto k_Found =
-            program.m_ConformanceMethods.find({&interface, k_FieldKey, k_FieldArgsText, r.m_Name});
-        const Function* targetFn =
-            k_Found != program.m_ConformanceMethods.end() ? k_Found->second.first : nullptr;
+        const auto k_Found = program.m_ConformanceMethods.find({&interface, k_FieldKey, k_FieldArgsText, r.m_Name});
+        const Function* targetFn = k_Found != program.m_ConformanceMethods.end() ? k_Found->second.first : nullptr;
         if (!targetFn && interface.m_Generics.empty() && !k_FieldArgsText.empty())
         {
-            const auto k_NoArgs =
-                program.m_ConformanceMethods.find({&interface, k_FieldKey, "", r.m_Name});
+            const auto k_NoArgs = program.m_ConformanceMethods.find({&interface, k_FieldKey, "", r.m_Name});
             if (k_NoArgs != program.m_ConformanceMethods.end())
             {
                 targetFn = k_NoArgs->second.first;
@@ -696,25 +688,26 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
             }
             if (templateParams && fieldInstanceArgs)
             {
-                auto substituteArgText = [&](std::string text) -> std::string
+                const auto k_SubstituteArgText = [&](std::string text) -> std::string
                 {
                     for (size_t gi = 0; gi < templateParams->size() && gi < fieldInstanceArgs->size(); ++gi)
                     {
                         const std::string& pName = (*templateParams)[gi].m_Name;
-                        const std::string pVal = DisplayType((*fieldInstanceArgs)[gi]);
+                        const std::string k_PVal = DisplayType((*fieldInstanceArgs)[gi]);
                         size_t pos = 0;
                         while ((pos = text.find(pName, pos)) != std::string::npos)
                         {
-                            const bool k_LeftOk = pos == 0 || (!std::isalnum(static_cast<unsigned char>(text[pos - 1])) &&
-                                                               text[pos - 1] != '_');
+                            const bool k_LeftOk =
+                                pos == 0 ||
+                                (!std::isalnum(static_cast<unsigned char>(text[pos - 1])) && text[pos - 1] != '_');
                             const size_t k_End = pos + pName.size();
                             const bool k_RightOk =
                                 k_End == text.size() ||
                                 (!std::isalnum(static_cast<unsigned char>(text[k_End])) && text[k_End] != '_');
                             if (k_LeftOk && k_RightOk)
                             {
-                                text.replace(pos, pName.size(), pVal);
-                                pos += pVal.size();
+                                text.replace(pos, pName.size(), k_PVal);
+                                pos += k_PVal.size();
                             }
                             else
                             {
@@ -730,7 +723,7 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
                      ++it)
                 {
                     if (std::get<3>(it->first) == r.m_Name &&
-                        substituteArgText(std::get<2>(it->first)) == k_FieldArgsText)
+                        k_SubstituteArgText(std::get<2>(it->first)) == k_FieldArgsText)
                     {
                         targetFn = it->second.first;
                         break;
@@ -833,8 +826,8 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
     if (made->m_Result.m_Form == Type::Form::Result && made->m_Result.m_Element)
     {
         // Propagate errors via `Expr::Kind::Try` with zero hidden conversion (`m_Wrap = -1`).
-        const bool k_VoidOk = made->m_Result.m_Element->m_Name == "void" &&
-                              made->m_Result.m_Element->m_Form == Type::Form::Named;
+        const bool k_VoidOk =
+            made->m_Result.m_Element->m_Name == "void" && made->m_Result.m_Element->m_Form == Type::Form::Named;
         auto attempt = MakeExpr();
         attempt->m_Kind = Expr::Kind::Try;
         attempt->m_Text = "$return";

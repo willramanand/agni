@@ -42,9 +42,9 @@ void RecordRuleFailure(Checker& checker, Source& source, DiagnosticRules::Rule r
 auto Checker::IntStatic(const Expr& e) const -> std::optional<std::pair<Type, std::string>>
 {
     const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
-    const bool k_Call = e.m_Kind == Expr::Kind::Call &&
-                        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0)
-                                : e.m_ModuleSegments == 0);
+    const bool k_Call =
+        e.m_Kind == Expr::Kind::Call &&
+        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0) : e.m_ModuleSegments == 0);
     if (!k_Call || e.m_TypeArgs || e.m_OwnerTypeArgs || m_Scopes.HasLocalRoot(e.m_Text))
     {
         return std::nullopt;
@@ -445,9 +445,9 @@ auto Checker::SimdReceiver(Type receiver) -> Type
 auto Checker::SimdStatic(const Expr& e) const -> std::optional<std::pair<Type, std::string>>
 {
     const bool k_Beta = m_Module.m_LanguageMode == LanguageMode::Beta2026;
-    const bool k_Call = e.m_Kind == Expr::Kind::Call &&
-                        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0)
-                                : e.m_ModuleSegments == 0);
+    const bool k_Call =
+        e.m_Kind == Expr::Kind::Call &&
+        (k_Beta ? (e.m_TypeLevelPath ? e.m_ModuleSegments == 1 : e.m_ModuleSegments == 0) : e.m_ModuleSegments == 0);
     if (!k_Call || e.m_TypeArgs || e.m_OwnerTypeArgs || m_Scopes.HasLocalRoot(e.m_Text))
     {
         return std::nullopt;

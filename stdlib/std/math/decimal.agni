@@ -1368,7 +1368,7 @@ pub fn Decimal.div(other: &Self): Decimal fails DecimalError {
 /// @fails empty,invalid_syntax,exponent_out_of_range These cases belong to other operations on the
 /// shared error type.
 pub fn Decimal.div_with(
-    
+
     other: &Self,
     scale: usize,
     mode: RoundingMode
@@ -1490,11 +1490,7 @@ fn round_digits_to_scale(
 /// @fails overflow The coefficient or result cannot be represented at the required scale.
 /// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
 /// operations on the shared error type.
-pub fn Decimal.round(
-    
-    scale: usize,
-    mode: RoundingMode
-): Decimal fails DecimalError {
+pub fn Decimal.round(scale: usize, mode: RoundingMode): Decimal fails DecimalError {
     if (scale > MAX_SCALE) {
         return err(DecimalError::invalid_scale);
     }
@@ -1508,11 +1504,7 @@ pub fn Decimal.round(
 /// @fails overflow The coefficient or result cannot be represented at the required scale.
 /// @fails empty,invalid_syntax,exponent_out_of_range,division_by_zero These cases belong to other
 /// operations on the shared error type.
-pub fn Decimal.rescale(
-    
-    scale: usize,
-    mode: RoundingMode
-): Decimal fails DecimalError {
+pub fn Decimal.rescale(scale: usize, mode: RoundingMode): Decimal fails DecimalError {
     if (scale > MAX_SCALE) {
         return err(DecimalError::invalid_scale);
     }

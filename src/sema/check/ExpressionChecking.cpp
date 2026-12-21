@@ -83,12 +83,12 @@ auto FormatBetaTypeName(const Type& type) -> std::string
     {
         return {};
     }
-    const std::string k_Shown = DisplayType(type);
-    if (k_Shown.empty() || k_Shown.find('$') != std::string::npos)
+    std::string shown = DisplayType(type);
+    if (shown.empty() || shown.find('$') != std::string::npos)
     {
         return {};
     }
-    return k_Shown;
+    return shown;
 }
 } // namespace
 
@@ -863,8 +863,9 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     return false;
                 }
                 const Expr* cur = e->m_Args[0].Get();
-                while (cur && (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
-                               cur->m_Kind == Expr::Kind::Dereference) &&
+                while (cur &&
+                       (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
+                        cur->m_Kind == Expr::Kind::Dereference) &&
                        !cur->m_Args.empty())
                 {
                     cur = cur->m_Args[0].Get();
@@ -1999,9 +2000,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 }
                 e->m_CastType = owner;
             }
-            else if (owner.m_Form == Type::Form::Named &&
-                     (m_Program.m_Structures->contains(owner.m_Name) ||
-                      m_Program.m_Enumerations->contains(owner.m_Name)))
+            else if (owner.m_Form == Type::Form::Named && (m_Program.m_Structures->contains(owner.m_Name) ||
+                                                           m_Program.m_Enumerations->contains(owner.m_Name)))
             {
                 resolved = FindMethod(owner, k_Member, e->m_Span, false);
                 if (Aborted())
@@ -2689,8 +2689,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 [&](const std::string& msg, Span errSpan)
                 {
                     arityFailed = true;
-                    if (k_BetaDefaults && (e->m_Args.size() < RequiredParameterCount(f) ||
-                                           e->m_Args.size() > f.m_Parameters.size()))
+                    if (k_BetaDefaults &&
+                        (e->m_Args.size() < RequiredParameterCount(f) || e->m_Args.size() > f.m_Parameters.size()))
                     {
                         ProbeArguments(e, k_Instance);
                         if (Aborted())
@@ -2726,10 +2726,9 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         Type resultType = f.m_Result;
         if ((e->m_TypeArgs || e->m_OwnerTypeArgs) && f.m_Generics.empty())
         {
-            const Span k_ErrSpan = e->m_TypeArgs
-                                       ? GenericNameSpan(m_S, *e)
-                                       : Span{e->m_OwnerTypeArgs->front().m_Span.m_Start,
-                                              e->m_OwnerTypeArgs->back().m_Span.m_End};
+            const Span k_ErrSpan = e->m_TypeArgs ? GenericNameSpan(m_S, *e)
+                                                 : Span{e->m_OwnerTypeArgs->front().m_Span.m_Start,
+                                                        e->m_OwnerTypeArgs->back().m_Span.m_End};
             FailNonthrowing(m_S, "E0102", "'" + e->m_Text + "' is not generic; drop the type arguments", k_ErrSpan);
             return;
         }

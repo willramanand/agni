@@ -27,7 +27,22 @@ const LIMB_BASE_U128: u128 = 18446744073709551616;
 ///
 /// Invariant: no trailing zero limbs are retained (`limbs.len() == 0 || limbs[limbs.len() - 1] != 0`).
 /// Zero is represented as an empty `ArrayList<u64>` with zero heap allocation.
-pub struct BigUint: ops::Add, ops::Sub, ops::Mul, ops::Div, ops::Rem, ops::BitAnd, ops::BitOr, ops::BitXor, ops::Shl<usize>, ops::Shr<usize>, ops::Eq, ops::Order, hash::Hash, string::Parse {
+pub struct BigUint:
+    ops::Add,
+    ops::Sub,
+    ops::Mul,
+    ops::Div,
+    ops::Rem,
+    ops::BitAnd,
+    ops::BitOr,
+    ops::BitXor,
+    ops::Shl<usize>,
+    ops::Shr<usize>,
+    ops::Eq,
+    ops::Order,
+    hash::Hash,
+    string::Parse
+{
     words: ArrayList<u64>;
 }
 
@@ -1248,7 +1263,7 @@ pub fn BigUint.bit(index: usize): bool {
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub mut fn BigUint.try_set_bit_with_limits(
-    
+
     index: usize,
     value: bool,
     limits: BigLimits
@@ -1317,11 +1332,7 @@ pub mut fn BigUint.set_bit(index: usize, value: bool) {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigUint.try_shl_with_limits(
-    
-    bits: usize,
-    limits: BigLimits
-): BigUint fails BigIntError {
+pub fn BigUint.try_shl_with_limits(bits: usize, limits: BigLimits): BigUint fails BigIntError {
     try limits.validate();
     if (self.is_zero()) {
         return ok(BigUint::zero());
@@ -1411,7 +1422,7 @@ fn bitwise_op_uint_with_limits(
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigUint.try_bitand_with_limits(
-    
+
     rhs: &Self,
     limits: BigLimits
 ): BigUint fails BigIntError {
@@ -1444,7 +1455,7 @@ pub fn BigUint.try_bitand(rhs: &Self): BigUint fails BigIntError {
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigUint.try_bitor_with_limits(
-    
+
     rhs: &Self,
     limits: BigLimits
 ): BigUint fails BigIntError {
@@ -1477,7 +1488,7 @@ pub fn BigUint.try_bitor(rhs: &Self): BigUint fails BigIntError {
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
 pub fn BigUint.try_bitxor_with_limits(
-    
+
     rhs: &Self,
     limits: BigLimits
 ): BigUint fails BigIntError {
@@ -1576,11 +1587,7 @@ pub move fn BigUint.shr(rhs: usize): BigUint {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigUint.try_add_with_limits(
-    
-    rhs: &Self,
-    limits: BigLimits
-): BigUint fails BigIntError {
+pub fn BigUint.try_add_with_limits(rhs: &Self, limits: BigLimits): BigUint fails BigIntError {
     try limits.validate();
     let max_in = if (self.bit_len() >= rhs.bit_len()) {
         self.bit_len()
@@ -1648,11 +1655,7 @@ pub fn BigUint.checked_sub(rhs: &Self): BigUint? {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigUint.try_mul_with_limits(
-    
-    rhs: &Self,
-    limits: BigLimits
-): BigUint fails BigIntError {
+pub fn BigUint.try_mul_with_limits(rhs: &Self, limits: BigLimits): BigUint fails BigIntError {
     try limits.validate();
     let ab = self.bit_len();
     let bb = rhs.bit_len();
@@ -1839,11 +1842,7 @@ pub move fn BigUint.rem(rhs: BigUint): BigUint {
 /// operands and requires a nonzero divisor.
 /// @fails overflow Reserved for conversions to a narrower representation.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigUint.try_pow_with_limits(
-    
-    exp: u64,
-    limits: BigLimits
-): BigUint fails BigIntError {
+pub fn BigUint.try_pow_with_limits(exp: u64, limits: BigLimits): BigUint fails BigIntError {
     try limits.validate();
     let b_bits = self.bit_len();
     if (b_bits > limits.max_bits) {
@@ -2278,11 +2277,7 @@ fn mod_pow_even(
 /// @fails overflow,limit_exceeded,invalid_config Size checks distinguish an unrepresentable
 /// result, an exceeded bound and invalid limits.
 /// @fails io_error Only writing to an external destination can fail with an output error.
-pub fn BigUint.mod_pow(
-    
-    exp: &Self,
-    modulus: &Self
-): BigUint fails BigIntError {
+pub fn BigUint.mod_pow(exp: &Self, modulus: &Self): BigUint fails BigIntError {
     if (modulus.is_zero()) {
         return err(BigIntError::division_by_zero);
     }

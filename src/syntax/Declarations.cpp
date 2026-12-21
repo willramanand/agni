@@ -598,10 +598,10 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
     }
     // L-7 slice 3: `[pub] const fn f(..)` is a function evaluable at compile
     // time.
-    const bool k_ConstFn = At("const") &&
-                           (m_LanguageMode == LanguageMode::Beta2026
-                                ? k_ModThenFn(m_Position + 1)
-                                : (m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "fn"));
+    const bool k_ConstFn =
+        At("const") && (m_LanguageMode == LanguageMode::Beta2026
+                            ? k_ModThenFn(m_Position + 1)
+                            : (m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "fn"));
     if (k_ConstFn)
     {
         Take();
@@ -743,12 +743,11 @@ void Parser::ParseTopLevelItem(Module& m, bool& declarationsStarted)
         f.m_UnsafeFunction = true;
         writtenUnsafe = true;
     }
-    if (At("async") &&
-        (k_ModThenFn(m_Position + 1) ||
-         (m_LanguageMode == LanguageMode::Beta2026 && m_Position + 1 < m_Tokens.size() &&
-          m_Tokens[m_Position + 1].m_Text == "unsafe" && k_ModThenFn(m_Position + 2)) ||
-         (m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "gen" &&
-          m_Position + 2 < m_Tokens.size() && m_Tokens[m_Position + 2].m_Text == "fn")))
+    if (At("async") && (k_ModThenFn(m_Position + 1) ||
+                        (m_LanguageMode == LanguageMode::Beta2026 && m_Position + 1 < m_Tokens.size() &&
+                         m_Tokens[m_Position + 1].m_Text == "unsafe" && k_ModThenFn(m_Position + 2)) ||
+                        (m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "gen" &&
+                         m_Position + 2 < m_Tokens.size() && m_Tokens[m_Position + 2].m_Text == "fn")))
     {
         Span asyncGenSpan = Take().m_Span;
         if (Eat("gen"))

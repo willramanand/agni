@@ -755,8 +755,8 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
                 // (`transmute<const u16*>(x)`) is that type, so a pointer / builtin method
                 // on the call result dispatches like one on a local.
                 const auto k_Index = ParameterIndex(*f, f->m_Result);
-                if (k_Index && !e->m_OwnerTypeArgs && e->m_TypeArgs && !e->m_TypeArgsOnType && f->m_OwnerGenerics == 0 &&
-                    *k_Index < e->m_TypeArgs->size() && !ProjectionParts(f->m_Result))
+                if (k_Index && !e->m_OwnerTypeArgs && e->m_TypeArgs && !e->m_TypeArgsOnType &&
+                    f->m_OwnerGenerics == 0 && *k_Index < e->m_TypeArgs->size() && !ProjectionParts(f->m_Result))
                 {
                     const auto& w = (*e->m_TypeArgs)[*k_Index];
                     if (!w.m_Value &&

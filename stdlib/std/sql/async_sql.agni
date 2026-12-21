@@ -174,10 +174,7 @@ drop fn ConnPrepareOp(self: &mut ConnPrepareOp) {
     }
 }
 
-mut fn ConnPrepareOp.poll(
-    
-    cx: &mut task::Cx
-): task::Poll<Result<u32, SqlError>> {
+mut fn ConnPrepareOp.poll(cx: &mut task::Cx): task::Poll<Result<u32, SqlError>> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
@@ -303,10 +300,7 @@ drop fn ConnFetchOp(self: &mut ConnFetchOp) {
     }
 }
 
-mut fn ConnFetchOp.poll(
-    
-    cx: &mut task::Cx
-): task::Poll<Result<bool, SqlError>> {
+mut fn ConnFetchOp.poll(cx: &mut task::Cx): task::Poll<Result<bool, SqlError>> {
     let bx = self.conn.get();
     var g = bx.inner.lock();
     let st = g.get_mut();
@@ -1080,7 +1074,9 @@ async fn exec_stmt_owned_params(
 ): u64 fails SqlError {
     let plist = try move params_res;
     if (!is_open || stmt_id == 0) {
-        return err(SqlError::with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
+        return err(
+            SqlError::with_detail(.invalid_argument, 0, "AsyncStatement is closed")
+        );
     }
     try await ensure_ready_async(conn.clone());
     try start_exec_stmt_params(conn.get(), stmt_id, plist.as_slice());
@@ -1100,7 +1096,9 @@ async fn open_cursor_stmt_owned_params(
 ): AsyncRows fails SqlError {
     let plist = try move params_res;
     if (!statement.is_open || stmt_id == 0) {
-        return err(SqlError::with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
+        return err(
+            SqlError::with_detail(.invalid_argument, 0, "AsyncStatement is closed")
+        );
     }
     try await ensure_ready_async(conn.clone());
     try start_open_cursor_params(
@@ -1200,7 +1198,7 @@ async fn scalar_req_owned<T: SqlDecode + Transfer>(
 
 /// Executes `sql` with `params` asynchronously, returning affected row count.
 pub mut fn AsyncConnection.exec(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<u64> {
@@ -1219,7 +1217,7 @@ pub mut fn AsyncConnection.exec_stmt(stmt: &SqlStatement): AsyncResultOp<u64> {
 
 /// Executes `sql` with typed variadic `&SqlEncode` arguments asynchronously.
 pub mut fn AsyncConnection.exec_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<u64> {
@@ -1233,7 +1231,7 @@ pub mut fn AsyncConnection.exec_args(
 
 /// Executes `sql` with `params` and materializes all result rows asynchronously.
 pub mut fn AsyncConnection.query_rows(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<Row>> {
@@ -1247,7 +1245,7 @@ pub mut fn AsyncConnection.query_rows(
 
 /// Executes `sql` with typed variadic `&SqlEncode` arguments and materializes all result rows asynchronously.
 pub mut fn AsyncConnection.query_rows_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<Row>> {
@@ -1261,7 +1259,7 @@ pub mut fn AsyncConnection.query_rows_args(
 
 /// Executes `sql` with `params` and decodes all rows as `T` asynchronously.
 pub mut fn AsyncConnection.query<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<T>> {
@@ -1275,7 +1273,7 @@ pub mut fn AsyncConnection.query<T: meta::Record + Transfer>(
 
 /// Executes `sql` with variadic `&SqlEncode` args and decodes all rows as `T` asynchronously.
 pub mut fn AsyncConnection.query_args<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<T>> {
@@ -1413,7 +1411,9 @@ fn QueryOptOp.acquire_query(pin self: &mut Self, bx: &AsyncConnBox) fails SqlErr
         self.params = try move params;
     }
     if (!self.owns_stmt && (!self.stmt_is_open || self.stmt_id == 0)) {
-        return err(SqlError::with_detail(.invalid_argument, 0, "AsyncStatement is closed"));
+        return err(
+            SqlError::with_detail(.invalid_argument, 0, "AsyncStatement is closed")
+        );
     }
     if (!bx.try_acquire()) {
         return err(conn_err_busy());
@@ -1757,7 +1757,7 @@ fn query_record_op<T: meta::Record + Transfer>(
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
 pub mut fn AsyncConnection.query_opt<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
@@ -1773,7 +1773,7 @@ pub mut fn AsyncConnection.query_opt<T: meta::Record + Transfer>(
 
 /// Executes `sql` with `params` and decodes the single result row as `T` asynchronously.
 pub mut fn AsyncConnection.query_one<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
@@ -1789,7 +1789,7 @@ pub mut fn AsyncConnection.query_one<T: meta::Record + Transfer>(
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
 pub mut fn AsyncConnection.query_opt_args<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
@@ -1805,7 +1805,7 @@ pub mut fn AsyncConnection.query_opt_args<T: meta::Record + Transfer>(
 
 /// Executes `sql` with variadic args and decodes the single result row as `T` asynchronously.
 pub mut fn AsyncConnection.query_one_args<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
@@ -1821,7 +1821,7 @@ pub mut fn AsyncConnection.query_one_args<T: meta::Record + Transfer>(
 
 /// Executes `sql` with `params` and decodes the single scalar cell of the single row.
 pub mut fn AsyncConnection.scalar<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
@@ -1835,7 +1835,7 @@ pub mut fn AsyncConnection.scalar<T: SqlDecode + Transfer>(
 
 /// Executes `sql` with variadic args and decodes the single scalar cell of the single row.
 pub mut fn AsyncConnection.scalar_args<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
@@ -1849,7 +1849,7 @@ pub mut fn AsyncConnection.scalar_args<T: SqlDecode + Transfer>(
 
 /// Executes `sql` with `params`, returning `null` if zero rows or decoding the single scalar.
 pub mut fn AsyncConnection.scalar_opt<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
@@ -1863,7 +1863,7 @@ pub mut fn AsyncConnection.scalar_opt<T: SqlDecode + Transfer>(
 
 /// Executes `sql` with variadic args, returning `null` if zero rows or decoding the single scalar.
 pub mut fn AsyncConnection.scalar_opt_args<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
@@ -1876,10 +1876,7 @@ pub mut fn AsyncConnection.scalar_opt_args<T: SqlDecode + Transfer>(
 }
 
 /// Prepares `sql` asynchronously and returns a reusable `AsyncStatement`.
-pub mut fn AsyncConnection.prepare(
-    
-    sql: StringView
-): AsyncResultOp<AsyncStatement> {
+pub mut fn AsyncConnection.prepare(sql: StringView): AsyncResultOp<AsyncStatement> {
     return into_result_op(
         erase_op(prepare_owned(self.conn.clone(), String::from(sql)))
     );
@@ -1887,7 +1884,7 @@ pub mut fn AsyncConnection.prepare(
 
 /// Opens a streaming cursor (`AsyncRows`) asynchronously for `sql` with `params`.
 pub mut fn AsyncConnection.cursor(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<AsyncRows> {
@@ -1901,7 +1898,7 @@ pub mut fn AsyncConnection.cursor(
 
 /// Opens a streaming cursor (`AsyncRows`) asynchronously for `sql` with variadic args.
 pub mut fn AsyncConnection.cursor_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<AsyncRows> {
@@ -1964,7 +1961,10 @@ pub async mut fn AsyncConnection.transaction<
     F: FnOnce(AsyncTx): O
 >(body: F): O::Output fails SqlError {
     try await unit_begin_default_async(self.conn.clone());
-    return await finish_tx_run<O, F>(AsyncTx::new_active(self.conn.clone()), move body);
+    return await finish_tx_run<O, F>(
+        AsyncTx::new_active(self.conn.clone()),
+        move body
+    );
 }
 
 /// `transaction` with explicit `TxOptions`.
@@ -1974,7 +1974,10 @@ pub async mut fn AsyncConnection.transaction_with<
     F: FnOnce(AsyncTx): O
 >(opts: &TxOptions, body: F): O::Output fails SqlError {
     try await unit_begin_async(self.conn.clone(), opts);
-    return await finish_tx_run<O, F>(AsyncTx::new_active(self.conn.clone()), move body);
+    return await finish_tx_run<O, F>(
+        AsyncTx::new_active(self.conn.clone()),
+        move body
+    );
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2096,10 +2099,7 @@ pub mut fn AsyncStatement.exec(params: Slice<SqlParam>): AsyncResultOp<u64> {
 }
 
 /// Executes this prepared statement with variadic `&SqlEncode` arguments.
-pub mut fn AsyncStatement.exec_args(
-    
-    params args: Slice<&SqlEncode>
-): AsyncResultOp<u64> {
+pub mut fn AsyncStatement.exec_args(params args: Slice<&SqlEncode>): AsyncResultOp<u64> {
     let op = exec_stmt_owned_params(
         self.conn.clone(),
         self.stmt_id,
@@ -2110,10 +2110,7 @@ pub mut fn AsyncStatement.exec_args(
 }
 
 /// Opens a streaming cursor (`AsyncRows`) for this prepared statement with `params`.
-pub mut fn AsyncStatement.cursor(
-    
-    params: Slice<SqlParam>
-): AsyncResultOp<AsyncRows> {
+pub mut fn AsyncStatement.cursor(params: Slice<SqlParam>): AsyncResultOp<AsyncRows> {
     let op = open_cursor_stmt_owned_params(
         self.conn.clone(),
         self.stmt_id,
@@ -2125,7 +2122,7 @@ pub mut fn AsyncStatement.cursor(
 
 /// Opens a streaming cursor (`AsyncRows`) for this prepared statement with variadic args.
 pub mut fn AsyncStatement.cursor_args(
-    
+
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<AsyncRows> {
     let op = open_cursor_stmt_owned_params(
@@ -2138,10 +2135,7 @@ pub mut fn AsyncStatement.cursor_args(
 }
 
 /// Materializes all rows produced by executing this prepared statement with `params`.
-pub mut fn AsyncStatement.query_rows(
-    
-    params: Slice<SqlParam>
-): AsyncResultOp<ArrayList<Row>> {
+pub mut fn AsyncStatement.query_rows(params: Slice<SqlParam>): AsyncResultOp<ArrayList<Row>> {
     let op = stmt_query_rows_owned(
         self.conn.clone(),
         self.stmt_id,
@@ -2153,7 +2147,7 @@ pub mut fn AsyncStatement.query_rows(
 
 /// Materializes all rows produced by executing this prepared statement with variadic `&SqlEncode` arguments.
 pub mut fn AsyncStatement.query_rows_args(
-    
+
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<Row>> {
     let op = stmt_query_rows_owned(
@@ -2167,7 +2161,7 @@ pub mut fn AsyncStatement.query_rows_args(
 
 /// Decodes all rows produced by executing this prepared statement with `params` as `T`.
 pub mut fn AsyncStatement.query<T: meta::Record + Transfer>(
-    
+
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<T>> {
     let op = stmt_query_typed_owned<T>(
@@ -2181,7 +2175,7 @@ pub mut fn AsyncStatement.query<T: meta::Record + Transfer>(
 
 /// Decodes all rows produced by executing this prepared statement with variadic args as `T`.
 pub mut fn AsyncStatement.query_args<T: meta::Record + Transfer>(
-    
+
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<T>> {
     let op = stmt_query_typed_owned<T>(
@@ -2195,7 +2189,7 @@ pub mut fn AsyncStatement.query_args<T: meta::Record + Transfer>(
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
 pub mut fn AsyncStatement.query_opt<T: meta::Record + Transfer>(
-    
+
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
     let op = query_record_op<T>(
@@ -2210,7 +2204,7 @@ pub mut fn AsyncStatement.query_opt<T: meta::Record + Transfer>(
 
 /// Decodes the single row produced by this prepared statement with `params` as `T`.
 pub mut fn AsyncStatement.query_one<T: meta::Record + Transfer>(
-    
+
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
     let op = query_record_op<T>(
@@ -2225,7 +2219,7 @@ pub mut fn AsyncStatement.query_one<T: meta::Record + Transfer>(
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
 pub mut fn AsyncStatement.query_opt_args<T: meta::Record + Transfer>(
-    
+
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
     let op = query_record_op<T>(
@@ -2240,7 +2234,7 @@ pub mut fn AsyncStatement.query_opt_args<T: meta::Record + Transfer>(
 
 /// Decodes the single row produced by this prepared statement with variadic args as `T`.
 pub mut fn AsyncStatement.query_one_args<T: meta::Record + Transfer>(
-    
+
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
     let op = query_record_op<T>(
@@ -2255,7 +2249,7 @@ pub mut fn AsyncStatement.query_one_args<T: meta::Record + Transfer>(
 
 /// Decodes the single scalar produced by this prepared statement with `params`.
 pub mut fn AsyncStatement.scalar<T: SqlDecode + Transfer>(
-    
+
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
     let op = stmt_scalar_req_owned<T>(
@@ -2269,7 +2263,7 @@ pub mut fn AsyncStatement.scalar<T: SqlDecode + Transfer>(
 
 /// Decodes the single scalar produced by this prepared statement with variadic args.
 pub mut fn AsyncStatement.scalar_args<T: SqlDecode + Transfer>(
-    
+
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
     let op = stmt_scalar_req_owned<T>(
@@ -2283,7 +2277,7 @@ pub mut fn AsyncStatement.scalar_args<T: SqlDecode + Transfer>(
 
 /// Decodes an optional scalar produced by this prepared statement with `params`.
 pub mut fn AsyncStatement.scalar_opt<T: SqlDecode + Transfer>(
-    
+
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
     let op = stmt_scalar_opt_owned<T>(
@@ -2297,7 +2291,7 @@ pub mut fn AsyncStatement.scalar_opt<T: SqlDecode + Transfer>(
 
 /// Decodes an optional scalar produced by this prepared statement with variadic args.
 pub mut fn AsyncStatement.scalar_opt_args<T: SqlDecode + Transfer>(
-    
+
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
     let op = stmt_scalar_opt_owned<T>(
@@ -3183,10 +3177,7 @@ pub mut fn AsyncTx.close(): AsyncOp<bool> {
 
 /// Finalizes a transaction from `res`: commits on `ok`, rolls back on `err`.
 /// @fails Reports the original transaction failure or a failure finalizing the transaction.
-pub async mut fn AsyncTx.finish<R>(
-    
-    res: Result<R, SqlError>
-): R fails SqlError {
+pub async mut fn AsyncTx.finish<R>(res: Result<R, SqlError>): R fails SqlError {
     var ok_val: R? = null;
     var err_val: SqlError? = null;
     match move res {
@@ -3335,11 +3326,7 @@ async fn tx_prepare_owned(
 }
 
 /// Executes SQL with bound parameters and yields the affected row count.
-pub mut fn AsyncTx.exec(
-    
-    sql: StringView,
-    params: Slice<SqlParam>
-): AsyncResultOp<u64> {
+pub mut fn AsyncTx.exec(sql: StringView, params: Slice<SqlParam>): AsyncResultOp<u64> {
     return into_result_op(
         erase_op(
             tx_exec_owned(
@@ -3371,7 +3358,7 @@ fn tx_active_conn(
 
 /// Executes SQL with variadic `SqlEncode` arguments and yields the affected row count.
 pub mut fn AsyncTx.exec_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<u64> {
@@ -3388,7 +3375,7 @@ pub mut fn AsyncTx.exec_args(
 
 /// Collects owned rows from a parameterized query.
 pub mut fn AsyncTx.query_rows(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<Row>> {
@@ -3405,7 +3392,7 @@ pub mut fn AsyncTx.query_rows(
 
 /// Collects owned rows from a query with variadic `SqlEncode` arguments.
 pub mut fn AsyncTx.query_rows_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<Row>> {
@@ -3422,7 +3409,7 @@ pub mut fn AsyncTx.query_rows_args(
 
 /// Decodes each result row of a parameterized query as a record of type `T`.
 pub mut fn AsyncTx.query<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<T>> {
@@ -3439,7 +3426,7 @@ pub mut fn AsyncTx.query<T: meta::Record + Transfer>(
 
 /// Binds variadic arguments and decodes each result row as a record of type `T`.
 pub mut fn AsyncTx.query_args<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<T>> {
@@ -3456,7 +3443,7 @@ pub mut fn AsyncTx.query_args<T: meta::Record + Transfer>(
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
 pub mut fn AsyncTx.query_opt<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
@@ -3473,7 +3460,7 @@ pub mut fn AsyncTx.query_opt<T: meta::Record + Transfer>(
 
 /// Runs a parameterized query that must return exactly one record of type `T`.
 pub mut fn AsyncTx.query_one<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
@@ -3490,7 +3477,7 @@ pub mut fn AsyncTx.query_one<T: meta::Record + Transfer>(
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
 pub mut fn AsyncTx.query_opt_args<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
@@ -3507,7 +3494,7 @@ pub mut fn AsyncTx.query_opt_args<T: meta::Record + Transfer>(
 
 /// Binds variadic arguments and requires exactly one result record of type `T`.
 pub mut fn AsyncTx.query_one_args<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
@@ -3524,7 +3511,7 @@ pub mut fn AsyncTx.query_one_args<T: meta::Record + Transfer>(
 
 /// Decodes a single scalar result from a parameterized query.
 pub mut fn AsyncTx.scalar<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
@@ -3541,7 +3528,7 @@ pub mut fn AsyncTx.scalar<T: SqlDecode + Transfer>(
 
 /// Decodes a single scalar result after binding variadic arguments.
 pub mut fn AsyncTx.scalar_args<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
@@ -3558,7 +3545,7 @@ pub mut fn AsyncTx.scalar_args<T: SqlDecode + Transfer>(
 
 /// Decodes one scalar with bound parameters, yielding `null` for no rows.
 pub mut fn AsyncTx.scalar_opt<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
@@ -3575,7 +3562,7 @@ pub mut fn AsyncTx.scalar_opt<T: SqlDecode + Transfer>(
 
 /// Decodes one scalar with variadic arguments, yielding `null` for no rows.
 pub mut fn AsyncTx.scalar_opt_args<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
@@ -3592,7 +3579,7 @@ pub mut fn AsyncTx.scalar_opt_args<T: SqlDecode + Transfer>(
 
 /// Opens a streaming result cursor with the supplied parameters.
 pub mut fn AsyncTx.cursor(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<AsyncRows> {
@@ -3609,7 +3596,7 @@ pub mut fn AsyncTx.cursor(
 
 /// Opens a streaming result cursor with variadic arguments.
 pub mut fn AsyncTx.cursor_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<AsyncRows> {
@@ -3760,7 +3747,11 @@ async fn savepoint_finish_owned(
         let sp = sg.get_mut();
         if (!sp.active) {
             return err(
-                SqlError::with_detail(.invalid_argument, 0, "AsyncSavepoint is no longer active")
+                SqlError::with_detail(
+                    .invalid_argument,
+                    0,
+                    "AsyncSavepoint is no longer active"
+                )
             );
         }
         let tg = sp.tx.get().lock();
@@ -4070,7 +4061,7 @@ pub mut fn AsyncPooledConn.clear_context() {
 
 /// Executes SQL with bound parameters and yields the affected row count.
 pub mut fn AsyncPooledConn.exec(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<u64> {
@@ -4084,7 +4075,7 @@ pub mut fn AsyncPooledConn.exec_stmt(stmt: &SqlStatement): AsyncResultOp<u64> {
 
 /// Executes SQL with variadic `SqlEncode` arguments and yields the affected row count.
 pub mut fn AsyncPooledConn.exec_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<u64> {
@@ -4093,7 +4084,7 @@ pub mut fn AsyncPooledConn.exec_args(
 
 /// Collects owned rows from a parameterized query.
 pub mut fn AsyncPooledConn.query_rows(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<Row>> {
@@ -4102,7 +4093,7 @@ pub mut fn AsyncPooledConn.query_rows(
 
 /// Collects owned rows from a query with variadic `SqlEncode` arguments.
 pub mut fn AsyncPooledConn.query_rows_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<Row>> {
@@ -4111,7 +4102,7 @@ pub mut fn AsyncPooledConn.query_rows_args(
 
 /// Decodes each result row of a parameterized query as a record of type `T`.
 pub mut fn AsyncPooledConn.query<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<ArrayList<T>> {
@@ -4120,7 +4111,7 @@ pub mut fn AsyncPooledConn.query<T: meta::Record + Transfer>(
 
 /// Binds variadic arguments and decodes each result row as a record of type `T`.
 pub mut fn AsyncPooledConn.query_args<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<ArrayList<T>> {
@@ -4129,7 +4120,7 @@ pub mut fn AsyncPooledConn.query_args<T: meta::Record + Transfer>(
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
 pub mut fn AsyncPooledConn.query_opt<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
@@ -4138,7 +4129,7 @@ pub mut fn AsyncPooledConn.query_opt<T: meta::Record + Transfer>(
 
 /// Runs a parameterized query that must return exactly one record of type `T`.
 pub mut fn AsyncPooledConn.query_one<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
@@ -4147,7 +4138,7 @@ pub mut fn AsyncPooledConn.query_one<T: meta::Record + Transfer>(
 
 /// Returns zero or one record. No row yields null and a second row fails with `multiple_rows`.
 pub mut fn AsyncPooledConn.query_opt_args<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
@@ -4156,7 +4147,7 @@ pub mut fn AsyncPooledConn.query_opt_args<T: meta::Record + Transfer>(
 
 /// Binds variadic arguments and requires exactly one result record of type `T`.
 pub mut fn AsyncPooledConn.query_one_args<T: meta::Record + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
@@ -4165,7 +4156,7 @@ pub mut fn AsyncPooledConn.query_one_args<T: meta::Record + Transfer>(
 
 /// Decodes a single scalar result from a parameterized query.
 pub mut fn AsyncPooledConn.scalar<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T> {
@@ -4174,7 +4165,7 @@ pub mut fn AsyncPooledConn.scalar<T: SqlDecode + Transfer>(
 
 /// Decodes a single scalar result after binding variadic arguments.
 pub mut fn AsyncPooledConn.scalar_args<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T> {
@@ -4183,7 +4174,7 @@ pub mut fn AsyncPooledConn.scalar_args<T: SqlDecode + Transfer>(
 
 /// Decodes one scalar with bound parameters, yielding `null` for no rows.
 pub mut fn AsyncPooledConn.scalar_opt<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<T?> {
@@ -4192,7 +4183,7 @@ pub mut fn AsyncPooledConn.scalar_opt<T: SqlDecode + Transfer>(
 
 /// Decodes one scalar with variadic arguments, yielding `null` for no rows.
 pub mut fn AsyncPooledConn.scalar_opt_args<T: SqlDecode + Transfer>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<T?> {
@@ -4200,16 +4191,13 @@ pub mut fn AsyncPooledConn.scalar_opt_args<T: SqlDecode + Transfer>(
 }
 
 /// Prepares SQL for repeated asynchronous execution.
-pub mut fn AsyncPooledConn.prepare(
-    
-    sql: StringView
-): AsyncResultOp<AsyncStatement> {
+pub mut fn AsyncPooledConn.prepare(sql: StringView): AsyncResultOp<AsyncStatement> {
     return self.conn().prepare(sql);
 }
 
 /// Opens a streaming result cursor with the supplied parameters.
 pub mut fn AsyncPooledConn.cursor(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): AsyncResultOp<AsyncRows> {
@@ -4218,7 +4206,7 @@ pub mut fn AsyncPooledConn.cursor(
 
 /// Opens a streaming result cursor with variadic arguments.
 pub mut fn AsyncPooledConn.cursor_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): AsyncResultOp<AsyncRows> {

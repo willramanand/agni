@@ -167,7 +167,8 @@ auto CommonPackageContext(const FileRequest& fileRequest, const FilePlan& filePl
         commonPkgCtx += ',';
     }
     commonPkgCtx += "\nunsafe=" + filePlan.m_UnsafeChecksKey + "\nrelease=" + (filePlan.m_Optimize ? "1" : "0") +
-                    "\nopt=" + filePlan.m_Option + "\nlang=" + std::string(LanguageModeName(fileRequest.m_LanguageMode)) +
+                    "\nopt=" + filePlan.m_Option +
+                    "\nlang=" + std::string(LanguageModeName(fileRequest.m_LanguageMode)) +
                     "\nremap=" + std::to_string(filePlan.m_RemapText.size()) + ':' + filePlan.m_RemapText +
                     "\nborrow-work-scale=" + std::to_string(buildIdentity.m_Request.m_BorrowWorkScale) +
                     "\nstd_root=" + std::to_string(k_StdRootStr.size()) + ':' + k_StdRootStr;
@@ -521,10 +522,9 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             ClearThreadBail();
                             continue;
                         }
-                        depProgram = LoadProgramWithPkgSnapshots(depSource, std::move(freshMod), depPkg.m_SourceRoot,
-                                                                 &depPlan, filePlan.m_Build, nullptr, nullptr, nullptr,
-                                                                 nullptr, false, depPkg.m_Label,
-                                                                 fileRequest.m_LanguageMode);
+                        depProgram = LoadProgramWithPkgSnapshots(
+                            depSource, std::move(freshMod), depPkg.m_SourceRoot, &depPlan, filePlan.m_Build, nullptr,
+                            nullptr, nullptr, nullptr, false, depPkg.m_Label, fileRequest.m_LanguageMode);
                         if (HasThreadBail() || !depSource.m_Diagnostics.empty())
                         {
                             ClearThreadBail();

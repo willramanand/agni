@@ -235,7 +235,10 @@ pub fn Store::with_capacity_in(capacity: usize, allocator: AllocRef): Self {
 /// `Store.with_capacity_in`, returning `AllocError` instead of panicking.
 /// @fails out_of_memory when `allocator` fails to reserve capacity.
 /// @fails invalid_layout when `capacity` overflows the slot layout size.
-pub fn Store::try_with_capacity_in(capacity: usize, allocator: AllocRef): Self fails AllocError {
+pub fn Store::try_with_capacity_in(
+    capacity: usize,
+    allocator: AllocRef
+): Self fails AllocError {
     var out = Store<T>::using(move allocator);
     try out.try_reserve(capacity);
     return ok(out);
@@ -447,11 +450,7 @@ pub mut fn Store.get_mut(handle: Handle<T>): &mut T? {
 
 /// Returns simultaneous exclusive references to two distinct live items (`a != b`), or `null` if
 /// either handle is stale/foreign or both name the same slot.
-pub mut fn Store.checked_get_two_mut(
-    
-    a: Handle<T>,
-    b: Handle<T>
-): slice::TwoMut<T>? {
+pub mut fn Store.checked_get_two_mut(a: Handle<T>, b: Handle<T>): slice::TwoMut<T>? {
     if (a.raw_index == b.raw_index) {
         return null;
     }
@@ -480,11 +479,7 @@ pub mut fn Store.checked_get_two_mut(
 
 /// Returns simultaneous exclusive references to two distinct live items (`a` and `b`); panics if
 /// either handle is stale/foreign or both name the same slot.
-pub mut fn Store.get_two_mut(
-    
-    a: Handle<T>,
-    b: Handle<T>
-): slice::TwoMut<T> {
+pub mut fn Store.get_two_mut(a: Handle<T>, b: Handle<T>): slice::TwoMut<T> {
     assert(
         a.raw_index != b.raw_index,
         "Store: get_two_mut handles must refer to distinct slots"

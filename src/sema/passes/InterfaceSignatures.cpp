@@ -162,13 +162,12 @@ void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, Decla
                     {
                         continue;
                     }
-                    if (!selfP.m_Ref &&
-                        (std::ranges::any_of(reach.m_Interface->m_Types,
-                                             [](const AssociatedType& a)
-                                             {
-                                                 return a.m_Ref;
-                                             }) ||
-                         program.IsLangItem(LangItem::Iterator, reach.m_Interface)))
+                    if (!selfP.m_Ref && (std::ranges::any_of(reach.m_Interface->m_Types,
+                                                             [](const AssociatedType& a)
+                                                             {
+                                                                 return a.m_Ref;
+                                                             }) ||
+                                         program.IsLangItem(LangItem::Iterator, reach.m_Interface)))
                     {
                         selfP.m_Ref = true;
                     }

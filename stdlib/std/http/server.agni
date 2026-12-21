@@ -238,7 +238,7 @@ fn H1Wire.alpn_protocol(): String? {
 }
 
 mut fn H1Wire.poll_read(
-    
+
     cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<Result<usize, IoError>> {
@@ -260,7 +260,7 @@ mut fn H1Wire.clear_read_watch() {
 }
 
 mut fn H1Wire.poll_write(
-    
+
     cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<Result<usize, IoError>> {
@@ -312,7 +312,7 @@ fn noop_waker(): task::Waker {
 }
 
 mut fn H1Wire.read_sync(
-    
+
     buf: SliceMut<u8>,
     ctx: &Context,
     read_timeout: Duration
@@ -361,7 +361,7 @@ mut fn H1Wire.read_sync(
 }
 
 mut fn H1Wire.write_all_sync(
-    
+
     bytes: Slice<u8>,
     ctx: &Context,
     write_timeout: Duration
@@ -545,10 +545,7 @@ struct BridgeUpgradeStream: UpgradeStream {
     done_hook: DoneHook?;
 }
 
-mut fn BridgeUpgradeStream.read_upgraded(
-    
-    buf: SliceMut<u8>
-): usize fails IoError {
+mut fn BridgeUpgradeStream.read_upgraded(buf: SliceMut<u8>): usize fails IoError {
     if (buf.len() == 0) {
         return ok(0);
     }
@@ -603,10 +600,7 @@ mut fn BridgeUpgradeStream.read_upgraded(
     }
 }
 
-mut fn BridgeUpgradeStream.write_upgraded(
-    
-    bytes: Slice<u8>
-): usize fails IoError {
+mut fn BridgeUpgradeStream.write_upgraded(bytes: Slice<u8>): usize fails IoError {
     if (bytes.is_empty()) {
         return ok(0);
     }
@@ -1303,7 +1297,7 @@ pub fn AsyncWebSocket.received_close(): (&CloseFrame)? {
 }
 
 async mut fn AsyncWebSocket.write_raw_bytes(
-    
+
     bytes: Slice<u8>,
     flush_now: bool
 ) fails WsError {
@@ -1548,7 +1542,9 @@ async mut fn AsyncWebSocket.wait_rx_or_tx(tx_notify: &Notify): u8 fails WsError 
             }
             let step = h2_conn_pop_rx(h2, *stream_id, tmp.as_mut_slice(), 0);
             if (step.2) {
-                return err(WsError::from_io(IoError { kind: .connection_reset, code: 0 }));
+                return err(
+                    WsError::from_io(IoError { kind: .connection_reset, code: 0 })
+                );
             }
             if (step.0 > 0) {
                 (*core).feed(tmp.as_slice()[0..step.0]);
@@ -1600,7 +1596,7 @@ fn AsyncWebSocket.buffered_rx_bytes(): usize {
 }
 
 mut fn AsyncWebSocket.encode_pong_frame(
-    
+
     payload: Slice<u8>,
     dst: &mut ArrayList<u8>
 ) fails WsError {
@@ -1617,7 +1613,7 @@ mut fn AsyncWebSocket.encode_pong_frame(
 }
 
 mut fn AsyncWebSocket.encode_text_frame(
-    
+
     text: StringView,
     dst: &mut ArrayList<u8>
 ) fails WsError {
@@ -1634,7 +1630,7 @@ mut fn AsyncWebSocket.encode_text_frame(
 }
 
 mut fn AsyncWebSocket.encode_binary_frame(
-    
+
     data: Slice<u8>,
     dst: &mut ArrayList<u8>
 ) fails WsError {
@@ -1651,7 +1647,7 @@ mut fn AsyncWebSocket.encode_binary_frame(
 }
 
 mut fn AsyncWebSocket.encode_ping_frame(
-    
+
     payload: Slice<u8>,
     dst: &mut ArrayList<u8>
 ) fails WsError {
@@ -1668,7 +1664,7 @@ mut fn AsyncWebSocket.encode_ping_frame(
 }
 
 mut fn AsyncWebSocket.encode_close_frame(
-    
+
     code: u16?,
     reason: StringView,
     dst: &mut ArrayList<u8>
@@ -1878,11 +1874,7 @@ pub async mut fn AsyncWebSocket.ping(payload: Slice<u8>) fails WsError {
 /// Initiates the RFC 6455 Close handshake with `code` and `reason` and flushes the write half.
 ///
 /// @fails Returns `WsError` if `code` or `reason` is invalid or writing fails.
-pub async mut fn AsyncWebSocket.close(
-    
-    code: u16,
-    reason: StringView
-) fails WsError {
+pub async mut fn AsyncWebSocket.close(code: u16, reason: StringView) fails WsError {
     if (self.close_sent) {
         return ok();
     }
@@ -1934,11 +1926,7 @@ pub async mut fn AsyncWebSocket.close(
 
 /// Best-effort Close helper for `task::shield_for(grace, ws.close_if_open(1001, "going away"))`.
 /// Returns `true` when closed cleanly or already closed, `false` if writing the close frame failed.
-pub async mut fn AsyncWebSocket.close_if_open(
-    
-    code: u16,
-    reason: StringView
-): bool {
+pub async mut fn AsyncWebSocket.close_if_open(code: u16, reason: StringView): bool {
     if (!self.close_sent && !self.failed) {
         match await self.close(code, reason) {
             ok() => {
@@ -2072,7 +2060,10 @@ fn BodyLink.incomplete_h2_body(consumed: usize): HttpError {
         );
     }
     if (self.offload_pool == null) {
-        return HttpError::with_detail(.protocol, "use an async reader for a pending HTTP/2 body");
+        return HttpError::with_detail(
+            .protocol,
+            "use an async reader for a pending HTTP/2 body"
+        );
     }
     return HttpError::with_detail(.timeout, "HTTP/2 body incomplete at read timeout");
 }
@@ -2120,10 +2111,7 @@ pub fn AsyncBodyReader.bytes_read(): usize {
 /// Reads the next chunk of decoded request body bytes asynchronously (`0` on EOF).
 ///
 /// @fails Returns `HttpError` (`.body_too_large`, `.timeout`, framing error, or `.io`).
-pub async mut fn AsyncBodyReader.read_chunk(
-    
-    buf: SliceMut<u8>
-): usize fails HttpError {
+pub async mut fn AsyncBodyReader.read_chunk(buf: SliceMut<u8>): usize fails HttpError {
     if (self.eof || buf.len() == 0) {
         return ok(0);
     }
@@ -2235,7 +2223,9 @@ pub async mut fn AsyncBodyReader.read_chunk(
                         );
                         if (step.2) {
                             return err(
-                                HttpError::from_io(IoError { kind: .connection_reset, code: 0 })
+                                HttpError::from_io(
+                                    IoError { kind: .connection_reset, code: 0 }
+                                )
                             );
                         }
                         if (step.0 > 0) {
@@ -2315,10 +2305,7 @@ mut fn BodySource.mark_read() {
 /// `100 Continue` if requested.
 ///
 /// @fails Returns `HttpError` if already streaming, body exceeds `max_body_bytes`, framing fails, or I/O fails.
-pub mut fn BodySource.read_body(
-    
-    req: &mut Request
-): Slice<u8> fails HttpError from req {
+pub mut fn BodySource.read_body(req: &mut Request): Slice<u8> fails HttpError from req {
     if (self.streaming) {
         return err(
             HttpError::with_detail(.protocol, "request body is already being streamed")
@@ -2429,7 +2416,7 @@ pub mut fn BodySource.read_body(
 ///
 /// @fails Returns `HttpError` if already streaming or sending `100 Continue` fails.
 pub mut fn BodySource.stream(
-    
+
     req: &mut Request,
     max_bytes: usize
 ): BodyStream fails HttpError from self, req {
@@ -2662,10 +2649,7 @@ pub move fn Exchange.into_parts(): (Request, BodySource, Context) {
 
 /// Runs `func` on the server's `blocking::Pool` and wakes this shard's reactor on completion
 /// so blocking handlers never stall sibling streams on the same event-loop shard.
-pub async fn Exchange.spawn_blocking<
-    T: Transfer,
-    F: FnOnce(): T + Transfer
->(func: F): T {
+pub async fn Exchange.spawn_blocking<T: Transfer, F: FnOnce(): T + Transfer>(func: F): T {
     var pool_opt: AtomicShared<blocking::Pool>? = null;
     var rw_opt: AtomicShared<Mutex<task::Waker?>>? = null;
     if let l = &self.body.link {
@@ -2721,10 +2705,7 @@ pub mut fn Exchange.body_stream(): BodyStream fails HttpError {
 /// for uploads that need to stream beyond the server prefetch limit.
 ///
 /// @fails Returns `HttpError` if already streamed or sending `100 Continue` fails.
-pub mut fn Exchange.body_stream_with_limit(
-    
-    max_bytes: usize
-): BodyStream fails HttpError {
+pub mut fn Exchange.body_stream_with_limit(max_bytes: usize): BodyStream fails HttpError {
     return self.body.stream(&mut self.req, max_bytes);
 }
 
@@ -2779,10 +2760,7 @@ pub mut fn Exchange.async_body(): AsyncBodyReader fails HttpError {
 /// Acquires an `AsyncBodyReader` enforcing `max_bytes`.
 ///
 /// @fails Returns `HttpError` if a stream was already acquired.
-pub mut fn Exchange.async_body_with_limit(
-    
-    max_bytes: usize
-): AsyncBodyReader fails HttpError {
+pub mut fn Exchange.async_body_with_limit(max_bytes: usize): AsyncBodyReader fails HttpError {
     if (self.body.streaming) {
         return err(
             HttpError::with_detail(.protocol, "async body already acquired for this request")
@@ -2810,10 +2788,7 @@ pub mut fn Exchange.async_body_with_limit(
 /// upgrade handshake asynchronously, and returns an `AsyncWebSocket` running on the shard loop.
 ///
 /// @fails Returns `HttpError` if validation fails, `cfg` headers are invalid, or no live transport backs `Exchange`.
-pub async mut fn Exchange.upgrade_ws(
-    
-    cfg: WsServerConfig
-): AsyncWebSocket fails HttpError {
+pub async mut fn Exchange.upgrade_ws(cfg: WsServerConfig): AsyncWebSocket fails HttpError {
     var si: usize = 0;
     while (si < cfg.subprotocols.len()) {
         if (!is_rfc_token(cfg.subprotocols[si].view())) {
@@ -3113,10 +3088,7 @@ pub move fn SyncHandler.with_limits(limits: ServerLimits): Self {
 }
 
 /// Registers a diagnostic transport event callback on `self`.
-pub mut fn SyncHandler.on_server_event<F: Fn(&ServerEvent): void + Share + Transfer>(
-    
-    cb: F
-) {
+pub mut fn SyncHandler.on_server_event<F: Fn(&ServerEvent): void + Share + Transfer>(cb: F) {
     let boxed_ev: ServerEventFn = new fn [move cb](ev: &ServerEvent) {
         cb(ev);
     };
@@ -3183,10 +3155,7 @@ pub fn Server.limits(): ServerLimits {
 }
 
 /// Registers a diagnostic callback invoked on transport lifecycle events.
-pub mut fn Server.on_server_event<F: Fn(&ServerEvent): void + Share + Transfer>(
-    
-    cb: F
-) {
+pub mut fn Server.on_server_event<F: Fn(&ServerEvent): void + Share + Transfer>(cb: F) {
     let boxed_ev: ServerEventFn = new fn [move cb](ev: &ServerEvent) {
         cb(ev);
     };
@@ -7348,7 +7317,10 @@ fn serve_shards_impl<H: AsyncHandler + Share + Transfer>(
                                 continue;
                             };
                             let tr = if let tls_ctx = tls_src.resolve() {
-                                NewConnTransport::tls { tcp: move async_st, tls_ctx: move tls_ctx }
+                                NewConnTransport::tls {
+                                    tcp: move async_st,
+                                    tls_ctx: move tls_ctx
+                                }
                             } else {
                                 NewConnTransport::plain { tcp: move async_st }
                             };
@@ -8169,7 +8141,7 @@ pub fn Server.serve_one(listener: &TcpListener, ctx: &Context) fails IoError {
 ///
 /// @fails Returns `TlsError` if `accept` or the TLS handshake fails or `ctx` cancels.
 pub fn Server.serve_one_tls(
-    
+
     listener: &TcpListener,
     tls_ctx: &ServerContext,
     ctx: &Context
@@ -8184,7 +8156,7 @@ pub fn Server.serve_listener(listener: &TcpListener, ctx: &Context) {
 
 /// Runs a sequential accept loop over TLS `listener` using `tls_ctx` until `ctx` completes.
 pub fn Server.serve_tls_listener(
-    
+
     listener: &TcpListener,
     tls_ctx: &ServerContext,
     ctx: &Context

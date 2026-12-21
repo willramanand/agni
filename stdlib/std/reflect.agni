@@ -493,7 +493,11 @@ pub struct TypeMap<V> {
 
 /// Creates an empty `TypeMap<V>`.
 pub fn TypeMap::new(): Self {
-    return TypeMap<V> { slots: ArrayList<TypeMapSlot<V>>::new(), count: 0, filled: 0 };
+    return TypeMap<V> {
+        slots: ArrayList<TypeMapSlot<V>>::new(),
+        count: 0,
+        filled: 0
+    };
 }
 
 /// Number of occupied entries in the map.

@@ -140,7 +140,7 @@ fn unlink_spawn_token(owner: usize, index: usize, expected_gen: u32) {
 }
 
 mut fn LocalSpawner.link(
-    
+
     task_addr: usize,
     poll: fn(usize, &mut task::Cx): bool,
     scope_addr: usize
@@ -347,7 +347,7 @@ pub fn LocalExecutor.len(): usize {
 }
 
 mut fn LocalExecutor.link_slot_raw<O: task::Operation>(
-    
+
     slot_addr: usize,
     link_ptr: Link*,
     scope_addr: usize
@@ -386,10 +386,7 @@ mut fn LocalExecutor.link_slot_raw<O: task::Operation>(
 
 /// Safely spawns a flow-pinned `slot` and schedules its first poll.
 /// Returns false when the table is full or `slot` is already spawned.
-pub mut fn LocalExecutor.spawn_in<O: task::Operation>(
-    
-    pin slot: &mut Task<O>
-): bool {
+pub mut fn LocalExecutor.spawn_in<O: task::Operation>(pin slot: &mut Task<O>): bool {
     /// SAFETY(confined): `pin slot` keeps the caller's `Task<O>` stationary until overwritten or dropped, and `drop fn Task` unlinks before free.
     unsafe {
         let slot_addr = (&raw mut *slot).expose_provenance();
@@ -404,10 +401,7 @@ pub mut fn LocalExecutor.spawn_in<O: task::Operation>(
 ///
 /// SAFETY: `slot` does not move until it finishes or is dropped
 /// (dropping either the executor or `slot` first cleanly unlinks the other).
-pub unsafe mut fn LocalExecutor.spawn_slot<O: task::Operation>(
-    
-    slot: &mut Task<O>
-): bool {
+pub unsafe mut fn LocalExecutor.spawn_slot<O: task::Operation>(slot: &mut Task<O>): bool {
     /// SAFETY(confined): Caller upholds non-relocation of `slot` (e.g., pre-reserved `ArrayList<Task<O>>`) until task completion or drop.
     unsafe {
         let slot_addr = (&raw mut *slot).expose_provenance();
@@ -426,10 +420,7 @@ pub mut fn LocalExecutor.run_until_stalled(): usize {
 /// Polls every woken task once with `reactor` in its context (so tasks awaiting timers or
 /// reactor-backed sockets can register and wake cleanly). Returns the polls made: 0 means
 /// nothing is ready.
-pub mut fn LocalExecutor.run_until_stalled_with(
-    
-    reactor: &mut task::Reactor
-): usize {
+pub mut fn LocalExecutor.run_until_stalled_with(reactor: &mut task::Reactor): usize {
     return self.poll_woken(move reactor);
 }
 
@@ -445,11 +436,7 @@ pub mut fn LocalExecutor.run_for(budget: Duration): usize {
 }
 
 /// Polls woken tasks with `reactor` until idle or `budget` elapses; returns total polls executed.
-pub mut fn LocalExecutor.run_for_with(
-    
-    budget: Duration,
-    reactor: &mut task::Reactor
-): usize {
+pub mut fn LocalExecutor.run_for_with(budget: Duration, reactor: &mut task::Reactor): usize {
     if let n = budget.as_nanos() {
         if (n == 0) {
             return 0;
@@ -472,7 +459,7 @@ mut fn LocalExecutor.poll_woken(var reactor: (&mut task::Reactor)?): usize {
 }
 
 mut fn LocalExecutor.poll_budgeted(
-    
+
     var reactor: (&mut task::Reactor)?,
     max_polls: usize,
     use_deadline: bool,
@@ -482,7 +469,7 @@ mut fn LocalExecutor.poll_budgeted(
 }
 
 mut fn LocalExecutor.poll_run(
-    
+
     var reactor: (&mut task::Reactor)?,
     max_polls: usize,
     use_deadline: bool,

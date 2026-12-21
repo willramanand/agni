@@ -499,7 +499,8 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                                       {
                                           if (sub.m_Span.m_End > sub.m_Span.m_Start)
                                           {
-                                              synthesizedDefaultSpans.insert({fk, sub.m_Span.m_Start, sub.m_Span.m_End});
+                                              synthesizedDefaultSpans.insert(
+                                                  {fk, sub.m_Span.m_Start, sub.m_Span.m_End});
                                           }
                                       });
                 }
@@ -808,11 +809,10 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                     {
                         continue;
                     }
-                    const bool k_SameOwner =
-                        (!conf.m_OwnerEnumeration && conf.m_Owner && unit.get() == ownerUnit &&
-                         *conf.m_Owner == ownerStructIdx) ||
-                        conf.m_Target.m_Name == ownerStructKey ||
-                        (unit.get() == ownerUnit && conf.m_Target.m_Name == ownerStructName);
+                    const bool k_SameOwner = (!conf.m_OwnerEnumeration && conf.m_Owner && unit.get() == ownerUnit &&
+                                              *conf.m_Owner == ownerStructIdx) ||
+                                             conf.m_Target.m_Name == ownerStructKey ||
+                                             (unit.get() == ownerUnit && conf.m_Target.m_Name == ownerStructName);
                     if (k_SameOwner && Spelled(unitText, conf.m_DelegateSpan) == k_Renamed->m_Name)
                     {
                         sites.push_back({unitKey, unit->m_Source->m_Path, conf.m_DelegateSpan, &unitText});
@@ -848,7 +848,7 @@ auto Server::Rename(Document& document, const Json& params) -> Json
             {
                 return false;
             }
-            auto k_CheckUnit = [&](const Unit& u, const std::string& nm) -> std::optional<bool>
+            const auto k_CheckUnit = [&](const Unit& u, const std::string& nm) -> std::optional<bool>
             {
                 if (!u.m_Source)
                 {
@@ -950,8 +950,7 @@ auto Server::Rename(Document& document, const Json& params) -> Json
             const auto& unitText = unit.m_Source->m_Text;
             const auto& unitKey = k_KeyOf(unit.m_Source->m_Path);
             const auto k_FnDot = fn.m_Name.rfind('.');
-            const std::string k_SelfOwner =
-                k_FnDot != std::string::npos ? fn.m_Name.substr(0, k_FnDot) : std::string();
+            const std::string k_SelfOwner = k_FnDot != std::string::npos ? fn.m_Name.substr(0, k_FnDot) : std::string();
             for (size_t p = 0; p < fn.m_Parameters.size(); ++p)
             {
                 const auto& param = fn.m_Parameters[p];

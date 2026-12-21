@@ -702,13 +702,13 @@ struct NoSnapshots final : SnapshotProvider
     {
         return false;
     }
-    auto Read(bool, const std::string&, const std::filesystem::path&, SnapshotDestination,
-              std::filesystem::path*) const -> bool override
+    auto Read(bool, const std::string&, const std::filesystem::path&, SnapshotDestination, std::filesystem::path*) const
+        -> bool override
     {
         return false;
     }
-    void EnqueueDependencies(const std::filesystem::path&, const std::string&, bool,
-                             std::set<std::filesystem::path>&, std::vector<ModuleCandidate>&) const override
+    void EnqueueDependencies(const std::filesystem::path&, const std::string&, bool, std::set<std::filesystem::path>&,
+                             std::vector<ModuleCandidate>&) const override
     {
     }
     [[nodiscard]]
@@ -754,9 +754,9 @@ void NoStore(const std::filesystem::path&, const FileStatMeta&, const Source&, c
 constexpr ModuleReuse k_NoReuse{NoLookup, NoDecode, NoStore};
 } // namespace
 
-auto LoadProgramWithMode(Source& entry, Module module, const std::filesystem::path& root,
-                         const SourcePlan* sourcePlan, const BuildConfig& build, const SourceProvider& sources,
-                         LanguageMode languageMode, bool keepPartial) -> Program
+auto LoadProgramWithMode(Source& entry, Module module, const std::filesystem::path& root, const SourcePlan* sourcePlan,
+                         const BuildConfig& build, const SourceProvider& sources, LanguageMode languageMode,
+                         bool keepPartial) -> Program
 {
     NoObserver observer;
     NoSnapshots snapshots;

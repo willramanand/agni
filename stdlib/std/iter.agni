@@ -33,10 +33,7 @@ pub interface Iterator {
     }
 
     /// Retains items for which `pred(&item)` is `true`.
-    move fn filter<ref P: FnMut(&Self::Item): bool>(
-        
-        pred: P
-    ): Iter<Filter<Self, P>> from self, pred {
+    move fn filter<ref P: FnMut(&Self::Item): bool>(pred: P): Iter<Filter<Self, P>> from self, pred {
         return from(filter(move self, move pred));
     }
 
@@ -70,7 +67,7 @@ pub interface Iterator {
 
     /// Stops on the first item failing `pred(&item)`.
     move fn take_while<ref P: FnMut(&Self::Item): bool>(
-        
+
         pred: P
     ): Iter<TakeWhile<Self, P>> from self, pred {
         return from(take_while(move self, move pred));
@@ -78,7 +75,7 @@ pub interface Iterator {
 
     /// Skips items while `pred(&item)` holds.
     move fn skip_while<ref P: FnMut(&Self::Item): bool>(
-        
+
         pred: P
     ): Iter<SkipWhile<Self, P>> from self, pred {
         return from(skip_while(move self, move pred));
@@ -95,10 +92,7 @@ pub interface Iterator {
     }
 
     /// Combines items left-to-right with `f`, returning `null` if empty.
-    move fn reduce<F: FnMut(Self::Item, Self::Item): Self::Item>(
-        
-        f: F
-    ): Self::Item? from self, f {
+    move fn reduce<F: FnMut(Self::Item, Self::Item): Self::Item>(f: F): Self::Item? from self, f {
         return reduce(move self, move f);
     }
 
@@ -160,7 +154,7 @@ pub interface Iterator {
 
     /// Returns the minimum item under `cmp(&a, &b)`, or `null` if empty.
     move fn min_by<Cmp: FnMut(&Self::Item, &Self::Item): ops::Ordering>(
-        
+
         cmp: Cmp
     ): Self::Item? from self {
         return min_by(move self, move cmp);
@@ -168,7 +162,7 @@ pub interface Iterator {
 
     /// Returns the maximum item under `cmp(&a, &b)`, or `null` if empty.
     move fn max_by<Cmp: FnMut(&Self::Item, &Self::Item): ops::Ordering>(
-        
+
         cmp: Cmp
     ): Self::Item? from self {
         return max_by(move self, move cmp);
@@ -329,11 +323,7 @@ pub mut fn Filter.next(): I::Item? from self.inner {
 }
 
 /// Lazy filter-and-map iterator (`iter::filter_map`).
-pub ref struct FilterMap<
-    ref I: Iterator,
-    ref U,
-    ref F: FnMut(I::Item): U?
->: Iterator {
+pub ref struct FilterMap<ref I: Iterator, ref U, ref F: FnMut(I::Item): U?>: Iterator {
     state: (I, F);
 }
 

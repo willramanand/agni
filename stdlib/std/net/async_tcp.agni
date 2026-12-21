@@ -30,7 +30,7 @@ pub interface AsyncRead {
     /// Attempts to read bytes into `buf`; returns `Poll.pending` after registering with `cx`
     /// when no bytes are ready yet, or `Poll.ready` with bytes read (`0` = EOF) or an error.
     mut fn poll_read(
-        
+
         cx: &mut task::Cx,
         buf: SliceMut<u8>
     ): task::Poll<Result<usize, io_error::IoError>>;
@@ -43,7 +43,7 @@ pub interface AsyncWrite {
     /// Attempts to write a prefix of `bytes`; returns `Poll.pending` after registering with
     /// `cx` when the sink would block, or `Poll.ready` with bytes written or an error.
     mut fn poll_write(
-        
+
         cx: &mut task::Cx,
         bytes: Slice<u8>
     ): task::Poll<Result<usize, io_error::IoError>>;
@@ -371,7 +371,7 @@ mut fn AsyncTcpStream.clear_write_reg() {
 
 /// Attempts a non-blocking read, registering `SOCKET_READABLE` with `cx` on `would_block`.
 pub mut fn AsyncTcpStream::AsyncRead.poll_read(
-    
+
     cx: &mut task::Cx,
     buf: SliceMut<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
@@ -428,7 +428,7 @@ pub mut fn AsyncTcpStream::AsyncRead.clear_read_watch() {
 
 /// Attempts a non-blocking write, registering `SOCKET_WRITABLE` with `cx` on `would_block`.
 pub mut fn AsyncTcpStream::AsyncWrite.poll_write(
-    
+
     cx: &mut task::Cx,
     bytes: Slice<u8>
 ): task::Poll<Result<usize, io_error::IoError>> {
@@ -480,7 +480,7 @@ pub mut fn AsyncTcpStream::AsyncWrite.poll_write(
 
 /// Flushes kernel TCP socket (immediate no-op).
 pub mut fn AsyncTcpStream::AsyncWrite.poll_flush(
-    
+
     cx: &mut task::Cx
 ): task::Poll<io_error::IoError?> {
     match cx.check() {
@@ -503,7 +503,7 @@ pub mut fn AsyncTcpStream::AsyncWrite.poll_flush(
 
 /// Shuts down the write half of the TCP stream.
 pub mut fn AsyncTcpStream::AsyncWrite.poll_shutdown(
-    
+
     cx: &mut task::Cx
 ): task::Poll<io_error::IoError?> {
     match cx.check() {
@@ -626,7 +626,7 @@ drop fn TcpConnectOp(self: &mut TcpConnectOp) {
 }
 
 mut fn TcpConnectOp.fail(
-    
+
     e: io_error::IoError
 ): task::Poll<Result<AsyncTcpStream, io_error::IoError>> {
     self.sock_reg = null;
@@ -635,8 +635,7 @@ mut fn TcpConnectOp.fail(
     return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready { value: err(e) };
 }
 
-mut fn TcpConnectOp.finish_stream(
-    ): task::Poll<Result<AsyncTcpStream, io_error::IoError>> {
+mut fn TcpConnectOp.finish_stream(): task::Poll<Result<AsyncTcpStream, io_error::IoError>> {
     self.sock_reg = null;
     self.done = null;
     let pc_opt = memory_core::replace(&mut self.pending, null);
@@ -1010,10 +1009,7 @@ fn make_read_op(stream: &mut AsyncTcpStream, buf: SliceMut<u8>): TcpReadOp {
 /// Reads incoming bytes asynchronously into `buf`; returns `0` at peer EOF or empty `buf`.
 ///
 /// @fails Returns `io::IoError` on socket failure.
-pub async mut fn AsyncTcpStream.read(
-    
-    buf: SliceMut<u8>
-): usize fails io_error::IoError {
+pub async mut fn AsyncTcpStream.read(buf: SliceMut<u8>): usize fails io_error::IoError {
     return await make_read_op(move self, move buf);
 }
 
@@ -1024,20 +1020,14 @@ fn make_write_op(stream: &mut AsyncTcpStream, bytes: Slice<u8>): TcpWriteOp {
 /// Writes a prefix of `bytes` asynchronously to the socket and returns bytes accepted.
 ///
 /// @fails Returns `io::IoError` on socket failure.
-pub async mut fn AsyncTcpStream.write(
-    
-    bytes: Slice<u8>
-): usize fails io_error::IoError {
+pub async mut fn AsyncTcpStream.write(bytes: Slice<u8>): usize fails io_error::IoError {
     return await make_write_op(move self, bytes);
 }
 
 /// Writes all of `bytes` asynchronously to the socket, looping over short writes.
 ///
 /// @fails Returns `io::IoError` on socket failure or `write_zero`.
-pub async mut fn AsyncTcpStream.write_all(
-    
-    bytes: Slice<u8>
-) fails io_error::IoError {
+pub async mut fn AsyncTcpStream.write_all(bytes: Slice<u8>) fails io_error::IoError {
     var done: usize = 0;
     while (done < bytes.len()) {
         let remaining = bytes.len() - done;
@@ -1063,10 +1053,7 @@ pub async mut fn AsyncTcpStream.flush() fails io_error::IoError {
 /// Shuts down the read, write, or both halves of the TCP connection.
 ///
 /// @fails Returns `io::IoError` if OS `shutdown` fails.
-pub async mut fn AsyncTcpStream.shutdown(
-    
-    how: tcp::Shutdown
-) fails io_error::IoError {
+pub async mut fn AsyncTcpStream.shutdown(how: tcp::Shutdown) fails io_error::IoError {
     match how {
         .read => {
             self.read_reg = null;
@@ -1148,7 +1135,7 @@ mut fn AsyncTcpListener.clear_accept_reg() {
 
 /// Attempts a non-blocking accept, registering `SOCKET_READABLE` with `cx` on `would_block`.
 pub mut fn AsyncTcpListener.poll_accept(
-    
+
     cx: &mut task::Cx
 ): task::Poll<Result<(AsyncTcpStream, SocketAddr), io_error::IoError>> {
     match cx.check() {
@@ -1259,7 +1246,6 @@ pub async mut fn AsyncTcpListener.accept(): AsyncTcpStream fails io_error::IoErr
 /// Accepts an incoming TCP connection asynchronously and returns `(stream, peer_addr)`.
 ///
 /// @fails Returns `io::IoError` if accepting fails.
-pub async mut fn AsyncTcpListener.accept_addr(
-    ): (AsyncTcpStream, SocketAddr) fails io_error::IoError {
+pub async mut fn AsyncTcpListener.accept_addr(): (AsyncTcpStream, SocketAddr) fails io_error::IoError {
     return await make_accept_op(move self);
 }

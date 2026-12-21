@@ -545,7 +545,9 @@ pub fn percent_decode(raw: Slice<u8>, plus_as_space: bool): String fails HttpErr
             i += 1;
         } else if (b == 37) {
             if (i + 2 >= raw.len()) {
-                return err(HttpError::with_detail(.invalid_uri, "truncated percent escape"));
+                return err(
+                    HttpError::with_detail(.invalid_uri, "truncated percent escape")
+                );
             }
             let hi = raw[i + 1].hex_value();
             let lo = raw[i + 2].hex_value();

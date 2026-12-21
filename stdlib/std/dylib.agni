@@ -329,11 +329,7 @@ pub unsafe fn Library.symbol<F>(name: StringView): Symbol<F> fails DylibError {
 /// library this way instead of misreading its records. Unsafe: nothing checks that `symbol`
 /// really has that type, and the function runs now.
 /// @fails Reports a missing handshake export or an incompatible ABI version.
-pub unsafe fn Library.require_abi(
-    
-    symbol: StringView,
-    expected: u32
-) fails DylibError {
+pub unsafe fn Library.require_abi(symbol: StringView, expected: u32) fails DylibError {
     /// SAFETY(ffi): Caller guarantees `symbol` resolves to `extern C fn(): u32` inside `self`.
     unsafe {
         let version = try self.symbol<extern C fn(): u32>(symbol);

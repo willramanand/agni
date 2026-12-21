@@ -24,7 +24,7 @@ BLOCKING = {"missing_public_documentation", "missing_unsafe_justification",
 TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\\n])*\x27', re.S)
 DECL = re.compile(
     r"(?m)^[ \t]*(?:(?P<pub>pub)\s+|pub\(pkg\)\s+)?"
-    r"(?:(?:unsafe|async|inline|linear|ref|c|(?:extern|export)\s+C|const(?=\s+fn\b))\s+)*"
+    r"(?:(?:unsafe|async|inline|linear|ref|c|mut|move|(?:extern|export)\s+C|const(?=\s+fn\b))\s+)*"
     r"(?P<kind>fn|struct|interface|enum|union|const|type|global|static|distinct)\s+"
     r"(?P<name>[A-Za-z_]\w*(?:(?:::|\.)\w+)*)")
 SAFETY = re.compile(
@@ -179,7 +179,7 @@ def inspect_file(name, text, findings, bodies, stats):
                 elif code[offset] == ">":
                     depth -= 1
                     if not depth:
-                        suffix = re.match(r"\.(\w+)", code[offset + 1:offset + 512])
+                        suffix = re.match(r"(?:::|\.)(\w+)", code[offset + 1:offset + 512])
                         if suffix:
                             title += suffix[0]
                             method_end = offset + 1 + suffix.end()

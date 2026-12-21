@@ -45,19 +45,22 @@ auto OccursInTypeImpl(const Program& program, const Function& f, size_t slotInde
         {
             return false;
         }
-        const bool k_ScopeMatches = paramScope.empty() || candidate.m_ParameterScope.Empty() ||
-                                    candidate.m_ParameterScope.Str() == paramScope;
+        const bool k_ScopeMatches =
+            paramScope.empty() || candidate.m_ParameterScope.Empty() || candidate.m_ParameterScope.Str() == paramScope;
         if (*k_Index == slotIndex && k_ScopeMatches)
         {
             return true;
         }
-        if (*k_Index < bound.size() && bound[*k_Index] && !visited[*k_Index])
+        if (*k_Index < bound.size() && !visited[*k_Index])
         {
-            visited[*k_Index] = true;
-            const bool k_Found =
-                OccursInTypeImpl(program, f, slotIndex, *bound[*k_Index], bound, paramScope, visited);
-            visited[*k_Index] = false;
-            return k_Found;
+            const auto& mapped = bound[*k_Index];
+            if (mapped.has_value())
+            {
+                visited[*k_Index] = true;
+                const bool k_Found = OccursInTypeImpl(program, f, slotIndex, *mapped, bound, paramScope, visited);
+                visited[*k_Index] = false;
+                return k_Found;
+            }
         }
         return false;
     }
@@ -90,7 +93,8 @@ auto OccursInTypeImpl(const Program& program, const Function& f, size_t slotInde
             }
         }
     }
-    if (candidate.m_Element && OccursInTypeImpl(program, f, slotIndex, *candidate.m_Element, bound, paramScope, visited))
+    if (candidate.m_Element &&
+        OccursInTypeImpl(program, f, slotIndex, *candidate.m_Element, bound, paramScope, visited))
     {
         return true;
     }
@@ -119,13 +123,16 @@ auto OccursInLengthExpr(const Program& program, const Function& f, size_t slotIn
         {
             return true;
         }
-        if (*k_Index < bound.size() && bound[*k_Index] && !visited[*k_Index])
+        if (*k_Index < bound.size() && !visited[*k_Index])
         {
-            visited[*k_Index] = true;
-            const bool k_Found =
-                OccursInTypeImpl(program, f, slotIndex, *bound[*k_Index], bound, paramScope, visited);
-            visited[*k_Index] = false;
-            return k_Found;
+            const auto& mapped = bound[*k_Index];
+            if (mapped.has_value())
+            {
+                visited[*k_Index] = true;
+                const bool k_Found = OccursInTypeImpl(program, f, slotIndex, *mapped, bound, paramScope, visited);
+                visited[*k_Index] = false;
+                return k_Found;
+            }
         }
         return false;
     }
@@ -135,10 +142,10 @@ auto OccursInLengthExpr(const Program& program, const Function& f, size_t slotIn
     }
     if (e.m_Kind == Expr::Kind::Binary)
     {
-        const bool k_Left =
-            !e.m_Args.empty() && e.m_Args[0] && OccursInLengthExpr(program, f, slotIndex, *e.m_Args[0], bound, paramScope, visited);
-        const bool k_Right =
-            e.m_Args.size() > 1 && e.m_Args[1] && OccursInLengthExpr(program, f, slotIndex, *e.m_Args[1], bound, paramScope, visited);
+        const bool k_Left = !e.m_Args.empty() && e.m_Args[0] &&
+                            OccursInLengthExpr(program, f, slotIndex, *e.m_Args[0], bound, paramScope, visited);
+        const bool k_Right = e.m_Args.size() > 1 && e.m_Args[1] &&
+                             OccursInLengthExpr(program, f, slotIndex, *e.m_Args[1], bound, paramScope, visited);
         return k_Left || k_Right;
     }
     return false;
@@ -326,8 +333,7 @@ auto UnifyTypes(const UnifyHooks& hooks, const Function& f, const Type& pattern,
             }
             return true;
         }
-        const bool k_Matched =
-            *slot == actual || (hooks.m_MatchDefaultSelf && hooks.m_MatchDefaultSelf(*slot, actual));
+        const bool k_Matched = *slot == actual || (hooks.m_MatchDefaultSelf && hooks.m_MatchDefaultSelf(*slot, actual));
         if (!k_Matched && evidence)
         {
             evidence->RecordConflict(ParamNameAt(f, k_Idx), *slot, FirstOriginOrDefault(*evidence, k_Idx), actual,
@@ -499,17 +505,13 @@ auto UnifyTypes(const UnifyHooks& hooks, const Function& f, const Type& pattern,
             }
         }
     }
-    if (pattern.m_Element &&
-        (!actual.m_Element ||
-         !UnifyTypes(hooks, f, *pattern.m_Element, *actual.m_Element, bound, evidence, origin, stats, limits,
-                     occursCheck)))
+    if (pattern.m_Element && (!actual.m_Element || !UnifyTypes(hooks, f, *pattern.m_Element, *actual.m_Element, bound,
+                                                               evidence, origin, stats, limits, occursCheck)))
     {
         return false;
     }
-    return !pattern.m_Error ||
-           (actual.m_Error &&
-            UnifyTypes(hooks, f, *pattern.m_Error, *actual.m_Error, bound, evidence, origin, stats, limits,
-                       occursCheck));
+    return !pattern.m_Error || (actual.m_Error && UnifyTypes(hooks, f, *pattern.m_Error, *actual.m_Error, bound,
+                                                             evidence, origin, stats, limits, occursCheck));
 }
 
 } // namespace Agni

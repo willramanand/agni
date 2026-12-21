@@ -395,11 +395,7 @@ pub fn Style.write_suffix<ref W: Write>(w: &mut W) fails IoError {
 /// Streams `text` wrapped in SGR prefix and `\x1b[0m` reset directly to `w` without allocating.
 /// Empty styles write `text` directly with no escape sequences.
 /// @fails IoError when writing to `w` fails.
-pub fn Style.write_styled<ref W: Write>(
-    
-    w: &mut W,
-    text: StringView
-) fails IoError {
+pub fn Style.write_styled<ref W: Write>(w: &mut W, text: StringView) fails IoError {
     let bytes = text.bytes();
     if (self.is_empty()) {
         return write_all(w, bytes);
@@ -423,10 +419,7 @@ pub fn Style.write_styled<ref W: Write>(
 
 /// Streams any `Text` (`StringView` or `&String`) wrapped with this style without heap allocation.
 /// @fails IoError when writing to `w` fails.
-pub fn Style.write_styled_text<
-    ref W: Write,
-    ref T: Text
->(w: &mut W, text: T) fails IoError {
+pub fn Style.write_styled_text<ref W: Write, ref T: Text>(w: &mut W, text: T) fails IoError {
     return self.write_styled(w, text.view());
 }
 
@@ -461,11 +454,7 @@ pub fn StyledText.write_to<ref W: Write>(w: &mut W) fails IoError {
 
 /// Writes styled text when `colored` is `true`, or plain `self.text` when `false`.
 /// @fails IoError when writing to `w` fails.
-pub fn StyledText.write_to_if_colored<ref W: Write>(
-    
-    w: &mut W,
-    colored: bool
-) fails IoError {
+pub fn StyledText.write_to_if_colored<ref W: Write>(w: &mut W, colored: bool) fails IoError {
     if (!colored) {
         return write_all(w, self.text.bytes());
     }

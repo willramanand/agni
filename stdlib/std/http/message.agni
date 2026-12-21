@@ -153,11 +153,7 @@ pub fn Request::new(method: Method, target: StringView): Self fails HttpError {
 /// Appends header `(name, value)` to the request builder.
 ///
 /// @fails Returns `HttpError` if `name` or `value` is invalid.
-pub move fn Request.with_header(
-    
-    name: StringView,
-    value: StringView
-): Self fails HttpError {
+pub move fn Request.with_header(name: StringView, value: StringView): Self fails HttpError {
     var next = move self;
     try next.headers.append(name, value);
     return ok(next);
@@ -426,11 +422,7 @@ pub fn TransferUpgradeCallback::new<F: FnMut(&mut UpgradeStream, &Context): void
 }
 
 /// Runs the upgrade callback once on `stream` and `ctx`.
-pub mut fn TransferUpgradeCallback.call(
-    
-    stream: &mut UpgradeStream,
-    ctx: &Context
-) {
+pub mut fn TransferUpgradeCallback.call(stream: &mut UpgradeStream, ctx: &Context) {
     (self.cb)(stream, ctx);
 }
 
@@ -667,11 +659,7 @@ pub fn Response::upgrade_transfer<F: FnMut(&mut UpgradeStream, &Context): void +
 /// Sets or replaces response header `(name, value)`.
 ///
 /// @fails Returns `HttpError` if `name` or `value` is unsafe/invalid.
-pub move fn Response.with_header(
-    
-    name: StringView,
-    value: StringView
-): Self fails HttpError {
+pub move fn Response.with_header(name: StringView, value: StringView): Self fails HttpError {
     var next = move self;
     try next.headers.set(name, value);
     return ok(next);
@@ -888,7 +876,7 @@ pub struct ResponseWriteOptions: Copy {
 /// @fails Returns `io::IoError` on read or write failure, including `unexpected_eof` if
 /// the file ends before its declared length. Earlier writes remain visible.
 pub mut fn Response.write_to<ref W: io_stream::Write>(
-    
+
     w: &mut W,
     options: ResponseWriteOptions
 ) fails IoError {

@@ -168,7 +168,11 @@ fn load_embedded_zone(id: StringView): LoadedZone? fails ZonedError {
         let payload = embedded_zone_payload(zidx);
         let parsed = try tzif::parse_tzif(payload);
         return ok(
-            LoadedZone { id_str: String::from(id), fixed_offset: null, tzif: move parsed, }
+            LoadedZone {
+                id_str: String::from(id),
+                fixed_offset: null,
+                tzif: move parsed,
+            }
         );
     }
     return ok(null);

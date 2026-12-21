@@ -404,11 +404,7 @@ fn convert_step(bytes: Slice<u8>, at: usize): CodePoint {
 /// Converts a prefix of `bytes` into the front of `out`. Every byte read is either written
 /// or held for the next call. Progress is guaranteed when `out.len() >= 2` and `bytes` is
 /// not empty; a shorter `out` may read nothing.
-pub mut fn Utf8ToUtf16.convert(
-    
-    bytes: Slice<u8>,
-    out: SliceMut<u16>
-): Converted {
+pub mut fn Utf8ToUtf16.convert(bytes: Slice<u8>, out: SliceMut<u16>): Converted {
     var read: usize = 0;
     var written: usize = 0;
     if (self.held_len > 0) {

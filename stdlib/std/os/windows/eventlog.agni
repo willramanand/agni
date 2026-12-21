@@ -117,7 +117,7 @@ pub fn EventLog::open(source_name: StringView): Self fails io_error::IoError {
 ///
 /// @fails Returns `io::IoError` if `message` contains a NUL byte / invalid WTF-8 or `ReportEventW` fails.
 pub fn EventLog.report(
-    
+
     kind: EventType,
     event_id: u32,
     message: StringView

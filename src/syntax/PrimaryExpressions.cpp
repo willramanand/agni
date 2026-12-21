@@ -567,10 +567,9 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
             left->m_Kind = Expr::Kind::Name;
             while (Eat("::"))
             {
-                const bool k_AllowNew =
-                    m_LanguageMode == LanguageMode::Beta2026 &&
-                    !(Peek().m_Text == "new" && m_Position + 1 < m_Tokens.size() &&
-                      m_Tokens[m_Position + 1].m_Text == "::");
+                const bool k_AllowNew = m_LanguageMode == LanguageMode::Beta2026 &&
+                                        !(Peek().m_Text == "new" && m_Position + 1 < m_Tokens.size() &&
+                                          m_Tokens[m_Position + 1].m_Text == "::");
                 left->m_Text += '.' + (k_AllowNew ? MemberName() : ParseIdentifier()).m_Text;
                 if (m_Stopped)
                 {

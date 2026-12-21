@@ -119,8 +119,7 @@ inline auto IsAwaitOutputType(const Type& t) noexcept -> bool
 [[nodiscard]]
 inline auto IsProjectedExpected(const Type& t) noexcept -> bool
 {
-    return t.m_Form == Type::Form::Result && t.m_Error &&
-           (IsAnyErrorType(*t.m_Error) || IsAwaitOutputType(*t.m_Error));
+    return t.m_Form == Type::Form::Result && t.m_Error && (IsAnyErrorType(*t.m_Error) || IsAwaitOutputType(*t.m_Error));
 }
 
 [[nodiscard]]
@@ -147,7 +146,7 @@ inline auto PeelProjectedExpected(const Type& t) noexcept -> const Type&
 }
 
 [[nodiscard]]
-inline auto PeelAwaitExpected(const Type& t) noexcept -> const Type&
+inline auto PeelAwaitExpected(const Type& t) -> Type
 {
     if (t.m_Form == Type::Form::Result && t.m_Error && IsAwaitOutputType(*t.m_Error) && t.m_Element)
     {

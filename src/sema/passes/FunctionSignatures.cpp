@@ -284,8 +284,8 @@ auto ResolveCEnumDefaultValue(const Structure& st, const Structure::CEnumMember&
     if (!k_Val)
     {
         (void)FailNonThrowing(diagSource, "E0102",
-                              "c enum member '" + st.m_Name + "::" + member.m_Name +
-                                  "' is outside the range of '" + DisplayType(st.m_Fields[0].m_Type) + "'",
+                              "c enum member '" + st.m_Name + "::" + member.m_Name + "' is outside the range of '" +
+                                  DisplayType(st.m_Fields[0].m_Type) + "'",
                               span);
         return std::nullopt;
     }
@@ -311,8 +311,8 @@ auto ResolveEnumVariantDefault(const Enumeration& en, const std::string& tag, co
         }
         if (variant.m_Inactive)
         {
-            return FailNonThrowing(diagSource, "E0100",
-                                   "enum variant '" + tag + "' is inactive in this configuration", span);
+            return FailNonThrowing(diagSource, "E0100", "enum variant '" + tag + "' is inactive in this configuration",
+                                   span);
         }
         if (!variant.m_Fields.empty())
         {
@@ -356,13 +356,12 @@ auto ResolveCEnumMemberDefault(const Structure& st, const std::string& memberNam
                            span);
 }
 
-auto ResolveDefaultExpr(Program& program, Unit& exprUnit, Source& diagSource, const Function* ownerFn,
-                        const Expr& expr, const Type& target, Span defaultSpan, std::set<const Constant*>& visited,
+auto ResolveDefaultExpr(Program& program, Unit& exprUnit, Source& diagSource, const Function* ownerFn, const Expr& expr,
+                        const Type& target, Span defaultSpan, std::set<const Constant*>& visited,
                         std::shared_ptr<Expr>& out) -> SemaBailKind
 {
-    if (target.m_Form == Type::Form::Optional && target.m_Element &&
-        target.m_Element->m_Form != Type::Form::Optional && expr.m_Kind != Expr::Kind::Null &&
-        expr.m_Kind != Expr::Kind::Name && expr.m_Kind != Expr::Kind::Member)
+    if (target.m_Form == Type::Form::Optional && target.m_Element && target.m_Element->m_Form != Type::Form::Optional &&
+        expr.m_Kind != Expr::Kind::Null && expr.m_Kind != Expr::Kind::Name && expr.m_Kind != Expr::Kind::Member)
     {
         std::shared_ptr<Expr> innerOut;
         if (const auto k_Bail = ResolveDefaultExpr(program, exprUnit, diagSource, ownerFn, expr, *target.m_Element,
@@ -634,7 +633,7 @@ auto ResolveDefaultExpr(Program& program, Unit& exprUnit, Source& diagSource, co
             }
         }
 
-        Module* targetMod = &exprUnit.m_Module;
+        const Module* targetMod = &exprUnit.m_Module;
         std::string member = path;
         if (const auto k_Selected = FindModuleMember(program, exprUnit, path))
         {
@@ -682,8 +681,8 @@ auto ResolveDefaultExpr(Program& program, Unit& exprUnit, Source& diagSource, co
             if (constType != target && !k_WrapOptional)
             {
                 return FailNonThrowing(diagSource, "E0102",
-                                       "parameter default constant '" + path + "' has type '" +
-                                           DisplayType(constType) + "', expected '" + DisplayType(target) + "'",
+                                       "parameter default constant '" + path + "' has type '" + DisplayType(constType) +
+                                           "', expected '" + DisplayType(target) + "'",
                                        defaultSpan);
             }
             const Type& valueType = k_WrapOptional ? *target.m_Element : target;
@@ -701,9 +700,10 @@ auto ResolveDefaultExpr(Program& program, Unit& exprUnit, Source& diagSource, co
             if (cExpr.m_Kind == Expr::Kind::Present && cExpr.m_Args.size() == 1 && cExpr.m_Args[0] &&
                 constType.m_Form == Type::Form::Optional && constType.m_Element)
             {
-                if (auto innerLeaf = CloneCheckedDefaultLeaf(*cExpr.m_Args[0], *constType.m_Element, defaultSpan))
+                if (const auto k_InnerLeaf =
+                        CloneCheckedDefaultLeaf(*cExpr.m_Args[0], *constType.m_Element, defaultSpan))
                 {
-                    out = MakeDefaultPresent(innerLeaf, target, defaultSpan);
+                    out = MakeDefaultPresent(k_InnerLeaf, target, defaultSpan);
                     return SemaBailKind::None;
                 }
             }
@@ -785,13 +785,12 @@ auto ResolveDefaultExpr(Program& program, Unit& exprUnit, Source& diagSource, co
                     typeKey = k_Resolved.m_Name.Str();
                 }
             }
-            const bool k_WrapEnumOpt =
-                target.m_Form == Type::Form::Optional && target.m_Element &&
-                target.m_Element->m_Form != Type::Form::Optional;
+            const bool k_WrapEnumOpt = target.m_Form == Type::Form::Optional && target.m_Element &&
+                                       target.m_Element->m_Form != Type::Form::Optional;
             const Type& enumTarget = k_WrapEnumOpt ? *target.m_Element : target;
             if (const auto k_EnIt = program.m_Enumerations->find(typeKey); k_EnIt != program.m_Enumerations->end())
             {
-                Enumeration* en = k_EnIt->second;
+                const Enumeration* en = k_EnIt->second;
                 if (en->m_ModuleName != exprUnit.m_Module.m_Name && !en->m_PublicSymbol)
                 {
                     return FailNonThrowing(diagSource, "E0111",
@@ -815,7 +814,7 @@ auto ResolveDefaultExpr(Program& program, Unit& exprUnit, Source& diagSource, co
                     if (typeArgs && typeArgsOnType)
                     {
                         Type written{k_OwnerPath};
-                        written.m_Args = typeArgs;
+                        written.m_Args = std::move(typeArgs);
                         const Type k_Instance = ResolveType(program, exprUnit, written, defaultSpan);
                         if (HasThreadBail())
                         {
@@ -953,13 +952,13 @@ auto ResolveParameterDefaults(Program& program, Unit& unit, Function& f) -> Sema
         }
         if (f.m_Receiver && i == 0)
         {
-            return FailNonThrowing(*unit.m_Source, "E0102",
-                                   "parameter defaults are not allowed on the 'self' receiver", k_Span);
+            return FailNonThrowing(*unit.m_Source, "E0102", "parameter defaults are not allowed on the 'self' receiver",
+                                   k_Span);
         }
         if (p.m_Params)
         {
-            return FailNonThrowing(*unit.m_Source, "E0102",
-                                   "parameter defaults are not allowed on 'params' parameters", k_Span);
+            return FailNonThrowing(*unit.m_Source, "E0102", "parameter defaults are not allowed on 'params' parameters",
+                                   k_Span);
         }
         if (k_AnyParamsPack)
         {

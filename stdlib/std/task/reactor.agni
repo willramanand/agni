@@ -340,7 +340,7 @@ pub fn OsReactor.waker(): task::Waker {
 /// Watches `source` until it is signalled, then wakes `waker` once (`task::Reactor`).
 /// @fails Reports failure to register the requested wakeup with the active reactor.
 pub mut fn OsReactor.register(
-    
+
     source: &wait::WaitHandle,
     waker: task::Waker
 ): task::Registration fails io_error::IoError {
@@ -373,7 +373,7 @@ pub mut fn OsReactor.register(
 /// through `std::task::poll::Poller` until ready, then wakes `waker` once (`task::Reactor`).
 /// @fails Reports failure to register the requested wakeup with the active reactor.
 pub mut fn OsReactor.register_socket(
-    
+
     socket: usize,
     interest: u32,
     waker: task::Waker
@@ -452,7 +452,7 @@ pub mut fn OsReactor.register_socket(
 /// on any thread cancels the pending wake.
 /// @fails Reports failure to register the requested wakeup with the active reactor.
 pub mut fn OsReactor.register_timer(
-    
+
     at: Instant,
     waker: task::Waker
 ): task::Registration fails io_error::IoError {
@@ -561,7 +561,7 @@ fn block_on_reactor_inner<ref O: task::Operation>(
 /// sleeping in `wait` while pending. `op` is dropped (deregistering what it holds) before returning.
 /// @fails Reports failure to set up or drive the task reactor.
 pub mut fn OsReactor.block_on<ref O: task::Operation>(
-    
+
     var op: O
 ): O::Output fails io_error::IoError {
     return block_on_reactor_inner(self, task::Scope::none(), move op);
@@ -571,7 +571,7 @@ pub mut fn OsReactor.block_on<ref O: task::Operation>(
 /// immediately from `wait` when `scope` is cancelled or its deadline expires.
 /// @fails Reports failure to set up or drive the task reactor.
 pub mut fn OsReactor.block_on_ctx<ref O: task::Operation>(
-    
+
     scope: &task::Scope,
     var op: O
 ): O::Output fails io_error::IoError {
@@ -581,10 +581,7 @@ pub mut fn OsReactor.block_on_ctx<ref O: task::Operation>(
 /// Drives all tasks spawned on `executor` to completion on this thread, using this reactor for
 /// socket and timer readiness whenever no tasks are immediately runnable.
 /// @fails Reports failure to set up or drive the task reactor.
-pub mut fn OsReactor.run_local(
-    
-    executor: &mut local::LocalExecutor
-) fails io_error::IoError {
+pub mut fn OsReactor.run_local(executor: &mut local::LocalExecutor) fails io_error::IoError {
     while (executor.len() > 0) {
         if (executor.run_until_stalled_with(&mut *self) == 0) {
             try self.wait(null);
@@ -1152,7 +1149,10 @@ fn hash_sock(sock: usize, mask: usize): usize {
 }
 
 fn map_rehash(reactor: &mut ReactorCore, new_cap: usize) {
-    var old_states = memory_core::replace(&mut reactor.map_states, ArrayList<u8>::new());
+    var old_states = memory_core::replace(
+        &mut reactor.map_states,
+        ArrayList<u8>::new()
+    );
     var old_keys = memory_core::replace(&mut reactor.map_keys, ArrayList<usize>::new());
     var old_vals = memory_core::replace(&mut reactor.map_vals, ArrayList<usize>::new());
     reactor.map_states.resize(new_cap, MAP_EMPTY);

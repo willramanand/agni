@@ -213,8 +213,8 @@ auto FindDelegatedForwarder(const Program& program, const SymbolReference& found
     std::string spelled;
     for (const auto& unit : program.m_Units)
     {
-        if (unit->m_Source && unit->m_Source->m_Path == found.m_File &&
-            found.m_Span.m_Start < found.m_Span.m_End && found.m_Span.m_End <= unit->m_Source->m_Text.size())
+        if (unit->m_Source && unit->m_Source->m_Path == found.m_File && found.m_Span.m_Start < found.m_Span.m_End &&
+            found.m_Span.m_End <= unit->m_Source->m_Text.size())
         {
             spelled = unit->m_Source->m_Text.substr(found.m_Span.m_Start, found.m_Span.m_End - found.m_Span.m_Start);
             break;

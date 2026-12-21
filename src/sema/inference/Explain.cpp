@@ -99,12 +99,12 @@ auto ExplainUnresolvedSlot(const Program& program, const InferenceEvidence& evid
 {
     std::string msg = "cannot infer type parameter '";
     msg += SanitizeDisplayType(paramName);
-    msg += "'";
+    msg += '\'';
     if (!evidence.m_SubjectName.empty())
     {
         msg += " of '";
         msg += SanitizeDisplayType(evidence.m_SubjectName);
-        msg += "'";
+        msg += '\'';
     }
     bool hasContext = false;
     for (const auto& slot : evidence.m_Slots)
@@ -129,7 +129,7 @@ auto ExplainUnresolvedSlot(const Program& program, const InferenceEvidence& evid
     }
     if (hasContext)
     {
-        msg += ")";
+        msg += ')';
     }
     return msg;
 }
@@ -143,12 +143,12 @@ auto ExplainTypeConflict(const Program& program, const InferenceEvidence& eviden
     const TypeConflict& conflict = *evidence.m_Conflict;
     std::string msg = "conflicting types for '";
     msg += SanitizeDisplayType(conflict.m_ParamName);
-    msg += "'";
+    msg += '\'';
     if (!evidence.m_SubjectName.empty())
     {
         msg += " in '";
         msg += SanitizeDisplayType(evidence.m_SubjectName);
-        msg += "'";
+        msg += '\'';
     }
     msg += ": ";
     msg += FormatSanitizedType(program, conflict.m_First);
@@ -158,7 +158,7 @@ auto ExplainTypeConflict(const Program& program, const InferenceEvidence& eviden
     msg += FormatSanitizedType(program, conflict.m_Second);
     msg += " (from ";
     msg += FormatOriginClause(conflict.m_SecondOrigin);
-    msg += ")";
+    msg += ')';
     return msg;
 }
 
@@ -169,7 +169,7 @@ auto ExplainBudgetExceeded(const InferenceEvidence& evidence) -> std::string
     {
         msg += " for '";
         msg += SanitizeDisplayType(evidence.m_SubjectName);
-        msg += "'";
+        msg += '\'';
     }
     if (!evidence.m_BudgetDetail.empty())
     {

@@ -1214,10 +1214,7 @@ pub fn TcpListener.readable(): TcpListenerReadable {
 /// passes (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`).
 ///
 /// @fails Returns `io::IoError` if polling the listening socket fails or the wake object cannot be created.
-pub fn TcpListener.wait_readable(
-    
-    ctx: &Context
-): wait::WaitOutcome fails io_error::IoError {
+pub fn TcpListener.wait_readable(ctx: &Context): wait::WaitOutcome fails io_error::IoError {
     return net_wait::wait(self.raw_socket(), .readable, ctx);
 }
 
@@ -1251,10 +1248,7 @@ fn listener_is_ready(l: &TcpListener): bool fails io_error::IoError {
 }
 
 /// Polls listener readiness; registers the underlying wait handle with `cx`'s reactor if pending.
-pub mut fn TcpListenerReadable.poll(
-    
-    cx: &mut task::Cx
-): task::Poll<io_error::IoError?> {
+pub mut fn TcpListenerReadable.poll(cx: &mut task::Cx): task::Poll<io_error::IoError?> {
     match listener_is_ready(self.listener) {
         ok(ready_now) => {
             if (ready_now) {
@@ -1900,11 +1894,7 @@ pub fn TcpStream.set_nodelay(nodelay: bool) fails io_error::IoError {
     }
 }
 
-fn TcpStream.apply_timeout_os(
-    
-    is_read: bool,
-    timeout: Duration?
-) fails io_error::IoError {
+fn TcpStream.apply_timeout_os(is_read: bool, timeout: Duration?) fails io_error::IoError {
     @target::os("windows") {
         let opt = if (is_read) { WIN_SO_RCVTIMEO } else { WIN_SO_SNDTIMEO };
         return win_set_timeout_opt(self.sock, opt, timeout);
@@ -2406,10 +2396,7 @@ fn stream_is_readable(s: &TcpStream): bool fails io_error::IoError {
 }
 
 /// Polls stream readability; registers the underlying wait handle with `cx`'s reactor if pending.
-pub mut fn TcpReadable.poll(
-    
-    cx: &mut task::Cx
-): task::Poll<io_error::IoError?> {
+pub mut fn TcpReadable.poll(cx: &mut task::Cx): task::Poll<io_error::IoError?> {
     match stream_is_readable(self.stream) {
         ok(ready_now) => {
             if (ready_now) {
@@ -2493,8 +2480,7 @@ pub mut fn TcpReadable.poll(
 /// Accepts an incoming TCP connection in non-blocking mode (`FIONBIO` / `O_NONBLOCK`),
 /// without arming `WSAEventSelect` on the accepted socket.
 /// @fails Propagates an error accepting or configuring the incoming socket.
-pub(pkg) fn TcpListener.accept_nonblocking(
-    ): (TcpStream, SocketAddr) fails io_error::IoError {
+pub(pkg) fn TcpListener.accept_nonblocking(): (TcpStream, SocketAddr) fails io_error::IoError {
     var sa = memory_core::c_zeroed<SockAddrRaw>();
     @target::os("windows") {
         var addr_len: c_int = 28;
@@ -2701,10 +2687,7 @@ pub(pkg) mut fn PendingConnect.poll_ready(): bool fails io_error::IoError {
     return self.poll_connect_ms(0);
 }
 
-mut fn PendingConnect.poll_connect_ms(
-    
-    timeout_ms: i32
-): bool fails io_error::IoError {
+mut fn PendingConnect.poll_connect_ms(timeout_ms: i32): bool fails io_error::IoError {
     @target::os("windows") {
         var pfd = WsaPollFd { fd: self.sock, events: WIN_POLLWRNORM, revents: 0 };
         var rc: c_int = 0;

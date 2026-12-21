@@ -617,11 +617,7 @@ struct InsertOutcome<V> {
 /// untouched when `AllocError` is returned.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-mut fn OrderedMap.try_insert_inner(
-    
-    key: K,
-    value: V
-): InsertOutcome<V> fails AllocError {
+mut fn OrderedMap.try_insert_inner(key: K, value: V): InsertOutcome<V> fails AllocError {
     if (self.root == null_ptr()) {
         let leaf = try alloc_leaf<K, V>(&self.alloc);
         let lp = leaf_of<K, V>(leaf, 0);
@@ -828,12 +824,7 @@ struct Cursor {
 
 /// Rebalances `leaf` (`h == 0`) upward after one element was removed, keeping `cursor` pointing
 /// to the next unvisited entry when `track` is true.
-mut fn OrderedMap.rebalance_after_remove(
-    
-    start_node: u8*,
-    track: bool,
-    cur: &mut Cursor
-) {
+mut fn OrderedMap.rebalance_after_remove(start_node: u8*, track: bool, cur: &mut Cursor) {
     var node = start_node;
     var h: u16 = 0;
     while (true) {
@@ -1008,7 +999,7 @@ mut fn OrderedMap.rebalance_after_remove(
 
 /// Removes entry `(node, h, idx)`, returns `(K, V)`, and updates `cur` if `track` is true.
 mut fn OrderedMap.erase_at(
-    
+
     node: u8*,
     h: u16,
     idx: usize,
@@ -1740,7 +1731,7 @@ type OrderedMapRange::Item = (&K, &V);
 /// Returns an ascending iterator yielding `(&K, &V)` for every key within `start`..`end`.
 /// Yields zero entries when `start > end` or the range is empty.
 pub fn OrderedMap.range(
-    
+
     start: Bound<&K>,
     end: Bound<&K>
 ): OrderedMapRange<K, V> from self, end {

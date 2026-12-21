@@ -79,8 +79,8 @@ class ModuleLoader final
     // the full parse. Touches only `source` and `module` (and body_skips' locked
     // key cache): the prefetch workers run it in parallel.
     [[nodiscard]]
-    auto LexAndParse(Source& source, Module& module, std::vector<Span>* usedSkips = nullptr,
-                     bool declOnly = false, bool shippedStd = false) const -> bool;
+    auto LexAndParse(Source& source, Module& module, std::vector<Span>* usedSkips = nullptr, bool declOnly = false,
+                     bool shippedStd = false) const -> bool;
     // LoadProgramPartial (D245): an import that stops in the module it loads (a
     // syntax error there, an error reported in that unit) is dropped like any
     // failed import, not fatal.

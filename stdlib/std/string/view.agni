@@ -386,11 +386,7 @@ pub move fn StringView.rfind(needle: StringView): usize? {
     return null;
 }
 
-move fn StringView.split_at_match(
-    
-    at: usize,
-    sep_len: usize
-): (StringView, StringView) {
+move fn StringView.split_at_match(at: usize, sep_len: usize): (StringView, StringView) {
     let bytes = self.bytes();
     let after = at + sep_len;
     /// SAFETY(pun): Pattern `find` guarantees `at` and `at + sep_len` are UTF-8 scalar boundaries.

@@ -106,8 +106,9 @@ void Checker::Receiver(E& e, const Type& expected)
                     return false;
                 }
                 const Expr* cur = e.Get();
-                while (cur && (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
-                               cur->m_Kind == Expr::Kind::Dereference) &&
+                while (cur &&
+                       (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
+                        cur->m_Kind == Expr::Kind::Dereference) &&
                        !cur->m_Args.empty())
                 {
                     cur = cur->m_Args[0].Get();
@@ -233,13 +234,15 @@ void Checker::Receiver(E& e, const Type& expected)
                 return false;
             }
             const Expr* cur = e.Get();
-            while (cur && (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
-                           cur->m_Kind == Expr::Kind::Dereference) &&
+            while (cur &&
+                   (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
+                    cur->m_Kind == Expr::Kind::Dereference) &&
                    !cur->m_Args.empty())
             {
                 cur = cur->m_Args[0].Get();
             }
-            return cur && cur->m_Kind == Expr::Kind::Name && (cur->m_Text == "self" || cur->m_Text.starts_with("self."));
+            return cur && cur->m_Kind == Expr::Kind::Name &&
+                   (cur->m_Text == "self" || cur->m_Text.starts_with("self."));
         }();
         FailNonthrowing(m_S, "E0104",
                         k_SharedSelf

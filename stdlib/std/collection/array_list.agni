@@ -528,10 +528,7 @@ pub mut fn ArrayList<T: ops::Eq>.dedup() {
 }
 
 /// Removes consecutive elements producing equal keys under `key(&mut elem)`.
-pub mut fn ArrayList<T>.dedup_by_key<
-    K: ops::Eq,
-    F: FnMut(&mut T): K
->(var key: F) {
+pub mut fn ArrayList<T>.dedup_by_key<K: ops::Eq, F: FnMut(&mut T): K>(var key: F) {
     let orig = self.count;
     if (orig <= 1) {
         return;
@@ -606,10 +603,7 @@ pub mut fn ArrayList<T>.split_off(at: usize): ArrayList<T> {
 /// lists remain unchanged.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub mut fn ArrayList<T>.try_append(
-    
-    other: &mut ArrayList<T>
-) fails AllocError {
+pub mut fn ArrayList<T>.try_append(other: &mut ArrayList<T>) fails AllocError {
     let extra = other.count;
     if (extra == 0) {
         return ok();
@@ -879,10 +873,7 @@ pub fn ArrayList<T: Copy>::from_slice(items: Slice<T>): Self {
 /// unchanged.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub mut fn ArrayList<T: Copy>.try_extend_from_slice(
-    
-    items: Slice<T>
-) fails AllocError {
+pub mut fn ArrayList<T: Copy>.try_extend_from_slice(items: Slice<T>) fails AllocError {
     let n = items.len();
     try self.try_reserve(n);
     /// SAFETY(parts): `try_reserve(n)` ensures `self.ptr[self.count..self.count + n)` is writable and disjoint from borrowed `items`.
@@ -1151,11 +1142,7 @@ pub mut fn ArrayList<T>.get_two_mut(i: usize, j: usize): slice::TwoMut<T> {
 
 /// Returns exclusive references to elements `i` and `j` at once, or `null` if `i == j` or
 /// either index is out of bounds.
-pub mut fn ArrayList<T>.checked_get_two_mut(
-    
-    i: usize,
-    j: usize
-): slice::TwoMut<T>? {
+pub mut fn ArrayList<T>.checked_get_two_mut(i: usize, j: usize): slice::TwoMut<T>? {
     return self.as_mut_slice().checked_get_two_mut(i, j);
 }
 
@@ -1164,7 +1151,7 @@ pub mut fn ArrayList<T>.checked_get_two_mut(
 /// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub mut fn ArrayList<T>.try_sort_by<F: Fn(&T, &T): ops::Ordering>(
-    
+
     compare: F
 ): void fails AllocError {
     let alloc = self.alloc.clone();

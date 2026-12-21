@@ -337,8 +337,7 @@ auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<Symbo
                         {
                             targetUnit = modUnit;
                         }
-                        else if (const auto k_Imp = rootUnit.m_Imports.find(modPath);
-                                 k_Imp != rootUnit.m_Imports.end())
+                        else if (const auto k_Imp = rootUnit.m_Imports.find(modPath); k_Imp != rootUnit.m_Imports.end())
                         {
                             targetUnit = analysis.m_Program->m_Units.at(k_Imp->second).get();
                         }
@@ -485,7 +484,12 @@ auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<Symbo
                                     ref.m_Target = unit.m_Source->m_Path;
                                     ref.m_Declaration = def.m_Span;
                                     const auto k_Res = def.m_Resolved ? def.m_Resolved : def.m_Type;
-                                    ref.m_Detail = "type " + ownerName + "::" + member + " = " + DisplayType(*k_Res);
+                                    ref.m_Detail = "type ";
+                                    ref.m_Detail += ownerName;
+                                    ref.m_Detail += "::";
+                                    ref.m_Detail += member;
+                                    ref.m_Detail += " = ";
+                                    ref.m_Detail += DisplayType(*k_Res);
                                     return ref;
                                 }
                             }
@@ -544,7 +548,15 @@ auto Server::ResolveAt(Analysis& analysis, size_t offset) -> std::optional<Symbo
                     auto q = k_Tok;
                     while (q - tokens.begin() >= 2 && q[-1].m_Text == "::" && q[-2].m_Kind == Token::Kind::Word)
                     {
-                        prefix = prefix.empty() ? q[-2].m_Text : (q[-2].m_Text + "." + prefix);
+                        if (prefix.empty())
+                        {
+                            prefix = q[-2].m_Text;
+                        }
+                        else
+                        {
+                            prefix.insert(0, 1, '.');
+                            prefix.insert(0, q[-2].m_Text);
+                        }
                         q -= 2;
                     }
                     if (!prefix.empty())

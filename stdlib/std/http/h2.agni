@@ -151,10 +151,7 @@ struct H2ServerUpgradeStream: UpgradeStream {
     ctx: Context;
 }
 
-mut fn H2ServerUpgradeStream.read_upgraded(
-    
-    buf: SliceMut<u8>
-): usize fails IoError {
+mut fn H2ServerUpgradeStream.read_upgraded(buf: SliceMut<u8>): usize fails IoError {
     if (buf.len() == 0) {
         return ok(0);
     }
@@ -231,10 +228,7 @@ mut fn H2ServerUpgradeStream.read_upgraded(
     return ok(copied);
 }
 
-mut fn H2ServerUpgradeStream.write_upgraded(
-    
-    bytes: Slice<u8>
-): usize fails IoError {
+mut fn H2ServerUpgradeStream.write_upgraded(bytes: Slice<u8>): usize fails IoError {
     if (bytes.len() == 0) {
         return ok(0);
     }
@@ -1151,7 +1145,7 @@ mut fn H2DuplexInner.consume_tx(count: usize) {
 }
 
 unsafe fn H2Output.read_duplex(
-    
+
     ch: &H2DuplexChannel,
     deferred: &mut bool
 ): nghttp2::nghttp2_ssize {
@@ -1189,11 +1183,7 @@ unsafe fn H2Output.read_duplex(
     return count as nghttp2::nghttp2_ssize; // Bounded by nghttp2's frame limit.
 }
 
-unsafe fn H2Output.read_file(
-    
-    file: &mut File,
-    remaining: &mut u64
-): nghttp2::nghttp2_ssize {
+unsafe fn H2Output.read_file(file: &mut File, remaining: &mut u64): nghttp2::nghttp2_ssize {
     if (*remaining == 0) {
         /// SAFETY(ffi): the callback flag word is live for this read.
         unsafe {
@@ -2775,7 +2765,9 @@ pub(pkg) fn serve_h2_conn_shared_with_poller<
     let dispatch_sh = AtomicShared::new(move dispatch);
     let done_sh = AtomicShared::new(
         H2AsyncDone {
-            items: Mutex<ArrayList<H2CompletedResp>>::new(ArrayList<H2CompletedResp>::new()),
+            items: Mutex<ArrayList<H2CompletedResp>>::new(
+                ArrayList<H2CompletedResp>::new()
+            ),
             ready: Condvar::new(),
             inflight: Atomic<usize>::new(0),
             waker: move waker,

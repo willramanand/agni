@@ -586,7 +586,7 @@ auto FindVisibleAliasSafe(Program& program, Unit& unit, const std::string& name)
     {
         return std::nullopt;
     }
-    Module* target = k_Selected ? k_Selected->first : &unit.m_Module;
+    const Module* target = k_Selected ? k_Selected->first : &unit.m_Module;
     const std::string& member = k_Selected ? k_Selected->second : name;
     if (target->m_AliasIndex)
     {
@@ -637,8 +637,8 @@ auto IsBuiltinMarkerTarget(Program& program, Unit& unit, const Type& written) ->
         return false;
     }
     const std::string k_Path = written.m_Name.Str();
-    if (k_Path != "Share" && k_Path != "Transfer" && k_Path != "ReloadSafe" && k_Path != "Copy" &&
-        k_Path != "Plain" && k_Path != "NoDrop" && k_Path != "Owned")
+    if (k_Path != "Share" && k_Path != "Transfer" && k_Path != "ReloadSafe" && k_Path != "Copy" && k_Path != "Plain" &&
+        k_Path != "NoDrop" && k_Path != "Owned")
     {
         return false;
     }
@@ -658,51 +658,50 @@ void ResolveEnumColonTargets(Program& program, Unit& unit, DeclarationRecovery& 
         const Span k_Span = e.m_ColonSingleSpan;
         e.m_ColonSingleTarget = std::nullopt;
         e.m_ColonSingleSpan = {};
-        recovery.Check(
-            source, e,
-            [&]() -> SemaBailKind
-            {
-                const bool k_IsBacking = IsBackingTypeTarget(program, unit, k_Target);
-                const bool k_IsInterface = k_Target.m_Form == Type::Form::Named &&
-                                           (FindWrittenInterface(program, unit, k_Target) != nullptr ||
-                                            IsBuiltinMarkerTarget(program, unit, k_Target));
-                const std::string k_TargetText =
-                    k_Target.m_Form == Type::Form::Named ? k_Target.m_Name.Str() : DisplayType(k_Target);
-                if (k_IsBacking && k_IsInterface)
-                {
-                    return FailNonThrowing(
-                        source, "E0102",
-                        "ambiguous enum header target '" + k_TargetText +
-                            "' matches both an integer backing type and an interface; qualify the name or write `enum " +
-                            e.m_Name + ": <int> impl <Interface>`",
-                        k_Span);
-                }
-                if (k_IsBacking)
-                {
-                    e.m_ReprType = k_Target;
-                    e.m_ReprSpan = k_Span;
-                    return SemaBailKind::None;
-                }
-                if (k_IsInterface)
-                {
-                    ConformanceDecl c;
-                    c.m_Owner = ei;
-                    c.m_OwnerEnumeration = true;
-                    c.m_Target = Type{e.m_Name};
-                    c.m_TargetSpan = e.m_Span;
-                    c.m_Statement = false;
-                    c.m_TargetConditions = e.m_TargetConditions;
-                    c.m_InterfaceType = k_Target;
-                    c.m_InterfaceSpan = k_Span;
-                    c.m_Span = k_Span;
-                    unit.m_Module.m_Conformances.push_back(std::move(c));
-                    return SemaBailKind::None;
-                }
-                return FailNonThrowing(source, "E0102",
-                                       "expected integer backing type or interface in enum header, found '" +
-                                           k_TargetText + "'",
-                                       k_Span);
-            });
+        recovery.Check(source, e,
+                       [&]() -> SemaBailKind
+                       {
+                           const bool k_IsBacking = IsBackingTypeTarget(program, unit, k_Target);
+                           const bool k_IsInterface = k_Target.m_Form == Type::Form::Named &&
+                                                      (FindWrittenInterface(program, unit, k_Target) != nullptr ||
+                                                       IsBuiltinMarkerTarget(program, unit, k_Target));
+                           const std::string k_TargetText =
+                               k_Target.m_Form == Type::Form::Named ? k_Target.m_Name.Str() : DisplayType(k_Target);
+                           if (k_IsBacking && k_IsInterface)
+                           {
+                               return FailNonThrowing(source, "E0102",
+                                                      "ambiguous enum header target '" + k_TargetText +
+                                                          "' matches both an integer backing type and an interface; "
+                                                          "qualify the name or write `enum " +
+                                                          e.m_Name + ": <int> impl <Interface>`",
+                                                      k_Span);
+                           }
+                           if (k_IsBacking)
+                           {
+                               e.m_ReprType = k_Target;
+                               e.m_ReprSpan = k_Span;
+                               return SemaBailKind::None;
+                           }
+                           if (k_IsInterface)
+                           {
+                               ConformanceDecl c;
+                               c.m_Owner = ei;
+                               c.m_OwnerEnumeration = true;
+                               c.m_Target = Type{e.m_Name};
+                               c.m_TargetSpan = e.m_Span;
+                               c.m_Statement = false;
+                               c.m_TargetConditions = e.m_TargetConditions;
+                               c.m_InterfaceType = k_Target;
+                               c.m_InterfaceSpan = k_Span;
+                               c.m_Span = k_Span;
+                               unit.m_Module.m_Conformances.push_back(std::move(c));
+                               return SemaBailKind::None;
+                           }
+                           return FailNonThrowing(source, "E0102",
+                                                  "expected integer backing type or interface in enum header, found '" +
+                                                      k_TargetText + "'",
+                                                  k_Span);
+                       });
     }
 }
 auto HasTypeDeclInModule(const Module& mod, const std::string& name) -> bool
@@ -823,7 +822,8 @@ void ResolveAmbiguousColonQualifiers(Program& program, Unit& unit, DeclarationRe
                 continue;
             }
             const std::string k_MemberName = f.m_Name.substr(k_LastDot + 1);
-            const std::string k_FullPath = f.m_ReceiverPath->m_Name.Str() + '.' + f.m_ConformanceQualifier->m_Name.Str();
+            const std::string k_FullPath =
+                f.m_ReceiverPath->m_Name.Str() + '.' + f.m_ConformanceQualifier->m_Name.Str();
             const ColonPathSplit k_Split = SplitColonPath(program, unit, k_FullPath);
             if (k_Split.m_Ambiguous)
             {
@@ -836,7 +836,7 @@ void ResolveAmbiguousColonQualifiers(Program& program, Unit& unit, DeclarationRe
                                });
                 continue;
             }
-            if (k_Split.m_Owner)
+            if (k_Split.m_Owner && k_Split.m_Interface)
             {
                 f.m_ReceiverPath = Type{*k_Split.m_Owner};
                 f.m_ConformanceQualifier->m_Name = TypeName{*k_Split.m_Interface};
@@ -861,13 +861,12 @@ void ResolveAmbiguousColonQualifiers(Program& program, Unit& unit, DeclarationRe
             recovery.Check(source, f,
                            [&]() -> SemaBailKind
                            {
-                               return FailNonThrowing(source, "E0102",
-                                                      FormatAmbiguousColonError(k_Path, k_MemberName, k_Split),
-                                                      f.m_Span);
+                               return FailNonThrowing(
+                                   source, "E0102", FormatAmbiguousColonError(k_Path, k_MemberName, k_Split), f.m_Span);
                            });
             continue;
         }
-        if (k_Split.m_Owner)
+        if (k_Split.m_Owner && k_Split.m_Interface)
         {
             f.m_ConformanceQualifier = Type{*k_Split.m_Interface};
             f.m_ReceiverPath = Type{*k_Split.m_Owner};
@@ -902,7 +901,7 @@ void ResolveAmbiguousColonQualifiers(Program& program, Unit& unit, DeclarationRe
                                    });
                     continue;
                 }
-                if (k_Split.m_Owner)
+                if (k_Split.m_Owner && k_Split.m_Interface)
                 {
                     d.m_Owner = Type{*k_Split.m_Owner};
                     d.m_Interface->m_Name = TypeName{*k_Split.m_Interface};
@@ -916,13 +915,12 @@ void ResolveAmbiguousColonQualifiers(Program& program, Unit& unit, DeclarationRe
                 recovery.Check(source, d,
                                [&]() -> SemaBailKind
                                {
-                                   return FailNonThrowing(source, "E0102",
-                                                          FormatAmbiguousColonError(k_Path, d.m_Name, k_Split),
-                                                          d.m_Span);
+                                   return FailNonThrowing(
+                                       source, "E0102", FormatAmbiguousColonError(k_Path, d.m_Name, k_Split), d.m_Span);
                                });
                 continue;
             }
-            if (k_Split.m_Owner)
+            if (k_Split.m_Owner && k_Split.m_Interface)
             {
                 Type iface{*k_Split.m_Interface};
                 if (d.m_Owner.m_Args)

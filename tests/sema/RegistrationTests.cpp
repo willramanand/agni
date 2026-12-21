@@ -26,10 +26,9 @@ namespace
 using Testing::Require;
 void TestConstantClaims()
 {
-    const auto k_Conflict =
-        Testing::CheckModule("interface I {const N:u32;} interface J {const N:u32;} struct S: I,J "
-                             "{a:u32;} const S::N:u32=1;",
-                             true);
+    const auto k_Conflict = Testing::CheckModule("interface I {const N:u32;} interface J {const N:u32;} struct S: I,J "
+                                                 "{a:u32;} const S::N:u32=1;",
+                                                 true);
     const auto& error = k_Conflict.m_Units.front()->m_Source->m_Diagnostics.front();
     Require(error.m_Code == "E0416" && error.m_Message.find("declared by both I and J") != std::string::npos,
             "one constant served two interfaces");

@@ -1290,7 +1290,10 @@ fn read_dir_view(path: PathView): ArrayList<DirEntry> fails io_error::IoError {
                 ok() => {},
                 err(_e) => { // fallback: error translated to domain error type
                     return err(
-                        io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+                        io_error::IoError {
+                            kind: io_error::ErrorKind::out_of_memory,
+                            code: 0
+                        }
                     );
                 },
             }

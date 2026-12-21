@@ -296,7 +296,9 @@ pub fn SetCookie.to_header_value(): String fails HttpError {
     if let dom = &self.domain_val {
         let raw = (*dom).view().bytes();
         if (!is_valid_attr_value(raw, false)) {
-            return err(HttpError::with_detail(.invalid_header, "invalid Set-Cookie Domain"));
+            return err(
+                HttpError::with_detail(.invalid_header, "invalid Set-Cookie Domain")
+            );
         }
         buf.extend_from_slice("; Domain=".bytes());
         buf.extend_from_slice(raw);

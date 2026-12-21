@@ -233,7 +233,7 @@ mut fn Writer.record_attr_name(name: Slice<u8>) fails Error {
 /// Writes an XML declaration (`<?xml version="1.0" encoding="..." standalone="yes|no"?>`) at document start.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
 pub mut fn Writer.write_decl(
-    
+
     version: StringView,
     encoding: StringView?,
     standalone: bool?
@@ -341,11 +341,7 @@ pub mut fn Writer.attr_view(nv: StringView, vv: StringView) fails Error {
 
 /// Appends an attribute `name="escaped_value"` to the currently open `start_element`.
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub mut fn Writer.attr<ref K: Text, ref V: Text>(
-    
-    name: K,
-    value: V
-) fails Error {
+pub mut fn Writer.attr<ref K: Text, ref V: Text>(name: K, value: V) fails Error {
     return self.attr_view(name.view(), value.view());
 }
 
@@ -493,10 +489,7 @@ pub mut fn Writer.write_pi_view(tv: StringView, dv: StringView) fails Error {
 
 /// Writes a processing instruction `<?target data?>` (or `<?target?>` when `data` is empty).
 /// @fails Rejects invalid XML writer state or propagates a failure writing the next fragment.
-pub mut fn Writer.write_pi<
-    ref K: Text,
-    ref V: Text
->(target: K, data: V) fails Error {
+pub mut fn Writer.write_pi<ref K: Text, ref V: Text>(target: K, data: V) fails Error {
     return self.write_pi_view(target.view(), data.view());
 }
 

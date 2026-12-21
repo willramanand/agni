@@ -253,11 +253,7 @@ pub fn QueryControl.disarm_deadline() {
 }
 
 /// SQLite: the connection this control cancels (0 when it closes).
-pub unsafe fn QueryControl.set_sqlite_db(
-    
-    db: usize,
-    interrupt_fn: SqliteInterruptFn
-) {
+pub unsafe fn QueryControl.set_sqlite_db(db: usize, interrupt_fn: SqliteInterruptFn) {
     var g = self.target.lock();
     g.get_mut().sqlite_db = db;
     /// SAFETY(pun): stores static function pointer `SqliteInterruptFn` as `usize` under `self.target` mutex.
@@ -267,11 +263,7 @@ pub unsafe fn QueryControl.set_sqlite_db(
 }
 
 /// ODBC: `stmt` is inside a driver call until `end_odbc_call` (`cancel_fn` = `SQLCancel`).
-pub unsafe fn QueryControl.begin_odbc_call(
-    
-    stmt: void*?,
-    cancel_fn: OdbcCancelFn
-) {
+pub unsafe fn QueryControl.begin_odbc_call(stmt: void*?, cancel_fn: OdbcCancelFn) {
     var fire_now = false;
     {
         var g = self.target.lock();

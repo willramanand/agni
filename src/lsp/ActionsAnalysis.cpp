@@ -158,22 +158,22 @@ auto RequirementSignature(const Program& program, const Unit& root, const Unit& 
     {
         return std::nullopt;
     }
-    size_t k_Fn = 0;
-    while (k_Fn < tokens.size() &&
-           (tokens[k_Fn].m_Text == "unsafe" || tokens[k_Fn].m_Text == "mut" || tokens[k_Fn].m_Text == "move"))
+    size_t fn = 0;
+    while (fn < tokens.size() &&
+           (tokens[fn].m_Text == "unsafe" || tokens[fn].m_Text == "mut" || tokens[fn].m_Text == "move"))
     {
-        ++k_Fn;
+        ++fn;
     }
-    if (k_Fn >= tokens.size() || tokens[k_Fn].m_Text != "fn")
+    if (fn >= tokens.size() || tokens[fn].m_Text != "fn")
     {
         return std::nullopt;
     }
-    const size_t k_Method = k_Fn + 1;
-    size_t k_Open = k_Method + 1;
+    const size_t k_Method = fn + 1;
+    size_t open = k_Method + 1;
     if (k_Method + 3 < tokens.size() && tokens[k_Method].m_Text == "Self" && tokens[k_Method + 1].m_Text == "::" &&
         tokens[k_Method + 2].m_Text == requirement.m_Name && tokens[k_Method + 3].m_Text == "(")
     {
-        k_Open = k_Method + 3;
+        open = k_Method + 3;
     }
     else if (tokens.size() <= k_Method + 1 || tokens[k_Method].m_Text != requirement.m_Name ||
              tokens[k_Method + 1].m_Text != "(")
@@ -184,7 +184,7 @@ auto RequirementSignature(const Program& program, const Unit& root, const Unit& 
     const std::string_view k_Sep = (k_Beta && requirement.m_AssociatedSyntax) ? "::" : ".";
     std::string result =
         signature.m_Text.substr(0, tokens[k_Method].m_Span.m_Start) + owner + std::string(k_Sep) + requirement.m_Name;
-    size_t copied = tokens[k_Open].m_Span.m_Start;
+    size_t copied = tokens[open].m_Span.m_Start;
     const auto& arguments = conformance.m_InterfaceType.m_Args;
     const auto* generics = &conformance.m_StatementGenerics;
     if (conformance.m_Owner)
@@ -204,7 +204,7 @@ auto RequirementSignature(const Program& program, const Unit& root, const Unit& 
     };
     size_t parameter = HasSynthesizedSelfParam(requirement) ? 1 : 0;
     int parenDepth = 0;
-    for (size_t i = k_Open; i + 1 < tokens.size(); ++i)
+    for (size_t i = open; i + 1 < tokens.size(); ++i)
     {
         const auto& token = tokens[i];
         if (token.m_Text == "(")

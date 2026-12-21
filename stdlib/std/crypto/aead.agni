@@ -182,7 +182,7 @@ pub fn Key.algorithm(): Algorithm {
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn Key.seal(
-    
+
     nonce: Slice<u8>,
     aad: Slice<u8>,
     plain: Slice<u8>,
@@ -227,7 +227,7 @@ pub fn Key.seal(
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails entropy These cases belong to other operations on the shared error type.
 pub fn Key.open(
-    
+
     nonce: Slice<u8>,
     aad: Slice<u8>,
     sealed: Slice<u8>,
@@ -347,7 +347,7 @@ fn encode_nonce96(prefix: u32, counter: u64): u8[12] {
 /// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub mut fn Sealer.seal(
-    
+
     aad: Slice<u8>,
     plain: Slice<u8>,
     out_nonce: &mut u8[12],

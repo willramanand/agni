@@ -524,7 +524,10 @@ unsafe fn win_decode_sockaddr(ptr: const u8*, len: c_int): SocketAddr? {
                 octets[i] = *(ptr.add(8 + i));
                 i += 1;
             }
-            return SocketAddr::new(IpAddr::v6 { addr: Ipv6Addr::from_octets(octets) }, port);
+            return SocketAddr::new(
+                IpAddr::v6 { addr: Ipv6Addr::from_octets(octets) },
+                port
+            );
         }
     }
     return null;

@@ -217,10 +217,7 @@ pub mut fn Child.wait_with_output(): Output fails io_error::IoError {
 
 /// Like `wait_with_output`, using `allocator` for both captured byte arrays.
 /// @fails Reports process or pipe failures while collecting the child output.
-pub mut fn Child.wait_with_output_in(
-    
-    allocator: AllocRef
-): Output fails io_error::IoError {
+pub mut fn Child.wait_with_output_in(allocator: AllocRef): Output fails io_error::IoError {
     if (!self.has_out || !self.has_err || self.stdin_taken) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
     }

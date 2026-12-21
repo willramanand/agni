@@ -263,8 +263,8 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
         f.m_Receiver = !f.m_AssociatedSyntax && HasSelfParameter(f.m_Parameters);
         if (f.m_Receiver)
         {
-            auto type = StripReceiverIndirection(f.m_Parameters[0].m_Type);
-            if (type != *f.m_MethodType)
+            const Type k_Type = StripReceiverIndirection(f.m_Parameters[0].m_Type);
+            if (k_Type != *f.m_MethodType)
             {
                 return FailNonThrowing(*unit.m_Source, "E0102", "self must be the defining type or a reference to it",
                                        f.m_Parameters[0].m_Span);

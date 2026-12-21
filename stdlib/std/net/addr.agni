@@ -748,7 +748,10 @@ pub fn SocketAddr::new(ip: IpAddr, port: u16): Self {
 
 /// Convenience constructor for an IPv4 `SocketAddr`.
 pub fn SocketAddr::v4(a: u8, b: u8, c: u8, d: u8, port: u16): Self {
-    return SocketAddr { ip: IpAddr::v4 { addr: Ipv4Addr::new(a, b, c, d) }, port: port };
+    return SocketAddr {
+        ip: IpAddr::v4 { addr: Ipv4Addr::new(a, b, c, d) },
+        port: port
+    };
 }
 
 /// Convenience constructor for an IPv6 `SocketAddr`.

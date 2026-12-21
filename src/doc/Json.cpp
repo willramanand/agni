@@ -196,16 +196,19 @@ struct Writer
     {
         if (p.m_DefaultSpan.m_End > p.m_DefaultSpan.m_Start && p.m_DefaultSpan.m_End <= text.size())
         {
-            auto isWs = [](char c) -> bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+            const auto k_IsWs = [](char c) -> bool
+            {
+                return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+            };
             size_t at = p.m_DefaultSpan.m_Start;
-            while (at < p.m_DefaultSpan.m_End && isWs(text[at]))
+            while (at < p.m_DefaultSpan.m_End && k_IsWs(text[at]))
             {
                 ++at;
             }
             if (at < p.m_DefaultSpan.m_End && text[at] == '=')
             {
                 ++at;
-                while (at < p.m_DefaultSpan.m_End && isWs(text[at]))
+                while (at < p.m_DefaultSpan.m_End && k_IsWs(text[at]))
                 {
                     ++at;
                 }
@@ -234,7 +237,7 @@ struct Writer
                     }
                     continue;
                 }
-                if (isWs(k_C))
+                if (k_IsWs(k_C))
                 {
                     space = !out.empty();
                     continue;
@@ -460,9 +463,9 @@ struct Writer
                 {
                     card.m_Panics = ContractLevel::May;
                 }
-                const std::string k_ReqName =
-                    (k_Beta2026 && requirement.m_AssociatedSyntax) ? (i.m_Name + "::" + requirement.m_Name)
-                                                                   : (i.m_Name + "." + requirement.m_Name);
+                const std::string k_ReqName = (k_Beta2026 && requirement.m_AssociatedSyntax)
+                                                  ? (i.m_Name + "::" + requirement.m_Name)
+                                                  : (i.m_Name + "." + requirement.m_Name);
                 const std::string k_ReqExtra =
                     k_Beta2026 ? BetaFunctionExtraJson(m_Unit.m_Source->m_Text, requirement, true) : std::string{};
                 Item("method", k_ReqName, i.m_PublicSymbol, requirement.m_Span, requirement.m_Doc, "{;", "[]", card,

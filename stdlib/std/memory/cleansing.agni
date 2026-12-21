@@ -125,7 +125,7 @@ pub unsafe fn Cleansing.free(block: u8*, layout: Layout) {
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn Cleansing.realloc(
-    
+
     block: u8*,
     old: Layout,
     new_size: usize

@@ -254,7 +254,7 @@ mut fn Reader.consume_or(eof_kind: ErrorKind): u8 fails Error {
 }
 
 mut fn Reader.expect_byte(
-    
+
     expected: u8,
     eof_kind: ErrorKind,
     bad_kind: ErrorKind
@@ -270,7 +270,7 @@ mut fn Reader.expect_byte(
 }
 
 mut fn Reader.push_tok_byte(
-    
+
     b: u8,
     start: usize,
     limit: usize,
@@ -315,7 +315,7 @@ fn push_buf_slice(
 }
 
 mut fn Reader.push_tok_slice(
-    
+
     bytes: Slice<u8>,
     start: usize,
     limit: usize,
@@ -383,10 +383,7 @@ mut fn Reader.check_bom() fails Error {
 }
 
 // Consumes one UTF-8 scalar (either ASCII < 0x80 or 2..4 byte sequence) and checks validity.
-mut fn Reader.read_utf8_scalar_to(
-    
-    out: SliceMut<u8>
-): (u32, usize) fails Error {
+mut fn Reader.read_utf8_scalar_to(out: SliceMut<u8>): (u32, usize) fails Error {
     let b0 = try self.peek_or(.unexpected_end);
     if (b0 < 0x80) {
         try self.consume_byte();
@@ -518,7 +515,7 @@ mut fn Reader.read_name(): (usize, usize) fails Error {
 }
 
 mut fn Reader.decode_entity_into(
-    
+
     start: usize,
     limit: usize,
     limit_kind: ErrorKind

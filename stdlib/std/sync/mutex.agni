@@ -242,7 +242,7 @@ pub fn Condvar.wait_while<
 /// Waits (as `wait`) at most about `span`; false when the time ran out, true on a notify or a
 /// spurious wake. The lock is held again either way.
 pub fn Condvar.wait_timeout<linear T: Owned>(
-    
+
     guard: &mut MutexGuard<T>,
     span: Duration
 ): bool {
@@ -250,11 +250,7 @@ pub fn Condvar.wait_timeout<linear T: Owned>(
 }
 
 /// The wait: read the sequence, unlock, sleep while the sequence is unchanged, lock.
-fn Condvar.sleep<linear T: Owned>(
-    
-    guard: &mut MutexGuard<T>,
-    nanos: u64
-): bool {
+fn Condvar.sleep<linear T: Owned>(guard: &mut MutexGuard<T>, nanos: u64): bool {
     let mutex = guard.mutex;
     let seen = self.seq.load_explicit(.relaxed);
     mutex.release();

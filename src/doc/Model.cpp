@@ -143,8 +143,7 @@ auto ResolveMember(const Module& module, const std::string& owner, std::string_v
         else if (!f.m_ConformanceQualifier)
         {
             const bool k_Assoc = k_Beta2026 && f.m_AssociatedSyntax;
-            return std::pair<std::string, bool>{
-                std::string(k_Short) + (k_Data && !k_Assoc ? "()" : ""), k_Assoc};
+            return std::pair<std::string, bool>{std::string(k_Short) + (k_Data && !k_Assoc ? "()" : ""), k_Assoc};
         }
     }
     // An unqualified link to multiple interface implementations is ambiguous.
@@ -153,8 +152,7 @@ auto ResolveMember(const Module& module, const std::string& owner, std::string_v
     {
         const Function* target = selected ? selected : onlyMatch;
         const bool k_Assoc = k_Beta2026 && target && target->m_AssociatedSyntax;
-        return std::pair<std::string, bool>{
-            std::string(k_Short) + (k_Data && !k_Assoc ? "()" : ""), k_Assoc};
+        return std::pair<std::string, bool>{std::string(k_Short) + (k_Data && !k_Assoc ? "()" : ""), k_Assoc};
     }
     if (selected)
     {
@@ -384,8 +382,7 @@ auto ResolveLink(const Program& program, size_t from, std::string_view path) -> 
                     {
                         auto ownerMod = k_ModuleUnit(k_Prefix.substr(0, k_TypeDot));
                         const std::string k_TypeName(k_Prefix.substr(k_TypeDot + 1));
-                        if (ownerMod &&
-                            program.m_Units[*ownerMod]->m_Module.m_LanguageMode == LanguageMode::Beta2026 &&
+                        if (ownerMod && program.m_Units[*ownerMod]->m_Module.m_LanguageMode == LanguageMode::Beta2026 &&
                             HasItem(program.m_Units[*ownerMod]->m_Module, k_TypeName))
                         {
                             found = ownerMod, name = k_TypeName, member = segments.back(), colonSyntax = true;

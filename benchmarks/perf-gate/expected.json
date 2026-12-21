@@ -17,7 +17,7 @@
    "counter_schema": "0.2",
    "project": {
     "format_version": 4,
-    "agni_digest": "baef5f2ebcd38ef40a7d526228e8e14013a6a7c7b172bbe0f6d7c2b2f4d5b6dc"
+    "agni_digest": "46172b90087aa6497316225a85b1fc524990fe448c27e9190dde507833140dcf"
    },
    "counters": {
     "cold": {
@@ -26,7 +26,7 @@
      "cgus_built": 21,
      "cgus_reused": 0,
      "processes_spawned": 1,
-     "bytes_hashed": 1098562,
+     "bytes_hashed": 1098202,
      "borrow_work": 384429,
      "instances": 0,
      "modules_checked": 21,
@@ -76,7 +76,7 @@
      "cgus_built": 0,
      "cgus_reused": 21,
      "processes_spawned": 0,
-     "bytes_hashed": 355133,
+     "bytes_hashed": 355013,
      "borrow_work": 0,
      "instances": 0,
      "modules_checked": 0,
@@ -126,7 +126,7 @@
      "cgus_built": 1,
      "cgus_reused": 20,
      "processes_spawned": 1,
-     "bytes_hashed": 1098574,
+     "bytes_hashed": 1098214,
      "borrow_work": 19223,
      "instances": 0,
      "modules_checked": 21,
@@ -176,7 +176,7 @@
      "cgus_built": 2,
      "cgus_reused": 19,
      "processes_spawned": 1,
-     "bytes_hashed": 1098783,
+     "bytes_hashed": 1098423,
      "borrow_work": 57976,
      "instances": 0,
      "modules_checked": 21,
@@ -221,15 +221,15 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-21T05:16:44+00:00",
-   "reason": "Phase 4B Agni runtime symbol rename shifts embedded runtime link_input_bytes by -1104 bytes on Linux x86_64; all other counters unchanged",
+   "recorded_utc": "2026-12-21T15:29:34+00:00",
+   "reason": "Beta2026 syntax migration in gen_project.py (-360 B hashed on cold/one-body/public, -120 B on noop; carried from Windows record)",
    "agni_version": "agni 0.9.0"
   },
   "windows-amd64": {
    "counter_schema": "0.2",
    "project": {
     "format_version": 4,
-    "agni_digest": "baef5f2ebcd38ef40a7d526228e8e14013a6a7c7b172bbe0f6d7c2b2f4d5b6dc"
+    "agni_digest": "46172b90087aa6497316225a85b1fc524990fe448c27e9190dde507833140dcf"
    },
    "counters": {
     "cold": {
@@ -238,7 +238,7 @@
      "cgus_built": 21,
      "cgus_reused": 0,
      "processes_spawned": 1,
-     "bytes_hashed": 1098562,
+     "bytes_hashed": 1098202,
      "borrow_work": 384429,
      "instances": 0,
      "modules_checked": 21,
@@ -288,7 +288,7 @@
      "cgus_built": 0,
      "cgus_reused": 21,
      "processes_spawned": 0,
-     "bytes_hashed": 355133,
+     "bytes_hashed": 355013,
      "borrow_work": 0,
      "instances": 0,
      "modules_checked": 0,
@@ -338,7 +338,7 @@
      "cgus_built": 1,
      "cgus_reused": 20,
      "processes_spawned": 1,
-     "bytes_hashed": 1098574,
+     "bytes_hashed": 1098214,
      "borrow_work": 19223,
      "instances": 0,
      "modules_checked": 21,
@@ -388,7 +388,7 @@
      "cgus_built": 2,
      "cgus_reused": 19,
      "processes_spawned": 1,
-     "bytes_hashed": 1098783,
+     "bytes_hashed": 1098423,
      "borrow_work": 57976,
      "instances": 0,
      "modules_checked": 21,
@@ -433,8 +433,8 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-21T05:16:16+00:00",
-   "reason": "Phase 4B Agni runtime symbol rename shifts embedded runtime link_input_bytes by -3 bytes; all other counters unchanged",
+   "recorded_utc": "2026-12-21T15:29:34+00:00",
+   "reason": "Beta2026 syntax migration in gen_project.py (-360 B hashed on cold/one-body/public, -120 B on noop)",
    "agni_version": "agni 0.9.0"
   }
  },
@@ -843,6 +843,16 @@
    "platform": "linux-x86_64",
    "recorded_utc": "2026-12-21T05:16:44+00:00",
    "reason": "Phase 4B Agni runtime symbol rename shifts embedded runtime link_input_bytes by -1104 bytes on Linux x86_64; all other counters unchanged"
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2026-12-21T15:29:34+00:00",
+   "reason": "Beta2026 syntax migration in gen_project.py (-360 B hashed on cold/one-body/public, -120 B on noop)"
+  },
+  {
+   "platform": "linux-x86_64",
+   "recorded_utc": "2026-12-21T15:29:34+00:00",
+   "reason": "Beta2026 syntax migration in gen_project.py (-360 B hashed on cold/one-body/public, -120 B on noop; carried from Windows record)"
   }
  ]
 }

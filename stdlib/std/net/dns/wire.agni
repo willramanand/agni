@@ -551,7 +551,10 @@ fn decode_rdata(
                 cursor += 1;
                 if (cursor + slen > rdata_end) {
                     return err(
-                        DnsError::with_detail(.malformed_packet, "truncated TXT character-string")
+                        DnsError::with_detail(
+                            .malformed_packet,
+                            "truncated TXT character-string"
+                        )
                     );
                 }
                 chunks.push(clone_bytes(pkt[cursor..(cursor + slen)]));

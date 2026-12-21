@@ -18,7 +18,9 @@ const FRAME_OUT_CHUNK: usize = 131072;
 const FRAME_IN_CHUNK: usize = 131072;
 
 fn oom_err(): CompressError {
-    return CompressError::io { error: IoError { kind: IoErrorKind::out_of_memory, code: 0 }, };
+    return CompressError::io {
+        error: IoError { kind: IoErrorKind::out_of_memory, code: 0 },
+    };
 }
 
 fn map_zstd_code(res: c_size): CompressError {
@@ -384,7 +386,7 @@ pub mut fn Encoder.set_checksum(enabled: bool) fails CompressError {
 /// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
 /// distinguishes unsupported input, output capacity and stream errors.
 pub mut fn Encoder.compress(
-    
+
     src: Slice<u8>,
     dst: SliceMut<u8>
 ): usize fails CompressError {
@@ -460,7 +462,7 @@ pub mut fn Encoder.compress(
 /// @fails corrupt,checksum_mismatch,io The shared codec error type also distinguishes unsupported
 /// input, output capacity and stream errors.
 pub mut fn Encoder.compress_to(
-    
+
     src: Slice<u8>,
     out: &mut ArrayList<u8>
 ) fails CompressError {
@@ -579,7 +581,7 @@ pub fn Decoder::with_dictionary(limits: Limits, dict: &Dictionary): Self fails C
 /// @fails output_too_small,unsupported,io The shared codec error type also distinguishes unsupported
 /// input, output capacity and stream errors.
 pub mut fn Decoder.decompress(
-    
+
     src: Slice<u8>,
     dst: SliceMut<u8>
 ): usize fails CompressError {
@@ -636,7 +638,7 @@ pub mut fn Decoder.decompress(
 /// @fails unsupported,io The shared codec error type also distinguishes unsupported input, output
 /// capacity and stream errors.
 pub mut fn Decoder.decompress_to(
-    
+
     src: Slice<u8>,
     out: &mut ArrayList<u8>
 ) fails CompressError {
@@ -850,11 +852,7 @@ pub fn FrameWriter::with_dictionary(
     }
 }
 
-mut fn FrameWriter.pump(
-    
-    bytes: Slice<u8>,
-    op: sys::ZSTD_EndDirective
-): CompressError? {
+mut fn FrameWriter.pump(bytes: Slice<u8>, op: sys::ZSTD_EndDirective): CompressError? {
     if let cctx = self.cctx {
         var dummy: u8 = 0;
         /// SAFETY(ffi): Streams `bytes` input buffer into `self.out_buf` via `ZSTD_compressStream2`.

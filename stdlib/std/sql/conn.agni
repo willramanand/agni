@@ -47,15 +47,11 @@ pub interface SqlExecutor {
     fn dialect(): Dialect;
     /// Executes a SQL string view with bound parameters and returns affected row count.
     /// @fails Propagates driver and parameter errors from the database operation.
-    mut fn exec(
-        
-        sql: StringView,
-        params: Slice<SqlParam>
-    ): u64 fails SqlError;
+    mut fn exec(sql: StringView, params: Slice<SqlParam>): u64 fails SqlError;
     /// Executes a SQL string view with bound parameters and returns raw `Row` values.
     /// @fails Propagates driver and parameter errors from the database operation.
     mut fn query_rows(
-        
+
         sql: StringView,
         params: Slice<SqlParam>
     ): ArrayList<Row> fails SqlError;
@@ -150,11 +146,7 @@ pub mut fn Connection.reset_for_reuse(): bool {
 
 /// Executes a parameterized SQL statement (`INSERT`, `UPDATE`, `DELETE`, DDL) and returns affected rows.
 /// @fails SqlError when prepare, bind, or execution fails.
-pub mut fn Connection.exec(
-    
-    sql: StringView,
-    params: Slice<SqlParam>
-): u64 fails SqlError {
+pub mut fn Connection.exec(sql: StringView, params: Slice<SqlParam>): u64 fails SqlError {
     var st = try WireStmt::prepare(&mut self.conn, sql);
     let a = WireArgs::params { p: params };
     return st.exec(&a);
@@ -163,7 +155,7 @@ pub mut fn Connection.exec(
 /// Executes a parameterized SQL query and returns raw `Row` values.
 /// @fails SqlError when prepare, bind, execution, or column decoding fails.
 pub mut fn Connection.query_rows(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<Row> fails SqlError {
@@ -175,7 +167,7 @@ pub mut fn Connection.query_rows(
 /// Executes a SQL query with typed arguments (`params args: Slice<&SqlEncode>`) and returns raw `Row` values.
 /// @fails SqlError when prepare, bind, execution, or column decoding fails.
 pub mut fn Connection.query_rows_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<Row> fails SqlError {
@@ -201,7 +193,7 @@ fn args_to_params(args: Slice<&SqlEncode>): ArrayList<SqlParam> fails SqlError {
 /// `StringView` / `SqlBytes` borrowed without a copy). Returns affected rows.
 /// @fails SqlError when prepare, bind, or execution fails.
 pub mut fn Connection.exec_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): u64 fails SqlError {
@@ -265,7 +257,7 @@ fn scalar_opt_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): T? fails SqlError 
 /// Executes a parameterized SQL query and maps every row into struct `T` by field name / `@sql::Column`.
 /// @fails SqlError on SQL error or row-to-struct mapping failure.
 pub mut fn Connection.query<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
@@ -278,7 +270,7 @@ pub mut fn Connection.query<T: meta::Record>(
 /// and maps every row into struct `T`.
 /// @fails SqlError on SQL error, bind error, or row-to-struct mapping failure.
 pub mut fn Connection.query_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
@@ -349,7 +341,7 @@ pub mut fn Connection.find_i64<T: meta::Record>(id: i64): T? fails SqlError {
 /// Executes a query expecting 0 or 1 row (`null` if empty, `SqlErrorKind.multiple_rows` if >1 row).
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
 pub mut fn Connection.query_opt<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
@@ -361,7 +353,7 @@ pub mut fn Connection.query_opt<T: meta::Record>(
 /// Exactly one record. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
 pub mut fn Connection.query_one<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
@@ -374,7 +366,7 @@ pub mut fn Connection.query_one<T: meta::Record>(
 /// `SqlErrorKind.multiple_rows` if >1 row).
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
 pub mut fn Connection.query_opt_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
@@ -386,7 +378,7 @@ pub mut fn Connection.query_opt_args<T: meta::Record>(
 /// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
 pub mut fn Connection.query_one_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
@@ -398,7 +390,7 @@ pub mut fn Connection.query_one_args<T: meta::Record>(
 /// Executes a single-column scalar query (0 rows -> `not_found`, >1 rows -> `multiple_rows`).
 /// @fails SqlError on SQL error, row count != 1, or column type mismatch.
 pub mut fn Connection.scalar<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
@@ -410,7 +402,7 @@ pub mut fn Connection.scalar<T: SqlDecode>(
 /// Executes a single-column scalar query with borrowed typed arguments.
 /// @fails SqlError on SQL error, row count != 1, or column type mismatch.
 pub mut fn Connection.scalar_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
@@ -422,7 +414,7 @@ pub mut fn Connection.scalar_args<T: SqlDecode>(
 /// Executes an optional single-column scalar query (`null` if 0 rows or scalar value is `NULL`).
 /// @fails SqlError on SQL error, >1 row/column returned, or scalar type mismatch.
 pub mut fn Connection.scalar_opt<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
@@ -449,7 +441,7 @@ fn column_from_rows<T: SqlDecode>(rows: &ArrayList<Row>): ArrayList<T> fails Sql
 /// Executes an optional single-column scalar query with borrowed typed arguments.
 /// @fails SqlError on SQL error, >1 row/column returned, or scalar type mismatch.
 pub mut fn Connection.scalar_opt_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
@@ -461,7 +453,7 @@ pub mut fn Connection.scalar_opt_args<T: SqlDecode>(
 /// Executes a SQL query and decodes column 0 of every returned row into `T`.
 /// @fails SqlError on SQL error, row with zero columns, or column decoding mismatch.
 pub mut fn Connection.query_column<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
@@ -472,7 +464,7 @@ pub mut fn Connection.query_column<T: SqlDecode>(
 /// Executes a SQL query with borrowed typed arguments and decodes column 0 of every returned row into `T`.
 /// @fails SqlError on SQL error, bind error, row with zero columns, or column decoding mismatch.
 pub mut fn Connection.query_column_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
@@ -483,7 +475,7 @@ pub mut fn Connection.query_column_args<T: SqlDecode>(
 /// Executes a SQL statement using named `@param` placeholders and returns affected rows.
 /// @fails SqlError on invalid named parameter binding, prepare, bind, or execution failure.
 pub mut fn Connection.exec_named(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): u64 fails SqlError {
@@ -494,7 +486,7 @@ pub mut fn Connection.exec_named(
 /// Executes a query using named `@param` placeholders and maps every row into struct `T`.
 /// @fails SqlError on invalid named parameter binding, SQL error, or row-to-struct mapping failure.
 pub mut fn Connection.query_named<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): ArrayList<T> fails SqlError {
@@ -505,7 +497,7 @@ pub mut fn Connection.query_named<T: meta::Record>(
 /// Executes a query using named `@param` placeholders expecting 0 or 1 row (`null` if empty).
 /// @fails SqlError on invalid named parameter binding, SQL error, >1 rows, or decoding failure.
 pub mut fn Connection.query_opt_named<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): T? fails SqlError {
@@ -516,7 +508,7 @@ pub mut fn Connection.query_opt_named<T: meta::Record>(
 /// Exactly one record using named parameters. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
 pub mut fn Connection.query_one_named<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): T fails SqlError {
@@ -527,7 +519,7 @@ pub mut fn Connection.query_one_named<T: meta::Record>(
 /// Executes a single-column scalar query using named `@param` placeholders.
 /// @fails SqlError on invalid named parameter binding, SQL error, row count != 1, or decoding failure.
 pub mut fn Connection.scalar_named<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): T fails SqlError {
@@ -538,7 +530,7 @@ pub mut fn Connection.scalar_named<T: SqlDecode>(
 /// Executes a query using named `@param` placeholders and decodes column 0 of every row as `T`.
 /// @fails SqlError on invalid named parameter binding, SQL error, missing column, or decoding failure.
 pub mut fn Connection.query_column_named<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): ArrayList<T> fails SqlError {
@@ -559,7 +551,7 @@ pub mut fn Connection.query_column_named<T: SqlDecode>(
 /// `unexpected_null` when the table has no generated key or no row was inserted, or the
 /// statement's own error.
 pub mut fn Connection.insert_returning_id(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
     id_column: StringView,
@@ -596,7 +588,7 @@ pub mut fn Connection.insert_returning_id(
 /// `RETURNING` column to `"id"`).
 /// @fails SqlError `unexpected_null` when no row was inserted or no generated id exists, or statement error.
 pub mut fn Connection.insert_returning_id_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): i64 fails SqlError {
@@ -918,11 +910,7 @@ pub fn Tx.dialect(): Dialect {
 
 /// Executes a parameterized SQL statement inside this transaction (`SqlExecutor` conformance).
 /// @fails SqlError if the transaction is closed or execution fails.
-pub mut fn Tx.exec(
-    
-    sql: StringView,
-    params: Slice<SqlParam>
-): u64 fails SqlError {
+pub mut fn Tx.exec(sql: StringView, params: Slice<SqlParam>): u64 fails SqlError {
     if (!self.active) {
         return err(SqlError::of(.transaction_closed));
     }
@@ -941,7 +929,7 @@ pub(pkg) mut fn Tx.live_conn(): &mut Connection fails SqlError {
 /// Queries raw rows inside this transaction (`SqlExecutor` conformance).
 /// @fails SqlError if the transaction is closed or query fails.
 pub mut fn Tx.query_rows(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<Row> fails SqlError {
@@ -954,7 +942,7 @@ pub mut fn Tx.query_rows(
 /// `Connection.query_rows_args` inside this transaction.
 /// @fails SqlError if the transaction is closed or query fails.
 pub mut fn Tx.query_rows_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<Row> fails SqlError {
@@ -967,7 +955,7 @@ pub mut fn Tx.query_rows_args(
 /// `Connection.exec_args` inside this transaction.
 /// @fails SqlError if the transaction is closed or execution fails.
 pub mut fn Tx.exec_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): u64 fails SqlError {
@@ -986,7 +974,7 @@ pub mut fn Tx.exec_stmt(stmt: &SqlStatement): u64 fails SqlError {
 /// Executes a query inside this transaction and maps all rows to struct `T`.
 /// @fails SqlError if the transaction is closed, SQL fails, or row mapping fails.
 pub mut fn Tx.query<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
@@ -999,7 +987,7 @@ pub mut fn Tx.query<T: meta::Record>(
 /// `Connection.query_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, SQL fails, or row mapping fails.
 pub mut fn Tx.query_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
@@ -1026,7 +1014,7 @@ pub mut fn Tx.find_i64<T: meta::Record>(id: i64): T? fails SqlError {
 /// Executes a query inside this transaction expecting 0 or 1 row (`null` on 0, error on >1).
 /// @fails SqlError if the transaction is closed, >1 rows returned, or decoding fails.
 pub mut fn Tx.query_opt<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
@@ -1039,7 +1027,7 @@ pub mut fn Tx.query_opt<T: meta::Record>(
 /// Exactly one record. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
 pub mut fn Tx.query_one<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
@@ -1052,7 +1040,7 @@ pub mut fn Tx.query_one<T: meta::Record>(
 /// `Connection.query_opt_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, >1 rows returned, or decoding fails.
 pub mut fn Tx.query_opt_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
@@ -1065,7 +1053,7 @@ pub mut fn Tx.query_opt_args<T: meta::Record>(
 /// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
 pub mut fn Tx.query_one_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
@@ -1078,7 +1066,7 @@ pub mut fn Tx.query_one_args<T: meta::Record>(
 /// Executes a single-column scalar query inside this transaction.
 /// @fails SqlError if the transaction is closed, row count != 1, or decoding fails.
 pub mut fn Tx.scalar<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
@@ -1091,7 +1079,7 @@ pub mut fn Tx.scalar<T: SqlDecode>(
 /// `Connection.scalar_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, row count != 1, or decoding fails.
 pub mut fn Tx.scalar_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
@@ -1104,7 +1092,7 @@ pub mut fn Tx.scalar_args<T: SqlDecode>(
 /// Executes an optional scalar query inside this transaction.
 /// @fails SqlError if the transaction is closed, >1 row returned, or decoding fails.
 pub mut fn Tx.scalar_opt<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
@@ -1117,7 +1105,7 @@ pub mut fn Tx.scalar_opt<T: SqlDecode>(
 /// `Connection.scalar_opt_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, >1 row returned, or decoding fails.
 pub mut fn Tx.scalar_opt_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
@@ -1130,7 +1118,7 @@ pub mut fn Tx.scalar_opt_args<T: SqlDecode>(
 /// `Connection.query_column` inside this transaction.
 /// @fails SqlError if the transaction is closed, SQL fails, or decoding fails.
 pub mut fn Tx.query_column<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
@@ -1143,7 +1131,7 @@ pub mut fn Tx.query_column<T: SqlDecode>(
 /// `Connection.query_column_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, SQL fails, or decoding fails.
 pub mut fn Tx.query_column_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
@@ -1155,11 +1143,7 @@ pub mut fn Tx.query_column_args<T: SqlDecode>(
 
 /// `Connection.exec_named` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.exec_named`.
-pub mut fn Tx.exec_named(
-    
-    sql: StringView,
-    params: Slice<NamedParam>,
-): u64 fails SqlError {
+pub mut fn Tx.exec_named(sql: StringView, params: Slice<NamedParam>,): u64 fails SqlError {
     if (!self.active) {
         return err(SqlError::of(.transaction_closed));
     }
@@ -1169,7 +1153,7 @@ pub mut fn Tx.exec_named(
 /// `Connection.query_named` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.query_named`.
 pub mut fn Tx.query_named<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): ArrayList<T> fails SqlError {
@@ -1182,7 +1166,7 @@ pub mut fn Tx.query_named<T: meta::Record>(
 /// `Connection.query_opt_named` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.query_opt_named`.
 pub mut fn Tx.query_opt_named<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): T? fails SqlError {
@@ -1195,7 +1179,7 @@ pub mut fn Tx.query_opt_named<T: meta::Record>(
 /// Exactly one record using named parameters. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
 pub mut fn Tx.query_one_named<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): T fails SqlError {
@@ -1208,7 +1192,7 @@ pub mut fn Tx.query_one_named<T: meta::Record>(
 /// `Connection.scalar_named` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.scalar_named`.
 pub mut fn Tx.scalar_named<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): T fails SqlError {
@@ -1221,7 +1205,7 @@ pub mut fn Tx.scalar_named<T: SqlDecode>(
 /// `Connection.query_column_named` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.query_column_named`.
 pub mut fn Tx.query_column_named<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<NamedParam>,
 ): ArrayList<T> fails SqlError {
@@ -1234,7 +1218,7 @@ pub mut fn Tx.query_column_named<T: SqlDecode>(
 /// `insert_returning_id` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `insert_returning_id`.
 pub mut fn Tx.insert_returning_id(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
     id_column: StringView,
@@ -1248,7 +1232,7 @@ pub mut fn Tx.insert_returning_id(
 /// `Connection.insert_returning_id_args` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.insert_returning_id_args`.
 pub mut fn Tx.insert_returning_id_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): i64 fails SqlError {
@@ -1373,7 +1357,11 @@ fn insert_head_for_table<T: meta::Record>(
     }
     if (bad_col) {
         return err(
-            SqlError::with_detail(.invalid_argument, 0, "column name must be a plain identifier")
+            SqlError::with_detail(
+                .invalid_argument,
+                0,
+                "column name must be a plain identifier"
+            )
         );
     }
     if (count == 0) {
@@ -1513,37 +1501,25 @@ fn insert_many_on<T: meta::Record>(
 /// all-or-nothing.
 /// @fails SqlError on missing metadata, invalid record, or backend execution failure (rows of
 /// earlier statements stay inserted outside a transaction).
-pub mut fn Connection.insert_many<T: meta::Record>(
-    
-    values: Slice<T>
-): u64 fails SqlError {
+pub mut fn Connection.insert_many<T: meta::Record>(values: Slice<T>): u64 fails SqlError {
     return insert_many_on<T>(self, values, false);
 }
 
 /// `insert_many` that skips `@sql::AutoIncrement` fields so the database assigns keys.
 /// @fails SqlError as `insert_many`.
-pub mut fn Connection.insert_many_auto<T: meta::Record>(
-    
-    values: Slice<T>
-): u64 fails SqlError {
+pub mut fn Connection.insert_many_auto<T: meta::Record>(values: Slice<T>): u64 fails SqlError {
     return insert_many_on<T>(self, values, true);
 }
 
 /// `Connection.insert_many` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.insert_many`.
-pub mut fn Tx.insert_many<T: meta::Record>(
-    
-    values: Slice<T>
-): u64 fails SqlError {
+pub mut fn Tx.insert_many<T: meta::Record>(values: Slice<T>): u64 fails SqlError {
     return insert_many_on<T>(try self.live_conn(), values, false);
 }
 
 /// `Connection.insert_many_auto` inside this transaction.
 /// @fails SqlError if the transaction is closed, or as `Connection.insert_many`.
-pub mut fn Tx.insert_many_auto<T: meta::Record>(
-    
-    values: Slice<T>
-): u64 fails SqlError {
+pub mut fn Tx.insert_many_auto<T: meta::Record>(values: Slice<T>): u64 fails SqlError {
     return insert_many_on<T>(try self.live_conn(), values, true);
 }
 
@@ -1616,7 +1592,11 @@ fn bulk_insert_on<T: meta::Record>(
     }
     if (bad_col) {
         return err(
-            SqlError::with_detail(.invalid_argument, 0, "column name must be a plain identifier")
+            SqlError::with_detail(
+                .invalid_argument,
+                0,
+                "column name must be a plain identifier"
+            )
         );
     }
     if (col_names.is_empty()) {
@@ -1734,7 +1714,7 @@ fn bulk_insert_on<T: meta::Record>(
 /// - Other backends (SQLite / ODBC): chunked multi-row `INSERT`s.
 /// @fails SqlError on invalid table/column identifier, record metadata error, or backend error.
 pub mut fn Connection.bulk_insert<T: meta::Record>(
-    
+
     table: StringView,
     rows: Slice<T>
 ): u64 fails SqlError {
@@ -1744,7 +1724,7 @@ pub mut fn Connection.bulk_insert<T: meta::Record>(
 /// `bulk_insert` that skips `@sql::AutoIncrement` fields so the database assigns keys.
 /// @fails SqlError as `bulk_insert`.
 pub mut fn Connection.bulk_insert_auto<T: meta::Record>(
-    
+
     table: StringView,
     rows: Slice<T>
 ): u64 fails SqlError {
@@ -1754,7 +1734,7 @@ pub mut fn Connection.bulk_insert_auto<T: meta::Record>(
 /// `Connection.bulk_insert` inside this transaction.
 /// @fails SqlError if closed, or as `bulk_insert`.
 pub mut fn Tx.bulk_insert<T: meta::Record>(
-    
+
     table: StringView,
     rows: Slice<T>
 ): u64 fails SqlError {
@@ -1764,7 +1744,7 @@ pub mut fn Tx.bulk_insert<T: meta::Record>(
 /// `Connection.bulk_insert_auto` inside this transaction.
 /// @fails SqlError if closed, or as `bulk_insert`.
 pub mut fn Tx.bulk_insert_auto<T: meta::Record>(
-    
+
     table: StringView,
     rows: Slice<T>
 ): u64 fails SqlError {
@@ -1817,20 +1797,14 @@ pub mut fn Statement.exec(params: Slice<SqlParam>): u64 fails SqlError {
 /// Executes this prepared statement with typed arguments, no parameter array:
 /// `st.exec_args(&id, &name, &score)` (see `Connection.exec_args`). Returns affected rows.
 /// @fails SqlError on parameter mismatch or backend execution error.
-pub mut fn Statement.exec_args(
-    
-    params args: Slice<&SqlEncode>
-): u64 fails SqlError {
+pub mut fn Statement.exec_args(params args: Slice<&SqlEncode>): u64 fails SqlError {
     let a = WireArgs::args { a: args };
     return self.stmt.exec(&a);
 }
 
 /// Executes this prepared statement and materializes all returned rows.
 /// @fails SqlError on parameter mismatch, execution, or value decoding error.
-pub mut fn Statement.query_rows(
-    
-    params: Slice<SqlParam>
-): ArrayList<Row> fails SqlError {
+pub mut fn Statement.query_rows(params: Slice<SqlParam>): ArrayList<Row> fails SqlError {
     let a = WireArgs::params { p: params };
     return self.stmt.query_rows(&a);
 }
@@ -1838,7 +1812,7 @@ pub mut fn Statement.query_rows(
 /// Executes this prepared statement with typed arguments and materializes all returned rows.
 /// @fails SqlError on parameter mismatch, execution, or value decoding error.
 pub mut fn Statement.query_rows_args(
-    
+
     params args: Slice<&SqlEncode>
 ): ArrayList<Row> fails SqlError {
     let a = WireArgs::args { a: args };
@@ -1848,7 +1822,7 @@ pub mut fn Statement.query_rows_args(
 /// Executes this prepared statement and maps all returned rows into `T`.
 /// @fails SqlError on execution or row-mapping error.
 pub mut fn Statement.query<T: meta::Record>(
-    
+
     params: Slice<SqlParam>
 ): ArrayList<T> fails SqlError {
     let a = WireArgs::params { p: params };
@@ -1857,40 +1831,28 @@ pub mut fn Statement.query<T: meta::Record>(
 
 /// Executes this prepared statement expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1).
 /// @fails SqlError on execution, >1 rows, or row-mapping error.
-pub mut fn Statement.query_opt<T: meta::Record>(
-    
-    params: Slice<SqlParam>
-): T? fails SqlError {
+pub mut fn Statement.query_opt<T: meta::Record>(params: Slice<SqlParam>): T? fails SqlError {
     let a = WireArgs::params { p: params };
     return self.stmt.query_opt_as<T>(&a);
 }
 
 /// Exactly one record. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
-pub mut fn Statement.query_one<T: meta::Record>(
-    
-    params: Slice<SqlParam>
-): T fails SqlError {
+pub mut fn Statement.query_one<T: meta::Record>(params: Slice<SqlParam>): T fails SqlError {
     let a = WireArgs::params { p: params };
     return self.stmt.query_one_as<T>(&a);
 }
 
 /// Executes this prepared statement expecting 1 row with 1 column decoded as `T`.
 /// @fails SqlError on execution, wrong row/column count, or decoding error.
-pub mut fn Statement.scalar<T: SqlDecode>(
-    
-    params: Slice<SqlParam>
-): T fails SqlError {
+pub mut fn Statement.scalar<T: SqlDecode>(params: Slice<SqlParam>): T fails SqlError {
     let a = WireArgs::params { p: params };
     return self.stmt.scalar<T>(&a);
 }
 
 /// Executes this prepared statement expecting 0 or 1 row with 1 nullable column decoded as `T?`.
 /// @fails SqlError on execution, >1 rows, or decoding error.
-pub mut fn Statement.scalar_opt<T: SqlDecode>(
-    
-    params: Slice<SqlParam>
-): T? fails SqlError {
+pub mut fn Statement.scalar_opt<T: SqlDecode>(params: Slice<SqlParam>): T? fails SqlError {
     let a = WireArgs::params { p: params };
     return self.stmt.scalar_opt<T>(&a);
 }
@@ -1898,7 +1860,7 @@ pub mut fn Statement.scalar_opt<T: SqlDecode>(
 /// Executes this prepared statement and decodes column 0 of every returned row as `T`.
 /// @fails SqlError on execution, row with zero columns, or decoding error.
 pub mut fn Statement.query_column<T: SqlDecode>(
-    
+
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
     let rows = try self.query_rows(params);
@@ -1909,7 +1871,7 @@ pub mut fn Statement.query_column<T: SqlDecode>(
 /// returned row as `T`.
 /// @fails SqlError on bind, execution, row with zero columns, or decoding error.
 pub mut fn Statement.query_column_args<T: SqlDecode>(
-    
+
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
     let p = try args_to_params(args);
@@ -2121,11 +2083,7 @@ pub fn Savepoint.dialect(): Dialect {
 
 /// Executes a parameterized SQL statement inside this savepoint (`SqlExecutor` conformance).
 /// @fails SqlError if the savepoint is closed or execution fails.
-pub mut fn Savepoint.exec(
-    
-    sql: StringView,
-    params: Slice<SqlParam>
-): u64 fails SqlError {
+pub mut fn Savepoint.exec(sql: StringView, params: Slice<SqlParam>): u64 fails SqlError {
     if (!self.active) {
         return err(SqlError::of(.transaction_closed));
     }
@@ -2135,7 +2093,7 @@ pub mut fn Savepoint.exec(
 /// Queries raw rows inside this savepoint (`SqlExecutor` conformance).
 /// @fails SqlError if the savepoint is closed or query fails.
 pub mut fn Savepoint.query_rows(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<Row> fails SqlError {
@@ -2148,7 +2106,7 @@ pub mut fn Savepoint.query_rows(
 /// `Connection.query_rows_args` inside this savepoint.
 /// @fails SqlError if the savepoint is closed or query fails.
 pub mut fn Savepoint.query_rows_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<Row> fails SqlError {
@@ -2170,7 +2128,7 @@ pub mut fn Savepoint.prepare(sql: StringView): Statement fails SqlError {
 /// `Connection.exec_args` inside this savepoint.
 /// @fails SqlError if the savepoint is closed or execution fails.
 pub mut fn Savepoint.exec_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): u64 fails SqlError {
@@ -2189,7 +2147,7 @@ pub mut fn Savepoint.exec_stmt(stmt: &SqlStatement): u64 fails SqlError {
 /// Executes a query inside this savepoint and maps all rows to struct `T`.
 /// @fails SqlError if closed, SQL fails, or row mapping fails.
 pub mut fn Savepoint.query<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<T> fails SqlError {
@@ -2202,7 +2160,7 @@ pub mut fn Savepoint.query<T: meta::Record>(
 /// `Connection.query_args` inside this savepoint.
 /// @fails SqlError if closed, SQL fails, or row mapping fails.
 pub mut fn Savepoint.query_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<T> fails SqlError {
@@ -2215,7 +2173,7 @@ pub mut fn Savepoint.query_args<T: meta::Record>(
 /// Executes a query inside this savepoint expecting 0 or 1 row (`null` on 0, `multiple_rows` on >1).
 /// @fails SqlError if closed, >1 rows returned, or decoding fails.
 pub mut fn Savepoint.query_opt<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): T? fails SqlError {
@@ -2228,7 +2186,7 @@ pub mut fn Savepoint.query_opt<T: meta::Record>(
 /// Exactly one record. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
 pub mut fn Savepoint.query_one<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): T fails SqlError {
@@ -2241,7 +2199,7 @@ pub mut fn Savepoint.query_one<T: meta::Record>(
 /// `Connection.query_opt_args` inside this savepoint.
 /// @fails SqlError if closed, >1 rows returned, or decoding fails.
 pub mut fn Savepoint.query_opt_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): T? fails SqlError {
@@ -2254,7 +2212,7 @@ pub mut fn Savepoint.query_opt_args<T: meta::Record>(
 /// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
 pub mut fn Savepoint.query_one_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): T fails SqlError {
@@ -2267,7 +2225,7 @@ pub mut fn Savepoint.query_one_args<T: meta::Record>(
 /// Executes a single-column scalar query inside this savepoint.
 /// @fails SqlError if closed, wrong row/column count, or decoding fails.
 pub mut fn Savepoint.scalar<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): T fails SqlError {
@@ -2280,7 +2238,7 @@ pub mut fn Savepoint.scalar<T: SqlDecode>(
 /// `Connection.scalar_args` inside this savepoint.
 /// @fails SqlError if closed, wrong row/column count, or decoding fails.
 pub mut fn Savepoint.scalar_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): T fails SqlError {
@@ -2293,7 +2251,7 @@ pub mut fn Savepoint.scalar_args<T: SqlDecode>(
 /// Executes an optional scalar query inside this savepoint.
 /// @fails SqlError if closed, >1 rows, or decoding fails.
 pub mut fn Savepoint.scalar_opt<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): T? fails SqlError {
@@ -2306,7 +2264,7 @@ pub mut fn Savepoint.scalar_opt<T: SqlDecode>(
 /// `Connection.scalar_opt_args` inside this savepoint.
 /// @fails SqlError if closed, >1 rows, or decoding fails.
 pub mut fn Savepoint.scalar_opt_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): T? fails SqlError {
@@ -2319,7 +2277,7 @@ pub mut fn Savepoint.scalar_opt_args<T: SqlDecode>(
 /// `Connection.query_column` inside this savepoint.
 /// @fails SqlError if closed, SQL fails, or decoding fails.
 pub mut fn Savepoint.query_column<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<T> fails SqlError {
@@ -2332,7 +2290,7 @@ pub mut fn Savepoint.query_column<T: SqlDecode>(
 /// `Connection.query_column_args` inside this savepoint.
 /// @fails SqlError if closed, SQL fails, or decoding fails.
 pub mut fn Savepoint.query_column_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<T> fails SqlError {
@@ -2345,7 +2303,7 @@ pub mut fn Savepoint.query_column_args<T: SqlDecode>(
 /// `Connection.insert_returning_id_args` inside this savepoint.
 /// @fails SqlError if closed, or as `Connection.insert_returning_id_args`.
 pub mut fn Savepoint.insert_returning_id_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): i64 fails SqlError {
@@ -2486,7 +2444,9 @@ pub mut fn Savepoint.batch(): SqlBatch fails SqlError {
     if (!self.active) {
         return err(SqlError::of(.transaction_closed));
     }
-    return ok(SqlBatch { conn: &mut *self.conn, items: ArrayList<BatchOp>::new(), });
+    return ok(
+        SqlBatch { conn: &mut *self.conn, items: ArrayList<BatchOp>::new(), }
+    );
 }
 
 /// Number of queued statements in this batch.
@@ -2528,7 +2488,7 @@ pub mut fn SqlBatch.push_exec(sql: StringView, params: Slice<SqlParam>) {
 /// Queues a non-query statement with borrowed typed arguments.
 /// @fails SqlError when an argument has no SQL representation.
 pub mut fn SqlBatch.push_exec_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ) fails SqlError {
@@ -2553,7 +2513,7 @@ pub mut fn SqlBatch.push_query(sql: StringView, params: Slice<SqlParam>) {
 /// Queues a row-returning query with borrowed typed arguments.
 /// @fails SqlError when an argument has no SQL representation.
 pub mut fn SqlBatch.push_query_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ) fails SqlError {

@@ -440,11 +440,7 @@ pub mut fn BufReader.read_line(out: &mut String): usize fails IoError {
 
 /// Reads bytes until `delim` (included) or EOF into `out` and returns the byte count added (`0` means EOF).
 /// @fails Propagates input errors from the underlying stream or operating system.
-pub mut fn BufReader.read_until(
-    
-    delim: u8,
-    out: &mut ArrayList<u8>
-): usize fails IoError {
+pub mut fn BufReader.read_until(delim: u8, out: &mut ArrayList<u8>): usize fails IoError {
     return read_until(self, delim, out);
 }
 

@@ -343,7 +343,8 @@ auto BodySummaries::SkippedBodies(const Source& source) const -> std::vector<Spa
     return spans;
 }
 
-auto BodySummaries::EnterUnit(Program& program, std::size_t index, bool (&parseLazyBody)(Source&, Function&, LanguageMode))
+auto BodySummaries::EnterUnit(Program& program, std::size_t index,
+                              bool (&parseLazyBody)(Source&, Function&, LanguageMode))
     -> std::expected<void, SummaryStale>
 {
     m_Current = index;

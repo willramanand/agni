@@ -5,6 +5,7 @@
 /// Layer: os.
 module std::http::client;
 
+import std::http::parser::append_c_bytes;
 import std::http::types::parse_h2_status;
 import std::http::types::h2_string_from_c_slice;
 import std::collection::array_list::ArrayList;
@@ -150,11 +151,7 @@ pub fn ClientRequest::post(url: StringView): Self {
 /// from the buffered body, ignoring caller-supplied lengths.
 ///
 /// @fails Returns `HttpError` if `name` or `val` contains CR/LF/NUL or invalid header bytes.
-pub move fn ClientRequest.header(
-    
-    name: StringView,
-    val: StringView
-): Self fails HttpError {
+pub move fn ClientRequest.header(name: StringView, val: StringView): Self fails HttpError {
     var next = move self;
     try next.headers.set(name, val);
     return ok(next);
@@ -188,7 +185,7 @@ pub move fn ClientRequest.body_text(text: StringView): Self {
 /// Encodes `val` as compact JSON and sets `Content-Type: application/json`.
 /// @fails Propagates JSON decoding errors, including type mismatches and out-of-range values.
 pub move fn ClientRequest.body_json<T: json_typed::Encode>(
-    
+
     val: &T
 ): Self fails json_error::Error {
     let encoded = try json_typed::encode<T>(val);
@@ -594,24 +591,6 @@ mut fn H1RespState.reset_for_final() {
     self.body_buf.clear();
 }
 
-unsafe fn h1_append_c_bytes(
-    dst: &mut ArrayList<u8>,
-    at: (const c_char*)?,
-    len: usize
-) {
-    if (len == 0) {
-        return;
-    }
-    if let p = at {
-        /// SAFETY(raw-rw): `llhttp_execute` passes `(at, len)` pointing into the live response input buffer for the duration of the callback.
-        unsafe {
-            let up = memory::transmute<const u8*>(p);
-            let anchor: u8 = 0;
-            dst.extend_from_slice(Slice::from_raw_parts(&anchor, up, len));
-        }
-    }
-}
-
 fn h1_state_from_parser(p: llhttp::llhttp__internal_s*?): H1RespState*? {
     if let parser = p {
         /// SAFETY(pun): `parser.data` is set to `&raw mut state` (`H1RespState*`) before `llhttp_execute` and `llhttp_finish`.
@@ -736,7 +715,7 @@ extern C fn h1_cb_header_field(
                     return -1;
                 }
             }
-            h1_append_c_bytes(&mut st.field_buf, at, n);
+            append_c_bytes(&mut st.field_buf, at, n);
             st.header_bytes += n;
             return 0;
         }
@@ -762,7 +741,7 @@ extern C fn h1_cb_header_value(
                 );
                 return -1;
             }
-            h1_append_c_bytes(&mut st.val_buf, at, n);
+            append_c_bytes(&mut st.val_buf, at, n);
             st.header_bytes += n;
             return 0;
         }
@@ -818,7 +797,7 @@ extern C fn h1_cb_body(
                 st.error_detail = String::from("HTTP response body exceeds max_response_bytes");
                 return -1;
             }
-            h1_append_c_bytes(&mut st.body_buf, at, n);
+            append_c_bytes(&mut st.body_buf, at, n);
             return 0;
         }
     }
@@ -888,11 +867,7 @@ drop fn RequestWire(self: &mut RequestWire) {
 }
 
 /// Reserves room for the HTTP/1 request and selects the cleanup policy from its headers.
-pub(pkg) fn ClientRequest.start_h1(
-    
-    target: StringView,
-    host: StringView
-): RequestWire {
+pub(pkg) fn ClientRequest.start_h1(target: StringView, host: StringView): RequestWire {
     // Reserve the whole message before appending any credentials. Count even
     // filtered headers, the longest connection line and 20 decimal u64 digits.
     let fixed = " / HTTP/1.1\r\nHost: \r\nContent-Length: \r\nConnection: keep-alive\r\n\r\n";
@@ -906,7 +881,10 @@ pub(pkg) fn ClientRequest.start_h1(
         size += name.byte_len() + 4 + hdrs[i].value.view().byte_len();
         i += 1;
     }
-    return RequestWire { bytes: ArrayList<u8>::with_capacity(size), sensitive: sensitive };
+    return RequestWire {
+        bytes: ArrayList<u8>::with_capacity(size),
+        sensitive: sensitive
+    };
 }
 
 fn serialize_h1_request(
@@ -953,8 +931,8 @@ fn serialize_h1_request(
     }
 
     let body_len = (*req).body.len();
-    let needs_cl = body_len > 0 || (*req).method == Method::post || (*req).method == Method::put ||
-        (*req).method == Method::patch;
+    let needs_cl = body_len > 0 || (*req).method == Method::post ||
+        (*req).method == Method::put || (*req).method == Method::patch;
     if (needs_cl) {
         out.extend_from_slice("Content-Length: ".bytes());
         push_padded_u64(out, body_len as u64, 0);
@@ -1185,11 +1163,7 @@ struct H2ClientState {
     err_detail: String;
 }
 
-mut fn H2ClientState.reset_for_stream(
-    
-    cfg: &ClientConfig,
-    body_bytes: Slice<u8>
-) {
+mut fn H2ClientState.reset_for_stream(cfg: &ClientConfig, body_bytes: Slice<u8>) {
     self.active_stream_id = -1;
     self.max_header_bytes = (*cfg).max_header_bytes;
     self.max_header_count = (*cfg).max_header_count;
@@ -1758,7 +1732,7 @@ fn is_forbidden_h2_req_header(nm: StringView): bool {
 }
 
 mut fn H2Conn.send_request(
-    
+
     req: &ClientRequest,
     parsed: &ParsedUrl,
     cfg: &ClientConfig,
@@ -1805,8 +1779,8 @@ mut fn H2Conn.send_request(
     }
 
     let body_len = (*req).body.len();
-    let needs_cl = body_len > 0 || (*req).method == Method::post || (*req).method == Method::put ||
-        (*req).method == Method::patch;
+    let needs_cl = body_len > 0 || (*req).method == Method::post ||
+        (*req).method == Method::put || (*req).method == Method::patch;
     var length = String::new();
     if (needs_cl) {
         var cl_buf = ArrayList<u8>::new();
@@ -2232,11 +2206,7 @@ fn Client.checkin_transport(key: PoolKey, transport: PooledTransport) {
     discard move evicted;
 }
 
-fn Client.open_transport(
-    
-    ctx: &Context,
-    parsed: &ParsedUrl
-): PooledTransport fails HttpError {
+fn Client.open_transport(ctx: &Context, parsed: &ParsedUrl): PooledTransport fails HttpError {
     try check_http_ctx(ctx);
     let conn_ctx = (*ctx).with_timeout(self.config.connect_timeout);
     var tcp = match TcpStream::connect_host(
@@ -2302,7 +2272,7 @@ fn normalize_attempt_err(ctx: &Context, e: HttpError): HttpError {
 }
 
 fn Client.send_single_attempt(
-    
+
     ctx: &Context,
     req: &ClientRequest,
     parsed: &ParsedUrl,
@@ -2430,11 +2400,7 @@ pub(pkg) fn AttemptProgress::new(): Self {
 
 /// A pooled attempt may retry once on a fresh connection, never after response progress.
 /// Once a write starts, only an idempotent request is eligible.
-pub(pkg) fn AttemptProgress.retry_pooled(
-    
-    method: Method,
-    kind: HttpErrorKind
-): bool {
+pub(pkg) fn AttemptProgress.retry_pooled(method: Method, kind: HttpErrorKind): bool {
     if (self.saw_response || (self.write_attempted && !is_idempotent_method(method))) {
         return false;
     }
@@ -2448,7 +2414,7 @@ pub(pkg) fn AttemptProgress.retry_pooled(
 }
 
 fn Client.send_once(
-    
+
     ctx: &Context,
     req: &ClientRequest,
     parsed: &ParsedUrl
@@ -2481,11 +2447,7 @@ fn Client.send_once(
 /// `min(ctx.deadline, total_timeout)` and limits.
 ///
 /// @fails Returns `HttpError` on cancellation, invalid URL/headers, timeout, limit violation, TLS/protocol failure, or I/O error.
-pub fn Client.send(
-    
-    ctx: &Context,
-    req: ClientRequest
-): ClientResponse fails HttpError {
+pub fn Client.send(ctx: &Context, req: ClientRequest): ClientResponse fails HttpError {
     try check_http_ctx(ctx);
     let req_ctx = (*ctx).with_timeout(self.config.total_timeout);
     var cur_req = move req;
@@ -2512,11 +2474,7 @@ pub fn Client.send(
 /// Sends an HTTP `GET` request to `url` under `ctx`.
 ///
 /// @fails Returns `HttpError` on cancellation, invalid URL, timeout, limit violation, protocol failure, or I/O error.
-pub fn Client.get(
-    
-    ctx: &Context,
-    url: StringView
-): ClientResponse fails HttpError {
+pub fn Client.get(ctx: &Context, url: StringView): ClientResponse fails HttpError {
     return self.send(ctx, ClientRequest::get(url));
 }
 
@@ -2524,7 +2482,7 @@ pub fn Client.get(
 ///
 /// @fails Returns `HttpError` on cancellation, invalid URL/content_type, timeout, limit violation, protocol failure, or I/O error.
 pub fn Client.post_bytes(
-    
+
     ctx: &Context,
     url: StringView,
     content_type: StringView,
@@ -2539,7 +2497,7 @@ pub fn Client.post_bytes(
 ///
 /// @fails Returns `HttpError` on cancellation, invalid URL, timeout, limit violation, protocol failure, or I/O error.
 pub fn Client.post_json<T: json_typed::Encode>(
-    
+
     ctx: &Context,
     url: StringView,
     val: &T

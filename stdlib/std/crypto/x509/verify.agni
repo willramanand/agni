@@ -104,10 +104,7 @@ pub mut fn TrustStore.add_cert(cert: &Certificate) fails X509Error {
 /// settings.
 /// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
-pub mut fn TrustStore.add_pem_bundle<ref T: Text>(
-    
-    pem_text: T
-): usize fails X509Error {
+pub mut fn TrustStore.add_pem_bundle<ref T: Text>(pem_text: T): usize fails X509Error {
     let view = pem_text.view();
     if (view.byte_len() > DEFAULT_MAX_PEM_BYTES) {
         return err(X509Error::limit_exceeded);

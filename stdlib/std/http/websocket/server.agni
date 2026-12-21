@@ -68,10 +68,7 @@ pub move fn WsServerConfig.with_subprotocol(proto: StringView): Self fails WsErr
 
 /// Replaces supported WebSocket subprotocols after validating every RFC 9110 token.
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
-pub move fn WsServerConfig.with_subprotocols(
-    
-    protos: Slice<StringView>
-): Self fails WsError {
+pub move fn WsServerConfig.with_subprotocols(protos: Slice<StringView>): Self fails WsError {
     var list = ArrayList<String>::with_capacity(protos.len());
     var i: usize = 0;
     while (i < protos.len()) {
@@ -102,7 +99,7 @@ pub move fn WsServerConfig.with_allowed_origin(origin: StringView): Self fails W
 /// Appends a validated custom header to include on accepted upgrade responses.
 /// @fails Rejects an invalid or conflicting WebSocket handshake field.
 pub move fn WsServerConfig.with_header(
-    
+
     name: StringView,
     value: StringView
 ): Self fails WsError {

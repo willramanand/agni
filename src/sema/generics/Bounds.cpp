@@ -140,7 +140,7 @@ void ImplyOrderEquality(const Program& program, Source& source, GenericParam& p)
     p.m_InterfaceArgs.emplace(p.m_InterfaceArgs.begin());
 }
 
-auto FindInterfaceUnit(Program& program, const Interface* interface) -> Unit*
+auto FindInterfaceUnit(const Program& program, const Interface* interface) -> Unit*
 {
     if (!interface)
     {
@@ -274,8 +274,8 @@ auto SubstituteSelfInType(Program& program, const Type& t, const Type& selfType)
     return Type::Compose(t.m_Form, std::move(element));
 }
 
-auto SubstituteInterfaceArg(Program& program, const Interface& child, const std::vector<Type>& childArgs,
-                            const Type& t, const Type& selfType) -> Type
+auto SubstituteInterfaceArg(Program& program, const Interface& child, const std::vector<Type>& childArgs, const Type& t,
+                            const Type& selfType) -> Type
 {
     Type withSelf = SubstituteSelfInType(program, t, selfType);
     if (child.m_Generics.empty())
@@ -337,7 +337,7 @@ void ExpandParentInterfaces(Program& program, GenericParam& p)
         {
             continue;
         }
-        const std::vector<Type> currentArgs = worklist[cursor].m_Args;
+        const std::vector<Type> k_CurrentArgs = worklist[cursor].m_Args;
         for (const auto& parent : current->m_Parents)
         {
             if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
@@ -348,15 +348,15 @@ void ExpandParentInterfaces(Program& program, GenericParam& p)
             parentArgs.reserve(parent.m_Args.size());
             for (const auto& arg : parent.m_Args)
             {
-                parentArgs.push_back(SubstituteInterfaceArg(program, *current, currentArgs, arg, p.m_Type));
+                parentArgs.push_back(SubstituteInterfaceArg(program, *current, k_CurrentArgs, arg, p.m_Type));
             }
             const std::string k_ParentKey = BoundArgumentsText(*parent.m_Resolved, parentArgs, p.m_Type);
-            const bool k_Already = std::ranges::any_of(expanded,
-                                                       [&](const Entry& seen)
-                                                       {
-                                                           return seen.m_Interface == parent.m_Resolved &&
-                                                                  seen.m_Key == k_ParentKey;
-                                                       });
+            const bool k_Already =
+                std::ranges::any_of(expanded,
+                                    [&](const Entry& seen)
+                                    {
+                                        return seen.m_Interface == parent.m_Resolved && seen.m_Key == k_ParentKey;
+                                    });
             if (k_Already)
             {
                 continue;

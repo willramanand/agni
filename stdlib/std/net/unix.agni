@@ -791,7 +791,10 @@ pub fn UnixStream::connect(ctx: &Context, path: StringView): Self fails io_error
 ///
 /// @fails Returns `io::IoError` if the connect fails; `cancelled` / `timed_out` when `ctx` ends it
 /// first.
-pub fn UnixStream::connect_addr(ctx: &Context, addr: &UnixAddr): Self fails io_error::IoError {
+pub fn UnixStream::connect_addr(
+    ctx: &Context,
+    addr: &UnixAddr
+): Self fails io_error::IoError {
     try ctx.check();
     if (ctx.never_done()) {
         return connect_blocking(addr);
@@ -1050,11 +1053,7 @@ pub fn UnixStream.peer_addr(): UnixAddr fails io_error::IoError {
     }
 }
 
-fn UnixStream.apply_timeout_os(
-    
-    is_read: bool,
-    timeout: Duration?
-) fails io_error::IoError {
+fn UnixStream.apply_timeout_os(is_read: bool, timeout: Duration?) fails io_error::IoError {
     @target::os("windows") {
         let opt = if (is_read) { WIN_SO_RCVTIMEO } else { WIN_SO_SNDTIMEO };
         return win_set_timeout(self.sock, opt, timeout);

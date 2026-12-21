@@ -109,10 +109,7 @@ pub mut fn Once.get_mut(): (&mut T)? {
 /// meanwhile). When `f` fails, the cell stays empty so a later call can try again and any
 /// waiting callers wake up to try. Returns `&T` on success or `f`'s error.
 /// @fails Propagates the initializer error and leaves the cell available for another attempt.
-pub fn Once.get_or_try_init<
-    E,
-    F: FnOnce(): Result<T, E>
->(f: F): &T fails E {
+pub fn Once.get_or_try_init<E, F: FnOnce(): Result<T, E>>(f: F): &T fails E {
     if (self.state.load_explicit(.acquire) == COMPLETE) {
         /// SAFETY(sync): `acquire` load observed `COMPLETE`, synchronizing the initialized `T`.
         unsafe {

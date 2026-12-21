@@ -615,11 +615,7 @@ fn MultipartState.match_boundary_suffix(after_boundary: usize): BoundaryMatch {
     return .not_a_boundary;
 }
 
-mut fn MultipartState.skip_preamble(
-    
-    count: usize,
-    limit: usize
-) fails HttpError {
+mut fn MultipartState.skip_preamble(count: usize, limit: usize) fails HttpError {
     if (count > limit - self.preamble_bytes) {
         self.phase = .failed;
         return err(
@@ -727,10 +723,7 @@ mut fn MultipartState.consume_preamble() fails HttpError {
     return ok();
 }
 
-mut fn MultipartState.read_part_chunk(
-    
-    out: SliceMut<u8>
-): usize fails HttpError {
+mut fn MultipartState.read_part_chunk(out: SliceMut<u8>): usize fails HttpError {
     if (out.len() == 0 || self.phase != .part_body) {
         return ok(0);
     }
@@ -983,7 +976,10 @@ mut fn MultipartState.parse_part_headers(): Headers fails HttpError {
             if (hb[i] == 10 || hb[i] == 13) {
                 self.phase = .failed;
                 return err(
-                    HttpError::with_detail(.invalid_header, "bare CR/LF in multipart part header")
+                    HttpError::with_detail(
+                        .invalid_header,
+                        "bare CR/LF in multipart part header"
+                    )
                 );
             }
             i += 1;
@@ -1180,7 +1176,10 @@ pub mut fn MultipartReader.next_part(): MultipartPart? fails HttpError {
     } else {
         self.state.phase = .failed;
         return err(
-            HttpError::with_detail(.invalid_request, "multipart part missing Content-Disposition")
+            HttpError::with_detail(
+                .invalid_request,
+                "multipart part missing Content-Disposition"
+            )
         );
     }
     var cd_str = String::new();
@@ -1282,10 +1281,7 @@ pub mut fn MultipartPart.read(buf: SliceMut<u8>): usize fails IoError {
 /// Reads the entire part body into memory, enforcing `min(max_bytes, limits.max_field_bytes)`.
 ///
 /// @fails Returns `HttpError` (`.body_too_large` if size exceeds limit, or framing/IO error).
-pub mut fn MultipartPart.read_to_bytes(
-    
-    max_bytes: usize
-): ArrayList<u8> fails HttpError {
+pub mut fn MultipartPart.read_to_bytes(max_bytes: usize): ArrayList<u8> fails HttpError {
     var cap = (*self.state).limits.max_field_bytes;
     if (max_bytes < cap) {
         cap = max_bytes;
@@ -1300,7 +1296,10 @@ pub mut fn MultipartPart.read_to_bytes(
         if (n > cap || out.len() > cap - n) {
             (*self.state).phase = .failed;
             return err(
-                HttpError::with_detail(.body_too_large, "multipart field exceeds max_field_bytes")
+                HttpError::with_detail(
+                    .body_too_large,
+                    "multipart field exceeds max_field_bytes"
+                )
             );
         }
         out.extend_from_slice((&tmp)[0..n]);
@@ -1311,10 +1310,7 @@ pub mut fn MultipartPart.read_to_bytes(
 /// Reads the entire part body as a validated UTF-8 `String`, enforcing `min(max_bytes, limits.max_field_bytes)`.
 ///
 /// @fails Returns `HttpError` on limit violation, invalid UTF-8, or framing/IO error.
-pub mut fn MultipartPart.read_to_string(
-    
-    max_bytes: usize
-): String fails HttpError {
+pub mut fn MultipartPart.read_to_string(max_bytes: usize): String fails HttpError {
     let bytes = try self.read_to_bytes(max_bytes);
     match String::from_utf8(move bytes) {
         ok(s) => {

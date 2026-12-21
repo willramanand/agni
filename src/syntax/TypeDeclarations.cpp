@@ -238,7 +238,7 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f)
                     {
                         qualPath += '.' + rest[i];
                     }
-                    definition.m_Interface = Type{std::move(qualPath)};
+                    definition.m_Interface = Type{qualPath};
                 }
                 RecordOwnerArgs(m, ownerArgs, "type", written, k_TailStart);
                 definition.m_Owner = Type{owner};
@@ -272,8 +272,8 @@ void Parser::ParseTypeOrAssocDeclaration(Module& m, Function& f)
                 if (At("<") && QualifierFollows())
                 {
                     const size_t k_ArgsStart = m_Position;
-                    auto maybeOwnerArgs = SkipOwnerArgs();
-                    const bool k_IsBounded = maybeOwnerArgs && BoundedOwnerArgs(k_ArgsStart);
+                    const auto k_MaybeOwnerArgs = SkipOwnerArgs();
+                    const bool k_IsBounded = k_MaybeOwnerArgs && BoundedOwnerArgs(k_ArgsStart);
                     m_Position = k_ArgsStart;
                     if (k_IsBounded)
                     {
@@ -1106,9 +1106,8 @@ void Parser::ParseInterfaceMember(Interface& interface)
     }
     requirement.m_UnsafeFunction = Eat("unsafe");
     if (!reqAsync && At("async") && m_Position + 1 < m_Tokens.size() &&
-        (k_ModThenFn(m_Position + 1) ||
-         (m_Tokens[m_Position + 1].m_Text == "gen" && m_Position + 2 < m_Tokens.size() &&
-          m_Tokens[m_Position + 2].m_Text == "fn")))
+        (k_ModThenFn(m_Position + 1) || (m_Tokens[m_Position + 1].m_Text == "gen" && m_Position + 2 < m_Tokens.size() &&
+                                         m_Tokens[m_Position + 2].m_Text == "fn")))
     {
         const Span k_AsyncSpan = Take().m_Span;
         if (At("gen") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "fn")
@@ -1164,8 +1163,8 @@ void Parser::ParseInterfaceMember(Interface& interface)
         }
         if (reqHasModifier)
         {
-            Fail("E0003", "receiver modifier is not allowed on associated interface function `fn Self::" +
-                              k_Member.m_Text + "`",
+            Fail("E0003",
+                 "receiver modifier is not allowed on associated interface function `fn Self::" + k_Member.m_Text + "`",
                  requirement.m_Span);
             return;
         }

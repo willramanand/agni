@@ -455,13 +455,7 @@ pub mut fn Printer.fmt_char(value: char, align: i64): bool {
 }
 
 /// An unsigned integer hole (`spec` as in `std::fmt::Buffer.fmt_unsigned`).
-pub mut fn Printer.fmt_unsigned(
-    
-    value: u64,
-    align: i64,
-    spec: u8,
-    digits: u64
-): bool {
+pub mut fn Printer.fmt_unsigned(value: u64, align: i64, spec: u8, digits: u64): bool {
     var radix: u64 = 10;
     if (spec == 0x58 || spec == 0x78) {
         radix = 16;
@@ -474,7 +468,7 @@ pub mut fn Printer.fmt_unsigned(
 
 /// A signed integer hole.
 pub mut fn Printer.fmt_signed(
-    
+
     value: i64,
     bits: u64,
     align: i64,
@@ -497,7 +491,7 @@ pub mut fn Printer.fmt_signed(
 
 /// A float hole (`spec` as in `std::fmt::Buffer.fmt_float`).
 pub mut fn Printer.fmt_float(
-    
+
     value: f64,
     bits: u64,
     align: i64,
@@ -526,7 +520,7 @@ pub mut fn Printer.fmt_float(
 }
 
 mut fn Printer.number(
-    
+
     magnitude: u64,
     sign: u8,
     radix: u64,

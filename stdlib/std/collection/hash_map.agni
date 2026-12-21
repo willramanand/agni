@@ -883,10 +883,7 @@ pub mut fn Map<K: Text, V>.remove_str<ref Q: Text>(key: Q): V? {
 
 /// Removes the entry matching borrowed `Text` `key`, returning its key and value or `null`.
 /// `K`'s `Hash` must match `StringView.hash` (true for `std::string::String`).
-pub mut fn Map<K: Text, V>.remove_entry_str<ref Q: Text>(
-    
-    key: Q
-): KeyValue<K, V>? {
+pub mut fn Map<K: Text, V>.remove_entry_str<ref Q: Text>(key: Q): KeyValue<K, V>? {
     let sv = key.view();
     let h = hash::hash_one<StringView>(self.k0, self.k1, &sv);
     if let i = self.find_str(h, sv) {
@@ -915,11 +912,7 @@ pub fn std::string::String::from_str_key(key: StringView): std::string::String f
 pub mut fn Map<
     K: Text + FromStrKey,
     V
->.try_get_or_insert_str(
-    
-    key: StringView,
-    value: V
-): &mut V fails AllocError {
+>.try_get_or_insert_str(key: StringView, value: V): &mut V fails AllocError {
     let h = hash::hash_one<StringView>(self.k0, self.k1, &key);
     if let i = self.find_str(h, key) {
         return ok(&mut self.slot_mut(i).value);
@@ -936,7 +929,7 @@ pub mut fn Map<
     K: Text + FromStrKey,
     V
 >.try_get_or_insert_str_with<F: FnOnce(): V>(
-    
+
     key: StringView,
     make: F
 ): &mut V fails AllocError {
@@ -953,10 +946,7 @@ pub mut fn Map<
 /// The value for borrowed `key`, inserting `(String.from(key), value)` on a miss without
 /// double-hashing or allocating a `String` on a hit (`value` is dropped on a hit). Stops the
 /// program when the allocator fails.
-pub mut fn Map<
-    K: Text + FromStrKey,
-    V
->.get_or_insert_str(key: StringView, value: V): &mut V {
+pub mut fn Map<K: Text + FromStrKey, V>.get_or_insert_str(key: StringView, value: V): &mut V {
     match self.try_get_or_insert_str(key, move value) {
         ok(v) => {
             return v;

@@ -157,7 +157,9 @@ pub fn parse_ws_url(raw_url: StringView): WsUrl fails WsError {
         if let c = close_br {
             cb_idx = c;
         } else {
-            return err(WsError::with_detail(.invalid_url, "unterminated IPv6 host literal"));
+            return err(
+                WsError::with_detail(.invalid_url, "unterminated IPv6 host literal")
+            );
         }
         if (host_b.is_empty()) {
             return err(WsError::with_detail(.invalid_url, "empty IPv6 host literal"));
@@ -404,7 +406,10 @@ pub fn parse_client_subprotocols(headers: &Headers): ArrayList<String> fails WsE
                         ok(t) => move t,
                         err(_) => {
                             return err(
-                                WsError::http_status(400, "non-UTF-8 Sec-WebSocket-Protocol token")
+                                WsError::http_status(
+                                    400,
+                                    "non-UTF-8 Sec-WebSocket-Protocol token"
+                                )
                             );
                         },
                     };
@@ -583,7 +588,9 @@ pub fn validate_server_upgrade_request(
         return err(WsError::http_status(400, "HTTP/1.1 WebSocket upgrade requires GET"));
     }
     if ((*req).version_major != 1 || (*req).version_minor != 1) {
-        return err(WsError::http_status(400, "WebSocket HTTP/1.1 upgrade requires HTTP/1.1"));
+        return err(
+            WsError::http_status(400, "WebSocket HTTP/1.1 upgrade requires HTTP/1.1")
+        );
     }
     let host_vals = (*req).headers.get_all("Host");
     if (host_vals.len() != 1 || host_vals[0].is_empty()) {
@@ -692,7 +699,10 @@ pub fn validate_client_h1_response(
     }
     if (!header_has_csv_token_icase(headers, "Connection", "upgrade")) {
         return err(
-            WsError::with_detail(.handshake_failed, "missing Connection: Upgrade in 101 response")
+            WsError::with_detail(
+                .handshake_failed,
+                "missing Connection: Upgrade in 101 response"
+            )
         );
     }
     let expected_accept = compute_accept_key(client_key);

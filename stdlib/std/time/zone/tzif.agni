@@ -995,7 +995,7 @@ pub(pkg) fn TzifData.lookup_instant(unix_secs: i64): ResolvedOffset {
 
 /// Collects constant-offset UTC intervals overlapping `[win_lo, win_hi]` in chronological order.
 pub(pkg) fn TzifData.intervals_in_window(
-    
+
     win_lo: i64,
     win_hi: i64,
     out: &mut ArrayList<OffsetInterval>,

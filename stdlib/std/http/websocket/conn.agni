@@ -171,7 +171,7 @@ mut fn WebSocket.fill_rx_once(): usize fails WsError {
 }
 
 mut fn WebSocket.read_next_frame_capped(
-    
+
     max_bytes: usize
 ): (FrameHeader, ArrayList<u8>)? fails WsError {
     var hdr_opt: FrameHeader? = null;
@@ -261,7 +261,7 @@ mut fn WebSocket.read_next_frame_capped(
 }
 
 mut fn WebSocket.write_frame_raw(
-    
+
     fin: bool,
     opcode: Opcode,
     payload: Slice<u8>
@@ -646,7 +646,7 @@ pub mut fn WebSocket.read_message(ctx: &Context): Message? fails WsError {
 }
 
 mut fn WebSocket.send_checked(
-    
+
     ctx: &Context,
     opcode: Opcode,
     payload: Slice<u8>
@@ -673,11 +673,7 @@ mut fn WebSocket.send_checked(
 
 /// Sends a complete WebSocket `Message` (Text or Binary).
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub mut fn WebSocket.write_message(
-    
-    ctx: &Context,
-    msg: &Message
-) fails WsError {
+pub mut fn WebSocket.write_message(ctx: &Context, msg: &Message) fails WsError {
     return match msg {
         .text { data } => self.send_checked(ctx, .text, (*data).view().bytes()),
         .binary { data } => self.send_checked(ctx, .binary, (*data).as_slice()),
@@ -692,11 +688,7 @@ pub mut fn WebSocket.send_text(ctx: &Context, text: StringView) fails WsError {
 
 /// Sends a binary WebSocket message.
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub mut fn WebSocket.send_binary(
-    
-    ctx: &Context,
-    data: Slice<u8>
-) fails WsError {
+pub mut fn WebSocket.send_binary(ctx: &Context, data: Slice<u8>) fails WsError {
     return self.send_checked(ctx, .binary, data);
 }
 
@@ -722,12 +714,7 @@ pub mut fn WebSocket.pong(ctx: &Context, payload: Slice<u8>) fails WsError {
 /// drains peer frames up to `MAX_CLOSE_DRAIN_BYTES` / `MAX_CLOSE_DRAIN_FRAMES` until the peer's
 /// `Close` reply, EOF, or `ctx` cancellation/deadline.
 /// @fails Reports WebSocket protocol, connection state or transport errors.
-pub mut fn WebSocket.close(
-    
-    ctx: &Context,
-    code: u16,
-    reason: StringView
-) fails WsError {
+pub mut fn WebSocket.close(ctx: &Context, code: u16, reason: StringView) fails WsError {
     if let r = (*ctx).reason() {
         return err(WsError::from_reason(r));
     }
@@ -755,11 +742,7 @@ pub mut fn WebSocket.close_empty(ctx: &Context) fails WsError {
     return self.finish_close(ctx, "".bytes());
 }
 
-mut fn WebSocket.finish_close(
-    
-    ctx: &Context,
-    payload: Slice<u8>
-) fails WsError {
+mut fn WebSocket.finish_close(ctx: &Context, payload: Slice<u8>) fails WsError {
     match self.transport.set_upgrade_context(ctx) {
         ok() => {},
         err(e) => {
@@ -771,11 +754,7 @@ mut fn WebSocket.finish_close(
     return result;
 }
 
-mut fn WebSocket.send_and_drain_close(
-    
-    ctx: &Context,
-    payload: Slice<u8>
-) fails WsError {
+mut fn WebSocket.send_and_drain_close(ctx: &Context, payload: Slice<u8>) fails WsError {
     if (!self.close_sent) {
         self.close_sent = true;
         match self.write_frame_raw(true, .close, payload) {

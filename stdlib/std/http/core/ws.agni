@@ -194,7 +194,10 @@ pub mut fn WsConnCore.poll_event(): WsCoreEvent? fails WsError {
             if (hdr.opcode == .continuation) {
                 if (!self.frag_active) {
                     return err(
-                        WsError::with_detail(.protocol, "unexpected WebSocket continuation frame")
+                        WsError::with_detail(
+                            .protocol,
+                            "unexpected WebSocket continuation frame"
+                        )
                     );
                 }
                 if (self.frag_count >= self.max_fragments) {
@@ -361,7 +364,7 @@ pub mut fn WsConnCore.poll_event(): WsCoreEvent? fails WsError {
 }
 
 fn WsConnCore.encode_raw_frame(
-    
+
     dst: &mut ArrayList<u8>,
     opcode: Opcode,
     payload: Slice<u8>,
@@ -389,7 +392,7 @@ fn WsConnCore.encode_raw_frame(
 /// Encodes a complete UTF-8 text frame into `dst`.
 /// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_text(
-    
+
     dst: &mut ArrayList<u8>,
     text: StringView,
     mask_key: u8[4]
@@ -400,7 +403,7 @@ pub fn WsConnCore.encode_text(
 /// Encodes a complete binary frame into `dst`.
 /// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_binary(
-    
+
     dst: &mut ArrayList<u8>,
     data: Slice<u8>,
     mask_key: u8[4]
@@ -411,7 +414,7 @@ pub fn WsConnCore.encode_binary(
 /// Encodes a Ping control frame into `dst` (fails if `data.len() > 125`).
 /// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_ping(
-    
+
     dst: &mut ArrayList<u8>,
     data: Slice<u8>,
     mask_key: u8[4]
@@ -422,7 +425,7 @@ pub fn WsConnCore.encode_ping(
 /// Encodes a Pong control frame into `dst` (fails if `data.len() > 125`).
 /// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub fn WsConnCore.encode_pong(
-    
+
     dst: &mut ArrayList<u8>,
     data: Slice<u8>,
     mask_key: u8[4]
@@ -433,7 +436,7 @@ pub fn WsConnCore.encode_pong(
 /// Encodes a Close control frame (`code` + UTF-8 `reason`) into `dst` and records `close_sent`.
 /// @fails Rejects invalid frame data or a payload outside the permitted size.
 pub mut fn WsConnCore.encode_close(
-    
+
     dst: &mut ArrayList<u8>,
     code: u16?,
     reason: StringView,
@@ -442,7 +445,9 @@ pub mut fn WsConnCore.encode_close(
     var payload = ArrayList<u8>::new();
     if let c = code {
         if (!is_valid_wire_close_code(c)) {
-            return err(WsError::with_detail(.protocol, "invalid wire WebSocket close code"));
+            return err(
+                WsError::with_detail(.protocol, "invalid wire WebSocket close code")
+            );
         }
         payload.push(((c >> 8) & 255) as u8);
         payload.push((c & 255) as u8);

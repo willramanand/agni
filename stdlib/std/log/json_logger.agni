@@ -234,7 +234,9 @@ pub fn JsonLogger::to_stderr(min_level: Level): Self {
         inner: AtomicShared::new(
             LoggerInner {
                 min_level: min_level,
-                mu: Mutex<LoggerSink>::new(LoggerSink::stderr { stream: io_stdio::stderr() }),
+                mu: Mutex<LoggerSink>::new(
+                    LoggerSink::stderr { stream: io_stdio::stderr() }
+                ),
             }
         ),
     };
@@ -246,7 +248,9 @@ pub fn JsonLogger::to_stdout(min_level: Level): Self {
         inner: AtomicShared::new(
             LoggerInner {
                 min_level: min_level,
-                mu: Mutex<LoggerSink>::new(LoggerSink::stdout { stream: io_stdio::stdout() }),
+                mu: Mutex<LoggerSink>::new(
+                    LoggerSink::stdout { stream: io_stdio::stdout() }
+                ),
             }
         ),
     };
@@ -299,12 +303,7 @@ pub fn JsonLogger.clone(): Self {
 }
 
 /// Logs one structured JSON line when `level >= min_level`.
-pub fn JsonLogger.log(
-    
-    level: Level,
-    msg: StringView,
-    fields: Slice<Field>
-) {
+pub fn JsonLogger.log(level: Level, msg: StringView, fields: Slice<Field>) {
     let st = self.inner.get();
     if (level.raw() < st.min_level.raw()) {
         return;

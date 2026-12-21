@@ -276,10 +276,7 @@ pub fn Set.union(other: &Set<T>): Union<T> from self, other {
 }
 
 /// The values in `self` or `other` but not both (lazy).
-pub fn Set.symmetric_difference(
-    
-    other: &Set<T>
-): SymmetricDifference<T> from self, other {
+pub fn Set.symmetric_difference(other: &Set<T>): SymmetricDifference<T> from self, other {
     return SymmetricDifference<T> {
         pair: SetPair<T> { a: self, b: other },
         iter_a: self.iter(),

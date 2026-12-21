@@ -28,7 +28,7 @@ struct ExpandedInterfaceBound
     size_t m_Depth = 0;
 };
 
-auto FindInterfaceUnitPtr(Program& program, const Interface* interface) -> Unit*
+auto FindInterfaceUnitPtr(const Program& program, const Interface* interface) -> Unit*
 {
     if (!interface)
     {
@@ -196,8 +196,8 @@ auto ExpandBoundList(Program& program, const GenericParam& param) -> std::vector
         {
             continue;
         }
-        const auto& k_Args = j < param.m_InterfaceArgs.size() ? param.m_InterfaceArgs[j] : k_EmptyArgs;
-        const std::string k_Key = BoundArgumentsText(*k_Interface, k_Args, param.m_Type);
+        const auto& args = j < param.m_InterfaceArgs.size() ? param.m_InterfaceArgs[j] : k_EmptyArgs;
+        const std::string k_Key = BoundArgumentsText(*k_Interface, args, param.m_Type);
         const bool k_Seen = std::ranges::any_of(expanded,
                                                 [&](const ExpandedInterfaceBound& e)
                                                 {
@@ -206,7 +206,7 @@ auto ExpandBoundList(Program& program, const GenericParam& param) -> std::vector
         if (!k_Seen)
         {
             expanded.push_back(
-                {k_UnitOf ? k_UnitOf : FindInterfaceUnitPtr(program, k_Interface), k_Interface, k_Args, k_Key, 0});
+                {k_UnitOf ? k_UnitOf : FindInterfaceUnitPtr(program, k_Interface), k_Interface, args, k_Key, 0});
         }
     }
     for (size_t cursor = 0; cursor < expanded.size(); ++cursor)
@@ -217,7 +217,7 @@ auto ExpandBoundList(Program& program, const GenericParam& param) -> std::vector
         {
             continue;
         }
-        const std::vector<Type> currentArgs = expanded[cursor].m_Args;
+        const std::vector<Type> k_CurrentArgs = expanded[cursor].m_Args;
         for (const auto& parent : current->m_Parents)
         {
             if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
@@ -228,15 +228,15 @@ auto ExpandBoundList(Program& program, const GenericParam& param) -> std::vector
             parentArgs.reserve(parent.m_Args.size());
             for (const auto& arg : parent.m_Args)
             {
-                parentArgs.push_back(SubstituteInterfaceBoundArg(program, *current, currentArgs, arg, param.m_Type));
+                parentArgs.push_back(SubstituteInterfaceBoundArg(program, *current, k_CurrentArgs, arg, param.m_Type));
             }
             const std::string k_ParentKey = BoundArgumentsText(*parent.m_Resolved, parentArgs, param.m_Type);
-            const bool k_Seen = std::ranges::any_of(expanded,
-                                                    [&](const ExpandedInterfaceBound& e)
-                                                    {
-                                                        return e.m_Interface == parent.m_Resolved &&
-                                                               e.m_Key == k_ParentKey;
-                                                    });
+            const bool k_Seen =
+                std::ranges::any_of(expanded,
+                                    [&](const ExpandedInterfaceBound& e)
+                                    {
+                                        return e.m_Interface == parent.m_Resolved && e.m_Key == k_ParentKey;
+                                    });
             if (!k_Seen)
             {
                 expanded.push_back({FindInterfaceUnitPtr(program, parent.m_Resolved), parent.m_Resolved,
@@ -275,7 +275,7 @@ auto FindParentArgsFor(Program& program, const Interface* root, const std::vecto
         {
             continue;
         }
-        const std::vector<Type> currentArgs = worklist[cursor].m_Args;
+        const std::vector<Type> k_CurrentArgs = worklist[cursor].m_Args;
         for (const auto& parent : current->m_Parents)
         {
             if (!parent.m_Resolved || parent.m_Resolved->m_Poisoned)
@@ -286,19 +286,19 @@ auto FindParentArgsFor(Program& program, const Interface* root, const std::vecto
             parentArgs.reserve(parent.m_Args.size());
             for (const auto& arg : parent.m_Args)
             {
-                parentArgs.push_back(SubstituteInterfaceBoundArg(program, *current, currentArgs, arg, selfType));
+                parentArgs.push_back(SubstituteInterfaceBoundArg(program, *current, k_CurrentArgs, arg, selfType));
             }
             if (parent.m_Resolved == target)
             {
                 return parentArgs;
             }
             const std::string k_ParentKey = BoundArgumentsText(*parent.m_Resolved, parentArgs, selfType);
-            const bool k_Seen = std::ranges::any_of(worklist,
-                                                    [&](const Item& seen)
-                                                    {
-                                                        return seen.m_Interface == parent.m_Resolved &&
-                                                               seen.m_Key == k_ParentKey;
-                                                    });
+            const bool k_Seen =
+                std::ranges::any_of(worklist,
+                                    [&](const Item& seen)
+                                    {
+                                        return seen.m_Interface == parent.m_Resolved && seen.m_Key == k_ParentKey;
+                                    });
             if (!k_Seen)
             {
                 worklist.push_back({parent.m_Resolved, std::move(parentArgs), k_ParentKey, k_Depth + 1});
@@ -578,13 +578,13 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
     const auto k_Expanded = ExpandBoundList(m_Program, *param);
     for (const auto& entry : k_Expanded)
     {
-        const Interface* k_Interface = entry.m_Interface;
-        if (qualified && k_Interface->m_Name != k_InterfaceName)
+        const Interface* iface = entry.m_Interface;
+        if (qualified && iface->m_Name != k_InterfaceName)
         {
             continue;
         }
         named = true;
-        for (const auto& r : k_Interface->m_Requirements)
+        for (const auto& r : iface->m_Requirements)
         {
             if (r.m_Name != name)
             {
@@ -594,10 +594,9 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
             {
                 // R4-1 slice 2: one rule for `T.name(..)` and `x.name(..)` (old value form:
                 // E0101 "rename one"); the qualified calls take the receiver as an argument.
-                const std::string k_First =
-                    bound == k_Interface ? BoundDisplay(m_Program, bound, chosenArgs) : bound->m_Name;
+                const std::string k_First = bound == iface ? BoundDisplay(m_Program, bound, chosenArgs) : bound->m_Name;
                 const std::string k_Second =
-                    bound == k_Interface ? BoundDisplay(m_Program, k_Interface, entry.m_Args) : k_Interface->m_Name;
+                    bound == iface ? BoundDisplay(m_Program, iface, entry.m_Args) : iface->m_Name;
                 std::string message = "bounds of '";
                 message.append(param->m_Name).append("' declare '").append(name);
                 message.append("' more than once; call '").append(param->m_Name).append(".");
@@ -608,7 +607,7 @@ auto Checker::BoundMethod(const Type& type, const std::string& name, Span span, 
                 return nullptr;
             }
             requirement = &r;
-            bound = k_Interface;
+            bound = iface;
             owner = entry.m_Owner;
             chosenArgs = entry.m_Args;
         }
@@ -866,11 +865,16 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
             }
             if (requirement && requirement != &candidate)
             {
-                FailNonthrowing(m_S, "E0416",
-                                "method '" + name + "' of interface '" + k_Shown +
-                                    "' is ambiguous between parent interfaces '" + reqInterface->m_Name + "' and '" +
-                                    entry.m_Interface->m_Name + "'",
-                                span);
+                std::string message = "method '";
+                message.append(name)
+                    .append("' of interface '")
+                    .append(k_Shown)
+                    .append("' is ambiguous between parent interfaces '")
+                    .append(reqInterface->m_Name)
+                    .append("' and '")
+                    .append(entry.m_Interface->m_Name)
+                    .append("'");
+                FailNonthrowing(m_S, "E0416", message, span);
                 return nullptr;
             }
             requirement = &candidate;
@@ -1636,9 +1640,9 @@ void Checker::InterfaceCoercion(E& e, const Type& target)
             slotInterface->m_Generics.empty()
                 ? std::string{}
                 : BoundArgumentsText(*slotInterface,
-                                     slotInterface == interface
-                                         ? std::vector<Type>{}
-                                         : FindParentArgsFor(m_Program, interface, {}, slotInterface, k_Concrete),
+                                     slotInterface == interface ? std::vector<Type>{}
+                                                                : FindParentArgsFor(m_Program, interface, {},
+                                                                                    slotInterface, k_Concrete),
                                      k_Concrete);
         if (const auto k_Met = m_Program.m_ConformanceMethods.find({slotInterface, k_Key, k_SlotSpec, r.m_Name});
             k_Met != m_Program.m_ConformanceMethods.end())

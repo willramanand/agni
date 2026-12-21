@@ -189,14 +189,14 @@ void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis, c
                 continue;
             }
             const auto k_Owner = f.m_OwnerGenerics > 0 ? std::string("Self") : f.m_Name.substr(0, k_Dot);
-            auto start = std::partition_point(lexed.begin(), lexed.end(),
-                                              [&](const Agni::Token& t)
-                                              {
-                                                  return t.m_Span.m_Start < f.m_Span.m_Start;
-                                              });
+            const auto k_Start = std::partition_point(lexed.begin(), lexed.end(),
+                                                      [&](const Agni::Token& t)
+                                                      {
+                                                          return t.m_Span.m_Start < f.m_Span.m_Start;
+                                                      });
             auto fnTok = lexed.end();
             auto openParen = lexed.end();
-            for (auto t = start; t != lexed.end() && t->m_Span.m_Start < k_HeaderEnd; ++t)
+            for (auto t = k_Start; t != lexed.end() && t->m_Span.m_Start < k_HeaderEnd; ++t)
             {
                 if (fnTok == lexed.end() && t->m_Text == "fn")
                 {
@@ -226,7 +226,10 @@ void EmitReceiverViewActions(const ActionSink& sink, const Analysis& analysis, c
                     continue;
                 }
             }
-            std::string inserted = std::string("self: ") + (k_Mut ? "&mut " : "&") + k_Owner + k_Suffix;
+            std::string inserted = "self: ";
+            inserted += (k_Mut ? "&mut " : "&");
+            inserted += k_Owner;
+            inserted += k_Suffix;
             if (f.m_Parameters.size() > 1)
             {
                 inserted += ", ";

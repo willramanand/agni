@@ -41,12 +41,7 @@ unsafe fn ByShared.free(block: u8*, layout: Layout) {
     }
 }
 
-unsafe fn ByShared.realloc(
-    
-    block: u8*,
-    old: Layout,
-    new_size: usize
-): u8* fails AllocError {
+unsafe fn ByShared.realloc(block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
     /// SAFETY(alloc): Caller guarantees `block` and `old` match a live allocation from `self.inner`.
     unsafe {
         return self.inner.get().realloc(block, old, new_size);
@@ -93,7 +88,9 @@ pub fn AllocRef::heap(): AllocRef {
 }
 
 /// Takes one strong reference of `allocator` (moved in); requests go to the shared `A`.
-pub fn AllocRef::shared<A: Allocator + Share + Transfer>(allocator: AtomicShared<A>): AllocRef {
+pub fn AllocRef::shared<A: Allocator + Share + Transfer>(
+    allocator: AtomicShared<A>
+): AllocRef {
     let holder = ByShared<A> { inner: move allocator };
     let erased: &Allocator = &holder;
     /// SAFETY(pun): Extracts `&Allocator` `(data, table)` words and verifies `ByShared<A>` is pointer-sized.
@@ -184,7 +181,7 @@ pub unsafe fn AllocRef.free(block: u8*, layout: Layout) {
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub unsafe fn AllocRef.realloc(
-    
+
     block: u8*,
     old: Layout,
     new_size: usize

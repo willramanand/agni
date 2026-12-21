@@ -159,7 +159,10 @@ pub struct CString {
 /// `alloc_failed` when the allocator fails. `text` is any `Text`.
 /// @fails interior_nul A NUL inside the source would terminate the string early.
 /// @fails alloc_failed The allocator could not provide the terminated buffer.
-pub fn CString::try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fails CStringError {
+pub fn CString::try_from_in<ref T: Text>(
+    text: T,
+    allocator: AllocRef
+): Self fails CStringError {
     return c_string_try_from_in_view(text.view(), move allocator);
 }
 
@@ -239,7 +242,10 @@ pub struct WString {
 /// `alloc_failed` when the allocator fails. `text` is any `Text`.
 /// @fails interior_nul A NUL inside the source would terminate the string early.
 /// @fails alloc_failed The allocator could not provide the terminated buffer.
-pub fn WString::try_from_in<ref T: Text>(text: T, allocator: AllocRef): Self fails CStringError {
+pub fn WString::try_from_in<ref T: Text>(
+    text: T,
+    allocator: AllocRef
+): Self fails CStringError {
     return w_string_try_from_in_view(text.view(), move allocator);
 }
 

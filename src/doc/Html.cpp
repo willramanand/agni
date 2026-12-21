@@ -1170,9 +1170,8 @@ auto RenderSite(std::string_view docJson, const SourceTexts& sources) -> Site
                     }
                     // Type pages are keyed `module::Type`: any other id would leave the
                     // page unnamed, so the JSON is refused, never rendered half-way.
-                    if (IsType(item.m_Kind) &&
-                        (MemberSeparator(item.m_Name).first != std::string_view::npos ||
-                         item.m_Id != module.m_Path + "::" + item.m_Name))
+                    if (IsType(item.m_Kind) && (MemberSeparator(item.m_Name).first != std::string_view::npos ||
+                                                item.m_Id != module.m_Path + "::" + item.m_Name))
                     {
                         site.m_Error = "malformed doc JSON: type id `" + item.m_Id + "` is not `" + module.m_Path +
                                        "::" + item.m_Name + "`";

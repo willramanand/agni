@@ -677,10 +677,7 @@ fn watcher_drain_posix(w: &mut Watcher) fails io_error::IoError {
 
 /// Returns the next filesystem event, waiting at most `timeout` (`null` waits indefinitely).
 /// @fails Reports errors opening or enumerating the watched path.
-pub mut fn Watcher.next(
-    
-    timeout: Duration?
-): WatchEvent? fails io_error::IoError {
+pub mut fn Watcher.next(timeout: Duration?): WatchEvent? fails io_error::IoError {
     if (self.queue.len() > 0) {
         self.has_overflowed = false;
         return ok(self.queue.remove(0));

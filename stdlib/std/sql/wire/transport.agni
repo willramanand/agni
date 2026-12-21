@@ -106,19 +106,13 @@ pub struct UnixWireStream: WireStream {
 
 /// Reads up to the buffer length and returns the byte count.
 /// @fails The underlying socket read failed.
-pub mut fn UnixWireStream.read(
-    
-    buf: SliceMut<u8>
-): usize fails io_error::IoError {
+pub mut fn UnixWireStream.read(buf: SliceMut<u8>): usize fails io_error::IoError {
     return self.inner.read(buf);
 }
 
 /// Writes a prefix of the bytes and returns the number accepted.
 /// @fails The underlying socket write failed.
-pub mut fn UnixWireStream.write(
-    
-    bytes: Slice<u8>
-): usize fails io_error::IoError {
+pub mut fn UnixWireStream.write(bytes: Slice<u8>): usize fails io_error::IoError {
     return self.inner.write(bytes);
 }
 
@@ -148,10 +142,7 @@ pub mut fn Transport.read(buf: SliceMut<u8>): usize fails io_error::IoError {
 
 /// Writes to the active transport and returns the accepted prefix length.
 /// @fails The selected transport could not write the data.
-pub mut fn Transport.write_some(
-    
-    bytes: Slice<u8>
-): usize fails io_error::IoError {
+pub mut fn Transport.write_some(bytes: Slice<u8>): usize fails io_error::IoError {
     match self {
         .tcp { s } => {
             return s.write(bytes);

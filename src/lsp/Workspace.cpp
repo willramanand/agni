@@ -460,9 +460,8 @@ private:
         std::optional<Program> program;
         BuildConfig build{m_Job.m_Target};
         build.m_TestBuild = m_Job.m_TestBuild;
-        program.emplace(LoadProgramWithMode(entry, std::move(module), root.m_Path, root.m_Plan.get(), build,
-                                              k_Sources, m_Job.m_LanguageModeOverride.value_or(root.m_LanguageMode),
-                                              true));
+        program.emplace(LoadProgramWithMode(entry, std::move(module), root.m_Path, root.m_Plan.get(), build, k_Sources,
+                                            m_Job.m_LanguageModeOverride.value_or(root.m_LanguageMode), true));
         if (CurrentThreadBail() == ThreadBailKind::Cancelled)
         {
             return;

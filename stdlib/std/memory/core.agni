@@ -296,12 +296,7 @@ pub unsafe interface Allocator {
     /// @fails out_of_memory The allocator could not supply the requested storage.
     /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout
     /// bounds.
-    unsafe fn realloc(
-        
-        block: u8*,
-        old: Layout,
-        new_size: usize
-    ): u8* fails AllocError;
+    unsafe fn realloc(block: u8*, old: Layout, new_size: usize): u8* fails AllocError;
 }
 
 /// The global system heap (the runtime `agni_rt_*` trio; zero-sized, default).
@@ -329,12 +324,7 @@ pub unsafe fn Heap.free(block: u8*, layout: Layout) {
 /// `memory::realloc` on the system heap; `new_size` is checked as a `Layout` first.
 /// @fails out_of_memory The allocator could not supply the requested storage.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub unsafe fn Heap.realloc(
-    
-    block: u8*,
-    old: Layout,
-    new_size: usize
-): u8* fails AllocError {
+pub unsafe fn Heap.realloc(block: u8*, old: Layout, new_size: usize): u8* fails AllocError {
     let resized = try Layout::from_size_align(new_size, old.alignment);
     /// SAFETY(alloc): Caller guarantees `block` is a live runtime heap block matching `old`, resized cleanly to `resized`.
     unsafe {

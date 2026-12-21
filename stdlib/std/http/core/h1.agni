@@ -7,6 +7,7 @@
 /// Layer: os.
 module std::http::core::h1;
 
+import std::http::parser::append_c_bytes;
 import std::http::parser::drain_body_bytes;
 import std::http::parser::compact_input;
 import std::collection::array_list::ArrayList;
@@ -249,10 +250,7 @@ pub mut fn H1ServerCore.feed(bytes: Slice<u8>) {
 /// Advances request-head parsing over fed bytes; returns `null` when more wire bytes are required.
 ///
 /// @fails Returns `HttpError` if headers violate HTTP/1.1 framing or exceed configured limits.
-pub mut fn H1ServerCore.poll_head(
-    
-    remote_addr: StringView
-): ParsedHead? fails HttpError {
+pub mut fn H1ServerCore.poll_head(remote_addr: StringView): ParsedHead? fails HttpError {
     return self.reader.poll_head(self.limits, remote_addr);
 }
 
@@ -261,7 +259,7 @@ pub mut fn H1ServerCore.poll_head(
 ///
 /// @fails Returns `HttpError` on malformed chunk framing or `.body_too_large`.
 pub mut fn H1ServerCore.poll_body_chunk(
-    
+
     out: SliceMut<u8>,
     max_total: usize
 ): (usize, bool) fails HttpError {
@@ -373,7 +371,7 @@ fn RespParseState::new(
 }
 
 mut fn RespParseState.reset_for_next(
-    
+
     max_header_bytes: usize,
     max_header_count: usize,
     max_body_bytes: usize,
@@ -402,24 +400,6 @@ mut fn RespParseState.reset_for_next(
     self.body_out_ptr = null;
     self.body_out_cap = 0;
     self.body_out_len = 0;
-}
-
-unsafe fn resp_append_c_bytes(
-    dst: &mut ArrayList<u8>,
-    at: (const c_char*)?,
-    len: usize
-) {
-    if (len == 0) {
-        return;
-    }
-    if let p = at {
-        /// SAFETY(raw-rw): `llhttp_execute` passes `(at, len)` inside the active input buffer slice.
-        unsafe {
-            let up = memory::transmute<const u8*>(p);
-            let anchor: u8 = 0;
-            dst.extend_from_slice(Slice::from_raw_parts(&anchor, up, len));
-        }
-    }
 }
 
 fn resp_state_from_parser(p: llhttp::llhttp__internal_s*?): RespParseState*? {
@@ -465,7 +445,7 @@ extern C fn resp_cb_status(
             if (n > 256 - st.reason_buf.len()) {
                 return resp_fail(st, .invalid_request, "HTTP reason phrase too long");
             }
-            resp_append_c_bytes(&mut st.reason_buf, at, n);
+            append_c_bytes(&mut st.reason_buf, at, n);
         }
     }
     return 0;
@@ -486,7 +466,7 @@ extern C fn resp_cb_header_field(
             if (st.header_bytes > st.max_header_bytes) {
                 return resp_fail(st, .header_too_large, "response header block exceeds limit");
             }
-            resp_append_c_bytes(&mut st.field_buf, at, n);
+            append_c_bytes(&mut st.field_buf, at, n);
         }
     }
     return 0;
@@ -507,7 +487,7 @@ extern C fn resp_cb_header_value(
             if (st.header_bytes > st.max_header_bytes) {
                 return resp_fail(st, .header_too_large, "response header block exceeds limit");
             }
-            resp_append_c_bytes(&mut st.val_buf, at, n);
+            append_c_bytes(&mut st.val_buf, at, n);
         }
     }
     return 0;
@@ -741,11 +721,7 @@ mut fn H1ClientCore.sync_ptrs() {
     self.parser.data = (&raw mut self.state).cast<void>();
 }
 
-mut fn H1ClientCore.exec_slice(
-    
-    start: usize,
-    len: usize
-): (llhttp::llhttp_errno_t, usize) {
+mut fn H1ClientCore.exec_slice(start: usize, len: usize): (llhttp::llhttp_errno_t, usize) {
     self.sync_ptrs();
     if (len == 0) {
         /// SAFETY(ffi): `self.parser` is synced and `EMPTY_SENTINEL` satisfies non-null `llhttp_execute` arg.
@@ -807,10 +783,7 @@ pub mut fn H1ClientCore.feed(bytes: Slice<u8>) {
 /// Parses response status and headers from fed bytes; returns `null` if more bytes are required.
 ///
 /// @fails Returns `HttpError` if response status/headers violate HTTP/1.x framing or exceed limits.
-pub mut fn H1ClientCore.poll_head(
-    
-    is_head: bool
-): H1ResponseHead? fails HttpError {
+pub mut fn H1ClientCore.poll_head(is_head: bool): H1ResponseHead? fails HttpError {
     if (!self.head_active) {
         self.reset_for_next(is_head);
     }
@@ -899,10 +872,7 @@ pub mut fn H1ClientCore.poll_head(
 /// Decodes response body bytes into `out`, returning `(bytes_copied, is_body_eof)`.
 ///
 /// @fails Returns `HttpError` on malformed framing or `.body_too_large`.
-pub mut fn H1ClientCore.poll_body_chunk(
-    
-    out: SliceMut<u8>
-): (usize, bool) fails HttpError {
+pub mut fn H1ClientCore.poll_body_chunk(out: SliceMut<u8>): (usize, bool) fails HttpError {
     let buffered = drain_body_bytes(
         &mut self.state.body_buf,
         &mut self.state.body_buf_pos,

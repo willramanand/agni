@@ -605,7 +605,11 @@ pub mut fn Deque.make_contiguous(): SliceMut<T> {
     }
     /// SAFETY(raw-rw): elements are contiguous at `self.ptr[self.head .. self.head + self.count)` and exclusively borrowed from `self`.
     unsafe {
-        return SliceMut::from_raw_parts_mut(self, self.ptr.add(self.head), self.count);
+        return SliceMut::from_raw_parts_mut(
+            self,
+            self.ptr.add(self.head),
+            self.count
+        );
     }
 }
 

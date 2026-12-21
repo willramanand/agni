@@ -48,7 +48,7 @@ enum ConfigError {
 
 fn parse_port(s: StringView): u16 fails ConfigError {
     if (s.byte_len() == 0) {
-        return err(ConfigError.InvalidPort);
+        return err(ConfigError::InvalidPort);
     }
     return ok(8080);
 }
@@ -59,7 +59,7 @@ fn load_port(path: StringView): u16 fails ConfigError {
             return parse_port(text.view());
         }
         err(_) => {
-            return err(ConfigError.MissingFile);
+            return err(ConfigError::MissingFile);
         }
     }
 }`,
@@ -79,9 +79,9 @@ enum FetchError { Timeout }
 
 async fn fetch_step(ms: u64): u32 fails FetchError {
     if (ms == 0) {
-        return err(FetchError.Timeout);
+        return err(FetchError::Timeout);
     }
-    discard await timer::sleep(Duration.from_millis(ms));
+    discard await timer::sleep(Duration::from_millis(ms));
     return ok(200);
 }
 
@@ -100,7 +100,7 @@ async fn run_pipeline(): u32 fails FetchError {
 import std::meta;
 
 pub interface Checksum {
-    fn checksum(self: &Self): u32 {
+    fn checksum(): u32 {
         var acc: u32 = 0;
         const for <F: Checksum>(f in meta::fields<Self>()) {
             acc = acc +% f.get(self).checksum();
@@ -110,11 +110,11 @@ pub interface Checksum {
 }
 
 u32 impl Checksum;
-pub fn u32.checksum(self: &Self): u32 {
+pub fn u32.checksum(): u32 {
     return *self;
 }
 
-pub struct Header impl Checksum {
+pub struct Header: Checksum {
     pub magic: u32;
     pub flags: u32;
 }`,
@@ -129,7 +129,7 @@ pub struct Header impl Checksum {
 @link::name("puts")
 extern C fn c_puts(s: const c_char*): c_int;
 
-export C fn agni_add(a: i32, b: i32): i32 {
+export C fn demo_add(a: i32, b: i32): i32 {
     return a + b;
 }
 

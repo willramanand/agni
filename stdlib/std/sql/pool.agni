@@ -347,7 +347,10 @@ pub fn Pool::connect_with<C: WireConfig>(drv_cfg: &C, cfg: PoolConfig): Pool fai
 /// Opens a synchronous connection pool to MySQL using `mysql_cfg` (or any `WireConfig`), preserving
 /// link isolation for callers that do not use other drivers or compression.
 /// @fails SqlError when connecting fails.
-pub fn Pool::connect_mysql<C: WireConfig>(mysql_cfg: &C, cfg: PoolConfig): Pool fails SqlError {
+pub fn Pool::connect_mysql<C: WireConfig>(
+    mysql_cfg: &C,
+    cfg: PoolConfig
+): Pool fails SqlError {
     return Pool::connect_with(mysql_cfg, cfg);
 }
 
@@ -870,7 +873,7 @@ move fn AcquireActions.finish() {
 }
 
 mut fn AcquireWaiter.remove_locked(
-    
+
     st: &mut PoolState,
     wakers: &mut ArrayList<task::Waker>
 ) {
@@ -884,11 +887,7 @@ mut fn AcquireWaiter.remove_locked(
     }
 }
 
-mut fn AcquireWaiter.register_locked(
-    
-    st: &mut PoolState,
-    cx: &mut task::Cx
-) {
+mut fn AcquireWaiter.register_locked(st: &mut PoolState, cx: &mut task::Cx) {
     if (!self.registered) {
         self.id = st.next_waiter_id;
         st.next_waiter_id += 1;
@@ -931,7 +930,7 @@ fn AcquireWaiter.claim_timer_locked(st: &mut PoolState): bool {
 }
 
 mut fn AcquireWaiter.step_locked(
-    
+
     st: &mut PoolState,
     cfg: &PoolConfig,
     maximum: usize,
@@ -1026,7 +1025,7 @@ mut fn PoolAcquireWaitOp.timer_elapsed(cx: &mut task::Cx): bool {
 }
 
 mut fn PoolAcquireWaitOp.poll(
-    
+
     cx: &mut task::Cx
 ): task::Poll<Result<AsyncAcquireStep, SqlError>> {
     if (self.done) {
@@ -1298,18 +1297,14 @@ pub fn PooledConn.dialect(): Dialect {
 
 /// Executes a parameterized SQL statement on the checked-out connection (`SqlExecutor`).
 /// @fails SqlError on SQL execution failure.
-pub mut fn PooledConn.exec(
-    
-    sql: StringView,
-    params: Slice<SqlParam>
-): u64 fails SqlError {
+pub mut fn PooledConn.exec(sql: StringView, params: Slice<SqlParam>): u64 fails SqlError {
     return self.conn().exec(sql, params);
 }
 
 /// `Connection.exec_args` on the checked-out connection.
 /// @fails SqlError on SQL execution failure.
 pub mut fn PooledConn.exec_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): u64 fails SqlError {
@@ -1331,7 +1326,7 @@ pub mut fn PooledConn.prepare(sql: StringView): Statement fails SqlError {
 /// Queries raw `Row` objects on the checked-out connection (`SqlExecutor`).
 /// @fails SqlError on SQL execution or decode failure.
 pub mut fn PooledConn.query_rows(
-    
+
     sql: StringView,
     params: Slice<SqlParam>
 ): ArrayList<Row> fails SqlError {
@@ -1341,7 +1336,7 @@ pub mut fn PooledConn.query_rows(
 /// `Connection.query_rows_args` on the checked-out connection.
 /// @fails SqlError on SQL execution or decode failure.
 pub mut fn PooledConn.query_rows_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>
 ): ArrayList<Row> fails SqlError {
@@ -1351,7 +1346,7 @@ pub mut fn PooledConn.query_rows_args(
 /// `Connection.query` on the checked-out connection.
 /// @fails SqlError on SQL error, bind error, or row mapping failure.
 pub mut fn PooledConn.query<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): ArrayList<T> fails SqlError {
@@ -1361,7 +1356,7 @@ pub mut fn PooledConn.query<T: meta::Record>(
 /// `Connection.query_args` on the checked-out connection.
 /// @fails SqlError on SQL error, bind error, or row mapping failure.
 pub mut fn PooledConn.query_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): ArrayList<T> fails SqlError {
@@ -1371,7 +1366,7 @@ pub mut fn PooledConn.query_args<T: meta::Record>(
 /// `Connection.query_opt` on the checked-out connection.
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
 pub mut fn PooledConn.query_opt<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
@@ -1381,7 +1376,7 @@ pub mut fn PooledConn.query_opt<T: meta::Record>(
 /// Exactly one record. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
 pub mut fn PooledConn.query_one<T: meta::Record>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
@@ -1391,7 +1386,7 @@ pub mut fn PooledConn.query_one<T: meta::Record>(
 /// `Connection.query_opt_args` on the checked-out connection.
 /// @fails SqlError on SQL error, >1 rows returned, or row mapping failure.
 pub mut fn PooledConn.query_opt_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
@@ -1401,7 +1396,7 @@ pub mut fn PooledConn.query_opt_args<T: meta::Record>(
 /// Exactly one record using borrowed arguments. A row with nullable fields still counts as a row.
 /// @fails SqlError for no rows (`not_found`), more than one (`multiple_rows`), or query or decode failure.
 pub mut fn PooledConn.query_one_args<T: meta::Record>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
@@ -1411,7 +1406,7 @@ pub mut fn PooledConn.query_one_args<T: meta::Record>(
 /// `Connection.scalar` on the checked-out connection.
 /// @fails SqlError on SQL error, row count != 1, or decoding failure.
 pub mut fn PooledConn.scalar<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T fails SqlError {
@@ -1421,7 +1416,7 @@ pub mut fn PooledConn.scalar<T: SqlDecode>(
 /// `Connection.scalar_args` on the checked-out connection.
 /// @fails SqlError on SQL error, row count != 1, or decoding failure.
 pub mut fn PooledConn.scalar_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T fails SqlError {
@@ -1431,7 +1426,7 @@ pub mut fn PooledConn.scalar_args<T: SqlDecode>(
 /// `Connection.scalar_opt` on the checked-out connection.
 /// @fails SqlError on SQL error, >1 rows returned, or decoding failure.
 pub mut fn PooledConn.scalar_opt<T: SqlDecode>(
-    
+
     sql: StringView,
     params: Slice<SqlParam>,
 ): T? fails SqlError {
@@ -1441,7 +1436,7 @@ pub mut fn PooledConn.scalar_opt<T: SqlDecode>(
 /// `Connection.scalar_opt_args` on the checked-out connection.
 /// @fails SqlError on SQL error, >1 rows returned, or decoding failure.
 pub mut fn PooledConn.scalar_opt_args<T: SqlDecode>(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): T? fails SqlError {
@@ -1451,7 +1446,7 @@ pub mut fn PooledConn.scalar_opt_args<T: SqlDecode>(
 /// `Connection.insert_returning_id_args` on the checked-out connection.
 /// @fails SqlError as `Connection.insert_returning_id_args`.
 pub mut fn PooledConn.insert_returning_id_args(
-    
+
     sql: StringView,
     params args: Slice<&SqlEncode>,
 ): i64 fails SqlError {

@@ -59,7 +59,9 @@ pub fn FrameOptions::new(): Self {
 }
 
 fn oom_err(): CompressError {
-    return CompressError::io { error: IoError { kind: IoErrorKind::out_of_memory, code: 0 }, };
+    return CompressError::io {
+        error: IoError { kind: IoErrorKind::out_of_memory, code: 0 },
+    };
 }
 
 fn copy_slice(dst: SliceMut<u8>, src: Slice<u8>) {
@@ -376,7 +378,7 @@ pub fn StreamEncoder::new(level: Level, dictionary: Slice<u8>): Self fails Compr
 /// @fails corrupt,output_too_small,checksum_mismatch,io The shared codec error type also
 /// distinguishes unsupported input, output capacity and stream errors.
 pub mut fn StreamEncoder.compress(
-    
+
     src: Slice<u8>,
     dst: SliceMut<u8>
 ): usize fails CompressError {
@@ -497,7 +499,7 @@ pub fn StreamDecoder::new(dictionary: Slice<u8>): Self fails CompressError {
 /// @fails output_too_small,unsupported,io The shared codec error type also distinguishes unsupported
 /// input, output capacity and stream errors.
 pub mut fn StreamDecoder.decompress(
-    
+
     src: Slice<u8>,
     dst: SliceMut<u8>
 ): usize fails CompressError {

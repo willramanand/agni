@@ -796,10 +796,7 @@ pub mut fn ZipReader.read_entry(idx: usize): ArrayList<u8> fails ArchiveError {
 
 /// Finds and reads the entry named `name` (failing `invalid_path` if not found).
 /// @fails Reports invalid archive data, configured limits or a failure reading the archive.
-pub mut fn ZipReader.read_by_name(
-    
-    name: StringView
-): ArrayList<u8> fails ArchiveError {
+pub mut fn ZipReader.read_by_name(name: StringView): ArrayList<u8> fails ArchiveError {
     if let idx = self.find(name) {
         return self.read_entry(idx);
     }
@@ -816,7 +813,7 @@ pub mut fn ZipReader.extract_to<ref P: PathLike>(dest_dir: P) fails ArchiveError
 /// consistency, `ArchiveLimits`, zip-slip checks, symlink confinement, and parent directories.
 /// @fails Reports invalid archive paths, policy violations or filesystem errors during extraction.
 pub mut fn ZipReader.extract_to_with<ref P: PathLike>(
-    
+
     dest_dir: P,
     opts: ExtractOptions
 ) fails ArchiveError {
@@ -999,7 +996,7 @@ mut fn ZipWriter.write_all_checked(bytes: Slice<u8>) fails ArchiveError {
 }
 
 mut fn ZipWriter.add_raw_entry(
-    
+
     name: Slice<u8>,
     data: Slice<u8>,
     method: CompressionMethod,
@@ -1164,7 +1161,7 @@ mut fn ZipWriter.add_raw_entry(
 /// Writes a regular file entry with default mode `0o644` and `mtime = 0`.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub mut fn ZipWriter.add_bytes(
-    
+
     name: StringView,
     data: Slice<u8>,
     method: CompressionMethod
@@ -1175,7 +1172,7 @@ pub mut fn ZipWriter.add_bytes(
 /// Writes a regular file entry with explicit POSIX `mode` and Unix `mtime`.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
 pub mut fn ZipWriter.add_file_entry(
-    
+
     name: StringView,
     data: Slice<u8>,
     method: CompressionMethod,
@@ -1226,11 +1223,7 @@ pub mut fn ZipWriter.add_dir(name: StringView) fails ArchiveError {
 
 /// Writes a symbolic link entry `name` storing `target` as its payload with Unix `S_IFLNK` attributes.
 /// @fails Reports invalid entry data, archive limits or a failure writing the encoded output.
-pub mut fn ZipWriter.add_symlink(
-    
-    name: StringView,
-    target: StringView
-) fails ArchiveError {
+pub mut fn ZipWriter.add_symlink(name: StringView, target: StringView) fails ArchiveError {
     let tb = target.bytes();
     if (tb.is_empty()) {
         return err(

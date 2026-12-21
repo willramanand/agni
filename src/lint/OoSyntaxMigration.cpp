@@ -82,11 +82,11 @@ auto IsSimdAliasName(std::string_view name) -> bool
 auto IsBuiltinTypeName(std::string_view name) -> bool
 {
     static constexpr std::string_view k_Builtins[] = {
-        "bool",    "char",      "i8",          "i16",       "i32",      "i64",    "i128",    "isize",
-        "u8",      "u16",       "u32",         "u64",       "u128",     "usize",  "f16",     "bf16",
-        "f32",     "f64",       "c_char",      "c_schar",   "c_uchar",  "c_short", "c_ushort", "c_int",
-        "c_uint",  "c_long",    "c_ulong",     "c_longlong", "c_ulonglong", "c_float", "c_double",
-        "Slice",   "SliceMut",  "Option",      "Result",    "Simd",     "Self",
+        "bool",     "char",   "i8",      "i16",        "i32",         "i64",     "i128",     "isize",
+        "u8",       "u16",    "u32",     "u64",        "u128",        "usize",   "f16",      "bf16",
+        "f32",      "f64",    "c_char",  "c_schar",    "c_uchar",     "c_short", "c_ushort", "c_int",
+        "c_uint",   "c_long", "c_ulong", "c_longlong", "c_ulonglong", "c_float", "c_double", "Slice",
+        "SliceMut", "Option", "Result",  "Simd",       "Self",
     };
     for (const auto k_Item : k_Builtins)
     {
@@ -354,9 +354,9 @@ public:
             }
             const std::string k_SelfNorm = NormalizeModuleKey(m_Unit.m_Module.m_Name);
             const size_t k_SelfFirstDot = k_SelfNorm.find('.');
-            const std::string_view k_SelfPrefix =
-                k_SelfFirstDot == std::string::npos ? std::string_view{}
-                                                    : std::string_view(k_SelfNorm).substr(0, k_SelfFirstDot);
+            const std::string_view k_SelfPrefix = k_SelfFirstDot == std::string::npos
+                                                      ? std::string_view{}
+                                                      : std::string_view(k_SelfNorm).substr(0, k_SelfFirstDot);
             for (size_t i = 0; i < m_Program.m_Units.size(); ++i)
             {
                 const auto& uPtr = m_Program.m_Units[i];
@@ -394,7 +394,7 @@ public:
                     k_LastDot == std::string::npos ? k_NormPath : k_NormPath.substr(k_LastDot + 1);
                 const std::string k_BindName = imp.m_Alias.empty() ? k_Tail : imp.m_Alias;
 
-                auto bindUnit = [&](size_t unitIdx)
+                const auto k_BindUnit = [&](size_t unitIdx)
                 {
                     m_RawImportedModules.emplace(k_NormPath, unitIdx);
                     if (!k_BindName.empty())
@@ -404,7 +404,7 @@ public:
                 };
                 if (const auto k_It = unitsByNormName.find(k_NormPath); k_It != unitsByNormName.end())
                 {
-                    bindUnit(k_It->second);
+                    k_BindUnit(k_It->second);
                     continue;
                 }
                 if (k_LastDot != std::string::npos)
@@ -444,7 +444,7 @@ public:
         std::set<SpanKey> activeFunctions;
         std::set<SpanKey> activeStaticAsserts;
 
-        auto collectActive = [](const auto& items, std::set<SpanKey>& out)
+        const auto k_CollectActive = [](const auto& items, std::set<SpanKey>& out)
         {
             for (const auto& item : items)
             {
@@ -454,16 +454,16 @@ public:
                 }
             }
         };
-        collectActive(m_Unit.m_Module.m_Conformances, activeConformances);
-        collectActive(m_Unit.m_Module.m_AssociatedDefinitions, activeAssociatedDefs);
-        collectActive(m_Unit.m_Module.m_Constants, activeConstants);
-        collectActive(m_Unit.m_Module.m_Interfaces, activeInterfaces);
-        collectActive(m_Unit.m_Module.m_Structures, activeStructures);
-        collectActive(m_Unit.m_Module.m_Enumerations, activeEnumerations);
-        collectActive(m_Unit.m_Module.m_Aliases, activeAliases);
-        collectActive(m_Unit.m_Module.m_Globals, activeGlobals);
-        collectActive(m_Unit.m_Module.m_Functions, activeFunctions);
-        collectActive(m_Unit.m_Module.m_StaticAsserts, activeStaticAsserts);
+        k_CollectActive(m_Unit.m_Module.m_Conformances, activeConformances);
+        k_CollectActive(m_Unit.m_Module.m_AssociatedDefinitions, activeAssociatedDefs);
+        k_CollectActive(m_Unit.m_Module.m_Constants, activeConstants);
+        k_CollectActive(m_Unit.m_Module.m_Interfaces, activeInterfaces);
+        k_CollectActive(m_Unit.m_Module.m_Structures, activeStructures);
+        k_CollectActive(m_Unit.m_Module.m_Enumerations, activeEnumerations);
+        k_CollectActive(m_Unit.m_Module.m_Aliases, activeAliases);
+        k_CollectActive(m_Unit.m_Module.m_Globals, activeGlobals);
+        k_CollectActive(m_Unit.m_Module.m_Functions, activeFunctions);
+        k_CollectActive(m_Unit.m_Module.m_StaticAsserts, activeStaticAsserts);
 
         m_RawMode = false;
         MigrateConformances(m_Unit.m_Module, nullptr);
@@ -514,6 +514,7 @@ private:
     std::set<std::string> m_ActiveTypeParams;
     std::vector<std::set<std::string>> m_ValueScopes;
 
+    [[nodiscard]]
     auto IsInInactiveSpan(Span span) const -> bool
     {
         for (const auto& inactive : m_Unit.m_InactiveSpans)
@@ -526,6 +527,7 @@ private:
         return false;
     }
 
+    [[nodiscard]]
     auto HasInactiveSubspan(Span span) const -> bool
     {
         for (const auto& inactive : m_Unit.m_InactiveSpans)
@@ -538,6 +540,7 @@ private:
         return false;
     }
 
+    [[nodiscard]]
     auto IsKnownInterfaceSegment(std::string_view name) const -> bool
     {
         if (name.empty())
@@ -561,6 +564,7 @@ private:
         return m_RawMode && m_RawInterfaceDecls.contains(std::string(name));
     }
 
+    [[nodiscard]]
     auto IsRawQualifiedModuleType(const std::vector<std::string>& modSegments, std::string_view typeName) const -> bool
     {
         if (!m_RawMode || modSegments.empty() || typeName.empty())
@@ -596,6 +600,7 @@ private:
         return false;
     }
 
+    [[nodiscard]]
     auto HasValueBinding(std::string_view name) const -> bool
     {
         if (name == "self")
@@ -637,6 +642,7 @@ private:
         }
     }
 
+    [[nodiscard]]
     auto IsResolvedTypeHead(std::string_view name) const -> bool
     {
         if (name.empty() || HasValueBinding(name))
@@ -684,6 +690,7 @@ private:
         m_Exceptions.push_back({span, std::move(rule), std::move(reason)});
     }
 
+    [[nodiscard]]
     auto FirstTokenAtOrAfter(size_t byteOffset) const -> size_t
     {
         const auto k_It = std::lower_bound(m_Tokens.begin(), m_Tokens.end(), byteOffset,
@@ -694,6 +701,7 @@ private:
         return static_cast<size_t>(k_It - m_Tokens.begin());
     }
 
+    [[nodiscard]]
     auto TokenEndingAt(size_t byteOffset) const -> std::optional<size_t>
     {
         const auto k_It = std::lower_bound(m_Tokens.begin(), m_Tokens.end(), byteOffset,
@@ -708,6 +716,7 @@ private:
         return std::nullopt;
     }
 
+    [[nodiscard]]
     auto TokenRangeForSpan(Span span) const -> std::pair<size_t, size_t>
     {
         const size_t k_Start = FirstTokenAtOrAfter(span.m_Start);
@@ -720,6 +729,7 @@ private:
         return {k_Start, end};
     }
 
+    [[nodiscard]]
     auto FindMatchingClose(size_t openIdx, size_t limit, std::string_view openTok, std::string_view closeTok) const
         -> std::optional<size_t>
     {
@@ -747,6 +757,7 @@ private:
         return std::nullopt;
     }
 
+    [[nodiscard]]
     auto AdvanceAngleGroup(size_t startIdx, size_t limit) const -> std::optional<size_t>
     {
         if (startIdx >= limit || startIdx >= m_Tokens.size() || m_Tokens[startIdx].m_Text != "<")
@@ -886,6 +897,7 @@ private:
         }
     }
 
+    [[nodiscard]]
     auto FindKeyword(size_t startIdx, size_t endIdx, std::string_view keyword) const -> std::optional<size_t>
     {
         int depth = 0;
@@ -917,11 +929,13 @@ private:
         return std::nullopt;
     }
 
+    [[nodiscard]]
     auto FindFnKeyword(size_t startIdx, size_t endIdx) const -> std::optional<size_t>
     {
         return FindKeyword(startIdx, endIdx, "fn");
     }
 
+    [[nodiscard]]
     auto FindDeclHeaderEnd(size_t startIdx, size_t endIdx, bool stopAtColon, bool stopAtEq, bool stopAtImpl) const
         -> size_t
     {
@@ -970,6 +984,7 @@ private:
         return endIdx;
     }
 
+    [[nodiscard]]
     auto ComputeSelfParamRemovalSpan(size_t openParenIdx, size_t closeParenIdx) const -> std::optional<Span>
     {
         if (openParenIdx + 1 >= closeParenIdx)
@@ -1030,7 +1045,7 @@ private:
         int angleDepth = 0;
         size_t paramIndex = 0;
         size_t paramStart = i;
-        auto processParam = [&](size_t pStart, size_t pEnd)
+        const auto k_ProcessParam = [&](size_t pStart, size_t pEnd)
         {
             if (hasSelfParam && paramIndex == 0)
             {
@@ -1093,14 +1108,14 @@ private:
             }
             else if (depth == 0 && angleDepth == 0 && tok.m_Text == ",")
             {
-                processParam(paramStart, i);
+                k_ProcessParam(paramStart, i);
                 paramStart = i + 1;
             }
             ++i;
         }
         if (paramStart < closeParenIdx)
         {
-            processParam(paramStart, closeParenIdx);
+            k_ProcessParam(paramStart, closeParenIdx);
         }
 
         // Rewrite type projections in return type (after `):` up to `{`, `=>`, `;`, `from`, `fails`).
@@ -1164,9 +1179,8 @@ private:
         {
             const std::string k_Rule =
                 f.m_ReceiverViewWritten ? "oo-syntax.exception.receiver-view" : "oo-syntax.exception.pin-self";
-            const std::string k_Reason = f.m_ReceiverViewWritten
-                                             ? "preserved explicit field-scoped receiver view"
-                                             : "preserved `pin self` receiver";
+            const std::string k_Reason = f.m_ReceiverViewWritten ? "preserved explicit field-scoped receiver view"
+                                                                 : "preserved `pin self` receiver";
             AddException(f.m_Span, k_Rule, k_Reason);
         }
 
@@ -1261,13 +1275,12 @@ private:
             const bool k_AttachedStatement =
                 !decl.m_Statement &&
                 (decl.m_StatementSpan.m_End > decl.m_StatementSpan.m_Start || !decl.m_StatementGenerics.empty() ||
-                 (decl.m_Owner &&
-                  ((decl.m_OwnerEnumeration && *decl.m_Owner < mod.m_Enumerations.size() &&
-                    (decl.m_Span.m_Start < mod.m_Enumerations[*decl.m_Owner].m_Span.m_Start ||
-                     decl.m_Span.m_End > mod.m_Enumerations[*decl.m_Owner].m_Span.m_End)) ||
-                   (!decl.m_OwnerEnumeration && *decl.m_Owner < mod.m_Structures.size() &&
-                    (decl.m_Span.m_Start < mod.m_Structures[*decl.m_Owner].m_Span.m_Start ||
-                     decl.m_Span.m_End > mod.m_Structures[*decl.m_Owner].m_Span.m_End)))));
+                 (decl.m_Owner && ((decl.m_OwnerEnumeration && *decl.m_Owner < mod.m_Enumerations.size() &&
+                                    (decl.m_Span.m_Start < mod.m_Enumerations[*decl.m_Owner].m_Span.m_Start ||
+                                     decl.m_Span.m_End > mod.m_Enumerations[*decl.m_Owner].m_Span.m_End)) ||
+                                   (!decl.m_OwnerEnumeration && *decl.m_Owner < mod.m_Structures.size() &&
+                                    (decl.m_Span.m_Start < mod.m_Structures[*decl.m_Owner].m_Span.m_Start ||
+                                     decl.m_Span.m_End > mod.m_Structures[*decl.m_Owner].m_Span.m_End)))));
             if (decl.m_Statement || k_AttachedStatement)
             {
                 // Standalone/conditional `T impl I;` stays untouched (including after
@@ -1379,8 +1392,7 @@ private:
                 RewriteDotsInTypeRange(*eqIdx + 1, k_End, "oo-syntax.type-projection");
             }
             const size_t k_DefHeaderEnd = eqIdx ? *eqIdx : k_End;
-            const size_t k_DefScanStart =
-                FindKeyword(k_Start, k_DefHeaderEnd, "type").value_or(k_Start);
+            const size_t k_DefScanStart = FindKeyword(k_Start, k_DefHeaderEnd, "type").value_or(k_Start);
             RewriteGenericAngleGroups(k_DefScanStart, k_DefHeaderEnd);
         }
     }
@@ -1519,8 +1531,8 @@ private:
                                             const auto& nameTok = m_Tokens[k_FnIdx + 1];
                                             if (nameTok.m_Kind == Token::Kind::Word)
                                             {
-                                                AddEdit({nameTok.m_Span.m_Start, nameTok.m_Span.m_Start}, "Self::",
-                                                        "oo-syntax.interface-associated-req");
+                                                AddEdit({nameTok.m_Span.m_Start, nameTok.m_Span.m_Start},
+                                                        "Self::", "oo-syntax.interface-associated-req");
                                             }
                                         }
                                     }
@@ -1534,31 +1546,31 @@ private:
                                     }
                                     else
                                     {
-                                        auto k_Form = req.m_Parameters[0].m_Type.m_Form;
+                                        auto form = req.m_Parameters[0].m_Type.m_Form;
                                         for (size_t ti = openParenIdx + 1; ti < k_CloseIdx; ++ti)
                                         {
                                             if (m_Tokens[ti].m_Text == ":")
                                             {
                                                 if (ti + 1 < k_CloseIdx && m_Tokens[ti + 1].m_Text == "&")
                                                 {
-                                                    k_Form = (ti + 2 < k_CloseIdx && m_Tokens[ti + 2].m_Text == "mut")
-                                                                 ? Type::Form::MutableReference
-                                                                 : Type::Form::SharedReference;
+                                                    form = (ti + 2 < k_CloseIdx && m_Tokens[ti + 2].m_Text == "mut")
+                                                               ? Type::Form::MutableReference
+                                                               : Type::Form::SharedReference;
                                                 }
                                                 else
                                                 {
-                                                    k_Form = Type::Form::Named;
+                                                    form = Type::Form::Named;
                                                 }
                                                 break;
                                             }
                                         }
-                                        if (k_Form == Type::Form::MutableReference)
+                                        if (form == Type::Form::MutableReference)
                                         {
                                             AddEdit(
                                                 {m_Tokens[k_FnIdx].m_Span.m_Start, m_Tokens[k_FnIdx].m_Span.m_Start},
                                                 "mut ", "oo-syntax.interface-receiver-mut");
                                         }
-                                        else if (k_Form != Type::Form::SharedReference)
+                                        else if (form != Type::Form::SharedReference)
                                         {
                                             AddEdit(
                                                 {m_Tokens[k_FnIdx].m_Span.m_Start, m_Tokens[k_FnIdx].m_Span.m_Start},
@@ -1576,11 +1588,10 @@ private:
                         }
                     }
                 }
-                const Stmt* reqBody =
-                    req.m_Body ? req.m_Body.Get()
-                               : (req.m_DefaultTemplate && req.m_DefaultTemplate->m_Body
-                                      ? req.m_DefaultTemplate->m_Body.Get()
-                                      : nullptr);
+                const Stmt* reqBody = req.m_Body ? req.m_Body.Get()
+                                                 : (req.m_DefaultTemplate && req.m_DefaultTemplate->m_Body
+                                                        ? req.m_DefaultTemplate->m_Body.Get()
+                                                        : nullptr);
                 if (reqBody && !req.m_PartialBody && !req.m_SummarySkipped)
                 {
                     const bool k_SavedEmit = m_EmitOnlyInInactive;
@@ -1669,13 +1680,16 @@ private:
                     {
                         size_t end = i + 1;
                         int depth = 0;
-                        while (end < k_End && !(depth == 0 && (m_Tokens[end].m_Text == "=" || m_Tokens[end].m_Text == ";")))
+                        while (end < k_End &&
+                               !(depth == 0 && (m_Tokens[end].m_Text == "=" || m_Tokens[end].m_Text == ";")))
                         {
-                            if (m_Tokens[end].m_Text == "(" || m_Tokens[end].m_Text == "[" || m_Tokens[end].m_Text == "{")
+                            if (m_Tokens[end].m_Text == "(" || m_Tokens[end].m_Text == "[" ||
+                                m_Tokens[end].m_Text == "{")
                             {
                                 ++depth;
                             }
-                            else if (m_Tokens[end].m_Text == ")" || m_Tokens[end].m_Text == "]" || m_Tokens[end].m_Text == "}")
+                            else if (m_Tokens[end].m_Text == ")" || m_Tokens[end].m_Text == "]" ||
+                                     m_Tokens[end].m_Text == "}")
                             {
                                 depth = std::max(0, depth - 1);
                             }
@@ -1949,10 +1963,10 @@ private:
             {
                 continue;
             }
-            const bool k_IsExcludedDecl =
-                f.m_Closure || f.m_Name.starts_with("$closure") || !f.m_DestructorTarget.empty() ||
-                f.m_Name.starts_with("$drop.") || f.m_Test || f.m_Bench ||
-                f.m_CAbi == Function::CAbi::Extern || f.m_CAbi == Function::CAbi::Export;
+            const bool k_IsExcludedDecl = f.m_Closure || f.m_Name.starts_with("$closure") ||
+                                          !f.m_DestructorTarget.empty() || f.m_Name.starts_with("$drop.") || f.m_Test ||
+                                          f.m_Bench || f.m_CAbi == Function::CAbi::Extern ||
+                                          f.m_CAbi == Function::CAbi::Export;
 
             const auto k_SavedTypeParams = m_ActiveTypeParams;
             for (const auto& gp : f.m_Generics)
@@ -1974,11 +1988,10 @@ private:
 
             if (!k_SkipFn && !k_IsExcludedDecl)
             {
-                const size_t k_SigLimitByte =
-                    (f.m_Body && f.m_Body->m_Span.m_Start > f.m_Span.m_Start &&
-                     f.m_Body->m_Span.m_Start <= f.m_Span.m_End)
-                        ? f.m_Body->m_Span.m_Start
-                        : f.m_Span.m_End;
+                const size_t k_SigLimitByte = (f.m_Body && f.m_Body->m_Span.m_Start > f.m_Span.m_Start &&
+                                               f.m_Body->m_Span.m_Start <= f.m_Span.m_End)
+                                                  ? f.m_Body->m_Span.m_Start
+                                                  : f.m_Span.m_End;
                 const auto [k_Start, k_End] = TokenRangeForSpan({f.m_Span.m_Start, k_SigLimitByte});
                 if (const auto k_FnOpt = FindFnKeyword(k_Start, k_End))
                 {
@@ -2075,11 +2088,10 @@ private:
         }
 
         const std::string_view k_HeadName = m_Tokens[pos].m_Text;
-        const bool k_HeadIsType =
-            modSegments.empty()
-                ? IsResolvedTypeHead(k_HeadName)
-                : (IsQualifiedModuleTypePath(m_Program, m_Unit, modSegments, k_HeadName) ||
-                   IsRawQualifiedModuleType(modSegments, k_HeadName));
+        const bool k_HeadIsType = modSegments.empty()
+                                      ? IsResolvedTypeHead(k_HeadName)
+                                      : (IsQualifiedModuleTypePath(m_Program, m_Unit, modSegments, k_HeadName) ||
+                                         IsRawQualifiedModuleType(modSegments, k_HeadName));
         if (!k_HeadIsType)
         {
             return dots;
@@ -2191,8 +2203,8 @@ private:
                         angleDepth = std::max(0, angleDepth - static_cast<int>(st.m_Text.size()));
                         ++segEnd;
                     }
-                    else if (st.m_Kind != Token::Kind::End &&
-                             (angleDepth > 0 || st.m_Kind == Token::Kind::Word || st.m_Text == "::" || st.m_Text == "."))
+                    else if (st.m_Kind != Token::Kind::End && (angleDepth > 0 || st.m_Kind == Token::Kind::Word ||
+                                                               st.m_Text == "::" || st.m_Text == "."))
                     {
                         ++segEnd;
                     }
@@ -2421,8 +2433,8 @@ private:
             // In checked code, sema already lowered type-level paths out of Member/MethodCall.
             // In raw/template mode (unchecked interface default bodies & inactive @target branches),
             // the parser leaves `Ordering.less` as Member and `FieldMask.new(...)` as MethodCall.
-            if (m_RawMode && !expr->m_Args.empty() && expr->m_Args[0] &&
-                expr->m_Args[0]->m_Kind == Expr::Kind::Name && !HasValueBinding(expr->m_Args[0]->m_Text))
+            if (m_RawMode && !expr->m_Args.empty() && expr->m_Args[0] && expr->m_Args[0]->m_Kind == Expr::Kind::Name &&
+                !HasValueBinding(expr->m_Args[0]->m_Text))
             {
                 size_t headEnd = k_End;
                 if (expr->m_Kind == Expr::Kind::MethodCall)
@@ -2631,10 +2643,10 @@ private:
                 if (!boundReceiverPrefix)
                 {
                     const auto k_Dots = FindTypeLevelDots(k_Start, headEnd, true);
-                    const char* k_Rule = headEnd < k_End ? "oo-syntax.type-level-call" : "oo-syntax.type-level-const";
+                    const char* rule = headEnd < k_End ? "oo-syntax.type-level-call" : "oo-syntax.type-level-const";
                     for (const size_t k_DotIdx : k_Dots)
                     {
-                        AddEdit(m_Tokens[k_DotIdx].m_Span, "::", k_Rule);
+                        AddEdit(m_Tokens[k_DotIdx].m_Span, "::", rule);
                     }
                 }
             }
@@ -2667,12 +2679,12 @@ private:
                     }
                 }
                 const auto k_Dots = FindTypeLevelDots(k_Start, headEnd, true);
-                const char* k_Rule = expr->m_DynSlot == Expr::k_FnPointerSlot ? "oo-syntax.type-level-fn-ptr"
-                                     : headEnd < k_End                        ? "oo-syntax.type-level-call"
-                                                                              : "oo-syntax.type-level-const";
+                const char* rule = expr->m_DynSlot == Expr::k_FnPointerSlot ? "oo-syntax.type-level-fn-ptr"
+                                   : headEnd < k_End                        ? "oo-syntax.type-level-call"
+                                                                            : "oo-syntax.type-level-const";
                 for (const size_t k_DotIdx : k_Dots)
                 {
-                    AddEdit(m_Tokens[k_DotIdx].m_Span, "::", k_Rule);
+                    AddEdit(m_Tokens[k_DotIdx].m_Span, "::", rule);
                 }
             }
             break;
@@ -2699,7 +2711,8 @@ private:
                     {
                         depth = std::max(0, depth - 1);
                     }
-                    else if (depth == 0 && (tok.m_Text == "=>" || (tok.m_Kind == Token::Kind::Word && tok.m_Text == "if")))
+                    else if (depth == 0 &&
+                             (tok.m_Text == "=>" || (tok.m_Kind == Token::Kind::Word && tok.m_Text == "if")))
                     {
                         headerEnd = i;
                         break;
@@ -2876,20 +2889,18 @@ auto CollectOoSyntaxMigrationResult(const Program& program, const Unit& unit) ->
     {
         Source betaSrc{unit.m_Source->m_Path, unit.m_Source->m_Text, {}};
         Module betaMod;
-        if (TryParse(betaSrc, tokens, betaMod,
-                     ParseOptions{.m_Layout = nullptr,
-                                  .m_ScanReport = nullptr,
-                                  .m_LanguageMode = LanguageMode::Beta2026}))
+        if (TryParse(
+                betaSrc, tokens, betaMod,
+                ParseOptions{.m_Layout = nullptr, .m_ScanReport = nullptr, .m_LanguageMode = LanguageMode::Beta2026}))
         {
             return {};
         }
     }
     Source rawSrc{unit.m_Source->m_Path, unit.m_Source->m_Text, {}};
     Module rawMod;
-    const bool k_HasRaw = TryParse(rawSrc, tokens, rawMod,
-                                   ParseOptions{.m_Layout = nullptr,
-                                                .m_ScanReport = nullptr,
-                                                .m_LanguageMode = LanguageMode::Legacy});
+    const bool k_HasRaw =
+        TryParse(rawSrc, tokens, rawMod,
+                 ParseOptions{.m_Layout = nullptr, .m_ScanReport = nullptr, .m_LanguageMode = LanguageMode::Legacy});
     std::string sha = Sha256Hex(unit.m_Source->m_Text);
     OoSyntaxMigrator migrator(program, unit, k_HasRaw ? &rawMod : nullptr, std::move(tokens), std::move(sha));
     return migrator.Run();

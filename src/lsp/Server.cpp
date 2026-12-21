@@ -992,8 +992,7 @@ auto RunLanguageServer(int argc, const char* const* argv) -> int
             if (!k_Mode)
             {
                 const auto k_Cli = k_ToolName;
-                std::fprintf(stderr,
-                             "%.*s lsp: invalid language mode '%s'; expected 'legacy' or '2026'\n",
+                std::fprintf(stderr, "%.*s lsp: invalid language mode '%s'; expected 'legacy' or '2026'\n",
                              static_cast<int>(k_Cli.size()), k_Cli.data(), argv[i] + 11);
                 return 1;
             }
@@ -1006,8 +1005,7 @@ auto RunLanguageServer(int argc, const char* const* argv) -> int
             if (!k_Mode)
             {
                 const auto k_Cli = k_ToolName;
-                std::fprintf(stderr,
-                             "%.*s lsp: invalid language mode '%s'; expected 'legacy' or '2026'\n",
+                std::fprintf(stderr, "%.*s lsp: invalid language mode '%s'; expected 'legacy' or '2026'\n",
                              static_cast<int>(k_Cli.size()), k_Cli.data(), argv[i]);
                 return 1;
             }
@@ -1015,9 +1013,9 @@ auto RunLanguageServer(int argc, const char* const* argv) -> int
             continue;
         }
         const auto k_Cli = k_ToolName;
-        std::fprintf(stderr, "%.*s lsp: unsupported option '%s'; usage: %.*s lsp [--stdio] [--language=<legacy|2026>]\n",
-                     static_cast<int>(k_Cli.size()), k_Cli.data(), argv[i], static_cast<int>(k_Cli.size()),
-                     k_Cli.data());
+        std::fprintf(
+            stderr, "%.*s lsp: unsupported option '%s'; usage: %.*s lsp [--stdio] [--language=<legacy|2026>]\n",
+            static_cast<int>(k_Cli.size()), k_Cli.data(), argv[i], static_cast<int>(k_Cli.size()), k_Cli.data());
         return 1;
     }
 #ifdef _WIN32

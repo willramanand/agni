@@ -27,10 +27,7 @@ struct ReachableInterface
 auto CanonicalInterfaceArgs(const std::vector<Type>& args) -> std::string;
 
 [[nodiscard]]
-auto FindInterfaceUnit(Program& program, const Interface& interface) -> Unit*;
-
-[[nodiscard]]
-auto FindInterfaceUnit(const Program& program, const Interface& interface) -> const Unit*;
+auto FindInterfaceUnit(const Program& program, const Interface& interface) -> Unit*;
 
 // Resolve explicit parent interfaces for all interfaces, enforce visibility/privacy
 // rules (C07), detect direct/indirect/expanding generic cycles (C05), and populate

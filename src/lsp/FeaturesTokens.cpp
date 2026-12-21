@@ -198,12 +198,14 @@ auto Server::SemanticData(Document& document, size_t from, size_t to) -> std::op
                 --start;
             }
             const auto k_Type = text.substr(start, reference.m_Span.m_Start - sepLen - start);
-            if (const auto k_Found =
-                    k_Type.empty() ? std::nullopt : ResolveTypeReference(*analysis->m_Program, 0, k_Type))
+            if (analysis->m_Program.has_value() && !k_Type.empty())
             {
-                tokens.push_back(
-                    {start, reference.m_Span.m_Start - sepLen, TypeOf(k_Found->m_Kind),
-                     ModifiersOf(*k_Found) & ~uint32_t{static_cast<uint32_t>(TokenModifier::Declaration)}});
+                if (const auto k_Found = ResolveTypeReference(*analysis->m_Program, 0, k_Type))
+                {
+                    tokens.push_back(
+                        {start, reference.m_Span.m_Start - sepLen, TypeOf(k_Found->m_Kind),
+                         ModifiersOf(*k_Found) & ~uint32_t{static_cast<uint32_t>(TokenModifier::Declaration)}});
+                }
             }
         }
     }

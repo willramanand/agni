@@ -17,7 +17,9 @@ const SCRATCH_BYTES: usize = 32768;
 const MAX_CHUNK_IN: usize = 0x40000000;
 
 fn oom_err(): CompressError {
-    return CompressError::io { error: IoError { kind: IoErrorKind::out_of_memory, code: 0 }, };
+    return CompressError::io {
+        error: IoError { kind: IoErrorKind::out_of_memory, code: 0 },
+    };
 }
 
 fn empty_stream(): sys::zng_stream {

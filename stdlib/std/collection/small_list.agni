@@ -296,10 +296,7 @@ mut fn SmallList.place(index: usize, value: T) {
 /// Inserts `value` at `index`, spilling or growing if needed; on failure `self` is unchanged.
 /// @fails out_of_memory The allocator refused the capacity needed for growth.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub mut fn SmallList<
-    T,
-    const N: usize
->.try_insert(index: usize, value: T) fails AllocError {
+pub mut fn SmallList<T, const N: usize>.try_insert(index: usize, value: T) fails AllocError {
     assert(index <= self.count, "SmallList: insert index out of range");
     if (self.count == self.room) {
         try self.try_reserve(1);

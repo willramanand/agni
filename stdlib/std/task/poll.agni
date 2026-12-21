@@ -491,7 +491,7 @@ pub(pkg) fn Poller.wake_handle(): usize {
 ///
 /// @fails Returns `io::IoError` if the OS refuses the socket.
 pub mut fn Poller.register(
-    
+
     sock: usize,
     token: u64,
     interest: u32
@@ -652,7 +652,7 @@ pub mut fn Poller.deregister(id: usize) {
 ///
 /// @fails Returns `io::IoError` if the OS wait fails.
 pub mut fn Poller.wait(
-    
+
     out: &mut ArrayList<PollEvent>,
     timeout: Duration?
 ): usize fails io_error::IoError {

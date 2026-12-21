@@ -73,7 +73,9 @@ chmod +x "$work/lldb"
 
 export AGNI_CLANG="$bin/clang" AGNI_CXX="$bin/clang++" AGNI_LLVM_VERSION="$version"
 export AGNI_LLVM_AR="$bin/llvm-ar" AGNI_LLVM_NM="$bin/llvm-nm"
-export AGNI_BUILD_JOBS=2 AGNI_VENDOR_CACHE="$work/build/vendor-cache"
+ci_jobs=$(nproc 2>/dev/null || echo 2)
+(( ci_jobs > 4 )) && ci_jobs=4
+export AGNI_BUILD_JOBS="${AGNI_BUILD_JOBS:-$ci_jobs}" AGNI_TIDY_JOBS="${AGNI_TIDY_JOBS:-$ci_jobs}" AGNI_VENDOR_CACHE="$work/build/vendor-cache"
 cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAGNI_PWSH="$pwsh" \
   -DCMAKE_CXX_COMPILER="$AGNI_CXX" -DAGNI_CLANG="$AGNI_CLANG" -DAGNI_LLVM_VERSION="$version" \
   -DAGNI_LLVM_AR="$AGNI_LLVM_AR" -DAGNI_LLVM_NM="$AGNI_LLVM_NM" \
@@ -91,7 +93,7 @@ if [[ "$mode" == --quality ]]; then
   cmake --build build --parallel "$AGNI_BUILD_JOBS"
   python3 -IB "$repo/scripts/check_compiler_layers.py" --build-dir build --config Release \
     --report build/compiler-layers.json
-  AGNI_TIDY_JOBS=2 cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality
+  cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality
   exit 0
 fi
 cmake --build build --parallel "$AGNI_BUILD_JOBS"

@@ -187,7 +187,8 @@ auto RenderDefaultExpr(const Expr& expr) -> std::string
         switch (expr.m_Literal)
         {
         case Expr::Literal::Number:
-            body = !expr.m_Text.empty() ? expr.m_Text : (expr.m_Constant ? FormatWide(*expr.m_Constant) : std::string{});
+            body =
+                !expr.m_Text.empty() ? expr.m_Text : (expr.m_Constant ? FormatWide(*expr.m_Constant) : std::string{});
             break;
         case Expr::Literal::Char:
             body = FormatDisplayChar(expr.m_Text, false);
@@ -240,7 +241,8 @@ auto RenderDefaultExpr(const Expr& expr) -> std::string
         }
         break;
     case Expr::Kind::Unary:
-        body = expr.m_Text + (expr.m_Args.empty() || !expr.m_Args[0] ? std::string{} : RenderDefaultExpr(*expr.m_Args[0]));
+        body =
+            expr.m_Text + (expr.m_Args.empty() || !expr.m_Args[0] ? std::string{} : RenderDefaultExpr(*expr.m_Args[0]));
         break;
     case Expr::Kind::Binary:
         if (expr.m_Args.size() >= 2 && expr.m_Args[0] && expr.m_Args[1])
@@ -490,16 +492,19 @@ auto DisplayFunction(const Function& function, std::string_view sourceText) -> s
             if (!sourceText.empty() && parameter.m_DefaultSpan.m_Start < parameter.m_DefaultSpan.m_End &&
                 parameter.m_DefaultSpan.m_End <= sourceText.size())
             {
-                auto isWs = [](char c) -> bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+                const auto k_IsWs = [](char c) -> bool
+                {
+                    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+                };
                 size_t at = parameter.m_DefaultSpan.m_Start;
-                while (at < parameter.m_DefaultSpan.m_End && isWs(sourceText[at]))
+                while (at < parameter.m_DefaultSpan.m_End && k_IsWs(sourceText[at]))
                 {
                     ++at;
                 }
                 if (at < parameter.m_DefaultSpan.m_End && sourceText[at] == '=')
                 {
                     ++at;
-                    while (at < parameter.m_DefaultSpan.m_End && isWs(sourceText[at]))
+                    while (at < parameter.m_DefaultSpan.m_End && k_IsWs(sourceText[at]))
                     {
                         ++at;
                     }
@@ -527,7 +532,7 @@ auto DisplayFunction(const Function& function, std::string_view sourceText) -> s
                         }
                         continue;
                     }
-                    if (isWs(k_C))
+                    if (k_IsWs(k_C))
                     {
                         space = !written.empty();
                         continue;
@@ -671,12 +676,12 @@ auto Describe(const Unit& owner, const Function& function) -> SymbolReference
 {
     const auto k_Names = KeywordPath(owner.m_Source->m_Text, function.m_Span, "fn");
     const bool k_Method = function.m_Name.find('.') != std::string::npos;
-    return Described(owner, k_Method ? SymbolReference::Kind::Method : SymbolReference::Kind::Function,
-                     FirstOr(k_Names, function.m_Span, true),
-                     ModuleLine(owner.m_Module) +
-                         DisplayFunction(function, owner.m_Source ? std::string_view(owner.m_Source->m_Text)
-                                                                  : std::string_view{}),
-                     function.m_PublicSymbol);
+    return Described(
+        owner, k_Method ? SymbolReference::Kind::Method : SymbolReference::Kind::Function,
+        FirstOr(k_Names, function.m_Span, true),
+        ModuleLine(owner.m_Module) +
+            DisplayFunction(function, owner.m_Source ? std::string_view(owner.m_Source->m_Text) : std::string_view{}),
+        function.m_PublicSymbol);
 }
 auto Describe(const Unit& owner, const Structure& structure) -> SymbolReference
 {

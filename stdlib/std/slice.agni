@@ -289,10 +289,7 @@ pub move fn Slice<T: AsciiCaseByte>.eq_ignore_ascii_case(other: Slice<T>): bool 
 }
 
 /// True when `self` contains `needle` byte-for-byte ignoring ASCII case (`A`..=`Z` vs `a`..=`z`).
-pub move fn Slice<T: AsciiCaseByte>.contains_ignore_ascii_case(
-    
-    needle: Slice<T>
-): bool {
+pub move fn Slice<T: AsciiCaseByte>.contains_ignore_ascii_case(needle: Slice<T>): bool {
     if (needle.is_empty()) {
         return true;
     }
@@ -997,7 +994,7 @@ pub move fn SliceMut<T: ops::Eq + ops::Order>.select_nth_unstable(index: usize) 
 
 /// Reorders elements by `compare` around `index`.
 pub move fn SliceMut.select_nth_unstable_by<F: Fn(&T, &T): ops::Ordering>(
-    
+
     index: usize,
     compare: F
 ) {
@@ -1008,10 +1005,7 @@ pub move fn SliceMut.select_nth_unstable_by<F: Fn(&T, &T): ops::Ordering>(
 /// failure leaving elements as a valid permutation).
 /// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub move fn SliceMut<T: ops::Eq + ops::Order>.try_sort_in(
-    
-    alloc: &AllocRef
-) fails AllocError {
+pub move fn SliceMut<T: ops::Eq + ops::Order>.try_sort_in(alloc: &AllocRef) fails AllocError {
     return try_sort_order_in<T>(move self, alloc);
 }
 
@@ -1057,7 +1051,7 @@ pub move fn SliceMut<T: ops::Eq + ops::Order>.sort() {
 /// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
 pub move fn SliceMut.try_sort_by_in<F: Fn(&T, &T): ops::Ordering>(
-    
+
     alloc: &AllocRef,
     compare: F
 ) fails AllocError {
@@ -1065,11 +1059,7 @@ pub move fn SliceMut.try_sort_by_in<F: Fn(&T, &T): ops::Ordering>(
 }
 
 /// `try_sort_by_in`; stops the program on allocation failure.
-pub move fn SliceMut.sort_by_in<F: Fn(&T, &T): ops::Ordering>(
-    
-    alloc: &AllocRef,
-    compare: F
-) {
+pub move fn SliceMut.sort_by_in<F: Fn(&T, &T): ops::Ordering>(alloc: &AllocRef, compare: F) {
     let sorted = match self.try_sort_by_in(alloc, move compare) {
         ok() => true,
         err(_e) => false, // fallback: error translated to domain error type
@@ -1080,10 +1070,7 @@ pub move fn SliceMut.sort_by_in<F: Fn(&T, &T): ops::Ordering>(
 /// Stable sort with comparator `compare` on the global heap, returning `AllocError` on failure.
 /// @fails out_of_memory The allocator could not reserve scratch space for the stable sort.
 /// @fails invalid_layout The requested storage size or alignment exceeds the supported layout bounds.
-pub move fn SliceMut.try_sort_by<F: Fn(&T, &T): ops::Ordering>(
-    
-    compare: F
-) fails AllocError {
+pub move fn SliceMut.try_sort_by<F: Fn(&T, &T): ops::Ordering>(compare: F) fails AllocError {
     let heap = AllocRef::heap();
     return try_sort_by_in_impl<T, F>(move self, &heap, move compare);
 }
@@ -1106,10 +1093,7 @@ pub move fn SliceMut.try_sort_by_key<
 }
 
 /// Stable sort by extracted key `key(&elem)` on the global heap.
-pub move fn SliceMut.sort_by_key<
-    K: ops::Eq + ops::Order,
-    F: Fn(&T): K
->(key: F) {
+pub move fn SliceMut.sort_by_key<K: ops::Eq + ops::Order, F: Fn(&T): K>(key: F) {
     let heap = AllocRef::heap();
     let sorted = match try_sort_key_in<T, K, F>(move self, &heap, move key) {
         ok() => true,

@@ -384,7 +384,7 @@ fn encode_rs_to_der(r: Slice<u8>, s: Slice<u8>, out: &mut u8[72]): usize? {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails entropy These cases belong to other operations on the shared error type.
 pub fn P256PublicKey.verify_asn1_der(
-    
+
     msg: Slice<u8>,
     sig_der: Slice<u8>
 ): bool fails CryptoError {
@@ -440,7 +440,7 @@ pub fn P256PublicKey.verify_asn1_der(
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails entropy These cases belong to other operations on the shared error type.
 pub fn P256PublicKey.verify_es256(
-    
+
     msg: Slice<u8>,
     sig_rs: Slice<u8>
 ): bool fails CryptoError {

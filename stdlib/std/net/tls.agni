@@ -697,7 +697,9 @@ pub fn Identity::from_der(
         cert_der.len() == 0 || key_der.len() == 0 || cert_der.len() > MAX_IDENTITY_BYTES ||
             key_der.len() > MAX_IDENTITY_BYTES
     ) {
-        return err(TlsError::with_detail(.invalid_input, "empty or oversized DER identity"));
+        return err(
+            TlsError::with_detail(.invalid_input, "empty or oversized DER identity")
+        );
     }
     /// SAFETY(ffi): `cert_der` and `key_der` are non-empty validated slices passed to `d2i_X509` and `d2i_AutoPrivateKey`, freeing partial handles on error.
     unsafe {
@@ -731,7 +733,9 @@ pub fn Identity::from_der(
                     awslc::EVP_PKEY_free(k);
                 }
                 awslc::X509_free(cert);
-                return err(TlsError::with_detail(.invalid_input, "invalid DER private key"));
+                return err(
+                    TlsError::with_detail(.invalid_input, "invalid DER private key")
+                );
             }
             if let pkey = pkey_opt {
                 if (awslc::X509_check_private_key(
@@ -771,7 +775,9 @@ pub fn Identity::from_pem(
         cert_pem.len() == 0 || key_pem.len() == 0 || cert_pem.len() > MAX_IDENTITY_BYTES ||
             key_pem.len() > MAX_IDENTITY_BYTES
     ) {
-        return err(TlsError::with_detail(.invalid_input, "empty or oversized PEM identity"));
+        return err(
+            TlsError::with_detail(.invalid_input, "empty or oversized PEM identity")
+        );
     }
     /// SAFETY(ffi): `cert_pem` and `key_pem` are non-empty slices wrapped in read-only `BIO_new_mem_buf` and parsed via `PEM_read_bio_*`, freeing BIOs and partial handles.
     unsafe {
@@ -935,7 +941,9 @@ fn copy_alpn(alpn: Slice<StringView>): ArrayList<String> fails TlsError {
     for (i in 0..alpn.len()) {
         let len = alpn[i].byte_len();
         if (len == 0 || len > 255) {
-            return err(TlsError::with_detail(.invalid_input, "invalid ALPN protocol label"));
+            return err(
+                TlsError::with_detail(.invalid_input, "invalid ALPN protocol label")
+            );
         }
         protos.push(String::from(alpn[i]));
     }
@@ -1270,7 +1278,9 @@ pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
     let min_v = proto_version_id(config.min_version);
     let max_v = proto_version_id(config.max_version);
     if (min_v > max_v) {
-        return err(TlsError::with_detail(.invalid_input, "min_version exceeds max_version"));
+        return err(
+            TlsError::with_detail(.invalid_input, "min_version exceeds max_version")
+        );
     }
     /// SAFETY(ffi): `CRYPTO_library_init()` and `ERR_clear_error()` initialize aws-lc and clear thread-local error state.
     unsafe {
@@ -1314,7 +1324,7 @@ pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
 ///
 /// @fails Returns `TlsError` if the TLS handshake or ALPN negotiation fails.
 pub fn ServerContext.accept<S: io_stream::Read + io_stream::Write>(
-    
+
     stream: S
 ): TlsStream<S> fails TlsError {
     let session = try self.new_session();
@@ -1533,7 +1543,9 @@ fn build_client_context(
     let min_v = proto_version_id(config.min_version);
     let max_v = proto_version_id(config.max_version);
     if (min_v > max_v) {
-        return err(TlsError::with_detail(.invalid_input, "min_version exceeds max_version"));
+        return err(
+            TlsError::with_detail(.invalid_input, "min_version exceeds max_version")
+        );
     }
     /// SAFETY(ffi): `CRYPTO_library_init()` and `ERR_clear_error()` initialize aws-lc and clear thread-local error state.
     unsafe {
@@ -1689,7 +1701,7 @@ pub fn ClientContext::new_sql(
 ///
 /// @fails Returns `TlsError` if `server_name` is invalid, verification fails, or handshake fails.
 pub fn ClientContext.connect<S: io_stream::Read + io_stream::Write>(
-    
+
     server_name: StringView,
     stream: S
 ): TlsStream<S> fails TlsError {
@@ -1701,7 +1713,7 @@ pub fn ClientContext.connect<S: io_stream::Read + io_stream::Write>(
 ///
 /// @fails Returns `TlsError` if `server_name` is invalid, verification fails, or handshake fails.
 pub fn ClientContext.connect_sql<S: io_stream::Read + io_stream::Write>(
-    
+
     server_name: StringView,
     verify_hostname: bool,
     stream: S
@@ -1715,10 +1727,7 @@ pub fn ClientContext.connect_sql<S: io_stream::Read + io_stream::Write>(
 /// until it returns `true`.
 ///
 /// @fails Returns `TlsError` if `server_name` is invalid or AWS-LC cannot allocate the session.
-pub fn ClientContext.new_session(
-    
-    server_name: StringView
-): TlsSession fails TlsError {
+pub fn ClientContext.new_session(server_name: StringView): TlsSession fails TlsError {
     return self.new_session_sql(server_name, self.verify_hostname);
 }
 
@@ -1726,7 +1735,7 @@ pub fn ClientContext.new_session(
 ///
 /// @fails Returns `TlsError` if `server_name` is invalid or AWS-LC cannot allocate the session.
 pub fn ClientContext.new_session_sql(
-    
+
     server_name: StringView,
     verify_hostname: bool
 ): TlsSession fails TlsError {
@@ -1846,7 +1855,7 @@ pub fn ClientContext.new_session_sql(
 ///
 /// @fails Returns `TlsError` if TCP connection or TLS handshake fails.
 pub fn ClientContext.connect_tcp(
-    
+
     host: StringView,
     port: u16
 ): TlsStream<TcpStream> fails TlsError {
@@ -2405,7 +2414,12 @@ pub fn tls_server_end_point(cert_der: Slice<u8>): ArrayList<u8> fails TlsError {
 /// Encrypted TLS stream wrapping an underlying byte stream `S: io::Read + io::Write`: a
 /// `TlsSession` plus the blocking loop that moves its ciphertext over `S`.
 /// SAFETY(owner): `TlsStream<S>` exclusively owns `inner: S` and `sess: TlsSession` (`Transfer`).
-pub struct TlsStream<S: io_stream::Read + io_stream::Write>: io_stream::Read, io_stream::Write, io_stream::Flush, unsafe Transfer {
+pub struct TlsStream<S: io_stream::Read + io_stream::Write>:
+    io_stream::Read,
+    io_stream::Write,
+    io_stream::Flush,
+    unsafe Transfer
+{
     inner: S;
     sess: TlsSession;
 }

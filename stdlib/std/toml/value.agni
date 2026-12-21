@@ -726,7 +726,7 @@ pub fn Table.get_array<ref T: Text>(key: T): &ArrayList<Value>? {
 /// Appends a new key and value and returns their insertion index. The caller checks uniqueness.
 /// @fails The entries or hash buckets could not grow.
 pub(pkg) mut fn Table.try_push_new_entry(
-    
+
     key: String,
     value: Value,
     flags: u8

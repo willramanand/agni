@@ -1255,7 +1255,7 @@ mut fn Parser.parse_array(): Value fails Error {
 }
 
 mut fn Parser.insert_dotted_rec(
-    
+
     cur: &mut Table,
     segs: Slice<String>,
     i: usize,
@@ -1324,7 +1324,7 @@ mut fn Parser.insert_dotted_rec(
 }
 
 mut fn Parser.insert_dotted_kv(
-    
+
     target_root: &mut Table,
     segs: ArrayList<String>,
     val: Value,
@@ -1482,7 +1482,7 @@ fn resolve_table_path(
 }
 
 mut fn Parser.navigate_header_rec(
-    
+
     cur: &mut Table,
     segs: Slice<String>,
     i: usize,
@@ -1670,7 +1670,7 @@ mut fn Parser.navigate_header_rec(
 }
 
 mut fn Parser.navigate_header(
-    
+
     root: &mut Table,
     segs: ArrayList<String>,
     is_aot: bool,
@@ -1691,10 +1691,7 @@ mut fn Parser.navigate_header(
     return ok(path);
 }
 
-mut fn Parser.parse_table_header(
-    
-    root: &mut Table
-): ArrayList<PathStep> fails Error {
+mut fn Parser.parse_table_header(root: &mut Table): ArrayList<PathStep> fails Error {
     let hdr_pos = self.pos;
     let len = self.bytes.len();
     self.pos += 1; // first '['

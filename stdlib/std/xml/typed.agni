@@ -719,11 +719,7 @@ pub interface Encode {
 
     /// Writes `self` as an XML element named `elem_name`.
     /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-    fn encode_xml_element(
-        
-        w: &mut Writer<WriteRef>,
-        elem_name: StringView
-    ) fails Error {
+    fn encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
         static_assert(
             !meta::has_hidden<Self>(),
             "derived xml::Encode needs every field pub or @meta::fields(\"all\")"
@@ -903,7 +899,7 @@ pub fn bool.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn bool.encode_xml_element(
-    
+
     w: &mut Writer<WriteRef>,
     elem_name: StringView
 ) fails Error {
@@ -953,11 +949,7 @@ pub fn i8.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn i8.encode_xml_element(
-    
-    w: &mut Writer<WriteRef>,
-    elem_name: StringView
-) fails Error {
+pub fn i8.encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
@@ -1004,11 +996,7 @@ pub fn i16.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn i16.encode_xml_element(
-    
-    w: &mut Writer<WriteRef>,
-    elem_name: StringView
-) fails Error {
+pub fn i16.encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
@@ -1055,11 +1043,7 @@ pub fn i32.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn i32.encode_xml_element(
-    
-    w: &mut Writer<WriteRef>,
-    elem_name: StringView
-) fails Error {
+pub fn i32.encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
@@ -1106,11 +1090,7 @@ pub fn i64.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn i64.encode_xml_element(
-    
-    w: &mut Writer<WriteRef>,
-    elem_name: StringView
-) fails Error {
+pub fn i64.encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
@@ -1158,7 +1138,7 @@ pub fn isize.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn isize.encode_xml_element(
-    
+
     w: &mut Writer<WriteRef>,
     elem_name: StringView
 ) fails Error {
@@ -1208,11 +1188,7 @@ pub fn u8.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn u8.encode_xml_element(
-    
-    w: &mut Writer<WriteRef>,
-    elem_name: StringView
-) fails Error {
+pub fn u8.encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
@@ -1259,11 +1235,7 @@ pub fn u16.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn u16.encode_xml_element(
-    
-    w: &mut Writer<WriteRef>,
-    elem_name: StringView
-) fails Error {
+pub fn u16.encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
@@ -1310,11 +1282,7 @@ pub fn u32.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn u32.encode_xml_element(
-    
-    w: &mut Writer<WriteRef>,
-    elem_name: StringView
-) fails Error {
+pub fn u32.encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
@@ -1361,11 +1329,7 @@ pub fn u64.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn u64.encode_xml_element(
-    
-    w: &mut Writer<WriteRef>,
-    elem_name: StringView
-) fails Error {
+pub fn u64.encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
@@ -1413,7 +1377,7 @@ pub fn usize.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn usize.encode_xml_element(
-    
+
     w: &mut Writer<WriteRef>,
     elem_name: StringView
 ) fails Error {
@@ -1485,11 +1449,7 @@ pub fn f32.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn f32.encode_xml_element(
-    
-    w: &mut Writer<WriteRef>,
-    elem_name: StringView
-) fails Error {
+pub fn f32.encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
@@ -1558,11 +1518,7 @@ pub fn f64.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn f64.encode_xml_element(
-    
-    w: &mut Writer<WriteRef>,
-    elem_name: StringView
-) fails Error {
+pub fn f64.encode_xml_element(w: &mut Writer<WriteRef>, elem_name: StringView) fails Error {
     return encode_scalar_element(self, w, elem_name);
 }
 
@@ -1602,16 +1558,13 @@ pub fn std::string::String.is_encode_scalar_xml(): bool {
 }
 /// Appends `self`'s UTF-8 bytes into `out`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
-pub fn std::string::String.encode_xml_scalar(
-    
-    out: &mut ArrayList<u8>
-) fails Error {
+pub fn std::string::String.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
     return push_bytes(out, self.view().bytes());
 }
 /// Encodes `self` as `<elem_name>...</elem_name>`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn std::string::String.encode_xml_element(
-    
+
     w: &mut Writer<WriteRef>,
     elem_name: StringView
 ) fails Error {
@@ -1667,10 +1620,7 @@ pub fn Option<T: Encode>.is_encode_scalar_xml(): bool {
 }
 /// Encodes the inner value if present; fails `.type_mismatch` on `null`.
 /// @fails An absent value cannot be represented by a scalar XML value.
-pub fn Option<T: Encode>.encode_xml_scalar(
-    
-    out: &mut ArrayList<u8>
-) fails Error {
+pub fn Option<T: Encode>.encode_xml_scalar(out: &mut ArrayList<u8>) fails Error {
     if let inner = self {
         return inner.encode_xml_scalar(out);
     }
@@ -1679,7 +1629,7 @@ pub fn Option<T: Encode>.encode_xml_scalar(
 /// Encodes the inner value if present, or writes nothing for `null`.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn Option<T: Encode>.encode_xml_element(
-    
+
     w: &mut Writer<WriteRef>,
     elem_name: StringView
 ) fails Error {
@@ -1705,7 +1655,7 @@ pub fn collection_array_list::ArrayList<T: Decode>::default_xml(
 /// Decodes one repeated child element and appends it to `self`.
 /// @fails Reports malformed XML or a value incompatible with the requested element or scalar type.
 pub mut fn collection_array_list::ArrayList<T: Decode>.decode_xml_append_item(
-    
+
     r: &mut Reader<SliceReader>
 ) fails Error {
     try r.note_item();
@@ -1732,7 +1682,7 @@ collection_array_list::ArrayList<T: Encode> impl Encode;
 /// Encodes each element of `self` as a repeated `<elem_name>` element.
 /// @fails Reports values that cannot be encoded as XML or a failure producing the output.
 pub fn collection_array_list::ArrayList<T: Encode>.encode_xml_element(
-    
+
     w: &mut Writer<WriteRef>,
     elem_name: StringView
 ) fails Error {

@@ -610,7 +610,7 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactiveSpans)
             iface.m_Poisoned = m_R.ReadBool();
             iface.m_Placeholder = m_R.ReadBool();
             const uint8_t k_IfaceFlags = m_R.ReadU8();
-            if (m_R.m_Failed || (k_IfaceFlags & ~uint8_t{3u}) != 0)
+            if (m_R.m_Failed || (static_cast<unsigned>(k_IfaceFlags) & ~3u) != 0u)
             {
                 m_R.Fail();
                 return;
@@ -686,7 +686,8 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactiveSpans)
                     else
                     {
                         const Interface* resolved = ResolveIface(slotIface).second;
-                        if (!resolved || iface.m_EffectiveSlots[j].m_RequirementIndex >= resolved->m_Requirements.size())
+                        if (!resolved ||
+                            iface.m_EffectiveSlots[j].m_RequirementIndex >= resolved->m_Requirements.size())
                         {
                             m_R.Fail();
                             return;
@@ -883,7 +884,7 @@ void AstReader::ReadUnitBlob(Module& m, std::vector<Span>& inactiveSpans)
             }
             cd.m_OwnerEnumeration = m_R.ReadBool();
             const uint8_t k_CdFlags = m_R.ReadU8();
-            if (m_R.m_Failed || (k_CdFlags & ~uint8_t{3u}) != 0)
+            if (m_R.m_Failed || (static_cast<unsigned>(k_CdFlags) & ~3u) != 0u)
             {
                 m_R.Fail();
                 return;

@@ -1338,8 +1338,9 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
                         return false;
                     }
                     const Expr* cur = st.m_Place.Get();
-                    while (cur && (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
-                                   cur->m_Kind == Expr::Kind::Dereference) &&
+                    while (cur &&
+                           (cur->m_Kind == Expr::Kind::Member || cur->m_Kind == Expr::Kind::Index ||
+                            cur->m_Kind == Expr::Kind::Dereference) &&
                            !cur->m_Args.empty())
                     {
                         cur = cur->m_Args[0].Get();

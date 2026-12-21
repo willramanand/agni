@@ -975,7 +975,7 @@ pub fn UdpSocket.local_addr(): SocketAddr fails io_error::IoError {
 /// Sends `payload` as a single UDP datagram to `target` without special ECN marking.
 /// @fails Reports socket or destination errors. Check progress before resending a batch.
 pub fn UdpSocket.send_to(
-    
+
     payload: Slice<u8>,
     target: SocketAddr
 ): usize fails io_error::IoError {
@@ -985,7 +985,7 @@ pub fn UdpSocket.send_to(
 /// Sends `payload` as a single UDP datagram to `target` marked with `ecn`.
 /// @fails Reports socket or destination errors. Check progress before resending a batch.
 pub fn UdpSocket.send_to_ecn(
-    
+
     payload: Slice<u8>,
     target: SocketAddr,
     ecn: Ecn
@@ -1632,10 +1632,7 @@ fn posix_recv_from_impl(
 /// Truncated payload or control data consumes the datagram and reports message_too_long.
 /// The next call receives the following datagram.
 /// @fails Propagates input errors from the underlying stream or operating system.
-pub fn UdpSocket.recv_from(
-    
-    buf: SliceMut<u8>
-): RecvPacket fails io_error::IoError {
+pub fn UdpSocket.recv_from(buf: SliceMut<u8>): RecvPacket fails io_error::IoError {
     var empty_dst: u8 = 0;
     var dst_ptr: u8* = &raw mut empty_dst;
     /// SAFETY(raw-rw): `buf.len() != 0` checked before taking `&raw mut buf[0]` for synchronous `recv_from_impl`.
@@ -1680,10 +1677,7 @@ pub fn UdpSocket.readable(): Readable {
 /// (`timed_out`), or `ctx` is cancelled from any thread (`cancelled`).
 ///
 /// @fails Returns `io::IoError` if polling the UDP socket fails or the wake object cannot be created.
-pub fn UdpSocket.wait_readable(
-    
-    ctx: &Context
-): wait::WaitOutcome fails io_error::IoError {
+pub fn UdpSocket.wait_readable(ctx: &Context): wait::WaitOutcome fails io_error::IoError {
     return net_wait::wait(self.raw_socket(), .readable, ctx);
 }
 
@@ -1782,7 +1776,7 @@ fn posix_poll_readable(
 
 /// Polls socket readability on an external wake slot (for composite leaves such as QUIC).
 pub fn UdpSocket.poll_readable(
-    
+
     registration: &mut WakeSlot,
     cx: &mut task::Cx
 ): task::Poll<io_error::IoError?> {

@@ -86,11 +86,7 @@ pub fn VerifyingKey.as_bytes(): &u8[32] {
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails entropy These cases belong to other operations on the shared error type.
-pub fn VerifyingKey.verify(
-    
-    message: Slice<u8>,
-    signature: &Signature
-) fails CryptoError {
+pub fn VerifyingKey.verify(message: Slice<u8>, signature: &Signature) fails CryptoError {
     var ok_sig: c_int = 0;
     /// SAFETY(ffi): `data_ptr(message)` is valid for `message.len()`, `signature.bytes` is 64B, and `self.bytes` is 32B for `ED25519_verify`.
     unsafe {

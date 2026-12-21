@@ -306,7 +306,7 @@ pub mut fn Buffer.fmt_char(value: char, align: i64): bool {
 
 // Writes `magnitude` in `radix` with at least `digits` digits, after `sign` (0 = none).
 mut fn Buffer.digits(
-    
+
     magnitude: u64,
     sign: u8,
     radix: u64,
@@ -343,13 +343,7 @@ mut fn Buffer.digits(
 
 /// An unsigned integer hole. `spec` = `D` / `X` / `x` / `B` (checked by the compiler); signed `X` /
 /// `x` / `B` holes arrive here as their two's-complement bits.
-pub mut fn Buffer.fmt_unsigned(
-    
-    value: u64,
-    align: i64,
-    spec: u8,
-    digits: u64
-): bool {
+pub mut fn Buffer.fmt_unsigned(value: u64, align: i64, spec: u8, digits: u64): bool {
     if (spec == 0x58) {
         self.digits(value, 0, 16, true, digits, align);
     } else if (spec == 0x78) {
@@ -364,7 +358,7 @@ pub mut fn Buffer.fmt_unsigned(
 
 /// A signed integer hole in decimal (`D`).
 pub mut fn Buffer.fmt_signed(
-    
+
     value: i64,
     bits: u64,
     align: i64,
@@ -381,7 +375,7 @@ pub mut fn Buffer.fmt_signed(
 /// A float hole: `spec` 0 = the shortest text that parses back to the same value (`f32` digits when
 /// `bits` is 32), `F` = fixed with `digits` fraction digits; see `float_text`.
 pub mut fn Buffer.fmt_float(
-    
+
     value: f64,
     bits: u64,
     align: i64,
@@ -435,11 +429,7 @@ pub mut fn Buffer.write_f32(value: f32) fails FormatOverflow {
 /// on the exact binary value: `2.675` at 2 -> `"2.67"` (its exact value is 2.67499..), `0.125` at 2
 /// -> `"0.12"`, `-0.001` at 2 -> `"-0.00"`. Whole or nothing, like `write`.
 /// @fails full The formatted bytes do not fit in the remaining destination space.
-pub mut fn Buffer.write_f64_fixed(
-    
-    value: f64,
-    digits: u32
-) fails FormatOverflow {
+pub mut fn Buffer.write_f64_fixed(value: f64, digits: u32) fails FormatOverflow {
     self.fmt_begin();
     self.fmt_float(value, 64, 0, 0x46, digits);
     return self.settle();
@@ -447,11 +437,7 @@ pub mut fn Buffer.write_f64_fixed(
 
 /// `write_f64_fixed` on the exact value of an `f32` (`0.1f32` at 9 -> `"0.100000001"`).
 /// @fails full The formatted bytes do not fit in the remaining destination space.
-pub mut fn Buffer.write_f32_fixed(
-    
-    value: f32,
-    digits: u32
-) fails FormatOverflow {
+pub mut fn Buffer.write_f32_fixed(value: f32, digits: u32) fails FormatOverflow {
     self.fmt_begin();
     self.fmt_float(value as f64, 32, 0, 0x46, digits);
     return self.settle();
@@ -591,12 +577,7 @@ mut fn Formatter.write_zeros(count: u64): bool {
     return true;
 }
 
-mut fn Formatter.write_ascii_padded(
-    
-    text: Slice<u8>,
-    zeros: u64,
-    align: i64
-): bool {
+mut fn Formatter.write_ascii_padded(text: Slice<u8>, zeros: u64, align: i64): bool {
     let width = (text.len() as u64) + zeros;
     if (!self.write_spaces(lead_spaces(align, width))) {
         return false;
@@ -614,7 +595,7 @@ mut fn Formatter.write_ascii_padded(
 }
 
 mut fn Formatter.write_digits(
-    
+
     magnitude: u64,
     sign: u8,
     radix: u64,
@@ -724,13 +705,7 @@ pub mut fn Formatter.fmt_char(value: char, align: i64): bool {
 }
 
 /// Unsigned integer hole (`fmt::Handler`).
-pub mut fn Formatter.fmt_unsigned(
-    
-    value: u64,
-    align: i64,
-    spec: u8,
-    digits: u64
-): bool {
+pub mut fn Formatter.fmt_unsigned(value: u64, align: i64, spec: u8, digits: u64): bool {
     if (spec == 0x58) {
         return self.write_digits(value, 0, 16, true, digits, align);
     }
@@ -745,7 +720,7 @@ pub mut fn Formatter.fmt_unsigned(
 
 /// Signed integer hole (`fmt::Handler`).
 pub mut fn Formatter.fmt_signed(
-    
+
     value: i64,
     bits: u64,
     align: i64,
@@ -760,7 +735,7 @@ pub mut fn Formatter.fmt_signed(
 
 /// Floating-point hole (`fmt::Handler`).
 pub mut fn Formatter.fmt_float(
-    
+
     value: f64,
     bits: u64,
     align: i64,
