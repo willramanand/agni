@@ -328,12 +328,12 @@ class ChangedScope(unittest.TestCase):
         self.assertEqual(self.scope_after("src/.clang-tidy"), self.sources)
 
     def test_committed_gate_rejects_local_module_and_profile_edits(self):
-        self.fixture({"cmake/Quality.cmake": "", "scripts/cpp-style.yaml": "",
+        self.fixture({"cmake/Quality.cmake": "", "STYLE_GUIDE.md": "",
                       ".github/workflows/release.yml": "", "scripts/package_release.py": ""})
         with mock.patch.object(check_cpp, "ROOT", WORK), \
                 mock.patch.object(sys, "argv", ["check_cpp.py", "--require-committed", "--tidy-only"]):
-            for name in ("cmake/Quality.cmake", "scripts/cpp-style.yaml",
-                         "scripts/check_cpp_style.py", "tools/x/new.cmake",
+            for name in ("cmake/Quality.cmake", "STYLE_GUIDE.md",
+                         "scripts/check_host_standard.py", "tools/x/new.cmake",
                          ".github/workflows/release.yml", "scripts/package_release.py"):
                 with self.subTest(name=name):
                     path = WORK / name

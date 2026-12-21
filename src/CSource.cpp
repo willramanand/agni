@@ -197,10 +197,14 @@ auto HostSystemIncludeRoots() -> std::vector<Fs::path>
             }
         }
     };
-    const std::string k_Configured = NativeTools::UseCapturedSdk() ? CRUX_HOST_INCLUDE : "";
-    if (!k_Configured.empty())
+    std::string configured;
+    if (NativeTools::UseCapturedSdk())
     {
-        k_AppendAll(SplitIncludeEnv(k_Configured));
+        configured = CRUX_HOST_INCLUDE;
+    }
+    if (!configured.empty())
+    {
+        k_AppendAll(SplitIncludeEnv(configured));
     }
     if (const auto k_EnvInc = TryEnvironmentValue("INCLUDE"); k_EnvInc && *k_EnvInc && !(*k_EnvInc)->empty())
     {
@@ -956,13 +960,17 @@ auto PrepareCSources(const Graph& graph, const FeatureSets& featureSets, const T
                         baseArgv.emplace_back("-isystem");
                         baseArgv.push_back(k_BuiltinInc->string());
                     }
-                    const std::string k_HostInc = NativeTools::UseCapturedSdk() ? CRUX_HOST_INCLUDE : "";
-                    for (const auto& sysInc : SplitIncludeEnv(k_HostInc))
+                    std::string hostInc;
+                    if (NativeTools::UseCapturedSdk())
+                    {
+                        hostInc = CRUX_HOST_INCLUDE;
+                    }
+                    for (const auto& sysInc : SplitIncludeEnv(hostInc))
                     {
                         baseArgv.emplace_back("-isystem");
                         baseArgv.push_back(sysInc.string());
                     }
-                    if (k_HostInc.empty())
+                    if (hostInc.empty())
                     {
                         if (const auto k_EnvInc = TryEnvironmentValue("INCLUDE");
                             k_EnvInc && *k_EnvInc && !(*k_EnvInc)->empty())

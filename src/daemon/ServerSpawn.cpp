@@ -145,7 +145,7 @@ auto DaemonSpawnServerProcess(const Fs::path& compilerExe, std::optional<uint64_
                 ::close(k_DevNull);
             }
         }
-        daemon_close_inherited_fds();
+        DaemonCloseInheritedFds();
         (void)::chdir("/");
         std::vector<char*> cargv;
         cargv.reserve(args.size() + 1);

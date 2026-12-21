@@ -21,8 +21,8 @@ foreach(gate IN ITEMS tidy quality)
   add_dependencies(${gate} quality-inputs)
 endforeach()
 
-# The migration profile is isolated from the root policy. These checks require
-# matching LLVM extras, which ordinary build/test-only machines need not have.
+# Agni C++ Engineering Standard 1.1 gate across all first-party host C++ files.
+# Requires matching LLVM extras, which ordinary build/test-only machines need not have.
 add_custom_target(host-standard
   COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_host_standard.py"
     --build-dir "${CMAKE_CURRENT_BINARY_DIR}"
@@ -36,15 +36,8 @@ add_custom_target(host-standard
   COMMAND "$<TARGET_FILE:agni-borrow-options-core-tests>"
   COMMAND "$<TARGET_FILE:agni-markdown-recovery-tests>"
   COMMAND "$<TARGET_FILE:agni-json-tests>"
-  DEPENDS agni-host-profile-tests agni-calling-convention-tests agni-count-tests agni-json-escape-tests
-    agni-borrow-options-core-tests agni-markdown-recovery-tests agni-json-tests
+  DEPENDS quality-inputs agni-host-profile-tests agni-calling-convention-tests agni-count-tests
+    agni-json-escape-tests agni-borrow-options-core-tests agni-markdown-recovery-tests
+    agni-json-tests
   VERBATIM)
-add_custom_target(cpp-style
-  COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cpp_style.py"
-    --build-dir "${CMAKE_CURRENT_BINARY_DIR}"
-  COMMAND "${Python3_EXECUTABLE}" -IB "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_cpp_style.py"
-    --build-dir "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>"
-    --coverage-report "${CMAKE_CURRENT_BINARY_DIR}/style-coverage-$<CONFIG>.json"
-  VERBATIM)
-add_dependencies(cpp-style host-standard)
 add_dependencies(quality host-standard)

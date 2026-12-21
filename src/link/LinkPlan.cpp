@@ -383,7 +383,7 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
 #ifdef __linux__
     if (k_Portable)
     {
-        const auto k_Clang = NativeTools::clang();
+        const auto k_Clang = NativeTools::Clang();
         if (k_Clang.empty())
         {
             return std::unexpected("missing driver (set AGNI_CLANG to an absolute path)");

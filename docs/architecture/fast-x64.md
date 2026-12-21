@@ -3,7 +3,7 @@
 > Status — implemented. Reviewed at `79c559ca0`.
 
 The `agni_fast_x64` library emits COFF for Windows x64 and ELF64 for Linux x64.
-Its [driver API](../../src/backend/x64/emit_x64.h) accepts one code generation
+Its [driver API](../../src/backend/x64/EmitX64.hpp) accepts one code generation
 unit (CGU) at a time. The driver chooses the backend, manages cache entries
 and invokes LLVM when required. The fast emitter links to `crux_frontend`
 for typed lowering. It has no LLVM or linker dependency.
@@ -16,17 +16,17 @@ checks while lowering. `EmitCguFastX64` returns owned bytes on success and
 a fallback reason on rejection. Allocation failure propagates. The driver
 keeps successful units and retries only the rejected ones with LLVM.
 
-[The sink](../../src/backend/x64/sink.h) owns one unit's records. IR types
+[The sink](../../src/backend/x64/Sink.hpp) owns one unit's records. IR types
 belong to the enclosing emission call. Per-function indices and symbolic
-references stay valid across vector reallocations. [The encoder](../../src/backend/x64/function.h)
+references stay valid across vector reallocations. [The encoder](../../src/backend/x64/Function.hpp)
 borrows that state, assigns stack slots and returns code, relocations and
-source line entries. [The ABI planner](../../src/backend/x64/abi.cc) assigns
+source line entries. [The ABI planner](../../src/backend/x64/Abi.cpp) assigns
 the same signature at the call site and the callee. See the
 [variadic call rules](fast-sysv-variadics.md).
 
-[The object model](../../src/backend/x64/object.h) preserves section and
-symbol order. The [COFF](../../src/backend/x64/coff.cc) and
-[ELF](../../src/backend/x64/elf.cc) writers resolve relocations and emit
+[The object model](../../src/backend/x64/Object.hpp) preserves section and
+symbol order. The [COFF](../../src/backend/x64/Coff.cpp) and
+[ELF](../../src/backend/x64/Elf.cpp) writers resolve relocations and emit
 the target's unwind records. The sink associates Windows function sections
 with their unwind entries. See [section groups and retention](fast-x64-comdat.md).
 
@@ -34,7 +34,7 @@ with their unwind entries. See [section groups and retention](fast-x64-comdat.md
 
 Build `agni-fast-x64-tests` and run `ctest -R '^fast-x64-contract$'` in the
 build directory. This exercises both object formats on either host. The
-[fixture suite](../../tests/backend/x64/backend_test.cc) checks complete
+[fixture suite](../../tests/backend/x64/BackendTests.cpp) checks complete
 object fingerprints against the pre-split emitter at `4b9cc393a`, including
 large section tables and debug records. A mismatch calls for inspecting
 the changed bytes before updating any expectation.

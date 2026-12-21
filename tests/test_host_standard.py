@@ -36,7 +36,7 @@ class HostFixtures(unittest.TestCase):
             policy.MODULES.get(module),
             {"JsonEscape.cpp": "cpp_source", "JsonEscape.hpp": "cpp_header"},
         )
-        expected = (policy.STANDARD / ".clang-format").read_bytes()
+        policy.check_no_nested_configs(ROOT)
         module_keys = sorted(policy.MODULES.keys())
         for folder, roles in policy.MODULES.items():
             directory = ROOT / folder
@@ -46,11 +46,14 @@ class HostFixtures(unittest.TestCase):
                 if other != folder and other.startswith(folder + "/")
             ] + list(policy.NON_HOST_SUBDIRS.get(folder, ()))
             with self.subTest(folder=folder):
-                self.assertEqual((directory / ".clang-format").read_bytes(), expected)
                 self.assertTrue(policy.inventory(directory, roles, submodules=submodules))
         with tempfile.TemporaryDirectory() as raw:
             copy = Path(raw)
-            (copy / ".clang-format").write_bytes(expected)
+            (copy / "src").mkdir()
+            (copy / "src/.clang-format").write_text("", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "nested"):
+                policy.check_no_nested_configs(copy)
+            (copy / "src/.clang-format").unlink()
             (copy / "JsonEscape.hpp").touch()
             (copy / "JsonEscape.cpp").touch()
             (copy / "Extra.cpp").touch()
@@ -319,7 +322,7 @@ class HostFixtures(unittest.TestCase):
                 "static_assert(k_Count == 2);\n",
                 encoding="utf-8",
             )
-            policy.style.run([PROGRAMS["compiler"], *policy.CXX_PROBE_FLAGS, driver])
+            policy.run([PROGRAMS["compiler"], *policy.CXX_PROBE_FLAGS, driver])
             driver.unlink()
             def_file = folder / "Tokens.def"
             def_file.write_text("TOKEN(Plus)\n", encoding="utf-8")

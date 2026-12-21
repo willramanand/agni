@@ -160,7 +160,7 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
 #ifdef _WIN32
         s.m_Pid = static_cast<uint64_t>(_getpid());
 #else
-        s.pid = static_cast<uint64_t>(::getpid());
+        s.m_Pid = static_cast<uint64_t>(::getpid());
 #endif
         s.m_UptimeSecs = static_cast<uint64_t>(
             std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - k_Started).count());
@@ -600,7 +600,7 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
                 const int64_t k_NowMs = k_ElapsedSinceStartMs();
                 const int64_t k_LastMs = lastActivityMs.load(std::memory_order_acquire);
                 if (k_NowMs >= k_LastMs &&
-                    static_cast<uint64_t>((k_NowMs - k_LastMs) / 1000) >= options.idle_timeout_secs)
+                    static_cast<uint64_t>((k_NowMs - k_LastMs) / 1000) >= options.m_IdleTimeoutSecs)
                 {
                     break;
                 }
@@ -651,13 +651,13 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
         DaemonFrame reqFrame;
         if (ReadFrameFromFd(clientFd, reqFrame, 5000))
         {
-            if (reqFrame.type == DaemonMsgType::StatusReq)
+            if (reqFrame.m_Type == DaemonMsgType::StatusReq)
             {
-                if (reqFrame.payload.empty())
+                if (reqFrame.m_Payload.empty())
                 {
-                    if (const auto k_Body = encode_status_resp(k_MakeStatus()))
+                    if (const auto k_Body = EncodeStatusResp(k_MakeStatus()))
                     {
-                        if (const auto k_RespBytes = encode_daemon_frame(DaemonMsgType::StatusResp, *k_Body))
+                        if (const auto k_RespBytes = EncodeDaemonFrame(DaemonMsgType::StatusResp, *k_Body))
                         {
                             (void)FdWriteExact(clientFd, k_RespBytes->data(), k_RespBytes->size(), 5000);
                         }
@@ -666,14 +666,14 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
                 lastActivityMs.store(k_ElapsedSinceStartMs(), std::memory_order_release);
                 continue;
             }
-            if (reqFrame.type == DaemonMsgType::StopReq)
+            if (reqFrame.m_Type == DaemonMsgType::StopReq)
             {
-                if (reqFrame.payload.empty())
+                if (reqFrame.m_Payload.empty())
                 {
                     shouldExit = true;
-                    if (const auto k_Body = encode_stop_resp(true))
+                    if (const auto k_Body = EncodeStopResp(true))
                     {
-                        if (const auto k_RespBytes = encode_daemon_frame(DaemonMsgType::StopResp, *k_Body))
+                        if (const auto k_RespBytes = EncodeDaemonFrame(DaemonMsgType::StopResp, *k_Body))
                         {
                             (void)FdWriteExact(clientFd, k_RespBytes->data(), k_RespBytes->size(), 5000);
                         }
@@ -681,10 +681,10 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
                 }
                 continue;
             }
-            if (reqFrame.type == DaemonMsgType::CompileReq)
+            if (reqFrame.m_Type == DaemonMsgType::CompileReq)
             {
                 DaemonCompileReq creq;
-                if (decode_compile_req(reqFrame.payload, creq) && creq.build_id == options.build_id)
+                if (DecodeCompileReq(reqFrame.m_Payload, creq) && creq.m_BuildId == options.m_BuildId)
                 {
                     if (compileWorker.TryEnqueue(PendingCompile{clientFd, std::move(creq)}))
                     {

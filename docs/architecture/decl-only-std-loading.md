@@ -2,9 +2,9 @@
 
 > Status — implemented. Reviewed at `a6b621128`.
 
-The [driver](../../src/driver/module_load.cc) selects declaration-only loading. [Opening a unit](../../src/modules/open_unit.cc) applies it to eligible standard library imports. Links to retired files below refer to the reviewed revision.
+The [driver](../../src/driver/ModuleLoad.cpp) selects declaration-only loading. [Opening a unit](../../src/modules/OpenUnit.cpp) applies it to eligible standard library imports. Links to retired files below refer to the reviewed revision.
 
-[The parser](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/parser.cpp), [the module loader](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/modules.cpp), [the typechecker](../../src/checker.cpp), [the borrow checker](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/borrowing.cpp), [the CLI driver](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/main.cpp), and [the stdlib snapshot](../../src/cache/snapshot/snapshot_writer.cc) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `agni check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
+[The parser](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/parser.cpp), [the module loader](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/modules.cpp), [the typechecker](../../src/Checker.cpp), [the borrow checker](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/borrowing.cpp), [the CLI driver](https://github.com/willramanand/agni/blob/a6b6211283a6c2572bb8ec8dbfb9581ab99c7bbf/src/main.cpp), and [the stdlib snapshot](../../src/cache/snapshot/SnapshotWriter.cpp) skip parsing, typechecking, and borrow-checking concrete, non-`const fn`, non-generic `shipped_std` function bodies during `agni check`. This implements L5.3 in [the language simplification roadmap](language-simplification-roadmap.md) alongside [L5.2 export indexing](export-index-l5-2.md).
 
 ## Mechanism
 

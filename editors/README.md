@@ -58,7 +58,7 @@ find references, document highlight, workspace symbols, rename (refused outside 
 workspace folders), semantic tokens, inlay hints (types, parameter names, borrow sources;
 settings `agni.inlayHints.*`), quick fixes (fill match arms, import, `let` -> `var`, make
 `pub`, `from NAME`), auto-import completion and call hierarchy. Package names appear by name,
-never as internal ids. See the [language server bounds](../src/lsp/bounds.h).
+never as internal ids. See the [language server bounds](../src/lsp/Bounds.hpp).
 
 Grammars:
 

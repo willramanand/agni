@@ -2,7 +2,7 @@
 
 > Status — implemented. Reviewed at `ede8f7fd7`.
 
-The [current session](../../src/driver/module_session.cc) selects parsed-AST reuse for [prefetch](../../src/modules/prefetch.cc), [serial loads](../../src/modules/open_unit.cc) and [export lookups](../../src/modules/exports.cc). Links to retired files below refer to the reviewed revision.
+The [current session](../../src/driver/ModuleSession.cpp) selects parsed-AST reuse for [prefetch](../../src/modules/Prefetch.cpp), [serial loads](../../src/modules/OpenUnit.cpp) and [export lookups](../../src/modules/Exports.cpp). Links to retired files below refer to the reviewed revision.
 
 ## Motivation and Baseline
 

@@ -553,7 +553,7 @@ auto TryLoadRegistryToken(const RegistryConfig& cfg) -> std::expected<std::optio
         {
             return RegError("PKG0003", "AGNI_REGISTRY_TOKEN contains invalid token characters");
         }
-        return std::optional<std::string>(**k_EnvTok);
+        return *k_EnvTok;
     }
     const auto k_CfgDir = TryRegistryConfigDir();
     if (!k_CfgDir)

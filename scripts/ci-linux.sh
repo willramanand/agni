@@ -87,7 +87,7 @@ if [[ "$mode" == --quality ]]; then
   python3 -IB "$repo/scripts/check_compiler_layers.py"
   ctest --test-dir build -R '^(check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests)$' \
     --no-tests=error --output-on-failure
-  cmake --build build --target cpp-style
+  cmake --build build --target host-standard
   cmake --build build --parallel "$AGNI_BUILD_JOBS"
   python3 -IB "$repo/scripts/check_compiler_layers.py" --build-dir build --config Release \
     --report build/compiler-layers.json

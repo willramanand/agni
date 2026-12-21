@@ -6,15 +6,76 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
+import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
 import check_cpp
-import check_cpp_style as style
+import cpp_source
 
-STANDARD = ROOT / "tests/host"
+STANDARD = ROOT
+HOST_TESTS = ROOT / "tests/host"
+VERSIONS = set(json.loads((ROOT / "cmake/HostToolchains.json").read_text(encoding="utf-8"))["versions"])
+
+
+def run(command, *, cwd=ROOT, data=None):
+    result = subprocess.run(command, cwd=cwd, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode:
+        output = (result.stdout + result.stderr).decode("utf-8", errors="replace")
+        raise RuntimeError(f"{command[0]} exited {result.returncode}\n{output}")
+    return result.stdout
+
+
+def require_version(text, expected):
+    if expected not in VERSIONS or not re.search(rf"\bversion {re.escape(expected)}(?:\s|$)", text):
+        raise RuntimeError(f"expected a pinned LLVM release ({expected}), got {text.strip()}")
+
+
+def arguments(row):
+    if "arguments" in row:
+        return row["arguments"]
+    if os.name != "nt":
+        return shlex.split(row["command"])
+    import ctypes
+    split = ctypes.windll.shell32.CommandLineToArgvW
+    split.restype = ctypes.POINTER(ctypes.c_wchar_p)
+    count = ctypes.c_int()
+    argv = split(row["command"], ctypes.byref(count))
+    if not argv:
+        raise ctypes.WinError()
+    try:
+        return argv[:count.value]
+    finally:
+        ctypes.windll.kernel32.LocalFree(argv)
+
+
+def header_flags(header, row):
+    args = iter(arguments(row)[1:])
+    flags = []
+    for arg in args:
+        if arg == "-o":
+            next(args, None)
+        elif arg.startswith(("-include", "/FI", "-FI")):
+            raise RuntimeError(f"{header}: forced includes can hide missing prerequisites")
+        elif arg != "-c" and Path(arg) != Path(row["file"]):
+            flags.append(arg)
+    return flags
+
+
+def check_no_nested_configs(root=ROOT):
+    nested = sorted(
+        p.relative_to(root).as_posix()
+        for base in (root / "src", root / "tests")
+        if base.is_dir()
+        for p in base.rglob("*")
+        if p.is_file() and p.name in {".clang-format", ".clang-tidy"}
+    )
+    if nested:
+        raise RuntimeError(f"unexpected nested formatter/tidy config(s): {nested}")
 FILES = {"HostProfileTests.cpp": "cpp_test", "CallingConventionTests.cpp": "cpp_test",
          "ParseCountTests.cpp": "cpp_test", "JsonEscapeTests.cpp": "cpp_test",
          "BorrowOptionsTests.cpp": "cpp_test", "MarkdownRecoveryTests.cpp": "cpp_test",
@@ -1667,14 +1728,13 @@ PLATFORM_ONLY_SOURCES = {
 
 
 def inventory(folder, roles, submodules=()):
-    configs = POLICY.keys() if folder == STANDARD else {".clang-format"}
     sub_prefixes = tuple(sub.rstrip("/") + "/" for sub in submodules)
     names = {
         p.relative_to(folder).as_posix()
         for p in folder.rglob("*")
         if p.is_file() and p.suffix in CPP_SUFFIXES
         and not p.relative_to(folder).as_posix().startswith(sub_prefixes)
-    } - configs
+    }
     if not names or names != roles.keys():
         raise RuntimeError(f"missing or unclassified host inputs: {sorted(names ^ roles.keys())}")
     if len(set(map(str.casefold, names))) != len(names):
@@ -1714,14 +1774,14 @@ def tools(cache):
             raise RuntimeError(f"missing {tool} beside configured Clang in {directory}")
         paths[tool] = path
     for path in paths.values():
-        style.require_version(style.run([path, "--version"]).decode(), version)
+        require_version(run([path, "--version"]).decode(), version)
     return paths
 
 
 def format_twice(tool, name, source):
     command = [tool, "--style=file", "--fallback-style=none", f"--assume-filename={name}"]
-    formatted = style.run(command, data=source)
-    if style.run(command, data=formatted) != formatted:
+    formatted = run(command, data=source)
+    if run(command, data=formatted) != formatted:
         raise RuntimeError(f"{name}: formatting is not stable")
     return formatted
 
@@ -1734,7 +1794,7 @@ def commands_for(path, commands):
 
 
 def check_pragma(source):
-    text = style.cpp_source.without_comments(source).strip()
+    text = cpp_source.without_comments(source).strip()
     once = r"(?m)^[ \t]*#[ \t]*pragma[ \t]+once[ \t]*$"
     if not re.match(once, text) or len(re.findall(once, text)) != 1:
         raise RuntimeError("expected one leading #pragma once")
@@ -1752,7 +1812,7 @@ def check_c_pragma(source):
 
 
 def check_fragment(source):
-    text = style.cpp_source.without_comments(source)
+    text = cpp_source.without_comments(source)
     if re.search(r"(?m)^[ \t]*#[ \t]*pragma[ \t]+once\b", text):
         raise RuntimeError("repeat-inclusion fragment must not use #pragma once")
     stripped = text.lstrip()
@@ -1803,15 +1863,15 @@ def check_c_header(programs, path, rows=None):
         probe = Path(temporary) / "HeaderProbe.c"
         probe.write_text(f'#include "{path.as_posix()}"\n' * 2, encoding="utf-8")
         if not rows:
-            style.run([programs["c_compiler"], *C_PROBE_FLAGS, probe])
-            style.run([programs["compiler"], *CXX_PROBE_FLAGS, probe])
+            run([programs["c_compiler"], *C_PROBE_FLAGS, probe])
+            run([programs["compiler"], *CXX_PROBE_FLAGS, probe])
             return
         for row in rows:
-            flags = style.header_flags(path, row)
+            flags = header_flags(path, row)
             c_flags = _c_probe_extra_flags(flags)
             cxx_flags = _strip_lang_flag(flags)
-            style.run([programs["c_compiler"], *c_flags, *C_PROBE_FLAGS, probe], cwd=row["directory"])
-            style.run([programs["compiler"], *cxx_flags, *CXX_PROBE_FLAGS, probe], cwd=row["directory"])
+            run([programs["c_compiler"], *c_flags, *C_PROBE_FLAGS, probe], cwd=row["directory"])
+            run([programs["compiler"], *cxx_flags, *CXX_PROBE_FLAGS, probe], cwd=row["directory"])
 
 
 def check_header(programs, path, rows, *, extra_flags=()):
@@ -1820,8 +1880,8 @@ def check_header(programs, path, rows, *, extra_flags=()):
         probe = Path(temporary) / "Include.cpp"
         probe.write_text(f'#include "{path.as_posix()}"\n' * 2, encoding="utf-8")
         for row in rows:
-            flags = style.header_flags(path, row)
-            style.run([programs["compiler"], *flags, *extra_flags, "-fsyntax-only", probe], cwd=row["directory"])
+            flags = header_flags(path, row)
+            run([programs["compiler"], *flags, *extra_flags, "-fsyntax-only", probe], cwd=row["directory"])
 
 
 def tidy_header_only(tidy, path, rows, *, extra_flags=()):
@@ -1829,9 +1889,9 @@ def tidy_header_only(tidy, path, rows, *, extra_flags=()):
         probe = Path(temporary) / "HeaderTidy.cpp"
         probe.write_text(f'#include "{path.as_posix()}"\n', encoding="utf-8")
         for row in rows:
-            flags = style.header_flags(path, row)
-            style.run([*tidy, f"--header-filter={re.escape(path.name)}$", probe, "--", *flags, *extra_flags],
-                      cwd=row["directory"])
+            flags = header_flags(path, row)
+            run([*tidy, f"--header-filter={re.escape(path.name)}$", probe, "--", *flags, *extra_flags],
+                cwd=row["directory"])
 
 
 def _file_sha256(path, memo):
@@ -1903,7 +1963,7 @@ def _header_only_rows(path, commands_by_file, consumers_by_header, owned_units):
                 pending.append(resolved_consumer)
     for candidate in candidates:
         for row in commands_by_file.get(candidate, ()):
-            flags_key = (row["directory"], tuple(style.header_flags(path, row)))
+            flags_key = (row["directory"], tuple(header_flags(path, row)))
             if flags_key not in seen:
                 seen.add(flags_key)
                 if candidate in owned_units:
@@ -1918,13 +1978,12 @@ def _header_only_rows(path, commands_by_file, consumers_by_header, owned_units):
 
 
 def check(build, config, report, *, jobs=None, use_cache=True):
-    files = inventory(STANDARD, FILES)
-    role_map = {STANDARD / name: role for name, role in FILES.items()}
+    check_no_nested_configs(ROOT)
+    files = inventory(HOST_TESTS, FILES)
+    role_map = {HOST_TESTS / name: role for name, role in FILES.items()}
     module_keys = sorted(MODULES.keys())
     for folder, roles in MODULES.items():
         directory = ROOT / folder
-        if (directory / ".clang-format").read_bytes() != (STANDARD / ".clang-format").read_bytes():
-            raise RuntimeError(f"{folder}: unexpected formatter policy")
         submodules = [
             other[len(folder) + 1:]
             for other in module_keys
@@ -1942,13 +2001,8 @@ def check(build, config, report, *, jobs=None, use_cache=True):
         raise RuntimeError(f"wrong host configuration: {config}")
     programs = tools(cache)
     tidy = [programs["clang-tidy"], f"--config-file={STANDARD / '.clang-tidy'}"]
-    migrated_header_dirs = sorted(MODULES.keys()) + ["tests/host"]
-    migrated_header_regex = "(^|[/\\\\])(" + "|".join(
-        re.escape(d).replace("/", "[/\\\\]") for d in migrated_header_dirs
-    ) + ")[/\\\\]"
-    tidy_scoped = [*tidy, f"--header-filter={migrated_header_regex}"]
-    style.run([*tidy, "--verify-config"])
-    enabled = set(style.run([*tidy, "--list-checks"]).decode().splitlines()[1:])
+    run([*tidy, "--verify-config"])
+    enabled = set(run([*tidy, "--list-checks"]).decode().splitlines()[1:])
     enabled = {key.strip() for key in enabled if key.strip()}
     if RULES - enabled:
         raise RuntimeError(f"missing host diagnostics: {sorted(RULES - enabled)}")
@@ -2012,18 +2066,18 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                     if not rows:
                         raise RuntimeError(f"missing host command: {sibling}")
                     for row in rows:
-                        args = style.arguments(row)
+                        args = arguments(row)
                         if Path(args[0]).resolve() != programs["compiler"].resolve():
                             raise RuntimeError(f"{path}: host compiler mismatch")
                         validate_flags(args)
-                    first = style.cpp_source.without_comments(sibling.read_text(encoding="utf-8")).lstrip()
+                    first = cpp_source.without_comments(sibling.read_text(encoding="utf-8")).lstrip()
                     if not first.startswith(f'#include "{path.relative_to(ROOT / "src").as_posix()}"'):
                         raise RuntimeError(f"{sibling}: expected the matching header first")
                     tasks.append((path, role, rel, rows, True, None))
                 else:
                     rows, has_owned_consumer = _header_only_rows(path, commands_by_file, consumers_by_header, owned_units)
                     for row in rows:
-                        args = style.arguments(row)
+                        args = arguments(row)
                         if Path(args[0]).resolve() != programs["compiler"].resolve():
                             raise RuntimeError(f"{path}: host compiler mismatch")
                         if has_owned_consumer:
@@ -2038,7 +2092,7 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                     continue
                 raise RuntimeError(f"missing host command: {path}")
             for row in rows:
-                args = style.arguments(row)
+                args = arguments(row)
                 if Path(args[0]).resolve() != programs["compiler"].resolve():
                     raise RuntimeError(f"{path}: host compiler mismatch")
                 validate_flags(args)
@@ -2060,7 +2114,7 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                 hasher.update(str(has_owned_consumer).encode("utf-8"))
                 for row in rows:
                     hasher.update(row["directory"].encode("utf-8"))
-                    for arg in style.arguments(row):
+                    for arg in arguments(row):
                         hasher.update(arg.encode("utf-8"))
                         hasher.update(b"\0")
                 for dep in deps:
@@ -2076,7 +2130,7 @@ def check(build, config, report, *, jobs=None, use_cache=True):
             if use_cache and key is not None and stamp_in.get(rel) == key:
                 return rel, len(rows), key, True
             source = path.read_bytes()
-            for token in style.cpp_source.LEXEME.finditer(source.decode("utf-8")):
+            for token in cpp_source.LEXEME.finditer(source.decode("utf-8")):
                 if re.match(r"/[/*]\s*clang-format\s+off\b", token[0]):
                     raise RuntimeError(f"{path}: disabled host formatting")
             if format_twice(programs["clang-format"], path, source) != source:
@@ -2093,7 +2147,7 @@ def check(build, config, report, *, jobs=None, use_cache=True):
             elif role == "cpp_source_platform_other":
                 return rel, 0, key, False
             else:
-                style.run([*tidy_scoped, "-p", database, path])
+                run([*tidy, "-p", database, path])
             return rel, len(rows), key, False
 
         # Schedule largest translation units first for best parallel load balance.

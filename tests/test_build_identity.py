@@ -17,9 +17,9 @@ def source_controls(root):
     # Discover these independently of both Ninja and the identity manifest.
     # A missing dependency must fail even if both lists omit it.
     patterns = {
-        "driver": ({".cc", ".cpp"}, r"^\s*int\s+(?:Agni::)?RunFileAttempt\s*\("),
+        "driver": ({".cc", ".cpp"}, r"^\s*(?:int|auto)\s+(?:Agni::)?RunFileAttempt\s*\("),
         "diagnostics": ({".inc"}, r"^\s*DIAGNOSTIC\s*\(\s*E0001\s*,"),
-        "LLVM API": ({".def", ".inc"}, r"^\s*\w+\s*\(\s*LLVMParseIRInContext2\s*\)"),
+        "LLVM API": ({".def", ".inc"}, r"^\s*\w+\s*\(\s*(?:\w+\s*,\s*)?LLVMParseIRInContext2\s*\)"),
         "config": ({".in"}, r'^\s*#define\s+\w+\s+"@PROJECT_VERSION@"'),
     }
     found = {}

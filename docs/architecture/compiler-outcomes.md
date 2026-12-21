@@ -74,7 +74,7 @@ failure. The cases live in
 [RequirementsTests.cpp](../../tests/sema/RequirementsTests.cpp).
 
 The `type-parser` CTest runs the cases in
-[parser_test.cc](../../tests/syntax/parser_test.cc). They check recovery order,
+[ParserTests.cpp](../../tests/syntax/ParserTests.cpp). They check recovery order,
 poisoned members, partial bodies, limits and lazy rollback. Use
 `analysis-cancel` for cancellation and `borrow-model` and `borrow-diff` for
 borrow behavior. When changing a boundary, also exercise the caller's failure,

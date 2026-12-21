@@ -854,12 +854,12 @@ auto FdWriteExact(int fd, const void* src, size_t len, int timeoutMs) -> bool
 
 auto ReadFrameFromFd(int fd, DaemonFrame& out, int timeoutMs) -> bool
 {
-    std::array<char, daemon_header_bytes> hdr{};
+    std::array<char, k_DaemonHeaderBytes> hdr{};
     if (!FdReadExact(fd, hdr.data(), hdr.size(), timeoutMs))
     {
         return false;
     }
-    if (std::memcmp(hdr.data(), daemon_magic, sizeof(daemon_magic)) != 0)
+    if (std::memcmp(hdr.data(), k_DaemonMagic, sizeof(k_DaemonMagic)) != 0)
     {
         return false;
     }
@@ -871,16 +871,16 @@ auto ReadFrameFromFd(int fd, DaemonFrame& out, int timeoutMs) -> bool
     {
         return false;
     }
-    if (ver != daemon_protocol_version || !ValidMsgType(typeRaw) || payloadLen > daemon_max_frame_bytes)
+    if (ver != k_DaemonProtocolVersion || !ValidMsgType(typeRaw) || payloadLen > k_DaemonMaxFrameBytes)
     {
         return false;
     }
-    out.version = ver;
-    out.type = static_cast<DaemonMsgType>(typeRaw);
-    out.payload.resize(payloadLen);
-    if (payloadLen > 0 && !FdReadExact(fd, out.payload.data(), payloadLen, timeoutMs))
+    out.m_Version = ver;
+    out.m_Type = static_cast<DaemonMsgType>(typeRaw);
+    out.m_Payload.resize(payloadLen);
+    if (payloadLen > 0 && !FdReadExact(fd, out.m_Payload.data(), payloadLen, timeoutMs))
     {
-        out.payload.clear();
+        out.m_Payload.clear();
         return false;
     }
     return true;

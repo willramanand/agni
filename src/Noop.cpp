@@ -27,6 +27,7 @@
 #include <charconv>
 #include <cstdlib>
 #include <expected>
+#include <fstream>
 #include <mutex>
 #include <sstream>
 #include <stdexcept>
@@ -102,11 +103,11 @@ auto SampleProcessMemory() -> ProcessMemorySample
     }
 #else
 #ifdef __linux__
-    if (std::FILE* statm = std::fopen("/proc/self/statm", "r"))
+    if (std::ifstream statm("/proc/self/statm"); statm)
     {
         unsigned long long sizePages = 0;
         unsigned long long residentPages = 0;
-        if (std::fscanf(statm, "%llu %llu", &sizePages, &residentPages) == 2)
+        if (statm >> sizePages >> residentPages)
         {
             const long k_PageSize = ::sysconf(_SC_PAGESIZE);
             if (k_PageSize > 0)
@@ -114,7 +115,6 @@ auto SampleProcessMemory() -> ProcessMemorySample
                 sample.m_WorkingSetBytes = static_cast<uint64_t>(residentPages) * static_cast<uint64_t>(k_PageSize);
             }
         }
-        std::fclose(statm);
     }
 #endif
     struct rusage ru{};

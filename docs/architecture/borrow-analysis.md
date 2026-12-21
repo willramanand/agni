@@ -9,26 +9,26 @@ in both directions until a coordinator owns that scheduling.
 
 ## Following a check
 
-Start at [the borrow pass](../../src/analysis/borrow_pass.cc). It selects units,
-applies summary bits when permitted, infers receiver views and runs [the body engine](../../src/borrow/run.cc). The coordinator supplies the current worker’s counter to each replay. The engine has no dependency on driver accounting.
+Start at [the borrow pass](../../src/analysis/BorrowPass.cpp). It selects units,
+applies summary bits when permitted, infers receiver views and runs [the body engine](../../src/borrow/Run.cpp). The coordinator supplies the current worker’s counter to each replay. The engine has no dependency on driver accounting.
 The parallel pass collects results in unit order. On worker failure it restores
 diagnostics, warnings and taint marks before the serial retry. Retain that
 order even when a work queue visits the most expensive units first.
 
-- [cfg.h](../../src/borrow/cfg.h) and [ssa.h](../../src/borrow/ssa.h) describe
+- [Cfg.hpp](../../src/borrow/Cfg.hpp) and [Ssa.hpp](../../src/borrow/Ssa.hpp) describe
   checked statements, control flow and liveness. Pinning also reads the CFG.
-- [places.h](../../src/borrow/places.h) describes paths and their overlap.
-  [place_index.h](../../src/borrow/place_index.h) owns the per-body index and
-  interned sets. [undo.h](../../src/borrow/undo.h) rolls back speculative fills.
-- [view.h](../../src/borrow/view.h) owns the dense state interface.
-  [flow_state.h](../../src/borrow/flow_state.h) supplies storage and joins.
-  [sparse.h](../../src/borrow/sparse.h) tracks loan regions.
-- [replay.cc](../../src/borrow/replay.cc) handles dense replay of sparse
-  decisions. Keep charge points in [work.h](../../src/borrow/work.h) stable.
+- [Places.hpp](../../src/borrow/Places.hpp) describes paths and their overlap.
+  [PlaceIndex.hpp](../../src/borrow/PlaceIndex.hpp) owns the per-body index and
+  interned sets. [Undo.hpp](../../src/borrow/Undo.hpp) rolls back speculative fills.
+- [View.hpp](../../src/borrow/View.hpp) owns the dense state interface.
+  [FlowState.hpp](../../src/borrow/FlowState.hpp) supplies storage and joins.
+  [Sparse.hpp](../../src/borrow/Sparse.hpp) tracks loan regions.
+- [Replay.cpp](../../src/borrow/Replay.cpp) handles dense replay of sparse
+  decisions. Keep charge points in [Work.hpp](../../src/borrow/Work.hpp) stable.
   A changed first error or budget refusal is observable even when the
   eventual verdict agrees.
-- Editors consume [facts.h](../../src/borrow/facts.h). The driver reads
-  [pinning.h](../../src/borrow/pinning.h) for the subsequent pinning pass.
+- Editors consume [Facts.hpp](../../src/borrow/Facts.hpp). The driver reads
+  [Pinning.hpp](../../src/borrow/Pinning.hpp) for the subsequent pinning pass.
 
 ## Retiring the remaining dependencies
 

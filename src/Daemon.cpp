@@ -320,7 +320,7 @@ auto DaemonShouldBypass(int argc, const char* const* argv) -> bool
 #else
     if (environ)
     {
-        for (char** cur = environ; *cur != nullptr; ++cur)
+        for (char* const* cur = environ; *cur != nullptr; ++cur)
         {
             const std::string_view k_Entry(*cur);
             const size_t k_Eq = k_Entry.find('=');
@@ -475,7 +475,7 @@ auto CollectDaemonClientEnv() -> std::vector<std::pair<std::string, std::string>
 #else
     if (environ)
     {
-        for (char** cur = environ; *cur != nullptr; ++cur)
+        for (char* const* cur = environ; *cur != nullptr; ++cur)
         {
             const std::string_view k_Entry(*cur);
             const size_t k_Eq = k_Entry.find('=');

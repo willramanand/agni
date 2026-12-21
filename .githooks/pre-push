@@ -59,7 +59,7 @@ cpp_gate_path() {
     CMakeLists.txt|*/CMakeLists.txt|*.cmake) return 0 ;;
     .clang-format|*/.clang-format|.clang-tidy|*/.clang-tidy|.githooks/pre-push) return 0 ;;
     scripts/build.ps1|scripts/build-linux.sh|scripts/check_cpp.py|scripts/check-cpp.ps1) return 0 ;;
-    scripts/check_cpp_style.py|scripts/cpp-style.yaml|tests/test_cpp_style.py|.github/workflows/cpp-quality.yml) return 0 ;;
+    STYLE_GUIDE.md|scripts/check_host_standard.py|tests/test_host_standard.py|.github/workflows/cpp-quality.yml) return 0 ;;
     scripts/ci-linux.sh|.github/workflows/linux.yml) return 0 ;;
     scripts/compiler_layers.toml|scripts/check_compiler_layers.py|tests/test_compiler_layers.py|scripts/check_compiler_graph.py|tests/test_compiler_graph.py|docs/architecture/compiler-sources.csv) return 0 ;;
     features.toml|scripts/gen_features.py|scripts/gen_arch_intrinsics.py|scripts/gen_nonprintable.py) return 0 ;;
@@ -123,7 +123,7 @@ wt=""
 enter_tree() {
   if [ "$(git -C "$root" rev-parse HEAD)" = "$1" ] && git -C "$root" diff --quiet HEAD -- \
      && [ -z "$(git -C "$root" ls-files --others --exclude-standard -- \
-       src include cmake runtime third_party tools tests stdlib examples scripts .githooks features.toml \
+       src include cmake runtime third_party tools tests stdlib examples scripts .githooks STYLE_GUIDE.md features.toml \
        docs/manual docs/architecture/compiler-sources.csv .github/workflows \
        ':(glob)**/CMakeLists.txt' ':(glob)**/*.cmake' ':(glob)**/.clang-format' ':(glob)**/.clang-tidy')" ]; then
     dir=$root
@@ -181,10 +181,9 @@ cpp_gate() {
       python3 "$dir/scripts/check_cpp.py" --build-dir "$build" --require-committed
     fi
   fi
-  # Older commits may predate the pilot target. Only inspect the pushed tree.
-  if [ -f "$dir/scripts/check_cpp_style.py" ]; then
-    progress "Google C++ style"
-    cmake --build "$build" --target cpp-style
+  if [ -f "$dir/scripts/check_host_standard.py" ]; then
+    progress "Agni host standard"
+    cmake --build "$build" --target host-standard
   fi
   progress "core smoke (30 tests)"
   ctest --test-dir "$build" -R "$PRE_PUSH_TESTS" -j 8 --no-tests=error --output-on-failure

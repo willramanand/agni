@@ -12,7 +12,7 @@ Design note for **L10.1** ([roadmap](language-simplification-roadmap.md#8-phase-
    - `async fn` / `unsafe async fn` / `async gen fn` / `gen fn` inside `interface` bodies (`require` signature + `;` / default `{ .. }` block parsed cleanly before reporting `E0901`, preventing misleading `E0003` syntax cascades and poisoning cleanly via `recover_member` + `recover`).
    - `async fn(...)` / `async [gen] fn [move ...](...)` / `new async fn(...)` closure expressions (`closure_literal` parses capture lists, parameter lists, and bodies before emitting `E0901`).
    - Top-level and receiver `async gen fn` declarations (`pub` / `unsafe` / `@task::..` annotations recognized; body parsed before reporting `E0901` so cursor recovery stays clean).
-2. **Async recursion workaround hint ([src/async_transform.cpp](../../src/async_transform.cpp)):**
+2. **Async recursion workaround hint ([src/AsyncTransform.cpp](../../src/AsyncTransform.cpp)):**
    - Consolidated both `transform_bodies` and `async_transform_instance` recursive frame error sites into `fail_recursive_async(...)`, keeping the `E0901` diagnostic code while attaching a structured `related` note recommending the manual state machine workaround (`struct` + `impl task::Operation` with explicit heap-allocated storage via `new`).
 
 ### Verification

@@ -16,32 +16,28 @@ identifies names and bytes that must remain readable.
 
 ## Host standard and rollout
 
-[Agni C++ Engineering Standard 1.1](../../tests/host/STYLE_GUIDE.md)
-supersedes the original Google layout proposal. The guide and its two
-companion files live together in the qualification subtree. The two
-Markdown hard breaks use backslashes so the file passes the whitespace gate.
-The formatter and tidy files retain the supplied bytes.
+[Agni C++ Engineering Standard 1.1](../../STYLE_GUIDE.md)
+supersedes the original Google layout proposal and now governs the repository
+root via [.clang-format](../../.clang-format) and
+[.clang-tidy](../../.clang-tidy). The two Markdown hard breaks use backslashes
+so the file passes the whitespace gate. The formatter and tidy files retain the
+supplied bytes, and no nested `.clang-format` or `.clang-tidy` overrides exist
+under `src/` or `tests/`.
 
-Use PascalCase `.cpp` and `.hpp` names for new host work, with `#pragma once`
-in ordinary headers. Reserve `.h` for C consumers. Older source-map destinations
-record the previous plan until each component's path migration. Existing
-directory gates continue to check those directories during the transition.
-Keep their negative controls until the new checks cover the same consumers.
-Do not use a style rewrite to change C exports or persisted field values.
+Use PascalCase `.cpp` and `.hpp` names for all first-party host work, with
+`#pragma once` in ordinary headers. Reserve `.h` for C consumers. Do not use a
+style rewrite to change C exports or persisted field values.
 
-The first production targets qualified under `agni_host_core` are `agni_abi`,
-`agni_count` and `agni_json_escape`. Their standalone tests link only the
-owning leaf archive (`CallingConventionTests`, `ParseCountTests`,
-`JsonEscapeTests`). Shared headers remain usable by C++20 consumers. All 38
-first-party C++ compiler and tool targets now compile per target under C++23
-with extensions disabled, while `-fno-exceptions -fno-rtti` remains limited to
-independently qualified `agni_host_core` leaves. `host-standard` currently
-verifies 10 files and 290 enabled `clang-tidy` checks across actual target
-flags, file roles, two formatter passes, naming and result-handling fixtures,
-header isolation and repeated inclusion. Run it with the toolchain selected by
-[the host manifest](../../cmake/HostToolchains.json). The C++23 library probe
-requires `__cpp_lib_expected >= 202211L` and exercises all four monadic
-operations, including a void result. No source-language changes are involved.
+All 41 first-party C++ compiler and tool libraries plus all C++ test and fuzz
+executables compile under `agni_host_core` (C++23, `-fno-exceptions -fno-rtti`,
+`-Wall -Wextra -Wconversion -Wshadow -Wswitch-enum -Werror`). `host-standard`
+verifies all 1,487 first-party host files and 290 enabled `clang-tidy` checks
+across actual target flags, file roles, two formatter passes, naming and
+result-handling fixtures, header isolation and repeated inclusion. Run it with
+the toolchain selected by [the host manifest](../../cmake/HostToolchains.json).
+The C++23 library probe requires `__cpp_lib_expected >= 202211L` and exercises
+all four monadic operations, including a void result. No source-language changes
+are involved.
 
 ## Starting evidence
 

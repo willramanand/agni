@@ -130,16 +130,24 @@ def tidy_files(command, sources, build, env, root=ROOT, jobs=1):
 SOURCE_EXTENSIONS = {".cpp", ".cc", ".cxx"}
 HEADER_EXTENSIONS = {".h", ".hpp", ".hh", ".hxx"}
 TEXT_EXTENSIONS = {".in", ".inc", ".def"}
-TIDY_GLOBAL_INPUTS = {".clang-tidy", "cmake/HostToolchains.json", "CMakeLists.txt", "scripts/check_cpp.py",
-                      "scripts/check-cpp.ps1", ".githooks/pre-push"}
+TIDY_GLOBAL_INPUTS = {".clang-tidy", "STYLE_GUIDE.md", "cmake/HostToolchains.json", "CMakeLists.txt",
+                      "scripts/check_cpp.py", "scripts/check-cpp.ps1", "scripts/check_host_standard.py",
+                      ".githooks/pre-push"}
 
 # Keep untracked build inputs in sync with the hook's enter_tree check. A new
 # module or local policy must not change the checks for an existing commit.
 CHECKED_PATHS = (
     "src", "tests", "include", "cmake", "runtime", "third_party", "tools", "stdlib",
-    "scripts", ".githooks", "features.toml", "docs/manual", "docs/architecture/compiler-sources.csv",
-    ".github/workflows", ":(glob)**/CMakeLists.txt", ":(glob)**/*.cmake",
-    ":(glob)**/.clang-format", ":(glob)**/.clang-tidy",
+    "scripts", ".githooks", "STYLE_GUIDE.md", "features.toml", "docs/manual",
+    "docs/architecture/compiler-sources.csv", ".github/workflows", ":(glob)**/CMakeLists.txt",
+    ":(glob)**/*.cmake", ":(glob)**/.clang-format", ":(glob)**/.clang-tidy",
+)
+NON_HOST_PREFIXES = (
+    "tests/bind_c/",
+    "tests/fuzz/bind_c/",
+    "tests/ergonomics/",
+    "tests/std_os/",
+    "tests/vendor/",
 )
 
 
@@ -149,8 +157,11 @@ def global_tidy_input(name):
 
 
 def inventory(root):
-    files = sorted(path for directory in (root / "src", root / "tests")
-                   for path in directory.rglob("*") if path.is_file())
+    files = sorted(
+        path for directory in (root / "src", root / "tests")
+        for path in directory.rglob("*")
+        if path.is_file() and not path.relative_to(root).as_posix().startswith(NON_HOST_PREFIXES)
+    )
     sources = [path for path in files if path.suffix.lower() in SOURCE_EXTENSIONS]
     if not sources:
         raise RuntimeError("no C++ sources discovered under src/ or tests/")
@@ -404,8 +415,13 @@ def check(args, report):
         formatter=find_tool("clang-format",args.clang_format,cache)
         report["formatter"] = formatter
         run([formatter,"--version"])
-        if args.fix_format: run([formatter,"-i","--style=file",*map(str,sources+headers)])
-        run([formatter,"--dry-run","--Werror","--style=file",*map(str,sources+headers)])
+        targets = [path.relative_to(ROOT).as_posix() for path in sources + headers]
+        batch_size = 150
+        if args.fix_format:
+            for offset in range(0, len(targets), batch_size):
+                run([formatter, "-i", "--style=file", *targets[offset:offset + batch_size]])
+        for offset in range(0, len(targets), batch_size):
+            run([formatter, "--dry-run", "--Werror", "--style=file", *targets[offset:offset + batch_size]])
     if not args.format_only:
         if not (build/"compile_commands.json").is_file():
             raise RuntimeError(f"missing {build/'compile_commands.json'}; {BUILD_FIRST}")
