@@ -258,11 +258,12 @@ auto FileRequest::ParseLinkOption(const std::string& arg, Source& source) -> boo
         // Windows accepts `//server/share`, but lld-link can read a leading
         // slash as an option. The Windows driver passes `\\server\share`.
         // Cross-host COFF linking relies on lld-link's POSIX path fallback.
-        bool optionLike = false;
 #ifdef _WIN32
-        optionLike = k_Archive.starts_with('/');
+        const bool k_OptionLike = k_Archive.starts_with('/');
+#else
+        constexpr bool k_OptionLike = false;
 #endif
-        if (k_Archive.empty() || optionLike || !Fs::path(k_Archive).is_absolute())
+        if (k_Archive.empty() || k_OptionLike || !Fs::path(k_Archive).is_absolute())
         {
             return RecordRequestFailure(source, "E0005", "--link-archive requires an absolute file path");
         }

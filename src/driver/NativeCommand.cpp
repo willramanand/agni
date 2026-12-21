@@ -247,10 +247,12 @@ auto NativeCommandPlan::AddExports(Source& source, std::vector<std::string>& lin
 auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& linkExtra) const
     -> std::expected<size_t, std::string>
 {
-    size_t linkerCpuBudget = 0;
-    if (m_FileRequest.m_LibraryKind != "static")
+    if (m_FileRequest.m_LibraryKind == "static")
     {
-        auto finalLinkThreads = linkThreads;
+        return size_t{0};
+    }
+    const auto [k_CpuBudget, k_FinalLinkThreads] = [&]() -> std::pair<size_t, size_t>
+    {
 #ifdef _WIN32
         // lld-link records all expanded options in the PDB. A variable /threads or
         // /opt:lldltojobs changes its GUID and the executable even with /Brepro.
@@ -260,39 +262,36 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
         {
             if (SingleProcessorGroup())
             {
-                linkerCpuBudget = linkThreads;
-                finalLinkThreads = 0;
+                return {linkThreads, 0};
             }
-            else
-            {
-                finalLinkThreads = 1;
-            }
+            return {0, 1};
         }
 #endif
-        const auto k_Tuned = ReleaseLinkArguments(m_FileRequest.m_OptLevel);
-        linkExtra.insert(linkExtra.end(), k_Tuned.begin(), k_Tuned.end());
-        const auto k_GcArgs = DeadStripLinkArguments(m_FilePlan.m_Selected->os,
-                                                     m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None);
-        linkExtra.insert(linkExtra.end(), k_GcArgs.begin(), k_GcArgs.end());
-        const auto k_ThreadArgs = LinkerThreadArguments(m_FilePlan.m_Selected->os, finalLinkThreads);
-        linkExtra.insert(linkExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
-        if (m_FilePlan.m_ThinLto)
+        return {0, linkThreads};
+    }();
+    const auto k_Tuned = ReleaseLinkArguments(m_FileRequest.m_OptLevel);
+    linkExtra.insert(linkExtra.end(), k_Tuned.begin(), k_Tuned.end());
+    const auto k_GcArgs =
+        DeadStripLinkArguments(m_FilePlan.m_Selected->os, m_FileRequest.m_DebugLevel != LoweringOptions::Debug::None);
+    linkExtra.insert(linkExtra.end(), k_GcArgs.begin(), k_GcArgs.end());
+    const auto k_ThreadArgs = LinkerThreadArguments(m_FilePlan.m_Selected->os, k_FinalLinkThreads);
+    linkExtra.insert(linkExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
+    if (m_FilePlan.m_ThinLto)
+    {
+        const auto k_ThinltoCache = m_Cache / "thinlto-cache";
+        std::error_code dirEc;
+        Fs::create_directories(k_ThinltoCache, dirEc);
+        if (dirEc)
         {
-            const auto k_ThinltoCache = m_Cache / "thinlto-cache";
-            std::error_code dirEc;
-            Fs::create_directories(k_ThinltoCache, dirEc);
-            if (dirEc)
-            {
-                return std::unexpected("cannot create ThinLTO cache directory " + k_ThinltoCache.string() + ": " +
-                                       dirEc.message());
-            }
-            const auto k_LtoArgs = ThinLtoLinkArguments(m_FilePlan.m_Selected->os, k_ThinltoCache,
-                                                        m_FileRequest.m_OptLevel, finalLinkThreads);
-            linkExtra.insert(linkExtra.end(), k_LtoArgs.begin(), k_LtoArgs.end());
+            return std::unexpected("cannot create ThinLTO cache directory " + k_ThinltoCache.string() + ": " +
+                                   dirEc.message());
         }
+        const auto k_LtoArgs = ThinLtoLinkArguments(m_FilePlan.m_Selected->os, k_ThinltoCache, m_FileRequest.m_OptLevel,
+                                                    k_FinalLinkThreads);
+        linkExtra.insert(linkExtra.end(), k_LtoArgs.begin(), k_LtoArgs.end());
     }
 
-    return linkerCpuBudget;
+    return k_CpuBudget;
 }
 auto NativeCommandPlan::Prepare(Source& source, const SharedDependencies& shared,
                                 const std::vector<std::string>& linkInputs, size_t linkThreads) const

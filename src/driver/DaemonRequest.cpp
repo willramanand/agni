@@ -109,14 +109,14 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
         {
             if (const auto k_V = Agni::ParseCount(k_Arg.substr(15)))
             {
-                idleOverride = *k_V;
+                idleOverride = k_V;
             }
         }
         else if (k_Arg.starts_with("--max-rss-mib="))
         {
             if (const auto k_V = Agni::ParseCount(k_Arg.substr(14)))
             {
-                maxRssOverride = *k_V;
+                maxRssOverride = k_V;
             }
         }
         else if (k_Arg.starts_with("--pool-slot="))

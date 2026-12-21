@@ -58,6 +58,7 @@ struct FileExport
         }
         return nullptr;
     }
+    [[nodiscard]]
     auto Validate(bool standaloneCheck) const -> std::expected<bool, const char*>;
 };
 } // namespace Agni

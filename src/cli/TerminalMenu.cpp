@@ -144,9 +144,13 @@ auto Mouse(std::string_view sequence) -> Event
             return {};
         }
         it = k_Parsed.ptr;
-        if (field != &y && (it == k_End || *it++ != ';'))
+        if (field != &y)
         {
-            return {};
+            if (it == k_End || *it != ';')
+            {
+                return {};
+            }
+            ++it;
         }
     }
     if (it != k_End || x == 0 || y == 0)
