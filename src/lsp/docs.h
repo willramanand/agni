@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "doc/doc_comment.h"
+#include "doc/DocComment.hpp"
 #include "lsp/bounds.h"
 #include "source/Span.hpp"
 

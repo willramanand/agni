@@ -7,10 +7,10 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "cache/manifest.h"
-#include "cache/object_store.h"
-#include "cache/products.h"
-#include "cache/stat_index.h"
+#include "cache/Manifest.hpp"
+#include "cache/ObjectStore.hpp"
+#include "cache/Products.hpp"
+#include "cache/StatIndex.hpp"
 namespace Agni {
 struct FileRequest;
 struct NoopProbe;

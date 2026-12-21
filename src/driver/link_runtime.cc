@@ -6,8 +6,8 @@
 #include <string_view>
 #include <system_error>
 
-#include "cache/products.h"
-#include "cache/stat_index.h"
+#include "cache/Products.hpp"
+#include "cache/StatIndex.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/build_identity.h"

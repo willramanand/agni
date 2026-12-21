@@ -2,7 +2,7 @@
 
 #include "base/Hash.hpp"
 #include "diagnostic_render.hpp"
-#include "package/error.h"
+#include "package/Error.hpp"
 #include "package/registry/Common.hpp"
 #include "package/registry/GzipCodec.hpp"
 

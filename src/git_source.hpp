@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "package/error.h"
+#include "package/Error.hpp"
 
 // RF2.c PK.1 (docs/history.md#packages `## PK.1 Git dependencies`): git + rev
 // dependencies. A checkout lives in a content-addressed cache keyed by (url, rev), without its

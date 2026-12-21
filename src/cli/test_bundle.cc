@@ -26,7 +26,7 @@
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Type.hpp"
-#include "package/features.h"
+#include "package/Features.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "progress.hpp"

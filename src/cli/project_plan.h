@@ -8,10 +8,10 @@
 #include <vector>
 
 #include "c_source.hpp"
-#include "integrations/veyl/project_build.h"
-#include "package/error.h"
-#include "package/features.h"
-#include "package/link_inputs.h"
+#include "integrations/veyl/ProjectBuild.hpp"
+#include "package/Error.hpp"
+#include "package/Features.hpp"
+#include "package/LinkInputs.hpp"
 
 namespace Agni::cli {
 struct ProjectOptions;

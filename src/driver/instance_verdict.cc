@@ -18,8 +18,8 @@
 
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
-#include "cache/instance_verdict.h"
-#include "cache/key_file.h"
+#include "cache/InstanceVerdict.hpp"
+#include "cache/KeyFile.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "model/BodySummaries.hpp"

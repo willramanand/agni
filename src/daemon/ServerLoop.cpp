@@ -3,7 +3,7 @@
 #include "daemon/ServerSpawn.hpp"
 #include "daemon/Transport.hpp"
 
-#include "daemon/snapshot_cache.h"
+#include "daemon/SnapshotCache.hpp"
 #include "platform/ProcessTuning.hpp"
 #include "support/ToolName.hpp"
 

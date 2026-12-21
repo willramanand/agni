@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "diagnostics/Diagnostic.hpp"
-#include "package/error.h"
+#include "package/Error.hpp"
 
 namespace Agni::cli {
 struct ProjectRequest;

@@ -10,7 +10,7 @@
 
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
-#include "cache/products.h"
+#include "cache/Products.hpp"
 #include "link/CacheFiles.hpp"
 #include "link/DevPartition.hpp"
 #include "link/DevRetention.hpp"

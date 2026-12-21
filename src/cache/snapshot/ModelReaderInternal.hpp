@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_CACHE_SNAPSHOT_MODEL_READER_INTERNAL_HPP_
 #define AGNI_SRC_CACHE_SNAPSHOT_MODEL_READER_INTERNAL_HPP_
 
-#include "cache/snapshot/binary.h"
+#include "cache/snapshot/Binary.hpp"
 
 namespace Agni::snapshot_internal {
 

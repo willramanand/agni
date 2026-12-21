@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "base/Hash.hpp"
-#include "cache/manifest.h"
-#include "cache/stdlib_eligibility.h"
+#include "cache/Manifest.hpp"
+#include "cache/StdlibEligibility.hpp"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"

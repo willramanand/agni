@@ -3,7 +3,7 @@
 
 #include <expected>
 
-#include "package/error.h"
+#include "package/Error.hpp"
 
 namespace Agni::cli {
 struct ProjectOptions;

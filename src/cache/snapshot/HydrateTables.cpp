@@ -8,10 +8,10 @@
 #include <type_traits>
 #include <utility>
 
-#include "cache/snapshot/binary.h"
-#include "cache/snapshot/model_reader.h"
-#include "cache/snapshot/program_tables.h"
-#include "cache/snapshot/references.h"
+#include "cache/snapshot/Binary.hpp"
+#include "cache/snapshot/ModelReader.hpp"
+#include "cache/snapshot/ProgramTables.hpp"
+#include "cache/snapshot/References.hpp"
 #include "model/Arena.hpp"
 #include "model/BodyChecks.hpp"
 #include "model/Declarations.hpp"

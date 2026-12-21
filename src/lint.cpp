@@ -4,7 +4,7 @@
 // W0922 (D1105): unused explicit `import`.
 // W0923-W0929: bad-practice and receiver-view lints suppressed by intentionality comments/docs.
 
-#include "lint/lint.h"
+#include "lint/Lint.hpp"
 
 #include "borrow/Results.hpp"
 #include "diagnostic_rules.hpp"

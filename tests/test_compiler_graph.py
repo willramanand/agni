@@ -47,7 +47,7 @@ class GraphTest(unittest.TestCase):
     def test_documentation_and_protocol_ownership(self):
         protocol = "src/protocol/Json.cpp"
         rendering = "src/doc/markdown/Markdown.cpp"
-        html = "src/doc/html.cc"
+        html = "src/doc/Html.cpp"
         owners = {protocol: ["agni_protocol"], rendering: ["agni_markdown"], html: ["agni_doc"]}
 
         def fixture():
@@ -144,9 +144,9 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             owners = {}
             rows = [dict(current="src/backend/llvm/Optimization.cpp", owner="backend/llvm")]
             for name, files in {
-                "agni_veyl_export": ["model_export.cc"], "agni_veyl_cache": ["cache.cc", "manifest.cc"],
-                "agni_veyl_navigation": ["navigation.cc"], "agni_veyl_symbols": ["symbol_index.cc"],
-                "agni_veyl_project": ["deployment.cc", "project_build.cc"],
+                "agni_veyl_export": ["ModelExport.cpp"], "agni_veyl_cache": ["Cache.cpp", "Manifest.cpp"],
+                "agni_veyl_navigation": ["Navigation.cpp"], "agni_veyl_symbols": ["SymbolIndex.cpp"],
+                "agni_veyl_project": ["Deployment.cpp", "ProjectBuild.cpp"],
                 "crux_frontend": [], "crux-cancel-tests": [], "crux_codegen": [], "veyl-symbol-tests": [],
                 "agni_package": [], "agni-package-resolution-tests": [],
                 "agni_lsp": [], "crux-fuzz-lsp": [], "agni_doc": [],
@@ -195,7 +195,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 ("crux-fuzz-lsp", "libraries", "-l:libagni_fmt.a"),
                 ("agni_package", "libraries", "-l:libagni_fmt.a"),
                 ("agni-package-resolution-tests", "libraries", "C:/build/crux_tool.lib"),
-                ("agni_veyl_cache", "sources", "src/integrations/veyl/deployment.cc")):
+                ("agni_veyl_cache", "sources", "src/integrations/veyl/Deployment.cpp")):
             graph, owners, rows = fixture()
             graph[target][field].append(value)
             with self.subTest(target=target, value=value), self.assertRaises(ValueError):
@@ -205,7 +205,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         with self.assertRaisesRegex(ValueError, "missing exporter archive"):
             gate.check_veyl(graph, owners, rows)
         graph, owners, rows = fixture()
-        owners["src/integrations/veyl/navigation.cc"].append("crux_frontend")
+        owners["src/integrations/veyl/Navigation.cpp"].append("crux_frontend")
         with self.assertRaisesRegex(ValueError, "must belong only"):
             gate.check_veyl(graph, owners, rows)
 
@@ -267,13 +267,13 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         graph = {
             "agni_cache_hash": dict(type="STATIC_LIBRARY", sources=["src/base/Hash.cpp"],
                                     dependencies=["crux_blake3"]),
-            "agni_cache_key": dict(type="STATIC_LIBRARY", sources=["src/cache/key_file.cc"],
+            "agni_cache_key": dict(type="STATIC_LIBRARY", sources=["src/cache/KeyFile.cpp"],
                                    dependencies=["agni_platform"]),
             "crux_blake3": dict(dependencies=[]),
             "agni_platform": dict(dependencies=["agni_base"]),
             "agni_base": dict(dependencies=[]),
         }
-        owners = {"src/base/Hash.cpp": ["agni_cache_hash"], "src/cache/key_file.cc": ["agni_cache_key"]}
+        owners = {"src/base/Hash.cpp": ["agni_cache_hash"], "src/cache/KeyFile.cpp": ["agni_cache_key"]}
         gate.check_cache_owners(graph, owners)
         for owner, extra in (("agni_cache_hash", "agni_platform"), ("crux_blake3", "agni_cache_key"),
                              ("agni_cache_key", "agni_cache_hash")):
@@ -297,9 +297,9 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
         table_test = "agni-program-tables-tests"
         wire_test = "agni-syntax-codec-wire-tests"
         sources = {
-            tables: ["src/cache/snapshot/program_tables.cc"],
+            tables: ["src/cache/snapshot/ProgramTables.cpp"],
             codec: ["src/cache/snapshot/" + name
-                    for name in ("syntax_reader.cc", "syntax_writer.cc", "syntax_codec.cc",
+                    for name in ("SyntaxReader.cpp", "SyntaxWriter.cpp", "SyntaxCodec.cpp",
                                  "SyntaxReaderTypes.cpp", "SyntaxReaderExprs.cpp",
                                  "SyntaxReaderFunctions.cpp", "SyntaxReaderDecls.cpp",
                                  "SyntaxWriterTypes.cpp", "SyntaxWriterExprs.cpp",
@@ -316,8 +316,8 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             graph[name] = dict(dependencies=[])
         graph["crux_frontend"] = dict(dependencies=[codec, tables])
         for test, library in ((table_test, tables), (wire_test, codec)):
-            fixture = "program_tables_test" if library == tables else "syntax_codec_wire_test"
-            graph[test] = dict(dependencies=[library], sources=[f"tests/cache/{fixture}.cc"], libraries=[])
+            fixture = "ProgramTablesTests" if library == tables else "SyntaxCodecWireTests"
+            graph[test] = dict(dependencies=[library], sources=[f"tests/cache/{fixture}.cpp"], libraries=[])
         gate.check_snapshot_libraries(graph, owners)
         for name in (tables, codec, wire_test, table_test):
             graph[name]["dependencies"].append("crux_frontend")
@@ -595,7 +595,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
             (archive, "dependencies", "crux_frontend"),
             (archive, "sources", "src/driver/partition_plan.cc"),
             (probe, "dependencies", "crux_frontend"),
-            (probe, "sources", "src/cache/summary.cc"),
+            (probe, "sources", "src/cache/Summary.cpp"),
             (probe, "libraries", "-l:libcrux_frontend.a"),
             (probe, "libraries", r"C:\build\Release\LLVMCore.lib"),
         ):

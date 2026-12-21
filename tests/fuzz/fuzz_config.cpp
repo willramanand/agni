@@ -17,11 +17,11 @@
 #include "format/Formatter.hpp"
 #include "modules/SourcePlan.hpp"
 #include "platform/Files.hpp"
-#include "package/c_imports.h"
-#include "package/discovery.h"
-#include "package/error.h"
-#include "package/features.h"
-#include "package/resolve.h"
+#include "package/CImports.hpp"
+#include "package/Discovery.hpp"
+#include "package/Error.hpp"
+#include "package/Features.hpp"
+#include "package/Resolve.hpp"
 #include "source/SourceFile.hpp"
 
 #include <cstdint>

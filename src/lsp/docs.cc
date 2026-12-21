@@ -5,8 +5,8 @@
 #include <string>
 #include <string_view>
 
-#include "doc/doc_comment.h"
-#include "doc/editor.h"
+#include "doc/DocComment.hpp"
+#include "doc/Editor.hpp"
 #include "lsp/bounds.h"
 #include "source/Span.hpp"
 

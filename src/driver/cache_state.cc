@@ -8,8 +8,8 @@
 
 #include "backend/IrFailure.hpp"
 #include "base/Digest.hpp"
-#include "cache/key_file.h"
-#include "cache/stat_index.h"
+#include "cache/KeyFile.hpp"
+#include "cache/StatIndex.hpp"
 #include "driver/file_request.h"
 #include "driver/noop_probe.h"
 #include "driver/snapshot_plan.h"

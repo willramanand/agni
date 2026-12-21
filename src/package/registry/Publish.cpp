@@ -2,7 +2,7 @@
 #include "package/registry/HttpClient.hpp"
 #include "registry_source.hpp"
 
-#include "package/discovery.h"
+#include "package/Discovery.hpp"
 #include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
 #include "toml_include.hpp"

@@ -1,4 +1,4 @@
-#include "cache/cgu_keys.h"
+#include "cache/CguKeys.hpp"
 #include "cache/CguKeysInternal.hpp"
 
 #include <algorithm>
@@ -16,8 +16,8 @@
 
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
-#include "cache/record_fields.h"
-#include "cache/surface_dependencies.h"
+#include "cache/RecordFields.hpp"
+#include "cache/SurfaceDependencies.hpp"
 #include "model/Annotation.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"

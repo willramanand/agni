@@ -1,9 +1,9 @@
-#include "cache/snapshot/model_writer.h"
+#include "cache/snapshot/ModelWriter.hpp"
 
 #include <cstdint>
 #include <vector>
 
-#include "cache/snapshot/binary.h"
+#include "cache/snapshot/Binary.hpp"
 #include "model/Annotation.hpp"
 #include "model/GenericParam.hpp"
 #include "model/StorePlan.hpp"

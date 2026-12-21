@@ -9,10 +9,10 @@
 #include <vector>
 
 #include "base/StringHash.hpp"
-#include "cache/snapshot/model_reader.h"
-#include "cache/snapshot/program_tables.h"
-#include "cache/snapshot/references.h"
-#include "cache/snapshot/snapshot_store.h"
+#include "cache/snapshot/ModelReader.hpp"
+#include "cache/snapshot/ProgramTables.hpp"
+#include "cache/snapshot/References.hpp"
+#include "cache/snapshot/SnapshotStore.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Program.hpp"

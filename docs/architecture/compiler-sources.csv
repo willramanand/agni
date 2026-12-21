@@ -86,7 +86,7 @@ src/codegen/instances.cpp,src/partition/ExpandingGenerics.hpp,partition,src/part
 src/codegen/instances.cpp,src/partition/InstanceQueries.hpp,partition,src/partition/InstanceQueries.hpp,7,all,,generic specialization
 src/codegen/instances.cpp,src/partition/InstanceWalk.hpp,partition,src/partition/InstanceWalk.hpp,7,all,,generic specialization
 src/codegen/instances.cpp,src/partition/Instantiator.hpp,partition,src/partition/Instantiator.hpp,7,all,,generic specialization
-src/build_cache.hpp,src/cache/products.h,cache/products,src/cache/products.h,7,all,,bounded product verification
+src/build_cache.hpp,src/cache/Products.hpp,cache/products,src/cache/Products.hpp,7,all,,bounded product verification
 src/codegen/link.hpp,src/platform/VendorCatalog.hpp,platform,src/platform/VendorCatalog.hpp,7,all,,vendor catalog discovery
 src/codegen/link.cpp,src/platform/VendorCatalog.cpp,platform,src/platform/VendorCatalog.cpp,7,all,agni_platform,vendor catalog discovery
 src/codegen/link.cpp,src/link/Archive.cpp,link,src/link/Archive.cpp,7,all,agni_link,native linking
@@ -176,21 +176,21 @@ src/diagnostic_related.hpp,src/diagnostic_related.hpp,diagnostics,src/diagnostic
 src/diagnostic_render.cpp,src/diagnostic_render.cpp,diagnostics,src/diagnostics/diagnostic_render.cc,3,all,crux-type-tests crux_frontend,relocate or retain
 src/diagnostic_render.hpp,src/diagnostic_render.hpp,diagnostics,src/diagnostics/diagnostic_render.h,3,all,,relocate or retain
 src/diagnostic_rules.hpp,src/diagnostic_rules.hpp,diagnostics,src/diagnostics/diagnostic_rules.h,3,all,,relocate or retain
-src/doc/check.cpp,src/doc/check.cc,doc,src/doc/check.cc,3,all,crux_frontend,relocated
-src/doc/check.hpp,src/doc/check.h,doc,src/doc/check.h,3,all,,relocated
-src/doc/doc_comment.cpp,src/doc/doc_comment.cc,doc,src/doc/doc_comment.cc,3,all,crux_frontend,relocated
-src/doc/doc_comment.hpp,src/doc/doc_comment.h,doc,src/doc/doc_comment.h,3,all,,relocated
-src/doc/editor.cpp,src/doc/editor.cc,doc,src/doc/editor.cc,3,all,crux_frontend,relocated
-src/doc/editor.hpp,src/doc/editor.h,doc,src/doc/editor.h,3,all,,relocated
-src/doc/html.cpp,src/doc/html.cc,doc,src/doc/html.cc,3,all,crux_frontend,relocated
-src/doc/html.hpp,src/doc/html.h,doc,src/doc/html.h,3,all,,relocated
-src/doc/json.cpp,src/doc/json.cc,doc,src/doc/json.cc,3,all,crux_frontend,relocated
+src/doc/check.cpp,src/doc/Check.cpp,doc,src/doc/Check.cpp,3,all,crux_frontend,relocated
+src/doc/check.hpp,src/doc/Check.hpp,doc,src/doc/Check.hpp,3,all,,relocated
+src/doc/doc_comment.cpp,src/doc/DocComment.cpp,doc,src/doc/DocComment.cpp,3,all,crux_frontend,relocated
+src/doc/doc_comment.hpp,src/doc/DocComment.hpp,doc,src/doc/DocComment.hpp,3,all,,relocated
+src/doc/editor.cpp,src/doc/Editor.cpp,doc,src/doc/Editor.cpp,3,all,crux_frontend,relocated
+src/doc/editor.hpp,src/doc/Editor.hpp,doc,src/doc/Editor.hpp,3,all,,relocated
+src/doc/html.cpp,src/doc/Html.cpp,doc,src/doc/Html.cpp,3,all,crux_frontend,relocated
+src/doc/html.hpp,src/doc/Html.hpp,doc,src/doc/Html.hpp,3,all,,relocated
+src/doc/json.cpp,src/doc/Json.cpp,doc,src/doc/Json.cpp,3,all,crux_frontend,relocated
 src/doc/markdown.cpp,src/doc/markdown/Markdown.cpp,doc,src/doc/markdown/Markdown.cpp,3,all,agni_markdown,relocated
 src/doc/markdown.hpp,src/doc/markdown/Markdown.hpp,doc,src/doc/markdown/Markdown.hpp,3,all,,relocated
-src/doc/model.cpp,src/doc/model.cc,doc,src/doc/model.cc,3,all,crux_frontend,relocated
-src/doc/model.hpp,src/doc/model.h,doc,src/doc/model.h,3,all,,relocated
+src/doc/model.cpp,src/doc/Model.cpp,doc,src/doc/Model.cpp,3,all,crux_frontend,relocated
+src/doc/model.hpp,src/doc/Model.hpp,doc,src/doc/Model.hpp,3,all,,relocated
 src/doc/nonprintable.inc,src/doc/markdown/NonPrintable.inc,doc,src/doc/markdown/NonPrintable.inc,3,all,,move generator output and regenerate
-src/doc/source_texts.hpp,src/doc/source_texts.h,doc,src/doc/source_texts.h,3,all,,relocated
+src/doc/source_texts.hpp,src/doc/SourceTexts.hpp,doc,src/doc/SourceTexts.hpp,3,all,,relocated
 src/feature_inventory.inc,src/language/feature_inventory.inc,language,src/language/feature_inventory.inc,3,all,,move generator output and regenerate
 src/file_system.cpp,src/platform/Files.cpp,platform,src/platform/Files.cpp,3,all,crux-type-tests crux_frontend,relocate or retain
 src/format_main.cpp,src/format/FormatCommand.cpp,format,src/format/FormatCommand.cpp,5,all,crux_tool,relocated
@@ -308,46 +308,46 @@ src/process_tuning.cpp,src/platform/ProcessTuning.cpp,platform,src/platform/Proc
 src/process_tuning.hpp,src/platform/ProcessTuning.hpp,platform,src/platform/ProcessTuning.hpp,3,all,,relocate or retain
 src/progress.cpp,src/progress.cpp,driver,src/driver/progress.cc,5,all,crux-type-tests crux_frontend,relocate or retain
 src/progress.hpp,src/progress.hpp,driver,src/driver/progress.h,5,all,,relocate or retain
-src/project.cpp,src/package/add.cc,package,src/package/add.cc,5,all,agni_package,Manifest edits and dependency updates
-src/project.cpp,src/package/c_import_table.cc,package,src/package/c_import_table.cc,5,all,agni_package,Declarative C import tables
-src/project.cpp,src/package/c_import_table.h,package,src/package/c_import_table.h,5,all,,Declarative C import tables
-src/project.cpp,src/package/c_imports.cc,package,src/package/c_imports.cc,5,all,agni_package,C import locks and synthetic packages
-src/project.cpp,src/package/c_interop_table.cc,package,src/package/c_interop_table.cc,5,all,agni_package,C interop configuration
-src/project.cpp,src/package/c_interop_table.h,package,src/package/c_interop_table.h,5,all,,C interop configuration
-src/project.cpp,src/package/c_source_lock.cc,package,src/package/c_source_lock.cc,5,all,agni_package,C source lock records
-src/project.cpp,src/package/c_source_table.cc,package,src/package/c_source_table.cc,5,all,agni_package,C source manifest tables
-src/project.cpp,src/package/c_source_table.h,package,src/package/c_source_table.h,5,all,,C source manifest tables
-src/project.cpp,src/package/coff_runtime.cc,package,src/package/coff_runtime.cc,5,all,agni_package,Archive runtime classification
-src/project.cpp,src/package/coff_runtime.h,package,src/package/coff_runtime.h,5,all,,Archive runtime classification
-src/project.cpp,src/package/dependency_choice.h,package,src/package/dependency_choice.h,5,all,,Resolver callbacks and selected package identities
-src/project.cpp,src/package/diagnostic.cc,package,src/package/diagnostic.cc,5,all,agni_package,Manifest keys diagnostic rendering and aliases
-src/project.cpp,src/package/diagnostic.h,package,src/package/diagnostic.h,5,all,,Manifest keys diagnostic rendering and aliases
-src/project.cpp,src/package/document.cc,package,src/package/document.cc,5,all,agni_package,Metadata reading formatting and publication
-src/project.cpp,src/package/document.h,package,src/package/document.h,5,all,,Metadata reading formatting and publication
-src/project.cpp,src/package/features.cc,package,src/package/features.cc,5,all,agni_package,Feature closure and source plans
-src/project.cpp,src/package/graph_checks.cc,package,src/package/graph_checks.cc,5,all,agni_package,Cycle validation and selector recording
-src/project.cpp,src/package/graph_checks.h,package,src/package/graph_checks.h,5,all,,Cycle validation and selector recording
-src/project.cpp,src/package/link_inputs.cc,package,src/package/link_inputs.cc,5,all,agni_package,Native library selection and lock metadata
-src/project.cpp,src/package/lock_format.cc,package,src/package/lock_format.cc,5,all,agni_package,Pin and lock format checks
-src/project.cpp,src/package/lock_format.h,package,src/package/lock_format.h,5,all,,Pin and lock format checks
-src/project.cpp,src/package/lock_writer.cc,package,src/package/lock_writer.cc,5,all,agni_package,Graph encoding and lock output preservation
-src/project.cpp,src/package/lock_writer.h,package,src/package/lock_writer.h,5,all,,Graph encoding and lock output preservation
-src/project.cpp,src/package/manifest.cc,package,src/package/manifest.cc,5,all,agni_package,Package manifest parsing
-src/project.cpp,src/package/manifest.h,package,src/package/manifest.h,5,all,,Package manifest parsing
-src/project.cpp,src/package/manifest_path_options.cc,package,src/package/manifest_path_options.cc,5,all,agni_package,Environment and build configuration paths
-src/project.cpp,src/package/manifest_path_options.h,package,src/package/manifest_path_options.h,5,all,,Environment and build configuration paths
-src/project.cpp,src/package/paths.cc,package,src/package/paths.cc,5,all,agni_package,Package discovery and containment
-src/project.cpp,src/package/paths.h,package,src/package/paths.h,5,all,,Package discovery and containment
-src/project.cpp,src/package/pins.cc,package,src/package/pins.cc,5,all,agni_package,Retained Git and registry selections
-src/project.cpp,src/package/pins.h,package,src/package/pins.h,5,all,,Retained Git and registry selections
-src/project.cpp,src/package/resolve.cc,package,src/package/resolve.cc,5,all,agni_package,Project resolution and creation
-src/project.cpp,src/package/resolve_fresh.cc,package,src/package/resolve_fresh.cc,5,all,agni_package,Fresh graph resolution
-src/project.cpp,src/package/resolve_fresh.h,package,src/package/resolve_fresh.h,5,all,,Fresh graph resolution
-src/project.cpp,src/package/resolve_locked.cc,package,src/package/resolve_locked.cc,5,all,agni_package,Locked graph validation
-src/project.cpp,src/package/resolve_locked.h,package,src/package/resolve_locked.h,5,all,,Locked graph validation
-src/project.cpp,src/package/source_walk.cc,package,src/package/source_walk.cc,5,all,agni_package,Owned sources and formatter inputs
-src/project.cpp,src/package/workspace.cc,package,src/package/workspace.cc,5,all,agni_package,Workspace scope and package membership
-src/project.cpp,src/package/workspace.h,package,src/package/workspace.h,5,all,,Workspace scope and package membership
+src/project.cpp,src/package/Add.cpp,package,src/package/Add.cpp,5,all,agni_package,Manifest edits and dependency updates
+src/project.cpp,src/package/CImportTable.cpp,package,src/package/CImportTable.cpp,5,all,agni_package,Declarative C import tables
+src/project.cpp,src/package/CImportTable.hpp,package,src/package/CImportTable.hpp,5,all,,Declarative C import tables
+src/project.cpp,src/package/CImports.cpp,package,src/package/CImports.cpp,5,all,agni_package,C import locks and synthetic packages
+src/project.cpp,src/package/CInteropTable.cpp,package,src/package/CInteropTable.cpp,5,all,agni_package,C interop configuration
+src/project.cpp,src/package/CInteropTable.hpp,package,src/package/CInteropTable.hpp,5,all,,C interop configuration
+src/project.cpp,src/package/CSourceLock.cpp,package,src/package/CSourceLock.cpp,5,all,agni_package,C source lock records
+src/project.cpp,src/package/CSourceTable.cpp,package,src/package/CSourceTable.cpp,5,all,agni_package,C source manifest tables
+src/project.cpp,src/package/CSourceTable.hpp,package,src/package/CSourceTable.hpp,5,all,,C source manifest tables
+src/project.cpp,src/package/CoffRuntime.cpp,package,src/package/CoffRuntime.cpp,5,all,agni_package,Archive runtime classification
+src/project.cpp,src/package/CoffRuntime.hpp,package,src/package/CoffRuntime.hpp,5,all,,Archive runtime classification
+src/project.cpp,src/package/DependencyChoice.hpp,package,src/package/DependencyChoice.hpp,5,all,,Resolver callbacks and selected package identities
+src/project.cpp,src/package/Diagnostic.cpp,package,src/package/Diagnostic.cpp,5,all,agni_package,Manifest keys diagnostic rendering and aliases
+src/project.cpp,src/package/Diagnostic.hpp,package,src/package/Diagnostic.hpp,5,all,,Manifest keys diagnostic rendering and aliases
+src/project.cpp,src/package/Document.cpp,package,src/package/Document.cpp,5,all,agni_package,Metadata reading formatting and publication
+src/project.cpp,src/package/Document.hpp,package,src/package/Document.hpp,5,all,,Metadata reading formatting and publication
+src/project.cpp,src/package/Features.cpp,package,src/package/Features.cpp,5,all,agni_package,Feature closure and source plans
+src/project.cpp,src/package/GraphChecks.cpp,package,src/package/GraphChecks.cpp,5,all,agni_package,Cycle validation and selector recording
+src/project.cpp,src/package/GraphChecks.hpp,package,src/package/GraphChecks.hpp,5,all,,Cycle validation and selector recording
+src/project.cpp,src/package/LinkInputs.cpp,package,src/package/LinkInputs.cpp,5,all,agni_package,Native library selection and lock metadata
+src/project.cpp,src/package/LockFormat.cpp,package,src/package/LockFormat.cpp,5,all,agni_package,Pin and lock format checks
+src/project.cpp,src/package/LockFormat.hpp,package,src/package/LockFormat.hpp,5,all,,Pin and lock format checks
+src/project.cpp,src/package/LockWriter.cpp,package,src/package/LockWriter.cpp,5,all,agni_package,Graph encoding and lock output preservation
+src/project.cpp,src/package/LockWriter.hpp,package,src/package/LockWriter.hpp,5,all,,Graph encoding and lock output preservation
+src/project.cpp,src/package/Manifest.cpp,package,src/package/Manifest.cpp,5,all,agni_package,Package manifest parsing
+src/project.cpp,src/package/Manifest.hpp,package,src/package/Manifest.hpp,5,all,,Package manifest parsing
+src/project.cpp,src/package/ManifestPathOptions.cpp,package,src/package/ManifestPathOptions.cpp,5,all,agni_package,Environment and build configuration paths
+src/project.cpp,src/package/ManifestPathOptions.hpp,package,src/package/ManifestPathOptions.hpp,5,all,,Environment and build configuration paths
+src/project.cpp,src/package/Paths.cpp,package,src/package/Paths.cpp,5,all,agni_package,Package discovery and containment
+src/project.cpp,src/package/Paths.hpp,package,src/package/Paths.hpp,5,all,,Package discovery and containment
+src/project.cpp,src/package/Pins.cpp,package,src/package/Pins.cpp,5,all,agni_package,Retained Git and registry selections
+src/project.cpp,src/package/Pins.hpp,package,src/package/Pins.hpp,5,all,,Retained Git and registry selections
+src/project.cpp,src/package/Resolve.cpp,package,src/package/Resolve.cpp,5,all,agni_package,Project resolution and creation
+src/project.cpp,src/package/ResolveFresh.cpp,package,src/package/ResolveFresh.cpp,5,all,agni_package,Fresh graph resolution
+src/project.cpp,src/package/ResolveFresh.hpp,package,src/package/ResolveFresh.hpp,5,all,,Fresh graph resolution
+src/project.cpp,src/package/ResolveLocked.cpp,package,src/package/ResolveLocked.cpp,5,all,agni_package,Locked graph validation
+src/project.cpp,src/package/ResolveLocked.hpp,package,src/package/ResolveLocked.hpp,5,all,,Locked graph validation
+src/project.cpp,src/package/SourceWalk.cpp,package,src/package/SourceWalk.cpp,5,all,agni_package,Owned sources and formatter inputs
+src/project.cpp,src/package/Workspace.cpp,package,src/package/Workspace.cpp,5,all,agni_package,Workspace scope and package membership
+src/project.cpp,src/package/Workspace.hpp,package,src/package/Workspace.hpp,5,all,,Workspace scope and package membership
 src/project_main.cpp,src/cli/project_command.cc,cli,src/cli/project_command.cc,5,all,agni,split by responsibility
 src/project_symbolize.cpp,src/cli/symbolize_support.cc,cli,src/cli/symbolize_support.cc,5,all,agni crux-fuzz-symbolize,Trace decoding and symbolizer invocation
 src/project.hpp,src/cli/symbolize_support.h,cli,src/cli/symbolize_support.h,5,all,,Trace model and image identity
@@ -382,13 +382,13 @@ src/utf8.h,src/utf8.h,base,src/base/utf8.h,3,all,,relocate or retain
 src/value_requirements.hpp,src/value_requirements.hpp,sema,src/sema/value_requirements.h,6,all,,relocate or retain
 src/verify_incremental.cpp,src/verify_incremental.cpp,driver,src/driver/verify_incremental.cc,5,all,agni_compiler,relocate or retain
 src/verify_incremental.hpp,src/verify_incremental.hpp,driver,src/driver/verify_incremental.h,5,all,,relocate or retain
-src/veyl_export.cpp,src/integrations/veyl/model_export.cc,integrations/veyl,src/integrations/veyl/model_export.cc,4,all,crux_frontend,relocate or retain
-src/veyl_export.hpp,src/integrations/veyl/model_export.h,integrations/veyl,src/integrations/veyl/model_export.h,4,all,,relocate or retain
-src/veyl_navigation.cpp,src/integrations/veyl/navigation.cc,integrations/veyl,src/integrations/veyl/navigation.cc,4,all,crux_tool,relocate or retain
-src/veyl_project.cpp,src/integrations/veyl/project_build.cc,integrations/veyl,src/integrations/veyl/project_build.cc,4,all,crux_tool,relocate or retain
-src/veyl_project.hpp,src/integrations/veyl/project_build.h,integrations/veyl,src/integrations/veyl/project_build.h,4,all,,relocate or retain
-src/veyl_symbols.cpp,src/integrations/veyl/symbol_index.cc,integrations/veyl,src/integrations/veyl/symbol_index.cc,4,all,crux_tool,relocate or retain
-src/veyl_symbols.hpp,src/integrations/veyl/symbol_index.h,integrations/veyl,src/integrations/veyl/symbol_index.h,4,all,,relocate or retain
+src/veyl_export.cpp,src/integrations/veyl/ModelExport.cpp,integrations/veyl,src/integrations/veyl/ModelExport.cpp,4,all,crux_frontend,relocate or retain
+src/veyl_export.hpp,src/integrations/veyl/ModelExport.hpp,integrations/veyl,src/integrations/veyl/ModelExport.hpp,4,all,,relocate or retain
+src/veyl_navigation.cpp,src/integrations/veyl/Navigation.cpp,integrations/veyl,src/integrations/veyl/Navigation.cpp,4,all,crux_tool,relocate or retain
+src/veyl_project.cpp,src/integrations/veyl/ProjectBuild.cpp,integrations/veyl,src/integrations/veyl/ProjectBuild.cpp,4,all,crux_tool,relocate or retain
+src/veyl_project.hpp,src/integrations/veyl/ProjectBuild.hpp,integrations/veyl,src/integrations/veyl/ProjectBuild.hpp,4,all,,relocate or retain
+src/veyl_symbols.cpp,src/integrations/veyl/SymbolIndex.cpp,integrations/veyl,src/integrations/veyl/SymbolIndex.cpp,4,all,crux_tool,relocate or retain
+src/veyl_symbols.hpp,src/integrations/veyl/SymbolIndex.hpp,integrations/veyl,src/integrations/veyl/SymbolIndex.hpp,4,all,,relocate or retain
 src/windows_sdk.cpp,src/windows_sdk.cpp,platform,src/platform/windows_sdk.cc,3,windows,crux_frontend,relocate or retain
 src/work_counts.hpp,src/base/OriginWork.hpp,base,src/base/OriginWork.hpp,7,all,,per-origin work totals
 src/work_counts.hpp,src/work_counts.hpp,driver,src/driver/work_counts.h,5,all,,relocate or retain
@@ -408,13 +408,13 @@ src/source.cpp,src/platform/Subprocess.cpp,platform,src/platform/Subprocess.cpp,
 src/source.cpp,src/platform/Subprocess.hpp,platform,src/platform/Subprocess.hpp,3,all,,extract platform contracts
 src/main.cpp,src/driver/file_export.h,driver/exports,src/driver/file_export.h,4,all,,extract export contract
 src/main.cpp,src/driver/file_export.cc,driver/exports,src/driver/file_export.cc,4,all,,extract export validation
-src/veyl_project.cpp,src/integrations/veyl/cache.cc,integrations/veyl,src/integrations/veyl/cache.cc,4,all,,extract cache
-src/veyl_project.cpp,src/integrations/veyl/cache.h,integrations/veyl,src/integrations/veyl/cache.h,4,all,,extract cache
-src/veyl_project.cpp,src/integrations/veyl/deployment.cc,integrations/veyl,src/integrations/veyl/deployment.cc,4,all,,extract deployment
-src/veyl_project.cpp,src/integrations/veyl/manifest.cc,integrations/veyl,src/integrations/veyl/manifest.cc,4,all,,extract manifest
-src/veyl_project.cpp,src/integrations/veyl/manifest.h,integrations/veyl,src/integrations/veyl/manifest.h,4,all,,extract manifest
-src/project.cpp,src/package/manifest_section.cc,package,src/package/manifest_section.cc,4,all,agni_package,extract manifest section
-src/project.cpp,src/package/manifest_section.h,package,src/package/manifest_section.h,4,all,,extract manifest section
+src/veyl_project.cpp,src/integrations/veyl/Cache.cpp,integrations/veyl,src/integrations/veyl/Cache.cpp,4,all,,extract cache
+src/veyl_project.cpp,src/integrations/veyl/Cache.hpp,integrations/veyl,src/integrations/veyl/Cache.hpp,4,all,,extract cache
+src/veyl_project.cpp,src/integrations/veyl/Deployment.cpp,integrations/veyl,src/integrations/veyl/Deployment.cpp,4,all,,extract deployment
+src/veyl_project.cpp,src/integrations/veyl/Manifest.cpp,integrations/veyl,src/integrations/veyl/Manifest.cpp,4,all,,extract manifest
+src/veyl_project.cpp,src/integrations/veyl/Manifest.hpp,integrations/veyl,src/integrations/veyl/Manifest.hpp,4,all,,extract manifest
+src/project.cpp,src/package/ManifestSection.cpp,package,src/package/ManifestSection.cpp,4,all,agni_package,extract manifest section
+src/project.cpp,src/package/ManifestSection.hpp,package,src/package/ManifestSection.hpp,4,all,,extract manifest section
 src/veyl_navigation.cpp,src/lsp/project_navigation.h,lsp,src/lsp/project_navigation.h,4,all,,extract project navigation
 src/main.cpp,src/driver/file_request.h,driver,src/driver/file_request.h,5,all,,extract file request
 src/main.cpp,src/driver/file_request.cc,driver,src/driver/file_request.cc,5,all,,extract file request
@@ -470,7 +470,7 @@ src/crux.hpp,src/syntax/Identifier.hpp,syntax,src/syntax/Identifier.hpp,3,all,,e
 src/crux.hpp,src/modules/Load.hpp,modules,src/modules/Load.hpp,3,all,,extract modules contracts
 src/crux.hpp,src/syntax/Selection.hpp,syntax,src/syntax/Selection.hpp,3,all,,extract syntax contracts
 src/crux.hpp,src/sema/CheckProgram.hpp,sema,src/sema/CheckProgram.hpp,3,all,,extract sema contracts
-src/crux.hpp,src/lint/lint.h,lint,src/lint/lint.h,3,all,,extract lint contracts
+src/crux.hpp,src/lint/Lint.hpp,lint,src/lint/Lint.hpp,3,all,,extract lint contracts
 src/crux.hpp,src/diagnostics/ItemPaths.hpp,diagnostics,src/diagnostics/ItemPaths.hpp,3,all,,extract diagnostics contracts
 src/crux.hpp,src/analysis/Recheck.hpp,analysis,src/analysis/Recheck.hpp,3,all,,extract analysis contracts
 src/crux.hpp,src/borrow/Check.hpp,borrow,src/borrow/Check.hpp,3,all,,extract borrow contracts
@@ -774,26 +774,26 @@ src/main.cpp,src/driver/emit_unit.h,driver,src/driver/emit_unit.h,5,all,,emit on
 src/main.cpp,src/driver/cgu_artifacts.h,driver,src/driver/cgu_artifacts.h,5,all,,own per-unit products from cache validation through publication
 src/main.cpp,src/driver/emit_batch.cc,driver,src/driver/emit_batch.cc,5,all,,schedule backend fallback and publish joined results in order
 src/main.cpp,src/driver/emit_batch.h,driver,src/driver/emit_batch.h,5,all,,schedule backend fallback and publish joined results in order
-src/std_snapshot.cpp,src/cache/snapshot/binary.h,cache/snapshot,src/cache/snapshot/binary.h,7,all,,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/program_tables.h,cache/snapshot,src/cache/snapshot/program_tables.h,7,all,,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/program_tables.cc,cache/snapshot,src/cache/snapshot/program_tables.cc,7,all,agni_snapshot_format,split by responsibility
-src/std_snapshot.hpp,src/cache/snapshot/format.h,cache/snapshot,src/cache/snapshot/format.h,7,all,,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/pointer_lookup.h,cache/snapshot,src/cache/snapshot/pointer_lookup.h,7,all,,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/pointer_lookup.cc,cache/snapshot,src/cache/snapshot/pointer_lookup.cc,7,all,crux_frontend,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/model_reader.h,cache/snapshot,src/cache/snapshot/model_reader.h,7,all,,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/model_reader.cc,cache/snapshot,src/cache/snapshot/model_reader.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/Binary.hpp,cache/snapshot,src/cache/snapshot/Binary.hpp,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/ProgramTables.hpp,cache/snapshot,src/cache/snapshot/ProgramTables.hpp,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/ProgramTables.cpp,cache/snapshot,src/cache/snapshot/ProgramTables.cpp,7,all,agni_snapshot_format,split by responsibility
+src/std_snapshot.hpp,src/cache/snapshot/Format.hpp,cache/snapshot,src/cache/snapshot/Format.hpp,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/PointerLookup.hpp,cache/snapshot,src/cache/snapshot/PointerLookup.hpp,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/PointerLookup.cpp,cache/snapshot,src/cache/snapshot/PointerLookup.cpp,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/ModelReader.hpp,cache/snapshot,src/cache/snapshot/ModelReader.hpp,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/ModelReader.cpp,cache/snapshot,src/cache/snapshot/ModelReader.cpp,7,all,crux_frontend,split by responsibility
 src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderInternal.hpp,cache/snapshot,src/cache/snapshot/ModelReaderInternal.hpp,7,all,,depth guard helper shared by model reader units
 src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderTypes.cpp,cache/snapshot,src/cache/snapshot/ModelReaderTypes.cpp,7,all,crux_frontend,decode types generic params store plans and instance calls
 src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderExprs.cpp,cache/snapshot,src/cache/snapshot/ModelReaderExprs.cpp,7,all,crux_frontend,decode expressions match patterns arms and statements
 src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderFunctions.cpp,cache/snapshot,src/cache/snapshot/ModelReaderFunctions.cpp,7,all,crux_frontend,decode receiver views and functions
 src/cache/snapshot/model_reader.cc,src/cache/snapshot/ModelReaderDecls.cpp,cache/snapshot,src/cache/snapshot/ModelReaderDecls.cpp,7,all,crux_frontend,decode fields structures cap formulas enums and associated items
-src/std_snapshot.cpp,src/cache/snapshot/model_writer.h,cache/snapshot,src/cache/snapshot/model_writer.h,7,all,,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/model_writer.cc,cache/snapshot,src/cache/snapshot/model_writer.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/ModelWriter.hpp,cache/snapshot,src/cache/snapshot/ModelWriter.hpp,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/ModelWriter.cpp,cache/snapshot,src/cache/snapshot/ModelWriter.cpp,7,all,crux_frontend,split by responsibility
 src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterTypes.cpp,cache/snapshot,src/cache/snapshot/ModelWriterTypes.cpp,7,all,crux_frontend,encode target predicates annotations types generic params store plans and instance calls
 src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterExprs.cpp,cache/snapshot,src/cache/snapshot/ModelWriterExprs.cpp,7,all,crux_frontend,encode expressions match patterns arms and statements
 src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterFunctions.cpp,cache/snapshot,src/cache/snapshot/ModelWriterFunctions.cpp,7,all,crux_frontend,encode receiver views and functions
 src/cache/snapshot/model_writer.cc,src/cache/snapshot/ModelWriterDecls.cpp,cache/snapshot,src/cache/snapshot/ModelWriterDecls.cpp,7,all,crux_frontend,encode fields structures cap formulas enums and associated items
-src/std_snapshot.hpp,src/cache/snapshot/references.h,cache/snapshot,src/cache/snapshot/references.h,7,all,,split by responsibility
+src/std_snapshot.hpp,src/cache/snapshot/References.hpp,cache/snapshot,src/cache/snapshot/References.hpp,7,all,,split by responsibility
 src/checker.cpp,src/sema/passes/LanguageItems.hpp,sema,src/sema/passes/LanguageItems.hpp,6,all,,bind shipped declaration roles before checking units
 src/checker.cpp,src/sema/passes/LanguageItems.cpp,sema,src/sema/passes/LanguageItems.cpp,6,all,crux_frontend,bind shipped declaration roles before checking units
 src/checker.cpp,src/sema/passes/Declare.hpp,sema,src/sema/passes/Declare.hpp,6,all,,register items and bind lifted functions in each unit
@@ -804,45 +804,45 @@ src/checker.cpp,src/sema/passes/MarkerDeclarations.hpp,sema,src/sema/passes/Mark
 src/checker.cpp,src/sema/passes/MarkerDeclarations.cpp,sema,src/sema/passes/MarkerDeclarations.cpp,6,all,crux_frontend,register capability promises and conditional marker overrides
 src/checker.cpp,src/sema/passes/ConformanceDeclarations.hpp,sema,src/sema/passes/ConformanceDeclarations.hpp,6,all,,bind conformance statements and qualified method owners
 src/checker.cpp,src/sema/passes/ConformanceDeclarations.cpp,sema,src/sema/passes/ConformanceDeclarations.cpp,6,all,crux_frontend,bind conformance statements and qualified method owners
-src/std_snapshot.hpp,src/cache/snapshot/snapshot_store.h,cache/snapshot,src/cache/snapshot/snapshot_store.h,7,all,,split by responsibility
-src/std_snapshot.hpp,src/cache/snapshot/package_store.h,cache/snapshot,src/cache/snapshot/package_store.h,7,all,,split by responsibility
-src/std_snapshot.hpp,src/cache/snapshot/package_surface.h,cache/snapshot,src/cache/snapshot/package_surface.h,7,all,,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/source_stamp.h,cache/snapshot,src/cache/snapshot/source_stamp.h,7,all,,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/package_surface.cc,cache/snapshot,src/cache/snapshot/package_surface.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.hpp,src/cache/snapshot/SnapshotStore.hpp,cache/snapshot,src/cache/snapshot/SnapshotStore.hpp,7,all,,split by responsibility
+src/std_snapshot.hpp,src/cache/snapshot/PackageStore.hpp,cache/snapshot,src/cache/snapshot/PackageStore.hpp,7,all,,split by responsibility
+src/std_snapshot.hpp,src/cache/snapshot/PackageSurface.hpp,cache/snapshot,src/cache/snapshot/PackageSurface.hpp,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/SourceStamp.hpp,cache/snapshot,src/cache/snapshot/SourceStamp.hpp,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/PackageSurface.cpp,cache/snapshot,src/cache/snapshot/PackageSurface.cpp,7,all,crux_frontend,split by responsibility
 src/cache/snapshot/package_surface.cc,src/cache/snapshot/PackageSurfaceInternal.hpp,cache/snapshot,src/cache/snapshot/PackageSurfaceInternal.hpp,7,all,,shared helpers and reachability state for package surface hashing
 src/cache/snapshot/package_surface.cc,src/cache/snapshot/PackageSurfaceWrite.cpp,cache/snapshot,src/cache/snapshot/PackageSurfaceWrite.cpp,7,all,crux_frontend,serialize function and nominal surface facets and trace reachability
 src/cache/snapshot/package_surface.cc,src/cache/snapshot/PackageSurfaceDeps.cpp,cache/snapshot,src/cache/snapshot/PackageSurfaceDeps.cpp,7,all,crux_frontend,scan ast and type references for upstream package surface deps
-src/std_snapshot.cpp,src/cache/snapshot/hydrate.cc,cache/snapshot,src/cache/snapshot/hydrate.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/Hydrate.cpp,cache/snapshot,src/cache/snapshot/Hydrate.cpp,7,all,crux_frontend,split by responsibility
 src/cache/snapshot/hydrate.cc,src/cache/snapshot/HydrateInternal.hpp,cache/snapshot,src/cache/snapshot/HydrateInternal.hpp,7,all,,shared hydration context reference resolvers and undo helpers
 src/cache/snapshot/hydrate.cc,src/cache/snapshot/HydrateFixups.cpp,cache/snapshot,src/cache/snapshot/HydrateFixups.cpp,7,all,crux_frontend,apply snapshot unit pointer fixups and hydrate nominal tables
 src/cache/snapshot/hydrate.cc,src/cache/snapshot/HydrateTables.cpp,cache/snapshot,src/cache/snapshot/HydrateTables.cpp,7,all,crux_frontend,hydrate conformance tables body checks and verify completeness
-src/std_snapshot.cpp,src/cache/snapshot/manifest.h,cache/snapshot,src/cache/snapshot/manifest.h,7,all,,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/manifest.cc,cache/snapshot,src/cache/snapshot/manifest.cc,7,all,crux_frontend,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/snapshot_writer.h,cache/snapshot,src/cache/snapshot/snapshot_writer.h,7,all,,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/snapshot_writer.cc,cache/snapshot,src/cache/snapshot/snapshot_writer.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/Manifest.hpp,cache/snapshot,src/cache/snapshot/Manifest.hpp,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/Manifest.cpp,cache/snapshot,src/cache/snapshot/Manifest.cpp,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/SnapshotWriter.hpp,cache/snapshot,src/cache/snapshot/SnapshotWriter.hpp,7,all,,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/SnapshotWriter.cpp,cache/snapshot,src/cache/snapshot/SnapshotWriter.cpp,7,all,crux_frontend,split by responsibility
 src/cache/snapshot/snapshot_writer.cc,src/cache/snapshot/SnapshotWriterInternal.hpp,cache/snapshot,src/cache/snapshot/SnapshotWriterInternal.hpp,7,all,,shared types and declarations for snapshot writer units
 src/cache/snapshot/snapshot_writer.cc,src/cache/snapshot/SnapshotWriterDeps.cpp,cache/snapshot,src/cache/snapshot/SnapshotWriterDeps.cpp,7,all,crux_frontend,collect std module dependencies and classify pure instances
 src/cache/snapshot/snapshot_writer.cc,src/cache/snapshot/SnapshotWriterTables.cpp,cache/snapshot,src/cache/snapshot/SnapshotWriterTables.cpp,7,all,crux_frontend,write conformance associated item and body check tables
 src/cache/snapshot/snapshot_writer.cc,src/cache/snapshot/SnapshotWriterMerge.cpp,cache/snapshot,src/cache/snapshot/SnapshotWriterMerge.cpp,7,all,crux_frontend,merge existing snapshot entries and assemble final bytes
-src/std_snapshot.cpp,src/cache/snapshot/package_store.cc,cache/snapshot,src/cache/snapshot/package_store.cc,7,all,crux_frontend,split by responsibility
-src/std_snapshot.cpp,src/cache/snapshot/snapshot_store.cc,cache/snapshot,src/cache/snapshot/snapshot_store.cc,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/PackageStore.cpp,cache/snapshot,src/cache/snapshot/PackageStore.cpp,7,all,crux_frontend,split by responsibility
+src/std_snapshot.cpp,src/cache/snapshot/SnapshotStore.cpp,cache/snapshot,src/cache/snapshot/SnapshotStore.cpp,7,all,crux_frontend,split by responsibility
 src/main.cpp,src/driver/artifact_validation.cc,driver,src/driver/artifact_validation.cc,5,all,,Object reuse and link product validation
 src/main.cpp,src/driver/artifact_validation.h,driver,src/driver/artifact_validation.h,5,all,,Object reuse and link product validation
-src/ast_codec.hpp,src/cache/snapshot/syntax_traits.h,cache/snapshot,src/cache/snapshot/syntax_traits.h,7,all,,split by responsibility
-src/ast_codec.hpp,src/cache/snapshot/syntax_codec.h,cache/snapshot,src/cache/snapshot/syntax_codec.h,7,all,,split by responsibility
+src/ast_codec.hpp,src/cache/snapshot/SyntaxTraits.hpp,cache/snapshot,src/cache/snapshot/SyntaxTraits.hpp,7,all,,split by responsibility
+src/ast_codec.hpp,src/cache/snapshot/SyntaxCodec.hpp,cache/snapshot,src/cache/snapshot/SyntaxCodec.hpp,7,all,,split by responsibility
 src/main.cpp,src/driver/artifact_publication.cc,driver,src/driver/artifact_publication.cc,5,all,,Object store and manifest publication
 src/main.cpp,src/driver/artifact_publication.h,driver,src/driver/artifact_publication.h,5,all,,Object store and manifest publication
 src/main.cpp,src/driver/build_metadata.cc,driver,src/driver/build_metadata.cc,5,all,,Module fingerprints and build records
 src/main.cpp,src/driver/build_metadata.h,driver,src/driver/build_metadata.h,5,all,,Module fingerprints and build records
 src/arena.cpp,src/model/Arena.cpp,model,src/model/Arena.cpp,3,all,agni_ast_arena,relocate or retain
-src/ast_codec.cpp,src/cache/snapshot/syntax_codec.cc,cache/snapshot,src/cache/snapshot/syntax_codec.cc,7,all,agni_syntax_codec,split by responsibility
-src/ast_codec.cpp,src/cache/snapshot/syntax_writer.cc,cache/snapshot,src/cache/snapshot/syntax_writer.cc,7,all,agni_syntax_codec,split by responsibility
+src/ast_codec.cpp,src/cache/snapshot/SyntaxCodec.cpp,cache/snapshot,src/cache/snapshot/SyntaxCodec.cpp,7,all,agni_syntax_codec,split by responsibility
+src/ast_codec.cpp,src/cache/snapshot/SyntaxWriter.cpp,cache/snapshot,src/cache/snapshot/SyntaxWriter.cpp,7,all,agni_syntax_codec,split by responsibility
 src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterInternal.hpp,cache/snapshot,src/cache/snapshot/SyntaxWriterInternal.hpp,7,all,,codec writer and encoder declarations shared by syntax writer units
 src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterTypes.cpp,cache/snapshot,src/cache/snapshot/SyntaxWriterTypes.cpp,7,all,agni_syntax_codec,encode target predicates annotations types and generic params
 src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterExprs.cpp,cache/snapshot,src/cache/snapshot/SyntaxWriterExprs.cpp,7,all,agni_syntax_codec,encode match patterns arms expressions and statements
 src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterFunctions.cpp,cache/snapshot,src/cache/snapshot/SyntaxWriterFunctions.cpp,7,all,agni_syntax_codec,encode receiver views and functions
 src/cache/snapshot/syntax_writer.cc,src/cache/snapshot/SyntaxWriterDecls.cpp,cache/snapshot,src/cache/snapshot/SyntaxWriterDecls.cpp,7,all,agni_syntax_codec,encode fields associated types and module declarations
-src/ast_codec.cpp,src/cache/snapshot/syntax_reader.cc,cache/snapshot,src/cache/snapshot/syntax_reader.cc,7,all,agni_syntax_codec,split by responsibility
+src/ast_codec.cpp,src/cache/snapshot/SyntaxReader.cpp,cache/snapshot,src/cache/snapshot/SyntaxReader.cpp,7,all,agni_syntax_codec,split by responsibility
 src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderInternal.hpp,cache/snapshot,src/cache/snapshot/SyntaxReaderInternal.hpp,7,all,,bounds-checked codec reader and decoder declarations shared by syntax reader units
 src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderTypes.cpp,cache/snapshot,src/cache/snapshot/SyntaxReaderTypes.cpp,7,all,agni_syntax_codec,decode target predicates annotations types and generic params
 src/cache/snapshot/syntax_reader.cc,src/cache/snapshot/SyntaxReaderExprs.cpp,cache/snapshot,src/cache/snapshot/SyntaxReaderExprs.cpp,7,all,agni_syntax_codec,decode match patterns arms expressions and statements
@@ -919,47 +919,47 @@ src/checker.cpp,src/sema/types/Construction.hpp,sema,src/sema/types/Construction
 src/checker.cpp,src/sema/effects/Replay.hpp,sema,src/sema/effects/Replay.hpp,6,all,,decode and replay ordered body effects
 src/checker.cpp,src/sema/effects/Replay.cpp,sema,src/sema/effects/Replay.cpp,6,all,crux_frontend,decode and replay ordered body effects
 src/checker.cpp,src/sema/effects/Decode.cpp,sema,src/sema/effects/Decode.cpp,6,all,crux_frontend,decode and replay ordered body effects
-src/build_cache.hpp,src/cache/manifest.h,cache,src/cache/manifest.h,7,all,,split by responsibility
-src/build_cache.hpp,src/cache/input_manifest.h,cache,src/cache/input_manifest.h,7,all,,split by responsibility
-src/build_cache.hpp,src/cache/stat_index.h,cache,src/cache/stat_index.h,7,all,,split by responsibility
-src/build_cache.hpp,src/cache/object_store.h,cache,src/cache/object_store.h,7,all,,split by responsibility
-src/build_cache.hpp,src/cache/partition_memo.h,cache,src/cache/partition_memo.h,7,all,,split by responsibility
-src/build_cache.hpp,src/cache/instance_verdict.h,cache,src/cache/instance_verdict.h,7,all,,split by responsibility
-src/build_cache.hpp,src/cache/surface_dependencies.h,cache,src/cache/surface_dependencies.h,7,all,,split by responsibility
-src/build_cache.hpp,src/cache/files.h,cache,src/cache/files.h,7,all,,split by responsibility
-src/build_cache.hpp,src/cache/cgu_keys.h,cache,src/cache/cgu_keys.h,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/Manifest.hpp,cache,src/cache/Manifest.hpp,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/InputManifest.hpp,cache,src/cache/InputManifest.hpp,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/StatIndex.hpp,cache,src/cache/StatIndex.hpp,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/ObjectStore.hpp,cache,src/cache/ObjectStore.hpp,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/PartitionMemo.hpp,cache,src/cache/PartitionMemo.hpp,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/InstanceVerdict.hpp,cache,src/cache/InstanceVerdict.hpp,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/SurfaceDependencies.hpp,cache,src/cache/SurfaceDependencies.hpp,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/Files.hpp,cache,src/cache/Files.hpp,7,all,,split by responsibility
+src/build_cache.hpp,src/cache/CguKeys.hpp,cache,src/cache/CguKeys.hpp,7,all,,split by responsibility
 src/checker.cpp,src/sema/body/Schedule.hpp,sema,src/sema/body/Schedule.hpp,6,all,,plan body dependency levels and capture unit prefix diagnostics
 src/checker.cpp,src/sema/body/Schedule.cpp,sema,src/sema/body/Schedule.cpp,6,all,crux_frontend,plan body dependency levels and capture unit prefix diagnostics
 src/checker.cpp,src/sema/body/Materialize.hpp,sema,src/sema/body/Materialize.hpp,6,all,,materialize deferred body instances between ordered waves
 src/checker.cpp,src/sema/body/Materialize.cpp,sema,src/sema/body/Materialize.cpp,6,all,crux_frontend,materialize deferred body instances between ordered waves
-src/build_cache.cpp,src/cache/record_fields.h,cache,src/cache/record_fields.h,7,all,,split by responsibility
-src/build_cache.cpp,src/cache/product_stream.h,cache,src/cache/product_stream.h,7,all,,split by responsibility
-src/build_cache.cpp,src/cache/products.cc,cache,src/cache/products.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/stat_index.cc,cache,src/cache/stat_index.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/object_store.cc,cache,src/cache/object_store.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/files.cc,cache,src/cache/files.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/manifest.cc,cache,src/cache/manifest.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/input_manifest.cc,cache,src/cache/input_manifest.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/partition_effects.h,cache,src/cache/partition_effects.h,7,all,,split by responsibility
-src/build_cache.cpp,src/cache/partition_effects.cc,cache,src/cache/partition_effects.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/partition_memo.cc,cache,src/cache/partition_memo.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/instance_verdict.cc,cache,src/cache/instance_verdict.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/surface_dependencies.cc,cache,src/cache/surface_dependencies.cc,7,all,crux_frontend,split by responsibility
-src/build_cache.cpp,src/cache/cgu_keys.cc,cache,src/cache/cgu_keys.cc,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/RecordFields.hpp,cache,src/cache/RecordFields.hpp,7,all,,split by responsibility
+src/build_cache.cpp,src/cache/ProductStream.hpp,cache,src/cache/ProductStream.hpp,7,all,,split by responsibility
+src/build_cache.cpp,src/cache/Products.cpp,cache,src/cache/Products.cpp,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/StatIndex.cpp,cache,src/cache/StatIndex.cpp,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/ObjectStore.cpp,cache,src/cache/ObjectStore.cpp,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/Files.cpp,cache,src/cache/Files.cpp,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/Manifest.cpp,cache,src/cache/Manifest.cpp,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/InputManifest.cpp,cache,src/cache/InputManifest.cpp,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/PartitionEffects.hpp,cache,src/cache/PartitionEffects.hpp,7,all,,split by responsibility
+src/build_cache.cpp,src/cache/PartitionEffects.cpp,cache,src/cache/PartitionEffects.cpp,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/PartitionMemo.cpp,cache,src/cache/PartitionMemo.cpp,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/InstanceVerdict.cpp,cache,src/cache/InstanceVerdict.cpp,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/SurfaceDependencies.cpp,cache,src/cache/SurfaceDependencies.cpp,7,all,crux_frontend,split by responsibility
+src/build_cache.cpp,src/cache/CguKeys.cpp,cache,src/cache/CguKeys.cpp,7,all,crux_frontend,split by responsibility
 src/cache/cgu_keys.cc,src/cache/CguKeysInternal.hpp,cache,src/cache/CguKeysInternal.hpp,7,all,,internal CGU key layout surface and call collection declarations
 src/cache/cgu_keys.cc,src/cache/CguKeysContext.cpp,cache,src/cache/CguKeysContext.cpp,7,all,crux_frontend,transitive nominal layout text imported surfaces and provider context digest
 src/checker.cpp,src/sema/body/WorkerOutcome.hpp,sema,src/sema/body/WorkerOutcome.hpp,6,all,,own speculative drafts and commit local symbols and state
 src/checker.cpp,src/sema/body/WorkerOutcome.cpp,sema,src/sema/body/WorkerOutcome.cpp,6,all,crux_frontend,own speculative drafts and commit local symbols and state
 src/checker.cpp,src/sema/body/WaveDiagnostics.hpp,sema,src/sema/body/WaveDiagnostics.hpp,6,all,,detach merged diagnostics for ordered worker commit
 src/checker.cpp,src/sema/body/WaveDiagnostics.cpp,sema,src/sema/body/WaveDiagnostics.cpp,6,all,crux_frontend,detach merged diagnostics for ordered worker commit
-src/summary.cpp,src/cache/digest_bytes.h,cache,src/cache/digest_bytes.h,7,all,,split by responsibility
-src/summary.cpp,src/cache/summary_format.cc,cache,src/cache/summary_format.cc,7,all,crux_frontend,split by responsibility
-src/summary.cpp,src/cache/summary_files.cc,cache,src/cache/summary_files.cc,7,all,crux_frontend,split by responsibility
-src/summary.hpp,src/cache/summary_format.h,cache,src/cache/summary_format.h,7,all,,split by responsibility
-src/summary.hpp,src/cache/summary_files.h,cache,src/cache/summary_files.h,7,all,,split by responsibility
-src/summary.cpp,src/cache/summary_report.cc,cache,src/cache/summary_report.cc,7,all,crux_frontend,split by responsibility
-src/summary.cpp,src/cache/summary.cc,cache,src/cache/summary.cc,7,all,crux_frontend,split by responsibility
-src/summary.hpp,src/cache/summary.h,cache,src/cache/summary.h,7,all,,split by responsibility
+src/summary.cpp,src/cache/DigestBytes.hpp,cache,src/cache/DigestBytes.hpp,7,all,,split by responsibility
+src/summary.cpp,src/cache/SummaryFormat.cpp,cache,src/cache/SummaryFormat.cpp,7,all,crux_frontend,split by responsibility
+src/summary.cpp,src/cache/SummaryFiles.cpp,cache,src/cache/SummaryFiles.cpp,7,all,crux_frontend,split by responsibility
+src/summary.hpp,src/cache/SummaryFormat.hpp,cache,src/cache/SummaryFormat.hpp,7,all,,split by responsibility
+src/summary.hpp,src/cache/SummaryFiles.hpp,cache,src/cache/SummaryFiles.hpp,7,all,,split by responsibility
+src/summary.cpp,src/cache/SummaryReport.cpp,cache,src/cache/SummaryReport.cpp,7,all,crux_frontend,split by responsibility
+src/summary.cpp,src/cache/Summary.cpp,cache,src/cache/Summary.cpp,7,all,crux_frontend,split by responsibility
+src/summary.hpp,src/cache/Summary.hpp,cache,src/cache/Summary.hpp,7,all,,split by responsibility
 src/source.cpp,src/platform/InputLimits.hpp,platform,src/platform/InputLimits.hpp,3,all,,Host input bounds shared with package tooling
 src/source.cpp,src/platform/InputLimits.cpp,platform,src/platform/InputLimits.cpp,3,all,agni_platform,Host input bounds shared with package tooling
 src/checker.cpp,src/sema/types/Facts.hpp,sema,src/sema/types/Facts.hpp,6,all,,resolve settled type facts and worker-local storage layouts
@@ -971,18 +971,18 @@ src/checker.cpp,src/sema/types/ArrayStorage.hpp,sema,src/sema/types/ArrayStorage
 src/checker.cpp,src/sema/types/ArrayStorage.cpp,sema,src/sema/types/ArrayStorage.cpp,6,all,crux_frontend,restore active generic and uninitialized array scopes and validate storage
 src/checker.cpp,src/sema/passes/BodySignatures.hpp,sema,src/sema/passes/BodySignatures.hpp,6,all,,validate settled signature storage and result obligations before bodies
 src/checker.cpp,src/sema/passes/BodySignatures.cpp,sema,src/sema/passes/BodySignatures.cpp,6,all,crux_frontend,validate settled signature storage and result obligations before bodies
-src/daemon_cache.hpp,src/daemon/lru.h,daemon,src/daemon/lru.h,5,all,,split by responsibility
-src/daemon_cache.hpp,src/daemon/module_cache.h,daemon,src/daemon/module_cache.h,5,all,,split by responsibility
-src/daemon_cache.hpp,src/daemon/metadata_cache.h,daemon,src/daemon/metadata_cache.h,5,all,,split by responsibility
-src/daemon_cache.hpp,src/daemon/warm_program.h,daemon,src/daemon/warm_program.h,5,all,,split by responsibility
-src/daemon_cache.hpp,src/daemon/snapshot_cache.h,daemon,src/daemon/snapshot_cache.h,5,all,,split by responsibility
-src/daemon_cache.hpp,src/daemon/daemon_cache.h,daemon,src/daemon/daemon_cache.h,5,all,,split by responsibility
-src/daemon_cache.cpp,src/daemon/file_clock.h,daemon,src/daemon/file_clock.h,5,all,,split by responsibility
-src/daemon_cache.cpp,src/daemon/warm_program.cc,daemon,src/daemon/warm_program.cc,5,all,crux_frontend,split by responsibility
-src/daemon_cache.cpp,src/daemon/daemon_cache.cc,daemon,src/daemon/daemon_cache.cc,5,all,crux_frontend,split by responsibility
-src/stdlib_cache.cpp,src/cache/stdlib_count.h,cache,src/cache/stdlib_count.h,7,all,,split by responsibility
-src/stdlib_cache.cpp,src/cache/stdlib_format.cc,cache,src/cache/stdlib_format.cc,7,all,crux_frontend,split by responsibility
-src/stdlib_cache.hpp,src/cache/stdlib_format.h,cache,src/cache/stdlib_format.h,7,all,,split by responsibility
+src/daemon_cache.hpp,src/daemon/Lru.hpp,daemon,src/daemon/Lru.hpp,5,all,,split by responsibility
+src/daemon_cache.hpp,src/daemon/ModuleCache.hpp,daemon,src/daemon/ModuleCache.hpp,5,all,,split by responsibility
+src/daemon_cache.hpp,src/daemon/MetadataCache.hpp,daemon,src/daemon/MetadataCache.hpp,5,all,,split by responsibility
+src/daemon_cache.hpp,src/daemon/WarmProgram.hpp,daemon,src/daemon/WarmProgram.hpp,5,all,,split by responsibility
+src/daemon_cache.hpp,src/daemon/SnapshotCache.hpp,daemon,src/daemon/SnapshotCache.hpp,5,all,,split by responsibility
+src/daemon_cache.hpp,src/daemon/DaemonCache.hpp,daemon,src/daemon/DaemonCache.hpp,5,all,,split by responsibility
+src/daemon_cache.cpp,src/daemon/FileClock.hpp,daemon,src/daemon/FileClock.hpp,5,all,,split by responsibility
+src/daemon_cache.cpp,src/daemon/WarmProgram.cpp,daemon,src/daemon/WarmProgram.cpp,5,all,crux_frontend,split by responsibility
+src/daemon_cache.cpp,src/daemon/DaemonCache.cpp,daemon,src/daemon/DaemonCache.cpp,5,all,crux_frontend,split by responsibility
+src/stdlib_cache.cpp,src/cache/StdlibCount.hpp,cache,src/cache/StdlibCount.hpp,7,all,,split by responsibility
+src/stdlib_cache.cpp,src/cache/StdlibFormat.cpp,cache,src/cache/StdlibFormat.cpp,7,all,crux_frontend,split by responsibility
+src/stdlib_cache.hpp,src/cache/StdlibFormat.hpp,cache,src/cache/StdlibFormat.hpp,7,all,,split by responsibility
 src/checker.cpp,src/sema/generics/StructuralBounds.hpp,sema,src/sema/generics/StructuralBounds.hpp,6,all,,classify deferred nominal reads and validate structural bounds
 src/checker.cpp,src/sema/generics/StructuralBounds.cpp,sema,src/sema/generics/StructuralBounds.cpp,6,all,crux_frontend,classify deferred nominal reads and validate structural bounds
 src/checker.cpp,src/sema/generics/InstanceBorrows.hpp,sema,src/sema/generics/InstanceBorrows.hpp,6,all,,infer borrow traits and provenance for concrete instances
@@ -991,31 +991,31 @@ src/checker.cpp,src/sema/effects/Capture.hpp,sema,src/sema/effects/Capture.hpp,6
 src/checker.cpp,src/sema/types/ResultShape.cpp,sema,src/sema/types/ResultShape.cpp,6,all,crux_frontend,resolve and reclaim concrete result shapes
 src/summary.cpp,src/model/StatementQueries.cpp,model,src/model/StatementQueries.cpp,7,all,crux_frontend,query checked statement trees
 src/summary.hpp,src/model/StatementQueries.hpp,model,src/model/StatementQueries.hpp,7,all,,query checked statement trees
-src/stdlib_cache.cpp,src/cache/stdlib_eligibility.cc,cache,src/cache/stdlib_eligibility.cc,7,all,crux_codegen,split by responsibility
-src/stdlib_cache.cpp,src/cache/stdlib_summaries.cc,cache,src/cache/stdlib_summaries.cc,7,all,crux_codegen,split by responsibility
-src/stdlib_cache.hpp,src/cache/stdlib_eligibility.h,cache,src/cache/stdlib_eligibility.h,7,all,,split by responsibility
-src/stdlib_cache.hpp,src/cache/stdlib_summaries.h,cache,src/cache/stdlib_summaries.h,7,all,,split by responsibility
-src/stdlib_cache.cpp,src/cache/stdlib_files.h,cache,src/cache/stdlib_files.h,7,all,,split by responsibility
-src/stdlib_cache.cpp,src/cache/stdlib_files.cc,cache,src/cache/stdlib_files.cc,7,all,crux_codegen,split by responsibility
-src/stdlib_cache.cpp,src/cache/stdlib_objects.cc,cache,src/cache/stdlib_objects.cc,7,all,crux_codegen,split by responsibility
-src/stdlib_cache.cpp,src/cache/stdlib_cache.cc,cache,src/cache/stdlib_cache.cc,7,all,crux_codegen,split by responsibility
-src/stdlib_cache.hpp,src/cache/stdlib_cache.h,cache,src/cache/stdlib_cache.h,7,all,,split by responsibility
-src/codegen/reachability.cpp,src/cache/summary_reach.cc,cache,src/cache/summary_reach.cc,7,all,crux_codegen,read and write reachability records
-src/codegen/reachability.hpp,src/cache/summary_reach.h,cache,src/cache/summary_reach.h,7,all,,read and write reachability records
+src/stdlib_cache.cpp,src/cache/StdlibEligibility.cpp,cache,src/cache/StdlibEligibility.cpp,7,all,crux_codegen,split by responsibility
+src/stdlib_cache.cpp,src/cache/StdlibSummaries.cpp,cache,src/cache/StdlibSummaries.cpp,7,all,crux_codegen,split by responsibility
+src/stdlib_cache.hpp,src/cache/StdlibEligibility.hpp,cache,src/cache/StdlibEligibility.hpp,7,all,,split by responsibility
+src/stdlib_cache.hpp,src/cache/StdlibSummaries.hpp,cache,src/cache/StdlibSummaries.hpp,7,all,,split by responsibility
+src/stdlib_cache.cpp,src/cache/StdlibFiles.hpp,cache,src/cache/StdlibFiles.hpp,7,all,,split by responsibility
+src/stdlib_cache.cpp,src/cache/StdlibFiles.cpp,cache,src/cache/StdlibFiles.cpp,7,all,crux_codegen,split by responsibility
+src/stdlib_cache.cpp,src/cache/StdlibObjects.cpp,cache,src/cache/StdlibObjects.cpp,7,all,crux_codegen,split by responsibility
+src/stdlib_cache.cpp,src/cache/StdlibCache.cpp,cache,src/cache/StdlibCache.cpp,7,all,crux_codegen,split by responsibility
+src/stdlib_cache.hpp,src/cache/StdlibCache.hpp,cache,src/cache/StdlibCache.hpp,7,all,,split by responsibility
+src/codegen/reachability.cpp,src/cache/SummaryReach.cpp,cache,src/cache/SummaryReach.cpp,7,all,crux_codegen,read and write reachability records
+src/codegen/reachability.hpp,src/cache/SummaryReach.hpp,cache,src/cache/SummaryReach.hpp,7,all,,read and write reachability records
 src/codegen/reachability.hpp,src/partition/ReachWalk.hpp,partition,src/partition/ReachWalk.hpp,7,all,,compute reachable functions and generic instances
 src/codegen/reachability.hpp,src/partition/Reachability.hpp,partition,src/partition/Reachability.hpp,7,all,,compute reachable functions and generic instances
-src/project.hpp,src/package/error.h,package,src/package/error.h,5,all,,Package error declarations
-src/project.hpp,src/package/c_inputs.h,package,src/package/c_inputs.h,5,all,,Package c inputs declarations
-src/project.hpp,src/package/panic_policy.h,package,src/package/panic_policy.h,5,all,,Package panic policy declarations
-src/project.hpp,src/package/package_graph.h,package,src/package/package_graph.h,5,all,,Package package graph declarations
-src/project.hpp,src/package/discovery.h,package,src/package/discovery.h,5,all,,Package discovery declarations
-src/project.hpp,src/package/source_walk.h,package,src/package/source_walk.h,5,all,,Package source walk declarations
-src/project.hpp,src/package/resolve.h,package,src/package/resolve.h,5,all,,Package resolve declarations
-src/project.hpp,src/package/c_imports.h,package,src/package/c_imports.h,5,all,,Package c imports declarations
-src/project.hpp,src/package/c_source_lock.h,package,src/package/c_source_lock.h,5,all,,Package c source lock declarations
-src/project.hpp,src/package/link_inputs.h,package,src/package/link_inputs.h,5,all,,Package link inputs declarations
-src/project.hpp,src/package/add.h,package,src/package/add.h,5,all,,Package add declarations
-src/project.hpp,src/package/features.h,package,src/package/features.h,5,all,,Package features declarations
+src/project.hpp,src/package/Error.hpp,package,src/package/Error.hpp,5,all,,Package error declarations
+src/project.hpp,src/package/CInputs.hpp,package,src/package/CInputs.hpp,5,all,,Package c inputs declarations
+src/project.hpp,src/package/PanicPolicy.hpp,package,src/package/PanicPolicy.hpp,5,all,,Package panic policy declarations
+src/project.hpp,src/package/PackageGraph.hpp,package,src/package/PackageGraph.hpp,5,all,,Package package graph declarations
+src/project.hpp,src/package/Discovery.hpp,package,src/package/Discovery.hpp,5,all,,Package discovery declarations
+src/project.hpp,src/package/SourceWalk.hpp,package,src/package/SourceWalk.hpp,5,all,,Package source walk declarations
+src/project.hpp,src/package/Resolve.hpp,package,src/package/Resolve.hpp,5,all,,Package resolve declarations
+src/project.hpp,src/package/CImports.hpp,package,src/package/CImports.hpp,5,all,,Package c imports declarations
+src/project.hpp,src/package/CSourceLock.hpp,package,src/package/CSourceLock.hpp,5,all,,Package c source lock declarations
+src/project.hpp,src/package/LinkInputs.hpp,package,src/package/LinkInputs.hpp,5,all,,Package link inputs declarations
+src/project.hpp,src/package/Add.hpp,package,src/package/Add.hpp,5,all,,Package add declarations
+src/project.hpp,src/package/Features.hpp,package,src/package/Features.hpp,5,all,,Package features declarations
 src/project.hpp,src/support/GeneratedSourceTree.hpp,support,src/support/GeneratedSourceTree.hpp,5,all,,Application policy and editor resolution
 src/lsp/documents.cpp,src/lsp/internal/project_context.cc,lsp/internal,src/lsp/internal/project_context.cc,3,all,crux_tool,Application policy and editor resolution
 src/lsp/documents.hpp,src/lsp/internal/project_context.h,lsp/internal,src/lsp/internal/project_context.h,3,all,,Application policy and editor resolution
@@ -1094,7 +1094,7 @@ src/codegen/instances.cpp,src/partition/InstanceShards.hpp,partition,src/partiti
 src/codegen/instances.hpp,src/partition/InstancePlan.hpp,partition,src/partition/InstancePlan.hpp,7,all,,instance placement and reachability plan
 src/codegen/instances.hpp,src/partition/InstanceMemo.hpp,partition,src/partition/InstanceMemo.hpp,7,all,,capture and materialize placement records
 src/summary.hpp,src/model/BodySummary.hpp,model,src/model/BodySummary.hpp,6,all,,in-memory body summary records
-src/summary.hpp,src/cache/summary_limits.h,cache,src/cache/summary_limits.h,7,all,,bound untrusted summary input
+src/summary.hpp,src/cache/SummaryLimits.hpp,cache,src/cache/SummaryLimits.hpp,7,all,,bound untrusted summary input
 src/summary.cpp,src/model/BodySummaries.cpp,model,src/model/BodySummaries.cpp,6,all,crux_frontend,body eligibility and effects
 src/summary.hpp,src/model/BodySummaries.hpp,model,src/model/BodySummaries.hpp,6,all,,per-build semantic and borrow summary state
 src/checker.cpp,src/sema/body/LocalTypes.hpp,sema,src/sema/body/LocalTypes.hpp,6,all,,resolve type annotations against active lexical scopes
@@ -1154,8 +1154,8 @@ src/checker.cpp,src/sema/body/EditorLinks.hpp,sema,src/sema/body/EditorLinks.hpp
 src/checker.cpp,src/sema/body/EditorLinks.cpp,sema,src/sema/body/EditorLinks.cpp,6,all,crux_frontend,link use sites and implicit dereferences to checked declarations
 src/checker.cpp,src/sema/passes/Deprecation.hpp,sema,src/sema/passes/Deprecation.hpp,6,all,,identify deprecated declarations and suppress or report W0937 at use sites
 src/checker.cpp,src/sema/passes/Deprecation.cpp,sema,src/sema/passes/Deprecation.cpp,6,all,crux_frontend,identify deprecated declarations and suppress or report W0937 at use sites
-src/hash.cpp,src/cache/key_file.cc,cache,src/cache/key_file.cc,7,all,agni_cache_key,persist local user cache key
-src/hash.hpp,src/cache/key_file.h,cache,src/cache/key_file.h,7,all,,cache key storage contract
+src/hash.cpp,src/cache/KeyFile.cpp,cache,src/cache/KeyFile.cpp,7,all,agni_cache_key,persist local user cache key
+src/hash.hpp,src/cache/KeyFile.hpp,cache,src/cache/KeyFile.hpp,7,all,,cache key storage contract
 src/lowering/ir.hpp,src/lowering/api/ErrorTraces.hpp,lowering,src/lowering/api/ErrorTraces.hpp,7,all,,scope the emission trace setting to a batch
 src/lsp/features_format.cpp,src/lsp/internal/formatter.cc,lsp/internal,src/lsp/internal/formatter.cc,6,all,crux_tool,extract formatter invocation and refusal handling
 src/hash.hpp,src/base/Hash.hpp,base,src/base/Hash.hpp,3,all,,hashing interface

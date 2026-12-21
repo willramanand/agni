@@ -9,10 +9,10 @@
 #include <string_view>
 #include <vector>
 
-#include "package/error.h"
-#include "package/features.h"
-#include "package/link_inputs.h"
-#include "package/package_graph.h"
+#include "package/Error.hpp"
+#include "package/Features.hpp"
+#include "package/LinkInputs.hpp"
+#include "package/PackageGraph.hpp"
 #include "target.hpp"
 
 namespace Agni {

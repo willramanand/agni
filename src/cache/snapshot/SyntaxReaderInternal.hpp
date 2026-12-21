@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "cache/snapshot/syntax_codec.h"
+#include "cache/snapshot/SyntaxCodec.hpp"
 #include "model/Annotation.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"

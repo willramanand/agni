@@ -93,7 +93,7 @@ class LangItemInventory(unittest.TestCase):
             text = text.replace('a.space == "meta" && a.name == "fields"', '')
             text = text.replace('a.m_Space == "meta" && a.m_Name == "fields"', '')
             if source == 'lsp/features_navigation.cpp':
-                # Hover doc card heuristic for doc::ContractLevel mirrors src/doc/json.cc.
+                # Hover doc card heuristic for doc::ContractLevel mirrors src/doc/Json.cpp.
                 text = re.sub(r'iface\.name != "(?:Eq|Order|Hash|Describe|Operation)"', '', text)
             if source == 'borrow/Pinning.cpp':
                 # Checked alongside `lookup.m_OpIface` resolved via `LangItem::Operation`.

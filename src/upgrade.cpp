@@ -15,7 +15,7 @@
 #include "protocol/Json.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Subprocess.hpp"
-#include "package/error.h"
+#include "package/Error.hpp"
 #include <filesystem>
 #include "support/ToolName.hpp"
 #include "upgrade.hpp"

@@ -15,7 +15,7 @@
 #include "base/concurrency/WorkerPool.hpp"
 #include "base/Hash.hpp"
 #include "config.hpp"
-#include "daemon/warm_program.h"
+#include "daemon/WarmProgram.hpp"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"
 #include "driver/file_plan.h"

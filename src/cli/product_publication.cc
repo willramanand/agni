@@ -9,12 +9,12 @@
 #include <system_error>
 #include <vector>
 
-#include "cache/key_file.h"
-#include "cache/object_store.h"
-#include "integrations/veyl/project_build.h"
+#include "cache/KeyFile.hpp"
+#include "cache/ObjectStore.hpp"
+#include "integrations/veyl/ProjectBuild.hpp"
 #include "noop.hpp"
-#include "package/error.h"
-#include "package/package_graph.h"
+#include "package/Error.hpp"
+#include "package/PackageGraph.hpp"
 #include "platform/Files.hpp"
 #include "progress.hpp"
 #include "support/ToolName.hpp"

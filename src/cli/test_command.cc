@@ -29,7 +29,7 @@
 #include "cli/unit_test_runner.h"
 #include "daemon.hpp"
 #include "diagnostic_render.hpp"
-#include "package/features.h"
+#include "package/Features.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "progress.hpp"

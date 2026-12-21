@@ -106,7 +106,7 @@ target_include_directories(agni_ast_arena PUBLIC src)
 target_link_libraries(agni_ast_arena PUBLIC agni_base PRIVATE agni_stack)
 agni_host_core(agni_ast_arena)
 
-add_library(agni_cache_key STATIC src/cache/key_file.cc)
+add_library(agni_cache_key STATIC src/cache/KeyFile.cpp)
 target_include_directories(agni_cache_key PUBLIC src)
 target_link_libraries(agni_cache_key PRIVATE agni_platform)
 target_compile_features(agni_cache_key PUBLIC cxx_std_23)
@@ -121,11 +121,11 @@ target_include_directories(agni_cache_hash PUBLIC src)
 target_link_libraries(agni_cache_hash PUBLIC crux_blake3)
 agni_host_core(agni_cache_hash)
 
-add_library(agni_syntax_codec STATIC src/cache/snapshot/syntax_codec.cc
-  src/cache/snapshot/syntax_reader.cc src/cache/snapshot/SyntaxReaderTypes.cpp
+add_library(agni_syntax_codec STATIC src/cache/snapshot/SyntaxCodec.cpp
+  src/cache/snapshot/SyntaxReader.cpp src/cache/snapshot/SyntaxReaderTypes.cpp
   src/cache/snapshot/SyntaxReaderExprs.cpp
   src/cache/snapshot/SyntaxReaderFunctions.cpp
-  src/cache/snapshot/SyntaxReaderDecls.cpp src/cache/snapshot/syntax_writer.cc
+  src/cache/snapshot/SyntaxReaderDecls.cpp src/cache/snapshot/SyntaxWriter.cpp
   src/cache/snapshot/SyntaxWriterTypes.cpp
   src/cache/snapshot/SyntaxWriterExprs.cpp
   src/cache/snapshot/SyntaxWriterFunctions.cpp
@@ -137,7 +137,7 @@ set_target_properties(agni_syntax_codec PROPERTIES CXX_STANDARD 23 CXX_STANDARD_
 target_compile_options(agni_syntax_codec PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 
 # Raw program tables and scalar encoding have no checker or driver dependency.
-add_library(agni_snapshot_format STATIC src/cache/snapshot/program_tables.cc)
+add_library(agni_snapshot_format STATIC src/cache/snapshot/ProgramTables.cpp)
 target_include_directories(agni_snapshot_format PUBLIC src)
 target_compile_features(agni_snapshot_format PRIVATE cxx_std_23)
 set_target_properties(agni_snapshot_format PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -162,7 +162,7 @@ target_include_directories(agni_protocol PUBLIC src)
 target_link_libraries(agni_protocol PUBLIC agni_json_escape)
 agni_host_core(agni_protocol)
 
-add_library(crux_frontend STATIC src/source/SourceFile.cpp src/syntax/Literals.cpp src/support/Fingerprint.cpp src/source/ShippedStd.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp src/modules/PackageSpelling.cpp src/source/PackageSpelling.cpp src/model/Type.cpp src/model/WideConstant.cpp src/diagnostic_render.cpp src/progress.cpp src/cache/summary.cc src/cache/summary_report.cc src/daemon.cpp src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp src/daemon/WireProtocol.cpp src/daemon/daemon_cache.cc src/daemon/warm_program.cc src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/Parser.cpp src/syntax/ParserCursor.cpp src/syntax/AnnotationParser.cpp src/syntax/Declarations.cpp src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/Types.cpp src/syntax/Expressions.cpp src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/Statements.cpp src/syntax/Lexer.cpp src/syntax/Entry.cpp src/syntax/Annotations.cpp src/ir/TypeShape.cpp src/sema/GpuLayout.cpp src/ffi/CHeader.cpp src/checker.cpp src/const_eval.cpp src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp src/lint.cpp src/lint_policy.cpp src/borrow/Run.cpp src/analysis/BorrowPass.cpp src/borrow/Pinning.cpp src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp src/async_transform.cpp src/sema/async/AsyncQueries.cpp src/sema/async/AsyncLifting.cpp src/sema/async/AsyncFrame.cpp src/natvis.cpp src/format/Formatter.cpp src/format/FormatterConfig.cpp src/target.cpp src/syntax/Selection.cpp src/arch_intrinsics.cpp src/resolution.cpp src/borrow/Cfg.cpp src/borrow/CfgBackward.cpp src/borrow/CfgForward.cpp src/borrow/PlaceIndex.cpp src/borrow/Ssa.cpp src/analysis_session.cpp src/diagnostic_index.cpp)
+add_library(crux_frontend STATIC src/source/SourceFile.cpp src/syntax/Literals.cpp src/support/Fingerprint.cpp src/source/ShippedStd.cpp src/diagnostics/Report.cpp src/diagnostics/Recovery.cpp src/modules/PackageSpelling.cpp src/source/PackageSpelling.cpp src/model/Type.cpp src/model/WideConstant.cpp src/diagnostic_render.cpp src/progress.cpp src/cache/Summary.cpp src/cache/SummaryReport.cpp src/daemon.cpp src/daemon/ClientSession.cpp src/daemon/CompileWorker.cpp src/daemon/ServerLoop.cpp src/daemon/ServerSpawn.cpp src/daemon/Transport.cpp src/daemon/WireProtocol.cpp src/daemon/DaemonCache.cpp src/daemon/WarmProgram.cpp src/modules/SourcePlan.cpp src/ir_failure.cpp src/syntax/Parser.cpp src/syntax/ParserCursor.cpp src/syntax/AnnotationParser.cpp src/syntax/Declarations.cpp src/syntax/TypeDeclarations.cpp src/syntax/CallableDeclarations.cpp src/syntax/Types.cpp src/syntax/Expressions.cpp src/syntax/MatchPatterns.cpp src/syntax/PrimaryExpressions.cpp src/syntax/Statements.cpp src/syntax/Lexer.cpp src/syntax/Entry.cpp src/syntax/Annotations.cpp src/ir/TypeShape.cpp src/sema/GpuLayout.cpp src/ffi/CHeader.cpp src/checker.cpp src/const_eval.cpp src/sema/const_eval/Machine.cpp src/sema/const_eval/MetaEval.cpp src/sema/const_eval/SubsetCheck.cpp src/lint.cpp src/lint_policy.cpp src/borrow/Run.cpp src/analysis/BorrowPass.cpp src/borrow/Pinning.cpp src/borrow/PinningContracts.cpp src/borrow/PinningFlow.cpp src/async_transform.cpp src/sema/async/AsyncQueries.cpp src/sema/async/AsyncLifting.cpp src/sema/async/AsyncFrame.cpp src/natvis.cpp src/format/Formatter.cpp src/format/FormatterConfig.cpp src/target.cpp src/syntax/Selection.cpp src/arch_intrinsics.cpp src/resolution.cpp src/borrow/Cfg.cpp src/borrow/CfgBackward.cpp src/borrow/CfgForward.cpp src/borrow/PlaceIndex.cpp src/borrow/Ssa.cpp src/analysis_session.cpp src/diagnostic_index.cpp)
 target_sources(crux_frontend PRIVATE src/syntax/PathSpans.cpp)
 target_sources(crux_frontend PRIVATE src/driver/module_snapshots.cc)
 target_sources(crux_frontend PRIVATE
@@ -193,15 +193,15 @@ target_sources(crux_frontend PRIVATE src/borrow/Access.cpp src/borrow/ResultPath
 target_sources(crux_frontend PRIVATE src/borrow/Replay.cpp)
 target_link_libraries(crux_frontend PRIVATE agni_snapshot_format agni_syntax_codec
   agni_cache_hash agni_ast_arena agni_stack)
-target_sources(crux_frontend PRIVATE src/cache/snapshot/pointer_lookup.cc src/cache/snapshot/model_writer.cc src/cache/snapshot/ModelWriterTypes.cpp src/cache/snapshot/ModelWriterExprs.cpp src/cache/snapshot/ModelWriterFunctions.cpp src/cache/snapshot/ModelWriterDecls.cpp src/cache/snapshot/model_reader.cc src/cache/snapshot/ModelReaderTypes.cpp src/cache/snapshot/ModelReaderExprs.cpp src/cache/snapshot/ModelReaderFunctions.cpp src/cache/snapshot/ModelReaderDecls.cpp)
-target_sources(crux_frontend PRIVATE src/cache/snapshot/package_surface.cc src/cache/snapshot/PackageSurfaceWrite.cpp src/cache/snapshot/PackageSurfaceDeps.cpp src/cache/snapshot/hydrate.cc src/cache/snapshot/HydrateFixups.cpp src/cache/snapshot/HydrateTables.cpp)
-target_sources(crux_frontend PRIVATE src/cache/snapshot/manifest.cc src/cache/snapshot/snapshot_store.cc src/cache/snapshot/snapshot_writer.cc src/cache/snapshot/SnapshotWriterDeps.cpp src/cache/snapshot/SnapshotWriterTables.cpp src/cache/snapshot/SnapshotWriterMerge.cpp src/cache/snapshot/package_store.cc)
+target_sources(crux_frontend PRIVATE src/cache/snapshot/PointerLookup.cpp src/cache/snapshot/ModelWriter.cpp src/cache/snapshot/ModelWriterTypes.cpp src/cache/snapshot/ModelWriterExprs.cpp src/cache/snapshot/ModelWriterFunctions.cpp src/cache/snapshot/ModelWriterDecls.cpp src/cache/snapshot/ModelReader.cpp src/cache/snapshot/ModelReaderTypes.cpp src/cache/snapshot/ModelReaderExprs.cpp src/cache/snapshot/ModelReaderFunctions.cpp src/cache/snapshot/ModelReaderDecls.cpp)
+target_sources(crux_frontend PRIVATE src/cache/snapshot/PackageSurface.cpp src/cache/snapshot/PackageSurfaceWrite.cpp src/cache/snapshot/PackageSurfaceDeps.cpp src/cache/snapshot/Hydrate.cpp src/cache/snapshot/HydrateFixups.cpp src/cache/snapshot/HydrateTables.cpp)
+target_sources(crux_frontend PRIVATE src/cache/snapshot/Manifest.cpp src/cache/snapshot/SnapshotStore.cpp src/cache/snapshot/SnapshotWriter.cpp src/cache/snapshot/SnapshotWriterDeps.cpp src/cache/snapshot/SnapshotWriterTables.cpp src/cache/snapshot/SnapshotWriterMerge.cpp src/cache/snapshot/PackageStore.cpp)
 target_sources(crux_frontend PRIVATE src/model/TypeIdentity.cpp src/model/TypeDisplay.cpp)
 target_sources(crux_frontend PRIVATE src/model/TypeEncoding.cpp src/model/TypeDecoding.cpp)
-target_sources(crux_frontend PRIVATE src/cache/products.cc src/cache/stat_index.cc src/cache/object_store.cc src/cache/files.cc src/cache/manifest.cc src/cache/input_manifest.cc)
-target_sources(crux_frontend PRIVATE src/cache/cgu_keys.cc src/cache/CguKeysContext.cpp src/cache/instance_verdict.cc src/cache/partition_effects.cc src/cache/partition_memo.cc src/cache/surface_dependencies.cc)
-target_sources(crux_frontend PRIVATE src/cache/summary_format.cc src/cache/summary_files.cc)
-target_sources(crux_frontend PRIVATE src/cache/stdlib_format.cc)
+target_sources(crux_frontend PRIVATE src/cache/Products.cpp src/cache/StatIndex.cpp src/cache/ObjectStore.cpp src/cache/Files.cpp src/cache/Manifest.cpp src/cache/InputManifest.cpp)
+target_sources(crux_frontend PRIVATE src/cache/CguKeys.cpp src/cache/CguKeysContext.cpp src/cache/InstanceVerdict.cpp src/cache/PartitionEffects.cpp src/cache/PartitionMemo.cpp src/cache/SurfaceDependencies.cpp)
+target_sources(crux_frontend PRIVATE src/cache/SummaryFormat.cpp src/cache/SummaryFiles.cpp)
+target_sources(crux_frontend PRIVATE src/cache/StdlibFormat.cpp)
 if(WIN32)
   target_link_libraries(crux_frontend PUBLIC advapi32)
 endif()
@@ -586,12 +586,12 @@ agni_host_core(agni_partition)
 
 # The driver coordinates persisted verdicts, replay and standard artifacts.
 add_library(crux_codegen STATIC
-  src/cache/stdlib_cache.cc
-  src/cache/stdlib_eligibility.cc
-  src/cache/stdlib_files.cc
-  src/cache/stdlib_objects.cc
-  src/cache/stdlib_summaries.cc
-  src/cache/summary_reach.cc
+  src/cache/StdlibCache.cpp
+  src/cache/StdlibEligibility.cpp
+  src/cache/StdlibFiles.cpp
+  src/cache/StdlibObjects.cpp
+  src/cache/StdlibSummaries.cpp
+  src/cache/SummaryReach.cpp
   src/driver/instance_verdict.cc
   src/driver/partition_plan.cc
   src/driver/partition_strategy.cc)
@@ -607,12 +607,12 @@ agni_host_core(agni_markdown)
 # The frontend exposes checked declarations. Documentation consumes those
 # declarations and the shared JSON codec without using any editor services.
 add_library(agni_doc STATIC
-  src/doc/check.cc
-  src/doc/doc_comment.cc
-  src/doc/editor.cc
-  src/doc/html.cc
-  src/doc/json.cc
-  src/doc/model.cc
+  src/doc/Check.cpp
+  src/doc/DocComment.cpp
+  src/doc/Editor.cpp
+  src/doc/Html.cpp
+  src/doc/Json.cpp
+  src/doc/Model.cpp
 )
 target_include_directories(agni_doc PUBLIC src)
 target_link_libraries(agni_doc PUBLIC agni_markdown crux_frontend agni_protocol)
@@ -631,7 +631,7 @@ set_target_properties(agni_compiler PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQU
 target_compile_options(agni_compiler PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
 # Both entry points support SDK-free model export. The frontend and
 # generic compiler objects have no dependency on the concrete provider.
-add_library(agni_veyl_export STATIC src/integrations/veyl/model_export.cc)
+add_library(agni_veyl_export STATIC src/integrations/veyl/ModelExport.cpp)
 target_link_libraries(agni_veyl_export PUBLIC crux_frontend)
 target_include_directories(agni_veyl_export SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_features(agni_veyl_export PRIVATE cxx_std_23)

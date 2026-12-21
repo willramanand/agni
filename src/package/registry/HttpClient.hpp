@@ -1,7 +1,7 @@
 #ifndef AGNI_SRC_PACKAGE_REGISTRY_HTTP_CLIENT_HPP_
 #define AGNI_SRC_PACKAGE_REGISTRY_HTTP_CLIENT_HPP_
 
-#include "package/error.h"
+#include "package/Error.hpp"
 #include "registry_source.hpp"
 
 #include <cstddef>

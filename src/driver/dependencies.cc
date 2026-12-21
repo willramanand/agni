@@ -9,7 +9,7 @@
 #include <tuple>
 #include <vector>
 
-#include "cache/input_manifest.h"
+#include "cache/InputManifest.hpp"
 #include "driver/file_export.h"
 #include "driver/file_request.h"
 #include "link/VendorNotices.hpp"

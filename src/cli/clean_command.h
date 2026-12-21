@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <string>
 
-#include "package/error.h"
+#include "package/Error.hpp"
 
 namespace Agni::cli {
 struct ProjectReport;

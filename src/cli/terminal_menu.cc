@@ -9,8 +9,8 @@
 #include <string_view>
 
 #include "diagnostic_render.hpp"
-#include "package/discovery.h"
-#include "package/error.h"
+#include "package/Discovery.hpp"
+#include "package/Error.hpp"
 #include "platform/Environment.hpp"
 
 #ifdef _WIN32

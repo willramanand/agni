@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-#include "cache/snapshot/syntax_codec.h"
+#include "cache/snapshot/SyntaxCodec.hpp"
 #include "model/Declarations.hpp"
 #include "model/Module.hpp"
 

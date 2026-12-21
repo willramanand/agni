@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "cache/products.h"
+#include "cache/Products.hpp"
 #include "link/CoffBytes.hpp"
 #include "link/ParseDecimal.hpp"
 #include "link/StdBundle.hpp"

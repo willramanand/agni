@@ -7,7 +7,7 @@
 #include <string>
 
 #include "base/Digest.hpp"
-#include "cache/products.h"
+#include "cache/Products.hpp"
 
 namespace Agni {
 struct BuildIdentity;

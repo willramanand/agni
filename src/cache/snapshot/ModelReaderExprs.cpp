@@ -1,4 +1,4 @@
-#include "cache/snapshot/model_reader.h"
+#include "cache/snapshot/ModelReader.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -8,9 +8,9 @@
 #include <vector>
 
 #include "cache/snapshot/ModelReaderInternal.hpp"
-#include "cache/snapshot/binary.h"
-#include "cache/snapshot/format.h"
-#include "cache/snapshot/references.h"
+#include "cache/snapshot/Binary.hpp"
+#include "cache/snapshot/Format.hpp"
+#include "cache/snapshot/References.hpp"
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
 #include "model/GenericParam.hpp"

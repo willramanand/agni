@@ -173,7 +173,7 @@ def check_cache_owners(graph, owners):
     # Fingerprints and MACs must not acquire any key-management dependencies.
     hashing = "agni_cache_hash"
     storage = "agni_cache_key"
-    for target, path in ((hashing, "src/base/Hash.cpp"), (storage, "src/cache/key_file.cc")):
+    for target, path in ((hashing, "src/base/Hash.cpp"), (storage, "src/cache/KeyFile.cpp")):
         require(target in graph and graph[target]["type"] == "STATIC_LIBRARY",
                 f"missing static library {target}")
         compare(set(graph[target]["sources"]), {path}, f"{target} sources")
@@ -190,9 +190,9 @@ def check_snapshot_libraries(graph, owners):
     syntax_support = {"agni_ast_arena", "agni_stack", "agni_cache_hash",
                       "agni_platform", "agni_base", "crux_blake3"}
     cases = (
-        (tables, "agni-program-tables-tests", {"program_tables.cc"}, set()),
+        (tables, "agni-program-tables-tests", {"ProgramTables.cpp"}, set()),
         (codec, "agni-syntax-codec-wire-tests",
-         {"syntax_codec.cc", "syntax_reader.cc", "syntax_writer.cc",
+         {"SyntaxCodec.cpp", "SyntaxReader.cpp", "SyntaxWriter.cpp",
           "SyntaxReaderTypes.cpp", "SyntaxReaderExprs.cpp",
           "SyntaxReaderFunctions.cpp", "SyntaxReaderDecls.cpp",
           "SyntaxWriterTypes.cpp", "SyntaxWriterExprs.cpp",
@@ -208,8 +208,8 @@ def check_snapshot_libraries(graph, owners):
             require(owners.get(path) == [name], f"{path} must belong only to {name}")
         compare(closure(graph, name), support | {name}, f"{name} dependencies")
         compare(closure(graph, test), support | {name, test}, f"{test} dependencies")
-        fixture = "program_tables_test" if name == tables else "syntax_codec_wire_test"
-        compare(set(graph[test]["sources"]), {f"tests/cache/{fixture}.cc"}, f"{test} sources")
+        fixture = "ProgramTablesTests" if name == tables else "SyntaxCodecWireTests"
+        compare(set(graph[test]["sources"]), {f"tests/cache/{fixture}.cpp"}, f"{test} sources")
         for item in graph[test]["libraries"]:
             lib = item.replace("\\", "/").strip('"').split("/")[-1]
             require(not re.fullmatch(r"(?:-l:?)?(?:lib)?(?:crux_frontend|crux_codegen|agni_compiler|llvm[\w.-]*)"
@@ -548,11 +548,11 @@ def check_veyl(graph, owners, rows):
     # The exporter is a file-driver feature in both executables. Only the
     # installed CLI prepares projects. Editor queries consume published data.
     groups = {
-        "agni_veyl_export": {"model_export.cc"},
-        "agni_veyl_cache": {"cache.cc", "manifest.cc"},
-        "agni_veyl_navigation": {"navigation.cc"},
-        "agni_veyl_project": {"project_build.cc", "deployment.cc"},
-        "agni_veyl_symbols": {"symbol_index.cc"},
+        "agni_veyl_export": {"ModelExport.cpp"},
+        "agni_veyl_cache": {"Cache.cpp", "Manifest.cpp"},
+        "agni_veyl_navigation": {"Navigation.cpp"},
+        "agni_veyl_project": {"ProjectBuild.cpp", "Deployment.cpp"},
+        "agni_veyl_symbols": {"SymbolIndex.cpp"},
     }
     expected = {f"src/integrations/veyl/{file}": [target]
                 for target, files in groups.items() for file in files}

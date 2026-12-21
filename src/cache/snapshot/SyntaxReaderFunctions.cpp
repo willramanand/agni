@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "cache/snapshot/syntax_codec.h"
+#include "cache/snapshot/SyntaxCodec.hpp"
 #include "language/BuiltinRoles.hpp"
 #include "language/LangItems.hpp"
 #include "model/Function.hpp"

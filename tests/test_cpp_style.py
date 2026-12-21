@@ -119,9 +119,9 @@ class Style(unittest.TestCase):
         style.run([*TOOLS.tidy_command(), str(self.source), "--", "-std=c++20"])
 
     def test_request_policy_cannot_be_mutable_package_state(self):
-        source = self.root / "src/package/resolve.cc"
+        source = self.root / "src/package/Resolve.cpp"
         source.parent.mkdir(parents=True)
-        command = [*TOOLS.tidy_command(style.ROOT / "src/package/resolve.cc"),
+        command = [*TOOLS.tidy_command(style.ROOT / "src/package/Resolve.cpp"),
                    str(source), "--", "-std=c++20"]
         source.write_text("namespace { int mode = 0; }\n", encoding="utf-8")
         with self.assertRaisesRegex(RuntimeError, "avoid-non-const-global-variables"):

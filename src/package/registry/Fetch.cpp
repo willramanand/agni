@@ -3,7 +3,7 @@
 #include "registry_source.hpp"
 
 #include "diagnostic_render.hpp"
-#include "package/error.h"
+#include "package/Error.hpp"
 #include "protocol/Json.hpp"
 
 #include <algorithm>

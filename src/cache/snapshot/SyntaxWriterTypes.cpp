@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "cache/snapshot/syntax_traits.h"
+#include "cache/snapshot/SyntaxTraits.hpp"
 #include "model/Annotation.hpp"
 #include "model/GenericParam.hpp"
 #include "model/Type.hpp"

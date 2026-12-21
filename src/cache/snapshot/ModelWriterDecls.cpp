@@ -1,4 +1,4 @@
-#include "cache/snapshot/model_writer.h"
+#include "cache/snapshot/ModelWriter.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -6,8 +6,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "cache/snapshot/binary.h"
-#include "cache/snapshot/pointer_lookup.h"
+#include "cache/snapshot/Binary.hpp"
+#include "cache/snapshot/PointerLookup.hpp"
 #include "language/Capabilities.hpp"
 #include "model/Declarations.hpp"
 

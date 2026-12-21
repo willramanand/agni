@@ -3040,7 +3040,7 @@ class LspTests(unittest.TestCase):
 
     @staticmethod
     def link_text(body):
-        # The editor rendering of a JSON `doc` body (src/doc/editor.cc link_text), fences kept.
+        # The editor rendering of a JSON `doc` body (src/doc/Editor.cpp link_text), fences kept.
         lines,fence=[],False
         for line in body.split('\n'):
             if line.strip().startswith('```'):

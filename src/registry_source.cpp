@@ -1,4 +1,4 @@
-#include "package/error.h"
+#include "package/Error.hpp"
 #include "package/registry/Common.hpp"
 #include "package/registry/HttpClient.hpp"
 #include "package/registry/TarArchive.hpp"

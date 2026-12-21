@@ -7,7 +7,7 @@
 #include <expected>
 #include <vector>
 
-#include "package/error.h"
+#include "package/Error.hpp"
 
 namespace Agni::project::registry_internal {
 

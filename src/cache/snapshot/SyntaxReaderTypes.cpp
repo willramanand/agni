@@ -6,8 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "cache/snapshot/syntax_codec.h"
-#include "cache/snapshot/syntax_traits.h"
+#include "cache/snapshot/SyntaxCodec.hpp"
+#include "cache/snapshot/SyntaxTraits.hpp"
 #include "language/LangItems.hpp"
 #include "model/Annotation.hpp"
 #include "model/Arena.hpp"

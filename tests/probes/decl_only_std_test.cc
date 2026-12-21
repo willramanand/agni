@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "cache/snapshot/snapshot_store.h"
+#include "cache/snapshot/SnapshotStore.hpp"
 #include "driver/module_session.h"
 #include "model/Arena.hpp"
 #include "model/Function.hpp"

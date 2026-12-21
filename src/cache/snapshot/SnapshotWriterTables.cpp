@@ -14,10 +14,10 @@
 #include <vector>
 
 #include "base/Hash.hpp"
-#include "cache/snapshot/binary.h"
-#include "cache/snapshot/model_writer.h"
-#include "cache/snapshot/pointer_lookup.h"
-#include "cache/snapshot/program_tables.h"
+#include "cache/snapshot/Binary.hpp"
+#include "cache/snapshot/ModelWriter.hpp"
+#include "cache/snapshot/PointerLookup.hpp"
+#include "cache/snapshot/ProgramTables.hpp"
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"

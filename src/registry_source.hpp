@@ -1,7 +1,7 @@
 #pragma once
 
 #include "git_source.hpp"
-#include "package/error.h"
+#include "package/Error.hpp"
 #include <expected>
 #include <filesystem>
 

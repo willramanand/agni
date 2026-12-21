@@ -16,12 +16,12 @@
 
 #include "base/Digest.hpp"
 #include "base/FileMetadata.hpp"
-#include "cache/snapshot/binary.h"
-#include "cache/snapshot/format.h"
-#include "cache/snapshot/manifest.h"
-#include "cache/snapshot/program_tables.h"
-#include "cache/snapshot/snapshot_store.h"
-#include "cache/snapshot/source_stamp.h"
+#include "cache/snapshot/Binary.hpp"
+#include "cache/snapshot/Format.hpp"
+#include "cache/snapshot/Manifest.hpp"
+#include "cache/snapshot/ProgramTables.hpp"
+#include "cache/snapshot/SnapshotStore.hpp"
+#include "cache/snapshot/SourceStamp.hpp"
 #include "model/Program.hpp"
 #include "source/ExportRoute.hpp"
 

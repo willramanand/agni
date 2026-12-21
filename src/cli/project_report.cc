@@ -11,7 +11,7 @@
 #include "cli/relay.h"
 #include "config.hpp"
 #include "diagnostic_render.hpp"
-#include "package/features.h"
+#include "package/Features.hpp"
 #include "progress.hpp"
 #include "support/json_escape/JsonEscape.hpp"
 #include "support/ToolName.hpp"

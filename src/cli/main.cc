@@ -14,7 +14,7 @@
 #include "driver/file_invocation.h"
 #include "ffi/bind_c/BindC.hpp"
 #include "format/Formatter.hpp"
-#include "integrations/veyl/model_export.h"
+#include "integrations/veyl/ModelExport.hpp"
 #include "lsp/language_server.h"
 #include "platform/ProcessTuning.hpp"
 #include "stack.hpp"

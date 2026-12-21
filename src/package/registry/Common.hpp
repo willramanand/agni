@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include "package/error.h"
+#include "package/Error.hpp"
 
 namespace Agni::project::registry_internal {
 

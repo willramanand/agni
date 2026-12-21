@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-#include "cache/input_manifest.h"
+#include "cache/InputManifest.hpp"
 #include "source/InputProbe.hpp"
 
 namespace Agni {

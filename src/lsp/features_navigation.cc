@@ -10,7 +10,7 @@
 
 #include "analysis/Resolution.hpp"
 #include "analysis/ResolutionIndex.hpp"
-#include "doc/model.h"
+#include "doc/Model.hpp"
 #include "ffi/bind_c/BindC.hpp"
 #include "lsp/NavigationConformance.hpp"
 #include "lsp/NavigationGenerics.hpp"

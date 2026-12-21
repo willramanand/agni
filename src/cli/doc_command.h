@@ -3,8 +3,8 @@
 
 #include <expected>
 
-#include "package/error.h"
-#include "package/features.h"
+#include "package/Error.hpp"
+#include "package/Features.hpp"
 
 namespace Agni::cli {
 struct ProjectBuild;

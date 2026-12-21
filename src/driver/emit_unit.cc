@@ -15,7 +15,7 @@
 #include "backend/llvm/Lower.hpp"
 #include "backend/llvm/Ownership.hpp"
 #include "backend/llvm/SinkCheck.hpp"
-#include "cache/products.h"
+#include "cache/Products.hpp"
 #include "driver/file_plan.h"
 #include "driver/file_request.h"
 #include "driver/ir_fault_plan.h"

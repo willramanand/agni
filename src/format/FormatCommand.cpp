@@ -23,7 +23,7 @@
 #include "diagnostics/Diagnostic.hpp"
 #include "format/Formatter.hpp"
 #include "lint_policy.hpp"
-#include "package/source_walk.h"
+#include "package/SourceWalk.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "platform/InputLimits.hpp"

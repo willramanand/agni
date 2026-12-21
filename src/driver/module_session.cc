@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "base/FileMetadata.hpp"
-#include "daemon/module_cache.h"
+#include "daemon/ModuleCache.hpp"
 #include "driver/module_snapshots.h"
 #include "model/Module.hpp"
 #include "model/Program.hpp"

@@ -1,4 +1,4 @@
-#include "cache/snapshot/model_reader.h"
+#include "cache/snapshot/ModelReader.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -7,9 +7,9 @@
 #include <utility>
 #include <vector>
 
-#include "cache/snapshot/binary.h"
-#include "cache/snapshot/format.h"
-#include "cache/snapshot/references.h"
+#include "cache/snapshot/Binary.hpp"
+#include "cache/snapshot/Format.hpp"
+#include "cache/snapshot/References.hpp"
 #include "model/Annotation.hpp"
 #include "model/Ast.hpp"
 #include "model/Function.hpp"

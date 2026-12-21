@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "cache/products.h"
+#include "cache/Products.hpp"
 #include "link/CoffInspection.hpp"
 #include "link/DevDeps.hpp"
 #include "link/DevPartition.hpp"

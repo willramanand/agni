@@ -12,8 +12,8 @@
 
 #include "backend/IrFailure.hpp"
 #include "base/Digest.hpp"
-#include "cache/object_store.h"
-#include "cache/products.h"
+#include "cache/ObjectStore.hpp"
+#include "cache/Products.hpp"
 #include "driver/build_identity.h"
 #include "driver/cache_state.h"
 #include "driver/cgu_artifacts.h"

@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "package/features.h"
-#include "package/package_graph.h"
+#include "package/Features.hpp"
+#include "package/PackageGraph.hpp"
 
 namespace Agni::cli {
 std::vector<std::filesystem::path> CollectTestPrograms(

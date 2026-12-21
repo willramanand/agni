@@ -13,14 +13,14 @@
 #include "source/PackagePlan.hpp"
 #include "source/SourceFile.hpp"
 #include "base/Digest.hpp"
-#include "cache/input_manifest.h"
-#include "cache/manifest.h"
-#include "cache/products.h"
-#include "cache/stat_index.h"
+#include "cache/InputManifest.hpp"
+#include "cache/Manifest.hpp"
+#include "cache/Products.hpp"
+#include "cache/StatIndex.hpp"
 #include "base/Hash.hpp"
 #include "platform/FileStat.hpp"
 #include "support/Fingerprint.hpp"
-#include "cache/key_file.h"
+#include "cache/KeyFile.hpp"
 
 #include <algorithm>
 #include <atomic>

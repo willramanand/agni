@@ -8,8 +8,8 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "cache/input_manifest.h"
-#include "cache/products.h"
+#include "cache/InputManifest.hpp"
+#include "cache/Products.hpp"
 
 namespace Agni {
 struct BuildIdentity;

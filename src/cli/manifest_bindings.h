@@ -6,7 +6,7 @@
 #include <span>
 #include <string>
 
-#include "package/error.h"
+#include "package/Error.hpp"
 
 namespace Agni {
 struct TargetDescription;

@@ -8,7 +8,7 @@
 
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
-#include "cache/products.h"
+#include "cache/Products.hpp"
 #include "link/DevDeps.hpp"
 #include "link/ResponseFile.hpp"
 #include "link/StdBundle.hpp"

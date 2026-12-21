@@ -15,9 +15,9 @@
 #include <utility>
 #include <vector>
 
-#include "package/error.h"
-#include "package/package_graph.h"
-#include "package/source_walk.h"
+#include "package/Error.hpp"
+#include "package/PackageGraph.hpp"
+#include "package/SourceWalk.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "support/ToolName.hpp"

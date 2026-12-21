@@ -12,8 +12,8 @@
 #include "cli/compiler_inputs.h"
 #include "cli/project_report.h"
 #include "diagnostic_render.hpp"
-#include "package/discovery.h"
-#include "package/error.h"
+#include "package/Discovery.hpp"
+#include "package/Error.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 

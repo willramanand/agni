@@ -9,9 +9,9 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "cache/snapshot/package_store.h"
-#include "cache/snapshot/snapshot_store.h"
-#include "cache/stdlib_cache.h"
+#include "cache/snapshot/PackageStore.hpp"
+#include "cache/snapshot/SnapshotStore.hpp"
+#include "cache/StdlibCache.hpp"
 #include "model/SurfaceHash.hpp"
 namespace Agni {
 struct FilePlan;

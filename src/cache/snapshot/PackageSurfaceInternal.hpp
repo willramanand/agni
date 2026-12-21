@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
-#include "cache/snapshot/binary.h"
-#include "cache/snapshot/model_writer.h"
+#include "cache/snapshot/Binary.hpp"
+#include "cache/snapshot/ModelWriter.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"

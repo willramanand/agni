@@ -3,7 +3,7 @@
 #include <expected>
 #include <string>
 
-#include "package/error.h"
+#include "package/Error.hpp"
 
 namespace Agni::project {
 

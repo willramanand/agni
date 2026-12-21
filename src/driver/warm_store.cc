@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "daemon/warm_program.h"
+#include "daemon/WarmProgram.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "driver/dependencies.h"
 #include "driver/warm_recheck.h"

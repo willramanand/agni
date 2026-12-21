@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "daemon/warm_program.h"
+#include "daemon/WarmProgram.hpp"
 
 namespace Agni {
 struct BuildIdentity;

@@ -1,10 +1,10 @@
 // crux doc step 1 (docs/history.md#crux-doc "Steps"): `///` blocks attach to items and split
 // into body + tags. Usage: crux-doc-tests <tests/doc/basic.agni>
-#include "doc/doc_comment.h"
+#include "doc/DocComment.hpp"
 
 #include "diagnostics/Diagnostic.hpp"
-#include "doc/editor.h"
-#include "doc/model.h"
+#include "doc/Editor.hpp"
+#include "doc/Model.hpp"
 #include "lsp/docs.h"
 #include "model/Module.hpp"
 #include "platform/Environment.hpp"

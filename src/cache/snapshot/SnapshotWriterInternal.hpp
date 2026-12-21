@@ -14,10 +14,10 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "cache/snapshot/format.h"
-#include "cache/snapshot/pointer_lookup.h"
-#include "cache/snapshot/program_tables.h"
-#include "cache/snapshot/snapshot_store.h"
+#include "cache/snapshot/Format.hpp"
+#include "cache/snapshot/PointerLookup.hpp"
+#include "cache/snapshot/ProgramTables.hpp"
+#include "cache/snapshot/SnapshotStore.hpp"
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"

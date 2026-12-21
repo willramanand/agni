@@ -1,5 +1,5 @@
 #include "cache/snapshot/PackageSurfaceInternal.hpp"
-#include "cache/snapshot/package_surface.h"
+#include "cache/snapshot/PackageSurface.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "base/Digest.hpp"
-#include "cache/surface_dependencies.h"
+#include "cache/SurfaceDependencies.hpp"
 #include "model/Ast.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"

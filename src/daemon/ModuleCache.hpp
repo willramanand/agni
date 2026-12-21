@@ -1,0 +1,67 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "base/FileMetadata.hpp"
+#include "model/Module.hpp"
+#include "source/ModuleLookup.hpp"
+#include "source/SourceFile.hpp"
+#include "source/Span.hpp"
+
+namespace Agni {
+
+// --- 1. In-memory Module Source & Parsed-AST Cache ---
+
+inline constexpr size_t kModuleSourceCacheMaxEntries = 512;
+inline constexpr size_t kModuleSourceCacheMaxBytes = size_t{256}
+                                                     << 20;  // 256 MiB
+
+struct ModuleSourceLookup {
+  std::optional<FileStatMeta> stat;
+  std::string source_text;
+  std::vector<uint32_t> line_starts;
+};
+
+// Returns true for a matching source. If the file changed inside the two-second
+// race window, returns false with fresh bytes in source_text so the caller can
+// avoid a second read.
+bool DaemonLookupModuleSource(const std::filesystem::path& canonical_path,
+                              size_t source_limit, ModuleSourceLookup& out);
+
+// Returns true for a matching cached source (plus `ast_hit = true` & encoded
+// AST payload when present). Inside the 2s racily-clean window, verifies exact
+// file bytes before trusting cache.
+bool DaemonLookupModuleAst(const std::filesystem::path& canonical_path,
+                           size_t source_limit, ModuleAstLookup& out);
+
+// Validates and decodes an encoded AST blob into a fresh `Module`. Returns
+// false safely on any corruption/bound violation without modifying `out` or
+// bumping reuse counters.
+bool DaemonDecodeModuleAst(const std::filesystem::path& canonical_path,
+                           const std::string& bytes, size_t source_size,
+                           Module& out);
+
+// Cache only validated sources that parsed without diagnostics or warnings.
+void DaemonStoreModuleSource(const std::filesystem::path& canonical_path,
+                             const FileStatMeta& stat, const Source& source);
+
+// Caches validated source bytes, line index, skip spans, and bounded serialized
+// AST together.
+void DaemonStoreModuleAst(const std::filesystem::path& canonical_path,
+                          const FileStatMeta& stat, const Source& source,
+                          const std::vector<Span>& skip_spans,
+                          const Module& module);
+
+uint64_t DaemonAstReuseCount() noexcept;
+uint64_t DaemonAstMissCount() noexcept;
+uint64_t DaemonAstCorruptFallbackCount() noexcept;
+void DaemonResetAstReuseCount() noexcept;
+void DaemonNoteAstSkipMismatch(const std::filesystem::path& canonical_path);
+bool DaemonAstFaultInjectionActive() noexcept;
+
+}  // namespace Agni

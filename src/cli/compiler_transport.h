@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "package/error.h"
+#include "package/Error.hpp"
 
 namespace Agni::cli {
 struct CompileResult;

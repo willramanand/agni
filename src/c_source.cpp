@@ -1,8 +1,8 @@
 #include "c_source.hpp"
-#include "package/c_inputs.h"
-#include "package/error.h"
-#include "package/features.h"
-#include "package/package_graph.h"
+#include "package/CInputs.hpp"
+#include "package/Error.hpp"
+#include "package/Features.hpp"
+#include "package/PackageGraph.hpp"
 #include "target.hpp"
 #include <filesystem>
 

@@ -16,8 +16,8 @@
 
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
-#include "cache/key_file.h"
-#include "cache/partition_memo.h"
+#include "cache/KeyFile.hpp"
+#include "cache/PartitionMemo.hpp"
 #include "driver/instance_verdict.h"
 #include "driver/partition_strategy.h"
 #include "model/BodySummaries.hpp"

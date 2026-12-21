@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "analysis/ResolutionIndex.hpp"
-#include "doc/editor.h"
+#include "doc/Editor.hpp"
 #include "lsp/bounds.h"
 #include "lsp/docs.h"
 #include "lsp/documents.h"

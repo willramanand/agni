@@ -15,40 +15,40 @@ add_library(agni_package STATIC
   src/package/registry/HttpClient.cpp
   src/package/registry/Publish.cpp
   src/package/registry/TarArchive.cpp
-  src/package/manifest_section.cc
-  src/package/add.cc
-  src/package/c_import_table.cc
-  src/package/c_imports.cc
-  src/package/c_interop_table.cc
-  src/package/c_source_lock.cc
-  src/package/c_source_table.cc
-  src/package/coff_runtime.cc
-  src/package/diagnostic.cc
-  src/package/document.cc
-  src/package/features.cc
-  src/package/graph_checks.cc
-  src/package/link_inputs.cc
-  src/package/lock_format.cc
-  src/package/lock_writer.cc
-  src/package/manifest.cc
-  src/package/manifest_path_options.cc
-  src/package/paths.cc
-  src/package/pins.cc
-  src/package/resolve.cc
-  src/package/resolve_fresh.cc
-  src/package/resolve_locked.cc
-  src/package/source_walk.cc
-  src/package/workspace.cc
+  src/package/ManifestSection.cpp
+  src/package/Add.cpp
+  src/package/CImportTable.cpp
+  src/package/CImports.cpp
+  src/package/CInteropTable.cpp
+  src/package/CSourceLock.cpp
+  src/package/CSourceTable.cpp
+  src/package/CoffRuntime.cpp
+  src/package/Diagnostic.cpp
+  src/package/Document.cpp
+  src/package/Features.cpp
+  src/package/GraphChecks.cpp
+  src/package/LinkInputs.cpp
+  src/package/LockFormat.cpp
+  src/package/LockWriter.cpp
+  src/package/Manifest.cpp
+  src/package/ManifestPathOptions.cpp
+  src/package/Paths.cpp
+  src/package/Pins.cpp
+  src/package/Resolve.cpp
+  src/package/ResolveFresh.cpp
+  src/package/ResolveLocked.cpp
+  src/package/SourceWalk.cpp
+  src/package/Workspace.cpp
 )
 # Project and editor consumers read settings and published revisions only.
 # Keep process execution, generation and deployment in the installed tool.
-add_library(agni_veyl_cache OBJECT src/integrations/veyl/manifest.cc src/integrations/veyl/cache.cc)
+add_library(agni_veyl_cache OBJECT src/integrations/veyl/Manifest.cpp src/integrations/veyl/Cache.cpp)
 target_include_directories(agni_veyl_cache SYSTEM PRIVATE third_party/tomlplusplus)
 target_link_libraries(agni_veyl_cache PUBLIC crux_frontend)
 target_compile_features(agni_veyl_cache PRIVATE cxx_std_23)
 set_target_properties(agni_veyl_cache PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_veyl_cache PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
-add_library(agni_veyl_navigation OBJECT src/integrations/veyl/navigation.cc)
+add_library(agni_veyl_navigation OBJECT src/integrations/veyl/Navigation.cpp)
 target_link_libraries(agni_veyl_navigation PUBLIC agni_veyl_cache crux_frontend)
 target_compile_features(agni_veyl_navigation PRIVATE cxx_std_23)
 set_target_properties(agni_veyl_navigation PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -136,12 +136,12 @@ set_source_files_properties(
   src/ffi/bind_c/Overlay.cpp
   src/ffi/bind_c/Watchdog.cpp
   PROPERTIES COMPILE_OPTIONS "-Wswitch-enum;-Werror")
-add_library(agni_veyl_symbols STATIC src/integrations/veyl/symbol_index.cc)
+add_library(agni_veyl_symbols STATIC src/integrations/veyl/SymbolIndex.cpp)
 target_link_libraries(agni_veyl_symbols PUBLIC crux_frontend)
 target_compile_features(agni_veyl_symbols PRIVATE cxx_std_23)
 set_target_properties(agni_veyl_symbols PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(agni_veyl_symbols PRIVATE -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow)
-add_library(agni_veyl_project OBJECT src/integrations/veyl/project_build.cc src/integrations/veyl/deployment.cc)
+add_library(agni_veyl_project OBJECT src/integrations/veyl/ProjectBuild.cpp src/integrations/veyl/Deployment.cpp)
 target_link_libraries(agni_veyl_project PUBLIC agni_veyl_symbols agni_veyl_cache crux_frontend)
 target_include_directories(agni_veyl_project SYSTEM PRIVATE third_party/tomlplusplus)
 target_compile_features(agni_veyl_project PRIVATE cxx_std_23)

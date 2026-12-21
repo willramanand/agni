@@ -15,10 +15,10 @@
 
 #include "base/FileMetadata.hpp"
 #include "base/Hash.hpp"
-#include "cache/snapshot/package_store.h"
-#include "cache/snapshot/snapshot_store.h"
+#include "cache/snapshot/PackageStore.hpp"
+#include "cache/snapshot/SnapshotStore.hpp"
 #include "daemon.hpp"
-#include "daemon/module_cache.h"
+#include "daemon/ModuleCache.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "driver/module_session.h"
 #include "driver/module_snapshots.h"

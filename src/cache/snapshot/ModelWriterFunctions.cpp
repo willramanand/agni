@@ -1,9 +1,9 @@
-#include "cache/snapshot/model_writer.h"
+#include "cache/snapshot/ModelWriter.hpp"
 
 #include <cstddef>
 #include <cstdint>
 
-#include "cache/snapshot/binary.h"
+#include "cache/snapshot/Binary.hpp"
 #include "model/Function.hpp"
 
 namespace Agni::snapshot_internal {

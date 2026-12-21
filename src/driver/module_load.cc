@@ -6,10 +6,10 @@
 #include <string>
 #include <utility>
 
-#include "cache/snapshot/package_store.h"
-#include "cache/snapshot/snapshot_store.h"
-#include "cache/stdlib_cache.h"
-#include "daemon/warm_program.h"
+#include "cache/snapshot/PackageStore.hpp"
+#include "cache/snapshot/SnapshotStore.hpp"
+#include "cache/StdlibCache.hpp"
+#include "daemon/WarmProgram.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/file_export.h"
 #include "driver/file_plan.h"

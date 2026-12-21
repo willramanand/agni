@@ -1,7 +1,7 @@
 #include "package/registry/GzipCodec.hpp"
 
 #include "package/registry/Common.hpp"
-#include "package/error.h"
+#include "package/Error.hpp"
 
 #include <algorithm>
 #include <cstddef>

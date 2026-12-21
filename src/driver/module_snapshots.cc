@@ -12,9 +12,9 @@
 #include <vector>
 
 #include "base/FileMetadata.hpp"
-#include "cache/snapshot/package_store.h"
-#include "cache/snapshot/references.h"
-#include "cache/snapshot/snapshot_store.h"
+#include "cache/snapshot/PackageStore.hpp"
+#include "cache/snapshot/References.hpp"
+#include "cache/snapshot/SnapshotStore.hpp"
 #include "model/Program.hpp"
 #include "modules/Candidate.hpp"
 #include "modules/PathScope.hpp"

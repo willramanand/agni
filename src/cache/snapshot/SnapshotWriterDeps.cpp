@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "cache/snapshot/pointer_lookup.h"
+#include "cache/snapshot/PointerLookup.hpp"
 #include "model/Declarations.hpp"
 #include "model/Function.hpp"
 #include "model/Program.hpp"

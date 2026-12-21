@@ -1,0 +1,25 @@
+#pragma once
+
+#include <cstddef>
+#include <string_view>
+
+namespace Agni::project {
+
+// RF2.d.5 (F-040): `[lib] deny-panic-from` / `agni check --deny-panic-from`
+// entries (untrusted manifest / command line): at most this many, each a C
+// identifier of at most 255 bytes.
+inline constexpr size_t kMaxPanicEntries = 4096;
+inline bool ValidCSymbol(std::string_view name) {
+  if (name.empty() || name.size() > 255 || (name[0] >= '0' && name[0] <= '9')) {
+    return false;
+  }
+  for (const char c : name) {
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+          (c >= '0' && c <= '9') || c == '_')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace Agni::project
