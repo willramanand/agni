@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.2
+
+- style(stdlib): format .spawn() calls with updated agni fmt ([47471658d](https://github.com/willramanand/agni/commit/47471658d309c63c97b1905d4041c7604a1f4008))
+- ci: tighten local pre-push scope with --direct-only and fast default smoke set ([c300e6127](https://github.com/willramanand/agni/commit/c300e61278932f8e700d9e2dd4984ff9321d3eab))
+- fix(tooling): tighten member spawn() fmt spacing, allow matching member lint profile, and inline closure-specialized generics in release ([ca683b70b](https://github.com/willramanand/agni/commit/ca683b70b227a6847b380c0287c478cff7d9af9c))
+- fix(sema): allow void Result is\_ok/is\_err, struct const defaults, borrowed contextual calls, and document E0901 borrow fn-ptr limit ([6e6d92131](https://github.com/willramanand/agni/commit/6e6d921310226b636e16e16e78c5dcb02234108b))
+
 ## 0.10.1
 
 - fix(registry): use agni-git-tree-1 header for tree\_blake3 ([30a32da6c](https://github.com/willramanand/agni/commit/30a32da6cff73a2999580869fff158e2fe75ac08))
