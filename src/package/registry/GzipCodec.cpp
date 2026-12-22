@@ -34,6 +34,121 @@ auto ReadLe16(const uint8_t* p) -> uint16_t
     return static_cast<uint16_t>(p[0]) | static_cast<uint16_t>(static_cast<uint16_t>(p[1]) << 8U);
 }
 
+constexpr std::array<uint16_t, 29> k_LenBase{3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
+                                             31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
+constexpr std::array<uint8_t, 29> k_LenExtra{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
+                                             2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
+constexpr std::array<uint16_t, 30> k_DistBase{1,    2,    3,    4,    5,    7,    9,    13,    17,    25,
+                                              33,   49,   65,   97,   129,  193,  257,  385,   513,   769,
+                                              1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
+constexpr std::array<uint8_t, 30> k_DistExtra{0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
+                                              6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
+
+auto BitReverse(uint32_t code, int bits) -> uint32_t
+{
+    uint32_t rev = 0;
+    for (int i = 0; i < bits; ++i)
+    {
+        rev = (rev << 1U) | (code & 1U);
+        code >>= 1U;
+    }
+    return rev;
+}
+
+struct BitWriter
+{
+    std::vector<uint8_t>& m_Out;
+    uint64_t m_Buf = 0;
+    int m_Cnt = 0;
+
+    void WriteBits(uint32_t bits, int count)
+    {
+        m_Buf |= static_cast<uint64_t>(bits) << static_cast<unsigned>(m_Cnt);
+        m_Cnt += count;
+        while (m_Cnt >= 8)
+        {
+            m_Out.push_back(static_cast<uint8_t>(m_Buf & 0xFFU));
+            m_Buf >>= 8U;
+            m_Cnt -= 8;
+        }
+    }
+
+    void Flush()
+    {
+        if (m_Cnt > 0)
+        {
+            m_Out.push_back(static_cast<uint8_t>(m_Buf & 0xFFU));
+            m_Buf = 0;
+            m_Cnt = 0;
+        }
+    }
+};
+
+void EmitFixedLitLen(BitWriter& bw, uint16_t sym)
+{
+    uint32_t code = 0;
+    int bits = 0;
+    if (sym <= 143U)
+    {
+        code = 0x30U + static_cast<uint32_t>(sym);
+        bits = 8;
+    }
+    else if (sym <= 255U)
+    {
+        code = 0x190U + static_cast<uint32_t>(sym - 144U);
+        bits = 9;
+    }
+    else if (sym <= 279U)
+    {
+        code = static_cast<uint32_t>(sym - 256U);
+        bits = 7;
+    }
+    else
+    {
+        code = 0xC0U + static_cast<uint32_t>(sym - 280U);
+        bits = 8;
+    }
+    bw.WriteBits(BitReverse(code, bits), bits);
+}
+
+void EmitFixedDist(BitWriter& bw, uint16_t sym)
+{
+    bw.WriteBits(BitReverse(static_cast<uint32_t>(sym), 5), 5);
+}
+
+void EmitMatch(BitWriter& bw, uint32_t len, uint32_t dist)
+{
+    if (len == 258U)
+    {
+        EmitFixedLitLen(bw, 285U);
+    }
+    else
+    {
+        size_t lIdx = 0;
+        while (lIdx + 1U < k_LenBase.size() - 1U && len >= k_LenBase[lIdx + 1U])
+        {
+            ++lIdx;
+        }
+        EmitFixedLitLen(bw, static_cast<uint16_t>(257U + lIdx));
+        const int k_Lex = static_cast<int>(k_LenExtra[lIdx]);
+        if (k_Lex > 0)
+        {
+            bw.WriteBits(len - k_LenBase[lIdx], k_Lex);
+        }
+    }
+    size_t dIdx = 0;
+    while (dIdx + 1U < k_DistBase.size() && dist >= k_DistBase[dIdx + 1U])
+    {
+        ++dIdx;
+    }
+    EmitFixedDist(bw, static_cast<uint16_t>(dIdx));
+    const int k_Dex = static_cast<int>(k_DistExtra[dIdx]);
+    if (k_Dex > 0)
+    {
+        bw.WriteBits(dist - k_DistBase[dIdx], k_Dex);
+    }
+}
+
 auto ReadLe32(const uint8_t* p) -> uint32_t
 {
     return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8U) | (static_cast<uint32_t>(p[2]) << 16U) |
@@ -226,15 +341,6 @@ auto GunzipBounded(const std::vector<uint8_t>& gz, size_t maxOut) -> std::expect
     BitStream bs{gz.data(), gz.size(), pos, 0, 0};
     std::vector<uint8_t> out;
 
-    static constexpr std::array<uint16_t, 29> k_LenBase{3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
-                                                        31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
-    static constexpr std::array<uint8_t, 29> k_LenExtra{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,
-                                                        2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0};
-    static constexpr std::array<uint16_t, 30> k_DistBase{1,    2,    3,    4,    5,    7,    9,    13,    17,    25,
-                                                         33,   49,   65,   97,   129,  193,  257,  385,   513,   769,
-                                                         1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
-    static constexpr std::array<uint8_t, 30> k_DistExtra{0, 0, 0, 0, 1, 1, 2, 2,  3,  3,  4,  4,  5,  5,  6,
-                                                         6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13};
     static constexpr std::array<uint8_t, 19> k_ClenOrder{16, 17, 18, 0, 8,  7, 9,  6, 10, 5,
                                                          11, 4,  12, 3, 13, 2, 14, 1, 15};
 
@@ -511,26 +617,140 @@ auto GunzipBounded(const std::vector<uint8_t>& gz, size_t maxOut) -> std::expect
 
 auto GzipStoredDeterministic(const std::vector<uint8_t>& raw) -> std::vector<uint8_t>
 {
+    constexpr size_t k_WindowSize = 32768U;
+    constexpr size_t k_WindowMask = k_WindowSize - 1U;
+    constexpr size_t k_HashSize = 32768U;
+    constexpr size_t k_HashMask = k_HashSize - 1U;
+    constexpr uint32_t k_MinMatch = 3U;
+    constexpr uint32_t k_MaxMatch = 258U;
+    constexpr int k_MaxChain = 64;
+
     std::vector<uint8_t> gz;
-    gz.reserve(raw.size() + 64 + (raw.size() / 65535 + 1) * 5);
-    // Deterministic RFC 1952 header: MTIME=0, XFL=0, OS=3 (Unix).
-    gz.insert(gz.end(), {0x1FU, 0x8BU, 0x08U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x03U});
-    size_t pos = 0;
-    do
+    gz.reserve(raw.size() / 2U + 64U);
+    // Deterministic RFC 1952 header: MTIME=0, XFL=0, OS=255 (unknown).
+    gz.insert(gz.end(), {0x1FU, 0x8BU, 0x08U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0xFFU});
+
+    BitWriter bw{gz};
+    // Single final fixed-Huffman DEFLATE block (RFC 1951: BFINAL=1, BTYPE=01 -> LSB-first 0b011 = 3).
+    bw.WriteBits(0x03U, 3);
+
+    const size_t k_Size = raw.size();
+    if (k_Size > 0)
     {
-        const size_t k_Rem = raw.size() - pos;
-        const uint16_t k_Chunk = static_cast<uint16_t>(std::min<size_t>(k_Rem, 65535U));
-        const uint8_t k_Bfinal = (pos + k_Chunk == raw.size()) ? 0x01U : 0x00U;
-        gz.push_back(k_Bfinal);
-        WriteLe16(gz, k_Chunk);
-        WriteLe16(gz, static_cast<uint16_t>(~k_Chunk));
-        if (k_Chunk > 0)
+        std::vector<int32_t> head(k_HashSize, -1);
+        std::vector<int32_t> prev(k_WindowSize, -1);
+
+        const auto k_Hash3 = [&](size_t p) -> size_t
         {
-            gz.insert(gz.end(), raw.begin() + static_cast<std::ptrdiff_t>(pos),
-                      raw.begin() + static_cast<std::ptrdiff_t>(pos + k_Chunk));
+            const uint32_t k_A = raw[p];
+            const uint32_t k_B = raw[p + 1U];
+            const uint32_t k_C = raw[p + 2U];
+            return static_cast<size_t>(((k_A << 10U) ^ (k_B << 5U) ^ k_C) & static_cast<uint32_t>(k_HashMask));
+        };
+
+        const auto k_InsertHash = [&](size_t p) -> int32_t
+        {
+            const size_t k_H = k_Hash3(p);
+            const int32_t k_Old = head[k_H];
+            prev[p & k_WindowMask] = k_Old;
+            head[k_H] = static_cast<int32_t>(p);
+            return k_Old;
+        };
+
+        const auto k_FindBest = [&](size_t p, int32_t cand, uint32_t& outDist) -> uint32_t
+        {
+            uint32_t bestLen = 0;
+            const uint32_t k_MaxLen = static_cast<uint32_t>(std::min<size_t>(k_MaxMatch, k_Size - p));
+            for (int steps = 0; cand >= 0 && steps < k_MaxChain; ++steps)
+            {
+                const size_t k_CandPos = static_cast<size_t>(cand);
+                if (p - k_CandPos > k_WindowSize)
+                {
+                    break;
+                }
+                if (raw[k_CandPos + bestLen] == raw[p + bestLen] && raw[k_CandPos] == raw[p])
+                {
+                    uint32_t len = 1U;
+                    while (len < k_MaxLen && raw[k_CandPos + len] == raw[p + len])
+                    {
+                        ++len;
+                    }
+                    if (len > bestLen)
+                    {
+                        bestLen = len;
+                        outDist = static_cast<uint32_t>(p - k_CandPos);
+                        if (bestLen == k_MaxLen)
+                        {
+                            break;
+                        }
+                    }
+                }
+                const int32_t k_Next = prev[k_CandPos & k_WindowMask];
+                if (k_Next >= cand)
+                {
+                    break;
+                }
+                cand = k_Next;
+            }
+            return bestLen;
+        };
+
+        size_t pos = 0;
+        while (pos < k_Size)
+        {
+            if (pos + k_MinMatch <= k_Size)
+            {
+                const int32_t k_Cand = k_InsertHash(pos);
+                uint32_t bestDist = 0;
+                uint32_t bestLen = k_FindBest(pos, k_Cand, bestDist);
+                if (bestLen >= k_MinMatch)
+                {
+                    // Single-step lazy match check for better compression ratio.
+                    if (bestLen < 64U && pos + 1U + k_MinMatch <= k_Size)
+                    {
+                        const int32_t k_NextCand = k_InsertHash(pos + 1U);
+                        uint32_t nextDist = 0;
+                        const uint32_t k_NextLen = k_FindBest(pos + 1U, k_NextCand, nextDist);
+                        if (k_NextLen > bestLen)
+                        {
+                            EmitFixedLitLen(bw, raw[pos]);
+                            ++pos;
+                            bestLen = k_NextLen;
+                            bestDist = nextDist;
+                            EmitMatch(bw, bestLen, bestDist);
+                            for (size_t s = 1; s < bestLen && pos + s + k_MinMatch <= k_Size; ++s)
+                            {
+                                (void)k_InsertHash(pos + s);
+                            }
+                            pos += bestLen;
+                            continue;
+                        }
+                        EmitMatch(bw, bestLen, bestDist);
+                        for (size_t s = 2; s < bestLen && pos + s + k_MinMatch <= k_Size; ++s)
+                        {
+                            (void)k_InsertHash(pos + s);
+                        }
+                        pos += bestLen;
+                        continue;
+                    }
+                    EmitMatch(bw, bestLen, bestDist);
+                    for (size_t s = 1; s < bestLen && pos + s + k_MinMatch <= k_Size; ++s)
+                    {
+                        (void)k_InsertHash(pos + s);
+                    }
+                    pos += bestLen;
+                    continue;
+                }
+            }
+            EmitFixedLitLen(bw, raw[pos]);
+            ++pos;
         }
-        pos += k_Chunk;
-    } while (pos < raw.size());
+    }
+
+    // End-of-block symbol (256).
+    EmitFixedLitLen(bw, 256U);
+    bw.Flush();
+
     WriteLe32(gz, Crc32Ieee(raw.data(), raw.size()));
     WriteLe32(gz, static_cast<uint32_t>(raw.size() & 0xFFFFFFFFULL));
     return gz;

@@ -13,6 +13,7 @@ add_library(agni_package STATIC
   src/package/registry/Fetch.cpp
   src/package/registry/GzipCodec.cpp
   src/package/registry/HttpClient.cpp
+  src/package/registry/NativeHttp.cpp
   src/package/registry/Publish.cpp
   src/package/registry/TarArchive.cpp
   src/package/ManifestSection.cpp
@@ -53,7 +54,7 @@ target_include_directories(agni_package SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni_package)
 target_link_libraries(agni_package PUBLIC agni_frontend PRIVATE agni_noop agni_veyl_cache agni_cache_key)
 if(WIN32)
-  target_link_libraries(agni_package PUBLIC ws2_32 shell32 bcrypt advapi32)
+  target_link_libraries(agni_package PUBLIC ws2_32 shell32 bcrypt advapi32 winhttp)
 endif()
 
 # The editor uses the checked program, package resolver and published Veyl

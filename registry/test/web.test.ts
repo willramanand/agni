@@ -41,6 +41,9 @@ describe("registry web UI and static assets", () => {
     await env.STATIC_BUCKET.put("assets/agni-logo.png", pngSample, {
       httpMetadata: { contentType: "text/html" },
     });
+    const defaultCache = (caches as unknown as { default?: Cache }).default;
+    await defaultCache?.delete(new Request("https://pkg.agnilang.org/logo.png"));
+    await defaultCache?.delete(new Request("https://pkg.agnilang.org/favicon.ico"));
 
     for (const path of ["/logo.png", "/favicon.ico"]) {
       const resp = await SELF.fetch(`https://pkg.agnilang.org${path}`);
@@ -132,7 +135,7 @@ describe("registry web UI and static assets", () => {
 name = "xss_test"
 version = "0.1.0"
 description = ${JSON.stringify(xssPayload)}
-repository = "javascript:alert(1)"
+repository = "https://example.com/xss_test"
 license = "MIT<script>"
 `;
     const gz = await buildPackageTarGz([

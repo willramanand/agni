@@ -1,3 +1,7 @@
+export interface RateLimitBinding {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 export interface Env {
   DB: D1Database;
   STATIC_BUCKET: R2Bucket;
@@ -9,6 +13,9 @@ export interface Env {
   CF_CACHE_PURGE_TOKEN?: string;
   CF_ZONE_ID?: string;
   ASSETS?: Fetcher | undefined;
+  RL_PUBLIC?: RateLimitBinding | undefined;
+  RL_AUTH?: RateLimitBinding | undefined;
+  RL_PUBLISH?: RateLimitBinding | undefined;
 }
 
 export type AppEnv = {
@@ -131,4 +138,35 @@ export function escapeHtml(s: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+export async function computeWeakEtag(body: string | Uint8Array): Promise<string> {
+  const raw = typeof body === "string" ? new TextEncoder().encode(body) : body;
+  const buf = new Uint8Array(raw.byteLength);
+  buf.set(raw);
+  const digest = await crypto.subtle.digest("SHA-256", buf);
+  const bytes = new Uint8Array(digest);
+  let hex = "";
+  for (let i = 0; i < 8; i++) {
+    hex += bytes[i]!.toString(16).padStart(2, "0");
+  }
+  return `"${hex}"`;
+}
+
+export function matchesIfNoneMatch(request: Request, etag: string): boolean {
+  const header = request.headers.get("if-none-match");
+  if (!header) {
+    return false;
+  }
+  const normalizedTarget = etag.trim().replace(/^W\//, "");
+  for (const part of header.split(",")) {
+    const candidate = part.trim();
+    if (candidate === "*") {
+      return true;
+    }
+    if (candidate.replace(/^W\//, "") === normalizedTarget) {
+      return true;
+    }
+  }
+  return false;
 }

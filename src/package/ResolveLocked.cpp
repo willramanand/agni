@@ -489,6 +489,23 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
     {
         graph.m_Members = roots;
     }
+    // Deduplicate verified checkouts (and BLAKE3 tree hashes) across ReadLockedGraph and ReadPackage,
+    // and resolve registry configs lazily without network (TryRegistryCheckout hydrates on cache miss).
+    const ScopedRegistryMemo k_RegMemo;
+    std::map<std::string, RegistryConfig> regCfgCache;
+    const auto k_ResolveRegCfg = [&](const std::string& reg) -> std::expected<const RegistryConfig*, Error>
+    {
+        if (const auto k_It = regCfgCache.find(reg); k_It != regCfgCache.end())
+        {
+            return &k_It->second;
+        }
+        auto resolved = TryResolveRegistryConfig(root, reg, gitFetch == GitFetch::Offline, false);
+        if (!resolved)
+        {
+            return std::unexpected(resolved.error());
+        }
+        return &regCfgCache.emplace(reg, std::move(*resolved)).first->second;
+    };
     std::set<std::string> queued(roots.begin(), roots.end());
     for (std::vector<std::string> work = roots; !work.empty();)
     {
@@ -531,14 +548,13 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
         }
         else if (!row.m_Registry.empty())
         {
-            const auto k_Cfg = TryResolveRegistryConfig(root, row.m_Registry, gitFetch == GitFetch::Offline,
-                                                        gitFetch == GitFetch::Allowed);
+            const auto k_Cfg = k_ResolveRegCfg(row.m_Registry);
             if (!k_Cfg)
             {
                 return std::unexpected(k_Cfg.error());
             }
             const auto k_Checkout =
-                TryRegistryCheckout(*k_Cfg, row.m_Name, row.m_Version, row.m_ArchiveSha256, row.m_Checksum, gitFetch);
+                TryRegistryCheckout(**k_Cfg, row.m_Name, row.m_Version, row.m_ArchiveSha256, row.m_Checksum, gitFetch);
             if (!k_Checkout)
             {
                 return std::unexpected(k_Checkout.error());
@@ -551,7 +567,7 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
             }
             row.m_Selected = *k_Checkout;
             row.m_LogicalSelected = *k_Checkout;
-            const auto k_CachedIdx = TryReadCachedSparseIndex(*k_Cfg, row.m_Name);
+            const auto k_CachedIdx = TryReadCachedSparseIndex(**k_Cfg, row.m_Name);
             if (!k_CachedIdx)
             {
                 return std::unexpected(k_CachedIdx.error());
@@ -672,14 +688,13 @@ auto ReadLockedGraph(GitFetch gitFetch, const Fs::path& root, const toml::table&
                 stale = true;
                 return std::optional<RegistryResolvedChoice>{std::nullopt};
             }
-            const auto k_Cfg = TryResolveRegistryConfig(root, target.m_Registry, gitFetch == GitFetch::Offline,
-                                                        gitFetch == GitFetch::Allowed);
+            const auto k_Cfg = k_ResolveRegCfg(target.m_Registry);
             if (!k_Cfg)
             {
                 return std::unexpected(k_Cfg.error());
             }
             return std::optional<RegistryResolvedChoice>{
-                RegistryResolvedChoice{target.m_Version, target.m_ArchiveSha256, target.m_Checksum, *k_Cfg}};
+                RegistryResolvedChoice{target.m_Version, target.m_ArchiveSha256, target.m_Checksum, **k_Cfg}};
         };
         std::shared_ptr<const ProjectInputs> extension;
         auto packageRes = ReadPackage(gitFetch, row.m_Selected, root, row.m_LogicalSelected, k_EffLogicalRoot, nullptr,

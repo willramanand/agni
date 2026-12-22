@@ -375,5 +375,5 @@ agni owner (--add <LOGIN> | --remove <LOGIN> | --list) <PKG> [--registry R]
      - Multi-package SemVer graph intersection and conflict diagnostics (`PKG0001`).
      - Local end-to-end smoke check against `wrangler dev` when Wrangler is installed.
 3. **Production Deployment Gate (Requires Explicit User Confirmation)**:
-   - Interactive user login (`wrangler login`), provisioning Cloudflare D1 DB (`wrangler d1 create agni-pkg-db`), R2 bucket (`wrangler r2 bucket create agni-pkg-static`) + custom domain DNS for `pkg.agnilang.org` & `static.pkg.agnilang.org`, and setting secrets (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `COOKIE_SECRET`, `CF_CACHE_PURGE_TOKEN`).
+   - Interactive user login (`wrangler login`), provisioning Cloudflare D1 DB (`wrangler d1 create agni-pkg-db`), R2 bucket (`wrangler r2 bucket create agni-pkg-static`) + custom domain DNS for `pkg.agnilang.org` & `static.pkg.agnilang.org`, and setting secrets (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET`, `CF_CACHE_PURGE_TOKEN`).
    - Production deployment (`wrangler deploy`) MUST pause and request explicit user confirmation before executing against live Cloudflare resources.

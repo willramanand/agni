@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,6 +24,10 @@ struct RegistryConfig
     std::string m_ApiUrl;       // e.g. "https://pkg.agnilang.org/api/v1"
     std::string m_IndexUrl;     // e.g. "https://static.pkg.agnilang.org/index"
     std::string m_DlUrl;        // e.g. "https://static.pkg.agnilang.org/archives"
+    bool m_FillApi = true;
+    bool m_FillIndex = true;
+    bool m_FillDl = true;
+    bool m_ConfigHydrated = false;
 };
 
 struct RegistryIndexDep
@@ -165,4 +170,23 @@ auto TryRegistryOwnerMutate(const RegistryConfig& cfg, const std::string& pkgNam
                             bool add) -> std::expected<void, Error>;
 
 // Helpers exposed for testing or unit verification of archive/index helpers cleanly.
+struct RegistryMemoState;
+
+// Scoped memoization guard for a single resolver pass: deduplicates verified checkouts
+// (and BLAKE3 tree hashes) and sparse index fetches across ReadLockedGraph, ResolveFreshGraph,
+// and ReadPackage without retaining global mutable state across snapshots/commands.
+struct ScopedRegistryMemo
+{
+    ScopedRegistryMemo();
+    ~ScopedRegistryMemo();
+    ScopedRegistryMemo(const ScopedRegistryMemo&) = delete;
+    auto operator=(const ScopedRegistryMemo&) -> ScopedRegistryMemo& = delete;
+    ScopedRegistryMemo(ScopedRegistryMemo&&) = delete;
+    auto operator=(ScopedRegistryMemo&&) -> ScopedRegistryMemo& = delete;
+
+private:
+    RegistryMemoState* m_Prev = nullptr;
+    std::unique_ptr<RegistryMemoState> m_Owned;
+};
+
 } // namespace Agni::Project

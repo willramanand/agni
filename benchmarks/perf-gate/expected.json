@@ -245,7 +245,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3046957,
+     "link_input_bytes": 3049985,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -345,7 +345,7 @@
      "object_bytes_reused": 2117127,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2117127,
-     "link_input_bytes": 3047093,
+     "link_input_bytes": 3050121,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -395,7 +395,7 @@
      "object_bytes_reused": 2006749,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2006749,
-     "link_input_bytes": 3047453,
+     "link_input_bytes": 3050481,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -433,9 +433,9 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-21T15:29:34+00:00",
-   "reason": "Beta2026 syntax migration in gen_project.py (-360 B hashed on cold/one-body/public, -120 B on noop)",
-   "agni_version": "agni 0.9.0"
+   "recorded_utc": "2026-12-22T15:15:57+00:00",
+   "reason": "Kiln batch 2 runtime allocation counters (FR-29) and thread priority hook (FR-76)",
+   "agni_version": "agni 0.10.2"
   }
  },
  "history": [
@@ -858,6 +858,11 @@
    "platform": "linux-x86_64",
    "recorded_utc": "2026-12-21T18:55:00+00:00",
    "reason": "Beta2026 Linux x86_64 ELF link_input_bytes (+1104 B on upstream LLVM 23.1.6 CI runner; all other counters unchanged)"
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2026-12-22T15:15:57+00:00",
+   "reason": "Kiln batch 2 runtime allocation counters (FR-29) and thread priority hook (FR-76)"
   }
  ]
 }

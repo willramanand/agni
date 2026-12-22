@@ -7,6 +7,7 @@ export const users = sqliteTable("users", {
   githubId: integer("github_id").notNull().unique(),
   githubLogin: text("github_login").notNull(),
   displayName: text("display_name").notNull().default(""),
+  githubCreatedAt: text("github_created_at"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
@@ -149,12 +150,28 @@ export const auditLog = sqliteTable(
   (t) => [index("idx_audit_pkg_time").on(t.packageName, t.createdAt)],
 );
 
+export const reverseDeps = sqliteTable(
+  "reverse_deps",
+  {
+    depName: text("dep_name").notNull(),
+    packageName: text("package_name")
+      .notNull()
+      .references(() => packages.name, { onDelete: "cascade" }),
+    version: text("version").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.depName, t.packageName, t.version] }),
+    index("idx_reverse_deps_dep").on(t.depName),
+  ],
+);
+
 export const schema = {
   users,
   tokens,
   packages,
   versions,
   owners,
+  reverseDeps,
   oauthStates,
   oauthCodes,
   deviceFlows,

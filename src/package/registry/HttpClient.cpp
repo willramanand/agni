@@ -16,9 +16,11 @@
 #include <unistd.h>
 #endif
 
+#include "config.hpp"
 #include "DiagnosticRender.hpp"
 #include "package/Error.hpp"
 #include "package/registry/Common.hpp"
+#include "package/registry/NativeHttp.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
@@ -28,6 +30,7 @@
 #include <array>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -35,11 +38,14 @@
 #include <expected>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <mutex>
 #include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -50,6 +56,21 @@ namespace
 {
 
 constexpr unsigned k_HttpTimeoutMs = 120 * 1000;
+constexpr int k_MaxIdempotentAttempts = 3;
+constexpr int64_t k_MaxRetryAfterWaitSecs = 60;
+constexpr int64_t k_BaseRetryBackoffMs = 200;
+constexpr int64_t k_DefaultConfigMaxAgeSecs = 0;
+constexpr int64_t k_MaxConfigMaxAgeSecs = int64_t{86400} * 30;
+
+auto IsValidHeaderEtag(std::string_view etag) -> bool
+{
+    return !etag.empty() && std::all_of(etag.begin(), etag.end(),
+                                        [](char c)
+                                        {
+                                            const auto k_B = static_cast<unsigned char>(c);
+                                            return k_B >= 0x20 && k_B <= 0x7e;
+                                        });
+}
 
 auto AsciiLower(std::string_view s) -> std::string
 {
@@ -59,6 +80,298 @@ auto AsciiLower(std::string_view s) -> std::string
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
     return out;
+}
+
+auto NormalizeCompilerVersion(std::string_view raw) -> std::string
+{
+    if (!raw.empty() && (raw.front() == 'v' || raw.front() == 'V'))
+    {
+        raw.remove_prefix(1);
+    }
+    constexpr std::string_view k_Suffix = "-prototype";
+    if (raw.ends_with(k_Suffix))
+    {
+        raw.remove_suffix(k_Suffix.size());
+    }
+    return std::string(raw);
+}
+
+auto DefaultUserAgent() -> std::string
+{
+    return "agni/" + NormalizeCompilerVersion(AGNI_COMPILER_VERSION);
+}
+
+auto HasUserAgentHeader(const std::vector<std::pair<std::string, std::string>>& headers) -> bool
+{
+    return std::any_of(headers.begin(), headers.end(),
+                       [](const auto& kv)
+                       {
+                           return AsciiLower(kv.first) == "user-agent";
+                       });
+}
+
+auto FindHeaderCI(const std::map<std::string, std::string>& headers, std::string_view lowerName)
+    -> std::optional<std::string_view>
+{
+    if (const auto k_It = headers.find(std::string(lowerName)); k_It != headers.end())
+    {
+        return k_It->second;
+    }
+    for (const auto& [k_K, k_V] : headers)
+    {
+        if (AsciiLower(k_K) == lowerName)
+        {
+            return k_V;
+        }
+    }
+    return std::nullopt;
+}
+
+auto CurrentEpochSeconds() -> int64_t
+{
+    const auto k_Now = std::chrono::system_clock::now().time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::seconds>(k_Now).count();
+}
+
+// Howard Hinnant's civil-to-days algorithm (UTC, zero locale/timezone dependence).
+auto DaysFromCivil(int64_t y, unsigned m, unsigned d) -> int64_t
+{
+    y -= m <= 2 ? 1 : 0;
+    const int64_t k_Era = (y >= 0 ? y : y - 399) / 400;
+    const auto k_Yoe = static_cast<unsigned>(y - (k_Era * 400));
+    const unsigned k_Mp = m > 2 ? (m - 3U) : (m + 9U);
+    const unsigned k_Doy = (((153U * k_Mp) + 2U) / 5U) + d - 1U;
+    const unsigned k_Doe = (k_Yoe * 365U) + (k_Yoe / 4U) - (k_Yoe / 100U) + k_Doy;
+    return (k_Era * 146097) + static_cast<int64_t>(k_Doe) - 719468;
+}
+
+auto ParseMonthAbbr(std::string_view mon) -> std::optional<unsigned>
+{
+    static constexpr std::array<std::string_view, 12> k_Months = {"jan", "feb", "mar", "apr", "may", "jun",
+                                                                  "jul", "aug", "sep", "oct", "nov", "dec"};
+    const std::string k_Lower = AsciiLower(mon);
+    for (size_t i = 0; i < k_Months.size(); ++i)
+    {
+        if (k_Lower == k_Months[i])
+        {
+            return static_cast<unsigned>(i + 1);
+        }
+    }
+    return std::nullopt;
+}
+
+auto ParseIntStrict(std::string_view s) -> std::optional<int64_t>
+{
+    if (s.empty())
+    {
+        return std::nullopt;
+    }
+    int64_t val = 0;
+    const auto [k_Ptr, k_Ec] = std::from_chars(s.data(), s.data() + s.size(), val);
+    if (k_Ec != std::errc{} || k_Ptr != s.data() + s.size())
+    {
+        return std::nullopt;
+    }
+    return val;
+}
+
+// Parses RFC 9110 IMF-fixdate (e.g. "Wed, 21 Oct 2015 07:28:00 GMT") to Unix epoch seconds.
+auto ParseHttpDateToEpoch(std::string_view raw) -> std::optional<int64_t>
+{
+    const auto k_Comma = raw.find(',');
+    if (k_Comma == std::string_view::npos)
+    {
+        return std::nullopt;
+    }
+    const std::string_view k_Rest = raw.substr(k_Comma + 1);
+    std::vector<std::string_view> tok;
+    size_t pos = 0;
+    while (pos < k_Rest.size())
+    {
+        while (pos < k_Rest.size() && k_Rest[pos] == ' ')
+        {
+            ++pos;
+        }
+        size_t end = pos;
+        while (end < k_Rest.size() && k_Rest[end] != ' ')
+        {
+            ++end;
+        }
+        if (end > pos)
+        {
+            tok.push_back(k_Rest.substr(pos, end - pos));
+        }
+        pos = end;
+    }
+    // Expected tokens: DD MMM YYYY HH:MM:SS GMT
+    if (tok.size() != 5 || AsciiLower(tok[4]) != "gmt" || tok[3].size() != 8 || tok[3][2] != ':' || tok[3][5] != ':')
+    {
+        return std::nullopt;
+    }
+    const auto k_Day = ParseIntStrict(tok[0]);
+    const auto k_Mon = ParseMonthAbbr(tok[1]);
+    const auto k_Year = ParseIntStrict(tok[2]);
+    const auto k_Hour = ParseIntStrict(tok[3].substr(0, 2));
+    const auto k_Min = ParseIntStrict(tok[3].substr(3, 2));
+    const auto k_Sec = ParseIntStrict(tok[3].substr(6, 2));
+    if (!k_Day || !k_Mon || !k_Year || !k_Hour || !k_Min || !k_Sec)
+    {
+        return std::nullopt;
+    }
+    if (*k_Day < 1 || *k_Day > 31 || *k_Year < 1970 || *k_Year > 9999 || *k_Hour < 0 || *k_Hour > 23 || *k_Min < 0 ||
+        *k_Min > 59 || *k_Sec < 0 || *k_Sec > 60)
+    {
+        return std::nullopt;
+    }
+    const int64_t k_Days = DaysFromCivil(*k_Year, *k_Mon, static_cast<unsigned>(*k_Day));
+    return (k_Days * 86400) + (*k_Hour * 3600) + (*k_Min * 60) + *k_Sec;
+}
+
+auto IsRetryableStatus(int status) -> bool
+{
+    return status == 429 || status == 502 || status == 503 || status == 504;
+}
+
+auto ComputeBackoffMs(int retryIndex) -> int64_t
+{
+    std::random_device rd;
+    const int64_t k_Jitter = static_cast<int64_t>(rd() % 101U);
+    const unsigned k_Shift = static_cast<unsigned>(std::clamp(retryIndex - 1, 0, 4));
+    return static_cast<int64_t>(static_cast<uint64_t>(k_BaseRetryBackoffMs) << k_Shift) + k_Jitter;
+}
+
+struct CachedConfigEndpoints
+{
+    std::string m_ApiUrl;
+    std::string m_IndexUrl;
+    std::string m_DlUrl;
+};
+
+struct CachedConfigEntry
+{
+    CachedConfigEndpoints m_Endpoints;
+    int64_t m_ExpiresAt = 0;
+};
+
+struct ConfigCacheState
+{
+    std::mutex m_Mutex;
+    std::map<std::pair<std::string, std::string>, CachedConfigEntry> m_Entries;
+};
+
+auto GlobalConfigCache() -> ConfigCacheState&
+{
+    static ConfigCacheState state;
+    return state;
+}
+
+struct ConfigMeta
+{
+    bool m_HasMeta = false;
+    int64_t m_FetchedAt = 0;
+    int64_t m_MaxAge = k_DefaultConfigMaxAgeSecs;
+    std::string m_Etag;
+};
+
+auto ReadConfigMeta(const Fs::path& metaPath) -> ConfigMeta
+{
+    ConfigMeta meta;
+    std::error_code ec;
+    if (!Fs::is_regular_file(metaPath, ec))
+    {
+        return meta;
+    }
+    const std::ifstream k_F(metaPath, std::ios::binary);
+    if (!k_F)
+    {
+        return meta;
+    }
+    std::ostringstream ss;
+    ss << k_F.rdbuf();
+    auto parsed = Agni::Protocol::TryParseJson(ss.str());
+    if (!parsed.m_Value || !parsed.m_Value->IsObject())
+    {
+        return meta;
+    }
+    const auto& j = *parsed.m_Value;
+    if (const auto k_Fa = j.IntegerAt("fetched_at"); k_Fa && *k_Fa >= 0)
+    {
+        meta.m_FetchedAt = *k_Fa;
+        meta.m_HasMeta = true;
+    }
+    if (const auto k_Ma = j.IntegerAt("max_age"))
+    {
+        meta.m_MaxAge = std::clamp<int64_t>(*k_Ma, 0, k_MaxConfigMaxAgeSecs);
+    }
+    if (const auto* et = j.StringAt("etag"); et && IsValidHeaderEtag(*et))
+    {
+        meta.m_Etag = *et;
+    }
+    return meta;
+}
+
+void WriteConfigMeta(const Fs::path& metaPath, int64_t fetchedAt, int64_t maxAge, const std::string& etag)
+{
+    auto obj = Agni::Protocol::Json::Object();
+    obj.Set("fetched_at", Agni::Protocol::Json::Number(std::max<int64_t>(0, fetchedAt)));
+    obj.Set("max_age", Agni::Protocol::Json::Number(std::clamp<int64_t>(maxAge, 0, k_MaxConfigMaxAgeSecs)));
+    obj.Set("etag", Agni::Protocol::Json::String(IsValidHeaderEtag(etag) ? etag : std::string{}));
+    if (!AtomicWriteText(metaPath, obj.Dump(), false))
+    {
+    }
+}
+
+auto ParseConfigEndpoints(const std::string& raw) -> std::expected<std::optional<CachedConfigEndpoints>, Error>
+{
+    auto parsed = Agni::Protocol::TryParseJson(raw);
+    if (!parsed.m_Value || !parsed.m_Value->IsObject())
+    {
+        return std::optional<CachedConfigEndpoints>{std::nullopt};
+    }
+    const auto& j = *parsed.m_Value;
+    CachedConfigEndpoints out;
+    if (const auto* api = j.StringAt("api"); api && !api->empty())
+    {
+        if (!ValidRegistryUrl(*api))
+        {
+            return RegError("PKG0001", "registry config.json contains invalid api URL");
+        }
+        out.m_ApiUrl = CanonicalRegistryUrl(*api);
+    }
+    if (const auto* idx = j.StringAt("index"); idx && !idx->empty())
+    {
+        if (!ValidRegistryUrl(*idx))
+        {
+            return RegError("PKG0001", "registry config.json contains invalid index URL");
+        }
+        out.m_IndexUrl = CanonicalRegistryUrl(*idx);
+    }
+    if (const auto* dl = j.StringAt("dl"); dl && !dl->empty())
+    {
+        if (!ValidRegistryUrl(*dl))
+        {
+            return RegError("PKG0001", "registry config.json contains invalid dl URL");
+        }
+        out.m_DlUrl = CanonicalRegistryUrl(*dl);
+    }
+    return std::optional<CachedConfigEndpoints>{std::move(out)};
+}
+
+void ApplyConfigEndpoints(RegistryConfig& cfg, const CachedConfigEndpoints& ep, bool fillApi, bool fillIndex,
+                          bool fillDl)
+{
+    if (fillApi && !ep.m_ApiUrl.empty())
+    {
+        cfg.m_ApiUrl = ep.m_ApiUrl;
+    }
+    if (fillIndex && !ep.m_IndexUrl.empty())
+    {
+        cfg.m_IndexUrl = ep.m_IndexUrl;
+    }
+    if (fillDl && !ep.m_DlUrl.empty())
+    {
+        cfg.m_DlUrl = ep.m_DlUrl;
+    }
 }
 
 } // namespace
@@ -403,6 +716,10 @@ auto FindCurlProgram() -> std::expected<std::string, Error>
     {
         return k_Chosen->string();
     }
+    if (const auto k_Legacy = AbsEnvPath("CRUX_CURL"))
+    {
+        return k_Legacy->string();
+    }
 #ifdef _WIN32
     constexpr char k_Sep = ';';
     constexpr const char* k_Name = "curl.exe";
@@ -472,14 +789,91 @@ auto EscapeCurlCfg(std::string_view value) -> std::expected<std::string, Error>
     return out;
 }
 
-auto HttpRequest(const std::string& method, const std::string& url,
-                 const std::vector<std::pair<std::string, std::string>>& headers, const std::vector<uint8_t>* reqBody,
-                 size_t maxDownload) -> std::expected<HttpResponse, Error>
+auto ParseCacheControlMaxAge(const std::map<std::string, std::string>& headers) -> std::optional<int64_t>
 {
-    if (!ValidRegistryUrl(url))
+    const auto k_Raw = FindHeaderCI(headers, "cache-control");
+    if (!k_Raw || k_Raw->empty())
     {
-        return RegError("PKG0001", "invalid registry request URL: " + Shown(url));
+        return std::nullopt;
     }
+    bool noCache = false;
+    std::optional<int64_t> maxAge;
+    size_t pos = 0;
+    while (pos <= k_Raw->size())
+    {
+        size_t comma = k_Raw->find(',', pos);
+        if (comma == std::string_view::npos)
+        {
+            comma = k_Raw->size();
+        }
+        const std::string k_Dir = AsciiLower(TrimCopy(k_Raw->substr(pos, comma - pos)));
+        pos = comma + 1;
+        if (k_Dir.empty())
+        {
+            continue;
+        }
+        if (k_Dir == "no-store" || k_Dir == "no-cache")
+        {
+            noCache = true;
+            continue;
+        }
+        if (k_Dir.starts_with("max-age="))
+        {
+            std::string_view val = std::string_view(k_Dir).substr(8);
+            if (val.size() >= 2 && val.front() == '"' && val.back() == '"')
+            {
+                val = val.substr(1, val.size() - 2);
+            }
+            if (const auto k_Parsed = ParseIntStrict(val))
+            {
+                maxAge = std::max<int64_t>(0, *k_Parsed);
+            }
+        }
+    }
+    if (noCache)
+    {
+        return int64_t{0};
+    }
+    return maxAge;
+}
+
+auto ParseRetryAfterSeconds(const std::map<std::string, std::string>& headers) -> std::optional<int64_t>
+{
+    const auto k_Raw = FindHeaderCI(headers, "retry-after");
+    if (!k_Raw)
+    {
+        return std::nullopt;
+    }
+    const std::string k_Trimmed = TrimCopy(*k_Raw);
+    if (k_Trimmed.empty())
+    {
+        return std::nullopt;
+    }
+    if (const auto k_Delta = ParseIntStrict(k_Trimmed); k_Delta && *k_Delta >= 0)
+    {
+        return *k_Delta;
+    }
+    if (const auto k_Epoch = ParseHttpDateToEpoch(k_Trimmed))
+    {
+        return std::max<int64_t>(0, *k_Epoch - CurrentEpochSeconds());
+    }
+    return std::nullopt;
+}
+
+void ClearConfigJsonMemoryCache()
+{
+    const std::lock_guard<std::mutex> k_Lock(GlobalConfigCache().m_Mutex);
+    GlobalConfigCache().m_Entries.clear();
+}
+
+namespace
+{
+
+auto HttpRequestCurlSubprocess(const std::string& method, const std::string& url,
+                               const std::vector<std::pair<std::string, std::string>>& headers,
+                               const std::vector<uint8_t>* reqBody, size_t maxDownload)
+    -> std::expected<HttpResponse, Error>
+{
     const auto k_CurlExe = FindCurlProgram();
     if (!k_CurlExe)
     {
@@ -523,7 +917,7 @@ auto HttpRequest(const std::string& method, const std::string& url,
     std::string cfg;
     cfg += "url = " + *k_EscUrl + "\n";
     cfg += "request = " + *k_EscMethod + "\n";
-    cfg += "silent\nshow-error\n";
+    cfg += "silent\nshow-error\nlocation\ncompressed\n";
     cfg += "connect-timeout = 15\n";
     cfg += "max-time = 120\n";
     cfg += "max-redirs = 3\n";
@@ -620,8 +1014,19 @@ auto HttpRequest(const std::string& method, const std::string& url,
             const auto k_Colon = line.find(':');
             if (k_Colon != std::string::npos)
             {
-                resp.m_Headers[AsciiLower(TrimCopy(std::string_view(line).substr(0, k_Colon)))] =
-                    TrimCopy(std::string_view(line).substr(k_Colon + 1));
+                std::string key = AsciiLower(TrimCopy(std::string_view(line).substr(0, k_Colon)));
+                std::string val = TrimCopy(std::string_view(line).substr(k_Colon + 1));
+                if (key == "cache-control")
+                {
+                    const auto k_It = resp.m_Headers.find(key);
+                    if (k_It != resp.m_Headers.end() && !k_It->second.empty())
+                    {
+                        k_It->second += ", ";
+                        k_It->second += val;
+                        continue;
+                    }
+                }
+                resp.m_Headers[std::move(key)] = std::move(val);
             }
         }
     }
@@ -659,6 +1064,91 @@ auto HttpRequest(const std::string& method, const std::string& url,
     return resp;
 }
 
+} // namespace
+
+auto HttpRequest(const std::string& method, const std::string& url,
+                 const std::vector<std::pair<std::string, std::string>>& headers, const std::vector<uint8_t>* reqBody,
+                 size_t maxDownload) -> std::expected<HttpResponse, Error>
+{
+    if (!ValidRegistryUrl(url))
+    {
+        return RegError("PKG0001", "invalid registry request URL: " + Shown(url));
+    }
+    std::vector<std::pair<std::string, std::string>> effectiveHeaders = headers;
+    if (!HasUserAgentHeader(effectiveHeaders))
+    {
+        effectiveHeaders.emplace_back("User-Agent", DefaultUserAgent());
+    }
+
+    const bool k_UseSubprocess = HasExplicitCurlOverride() || !NativeHttpAvailable();
+    const bool k_AllowHttpLoopback = url.starts_with("http://") && AllowInsecureRegistry();
+    const bool k_IsIdempotent = (method == "GET" || method == "HEAD");
+    const int k_MaxAttempts = k_IsIdempotent ? k_MaxIdempotentAttempts : 1;
+
+    for (int attempt = 0; attempt < k_MaxAttempts; ++attempt)
+    {
+        std::expected<HttpResponse, Error> res;
+        bool transient = false;
+        if (!k_UseSubprocess)
+        {
+            NativeHttpRequest nreq;
+            nreq.m_Method = method;
+            nreq.m_Url = url;
+            nreq.m_Headers = effectiveHeaders;
+            nreq.m_Body = reqBody;
+            nreq.m_MaxDownloadBytes = maxDownload;
+            nreq.m_ConnectTimeoutMs = 15 * 1000;
+            nreq.m_TotalTimeoutMs = k_HttpTimeoutMs;
+            nreq.m_MaxRedirects = 3;
+            nreq.m_AllowHttpLoopback = k_AllowHttpLoopback;
+            nreq.m_FollowRedirects = true;
+            auto nres = NativeHttpPerform(nreq, &transient);
+            if (!nres)
+            {
+                res = std::unexpected(nres.error());
+            }
+            else
+            {
+                HttpResponse mapped;
+                mapped.m_Status = nres->m_Status;
+                mapped.m_Body = std::move(nres->m_Body);
+                mapped.m_Headers = std::move(nres->m_Headers);
+                res = std::move(mapped);
+            }
+        }
+        else
+        {
+            res = HttpRequestCurlSubprocess(method, url, effectiveHeaders, reqBody, maxDownload);
+        }
+
+        if (!res)
+        {
+            if (k_IsIdempotent && transient && res.error().m_Code == "PKG0002" && attempt + 1 < k_MaxAttempts)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(ComputeBackoffMs(attempt + 1)));
+                continue;
+            }
+            return res;
+        }
+        if (k_IsIdempotent && IsRetryableStatus(res->m_Status) && attempt + 1 < k_MaxAttempts)
+        {
+            int64_t waitMs = ComputeBackoffMs(attempt + 1);
+            if (const auto k_RetryAfter = ParseRetryAfterSeconds(res->m_Headers))
+            {
+                if (*k_RetryAfter > k_MaxRetryAfterWaitSecs)
+                {
+                    return res;
+                }
+                waitMs = *k_RetryAfter * 1000;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
+            continue;
+        }
+        return res;
+    }
+    return RegError("PKG0002", "HTTP request exhausted retries for " + Shown(url));
+}
+
 auto BodyErrorHint(const HttpResponse& resp) -> std::string
 {
     if (resp.m_Body.empty())
@@ -694,6 +1184,7 @@ auto HydrateConfigJson(RegistryConfig& cfg, bool offline, bool allowRemote, bool
     {
         return {};
     }
+
     const auto k_CacheRoot = TryRegistryCacheRoot();
     if (!k_CacheRoot)
     {
@@ -701,94 +1192,137 @@ auto HydrateConfigJson(RegistryConfig& cfg, bool offline, bool allowRemote, bool
     }
     const Fs::path k_CacheDir = *k_CacheRoot / RegistryDirId(cfg.m_CanonicalUrl);
     const Fs::path k_CachedCfgFile = k_CacheDir / "config.json";
-    std::string jsonText;
+    const Fs::path k_CachedMetaFile = k_CacheDir / "config.json.meta";
+    const std::pair<std::string, std::string> k_MemKey{k_CacheDir.string(), cfg.m_CanonicalUrl};
+    const int64_t k_Now = CurrentEpochSeconds();
 
-    const auto k_ApplyJson = [&](const std::string& raw) -> std::expected<bool, Error>
+    // 1. Check in-process memory cache keyed by (cacheDir, canonicalUrl) with TTL check.
     {
-        auto parsed = Agni::Protocol::TryParseJson(raw);
-        if (!parsed.m_Value || !parsed.m_Value->IsObject())
+        const std::lock_guard<std::mutex> k_Lock(GlobalConfigCache().m_Mutex);
+        if (const auto k_It = GlobalConfigCache().m_Entries.find(k_MemKey); k_It != GlobalConfigCache().m_Entries.end())
         {
-            return false;
-        }
-        const auto& j = *parsed.m_Value;
-        if (fillApi)
-        {
-            if (const auto* api = j.StringAt("api"); api && !api->empty())
+            if (k_Now < k_It->second.m_ExpiresAt)
             {
-                if (!ValidRegistryUrl(*api))
-                {
-                    return RegError("PKG0001", "registry config.json contains invalid api URL");
-                }
-                cfg.m_ApiUrl = CanonicalRegistryUrl(*api);
-            }
-        }
-        if (fillIndex)
-        {
-            if (const auto* idx = j.StringAt("index"); idx && !idx->empty())
-            {
-                if (!ValidRegistryUrl(*idx))
-                {
-                    return RegError("PKG0001", "registry config.json contains invalid index URL");
-                }
-                cfg.m_IndexUrl = CanonicalRegistryUrl(*idx);
-            }
-        }
-        if (fillDl)
-        {
-            if (const auto* dl = j.StringAt("dl"); dl && !dl->empty())
-            {
-                if (!ValidRegistryUrl(*dl))
-                {
-                    return RegError("PKG0001", "registry config.json contains invalid dl URL");
-                }
-                cfg.m_DlUrl = CanonicalRegistryUrl(*dl);
-            }
-        }
-        return true;
-    };
-
-    if (!offline && allowRemote)
-    {
-        const auto k_Resp = HttpRequest("GET", cfg.m_CanonicalUrl + "/config.json", {}, nullptr, size_t{256} * 1024);
-        if (!k_Resp)
-        {
-            if (k_Resp.error().m_Code == "PKG0001")
-            {
-                return std::unexpected(k_Resp.error());
-            }
-        }
-        else if (k_Resp->m_Status == 200 && !k_Resp->m_Body.empty())
-        {
-            jsonText = JsonTextView(k_Resp->m_Body);
-            const auto k_Applied = k_ApplyJson(jsonText);
-            if (!k_Applied)
-            {
-                return std::unexpected(k_Applied.error());
-            }
-            if (*k_Applied)
-            {
-                if (auto wrote = AtomicWriteText(k_CachedCfgFile, jsonText, false); !wrote)
-                {
-                    if (wrote.error().m_Code == "PKG0001")
-                    {
-                        return std::unexpected(wrote.error());
-                    }
-                }
+                ApplyConfigEndpoints(cfg, k_It->second.m_Endpoints, fillApi, fillIndex, fillDl);
                 return {};
             }
+            GlobalConfigCache().m_Entries.erase(k_It);
         }
     }
+
+    const auto k_MemoAndApply = [&](const CachedConfigEndpoints& ep, int64_t expiresAt)
+    {
+        if (expiresAt > k_Now)
+        {
+            const std::lock_guard<std::mutex> k_Lock(GlobalConfigCache().m_Mutex);
+            GlobalConfigCache().m_Entries[k_MemKey] = CachedConfigEntry{ep, expiresAt};
+        }
+        ApplyConfigEndpoints(cfg, ep, fillApi, fillIndex, fillDl);
+    };
+
+    // 2. Load on-disk config.json + config.json.meta.
+    std::optional<CachedConfigEndpoints> diskEp;
     std::error_code ec;
     if (Fs::is_regular_file(k_CachedCfgFile, ec))
     {
         const std::ifstream k_F(k_CachedCfgFile, std::ios::binary);
         std::ostringstream ss;
         ss << k_F.rdbuf();
-        const auto k_Applied = k_ApplyJson(ss.str());
-        if (!k_Applied)
+        const auto k_Parsed = ParseConfigEndpoints(ss.str());
+        if (!k_Parsed)
         {
-            return std::unexpected(k_Applied.error());
+            return std::unexpected(k_Parsed.error());
         }
+        diskEp = *k_Parsed;
+    }
+    const ConfigMeta k_Meta = ReadConfigMeta(k_CachedMetaFile);
+    const bool k_DiskFresh = k_Meta.m_HasMeta && k_Meta.m_FetchedAt >= 0 && k_Meta.m_MaxAge > 0 &&
+                             k_Now >= k_Meta.m_FetchedAt && (k_Now - k_Meta.m_FetchedAt) < k_Meta.m_MaxAge;
+
+    if (diskEp && k_DiskFresh)
+    {
+        k_MemoAndApply(*diskEp, k_Meta.m_FetchedAt + k_Meta.m_MaxAge);
+        return {};
+    }
+    if (diskEp && (offline || !allowRemote))
+    {
+        // Do not memoize offline/non-remote reads without a fresh TTL.
+        ApplyConfigEndpoints(cfg, *diskEp, fillApi, fillIndex, fillDl);
+        return {};
+    }
+    if (offline || !allowRemote)
+    {
+        return {};
+    }
+
+    // 3. Revalidate or fetch config.json from remote registry.
+    std::vector<std::pair<std::string, std::string>> reqHeaders;
+    if (diskEp && IsValidHeaderEtag(k_Meta.m_Etag))
+    {
+        reqHeaders.emplace_back("If-None-Match", k_Meta.m_Etag);
+    }
+    const auto k_Resp =
+        HttpRequest("GET", cfg.m_CanonicalUrl + "/config.json", reqHeaders, nullptr, size_t{256} * 1024);
+    if (!k_Resp)
+    {
+        if (k_Resp.error().m_Code == "PKG0001")
+        {
+            return std::unexpected(k_Resp.error());
+        }
+        if (diskEp)
+        {
+            // Never memoize stale error fallbacks.
+            ApplyConfigEndpoints(cfg, *diskEp, fillApi, fillIndex, fillDl);
+        }
+        return {};
+    }
+    if (k_Resp->m_Status == 304 && diskEp)
+    {
+        const int64_t k_NewMaxAge = std::clamp<int64_t>(
+            ParseCacheControlMaxAge(k_Resp->m_Headers).value_or(k_Meta.m_MaxAge), 0, k_MaxConfigMaxAgeSecs);
+        std::string newEtag = k_Meta.m_Etag;
+        if (const auto k_Et = FindHeaderCI(k_Resp->m_Headers, "etag"); k_Et && IsValidHeaderEtag(*k_Et))
+        {
+            newEtag = std::string(*k_Et);
+        }
+        WriteConfigMeta(k_CachedMetaFile, k_Now, k_NewMaxAge, newEtag);
+        k_MemoAndApply(*diskEp, k_NewMaxAge > 0 ? (k_Now + k_NewMaxAge) : 0);
+        return {};
+    }
+    if (k_Resp->m_Status == 200 && !k_Resp->m_Body.empty())
+    {
+        const std::string k_JsonText = JsonTextView(k_Resp->m_Body);
+        const auto k_Parsed = ParseConfigEndpoints(k_JsonText);
+        if (!k_Parsed)
+        {
+            return std::unexpected(k_Parsed.error());
+        }
+        if (*k_Parsed)
+        {
+            if (auto wrote = AtomicWriteText(k_CachedCfgFile, k_JsonText, false); !wrote)
+            {
+                if (wrote.error().m_Code == "PKG0001")
+                {
+                    return std::unexpected(wrote.error());
+                }
+            }
+            const int64_t k_NewMaxAge =
+                std::clamp<int64_t>(ParseCacheControlMaxAge(k_Resp->m_Headers).value_or(k_DefaultConfigMaxAgeSecs), 0,
+                                    k_MaxConfigMaxAgeSecs);
+            std::string etag;
+            if (const auto k_Et = FindHeaderCI(k_Resp->m_Headers, "etag"); k_Et && IsValidHeaderEtag(*k_Et))
+            {
+                etag = std::string(*k_Et);
+            }
+            WriteConfigMeta(k_CachedMetaFile, k_Now, k_NewMaxAge, etag);
+            k_MemoAndApply(**k_Parsed, k_NewMaxAge > 0 ? (k_Now + k_NewMaxAge) : 0);
+            return {};
+        }
+    }
+    if (diskEp)
+    {
+        // Never memoize stale fallback on unexpected/5xx status.
+        ApplyConfigEndpoints(cfg, *diskEp, fillApi, fillIndex, fillDl);
     }
     return {};
 }

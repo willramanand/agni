@@ -99,6 +99,7 @@ describe("registry yank, owners, search, rate limit, and CAS index updates", () 
     // Seed package with 1.0.0 then test CAS retry on simulated concurrent R2 overwrite.
     const gz = await buildPackageTarGz([
       { name: "agni.toml", content: '[package]\nname = "cas_pkg"\nversion = "1.0.0"\n' },
+      { name: "src/lib.agni", content: "module lib;\n" },
     ]);
     const p = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/cas_pkg/1.0.0", {
       method: "PUT",
@@ -146,6 +147,7 @@ describe("registry yank, owners, search, rate limit, and CAS index updates", () 
     for (const pkgName of ["pkg_two", "pkg_three"]) {
       const g = await buildPackageTarGz([
         { name: "agni.toml", content: `[package]\nname = "${pkgName}"\nversion = "0.1.0"\n` },
+        { name: "src/lib.agni", content: "module lib;\n" },
       ]);
       const r = await SELF.fetch(`https://pkg.agnilang.org/api/v1/packages/${pkgName}/0.1.0`, {
         method: "PUT",
@@ -157,6 +159,7 @@ describe("registry yank, owners, search, rate limit, and CAS index updates", () 
 
     const gz4 = await buildPackageTarGz([
       { name: "agni.toml", content: '[package]\nname = "pkg_four"\nversion = "0.1.0"\n' },
+      { name: "src/lib.agni", content: "module lib;\n" },
     ]);
     const r4 = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/pkg_four/0.1.0", {
       method: "PUT",

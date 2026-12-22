@@ -18,6 +18,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::archive::tar` (15 items, `stdlib/std/archive/tar.agni`)
 - `std::archive::zip` (21 items, `stdlib/std/archive/zip.agni`)
 - `std::atomic` (7 items, `stdlib/std/atomic.agni`)
+- `std::build` (3 items, `stdlib/std/build.agni`)
 - `std::cell` (6 items, `stdlib/std/cell.agni`)
 - `std::collection` (70 items, `stdlib/std/collection.agni`)
 - `std::collection::array_list` (42 items, `stdlib/std/collection/array_list.agni`)
@@ -92,7 +93,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::fs::watch` (10 items, `stdlib/std/fs/watch.agni`)
 - `std::hash` (26 items, `stdlib/std/hash.agni`)
 - `std::hash::crc32` (2 items, `stdlib/std/hash/crc32.agni`)
-- `std::hint` (1 items, `stdlib/std/hint.agni`)
+- `std::hint` (2 items, `stdlib/std/hint.agni`)
 - `std::http` (56 items, `stdlib/std/http.agni`)
 - `std::http::async_client` (4 items, `stdlib/std/http/async_client.agni`)
 - `std::http::client` (19 items, `stdlib/std/http/client.agni`)
@@ -140,14 +141,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::math::big::uint` (68 items, `stdlib/std/math/big/uint.agni`)
 - `std::math::decimal` (49 items, `stdlib/std/math/decimal.agni`)
 - `std::math::linalg` (142 items, `stdlib/std/math/linalg.agni`)
-- `std::memory` (34 items, `stdlib/std/memory.agni`)
+- `std::memory` (38 items, `stdlib/std/memory.agni`)
 - `std::memory::alloc_ref` (8 items, `stdlib/std/memory/alloc_ref.agni`)
 - `std::memory::arena` (10 items, `stdlib/std/memory/arena.agni`)
 - `std::memory::cleansing` (8 items, `stdlib/std/memory/cleansing.agni`)
-- `std::memory::core` (47 items, `stdlib/std/memory/core.agni`)
+- `std::memory::core` (51 items, `stdlib/std/memory/core.agni`)
 - `std::memory::secret` (21 items, `stdlib/std/memory/secret.agni`)
 - `std::memory::testing` (19 items, `stdlib/std/memory/testing.agni`)
-- `std::meta` (13 items, `stdlib/std/meta.agni`)
+- `std::meta` (14 items, `stdlib/std/meta.agni`)
 - `std::net` (42 items, `stdlib/std/net.agni`)
 - `std::net::addr` (59 items, `stdlib/std/net/addr.agni`)
 - `std::net::async_tcp` (37 items, `stdlib/std/net/async_tcp.agni`)
@@ -253,7 +254,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::term::style` (20 items, `stdlib/std/term/style.agni`)
 - `std::term::tty` (21 items, `stdlib/std/term/tty.agni`)
 - `std::test` (2 items, `stdlib/std/test.agni`)
-- `std::thread` (22 items, `stdlib/std/thread.agni`)
+- `std::thread` (23 items, `stdlib/std/thread.agni`)
+- `std::thread::config` (1 items, `stdlib/std/thread/config.agni`)
 - `std::time` (21 items, `stdlib/std/time.agni`)
 - `std::time::civil` (102 items, `stdlib/std/time/civil.agni`)
 - `std::time::clock` (17 items, `stdlib/std/time/clock.agni`)
@@ -433,6 +435,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `fn` | const | `pub const fn Atomic::new(value: T): Self` | An atomic holding `value`. |
 | `Atomic.as_ptr` | fn | `pub fn Atomic.as_ptr(): T*` | The value's address, for a C handoff. |
 | `Atomic.is_lock_free` | fn | `pub fn Atomic.is_lock_free(): bool` | Whether the operations are lock-free: always true, since an `Atomic<T>` with no lock-free atomic on the target is E0860 where it is formed. |
+
+## `std::build`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `IS_RELEASE:` | const | `pub const IS_RELEASE: bool = true` | `true` when compiling with `--release` (or a profile inheriting `release`). |
+| `IS_RELEASE:` | const | `pub const IS_RELEASE: bool = false` | `true` when compiling with `--release` (or a profile inheriting `release`). |
+| `IS_DEBUG:` | const | `pub const IS_DEBUG: bool = !IS_RELEASE` | `true` when compiling without `--release` (debug / `dev` profiles). |
 
 ## `std::cell`
 
@@ -2224,6 +2234,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `black_box` | fn | `pub fn black_box<T>(value: T): T` | Identity barrier: the optimizer must assume arbitrary reads and writes of `value` (e.g. |
+| `spin_loop` | fn | `pub fn spin_loop()` | Signals the processor that the current thread is inside a spin-wait loop (`pause` on x86/x86-64, `isb` on AArch64). |
 
 ## `std::http`
 
@@ -3716,12 +3727,14 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Unique` | re-export | `pub import std::memory::core::Unique` |  |
 | `align_of` | re-export | `pub import std::memory::core::align_of` |  |
 | `alloc` | re-export | `pub import std::memory::core::alloc` |  |
+| `allocation_count` | re-export | `pub import std::memory::core::allocation_count` |  |
 | `bitcast` | re-export | `pub import std::memory::core::bitcast` |  |
 | `bytes_of` | re-export | `pub import std::memory::core::bytes_of` |  |
 | `bytes_of_mut` | re-export | `pub import std::memory::core::bytes_of_mut` |  |
 | `c_zeroed` | re-export | `pub import std::memory::core::c_zeroed` |  |
 | `copy` | re-export | `pub import std::memory::core::copy` |  |
 | `copy_nonoverlapping` | re-export | `pub import std::memory::core::copy_nonoverlapping` |  |
+| `deallocation_count` | re-export | `pub import std::memory::core::deallocation_count` |  |
 | `forget` | re-export | `pub import std::memory::core::forget` |  |
 | `free` | re-export | `pub import std::memory::core::free` |  |
 | `offset_of` | re-export | `pub import std::memory::core::offset_of` |  |
@@ -3731,6 +3744,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `set_bytes` | re-export | `pub import std::memory::core::set_bytes` |  |
 | `size_of` | re-export | `pub import std::memory::core::size_of` |  |
 | `swap` | re-export | `pub import std::memory::core::swap` |  |
+| `thread_allocation_count` | re-export | `pub import std::memory::core::thread_allocation_count` |  |
+| `thread_deallocation_count` | re-export | `pub import std::memory::core::thread_deallocation_count` |  |
 | `transmute` | re-export | `pub import std::memory::core::transmute` |  |
 | `with_exposed_provenance` | re-export | `pub import std::memory::core::with_exposed_provenance` |  |
 | `without_provenance` | re-export | `pub import std::memory::core::without_provenance` |  |
@@ -3801,6 +3816,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `alloc` | fn | `pub fn alloc(size: usize, align: usize): u8*?` | Raw allocation (runtime); `null` on failure, `align` a power of two. |
 | `free` | fn | `pub unsafe fn free(p: u8*, size: usize, align: usize)` | Frees `p` from `alloc` / `realloc` with the same `size` and `align`. |
 | `realloc` | fn | `pub unsafe fn realloc(p: u8*, old_size: usize, align: usize, new_size: usize): u8*?` | Grows or shrinks `p` from `alloc` / `realloc` (same `align`); `null` on failure. |
+| `allocation_count` | fn | `pub fn allocation_count(): u64` | Returns the total number of runtime heap allocations across all threads since process start. |
+| `deallocation_count` | fn | `pub fn deallocation_count(): u64` | Returns the total number of runtime heap deallocations across all threads since process start. |
+| `thread_allocation_count` | fn | `pub fn thread_allocation_count(): u64` | Returns the number of runtime heap allocations performed on the calling thread. |
+| `thread_deallocation_count` | fn | `pub fn thread_deallocation_count(): u64` | Returns the number of runtime heap deallocations performed on the calling thread. |
 | `replace` | fn | `pub fn replace<linear ref T>(dest: &mut T, value: T): T from dest` | Stores `value` in `dest` and returns the value that was there (any `T`, moved bitwise; nothing is dropped). |
 | `Uninit` | struct | `pub struct Uninit<linear T>` | A slot with the size and alignment of `T` that may hold no value yet (spec section 15 Raw memory rule 8). |
 | `fn` | const | `pub const fn Uninit::new(): Self` | A fresh slot; nothing is stored. |
@@ -3891,6 +3910,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `of` | fn | `pub fn of<linear ref T>(): Type<T>` | Returns the compile-time type descriptor for `T`. |
 | `fields` | fn | `pub fn fields<ref T: Record>()` | Returns the compile-time field sequence of record `T`. |
 | `variants` | fn | `pub fn variants<linear ref E: Enum>()` | Returns the compile-time variant sequence of enum `E`. |
+| `enum_tag` | fn | `pub fn enum_tag<ref E: Enum>(e: &E): usize` | Returns the raw discriminant/tag value of enum value `e` in O(1). |
 | `has_hidden` | fn | `pub fn has_hidden<ref T: Record>(): bool` | Returns `true` if `T` has any non-`pub` fields hidden from external callers. |
 | `annotation` | fn | `pub fn annotation<ref A>(f: fn()): A?` | Returns the attached user annotation value of type `A` on function `f`, or `null` if absent. |
 | `has_annotation` | fn | `pub fn has_annotation<ref A>(f: fn()): bool` | Returns `true` if function `f` carries a user annotation of type `A`. |
@@ -6579,6 +6599,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `Priority` | re-export | `pub import std::thread::config::Priority` |  |
 | `JoinHandle` | struct | `pub struct JoinHandle<linear R: Owned>` | A running (or finished, not yet joined) thread. |
 | `VoidJoinHandle` | struct | `pub struct VoidJoinHandle` | A running (or finished, not yet joined) void-returning thread. |
 | `start` | fn | `pub fn start<linear R: Owned + Transfer, F: FnOnce(): R + Transfer>(f: F): JoinHandle<R>` | Runs `f` on a new thread (unnamed, 2 MiB stack). |
@@ -6591,8 +6612,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `current_name` | fn | `pub fn current_name(): String?` | The calling thread's name (as `Builder.name` set it, cut to what the OS keeps: 15 bytes on Linux, 4096 on Windows), or null when it has none. |
 | `yield_now` | fn | `pub fn yield_now()` | Gives the processor to another ready thread. |
 | `sleep` | fn | `pub fn sleep(span: Duration)` | Blocks the calling thread for at least `span` (sub-millisecond spans as finely as the OS timer allows). |
-| `Builder` | struct | `pub struct Builder` | Thread settings: a name and a stack size. |
-| `Builder::new` | fn | `pub fn Builder::new(): Builder` | No name, the default 2 MiB stack. |
+| `Builder` | struct | `pub struct Builder` | Thread settings: a name, a stack size, and a scheduling priority hint. |
+| `Builder::new` | fn | `pub fn Builder::new(): Builder` | No name, the default 2 MiB stack, and normal priority. |
 | `available_parallelism` | fn | `pub fn available_parallelism(): usize` | How many threads can run at once (online processors), at least 1. |
 | `Scope` | struct | `pub struct Scope` | A thread scope: `scope(f)` hands `f` a `&Scope`; every thread `Scope.start` starts inside it has ended before `scope` returns, so those threads may borrow what lives outside `f`. |
 | `scope` | fn | `pub fn scope<linear R, F: FnOnce(&Scope): R>(f: F): R` | Runs `f` with a fresh scope, then waits for every thread started in it (also those its threads started), and returns what `f` returned. |
@@ -6601,6 +6622,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `fn` | const | `pub const fn MainThread::new(value: T): Self` | A main-thread cell holding `value` (const: fits a `static`). |
 | `MainThread.with` | fn | `pub fn MainThread.with<R, F: FnOnce(&mut T): R>(f: F): R` | Runs `f` with `&mut T`. |
 | `adopt_current` | fn | `pub fn adopt_current<ref T: Text>(name: T)` | Adopts a foreign-created OS thread into Agni runtime diagnostics: sets OS thread name (when non-empty) and initializes per-thread stack guard / sigaltstack if `std::crash` is active. |
+
+## `std::thread::config`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Priority:` | enum | `pub enum Priority: Copy` | Scheduling priority hint for a spawned OS thread. |
 
 ## `std::time`
 

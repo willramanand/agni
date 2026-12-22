@@ -134,6 +134,9 @@ export function normalizeAndValidateArchivePath(rawPath: string, isDir: boolean)
   return p;
 }
 
+export const MAX_DEPENDENCIES = 64;
+export const MAX_MANIFEST_JSON_BYTES = 256 * 1024;
+
 export interface ValidatedDep {
   name: string;
   package?: string;
@@ -144,6 +147,7 @@ export interface ValidatedDep {
 }
 
 export interface ValidatedManifest {
+  entry?: string;
   description: string;
   repository: string;
   license: string;
@@ -162,6 +166,56 @@ function asOptionalStr(obj: Record<string, unknown>, key: string, maxLen: number
     throw new HttpError(400, "invalid_manifest", `[package].${key} must be a string <= ${maxLen} bytes`);
   }
   return v;
+}
+
+function validateHttpsUrl(value: string, field: string): string {
+  if (value.length === 0) {
+    return "";
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new HttpError(400, "invalid_manifest", `[package].${field} must be a valid https:// URL`);
+  }
+  if (parsed.protocol !== "https:" || parsed.hostname.length === 0) {
+    throw new HttpError(400, "invalid_manifest", `[package].${field} must use https://`);
+  }
+  return value;
+}
+
+export function validateArchiveEntryFiles(filePaths: ReadonlySet<string>, declaredEntry?: string): void {
+  let hasAgniFile = false;
+  for (const p of filePaths) {
+    if (p.toLowerCase().endsWith(".agni")) {
+      hasAgniFile = true;
+      break;
+    }
+  }
+  if (!hasAgniFile) {
+    throw new HttpError(
+      400,
+      "invalid_archive",
+      "Published archive must contain at least one .agni source file",
+    );
+  }
+  if (declaredEntry !== undefined) {
+    if (!filePaths.has(declaredEntry)) {
+      throw new HttpError(
+        400,
+        "invalid_manifest",
+        `Declared [package].entry '${declaredEntry}' not found in archive`,
+      );
+    }
+    return;
+  }
+  if (!filePaths.has("src/lib.agni") && !filePaths.has("src/main.agni")) {
+    throw new HttpError(
+      400,
+      "invalid_manifest",
+      "Published archive must contain src/lib.agni or src/main.agni when [package].entry is omitted",
+    );
+  }
 }
 
 export function validateManifest(
@@ -189,15 +243,23 @@ export function validateManifest(
   if (pkgObj["version"] !== expectedVersion) {
     throw new HttpError(400, "invalid_manifest", "[package].version does not match publish URL");
   }
-  const entry = pkgObj["entry"];
-  if (entry !== undefined && (typeof entry !== "string" || entry.length === 0)) {
-    throw new HttpError(400, "invalid_manifest", "[package].entry must be a non-empty path");
+  const rawEntry = pkgObj["entry"];
+  let entry: string | undefined;
+  if (rawEntry !== undefined) {
+    if (typeof rawEntry !== "string" || rawEntry.length === 0) {
+      throw new HttpError(400, "invalid_manifest", "[package].entry must be a non-empty path");
+    }
+    try {
+      entry = normalizeAndValidateArchivePath(rawEntry, false);
+    } catch {
+      throw new HttpError(400, "invalid_manifest", "[package].entry must be a valid relative archive path");
+    }
   }
 
   const description = asOptionalStr(pkgObj, "description", 1024);
-  const repository = asOptionalStr(pkgObj, "repository", 512);
+  const repository = validateHttpsUrl(asOptionalStr(pkgObj, "repository", 512), "repository");
   const license = asOptionalStr(pkgObj, "license", 128);
-  const homepage = asOptionalStr(pkgObj, "homepage", 512);
+  const homepage = validateHttpsUrl(asOptionalStr(pkgObj, "homepage", 512), "homepage");
 
   const deps: ValidatedDep[] = [];
   const rawDeps = doc["dependencies"];
@@ -205,7 +267,15 @@ export function validateManifest(
     if (typeof rawDeps !== "object" || rawDeps === null || Array.isArray(rawDeps)) {
       throw new HttpError(400, "invalid_manifest", "[dependencies] must be a TOML table");
     }
-    for (const [depAlias, depVal] of Object.entries(rawDeps as Record<string, unknown>)) {
+    const depEntries = Object.entries(rawDeps as Record<string, unknown>);
+    if (depEntries.length > MAX_DEPENDENCIES) {
+      throw new HttpError(
+        400,
+        "invalid_manifest",
+        `[dependencies] exceeds maximum of ${MAX_DEPENDENCIES} dependencies`,
+      );
+    }
+    for (const [depAlias, depVal] of depEntries) {
       validatePackageName(depAlias);
       if (typeof depVal === "string") {
         if (!validSemVerReq(depVal)) {
@@ -287,13 +357,19 @@ export function validateManifest(
     }
   }
 
+  const manifestJson = JSON.stringify(doc);
+  if (new TextEncoder().encode(manifestJson).byteLength > MAX_MANIFEST_JSON_BYTES) {
+    throw new HttpError(400, "invalid_manifest", "Serialized manifest JSON exceeds 256 KiB cap");
+  }
+
   return {
+    ...(entry !== undefined ? { entry } : {}),
     description,
     repository,
     license,
     homepage,
     deps,
     features,
-    manifestJson: JSON.stringify(doc),
+    manifestJson,
   };
 }

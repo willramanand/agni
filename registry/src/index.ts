@@ -7,12 +7,25 @@ import {
   handleMe,
   handleWhoami,
 } from "./auth.js";
+import { sha256TextHex } from "./blake3.js";
 import { handleConfigJson } from "./index_gen.js";
 import { createPackageRoutes, handleMyPackages } from "./publish.js";
+import { enforceRateLimit, pruneExpiredState } from "./rate_limit.js";
 import { createDb, packages } from "./schema.js";
 import type { AppEnv, Env } from "./types.js";
-import { HttpError, jsonResponse } from "./types.js";
+import { clientIp, computeWeakEtag, HttpError, jsonResponse, matchesIfNoneMatch } from "./types.js";
 import { handleAppJs, handleLogoPng, handleWebHome, handleWebPackage } from "./web.js";
+
+const PACKAGE_NAME_SYNTAX = /^[a-z][a-z0-9_-]{0,63}$/;
+
+function getDefaultCache(): Cache | null {
+  try {
+    const g = globalThis as unknown as { caches?: { default?: Cache } };
+    return g.caches?.default ?? null;
+  } catch {
+    return null;
+  }
+}
 
 const SPA_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -61,6 +74,7 @@ async function serveSpaAsset(request: Request, assets: Fetcher, seo?: PageSeo): 
       }
       html = html.replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
       headers.delete("content-length");
+      headers.delete("etag");
       return new Response(request.method === "HEAD" ? null : html, {
         status: assetResp.status,
         statusText: assetResp.statusText,
@@ -77,9 +91,9 @@ async function serveSpaAsset(request: Request, assets: Fetcher, seo?: PageSeo): 
 
 export const app = new Hono<AppEnv>();
 
-app.get("/logo.png", (c) => handleLogoPng(c.env));
-app.get("/favicon.ico", (c) => handleLogoPng(c.env));
-app.get("/config.json", (c) => handleConfigJson(c.env));
+app.get("/logo.png", (c) => handleLogoPng(c.env, c.req.raw));
+app.get("/favicon.ico", (c) => handleLogoPng(c.env, c.req.raw));
+app.get("/config.json", (c) => handleConfigJson(c.env, c.req.raw));
 
 app.get("/robots.txt", () => {
   return new Response(
@@ -95,11 +109,31 @@ app.get("/robots.txt", () => {
 });
 
 app.get("/sitemap.xml", async (c) => {
+  const apiBase = c.env.API_BASE_URL.replace(/\/+$/, "");
+  const cache = getDefaultCache();
+  const cacheKey = new Request(`${apiBase}/sitemap.xml`, { method: "GET" });
+  const cacheControl = "public, max-age=3600";
+
+  if (cache) {
+    const cached = await cache.match(cacheKey).catch(() => undefined);
+    if (cached) {
+      const cachedEtag = cached.headers.get("etag");
+      if (cachedEtag && matchesIfNoneMatch(c.req.raw, cachedEtag)) {
+        return new Response(null, {
+          status: 304,
+          headers: { etag: cachedEtag, "cache-control": cacheControl },
+        });
+      }
+      return cached;
+    }
+  }
+
   const db = createDb(c.env.DB);
   const rows = await db
     .select({ name: packages.name, updatedAt: packages.updatedAt })
     .from(packages)
     .orderBy(desc(packages.updatedAt))
+    .limit(5000)
     .all();
   const today = new Date().toISOString().slice(0, 10);
   const entries = [
@@ -111,18 +145,53 @@ app.get("/sitemap.xml", async (c) => {
     }),
   ];
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</urlset>\n`;
-  return new Response(xml, {
+  const etag = await computeWeakEtag(xml);
+  const response = new Response(xml, {
     status: 200,
     headers: {
       "content-type": "application/xml; charset=utf-8",
-      "cache-control": "public, max-age=3600",
+      "cache-control": cacheControl,
+      etag,
     },
   });
+  if (cache) {
+    await cache.put(cacheKey, response.clone()).catch(() => undefined);
+  }
+  if (matchesIfNoneMatch(c.req.raw, etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: { etag, "cache-control": cacheControl },
+    });
+  }
+  return response;
 });
 
 app.get("/healthz", async (c) => {
-  await createDb(c.env.DB).run(sql`SELECT 1`);
-  return jsonResponse({ ok: true, service: "agni-registry" });
+  if (c.req.query("deep") !== "1") {
+    return jsonResponse({ ok: true, service: "agni-registry" });
+  }
+  const apiBase = c.env.API_BASE_URL.replace(/\/+$/, "");
+  const cache = getDefaultCache();
+  const cacheKey = new Request(`${apiBase}/healthz?deep=1`, { method: "GET" });
+  if (cache) {
+    const cached = await cache.match(cacheKey).catch(() => undefined);
+    if (cached) {
+      return cached;
+    }
+  }
+  const db = createDb(c.env.DB);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  await enforceRateLimit(db, `healthz:${ipHash}`, 60, 10, c.env.RL_PUBLIC);
+  await db.run(sql`SELECT 1`);
+  const resp = jsonResponse(
+    { ok: true, service: "agni-registry", db: "ok" },
+    200,
+    { "cache-control": "public, max-age=15" },
+  );
+  if (cache) {
+    await cache.put(cacheKey, resp.clone()).catch(() => undefined);
+  }
+  return resp;
 });
 
 app.route("/auth/github", createOAuthRoutes());
@@ -166,6 +235,18 @@ app.get("/app.js", (c) => {
 app.get("/packages/:name", async (c) => {
   if (c.env.ASSETS) {
     const pkgName = c.req.param("name");
+    if (!PACKAGE_NAME_SYNTAX.test(pkgName)) {
+      return serveSpaAsset(c.req.raw, c.env.ASSETS);
+    }
+    const apiBase = c.env.API_BASE_URL.replace(/\/+$/, "");
+    const cache = getDefaultCache();
+    const cacheKey = new Request(`${apiBase}/packages/${encodeURIComponent(pkgName)}`, { method: "GET" });
+    if (cache && c.req.method === "GET") {
+      const cached = await cache.match(cacheKey).catch(() => undefined);
+      if (cached) {
+        return cached;
+      }
+    }
     const db = createDb(c.env.DB);
     const row = await db
       .select({
@@ -183,7 +264,7 @@ app.get("/packages/:name", async (c) => {
         ? row.description.trim().slice(0, 160)
         : `Install and explore the ${pkgName} package for the Agni programming language on pkg.agnilang.org.`;
     const canonical = `https://pkg.agnilang.org/packages/${encodeURIComponent(pkgName)}`;
-    return serveSpaAsset(c.req.raw, c.env.ASSETS, {
+    const rendered = await serveSpaAsset(c.req.raw, c.env.ASSETS, {
       title,
       description,
       canonical,
@@ -200,6 +281,17 @@ app.get("/packages/:name", async (c) => {
           }
         : undefined,
     });
+    const headers = new Headers(rendered.headers);
+    headers.set("cache-control", "public, max-age=300");
+    const response = new Response(rendered.body, {
+      status: rendered.status,
+      statusText: rendered.statusText,
+      headers,
+    });
+    if (cache && c.req.method === "GET" && response.status === 200) {
+      await cache.put(cacheKey, response.clone()).catch(() => undefined);
+    }
+    return response;
   }
   return handleWebPackage(c.env, c.req.param("name"));
 });
@@ -236,5 +328,12 @@ export function handleRequest(request: Request, env: Env, ctx?: ExecutionContext
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> | Response {
     return app.fetch(request, env, ctx);
+  },
+  scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    ctx.waitUntil(
+      pruneExpiredState(createDb(env.DB)).catch((err) => {
+        console.error("scheduled_prune_error", err instanceof Error ? err.message : String(err));
+      }),
+    );
   },
 } satisfies ExportedHandler<Env>;

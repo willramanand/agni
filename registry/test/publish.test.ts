@@ -97,6 +97,7 @@ entry = "src/lib.agni"
 
     const gz1 = await buildPackageTarGz([
       { name: "agni.toml", content: '[package]\nname = "foo-bar"\nversion = "0.1.0"\n' },
+      { name: "src/lib.agni", content: LIB_CX },
     ]);
     const ok1 = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/foo-bar/0.1.0", {
       method: "PUT",
@@ -107,6 +108,7 @@ entry = "src/lib.agni"
 
     const gzSquat = await buildPackageTarGz([
       { name: "agni.toml", content: '[package]\nname = "foo_bar"\nversion = "0.1.0"\n' },
+      { name: "src/lib.agni", content: LIB_CX },
     ]);
     const squatResp = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/foo_bar/0.1.0", {
       method: "PUT",
@@ -119,6 +121,7 @@ entry = "src/lib.agni"
 
     const gzOtherOwner = await buildPackageTarGz([
       { name: "agni.toml", content: '[package]\nname = "foo-bar"\nversion = "0.2.0"\n' },
+      { name: "src/lib.agni", content: LIB_CX },
     ]);
     const forbidResp = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/foo-bar/0.2.0", {
       method: "PUT",
@@ -212,6 +215,7 @@ entry = "src/lib.agni"
     ];
 
     for (const tc of badArchives) {
+      await env.DB.exec("DELETE FROM rate_limits");
       const body = await tc.gz();
       const resp = await SELF.fetch("https://pkg.agnilang.org/api/v1/packages/knot/0.1.0", {
         method: "PUT",
@@ -284,6 +288,7 @@ entry = "src/lib.agni"
 
     const gz = await buildPackageTarGz([
       { name: "agni.toml", content: VALID_TOML_010 },
+      { name: "src/lib.agni", content: lBytes },
       { name: "PaxHeader/file", typeflag: "x", content: paxPayload },
       { name: "src/placeholder.agni", content: lBytes },
     ]);
@@ -296,6 +301,8 @@ entry = "src/lib.agni"
         .update(utf8ToBytes(`agni.toml\0${tBytes.byteLength}\0`))
         .update(tBytes)
         .update(utf8ToBytes(`${utf8Path}\0${lBytes.byteLength}\0`))
+        .update(lBytes)
+        .update(utf8ToBytes(`src/lib.agni\0${lBytes.byteLength}\0`))
         .update(lBytes)
         .digest(),
     );

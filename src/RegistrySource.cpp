@@ -498,12 +498,19 @@ auto TryResolveRegistryConfig(const Fs::path& projectRoot, const std::string& na
     if (const auto k_It = named.find(key); k_It != named.end())
     {
         RegistryConfig cfg = k_It->second.m_Cfg;
-        if (auto ok = HydrateConfigJson(cfg, offline, allowRemoteConfig, !k_It->second.m_HasApi,
-                                        !k_It->second.m_HasIndex, !k_It->second.m_HasDl);
-            !ok)
+        cfg.m_FillApi = !k_It->second.m_HasApi;
+        cfg.m_FillIndex = !k_It->second.m_HasIndex;
+        cfg.m_FillDl = !k_It->second.m_HasDl;
+        const bool k_DoRemote = allowRemoteConfig && !offline;
+        if (k_DoRemote || offline)
         {
-            return std::unexpected(ok.error());
+            if (auto ok = HydrateConfigJson(cfg, offline, k_DoRemote, cfg.m_FillApi, cfg.m_FillIndex, cfg.m_FillDl);
+                !ok)
+            {
+                return std::unexpected(ok.error());
+            }
         }
+        cfg.m_ConfigHydrated = k_DoRemote || (!cfg.m_FillApi && !cfg.m_FillIndex && !cfg.m_FillDl);
         return cfg;
     }
 
@@ -518,12 +525,19 @@ auto TryResolveRegistryConfig(const Fs::path& projectRoot, const std::string& na
         if (k_Entry.m_Cfg.m_CanonicalUrl == k_CanonKey)
         {
             RegistryConfig cfg = k_Entry.m_Cfg;
-            if (auto ok = HydrateConfigJson(cfg, offline, allowRemoteConfig, !k_Entry.m_HasApi, !k_Entry.m_HasIndex,
-                                            !k_Entry.m_HasDl);
-                !ok)
+            cfg.m_FillApi = !k_Entry.m_HasApi;
+            cfg.m_FillIndex = !k_Entry.m_HasIndex;
+            cfg.m_FillDl = !k_Entry.m_HasDl;
+            const bool k_DoRemote = allowRemoteConfig && !offline;
+            if (k_DoRemote || offline)
             {
-                return std::unexpected(ok.error());
+                if (auto ok = HydrateConfigJson(cfg, offline, k_DoRemote, cfg.m_FillApi, cfg.m_FillIndex, cfg.m_FillDl);
+                    !ok)
+                {
+                    return std::unexpected(ok.error());
+                }
             }
+            cfg.m_ConfigHydrated = k_DoRemote || (!cfg.m_FillApi && !cfg.m_FillIndex && !cfg.m_FillDl);
             return cfg;
         }
     }
@@ -533,10 +547,15 @@ auto TryResolveRegistryConfig(const Fs::path& projectRoot, const std::string& na
     cfg.m_ApiUrl = cfg.m_CanonicalUrl + "/api/v1";
     cfg.m_IndexUrl = cfg.m_CanonicalUrl + "/index";
     cfg.m_DlUrl = cfg.m_CanonicalUrl + "/archives";
-    if (auto ok = HydrateConfigJson(cfg, offline, allowRemoteConfig); !ok)
+    const bool k_DoRemote = allowRemoteConfig && !offline;
+    if (k_DoRemote || offline)
     {
-        return std::unexpected(ok.error());
+        if (auto ok = HydrateConfigJson(cfg, offline, k_DoRemote); !ok)
+        {
+            return std::unexpected(ok.error());
+        }
     }
+    cfg.m_ConfigHydrated = k_DoRemote;
     return cfg;
 }
 

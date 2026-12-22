@@ -1010,6 +1010,8 @@ MODULES = {
         'registry/GzipCodec.hpp': 'cpp_header',
         'registry/HttpClient.cpp': 'cpp_source',
         'registry/HttpClient.hpp': 'cpp_header',
+        'registry/NativeHttp.cpp': 'cpp_source',
+        'registry/NativeHttp.hpp': 'cpp_header',
         'registry/Publish.cpp': 'cpp_source',
         'registry/TarArchive.cpp': 'cpp_source',
         'registry/TarArchive.hpp': 'cpp_header',

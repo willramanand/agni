@@ -691,6 +691,8 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
         resolution.insert("language", std::string(Agni::LanguageModeName(package.m_LanguageMode)));
     }
     toml::table requirements;
+    std::map<std::string, RegistryConfig> regCfgCache;
+    std::map<std::pair<std::string, std::string>, std::vector<RegistryIndexVersion>> regIndexCache;
     if (const auto* dependencies = data["dependencies"].as_table())
     {
         const bool k_InRegistryPkg = FindRegistryOrigin(package.m_Root) != nullptr;
@@ -1091,14 +1093,26 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                                                        " package must be a valid registry package "
                                                        "name");
                 }
-                const bool k_RemoteCfg = (registryResolver == nullptr) && (gitFetch == GitFetch::Allowed);
-                const auto k_RegCfg =
-                    TryResolveRegistryConfig(workspace, rawRegistry, gitFetch == GitFetch::Offline, k_RemoteCfg);
-                if (!k_RegCfg)
+                const auto k_RegCfgRes = [&]() -> std::expected<const RegistryConfig*, Error>
                 {
-                    return std::unexpected(k_RegCfg.error());
+                    if (const auto k_It = regCfgCache.find(rawRegistry); k_It != regCfgCache.end())
+                    {
+                        return &k_It->second;
+                    }
+                    auto resolved =
+                        TryResolveRegistryConfig(workspace, rawRegistry, gitFetch == GitFetch::Offline, false);
+                    if (!resolved)
+                    {
+                        return std::unexpected(resolved.error());
+                    }
+                    return &regCfgCache.emplace(rawRegistry, std::move(*resolved)).first->second;
+                }();
+                if (!k_RegCfgRes)
+                {
+                    return std::unexpected(k_RegCfgRes.error());
                 }
-                const RegistryDepSpec k_Spec{k_RegCfg->m_CanonicalUrl, regPkgName, reqVersion};
+                const RegistryConfig& regCfg = **k_RegCfgRes;
+                const RegistryDepSpec k_Spec{regCfg.m_CanonicalUrl, regPkgName, reqVersion};
                 RegistryResolvedChoice chosen;
                 if (registryResolver)
                 {
@@ -1115,14 +1129,21 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 }
                 else
                 {
-                    const auto k_Versions = TryFetchSparseIndex(*k_RegCfg, regPkgName, gitFetch != GitFetch::Allowed);
-                    if (!k_Versions)
+                    const auto k_IdxKey = std::pair{regCfg.m_CanonicalUrl, regPkgName};
+                    auto idxIt = regIndexCache.find(k_IdxKey);
+                    if (idxIt == regIndexCache.end())
                     {
-                        return std::unexpected(k_Versions.error());
+                        auto fetched = TryFetchSparseIndex(regCfg, regPkgName, gitFetch != GitFetch::Allowed);
+                        if (!fetched)
+                        {
+                            return std::unexpected(fetched.error());
+                        }
+                        idxIt = regIndexCache.emplace(k_IdxKey, std::move(*fetched)).first;
                     }
+                    const auto& versions = idxIt->second;
                     const RegistryIndexVersion* best = nullptr;
                     std::optional<SemVer> bestSv;
-                    for (const auto& v : *k_Versions)
+                    for (const auto& v : versions)
                     {
                         if (v.m_Yanked)
                         {
@@ -1144,7 +1165,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                         msg += '\'';
                         return PackageError("PKG0002", msg);
                     }
-                    chosen = {best->m_Vers, best->m_Cksum, best->m_TreeBlake3, *k_RegCfg};
+                    chosen = {best->m_Vers, best->m_Cksum, best->m_TreeBlake3, regCfg};
                 }
                 const auto k_CheckoutRes = TryRegistryCheckout(chosen.m_Cfg, regPkgName, chosen.m_Version,
                                                                chosen.m_ArchiveSha256, chosen.m_TreeBlake3, gitFetch);

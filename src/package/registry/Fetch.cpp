@@ -7,34 +7,142 @@
 #include "protocol/Json.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 namespace Agni::Project
 {
+struct RegistryMemoState
+{
+    std::map<std::tuple<std::string, std::string, std::string, std::string, std::string>, std::filesystem::path>
+        m_VerifiedCheckouts;
+    std::map<std::pair<std::string, std::string>, std::vector<RegistryIndexVersion>> m_SparseIndexes;
+};
+
 namespace Fs = std::filesystem;
 namespace
 {
 
 using RegistryInternal::BodyErrorHint;
 using RegistryInternal::HttpRequest;
+using RegistryInternal::HydrateConfigJson;
 using RegistryInternal::IsLowerHex64;
 using RegistryInternal::JsonTextView;
+using RegistryInternal::ParseCacheControlMaxAge;
 using RegistryInternal::RegError;
 using RegistryInternal::RegistryDirId;
 using RegistryInternal::Shown;
 using RegistryInternal::TempDirGuard;
 using RegistryInternal::TrimCopy;
+
+constexpr int64_t k_DefaultSparseMaxAgeSec = 0;
+
+auto ActiveMemoSlot() -> RegistryMemoState*&
+{
+    static thread_local RegistryMemoState* activeMemo = nullptr;
+    return activeMemo;
+}
+
+struct SparseMeta
+{
+    int64_t m_FetchedAt = 0;
+    int64_t m_MaxAge = 0;
+};
+
+auto NowUnixSeconds() -> int64_t
+{
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+auto ParseInt64(std::string_view sv) -> std::optional<int64_t>
+{
+    const std::string k_Trimmed = TrimCopy(sv);
+    if (k_Trimmed.empty())
+    {
+        return std::nullopt;
+    }
+    int64_t val = 0;
+    const auto [k_Ptr, k_Ec] = std::from_chars(k_Trimmed.data(), k_Trimmed.data() + k_Trimmed.size(), val);
+    if (k_Ec != std::errc{} || k_Ptr != k_Trimmed.data() + k_Trimmed.size())
+    {
+        return std::nullopt;
+    }
+    return val;
+}
+
+auto ReadSparseMeta(const Fs::path& metaFile) -> std::optional<SparseMeta>
+{
+    std::error_code ec;
+    if (!Fs::is_regular_file(metaFile, ec))
+    {
+        return std::nullopt;
+    }
+    std::ifstream in(metaFile, std::ios::binary);
+    if (!in)
+    {
+        return std::nullopt;
+    }
+    SparseMeta meta;
+    bool hasFetched = false;
+    bool hasMaxAge = false;
+    std::string line;
+    while (std::getline(in, line))
+    {
+        const auto k_Eq = line.find('=');
+        if (k_Eq == std::string::npos)
+        {
+            continue;
+        }
+        const std::string k_Key = TrimCopy(std::string_view(line).substr(0, k_Eq));
+        const std::string_view k_Val = std::string_view(line).substr(k_Eq + 1);
+        if (k_Key == "fetched_at")
+        {
+            if (const auto k_V = ParseInt64(k_Val))
+            {
+                meta.m_FetchedAt = *k_V;
+                hasFetched = true;
+            }
+        }
+        else if (k_Key == "max_age")
+        {
+            if (const auto k_V = ParseInt64(k_Val))
+            {
+                meta.m_MaxAge = std::max<int64_t>(0, *k_V);
+                hasMaxAge = true;
+            }
+        }
+    }
+    if (!hasFetched || !hasMaxAge)
+    {
+        return std::nullopt;
+    }
+    return meta;
+}
+
+void WriteSparseMeta(const Fs::path& metaFile, int64_t fetchedAt, int64_t maxAge)
+{
+    const std::string k_Text =
+        "fetched_at=" + std::to_string(fetchedAt) + "\nmax_age=" + std::to_string(std::max<int64_t>(0, maxAge)) + "\n";
+    if (!RegistryInternal::AtomicWriteText(metaFile, k_Text, false))
+    {
+    }
+}
 
 // ---------- Sparse Index JSON Parsing ----------
 
@@ -198,6 +306,14 @@ auto TryFetchSparseIndex(const RegistryConfig& cfg, const std::string& pkgName, 
     {
         return std::unexpected(k_RelRes.error());
     }
+    const auto k_MemoKey = std::pair{cfg.m_CanonicalUrl, pkgName};
+    if (RegistryMemoState* activeMemo = ActiveMemoSlot())
+    {
+        if (const auto k_Mit = activeMemo->m_SparseIndexes.find(k_MemoKey); k_Mit != activeMemo->m_SparseIndexes.end())
+        {
+            return k_Mit->second;
+        }
+    }
     const std::string& rel = *k_RelRes;
     const auto k_CacheRoot = TryRegistryCacheRoot();
     if (!k_CacheRoot)
@@ -208,9 +324,28 @@ auto TryFetchSparseIndex(const RegistryConfig& cfg, const std::string& pkgName, 
     const Fs::path k_CacheFile = k_CacheDir / rel;
     Fs::path etagFile = k_CacheFile;
     etagFile += ".etag";
+    Fs::path metaFile = k_CacheFile;
+    metaFile += ".meta";
 
     std::error_code ec;
     const bool k_HasCache = Fs::is_regular_file(k_CacheFile, ec);
+    const auto k_LoadCached = [&]() -> std::expected<std::vector<RegistryIndexVersion>, Error>
+    {
+        const std::ifstream k_F(k_CacheFile, std::ios::binary);
+        if (!k_F)
+        {
+            return RegError("PKG0002", "cannot read cached registry index for '" + pkgName + "'");
+        }
+        std::ostringstream ss;
+        ss << k_F.rdbuf();
+        auto parsed = ParseSparseNdjson(ss.str(), pkgName);
+        if (parsed && ActiveMemoSlot() != nullptr)
+        {
+            ActiveMemoSlot()->m_SparseIndexes[k_MemoKey] = *parsed;
+        }
+        return parsed;
+    };
+
     if (offline)
     {
         if (!k_HasCache)
@@ -218,15 +353,43 @@ auto TryFetchSparseIndex(const RegistryConfig& cfg, const std::string& pkgName, 
             return RegError("PKG0002",
                             "registry index for '" + pkgName + "' is not cached and --offline was requested");
         }
-        const std::ifstream k_F(k_CacheFile, std::ios::binary);
-        std::ostringstream ss;
-        ss << k_F.rdbuf();
-        return ParseSparseNdjson(ss.str(), pkgName);
+        return k_LoadCached();
+    }
+
+    // Serve fresh disk-cached sparse index without any network request.
+    if (k_HasCache)
+    {
+        if (const auto k_Meta = ReadSparseMeta(metaFile))
+        {
+            const int64_t k_Now = NowUnixSeconds();
+            if (k_Meta->m_FetchedAt >= 0 && k_Meta->m_MaxAge > 0 && k_Now >= k_Meta->m_FetchedAt &&
+                (k_Now - k_Meta->m_FetchedAt) < k_Meta->m_MaxAge)
+            {
+                if (auto cached = k_LoadCached())
+                {
+                    return cached;
+                }
+            }
+        }
+    }
+
+    RegistryConfig liveCfg = cfg;
+    if (!liveCfg.m_ConfigHydrated && liveCfg.m_FillIndex)
+    {
+        if (auto ok = HydrateConfigJson(liveCfg, false, true, liveCfg.m_FillApi, liveCfg.m_FillIndex, liveCfg.m_FillDl);
+            !ok)
+        {
+            if (ok.error().m_Code == "PKG0001")
+            {
+                return std::unexpected(ok.error());
+            }
+        }
+        liveCfg.m_ConfigHydrated = true;
     }
 
     // `cfg.index_url` already ends with `/index`; rel starts with `index/`.
     const std::string k_SubRel = rel.starts_with("index/") ? rel.substr(6) : rel;
-    const std::string k_Url = cfg.m_IndexUrl + "/" + k_SubRel;
+    const std::string k_Url = liveCfg.m_IndexUrl + "/" + k_SubRel;
 
     const auto k_ValidHttpHdrVal = [](std::string_view s)
     {
@@ -234,7 +397,7 @@ auto TryFetchSparseIndex(const RegistryConfig& cfg, const std::string& pkgName, 
                            [](char c)
                            {
                                const auto k_B = static_cast<unsigned char>(c);
-                               return k_B >= 0x20 && k_B != 0x7f;
+                               return k_B >= 0x20 && k_B <= 0x7e;
                            });
     };
 
@@ -254,6 +417,13 @@ auto TryFetchSparseIndex(const RegistryConfig& cfg, const std::string& pkgName, 
     const auto k_Resp = HttpRequest("GET", k_Url, reqHeaders, nullptr, size_t{4} * 1024 * 1024);
     if (!k_Resp)
     {
+        if (k_HasCache && k_Resp.error().m_Code != "PKG0001")
+        {
+            if (auto stale = k_LoadCached())
+            {
+                return stale;
+            }
+        }
         return std::unexpected(k_Resp.error());
     }
     if (k_Resp->m_Status == 304)
@@ -262,14 +432,28 @@ auto TryFetchSparseIndex(const RegistryConfig& cfg, const std::string& pkgName, 
         {
             return RegError("PKG0002", "registry returned 304 Not Modified without cached index for '" + pkgName + "'");
         }
-        const std::ifstream k_F(k_CacheFile, std::ios::binary);
-        std::ostringstream ss;
-        ss << k_F.rdbuf();
-        return ParseSparseNdjson(ss.str(), pkgName);
+        const int64_t k_MaxAge =
+            std::max<int64_t>(0, ParseCacheControlMaxAge(k_Resp->m_Headers).value_or(k_DefaultSparseMaxAgeSec));
+        WriteSparseMeta(metaFile, NowUnixSeconds(), k_MaxAge);
+        if (const auto k_Eit = k_Resp->m_Headers.find("etag");
+            k_Eit != k_Resp->m_Headers.end() && !k_Eit->second.empty() && k_ValidHttpHdrVal(k_Eit->second))
+        {
+            if (!RegistryInternal::AtomicWriteText(etagFile, k_Eit->second + "\n", false))
+            {
+            }
+        }
+        return k_LoadCached();
+    }
+    if (k_Resp->m_Status >= 500 && k_Resp->m_Status < 600 && k_HasCache)
+    {
+        if (auto stale = k_LoadCached())
+        {
+            return stale;
+        }
     }
     if (k_Resp->m_Status == 404)
     {
-        return RegError("PKG0002", "package '" + pkgName + "' not found in registry " + cfg.m_CanonicalUrl);
+        return RegError("PKG0002", "package '" + pkgName + "' not found in registry " + liveCfg.m_CanonicalUrl);
     }
     if (k_Resp->m_Status != 200)
     {
@@ -299,6 +483,13 @@ auto TryFetchSparseIndex(const RegistryConfig& cfg, const std::string& pkgName, 
     {
         Fs::remove(etagFile, ec);
     }
+    const int64_t k_MaxAge =
+        std::max<int64_t>(0, ParseCacheControlMaxAge(k_Resp->m_Headers).value_or(k_DefaultSparseMaxAgeSec));
+    WriteSparseMeta(metaFile, NowUnixSeconds(), k_MaxAge);
+    if (RegistryMemoState* activeMemo = ActiveMemoSlot())
+    {
+        activeMemo->m_SparseIndexes[k_MemoKey] = *parsed;
+    }
     return parsed;
 }
 
@@ -310,6 +501,16 @@ auto TryRegistryCheckout(const RegistryConfig& cfg, const std::string& pkgName, 
         (!expectedTreeBlake3.empty() && !IsLowerHex64(expectedTreeBlake3)))
     {
         return RegError("PKG0007", "invalid registry package selector for " + Shown(pkgName));
+    }
+
+    const auto k_MemoKey = std::tuple{cfg.m_CanonicalUrl, pkgName, version, expectedArchiveSha256, expectedTreeBlake3};
+    if (RegistryMemoState* activeMemo = ActiveMemoSlot())
+    {
+        if (const auto k_Mit = activeMemo->m_VerifiedCheckouts.find(k_MemoKey);
+            k_Mit != activeMemo->m_VerifiedCheckouts.end() && OriginMap().contains(k_Mit->second))
+        {
+            return k_Mit->second;
+        }
     }
 
     const auto k_CacheRoot = TryRegistryCacheRoot();
@@ -348,6 +549,10 @@ auto TryRegistryCheckout(const RegistryConfig& cfg, const std::string& pkgName, 
         }
         Fs::path outDir = k_CanonDir(k_FinalDir);
         OriginMap()[outDir] = RegistryOrigin{cfg.m_CanonicalUrl, pkgName, version, expectedArchiveSha256, *k_GotSum};
+        if (RegistryMemoState* activeMemo = ActiveMemoSlot())
+        {
+            activeMemo->m_VerifiedCheckouts[k_MemoKey] = outDir;
+        }
         return outDir;
     }
 
@@ -362,7 +567,18 @@ auto TryRegistryCheckout(const RegistryConfig& cfg, const std::string& pkgName, 
                         "registry package '" + pkgName + "' " + version + " is not fetched yet; run `agni fetch`");
     }
 
-    const std::string k_Url = cfg.m_DlUrl + "/" + pkgName + "/" + version + "/" + expectedArchiveSha256 + ".tar.gz";
+    RegistryConfig liveCfg = cfg;
+    if (!liveCfg.m_ConfigHydrated && liveCfg.m_FillDl)
+    {
+        if (auto ok = HydrateConfigJson(liveCfg, false, true, liveCfg.m_FillApi, liveCfg.m_FillIndex, liveCfg.m_FillDl);
+            !ok)
+        {
+            return std::unexpected(ok.error());
+        }
+        liveCfg.m_ConfigHydrated = true;
+    }
+
+    const std::string k_Url = liveCfg.m_DlUrl + "/" + pkgName + "/" + version + "/" + expectedArchiveSha256 + ".tar.gz";
     const auto k_Resp = HttpRequest("GET", k_Url, {}, nullptr, k_MaxRegistryArchiveBytes);
     if (!k_Resp)
     {
@@ -431,7 +647,21 @@ auto TryRegistryCheckout(const RegistryConfig& cfg, const std::string& pkgName, 
 
     Fs::path outDir = k_CanonDir(k_FinalDir);
     OriginMap()[outDir] = RegistryOrigin{cfg.m_CanonicalUrl, pkgName, version, expectedArchiveSha256, *k_GotTree};
+    if (RegistryMemoState* activeMemo = ActiveMemoSlot())
+    {
+        activeMemo->m_VerifiedCheckouts[k_MemoKey] = outDir;
+    }
     return outDir;
+}
+
+ScopedRegistryMemo::ScopedRegistryMemo() : m_Prev(ActiveMemoSlot()), m_Owned(std::make_unique<RegistryMemoState>())
+{
+    ActiveMemoSlot() = m_Owned.get();
+}
+
+ScopedRegistryMemo::~ScopedRegistryMemo()
+{
+    ActiveMemoSlot() = m_Prev;
 }
 
 auto FindRegistryOrigin(const Fs::path& root) -> const RegistryOrigin*

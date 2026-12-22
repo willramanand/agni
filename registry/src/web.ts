@@ -4,10 +4,21 @@ import type { PackageDetail, PackageSummary } from "./publish.js";
 import { queryPackageDetail, queryPackages } from "./publish.js";
 import { createDb, packages, versions } from "./schema.js";
 import type { AppEnv, Env } from "./types.js";
-import { escapeHtml, htmlResponse, HttpError } from "./types.js";
+import { computeWeakEtag, escapeHtml, htmlResponse, HttpError, matchesIfNoneMatch } from "./types.js";
 
 const WEB_CSP =
   "default-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'";
+
+const LOGO_CACHE_CONTROL = "public, max-age=86400";
+
+function getDefaultCache(): Cache | null {
+  try {
+    const g = globalThis as unknown as { caches?: { default?: Cache } };
+    return g.caches?.default ?? null;
+  } catch {
+    return null;
+  }
+}
 
 const FALLBACK_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
   <defs>
@@ -22,28 +33,129 @@ const FALLBACK_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   <path d="M16 38l16 7 16-7v14l-16 7-16-7V38Z" fill="#262626" stroke="#FAFAFA" stroke-width="2" stroke-linejoin="round"/>
 </svg>`;
 
-/** Serves the R2-hosted Agni logo PNG when uploaded, falling back to a compact inline SVG badge. */
-export async function handleLogoPng(env: Env): Promise<Response> {
+let fallbackLogoEtagPromise: Promise<string> | null = null;
+function getFallbackLogoEtag(): Promise<string> {
+  if (!fallbackLogoEtagPromise) {
+    fallbackLogoEtagPromise = computeWeakEtag(FALLBACK_LOGO_SVG);
+  }
+  return fallbackLogoEtagPromise;
+}
+
+/** Serves the Agni logo from edge cache, ASSETS (image only), R2, or inline SVG fallback. */
+export async function handleLogoPng(env: Env, request?: Request | undefined): Promise<Response> {
+  const apiBase = env.API_BASE_URL.replace(/\/+$/, "");
+  const cache = getDefaultCache();
+  const cacheKey = new Request(`${apiBase}/logo.png`, { method: "GET" });
+
+  if (cache) {
+    const cached = await cache.match(cacheKey).catch(() => undefined);
+    if (cached) {
+      const cachedEtag = cached.headers.get("etag");
+      if (request && cachedEtag && matchesIfNoneMatch(request, cachedEtag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            etag: cachedEtag,
+            "cache-control": LOGO_CACHE_CONTROL,
+            "x-content-type-options": "nosniff",
+          },
+        });
+      }
+      return cached;
+    }
+  }
+
+  if (env.ASSETS) {
+    const reqPath = request ? new URL(request.url).pathname : "/logo.png";
+    if (reqPath === "/logo.png" || reqPath === "/favicon.ico") {
+      const assetResp = await env.ASSETS.fetch(new Request(`${apiBase}${reqPath}`, { method: "GET" })).catch(
+        () => null,
+      );
+      const ct = (assetResp?.headers.get("content-type") ?? "").toLowerCase();
+      if (assetResp && assetResp.ok && ct.startsWith("image/")) {
+        const bytes = new Uint8Array(await assetResp.arrayBuffer());
+        const etag = await computeWeakEtag(bytes);
+        const resp = new Response(bytes, {
+          status: 200,
+          headers: {
+            "content-type": assetResp.headers.get("content-type") ?? "image/png",
+            "cache-control": LOGO_CACHE_CONTROL,
+            etag,
+            "x-content-type-options": "nosniff",
+          },
+        });
+        if (cache) {
+          await cache.put(cacheKey, resp.clone()).catch(() => undefined);
+        }
+        if (request && matchesIfNoneMatch(request, etag)) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              etag,
+              "cache-control": LOGO_CACHE_CONTROL,
+              "x-content-type-options": "nosniff",
+            },
+          });
+        }
+        return resp;
+      }
+    }
+  }
+
   const obj = await env.STATIC_BUCKET.get("assets/agni-logo.png");
   if (obj !== null) {
-    return new Response(obj.body, {
+    const bytes = new Uint8Array(await obj.arrayBuffer());
+    const etag = await computeWeakEtag(bytes);
+    const resp = new Response(bytes, {
       status: 200,
       headers: {
         "content-type": "image/png",
-        "cache-control": "public, max-age=86400",
+        "cache-control": LOGO_CACHE_CONTROL,
+        etag,
         "x-content-type-options": "nosniff",
       },
     });
+    if (cache) {
+      await cache.put(cacheKey, resp.clone()).catch(() => undefined);
+    }
+    if (request && matchesIfNoneMatch(request, etag)) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          etag,
+          "cache-control": LOGO_CACHE_CONTROL,
+          "x-content-type-options": "nosniff",
+        },
+      });
+    }
+    return resp;
   }
-  return new Response(FALLBACK_LOGO_SVG, {
+
+  const etag = await getFallbackLogoEtag();
+  const fallbackResp = new Response(FALLBACK_LOGO_SVG, {
     status: 200,
     headers: {
       "content-type": "image/svg+xml; charset=utf-8",
       "content-security-policy": "sandbox",
-      "cache-control": "public, max-age=86400",
+      "cache-control": LOGO_CACHE_CONTROL,
+      etag,
       "x-content-type-options": "nosniff",
     },
   });
+  if (cache) {
+    await cache.put(cacheKey, fallbackResp.clone()).catch(() => undefined);
+  }
+  if (request && matchesIfNoneMatch(request, etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        etag,
+        "cache-control": LOGO_CACHE_CONTROL,
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+  return fallbackResp;
 }
 
 const APP_JS = `(() => {

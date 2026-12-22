@@ -176,6 +176,21 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
         std::string m_ChosenTreeBlake3;
         std::optional<RegistryKeepPin> m_KeptPin;
     };
+    const ScopedRegistryMemo k_RegMemo;
+    std::map<std::string, RegistryConfig> regCfgCache;
+    const auto k_ResolveRegCfg = [&](const std::string& reg) -> std::expected<const RegistryConfig*, Error>
+    {
+        if (const auto k_It = regCfgCache.find(reg); k_It != regCfgCache.end())
+        {
+            return &k_It->second;
+        }
+        auto resolved = TryResolveRegistryConfig(root, reg, gitFetch == GitFetch::Offline, false);
+        if (!resolved)
+        {
+            return std::unexpected(resolved.error());
+        }
+        return &regCfgCache.emplace(reg, std::move(*resolved)).first->second;
+    };
     std::map<std::pair<std::string, std::string>, std::vector<RegistryIndexVersion>> regIndexCache;
     std::map<std::pair<std::string, std::string>, RegGroupState> regGroups;
     const auto k_ListRegVersions =
@@ -974,13 +989,12 @@ auto ResolveFreshGraph(GitFetch gitFetch, const Fs::path& root, const toml::tabl
             auto& rg = regGroups[k_Key];
             if (rg.m_Cfg.m_CanonicalUrl.empty())
             {
-                auto cfg = TryResolveRegistryConfig(root, spec.m_Registry, gitFetch == GitFetch::Offline,
-                                                    gitFetch == GitFetch::Allowed);
+                auto cfg = k_ResolveRegCfg(spec.m_Registry);
                 if (!cfg)
                 {
                     return std::unexpected(cfg.error());
                 }
-                rg.m_Cfg = std::move(*cfg);
+                rg.m_Cfg = **cfg;
             }
             const RegConstraint k_Rc{currentRequirerRoot, requirerName, alias, spec};
             if (rg.m_ChosenArchiveSha256.empty())

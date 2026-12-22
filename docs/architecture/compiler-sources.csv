@@ -360,6 +360,8 @@ src/registry_source.cpp,src/package/registry/TarArchive.hpp,package,src/package/
 src/registry_source.cpp,src/package/registry/TarArchive.cpp,package,src/package/registry/TarArchive.cpp,5,all,agni_package,strict tar archive validation packing and unpacking
 src/registry_source.cpp,src/package/registry/HttpClient.hpp,package,src/package/registry/HttpClient.hpp,5,all,,registry HTTP transport atomic writes and config hydration
 src/registry_source.cpp,src/package/registry/HttpClient.cpp,package,src/package/registry/HttpClient.cpp,5,all,agni_package,registry HTTP transport atomic writes and config hydration
+src/registry_source.cpp,src/package/registry/NativeHttp.hpp,package,src/package/registry/NativeHttp.hpp,5,all,,native persistent HTTP/2 transport abstraction over WinHTTP and libcurl
+src/registry_source.cpp,src/package/registry/NativeHttp.cpp,package,src/package/registry/NativeHttp.cpp,5,all,agni_package,native persistent HTTP/2 transport pool over WinHTTP and libcurl
 src/registry_source.cpp,src/package/registry/Common.hpp,package,src/package/registry/Common.hpp,5,all,,shared registry error formatting validation and URL encoding helpers
 src/registry_source.cpp,src/package/registry/Fetch.cpp,package,src/package/registry/Fetch.cpp,5,all,agni_package,registry sparse index parsing caching and archive checkout
 src/registry_source.cpp,src/package/registry/Auth.cpp,package,src/package/registry/Auth.cpp,5,all,agni_package,registry whoami browser PKCE login and device flow login

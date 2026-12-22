@@ -131,6 +131,7 @@ export async function setupCleanDbAndStorage(): Promise<void> {
     env.DB.prepare("DELETE FROM device_flows"),
     env.DB.prepare("DELETE FROM oauth_codes"),
     env.DB.prepare("DELETE FROM oauth_states"),
+    env.DB.prepare("DELETE FROM reverse_deps"),
     env.DB.prepare("DELETE FROM owners"),
     env.DB.prepare("DELETE FROM versions"),
     env.DB.prepare("DELETE FROM packages"),
@@ -141,20 +142,28 @@ export async function setupCleanDbAndStorage(): Promise<void> {
   if (list.objects.length > 0) {
     await env.STATIC_BUCKET.delete(list.objects.map((o: R2Object) => o.key));
   }
+  const cache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+  if (cache) {
+    await Promise.allSettled([
+      cache.delete(new Request("https://pkg.agnilang.org/logo.png", { method: "GET" })),
+      cache.delete(new Request("https://pkg.agnilang.org/favicon.ico", { method: "GET" })),
+    ]);
+  }
 }
 
 export async function seedUserAndToken(
   githubId: number,
   githubLogin: string,
   scopes: ("publish" | "yank" | "owner")[] = ["publish", "yank", "owner"],
+  githubCreatedAt: string | null = null,
 ): Promise<{ userId: number; token: string; tokenId: number }> {
   const now = new Date().toISOString();
   await env.DB.prepare(
-    `INSERT INTO users (github_id, github_login, display_name, created_at, updated_at)
-     VALUES (?1, ?2, ?2, ?3, ?3)
-     ON CONFLICT(github_id) DO UPDATE SET github_login = excluded.github_login`,
+    `INSERT INTO users (github_id, github_login, display_name, github_created_at, created_at, updated_at)
+     VALUES (?1, ?2, ?2, ?3, ?4, ?4)
+     ON CONFLICT(github_id) DO UPDATE SET github_login = excluded.github_login, github_created_at = excluded.github_created_at`,
   )
-    .bind(githubId, githubLogin, now)
+    .bind(githubId, githubLogin, githubCreatedAt, now)
     .run();
   const user = await env.DB.prepare("SELECT id FROM users WHERE github_id = ?1")
     .bind(githubId)

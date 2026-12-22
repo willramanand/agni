@@ -62,6 +62,12 @@ struct HttpResponse
 };
 
 [[nodiscard]]
+auto ParseCacheControlMaxAge(const std::map<std::string, std::string>& headers) -> std::optional<int64_t>;
+[[nodiscard]]
+auto ParseRetryAfterSeconds(const std::map<std::string, std::string>& headers) -> std::optional<int64_t>;
+void ClearConfigJsonMemoryCache();
+
+[[nodiscard]]
 auto HttpRequest(const std::string& method, const std::string& url,
                  const std::vector<std::pair<std::string, std::string>>& headers = {},
                  const std::vector<uint8_t>* reqBody = nullptr, size_t maxDownload = k_MaxRegistryArchiveBytes)

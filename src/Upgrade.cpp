@@ -4,6 +4,8 @@
 #include "DiagnosticRender.hpp"
 #include "GitSource.hpp"
 #include "package/Error.hpp"
+#include "package/registry/HttpClient.hpp"
+#include "package/registry/NativeHttp.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Subprocess.hpp"
 #include "platform/VendorCatalog.hpp"
@@ -15,11 +17,13 @@
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <random>
 #include <ranges>
@@ -56,6 +60,10 @@ constexpr size_t k_MaxChecksumFileBytes = size_t{1} * 1024 * 1024;
 constexpr size_t k_MaxArchiveDownloadBytes = size_t{512} * 1024 * 1024;
 constexpr size_t k_MaxArchiveEntries = 32768;
 constexpr unsigned k_UpgradeHttpTimeoutMs = 300 * 1000;
+constexpr int k_MaxUpgradeHttpAttempts = 3;
+constexpr int64_t k_MaxUpgradeRetryAfterSecs = 60;
+constexpr int64_t k_BaseUpgradeBackoffMs = 200;
+constexpr int64_t k_MaxUpgradeMetaMaxAgeSecs = 3600;
 
 auto MakeError(const std::string& code, const std::string& message) -> std::unexpected<Error>
 {
@@ -117,7 +125,6 @@ auto NextNonce() -> uint64_t
     return (static_cast<uint64_t>(rd()) << 32U) | static_cast<uint64_t>(rd());
 }
 
-#ifdef _WIN32
 auto AbsEnvPath(const char* name) -> std::optional<Fs::path>
 {
     const auto k_V = TryEnvironmentValue(name);
@@ -128,7 +135,6 @@ auto AbsEnvPath(const char* name) -> std::optional<Fs::path>
     Fs::path p(**k_V);
     return p.is_absolute() ? std::optional<Fs::path>(p) : std::nullopt;
 }
-#endif
 
 auto AbsAgniEnvPath(const char* suffix) -> std::optional<Fs::path>
 {
@@ -438,6 +444,10 @@ auto FindProgram(const char* agniEnvSuffix, const char* exeName, const char* win
 
 auto FindCurlProgram() -> std::expected<std::string, Error>
 {
+    if (const auto k_Legacy = AbsEnvPath("CRUX_CURL"); !AbsAgniEnvPath("CURL") && k_Legacy)
+    {
+        return k_Legacy->string();
+    }
 #ifdef _WIN32
     return FindProgram("CURL", "curl.exe", "curl.exe", "upgrade requires `curl` on PATH (or an absolute AGNI_CURL)");
 #else
@@ -480,16 +490,97 @@ struct DownloadResponse
 {
     int m_Status = 0;
     Fs::path m_FilePath;
+    std::map<std::string, std::string> m_Headers;
 };
 
-auto HttpGetToFile(const std::string& url, const Fs::path& outPath, const Fs::path& hdrPath,
-                   const std::vector<std::pair<std::string, std::string>>& headers, size_t maxBytes,
-                   bool allowLoopbackHttp) -> std::expected<DownloadResponse, Error>
+auto CurrentEpochSeconds() -> int64_t
 {
-    if (!ValidUpgradeUrl(url, allowLoopbackHttp))
+    const auto k_Now = std::chrono::system_clock::now().time_since_epoch();
+    return std::chrono::duration_cast<std::chrono::seconds>(k_Now).count();
+}
+
+auto IsRetryableHttpStatus(int status) -> bool
+{
+    return status == 429 || status == 502 || status == 503 || status == 504;
+}
+
+auto ComputeUpgradeBackoffMs(int retryIndex) -> int64_t
+{
+    const int64_t k_Jitter = static_cast<int64_t>(NextNonce() % 101U);
+    const unsigned k_Shift = static_cast<unsigned>(std::clamp(retryIndex - 1, 0, 4));
+    return static_cast<int64_t>(static_cast<uint64_t>(k_BaseUpgradeBackoffMs) << k_Shift) + k_Jitter;
+}
+
+auto IsGithubApiUrl(std::string_view url) -> bool
+{
+    if (!url.starts_with("https://"))
     {
-        return MakeError("PKG0001", "invalid or insecure upgrade URL: " + Shown(url));
+        return false;
     }
+    const std::string_view k_Rest = url.substr(8);
+    const auto k_Slash = k_Rest.find('/');
+    const std::string_view k_Host = k_Slash == std::string_view::npos ? k_Rest : k_Rest.substr(0, k_Slash);
+    return AsciiLower(k_Host) == "api.github.com";
+}
+
+auto UpgradeHeaderValueCI(const std::map<std::string, std::string>& headers, std::string_view lowerName)
+    -> std::optional<std::string_view>
+{
+    if (const auto k_It = headers.find(std::string(lowerName)); k_It != headers.end())
+    {
+        return k_It->second;
+    }
+    for (const auto& [k_K, k_V] : headers)
+    {
+        if (AsciiLower(k_K) == lowerName)
+        {
+            return k_V;
+        }
+    }
+    return std::nullopt;
+}
+
+auto ParseHeaderDumpFile(const Fs::path& hdrPath) -> std::map<std::string, std::string>
+{
+    std::map<std::string, std::string> out;
+    std::ifstream hf(hdrPath, std::ios::binary);
+    std::string line;
+    while (std::getline(hf, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        if (line.starts_with("HTTP/"))
+        {
+            out.clear();
+            continue;
+        }
+        const auto k_Colon = line.find(':');
+        if (k_Colon != std::string::npos)
+        {
+            std::string key = AsciiLower(TrimCopy(std::string_view(line).substr(0, k_Colon)));
+            std::string val = TrimCopy(std::string_view(line).substr(k_Colon + 1));
+            if (key == "cache-control")
+            {
+                const auto k_It = out.find(key);
+                if (k_It != out.end() && !k_It->second.empty())
+                {
+                    k_It->second += ", ";
+                    k_It->second += val;
+                    continue;
+                }
+            }
+            out[std::move(key)] = std::move(val);
+        }
+    }
+    return out;
+}
+
+auto HttpGetToFileCurl(const std::string& url, const Fs::path& outPath, const Fs::path& hdrPath,
+                       const std::vector<std::pair<std::string, std::string>>& headers, size_t maxBytes,
+                       bool allowLoopbackHttp) -> std::expected<DownloadResponse, Error>
+{
     const auto k_CurlExe = FindCurlProgram();
     if (!k_CurlExe)
     {
@@ -515,8 +606,7 @@ auto HttpGetToFile(const std::string& url, const Fs::path& outPath, const Fs::pa
     std::string cfg;
     cfg += "url = " + *k_EscUrl + "\n";
     cfg += "request = \"GET\"\n";
-    cfg += "silent\nshow-error\n";
-    cfg += "location\n";
+    cfg += "silent\nshow-error\nlocation\ncompressed\n";
     cfg += "connect-timeout = 15\n";
     cfg += "max-time = 300\n";
     cfg += "max-redirs = 10\n";
@@ -570,6 +660,7 @@ auto HttpGetToFile(const std::string& url, const Fs::path& outPath, const Fs::pa
         const auto k_Fc = std::from_chars(k_CodeStr.data(), k_CodeStr.data() + k_CodeStr.size(), parsed);
         resp.m_Status = (k_Fc.ec == std::errc() && k_Fc.ptr == k_CodeStr.data() + k_CodeStr.size()) ? parsed : 0;
     }
+    resp.m_Headers = ParseHeaderDumpFile(hdrPath);
     std::error_code ec;
     if (Fs::is_regular_file(outPath, ec))
     {
@@ -577,6 +668,248 @@ auto HttpGetToFile(const std::string& url, const Fs::path& outPath, const Fs::pa
         if (ec || k_Sz > maxBytes)
         {
             return MakeError("PKG0007", "downloaded response exceeds size limit for " + Shown(url));
+        }
+    }
+    return resp;
+}
+
+auto HttpGetToFile(const std::string& url, const Fs::path& outPath, const Fs::path& hdrPath,
+                   const std::vector<std::pair<std::string, std::string>>& headers, size_t maxBytes,
+                   bool allowLoopbackHttp) -> std::expected<DownloadResponse, Error>
+{
+    if (!ValidUpgradeUrl(url, allowLoopbackHttp))
+    {
+        return MakeError("PKG0001", "invalid or insecure upgrade URL: " + Shown(url));
+    }
+    const bool k_UseSubprocess =
+        RegistryInternal::HasExplicitCurlOverride() || !RegistryInternal::NativeHttpAvailable();
+
+    for (int attempt = 0; attempt < k_MaxUpgradeHttpAttempts; ++attempt)
+    {
+        std::expected<DownloadResponse, Error> res;
+        bool transient = false;
+        if (!k_UseSubprocess)
+        {
+            RegistryInternal::NativeHttpRequest nreq;
+            nreq.m_Method = "GET";
+            nreq.m_Url = url;
+            nreq.m_Headers = headers;
+            nreq.m_MaxDownloadBytes = maxBytes;
+            nreq.m_ConnectTimeoutMs = 15 * 1000;
+            nreq.m_TotalTimeoutMs = k_UpgradeHttpTimeoutMs;
+            nreq.m_MaxRedirects = 10;
+            nreq.m_AllowHttpLoopback = allowLoopbackHttp;
+            nreq.m_FollowRedirects = true;
+            nreq.m_OutputPath = outPath;
+            auto nres = RegistryInternal::NativeHttpPerform(nreq, &transient);
+            if (!nres)
+            {
+                res = std::unexpected(nres.error());
+            }
+            else
+            {
+                DownloadResponse mapped;
+                mapped.m_Status = nres->m_Status;
+                mapped.m_FilePath = outPath;
+                mapped.m_Headers = std::move(nres->m_Headers);
+                res = std::move(mapped);
+            }
+        }
+        else
+        {
+            res = HttpGetToFileCurl(url, outPath, hdrPath, headers, maxBytes, allowLoopbackHttp);
+        }
+
+        if (!res)
+        {
+            if (transient && res.error().m_Code == "PKG0002" && attempt + 1 < k_MaxUpgradeHttpAttempts)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(ComputeUpgradeBackoffMs(attempt + 1)));
+                continue;
+            }
+            return res;
+        }
+        if (IsRetryableHttpStatus(res->m_Status) && attempt + 1 < k_MaxUpgradeHttpAttempts)
+        {
+            int64_t waitMs = ComputeUpgradeBackoffMs(attempt + 1);
+            if (const auto k_RetryAfter = RegistryInternal::ParseRetryAfterSeconds(res->m_Headers))
+            {
+                if (*k_RetryAfter > k_MaxUpgradeRetryAfterSecs)
+                {
+                    return res;
+                }
+                waitMs = *k_RetryAfter * 1000;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
+            continue;
+        }
+        return res;
+    }
+    return MakeError("PKG0002", "HTTP request exhausted retries for " + Shown(url));
+}
+
+auto UpgradeCacheDir() -> Fs::path
+{
+    return UpgradeScratchParent().parent_path() / "upgrade";
+}
+
+struct UpgradeMetaCache
+{
+    bool m_HasMeta = false;
+    int64_t m_FetchedAt = 0;
+    int64_t m_MaxAge = 0;
+    std::string m_Etag;
+};
+
+auto IsValidHeaderEtag(std::string_view etag) -> bool
+{
+    return !etag.empty() && std::all_of(etag.begin(), etag.end(),
+                                        [](char c)
+                                        {
+                                            const auto k_B = static_cast<unsigned char>(c);
+                                            return k_B >= 0x20 && k_B <= 0x7e;
+                                        });
+}
+
+auto ReadUpgradeMeta(const Fs::path& metaPath) -> UpgradeMetaCache
+{
+    UpgradeMetaCache meta;
+    std::error_code ec;
+    if (!Fs::is_regular_file(metaPath, ec))
+    {
+        return meta;
+    }
+    const std::ifstream k_F(metaPath, std::ios::binary);
+    if (!k_F)
+    {
+        return meta;
+    }
+    std::ostringstream ss;
+    ss << k_F.rdbuf();
+    auto parsed = Agni::Protocol::TryParseJson(ss.str());
+    if (!parsed.m_Value || !parsed.m_Value->IsObject())
+    {
+        return meta;
+    }
+    const auto& j = *parsed.m_Value;
+    if (const auto k_Fa = j.IntegerAt("fetched_at"); k_Fa && *k_Fa >= 0)
+    {
+        meta.m_FetchedAt = *k_Fa;
+        meta.m_HasMeta = true;
+    }
+    if (const auto k_Ma = j.IntegerAt("max_age"))
+    {
+        meta.m_MaxAge = std::clamp<int64_t>(*k_Ma, 0, k_MaxUpgradeMetaMaxAgeSecs);
+    }
+    if (const auto* et = j.StringAt("etag"); et && IsValidHeaderEtag(*et))
+    {
+        meta.m_Etag = *et;
+    }
+    return meta;
+}
+
+void WriteUpgradeMeta(const Fs::path& metaPath, int64_t fetchedAt, int64_t maxAge, const std::string& etag)
+{
+    auto obj = Agni::Protocol::Json::Object();
+    obj.Set("fetched_at", Agni::Protocol::Json::Number(std::max<int64_t>(0, fetchedAt)));
+    obj.Set("max_age", Agni::Protocol::Json::Number(std::clamp<int64_t>(maxAge, 0, k_MaxUpgradeMetaMaxAgeSecs)));
+    obj.Set("etag", Agni::Protocol::Json::String(IsValidHeaderEtag(etag) ? etag : std::string{}));
+    if (!RegistryInternal::AtomicWriteText(metaPath, obj.Dump(), false))
+    {
+    }
+}
+
+auto ReadFileBounded(const Fs::path& path, size_t maxBytes) -> std::expected<std::string, Error>;
+
+auto FetchReleaseJsonCached(const std::string& url, const Fs::path& jsonPath, const Fs::path& hdrPath,
+                            const std::vector<std::pair<std::string, std::string>>& baseHeaders, size_t maxBytes,
+                            bool allowLoopbackHttp) -> std::expected<DownloadResponse, Error>
+{
+    const Fs::path k_CacheDir = UpgradeCacheDir();
+    const std::string k_Key = Agni::Sha256Hex(url).substr(0, 24);
+    const Fs::path k_CachedJson = k_CacheDir / (k_Key + ".json");
+    const Fs::path k_CachedMeta = k_CacheDir / (k_Key + ".meta");
+
+    std::optional<std::string> cachedBody;
+    std::error_code ec;
+    if (Fs::is_regular_file(k_CachedJson, ec))
+    {
+        if (auto body = ReadFileBounded(k_CachedJson, maxBytes); body && !body->empty())
+        {
+            auto parsed = Agni::Protocol::TryParseJson(*body);
+            if (parsed.m_Value && parsed.m_Value->IsObject())
+            {
+                cachedBody = std::move(*body);
+            }
+        }
+    }
+    const UpgradeMetaCache k_Meta = ReadUpgradeMeta(k_CachedMeta);
+    const int64_t k_Now = CurrentEpochSeconds();
+    const bool k_CacheFresh = cachedBody && k_Meta.m_HasMeta && k_Meta.m_FetchedAt >= 0 && k_Meta.m_MaxAge > 0 &&
+                              k_Now >= k_Meta.m_FetchedAt && (k_Now - k_Meta.m_FetchedAt) < k_Meta.m_MaxAge;
+    if (k_CacheFresh)
+    {
+        if (auto wrote = RegistryInternal::AtomicWriteText(jsonPath, *cachedBody, false); !wrote)
+        {
+            return std::unexpected(wrote.error());
+        }
+        DownloadResponse resp;
+        resp.m_Status = 200;
+        resp.m_FilePath = jsonPath;
+        return resp;
+    }
+
+    std::vector<std::pair<std::string, std::string>> reqHeaders = baseHeaders;
+    if (cachedBody && IsValidHeaderEtag(k_Meta.m_Etag))
+    {
+        reqHeaders.emplace_back("If-None-Match", k_Meta.m_Etag);
+    }
+    auto resp = HttpGetToFile(url, jsonPath, hdrPath, reqHeaders, maxBytes, allowLoopbackHttp);
+    if (!resp)
+    {
+        return resp;
+    }
+    if (resp->m_Status == 304 && cachedBody)
+    {
+        const int64_t k_NewMaxAge =
+            std::clamp<int64_t>(RegistryInternal::ParseCacheControlMaxAge(resp->m_Headers).value_or(k_Meta.m_MaxAge), 0,
+                                k_MaxUpgradeMetaMaxAgeSecs);
+        std::string newEtag = k_Meta.m_Etag;
+        if (const auto k_Et = UpgradeHeaderValueCI(resp->m_Headers, "etag"); k_Et && IsValidHeaderEtag(*k_Et))
+        {
+            newEtag = std::string(*k_Et);
+        }
+        WriteUpgradeMeta(k_CachedMeta, k_Now, k_NewMaxAge, newEtag);
+        if (auto wrote = RegistryInternal::AtomicWriteText(jsonPath, *cachedBody, false); !wrote)
+        {
+            return std::unexpected(wrote.error());
+        }
+        resp->m_Status = 200;
+        return resp;
+    }
+    if (resp->m_Status == 200)
+    {
+        if (auto freshBody = ReadFileBounded(jsonPath, maxBytes); freshBody && !freshBody->empty())
+        {
+            auto parsed = Agni::Protocol::TryParseJson(*freshBody);
+            if (parsed.m_Value && parsed.m_Value->IsObject())
+            {
+                const int64_t k_NewMaxAge =
+                    std::clamp<int64_t>(RegistryInternal::ParseCacheControlMaxAge(resp->m_Headers).value_or(0), 0,
+                                        k_MaxUpgradeMetaMaxAgeSecs);
+                std::string newEtag;
+                if (const auto k_Et = UpgradeHeaderValueCI(resp->m_Headers, "etag"); k_Et && IsValidHeaderEtag(*k_Et))
+                {
+                    newEtag = std::string(*k_Et);
+                }
+                if (k_NewMaxAge > 0 || !newEtag.empty())
+                {
+                    if (RegistryInternal::AtomicWriteText(k_CachedJson, *freshBody, false))
+                    {
+                        WriteUpgradeMeta(k_CachedMeta, k_Now, k_NewMaxAge, newEtag);
+                    }
+                }
+            }
         }
     }
     return resp;
@@ -1366,10 +1699,28 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
     const Fs::path k_HdrPath = k_Scratch.m_Dir / "headers.txt";
     const Fs::path k_JsonPath = k_Scratch.m_Dir / "release.json";
 
-    const std::vector<std::pair<std::string, std::string>> k_ApiHeaders = {
+    std::vector<std::pair<std::string, std::string>> apiHeaders = {
         {"Accept", "application/vnd.github+json"},
         {"User-Agent", "agni/" + k_CurrentVersion},
     };
+    if (IsGithubApiUrl(k_ApiUrl))
+    {
+        if (const auto k_Tok = TryEnvironmentValue("GITHUB_TOKEN"); k_Tok && *k_Tok && !(*k_Tok)->empty())
+        {
+            const std::string k_TrimTok = TrimCopy(**k_Tok);
+            const bool k_CleanTok = !k_TrimTok.empty() && std::all_of(k_TrimTok.begin(), k_TrimTok.end(),
+                                                                      [](char c)
+                                                                      {
+                                                                          const auto k_B =
+                                                                              static_cast<unsigned char>(c);
+                                                                          return k_B >= 0x21 && k_B < 0x7f;
+                                                                      });
+            if (k_CleanTok)
+            {
+                apiHeaders.emplace_back("Authorization", "Bearer " + k_TrimTok);
+            }
+        }
+    }
 
     DownloadResponse relResp;
     if (requestedVersion.empty())
@@ -1379,8 +1730,8 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
         {
             std::cerr << "[upgrade] querying " << k_Url << "\n";
         }
-        auto resp =
-            HttpGetToFile(k_Url, k_JsonPath, k_HdrPath, k_ApiHeaders, k_MaxApiResponseBytes, k_AllowLoopbackHttp);
+        auto resp = FetchReleaseJsonCached(k_Url, k_JsonPath, k_HdrPath, apiHeaders, k_MaxApiResponseBytes,
+                                           k_AllowLoopbackHttp);
         if (!resp)
         {
             return std::unexpected(resp.error());
@@ -1399,8 +1750,8 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
         {
             std::cerr << "[upgrade] querying " << k_UrlV << "\n";
         }
-        auto resp =
-            HttpGetToFile(k_UrlV, k_JsonPath, k_HdrPath, k_ApiHeaders, k_MaxApiResponseBytes, k_AllowLoopbackHttp);
+        auto resp = FetchReleaseJsonCached(k_UrlV, k_JsonPath, k_HdrPath, apiHeaders, k_MaxApiResponseBytes,
+                                           k_AllowLoopbackHttp);
         if (!resp)
         {
             return std::unexpected(resp.error());
@@ -1413,8 +1764,8 @@ auto RunUpgrade(const UpgradeOptions& options) -> std::expected<UpgradeResult, E
             {
                 std::cerr << "[upgrade] querying " << k_UrlBare << "\n";
             }
-            resp = HttpGetToFile(k_UrlBare, k_JsonPath, k_HdrPath, k_ApiHeaders, k_MaxApiResponseBytes,
-                                 k_AllowLoopbackHttp);
+            resp = FetchReleaseJsonCached(k_UrlBare, k_JsonPath, k_HdrPath, apiHeaders, k_MaxApiResponseBytes,
+                                          k_AllowLoopbackHttp);
             if (!resp)
             {
                 return std::unexpected(resp.error());

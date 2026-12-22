@@ -11,17 +11,151 @@ import {
   constantTimeEqualStr,
   sha256Hex,
   sha256TextHex,
-  treeChecksumHex,
 } from "./blake3.js";
-import { archiveKey, sparseIndexKey, writeSparseIndexCas } from "./index_gen.js";
+import {
+  archiveKey,
+  invalidatePackageEdgeCache,
+  sparseIndexKey,
+  writeSparseIndexCas,
+} from "./index_gen.js";
 import { auditLogInsert, enforceRateLimit } from "./rate_limit.js";
 import type { RegistryDb } from "./schema.js";
-import { createDb, owners, packages, users, versions } from "./schema.js";
+import { createDb, owners, packages, reverseDeps, users, versions } from "./schema.js";
 import { compareSemVer, parseSemVer } from "./semver.js";
-import { gunzipBounded, MAX_COMPRESSED_BYTES, parseAndValidateTar } from "./tar.js";
+import { MAX_COMPRESSED_BYTES, streamParseValidateAndHashTarGz } from "./tar.js";
 import type { AppEnv, Env } from "./types.js";
-import { clientIp, HttpError, jsonResponse, parseJsonBodyBounded, readBodyBounded } from "./types.js";
-import { validateManifest, validatePackageName, validateVersionString } from "./validate.js";
+import {
+  clientIp,
+  computeWeakEtag,
+  HttpError,
+  jsonResponse,
+  matchesIfNoneMatch,
+  parseJsonBodyBounded,
+  readBodyBounded,
+} from "./types.js";
+import {
+  validateArchiveEntryFiles,
+  validateManifest,
+  validatePackageName,
+  validateVersionString,
+} from "./validate.js";
+
+const D1_IN_CHUNK_SIZE = 80;
+const REVERSE_DEP_INSERT_CHUNK = 30;
+const MAX_PACKAGES_PER_USER = 50;
+const MAX_VERSIONS_PER_PACKAGE = 200;
+const MAX_USER_STORAGE_BYTES = 250 * 1024 * 1024;
+const MIN_GITHUB_ACCOUNT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const API_CACHE_CONTROL = "public, max-age=60";
+const DOWNLOAD_FLUSH_THRESHOLD = 10;
+const DOWNLOAD_FLUSH_KEYS_THRESHOLD = 64;
+const DOWNLOAD_FLUSH_BATCH_SIZE = 50;
+const DOWNLOAD_FLUSH_INTERVAL_MS = 30_000;
+
+const pendingDownloads = new Map<string, { count: number; lastFlushMs: number }>();
+let pendingDownloadsTotal = 0;
+
+function getDefaultCache(): Cache | null {
+  if (typeof caches === "undefined") {
+    return null;
+  }
+  return (caches as unknown as { default?: Cache }).default ?? null;
+}
+
+async function scheduleBackground(c: Context<AppEnv>, work: Promise<unknown>): Promise<void> {
+  const safe = work.catch(() => undefined);
+  try {
+    c.executionCtx.waitUntil(safe);
+  } catch {
+    await safe;
+  }
+}
+
+function recordPendingDownload(name: string, version: string): boolean {
+  const key = `${name}@${version}`;
+  const now = Date.now();
+  pendingDownloadsTotal += 1;
+  const cur = pendingDownloads.get(key);
+  if (!cur) {
+    pendingDownloads.set(key, { count: 1, lastFlushMs: now });
+    return (
+      pendingDownloadsTotal >= DOWNLOAD_FLUSH_THRESHOLD ||
+      pendingDownloads.size >= DOWNLOAD_FLUSH_KEYS_THRESHOLD
+    );
+  }
+  cur.count += 1;
+  return (
+    pendingDownloadsTotal >= DOWNLOAD_FLUSH_THRESHOLD ||
+    pendingDownloads.size >= DOWNLOAD_FLUSH_KEYS_THRESHOLD ||
+    cur.count >= DOWNLOAD_FLUSH_THRESHOLD ||
+    now - cur.lastFlushMs >= DOWNLOAD_FLUSH_INTERVAL_MS
+  );
+}
+
+/** Flushes buffered per-isolate download counters into D1 in bounded batches. */
+export async function flushPendingDownloads(db: RegistryDb): Promise<number> {
+  if (pendingDownloads.size === 0) {
+    pendingDownloadsTotal = 0;
+    return 0;
+  }
+  const snapshot = [...pendingDownloads.entries()];
+  pendingDownloads.clear();
+  pendingDownloadsTotal = 0;
+  const entries: Array<[string, { count: number; lastFlushMs: number }]> = snapshot.filter(
+    ([key, entry]) => entry.count > 0 && key.indexOf("@") > 0,
+  );
+  if (entries.length === 0) {
+    return 0;
+  }
+
+  let flushedHits = 0;
+  const maxEntriesPerBatch = Math.floor(DOWNLOAD_FLUSH_BATCH_SIZE / 2); // <= 25 versions + <= 25 packages = <= 50 stmts
+  for (let i = 0; i < entries.length; i += maxEntriesPerBatch) {
+    const group = entries.slice(i, i + maxEntriesPerBatch);
+    const stmts: BatchItem<"sqlite">[] = [];
+    const byPackage = new Map<string, number>();
+    let groupHits = 0;
+
+    for (const [key, entry] of group) {
+      const at = key.indexOf("@");
+      const pkgName = key.slice(0, at);
+      const ver = key.slice(at + 1);
+      groupHits += entry.count;
+      byPackage.set(pkgName, (byPackage.get(pkgName) ?? 0) + entry.count);
+      stmts.push(
+        db
+          .update(versions)
+          .set({ downloads: sql`${versions.downloads} + ${entry.count}` })
+          .where(and(eq(versions.packageName, pkgName), eq(versions.version, ver))),
+      );
+    }
+    for (const [pkgName, total] of byPackage.entries()) {
+      stmts.push(
+        db
+          .update(packages)
+          .set({ downloads: sql`${packages.downloads} + ${total}` })
+          .where(eq(packages.name, pkgName)),
+      );
+    }
+
+    try {
+      await db.batch(stmts as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+      flushedHits += groupHits;
+    } catch (err) {
+      for (const [key, entry] of entries.slice(i)) {
+        pendingDownloadsTotal += entry.count;
+        const cur = pendingDownloads.get(key);
+        if (cur) {
+          cur.count += entry.count;
+        } else {
+          pendingDownloads.set(key, entry);
+        }
+      }
+      throw err;
+    }
+  }
+  return flushedHits;
+}
 
 async function isPackageOwner(db: RegistryDb, pkgName: string, userId: number): Promise<boolean> {
   const row = await db
@@ -45,46 +179,11 @@ export async function handlePublish(
   const db = createDb(env.DB);
 
   const isOfficialAccount = auth.githubId === 0;
-  await enforceRateLimit(db, `pub:u:${auth.userId}`, 3600, isOfficialAccount ? 200 : 10);
+  await enforceRateLimit(db, `pub:u:${auth.userId}`, 3600, isOfficialAccount ? 200 : 10, env.RL_PUBLISH);
 
-  const compressed = await readBodyBounded(c.req.raw, MAX_COMPRESSED_BYTES);
-  const archiveSha256 = sha256Hex(compressed);
-  const expectedShaHdr = c.req.header("x-archive-sha256") ?? null;
-  if (expectedShaHdr !== null && !constantTimeEqualStr(expectedShaHdr.toLowerCase(), archiveSha256)) {
-    throw new HttpError(400, "checksum_mismatch", "X-Archive-Sha256 header does not match uploaded bytes");
-  }
-
-  const tarBytes = await gunzipBounded(compressed);
-  const files = parseAndValidateTar(tarBytes);
-  const manifestEntry = files.find((f) => f.path === "agni.toml");
-  if (!manifestEntry) {
-    throw new HttpError(400, "invalid_manifest", "Published tarball must contain root agni.toml");
-  }
-
-  let manifestText: string;
-  try {
-    manifestText = new TextDecoder("utf-8", { fatal: true }).decode(manifestEntry.bytes);
-  } catch {
-    throw new HttpError(400, "invalid_manifest", "agni.toml must be valid UTF-8");
-  }
-  const manifest = validateManifest(manifestText, name, version);
-  const treeBlake3 = treeChecksumHex(files);
-
-  // Extract optional root README.md (case-insensitive, bounded to 256 KiB valid UTF-8).
-  const MAX_README_BYTES = 256 * 1024;
-  let readmeMd = "";
-  const readmeEntry = files.find((f) => f.path.toLowerCase() === "readme.md");
-  if (readmeEntry && readmeEntry.bytes.byteLength <= MAX_README_BYTES) {
-    try {
-      readmeMd = new TextDecoder("utf-8", { fatal: true }).decode(readmeEntry.bytes);
-    } catch {
-      readmeMd = "";
-    }
-  }
-
-  // Check existing package / canonical_name squatting / owner permissions / version immutability.
+  // Fast-fail metadata, ownership, immutability, and quota checks BEFORE reading/decompressing body.
   const existingByCanonical = await db
-    .select({ name: packages.name })
+    .select({ name: packages.name, readmeMd: packages.readmeMd })
     .from(packages)
     .where(or(eq(packages.canonicalName, canonicalName), eq(packages.name, name)))
     .get();
@@ -98,8 +197,38 @@ export async function handlePublish(
     );
   }
 
+  let userTotalBytes = 0;
   if (isNewPackage) {
     await enforceRateLimit(db, `newpkg:u:${auth.userId}`, 86400, isOfficialAccount ? 200 : 3);
+    if (!isOfficialAccount) {
+      const userRow = await db
+        .select({ githubCreatedAt: users.githubCreatedAt })
+        .from(users)
+        .where(eq(users.id, auth.userId))
+        .get();
+      if (userRow?.githubCreatedAt) {
+        const createdMs = Date.parse(userRow.githubCreatedAt);
+        if (Number.isFinite(createdMs) && Date.now() - createdMs < MIN_GITHUB_ACCOUNT_AGE_MS) {
+          throw new HttpError(
+            403,
+            "account_too_new",
+            "GitHub account must be at least 7 days old to publish new packages",
+          );
+        }
+      }
+      const pkgCountRow = await db
+        .select({ total: count() })
+        .from(packages)
+        .where(eq(packages.createdBy, auth.userId))
+        .get();
+      if ((pkgCountRow?.total ?? 0) >= MAX_PACKAGES_PER_USER) {
+        throw new HttpError(
+          403,
+          "quota_exceeded",
+          `User has reached maximum of ${MAX_PACKAGES_PER_USER} packages`,
+        );
+      }
+    }
   } else {
     if (!(await isPackageOwner(db, name, auth.userId))) {
       throw new HttpError(403, "forbidden", `User '${auth.githubLogin}' is not an owner of '${name}'`);
@@ -112,7 +241,80 @@ export async function handlePublish(
     if (existingVer !== undefined) {
       throw new HttpError(409, "version_exists", `Version '${name}@${version}' is immutable and already exists`);
     }
+    if (!isOfficialAccount) {
+      const verCountRow = await db
+        .select({ total: count() })
+        .from(versions)
+        .where(eq(versions.packageName, name))
+        .get();
+      if ((verCountRow?.total ?? 0) >= MAX_VERSIONS_PER_PACKAGE) {
+        throw new HttpError(
+          403,
+          "quota_exceeded",
+          `Package '${name}' has reached maximum of ${MAX_VERSIONS_PER_PACKAGE} versions`,
+        );
+      }
+    }
   }
+
+  if (!isOfficialAccount) {
+    const sizeSumRow = await db
+      .select({ totalBytes: sql<number>`COALESCE(SUM(${versions.sizeBytes}), 0)` })
+      .from(versions)
+      .where(eq(versions.publishedBy, auth.userId))
+      .get();
+    userTotalBytes = Number(sizeSumRow?.totalBytes ?? 0);
+    if (userTotalBytes >= MAX_USER_STORAGE_BYTES) {
+      throw new HttpError(
+        403,
+        "quota_exceeded",
+        "User has exceeded the 250 MiB stored archive quota",
+      );
+    }
+    // Check global publish cap only after per-user RL, ownership, immutability, and quotas pass.
+    await enforceRateLimit(db, "pub:global", 3600, 120);
+  }
+
+  const compressed = await readBodyBounded(c.req.raw, MAX_COMPRESSED_BYTES);
+  if (!isOfficialAccount && userTotalBytes + compressed.byteLength > MAX_USER_STORAGE_BYTES) {
+    throw new HttpError(
+      403,
+      "quota_exceeded",
+      "Upload would exceed the 250 MiB per-user stored archive quota",
+    );
+  }
+  const archiveSha256 = sha256Hex(compressed);
+  const expectedShaHdr = c.req.header("x-archive-sha256") ?? null;
+  if (expectedShaHdr !== null && !constantTimeEqualStr(expectedShaHdr.toLowerCase(), archiveSha256)) {
+    throw new HttpError(400, "checksum_mismatch", "X-Archive-Sha256 header does not match uploaded bytes");
+  }
+
+  const tarResult = await streamParseValidateAndHashTarGz(compressed);
+  if (tarResult.manifestBytes === null) {
+    throw new HttpError(400, "invalid_manifest", "Published tarball must contain root agni.toml");
+  }
+
+  let manifestText: string;
+  try {
+    manifestText = new TextDecoder("utf-8", { fatal: true }).decode(tarResult.manifestBytes);
+  } catch {
+    throw new HttpError(400, "invalid_manifest", "agni.toml must be valid UTF-8");
+  }
+  const manifest = validateManifest(manifestText, name, version);
+  validateArchiveEntryFiles(tarResult.filePaths, manifest.entry);
+  const treeBlake3 = tarResult.treeBlake3;
+
+  // Optional root README.md (already bounded to 256 KiB during streaming).
+  let readmeMd = "";
+  if (tarResult.readmeBytes !== null) {
+    try {
+      readmeMd = new TextDecoder("utf-8", { fatal: true }).decode(tarResult.readmeBytes);
+    } catch {
+      readmeMd = "";
+    }
+  }
+  const versionReadmeMd =
+    !isNewPackage && existingByCanonical && readmeMd === existingByCanonical.readmeMd ? "" : readmeMd;
 
   // Put immutable content-addressed archive into R2 before committing D1 rows.
   // Content-addressed key is idempotent on identical SHA-256 retries!
@@ -177,11 +379,31 @@ export async function handlePublish(
       manifestJson: manifest.manifestJson,
       depsJson: JSON.stringify(manifest.deps),
       featuresJson: JSON.stringify(manifest.features),
-      readmeMd,
+      readmeMd: versionReadmeMd,
       publishedBy: auth.userId,
       publishedAt: nowIso,
     }),
   );
+
+  // Maintain indexed reverse_deps rows for local registry dependencies (excluding self-deps).
+  const revDepTargets = [
+    ...new Set(
+      manifest.deps
+        .filter((d) => !d.registry)
+        .map((d) => d.package ?? d.name)
+        .filter((targetPkg) => targetPkg !== name),
+    ),
+  ];
+  const revDepBatchItems: [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]] | BatchItem<"sqlite">[] = [];
+  for (let i = 0; i < revDepTargets.length; i += REVERSE_DEP_INSERT_CHUNK) {
+    const chunk = revDepTargets.slice(i, i + REVERSE_DEP_INSERT_CHUNK).map((depName) => ({
+      depName,
+      packageName: name,
+      version,
+    }));
+    revDepBatchItems.push(db.insert(reverseDeps).values(chunk).onConflictDoNothing());
+  }
+
   batchItems.push(
     auditLogInsert(db, {
       actorUserId: auth.userId,
@@ -195,7 +417,19 @@ export async function handlePublish(
   );
 
   try {
-    await db.batch(batchItems);
+    if (revDepBatchItems.length > 0) {
+      try {
+        await db.batch([...batchItems, ...revDepBatchItems]);
+      } catch (revErr) {
+        const revMsg = revErr instanceof Error ? revErr.message : String(revErr);
+        if (!revMsg.includes("no such table: reverse_deps")) {
+          throw revErr;
+        }
+        await db.batch(batchItems);
+      }
+    } else {
+      await db.batch(batchItems);
+    }
   } catch (err) {
     if (existedArchive === null) {
       const committed = await db
@@ -220,7 +454,27 @@ export async function handlePublish(
     throw err;
   }
 
-  await writeSparseIndexCas(env, name);
+  try {
+    await writeSparseIndexCas(env, name);
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: "sparse_index_update_failed",
+        package: name,
+        version,
+        archive_sha256: archiveSha256,
+        index_key: sparseIndexKey(name),
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
+    throw new HttpError(
+      503,
+      "index_update_failed",
+      `Package '${name}@${version}' committed to D1, but sparse index update failed; retry or repair index`,
+    );
+  }
+  await invalidatePackageEdgeCache(env, name);
+
   const staticBase = env.STATIC_BASE_URL.replace(/\/+$/, "");
   return jsonResponse(
     {
@@ -289,6 +543,7 @@ export async function handleYank(
   });
 
   await writeSparseIndexCas(env, name);
+  await invalidatePackageEdgeCache(env, name);
   return jsonResponse({ name, version, yanked, reason });
 }
 
@@ -365,6 +620,7 @@ export async function handleAddOwner(c: Context<AppEnv>, rawName: string): Promi
     }),
   ]);
 
+  await invalidatePackageEdgeCache(env, name);
   return jsonResponse({ name, added: targetUser.githubLogin }, 201);
 }
 
@@ -420,6 +676,7 @@ export async function handleRemoveOwner(
     ipHash,
   });
 
+  await invalidatePackageEdgeCache(env, name);
   return jsonResponse({ name, removed: targetUser.githubLogin });
 }
 
@@ -521,12 +778,11 @@ async function enrichPackageSummaries(
     return rows;
   }
   const names = rows.map((row) => row.name);
-  // D1 enforces a 100-bind-parameter ceiling per SQL statement; chunk safely <= 90.
-  const CHUNK_SIZE = 90;
+  // D1 enforces a 100-bind-parameter ceiling per SQL statement; chunk safely <= 80.
   const verRows: Array<{ packageName: string; version: string; yanked: number }> = [];
   const officialNames = new Set<string>();
-  for (let i = 0; i < names.length; i += CHUNK_SIZE) {
-    const chunk = names.slice(i, i + CHUNK_SIZE);
+  for (let i = 0; i < names.length; i += D1_IN_CHUNK_SIZE) {
+    const chunk = names.slice(i, i + D1_IN_CHUNK_SIZE);
     const [part, officialPart] = await Promise.all([
       db
         .select({
@@ -583,6 +839,10 @@ async function enrichPackageSummaries(
 }
 
 export async function handleSearchPackages(c: Context<AppEnv>): Promise<Response> {
+  const db = createDb(c.env.DB);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  await enforceRateLimit(db, `list:${ipHash}`, 60, 120, c.env.RL_PUBLIC);
+
   const q = c.req.query("q") ?? "";
   const rawSort = c.req.query("sort");
   const sortParam: "recent" | "name" | "downloads" =
@@ -593,9 +853,37 @@ export async function handleSearchPackages(c: Context<AppEnv>): Promise<Response
   const offset = Number.isInteger(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
 
   const trimmed = q.trim().slice(0, 64);
-  const pattern = `%${trimmed.replace(/[\\%_]/g, "\\$&")}%`;
-  const db = createDb(c.env.DB);
+  const apiBase = c.env.API_BASE_URL.replace(/\/+$/, "");
+  const isDefaultQuery = trimmed === "" && sortParam === "recent" && limit === 20 && offset === 0;
+  const cacheUrl = isDefaultQuery
+    ? `${apiBase}/api/v1/packages`
+    : `${apiBase}/api/v1/packages?${new URLSearchParams({
+        q: trimmed,
+        sort: sortParam,
+        limit: String(limit),
+        offset: String(offset),
+      }).toString()}`;
+  const cache = getDefaultCache();
+  const cacheKey = new Request(cacheUrl, { method: "GET" });
+  if (cache) {
+    const cached = await cache.match(cacheKey).catch(() => undefined);
+    if (cached) {
+      const cachedEtag = cached.headers.get("etag");
+      if (cachedEtag && matchesIfNoneMatch(c.req.raw, cachedEtag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            etag: cachedEtag,
+            "cache-control": API_CACHE_CONTROL,
+            "x-content-type-options": "nosniff",
+          },
+        });
+      }
+      return cached;
+    }
+  }
 
+  const pattern = `%${trimmed.replace(/[\\%_]/g, "\\$&")}%`;
   const [rawRows, matchTotalRow, pkgTotalRow, verTotalRow] = await Promise.all([
     queryPackages(c.env, q, limit, offset, sortParam),
     db
@@ -608,7 +896,7 @@ export async function handleSearchPackages(c: Context<AppEnv>): Promise<Response
   ]);
 
   const packageRows = await enrichPackageSummaries(db, rawRows);
-  return jsonResponse({
+  const body = JSON.stringify({
     packages: packageRows,
     limit,
     offset,
@@ -616,6 +904,28 @@ export async function handleSearchPackages(c: Context<AppEnv>): Promise<Response
     packages_total: pkgTotalRow?.total ?? 0,
     versions_total: verTotalRow?.total ?? 0,
   });
+  const etag = await computeWeakEtag(body);
+  const headers = {
+    "content-type": "application/json; charset=utf-8",
+    "x-content-type-options": "nosniff",
+    "cache-control": API_CACHE_CONTROL,
+    etag,
+  };
+  const resp = new Response(body, { status: 200, headers });
+  if (cache) {
+    await scheduleBackground(c, cache.put(cacheKey, resp.clone()));
+  }
+  if (matchesIfNoneMatch(c.req.raw, etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        etag,
+        "cache-control": API_CACHE_CONTROL,
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+  return resp;
 }
 
 export async function handleMyPackages(c: Context<AppEnv>): Promise<Response> {
@@ -721,11 +1031,12 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
 
   const depTargetNames = [...new Set(parsedDeps.map((d) => d.package ?? d.name).filter(Boolean))];
   const existingDepNames = new Set<string>();
-  if (depTargetNames.length > 0) {
+  for (let i = 0; i < depTargetNames.length; i += D1_IN_CHUNK_SIZE) {
+    const chunk = depTargetNames.slice(i, i + D1_IN_CHUNK_SIZE);
     const found = await db
       .select({ name: packages.name })
       .from(packages)
-      .where(inArray(packages.name, depTargetNames))
+      .where(inArray(packages.name, chunk))
       .all();
     for (const row of found) {
       existingDepNames.add(row.name);
@@ -747,19 +1058,35 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
     })
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
-  // Reverse dependencies ("dependents"): other packages whose latest active version depends on `name`.
-  const needle = `%"${name}"%`;
-  const candRows = await db
-    .select({
-      package_name: versions.packageName,
-      version: versions.version,
-      deps_json: versions.depsJson,
-      description: packages.description,
-    })
-    .from(versions)
-    .innerJoin(packages, eq(packages.name, versions.packageName))
-    .where(and(ne(versions.packageName, name), eq(versions.yanked, 0), sql`${versions.depsJson} LIKE ${needle}`))
-    .all();
+  // Reverse dependencies ("dependents"): indexed lookup via reverse_deps table.
+  let candRows: Array<{
+    package_name: string;
+    version: string;
+    deps_json: string;
+    description: string;
+  }> = [];
+  try {
+    candRows = await db
+      .select({
+        package_name: reverseDeps.packageName,
+        version: reverseDeps.version,
+        deps_json: versions.depsJson,
+        description: packages.description,
+      })
+      .from(reverseDeps)
+      .innerJoin(
+        versions,
+        and(eq(versions.packageName, reverseDeps.packageName), eq(versions.version, reverseDeps.version)),
+      )
+      .innerJoin(packages, eq(packages.name, reverseDeps.packageName))
+      .where(and(eq(reverseDeps.depName, name), ne(reverseDeps.packageName, name), eq(versions.yanked, 0)))
+      .all();
+  } catch (revErr) {
+    const revMsg = revErr instanceof Error ? revErr.message : String(revErr);
+    if (!revMsg.includes("no such table: reverse_deps")) {
+      throw revErr;
+    }
+  }
 
   const latestByDependent = new Map<
     string,
@@ -830,11 +1157,61 @@ export async function queryPackageDetail(env: Env, rawName: string): Promise<Pac
 }
 
 export async function handlePackageInfo(c: Context<AppEnv>, rawName: string): Promise<Response> {
-  const detail = await queryPackageDetail(c.env, rawName);
-  if (!detail) {
-    throw new HttpError(404, "not_found", `Package '${rawName}' not found`);
+  const { name } = validatePackageName(rawName);
+  const db = createDb(c.env.DB);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  await enforceRateLimit(db, `info:${ipHash}`, 60, 240, c.env.RL_PUBLIC);
+
+  const apiBase = c.env.API_BASE_URL.replace(/\/+$/, "");
+  const cache = getDefaultCache();
+  const cacheKey = new Request(`${apiBase}/api/v1/packages/${encodeURIComponent(name)}`, { method: "GET" });
+  if (cache) {
+    const cached = await cache.match(cacheKey).catch(() => undefined);
+    if (cached) {
+      const cachedEtag = cached.headers.get("etag");
+      if (cachedEtag && matchesIfNoneMatch(c.req.raw, cachedEtag)) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            etag: cachedEtag,
+            "cache-control": API_CACHE_CONTROL,
+            "x-content-type-options": "nosniff",
+          },
+        });
+      }
+      return cached;
+    }
   }
-  return jsonResponse(detail);
+
+  const detail = await queryPackageDetail(c.env, name);
+  if (!detail) {
+    throw new HttpError(404, "not_found", `Package '${name}' not found`);
+  }
+  const body = JSON.stringify(detail);
+  const etag = await computeWeakEtag(body);
+  const resp = new Response(body, {
+    status: 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "x-content-type-options": "nosniff",
+      "cache-control": API_CACHE_CONTROL,
+      etag,
+    },
+  });
+  if (cache) {
+    await scheduleBackground(c, cache.put(cacheKey, resp.clone()));
+  }
+  if (matchesIfNoneMatch(c.req.raw, etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        etag,
+        "cache-control": API_CACHE_CONTROL,
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+  return resp;
 }
 
 export async function handleDownload(
@@ -845,6 +1222,25 @@ export async function handleDownload(
   const { name } = validatePackageName(rawName);
   const version = validateVersionString(rawVersion);
   const db = createDb(c.env.DB);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  await enforceRateLimit(db, `dl:${ipHash}`, 60, 120, c.env.RL_PUBLIC);
+
+  const apiBase = c.env.API_BASE_URL.replace(/\/+$/, "");
+  const cache = getDefaultCache();
+  const cacheKey = new Request(
+    `${apiBase}/api/v1/packages/${encodeURIComponent(name)}/${encodeURIComponent(version)}/download`,
+    { method: "GET" },
+  );
+  if (cache) {
+    const cached = await cache.match(cacheKey).catch(() => undefined);
+    if (cached) {
+      if (recordPendingDownload(name, version)) {
+        await scheduleBackground(c, flushPendingDownloads(db));
+      }
+      return cached;
+    }
+  }
+
   const ver = await db
     .select({ archiveSha256: versions.archiveSha256 })
     .from(versions)
@@ -854,32 +1250,23 @@ export async function handleDownload(
     throw new HttpError(404, "not_found", `Version '${name}@${version}' not found`);
   }
 
-  const bump = db.batch([
-    db
-      .update(packages)
-      .set({ downloads: sql`${packages.downloads} + 1` })
-      .where(eq(packages.name, name)),
-    db
-      .update(versions)
-      .set({ downloads: sql`${versions.downloads} + 1` })
-      .where(and(eq(versions.packageName, name), eq(versions.version, version))),
-  ]);
-  try {
-    c.executionCtx.waitUntil(bump);
-  } catch {
-    await bump;
-  }
-
   const staticBase = c.env.STATIC_BASE_URL.replace(/\/+$/, "");
   const targetUrl = `${staticBase}/${archiveKey(name, version, ver.archiveSha256)}`;
-  return new Response(null, {
+  const resp = new Response(null, {
     status: 302,
     headers: {
       location: targetUrl,
-      "cache-control": "no-store",
+      "cache-control": API_CACHE_CONTROL,
       "x-content-type-options": "nosniff",
     },
   });
+  if (cache) {
+    await scheduleBackground(c, cache.put(cacheKey, resp.clone()));
+  }
+  if (recordPendingDownload(name, version)) {
+    await scheduleBackground(c, flushPendingDownloads(db));
+  }
+  return resp;
 }
 
 export function createPackageRoutes(): Hono<AppEnv> {

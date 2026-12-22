@@ -4,7 +4,7 @@ Cloudflare Worker control plane and web UI for the official Agni package registr
 
 - **Control plane & API (`https://pkg.agnilang.org`)**: Cloudflare Worker built with **Hono** and **Drizzle ORM** over **Cloudflare D1** (SQLite metadata, users, tokens, rate limits, audit log) and **Cloudflare R2** (`agni-pkg-static`).
 - **Static index & archives (`https://static.pkg.agnilang.org`)**: R2 bucket serving Cargo-style sparse NDJSON indexes (`index/...`) and immutable `.tar.gz` archives (`archives/...`) directly off the read path.
-- **Web UI (`web/`)**: **React 19** SPA (Vite, Tailwind CSS, React Router 7, TanStack Query, Agni Design System) built into `web/dist/` and served via Cloudflare Workers Static Assets (`ASSETS` binding, `run_worker_first = true`).
+- **Web UI (`web/`)**: **React 19** SPA (Vite, Tailwind CSS, React Router 7, TanStack Query, Agni Design System) built into `web/dist/` and served via Cloudflare Workers Static Assets (`ASSETS` binding, explicit non-static `run_worker_first` routes so `/assets/*` serves directly).
 
 Architecture spec: [docs/architecture/package-registry.md](../docs/architecture/package-registry.md).
 
@@ -98,7 +98,7 @@ Configure production secrets via `npx wrangler secret put <NAME>`:
 
 - `GITHUB_CLIENT_ID` — GitHub OAuth App client ID (`read:user` scope)
 - `GITHUB_CLIENT_SECRET` — GitHub OAuth App client secret
-- `COOKIE_SECRET` — HMAC secret for browser session cookies
+- `SESSION_SECRET` — HMAC secret for browser session cookies
 - `CF_CACHE_PURGE_TOKEN` — (optional) Cloudflare API token for purging updated sparse index entries on `static.pkg.agnilang.org`
 
 ## Deployment

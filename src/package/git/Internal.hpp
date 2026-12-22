@@ -51,7 +51,7 @@ struct Scratch
 {
     Fs::path m_Hooks; // never created: no hook can exist
     Fs::path m_Repository, m_Tree;
-    Fs::path m_Config; // never created: the child's (empty) global config file
+    Fs::path m_Config; // child's isolated global config file (empty unless remote auth/http config is written)
 };
 
 struct ScratchDir

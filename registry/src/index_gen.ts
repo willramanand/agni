@@ -2,7 +2,18 @@ import { eq } from "drizzle-orm";
 import { createDb, versions } from "./schema.js";
 import { compareSemVer, parseSemVer } from "./semver.js";
 import type { Env } from "./types.js";
-import { HttpError } from "./types.js";
+import { computeWeakEtag, HttpError, matchesIfNoneMatch } from "./types.js";
+
+const CONFIG_CACHE_CONTROL = "public, max-age=300, stale-while-revalidate=3600";
+
+function getDefaultCache(): Cache | null {
+  try {
+    const g = globalThis as unknown as { caches?: { default?: Cache } };
+    return g.caches?.default ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export function sparseIndexKey(name: string): string {
   if (name.length === 1) {
@@ -59,8 +70,8 @@ export function buildSparseIndexNdjson(pkgName: string, rows: readonly IndexVers
   return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
 }
 
-async function purgeEdgeUrl(env: Env, url: string): Promise<void> {
-  if (!env.CF_CACHE_PURGE_TOKEN || !env.CF_ZONE_ID) {
+async function purgeEdgeUrls(env: Env, urls: readonly string[]): Promise<void> {
+  if (!env.CF_CACHE_PURGE_TOKEN || !env.CF_ZONE_ID || urls.length === 0) {
     return;
   }
   try {
@@ -72,12 +83,32 @@ async function purgeEdgeUrl(env: Env, url: string): Promise<void> {
           authorization: `Bearer ${env.CF_CACHE_PURGE_TOKEN}`,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ files: [url] }),
+        body: JSON.stringify({ files: urls }),
       },
     );
   } catch {
     // Best-effort edge purge: TTL=60s bounds stale reads even on purge failure.
   }
+}
+
+async function purgeEdgeUrl(env: Env, url: string): Promise<void> {
+  await purgeEdgeUrls(env, [url]);
+}
+
+export async function invalidatePackageEdgeCache(env: Env, pkgName: string): Promise<void> {
+  const apiBase = env.API_BASE_URL.replace(/\/+$/, "");
+  const encoded = encodeURIComponent(pkgName);
+  const urls = [
+    `${apiBase}/api/v1/packages`,
+    `${apiBase}/api/v1/packages/${encoded}`,
+    `${apiBase}/packages/${encoded}`,
+    `${apiBase}/sitemap.xml`,
+  ];
+  const cache = getDefaultCache();
+  if (cache) {
+    await Promise.allSettled(urls.map((u) => cache.delete(new Request(u, { method: "GET" }))));
+  }
+  await purgeEdgeUrls(env, urls);
 }
 
 function buildConfigPayload(env: Env): string {
@@ -94,21 +125,46 @@ function buildConfigPayload(env: Env): string {
   );
 }
 
-/** Serves registry discovery metadata (`dl`, `api`, `index`) from R2 or computed env defaults. */
-export async function handleConfigJson(env: Env): Promise<Response> {
-  const cached = await env.STATIC_BUCKET.get("config.json");
-  const body = cached !== null ? await cached.text() : buildConfigPayload(env);
-  if (cached === null) {
-    await ensureConfigJson(env);
+/** Serves deterministic registry discovery metadata (`dl`, `api`, `index`) without R2 reads. */
+export async function handleConfigJson(env: Env, request?: Request | undefined): Promise<Response> {
+  const body = buildConfigPayload(env);
+  const etag = await computeWeakEtag(body);
+  const baseHeaders = {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": CONFIG_CACHE_CONTROL,
+    etag,
+    "x-content-type-options": "nosniff",
+  };
+
+  if (request && matchesIfNoneMatch(request, etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        "cache-control": CONFIG_CACHE_CONTROL,
+        etag,
+        "x-content-type-options": "nosniff",
+      },
+    });
   }
-  return new Response(body, {
+
+  const apiBase = env.API_BASE_URL.replace(/\/+$/, "");
+  const cache = getDefaultCache();
+  const cacheKey = new Request(`${apiBase}/config.json`, { method: "GET" });
+  if (cache) {
+    const cached = await cache.match(cacheKey).catch(() => undefined);
+    if (cached && cached.headers.get("etag") === etag) {
+      return cached;
+    }
+  }
+
+  const response = new Response(body, {
     status: 200,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "public, max-age=300",
-      "x-content-type-options": "nosniff",
-    },
+    headers: baseHeaders,
   });
+  if (cache) {
+    await cache.put(cacheKey, response.clone()).catch(() => undefined);
+  }
+  return response;
 }
 
 export async function ensureConfigJson(env: Env): Promise<void> {

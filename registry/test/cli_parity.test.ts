@@ -20,11 +20,13 @@ describe("C++ CLI client/server API parity", () => {
     vi.restoreAllMocks();
   });
 
-  it("serves GET /config.json with dl, api, and index endpoints even before first publish", async () => {
+  it("serves GET /config.json with dl, api, and index endpoints with ETag and zero R2 reads", async () => {
     const resp = await SELF.fetch("https://pkg.agnilang.org/config.json");
     expect(resp.status).toBe(200);
     expect(resp.headers.get("content-type")).toContain("application/json");
-    expect(resp.headers.get("cache-control")).toBe("public, max-age=300");
+    expect(resp.headers.get("cache-control")).toBe("public, max-age=300, stale-while-revalidate=3600");
+    const etag = resp.headers.get("etag");
+    expect(etag).not.toBeNull();
 
     const cfg = (await resp.json()) as { dl: string; api: string; index: string };
     expect(cfg).toEqual({
@@ -33,12 +35,12 @@ describe("C++ CLI client/server API parity", () => {
       index: "https://static.pkg.agnilang.org/index",
     });
 
-    // Cached R2 object should now exist for subsequent requests.
-    const r2Obj = await env.STATIC_BUCKET.get("config.json");
-    expect(r2Obj).not.toBeNull();
-    const cachedResp = await SELF.fetch("https://pkg.agnilang.org/config.json");
-    expect(cachedResp.status).toBe(200);
-    expect(await cachedResp.json()).toEqual(cfg);
+    const notModified = await SELF.fetch("https://pkg.agnilang.org/config.json", {
+      headers: { "if-none-match": etag! },
+    });
+    expect(notModified.status).toBe(304);
+    expect(notModified.headers.get("etag")).toBe(etag);
+    expect(await env.STATIC_BUCKET.get("config.json")).toBeNull();
   });
 
   it("accepts C++ CLI PKCE query params (?port=&code_challenge=&state=) using server OAuth state and echoing client_state", async () => {

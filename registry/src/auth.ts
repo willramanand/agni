@@ -1,5 +1,5 @@
 import { utf8ToBytes } from "@noble/hashes/utils.js";
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import {
@@ -28,6 +28,8 @@ const TOKEN_PREFIX = "agni_";
 const SESSION_COOKIE = "agni_session";
 const CSRF_COOKIE = "agni_csrf";
 const OAUTH_RETURN_COOKIE = "agni_oauth_next";
+const MAX_ACTIVE_TOKENS_PER_USER = 25;
+const LAST_USED_UPDATE_INTERVAL_MS = 3600 * 1000;
 
 function sanitizeReturnTo(raw: string | undefined): string | null {
   if (!raw) {
@@ -263,6 +265,7 @@ export async function authenticateBearer(
       tokenHash: tokens.tokenHash,
       scopes: tokens.scopes,
       expiresAt: tokens.expiresAt,
+      lastUsedAt: tokens.lastUsedAt,
       revokedAt: tokens.revokedAt,
       githubId: users.githubId,
       githubLogin: users.githubLogin,
@@ -273,6 +276,8 @@ export async function authenticateBearer(
     .get();
 
   if (!row || !constantTimeEqualStr(row.tokenHash, tokenHash)) {
+    const ipHash = sha256TextHex(clientIp(request)).slice(0, 16);
+    await enforceRateLimit(db, `badtoken:${ipHash}`, 300, 30, env.RL_AUTH);
     throw new HttpError(401, "unauthorized", "Invalid API token");
   }
   if (row.revokedAt !== null) {
@@ -287,11 +292,15 @@ export async function authenticateBearer(
     throw new HttpError(403, "insufficient_scope", `API token missing required '${requiredScope}' scope`);
   }
 
-  // Best-effort touch last_used_at.
-  await db
-    .update(tokens)
-    .set({ lastUsedAt: new Date().toISOString() })
-    .where(eq(tokens.id, row.tokenId));
+  // Throttle last_used_at updates to at most once per hour per token.
+  const nowMs = Date.now();
+  const lastUsedMs = row.lastUsedAt ? Date.parse(row.lastUsedAt) : NaN;
+  if (!Number.isFinite(lastUsedMs) || nowMs - lastUsedMs >= LAST_USED_UPDATE_INTERVAL_MS) {
+    await db
+      .update(tokens)
+      .set({ lastUsedAt: new Date(nowMs).toISOString() })
+      .where(eq(tokens.id, row.tokenId));
+  }
 
   return {
     kind: "bearer",
@@ -323,6 +332,19 @@ export async function mintApiToken(
   const sortedScopes = normalizeScopes(scopes);
 
   const db = createDb(env.DB);
+  const activeCountRow = await db
+    .select({ cnt: count() })
+    .from(tokens)
+    .where(and(eq(tokens.userId, userId), isNull(tokens.revokedAt)))
+    .get();
+  if ((activeCountRow?.cnt ?? 0) >= MAX_ACTIVE_TOKENS_PER_USER) {
+    throw new HttpError(
+      403,
+      "token_limit_exceeded",
+      `Maximum of ${MAX_ACTIVE_TOKENS_PER_USER} active API tokens per user; revoke an unused token first`,
+    );
+  }
+
   const inserted = await db
     .insert(tokens)
     .values({
@@ -354,7 +376,7 @@ export async function mintApiToken(
 
 async function upsertGitHubUser(
   env: Env,
-  ghUser: { id: number; login: string; name?: string | null },
+  ghUser: { id: number; login: string; name?: string | null; createdAt?: string | null },
 ): Promise<{ id: number; githubLogin: string }> {
   const now = new Date().toISOString();
   const db = createDb(env.DB);
@@ -364,6 +386,7 @@ async function upsertGitHubUser(
       githubId: ghUser.id,
       githubLogin: ghUser.login,
       displayName: ghUser.name ?? "",
+      githubCreatedAt: ghUser.createdAt ?? null,
       createdAt: now,
       updatedAt: now,
     })
@@ -372,6 +395,7 @@ async function upsertGitHubUser(
       set: {
         githubLogin: sql`excluded.github_login`,
         displayName: sql`excluded.display_name`,
+        githubCreatedAt: sql`COALESCE(excluded.github_created_at, ${users.githubCreatedAt})`,
         updatedAt: sql`excluded.updated_at`,
       },
     })
@@ -384,7 +408,9 @@ async function upsertGitHubUser(
   return row;
 }
 
-async function fetchGitHubUser(accessToken: string): Promise<{ id: number; login: string; name?: string | null }> {
+async function fetchGitHubUser(
+  accessToken: string,
+): Promise<{ id: number; login: string; name?: string | null; createdAt?: string | null }> {
   const resp = await fetch("https://api.github.com/user", {
     headers: {
       authorization: `Bearer ${accessToken}`,
@@ -395,7 +421,12 @@ async function fetchGitHubUser(accessToken: string): Promise<{ id: number; login
   if (!resp.ok) {
     throw new HttpError(502, "oauth_upstream_error", "Failed to fetch GitHub user profile");
   }
-  const data = (await resp.json()) as { id?: unknown; login?: unknown; name?: unknown };
+  const data = (await resp.json()) as {
+    id?: unknown;
+    login?: unknown;
+    name?: unknown;
+    created_at?: unknown;
+  };
   if (typeof data.id !== "number" || typeof data.login !== "string" || data.login.length === 0) {
     throw new HttpError(502, "oauth_upstream_error", "GitHub profile payload missing id/login");
   }
@@ -403,6 +434,7 @@ async function fetchGitHubUser(accessToken: string): Promise<{ id: number; login
     id: data.id,
     login: data.login,
     name: typeof data.name === "string" ? data.name : null,
+    createdAt: typeof data.created_at === "string" ? data.created_at : null,
   };
 }
 
@@ -413,7 +445,7 @@ export async function handleGitHubStart(c: Context<AppEnv>): Promise<Response> {
   }
   const db = createDb(env.DB);
   const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
-  await enforceRateLimit(db, `auth:${ipHash}`, 600, 20);
+  await enforceRateLimit(db, `auth:${ipHash}`, 600, 20, env.RL_AUTH);
 
   const challenge = c.req.query("code_challenge") ?? "";
   const portStr = c.req.query("loopback_port") ?? c.req.query("port") ?? null;
@@ -477,7 +509,7 @@ export async function handleGitHubCallback(c: Context<AppEnv>): Promise<Response
   }
   const db = createDb(env.DB);
   const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
-  await enforceRateLimit(db, `auth:${ipHash}`, 600, 20);
+  await enforceRateLimit(db, `auth:${ipHash}`, 600, 20, env.RL_AUTH);
 
   const code = c.req.query("code") ?? "";
   const state = c.req.query("state") ?? "";
@@ -592,7 +624,7 @@ export async function handleAuthExchange(c: Context<AppEnv>): Promise<Response> 
   const env = c.env;
   const db = createDb(env.DB);
   const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
-  await enforceRateLimit(db, `auth:exchange:${ipHash}`, 600, 20);
+  await enforceRateLimit(db, `auth:exchange:${ipHash}`, 600, 20, env.RL_AUTH);
 
   const body = await parseJsonBodyBounded<{
     code?: unknown;
@@ -665,7 +697,7 @@ export async function handleDeviceStart(c: Context<AppEnv>): Promise<Response> {
   }
   const db = createDb(env.DB);
   const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
-  await enforceRateLimit(db, `auth:${ipHash}`, 600, 20);
+  await enforceRateLimit(db, `auth:${ipHash}`, 600, 20, env.RL_AUTH);
 
   const body = await parseJsonBodyBounded<{ token_name?: unknown; scopes?: unknown }>(c.req.raw).catch(() => ({
     token_name: "agni-cli-device",
@@ -731,7 +763,7 @@ export async function handleDevicePoll(c: Context<AppEnv>): Promise<Response> {
   }
   const db = createDb(env.DB);
   const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
-  await enforceRateLimit(db, `auth:device-poll:${ipHash}`, 600, 20);
+  await enforceRateLimit(db, `auth:device-poll:${ipHash}`, 600, 20, env.RL_AUTH);
 
   const body = await parseJsonBodyBounded<{ device_code?: unknown; flow_token?: unknown; token_name?: unknown }>(c.req.raw);
   const flowToken =
@@ -814,6 +846,9 @@ export async function handleDevicePoll(c: Context<AppEnv>): Promise<Response> {
 }
 
 export async function handleWhoami(c: Context<AppEnv>): Promise<Response> {
+  const db = createDb(c.env.DB);
+  const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
+  await enforceRateLimit(db, `whoami:${ipHash}`, 60, 60, c.env.RL_PUBLIC);
   const auth = await authenticateBearer(c.req.raw, c.env);
   return jsonResponse({
     github_login: auth.githubLogin,
@@ -862,6 +897,8 @@ export async function handleLogout(c: Context<AppEnv>): Promise<Response> {
 export async function handleCreateToken(c: Context<AppEnv>): Promise<Response> {
   const env = c.env;
   const session = await requireOAuthSession(c.req.raw, env, true);
+  const db = createDb(env.DB);
+  await enforceRateLimit(db, `token:u:${session.userId}`, 3600, 20, env.RL_AUTH);
   const body = await parseJsonBodyBounded<{ name?: unknown; scopes?: unknown; ttl_days?: unknown }>(c.req.raw);
   if (typeof body.name !== "string" || body.name.trim().length === 0) {
     throw new HttpError(400, "invalid_request", "Token name must be a non-empty string");
@@ -906,6 +943,7 @@ export async function handleListTokens(c: Context<AppEnv>): Promise<Response> {
     .from(tokens)
     .where(eq(tokens.userId, session.userId))
     .orderBy(desc(tokens.id))
+    .limit(100)
     .all();
   return jsonResponse({ tokens: rows });
 }

@@ -256,6 +256,9 @@ set_tests_properties(g0-3-vendor-bindings PROPERTIES LABELS fast TIMEOUT 300)
 add_test(NAME registry-cli COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_registry_cli.py")
 set_tests_properties(registry-cli PROPERTIES LABELS fast TIMEOUT 300
   ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>")
+add_test(NAME registry-caching-hardening COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_registry_caching_and_hardening.py")
+set_tests_properties(registry-caching-hardening PROPERTIES LABELS fast TIMEOUT 300
+  ENVIRONMENT "AGNI_BUILD_DIR=$<TARGET_FILE_DIR:agni>")
 # Exercise the shipped command, including the native console or pseudoterminal.
 foreach(suite IN ITEMS check_help check_diagnostics check_graph_warnings test_source_resolution)
   add_test(NAME agni-${suite} COMMAND "${Python3_EXECUTABLE}" -I
@@ -376,3 +379,6 @@ foreach(suite IN ITEMS
     "$<TARGET_FILE:agni>")
   set_tests_properties("${test_name}" PROPERTIES LABELS fast TIMEOUT 300)
 endforeach()
+add_test(NAME git-private-auth COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_git_private_auth.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-git-private-auth-work")
+set_tests_properties(git-private-auth PROPERTIES LABELS fast TIMEOUT 180)

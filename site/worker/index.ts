@@ -90,6 +90,7 @@ export default {
       const injected = injectSeoHtml(html, url.pathname);
       const headers = new Headers(res.headers);
       headers.delete("content-length");
+      headers.delete("etag");
       headers.set("x-content-type-options", "nosniff");
       return new Response(request.method === "HEAD" ? null : injected, {
         status: res.status,

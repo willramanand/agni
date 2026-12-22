@@ -477,11 +477,12 @@ auto TryRegistryLoginDevice(const RegistryConfig& cfg) -> std::expected<std::str
     {
         return RegError("PKG0002", "malformed device flow start response from registry");
     }
-    const int64_t k_IntervalS = std::max<int64_t>(1, sj.IntegerAt("interval").value_or(5));
+    int64_t intervalS = std::clamp<int64_t>(sj.IntegerAt("interval").value_or(5), 1, 300);
     std::cerr << "Visit " << Shown(*verifyUri) << " and enter code: " << Shown(*userCode) << "\n";
 
     for (int attempt = 0; attempt < 60; ++attempt)
     {
+        int64_t waitS = intervalS;
         auto pj = Agni::Protocol::Json::Object();
         pj.Set("device_code", Agni::Protocol::Json::String(*devCode));
         pj.Set("token_name", Agni::Protocol::Json::String("agni-cli"));
@@ -516,20 +517,74 @@ auto TryRegistryLoginDevice(const RegistryConfig& cfg) -> std::expected<std::str
                 return TryRegistryWhoami(cfg, *tok);
             }
             const auto* status = res.StringAt("status");
-            if (!status || (*status != "pending" && *status != "authorization_pending"))
+            if (!status)
+            {
+                status = res.StringAt("error");
+            }
+            if (!status)
+            {
+                return RegError("PKG0002", "device flow poll failed: " + BodyErrorHint(*k_Poll));
+            }
+            if (*status == "slow_down")
+            {
+                intervalS = std::clamp<int64_t>(std::min<int64_t>(intervalS, 295) + 5, 1, 300);
+                waitS = intervalS;
+            }
+            else if (*status == "expired_token" || *status == "access_denied" || *status == "invalid_request")
+            {
+                return RegError("PKG0002", "device flow login failed (" + *status + "): " + BodyErrorHint(*k_Poll));
+            }
+            else if (*status != "pending" && *status != "authorization_pending")
             {
                 return RegError("PKG0002", "device flow poll failed: " + BodyErrorHint(*k_Poll));
             }
         }
-        else if (k_Poll->m_Status != 202 && k_Poll->m_Status != 400 && k_Poll->m_Status != 428)
+        else if (k_Poll->m_Status == 400)
+        {
+            const auto k_ResOutcome = Agni::Protocol::TryParseJson(JsonTextView(k_Poll->m_Body));
+            const std::string* errCode = nullptr;
+            if (k_ResOutcome.m_Value && k_ResOutcome.m_Value->IsObject())
+            {
+                errCode = k_ResOutcome.m_Value->StringAt("error");
+                if (!errCode)
+                {
+                    errCode = k_ResOutcome.m_Value->StringAt("status");
+                }
+            }
+            if (errCode && (*errCode == "authorization_pending" || *errCode == "pending"))
+            {
+                // Keep polling at current interval.
+            }
+            else if (errCode && *errCode == "slow_down")
+            {
+                intervalS = std::clamp<int64_t>(std::min<int64_t>(intervalS, 295) + 5, 1, 300);
+                waitS = intervalS;
+            }
+            else if (errCode &&
+                     (*errCode == "expired_token" || *errCode == "access_denied" || *errCode == "invalid_request"))
+            {
+                return RegError("PKG0002", "device flow login failed (" + *errCode + "): " + BodyErrorHint(*k_Poll));
+            }
+            else
+            {
+                return RegError("PKG0002", "device flow poll failed (HTTP 400): " + BodyErrorHint(*k_Poll));
+            }
+        }
+        else if (k_Poll->m_Status == 429)
+        {
+            const int64_t k_RetryAfter = RegistryInternal::ParseRetryAfterSeconds(k_Poll->m_Headers).value_or(5);
+            waitS = std::max<int64_t>(1, k_RetryAfter);
+        }
+        else if (k_Poll->m_Status != 202 && k_Poll->m_Status != 428)
         {
             return RegError("PKG0002", "device flow poll failed (HTTP " + std::to_string(k_Poll->m_Status) +
                                            "): " + BodyErrorHint(*k_Poll));
         }
+        const int64_t k_ClampedWait = std::clamp<int64_t>(waitS, 1, 300);
 #ifdef _WIN32
-        Sleep(static_cast<DWORD>(k_IntervalS * 1000));
+        Sleep(static_cast<DWORD>(k_ClampedWait * 1000));
 #else
-        sleep(static_cast<unsigned>(k_IntervalS));
+        sleep(static_cast<unsigned>(k_ClampedWait));
 #endif
     }
     return RegError("PKG0002", "device flow login timed out");

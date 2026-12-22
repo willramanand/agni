@@ -3,17 +3,21 @@
 #include "RegistrySource.hpp"
 
 #include "package/Discovery.hpp"
+#include "package/Paths.hpp"
 #include "platform/Subprocess.hpp"
 #include "protocol/Json.hpp"
 #include "TomlInclude.hpp"
 
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -26,11 +30,73 @@ namespace
 
 using RegistryInternal::BodyErrorHint;
 using RegistryInternal::HttpRequest;
+using RegistryInternal::HydrateConfigJson;
 using RegistryInternal::JsonTextView;
 using RegistryInternal::RegError;
+using RegistryInternal::RegistryDirId;
 using RegistryInternal::Shown;
 using RegistryInternal::TrimCopy;
 using RegistryInternal::UrlEncode;
+
+constexpr size_t k_MaxPublishDeps = 64;
+
+void InvalidateSparseIndexMeta(const RegistryConfig& cfg, std::string_view pkgName)
+{
+    const auto k_CacheRoot = TryRegistryCacheRoot();
+    const auto k_Rel = TrySparseIndexRelpath(pkgName);
+    if (!k_CacheRoot || !k_Rel)
+    {
+        return;
+    }
+    Fs::path metaFile = *k_CacheRoot / RegistryDirId(cfg.m_CanonicalUrl) / *k_Rel;
+    metaFile += ".meta";
+    std::error_code ec;
+    Fs::remove(metaFile, ec);
+}
+
+auto AsciiLowerCopy(std::string_view s) -> std::string
+{
+    std::string out(s);
+    for (char& c : out)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return out;
+}
+
+auto HasAgniSourceFile(const Fs::path& root) -> bool
+{
+    std::error_code ec;
+    Fs::recursive_directory_iterator it(root, Fs::directory_options::skip_permission_denied, ec);
+    const Fs::recursive_directory_iterator k_End;
+    for (; !ec && it != k_End; it.increment(ec))
+    {
+        const Fs::path& p = it->path();
+        const std::string k_Base = AsciiLowerCopy(p.filename().string());
+        std::error_code stEc;
+        const bool k_IsSymlink = Fs::is_symlink(p, stEc);
+        if (k_IsSymlink)
+        {
+            it.disable_recursion_pending();
+            continue;
+        }
+        const bool k_IsDir = Fs::is_directory(p, stEc);
+        if (k_IsDir)
+        {
+            if (k_Base == ".git" || k_Base == ".agni" || k_Base == "target" || k_Base == "build" ||
+                k_Base.starts_with("build-"))
+            {
+                it.disable_recursion_pending();
+            }
+            continue;
+        }
+        if (Fs::is_regular_file(p, stEc) && p.extension() == ".agni")
+        {
+            return true;
+        }
+    }
+    return false;
+}
 
 } // namespace
 
@@ -43,10 +109,45 @@ auto TryRegistryPublish(const Fs::path& projectRoot, const std::string& registry
     {
         return RegError("PKG0002", "cannot resolve project directory: " + projectRoot.string());
     }
+
+    // Resolve registry configuration without network first so auth and pre-flight checks fail fast.
+    auto cfgRes = TryResolveRegistryConfig(k_Root, registryOpt, dryRun, false);
+    if (!cfgRes)
+    {
+        return std::unexpected(cfgRes.error());
+    }
+    RegistryConfig cfg = std::move(*cfgRes);
+
+    std::optional<std::string> token;
+    if (!dryRun)
+    {
+        const auto k_Tok = TryLoadRegistryToken(cfg);
+        if (!k_Tok)
+        {
+            return std::unexpected(k_Tok.error());
+        }
+        if (!*k_Tok)
+        {
+            return RegError("PKG0002", "not logged in to " + cfg.m_CanonicalUrl + "; run `agni login`");
+        }
+        token = *k_Tok;
+    }
+
     const auto k_ManifestOpt = FindManifestFile(k_Root);
     if (!k_ManifestOpt)
     {
         return RegError("PKG0002", "no agni.toml found in " + k_Root.string());
+    }
+    std::error_code mfEc;
+    const auto k_MfSize = Fs::file_size(*k_ManifestOpt, mfEc);
+    if (mfEc)
+    {
+        return RegError("PKG0002", "cannot stat manifest " + k_ManifestOpt->string());
+    }
+    if (k_MfSize > k_MaxRegistryManifestBytes)
+    {
+        return RegError("PKG0001",
+                        "manifest exceeds maximum registry size of 256 KiB (" + std::to_string(k_MfSize) + " bytes)");
     }
     const std::ifstream k_Mf(*k_ManifestOpt, std::ios::binary);
     if (!k_Mf)
@@ -89,19 +190,107 @@ auto TryRegistryPublish(const Fs::path& projectRoot, const std::string& registry
         return RegError("PKG0001", "publish requires non-empty [package].license");
     }
 
+    // Validate declared entry (or default src/main.agni / src/lib.agni) exists inside the package.
+    Fs::path entryPath;
+    if (const auto* entryNode = pkg->get("entry"))
+    {
+        const auto* entryStr = entryNode->as_string();
+        if (!entryStr || TrimCopy(entryStr->get()).empty())
+        {
+            return RegError("PKG0001", "[package].entry must be a non-empty string path");
+        }
+        auto contained = Agni::Project::Internal::ContainedPath(k_Root, entryStr->get());
+        if (!contained)
+        {
+            return std::unexpected(contained.error());
+        }
+        entryPath = std::move(*contained);
+    }
+    else
+    {
+        std::error_code eec;
+        if (Fs::is_regular_file(k_Root / "src" / "main.agni", eec))
+        {
+            entryPath = k_Root / "src" / "main.agni";
+        }
+        else
+        {
+            entryPath = k_Root / "src" / "lib.agni";
+        }
+    }
+    {
+        std::error_code eec;
+        if (!Fs::is_regular_file(entryPath, eec))
+        {
+            return RegError("PKG0001", "missing package entry file: " + entryPath.string());
+        }
+        if (entryPath.extension() != ".agni")
+        {
+            return RegError("PKG0001", "package entry file must have .agni extension: " + entryPath.string());
+        }
+    }
+
     if (const auto* deps = manifest["dependencies"].as_table())
     {
+        if (deps->size() > k_MaxPublishDeps)
+        {
+            return RegError("PKG0001", "published packages cannot declare more than " +
+                                           std::to_string(k_MaxPublishDeps) + " dependencies (found " +
+                                           std::to_string(deps->size()) + ")");
+        }
         for (const auto& [alias, node] : *deps)
         {
-            if (const auto* tbl = node.as_table())
+            const std::string k_AliasStr(alias.str());
+            std::string depPkgName = k_AliasStr;
+            std::string reqVersion;
+            if (const auto* shorthand = node.as_string())
+            {
+                reqVersion = shorthand->get();
+            }
+            else if (const auto* tbl = node.as_table())
             {
                 if (tbl->contains("path") || tbl->contains("git"))
                 {
                     return RegError("PKG0001", "published packages cannot have `path` or `git` dependencies ('" +
-                                                   std::string(alias.str()) + "')");
+                                                   k_AliasStr + "')");
+                }
+                if (const auto* pkgOverride = (*tbl)["package"].as_string())
+                {
+                    depPkgName = pkgOverride->get();
+                }
+                else if (tbl->contains("package"))
+                {
+                    return RegError("PKG0001", "dependency '" + k_AliasStr + "' package must be a string");
+                }
+                if (const auto* ver = (*tbl)["version"].as_string())
+                {
+                    reqVersion = ver->get();
+                }
+                else
+                {
+                    return RegError("PKG0001", "dependency '" + k_AliasStr + "' requires a string `version`");
                 }
             }
+            else
+            {
+                return RegError("PKG0001", "dependency '" + k_AliasStr + "' must be a version string or table");
+            }
+            if (!ValidRegistryPackageName(depPkgName))
+            {
+                return RegError("PKG0001", "invalid dependency package name '" + Shown(depPkgName) + "'");
+            }
+            if (!ValidSemverReq(reqVersion))
+            {
+                return RegError("PKG0001", "dependency '" + k_AliasStr +
+                                               "' version must be a valid semver "
+                                               "requirement");
+            }
         }
+    }
+
+    if (!HasAgniSourceFile(k_Root))
+    {
+        return RegError("PKG0001", "package must contain at least one .agni source file");
     }
 
     if (!allowDirty)
@@ -138,21 +327,32 @@ auto TryRegistryPublish(const Fs::path& projectRoot, const std::string& registry
         }
     }
 
+    // Check sparse index before packing/uploading up to 10 MiB to fail fast on duplicate versions.
+    if (!dryRun)
+    {
+        if (const auto k_Existing = TryFetchSparseIndex(cfg, name->get(), false))
+        {
+            for (const auto& iv : *k_Existing)
+            {
+                if (iv.m_Vers == version->get())
+                {
+                    return RegError("PKG0001", "publish rejected (409 Conflict): " + name->get() + " " +
+                                                   version->get() + " already exists in registry");
+                }
+            }
+        }
+    }
+
     const auto k_Packed = TryPackPackageTarGz(k_Root);
     if (!k_Packed)
     {
         return std::unexpected(k_Packed.error());
     }
-    const auto k_Cfg = TryResolveRegistryConfig(k_Root, registryOpt, dryRun, !dryRun);
-    if (!k_Cfg)
-    {
-        return std::unexpected(k_Cfg.error());
-    }
 
     PublishSummary summary;
     summary.m_Name = name->get();
     summary.m_Version = version->get();
-    summary.m_Registry = k_Cfg->m_CanonicalUrl;
+    summary.m_Registry = cfg.m_CanonicalUrl;
     summary.m_ArchiveSha256 = k_Packed->m_ArchiveSha256;
     summary.m_TreeBlake3 = k_Packed->m_TreeBlake3;
     summary.m_UncompressedBytes = k_Packed->m_UncompressedBytes;
@@ -165,20 +365,19 @@ auto TryRegistryPublish(const Fs::path& projectRoot, const std::string& registry
         return summary;
     }
 
-    const auto k_Tok = TryLoadRegistryToken(*k_Cfg);
-    if (!k_Tok)
+    if (!cfg.m_ConfigHydrated && cfg.m_FillApi)
     {
-        return std::unexpected(k_Tok.error());
-    }
-    if (!*k_Tok)
-    {
-        return RegError("PKG0002", "not logged in to " + k_Cfg->m_CanonicalUrl + "; run `agni login`");
+        if (auto ok = HydrateConfigJson(cfg, false, true, cfg.m_FillApi, cfg.m_FillIndex, cfg.m_FillDl); !ok)
+        {
+            return std::unexpected(ok.error());
+        }
+        cfg.m_ConfigHydrated = true;
     }
 
     const std::string k_PutUrl =
-        k_Cfg->m_ApiUrl + "/packages/" + UrlEncode(summary.m_Name) + "/" + UrlEncode(summary.m_Version);
+        cfg.m_ApiUrl + "/packages/" + UrlEncode(summary.m_Name) + "/" + UrlEncode(summary.m_Version);
     const auto k_Resp = HttpRequest("PUT", k_PutUrl,
-                                    {{"Authorization", "Bearer " + **k_Tok},
+                                    {{"Authorization", "Bearer " + *token},
                                      {"Content-Type", "application/gzip"},
                                      {"X-Archive-Sha256", k_Packed->m_ArchiveSha256}},
                                     &k_Packed->m_Bytes, size_t{256} * 1024);
@@ -202,6 +401,7 @@ auto TryRegistryPublish(const Fs::path& projectRoot, const std::string& registry
         return RegError("PKG0002",
                         "publish failed (HTTP " + std::to_string(k_Resp->m_Status) + "): " + BodyErrorHint(*k_Resp));
     }
+    InvalidateSparseIndexMeta(cfg, summary.m_Name);
     return summary;
 }
 
@@ -242,6 +442,7 @@ auto TryRegistryYank(const RegistryConfig& cfg, const std::string& pkgName, cons
         return RegError("PKG0002", std::string(undo ? "unyank" : "yank") + " failed (HTTP " +
                                        std::to_string(k_Resp->m_Status) + "): " + BodyErrorHint(*k_Resp));
     }
+    InvalidateSparseIndexMeta(cfg, pkgName);
     return {};
 }
 
