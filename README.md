@@ -36,7 +36,7 @@ Use [`agni fmt --check`](docs/manual/02-toolchain.md#agni-fmt) to check formatti
 
 ## Language highlights
 
-- **Default-private modules**: Declarations and fields are private unless marked `pub`. Module paths use `::`; fields, methods, and associated constructors use `.`.
+- **Default-private modules**: Declarations and fields are private unless marked `pub`. Module paths and type-level members (`Type::new()`, `Enum::variant`, `T::Item`) use `::`; fields and instance methods use `.`.
 - **Explicit imports**: `import library::Value;` and `import library::read as read_value;` resolve module members cleanly with [executable import fixtures](examples/imports/README.md).
 - **Ownership, borrowing & `ref struct`**: Explicit `from` lifetimes, [`ref struct`](docs/manual/06-borrowing.md) borrowed fields, borrowed enum matching ([example](examples/borrowed-enums.agni)), and explicit `Result` propagation including borrowed errors ([direct](examples/returned-borrows.agni), [fallible](examples/borrowed-results.agni), [manual](docs/manual/09-errors.md#borrowing-a-result)).
 - **Target conditions**: `@target::os`, `@target::arch`, `@target::family`, `@target::feature`, `@build::profile`, and `@build::feature` ([Targets](docs/manual/12-targets.md)).

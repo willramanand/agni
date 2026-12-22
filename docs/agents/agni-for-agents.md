@@ -28,10 +28,10 @@ See [Choose a command](../manual/02-toolchain.md#choose-a-command) for routing a
 | `fn f(x: i32) -> i32` | `fn f(x: i32): i32` | spec 4 |
 | `let mut x = 1;` | `var x = 1;` (`let` never reassigns) | spec 4, manual 01 |
 | last expression as the result | `return value;` always (or an `=> expr` body) | spec 4 |
-| `impl I for T { fn m(..) }` | `struct T impl I { .. }` + module-scope `fn T.m(self: &T, ..)` | spec 11, manual 04 |
-| `impl T { fn new() }` | `fn T.new(): T` or `fn T.create(): T`, called `T.create()` | spec 4 |
-| `T::create()` / `String::new()` | Legacy: `T.create()` (`.` for type members, `::` for modules). Mode 2026: `T::create()` / `Enum::variant` | spec 4, migration |
-| `unsafe impl Send for T` | `struct T impl unsafe I` (only for an `unsafe interface`) | spec 11, manual 14 |
+| `impl I for T { fn m(..) }` | `struct T: I { .. }` + module-scope `fn T.m(..)` / `mut fn T.m(..)` / `move fn T.m(..)` | spec 11, manual 04 |
+| `impl T { fn new() }` | `fn T::new(): T` or `fn T::create(): T`, called `T::create()` | spec 4 |
+| `T::create()` / `Enum::A` | Mode 2026 (default): `T::create()`, `Enum::a` (`.` for instance fields/methods; legacy mode uses `.` for type members) | spec 4, migration |
+| `unsafe impl Send for T` | `struct T: unsafe I` (only for an `unsafe interface`; backed/C enums keep `impl unsafe I`) | spec 11, manual 14 |
 | `impl I for u32` (foreign type) | statement `u32 impl I;` in the interface's module | spec 11 |
 | `Result<T, E>` + `?` | `fn f(): T fails E` + prefix `try f()`; `return ok(v);` / `err(e)` | spec 8, manual 09 |
 | `From<E>` error conversion | error enum variant `io wraps IoError` | spec 8 |
@@ -44,15 +44,15 @@ See [Choose a command](../manual/02-toolchain.md#choose-a-command) for routing a
 | `Box<dyn FnMut()>` | `own FnMut()` made with `new fn [move x]() { .. }` | manual 18 |
 | `fn(i32) -> bool` pointer | `fn(i32): bool` | manual 18 |
 | C varargs / `&[T]` arg packs | `params values: Slice<i32>` (last parameter) | spec 4, manual 11 |
-| `Vec<T>` | `std::collection::ArrayList<T>` (`ArrayList<i32>.new()`, `push`, `pop(): T?`) | manual 19 |
-| `&str` / `String` | `StringView` / `std::string::String` (`String.from("a")`); naming the type needs `import std::string::StringView;` | manual 03 |
-| `impl<T> S<T> { fn get(&self) }` | `fn S.get(self: &S<T>)`: methods of `S<T>` already have `T` and its bounds (`fn S.get<T>` is E0101); call statics as `S<u32>.make(x)` | spec 11 |
-| `fn f(mut self)` | `fn T.f(var self: T)` (`var` on any parameter) | spec 4 |
+| `Vec<T>` | `std::collection::ArrayList<T>` (`ArrayList<i32>::new()`, `push`, `try_push`, `pop(): T?`) | manual 19 |
+| `&str` / `String` | `StringView` / `std::string::String` (`String::from("a")`); naming the type needs `import std::string::StringView;` | manual 03 |
+| `impl<T> S<T> { fn get(&self) }` | `fn S.get()`: methods of `S<T>` already have `T` and its bounds (`fn S.get<T>` is E0101); call statics as `S<u32>::make(x)` | spec 11 |
+| `fn f(mut self)` | `move fn T.f()` (implicit `Self`) or `fn T.f(var self: T)` when mutating by-value `self` | spec 4 |
 | `&[T]` / `&mut [T]` | `Slice<T>` / `SliceMut<T>`; `&arr`, `arr[a..b]` | manual 11 |
 | `[T; N]` | `T[N]`, literal `[0; 8]` | manual 11 |
 | Zig `Allocator`, arena | `std::memory::AllocRef`, `std::memory::arena::Arena` | manual 14, 19 |
 | `T: Trait + Other` | `T: Trait + Other` (same) | manual 04 |
-| `T::new()` in a generic body | `T.make(v)` (receiver-less requirement in `T`'s bound) | spec 11 |
+| `T::new()` in a generic body | `T::make(v)` (receiver-less requirement `fn Self::make(...)` in `T`'s bound) | spec 11 |
 | `Option<T>`, `Some(x)`, `None` | `T?`, plain `x`, `null`; `v ?? d`, `if let x = v { }` | manual 08 |
 | `match e { E::A => .. }` | `match e { .a => .., .b { x } => .., }` | manual 08 |
 | `defer` (Zig) / RAII | `defer call();` (no `errdefer`: `drop`, flag + `defer`, or `linear` guard) | manual 07 |
@@ -152,7 +152,7 @@ impl Shape for Square {
 fn main() {}
 ```
 
-An `unsafe interface` (like `std::memory::Allocator`) is implemented with `impl unsafe`; a plain `impl` is
+An `unsafe interface` (like `std::memory::Allocator`) is implemented with `: unsafe` (`struct Three: unsafe Narrow`, or `impl unsafe` on backed/C enums); a plain conformance without `unsafe` is
 `E0422`, and Rust's `impl I for T` / `unsafe impl I for T` block is a parse error (`E0003`) with a note.
 
 ```agni run expect-exit=3
@@ -497,9 +497,9 @@ fn main(): i32 {
 
 ## Common agent mistakes
 
-- Rust spellings: `->`, `let mut`, `impl I for T`, `unsafe impl`, postfix `?`, `'a`, `|x|`, `S::new()`,
+- Rust spellings: `->`, `let mut`, `impl I for T`, `unsafe impl`, postfix `?`, `'a`, `|x|`,
   `name!()`, `Vec` / `str` / `Box` / `Option`. Each is rejected with a `note:` naming the Agni form
-  (manual ch 13).
+  (manual ch 13). Note that `Type::new()` is valid in default 2026 mode (`Type.new()` is legacy mode).
 - Forgetting `move`: passing or assigning a move type (`own T`, a struct with a destructor, `String`,
   `ArrayList`) without `move` is `E0205`; a fresh value (`new T { .. }`) needs none.
 - Return an owned binding or field directly when `move` would be legal. For example, `return self.field;`
@@ -558,11 +558,13 @@ When targeting `language = "2026"`, emit these idiomatic forms:
 - **Struct field shorthand:** `Point { x, y }`.
 - **Contextual calls:** `.create(100)` when the expected type is known.
 - **Parameter defaults:** trailing constant defaults only, direct calls only, forbidden on interface
-  requirements and concrete implementations of interface requirements, and no named arguments.
-- **Shorthand closures:** `x => x.active`, `(a, b) => a.key < b.key`, `() => refresh()`, and block
-  bodies `x => { process(x); }` when parameter types are inferred from context.
+  requirements and concrete implementations of interface requirements, and no named arguments. Function
+  values, callbacks, and interface dispatch require full arity.
+- **Closures:** prefer explicit `fn(x: i32): i32 => x + 1` in portable code; shorthand closures
+  (`x => x.active`) exist in 2026 mode when parameter types are inferred from context, subject to project
+  style approval. Keep generic `_` placeholders out of recommendations (preserve ordinary `_` wildcards).
 
-```agni ignore
+```agni run expect-exit=42
 module agents::mode_2026;
 
 interface Damageable { mut fn take_damage(amount: i32); }
@@ -582,15 +584,18 @@ mut fn Point.shift(dx: i32) { self.x += dx; }
 move fn Point.take_x(): i32 => self.x;
 
 interface Describe { fn tag(): i32; }
-enum Code: u16 impl Describe { ok = 0 }
+enum Code: u16 impl Describe { ok = 0, }
 fn Code.tag(): i32 => self.raw() as i32;
-c enum Color: u32 impl Describe { red = 1 }
+c enum Color: u32 impl Describe { red = 1, }
 fn Color.tag(): i32 => self.raw() as i32;
 
 fn main(): i32 {
-    var p: Point = .create(40);
-    p.shift(2);
-    return p.take_x();
+    var hero = Player { health: Health { value: 10 } };
+    hero.take_damage(3);
+    hero.heal(5);
+    var p: Point = .create(30);
+    p.shift(hero.health.value);
+    return p.take_x() + Code::ok.tag() + Color::red.tag() - 1;
 }
 ```
 
