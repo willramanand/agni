@@ -115,6 +115,28 @@
       "then": {
         "properties": { "data": { "$ref": "#/$defs/explain_payload" } }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": { "const": "api" },
+          "status": { "enum": ["ok", "partial"] }
+        }
+      },
+      "then": {
+        "properties": { "data": { "$ref": "#/$defs/api_payload" } }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": { "const": "search" },
+          "status": { "enum": ["ok", "partial"] }
+        }
+      },
+      "then": {
+        "properties": { "data": { "$ref": "#/$defs/search_payload" } }
+      }
     }
   ],
   "$defs": {
@@ -382,6 +404,329 @@
           "items": { "type": "string" }
         },
         "example_ids": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "symbol_source_loc": {
+      "type": "object",
+      "required": ["path", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "symbol_receiver": {
+      "type": "object",
+      "required": ["origin", "type", "mode", "pinned", "field_view"],
+      "additionalProperties": false,
+      "properties": {
+        "origin": { "type": "string" },
+        "type": { "type": "string" },
+        "mode": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "field_view": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "symbol_default": {
+      "type": "object",
+      "required": ["spelling", "type", "value_kind", "value_text", "target"],
+      "additionalProperties": false,
+      "properties": {
+        "spelling": { "type": "string" },
+        "type": { "type": "string" },
+        "value_kind": { "type": "string" },
+        "value_text": { "type": "string" },
+        "target": { "type": "string" }
+      }
+    },
+    "symbol_parameter": {
+      "type": "object",
+      "required": ["position", "name", "type", "mode", "transfer", "pinned", "params", "default"],
+      "additionalProperties": false,
+      "properties": {
+        "position": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "mode": { "type": "string" },
+        "transfer": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "params": { "type": "boolean" },
+        "default": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/symbol_default" }
+          ]
+        }
+      }
+    },
+    "symbol_arity": {
+      "type": "object",
+      "required": [
+        "required_direct",
+        "full",
+        "unavailable_reason",
+        "params_variadic",
+        "params_position",
+        "params_element_type",
+        "c_variadic"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "required_direct": { "type": ["integer", "null"], "minimum": 0 },
+        "full": { "type": "integer", "minimum": 0 },
+        "unavailable_reason": { "type": ["string", "null"] },
+        "params_variadic": { "type": "boolean" },
+        "params_position": { "type": ["integer", "null"], "minimum": 0 },
+        "params_element_type": { "type": "string" },
+        "c_variadic": { "type": "boolean" }
+      }
+    },
+    "symbol_dispatch": {
+      "type": "object",
+      "required": ["origin", "interface", "delegated_via"],
+      "additionalProperties": false,
+      "properties": {
+        "origin": { "type": "string" },
+        "interface": { "type": ["string", "null"] },
+        "delegated_via": { "type": ["string", "null"] }
+      }
+    },
+    "symbol_contract": {
+      "type": "object",
+      "required": ["provenance", "alloc", "panics", "blocks", "thread"],
+      "additionalProperties": false,
+      "properties": {
+        "provenance": { "type": "string" },
+        "alloc": { "type": "string" },
+        "panics": { "type": "string" },
+        "blocks": { "type": "string" },
+        "thread": { "type": "string" }
+      }
+    },
+    "symbol_member_summary": {
+      "type": "object",
+      "required": ["name", "kind", "path", "signature", "associated"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "type": "string" },
+        "path": { "type": "string" },
+        "signature": { "type": "string" },
+        "associated": { "type": "boolean" }
+      }
+    },
+    "symbol_record": {
+      "type": "object",
+      "required": [
+        "id",
+        "package",
+        "module",
+        "owner",
+        "name",
+        "kind",
+        "path",
+        "definition",
+        "public_paths",
+        "imports",
+        "signature",
+        "generics",
+        "receiver",
+        "arity",
+        "parameters",
+        "return_type",
+        "fails",
+        "fails_known",
+        "from",
+        "unsafe",
+        "async",
+        "const",
+        "linear_type",
+        "linear_consumer",
+        "builtin",
+        "associated",
+        "dispatch",
+        "contract",
+        "summary",
+        "doc",
+        "source",
+        "targets",
+        "related",
+        "members"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "package": { "type": "string" },
+        "module": { "type": "string" },
+        "owner": { "type": ["string", "null"] },
+        "name": { "type": "string" },
+        "kind": { "type": "string" },
+        "path": { "type": "string" },
+        "definition": { "type": "string" },
+        "public_paths": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "imports": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "signature": { "type": "string" },
+        "generics": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "receiver": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/symbol_receiver" }
+          ]
+        },
+        "arity": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/symbol_arity" }
+          ]
+        },
+        "parameters": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/symbol_parameter" }
+        },
+        "return_type": { "type": ["string", "null"] },
+        "fails": { "type": ["string", "null"] },
+        "fails_known": { "type": "boolean" },
+        "from": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "unsafe": { "type": "boolean" },
+        "async": { "type": "boolean" },
+        "const": { "type": "boolean" },
+        "linear_type": { "type": "boolean" },
+        "linear_consumer": { "type": "boolean" },
+        "builtin": { "type": "boolean" },
+        "associated": { "type": "boolean" },
+        "dispatch": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/symbol_dispatch" }
+          ]
+        },
+        "contract": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/symbol_contract" }
+          ]
+        },
+        "summary": { "type": "string" },
+        "doc": { "type": "string" },
+        "source": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/symbol_source_loc" }
+          ]
+        },
+        "targets": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "related": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "members": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/symbol_member_summary" }
+        },
+        "members_offset": { "type": "integer", "minimum": 0 },
+        "members_returned": { "type": "integer", "minimum": 0 },
+        "members_total": { "type": "integer", "minimum": 0 },
+        "members_next_offset": { "type": ["integer", "null"], "minimum": 0 },
+        "missing_scopes": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "std_index_emit_payload": {
+      "type": "object",
+      "required": [
+        "out_dir",
+        "index_path",
+        "coverage_path",
+        "target",
+        "language_mode",
+        "input_digest",
+        "symbol_count",
+        "coverage_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "out_dir": { "type": "string" },
+        "index_path": { "type": "string" },
+        "coverage_path": { "type": "string" },
+        "target": { "type": "string" },
+        "language_mode": { "type": "string" },
+        "input_digest": { "type": "string" },
+        "symbol_count": { "type": "integer", "minimum": 0 },
+        "coverage_count": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "api_payload": {
+      "oneOf": [
+        { "$ref": "#/$defs/symbol_record" },
+        { "$ref": "#/$defs/std_index_emit_payload" }
+      ]
+    },
+    "search_hit": {
+      "type": "object",
+      "required": [
+        "path",
+        "definition",
+        "kind",
+        "package",
+        "module",
+        "signature",
+        "summary",
+        "match_reason",
+        "next_argv"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string" },
+        "definition": { "type": "string" },
+        "kind": { "type": "string" },
+        "package": { "type": "string" },
+        "module": { "type": "string" },
+        "signature": { "type": "string" },
+        "summary": { "type": "string" },
+        "match_reason": { "type": "string" },
+        "next_argv": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "search_payload": {
+      "type": "object",
+      "required": ["items", "offset", "returned", "total", "next_offset"],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/search_hit" }
+        },
+        "offset": { "type": "integer", "minimum": 0 },
+        "returned": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 },
+        "next_offset": { "type": ["integer", "null"], "minimum": 0 },
+        "missing_scopes": {
           "type": "array",
           "items": { "type": "string" }
         }

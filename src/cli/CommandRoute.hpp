@@ -9,6 +9,8 @@ enum class CommandRoute
     Formatter,
     Guide,
     Examples,
+    Api,
+    Search,
     Explain,
     LanguageServer,
     BindC,

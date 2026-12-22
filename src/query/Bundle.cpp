@@ -21,6 +21,8 @@ namespace
 
 namespace Fs = std::filesystem;
 
+constexpr size_t k_MaxStdIndexFileBytes = size_t{32} * 1024 * 1024;
+
 auto NormalizeDir(const Fs::path& dir) -> Fs::path
 {
     std::error_code ec;
@@ -39,34 +41,67 @@ auto HasBundleManifest(const Fs::path& dir) -> bool
     return Fs::is_regular_file(dir / "bundle.json", ec) && !ec;
 }
 
-auto MakeBundleError(std::string_view code, std::string message) -> BundleResult
+auto MakeQueryError(std::string_view code, std::string message) -> QueryError
 {
-    return BundleResult{
-        .m_Bundle = std::nullopt,
-        .m_Error =
-            QueryError{
-                .m_Code = std::string(code),
-                .m_Message = std::move(message),
-                .m_CauseCode = std::nullopt,
-                .m_Candidates = {},
-                .m_NextArgv = {},
-            },
+    return QueryError{
+        .m_Code = std::string(code),
+        .m_Message = std::move(message),
+        .m_CauseCode = std::nullopt,
+        .m_Candidates = {},
+        .m_NextArgv = {},
     };
 }
 
-auto LoadVerifiedFile(const Fs::path& root, const Protocol::Json& manifest, std::string_view fileName,
+auto LoadBundleManifest(Fs::path& outRoot, Protocol::Json& outManifest) -> std::optional<QueryError>
+{
+    const auto k_Root = LocateBundleDir();
+    if (!k_Root.has_value())
+    {
+        return MakeQueryError("bundle_missing", "agent bundle not found; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
+    }
+
+    const Fs::path k_ManifestPath = *k_Root / "bundle.json";
+    const BoundedRead k_ManifestRead = ReadBounded(k_ManifestPath, k_MaxBundleFileBytes);
+    if (k_ManifestRead.m_Status == BoundedRead::Status::TooLarge)
+    {
+        return MakeQueryError("index_mismatch",
+                              "agent bundle manifest exceeds size limit; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
+    }
+    if (k_ManifestRead.m_Status != BoundedRead::Status::Ok)
+    {
+        return MakeQueryError("bundle_missing",
+                              "cannot read agent bundle manifest; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
+    }
+
+    auto parsedManifest = Protocol::TryParseJson(k_ManifestRead.m_Text);
+    if (!parsedManifest.m_Value.has_value() || !parsedManifest.m_Value->IsObject())
+    {
+        return MakeQueryError("index_mismatch",
+                              "invalid agent bundle manifest JSON; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
+    }
+
+    const std::string* const k_Version = parsedManifest.m_Value->StringAt("schema_version");
+    if (k_Version == nullptr || *k_Version != k_QuerySchemaVersion)
+    {
+        return MakeQueryError("index_mismatch", "incompatible agent bundle schema_version; expected \"" +
+                                                    std::string(k_QuerySchemaVersion) +
+                                                    "\"; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
+    }
+
+    outRoot = *k_Root;
+    outManifest = std::move(*parsedManifest.m_Value);
+    return std::nullopt;
+}
+
+auto LoadVerifiedFile(const Fs::path& root, const Protocol::Json& manifest, std::string_view fileName, size_t maxBytes,
                       Protocol::Json& out) -> std::optional<QueryError>
 {
     const Protocol::Json* const k_Files = manifest.Get("files");
     if (k_Files == nullptr || !k_Files->IsObject())
     {
-        return QueryError{
-            .m_Code = "index_mismatch",
-            .m_Message = "agent bundle manifest missing \"files\" object; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR",
-            .m_CauseCode = std::nullopt,
-            .m_Candidates = {},
-            .m_NextArgv = {},
-        };
+        return MakeQueryError(
+            "index_mismatch",
+            "agent bundle manifest missing \"files\" object; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
     }
 
     const Protocol::Json* const k_Entry = k_Files->Get(fileName);
@@ -74,64 +109,44 @@ auto LoadVerifiedFile(const Fs::path& root, const Protocol::Json& manifest, std:
         k_Entry != nullptr && k_Entry->IsObject() ? k_Entry->StringAt("sha256") : nullptr;
     if (k_ExpectedSha == nullptr || k_ExpectedSha->empty())
     {
-        return QueryError{
-            .m_Code = "index_mismatch",
-            .m_Message = "agent bundle manifest missing sha256 entry for " + std::string(fileName) +
-                         "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR",
-            .m_CauseCode = std::nullopt,
-            .m_Candidates = {},
-            .m_NextArgv = {},
-        };
+        return MakeQueryError("index_mismatch", "agent bundle manifest missing sha256 entry for " +
+                                                    std::string(fileName) +
+                                                    "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
     }
 
     const Fs::path k_FilePath = root / Fs::path{fileName};
-    const BoundedRead k_Read = ReadBounded(k_FilePath, k_MaxBundleFileBytes);
+    const BoundedRead k_Read = ReadBounded(k_FilePath, maxBytes);
     if (k_Read.m_Status == BoundedRead::Status::TooLarge)
     {
-        return QueryError{
-            .m_Code = "index_mismatch",
-            .m_Message = "agent bundle file exceeds size limit: " + std::string(fileName) +
-                         "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR",
-            .m_CauseCode = std::nullopt,
-            .m_Candidates = {},
-            .m_NextArgv = {},
-        };
+        return MakeQueryError("index_mismatch", "agent bundle file exceeds size limit: " + std::string(fileName) +
+                                                    "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
     }
     if (k_Read.m_Status != BoundedRead::Status::Ok)
     {
-        return QueryError{
-            .m_Code = "bundle_missing",
-            .m_Message = "missing or unreadable agent bundle file: " + std::string(fileName) +
-                         "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR",
-            .m_CauseCode = std::nullopt,
-            .m_Candidates = {},
-            .m_NextArgv = {},
-        };
+        return MakeQueryError("bundle_missing", "missing or unreadable agent bundle file: " + std::string(fileName) +
+                                                    "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
     }
 
     const std::string k_ActualSha = Sha256Hex(k_Read.m_Text);
     if (k_ActualSha != *k_ExpectedSha)
     {
-        return QueryError{
-            .m_Code = "index_mismatch",
-            .m_Message = "SHA-256 mismatch for agent bundle file " + std::string(fileName) +
-                         "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR",
-            .m_CauseCode = std::nullopt,
-            .m_Candidates = {},
-            .m_NextArgv = {},
-        };
+        return MakeQueryError("index_mismatch", "SHA-256 mismatch for agent bundle file " + std::string(fileName) +
+                                                    "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
     }
 
-    auto parsed = Protocol::TryParseJson(k_Read.m_Text);
+    Protocol::JsonLimits limits{};
+    if (maxBytes > k_MaxBundleFileBytes)
+    {
+        limits.m_MaxString = maxBytes;
+        limits.m_MaxArray = 200000;
+        limits.m_MaxNodes = 2000000;
+    }
+
+    auto parsed = Protocol::TryParseJson(k_Read.m_Text, limits);
     if (!parsed.m_Value.has_value())
     {
-        return QueryError{
-            .m_Code = "index_mismatch",
-            .m_Message = "invalid JSON in agent bundle file " + std::string(fileName) + ": " + parsed.m_Error,
-            .m_CauseCode = std::nullopt,
-            .m_Candidates = {},
-            .m_NextArgv = {},
-        };
+        return MakeQueryError("index_mismatch",
+                              "invalid JSON in agent bundle file " + std::string(fileName) + ": " + parsed.m_Error);
     }
 
     out = std::move(*parsed.m_Value);
@@ -181,67 +196,123 @@ auto LocateBundleDir() -> std::optional<Fs::path>
 
 auto LoadAgentBundle(bool requireGuide, bool requireExamples, bool requireExplainLinks) -> BundleResult
 {
-    const auto k_Root = LocateBundleDir();
-    if (!k_Root.has_value())
-    {
-        return MakeBundleError("bundle_missing", "agent bundle not found; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
-    }
-
-    const Fs::path k_ManifestPath = *k_Root / "bundle.json";
-    const BoundedRead k_ManifestRead = ReadBounded(k_ManifestPath, k_MaxBundleFileBytes);
-    if (k_ManifestRead.m_Status == BoundedRead::Status::TooLarge)
-    {
-        return MakeBundleError("index_mismatch",
-                               "agent bundle manifest exceeds size limit; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
-    }
-    if (k_ManifestRead.m_Status != BoundedRead::Status::Ok)
-    {
-        return MakeBundleError("bundle_missing",
-                               "cannot read agent bundle manifest; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
-    }
-
-    auto parsedManifest = Protocol::TryParseJson(k_ManifestRead.m_Text);
-    if (!parsedManifest.m_Value.has_value() || !parsedManifest.m_Value->IsObject())
-    {
-        return MakeBundleError("index_mismatch",
-                               "invalid agent bundle manifest JSON; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
-    }
-
-    const std::string* const k_Version = parsedManifest.m_Value->StringAt("schema_version");
-    if (k_Version == nullptr || *k_Version != k_QuerySchemaVersion)
-    {
-        return MakeBundleError("index_mismatch", "incompatible agent bundle schema_version; expected \"" +
-                                                     std::string(k_QuerySchemaVersion) +
-                                                     "\"; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
-    }
-
     LoadedBundle bundle;
-    bundle.m_Root = *k_Root;
-    bundle.m_Manifest = std::move(*parsedManifest.m_Value);
+    if (auto err = LoadBundleManifest(bundle.m_Root, bundle.m_Manifest))
+    {
+        return BundleResult{.m_Bundle = std::nullopt, .m_Error = std::move(err)};
+    }
 
     if (requireGuide)
     {
-        if (auto err = LoadVerifiedFile(bundle.m_Root, bundle.m_Manifest, "guide.json", bundle.m_Guide))
+        if (auto err =
+                LoadVerifiedFile(bundle.m_Root, bundle.m_Manifest, "guide.json", k_MaxBundleFileBytes, bundle.m_Guide))
         {
             return BundleResult{.m_Bundle = std::nullopt, .m_Error = std::move(err)};
         }
     }
     if (requireExamples)
     {
-        if (auto err = LoadVerifiedFile(bundle.m_Root, bundle.m_Manifest, "examples.json", bundle.m_Examples))
+        if (auto err = LoadVerifiedFile(bundle.m_Root, bundle.m_Manifest, "examples.json", k_MaxBundleFileBytes,
+                                        bundle.m_Examples))
         {
             return BundleResult{.m_Bundle = std::nullopt, .m_Error = std::move(err)};
         }
     }
     if (requireExplainLinks)
     {
-        if (auto err = LoadVerifiedFile(bundle.m_Root, bundle.m_Manifest, "explain_links.json", bundle.m_ExplainLinks))
+        if (auto err = LoadVerifiedFile(bundle.m_Root, bundle.m_Manifest, "explain_links.json", k_MaxBundleFileBytes,
+                                        bundle.m_ExplainLinks))
         {
             return BundleResult{.m_Bundle = std::nullopt, .m_Error = std::move(err)};
         }
     }
 
     return BundleResult{.m_Bundle = std::move(bundle), .m_Error = std::nullopt};
+}
+
+auto LoadAgentStdIndex(std::string_view targetName) -> StdIndexBundleResult
+{
+    Fs::path root;
+    Protocol::Json manifest;
+    if (auto err = LoadBundleManifest(root, manifest))
+    {
+        return StdIndexBundleResult{
+            .m_StdIndex = std::nullopt,
+            .m_StdCoverage = std::nullopt,
+            .m_Error = std::move(err),
+            .m_NotInManifest = false,
+        };
+    }
+
+    const Protocol::Json* const k_Files = manifest.Get("files");
+    if (k_Files == nullptr || !k_Files->IsObject())
+    {
+        return StdIndexBundleResult{
+            .m_StdIndex = std::nullopt,
+            .m_StdCoverage = std::nullopt,
+            .m_Error = MakeQueryError(
+                "index_mismatch",
+                "agent bundle manifest missing \"files\" object; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR"),
+            .m_NotInManifest = false,
+        };
+    }
+
+    std::string chosenIndexFile;
+    if (!targetName.empty())
+    {
+        const std::string k_TargetIndexFile = "std-index-" + std::string(targetName) + ".json";
+        if (k_Files->Get(k_TargetIndexFile) != nullptr)
+        {
+            chosenIndexFile = k_TargetIndexFile;
+        }
+    }
+    if (chosenIndexFile.empty() && k_Files->Get("std-index.json") != nullptr)
+    {
+        chosenIndexFile = "std-index.json";
+    }
+    if (chosenIndexFile.empty())
+    {
+        return StdIndexBundleResult{
+            .m_StdIndex = std::nullopt,
+            .m_StdCoverage = std::nullopt,
+            .m_Error = std::nullopt,
+            .m_NotInManifest = true,
+        };
+    }
+
+    Protocol::Json stdIndex;
+    if (auto err = LoadVerifiedFile(root, manifest, chosenIndexFile, k_MaxStdIndexFileBytes, stdIndex))
+    {
+        return StdIndexBundleResult{
+            .m_StdIndex = std::nullopt,
+            .m_StdCoverage = std::nullopt,
+            .m_Error = std::move(err),
+            .m_NotInManifest = false,
+        };
+    }
+
+    std::optional<Protocol::Json> stdCoverage;
+    if (k_Files->Get("std-coverage.json") != nullptr)
+    {
+        Protocol::Json coverageJson;
+        if (auto err = LoadVerifiedFile(root, manifest, "std-coverage.json", k_MaxStdIndexFileBytes, coverageJson))
+        {
+            return StdIndexBundleResult{
+                .m_StdIndex = std::nullopt,
+                .m_StdCoverage = std::nullopt,
+                .m_Error = std::move(err),
+                .m_NotInManifest = false,
+            };
+        }
+        stdCoverage = std::move(coverageJson);
+    }
+
+    return StdIndexBundleResult{
+        .m_StdIndex = std::move(stdIndex),
+        .m_StdCoverage = std::move(stdCoverage),
+        .m_Error = std::nullopt,
+        .m_NotInManifest = false,
+    };
 }
 
 } // namespace Agni::Query

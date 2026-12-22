@@ -16,6 +16,7 @@ import ast
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -1139,7 +1140,10 @@ def validate_all(
                 raise ValueError(f"explain_links[{code!r}] unknown example_id {eid!r}")
 
 
-def generate_payloads() -> dict[str, bytes]:
+OPTIONAL_STD_FILES = ("std-index.json", "std-coverage.json")
+
+
+def generate_payloads(extra_files: dict[str, bytes] | None = None) -> dict[str, bytes]:
     guide = build_guide()
     examples_doc = {
         "schema_version": SCHEMA_VERSION,
@@ -1153,27 +1157,71 @@ def generate_payloads() -> dict[str, bytes]:
         "examples.json": canonical_json(examples_doc).encode("utf-8"),
         "explain_links.json": canonical_json(explain_links).encode("utf-8"),
     }
+    manifest_files: dict[str, bytes] = dict(raw_files)
+    if extra_files:
+        for name, data in sorted(extra_files.items()):
+            manifest_files[name] = data
     bundle = {
         "schema_version": SCHEMA_VERSION,
         "generator_version": GENERATOR_VERSION,
         "files": {
             name: {"sha256": sha256_bytes(data), "bytes": len(data)}
-            for name, data in sorted(raw_files.items())
+            for name, data in sorted(manifest_files.items())
         },
     }
     raw_files["bundle.json"] = canonical_json(bundle).encode("utf-8")
     return raw_files
 
 
+def read_existing_std_files(out_dir: Path) -> dict[str, bytes]:
+    present: dict[str, bytes] = {}
+    for name in OPTIONAL_STD_FILES:
+        path = out_dir / name
+        if path.is_file():
+            present[name] = path.read_bytes()
+    return present
+
+
+def emit_std_index(agni_bin: Path, out_dir: Path) -> dict[str, bytes]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        [str(agni_bin), "api", "--emit-std-index", "--out-dir", str(out_dir)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"{agni_bin} api --emit-std-index exited {result.returncode}\n"
+            f"stdout: {result.stdout}\nstderr: {result.stderr}"
+        )
+    emitted: dict[str, bytes] = {}
+    for name in OPTIONAL_STD_FILES:
+        path = out_dir / name
+        if not path.is_file():
+            raise RuntimeError(f"expected emitted file missing: {path}")
+        emitted[name] = path.read_bytes()
+    return emitted
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Generate or check data/agents/*.json bundle.")
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="Output directory (default: data/agents)")
     parser.add_argument("--check", action="store_true", help="Fail if files on disk differ from generated output")
+    parser.add_argument(
+        "--agni-bin",
+        type=Path,
+        default=None,
+        help="Optional path to agni binary to emit std-index.json and std-coverage.json",
+    )
     args = parser.parse_args(argv)
 
-    payloads = generate_payloads()
     out_dir: Path = args.out
     if args.check:
+        extra_files = read_existing_std_files(out_dir)
+        payloads = generate_payloads(extra_files)
         drifted: list[str] = []
         for name, expected in sorted(payloads.items()):
             path = out_dir / name
@@ -1181,11 +1229,34 @@ def main(argv: list[str]) -> int:
                 drifted.append(f"missing: {path}")
             elif path.read_bytes() != expected:
                 drifted.append(f"drift: {path}")
+        bundle_path = out_dir / "bundle.json"
+        if bundle_path.is_file():
+            try:
+                on_disk_bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+                recorded = on_disk_bundle.get("files", {})
+            except (OSError, json.JSONDecodeError, AttributeError):
+                recorded = {}
+            for name in OPTIONAL_STD_FILES:
+                if name in recorded:
+                    path = out_dir / name
+                    entry = recorded[name]
+                    if not path.is_file():
+                        drifted.append(f"missing: {path}")
+                    else:
+                        data = path.read_bytes()
+                        if entry.get("sha256") != sha256_bytes(data) or entry.get("bytes") != len(data):
+                            drifted.append(f"drift: {path}")
         if drifted:
             for item in drifted:
                 print(item, file=sys.stderr)
             return 1
         return 0
+
+    if args.agni_bin is not None:
+        extra_files = emit_std_index(args.agni_bin, out_dir)
+    else:
+        extra_files = read_existing_std_files(out_dir)
+    payloads = generate_payloads(extra_files)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, data in sorted(payloads.items()):

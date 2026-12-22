@@ -1363,3 +1363,13 @@ src/query/ExamplesCommand.hpp,src/query/ExamplesCommand.hpp,query,src/query/Exam
 src/query/ExamplesCommand.cpp,src/query/ExamplesCommand.cpp,query,src/query/ExamplesCommand.cpp,7,all,agni_query,agni examples listing pagination and grouped file retrieval
 src/query/ExplainJson.hpp,src/query/ExplainJson.hpp,query,src/query/ExplainJson.hpp,7,all,,agni explain JSON envelope command wrapper with bundle links
 src/query/ExplainJson.cpp,src/query/ExplainJson.cpp,query,src/query/ExplainJson.cpp,7,all,agni_query,agni explain JSON envelope command wrapper with bundle links
+src/query/SymbolModel.hpp,src/query/SymbolModel.hpp,query,src/query/SymbolModel.hpp,7,all,,symbol API model structs and canonical JSON serialization
+src/query/SymbolModel.cpp,src/query/SymbolModel.cpp,query,src/query/SymbolModel.cpp,7,all,agni_query,symbol API model structs and canonical JSON serialization
+src/query/SymbolExtract.hpp,src/query/SymbolExtract.hpp,query,src/query/SymbolExtract.hpp,7,all,,checked-program and stdlib symbol API extraction
+src/query/SymbolExtract.cpp,src/query/SymbolExtract.cpp,query,src/query/SymbolExtract.cpp,7,all,agni_query,checked-program and stdlib symbol API extraction
+src/query/SymbolSearch.hpp,src/query/SymbolSearch.hpp,query,src/query/SymbolSearch.hpp,7,all,,symbol API ranking search and edit-distance suggestions
+src/query/SymbolSearch.cpp,src/query/SymbolSearch.cpp,query,src/query/SymbolSearch.cpp,7,all,agni_query,symbol API ranking search and edit-distance suggestions
+src/query/ApiCommand.hpp,src/query/ApiCommand.hpp,query,src/query/ApiCommand.hpp,7,all,,agni api command implementation and stdlib index emission
+src/query/ApiCommand.cpp,src/query/ApiCommand.cpp,query,src/query/ApiCommand.cpp,7,all,agni_query,agni api command implementation and stdlib index emission
+src/query/SearchCommand.hpp,src/query/SearchCommand.hpp,query,src/query/SearchCommand.hpp,7,all,,agni search command implementation with pagination
+src/query/SearchCommand.cpp,src/query/SearchCommand.cpp,query,src/query/SearchCommand.cpp,7,all,agni_query,agni search command implementation with pagination

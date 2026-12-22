@@ -1111,6 +1111,8 @@ MODULES = {
         'Json.hpp': 'cpp_header',
     },
     'src/query': {
+        'ApiCommand.cpp': 'cpp_source',
+        'ApiCommand.hpp': 'cpp_header',
         'Bundle.cpp': 'cpp_source',
         'Bundle.hpp': 'cpp_header',
         'ExamplesCommand.cpp': 'cpp_source',
@@ -1124,6 +1126,14 @@ MODULES = {
         'QueryJson.cpp': 'cpp_source',
         'QueryJson.hpp': 'cpp_header',
         'QueryTypes.hpp': 'cpp_header',
+        'SearchCommand.cpp': 'cpp_source',
+        'SearchCommand.hpp': 'cpp_header',
+        'SymbolExtract.cpp': 'cpp_source',
+        'SymbolExtract.hpp': 'cpp_header',
+        'SymbolModel.cpp': 'cpp_source',
+        'SymbolModel.hpp': 'cpp_header',
+        'SymbolSearch.cpp': 'cpp_source',
+        'SymbolSearch.hpp': 'cpp_header',
     },
     'src/sema': {
         'AssociatedTypes.cpp': 'cpp_source',

@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <string_view>
 
 #include "protocol/Json.hpp"
 #include "query/QueryTypes.hpp"
@@ -24,10 +25,21 @@ struct BundleResult
     std::optional<QueryError> m_Error;
 };
 
+struct StdIndexBundleResult
+{
+    std::optional<Protocol::Json> m_StdIndex;
+    std::optional<Protocol::Json> m_StdCoverage;
+    std::optional<QueryError> m_Error;
+    bool m_NotInManifest = false;
+};
+
 [[nodiscard]]
 auto LocateBundleDir() -> std::optional<std::filesystem::path>;
 
 [[nodiscard]]
 auto LoadAgentBundle(bool requireGuide, bool requireExamples, bool requireExplainLinks) -> BundleResult;
+
+[[nodiscard]]
+auto LoadAgentStdIndex(std::string_view targetName = {}) -> StdIndexBundleResult;
 
 } // namespace Agni::Query
