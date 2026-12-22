@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "protocol/Json.hpp"
@@ -149,6 +150,8 @@ auto SymbolRecordFromJson(const Protocol::Json& obj) -> std::optional<SymbolReco
 auto SymbolIndexToJson(const SymbolIndex& idx) -> Protocol::Json;
 [[nodiscard]]
 auto SymbolIndexFromJson(const Protocol::Json& obj) -> std::optional<SymbolIndex>;
+[[nodiscard]]
+auto SymbolIndexFromJsonText(std::string_view text) -> std::optional<SymbolIndex>;
 [[nodiscard]]
 auto StdCoverageToJson(const SymbolIndex& idx) -> Protocol::Json;
 

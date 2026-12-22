@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "protocol/Json.hpp"
@@ -27,7 +28,7 @@ struct BundleResult
 
 struct StdIndexBundleResult
 {
-    std::optional<Protocol::Json> m_StdIndex;
+    std::optional<std::string> m_StdIndexText;
     std::optional<Protocol::Json> m_StdCoverage;
     std::optional<QueryError> m_Error;
     bool m_NotInManifest = false;

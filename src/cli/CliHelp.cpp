@@ -90,8 +90,10 @@ constexpr Topic k_Topics[] = {
      "Project mode builds a documentation site. Add --open to view it.\n"
      "For a standalone file, choose JSON or HTML and a destination.",
      "agni doc hello.agni --format html --out site"},
-    {"new", "Start a project in a new directory.", "new DIRECTORY [--lib]",
-     "Use --lib for a library. Run project commands inside the new directory.", "agni new hello"},
+    {"new", "Start a project in a new directory.", "new DIRECTORY [--lib] [--agents]",
+     "Use --lib for a library. Use --agents to write AGENTS.md.\n"
+     "Run project commands inside the new directory.",
+     "agni new hello"},
     {"add", "Add a dependency to a package.",
      "add PKG[@VER] [VER] [--registry R]\n"
      "add ALIAS --path DIR\n"

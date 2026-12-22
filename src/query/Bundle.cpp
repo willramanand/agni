@@ -93,8 +93,8 @@ auto LoadBundleManifest(Fs::path& outRoot, Protocol::Json& outManifest) -> std::
     return std::nullopt;
 }
 
-auto LoadVerifiedFile(const Fs::path& root, const Protocol::Json& manifest, std::string_view fileName, size_t maxBytes,
-                      Protocol::Json& out) -> std::optional<QueryError>
+auto LoadVerifiedText(const Fs::path& root, const Protocol::Json& manifest, std::string_view fileName, size_t maxBytes,
+                      std::string& outText) -> std::optional<QueryError>
 {
     const Protocol::Json* const k_Files = manifest.Get("files");
     if (k_Files == nullptr || !k_Files->IsObject())
@@ -115,23 +115,36 @@ auto LoadVerifiedFile(const Fs::path& root, const Protocol::Json& manifest, std:
     }
 
     const Fs::path k_FilePath = root / Fs::path{fileName};
-    const BoundedRead k_Read = ReadBounded(k_FilePath, maxBytes);
-    if (k_Read.m_Status == BoundedRead::Status::TooLarge)
+    BoundedRead read = ReadBounded(k_FilePath, maxBytes);
+    if (read.m_Status == BoundedRead::Status::TooLarge)
     {
         return MakeQueryError("index_mismatch", "agent bundle file exceeds size limit: " + std::string(fileName) +
                                                     "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
     }
-    if (k_Read.m_Status != BoundedRead::Status::Ok)
+    if (read.m_Status != BoundedRead::Status::Ok)
     {
         return MakeQueryError("bundle_missing", "missing or unreadable agent bundle file: " + std::string(fileName) +
                                                     "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
     }
 
-    const std::string k_ActualSha = Sha256Hex(k_Read.m_Text);
+    const std::string k_ActualSha = Sha256Hex(read.m_Text);
     if (k_ActualSha != *k_ExpectedSha)
     {
         return MakeQueryError("index_mismatch", "SHA-256 mismatch for agent bundle file " + std::string(fileName) +
                                                     "; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR");
+    }
+
+    outText = std::move(read.m_Text);
+    return std::nullopt;
+}
+
+auto LoadVerifiedFile(const Fs::path& root, const Protocol::Json& manifest, std::string_view fileName, size_t maxBytes,
+                      Protocol::Json& out) -> std::optional<QueryError>
+{
+    std::string text;
+    if (auto err = LoadVerifiedText(root, manifest, fileName, maxBytes, text))
+    {
+        return err;
     }
 
     Protocol::JsonLimits limits{};
@@ -142,7 +155,7 @@ auto LoadVerifiedFile(const Fs::path& root, const Protocol::Json& manifest, std:
         limits.m_MaxNodes = 2000000;
     }
 
-    auto parsed = Protocol::TryParseJson(k_Read.m_Text, limits);
+    auto parsed = Protocol::TryParseJson(text, limits);
     if (!parsed.m_Value.has_value())
     {
         return MakeQueryError("index_mismatch",
@@ -237,7 +250,7 @@ auto LoadAgentStdIndex(std::string_view targetName) -> StdIndexBundleResult
     if (auto err = LoadBundleManifest(root, manifest))
     {
         return StdIndexBundleResult{
-            .m_StdIndex = std::nullopt,
+            .m_StdIndexText = std::nullopt,
             .m_StdCoverage = std::nullopt,
             .m_Error = std::move(err),
             .m_NotInManifest = false,
@@ -248,7 +261,7 @@ auto LoadAgentStdIndex(std::string_view targetName) -> StdIndexBundleResult
     if (k_Files == nullptr || !k_Files->IsObject())
     {
         return StdIndexBundleResult{
-            .m_StdIndex = std::nullopt,
+            .m_StdIndexText = std::nullopt,
             .m_StdCoverage = std::nullopt,
             .m_Error = MakeQueryError(
                 "index_mismatch",
@@ -273,18 +286,18 @@ auto LoadAgentStdIndex(std::string_view targetName) -> StdIndexBundleResult
     if (chosenIndexFile.empty())
     {
         return StdIndexBundleResult{
-            .m_StdIndex = std::nullopt,
+            .m_StdIndexText = std::nullopt,
             .m_StdCoverage = std::nullopt,
             .m_Error = std::nullopt,
             .m_NotInManifest = true,
         };
     }
 
-    Protocol::Json stdIndex;
-    if (auto err = LoadVerifiedFile(root, manifest, chosenIndexFile, k_MaxStdIndexFileBytes, stdIndex))
+    std::string stdIndexText;
+    if (auto err = LoadVerifiedText(root, manifest, chosenIndexFile, k_MaxStdIndexFileBytes, stdIndexText))
     {
         return StdIndexBundleResult{
-            .m_StdIndex = std::nullopt,
+            .m_StdIndexText = std::nullopt,
             .m_StdCoverage = std::nullopt,
             .m_Error = std::move(err),
             .m_NotInManifest = false,
@@ -298,7 +311,7 @@ auto LoadAgentStdIndex(std::string_view targetName) -> StdIndexBundleResult
         if (auto err = LoadVerifiedFile(root, manifest, "std-coverage.json", k_MaxStdIndexFileBytes, coverageJson))
         {
             return StdIndexBundleResult{
-                .m_StdIndex = std::nullopt,
+                .m_StdIndexText = std::nullopt,
                 .m_StdCoverage = std::nullopt,
                 .m_Error = std::move(err),
                 .m_NotInManifest = false,
@@ -308,7 +321,7 @@ auto LoadAgentStdIndex(std::string_view targetName) -> StdIndexBundleResult
     }
 
     return StdIndexBundleResult{
-        .m_StdIndex = std::move(stdIndex),
+        .m_StdIndexText = std::move(stdIndexText),
         .m_StdCoverage = std::move(stdCoverage),
         .m_Error = std::nullopt,
         .m_NotInManifest = false,

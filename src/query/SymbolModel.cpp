@@ -1,7 +1,9 @@
 #include "query/SymbolModel.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -353,6 +355,1326 @@ auto CoverageEntryFromJson(const Protocol::Json& obj) -> std::optional<StdCovera
     return entry;
 }
 
+class SymbolIndexJsonReader
+{
+public:
+    explicit SymbolIndexJsonReader(std::string_view input) noexcept : m_Input(input)
+    {
+    }
+
+    [[nodiscard]]
+    auto ParseRoot() -> std::optional<SymbolIndex>
+    {
+        SymbolIndex idx;
+        if (!ParseIndexObject(idx))
+        {
+            return std::nullopt;
+        }
+        SkipWs();
+        if (m_Pos != m_Input.size())
+        {
+            return std::nullopt;
+        }
+        return idx;
+    }
+
+private:
+    static constexpr size_t k_MaxDepth = 64;
+    static constexpr size_t k_MaxReserveRecords = 16384;
+    static constexpr size_t k_ApproxBytesPerRecord = 1280;
+
+    std::string_view m_Input;
+    size_t m_Pos = 0;
+    std::string m_KeyScratch;
+
+    void SkipWs() noexcept
+    {
+        while (m_Pos < m_Input.size())
+        {
+            const char k_Ch = m_Input[m_Pos];
+            if (k_Ch == ' ' || k_Ch == '\t' || k_Ch == '\r' || k_Ch == '\n')
+            {
+                ++m_Pos;
+            }
+            else
+            {
+                break;
+            }
+        }
+    }
+
+    auto ConsumeChar(char expected) noexcept -> bool
+    {
+        SkipWs();
+        if (m_Pos >= m_Input.size() || m_Input[m_Pos] != expected)
+        {
+            return false;
+        }
+        ++m_Pos;
+        return true;
+    }
+
+    auto ConsumeLiteral(std::string_view word) noexcept -> bool
+    {
+        if (m_Input.size() - m_Pos < word.size())
+        {
+            return false;
+        }
+        if (m_Input.substr(m_Pos, word.size()) != word)
+        {
+            return false;
+        }
+        m_Pos += word.size();
+        return true;
+    }
+
+    auto TryConsumeNull() noexcept -> bool
+    {
+        SkipWs();
+        return ConsumeLiteral("null");
+    }
+
+    static auto HexDigit(char ch, uint32_t& out) noexcept -> bool
+    {
+        if (ch >= '0' && ch <= '9')
+        {
+            out = static_cast<uint32_t>(ch - '0');
+            return true;
+        }
+        if (ch >= 'a' && ch <= 'f')
+        {
+            out = static_cast<uint32_t>(ch - 'a' + 10);
+            return true;
+        }
+        if (ch >= 'A' && ch <= 'F')
+        {
+            out = static_cast<uint32_t>(ch - 'A' + 10);
+            return true;
+        }
+        return false;
+    }
+
+    auto ReadHex4(uint32_t& out) noexcept -> bool
+    {
+        if (m_Input.size() - m_Pos < 4)
+        {
+            return false;
+        }
+        uint32_t value = 0;
+        for (size_t i = 0; i < 4; ++i)
+        {
+            uint32_t digit = 0;
+            if (!HexDigit(m_Input[m_Pos++], digit))
+            {
+                return false;
+            }
+            value = (value << 4U) | digit;
+        }
+        out = value;
+        return true;
+    }
+
+    static void AppendUtf8(uint32_t codePoint, std::string& out)
+    {
+        if (codePoint <= 0x7FU)
+        {
+            out.push_back(static_cast<char>(codePoint));
+        }
+        else if (codePoint <= 0x7FFU)
+        {
+            out.push_back(static_cast<char>(0xC0U | (codePoint >> 6U)));
+            out.push_back(static_cast<char>(0x80U | (codePoint & 0x3FU)));
+        }
+        else if (codePoint <= 0xFFFFU)
+        {
+            out.push_back(static_cast<char>(0xE0U | (codePoint >> 12U)));
+            out.push_back(static_cast<char>(0x80U | ((codePoint >> 6U) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | (codePoint & 0x3FU)));
+        }
+        else
+        {
+            out.push_back(static_cast<char>(0xF0U | (codePoint >> 18U)));
+            out.push_back(static_cast<char>(0x80U | ((codePoint >> 12U) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | ((codePoint >> 6U) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | (codePoint & 0x3FU)));
+        }
+    }
+
+    auto ReadUnicodeEscape(std::string* out) -> bool
+    {
+        uint32_t point = 0;
+        if (!ReadHex4(point))
+        {
+            return false;
+        }
+        if (point >= 0xD800U && point <= 0xDBFFU)
+        {
+            if (!ConsumeLiteral("\\u"))
+            {
+                return false;
+            }
+            uint32_t low = 0;
+            if (!ReadHex4(low) || low < 0xDC00U || low > 0xDFFFU)
+            {
+                return false;
+            }
+            point = 0x10000U + ((point - 0xD800U) << 10U) + (low - 0xDC00U);
+        }
+        else if (point >= 0xDC00U && point <= 0xDFFFU)
+        {
+            return false;
+        }
+        if (out != nullptr)
+        {
+            AppendUtf8(point, *out);
+        }
+        return true;
+    }
+
+    auto ReadEscape(std::string* out) -> bool
+    {
+        if (m_Pos >= m_Input.size())
+        {
+            return false;
+        }
+        const char k_Esc = m_Input[m_Pos++];
+        switch (k_Esc)
+        {
+        case '"':
+        case '\\':
+        case '/':
+            if (out != nullptr)
+            {
+                out->push_back(k_Esc);
+            }
+            return true;
+        case 'b':
+            if (out != nullptr)
+            {
+                out->push_back('\b');
+            }
+            return true;
+        case 'f':
+            if (out != nullptr)
+            {
+                out->push_back('\f');
+            }
+            return true;
+        case 'n':
+            if (out != nullptr)
+            {
+                out->push_back('\n');
+            }
+            return true;
+        case 'r':
+            if (out != nullptr)
+            {
+                out->push_back('\r');
+            }
+            return true;
+        case 't':
+            if (out != nullptr)
+            {
+                out->push_back('\t');
+            }
+            return true;
+        case 'u':
+            return ReadUnicodeEscape(out);
+        default:
+            return false;
+        }
+    }
+
+    auto ReadStringImpl(std::string* out) -> bool
+    {
+        SkipWs();
+        if (m_Pos >= m_Input.size() || m_Input[m_Pos] != '"')
+        {
+            return false;
+        }
+        ++m_Pos;
+        if (out != nullptr)
+        {
+            out->clear();
+        }
+        size_t chunkStart = m_Pos;
+        while (m_Pos < m_Input.size())
+        {
+            const char k_Ch = m_Input[m_Pos];
+            if (k_Ch == '"')
+            {
+                if (out != nullptr && m_Pos > chunkStart)
+                {
+                    out->append(m_Input.data() + chunkStart, m_Pos - chunkStart);
+                }
+                ++m_Pos;
+                return true;
+            }
+            if (static_cast<unsigned char>(k_Ch) < 0x20U)
+            {
+                return false;
+            }
+            if (k_Ch == '\\')
+            {
+                if (out != nullptr && m_Pos > chunkStart)
+                {
+                    out->append(m_Input.data() + chunkStart, m_Pos - chunkStart);
+                }
+                ++m_Pos;
+                if (!ReadEscape(out))
+                {
+                    return false;
+                }
+                chunkStart = m_Pos;
+                continue;
+            }
+            ++m_Pos;
+        }
+        return false;
+    }
+
+    auto ReadString(std::string& out) -> bool
+    {
+        return ReadStringImpl(&out);
+    }
+
+    auto ReadOptString(std::optional<std::string>& out) -> bool
+    {
+        if (TryConsumeNull())
+        {
+            out.reset();
+            return true;
+        }
+        std::string value;
+        if (!ReadString(value))
+        {
+            return false;
+        }
+        out = std::move(value);
+        return true;
+    }
+
+    auto ReadKey(std::string_view& outKey) -> bool
+    {
+        SkipWs();
+        if (m_Pos >= m_Input.size() || m_Input[m_Pos] != '"')
+        {
+            return false;
+        }
+        const size_t k_OpenPos = m_Pos;
+        ++m_Pos;
+        const size_t k_Start = m_Pos;
+        while (m_Pos < m_Input.size())
+        {
+            const char k_Ch = m_Input[m_Pos];
+            if (k_Ch == '"')
+            {
+                outKey = m_Input.substr(k_Start, m_Pos - k_Start);
+                ++m_Pos;
+                return true;
+            }
+            if (static_cast<unsigned char>(k_Ch) < 0x20U)
+            {
+                return false;
+            }
+            if (k_Ch == '\\')
+            {
+                m_Pos = k_OpenPos;
+                if (!ReadString(m_KeyScratch))
+                {
+                    return false;
+                }
+                outKey = m_KeyScratch;
+                return true;
+            }
+            ++m_Pos;
+        }
+        return false;
+    }
+
+    auto ReadBool(bool& out) noexcept -> bool
+    {
+        SkipWs();
+        if (ConsumeLiteral("true"))
+        {
+            out = true;
+            return true;
+        }
+        if (ConsumeLiteral("false"))
+        {
+            out = false;
+            return true;
+        }
+        return false;
+    }
+
+    auto ReadUnsignedBounded(uint64_t maxVal, uint64_t& out) noexcept -> bool
+    {
+        SkipWs();
+        if (m_Pos >= m_Input.size())
+        {
+            return false;
+        }
+        const char k_First = m_Input[m_Pos];
+        if (k_First < '0' || k_First > '9')
+        {
+            return false;
+        }
+        uint64_t value = 0;
+        if (k_First == '0')
+        {
+            ++m_Pos;
+            if (m_Pos < m_Input.size())
+            {
+                const char k_Next = m_Input[m_Pos];
+                if ((k_Next >= '0' && k_Next <= '9') || k_Next == '.' || k_Next == 'e' || k_Next == 'E')
+                {
+                    return false;
+                }
+            }
+        }
+        else
+        {
+            while (m_Pos < m_Input.size())
+            {
+                const char k_Ch = m_Input[m_Pos];
+                if (k_Ch >= '0' && k_Ch <= '9')
+                {
+                    const auto k_Digit = static_cast<uint64_t>(k_Ch - '0');
+                    if (value > (maxVal - k_Digit) / 10U)
+                    {
+                        return false;
+                    }
+                    value = value * 10U + k_Digit;
+                    ++m_Pos;
+                }
+                else if (k_Ch == '.' || k_Ch == 'e' || k_Ch == 'E')
+                {
+                    return false;
+                }
+                else
+                {
+                    break;
+                }
+            }
+        }
+        out = value;
+        return true;
+    }
+
+    auto ReadSizeT(size_t& out) noexcept -> bool
+    {
+        constexpr uint64_t k_Max = std::min<uint64_t>(static_cast<uint64_t>(std::numeric_limits<int64_t>::max()),
+                                                      static_cast<uint64_t>(std::numeric_limits<size_t>::max()));
+        uint64_t value = 0;
+        if (!ReadUnsignedBounded(k_Max, value))
+        {
+            return false;
+        }
+        out = static_cast<size_t>(value);
+        return true;
+    }
+
+    auto ReadOptSizeT(std::optional<size_t>& out) noexcept -> bool
+    {
+        if (TryConsumeNull())
+        {
+            out.reset();
+            return true;
+        }
+        size_t value = 0;
+        if (!ReadSizeT(value))
+        {
+            return false;
+        }
+        out = value;
+        return true;
+    }
+
+    auto ReadU32(uint32_t& out) noexcept -> bool
+    {
+        uint64_t value = 0;
+        if (!ReadUnsignedBounded(static_cast<uint64_t>(UINT32_MAX), value))
+        {
+            return false;
+        }
+        out = static_cast<uint32_t>(value);
+        return true;
+    }
+
+    auto SkipNumber() noexcept -> bool
+    {
+        SkipWs();
+        if (m_Pos < m_Input.size() && m_Input[m_Pos] == '-')
+        {
+            ++m_Pos;
+        }
+        if (m_Pos >= m_Input.size())
+        {
+            return false;
+        }
+        if (m_Input[m_Pos] == '0')
+        {
+            ++m_Pos;
+        }
+        else if (m_Input[m_Pos] >= '1' && m_Input[m_Pos] <= '9')
+        {
+            while (m_Pos < m_Input.size() && m_Input[m_Pos] >= '0' && m_Input[m_Pos] <= '9')
+            {
+                ++m_Pos;
+            }
+        }
+        else
+        {
+            return false;
+        }
+        if (m_Pos < m_Input.size() && m_Input[m_Pos] == '.')
+        {
+            ++m_Pos;
+            const size_t k_FracStart = m_Pos;
+            while (m_Pos < m_Input.size() && m_Input[m_Pos] >= '0' && m_Input[m_Pos] <= '9')
+            {
+                ++m_Pos;
+            }
+            if (m_Pos == k_FracStart)
+            {
+                return false;
+            }
+        }
+        if (m_Pos < m_Input.size() && (m_Input[m_Pos] == 'e' || m_Input[m_Pos] == 'E'))
+        {
+            ++m_Pos;
+            if (m_Pos < m_Input.size() && (m_Input[m_Pos] == '+' || m_Input[m_Pos] == '-'))
+            {
+                ++m_Pos;
+            }
+            const size_t k_ExpStart = m_Pos;
+            while (m_Pos < m_Input.size() && m_Input[m_Pos] >= '0' && m_Input[m_Pos] <= '9')
+            {
+                ++m_Pos;
+            }
+            if (m_Pos == k_ExpStart)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    auto SkipValue(size_t depth) -> bool
+    {
+        if (depth > k_MaxDepth)
+        {
+            return false;
+        }
+        SkipWs();
+        if (m_Pos >= m_Input.size())
+        {
+            return false;
+        }
+        const char k_Ch = m_Input[m_Pos];
+        if (k_Ch == '"')
+        {
+            return ReadStringImpl(nullptr);
+        }
+        if (k_Ch == '{')
+        {
+            ++m_Pos;
+            SkipWs();
+            if (m_Pos < m_Input.size() && m_Input[m_Pos] == '}')
+            {
+                ++m_Pos;
+                return true;
+            }
+            while (true)
+            {
+                std::string_view key;
+                if (!ReadKey(key) || !ConsumeChar(':') || !SkipValue(depth + 1))
+                {
+                    return false;
+                }
+                SkipWs();
+                if (m_Pos >= m_Input.size())
+                {
+                    return false;
+                }
+                if (m_Input[m_Pos] == ',')
+                {
+                    ++m_Pos;
+                    continue;
+                }
+                if (m_Input[m_Pos] == '}')
+                {
+                    ++m_Pos;
+                    return true;
+                }
+                return false;
+            }
+        }
+        if (k_Ch == '[')
+        {
+            ++m_Pos;
+            SkipWs();
+            if (m_Pos < m_Input.size() && m_Input[m_Pos] == ']')
+            {
+                ++m_Pos;
+                return true;
+            }
+            while (true)
+            {
+                if (!SkipValue(depth + 1))
+                {
+                    return false;
+                }
+                SkipWs();
+                if (m_Pos >= m_Input.size())
+                {
+                    return false;
+                }
+                if (m_Input[m_Pos] == ',')
+                {
+                    ++m_Pos;
+                    continue;
+                }
+                if (m_Input[m_Pos] == ']')
+                {
+                    ++m_Pos;
+                    return true;
+                }
+                return false;
+            }
+        }
+        if (k_Ch == 't')
+        {
+            return ConsumeLiteral("true");
+        }
+        if (k_Ch == 'f')
+        {
+            return ConsumeLiteral("false");
+        }
+        if (k_Ch == 'n')
+        {
+            return ConsumeLiteral("null");
+        }
+        if (k_Ch == '-' || (k_Ch >= '0' && k_Ch <= '9'))
+        {
+            return SkipNumber();
+        }
+        return false;
+    }
+
+    template <typename Fn>
+    auto ParseObject(Fn&& onField) -> bool
+    {
+        if (!ConsumeChar('{'))
+        {
+            return false;
+        }
+        SkipWs();
+        if (m_Pos < m_Input.size() && m_Input[m_Pos] == '}')
+        {
+            ++m_Pos;
+            return true;
+        }
+        while (true)
+        {
+            std::string_view key;
+            if (!ReadKey(key) || !ConsumeChar(':') || !onField(key))
+            {
+                return false;
+            }
+            SkipWs();
+            if (m_Pos >= m_Input.size())
+            {
+                return false;
+            }
+            if (m_Input[m_Pos] == ',')
+            {
+                ++m_Pos;
+                continue;
+            }
+            if (m_Input[m_Pos] == '}')
+            {
+                ++m_Pos;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    template <typename Fn>
+    auto ParseArray(Fn&& onElement) -> bool
+    {
+        if (!ConsumeChar('['))
+        {
+            return false;
+        }
+        SkipWs();
+        if (m_Pos < m_Input.size() && m_Input[m_Pos] == ']')
+        {
+            ++m_Pos;
+            return true;
+        }
+        while (true)
+        {
+            if (!onElement())
+            {
+                return false;
+            }
+            SkipWs();
+            if (m_Pos >= m_Input.size())
+            {
+                return false;
+            }
+            if (m_Input[m_Pos] == ',')
+            {
+                ++m_Pos;
+                continue;
+            }
+            if (m_Input[m_Pos] == ']')
+            {
+                ++m_Pos;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    auto ReadStringVec(std::vector<std::string>& out) -> bool
+    {
+        out.clear();
+        return ParseArray(
+            [&]() -> bool
+            {
+                std::string value;
+                if (!ReadString(value))
+                {
+                    return false;
+                }
+                out.push_back(std::move(value));
+                return true;
+            });
+    }
+
+    auto ParseSourceLoc(std::optional<SourceLocFact>& out) -> bool
+    {
+        if (TryConsumeNull())
+        {
+            out.reset();
+            return true;
+        }
+        SourceLocFact loc;
+        const bool k_Ok = ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key == "path")
+                {
+                    return ReadString(loc.m_Path);
+                }
+                if (key == "line")
+                {
+                    return ReadU32(loc.m_Line);
+                }
+                return SkipValue(4);
+            });
+        if (!k_Ok)
+        {
+            return false;
+        }
+        out = std::move(loc);
+        return true;
+    }
+
+    auto ParseReceiver(std::optional<ReceiverFact>& out) -> bool
+    {
+        if (TryConsumeNull())
+        {
+            out.reset();
+            return true;
+        }
+        ReceiverFact recv;
+        const bool k_Ok = ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key == "origin")
+                {
+                    return ReadString(recv.m_Origin);
+                }
+                if (key == "type")
+                {
+                    return ReadString(recv.m_Type);
+                }
+                if (key == "mode")
+                {
+                    return ReadString(recv.m_Mode);
+                }
+                if (key == "pinned")
+                {
+                    return ReadBool(recv.m_Pinned);
+                }
+                if (key == "field_view")
+                {
+                    return ReadStringVec(recv.m_FieldView);
+                }
+                return SkipValue(4);
+            });
+        if (!k_Ok)
+        {
+            return false;
+        }
+        out = std::move(recv);
+        return true;
+    }
+
+    auto ParseDefaultValue(std::optional<DefaultValueFact>& out) -> bool
+    {
+        if (TryConsumeNull())
+        {
+            out.reset();
+            return true;
+        }
+        DefaultValueFact def;
+        const bool k_Ok = ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key == "spelling")
+                {
+                    return ReadString(def.m_Spelling);
+                }
+                if (key == "type")
+                {
+                    return ReadString(def.m_Type);
+                }
+                if (key == "value_kind")
+                {
+                    return ReadString(def.m_ValueKind);
+                }
+                if (key == "value_text")
+                {
+                    return ReadString(def.m_ValueText);
+                }
+                if (key == "target")
+                {
+                    return ReadString(def.m_Target);
+                }
+                return SkipValue(6);
+            });
+        if (!k_Ok)
+        {
+            return false;
+        }
+        out = std::move(def);
+        return true;
+    }
+
+    auto ParseParameter(ParameterFact& param) -> bool
+    {
+        return ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key == "position")
+                {
+                    return ReadSizeT(param.m_Position);
+                }
+                if (key == "name")
+                {
+                    return ReadString(param.m_Name);
+                }
+                if (key == "type")
+                {
+                    return ReadString(param.m_Type);
+                }
+                if (key == "mode")
+                {
+                    return ReadString(param.m_Mode);
+                }
+                if (key == "transfer")
+                {
+                    return ReadString(param.m_Transfer);
+                }
+                if (key == "pinned")
+                {
+                    return ReadBool(param.m_Pinned);
+                }
+                if (key == "params")
+                {
+                    return ReadBool(param.m_Params);
+                }
+                if (key == "default")
+                {
+                    return ParseDefaultValue(param.m_Default);
+                }
+                return SkipValue(5);
+            });
+    }
+
+    auto ParseArity(std::optional<ArityFact>& out) -> bool
+    {
+        if (TryConsumeNull())
+        {
+            out.reset();
+            return true;
+        }
+        ArityFact arity;
+        const bool k_Ok = ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key == "required_direct")
+                {
+                    return ReadOptSizeT(arity.m_RequiredDirect);
+                }
+                if (key == "full")
+                {
+                    return ReadSizeT(arity.m_Full);
+                }
+                if (key == "unavailable_reason")
+                {
+                    return ReadOptString(arity.m_UnavailableReason);
+                }
+                if (key == "params_variadic")
+                {
+                    return ReadBool(arity.m_ParamsVariadic);
+                }
+                if (key == "params_position")
+                {
+                    return ReadOptSizeT(arity.m_ParamsPosition);
+                }
+                if (key == "params_element_type")
+                {
+                    return ReadString(arity.m_ParamsElementType);
+                }
+                if (key == "c_variadic")
+                {
+                    return ReadBool(arity.m_CVariadic);
+                }
+                return SkipValue(4);
+            });
+        if (!k_Ok)
+        {
+            return false;
+        }
+        out = std::move(arity);
+        return true;
+    }
+
+    auto ParseDispatch(std::optional<DispatchFact>& out) -> bool
+    {
+        if (TryConsumeNull())
+        {
+            out.reset();
+            return true;
+        }
+        DispatchFact dispatch;
+        const bool k_Ok = ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key == "origin")
+                {
+                    return ReadString(dispatch.m_Origin);
+                }
+                if (key == "interface")
+                {
+                    return ReadOptString(dispatch.m_Interface);
+                }
+                if (key == "delegated_via")
+                {
+                    return ReadOptString(dispatch.m_DelegatedVia);
+                }
+                return SkipValue(4);
+            });
+        if (!k_Ok)
+        {
+            return false;
+        }
+        out = std::move(dispatch);
+        return true;
+    }
+
+    auto ParseContract(std::optional<ContractFact>& out) -> bool
+    {
+        if (TryConsumeNull())
+        {
+            out.reset();
+            return true;
+        }
+        ContractFact contract;
+        const bool k_Ok = ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key == "provenance")
+                {
+                    return ReadString(contract.m_Provenance);
+                }
+                if (key == "alloc")
+                {
+                    return ReadString(contract.m_Alloc);
+                }
+                if (key == "panics")
+                {
+                    return ReadString(contract.m_Panics);
+                }
+                if (key == "blocks")
+                {
+                    return ReadString(contract.m_Blocks);
+                }
+                if (key == "thread")
+                {
+                    return ReadString(contract.m_Thread);
+                }
+                return SkipValue(4);
+            });
+        if (!k_Ok)
+        {
+            return false;
+        }
+        out = std::move(contract);
+        return true;
+    }
+
+    auto ParseMember(MemberSummary& member) -> bool
+    {
+        return ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key == "name")
+                {
+                    return ReadString(member.m_Name);
+                }
+                if (key == "kind")
+                {
+                    return ReadString(member.m_Kind);
+                }
+                if (key == "path")
+                {
+                    return ReadString(member.m_Path);
+                }
+                if (key == "signature")
+                {
+                    return ReadString(member.m_Signature);
+                }
+                if (key == "associated")
+                {
+                    return ReadBool(member.m_Associated);
+                }
+                return SkipValue(5);
+            });
+    }
+
+    auto ParseCoverageEntry(StdCoverageEntry& entry) -> bool
+    {
+        return ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key == "module")
+                {
+                    return ReadString(entry.m_Module);
+                }
+                if (key == "file")
+                {
+                    return ReadString(entry.m_File);
+                }
+                if (key == "status")
+                {
+                    return ReadString(entry.m_Status);
+                }
+                if (key == "reason")
+                {
+                    return ReadString(entry.m_Reason);
+                }
+                if (key == "symbol_count")
+                {
+                    return ReadSizeT(entry.m_SymbolCount);
+                }
+                return SkipValue(4);
+            });
+    }
+
+    auto ParseRecord(SymbolRecord& rec) -> bool
+    {
+        bool hasId = false;
+        bool hasName = false;
+        bool hasKind = false;
+        bool hasPath = false;
+        const bool k_Ok = ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key.empty())
+                {
+                    return SkipValue(3);
+                }
+                switch (key[0])
+                {
+                case 'a':
+                    if (key == "arity")
+                    {
+                        return ParseArity(rec.m_Arity);
+                    }
+                    if (key == "async")
+                    {
+                        return ReadBool(rec.m_Async);
+                    }
+                    if (key == "associated")
+                    {
+                        return ReadBool(rec.m_Associated);
+                    }
+                    break;
+                case 'b':
+                    if (key == "builtin")
+                    {
+                        return ReadBool(rec.m_Builtin);
+                    }
+                    break;
+                case 'c':
+                    if (key == "const")
+                    {
+                        return ReadBool(rec.m_Const);
+                    }
+                    if (key == "contract")
+                    {
+                        return ParseContract(rec.m_Contract);
+                    }
+                    break;
+                case 'd':
+                    if (key == "definition")
+                    {
+                        return ReadString(rec.m_Definition);
+                    }
+                    if (key == "dispatch")
+                    {
+                        return ParseDispatch(rec.m_Dispatch);
+                    }
+                    if (key == "doc")
+                    {
+                        return ReadString(rec.m_Doc);
+                    }
+                    break;
+                case 'f':
+                    if (key == "fails")
+                    {
+                        return ReadOptString(rec.m_Fails);
+                    }
+                    if (key == "fails_known")
+                    {
+                        return ReadBool(rec.m_FailsKnown);
+                    }
+                    if (key == "from")
+                    {
+                        return ReadStringVec(rec.m_From);
+                    }
+                    break;
+                case 'g':
+                    if (key == "generics")
+                    {
+                        return ReadStringVec(rec.m_Generics);
+                    }
+                    break;
+                case 'i':
+                    if (key == "id")
+                    {
+                        hasId = true;
+                        return ReadString(rec.m_Id);
+                    }
+                    if (key == "imports")
+                    {
+                        return ReadStringVec(rec.m_Imports);
+                    }
+                    break;
+                case 'k':
+                    if (key == "kind")
+                    {
+                        hasKind = true;
+                        return ReadString(rec.m_Kind);
+                    }
+                    break;
+                case 'l':
+                    if (key == "linear_type")
+                    {
+                        return ReadBool(rec.m_LinearType);
+                    }
+                    if (key == "linear_consumer")
+                    {
+                        return ReadBool(rec.m_LinearConsumer);
+                    }
+                    break;
+                case 'm':
+                    if (key == "module")
+                    {
+                        return ReadString(rec.m_Module);
+                    }
+                    if (key == "members")
+                    {
+                        rec.m_Members.clear();
+                        return ParseArray(
+                            [&]() -> bool
+                            {
+                                MemberSummary member;
+                                if (!ParseMember(member))
+                                {
+                                    return false;
+                                }
+                                rec.m_Members.push_back(std::move(member));
+                                return true;
+                            });
+                    }
+                    break;
+                case 'n':
+                    if (key == "name")
+                    {
+                        hasName = true;
+                        return ReadString(rec.m_Name);
+                    }
+                    break;
+                case 'o':
+                    if (key == "owner")
+                    {
+                        return ReadOptString(rec.m_Owner);
+                    }
+                    break;
+                case 'p':
+                    if (key == "path")
+                    {
+                        hasPath = true;
+                        return ReadString(rec.m_Path);
+                    }
+                    if (key == "package")
+                    {
+                        return ReadString(rec.m_Package);
+                    }
+                    if (key == "public_paths")
+                    {
+                        return ReadStringVec(rec.m_PublicPaths);
+                    }
+                    if (key == "parameters")
+                    {
+                        rec.m_Parameters.clear();
+                        return ParseArray(
+                            [&]() -> bool
+                            {
+                                ParameterFact param;
+                                if (!ParseParameter(param))
+                                {
+                                    return false;
+                                }
+                                rec.m_Parameters.push_back(std::move(param));
+                                return true;
+                            });
+                    }
+                    break;
+                case 'r':
+                    if (key == "receiver")
+                    {
+                        return ParseReceiver(rec.m_Receiver);
+                    }
+                    if (key == "return_type")
+                    {
+                        return ReadOptString(rec.m_ReturnType);
+                    }
+                    if (key == "related")
+                    {
+                        return ReadStringVec(rec.m_Related);
+                    }
+                    break;
+                case 's':
+                    if (key == "signature")
+                    {
+                        return ReadString(rec.m_Signature);
+                    }
+                    if (key == "summary")
+                    {
+                        return ReadString(rec.m_Summary);
+                    }
+                    if (key == "source")
+                    {
+                        return ParseSourceLoc(rec.m_Source);
+                    }
+                    break;
+                case 't':
+                    if (key == "targets")
+                    {
+                        return ReadStringVec(rec.m_Targets);
+                    }
+                    break;
+                case 'u':
+                    if (key == "unsafe")
+                    {
+                        return ReadBool(rec.m_Unsafe);
+                    }
+                    break;
+                default:
+                    break;
+                }
+                return SkipValue(3);
+            });
+        return k_Ok && hasId && hasName && hasKind && hasPath;
+    }
+
+    auto ParseIndexObject(SymbolIndex& idx) -> bool
+    {
+        bool hasSchemaVersion = false;
+        bool hasRecords = false;
+        const bool k_Ok = ParseObject(
+            [&](std::string_view key) -> bool
+            {
+                if (key == "schema_version")
+                {
+                    hasSchemaVersion = true;
+                    return ReadString(idx.m_SchemaVersion) && idx.m_SchemaVersion == "1.0";
+                }
+                if (key == "target")
+                {
+                    return ReadString(idx.m_Target);
+                }
+                if (key == "language_mode")
+                {
+                    return ReadString(idx.m_LanguageMode);
+                }
+                if (key == "input_digest")
+                {
+                    return ReadString(idx.m_InputDigest);
+                }
+                if (key == "records")
+                {
+                    hasRecords = true;
+                    idx.m_Records.clear();
+                    const size_t k_Hint =
+                        std::min<size_t>(k_MaxReserveRecords, m_Input.size() / k_ApproxBytesPerRecord);
+                    if (k_Hint > 0)
+                    {
+                        idx.m_Records.reserve(k_Hint);
+                    }
+                    return ParseArray(
+                        [&]() -> bool
+                        {
+                            SymbolRecord rec;
+                            if (!ParseRecord(rec))
+                            {
+                                return false;
+                            }
+                            idx.m_Records.push_back(std::move(rec));
+                            return true;
+                        });
+                }
+                if (key == "coverage")
+                {
+                    idx.m_Coverage.clear();
+                    return ParseArray(
+                        [&]() -> bool
+                        {
+                            StdCoverageEntry entry;
+                            if (!ParseCoverageEntry(entry))
+                            {
+                                return false;
+                            }
+                            idx.m_Coverage.push_back(std::move(entry));
+                            return true;
+                        });
+                }
+                return SkipValue(1);
+            });
+        return k_Ok && hasSchemaVersion && idx.m_SchemaVersion == "1.0" && hasRecords;
+    }
+};
+
 } // namespace
 
 auto SymbolRecordToJson(const SymbolRecord& rec) -> Protocol::Json
@@ -484,6 +1806,146 @@ auto SymbolRecordFromJson(const Protocol::Json& obj) -> std::optional<SymbolReco
     return rec;
 }
 
+auto SymbolRecordToCompactJson(const SymbolRecord& rec) -> Protocol::Json
+{
+    auto obj = Protocol::Json::Object();
+    obj.Set("id", Protocol::Json::String(rec.m_Id));
+    if (!rec.m_Package.empty())
+    {
+        obj.Set("package", Protocol::Json::String(rec.m_Package));
+    }
+    if (!rec.m_Module.empty())
+    {
+        obj.Set("module", Protocol::Json::String(rec.m_Module));
+    }
+    if (rec.m_Owner.has_value())
+    {
+        obj.Set("owner", Protocol::Json::String(*rec.m_Owner));
+    }
+    obj.Set("name", Protocol::Json::String(rec.m_Name));
+    obj.Set("kind", Protocol::Json::String(rec.m_Kind));
+    obj.Set("path", Protocol::Json::String(rec.m_Path));
+    if (!rec.m_Definition.empty())
+    {
+        obj.Set("definition", Protocol::Json::String(rec.m_Definition));
+    }
+    if (!rec.m_PublicPaths.empty())
+    {
+        obj.Set("public_paths", StringVecToJson(rec.m_PublicPaths));
+    }
+    if (!rec.m_Imports.empty())
+    {
+        obj.Set("imports", StringVecToJson(rec.m_Imports));
+    }
+    if (!rec.m_Signature.empty())
+    {
+        obj.Set("signature", Protocol::Json::String(rec.m_Signature));
+    }
+    if (!rec.m_Generics.empty())
+    {
+        obj.Set("generics", StringVecToJson(rec.m_Generics));
+    }
+    if (rec.m_Receiver.has_value())
+    {
+        obj.Set("receiver", ReceiverToJson(*rec.m_Receiver));
+    }
+    if (rec.m_Arity.has_value())
+    {
+        obj.Set("arity", ArityToJson(*rec.m_Arity));
+    }
+    if (!rec.m_Parameters.empty())
+    {
+        auto params = Protocol::Json::Array();
+        for (const auto& param : rec.m_Parameters)
+        {
+            params.Push(ParameterToJson(param));
+        }
+        obj.Set("parameters", std::move(params));
+    }
+    if (rec.m_ReturnType.has_value())
+    {
+        obj.Set("return_type", Protocol::Json::String(*rec.m_ReturnType));
+    }
+    if (rec.m_Fails.has_value())
+    {
+        obj.Set("fails", Protocol::Json::String(*rec.m_Fails));
+    }
+    if (!rec.m_FailsKnown)
+    {
+        obj.Set("fails_known", Protocol::Json::Boolean(false));
+    }
+    if (!rec.m_From.empty())
+    {
+        obj.Set("from", StringVecToJson(rec.m_From));
+    }
+    if (rec.m_Unsafe)
+    {
+        obj.Set("unsafe", Protocol::Json::Boolean(true));
+    }
+    if (rec.m_Async)
+    {
+        obj.Set("async", Protocol::Json::Boolean(true));
+    }
+    if (rec.m_Const)
+    {
+        obj.Set("const", Protocol::Json::Boolean(true));
+    }
+    if (rec.m_LinearType)
+    {
+        obj.Set("linear_type", Protocol::Json::Boolean(true));
+    }
+    if (rec.m_LinearConsumer)
+    {
+        obj.Set("linear_consumer", Protocol::Json::Boolean(true));
+    }
+    if (rec.m_Builtin)
+    {
+        obj.Set("builtin", Protocol::Json::Boolean(true));
+    }
+    if (rec.m_Associated)
+    {
+        obj.Set("associated", Protocol::Json::Boolean(true));
+    }
+    if (rec.m_Dispatch.has_value())
+    {
+        obj.Set("dispatch", DispatchToJson(*rec.m_Dispatch));
+    }
+    if (rec.m_Contract.has_value())
+    {
+        obj.Set("contract", ContractToJson(*rec.m_Contract));
+    }
+    if (!rec.m_Summary.empty())
+    {
+        obj.Set("summary", Protocol::Json::String(rec.m_Summary));
+    }
+    if (!rec.m_Doc.empty())
+    {
+        obj.Set("doc", Protocol::Json::String(rec.m_Doc));
+    }
+    if (rec.m_Source.has_value())
+    {
+        obj.Set("source", SourceLocToJson(*rec.m_Source));
+    }
+    if (!rec.m_Targets.empty())
+    {
+        obj.Set("targets", StringVecToJson(rec.m_Targets));
+    }
+    if (!rec.m_Related.empty())
+    {
+        obj.Set("related", StringVecToJson(rec.m_Related));
+    }
+    if (!rec.m_Members.empty())
+    {
+        auto members = Protocol::Json::Array();
+        for (const auto& member : rec.m_Members)
+        {
+            members.Push(MemberSummaryToJson(member));
+        }
+        obj.Set("members", std::move(members));
+    }
+    return obj;
+}
+
 auto SymbolIndexToJson(const SymbolIndex& idx) -> Protocol::Json
 {
     auto obj = Protocol::Json::Object();
@@ -495,7 +1957,7 @@ auto SymbolIndexToJson(const SymbolIndex& idx) -> Protocol::Json
     auto records = Protocol::Json::Array();
     for (const auto& rec : idx.m_Records)
     {
-        records.Push(SymbolRecordToJson(rec));
+        records.Push(SymbolRecordToCompactJson(rec));
     }
     obj.Set("records", std::move(records));
 
@@ -557,6 +2019,12 @@ auto SymbolIndexFromJson(const Protocol::Json& obj) -> std::optional<SymbolIndex
         }
     }
     return idx;
+}
+
+auto SymbolIndexFromJsonText(std::string_view text) -> std::optional<SymbolIndex>
+{
+    SymbolIndexJsonReader reader(text);
+    return reader.ParseRoot();
 }
 
 auto StdCoverageToJson(const SymbolIndex& idx) -> Protocol::Json

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import stat
@@ -12,6 +13,12 @@ import stage_vendors
 
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = "lib/agni/vendor"
+AGENT_BUNDLE_MANIFEST = "share/agni/agents/bundle.json"
+STATIC_AGENT_NAMES = ("guide.json", "examples.json", "explain_links.json")
+GENERATED_AGENT_FILES = (
+    "share/agni/agents/std-index.json",
+    "share/agni/agents/std-coverage.json",
+)
 
 
 def share_files() -> dict[str, Path]:
@@ -22,7 +29,7 @@ def share_files() -> dict[str, Path]:
         raise ValueError("cannot verify the staged standard library without its build inputs")
     for name in ("agni.natvis", "agni_gdb.py", "agni_lldb.py"):
         files["agni/debug/" + name] = ROOT / "runtime/debug" / name
-    for name in ("bundle.json", "guide.json", "examples.json", "explain_links.json"):
+    for name in STATIC_AGENT_NAMES:
         files["agni/agents/" + name] = ROOT / "data/agents" / name
     for name, src in {
         "tomlplusplus/LICENSE": "tomlplusplus/LICENSE",
@@ -64,8 +71,71 @@ def staged_files(stage: Path, windows: bool, *, release: bool = True) -> list[tu
     for name, source in share.items():
         if name not in files or files[name].read_bytes() != source.read_bytes():
             raise ValueError(f"missing or stale staged data {name}")
+    manifest_path = files.get(AGENT_BUNDLE_MANIFEST)
+    if manifest_path is None:
+        raise ValueError(f"missing staged agent bundle manifest {AGENT_BUNDLE_MANIFEST}")
+    try:
+        staged_bundle = json.loads(manifest_path.read_bytes().decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"invalid JSON in staged {AGENT_BUNDLE_MANIFEST}: {exc}") from exc
+    if not isinstance(staged_bundle, dict):
+        raise ValueError(f"expected JSON object in staged {AGENT_BUNDLE_MANIFEST}")
+    static_bundle = json.loads((ROOT / "data/agents/bundle.json").read_bytes().decode("utf-8"))
+    staged_meta = {k: v for k, v in staged_bundle.items() if k != "files"}
+    static_meta = {k: v for k, v in static_bundle.items() if k != "files"}
+    if (set(staged_bundle.keys()) != set(static_bundle.keys())
+            or json.dumps(staged_meta, sort_keys=True) != json.dumps(static_meta, sort_keys=True)):
+        raise ValueError(f"staged {AGENT_BUNDLE_MANIFEST} metadata does not match data/agents/bundle.json")
+    bundle_files = staged_bundle.get("files")
+    if not isinstance(bundle_files, dict):
+        raise ValueError(f"expected 'files' object in staged {AGENT_BUNDLE_MANIFEST}")
+    allowed_agent_names = set(STATIC_AGENT_NAMES) | {Path(name).name for name in GENERATED_AGENT_FILES}
+    for entry_name, entry_meta in bundle_files.items():
+        if (not isinstance(entry_name, str) or not entry_name
+                or "/" in entry_name or "\\" in entry_name or "\x00" in entry_name
+                or entry_name in {".", ".."} or Path(entry_name).name != entry_name):
+            raise ValueError(f"invalid filename {entry_name!r} in staged {AGENT_BUNDLE_MANIFEST}")
+        if entry_name not in allowed_agent_names:
+            raise ValueError(f"unexpected entry {entry_name!r} in staged {AGENT_BUNDLE_MANIFEST}")
+        if not isinstance(entry_meta, dict) or set(entry_meta.keys()) != {"bytes", "sha256"}:
+            raise ValueError(f"invalid manifest entry for {entry_name!r} in staged {AGENT_BUNDLE_MANIFEST}")
+        expected_bytes = entry_meta["bytes"]
+        expected_sha = entry_meta["sha256"]
+        if type(expected_bytes) is not int or expected_bytes < 0:
+            raise ValueError(f"invalid byte count for {entry_name!r} in staged {AGENT_BUNDLE_MANIFEST}")
+        if (not isinstance(expected_sha, str) or len(expected_sha) != 64
+                or not all(c in "0123456789abcdef" for c in expected_sha)):
+            raise ValueError(f"invalid sha256 for {entry_name!r} in staged {AGENT_BUNDLE_MANIFEST}")
+        rel_path = f"share/agni/agents/{entry_name}"
+        staged_path = files.get(rel_path)
+        if staged_path is None:
+            raise ValueError(f"manifest entry {entry_name!r} missing staged file {rel_path}")
+        raw = staged_path.read_bytes()
+        if len(raw) != expected_bytes or hashlib.sha256(raw).hexdigest() != expected_sha:
+            raise ValueError(f"manifest mismatch for {rel_path}")
+    for entry_name in STATIC_AGENT_NAMES:
+        if entry_name not in bundle_files:
+            raise ValueError(f"missing static entry {entry_name!r} in staged {AGENT_BUNDLE_MANIFEST}")
+    for name in GENERATED_AGENT_FILES:
+        path = files.get(name)
+        if path is None:
+            if release:
+                raise ValueError(f"missing staged generated agent data {name}")
+            continue
+        base = Path(name).name
+        if base not in bundle_files:
+            raise ValueError(f"staged generated agent data {name} missing from {AGENT_BUNDLE_MANIFEST}")
+        raw = path.read_bytes()
+        if not raw.strip():
+            raise ValueError(f"empty staged generated agent data {name}")
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ValueError(f"invalid JSON in staged generated agent data {name}: {exc}") from exc
+        if not isinstance(parsed, (dict, list)):
+            raise ValueError(f"expected JSON object or array in staged generated agent data {name}")
     for name, path in files.items():
-        if name == exe or name in share:
+        if name == exe or name in share or name == AGENT_BUNDLE_MANIFEST or name in GENERATED_AGENT_FILES:
             continue
         if not name.startswith(VENDOR + "/"):
             raise ValueError(f"unexpected staged file {name}")

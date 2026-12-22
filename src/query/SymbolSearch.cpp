@@ -1428,9 +1428,9 @@ auto LoadOrBuildStdIndex(const TargetDescription& target, LanguageMode mode, Sym
 
     std::string bundledTarget;
     std::string bundledMode;
-    if (bundleRes.m_StdIndex.has_value())
+    if (bundleRes.m_StdIndexText.has_value())
     {
-        auto parsed = SymbolIndexFromJson(*bundleRes.m_StdIndex);
+        auto parsed = SymbolIndexFromJsonText(*bundleRes.m_StdIndexText);
         if (!parsed.has_value())
         {
             outError = QueryError{

@@ -334,6 +334,10 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         {
             opts.m_Library = true;
         }
+        else if (k_Arg == "--agents")
+        {
+            opts.m_Agents = true;
+        }
         else if (k_Arg == "--target")
         {
             const auto k_Val = k_Value();
@@ -1015,7 +1019,7 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
     const bool k_ExecutableCommand = report.m_Command == "build" || report.m_Command == "run";
     const bool k_BuildDirCommand =
         k_ExecutableCommand || report.m_Command == "test" || k_BenchCmd || k_Fuzz || report.m_Command == "clean";
-    if ((m_Library && report.m_Command != "new") ||
+    if (((m_Library || m_Agents) && report.m_Command != "new") ||
         ((!m_Path.empty() || m_Git.m_HasUrl || m_Git.m_HasRev || m_Git.m_HasTag || m_Git.m_HasBranch ||
           m_Git.m_HasSubdir || m_Git.m_HasPackage) &&
          report.m_Command != "add") ||
