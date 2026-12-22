@@ -26,6 +26,14 @@ auto RouteCommand(int argc, const char* const* argv) -> CommandRoute
     {
         return CommandRoute::Formatter;
     }
+    if (k_Command == "guide")
+    {
+        return CommandRoute::Guide;
+    }
+    if (k_Command == "examples")
+    {
+        return CommandRoute::Examples;
+    }
     if (k_Command == "explain")
     {
         return CommandRoute::Explain;

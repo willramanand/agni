@@ -1350,3 +1350,16 @@ src/sema/conformance/InterfaceGraph.cpp,src/sema/conformance/InterfaceGraph.cpp,
 src/sema/conformance/Delegation.hpp,src/sema/conformance/Delegation.hpp,sema,src/sema/conformance/Delegation.hpp,7,all,,explicit field delegation validation and checked forwarder synthesis
 src/sema/conformance/Delegation.cpp,src/sema/conformance/Delegation.cpp,sema,src/sema/conformance/Delegation.cpp,7,all,crux_frontend,explicit field delegation validation and checked forwarder synthesis
 src/sema/check/CallDefaults.hpp,src/sema/check/CallDefaults.hpp,sema,src/sema/check/CallDefaults.hpp,7,all,,shared direct call parameter default binding and contextual deferral helpers
+src/query/QueryTypes.hpp,src/query/QueryTypes.hpp,query,src/query/QueryTypes.hpp,7,all,,shared query envelope types limits and command context
+src/query/QueryJson.hpp,src/query/QueryJson.hpp,query,src/query/QueryJson.hpp,7,all,,query JSON envelope serialization helpers
+src/query/QueryJson.cpp,src/query/QueryJson.cpp,query,src/query/QueryJson.cpp,7,all,agni_query,query JSON envelope serialization helpers
+src/query/LanguageSelect.hpp,src/query/LanguageSelect.hpp,query,src/query/LanguageSelect.hpp,7,all,,read-only language mode selection from flags and manifest
+src/query/LanguageSelect.cpp,src/query/LanguageSelect.cpp,query,src/query/LanguageSelect.cpp,7,all,agni_query,read-only language mode selection from flags and manifest
+src/query/Bundle.hpp,src/query/Bundle.hpp,query,src/query/Bundle.hpp,7,all,,offline agent bundle discovery schema verification and loader
+src/query/Bundle.cpp,src/query/Bundle.cpp,query,src/query/Bundle.cpp,7,all,agni_query,offline agent bundle discovery schema verification and loader
+src/query/GuideCommand.hpp,src/query/GuideCommand.hpp,query,src/query/GuideCommand.hpp,7,all,,agni guide command implementation and AGENTS template output
+src/query/GuideCommand.cpp,src/query/GuideCommand.cpp,query,src/query/GuideCommand.cpp,7,all,agni_query,agni guide command implementation and AGENTS template output
+src/query/ExamplesCommand.hpp,src/query/ExamplesCommand.hpp,query,src/query/ExamplesCommand.hpp,7,all,,agni examples listing pagination and grouped file retrieval
+src/query/ExamplesCommand.cpp,src/query/ExamplesCommand.cpp,query,src/query/ExamplesCommand.cpp,7,all,agni_query,agni examples listing pagination and grouped file retrieval
+src/query/ExplainJson.hpp,src/query/ExplainJson.hpp,query,src/query/ExplainJson.hpp,7,all,,agni explain JSON envelope command wrapper with bundle links
+src/query/ExplainJson.cpp,src/query/ExplainJson.cpp,query,src/query/ExplainJson.cpp,7,all,agni_query,agni explain JSON envelope command wrapper with bundle links

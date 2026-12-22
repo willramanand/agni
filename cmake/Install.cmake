@@ -1,5 +1,6 @@
 install(TARGETS agni RUNTIME DESTINATION bin)
 install(DIRECTORY "${AGNI_STDLIB_DIR}/" DESTINATION share/agni/stdlib FILES_MATCHING PATTERN "*.agni")
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/data/agents/" DESTINATION share/agni/agents FILES_MATCHING PATTERN "*.json")
 # H1.3b debugger formatters (docs/history.md#toolchain "Debugger formatters").
 install(FILES runtime/debug/agni.natvis runtime/debug/agni_lldb.py runtime/debug/agni_gdb.py
   DESTINATION share/agni/debug)

@@ -119,6 +119,18 @@ add_library(agni_veyl_project OBJECT src/integrations/veyl/ProjectBuild.cpp src/
 target_link_libraries(agni_veyl_project PUBLIC agni_veyl_symbols agni_veyl_cache agni_frontend)
 target_include_directories(agni_veyl_project SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni_veyl_project)
+# Offline agent guidance, packaged examples and structured diagnostic explanations.
+add_library(agni_query STATIC
+  src/query/QueryJson.cpp
+  src/query/LanguageSelect.cpp
+  src/query/Bundle.cpp
+  src/query/GuideCommand.cpp
+  src/query/ExamplesCommand.cpp
+  src/query/ExplainJson.cpp
+)
+target_link_libraries(agni_query PUBLIC agni_doc agni_package agni_frontend)
+target_include_directories(agni_query SYSTEM PRIVATE third_party/tomlplusplus)
+agni_host_core(agni_query)
 # Route and request parsing stay independent of compiler and integration libraries.
 add_library(agni_cli_route STATIC src/cli/CommandRoute.cpp src/cli/ProjectRequest.cpp)
 target_include_directories(agni_cli_route PUBLIC src)
@@ -142,7 +154,7 @@ add_executable(agni src/cli/Main.cpp src/cli/DaemonCommand.cpp src/cli/Symbolize
   src/cli/ProjectPlan.cpp
   src/cli/ProjectCommand.cpp
   src/cli/TerminalMenu.cpp src/cli/SymbolizeSupport.cpp src/ffi/bind_c/BindC.cpp src/ffi/bind_c/Libclang.cpp src/ffi/bind_c/Manifest.cpp src/ffi/bind_c/Overlay.cpp src/ffi/bind_c/Options.cpp src/ffi/bind_c/Watchdog.cpp src/ffi/bind_c/Cache.cpp src/ffi/bind_c/Generator.cpp src/ffi/bind_c/GeneratorMacros.cpp src/ffi/bind_c/GeneratorTypes.cpp src/ffi/bind_c/GeneratorDecls.cpp src/ffi/bind_c/GeneratorCom.cpp)
-target_link_libraries(agni PRIVATE agni_count agni_cache_key agni_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route)
+target_link_libraries(agni PRIVATE agni_count agni_cache_key agni_tool agni_compiler agni_veyl_export agni_veyl_project agni_cli_route agni_query)
 target_include_directories(agni SYSTEM PRIVATE third_party/tomlplusplus)
 agni_host_core(agni)
 

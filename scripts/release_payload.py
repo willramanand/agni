@@ -22,6 +22,8 @@ def share_files() -> dict[str, Path]:
         raise ValueError("cannot verify the staged standard library without its build inputs")
     for name in ("agni.natvis", "agni_gdb.py", "agni_lldb.py"):
         files["agni/debug/" + name] = ROOT / "runtime/debug" / name
+    for name in ("bundle.json", "guide.json", "examples.json", "explain_links.json"):
+        files["agni/agents/" + name] = ROOT / "data/agents" / name
     for name, src in {
         "tomlplusplus/LICENSE": "tomlplusplus/LICENSE",
         "tomlplusplus/NOTICE.md": "tomlplusplus/NOTICE.md",

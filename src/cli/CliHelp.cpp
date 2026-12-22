@@ -131,10 +131,26 @@ constexpr Topic k_Topics[] = {
      "Use --vendor to generate the project's [c-import.*] outputs under\n"
      "vendor/c-import. See agni bind-c --help for overlays and native options.",
      "agni bind-c --help"},
-    {"explain", "Look up a diagnostic code and its manual references.", "explain CODE [--color=auto|always|never]",
-     "Copy the code next to an error or warning. Use agni help output to\n"
-     "choose how diagnostics are shown.",
-     "agni explain E0202\nagni explain W0925"},
+    {"guide", "Read compact language and tooling guidance.",
+     "guide [TOPIC] [--language legacy|2026] [--format text|json]\n"
+     "guide --template agents",
+     "Without a topic, show a short overview of rules and next commands.\n"
+     "Use --template agents to print the AGENTS.md snippet without writing "
+     "files.",
+     "agni guide\nagni guide borrowing --format json\nagni guide --template agents"},
+    {"examples", "List or retrieve packaged Agni examples.",
+     "examples [TOPIC | --topic TOPIC] [--language legacy|2026] [--negative]\n"
+     "         [--limit N] [--offset N] [--format text|json]\n"
+     "examples --id ID [--format text|json]",
+     "List verified examples with pagination. Negative examples are hidden\n"
+     "unless --negative is passed. Use --id to retrieve all files in a group.",
+     "agni examples --limit 8\nagni examples --id modules/reexports --format json"},
+    {"explain", "Look up a diagnostic code and its manual references.",
+     "explain CODE [--format text|json] [--color=auto|always|never]",
+     "Copy the code next to an error or warning. Use --format json for\n"
+     "structured output with guide topics, example IDs and references.\n"
+     "Use agni help output to choose how diagnostics are shown.",
+     "agni explain E0202\nagni explain E0202 --format json\nagni explain W0925"},
     {"symbolize", "Map panic frames to function names and file locations.", "symbolize EXE [LOG]",
      "Use the executable that produced the trace. Omit LOG to read stdin.", "agni symbolize hello panic.log"},
     {"lsp", "Start the Agni language server for an editor.", "lsp [--stdio]",
@@ -336,13 +352,15 @@ void PrintCliHelp(std::string_view colorFlag)
     k_Heading("Commands");
     k_Item("Project", "new  add  fetch  update  plan  clean");
     k_Item("Development", "check  lint  fix  build  run  test  fmt  doc");
-    k_Item("Analysis", "explain  symbolize  bench  fuzz");
+    k_Item("Analysis", "explain  guide  examples  symbolize  bench  fuzz");
     k_Item("Tools", "ui  help  daemon  bind-c  lsp  capabilities");
     k_Item("Registry", "login  logout  publish  yank  owner");
     k_Item("Installation", "upgrade  --version");
     k_Heading("Quick reference");
     k_Item("agni fmt [FILE|DIR|@LIST]...", "Format code, or add --check");
     k_Item("agni explain CODE", "Read about an error or warning");
+    k_Item("agni guide [TOPIC]", "Compact rules, aliases and AGENTS template");
+    k_Item("agni examples [--id ID]", "List or fetch verified example programs");
     k_Item("agni help files", "Standalone inputs, libraries and objects");
     k_Item("agni help projects", "Package paths, features and profiles");
     k_Item("agni help codegen", "Optimization, debugging and sanitizers");

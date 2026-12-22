@@ -7,6 +7,8 @@ enum class CommandRoute
     File,
     Project,
     Formatter,
+    Guide,
+    Examples,
     Explain,
     LanguageServer,
     BindC,
