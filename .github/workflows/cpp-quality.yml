@@ -45,7 +45,7 @@ jobs:
   quality-branch:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main' && github.event.deleted == false)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -76,11 +76,11 @@ jobs:
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.deleted == false) || github.event_name == 'workflow_dispatch'
     name: Full quality / ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: ['0/4', '1/4', '2/4', '3/4']
+        shard: ['host', '0/4', '1/4', '2/4', '3/4']
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:

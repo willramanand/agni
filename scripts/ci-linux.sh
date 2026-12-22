@@ -130,9 +130,9 @@ cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAGNI_PWSH="$pwsh
 if [[ "$mode" == --quality ]]; then
   quality_shard="${AGNI_QUALITY_SHARD:-}"
   shard_index=""
-  if [[ -n "$quality_shard" ]]; then
+  if [[ -n "$quality_shard" && "$quality_shard" != "host" ]]; then
     if [[ ! "$quality_shard" =~ ^([0-9]+)/([0-9]+)$ ]]; then
-      echo "Invalid AGNI_QUALITY_SHARD: $quality_shard (expected INDEX/TOTAL)" >&2
+      echo "Invalid AGNI_QUALITY_SHARD: $quality_shard (expected host or INDEX/TOTAL)" >&2
       exit 2
     fi
     shard_index=$((10#${BASH_REMATCH[1]}))
@@ -143,7 +143,7 @@ if [[ "$mode" == --quality ]]; then
     fi
   fi
 
-  if [[ -z "$quality_shard" || "$shard_index" -eq 0 ]]; then
+  if [[ -z "$quality_shard" || "$quality_shard" == "host" ]]; then
     python3 -IB "$repo/scripts/check_compiler_graph.py" --build-dir build --config Release \
       --report build/compiler-graph.json
     python3 -IB "$repo/tests/test_compiler_graph.py"
@@ -160,10 +160,9 @@ if [[ "$mode" == --quality ]]; then
       --config Release
       --coverage-report build/quality-coverage-Release.json
     )
-    if [[ -n "$quality_shard" ]]; then
-      check_cpp_args+=(--shard "$quality_shard")
-    fi
-    if [[ -n "${AGNI_TIDY_CHANGED_SINCE:-}" ]]; then
+    if [[ "$quality_shard" == "host" ]]; then
+      check_cpp_args+=(--format-only)
+    elif [[ -n "${AGNI_TIDY_CHANGED_SINCE:-}" ]]; then
       check_cpp_args+=(--changed-since "$AGNI_TIDY_CHANGED_SINCE")
     fi
     python3 -IB "$repo/scripts/check_cpp.py" "${check_cpp_args[@]}"
