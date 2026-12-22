@@ -125,6 +125,11 @@ void CompositeConstantText(const Expr& e, std::string& out)
     out += DisplayType(e.m_Type);
     out.push_back(' ');
     out += e.m_Text;
+    if (!e.m_LinkName.Empty())
+    {
+        out += " @";
+        out += e.m_LinkName.Str();
+    }
     if (e.m_Constant)
     {
         const Wide k_Value = *e.m_Constant;

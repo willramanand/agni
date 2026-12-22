@@ -437,7 +437,10 @@ auto Checker::FunctionPointerOf(const Function& f, Span span, const Bindings* bo
     }
     if (returned.ContainsBorrow() || f.m_BorrowSource)
     {
-        FailNonthrowing(m_S, "E0901", "a function pointer returning a borrow is not implemented", span);
+        FailNonthrowing(m_S, "E0901",
+                        "a function pointer returning a borrow is not implemented; call it directly or handle the "
+                        "value with `match`",
+                        span);
         return Type{};
     }
     std::vector<Type> params;

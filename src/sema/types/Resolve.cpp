@@ -449,7 +449,10 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         }
         if (made.m_Element->ContainsBorrow())
         {
-            RecordThreadStop(src, "E0901", "a function pointer returning a borrow is not implemented", span);
+            RecordThreadStop(src, "E0901",
+                             "a function pointer returning a borrow is not implemented; call it directly or handle the "
+                             "value with `match`",
+                             span);
             return Type{};
         }
         return made;

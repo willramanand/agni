@@ -195,24 +195,68 @@ auto MakeDefaultNull(const Type& target, Span span) -> std::shared_ptr<Expr>
     return expr;
 }
 
+auto CloneDefaultExprNode(const Expr& src) -> E
+{
+    auto copy = MakeExpr();
+    copy->m_Kind = src.m_Kind;
+    copy->m_Literal = src.m_Literal;
+    copy->m_Span = src.m_Span;
+    copy->m_Type = src.m_Type;
+    copy->m_Constant = src.m_Constant;
+    copy->m_FloatingConstant = src.m_FloatingConstant;
+    copy->m_Symbol = src.m_Symbol;
+    copy->m_Text = src.m_Text;
+    copy->m_LinkName = src.m_LinkName;
+    copy->m_FieldNames = src.m_FieldNames;
+    copy->m_FieldIndices = src.m_FieldIndices;
+    copy->m_RestDefaults = src.m_RestDefaults;
+    copy->m_ModuleSegments = src.m_ModuleSegments;
+    copy->m_TypeLevelPath = src.m_TypeLevelPath;
+    copy->m_Count = src.m_Count;
+    copy->m_Args.reserve(src.m_Args.size());
+    for (const auto& arg : src.m_Args)
+    {
+        copy->m_Args.push_back(arg ? CloneDefaultExprNode(*arg) : E{});
+    }
+    return copy;
+}
+
 auto MakeDefaultPresent(const std::shared_ptr<Expr>& inner, const Type& target, Span span) -> std::shared_ptr<Expr>
 {
     const AstArenaPauseGuard k_Pause;
-    auto child = MakeExpr();
-    child->m_Kind = inner->m_Kind;
-    child->m_Literal = inner->m_Literal;
-    child->m_Span = inner->m_Span;
-    child->m_Type = inner->m_Type;
-    child->m_Constant = inner->m_Constant;
-    child->m_FloatingConstant = inner->m_FloatingConstant;
-    child->m_Symbol = inner->m_Symbol;
-    child->m_Text = inner->m_Text;
+    auto child = CloneDefaultExprNode(*inner);
     auto expr = std::make_shared<Expr>();
     expr->m_Kind = Expr::Kind::Present;
     expr->m_Span = span;
     expr->m_Type = target;
     expr->m_Args.push_back(std::move(child));
     return expr;
+}
+
+auto IsCompositeDefaultType(const Type& t) -> bool
+{
+    return t.m_Form == Type::Form::Array || t.m_Form == Type::Form::Optional || t.m_Form == Type::Form::Tuple ||
+           (t.m_Form == Type::Form::Named && t.Bits() == 0);
+}
+
+auto IsCompositeDefaultExpr(const Expr& e) -> bool
+{
+    return e.m_Kind == Expr::Kind::Initializer || e.m_Kind == Expr::Kind::ArrayLiteral ||
+           e.m_Kind == Expr::Kind::ArrayRepeat || e.m_Kind == Expr::Kind::Variant || e.m_Kind == Expr::Kind::Present ||
+           e.m_Kind == Expr::Kind::Null;
+}
+
+auto MakeDefaultConstRef(const Constant& constant, const Module& targetMod, const std::string& member,
+                         const Type& valueType, Span span) -> std::shared_ptr<Expr>
+{
+    auto ref = std::make_shared<Expr>();
+    ref->m_Kind = Expr::Kind::Name;
+    ref->m_Span = span;
+    ref->m_Type = valueType;
+    ref->m_Text = member;
+    ref->m_LinkName =
+        constant.m_LinkName.empty() ? ("agni_const_" + targetMod.m_Name + '$' + member) : constant.m_LinkName;
+    return ref;
 }
 
 auto CloneCheckedDefaultLeaf(const Expr& cExpr, const Type& target, Span defaultSpan) -> std::shared_ptr<Expr>
@@ -676,25 +720,37 @@ auto ResolveDefaultExpr(Program& program, Unit& exprUnit, Source& diagSource, co
                     return CurrentThreadBail();
                 }
             }
-            const bool k_WrapOptional =
-                target.m_Form == Type::Form::Optional && target.m_Element && constType == *target.m_Element;
-            if (constType != target && !k_WrapOptional)
+            Type valueType = target;
+            std::vector<Type> optWrappers;
+            while (valueType.m_Form == Type::Form::Optional && valueType.m_Element && valueType != constType)
+            {
+                optWrappers.push_back(valueType);
+                valueType = *valueType.m_Element;
+            }
+            if (constType != valueType)
             {
                 return FailNonThrowing(diagSource, "E0102",
                                        "parameter default constant '" + path + "' has type '" + DisplayType(constType) +
                                            "', expected '" + DisplayType(target) + "'",
                                        defaultSpan);
             }
-            const Type& valueType = k_WrapOptional ? *target.m_Element : target;
+            const auto k_WrapOptionals = [&](std::shared_ptr<Expr> value) -> std::shared_ptr<Expr>
+            {
+                for (auto it = optWrappers.rbegin(); it != optWrappers.rend(); ++it)
+                {
+                    value = MakeDefaultPresent(value, *it, defaultSpan);
+                }
+                return value;
+            };
             const Expr& cExpr = *constant->m_Expr;
             if (auto leaf = CloneCheckedDefaultLeaf(cExpr, valueType, defaultSpan))
             {
-                out = k_WrapOptional ? MakeDefaultPresent(leaf, target, defaultSpan) : std::move(leaf);
+                out = k_WrapOptionals(std::move(leaf));
                 return SemaBailKind::None;
             }
             if (cExpr.m_Kind == Expr::Kind::Null && constType.m_Form == Type::Form::Optional)
             {
-                out = MakeDefaultNull(target, defaultSpan);
+                out = k_WrapOptionals(MakeDefaultNull(valueType, defaultSpan));
                 return SemaBailKind::None;
             }
             if (cExpr.m_Kind == Expr::Kind::Present && cExpr.m_Args.size() == 1 && cExpr.m_Args[0] &&
@@ -703,9 +759,15 @@ auto ResolveDefaultExpr(Program& program, Unit& exprUnit, Source& diagSource, co
                 if (const auto k_InnerLeaf =
                         CloneCheckedDefaultLeaf(*cExpr.m_Args[0], *constType.m_Element, defaultSpan))
                 {
-                    out = MakeDefaultPresent(k_InnerLeaf, target, defaultSpan);
+                    out = k_WrapOptionals(MakeDefaultPresent(k_InnerLeaf, valueType, defaultSpan));
                     return SemaBailKind::None;
                 }
+            }
+            if (IsCompositeDefaultType(valueType) && IsCompositeDefaultExpr(cExpr))
+            {
+                auto ref = MakeDefaultConstRef(*constant, *targetMod, member, valueType, defaultSpan);
+                out = k_WrapOptionals(std::move(ref));
+                return SemaBailKind::None;
             }
             if (constant->m_Late && !constUnit->m_SnapshotHydrated)
             {
@@ -731,7 +793,7 @@ auto ResolveDefaultExpr(Program& program, Unit& exprUnit, Source& diagSource, co
                 {
                     resolved->m_Span = defaultSpan;
                 }
-                out = k_WrapOptional ? MakeDefaultPresent(resolved, target, defaultSpan) : std::move(resolved);
+                out = k_WrapOptionals(std::move(resolved));
                 return SemaBailKind::None;
             }
             return FailNonThrowing(diagSource, "E0102",

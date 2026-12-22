@@ -24,6 +24,11 @@ inline auto IsContextualValueExpr(const Expr& e) noexcept -> bool
     {
         return true;
     }
+    if (e.m_Kind == Expr::Kind::Borrow && e.m_Text == "&" && !e.m_Args.empty() && e.m_Args[0] &&
+        IsContextualValueExpr(*e.m_Args[0]))
+    {
+        return true;
+    }
     if ((e.m_Kind == Expr::Kind::Variant || e.m_Kind == Expr::Kind::Name) && e.m_Text.starts_with('.'))
     {
         return true;
@@ -86,12 +91,24 @@ inline auto IsDeferrableInferenceExpr(const Expr& e) -> bool
     return false;
 }
 
+// True when a synthesized parameter default references a declaring-module composite constant
+// that must be expanded via `CompositeUse` at the call site rather than marked `m_Prechecked`.
+[[nodiscard]]
+inline auto IsDeferredConstDefaultRef(const Expr& e) noexcept -> bool
+{
+    return e.m_Kind == Expr::Kind::Name && e.m_Symbol < 0 && e.m_LinkName.Str().starts_with("agni_const_");
+}
+
 // True when a checked constant default expression already carries a finalized declaring-module
 // value/type so it must never re-resolve identifiers in the caller's scope (V03, V10).
 [[nodiscard]]
 inline auto HasCheckedDefaultValue(const Expr& def, const Type& paramType) -> bool
 {
     if (def.m_Type.m_Name.Empty())
+    {
+        return false;
+    }
+    if (IsDeferredConstDefaultRef(def))
     {
         return false;
     }
@@ -115,6 +132,24 @@ inline auto HasCheckedDefaultValue(const Expr& def, const Type& paramType) -> bo
     }
     if (def.m_Kind == Expr::Kind::Null && def.m_Type == paramType)
     {
+        return true;
+    }
+    if (def.m_Kind == Expr::Kind::Present)
+    {
+        return def.m_Type == paramType && def.m_Args.size() == 1 && def.m_Args[0] &&
+               HasCheckedDefaultValue(*def.m_Args[0], def.m_Args[0]->m_Type);
+    }
+    if ((def.m_Kind == Expr::Kind::Initializer || def.m_Kind == Expr::Kind::ArrayLiteral ||
+         def.m_Kind == Expr::Kind::ArrayRepeat) &&
+        def.m_Type == paramType)
+    {
+        for (const auto& arg : def.m_Args)
+        {
+            if (arg && !HasCheckedDefaultValue(*arg, arg->m_Type))
+            {
+                return false;
+            }
+        }
         return true;
     }
     return false;

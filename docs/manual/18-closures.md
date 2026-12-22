@@ -784,14 +784,57 @@ fn main() {
 }
 ```
 
-**Not yet (E0901)** A function returning a borrow cannot become a function
-pointer. Call it directly.
+**Not yet (E0901)** A function returning a borrow (including a `ref struct`
+holding one) cannot become a function pointer because `fn(A): R` types have no
+`from` clause to track borrow provenance. Passing such a named function or
+non-capturing closure directly to a generic callback bound (such as
+`Result.map_err`, which also requires an owned error type `E2` rather than
+`ref E2`) hits `E0901`. Call the function directly or handle the `Result` with
+`match`.
 
 ```agni expect-error=E0901
 module closures::borrow_result;
 
 fn first(x: &i32): &i32 { return x; }
 fn main() { let f = first; }
+```
+
+```agni run expect-exit=7
+module closures::borrow_result_match;
+
+ref struct InnerErr {
+    code: &i32;
+}
+
+ref struct WrappedErr {
+    cause: &i32;
+}
+
+fn wrap(e: InnerErr): WrappedErr from e {
+    return WrappedErr { cause: e.code };
+}
+
+fn fail_with(x: &i32): i32 fails InnerErr from x {
+    return err(InnerErr { code: x });
+}
+
+fn map_borrowed(x: &i32): i32 fails WrappedErr from x {
+    match (fail_with(x)) {
+        ok(v) => { return ok(v); }
+        err(e) => { return err(wrap(e)); }
+    }
+}
+
+fn main(): i32 {
+    let code = 7;
+    match (map_borrowed(&code)) {
+        ok(_) => { return 0; }
+        err(w) => {
+            let p: &i32 = w.cause;
+            return *p;
+        }
+    }
+}
 ```
 
 An `export C fn` uses the C calling convention. Its address has the type

@@ -1613,19 +1613,22 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
                         return;
                     }
                     arm->m_FieldIndices.push_back(index);
-                    const auto k_BindingType =
-                        k_Borrowed ? Type::Compose(e.m_Args[0]->m_Type.m_Form, field->m_Type) : field->m_Type;
+                    const bool k_Discard = arm->m_Bindings[i] == "_";
+                    const auto k_BindingType = k_Borrowed && !k_Discard
+                                                   ? Type::Compose(e.m_Args[0]->m_Type.m_Form, field->m_Type)
+                                                   : field->m_Type;
                     arm->m_Types.push_back(k_BindingType);
-                    ChargeValueResults(m_Program, m_S, k_BindingType, arm->m_Span);
-                    if (Aborted())
+                    if (!k_Discard)
                     {
-                        return;
+                        ChargeValueResults(m_Program, m_S, k_BindingType, arm->m_Span);
+                        if (Aborted())
+                        {
+                            return;
+                        }
                     }
                     arm->m_Symbols.push_back(
-                        arm->m_Bindings[i] == "_"
-                            ? -1
-                            : m_Symbols.Bind(arm->m_Bindings[i], k_BindingType, false, arm->m_Span));
-                    if (!k_Borrowed && arm->m_Bindings[i] == "_" && field->m_Type.ContainsResult())
+                        k_Discard ? -1 : m_Symbols.Bind(arm->m_Bindings[i], k_BindingType, false, arm->m_Span));
+                    if (!k_Borrowed && k_Discard && field->m_Type.ContainsResult())
                     {
                         FailNonthrowing(m_S, "E0301",
                                         "a nested result payload must be bound and handled or explicitly "
@@ -1633,7 +1636,7 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
                                         arm->m_Span);
                         return;
                     }
-                    else if (!k_Borrowed && arm->m_Bindings[i] == "_" && field->m_Type.ContainsLinear())
+                    else if (!k_Borrowed && k_Discard && field->m_Type.ContainsLinear())
                     {
                         FailUnconsumed(m_Program, m_S, field->m_Type, "a linear payload cannot be bound to `_`",
                                        arm->m_Span);

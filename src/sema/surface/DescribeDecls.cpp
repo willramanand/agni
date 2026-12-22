@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -306,6 +307,52 @@ auto InterfaceText(const Module& module) -> std::string
         }
         out += "}\n";
     }
+    std::set<std::string> defaultConstLinks;
+    const auto k_CollectDefaultLinks = [&](const auto& self, const Expr& expr) -> void
+    {
+        if (expr.m_Kind == Expr::Kind::Name && !expr.m_LinkName.Empty())
+        {
+            defaultConstLinks.insert(expr.m_LinkName.Str());
+        }
+        for (const auto& arg : expr.m_Args)
+        {
+            if (arg)
+            {
+                self(self, *arg);
+            }
+        }
+    };
+    for (const auto& iface : module.m_Interfaces)
+    {
+        if (!iface.m_PublicSymbol)
+        {
+            continue;
+        }
+        for (const auto& r : iface.m_Requirements)
+        {
+            for (const auto& p : r.m_Parameters)
+            {
+                if (p.m_HasDefault && p.m_DefaultExpr)
+                {
+                    k_CollectDefaultLinks(k_CollectDefaultLinks, *p.m_DefaultExpr);
+                }
+            }
+        }
+    }
+    for (const auto& f : module.m_Functions)
+    {
+        if (!f.m_PublicSymbol)
+        {
+            continue;
+        }
+        for (const auto& p : f.m_Parameters)
+        {
+            if (p.m_HasDefault && p.m_DefaultExpr)
+            {
+                k_CollectDefaultLinks(k_CollectDefaultLinks, *p.m_DefaultExpr);
+            }
+        }
+    }
     for (const auto& c : module.m_Constants)
     {
         // D-P2.20 (b5 verifier): a conformance's `const X.NAME` (the only dotted
@@ -313,7 +360,8 @@ auto InterfaceText(const Module& module) -> std::string
         // instance they build) whatever its visibility, so a private one is surface
         // too; ` private` keeps a pub
         // -> private edit rekeying the importers that name `b::X.NAME` directly.
-        if (c.m_PublicSymbol || c.m_Name.find('.') != std::string::npos)
+        if (c.m_PublicSymbol || c.m_Name.find('.') != std::string::npos ||
+            (!c.m_LinkName.empty() && defaultConstLinks.contains(c.m_LinkName)))
         {
             out += "const ";
             out += c.m_Name;

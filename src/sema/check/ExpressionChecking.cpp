@@ -110,6 +110,118 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         m_AllowIndexWidening = false;
         return;
     }
+    if (e->m_Kind == Expr::Kind::Present)
+    {
+        const Expr* cur = e.Get();
+        while (cur && cur->m_Kind == Expr::Kind::Present && cur->m_Args.size() == 1 && cur->m_Args[0])
+        {
+            cur = cur->m_Args[0].Get();
+        }
+        if (cur && IsDeferredConstDefaultRef(*cur))
+        {
+            m_AllowUnsized = false;
+            m_AllowIndexWidening = false;
+            E* slot = &e;
+            while ((*slot)->m_Kind == Expr::Kind::Present && (*slot)->m_Args.size() == 1 && (*slot)->m_Args[0])
+            {
+                (*slot)->m_IsPlace = false;
+                (*slot)->m_MutablePlace = false;
+                slot = &(*slot)->m_Args[0];
+            }
+            ExpressionValue(*slot, (*slot)->m_Type);
+            if (Aborted())
+            {
+                return;
+            }
+            if (expected && !IsProjectedExpected(*expected))
+            {
+                Coerce(e, *expected);
+            }
+            return;
+        }
+    }
+    if (IsDeferredConstDefaultRef(*e))
+    {
+        m_AllowUnsized = false;
+        m_AllowIndexWidening = false;
+        const Constant* found = nullptr;
+        const std::string_view k_Link = e->m_LinkName.Str();
+        constexpr std::string_view k_Prefix = "agni_const_";
+        const std::string_view k_Body = k_Link.substr(k_Prefix.size());
+        if (const auto k_Sep = k_Body.rfind('$'); k_Sep != std::string_view::npos)
+        {
+            const std::string_view k_ModName = k_Body.substr(0, k_Sep);
+            const std::string k_ConstName(k_Body.substr(k_Sep + 1));
+            for (const auto& u : m_Program.m_Units)
+            {
+                if (u->m_Module.m_Name != k_ModName)
+                {
+                    continue;
+                }
+                if (const Constant* c = LookupConstantOrAbort(u->m_Module, k_ConstName); c && c->m_LinkName == k_Link)
+                {
+                    found = c;
+                }
+                break;
+            }
+        }
+        if (!found)
+        {
+            for (const auto& u : m_Program.m_Units)
+            {
+                for (const auto& c : u->m_Module.m_Constants)
+                {
+                    if (c.m_LinkName == k_Link)
+                    {
+                        found = &c;
+                        break;
+                    }
+                }
+                if (found)
+                {
+                    break;
+                }
+            }
+        }
+        if (!found)
+        {
+            FailNonthrowing(m_S, "E0102", "parameter default constant '" + e->m_Text + "' is unavailable", e->m_Span);
+            return;
+        }
+        if (found->m_Poisoned)
+        {
+            RecordPoisoned();
+            return;
+        }
+        if (!found->m_Expr)
+        {
+            FailNonthrowing(m_S, "E0102", "constant '" + e->m_Text + "' is not a supported parameter default value",
+                            e->m_Span);
+            return;
+        }
+        if (StaticViewLiteral(*found))
+        {
+            ViewConstantUse(*e, *found);
+            return;
+        }
+        if (CompositeConstant(*found))
+        {
+            e = CompositeUse(*found->m_Expr, e->m_Span);
+            e->m_IsPlace = false;
+            e->m_MutablePlace = false;
+            return;
+        }
+        if (found->m_Expr->m_Constant || found->m_Expr->m_FloatingConstant)
+        {
+            e = CloneConstant(*found->m_Expr, e->m_Span);
+            e->m_IsPlace = false;
+            e->m_MutablePlace = false;
+            return;
+        }
+        FailNonthrowing(m_S, "E0102", "constant '" + e->m_Text + "' is not a supported parameter default value",
+                        e->m_Span);
+        return;
+    }
     const bool k_IndexWidening = m_AllowIndexWidening;
     m_AllowIndexWidening = false;
     if ((e->m_Kind == Expr::Kind::MethodCall || e->m_Kind == Expr::Kind::Call) && !e->m_Args.empty() &&
@@ -786,14 +898,19 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             const BorrowRoot k_Borrow(m_BorrowedRoot, e->m_Args[0].Get());
             const auto& opKind = e->m_Args[0]->m_Kind;
             std::optional<Type> operandExpected;
-            if (e->m_Text == "&" && expected && expected->m_Form == Type::Form::SharedReference &&
-                expected->m_Element && !expected->Slice() &&
+            const Type* borrowExpected = expected ? &PeelProjectedExpected(*expected) : nullptr;
+            while (borrowExpected && borrowExpected->m_Form == Type::Form::Optional && borrowExpected->m_Element)
+            {
+                borrowExpected = borrowExpected->m_Element.get();
+            }
+            if (e->m_Text == "&" && borrowExpected && borrowExpected->m_Form == Type::Form::SharedReference &&
+                borrowExpected->m_Element && !borrowExpected->Slice() &&
                 (opKind == Expr::Kind::Integer || opKind == Expr::Kind::Float || opKind == Expr::Kind::Boolean ||
                  opKind == Expr::Kind::Null || opKind == Expr::Kind::Variant || opKind == Expr::Kind::Initializer ||
                  opKind == Expr::Kind::ArrayLiteral || opKind == Expr::Kind::ArrayRepeat ||
-                 opKind == Expr::Kind::Unary))
+                 opKind == Expr::Kind::Unary || (opKind == Expr::Kind::Call && e->m_Args[0]->m_ContextualCall)))
             {
-                operandExpected = *expected->m_Element;
+                operandExpected = *borrowExpected->m_Element;
             }
             // A borrowed pointer or interface gives a concrete signature.
             // Otherwise keep the immediate generic bound's result, if any.
