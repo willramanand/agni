@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.1
+
+- fix(registry): use agni-git-tree-1 header for tree\_blake3 ([30a32da6c](https://github.com/willramanand/agni/commit/30a32da6cff73a2999580869fff158e2fe75ac08))
+- docs(manual): update 24-simd for indirect wide SIMD ABI ([7a0f0f5e9](https://github.com/willramanand/agni/commit/7a0f0f5e9e81a6856eccc51bd01981aff4a3bd0e))
+- fix(lowering): handle void-payload Result variants in generic combinators ([136a64979](https://github.com/willramanand/agni/commit/136a6497981a5508c7618ec727cb2db414a54ee7))
+- fix(simd): pass wide SIMD vectors indirectly and guard arm never-call pre-scans ([ffe1824ff](https://github.com/willramanand/agni/commit/ffe1824ff4deefe6da792c6aae921c5a44233161))
+- ci: cache vendor-cache alongside vendor-stage and shard host-standard ([ad24ce911](https://github.com/willramanand/agni/commit/ad24ce91146c4cb307bbc776c3dea321dcc8a903))
+- ci: separate host quality checks from clang-tidy shard 0/4 ([3a289bf14](https://github.com/willramanand/agni/commit/3a289bf14c04069bfc032c994ff8f159dffbb6fd))
+- ci: shard clang-tidy, scope branch quality, and cache toolchain/vendors/ccache ([16dbd410e](https://github.com/willramanand/agni/commit/16dbd410ef070091d6bc24915e673dc8e5556acc))
+
 ## 0.10.0
 
 - ci: pin Beta2026 API-standard agni-packages for AS-06 validation ([ee249d926](https://github.com/willramanand/agni/commit/ee249d926da30a5706f87985ede9b494da7bfff6))
