@@ -21,20 +21,20 @@ describe("registry publish, SemVer sparse index, and archive security", () => {
     await setupCleanDbAndStorage();
   });
 
-  it("publishes valid archive, verifies exact crux-git-tree-1 blake3 checksum, and sorts sparse index SemVer-first", async () => {
+  it("publishes valid archive, verifies exact agni-git-tree-1 blake3 checksum, and sorts sparse index SemVer-first", async () => {
     const alice = await seedUserAndToken(1001, "alice", ["publish", "yank", "owner"]);
     const gz = await buildPackageTarGz([
       { name: "src/lib.agni", content: LIB_CX },
       { name: "agni.toml", content: VALID_TOML_010 },
     ]);
 
-    // Expected BLAKE3 matching src/git_source.cpp:508 (`"crux-git-tree-1\n"` + sorted `name\0size\0bytes`).
+    // Expected BLAKE3 matching src/package/git/Process.cpp (`"agni-git-tree-1\n"` + sorted `name\0size\0bytes`).
     const tBytes = utf8ToBytes(VALID_TOML_010);
     const lBytes = utf8ToBytes(LIB_CX);
     const expectedTree = bytesToHex(
       blake3
         .create({})
-        .update(utf8ToBytes("crux-git-tree-1\n"))
+        .update(utf8ToBytes("agni-git-tree-1\n"))
         .update(utf8ToBytes(`agni.toml\0${tBytes.byteLength}\0`))
         .update(tBytes)
         .update(utf8ToBytes(`src/lib.agni\0${lBytes.byteLength}\0`))
@@ -292,7 +292,7 @@ entry = "src/lib.agni"
     const expectedTree = bytesToHex(
       blake3
         .create({})
-        .update(utf8ToBytes("crux-git-tree-1\n"))
+        .update(utf8ToBytes("agni-git-tree-1\n"))
         .update(utf8ToBytes(`agni.toml\0${tBytes.byteLength}\0`))
         .update(tBytes)
         .update(utf8ToBytes(`${utf8Path}\0${lBytes.byteLength}\0`))

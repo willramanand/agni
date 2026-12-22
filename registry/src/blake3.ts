@@ -3,7 +3,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 const NUL_BYTE = new Uint8Array([0]);
-const TREE_HEADER = utf8ToBytes("crux-git-tree-1\n");
+const TREE_HEADER = utf8ToBytes("agni-git-tree-1\n");
 
 export function sha256Bytes(data: Uint8Array): Uint8Array {
   return sha256(data);
@@ -67,8 +67,8 @@ export interface TreeFileEntry {
 }
 
 /**
- * Exact BLAKE3 tree checksum framing matching `src/git_source.cpp:508`:
- * `"crux-git-tree-1\n"`, then sorted by UTF-8 path: `name + "\0" + size + "\0" + bytes`.
+ * Exact BLAKE3 tree checksum framing matching `src/package/git/Process.cpp` and `src/package/registry/TarArchive.cpp`:
+ * `"agni-git-tree-1\n"`, then sorted by UTF-8 path: `name + "\0" + size + "\0" + bytes`.
  */
 export function treeChecksumHex(entries: readonly TreeFileEntry[]): string {
   const prepared = entries
