@@ -33,7 +33,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3465916,
+     "link_input_bytes": 3466180,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -133,7 +133,7 @@
      "object_bytes_reused": 2537528,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2537528,
-     "link_input_bytes": 3466084,
+     "link_input_bytes": 3466348,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -183,7 +183,7 @@
      "object_bytes_reused": 2404712,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2404712,
-     "link_input_bytes": 3466508,
+     "link_input_bytes": 3466772,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -221,9 +221,9 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-22T18:40:00+00:00",
-   "reason": "Kiln batch 2 runtime allocation counters (FR-29) and thread priority hook (FR-76) (+3104 B Linux ELF link_input_bytes)",
-   "agni_version": "agni 0.10.2"
+   "recorded_utc": "2026-12-22T20:22:00+00:00",
+   "reason": "Compile non-Windows embedded runtime with -fPIC for shared libraries (+264 B Linux ELF link_input_bytes)",
+   "agni_version": "agni 0.11.0"
   },
   "windows-amd64": {
    "counter_schema": "0.2",
@@ -863,6 +863,11 @@
    "platform": "windows-amd64",
    "recorded_utc": "2026-12-22T15:15:57+00:00",
    "reason": "Kiln batch 2 runtime allocation counters (FR-29) and thread priority hook (FR-76)"
+  },
+  {
+   "platform": "linux-x86_64",
+   "recorded_utc": "2026-12-22T20:22:00+00:00",
+   "reason": "Compile non-Windows embedded runtime with -fPIC for shared libraries (+264 B Linux ELF link_input_bytes)"
   }
  ]
 }
