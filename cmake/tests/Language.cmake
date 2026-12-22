@@ -352,3 +352,12 @@ set_tests_properties(oo-stage-f1 PROPERTIES LABELS fast TIMEOUT 180)
 add_test(NAME oo-stage-g COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_oo_stage_g.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-oo-stage-g-work")
 set_tests_properties(oo-stage-g PROPERTIES LABELS fast TIMEOUT 180)
+add_test(NAME kiln-compiler-items COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_kiln_compiler_items.py"
+  "$<TARGET_FILE:agni>")
+set_tests_properties(kiln-compiler-items PROPERTIES LABELS fast TIMEOUT 180)
+add_test(NAME kiln-defaults-contextual COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_kiln_defaults_contextual.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-kiln-defaults-contextual-work")
+set_tests_properties(kiln-defaults-contextual PROPERTIES LABELS fast TIMEOUT 180)
+add_test(NAME release-closure-inline COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_closure_inline.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-release-closure-inline-work")
+set_tests_properties(release-closure-inline PROPERTIES LABELS fast TIMEOUT 180)

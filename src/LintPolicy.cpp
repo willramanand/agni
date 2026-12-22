@@ -493,6 +493,10 @@ auto Effective(const Scope& scope, const std::vector<Layer>& layers, const Fs::p
         {
             if (layer.m_Directory != scope.m_Root && layers.front().m_Directory == scope.m_Root)
             {
+                if (*layer.m_Profile == policy.m_Profile)
+                {
+                    continue;
+                }
                 return std::unexpected((layer.m_Directory / k_PolicyFile).string() + ": profile already selected at " +
                                        (scope.m_Root / k_PolicyFile).string());
             }

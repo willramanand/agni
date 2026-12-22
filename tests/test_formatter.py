@@ -711,5 +711,45 @@ class FormatterTests(unittest.TestCase):
                 report=self.checked(cwd=pkg)
                 self.assertEqual(len(report['files']),1)
 
+    def test_member_and_path_calls_named_like_spaced_words(self):
+        source=(
+            'module test;\n'
+            'fn f(world:World,a:i32,b:i32){\n'
+            '    world.spawn ();\n'
+            '    world.spawn (a,b);\n'
+            '    World::spawn ();\n'
+            '    World::spawn (a,b);\n'
+            '    world.child().spawn ();\n'
+            '    world.in ();\n'
+            '    spawn(a+b);\n'
+            '    return(a+b);\n'
+            '    if(a==b){}\n'
+            '    for(x in(a,b)){discard x;}\n'
+            '}\n'
+        )
+        formatted=self.stable(source)
+        cxx_out=self.format(source,env=dict(os.environ,AGNI_FMT_ENGINE='cxx'))
+        agni_out=self.format(source,env=dict(os.environ,AGNI_FMT_ENGINE='agni'))
+        self.assertEqual(agni_out,cxx_out)
+        self.assertEqual(formatted,agni_out)
+        for want in (
+            b'    world.spawn();\n',
+            b'    world.spawn(a, b);\n',
+            b'    World::spawn();\n',
+            b'    World::spawn(a, b);\n',
+            b'    world.child().spawn();\n',
+            b'    world.in();\n',
+            b'    spawn (a + b);\n',
+            b'    return (a + b);\n',
+            b'    if (a == b) {}\n',
+            b'    for (x in (a, b)) {\n',
+        ):
+            self.assertIn(want,formatted)
+        wrap_source='module test;fn f(world:World){world.spawn(first_argument,second_argument,third_argument);}\n'
+        wrap_config='line_width=40\ntrailing_commas="multiline"\n'
+        wrapped=self.stable(wrap_source,wrap_config)
+        self.assertEqual(wrapped,self.format(wrap_source,wrap_config,env=dict(os.environ,AGNI_FMT_ENGINE='cxx')))
+        self.assertIn(b'    world.spawn(\n        first_argument,\n        second_argument,\n        third_argument,\n    );\n',wrapped)
+
 if __name__=='__main__':
     unittest.main(verbosity=2,failfast=True)

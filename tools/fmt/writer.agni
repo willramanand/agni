@@ -100,6 +100,9 @@ const is_extra_comma: u32 = 16384;
 // D1122 (C++ `Item.arm_layout`): an `if` expression arm decided one line / broken.
 const is_arm_flat: u32 = 32768;
 const is_arm_broken: u32 = 65536;
+// A member/path call's `(` (after `.name` or `::name`) stays tight even if the name matches a
+// spaced keyword such as `spawn` or `in`, while keeping `layout::list` wrapping semantics.
+const is_member_call: u32 = 131072;
 
 /// One item: span [start, end) in the source, matching closer index (`none` unless an opener),
 /// packed role / kind / flags, and pre-sort newline count from the previous item.
@@ -423,6 +426,9 @@ fn space_between(src: StringView, left: Item, right: Item): bool {
             }
             if (kind(left) != 0) {
                 return true;
+            }
+            if ((right.info & is_member_call) != 0) {
+                return false;
             }
             return is(src, left, "let") || is(src, left, "var") || is(src, left, "return") ||
                 is(src, left, "match") || is(src, left, "in") || is(src, left, "discard") ||
@@ -1419,6 +1425,35 @@ fn mark_beta2026_delegation_parens(src: StringView, f: &mut Format) {
     }
 }
 
+// Marks call `(` tokens after `.name` or `::name` so member/path calls named like spaced words
+// (`world.spawn()`, `World::spawn()`, `world.in()`) stay tight while preserving `layout::list`.
+fn mark_member_call_parens(src: StringView, f: &mut Format) {
+    var has_prev = false;
+    var prev: usize = 0;
+    var has_prev2 = false;
+    var prev2: usize = 0;
+    var i: usize = 0;
+    while (i < f.item_count) {
+        let it = f.items[i];
+        if ((it.info & is_comment) != 0) {
+            i += 1;
+            continue;
+        }
+        if (
+            is(src, it, "(") && role(it) == layout::list && has_prev && has_prev2 &&
+                kind(f.items[prev]) == 0 &&
+                (is(src, f.items[prev2], ".") || is(src, f.items[prev2], "::"))
+        ) {
+            f.items[i].info = it.info | is_member_call;
+        }
+        prev2 = prev;
+        has_prev2 = has_prev;
+        prev = i;
+        has_prev = true;
+        i += 1;
+    }
+}
+
 // C++ `mark_pattern_signs`: a pattern bound's `-` carries no role; mark it Prefix when it starts
 // a pattern alternative or range end so `-5..=-1` prints tight.
 fn mark_pattern_signs(src: StringView, f: &mut Format) {
@@ -1921,6 +1956,7 @@ fn format_valid(src: StringView, p: &mut layout::Layout, f: &mut Format) {
     };
     mark_pattern_signs(src, f);
     mark_beta2026_delegation_parens(src, f);
+    mark_member_call_parens(src, f);
     if (f.item_count > 0) {
         f.items[0].newlines_before = 0;
         var k: usize = 1;

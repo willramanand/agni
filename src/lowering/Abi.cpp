@@ -10,6 +10,7 @@
 #include "model/Projection.hpp"
 #include "model/StorageLayout.hpp"
 #include "model/Type.hpp"
+#include "partition/CrossUnit.hpp"
 #include "Target.hpp"
 
 #include <algorithm>
@@ -275,13 +276,14 @@ void Backend::BeginFunction(const Function& f)
         }
     }
     Attributes attributes;
-    if (f.m_InlineHint == "inline")
-    {
-        attributes.m_Kinds.push_back(Attribute::InlineHint);
-    }
-    else if (f.m_InlineHint == "noinline")
+    if (f.m_InlineHint == "noinline")
     {
         attributes.m_Kinds.push_back(Attribute::NoInline);
+    }
+    else if (f.m_InlineHint == "inline" ||
+             (m_Partition.m_CrossUnitInline && (f.m_Closure || IsClosureSpecialized(m_Partition, f))))
+    {
+        attributes.m_Kinds.push_back(Attribute::InlineHint);
     }
     if (f.m_NeverResult)
     {

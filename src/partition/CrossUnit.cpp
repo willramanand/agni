@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <unordered_set>
+#include <vector>
 
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
@@ -23,8 +24,9 @@ auto IsCopyable(const Function& f) -> bool
 }
 // Worth copying for inlining: `inline` (up to explicit_inline_max_bytes), (not
 // `noinline`) at most the source byte threshold of its origin class
-// (CrossUnitInlineBudget, G0.3 A3), or a depth-0 loop-hot callee up to
-// loop_hot_max_bytes (G0.3 A4).
+// (CrossUnitInlineBudget, G0.3 A3), a depth-0 loop-hot callee up to
+// loop_hot_max_bytes (G0.3 A4), or a closure / closure-specialized generic
+// instance up to explicit_inline_max_bytes.
 auto IsSmall(const Partition& partition, const Function& f, CopyOrigin origin, bool loopHot = false, size_t depth = 1)
     -> bool
 {
@@ -42,7 +44,11 @@ auto IsSmall(const Partition& partition, const Function& f, CopyOrigin origin, b
     {
         return true;
     }
-    return loopHot && depth == 0 && k_Bytes <= budget.m_LoopHotMaxBytes;
+    if (loopHot && depth == 0 && k_Bytes <= budget.m_LoopHotMaxBytes)
+    {
+        return true;
+    }
+    return k_Bytes <= budget.m_ExplicitInlineMaxBytes && (f.m_Closure || IsClosureSpecialized(partition, f));
 }
 
 void WalkStmtLoopCalls(const Stmt& st, bool inLoop, std::unordered_set<std::string>& out);
@@ -137,6 +143,122 @@ auto CollectLoopCalled(const Cgu& cgu) -> std::unordered_set<std::string>
 auto FunctionSourceBytes(const Function& f) -> size_t
 {
     return f.m_Span.m_End > f.m_Span.m_Start ? f.m_Span.m_End - f.m_Span.m_Start : 0;
+}
+auto IsClosureSpecialized(const Partition& partition, const Function& f) -> bool
+{
+    if (!f.m_Instance || !f.m_Body)
+    {
+        return false;
+    }
+    // Bounded iterative walk over generic instances called from `f` so chained
+    // higher-order helpers (e.g. map -> for_each) are recognized without
+    // walking non-instance functions or risking cycles.
+    constexpr size_t k_MaxVisitedInstances = 16;
+    std::unordered_set<const Function*> visited;
+    std::vector<const Function*> work;
+    visited.insert(&f);
+    work.push_back(&f);
+    std::vector<const Stmt*> stmts;
+    std::vector<const Expr*> exprs;
+    while (!work.empty())
+    {
+        const Function* current = work.back();
+        work.pop_back();
+        if (!current->m_Body)
+        {
+            continue;
+        }
+        stmts.push_back(current->m_Body.Get());
+        while (!stmts.empty())
+        {
+            const Stmt* st = stmts.back();
+            stmts.pop_back();
+            if (st->m_Init)
+            {
+                stmts.push_back(st->m_Init.Get());
+            }
+            if (st->m_Increment)
+            {
+                stmts.push_back(st->m_Increment.Get());
+            }
+            if (st->m_Body)
+            {
+                stmts.push_back(st->m_Body.Get());
+            }
+            if (st->m_Otherwise)
+            {
+                stmts.push_back(st->m_Otherwise.Get());
+            }
+            for (const auto& child : st->m_Statements)
+            {
+                if (child)
+                {
+                    stmts.push_back(child.Get());
+                }
+            }
+            if (st->m_Condition)
+            {
+                exprs.push_back(st->m_Condition.Get());
+            }
+            if (st->m_Place)
+            {
+                exprs.push_back(st->m_Place.Get());
+            }
+            if (st->m_Expr)
+            {
+                exprs.push_back(st->m_Expr.Get());
+            }
+            while (!exprs.empty())
+            {
+                const Expr* e = exprs.back();
+                exprs.pop_back();
+                if (e->m_Kind == Expr::Kind::Call && !e->m_LinkName.Empty())
+                {
+                    const auto k_Found = partition.m_Functions.find(e->m_LinkName.Str());
+                    if (k_Found != partition.m_Functions.end() && k_Found->second)
+                    {
+                        const Function* callee = k_Found->second;
+                        if (callee->m_Closure)
+                        {
+                            return true;
+                        }
+                        if (callee->m_Instance && visited.size() < k_MaxVisitedInstances &&
+                            visited.insert(callee).second)
+                        {
+                            work.push_back(callee);
+                        }
+                    }
+                }
+                for (const auto& arg : e->m_Args)
+                {
+                    if (arg)
+                    {
+                        exprs.push_back(arg.Get());
+                    }
+                }
+                for (const auto& arm : e->m_Arms)
+                {
+                    if (!arm)
+                    {
+                        continue;
+                    }
+                    if (arm->m_Guard)
+                    {
+                        exprs.push_back(arm->m_Guard.Get());
+                    }
+                    if (arm->m_Expr)
+                    {
+                        exprs.push_back(arm->m_Expr.Get());
+                    }
+                    if (arm->m_Body)
+                    {
+                        stmts.push_back(arm->m_Body.Get());
+                    }
+                }
+            }
+        }
+    }
+    return false;
 }
 // A bucketed unit's functions call across its own buckets (D36); a unit
 // declaring generics has its functions called by instances other CGUs place

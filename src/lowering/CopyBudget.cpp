@@ -32,7 +32,8 @@ auto OptionalCost(const Partition& partition, const Function& function, std::siz
     const auto& budget = partition.m_CrossUnitBudget;
     const auto k_Origin = unit < partition.m_UnitOrigins.size() ? partition.m_UnitOrigins[unit] : CopyOrigin::Root;
     const auto k_Bytes = FunctionSourceBytes(function);
-    const bool k_Explicit = function.m_InlineHint == "inline";
+    const bool k_Closure = function.m_Closure || IsClosureSpecialized(partition, function);
+    const bool k_Explicit = function.m_InlineHint == "inline" || (function.m_InlineHint != "noinline" && k_Closure);
     const bool k_Hot = k_Explicit || (loopHot && depth == 0 && k_Bytes > budget.CalleeMaxBytes(k_Origin));
     return CopyCost{k_Bytes, budget.MaxDepth(k_Origin), k_Explicit, k_Hot};
 }

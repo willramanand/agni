@@ -38,6 +38,7 @@ constexpr Topic k_Topics[] = {
      "  -o PATH            Set the output location.\n"
      "  -j N               Set the number of code generation workers.\n"
      "  --release          Build with optimizations.\n"
+     "  --lto=off|full     Enable full LLVM link-time optimization.\n"
      "  --timings PATH     Write timings as JSON.\n"
      "Strict project builds check lint and formatting without writing source.\n"
      "See agni help files for library and object output, agni help projects\n"

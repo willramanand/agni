@@ -28,6 +28,10 @@ inline auto DecodeCrossUnitCallee(std::string_view entry) -> CrossUnitCallee
     const bool k_LoopHot = entry.starts_with('*');
     return {k_LoopHot ? entry.substr(1) : entry, k_LoopHot};
 }
+// Return whether `f` is a generic instance that directly or transitively calls
+// a lifted closure body (so keeping it across a CGU boundary forces a cross-unit
+// callback into the caller's closure on every invocation).
+auto IsClosureSpecialized(const Partition& partition, const Function& f) -> bool;
 // Return the source unit when the callee needs a local copy. Lowering and
 // cache keys must agree on private linkage, ownership and inlining thresholds.
 auto CopiedFrom(const Partition& partition, const Function& f) -> std::optional<size_t>;

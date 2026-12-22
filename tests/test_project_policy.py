@@ -128,6 +128,30 @@ class ProjectPolicy(unittest.TestCase):
         package(other, "independent")
         self.assertFalse(self.inspect(cwd=other)["build_checks"])
 
+    def test_workspace_member_same_profile_allowed(self):
+        sibling = self.root / "lib"
+        package(sibling, "sibling")
+        write(self.root / "agni.toml", '[workspace]\nmembers = ["app", "lib"]\n')
+        write(self.root / "agni-lint.toml", 'profile = "first-party"\n')
+        write(self.policy, 'profile = "first-party"\n')
+        policy = self.inspect(cwd=self.app)
+        self.assertEqual(policy["profile"], "first-party")
+        self.assertTrue(policy["rules"]["import.unused"]["origin"].startswith(str(self.root / "agni-lint.toml")))
+        write(self.policy, STRICT)
+        self.assertIn("profile already selected", self.cli("lint", "--policy", fail=True))
+        self.cli("fetch")
+        lint_msg = self.cli("lint", fail=True)
+        self.assertIn("E0005", lint_msg)
+        self.assertIn("profile already selected", lint_msg)
+        write(self.policy, DEFAULT)
+        self.assertIn("profile already selected", self.cli("lint", "--policy", fail=True))
+        # Root config without explicit profile uses default "recommended".
+        write(self.root / "agni-lint.toml", '[rules]\n"recursion.direct" = "warn"\n')
+        write(self.policy, DEFAULT)
+        self.assertEqual(self.inspect(cwd=self.app)["profile"], "recommended")
+        write(self.policy, STRICT)
+        self.assertIn("profile already selected", self.cli("lint", "--policy", fail=True))
+
     def test_nonoverlapping_and_contradictory_patterns(self):
         config = ('[[overrides]]\nfiles=["src/**"]\n[overrides.rules]\n"recursion.direct"="forbid"\n'
                   '[[overrides]]\nfiles=["tests/**"]\n[overrides.rules]\n"recursion.direct"="warn"\n')

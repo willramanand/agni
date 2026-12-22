@@ -35,7 +35,7 @@ struct Item
     Span m_Span;
     Role m_Role = SyntaxLayout::Role::None;
     Token::Kind m_Kind = Token::Kind::Symbol;
-    bool m_Comment = false, m_LineComment = false, m_StatementEnd = false;
+    bool m_Comment = false, m_LineComment = false, m_StatementEnd = false, m_MemberCall = false;
     char m_ArmLayout = 0; // an `if` expression arm (IfArm): 0 undecided, 1 one line, 2 broken
     size_t m_NewlinesBefore = 0;
 };
@@ -673,6 +673,10 @@ auto SpaceBetween(const Item* previous, const Item& current) -> bool
             if (previous->m_Kind != Token::Kind::Word)
             {
                 return true;
+            }
+            if (current.m_MemberCall)
+            {
+                return false;
             }
             static constexpr std::array<std::string_view, 17> k_SpacedWords{
                 "let",   "var",   "return", "match", "in", "discard", "defer", "move", "try",
@@ -1425,6 +1429,28 @@ class Formatter
         }
     }
 
+    // Marks call `(` tokens after `.name` or `::name` so member/path calls named like spaced words
+    // (`world.spawn()`, `World::spawn()`, `world.in()`) stay tight while preserving Role::List.
+    void MarkMemberCallParens()
+    {
+        const Item* prev = nullptr;
+        const Item* prev2 = nullptr;
+        for (auto& item : m_Items)
+        {
+            if (item.m_Comment)
+            {
+                continue;
+            }
+            if (item.m_Text == "(" && item.m_Role == SyntaxLayout::Role::List && prev && prev2 &&
+                prev->m_Kind == Token::Kind::Word && (prev2->m_Text == "." || prev2->m_Text == "::"))
+            {
+                item.m_MemberCall = true;
+            }
+            prev2 = prev;
+            prev = &item;
+        }
+    }
+
     // A pattern bound's `-` (parser pattern_literal) carries no Prefix role: mark
     // it when it starts a pattern alternative or range end, so `-5..=-1` is not
     // printed `- 5..=- 1`.
@@ -1475,6 +1501,7 @@ public:
                   });
         MarkPatternSigns();
         MarkBeta2026DelegationParens();
+        MarkMemberCallParens();
         if (!m_Items.empty())
         {
             m_Items[0].m_NewlinesBefore = 0;
