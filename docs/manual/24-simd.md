@@ -172,10 +172,11 @@ generic calls could not be guarded, so keep it plain and dispatch inside it. The
 variable `AGNI_CPU_FEATURES=-avx2,-fma` removes detected features (and every feature that needs
 them), so tests can force the fallback path.
 
-**Not yet (E0901)** A target-feature function cannot take a vector wider
-than 16 bytes by value. Pass a slice or a reference.
+Vectors wider than 16 bytes (such as `f32x8` or `f32x16`) cross Agni call boundaries indirectly
+by pointer, so callers and callees with different `@codegen::target_feature` sets share a single
+register-independent ABI.
 
-```agni expect-error=E0901
+```agni
 module manual::wide_parameter;
 
 @codegen::target_feature("avx2")
@@ -184,7 +185,7 @@ fn sum(v: f32x8): f32 {
 }
 ```
 
-The slice form keeps the wide vector inside the function.
+Passing a slice also works and keeps wide vector loads inside the target-feature function.
 
 ```agni run expect-exit=0
 module main;
