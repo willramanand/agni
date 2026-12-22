@@ -129,21 +129,36 @@ cmake -S "$repo" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAGNI_PWSH="$pwsh
 
 if [[ "$mode" == --quality ]]; then
   quality_shard="${AGNI_QUALITY_SHARD:-}"
+  shard_kind="all"
+  shard_spec=""
   shard_index=""
-  if [[ -n "$quality_shard" && "$quality_shard" != "host" ]]; then
-    if [[ ! "$quality_shard" =~ ^([0-9]+)/([0-9]+)$ ]]; then
-      echo "Invalid AGNI_QUALITY_SHARD: $quality_shard (expected host or INDEX/TOTAL)" >&2
-      exit 2
-    fi
+  if [[ "$quality_shard" == "host" ]]; then
+    shard_kind="host"
+  elif [[ "$quality_shard" =~ ^host-standard:([0-9]+)/([0-9]+)$ ]]; then
+    shard_kind="host-standard"
     shard_index=$((10#${BASH_REMATCH[1]}))
     shard_total=$((10#${BASH_REMATCH[2]}))
+    shard_spec="${shard_index}/${shard_total}"
+    if (( shard_total == 0 || shard_index >= shard_total )); then
+      echo "Invalid AGNI_QUALITY_SHARD: $quality_shard (require 0 <= INDEX < TOTAL)" >&2
+      exit 2
+    fi
+  elif [[ -n "$quality_shard" ]]; then
+    if [[ ! "$quality_shard" =~ ^([0-9]+)/([0-9]+)$ ]]; then
+      echo "Invalid AGNI_QUALITY_SHARD: $quality_shard (expected host, host-standard:INDEX/TOTAL, or INDEX/TOTAL)" >&2
+      exit 2
+    fi
+    shard_kind="tidy"
+    shard_index=$((10#${BASH_REMATCH[1]}))
+    shard_total=$((10#${BASH_REMATCH[2]}))
+    shard_spec="${shard_index}/${shard_total}"
     if (( shard_total == 0 || shard_index >= shard_total )); then
       echo "Invalid AGNI_QUALITY_SHARD: $quality_shard (require 0 <= INDEX < TOTAL)" >&2
       exit 2
     fi
   fi
 
-  if [[ -z "$quality_shard" || "$quality_shard" == "host" ]]; then
+  if [[ "$shard_kind" == "all" || "$shard_kind" == "host" ]]; then
     python3 -IB "$repo/scripts/check_compiler_graph.py" --build-dir build --config Release \
       --report build/compiler-graph.json
     python3 -IB "$repo/tests/test_compiler_graph.py"
@@ -151,7 +166,18 @@ if [[ "$mode" == --quality ]]; then
     python3 -IB "$repo/scripts/check_compiler_layers.py"
     ctest --test-dir build -R '^(check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests)$' \
       --no-tests=error --output-on-failure
-    cmake --build build --target host-standard
+    if [[ "$shard_kind" == "all" ]]; then
+      cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality-inputs
+      host_args=(
+        --build-dir build
+        --config Release
+        --report build/host-coverage-Release.json
+      )
+      if [[ -n "${AGNI_TIDY_CHANGED_SINCE:-}" ]]; then
+        host_args+=(--changed-since "$AGNI_TIDY_CHANGED_SINCE")
+      fi
+      python3 -IB "$repo/scripts/check_host_standard.py" "${host_args[@]}"
+    fi
     cmake --build build --parallel "$AGNI_BUILD_JOBS"
     python3 -IB "$repo/scripts/check_compiler_layers.py" --build-dir build --config Release \
       --report build/compiler-layers.json
@@ -160,16 +186,21 @@ if [[ "$mode" == --quality ]]; then
       --config Release
       --coverage-report build/quality-coverage-Release.json
     )
-    if [[ "$quality_shard" == "host" ]]; then
+    if [[ "$shard_kind" == "host" ]]; then
       check_cpp_args+=(--format-only)
     elif [[ -n "${AGNI_TIDY_CHANGED_SINCE:-}" ]]; then
       check_cpp_args+=(--changed-since "$AGNI_TIDY_CHANGED_SINCE")
     fi
     python3 -IB "$repo/scripts/check_cpp.py" "${check_cpp_args[@]}"
+  elif [[ "$shard_kind" == "host-standard" ]]; then
+    cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality-inputs
+    python3 -IB "$repo/scripts/check_host_standard.py" --build-dir build --config Release \
+      --shard "$shard_spec" \
+      --report "build/host-coverage-Release-shard-${shard_index}.json"
   else
     cmake --build build --parallel "$AGNI_BUILD_JOBS" --target quality-inputs
     python3 -IB "$repo/scripts/check_cpp.py" --build-dir build --config Release --tidy-only \
-      --shard "$quality_shard" \
+      --shard "$shard_spec" \
       --coverage-report "build/quality-coverage-Release-shard-${shard_index}.json"
   fi
   exit 0
@@ -180,7 +211,7 @@ print_ccache_stats
 
 vendor_stage_cache="${AGNI_VENDOR_STAGE_CACHE:-}"
 used_cached_vendor_stage=0
-if [[ -n "$vendor_stage_cache" ]] && [[ -d "$vendor_stage_cache/vendor-stage" ]]; then
+if [[ -n "$vendor_stage_cache" ]] && [[ -d "$vendor_stage_cache/vendor-stage" ]] && [[ -d "$vendor_stage_cache/vendor-cache" ]]; then
   if python3 -I - "$repo/scripts" "$vendor_stage_cache/vendor-stage" <<'PY'
 import pathlib
 import sys
@@ -196,21 +227,25 @@ if present != expected:
     raise SystemExit(f"incomplete vendor stage: missing {sorted(expected - present)}")
 PY
   then
-    echo "Reusing cached vendor-stage from $vendor_stage_cache/vendor-stage"
+    echo "Reusing cached vendor-stage and vendor-cache from $vendor_stage_cache"
     cp -a "$vendor_stage_cache/vendor-stage" "$work/build/vendor-stage"
+    cp -a "$vendor_stage_cache/vendor-cache" "$work/build/vendor-cache"
     used_cached_vendor_stage=1
   else
     echo "Cached vendor-stage invalid; rebuilding" >&2
-    rm -rf "$vendor_stage_cache/vendor-stage"
+    rm -rf "$vendor_stage_cache/vendor-stage" "$vendor_stage_cache/vendor-cache"
   fi
 fi
 if (( used_cached_vendor_stage == 0 )); then
   python3 -I "$repo/scripts/stage_vendors.py" "$work/build" --fetch
   if [[ -n "$vendor_stage_cache" ]]; then
     mkdir -p "$vendor_stage_cache"
-    rm -rf "$vendor_stage_cache/vendor-stage.tmp" "$vendor_stage_cache/vendor-stage"
+    rm -rf "$vendor_stage_cache/vendor-stage.tmp" "$vendor_stage_cache/vendor-stage" \
+      "$vendor_stage_cache/vendor-cache.tmp" "$vendor_stage_cache/vendor-cache"
     cp -a "$work/build/vendor-stage" "$vendor_stage_cache/vendor-stage.tmp"
+    cp -a "$work/build/vendor-cache" "$vendor_stage_cache/vendor-cache.tmp"
     mv "$vendor_stage_cache/vendor-stage.tmp" "$vendor_stage_cache/vendor-stage"
+    mv "$vendor_stage_cache/vendor-cache.tmp" "$vendor_stage_cache/vendor-cache"
   fi
 fi
 

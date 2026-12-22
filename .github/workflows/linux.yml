@@ -61,11 +61,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/toolchain-cache
           key: llvm-23-fast-${{ matrix.shard }}-${{ hashFiles('cmake/HostToolchains.json', 'scripts/host_toolchain.py', 'scripts/ci-linux.sh') }}
-      - name: Cache vendor-stage
+      - name: Cache vendor-stage and vendor-cache
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/vendor-stage-cache
-          key: vendor-stage-linux-${{ hashFiles('cmake/HostToolchains.json', 'scripts/vendor_c.py', 'scripts/stage_vendors.py', 'third_party/vendor/**') }}
+          key: vendor-stage-v2-linux-${{ hashFiles('cmake/HostToolchains.json', 'scripts/vendor_c.py', 'scripts/stage_vendors.py', 'third_party/vendor/**') }}
       - name: Cache ccache
         uses: actions/cache@v4
         with:

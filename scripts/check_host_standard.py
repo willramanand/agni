@@ -2002,7 +2002,7 @@ def _header_only_rows(path, commands_by_file, consumers_by_header, owned_units):
     raise RuntimeError(f"missing compiled consumer for header-only file: {path}")
 
 
-def check(build, config, report, *, jobs=None, use_cache=True):
+def check(build, config, report, *, jobs=None, use_cache=True, shard=None, changed_since=None):
     check_no_nested_configs(ROOT)
     files = inventory(HOST_TESTS, FILES)
     role_map = {HOST_TESTS / name: role for name, role in FILES.items()}
@@ -2175,8 +2175,31 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                 run([*tidy, "-p", database, path])
             return rel, len(rows), key, False
 
+        # Optional diff-scoping and deterministic LPT sharding for CI parallelism.
+        # Phase 1 synchronous validation (inventory, policy hashes, matching-header-first,
+        # flag validation) always runs across 100% of host files above.
+        selected_items = work_items
+        if changed_since is not None:
+            changed = check_cpp.changed_paths(changed_since, ROOT)
+            if "scripts/check_host_standard.py" not in changed:
+                non_frag = [item[0] for item in selected_items if item[1] not in FRAGMENT_ROLES]
+                scoped = set(check_cpp.changed_scope(non_frag, changed_since, ROOT, build))
+                selected_items = [
+                    item for item in selected_items
+                    if item[1] in FRAGMENT_ROLES or item[0] in scoped
+                ]
+        if shard is not None:
+            shard_idx, shard_total = check_cpp.parse_shard(shard)
+            non_frag = [item[0] for item in selected_items if item[1] not in FRAGMENT_ROLES]
+            picked = set(check_cpp.shard_sources(non_frag, shard_idx, shard_total))
+            selected_items = [
+                item for item in selected_items
+                if (item[1] in FRAGMENT_ROLES and shard_idx == 0) or item[0] in picked
+            ]
+            report["shard"] = {"index": shard_idx, "total": shard_total}
+
         # Schedule largest translation units first for best parallel load balance.
-        ordered = sorted(work_items, key=lambda item: -item[0].stat().st_size)
+        ordered = sorted(selected_items, key=lambda item: -item[0].stat().st_size)
         results = {}
         errors = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, worker_count)) as pool:
@@ -2187,7 +2210,7 @@ def check(build, config, report, *, jobs=None, use_cache=True):
                     results[rel] = future.result()
                 except Exception as exc:  # noqa: BLE001
                     errors.append(f"{rel}: {exc}")
-        stamp_out = {}
+        stamp_out = dict(stamp_in) if (shard is not None or changed_since is not None) else {}
         cached_count = 0
         for path, _, rel, _, _, _ in tasks:
             if rel not in results:
@@ -2202,8 +2225,9 @@ def check(build, config, report, *, jobs=None, use_cache=True):
             cache_path.write_text(json.dumps(stamp_out, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         if errors:
             raise RuntimeError("\n".join(sorted(errors)))
-    print(f"Agni 1.1 host profile: {len(files)} files ({len(files) - cached_count} checked, {cached_count} cached), "
-          f"{len(enabled)} checks")
+    checked_total = len(ordered)
+    print(f"Agni 1.1 host profile: {checked_total}/{len(files)} files ({checked_total - cached_count} checked, "
+          f"{cached_count} cached), {len(enabled)} checks")
 
 
 if __name__ == "__main__":
@@ -2213,10 +2237,25 @@ if __name__ == "__main__":
     parser.add_argument("--report", required=True, type=Path)
     parser.add_argument("--jobs", type=int, default=None)
     parser.add_argument("--no-cache", action="store_true")
+    parser.add_argument("--shard", default=None, help="Run LPT shard INDEX/TOTAL over host files.")
+    parser.add_argument("--changed-since", default=None, help="Check only host files affected since git REF.")
     args = parser.parse_args()
+    if args.shard is not None:
+        try:
+            check_cpp.parse_shard(args.shard)
+        except ValueError as exc:
+            parser.error(str(exc))
     report = {"passed": False}
     try:
-        check(args.build_dir.resolve(), args.config, report, jobs=args.jobs, use_cache=not args.no_cache)
+        check(
+            args.build_dir.resolve(),
+            args.config,
+            report,
+            jobs=args.jobs,
+            use_cache=not args.no_cache,
+            shard=args.shard,
+            changed_since=args.changed_since,
+        )
         report["passed"] = True
     finally:
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
