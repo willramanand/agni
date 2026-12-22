@@ -14,13 +14,12 @@
 #             hook, the build / check / perf-gate scripts and benchmarks/perf-gate/.
 #             Steps: configure + incremental build (generates build_id.hpp and refreshes
 #             compile_commands.json, which clang-tidy needs); check-cpp (clang-format on every file,
-#             clang-tidy on the C++ sources changed in the range plus includers of changed headers,
-#             every source when a global tidy input changed); the 30-test core smoke set
-#             (original 22 tests ~65 s on Windows Debug at -j 8; serial 171 s, dominated by
-#             fuzz-replay-borrow 45 s, borrow-model 44 s (PROCESSORS 4, so -j 4 ran it alone:
-#             ~105 s), fuzz-replay-checker 34 s, formatter 22 s);
-#             the perf counter gate (ctest perf-gate = scripts/perf_gate.py: exact --timings counters
-#             on the generated 10k project vs benchmarks/perf-gate/expected.json, ~15 s).
+#             clang-tidy on directly changed C++ sources in the range by default, every source on
+#             global tidy inputs or CAIRN_PREPUSH_FULL=1; CI runs transitive header fan-out sharded);
+#             Agni host standard (--changed-since by default, full host-standard target when full);
+#             the 25-test fast core smoke set by default (the 5 slow tests — hash, formatter,
+#             fuzz-replay-checker, fuzz-replay-borrow, borrow-model — and perf-gate run only when
+#             CAIRN_PREPUSH_FULL=1; GitHub CI Linux x64 covers all of them).
 #             --no-tests=error fails the push if a renamed test or missing build dir would otherwise
 #             select nothing and pass.
 #   cheap     everything else (other docs/, editors/, tests/*.agni, other test drivers, other scripts):
@@ -41,7 +40,8 @@ set -eu
 remote_name=${1:-origin}
 root=$(git rev-parse --show-toplevel)
 start=$(date +%s)
-PRE_PUSH_TESTS='^(type-parser|doc-comment|resolution-spans|doc-markdown|utf8-core|borrow-regions|lsp-interval-index|target-model|analysis-cancel|arch-table|hash|ir-builder|llvm-smoke|diagnostic-index|formatter|fmt-cli|fuzz-replay-lexer|fuzz-replay-parser|fuzz-replay-checker|fuzz-replay-borrow|fuzz-replay-formatter|borrow-model|check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests|compiler-graph-tests|compiler-layers|compiler-layer-tests|interner)$'
+PRE_PUSH_TESTS='^(type-parser|doc-comment|resolution-spans|doc-markdown|utf8-core|borrow-regions|lsp-interval-index|target-model|analysis-cancel|arch-table|ir-builder|llvm-smoke|diagnostic-index|fmt-cli|fuzz-replay-lexer|fuzz-replay-parser|fuzz-replay-formatter|check-cpp-tests|lowering-escapes|lowering-escapes-selftest|cpp-source-tests|compiler-graph-tests|compiler-layers|compiler-layer-tests|interner)$'
+PRE_PUSH_SLOW_TESTS='^(hash|formatter|fuzz-replay-checker|fuzz-replay-borrow|borrow-model)$'
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) windows=1 ;;
   *) windows=0 ;;
@@ -159,9 +159,9 @@ cpp_gate() {
     build="$dir/build"
     progress "build $build"
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$dir/scripts/build.ps1")" -SkipTests -BuildDirectory "$(cygpath -w "$build")"
-    progress "check-cpp${tidy_since:+ (clang-tidy: sources changed since $(short "$tidy_since") + includers)}"
+    progress "check-cpp${tidy_since:+ (clang-tidy: direct sources changed since $(short "$tidy_since"))}"
     if [ -n "$tidy_since" ]; then
-      powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$dir/scripts/check-cpp.ps1")" -RequireCommitted -BuildDirectory "$(cygpath -w "$build")" -ChangedSince "$tidy_since"
+      powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$dir/scripts/check-cpp.ps1")" -RequireCommitted -BuildDirectory "$(cygpath -w "$build")" -ChangedSince "$tidy_since" -DirectOnly
     else
       powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$dir/scripts/check-cpp.ps1")" -RequireCommitted -BuildDirectory "$(cygpath -w "$build")"
     fi
@@ -174,21 +174,32 @@ cpp_gate() {
     fi
     progress "build $build"
     bash "$dir/scripts/build-linux.sh" --skip-tests
-    progress "check-cpp${tidy_since:+ (clang-tidy: sources changed since $(short "$tidy_since") + includers)}"
+    progress "check-cpp${tidy_since:+ (clang-tidy: direct sources changed since $(short "$tidy_since"))}"
     if [ -n "$tidy_since" ]; then
-      python3 "$dir/scripts/check_cpp.py" --build-dir "$build" --require-committed --changed-since "$tidy_since"
+      python3 "$dir/scripts/check_cpp.py" --build-dir "$build" --require-committed --changed-since "$tidy_since" --direct-only
     else
       python3 "$dir/scripts/check_cpp.py" --build-dir "$build" --require-committed
     fi
   fi
   if [ -f "$dir/scripts/check_host_standard.py" ]; then
     progress "Agni host standard"
-    cmake --build "$build" --target host-standard
+    if [ -n "$tidy_since" ]; then
+      if [ "$windows" = 1 ]; then python=python; else python=python3; fi
+      host_cfg=$(sed -n 's/^CMAKE_BUILD_TYPE:[^=]*=//p' "$build/CMakeCache.txt" 2>/dev/null | head -n 1)
+      [ -n "$host_cfg" ] || host_cfg=Debug
+      "$python" -IB "$dir/scripts/check_host_standard.py" --build-dir "$build" --config "$host_cfg" --report "$build/host-coverage-$host_cfg.json" --changed-since "$tidy_since"
+    else
+      cmake --build "$build" --target host-standard
+    fi
   fi
-  progress "core smoke (30 tests)"
+  progress "core smoke (25 fast tests)"
   ctest --test-dir "$build" -R "$PRE_PUSH_TESTS" -j 8 --no-tests=error --output-on-failure
-  progress "perf-gate"
-  ctest --test-dir "$build" -C Fast -L '^perf-gate$' --no-tests=error --output-on-failure
+  if [ "$full" = 1 ]; then
+    progress "core smoke (5 slow tests)"
+    ctest --test-dir "$build" -R "$PRE_PUSH_SLOW_TESTS" -j 8 --no-tests=error --output-on-failure
+    progress "perf-gate"
+    ctest --test-dir "$build" -C Fast -L '^perf-gate$' --no-tests=error --output-on-failure
+  fi
 }
 
 full=0

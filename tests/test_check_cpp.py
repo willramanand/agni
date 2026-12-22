@@ -378,6 +378,57 @@ class ChangedScope(unittest.TestCase):
     def test_unrelated_change_selects_nothing(self):
         self.assertEqual(self.scope_after("docs/x.md"), [])
 
+    def test_global_tidy_input_excludes_test_cmake_and_pre_push_hook(self):
+        self.assertTrue(check_cpp.global_tidy_input("cmake/tests/Fast.cmake"))
+        self.assertFalse(check_cpp.global_tidy_input("cmake/tests/Fast.cmake", direct_only=True))
+        self.assertTrue(check_cpp.global_tidy_input("scripts/check_cpp.py"))
+        self.assertFalse(check_cpp.global_tidy_input("scripts/check_cpp.py", direct_only=True))
+        self.assertTrue(check_cpp.global_tidy_input("scripts/check-cpp.ps1"))
+        self.assertFalse(check_cpp.global_tidy_input("scripts/check-cpp.ps1", direct_only=True))
+        self.assertFalse(check_cpp.global_tidy_input(".githooks/pre-push"))
+        self.assertFalse(check_cpp.global_tidy_input(".githooks/pre-push", direct_only=True))
+        self.assertTrue(check_cpp.global_tidy_input("CMakeLists.txt"))
+        self.assertTrue(check_cpp.global_tidy_input("CMakeLists.txt", direct_only=True))
+        self.assertTrue(check_cpp.global_tidy_input(".clang-tidy"))
+        self.assertTrue(check_cpp.global_tidy_input(".clang-tidy", direct_only=True))
+
+    def test_direct_only_skips_header_fan_out_and_keeps_direct_sources(self):
+        self.fixture({
+            "src/a.cpp": '#include "shared.hpp"',
+            "src/b.cpp": '#include "shared.hpp"',
+            "src/shared.hpp": "",
+            "cmake/tests/Fast.cmake": "",
+            "scripts/check_cpp.py": "",
+        })
+        (WORK / "src/shared.hpp").write_text("// changed\n", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            picked = check_cpp.changed_scope(self.sources, self.base, root=WORK, direct_only=True)
+        self.assertEqual(picked, [])
+        self.assertIn("direct changes since", out.getvalue())
+
+        (WORK / "src/a.cpp").write_text("// changed\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            picked = check_cpp.changed_scope(self.sources, self.base, root=WORK, direct_only=True)
+        self.assertEqual(picked, [WORK / "src" / "a.cpp"])
+
+        # Real global tidy inputs still widen even under --direct-only.
+        (WORK / "tools/x/CMakeLists.txt").write_text("# changed\n", encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()):
+            picked = check_cpp.changed_scope(self.sources, self.base, root=WORK, direct_only=True)
+        self.assertEqual(picked, self.sources)
+
+        # Editing cmake/tests/Fast.cmake or scripts/check_cpp.py does not force full tidy under direct_only,
+        # but still widens in full mode (direct_only=False).
+        self.git("restore", "src/shared.hpp", "src/a.cpp", "tools/x/CMakeLists.txt")
+        for name in ("cmake/tests/Fast.cmake", "scripts/check_cpp.py"):
+            (WORK / name).write_text("# changed\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check_cpp.changed_scope(self.sources, self.base, root=WORK, direct_only=True), [])
+                self.assertEqual(check_cpp.changed_scope(self.sources, self.base, root=WORK, direct_only=False),
+                                 self.sources)
+            self.git("restore", name)
+
 
 class Sharding(unittest.TestCase):
     """parse_shard, shard_sources, and --shard CLI/report integration."""

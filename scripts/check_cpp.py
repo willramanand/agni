@@ -164,8 +164,7 @@ SOURCE_EXTENSIONS = {".cpp", ".cc", ".cxx"}
 HEADER_EXTENSIONS = {".h", ".hpp", ".hh", ".hxx"}
 TEXT_EXTENSIONS = {".in", ".inc", ".def"}
 TIDY_GLOBAL_INPUTS = {".clang-tidy", "STYLE_GUIDE.md", "cmake/HostToolchains.json", "CMakeLists.txt",
-                      "scripts/check_cpp.py", "scripts/check-cpp.ps1", "scripts/check_host_standard.py",
-                      ".githooks/pre-push"}
+                      "scripts/check_cpp.py", "scripts/check-cpp.ps1", "scripts/check_host_standard.py"}
 
 # Keep untracked build inputs in sync with the hook's enter_tree check. A new
 # module or local policy must not change the checks for an existing commit.
@@ -184,7 +183,12 @@ NON_HOST_PREFIXES = (
 )
 
 
-def global_tidy_input(name):
+DIRECT_ONLY_EXCLUDED_GLOBAL = {"scripts/check_cpp.py", "scripts/check-cpp.ps1"}
+
+
+def global_tidy_input(name, direct_only=False):
+    if direct_only and (name.startswith("cmake/tests/") or name in DIRECT_ONLY_EXCLUDED_GLOBAL):
+        return False
     return (name in TIDY_GLOBAL_INPUTS or name.startswith("third_party/")
             or name.endswith(("/CMakeLists.txt", ".cmake", "/.clang-tidy")))
 
@@ -305,8 +309,9 @@ def include_graph(sources, root):
     return consumers
 
 
-def changed_scope(sources, ref, root=ROOT, build=None):
-    """Return the changed implementations and transitive consumers, preserving input order."""
+def changed_scope(sources, ref, root=ROOT, build=None, direct_only=False):
+    """Return the changed implementations and transitive consumers (or only direct source
+    changes when direct_only is True), preserving input order."""
     if not sources:
         raise RuntimeError("no C++ sources available for scope selection")
 
@@ -315,8 +320,13 @@ def changed_scope(sources, ref, root=ROOT, build=None):
         return sources
 
     changed = changed_paths(ref, root)
-    if any(global_tidy_input(name) for name in changed):
+    if any(global_tidy_input(name, direct_only=direct_only) for name in changed):
         return full("global tidy input changed")
+    if direct_only:
+        direct = {root / name for name in changed if (root / name).suffix.lower() in SOURCE_EXTENSIONS}
+        picked = [path for path in sources if path in direct]
+        print(f"clang-tidy scope: {len(picked)} of {len(sources)} sources (direct changes since {ref})")
+        return picked
     for name in changed:
         path = root / name
         if (path.suffix.lower() in SOURCE_EXTENSIONS | HEADER_EXTENSIONS | TEXT_EXTENSIONS
@@ -410,6 +420,7 @@ def main():
     selection.add_argument("--tidy-only",action="store_true")
     parser.add_argument("--changed-since",metavar="REF",help="step mode: clang-tidy only sources changed since the merge base "
                         "with REF, plus sources that include a changed header (format still checks every file; .githooks/pre-push passes the pushed range's base)")
+    parser.add_argument("--direct-only",action="store_true",help="with --changed-since: clang-tidy only directly changed C++ source files, skipping transitive header fan-out")
     parser.add_argument("--clang-format")
     parser.add_argument("--clang-tidy")
     parser.add_argument("--jobs",type=int,help="clang-tidy processes at once (default $AGNI_TIDY_JOBS, else half the CPUs)")
@@ -473,7 +484,8 @@ def check(args, report):
         print(f"clang-tidy jobs: {jobs}",flush=True)
         with compile_database(build, cache, args.config) as (database, commands):
             active = registered_sources(sources, commands, report, root=ROOT)
-            selected = changed_scope(active, args.changed_since, root=ROOT, build=build) if args.changed_since else active
+            selected = (changed_scope(active, args.changed_since, root=ROOT, build=build, direct_only=args.direct_only)
+                        if args.changed_since else active)
             if args.shard is not None:
                 idx, total = parse_shard(args.shard)
                 pre_shard_count = len(selected)
