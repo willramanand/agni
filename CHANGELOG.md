@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.1
+
+- fix(perf-gate): update Linux link\_input\_bytes baseline for -fPIC runtime (+264 B) ([55778b7f4](https://github.com/willramanand/agni/commit/55778b7f4273d959fc5ab5b2b915cec2feaa23ab))
+- fix(runtime): compile non-Windows embedded runtime with -fPIC for shared libraries ([873a4034c](https://github.com/willramanand/agni/commit/873a4034c0d326737463b369544fb035275dfcb2))
+
 ## 0.11.0
 
 - fix(stdlib,perf-gate): document intentional W0925 casts in to\_f32\_ieee and update Linux perf-gate baseline ([80cbf4ef9](https://github.com/willramanand/agni/commit/80cbf4ef90a779c89e50bdff7de9ec52a4b87749))
