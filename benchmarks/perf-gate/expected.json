@@ -33,7 +33,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3462812,
+     "link_input_bytes": 3465916,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -133,7 +133,7 @@
      "object_bytes_reused": 2537528,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2537528,
-     "link_input_bytes": 3462980,
+     "link_input_bytes": 3466084,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -183,7 +183,7 @@
      "object_bytes_reused": 2404712,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2404712,
-     "link_input_bytes": 3463404,
+     "link_input_bytes": 3466508,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -221,9 +221,9 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-21T18:55:00+00:00",
-   "reason": "Beta2026 syntax migration in gen_project.py (-360 B hashed on cold/one-body/public, -120 B on noop) and Linux x86_64 ELF link_input_bytes (+1104 B on upstream LLVM 23.1.6)",
-   "agni_version": "agni 0.9.0"
+   "recorded_utc": "2026-12-22T18:40:00+00:00",
+   "reason": "Kiln batch 2 runtime allocation counters (FR-29) and thread priority hook (FR-76) (+3104 B Linux ELF link_input_bytes)",
+   "agni_version": "agni 0.10.2"
   },
   "windows-amd64": {
    "counter_schema": "0.2",

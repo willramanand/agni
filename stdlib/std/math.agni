@@ -352,6 +352,7 @@ pub fn f64::from_bits(bits: u64): f64 {
 /// infinities are preserved.
 pub move fn f64.to_f32_ieee(): f32 {
     if (self.is_nan() || self.is_infinite()) {
+        // W0925: intentional IEEE 754 narrowing conversion preserving NaN and ±inf.
         return self as f32;
     }
     let overflow = f64::from_bits(0x47EF_FFFF_F000_0000);
@@ -361,6 +362,7 @@ pub move fn f64.to_f32_ieee(): f32 {
     if (self <= -overflow) {
         return f32::from_bits(0xFF80_0000);
     }
+    // W0925: intentional IEEE 754 narrowing conversion; value is finite and within f32 range.
     return self as f32;
 }
 
