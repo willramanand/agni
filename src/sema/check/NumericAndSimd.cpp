@@ -625,6 +625,19 @@ auto Checker::SimdMethod(E& e) -> bool
             return true;
         }
     }
+    else if (op == "min_fast" || op == "max_fast")
+    {
+        SimdLanesNeed(e, t, lane.Floating(), "float");
+        if (Aborted())
+        {
+            return true;
+        }
+        k_SameOperands(1);
+        if (Aborted())
+        {
+            return true;
+        }
+    }
     else if (op == "mul_add")
     {
         SimdLanesNeed(e, t, lane.Floating(), "float");
@@ -741,7 +754,7 @@ auto Checker::SimdMethod(E& e) -> bool
             return true;
         }
     }
-    else if (op == "any" || op == "all")
+    else if (op == "any" || op == "all" || op == "to_bitmask")
     {
         SimdLanesNeed(e, t, lane.Integer(), "integer (mask)");
         if (Aborted())

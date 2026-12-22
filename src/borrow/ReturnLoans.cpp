@@ -520,7 +520,7 @@ void BorrowChecker::VerifyReturn(const Value& value, Span span)
         // the checker's static_text_result) may only carry static-text loans.
         for (const auto& reference : value.m_References.Check())
         {
-            if (!StaticTextRoot(m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Path.m_Root))
+            if (!StaticLifetimeRoot(m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Path.m_Root))
             {
                 const bool k_Certain = CertainReference(value, reference);
                 FailBorrowRule(
@@ -582,7 +582,7 @@ void BorrowChecker::VerifyReturn(const Value& value, Span span)
     {
         const auto& loan = m_Loans.at(static_cast<size_t>(reference.m_Loan));
         const Root k_Root = loan.m_Path.m_Root;
-        if ((k_Root != k_Origin || !Within(loan.m_Path.m_Fields, field)) && !StaticTextRoot(k_Root) &&
+        if ((k_Root != k_Origin || !Within(loan.m_Path.m_Fields, field)) && !StaticLifetimeRoot(k_Root) &&
             !MoreSourceRoot(k_Root))
         {
             const bool k_ReceiverDefault =

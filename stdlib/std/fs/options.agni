@@ -23,6 +23,11 @@ pub struct OpenOptions: Copy {
     /// (`already_exists` for `create_new`, too many open files, ..) are reported as they are.
     /// `create` / `truncate` act before the check, as the OS applies them at open.
     pub regular_only: bool;
+    /// Acquire a non-blocking exclusive advisory lock immediately after opening the file.
+    /// Fails `busy` (closing the handle) if another handle or process already holds a conflicting
+    /// lock. The OS releases the lock automatically when the handle closes or the process exits or
+    /// crashes.
+    pub lock_exclusive: bool = false;
 }
 
 /// No access, no creation.
@@ -35,5 +40,6 @@ pub fn OpenOptions::new(): Self {
         create: false,
         create_new: false,
         regular_only: false,
+        lock_exclusive: false,
     };
 }

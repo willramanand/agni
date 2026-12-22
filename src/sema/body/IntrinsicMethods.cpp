@@ -97,7 +97,7 @@ constexpr std::array<FloatMethod, 39> k_FloatMethods{{
 }};
 static_assert(SortedUnique(k_FloatMethods));
 
-constexpr std::array<SimdMethod, 50> k_SimdMethods{{
+constexpr std::array<SimdMethod, 53> k_SimdMethods{{
     {"abs", SimdMethod::Result::Self},        {"acos", SimdMethod::Result::Self, 0},
     {"acosh", SimdMethod::Result::Self, 0},   {"all", SimdMethod::Result::Bool},
     {"any", SimdMethod::Result::Bool},        {"asin", SimdMethod::Result::Self, 0},
@@ -113,7 +113,8 @@ constexpr std::array<SimdMethod, 50> k_SimdMethods{{
     {"lanes_ne", SimdMethod::Result::Mask},   {"ln", SimdMethod::Result::Self, 0},
     {"ln_1p", SimdMethod::Result::Self, 0},   {"log10", SimdMethod::Result::Self, 0},
     {"log2", SimdMethod::Result::Self, 0},    {"max", SimdMethod::Result::Self},
-    {"min", SimdMethod::Result::Self},        {"mul_add", SimdMethod::Result::Self},
+    {"max_fast", SimdMethod::Result::Self},   {"min", SimdMethod::Result::Self},
+    {"min_fast", SimdMethod::Result::Self},   {"mul_add", SimdMethod::Result::Self},
     {"powf", SimdMethod::Result::Self, 1},    {"reduce_add", SimdMethod::Result::Lane},
     {"reduce_and", SimdMethod::Result::Lane}, {"reduce_max", SimdMethod::Result::Lane},
     {"reduce_min", SimdMethod::Result::Lane}, {"reduce_or", SimdMethod::Result::Lane},
@@ -122,7 +123,8 @@ constexpr std::array<SimdMethod, 50> k_SimdMethods{{
     {"sin", SimdMethod::Result::Self, 0},     {"sinh", SimdMethod::Result::Self, 0},
     {"sqrt", SimdMethod::Result::Self},       {"store", SimdMethod::Result::Void},
     {"tan", SimdMethod::Result::Self, 0},     {"tanh", SimdMethod::Result::Self, 0},
-    {"to_array", SimdMethod::Result::Array},  {"trunc", SimdMethod::Result::Self},
+    {"to_array", SimdMethod::Result::Array},  {"to_bitmask", SimdMethod::Result::U64},
+    {"trunc", SimdMethod::Result::Self},
 }};
 static_assert(SortedUnique(k_SimdMethods));
 
@@ -217,6 +219,8 @@ auto SimdMethod::ResultType(Type receiver) const -> Type
         return Type::SimdOf(Type{TypeName("i" + std::to_string(receiver.m_Element->Bits()))}, receiver.m_Length);
     case Result::Bool:
         return Type{"bool"};
+    case Result::U64:
+        return Type{"u64"};
     case Result::Array:
         return Type::Array(*receiver.m_Element, receiver.m_Length);
     case Result::Void:

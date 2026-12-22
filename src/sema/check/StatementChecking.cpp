@@ -383,6 +383,92 @@ void Checker::ForInForm(Stmt& st, size_t at, const std::optional<Type>& told)
             st.m_Statements[at]->m_Expr->m_Text = "&mut";
             PromoteLoopElementBorrowMut(st);
         }
+        if (at == 0 && !told->Reference() && st.m_Statements[at] && st.m_Statements[at]->m_Expr &&
+            st.m_Statements[at]->m_Expr->m_Kind == Expr::Kind::Borrow && !st.m_Statements[at]->m_Expr->m_Args.empty() &&
+            st.m_Statements[at]->m_Expr->m_Args[0] &&
+            st.m_Statements[at]->m_Expr->m_Args[0]->m_Kind == Expr::Kind::Index &&
+            st.m_Statements[at]->m_Expr->m_Args[0]->m_RangeIndex &&
+            !st.m_Statements[at]->m_Expr->m_Args[0]->m_Args.empty() &&
+            st.m_Statements[at]->m_Expr->m_Args[0]->m_Args[0])
+        {
+            auto& receiver = st.m_Statements[at]->m_Expr->m_Args[0]->m_Args[0];
+            const auto k_IsCompositeConst = [&](const auto& self, const Expr& expr) -> bool
+            {
+                if (expr.m_Kind == Expr::Kind::Member || expr.m_Kind == Expr::Kind::Index)
+                {
+                    return !expr.m_Args.empty() && expr.m_Args[0] && self(self, *expr.m_Args[0]);
+                }
+                if (expr.m_Kind == Expr::Kind::Name)
+                {
+                    const auto k_Dot = expr.m_Text.find('.');
+                    const auto k_Root = k_Dot == std::string::npos ? expr.m_Text : expr.m_Text.substr(0, k_Dot);
+                    bool foundInScope = false;
+                    for (auto scope = m_Scopes.ReverseBegin(); scope != m_Scopes.ReverseEnd(); ++scope)
+                    {
+                        if (const auto k_Found = scope->find(k_Root); k_Found != scope->end())
+                        {
+                            if (k_Found->second.m_Composite != nullptr)
+                            {
+                                return true;
+                            }
+                            foundInScope = true;
+                            break;
+                        }
+                    }
+                    if (!foundInScope)
+                    {
+                        if (const auto* sym = FindImportedSymbol(m_Unit, k_Root);
+                            sym && sym->m_Kind == Unit::ImportedSymbol::Kind::Constant &&
+                            sym->m_Unit < m_Program.m_Units.size() &&
+                            m_Program.m_Units[sym->m_Unit]->m_Module.m_ConstantIndex)
+                        {
+                            const Constant* found =
+                                LookupConstantOrAbort(m_Program.m_Units[sym->m_Unit]->m_Module, sym->m_Name);
+                            return found && CompositeConstant(*found);
+                        }
+                    }
+                    if (!foundInScope && k_Dot != std::string::npos)
+                    {
+                        if (const auto k_Selected = FindModuleMember(m_Program, m_Unit, expr.m_Text);
+                            k_Selected && k_Selected->first && k_Selected->first->m_ConstantIndex)
+                        {
+                            const Constant* found = LookupConstantOrAbort(*k_Selected->first, k_Selected->second);
+                            return found && CompositeConstant(*found);
+                        }
+                    }
+                    return false;
+                }
+                return expr.m_Kind == Expr::Kind::Binary || expr.m_Kind == Expr::Kind::Unary ||
+                       expr.m_Kind == Expr::Kind::Cast || expr.m_Kind == Expr::Kind::ArrayLiteral ||
+                       expr.m_Kind == Expr::Kind::ArrayRepeat || expr.m_Kind == Expr::Kind::Call ||
+                       expr.m_Kind == Expr::Kind::MethodCall || expr.m_Kind == Expr::Kind::Try ||
+                       expr.m_Kind == Expr::Kind::Match || expr.m_Kind == Expr::Kind::Initializer;
+            };
+            const bool k_NeedsHoist = k_IsCompositeConst(k_IsCompositeConst, *receiver);
+            if (Aborted())
+            {
+                return;
+            }
+            if (k_NeedsHoist)
+            {
+                const Span k_Head = st.m_Statements[at]->m_Span;
+                const std::string k_ViewName = st.m_Statements[at]->m_Name;
+                const std::string k_Tag = k_ViewName.size() > 2 ? k_ViewName.substr(2) : "0";
+                const std::string k_Owner = "$a" + k_Tag;
+                auto bind = MakeStmt();
+                bind->m_Kind = Stmt::Kind::Binding;
+                bind->m_Span = k_Head;
+                bind->m_Name = k_Owner;
+                bind->m_MutableBinding = st.m_ForExclusive;
+                bind->m_Expr = std::move(receiver);
+                auto ref = MakeExpr();
+                ref->m_Kind = Expr::Kind::Name;
+                ref->m_Text = k_Owner;
+                ref->m_Span = k_Head;
+                receiver = std::move(ref);
+                st.m_Statements.insert(st.m_Statements.begin() + static_cast<std::ptrdiff_t>(at), std::move(bind));
+            }
+        }
         return;
     }
     if (base.m_Form == Type::Form::Parameter || !m_Program.m_Structures->contains(base.m_Name))

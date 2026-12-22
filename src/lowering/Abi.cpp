@@ -395,7 +395,9 @@ void Backend::BeginFunction(const Function& f)
         attributes.m_Kinds.push_back(Attribute::AlwaysInline);
     }
     else if (f.m_InlineHint == "inline" ||
-             (m_Partition.m_CrossUnitInline && (f.m_Closure || IsClosureSpecialized(m_Partition, f))))
+             (m_Partition.m_CrossUnitInline &&
+              FunctionSourceBytes(f) <= m_Partition.m_CrossUnitBudget.m_StdCalleeMaxBytes &&
+              (f.m_Closure || IsClosureSpecialized(m_Partition, f))))
     {
         attributes.m_Kinds.push_back(Attribute::InlineHint);
     }

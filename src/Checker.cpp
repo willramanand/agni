@@ -1,4 +1,5 @@
 #include "sema/CheckerInternal.hpp"
+#include "sema/conformance/InterfaceGraph.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -325,6 +326,13 @@ public:
             }
         }
         ResolveLayoutDirectives(m_Program, k_PhaseUnits, m_Recovery);
+        if (Aborted())
+        {
+            return;
+        }
+        // Edition 3 (§3.2, C04-C07): resolve parent edges, enforce visibility/privacy,
+        // detect cycles, and flatten vtable slots before nominal signature bound checks.
+        ResolveInterfaceParents(m_Program, k_PhaseUnits, m_Recovery);
         if (Aborted())
         {
             return;

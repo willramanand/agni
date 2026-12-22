@@ -71,6 +71,64 @@ void Checker::CheckMatchSubpattern(MatchArm& arm, MatchPattern& pat, const Type&
         return;
     case MatchPattern::Kind::Binding:
     {
+        if (expectedType.Integer() || expectedType.Character() ||
+            (expectedType.m_Form == Type::Form::Named && expectedType.m_Name == "bool"))
+        {
+            bool isConst = false;
+            bool inScope = false;
+            for (auto it = m_Scopes.ReverseBegin(); it != m_Scopes.ReverseEnd(); ++it)
+            {
+                if (const auto k_Found = it->find(pat.m_Name); k_Found != it->end())
+                {
+                    inScope = true;
+                    if (&(*it) == &m_Scopes.ModuleScope() && !k_Found->second.m_Mut && k_Found->second.m_Constant &&
+                        !k_Found->second.m_Poisoned)
+                    {
+                        isConst = true;
+                    }
+                    break;
+                }
+            }
+            if (!inScope)
+            {
+                if (const auto* sym = FindImportedSymbol(m_Unit, pat.m_Name);
+                    sym && sym->m_Kind == Unit::ImportedSymbol::Kind::Constant)
+                {
+                    isConst = true;
+                }
+            }
+            if (isConst)
+            {
+                auto expr = MakeExpr();
+                expr->m_Kind = Expr::Kind::Name;
+                expr->m_Text = pat.m_Name;
+                expr->m_Span = pat.m_Span;
+                MatchValuePattern vp;
+                vp.m_Span = pat.m_Span;
+                vp.m_Low = std::move(expr);
+                pat.m_Values.clear();
+                pat.m_Values.push_back(std::move(vp));
+                refutable = true;
+                auto ranges = ValidateSubpatternValues(expectedType, pat.m_Values);
+                if (Aborted())
+                {
+                    return;
+                }
+                if (expectedType.m_Form == Type::Form::Named && expectedType.m_Name == "bool" && ranges.size() == 1 &&
+                    ranges[0].m_Low == ranges[0].m_High)
+                {
+                    pat.m_Kind = MatchPattern::Kind::Bool;
+                    pat.m_BoolVal = ranges[0].m_Low != 0;
+                    arm.m_FieldTests.push_back({path, {}, expectedType, true, pat.m_BoolVal, pat.m_Span});
+                }
+                else
+                {
+                    pat.m_Kind = MatchPattern::Kind::Value;
+                    arm.m_FieldTests.push_back({path, std::move(ranges), expectedType, false, false, pat.m_Span});
+                }
+                return;
+            }
+        }
         const Type k_BindingType = borrowed ? Type::Compose(refForm, expectedType) : expectedType;
         ChargeValueResults(m_Program, m_S, k_BindingType, pat.m_Span);
         if (Aborted())
@@ -360,6 +418,40 @@ void Checker::CheckVariantSubpattern(MatchArm& arm, MatchPattern& pat, const Typ
             return;
         }
         arm.m_FieldTests.push_back({path, std::move(ranges), d->m_Fields[0].m_Type, false, false, pat.m_Span});
+        return;
+    }
+    if (qualified && pat.m_Entries.empty() &&
+        (expectedType.Integer() || expectedType.Character() ||
+         (expectedType.m_Form == Type::Form::Named && expectedType.m_Name == "bool")))
+    {
+        auto expr = MakeExpr();
+        expr->m_Kind = Expr::Kind::Name;
+        expr->m_Text = k_Norm;
+        expr->m_Span = pat.m_Span;
+        expr->m_ModuleSegments = static_cast<size_t>(std::ranges::count(k_Norm, '.'));
+        expr->m_TypeLevelPath = m_Module.m_LanguageMode == LanguageMode::Beta2026 && expr->m_ModuleSegments > 0;
+        pat.m_Values.clear();
+        MatchValuePattern value;
+        value.m_Span = pat.m_Span;
+        value.m_Low = std::move(expr);
+        pat.m_Values.push_back(std::move(value));
+        auto ranges = ValidateSubpatternValues(expectedType, pat.m_Values);
+        if (Aborted())
+        {
+            return;
+        }
+        if (expectedType.m_Form == Type::Form::Named && expectedType.m_Name == "bool" && ranges.size() == 1 &&
+            ranges[0].m_Low == ranges[0].m_High)
+        {
+            pat.m_Kind = MatchPattern::Kind::Bool;
+            pat.m_BoolVal = ranges[0].m_Low != 0;
+            arm.m_FieldTests.push_back({path, {}, expectedType, true, pat.m_BoolVal, pat.m_Span});
+        }
+        else
+        {
+            pat.m_Kind = MatchPattern::Kind::Value;
+            arm.m_FieldTests.push_back({path, std::move(ranges), expectedType, false, false, pat.m_Span});
+        }
         return;
     }
     if (!expectedType.m_Traits || !expectedType.m_Traits->m_Enumeration || expectedType.m_Form == Type::Form::Optional)
@@ -1270,7 +1362,7 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
         }
         e.m_Arms = std::move(expanded);
     }
-    if (type.Integer() || type.Character())
+    if (type.Integer() || type.Character() || (type.m_Form == Type::Form::Named && type.m_Name == "bool"))
     {
         CheckValueMatch(e, type, expected, statementContext);
         return;
@@ -2013,6 +2105,30 @@ void Checker::CheckValueMatch(Expr& e, const Type& type, const std::optional<Typ
         if (arm->m_Wildcard)
         {
             wildcard = !arm->m_Guard;
+        }
+        else if (arm->m_Values.empty() && !arm->m_Variant.empty() && !arm->m_Positional && arm->m_Fields.empty() &&
+                 arm->m_Variant.front() != '.')
+        {
+            bool qualified = false;
+            const std::string k_Written = NormalizeQualifiedPattern(arm->m_Variant, qualified);
+            if (qualified && m_Module.m_LanguageMode != LanguageMode::Beta2026)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "a " + DisplayType(type) + " match takes literal, `a..=b` range or `_` patterns",
+                                arm->m_Span);
+                return;
+            }
+            auto expr = MakeExpr();
+            expr->m_Kind = Expr::Kind::Name;
+            expr->m_Text = k_Written;
+            expr->m_Span = arm->m_Span;
+            expr->m_ModuleSegments = static_cast<size_t>(std::ranges::count(k_Written, '.'));
+            expr->m_TypeLevelPath = m_Module.m_LanguageMode == LanguageMode::Beta2026 && expr->m_ModuleSegments > 0;
+            MatchArm::ValuePattern pattern;
+            pattern.m_Span = arm->m_Span;
+            pattern.m_Low = std::move(expr);
+            arm->m_Values.push_back(std::move(pattern));
+            arm->m_Variant.clear();
         }
         else if (arm->m_Values.empty())
         {

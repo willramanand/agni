@@ -489,7 +489,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
                 std::optional<std::vector<Reference>> carried;
                 if (e.m_Type.ContainsBorrow() && !local)
                 {
-                    if (StaticTextRoot(place.m_Path.m_Root))
+                    if (StaticLifetimeRoot(place.m_Path.m_Root))
                     {
                         std::vector<std::pair<Projection, Type::Form>> paths;
                         BorrowPaths(e.m_Type, {}, paths);
@@ -497,7 +497,7 @@ auto BorrowChecker::EvaluatePlace(const Expr& e, State& state, bool inspect) -> 
                         {
                             return Unknown(e.m_Type);
                         }
-                        const Access k_Text{{GlobalRoot(k_StaticTextName), {}}, {}, false, true};
+                        const Access k_Text{{place.m_Path.m_Root, {}}, {}, false, true};
                         std::vector<Reference> staticRefs;
                         for (const auto& [k_At, k_Kind] : paths)
                         {

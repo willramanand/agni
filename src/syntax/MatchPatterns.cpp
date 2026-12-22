@@ -16,6 +16,27 @@
 namespace Agni::SyntaxInternal
 {
 
+namespace
+{
+auto RangePatternAt(const std::vector<Token>& tokens, size_t start, LanguageMode mode) -> bool
+{
+    if (start >= tokens.size() || tokens[start].m_Kind != Token::Kind::Word || ReservedWord(tokens[start].m_Text))
+    {
+        return false;
+    }
+    size_t idx = start + 1;
+    if (mode == LanguageMode::Beta2026)
+    {
+        while (idx + 1 < tokens.size() && tokens[idx].m_Text == "::" && tokens[idx + 1].m_Kind == Token::Kind::Word &&
+               !ReservedWord(tokens[idx + 1].m_Text))
+        {
+            idx += 2;
+        }
+    }
+    return idx < tokens.size() && (tokens[idx].m_Text == ".." || tokens[idx].m_Text == "..=");
+}
+} // namespace
+
 auto Parser::QualifiedStructPatternFollows() const -> bool
 {
     if (m_LanguageMode != LanguageMode::Beta2026)
@@ -128,7 +149,8 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
         p->m_BoolVal = m_Tokens[m_Position - 1].m_Text == "true";
         return p;
     }
-    if (At("-") || Peek().m_Kind == Token::Kind::Number || Peek().m_Kind == Token::Kind::Char)
+    if (At("-") || Peek().m_Kind == Token::Kind::Number || Peek().m_Kind == Token::Kind::Char ||
+        RangePatternAt(m_Tokens, m_Position, m_LanguageMode))
     {
         p->m_Kind = MatchPattern::Kind::Value;
         p->m_Span.m_Start = Peek().m_Span.m_Start;
@@ -200,7 +222,8 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
         }
         return p;
     }
-    if (QualifiedVariantPatternFollows() && !QualifiedStructPatternFollows())
+    if (QualifiedVariantPatternFollows() && !QualifiedStructPatternFollows() &&
+        !RangePatternAt(m_Tokens, m_Position, m_LanguageMode))
     {
         p->m_Kind = MatchPattern::Kind::Variant;
         p->m_Span.m_Start = Peek().m_Span.m_Start;
@@ -612,6 +635,32 @@ void Parser::ParseMatchPattern(MatchArm& arm)
     {
         return;
     }
+    const auto k_PathValue = [&](const std::string& raw, Span span) -> MatchValuePattern
+    {
+        std::string norm = raw;
+        size_t segs = 0;
+        size_t pos = 0;
+        while ((pos = norm.find("::", pos)) != std::string::npos)
+        {
+            norm.replace(pos, 2, ".");
+            ++pos;
+            ++segs;
+        }
+        if (segs == 0)
+        {
+            segs = static_cast<size_t>(std::count(norm.begin(), norm.end(), '.'));
+        }
+        auto expr = MakeExpr();
+        expr->m_Kind = Expr::Kind::Name;
+        expr->m_Text = std::move(norm);
+        expr->m_Span = span;
+        expr->m_ModuleSegments = segs;
+        expr->m_TypeLevelPath = m_LanguageMode == LanguageMode::Beta2026 && segs > 0;
+        MatchValuePattern vp;
+        vp.m_Span = span;
+        vp.m_Low = std::move(expr);
+        return vp;
+    };
     if (Eat("_"))
     {
         arm.m_Wildcard = true;
@@ -621,7 +670,9 @@ void Parser::ParseMatchPattern(MatchArm& arm)
             return;
         }
     }
-    else if (At("ok") || At("err") || At(".") || (QualifiedVariantPatternFollows() && !QualifiedStructPatternFollows()))
+    else if (At("ok") || At("err") || At(".") ||
+             (QualifiedVariantPatternFollows() && !QualifiedStructPatternFollows() &&
+              !RangePatternAt(m_Tokens, m_Position, m_LanguageMode)))
     {
         ParseVariantArmPattern(arm);
         if (m_Stopped)
@@ -637,8 +688,46 @@ void Parser::ParseMatchPattern(MatchArm& arm)
                 Fail("E0101", "duplicate binding name in `|` match pattern", arm.m_Span);
                 return;
             }
+            const auto k_CanConvertToValues = [&]() -> bool
+            {
+                if (arm.m_Positional || !arm.m_Fields.empty() || arm.m_Variant.empty() || arm.m_Variant.front() == '.')
+                {
+                    return false;
+                }
+                return std::all_of(arm.m_Alternatives.begin(), arm.m_Alternatives.end(),
+                                   [](const auto& a)
+                                   {
+                                       return !a.m_Positional && a.m_Fields.empty() && !a.m_Variant.empty() &&
+                                              a.m_Variant.front() != '.';
+                                   });
+            };
             while (Eat("|"))
             {
+                const bool k_ValueFollows = At("-") || Peek().m_Kind == Token::Kind::Number ||
+                                            Peek().m_Kind == Token::Kind::Char || At("true") || At("false") ||
+                                            (Peek().m_Kind == Token::Kind::Word && !ReservedWord(Peek().m_Text) &&
+                                             !QualifiedVariantPatternFollows()) ||
+                                            RangePatternAt(m_Tokens, m_Position, m_LanguageMode);
+                if (k_ValueFollows && k_CanConvertToValues())
+                {
+                    arm.m_Values.push_back(k_PathValue(arm.m_Variant, arm.m_Span));
+                    for (const auto& prev : arm.m_Alternatives)
+                    {
+                        arm.m_Values.push_back(k_PathValue(prev.m_Variant, prev.m_Span));
+                    }
+                    arm.m_Variant.clear();
+                    arm.m_Alternatives.clear();
+                    auto rest = ParseValuePatterns();
+                    if (m_Stopped)
+                    {
+                        return;
+                    }
+                    for (auto& v : rest)
+                    {
+                        arm.m_Values.push_back(std::move(v));
+                    }
+                    break;
+                }
                 if (!At("ok") && !At("err") && !At(".") &&
                     !(QualifiedVariantPatternFollows() && !QualifiedStructPatternFollows()))
                 {
@@ -673,7 +762,8 @@ void Parser::ParseMatchPattern(MatchArm& arm)
             }
         }
     }
-    else if (At("(") || At("{") || TypedStructPatternFollows())
+    else if (At("(") || At("{") ||
+             (TypedStructPatternFollows() && !RangePatternAt(m_Tokens, m_Position, m_LanguageMode)))
     {
         arm.m_IsStructPattern = true;
         arm.m_Pattern = ParseMatchPattern(arm.m_Bindings);
@@ -705,6 +795,45 @@ auto Parser::ParsePatternLiteral() -> E
     const auto k_Start = Peek().m_Span.m_Start;
     const bool k_Negative = Eat("-");
     auto t = Take();
+    if (!k_Negative && t.m_Kind == Token::Kind::Word && (t.m_Text == "true" || t.m_Text == "false") && !At("="))
+    {
+        auto value = MakeExpr();
+        value->m_Kind = Expr::Kind::Boolean;
+        value->m_Text = t.m_Text;
+        value->m_Span = t.m_Span;
+        return value;
+    }
+    if (t.m_Kind == Token::Kind::Word && !ReservedWord(t.m_Text))
+    {
+        auto value = MakeExpr();
+        value->m_Kind = Expr::Kind::Name;
+        value->m_Text = t.m_Text;
+        while (Eat("::"))
+        {
+            const auto k_Seg = ParseIdentifier();
+            if (m_Stopped)
+            {
+                return {};
+            }
+            value->m_Text += '.' + k_Seg.m_Text;
+            ++value->m_ModuleSegments;
+            if (m_LanguageMode == LanguageMode::Beta2026)
+            {
+                value->m_TypeLevelPath = true;
+            }
+        }
+        value->m_Span = {t.m_Span.m_Start, m_Tokens[m_Position - 1].m_Span.m_End};
+        if (!k_Negative)
+        {
+            return value;
+        }
+        auto unary = MakeExpr();
+        unary->m_Kind = Expr::Kind::Unary;
+        unary->m_Text = "-";
+        unary->m_Span = {k_Start, value->m_Span.m_End};
+        unary->m_Args.push_back(std::move(value));
+        return unary;
+    }
     if (t.m_Kind != Token::Kind::Number && t.m_Kind != Token::Kind::Char)
     {
         Fail("E0003", "expected a pattern: `_`, `.variant`, or an integer / char literal", t.m_Span);

@@ -3538,6 +3538,20 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             return shift ? std::optional<Type>{} : std::optional<Type>{target};
         };
+        const auto k_FailOptionalCompare = [&](const Type& optType, const Type& otherType)
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "cannot compare optional '" + DisplayType(optType) + "' directly with '" +
+                                DisplayType(otherType) + "'; unwrap with 'if let' / '?\?' or compare against 'null'",
+                            e->m_Span);
+        };
+        if (!logical && (op == "==" || op == "!=") && a && b &&
+            ((a->m_Form == Type::Form::Optional) != (b->m_Form == Type::Form::Optional)))
+        {
+            const bool k_LeftIsOpt = a->m_Form == Type::Form::Optional;
+            k_FailOptionalCompare(k_LeftIsOpt ? *a : *b, k_LeftIsOpt ? *b : *a);
+            return;
+        }
         if (!checked[0])
         {
             // A shifted Simd keeps the Simd target (operand_target gives a shift operand
@@ -3596,9 +3610,15 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         // A generic call has no hint (`f.get<u64>(&p) != 7`: the result binds only when the
         // call is checked), so the fallback target typed the literal i32 and an optional
         // operand slipped through to lowering (E9000). Same rejection as the hinted path.
-        if (!logical && target.Numeric() &&
-            (e->m_Args[0]->m_Type.m_Form == Type::Form::Optional ||
-             e->m_Args[1]->m_Type.m_Form == Type::Form::Optional))
+        const bool k_LeftOpt = e->m_Args[0]->m_Type.m_Form == Type::Form::Optional;
+        const bool k_RightOpt = e->m_Args[1]->m_Type.m_Form == Type::Form::Optional;
+        if (!logical && (op == "==" || op == "!=") && (k_LeftOpt != k_RightOpt))
+        {
+            k_FailOptionalCompare(k_LeftOpt ? e->m_Args[0]->m_Type : e->m_Args[1]->m_Type,
+                                  k_LeftOpt ? e->m_Args[1]->m_Type : e->m_Args[0]->m_Type);
+            return;
+        }
+        if (!logical && target.Numeric() && (k_LeftOpt || k_RightOpt))
         {
             FailNonthrowing(m_S, "E0102", "operator requires numeric operands", e->m_Span);
             return;

@@ -774,6 +774,11 @@ void Parser::ValidateIdentifier(const Token& token)
                      "type members use `.`: `Type.new()`; `::` only qualifies modules");
             return;
         }
+        if (token.m_Kind == Token::Kind::Word && ReservedWord(token.m_Text))
+        {
+            Fail("E0003", "expected identifier, found reserved keyword '" + token.m_Text + "'", token.m_Span);
+            return;
+        }
         Fail("E0003", "expected identifier", token.m_Span);
     }
 }

@@ -36,10 +36,8 @@ namespace Agni
 void ResolveInterfaceSignatures(Program& program, const PhaseUnits& units, DeclarationRecovery& recovery,
                                 RequirementMatcher& requirements)
 {
-    // Edition 3 (§3.2, C04-C07): resolve parent edges, enforce visibility/privacy,
-    // detect cycles, and flatten vtable slots before resolving requirements and defaults.
-    ResolveInterfaceParents(program, units, recovery);
-
+    // Parent edges, privacy, cycles, and flattened vtable slots were already resolved
+    // before nominal signatures so struct generic bounds see superinterfaces.
     // Requirement types and default body templates resolve across every unit
     // BEFORE any unit's functions, statements, or conformances run
     // (units_in_index_order starts at unit 0).

@@ -53,7 +53,9 @@ auto Instantiator::ExpandConcrete(const Function& g, size_t unit) -> const Funct
     auto f = std::make_unique<Function>();
     f->m_Name = g.m_Name;
     f->m_LinkName = g.m_LinkName;
+    f->m_Annotations = g.m_Annotations;
     f->m_InlineHint = g.m_InlineHint;
+    f->m_DestructorTarget = g.m_DestructorTarget;
     f->m_BorrowFrom = g.m_BorrowFrom;
     f->m_BorrowSource = g.m_BorrowSource;
     f->m_BorrowFromFields = g.m_BorrowFromFields;
@@ -69,6 +71,10 @@ auto Instantiator::ExpandConcrete(const Function& g, size_t unit) -> const Funct
     f->m_ExportedReceiverView = g.m_ExportedReceiverView;
     f->m_InferredReceiverView = g.m_InferredReceiverView;
     f->m_Span = g.m_Span;
+    f->m_PublicSymbol = g.m_PublicSymbol;
+    f->m_PackageOnly = g.m_PackageOnly;
+    f->m_PanicHook = g.m_PanicHook;
+    f->m_Closure = g.m_Closure;
     f->m_Receiver = g.m_Receiver;
     f->m_WrittenReceiverMode = g.m_WrittenReceiverMode;
     f->m_AssociatedSyntax = g.m_AssociatedSyntax;
@@ -76,6 +82,9 @@ auto Instantiator::ExpandConcrete(const Function& g, size_t unit) -> const Funct
     f->m_UnsafeFunction = g.m_UnsafeFunction;
     f->m_UserAnnotations = g.m_UserAnnotations;
     f->m_TargetFeatures = g.m_TargetFeatures;
+    f->m_InheritedTargetFeatures = g.m_InheritedTargetFeatures;
+    f->m_TargetConditions = g.m_TargetConditions;
+    f->m_CVariadic = g.m_CVariadic;
     f->m_CAbi = g.m_CAbi;
     f->m_Abi = g.m_Abi;
     f->m_NeverResult = g.m_NeverResult;
@@ -84,6 +93,10 @@ auto Instantiator::ExpandConcrete(const Function& g, size_t unit) -> const Funct
     f->m_LinearConsumer = g.m_LinearConsumer;
     f->m_ScopeBody = g.m_ScopeBody;
     f->m_Test = g.m_Test;
+    f->m_TestSerial = g.m_TestSerial;
+    f->m_TestName = g.m_TestName;
+    f->m_TestPanics = g.m_TestPanics;
+    f->m_TestTags = g.m_TestTags;
     f->m_Bench = g.m_Bench;
     f->m_Result = g.m_Result;
     f->m_Parameters = g.m_Parameters;

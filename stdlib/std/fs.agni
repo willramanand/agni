@@ -131,6 +131,14 @@ fn open_with_view(path: PathView, options: &OpenOptions): File fails io_error::I
             if (options.regular_only) {
                 try check_regular(&file);
             }
+            if (options.lock_exclusive) {
+                let locked = try file.try_lock();
+                if (!locked) {
+                    return err(
+                        io_error::IoError { kind: io_error::ErrorKind::busy, code: 0 }
+                    );
+                }
+            }
             return ok(file);
         },
         err(code) => {
@@ -307,6 +315,76 @@ pub fn File.set_len(size: u64) fails io_error::IoError {
         return err(invalid());
     }
     match sys::file_set_len(self.handle, size) {
+        ok() => {
+            return ok();
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Acquires an exclusive advisory lock on this file, blocking until available.
+/// The OS releases the lock automatically when the handle closes or the process exits or crashes.
+/// @fails Reports an OS failure acquiring the lock.
+pub fn File.lock() fails io_error::IoError {
+    match sys::file_lock(self.handle) {
+        ok() => {
+            return ok();
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Acquires a shared advisory lock on this file, blocking until available.
+/// Multiple shared locks may coexist, excluding exclusive locks.
+/// The OS releases the lock automatically when the handle closes or the process exits or crashes.
+/// @fails Reports an OS failure acquiring the lock.
+pub fn File.lock_shared() fails io_error::IoError {
+    match sys::file_lock_shared(self.handle) {
+        ok() => {
+            return ok();
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Attempts to acquire an exclusive advisory lock on this file without blocking.
+/// Returns `true` when acquired, or `false` when another handle or process holds a conflicting lock.
+/// @fails Reports an OS failure other than lock contention.
+pub fn File.try_lock(): bool fails io_error::IoError {
+    match sys::file_try_lock(self.handle) {
+        ok(locked) => {
+            return ok(locked);
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Attempts to acquire a shared advisory lock on this file without blocking.
+/// Returns `true` when acquired, or `false` when another handle or process holds an exclusive lock.
+/// @fails Reports an OS failure other than lock contention.
+pub fn File.try_lock_shared(): bool fails io_error::IoError {
+    match sys::file_try_lock_shared(self.handle) {
+        ok(locked) => {
+            return ok(locked);
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Releases the advisory lock held by this file handle.
+/// @fails Reports an OS failure releasing the lock.
+pub fn File.unlock() fails io_error::IoError {
+    match sys::file_unlock(self.handle) {
         ok() => {
             return ok();
         },

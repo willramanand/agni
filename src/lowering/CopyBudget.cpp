@@ -15,6 +15,7 @@ struct CopyCost
     std::size_t m_MaxDepth;
     bool m_Explicit;
     bool m_Hot;
+    bool m_Closure;
 };
 
 // Required definitions bypass all limits. Tiny copies still obey the depth
@@ -32,11 +33,11 @@ auto OptionalCost(const Partition& partition, const Function& function, std::siz
     const auto& budget = partition.m_CrossUnitBudget;
     const auto k_Origin = unit < partition.m_UnitOrigins.size() ? partition.m_UnitOrigins[unit] : CopyOrigin::Root;
     const auto k_Bytes = FunctionSourceBytes(function);
-    const bool k_Closure = function.m_Closure || IsClosureSpecialized(partition, function);
-    const bool k_Explicit = function.m_InlineHint == "inline" || function.m_InlineHint == "always" ||
-                            (function.m_InlineHint != "noinline" && k_Closure);
+    const bool k_Explicit = function.m_InlineHint == "inline" || function.m_InlineHint == "always";
     const bool k_Hot = k_Explicit || (loopHot && depth == 0 && k_Bytes > budget.CalleeMaxBytes(k_Origin));
-    return CopyCost{k_Bytes, budget.MaxDepth(k_Origin), k_Explicit, k_Hot};
+    const bool k_Closure = !k_Hot && function.m_InlineHint != "noinline" &&
+                           (function.m_Closure || IsClosureSpecialized(partition, function));
+    return CopyCost{k_Bytes, budget.MaxDepth(k_Origin), k_Explicit, k_Hot, k_Closure};
 }
 } // namespace
 
@@ -52,7 +53,7 @@ auto CopyBudget::Exceeded(const Function& function, std::size_t unit, bool loopH
         return true;
     }
     const auto& budget = m_Partition.m_CrossUnitBudget;
-    if (k_Cost->m_Bytes <= budget.m_TinyCalleeMaxBytes)
+    if (k_Cost->m_Bytes <= budget.m_TinyCalleeMaxBytes || k_Cost->m_Closure)
     {
         return false;
     }
@@ -65,7 +66,7 @@ auto CopyBudget::Exceeded(const Function& function, std::size_t unit, bool loopH
 void CopyBudget::Record(const CguFunction& imported, bool loopHot, std::size_t depth)
 {
     const auto k_Cost = OptionalCost(m_Partition, *imported.m_Function, imported.m_Unit, loopHot, depth);
-    if (k_Cost && k_Cost->m_Bytes > m_Partition.m_CrossUnitBudget.m_TinyCalleeMaxBytes)
+    if (k_Cost && k_Cost->m_Bytes > m_Partition.m_CrossUnitBudget.m_TinyCalleeMaxBytes && !k_Cost->m_Closure)
     {
         auto& pool = k_Cost->m_Hot ? m_Hot : m_Plain;
         ++pool.m_Clones;

@@ -23,24 +23,24 @@ type Duration::ops::Add::Output = Duration;
 type Duration::ops::Sub::Output = Duration;
 
 /// `secs` seconds.
-pub fn Duration::from_secs(secs: u64): Duration {
+pub const fn Duration::from_secs(secs: u64): Duration {
     return Duration { secs: secs, nanos: 0 };
 }
 
 /// `millis` milliseconds.
-pub fn Duration::from_millis(millis: u64): Duration {
+pub const fn Duration::from_millis(millis: u64): Duration {
     let rest = (millis % 1000) as u32;
     return Duration { secs: millis / 1000, nanos: rest * NANOS_PER_MILLI };
 }
 
 /// `micros` microseconds.
-pub fn Duration::from_micros(micros: u64): Duration {
+pub const fn Duration::from_micros(micros: u64): Duration {
     let rest = (micros % 1000000) as u32;
     return Duration { secs: micros / 1000000, nanos: rest * NANOS_PER_MICRO };
 }
 
 /// `nanos` nanoseconds.
-pub fn Duration::from_nanos(nanos: u64): Duration {
+pub const fn Duration::from_nanos(nanos: u64): Duration {
     let rest = (nanos % 1000000000) as u32;
     return Duration { secs: nanos / 1000000000, nanos: rest };
 }

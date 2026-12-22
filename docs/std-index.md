@@ -19,7 +19,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::archive::zip` (21 items, `stdlib/std/archive/zip.agni`)
 - `std::atomic` (7 items, `stdlib/std/atomic.agni`)
 - `std::build` (3 items, `stdlib/std/build.agni`)
-- `std::cell` (6 items, `stdlib/std/cell.agni`)
+- `std::cell` (22 items, `stdlib/std/cell.agni`)
 - `std::collection` (70 items, `stdlib/std/collection.agni`)
 - `std::collection::array_list` (42 items, `stdlib/std/collection/array_list.agni`)
 - `std::collection::binary_heap` (16 items, `stdlib/std/collection/binary_heap.agni`)
@@ -87,7 +87,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::ffi::cstr` (5 items, `stdlib/std/ffi/cstr.agni`)
 - `std::flags` (8 items, `stdlib/std/flags.agni`)
 - `std::fmt` (32 items, `stdlib/std/fmt.agni`)
-- `std::fs` (48 items, `stdlib/std/fs.agni`)
+- `std::fs` (53 items, `stdlib/std/fs.agni`)
 - `std::fs::debounce` (4 items, `stdlib/std/fs/debounce.agni`)
 - `std::fs::options` (2 items, `stdlib/std/fs/options.agni`)
 - `std::fs::watch` (10 items, `stdlib/std/fs/watch.agni`)
@@ -454,6 +454,22 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Cell.set` | fn | `pub fn Cell.set(value: T)` | Stores `value`; the old contents are dropped (any `T`). |
 | `Cell.replace` | fn | `pub fn Cell.replace(value: T): T` | Stores `value` and returns the old contents. |
 | `Cell.swap` | fn | `pub fn Cell.swap(other: &Cell<T>)` | Exchanges the contents of two cells (the same cell twice is a no-op). |
+| `RefCell` | struct | `pub struct RefCell<linear T: Owned>: not Share` | A mutable memory location with dynamically checked borrow rules. |
+| `fn` | const | `pub const fn RefCell::new(value: T): Self` | Creates a new unborrowed `RefCell` holding `value`. |
+| `RefCell.borrow` | fn | `pub fn RefCell.borrow(): Ref<T>` | Immutably borrows the wrapped value. |
+| `RefCell.try_borrow` | fn | `pub fn RefCell.try_borrow(): Ref<T>?` | Immutably borrows the wrapped value, returning `null` if it is currently mutably borrowed. |
+| `RefCell.borrow_mut` | fn | `pub fn RefCell.borrow_mut(): RefMut<T>` | Mutably borrows the wrapped value. |
+| `RefCell.try_borrow_mut` | fn | `pub fn RefCell.try_borrow_mut(): RefMut<T>?` | Mutably borrows the wrapped value, returning `null` if any borrow is currently live. |
+| `RefCell.with` | fn | `pub fn RefCell.with<R, F: FnOnce(&T): R>(f: F): R` | Runs `f` with a shared reference to the wrapped value under a shared borrow and returns its result. |
+| `RefCell.with_mut` | fn | `pub fn RefCell.with_mut<R, F: FnOnce(&mut T): R>(f: F): R` | Runs `f` with a mutable reference to the wrapped value under an exclusive borrow and returns its result. |
+| `RefCell.replace` | fn | `pub fn RefCell.replace(value: T): T` | Replaces the wrapped value with `value`, returning the old value. |
+| `RefCell.swap` | fn | `pub fn RefCell.swap(other: &RefCell<T>)` | Exchanges the wrapped values of `self` and `other`. |
+| `Ref` | ref struct | `pub ref struct Ref<linear T: Owned>` | A live shared borrow guard for a `RefCell<T>`; dropping it decrements the borrow count. |
+| `Ref.deref` | fn | `pub fn Ref.deref(): &T` | Shared dereference to the borrowed value (`Deref`). |
+| `Ref.get` | fn | `pub fn Ref.get(): &T` | Returns a shared reference to the borrowed value. |
+| `RefMut` | ref struct | `pub ref struct RefMut<linear T: Owned>` | A live exclusive mutable borrow guard for a `RefCell<T>`; dropping it resets the borrow state. |
+| `RefMut.deref` | fn | `pub fn RefMut.deref(): &T` | Shared dereference to the borrowed value (`Deref`). |
+| `RefMut.get` | fn | `pub fn RefMut.get(): &T` | Returns a shared reference to the borrowed value. |
 
 ## `std::collection`
 
@@ -2126,6 +2142,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `File.sync_all` | fn | `pub fn File.sync_all() fails io_error::IoError` | Flushes all modified file data and metadata to the underlying storage device. |
 | `File.sync_data` | fn | `pub fn File.sync_data() fails io_error::IoError` | Flushes modified file data to the underlying storage device (metadata may lag). |
 | `File.set_len` | fn | `pub fn File.set_len(size: u64) fails io_error::IoError` | Truncates or extends the file to `size` bytes while preserving the current cursor position. |
+| `File.lock` | fn | `pub fn File.lock() fails io_error::IoError` | Acquires an exclusive advisory lock on this file, blocking until available. |
+| `File.lock_shared` | fn | `pub fn File.lock_shared() fails io_error::IoError` | Acquires a shared advisory lock on this file, blocking until available. |
+| `File.try_lock` | fn | `pub fn File.try_lock(): bool fails io_error::IoError` | Attempts to acquire an exclusive advisory lock on this file without blocking. |
+| `File.try_lock_shared` | fn | `pub fn File.try_lock_shared(): bool fails io_error::IoError` | Attempts to acquire a shared advisory lock on this file without blocking. |
+| `File.unlock` | fn | `pub fn File.unlock() fails io_error::IoError` | Releases the advisory lock held by this file handle. |
 | `File.metadata` | fn | `pub fn File.metadata(): Metadata fails io_error::IoError` | Kind, size and modification time of the open file, read from the handle (POSIX fstat, Windows GetFileInformationByHandle), so it describes the very file that was opened even if the path now names a... |
 | `File.final_path` | fn | `pub fn File.final_path(): Path fails io_error::IoError` | The absolute, symlink-free path of the open file now, in the form `canonical` gives (Windows: the `\\?\` prefix dropped when the plain form names the same file). |
 | `read_file` | fn | `pub fn read_file<ref P: PathLike>(path: P): ArrayList<u8> fails io_error::IoError` | Reads the entire contents of `path` into an `ArrayList<u8>` using the global heap allocator. |
@@ -6789,10 +6810,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
 | `Duration:` | struct | `pub struct Duration: ops::Eq, ops::Order, ops::Add, ops::Sub, Copy` | A span of time: whole seconds plus `nanos` (always below one second). |
-| `Duration::from_secs` | fn | `pub fn Duration::from_secs(secs: u64): Duration` | `secs` seconds. |
-| `Duration::from_millis` | fn | `pub fn Duration::from_millis(millis: u64): Duration` | `millis` milliseconds. |
-| `Duration::from_micros` | fn | `pub fn Duration::from_micros(micros: u64): Duration` | `micros` microseconds. |
-| `Duration::from_nanos` | fn | `pub fn Duration::from_nanos(nanos: u64): Duration` | `nanos` nanoseconds. |
+| `fn` | const | `pub const fn Duration::from_secs(secs: u64): Duration` | `secs` seconds. |
+| `fn` | const | `pub const fn Duration::from_millis(millis: u64): Duration` | `millis` milliseconds. |
+| `fn` | const | `pub const fn Duration::from_micros(micros: u64): Duration` | `micros` microseconds. |
+| `fn` | const | `pub const fn Duration::from_nanos(nanos: u64): Duration` | `nanos` nanoseconds. |
 | `Duration.as_secs` | fn | `pub fn Duration.as_secs(): u64` | The whole seconds. |
 | `Duration.subsec_nanos` | fn | `pub fn Duration.subsec_nanos(): u32` | The nanoseconds past the whole seconds (below one second). |
 | `Duration.subsec_millis` | fn | `pub fn Duration.subsec_millis(): u32` | The whole milliseconds past the whole seconds (`0..999`). |

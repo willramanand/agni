@@ -25,8 +25,8 @@ auto IsCopyable(const Function& f) -> bool
 // Worth copying for inlining: `inline` (up to explicit_inline_max_bytes), (not
 // `noinline`) at most the source byte threshold of its origin class
 // (CrossUnitInlineBudget, G0.3 A3), a depth-0 loop-hot callee up to
-// loop_hot_max_bytes (G0.3 A4), or a closure / closure-specialized generic
-// instance up to explicit_inline_max_bytes.
+// loop_hot_max_bytes (G0.3 A4), or a small closure / closure-specialized
+// generic instance up to std_callee_max_bytes.
 auto IsSmall(const Partition& partition, const Function& f, CopyOrigin origin, bool loopHot = false, size_t depth = 1)
     -> bool
 {
@@ -52,7 +52,7 @@ auto IsSmall(const Partition& partition, const Function& f, CopyOrigin origin, b
     {
         return true;
     }
-    return k_Bytes <= budget.m_ExplicitInlineMaxBytes && (f.m_Closure || IsClosureSpecialized(partition, f));
+    return k_Bytes <= budget.m_StdCalleeMaxBytes && (f.m_Closure || IsClosureSpecialized(partition, f));
 }
 
 void WalkStmtLoopCalls(const Stmt& st, bool inLoop, std::unordered_set<std::string>& out);

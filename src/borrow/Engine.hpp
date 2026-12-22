@@ -635,18 +635,11 @@ class BorrowChecker
         }
         return Root::Global(k_Found->second);
     }
-    // D427: the static-text root (literal views' bytes) outlives the body, so a
-    // returned view may borrow from it whatever the `from` input.
+    // D427 / FR-221: static-text (literal views' bytes) and immutable
+    // program-lifetime `static` globals outlive every body, so a returned
+    // borrow may reference them whatever the `from` input.
     [[nodiscard]]
-    auto StaticTextRoot(Root root) const -> bool
-    {
-        if (root.IsLocal() || root.IsParameter())
-        {
-            return false;
-        }
-        const auto k_Index = static_cast<size_t>(root.Symbol());
-        return k_Index < m_GlobalNames.size() && *m_GlobalNames[k_Index] == k_StaticTextName;
-    }
+    auto StaticLifetimeRoot(Root root) const -> bool;
     // Internal-error text: a global root keeps its link name (the pre-interning
     // "global:name").
     [[nodiscard]]

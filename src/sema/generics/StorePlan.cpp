@@ -58,12 +58,74 @@ auto MayDeliver(const Program& program, const Type& t, const Function& f, std::s
         {
             return true;
         }
+        if (strict)
+        {
+            return false;
+        }
         const auto k_Found = std::find_if(f.m_Generics.begin(), f.m_Generics.end(),
                                           [&](const GenericParam& g)
                                           {
                                               return g.m_Name == k_Text;
                                           });
-        return !strict && (k_Found == f.m_Generics.end() || !k_Found->m_Bounds.empty());
+        if (k_Found == f.m_Generics.end())
+        {
+            return true;
+        }
+        if (!seen.insert("param:" + std::string(k_Text)).second)
+        {
+            return false;
+        }
+        const auto k_CheckFnType = [&](const Type& boundType) -> bool
+        {
+            if (boundType.m_Params)
+            {
+                for (const auto& param : *boundType.m_Params)
+                {
+                    if (MayDeliver(program, param, f, name, false, seen))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return (boundType.m_Element && MayDeliver(program, *boundType.m_Element, f, name, false, seen)) ||
+                   (boundType.m_Error && MayDeliver(program, *boundType.m_Error, f, name, false, seen));
+        };
+        if ((k_Found->m_FnBound && k_CheckFnType(*k_Found->m_FnBound)) ||
+            (k_Found->m_FnSignature && k_CheckFnType(*k_Found->m_FnSignature)))
+        {
+            return true;
+        }
+        if (std::ranges::any_of(k_Found->m_Bounds,
+                                [&](const std::string& bound)
+                                {
+                                    return NamesToken(bound, name);
+                                }))
+        {
+            return true;
+        }
+        for (const auto& args : k_Found->m_BoundArgs)
+        {
+            if (args && std::ranges::any_of(*args,
+                                            [&](const TypeArgument& arg)
+                                            {
+                                                return MayDeliver(program, arg.m_Type, f, name, false, seen);
+                                            }))
+            {
+                return true;
+            }
+        }
+        for (const auto& args : k_Found->m_InterfaceArgs)
+        {
+            if (std::ranges::any_of(args,
+                                    [&](const Type& arg)
+                                    {
+                                        return MayDeliver(program, arg, f, name, false, seen);
+                                    }))
+            {
+                return true;
+            }
+        }
+        return false;
     }
     if (t.m_Form == Type::Form::FnPointer)
     {

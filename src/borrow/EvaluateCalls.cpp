@@ -50,6 +50,43 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
     int spawnedTask = -1;
     const auto k_Rv = ResolveCallReceiverView(m_Program, m_ReceiverViews, m_CurrentUnit, e);
     const ReceiverView* arg0View = k_Rv.m_View;
+    const bool k_ResultQuery = [&]() -> bool
+    {
+        if (k_Capture || e.m_Args.size() != 1 || !e.m_Args[0] || !k_Rv.m_Callee ||
+            k_Rv.m_CalleeUnit >= m_Program.m_Units.size() || k_Rv.m_Callee->m_Parameters.size() != 1)
+        {
+            return false;
+        }
+        const auto& unit = *m_Program.m_Units[k_Rv.m_CalleeUnit];
+        if (!unit.m_ShippedStd || unit.m_Module.m_Name != "std.result")
+        {
+            return false;
+        }
+        if (k_Rv.m_Callee->m_Name != "Result.is_ok" && k_Rv.m_Callee->m_Name != "Result.is_err")
+        {
+            return false;
+        }
+        const auto& argType = e.m_Args[0]->m_Type;
+        if (argType.m_Form != Type::Form::SharedReference || !argType.m_Element ||
+            argType.m_Element->m_Form != Type::Form::Result)
+        {
+            return false;
+        }
+        const auto& resType = *argType.m_Element;
+        if (resType.ContainsLinear())
+        {
+            return false;
+        }
+        if (resType.m_Element && (resType.m_Element->ContainsResult() || m_GenericResults.Tracks(*resType.m_Element)))
+        {
+            return false;
+        }
+        if (resType.m_Error && (resType.m_Error->ContainsResult() || m_GenericResults.Tracks(*resType.m_Error)))
+        {
+            return false;
+        }
+        return true;
+    }();
     // F4: a `&mut` result `from self` may lie behind any field the view
     // reads, not only its exclusive ones: `&mut *self.ptr.add(i)` reads `ptr`
     // shared. Its view loans are all exclusive, or the result would hold no
@@ -601,6 +638,26 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             }
         }
         result.m_Moves.Insert(argument.m_Moves.begin(), argument.m_Moves.end());
+        // FR-226: querying a non-linear temporary Result with std::result::Result.is_ok / is_err
+        // consumes its temporary E0301 obligation without affecting named locals.
+        if (k_ResultQuery && k_ArgumentIndex == 0)
+        {
+            const LoanSet k_Refs = argument.m_References.Def();
+            if (k_Refs.Size() == 1)
+            {
+                const auto& path = m_Loans.at(static_cast<size_t>(k_Refs.begin()->m_Loan)).m_Path;
+                if (m_TemporaryRoots.contains(path.m_Root) && path.m_Fields.empty() && LocalFind(state, path))
+                {
+                    auto& pending = LocalAt(state, path)->m_PendingResults;
+                    ExpandToward(pending, path.m_Fields, true);
+                    pending.EraseIf(
+                        [](const Projection& at)
+                        {
+                            return at.empty();
+                        });
+                }
+            }
+        }
         if (e.m_BorrowSource == k_ArgumentIndex)
         {
             returnedInput = argument;

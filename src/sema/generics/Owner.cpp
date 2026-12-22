@@ -72,6 +72,17 @@ auto SealedViewParams() -> const std::vector<GenericParam>&
     }();
     return k_Params;
 }
+auto SealedOptionalParams() -> const std::vector<GenericParam>&
+{
+    static const std::vector<GenericParam> k_Params = []
+    {
+        GenericParam t;
+        t.m_Name = "T";
+        t.m_Ref = true;
+        return std::vector<GenericParam>{t};
+    }();
+    return k_Params;
+}
 auto SealedResultParams() -> const std::vector<GenericParam>&
 {
     static const std::vector<GenericParam> k_Params = []
@@ -322,9 +333,13 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f, Source*
         localOwner || !f.m_DestructorTarget.empty() || f.m_ConformanceStatement || f.m_ConformanceQualifier
             ? SealedOwner::None
             : ClassifySealedOwner(program, unit, k_Owner);
-    if (k_Sealed == SealedOwner::View || k_Sealed == SealedOwner::Optional)
+    if (k_Sealed == SealedOwner::View)
     {
         ownerParams = &SealedViewParams();
+    }
+    else if (k_Sealed == SealedOwner::Optional)
+    {
+        ownerParams = &SealedOptionalParams();
     }
     else if (k_Sealed == SealedOwner::Result)
     {
@@ -508,6 +523,16 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f, Source*
         copy.m_ConstType = p.m_ConstType;
         copy.m_Linear = p.m_Linear; // D824: `struct S<linear T>` methods admit linear T too
         copy.m_Ref = p.m_Ref;       // DF.3a: and `struct S<ref T>` methods borrowed T
+        if (k_Sealed == SealedOwner::Optional && copy.m_Name == "T" &&
+            std::ranges::any_of(f.m_OwnerBounds,
+                                [](const GenericParam& written)
+                                {
+                                    return written.m_Name == "T" && !written.m_Ref &&
+                                           std::ranges::find(written.m_Bounds, "Owned") != written.m_Bounds.end();
+                                }))
+        {
+            copy.m_Ref = false;
+        }
         generics.push_back(std::move(copy));
         self->push_back(TypeArgument{Type{p.m_Name}, nullptr, p.m_Span});
     }

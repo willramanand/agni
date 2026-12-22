@@ -1,12 +1,22 @@
 /// Single-thread interior mutability (spec section 12 Atomics rule 6).
 ///
 /// `Cell<T>` copies values in and out; it never hands out a reference to its contents, so no
-/// runtime flag is needed. It is built only on `std::memory::InteriorMut<T>` and, like it, is not
-/// `Share`: it never crosses threads.
+/// runtime flag is needed. `RefCell<T>` checks shared and exclusive loans at run time and hands
+/// out `Ref<T>` / `RefMut<T>` guards that release the loan on drop. Both are built only on
+/// `std::memory::InteriorMut<T>` and are not `Share`: they never cross threads.
 module std::cell;
 
 import std::memory::core::InteriorMut;
+import std::memory::core::Uninit;
 import std::memory::core as memory;
+import std::ops::Deref;
+import std::ops::DerefMut;
+
+/// Zero-sized marker whose explicit `not Share, not Transfer` opt-outs keep borrow guards on one thread.
+struct GuardMarker: not Share, not Transfer {}
+
+/// Maximum concurrent shared borrow count (`isize::MAX`).
+const MAX_BORROWS: isize = 9223372036854775807;
 
 /// A mutable slot usable through a shared `&`.
 pub struct Cell<T> {
@@ -64,4 +74,216 @@ pub move fn Cell.into_inner(): T {
         memory::forget(move self);
         return value;
     }
+}
+
+/// A mutable memory location with dynamically checked borrow rules.
+///
+/// Multiple shared borrows (`borrow`) or a single exclusive borrow (`borrow_mut`) may be live at
+/// once on the current thread; conflicting borrows panic. `RefCell<T>` is not `Share`.
+pub struct RefCell<linear T: Owned>: not Share {
+    borrow_state: Cell<isize>;
+    value: InteriorMut<T>;
+}
+
+/// Creates a new unborrowed `RefCell` holding `value`.
+pub const fn RefCell::new(value: T): Self {
+    return RefCell<T> {
+        borrow_state: Cell<isize>::new(0),
+        value: InteriorMut<T>::new(move value),
+    };
+}
+
+/// Immutably borrows the wrapped value. Panics if the value is currently mutably borrowed or if
+/// the shared borrow count would overflow.
+pub fn RefCell.borrow(): Ref<T> {
+    let state = self.borrow_state.get();
+    assert(state >= 0, "RefCell: already mutably borrowed");
+    assert(state < MAX_BORROWS, "RefCell: borrow count overflow");
+    self.borrow_state.set(state + 1);
+    return Ref<T> {
+        cell: self,
+        marker: InteriorMut<GuardMarker>::new(GuardMarker {}),
+    };
+}
+
+/// Immutably borrows the wrapped value, returning `null` if it is currently mutably borrowed.
+/// Panics if the shared borrow count would overflow.
+pub fn RefCell.try_borrow(): Ref<T>? {
+    let state = self.borrow_state.get();
+    if (state < 0) {
+        return null;
+    }
+    assert(state < MAX_BORROWS, "RefCell: borrow count overflow");
+    self.borrow_state.set(state + 1);
+    return Ref<T> {
+        cell: self,
+        marker: InteriorMut<GuardMarker>::new(GuardMarker {}),
+    };
+}
+
+/// Mutably borrows the wrapped value. Panics if any borrow (shared or mutable) is currently live.
+pub fn RefCell.borrow_mut(): RefMut<T> {
+    let state = self.borrow_state.get();
+    assert(state == 0, "RefCell: already borrowed");
+    self.borrow_state.set(-1);
+    return RefMut<T> {
+        cell: self,
+        marker: InteriorMut<GuardMarker>::new(GuardMarker {}),
+    };
+}
+
+/// Mutably borrows the wrapped value, returning `null` if any borrow is currently live.
+pub fn RefCell.try_borrow_mut(): RefMut<T>? {
+    let state = self.borrow_state.get();
+    if (state != 0) {
+        return null;
+    }
+    self.borrow_state.set(-1);
+    return RefMut<T> {
+        cell: self,
+        marker: InteriorMut<GuardMarker>::new(GuardMarker {}),
+    };
+}
+
+/// Runs `f` with a shared reference to the wrapped value under a shared borrow and returns its result.
+pub fn RefCell.with<R, F: FnOnce(&T): R>(f: F): R {
+    let guard = self.borrow();
+    let result = f(guard.get());
+    return result;
+}
+
+/// Runs `f` with a mutable reference to the wrapped value under an exclusive borrow and returns its result.
+pub fn RefCell.with_mut<R, F: FnOnce(&mut T): R>(f: F): R {
+    var guard = self.borrow_mut();
+    let result = f(guard.get_mut());
+    return result;
+}
+
+/// Returns a mutable reference to the underlying value without a runtime check.
+/// The `&mut` receiver statically guarantees no borrows are active.
+pub mut fn RefCell.get_mut(): &mut T {
+    /// SAFETY(memory): `&mut RefCell<T>` proves exclusive access with no live `Ref` or `RefMut` guards.
+    unsafe {
+        return &mut *self.value.get_ptr();
+    }
+}
+
+/// Consumes the `RefCell`, returning the wrapped value.
+pub move fn RefCell.into_inner(): T {
+    // The husk ends in a never-dropped slot: `forget` refuses a linear T (F-044).
+    var spent = Uninit<RefCell<T>>::new();
+    /// SAFETY(memory): Exclusive ownership moves `T` out once and retires the husk in `Uninit`.
+    unsafe {
+        let value = (&raw self.value).read().into_inner();
+        spent.write(move self);
+        return value;
+    }
+}
+
+/// Replaces the wrapped value with `value`, returning the old value.
+/// Panics if the value is currently borrowed.
+pub fn RefCell.replace(value: T): T {
+    var guard = self.borrow_mut();
+    /// SAFETY(memory): Live `RefMut` guard guarantees exclusive single-thread access to `guard.cell.value`.
+    unsafe {
+        let p = guard.cell.value.get_ptr();
+        let old = p.read();
+        p.write(move value);
+        return old;
+    }
+}
+
+/// Exchanges the wrapped values of `self` and `other`.
+/// Calling `swap` with the same `RefCell` is a no-op. Panics if either cell is currently borrowed.
+pub fn RefCell.swap(other: &RefCell<T>) {
+    if ((&raw *self) == (&raw *other)) {
+        return;
+    }
+    var a = self.borrow_mut();
+    var b = other.borrow_mut();
+    /// SAFETY(memory): Distinct `RefCell`s with live `RefMut` guards ensure disjoint exclusive access.
+    unsafe {
+        let pa = a.cell.value.get_ptr();
+        let pb = b.cell.value.get_ptr();
+        let x = pa.read();
+        let y = pb.read();
+        pa.write(move y);
+        pb.write(move x);
+    }
+}
+
+/// A live shared borrow guard for a `RefCell<T>`; dropping it decrements the borrow count.
+/// Neither `Share` nor `Transfer`.
+@task::not_across_await
+pub ref struct Ref<linear T: Owned> {
+    cell: &RefCell<T>;
+    marker: InteriorMut<GuardMarker>;
+}
+
+Ref<linear T: Owned> impl Deref;
+type Ref::Deref::Target = T;
+
+/// Shared dereference to the borrowed value (`Deref`).
+pub fn Ref.deref(): &T {
+    return self.get();
+}
+
+/// Returns a shared reference to the borrowed value.
+pub fn Ref.get(): &T {
+    /// SAFETY(memory): Live `Ref` guard holds a positive borrow count, excluding mutable borrows while `&T` lives.
+    unsafe {
+        return &*self.cell.value.get_ptr();
+    }
+}
+
+/// Releases the shared borrow.
+drop fn Ref(self: &mut Self) {
+    let state = self.cell.borrow_state.get();
+    assert(state > 0, "RefCell: corrupt shared borrow count on drop");
+    self.cell.borrow_state.set(state - 1);
+}
+
+/// A live exclusive mutable borrow guard for a `RefCell<T>`; dropping it resets the borrow state.
+/// Neither `Share` nor `Transfer`.
+@task::not_across_await
+pub ref struct RefMut<linear T: Owned> {
+    cell: &RefCell<T>;
+    marker: InteriorMut<GuardMarker>;
+}
+
+RefMut<linear T: Owned> impl Deref, DerefMut;
+type RefMut::Deref::Target = T;
+type RefMut::DerefMut::Target = T;
+
+/// Shared dereference to the borrowed value (`Deref`).
+pub fn RefMut.deref(): &T {
+    return self.get();
+}
+
+/// Mutable dereference to the borrowed value (`DerefMut`).
+pub mut fn RefMut.deref_mut(): &mut T {
+    return self.get_mut();
+}
+
+/// Returns a shared reference to the borrowed value.
+pub fn RefMut.get(): &T {
+    /// SAFETY(memory): Live `RefMut` guard holds exclusive borrow state `-1` over `self.cell.value`.
+    unsafe {
+        return &*self.cell.value.get_ptr();
+    }
+}
+
+/// Returns a mutable reference to the borrowed value.
+pub mut fn RefMut.get_mut(): &mut T {
+    /// SAFETY(memory): `&mut RefMut` holds exclusive borrow state `-1` over `self.cell.value`.
+    unsafe {
+        return &mut *self.cell.value.get_ptr();
+    }
+}
+
+/// Releases the exclusive mutable borrow.
+drop fn RefMut(self: &mut Self) {
+    let state = self.cell.borrow_state.get();
+    assert(state == -1, "RefCell: corrupt mutable borrow state on drop");
+    self.cell.borrow_state.set(0);
 }

@@ -63,6 +63,21 @@ extern C fn SetFilePointerEx(
 ): c_int;
 extern C fn FlushFileBuffers(handle: c_size): c_int;
 extern C fn SetEndOfFile(handle: c_size): c_int;
+extern C fn LockFileEx(
+    handle: c_size,
+    flags: u32,
+    reserved: u32,
+    len_lo: u32,
+    len_hi: u32,
+    overlapped: u8*
+): c_int;
+extern C fn UnlockFileEx(
+    handle: c_size,
+    reserved: u32,
+    len_lo: u32,
+    len_hi: u32,
+    overlapped: u8*
+): c_int;
 extern C fn DeviceIoControl(
     device: c_size,
     code: u32,
@@ -1573,6 +1588,93 @@ pub(pkg) fn file_set_len(handle: usize, size: u64) fails i32 {
     }
     if (restore_status == 0) {
         return err(win32_code(restore_code));
+    }
+    return ok();
+}
+
+const LOCKFILE_FAIL_IMMEDIATELY: u32 = 1;
+const LOCKFILE_EXCLUSIVE_LOCK: u32 = 2;
+const ERROR_LOCK_VIOLATION: u32 = 33;
+const LOCK_ALL_BYTES: u32 = 4294967295; // 0xFFFFFFFF
+
+fn lock_file_ex(handle: usize, flags: u32): bool fails i32 {
+    /// SAFETY(ffi): Win64 OVERLAPPED is 32 bytes, 8-byte aligned.
+    var overlapped: u64[4] = [0; 4];
+    var status: c_int = 0;
+    var code: u32 = 0;
+    /// SAFETY(ffi): `overlapped` is a zeroed 32-byte `OVERLAPPED` buffer outliving `LockFileEx`.
+    unsafe {
+        status = LockFileEx(
+            handle,
+            flags,
+            0,
+            LOCK_ALL_BYTES,
+            LOCK_ALL_BYTES,
+            (&raw mut overlapped[0]).cast<u8>()
+        );
+        if (status == 0) {
+            code = GetLastError();
+        }
+    }
+    if (status == 0) {
+        if ((flags & LOCKFILE_FAIL_IMMEDIATELY) != 0 && code == ERROR_LOCK_VIOLATION) {
+            return ok(false);
+        }
+        return err(win32_code(code));
+    }
+    return ok(true);
+}
+
+/// Acquires an exclusive advisory lock on `handle`, blocking until available (`LockFileEx`).
+/// @fails Returns the Windows status code if the operating system rejects the request.
+pub(pkg) fn file_lock(handle: usize) fails i32 {
+    let _locked = try lock_file_ex(handle, LOCKFILE_EXCLUSIVE_LOCK);
+    return ok();
+}
+
+/// Acquires a shared advisory lock on `handle`, blocking until available (`LockFileEx`).
+/// @fails Returns the Windows status code if the operating system rejects the request.
+pub(pkg) fn file_lock_shared(handle: usize) fails i32 {
+    let _locked = try lock_file_ex(handle, 0);
+    return ok();
+}
+
+/// Attempts to acquire an exclusive advisory lock on `handle` without blocking (`LockFileEx`).
+/// Returns `false` if another handle or process holds a conflicting lock.
+/// @fails Returns the Windows status code if the operating system rejects the request.
+pub(pkg) fn file_try_lock(handle: usize): bool fails i32 {
+    return lock_file_ex(handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY);
+}
+
+/// Attempts to acquire a shared advisory lock on `handle` without blocking (`LockFileEx`).
+/// Returns `false` if another handle or process holds an exclusive lock.
+/// @fails Returns the Windows status code if the operating system rejects the request.
+pub(pkg) fn file_try_lock_shared(handle: usize): bool fails i32 {
+    return lock_file_ex(handle, LOCKFILE_FAIL_IMMEDIATELY);
+}
+
+/// Releases the advisory lock held by `handle` (`UnlockFileEx`).
+/// @fails Returns the Windows status code if the operating system rejects the request.
+pub(pkg) fn file_unlock(handle: usize) fails i32 {
+    /// SAFETY(ffi): Win64 OVERLAPPED is 32 bytes, 8-byte aligned.
+    var overlapped: u64[4] = [0; 4];
+    var status: c_int = 0;
+    var code: u32 = 0;
+    /// SAFETY(ffi): `overlapped` is a zeroed 32-byte `OVERLAPPED` buffer outliving `UnlockFileEx`.
+    unsafe {
+        status = UnlockFileEx(
+            handle,
+            0,
+            LOCK_ALL_BYTES,
+            LOCK_ALL_BYTES,
+            (&raw mut overlapped[0]).cast<u8>()
+        );
+        if (status == 0) {
+            code = GetLastError();
+        }
+    }
+    if (status == 0) {
+        return err(win32_code(code));
     }
     return ok();
 }

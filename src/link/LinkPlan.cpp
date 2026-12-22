@@ -254,6 +254,20 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
             }
         }
     }
+    const std::string k_LinkerName = k_Linker.filename().string();
+    if (LinkInternal::AsciiIContains(k_LinkerName, "lld"))
+    {
+        const auto k_HasIgnoreImportedDllMain = [](const auto& arg)
+        {
+            return LinkInternal::AsciiIStartsWith(arg, "/ignore:importeddllmain") ||
+                   LinkInternal::AsciiIStartsWith(arg, "-ignore:importeddllmain");
+        };
+        if (std::none_of(arguments.begin(), arguments.end(), k_HasIgnoreImportedDllMain) &&
+            std::none_of(extra.begin(), extra.end(), k_HasIgnoreImportedDllMain))
+        {
+            arguments.emplace_back("/ignore:importeddllmain");
+        }
+    }
     // Phase 4B: lld-link's `addLibSearchPaths()` probes Visual Studio via
     // COM/Registry (~10-15 ms per link) whenever `/winsysroot:` is absent, even
     // though link_command.cmake already captured every explicit MSVC/SDK
@@ -263,7 +277,6 @@ auto ExpandLinkLine(const char* const* captured, bool shared, const std::vector<
     // (AGNI_HAS_HOST_LIB) and the captured line carries a `-libpath:` outside
     // Clang's own resource dir.
 #if AGNI_HAS_HOST_LIB
-    const std::string k_LinkerName = NativeTools::Linker().filename().string();
     if (!k_Portable && LinkInternal::AsciiIContains(k_LinkerName, "lld"))
     {
         bool hasHostLibpath = false;

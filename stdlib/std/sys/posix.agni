@@ -28,6 +28,7 @@ extern C fn fsync(fd: c_int): c_int;
 @target::os("linux")
 extern C fn fdatasync(fd: c_int): c_int;
 extern C fn ftruncate(fd: c_int, length: i64): c_int;
+extern C fn flock(fd: c_int, op: c_int): c_int;
 extern C fn isatty(fd: c_int): c_int;
 extern C fn clock_gettime(clock_id: c_int, tp: i64*): c_int;
 extern C fn unlink(path: const u8*): c_int;
@@ -1347,6 +1348,68 @@ pub(pkg) fn file_set_len(handle: usize, size: u64) fails i32 {
             return err(code);
         }
     }
+}
+
+const LOCK_SH: c_int = 1;
+const LOCK_EX: c_int = 2;
+const LOCK_NB: c_int = 4;
+const LOCK_UN: c_int = 8;
+
+fn flock_apply(handle: usize, op: c_int): bool fails i32 {
+    let eagain = sock_eagain();
+    while (true) {
+        var status: c_int = 0;
+        /// SAFETY(ffi): Caller owns open descriptor `handle` passed to `flock`.
+        unsafe {
+            status = flock(handle as c_int, op); // ffi: range checked for C ABI / wire boundary
+        }
+        if (status == 0) {
+            return ok(true);
+        }
+        let code = errno();
+        if (code == EINTR) {
+            continue;
+        }
+        if ((op & LOCK_NB) != 0 && code == eagain) {
+            return ok(false);
+        }
+        return err(code);
+    }
+}
+
+/// Acquires an exclusive advisory lock on descriptor `handle`, blocking until available (`flock`).
+/// @fails Returns the POSIX status code if the operating system rejects the request.
+pub(pkg) fn file_lock(handle: usize) fails i32 {
+    let _locked = try flock_apply(handle, LOCK_EX);
+    return ok();
+}
+
+/// Acquires a shared advisory lock on descriptor `handle`, blocking until available (`flock`).
+/// @fails Returns the POSIX status code if the operating system rejects the request.
+pub(pkg) fn file_lock_shared(handle: usize) fails i32 {
+    let _locked = try flock_apply(handle, LOCK_SH);
+    return ok();
+}
+
+/// Attempts to acquire an exclusive advisory lock on descriptor `handle` without blocking (`flock`).
+/// Returns `false` if another open file description holds a conflicting lock.
+/// @fails Returns the POSIX status code if the operating system rejects the request.
+pub(pkg) fn file_try_lock(handle: usize): bool fails i32 {
+    return flock_apply(handle, LOCK_EX | LOCK_NB);
+}
+
+/// Attempts to acquire a shared advisory lock on descriptor `handle` without blocking (`flock`).
+/// Returns `false` if another open file description holds an exclusive lock.
+/// @fails Returns the POSIX status code if the operating system rejects the request.
+pub(pkg) fn file_try_lock_shared(handle: usize): bool fails i32 {
+    return flock_apply(handle, LOCK_SH | LOCK_NB);
+}
+
+/// Releases the advisory lock held by descriptor `handle` (`flock`).
+/// @fails Returns the POSIX status code if the operating system rejects the request.
+pub(pkg) fn file_unlock(handle: usize) fails i32 {
+    let _unlocked = try flock_apply(handle, LOCK_UN);
+    return ok();
 }
 
 /// Appends the target of the symbolic link at `path` to `out` (readlink(2)).

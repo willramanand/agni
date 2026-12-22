@@ -208,20 +208,88 @@ auto Checker::HoldsConstCall(const Expr& e) -> bool
         {
             return true;
         }
-        if (const auto k_Found = m_Functions.find(e.m_Text); k_Found != m_Functions.end() && k_Found->second->m_ConstFn)
+        const auto k_FindConstFnInModule = [](const Module& mod, const std::string& target) -> bool
         {
-            return true;
-        }
-        if (const auto k_Selected = FindModuleMember(m_Program, m_Unit, e.m_Text);
-            k_Selected && k_Selected->first != &m_Module)
-        {
-            for (const auto& f : k_Selected->first->m_Functions)
+            for (const auto& f : mod.m_Functions)
             {
-                if (f.m_Name == k_Selected->second && f.m_ConstFn)
+                if (!f.m_ConstFn)
+                {
+                    continue;
+                }
+                const auto k_Key = f.m_ConformanceQualifier ? QualifiedMemberName(f) : f.m_Name;
+                if (k_Key == target)
                 {
                     return true;
                 }
             }
+            return false;
+        };
+        const auto k_ResolvesConstFn = [&](const auto& self, Unit& unit, const std::string& path, size_t depth) -> bool
+        {
+            if (depth >= 8)
+            {
+                return false;
+            }
+            if (&unit == &m_Unit)
+            {
+                if (const auto k_Found = m_Functions.find(path);
+                    k_Found != m_Functions.end() && k_Found->second->m_ConstFn)
+                {
+                    return true;
+                }
+            }
+            else if (k_FindConstFnInModule(unit.m_Module, path))
+            {
+                return true;
+            }
+            if (const auto k_Selected = FindModuleMember(m_Program, unit, path))
+            {
+                if (k_FindConstFnInModule(*k_Selected->first, k_Selected->second))
+                {
+                    return true;
+                }
+                if (const auto k_Dot = k_Selected->second.find('.'); k_Dot != std::string::npos)
+                {
+                    const std::string k_TypeName = k_Selected->second.substr(0, k_Dot);
+                    const std::string k_Method = k_Selected->second.substr(k_Dot + 1);
+                    Unit* targetUnit = FindDeclaringUnit(m_Program, *k_Selected->first);
+                    if (targetUnit)
+                    {
+                        for (const auto& alias : k_Selected->first->m_Aliases)
+                        {
+                            if (alias.m_Name == k_TypeName && !alias.m_Poisoned &&
+                                alias.m_Target.m_Form == Type::Form::Named && !alias.m_Target.m_Name.Empty())
+                            {
+                                if (self(self, *targetUnit, alias.m_Target.m_Name.Str() + "." + k_Method, depth + 1))
+                                {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (const auto k_Dot = path.find('.'); k_Dot != std::string::npos)
+            {
+                const std::string k_TypeName = path.substr(0, k_Dot);
+                const std::string k_Method = path.substr(k_Dot + 1);
+                for (const auto& alias : unit.m_Module.m_Aliases)
+                {
+                    if (alias.m_Name == k_TypeName && !alias.m_Poisoned && alias.m_Target.m_Form == Type::Form::Named &&
+                        !alias.m_Target.m_Name.Empty())
+                    {
+                        if (self(self, unit, alias.m_Target.m_Name.Str() + "." + k_Method, depth + 1))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        };
+        if (k_ResolvesConstFn(k_ResolvesConstFn, m_Unit, e.m_Text, 0))
+        {
+            return true;
         }
     }
     // A dotted name reads a member of its first segment (`K.attrs[0]`).
@@ -1467,7 +1535,20 @@ void Checker::EvaluateConstant(Constant& c)
         m_Scopes.Current()[c.m_Name].m_View = &c;
         return;
     }
-    if (c.m_Type.ContainsRefStruct())
+    const auto k_StaticTextType = [](const auto& self, const Type& t) -> bool
+    {
+        if ((t.m_Form == Type::Form::Array || t.m_Form == Type::Form::Optional) && t.m_Element)
+        {
+            return self(self, *t.m_Element);
+        }
+        return !t.ContainsBorrow() || t.StringView();
+    };
+    const bool k_StaticTextComposite =
+        c.m_Late && (CompositeConstant(c) || c.m_Expr->m_Kind == Expr::Kind::Name) &&
+        (c.m_Type.m_Form == Type::Form::Array || c.m_Type.m_Form == Type::Form::Optional ||
+         (c.m_Type.m_Form == Type::Form::Named && c.m_Type.Bits() == 0)) &&
+        k_StaticTextType(k_StaticTextType, c.m_Type);
+    if (!k_StaticTextComposite && c.m_Type.ContainsRefStruct())
     {
         auto diagnostic = DiagnosticRules::Error(
             m_S, DiagnosticRules::k_StorageGlobalRefStruct, c.m_Span,
@@ -1480,7 +1561,7 @@ void Checker::EvaluateConstant(Constant& c)
         RecordStop(m_S, std::move(diagnostic));
         return;
     }
-    else if (c.m_Type.ContainsBorrow())
+    else if (!k_StaticTextComposite && c.m_Type.ContainsBorrow())
     {
         auto diagnostic = DiagnosticRules::Error(m_S, DiagnosticRules::k_StorageGlobalBorrow, c.m_Span,
                                                  "borrowed references cannot be stored in globals", "declare-global",

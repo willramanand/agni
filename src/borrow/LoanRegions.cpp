@@ -13,9 +13,47 @@
 #include "borrow/Tables.hpp"
 #include "borrow/Undo.hpp"
 #include "borrow/Work.hpp"
+#include "model/Unit.hpp"
 
 namespace Agni::BorrowInternal
 {
+
+auto BorrowChecker::StaticLifetimeRoot(Root root) const -> bool
+{
+    if (root.IsLocal() || root.IsParameter())
+    {
+        return false;
+    }
+    const auto k_Index = static_cast<size_t>(root.Symbol());
+    if (k_Index >= m_GlobalNames.size())
+    {
+        return false;
+    }
+    const std::string& linkName = *m_GlobalNames[k_Index];
+    if (linkName == k_StaticTextName)
+    {
+        return true;
+    }
+    if (linkName.empty())
+    {
+        return false;
+    }
+    for (const auto& unit : m_Program.m_Units)
+    {
+        if (!unit)
+        {
+            continue;
+        }
+        for (const auto& global : unit->m_Module.m_Globals)
+        {
+            if (global.m_LinkName == linkName)
+            {
+                return global.m_IsStatic && !global.m_MutableBinding && !global.m_PerThread && !global.m_CExtern;
+            }
+        }
+    }
+    return false;
+}
 
 auto BorrowChecker::Active(const State& state, int ignoreLocal, std::optional<size_t> heldLimit) const
     -> BorrowChecker::Live
@@ -217,7 +255,7 @@ auto BorrowChecker::EscapeExplicit(const LoanSet& refs) -> EscapeSummary
         }
         const auto& root = m_Loans.at(static_cast<size_t>(reference.m_Loan)).m_Path.m_Root;
         summary.m_Foreign =
-            summary.m_Foreign || (k_Origin && root != *k_Origin && !StaticTextRoot(root) && !MoreSourceRoot(root));
+            summary.m_Foreign || (k_Origin && root != *k_Origin && !StaticLifetimeRoot(root) && !MoreSourceRoot(root));
         summary.m_TempResource = summary.m_TempResource || m_TemporaryResources.contains(root);
         summary.m_TempRoot = summary.m_TempRoot || m_TemporaryRoots.contains(root);
         if (const auto k_Found = m_RootScopes.find(root); k_Found != m_RootScopes.end())

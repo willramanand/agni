@@ -17,7 +17,7 @@ pub fn Option.is_none(): bool {
 }
 
 /// Returns the contained value or `default` (`default` is moved in and dropped if unused).
-pub move fn Option.unwrap_or(default: T): T {
+pub move fn Option.unwrap_or(default: T): T from self, default {
     if let value = move self {
         return value;
     }
@@ -25,7 +25,7 @@ pub move fn Option.unwrap_or(default: T): T {
 }
 
 /// Returns the contained value or computes it from `f()`.
-pub move fn Option.unwrap_or_else<F: FnOnce(): T>(f: F): T {
+pub move fn Option<T: Owned>.unwrap_or_else<F: FnOnce(): T>(f: F): T {
     if let value = move self {
         return value;
     }
@@ -44,7 +44,7 @@ pub move fn Option.expect(message: StringView): T {
 }
 
 /// Maps `T?` to `U?` by applying `f` to a present value, or returns `null`.
-pub move fn Option.map<U, F: FnOnce(T): U>(f: F): U? {
+pub move fn Option.map<ref U, F: FnOnce(T): U>(f: F): U? {
     if let value = move self {
         return f(move value);
     }
@@ -53,7 +53,7 @@ pub move fn Option.map<U, F: FnOnce(T): U>(f: F): U? {
 
 /// Returns `null` if `self` is `null`, otherwise calls `f` with the wrapped value and returns its
 /// `U?` result.
-pub move fn Option.and_then<U, F: FnOnce(T): U?>(f: F): U? {
+pub move fn Option.and_then<ref U, F: FnOnce(T): U?>(f: F): U? {
     if let value = move self {
         let next = f(move value);
         return next;
@@ -62,7 +62,7 @@ pub move fn Option.and_then<U, F: FnOnce(T): U?>(f: F): U? {
 }
 
 /// Returns `self` if it contains a value, otherwise calls `f()` and returns its result.
-pub move fn Option.or_else<F: FnOnce(): T?>(f: F): T? {
+pub move fn Option<T: Owned>.or_else<F: FnOnce(): T?>(f: F): T? {
     if let value = move self {
         return value;
     }
@@ -83,7 +83,7 @@ pub move fn Option.filter<F: FnOnce(&T): bool>(predicate: F): T? {
 /// `ok(value)` when `self` holds one, else `err(error)`. `error` is moved in and dropped when
 /// unused. `let v = try find(id).ok_or(LoadError::missing);` (manual 09 shows the FFI case).
 /// @fails Returns the supplied error when the option is empty.
-pub move fn Option.ok_or<E>(error: E): T fails E {
+pub move fn Option.ok_or<ref E>(error: E): T fails E from self, error {
     if let value = move self {
         return ok(value);
     }

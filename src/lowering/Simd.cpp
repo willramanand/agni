@@ -303,6 +303,12 @@ auto Backend::SimdMethod(const Expr& e) -> Value
                                       IntrinsicSuffix(k_Truth.m_Type),
                                   m_Types.I1(), {k_Truth});
     }
+    if (k_Op == "to_bitmask")
+    {
+        const auto k_Truth = m_Fn.Icmp(Pred::Slt, k_V, LaneInteger(k_V.m_Type, "0"));
+        const auto k_Packed = m_Fn.Cast(CastOp::Bitcast, k_Truth, m_Types.Integer(static_cast<unsigned>(t.m_Length)));
+        return t.m_Length < 64 ? m_Fn.Cast(CastOp::Zext, k_Packed, m_Types.I64()) : k_Packed;
+    }
     if (k_Op.starts_with("lanes_"))
     {
         const auto k_O = Expression(*e.m_Args[1]);
@@ -329,6 +335,14 @@ auto Backend::SimdMethod(const Expr& e) -> Value
             truth = m_Fn.Icmp(k_Pred, k_V, k_O);
         }
         return m_Fn.Cast(CastOp::Sext, truth, Ir(e.m_Type)); // D898: all ones / zero
+    }
+    if (k_Op == "min_fast" || k_Op == "max_fast")
+    {
+        const auto k_O = Expression(*e.m_Args[1]);
+        const auto k_A = LanesWide(k_V, t);
+        const auto k_B = LanesWide(k_O, t);
+        const auto k_Cond = m_Fn.Fcmp(k_Op == "min_fast" ? FPred::Olt : FPred::Ogt, k_A, k_B);
+        return LanesNarrow(m_Fn.Select(k_Cond, k_A, k_B), t);
     }
     if (k_Op == "min" || k_Op == "max")
     {

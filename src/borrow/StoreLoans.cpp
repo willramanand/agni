@@ -463,11 +463,21 @@ void BorrowChecker::WholeStoreCall(const Expr& e, const StoreInto& entry, const 
             }
         }
     }
+    const auto k_PlainFields = [](const Projection& fields)
+    {
+        return std::ranges::all_of(fields,
+                                   [](size_t field)
+                                   {
+                                       return field != k_CarriedLoans && field != k_OwnerDeref &&
+                                              field != k_OptionalPayload && field != k_EveryResult &&
+                                              !ReturnedOrigin(field) && !DetachedField(field);
+                                   });
+    };
     for (const auto& target : targets)
     {
         const auto& loan = m_Loans.at(static_cast<size_t>(target.m_Loan));
-        if (loan.m_Path.m_Root.IsLocal() && loan.m_Path.m_Fields.empty() && m_BorrowedCarried.contains(target.m_Loan) &&
-            LocalFind(state, loan.m_Path))
+        if (loan.m_Path.m_Root.IsLocal() && k_PlainFields(loan.m_Path.m_Fields) &&
+            m_BorrowedCarried.contains(target.m_Loan) && LocalFind(state, loan.m_Path))
         {
             const Path k_Path = loan.m_Path;
             StoreIntoLocal(k_Path, placed, state);

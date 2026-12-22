@@ -58,6 +58,7 @@ struct SimdMethod
         Lane,
         Mask,
         Bool,
+        U64,
         Array,
         Void
     };

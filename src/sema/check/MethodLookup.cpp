@@ -1554,6 +1554,56 @@ auto Checker::Qualified(const std::string& name, Span span) -> std::pair<Module*
                                                          k_At.m_End ? k_At : span, MissingModule{k_Alias}));
             return {nullptr, {}};
         }
+        const auto k_StdImportHint = [](std::string_view alias) -> std::string_view
+        {
+            if (alias == "f32" || alias == "f64")
+            {
+                return "std::math";
+            }
+            if (alias == "Option")
+            {
+                return "std::option";
+            }
+            if (alias == "Result")
+            {
+                return "std::result";
+            }
+            if (alias == "StringView")
+            {
+                return "std::string";
+            }
+            if (alias == "Slice")
+            {
+                return "std::slice";
+            }
+            return {};
+        };
+        const auto k_IsPrimitiveAlias = [](std::string_view alias) -> bool
+        {
+            return alias == "i8" || alias == "i16" || alias == "i32" || alias == "i64" || alias == "i128" ||
+                   alias == "u8" || alias == "u16" || alias == "u32" || alias == "u64" || alias == "u128" ||
+                   alias == "isize" || alias == "usize" || alias == "bool" || alias == "char" || alias == "f32" ||
+                   alias == "f64";
+        };
+        if (const auto k_StdMod = k_StdImportHint(k_Alias); !k_StdMod.empty())
+        {
+            const auto k_At = IdentifierSpan(m_S.m_Text, span, k_Alias);
+            const std::string k_Kind = k_IsPrimitiveAlias(k_Alias) ? "primitive" : "builtin";
+            RecordStop(m_S, DiagnosticRules::WithSubject(m_S, "E0110",
+                                                         "'" + k_Alias + "' is a " + k_Kind +
+                                                             " type, not a module alias: add `import " +
+                                                             std::string(k_StdMod) + ";`",
+                                                         k_At.m_End ? k_At : span, MissingModule{k_Alias}));
+            return {nullptr, {}};
+        }
+        if (k_IsPrimitiveAlias(k_Alias))
+        {
+            const auto k_At = IdentifierSpan(m_S.m_Text, span, k_Alias);
+            RecordStop(m_S, DiagnosticRules::WithSubject(m_S, "E0110",
+                                                         "'" + k_Alias + "' is a primitive type, not a module alias",
+                                                         k_At.m_End ? k_At : span, MissingModule{k_Alias}));
+            return {nullptr, {}};
+        }
         RecordStop(m_S, DiagnosticRules::WithSubject(m_S, "E0110", "unknown module alias '" + k_Alias + "'", span,
                                                      MissingModule{k_Alias}));
         return {nullptr, {}};
