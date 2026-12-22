@@ -12,7 +12,8 @@ add_test(NAME conformance-smoke-${shard} CONFIGURATIONS Fast COMMAND "${Python3_
   CompilerTests.test_aggregate_ir_gate CompilerTests.test_aggregate_scratch_reuse
   CompilerTests.test_borrow_work_counter CompilerTests.test_std_sources_check_as_root
   CompilerTests.test_std_arraylist_differential CompilerTests.test_std_string_lossy_differential
-  CompilerTests.test_wide_simd_abi_across_target_features CompilerTests.test_simd_static_call_if_match_inference)
+  CompilerTests.test_wide_simd_abi_across_target_features CompilerTests.test_simd_static_call_if_match_inference
+  CompilerTests.test_result_void_map_err_and_combinators)
 # R5.4b / R5.5b: the ArrayList (10^5 sequences) and String lossy (10^6 inputs) differentials
 # run in full in the conformance run, fewer here.
 set_tests_properties(conformance-smoke-${shard} PROPERTIES ENVIRONMENT

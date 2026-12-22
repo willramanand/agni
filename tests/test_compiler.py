@@ -45340,6 +45340,91 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
             """)
         self.native(program, 0)
 
+    def test_result_void_map_err_and_combinators(self):
+        # Generic `Result<T, E>` combinators (`map_err`, `or_err`, `or_else`) instantiated with
+        # `T = void` (`fails E`) must not index field 0 of `ok`'s empty `{}` payload.
+        program = textwrap.dedent("""\
+            module main;
+
+            import std::result;
+
+            enum Low {
+                bad,
+            }
+
+            enum High {
+                wrapped,
+                fallback,
+            }
+
+            fn low(fail: bool) fails Low {
+                if (fail) {
+                    return err(.bad);
+                }
+                return ok();
+            }
+
+            fn lift(cause: Low): High {
+                return .wrapped;
+            }
+
+            fn recover(cause: Low) fails High {
+                return err(.fallback);
+            }
+
+            fn main(): i32 {
+                let r1 = low(false).map_err(lift);
+                match (r1) {
+                    ok() => {}
+                    err(_) => { return 1; }
+                }
+                let r2 = low(true).map_err(lift);
+                match (r2) {
+                    ok() => { return 2; }
+                    err(e) => {
+                        match (e) {
+                            .wrapped => {}
+                            .fallback => { return 3; }
+                        }
+                    }
+                }
+                let r3 = low(false).or_err(High::fallback);
+                match (r3) {
+                    ok() => {}
+                    err(_) => { return 4; }
+                }
+                let r4 = low(true).or_err(High::fallback);
+                match (r4) {
+                    ok() => { return 5; }
+                    err(e) => {
+                        match (e) {
+                            .fallback => {}
+                            .wrapped => { return 6; }
+                        }
+                    }
+                }
+                let r5 = low(false).or_else(recover);
+                match (r5) {
+                    ok() => {}
+                    err(_) => { return 7; }
+                }
+                let r6 = low(true).or_else(recover);
+                match (r6) {
+                    ok() => { return 8; }
+                    err(e) => {
+                        match (e) {
+                            .fallback => {}
+                            .wrapped => { return 9; }
+                        }
+                    }
+                }
+                return 0;
+            }
+            """)
+        for mode in ('debug', 'release'):
+            with self.subTest(mode=mode):
+                self.native(program, 0, mode=mode)
+
     def test_gpu_layout_fixtures(self):
         # H3.4a (D815): scripts/gen_gpu_layout_fixtures.py reflects each case's GLSL block
         # (glslangValidator + spirv-reflect). Per case: the `@layout::gpu` twin gets one

@@ -441,6 +441,16 @@ auto Backend::MatchingStruct(const Expr& e, const Addr& dest) -> Value
                 {
                     continue;
                 }
+                const Type& bindingType =
+                    k_Borrowed && arm.m_Types[i].Reference() ? *arm.m_Types[i].m_Element : arm.m_Types[i];
+                if (bindingType.m_Form == Type::Form::Named && bindingType.m_Name == "void")
+                {
+                    if (k_Borrowed)
+                    {
+                        m_Fn.Store(scrutinee.Value(m_Types), Place(k_Symbol));
+                    }
+                    continue;
+                }
                 const Addr k_Ptr = MatchFieldPath(scrutinee, arm.m_FieldPaths[i]);
                 if (k_Borrowed)
                 {
@@ -692,6 +702,16 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
                 const int k_Symbol = arm.m_Symbols[i];
                 if (k_Symbol < 0)
                 {
+                    continue;
+                }
+                const Type& bindingType =
+                    k_Borrowed && arm.m_Types[i].Reference() ? *arm.m_Types[i].m_Element : arm.m_Types[i];
+                if (bindingType.m_Form == Type::Form::Named && bindingType.m_Name == "void")
+                {
+                    if (k_Borrowed)
+                    {
+                        m_Fn.Store(m_Fn.Field(scrutinee, arm.m_VariantIndex + 1).Value(m_Types), Place(k_Symbol));
+                    }
                     continue;
                 }
                 const auto& p = arm.m_FieldPaths[i];

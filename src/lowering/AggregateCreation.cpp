@@ -336,6 +336,13 @@ void Backend::Construct(const Expr& e, const Addr& dest)
         m_Fn.Store(m_Fn.Integer(m_Types.I32(), std::to_string(e.m_Symbol)), m_Fn.Field(dest, 0));
         for (size_t i = 0; i < e.m_Args.size(); ++i)
         {
+            if (e.m_Args[i]->m_Type.m_Form == Type::Form::Named && e.m_Args[i]->m_Type.m_Name == "void")
+            {
+                // Generic `Result<T, E>` instantiated with `T = void` (`ok(value)`): the `ok`
+                // payload struct is `{}` with no field 0; evaluate for side effects only.
+                Expression(*e.m_Args[i]);
+                continue;
+            }
             Into(*e.m_Args[i], m_Fn.Field(dest, static_cast<size_t>(e.m_Symbol) + 1, e.m_FieldIndices[i]));
         }
         for (const auto& arg : e.m_Args)
