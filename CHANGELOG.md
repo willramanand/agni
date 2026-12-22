@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- fix(stdlib,perf-gate): document intentional W0925 casts in to\_f32\_ieee and update Linux perf-gate baseline ([80cbf4ef9](https://github.com/willramanand/agni/commit/80cbf4ef90a779c89e50bdff7de9ec52a4b87749))
+- fix(sema,registry,docs): resolve Linux CI regressions and clang-tidy warnings ([f1381dfb7](https://github.com/willramanand/agni/commit/f1381dfb7c93ec941ac632740fd2326944699d6b))
+- feat(package,registry,site): HTTP/2 pooling, aggressive caching, registry hardening, and private HTTPS git auth ([48fe71891](https://github.com/willramanand/agni/commit/48fe718910c66806d262fc6400711d411a58d1ea))
+- fix(compiler,stdlib,doc): Kiln batch 2 P1-P4 fixes, disjoint closure capture, generic bounds, borrows, and stdlib primitives ([f41740616](https://github.com/willramanand/agni/commit/f41740616dfc3809e8bd5f81926d53b0c1c1db4d))
+
 ## 0.10.2
 
 - style(stdlib): format .spawn() calls with updated agni fmt ([47471658d](https://github.com/willramanand/agni/commit/47471658d309c63c97b1905d4041c7604a1f4008))
