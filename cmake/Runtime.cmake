@@ -7,12 +7,19 @@ set(AGNI_RUNTIME_INC "${CMAKE_CURRENT_BINARY_DIR}/generated/runtime_objects.inc"
 set(AGNI_RUNTIME_INPUTS "")
 if(AGNI_RUNTIME_TRIPLE)
   set(AGNI_RUNTIME_INCLUDES "")
+  set(AGNI_RUNTIME_PIC "")
   if(WIN32)
     foreach(path IN LISTS AGNI_HOST_INCLUDE)
       if(path)
         list(APPEND AGNI_RUNTIME_INCLUDES -isystem "${path}")
       endif()
     endforeach()
+  else()
+    # Non-Windows hosts link embedded runtime objects into both executables and
+    # `-shared` libraries (e.g. `[lib] kind = "shared"`). Compile PIC so TLS
+    # variables (`_Thread_local`) emit dynamic-TLS relocations rather than
+    # `R_X86_64_TPOFF32`, which ld.lld rejects under `-shared`.
+    set(AGNI_RUNTIME_PIC -fPIC)
   endif()
   set(AGNI_RUNTIME_OBJECTS "")
   # H1.5 slice 5c (D514): off Windows the ASan variants name the toolchain's llvm-symbolizer in
@@ -55,7 +62,7 @@ if(AGNI_RUNTIME_TRIPLE)
     set(object "${AGNI_RUNTIME_DIR}/panic-${variant}.o")
     add_custom_command(
       OUTPUT "${object}"
-      COMMAND "${AGNI_CLANG}" -target "${AGNI_RUNTIME_TRIPLE}" "-${level}" -ffunction-sections
+      COMMAND "${AGNI_CLANG}" -target "${AGNI_RUNTIME_TRIPLE}" "-${level}" ${AGNI_RUNTIME_PIC} -ffunction-sections
               -fdata-sections -c "${CMAKE_CURRENT_SOURCE_DIR}/runtime/panic.c" ${AGNI_RUNTIME_INCLUDES}
               "-DAGNI_TRACE_RESOURCES=${trace}" ${sanitize} -MD -MF "${object}.d" -o "${object}"
       DEPENDS ${panic_inputs} "${AGNI_ASAN_OPTIONS_H}"
@@ -86,7 +93,7 @@ if(AGNI_RUNTIME_TRIPLE)
     add_custom_command(
       OUTPUT "${member}"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${AGNI_RUNTIME_DIR}/int128"
-      COMMAND "${AGNI_CLANG}" -target "${AGNI_RUNTIME_TRIPLE}" -O2 -ffreestanding -fno-builtin
+      COMMAND "${AGNI_CLANG}" -target "${AGNI_RUNTIME_TRIPLE}" -O2 ${AGNI_RUNTIME_PIC} -ffreestanding -fno-builtin
               -DCOMPILER_RT_HAS_FLOAT16 -DCOMPILER_RT_HAS_BFLOAT16
               -ffunction-sections -fdata-sections -c "${builtin}"
               ${AGNI_RUNTIME_INCLUDES} -MD -MF "${member}.d" -o "${member}"
@@ -133,7 +140,7 @@ if(AGNI_RUNTIME_TRIPLE)
     add_custom_command(
       OUTPUT "${member}"
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${AGNI_RUNTIME_DIR}/math"
-      COMMAND "${AGNI_CLANG}" -x c++ -target "${AGNI_RUNTIME_TRIPLE}" -std=c++17 -O2 -ffreestanding
+      COMMAND "${AGNI_CLANG}" -x c++ -target "${AGNI_RUNTIME_TRIPLE}" -std=c++17 -O2 ${AGNI_RUNTIME_PIC} -ffreestanding
               -nostdinc++ -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-math-errno -ffp-contract=off -U__linux__
               -U__APPLE__ -U__MACH__ -DLIBC_FULL_BUILD -DLIBC_ERRNO_MODE=LIBC_ERRNO_MODE_UNDEFINED
               -DLIBC_COPT_USE_C_ASSERT "-DLIBC_ASSERT(x)=" -DLIBC_NAMESPACE=__agni_libc -DLIBC_MATH=0x2C
@@ -153,7 +160,7 @@ if(AGNI_RUNTIME_TRIPLE)
   list(APPEND AGNI_RUNTIME_INPUTS "${random_input}")
   add_custom_command(
     OUTPUT "${member}"
-    COMMAND "${AGNI_CLANG}" -target "${AGNI_RUNTIME_TRIPLE}" -O2 -ffreestanding -fno-builtin
+    COMMAND "${AGNI_CLANG}" -target "${AGNI_RUNTIME_TRIPLE}" -O2 ${AGNI_RUNTIME_PIC} -ffreestanding -fno-builtin
             -ffunction-sections -fdata-sections -c "${random_input}"
             ${AGNI_RUNTIME_INCLUDES} -MD -MF "${member}.d" -o "${member}"
     DEPENDS "${random_input}"

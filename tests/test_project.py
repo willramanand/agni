@@ -6205,6 +6205,35 @@ fn main(): i32 {
         self.assertTrue((lib_dist / lib_file).is_file())
         self.assertTrue((lib_dist / 'cmod.h').is_file())
 
+    def test_shared_library_links_runtime_tls_allocations(self):
+        # Regression: linking a `[lib] kind = "shared"` library that allocates on the heap and
+        # reads thread-local allocation counters must succeed on ELF (`-shared`) as well as PE.
+        clib = self.new('alloc-clib', True)
+        (clib / 'src/lib.agni').write_text(
+            'module lib;\n'
+            'import std::collection::array_list::ArrayList;\n'
+            'import std::memory::thread_allocation_count;\n'
+            'export C fn alloc_probe(): u64 {\n'
+            '    let before = thread_allocation_count();\n'
+            '    var xs = ArrayList<u32>::new();\n'
+            '    var i: u32 = 0;\n'
+            '    while (i < 32) {\n'
+            '        xs.push(i);\n'
+            '        i += 1;\n'
+            '    }\n'
+            '    return thread_allocation_count() - before + (xs.len() as u64);\n'
+            '}\n',
+            encoding='utf-8',
+        )
+        lib_manifest = clib / 'agni.toml'
+        lib_base = lib_manifest.read_text(encoding='utf-8')
+        lib_manifest.write_text(
+            lib_base + '\n[lib]\nkind = "shared"\nname = "allocmod"\n',
+            encoding='utf-8',
+        )
+        built = self.invoke('build', '--manifest-path', lib_manifest, '--release', '--offline')
+        self.assertEqual(built['status'], 'success', built)
+
     def test_priority_option_and_forwarding(self):
         app = self.new('prio-app')
         manifest = app / 'agni.toml'
