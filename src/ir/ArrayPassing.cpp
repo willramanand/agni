@@ -3,6 +3,7 @@
 #include "ir/RecordLayout.hpp"
 #include "model/Declarations.hpp"
 #include "model/Program.hpp"
+#include "model/StorageLayout.hpp"
 #include "model/Traits.hpp"
 #include "model/Type.hpp"
 #include "model/TypeName.hpp"
@@ -23,11 +24,12 @@ public:
     [[nodiscard]]
     auto Contains(const Type& type) const -> bool
     {
-        if (type.m_Form == Type::Form::Array)
+        constexpr uint64_t k_WideSimdLimit = 16;
+        if (type.m_Form == Type::Form::Array || (type.Simd() && SimdLayout(type).m_Size > k_WideSimdLimit))
         {
             return true;
         }
-        if (type.Reference() || type.m_Form == Type::Form::Owner || type.Pointer())
+        if (type.Reference() || type.m_Form == Type::Form::Owner || type.Pointer() || type.FnPointer())
         {
             return false;
         }

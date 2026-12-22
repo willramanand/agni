@@ -479,6 +479,11 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         auto out = StringViewType(m_Program, m_S, e->m_Span);
         return Aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
     }
+    if (e->m_Kind == Expr::Kind::Call && (RawViewCall(*e) || PayloadlessVariantReceiver(*e) ||
+                                          ImportedConstantReceiver(*e) || ConstantReceiver(e->m_Text)))
+    {
+        return std::nullopt;
+    }
     if (e->m_Kind == Expr::Kind::Integer && e->m_Literal == Expr::Literal::Text)
     {
         auto out = StringViewType(m_Program, m_S, e->m_Span);

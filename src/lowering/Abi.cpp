@@ -57,7 +57,10 @@ auto Backend::ClassifyPassing(const Type& type) const -> Backend::Passing
 {
     if (!Memory(type))
     {
-        return Passing::Scalar;
+        // Wide SIMD vectors (>16 bytes) and distinct wrappers over them (e.g. M256/M512)
+        // cross Agni call boundaries indirectly (pointee + sret) so callers and callees with
+        // differing `@codegen::target_feature` sets share one register-independent ABI.
+        return ContainsArray(m_Program, type) ? Passing::Indirect : Passing::Scalar;
     }
     if (type.m_Form == Type::Form::Named && !type.m_Element)
     {
@@ -527,7 +530,8 @@ auto Backend::ProjectionCallee(const std::string& linkName) -> const Function*
 }
 auto Backend::InlineCall(const Expr& call) -> std::optional<Value>
 {
-    if (call.m_DynSlot != -1 || call.m_LinkName.Empty() || call.m_OperandsFirst || Memory(call.m_Type))
+    if (call.m_DynSlot != -1 || call.m_LinkName.Empty() || call.m_OperandsFirst || Memory(call.m_Type) ||
+        Returning(call.m_Type) == Passing::Indirect)
     {
         return std::nullopt;
     }
@@ -606,12 +610,19 @@ auto Backend::CallValue(const Expr& call, const Addr& dest) -> Value
     {
         return {};
     }
-    auto value = Invoke(call, args, dest);
+    const auto* c = CCallee(call);
+    Addr retSlot;
+    const bool k_LoadIndirect = !c && !dest && Returning(call.m_Type) == Passing::Indirect;
+    if (k_LoadIndirect)
+    {
+        retSlot = Scratch(call.m_Type);
+    }
+    auto value = Invoke(call, args, k_LoadIndirect ? retSlot : dest);
     if (HasFailure())
     {
         return {};
     }
-    if (const auto* c = CCallee(call))
+    if (c)
     {
         // R6a.6: C argument copies are freed with the statement's scratch. A Coerce scalar
         // result (Win64 `i128` as `<2 x i64>`) is reread through a scratch slot.
@@ -656,6 +667,23 @@ auto Backend::CallValue(const Expr& call, const Addr& dest) -> Value
             m_TakenScratch.erase(std::next(k_Taken).base());
             m_SpareScratch[Ir(call.m_Args[i]->m_Type)].push_back(k_Freed);
         }
+    }
+    if (k_LoadIndirect)
+    {
+        value = m_Fn.Load(retSlot);
+        const auto k_Taken = std::find_if(m_TakenScratch.rbegin(), m_TakenScratch.rend(),
+                                          [&](const Addr& entry)
+                                          {
+                                              return entry.m_Ptr == retSlot.m_Ptr;
+                                          });
+        if (k_Taken == m_TakenScratch.rend())
+        {
+            FailInternal("internal error: return scratch released twice");
+            return {};
+        }
+        const auto k_Freed = *k_Taken;
+        m_TakenScratch.erase(std::next(k_Taken).base());
+        m_SpareScratch[Ir(call.m_Type)].push_back(k_Freed);
     }
     return value;
 }

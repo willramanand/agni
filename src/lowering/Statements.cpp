@@ -731,7 +731,7 @@ void Backend::LowerStatement(const Stmt& st)
             m_Fn.SetEnded(true);
             break;
         }
-        if (st.m_Expr && Memory(st.m_Expr->m_Type))
+        if (st.m_Expr && (Memory(st.m_Expr->m_Type) || m_ResultIndirect))
         {
             Into(*st.m_Expr, m_ResultSlot);
             Consume(*st.m_Expr);

@@ -515,7 +515,7 @@ auto ScanArmPeerType(const std::vector<AstPtr<MatchArm>>& arms, bool skipWithBin
         {
             continue;
         }
-        if (isNever(*arm->m_Expr))
+        if (isNever(arm->m_Expr))
         {
             if (aborted)
             {
@@ -546,6 +546,31 @@ auto ScanArmPeerType(const std::vector<AstPtr<MatchArm>>& arms, bool skipWithBin
 
 } // namespace
 
+auto Checker::IsNeverArmCall(const E& expr, bool& aborted) -> bool
+{
+    if (!expr || expr->m_Kind != Expr::Kind::Call || expr->m_Text.empty() || expr->m_ContextualCall ||
+        m_Scopes.HasLocalRoot(expr->m_Text))
+    {
+        return false;
+    }
+    if (FindVendorRow(*expr) || FindFastMathRole(*expr) || CharFromU32(*expr) || IntStatic(*expr) ||
+        SimdStatic(*expr) || DistinctConversionType(*expr) || MemoryIntrinsicName(expr->m_Text) ||
+        RetypePrimitive(*expr) || RawViewCall(*expr) || PayloadlessVariantReceiver(*expr) ||
+        ImportedConstantReceiver(*expr) || ConstantReceiver(expr->m_Text) || StaticEqCandidate(expr))
+    {
+        aborted = Aborted();
+        return false;
+    }
+    if (Aborted())
+    {
+        aborted = true;
+        return false;
+    }
+    const Function* callee = FindFunction(expr->m_Text, expr->m_Span);
+    aborted = Aborted();
+    return !aborted && callee && callee->m_NeverResult;
+}
+
 void Checker::CheckStructMatch(Expr& e, const Type& type, bool borrowed, const std::optional<Type>& expected,
                                bool statementContext)
 {
@@ -557,15 +582,9 @@ void Checker::CheckStructMatch(Expr& e, const Type& type, bool borrowed, const s
         bool aborted = false;
         common = ScanArmPeerType(
             e.m_Arms, true,
-            [&](const Expr& expr)
+            [&](const E& expr)
             {
-                if (expr.m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(expr.m_Text))
-                {
-                    const Function* callee = FindFunction(expr.m_Text, expr.m_Span);
-                    aborted = Aborted();
-                    return !aborted && callee && callee->m_NeverResult;
-                }
-                return false;
+                return IsNeverArmCall(expr, aborted);
             },
             [&](const E& expr)
             {
@@ -712,15 +731,9 @@ void Checker::CheckIfExpression(Expr& e, const std::optional<Type>& expected)
         bool aborted = false;
         common = ScanArmPeerType(
             e.m_Arms, false,
-            [&](const Expr& expr)
+            [&](const E& expr)
             {
-                if (expr.m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(expr.m_Text))
-                {
-                    const Function* callee = FindFunction(expr.m_Text, expr.m_Span);
-                    aborted = Aborted();
-                    return !aborted && callee && callee->m_NeverResult;
-                }
-                return false;
+                return IsNeverArmCall(expr, aborted);
             },
             [&](const E& expr)
             {
@@ -875,17 +888,13 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
             }
             else
             {
-                bool isNever = false;
-                if (elseArm->m_Expr->m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(elseArm->m_Expr->m_Text))
+                bool aborted = false;
+                const bool k_IsNever = IsNeverArmCall(elseArm->m_Expr, aborted);
+                if (aborted)
                 {
-                    const Function* callee = FindFunction(elseArm->m_Expr->m_Text, elseArm->m_Expr->m_Span);
-                    if (Aborted())
-                    {
-                        return;
-                    }
-                    isNever = callee && callee->m_NeverResult;
+                    return;
                 }
-                if (!isNever)
+                if (!k_IsNever)
                 {
                     allNumeric = false;
                     std::optional<Type> h;
@@ -1375,15 +1384,9 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
         bool aborted = false;
         common = ScanArmPeerType(
             e.m_Arms, true,
-            [&](const Expr& expr)
+            [&](const E& expr)
             {
-                if (expr.m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(expr.m_Text))
-                {
-                    const Function* callee = FindFunction(expr.m_Text, expr.m_Span);
-                    aborted = Aborted();
-                    return !aborted && callee && callee->m_NeverResult;
-                }
-                return false;
+                return IsNeverArmCall(expr, aborted);
             },
             [&](const E& expr)
             {
@@ -1978,15 +1981,9 @@ void Checker::CheckValueMatch(Expr& e, const Type& type, const std::optional<Typ
         bool aborted = false;
         common = ScanArmPeerType(
             e.m_Arms, true,
-            [&](const Expr& expr)
+            [&](const E& expr)
             {
-                if (expr.m_Kind == Expr::Kind::Call && !m_Scopes.HasLocalRoot(expr.m_Text))
-                {
-                    const Function* callee = FindFunction(expr.m_Text, expr.m_Span);
-                    aborted = Aborted();
-                    return !aborted && callee && callee->m_NeverResult;
-                }
-                return false;
+                return IsNeverArmCall(expr, aborted);
             },
             [&](const E& expr)
             {

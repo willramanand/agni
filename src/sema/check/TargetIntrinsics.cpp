@@ -732,27 +732,6 @@ void Checker::TargetFeatureDeclaration(const Function& f)
                         f.m_Span);
         return;
     }
-    // A Simd over 16 bytes travels in YMM / ZMM registers only with the callee's features,
-    // so a caller without them passes it differently (crash). Refused until the Agni ABI
-    // passes it by hidden pointer (D-H7.3, hardening-debt H7.3 abi row).
-    const auto k_Wide = [](const Type& t)
-    {
-        return t.Simd() && SimdLayout(t).m_Size > 16;
-    };
-    bool refused = k_Wide(f.m_Result);
-    for (const auto& p : f.m_Parameters)
-    {
-        refused = refused || k_Wide(p.m_Type);
-    }
-    if (refused)
-    {
-        FailNonthrowing(m_S, "E0901",
-                        "a @codegen::target_feature fn cannot take or return a Simd over 16 bytes "
-                        "by value yet; note: pass a slice or a "
-                        "reference, or split into 16-byte vectors",
-                        f.m_Span);
-        return;
-    }
 }
 // H7.4: E0851 unless every feature `f` needs is enabled here: an `unsafe { }` block, the
 // enclosing fn's own features (with what they imply), a has_feature guard, or the profile.

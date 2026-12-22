@@ -44364,11 +44364,11 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
 
         @codegen::target_feature("avx2", "fma")
         fn dot8(a: Slice<f32>, b: Slice<f32>): f32 {
-            return (f32x8.load(a, 0) * f32x8.load(b, 0)).reduce_add();
+            return (f32x8::load(a, 0) * f32x8::load(b, 0)).reduce_add();
         }
 
         fn dot_plain(a: Slice<f32>, b: Slice<f32>): f32 {
-            return (f32x8.load(a, 0) * f32x8.load(b, 0)).reduce_add();
+            return (f32x8::load(a, 0) * f32x8::load(b, 0)).reduce_add();
         }
         """)
 
@@ -44417,10 +44417,12 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
     def test_target_feature_contexts(self):
         # H7.4 (spec 15 SIMD rule 7): a call or address is safe in a has_feature `&&` guard's
         # then-block, a fn with a superset of the features, `unsafe { }` or a profile that has
-        # them; anywhere else E0851. Unknown names E0802; a > 16 B Simd by value E0901 (D-H7.3).
+        # them; anywhere else E0851. Unknown names E0802.
         base = self.TARGET_FEATURE_KERNELS
         a = ' let a: f32[8] = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0];'
         accepts = [
+            '@codegen::target_feature("avx2") fn f(v: f32x8): f32x8 { return v; }'
+            ' fn main(): i32 { return 0; }',
             'fn main(): i32 {' + a + ' if (arch::has_feature("fma") && arch::has_feature("avx2"))'
             ' { let r = dot8(&a, &a); } return 0; }',
             '@codegen::target_feature("avx512f") fn wide(x: Slice<f32>): f32 { return dot8(x, x); }'
@@ -44473,8 +44475,6 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
             ('fn main(): i32 { if (arch::has_feature(1)) { return 1; } return 0; }', 'E0102'),
             ('fn main(): i32 { let n = "avx2"; if (arch::has_feature(n)) { return 1; } return 0; }',
              'E0102'),
-            ('@codegen::target_feature("avx2") fn f(v: f32x8): f32x8 { return v; }'
-             ' fn main(): i32 { return 0; }', 'E0901'),
             ('fn main(): i32 {' + a + ' if (!arch::has_feature("avx2") || !arch::has_feature("fma"))'
              ' { } let r = dot8(&a, &a); return 1; }', 'E0851'),
             ('fn main(): i32 {' + a + ' if (!arch::has_feature("avx2")) { return 0; }'
@@ -44485,12 +44485,12 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
              ' let c = fn(): f32 => dot8(s, s); let r = c(); return 0; }', 'E0851'),
             # H7.4 slice 2 review: `&dyn I` / bound-generic calls name the requirement, so a
             # feature method meeting one would run unguarded.
-            ('interface Sum { fn sum(self: &Self): i32; } struct W impl Sum { v: i32; }'
-             ' @codegen::target_feature("avx512f") fn W.sum(self: &W): i32 { return self.v; }'
+            ('interface Sum { fn sum(): i32; } struct W: Sum { v: i32; }'
+             ' @codegen::target_feature("avx512f") fn W.sum(): i32 { return self.v; }'
              ' fn total(s: &Sum): i32 { return s.sum(); }'
              ' fn main(): i32 { let w: W = { v: 1 }; return total(&w); }', 'E0851'),
-            ('interface Sum { fn sum(self: &Self): i32; } struct W impl Sum { v: i32; }'
-             ' @codegen::target_feature("avx2") fn W.sum(self: &W): i32 { return self.v; }'
+            ('interface Sum { fn sum(): i32; } struct W: Sum { v: i32; }'
+             ' @codegen::target_feature("avx2") fn W.sum(): i32 { return self.v; }'
              ' fn total<T: Sum>(s: &T): i32 { return s.sum(); }'
              ' fn main(): i32 { let w: W = { v: 1 }; return total(&w); }', 'E0851'),
         ]
@@ -45146,6 +45146,199 @@ fn pick(v: u32x4, c: bool): u32x4? { if (c) { return v; } return null; }"""
         self.assertRegex(text, r'define [^\n]*dot8[^\n]*"target-features"="\+avx2,\+fma"')
         self.assertEqual(text.count('load atomic i64, ptr @agni_cpu_features acquire'), 2)
         self.assertNotIn('llvm.global_ctors', text)
+
+    def test_wide_simd_abi_across_target_features(self):
+        # Wide SIMD vectors (>16 bytes), distinct wrappers over them, and structs wrapping them
+        # pass indirectly (ptr + sret) so callers and callees with different
+        # `@codegen::target_feature` sets never disagree on YMM/ZMM vs split-XMM calling
+        # conventions, while 128-bit vectors and fn pointers remain direct scalars.
+        portable = textwrap.dedent("""\
+            module main;
+
+            distinct WideVec: f32x8;
+
+            struct Wrap8 {
+                v: f32x8;
+            }
+
+            @codegen::noinline
+            fn add4(x: f32x4, y: f32x4): f32x4 {
+                return x + y;
+            }
+
+            @codegen::noinline
+            fn add8(x: f32x8, y: f32x8): f32x8 {
+                return x + y;
+            }
+
+            @codegen::noinline
+            fn add_distinct(x: WideVec, y: WideVec): WideVec {
+                return WideVec::from_repr(x.repr() + y.repr());
+            }
+
+            @codegen::noinline
+            fn apply_fp(f: fn(f32x8, f32x8): f32x8, x: f32x8, y: f32x8): f32x8 {
+                return f(x, y);
+            }
+
+            @codegen::noinline
+            fn add16(x: f32x16, y: f32x16): f32x16 {
+                return x + y;
+            }
+
+            @codegen::noinline
+            fn wrap_add(a: Wrap8, b: Wrap8): Wrap8 {
+                return Wrap8 { v: a.v + b.v };
+            }
+
+            fn main(): i32 {
+                let r4 = add4(f32x4::splat(1.5), f32x4::splat(2.5));
+                if (r4.reduce_add() != 16.0) {
+                    return 1;
+                }
+                let r8 = apply_fp(add8, f32x8::splat(1.0), f32x8::splat(2.0));
+                if (r8.reduce_add() != 24.0) {
+                    return 2;
+                }
+                let rd = add_distinct(WideVec::from_repr(f32x8::splat(1.5)), WideVec::from_repr(f32x8::splat(2.5)));
+                if (rd.repr().reduce_add() != 32.0) {
+                    return 3;
+                }
+                let r16 = add16(f32x16::splat(1.0), f32x16::splat(2.0));
+                if (r16.reduce_add() != 48.0) {
+                    return 4;
+                }
+                let rw = wrap_add(Wrap8 { v: r8 }, Wrap8 { v: f32x8::splat(2.0) });
+                if (rw.v.reduce_add() != 40.0) {
+                    return 5;
+                }
+                return 0;
+            }
+            """)
+        ir = ''.join(self.generated_ir(portable))
+        self.assertRegex(ir, r'define [^\n]*void [^\n]*add8[^\n]*sret\(<8 x float>\)')
+        self.assertRegex(ir, r'define [^\n]*void [^\n]*add_distinct[^\n]*sret\(<8 x float>\)')
+        self.assertRegex(ir, r'define [^\n]*void [^\n]*add16[^\n]*sret\(<16 x float>\)')
+        self.assertRegex(ir, r'define [^\n]*void [^\n]*wrap_add[^\n]*sret\([^)]*Wrap8\)')
+        self.assertRegex(ir, r'define [^\n]*<4 x float> [^\n]*add4[^\n]*<4 x float>')
+        for mode in ('debug', 'release'):
+            with self.subTest(kind='portable', mode=mode):
+                self.native(portable, 0, mode=mode)
+        if platform.machine().lower() in ('x86_64', 'amd64'):
+            x86_program = textwrap.dedent("""\
+                module main;
+                import std::arch;
+
+                distinct WideVec: f32x8;
+
+                struct Wrap8 {
+                    v: f32x8;
+                }
+
+                @codegen::noinline
+                fn add8(x: f32x8, y: f32x8): f32x8 {
+                    return x + y;
+                }
+
+                @codegen::noinline
+                fn add_distinct(x: WideVec, y: WideVec): WideVec {
+                    return WideVec::from_repr(x.repr() + y.repr());
+                }
+
+                @codegen::noinline
+                fn wrap_add(a: Wrap8, b: Wrap8): Wrap8 {
+                    return Wrap8 { v: a.v + b.v };
+                }
+
+                @codegen::noinline
+                @codegen::target_feature("avx2")
+                fn avx2_add8(x: f32x8, y: f32x8): f32x8 {
+                    return x + y;
+                }
+
+                @codegen::noinline
+                @codegen::target_feature("avx2")
+                fn avx2_add_distinct(x: WideVec, y: WideVec): WideVec {
+                    return WideVec::from_repr(x.repr() + y.repr());
+                }
+
+                @codegen::target_feature("avx2")
+                fn guarded(x: Slice<f32>, y: Slice<f32>, out: SliceMut<f32>) {
+                    let a = f32x8::load(x, 0);
+                    let b = f32x8::load(y, 0);
+                    let fp: fn(f32x8, f32x8): f32x8 = add8;
+                    let sum = add8(fp(a, b), f32x8::splat(1.0));
+                    let d = add_distinct(WideVec::from_repr(sum), WideVec::from_repr(f32x8::splat(1.0)));
+                    let w = wrap_add(Wrap8 { v: d.repr() }, Wrap8 { v: f32x8::splat(1.0) });
+                    w.v.store(move out, 0);
+                }
+
+                fn main(): i32 {
+                    let x: f32[8] = [1.0; 8];
+                    let y: f32[8] = [2.0; 8];
+                    var out: f32[8] = [0.0; 8];
+                    if (arch::has_feature("avx2")) {
+                        guarded(&x, &y, &mut out);
+                        for (a in out) {
+                            if (*a != 6.0) {
+                                return 1;
+                            }
+                        }
+                        let back = avx2_add8(f32x8::load(&x, 0), f32x8::load(&y, 0));
+                        if (back.reduce_add() != 24.0) {
+                            return 2;
+                        }
+                        let back_d = avx2_add_distinct(WideVec::from_repr(f32x8::load(&x, 0)),
+                                                       WideVec::from_repr(f32x8::load(&y, 0)));
+                        if (back_d.repr().reduce_add() != 24.0) {
+                            return 3;
+                        }
+                    }
+                    return 0;
+                }
+                """)
+            for mode in ('debug', 'release'):
+                with self.subTest(kind='x86_avx2', mode=mode):
+                    self.native(x86_program, 0, mode=mode)
+
+    def test_simd_static_call_if_match_inference(self):
+        # Unannotated `if` / `match` / `if let` expressions whose arms start with builtin
+        # type-static calls (SimdStatic, IntStatic, CharFromU32, etc.) must not trigger E0110
+        # during peer-type never-call pre-scans.
+        program = textwrap.dedent("""\
+            module main;
+
+            fn die(): never {
+                while (true) {}
+            }
+
+            fn pick(c: bool, xs: Slice<f32>, opt: f32?, tag: i32): f32 {
+                let z = if (c) { f32x8::load(xs, 0) } else { f32x8::splat(1.0) };
+                let z2 = if (c) { f32x8::splat(2.0) } else { f32x8::load(xs, 0) };
+                let z3 = match (tag) {
+                    0 => f32x8::load(xs, 0),
+                    _ => f32x8::splat(3.0),
+                };
+                let z4 = if let v = opt { f32x8::splat(v) } else { f32x8::splat(5.0) };
+                let z5 = if (c) { f32x8::load(xs, 0) } else { die() };
+                let ch = if (c) { char::from_u32(65) } else { null };
+                let n = if (c) { u32::from_le_bytes([1, 0, 0, 0]) } else { 2 };
+                if (ch == null && c) {
+                    return -1.0;
+                }
+                if (n != 1 && c) {
+                    return -2.0;
+                }
+                return z.reduce_add() + z2.reduce_add() + z3.reduce_add() + z4.reduce_add() + z5.reduce_add();
+            }
+
+            fn main(): i32 {
+                let xs: f32[8] = [1.0; 8];
+                let sum = pick(true, &xs, 1.0, 0);
+                return if (sum == 48.0) { 0 } else { 1 };
+            }
+            """)
+        self.native(program, 0)
 
     def test_gpu_layout_fixtures(self):
         # H3.4a (D815): scripts/gen_gpu_layout_fixtures.py reflects each case's GLSL block

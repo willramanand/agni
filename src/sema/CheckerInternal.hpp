@@ -577,6 +577,7 @@ private:
     // statement (spec l.263: a borrowed scrutinee binds `&T` / `&mut T`). It always takes the
     // statement form (`Stmt::Kind::IfLet` assigning the value).
     static auto IfLetName(const Expr& e) -> bool;
+    auto IsNeverArmCall(const E& expr, bool& aborted) -> bool;
     void CheckIfLetName(Expr& e, const std::optional<Type>& expected);
     auto LocalName(const std::string& name, int symbol, const Type& type, Span span) const -> E;
     // What each arm of a statement-form `if` does with its value.
