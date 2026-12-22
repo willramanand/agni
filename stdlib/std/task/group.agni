@@ -696,7 +696,7 @@ pub fn GroupSpawn.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<bool>
 }
 
 /// Spawns `op` into this group (waiting when the slot table is full for backpressure).
-pub mut fn Group.spawn (op: O): GroupSpawn<O> from op {
+pub mut fn Group.spawn(op: O): GroupSpawn<O> from op {
     return GroupSpawn<O> { core: self.core.clone(), pending: move op, done: false };
 }
 

@@ -5082,7 +5082,7 @@ async fn serve_h2_wire<H: AsyncHandler>(
             if let ev_sid = spawn_sids.pop() {
                 if let req = spawn_reqs.pop() {
                     let req_ctx = req_base_ctx.clone();
-                    await stream_tasks.spawn (
+                    await stream_tasks.spawn(
                         boxed(
                             h2_stream_task(
                                 app.clone(),
@@ -6695,7 +6695,7 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
     while (!aid.is_empty()) {
         if let ic = aid.pop() {
             if let sg = dsl.pop() {
-                await conns.spawn (
+                await conns.spawn(
                     boxed(
                         handle_idle_connection(
                             ctrl.clone(),
@@ -6721,7 +6721,7 @@ async fn shard_supervisor<H: AsyncHandler + Share + Transfer>(
         }
         while (!batch.is_empty()) {
             if let nc = batch.pop() {
-                await conns.spawn (
+                await conns.spawn(
                     boxed(
                         drive_accepted_connection(
                             ctrl.clone(),
