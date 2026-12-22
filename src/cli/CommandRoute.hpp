@@ -11,6 +11,7 @@ enum class CommandRoute
     Examples,
     Api,
     Search,
+    Context,
     Explain,
     LanguageServer,
     BindC,

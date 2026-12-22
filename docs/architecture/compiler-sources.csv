@@ -1373,3 +1373,7 @@ src/query/ApiCommand.hpp,src/query/ApiCommand.hpp,query,src/query/ApiCommand.hpp
 src/query/ApiCommand.cpp,src/query/ApiCommand.cpp,query,src/query/ApiCommand.cpp,7,all,agni_query,agni api command implementation and stdlib index emission
 src/query/SearchCommand.hpp,src/query/SearchCommand.hpp,query,src/query/SearchCommand.hpp,7,all,,agni search command implementation with pagination
 src/query/SearchCommand.cpp,src/query/SearchCommand.cpp,query,src/query/SearchCommand.cpp,7,all,agni_query,agni search command implementation with pagination
+src/query/ProjectQuery.hpp,src/query/ProjectQuery.hpp,query,src/query/ProjectQuery.hpp,7,all,,read-only project workspace and dependency query context
+src/query/ProjectQuery.cpp,src/query/ProjectQuery.cpp,query,src/query/ProjectQuery.cpp,7,all,agni_query,read-only project workspace and dependency query context
+src/query/ContextCommand.hpp,src/query/ContextCommand.hpp,query,src/query/ContextCommand.hpp,7,all,,agni context command implementation
+src/query/ContextCommand.cpp,src/query/ContextCommand.cpp,query,src/query/ContextCommand.cpp,7,all,agni_query,agni context command implementation

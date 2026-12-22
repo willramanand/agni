@@ -42,6 +42,10 @@ auto RouteCommand(int argc, const char* const* argv) -> CommandRoute
     {
         return CommandRoute::Search;
     }
+    if (k_Command == "context")
+    {
+        return CommandRoute::Context;
+    }
     if (k_Command == "explain")
     {
         return CommandRoute::Explain;

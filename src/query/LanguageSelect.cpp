@@ -1,5 +1,6 @@
 #include "query/LanguageSelect.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -33,17 +34,45 @@ auto ParseStrictMode(std::string_view text) noexcept -> std::optional<LanguageMo
     return std::nullopt;
 }
 
-auto NormalizePathString(const Fs::path& path) -> std::string
+auto RelativePosixManifestPath(const Fs::path& path) -> std::string
 {
-    std::error_code ec;
-    const Fs::path k_Canonical = Fs::canonical(path, ec);
-    if (!ec)
+    const auto k_NormalizeSlash = [](std::string s) -> std::string
     {
-        return k_Canonical.generic_string();
+        std::replace(s.begin(), s.end(), '\\', '/');
+        return s;
+    };
+    const auto k_IsHostAbsolute = [](const Fs::path& p) -> bool
+    {
+        return p.is_absolute() || p.has_root_name() || p.has_root_directory();
+    };
+
+    std::error_code ec;
+    const Fs::path k_Cwd = Fs::current_path(ec);
+    if (!ec && !k_Cwd.empty())
+    {
+        const Fs::path k_NormBase = Fs::weakly_canonical(k_Cwd, ec);
+        if (!ec)
+        {
+            ec.clear();
+            const Fs::path k_NormPath = Fs::weakly_canonical(path, ec);
+            if (!ec)
+            {
+                std::error_code relEc;
+                const Fs::path k_Rel = Fs::relative(k_NormPath, k_NormBase, relEc);
+                if (!relEc && !k_Rel.empty() && !k_IsHostAbsolute(k_Rel))
+                {
+                    return k_NormalizeSlash(k_Rel.generic_string());
+                }
+            }
+        }
     }
-    std::error_code absEc;
-    const Fs::path k_Absolute = Fs::absolute(path, absEc);
-    return (absEc ? path : k_Absolute.lexically_normal()).generic_string();
+    const Fs::path k_Normal = path.lexically_normal();
+    if (!k_Normal.empty() && !k_IsHostAbsolute(k_Normal))
+    {
+        return k_NormalizeSlash(k_Normal.generic_string());
+    }
+    const Fs::path k_Name = path.filename();
+    return k_Name.empty() ? std::string("agni.toml") : k_NormalizeSlash(k_Name.generic_string());
 }
 
 enum class ManifestLanguageStatus
@@ -210,7 +239,7 @@ auto ResolveModeAndTarget(std::optional<std::string_view> cliLanguage, std::opti
             result.m_Error = k_Read.m_Error;
             return result;
         }
-        result.m_ManifestPath = NormalizePathString(candidate);
+        result.m_ManifestPath = RelativePosixManifestPath(candidate);
         if (k_Read.m_Status == ManifestLanguageStatus::Found)
         {
             result.m_Mode = k_Read.m_Mode;
@@ -229,11 +258,11 @@ auto ResolveModeAndTarget(std::optional<std::string_view> cliLanguage, std::opti
                 const ManifestLanguageRead k_Read = ReadManifestLanguageReadOnly(*found);
                 if (k_Read.m_Status == ManifestLanguageStatus::Absent)
                 {
-                    result.m_ManifestPath = NormalizePathString(*found);
+                    result.m_ManifestPath = RelativePosixManifestPath(*found);
                 }
                 else if (k_Read.m_Status == ManifestLanguageStatus::Found)
                 {
-                    result.m_ManifestPath = NormalizePathString(*found);
+                    result.m_ManifestPath = RelativePosixManifestPath(*found);
                     result.m_Mode = k_Read.m_Mode;
                     result.m_ModeName = std::string(LanguageModeName(k_Read.m_Mode));
                     result.m_Source = "manifest";

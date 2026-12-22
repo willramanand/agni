@@ -146,23 +146,39 @@ constexpr Topic k_Topics[] = {
      "unless --negative is passed. Use --id to retrieve all files in a group.",
      "agni examples --limit 8\nagni examples --id modules/reexports --format json"},
     {"api", "Inspect the exact signature, import, and contract of a symbol.",
-     "api SYMBOL [--source-file PATH | --manifest-path PATH] [--module-root DIR]\n"
-     "    [--std-root DIR] [--target PROFILE] [--language legacy|2026]\n"
-     "    [--format text|json]\n"
+     "api SYMBOL [--scope std|project|deps|all] [--dependency ALIAS]\n"
+     "    [--source-file PATH | --manifest-path PATH] [--module-root DIR]\n"
+     "    [--std-root DIR] [--target PROFILE] [--profile P | --release]\n"
+     "    [--features F1,F2] [--all-features] [--no-default-features] [--locked]\n"
+     "    [--language legacy|2026] [--format text|json]\n"
      "api --emit-std-index --out-dir DIR [--std-root DIR]",
      "Resolve a type, function, associated function, or method from the checked\n"
      "program and report its canonical import, signature, receiver, defaults,\n"
-     "failure type, and dispatch origin. Use --emit-std-index to generate\n"
-     "std-index.json and std-coverage.json.",
+     "failure type, and dispatch origin. Use --scope std|project|deps|all or\n"
+     "--dependency ALIAS to select project and dependency APIs, and --profile P\n"
+     "or --features F1,F2 to match build configuration. Use --emit-std-index to\n"
+     "generate std-index.json and std-coverage.json.",
      "agni api std::collection::ArrayList.try_push --format json\nagni api std::fs::read_to_string"},
     {"search", "Search public standard library and project APIs.",
-     "search QUERY [--module PREFIX] [--source-file PATH | --manifest-path PATH]\n"
+     "search QUERY [--module PREFIX] [--scope std|project|deps|all]\n"
+     "       [--dependency ALIAS] [--source-file PATH | --manifest-path PATH]\n"
      "       [--module-root DIR] [--std-root DIR] [--target PROFILE]\n"
-     "       [--language legacy|2026] [--limit N] [--offset N] [--format text|json]",
+     "       [--profile P | --release] [--features F1,F2] [--all-features]\n"
+     "       [--no-default-features] [--locked] [--language legacy|2026]\n"
+     "       [--limit N] [--offset N] [--format text|json]",
      "Rank deduplicated public symbols by name, signature, module path, and docs.\n"
-     "Use --module to scope results to a namespace prefix and --limit/--offset\n"
-     "to paginate.",
+     "Use --module to scope results to a namespace prefix, --scope or --dependency\n"
+     "to select project and dependency APIs, --profile/--features for conditional\n"
+     "items, and --limit/--offset to paginate.",
      "agni search \"read file\" --module std::fs --format json\nagni search \"ArrayList try_push\""},
+    {"context", "Inspect toolchain, project, workspace, and dependency context.",
+     "context [--manifest-path PATH] [--target PROFILE] [--profile P | --release]\n"
+     "        [--features F1,F2] [--all-features] [--no-default-features]\n"
+     "        [--locked] [--offline] [--language legacy|2026] [--format text|json]",
+     "Report read-only project and workspace discovery, effective language mode,\n"
+     "profile chain, dependency aliases, lock state, and verification commands.\n"
+     "Never modifies files or rebuilds lockfiles.",
+     "agni context --format json\nagni context --manifest-path app/agni.toml --profile fast"},
     {"explain", "Look up a diagnostic code and its manual references.",
      "explain CODE [--format text|json] [--color=auto|always|never]",
      "Copy the code next to an error or warning. Use --format json for\n"
@@ -370,7 +386,7 @@ void PrintCliHelp(std::string_view colorFlag)
     k_Heading("Commands");
     k_Item("Project", "new  add  fetch  update  plan  clean");
     k_Item("Development", "check  lint  fix  build  run  test  fmt  doc");
-    k_Item("Analysis", "explain  guide  examples  api  search  symbolize  bench  fuzz");
+    k_Item("Analysis", "explain  guide  examples  api  search  context  symbolize  bench  fuzz");
     k_Item("Tools", "ui  help  daemon  bind-c  lsp  capabilities");
     k_Item("Registry", "login  logout  publish  yank  owner");
     k_Item("Installation", "upgrade  --version");
@@ -381,6 +397,7 @@ void PrintCliHelp(std::string_view colorFlag)
     k_Item("agni examples [--id ID]", "List or fetch verified example programs");
     k_Item("agni api SYMBOL", "Inspect a symbol's signature, import and contract");
     k_Item("agni search QUERY", "Search public stdlib and project APIs");
+    k_Item("agni context", "Inspect project, dependencies and verification commands");
     k_Item("agni help files", "Standalone inputs, libraries and objects");
     k_Item("agni help projects", "Package paths, features and profiles");
     k_Item("agni help codegen", "Optimization, debugging and sanitizers");

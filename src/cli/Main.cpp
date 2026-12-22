@@ -20,6 +20,7 @@
 #include "lsp/LanguageServer.hpp"
 #include "platform/ProcessTuning.hpp"
 #include "query/ApiCommand.hpp"
+#include "query/ContextCommand.hpp"
 #include "query/ExamplesCommand.hpp"
 #include "query/ExplainJson.hpp"
 #include "query/GuideCommand.hpp"
@@ -75,6 +76,8 @@ auto main(int argc, char** argv) -> int
                 return Agni::Query::RunApi(argc - 1, argv + 1, k_QueryCtx);
             case CommandRoute::Search:
                 return Agni::Query::RunSearch(argc - 1, argv + 1, k_QueryCtx);
+            case CommandRoute::Context:
+                return Agni::Query::RunContext(argc - 1, argv + 1, k_QueryCtx);
             case CommandRoute::Explain:
                 return Agni::Query::RunExplainCommand(argc - 1, argv + 1, k_QueryCtx);
             case CommandRoute::LanguageServer:

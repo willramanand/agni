@@ -132,6 +132,8 @@ add_library(agni_query STATIC
   src/query/SymbolSearch.cpp
   src/query/ApiCommand.cpp
   src/query/SearchCommand.cpp
+  src/query/ProjectQuery.cpp
+  src/query/ContextCommand.cpp
 )
 target_link_libraries(agni_query PUBLIC agni_doc agni_package agni_frontend)
 target_include_directories(agni_query SYSTEM PRIVATE third_party/tomlplusplus)

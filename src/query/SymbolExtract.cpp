@@ -649,7 +649,8 @@ auto BuildFunctionSignature(const SymbolRecord& rec, const Function& fn, bool is
     return sig;
 }
 
-auto ShouldIndexUnit(const Unit& unit, const ExtractOptions& opts, bool anyShippedStd) -> bool
+auto ShouldIndexUnit(const Unit& unit, const ExtractOptions& opts, bool anyShippedStd,
+                     std::optional<std::string_view> entryPackageId) -> bool
 {
     if (unit.m_Module.m_Inactive || unit.m_Source == nullptr)
     {
@@ -667,7 +668,15 @@ auto ShouldIndexUnit(const Unit& unit, const ExtractOptions& opts, bool anyShipp
         }
         return unit.m_Module.m_Name == "std" || unit.m_Module.m_Name.starts_with("std.");
     }
-    return !unit.m_ShippedStd;
+    if (unit.m_ShippedStd)
+    {
+        return false;
+    }
+    if (entryPackageId.has_value() && unit.m_PackageId != *entryPackageId)
+    {
+        return false;
+    }
+    return true;
 }
 
 auto SourceTextForUnit(const Unit& unit) -> std::string_view
@@ -1727,11 +1736,17 @@ auto ExtractProgramSymbols(const Program& program, const ExtractOptions& opts) -
         }
     }
 
+    std::optional<std::string_view> entryPackageId;
+    if (!opts.m_StdMode && !program.m_Units.empty() && program.m_Units[0] != nullptr)
+    {
+        entryPackageId = std::string_view(program.m_Units[0]->m_PackageId);
+    }
+
     std::vector<size_t> indexedUnits;
     indexedUnits.reserve(program.m_Units.size());
     for (size_t i = 0; i < program.m_Units.size(); ++i)
     {
-        if (program.m_Units[i] != nullptr && ShouldIndexUnit(*program.m_Units[i], opts, anyShippedStd))
+        if (program.m_Units[i] != nullptr && ShouldIndexUnit(*program.m_Units[i], opts, anyShippedStd, entryPackageId))
         {
             indexedUnits.push_back(i);
         }

@@ -11,7 +11,7 @@ reserved_diagnostics = ["E0922"]
 
 [cli]
 commands = ["new", "add", "fetch", "check", "lint", "fix", "build", "run", "test", "bench",
-    "fuzz", "clean", "plan", "doc", "fmt", "lsp", "symbolize", "explain", "guide", "examples", "api", "search", "bind-c", "update",
+    "fuzz", "clean", "plan", "doc", "fmt", "lsp", "symbolize", "explain", "guide", "examples", "api", "search", "context", "bind-c", "update",
     "login", "logout", "publish", "yank", "owner", "upgrade", "daemon", "capabilities", "help", "ui"]
 # These lists describe the supplied historical fixtures. They do not define feature support.
 supported_seed_cases = ["scalar_arithmetic", "constant_overflow", "runtime_overflow", "contextual_struct_literal",
