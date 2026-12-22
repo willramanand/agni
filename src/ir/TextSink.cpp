@@ -463,6 +463,20 @@ void TextSink::BlackBoxBarrier(Ref pointer)
     }
     Line("call void asm sideeffect \"\", \"r,~{memory}\"(ptr " + Spelling(pointer) + ")");
 }
+void TextSink::SpinLoop()
+{
+    if (m_Triple.starts_with("x86_64") || m_Triple.starts_with("i686") || m_Triple.starts_with("i386"))
+    {
+        Line("call void asm sideeffect \"pause\", \"~{memory}\"()");
+        return;
+    }
+    if (m_Triple.starts_with("aarch64") || m_Triple.starts_with("arm64"))
+    {
+        Line("call void asm sideeffect \"isb\", \"~{memory}\"()");
+        return;
+    }
+    Line("call void asm sideeffect \"\", \"~{memory}\"()");
+}
 auto TextSink::Gep(IrType source, Ref base, const std::vector<std::pair<IrType, Ref>>& indices, bool inbounds) -> Ref
 {
     // W1b (capi-audit): the LlvmSink's IRBuilder folds a GEP on a global, on null

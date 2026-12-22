@@ -96,6 +96,7 @@ enum class InstKind : uint8_t
     AtomicRmw,
     CmpXchg,
     Fence,
+    SpinLoop,
     Gep,
     ICmp,
     FCmp,

@@ -361,3 +361,18 @@ set_tests_properties(kiln-defaults-contextual PROPERTIES LABELS fast TIMEOUT 180
 add_test(NAME release-closure-inline COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_closure_inline.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-release-closure-inline-work")
 set_tests_properties(release-closure-inline PROPERTIES LABELS fast TIMEOUT 180)
+foreach(suite IN ITEMS
+    kiln_batch2_p1
+    kiln_batch2_p1_const_test
+    kiln_batch2_p2
+    kiln_batch2_doc
+    kiln_batch2_stdlib
+    kiln_batch2_p3_closures
+    kiln_batch2_p3_generics
+    kiln_batch2_p3_borrows
+    kiln_batch2_p3_syntax_const)
+  string(REPLACE "_" "-" test_name "${suite}")
+  add_test(NAME "${test_name}" COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${suite}.py"
+    "$<TARGET_FILE:agni>")
+  set_tests_properties("${test_name}" PROPERTIES LABELS fast TIMEOUT 300)
+endforeach()

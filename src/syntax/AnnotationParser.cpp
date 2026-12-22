@@ -905,6 +905,63 @@ auto Parser::ParseVariantFieldAnnotations() -> std::vector<UserAnnotation>
     return result;
 }
 
+auto Parser::ParseClosureInlineHint(size_t& spanStart) -> std::optional<std::string>
+{
+    spanStart = Peek().m_Span.m_Start;
+    auto savedBuiltins = std::move(m_Builtins);
+    auto savedUsers = std::move(m_UserAnnotations);
+    m_Builtins.clear();
+    m_UserAnnotations.clear();
+    auto conditions = ParseTargetAnnotations();
+    if (m_Stopped)
+    {
+        m_Builtins = std::move(savedBuiltins);
+        m_UserAnnotations = std::move(savedUsers);
+        return std::nullopt;
+    }
+    if (!conditions.empty())
+    {
+        m_Builtins = std::move(savedBuiltins);
+        m_UserAnnotations = std::move(savedUsers);
+        Fail("E0122", "target annotations attach to top-level imports and declarations", conditions.front().m_Span);
+        return std::nullopt;
+    }
+    if (!m_UserAnnotations.empty())
+    {
+        const auto k_Span = m_UserAnnotations.front().m_Span;
+        const auto k_Path = m_UserAnnotations.front().m_Path;
+        m_Builtins = std::move(savedBuiltins);
+        m_UserAnnotations = std::move(savedUsers);
+        Fail("E0801",
+             "user annotation '@" + k_Path +
+                 "' does not attach to closure expressions; only @codegen::inline and @codegen::noinline do",
+             k_Span);
+        return std::nullopt;
+    }
+    std::vector<BuiltinAnnotation> attached;
+    AttachBuiltins(attached, Annotations::Target::k_Closure);
+    m_Builtins = std::move(savedBuiltins);
+    m_UserAnnotations = std::move(savedUsers);
+    if (m_Stopped)
+    {
+        return std::nullopt;
+    }
+    std::string hint;
+    for (const auto& a : attached)
+    {
+        if (a.m_Space == "codegen" && (a.m_Name == "inline" || a.m_Name == "noinline"))
+        {
+            if (!hint.empty() && hint != a.m_Name)
+            {
+                Fail("E0803", "choose either @codegen::inline or @codegen::noinline", a.m_Span);
+                return std::nullopt;
+            }
+            hint = a.m_Name;
+        }
+    }
+    return hint;
+}
+
 auto Parser::ParseTargetAnnotations() -> std::vector<TargetPredicate>
 {
     std::vector<TargetPredicate> result;

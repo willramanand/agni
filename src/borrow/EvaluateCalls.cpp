@@ -1072,8 +1072,13 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
                         slot->second = -1;
                     }
                 }
-                if (e.m_Type.m_Form == Type::Form::SharedReference && e.m_Type.m_Element->m_Form == Type::Form::Named &&
-                    e.m_Type.m_Element->RefStruct() && !e.m_Type.m_Element->ContainsMutableBorrow() && !e.m_CarriedView)
+                const bool k_SharedCarrier =
+                    e.m_Type.m_Form == Type::Form::SharedReference && !e.m_CarriedView &&
+                    ((e.m_Type.m_Element->m_Form == Type::Form::Named && e.m_Type.m_Element->RefStruct() &&
+                      !e.m_Type.m_Element->ContainsMutableBorrow()) ||
+                     (e.m_Type.m_Element->m_Form == Type::Form::SharedReference &&
+                      !e.m_Type.m_Element->ContainsMutableBorrow()));
+                if (k_SharedCarrier)
                 {
                     m_Loans.at(static_cast<size_t>(output.m_Loan)).m_SharedRecord = true;
                 }

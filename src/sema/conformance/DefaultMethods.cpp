@@ -115,7 +115,7 @@ auto SynthesizeDefaultMethod(Program& program, std::vector<DefaultConformanceUse
     made->m_ExpressionBody = r.m_ExpressionBody;
     made->m_MethodType = target;
     made->m_ConformanceStatement = conformanceStatement;
-    made->m_InlineHint = "inline";
+    made->m_InlineHint = r.m_InlineHint.empty() ? "inline" : r.m_InlineHint;
     if (ownerGenerics && !ownerGenerics->empty())
     {
         made->m_Generics = *ownerGenerics;

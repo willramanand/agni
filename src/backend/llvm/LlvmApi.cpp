@@ -31,14 +31,6 @@ auto Configured() -> const Loaded&
     {
         Loaded result;
         result.m_Error = LoadLlvmApi(NativeTools::Library(false), result.m_Api);
-        if (result.m_Error.empty())
-        {
-            unsigned major = 0;
-            unsigned minor = 0;
-            unsigned patch = 0;
-            result.m_Api.m_LlvmGetVersion(&major, &minor, &patch);
-            result.m_Error = CheckLlvmVersion(major, minor, patch);
-        }
         return result;
     }();
     return k_Loaded;
@@ -64,15 +56,37 @@ auto LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) -> std::str
                (library.empty() ? "no LLVM library was configured (AGNI_LLVM_LIBRARY)" : osError);
     }
     LlvmApi loaded;
+    void* versionPtr = handle.Find("LLVMGetVersion");
+    if (!versionPtr)
+    {
+        api = LlvmApi{};
+        return "LLVM library " + shown + " lacks LLVMGetVersion";
+    }
+    Bind(loaded.m_LlvmGetVersion, versionPtr);
+    unsigned major = 0;
+    unsigned minor = 0;
+    unsigned patch = 0;
+    loaded.m_LlvmGetVersion(&major, &minor, &patch);
+    if (std::string versionError = CheckLlvmVersion(major, minor, patch); !versionError.empty())
+    {
+        // Keep the LLVM library loaded so teardown cannot crash in its destructors/TLS (FR-115).
+        handle.KeepLoaded();
+        api = LlvmApi{};
+        return versionError;
+    }
 #define AGNI_LLVM_FN(member, symbol)                                                                                   \
-    if (void* symbolPtr = handle.Find(#symbol))                                                                        \
+    if (!loaded.member)                                                                                                \
     {                                                                                                                  \
-        Bind(loaded.member, symbolPtr);                                                                                \
-    }                                                                                                                  \
-    else                                                                                                               \
-    {                                                                                                                  \
-        api = LlvmApi{};                                                                                               \
-        return "LLVM library " + shown + " lacks " #symbol;                                                            \
+        if (void* symbolPtr = handle.Find(#symbol))                                                                    \
+        {                                                                                                              \
+            Bind(loaded.member, symbolPtr);                                                                            \
+        }                                                                                                              \
+        else                                                                                                           \
+        {                                                                                                              \
+            handle.KeepLoaded();                                                                                       \
+            api = LlvmApi{};                                                                                           \
+            return "LLVM library " + shown + " lacks " #symbol;                                                        \
+        }                                                                                                              \
     }
 #define AGNI_LLVM_INIT(member, symbol) AGNI_LLVM_FN(member, symbol)
 #include "backend/llvm/llvm_api.inc"

@@ -453,8 +453,9 @@ void Parser::ScanTypeArguments(size_t from) const
                         const auto& next = m_Tokens[i + 1].m_Text;
                         // D-C369 (H6.1b): `f<u32>` as a value ends at `;` `,` `)` `]`
                         // (no comparison does: `a < b > ;` is no expression).
-                        closes = next == "(" || next == "." || next == "::" || next == "{" || next == ";" ||
-                                 next == "," || next == ")" || next == "]";
+                        // FR-47 / FR-52: also at `}` (`{ value: keep<T> }`, `{ keep<T> }`).
+                        closes = next == "(" || next == "." || next == "::" || next == "{" || next == "}" ||
+                                 next == ";" || next == "," || next == ")" || next == "]";
                     }
                     m_Verdicts[o.m_At] = closes ? 1 : 2;
                     open.pop_back();

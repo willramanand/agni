@@ -36,6 +36,43 @@
 namespace Agni
 {
 
+namespace
+{
+auto SubstituteSelfParamArgs(Program& program, const GenericParam& parameter, const Type& argument,
+                             const std::vector<Type>& written, const std::vector<GenericParam>* envParams = nullptr,
+                             const std::vector<Type>* envArgs = nullptr) -> std::vector<Type>
+{
+    if (written.empty() || std::ranges::none_of(written, NeedsSubstitution))
+    {
+        return written;
+    }
+    const size_t k_EnvCount = (envParams && envArgs) ? std::min(envParams->size(), envArgs->size()) : 0;
+    std::vector<GenericParam> params;
+    std::vector<Type> args;
+    params.reserve(k_EnvCount + 1);
+    args.reserve(k_EnvCount + 1);
+    // Place `parameter -> argument` first so `ParameterPosition` always resolves
+    // it even if `envParams` also carries a parameter with the same spelling.
+    params.push_back(parameter);
+    args.push_back(argument);
+    for (size_t i = 0; i < k_EnvCount; ++i)
+    {
+        if ((*envParams)[i].m_Name != parameter.m_Name)
+        {
+            params.push_back((*envParams)[i]);
+            args.push_back((*envArgs)[i]);
+        }
+    }
+    std::vector<Type> out;
+    out.reserve(written.size());
+    for (const auto& a : written)
+    {
+        out.push_back(NeedsSubstitution(a) ? SubstituteTypeParams(program, params, args, a) : a);
+    }
+    return out;
+}
+} // namespace
+
 auto ProjectionType(const Type& parameter, const std::string& name, bool borrows, bool copies, bool plain, bool share,
                     bool transfer, bool reloadSafe) -> Type
 {
@@ -80,8 +117,8 @@ auto ProjectionParts(const Type& t) -> std::optional<std::pair<std::string, std:
     }
     return std::pair{k_Name.substr(0, k_Dot), k_Name.substr(k_Dot + 1)};
 }
-auto ProjectAssociated(Program& program, const GenericParam& parameter, const Type& argument, const Type& projection)
-    -> Type
+auto ProjectAssociated(Program& program, const GenericParam& parameter, const Type& argument, const Type& projection,
+                       const std::vector<GenericParam>* envParams, const std::vector<Type>* envArgs) -> Type
 {
     const auto k_Parts = ProjectionParts(projection);
     if (!k_Parts)
@@ -217,8 +254,10 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
     for (size_t j = 0; j < parameter.m_Interfaces.size(); ++j)
     {
         const auto* interface = parameter.m_Interfaces[j].second;
-        const auto k_Written =
-            j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : std::vector<Type>{};
+        const auto k_Written = SubstituteSelfParamArgs(
+            program, parameter, argument,
+            j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : std::vector<Type>{}, envParams,
+            envArgs);
         if (k_Parts->second == "Output" && BuiltinOperatorConformance(program, argument, interface) &&
             std::ranges::all_of(k_Written,
                                 [&](const Type& a)
@@ -294,7 +333,8 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
                 {
                     if (k_Inner && (*templateParams)[i].m_Name == k_Inner->first)
                     {
-                        return ProjectAssociated(program, (*templateParams)[i], (*instanceArgs)[i], t);
+                        return ProjectAssociated(program, (*templateParams)[i], (*instanceArgs)[i], t, templateParams,
+                                                 instanceArgs);
                     }
                     if ((*templateParams)[i].m_Name == t.m_Name.Str())
                     {
@@ -336,8 +376,10 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
     for (size_t j = 0; j < parameter.m_Interfaces.size(); ++j)
     {
         const auto* interface = parameter.m_Interfaces[j].second;
-        const auto& written = j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : k_None;
-        if (auto direct = k_ResolveFrom(interface, written))
+        const auto k_Written = SubstituteSelfParamArgs(
+            program, parameter, argument, j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : k_None,
+            envParams, envArgs);
+        if (auto direct = k_ResolveFrom(interface, k_Written))
         {
             return *direct;
         }
@@ -347,8 +389,10 @@ auto ProjectAssociated(Program& program, const GenericParam& parameter, const Ty
     for (size_t j = 0; j < parameter.m_Interfaces.size(); ++j)
     {
         const auto* interface = parameter.m_Interfaces[j].second;
-        const auto& written = j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : k_None;
-        for (const auto& reach : CollectTransitiveParents(*interface, written, program, &argument))
+        const auto k_Written = SubstituteSelfParamArgs(
+            program, parameter, argument, j < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[j] : k_None,
+            envParams, envArgs);
+        for (const auto& reach : CollectTransitiveParents(*interface, k_Written, program, &argument))
         {
             if (!reach.m_Interface)
             {
@@ -408,7 +452,8 @@ void ReprojectInstanceFields(Program& program)
                     const auto& arg = structure->m_InstanceArgs[i];
                     if (generic->m_Generics[i].m_Name == k_Parts->first && arg.m_Form != Type::Form::Parameter)
                     {
-                        return ProjectAssociated(program, generic->m_Generics[i], arg, t);
+                        return ProjectAssociated(program, generic->m_Generics[i], arg, t, &generic->m_Generics,
+                                                 &structure->m_InstanceArgs);
                     }
                 }
                 return t;
@@ -499,7 +544,8 @@ auto AssociatedMarkerMiss(const Program& program, const GenericParam& bound, con
     return nullptr;
 }
 auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const Type& argument, const std::string& name,
-                         const Type& projected) -> std::string
+                         const Type& projected, const std::vector<GenericParam>* envParams,
+                         const std::vector<Type>* envArgs) -> std::string
 {
     if (TypeMentionsParameter(projected))
     {
@@ -525,13 +571,15 @@ auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const 
             {
                 const auto* interface = bound.m_Interfaces[j].second;
                 static const std::vector<Type> k_None;
-                const auto& written = j < bound.m_InterfaceArgs.size() ? bound.m_InterfaceArgs[j] : k_None;
-                if (interface && !SatisfiesBound(program, projected, interface, written))
+                const auto k_Written = SubstituteSelfParamArgs(
+                    program, parameter, argument, j < bound.m_InterfaceArgs.size() ? bound.m_InterfaceArgs[j] : k_None,
+                    envParams, envArgs);
+                if (interface && !SatisfiesBound(program, projected, interface, k_Written))
                 {
                     return "associated type '" + name + "' of " + owner->m_Name + " for " +
                            DisplayDiagnosticType(program, argument) + " is `" +
                            DisplayDiagnosticType(program, projected) + "`, which does not implement " +
-                           BoundDisplay(program, interface, written) + " (its bound in the interface)";
+                           BoundDisplay(program, interface, k_Written) + " (its bound in the interface)";
                 }
             }
         }
@@ -549,8 +597,10 @@ auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const 
         {
             return miss;
         }
-        const auto& written = idx < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[idx] : k_None;
-        for (const auto& reach : CollectTransitiveParents(*owner, written, program, &argument))
+        const auto k_Written = SubstituteSelfParamArgs(
+            program, parameter, argument,
+            idx < parameter.m_InterfaceArgs.size() ? parameter.m_InterfaceArgs[idx] : k_None, envParams, envArgs);
+        for (const auto& reach : CollectTransitiveParents(*owner, k_Written, program, &argument))
         {
             if (reach.m_Interface)
             {

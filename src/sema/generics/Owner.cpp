@@ -78,8 +78,10 @@ auto SealedResultParams() -> const std::vector<GenericParam>&
     {
         GenericParam t;
         t.m_Name = "T";
+        t.m_Ref = true;
         GenericParam e;
         e.m_Name = "E";
+        e.m_Ref = true;
         return std::vector<GenericParam>{t, e};
     }();
     return k_Params;

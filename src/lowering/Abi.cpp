@@ -51,6 +51,114 @@ auto ReferentLayout(const Program& program, const Type& element) -> struct Stora
         }
     }
     return ComputeStorageLayout(program, element);
+} auto BodyCallsLink(const Stmt& root, std::string_view targetLink) -> bool
+{
+    std::vector<const Stmt*> stmts;
+    std::vector<const Expr*> exprs;
+    stmts.push_back(&root);
+    while (!stmts.empty())
+    {
+        const Stmt* st = stmts.back();
+        stmts.pop_back();
+        if (st->m_Init)
+        {
+            stmts.push_back(st->m_Init.Get());
+        }
+        if (st->m_Increment)
+        {
+            stmts.push_back(st->m_Increment.Get());
+        }
+        if (st->m_Body)
+        {
+            stmts.push_back(st->m_Body.Get());
+        }
+        if (st->m_Otherwise)
+        {
+            stmts.push_back(st->m_Otherwise.Get());
+        }
+        for (const auto& child : st->m_Statements)
+        {
+            if (child)
+            {
+                stmts.push_back(child.Get());
+            }
+        }
+        if (st->m_Condition)
+        {
+            exprs.push_back(st->m_Condition.Get());
+        }
+        if (st->m_Place)
+        {
+            exprs.push_back(st->m_Place.Get());
+        }
+        if (st->m_Expr)
+        {
+            exprs.push_back(st->m_Expr.Get());
+        }
+        while (!exprs.empty())
+        {
+            const Expr* e = exprs.back();
+            exprs.pop_back();
+            if (e->m_Kind == Expr::Kind::Call && e->m_LinkName.Str() == targetLink)
+            {
+                return true;
+            }
+            for (const auto& arg : e->m_Args)
+            {
+                if (arg)
+                {
+                    exprs.push_back(arg.Get());
+                }
+            }
+            for (const auto& arm : e->m_Arms)
+            {
+                if (!arm)
+                {
+                    continue;
+                }
+                if (arm->m_Guard)
+                {
+                    exprs.push_back(arm->m_Guard.Get());
+                }
+                if (arm->m_Expr)
+                {
+                    exprs.push_back(arm->m_Expr.Get());
+                }
+                if (arm->m_Body)
+                {
+                    stmts.push_back(arm->m_Body.Get());
+                }
+            }
+        }
+    }
+    return false;
+}
+auto CalledByInlineFunction(const Partition& partition, const Function& closure) -> bool
+{
+    if (!closure.m_Closure || !closure.m_InlineHint.empty() || closure.m_LinkName.empty())
+    {
+        return false;
+    }
+    const auto k_InlineCaller = [&](const Function* caller)
+    {
+        return caller && (caller->m_InlineHint == "inline" || caller->m_InlineHint == "always") && caller->m_Body &&
+               BodyCallsLink(*caller->m_Body, closure.m_LinkName);
+    };
+    for (const auto& inst : partition.m_Instances)
+    {
+        if (k_InlineCaller(inst.get()))
+        {
+            return true;
+        }
+    }
+    for (const auto& entry : partition.m_Functions)
+    {
+        if (k_InlineCaller(entry.second))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 } // namespace
 
@@ -279,6 +387,12 @@ void Backend::BeginFunction(const Function& f)
     if (f.m_InlineHint == "noinline")
     {
         attributes.m_Kinds.push_back(Attribute::NoInline);
+    }
+    else if (f.m_InlineHint == "always" ||
+             (f.m_InlineHint == "inline" && (f.m_Closure || IsClosureSpecialized(m_Partition, f))) ||
+             (f.m_Closure && f.m_InlineHint.empty() && CalledByInlineFunction(m_Partition, f)))
+    {
+        attributes.m_Kinds.push_back(Attribute::AlwaysInline);
     }
     else if (f.m_InlineHint == "inline" ||
              (m_Partition.m_CrossUnitInline && (f.m_Closure || IsClosureSpecialized(m_Partition, f))))

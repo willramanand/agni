@@ -6,3 +6,8 @@ module std::hint;
 /// (e.g. benchmark inputs and outputs). Compiler-provided (`@runtime::builtin`).
 @runtime::builtin
 pub fn black_box<T>(value: T): T;
+
+/// Signals the processor that the current thread is inside a spin-wait loop
+/// (`pause` on x86/x86-64, `isb` on AArch64). Compiler-provided (`@runtime::builtin`).
+@runtime::builtin
+pub fn spin_loop();

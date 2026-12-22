@@ -106,13 +106,28 @@ pub interface Eq<Rhs = Self> {
                 return false;
             }
         }
+        var tag_checked: bool = false;
+        var has_payload: bool = false;
         const for (v in meta::variants<Self>()) {
-            let a = v.is(self);
-            let b = v.is(other);
-            if (a != b) {
-                return false;
+            if (!tag_checked) {
+                tag_checked = true;
+                if (meta::enum_tag<Self>(self) != meta::enum_tag<Self>(other)) {
+                    return false;
+                }
             }
-            if (a) {
+            const for <linear ref F: Eq>(_f in v.fields()) {
+                has_payload = true;
+            }
+        }
+        if (tag_checked && !has_payload) {
+            return true;
+        }
+        const for (v in meta::variants<Self>()) {
+            var has_fields: bool = false;
+            const for <linear ref F: Eq>(_f in v.fields()) {
+                has_fields = true;
+            }
+            if (has_fields && v.is(self)) {
                 const for <linear ref F: Eq>(f in v.fields()) {
                     if let lhs = f.get_in(self) {
                         if let rhs = f.get_in(other) {

@@ -30,14 +30,78 @@ namespace Agni::Doc
 namespace
 {
 
+auto IsSpaceChar(char c) -> bool
+{
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+auto IsIdentChar(char c) -> bool
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+auto VisibilityText(bool isPublic, bool isPackageOnly) -> std::string_view
+{
+    if (!isPublic)
+    {
+        return "private";
+    }
+    return isPackageOnly ? "pub(pkg)" : "pub";
+}
+
+// Skips balanced `(...)` or `{...}` starting at `text[at]`, respecting quoted literals.
+auto SkipBalanced(std::string_view text, size_t at, char open, char close) -> size_t
+{
+    int depth = 0;
+    char quote = '\0';
+    bool escaped = false;
+    for (; at < text.size(); ++at)
+    {
+        const char k_C = text[at];
+        if (quote != '\0')
+        {
+            if (escaped)
+            {
+                escaped = false;
+            }
+            else if (k_C == '\\')
+            {
+                escaped = true;
+            }
+            else if (k_C == quote)
+            {
+                quote = '\0';
+            }
+            continue;
+        }
+        if (k_C == '"' || k_C == '\'')
+        {
+            quote = k_C;
+            continue;
+        }
+        if (k_C == open)
+        {
+            ++depth;
+        }
+        else if (k_C == close)
+        {
+            if (--depth == 0)
+            {
+                return at + 1;
+            }
+        }
+    }
+    return text.size();
+}
+
 // Declaration text from `start` to the first `stops` char outside brackets,
-// `@target::...(..)` prefixes dropped, whitespace runs folded to one space.
+// leading `@...` annotation prefixes dropped, whitespace runs folded to one space.
 auto Signature(std::string_view text, size_t start, std::string_view stops) -> std::string
 {
     size_t at = start;
     while (at < text.size())
     {
-        while (at < text.size() && (text[at] == ' ' || text[at] == '\t' || text[at] == '\r' || text[at] == '\n'))
+        while (at < text.size() && IsSpaceChar(text[at]))
         {
             ++at;
         }
@@ -45,8 +109,28 @@ auto Signature(std::string_view text, size_t start, std::string_view stops) -> s
         {
             break;
         }
-        const size_t k_Close = text.find(')', at);
-        at = k_Close == std::string_view::npos ? text.size() : k_Close + 1;
+        ++at;
+        while (at < text.size() && (IsIdentChar(text[at]) || text[at] == ':' || text[at] == '.'))
+        {
+            ++at;
+        }
+        size_t next = at;
+        while (next < text.size() && IsSpaceChar(text[next]))
+        {
+            ++next;
+        }
+        if (next < text.size() && text[next] == '(')
+        {
+            at = SkipBalanced(text, next, '(', ')');
+        }
+        else if (next < text.size() && text[next] == '{')
+        {
+            at = SkipBalanced(text, next, '{', '}');
+        }
+        else
+        {
+            at = next;
+        }
     }
     std::string out;
     int depth = 0;
@@ -306,7 +390,7 @@ struct Writer
         return out.str();
     }
 
-    void Item(const std::string& kind, const std::string& name, bool isPublic, Span span, Span doc,
+    void Item(const std::string& kind, const std::string& name, std::string_view visibility, Span span, Span doc,
               std::string_view stops, const std::string& targetJson = "[]",
               std::optional<ContractCard> contract = std::nullopt, std::string_view extraJson = {})
     {
@@ -315,7 +399,7 @@ struct Writer
         std::ostringstream out;
         out << "{\"id\":" << Agni::Support::JsonString(entry.m_Id) << ",\"kind\":" << Agni::Support::JsonString(kind)
             << ",\"name\":" << Agni::Support::JsonString(name)
-            << ",\"visibility\":" << (isPublic ? "\"pub\"" : "\"private\"")
+            << ",\"visibility\":" << Agni::Support::JsonString(visibility)
             << ",\"signature\":" << Agni::Support::JsonString(Signature(m_Unit.m_Source->m_Text, span.m_Start, stops))
             << ",\"targets\":" << targetJson << ",\"file\":" << Agni::Support::JsonString(m_File)
             << ",\"line\":" << k_Location.m_Start.first;
@@ -377,21 +461,25 @@ struct Writer
                 }
                 const std::string k_Extra =
                     k_Beta2026 ? BetaFunctionExtraJson(m_Unit.m_Source->m_Text, f, false) : std::string{};
-                Item(f.m_Name.find('.') == std::string::npos ? "fn" : "method", name, f.m_PublicSymbol, f.m_Span,
-                     f.m_Doc, "{;", Targets(f.m_TargetConditions), k_Card, k_Extra);
+                Item(f.m_Name.find('.') == std::string::npos ? "fn" : "method", name,
+                     VisibilityText(f.m_PublicSymbol, f.m_PackageOnly || module.IsPkgOnly(f.m_Name)), f.m_Span, f.m_Doc,
+                     "{;", Targets(f.m_TargetConditions), k_Card, k_Extra);
             }
         }
         for (const auto& c : module.m_Constants)
         {
-            Item("const", c.m_Name, c.m_PublicSymbol, c.m_Span, c.m_Doc, "=;", Targets(c.m_TargetConditions));
+            Item("const", c.m_Name, VisibilityText(c.m_PublicSymbol, module.IsPkgOnly(c.m_Name)), c.m_Span, c.m_Doc,
+                 "=;", Targets(c.m_TargetConditions));
         }
         for (const auto& a : module.m_Aliases)
         {
-            Item("type", a.m_Name, a.m_PublicSymbol, a.m_Span, a.m_Doc, ";", Targets(a.m_TargetConditions));
+            Item("type", a.m_Name, VisibilityText(a.m_PublicSymbol, module.IsPkgOnly(a.m_Name)), a.m_Span, a.m_Doc, ";",
+                 Targets(a.m_TargetConditions));
         }
         for (const auto& g : module.m_Globals)
         {
-            Item("global", g.m_Name, g.m_PublicSymbol, g.m_Span, g.m_Doc, "=;", Targets(g.m_TargetConditions));
+            Item("global", g.m_Name, VisibilityText(g.m_PublicSymbol, module.IsPkgOnly(g.m_Name)), g.m_Span, g.m_Doc,
+                 "=;", Targets(g.m_TargetConditions));
         }
         for (size_t si = 0; si < module.m_Structures.size(); ++si)
         {
@@ -415,21 +503,23 @@ struct Writer
                     extra += ']';
                 }
             }
-            Item("struct", s.m_Name, s.m_PublicSymbol, s.m_Span, s.m_Doc, "{;", Targets(s.m_TargetConditions),
-                 std::nullopt, extra);
+            const bool k_StructPkgOnly = module.IsPkgOnly(s.m_Name);
+            Item("struct", s.m_Name, VisibilityText(s.m_PublicSymbol, k_StructPkgOnly), s.m_Span, s.m_Doc, "{;",
+                 Targets(s.m_TargetConditions), std::nullopt, extra);
             for (const auto& field : s.m_Fields)
             {
-                Item("field", s.m_Name + "." + field.m_Name, s.m_PublicSymbol && field.m_PublicSymbol, field.m_Span,
-                     field.m_Doc, ",;}");
+                Item("field", s.m_Name + "." + field.m_Name,
+                     VisibilityText(s.m_PublicSymbol && field.m_PublicSymbol, k_StructPkgOnly || field.m_PackageOnly),
+                     field.m_Span, field.m_Doc, ",;}");
             }
         }
         for (const auto& e : module.m_Enumerations)
         {
-            Item("enum", e.m_Name, e.m_PublicSymbol, e.m_Span, e.m_Doc, "{;", Targets(e.m_TargetConditions));
+            const auto k_EnumVis = VisibilityText(e.m_PublicSymbol, module.IsPkgOnly(e.m_Name));
+            Item("enum", e.m_Name, k_EnumVis, e.m_Span, e.m_Doc, "{;", Targets(e.m_TargetConditions));
             for (const auto& variant : e.m_Variants)
             {
-                Item("variant", e.m_Name + "." + variant.m_Name, e.m_PublicSymbol, variant.m_Span, variant.m_Doc,
-                     ",;}");
+                Item("variant", e.m_Name + "." + variant.m_Name, k_EnumVis, variant.m_Span, variant.m_Doc, ",;}");
             }
         }
         for (const auto& i : module.m_Interfaces)
@@ -444,7 +534,8 @@ struct Writer
                 }
                 ifaceExtra += ']';
             }
-            Item("interface", i.m_Name, i.m_PublicSymbol, i.m_Span, i.m_Doc, "{;", Targets(i.m_TargetConditions),
+            const auto k_IfaceVis = VisibilityText(i.m_PublicSymbol, module.IsPkgOnly(i.m_Name));
+            Item("interface", i.m_Name, k_IfaceVis, i.m_Span, i.m_Doc, "{;", Targets(i.m_TargetConditions),
                  std::nullopt, ifaceExtra);
             for (const auto& requirement : i.m_Requirements)
             {
@@ -468,7 +559,7 @@ struct Writer
                                                   : (i.m_Name + "." + requirement.m_Name);
                 const std::string k_ReqExtra =
                     k_Beta2026 ? BetaFunctionExtraJson(m_Unit.m_Source->m_Text, requirement, true) : std::string{};
-                Item("method", k_ReqName, i.m_PublicSymbol, requirement.m_Span, requirement.m_Doc, "{;", "[]", card,
+                Item("method", k_ReqName, k_IfaceVis, requirement.m_Span, requirement.m_Doc, "{;", "[]", card,
                      k_ReqExtra);
             }
             for (const auto& type : i.m_Types)
@@ -476,7 +567,7 @@ struct Writer
                 // The signature starts at `[ref] type`, not the name.
                 Span head = type.m_Span;
                 head.m_Start = type.m_Head == std::string::npos ? head.m_Start : type.m_Head;
-                Item("type", i.m_Name + "." + type.m_Name, i.m_PublicSymbol, head, type.m_Doc, ";");
+                Item("type", i.m_Name + "." + type.m_Name, k_IfaceVis, head, type.m_Doc, ";");
             }
         }
         std::sort(m_Entries.begin(), m_Entries.end(),

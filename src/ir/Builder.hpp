@@ -972,6 +972,8 @@ public:
     void Fence(AtomicOrder order, bool singleThread);
     // Compiler optimization barrier (`std::hint::black_box`).
     void BlackBoxBarrier(const Value& pointer);
+    // CPU spin-wait loop hint (`std::hint::spin_loop`).
+    void SpinLoop();
     // `llvm.memmove` / `llvm.memcpy` (`source` a ptr) or `llvm.memset` (`source`
     // an i8) over `bytes` (i64) bytes at raw `dest`.
     void RawMemory(const char* intrinsic, const Value& dest, const Value& source, const Value& bytes);

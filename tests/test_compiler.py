@@ -8130,7 +8130,6 @@ fn main() {}
             ("W0921", 4, "x as u64"),
             ("W0921", 6, "x as u64"),
             ("W0921", 6, "y as u64"),
-            ("W0921", 6, "(x + 1) as u64"),
             ("W0921", 9, "d as u64")], data)
         cast = next(d for d in data["diagnostics"] if d["code"] == "W0921")
         self.assertEqual(cast["message"],

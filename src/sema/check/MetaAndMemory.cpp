@@ -434,8 +434,8 @@ auto Checker::MetaBuiltinName(const std::string& text) const -> std::optional<st
         return std::nullopt;
     }
     if (k_Selected->second == "fields" || k_Selected->second == "variants" || k_Selected->second == "methods" ||
-        k_Selected->second == "has_hidden" || k_Selected->second == "of" || k_Selected->second == "annotation" ||
-        k_Selected->second == "has_annotation")
+        k_Selected->second == "enum_tag" || k_Selected->second == "has_hidden" || k_Selected->second == "of" ||
+        k_Selected->second == "annotation" || k_Selected->second == "has_annotation")
     {
         return k_Selected->second;
     }
@@ -464,6 +464,69 @@ auto Checker::MetaBuiltin(E& e) -> bool
     {
         FailNonthrowing(m_S, "E0805", "'meta::methods<T>()' can only appear as the iterable of a `const for` statement",
                         e->m_Span);
+        return true;
+    }
+    if (*k_Found == "enum_tag")
+    {
+        if (e->m_Args.size() != 1)
+        {
+            FailNonthrowing(m_S, "E0127", "meta::enum_tag(e) takes one enum reference argument", e->m_Span);
+            return true;
+        }
+        if (e->m_TypeArgs && e->m_TypeArgs->size() > 1)
+        {
+            FailNonthrowing(m_S, "E0127", "meta::enum_tag<E>(e) takes at most one type argument", e->m_Span);
+            return true;
+        }
+        std::optional<Type> explicitType;
+        if (e->m_TypeArgs && e->m_TypeArgs->size() == 1)
+        {
+            explicitType =
+                ResolveLocalType(m_Program, m_Unit, m_Scopes, (*e->m_TypeArgs)[0].m_Type, (*e->m_TypeArgs)[0].m_Span);
+            if (Aborted())
+            {
+                return true;
+            }
+            if (!IsMetaEnum(m_Program, *explicitType) && !IsSelfEnumOk(*explicitType))
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "type " + DisplayType(*explicitType) +
+                                    " does not implement meta::Enum (expected an `enum`)",
+                                e->m_Span);
+                return true;
+            }
+            Expression(e->m_Args[0], Type::Compose(Type::Form::SharedReference, *explicitType));
+        }
+        else
+        {
+            Expression(e->m_Args[0]);
+        }
+        if (Aborted())
+        {
+            return true;
+        }
+        const Type& argType = e->m_Args[0]->m_Type;
+        if (!argType.Reference() || !argType.m_Element)
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "meta::enum_tag(e) expects a reference `&E` to an enum, got " + DisplayType(argType),
+                            e->m_Args[0]->m_Span);
+            return true;
+        }
+        const Type k_EnumType = explicitType ? *explicitType : *argType.m_Element;
+        if (!explicitType && !IsMetaEnum(m_Program, k_EnumType) && !IsSelfEnumOk(k_EnumType))
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "type " + DisplayType(k_EnumType) + " does not implement meta::Enum (expected an `enum`)",
+                            e->m_Span);
+            return true;
+        }
+        e->m_Kind = Expr::Kind::PointerMethod;
+        e->m_Text = "meta_enum_tag";
+        e->m_Type = Type{"usize"};
+        e->m_CastType = k_EnumType;
+        e->m_TypeArgs.reset();
+        e->m_IsPlace = false;
         return true;
     }
     if (*k_Found == "of")
@@ -780,11 +843,30 @@ auto Checker::ReadsLiteralPart(const Expr& e) -> bool
                            return arg && ReadsLiteralPart(*arg);
                        });
 }
-// UA2 / P1: `e` asks `meta::has_hidden`, a `meta::Type` query, or a generic `const fn`
-// call about a type that mentions a type parameter, so it folds only per instance. A bare
-// generic layout query (`size_of<T>` etc.) stays E0835 (test_static_assert pins it).
+// UA2 / P1: `e` asks `meta::has_hidden`, a `meta::Type` query, a generic `const fn`
+// call about a type that mentions a type parameter, or a const generic parameter of the
+// enclosing function/type (FR-91), so it folds only per instance. A bare generic layout
+// query (`size_of<T>` etc.) stays E0835 (test_static_assert pins it).
 auto Checker::AsksGenericQuery(const Expr& e) const -> bool
 {
+    if (e.m_Kind == Expr::Kind::Name && e.m_Symbol == -1 && !e.m_TypeArgs && !e.m_BoundInterface &&
+        e.m_LinkName.Empty() && e.m_DynSlot != Expr::k_FnPointerSlot)
+    {
+        if (ConstParameter(m_Program, e.m_Text) != nullptr)
+        {
+            return true;
+        }
+        if (m_CurrentFunction)
+        {
+            for (const auto& g : m_CurrentFunction->m_Generics)
+            {
+                if (g.m_ConstType && g.m_Name == e.m_Text)
+                {
+                    return true;
+                }
+            }
+        }
+    }
     if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "meta_has_hidden" && TypeMentionsParameter(e.m_CastType))
     {
         return true;
@@ -1259,6 +1341,26 @@ auto Checker::MemoryIntrinsic(E& e, const std::optional<Type>& expected) -> bool
         }
         e->m_Kind = Expr::Kind::PointerMethod;
         e->m_Type = k_T;
+        e->m_CastType = e->m_Type;
+        e->m_TypeArgs.reset();
+        e->m_IsPlace = false;
+        return true;
+    }
+    if (name == "spin_loop")
+    {
+        if (!e->m_Args.empty())
+        {
+            FailNonthrowing(m_S, "E0127", "hint::spin_loop takes no arguments", e->m_Span);
+            return true;
+        }
+        if (e->m_TypeArgs)
+        {
+            FailNonthrowing(m_S, "E0127", "hint::spin_loop takes no type arguments", e->m_Span);
+            return true;
+        }
+        e->m_Kind = Expr::Kind::PointerMethod;
+        e->m_Text = "spin_loop";
+        e->m_Type = Type{"void"};
         e->m_CastType = e->m_Type;
         e->m_TypeArgs.reset();
         e->m_IsPlace = false;

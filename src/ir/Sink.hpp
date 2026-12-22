@@ -165,6 +165,8 @@ public:
     // Compiler optimization barrier (`std::hint::black_box`): opaque
     // side-effecting asm call.
     virtual void BlackBoxBarrier(Ref pointer) = 0;
+    // CPU spin-wait loop hint (`std::hint::spin_loop`).
+    virtual void SpinLoop() = 0;
     // One `getelementptr` of `source` from `base` by the typed indices.
     virtual auto Gep(IrType source, Ref base, const std::vector<std::pair<IrType, Ref>>& indices, bool inbounds)
         -> Ref = 0;

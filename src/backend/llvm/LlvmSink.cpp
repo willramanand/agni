@@ -25,6 +25,9 @@ LlvmSink::LlvmSink(const LlvmApi& llvm, LLVMContextRef llvmContext, const std::s
 {
     m_Codeview = std::string_view(target.m_Os) == "windows";
     m_Comdats = TripleHasComdats(target.m_LlvmTriple);
+    const std::string_view k_Arch(target.m_Arch);
+    m_IsX86 = k_Arch == "x86_64" || k_Arch == "x86";
+    m_IsArm64 = k_Arch == "aarch64" || k_Arch == "arm64";
     if (!m_KeepNames)
     {
         m_Api.m_LlvmContextSetDiscardValueNames(m_Context, 1);

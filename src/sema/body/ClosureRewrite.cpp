@@ -38,13 +38,64 @@ public:
     }
 
 private:
-    [[nodiscard]]
-    auto FindCapture(std::string_view text) const -> Function::Capture*
+    struct CaptureMatch
     {
-        const auto k_Root = text.substr(0, text.find('.'));
-        auto& captures = m_Function.m_ClosureCaptures;
-        const auto k_Found = std::ranges::find(captures, k_Root, &Function::Capture::m_Name);
-        return k_Found == captures.end() ? nullptr : &*k_Found;
+        Function::Capture* m_Capture = nullptr;
+        std::string_view m_Rest;
+    };
+    static auto IsPathPrefix(std::string_view path, std::string_view prefix) -> bool
+    {
+        if (path.size() < prefix.size() || !path.starts_with(prefix))
+        {
+            return false;
+        }
+        return path.size() == prefix.size() || path[prefix.size()] == '.';
+    }
+    static auto ExtractMemberChain(const Expr* expr, std::string& outPath) -> bool
+    {
+        if (!expr)
+        {
+            return false;
+        }
+        std::vector<std::string_view> suffix;
+        const Expr* cur = expr;
+        while (cur && cur->m_Kind == Expr::Kind::Member && !cur->m_Args.empty())
+        {
+            if (cur->m_Text.empty())
+            {
+                return false;
+            }
+            suffix.push_back(cur->m_Text);
+            cur = cur->m_Args[0].Get();
+        }
+        if (!cur || cur->m_Kind != Expr::Kind::Name || cur->m_Text.empty())
+        {
+            return false;
+        }
+        outPath = cur->m_Text;
+        for (auto it = suffix.rbegin(); it != suffix.rend(); ++it)
+        {
+            outPath.push_back('.');
+            outPath.append(*it);
+        }
+        return true;
+    }
+    [[nodiscard]]
+    auto FindCapture(std::string_view text) const -> CaptureMatch
+    {
+        CaptureMatch best;
+        size_t bestLen = 0;
+        for (auto& c : m_Function.m_ClosureCaptures)
+        {
+            const auto k_Path = c.CapturePath();
+            if (IsPathPrefix(text, k_Path) && k_Path.size() > bestLen)
+            {
+                bestLen = k_Path.size();
+                best.m_Capture = &c;
+                best.m_Rest = text.size() > k_Path.size() ? text.substr(k_Path.size() + 1) : std::string_view{};
+            }
+        }
+        return best;
     }
 
     // The environment parameter must be by value before we check a body that
@@ -52,26 +103,22 @@ private:
     // closure returning x.id from an owned x can still be called repeatedly when
     // id is Copy.
 
-    void ReturnedCapture(const Expr& value, Function::Capture* capture)
+    void ReturnedCapture(const Expr& value, CaptureMatch match)
     {
-        const Expr* root = &value;
-        std::vector<std::string> suffix;
-        while (root->m_Kind == Expr::Kind::Member)
+        std::string fullPath;
+        if (value.m_Kind == Expr::Kind::Member)
         {
-            suffix.push_back(root->m_Text);
-            root = root->m_Args[0].Get();
+            if (!ExtractMemberChain(&value, fullPath))
+            {
+                return;
+            }
+            match = FindCapture(fullPath);
         }
-        if (root->m_Kind != Expr::Kind::Name)
+        else if (value.m_Kind != Expr::Kind::Name)
         {
             return;
         }
-        // Before expand_name, x.a is usually a dotted Name, (x).a a Member.
-        auto dot = root->m_Text.find('.');
-
-        if (root != &value)
-        {
-            capture = FindCapture(root->m_Text);
-        }
+        auto* capture = match.m_Capture;
         if (!capture || !capture->m_Moved || capture->m_Consumed)
         {
             return;
@@ -82,31 +129,26 @@ private:
         {
             return;
         }
-        const auto k_Project = [&](const std::string& name)
+        const auto k_Project = [&](std::string_view name)
         {
             if (type->Reference() || type->m_Form == Type::Form::Owner)
             {
                 return false;
             }
 
-            type = m_Lookup(*type, name, value.m_Span);
+            type = m_Lookup(*type, std::string(name), value.m_Span);
             return type != nullptr;
         };
-        while (dot != std::string::npos)
+        std::string_view rest = match.m_Rest;
+        while (!rest.empty())
         {
-            const auto k_Begin = dot + 1;
-            dot = root->m_Text.find('.', k_Begin);
-            if (!k_Project(root->m_Text.substr(k_Begin, dot - k_Begin)))
+            const auto k_Dot = rest.find('.');
+            const auto k_Seg = k_Dot == std::string_view::npos ? rest : rest.substr(0, k_Dot);
+            if (!k_Project(k_Seg))
             {
                 return;
             }
-        }
-        for (auto it = suffix.rbegin(); it != suffix.rend(); ++it)
-        {
-            if (!k_Project(*it))
-            {
-                return;
-            }
+            rest = k_Dot == std::string_view::npos ? std::string_view{} : rest.substr(k_Dot + 1);
         }
         if (!type->Copyable())
         {
@@ -132,6 +174,24 @@ private:
         deref->m_Args.push_back(std::move(field));
         return deref;
     }
+    static auto EnvMemberChain(const std::string& name, std::string_view rest, Span span,
+                               const Function::Capture& capture) -> E
+    {
+        auto cur = EnvRead(name, span, capture);
+        while (!rest.empty())
+        {
+            const auto k_Dot = rest.find('.');
+            const auto k_Seg = k_Dot == std::string_view::npos ? rest : rest.substr(0, k_Dot);
+            auto member = MakeExpr();
+            member->m_Kind = Expr::Kind::Member;
+            member->m_Text = std::string(k_Seg);
+            member->m_Span = span;
+            member->m_Args.push_back(std::move(cur));
+            cur = std::move(member);
+            rest = k_Dot == std::string_view::npos ? std::string_view{} : rest.substr(k_Dot + 1);
+        }
+        return cur;
+    }
     void Expression(E& e, const Type* returning = nullptr)
     {
         if (!e)
@@ -140,12 +200,14 @@ private:
         }
 
         const Type* payload = nullptr;
-        auto* capture = (e->m_Kind == Expr::Kind::Name || (e->m_Kind == Expr::Kind::Call && !e->m_Text.empty()))
-                            ? FindCapture(e->m_Text)
-                            : nullptr;
+        const CaptureMatch k_Match =
+            (e->m_Kind == Expr::Kind::Name || (e->m_Kind == Expr::Kind::Call && !e->m_Text.empty()))
+                ? FindCapture(e->m_Text)
+                : CaptureMatch{};
+        const auto* capture = k_Match.m_Capture;
         if (returning && !m_Env.m_ClosureOnce)
         {
-            ReturnedCapture(*e, capture);
+            ReturnedCapture(*e, k_Match);
             // Only result contexts turn an unqualified ok/err into a constructor.
             if (e->m_Kind == Expr::Kind::Call && (e->m_Text == "ok" || e->m_Text == "err"))
             {
@@ -167,17 +229,18 @@ private:
             // move).
             for (auto& a : e->m_Args)
             {
-                if (!a || a->m_Kind != Expr::Kind::Name || a->m_Text.find('.') != std::string::npos)
+                if (!a || a->m_Kind != Expr::Kind::Name)
                 {
                     continue;
                 }
-                if (const auto* argument = FindCapture(a->m_Text); argument && argument->m_Reborrow == 2)
+                const CaptureMatch k_ArgMatch = FindCapture(a->m_Text);
+                if (k_ArgMatch.m_Capture && k_ArgMatch.m_Rest.empty() && k_ArgMatch.m_Capture->m_Reborrow == 2)
                 {
                     auto place = MakeExpr();
                     place->m_Kind = Expr::Kind::Dereference;
                     place->m_Text = "*";
                     place->m_Span = a->m_Span;
-                    place->m_Args.push_back(EnvRead(a->m_Text, a->m_Span, *argument));
+                    place->m_Args.push_back(EnvRead(k_ArgMatch.m_Capture->m_Name, a->m_Span, *k_ArgMatch.m_Capture));
                     auto borrow = MakeExpr();
                     borrow->m_Kind = Expr::Kind::Borrow;
                     borrow->m_Text = "&mut";
@@ -189,28 +252,41 @@ private:
         }
         if (e->m_Kind == Expr::Kind::Name && capture)
         {
-            if (e->m_Text.find('.') != std::string::npos)
+            if (!k_Match.m_Rest.empty())
             {
-                e->m_Text = "$env." + e->m_Text;
+                e->m_Text = "$env." + capture->m_Name + "." + std::string(k_Match.m_Rest);
             }
             else
             {
-                e = EnvRead(e->m_Text, e->m_Span, *capture);
+                e = EnvRead(capture->m_Name, e->m_Span, *capture);
                 return;
+            }
+        }
+        else if (e->m_Kind == Expr::Kind::Member)
+        {
+            std::string memberPath;
+            if (ExtractMemberChain(e.Get(), memberPath))
+            {
+                const CaptureMatch k_MemMatch = FindCapture(memberPath);
+                if (k_MemMatch.m_Capture && (k_MemMatch.m_Rest.empty() || !k_MemMatch.m_Capture->m_Path.empty()))
+                {
+                    e = EnvMemberChain(k_MemMatch.m_Capture->m_Name, k_MemMatch.m_Rest, e->m_Span,
+                                       *k_MemMatch.m_Capture);
+                    return;
+                }
             }
         }
         else if (e->m_Kind == Expr::Kind::Call && !e->m_Text.empty() && capture)
         {
-            const auto k_Dot = e->m_Text.find('.');
-            if (k_Dot != std::string::npos && e->m_Text.find('.', k_Dot + 1) == std::string::npos &&
-                capture->m_Reborrow == 2)
+            const bool k_SingleSegment = !k_Match.m_Rest.empty() && k_Match.m_Rest.find('.') == std::string_view::npos;
+            if (k_SingleSegment && capture->m_Reborrow == 2)
             {
                 // d3 slice 4: `x.m(..)` on an exclusive `&mut T` capture ->
                 // `(*$env.x).m(..)` (the field's `&mut` reborrows; copying it out would
                 // move it).
                 auto field = MakeExpr();
                 field->m_Kind = Expr::Kind::Name;
-                field->m_Text = "$env." + e->m_Text.substr(0, k_Dot);
+                field->m_Text = "$env." + capture->m_Name;
                 field->m_Span = e->m_Span;
                 auto deref = MakeExpr();
                 deref->m_Kind = Expr::Kind::Dereference;
@@ -218,7 +294,7 @@ private:
                 deref->m_Span = e->m_Span;
                 deref->m_Args.push_back(std::move(field));
                 e->m_Args.insert(e->m_Args.begin(), std::move(deref));
-                e->m_Text = e->m_Text.substr(k_Dot + 1);
+                e->m_Text = std::string(k_Match.m_Rest);
                 e->m_Kind = Expr::Kind::MethodCall;
                 for (size_t i = 1; i < e->m_Args.size(); ++i)
                 {
@@ -226,12 +302,12 @@ private:
                 }
                 return;
             }
-            if (k_Dot != std::string::npos && e->m_Text.find('.', k_Dot + 1) == std::string::npos && !capture->m_ByCopy)
+            if (k_SingleSegment && !capture->m_ByCopy)
             {
                 // `x.m(..)` -> `(*$env.x).m(..)`: the receiver is the captured place (a
                 // reborrow), not a copy of the field's reference.
-                e->m_Args.insert(e->m_Args.begin(), EnvRead(e->m_Text.substr(0, k_Dot), e->m_Span, *capture));
-                e->m_Text = e->m_Text.substr(k_Dot + 1);
+                e->m_Args.insert(e->m_Args.begin(), EnvRead(capture->m_Name, e->m_Span, *capture));
+                e->m_Text = std::string(k_Match.m_Rest);
                 e->m_Kind = Expr::Kind::MethodCall;
                 for (size_t i = 1; i < e->m_Args.size(); ++i)
                 {
@@ -239,13 +315,13 @@ private:
                 }
                 return;
             }
-            if (k_Dot != std::string::npos)
+            if (!k_Match.m_Rest.empty())
             {
-                e->m_Text = "$env." + e->m_Text;
+                e->m_Text = "$env." + capture->m_Name + "." + std::string(k_Match.m_Rest);
             }
             else
             {
-                e->m_Args.insert(e->m_Args.begin(), EnvRead(e->m_Text, e->m_Span, *capture));
+                e->m_Args.insert(e->m_Args.begin(), EnvRead(capture->m_Name, e->m_Span, *capture));
                 e->m_Text.clear();
                 for (size_t i = 1; i < e->m_Args.size(); ++i)
                 {

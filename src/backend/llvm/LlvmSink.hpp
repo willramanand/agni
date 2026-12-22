@@ -95,6 +95,7 @@ public:
         -> Lowering::Ref override;
     void Fence(Lowering::AtomicOrder order, bool singleThread) override;
     void BlackBoxBarrier(Lowering::Ref pointer) override;
+    void SpinLoop() override;
     auto Gep(Lowering::IrType source, Lowering::Ref base,
              const std::vector<std::pair<Lowering::IrType, Lowering::Ref>>& indices, bool inbounds)
         -> Lowering::Ref override;
@@ -176,6 +177,8 @@ private:
     // Mach-O has no COMDATs: `linkonce_odr` alone becomes a weak_def and ld64
     // keeps one copy.
     bool m_Comdats = true;
+    bool m_IsX86 = false;
+    bool m_IsArm64 = false;
     // What a Ref points at (D27): the LLVM value, and the constant spelling
     // TextSink's known_bool reads (`true` / `1` -> true, `false` / `0` -> false).
     // Recorded at creation, never read back from the value: the IRBuilder folds

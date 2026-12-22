@@ -6,6 +6,7 @@
 #include "model/Declarations.hpp"
 #include "model/Display.hpp"
 #include "model/Function.hpp"
+#include "model/GenericParam.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/WideConstant.hpp"
@@ -177,10 +178,15 @@ struct Machine
         size_t m_VariantIndex = 0;
         const Function* m_Method = nullptr;
         std::string m_MethodShortName;
+        GenericParam m_BoundParam{};
     };
     std::vector<MetaScope> m_MetaScopes{};
+    std::optional<std::string> m_SiteModuleOverride{};
+    std::unordered_map<const Function*, std::string> m_FnSiteModules{};
     std::optional<Failure> m_Failure{};
 
+    [[nodiscard]]
+    auto SiteModule() const -> const std::string&;
     [[nodiscard]]
     auto FindMetaScope(int sym) const -> const MetaScope*;
     [[nodiscard]]

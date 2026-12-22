@@ -415,6 +415,34 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         m_Fn.BlackBoxBarrier(k_Slot.Value(m_Types));
         return m_Fn.Load(k_Slot);
     }
+    if (op == "spin_loop")
+    {
+        m_Fn.SpinLoop();
+        return {};
+    }
+    if (op == "meta_enum_tag")
+    {
+        const auto k_Target = Referent(*e.m_Args[0], e.m_CastType);
+        const auto k_Usize = Ir(e.m_Type);
+        const auto k_Tag = [&]
+        {
+            if (e.m_CastType->m_Form == Type::Form::Named && m_Program.m_Enumerations)
+            {
+                if (const auto k_En = m_Program.m_Enumerations->find(e.m_CastType->m_Name);
+                    k_En != m_Program.m_Enumerations->end() && k_En->second->HasBackingInt())
+                {
+                    return m_Fn.Load(k_Target);
+                }
+            }
+            return m_Fn.Load(m_Fn.Field(k_Target, 0));
+        }();
+        if (k_Tag.m_Type == k_Usize)
+        {
+            return k_Tag;
+        }
+        return k_Tag.m_Type->m_Bits < k_Usize->m_Bits ? m_Fn.Cast(CastOp::Zext, k_Tag, k_Usize)
+                                                      : m_Fn.Cast(CastOp::Trunc, k_Tag, k_Usize);
+    }
     if (op == "meta_variant_is")
     {
         const auto k_Target = Referent(*e.m_Args[0], e.m_CastType);

@@ -338,6 +338,10 @@ auto Machine::ConstForStatement(const Stmt& st) -> Flow
             scope.m_Index = fi;
             scope.m_Enumeration = parentEnum;
             scope.m_VariantIndex = k_ParentVi;
+            if (!st.m_ConstFor->m_Bounds.empty())
+            {
+                scope.m_BoundParam = st.m_ConstFor->m_Bounds[0];
+            }
             m_MetaScopes.push_back(std::move(scope));
             const bool k_KeepGoing = k_RunBody(exitFlow);
             m_MetaScopes.pop_back();
@@ -376,7 +380,7 @@ auto Machine::ConstForStatement(const Stmt& st) -> Flow
     const Structure* stPtr = k_FoundSt->second;
     if (st.m_ConstFor->m_Kind == Stmt::ConstForInfo::Kind::Methods)
     {
-        const auto k_Methods = MetaCollectMethods(prog, *stPtr, m_Generics->m_SiteModule);
+        const auto k_Methods = MetaCollectMethods(prog, *stPtr, SiteModule());
         Flow exitFlow = Flow::Normal;
         for (size_t i = 0; i < k_Methods.size(); ++i)
         {
@@ -409,7 +413,7 @@ auto Machine::ConstForStatement(const Stmt& st) -> Flow
     Flow exitFlow = Flow::Normal;
     for (size_t i = 0; i < stPtr->m_Fields.size(); ++i)
     {
-        if (!MetaFieldVisible(*stPtr, stPtr->m_Fields[i], m_Generics->m_SiteModule))
+        if (!MetaFieldVisible(*stPtr, stPtr->m_Fields[i], SiteModule()))
         {
             continue;
         }
@@ -421,6 +425,10 @@ auto Machine::ConstForStatement(const Stmt& st) -> Flow
         scope.m_FieldType = stPtr->m_Fields[i].m_Type;
         scope.m_Index = i;
         scope.m_Structure = stPtr;
+        if (!st.m_ConstFor->m_Bounds.empty())
+        {
+            scope.m_BoundParam = st.m_ConstFor->m_Bounds[0];
+        }
         m_MetaScopes.push_back(std::move(scope));
         const bool k_KeepGoing = k_RunBody(exitFlow);
         m_MetaScopes.pop_back();

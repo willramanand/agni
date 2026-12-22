@@ -210,6 +210,22 @@ auto MentionsUnbound(const Program& program, const Function& f, const Type& t, c
     {
         return true;
     }
+    if (t.m_Args && std::any_of(t.m_Args->begin(), t.m_Args->end(),
+                                [&](const TypeArgument& arg)
+                                {
+                                    return !arg.m_Value && MentionsUnbound(program, f, arg.m_Type, bound);
+                                }))
+    {
+        return true;
+    }
+    if (t.m_Params && std::any_of(t.m_Params->begin(), t.m_Params->end(),
+                                  [&](const Type& param)
+                                  {
+                                      return MentionsUnbound(program, f, param, bound);
+                                  }))
+    {
+        return true;
+    }
     return (t.m_Element && MentionsUnbound(program, f, *t.m_Element, bound)) ||
            (t.m_Error && MentionsUnbound(program, f, *t.m_Error, bound));
 }

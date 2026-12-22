@@ -250,6 +250,9 @@ pub struct Encoder {
     custom_wlog: bool;
 }
 
+/// SAFETY(owner): `Encoder` exclusively owns its `ZSTD_CCtx` and optional `ZSTD_CDict` handles; zstd allows moving a context across threads when never accessed concurrently (`Encoder` is intentionally not `Share`).
+Encoder impl unsafe Transfer;
+
 drop fn Encoder(self: &mut Encoder) {
     /// SAFETY(ffi): Frees owned `ZSTD_CCtx` and `ZSTD_CDict` handles once on `Encoder` drop.
     unsafe {
@@ -492,6 +495,9 @@ pub struct Decoder {
     ddict: sys::ZSTD_DDict*?;
     limits: Limits;
 }
+
+/// SAFETY(owner): `Decoder` exclusively owns its `ZSTD_DCtx` and optional `ZSTD_DDict` handles; zstd allows moving a context across threads when never accessed concurrently (`Decoder` is intentionally not `Share`).
+Decoder impl unsafe Transfer;
 
 drop fn Decoder(self: &mut Decoder) {
     /// SAFETY(ffi): Frees owned `ZSTD_DCtx` and `ZSTD_DDict` handles once on `Decoder` drop.

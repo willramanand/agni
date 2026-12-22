@@ -229,5 +229,14 @@ void LlvmSink::BlackBoxBarrier(Ref pointer)
     auto* arg = ValueOf(pointer);
     m_Api.m_LlvmBuildCall2(m_Resources.m_Builder, fnType, asmFn, &arg, 1, "");
 }
+void LlvmSink::SpinLoop()
+{
+    auto* voidType = m_Api.m_LlvmVoidTypeInContext(m_Context);
+    auto* fnType = m_Api.m_LlvmFunctionType(voidType, nullptr, 0, 0);
+    const char* asmText = m_IsX86 ? "pause" : m_IsArm64 ? "isb" : "";
+    const size_t k_AsmLen = m_IsX86 ? 5U : m_IsArm64 ? 3U : 0U;
+    auto* asmFn = m_Api.m_LlvmGetInlineAsm(fnType, asmText, k_AsmLen, "~{memory}", 9, 1, 0, LLVMInlineAsmDialectATT, 0);
+    m_Api.m_LlvmBuildCall2(m_Resources.m_Builder, fnType, asmFn, nullptr, 0, "");
+}
 
 } // namespace Agni

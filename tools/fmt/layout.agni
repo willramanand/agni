@@ -164,7 +164,9 @@ fn named(src: StringView, t: lex::Token, list: &ArrayList<lex::Token>): bool {
         let o = list[i];
         if (o.end - o.start == t.end - t.start) {
             var k: usize = 0;
-            while (k < t.end - t.start && src.byte(o.start + k) == src.byte(t.start + k)) {
+            while (
+                k < t.end - t.start && src.byte(o.start + k) == src.byte(t.start + k)
+            ) {
                 k += 1;
             }
             if (k == t.end - t.start) {
@@ -428,11 +430,8 @@ fn following(src: StringView, p: &mut Layout): lex::Token {
 
 // H6.1 (C++ `parse_abi`): a calling-convention name after `extern` / `export`.
 fn abi_word(src: StringView, t: lex::Token): bool {
-    return is(src, t, "C") || is(src, t, "sysv64") || is(src, t, "win64") || is(src, t, "efiapi") || is(
-        src,
-        t,
-        "vectorcall"
-    );
+    return is(src, t, "C") || is(src, t, "sysv64") || is(src, t, "win64") ||
+        is(src, t, "efiapi") || is(src, t, "vectorcall");
 }
 
 // Token `t` spells `word` exactly (any kind but end).
@@ -475,11 +474,11 @@ fn statement_start(src: StringView, p: &mut Layout): bool {
         var depth: usize = 0;
         while (true) {
             let k = lex::code(t.kind);
-            if (k == 4 || k == 7 || spells(src, t, "(") || spells(src, t, ")") || spells(
-                src,
-                t,
-                "{"
-            ) || spells(src, t, "}") || spells(src, t, ";") || spells(src, t, "=")) {
+            if (
+                k == 4 || k == 7 || spells(src, t, "(") || spells(src, t, ")") ||
+                    spells(src, t, "{") || spells(src, t, "}") || spells(src, t, ";") ||
+                    spells(src, t, "=")
+            ) {
                 return false;
             }
             if (spells(src, t, "<")) {
@@ -530,11 +529,10 @@ fn bounded_head(src: StringView, p: &mut Layout): bool {
     t = lex::next(src, t.end);
     while (true) {
         let k = lex::code(t.kind);
-        if (k == 4 || k == 7 || spells(src, t, ";") || spells(src, t, "{") || spells(
-            src,
-            t,
-            "impl"
-        )) {
+        if (
+            k == 4 || k == 7 || spells(src, t, ";") || spells(src, t, "{") ||
+                spells(src, t, "impl")
+        ) {
             return false;
         }
         if (spells(src, t, ":") && plain_word(src, previous)) {
@@ -560,7 +558,9 @@ fn split_first(p: &mut Layout, role: u32) {
 // `close_angle`: one closing angle, splitting `>>` / `>=` / `>>=` into `>` + rest.
 fn close_angle(src: StringView, p: &mut Layout) {
     let t = p.tok;
-    if (lex::code(t.kind) == 3 && t.end - t.start > 1 && src.byte(t.start) == b'>') {
+    if (
+        lex::code(t.kind) == 3 && t.end - t.start > 1 && src.byte(t.start) == b'>'
+    ) {
         split_first(p, angle_close);
         return;
     }
@@ -575,9 +575,11 @@ fn literal_argument(src: StringView, p: &mut Layout): bool {
 // `type_arguments`: `<A, B>`; a number / char literal (optionally negated) for a const parameter.
 fn type_arguments(src: StringView, p: &mut Layout) {
     mark_need(src, p, "<", angle_open);
-    if (at(src, p, ">") || (lex::code(p.tok.kind) == 3 && p.tok.end - p.tok.start > 1 && src.byte(
-        p.tok.start
-    ) == b'>')) {
+    if (
+        at(src, p, ">") ||
+            (lex::code(p.tok.kind) == 3 && p.tok.end - p.tok.start > 1 &&
+                src.byte(p.tok.start) == b'>')
+    ) {
         fail(p);
         return;
     }
@@ -618,12 +620,16 @@ fn generic_params(src: StringView, p: &mut Layout) {
         // D-C216: `<linear T>` prefix; `linear` followed by a word is the prefix, a lone
         // `linear` is a parameter name (C++ parser.cpp generic parameter list).
         var prefix = false;
-        if (at(src, p, "linear") && lex::code(lex::next(src, p.tok.end).kind) == 0) {
+        if (
+            at(src, p, "linear") && lex::code(lex::next(src, p.tok.end).kind) == 0
+        ) {
             take(src, p);
             prefix = true;
         }
         // DF.3a: `<ref T>` / `<linear ref T>` prefix, same rule as `linear`.
-        if (at(src, p, "ref") && lex::code(lex::next(src, p.tok.end).kind) == 0) {
+        if (
+            at(src, p, "ref") && lex::code(lex::next(src, p.tok.end).kind) == 0
+        ) {
             take(src, p);
             prefix = true;
         }
@@ -814,12 +820,8 @@ fn type_atom(src: StringView, p: &mut Layout, outer_result: bool) {
 // `<`, `,` or `const` at depth 1 of `params_start..params_end` (bounds, defaults and const types
 // never match, nor words nested in them: `<S: Into<Foo>>` names `S` only, like C++ `g.name`).
 fn type_parameter(src: StringView, p: &mut Layout, name: lex::Token): bool {
-    return parameter_in(src, p.params_start, p.params_end, name) || parameter_in(
-        src,
-        p.owner_start,
-        p.owner_end,
-        name
-    );
+    return parameter_in(src, p.params_start, p.params_end, name) ||
+        parameter_in(src, p.owner_start, p.owner_end, name);
 }
 
 // `type_parameter` over one `<..>` list at bytes `start..end`.
@@ -833,9 +835,13 @@ fn parameter_in(src: StringView, start: usize, end: usize, name: lex::Token): bo
             return false;
         }
         at_byte = t.end;
-        if (param_slot && lex::code(t.kind) == 0 && t.end - t.start == name.end - name.start) {
+        if (
+            param_slot && lex::code(t.kind) == 0 && t.end - t.start == name.end - name.start
+        ) {
             var i: usize = 0;
-            while (i < t.end - t.start && src.byte(t.start + i) == src.byte(name.start + i)) {
+            while (
+                i < t.end - t.start && src.byte(t.start + i) == src.byte(name.start + i)
+            ) {
                 i += 1;
             }
             if (i == t.end - t.start) {
@@ -854,7 +860,8 @@ fn parameter_in(src: StringView, start: usize, end: usize, name: lex::Token): bo
         }
         // DF.3a: a `linear` / `ref` prefix keeps the slot open for the name after it.
         let prefix = param_slot && (is(src, t, "linear") || is(src, t, "ref"));
-        param_slot = depth == 1 && (is(src, t, "<") || is(src, t, ",") || is(src, t, "const") || prefix);
+        param_slot = depth == 1 &&
+            (is(src, t, "<") || is(src, t, ",") || is(src, t, "const") || prefix);
     }
     return false;
 }
@@ -889,7 +896,11 @@ fn type_level(src: StringView, p: &mut Layout, outer_result: bool) {
     // Each `[N]` / `*` suffix is one nesting level (C++ `suffix_levels`); `*` is no suffix in a
     // cast type (D591: `x as u64 * 2` multiplies).
     let base = p.depth;
-    while (p.failed == 0 && (at(src, p, "[") || ((at(src, p, "*") || at(src, p, "*=")) && p.in_cast == false))) {
+    while (
+        p.failed == 0 &&
+            (at(src, p, "[") ||
+                ((at(src, p, "*") || at(src, p, "*=")) && p.in_cast == false))
+    ) {
         if (enter(p) == false) {
             return;
         }
@@ -943,11 +954,10 @@ fn parse_type_scoped(src: StringView, p: &mut Layout, outer_result: bool) {
         mark_here(p, suffix);
         take(src, p);
     }
-    if (at(src, p, "?") || at(src, p, "??") || at(src, p, "[") || (at(src, p, "*") && p.in_cast == false) || at(
-        src,
-        p,
-        "<"
-    )) {
+    if (
+        at(src, p, "?") || at(src, p, "??") || at(src, p, "[") ||
+            (at(src, p, "*") && p.in_cast == false) || at(src, p, "<")
+    ) {
         fail(p); // repeated `?`, suffix after `?`, or generic type after the head
     }
 }
@@ -1006,13 +1016,15 @@ fn directive(src: StringView, space: lex::Token, name: lex::Token): u32 {
         if (rows[i] == b' ') {
             row += 1;
             var j: usize = 0;
-            while (j < s && i + 1 + j < rows.len() && rows[i + 1 + j] == src.byte(
-                space.start + j
-            )) {
+            while (
+                j < s && i + 1 + j < rows.len() && rows[i + 1 + j] == src.byte(space.start + j)
+            ) {
                 j += 1;
             }
             var k: usize = i + 1 + s;
-            if (j == s && k + 2 + n < rows.len() && rows[k] == b':' && rows[k + 1] == b':') {
+            if (
+                j == s && k + 2 + n < rows.len() && rows[k] == b':' && rows[k + 1] == b':'
+            ) {
                 k += 2;
                 j = 0;
                 while (j < n && rows[k + j] == src.byte(name.start + j)) {
@@ -1185,7 +1197,8 @@ fn builtin_annotation(src: StringView, p: &mut Layout, space: lex::Token) {
         p.task_or_codegen = true;
     }
     let argument = directive_row(row) >> 32;
-    let numeric = argument == arg_power_of_two || argument == arg_optional_power_of_two || argument == arg_bit_width;
+    let numeric = argument == arg_power_of_two || argument == arg_optional_power_of_two ||
+        argument == arg_bit_width;
     var parenthesized = false;
     var number = false;
     var value: u64 = 0;
@@ -1232,11 +1245,11 @@ fn builtin_annotation(src: StringView, p: &mut Layout, space: lex::Token) {
                 fail(p); // C++ E0802
             }
             var extra_count: usize = 0;
-            while (p.failed == 0 && text && (argument == arg_feature_list || argument == arg_target_list || argument == arg_tag_list) && eat(
-                src,
-                p,
-                ","
-            )) {
+            while (
+                p.failed == 0 && text &&
+                    (argument == arg_feature_list || argument == arg_target_list ||
+                        argument == arg_tag_list) && eat(src, p, ",")
+            ) {
                 let more = p.tok;
                 if (lex::code(more.kind) != 5 || src.byte(more.start) == b'$') {
                     fail(p);
@@ -1300,23 +1313,22 @@ fn builtin_annotation(src: StringView, p: &mut Layout, space: lex::Token) {
     } else if (argument == arg_choice) {
         // `@layout::gpu`: decoded "std140" / "std430" / "scalar" ("hlsl_cbuffer" is E0901
         // until H3.4b).
-        if (text == false || (lex::text_equals(src, arg, "std140") == false && lex::text_equals(
-            src,
-            arg,
-            "std430"
-        ) == false && lex::text_equals(src, arg, "scalar") == false)) {
+        if (
+            text == false ||
+                (lex::text_equals(src, arg, "std140") == false &&
+                    lex::text_equals(src, arg, "std430") == false &&
+                    lex::text_equals(src, arg, "scalar") == false)
+        ) {
             fail(p);
         }
     } else if (argument == arg_stream) {
-        if (text == false || (lex::text_equals(src, arg, "stdout") == false && lex::text_equals(
-            src,
-            arg,
-            "stdout_line"
-        ) == false && lex::text_equals(src, arg, "stderr") == false && lex::text_equals(
-            src,
-            arg,
-            "stderr_line"
-        ) == false)) {
+        if (
+            text == false ||
+                (lex::text_equals(src, arg, "stdout") == false &&
+                    lex::text_equals(src, arg, "stdout_line") == false &&
+                    lex::text_equals(src, arg, "stderr") == false &&
+                    lex::text_equals(src, arg, "stderr_line") == false)
+        ) {
             fail(p);
         }
     } else if (argument == arg_embed_path) {
@@ -1325,25 +1337,32 @@ fn builtin_annotation(src: StringView, p: &mut Layout, space: lex::Token) {
         fail(p);
     } else if (argument == arg_lang_item && (text == false || !lang_item(src, arg))) {
         fail(p);
-    } else if ((argument == arg_feature_list || argument == arg_target_list || argument == arg_tag_list) && text == false) {
+    } else if (
+        (argument == arg_feature_list || argument == arg_target_list || argument == arg_tag_list) &&
+            text == false
+    ) {
         fail(p);
-    } else if (argument == arg_meta_fields && (text == false || lex::text_equals(src, arg, "all") == false)) {
+    } else if (
+        argument == arg_meta_fields &&
+            (text == false || lex::text_equals(src, arg, "all") == false)
+    ) {
         fail(p);
-    } else if (argument == arg_hook && (text == false || (lex::text_equals(src, arg, "args") == false && lex::text_equals(
-        src,
-        arg,
-        "ignore_sigpipe"
-    ) == false && lex::text_equals(src, arg, "main_thread") == false && lex::text_equals(
-        src,
-        arg,
-        "executable"
-    ) == false && lex::text_equals(src, arg, "async_main") == false))) {
+    } else if (
+        argument == arg_hook &&
+            (text == false ||
+                (lex::text_equals(src, arg, "args") == false &&
+                    lex::text_equals(src, arg, "ignore_sigpipe") == false &&
+                    lex::text_equals(src, arg, "main_thread") == false &&
+                    lex::text_equals(src, arg, "executable") == false &&
+                    lex::text_equals(src, arg, "async_main") == false))
+    ) {
         fail(p);
-    } else if (argument == arg_scope && (text == false || (lex::text_equals(
-        src,
-        arg,
-        "entry"
-    ) == false && lex::text_equals(src, arg, "spawn") == false))) {
+    } else if (
+        argument == arg_scope &&
+            (text == false ||
+                (lex::text_equals(src, arg, "entry") == false &&
+                    lex::text_equals(src, arg, "spawn") == false))
+    ) {
         fail(p);
     }
 }
@@ -1389,8 +1408,10 @@ fn attach(p: &mut Layout, target: u64) {
         }
         row += 1;
     }
-    if (((p.directives & row_bit(22)) != 0 && (p.directives & row_bit(23)) != 0) ||
-        ((p.directives & row_bit(29)) != 0 && (p.directives & row_bit(30)) != 0)) {
+    if (
+        ((p.directives & row_bit(22)) != 0 && (p.directives & row_bit(23)) != 0) ||
+            ((p.directives & row_bit(29)) != 0 && (p.directives & row_bit(30)) != 0)
+    ) {
         fail(p); // C++ E0803: task::local vs no_share, codegen::inline vs noinline
     }
     p.directives = 0;
@@ -1438,19 +1459,25 @@ fn is_static_fn_prefix(src: StringView, t_in: lex::Token): bool {
 // C++ `directive_attachable` + the attach kind of the declaration at the current token;
 // 0 = no directive attaches (E0801 before it parses).
 fn directive_target(src: StringView, p: &mut Layout): u64 {
-    if (spells(src, p.tok, "test") && lex::code(lex::next(src, p.tok.end).kind) == 5 && src.byte(
-        lex::next(src, p.tok.end).start
-    ) == b'"') {
+    if (
+        spells(src, p.tok, "test") && lex::code(lex::next(src, p.tok.end).kind) == 5 &&
+            src.byte(lex::next(src, p.tok.end).start) == b'"'
+    ) {
         return to_test as u64;
     }
     var t = skip_vis_cursor(src, p.tok);
     var second = lex::next(src, t.end);
-    if (spells(src, t, "reflect") && (spells(src, second, "struct") || spells(src, second, "c"))) {
+    if (
+        spells(src, t, "reflect") &&
+            (spells(src, second, "struct") || spells(src, second, "c"))
+    ) {
         t = second;
         second = lex::next(src, t.end);
     }
     let third = lex::next(src, second.end);
-    if ((spells(src, t, "extern") || spells(src, t, "export")) && abi_word(src, second)) {
+    if (
+        (spells(src, t, "extern") || spells(src, t, "export")) && abi_word(src, second)
+    ) {
         if (spells(src, third, "fn") || spells(src, third, "unsafe")) {
             return to_c_function as u64;
         }
@@ -1474,7 +1501,10 @@ fn directive_target(src: StringView, p: &mut Layout): u64 {
             return to_enum;
         }
     }
-    if (spells(src, t, "struct") || (spells(src, t, "ref") && spells(src, second, "struct"))) {
+    if (
+        spells(src, t, "struct") ||
+            (spells(src, t, "ref") && spells(src, second, "struct"))
+    ) {
         return to_struct as u64; // D780: `[pub] ref struct` takes `@runtime::lang_item`
     }
     if (spells(src, t, "c") && spells(src, second, "struct")) {
@@ -1483,8 +1513,10 @@ fn directive_target(src: StringView, p: &mut Layout): u64 {
     if (spells(src, t, "enum")) {
         return to_enum;
     }
-    if (spells(src, t, "interface") ||
-        (spells(src, t, "unsafe") && spells(src, second, "interface"))) {
+    if (
+        spells(src, t, "interface") ||
+            (spells(src, t, "unsafe") && spells(src, second, "interface"))
+    ) {
         return to_lang_item_only as u64;
     }
     if (spells(src, t, "c") && spells(src, second, "union")) {
@@ -1493,11 +1525,10 @@ fn directive_target(src: StringView, p: &mut Layout): u64 {
     if (spells(src, t, "let") || spells(src, t, "var")) {
         return (to_static as u64) | to_plain_static;
     }
-    if (spells(src, t, "static") || (spells(src, t, "thread_local") && spells(
-        src,
-        second,
-        "static"
-    ))) {
+    if (
+        spells(src, t, "static") ||
+            (spells(src, t, "thread_local") && spells(src, second, "static"))
+    ) {
         return (to_static as u64) | to_module_static;
     }
     if (user_annotation_attachable(src, p)) {
@@ -1523,12 +1554,14 @@ fn user_annotation_attachable(src: StringView, p: &mut Layout): bool {
     var t = skip_vis_cursor(src, p.tok);
     var second = lex::next(src, t.end);
     var third = lex::next(src, second.end);
-    if ((spells(src, t, "extern") || spells(src, t, "export")) && abi_word(src, second)) {
-        if (spells(src, third, "fn") || (spells(src, third, "unsafe") && spells(
-            src,
-            lex::next(src, third.end),
-            "fn"
-        ))) {
+    if (
+        (spells(src, t, "extern") || spells(src, t, "export")) && abi_word(src, second)
+    ) {
+        if (
+            spells(src, third, "fn") ||
+                (spells(src, third, "unsafe") &&
+                    spells(src, lex::next(src, third.end), "fn"))
+        ) {
             return true;
         }
     }
@@ -1571,11 +1604,10 @@ fn embedding(src: StringView, p: &mut Layout) {
     take(src, p);
     identifier(src, p); // `build`
     need(src, p, "::");
-    if (at(src, p, "embed") == false && at(src, p, "embed_text") == false && at(
-        src,
-        p,
-        "embed_dir"
-    ) == false) {
+    if (
+        at(src, p, "embed") == false && at(src, p, "embed_text") == false &&
+            at(src, p, "embed_dir") == false
+    ) {
         fail(p); // C++ E0801
         return;
     }
@@ -1594,11 +1626,9 @@ fn embedding(src: StringView, p: &mut Layout) {
 
 // C++ `annotations::reserved_namespace` minus `target`.
 fn reserved_namespace(src: StringView, t: lex::Token): bool {
-    return spells(src, t, "build") || spells(src, t, "link") || spells(src, t, "codegen") || spells(
-        src,
-        t,
-        "layout"
-    ) || spells(src, t, "runtime") || spells(src, t, "meta") || spells(src, t, "test");
+    return spells(src, t, "build") || spells(src, t, "link") || spells(src, t, "codegen") ||
+        spells(src, t, "layout") || spells(src, t, "runtime") || spells(src, t, "meta") ||
+        spells(src, t, "test");
 }
 
 fn same_token_bytes(src: StringView, a: lex::Token, b: lex::Token): bool {
@@ -1617,13 +1647,16 @@ fn same_token_bytes(src: StringView, a: lex::Token, b: lex::Token): bool {
 
 fn tag_name(src: StringView, t: lex::Token): bool {
     let n = t.end - t.start;
-    if (n < 3 || n > 66 || src.byte(t.start) != b'"' || src.byte(t.end - 1) != b'"') {
+    if (
+        n < 3 || n > 66 || src.byte(t.start) != b'"' || src.byte(t.end - 1) != b'"'
+    ) {
         return false;
     }
     var i = t.start + 1;
     while (i + 1 < t.end) {
         let c = src.byte(i);
-        let ok_ch = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'_' || c == b'.' || c == b'-';
+        let ok_ch = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') ||
+            (c >= b'0' && c <= b'9') || c == b'_' || c == b'.' || c == b'-';
         if (ok_ch == false) {
             return false;
         }
@@ -1637,13 +1670,18 @@ fn tag_name(src: StringView, t: lex::Token): bool {
 // (fails safe, hardening-debt).
 fn build_name(src: StringView, t: lex::Token): bool {
     let n = t.end - t.start;
-    if (n < 3 || n > 66 || src.byte(t.start) != b'"' || src.byte(t.end - 1) != b'"') {
+    if (
+        n < 3 || n > 66 || src.byte(t.start) != b'"' || src.byte(t.end - 1) != b'"'
+    ) {
         return false;
     }
     var i = t.start + 1;
     while (i + 1 < t.end) {
         let c = src.byte(i);
-        if ((c >= b'a' && c <= b'z') == false && (c >= b'0' && c <= b'9') == false && c != b'_' && c != b'-') {
+        if (
+            (c >= b'a' && c <= b'z') == false && (c >= b'0' && c <= b'9') == false && c != b'_' &&
+                c != b'-'
+        ) {
             return false;
         }
         i += 1;
@@ -1654,13 +1692,18 @@ fn build_name(src: StringView, t: lex::Token): bool {
 // C++ `valid_target_feature_name` (H5.2): `build_name` plus `.` (`sse4.2`).
 fn feature_name(src: StringView, t: lex::Token): bool {
     let n = t.end - t.start;
-    if (n < 3 || n > 66 || src.byte(t.start) != b'"' || src.byte(t.end - 1) != b'"') {
+    if (
+        n < 3 || n > 66 || src.byte(t.start) != b'"' || src.byte(t.end - 1) != b'"'
+    ) {
         return false;
     }
     var i = t.start + 1;
     while (i + 1 < t.end) {
         let c = src.byte(i);
-        if ((c >= b'a' && c <= b'z') == false && (c >= b'0' && c <= b'9') == false && c != b'_' && c != b'-' && c != b'.') {
+        if (
+            (c >= b'a' && c <= b'z') == false && (c >= b'0' && c <= b'9') == false && c != b'_' &&
+                c != b'-' && c != b'.'
+        ) {
             return false;
         }
         i += 1;
@@ -1674,57 +1717,40 @@ fn predicate_value(src: StringView, predicate: lex::Token, value: lex::Token): b
         return feature_name(src, value);
     }
     if (is(src, predicate, "os")) {
-        return lex::text_equals(src, value, "windows") || lex::text_equals(src, value, "linux") || lex::text_equals(
-            src,
-            value,
-            "macos"
-        ) || lex::text_equals(src, value, "none") || lex::text_equals(src, value, "uefi");
+        return lex::text_equals(src, value, "windows") ||
+            lex::text_equals(src, value, "linux") || lex::text_equals(src, value, "macos") ||
+            lex::text_equals(src, value, "none") || lex::text_equals(src, value, "uefi");
     }
     if (is(src, predicate, "arch")) {
-        return lex::text_equals(src, value, "x86_64") || lex::text_equals(src, value, "aarch64") || lex::text_equals(
-            src,
-            value,
-            "riscv64"
-        );
+        return lex::text_equals(src, value, "x86_64") ||
+            lex::text_equals(src, value, "aarch64") || lex::text_equals(src, value, "riscv64");
     }
     if (is(src, predicate, "family")) {
-        return lex::text_equals(src, value, "posix") || lex::text_equals(src, value, "windows") || lex::text_equals(
-            src,
-            value,
-            "freestanding"
-        );
+        return lex::text_equals(src, value, "posix") ||
+            lex::text_equals(src, value, "windows") ||
+            lex::text_equals(src, value, "freestanding");
     }
     if (is(src, predicate, "abi")) {
-        return lex::text_equals(src, value, "msvc") || lex::text_equals(src, value, "sysv") || lex::text_equals(
-            src,
-            value,
-            "aapcs64"
-        ) || lex::text_equals(src, value, "darwin") || lex::text_equals(src, value, "efiapi");
+        return lex::text_equals(src, value, "msvc") || lex::text_equals(src, value, "sysv") ||
+            lex::text_equals(src, value, "aapcs64") || lex::text_equals(src, value, "darwin") ||
+            lex::text_equals(src, value, "efiapi");
     }
     if (is(src, predicate, "env")) {
-        return lex::text_equals(src, value, "msvc") || lex::text_equals(src, value, "gnu") || lex::text_equals(
-            src,
-            value,
-            "darwin"
-        ) || lex::text_equals(src, value, "none");
+        return lex::text_equals(src, value, "msvc") || lex::text_equals(src, value, "gnu") ||
+            lex::text_equals(src, value, "darwin") || lex::text_equals(src, value, "none");
     }
     if (is(src, predicate, "endian")) {
         return lex::text_equals(src, value, "little") || lex::text_equals(src, value, "big");
     }
-    return lex::text_equals(src, value, "16") || lex::text_equals(src, value, "32") || lex::text_equals(
-        src,
-        value,
-        "64"
-    );
+    return lex::text_equals(src, value, "16") || lex::text_equals(src, value, "32") ||
+        lex::text_equals(src, value, "64");
 }
 
 // C++ `condition_predicate` for a target predicate (not `build::`).
 fn target_predicate(src: StringView, t: lex::Token): bool {
-    return is(src, t, "os") || is(src, t, "arch") || is(src, t, "family") || is(src, t, "abi") || is(
-        src,
-        t,
-        "env"
-    ) || is(src, t, "endian") || is(src, t, "pointer_width") || is(src, t, "feature");
+    return is(src, t, "os") || is(src, t, "arch") || is(src, t, "family") || is(src, t, "abi") ||
+        is(src, t, "env") || is(src, t, "endian") || is(src, t, "pointer_width") ||
+        is(src, t, "feature");
 }
 
 // C++ `condition_leaf`: `("value")` after predicate `name` (`build` = a `build::` name).
@@ -1840,18 +1866,14 @@ fn annotation_stack(src: StringView, p: &mut Layout, ends_conds: bool, ends_user
         let space = p.tok;
         let colons = following(src, p);
         let word = lex::next(src, colons.end);
-        let build = at(src, p, "build") && is(src, colons, "::") && (spells(src, word, "feature") || spells(
-            src,
-            word,
-            "profile"
-        ) || spells(src, word, "test"));
+        let build = at(src, p, "build") && is(src, colons, "::") &&
+            (spells(src, word, "feature") || spells(src, word, "profile") ||
+                spells(src, word, "test"));
         if (at(src, p, "target") == false && build == false) {
             identifier(src, p);
-            let task_builtin = spells(src, space, "task") && at(src, p, "::") && is(
-                src,
-                lex::next(src, following(src, p).end),
-                "::"
-            ) == false && directive(src, space, following(src, p)) != 0;
+            let task_builtin = spells(src, space, "task") && at(src, p, "::") &&
+                is(src, lex::next(src, following(src, p).end), "::") == false &&
+                directive(src, space, following(src, p)) != 0;
             if (p.failed == 0 && (reserved_namespace(src, space) || task_builtin)) {
                 builtin_annotation(src, p, space);
                 if (ends_conds && p.failed == 0) {
@@ -1900,11 +1922,10 @@ fn at_condition(src: StringView, p: &mut Layout): bool {
         return false;
     }
     let word = lex::next(src, colons.end);
-    return spells(src, space, "target") || (spells(src, space, "build") && (spells(
-        src,
-        word,
-        "feature"
-    ) || spells(src, word, "profile") || spells(src, word, "test")));
+    return spells(src, space, "target") ||
+        (spells(src, space, "build") &&
+            (spells(src, word, "feature") || spells(src, word, "profile") ||
+                spells(src, word, "test")));
 }
 
 // H5.4b (C++ `gated_part`): the condition stack of a block statement, variant or match arm;
@@ -1926,11 +1947,10 @@ fn gated_part(src: StringView, p: &mut Layout) {
 // or payload-free contextual variant (`.name`). Must end at `,` or `)`.
 fn param_default(src: StringView, p: &mut Layout) {
     let kind = lex::code(p.tok.kind);
-    if (kind == 1 || kind == 2 || kind == 6 || at(src, p, "true") || at(src, p, "false") || at(
-        src,
-        p,
-        "null"
-    )) {
+    if (
+        kind == 1 || kind == 2 || kind == 6 || at(src, p, "true") || at(src, p, "false") ||
+            at(src, p, "null")
+    ) {
         take(src, p);
     } else if (kind == 5) {
         let first = src.byte(p.tok.start);
@@ -2037,7 +2057,9 @@ fn signature(src: StringView, p: &mut Layout) {
                 need(src, p, ":");
                 type_start = p.tok;
                 parse_type(src, p);
-                if (p.failed == 0 && at(src, p, ".") && spells(src, following(src, p), "{")) {
+                if (
+                    p.failed == 0 && at(src, p, ".") && spells(src, following(src, p), "{")
+                ) {
                     has_rv = true;
                     p.sig_has_receiver_view = true;
                     take(src, p);
@@ -2070,11 +2092,12 @@ fn signature(src: StringView, p: &mut Layout) {
                 }
             }
             // C++ E0124: a `params` type is exactly `Slice<T>` (not `SliceMut<T>`, no suffix).
-            if (is_params && (spells(src, type_start, "Slice") == false || spells(
-                src,
-                lex::next(src, type_start.end),
-                "<"
-            ) == false || src.byte(p.last_end - 1) != b'>')) {
+            if (
+                is_params &&
+                    (spells(src, type_start, "Slice") == false ||
+                        spells(src, lex::next(src, type_start.end), "<") == false ||
+                        src.byte(p.last_end - 1) != b'>')
+            ) {
                 fail(p);
             }
             if (eat(src, p, "=")) {
@@ -2157,11 +2180,10 @@ fn conformance_list(src: StringView, p: &mut Layout, allow_delegation: bool) {
                 return;
             }
             identifier(src, p);
-            if (at(src, p, ",") || at(src, p, ".") || at(src, p, "::") || at(src, p, "(") || at(
-                src,
-                p,
-                "["
-            )) {
+            if (
+                at(src, p, ",") || at(src, p, ".") || at(src, p, "::") || at(src, p, "(") ||
+                    at(src, p, "[")
+            ) {
                 fail(p);
                 return;
             }
@@ -2183,11 +2205,10 @@ fn qualifier_follows(src: StringView, p: &mut Layout): bool {
     var t = p.tok;
     while (true) {
         let kind = lex::code(t.kind);
-        if (kind == 4 || kind == 7 || is(src, t, "(") || is(src, t, ")") || is(src, t, "{") || is(
-            src,
-            t,
-            "}"
-        ) || is(src, t, ";") || is(src, t, "=")) {
+        if (
+            kind == 4 || kind == 7 || is(src, t, "(") || is(src, t, ")") || is(src, t, "{") ||
+                is(src, t, "}") || is(src, t, ";") || is(src, t, "=")
+        ) {
             return false;
         }
         if (is(src, t, "<")) {
@@ -2269,10 +2290,10 @@ fn receiver_tail(src: StringView, p: &mut Layout) {
         identifier(src, p);
         module_qualified = true;
     }
-    if (module_qualified == false && at(src, p, ".") == false && (at(src, p, "<") == false || qualifier_follows(
-        src,
-        p
-    ) == false)) {
+    if (
+        module_qualified == false && at(src, p, ".") == false &&
+            (at(src, p, "<") == false || qualifier_follows(src, p) == false)
+    ) {
         return;
     }
     fail(p);
@@ -2459,42 +2480,70 @@ fn interface_declaration(src: StringView, p: &mut Layout) {
         p.owner_end = until;
     }
     while (p.failed == 0 && at(src, p, "}") == false) {
+        let had_anns = at(src, p, "@");
+        if (had_anns) {
+            annotation_stack(src, p, true, true);
+        }
         // DF.3a: `ref type Item;` (std::iter::Iterator) admits a borrow-carrying type.
         if (eat(src, p, "ref")) {
+            if (had_anns) {
+                fail(p);
+                return;
+            }
             need(src, p, "type");
             identifier(src, p);
             associated_bounds(src, p);
             need(src, p, ";");
         } else if (eat(src, p, "type")) {
+            if (had_anns) {
+                fail(p);
+                return;
+            }
             identifier(src, p);
             associated_bounds(src, p);
             need(src, p, ";");
         } else if (eat(src, p, "const")) {
+            if (had_anns) {
+                fail(p);
+                return;
+            }
             identifier(src, p); // R4-11: `const NAME: T;` associated constant
             need(src, p, ":");
             parse_type(src, p);
             need(src, p, ";");
         } else {
+            if (had_anns) {
+                if (p.failed != 0) {
+                    return;
+                }
+                if (p.targeted) {
+                    fail(p);
+                    return;
+                }
+                p.user_anns = false;
+            }
             if (at(src, p, "static") && is_static_fn_prefix(src, p.tok)) {
                 fail(p);
                 return;
             }
             var req_async = false;
             let async_next = lex::next(src, p.tok.end);
-            if (spells(src, p.tok, "async") && (mod_then_fn(src, async_next) || (spells(
-                src,
-                async_next,
-                "unsafe"
-            ) && mod_then_fn(src, lex::next(src, async_next.end))))) {
+            if (
+                spells(src, p.tok, "async") &&
+                    (mod_then_fn(src, async_next) ||
+                        (spells(src, async_next, "unsafe") &&
+                            mod_then_fn(src, lex::next(src, async_next.end))))
+            ) {
                 take(src, p);
                 req_async = true;
             }
             eat(src, p, "unsafe");
-            if (req_async == false && spells(src, p.tok, "async") && mod_then_fn(
-                src,
-                lex::next(src, p.tok.end)
-            )) {
+            if (
+                req_async == false && spells(src, p.tok, "async") &&
+                    mod_then_fn(src, lex::next(src, p.tok.end))
+            ) {
                 take(src, p);
+                req_async = true;
             }
             var req_has_mod = false;
             if (is_receiver_mod(src, p.tok) && mod_then_fn(src, p.tok)) {
@@ -2504,6 +2553,17 @@ fn interface_declaration(src: StringView, p: &mut Layout) {
                     return;
                 }
                 req_has_mod = true;
+            }
+            if (had_anns) {
+                let task_bits = row_bit(22) | row_bit(23);
+                if (req_async == false && (p.directives & task_bits) != 0) {
+                    fail(p);
+                    return;
+                }
+                attach(p, to_function as u64);
+                if (p.failed != 0) {
+                    return;
+                }
             }
             need(src, p, "fn");
             let req_name = p.tok;
@@ -2739,18 +2799,18 @@ fn declaration(src: StringView, p: &mut Layout) {
     // DF.4a / R4-13 (C++ parser `linear_struct` / `linear_enum` / `ref_enum`): `linear struct`,
     // `[linear] ref struct`, `[linear] ref enum`, `linear enum`; plain words elsewhere.
     let after = lex::next(src, p.tok.end);
-    if (spells(src, p.tok, "linear") && (spells(src, after, "struct") || spells(
-        src,
-        after,
-        "enum"
-    ) || (spells(src, after, "ref") && (spells(src, lex::next(src, after.end), "struct") || spells(
-        src,
-        lex::next(src, after.end),
-        "enum"
-    ))))) {
+    if (
+        spells(src, p.tok, "linear") &&
+            (spells(src, after, "struct") || spells(src, after, "enum") ||
+                (spells(src, after, "ref") &&
+                    (spells(src, lex::next(src, after.end), "struct") ||
+                        spells(src, lex::next(src, after.end), "enum"))))
+    ) {
         eat(src, p, "linear");
     }
-    if (spells(src, p.tok, "ref") && spells(src, lex::next(src, p.tok.end), "enum")) {
+    if (
+        spells(src, p.tok, "ref") && spells(src, lex::next(src, p.tok.end), "enum")
+    ) {
         eat(src, p, "ref");
     }
     if (eat(src, p, "enum")) {
@@ -2767,11 +2827,12 @@ fn declaration(src: StringView, p: &mut Layout) {
     }
     // L-7 (C++ parser `reflect_struct`, D1065): `reflect struct` / `reflect c struct`; a plain
     // word elsewhere.
-    if (spells(src, p.tok, "reflect") && (spells(src, after, "struct") || (spells(
-        src,
-        after,
-        "c"
-    ) && spells(src, lex::next(src, after.end), "struct")))) {
+    if (
+        spells(src, p.tok, "reflect") &&
+            (spells(src, after, "struct") ||
+                (spells(src, after, "c") &&
+                    spells(src, lex::next(src, after.end), "struct")))
+    ) {
         eat(src, p, "reflect");
     }
     var c_record = false;
@@ -2804,7 +2865,9 @@ fn declaration(src: StringView, p: &mut Layout) {
         }
     }
     // R4b b6 (C++ parser `ref_struct`): `ref struct`; `ref` is a plain word elsewhere.
-    if (spells(src, p.tok, "ref") && spells(src, lex::next(src, p.tok.end), "struct")) {
+    if (
+        spells(src, p.tok, "ref") && spells(src, lex::next(src, p.tok.end), "struct")
+    ) {
         eat(src, p, "ref");
     }
     if (eat(src, p, "struct")) {
@@ -2812,11 +2875,10 @@ fn declaration(src: StringView, p: &mut Layout) {
         return;
     }
     // R5.7b (C++ parser `unsafe_interface`, D840): `unsafe interface I { .. }`.
-    if (spells(src, p.tok, "unsafe") && spells(
-        src,
-        lex::next(src, p.tok.end),
-        "interface"
-    )) {
+    if (
+        spells(src, p.tok, "unsafe") &&
+            spells(src, lex::next(src, p.tok.end), "interface")
+    ) {
         eat(src, p, "unsafe");
     }
     if (eat(src, p, "interface")) {
@@ -2824,11 +2886,10 @@ fn declaration(src: StringView, p: &mut Layout) {
         return;
     }
     // H4.3 / R8.5 (C++ parser): `[pub] [thread_local] static NAME: T = init;`.
-    if (spells(src, p.tok, "thread_local") && spells(
-        src,
-        lex::next(src, p.tok.end),
-        "static"
-    )) {
+    if (
+        spells(src, p.tok, "thread_local") &&
+            spells(src, lex::next(src, p.tok.end), "static")
+    ) {
         eat(src, p, "thread_local");
     }
     if (at(src, p, "static") && is_static_fn_prefix(src, p.tok)) {
@@ -2861,9 +2922,10 @@ fn declaration(src: StringView, p: &mut Layout) {
     // R6a.1 (C++ module loop): `extern C fn f(..): R;`, `export C [unsafe] fn f(..) {..}`.
     var imported = false;
     var c_abi = false;
-    if ((at(src, p, "extern") || at(src, p, "export")) && lex::code(
-        lex::next(src, p.tok.end).kind
-    ) == 0) {
+    if (
+        (at(src, p, "extern") || at(src, p, "export")) &&
+            lex::code(lex::next(src, p.tok.end).kind) == 0
+    ) {
         imported = at(src, p, "extern");
         c_abi = true;
         take(src, p);
@@ -2902,17 +2964,21 @@ fn declaration(src: StringView, p: &mut Layout) {
         written_unsafe = true;
     }
     // R9 (C++ parser): `[unsafe] async [unsafe] [mut|move] fn`.
-    if (spells(src, p.tok, "async") && (mod_then_fn(src, lex::next(src, p.tok.end)) || (spells(
-        src,
-        lex::next(src, p.tok.end),
-        "unsafe"
-    ) && mod_then_fn(src, lex::next(src, lex::next(src, p.tok.end).end))))) {
+    if (
+        spells(src, p.tok, "async") &&
+            (mod_then_fn(src, lex::next(src, p.tok.end)) ||
+                (spells(src, lex::next(src, p.tok.end), "unsafe") &&
+                    mod_then_fn(
+                        src,
+                        lex::next(src, lex::next(src, p.tok.end).end)
+                    )))
+    ) {
         take(src, p);
     }
-    if (written_unsafe == false && at(src, p, "unsafe") && mod_then_fn(
-        src,
-        lex::next(src, p.tok.end)
-    )) {
+    if (
+        written_unsafe == false && at(src, p, "unsafe") &&
+            mod_then_fn(src, lex::next(src, p.tok.end))
+    ) {
         take(src, p);
     }
     var has_receiver_mod = false;
@@ -2931,11 +2997,8 @@ fn declaration(src: StringView, p: &mut Layout) {
     var stopped_at_args = false;
     while (p.failed == 0 && eat(src, p, "::")) {
         let next_tok = lex::next(src, p.tok.end);
-        let allow_new = at(src, p, "new") && (is(src, next_tok, "::") == false && is(
-            src,
-            next_tok,
-            "."
-        ) == false);
+        let allow_new = at(src, p, "new") &&
+            (is(src, next_tok, "::") == false && is(src, next_tok, ".") == false);
         if (allow_new) {
             member_name(src, p);
             seg_count += 1;
@@ -3062,14 +3125,17 @@ fn declaration(src: StringView, p: &mut Layout) {
         }
     }
     p.locals.clear();
-    p.implicit_self = is_instance_method && destructor == false && c_abi == false && is_assoc_syntax == false && p.sig_has_receiver_view == false && p.sig_has_pin_self == false;
+    p.implicit_self = is_instance_method && destructor == false && c_abi == false &&
+        is_assoc_syntax == false && p.sig_has_receiver_view == false && p.sig_has_pin_self == false;
     var s: usize = 0;
     while (s < p.sig_params.len()) {
         p.locals.push(p.sig_params[s]);
         s += 1;
     }
     // H6.1: `extern <abi> fn f(..) { .. }` / `=> e;` is the body form; without one, an import.
-    if ((imported && at(src, p, "{") == false && at(src, p, "=>") == false) || p.builtin_fn) {
+    if (
+        (imported && at(src, p, "{") == false && at(src, p, "=>") == false) || p.builtin_fn
+    ) {
         need(src, p, ";"); // SA.6: `@runtime::builtin` has no body either
     } else if (eat(src, p, "=>")) {
         // R4b b2 (C++ `Parser::expression_body`): `=> e;`; `=> {` is E0003.
@@ -3105,7 +3171,9 @@ fn owner_params(src: StringView, p: &mut Layout, owner: lex::Token) {
             var depth: usize = 0;
             var u = t;
             while (true) {
-                if (lex::code(u.kind) == 4 || is(src, u, "{") || is(src, u, ";")) {
+                if (
+                    lex::code(u.kind) == 4 || is(src, u, "{") || is(src, u, ";")
+                ) {
                     return;
                 }
                 if (is(src, u, "<")) {
@@ -3202,9 +3270,10 @@ pub fn parse(src: StringView, p: &mut Layout) {
             // H2.3a: a module-level `static_assert(c, "m");` parses as the call the statement is.
             expression(src, p, 1, true, false);
             need(src, p, ";");
-        } else if (at(src, p, "test") && lex::code(following(src, p).kind) == 5 && src.byte(
-            following(src, p).start
-        ) == b'"') {
+        } else if (
+            at(src, p, "test") && lex::code(following(src, p).kind) == 5 &&
+                src.byte(following(src, p).start) == b'"'
+        ) {
             attach(p, to_test);
             take(src, p); // `test`
             let name_tok = p.tok;
@@ -3214,9 +3283,10 @@ pub fn parse(src: StringView, p: &mut Layout) {
             }
             if (eat(src, p, "panics")) {
                 let code_tok = p.tok;
-                if (lex::code(code_tok.kind) != 0 || code_tok.end - code_tok.start != 5 || src.byte(
-                    code_tok.start
-                ) != b'P') {
+                if (
+                    lex::code(code_tok.kind) != 0 || code_tok.end - code_tok.start != 5 ||
+                        src.byte(code_tok.start) != b'P'
+                ) {
                     fail(p);
                 } else {
                     var d: usize = 1;
@@ -3233,9 +3303,10 @@ pub fn parse(src: StringView, p: &mut Layout) {
             p.locals.clear();
             block_stmt(src, p);
             p.locals.clear();
-        } else if (at(src, p, "bench") && lex::code(following(src, p).kind) == 5 && src.byte(
-            following(src, p).start
-        ) == b'"') {
+        } else if (
+            at(src, p, "bench") && lex::code(following(src, p).kind) == 5 &&
+                src.byte(following(src, p).start) == b'"'
+        ) {
             take(src, p); // `bench`
             let name_tok = p.tok;
             take(src, p);
@@ -3294,16 +3365,9 @@ fn closure_literal(src: StringView, p: &mut Layout) {
             let name = p.tok;
             identifier(src, p);
             // C++ E0100 (names no enclosing parameter or local) / E0003 (captured twice).
-            let in_locals = named(src, name, &p.locals) || (p.implicit_self && is(
-                src,
-                name,
-                "self"
-            ));
-            if (p.failed == 0 && (in_locals == false || named(
-                src,
-                name,
-                &moves
-            ))) {
+            let in_locals = named(src, name, &p.locals) ||
+                (p.implicit_self && is(src, name, "self"));
+            if (p.failed == 0 && (in_locals == false || named(src, name, &moves))) {
                 fail(p);
                 return;
             }
@@ -3380,16 +3444,22 @@ fn precedence(src: StringView, p: &mut Layout): u32 {
     if (at(src, p, "==") || at(src, p, "!=")) {
         return 7;
     }
-    if (at(src, p, "<") || at(src, p, "<=") || at(src, p, ">") || at(src, p, ">=")) {
+    if (
+        at(src, p, "<") || at(src, p, "<=") || at(src, p, ">") || at(src, p, ">=")
+    ) {
         return 8;
     }
     if (at(src, p, "<<") || at(src, p, ">>")) {
         return 9;
     }
-    if (at(src, p, "+") || at(src, p, "-") || at(src, p, "+%") || at(src, p, "-%")) {
+    if (
+        at(src, p, "+") || at(src, p, "-") || at(src, p, "+%") || at(src, p, "-%")
+    ) {
         return 10;
     }
-    if (at(src, p, "*") || at(src, p, "/") || at(src, p, "%") || at(src, p, "*%")) {
+    if (
+        at(src, p, "*") || at(src, p, "/") || at(src, p, "%") || at(src, p, "*%")
+    ) {
         return 11;
     }
     return 0;
@@ -3405,7 +3475,9 @@ fn initializer(src: StringView, p: &mut Layout) {
                 break;
             }
             identifier(src, p);
-            if (at(src, p, ":") == false && (at(src, p, ",") || at(src, p, "}"))) {
+            if (
+                at(src, p, ":") == false && (at(src, p, ",") || at(src, p, "}"))
+            ) {
                 // Beta2026 field shorthand: `{ x }` == `{ x: x }`.
             } else {
                 need(src, p, ":");
@@ -3468,20 +3540,14 @@ fn match_arm(src: StringView, p: &mut Layout): bool {
 // `T {`, `m::T {`, `Pair<u8> {` struct pattern prefix (C++ `typed_struct_pattern_follows`).
 fn typed_struct_pattern_follows(src: StringView, p: &mut Layout): bool {
     let next = following(src, p);
-    return lex::code(p.tok.kind) == 0 && (is(src, next, "{") || is(src, next, "::") || is(
-        src,
-        next,
-        "<"
-    ));
+    return lex::code(p.tok.kind) == 0 &&
+        (is(src, next, "{") || is(src, next, "::") || is(src, next, "<"));
 }
 
 // Beta2026: `Type::Variant` / `mod::Enum::Variant` pattern prefix.
 fn qualified_variant_pattern_follows(src: StringView, p: &mut Layout): bool {
-    return lex::code(p.tok.kind) == 0 && reserved(src, p) == false && is(
-        src,
-        following(src, p),
-        "::"
-    );
+    return lex::code(p.tok.kind) == 0 && reserved(src, p) == false &&
+        is(src, following(src, p), "::");
 }
 
 // Beta2026: `C++ QualifiedStructPatternFollows`: qualified path ending in `<` or `{ .. }`.
@@ -3512,7 +3578,9 @@ fn qualified_struct_pattern_follows(src: StringView, p: &mut Layout): bool {
     var prev = t;
     t = lex::next(src, t.end);
     while (lex::code(t.kind) != 4 && lex::code(t.kind) != 7) {
-        if (depth == 1 && is(src, t, "..") && (is(src, prev, "{") || is(src, prev, ","))) {
+        if (
+            depth == 1 && is(src, t, "..") && (is(src, prev, "{") || is(src, prev, ","))
+        ) {
             return true;
         }
         if (is(src, t, "{") || is(src, t, "(") || is(src, t, "[")) {
@@ -3603,10 +3671,10 @@ fn sub_match_pattern(src: StringView, p: &mut Layout) {
         p.depth -= 1;
         return;
     }
-    if (qualified_variant_pattern_follows(src, p) && qualified_struct_pattern_follows(
-        src,
-        p
-    ) == false) {
+    if (
+        qualified_variant_pattern_follows(src, p) &&
+            qualified_struct_pattern_follows(src, p) == false
+    ) {
         path(src, p);
         if (at(src, p, "{")) {
             mark_here(p, list);
@@ -3712,10 +3780,11 @@ fn match_pattern(src: StringView, p: &mut Layout) {
     if (eat(src, p, "_")) {
         return;
     }
-    if (at(src, p, ".") || result_pattern_follows(src, p) || (qualified_variant_pattern_follows(
-        src,
-        p
-    ) && qualified_struct_pattern_follows(src, p) == false)) {
+    if (
+        at(src, p, ".") || result_pattern_follows(src, p) ||
+            (qualified_variant_pattern_follows(src, p) &&
+                qualified_struct_pattern_follows(src, p) == false)
+    ) {
         let start = p.locals.len();
         sub_match_pattern(src, p);
         if (p.failed != 0 || at(src, p, "|") == false) {
@@ -3724,13 +3793,11 @@ fn match_pattern(src: StringView, p: &mut Layout) {
         sort_bindings(src, p, start);
         let end = p.locals.len();
         while (p.failed == 0 && eat(src, p, "|")) {
-            if (at(src, p, ".") == false && result_pattern_follows(
-                src,
-                p
-            ) == false && (qualified_variant_pattern_follows(
-                src,
-                p
-            ) == false || qualified_struct_pattern_follows(src, p))) {
+            if (
+                at(src, p, ".") == false && result_pattern_follows(src, p) == false &&
+                    (qualified_variant_pattern_follows(src, p) == false ||
+                        qualified_struct_pattern_follows(src, p))
+            ) {
                 fail(p);
                 return;
             }
@@ -3770,7 +3837,9 @@ fn match_expression(src: StringView, p: &mut Layout): bool {
     expression(src, p, 1, false, false);
     mark_need(src, p, "{", match_role);
     var blocks = false;
-    while (p.failed == 0 && at(src, p, "}") == false && lex::code(p.tok.kind) != 4) {
+    while (
+        p.failed == 0 && at(src, p, "}") == false && lex::code(p.tok.kind) != 4
+    ) {
         if (match_arm(src, p)) {
             blocks = true;
         }
@@ -3788,11 +3857,15 @@ fn if_arm(src: StringView, p: &mut Layout) {
     mark_need(src, p, "{", if_arm_role);
     let outer_locals = p.locals.len();
     let outer_tail = p.tail_allowed;
-    while (p.failed == 0 && at(src, p, "}") == false && lex::code(p.tok.kind) != 4) {
+    while (
+        p.failed == 0 && at(src, p, "}") == false && lex::code(p.tok.kind) != 4
+    ) {
         p.tail_allowed = true;
         p.tail_found = false;
         let next = following(src, p);
-        if (at(src, p, "if") && is(src, next, "(") == false && is(src, next, "let") == false) {
+        if (
+            at(src, p, "if") && is(src, next, "(") == false && is(src, next, "let") == false
+        ) {
             simple(src, p, true);
         } else {
             statement(src, p);
@@ -3862,7 +3935,9 @@ fn raw_address_follows(src: StringView, p: &mut Layout): bool {
     }
     let next = following(src, p);
     let kind = lex::code(next.kind);
-    if (kind == 1 || kind == 5 || kind == 6 || is(src, next, "*") || is(src, next, "(")) {
+    if (
+        kind == 1 || kind == 5 || kind == 6 || is(src, next, "*") || is(src, next, "(")
+    ) {
         return true;
     }
     if (kind != 0) {
@@ -3872,15 +3947,10 @@ fn raw_address_follows(src: StringView, p: &mut Layout): bool {
     p.tok = next;
     let keyword = reserved(src, p);
     p.tok = saved;
-    return keyword == false || is(src, next, "mut") || is(src, next, "true") || is(
-        src,
-        next,
-        "false"
-    ) || is(src, next, "null") || is(src, next, "move") || is(src, next, "new") || is(
-        src,
-        next,
-        "match"
-    ) || is(src, next, "try") || is(src, next, "await");
+    return keyword == false || is(src, next, "mut") || is(src, next, "true") ||
+        is(src, next, "false") || is(src, next, "null") || is(src, next, "move") ||
+        is(src, next, "new") || is(src, next, "match") || is(src, next, "try") ||
+        is(src, next, "await");
 }
 
 const shorthand_none: u32 = 0;
@@ -3895,7 +3965,9 @@ fn shorthand_return_arrow_follows(src: StringView, colon_tok: lex::Token): bool 
     var count: usize = 0;
     var t = lex::next(src, colon_tok.end);
     while (count < 64 && lex::code(t.kind) != 4 && lex::code(t.kind) != 7) {
-        if (is(src, t, "{") || is(src, t, "}") || (is(src, t, ";") && bracket == 0)) {
+        if (
+            is(src, t, "{") || is(src, t, "}") || (is(src, t, ";") && bracket == 0)
+        ) {
             return false;
         }
         if (is(src, t, "(")) {
@@ -3914,7 +3986,9 @@ fn shorthand_return_arrow_follows(src: StringView, colon_tok: lex::Token): bool 
             bracket -= 1;
         } else if (is(src, t, "<")) {
             angle += 1;
-        } else if (angle > 0 && lex::code(t.kind) == 3 && src.byte(t.start) == b'>') {
+        } else if (
+            angle > 0 && lex::code(t.kind) == 3 && src.byte(t.start) == b'>'
+        ) {
             var closes: usize = 0;
             while (closes < t.end - t.start && src.byte(t.start + closes) == b'>') {
                 closes += 1;
@@ -4005,7 +4079,9 @@ fn shorthand_closure_kind(src: StringView, first: lex::Token, after: lex::Token)
     var s = after;
     var scanned: usize = 0;
     while (scanned < 256 && lex::code(s.kind) != 4 && lex::code(s.kind) != 7) {
-        if (is(src, s, "{") || is(src, s, "}") || (is(src, s, ";") && bracket_depth == 0)) {
+        if (
+            is(src, s, "{") || is(src, s, "}") || (is(src, s, ";") && bracket_depth == 0)
+        ) {
             return shorthand_none;
         }
         if (is(src, s, "(")) {
@@ -4039,11 +4115,11 @@ fn shorthand_closure_kind(src: StringView, first: lex::Token, after: lex::Token)
                 }
             } else if (is(src, s, ":") && lex::code(prev.kind) == 0) {
                 saw_type_or_mod = true;
-            } else if (lex::code(s.kind) == 0 && (is(src, s, "var") || is(src, s, "pin") || is(
-                src,
-                s,
-                "params"
-            ) || is(src, s, "move"))) {
+            } else if (
+                lex::code(s.kind) == 0 &&
+                    (is(src, s, "var") || is(src, s, "pin") || is(src, s, "params") ||
+                        is(src, s, "move"))
+            ) {
                 saw_type_or_mod = true;
             }
         }
@@ -4101,14 +4177,63 @@ fn parse_shorthand_closure(src: StringView, p: &mut Layout, parenthesized: bool)
     }
 }
 
+fn closure_inline_annotation(src: StringView, p: &mut Layout): bool {
+    let saved_directives = p.directives;
+    let saved_targeted = p.targeted;
+    let saved_user_anns = p.user_anns;
+    let saved_task_or_codegen = p.task_or_codegen;
+    p.directives = 0;
+    p.targeted = false;
+    p.user_anns = false;
+    p.task_or_codegen = false;
+    annotation_stack(src, p, false, false);
+    let allowed_closure = row_bit(29) | row_bit(30);
+    let bad_closure_ann = p.failed != 0 || p.targeted || p.user_anns || p.directives == 0 ||
+        (p.directives & allowed_closure) != p.directives ||
+        ((p.directives & row_bit(29)) != 0 && (p.directives & row_bit(30)) != 0);
+    p.directives = saved_directives;
+    p.targeted = saved_targeted;
+    p.user_anns = saved_user_anns;
+    p.task_or_codegen = saved_task_or_codegen;
+    if (bad_closure_ann) {
+        fail(p);
+        return false;
+    }
+    return true;
+}
+
 fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool): u32 {
     let kind = lex::code(p.tok.kind);
     if (at(src, p, "@")) {
-        if (spells(src, following(src, p), "build") == false) {
-            fail(p); // annotations only on declarations (E0122)
+        if (spells(src, following(src, p), "build")) {
+            embedding(src, p); // L4: `@build::embed("file")`, an integer-kind literal
             return shape_other;
         }
-        embedding(src, p); // L4: `@build::embed("file")`, an integer-kind literal
+        if (closure_inline_annotation(src, p) == false) {
+            return shape_other;
+        }
+        if (spells(src, p.tok, "async") && spells(src, following(src, p), "fn")) {
+            take(src, p);
+            take(src, p);
+            closure_literal(src, p);
+            return shape_closure;
+        }
+        if (eat(src, p, "fn")) {
+            closure_literal(src, p);
+            return shape_closure;
+        }
+        if (p.disallow_shorthand == false) {
+            let sc = shorthand_closure_kind(src, p.tok, following(src, p));
+            if (sc == shorthand_invalid) {
+                fail(p);
+                return shape_closure;
+            }
+            if (sc != shorthand_none) {
+                parse_shorthand_closure(src, p, sc == shorthand_paren);
+                return shape_closure;
+            }
+        }
+        fail(p);
         return shape_other;
     }
     if (spells(src, p.tok, "async") && spells(src, following(src, p), "fn")) {
@@ -4151,11 +4276,8 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
         mark_here(p, prefix);
         take(src, p);
         let next_tok = following(src, p);
-        let contextual_new = at(src, p, "new") && (is(src, next_tok, "(") || is(
-            src,
-            next_tok,
-            "<"
-        ));
+        let contextual_new = at(src, p, "new") &&
+            (is(src, next_tok, "(") || is(src, next_tok, "<"));
         if (contextual_new) {
             member_name(src, p);
         } else {
@@ -4175,7 +4297,9 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
             p.disallow_shorthand = false;
             if (at(src, p, ")") == false) {
                 while (p.failed == 0) {
-                    if (lex::code(p.tok.kind) == 0 && is(src, following(src, p), ":")) {
+                    if (
+                        lex::code(p.tok.kind) == 0 && is(src, following(src, p), ":")
+                    ) {
                         fail(p);
                         p.disallow_shorthand = saved_ds;
                         return shape_other;
@@ -4202,6 +4326,25 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
         return shape_variant;
     }
     if (eat(src, p, "new")) {
+        if (at(src, p, "@")) {
+            if (closure_inline_annotation(src, p) == false) {
+                return shape_other;
+            }
+            if (
+                spells(src, p.tok, "async") && spells(src, following(src, p), "fn")
+            ) {
+                take(src, p);
+                take(src, p);
+                closure_literal(src, p);
+                return shape_closure;
+            }
+            if (eat(src, p, "fn")) {
+                closure_literal(src, p);
+                return shape_closure;
+            }
+            fail(p);
+            return shape_other;
+        }
         if (spells(src, p.tok, "async") && spells(src, following(src, p), "fn")) {
             take(src, p);
             take(src, p);
@@ -4242,11 +4385,10 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
         }
         return shape_place;
     }
-    if (at(src, p, "-") || at(src, p, "-%") || at(src, p, "+") || at(src, p, "!") || at(
-        src,
-        p,
-        "~"
-    )) {
+    if (
+        at(src, p, "-") || at(src, p, "-%") || at(src, p, "+") || at(src, p, "!") ||
+            at(src, p, "~")
+    ) {
         mark_here(p, prefix);
         take(src, p);
         expression(src, p, 12, named, false);
@@ -4276,7 +4418,9 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
             }
             mark(p, opening, list);
             while (p.failed == 0 && at(src, p, ")") == false) {
-                if (lex::code(p.tok.kind) == 0 && is(src, following(src, p), ":")) {
+                if (
+                    lex::code(p.tok.kind) == 0 && is(src, following(src, p), ":")
+                ) {
                     fail(p);
                 }
                 expression(src, p, 1, true, false);
@@ -4314,11 +4458,10 @@ fn primary(src: StringView, p: &mut Layout, named: bool, statement_match: bool):
     }
     // Literals: number, float, text (incl. `$"` holes: parsed, but the C++ hole parser has no
     // layout sink), char.
-    if (kind == 1 || kind == 2 || kind == 5 || kind == 6 || at(src, p, "true") || at(
-        src,
-        p,
-        "false"
-    ) || at(src, p, "null")) {
+    if (
+        kind == 1 || kind == 2 || kind == 5 || kind == 6 || at(src, p, "true") ||
+            at(src, p, "false") || at(src, p, "null")
+    ) {
         if (kind == 5 && src.byte(p.tok.start) == b'$') {
             interpolation(src, p);
         }
@@ -4404,9 +4547,12 @@ fn interpolation(src: StringView, p: &mut Layout) {
         // SAFETY: `masked` is `src` bytes with each hole replaced by U+0001; holes start and
         // end at ASCII braces, so it stays well-formed UTF-8 when `src` is.
         unsafe {
-            if (ones != holes || lex::raw_shape_ok(
-                StringView::from_utf8_unchecked(masked.as_slice())
-            ) == false) {
+            if (
+                ones != holes ||
+                    lex::raw_shape_ok(
+                        StringView::from_utf8_unchecked(masked.as_slice())
+                    ) == false
+            ) {
                 fail(p);
             }
         }
@@ -4517,9 +4663,8 @@ fn expression(
     }
     var shape = primary(src, p, named, statement_match);
     // A name path that took `<..>` (`Type<T>.m`) keeps them on the type: no method args after.
-    var name_args = (shape == shape_name || shape == shape_paren_name) && p.last_end > 0 && src.byte(
-        p.last_end - 1
-    ) == b'>';
+    var name_args = (shape == shape_name || shape == shape_paren_name) && p.last_end > 0 &&
+        src.byte(p.last_end - 1) == b'>';
     if (shape == shape_statement_match) {
         p.depth -= 1;
         return shape_match;
@@ -4565,7 +4710,9 @@ fn expression(
             fail(p); // `::` qualifies modules / type-level paths only
             break;
         }
-        if (named && (shape == shape_name || shape == shape_paren_name) && at(src, p, "{")) {
+        if (
+            named && (shape == shape_name || shape == shape_paren_name) && at(src, p, "{")
+        ) {
             mark_here(p, list);
             take(src, p);
             initializer(src, p);
@@ -4584,7 +4731,9 @@ fn expression(
             p.disallow_shorthand = false;
             if (at(src, p, ")") == false) {
                 while (p.failed == 0) {
-                    if (lex::code(p.tok.kind) == 0 && is(src, following(src, p), ":")) {
+                    if (
+                        lex::code(p.tok.kind) == 0 && is(src, following(src, p), ":")
+                    ) {
                         fail(p);
                         break;
                     }
@@ -4655,7 +4804,10 @@ fn expression(
                             idx = dot + 2;
                             while (idx < tok.end && valid_rest) {
                                 let c = src.byte(idx);
-                                if (ascii::is_alpha(c) == false && ascii::is_digit(c) == false && c != b'_') {
+                                if (
+                                    ascii::is_alpha(c) == false && ascii::is_digit(c) == false &&
+                                        c != b'_'
+                                ) {
                                     valid_rest = false;
                                 }
                                 idx += 1;
@@ -4808,11 +4960,8 @@ fn fail_open(p: &mut Layout, head: usize, count: usize) {
 fn scan_reserved(src: StringView, p: &mut Layout, t: lex::Token): bool {
     let saved = p.tok;
     p.tok = t;
-    let result = reserved(src, p) && is(src, t, "mut") == false && is(src, t, "own") == false && is(
-        src,
-        t,
-        "fails"
-    ) == false;
+    let result = reserved(src, p) && is(src, t, "mut") == false && is(src, t, "own") == false &&
+        is(src, t, "fails") == false;
     p.tok = saved;
     return result;
 }
@@ -4830,11 +4979,8 @@ fn scan_function_type(src: StringView, t: lex::Token, before: lex::Token): bool 
 
 // The token before a type that starts inside a type-argument list.
 fn scan_type_start(src: StringView, before: lex::Token): bool {
-    return is(src, before, "<") || is(src, before, ",") || is(src, before, "(") || is(
-        src,
-        before,
-        "&"
-    ) || is(src, before, ":") || is(src, before, "fails");
+    return is(src, before, "<") || is(src, before, ",") || is(src, before, "(") ||
+        is(src, before, "&") || is(src, before, ":") || is(src, before, "fails");
 }
 
 // R4d d2: the `): R` result colon of a function pointer type.
@@ -4893,15 +5039,11 @@ fn scan_type_arguments(src: StringView, p: &mut Layout) {
                         let next = lex::next(src, t.end);
                         // D-C369 (H6.1b): `f<u32>` as a value ends at `;` `,` `)` `]`
                         // (C++ parser.cpp; no comparison does: `a < b > ;` is no expression).
-                        closes = is(src, next, "(") || is(src, next, ".") || is(src, next, "::") || is(
-                            src,
-                            next,
-                            "{"
-                        ) || is(src, next, ";") || is(src, next, ",") || is(src, next, ")") || is(
-                            src,
-                            next,
-                            "]"
-                        );
+                        // FR-47 / FR-52: also at `}` (`{ value: keep<T> }`, `{ keep<T> }`).
+                        closes = is(src, next, "(") || is(src, next, ".") ||
+                            is(src, next, "::") || is(src, next, "{") || is(src, next, "}") ||
+                            is(src, next, ";") || is(src, next, ",") || is(src, next, ")") ||
+                            is(src, next, "]");
                     }
                     let at = p.open[count - 1].at;
                     if (closes) {
@@ -4915,15 +5057,13 @@ fn scan_type_arguments(src: StringView, p: &mut Layout) {
         } else if (is(src, t, "(")) {
             // Only `own Fn(..)` is unambiguous. Both Fn(x) and &Fn(x) can be expressions.
             let owned_callback = is(src, earlier, "own") && fn_interface_name(src, before);
-            if (first == false && (is(src, before, "<") || is(src, before, ",") || is(
-                src,
-                before,
-                "("
-            ) || is(src, before, "&") || is(src, before, "mut") || is(src, before, "own") || is(
-                src,
-                before,
-                "fn"
-            ) || is(src, before, ":") || is(src, before, "fails") || owned_callback)) {
+            if (
+                first == false &&
+                    (is(src, before, "<") || is(src, before, ",") || is(src, before, "(") ||
+                        is(src, before, "&") || is(src, before, "mut") ||
+                        is(src, before, "own") || is(src, before, "fn") ||
+                        is(src, before, ":") || is(src, before, "fails") || owned_callback)
+            ) {
                 parens += 1;
             } else {
                 fail_open(p, head, count);
@@ -4939,9 +5079,10 @@ fn scan_type_arguments(src: StringView, p: &mut Layout) {
             parens -= 1;
         } else if (is(src, t, "-")) {
             let next = lex::next(src, t.end);
-            if ((is(src, before, "<") == false && is(src, before, ",") == false) || lex::code(
-                next.kind
-            ) != 1) {
+            if (
+                (is(src, before, "<") == false && is(src, before, ",") == false) ||
+                    lex::code(next.kind) != 1
+            ) {
                 fail_open(p, head, count);
                 head = count;
             }
@@ -4949,77 +5090,62 @@ fn scan_type_arguments(src: StringView, p: &mut Layout) {
             // H2.3a: a postfix pointer (`size_of<u8*>()`, `T*?`), never `b * c`: the next
             // token must end or continue a type, not start an operand.
             let next = lex::next(src, t.end);
-            if (is(src, next, ">") == false && is(src, next, ">>") == false && is(src, next, ",") == false && is(
-                src,
-                next,
-                "*"
-            ) == false && is(src, next, "?") == false && is(src, next, "[") == false && is(
-                src,
-                next,
-                ")"
-            ) == false && is(src, next, "fails") == false) {
+            if (
+                is(src, next, ">") == false && is(src, next, ">>") == false &&
+                    is(src, next, ",") == false && is(src, next, "*") == false &&
+                    is(src, next, "?") == false && is(src, next, "[") == false &&
+                    is(src, next, ")") == false && is(src, next, "fails") == false
+            ) {
                 fail_open(p, head, count);
                 head = count;
             }
         } else if (kind == 0) {
             // H2.3a: `const` of a `const T*` pointee in a type argument.
-            let pointee = is(src, t, "const") && (is(src, before, "<") || is(src, before, ",") || is(
-                src,
-                before,
-                "("
-            ) || is(src, before, ":") || is(src, before, "fails"));
+            let pointee = is(src, t, "const") &&
+                (is(src, before, "<") || is(src, before, ",") || is(src, before, "(") ||
+                    is(src, before, ":") || is(src, before, "fails"));
             // H9.2: `extern C fn(A): R` (`lib.symbol<extern C fn(c_int): c_int>(..)`).
-            let c_function = is(src, t, "fn") && abi_word(src, before) && is(
-                src,
-                earlier,
-                "extern"
-            ) && is(src, lex::next(src, t.end), "(");
-            let extern_type = is(src, t, "extern") && abi_word(src, lex::next(src, t.end)) && scan_type_start(
-                src,
-                before
-            );
-            if (pointee == false && scan_function_type(src, t, before) == false && c_function == false && extern_type == false && scan_reserved(
-                src,
-                p,
-                t
-            )) {
+            let c_function = is(src, t, "fn") && abi_word(src, before) &&
+                is(src, earlier, "extern") && is(src, lex::next(src, t.end), "(");
+            let extern_type = is(src, t, "extern") &&
+                abi_word(src, lex::next(src, t.end)) && scan_type_start(src, before);
+            if (
+                pointee == false && scan_function_type(src, t, before) == false &&
+                    c_function == false && extern_type == false && scan_reserved(src, p, t)
+            ) {
                 fail_open(p, head, count);
                 head = count;
             }
-        } else if (is(src, t, "...") && parens > 0 && (is(src, before, ",") || is(
-            src,
-            before,
-            "("
-        ))) {
+        } else if (
+            is(src, t, "...") && parens > 0 &&
+                (is(src, before, ",") || is(src, before, "("))
+        ) {
             // H9.2: a C variadic pointer type's `...` (`extern C fn(A, ...)`).
-        } else if (dot_assoc == 2 && is(src, t, ".") && is(src, lex::next(src, t.end), "Op")) {
+        } else if (
+            dot_assoc == 2 && is(src, t, ".") && is(src, lex::next(src, t.end), "Op")
+        ) {
             // L10.10 (D1138): `H.m.Op` / `Self.m.Op` async operation associated type.
-        } else if (is(src, t, ".") && lex::code(lex::next(src, t.end).kind) == 0 && (is(
-            src,
-            before,
-            "Self"
-        ) || type_parameter(src, p, before))) {
+        } else if (
+            is(src, t, ".") && lex::code(lex::next(src, t.end).kind) == 0 &&
+                (is(src, before, "Self") || type_parameter(src, p, before))
+        ) {
             // RF2.d.6 (F-045): `B.Cl` an associated type of `Self` or a type parameter.
-        } else if (kind != 1 && kind != 6 && is(src, t, "::") == false && (scan_result_colon(
-            src,
-            t,
-            before
-        ) == false || parens < 0) && is(src, t, ",") == false && is(src, t, "&") == false && is(
-            src,
-            t,
-            "?"
-        ) == false && is(src, t, "[") == false && is(src, t, "]") == false) {
+        } else if (
+            kind != 1 && kind != 6 && is(src, t, "::") == false &&
+                (scan_result_colon(src, t, before) == false || parens < 0) &&
+                is(src, t, ",") == false && is(src, t, "&") == false &&
+                is(src, t, "?") == false && is(src, t, "[") == false && is(src, t, "]") == false
+        ) {
             fail_open(p, head, count);
             head = count;
         }
         if (head == count) {
             return;
         }
-        if (is(src, t, ".") && lex::code(lex::next(src, t.end).kind) == 0 && (is(
-            src,
-            before,
-            "Self"
-        ) || type_parameter(src, p, before))) {
+        if (
+            is(src, t, ".") && lex::code(lex::next(src, t.end).kind) == 0 &&
+                (is(src, before, "Self") || type_parameter(src, p, before))
+        ) {
             dot_assoc = 1;
         } else if (dot_assoc == 1 && kind == 0) {
             dot_assoc = 2;
@@ -5059,7 +5185,9 @@ fn block_stmt(src: StringView, p: &mut Layout) {
     let outer_locals = p.locals.len();
     let outer_tail = p.tail_allowed;
     p.tail_allowed = false;
-    while (p.failed == 0 && at(src, p, "}") == false && lex::code(p.tok.kind) != 4) {
+    while (
+        p.failed == 0 && at(src, p, "}") == false && lex::code(p.tok.kind) != 4
+    ) {
         statement(src, p);
     }
     p.tail_allowed = outer_tail;
@@ -5071,15 +5199,10 @@ fn block_stmt(src: StringView, p: &mut Layout) {
 }
 
 fn assignment(src: StringView, p: &mut Layout): bool {
-    return at(src, p, "=") || at(src, p, "+=") || at(src, p, "-=") || at(src, p, "*=") || at(
-        src,
-        p,
-        "/="
-    ) || at(src, p, "%=") || at(src, p, "&=") || at(src, p, "|=") || at(src, p, "^=") || at(
-        src,
-        p,
-        "<<="
-    ) || at(src, p, ">>=") || at(src, p, "+%=") || at(src, p, "-%=") || at(src, p, "*%=");
+    return at(src, p, "=") || at(src, p, "+=") || at(src, p, "-=") || at(src, p, "*=") ||
+        at(src, p, "/=") || at(src, p, "%=") || at(src, p, "&=") || at(src, p, "|=") ||
+        at(src, p, "^=") || at(src, p, "<<=") || at(src, p, ">>=") || at(src, p, "+%=") ||
+        at(src, p, "-%=") || at(src, p, "*%=");
 }
 
 // Destructuring element (C++ `parse_binding_element`).
@@ -5182,13 +5305,17 @@ fn value_expression(src: StringView, p: &mut Layout) {
 
 /// `Parser::simple`: a binding, an expression or an assignment, `;` when `semicolon`.
 fn simple(src: StringView, p: &mut Layout, semicolon: bool) {
-    if (at(src, p, "async") &&
-        (is(src, following(src, p), "let") || is(src, following(src, p), "var"))) {
+    if (
+        at(src, p, "async") &&
+            (is(src, following(src, p), "let") || is(src, following(src, p), "var"))
+    ) {
         take(src, p);
     }
     let is_var = at(src, p, "var");
     if (eat(src, p, "let") || eat(src, p, "var")) {
-        if (at(src, p, "(") || at(src, p, "{") || typed_struct_pattern_follows(src, p)) {
+        if (
+            at(src, p, "(") || at(src, p, "{") || typed_struct_pattern_follows(src, p)
+        ) {
             binding_pattern(src, p, is_var);
             if (eat(src, p, ":")) {
                 parse_type(src, p);
@@ -5213,7 +5340,10 @@ fn simple(src: StringView, p: &mut Layout, semicolon: bool) {
     } else {
         let shape = expression(src, p, 1, true, false);
         if (assignment(src, p)) {
-            if (shape != shape_name && shape != shape_paren_name && shape != shape_member && shape != shape_place) {
+            if (
+                shape != shape_name && shape != shape_paren_name && shape != shape_member &&
+                    shape != shape_place
+            ) {
                 fail(p); // C++ E0106: assignment requires an addressable place
             }
             take(src, p);
@@ -5281,13 +5411,15 @@ fn statement(src: StringView, p: &mut Layout) {
 // True when `for (` begins a `PATTERN in` loop (C++ `for_in_pattern_follows`).
 fn for_in_pattern_follows(src: StringView, p: &mut Layout): bool {
     let next = following(src, p);
-    if (lex::code(p.tok.kind) == 0 && (is(src, next, "in") || is(src, next, ","))) {
+    if (
+        lex::code(p.tok.kind) == 0 && (is(src, next, "in") || is(src, next, ","))
+    ) {
         return true;
     }
-    if (at(src, p, "(") == false && at(src, p, "{") == false && typed_struct_pattern_follows(
-        src,
-        p
-    ) == false) {
+    if (
+        at(src, p, "(") == false && at(src, p, "{") == false &&
+            typed_struct_pattern_follows(src, p) == false
+    ) {
         return false;
     }
     var t = p.tok;
@@ -5317,7 +5449,9 @@ fn for_in_pattern_follows(src: StringView, p: &mut Layout): bool {
             brace -= 1;
         } else if (is(src, t, "<")) {
             angle += 1;
-        } else if (lex::code(t.kind) == 3 && src.byte(t.start) == b'>' && angle > 0) {
+        } else if (
+            lex::code(t.kind) == 3 && src.byte(t.start) == b'>' && angle > 0
+        ) {
             var k = t.start;
             while (k < t.end && src.byte(k) == b'>' && angle > 0) {
                 angle -= 1;
@@ -5358,7 +5492,9 @@ fn statement_body(src: StringView, p: &mut Layout) {
         take(src, p);
         take(src, p);
         let const_for = at(src, p, "const") && is(src, following(src, p), "for");
-        if (at(src, p, "while") == false && at(src, p, "for") == false && const_for == false) {
+        if (
+            at(src, p, "while") == false && at(src, p, "for") == false && const_for == false
+        ) {
             fail(p);
             return;
         }
@@ -5413,7 +5549,9 @@ fn statement_body(src: StringView, p: &mut Layout) {
         if (for_in_pattern_follows(src, p)) {
             // L1 / L2: `for (x in xs)` / `for ((i, x) in xs.enumerate())` / `for ({ x, y } in pts)`.
             let outer_locals = p.locals.len();
-            if (at(src, p, "(") || at(src, p, "{") || typed_struct_pattern_follows(src, p)) {
+            if (
+                at(src, p, "(") || at(src, p, "{") || typed_struct_pattern_follows(src, p)
+            ) {
                 binding_pattern(src, p, false);
             } else {
                 let name = p.tok;
@@ -5486,7 +5624,9 @@ fn statement_body(src: StringView, p: &mut Layout) {
     if (at(src, p, "consume")) {
         let next = following(src, p);
         let after = lex::next(src, next.end);
-        if (lex::code(next.kind) == 0 && (is(src, next, "self") || is(src, after, ";"))) {
+        if (
+            lex::code(next.kind) == 0 && (is(src, next, "self") || is(src, after, ";"))
+        ) {
             take(src, p);
             let target = p.tok;
             identifier(src, p);

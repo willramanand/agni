@@ -15,6 +15,16 @@
 namespace Agni::ConstEval::Internal
 {
 
+auto Machine::SiteModule() const -> const std::string&
+{
+    if (m_SiteModuleOverride)
+    {
+        return *m_SiteModuleOverride;
+    }
+    static const std::string k_Empty;
+    return m_Generics ? m_Generics->m_SiteModule : k_Empty;
+}
+
 auto Machine::FindMetaScope(int sym) const -> const Machine::MetaScope*
 {
     for (auto it = m_MetaScopes.rbegin(); it != m_MetaScopes.rend(); ++it)
@@ -60,8 +70,44 @@ auto Machine::SubstituteMeta(const Type& t) const -> Type
 
 auto Machine::Concrete(const Type& t) const -> Type
 {
-    const Type k_Substituted = m_InstanceOf ? m_Generics->m_Substitute(*m_InstanceOf, m_InstanceArgs, t) : t;
-    return SubstituteMeta(k_Substituted);
+    if (m_Generics && m_Generics->m_Substitute)
+    {
+        if (m_MetaScopes.empty())
+        {
+            return m_InstanceOf ? m_Generics->m_Substitute(*m_InstanceOf, m_InstanceArgs, t) : t;
+        }
+        Function scopeFn;
+        std::vector<Type> scopeArgs;
+        const size_t k_OuterCount = m_InstanceOf ? m_InstanceOf->m_Generics.size() : 0;
+        scopeFn.m_Generics.reserve(m_MetaScopes.size() + k_OuterCount);
+        scopeArgs.reserve(m_MetaScopes.size() + k_OuterCount);
+        for (auto it = m_MetaScopes.rbegin(); it != m_MetaScopes.rend(); ++it)
+        {
+            if ((it->m_Kind != MetaScope::Kind::StructField && it->m_Kind != MetaScope::Kind::VariantField) ||
+                it->m_ParamName.empty())
+            {
+                continue;
+            }
+            GenericParam param = it->m_BoundParam;
+            param.m_Name = it->m_ParamName;
+            scopeFn.m_Generics.push_back(std::move(param));
+            scopeArgs.push_back(it->m_FieldType);
+        }
+        if (m_InstanceOf)
+        {
+            for (size_t i = 0; i < m_InstanceOf->m_Generics.size() && i < m_InstanceArgs.size(); ++i)
+            {
+                scopeFn.m_Generics.push_back(m_InstanceOf->m_Generics[i]);
+                scopeArgs.push_back(m_InstanceArgs[i]);
+            }
+        }
+        if (!scopeFn.m_Generics.empty())
+        {
+            return m_Generics->m_Substitute(scopeFn, scopeArgs, t);
+        }
+        return t;
+    }
+    return SubstituteMeta(t);
 }
 
 void Machine::Fail(std::string why, Span at)
@@ -541,6 +587,36 @@ auto Machine::Eval(const Expr& e) -> Value
         {
             return Copied(*local, e.m_Span);
         }
+        // FR-91: resolve const generic parameters of the enclosing generic function or type.
+        if (e.m_Symbol == -1 && e.m_LinkName.Empty() && e.m_DynSlot != Expr::k_FnPointerSlot && !e.m_BoundInterface &&
+            m_InstanceOf)
+        {
+            for (size_t i = 0; i < m_InstanceOf->m_Generics.size() && i < m_InstanceArgs.size(); ++i)
+            {
+                const auto& gp = m_InstanceOf->m_Generics[i];
+                if (gp.m_ConstType && gp.m_Name == e.m_Text && IsConstArgument(m_InstanceArgs[i]))
+                {
+                    const std::string k_Text = m_InstanceArgs[i].m_Name.Str();
+                    const bool k_Negative = k_Text[0] == '-';
+                    bool valid = k_Text.size() > (k_Negative ? 1U : 0U);
+                    Wide value = 0;
+                    for (size_t pos = k_Negative ? 1 : 0; pos < k_Text.size() && valid; ++pos)
+                    {
+                        const char k_Ch = k_Text[pos];
+                        if (k_Ch < '0' || k_Ch > '9')
+                        {
+                            valid = false;
+                            break;
+                        }
+                        value = value * 10 + static_cast<Wide>(k_Ch - '0');
+                    }
+                    if (valid)
+                    {
+                        return Value{k_Negative ? -value : value};
+                    }
+                }
+            }
+        }
         break;
     case Expr::Kind::Move:
     case Expr::Kind::Temporary: // the checker's slot for an rvalue base (`f().xs[i]`)
@@ -707,8 +783,7 @@ auto Machine::Eval(const Expr& e) -> Value
                 Fail("meta::has_hidden cannot run here at compile time", e.m_Span);
                 return {};
             }
-            return MetaHasHidden(*m_Generics->m_Program, Concrete(e.m_CastType), m_Generics->m_SiteModule) ? Wide{1}
-                                                                                                           : Wide{0};
+            return MetaHasHidden(*m_Generics->m_Program, Concrete(e.m_CastType), SiteModule()) ? Wide{1} : Wide{0};
         }
         if (e.m_Text == "meta_fn_annotation" || e.m_Text == "meta_fn_has_annotation")
         {
@@ -931,6 +1006,42 @@ auto Machine::Invoke(const Function& f, std::vector<Value> args, Span at, std::v
     }
     const Function* savedInstance = std::exchange(m_InstanceOf, f.m_Generics.empty() ? nullptr : &f);
     std::vector<Type> savedArgs = std::exchange(m_InstanceArgs, std::move(typeArgs));
+    std::optional<std::string> savedSiteModule = m_SiteModuleOverride;
+    if (m_Generics && m_Generics->m_Program)
+    {
+        auto cached = m_FnSiteModules.find(&f);
+        if (cached == m_FnSiteModules.end())
+        {
+            for (const auto& unit : m_Generics->m_Program->m_Units)
+            {
+                if (!unit)
+                {
+                    continue;
+                }
+                const auto& fns = unit->m_Module.m_Functions;
+                const auto& synth = unit->m_Module.m_SynthesizedMethods;
+                const bool k_InFns = std::ranges::any_of(fns,
+                                                         [&](const Function& cand)
+                                                         {
+                                                             return &cand == &f;
+                                                         });
+                const bool k_InSynth = !k_InFns && std::ranges::any_of(synth,
+                                                                       [&](const auto& cand)
+                                                                       {
+                                                                           return cand.get() == &f;
+                                                                       });
+                if (k_InFns || k_InSynth)
+                {
+                    cached = m_FnSiteModules.emplace(&f, unit->m_Module.m_Name).first;
+                    break;
+                }
+            }
+        }
+        if (cached != m_FnSiteModules.end())
+        {
+            m_SiteModuleOverride = cached->second;
+        }
+    }
     std::unordered_map<int, Value> frame;
     for (size_t i = 0; i < f.m_Parameters.size() && i < args.size(); ++i)
     {
@@ -939,6 +1050,7 @@ auto Machine::Invoke(const Function& f, std::vector<Value> args, Span at, std::v
     auto* saved = std::exchange(m_Locals, &frame);
     const Flow k_Flow = f.m_Body ? Statement(*f.m_Body) : Flow::Normal;
     m_Locals = saved;
+    m_SiteModuleOverride = std::move(savedSiteModule);
     m_InstanceOf = savedInstance;
     m_InstanceArgs = std::move(savedArgs);
     --m_Depth;

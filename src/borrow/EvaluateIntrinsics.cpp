@@ -119,11 +119,15 @@ auto BorrowChecker::EvaluateCastAndIntrinsics(const Expr& e, State& state) -> Va
     const bool k_BytesView = e.m_Kind == Expr::Kind::PointerMethod &&
                              (e.m_Text == "bytes_of" || e.m_Text == "bytes_of_mut" ||
                               e.m_Text == "meta_variant_field" || e.m_Text == "meta_variant_field_mut");
-    if (e.m_Kind == Expr::Kind::PointerMethod && e.m_Text == "meta_variant_is")
+    if (e.m_Kind == Expr::Kind::PointerMethod && (e.m_Text == "meta_variant_is" || e.m_Text == "meta_enum_tag"))
     {
         const auto& arg = *e.m_Args[0];
         const bool k_Reborrow = arg.m_Kind == Expr::Kind::Name && arg.m_Type.m_Form == Type::Form::MutableReference;
         const auto k_Target = Expression(arg, state, k_Reborrow);
+        if (BorrowAborted())
+        {
+            return result;
+        }
         result.m_Moves.Insert(k_Target.m_Moves.begin(), k_Target.m_Moves.end());
         return result;
     }

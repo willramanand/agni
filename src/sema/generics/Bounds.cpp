@@ -47,7 +47,7 @@ void SyncParameterTraits(GenericParam& p)
         return;
     }
     if (!p.m_CopyBound && !p.m_PlainBound && !p.m_ShareBound && !p.m_TransferBound && !p.m_ReloadSafeBound &&
-        !p.m_LinearBound && !p.m_Ref && (!p.m_FnSignature || p.m_TransferBound))
+        !p.m_LinearBound && !p.m_Ref && (!p.m_FnSignature || p.m_TransferBound || p.m_OwnedBound))
     {
         return;
     }
@@ -62,7 +62,7 @@ void SyncParameterTraits(GenericParam& p)
     p.m_Type.m_Traits->m_Share = p.m_ShareBound;
     p.m_Type.m_Traits->m_Transfer = p.m_TransferBound;
     p.m_Type.m_Traits->m_ReloadSafe = p.m_ReloadSafeBound;
-    p.m_Type.m_Traits->m_Borrows = p.m_Ref || (p.m_FnSignature && !p.m_TransferBound);
+    p.m_Type.m_Traits->m_Borrows = p.m_Ref || (p.m_FnSignature && !p.m_TransferBound && !p.m_OwnedBound);
     p.m_Type.m_Traits->m_MutableBorrows = p.m_Type.m_Traits->m_Borrows && !p.m_Type.m_Traits->m_Copyable;
     p.m_Type.m_Traits->m_ZeroValid = false;
 }
@@ -473,13 +473,15 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
                     RecordThreadStop(source, "E0102", std::move(message), p.m_Span);
                     return;
                 }
-                const bool k_HasTransfer =
+                const bool k_HasOwnedOrTransfer =
                     !k_Local && std::ranges::any_of(p.m_Bounds,
                                                     [&](const std::string& bound)
                                                     {
-                                                        return bound == "Transfer" && !HasScopeItem(unit, bound);
+                                                        return (bound == "Transfer" || bound == "Owned") &&
+                                                               !HasScopeItem(unit, bound);
                                                     });
-                if (site != BoundSite::Function && (site != BoundSite::RefStruct || (!p.m_Ref && !k_HasTransfer)))
+                if (site != BoundSite::Function &&
+                    (site != BoundSite::RefStruct || (!p.m_Ref && !k_HasOwnedOrTransfer)))
                 {
                     RecordThreadStop(source, "E0901",
                                      "a closure bound on a type's parameter is not implemented; "
@@ -487,11 +489,15 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
                                      p.m_Span);
                     return;
                 }
-                // R8.1 (D861): the Share / Transfer markers may join the Fn bound
-                // (`F: FnOnce(): R + Transfer`, thread::spawn); markers read the
+                // R8.1 (D861): the Share / Transfer / Owned markers may join the Fn bound
+                // (`F: FnOnce(): R + Transfer`, `F: Fn(u32): u32 + Owned`); markers read the
                 // closure's captures.
-                const auto k_OtherBound = [](const std::string& bound)
+                const auto k_OtherBound = [&](const std::string& bound)
                 {
+                    if (bound == "Owned" && !HasScopeItem(unit, bound))
+                    {
+                        return false;
+                    }
                     return bound != "Share" && bound != "Transfer";
                 };
                 const auto k_Others = std::count_if(p.m_Bounds.begin(), p.m_Bounds.end(), k_OtherBound);
@@ -689,8 +695,8 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
                 continue;
             }
             // c7 slice 3: an omitted interface arg takes its default (`T: ops::Add` =
-            // `ops::Add<T>`). c7 slice 5 (D737): written args (`T: ops::Mul<f32>`)
-            // are concrete types; one naming a type parameter waits (E0901).
+            // `ops::Add<T>`). FR-50: written args may be concrete types or mention
+            // enclosing generic parameters (`L: Loader<T>`), substituted at check sites.
             std::vector<Type> arguments;
             const size_t k_Given = writtenArgs ? writtenArgs->size() : 0;
             if (k_Given > interface->m_Generics.size())
@@ -713,14 +719,6 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
                 auto resolved = ResolveType(program, unit, argument.m_Type, argument.m_Span);
                 if (HasThreadBail())
                 {
-                    return;
-                }
-                if (TypeMentionsParameter(resolved))
-                {
-                    RecordThreadStop(source, "E0901",
-                                     "a bound argument naming a type parameter is not "
-                                     "implemented; write a concrete type",
-                                     argument.m_Span);
                     return;
                 }
                 arguments.push_back(std::move(resolved));
@@ -803,10 +801,9 @@ void ResolveBounds(Program& program, Unit& unit, std::vector<GenericParam>& gene
                 }
             }
         }
-        // R8.1 (D861): `F: FnOnce(): R + Transfer` may outlive the caller's frame
-        // (another thread runs it), so a Transfer closure bound does not imply
-        // `ref`: the closure must own its captures (E0204 at the call) and the body
-        // may box or store it.
+        // R8.1 (D861) / FR-51: `F: FnOnce(): R + Transfer` and `F: Fn(..): R + Owned`
+        // may outlive the caller's frame (or reject borrows), so neither implies `ref`:
+        // the closure must own its captures and the body may box or store it.
         SyncParameterTraits(p);
     }
 }

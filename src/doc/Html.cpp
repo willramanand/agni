@@ -168,7 +168,7 @@ struct ContractInfo
 struct Item
 {
     std::string m_Id, m_Kind, m_Name, m_Signature, m_File;
-    bool m_IsPublic = false;
+    std::string m_Visibility;
     std::vector<std::string> m_Targets;
     int64_t m_Line = 0;
     Block m_Block;
@@ -743,7 +743,9 @@ private:
 
     static auto Badges(const Item& item) -> std::string
     {
-        std::string out = item.m_IsPublic ? "" : "<span class=\"badge\">private</span>";
+        std::string out = item.m_Visibility == "pub"        ? ""
+                          : item.m_Visibility == "pub(pkg)" ? "<span class=\"badge\">pub(pkg)</span>"
+                                                            : "<span class=\"badge\">private</span>";
         for (const auto& target : item.m_Targets)
         {
             const auto k_Open = target.find("(\"");
@@ -1148,7 +1150,7 @@ auto RenderSite(std::string_view docJson, const SourceTexts& sources) -> Site
                               Str(value, "name"),
                               Str(value, "signature"),
                               Str(value, "file"),
-                              Str(value, "visibility") == "pub",
+                              Str(value, "visibility"),
                               {},
                               value.IntegerAt("line").value_or(0),
                               ReadBlock(value),

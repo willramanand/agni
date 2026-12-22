@@ -232,7 +232,8 @@ auto SubstituteFieldInstanceArgs(Program& program, const Type& fieldType, const 
             {
                 if (k_Inner && (*templateParams)[i].m_Name == k_Inner->first)
                 {
-                    return ProjectAssociated(program, (*templateParams)[i], (*instanceArgs)[i], t);
+                    return ProjectAssociated(program, (*templateParams)[i], (*instanceArgs)[i], t, templateParams,
+                                             instanceArgs);
                 }
                 if ((*templateParams)[i].m_Name == t.m_Name.Str())
                 {

@@ -189,9 +189,12 @@ auto InstantiateType(Program& program, const Structure* structure, const Enumera
     if (use && !program.m_Navigating)
     {
         bool concrete = true;
+        bool anyConcrete = false;
         for (const auto& a : args)
         {
-            concrete = concrete && !TypeMentionsParameter(a);
+            const bool k_Param = TypeMentionsParameter(a);
+            concrete = concrete && !k_Param;
+            anyConcrete = anyConcrete || !k_Param;
         }
         if (bounded && (!concrete || program.m_InstanceBoundsReady))
         {
@@ -202,7 +205,7 @@ auto InstantiateType(Program& program, const Structure* structure, const Enumera
                 return Type{};
             }
         }
-        deferBounds = bounded && concrete && !program.m_InstanceBoundsReady;
+        deferBounds = bounded && anyConcrete && !program.m_InstanceBoundsReady;
     }
     // H4.2: `Atomic<T>` with a T that has no lock-free atomic is E0860 where it
     // is formed.

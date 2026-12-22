@@ -1,0 +1,46 @@
+/// Thread stack-size defaults and scheduling priority hints.
+module std::thread::config;
+
+/// The default thread stack (2 MiB).
+pub(pkg) const STACK_SIZE: usize = 2097152;
+/// The smallest stack a thread gets, and the grain stack sizes round up to.
+const MIN_STACK: usize = 65536;
+const STACK_GRAIN: usize = 16384;
+
+/// `bytes` as a thread stack: at least 64 KiB, rounded up to a 16 KiB multiple. One rule on
+/// every OS (POSIX refuses tiny stacks; Windows would read 0 as the executable's default).
+pub(pkg) fn stack_bytes(bytes: usize): usize {
+    if (bytes <= MIN_STACK) {
+        return MIN_STACK;
+    }
+    let rest = bytes % STACK_GRAIN;
+    if (rest == 0 || bytes > 18446744073709551615 - STACK_GRAIN) {
+        return bytes - rest;
+    }
+    return bytes + (STACK_GRAIN - rest);
+}
+
+/// Scheduling priority hint for a spawned OS thread.
+pub enum Priority: Copy {
+    /// Lowest scheduling priority hint.
+    lowest,
+    /// Below-normal scheduling priority hint (suitable for background workers).
+    below_normal,
+    /// Default operating-system thread priority.
+    normal,
+    /// Above-normal scheduling priority hint.
+    above_normal,
+    /// Highest standard scheduling priority hint.
+    highest,
+}
+
+/// Converts a `Priority` hint to the runtime priority level (`-2..=2`).
+pub(pkg) fn priority_level(priority: Priority): i32 {
+    return match priority {
+        .lowest => -2,
+        .below_normal => -1,
+        .normal => 0,
+        .above_normal => 1,
+        .highest => 2,
+    };
+}

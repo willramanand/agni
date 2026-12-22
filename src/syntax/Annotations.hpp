@@ -46,6 +46,7 @@ inline constexpr unsigned k_Interface = 1U << 14U;
 inline constexpr unsigned k_TypeAlias = 1U << 15U;
 inline constexpr unsigned k_Constant = 1U << 16U;
 inline constexpr unsigned k_Distinct = 1U << 17U;
+inline constexpr unsigned k_Closure = 1U << 18U;
 } // namespace Target
 
 enum class Argument

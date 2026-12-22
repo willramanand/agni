@@ -43,11 +43,13 @@ auto NamesToken(std::string_view text, std::string_view name) -> bool
 }
 // SA.12 (D-C314, D-C315): whether a parameter typed `t` may hand the callee a
 // value of the ref type parameter `name`: `t` mentions it (also as `name.X`), a
-// bounded or unknown type parameter (an `Fn(): T` bound), an interface / fn
-// type naming it, or is a parametric aggregate (no position map: counts).
-// Conservative: a false positive only refuses more. `strict` (a dest referent):
-// only `name` itself, no other parameter, counts.
-auto MayDeliver(const Type& t, const Function& f, std::string_view name, bool strict = false) -> bool
+// bounded or unknown type parameter (an `Fn(): T` bound), an interface type
+// naming it, or a parametric aggregate whose fields/variants may deliver it.
+// Bare fn pointers carry no captures or loans and never deliver a loan of
+// `name`. Conservative: a false positive only refuses more. `strict` (a dest
+// referent): only `name` itself, no other parameter, counts.
+auto MayDeliver(const Program& program, const Type& t, const Function& f, std::string_view name, bool strict,
+                std::set<std::string>& seen) -> bool
 {
     if (t.m_Form == Type::Form::Parameter)
     {
@@ -63,26 +65,71 @@ auto MayDeliver(const Type& t, const Function& f, std::string_view name, bool st
                                           });
         return !strict && (k_Found == f.m_Generics.end() || !k_Found->m_Bounds.empty());
     }
-    if ((t.m_Form == Type::Form::Interface || t.m_Form == Type::Form::FnPointer) && NamesToken(t.m_Name.Str(), name))
+    if (t.m_Form == Type::Form::FnPointer)
+    {
+        return false;
+    }
+    if (t.m_Form == Type::Form::Interface && NamesToken(t.m_Name.Str(), name))
     {
         return true;
     }
-    if (t.m_Traits && t.m_Traits->m_Parametric)
+    if (t.m_Form == Type::Form::Named && t.m_Traits && t.m_Traits->m_Parametric)
     {
+        if (!seen.insert(t.m_Name.Str()).second)
+        {
+            return false;
+        }
+        if (program.m_Structures)
+        {
+            if (const auto k_S = program.m_Structures->find(t.m_Name); k_S != program.m_Structures->end())
+            {
+                const Structure* s = k_S->second;
+                if (s->m_InstanceOf && s->m_Fields.size() < s->m_InstanceOf->m_Fields.size())
+                {
+                    return true;
+                }
+                return std::ranges::any_of(s->m_Fields,
+                                           [&](const Field& field)
+                                           {
+                                               return MayDeliver(program, field.m_Type, f, name, strict, seen);
+                                           });
+            }
+        }
+        if (program.m_Enumerations)
+        {
+            if (const auto k_E = program.m_Enumerations->find(t.m_Name); k_E != program.m_Enumerations->end())
+            {
+                const Enumeration* e = k_E->second;
+                if (e->m_InstanceOf && e->m_Variants.size() < e->m_InstanceOf->m_Variants.size())
+                {
+                    return true;
+                }
+                return std::ranges::any_of(e->m_Variants,
+                                           [&](const Variant& variant)
+                                           {
+                                               return std::ranges::any_of(variant.m_Fields,
+                                                                          [&](const Field& field)
+                                                                          {
+                                                                              return MayDeliver(program, field.m_Type,
+                                                                                                f, name, strict, seen);
+                                                                          });
+                                           });
+            }
+        }
         return true;
     }
     if (t.m_Params)
     {
         for (const auto& param : *t.m_Params)
         {
-            if (MayDeliver(param, f, name, strict))
+            if (MayDeliver(program, param, f, name, strict, seen))
             {
                 return true;
             }
         }
     }
-    return (t.m_Element && MayDeliver(*t.m_Element, f, name, strict)) ||
-           (t.m_Error && MayDeliver(*t.m_Error, f, name, strict));
+    return (t.m_Element && MayDeliver(program, *t.m_Element, f, name, strict, seen)) ||
+           (t.m_Error && MayDeliver(program, *t.m_Error, f, name, strict, seen));
 }
 // R4-5 (D1023): whether a value of `t` has a reference position a source of the
 // type parameter `generic` coerces into: an `&mut FnMut` / `&Fn` view for an
@@ -193,7 +240,8 @@ auto BuildStorePlan(const Program& program, const Function& f, const Type* bound
                 return t.m_Form == Type::Form::Parameter && t.m_Name.Str() == generic.m_Name;
             };
             const bool k_Exact = k_Named(referent);
-            const bool k_Mentions = k_Exact || MayDeliver(referent, f, generic.m_Name, true);
+            std::set<std::string> destSeen;
+            const bool k_Mentions = k_Exact || MayDeliver(program, referent, f, generic.m_Name, true, destSeen);
             // R4-5 (D1023): a container store: `d: &mut R`, `R` borrow-carrying and
             // not `T` itself, that can hold a value built from `T`: it mentions `T`
             // (`Bag<T>`) or has a reference position `T`'s sources coerce into
@@ -212,7 +260,8 @@ auto BuildStorePlan(const Program& program, const Function& f, const Type* bound
             for (size_t s = k_Begin; s < k_End; ++s)
             {
                 const auto& source = k_Parameter(s);
-                if (s == d || !MayDeliver(source, f, generic.m_Name))
+                std::set<std::string> sourceSeen;
+                if (s == d || !MayDeliver(program, source, f, generic.m_Name, false, sourceSeen))
                 {
                     continue;
                 }

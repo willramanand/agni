@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,131 @@
 
 namespace Agni::SyntaxInternal
 {
+
+namespace
+{
+
+auto ExprMentionsGeneric(const std::vector<GenericParam>& generics, const Expr& e) -> bool;
+
+auto NameMentionsGeneric(const std::vector<GenericParam>& generics, std::string_view name) -> bool
+{
+    if (name.empty())
+    {
+        return false;
+    }
+    const size_t k_Dot = name.find('.');
+    const size_t k_Colons = name.find("::");
+    size_t sep = std::string_view::npos;
+    if (k_Dot != std::string_view::npos && k_Colons != std::string_view::npos)
+    {
+        sep = std::min(k_Dot, k_Colons);
+    }
+    else
+    {
+        sep = k_Dot != std::string_view::npos ? k_Dot : k_Colons;
+    }
+    const std::string_view k_Head = sep == std::string_view::npos ? name : name.substr(0, sep);
+    return std::any_of(generics.begin(), generics.end(),
+                       [&](const GenericParam& gp)
+                       {
+                           return gp.m_Name == name || (!k_Head.empty() && gp.m_Name == k_Head);
+                       });
+}
+
+auto TypeMentionsGeneric(const std::vector<GenericParam>& generics, const Type& t) -> bool
+{
+    if (t.m_Form == Type::Form::Parameter)
+    {
+        return true;
+    }
+    if (t.m_Form == Type::Form::Named && NameMentionsGeneric(generics, t.m_Name.Str()))
+    {
+        return true;
+    }
+    if (t.m_Element && TypeMentionsGeneric(generics, *t.m_Element))
+    {
+        return true;
+    }
+    if (t.m_Error && TypeMentionsGeneric(generics, *t.m_Error))
+    {
+        return true;
+    }
+    if (t.m_LengthExpr && ExprMentionsGeneric(generics, *t.m_LengthExpr))
+    {
+        return true;
+    }
+    if (t.m_Args)
+    {
+        for (const auto& arg : *t.m_Args)
+        {
+            if (TypeMentionsGeneric(generics, arg.m_Type) ||
+                (arg.m_Value && ExprMentionsGeneric(generics, *arg.m_Value)))
+            {
+                return true;
+            }
+        }
+    }
+    if (t.m_Params)
+    {
+        for (const auto& param : *t.m_Params)
+        {
+            if (TypeMentionsGeneric(generics, param))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+auto ExprMentionsGeneric(const std::vector<GenericParam>& generics, const Expr& e) -> bool
+{
+    if ((e.m_Kind == Expr::Kind::Name || e.m_Kind == Expr::Kind::Call || e.m_Kind == Expr::Kind::Initializer) &&
+        NameMentionsGeneric(generics, e.m_Text))
+    {
+        return true;
+    }
+    if (e.m_CastType.Present() && TypeMentionsGeneric(generics, e.m_CastType.Get()))
+    {
+        return true;
+    }
+    if (e.m_Count && ExprMentionsGeneric(generics, *e.m_Count))
+    {
+        return true;
+    }
+    if (e.m_OwnerTypeArgs)
+    {
+        for (const auto& arg : *e.m_OwnerTypeArgs)
+        {
+            if (TypeMentionsGeneric(generics, arg.m_Type) ||
+                (arg.m_Value && ExprMentionsGeneric(generics, *arg.m_Value)))
+            {
+                return true;
+            }
+        }
+    }
+    if (e.m_TypeArgs)
+    {
+        for (const auto& arg : *e.m_TypeArgs)
+        {
+            if (TypeMentionsGeneric(generics, arg.m_Type) ||
+                (arg.m_Value && ExprMentionsGeneric(generics, *arg.m_Value)))
+            {
+                return true;
+            }
+        }
+    }
+    for (const auto& child : e.m_Args)
+    {
+        if (child && ExprMentionsGeneric(generics, *child))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
 
 void Parser::ParseConstDeclaration(Module& m, Function& f)
 {
@@ -944,17 +1070,19 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
         E defaultValue;
         if (At("="))
         { // RF1.a: `name: T = const_expr;` (spec section 9)
-            if (!structure.m_Generics.empty())
-            {
-                m_TypeParameterNames.clear();
-                Fail("E0901", "field defaults on a generic struct are not supported yet", Peek().m_Span);
-                return;
-            }
-            Take();
+            const Span k_EqSpan = Take().m_Span;
             defaultValue = ParseExpression();
             if (m_Stopped)
             {
                 m_TypeParameterNames.clear();
+                return;
+            }
+            if (!structure.m_Generics.empty() &&
+                (TypeMentionsGeneric(structure.m_Generics, k_FieldType) ||
+                 (defaultValue && ExprMentionsGeneric(structure.m_Generics, *defaultValue))))
+            {
+                m_TypeParameterNames.clear();
+                Fail("E0901", "field defaults on a generic struct cannot depend on generic parameters yet", k_EqSpan);
                 return;
             }
         }
@@ -992,8 +1120,23 @@ void Parser::ParseStructDeclaration(Module& m, Function& f, bool reflectStruct, 
 
 void Parser::ParseInterfaceMember(Interface& interface)
 {
+    auto conditions = ParseTargetAnnotations();
+    if (m_Stopped)
+    {
+        return;
+    }
+    if (!conditions.empty())
+    {
+        Fail("E0122", "target annotations attach to top-level imports and declarations", conditions.front().m_Span);
+        return;
+    }
     if (Eat("type"))
     {
+        RefuseUnattached();
+        if (m_Stopped)
+        {
+            return;
+        }
         const size_t k_Head = m_Tokens[m_Position - 1].m_Span.m_Start;
         auto assoc = ParseAssociatedType(false);
         if (m_Stopped)
@@ -1007,6 +1150,11 @@ void Parser::ParseInterfaceMember(Interface& interface)
     // R4-11 (D1011): `const NAME: T;` (each conformance gives it).
     if (Eat("const"))
     {
+        RefuseUnattached();
+        if (m_Stopped)
+        {
+            return;
+        }
         AssociatedConst c;
         c.m_Head = m_Tokens[m_Position - 1].m_Span.m_Start;
         const auto k_Name = ParseIdentifier();
@@ -1038,6 +1186,11 @@ void Parser::ParseInterfaceMember(Interface& interface)
     // DF.3b (D124): `ref type X;` lets a conformance's X borrow.
     if (At("ref") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "type")
     {
+        RefuseUnattached();
+        if (m_Stopped)
+        {
+            return;
+        }
         const size_t k_Head = m_Tokens[m_Position].m_Span.m_Start;
         Take();
         Take();
@@ -1142,6 +1295,54 @@ void Parser::ParseInterfaceMember(Interface& interface)
         requirement.m_WrittenReceiverMode = k_FirstMod.m_Text == "mut" ? Function::WrittenReceiverMode::Mutable
                                                                        : Function::WrittenReceiverMode::ByValue;
         reqHasModifier = true;
+    }
+    AttachBuiltins(requirement.m_Annotations, Annotations::Target::k_Function);
+    if (m_Stopped)
+    {
+        return;
+    }
+    AttachUserAnnotations(requirement.m_UserAnnotations);
+    if (m_Stopped)
+    {
+        return;
+    }
+    requirement.m_Builtin = std::ranges::any_of(requirement.m_Annotations,
+                                                [](const auto& a)
+                                                {
+                                                    return a.m_Space == "runtime" && a.m_Name == "builtin";
+                                                });
+    bool taskPolicy = false;
+    for (const auto& a : requirement.m_Annotations)
+    {
+        if (a.m_Space == "task")
+        {
+            if (!reqAsync)
+            {
+                Fail("E0801", DirectiveName(a) + " attaches to an async fn", a.m_Span);
+                return;
+            }
+            if (taskPolicy)
+            {
+                Fail("E0803", "choose either @task::local or @task::no_share", a.m_Span);
+                return;
+            }
+            taskPolicy = true;
+        }
+        if (a.m_Space == "codegen" && (a.m_Name == "inline" || a.m_Name == "noinline"))
+        {
+            if (!requirement.m_InlineHint.empty() && requirement.m_InlineHint != a.m_Name)
+            {
+                Fail("E0803", "choose either @codegen::inline or @codegen::noinline", a.m_Span);
+                return;
+            }
+            requirement.m_InlineHint = a.m_Name;
+        }
+        if (a.m_Space == "codegen" && a.m_Name == "target_feature" && a.m_Text)
+        {
+            requirement.m_TargetFeatures.push_back(*a.m_Text);
+            requirement.m_TargetFeatures.insert(requirement.m_TargetFeatures.end(), a.m_MoreTexts.begin(),
+                                                a.m_MoreTexts.end());
+        }
     }
     Need("fn");
     const auto k_Name = ParseIdentifier();
@@ -1353,6 +1554,8 @@ void Parser::ParseInterfaceDeclaration(Module& m, Function& f, bool unsafeInterf
         {
             // c2 slice 4: a failed member resyncs to the next one; the
             // interface stays poisoned so impls and uses of it stay quiet.
+            m_Builtins.clear();
+            m_UserAnnotations.clear();
             m_TypeParameterNames.clear();
             for (const auto& g : interface.m_Generics)
             {

@@ -47,9 +47,11 @@ void ValidateInstantiatedBorrowResult(const Program& program, Source& s, Span sp
     {
         return;
     }
-    const bool k_AllowedSharedCarrier = made.m_Form == Type::Form::SharedReference &&
-                                        made.m_Element->m_Form == Type::Form::Named && made.m_Element->RefStruct() &&
-                                        !TupleStructure(program, *made.m_Element);
+    const bool k_AllowedSharedCarrier =
+        made.m_Form == Type::Form::SharedReference && made.m_Element &&
+        ((made.m_Element->m_Form == Type::Form::Named && made.m_Element->RefStruct() &&
+          !TupleStructure(program, *made.m_Element)) ||
+         (made.m_Element->m_Form == Type::Form::SharedReference && !ReferencesBorrowing(*made.m_Element)));
     if (ReferencesBorrowing(made) && !k_AllowedSharedCarrier)
     {
         RecordThreadStop(

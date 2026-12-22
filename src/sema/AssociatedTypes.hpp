@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "model/Type.hpp"
 
@@ -26,14 +27,16 @@ auto ProjectionType(const Type& parameter, const std::string& name, bool borrows
 // `Plain` (markers are builtin names, so this needs no resolved bound).
 auto AssociatedCopies(const AssociatedType& a) -> bool;
 auto ProjectionParts(const Type& t) -> std::optional<std::pair<std::string, std::string>>;
-auto ProjectAssociated(Program& program, const GenericParam& parameter, const Type& argument, const Type& projection)
+auto ProjectAssociated(Program& program, const GenericParam& parameter, const Type& argument, const Type& projection,
+                       const std::vector<GenericParam>* envParams = nullptr, const std::vector<Type>* envArgs = nullptr)
     -> Type;
 // R4-2 (D1014): E0414 text when `projected` (= `argument`'s associated type
 // `name` through a bound of `parameter`) misses that associated type's
 // interface bound; empty when met or still generic. The clone pass checks
 // definitions whose bound was undecidable (`type Box.Dev = T;`).
 auto AssociatedBoundMiss(Program& program, const GenericParam& parameter, const Type& argument, const std::string& name,
-                         const Type& projected) -> std::string;
+                         const Type& projected, const std::vector<GenericParam>* envParams = nullptr,
+                         const std::vector<Type>* envArgs = nullptr) -> std::string;
 
 // Revisit instances created before their declarations' conformances were known.
 void ReprojectInstanceFields(Program& program);

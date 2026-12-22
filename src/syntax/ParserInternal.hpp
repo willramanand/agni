@@ -902,7 +902,8 @@ public:
     // capture error (captures are d3).
     auto AsyncClosureFollows() const -> bool;
     void FailAsyncGenerator(Span span, const char* message);
-    auto ParseAsyncClosure(const Token& asyncTok) -> E;
+    auto ParseClosureInlineHint(size_t& spanStart) -> std::optional<std::string>;
+    auto ParseAsyncClosure(const Token& asyncTok, std::string_view inlineHint = {}, size_t spanStart = SIZE_MAX) -> E;
     enum class ShorthandClosureForm
     {
         None,
@@ -911,8 +912,10 @@ public:
         InvalidHeader
     };
     auto ShorthandClosureKind(const Token& first) const -> ShorthandClosureForm;
-    auto ParseShorthandClosure(const Token& first, bool parenthesized) -> E;
-    auto ParseClosureLiteral(const Token& t, bool asyncClosure = false, size_t spanStart = SIZE_MAX) -> E;
+    auto ParseShorthandClosure(const Token& first, bool parenthesized, std::string_view inlineHint = {},
+                               size_t spanStart = SIZE_MAX) -> E;
+    auto ParseClosureLiteral(const Token& t, bool asyncClosure = false, size_t spanStart = SIZE_MAX,
+                             std::string_view inlineHint = {}) -> E;
     auto ParseExpressionBody(Function& f, bool closure = false) -> S;
     void ParseSignature(Function& f);
     // `type Name;` (interface) / `type Name = T;` (impl) after `type`.

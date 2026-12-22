@@ -183,8 +183,20 @@ constexpr auto k_Table = std::to_array<Entry>({
     // per-arch features (names checked against the target's feature table,
     // E0802); calls outside a context that enables them need `unsafe` (E0851).
     {"codegen", "target_feature", Target::k_Function, Argument::FeatureList, {}, "fn declarations", Target::k_Function},
-    {"codegen", "inline", Target::k_Function, Argument::None, {}, "fn declarations", Target::k_Function},
-    {"codegen", "noinline", Target::k_Function, Argument::None, {}, "fn declarations", Target::k_Function},
+    {"codegen",
+     "inline",
+     Target::k_Function | Target::k_Closure,
+     Argument::None,
+     {},
+     "fn declarations and closures",
+     Target::k_Function | Target::k_Closure},
+    {"codegen",
+     "noinline",
+     Target::k_Function | Target::k_Closure,
+     Argument::None,
+     {},
+     "fn declarations and closures",
+     Target::k_Function | Target::k_Closure},
     // RO.5 (history.md#vortex-mid-gaps): hosted process-wide panic hook in
     // executable builds.
     {"runtime", "panic", Target::k_Function, Argument::None, {}, "free function", Target::k_Function},

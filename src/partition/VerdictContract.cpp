@@ -338,6 +338,7 @@ void HashFnSourceOrAst(const Program& program, size_t unit, const Function& f, H
     for (const auto& cap : f.m_ClosureCaptures)
     {
         VerdictField(h, cap.m_Name);
+        VerdictField(h, cap.m_Path);
         VerdictU64(h, (cap.m_Moved ? 1u : 0u) | (cap.m_Consumed ? 2u : 0u));
         for (const auto& m : cap.m_Methods)
         {

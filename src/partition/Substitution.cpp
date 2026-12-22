@@ -1,5 +1,6 @@
 #include "sema/Substitution.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -72,28 +73,27 @@ void Instantiator::CheckStorage(const Type& type, size_t unit, Span span) const
     }
 }
 
-auto Instantiator::SubstituteProjection(const GenericParam& owner, const Type& argument, const Type& t,
-                                        const std::string& path) const -> Type
+namespace
 {
-    if (!k_WritableProgram)
-    {
-        RequestSerialBail("proj");
-        return t;
-    }
+auto ProjectAssociatedWithEnv(Program& program, const GenericParam& owner, const Type& argument, const Type& t,
+                              const std::string& path, const std::vector<GenericParam>* envParams,
+                              const std::vector<Type>* envArgs, const std::function<void(const std::string&)>& onMiss)
+    -> Type
+{
     const auto k_Step = [&](const GenericParam& bound, const Type& receiver, const std::string& member)
     {
         if (receiver.m_Form == Type::Form::Parameter)
         {
             return ProjectionType(receiver, member, t.BorrowParameter(), t.Copyable());
         }
-        Type projected = member == path ? ProjectAssociated(*k_WritableProgram, bound, receiver, t)
-                                        : ProjectAssociated(*k_WritableProgram, bound, receiver,
-                                                            ProjectionType(owner.m_Type, member));
+        Type projected = member == path ? ProjectAssociated(program, bound, receiver, t, envParams, envArgs)
+                                        : ProjectAssociated(program, bound, receiver,
+                                                            ProjectionType(owner.m_Type, member), envParams, envArgs);
         // D1014: check template-dependent definitions at each concrete step.
-        if (const auto k_Why = AssociatedBoundMiss(*k_WritableProgram, bound, receiver, member, projected);
+        if (const auto k_Why = AssociatedBoundMiss(program, bound, receiver, member, projected, envParams, envArgs);
             !k_Why.empty())
         {
-            Fail(m_RequestUnit, "E0414", k_Why, m_RequestSpan);
+            onMiss(k_Why);
             return projected;
         }
         return projected;
@@ -115,19 +115,20 @@ auto Instantiator::SubstituteProjection(const GenericParam& owner, const Type& a
                 const std::string k_OpMember = r.m_Name + ".Op";
                 if (path == k_OpMember)
                 {
-                    return ProjectAssociated(*k_WritableProgram, owner, argument, t);
+                    return ProjectAssociated(program, owner, argument, t, envParams, envArgs);
                 }
                 if (path.starts_with(k_OpMember + "."))
                 {
                     const Type k_OpType =
-                        ProjectAssociated(*k_WritableProgram, owner, argument,
-                                          ProjectionType(owner.m_Type, k_OpMember, t.BorrowParameter(), t.Copyable()));
+                        ProjectAssociated(program, owner, argument,
+                                          ProjectionType(owner.m_Type, k_OpMember, t.BorrowParameter(), t.Copyable()),
+                                          envParams, envArgs);
                     if (k_OpType.m_Form == Type::Form::Parameter)
                     {
                         return ProjectionType(k_OpType, path.substr(k_OpMember.size() + 1), t.BorrowParameter(),
                                               t.Copyable());
                     }
-                    if (const auto* operation = m_Program.LangInterface(LangItem::Operation))
+                    if (const auto* operation = program.LangInterface(LangItem::Operation))
                     {
                         GenericParam opBound;
                         opBound.m_Name = "O";
@@ -141,12 +142,43 @@ auto Instantiator::SubstituteProjection(const GenericParam& owner, const Type& a
     }
     return ProjectMembers(owner, argument, path, k_Step).value_or(t);
 }
+} // namespace
+
+auto Instantiator::SubstituteProjection(const GenericParam& owner, const Type& argument, const Type& t,
+                                        const std::string& path) const -> Type
+{
+    if (!k_WritableProgram)
+    {
+        RequestSerialBail("proj");
+        return t;
+    }
+    const auto k_OnMiss = [&](const std::string& why)
+    {
+        Fail(m_RequestUnit, "E0414", why, m_RequestSpan);
+    };
+    return ProjectAssociatedWithEnv(*k_WritableProgram, owner, argument, t, path,
+                                    m_Generic ? &m_Generic->m_Generics : nullptr, m_Arguments, k_OnMiss);
+}
 
 auto Instantiator::SubstituteIn(const Type& t, const Function* g, const std::vector<Type>* args,
                                 bool useMetaScopes) const -> Type
 {
     if (t.m_Form == Type::Form::Parameter)
     {
+        const auto k_SubProj = [&](const GenericParam& owner, const Type& argument, const std::string& path,
+                                   const std::vector<GenericParam>* envParams, const std::vector<Type>* envArgs) -> Type
+        {
+            if (!k_WritableProgram)
+            {
+                RequestSerialBail("proj");
+                return t;
+            }
+            const auto k_OnMiss = [&](const std::string& why)
+            {
+                Fail(m_RequestUnit, "E0414", why, m_RequestSpan);
+            };
+            return ProjectAssociatedWithEnv(*k_WritableProgram, owner, argument, t, path, envParams, envArgs, k_OnMiss);
+        };
         // D475: a projection `T.Name` maps through T's argument's impl.
         const auto k_Parts = ProjectionParts(t);
         if (useMetaScopes)
@@ -163,8 +195,31 @@ auto Instantiator::SubstituteIn(const Type& t, const Function* g, const std::vec
                     {
                         if (k_Parts && it->m_TypeBindings[k].first == k_Parts->first)
                         {
-                            return SubstituteProjection(it->m_BoundParams[k], it->m_TypeBindings[k].second, t,
-                                                        k_Parts->second);
+                            const size_t k_SigCount = std::min(it->m_BoundParams.size(), it->m_TypeBindings.size());
+                            const size_t k_OuterCount = (g && args) ? std::min(g->m_Generics.size(), args->size()) : 0;
+                            std::vector<GenericParam> envParams;
+                            std::vector<Type> envArgs;
+                            envParams.reserve(k_SigCount + k_OuterCount);
+                            envArgs.reserve(k_SigCount + k_OuterCount);
+                            for (size_t j = 0; j < k_SigCount; ++j)
+                            {
+                                envParams.push_back(it->m_BoundParams[j]);
+                                envArgs.push_back(it->m_TypeBindings[j].second);
+                            }
+                            for (size_t j = 0; j < k_OuterCount; ++j)
+                            {
+                                if (std::ranges::none_of(envParams,
+                                                         [&](const GenericParam& p)
+                                                         {
+                                                             return p.m_Name == g->m_Generics[j].m_Name;
+                                                         }))
+                                {
+                                    envParams.push_back(g->m_Generics[j]);
+                                    envArgs.push_back((*args)[j]);
+                                }
+                            }
+                            return k_SubProj(it->m_BoundParams[k], it->m_TypeBindings[k].second, k_Parts->second,
+                                             &envParams, &envArgs);
                         }
                         if (it->m_TypeBindings[k].first == t.m_Name)
                         {
@@ -175,7 +230,8 @@ auto Instantiator::SubstituteIn(const Type& t, const Function* g, const std::vec
                 }
                 if (k_Parts && it->m_ParamName == k_Parts->first)
                 {
-                    return SubstituteProjection(it->m_BoundParam, it->m_FieldType, t, k_Parts->second);
+                    return k_SubProj(it->m_BoundParam, it->m_FieldType, k_Parts->second, g ? &g->m_Generics : nullptr,
+                                     args);
                 }
                 if (it->m_ParamName == t.m_Name)
                 {
@@ -189,7 +245,7 @@ auto Instantiator::SubstituteIn(const Type& t, const Function* g, const std::vec
             {
                 if (k_Parts && g->m_Generics[i].m_Name == k_Parts->first)
                 {
-                    return SubstituteProjection(g->m_Generics[i], (*args)[i], t, k_Parts->second);
+                    return k_SubProj(g->m_Generics[i], (*args)[i], k_Parts->second, &g->m_Generics, args);
                 }
                 if (g->m_Generics[i].m_Name == t.m_Name)
                 {

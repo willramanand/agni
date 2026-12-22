@@ -1640,6 +1640,7 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
         const Interface* owner = nullptr;
         const AssociatedConst* declared = nullptr;
         Unit* declaredUnit = nullptr;
+        std::vector<Type> chosenArgs;
         const auto k_Expanded = ExpandParamBounds(m_Program, *param);
         for (const auto& entry : k_Expanded)
         {
@@ -1665,6 +1666,7 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
                 declared = &c;
                 owner = iface;
                 declaredUnit = entry.m_Owner;
+                chosenArgs = entry.m_Args;
             }
         }
         if (!declared && std::ranges::any_of(k_Expanded,
@@ -1739,6 +1741,14 @@ auto Checker::AssociatedConstant(Expr& e, bool index) -> bool
         else
         {
             resolvedType = *declared->m_Resolved;
+        }
+        if (!owner->m_Generics.empty() && !chosenArgs.empty())
+        {
+            resolvedType = SubstituteTypeParams(m_Program, owner->m_Generics, chosenArgs, resolvedType);
+            if (Aborted())
+            {
+                return true;
+            }
         }
         if (index)
         {

@@ -97,8 +97,61 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     }
     if (t.m_Text == "@" && !At("build"))
     {
-        Fail("E0122", "target annotations attach to top-level imports and declarations", t.m_Span);
-        return {};
+        --m_Position;
+        size_t annotationStart = t.m_Span.m_Start;
+        const auto k_Hint = ParseClosureInlineHint(annotationStart);
+        if (m_Stopped || !k_Hint)
+        {
+            return {};
+        }
+        if (At("fn"))
+        {
+            const auto k_FnTok = Take();
+            left = ParseClosureLiteral(k_FnTok, /*asyncClosure=*/false, annotationStart, *k_Hint);
+        }
+        else if (AsyncClosureFollows())
+        {
+            const auto k_AsyncTok = Take();
+            left = ParseAsyncClosure(k_AsyncTok, *k_Hint, annotationStart);
+        }
+        else if (m_LanguageMode == LanguageMode::Beta2026 && !m_DisallowShorthandClosure)
+        {
+            const auto k_Peeked = Take();
+            const auto k_Shorthand = ShorthandClosureKind(k_Peeked);
+            if (k_Shorthand == ShorthandClosureForm::InvalidHeader)
+            {
+                Fail("E0003", "shorthand closures do not accept parameter types or modifiers; use 'fn(...)'",
+                     k_Peeked.m_Span);
+                return {};
+            }
+            if (k_Shorthand != ShorthandClosureForm::None)
+            {
+                left = ParseShorthandClosure(k_Peeked, k_Shorthand == ShorthandClosureForm::Parenthesized, *k_Hint,
+                                             annotationStart);
+            }
+            else
+            {
+                Fail("E0122", "@codegen::inline / @codegen::noinline attach to fn declarations and closure expressions",
+                     {annotationStart, k_Peeked.m_Span.m_End});
+                return {};
+            }
+        }
+        else
+        {
+            Fail("E0122", "@codegen::inline / @codegen::noinline attach to fn declarations and closure expressions",
+                 {annotationStart, Peek().m_Span.m_End});
+            return {};
+        }
+        if (m_Stopped)
+        {
+            return {};
+        }
+        if (lowest <= 13 && At("("))
+        {
+            Fail("E0003", "parenthesize a closure literal before calling it", Peek().m_Span);
+            return {};
+        }
+        return left;
     }
     if (t.m_Text == "if")
     {
@@ -276,6 +329,39 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     {
         left = MakeExpr();
         left->m_Kind = Expr::Kind::New;
+        if (At("@") && !IsAtImportCAt(m_Position))
+        {
+            size_t annotationStart = Peek().m_Span.m_Start;
+            const auto k_Hint = ParseClosureInlineHint(annotationStart);
+            if (m_Stopped || !k_Hint)
+            {
+                return {};
+            }
+            E closure;
+            if (At("fn"))
+            {
+                const auto k_FnTok = Take();
+                closure = ParseClosureLiteral(k_FnTok, /*asyncClosure=*/false, annotationStart, *k_Hint);
+            }
+            else if (AsyncClosureFollows())
+            {
+                const auto k_AsyncTok = Take();
+                closure = ParseAsyncClosure(k_AsyncTok, *k_Hint, annotationStart);
+            }
+            else
+            {
+                Fail("E0122", "@codegen::inline / @codegen::noinline attach to fn declarations and closure expressions",
+                     {annotationStart, Peek().m_Span.m_End});
+                return {};
+            }
+            if (m_Stopped)
+            {
+                return {};
+            }
+            left->m_Args.push_back(std::move(closure));
+            left->m_Span = {t.m_Span.m_Start, left->m_Args[0]->m_Span.m_End};
+            return left;
+        }
         if (At("fn"))
         {
             // R4d d4 slice 3 (D753): `new fn [move x](..) { .. }` boxes the closure's

@@ -392,6 +392,76 @@ struct Linter
         Lambda(st->m_Place.Get(), st->m_Span, restrictionsOnly);
     }
 
+    // W0921 (FR-135): removing a widening `expr as T` in a conversion context
+    // lets `T` flow back into `expr` during checking, which can widen integer
+    // or float operations (e.g. `((v *% K) >> 22) as usize` vs `v *% K` in usize).
+    static auto CastOperandIsContextSensitive(const Expr* expr) -> bool
+    {
+        if (!expr)
+        {
+            return false;
+        }
+        switch (expr->m_Kind)
+        {
+        case Expr::Kind::Name:
+        case Expr::Kind::Member:
+        case Expr::Kind::Index:
+        case Expr::Kind::Length:
+        case Expr::Kind::Dereference:
+        case Expr::Kind::PlaceValue:
+        case Expr::Kind::Temporary:
+        case Expr::Kind::PointerMethod:
+        case Expr::Kind::Subslice:
+            return false;
+        case Expr::Kind::Call:
+        case Expr::Kind::MethodCall:
+            return expr->m_ContextualCall || expr->m_InstanceCall != nullptr;
+        case Expr::Kind::Cast:
+            // Implicit widening cast inserted by Coerce disappears on re-check;
+            // an explicit inner `as U` fixes its own operand's expected type.
+            if (!expr->m_Args.empty() && expr->m_Args[0] && expr->m_Args[0]->m_Span.m_End == expr->m_Span.m_End)
+            {
+                return CastOperandIsContextSensitive(expr->m_Args[0].Get());
+            }
+            return false;
+        case Expr::Kind::Integer:
+        case Expr::Kind::Float:
+        case Expr::Kind::Boolean:
+        case Expr::Kind::Unary:
+        case Expr::Kind::Binary:
+        case Expr::Kind::Match:
+        case Expr::Kind::Try:
+        case Expr::Kind::Await:
+        case Expr::Kind::Borrow:
+        case Expr::Kind::Move:
+        case Expr::Kind::Initializer:
+        case Expr::Kind::Null:
+        case Expr::Kind::Present:
+        case Expr::Kind::OptionalTest:
+        case Expr::Kind::New:
+        case Expr::Kind::Variant:
+        case Expr::Kind::ArrayLiteral:
+        case Expr::Kind::ArrayRepeat:
+        case Expr::Kind::RawAddress:
+            return true;
+        }
+        return true;
+    }
+
+    static auto CastChangesContextWidth(const Expr& cast) -> bool
+    {
+        if (cast.m_Args.size() != 1 || !cast.m_Args[0])
+        {
+            return true;
+        }
+        const Expr& operand = *cast.m_Args[0];
+        if (operand.m_Type == cast.m_Type)
+        {
+            return false;
+        }
+        return CastOperandIsContextSensitive(&operand);
+    }
+
     // SO.2 slice 2: W0921, `x as T` where the argument / returned value already converts to T
     // (same type or lossless widening, D935); the fix is the operand alone.
     void RedundantCast(const Expr& e, Span statement)
@@ -458,7 +528,7 @@ struct Linter
         }
         if (!restrictionsOnly && e->m_RedundantCast)
         {
-            if (m_Rules.k_Conversion != LintLevel::Off)
+            if (m_Rules.k_Conversion != LintLevel::Off && !CastChangesContextWidth(*e))
             {
                 RedundantCast(*e, statement);
             }

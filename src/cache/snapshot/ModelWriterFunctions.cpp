@@ -275,7 +275,16 @@ void AstWriter::WriteFunction(const Function& f, bool asPoll)
         {
             cflags |= (1u << 6u);
         }
+        const bool k_HasPath = !cap.m_Path.empty();
+        if (k_HasPath)
+        {
+            cflags |= (1u << 7u);
+        }
         m_W.WriteU8(cflags);
+        if (k_HasPath)
+        {
+            m_W.WriteString(cap.m_Path);
+        }
         m_W.WriteU8(cap.m_Reborrow);
         m_W.WriteVarUint(cap.m_Methods.size());
         for (const auto& m : cap.m_Methods)

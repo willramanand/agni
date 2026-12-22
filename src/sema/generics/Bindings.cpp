@@ -1,5 +1,6 @@
 #include "sema/generics/Bindings.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -58,7 +59,29 @@ auto SubstituteGenericParams(Program& program, const std::vector<GenericParam>& 
             return entry ? *entry : t;
         }
         const auto& entry = bound[*index];
-        auto projected = ProjectAssociated(program, generics[*index], entry ? *entry : t, t);
+        std::vector<GenericParam> envParams;
+        std::vector<Type> envArgs;
+        const size_t k_Count = std::min(generics.size(), bound.size());
+        if (k_Count > 1)
+        {
+            envParams.reserve(k_Count - 1);
+            envArgs.reserve(k_Count - 1);
+            for (size_t i = 0; i < k_Count; ++i)
+            {
+                if (i == *index)
+                {
+                    continue;
+                }
+                if (const auto& sibling = bound[i]; sibling.has_value())
+                {
+                    envParams.push_back(generics[i]);
+                    envArgs.push_back(*sibling);
+                }
+            }
+        }
+        auto projected =
+            ProjectAssociated(program, generics[*index], entry ? *entry : t, t,
+                              envParams.empty() ? nullptr : &envParams, envArgs.empty() ? nullptr : &envArgs);
         if (HasThreadBail())
         {
             return t;

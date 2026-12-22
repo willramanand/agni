@@ -54,10 +54,11 @@ void CheckInstanceBoundParam(Program& program, const std::vector<GenericParam>& 
                     // checked
         }
     }
-    else if (TypeMentionsParameter(argument))
+    else if (TypeMentionsParameter(argument) || !program.m_InstanceBoundsReady)
     {
-        return; // a parametric composite (`S<Opt<T>>`): checked per concrete
-                // instance
+        return; // parametric composite (`S<Opt<T>>`) checked per concrete instance;
+                // concrete arg in mixed parametric instance (`Server<T, Numbers>`)
+                // deferred via m_InstanceBoundChecks until conformances register
     }
     const auto k_Unmet = [&](const std::string& boundName, const char* code, const std::string& hint = {})
     {
@@ -159,14 +160,43 @@ void CheckInstanceBoundParam(Program& program, const std::vector<GenericParam>& 
     {
         const auto* interface = p.m_Interfaces[j].second;
         const auto& written = j < p.m_InterfaceArgs.size() ? p.m_InterfaceArgs[j] : std::vector<Type>{};
-        const bool k_Satisfies = SatisfiesBound(program, argument, interface, written);
+        std::vector<Type> resolvedArgs;
+        const std::vector<Type>* boundArgs = &written;
+        if (!written.empty())
+        {
+            resolvedArgs.reserve(written.size());
+            bool substituted = false;
+            for (const auto& arg : written)
+            {
+                if (NeedsSubstitution(arg))
+                {
+                    Type sub = SubstituteTypeParams(program, generics, args, arg);
+                    if (HasThreadBail())
+                    {
+                        return;
+                    }
+                    resolvedArgs.push_back(std::move(sub));
+                    substituted = true;
+                }
+                else
+                {
+                    resolvedArgs.push_back(arg);
+                }
+            }
+            if (substituted)
+            {
+                boundArgs = &resolvedArgs;
+            }
+        }
+        const bool k_Satisfies = SatisfiesBound(program, argument, interface, *boundArgs);
         if (HasThreadBail())
         {
             return;
         }
         if (!k_Satisfies)
         {
-            k_Unmet(BoundDisplay(program, interface, written), "E0414", MissingBoundHint(program, argument, interface));
+            k_Unmet(BoundDisplay(program, interface, *boundArgs), "E0414",
+                    MissingBoundHint(program, argument, interface));
             return;
         }
         Source* useSrc = ActiveUnitSource(use);
@@ -174,7 +204,20 @@ void CheckInstanceBoundParam(Program& program, const std::vector<GenericParam>& 
         {
             return;
         }
-        CheckOutputIsSelf(program, p, j, argument, DisplayDiagnosticType(program, Type{name}), *useSrc, span);
+        if (boundArgs == &resolvedArgs)
+        {
+            GenericParam substitutedParam = p;
+            if (j < substitutedParam.m_InterfaceArgs.size())
+            {
+                substitutedParam.m_InterfaceArgs[j] = resolvedArgs;
+            }
+            CheckOutputIsSelf(program, substitutedParam, j, argument, DisplayDiagnosticType(program, Type{name}),
+                              *useSrc, span);
+        }
+        else
+        {
+            CheckOutputIsSelf(program, p, j, argument, DisplayDiagnosticType(program, Type{name}), *useSrc, span);
+        }
         if (HasThreadBail())
         {
             return;

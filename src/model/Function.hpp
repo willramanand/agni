@@ -328,6 +328,9 @@ struct Function
     struct Capture
     {
         std::string m_Name;
+        // FR-46: dotted field projection path relative to the outer local root
+        // (e.g. "pair.b"); empty when capturing the whole local (`m_Name`).
+        std::string m_Path;
         bool m_Assigned = false, m_Receiver = false, m_Called = false;
         bool m_ByCopy = false;         // d3 slice 3 (D748): a shared borrow held as-is (`$env.x`)
         bool m_WrittenThrough = false; // d3 slice 4: `*x = v` (x itself is not assigned)
@@ -342,6 +345,18 @@ struct Function
         // H4.6: `g(.., x, ..)` bare argument slots (callee name, index): a `&mut`
         // parameter there makes a `&mut T` capture reborrow exclusively.
         std::vector<std::pair<std::string, size_t>> m_Passed;
+
+        [[nodiscard]]
+        auto CapturePath() const -> std::string_view
+        {
+            return m_Path.empty() ? std::string_view(m_Name) : std::string_view(m_Path);
+        }
+        [[nodiscard]]
+        auto RootName() const -> std::string_view
+        {
+            const auto k_Path = CapturePath();
+            return k_Path.substr(0, k_Path.find('.'));
+        }
     };
     std::vector<Capture> m_ClosureCaptures;
     bool m_ClosureScanned = false, m_ClosureRewritten = false;

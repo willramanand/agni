@@ -36,11 +36,12 @@ struct LlvmApi
 #include "backend/llvm/llvm_api.inc"
 };
 
-// Loads `library` (an absolute path; no PATH / cwd search) and resolves every
-// symbol of the table. Returns "" on success, else "cannot load LLVM library
-// <p>: <os error>" or "LLVM library <p> lacks <sym>". On success the library
-// stays loaded for the life of the process; on a missing symbol it is unloaded
-// again and `api` is left empty.
+// Loads `library` (an absolute path; no PATH / cwd search), checks its LLVM
+// version (23.x), and resolves every symbol of the table. Returns "" on
+// success, else "cannot load LLVM library <p>: <os error>", "LLVM library <p>
+// lacks <sym>", or "LLVM library is <v>, agni needs 23.x". Once LLVMGetVersion
+// is found the library stays loaded for the life of the process so teardown
+// cannot crash inside LLVM destructors; on failure `api` is left empty.
 auto LoadLlvmApi(const std::filesystem::path& library, LlvmApi& api) -> std::string;
 // "" when `major` is 23, else "LLVM library is <v>, agni needs 23.x".
 auto CheckLlvmVersion(unsigned major, unsigned minor, unsigned patch) -> std::string;

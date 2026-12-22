@@ -886,6 +886,23 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                             }
                         }
                     }
+                    if (t.m_Args)
+                    {
+                        for (const auto& a : *t.m_Args)
+                        {
+                            if (!a.m_Value)
+                            {
+                                self(self, a.m_Type);
+                            }
+                        }
+                    }
+                    if (t.m_Params)
+                    {
+                        for (const auto& pt : *t.m_Params)
+                        {
+                            self(self, pt);
+                        }
+                    }
                     if (t.m_Element)
                     {
                         self(self, *t.m_Element);
@@ -1681,13 +1698,53 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
         {
             const auto* interface = p.m_Interfaces[j].second;
             const auto& written = j < p.m_InterfaceArgs.size() ? p.m_InterfaceArgs[j] : std::vector<Type>{};
-            if (!SatisfiesBound(m_Program, argument, interface, written))
+            std::vector<Type> resolvedArgs;
+            const std::vector<Type>* boundArgs = &written;
+            if (!written.empty())
             {
-                k_Unmet(BoundDisplay(m_Program, interface, written), "E0414",
+                resolvedArgs.reserve(written.size());
+                bool substituted = false;
+                for (const auto& arg : written)
+                {
+                    if (NeedsSubstitution(arg))
+                    {
+                        Type sub = Substitute(f, arg, bound);
+                        if (Aborted())
+                        {
+                            return {};
+                        }
+                        resolvedArgs.push_back(std::move(sub));
+                        substituted = true;
+                    }
+                    else
+                    {
+                        resolvedArgs.push_back(arg);
+                    }
+                }
+                if (substituted)
+                {
+                    boundArgs = &resolvedArgs;
+                }
+            }
+            if (!SatisfiesBound(m_Program, argument, interface, *boundArgs))
+            {
+                k_Unmet(BoundDisplay(m_Program, interface, *boundArgs), "E0414",
                         MissingBoundHint(m_Program, argument, interface));
                 return {};
             }
-            CheckOutputIsSelf(m_Program, p, j, argument, "'" + e->m_Text + "'", m_S, e->m_Span);
+            if (boundArgs == &resolvedArgs)
+            {
+                GenericParam substitutedParam = p;
+                if (j < substitutedParam.m_InterfaceArgs.size())
+                {
+                    substitutedParam.m_InterfaceArgs[j] = resolvedArgs;
+                }
+                CheckOutputIsSelf(m_Program, substitutedParam, j, argument, "'" + e->m_Text + "'", m_S, e->m_Span);
+            }
+            else
+            {
+                CheckOutputIsSelf(m_Program, p, j, argument, "'" + e->m_Text + "'", m_S, e->m_Span);
+            }
             if (Aborted())
             {
                 return {};

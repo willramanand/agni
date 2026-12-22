@@ -115,6 +115,9 @@ void FunctionEncoder::EmitInstruction(const FastInst& inst, uint32_t bi)
         }
         break;
     }
+    case InstKind::SpinLoop:
+        m_Assembler.Pause();
+        break;
     case InstKind::Gep:
         EmitGep(inst);
         break;

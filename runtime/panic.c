@@ -12,6 +12,7 @@
 #include <unistd.h>
 #endif
 #ifdef __linux__
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #endif
 // Variant marker for tests/runtime_embed.cpp (clang defines __OPTIMIZE__ at -O1 and up).
@@ -468,6 +469,37 @@ size_t __sanitizer_get_allocated_size(const volatile void* pointer);
 #else
 #define AGNI_ASAN_SLACK ((size_t)0)
 #endif
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define AGNI_THREAD_LOCAL _Thread_local
+#elif defined(_MSC_VER)
+#define AGNI_THREAD_LOCAL __declspec(thread)
+#else
+#define AGNI_THREAD_LOCAL __thread
+#endif
+static uint64_t agni_alloc_count;
+static uint64_t agni_dealloc_count;
+static AGNI_THREAD_LOCAL uint64_t agni_thread_alloc_count;
+static AGNI_THREAD_LOCAL uint64_t agni_thread_dealloc_count;
+static void agni_count_alloc(void) {
+    __atomic_fetch_add(&agni_alloc_count, 1, __ATOMIC_RELAXED);
+    ++agni_thread_alloc_count;
+}
+static void agni_count_dealloc(void) {
+    __atomic_fetch_add(&agni_dealloc_count, 1, __ATOMIC_RELAXED);
+    ++agni_thread_dealloc_count;
+}
+uint64_t agni_rt_allocation_count(void) {
+    return __atomic_load_n(&agni_alloc_count, __ATOMIC_RELAXED);
+}
+uint64_t agni_rt_deallocation_count(void) {
+    return __atomic_load_n(&agni_dealloc_count, __ATOMIC_RELAXED);
+}
+uint64_t agni_rt_thread_allocation_count(void) {
+    return agni_thread_alloc_count;
+}
+uint64_t agni_rt_thread_deallocation_count(void) {
+    return agni_thread_dealloc_count;
+}
 static int agni_align_valid(size_t align) {
     return align && !(align & (align - 1));
 }
@@ -479,7 +511,11 @@ static void* agni_block_allocate(size_t size, size_t align) {
         return NULL;
     }
     if (align <= AGNI_MALLOC_ALIGN) {
-        return malloc(size);
+        void* block = malloc(size);
+        if (block) {
+            agni_count_alloc();
+        }
+        return block;
     }
 #ifdef _WIN32
     // align >= 32 > the 16-byte malloc alignment, so payload - raw is in [16, align]: room for
@@ -500,12 +536,17 @@ static void* agni_block_allocate(size_t size, size_t align) {
     __asan_poison_memory_region(raw, (size_t)(payload - sizeof raw - raw));
     __asan_poison_memory_region(payload + size, (size_t)(raw + size + pad - (payload + size)));
 #endif
+    agni_count_alloc();
     return payload;
 #else
     // posix_memalign takes the exact size (aligned_alloc wants a multiple of align): no slack
     // past the payload, so ASan sees an overflow at the first byte past it.
     void* block = NULL;
-    return posix_memalign(&block, align, size) ? NULL : block;
+    if (posix_memalign(&block, align, size)) {
+        return NULL;
+    }
+    agni_count_alloc();
+    return block;
 #endif
 }
 #ifdef AGNI_ASAN
@@ -533,6 +574,9 @@ static void agni_block_check(void* block, size_t size, size_t align) {
 }
 #endif
 static void agni_block_free(void* block, size_t size, size_t align) {
+    if (block) {
+        agni_count_dealloc();
+    }
 #ifdef AGNI_ASAN
     agni_block_check(block, size, align);
 #else
@@ -1135,4 +1179,46 @@ const AgniHostRt* agni_rt_host_table(void) {
         agni_rt_claim_main_thread,
     };
     return &table;
+}
+
+void agni_rt_set_thread_priority(int32_t level) {
+#ifdef _WIN32
+    int prio = THREAD_PRIORITY_NORMAL;
+    if (level <= -2) {
+        prio = THREAD_PRIORITY_LOWEST;
+    } else if (level == -1) {
+        prio = THREAD_PRIORITY_BELOW_NORMAL;
+    } else if (level == 1) {
+        prio = THREAD_PRIORITY_ABOVE_NORMAL;
+    } else if (level >= 2) {
+        prio = THREAD_PRIORITY_HIGHEST;
+    }
+    (void)SetThreadPriority(GetCurrentThread(), prio);
+#elif defined(__linux__)
+    int nice_val = 0;
+    if (level <= -2) {
+        nice_val = 10;
+    } else if (level == -1) {
+        nice_val = 5;
+    } else if (level == 1) {
+        nice_val = -5;
+    } else if (level >= 2) {
+        nice_val = -10;
+    }
+    (void)setpriority(PRIO_PROCESS, 0, nice_val);
+#elif defined(__APPLE__)
+    qos_class_t qos = QOS_CLASS_DEFAULT;
+    if (level <= -2) {
+        qos = QOS_CLASS_BACKGROUND;
+    } else if (level == -1) {
+        qos = QOS_CLASS_UTILITY;
+    } else if (level == 1) {
+        qos = QOS_CLASS_USER_INITIATED;
+    } else if (level >= 2) {
+        qos = QOS_CLASS_USER_INTERACTIVE;
+    }
+    (void)pthread_set_qos_class_self_np(qos, 0);
+#else
+    (void)level;
+#endif
 }

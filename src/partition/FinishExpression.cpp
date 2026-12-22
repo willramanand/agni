@@ -153,7 +153,16 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
     c->m_BoundInterface = e.m_BoundInterface;
     c->m_DynInterface = e.m_DynInterface;
     c->m_DynSlot = e.m_DynSlot;
-    c->m_BoundArguments = e.m_BoundArguments;
+    if (e.m_BoundArguments)
+    {
+        std::vector<Type> boundArgs;
+        boundArgs.reserve(e.m_BoundArguments->size());
+        for (const auto& arg : *e.m_BoundArguments)
+        {
+            boundArgs.push_back(Substitute(arg));
+        }
+        c->m_BoundArguments = std::make_shared<const std::vector<Type>>(std::move(boundArgs));
+    }
     c->m_BorrowSource = e.m_BorrowSource;
     c->m_BorrowField = e.m_BorrowField;
     c->m_BorrowCarried = e.m_BorrowCarried;
@@ -352,7 +361,7 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
         probe.m_Span = e.m_Span;
         probe.m_Text = e.m_Text.substr(e.m_Text.rfind('.') + 1);
         probe.m_BoundInterface = e.m_BoundInterface;
-        probe.m_BoundArguments = e.m_BoundArguments;
+        probe.m_BoundArguments = c->m_BoundArguments;
         if (const auto k_Call = TemplateMethod(probe, c->m_CastType))
         {
             c->m_LinkName = InstanceLinkName(k_Call->m_Generic->m_LinkName, k_Call->m_Args);
@@ -366,7 +375,7 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
         }
     }
     else if (const auto k_Call = e.m_LinkName.StartsWith("agni_bound$") && !c->m_Args.empty()
-                                     ? TemplateMethod(e, c->m_Args[0]->m_Type)
+                                     ? TemplateMethod(*c, c->m_Args[0]->m_Type)
                                      : nullptr)
     {
         // D479: a bound call on a generic struct / enum instance -> its template's
@@ -378,7 +387,7 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
     }
     else if (e.m_LinkName.StartsWith("agni_bound$") && !c->m_Args.empty())
     {
-        c->m_LinkName = ConcreteMethod(e, c->m_Args[0]->m_Type);
+        c->m_LinkName = ConcreteMethod(*c, c->m_Args[0]->m_Type);
         NoteCallee(c->m_LinkName);
     }
     else if (e.m_Kind == Expr::Kind::Await && e.m_LinkName.Empty() && !e.m_InstanceCall && !c->m_Args.empty())

@@ -1231,11 +1231,14 @@ void ResolveFunctionSignatures(Program& program, Unit& unit, DeclarationRecovery
                 }
                 const bool k_StaticSliceResult =
                     !hasBorrowedInput && f.m_Result.Slice() && !ReferencesBorrowing(*f.m_Result.m_Element);
+                const bool k_AllowedSharedResult =
+                    f.m_Result.m_Form == Type::Form::SharedReference &&
+                    ((f.m_Result.m_Element->m_Form == Type::Form::Named && f.m_Result.m_Element->RefStruct() &&
+                      !TupleStructure(program, *f.m_Result.m_Element)) ||
+                     (f.m_Result.m_Element->m_Form == Type::Form::SharedReference &&
+                      !ReferencesBorrowing(*f.m_Result.m_Element)));
                 if (ReferencesBorrowing(f.m_Result) && !k_SealedCarrier && !k_StaticSliceResult &&
-                    !IsDeferredParamRefResult(f) &&
-                    (f.m_Result.m_Form != Type::Form::SharedReference ||
-                     f.m_Result.m_Element->m_Form != Type::Form::Named || !f.m_Result.m_Element->RefStruct() ||
-                     TupleStructure(program, *f.m_Result.m_Element)))
+                    !IsDeferredParamRefResult(f) && !k_AllowedSharedResult)
                 {
                     auto d = DiagnosticRules::Error(*unit.m_Source, DiagnosticRules::k_NestedResult, f.m_Span,
                                                     "only a top-level shared reference to a ref struct or ref enum can "

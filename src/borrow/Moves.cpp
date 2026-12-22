@@ -296,7 +296,7 @@ auto BorrowChecker::DerefPlaces(const Expr& pointerExpr, const Type& referentTyp
                           pointerExpr.m_Type.m_Form == Type::Form::MutableReference && ReferentMut(loan),
                           valueRefs.Size() == 1});
         AddParent(result.back(), reference.m_Loan);
-        if (loan.m_SharedRecord && referentType.RefStruct())
+        if (loan.m_SharedRecord && (referentType.RefStruct() || referentType.m_Form == Type::Form::SharedReference))
         {
             m_DerefCarried.emplace_back(result.back().m_Path, SharedFields(reference, referentType));
         }

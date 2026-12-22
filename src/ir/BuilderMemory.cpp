@@ -544,6 +544,14 @@ void FunctionBuilder::BlackBoxBarrier(const Value& pointer)
     }
     Emit().BlackBoxBarrier(pointer.m_Ref);
 }
+void FunctionBuilder::SpinLoop()
+{
+    if (HasError())
+    {
+        return;
+    }
+    Emit().SpinLoop();
+}
 void FunctionBuilder::RawMemory(const char* intrinsic, const Value& dest, const Value& source, const Value& bytes)
 {
     if (!Expect("raw memory dest", m_Types.Ptr(), dest.m_Type) ||

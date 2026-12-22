@@ -263,7 +263,16 @@ void AstEncoder::WriteFunction(const Function& f)
         {
             cbits |= (1u << 6u);
         }
+        const bool k_HasPath = !c.m_Path.empty();
+        if (k_HasPath)
+        {
+            cbits |= (1u << 7u);
+        }
         m_W.WriteU8(cbits);
+        if (k_HasPath)
+        {
+            m_W.WriteString(c.m_Path);
+        }
         m_W.WriteU8(c.m_Reborrow);
         m_W.VecSize(c.m_Methods.size());
         for (const auto& m : c.m_Methods)

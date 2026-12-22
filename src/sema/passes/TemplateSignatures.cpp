@@ -32,15 +32,9 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
                 recovery.Check(*unit->m_Source, structure,
                                [&]
                                {
-                                   if (structure.m_RefStruct)
-                                   {
-                                       const TypeParameters k_Scope(program, structure.m_Generics);
-                                       ResolveBounds(program, *unit, structure.m_Generics, BoundSite::RefStruct);
-                                   }
-                                   else
-                                   {
-                                       ResolveBounds(program, *unit, structure.m_Generics, BoundSite::Type);
-                                   }
+                                   const TypeParameters k_Scope(program, structure.m_Generics);
+                                   ResolveBounds(program, *unit, structure.m_Generics,
+                                                 structure.m_RefStruct ? BoundSite::RefStruct : BoundSite::Type);
                                });
             }
         }
@@ -51,6 +45,7 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
                 recovery.Check(*unit->m_Source, enumeration,
                                [&]
                                {
+                                   const TypeParameters k_Scope(program, enumeration.m_Generics);
                                    ResolveBounds(program, *unit, enumeration.m_Generics, BoundSite::Type);
                                });
             }
@@ -65,6 +60,7 @@ void ResolveTemplateBounds(Program& program, const PhaseUnits& units, Declaratio
                 recovery.Check(*unit->m_Source, alias,
                                [&]
                                {
+                                   const TypeParameters k_Scope(program, alias.m_Generics);
                                    ResolveBounds(program, *unit, alias.m_Generics, BoundSite::Type);
                                });
             }

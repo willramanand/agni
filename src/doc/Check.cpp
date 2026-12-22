@@ -157,6 +157,30 @@ struct Checker
         return nullptr;
     }
 
+    // Accept free-text prose `@fails <text>` on enum-backed functions when it is
+    // clearly not a case name or comma-separated case list (keeps typo checks on
+    // lowercase variant names intact).
+    [[nodiscard]]
+    static auto IsFreeTextFails(const DocTag& tag, const Enumeration& errors) -> bool
+    {
+        if (tag.m_Argument.empty() || tag.m_Argument.find(',') != std::string::npos ||
+            tag.m_Text.find_first_not_of(" \t\r\n") == std::string::npos)
+        {
+            return false;
+        }
+        const bool k_Known = std::any_of(errors.m_Variants.begin(), errors.m_Variants.end(),
+                                         [&](const Variant& v)
+                                         {
+                                             return v.m_Name == tag.m_Argument;
+                                         });
+        if (k_Known)
+        {
+            return false;
+        }
+        const auto k_First = static_cast<unsigned char>(tag.m_Argument.front());
+        return (k_First >= 'A' && k_First <= 'Z') || (std::isalnum(k_First) == 0 && k_First != '_');
+    }
+
     // A group is shorthand for one tag per listed case. Account for every member
     // individually so adding a variant still produces a missing-case diagnostic.
     void FailureCases(const DocTag& tag, const Enumeration& errors, std::set<std::string, std::less<>>& covered)
@@ -244,7 +268,17 @@ struct Checker
             }
             else if (errors)
             {
-                FailureCases(tag, *errors, variants);
+                if (IsFreeTextFails(tag, *errors))
+                {
+                    if (++unnamedFails > 1)
+                    {
+                        Report("E0704", "@fails repeated (only one free-text @fails is allowed)", tag.m_Span);
+                    }
+                }
+                else
+                {
+                    FailureCases(tag, *errors, variants);
+                }
             }
             else if (++unnamedFails > 1)
             {
@@ -255,11 +289,14 @@ struct Checker
         const Span k_At{function.m_Doc.m_Start, function.m_Doc.m_Start + 3};
         if (errors)
         {
-            for (const auto& variant : errors->m_Variants)
+            if (unnamedFails == 0)
             {
-                if (!variants.contains(variant.m_Name))
+                for (const auto& variant : errors->m_Variants)
                 {
-                    Report("W0706", "'fails' case '" + variant.m_Name + "' has no @fails", k_At);
+                    if (!variants.contains(variant.m_Name))
+                    {
+                        Report("W0706", "'fails' case '" + variant.m_Name + "' has no @fails", k_At);
+                    }
                 }
             }
         }

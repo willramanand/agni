@@ -1328,11 +1328,11 @@ auto Checker::CapturingClosure(const std::string& name, Span span) -> Function*
         }
         for (const auto& c : f->m_ClosureCaptures)
         {
-            if (std::ranges::find(rebound, c.m_Name) != rebound.end())
+            const std::string k_Root(c.RootName());
+            if (std::ranges::find(rebound, k_Root) != rebound.end())
             {
                 FailNonthrowing(m_S, "E0901",
-                                "closure rebinds captured name '" + c.m_Name +
-                                    "' in its body; rename the inner binding",
+                                "closure rebinds captured name '" + k_Root + "' in its body; rename the inner binding",
                                 f->m_Span);
                 return nullptr;
             }
@@ -1406,6 +1406,11 @@ void Checker::InferClosure(Function& f, ExpectedType output, bool forceBody)
 // gets the hidden first param `$env: &Env` (Fn) / `&mut Env` (FnMut).
 void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& expected, ExpectedType output)
 {
+    if (closure.m_InlineHint.empty() && m_CurrentFunction &&
+        (m_CurrentFunction->m_InlineHint == "inline" || m_CurrentFunction->m_InlineHint == "always"))
+    {
+        closure.m_InlineHint = "always";
+    }
     const ClosureContext k_Ctx = ClosureContextOf(expected ? &*expected : nullptr, output.m_Ptr);
     const bool k_FilledParams = FillClosureContext(m_S, m_CurrentFunction, closure, k_Ctx, e->m_Span);
     if (Aborted())
@@ -1419,122 +1424,38 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
     // params / locals like any local. d3 slice 5 (D750): a name from beyond it is the
     // enclosing closure's own capture (its scan took the inner captures), so the inner env
     // chains through `$env`: the source place is `$env.x` (a by-copy field) or `*$env.x`.
+    // FR-46: captures may carry a dotted field projection path (e.g. `pair.b`); each
+    // surviving projection gets a unique sanitized `$env` field name (e.g. `pair$b`) and
+    // initializes from that field place so the borrow checker tracks disjoint loans.
     struct Source
     {
         Type m_Type;
         bool m_Mut = false;
         bool m_Chained = false, m_OuterCopy = false;
+        std::string m_FieldName;
+        std::string m_Suffix;
     };
-    const auto k_SourceOf = [&](const std::string& name) -> Source
+    const auto k_IsPathPrefix = [](std::string_view path, std::string_view prefix) -> bool
     {
-        if (m_CurrentFunction && m_CurrentFunction->m_Closure)
+        if (path.size() < prefix.size() || !path.starts_with(prefix))
         {
-            bool local = false;
-            for (size_t i = m_ScopeFloor; i < m_Scopes.Size() && !local; ++i)
-            {
-                local = m_Scopes[i].contains(name);
-            }
-            const auto& outer = *m_CurrentFunction;
-            const auto k_Oc = std::ranges::find_if(outer.m_ClosureCaptures,
-                                                   [&](const auto& c)
-                                                   {
-                                                       return c.m_Name == name;
-                                                   });
-            if (!local && k_Oc != outer.m_ClosureCaptures.end() && !outer.m_Parameters.empty() &&
-                outer.m_Parameters[0].m_Name == "$env")
-            {
-                // An FnOnce closure takes `$env` by value (no element); Fn / FnMut by
-                // reference.
-                const auto& envType = outer.m_Parameters[0].m_Type;
-                const auto& env =
-                    *m_Program.m_Structures->at((envType.m_Element ? envType.m_Element->m_Name : envType.m_Name).Str());
-                const auto k_Field = std::ranges::find_if(env.m_Fields,
-                                                          [&](const auto& f)
-                                                          {
-                                                              return f.m_Name == name;
-                                                          });
-                if (k_Field != env.m_Fields.end())
-                {
-                    if (k_Oc->m_ByCopy)
-                    {
-                        return {k_Field->m_Type, false, true, true};
-                    }
-                    return {*k_Field->m_Type.m_Element, k_Field->m_Type.m_Form == Type::Form::MutableReference, true,
-                            false};
-                }
-            }
-            if (!local)
-            {
-                FailNonthrowing(m_S, "E0901",
-                                "closure nested in a closure captures '" + name +
-                                    "' that the enclosing closure does not capture; copy or borrow "
-                                    "it into a local of the enclosing closure first",
-                                e->m_Span);
-                return {};
-            }
+            return false;
         }
-        const auto k_B = Lookup(name, e->m_Span);
-        if (Aborted())
-        {
-            return {};
-        }
-        return {k_B.m_Type, k_B.m_Mut, false, false};
+        return path.size() == prefix.size() || path[prefix.size()] == '.';
     };
-    const auto k_SourcePlace = [&](const Source& src, const std::string& name) -> E
+    const auto k_HasLayoutAttr = [](const std::vector<BuiltinAnnotation>& attrs, std::string_view attrName) -> bool
     {
-        auto field = MakeExpr();
-        field->m_Kind = Expr::Kind::Name;
-        field->m_Text = src.m_Chained ? "$env." + name : name;
-        field->m_Span = e->m_Span;
-        if (!src.m_Chained || src.m_OuterCopy)
-        {
-            return field;
-        }
-        auto deref = MakeExpr();
-        deref->m_Kind = Expr::Kind::Dereference;
-        deref->m_Text = "*";
-        deref->m_Span = e->m_Span;
-        deref->m_Args.push_back(std::move(field));
-        return deref;
+        return std::ranges::any_of(attrs,
+                                   [&](const BuiltinAnnotation& attr)
+                                   {
+                                       return attr.m_Space == "layout" && attr.m_Name == attrName;
+                                   });
     };
-    std::vector<Source> sources;
-    sources.reserve(closure.m_ClosureCaptures.size());
-    for (const auto& c : closure.m_ClosureCaptures)
+    const auto k_IsPacked = [&](const Structure& st) -> bool
     {
-        sources.push_back(k_SourceOf(c.m_Name));
-        if (Aborted())
-        {
-            return;
-        }
-    }
-    // d3 slice 7 (D755): in a generic fn the closure fn and its env are generic over the
-    // enclosing fn's parameters: the env is a template whose parametric instance (`Env<T>`)
-    // types the literal, and each generic instance substitutes both (Instantiator).
-    const bool k_GenericEnv = m_CurrentFunction && !m_CurrentFunction->m_Generics.empty();
-    if (k_GenericEnv && closure.m_Generics.empty())
-    {
-        closure.m_Generics = m_CurrentFunction->m_Generics;
-    }
-    if (expected && expected->FnPointer())
-    {
-        FailNonthrowing(m_S, "E0423",
-                        "a capturing closure cannot become a function pointer " + Display(*expected) +
-                            " (it borrows '" + closure.m_ClosureCaptures.front().m_Name +
-                            "'); call it directly, or capture nothing",
-                        e->m_Span);
-        return;
-    }
-    auto made = std::make_unique<Structure>();
-    auto& env = *made;
-    env.m_Name = closure.m_Name + "$env";
-    env.m_ModuleName = m_Module.m_Name;
-    env.m_Span = closure.m_Span;
-    env.m_RefStruct = true;
-    env.m_Closure = &closure;
-    env.m_Type = Type{m_Module.m_Name + "." + env.m_Name};
-    env.m_Type.m_Traits = std::make_shared<TypeTraits>();
-    env.m_Type.m_Traits->m_Borrows = true;
-    bool anyBorrow = false;
+        return k_HasLayoutAttr(st.m_Annotations, "packed") ||
+               (st.m_InstanceOf && k_HasLayoutAttr(st.m_InstanceOf->m_Annotations, "packed"));
+    };
     // d4 slice 4 (D756): `x(..)` on a captured FnMut value (`own FnMut`, an FnMut closure,
     // an FnMut-bounded F) needs `&mut x`: the env holds it exclusively (FnMut env).
     const auto k_CallsMutably = [&](const Type& held)
@@ -1554,10 +1475,416 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
         return t.m_Form == Type::Form::Named && k_Found != m_Program.m_Structures->end() &&
                k_Found->second->m_Closure && k_Found->second->m_ClosureMutable;
     };
+    struct RootLookup
+    {
+        Source m_Source;
+        std::string m_MatchedPath;
+        bool m_ThroughShared = false;
+    };
+    const auto k_SourceOf = [&](const std::string& rawPath) -> RootLookup
+    {
+        const auto k_Root = rawPath.substr(0, rawPath.find('.'));
+        if (m_CurrentFunction && m_CurrentFunction->m_Closure)
+        {
+            bool local = false;
+            for (size_t i = m_ScopeFloor; i < m_Scopes.Size() && !local; ++i)
+            {
+                local = m_Scopes[i].contains(k_Root);
+            }
+            const auto& outer = *m_CurrentFunction;
+            const Function::Capture* bestOuter = nullptr;
+            size_t bestLen = 0;
+            if (!local)
+            {
+                for (const auto& oc : outer.m_ClosureCaptures)
+                {
+                    const auto k_OcPath = oc.CapturePath();
+                    if (k_IsPathPrefix(rawPath, k_OcPath) && k_OcPath.size() > bestLen)
+                    {
+                        bestLen = k_OcPath.size();
+                        bestOuter = &oc;
+                    }
+                }
+            }
+            if (bestOuter && !outer.m_Parameters.empty() && outer.m_Parameters[0].m_Name == "$env")
+            {
+                // An FnOnce closure takes `$env` by value (no element); Fn / FnMut by
+                // reference.
+                const auto& envType = outer.m_Parameters[0].m_Type;
+                const auto& env =
+                    *m_Program.m_Structures->at((envType.m_Element ? envType.m_Element->m_Name : envType.m_Name).Str());
+                const auto k_Field = std::ranges::find_if(env.m_Fields,
+                                                          [&](const auto& f)
+                                                          {
+                                                              return f.m_Name == bestOuter->m_Name;
+                                                          });
+                if (k_Field != env.m_Fields.end())
+                {
+                    const std::string k_Matched(bestOuter->CapturePath());
+                    if (bestOuter->m_ByCopy)
+                    {
+                        const bool k_EnvMut = envType.m_Form != Type::Form::SharedReference;
+                        return {{k_Field->m_Type, k_EnvMut, true, true, bestOuter->m_Name, {}}, k_Matched, !k_EnvMut};
+                    }
+                    const bool k_RefMut = k_Field->m_Type.m_Form == Type::Form::MutableReference;
+                    return {{*k_Field->m_Type.m_Element, k_RefMut, true, false, bestOuter->m_Name, {}},
+                            k_Matched,
+                            !k_RefMut};
+                }
+            }
+            if (!local)
+            {
+                FailNonthrowing(m_S, "E0901",
+                                "closure nested in a closure captures '" + rawPath +
+                                    "' that the enclosing closure does not capture; copy or borrow "
+                                    "it into a local of the enclosing closure first",
+                                e->m_Span);
+                return {};
+            }
+        }
+        const auto k_B = Lookup(k_Root, e->m_Span);
+        if (Aborted())
+        {
+            return {};
+        }
+        return {{k_B.m_Type, k_B.m_Mut, false, false, k_Root, {}}, k_Root, false};
+    };
+    const auto k_ProjectPath = [&](const RootLookup& root, std::string_view fullPath, bool allowPartialMove,
+                                   std::string& outPath, Type& outType, bool& outMut) -> bool
+    {
+        outPath = root.m_MatchedPath;
+        Type curType = root.m_Source.m_Type;
+        bool curMut = root.m_Source.m_Mut;
+        bool sawSharedRef = root.m_ThroughShared;
+        if (fullPath.size() <= root.m_MatchedPath.size())
+        {
+            outType = curType;
+            outMut = curMut;
+            return true;
+        }
+        std::string_view rest = fullPath.substr(root.m_MatchedPath.size() + 1);
+        while (!rest.empty())
+        {
+            const auto k_Dot = rest.find('.');
+            const auto k_Seg = k_Dot == std::string_view::npos ? rest : rest.substr(0, k_Dot);
+            while (curType.Reference() && !curType.InterfaceReference() && curType.m_Element)
+            {
+                if (curType.m_Form == Type::Form::SharedReference)
+                {
+                    sawSharedRef = true;
+                    curMut = false;
+                }
+                else
+                {
+                    curMut = !sawSharedRef;
+                }
+                curType = *curType.m_Element;
+            }
+            if (curType.m_Form != Type::Form::Named || curType.FnPointer())
+            {
+                break;
+            }
+            const auto k_StructIt = m_Program.m_Structures->find(curType.m_Name.Str());
+            if (k_StructIt == m_Program.m_Structures->end() || !k_StructIt->second)
+            {
+                break;
+            }
+            const Structure& st = *k_StructIt->second;
+            if (st.m_Poisoned || st.m_CUnion || st.m_COpaque || st.m_CEnum || st.m_Distinct)
+            {
+                break;
+            }
+            if (st.m_ModuleName != m_Module.m_Name && !st.m_PublicSymbol)
+            {
+                break;
+            }
+            if (k_IsPacked(st))
+            {
+                break;
+            }
+            if (!allowPartialMove && (st.HasDestructor() || st.m_Linear))
+            {
+                break;
+            }
+            const auto k_FieldIt = std::ranges::find(st.m_Fields, k_Seg, &Field::m_Name);
+            if (k_FieldIt == st.m_Fields.end())
+            {
+                break;
+            }
+            if (st.m_ModuleName != m_Module.m_Name &&
+                (!k_FieldIt->m_PublicSymbol || PackageHidden(m_Program, m_Unit, *k_FieldIt, st.m_ModuleName)))
+            {
+                break;
+            }
+            if (k_HasLayoutAttr(k_FieldIt->m_Annotations, "bits"))
+            {
+                break;
+            }
+            outPath.push_back('.');
+            outPath.append(k_Seg);
+            curType = k_FieldIt->m_Type;
+            rest = k_Dot == std::string_view::npos ? std::string_view{} : rest.substr(k_Dot + 1);
+        }
+        outType = curType;
+        outMut = curMut;
+        return rest.empty();
+    };
+    const auto k_SourcePlace = [&](const Source& src) -> E
+    {
+        auto base = MakeExpr();
+        base->m_Kind = Expr::Kind::Name;
+        base->m_Text = src.m_Chained ? "$env." + src.m_FieldName : src.m_FieldName;
+        base->m_Span = e->m_Span;
+        if (!src.m_Chained)
+        {
+            if (!src.m_Suffix.empty())
+            {
+                base->m_Text.push_back('.');
+                base->m_Text.append(src.m_Suffix);
+            }
+            return base;
+        }
+        if (!src.m_OuterCopy)
+        {
+            auto deref = MakeExpr();
+            deref->m_Kind = Expr::Kind::Dereference;
+            deref->m_Text = "*";
+            deref->m_Span = e->m_Span;
+            deref->m_Args.push_back(std::move(base));
+            base = std::move(deref);
+        }
+        std::string_view rest = src.m_Suffix;
+        while (!rest.empty())
+        {
+            const auto k_Dot = rest.find('.');
+            const auto k_Seg = k_Dot == std::string_view::npos ? rest : rest.substr(0, k_Dot);
+            auto member = MakeExpr();
+            member->m_Kind = Expr::Kind::Member;
+            member->m_Text = std::string(k_Seg);
+            member->m_Span = e->m_Span;
+            member->m_Args.push_back(std::move(base));
+            base = std::move(member);
+            rest = k_Dot == std::string_view::npos ? std::string_view{} : rest.substr(k_Dot + 1);
+        }
+        return base;
+    };
+    struct ResolvedCapture
+    {
+        Function::Capture m_Capture;
+        Source m_Source;
+        std::string m_Path;
+        bool m_FullyResolved = false;
+    };
+    std::vector<ResolvedCapture> resolved;
+    resolved.reserve(closure.m_ClosureCaptures.size());
+    for (const auto& c : closure.m_ClosureCaptures)
+    {
+        const std::string k_RawPath(c.CapturePath());
+        auto root = k_SourceOf(k_RawPath);
+        if (Aborted())
+        {
+            return;
+        }
+        std::string acceptedPath;
+        Type resolvedType;
+        bool resolvedMut = false;
+        const bool k_FullyResolved =
+            k_ProjectPath(root, k_RawPath, !c.m_Consumed, acceptedPath, resolvedType, resolvedMut);
+        Source src = std::move(root.m_Source);
+        src.m_Type = std::move(resolvedType);
+        src.m_Mut = resolvedMut;
+        if (acceptedPath.size() > root.m_MatchedPath.size())
+        {
+            src.m_Suffix = acceptedPath.substr(root.m_MatchedPath.size() + 1);
+        }
+        resolved.push_back({c, std::move(src), std::move(acceptedPath), k_FullyResolved});
+    }
+    const auto k_MergeInto = [&](ResolvedCapture& dst, const ResolvedCapture& src, bool strictlyDeeper)
+    {
+        dst.m_Capture.m_Receiver = dst.m_Capture.m_Receiver || src.m_Capture.m_Receiver;
+        dst.m_Capture.m_Consumed = dst.m_Capture.m_Consumed || src.m_Capture.m_Consumed;
+        dst.m_Capture.m_Moved = dst.m_Capture.m_Moved || src.m_Capture.m_Moved;
+        if (!strictlyDeeper && src.m_FullyResolved)
+        {
+            dst.m_Capture.m_Assigned = dst.m_Capture.m_Assigned || src.m_Capture.m_Assigned;
+            dst.m_Capture.m_WrittenThrough = dst.m_Capture.m_WrittenThrough || src.m_Capture.m_WrittenThrough;
+            dst.m_Capture.m_Called = dst.m_Capture.m_Called || src.m_Capture.m_Called;
+            dst.m_Capture.m_Methods.insert(dst.m_Capture.m_Methods.end(), src.m_Capture.m_Methods.begin(),
+                                           src.m_Capture.m_Methods.end());
+            dst.m_Capture.m_Passed.insert(dst.m_Capture.m_Passed.end(), src.m_Capture.m_Passed.begin(),
+                                          src.m_Capture.m_Passed.end());
+            return;
+        }
+        // A deeper path collapsed into an ancestor prefix writes through the ancestor
+        // rather than rebinding it.
+        dst.m_Capture.m_WrittenThrough =
+            dst.m_Capture.m_WrittenThrough || src.m_Capture.m_WrittenThrough || src.m_Capture.m_Assigned;
+        if (src.m_Capture.m_Called)
+        {
+            if (!src.m_FullyResolved || k_CallsMutably(src.m_Source.m_Type))
+            {
+                dst.m_Capture.m_Receiver = true;
+            }
+        }
+        for (const auto& method : src.m_Capture.m_Methods)
+        {
+            if (!src.m_FullyResolved || MutatingMethod(src.m_Source.m_Type, method))
+            {
+                dst.m_Capture.m_Receiver = true;
+            }
+        }
+        if (!src.m_Capture.m_Passed.empty() &&
+            (!src.m_FullyResolved || src.m_Source.m_Type.m_Form == Type::Form::MutableReference))
+        {
+            dst.m_Capture.m_WrittenThrough = true;
+        }
+    };
+    // Normalize every truncated path onto its prefix before duplicate/prefix merging
+    // so whole-place flags from other captures merged into the survivor are preserved.
+    for (auto& item : resolved)
+    {
+        if (!item.m_FullyResolved)
+        {
+            Function::Capture normalized;
+            normalized.m_Name = item.m_Path;
+            ResolvedCapture normItem{std::move(normalized), item.m_Source, item.m_Path, true};
+            k_MergeInto(normItem, item, true);
+            item.m_Capture = std::move(normItem.m_Capture);
+            item.m_FullyResolved = true;
+        }
+    }
+    // Keep only prefix-minimal paths, preserving first-seen deterministic order.
+    std::vector<size_t> survivors;
+    survivors.reserve(resolved.size());
+    for (size_t i = 0; i < resolved.size(); ++i)
+    {
+        bool subsumed = false;
+        for (size_t j = 0; j < resolved.size(); ++j)
+        {
+            if (i == j)
+            {
+                continue;
+            }
+            if (resolved[j].m_Path.size() < resolved[i].m_Path.size() &&
+                k_IsPathPrefix(resolved[i].m_Path, resolved[j].m_Path))
+            {
+                subsumed = true;
+                break;
+            }
+        }
+        if (subsumed)
+        {
+            continue;
+        }
+        const auto k_Existing = std::ranges::find_if(survivors,
+                                                     [&](size_t idx)
+                                                     {
+                                                         return resolved[idx].m_Path == resolved[i].m_Path;
+                                                     });
+        if (k_Existing != survivors.end())
+        {
+            k_MergeInto(resolved[*k_Existing], resolved[i], false);
+        }
+        else
+        {
+            survivors.push_back(i);
+        }
+    }
+    for (size_t i = 0; i < resolved.size(); ++i)
+    {
+        if (std::ranges::find(survivors, i) != survivors.end())
+        {
+            continue;
+        }
+        size_t bestIdx = SIZE_MAX;
+        size_t bestLen = 0;
+        for (const size_t k_Cand : survivors)
+        {
+            if (resolved[k_Cand].m_Path.size() < resolved[i].m_Path.size() &&
+                k_IsPathPrefix(resolved[i].m_Path, resolved[k_Cand].m_Path) && resolved[k_Cand].m_Path.size() > bestLen)
+            {
+                bestLen = resolved[k_Cand].m_Path.size();
+                bestIdx = k_Cand;
+            }
+        }
+        if (bestIdx != SIZE_MAX)
+        {
+            k_MergeInto(resolved[bestIdx], resolved[i], true);
+        }
+    }
+    std::set<std::string> usedFieldNames;
+    for (const size_t k_Idx : survivors)
+    {
+        if (resolved[k_Idx].m_Path.find('.') == std::string::npos)
+        {
+            usedFieldNames.insert(resolved[k_Idx].m_Path);
+        }
+    }
+    const auto k_UniqueFieldName = [&](std::string_view path) -> std::string
+    {
+        std::string base(path);
+        std::ranges::replace(base, '.', '$');
+        std::string candidate = base;
+        size_t suffix = 1;
+        while (!usedFieldNames.insert(candidate).second)
+        {
+            candidate = base + "$" + std::to_string(suffix++);
+        }
+        return candidate;
+    };
+    closure.m_ClosureCaptures.clear();
+    closure.m_ClosureCaptures.reserve(survivors.size());
+    std::vector<Source> sources;
+    sources.reserve(survivors.size());
+    for (const size_t k_Idx : survivors)
+    {
+        auto& item = resolved[k_Idx];
+        if (item.m_Path.find('.') == std::string::npos)
+        {
+            item.m_Capture.m_Name = item.m_Path;
+            item.m_Capture.m_Path.clear();
+        }
+        else
+        {
+            item.m_Capture.m_Name = k_UniqueFieldName(item.m_Path);
+            item.m_Capture.m_Path = item.m_Path;
+        }
+        closure.m_ClosureCaptures.push_back(std::move(item.m_Capture));
+        sources.push_back(std::move(item.m_Source));
+    }
+    // d3 slice 7 (D755): in a generic fn the closure fn and its env are generic over the
+    // enclosing fn's parameters: the env is a template whose parametric instance (`Env<T>`)
+    // types the literal, and each generic instance substitutes both (Instantiator).
+    const bool k_GenericEnv = m_CurrentFunction && !m_CurrentFunction->m_Generics.empty();
+    if (k_GenericEnv && closure.m_Generics.empty())
+    {
+        closure.m_Generics = m_CurrentFunction->m_Generics;
+    }
+    if (expected && expected->FnPointer())
+    {
+        FailNonthrowing(m_S, "E0423",
+                        "a capturing closure cannot become a function pointer " + Display(*expected) +
+                            " (it borrows '" + std::string(closure.m_ClosureCaptures.front().CapturePath()) +
+                            "'); call it directly, or capture nothing",
+                        e->m_Span);
+        return;
+    }
+    auto made = std::make_unique<Structure>();
+    auto& env = *made;
+    env.m_Name = closure.m_Name + "$env";
+    env.m_ModuleName = m_Module.m_Name;
+    env.m_Span = closure.m_Span;
+    env.m_RefStruct = true;
+    env.m_Closure = &closure;
+    env.m_Type = Type{m_Module.m_Name + "." + env.m_Name};
+    env.m_Type.m_Traits = std::make_shared<TypeTraits>();
+    env.m_Type.m_Traits->m_Borrows = true;
+    bool anyBorrow = false;
     std::vector<bool> inferredMoves(closure.m_ClosureCaptures.size(), false);
     for (size_t ci = 0; ci < closure.m_ClosureCaptures.size(); ++ci)
     {
         auto& c = closure.m_ClosureCaptures[ci];
+        const std::string k_CapLabel(c.CapturePath());
         const auto& b = sources[ci];
         const bool k_MutatingCall = c.m_Called && k_CallsMutably(b.m_Type);
         // An `own FnOnce` capture called in the body is moved out: an owned one makes the
@@ -1587,14 +1914,16 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
         {
             if (mutBody)
             {
+                std::string msg = "closure mutates '";
+                msg += k_CapLabel;
+                msg += "' in an owning closure, which would only mutate an inferred copy; "
+                       "write `new fn [move ";
+                msg += k_CapLabel;
+                msg += "](..)` to mutate an explicit copy";
                 auto diagnostic = DiagnosticRules::Error(
-                    m_S, DiagnosticRules::k_StorageBoxedCapture, e->m_Span,
-                    "closure mutates '" + c.m_Name +
-                        "' in an owning closure, which would only mutate an inferred copy; "
-                        "write `new fn [move " +
-                        c.m_Name + "](..)` to mutate an explicit copy",
-                    "box-closure", "Write `[move " + c.m_Name + "]` if an independent copy should mutate.");
-                diagnostic.m_Facts->m_Place = c.m_Name;
+                    m_S, DiagnosticRules::k_StorageBoxedCapture, e->m_Span, std::move(msg), "box-closure",
+                    "Write `[move " + k_CapLabel + "]` if an independent copy should mutate.");
+                diagnostic.m_Facts->m_Place = k_CapLabel;
                 if (e->m_Span.m_Start < e->m_Span.m_End && e->m_Span.m_End <= m_S.m_Text.size())
                 {
                     diagnostic.m_Facts->m_Origin.push_back(
@@ -1615,12 +1944,13 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
             // initializer `move $env.x` is a partial move of it.
             if (b.m_Chained && !b.m_Type.Copyable() && m_CurrentFunction->m_Parameters[0].m_Type.m_Element)
             {
-                FailNonthrowing(m_S, "E0901",
-                                "closure nested in a closure moves '" + c.m_Name +
-                                    "', which the enclosing closure captures by reference; move it "
-                                    "into the enclosing closure first with `fn [move " +
-                                    c.m_Name + "](..)`",
-                                e->m_Span);
+                std::string msg = "closure nested in a closure moves '";
+                msg += k_CapLabel;
+                msg += "', which the enclosing closure captures by reference; move it "
+                       "into the enclosing closure first with `fn [move ";
+                msg += k_CapLabel;
+                msg += "](..)`";
+                FailNonthrowing(m_S, "E0901", std::move(msg), e->m_Span);
                 return;
             }
             bool mut = c.m_Assigned || c.m_WrittenThrough || k_MutatingCall ||
@@ -1648,10 +1978,12 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
         // opaque loans sit one carried level below the env's (src/borrow/engine.h, D767).
         if (c.m_Consumed && !b.m_Type.Copyable() && (!b.m_Type.ContainsBorrow() || k_Opaque))
         {
-            FailNonthrowing(m_S, "E0205",
-                            "closure moves captured '" + c.m_Name +
-                                "' out of its borrow; capture it by value with `fn [move " + c.m_Name + "](..)`",
-                            e->m_Span);
+            std::string msg = "closure moves captured '";
+            msg += k_CapLabel;
+            msg += "' out of its borrow; capture it by value with `fn [move ";
+            msg += k_CapLabel;
+            msg += "](..)`";
+            FailNonthrowing(m_S, "E0205", std::move(msg), e->m_Span);
             return;
         }
         anyBorrow = true;
@@ -1663,12 +1995,13 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
             const auto& pointee = *b.m_Type.m_Element;
             if (c.m_Assigned && !c.m_WrittenThrough)
             {
-                FailNonthrowing(m_S, "E0901",
-                                "closure assigns captured reference '" + c.m_Name +
-                                    "' itself; rebinding a captured borrow is not supported, "
-                                    "assign through it ('*" +
-                                    c.m_Name + " = ..') or pass it as a parameter",
-                                e->m_Span);
+                std::string msg = "closure assigns captured reference '";
+                msg += k_CapLabel;
+                msg += "' itself; rebinding a captured borrow is not supported, "
+                       "assign through it ('*";
+                msg += k_CapLabel;
+                msg += " = ..') or pass it as a parameter";
+                FailNonthrowing(m_S, "E0901", std::move(msg), e->m_Span);
                 return;
             }
             bool mut = c.m_Assigned || c.m_WrittenThrough || c.m_Receiver || k_MutatingCall;
@@ -1698,19 +2031,22 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
             // struct too) copies the same way.
             if (!b.m_Type.Copyable())
             {
-                FailNonthrowing(m_S, "E0901",
-                                "closure captures '" + c.m_Name + "' of borrowed type " + Display(b.m_Type) +
-                                    ": borrowing a noncopyable ref struct or `&mut` interface "
-                                    "reference into a closure is not supported; move it in with "
-                                    "`fn [move " +
-                                    c.m_Name + "](..)` or pass it as a parameter",
-                                e->m_Span);
+                std::string msg = "closure captures '";
+                msg += k_CapLabel;
+                msg += "' of borrowed type ";
+                msg += Display(b.m_Type);
+                msg += ": borrowing a noncopyable ref struct or `&mut` interface "
+                       "reference into a closure is not supported; move it in with "
+                       "`fn [move ";
+                msg += k_CapLabel;
+                msg += "](..)` or pass it as a parameter";
+                FailNonthrowing(m_S, "E0901", std::move(msg), e->m_Span);
                 return;
             }
             if (c.m_Assigned)
             {
                 FailNonthrowing(m_S, "E0901",
-                                "closure assigns captured borrow '" + c.m_Name +
+                                "closure assigns captured borrow '" + k_CapLabel +
                                     "'; rebinding a captured borrow is not supported, pass it as a "
                                     "parameter",
                                 e->m_Span);
@@ -1893,7 +2229,7 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
     for (size_t i = 0; i < closure.m_ClosureCaptures.size(); ++i)
     {
         const auto& c = closure.m_ClosureCaptures[i];
-        auto name = k_SourcePlace(sources[i], c.m_Name);
+        auto name = k_SourcePlace(sources[i]);
         if (c.m_Moved && !sources[i].m_Type.Copyable())
         {
             auto moved = MakeExpr();

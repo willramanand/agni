@@ -48,11 +48,11 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
     {
         return m_Fn.FloatingConstant(type, FloatingBits(x));
     };
-    // A finite value past +-max of a narrower float traps (P0004), +-inf and NaN pass.
-    const auto k_GuardFiniteRange = [&](double max)
+    // A finite value that overflows a narrower float traps (P0004), +-inf and NaN pass.
+    const auto k_GuardFiniteRange = [&](double bound, bool inclusive)
     {
-        const auto k_Lower = m_Fn.Fcmp(FPred::Olt, v, bits(v.m_Type, -max));
-        const auto k_Upper = m_Fn.Fcmp(FPred::Ogt, v, bits(v.m_Type, max));
+        const auto k_Lower = m_Fn.Fcmp(inclusive ? FPred::Ole : FPred::Olt, v, bits(v.m_Type, -bound));
+        const auto k_Upper = m_Fn.Fcmp(inclusive ? FPred::Oge : FPred::Ogt, v, bits(v.m_Type, bound));
         const auto k_Beyond = m_Fn.Binary(BinOp::Or, k_Lower, k_Upper);
         const auto k_PosInf = m_Fn.Fcmp(FPred::Oeq, v, bits(v.m_Type, std::numeric_limits<double>::infinity()));
         const auto k_NegInf = m_Fn.Fcmp(FPred::Oeq, v, bits(v.m_Type, -std::numeric_limits<double>::infinity()));
@@ -95,7 +95,7 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
         }
         if (const auto k_Max = HalfMax(to))
         {
-            k_GuardFiniteRange(*k_Max);
+            k_GuardFiniteRange(*k_Max, false);
         }
         return m_Fn.Cast(CastOp::FPTrunc, v, k_Target);
     }
@@ -137,7 +137,10 @@ auto Backend::Cast(const Value& v, const Type& from, const Type& to, Span span, 
     {
         if (to.m_Name == "f32")
         {
-            k_GuardFiniteRange(static_cast<double>(std::numeric_limits<float>::max()));
+            // IEEE-754 round-to-nearest-even: finite values strictly inside
+            // (-0x1.ffffffp127, 0x1.ffffffp127) round to <= FLT_MAX; at or past
+            // +-0x1.ffffffp127 (0x47EF_FFFF_F000_0000) they overflow to +-inf.
+            k_GuardFiniteRange(0x1.ffffffp127, true);
         }
         return m_Fn.Cast(from.Bits() > to.Bits() ? CastOp::FPTrunc : CastOp::FPExt, v, k_Target);
     }

@@ -53,7 +53,7 @@ pub move fn Result.err(): E? {
 }
 
 /// Returns the contained `ok` value or `default` (`default` is moved in and dropped if unused).
-pub move fn Result.unwrap_or(default: T): T {
+pub move fn Result.unwrap_or(default: T): T from self, default {
     match (move self) {
         ok(value) => {
             return value;
@@ -79,7 +79,7 @@ pub move fn Result.unwrap_or_else<F: FnOnce(E): T>(f: F): T {
 /// Maps `T fails E` to `T fails E2` by applying `f` to a contained `err` value, leaving `ok`
 /// untouched and preserving the error cause explicitly without allocation.
 /// @fails Returns `f(error)` as `E2` when `self` holds `err(error)`.
-pub move fn Result.map_err<E2, F: FnOnce(E): E2>(f: F): T fails E2 {
+pub move fn Result.map_err<ref E2, F: FnOnce(E): E2>(f: F): T fails E2 {
     match (move self) {
         ok(value) => {
             return ok(value);
@@ -93,7 +93,7 @@ pub move fn Result.map_err<E2, F: FnOnce(E): E2>(f: F): T fails E2 {
 /// Maps `T fails E` to `T fails E2`, returning `error` if `self` is `err` and leaving `ok`
 /// untouched (`error` is moved in and dropped if unused).
 /// @fails Returns `error` as `E2` when `self` holds `err(_)`.
-pub move fn Result.or_err<E2>(error: E2): T fails E2 {
+pub move fn Result.or_err<ref E2>(error: E2): T fails E2 from self, error {
     match (move self) {
         ok(value) => {
             return ok(value);
@@ -107,7 +107,7 @@ pub move fn Result.or_err<E2>(error: E2): T fails E2 {
 /// Maps `T fails E` to `U fails E` by applying `f` to a contained `ok` value, leaving `err`
 /// untouched.
 /// @fails Preserves `err(error)` when `self` fails.
-pub move fn Result.map<U, F: FnOnce(T): U>(f: F): U fails E {
+pub move fn Result.map<ref U, F: FnOnce(T): U>(f: F): U fails E {
     match (move self) {
         ok(value) => {
             return ok(f(move value));
@@ -121,7 +121,7 @@ pub move fn Result.map<U, F: FnOnce(T): U>(f: F): U fails E {
 /// Calls `f` with a contained `ok` value and returns its `U fails E` result, or propagates `err`
 /// untouched.
 /// @fails Preserves `err(error)` or returns `f`'s failure.
-pub move fn Result.and_then<U, F: FnOnce(T): Result<U, E>>(f: F): U fails E {
+pub move fn Result.and_then<ref U, F: FnOnce(T): Result<U, E>>(f: F): U fails E {
     match (move self) {
         ok(value) => {
             return f(move value);
@@ -135,7 +135,7 @@ pub move fn Result.and_then<U, F: FnOnce(T): Result<U, E>>(f: F): U fails E {
 /// Calls `f` with a contained `err` value and returns its `T fails E2` result, leaving `ok`
 /// untouched.
 /// @fails Returns `f`'s failure when `self` holds `err(error)`.
-pub move fn Result.or_else<E2, F: FnOnce(E): Result<T, E2>>(f: F): T fails E2 {
+pub move fn Result.or_else<ref E2, F: FnOnce(E): Result<T, E2>>(f: F): T fails E2 {
     match (move self) {
         ok(value) => {
             return ok(value);

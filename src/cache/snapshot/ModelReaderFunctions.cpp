@@ -455,6 +455,10 @@ void AstReader::ReadFunction(Function& f, bool asPoll)
             cap.m_WrittenThrough = (k_Cflags & (1u << 4u)) != 0;
             cap.m_Moved = (k_Cflags & (1u << 5u)) != 0;
             cap.m_Consumed = (k_Cflags & (1u << 6u)) != 0;
+            if ((k_Cflags & (1u << 7u)) != 0)
+            {
+                cap.m_Path = m_R.ReadString();
+            }
             cap.m_Reborrow = m_R.ReadU8();
             const size_t k_Mn = m_R.Count(k_MaxVecItems, 1);
             if (m_R.m_Failed)

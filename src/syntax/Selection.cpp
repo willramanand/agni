@@ -224,6 +224,17 @@ auto TrySelectTarget(Source& source, Module& module, const BuildConfig& build, s
                 return false;
             }
         }
+        if constexpr (requires { declaration.m_Test; })
+        {
+            if (declaration.m_Test)
+            {
+                inputs.insert(build.m_TestBuild ? "test=1" : "test=0");
+                if (!build.m_TestBuild)
+                {
+                    return false;
+                }
+            }
+        }
         return EvaluateTarget(declaration.m_TargetConditions, build);
     };
     if (!module.m_TargetConditions.empty())

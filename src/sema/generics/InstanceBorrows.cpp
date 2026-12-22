@@ -28,11 +28,7 @@ auto FieldHoldsBorrow(const Field& field) -> bool
 
 void ComputeInstanceBorrows(Structure& instance)
 {
-    if (instance.m_RefStruct)
-    {
-        return;
-    }
-    bool borrows = false;
+    bool borrows = instance.m_RefStruct;
     bool mutBorrows = instance.m_Type.m_Traits->m_MutableBorrows;
     for (const auto& field : instance.m_Fields)
     {
@@ -52,11 +48,7 @@ void ComputeInstanceBorrows(Structure& instance)
 
 void ComputeInstanceBorrows(Enumeration& instance)
 {
-    if (instance.m_RefEnum)
-    {
-        return;
-    }
-    bool borrows = false;
+    bool borrows = instance.m_RefEnum;
     bool mutBorrows = instance.m_Type.m_Traits->m_MutableBorrows;
     for (const auto& variant : instance.m_Variants)
     {

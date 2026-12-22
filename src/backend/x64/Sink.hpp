@@ -102,6 +102,7 @@ public:
                  AtomicOrder /*failure*/, bool /*weak*/) -> Ref override;
     void Fence(AtomicOrder order, bool singleThread) override;
     void BlackBoxBarrier(Ref) override;
+    void SpinLoop() override;
     auto Gep(IrType source, Ref base, const std::vector<std::pair<IrType, Ref>>& indices, bool) -> Ref override;
     [[nodiscard]]
     auto Folded(Ref value) const -> bool override;

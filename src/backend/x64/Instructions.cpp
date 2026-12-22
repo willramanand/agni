@@ -311,6 +311,13 @@ void FastX64Sink::BlackBoxBarrier(Ref)
     // a no-op.
 }
 
+void FastX64Sink::SpinLoop()
+{
+    FastInst inst;
+    inst.m_Kind = InstKind::SpinLoop;
+    PushInst(std::move(inst));
+}
+
 auto FastX64Sink::Gep(IrType source, Ref base, const std::vector<std::pair<IrType, Ref>>& indices, bool) -> Ref
 {
     if (const auto k_Ok = CheckSupportedType(m_Types, source); !k_Ok)

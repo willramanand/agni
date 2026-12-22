@@ -491,8 +491,9 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
                 if (callee && calleeUnit != SIZE_MAX)
                 {
                     uint8_t bits = k_MDecl;
-                    if (callee->m_InlineHint == "inline" || InlineProjection(*callee) != nullptr || callee->m_ConstFn ||
-                        !callee->m_Generics.empty() || callee->m_OwnerGenerics != 0 || e.m_InstanceCall != nullptr)
+                    if (callee->m_InlineHint == "inline" || callee->m_InlineHint == "always" ||
+                        InlineProjection(*callee) != nullptr || callee->m_ConstFn || !callee->m_Generics.empty() ||
+                        callee->m_OwnerGenerics != 0 || e.m_InstanceCall != nullptr)
                     {
                         bits |= k_MInline;
                     }

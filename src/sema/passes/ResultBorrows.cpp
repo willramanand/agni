@@ -24,6 +24,42 @@
 namespace Agni
 {
 
+namespace
+{
+// Returns true when `t` exposes a mutable borrow directly by value (including
+// `&mut`, ref structs containing `&mut`, `<ref T>` returned by value, and
+// interface types carrying mutable borrows), while treating a top-level shared
+// `&T` view as non-direct so FR-26 (`fn Holder<ref T>.value(&self): &T`) is
+// checked at instantiation rather than rejected on `&self`.
+auto HasDirectMutableReference(const Type& t) -> bool
+{
+    switch (t.m_Form)
+    {
+    case Type::Form::MutableReference:
+        return true;
+    case Type::Form::SharedReference:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
+    case Type::Form::FnPointer:
+        return false;
+    case Type::Form::Named:
+    case Type::Form::Parameter:
+    case Type::Form::Interface:
+        return t.ContainsMutableBorrow();
+    case Type::Form::Tuple:
+        return t.m_Params && std::ranges::any_of(*t.m_Params, HasDirectMutableReference);
+    case Type::Form::Optional:
+    case Type::Form::Owner:
+    case Type::Form::Array:
+        return t.m_Element && HasDirectMutableReference(*t.m_Element);
+    case Type::Form::Result:
+        return (t.m_Element && HasDirectMutableReference(*t.m_Element)) ||
+               (t.m_Error && HasDirectMutableReference(*t.m_Error));
+    }
+    return false;
+}
+} // namespace
+
 auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& f, ContractRole contract)
     -> SemaBailKind
 {
@@ -285,12 +321,18 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
     // R4-14 (D949): with `from a, b`, any listed exclusive input will do.
     if (f.m_BorrowFromFields.empty())
     {
-        bool exclusiveSource = f.m_Parameters[*f.m_BorrowSource].m_Type.ContainsMutableBorrow();
+        const bool k_DirectMut = HasDirectMutableReference(f.m_Result);
+        const auto k_Exclusive = [&](size_t index) -> bool
+        {
+            const Type& t = f.m_Parameters[index].m_Type;
+            return t.ContainsMutableBorrow() && (!k_DirectMut || t.m_Form != Type::Form::SharedReference);
+        };
+        bool exclusiveSource = k_Exclusive(*f.m_BorrowSource);
         if (f.m_BorrowSourcesMore)
         {
             for (const size_t k_I : *f.m_BorrowSourcesMore)
             {
-                exclusiveSource = exclusiveSource || f.m_Parameters[k_I].m_Type.ContainsMutableBorrow();
+                exclusiveSource = exclusiveSource || k_Exclusive(k_I);
             }
         }
         if (f.m_Result.ContainsMutableBorrow() && !f.m_FreshLoan && !f.m_CarriedView && !exclusiveSource)

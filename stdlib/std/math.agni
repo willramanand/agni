@@ -347,6 +347,23 @@ pub fn f64::from_bits(bits: u64): f64 {
     return memory::bitcast<f64>(bits);
 }
 
+/// Converts `self` to `f32` using IEEE 754 round-to-nearest-even without trapping on overflow.
+/// Finite values at or past the `f32` rounding boundary (`±0x1.ffffffp127`) yield `±inf`; NaNs and
+/// infinities are preserved.
+pub move fn f64.to_f32_ieee(): f32 {
+    if (self.is_nan() || self.is_infinite()) {
+        return self as f32;
+    }
+    let overflow = f64::from_bits(0x47EF_FFFF_F000_0000);
+    if (self >= overflow) {
+        return f32::from_bits(0x7F80_0000);
+    }
+    if (self <= -overflow) {
+        return f32::from_bits(0xFF80_0000);
+    }
+    return self as f32;
+}
+
 // IEEE 754 float predicates, `min`/`max`, `lerp`, and `total_compare` (NOTE: `f32.clamp` /
 // `f64.clamp` are compiler built-ins in std::math-free code too, D922).
 

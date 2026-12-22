@@ -32,6 +32,10 @@ auto IsSmall(const Partition& partition, const Function& f, CopyOrigin origin, b
 {
     const auto& budget = partition.m_CrossUnitBudget;
     const size_t k_Bytes = FunctionSourceBytes(f);
+    if (f.m_InlineHint == "always" || (f.m_InlineHint == "inline" && f.m_Closure))
+    {
+        return true;
+    }
     if (f.m_InlineHint == "inline")
     {
         return k_Bytes <= budget.m_ExplicitInlineMaxBytes;

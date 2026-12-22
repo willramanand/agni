@@ -1,0 +1,14 @@
+/// Compile-time build profile constants (`--release` vs debug / `dev`).
+/// Layer: core.
+module std::build;
+
+/// `true` when compiling with `--release` (or a profile inheriting `release`).
+@build::profile("release")
+pub const IS_RELEASE: bool = true;
+
+/// `true` when compiling with `--release` (or a profile inheriting `release`).
+@target::not(build::profile("release"))
+pub const IS_RELEASE: bool = false;
+
+/// `true` when compiling without `--release` (debug / `dev` profiles).
+pub const IS_DEBUG: bool = !IS_RELEASE;

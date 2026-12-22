@@ -103,6 +103,43 @@ pub unsafe fn free(p: u8*, size: usize, align: usize);
 @runtime::builtin
 pub unsafe fn realloc(p: u8*, old_size: usize, align: usize, new_size: usize): u8*?;
 
+extern C fn agni_rt_allocation_count(): u64;
+extern C fn agni_rt_deallocation_count(): u64;
+extern C fn agni_rt_thread_allocation_count(): u64;
+extern C fn agni_rt_thread_deallocation_count(): u64;
+
+/// Returns the total number of runtime heap allocations across all threads since process start.
+pub fn allocation_count(): u64 {
+    /// SAFETY(ffi): Reads a relaxed atomic global counter with no pointer arguments.
+    unsafe {
+        return agni_rt_allocation_count();
+    }
+}
+
+/// Returns the total number of runtime heap deallocations across all threads since process start.
+pub fn deallocation_count(): u64 {
+    /// SAFETY(ffi): Reads a relaxed atomic global counter with no pointer arguments.
+    unsafe {
+        return agni_rt_deallocation_count();
+    }
+}
+
+/// Returns the number of runtime heap allocations performed on the calling thread.
+pub fn thread_allocation_count(): u64 {
+    /// SAFETY(ffi): Reads a thread-local counter with no pointer arguments.
+    unsafe {
+        return agni_rt_thread_allocation_count();
+    }
+}
+
+/// Returns the number of runtime heap deallocations performed on the calling thread.
+pub fn thread_deallocation_count(): u64 {
+    /// SAFETY(ffi): Reads a thread-local counter with no pointer arguments.
+    unsafe {
+        return agni_rt_thread_deallocation_count();
+    }
+}
+
 // A `T` with no store (Uninit::new's body); std::memory only.
 @runtime::builtin
 fn uninit_value<T>(): T;

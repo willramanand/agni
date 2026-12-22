@@ -435,7 +435,7 @@ void Parser::FailAsyncGenerator(Span span, const char* message)
              "async gen", {{"syntax", span, "async generator syntax"}});
 }
 
-auto Parser::ParseAsyncClosure(const Token& asyncTok) -> E
+auto Parser::ParseAsyncClosure(const Token& asyncTok, std::string_view inlineHint, size_t spanStart) -> E
 {
     if (Eat("gen"))
     {
@@ -446,7 +446,7 @@ auto Parser::ParseAsyncClosure(const Token& asyncTok) -> E
     }
     const auto k_FnKw = Take();
     return ParseClosureLiteral(k_FnKw, /*asyncClosure=*/true,
-                               /*spanStart=*/asyncTok.m_Span.m_Start);
+                               spanStart == SIZE_MAX ? asyncTok.m_Span.m_Start : spanStart, inlineHint);
 }
 
 auto Parser::ShorthandClosureKind(const Token& first) const -> ShorthandClosureForm
@@ -668,12 +668,21 @@ auto Parser::ShorthandClosureKind(const Token& first) const -> ShorthandClosureF
     return ShorthandClosureForm::None;
 }
 
-auto Parser::ParseShorthandClosure(const Token& first, bool parenthesized) -> E
+auto Parser::ParseShorthandClosure(const Token& first, bool parenthesized, std::string_view inlineHint,
+                                   size_t spanStart) -> E
 {
     Function f;
     f.m_Name = "$closure" + std::to_string(m_ClosureCount++);
     f.m_Span = first.m_Span;
+    if (spanStart != SIZE_MAX)
+    {
+        f.m_Span.m_Start = spanStart;
+    }
     f.m_Closure = true;
+    if (!inlineHint.empty())
+    {
+        f.m_InlineHint = std::string(inlineHint);
+    }
     f.m_ClosureOuter = m_LocalNames;
     auto savedTypes = m_TypeParameterNames;
     const auto k_SavedLocals = m_LocalNames;
@@ -790,7 +799,7 @@ auto Parser::ParseShorthandClosure(const Token& first, bool parenthesized) -> E
     return name;
 }
 
-auto Parser::ParseClosureLiteral(const Token& t, bool asyncClosure, size_t spanStart) -> E
+auto Parser::ParseClosureLiteral(const Token& t, bool asyncClosure, size_t spanStart, std::string_view inlineHint) -> E
 {
     // R4d d4 (D751): `fn [move a, move b](..)` moves (copies, when copyable) each
     // named enclosing binding into the closure's env; only `move` entries exist
@@ -851,6 +860,10 @@ auto Parser::ParseClosureLiteral(const Token& t, bool asyncClosure, size_t spanS
     }
     f.m_Closure = true;
     f.m_AsyncFunction = asyncClosure;
+    if (!inlineHint.empty())
+    {
+        f.m_InlineHint = std::string(inlineHint);
+    }
     f.m_ClosureOuter = m_LocalNames;
     auto savedTypes = m_TypeParameterNames;
     const auto k_SavedLocals = m_LocalNames;

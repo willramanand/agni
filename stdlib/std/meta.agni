@@ -48,6 +48,10 @@ pub fn fields<ref T: Record>();
 @runtime::builtin
 pub fn variants<linear ref E: Enum>();
 
+/// Returns the raw discriminant/tag value of enum value `e` in O(1).
+@runtime::builtin
+pub fn enum_tag<ref E: Enum>(e: &E): usize;
+
 /// Returns `true` if `T` has any non-`pub` fields hidden from external callers.
 @runtime::builtin
 pub fn has_hidden<ref T: Record>(): bool;
