@@ -586,7 +586,7 @@ interface FileMeta {
 
 /**
  * OOM-safe streaming gunzip + tar validation + exact `agni-git-tree-1` BLAKE3 tree hash.
- * - Retains only `agni.toml` (<= 256 KiB) and `readme.md` (<= 256 KiB) permanently.
+ * - Retains only `agni.toml` (<= 256 KiB) and the root README file (<= 256 KiB) permanently.
  * - Fast path 1: sorted archives hash in a single pass with ~0 B file RAM.
  * - Fast path 2: small unsorted archives (<= 8 MiB) hash in a single pass.
  * - Fallback: large unsorted archives (8..64 MiB) re-stream in <= 12 MiB bounded batches

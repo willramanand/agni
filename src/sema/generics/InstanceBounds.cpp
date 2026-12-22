@@ -54,11 +54,10 @@ void CheckInstanceBoundParam(Program& program, const std::vector<GenericParam>& 
                     // checked
         }
     }
-    else if (TypeMentionsParameter(argument) || !program.m_InstanceBoundsReady)
+    else if (TypeMentionsParameter(argument))
     {
-        return; // parametric composite (`S<Opt<T>>`) checked per concrete instance;
-                // concrete arg in mixed parametric instance (`Server<T, Numbers>`)
-                // deferred via m_InstanceBoundChecks until conformances register
+        return; // a parametric composite (`S<Opt<T>>`): checked per concrete
+                // instance
     }
     const auto k_Unmet = [&](const std::string& boundName, const char* code, const std::string& hint = {})
     {
@@ -154,6 +153,12 @@ void CheckInstanceBoundParam(Program& program, const std::vector<GenericParam>& 
     if (p.m_OwnedBound && !SatisfiesOwned(argument, declared))
     {
         k_Unmet("Owned", "E0102");
+        return;
+    }
+    if (!p.m_Interfaces.empty() && !declared && !program.m_InstanceBoundsReady)
+    {
+        // Concrete arg in a mixed parametric instance (`Server<T, Numbers>`) before
+        // conformances register: checked via m_InstanceBoundChecks once ready.
         return;
     }
     for (size_t j = 0; j < p.m_Interfaces.size(); ++j)

@@ -851,7 +851,7 @@ auto ParseRetryAfterSeconds(const std::map<std::string, std::string>& headers) -
     }
     if (const auto k_Delta = ParseIntStrict(k_Trimmed); k_Delta && *k_Delta >= 0)
     {
-        return *k_Delta;
+        return k_Delta;
     }
     if (const auto k_Epoch = ParseHttpDateToEpoch(k_Trimmed))
     {

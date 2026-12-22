@@ -1247,12 +1247,15 @@ using CurlSlistFreeAllFn = void (*)(CurlSlist*);
 template <typename Fn>
 auto LoadSym(void* dl, const char* name, Fn& out) -> bool
 {
-    void* sym = dlsym(dl, name);
+    const void* sym = dlsym(dl, name);
     if (sym == nullptr)
     {
         return false;
     }
-    std::memcpy(&out, &sym, sizeof(out));
+    static_assert(sizeof(Fn) == sizeof(sym));
+    std::array<std::byte, sizeof(Fn)> raw{};
+    std::memcpy(raw.data(), static_cast<const void*>(&sym), sizeof(raw));
+    std::memcpy(static_cast<void*>(&out), raw.data(), sizeof(raw));
     return true;
 }
 
@@ -1329,8 +1332,8 @@ struct CurlApi
 
 auto GetCurlApi() -> const CurlApi&
 {
-    static CurlApi api;
-    return api;
+    static const CurlApi k_Api;
+    return k_Api;
 }
 
 class CurlHandlePool
@@ -1396,7 +1399,7 @@ auto ClampCurlOffT(size_t value) -> int64_t
     return static_cast<int64_t>(std::min<size_t>(value, static_cast<size_t>(std::numeric_limits<int64_t>::max())));
 }
 
-auto CurlHeaderCallback(char* buffer, size_t size, size_t nitems, void* userdata) -> size_t
+auto CurlHeaderCallback(const char* buffer, size_t size, size_t nitems, void* userdata) -> size_t
 {
     const size_t k_Total = size * nitems;
     auto* ctx = static_cast<CurlTransferCtx*>(userdata);

@@ -28,7 +28,24 @@ auto FieldHoldsBorrow(const Field& field) -> bool
 
 void ComputeInstanceBorrows(Structure& instance)
 {
-    bool borrows = instance.m_RefStruct;
+    if (instance.m_RefStruct)
+    {
+        if (instance.m_Type.m_Traits->m_Parametric)
+        {
+            return;
+        }
+        bool mutBorrows = instance.m_Type.m_Traits->m_MutableBorrows;
+        for (const auto& field : instance.m_Fields)
+        {
+            if (FieldHoldsBorrow(field))
+            {
+                mutBorrows = mutBorrows || field.m_Type.ContainsMutableBorrow();
+            }
+        }
+        instance.m_Type.m_Traits->m_MutableBorrows = mutBorrows;
+        return;
+    }
+    bool borrows = false;
     bool mutBorrows = instance.m_Type.m_Traits->m_MutableBorrows;
     for (const auto& field : instance.m_Fields)
     {
@@ -48,7 +65,27 @@ void ComputeInstanceBorrows(Structure& instance)
 
 void ComputeInstanceBorrows(Enumeration& instance)
 {
-    bool borrows = instance.m_RefEnum;
+    if (instance.m_RefEnum)
+    {
+        if (instance.m_Type.m_Traits->m_Parametric)
+        {
+            return;
+        }
+        bool mutBorrows = instance.m_Type.m_Traits->m_MutableBorrows;
+        for (const auto& variant : instance.m_Variants)
+        {
+            for (const auto& field : variant.m_Fields)
+            {
+                if (FieldHoldsBorrow(field))
+                {
+                    mutBorrows = mutBorrows || field.m_Type.ContainsMutableBorrow();
+                }
+            }
+        }
+        instance.m_Type.m_Traits->m_MutableBorrows = mutBorrows;
+        return;
+    }
+    bool borrows = false;
     bool mutBorrows = instance.m_Type.m_Traits->m_MutableBorrows;
     for (const auto& variant : instance.m_Variants)
     {

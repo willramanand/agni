@@ -1456,6 +1456,19 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
         return k_HasLayoutAttr(st.m_Annotations, "packed") ||
                (st.m_InstanceOf && k_HasLayoutAttr(st.m_InstanceOf->m_Annotations, "packed"));
     };
+    const auto k_HasTaskAttr = [](const std::vector<BuiltinAnnotation>& anns, std::string_view name) -> bool
+    {
+        return std::ranges::any_of(anns,
+                                   [&](const BuiltinAnnotation& a)
+                                   {
+                                       return a.m_Space == "task" && a.m_Name == name;
+                                   });
+    };
+    const auto k_IsFixed = [&](const Structure& st) -> bool
+    {
+        return k_HasTaskAttr(st.m_Annotations, "fixed") ||
+               (st.m_InstanceOf && k_HasTaskAttr(st.m_InstanceOf->m_Annotations, "fixed"));
+    };
     // d4 slice 4 (D756): `x(..)` on a captured FnMut value (`own FnMut`, an FnMut closure,
     // an FnMut-bounded F) needs `&mut x`: the env holds it exclusively (FnMut env).
     const auto k_CallsMutably = [&](const Type& held)
@@ -1598,7 +1611,7 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
             {
                 break;
             }
-            if (k_IsPacked(st))
+            if (k_IsPacked(st) || k_IsFixed(st))
             {
                 break;
             }

@@ -483,7 +483,7 @@ class RegistryCachingAndHardeningTest(unittest.TestCase):
         app, _ = self._make_four_dep_app()
         self.state.reset_counters()
 
-        exe = self.tmp / f"consumer_app{EXE}"
+        exe = self.tmp / f"consumer_app_bin{EXE}"
         bld = self._run(["build", "--manifest-path", str(app / "agni.toml"), "-o", str(exe)])
         self.assertEqual(bld.returncode, 0, bld.stdout + bld.stderr)
         tst = self._run(["test", "--manifest-path", str(app / "agni.toml")])

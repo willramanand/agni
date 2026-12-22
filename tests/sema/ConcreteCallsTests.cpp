@@ -91,7 +91,7 @@ void TestDeferredReference()
     parameter.m_Traits = std::make_shared<TypeTraits>();
     parameter.m_Traits->m_Borrows = true;
     inner.m_Result = Type::Compose(Type::Form::SharedReference, parameter);
-    const auto k_Reference = Type::Compose(Type::Form::SharedReference, Type{"u32"});
+    const auto k_Reference = Type::Compose(Type::Form::MutableReference, Type{"u32"});
     const GenericCallEdges k_Edges{{&entry, {{&entry, &inner, {k_Reference}}}}};
     const std::vector<ConcreteGenericCall> k_Calls{{&entry, {}, &unit, {4, 5}}};
     CheckConcreteCalls(program, {}, k_Edges,

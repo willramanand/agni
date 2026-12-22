@@ -335,7 +335,11 @@ auto ResolveResultBorrows(const Program& program, Source& sourceFile, Function& 
                 exclusiveSource = exclusiveSource || k_Exclusive(k_I);
             }
         }
-        if (f.m_Result.ContainsMutableBorrow() && !f.m_FreshLoan && !f.m_CarriedView && !exclusiveSource)
+        const bool k_NeedsExclusive =
+            k_DirectMut || (f.m_Result.ContainsMutableBorrow() &&
+                            !(f.m_Result.m_Form == Type::Form::SharedReference && f.m_Result.m_Element &&
+                              f.m_Result.m_Element->m_Form == Type::Form::Parameter));
+        if (k_NeedsExclusive && !f.m_FreshLoan && !f.m_CarriedView && !exclusiveSource)
         {
             return k_FailRule(
                 DiagnosticRules::k_BorrowExclusiveInput, f.m_Span,

@@ -227,10 +227,9 @@ arguments to ask for another conformance: `T: ops::Mul<f32>` is met by a type th
 is the type itself (`f32` meets `Mul<f32>`), or through a statement conformance
 (`f32 impl ops::Mul<V>;` meets `T: ops::Mul<V>`).
 
-**Not yet (E0901)** An explicit bound argument cannot name a type
-parameter. Use the default `T: ops::Mul` for multiplication by `T`.
+Explicit bound arguments may also name enclosing type parameters, such as `T: ops::Mul<T>` or `L: Loader<T>`, substituted at each call or instantiation site.
 
-```agni expect-error=E0901
+```agni
 module manual::mul_parameter;
 
 import std::ops;

@@ -742,16 +742,19 @@ fn run<F: Fn(): i32 + Label>(f: F): i32 { return f(); }
 fn main() {}
 ```
 
-**Not yet (E0901)** A closure cannot implicitly borrow a noncopyable
-ref struct, including a borrowing `FnMut` closure. Capture it with `move`.
+**Not yet (E0901)** A closure cannot implicitly borrow a whole noncopyable
+ref struct, including a borrowing `FnMut` closure. Capture it with `move`, or
+read a disjoint field directly.
 
 ```agni expect-error=E0901
 module closures::capture_view;
 
 ref struct View { p: &mut i32; }
 
+fn read_view(v: &View): i32 { return *v.p; }
+
 fn read(v: View): i32 {
-    let f = fn(): i32 => *v.p;
+    let f = fn(): i32 => read_view(&v);
     return f();
 }
 ```

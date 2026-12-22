@@ -392,10 +392,9 @@ type Bytes<const N: usize> = u8[N];
 fn main() {}
 ```
 
-**Not yet (E0901)** Fields of a generic struct cannot declare defaults.
-Supply the values in the initializer.
+Fields of a generic struct may declare concrete defaults (defaults that do not depend on a type or const parameter).
 
-```agni expect-error=E0901
+```agni
 module structs::generic_field_default;
 
 struct Config<T> {
