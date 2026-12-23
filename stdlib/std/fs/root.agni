@@ -1,0 +1,4294 @@
+/// Directory-handle capability (`Root`), core file types (`File`, `FileKind`, `Metadata`,
+/// `DirEntry`), atomic durability reporting (`AtomicWriteError`), and exclusive safe temporary
+/// objects (`TempFile`, `TempDir`).
+///
+/// `File`, `Root`, `TempFile`, and `TempDir` co-reside in this module because Agni forbids both
+/// cyclic module imports and cross-module inherent methods (`E0111`). `std::fs` and
+/// `std::fs::temp` re-export their public items.
+///
+/// Every path operation on `Root` validates relative input before any OS call and walks strictly
+/// through owned OS directory handles: Linux `openat2` (`RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`
+/// / `RESOLVE_IN_ROOT`) with `ENOSYS` fallback to component-by-component `openat(..., O_NOFOLLOW)`;
+/// non-Linux POSIX component-by-component `openat(..., O_NOFOLLOW)`; Windows handle-relative
+/// `NtCreateFile(..., FILE_OPEN_REPARSE_POINT)` rejecting reparse points when `.deny_links` is
+/// active. Containment is never emulated via string-prefix checks or `GetFinalPathNameByHandleW`.
+module std::fs::root;
+
+import std::collection::array_list::ArrayList;
+import std::ffi::OsString;
+import std::fmt;
+import std::fs::options::OpenOptions;
+import std::io::bounded as io_bounded;
+import std::io::error as io_error;
+import std::io::stream as io_stream;
+import std::math;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::core as memory;
+import std::ops;
+import std::path::Path;
+import std::path::PathLike;
+import std::path::PathView;
+import std::path::Style;
+import std::random::os as os_random;
+import std::string::StringView;
+import std::string::ascii;
+import std::string::utf16;
+@target::os("windows")
+import std::sys::windows as sys;
+@target::family("posix")
+import std::sys::posix as sys;
+import std::time::system::SystemTime;
+
+/// Sentinel value representing an invalid or closed OS file handle.
+pub(pkg) const INVALID_HANDLE: usize = 18446744073709551615;
+const TEMP_TRIES: u32 = 64;
+const REMOVE_DIR_ALL_MAX_DEPTH: usize = 256;
+const LONG_PATH: usize = 248;
+
+// ---- Shared error and path helpers ----
+
+/// Constructs an `invalid_input` `IoError`.
+pub(pkg) fn invalid(): io_error::IoError {
+    return io_error::IoError { kind: io_error::ErrorKind::invalid_input, code: 0 };
+}
+
+/// Constructs a `permission_denied` `IoError`.
+pub(pkg) fn denied(): io_error::IoError {
+    return io_error::IoError { kind: io_error::ErrorKind::permission_denied, code: 0 };
+}
+
+/// Constructs an `unsupported` `IoError`.
+pub(pkg) fn unsupported(): io_error::IoError {
+    return io_error::IoError { kind: io_error::ErrorKind::unsupported, code: 0 };
+}
+
+/// Converts a backend failure code to `IoError` (`sys::NO_MEMORY` maps to `out_of_memory`).
+pub(pkg) fn fail_of(code: i32): io_error::IoError {
+    if (code == sys::NO_MEMORY) {
+        return io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 };
+    }
+    return io_error::IoError::from_os(code);
+}
+
+// Root-specific errno/Win32 mapping: symlink and escape codes map to `permission_denied`.
+fn root_fail_of(code: i32): io_error::IoError {
+    if (code == sys::NO_MEMORY) {
+        return io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 };
+    }
+    @target::os("linux") {
+        // EXDEV (18) from openat2 escape, ELOOP (40) from O_NOFOLLOW / RESOLVE_NO_SYMLINKS.
+        if (code == 18 || code == 40) {
+            return io_error::IoError {
+                kind: io_error::ErrorKind::permission_denied,
+                code: code
+            };
+        }
+    }
+    @target::os("macos") {
+        // EXDEV (18), ELOOP (62) from O_NOFOLLOW.
+        if (code == 18 || code == 62) {
+            return io_error::IoError {
+                kind: io_error::ErrorKind::permission_denied,
+                code: code
+            };
+        }
+    }
+    @target::os("windows") {
+        // ERROR_CANT_RESOLVE_FILENAME (1921), ERROR_BAD_PATHNAME (161),
+        // ERROR_REPARSE_TAG_INVALID (4393).
+        if (code == 1921) {
+            return io_error::IoError {
+                kind: io_error::ErrorKind::permission_denied,
+                code: code
+            };
+        }
+    }
+    return io_error::IoError::from_os(code);
+}
+
+/// Validates that `path` is fit for an OS call.
+/// @fails Returns `not_found` when empty, or `invalid_input` for embedded NUL bytes or invalid OS encoding.
+pub(pkg) fn check_path(path: PathView) fails io_error::IoError {
+    let bytes = path.as_bytes();
+    if (bytes.is_empty()) {
+        return err(io_error::IoError { kind: io_error::ErrorKind::not_found, code: 0 });
+    }
+    for (i in 0..bytes.len()) {
+        if (bytes[i] == 0) {
+            return err(invalid());
+        }
+    }
+    if (!sys::os_bytes_ok(bytes)) {
+        return err(invalid());
+    }
+    return ok();
+}
+
+// Byte range of one validated path component inside the caller's slice.
+struct CompSpan {
+    start: usize;
+    end: usize;
+}
+
+// Strictly validates a relative path before any OS call.
+// Rejects empty paths, NUL bytes, leading `/` or `\`, Windows drive prefixes (`C:...`),
+// UNC / device prefixes (`\\?\`, `\\.\`), any `..` component, Windows `:` in components (ADS),
+// and bare `.` escapes (unless `allow_root_dot` is true, in which case standalone `.` yields
+// an empty component list meaning the root itself).
+fn validate_relative(
+    path: PathView,
+    allow_root_dot: bool
+): ArrayList<CompSpan> fails io_error::IoError {
+    let bytes = path.as_bytes();
+    if (bytes.is_empty()) {
+        return err(denied());
+    }
+    for (i in 0..bytes.len()) {
+        if (bytes[i] == 0) {
+            return err(denied());
+        }
+    }
+    // Reject leading `/` or `\` (covers absolute POSIX paths, UNC, `\\?\`, `\\.\`).
+    if (bytes[0] == 47 || bytes[0] == 92) {
+        return err(denied());
+    }
+    // Reject Windows drive prefixes (`C:...`, `c:\...`, `C:foo`).
+    if (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == 58) {
+        return err(denied());
+    }
+    if (!sys::os_bytes_ok(bytes)) {
+        return err(denied());
+    }
+    var comps = ArrayList<CompSpan>::new();
+    var saw_dot = false;
+    var seg_start: usize = 0;
+    let n = bytes.len();
+    for (i in 0..=n) {
+        let is_sep = i < n && (bytes[i] == 47 || bytes[i] == 92);
+        if (i < n && !is_sep) {
+            continue;
+        }
+        let seg_end = i;
+        if (seg_end > seg_start) {
+            let seg = bytes[seg_start..seg_end];
+            if (seg.len() == 2 && seg[0] == 46 && seg[1] == 46) {
+                return err(denied());
+            }
+            @target::os("windows") {
+                for (j in 0..seg.len()) {
+                    if (seg[j] == 58) {
+                        return err(denied());
+                    }
+                }
+            }
+            if (seg.len() == 1 && seg[0] == 46) {
+                saw_dot = true;
+            } else {
+                match comps.try_push(CompSpan { start: seg_start, end: seg_end }) {
+                    ok() => {},
+                    err(_e) => { // fallback: map allocation error to IoError
+                        return err(
+                            io_error::IoError {
+                                kind: io_error::ErrorKind::out_of_memory,
+                                code: 0
+                            }
+                        );
+                    },
+                }
+            }
+        }
+        seg_start = i + 1;
+    }
+    if (comps.len() == 0) {
+        if (allow_root_dot && saw_dot) {
+            return ok(comps);
+        }
+        return err(denied());
+    }
+    // Reject trailing `.` component on non-root-dot paths (e.g. `a/.`).
+    if (!allow_root_dot && saw_dot) {
+        // Walk backwards to ensure `.` wasn't the final non-empty segment.
+        var tail = n;
+        while (tail > 0 && (bytes[tail - 1] == 47 || bytes[tail - 1] == 92)) {
+            tail -= 1;
+        }
+        var head = tail;
+        while (head > 0 && bytes[head - 1] != 47 && bytes[head - 1] != 92) {
+            head -= 1;
+        }
+        if (tail - head == 1 && bytes[head] == 46) {
+            return err(denied());
+        }
+    }
+    return ok(comps);
+}
+
+// Rejects any path ending with a separator when a file/leaf name is required.
+fn reject_trailing_sep(path: PathView) fails io_error::IoError {
+    let bytes = path.as_bytes();
+    if (bytes.len() > 0) {
+        let last = bytes[bytes.len() - 1];
+        if (last == 47 || last == 92) {
+            return err(denied());
+        }
+    }
+    return ok();
+}
+
+// Returns true if `name` is a single safe leaf component (no separators, NUL, `.`, `..`, or ADS).
+fn is_safe_leaf(name: Slice<u8>): bool {
+    if (name.is_empty()) {
+        return false;
+    }
+    if (name.len() == 1 && name[0] == 46) {
+        return false;
+    }
+    if (name.len() == 2 && name[0] == 46 && name[1] == 46) {
+        return false;
+    }
+    for (i in 0..name.len()) {
+        let b = name[i];
+        if (b == 0 || b == 47 || b == 92) {
+            return false;
+        }
+        @target::os("windows") {
+            if (b == 58) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Formats a CSPRNG temporary name `.agni-tmp-<32 lowercase hex>.tmp`.
+fn make_temp_name(
+    prefix: StringView,
+    suffix: StringView
+): ArrayList<u8> fails io_error::IoError {
+    var rnd: u8[16] = [0; 16];
+    match os_random::try_fill(&mut rnd[..]) {
+        ok() => {},
+        err(_e) => { // fallback: CSPRNG failure must not downgrade to weak randomness
+            return err(unsupported());
+        },
+    }
+    var name = ArrayList<u8>::new();
+    match name.try_extend_from_slice(prefix.bytes()) {
+        ok() => {},
+        err(_e) => { // fallback: map allocation failure
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+            );
+        },
+    }
+    for (i in 0..16) {
+        let b = rnd[i];
+        match name.try_push((b >> 4).to_hex_lower()) {
+            ok() => {},
+            err(_e) => { // fallback: map allocation failure
+                return err(
+                    io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+                );
+            },
+        }
+        match name.try_push((b & 15).to_hex_lower()) {
+            ok() => {},
+            err(_e) => { // fallback: map allocation failure
+                return err(
+                    io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+                );
+            },
+        }
+    }
+    match name.try_extend_from_slice(suffix.bytes()) {
+        ok() => {},
+        err(_e) => { // fallback: map allocation failure
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+            );
+        },
+    }
+    return ok(name);
+}
+
+// ---- Core file and metadata types ----
+
+/// What a path or directory entry names.
+pub enum FileKind: Copy {
+    file,
+    directory,
+    /// A symbolic link (Windows: any name-surrogate reparse point, junctions too), seen only
+    /// through `symlink_metadata` and `read_dir`.
+    symlink,
+    /// A device, pipe, socket, ...
+    other,
+}
+
+/// What `metadata` / `symlink_metadata` found.
+pub struct Metadata: Copy {
+    /// The kind.
+    pub kind: FileKind;
+    /// Size in bytes (a directory's size means nothing portable).
+    pub size: u64;
+    /// Last modification: whole seconds since the Unix epoch (see `Metadata.modified()`).
+    pub modified_sec: i64;
+    /// Nanoseconds past `modified_sec` (Windows: multiples of 100).
+    pub modified_nsec: u32;
+}
+
+/// Last modification timestamp as a canonical `std::time::SystemTime`.
+pub fn Metadata.modified(): SystemTime {
+    return SystemTime::from_unix_secs(self.modified_sec, self.modified_nsec);
+}
+
+/// True for a regular file.
+pub fn Metadata.is_file(): bool {
+    return match (self.kind) {
+        .file => true,
+        _ => false,
+    };
+}
+
+/// True for a directory.
+pub fn Metadata.is_dir(): bool {
+    return match (self.kind) {
+        .directory => true,
+        _ => false,
+    };
+}
+
+/// True for a symlink (only from `symlink_metadata`).
+pub fn Metadata.is_symlink(): bool {
+    return match (self.kind) {
+        .symlink => true,
+        _ => false,
+    };
+}
+
+/// One entry of `read_dir`: its file name (no directory part) and kind (a symlink is `symlink`,
+/// not followed).
+pub struct DirEntry {
+    /// The name.
+    pub name: OsString;
+    /// The kind.
+    pub kind: FileKind;
+}
+
+/// Converts a backend file-kind tag byte into a `FileKind`.
+pub(pkg) fn kind_from(k: u8): FileKind {
+    if (k == sys::KIND_FILE) {
+        return FileKind::file;
+    }
+    if (k == sys::KIND_DIR) {
+        return FileKind::directory;
+    }
+    if (k == sys::KIND_SYMLINK) {
+        return FileKind::symlink;
+    }
+    return FileKind::other;
+}
+
+/// Converts a backend `sys::FileStat` into `Metadata`.
+pub(pkg) fn meta_of(s: sys::FileStat): Metadata {
+    return Metadata {
+        kind: kind_from(s.kind),
+        size: s.size,
+        modified_sec: s.sec,
+        modified_nsec: s.nsec,
+    };
+}
+
+/// Queries metadata for `path`, following symlinks when `follow` is true.
+/// @fails Reports an invalid path or OS failure returned while stating `path`.
+pub(pkg) fn stat_of(path: PathView, follow: bool): Metadata fails io_error::IoError {
+    try check_path(path);
+    match sys::stat_path(path.as_bytes(), follow) {
+        ok(s) => {
+            return ok(meta_of(s));
+        },
+        err(code) => {
+            return err(fail_of(code));
+        },
+    }
+}
+
+fn same_ascii(name: Slice<u8>, text: StringView): bool {
+    return ascii::bytes_eq_ignore_ascii_case(name, text.bytes());
+}
+
+// A Win32 reserved device name: the part before the first `.`, trailing spaces dropped, is
+// CON / PRN / AUX / NUL / COM0-9 / LPT0-9 (any case).
+fn reserved_name(name: Slice<u8>): bool {
+    var end: usize = 0;
+    while (end < name.len() && name[end] != 46) {
+        end += 1;
+    }
+    while (end > 0 && name[end - 1] == 32) {
+        end -= 1;
+    }
+    let stem = name[0..end];
+    if (
+        same_ascii(stem, "con") || same_ascii(stem, "prn") || same_ascii(stem, "aux") ||
+            same_ascii(stem, "nul")
+    ) {
+        return true;
+    }
+    if (stem.len() == 4 && stem[3] >= 48 && stem[3] <= 57) {
+        let head = stem[0..3];
+        return same_ascii(head, "com") || same_ascii(head, "lpt");
+    }
+    return false;
+}
+
+// True when every `\`-separated name in `rest` keeps its meaning outside verbatim form.
+fn plain_names(rest: Slice<u8>): bool {
+    var start: usize = 0;
+    for (i in 0..=rest.len()) {
+        if (i < rest.len() && rest[i] != 92) {
+            let b = rest[i];
+            if (
+                b < 32 || b == 34 || b == 42 || b == 47 || b == 58 || b == 60 || b == 62 ||
+                    b == 63 || b == 124
+            ) {
+                return false;
+            }
+            continue;
+        }
+        let name = rest[start..i];
+        if (!name.is_empty()) {
+            let last = name[name.len() - 1];
+            if (last == 46 || last == 32 || reserved_name(name)) {
+                return false;
+            }
+        }
+        start = i + 1;
+    }
+    return true;
+}
+
+/// Simplifies Windows verbatim paths (`\\?\C:\x` or `\\?\UNC\srv\share\x`) when the plain form
+/// has identical semantics; copies all other paths unchanged.
+pub(pkg) fn simplify_verbatim(bytes: Slice<u8>): ArrayList<u8> {
+    var out = ArrayList<u8>::new();
+    let n = bytes.len();
+    let verbatim = n >= 4 && bytes[0] == 92 && bytes[1] == 92 && bytes[2] == 63 && bytes[3] == 92;
+    if (verbatim && n >= 7 && n - 4 < 260) {
+        let rest = bytes[4..n];
+        let letter = rest[0].is_ascii_alphabetic();
+        if (
+            letter && rest[1] == 58 && rest[2] == 92 && plain_names(rest[3..rest.len()])
+        ) {
+            out.extend_from_slice(rest);
+            return out;
+        }
+    }
+    if (verbatim && n >= 8 && n - 6 < 260 && same_ascii(bytes[4..8], "unc\\")) {
+        let rest = bytes[8..n];
+        if (!rest.is_empty() && plain_names(rest)) {
+            out.push(92);
+            out.push(92);
+            out.extend_from_slice(rest);
+            return out;
+        }
+    }
+    out.extend_from_slice(bytes);
+    return out;
+}
+
+/// An open file. `read` / `write` are single OS calls (short counts possible: use
+/// `io::read_to_end` / `io::write_all`); the handle closes when the `File` is dropped.
+pub struct File:
+    io_stream::Read,
+    io_stream::VectoredRead,
+    io_stream::Write,
+    io_stream::VectoredWrite,
+    io_stream::Flush,
+    io_stream::Seek
+{
+    handle: usize;
+}
+
+/// Returns the raw OS handle stored in `file`.
+pub(pkg) fn file_handle(file: &File): usize {
+    return file.handle;
+}
+
+fn close_file_now(file: &mut File) {
+    if (file.handle != INVALID_HANDLE) {
+        sys::close_handle(file.handle);
+        file.handle = INVALID_HANDLE;
+    }
+}
+
+/// Opens an existing file for reading.
+/// @fails Reports an invalid path or flags, access denial or an OS failure opening the file.
+pub fn File::open<ref P: PathLike>(path: P): File fails io_error::IoError {
+    return open_view(path.as_path_view());
+}
+
+/// Opens an existing file view for reading.
+/// @fails Reports an invalid path or flags, access denial, or an OS failure opening the file.
+pub(pkg) fn open_view(path: PathView): File fails io_error::IoError {
+    var options = OpenOptions::new();
+    options.read = true;
+    return open_with_view(path, &options);
+}
+
+/// Creates a file for writing, or truncates the existing one.
+/// @fails Reports an invalid path or flags, access denial or an OS failure opening the file.
+pub fn File::create<ref P: PathLike>(path: P): File fails io_error::IoError {
+    return create_view(path.as_path_view());
+}
+
+/// Creates or truncates a file view for writing.
+/// @fails Reports an invalid path or flags, access denial, or an OS failure opening the file.
+pub(pkg) fn create_view(path: PathView): File fails io_error::IoError {
+    var options = OpenOptions::new();
+    options.write = true;
+    options.create = true;
+    options.truncate = true;
+    return open_with_view(path, &options);
+}
+
+fn validate_open_options(options: &OpenOptions) fails io_error::IoError {
+    let writes = options.write || options.append;
+    if (!options.read && !writes) {
+        return err(invalid());
+    }
+    if (options.truncate && (!options.write || options.append)) {
+        return err(invalid());
+    }
+    if ((options.create || options.create_new) && !writes) {
+        return err(invalid());
+    }
+    return ok();
+}
+
+/// Opens `path` as `options` say. Combinations that cannot work fail `invalid_input` before any
+/// OS call: no access at all, `truncate` without `write` (or with `append`), `create` /
+/// `create_new` without `write` / `append`.
+/// @fails Reports an invalid path or flags, access denial or an OS failure opening the file.
+pub fn File::open_with<ref P: PathLike>(
+    path: P,
+    options: &OpenOptions
+): File fails io_error::IoError {
+    return open_with_view(path.as_path_view(), options);
+}
+
+/// Opens a file view using the supplied `OpenOptions`.
+/// @fails Reports invalid options or path, access denial, `already_exists`, `busy`, or an OS failure opening the file.
+pub(pkg) fn open_with_view(
+    path: PathView,
+    options: &OpenOptions
+): File fails io_error::IoError {
+    try validate_open_options(options);
+    try check_path(path);
+    let bytes = path.as_bytes();
+    match sys::open_file(bytes, options) {
+        ok(handle) => {
+            let file = File { handle: handle };
+            if (options.regular_only) {
+                try check_regular(&file);
+            }
+            if (options.lock_exclusive) {
+                let locked = try file.try_lock();
+                if (!locked) {
+                    return err(
+                        io_error::IoError { kind: io_error::ErrorKind::busy, code: 0 }
+                    );
+                }
+            }
+            return ok(file);
+        },
+        err(code) => {
+            let kind_code = sys::open_kind_code(code);
+            if (options.create_new && kind_code) {
+                match stat_of(path, false) {
+                    ok(_m) => {
+                        return err(
+                            io_error::IoError {
+                                kind: io_error::ErrorKind::already_exists,
+                                code: 0
+                            }
+                        );
+                    },
+                    err(_e) => {}, // fallback: keep the open error
+                }
+            }
+            if (options.regular_only && kind_code) {
+                match stat_of(path, true) {
+                    ok(m) => {
+                        if (m.is_dir()) {
+                            return err(
+                                io_error::IoError {
+                                    kind: io_error::ErrorKind::is_a_directory,
+                                    code: 0
+                                }
+                            );
+                        }
+                        if (!m.is_file()) {
+                            return err(invalid());
+                        }
+                    },
+                    err(_e) => {}, // fallback: keep the open error
+                }
+            }
+            return err(fail_of(code));
+        },
+    }
+}
+
+// `regular_only`: `file` must be a regular file; then it may block again (POSIX O_NONBLOCK off).
+fn check_regular(file: &File) fails io_error::IoError {
+    let s = match sys::stat_handle(file.handle) {
+        ok(s) => s,
+        err(code) => {
+            return err(fail_of(code));
+        },
+    };
+    if (s.kind == sys::KIND_DIR) {
+        return err(
+            io_error::IoError { kind: io_error::ErrorKind::is_a_directory, code: 0 }
+        );
+    }
+    if (s.kind != sys::KIND_FILE) {
+        return err(invalid());
+    }
+    match sys::set_blocking(file.handle) {
+        ok() => {
+            return ok();
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Failure returned by `File.copy_range_to`, carrying both the `IoError` and the exact count of
+/// bytes committed to the destination before failure.
+pub struct CopyRangeError: fmt::Describe, Copy {
+    /// The underlying I/O error.
+    pub error: io_error::IoError;
+    /// Exact number of bytes committed to the destination file before failure.
+    pub bytes_copied: u64;
+}
+
+/// Human-readable description of the underlying copy failure (`fmt::Describe`).
+pub fn CopyRangeError.description(): StringView {
+    return self.error.description();
+}
+
+/// One OS read (0 = end of file).
+/// @fails Propagates input errors from the underlying stream or operating system.
+pub mut fn File.read(buf: SliceMut<u8>): usize fails io_error::IoError {
+    match sys::read_handle(self.handle, buf) {
+        ok(n) => {
+            return ok(n);
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Vectored read into `bufs` (0 = end of file or all buffers empty).
+/// POSIX uses `readv` capped to 64 non-empty `IoVec` entries per call; Windows uses a sequential
+/// `ReadFile` loop returning the committed prefix on short reads or later errors.
+/// @fails Propagates input errors from the underlying stream or operating system.
+pub mut fn File.read_vectored(
+    bufs: SliceMut<io_stream::IoSliceMut>
+): usize fails io_error::IoError {
+    @target::family("posix") {
+        let IOV_CAP: usize = 64;
+        let MAX_IOV_BYTES: usize = 1073741824;
+        var vecs: sys::IoVec[64] = memory::c_zeroed<sys::IoVec[64]>();
+        var count: usize = 0;
+        var total_bytes: usize = 0;
+        var i: usize = 0;
+        while (i < bufs.len() && count < IOV_CAP && total_bytes < MAX_IOV_BYTES) {
+            let seg = bufs[i].as_mut_slice();
+            if (!seg.is_empty()) {
+                let room = MAX_IOV_BYTES - total_bytes;
+                let take = if (seg.len() > room) { room } else { seg.len() };
+                vecs[count] = sys::IoVec { iov_base: seg.as_mut_ptr(), iov_len: take };
+                total_bytes += take;
+                count += 1;
+            }
+            i += 1;
+        }
+        if (count == 0) {
+            return ok(0);
+        }
+        while (true) {
+            var got: c_ptrdiff = 0;
+            /// SAFETY(ffi): `vecs[0..count]` holds live writable buffers borrowed from `bufs`.
+            unsafe {
+                got = sys::readv(self.handle as c_int, &raw vecs[0], count as c_int); // ffi: range checked for C ABI / wire boundary
+            }
+            if (got >= 0) {
+                return ok(got as usize); // ffi: range checked for C ABI / wire boundary
+            }
+            let code = posix_errno();
+            if (code != 4) {
+                return err(io_error::IoError::from_os(code));
+            }
+        }
+    }
+    @target::os("windows") {
+        var total: usize = 0;
+        let max_u = ~(0 as usize);
+        var i: usize = 0;
+        while (i < bufs.len()) {
+            let seg = bufs[i].as_mut_slice();
+            if (!seg.is_empty()) {
+                let cap = max_u - total;
+                if (cap == 0) {
+                    return ok(total);
+                }
+                let want = if (seg.len() > cap) { cap } else { seg.len() };
+                match sys::read_handle(self.handle, seg[0..want]) {
+                    ok(n) => {
+                        total += n;
+                        if (n < want || n == 0) {
+                            return ok(total);
+                        }
+                    },
+                    err(code) => {
+                        if (total > 0) {
+                            return ok(total);
+                        }
+                        return err(io_error::IoError::from_os(code));
+                    },
+                }
+            }
+            i += 1;
+        }
+        return ok(total);
+    }
+}
+
+/// One OS write (may be short).
+/// @fails Propagates output errors after any prefix already accepted by the writer.
+pub mut fn File.write(bytes: Slice<u8>): usize fails io_error::IoError {
+    match sys::write_handle(self.handle, bytes) {
+        ok(n) => {
+            return ok(n);
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Vectored write from `bufs` (may be short; 0 only when all buffers are empty).
+/// POSIX uses `writev` capped to 64 non-empty `IoVec` entries per call; Windows uses a sequential
+/// `WriteFile` loop returning the committed prefix on short writes or later errors.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
+pub mut fn File.write_vectored(
+    bufs: Slice<io_stream::IoSlice>
+): usize fails io_error::IoError {
+    @target::family("posix") {
+        let IOV_CAP: usize = 64;
+        let MAX_IOV_BYTES: usize = 1073741824;
+        var vecs: sys::IoVec[64] = memory::c_zeroed<sys::IoVec[64]>();
+        var count: usize = 0;
+        var total_bytes: usize = 0;
+        var i: usize = 0;
+        while (i < bufs.len() && count < IOV_CAP && total_bytes < MAX_IOV_BYTES) {
+            let seg = bufs[i].as_slice();
+            if (!seg.is_empty()) {
+                let room = MAX_IOV_BYTES - total_bytes;
+                let take = if (seg.len() > room) { room } else { seg.len() };
+                /// SAFETY(pun): `writev` treats `iov_base` as read-only input despite C's non-const `struct iovec` field.
+                unsafe {
+                    vecs[count] = sys::IoVec {
+                        iov_base: memory::transmute<u8*>(seg.as_ptr()),
+                        iov_len: take,
+                    };
+                }
+                total_bytes += take;
+                count += 1;
+            }
+            i += 1;
+        }
+        if (count == 0) {
+            return ok(0);
+        }
+        while (true) {
+            var put: c_ptrdiff = 0;
+            /// SAFETY(ffi): `vecs[0..count]` holds live readable buffers borrowed from `bufs`.
+            unsafe {
+                put = sys::writev(self.handle as c_int, &raw vecs[0], count as c_int); // ffi: range checked for C ABI / wire boundary
+            }
+            if (put >= 0) {
+                return ok(put as usize); // ffi: range checked for C ABI / wire boundary
+            }
+            let code = posix_errno();
+            if (code != 4) {
+                return err(io_error::IoError::from_os(code));
+            }
+        }
+    }
+    @target::os("windows") {
+        var total: usize = 0;
+        let max_u = ~(0 as usize);
+        var i: usize = 0;
+        while (i < bufs.len()) {
+            let seg = bufs[i].as_slice();
+            if (!seg.is_empty()) {
+                let cap = max_u - total;
+                if (cap == 0) {
+                    return ok(total);
+                }
+                let want = if (seg.len() > cap) { cap } else { seg.len() };
+                match sys::write_handle(self.handle, seg[0..want]) {
+                    ok(n) => {
+                        total += n;
+                        if (n < want || n == 0) {
+                            return ok(total);
+                        }
+                    },
+                    err(code) => {
+                        if (total > 0) {
+                            return ok(total);
+                        }
+                        return err(io_error::IoError::from_os(code));
+                    },
+                }
+            }
+            i += 1;
+        }
+        return ok(total);
+    }
+}
+
+/// Copies up to `len` bytes from `self` at `src_offset` into `dst` at `dst_offset`, preserving both
+/// file cursors. Returns exact bytes copied (less than `len` on source EOF).
+/// On Linux, attempts `copy_file_range` first and falls back seamlessly on `EXDEV`, `ENOSYS`,
+/// `EOPNOTSUPP`, or `EINVAL` to a bounded 64 KiB buffered copy loop.
+/// @fails Reports the underlying I/O error together with the exact committed byte count.
+pub mut fn File.copy_range_to(
+    dst: &mut File,
+    src_offset: u64,
+    dst_offset: u64,
+    len: u64
+): u64 fails CopyRangeError {
+    if (len == 0) {
+        return ok(0);
+    }
+    let MAX_I64: u64 = 9223372036854775807;
+    if (src_offset > MAX_I64 || dst_offset > MAX_I64) {
+        return err(CopyRangeError { error: invalid(), bytes_copied: 0 });
+    }
+    var copied: u64 = 0;
+    @target::os("linux") {
+        let MAX_COPY_CHUNK: u64 = 1073741824;
+        var need_fallback = false;
+        while (copied < len) {
+            let cur_src = src_offset + copied;
+            let cur_dst = dst_offset + copied;
+            if (cur_src >= MAX_I64 || cur_dst >= MAX_I64) {
+                return err(CopyRangeError { error: invalid(), bytes_copied: copied });
+            }
+            var chunk = len - copied;
+            if (chunk > MAX_COPY_CHUNK) {
+                chunk = MAX_COPY_CHUNK;
+            }
+            let src_room = MAX_I64 - cur_src;
+            if (chunk > src_room) {
+                chunk = src_room;
+            }
+            let dst_room = MAX_I64 - cur_dst;
+            if (chunk > dst_room) {
+                chunk = dst_room;
+            }
+            var s_off = cur_src as i64; // ffi: range checked against MAX_I64 above
+            var d_off = cur_dst as i64; // ffi: range checked against MAX_I64 above
+            var got: c_ptrdiff = 0;
+            /// SAFETY(ffi): `s_off` and `d_off` are valid writable `loff_t` slots for `copy_file_range`.
+            unsafe {
+                got = sys::copy_file_range(
+                    self.handle as c_int, // ffi: open fd fits in c_int
+                    &raw mut s_off,
+                    dst.handle as c_int, // ffi: open fd fits in c_int
+                    &raw mut d_off,
+                    chunk as c_size,
+                    0
+                ); // ffi: range checked for C ABI / wire boundary
+            }
+            if (got == 0) {
+                return ok(copied);
+            }
+            if (got > 0) {
+                copied += got as u64; // ffi: range checked for C ABI / wire boundary
+                continue;
+            }
+            let code = posix_errno();
+            if (code == 4) {
+                continue;
+            }
+            // Fall back on EXDEV (18), EINVAL (22), ENOSYS (38), EOPNOTSUPP (95).
+            if (code == 18 || code == 22 || code == 38 || code == 95) {
+                need_fallback = true;
+                break;
+            }
+            return err(
+                CopyRangeError {
+                    error: io_error::IoError::from_os(code),
+                    bytes_copied: copied,
+                }
+            );
+        }
+        if (!need_fallback) {
+            return ok(copied);
+        }
+    }
+    let orig_src = match self.stream_position() {
+        ok(pos) => pos,
+        err(e) => {
+            return err(CopyRangeError { error: e, bytes_copied: copied });
+        },
+    };
+    let orig_dst = match dst.stream_position() {
+        ok(pos) => pos,
+        err(e) => {
+            return err(CopyRangeError { error: e, bytes_copied: copied });
+        },
+    };
+    match self.seek(io_stream::SeekFrom::start { offset: src_offset + copied }) {
+        ok(_p) => {},
+        err(e) => {
+            discard self.seek(io_stream::SeekFrom::start { offset: orig_src });
+            discard dst.seek(io_stream::SeekFrom::start { offset: orig_dst });
+            return err(CopyRangeError { error: e, bytes_copied: copied });
+        },
+    }
+    match dst.seek(io_stream::SeekFrom::start { offset: dst_offset + copied }) {
+        ok(_p) => {},
+        err(e) => {
+            discard self.seek(io_stream::SeekFrom::start { offset: orig_src });
+            discard dst.seek(io_stream::SeekFrom::start { offset: orig_dst });
+            return err(CopyRangeError { error: e, bytes_copied: copied });
+        },
+    }
+    var buf: u8[65536] = [0; 65536];
+    var has_err = false;
+    var copy_err = invalid();
+    while (copied < len) {
+        let cur_src = src_offset + copied;
+        let cur_dst = dst_offset + copied;
+        if (cur_src >= MAX_I64 || cur_dst >= MAX_I64) {
+            has_err = true;
+            copy_err = invalid();
+            break;
+        }
+        var rem = len - copied;
+        let src_room = MAX_I64 - cur_src;
+        if (rem > src_room) {
+            rem = src_room;
+        }
+        let dst_room = MAX_I64 - cur_dst;
+        if (rem > dst_room) {
+            rem = dst_room;
+        }
+        let want: usize = if (rem > 65536) { 65536 } else { rem as usize };
+        var got_n: usize = 0;
+        var read_eof = false;
+        while (true) {
+            match self.read(buf[0..want]) {
+                ok(n) => {
+                    if (n == 0) {
+                        read_eof = true;
+                        break;
+                    }
+                    if (n > want) {
+                        has_err = true;
+                        copy_err = io_error::IoError {
+                            kind: io_error::ErrorKind::other,
+                            code: 0
+                        };
+                        break;
+                    }
+                    got_n = n;
+                    break;
+                },
+                err(e) => {
+                    match e.kind {
+                        .interrupted => {},
+                        _ => {
+                            has_err = true;
+                            copy_err = e;
+                            break;
+                        },
+                    }
+                },
+            }
+        }
+        if (has_err || read_eof) {
+            break;
+        }
+        var w_done: usize = 0;
+        while (w_done < got_n) {
+            let w_rem = got_n - w_done;
+            match dst.write(buf[w_done..got_n]) {
+                ok(wn) => {
+                    if (wn == 0) {
+                        has_err = true;
+                        copy_err = io_error::IoError {
+                            kind: io_error::ErrorKind::write_zero,
+                            code: 0
+                        };
+                        break;
+                    }
+                    if (wn > w_rem) {
+                        has_err = true;
+                        copy_err = io_error::IoError {
+                            kind: io_error::ErrorKind::other,
+                            code: 0
+                        };
+                        break;
+                    }
+                    w_done += wn;
+                    copied += wn as u64;
+                },
+                err(e) => {
+                    match e.kind {
+                        .interrupted => {},
+                        _ => {
+                            has_err = true;
+                            copy_err = e;
+                            break;
+                        },
+                    }
+                },
+            }
+        }
+        if (has_err) {
+            break;
+        }
+    }
+    let restore_src = self.seek(io_stream::SeekFrom::start { offset: orig_src });
+    let restore_dst = dst.seek(io_stream::SeekFrom::start { offset: orig_dst });
+    if (has_err) {
+        discard restore_src;
+        discard restore_dst;
+        return err(CopyRangeError { error: copy_err, bytes_copied: copied });
+    }
+    match restore_src {
+        ok(_p) => {},
+        err(e) => {
+            discard restore_dst;
+            return err(CopyRangeError { error: e, bytes_copied: copied });
+        },
+    }
+    match restore_dst {
+        ok(_p) => {},
+        err(e) => {
+            return err(CopyRangeError { error: e, bytes_copied: copied });
+        },
+    }
+    return ok(copied);
+}
+
+/// Flushes user-space write buffers for `self` (no-op for unbuffered `File`; use `sync_data` / `sync_all` for disk durability).
+/// @fails No buffered data needs flushing here. This implementation always succeeds.
+pub mut fn File.flush() fails io_error::IoError {
+    &*self;
+    return ok();
+}
+
+/// Moves the file cursor to `pos` and returns the new byte offset from the start.
+/// @fails Reports an invalid offset or an OS failure operating on the open file.
+pub mut fn File.seek(pos: io_stream::SeekFrom): u64 fails io_error::IoError {
+    var whence: i32 = 0;
+    var offset: i64 = 0;
+    match (pos) {
+        .start { offset: off } => {
+            if let signed = off.checked_to_i64() {
+                offset = signed;
+            } else {
+                return err(invalid());
+            }
+        },
+        .current { offset: off } => {
+            whence = 1;
+            offset = off;
+        },
+        .end { offset: off } => {
+            whence = 2;
+            offset = off;
+        },
+    }
+    match sys::file_seek(self.handle, whence, offset) {
+        ok(n) => {
+            return ok(n);
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Returns the current byte offset of the file cursor without moving it.
+/// @fails Reports an invalid offset or an OS failure operating on the open file.
+pub mut fn File.stream_position(): u64 fails io_error::IoError {
+    return self.seek(io_stream::SeekFrom::current { offset: 0 });
+}
+
+/// Flushes all modified file data and metadata to the underlying storage device.
+/// @fails Reports an OS synchronization failure. Durability is then uncertain.
+pub fn File.sync_all() fails io_error::IoError {
+    match sys::file_sync_all(self.handle) {
+        ok() => {
+            return ok();
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Flushes modified file data to the underlying storage device (metadata may lag).
+/// @fails Reports an OS synchronization failure. Durability is then uncertain.
+pub fn File.sync_data() fails io_error::IoError {
+    match sys::file_sync_data(self.handle) {
+        ok() => {
+            return ok();
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Truncates or extends the file to `size` bytes while preserving the current cursor position.
+/// @fails Reports an invalid offset or an OS failure operating on the open file.
+pub fn File.set_len(size: u64) fails io_error::IoError {
+    if (size > 9223372036854775807) {
+        return err(invalid());
+    }
+    match sys::file_set_len(self.handle, size) {
+        ok() => {
+            return ok();
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Acquires an exclusive advisory lock on this file, blocking until available.
+/// @fails Reports an OS failure acquiring the lock.
+pub fn File.lock() fails io_error::IoError {
+    match sys::file_lock(self.handle) {
+        ok() => {
+            return ok();
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Acquires a shared advisory lock on this file, blocking until available.
+/// @fails Reports an OS failure acquiring the lock.
+pub fn File.lock_shared() fails io_error::IoError {
+    match sys::file_lock_shared(self.handle) {
+        ok() => {
+            return ok();
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Attempts to acquire an exclusive advisory lock on this file without blocking.
+/// @fails Reports an OS failure other than lock contention.
+pub fn File.try_lock(): bool fails io_error::IoError {
+    match sys::file_try_lock(self.handle) {
+        ok(locked) => {
+            return ok(locked);
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Attempts to acquire a shared advisory lock on this file without blocking.
+/// @fails Reports an OS failure other than lock contention.
+pub fn File.try_lock_shared(): bool fails io_error::IoError {
+    match sys::file_try_lock_shared(self.handle) {
+        ok(locked) => {
+            return ok(locked);
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Releases the advisory lock held by this file handle.
+/// @fails Reports an OS failure releasing the lock.
+pub fn File.unlock() fails io_error::IoError {
+    match sys::file_unlock(self.handle) {
+        ok() => {
+            return ok();
+        },
+        err(code) => {
+            return err(io_error::IoError::from_os(code));
+        },
+    }
+}
+
+/// Kind, size and modification time of the open file, read from the handle.
+/// @fails the kind the OS reports when it cannot describe the handle.
+pub fn File.metadata(): Metadata fails io_error::IoError {
+    match sys::stat_handle(self.handle) {
+        ok(s) => {
+            return ok(meta_of(s));
+        },
+        err(code) => {
+            return err(fail_of(code));
+        },
+    }
+}
+
+/// The absolute, symlink-free path of the open file now.
+/// @fails The error kind is `not_found` when unlinked, non-disk, or lacking `/proc` on Linux.
+pub fn File.final_path(): Path fails io_error::IoError {
+    var out = ArrayList<u8>::new();
+    match sys::handle_path(self.handle, &mut out) {
+        ok() => {},
+        err(code) => {
+            return err(fail_of(code));
+        },
+    }
+    let plain = simplify_verbatim(out.as_slice());
+    return ok(Path::from_os(OsString::from_bytes(move plain)));
+}
+
+drop fn File(self: &mut File) {
+    close_file_now(self);
+}
+
+/// Reads an open `File` into an `ArrayList<u8>` capped at `max_bytes`.
+/// @fails Returns `limit_exceeded` if the file exceeds `max_bytes`, or propagates any read error.
+pub(pkg) fn read_file_limited_open(
+    file: &mut File,
+    max_bytes: usize,
+    allocator: AllocRef
+): ArrayList<u8> fails io_error::IoError {
+    match file.metadata() {
+        ok(meta) => {
+            if (meta.is_file() && meta.size > max_bytes as u64) {
+                return err(
+                    io_error::IoError { kind: io_error::ErrorKind::limit_exceeded, code: 0 }
+                );
+            }
+        },
+        err(_e) => {}, // fallback: bounded read below enforces limit even if metadata fails
+    }
+    var out = ArrayList<u8>::using(move allocator);
+    try io_bounded::read_to_end_limited(file, &mut out, max_bytes);
+    return ok(out);
+}
+
+// ---- Policy & error types for Root / atomic operations ----
+
+/// Symlink and reparse-point resolution policy enforced by a `Root`.
+pub enum LinkPolicy: ops::Eq, Copy, fmt::Describe {
+    /// Reject every symlink, junction, or reparse point encountered during resolution.
+    deny_links,
+    /// Allow symlinks whose target remains strictly confined inside the owning `Root`.
+    /// Fails `unsupported` on platforms without race-free kernel in-root resolution.
+    allow_in_root_links,
+}
+
+/// Human-readable description of a `LinkPolicy` (`fmt::Describe`).
+pub fn LinkPolicy.description(): StringView {
+    return match self {
+        .deny_links => "deny links",
+        .allow_in_root_links => "allow in-root links",
+    };
+}
+
+/// Options controlling how a `Root` resolves child paths.
+pub struct RootOptions: Copy {
+    /// Symlink / reparse-point traversal policy (default: `LinkPolicy::deny_links`).
+    pub link_policy: LinkPolicy;
+}
+
+/// Default `RootOptions` (`LinkPolicy::deny_links`).
+pub fn RootOptions::new(): Self {
+    return RootOptions { link_policy: LinkPolicy::deny_links };
+}
+
+/// Returns a copy of `self` with `link_policy` set to `policy`.
+pub fn RootOptions.with_link_policy(policy: LinkPolicy): Self {
+    return RootOptions { link_policy: policy };
+}
+
+/// Error returned by durable atomic replacement operations.
+/// Distinguishes failure before replacement (`replaced == false`) from a post-replacement parent
+/// directory sync failure (`replaced == true`, meaning the new file is already visible).
+pub struct AtomicWriteError: fmt::Describe, Copy {
+    /// Underlying I/O error.
+    pub error: io_error::IoError;
+    /// True if the destination entry was already replaced before the error occurred.
+    pub replaced: bool;
+}
+
+/// Human-readable description of an `AtomicWriteError` (`fmt::Describe`).
+pub fn AtomicWriteError.description(): StringView {
+    return self.error.description();
+}
+
+// ---- Platform-specific directory-handle primitives ----
+
+// -- POSIX backend --
+
+@target::family("posix")
+extern C fn readdir(dir: c_size): (const u8*)?;
+@target::family("posix")
+extern C fn closedir(dir: c_size): c_int;
+@target::family("posix")
+extern C fn fcntl(fd: c_int, cmd: c_int, ...): c_int;
+@target::family("posix")
+extern C fn linkat(
+    olddirfd: c_int,
+    oldpath: const u8*,
+    newdirfd: c_int,
+    newpath: const u8*,
+    flags: c_int
+): c_int;
+@target::family("posix")
+extern C fn fsync(fd: c_int): c_int;
+@target::os("linux")
+extern C fn __errno_location(): c_int*;
+@target::os("macos")
+extern C fn __error(): c_int*;
+
+@target::family("posix")
+fn posix_errno(): i32 {
+    var code: c_int = 0;
+    @target::os("linux") {
+        /// SAFETY(ffi): `__errno_location()` returns this thread's valid `errno` slot.
+        unsafe {
+            code = *__errno_location();
+        }
+    }
+    @target::os("macos") {
+        /// SAFETY(ffi): `__error()` returns this thread's valid `errno` slot.
+        unsafe {
+            code = *__error();
+        }
+    }
+    return code;
+}
+
+@target::family("posix")
+fn posix_clear_errno() {
+    @target::os("linux") {
+        /// SAFETY(ffi): `__errno_location()` returns this thread's valid writable `errno` slot.
+        unsafe {
+            *__errno_location() = 0;
+        }
+    }
+    @target::os("macos") {
+        /// SAFETY(ffi): `__error()` returns this thread's valid writable `errno` slot.
+        unsafe {
+            *__error() = 0;
+        }
+    }
+}
+
+@target::os("linux")
+fn p_enosys(): i32 {
+    return 38;
+}
+@target::os("macos")
+fn p_enosys(): i32 {
+    return 78;
+}
+@target::os("windows")
+fn p_enosys(): i32 {
+    return 38;
+}
+
+@target::os("linux")
+fn p_o_creat(): c_int {
+    return 64;
+}
+@target::os("macos")
+fn p_o_creat(): c_int {
+    return 512;
+}
+@target::os("windows")
+fn p_o_creat(): c_int {
+    return 0;
+}
+
+@target::os("linux")
+fn p_o_excl(): c_int {
+    return 128;
+}
+@target::os("macos")
+fn p_o_excl(): c_int {
+    return 2048;
+}
+@target::os("windows")
+fn p_o_excl(): c_int {
+    return 0;
+}
+
+@target::os("linux")
+fn p_o_trunc(): c_int {
+    return 512;
+}
+@target::os("macos")
+fn p_o_trunc(): c_int {
+    return 1024;
+}
+@target::os("windows")
+fn p_o_trunc(): c_int {
+    return 0;
+}
+
+@target::os("linux")
+fn p_o_append(): c_int {
+    return 1024;
+}
+@target::os("macos")
+fn p_o_append(): c_int {
+    return 8;
+}
+@target::os("windows")
+fn p_o_append(): c_int {
+    return 0;
+}
+
+@target::os("linux")
+fn p_o_cloexec(): c_int {
+    return 524288;
+}
+@target::os("macos")
+fn p_o_cloexec(): c_int {
+    return 16777216;
+}
+@target::os("windows")
+fn p_o_cloexec(): c_int {
+    return 0;
+}
+
+@target::os("linux")
+@target::arch("x86_64")
+fn p_o_directory(): c_int {
+    return 65536;
+}
+@target::os("linux")
+@target::arch("aarch64")
+fn p_o_directory(): c_int {
+    return 16384;
+}
+@target::os("macos")
+fn p_o_directory(): c_int {
+    return 1048576;
+}
+@target::os("windows")
+fn p_o_directory(): c_int {
+    return 0;
+}
+
+@target::os("linux")
+fn p_o_nonblock(): c_int {
+    return 2048;
+}
+@target::os("macos")
+fn p_o_nonblock(): c_int {
+    return 4;
+}
+@target::os("windows")
+fn p_o_nonblock(): c_int {
+    return 0;
+}
+
+@target::os("linux")
+fn p_f_dupfd_cloexec(): c_int {
+    return 1030;
+}
+@target::os("macos")
+fn p_f_dupfd_cloexec(): c_int {
+    return 67;
+}
+@target::os("windows")
+fn p_f_dupfd_cloexec(): c_int {
+    return 0;
+}
+
+@target::family("posix")
+fn make_c_path(bytes: Slice<u8>): ArrayList<u8> fails io_error::IoError {
+    var out = ArrayList<u8>::new();
+    match out.try_extend_from_slice(bytes) {
+        ok() => {},
+        err(_e) => { // fallback: map allocation error
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+            );
+        },
+    }
+    match out.try_push(0) {
+        ok() => {},
+        err(_e) => { // fallback: map allocation error
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+            );
+        },
+    }
+    return ok(out);
+}
+
+@target::family("posix")
+struct PosixStatLayout {
+    mode: usize;
+    mode16: bool;
+    size: usize;
+    mtime: usize;
+    dtype: usize;
+    dname: usize;
+}
+
+@target::os("linux")
+@target::arch("x86_64")
+fn p_stat_layout(): PosixStatLayout {
+    return PosixStatLayout {
+        mode: 24,
+        mode16: false,
+        size: 48,
+        mtime: 88,
+        dtype: 18,
+        dname: 19,
+    };
+}
+@target::os("linux")
+@target::arch("aarch64")
+fn p_stat_layout(): PosixStatLayout {
+    return PosixStatLayout {
+        mode: 16,
+        mode16: false,
+        size: 48,
+        mtime: 88,
+        dtype: 18,
+        dname: 19,
+    };
+}
+@target::os("macos")
+@target::arch("aarch64")
+fn p_stat_layout(): PosixStatLayout {
+    return PosixStatLayout {
+        mode: 4,
+        mode16: true,
+        size: 96,
+        mtime: 48,
+        dtype: 20,
+        dname: 21,
+    };
+}
+@target::os("macos")
+@target::arch("x86_64")
+fn p_stat_layout(): PosixStatLayout {
+    return PosixStatLayout {
+        mode: 8,
+        mode16: true,
+        size: 72,
+        mtime: 40,
+        dtype: 6,
+        dname: 8,
+    };
+}
+
+@target::family("posix")
+fn p_le64(b: Slice<u8>, at: usize): u64 {
+    var v: u64 = 0;
+    for (var i: usize = 0; i < 8; i += 1) {
+        v = v | ((b[at + i] as u64) << (8 * i as u64));
+    }
+    return v;
+}
+
+@target::family("posix")
+fn p_meta_from_stat_buf(v: Slice<u8>): Metadata {
+    let l = p_stat_layout();
+    var mode = (v[l.mode] as u32) | ((v[l.mode + 1] as u32) << 8);
+    if (!l.mode16) {
+        mode = mode | ((v[l.mode + 2] as u32) << 16) | ((v[l.mode + 3] as u32) << 24);
+    }
+    let fmt_bits = mode & 61440;
+    var kind = FileKind::other;
+    if (fmt_bits == 32768) {
+        kind = FileKind::file;
+    } else if (fmt_bits == 16384) {
+        kind = FileKind::directory;
+    } else if (fmt_bits == 40960) {
+        kind = FileKind::symlink;
+    }
+    return Metadata {
+        kind: kind,
+        size: p_le64(v, l.size),
+        modified_sec: p_le64(v, l.mtime) as i64, // ffi: POSIX time_t layout
+        modified_nsec: p_le64(v, l.mtime + 8) as u32, // ffi: POSIX tv_nsec in 0..1e9
+    };
+}
+
+@target::family("posix")
+fn p_copy_c_string(p: const u8*, out: &mut ArrayList<u8>): bool {
+    var i: usize = 0;
+    while (true) {
+        var b: u8 = 0;
+        /// SAFETY(raw-rw): `p` points to a NUL-terminated C string from `readdir`.
+        unsafe {
+            b = p.add(i).read();
+        }
+        if (b == 0) {
+            return true;
+        }
+        match out.try_push(b) {
+            ok() => {},
+            err(_e) => { // fallback: allocation failure
+                return false;
+            },
+        }
+        i += 1;
+    }
+}
+
+@target::family("posix")
+fn p_open_flags_from_opts(options: &OpenOptions): c_int {
+    var flags: c_int = p_o_cloexec();
+    let writes = options.write || options.append;
+    if (options.read && writes) {
+        flags = flags | 2; // O_RDWR
+    } else if (writes) {
+        flags = flags | 1; // O_WRONLY
+    }
+    if (options.append) {
+        flags = flags | p_o_append();
+    }
+    if (options.create_new) {
+        flags = flags | p_o_creat() | p_o_excl();
+    } else {
+        if (options.create) {
+            flags = flags | p_o_creat();
+        }
+        if (options.truncate) {
+            flags = flags | p_o_trunc();
+        }
+    }
+    if (options.regular_only) {
+        flags = flags | p_o_nonblock();
+    }
+    return flags;
+}
+
+@target::family("posix")
+fn p_openat_retry(
+    dirfd: c_int,
+    c_name: Slice<u8>,
+    flags: c_int,
+    mode: c_uint
+): c_int fails i32 {
+    while (true) {
+        var fd: c_int = -1;
+        /// SAFETY(ffi): `c_name` is NUL-terminated and outlives `openat`.
+        unsafe {
+            fd = sys::openat(dirfd, c_name.as_ptr(), flags, mode);
+        }
+        if (fd >= 0) {
+            return ok(fd);
+        }
+        let code = posix_errno();
+        if (code != 4) { // EINTR
+            return err(code);
+        }
+    }
+}
+
+@target::family("posix")
+fn p_openat2_or_walk(
+    root_fd: c_int,
+    bytes: Slice<u8>,
+    comps: Slice<CompSpan>,
+    policy: LinkPolicy,
+    flags: c_int,
+    mode: c_uint,
+    is_dir: bool
+): usize fails io_error::IoError {
+    var open_flags = flags | p_o_cloexec();
+    if (is_dir) {
+        open_flags = open_flags | p_o_directory();
+    }
+    var resolve: u64 = 0;
+    if (policy == LinkPolicy::deny_links) {
+        resolve = sys::RESOLVE_BENEATH | sys::RESOLVE_NO_SYMLINKS;
+    } else {
+        resolve = sys::RESOLVE_IN_ROOT;
+    }
+    @target::os("linux") {
+        // Construct normalized relative path joined by `/` for openat2.
+        var rel = ArrayList<u8>::new();
+        for (i in 0..comps.len()) {
+            if (i > 0) {
+                match rel.try_push(47) {
+                    ok() => {},
+                    err(_e) => { // fallback: allocation failure
+                        return err(
+                            io_error::IoError {
+                                kind: io_error::ErrorKind::out_of_memory,
+                                code: 0
+                            }
+                        );
+                    },
+                }
+            }
+            let c = comps[i];
+            match rel.try_extend_from_slice(bytes[c.start..c.end]) {
+                ok() => {},
+                err(_e) => { // fallback: allocation failure
+                    return err(
+                        io_error::IoError {
+                            kind: io_error::ErrorKind::out_of_memory,
+                            code: 0
+                        }
+                    );
+                },
+            }
+        }
+        let how_mode: u64 = if ((open_flags & p_o_creat()) != 0) { mode as u64 } else { 0 };
+        let how = sys::OpenHow {
+            flags: memory::bitcast<u32>(open_flags) as u64, // ffi: POSIX open_how.flags bitmask
+            mode: how_mode,
+            resolve: resolve,
+        };
+        while (true) {
+            match sys::openat2(root_fd, rel.as_slice(), &how) {
+                ok(fd) => {
+                    return ok(fd as usize); // ffi: non-negative fd
+                },
+                err(code) => {
+                    if (code == 4) { // EINTR
+                        continue;
+                    }
+                    if (code == p_enosys()) {
+                        break; // Fall back to component-by-component openat below.
+                    }
+                    return err(root_fail_of(code));
+                },
+            }
+        }
+    }
+    // Non-Linux POSIX or Linux ENOSYS: cannot safely emulate RESOLVE_IN_ROOT without TOCTOU.
+    if (policy == LinkPolicy::allow_in_root_links) {
+        return err(unsupported());
+    }
+    // Walk component-by-component holding each intermediate parent dirfd with O_NOFOLLOW.
+    var cur_fd = root_fd;
+    var owns_cur = false;
+    let count = comps.len();
+    for (i in 0..count) {
+        let is_last = i + 1 == count;
+        let c = comps[i];
+        var c_name = ArrayList<u8>::new();
+        match make_c_path(bytes[c.start..c.end]) {
+            ok(v) => {
+                c_name = move v;
+            },
+            err(e) => {
+                if (owns_cur) {
+                    sys::close_handle(cur_fd as usize); // ffi: non-negative fd
+                }
+                return err(e);
+            },
+        }
+        var step_flags: c_int = p_o_cloexec() | sys::o_nofollow() | p_o_directory();
+        var step_mode: c_uint = 0;
+        if (is_last) {
+            step_flags = open_flags | sys::o_nofollow();
+            step_mode = mode;
+        }
+        match p_openat_retry(cur_fd, c_name.as_slice(), step_flags, step_mode) {
+            ok(next_fd) => {
+                if (owns_cur) {
+                    sys::close_handle(cur_fd as usize); // ffi: non-negative fd
+                }
+                cur_fd = next_fd;
+                owns_cur = true;
+            },
+            err(code) => {
+                if (owns_cur) {
+                    sys::close_handle(cur_fd as usize); // ffi: non-negative fd
+                }
+                return err(root_fail_of(code));
+            },
+        }
+    }
+    if (!owns_cur) {
+        return os_dup_handle(root_fd as usize); // ffi: non-negative fd
+    }
+    return ok(cur_fd as usize); // ffi: non-negative fd
+}
+
+@target::family("posix")
+fn p_open_parent_and_leaf(
+    root_handle: usize,
+    policy: LinkPolicy,
+    bytes: Slice<u8>,
+    comps: Slice<CompSpan>
+): (usize, Slice<u8>) fails io_error::IoError {
+    let n = comps.len();
+    if (n == 0) {
+        return err(denied());
+    }
+    let last = comps[n - 1];
+    let leaf = bytes[last.start..last.end];
+    if (n == 1) {
+        let dup_h = try os_dup_handle(root_handle);
+        return ok((dup_h, leaf));
+    }
+    let parent_h = try p_openat2_or_walk(
+        root_handle as c_int, // ffi: open fd
+        bytes,
+        comps[0..n - 1],
+        policy,
+        0,
+        0,
+        true
+    );
+    return ok((parent_h, leaf));
+}
+
+// -- Windows backend --
+
+@target::os("windows")
+extern C fn CreateFileW(
+    name: const u16*,
+    access: u32,
+    share: u32,
+    security: c_size,
+    disposition: u32,
+    flags: u32,
+    template: c_size
+): c_size;
+@target::os("windows")
+extern C fn GetLastError(): u32;
+@target::os("windows")
+extern C fn GetCurrentProcess(): c_size;
+@target::os("windows")
+extern C fn DuplicateHandle(
+    src_proc: c_size,
+    src_handle: c_size,
+    dst_proc: c_size,
+    dst_handle: c_size*,
+    desired_access: u32,
+    inherit: c_int,
+    options: u32
+): c_int;
+@target::os("windows")
+extern C fn GetFileInformationByHandle(handle: c_size, info: u8*): c_int;
+@target::os("windows")
+extern C fn GetFileInformationByHandleEx(
+    handle: c_size,
+    class: c_int,
+    info: u8*,
+    size: u32
+): c_int;
+@target::os("windows")
+extern C fn SetFileInformationByHandle(
+    handle: c_size,
+    class: c_int,
+    info: u8*,
+    size: u32
+): c_int;
+@target::os("windows")
+@link::library("ntdll")
+extern C fn RtlNtStatusToDosError(status: i32): u32;
+@target::os("windows")
+@link::library("ntdll")
+extern C fn NtSetInformationFile(
+    file_handle: usize,
+    iosb: sys::IoStatusBlock*,
+    file_info: u8*,
+    length: u32,
+    file_info_class: c_int
+): i32;
+
+@target::os("windows")
+@layout::align(8)
+struct WinInfo52 {
+    bytes: u8[52];
+}
+@target::os("windows")
+@layout::align(8)
+struct WinInfo8 {
+    bytes: u8[8];
+}
+@target::os("windows")
+@layout::align(8)
+struct WinInfo16384 {
+    bytes: u8[16384];
+}
+
+@target::os("windows")
+fn w_le32(b: Slice<u8>, at: usize): u32 {
+    return (b[at] as u32) | ((b[at + 1] as u32) << 8) | ((b[at + 2] as u32) << 16) | ((b[at + 3] as u32) << 24);
+}
+
+@target::os("windows")
+fn w_nt_error(status: i32): io_error::IoError {
+    let u = memory::bitcast<u32>(status); // ffi: bit-preserving NTSTATUS cast
+    if (u == 0xC0000035) { // STATUS_OBJECT_NAME_COLLISION
+        return io_error::IoError { kind: io_error::ErrorKind::already_exists, code: 183 };
+    }
+    if (u == 0xC0000034) { // STATUS_OBJECT_NAME_NOT_FOUND
+        return io_error::IoError { kind: io_error::ErrorKind::not_found, code: 2 };
+    }
+    if (u == 0xC000003A) { // STATUS_OBJECT_PATH_NOT_FOUND
+        return io_error::IoError { kind: io_error::ErrorKind::not_found, code: 3 };
+    }
+    if (u == 0xC0000022) { // STATUS_ACCESS_DENIED
+        return io_error::IoError { kind: io_error::ErrorKind::permission_denied, code: 5 };
+    }
+    if (u == 0xC0000279) { // STATUS_STOPPED_ON_SYMLINK
+        return io_error::IoError { kind: io_error::ErrorKind::permission_denied, code: 1921 };
+    }
+    if (u == 0xC00000BA) { // STATUS_FILE_IS_A_DIRECTORY
+        return io_error::IoError { kind: io_error::ErrorKind::is_a_directory, code: 0 };
+    }
+    if (u == 0xC0000103) { // STATUS_NOT_A_DIRECTORY
+        return io_error::IoError { kind: io_error::ErrorKind::not_a_directory, code: 267 };
+    }
+    if (u == 0xC0000101) { // STATUS_DIRECTORY_NOT_EMPTY
+        return io_error::IoError {
+            kind: io_error::ErrorKind::directory_not_empty,
+            code: 145
+        };
+    }
+    if (u == 0xC0000033) { // STATUS_OBJECT_NAME_INVALID
+        return io_error::IoError { kind: io_error::ErrorKind::invalid_filename, code: 123 };
+    }
+    var dos: u32 = 0;
+    /// SAFETY(ffi): `RtlNtStatusToDosError` takes a scalar NTSTATUS with no caller pointers.
+    unsafe {
+        dos = RtlNtStatusToDosError(status);
+    }
+    return root_fail_of(dos as i32); // ffi: Win32 DOS error code
+}
+
+@target::os("windows")
+fn w_handle_attrs(handle: usize): u32 fails io_error::IoError {
+    var info = WinInfo52 { bytes: [0; 52] };
+    var ok_i: c_int = 0;
+    var code: u32 = 0;
+    {
+        let into: SliceMut<u8> = &mut info.bytes;
+        /// SAFETY(ffi): `into` holds 52 writable bytes for `BY_HANDLE_FILE_INFORMATION`.
+        unsafe {
+            ok_i = GetFileInformationByHandle(handle, into.as_mut_ptr());
+            if (ok_i == 0) {
+                code = GetLastError();
+            }
+        }
+    }
+    if (ok_i == 0) {
+        return err(root_fail_of(code as i32)); // ffi: Win32 error code
+    }
+    let v: Slice<u8> = &info.bytes;
+    return ok(w_le32(v, 0));
+}
+
+@target::os("windows")
+fn w_is_name_surrogate_reparse(handle: usize): bool {
+    var tag_info = WinInfo8 { bytes: [0; 8] };
+    var got: c_int = 0;
+    {
+        let into: SliceMut<u8> = &mut tag_info.bytes;
+        /// SAFETY(ffi): `into` holds 8 writable bytes for `FileAttributeTagInfo` (class 9).
+        unsafe {
+            got = GetFileInformationByHandleEx(handle, 9, into.as_mut_ptr(), 8);
+        }
+    }
+    if (got == 0) {
+        return false;
+    }
+    let t: Slice<u8> = &tag_info.bytes;
+    return (w_le32(t, 4) & 536870912) != 0; // IO_REPARSE_TAG_NAME_SURROGATE
+}
+
+@target::os("windows")
+fn w_to_utf16(bytes: Slice<u8>): ArrayList<u16> fails io_error::IoError {
+    var out = ArrayList<u16>::new();
+    match utf16::from_wtf8(bytes, &mut out) {
+        ok() => {
+            return ok(out);
+        },
+        err(_e) => { // fallback: allocation or encoding failure
+            return err(invalid());
+        },
+    }
+}
+
+@target::os("windows")
+fn w_wide_root_path(path: PathView): ArrayList<u16> fails io_error::IoError {
+    let bytes = path.as_bytes();
+    var out = ArrayList<u16>::new();
+    var needs_verbatim = false;
+    if (bytes.len() >= LONG_PATH && path.is_absolute()) {
+        match (path.prefix_kind()) {
+            .disk => {
+                needs_verbatim = true;
+            },
+            .unc => {
+                needs_verbatim = true;
+            },
+            _ => {},
+        }
+    }
+    if (needs_verbatim) {
+        let normal = path.normalize();
+        let nb = normal.as_bytes();
+        let is_unc = match (path.prefix_kind()) {
+            .unc => true,
+            _ => false,
+        };
+        if (is_unc) {
+            match utf16::from_wtf8("\\\\?\\UNC".bytes(), &mut out) {
+                ok() => {},
+                err(_e) => { // fallback: map allocation failure
+                    return err(
+                        io_error::IoError {
+                            kind: io_error::ErrorKind::out_of_memory,
+                            code: 0
+                        }
+                    );
+                },
+            }
+            match utf16::from_wtf8(nb[1..nb.len()], &mut out) {
+                ok() => {},
+                err(_e) => { // fallback: map allocation failure
+                    return err(invalid());
+                },
+            }
+        } else {
+            match utf16::from_wtf8("\\\\?\\".bytes(), &mut out) {
+                ok() => {},
+                err(_e) => { // fallback: map allocation failure
+                    return err(
+                        io_error::IoError {
+                            kind: io_error::ErrorKind::out_of_memory,
+                            code: 0
+                        }
+                    );
+                },
+            }
+            match utf16::from_wtf8(nb, &mut out) {
+                ok() => {},
+                err(_e) => { // fallback: map allocation failure
+                    return err(invalid());
+                },
+            }
+        }
+    } else {
+        match utf16::from_wtf8(bytes, &mut out) {
+            ok() => {},
+            err(_e) => { // fallback: map allocation failure
+                return err(invalid());
+            },
+        }
+    }
+    match out.try_push(0) {
+        ok() => {},
+        err(_e) => { // fallback: map allocation failure
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+            );
+        },
+    }
+    return ok(out);
+}
+
+@target::os("windows")
+fn w_nt_open_relative(
+    parent_handle: usize,
+    leaf_bytes: Slice<u8>,
+    access: u32,
+    disposition: u32,
+    options: u32
+): usize fails io_error::IoError {
+    if (!is_safe_leaf(leaf_bytes)) {
+        return err(denied());
+    }
+    let units = try w_to_utf16(leaf_bytes);
+    if (units.len() > 32767) {
+        return err(
+            io_error::IoError { kind: io_error::ErrorKind::invalid_filename, code: 0 }
+        );
+    }
+    let byte_len = (units.len() * 2) as u16; // ffi: checked <= 65534
+    let u_slice = units.as_slice();
+    let uname = sys::UnicodeString {
+        length: byte_len,
+        maximum_length: byte_len,
+        pad: 0,
+        buffer: u_slice.as_ptr(),
+    };
+    let oa = sys::ObjectAttributes {
+        length: 48,
+        pad: 0,
+        root_directory: parent_handle,
+        object_name: &raw uname,
+        attributes: 0x40, // OBJ_CASE_INSENSITIVE
+        pad2: 0,
+        security_descriptor: 0,
+        security_qos: 0,
+    };
+    var iosb = sys::IoStatusBlock { status: 0, information: 0 };
+    var handle: usize = 0;
+    var nt_status: i32 = 0;
+    /// SAFETY(ffi): `uname`, `u_slice`, `oa`, and `iosb` are live stack storage outliving `NtCreateFile`.
+    unsafe {
+        nt_status = sys::NtCreateFile(
+            &raw mut handle,
+            access,
+            &raw oa,
+            &raw mut iosb,
+            0,
+            0x80, // FILE_ATTRIBUTE_NORMAL
+            7, // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+            disposition,
+            options,
+            0,
+            0
+        );
+    }
+    if (nt_status < 0) {
+        return err(w_nt_error(nt_status));
+    }
+    return ok(handle);
+}
+
+@target::os("windows")
+fn w_walk_dir(
+    root_handle: usize,
+    bytes: Slice<u8>,
+    comps: Slice<CompSpan>,
+    policy: LinkPolicy
+): usize fails io_error::IoError {
+    if (policy == LinkPolicy::allow_in_root_links) {
+        return err(unsupported());
+    }
+    var cur = root_handle;
+    var owns = false;
+    // FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE
+    let dir_access: u32 = 0x001000A1;
+    // FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
+    let open_opts: u32 = 0x00204020;
+    for (i in 0..comps.len()) {
+        let c = comps[i];
+        var next: usize = 0;
+        match w_nt_open_relative(
+            cur,
+            bytes[c.start..c.end],
+            dir_access,
+            1, // FILE_OPEN
+            open_opts
+        ) {
+            ok(h) => {
+                next = h;
+            },
+            err(e) => {
+                if (owns) {
+                    sys::close_handle(cur);
+                }
+                return err(e);
+            },
+        }
+        if (owns) {
+            sys::close_handle(cur);
+        }
+        let attrs = match w_handle_attrs(next) {
+            ok(a) => a,
+            err(e) => {
+                sys::close_handle(next);
+                return err(e);
+            },
+        };
+        if ((attrs & 1024) != 0) { // FILE_ATTRIBUTE_REPARSE_POINT
+            sys::close_handle(next);
+            return err(denied());
+        }
+        if ((attrs & 16) == 0) { // FILE_ATTRIBUTE_DIRECTORY
+            sys::close_handle(next);
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::not_a_directory, code: 0 }
+            );
+        }
+        cur = next;
+        owns = true;
+    }
+    if (!owns) {
+        return os_dup_handle(root_handle);
+    }
+    return ok(cur);
+}
+
+@target::os("windows")
+fn w_set_delete_disposition(handle: usize) fails io_error::IoError {
+    var disp: u8[1] = [1];
+    var ok_s: c_int = 0;
+    var code: u32 = 0;
+    {
+        let into: SliceMut<u8> = &mut disp;
+        /// SAFETY(ffi): `into` holds 1-byte `FILE_DISPOSITION_INFO` (`DeleteFile = TRUE`).
+        unsafe {
+            ok_s = SetFileInformationByHandle(
+                handle,
+                sys::FILE_DISPOSITION_INFO_CLASS,
+                into.as_mut_ptr(),
+                1
+            );
+            if (ok_s == 0) {
+                code = GetLastError();
+            }
+        }
+    }
+    if (ok_s == 0) {
+        return err(root_fail_of(code as i32)); // ffi: Win32 error code
+    }
+    return ok();
+}
+
+@target::os("windows")
+fn w_rename_handle_to(
+    src_handle: usize,
+    dst_parent: usize,
+    dst_leaf: Slice<u8>,
+    replace: bool
+) fails io_error::IoError {
+    if (!is_safe_leaf(dst_leaf)) {
+        return err(denied());
+    }
+    let units = try w_to_utf16(dst_leaf);
+    let name_bytes = units.len() * 2;
+    var total_size: usize = 20 + name_bytes;
+    if (total_size < 24) {
+        total_size = 24;
+    }
+    // Build 8-aligned buffer via u64 storage for NT FILE_RENAME_INFORMATION[_EX].
+    var words = ArrayList<u64>::new();
+    let word_count = (total_size + 7) / 8;
+    for (_i in 0..word_count) {
+        match words.try_push(0) {
+            ok() => {},
+            err(_e) => { // fallback: allocation failure
+                return err(
+                    io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+                );
+            },
+        }
+    }
+    let flags_ex: u32 = if (replace) { 0x03 } else { 0x02 }; // POSIX_SEMANTICS [| REPLACE_IF_EXISTS]
+    words[0] = flags_ex as u64;
+    words[1] = dst_parent as u64;
+    var header2 = name_bytes as u64;
+    for (i in 0..units.len()) {
+        if (i < 2) {
+            header2 = header2 | ((units[i] as u64) << ((32 + i * 16) as u64));
+        }
+    }
+    words[2] = header2;
+    var idx: usize = 2;
+    while (idx < units.len()) {
+        let byte_off = 20 + idx * 2;
+        let wi = byte_off / 8;
+        let shift = ((byte_off % 8) * 8) as u64;
+        words[wi] = words[wi] | ((units[idx] as u64) << shift);
+        idx += 1;
+    }
+    var iosb = sys::IoStatusBlock { status: 0, information: 0 };
+    var nt_status: i32 = 0;
+    {
+        let wslice = words.as_mut_slice();
+        /// SAFETY(ffi): `wslice` is 8-aligned and spans at least `total_size` bytes for `FILE_RENAME_INFORMATION_EX`.
+        unsafe {
+            nt_status = NtSetInformationFile(
+                src_handle,
+                &raw mut iosb,
+                wslice.as_mut_ptr().cast<u8>(),
+                total_size as u32, // ffi: bounded struct size
+                65 // FileRenameInformationEx
+            );
+        }
+    }
+    if (nt_status >= 0) {
+        return ok();
+    }
+    // Fall back to classic FileRenameInformation (10) when POSIX rename semantics are unsupported.
+    let nt_u = memory::bitcast<u32>(nt_status); // ffi: bit-preserving NTSTATUS cast
+    if (nt_u == 0xC000000D || nt_u == 0xC00000BB || nt_u == 0xC0000002) {
+        words[0] = if (replace) { 1 } else { 0 };
+        let wslice = words.as_mut_slice();
+        /// SAFETY(ffi): `wslice` is 8-aligned and spans at least `total_size` bytes for `FILE_RENAME_INFORMATION`.
+        unsafe {
+            nt_status = NtSetInformationFile(
+                src_handle,
+                &raw mut iosb,
+                wslice.as_mut_ptr().cast<u8>(),
+                total_size as u32, // ffi: bounded struct size
+                10 // FileRenameInformation
+            );
+        }
+        if (nt_status >= 0) {
+            return ok();
+        }
+    }
+    return err(w_nt_error(nt_status));
+}
+
+// -- Shared cross-platform handle helpers --
+
+fn os_dup_handle(handle: usize): usize fails io_error::IoError {
+    @target::family("posix") {
+        while (true) {
+            var new_fd: c_int = -1;
+            /// SAFETY(ffi): `fcntl(F_DUPFD_CLOEXEC)` duplicates open fd with close-on-exec.
+            unsafe {
+                new_fd = fcntl(handle as c_int, p_f_dupfd_cloexec(), 0 as c_int); // ffi: open fd
+            }
+            if (new_fd >= 0) {
+                return ok(new_fd as usize); // ffi: non-negative fd
+            }
+            let code = posix_errno();
+            if (code != 4) { // EINTR
+                return err(fail_of(code));
+            }
+        }
+    }
+    @target::os("windows") {
+        var dup: c_size = 0;
+        var ok_d: c_int = 0;
+        var code: u32 = 0;
+        /// SAFETY(ffi): `DuplicateHandle` creates a non-inheritable duplicate in the current process.
+        unsafe {
+            let proc = GetCurrentProcess();
+            ok_d = DuplicateHandle(proc, handle, proc, &raw mut dup, 0, 0, 2); // DUPLICATE_SAME_ACCESS
+            if (ok_d == 0) {
+                code = GetLastError();
+            }
+        }
+        if (ok_d == 0) {
+            return err(fail_of(code as i32)); // ffi: Win32 error code
+        }
+        return ok(dup as usize);
+    }
+}
+
+fn os_open_root_dir(path: PathView, policy: LinkPolicy): usize fails io_error::IoError {
+    try check_path(path);
+    @target::family("posix") {
+        if (policy == LinkPolicy::allow_in_root_links) {
+            @target::os("linux") {
+                // Verify openat2 is supported on this kernel before granting allow_in_root_links.
+                let probe_how = sys::OpenHow {
+                    flags: memory::bitcast<u32>(p_o_directory() | p_o_cloexec()) as u64, // ffi: POSIX open_how.flags bitmask
+                    mode: 0,
+                    resolve: 0,
+                };
+                match sys::openat2(sys::AT_FDCWD, ".".bytes(), &probe_how) {
+                    ok(probe_fd) => {
+                        sys::close_handle(probe_fd as usize); // ffi: non-negative fd
+                    },
+                    err(code) => {
+                        if (code == p_enosys()) {
+                            return err(unsupported());
+                        }
+                    },
+                }
+            }
+            @target::os("macos") {
+                return err(unsupported());
+            }
+        }
+        let c_name = try make_c_path(path.as_bytes());
+        var flags = p_o_directory() | p_o_cloexec();
+        if (policy == LinkPolicy::deny_links) {
+            flags = flags | sys::o_nofollow();
+        }
+        match p_openat_retry(sys::AT_FDCWD, c_name.as_slice(), flags, 0) {
+            ok(fd) => {
+                return ok(fd as usize); // ffi: non-negative fd
+            },
+            err(code) => {
+                return err(root_fail_of(code));
+            },
+        }
+    }
+    @target::os("windows") {
+        if (policy == LinkPolicy::allow_in_root_links) {
+            return err(unsupported());
+        }
+        let wide = try w_wide_root_path(path);
+        var handle: c_size = 0;
+        var code: u32 = 0;
+        let ws = wide.as_slice();
+        /// SAFETY(ffi): `ws` is NUL-terminated UTF-16 outliving `CreateFileW`.
+        unsafe {
+            // FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE = 0x001000A1
+            // FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT = 0x02200000
+            handle = CreateFileW(ws.as_ptr(), 0x001000A1, 7, 0, 3, 0x02200000, 0);
+            if (handle as usize == INVALID_HANDLE) {
+                code = GetLastError();
+            }
+        }
+        if (handle as usize == INVALID_HANDLE) {
+            return err(root_fail_of(code as i32)); // ffi: Win32 error code
+        }
+        let h = handle as usize;
+        let attrs = match w_handle_attrs(h) {
+            ok(a) => a,
+            err(e) => {
+                sys::close_handle(h);
+                return err(e);
+            },
+        };
+        if ((attrs & 1024) != 0) { // FILE_ATTRIBUTE_REPARSE_POINT
+            sys::close_handle(h);
+            return err(denied());
+        }
+        if ((attrs & 16) == 0) { // FILE_ATTRIBUTE_DIRECTORY
+            sys::close_handle(h);
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::not_a_directory, code: 0 }
+            );
+        }
+        return ok(h);
+    }
+}
+
+fn os_sync_dir_handle(handle: usize) fails io_error::IoError {
+    @target::family("posix") {
+        while (true) {
+            var rc: c_int = 0;
+            /// SAFETY(ffi): `handle` is an open directory descriptor owned by caller.
+            unsafe {
+                rc = fsync(handle as c_int); // ffi: open fd
+            }
+            if (rc == 0) {
+                return ok();
+            }
+            let code = posix_errno();
+            if (code != 4) { // EINTR
+                return err(fail_of(code));
+            }
+        }
+    }
+    @target::os("windows") {
+        let attrs = try w_handle_attrs(handle);
+        if ((attrs & 16) == 0) { // FILE_ATTRIBUTE_DIRECTORY
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::not_a_directory, code: 0 }
+            );
+        }
+        return ok();
+    }
+}
+
+@target::family("posix")
+fn p_fstatat_nofollow(
+    parent_fd: c_int,
+    c_leaf: Slice<u8>
+): Metadata fails io_error::IoError {
+    var buf: u8[256] = [0; 256];
+    var rc: c_int = 0;
+    {
+        let into: SliceMut<u8> = &mut buf;
+        /// SAFETY(ffi): `c_leaf` is NUL-terminated and `into` holds 256 bytes (`>= sizeof(struct stat)`).
+        unsafe {
+            rc = sys::fstatat(
+                parent_fd,
+                c_leaf.as_ptr(),
+                into.as_mut_ptr(),
+                sys::AT_SYMLINK_NOFOLLOW
+            );
+        }
+    }
+    if (rc != 0) {
+        return err(root_fail_of(posix_errno()));
+    }
+    return ok(p_meta_from_stat_buf(&buf));
+}
+
+fn os_open_file_at_parent(
+    parent_handle: usize,
+    leaf: Slice<u8>,
+    options: &OpenOptions,
+    policy: LinkPolicy
+): File fails io_error::IoError {
+    try validate_open_options(options);
+    if (!is_safe_leaf(leaf)) {
+        return err(denied());
+    }
+    @target::family("posix") {
+        if (policy == LinkPolicy::allow_in_root_links) {
+            return err(unsupported());
+        }
+        let flags = p_open_flags_from_opts(options) | sys::o_nofollow();
+        let mode: c_uint = if (options.create || options.create_new) { 438 } else { 0 };
+        let c_leaf = try make_c_path(leaf);
+        let fd = match p_openat_retry(
+            parent_handle as c_int, // ffi: open fd
+            c_leaf.as_slice(),
+            flags,
+            mode
+        ) {
+            ok(f) => f,
+            err(code) => {
+                return err(root_fail_of(code));
+            },
+        };
+        let file = File { handle: fd as usize }; // ffi: non-negative fd
+        if (options.regular_only) {
+            try check_regular(&file);
+        }
+        if (options.lock_exclusive) {
+            let locked = try file.try_lock();
+            if (!locked) {
+                return err(
+                    io_error::IoError { kind: io_error::ErrorKind::busy, code: 0 }
+                );
+            }
+        }
+        return ok(file);
+    }
+    @target::os("windows") {
+        if (policy == LinkPolicy::allow_in_root_links) {
+            return err(unsupported());
+        }
+        // Always include SYNCHRONIZE (0x00100000) and READ_CONTROL (0x00020000) +
+        // FILE_READ_ATTRIBUTES (0x0080) so we can verify attributes & avoid symlink truncation.
+        var access: u32 = 0x00120080;
+        if (options.read) {
+            access = access | 0x80000000; // GENERIC_READ
+        }
+        if (options.append) {
+            access = access | 0x00000104; // FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES
+        } else if (options.write) {
+            access = access | 0x40000000; // GENERIC_WRITE
+        }
+        // Never pass FILE_OVERWRITE* directly before verifying the leaf is not a reparse point.
+        var disp: u32 = 1; // FILE_OPEN
+        if (options.create_new) {
+            disp = 2; // FILE_CREATE
+        } else if (options.create) {
+            disp = 3; // FILE_OPEN_IF
+        }
+        let open_opts: u32 = 0x00200020; // FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
+        let h = try w_nt_open_relative(parent_handle, leaf, access, disp, open_opts);
+        var file = File { handle: h };
+        let attrs = try w_handle_attrs(file.handle);
+        if ((attrs & 1024) != 0) { // FILE_ATTRIBUTE_REPARSE_POINT
+            return err(denied());
+        }
+        if ((attrs & 16) != 0) { // FILE_ATTRIBUTE_DIRECTORY
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::is_a_directory, code: 0 }
+            );
+        }
+        if (options.regular_only) {
+            try check_regular(&file);
+        }
+        if (options.truncate) {
+            try file.set_len(0);
+        }
+        if (options.lock_exclusive) {
+            let locked = try file.try_lock();
+            if (!locked) {
+                return err(
+                    io_error::IoError { kind: io_error::ErrorKind::busy, code: 0 }
+                );
+            }
+        }
+        return ok(file);
+    }
+}
+
+fn os_create_dir_at(
+    parent_handle: usize,
+    leaf: Slice<u8>,
+    mode: u32
+) fails io_error::IoError {
+    if (!is_safe_leaf(leaf)) {
+        return err(denied());
+    }
+    @target::family("posix") {
+        let c_leaf = try make_c_path(leaf);
+        var rc: c_int = 0;
+        /// SAFETY(ffi): `c_leaf` is NUL-terminated and outlives `mkdirat`.
+        unsafe {
+            rc = sys::mkdirat(parent_handle as c_int, c_leaf.as_slice().as_ptr(), mode); // ffi: open fd
+        }
+        if (rc != 0) {
+            return err(root_fail_of(posix_errno()));
+        }
+        return ok();
+    }
+    @target::os("windows") {
+        mode;
+        let h = try w_nt_open_relative(
+            parent_handle,
+            leaf,
+            0x001000A1, // FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE
+            2, // FILE_CREATE
+            0x00204021 // FILE_DIRECTORY_FILE | FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
+        );
+        sys::close_handle(h);
+        return ok();
+    }
+}
+
+fn os_unlink_at(
+    parent_handle: usize,
+    leaf: Slice<u8>,
+    is_dir: bool,
+    policy: LinkPolicy
+) fails io_error::IoError {
+    if (!is_safe_leaf(leaf)) {
+        return err(denied());
+    }
+    @target::family("posix") {
+        let c_leaf = try make_c_path(leaf);
+        let meta = try p_fstatat_nofollow(
+            parent_handle as c_int, // ffi: open fd
+            c_leaf.as_slice()
+        );
+        if (policy == LinkPolicy::deny_links && meta.is_symlink()) {
+            return err(denied());
+        }
+        if (!is_dir && meta.is_dir()) {
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::is_a_directory, code: 0 }
+            );
+        }
+        if (is_dir && !meta.is_dir()) {
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::not_a_directory, code: 0 }
+            );
+        }
+        let flags: c_int = if (is_dir) { sys::AT_REMOVEDIR } else { 0 };
+        var rc: c_int = 0;
+        /// SAFETY(ffi): `c_leaf` is NUL-terminated and outlives `unlinkat`.
+        unsafe {
+            rc = sys::unlinkat(
+                parent_handle as c_int, // ffi: open fd
+                c_leaf.as_slice().as_ptr(),
+                flags
+            );
+        }
+        if (rc != 0) {
+            return err(root_fail_of(posix_errno()));
+        }
+        return ok();
+    }
+    @target::os("windows") {
+        let opts: u32 = if (is_dir) { 0x00204021 } else { 0x00204020 };
+        let h = try w_nt_open_relative(
+            parent_handle,
+            leaf,
+            0x00110080, // DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE
+            1, // FILE_OPEN
+            opts
+        );
+        let attrs = match w_handle_attrs(h) {
+            ok(a) => a,
+            err(e) => {
+                sys::close_handle(h);
+                return err(e);
+            },
+        };
+        if (policy == LinkPolicy::deny_links && (attrs & 1024) != 0) {
+            sys::close_handle(h);
+            return err(denied());
+        }
+        if (!is_dir && (attrs & 16) != 0) {
+            sys::close_handle(h);
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::is_a_directory, code: 0 }
+            );
+        }
+        let disp_res = w_set_delete_disposition(h);
+        sys::close_handle(h);
+        return disp_res;
+    }
+}
+
+fn os_unlink_entry_no_follow(parent_handle: usize, leaf: Slice<u8>) fails io_error::IoError {
+    if (!is_safe_leaf(leaf)) {
+        return err(denied());
+    }
+    @target::family("posix") {
+        let c_leaf = try make_c_path(leaf);
+        var rc: c_int = 0;
+        /// SAFETY(ffi): `c_leaf` is NUL-terminated and outlives `unlinkat`.
+        unsafe {
+            rc = sys::unlinkat(parent_handle as c_int, c_leaf.as_slice().as_ptr(), 0); // ffi: open fd
+        }
+        if (rc != 0) {
+            return err(root_fail_of(posix_errno()));
+        }
+        return ok();
+    }
+    @target::os("windows") {
+        let h = try w_nt_open_relative(
+            parent_handle,
+            leaf,
+            0x00110080, // DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE
+            1, // FILE_OPEN
+            0x00204020 // FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
+        );
+        let disp_res = w_set_delete_disposition(h);
+        sys::close_handle(h);
+        return disp_res;
+    }
+}
+
+fn os_rename_at(
+    from_parent: usize,
+    from_leaf: Slice<u8>,
+    to_parent: usize,
+    to_leaf: Slice<u8>,
+    replace: bool,
+    policy: LinkPolicy
+) fails io_error::IoError {
+    if (!is_safe_leaf(from_leaf) || !is_safe_leaf(to_leaf)) {
+        return err(denied());
+    }
+    @target::family("posix") {
+        let c_from = try make_c_path(from_leaf);
+        let c_to = try make_c_path(to_leaf);
+        if (policy == LinkPolicy::deny_links) {
+            let from_meta = try p_fstatat_nofollow(
+                from_parent as c_int, // ffi: open fd
+                c_from.as_slice()
+            );
+            if (from_meta.is_symlink()) {
+                return err(denied());
+            }
+            match p_fstatat_nofollow(
+                to_parent as c_int, // ffi: open fd
+                c_to.as_slice()
+            ) {
+                ok(to_meta) => {
+                    if (to_meta.is_symlink()) {
+                        return err(denied());
+                    }
+                },
+                err(e) => {
+                    match e.kind {
+                        .not_found => {},
+                        _ => {
+                            return err(e);
+                        },
+                    }
+                },
+            }
+        }
+        if (replace) {
+            var rc: c_int = 0;
+            /// SAFETY(ffi): `c_from` and `c_to` are NUL-terminated and outlive `renameat`.
+            unsafe {
+                rc = sys::renameat(
+                    from_parent as c_int, // ffi: open fd
+                    c_from.as_slice().as_ptr(),
+                    to_parent as c_int, // ffi: open fd
+                    c_to.as_slice().as_ptr()
+                );
+            }
+            if (rc != 0) {
+                return err(root_fail_of(posix_errno()));
+            }
+            return ok();
+        }
+        // Atomic no-replace on all POSIX targets via linkat (fails EEXIST) + unlinkat.
+        var lrc: c_int = 0;
+        /// SAFETY(ffi): `c_from` and `c_to` are NUL-terminated and outlive `linkat`.
+        unsafe {
+            lrc = linkat(
+                from_parent as c_int, // ffi: open fd
+                c_from.as_slice().as_ptr(),
+                to_parent as c_int, // ffi: open fd
+                c_to.as_slice().as_ptr(),
+                0
+            );
+        }
+        if (lrc != 0) {
+            return err(root_fail_of(posix_errno()));
+        }
+        /// SAFETY(ffi): `c_from` is NUL-terminated and outlives `unlinkat`.
+        unsafe {
+            sys::unlinkat(from_parent as c_int, c_from.as_slice().as_ptr(), 0); // ffi: open fd
+        }
+        return ok();
+    }
+    @target::os("windows") {
+        if (policy == LinkPolicy::deny_links) {
+            match w_nt_open_relative(to_parent, to_leaf, 0x00100080, 1, 0x00204020) {
+                ok(dst_h) => {
+                    let dst_attrs = w_handle_attrs(dst_h);
+                    sys::close_handle(dst_h);
+                    match dst_attrs {
+                        ok(a) => {
+                            if ((a & 1024) != 0) {
+                                return err(denied());
+                            }
+                        },
+                        err(e) => {
+                            return err(e);
+                        },
+                    }
+                },
+                err(e) => {
+                    match e.kind {
+                        .not_found => {},
+                        _ => {
+                            return err(e);
+                        },
+                    }
+                },
+            }
+        }
+        let src_h = try w_nt_open_relative(
+            from_parent,
+            from_leaf,
+            0x00110080, // DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE
+            1, // FILE_OPEN
+            0x00204020
+        );
+        let src_attrs = match w_handle_attrs(src_h) {
+            ok(a) => a,
+            err(e) => {
+                sys::close_handle(src_h);
+                return err(e);
+            },
+        };
+        if (policy == LinkPolicy::deny_links && (src_attrs & 1024) != 0) {
+            sys::close_handle(src_h);
+            return err(denied());
+        }
+        let res = w_rename_handle_to(src_h, to_parent, to_leaf, replace);
+        sys::close_handle(src_h);
+        return res;
+    }
+}
+
+fn os_metadata_at(
+    parent_handle: usize,
+    leaf: Slice<u8>,
+    policy: LinkPolicy
+): Metadata fails io_error::IoError {
+    if (!is_safe_leaf(leaf)) {
+        return err(denied());
+    }
+    @target::family("posix") {
+        if (policy == LinkPolicy::allow_in_root_links) {
+            return err(unsupported());
+        }
+        let c_leaf = try make_c_path(leaf);
+        let meta = try p_fstatat_nofollow(
+            parent_handle as c_int, // ffi: open fd
+            c_leaf.as_slice()
+        );
+        if (meta.is_symlink()) {
+            return err(denied());
+        }
+        return ok(meta);
+    }
+    @target::os("windows") {
+        if (policy == LinkPolicy::allow_in_root_links) {
+            return err(unsupported());
+        }
+        let h = try w_nt_open_relative(parent_handle, leaf, 0x00100080, 1, 0x00204020);
+        let attrs = match w_handle_attrs(h) {
+            ok(a) => a,
+            err(e) => {
+                sys::close_handle(h);
+                return err(e);
+            },
+        };
+        if ((attrs & 1024) != 0) {
+            sys::close_handle(h);
+            return err(denied());
+        }
+        let st = match sys::stat_handle(h) {
+            ok(s) => s,
+            err(code) => {
+                sys::close_handle(h);
+                return err(root_fail_of(code));
+            },
+        };
+        sys::close_handle(h);
+        return ok(meta_of(st));
+    }
+}
+
+fn os_read_dir_handle(dir_handle: usize): ArrayList<DirEntry> fails io_error::IoError {
+    var out = ArrayList<DirEntry>::new();
+    @target::family("posix") {
+        let c_dot = try make_c_path(".".bytes());
+        let fresh_fd = match p_openat_retry(
+            dir_handle as c_int, // ffi: open fd
+            c_dot.as_slice(),
+            p_o_directory() | p_o_cloexec(),
+            0
+        ) {
+            ok(fd) => fd,
+            err(code) => {
+                return err(fail_of(code));
+            },
+        };
+        var dir: c_size = 0;
+        /// SAFETY(ffi): `fresh_fd` is an independent owned directory descriptor handed to `fdopendir`.
+        unsafe {
+            dir = sys::fdopendir(fresh_fd);
+        }
+        if (dir == 0) {
+            let code = posix_errno();
+            sys::close_handle(fresh_fd as usize); // ffi: non-negative fd
+            return err(fail_of(code));
+        }
+        let layout = p_stat_layout();
+        var failed: i32 = 0;
+        var oom = false;
+        while (true) {
+            posix_clear_errno();
+            var entry: (const u8*)? = null;
+            /// SAFETY(ffi): `dir` is an open `DIR*`; returned pointer is valid until next `readdir`/`closedir`.
+            unsafe {
+                entry = readdir(dir);
+            }
+            if let p = entry {
+                var name_bytes = ArrayList<u8>::new();
+                var copied = false;
+                var dtype: u8 = 0;
+                /// SAFETY(raw-rw): `p` points to a live `struct dirent` returned by `readdir`.
+                unsafe {
+                    copied = p_copy_c_string(p.add(layout.dname), &mut name_bytes);
+                    dtype = p.add(layout.dtype).read();
+                }
+                if (!copied) {
+                    oom = true;
+                    break;
+                }
+                let n = name_bytes.len();
+                if (
+                    n == 1 && name_bytes[0] == 46 || n == 2 && name_bytes[0] == 46 &&
+                        name_bytes[1] == 46
+                ) {
+                    continue;
+                }
+                var kind = FileKind::other;
+                if (dtype == 8) {
+                    kind = FileKind::file;
+                } else if (dtype == 4) {
+                    kind = FileKind::directory;
+                } else if (dtype == 10) {
+                    kind = FileKind::symlink;
+                } else if (dtype == 0) {
+                    var c_leaf = ArrayList<u8>::new();
+                    match make_c_path(name_bytes.as_slice()) {
+                        ok(c) => {
+                            c_leaf = move c;
+                        },
+                        err(_e) => { // fallback: allocation failure
+                            oom = true;
+                            break;
+                        },
+                    }
+                    var sbuf: u8[256] = [0; 256];
+                    var src: c_int = 0;
+                    {
+                        let into: SliceMut<u8> = &mut sbuf;
+                        /// SAFETY(ffi): `c_leaf` is NUL-terminated and `into` holds `struct stat`.
+                        unsafe {
+                            src = sys::fstatat(
+                                dir_handle as c_int, // ffi: open fd
+                                c_leaf.as_slice().as_ptr(),
+                                into.as_mut_ptr(),
+                                sys::AT_SYMLINK_NOFOLLOW
+                            );
+                        }
+                    }
+                    if (src == 0) {
+                        kind = p_meta_from_stat_buf(&sbuf).kind;
+                    }
+                }
+                match out.try_push(
+                    DirEntry { name: OsString::from_bytes(move name_bytes), kind: kind }
+                ) {
+                    ok() => {},
+                    err(_e) => { // fallback: allocation failure
+                        oom = true;
+                        break;
+                    },
+                }
+            } else {
+                failed = posix_errno();
+                break;
+            }
+        }
+        /// SAFETY(ffi): `dir` is an open `DIR*` closed once along with its `dup_fd`.
+        unsafe {
+            closedir(dir);
+        }
+        if (oom) {
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+            );
+        }
+        if (failed != 0) {
+            return err(fail_of(failed));
+        }
+        return ok(out);
+    }
+    @target::os("windows") {
+        var buf = WinInfo16384 { bytes: [0; 16384] };
+        var info_class: c_int = 15; // FileFullDirectoryRestartInfo
+        while (true) {
+            var ok_g: c_int = 0;
+            var code: u32 = 0;
+            {
+                let into: SliceMut<u8> = &mut buf.bytes;
+                /// SAFETY(ffi): `into` holds 16384 writable 8-aligned bytes for `FILE_FULL_DIR_INFO`.
+                unsafe {
+                    ok_g = GetFileInformationByHandleEx(
+                        dir_handle,
+                        info_class,
+                        into.as_mut_ptr(),
+                        16384
+                    );
+                    if (ok_g == 0) {
+                        code = GetLastError();
+                    }
+                }
+            }
+            if (ok_g == 0) {
+                if (code == 18) { // ERROR_NO_MORE_FILES
+                    return ok(out);
+                }
+                return err(fail_of(code as i32)); // ffi: Win32 error code
+            }
+            info_class = 14; // FileFullDirectoryInfo
+            let v: Slice<u8> = &buf.bytes;
+            var off: usize = 0;
+            while (off + 68 <= v.len()) {
+                let next = w_le32(v, off) as usize;
+                let attrs = w_le32(v, off + 56);
+                let name_bytes_len = w_le32(v, off + 60) as usize;
+                if ((name_bytes_len % 2) != 0 || off + 68 + name_bytes_len > v.len()) {
+                    break;
+                }
+                let ulen = name_bytes_len / 2;
+                var units = ArrayList<u16>::new();
+                for (i in 0..ulen) {
+                    let p = off + 68 + i * 2;
+                    let u = (v[p] as u16) | ((v[p + 1] as u16) << 8);
+                    match units.try_push(u) {
+                        ok() => {},
+                        err(_e) => { // fallback: allocation failure
+                            return err(
+                                io_error::IoError {
+                                    kind: io_error::ErrorKind::out_of_memory,
+                                    code: 0,
+                                }
+                            );
+                        },
+                    }
+                }
+                let dots = (units.len() == 1 && units[0] == 46) ||
+                    (units.len() == 2 && units[0] == 46 && units[1] == 46);
+                if (!dots) {
+                    var wtf8 = ArrayList<u8>::new();
+                    match utf16::to_wtf8(units.as_slice(), &mut wtf8) {
+                        ok() => {},
+                        err(_e) => { // fallback: allocation failure
+                            return err(
+                                io_error::IoError {
+                                    kind: io_error::ErrorKind::out_of_memory,
+                                    code: 0,
+                                }
+                            );
+                        },
+                    }
+                    var kind = FileKind::file;
+                    if ((attrs & 1024) != 0) {
+                        // Confirm whether reparse point is a name-surrogate (symlink/junction).
+                        match w_nt_open_relative(
+                            dir_handle,
+                            wtf8.as_slice(),
+                            0x00100080,
+                            1,
+                            0x00204020
+                        ) {
+                            ok(ch) => {
+                                let is_link = w_is_name_surrogate_reparse(ch);
+                                sys::close_handle(ch);
+                                if (is_link) {
+                                    kind = FileKind::symlink;
+                                } else if ((attrs & 16) != 0) {
+                                    kind = FileKind::directory;
+                                }
+                            },
+                            err(_e) => { // fallback: treat unreadable reparse point as symlink
+                                kind = FileKind::symlink;
+                            },
+                        }
+                    } else if ((attrs & 16) != 0) {
+                        kind = FileKind::directory;
+                    }
+                    match out.try_push(
+                        DirEntry { name: OsString::from_bytes(move wtf8), kind: kind }
+                    ) {
+                        ok() => {},
+                        err(_e) => { // fallback: allocation failure
+                            return err(
+                                io_error::IoError {
+                                    kind: io_error::ErrorKind::out_of_memory,
+                                    code: 0,
+                                }
+                            );
+                        },
+                    }
+                }
+                if (next == 0 || next < 68 || off + next > v.len()) {
+                    break;
+                }
+                off += next;
+            }
+        }
+    }
+}
+
+fn os_open_child_dir_no_follow(
+    parent_handle: usize,
+    leaf: Slice<u8>
+): usize fails io_error::IoError {
+    if (!is_safe_leaf(leaf)) {
+        return err(denied());
+    }
+    @target::family("posix") {
+        let c_leaf = try make_c_path(leaf);
+        let flags = p_o_directory() | sys::o_nofollow() | p_o_cloexec();
+        match p_openat_retry(parent_handle as c_int, c_leaf.as_slice(), flags, 0) { // ffi: open fd
+            ok(fd) => {
+                return ok(fd as usize); // ffi: non-negative fd
+            },
+            err(code) => {
+                return err(root_fail_of(code));
+            },
+        }
+    }
+    @target::os("windows") {
+        let h = try w_nt_open_relative(parent_handle, leaf, 0x001000A1, 1, 0x00204020);
+        let attrs = match w_handle_attrs(h) {
+            ok(a) => a,
+            err(e) => {
+                sys::close_handle(h);
+                return err(e);
+            },
+        };
+        if ((attrs & 1024) != 0) {
+            sys::close_handle(h);
+            return err(denied());
+        }
+        if ((attrs & 16) == 0) {
+            sys::close_handle(h);
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::not_a_directory, code: 0 }
+            );
+        }
+        return ok(h);
+    }
+}
+
+fn os_create_exclusive_temp_file(
+    parent_handle: usize,
+    policy: LinkPolicy
+): (File, ArrayList<u8>) fails io_error::IoError {
+    var tries: u32 = 0;
+    while (true) {
+        tries += 1;
+        let name = try make_temp_name(".agni-tmp-", ".tmp");
+        @target::family("posix") {
+            let c_name = try make_c_path(name.as_slice());
+            let flags = 2 | p_o_creat() | p_o_excl() | sys::o_nofollow() | p_o_cloexec(); // O_RDWR
+            // Mode 0600 (384): owner read/write only.
+            match p_openat_retry(parent_handle as c_int, c_name.as_slice(), flags, 384) { // ffi: open fd
+                ok(fd) => {
+                    return ok((File { handle: fd as usize }, move name)); // ffi: non-negative fd
+                },
+                err(code) => {
+                    let e = root_fail_of(code);
+                    let is_exists = match e.kind {
+                        .already_exists => true,
+                        _ => false,
+                    };
+                    if (is_exists && tries < TEMP_TRIES) {
+                        continue;
+                    }
+                    return err(e);
+                },
+            }
+        }
+        @target::os("windows") {
+            policy;
+            // GENERIC_READ | GENERIC_WRITE | DELETE | SYNCHRONIZE | READ_CONTROL
+            let access: u32 = 0xC0130000;
+            let opts: u32 = 0x00200020; // FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
+            match w_nt_open_relative(parent_handle, name.as_slice(), access, 2, opts) { // FILE_CREATE
+                ok(h) => {
+                    return ok((File { handle: h }, move name));
+                },
+                err(e) => {
+                    let is_exists = match e.kind {
+                        .already_exists => true,
+                        _ => false,
+                    };
+                    if (is_exists && tries < TEMP_TRIES) {
+                        continue;
+                    }
+                    return err(e);
+                },
+            }
+        }
+    }
+}
+
+fn os_create_exclusive_temp_dir(
+    parent_handle: usize,
+    policy: LinkPolicy
+): (usize, ArrayList<u8>) fails io_error::IoError {
+    var tries: u32 = 0;
+    while (true) {
+        tries += 1;
+        let name = try make_temp_name(".agni-dir-", "");
+        @target::family("posix") {
+            let c_name = try make_c_path(name.as_slice());
+            var rc: c_int = 0;
+            // Mode 0700 (448): owner rwx only.
+            /// SAFETY(ffi): `c_name` is NUL-terminated and outlives `mkdirat`.
+            unsafe {
+                rc = sys::mkdirat(
+                    parent_handle as c_int, // ffi: open fd
+                    c_name.as_slice().as_ptr(),
+                    448
+                );
+            }
+            if (rc != 0) {
+                let e = root_fail_of(posix_errno());
+                let is_exists = match e.kind {
+                    .already_exists => true,
+                    _ => false,
+                };
+                if (is_exists && tries < TEMP_TRIES) {
+                    continue;
+                }
+                return err(e);
+            }
+            let dir_h = match os_open_child_dir_no_follow(parent_handle, name.as_slice()) {
+                ok(h) => h,
+                err(e) => {
+                    unlink_quiet_at(parent_handle, name.as_slice(), true, policy);
+                    return err(e);
+                },
+            };
+            return ok((dir_h, move name));
+        }
+        @target::os("windows") {
+            policy;
+            match w_nt_open_relative(
+                parent_handle,
+                name.as_slice(),
+                0x001000A1, // FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE
+                2, // FILE_CREATE
+                0x00204021 // FILE_DIRECTORY_FILE | FILE_OPEN_FOR_BACKUP_INTENT | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT
+            ) {
+                ok(h) => {
+                    return ok((h, move name));
+                },
+                err(e) => {
+                    let is_exists = match e.kind {
+                        .already_exists => true,
+                        _ => false,
+                    };
+                    if (is_exists && tries < TEMP_TRIES) {
+                        continue;
+                    }
+                    return err(e);
+                },
+            }
+        }
+    }
+}
+
+// Recursively deletes all entries inside `dir_handle` without ever following symlinks/junctions.
+fn remove_dir_contents_at(dir_handle: usize, depth: usize) fails io_error::IoError {
+    if (depth >= REMOVE_DIR_ALL_MAX_DEPTH) {
+        return err(invalid());
+    }
+    let entries = try os_read_dir_handle(dir_handle);
+    for (i in 0..entries.len()) {
+        let name = entries[i].name.as_bytes();
+        let kind = entries[i].kind;
+        match kind {
+            .symlink => {
+                // Remove the link itself; never recurse into its target.
+                try os_unlink_entry_no_follow(dir_handle, name);
+            },
+            .directory => {
+                let child_h = try os_open_child_dir_no_follow(dir_handle, name);
+                let res = remove_dir_contents_at(child_h, depth + 1);
+                sys::close_handle(child_h);
+                try res;
+                try os_unlink_at(dir_handle, name, true, LinkPolicy::deny_links);
+            },
+            _ => {
+                try os_unlink_entry_no_follow(dir_handle, name);
+            },
+        }
+    }
+    return ok();
+}
+
+fn unlink_quiet_at(
+    parent_handle: usize,
+    leaf: Slice<u8>,
+    is_dir: bool,
+    policy: LinkPolicy
+) {
+    match os_unlink_at(parent_handle, leaf, is_dir, policy) {
+        ok() => {},
+        err(_e) => {}, // fallback: best-effort cleanup
+    }
+}
+
+fn unlink_entry_quiet(parent_handle: usize, leaf: Slice<u8>) {
+    match os_unlink_entry_no_follow(parent_handle, leaf) {
+        ok() => {},
+        err(_e) => {}, // fallback: best-effort cleanup
+    }
+}
+
+fn remove_dir_contents_quiet(dir_handle: usize) {
+    match remove_dir_contents_at(dir_handle, 0) {
+        ok() => {},
+        err(_e) => {}, // fallback: best-effort drop cleanup
+    }
+}
+
+// Helper to copy a validated leaf slice into an owned ArrayList<u8>.
+fn copy_leaf(leaf: Slice<u8>): ArrayList<u8> fails io_error::IoError {
+    var out = ArrayList<u8>::new();
+    match out.try_extend_from_slice(leaf) {
+        ok() => {
+            return ok(out);
+        },
+        err(_e) => { // fallback: allocation failure
+            return err(
+                io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 }
+            );
+        },
+    }
+}
+
+// Resolves `(parent_dir_handle, owned_leaf)` for a validated relative path under `root`.
+fn resolve_parent_and_leaf(
+    root_handle: usize,
+    policy: LinkPolicy,
+    path: PathView
+): (usize, ArrayList<u8>) fails io_error::IoError {
+    try reject_trailing_sep(path);
+    let comps = try validate_relative(path, false);
+    let bytes = path.as_bytes();
+    @target::family("posix") {
+        let (
+            parent_h,
+            leaf
+        ) = try p_open_parent_and_leaf(root_handle, policy, bytes, comps.as_slice());
+        let owned = match copy_leaf(leaf) {
+            ok(v) => move v,
+            err(e) => {
+                sys::close_handle(parent_h);
+                return err(e);
+            },
+        };
+        return ok((parent_h, move owned));
+    }
+    @target::os("windows") {
+        let n = comps.len();
+        let last = comps[n - 1];
+        let leaf = try copy_leaf(bytes[last.start..last.end]);
+        if (n == 1) {
+            let dup_h = try os_dup_handle(root_handle);
+            return ok((dup_h, move leaf));
+        }
+        let parent_h = try w_walk_dir(
+            root_handle,
+            bytes,
+            comps.as_slice()[0..n - 1],
+            policy
+        );
+        return ok((parent_h, move leaf));
+    }
+}
+
+fn os_temp_dir_path(): Path fails io_error::IoError {
+    var out = ArrayList<u8>::new();
+    match sys::temp_dir(&mut out) {
+        ok() => {},
+        err(code) => {
+            return err(fail_of(code));
+        },
+    }
+    var canon = ArrayList<u8>::new();
+    match sys::final_path(out.as_slice(), &mut canon) {
+        ok() => {
+            let plain = simplify_verbatim(canon.as_slice());
+            return ok(Path::from_os(OsString::from_bytes(move plain)));
+        },
+        err(_e) => { // fallback: return raw temp dir if canonicalization fails
+            return ok(Path::from_os(OsString::from_bytes(move out)));
+        },
+    }
+}
+
+// ---- Root ----
+
+/// Capability-style handle to an open directory. All relative path operations are strictly
+/// validated and resolved relative to this OS handle without string-prefix emulation.
+pub struct Root {
+    handle: usize;
+    policy: LinkPolicy;
+}
+
+/// Opens `path` as a `Root` with default options (`LinkPolicy::deny_links`).
+/// @fails Reports invalid paths, symlinks/reparse points, missing directories, or OS errors.
+pub fn Root::open<ref P: PathLike>(path: P): Root fails io_error::IoError {
+    return root_open_view(path.as_path_view(), RootOptions::new());
+}
+
+/// Opens `path` as a `Root` enforcing `options.link_policy`.
+/// @fails Reports `unsupported` if `allow_in_root_links` lacks kernel support on this target,
+/// `permission_denied` on symlinks/reparse points under `deny_links`, or OS errors.
+pub fn Root::open_with<ref P: PathLike>(
+    path: P,
+    options: RootOptions
+): Root fails io_error::IoError {
+    return root_open_view(path.as_path_view(), options);
+}
+
+fn root_open_view(path: PathView, options: RootOptions): Root fails io_error::IoError {
+    let h = try os_open_root_dir(path, options.link_policy);
+    return ok(Root { handle: h, policy: options.link_policy });
+}
+
+/// Returns the `LinkPolicy` enforced by this `Root`.
+pub fn Root.link_policy(): LinkPolicy {
+    return self.policy;
+}
+
+/// Opens a subdirectory relative to `self`, returning a narrower `Root` with the same policy.
+/// @fails Reports `permission_denied` for invalid escapes or links, `not_a_directory`, or OS errors.
+pub fn Root.open_dir<ref P: PathLike>(relative: P): Root fails io_error::IoError {
+    return root_open_dir_view(
+        self,
+        relative.as_path_view(),
+        RootOptions { link_policy: self.policy }
+    );
+}
+
+/// Opens a subdirectory relative to `self`, preserving or tightening `options.link_policy`.
+/// Widening from `deny_links` to `allow_in_root_links` fails `permission_denied`.
+/// @fails Reports `permission_denied` for policy widening, escapes, or links, or OS errors.
+pub fn Root.open_dir_with<ref P: PathLike>(
+    relative: P,
+    options: RootOptions
+): Root fails io_error::IoError {
+    return root_open_dir_view(self, relative.as_path_view(), options);
+}
+
+fn root_open_dir_view(
+    root: &Root,
+    path: PathView,
+    options: RootOptions
+): Root fails io_error::IoError {
+    if (
+        root.policy == LinkPolicy::deny_links &&
+            options.link_policy == LinkPolicy::allow_in_root_links
+    ) {
+        return err(denied());
+    }
+    let comps = try validate_relative(path, false);
+    let bytes = path.as_bytes();
+    @target::family("posix") {
+        let h = try p_openat2_or_walk(
+            root.handle as c_int, // ffi: open fd
+            bytes,
+            comps.as_slice(),
+            options.link_policy,
+            0,
+            0,
+            true
+        );
+        return ok(Root { handle: h, policy: options.link_policy });
+    }
+    @target::os("windows") {
+        let h = try w_walk_dir(
+            root.handle,
+            bytes,
+            comps.as_slice(),
+            options.link_policy
+        );
+        return ok(Root { handle: h, policy: options.link_policy });
+    }
+}
+
+/// Opens an existing file relative to `self` for reading.
+/// @fails Reports `permission_denied` for escapes or links, `not_found`, `is_a_directory`, or OS errors.
+pub fn Root.open_file<ref P: PathLike>(relative: P): File fails io_error::IoError {
+    var opts = OpenOptions::new();
+    opts.read = true;
+    return root_open_file_view(self, relative.as_path_view(), opts);
+}
+
+/// Opens a file relative to `self` according to `opts`.
+/// (Named `open_file_with` because Agni forbids sharing `open_with` with `Root::open_with`.)
+/// @fails Reports `permission_denied` for escapes or links, invalid flags, or OS errors.
+pub fn Root.open_file_with<ref P: PathLike>(
+    relative: P,
+    opts: OpenOptions
+): File fails io_error::IoError {
+    return root_open_file_view(self, relative.as_path_view(), opts);
+}
+
+fn root_open_file_view(
+    root: &Root,
+    path: PathView,
+    opts: OpenOptions
+): File fails io_error::IoError {
+    try validate_open_options(&opts);
+    @target::family("posix") {
+        if (root.policy == LinkPolicy::allow_in_root_links) {
+            try reject_trailing_sep(path);
+            let comps = try validate_relative(path, false);
+            let flags = p_open_flags_from_opts(&opts);
+            let mode: c_uint = if (opts.create || opts.create_new) { 438 } else { 0 };
+            let fd = try p_openat2_or_walk(
+                root.handle as c_int, // ffi: open fd
+                path.as_bytes(),
+                comps.as_slice(),
+                root.policy,
+                flags,
+                mode,
+                false
+            );
+            let file = File { handle: fd };
+            if (opts.regular_only) {
+                try check_regular(&file);
+            }
+            if (opts.lock_exclusive) {
+                let locked = try file.try_lock();
+                if (!locked) {
+                    return err(
+                        io_error::IoError { kind: io_error::ErrorKind::busy, code: 0 }
+                    );
+                }
+            }
+            return ok(file);
+        }
+    }
+    let (parent_h, leaf) = try resolve_parent_and_leaf(root.handle, root.policy, path);
+    let res = os_open_file_at_parent(parent_h, leaf.as_slice(), &opts, root.policy);
+    sys::close_handle(parent_h);
+    return res;
+}
+
+/// Creates a new file exclusively relative to `self` for reading and writing.
+/// @fails Reports `permission_denied` for escapes or links, `already_exists`, or OS errors.
+pub fn Root.create_new<ref P: PathLike>(relative: P): File fails io_error::IoError {
+    var opts = OpenOptions::new();
+    opts.read = true;
+    opts.write = true;
+    opts.create_new = true;
+    return root_open_file_view(self, relative.as_path_view(), opts);
+}
+
+/// Opens `relative` under `self` and reads at most `max_bytes` bytes using `io::read_to_end_limited`.
+/// @fails Reports `limit_exceeded` if the file exceeds `max_bytes`, or open/read errors.
+pub fn Root.read_file_limited<ref P: PathLike>(
+    relative: P,
+    max_bytes: usize
+): ArrayList<u8> fails io_error::IoError {
+    var opts = OpenOptions::new();
+    opts.read = true;
+    var file = try root_open_file_view(self, relative.as_path_view(), opts);
+    return read_file_limited_open(&mut file, max_bytes, AllocRef::heap());
+}
+
+/// Reads metadata for `relative` strictly within `self`.
+/// @fails Reports `permission_denied` for escapes or links, `not_found`, or OS errors.
+pub fn Root.metadata<ref P: PathLike>(relative: P): Metadata fails io_error::IoError {
+    let path = relative.as_path_view();
+    let comps = try validate_relative(path, true);
+    if (comps.len() == 0) {
+        match sys::stat_handle(self.handle) {
+            ok(s) => {
+                return ok(meta_of(s));
+            },
+            err(code) => {
+                return err(fail_of(code));
+            },
+        }
+    }
+    @target::family("posix") {
+        if (self.policy == LinkPolicy::allow_in_root_links) {
+            let h = try p_openat2_or_walk(
+                self.handle as c_int, // ffi: open fd
+                path.as_bytes(),
+                comps.as_slice(),
+                self.policy,
+                sys::o_path(),
+                0,
+                false
+            );
+            let st_res = sys::stat_handle(h);
+            sys::close_handle(h);
+            return match st_res {
+                ok(s) => ok(meta_of(s)),
+                err(code) => err(root_fail_of(code)),
+            };
+        }
+    }
+    let (parent_h, leaf) = try resolve_parent_and_leaf(self.handle, self.policy, path);
+    let res = os_metadata_at(parent_h, leaf.as_slice(), self.policy);
+    sys::close_handle(parent_h);
+    return res;
+}
+
+/// Lists entries of directory `relative` strictly within `self` (`.` and `..` omitted).
+/// @fails Reports `permission_denied` for escapes or links, `not_a_directory`, or OS errors.
+pub fn Root.read_dir<ref P: PathLike>(relative: P): ArrayList<DirEntry> fails io_error::IoError {
+    let path = relative.as_path_view();
+    let comps = try validate_relative(path, true);
+    if (comps.len() == 0) {
+        return os_read_dir_handle(self.handle);
+    }
+    @target::family("posix") {
+        let dir_h = try p_openat2_or_walk(
+            self.handle as c_int, // ffi: open fd
+            path.as_bytes(),
+            comps.as_slice(),
+            self.policy,
+            0,
+            0,
+            true
+        );
+        let res = os_read_dir_handle(dir_h);
+        sys::close_handle(dir_h);
+        return res;
+    }
+    @target::os("windows") {
+        let dir_h = try w_walk_dir(
+            self.handle,
+            path.as_bytes(),
+            comps.as_slice(),
+            self.policy
+        );
+        let res = os_read_dir_handle(dir_h);
+        sys::close_handle(dir_h);
+        return res;
+    }
+}
+
+/// Creates directory `relative` strictly within `self` (its parent must exist).
+/// @fails Reports `permission_denied` for escapes or links, `already_exists`, or OS errors.
+pub fn Root.create_dir<ref P: PathLike>(relative: P) fails io_error::IoError {
+    let path = relative.as_path_view();
+    let (parent_h, leaf) = try resolve_parent_and_leaf(self.handle, self.policy, path);
+    let res = os_create_dir_at(parent_h, leaf.as_slice(), 511); // 0777 before umask
+    sys::close_handle(parent_h);
+    return res;
+}
+
+/// Removes file `relative` strictly within `self` (never removes directories or follows links).
+/// @fails Reports `permission_denied` for escapes or links, `is_a_directory`, `not_found`, or OS errors.
+pub fn Root.remove_file<ref P: PathLike>(relative: P) fails io_error::IoError {
+    let path = relative.as_path_view();
+    let (parent_h, leaf) = try resolve_parent_and_leaf(self.handle, self.policy, path);
+    let res = os_unlink_at(parent_h, leaf.as_slice(), false, self.policy);
+    sys::close_handle(parent_h);
+    return res;
+}
+
+/// Renames `from` to `to` strictly within `self`, replacing an existing file at `to`.
+/// @fails Reports `permission_denied` for escapes or links, `not_found`, or OS errors.
+pub fn Root.rename<ref A: PathLike, ref B: PathLike>(from: A, to: B) fails io_error::IoError {
+    let from_view = from.as_path_view();
+    let to_view = to.as_path_view();
+    let (
+        from_parent,
+        from_leaf
+    ) = try resolve_parent_and_leaf(self.handle, self.policy, from_view);
+    let (to_parent, to_leaf) = match resolve_parent_and_leaf(
+        self.handle,
+        self.policy,
+        to_view
+    ) {
+        ok(pair) => move pair,
+        err(e) => {
+            sys::close_handle(from_parent);
+            return err(e);
+        },
+    };
+    let res = os_rename_at(
+        from_parent,
+        from_leaf.as_slice(),
+        to_parent,
+        to_leaf.as_slice(),
+        true,
+        self.policy
+    );
+    sys::close_handle(from_parent);
+    sys::close_handle(to_parent);
+    return res;
+}
+
+fn root_write_atomic_impl(
+    root: &Root,
+    path: PathView,
+    data: Slice<u8>,
+    durable: bool
+) fails AtomicWriteError {
+    let (parent_h, leaf) = match resolve_parent_and_leaf(root.handle, root.policy, path) {
+        ok(pair) => move pair,
+        err(e) => {
+            return err(AtomicWriteError { error: e, replaced: false });
+        },
+    };
+    let (tmp_file, tmp_name) = match os_create_exclusive_temp_file(parent_h, root.policy) {
+        ok(pair) => move pair,
+        err(e) => {
+            sys::close_handle(parent_h);
+            return err(AtomicWriteError { error: e, replaced: false });
+        },
+    };
+    var tf = move tmp_file;
+    match io_stream::write_all(&mut tf, data) {
+        ok() => {},
+        err(e) => {
+            close_file_now(&mut tf);
+            unlink_entry_quiet(parent_h, tmp_name.as_slice());
+            sys::close_handle(parent_h);
+            return err(AtomicWriteError { error: e, replaced: false });
+        },
+    }
+    if (durable) {
+        match tf.sync_all() {
+            ok() => {},
+            err(e) => {
+                close_file_now(&mut tf);
+                unlink_entry_quiet(parent_h, tmp_name.as_slice());
+                sys::close_handle(parent_h);
+                return err(AtomicWriteError { error: e, replaced: false });
+            },
+        }
+    }
+    // Windows renames the open handle directly; POSIX renames by dirfd+name after close.
+    @target::os("windows") {
+        if (root.policy == LinkPolicy::deny_links) {
+            match w_nt_open_relative(
+                parent_h,
+                leaf.as_slice(),
+                0x00100080,
+                1,
+                0x00204020
+            ) {
+                ok(dst_h) => {
+                    let dst_attrs = w_handle_attrs(dst_h);
+                    sys::close_handle(dst_h);
+                    match dst_attrs {
+                        ok(a) => {
+                            if ((a & 1024) != 0) {
+                                close_file_now(&mut tf);
+                                unlink_entry_quiet(parent_h, tmp_name.as_slice());
+                                sys::close_handle(parent_h);
+                                return err(
+                                    AtomicWriteError { error: denied(), replaced: false }
+                                );
+                            }
+                        },
+                        err(e) => {
+                            close_file_now(&mut tf);
+                            unlink_entry_quiet(parent_h, tmp_name.as_slice());
+                            sys::close_handle(parent_h);
+                            return err(AtomicWriteError { error: e, replaced: false });
+                        },
+                    }
+                },
+                err(e) => {
+                    match e.kind {
+                        .not_found => {},
+                        _ => {
+                            close_file_now(&mut tf);
+                            unlink_entry_quiet(parent_h, tmp_name.as_slice());
+                            sys::close_handle(parent_h);
+                            return err(AtomicWriteError { error: e, replaced: false });
+                        },
+                    }
+                },
+            }
+        }
+        let ren_res = w_rename_handle_to(tf.handle, parent_h, leaf.as_slice(), true);
+        close_file_now(&mut tf);
+        match ren_res {
+            ok() => {},
+            err(e) => {
+                unlink_entry_quiet(parent_h, tmp_name.as_slice());
+                sys::close_handle(parent_h);
+                return err(AtomicWriteError { error: e, replaced: false });
+            },
+        }
+    }
+    @target::family("posix") {
+        close_file_now(&mut tf);
+        match os_rename_at(
+            parent_h,
+            tmp_name.as_slice(),
+            parent_h,
+            leaf.as_slice(),
+            true,
+            root.policy
+        ) {
+            ok() => {},
+            err(e) => {
+                unlink_entry_quiet(parent_h, tmp_name.as_slice());
+                sys::close_handle(parent_h);
+                return err(AtomicWriteError { error: e, replaced: false });
+            },
+        }
+    }
+    if (durable) {
+        match os_sync_dir_handle(parent_h) {
+            ok() => {},
+            err(e) => {
+                sys::close_handle(parent_h);
+                return err(AtomicWriteError { error: e, replaced: true });
+            },
+        }
+    }
+    sys::close_handle(parent_h);
+    return ok();
+}
+
+/// Atomically writes `data` to `relative` under `self` by staging a CSPRNG temporary file in the
+/// destination parent directory and renaming it into place (not flushed to disk).
+/// @fails Reports validation, link-policy, staging, write, or rename errors.
+pub fn Root.write_atomic<ref P: PathLike>(
+    relative: P,
+    data: Slice<u8>
+) fails io_error::IoError {
+    return match root_write_atomic_impl(self, relative.as_path_view(), data, false) {
+        ok() => ok(),
+        err(ae) => err(ae.error),
+    };
+}
+
+/// Atomically writes `data` to `relative` under `self`, flushing file data (`sync_all`) before
+/// replacement and syncing the parent directory after replacement.
+/// If parent directory sync fails after replacement, returns `AtomicWriteError { error, replaced: true }`.
+/// @fails Reports `AtomicWriteError` distinguishing pre-replacement from post-replacement failure.
+pub fn Root.write_atomic_durable<ref P: PathLike>(
+    relative: P,
+    data: Slice<u8>
+) fails AtomicWriteError {
+    return root_write_atomic_impl(self, relative.as_path_view(), data, true);
+}
+
+/// Creates a new exclusively owned `TempFile` directly inside `self`.
+/// @fails Reports OS or CSPRNG failures creating the temporary file.
+pub fn Root.temp_file(): TempFile fails io_error::IoError {
+    return TempFile::new_in(self);
+}
+
+/// Creates a new exclusively owned `TempDir` directly inside `self`.
+/// @fails Reports OS or CSPRNG failures creating the temporary directory.
+pub fn Root.temp_dir(): TempDir fails io_error::IoError {
+    return TempDir::new_in(self);
+}
+
+drop fn Root(self: &mut Root) {
+    if (self.handle != INVALID_HANDLE) {
+        sys::close_handle(self.handle);
+        self.handle = INVALID_HANDLE;
+    }
+}
+
+// ---- TempFile ----
+
+/// Exclusively created temporary file rooted inside a `Root`.
+/// Cleaned up on drop unless persisted via `persist` or `persist_durable`, or explicitly closed.
+/// No API exposes an uncreated temporary path name.
+pub struct TempFile {
+    inner: File;
+    parent_dir: Root;
+    name: ArrayList<u8>;
+    active: bool;
+}
+
+/// Creates an exclusive temporary file in the ambient OS temporary directory.
+/// @fails Reports OS or CSPRNG failures opening the temporary directory or file.
+pub fn TempFile::new(): TempFile fails io_error::IoError {
+    let dir_path = try os_temp_dir_path();
+    let root = try Root::open(dir_path.view());
+    return TempFile::new_in(&root);
+}
+
+/// Creates an exclusive CSPRNG-named temporary file directly inside `root`.
+/// @fails Reports OS or CSPRNG failures creating the file.
+pub fn TempFile::new_in(root: &Root): TempFile fails io_error::IoError {
+    let parent_h = try os_dup_handle(root.handle);
+    let (file, name) = match os_create_exclusive_temp_file(parent_h, root.policy) {
+        ok(pair) => move pair,
+        err(e) => {
+            sys::close_handle(parent_h);
+            return err(e);
+        },
+    };
+    return ok(
+        TempFile {
+            inner: move file,
+            parent_dir: Root { handle: parent_h, policy: root.policy },
+            name: move name,
+            active: true,
+        }
+    );
+}
+
+/// Borrows the open underlying `File`.
+pub fn TempFile.file(): &File {
+    return &self.inner;
+}
+
+/// Mutably borrows the open underlying `File`.
+pub mut fn TempFile.file_mut(): &mut File {
+    return &mut self.inner;
+}
+
+/// Explicitly closes the handle and removes the temporary file, reporting cleanup errors.
+/// @fails Reports any OS failure removing the temporary file.
+pub move fn TempFile.close() fails io_error::IoError {
+    var tf = move self;
+    if (!tf.active) {
+        return ok();
+    }
+    tf.active = false;
+    close_file_now(&mut tf.inner);
+    return os_unlink_entry_no_follow(tf.parent_dir.handle, tf.name.as_slice());
+}
+
+fn persist_temp_file_impl(
+    tf_in: TempFile,
+    dest_relative: PathView,
+    replace: bool,
+    durable: bool
+): File fails AtomicWriteError {
+    var tf = move tf_in;
+    if (!tf.active) {
+        return err(AtomicWriteError { error: invalid(), replaced: false });
+    }
+    let (
+        dst_parent,
+        dst_leaf
+    ) = match resolve_parent_and_leaf(
+        tf.parent_dir.handle,
+        tf.parent_dir.policy,
+        dest_relative
+    ) {
+        ok(pair) => move pair,
+        err(e) => {
+            tf.active = false;
+            close_file_now(&mut tf.inner);
+            unlink_entry_quiet(tf.parent_dir.handle, tf.name.as_slice());
+            return err(AtomicWriteError { error: e, replaced: false });
+        },
+    };
+    if (durable) {
+        match tf.inner.sync_all() {
+            ok() => {},
+            err(e) => {
+                tf.active = false;
+                close_file_now(&mut tf.inner);
+                unlink_entry_quiet(tf.parent_dir.handle, tf.name.as_slice());
+                sys::close_handle(dst_parent);
+                return err(AtomicWriteError { error: e, replaced: false });
+            },
+        }
+    }
+    @target::family("posix") {
+        match os_rename_at(
+            tf.parent_dir.handle,
+            tf.name.as_slice(),
+            dst_parent,
+            dst_leaf.as_slice(),
+            replace,
+            tf.parent_dir.policy
+        ) {
+            ok() => {},
+            err(e) => {
+                tf.active = false;
+                close_file_now(&mut tf.inner);
+                unlink_entry_quiet(tf.parent_dir.handle, tf.name.as_slice());
+                sys::close_handle(dst_parent);
+                return err(AtomicWriteError { error: e, replaced: false });
+            },
+        }
+    }
+    @target::os("windows") {
+        if (tf.parent_dir.policy == LinkPolicy::deny_links) {
+            match w_nt_open_relative(
+                dst_parent,
+                dst_leaf.as_slice(),
+                0x00100080,
+                1,
+                0x00204020
+            ) {
+                ok(dst_h) => {
+                    let dst_attrs = w_handle_attrs(dst_h);
+                    sys::close_handle(dst_h);
+                    match dst_attrs {
+                        ok(a) => {
+                            if ((a & 1024) != 0) {
+                                tf.active = false;
+                                close_file_now(&mut tf.inner);
+                                unlink_entry_quiet(
+                                    tf.parent_dir.handle,
+                                    tf.name.as_slice()
+                                );
+                                sys::close_handle(dst_parent);
+                                return err(
+                                    AtomicWriteError { error: denied(), replaced: false }
+                                );
+                            }
+                        },
+                        err(e) => {
+                            tf.active = false;
+                            close_file_now(&mut tf.inner);
+                            unlink_entry_quiet(
+                                tf.parent_dir.handle,
+                                tf.name.as_slice()
+                            );
+                            sys::close_handle(dst_parent);
+                            return err(AtomicWriteError { error: e, replaced: false });
+                        },
+                    }
+                },
+                err(e) => {
+                    match e.kind {
+                        .not_found => {},
+                        _ => {
+                            tf.active = false;
+                            close_file_now(&mut tf.inner);
+                            unlink_entry_quiet(
+                                tf.parent_dir.handle,
+                                tf.name.as_slice()
+                            );
+                            sys::close_handle(dst_parent);
+                            return err(AtomicWriteError { error: e, replaced: false });
+                        },
+                    }
+                },
+            }
+        }
+        match w_rename_handle_to(
+            tf.inner.handle,
+            dst_parent,
+            dst_leaf.as_slice(),
+            replace
+        ) {
+            ok() => {},
+            err(e) => {
+                tf.active = false;
+                close_file_now(&mut tf.inner);
+                unlink_entry_quiet(tf.parent_dir.handle, tf.name.as_slice());
+                sys::close_handle(dst_parent);
+                return err(AtomicWriteError { error: e, replaced: false });
+            },
+        }
+    }
+    if (durable) {
+        match os_sync_dir_handle(dst_parent) {
+            ok() => {},
+            err(e) => {
+                tf.active = false;
+                sys::close_handle(dst_parent);
+                return err(AtomicWriteError { error: e, replaced: true });
+            },
+        }
+    }
+    sys::close_handle(dst_parent);
+    let out_handle = tf.inner.handle;
+    tf.inner.handle = INVALID_HANDLE;
+    tf.active = false;
+    return ok(File { handle: out_handle });
+}
+
+/// Persists this temporary file at `dest_relative` under its owning `Root`.
+/// If `replace` is false, fails `already_exists` atomically when `dest_relative` already exists.
+/// Ownership transfers out only on success; on failure the temporary file is cleaned up.
+/// @fails Reports validation, link-policy, collision (`already_exists`), or OS rename errors.
+pub move fn TempFile.persist<ref P: PathLike>(
+    dest_relative: P,
+    replace: bool
+): File fails io_error::IoError {
+    return match persist_temp_file_impl(
+        move self,
+        dest_relative.as_path_view(),
+        replace,
+        false
+    ) {
+        ok(f) => ok(f),
+        err(ae) => err(ae.error),
+    };
+}
+
+/// Persists this temporary file durably at `dest_relative` under its owning `Root`.
+/// Calls `sync_all` before replacement and syncs the destination parent directory after.
+/// @fails Reports `AtomicWriteError` distinguishing pre-replacement from post-replacement failure.
+pub move fn TempFile.persist_durable<ref P: PathLike>(
+    dest_relative: P,
+    replace: bool
+): File fails AtomicWriteError {
+    return persist_temp_file_impl(move self, dest_relative.as_path_view(), replace, true);
+}
+
+drop fn TempFile(self: &mut TempFile) {
+    if (self.active) {
+        self.active = false;
+        close_file_now(&mut self.inner);
+        unlink_entry_quiet(self.parent_dir.handle, self.name.as_slice());
+    }
+}
+
+// ---- TempDir ----
+
+/// Exclusively created temporary directory backed by an owned `Root` capability handle.
+/// Recursively removes its contents (never following symlinks/junctions) on drop or `close`.
+pub struct TempDir {
+    dir_root: Root;
+    parent_dir: Root;
+    name: ArrayList<u8>;
+    display_path: Path;
+    active: bool;
+}
+
+/// Creates an exclusive temporary directory in the ambient OS temporary directory.
+/// @fails Reports OS or CSPRNG failures creating the directory.
+pub fn TempDir::new(): TempDir fails io_error::IoError {
+    let dir_path = try os_temp_dir_path();
+    let root = try Root::open(dir_path.view());
+    return TempDir::new_in(&root);
+}
+
+/// Creates an exclusive CSPRNG-named temporary directory directly inside `root`.
+/// @fails Reports OS or CSPRNG failures creating the directory.
+pub fn TempDir::new_in(root: &Root): TempDir fails io_error::IoError {
+    let parent_h = try os_dup_handle(root.handle);
+    let (dir_h, name) = match os_create_exclusive_temp_dir(parent_h, root.policy) {
+        ok(pair) => move pair,
+        err(e) => {
+            sys::close_handle(parent_h);
+            return err(e);
+        },
+    };
+    var display = ArrayList<u8>::new();
+    match sys::handle_path(dir_h, &mut display) {
+        ok() => {
+            display = simplify_verbatim(display.as_slice());
+        },
+        err(_e) => { // fallback: display name only (all ops remain handle-relative)
+            match display.try_extend_from_slice(name.as_slice()) {
+                ok() => {},
+                err(_e2) => {}, // fallback: leave empty display path
+            }
+        },
+    }
+    return ok(
+        TempDir {
+            dir_root: Root { handle: dir_h, policy: root.policy },
+            parent_dir: Root { handle: parent_h, policy: root.policy },
+            name: move name,
+            display_path: Path::from_os(OsString::from_bytes(move display)),
+            active: true,
+        }
+    );
+}
+
+/// Borrows the owning `Root` capability for this temporary directory.
+pub fn TempDir.as_root(): &Root {
+    return &self.dir_root;
+}
+
+/// Opens a duplicated `Root` handle pointing to this temporary directory.
+/// @fails Reports OS errors duplicating the directory handle.
+pub fn TempDir.open_root(): Root fails io_error::IoError {
+    let dup = try os_dup_handle(self.dir_root.handle);
+    return ok(Root { handle: dup, policy: self.dir_root.policy });
+}
+
+/// Returns a display `PathView` for this temporary directory.
+/// Do not use this path string for security-critical confinement; use `as_root()`.
+pub fn TempDir.path(): PathView {
+    return self.display_path.view();
+}
+
+/// Recursively removes this temporary directory and its contents without following links,
+/// reporting any cleanup failure explicitly.
+/// @fails Reports OS errors reading or deleting entries or the directory itself.
+pub move fn TempDir.close() fails io_error::IoError {
+    var td = move self;
+    if (!td.active) {
+        return ok();
+    }
+    td.active = false;
+    try remove_dir_contents_at(td.dir_root.handle, 0);
+    sys::close_handle(td.dir_root.handle);
+    td.dir_root.handle = INVALID_HANDLE;
+    return os_unlink_at(
+        td.parent_dir.handle,
+        td.name.as_slice(),
+        true,
+        td.parent_dir.policy
+    );
+}
+
+drop fn TempDir(self: &mut TempDir) {
+    if (self.active) {
+        self.active = false;
+        remove_dir_contents_quiet(self.dir_root.handle);
+        sys::close_handle(self.dir_root.handle);
+        self.dir_root.handle = INVALID_HANDLE;
+        unlink_quiet_at(
+            self.parent_dir.handle,
+            self.name.as_slice(),
+            true,
+            self.parent_dir.policy
+        );
+    }
+}

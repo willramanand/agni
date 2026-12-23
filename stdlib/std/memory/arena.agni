@@ -386,6 +386,47 @@ pub mut fn ArenaList.push(value: T) {
     self.count = self.count + 1;
 }
 
+/// Appends `value`, growing by taking a block twice the size from the arena when full.
+/// On failure the list is unchanged and `value` is dropped.
+/// @fails out_of_memory The arena allocator could not supply storage for the grown block.
+/// @fails invalid_layout The grown capacity or element layout exceeds supported bounds.
+pub mut fn ArenaList.try_push(value: T) fails AllocError {
+    if (self.count == self.room) {
+        var room: usize = 4;
+        if (self.room > 0) {
+            if (self.room > MAX_BYTES / 2) {
+                return err(AllocError::invalid_layout);
+            }
+            room = self.room * 2;
+            if (room < 4) {
+                room = 4;
+            }
+        }
+        let size = memory::size_of<T?>();
+        if (size != 0 && room > MAX_BYTES / size) {
+            return err(AllocError::invalid_layout);
+        }
+        let found = try self.arena.bump(room * size, memory::align_of<T?>());
+        /// SAFETY(alloc): Copies `self.count` initialized slots into larger arena buffer `found` (old slice stays arena-owned).
+        unsafe {
+            let block = memory::transmute<ListSlot<T>>(found);
+            if (self.count > 0) {
+                memory::copy_nonoverlapping(self.ptr.cast_const(), block, self.count);
+            }
+            self.ptr = block;
+        }
+        self.room = room;
+    }
+    let slot: T? = move value;
+    /// SAFETY(raw-rw): `self.count < self.room`; writes `slot` bitwise at `self.ptr + self.count` and forgets duplicate `slot`.
+    unsafe {
+        memory::copy_nonoverlapping(&raw slot, self.ptr.add(self.count), 1);
+        memory::forget(move slot);
+    }
+    self.count = self.count + 1;
+    return ok();
+}
+
 /// The element `i` places after the oldest one not yet taken, or `null` past the end. Sealed like
 /// `push`: the result carries the list's loans, so it is usable only while every borrow the stored
 /// values hold is live. A frame graph runs its stored `&Fn` passes with `get(i)` in push order and

@@ -948,3 +948,67 @@ pub mut fn Stdin.read_line(out: &mut String): usize fails IoError {
     }
     return ok(out.len() - before);
 }
+
+/// Reads one UTF-8 line (through `\n` if present, or to EOF) from standard input, accepting at most
+/// `max_bytes` input bytes (including `\n`), and appends it to `out`. Returns how many bytes were
+/// appended (`0` on EOF). Reads one byte per OS call so nothing past the line is taken from the
+/// stream. Validates UTF-8 strictly; on any error `out` is left unchanged.
+/// @fails Returns `limit_exceeded` if the line exceeds `max_bytes`, `invalid_data` on invalid
+/// UTF-8, `out_of_memory` if allocation fails, or propagates read errors from standard input.
+pub mut fn Stdin.read_line_limited(out: &mut String, max_bytes: usize): usize fails IoError {
+    // A prompt printed without a newline shows before the program waits (R6a.4f).
+    /// SAFETY(ffi): Flushes buffered stdout prompt before blocking on `Stdin.read`.
+    unsafe {
+        rt::agni_rt_flush_stdout();
+    }
+    let start_len = out.len();
+    var line = ArrayList<u8>::new();
+    var one: u8[1] = [0; 1];
+    while (true) {
+        var n: usize = 0;
+        match self.read(&mut one) {
+            ok(read_n) => {
+                n = read_n;
+            },
+            err(e) => {
+                match e.kind {
+                    .interrupted => {
+                        continue;
+                    },
+                    _ => {
+                        return err(e);
+                    },
+                }
+            },
+        }
+        if (n == 0) {
+            break;
+        }
+        if (line.len() >= max_bytes) {
+            return err(IoError { kind: ErrorKind::limit_exceeded, code: 0 });
+        }
+        match line.try_push(one[0]) {
+            ok() => {},
+            err(_e) => { // fallback: error translated to domain error type
+                return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+            },
+        }
+        if (one[0] == 0x0A) {
+            break;
+        }
+    }
+    let view = match utf8::view(line.as_slice()) {
+        ok(v) => v,
+        err(_e) => { // fallback: error translated to domain error type
+            return err(IoError { kind: ErrorKind::invalid_data, code: 0 });
+        },
+    };
+    match out.try_push_str(view) {
+        ok() => {},
+        err(_e) => { // fallback: error translated to domain error type
+            out.truncate(start_len);
+            return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+        },
+    }
+    return ok(out.len() - start_len);
+}

@@ -1,0 +1,672 @@
+/// Bounded byte stream adapters and strict limit-enforcing collection helpers in `std::io`.
+///
+/// Prefix adapters (`LimitedReader`, `LimitedWriter`) enforce budgets without reading or writing
+/// past the configured cap. Strict collectors (`read_to_end_limited`, `read_until_limited`,
+/// `read_line_limited`, `copy_limited`) fail with `ErrorKind::limit_exceeded` when the input
+/// exceeds the limit, preserving pre-existing output contents and reporting committed progress.
+///
+/// Layer: core/coll.
+module std::io::bounded;
+
+import std::collection::array_list::ArrayList;
+import std::fmt;
+import std::io::error::ErrorKind;
+import std::io::error::IoError;
+import std::io::stream::BufRead;
+import std::io::stream::Flush;
+import std::io::stream::Read;
+import std::io::stream::Write;
+import std::slice;
+import std::string::String;
+import std::string::StringView;
+import std::string::utf8;
+
+const CHUNK_SIZE: usize = 8192;
+
+const MAX_USIZE: usize = ~(0 as usize);
+
+/// A prefix-limiting `Read` adapter (Rust `Take` semantics).
+///
+/// Reads at most `limit` bytes total from `inner` and returns `ok(0)` once exhausted without
+/// calling `inner.read` or consuming further bytes. When `R` implements `BufRead`,
+/// `LimitedReader<R>` also implements `BufRead` with `fill_buf` and `consume` capped to
+/// `remaining()`.
+pub struct LimitedReader<ref R: Read>: Read {
+    inner: R;
+    max_bytes: u64;
+    read_bytes: u64;
+}
+
+/// Creates a `LimitedReader` allowing at most `max_bytes` total bytes to be read from `inner`.
+pub fn LimitedReader::new(inner: R, max_bytes: u64): Self {
+    return LimitedReader<R> { inner: move inner, max_bytes: max_bytes, read_bytes: 0 };
+}
+
+/// Returns how many bytes may still be read before reaching `limit()` (`0` if already at or past
+/// the limit).
+pub fn LimitedReader.remaining(): u64 {
+    if (self.read_bytes >= self.max_bytes) {
+        return 0;
+    }
+    return self.max_bytes - self.read_bytes;
+}
+
+/// Returns the total number of bytes read through this adapter so far.
+pub fn LimitedReader.bytes_read(): u64 {
+    return self.read_bytes;
+}
+
+/// Returns the configured total byte limit.
+pub fn LimitedReader.limit(): u64 {
+    return self.max_bytes;
+}
+
+/// Updates the configured total byte limit. If `max_bytes <= bytes_read()`, `remaining()` becomes
+/// `0` and subsequent reads return `ok(0)` without touching `inner`.
+pub mut fn LimitedReader.set_limit(max_bytes: u64) {
+    self.max_bytes = max_bytes;
+}
+
+/// Returns a shared reference to the underlying reader.
+pub fn LimitedReader.get_ref(): &R {
+    return &self.inner;
+}
+
+/// Returns a mutable reference to the underlying reader. Reads performed directly on `inner` do not
+/// count toward `bytes_read()`.
+pub mut fn LimitedReader.get_mut(): &mut R {
+    return &mut self.inner;
+}
+
+/// Consumes this adapter and returns the underlying reader.
+pub move fn LimitedReader.into_inner(): R {
+    return self.inner;
+}
+
+/// Reads up to `min(buf.len(), remaining())` bytes from `inner`, returning `ok(0)` immediately
+/// when `remaining() == 0` or `buf.len() == 0` without calling `inner.read`.
+/// @fails Propagates input errors from the underlying reader or `other` if `inner` returns more
+/// bytes than requested.
+pub mut fn LimitedReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
+    let rem = self.remaining();
+    if (rem == 0 || buf.len() == 0) {
+        return ok(0);
+    }
+    var max_req = buf.len();
+    if ((max_req as u64) > rem) {
+        max_req = rem as usize;
+    }
+    let n = try self.inner.read(buf[0..max_req]);
+    if (n > max_req) {
+        return err(IoError { kind: ErrorKind::other, code: 0 });
+    }
+    self.read_bytes += n as u64;
+    return ok(n);
+}
+
+LimitedReader<R: BufRead> impl BufRead;
+
+/// Returns buffered bytes from `inner`, capped to `remaining()`. Returns an empty slice when
+/// `remaining() == 0` without calling `inner.fill_buf`.
+/// @fails Propagates input errors from the underlying buffered reader.
+pub mut fn LimitedReader<R: BufRead>.fill_buf(): Slice<u8> fails IoError {
+    let rem = self.remaining();
+    if (rem == 0) {
+        return ok(slice::empty<u8>());
+    }
+    let buf = try self.inner.fill_buf();
+    if ((buf.len() as u64) > rem) {
+        return ok(buf[0..(rem as usize)]);
+    }
+    return ok(buf);
+}
+
+/// Marks up to `min(amt, remaining())` buffered bytes as read on `inner` and advances
+/// `bytes_read()` accordingly.
+pub mut fn LimitedReader<R: BufRead>.consume(amt: usize) {
+    let rem = self.remaining();
+    var take = amt;
+    if ((take as u64) > rem) {
+        take = rem as usize;
+    }
+    self.inner.consume(take);
+    self.read_bytes += take as u64;
+}
+
+/// A capped `Write` adapter that rejects any single `write` request larger than `remaining()`
+/// with `ErrorKind::limit_exceeded` before forwarding to `inner`.
+///
+/// Only the actual byte count returned by `inner.write` (including short writes) is charged
+/// toward `bytes_written()`. When `W` implements `Flush`, `LimitedWriter<W>` also implements
+/// `Flush`.
+pub struct LimitedWriter<linear ref W: Write>: Write {
+    inner: W;
+    max_bytes: u64;
+    written_bytes: u64;
+}
+
+/// Creates a `LimitedWriter` allowing at most `max_bytes` total bytes to be accepted by `inner`.
+pub fn LimitedWriter::new(inner: W, max_bytes: u64): Self {
+    return LimitedWriter<W> { inner: move inner, max_bytes: max_bytes, written_bytes: 0 };
+}
+
+/// Returns how many bytes may still be accepted before reaching the configured limit.
+pub fn LimitedWriter.remaining(): u64 {
+    if (self.written_bytes >= self.max_bytes) {
+        return 0;
+    }
+    return self.max_bytes - self.written_bytes;
+}
+
+/// Returns the total number of bytes actually accepted by `inner` through this adapter so far.
+pub fn LimitedWriter.bytes_written(): u64 {
+    return self.written_bytes;
+}
+
+/// Returns a shared reference to the underlying writer.
+pub fn LimitedWriter.get_ref(): &W {
+    return &self.inner;
+}
+
+/// Returns a mutable reference to the underlying writer. Writes performed directly on `inner` do
+/// not count toward `bytes_written()`.
+pub mut fn LimitedWriter.get_mut(): &mut W {
+    return &mut self.inner;
+}
+
+/// Consumes this adapter and returns the underlying writer.
+pub move fn LimitedWriter.into_inner(): W {
+    return self.inner;
+}
+
+/// Forwards `bytes` to `inner.write` only when `bytes.len() <= remaining()`. Rejects oversized
+/// requests with `ErrorKind::limit_exceeded` without calling `inner.write`, and charges only the
+/// actual returned count `n` on success.
+/// @fails Returns `limit_exceeded` if `bytes.len() > remaining()`, `other` if `inner` returns
+/// more bytes than requested, or propagates any error from `inner.write`.
+pub mut fn LimitedWriter::Write.write(bytes: Slice<u8>): usize fails IoError {
+    let rem = self.remaining();
+    if ((bytes.len() as u64) > rem) {
+        return err(IoError { kind: ErrorKind::limit_exceeded, code: 0 });
+    }
+    let n = try self.inner.write(bytes);
+    if (n > bytes.len()) {
+        return err(IoError { kind: ErrorKind::other, code: 0 });
+    }
+    self.written_bytes += n as u64;
+    return ok(n);
+}
+
+LimitedWriter<W: Flush> impl Flush;
+
+/// Flushes the underlying writer.
+/// @fails Propagates any flush error from the underlying writer.
+pub mut fn LimitedWriter<W: Flush>.flush() fails IoError {
+    return self.inner.flush();
+}
+
+/// Reads until end of input, appending at most `max_bytes` newly read bytes to `out` and
+/// returning how many bytes were appended.
+///
+/// Counts only newly appended bytes (pre-existing `out.len()` does not count against `max_bytes`).
+/// Never speculatively allocates `max_bytes`; grows `out` incrementally in bounded chunks.
+///
+/// Boundary probe: reads at most 1 extra byte beyond `max_bytes` to prove end of input. If a
+/// `(max_bytes + 1)`-th byte exists, restores `out` to its original length and returns
+/// `ErrorKind::limit_exceeded`. Original `out` contents and length are also restored on any read
+/// or allocation error. Retries `ErrorKind::interrupted`.
+/// @fails Returns `limit_exceeded` if more than `max_bytes` bytes remain in `reader`,
+/// `out_of_memory` if `out` cannot grow, `other` if `reader` returns more bytes than requested, or
+/// propagates input errors from `reader`.
+pub fn read_to_end_limited<ref R: Read>(
+    reader: &mut R,
+    out: &mut ArrayList<u8>,
+    max_bytes: usize
+): usize fails IoError {
+    let start_len = out.len();
+    var chunk: u8[CHUNK_SIZE] = [0; CHUNK_SIZE];
+    var total: usize = 0;
+    while (true) {
+        let rem = max_bytes - total;
+        var want: usize = 1;
+        if (rem > 0) {
+            if (rem < CHUNK_SIZE) {
+                want = rem + 1;
+            } else {
+                want = CHUNK_SIZE;
+            }
+        }
+        match reader.read(chunk[0..want]) {
+            ok(n) => {
+                if (n == 0) {
+                    return ok(total);
+                }
+                if (n > want) {
+                    out.truncate(start_len);
+                    return err(IoError { kind: ErrorKind::other, code: 0 });
+                }
+                if (n > rem) {
+                    out.truncate(start_len);
+                    return err(IoError { kind: ErrorKind::limit_exceeded, code: 0 });
+                }
+                let cur_len = out.len();
+                if (n > MAX_USIZE - cur_len) {
+                    out.truncate(start_len);
+                    return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+                }
+                match out.try_extend_from_slice(chunk[0..n]) {
+                    ok() => {},
+                    err(_) => { // fallback: error translated to domain error type
+                        out.truncate(start_len);
+                        return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+                    },
+                }
+                total += n;
+            },
+            err(e) => {
+                match e.kind {
+                    .interrupted => {},
+                    _ => {
+                        out.truncate(start_len);
+                        return err(e);
+                    },
+                }
+            },
+        }
+    }
+}
+
+/// Reads bytes from `reader` until `delim` (included) or end of input, appending at most
+/// `max_bytes` newly read bytes to `out` and returning how many bytes were appended (`0` on EOF).
+///
+/// Counts all input bytes including the consumed delimiter and does not consume bytes past the
+/// delimiter. If more than `max_bytes` bytes are present before `delim` or EOF, restores `out` to
+/// its original length and fails with `ErrorKind::limit_exceeded` without consuming the oversized
+/// byte or data beyond it. Pre-existing `out` bytes do not count toward `max_bytes`.
+/// @fails Returns `limit_exceeded` if `delim` or EOF is not reached within `max_bytes`,
+/// `out_of_memory` if `out` cannot grow, or propagates input errors from `reader`.
+pub fn read_until_limited<ref R: BufRead>(
+    reader: &mut R,
+    delim: u8,
+    out: &mut ArrayList<u8>,
+    max_bytes: usize
+): usize fails IoError {
+    let start_len = out.len();
+    var total: usize = 0;
+    while (true) {
+        let chunk = match reader.fill_buf() {
+            ok(bytes) => bytes,
+            err(e) => {
+                out.truncate(start_len);
+                return err(e);
+            },
+        };
+        let avail = chunk.len();
+        if (avail == 0) {
+            return ok(total);
+        }
+        let rem = max_bytes - total;
+        if (rem == 0) {
+            out.truncate(start_len);
+            return err(IoError { kind: ErrorKind::limit_exceeded, code: 0 });
+        }
+        let scan_len = if (avail < rem) { avail } else { rem };
+        var cut: usize = 0;
+        var found = false;
+        while (cut < scan_len) {
+            if (chunk[cut] == delim) {
+                cut += 1;
+                found = true;
+                break;
+            }
+            cut += 1;
+        }
+        if (found) {
+            let cur_len = out.len();
+            if (cut > MAX_USIZE - cur_len) {
+                out.truncate(start_len);
+                return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+            }
+            match out.try_extend_from_slice(chunk[0..cut]) {
+                ok() => {},
+                err(_) => { // fallback: error translated to domain error type
+                    out.truncate(start_len);
+                    return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+                },
+            }
+            reader.consume(cut);
+            total += cut;
+            return ok(total);
+        }
+        if (avail > rem) {
+            out.truncate(start_len);
+            return err(IoError { kind: ErrorKind::limit_exceeded, code: 0 });
+        }
+        let cur_len = out.len();
+        if (avail > MAX_USIZE - cur_len) {
+            out.truncate(start_len);
+            return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+        }
+        match out.try_extend_from_slice(chunk[0..avail]) {
+            ok() => {},
+            err(_) => { // fallback: error translated to domain error type
+                out.truncate(start_len);
+                return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+            },
+        }
+        reader.consume(avail);
+        total += avail;
+    }
+}
+
+// Length (1..=3) of a valid trailing truncated UTF-8 sequence prefix in `bytes`, or 0.
+fn line_utf8_tail_strict(bytes: Slice<u8>): usize {
+    var n: usize = 1;
+    while (n <= 3 && n <= bytes.len()) {
+        let start = bytes.len() - n;
+        if (bytes[start] < 0x80) {
+            break;
+        }
+        if (bytes[start] >= 0xC0) {
+            if let error = utf8::first_error(bytes[start..]) {
+                return match error.kind {
+                    .truncated => n,
+                    _ => 0,
+                };
+            }
+            break;
+        }
+        n += 1;
+    }
+    return 0;
+}
+
+fn append_utf8_strict(
+    out: &mut String,
+    bytes: Slice<u8>,
+    start_len: usize
+) fails IoError {
+    let view = match utf8::view(bytes) {
+        ok(v) => v,
+        err(_) => { // fallback: error translated to domain error type
+            out.truncate(start_len);
+            return err(IoError { kind: ErrorKind::invalid_data, code: 0 });
+        },
+    };
+    let cur_len = out.len();
+    if (bytes.len() > MAX_USIZE - cur_len) {
+        out.truncate(start_len);
+        return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+    }
+    match out.try_push_str(view) {
+        ok() => {
+            return ok();
+        },
+        err(_) => { // fallback: error translated to domain error type
+            out.truncate(start_len);
+            return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+        },
+    }
+}
+
+/// Appends one UTF-8 line (through `\n` if present, or to EOF) from `reader` into `out`,
+/// reading at most `max_bytes` input bytes (including `\n`) and returning the byte count added
+/// (`0` on EOF).
+///
+/// Validates UTF-8 strictly across buffer refill boundaries; ill-formed bytes or a truncated
+/// scalar at EOF fail with `ErrorKind::invalid_data`. On any error (`limit_exceeded`,
+/// `invalid_data`, `out_of_memory`, or reader error), restores `out` to its original length and
+/// contents. Pre-existing `out` bytes do not count toward `max_bytes`.
+/// @fails Returns `limit_exceeded` if `\n` or EOF is not reached within `max_bytes`,
+/// `invalid_data` on invalid UTF-8, `out_of_memory` if `out` cannot grow, or propagates input
+/// errors from `reader`.
+pub fn read_line_limited<ref R: BufRead>(
+    reader: &mut R,
+    out: &mut String,
+    max_bytes: usize
+): usize fails IoError {
+    let start_len = out.len();
+    var carry: u8[4] = [0; 4];
+    var held: usize = 0;
+    var total: usize = 0;
+    while (true) {
+        let chunk = match reader.fill_buf() {
+            ok(bytes) => bytes,
+            err(e) => {
+                out.truncate(start_len);
+                return err(e);
+            },
+        };
+        let avail = chunk.len();
+        if (avail == 0) {
+            if (held != 0) {
+                out.truncate(start_len);
+                return err(IoError { kind: ErrorKind::invalid_data, code: 0 });
+            }
+            return ok(total);
+        }
+        let rem = max_bytes - total;
+        if (rem == 0) {
+            out.truncate(start_len);
+            return err(IoError { kind: ErrorKind::limit_exceeded, code: 0 });
+        }
+        let scan_len = if (avail < rem) { avail } else { rem };
+        if (held != 0) {
+            var idx: usize = 0;
+            while (held != 0 && idx < scan_len) {
+                carry[held] = chunk[idx];
+                held += 1;
+                idx += 1;
+                if let error = utf8::first_error(carry[0..held]) {
+                    match error.kind {
+                        .truncated => {},
+                        _ => {
+                            out.truncate(start_len);
+                            return err(IoError { kind: ErrorKind::invalid_data, code: 0 });
+                        },
+                    }
+                } else {
+                    try append_utf8_strict(out, carry[0..held], start_len);
+                    held = 0;
+                    break;
+                }
+            }
+            reader.consume(idx);
+            total += idx;
+            continue;
+        }
+        var nl: usize = 0;
+        var found = false;
+        while (nl < scan_len) {
+            if (chunk[nl] == 0x0A) {
+                nl += 1;
+                found = true;
+                break;
+            }
+            nl += 1;
+        }
+        if (found) {
+            try append_utf8_strict(out, chunk[0..nl], start_len);
+            reader.consume(nl);
+            total += nl;
+            return ok(total);
+        }
+        if (avail > rem) {
+            out.truncate(start_len);
+            return err(IoError { kind: ErrorKind::limit_exceeded, code: 0 });
+        }
+        let tail = line_utf8_tail_strict(chunk[0..avail]);
+        let end = avail - tail;
+        if (end != 0) {
+            try append_utf8_strict(out, chunk[0..end], start_len);
+        }
+        var k: usize = 0;
+        while (k < tail) {
+            carry[k] = chunk[end + k];
+            k += 1;
+        }
+        held = tail;
+        reader.consume(avail);
+        total += avail;
+    }
+}
+
+/// Failure returned by `copy_limited` and `copy_limited_with_buf`, pairing the underlying `IoError`
+/// with the exact number of bytes committed to the destination writer before stopping.
+pub struct CopyLimitedError: fmt::Describe, Copy {
+    /// The underlying I/O error (for example `ErrorKind::limit_exceeded` on overflow).
+    pub error: IoError;
+    /// Exact count of bytes accepted by `writer` before failure.
+    pub bytes_copied: u64;
+}
+
+/// Human-readable description of the underlying copy failure (`fmt::Describe`).
+pub fn CopyLimitedError.description(): StringView {
+    return self.error.description();
+}
+
+/// Copies up to `max_bytes` bytes from `reader` into `writer` using caller-supplied scratch buffer
+/// `buf`, returning the total bytes copied.
+///
+/// Reads at most 1 extra byte beyond `max_bytes` to prove end of input and never writes the
+/// `(max_bytes + 1)`-th byte to `writer`. On overflow (`error.kind == .limit_exceeded`) or any
+/// read/write failure, returns `CopyLimitedError` with the exact committed `bytes_copied` count.
+/// Retries `ErrorKind::interrupted` on both reads and writes.
+/// @fails Returns `invalid_input` if `buf` is empty, `limit_exceeded` if `reader` contains more
+/// than `max_bytes` bytes, `write_zero` if `writer` stops accepting bytes, `other` if `reader` or
+/// `writer` reports more bytes than requested, or propagates stream errors with committed progress.
+pub fn copy_limited_with_buf<
+    ref R: Read,
+    linear ref W: Write
+>(
+    reader: &mut R,
+    writer: &mut W,
+    buf: SliceMut<u8>,
+    max_bytes: u64
+): u64 fails CopyLimitedError {
+    if (buf.len() == 0) {
+        return err(
+            CopyLimitedError {
+                error: IoError { kind: ErrorKind::invalid_input, code: 0 },
+                bytes_copied: 0,
+            }
+        );
+    }
+    var copied: u64 = 0;
+    while (true) {
+        let rem = max_bytes - copied;
+        if (rem == 0) {
+            match reader.read(buf[0..1]) {
+                ok(n) => {
+                    if (n == 0) {
+                        return ok(copied);
+                    }
+                    if (n > 1) {
+                        return err(
+                            CopyLimitedError {
+                                error: IoError { kind: ErrorKind::other, code: 0 },
+                                bytes_copied: copied,
+                            }
+                        );
+                    }
+                    return err(
+                        CopyLimitedError {
+                            error: IoError { kind: ErrorKind::limit_exceeded, code: 0 },
+                            bytes_copied: copied,
+                        }
+                    );
+                },
+                err(e) => {
+                    match e.kind {
+                        .interrupted => {},
+                        _ => {
+                            return err(CopyLimitedError { error: e, bytes_copied: copied });
+                        },
+                    }
+                },
+            }
+            continue;
+        }
+        var want = buf.len();
+        if ((want as u64) > rem) {
+            want = rem as usize;
+        }
+        var n: usize = 0;
+        var got = false;
+        while (!got) {
+            match reader.read(buf[0..want]) {
+                ok(read_n) => {
+                    if (read_n == 0) {
+                        return ok(copied);
+                    }
+                    if (read_n > want) {
+                        return err(
+                            CopyLimitedError {
+                                error: IoError { kind: ErrorKind::other, code: 0 },
+                                bytes_copied: copied,
+                            }
+                        );
+                    }
+                    n = read_n;
+                    got = true;
+                },
+                err(e) => {
+                    match e.kind {
+                        .interrupted => {},
+                        _ => {
+                            return err(CopyLimitedError { error: e, bytes_copied: copied });
+                        },
+                    }
+                },
+            }
+        }
+        var done: usize = 0;
+        while (done < n) {
+            let left = n - done;
+            match writer.write(buf[done..n]) {
+                ok(w) => {
+                    if (w == 0) {
+                        return err(
+                            CopyLimitedError {
+                                error: IoError { kind: ErrorKind::write_zero, code: 0 },
+                                bytes_copied: copied,
+                            }
+                        );
+                    }
+                    if (w > left) {
+                        return err(
+                            CopyLimitedError {
+                                error: IoError { kind: ErrorKind::other, code: 0 },
+                                bytes_copied: copied,
+                            }
+                        );
+                    }
+                    done += w;
+                    copied += w as u64;
+                },
+                err(e) => {
+                    match e.kind {
+                        .interrupted => {},
+                        _ => {
+                            return err(CopyLimitedError { error: e, bytes_copied: copied });
+                        },
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// Copies up to `max_bytes` bytes from `reader` into `writer` using an 8 KiB stack buffer,
+/// returning the total bytes copied. See `copy_limited_with_buf` for exact boundary and progress
+/// guarantees.
+/// @fails Returns `limit_exceeded` if `reader` contains more than `max_bytes` bytes, `write_zero`
+/// if `writer` stops accepting bytes, `other` if `reader` or `writer` reports more bytes than
+/// requested, or propagates stream errors with committed progress.
+pub fn copy_limited<
+    ref R: Read,
+    linear ref W: Write
+>(reader: &mut R, writer: &mut W, max_bytes: u64): u64 fails CopyLimitedError {
+    var chunk: u8[CHUNK_SIZE] = [0; CHUNK_SIZE];
+    return copy_limited_with_buf(reader, writer, &mut chunk, max_bytes);
+}

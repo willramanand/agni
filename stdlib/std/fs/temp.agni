@@ -1,0 +1,10 @@
+/// Exclusive CSPRNG-named temporary files and directories (`TempFile`, `TempDir`).
+///
+/// The definitions co-reside in `std::fs::root` because `Root`, `TempFile`, and `TempDir`
+/// mutually reference each other in inherent method signatures, and Agni forbids both cyclic
+/// module imports and cross-module inherent methods (`E0111`).
+module std::fs::temp;
+
+pub import std::fs::root::AtomicWriteError;
+pub import std::fs::root::TempDir;
+pub import std::fs::root::TempFile;

@@ -1,0 +1,283 @@
+/// Shared, thread-safe memory budgets and fallible budgeted allocation.
+///
+/// A `Budget` caps the sum of live requested layout sizes across every `Budgeted` allocator or
+/// `AllocRef` attached to it. Create a budget with `Budget::new(limit_bytes)` and pass
+/// `budget.allocator(base)` to `ArrayList::using`, `Map::using`, `String::using`, `Document::using`,
+/// or any other container taking an `AllocRef`.
+///
+/// Accounting covers only the `layout.size()` bytes explicitly requested through `Budgeted`
+/// `alloc`, `realloc`, and `free` calls. Allocator metadata, alignment slack, the `AtomicShared`
+/// control blocks allocated by `Budget::new` and `Budget::allocator`, and native C library
+/// allocations are outside `Budget` accounting.
+module std::memory::budget;
+
+import std::atomic::Atomic;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
+import std::memory::core::Allocator;
+import std::memory::core::Layout;
+import std::sync::arc::AtomicShared;
+
+/// Shared atomic accounting state backing one `Budget` and all of its clones.
+struct BudgetState {
+    limit: usize;
+    live: Atomic<usize>;
+    peak: Atomic<usize>;
+    denied: Atomic<usize>;
+}
+
+/// A thread-safe (`Share + Transfer`) handle to a shared byte budget.
+///
+/// Clones share the same underlying accounting state (`limit_bytes`, `live_bytes`, `peak_bytes`,
+/// and `denied_count`). Concurrent reservations use a compare-exchange loop so collective
+/// `live_bytes` never exceeds `limit_bytes`.
+///
+/// Allocator metadata, alignment slack, the `AtomicShared` control blocks used by `Budget` and
+/// `Budget::allocator`, and native C library allocations are outside `Budget` accounting.
+pub struct Budget {
+    state: AtomicShared<BudgetState>;
+}
+
+/// Creates a new budget allowing at most `limit_bytes` live requested bytes.
+///
+/// Allocates the shared accounting state on the global heap (outside budget accounting).
+pub fn Budget::new(limit_bytes: usize): Budget {
+    let state = BudgetState {
+        limit: limit_bytes,
+        live: Atomic<usize>::new(0),
+        peak: Atomic<usize>::new(0),
+        denied: Atomic<usize>::new(0),
+    };
+    return Budget { state: AtomicShared<BudgetState>::new(move state) };
+}
+
+/// Returns another handle sharing the same budget accounting state.
+pub fn Budget.clone(): Budget {
+    return Budget { state: self.state.clone() };
+}
+
+/// Returns the maximum number of live requested bytes this budget allows.
+pub fn Budget.limit_bytes(): usize {
+    return self.state.get().limit;
+}
+
+/// Returns the number of live requested bytes currently reserved under this budget.
+pub fn Budget.live_bytes(): usize {
+    return self.state.get().live.load_explicit(.acquire);
+}
+
+/// Returns the highest `live_bytes()` observed under this budget so far.
+pub fn Budget.peak_bytes(): usize {
+    return self.state.get().peak.load_explicit(.acquire);
+}
+
+/// Returns `limit_bytes() - live_bytes()`, saturating at `0`.
+pub fn Budget.remaining_bytes(): usize {
+    let st = self.state.get();
+    let live = st.live.load_explicit(.acquire);
+    if (live >= st.limit) {
+        return 0;
+    }
+    return st.limit - live;
+}
+
+/// Returns how many reservation attempts were denied for exceeding `limit_bytes()`.
+pub fn Budget.denied_count(): usize {
+    return self.state.get().denied.load_explicit(.acquire);
+}
+
+/// Atomically reserves `bytes` against this budget without exceeding `limit_bytes()`.
+///
+/// Returns `true` after updating `live_bytes()` and `peak_bytes()` via compare-exchange loops.
+/// Returns `false` and increments `denied_count()` if `live_bytes() + bytes` would overflow or
+/// exceed `limit_bytes()`. A reservation of `0` bytes always succeeds without modifying counters.
+pub fn Budget.try_reserve(bytes: usize): bool {
+    if (bytes == 0) {
+        return true;
+    }
+    let st = self.state.get();
+    var current = st.live.load_explicit(.relaxed);
+    while (true) {
+        if (bytes > st.limit || current > st.limit - bytes) {
+            st.denied.fetch_add_wrapping_explicit(1, .release);
+            return false;
+        }
+        let next = current + bytes;
+        match st.live.compare_exchange_weak_explicit(current, next, .acq_rel, .relaxed) {
+            ok(_prev) => {
+                var peak = st.peak.load_explicit(.acquire);
+                while (next > peak) {
+                    match st.peak.compare_exchange_weak_explicit(
+                        peak,
+                        next,
+                        .acq_rel,
+                        .acquire
+                    ) {
+                        ok(_old_peak) => {
+                            return true;
+                        },
+                        err(observed) => {
+                            peak = observed;
+                        },
+                    }
+                }
+                return true;
+            },
+            err(observed) => {
+                current = observed;
+            },
+        }
+    }
+}
+
+/// Releases `bytes` previously reserved from this budget.
+///
+/// Panics if more bytes are released than are currently live.
+pub fn Budget.release(bytes: usize) {
+    if (bytes == 0) {
+        return;
+    }
+    let st = self.state.get();
+    var current = st.live.load_explicit(.acquire);
+    while (true) {
+        assert(current >= bytes, "Budget: released more bytes than are live");
+        match st.live.compare_exchange_weak_explicit(
+            current,
+            current - bytes,
+            .acq_rel,
+            .acquire
+        ) {
+            ok(_prev) => {
+                return;
+            },
+            err(observed) => {
+                current = observed;
+            },
+        }
+    }
+}
+
+/// Returns an `AllocRef` wrapping `Budgeted<AllocRef>` backed by `base` and sharing this budget.
+///
+/// The returned handle can be passed directly to container constructors such as `ArrayList::using`,
+/// `Map::using`, `String::using`, and `Document::using`.
+///
+/// The `AtomicShared` wrapper allocated for the handle itself lives on the global heap and is
+/// outside `Budget` accounting.
+pub fn Budget.allocator(base: AllocRef): AllocRef {
+    let budgeted = Budgeted<AllocRef>::new(self.clone(), move base);
+    return AllocRef::shared(AtomicShared<Budgeted<AllocRef>>::new(move budgeted));
+}
+
+/// An `Allocator` wrapper that charges every requested `layout.size()` against a shared `Budget`.
+///
+/// Reservations happen before forwarding growth or fresh allocations to `inner`, and are refunded
+/// immediately if `inner` fails. Shrinking `realloc` credits freed bytes only after `inner.realloc`
+/// succeeds, keeping the original block accounted if shrinking fails.
+///
+/// Allocator metadata, alignment slack, and native C library allocations are outside `Budget`
+/// accounting.
+///
+/// SAFETY(alloc): Enforces `Budget` byte limits around every request and forwards valid `Allocator` contracts unchanged to `A`.
+pub struct Budgeted<A: Allocator + Share + Transfer>: unsafe Allocator {
+    shared_budget: Budget;
+    wrapped: A;
+}
+
+/// Wraps `inner` so all allocations are charged to `budget`.
+pub fn Budgeted::new(budget: Budget, inner: A): Self {
+    return Budgeted<A> { shared_budget: move budget, wrapped: move inner };
+}
+
+/// Returns a shared reference to the budget enforcing limits for this allocator.
+pub fn Budgeted.budget(): &Budget {
+    return &self.shared_budget;
+}
+
+/// Returns a shared reference to the wrapped allocator.
+pub fn Budgeted.inner(): &A {
+    return &self.wrapped;
+}
+
+/// Allocates `layout` from `inner` after reserving `layout.size()` from the budget.
+///
+/// Zero-sized layouts reserve `0` bytes and delegate directly to `inner.alloc`. On budget denial,
+/// `denied_count()` is incremented and `AllocError::out_of_memory` is returned without calling
+/// `inner.alloc`. If `inner.alloc` fails, the reserved bytes are released before returning the
+/// error.
+/// @fails out_of_memory The budget rejected the reservation or the inner allocator failed.
+/// @fails invalid_layout The requested size or alignment exceeds valid layout bounds.
+pub fn Budgeted.alloc(layout: Layout): u8* fails AllocError {
+    let valid = try Layout::from_size_align(layout.size(), layout.align());
+    let size = valid.size();
+    if (size == 0) {
+        return self.wrapped.alloc(valid);
+    }
+    if (!self.shared_budget.try_reserve(size)) {
+        return err(AllocError::out_of_memory);
+    }
+    match self.wrapped.alloc(valid) {
+        ok(block) => {
+            return ok(block);
+        },
+        err(e) => {
+            self.shared_budget.release(size);
+            return err(e);
+        },
+    }
+}
+
+/// Frees `block` through `inner` and then releases `layout.size()` from the budget.
+pub unsafe fn Budgeted.free(block: u8*, layout: Layout) {
+    /// SAFETY(alloc): Caller guarantees `block` and `layout` match a live allocation from `self.wrapped`.
+    unsafe {
+        self.wrapped.free(block, layout);
+    }
+    self.shared_budget.release(layout.size());
+}
+
+/// Resizes `block` from `old` to `new_size` bytes while keeping budget accounting exact.
+///
+/// Growing reserves `new_size - old.size()` before calling `inner.realloc`; if `inner.realloc`
+/// fails, the delta is refunded and the old block stays accounted. Shrinking calls `inner.realloc`
+/// first and credits `old.size() - new_size` only after `inner.realloc` succeeds.
+/// @fails out_of_memory The budget rejected growth or the inner allocator failed.
+/// @fails invalid_layout The requested size or alignment exceeds valid layout bounds.
+pub unsafe fn Budgeted.realloc(
+    block: u8*,
+    old: Layout,
+    new_size: usize
+): u8* fails AllocError {
+    let _valid = try Layout::from_size_align(new_size, old.align());
+    let old_size = old.size();
+    if (new_size == old_size) {
+        /// SAFETY(alloc): Caller guarantees `block` and `old` match a live allocation from `self.wrapped`.
+        unsafe {
+            return self.wrapped.realloc(block, old, new_size);
+        }
+    }
+    if (new_size > old_size) {
+        let delta = new_size - old_size;
+        if (!self.shared_budget.try_reserve(delta)) {
+            return err(AllocError::out_of_memory);
+        }
+        /// SAFETY(alloc): Caller guarantees `block` and `old` match a live allocation from `self.wrapped`.
+        unsafe {
+            match self.wrapped.realloc(block, old, new_size) {
+                ok(moved) => {
+                    return ok(moved);
+                },
+                err(e) => {
+                    self.shared_budget.release(delta);
+                    return err(e);
+                },
+            }
+        }
+    }
+    /// SAFETY(alloc): Caller guarantees `block` and `old` match a live allocation from `self.wrapped`.
+    unsafe {
+        let moved = try self.wrapped.realloc(block, old, new_size);
+        self.shared_budget.release(old_size - new_size);
+        return ok(moved);
+    }
+}
