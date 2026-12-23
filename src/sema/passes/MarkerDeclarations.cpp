@@ -344,6 +344,7 @@ void RegisterMarkerOverrides(Unit& unit, DeclarationRecovery& recovery)
                 const bool k_MayBeForeignOrOpt =
                     (decl.m_Target.m_Name == "Option" && !decl.m_Target.m_Args && !HasScopeItem(unit, "Option")) ||
                     (decl.m_Target.m_Name == "Result" && !decl.m_Target.m_Args && !HasScopeItem(unit, "Result")) ||
+                    (decl.m_Target.m_Name == "Slice" && !decl.m_Target.m_Args && !HasScopeItem(unit, "Slice")) ||
                     decl.m_Target.m_Name.Str().find('.') != std::string::npos;
                 if (!k_MayBeForeignOrOpt)
                 {

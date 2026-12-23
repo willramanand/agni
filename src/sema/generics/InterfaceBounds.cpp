@@ -39,6 +39,10 @@ auto ConformanceKey(const Program& program, const Type& type) -> std::string
     {
         return "Result";
     }
+    if (type.Slice() && type.m_Form == Type::Form::SharedReference)
+    {
+        return "Slice";
+    }
     if (const auto k_S = program.m_Structures->find(type.m_Name);
         k_S != program.m_Structures->end() && k_S->second->m_InstanceOf)
     {
@@ -527,6 +531,11 @@ auto SatisfiesInterface(Program& program, const Type& type, const Interface* int
         optArgs.push_back(*type.m_Error);
         args = &optArgs;
     }
+    else if (type.Slice() && type.m_Form == Type::Form::SharedReference && type.m_Element && type.m_Element->m_Element)
+    {
+        optArgs.push_back(*type.m_Element->m_Element);
+        args = &optArgs;
+    }
     else if (const auto k_S = program.m_Structures->find(type.m_Name); k_S != program.m_Structures->end())
     {
         args = &k_S->second->m_InstanceArgs;
@@ -673,6 +682,63 @@ auto SatisfiesBound(Program& program, const Type& type, const Interface* interfa
         k_E != program.m_Enumerations->end() && k_E->second->m_InstanceOf)
     {
         return k_TemplateBound(*k_E->second);
+    }
+    // Built-in conditional conformances (`Option<T>`, `Result<T, E>`, shared `Slice<T>`)
+    // store `Self` parametrically (`T?,`, `&T[],`), so exact text lookup on a concrete
+    // instance (`u32?,`, `&u32[],`) misses; match `Eq<Self>` through their method entry.
+    if (type.m_Form == Type::Form::Optional || type.m_Form == Type::Form::Result ||
+        (type.Slice() && type.m_Form == Type::Form::SharedReference))
+    {
+        if (!program.IsLangItem(LangItem::Eq, interface))
+        {
+            return SatisfiesInterface(program, type, interface);
+        }
+        const bool k_ExactMet = k_Exact();
+        if (HasThreadBail())
+        {
+            return false;
+        }
+        if (k_ExactMet)
+        {
+            return true;
+        }
+        const Type& required = written.empty() ? type : written.front();
+        if (required != type)
+        {
+            return false;
+        }
+        const auto k_StripOuter = [](const Type* t) -> const Type*
+        {
+            return (t->Reference() && t->m_Element && !(t->Slice() && t->m_Form == Type::Form::SharedReference))
+                       ? t->m_Element.get()
+                       : t;
+        };
+        const auto k_Key = ConformanceKey(program, type);
+        for (auto it = program.m_ConformanceMethods.lower_bound({interface, k_Key, "", ""});
+             it != program.m_ConformanceMethods.end() && std::get<0>(it->first) == interface &&
+             std::get<1>(it->first) == k_Key;
+             ++it)
+        {
+            const auto* method = it->second.first;
+            if (!method || method->m_Parameters.size() != 2)
+            {
+                continue;
+            }
+            const bool k_Met = SatisfiesInterface(program, type, interface, &std::get<2>(it->first));
+            if (HasThreadBail())
+            {
+                return false;
+            }
+            if (!k_Met)
+            {
+                continue;
+            }
+            if (*k_StripOuter(&method->m_Parameters[0].m_Type) == *k_StripOuter(&method->m_Parameters[1].m_Type))
+            {
+                return true;
+            }
+        }
+        return false;
     }
     return k_Exact();
 }

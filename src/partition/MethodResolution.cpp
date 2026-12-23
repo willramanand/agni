@@ -38,7 +38,8 @@ namespace Agni
 auto Instantiator::TemplateMethod(const Expr& e, const Type& receiver) const -> std::shared_ptr<InstanceCall>
 {
     Type type = receiver;
-    while (type.Reference() || type.m_Form == Type::Form::Owner)
+    while ((type.Reference() && !(type.Slice() && type.m_Form == Type::Form::SharedReference)) ||
+           type.m_Form == Type::Form::Owner)
     {
         type = *type.m_Element;
     }
@@ -58,6 +59,12 @@ auto Instantiator::TemplateMethod(const Expr& e, const Type& receiver) const -> 
         key = "Result";
         optArgs.push_back(*type.m_Element);
         optArgs.push_back(*type.m_Error);
+        args = &optArgs;
+    }
+    else if (type.Slice() && type.m_Form == Type::Form::SharedReference && type.m_Element && type.m_Element->m_Element)
+    {
+        key = "Slice";
+        optArgs.push_back(*type.m_Element->m_Element);
         args = &optArgs;
     }
     else if (const Structure* s = FindStructure(type.m_Name); s && s->m_InstanceOf)
@@ -98,6 +105,35 @@ auto Instantiator::TemplateMethod(const Expr& e, const Type& receiver) const -> 
                 {e.m_BoundInterface, key,
                  BoundArgumentsText(*e.m_BoundInterface, e.m_BoundArguments ? *e.m_BoundArguments : k_None, type),
                  e.m_Text});
+            const bool k_SelfBoundFallback = !e.m_BoundArguments || e.m_BoundArguments->empty() ||
+                                             (e.m_BoundArguments->size() == 1 && (*e.m_BoundArguments)[0] == type);
+            if (met == m_Program.m_ConformanceMethods.end() && k_SelfBoundFallback)
+            {
+                const auto k_StripOuter = [](const Type* t) -> const Type*
+                {
+                    return (t->Reference() && t->m_Element && !(t->Slice() && t->m_Form == Type::Form::SharedReference))
+                               ? t->m_Element.get()
+                               : t;
+                };
+                for (auto it = m_Program.m_ConformanceMethods.lower_bound({e.m_BoundInterface, key, "", ""});
+                     it != m_Program.m_ConformanceMethods.end() && std::get<0>(it->first) == e.m_BoundInterface &&
+                     std::get<1>(it->first) == key;
+                     ++it)
+                {
+                    const Function* candidate = it->second.first;
+                    if (std::get<3>(it->first) == e.m_Text && candidate &&
+                        candidate->m_OwnerGenerics == candidate->m_Generics.size() &&
+                        candidate->m_OwnerGenerics == args->size() && !candidate->m_Parameters.empty())
+                    {
+                        const Type& methodSelf = *k_StripOuter(&candidate->m_Parameters[0].m_Type);
+                        if (std::get<2>(it->first) == BoundArgumentsText(*e.m_BoundInterface, {}, methodSelf))
+                        {
+                            met = it;
+                            break;
+                        }
+                    }
+                }
+            }
         }
         if (met != m_Program.m_ConformanceMethods.end() && met->second.first)
         {
@@ -184,7 +220,8 @@ void Instantiator::AssociatedConstant(Expr& c) const
 auto Instantiator::ConcreteMethod(const Expr& e, const Type& receiver) const -> std::string
 {
     Type type = receiver;
-    while (type.Reference() || type.m_Form == Type::Form::Owner)
+    while ((type.Reference() && !(type.Slice() && type.m_Form == Type::Form::SharedReference)) ||
+           type.m_Form == Type::Form::Owner)
     {
         type = *type.m_Element;
     }
@@ -204,6 +241,10 @@ auto Instantiator::ConcreteMethod(const Expr& e, const Type& receiver) const -> 
         {
             key = "Result";
         }
+        else if (type.Slice() && type.m_Form == Type::Form::SharedReference)
+        {
+            key = "Slice";
+        }
         else if (const Structure* s = FindStructure(type.m_Name); s && s->m_InstanceOf)
         {
             key = s->m_InstanceOf->m_Type.m_Name.Str();
@@ -220,6 +261,34 @@ auto Instantiator::ConcreteMethod(const Expr& e, const Type& receiver) const -> 
                 {e.m_BoundInterface, key,
                  BoundArgumentsText(*e.m_BoundInterface, e.m_BoundArguments ? *e.m_BoundArguments : k_None, type),
                  e.m_Text});
+            const bool k_SelfBoundFallback = !e.m_BoundArguments || e.m_BoundArguments->empty() ||
+                                             (e.m_BoundArguments->size() == 1 && (*e.m_BoundArguments)[0] == type);
+            if (met == m_Program.m_ConformanceMethods.end() && k_SelfBoundFallback)
+            {
+                const auto k_StripOuter = [](const Type* t) -> const Type*
+                {
+                    return (t->Reference() && t->m_Element && !(t->Slice() && t->m_Form == Type::Form::SharedReference))
+                               ? t->m_Element.get()
+                               : t;
+                };
+                for (auto it = m_Program.m_ConformanceMethods.lower_bound({e.m_BoundInterface, key, "", ""});
+                     it != m_Program.m_ConformanceMethods.end() && std::get<0>(it->first) == e.m_BoundInterface &&
+                     std::get<1>(it->first) == key;
+                     ++it)
+                {
+                    const Function* candidate = it->second.first;
+                    if (std::get<3>(it->first) == e.m_Text && candidate &&
+                        m_Result.m_Functions.contains(candidate->m_LinkName) && !candidate->m_Parameters.empty())
+                    {
+                        const Type& methodSelf = *k_StripOuter(&candidate->m_Parameters[0].m_Type);
+                        if (std::get<2>(it->first) == BoundArgumentsText(*e.m_BoundInterface, {}, methodSelf))
+                        {
+                            met = it;
+                            break;
+                        }
+                    }
+                }
+            }
         }
         if (met != m_Program.m_ConformanceMethods.end() && met->second.first &&
             m_Result.m_Functions.contains(met->second.first->m_LinkName))

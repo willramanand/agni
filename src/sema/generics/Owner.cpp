@@ -576,6 +576,12 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f, Source*
     {
         with = Type::Result(Type{stmtOwnerParams[0].m_Name}, Type{stmtOwnerParams[1].m_Name});
     }
+    else if (stmtOwnerTarget && stmtOwnerTarget->m_Name == "Slice" && stmtOwnerParams.size() == 1 &&
+             !HasScopeItem(unit, "Slice"))
+    {
+        with =
+            Type::Compose(Type::Form::SharedReference, Type::Array(Type{stmtOwnerParams[0].m_Name}, Type::k_Unsized));
+    }
     else if (stmtOwnerTarget)
     {
         with = *stmtOwnerTarget;

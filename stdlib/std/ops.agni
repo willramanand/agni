@@ -163,6 +163,41 @@ pub fn sv::StringView.eq(other: &sv::StringView): bool {
     return true;
 }
 
+Option<linear ref T: Eq> impl Eq;
+
+/// `a == b` on optionals: `null` equals `null`, present values compare via `T.eq`.
+pub fn Option<linear ref T: Eq>.eq(other: &Self): bool {
+    if let a = self {
+        if let b = other {
+            return a.eq(b);
+        }
+        return false;
+    }
+    if let b = other {
+        discard b;
+        return false;
+    }
+    return true;
+}
+
+Slice<T: Eq> impl Eq;
+/// Element-wise equality for shared slices (length first, then elements in index order).
+pub fn Slice<T: Eq>::Eq.eq(other: &Self): bool {
+    let a = *self;
+    let b = *other;
+    if (a.len() != b.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < a.len()) {
+        if (!a[i].eq(&b[i])) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
 /// The result of `Order.compare`: how the receiver sorts against the other value.
 pub enum Ordering: Eq, Copy, Clone {
     less,
@@ -824,7 +859,9 @@ pub interface Clone {
                         /// SAFETY(init): Initializes payload field at `f.offset()` inside `Uninit<Self>` before `assume_init`.
                         unsafe {
                             let base = memory::transmute<CloneBytePtr>(slot.as_mut_ptr());
-                            let fp = memory::transmute<CloneFieldPtr<F>>(base.add(f.offset()));
+                            let fp = memory::transmute<CloneFieldPtr<F>>(
+                                base.add(f.offset())
+                            );
                             fp.write(move val);
                         }
                     }

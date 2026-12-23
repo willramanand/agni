@@ -968,8 +968,8 @@ void Parser::ParseSignature(Function& f)
         if (!owner.empty())
         {
             implicitOwnerNames = OwnerParams(owner);
-            if (!implicitOwnerNames && !f.m_ConformanceStatement && !f.m_ConformanceQualifier &&
-                f.m_DestructorTarget.empty() &&
+            if (!implicitOwnerNames && !f.m_ConformanceStatement &&
+                (!f.m_ConformanceQualifier || !f.m_OwnerBounds.empty()) && f.m_DestructorTarget.empty() &&
                 (owner == "Slice" || owner == "SliceMut" || owner == "Option" || owner == "Result"))
             {
                 sealedOwnerName = owner;

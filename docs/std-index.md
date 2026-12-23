@@ -178,8 +178,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::net::unix` (31 items, `stdlib/std/net/unix.agni`)
 - `std::net::url` (25 items, `stdlib/std/net/url.agni`)
 - `std::net::wait` (22 items, `stdlib/std/net/wait.agni`)
-- `std::ops` (84 items, `stdlib/std/ops.agni`)
-- `std::option` (2 items, `stdlib/std/option.agni`)
+- `std::ops` (86 items, `stdlib/std/ops.agni`)
+- `std::option` (3 items, `stdlib/std/option.agni`)
 - `std::os` (8 items, `stdlib/std/os.agni`)
 - `std::os::signal` (7 items, `stdlib/std/os/signal.agni`)
 - `std::os::systemd` (6 items, `stdlib/std/os/systemd.agni`)
@@ -5260,6 +5260,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BitNot` | interface | `pub interface BitNot` | Unary `~a`. |
 | `Eq` | interface | `pub interface Eq<Rhs = Self>` | `a == b` and `a != b` (`!=` is `!a.eq(&b)`). |
 | `sv::StringView.eq` | fn | `pub fn sv::StringView.eq(other: &sv::StringView): bool` | `a == b` on borrowed text views: byte equality (no normalization, spec section 10). |
+| `Option.eq` | fn | `pub fn Option<linear ref T: Eq>.eq(other: &Self): bool` | `a == b` on optionals: `null` equals `null`, present values compare via `T.eq`. |
+| `Slice` | fn | `pub fn Slice<T: Eq>::Eq.eq(other: &Self): bool` | Element-wise equality for shared slices (length first, then elements in index order). |
 | `Ordering:` | enum | `pub enum Ordering: Eq, Copy, Clone` | The result of `Order.compare`: how the receiver sorts against the other value. |
 | `Ordering.eq` | fn | `pub fn Ordering.eq(other: &Ordering): bool` | `x == y` on two orderings. |
 | `Deref` | interface | `pub interface Deref` | Shared dereference target contract: returns `&Self::Target` borrowed from `self`. |
@@ -5337,6 +5339,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Option.is_some` | fn | `pub fn Option.is_some(): bool` | `true` if `self` holds a value (`*self != null`). |
 | `Option.is_none` | fn | `pub fn Option.is_none(): bool` | `true` if `self` is `null` (`*self == null`). |
+| `Option.contains` | fn | `pub fn Option<ref T: ops::Eq>.contains(value: &T): bool` | `true` if `self` holds a value equal to `*value` (borrows both operands). |
 
 ## `std::os`
 

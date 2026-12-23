@@ -3658,6 +3658,47 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             return;
         }
+        // Discard hints that leak an uninstantiated callee type parameter (e.g., `make_opt(1)` -> `T?`).
+        const auto k_UnboundHintParam = [&](this const auto& self, const Type& t) -> bool
+        {
+            if (t.m_Form == Type::Form::Parameter)
+            {
+                bool active = false;
+                EachNamedParameter(ActiveTypeParameters(m_Program), t.m_Name.Str(),
+                                   [&](const GenericParam&)
+                                   {
+                                       active = true;
+                                   });
+                return !active;
+            }
+            if (t.m_Element && self(*t.m_Element))
+            {
+                return true;
+            }
+            if (t.m_Error && self(*t.m_Error))
+            {
+                return true;
+            }
+            if (t.m_Params)
+            {
+                for (const auto& param : *t.m_Params)
+                {
+                    if (self(param))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        if (a && k_UnboundHintParam(*a))
+        {
+            a.reset();
+        }
+        if (b && k_UnboundHintParam(*b))
+        {
+            b.reset();
+        }
         {
             // fix-distinct-eq nit: look through references like operator_call (`&D == &D`).
             auto pointee = a ? a : b;
@@ -3755,25 +3796,56 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         };
         const auto k_FailOptionalCompare = [&](const Type& optType, const Type& otherType)
         {
+            const bool k_MatchesPayload = optType.m_Element && otherType == *optType.m_Element;
+            const std::string k_Hint = k_MatchesPayload
+                                           ? "use '.contains(&value)' (from std::option), unwrap with 'if let', or "
+                                             "compare against 'null'"
+                                           : "unwrap with 'if let' or compare against 'null'";
             FailNonthrowing(m_S, "E0102",
                             "cannot compare optional '" + DisplayType(optType) + "' directly with '" +
-                                DisplayType(otherType) + "'; unwrap with 'if let' / '?\?' or compare against 'null'",
+                                DisplayType(otherType) + "'; " + k_Hint,
                             e->m_Span);
         };
-        if (!logical && (op == "==" || op == "!=") && a && b &&
-            ((a->m_Form == Type::Form::Optional) != (b->m_Form == Type::Form::Optional)))
+        const auto k_StripOuterHint = [](const std::optional<Type>& opt) -> const Type*
         {
-            const bool k_LeftIsOpt = a->m_Form == Type::Form::Optional;
-            k_FailOptionalCompare(k_LeftIsOpt ? *a : *b, k_LeftIsOpt ? *b : *a);
+            if (!opt)
+            {
+                return nullptr;
+            }
+            const Type* cur = &*opt;
+            while (cur->Reference() && cur->m_Element && !(cur->Slice() && cur->m_Form == Type::Form::SharedReference))
+            {
+                cur = cur->m_Element.get();
+            }
+            return cur;
+        };
+        const Type* aEq = k_StripOuterHint(a);
+        const Type* bEq = k_StripOuterHint(b);
+        if (!logical && (op == "==" || op == "!=") && aEq && bEq &&
+            ((aEq->m_Form == Type::Form::Optional) != (bEq->m_Form == Type::Form::Optional)))
+        {
+            const bool k_LeftIsOpt = aEq->m_Form == Type::Form::Optional;
+            k_FailOptionalCompare(k_LeftIsOpt ? *aEq : *bEq, k_LeftIsOpt ? *bEq : *aEq);
             return;
         }
+        const bool k_LeftOptUnhinted =
+            !logical && (op == "==" || op == "!=") && aEq && aEq->m_Form == Type::Form::Optional && !bEq;
+        const bool k_RightOptUnhinted =
+            !logical && (op == "==" || op == "!=") && bEq && bEq->m_Form == Type::Form::Optional && !aEq;
+        const auto k_IsCall = [](const E& x)
+        {
+            return x->m_Kind == Expr::Kind::Call || x->m_Kind == Expr::Kind::MethodCall;
+        };
+        const bool k_UnhintedEqCalls =
+            !logical && (op == "==" || op == "!=") && !a && !b && (k_IsCall(e->m_Args[0]) || k_IsCall(e->m_Args[1]));
         if (!checked[0])
         {
             // A shifted Simd keeps the Simd target (operand_target gives a shift operand
             // none); a shifted scalar still gets the lane type, so simd_binary names it.
             const bool k_ShiftedSimd = shift && a && a->Simd();
-            const std::optional<Type> k_LhsTarget =
-                target.Simd() && !k_ShiftedSimd ? k_OperandTarget(a) : std::optional<Type>{target};
+            const std::optional<Type> k_LhsTarget = (k_RightOptUnhinted || k_UnhintedEqCalls) ? std::nullopt
+                                                    : target.Simd() && !k_ShiftedSimd ? k_OperandTarget(a)
+                                                                                      : std::optional<Type>{target};
             if (Aborted())
             {
                 return;
@@ -3786,7 +3858,13 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (!checked[1])
         {
-            const std::optional<Type> k_RhsTarget = k_OperandTarget(b);
+            const std::optional<Type> k_RhsTarget =
+                (k_LeftOptUnhinted || (k_UnhintedEqCalls && e->m_Args[0]->m_Type.m_Form == Type::Form::Optional))
+                    ? std::nullopt
+                : (k_UnhintedEqCalls && e->m_Args[0]->m_Type.Slice() &&
+                   e->m_Args[0]->m_Type.m_Form == Type::Form::SharedReference)
+                    ? std::optional<Type>{e->m_Args[0]->m_Type}
+                    : k_OperandTarget(b);
             if (Aborted())
             {
                 return;
@@ -3825,23 +3903,48 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         // A generic call has no hint (`f.get<u64>(&p) != 7`: the result binds only when the
         // call is checked), so the fallback target typed the literal i32 and an optional
         // operand slipped through to lowering (E9000). Same rejection as the hinted path.
-        const bool k_LeftOpt = e->m_Args[0]->m_Type.m_Form == Type::Form::Optional;
-        const bool k_RightOpt = e->m_Args[1]->m_Type.m_Form == Type::Form::Optional;
+        const auto k_StripOuterForEq = [](const Type& t) -> const Type&
+        {
+            const Type* cur = &t;
+            while (cur->Reference() && cur->m_Element && !(cur->Slice() && cur->m_Form == Type::Form::SharedReference))
+            {
+                cur = cur->m_Element.get();
+            }
+            return *cur;
+        };
+        const Type& lhsEqType = k_StripOuterForEq(e->m_Args[0]->m_Type);
+        const Type& rhsEqType = k_StripOuterForEq(e->m_Args[1]->m_Type);
+        const bool k_LeftOpt = lhsEqType.m_Form == Type::Form::Optional;
+        const bool k_RightOpt = rhsEqType.m_Form == Type::Form::Optional;
         if (!logical && (op == "==" || op == "!=") && (k_LeftOpt != k_RightOpt))
         {
-            k_FailOptionalCompare(k_LeftOpt ? e->m_Args[0]->m_Type : e->m_Args[1]->m_Type,
-                                  k_LeftOpt ? e->m_Args[1]->m_Type : e->m_Args[0]->m_Type);
+            k_FailOptionalCompare(k_LeftOpt ? lhsEqType : rhsEqType, k_LeftOpt ? rhsEqType : lhsEqType);
             return;
+        }
+        const bool k_SameOptEq = k_LeftOpt && k_RightOpt && lhsEqType == rhsEqType;
+        const bool k_SameSliceEq = lhsEqType.Slice() && lhsEqType.m_Form == Type::Form::SharedReference &&
+                                   rhsEqType.Slice() && rhsEqType.m_Form == Type::Form::SharedReference &&
+                                   lhsEqType == rhsEqType;
+        if (!logical && (op == "==" || op == "!=") && (k_SameOptEq || k_SameSliceEq) &&
+            m_Program.LangInterface(LangItem::Eq) != nullptr)
+        {
+            e->m_Args[0]->m_Prechecked = true;
+            e->m_Args[1]->m_Prechecked = true;
+            if (OperatorCall(e, expected))
+            {
+                break;
+            }
+            if (Aborted())
+            {
+                return;
+            }
         }
         if (!logical && target.Numeric() && (k_LeftOpt || k_RightOpt))
         {
             if (op == "==" || op == "!=")
             {
-                FailNonthrowing(m_S, "E0102",
-                                "cannot compare optional '" + DisplayType(e->m_Args[0]->m_Type) + "' with '" +
-                                    DisplayType(e->m_Args[1]->m_Type) +
-                                    "'; unwrap with 'if let' / '?\?' or compare against 'null'",
-                                e->m_Span);
+                k_FailOptionalCompare(k_LeftOpt ? e->m_Args[0]->m_Type : e->m_Args[1]->m_Type,
+                                      k_LeftOpt ? e->m_Args[1]->m_Type : e->m_Args[0]->m_Type);
             }
             else
             {
@@ -3902,7 +4005,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 FailNonthrowing(m_S, "E0102",
                                 "cannot compare optional '" + DisplayType(e->m_Args[0]->m_Type) + "' with '" +
                                     DisplayType(e->m_Args[1]->m_Type) +
-                                    "'; unwrap with 'if let' / '?\?' or compare against 'null'",
+                                    "'; import std::ops for optional equality, unwrap with 'if let', or compare "
+                                    "against 'null'",
                                 e->m_Span);
                 return;
             }

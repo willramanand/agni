@@ -4,6 +4,7 @@
 /// error so `try` can take it.
 module std::option;
 
+import std::ops;
 import std::string::StringView;
 
 /// `true` if `self` holds a value (`*self != null`).
@@ -97,4 +98,12 @@ pub move fn Option.ok_or_else<E, F: FnOnce(): E>(f: F): T fails E {
         return ok(value);
     }
     return err(f());
+}
+
+/// `true` if `self` holds a value equal to `*value` (borrows both operands).
+pub fn Option<ref T: ops::Eq>.contains(value: &T): bool {
+    if let v = self {
+        return v.eq(value);
+    }
+    return false;
 }

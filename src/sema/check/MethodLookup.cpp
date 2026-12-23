@@ -2267,11 +2267,14 @@ auto Checker::ImplMethod(const Type& type, const std::string& name, Span span, b
         auto visitFn = [&](Function& g)
         {
             const bool k_TargetMatch =
-                g.m_MethodType && (*g.m_MethodType == type ||
-                                   (type.m_Form == Type::Form::Optional &&
-                                    g.m_MethodType->m_Form == Type::Form::Optional && g.m_OwnerGenerics == 1) ||
-                                   (type.m_Form == Type::Form::Result && g.m_MethodType->m_Form == Type::Form::Result &&
-                                    g.m_OwnerGenerics == 2));
+                g.m_MethodType &&
+                (*g.m_MethodType == type ||
+                 (type.m_Form == Type::Form::Optional && g.m_MethodType->m_Form == Type::Form::Optional &&
+                  g.m_OwnerGenerics == 1) ||
+                 (type.m_Form == Type::Form::Result && g.m_MethodType->m_Form == Type::Form::Result &&
+                  g.m_OwnerGenerics == 2) ||
+                 (type.Slice() && type.m_Form == Type::Form::SharedReference && g.m_MethodType->Slice() &&
+                  g.m_MethodType->m_Form == Type::Form::SharedReference && g.m_OwnerGenerics == 1));
             if (!g.m_ConformanceStatement || !k_TargetMatch || &g == match)
             {
                 return;

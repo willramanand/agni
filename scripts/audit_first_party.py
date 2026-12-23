@@ -179,7 +179,7 @@ def inspect_file(name, text, findings, bodies, stats):
                 elif code[offset] == ">":
                     depth -= 1
                     if not depth:
-                        suffix = re.match(r"(?:::|\.)(\w+)", code[offset + 1:offset + 512])
+                        suffix = re.match(r"(?:(?:::|\.)\w+)+", code[offset + 1:offset + 512])
                         if suffix:
                             title += suffix[0]
                             method_end = offset + 1 + suffix.end()

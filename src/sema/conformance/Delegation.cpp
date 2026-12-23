@@ -730,6 +730,33 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
                     }
                 }
             }
+            else if ((k_FieldType.m_Form == Type::Form::Optional || k_FieldType.m_Form == Type::Form::Result ||
+                      (k_FieldType.Slice() && k_FieldType.m_Form == Type::Form::SharedReference)) &&
+                     (interfaceArgs.empty() || (interfaceArgs.size() == 1 && interfaceArgs[0] == k_FieldType)))
+            {
+                const auto k_StripOuter = [](const Type* t) -> const Type*
+                {
+                    return (t->Reference() && t->m_Element && !(t->Slice() && t->m_Form == Type::Form::SharedReference))
+                               ? t->m_Element.get()
+                               : t;
+                };
+                for (auto it = program.m_ConformanceMethods.lower_bound({&interface, k_FieldKey, "", ""});
+                     it != program.m_ConformanceMethods.end() && std::get<0>(it->first) == &interface &&
+                     std::get<1>(it->first) == k_FieldKey;
+                     ++it)
+                {
+                    const Function* candidate = it->second.first;
+                    if (std::get<3>(it->first) == r.m_Name && candidate && !candidate->m_Parameters.empty())
+                    {
+                        const Type& methodSelf = *k_StripOuter(&candidate->m_Parameters[0].m_Type);
+                        if (std::get<2>(it->first) == BoundArgumentsText(interface, {}, methodSelf))
+                        {
+                            targetFn = candidate;
+                            break;
+                        }
+                    }
+                }
+            }
         }
         if (targetFn)
         {
@@ -742,6 +769,11 @@ auto SynthesizeDelegatedMethod(Program& program, Unit& unit, const RequirementMa
             {
                 callArgs.push_back(*k_FieldType.m_Element);
                 callArgs.push_back(*k_FieldType.m_Error);
+            }
+            else if (k_FieldType.Slice() && k_FieldType.m_Form == Type::Form::SharedReference &&
+                     k_FieldType.m_Element && k_FieldType.m_Element->m_Element)
+            {
+                callArgs.push_back(*k_FieldType.m_Element->m_Element);
             }
             else if (const auto k_St = program.m_Structures->find(k_FieldType.m_Name);
                      k_St != program.m_Structures->end() && k_St->second->m_InstanceOf)

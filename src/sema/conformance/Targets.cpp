@@ -34,7 +34,8 @@ namespace Agni
 
 auto IsStatementMethodTarget(const Program& program, const Type& t) -> bool
 {
-    if (t.m_Form == Type::Form::Optional || t.m_Form == Type::Form::Result)
+    if (t.m_Form == Type::Form::Optional || t.m_Form == Type::Form::Result ||
+        (t.Slice() && t.m_Form == Type::Form::SharedReference))
     {
         return true;
     }
@@ -143,6 +144,21 @@ auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const State
             Type errT{impl.m_StatementGenerics[1].m_Name};
             errT.m_Form = Type::Form::Parameter;
             return Type::Result(std::move(okT), std::move(errT));
+        }
+        const bool k_IsSlice = impl.m_Target.m_Form == Type::Form::Named && impl.m_Target.m_Name == "Slice" &&
+                               !impl.m_Target.m_Args && !HasScopeItem(unit, "Slice");
+        if (k_IsSlice)
+        {
+            if (impl.m_StatementGenerics.size() != 1 || impl.m_StatementGenerics[0].m_ConstType)
+            {
+                return std::unexpected(FailNonThrowing(*unit.m_Source, "E0102",
+                                                       "`Slice` takes 1 type parameter; conditional conformance "
+                                                       "must match",
+                                                       impl.m_TargetSpan));
+            }
+            Type elem{impl.m_StatementGenerics[0].m_Name};
+            elem.m_Form = Type::Form::Parameter;
+            return Type::Compose(Type::Form::SharedReference, Type::Array(std::move(elem), Type::k_Unsized));
         }
         Module* owner = nullptr;
         auto [structure, enumeration] = impl.m_Target.m_Form == Type::Form::Named

@@ -181,7 +181,7 @@ void Checker::Receiver(E& e, const Type& expected)
     {
         return;
     }
-    if (e->m_Type.Reference())
+    if (e->m_Type.Reference() && e->m_Type != *expected.m_Element)
     {
         if (expected.m_Form == Type::Form::MutableReference && e->m_Type.m_Form != Type::Form::MutableReference)
         {
