@@ -1,0 +1,1067 @@
+/// Package-private AWS-LC helpers, RAII handles, and strict RFC 9881/9935 codecs for ML-KEM and
+/// ML-DSA.
+///
+/// Layer: os.
+module std::crypto::pqc_internal;
+
+import std::collection::array_list::ArrayList;
+import std::crypto::error::CryptoError;
+import std::encoding::pem;
+import std::memory::cleansing::secure_zero;
+import std::memory::secret::SecretBytes;
+import std::string::String;
+import std::string::StringView;
+import std::sys::vendor::awslc as sys;
+
+/// AWS-LC `EVP_PKEY_KEM` key type identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const EVP_PKEY_KEM: c_int = 970;
+/// AWS-LC `NID_MLKEM512` parameter identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const NID_MLKEM512: c_int = 988;
+/// AWS-LC `NID_MLKEM768` parameter identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const NID_MLKEM768: c_int = 989;
+/// AWS-LC `NID_MLKEM1024` parameter identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const NID_MLKEM1024: c_int = 990;
+/// AWS-LC `EVP_PKEY_PQDSA` key type identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const EVP_PKEY_PQDSA: c_int = 993;
+/// AWS-LC `NID_MLDSA44` parameter identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const NID_MLDSA44: c_int = 994;
+/// AWS-LC `NID_MLDSA65` parameter identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const NID_MLDSA65: c_int = 995;
+/// AWS-LC `NID_MLDSA87` parameter identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const NID_MLDSA87: c_int = 996;
+
+/// Maximum standalone DER encoding size accepted by PQC codecs (16 KiB).
+pub(pkg) const MAX_DER_BYTES: usize = 16384;
+/// Maximum standalone PEM encoding size accepted by PQC codecs (32 KiB).
+pub(pkg) const MAX_PEM_BYTES: usize = 32768;
+
+/// PEM encapsulation label for SubjectPublicKeyInfo blocks.
+pub(pkg) const PEM_LABEL_PUBLIC: StringView = "PUBLIC KEY";
+/// PEM encapsulation label for PKCS#8 PrivateKeyInfo blocks.
+pub(pkg) const PEM_LABEL_PRIVATE: StringView = "PRIVATE KEY";
+
+const EMPTY_BYTE: u8 = 0;
+
+/// DER OID content bytes for ML-KEM-512 (`2.16.840.1.101.3.4.4.1`).
+const OID_MLKEM512: u8[9] = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x04, 0x01];
+/// DER OID content bytes for ML-KEM-768 (`2.16.840.1.101.3.4.4.2`).
+const OID_MLKEM768: u8[9] = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x04, 0x02];
+/// DER OID content bytes for ML-KEM-1024 (`2.16.840.1.101.3.4.4.3`).
+const OID_MLKEM1024: u8[9] = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x04, 0x03];
+
+/// DER OID content bytes for ML-DSA-44 (`2.16.840.1.101.3.4.3.17`).
+const OID_MLDSA44: u8[9] = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x11];
+/// DER OID content bytes for ML-DSA-65 (`2.16.840.1.101.3.4.3.18`).
+const OID_MLDSA65: u8[9] = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x12];
+/// DER OID content bytes for ML-DSA-87 (`2.16.840.1.101.3.4.3.19`).
+const OID_MLDSA87: u8[9] = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x13];
+
+/// Key family tag selecting ML-KEM or ML-DSA OID/length tables in DER prechecks.
+pub(pkg) enum Family: Copy {
+    ml_kem,
+    ml_dsa,
+}
+
+/// Initializes AWS-LC crypto globals (idempotent).
+pub(pkg) fn init_crypto() {
+    /// SAFETY(ffi): `CRYPTO_library_init` is idempotent and takes no pointers.
+    unsafe {
+        sys::CRYPTO_library_init();
+    }
+}
+
+/// Clears the calling thread's AWS-LC error queue.
+pub(pkg) fn clear_errors() {
+    /// SAFETY(ffi): `ERR_clear_error` clears thread-local error state and takes no pointers.
+    unsafe {
+        sys::ERR_clear_error();
+    }
+}
+
+/// Returns a non-null `const u8*` for `bytes`, substituting a static byte when `bytes` is empty.
+pub(pkg) fn slice_u8_ptr(bytes: Slice<u8>): (const u8*)? {
+    if (bytes.len() == 0) {
+        /// SAFETY(raw-rw): `EMPTY_BYTE` supplies a valid non-null pointer for zero-length FFI slices.
+        unsafe {
+            return &raw EMPTY_BYTE;
+        }
+    }
+    /// SAFETY(raw-rw): `bytes.len() > 0` ensures `&raw bytes[0]` is valid for `bytes.len()` bytes.
+    unsafe {
+        return &raw bytes[0];
+    }
+}
+
+/// Constant-time equality comparison using AWS-LC `CRYPTO_memcmp`. Lengths are public.
+pub(pkg) fn constant_time_eq(a: Slice<u8>, b: Slice<u8>): bool {
+    let n = a.len();
+    if (n != b.len()) {
+        return false;
+    }
+    if (n == 0) {
+        return true;
+    }
+    /// SAFETY(ffi): `n == a.len() == b.len() > 0`, so both pointers span `n` valid readable bytes.
+    unsafe {
+        return sys::CRYPTO_memcmp(
+            (&raw a[0]).cast<void>(),
+            (&raw b[0]).cast<void>(),
+            n
+        ) == 0;
+    }
+}
+
+/// Wipes `bytes` in place using `std::memory::cleansing::secure_zero`.
+pub(pkg) fn scrub_slice(bytes: SliceMut<u8>) {
+    secure_zero(bytes);
+}
+
+/// Wipes an `ArrayList<u8>` including spare capacity without reallocating.
+pub(pkg) fn scrub_list(bytes: &mut ArrayList<u8>) {
+    bytes.resize_zeroed(bytes.capacity());
+    secure_zero(bytes.as_mut_slice());
+}
+
+// Copies `bytes` into an exact-capacity `ArrayList<u8>` (fails `provider_failed` on OOM).
+pub(pkg) fn copy_bytes_exact(bytes: Slice<u8>): ArrayList<u8> fails CryptoError {
+    var out = ArrayList<u8>::new();
+    match out.try_reserve(bytes.len()) {
+        ok() => {},
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+    out.extend_from_slice(bytes);
+    return ok(out);
+}
+
+/// Checks byte-slice equality.
+pub(pkg) fn bytes_eq(a: Slice<u8>, b: Slice<u8>): bool {
+    if (a.len() != b.len()) {
+        return false;
+    }
+    var i: usize = 0;
+    while (i < a.len()) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+/// Owned AWS-LC `EVP_PKEY*` freed exactly once on drop.
+pub(pkg) struct OwnedPkey {
+    ptr: sys::EVP_PKEY*?;
+}
+
+drop fn OwnedPkey(self: &mut OwnedPkey) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned (or ref-counted via `EVP_PKEY_up_ref`) and released once.
+    unsafe {
+        if let p = self.ptr {
+            sys::EVP_PKEY_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
+// Wraps a newly acquired `EVP_PKEY*` pointer, failing `provider_failed` if null.
+pub(pkg) fn OwnedPkey::from_raw(ptr: sys::EVP_PKEY*?): OwnedPkey fails CryptoError {
+    if (ptr == null) {
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    return ok(OwnedPkey { ptr: ptr });
+}
+
+/// Borrows the underlying non-null `EVP_PKEY*` for internal/X.509 provider calls.
+pub(pkg) fn OwnedPkey.raw_ptr(): sys::EVP_PKEY* {
+    if let p = self.ptr {
+        return p;
+    }
+    assert(false, "OwnedPkey used after move/drop");
+    while (true) {}
+}
+
+// Increments the AWS-LC reference count. ONLY call on immutable public keys, never private keys.
+pub(pkg) fn OwnedPkey.clone_ref(): OwnedPkey fails CryptoError {
+    let p = self.raw_ptr();
+    /// SAFETY(ffi): `p` is a live immutable public `EVP_PKEY*`; `EVP_PKEY_up_ref` returns 1 on success.
+    unsafe {
+        if (sys::EVP_PKEY_up_ref(p) != 1) {
+            clear_errors();
+            return err(CryptoError::provider_failed);
+        }
+        return ok(OwnedPkey { ptr: p });
+    }
+}
+
+/// Returns `EVP_PKEY_id(self)`.
+pub(pkg) fn OwnedPkey.pkey_id(): c_int {
+    let p = self.raw_ptr();
+    /// SAFETY(ffi): `p` is a live `EVP_PKEY*` borrowed from `self`.
+    unsafe {
+        return sys::EVP_PKEY_id(p.cast_const());
+    }
+}
+
+/// Returns `EVP_PKEY_kem_get_type(self)`.
+pub(pkg) fn OwnedPkey.kem_type(): c_int {
+    let p = self.raw_ptr();
+    /// SAFETY(ffi): `p` is a live `EVP_PKEY*` borrowed from `self`.
+    unsafe {
+        return sys::EVP_PKEY_kem_get_type(p.cast_const());
+    }
+}
+
+/// Returns `EVP_PKEY_pqdsa_get_type(self)`.
+pub(pkg) fn OwnedPkey.pqdsa_type(): c_int {
+    let p = self.raw_ptr();
+    /// SAFETY(ffi): `p` is a live `EVP_PKEY*` borrowed from `self`.
+    unsafe {
+        return sys::EVP_PKEY_pqdsa_get_type(p.cast_const());
+    }
+}
+
+// Validates a public key with `EVP_PKEY_public_check`.
+pub(pkg) fn OwnedPkey.check_public() fails CryptoError {
+    let p = self.raw_ptr();
+    var ctx = OwnedPkeyCtx { ptr: null };
+    /// SAFETY(ffi): `p` is a live `EVP_PKEY*`; `OwnedPkeyCtx` frees `ctx` on all exit paths.
+    unsafe {
+        ctx.ptr = sys::EVP_PKEY_CTX_new(p, null);
+    }
+    if (ctx.ptr == null) {
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    var rc: c_int = 0;
+    /// SAFETY(ffi): `ctx.ptr` is non-null and bound to live `p`.
+    unsafe {
+        rc = sys::EVP_PKEY_public_check(ctx.ptr);
+    }
+    if (rc != 1) {
+        clear_errors();
+        return err(CryptoError::malformed);
+    }
+    return ok();
+}
+
+// Extracts exact `expected_len` raw public key bytes from `self`.
+pub(pkg) fn OwnedPkey.get_raw_public_key(expected_len: usize): ArrayList<u8> fails CryptoError {
+    let p = self.raw_ptr();
+    var out = ArrayList<u8>::new();
+    match out.try_reserve(expected_len) {
+        ok() => {},
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+    out.resize_zeroed(expected_len);
+    var out_len: c_size = expected_len as c_size;
+    var rc: c_int = 0;
+    /// SAFETY(ffi): `p` is live and `out` has `expected_len` writable bytes matching `out_len`.
+    unsafe {
+        rc = sys::EVP_PKEY_get_raw_public_key(
+            p.cast_const(),
+            &raw mut out.as_mut_slice()[0],
+            &raw mut out_len
+        );
+    }
+    if (rc != 1 || (out_len as usize) != expected_len) {
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    return ok(out);
+}
+
+// Exports `self` as SubjectPublicKeyInfo DER bytes (bounded by `MAX_DER_BYTES`).
+pub(pkg) fn OwnedPkey.to_spki_der(): ArrayList<u8> fails CryptoError {
+    let p = self.raw_ptr();
+    var buf: u8*? = null;
+    var der_len: c_int = 0;
+    /// SAFETY(ffi): `i2d_PUBKEY` allocates `buf` via `OPENSSL_malloc` when `*outp == null`.
+    unsafe {
+        der_len = sys::i2d_PUBKEY(p.cast_const(), (&raw mut buf).cast<u8*>());
+    }
+    if (der_len <= 0 || buf == null) {
+        /// SAFETY(ffi): Release partially allocated buffer if any.
+        unsafe {
+            if let bp = buf {
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+        }
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    let n = der_len as usize; // ffi: checked positive above.
+    if (n > MAX_DER_BYTES) {
+        /// SAFETY(ffi): `buf` is owned from `i2d_PUBKEY`.
+        unsafe {
+            if let bp = buf {
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+        }
+        return err(CryptoError::invalid_length);
+    }
+    var out = ArrayList<u8>::new();
+    match out.try_reserve(n) {
+        ok() => {},
+        err(_) => {
+            /// SAFETY(ffi): `buf` is owned from `i2d_PUBKEY`.
+            unsafe {
+                if let bp = buf {
+                    sys::OPENSSL_free(bp.cast<void>());
+                }
+            }
+            return err(CryptoError::provider_failed);
+        },
+    }
+    out.resize_zeroed(n);
+    /// SAFETY(ffi): `buf` contains `n` valid readable bytes and `out` has `n` writable bytes.
+    unsafe {
+        if let bp = buf {
+            var i: usize = 0;
+            while (i < n) {
+                out.as_mut_slice()[i] = *bp.add(i);
+                i += 1;
+            }
+            sys::OPENSSL_free(bp.cast<void>());
+        }
+    }
+    return ok(out);
+}
+
+// Exports `self` as SubjectPublicKeyInfo PEM (`PUBLIC KEY`).
+pub(pkg) fn OwnedPkey.to_spki_pem(): String fails CryptoError {
+    let der = try self.to_spki_der();
+    match pem::encode(PEM_LABEL_PUBLIC, der.as_slice()) {
+        ok(s) => {
+            return ok(s);
+        },
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+}
+
+// Exports `self` as seed-only PKCS#8 DER bytes wrapped in `SecretBytes`.
+pub(pkg) fn OwnedPkey.export_pkcs8_der(): SecretBytes fails CryptoError {
+    let p = self.raw_ptr();
+    var p8 = OwnedPkcs8 { ptr: null };
+    /// SAFETY(ffi): `EVP_PKEY2PKCS8` returns an owned `PKCS8_PRIV_KEY_INFO*` freed by `OwnedPkcs8`.
+    unsafe {
+        p8.ptr = sys::EVP_PKEY2PKCS8(p.cast_const());
+    }
+    if (p8.ptr == null) {
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    var buf: u8*? = null;
+    var der_len: c_int = 0;
+    /// SAFETY(ffi): `i2d_PKCS8_PRIV_KEY_INFO` allocates `buf` via `OPENSSL_malloc` on success.
+    unsafe {
+        if let p8p = p8.ptr {
+            der_len = sys::i2d_PKCS8_PRIV_KEY_INFO(
+                p8p.cast_const(),
+                (&raw mut buf).cast<u8*>()
+            );
+        }
+    }
+    if (der_len <= 0 || buf == null) {
+        /// SAFETY(ffi): Free any partial output.
+        unsafe {
+            if let bp = buf {
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+        }
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    let n = der_len as usize; // ffi: checked positive above.
+    if (n > MAX_DER_BYTES) {
+        /// SAFETY(ffi): Cleanse and free native buffer before returning error.
+        unsafe {
+            if let bp = buf {
+                sys::OPENSSL_cleanse(bp.cast<void>(), n);
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+        }
+        return err(CryptoError::invalid_length);
+    }
+    var out = ArrayList<u8>::new();
+    match out.try_reserve(n) {
+        ok() => {},
+        err(_) => {
+            /// SAFETY(ffi): Cleanse and free native buffer before returning error.
+            unsafe {
+                if let bp = buf {
+                    sys::OPENSSL_cleanse(bp.cast<void>(), n);
+                    sys::OPENSSL_free(bp.cast<void>());
+                }
+            }
+            return err(CryptoError::provider_failed);
+        },
+    }
+    out.resize_zeroed(n);
+    /// SAFETY(ffi): Copies `n` bytes from `buf` to `out`, then cleanses and frees `buf`.
+    unsafe {
+        if let bp = buf {
+            var i: usize = 0;
+            while (i < n) {
+                out.as_mut_slice()[i] = *bp.add(i);
+                i += 1;
+            }
+            sys::OPENSSL_cleanse(bp.cast<void>(), n);
+            sys::OPENSSL_free(bp.cast<void>());
+        }
+    }
+    return ok(SecretBytes::from_list(move out));
+}
+
+// Exports `self` as seed-only PKCS#8 PEM (`PRIVATE KEY`) directly into `SecretBytes`.
+// Never passes private key text through ordinary `String`.
+pub(pkg) fn OwnedPkey.export_pkcs8_pem(): SecretBytes fails CryptoError {
+    let p = self.raw_ptr();
+    var p8 = OwnedPkcs8 { ptr: null };
+    /// SAFETY(ffi): `EVP_PKEY2PKCS8` returns an owned `PKCS8_PRIV_KEY_INFO*` freed by `OwnedPkcs8`.
+    unsafe {
+        p8.ptr = sys::EVP_PKEY2PKCS8(p.cast_const());
+    }
+    if (p8.ptr == null) {
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    var bio = OwnedBio { ptr: null };
+    /// SAFETY(ffi): `BIO_new(BIO_s_mem())` allocates a memory BIO freed by `OwnedBio`.
+    unsafe {
+        bio.ptr = sys::BIO_new(sys::BIO_s_mem());
+    }
+    if (bio.ptr == null) {
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    var ok_wr: c_int = 0;
+    /// SAFETY(ffi): `bio.ptr` and `p8.ptr` are non-null live handles.
+    unsafe {
+        ok_wr = sys::PEM_write_bio_PKCS8_PRIV_KEY_INFO(bio.ptr, p8.ptr);
+    }
+    if (ok_wr != 1) {
+        bio.cleanse_contents();
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    var data_ptr: (const u8*)? = null;
+    var data_len: c_size = 0;
+    var rc: c_int = 0;
+    /// SAFETY(ffi): `BIO_mem_contents` borrows the live BIO buffer; we copy and cleanse immediately.
+    unsafe {
+        if let bp = bio.ptr {
+            rc = sys::BIO_mem_contents(
+                bp.cast_const(),
+                (&raw mut data_ptr).cast<(const u8*)>(),
+                &raw mut data_len
+            );
+        }
+    }
+    let n = data_len as usize;
+    if (rc != 1 || data_ptr == null || n == 0 || n > MAX_PEM_BYTES) {
+        bio.cleanse_contents();
+        clear_errors();
+        return err(
+            if (n > MAX_PEM_BYTES) {
+                CryptoError::invalid_length
+            } else {
+                CryptoError::provider_failed
+            }
+        );
+    }
+    var out = ArrayList<u8>::new();
+    match out.try_reserve(n) {
+        ok() => {},
+        err(_) => {
+            bio.cleanse_contents();
+            return err(CryptoError::provider_failed);
+        },
+    }
+    out.resize_zeroed(n);
+    /// SAFETY(ffi): `data_ptr` spans `n` live readable bytes inside `bio.ptr`, copied before cleanse.
+    unsafe {
+        if let dp = data_ptr {
+            var i: usize = 0;
+            while (i < n) {
+                out.as_mut_slice()[i] = *dp.add(i);
+                i += 1;
+            }
+        }
+    }
+    bio.cleanse_contents();
+    return ok(SecretBytes::from_list(move out));
+}
+
+/// Owned AWS-LC `EVP_PKEY_CTX*` freed once on drop.
+pub(pkg) struct OwnedPkeyCtx {
+    pub ptr: sys::EVP_PKEY_CTX*?;
+}
+
+drop fn OwnedPkeyCtx(self: &mut OwnedPkeyCtx) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `EVP_PKEY_CTX_free`.
+    unsafe {
+        if let p = self.ptr {
+            sys::EVP_PKEY_CTX_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
+/// Owned AWS-LC `EVP_MD_CTX*` freed once on drop.
+pub(pkg) struct OwnedMdCtx {
+    pub ptr: sys::EVP_MD_CTX*?;
+}
+
+drop fn OwnedMdCtx(self: &mut OwnedMdCtx) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `EVP_MD_CTX_free`.
+    unsafe {
+        if let p = self.ptr {
+            sys::EVP_MD_CTX_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
+/// Owned AWS-LC `PKCS8_PRIV_KEY_INFO*` freed once on drop.
+pub(pkg) struct OwnedPkcs8 {
+    pub ptr: sys::PKCS8_PRIV_KEY_INFO*?;
+}
+
+drop fn OwnedPkcs8(self: &mut OwnedPkcs8) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `PKCS8_PRIV_KEY_INFO_free`.
+    unsafe {
+        if let p = self.ptr {
+            sys::PKCS8_PRIV_KEY_INFO_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
+/// Owned AWS-LC `BIO*` freed once on drop.
+pub(pkg) struct OwnedBio {
+    pub ptr: sys::BIO*?;
+}
+
+drop fn OwnedBio(self: &mut OwnedBio) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `BIO_free`.
+    unsafe {
+        if let p = self.ptr {
+            sys::BIO_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
+/// Scrubs the internal buffer of a memory BIO via `OPENSSL_cleanse`.
+pub(pkg) fn OwnedBio.cleanse_contents() {
+    if let b = self.ptr {
+        /// SAFETY(ffi): `BIO_mem_contents` yields the internal writable buffer span of `b`.
+        unsafe {
+            var ptr: (const u8*)? = null;
+            var len: c_size = 0;
+            if (sys::BIO_mem_contents(
+                b.cast_const(),
+                (&raw mut ptr).cast<(const u8*)>(),
+                &raw mut len
+            ) == 1) {
+                if let p = ptr {
+                    if (len > 0) {
+                        sys::OPENSSL_cleanse(p.cast_mut().cast<void>(), len);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Parsed strict DER TLV element referencing slices inside the input buffer.
+struct Tlv {
+    tag: u8;
+    content_start: usize;
+    content_end: usize;
+    next: usize;
+}
+
+// Reads one strict canonical DER TLV starting at `pos` within `end` (rejects indefinite and
+// non-minimal lengths).
+fn read_der_tlv(data: Slice<u8>, pos: usize, end: usize): Tlv fails CryptoError {
+    if (pos >= end || end - pos < 2) {
+        return err(CryptoError::malformed);
+    }
+    let tag = data[pos];
+    let len0 = data[pos + 1];
+    var cursor = pos + 2;
+    var length: usize = 0;
+    if ((len0 & 0x80) == 0) {
+        length = len0 as usize;
+    } else {
+        let num_octets = (len0 & 0x7F) as usize;
+        // Reject indefinite length (0x80) and > 4 length bytes.
+        if (num_octets == 0 || num_octets > 4) {
+            return err(CryptoError::malformed);
+        }
+        if (end - cursor < num_octets) {
+            return err(CryptoError::malformed);
+        }
+        // Reject non-minimal leading zero octet.
+        if (data[cursor] == 0) {
+            return err(CryptoError::malformed);
+        }
+        var i: usize = 0;
+        while (i < num_octets) {
+            length = (length << 8) | (data[cursor + i] as usize);
+            i += 1;
+        }
+        // Reject long-form encoding for lengths < 128.
+        if (length < 128) {
+            return err(CryptoError::malformed);
+        }
+        cursor += num_octets;
+    }
+    if (end - cursor < length) {
+        return err(CryptoError::malformed);
+    }
+    return ok(
+        Tlv {
+            tag: tag,
+            content_start: cursor,
+            content_end: cursor + length,
+            next: cursor + length,
+        }
+    );
+}
+
+fn match_oid_index(family: Family, oid: Slice<u8>): usize? {
+    match family {
+        .ml_kem => {
+            if (bytes_eq(oid, &OID_MLKEM512)) {
+                return 0;
+            }
+            if (bytes_eq(oid, &OID_MLKEM768)) {
+                return 1;
+            }
+            if (bytes_eq(oid, &OID_MLKEM1024)) {
+                return 2;
+            }
+            return null;
+        },
+        .ml_dsa => {
+            if (bytes_eq(oid, &OID_MLDSA44)) {
+                return 0;
+            }
+            if (bytes_eq(oid, &OID_MLDSA65)) {
+                return 1;
+            }
+            if (bytes_eq(oid, &OID_MLDSA87)) {
+                return 2;
+            }
+            return null;
+        },
+    }
+}
+
+fn expected_public_len(family: Family, idx: usize): usize {
+    return match family {
+        .ml_kem => match idx {
+            0 => 800,
+            1 => 1184,
+            _ => 1568,
+        },
+        .ml_dsa => match idx {
+            0 => 1312,
+            1 => 1952,
+            _ => 2592,
+        },
+    };
+}
+
+fn expected_seed_len(family: Family): usize {
+    return match family {
+        .ml_kem => 64,
+        .ml_dsa => 32,
+    };
+}
+
+fn nid_for_index(family: Family, idx: usize): c_int {
+    return match family {
+        .ml_kem => match idx {
+            0 => NID_MLKEM512,
+            1 => NID_MLKEM768,
+            _ => NID_MLKEM1024,
+        },
+        .ml_dsa => match idx {
+            0 => NID_MLDSA44,
+            1 => NID_MLDSA65,
+            _ => NID_MLDSA87,
+        },
+    };
+}
+
+// Parses and validates an RFC 9935/9881 SubjectPublicKeyInfo DER buffer, returning the matched
+// parameter-set index (`0..=2`) and raw `EVP_PKEY` handle.
+// Rejects trailing bytes, wrong family OIDs, present AlgorithmIdentifier parameters (including
+// `NULL`), non-zero BIT STRING unused bits, and mismatched public key lengths.
+pub(pkg) fn parse_spki_der(family: Family, der: Slice<u8>): OwnedPkey fails CryptoError {
+    if (der.len() == 0) {
+        return err(CryptoError::malformed);
+    }
+    if (der.len() > MAX_DER_BYTES) {
+        return err(CryptoError::invalid_length);
+    }
+    let outer = try read_der_tlv(der, 0, der.len());
+    if (outer.tag != 0x30 || outer.next != der.len()) {
+        return err(CryptoError::malformed);
+    }
+    let alg = try read_der_tlv(der, outer.content_start, outer.content_end);
+    if (alg.tag != 0x30) {
+        return err(CryptoError::malformed);
+    }
+    let oid_tlv = try read_der_tlv(der, alg.content_start, alg.content_end);
+    // Reject any AlgorithmIdentifier parameters (including ASN.1 NULL).
+    if (oid_tlv.tag != 0x06 || oid_tlv.next != alg.content_end) {
+        return err(CryptoError::malformed);
+    }
+    let oid = der[oid_tlv.content_start..oid_tlv.content_end];
+    let idx = if let found = match_oid_index(
+        family,
+        oid
+    ) {
+        found
+    } else {
+        return err(CryptoError::malformed);
+    };
+    let spk = try read_der_tlv(der, alg.next, outer.content_end);
+    // Reject trailing bytes after subjectPublicKey BIT STRING.
+    if (spk.tag != 0x03 || spk.next != outer.content_end) {
+        return err(CryptoError::malformed);
+    }
+    let spk_len = spk.content_end - spk.content_start;
+    if (spk_len < 1 || der[spk.content_start] != 0x00) {
+        return err(CryptoError::malformed);
+    }
+    let raw_key = der[spk.content_start + 1..spk.content_end];
+    if (raw_key.len() != expected_public_len(family, idx)) {
+        return err(CryptoError::malformed);
+    }
+
+    init_crypto();
+    var p: (const u8*)? = slice_u8_ptr(der);
+    var pkey_opt: sys::EVP_PKEY*? = null;
+    /// SAFETY(ffi): `der` passed full bounds/DER precheck and fits within `c_long` (`<= MAX_DER_BYTES`).
+    unsafe {
+        pkey_opt = sys::d2i_PUBKEY(
+            null,
+            (&raw mut p).cast<(const u8*)>(),
+            der.len() as c_long // ffi: bounded <= MAX_DER_BYTES.
+        );
+    }
+    if (pkey_opt == null) {
+        clear_errors();
+        return err(CryptoError::malformed);
+    }
+    let pkey = try OwnedPkey::from_raw(pkey_opt);
+    let want_nid = nid_for_index(family, idx);
+    let type_ok = match family {
+        .ml_kem => pkey.pkey_id() == EVP_PKEY_KEM && pkey.kem_type() == want_nid,
+        .ml_dsa => pkey.pkey_id() == EVP_PKEY_PQDSA && pkey.pqdsa_type() == want_nid,
+    };
+    if (!type_ok) {
+        return err(CryptoError::malformed);
+    }
+    match family {
+        .ml_kem => {
+            try pkey.check_public();
+        },
+        .ml_dsa => {},
+    }
+    return ok(pkey);
+}
+
+// Validates a strict RFC 9935/9881 seed-only v0 PKCS#8 DER buffer and imports it via AWS-LC.
+// Rejects expanded-only (`0x04`) and combined (`0x30`) private keys with `CryptoError::unsupported`.
+// Rejects trailing bytes, non-v0 version, wrong family OIDs, and `NULL`/present AlgorithmIdentifier
+// parameters with `CryptoError::malformed`.
+pub(pkg) fn parse_seed_pkcs8_der(
+    family: Family,
+    der: Slice<u8>
+): OwnedPkey fails CryptoError {
+    if (der.len() == 0) {
+        return err(CryptoError::malformed);
+    }
+    if (der.len() > MAX_DER_BYTES) {
+        return err(CryptoError::invalid_length);
+    }
+    let outer = try read_der_tlv(der, 0, der.len());
+    if (outer.tag != 0x30 || outer.next != der.len()) {
+        return err(CryptoError::malformed);
+    }
+    let ver = try read_der_tlv(der, outer.content_start, outer.content_end);
+    if (
+        ver.tag != 0x02 || ver.content_end - ver.content_start != 1 ||
+            der[ver.content_start] != 0x00
+    ) {
+        return err(CryptoError::malformed);
+    }
+    let alg = try read_der_tlv(der, ver.next, outer.content_end);
+    if (alg.tag != 0x30) {
+        return err(CryptoError::malformed);
+    }
+    let oid_tlv = try read_der_tlv(der, alg.content_start, alg.content_end);
+    // Reject any AlgorithmIdentifier parameters (including ASN.1 NULL).
+    if (oid_tlv.tag != 0x06 || oid_tlv.next != alg.content_end) {
+        return err(CryptoError::malformed);
+    }
+    let oid = der[oid_tlv.content_start..oid_tlv.content_end];
+    let idx = if let found = match_oid_index(
+        family,
+        oid
+    ) {
+        found
+    } else {
+        return err(CryptoError::malformed);
+    };
+    let priv_octet = try read_der_tlv(der, alg.next, outer.content_end);
+    // Reject optional attributes, publicKey, or trailing bytes.
+    if (priv_octet.tag != 0x04 || priv_octet.next != outer.content_end) {
+        return err(CryptoError::malformed);
+    }
+    let inner = try read_der_tlv(der, priv_octet.content_start, priv_octet.content_end);
+    if (inner.next != priv_octet.content_end) {
+        return err(CryptoError::malformed);
+    }
+    if (inner.tag == 0x04 || inner.tag == 0x30) {
+        return err(CryptoError::unsupported);
+    }
+    if (inner.tag != 0x80) {
+        return err(CryptoError::malformed);
+    }
+    if (inner.content_end - inner.content_start != expected_seed_len(family)) {
+        return err(CryptoError::malformed);
+    }
+
+    init_crypto();
+    var p: (const u8*)? = slice_u8_ptr(der);
+    var p8 = OwnedPkcs8 { ptr: null };
+    /// SAFETY(ffi): `der` passed full bounds/DER precheck and fits within `c_long` (`<= MAX_DER_BYTES`).
+    unsafe {
+        p8.ptr = sys::d2i_PKCS8_PRIV_KEY_INFO(
+            null,
+            (&raw mut p).cast<(const u8*)>(),
+            der.len() as c_long // ffi: bounded <= MAX_DER_BYTES.
+        );
+    }
+    if (p8.ptr == null) {
+        clear_errors();
+        return err(CryptoError::malformed);
+    }
+    var pkey_opt: sys::EVP_PKEY*? = null;
+    /// SAFETY(ffi): `p8.ptr` is a live owned `PKCS8_PRIV_KEY_INFO*`.
+    unsafe {
+        if let p8p = p8.ptr {
+            pkey_opt = sys::EVP_PKCS82PKEY(p8p.cast_const());
+        }
+    }
+    if (pkey_opt == null) {
+        clear_errors();
+        return err(CryptoError::malformed);
+    }
+    let pkey = try OwnedPkey::from_raw(pkey_opt);
+    let want_nid = nid_for_index(family, idx);
+    let type_ok = match family {
+        .ml_kem => pkey.pkey_id() == EVP_PKEY_KEM && pkey.kem_type() == want_nid,
+        .ml_dsa => pkey.pkey_id() == EVP_PKEY_PQDSA && pkey.pqdsa_type() == want_nid,
+    };
+    if (!type_ok) {
+        return err(CryptoError::malformed);
+    }
+    return ok(pkey);
+}
+
+fn is_ascii_ws(b: u8): bool {
+    return b == b' ' || b == b'\t' || b == b'\r' || b == b'\n';
+}
+
+fn b64_val(b: u8): i32 {
+    if (b >= b'A' && b <= b'Z') {
+        return (b - b'A') as i32;
+    }
+    if (b >= b'a' && b <= b'z') {
+        return (b - b'a') as i32 + 26;
+    }
+    if (b >= b'0' && b <= b'9') {
+        return (b - b'0') as i32 + 52;
+    }
+    if (b == b'+') {
+        return 62;
+    }
+    if (b == b'/') {
+        return 63;
+    }
+    return -1;
+}
+
+// Decodes a single strict PEM block directly from raw bytes without allocating a `String`.
+// Rejects inputs > `MAX_PEM_BYTES`, leading/trailing non-whitespace garbage, multiple blocks,
+// wrong label, and invalid base64. Returns decoded bytes wrapped in `SecretBytes` when
+// `secret_scrub` is requested (always wipes temporary buffers on failure).
+pub(pkg) fn decode_single_pem_bytes(
+    pem_bytes: Slice<u8>,
+    expected_label: StringView
+): SecretBytes fails CryptoError {
+    if (pem_bytes.len() == 0) {
+        return err(CryptoError::malformed);
+    }
+    if (pem_bytes.len() > MAX_PEM_BYTES) {
+        return err(CryptoError::invalid_length);
+    }
+    // Trim leading/trailing ASCII whitespace.
+    var start: usize = 0;
+    while (start < pem_bytes.len() && is_ascii_ws(pem_bytes[start])) {
+        start += 1;
+    }
+    var end: usize = pem_bytes.len();
+    while (end > start && is_ascii_ws(pem_bytes[end - 1])) {
+        end -= 1;
+    }
+    let body = pem_bytes[start..end];
+    let begin_p = "-----BEGIN ".bytes();
+    let end_p = "-----END ".bytes();
+    let dashes = "-----".bytes();
+    let label = expected_label.bytes();
+    let hdr_len = begin_p.len() + label.len() + dashes.len();
+    let ftr_len = end_p.len() + label.len() + dashes.len();
+    if (body.len() < hdr_len + ftr_len) {
+        return err(CryptoError::malformed);
+    }
+    if (
+        !bytes_eq(body[0..begin_p.len()], begin_p) ||
+            !bytes_eq(body[begin_p.len()..begin_p.len() + label.len()], label) ||
+            !bytes_eq(body[begin_p.len() + label.len()..hdr_len], dashes)
+    ) {
+        return err(CryptoError::malformed);
+    }
+    var cur = hdr_len;
+    if (cur < body.len() && body[cur] == b'\r') {
+        cur += 1;
+    }
+    if (cur >= body.len() || body[cur] != b'\n') {
+        return err(CryptoError::malformed);
+    }
+    cur += 1;
+
+    let ftr_start = body.len() - ftr_len;
+    if (ftr_start < cur) {
+        return err(CryptoError::malformed);
+    }
+    if (
+        !bytes_eq(body[ftr_start..ftr_start + end_p.len()], end_p) ||
+            !bytes_eq(
+                body[ftr_start + end_p.len()..ftr_start + end_p.len() + label.len()],
+                label
+            ) ||
+            !bytes_eq(
+                body[ftr_start + end_p.len() + label.len()..body.len()],
+                dashes
+            )
+    ) {
+        return err(CryptoError::malformed);
+    }
+    // Footer must start on a fresh line.
+    if (ftr_start == cur || body[ftr_start - 1] != b'\n') {
+        return err(CryptoError::malformed);
+    }
+
+    let b64_region = body[cur..ftr_start];
+    // Collect non-whitespace base64 bytes, rejecting unexpected markers (e.g. multiple blocks).
+    var out = ArrayList<u8>::new();
+    let max_out = ((b64_region.len() / 4) + 1) * 3;
+    let cap = if (max_out < MAX_DER_BYTES) { max_out } else { MAX_DER_BYTES + 1 };
+    match out.try_reserve(cap) {
+        ok() => {},
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+    var quad: u8[4] = [0; 4];
+    var qlen: usize = 0;
+    var saw_pad = false;
+    var i: usize = 0;
+    while (i < b64_region.len()) {
+        let ch = b64_region[i];
+        i += 1;
+        if (is_ascii_ws(ch)) {
+            continue;
+        }
+        if (ch == b'=') {
+            saw_pad = true;
+        } else if (saw_pad || b64_val(ch) < 0) {
+            scrub_slice(&mut quad[..]);
+            scrub_list(&mut out);
+            return err(CryptoError::malformed);
+        }
+        quad[qlen] = ch;
+        qlen += 1;
+        if (qlen == 4) {
+            let v0 = b64_val(quad[0]);
+            let v1 = b64_val(quad[1]);
+            if (v0 < 0 || v1 < 0) {
+                scrub_slice(&mut quad[..]);
+                scrub_list(&mut out);
+                return err(CryptoError::malformed);
+            }
+            let p2 = quad[2] == b'=';
+            let p3 = quad[3] == b'=';
+            if (p2 && !p3) {
+                scrub_slice(&mut quad[..]);
+                scrub_list(&mut out);
+                return err(CryptoError::malformed);
+            }
+            let v2 = if (p2) { 0 } else { b64_val(quad[2]) };
+            let v3 = if (p3) { 0 } else { b64_val(quad[3]) };
+            if (v2 < 0 || v3 < 0) {
+                scrub_slice(&mut quad[..]);
+                scrub_list(&mut out);
+                return err(CryptoError::malformed);
+            }
+            // Reject non-canonical trailing padding bits.
+            if (p2 && (v1 & 0x0F) != 0) {
+                scrub_slice(&mut quad[..]);
+                scrub_list(&mut out);
+                return err(CryptoError::malformed);
+            }
+            if (!p2 && p3 && (v2 & 0x03) != 0) {
+                scrub_slice(&mut quad[..]);
+                scrub_list(&mut out);
+                return err(CryptoError::malformed);
+            }
+            let triple = ((v0 as u32) << 18) | ((v1 as u32) << 12) | ((v2 as u32) << 6) | (v3 as u32);
+            let add_bytes: usize = if (p2) { 1 } else if (p3) { 2 } else { 3 };
+            if (out.len() + add_bytes > MAX_DER_BYTES) {
+                scrub_slice(&mut quad[..]);
+                scrub_list(&mut out);
+                return err(CryptoError::invalid_length);
+            }
+            out.push(((triple >> 16) & 0xFF) as u8);
+            if (!p2) {
+                out.push(((triple >> 8) & 0xFF) as u8);
+            }
+            if (!p3) {
+                out.push((triple & 0xFF) as u8);
+            }
+            qlen = 0;
+        }
+    }
+    scrub_slice(&mut quad[..]);
+    if (qlen != 0 || out.len() == 0) {
+        scrub_list(&mut out);
+        return err(CryptoError::malformed);
+    }
+    return ok(SecretBytes::from_list(move out));
+}

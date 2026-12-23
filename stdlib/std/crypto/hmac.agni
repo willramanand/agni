@@ -156,7 +156,7 @@ mut fn Hmac.reset_internal() {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub mut fn Hmac.finish(out: SliceMut<u8>): usize fails CryptoError {
     let need = self.algorithm.digest_len();
@@ -181,7 +181,7 @@ pub mut fn Hmac.finish(out: SliceMut<u8>): usize fails CryptoError {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails entropy These cases belong to other operations on the shared error type.
+/// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
 pub mut fn Hmac.verify(tag: Slice<u8>) fails CryptoError {
     let need = self.algorithm.digest_len();
     var expected: u8[64] = [0; 64];
@@ -214,7 +214,7 @@ pub mut fn Hmac.verify(tag: Slice<u8>) fails CryptoError {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn mac(
     algorithm: Algorithm,
@@ -232,7 +232,7 @@ pub fn mac(
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails entropy These cases belong to other operations on the shared error type.
+/// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
 pub fn verify_mac(
     algorithm: Algorithm,
     key: Slice<u8>,

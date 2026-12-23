@@ -91,7 +91,7 @@ pub fn Params::default_caps(): Self {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn Params.validate() fails CryptoError {
     if (self.t_cost == 0 || self.p == 0 || self.p > MAX_LANES) {
@@ -242,7 +242,7 @@ fn argon2_impl(
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 // agni:allow(public_excessive_parameters) - RFC 9106 Argon2 low-level parameters
 pub fn argon2(
@@ -262,7 +262,7 @@ pub fn argon2(
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 // agni:allow(public_excessive_parameters) - RFC 9106 Argon2 low-level parameters
 pub fn argon2_using(

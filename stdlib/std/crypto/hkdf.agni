@@ -48,7 +48,7 @@ fn evp_md(alg: Algorithm): (const sys::EVP_MD*)? {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn extract(
     algorithm: Algorithm,
@@ -84,7 +84,7 @@ pub fn extract(
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn expand(
     algorithm: Algorithm,
@@ -122,7 +122,7 @@ pub fn expand(
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn derive(
     algorithm: Algorithm,

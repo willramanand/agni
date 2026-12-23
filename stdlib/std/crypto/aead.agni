@@ -134,7 +134,7 @@ pub fn Key.description(): StringView {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn Key::new(algorithm: Algorithm, bytes: Slice<u8>): Self fails CryptoError {
     if (bytes.len() != algorithm.key_len()) {
@@ -179,7 +179,7 @@ pub fn Key.algorithm(): Algorithm {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn Key.seal(
 
@@ -225,7 +225,7 @@ pub fn Key.seal(
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails entropy These cases belong to other operations on the shared error type.
+/// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
 pub fn Key.open(
 
     nonce: Slice<u8>,
@@ -344,7 +344,7 @@ fn encode_nonce96(prefix: u32, counter: u64): u8[12] {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub mut fn Sealer.seal(
 

@@ -127,7 +127,7 @@ fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails CryptoError {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn P256PublicKey::from_coordinates(
     x_be: Slice<u8>,
@@ -211,7 +211,7 @@ pub fn P256PublicKey::from_coordinates(
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn P256PublicKey::from_sec1(bytes: Slice<u8>): Self fails CryptoError {
     if (bytes.len() != P256_SEC1_UNCOMPRESSED_LEN) {
@@ -231,7 +231,7 @@ pub fn P256PublicKey::from_sec1(bytes: Slice<u8>): Self fails CryptoError {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn P256PublicKey::from_pem(pem: Slice<u8>): Self fails CryptoError {
     if (pem.len() == 0 || pem.len() > MAX_PEM_BYTES) {
@@ -267,7 +267,7 @@ pub fn P256PublicKey::from_pem(pem: Slice<u8>): Self fails CryptoError {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn P256PublicKey::from_x509_der(der: Slice<u8>): Self fails CryptoError {
     if (der.len() == 0 || der.len() > MAX_PEM_BYTES) {
@@ -382,7 +382,7 @@ fn encode_rs_to_der(r: Slice<u8>, s: Slice<u8>, out: &mut u8[72]): usize? {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails entropy These cases belong to other operations on the shared error type.
+/// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
 pub fn P256PublicKey.verify_asn1_der(
 
     msg: Slice<u8>,
@@ -438,7 +438,7 @@ pub fn P256PublicKey.verify_asn1_der(
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails entropy These cases belong to other operations on the shared error type.
+/// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
 pub fn P256PublicKey.verify_es256(
 
     msg: Slice<u8>,

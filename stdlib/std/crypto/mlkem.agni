@@ -1,0 +1,571 @@
+/// ML-KEM post-quantum key encapsulation mechanism (FIPS 203, RFC 9935) over AWS-LC.
+///
+/// Import directly as `std::crypto::mlkem`. Provides the three standardized parameter sets
+/// (`ml_kem_512`, `ml_kem_768`, `ml_kem_1024`), strict RFC 9935 SPKI and seed-only PKCS#8 codecs,
+/// and constant-time-wiped secret types.
+///
+/// Implicit rejection is preserved: `DecapsulationKey.decapsulate` returns a 32-byte
+/// `SharedSecret` for any correctly shaped ciphertext without disclosing validity.
+///
+/// Layer: os.
+module std::crypto::mlkem;
+
+import std::collection::array_list::ArrayList;
+import std::crypto::error::CryptoError;
+import std::crypto::pqc_internal as pqc;
+import std::fmt;
+import std::memory::secret::SecretBytes;
+import std::ops::Eq;
+import std::string::String;
+import std::string::StringView;
+import std::sys::vendor::awslc as sys;
+
+/// Standardized ML-KEM parameter sets (FIPS 203).
+pub enum ParameterSet: Eq, Copy, fmt::Describe {
+    /// ML-KEM-512 (NIST category 1).
+    ml_kem_512,
+    /// ML-KEM-768 (NIST category 3).
+    ml_kem_768,
+    /// ML-KEM-1024 (NIST category 5).
+    ml_kem_1024,
+}
+
+fn set_id(set: ParameterSet): u32 {
+    return match set {
+        .ml_kem_512 => 0,
+        .ml_kem_768 => 1,
+        .ml_kem_1024 => 2,
+    };
+}
+
+fn set_nid(set: ParameterSet): c_int {
+    return match set {
+        .ml_kem_512 => pqc::NID_MLKEM512,
+        .ml_kem_768 => pqc::NID_MLKEM768,
+        .ml_kem_1024 => pqc::NID_MLKEM1024,
+    };
+}
+
+fn set_from_nid(nid: c_int): ParameterSet fails CryptoError {
+    if (nid == pqc::NID_MLKEM512) {
+        return ok(.ml_kem_512);
+    }
+    if (nid == pqc::NID_MLKEM768) {
+        return ok(.ml_kem_768);
+    }
+    if (nid == pqc::NID_MLKEM1024) {
+        return ok(.ml_kem_1024);
+    }
+    return err(CryptoError::malformed);
+}
+
+/// Equality check for ML-KEM parameter sets.
+pub fn ParameterSet::Eq.eq(other: &Self): bool {
+    return set_id(*self) == set_id(*other);
+}
+
+/// Human-readable canonical name of the ML-KEM parameter set.
+pub fn ParameterSet.description(): StringView {
+    return match self {
+        .ml_kem_512 => "ML-KEM-512",
+        .ml_kem_768 => "ML-KEM-768",
+        .ml_kem_1024 => "ML-KEM-1024",
+    };
+}
+
+/// Encapsulation (public) key length in bytes.
+pub fn ParameterSet.public_key_len(): usize {
+    return match self {
+        .ml_kem_512 => 800,
+        .ml_kem_768 => 1184,
+        .ml_kem_1024 => 1568,
+    };
+}
+
+/// Expanded decapsulation (private) key length in bytes.
+pub fn ParameterSet.private_key_len(): usize {
+    return match self {
+        .ml_kem_512 => 1632,
+        .ml_kem_768 => 2400,
+        .ml_kem_1024 => 3168,
+    };
+}
+
+/// Seed length in bytes for portable RFC 9935 seed-only private keys (64 bytes for all sets).
+pub fn ParameterSet.seed_len(): usize {
+    discard self;
+    return 64;
+}
+
+/// Ciphertext length in bytes produced by encapsulation.
+pub fn ParameterSet.ciphertext_len(): usize {
+    return match self {
+        .ml_kem_512 => 768,
+        .ml_kem_768 => 1088,
+        .ml_kem_1024 => 1568,
+    };
+}
+
+/// Shared secret length in bytes (32 bytes for all ML-KEM sets).
+pub fn ParameterSet.shared_secret_len(): usize {
+    discard self;
+    return 32;
+}
+
+/// An ML-KEM ciphertext carrying its parameter set tag.
+pub struct Ciphertext: Eq, fmt::Describe {
+    set: ParameterSet;
+    bytes: ArrayList<u8>;
+}
+
+/// Returns an owned copy of `self`.
+pub fn Ciphertext.clone(): Ciphertext {
+    var out = ArrayList<u8>::with_capacity(self.bytes.len());
+    out.extend_from_slice(self.bytes.as_slice());
+    return Ciphertext { set: self.set, bytes: move out };
+}
+
+/// Equality check for ciphertexts (same parameter set and identical bytes).
+pub fn Ciphertext::Eq.eq(other: &Self): bool {
+    return self.set == other.set &&
+        pqc::bytes_eq(self.bytes.as_slice(), other.bytes.as_slice());
+}
+
+/// Parameter-set description for the ciphertext (never prints ciphertext bytes).
+pub fn Ciphertext.description(): StringView {
+    return match self.set {
+        .ml_kem_512 => "Ciphertext(ML-KEM-512)",
+        .ml_kem_768 => "Ciphertext(ML-KEM-768)",
+        .ml_kem_1024 => "Ciphertext(ML-KEM-1024)",
+    };
+}
+
+/// Parameter set associated with this ciphertext.
+pub fn Ciphertext.parameter_set(): ParameterSet {
+    return self.set;
+}
+
+/// Borrows the raw ciphertext bytes.
+pub fn Ciphertext.as_bytes(): Slice<u8> {
+    return self.bytes.as_slice();
+}
+
+/// Validates shape and copies raw ciphertext bytes for `set`.
+/// Does not authenticate the ciphertext.
+/// @fails invalid_length `bytes.len()` does not equal `set.ciphertext_len()`.
+/// @fails provider_failed Backing storage could not be allocated.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Ciphertext::from_bytes(
+    set: ParameterSet,
+    bytes: Slice<u8>
+): Ciphertext fails CryptoError {
+    if (bytes.len() != set.ciphertext_len()) {
+        return err(CryptoError::invalid_length);
+    }
+    let copied = try pqc::copy_bytes_exact(bytes);
+    return ok(Ciphertext { set: set, bytes: move copied });
+}
+
+/// A move-only 32-byte ML-KEM shared secret.
+///
+/// Omits `Copy`, `Plain`, `clone`, and `Eq`. Scrubs its bytes with `OPENSSL_cleanse` on drop and
+/// formats as `"SharedSecret(redacted)"`.
+pub struct SharedSecret: fmt::Describe {
+    bytes: u8[32];
+}
+
+drop fn SharedSecret(self: &mut SharedSecret) {
+    /// SAFETY(ffi): `&mut self` grants exclusive access to scrub the 32-byte shared secret via `OPENSSL_cleanse`.
+    unsafe {
+        sys::OPENSSL_cleanse((&raw mut self.bytes[0]).cast<void>(), 32);
+    }
+}
+
+/// Prints `"SharedSecret(redacted)"` so secret bytes never appear in logs or diagnostics.
+pub fn SharedSecret.description(): StringView {
+    discard self;
+    return "SharedSecret(redacted)";
+}
+
+/// Borrows the 32-byte shared secret for immediate use by an established protocol or KDF.
+pub fn SharedSecret.expose(): Slice<u8> {
+    return (&self.bytes)[0..32];
+}
+
+/// Length of the shared secret in bytes (always 32).
+pub fn SharedSecret.len(): usize {
+    discard self;
+    return 32;
+}
+
+/// Compares this shared secret against `other` in constant time via AWS-LC `CRYPTO_memcmp`.
+pub fn SharedSecret.matches(other: Slice<u8>): bool {
+    return pqc::constant_time_eq((&self.bytes)[0..32], other);
+}
+
+/// Output of ML-KEM encapsulation: a public ciphertext and a move-only shared secret.
+pub struct Encapsulation {
+    /// Public ciphertext to transmit to the decapsulation key holder.
+    pub ciphertext: Ciphertext;
+    /// Move-only 32-byte shared secret established by encapsulation.
+    pub shared_secret: SharedSecret;
+}
+
+/// An immutable ML-KEM encapsulation (public) key backed by AWS-LC.
+pub struct EncapsulationKey: Eq, fmt::Describe {
+    pkey: pqc::OwnedPkey;
+    set: ParameterSet;
+    bytes: ArrayList<u8>;
+}
+
+/// Returns a cheap independently owned handle sharing the immutable provider key.
+pub fn EncapsulationKey.clone(): EncapsulationKey {
+    let pkey_res = self.pkey.clone_ref();
+    var cloned_pkey_opt: pqc::OwnedPkey? = null;
+    match move pkey_res {
+        ok(k) => {
+            cloned_pkey_opt = move k;
+        },
+        err(_) => {
+            assert(false, "EVP_PKEY_up_ref failed on immutable EncapsulationKey");
+            while (true) {}
+        },
+    }
+    if let cloned_pkey = move cloned_pkey_opt {
+        var out_bytes = ArrayList<u8>::with_capacity(self.bytes.len());
+        out_bytes.extend_from_slice(self.bytes.as_slice());
+        return EncapsulationKey {
+            pkey: move cloned_pkey,
+            set: self.set,
+            bytes: move out_bytes,
+        };
+    }
+    assert(false, "unreachable");
+    while (true) {}
+}
+
+/// Equality check for public encapsulation keys (same parameter set and identical bytes).
+pub fn EncapsulationKey::Eq.eq(other: &Self): bool {
+    return self.set == other.set &&
+        pqc::bytes_eq(self.bytes.as_slice(), other.bytes.as_slice());
+}
+
+/// Human-readable description naming the parameter set (never prints key bytes).
+pub fn EncapsulationKey.description(): StringView {
+    return match self.set {
+        .ml_kem_512 => "EncapsulationKey(ML-KEM-512)",
+        .ml_kem_768 => "EncapsulationKey(ML-KEM-768)",
+        .ml_kem_1024 => "EncapsulationKey(ML-KEM-1024)",
+    };
+}
+
+/// Parameter set of this encapsulation key.
+pub fn EncapsulationKey.parameter_set(): ParameterSet {
+    return self.set;
+}
+
+/// Borrows the raw FIPS 203 public key bytes.
+pub fn EncapsulationKey.as_bytes(): Slice<u8> {
+    return self.bytes.as_slice();
+}
+
+fn encapsulation_key_from_pkey(pkey: pqc::OwnedPkey): EncapsulationKey fails CryptoError {
+    if (pkey.pkey_id() != pqc::EVP_PKEY_KEM) {
+        return err(CryptoError::malformed);
+    }
+    let set = try set_from_nid(pkey.kem_type());
+    let pub_bytes = try pkey.get_raw_public_key(set.public_key_len());
+    return ok(EncapsulationKey { pkey: move pkey, set: set, bytes: move pub_bytes });
+}
+
+/// Imports and validates a raw FIPS 203 ML-KEM public key for `set`.
+/// @fails invalid_length `bytes.len()` does not match `set.public_key_len()`.
+/// @fails malformed Provider rejected the public key encoding or failed `EVP_PKEY_public_check`.
+/// @fails provider_failed Provider allocation or raw extraction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn EncapsulationKey::from_bytes(
+    set: ParameterSet,
+    bytes: Slice<u8>
+): EncapsulationKey fails CryptoError {
+    if (bytes.len() != set.public_key_len()) {
+        return err(CryptoError::invalid_length);
+    }
+    pqc::init_crypto();
+    var pkey_opt: sys::EVP_PKEY*? = null;
+    /// SAFETY(ffi): `bytes.len() == set.public_key_len() > 0`, so `slice_u8_ptr` spans valid key bytes.
+    unsafe {
+        pkey_opt = sys::EVP_PKEY_kem_new_raw_public_key(
+            set_nid(set),
+            pqc::slice_u8_ptr(bytes),
+            bytes.len()
+        );
+    }
+    if (pkey_opt == null) {
+        pqc::clear_errors();
+        return err(CryptoError::malformed);
+    }
+    let pkey = try pqc::OwnedPkey::from_raw(pkey_opt);
+    try pkey.check_public();
+    let copied = try pqc::copy_bytes_exact(bytes);
+    return ok(EncapsulationKey { pkey: move pkey, set: set, bytes: move copied });
+}
+
+/// Parses and validates an RFC 9935 SubjectPublicKeyInfo DER ML-KEM public key.
+/// @fails invalid_length Input exceeds the 16 KiB DER limit.
+/// @fails malformed Trailing bytes, wrong OID, present parameters (including `NULL`), or invalid
+/// public key encoding.
+/// @fails provider_failed Provider allocation or raw extraction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn EncapsulationKey::from_spki_der(bytes: Slice<u8>): EncapsulationKey fails CryptoError {
+    let pkey = try pqc::parse_spki_der(.ml_kem, bytes);
+    return encapsulation_key_from_pkey(move pkey);
+}
+
+/// Exports this public key as RFC 9935 SubjectPublicKeyInfo DER bytes.
+/// @fails invalid_length Encoded output exceeded the 16 KiB DER limit.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn EncapsulationKey.to_spki_der(): ArrayList<u8> fails CryptoError {
+    return self.pkey.to_spki_der();
+}
+
+/// Parses and validates a single `PUBLIC KEY` PEM block containing an RFC 9935 ML-KEM SPKI key.
+/// @fails invalid_length Input exceeds the 32 KiB PEM limit or decoded DER exceeds 16 KiB.
+/// @fails malformed Wrong label, multiple blocks, trailing data, invalid Base64, or invalid SPKI.
+/// @fails provider_failed Provider allocation or raw extraction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn EncapsulationKey::from_spki_pem(pem: Slice<u8>): EncapsulationKey fails CryptoError {
+    let der = try pqc::decode_single_pem_bytes(pem, pqc::PEM_LABEL_PUBLIC);
+    return EncapsulationKey::from_spki_der(der.expose());
+}
+
+/// Exports this public key as a `PUBLIC KEY` PEM block containing RFC 9935 SPKI.
+/// @fails invalid_length Encoded DER exceeded the 16 KiB limit.
+/// @fails provider_failed Provider or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn EncapsulationKey.to_spki_pem(): String fails CryptoError {
+    return self.pkey.to_spki_pem();
+}
+
+/// Encapsulates a fresh 32-byte shared secret against `self`.
+/// @fails provider_failed Provider encapsulation failed or returned unexpected output lengths.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn EncapsulationKey.encapsulate(): Encapsulation fails CryptoError {
+    let ct_len = self.set.ciphertext_len();
+    var ct_buf = ArrayList<u8>::new();
+    match ct_buf.try_reserve(ct_len) {
+        ok() => {},
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+    ct_buf.resize_zeroed(ct_len);
+    var secret = SharedSecret { bytes: [0; 32] };
+    var got_ct: c_size = ct_len as c_size;
+    var got_ss: c_size = 32;
+
+    var ctx = pqc::OwnedPkeyCtx { ptr: null };
+    /// SAFETY(ffi): `self.pkey.raw_ptr()` is a live immutable public key; `OwnedPkeyCtx` frees `ctx`.
+    unsafe {
+        ctx.ptr = sys::EVP_PKEY_CTX_new(self.pkey.raw_ptr(), null);
+    }
+    if (ctx.ptr == null) {
+        pqc::clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    var rc: c_int = 0;
+    /// SAFETY(ffi): `ct_buf` has `ct_len` writable bytes and `secret.bytes` has 32 writable bytes matching `got_ct`/`got_ss`.
+    unsafe {
+        rc = sys::EVP_PKEY_encapsulate(
+            ctx.ptr,
+            &raw mut ct_buf.as_mut_slice()[0],
+            &raw mut got_ct,
+            &raw mut secret.bytes[0],
+            &raw mut got_ss
+        );
+    }
+    if (rc != 1 || (got_ct as usize) != ct_len || (got_ss as usize) != 32) {
+        pqc::clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    return ok(
+        Encapsulation {
+            ciphertext: Ciphertext { set: self.set, bytes: move ct_buf },
+            shared_secret: move secret,
+        }
+    );
+}
+
+/// A move-only ML-KEM decapsulation (private) key backed by AWS-LC.
+///
+/// Omits `Copy`, `Plain`, `clone`, and `Eq`. Formats as `"DecapsulationKey(redacted)"` and
+/// releases its provider-owned private key handle on drop.
+pub struct DecapsulationKey: fmt::Describe {
+    pkey: pqc::OwnedPkey;
+    pub_key: EncapsulationKey;
+}
+
+/// Prints `"DecapsulationKey(redacted)"` so private key material never appears in logs.
+pub fn DecapsulationKey.description(): StringView {
+    discard self;
+    return "DecapsulationKey(redacted)";
+}
+
+fn decapsulation_key_from_pkey(pkey: pqc::OwnedPkey): DecapsulationKey fails CryptoError {
+    if (pkey.pkey_id() != pqc::EVP_PKEY_KEM) {
+        return err(CryptoError::malformed);
+    }
+    let set = try set_from_nid(pkey.kem_type());
+    let pub_bytes = try pkey.get_raw_public_key(set.public_key_len());
+    let pub_key = try EncapsulationKey::from_bytes(set, pub_bytes.as_slice());
+    return ok(DecapsulationKey { pkey: move pkey, pub_key: move pub_key });
+}
+
+/// Generates a fresh ML-KEM decapsulation key for `set` using AWS-LC key generation.
+/// @fails provider_failed Key generation or cached public key extraction failed.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey::generate(set: ParameterSet): DecapsulationKey fails CryptoError {
+    pqc::init_crypto();
+    var ctx = pqc::OwnedPkeyCtx { ptr: null };
+    /// SAFETY(ffi): `OwnedPkeyCtx` owns and frees the allocated `EVP_PKEY_CTX*`.
+    unsafe {
+        ctx.ptr = sys::EVP_PKEY_CTX_new_id(pqc::EVP_PKEY_KEM, null);
+    }
+    if (ctx.ptr == null) {
+        pqc::clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    var pkey_opt: sys::EVP_PKEY*? = null;
+    var ok_gen: c_int = 0;
+    /// SAFETY(ffi): `ctx.ptr` is non-null; `EVP_PKEY_keygen` initializes `pkey_opt` on success.
+    unsafe {
+        if (
+            sys::EVP_PKEY_keygen_init(ctx.ptr) == 1 &&
+                sys::EVP_PKEY_CTX_kem_set_params(ctx.ptr, set_nid(set)) == 1
+        ) {
+            ok_gen = sys::EVP_PKEY_keygen(
+                ctx.ptr,
+                (&raw mut pkey_opt).cast<sys::EVP_PKEY*>()
+            );
+        }
+    }
+    if (ok_gen != 1 || pkey_opt == null) {
+        /// SAFETY(ffi): Free partially initialized key if any.
+        unsafe {
+            if let kp = pkey_opt {
+                sys::EVP_PKEY_free(kp);
+            }
+        }
+        pqc::clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    let pkey = try pqc::OwnedPkey::from_raw(pkey_opt);
+    return decapsulation_key_from_pkey(move pkey);
+}
+
+/// Parameter set of this decapsulation key.
+pub fn DecapsulationKey.parameter_set(): ParameterSet {
+    return self.pub_key.set;
+}
+
+/// Returns an independently owned handle to the cached public encapsulation key (infallible).
+pub fn DecapsulationKey.encapsulation_key(): EncapsulationKey {
+    return self.pub_key.clone();
+}
+
+/// Decapsulates `ciphertext`, preserving FIPS 203 implicit rejection.
+/// Never exposes a ciphertext validity signal.
+/// @fails params_out_of_range `ciphertext.parameter_set()` does not match `self.parameter_set()`.
+/// @fails invalid_length `ciphertext` byte length does not match the parameter set.
+/// @fails provider_failed Provider decapsulation failed.
+/// @fails bad_signature,authentication_failed,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey.decapsulate(ciphertext: &Ciphertext): SharedSecret fails CryptoError {
+    if (ciphertext.set != self.pub_key.set) {
+        return err(CryptoError::params_out_of_range);
+    }
+    let want_ct = self.pub_key.set.ciphertext_len();
+    if (ciphertext.bytes.len() != want_ct) {
+        return err(CryptoError::invalid_length);
+    }
+    var secret = SharedSecret { bytes: [0; 32] };
+    var got_ss: c_size = 32;
+    var ctx = pqc::OwnedPkeyCtx { ptr: null };
+    /// SAFETY(ffi): `self.pkey.raw_ptr()` is a live private key; `OwnedPkeyCtx` frees `ctx`.
+    unsafe {
+        ctx.ptr = sys::EVP_PKEY_CTX_new(self.pkey.raw_ptr(), null);
+    }
+    if (ctx.ptr == null) {
+        pqc::clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    var rc: c_int = 0;
+    /// SAFETY(ffi): `secret.bytes` has 32 writable bytes and `ciphertext.bytes` has `want_ct` readable bytes.
+    unsafe {
+        rc = sys::EVP_PKEY_decapsulate(
+            ctx.ptr,
+            &raw mut secret.bytes[0],
+            &raw mut got_ss,
+            pqc::slice_u8_ptr(ciphertext.bytes.as_slice()),
+            want_ct
+        );
+    }
+    if (rc != 1 || (got_ss as usize) != 32) {
+        pqc::clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    return ok(secret);
+}
+
+/// Imports an RFC 9935 seed-only v0 PKCS#8 DER ML-KEM private key.
+/// @fails invalid_length Input exceeds the 16 KiB DER limit.
+/// @fails unsupported Expanded-only or combined PKCS#8 private key format.
+/// @fails malformed Trailing bytes, non-v0 version, wrong OID, present parameters, or invalid seed.
+/// @fails provider_failed Provider allocation or cached public key extraction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey::from_pkcs8_der(bytes: Slice<u8>): DecapsulationKey fails CryptoError {
+    let pkey = try pqc::parse_seed_pkcs8_der(.ml_kem, bytes);
+    return decapsulation_key_from_pkey(move pkey);
+}
+
+/// Exports this private key as RFC 9935 seed-only PKCS#8 DER wrapped in `SecretBytes`.
+/// The exported DER is unencrypted sensitive key material.
+/// @fails invalid_length Encoded output exceeded the 16 KiB DER limit.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey.export_pkcs8_der(): SecretBytes fails CryptoError {
+    return self.pkey.export_pkcs8_der();
+}
+
+/// Imports a single `PRIVATE KEY` PEM block containing an RFC 9935 seed-only ML-KEM private key.
+/// Never routes private key text through ordinary `String`.
+/// @fails invalid_length Input exceeds the 32 KiB PEM limit or decoded DER exceeds 16 KiB.
+/// @fails unsupported Expanded-only or combined PKCS#8 private key format.
+/// @fails malformed Wrong label, multiple blocks, trailing data, invalid Base64, or invalid DER.
+/// @fails provider_failed Provider allocation or cached public key extraction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey::from_pkcs8_pem(pem: Slice<u8>): DecapsulationKey fails CryptoError {
+    let der = try pqc::decode_single_pem_bytes(pem, pqc::PEM_LABEL_PRIVATE);
+    return DecapsulationKey::from_pkcs8_der(der.expose());
+}
+
+/// Exports this private key as an unencrypted `PRIVATE KEY` PEM block inside `SecretBytes`.
+/// Never routes private key text through ordinary `String`.
+/// @fails invalid_length Encoded output exceeded the 32 KiB PEM limit.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey.export_pkcs8_pem(): SecretBytes fails CryptoError {
+    return self.pkey.export_pkcs8_pem();
+}

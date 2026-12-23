@@ -69,7 +69,7 @@ pub fn ScryptParams::with_max_mem(log_n: u8, r: u32, p: u32, max_mem: usize): Se
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn scrypt(
     password: Slice<u8>,

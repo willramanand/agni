@@ -92,7 +92,7 @@ pub fn Secret::from_bytes(bytes: &u8[32]): Self {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed These cases belong to other operations on the shared
+/// @fails bad_signature,authentication_failed,provider_failed These cases belong to other operations on the shared
 /// error type.
 pub fn Secret::generate(): Secret fails CryptoError {
     var raw: u8[32] = [0; 32];
@@ -124,7 +124,7 @@ pub fn Secret.public_key(): PublicKey {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn Secret.diffie_hellman(peer: &PublicKey): SharedSecret fails CryptoError {
     var shared: u8[32] = [0; 32];

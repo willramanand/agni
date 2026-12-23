@@ -135,7 +135,7 @@ drop fn RsaPublicKey(self: &mut RsaPublicKey) {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn RsaPublicKey::from_pem(pem: Slice<u8>): Self fails CryptoError {
     if (pem.len() == 0 || pem.len() > MAX_PEM_BYTES) {
@@ -179,7 +179,7 @@ pub fn RsaPublicKey::from_pem(pem: Slice<u8>): Self fails CryptoError {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn RsaPublicKey::from_components(
     n_be: Slice<u8>,
@@ -267,7 +267,7 @@ pub fn RsaPublicKey::from_components(
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,entropy These cases belong to other operations on the
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn RsaPublicKey::from_x509_der(der: Slice<u8>): Self fails CryptoError {
     if (der.len() == 0 || der.len() > MAX_PEM_BYTES) {
@@ -342,7 +342,7 @@ pub fn RsaPublicKey.max_message_len(hash: OaepHash): usize {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed These cases belong to other operations on the shared
+/// @fails bad_signature,authentication_failed,provider_failed These cases belong to other operations on the shared
 /// error type.
 pub fn RsaPublicKey.encrypt_oaep(
 
@@ -409,7 +409,7 @@ pub fn RsaPublicKey.encrypt_oaep(
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails entropy These cases belong to other operations on the shared error type.
+/// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
 pub fn RsaPublicKey.verify_pkcs1v15(
 
     hash: RsaSigHash,

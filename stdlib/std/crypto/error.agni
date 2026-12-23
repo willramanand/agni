@@ -16,6 +16,7 @@ pub enum CryptoError: fmt::Describe, Copy {
     params_out_of_range,
     malformed,
     unsupported,
+    provider_failed,
     entropy { pub error: io_error::IoError },
 }
 
@@ -28,6 +29,7 @@ pub fn CryptoError.description(): StringView {
         .params_out_of_range => "cryptographic parameters out of range",
         .malformed => "malformed cryptographic encoding",
         .unsupported => "unsupported cryptographic algorithm or parameter",
+        .provider_failed => "cryptographic provider operation failed",
         .entropy { error } => error.description(),
     };
 }

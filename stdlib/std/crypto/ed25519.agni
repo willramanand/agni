@@ -85,7 +85,7 @@ pub fn VerifyingKey.as_bytes(): &u8[32] {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails entropy These cases belong to other operations on the shared error type.
+/// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
 pub fn VerifyingKey.verify(message: Slice<u8>, signature: &Signature) fails CryptoError {
     var ok_sig: c_int = 0;
     /// SAFETY(ffi): `data_ptr(message)` is valid for `message.len()`, `signature.bytes` is 64B, and `self.bytes` is 32B for `ED25519_verify`.
@@ -146,7 +146,7 @@ pub fn SigningKey::from_seed(seed: &u8[32]): Self {
 /// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
 /// satisfy the operation’s requirements.
 /// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed These cases belong to other operations on the shared
+/// @fails bad_signature,authentication_failed,provider_failed These cases belong to other operations on the shared
 /// error type.
 pub fn SigningKey::generate(): SigningKey fails CryptoError {
     var seed: u8[32] = [0; 32];
