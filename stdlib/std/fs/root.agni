@@ -2422,9 +2422,7 @@ fn posix_root_dir_open_err(
                 return denied();
             }
         },
-        err(_) => {
-            // Fall through to report the original openat error code.
-        },
+        err(_e) => {}, // fallback: report the original openat error code
     }
     return root_fail_of(code);
 }
