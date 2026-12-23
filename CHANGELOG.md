@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0
+
+- fix(borrow,stdlib,tests): satisfy lang-item-inventory, l5-5-naming, and diagnostics-a7 ([80f5ccdcd](https://github.com/willramanand/agni/commit/80f5ccdcd101d43ea231214591593079d71ca259))
+- fix(stdlib,docs,tests): align RefCell SAFETY(owner) tags, stdlib audit limit, and FR-257/FR-263 expectations ([779150d05](https://github.com/willramanand/agni/commit/779150d05ecaf9c78864d7e9d552b4e1eb52f732))
+- feat(compiler,stdlib): Kiln batch 3 fixes (const-for export, borrows, match consts, SIMD fast/bitmask, fs locks, RefCell) ([7c3a8026b](https://github.com/willramanand/agni/commit/7c3a8026b667ab6be0c643391b398fe37d37fa61))
+
 ## 0.11.1
 
 - fix(perf-gate): update Linux link\_input\_bytes baseline for -fPIC runtime (+264 B) ([55778b7f4](https://github.com/willramanand/agni/commit/55778b7f4273d959fc5ab5b2b915cec2feaa23ab))
