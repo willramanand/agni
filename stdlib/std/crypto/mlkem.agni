@@ -353,6 +353,16 @@ pub fn EncapsulationKey.to_spki_pem(): String fails CryptoError {
     return self.pkey.to_spki_pem();
 }
 
+/// Computes the SHA-256 fingerprint of this key's RFC 9935 SubjectPublicKeyInfo DER encoding.
+/// @fails invalid_length Encoded DER exceeded the 16 KiB limit.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn EncapsulationKey.spki_sha256(): u8[32] fails CryptoError {
+    let der = try self.to_spki_der();
+    return ok(pqc::spki_sha256_from_der(der.as_slice()));
+}
+
 /// Encapsulates a fresh 32-byte shared secret against `self`.
 /// @fails provider_failed Provider encapsulation failed or returned unexpected output lengths.
 /// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
@@ -568,4 +578,112 @@ pub fn DecapsulationKey::from_pkcs8_pem(pem: Slice<u8>): DecapsulationKey fails 
 /// Unused on this operation; part of the shared `CryptoError` type.
 pub fn DecapsulationKey.export_pkcs8_pem(): SecretBytes fails CryptoError {
     return self.pkey.export_pkcs8_pem();
+}
+
+/// Decrypts and imports a PBES2-encrypted PKCS#8 DER ML-KEM private key, preserving strict
+/// RFC 9935 seed-only v0 validation on the decrypted `PrivateKeyInfo`.
+/// @fails invalid_length Input exceeds 16 KiB DER limit or passphrase is empty/oversized.
+/// @fails authentication_failed Decryption failed (wrong passphrase or corrupted ciphertext).
+/// @fails unsupported Expanded-only or combined PKCS#8 private key format.
+/// @fails malformed Trailing bytes, invalid envelope, non-v0 version, wrong OID, or invalid seed.
+/// @fails provider_failed Provider allocation or cached public key extraction failed.
+/// @fails bad_signature,params_out_of_range,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey::from_encrypted_pkcs8_der(
+    bytes: Slice<u8>,
+    passphrase: Slice<u8>
+): DecapsulationKey fails CryptoError {
+    let plain_der = try pqc::decrypt_pkcs8_der(bytes, passphrase);
+    return DecapsulationKey::from_pkcs8_der(plain_der.expose());
+}
+
+/// Exports this private key as PBES2/AES-256-CBC encrypted PKCS#8 DER using default safe
+/// iterations (`200000`).
+/// @fails invalid_length Empty/oversized passphrase or encoded DER exceeded 16 KiB.
+/// @fails params_out_of_range Iteration count outside `10000..=2000000`.
+/// @fails provider_failed Provider encryption or allocation failed.
+/// @fails bad_signature,authentication_failed,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey.export_encrypted_pkcs8_der(
+    passphrase: Slice<u8>
+): ArrayList<u8> fails CryptoError {
+    return self.export_encrypted_pkcs8_der_with_iterations(
+        passphrase,
+        pqc::DEFAULT_PBES2_ITERATIONS
+    );
+}
+
+/// Exports this private key as PBES2/AES-256-CBC encrypted PKCS#8 DER with explicit PBKDF2
+/// `iterations` (`10000..=2000000`).
+/// @fails invalid_length Empty/oversized passphrase or encoded DER exceeded 16 KiB.
+/// @fails params_out_of_range Iteration count outside `10000..=2000000`.
+/// @fails provider_failed Provider encryption or allocation failed.
+/// @fails bad_signature,authentication_failed,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey.export_encrypted_pkcs8_der_with_iterations(
+    passphrase: Slice<u8>,
+    iterations: u32
+): ArrayList<u8> fails CryptoError {
+    let p = pqc::Pbes2Params { iterations: iterations };
+    try p.validate();
+    let plain_der = try self.export_pkcs8_der();
+    return pqc::encrypt_pkcs8_der(
+        plain_der.expose(),
+        passphrase,
+        p.iterations as i32 // bounded: validated 10000..=2000000.
+    );
+}
+
+/// Decrypts and imports a single strictly-labeled `ENCRYPTED PRIVATE KEY` PEM block containing
+/// an RFC 9935 seed-only ML-KEM private key. Never retries as unencrypted `PRIVATE KEY`.
+/// @fails invalid_length Input exceeds 32 KiB PEM / 16 KiB DER or passphrase is empty/oversized.
+/// @fails authentication_failed Decryption failed (wrong passphrase or corrupted ciphertext).
+/// @fails unsupported Expanded-only or combined PKCS#8 private key format.
+/// @fails malformed Wrong label, multiple blocks, trailing data, invalid Base64, or invalid DER.
+/// @fails provider_failed Provider allocation or cached public key extraction failed.
+/// @fails bad_signature,params_out_of_range,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey::from_encrypted_pkcs8_pem(
+    pem: Slice<u8>,
+    passphrase: Slice<u8>
+): DecapsulationKey fails CryptoError {
+    let plain_der = try pqc::decrypt_pkcs8_pem(pem, passphrase);
+    return DecapsulationKey::from_pkcs8_der(plain_der.expose());
+}
+
+/// Exports this private key as a PBES2/AES-256-CBC `ENCRYPTED PRIVATE KEY` PEM string using
+/// default safe iterations (`200000`).
+/// @fails invalid_length Empty/oversized passphrase or encoded DER exceeded 16 KiB.
+/// @fails params_out_of_range Iteration count outside `10000..=2000000`.
+/// @fails provider_failed Provider encryption or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey.export_encrypted_pkcs8_pem(
+    passphrase: Slice<u8>
+): String fails CryptoError {
+    return self.export_encrypted_pkcs8_pem_with_iterations(
+        passphrase,
+        pqc::DEFAULT_PBES2_ITERATIONS
+    );
+}
+
+/// Exports this private key as a PBES2/AES-256-CBC `ENCRYPTED PRIVATE KEY` PEM string with
+/// explicit PBKDF2 `iterations` (`10000..=2000000`).
+/// @fails invalid_length Empty/oversized passphrase or encoded DER exceeded 16 KiB.
+/// @fails params_out_of_range Iteration count outside `10000..=2000000`.
+/// @fails provider_failed Provider encryption or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn DecapsulationKey.export_encrypted_pkcs8_pem_with_iterations(
+    passphrase: Slice<u8>,
+    iterations: u32
+): String fails CryptoError {
+    let p = pqc::Pbes2Params { iterations: iterations };
+    try p.validate();
+    let plain_der = try self.export_pkcs8_der();
+    return pqc::encrypt_pkcs8_pem(
+        plain_der.expose(),
+        passphrase,
+        p.iterations as i32 // bounded: validated 10000..=2000000.
+    );
 }

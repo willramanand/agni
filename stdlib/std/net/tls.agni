@@ -7,10 +7,12 @@ module std::net::tls;
 import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::crypto::sha2;
+import std::crypto::x509::cert::Certificate;
 import std::crypto;
 import std::fmt;
 import std::io::error as io_error;
 import std::io::stream as io_stream;
+import std::memory::secret::SecretBytes;
 import std::net::addr as net_addr;
 import std::net::tcp::TcpStream;
 import std::net::tls_policy;
@@ -33,6 +35,7 @@ pub const TLS1_2_VERSION: u16 = 0x0303;
 
 const SSL_VERIFY_NONE: c_int = 0;
 const SSL_VERIFY_PEER: c_int = 1;
+const SSL_VERIFY_FAIL_IF_NO_PEER_CERT: c_int = 2;
 const SSL_OP_NO_TICKET: u32 = 0x00004000;
 const SSL_SESS_CACHE_OFF: c_int = 0;
 const SSL_ERROR_WANT_READ: c_int = 2;
@@ -46,6 +49,7 @@ const X509_V_OK: c_long = 0;
 const X509_V_ERR_HOSTNAME_MISMATCH: c_long = 62;
 const X509_V_ERR_IP_ADDRESS_MISMATCH: c_long = 64;
 const X509_V_FLAG_PARTIAL_CHAIN: c_ulong = 0x80000;
+const X509_PURPOSE_SSL_CLIENT: c_int = 1;
 const NID_X9_62_PRIME256V1: c_int = 415;
 const NID_MD5: c_int = 4;
 const NID_SHA1: c_int = 64;
@@ -59,6 +63,9 @@ const NID_KEY_USAGE: c_int = 83;
 const NID_EXT_KEY_USAGE: c_int = 126;
 const MBSTRING_ASC: c_int = 4097;
 const MAX_IDENTITY_BYTES: usize = 1048576;
+const MAX_OCSP_STAPLE_BYTES: usize = 65536;
+const MAX_EXPORTER_BYTES: usize = 4096;
+const RFC9266_EXPORTER_LABEL: StringView = "EXPORTER-Channel-Binding";
 const IO_CHUNK_BYTES: usize = 16384;
 
 @target::os("windows")
@@ -928,6 +935,102 @@ pub fn Trust::pinned_many(hashes: Slice<u8[32]>): Self {
     return Trust::pinned { hashes: move list };
 }
 
+/// Client certificate authentication mode for `ServerConfig`.
+pub enum ClientAuthMode: Eq, Copy, fmt::Describe {
+    /// Do not request or verify client certificates.
+    disabled,
+    /// Request a client certificate; verify it if presented, allow anonymous clients.
+    optional,
+    /// Require and verify a client certificate (mutual TLS).
+    required,
+}
+
+fn client_auth_mode_id(m: ClientAuthMode): u32 {
+    return match m {
+        .disabled => 0,
+        .optional => 1,
+        .required => 2,
+    };
+}
+
+/// Equality check for `ClientAuthMode`.
+pub fn ClientAuthMode.eq(other: &Self): bool {
+    return client_auth_mode_id(*self) == client_auth_mode_id(*other);
+}
+
+/// Human-readable description of a `ClientAuthMode`.
+pub fn ClientAuthMode.description(): StringView {
+    return match *self {
+        .disabled => "disabled",
+        .optional => "optional",
+        .required => "required",
+    };
+}
+
+/// Client authentication configuration (mTLS mode and trusted client CA PEM bundle).
+pub struct ClientAuth {
+    /// Enforcement mode (`disabled`, `optional`, or `required`).
+    pub mode: ClientAuthMode;
+    ca_pem: ArrayList<u8>;
+}
+
+/// Disables client certificate authentication.
+pub fn ClientAuth::disabled(): Self {
+    return ClientAuth { mode: .disabled, ca_pem: ArrayList<u8>::new() };
+}
+
+fn build_client_auth(mode: ClientAuthMode, ca_pem: Slice<u8>): ClientAuth fails TlsError {
+    if (ca_pem.len() == 0) {
+        return err(
+            TlsError::with_detail(.invalid_input, "ClientAuth requires non-empty CA PEM bundle")
+        );
+    }
+    if (ca_pem.len() > MAX_IDENTITY_BYTES) {
+        return err(
+            TlsError::with_detail(.invalid_input, "ClientAuth CA PEM bundle exceeds limit")
+        );
+    }
+    var list = ArrayList<u8>::new();
+    append_bytes(&mut list, ca_pem);
+    return ok(ClientAuth { mode: mode, ca_pem: move list });
+}
+
+/// Requests optional client certificates verified against `ca_pem`.
+///
+/// @fails Returns `TlsError` (`invalid_input`) if `ca_pem` is empty or oversized.
+pub fn ClientAuth::optional(ca_pem: Slice<u8>): Self fails TlsError {
+    return build_client_auth(.optional, ca_pem);
+}
+
+/// Requires client certificates verified against `ca_pem` (mutual TLS).
+///
+/// @fails Returns `TlsError` (`invalid_input`) if `ca_pem` is empty or oversized.
+pub fn ClientAuth::required(ca_pem: Slice<u8>): Self fails TlsError {
+    return build_client_auth(.required, ca_pem);
+}
+
+/// Verified peer certificate identity returned only after handshake, chain verification,
+/// and policy checks all succeed.
+pub struct VerifiedPeer {
+    /// SHA-256 fingerprint of the peer leaf certificate DER.
+    pub cert_sha256: u8[32];
+    /// SHA-256 digest of the peer leaf certificate canonical SPKI DER.
+    pub spki_sha256: u8[32];
+    /// Peer leaf Subject Common Name (`CN`), if present.
+    pub subject_cn: String?;
+    /// Peer leaf Subject Alternative Name DNS entries.
+    pub san_dns_names: ArrayList<String>;
+    /// Observed TLS `CertificateVerify` signature scheme wire ID, if available.
+    pub peer_sig_scheme: u16?;
+}
+
+/// Distinct wrapper type for RFC 9266 `tls-exporter` channel binding output (32 secret bytes).
+/// Prevents accidental substitution with RFC 5929 `tls-server-end-point` bytes.
+pub struct TlsExporterChannelBinding {
+    /// Exported 32-byte RFC 9266 channel binding secret.
+    pub bytes: SecretBytes;
+}
+
 /// TLS server configuration builder.
 pub struct ServerConfig {
     /// Server certificate and private key.
@@ -942,6 +1045,9 @@ pub struct ServerConfig {
     pub key_exchange: KeyExchangePolicy;
     /// Peer `CertificateVerify` signature policy (default `provider_default`).
     pub peer_signature: PeerSignaturePolicy;
+    client_auth: ClientAuth;
+    ocsp_staple: ArrayList<u8>;
+    has_ocsp_staple: bool;
 }
 
 /// Creates a `ServerConfig` with `identity` supporting TLS 1.2 through TLS 1.3.
@@ -953,6 +1059,9 @@ pub fn ServerConfig::new(identity: Identity): Self {
         max_version: .tls1_3,
         key_exchange: .provider_default,
         peer_signature: .provider_default,
+        client_auth: ClientAuth::disabled(),
+        ocsp_staple: ArrayList<u8>::new(),
+        has_ocsp_staple: false,
     };
 }
 
@@ -1001,11 +1110,29 @@ pub move fn ServerConfig.with_key_exchange(policy: KeyExchangePolicy): Self {
 }
 
 /// Sets the peer handshake signature policy (`provider_default` or `require_ml_dsa`).
-/// Server-side `require_ml_dsa` requires mandatory verified client certificates and is rejected at
-/// context construction when client authentication is not configured.
+/// Server-side `require_ml_dsa` requires `ClientAuth::required(...)` and is rejected at
+/// context construction when client authentication is not mandatory.
 pub move fn ServerConfig.with_peer_signature(policy: PeerSignaturePolicy): Self {
     var next = move self;
     next.peer_signature = policy;
+    return next;
+}
+
+/// Configures mutual TLS client certificate verification mode and trusted client CA roots.
+pub move fn ServerConfig.with_client_auth(auth: ClientAuth): Self {
+    var next = move self;
+    next.client_auth = move auth;
+    return next;
+}
+
+/// Configures a DER-encoded stapled OCSP response sent to clients that request stapling.
+/// Validated for non-empty length `<= 65536` bytes in `ServerContext::new`.
+pub move fn ServerConfig.with_ocsp_staple(der: Slice<u8>): Self {
+    var next = move self;
+    var buf = ArrayList<u8>::new();
+    append_bytes(&mut buf, der);
+    next.ocsp_staple = move buf;
+    next.has_ocsp_staple = true;
     return next;
 }
 
@@ -1031,6 +1158,7 @@ pub struct ClientConfig {
     identity: Identity?;
     verify_hostname: bool;
     skip_verify: bool;
+    ocsp_stapling: bool;
 }
 
 /// Creates a `ClientConfig` using the specified `trust` policy and TLS 1.2..=1.3.
@@ -1045,6 +1173,7 @@ pub fn ClientConfig::new(trust: Trust): Self {
         identity: null,
         verify_hostname: true,
         skip_verify: false,
+        ocsp_stapling: false,
     };
 }
 
@@ -1112,6 +1241,13 @@ pub move fn ClientConfig.with_key_exchange(policy: KeyExchangePolicy): Self {
 pub move fn ClientConfig.with_peer_signature(policy: PeerSignaturePolicy): Self {
     var next = move self;
     next.peer_signature = policy;
+    return next;
+}
+
+/// Enables or disables requesting a stapled OCSP response from the server.
+pub move fn ClientConfig.with_ocsp_stapling(enabled: bool): Self {
+    var next = move self;
+    next.ocsp_stapling = enabled;
     return next;
 }
 
@@ -1295,6 +1431,7 @@ pub struct ServerContext: unsafe Transfer, unsafe Share {
     ctx: awslc::SSL_CTX*?;
     alpn_wire: own AlpnWire;
     has_alpn: bool;
+    verify_peer: bool;
     key_exchange: KeyExchangePolicy;
     peer_signature: PeerSignaturePolicy;
 }
@@ -1429,6 +1566,83 @@ fn apply_tls_policy_to_ctx(
     return ok();
 }
 
+fn load_client_ca_pem(ctx: awslc::SSL_CTX*, pem: Slice<u8>): usize fails TlsError {
+    if (pem.len() == 0 || pem.len() > MAX_IDENTITY_BYTES) {
+        return err(
+            TlsError::with_detail(.invalid_input, "empty or oversized client CA PEM bundle")
+        );
+    }
+    /// SAFETY(ffi): `ctx` is live and `pem` is non-empty; parses X.509 CA certs into `ctx`'s `X509_STORE` and advertises their DNs via `SSL_CTX_add_client_CA`.
+    unsafe {
+        let store = awslc::SSL_CTX_get_cert_store(ctx.cast_const());
+        if (store == null) {
+            return err(TlsError::of(.internal));
+        }
+        awslc::X509_STORE_set_flags(store, X509_V_FLAG_PARTIAL_CHAIN);
+        let bio_opt = awslc::BIO_new_mem_buf(
+            (&raw pem[0]).cast<void>(),
+            pem.len() as awslc::ossl_ssize_t // ffi: range checked for C ABI / wire boundary
+        );
+        if (bio_opt == null) {
+            return err(TlsError::of(.internal));
+        }
+        var count: usize = 0;
+        if let bio = bio_opt {
+            while (true) {
+                let x_opt = awslc::PEM_read_bio_X509(bio, null, reject_pem_password, null);
+                if (x_opt == null) {
+                    awslc::ERR_clear_error();
+                    break;
+                }
+                if let x = x_opt {
+                    awslc::ERR_clear_error();
+                    if (awslc::X509_STORE_add_cert(store, x) == 1) {
+                        count += 1;
+                    } else {
+                        let ec = awslc::ERR_get_error();
+                        awslc::ERR_clear_error();
+                        if ((ec & 0xFFF) == 105) {
+                            count += 1;
+                        } else {
+                            awslc::X509_free(x);
+                            awslc::BIO_free(bio);
+                            return err(
+                                TlsError::with_detail(
+                                    .invalid_input,
+                                    "failed to add client CA certificate to trust store"
+                                )
+                            );
+                        }
+                    }
+                    if (awslc::SSL_CTX_add_client_CA(ctx, x) != 1) {
+                        awslc::ERR_clear_error();
+                        awslc::X509_free(x);
+                        awslc::BIO_free(bio);
+                        return err(
+                            TlsError::with_detail(
+                                .internal,
+                                "failed to register client CA subject name"
+                            )
+                        );
+                    }
+                    awslc::ERR_clear_error();
+                    awslc::X509_free(x);
+                }
+            }
+            awslc::BIO_free(bio);
+        }
+        if (count == 0) {
+            return err(
+                TlsError::with_detail(
+                    .invalid_input,
+                    "no valid PEM certificates found in ClientAuth CA bundle"
+                )
+            );
+        }
+        return ok(count);
+    }
+}
+
 /// Builds a reusable `ServerContext` from `config`.
 ///
 /// @fails Returns `TlsError` if version bounds are invalid, policy configuration fails, or certificate setup fails.
@@ -1441,13 +1655,21 @@ pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
         config.key_exchange,
         config.peer_signature
     );
-    if (config.peer_signature == .require_ml_dsa) {
+    if (config.peer_signature == .require_ml_dsa && config.client_auth.mode != .required) {
         return err(
             TlsError::with_detail(
                 .invalid_input,
-                "server peer_signature require_ml_dsa requires mandatory verified client certificates"
+                "server peer_signature require_ml_dsa requires ClientAuth::required"
             )
         );
+    }
+    if (config.has_ocsp_staple) {
+        let slen = config.ocsp_staple.len();
+        if (slen == 0 || slen > MAX_OCSP_STAPLE_BYTES) {
+            return err(
+                TlsError::with_detail(.invalid_input, "OCSP staple DER must be 1..=65536 bytes")
+            );
+        }
     }
     /// SAFETY(ffi): `CRYPTO_library_init()` and `ERR_clear_error()` initialize aws-lc and clear thread-local error state.
     unsafe {
@@ -1455,8 +1677,9 @@ pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
         awslc::ERR_clear_error();
     }
     let has_alpn = config.alpn.len() > 0;
+    let verify_peer = config.client_auth.mode != .disabled;
     var wire = try encode_alpn_wire(&config.alpn);
-    /// SAFETY(ffi): allocates server `SSL_CTX*`, configures protocol versions, policy, `identity`, and `ServerContext.alpn_wire` callbacks, freeing `ctx` on failure.
+    /// SAFETY(ffi): allocates server `SSL_CTX*`, configures protocol versions, policy, `identity`, client auth, OCSP staple, and `ServerContext.alpn_wire` callbacks, freeing `ctx` on failure.
     unsafe {
         if let ctx = awslc::SSL_CTX_new(awslc::TLS_server_method()) {
             if (
@@ -1480,6 +1703,52 @@ pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
                     return err(e);
                 },
             }
+            match config.client_auth.mode {
+                .disabled => {
+                    awslc::SSL_CTX_set_verify(ctx, SSL_VERIFY_NONE, null);
+                },
+                .optional => {
+                    match load_client_ca_pem(ctx, config.client_auth.ca_pem.as_slice()) {
+                        ok(_cnt) => {},
+                        err(e) => {
+                            awslc::SSL_CTX_free(ctx);
+                            return err(e);
+                        },
+                    }
+                    awslc::SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, null);
+                },
+                .required => {
+                    match load_client_ca_pem(ctx, config.client_auth.ca_pem.as_slice()) {
+                        ok(_cnt) => {},
+                        err(e) => {
+                            awslc::SSL_CTX_free(ctx);
+                            return err(e);
+                        },
+                    }
+                    awslc::SSL_CTX_set_verify(
+                        ctx,
+                        SSL_VERIFY_PEER | SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
+                        null
+                    );
+                },
+            }
+            if (config.has_ocsp_staple) {
+                let staple = config.ocsp_staple.as_slice();
+                if (awslc::SSL_CTX_set_ocsp_response(
+                    ctx,
+                    &raw staple[0],
+                    staple.len()
+                ) != 1) {
+                    awslc::ERR_clear_error();
+                    awslc::SSL_CTX_free(ctx);
+                    return err(
+                        TlsError::with_detail(
+                            .internal,
+                            "failed to configure server OCSP staple"
+                        )
+                    );
+                }
+            }
             if (has_alpn) {
                 let wire_ptr: &mut AlpnWire = &mut *wire;
                 awslc::SSL_CTX_set_alpn_select_cb(
@@ -1493,6 +1762,7 @@ pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
                     ctx: ctx,
                     alpn_wire: move wire,
                     has_alpn: has_alpn,
+                    verify_peer: verify_peer,
                     key_exchange: config.key_exchange,
                     peer_signature: config.peer_signature,
                 }
@@ -1544,6 +1814,36 @@ pub fn ServerContext.new_session(): TlsSession fails TlsError {
                 if let wbio = wbio_opt {
                     awslc::SSL_set_ex_data(ssl, 0, (&raw mut *st_ptr).cast<void>());
                     awslc::SSL_set_accept_state(ssl);
+                    if (self.verify_peer) {
+                        if let vparam = awslc::SSL_get0_param(ssl) {
+                            if (awslc::X509_VERIFY_PARAM_set_purpose(
+                                vparam,
+                                X509_PURPOSE_SSL_CLIENT
+                            ) != 1) {
+                                awslc::ERR_clear_error();
+                                awslc::BIO_free(rbio);
+                                awslc::BIO_free(wbio);
+                                awslc::SSL_free(ssl);
+                                return err(
+                                    TlsError::with_detail(
+                                        .internal,
+                                        "failed to configure client certificate purpose check"
+                                    )
+                                );
+                            }
+                        } else {
+                            awslc::ERR_clear_error();
+                            awslc::BIO_free(rbio);
+                            awslc::BIO_free(wbio);
+                            awslc::SSL_free(ssl);
+                            return err(
+                                TlsError::with_detail(
+                                    .internal,
+                                    "failed to obtain SSL verify parameters for client purpose check"
+                                )
+                            );
+                        }
+                    }
                     awslc::SSL_set_bio(ssl, rbio, wbio);
                     return ok(
                         TlsSession {
@@ -1553,7 +1853,7 @@ pub fn ServerContext.new_session(): TlsSession fails TlsError {
                             state: move st,
                             client_side: false,
                             expect_alpn: self.has_alpn,
-                            verify_peer: false,
+                            verify_peer: self.verify_peer,
                             handshake_done: false,
                             failed: false,
                             shutdown_sent: false,
@@ -1709,6 +2009,7 @@ pub struct ClientContext: unsafe Transfer, unsafe Share {
     has_alpn: bool;
     verify_hostname: bool;
     skip_verify: bool;
+    ocsp_stapling: bool;
     key_exchange: KeyExchangePolicy;
     peer_signature: PeerSignaturePolicy;
 }
@@ -1863,6 +2164,7 @@ fn build_client_context(
                     has_alpn: has_alpn,
                     verify_hostname: config.verify_hostname,
                     skip_verify: config.skip_verify,
+                    ocsp_stapling: config.ocsp_stapling,
                     key_exchange: config.key_exchange,
                     peer_signature: config.peer_signature,
                 }
@@ -2009,6 +2311,9 @@ pub fn ClientContext.new_session_sql(
                 if let wbio = wbio_opt {
                     awslc::SSL_set_ex_data(ssl, 0, (&raw mut *st_ptr).cast<void>());
                     awslc::SSL_set_connect_state(ssl);
+                    if (self.ocsp_stapling) {
+                        awslc::SSL_enable_ocsp_stapling(ssl);
+                    }
                     if (server_name.byte_len() > 0 && !is_ip) {
                         awslc::SSL_set_tlsext_host_name(
                             ssl,
@@ -2333,7 +2638,6 @@ pub mut fn TlsSession.handshake(): bool fails TlsError {
             classify_handshake_failure(
                 ssl,
                 &*self.state,
-                self.client_side,
                 self.expect_alpn,
                 self.verify_peer
             )
@@ -2571,6 +2875,263 @@ pub fn TlsSession.peer_cert_sha256(): u8[32]? {
         return sha2::sha256(der);
     }
     return null;
+}
+
+/// Copies `dlen` DER bytes from borrowed `CRYPTO_BUFFER_data` pointer `dptr` into an owned buffer.
+/// SAFETY(raw-rw): caller ensures `dptr` points to at least `dlen` readable bytes.
+unsafe fn copy_cert_der(dptr: const u8*, dlen: usize): ArrayList<u8> {
+    var cert_bytes = ArrayList<u8>::with_capacity(dlen);
+    /// SAFETY(raw-rw): caller guarantees `dptr` is valid for `dlen` contiguous bytes.
+    unsafe {
+        var j: usize = 0;
+        while (j < dlen) {
+            cert_bytes.push(*dptr.add(j));
+            j += 1;
+        }
+    }
+    return cert_bytes;
+}
+
+/// Returns owned DER byte buffers for the entire peer certificate chain (leaf first).
+pub fn TlsSession.peer_cert_chain_der(): ArrayList<ArrayList<u8>> {
+    var out = ArrayList<ArrayList<u8>>::new();
+    /// SAFETY(ffi): `self.ssl` is live; `SSL_get0_peer_certificates` returns a borrowed stack of `CRYPTO_BUFFER*` whose bytes are copied into owned `ArrayList<u8>` elements.
+    unsafe {
+        if let ssl = self.ssl {
+            if let chain = awslc::SSL_get0_peer_certificates(ssl.cast_const()) {
+                let sk = chain.cast<awslc::OPENSSL_STACK>();
+                let count = awslc::OPENSSL_sk_num(sk) as usize;
+                var i: usize = 0;
+                while (i < count) {
+                    if let raw_item = awslc::OPENSSL_sk_value(sk, i) {
+                        let cb = raw_item.cast<awslc::CRYPTO_BUFFER>().cast_const();
+                        let dlen = awslc::CRYPTO_BUFFER_len(cb) as usize;
+                        if let dptr = awslc::CRYPTO_BUFFER_data(cb) {
+                            if (dlen > 0) {
+                                out.push(copy_cert_der(dptr, dlen));
+                            }
+                        }
+                    }
+                    i += 1;
+                }
+            }
+        }
+    }
+    return out;
+}
+
+/// Returns the verified peer identity after handshake, verification, and policy checks all pass.
+/// Returns `null` before handshake completion, after failure, for unverified connections, or for
+/// anonymous optional-mTLS clients.
+pub fn TlsSession.verified_peer(): VerifiedPeer? {
+    if (!self.handshake_done || self.failed || !self.verify_peer) {
+        return null;
+    }
+    if (!self.state.has_pins) {
+        var vr: c_long = -1;
+        /// SAFETY(ffi): `self.ssl` is live after handshake completion for `SSL_get_verify_result`.
+        unsafe {
+            if let ssl = self.ssl {
+                vr = awslc::SSL_get_verify_result(ssl.cast_const());
+            }
+        }
+        if (vr != X509_V_OK) {
+            return null;
+        }
+    } else if (self.state.pin_failed) {
+        return null;
+    }
+    var cert_sha: u8[32] = [0; 32];
+    var spki_sha: u8[32] = [0; 32];
+    var cn: String? = null;
+    var sans = ArrayList<String>::new();
+    if let der = self.peer_cert_der() {
+        let cert = match Certificate::from_der(der) {
+            ok(c) => move c,
+            err(_) => {
+                return null;
+            },
+        };
+        cert_sha = match cert.fingerprint_sha256() {
+            ok(h) => h,
+            err(_) => {
+                return null;
+            },
+        };
+        spki_sha = match cert.spki_sha256() {
+            ok(h) => h,
+            err(_) => {
+                return null;
+            },
+        };
+        cn = match cert.subject_cn() {
+            ok(c) => move c,
+            err(_) => {
+                return null;
+            },
+        };
+        sans = match cert.san_dns_names() {
+            ok(s) => move s,
+            err(_) => {
+                return null;
+            },
+        };
+    } else {
+        return null;
+    }
+    var sig_scheme: u16? = null;
+    if let info = self.handshake_snapshot {
+        sig_scheme = info.peer_signature_scheme;
+    }
+    return VerifiedPeer {
+        cert_sha256: cert_sha,
+        spki_sha256: spki_sha,
+        subject_cn: move cn,
+        san_dns_names: move sans,
+        peer_sig_scheme: sig_scheme,
+    };
+}
+
+/// Returns the DER-encoded stapled OCSP response sent by the server, or `null` if none was received.
+pub fn TlsSession.ocsp_response_der(): ArrayList<u8>? {
+    if (!self.handshake_done || self.failed) {
+        return null;
+    }
+    /// SAFETY(ffi): `self.ssl` is live; `SSL_get0_ocsp_response` returns a borrowed buffer copied into an owned `ArrayList<u8>`.
+    unsafe {
+        if let ssl = self.ssl {
+            var ptr: (const u8*)? = null;
+            var len: c_size = 0;
+            awslc::SSL_get0_ocsp_response(
+                ssl.cast_const(),
+                (&raw mut ptr).cast<(const u8*)>(),
+                &raw mut len
+            );
+            if (ptr == null || len == 0 || len > MAX_OCSP_STAPLE_BYTES) {
+                return null;
+            }
+            if let p = ptr {
+                let n = len;
+                var out = ArrayList<u8>::with_capacity(n);
+                var i: usize = 0;
+                while (i < n) {
+                    out.push(*p.add(i));
+                    i += 1;
+                }
+                return out;
+            }
+        }
+    }
+    return null;
+}
+
+fn export_keying_material_raw(
+    self: &TlsSession,
+    label: StringView,
+    context: Slice<u8>?,
+    out_len: usize
+): SecretBytes fails TlsError {
+    if (!self.handshake_done || self.failed) {
+        return err(TlsError::with_detail(.invalid_input, "TLS handshake is not complete"));
+    }
+    var ver: c_int = 0;
+    /// SAFETY(ffi): `self.ssl` is live after handshake completion for `SSL_version`.
+    unsafe {
+        if let ssl = self.ssl {
+            ver = awslc::SSL_version(ssl.cast_const());
+        } else {
+            return err(TlsError::of(.closed));
+        }
+    }
+    if (ver != (TLS1_3_VERSION as c_int)) {
+        return err(
+            TlsError::with_detail(.unsupported, "TLS keying material export requires TLS 1.3")
+        );
+    }
+    if (out_len == 0 || out_len > MAX_EXPORTER_BYTES) {
+        return err(
+            TlsError::with_detail(.invalid_input, "TLS exporter out_len must be 1..=4096 bytes")
+        );
+    }
+    let label_bytes = label.bytes();
+    if (label_bytes.len() == 0) {
+        return err(
+            TlsError::with_detail(.invalid_input, "TLS exporter label cannot be empty")
+        );
+    }
+    var buf = ArrayList<u8>::new();
+    buf.resize(out_len, 0);
+    var rc: c_int = 0;
+    /// SAFETY(ffi): `self.ssl` is live, `buf` has `out_len` writable bytes, `label_bytes` is non-empty, and `context` pointer matches `ctx_len`/`use_context`.
+    unsafe {
+        if let ssl = self.ssl {
+            var ctx_ptr: (const u8*)? = null;
+            var ctx_len: c_size = 0;
+            var use_ctx: c_int = 0;
+            if let ctx = context {
+                use_ctx = 1;
+                ctx_len = ctx.len();
+                if (ctx.len() > 0) {
+                    ctx_ptr = &raw ctx[0];
+                }
+            }
+            rc = awslc::SSL_export_keying_material(
+                ssl,
+                &raw mut buf[0],
+                out_len,
+                (&raw label_bytes[0]).cast<c_char>(),
+                label_bytes.len(),
+                ctx_ptr,
+                ctx_len,
+                use_ctx
+            );
+            if (rc != 1) {
+                awslc::ERR_clear_error();
+            }
+        }
+    }
+    if (rc != 1) {
+        crypto::cleanse(buf.as_mut_slice());
+        return err(TlsError::with_detail(.internal, "SSL_export_keying_material failed"));
+    }
+    return ok(SecretBytes::from_list(move buf));
+}
+
+/// Exports TLS 1.3 keying material (RFC 8446 §7.5) wrapped in `SecretBytes`.
+/// Bounded to `1..=4096` bytes and rejects the reserved RFC 9266 `"EXPORTER-Channel-Binding"`
+/// label (use `tls_exporter_channel_binding()` instead).
+///
+/// @fails Returns `TlsError`: `unsupported` on TLS 1.2, `invalid_input` for invalid arguments or
+/// incomplete handshake, `internal` if AWS-LC rejects export.
+pub fn TlsSession.export_keying_material(
+    label: StringView,
+    context: Slice<u8>?,
+    out_len: usize
+): SecretBytes fails TlsError {
+    if (label == RFC9266_EXPORTER_LABEL) {
+        return err(
+            TlsError::with_detail(
+                .invalid_input,
+                "reserved label; use tls_exporter_channel_binding()"
+            )
+        );
+    }
+    return export_keying_material_raw(self, label, context, out_len);
+}
+
+/// Computes the RFC 9266 `tls-exporter` channel binding (32 secret bytes) for a TLS 1.3 session.
+///
+/// @fails Returns `TlsError`: `unsupported` on TLS 1.2, `invalid_input` before handshake
+/// completion, `internal` if AWS-LC export fails.
+pub fn TlsSession.tls_exporter_channel_binding(): TlsExporterChannelBinding fails TlsError {
+    let empty: u8[0] = [];
+    let bytes = try export_keying_material_raw(
+        self,
+        RFC9266_EXPORTER_LABEL,
+        &empty[..],
+        32
+    );
+    return ok(TlsExporterChannelBinding { bytes: move bytes });
 }
 
 /// RFC 5929 `tls-server-end-point` channel binding of the server certificate (SCRAM-PLUS):
@@ -2830,7 +3391,6 @@ fn policy_verdict_detail(
 fn classify_handshake_failure(
     ssl: awslc::SSL*,
     state: &TlsConnState,
-    is_client: bool,
     expect_alpn: bool,
     verify_peer: bool
 ): TlsError {
@@ -2840,7 +3400,7 @@ fn classify_handshake_failure(
     if (state.alpn_failed) {
         return TlsError::of(.alpn_mismatch);
     }
-    if (is_client && verify_peer) {
+    if (verify_peer) {
         var vr: c_long = 0;
         /// SAFETY(ffi): `ssl` is live for `SSL_get_verify_result`.
         unsafe {
@@ -3062,6 +3622,39 @@ pub fn TlsStream.peer_cert_sha256(): u8[32]? {
 /// Returns the DER of the peer's leaf X.509 certificate, if available.
 pub fn TlsStream.peer_cert_der(): Slice<u8>? {
     return self.sess.peer_cert_der();
+}
+
+/// Returns owned DER byte buffers for the entire peer certificate chain (leaf first).
+pub fn TlsStream.peer_cert_chain_der(): ArrayList<ArrayList<u8>> {
+    return self.sess.peer_cert_chain_der();
+}
+
+/// Returns the verified peer identity once handshake, verification, and policy checks pass.
+pub fn TlsStream.verified_peer(): VerifiedPeer? {
+    return self.sess.verified_peer();
+}
+
+/// Returns the DER-encoded stapled OCSP response received from the server, if any.
+pub fn TlsStream.ocsp_response_der(): ArrayList<u8>? {
+    return self.sess.ocsp_response_der();
+}
+
+/// Exports TLS 1.3 keying material (RFC 8446 §7.5) wrapped in `SecretBytes`.
+///
+/// @fails Returns `TlsError` as `TlsSession.export_keying_material` does.
+pub fn TlsStream.export_keying_material(
+    label: StringView,
+    context: Slice<u8>?,
+    out_len: usize
+): SecretBytes fails TlsError {
+    return self.sess.export_keying_material(label, context, out_len);
+}
+
+/// Computes the RFC 9266 `tls-exporter` channel binding (TLS 1.3 only).
+///
+/// @fails Returns `TlsError` as `TlsSession.tls_exporter_channel_binding` does.
+pub fn TlsStream.tls_exporter_channel_binding(): TlsExporterChannelBinding fails TlsError {
+    return self.sess.tls_exporter_channel_binding();
 }
 
 /// RFC 5929 `tls-server-end-point` of the peer certificate (client streams; see

@@ -3,10 +3,14 @@
 /// Layer: os.
 module std::crypto::x25519;
 
+import std::collection::array_list::ArrayList;
 import std::crypto::error::CryptoError;
+import std::crypto::pqc_internal as pqc;
 import std::fmt;
+import std::memory::secret::SecretBytes;
 import std::ops::Eq;
 import std::random::os;
+import std::string::String;
 import std::string::StringView;
 import std::sys::vendor::awslc as sys;
 
@@ -35,6 +39,73 @@ pub fn PublicKey::from_bytes(bytes: &u8[32]): Self {
 /// Views the 32 public key bytes.
 pub fn PublicKey.as_bytes(): &u8[32] {
     return &self.bytes;
+}
+
+/// Parses and validates a strict RFC 8410 SubjectPublicKeyInfo DER X25519 public key.
+/// @fails invalid_length Input exceeds the 16 KiB DER limit.
+/// @fails malformed Trailing bytes, wrong key family OID, present parameters (including `NULL`),
+/// or invalid public key encoding.
+/// @fails provider_failed Provider allocation or raw extraction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn PublicKey::from_spki_der(bytes: Slice<u8>): PublicKey fails CryptoError {
+    let pkey = try pqc::parse_curve25519_spki_der(pqc::EVP_PKEY_X25519, bytes);
+    let raw = try pkey.get_raw_public_key(32);
+    var out: u8[32] = [0; 32];
+    let src = raw.as_slice();
+    var i: usize = 0;
+    while (i < 32) {
+        out[i] = src[i];
+        i += 1;
+    }
+    return ok(PublicKey { bytes: out });
+}
+
+/// Exports this public key as RFC 8410 SubjectPublicKeyInfo DER bytes.
+/// @fails invalid_length Encoded output exceeded the 16 KiB DER limit.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn PublicKey.to_spki_der(): ArrayList<u8> fails CryptoError {
+    let pkey = try pqc::pkey_from_raw_public(
+        pqc::EVP_PKEY_X25519,
+        (&self.bytes)[0..32]
+    );
+    return pkey.to_spki_der();
+}
+
+/// Parses and validates a single `PUBLIC KEY` PEM block containing an RFC 8410 X25519 SPKI key.
+/// @fails invalid_length Input exceeds the 32 KiB PEM limit or decoded DER exceeds 16 KiB.
+/// @fails malformed Wrong label, multiple blocks, trailing data, invalid Base64, or invalid SPKI.
+/// @fails provider_failed Provider allocation or raw extraction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn PublicKey::from_spki_pem(pem: Slice<u8>): PublicKey fails CryptoError {
+    let der = try pqc::decode_single_pem_bytes(pem, pqc::PEM_LABEL_PUBLIC);
+    return PublicKey::from_spki_der(der.expose());
+}
+
+/// Exports this public key as a `PUBLIC KEY` PEM block containing RFC 8410 SPKI.
+/// @fails invalid_length Encoded DER exceeded the 16 KiB limit.
+/// @fails provider_failed Provider or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn PublicKey.to_spki_pem(): String fails CryptoError {
+    let pkey = try pqc::pkey_from_raw_public(
+        pqc::EVP_PKEY_X25519,
+        (&self.bytes)[0..32]
+    );
+    return pkey.to_spki_pem();
+}
+
+/// Computes the SHA-256 fingerprint of this key's RFC 8410 SubjectPublicKeyInfo DER encoding.
+/// @fails invalid_length Encoded DER exceeded the 16 KiB limit.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn PublicKey.spki_sha256(): u8[32] fails CryptoError {
+    let der = try self.to_spki_der();
+    return ok(pqc::spki_sha256_from_der(der.as_slice()));
 }
 
 /// A 32-byte X25519 shared secret produced by Diffie-Hellman key exchange.
@@ -146,4 +217,175 @@ pub fn Secret.diffie_hellman(peer: &PublicKey): SharedSecret fails CryptoError {
         return err(CryptoError::malformed);
     }
     return ok(SharedSecret { bytes: move shared });
+}
+
+fn secret_from_pkey(pkey: pqc::OwnedPkey): Secret fails CryptoError {
+    let raw = try pkey.get_raw_private_key(32);
+    var out: u8[32] = [0; 32];
+    let src = raw.expose();
+    var i: usize = 0;
+    while (i < 32) {
+        out[i] = src[i];
+        i += 1;
+    }
+    let secret = Secret::from_bytes(&out);
+    /// SAFETY(ffi): `out` is an owned 32-byte stack buffer cleansed via `OPENSSL_cleanse` before return.
+    unsafe {
+        sys::OPENSSL_cleanse((&raw mut out[0]).cast<void>(), 32);
+    }
+    return ok(secret);
+}
+
+/// Imports a strict RFC 8410 v0 PKCS#8 DER X25519 private key.
+/// @fails invalid_length Input exceeds the 16 KiB DER limit.
+/// @fails malformed Trailing bytes, non-v0 version, wrong key family OID, present parameters, or
+/// invalid raw key length.
+/// @fails provider_failed Provider allocation or raw extraction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Secret::from_pkcs8_der(bytes: Slice<u8>): Secret fails CryptoError {
+    let pkey = try pqc::parse_curve25519_pkcs8_der(pqc::EVP_PKEY_X25519, bytes);
+    return secret_from_pkey(move pkey);
+}
+
+/// Exports this private key as unencrypted RFC 8410 PKCS#8 DER wrapped in `SecretBytes`.
+/// @fails invalid_length Encoded output exceeded the 16 KiB DER limit.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Secret.export_pkcs8_der(): SecretBytes fails CryptoError {
+    let pkey = try pqc::pkey_from_raw_private(
+        pqc::EVP_PKEY_X25519,
+        (&self.bytes)[0..32]
+    );
+    return pkey.export_pkcs8_der();
+}
+
+/// Imports a single `PRIVATE KEY` PEM block containing an RFC 8410 X25519 private key.
+/// Never routes private key text through ordinary `String`.
+/// @fails invalid_length Input exceeds the 32 KiB PEM limit or decoded DER exceeds 16 KiB.
+/// @fails malformed Wrong label, multiple blocks, trailing data, invalid Base64, or invalid DER.
+/// @fails provider_failed Provider allocation or raw extraction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Secret::from_pkcs8_pem(pem: Slice<u8>): Secret fails CryptoError {
+    let der = try pqc::decode_single_pem_bytes(pem, pqc::PEM_LABEL_PRIVATE);
+    return Secret::from_pkcs8_der(der.expose());
+}
+
+/// Exports this private key as an unencrypted `PRIVATE KEY` PEM block inside `SecretBytes`.
+/// Never routes private key text through ordinary `String`.
+/// @fails invalid_length Encoded output exceeded the 32 KiB PEM limit.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Secret.export_pkcs8_pem(): SecretBytes fails CryptoError {
+    let pkey = try pqc::pkey_from_raw_private(
+        pqc::EVP_PKEY_X25519,
+        (&self.bytes)[0..32]
+    );
+    return pkey.export_pkcs8_pem();
+}
+
+/// Decrypts and imports a PBES2-encrypted PKCS#8 DER X25519 private key.
+/// @fails invalid_length Input exceeds 16 KiB DER limit or passphrase is empty/oversized.
+/// @fails authentication_failed Decryption failed (wrong passphrase or corrupted ciphertext).
+/// @fails malformed Trailing bytes, invalid envelope, wrong key family OID, or invalid key.
+/// @fails provider_failed Provider allocation or raw extraction failed.
+/// @fails bad_signature,params_out_of_range,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Secret::from_encrypted_pkcs8_der(
+    bytes: Slice<u8>,
+    passphrase: Slice<u8>
+): Secret fails CryptoError {
+    let plain_der = try pqc::decrypt_pkcs8_der(bytes, passphrase);
+    return Secret::from_pkcs8_der(plain_der.expose());
+}
+
+/// Exports this private key as PBES2/AES-256-CBC encrypted PKCS#8 DER using default safe
+/// iterations (`200000`).
+/// @fails invalid_length Empty/oversized passphrase or encoded DER exceeded 16 KiB.
+/// @fails params_out_of_range Iteration count outside `10000..=2000000`.
+/// @fails provider_failed Provider encryption or allocation failed.
+/// @fails bad_signature,authentication_failed,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Secret.export_encrypted_pkcs8_der(
+    passphrase: Slice<u8>
+): ArrayList<u8> fails CryptoError {
+    return self.export_encrypted_pkcs8_der_with_iterations(
+        passphrase,
+        pqc::DEFAULT_PBES2_ITERATIONS
+    );
+}
+
+/// Exports this private key as PBES2/AES-256-CBC encrypted PKCS#8 DER with explicit PBKDF2
+/// `iterations` (`10000..=2000000`).
+/// @fails invalid_length Empty/oversized passphrase or encoded DER exceeded 16 KiB.
+/// @fails params_out_of_range Iteration count outside `10000..=2000000`.
+/// @fails provider_failed Provider encryption or allocation failed.
+/// @fails bad_signature,authentication_failed,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Secret.export_encrypted_pkcs8_der_with_iterations(
+    passphrase: Slice<u8>,
+    iterations: u32
+): ArrayList<u8> fails CryptoError {
+    let p = pqc::Pbes2Params { iterations: iterations };
+    try p.validate();
+    let plain_der = try self.export_pkcs8_der();
+    return pqc::encrypt_pkcs8_der(
+        plain_der.expose(),
+        passphrase,
+        p.iterations as i32 // bounded: validated 10000..=2000000.
+    );
+}
+
+/// Decrypts and imports a single strictly-labeled `ENCRYPTED PRIVATE KEY` PEM block containing
+/// an X25519 private key. Never retries as unencrypted `PRIVATE KEY`.
+/// @fails invalid_length Input exceeds 32 KiB PEM / 16 KiB DER or passphrase is empty/oversized.
+/// @fails authentication_failed Decryption failed (wrong passphrase or corrupted ciphertext).
+/// @fails malformed Wrong label, multiple blocks, trailing data, invalid Base64, or invalid key.
+/// @fails provider_failed Provider allocation or raw extraction failed.
+/// @fails bad_signature,params_out_of_range,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Secret::from_encrypted_pkcs8_pem(
+    pem: Slice<u8>,
+    passphrase: Slice<u8>
+): Secret fails CryptoError {
+    let plain_der = try pqc::decrypt_pkcs8_pem(pem, passphrase);
+    return Secret::from_pkcs8_der(plain_der.expose());
+}
+
+/// Exports this private key as a PBES2/AES-256-CBC `ENCRYPTED PRIVATE KEY` PEM string using
+/// default safe iterations (`200000`).
+/// @fails invalid_length Empty/oversized passphrase or encoded DER exceeded 16 KiB.
+/// @fails params_out_of_range Iteration count outside `10000..=2000000`.
+/// @fails provider_failed Provider encryption or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Secret.export_encrypted_pkcs8_pem(passphrase: Slice<u8>): String fails CryptoError {
+    return self.export_encrypted_pkcs8_pem_with_iterations(
+        passphrase,
+        pqc::DEFAULT_PBES2_ITERATIONS
+    );
+}
+
+/// Exports this private key as a PBES2/AES-256-CBC `ENCRYPTED PRIVATE KEY` PEM string with
+/// explicit PBKDF2 `iterations` (`10000..=2000000`).
+/// @fails invalid_length Empty/oversized passphrase or encoded DER exceeded 16 KiB.
+/// @fails params_out_of_range Iteration count outside `10000..=2000000`.
+/// @fails provider_failed Provider encryption or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,malformed,unsupported,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Secret.export_encrypted_pkcs8_pem_with_iterations(
+    passphrase: Slice<u8>,
+    iterations: u32
+): String fails CryptoError {
+    let p = pqc::Pbes2Params { iterations: iterations };
+    try p.validate();
+    let plain_der = try self.export_pkcs8_der();
+    return pqc::encrypt_pkcs8_pem(
+        plain_der.expose(),
+        passphrase,
+        p.iterations as i32 // bounded: validated 10000..=2000000.
+    );
 }

@@ -1,23 +1,42 @@
-/// RSA public-key encryption with OAEP (RFC 8017 section 7.1) and RSASSA-PKCS1-v1_5 signature
-/// verification (`RS256` / `RS384` / `RS512`) over AWS-LC. Public-key only: there is no
-/// private-key, decrypt, sign, or key-generation surface.
+/// RSA public-key encryption and decryption with OAEP (RFC 8017 section 7.1), RSASSA-PSS
+/// (`PS256` / `PS384` / `PS512`, RFC 8017 section 8.1), and RSASSA-PKCS1-v1_5
+/// (`RS256` / `RS384` / `RS512`) signing and verification over AWS-LC.
 ///
 /// Layer: os.
 module std::crypto::rsa;
 
 import std::collection::array_list::ArrayList;
 import std::crypto::error::CryptoError;
+import std::crypto::sha2;
+import std::encoding::pem;
+import std::fmt;
+import std::memory::secret::SecretBytes;
+import std::ops::Eq;
+import std::string::String;
+import std::string::StringView;
 import std::sys::vendor::awslc as sys;
+
+/// Smallest accepted private modulus size in bits.
+pub const MIN_MODULUS_BITS: usize = 2048;
 
 /// Largest accepted modulus size in bits.
 pub const MAX_MODULUS_BITS: usize = 16384;
 
-/// Largest accepted PEM input in bytes. A 16384-bit SPKI key is about 3 KiB of PEM.
+/// Largest accepted DER input in bytes for SPKI and PKCS#8 codecs.
+pub const MAX_DER_BYTES: usize = 16384;
+
+/// Largest accepted PEM input in bytes. A 16384-bit key fits within 16 KiB of PEM.
 pub const MAX_PEM_BYTES: usize = 16384;
 
 const MAX_MODULUS_BYTES: usize = 2048;
+const RSA_PKCS1_PADDING: c_int = 1;
 const RSA_PKCS1_OAEP_PADDING: c_int = 4;
+const RSA_PKCS1_PSS_PADDING: c_int = 6;
+const RSA_PSS_SALTLEN_DIGEST: c_int = -1;
+const RSA_PSS_SALTLEN_AUTO: c_int = -2;
 const EVP_PKEY_RSA: c_int = 6;
+const PEM_LABEL_PUBLIC: StringView = "PUBLIC KEY";
+const PEM_LABEL_PRIVATE: StringView = "PRIVATE KEY";
 
 /// Hash used for both the OAEP label hash and the MGF1 mask function.
 pub enum OaepHash: Copy {
@@ -25,16 +44,56 @@ pub enum OaepHash: Copy {
     sha1,
     /// SHA-256.
     sha256,
+    /// SHA-384.
+    sha384,
+    /// SHA-512.
+    sha512,
 }
 
-/// Digest algorithm used for RSASSA-PKCS1-v1_5 (`RS256` / `RS384` / `RS512`) signature verification.
+/// Digest algorithm used for RSASSA-PSS (`PS256` / `PS384` / `PS512`) and RSASSA-PKCS1-v1_5
+/// (`RS256` / `RS384` / `RS512`) signing and verification.
 pub enum RsaSigHash: Copy {
-    /// SHA-256 (`RS256`).
+    /// SHA-256 (`PS256` / `RS256`).
     sha256,
-    /// SHA-384 (`RS384`).
+    /// SHA-384 (`PS384` / `RS384`).
     sha384,
-    /// SHA-512 (`RS512`).
+    /// SHA-512 (`PS512` / `RS512`).
     sha512,
+}
+
+/// Salt-length policy for RSASSA-PSS verification.
+pub enum PssSaltLen: Eq, Copy, fmt::Describe {
+    /// Require salt length equal to the digest length (`hLen`), matching RFC 7518 `PS256`/`PS384`/`PS512`.
+    digest_len,
+    /// Auto-detect salt length from the PSS-encoded message representative during verification.
+    auto_verify,
+}
+
+fn pss_salt_len_id(policy: PssSaltLen): u32 {
+    return match policy {
+        .digest_len => 0,
+        .auto_verify => 1,
+    };
+}
+
+/// Equality check for `PssSaltLen`.
+pub fn PssSaltLen::Eq.eq(other: &Self): bool {
+    return pss_salt_len_id(*self) == pss_salt_len_id(*other);
+}
+
+/// Human-readable description of a PSS salt-length policy.
+pub fn PssSaltLen.description(): StringView {
+    return match self {
+        .digest_len => "digest_len",
+        .auto_verify => "auto_verify",
+    };
+}
+
+fn pss_salt_len_c_int(policy: PssSaltLen): c_int {
+    return match policy {
+        .digest_len => RSA_PSS_SALTLEN_DIGEST,
+        .auto_verify => RSA_PSS_SALTLEN_AUTO,
+    };
 }
 
 /// Digest size in bytes of the OAEP hash (`hLen`).
@@ -42,6 +101,8 @@ pub fn OaepHash.digest_len(): usize {
     return match self {
         .sha1 => 20,
         .sha256 => 32,
+        .sha384 => 48,
+        .sha512 => 64,
     };
 }
 
@@ -51,6 +112,8 @@ fn evp_md(hash: OaepHash): (const sys::EVP_MD*)? {
         return match hash {
             .sha1 => sys::EVP_sha1(),
             .sha256 => sys::EVP_sha256(),
+            .sha384 => sys::EVP_sha384(),
+            .sha512 => sys::EVP_sha512(),
         };
     }
 }
@@ -312,9 +375,248 @@ pub fn RsaPublicKey::from_x509_der(der: Slice<u8>): Self fails CryptoError {
     }
 }
 
+fn is_ascii_ws(b: u8): bool {
+    return b == b' ' || b == b'\t' || b == b'\r' || b == b'\n';
+}
+
+fn decode_single_pem(
+    pem_bytes: Slice<u8>,
+    expected_label: StringView
+): SecretBytes fails CryptoError {
+    if (pem_bytes.len() == 0 || pem_bytes.len() > MAX_PEM_BYTES) {
+        return err(CryptoError::params_out_of_range);
+    }
+    var j: usize = 0;
+    while (j < pem_bytes.len()) {
+        if (pem_bytes[j] >= 0x80) {
+            return err(CryptoError::malformed);
+        }
+        j += 1;
+    }
+    var text: StringView = "";
+    /// SAFETY(pun): Every byte in `pem_bytes` was verified ASCII (`< 0x80`), hence valid UTF-8.
+    unsafe {
+        text = StringView::from_utf8_unchecked(pem_bytes);
+    }
+    let limits = pem::Limits {
+        max_input_bytes: MAX_PEM_BYTES,
+        max_block_bytes: MAX_PEM_BYTES,
+        max_label_len: 64,
+        max_blocks: 1,
+    };
+    var it = match pem::iter_with_limits(text, limits) {
+        ok(iter) => iter,
+        err(_) => {
+            return err(CryptoError::malformed);
+        },
+    };
+    var blk_opt: pem::PemBlock? = null;
+    match it.next() {
+        ok(b) => {
+            blk_opt = move b;
+        },
+        err(_) => {
+            return err(CryptoError::malformed);
+        },
+    }
+    if let blk = move blk_opt {
+        let pem::PemBlock { label, data } = move blk;
+        let secret = SecretBytes::from_list(move data);
+        if (label.view() != expected_label) {
+            return err(CryptoError::malformed);
+        }
+        let rem = it.remaining().bytes();
+        var i: usize = 0;
+        while (i < rem.len()) {
+            if (!is_ascii_ws(rem[i])) {
+                return err(CryptoError::malformed);
+            }
+            i += 1;
+        }
+        match it.next() {
+            ok(extra) => {
+                if (extra != null) {
+                    return err(CryptoError::malformed);
+                }
+            },
+            err(_) => {
+                return err(CryptoError::malformed);
+            },
+        }
+        if (secret.len() == 0 || secret.len() > MAX_DER_BYTES) {
+            return err(CryptoError::params_out_of_range);
+        }
+        return ok(secret);
+    }
+    return err(CryptoError::malformed);
+}
+
+fn export_spki_der_raw(pkey: sys::EVP_PKEY*?): ArrayList<u8> fails CryptoError {
+    var buf: u8*? = null;
+    var der_len: c_int = 0;
+    /// SAFETY(ffi): `pkey` is a valid non-null `EVP_PKEY*`; `i2d_PUBKEY` allocates `buf` via `OPENSSL_malloc`.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        if let p = pkey {
+            der_len = sys::i2d_PUBKEY(p.cast_const(), (&raw mut buf).cast<u8*>());
+        } else {
+            return err(CryptoError::provider_failed);
+        }
+        if (der_len <= 0 || buf == null) {
+            if let bp = buf {
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+            sys::ERR_clear_error();
+            return err(CryptoError::provider_failed);
+        }
+        let n = der_len as usize; // ffi: checked positive above
+        if (n > MAX_DER_BYTES) {
+            if let bp = buf {
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+            sys::ERR_clear_error();
+            return err(CryptoError::invalid_length);
+        }
+        var out = ArrayList<u8>::new();
+        match out.try_reserve(n) {
+            ok() => {},
+            err(_) => {
+                if let bp = buf {
+                    sys::OPENSSL_free(bp.cast<void>());
+                }
+                return err(CryptoError::provider_failed);
+            },
+        }
+        out.resize_zeroed(n);
+        if let bp = buf {
+            var i: usize = 0;
+            while (i < n) {
+                out.as_mut_slice()[i] = *bp.add(i);
+                i += 1;
+            }
+            sys::OPENSSL_free(bp.cast<void>());
+        }
+        sys::ERR_clear_error();
+        return ok(out);
+    }
+}
+
+fn parse_spki_der_raw(der: Slice<u8>, min_bits: usize): RsaPublicKey fails CryptoError {
+    if (der.len() == 0 || der.len() > MAX_DER_BYTES) {
+        return err(CryptoError::params_out_of_range);
+    }
+    /// SAFETY(ffi): `der` length is bounded in `(0..=MAX_DER_BYTES]` for `d2i_PUBKEY`; trailing bytes are rejected via `cur`.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        let start: const u8* = &raw der[0];
+        var cur: const u8* = start;
+        let pkey_opt = sys::d2i_PUBKEY(
+            null,
+            (&raw mut cur).cast<(const u8*)>(),
+            der.len() as c_long // ffi: bounded by MAX_DER_BYTES above
+        );
+        if let pkey = pkey_opt {
+            if (cur != start.add(der.len())) {
+                sys::EVP_PKEY_free(pkey);
+                sys::ERR_clear_error();
+                return err(CryptoError::malformed);
+            }
+            if (sys::EVP_PKEY_id(pkey.cast_const()) != EVP_PKEY_RSA) {
+                sys::EVP_PKEY_free(pkey);
+                sys::ERR_clear_error();
+                return err(CryptoError::unsupported);
+            }
+            let bits_c = sys::EVP_PKEY_bits(pkey.cast_const());
+            if (
+                bits_c <= 0 || (bits_c as usize) < min_bits || (bits_c as usize) > MAX_MODULUS_BITS
+            ) { // ffi: sign checked first
+                sys::EVP_PKEY_free(pkey);
+                sys::ERR_clear_error();
+                return err(CryptoError::params_out_of_range);
+            }
+            sys::ERR_clear_error();
+            return ok(RsaPublicKey { pkey: pkey, bit_len: bits_c as usize }); // ffi: sign checked above
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::malformed);
+    }
+}
+
 /// Modulus size in bits.
 pub fn RsaPublicKey.bits(): usize {
     return self.bit_len;
+}
+
+/// Modulus size in bits (alias for `bits()`).
+pub fn RsaPublicKey.modulus_bits(): usize {
+    return self.bit_len;
+}
+
+/// Parses an RSA public key from DER-encoded `SubjectPublicKeyInfo` bytes.
+///
+/// Fails `CryptoError.params_out_of_range` for empty or oversized DER (`MAX_DER_BYTES`) or a
+/// modulus outside `1024..=MAX_MODULUS_BITS`, `CryptoError.malformed` when the DER does not parse
+/// or contains trailing bytes, and `CryptoError.unsupported` for a non-RSA key.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
+/// shared error type.
+pub fn RsaPublicKey::from_spki_der(bytes: Slice<u8>): Self fails CryptoError {
+    return parse_spki_der_raw(bytes, 1024);
+}
+
+/// Exports this public key as DER-encoded `SubjectPublicKeyInfo` bytes.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPublicKey.to_spki_der(): ArrayList<u8> fails CryptoError {
+    return export_spki_der_raw(self.pkey);
+}
+
+/// Parses an RSA public key from a single `PUBLIC KEY` PEM block containing `SubjectPublicKeyInfo`.
+///
+/// Fails `CryptoError.params_out_of_range` for empty or oversized PEM (`MAX_PEM_BYTES`) or a
+/// modulus outside `1024..=MAX_MODULUS_BITS`, `CryptoError.malformed` for invalid PEM, wrong label,
+/// multiple blocks, trailing data, or invalid DER, and `CryptoError.unsupported` for a non-RSA key.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
+/// shared error type.
+pub fn RsaPublicKey::from_spki_pem(pem: Slice<u8>): Self fails CryptoError {
+    let der = try decode_single_pem(pem, PEM_LABEL_PUBLIC);
+    return RsaPublicKey::from_spki_der(der.expose());
+}
+
+/// Exports this public key as a `PUBLIC KEY` PEM block containing `SubjectPublicKeyInfo`.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPublicKey.to_spki_pem(): String fails CryptoError {
+    let der = try self.to_spki_der();
+    match pem::encode(PEM_LABEL_PUBLIC, der.as_slice()) {
+        ok(s) => {
+            return ok(s);
+        },
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+}
+
+/// Computes the SHA-256 fingerprint of this key's DER-encoded `SubjectPublicKeyInfo`.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPublicKey.spki_sha256(): u8[32] fails CryptoError {
+    let der = try self.to_spki_der();
+    return ok(sha2::sha256(der.as_slice()));
 }
 
 /// Modulus (and ciphertext) size in bytes (`k`).
@@ -450,6 +752,600 @@ pub fn RsaPublicKey.verify_pkcs1v15(
                 return ok(false);
             }
             return err(CryptoError::unsupported);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::unsupported);
+    }
+}
+
+/// Verifies an RSASSA-PSS (`PS256` / `PS384` / `PS512`) signature over `message` using `hash` for
+/// both the digest and MGF1 and an explicit salt-length policy.
+///
+/// Fails `CryptoError.bad_signature` if the signature length does not match `modulus_len()` or
+/// verification fails, and `CryptoError.unsupported` if AWS-LC refuses the verification context.
+/// @fails bad_signature The signature did not verify under this key and hash.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails authentication_failed,invalid_length,malformed,params_out_of_range,provider_failed,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPublicKey.verify_pss_with_saltlen(
+    hash: RsaSigHash,
+    salt_len: PssSaltLen,
+    message: Slice<u8>,
+    signature: Slice<u8>
+) fails CryptoError {
+    if (signature.len() == 0 || signature.len() != self.modulus_len()) {
+        return err(CryptoError::bad_signature);
+    }
+    var empty: u8 = 0;
+    /// SAFETY(ffi): `self.pkey` is valid, `signature` is non-empty, `msg_ptr` is non-null, `pctx` is borrowed from `mctx`, and `mctx` is freed on all exits.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        let mctx_opt = sys::EVP_MD_CTX_new();
+        if let mctx = mctx_opt {
+            let md = sig_evp_md(hash);
+            var pctx_opt: sys::EVP_PKEY_CTX*? = null;
+            var msg_ptr: (const void*)? = (&raw empty).cast<void>();
+            if (message.len() != 0) {
+                msg_ptr = (&raw message[0]).cast<void>();
+            }
+            var init_ok = sys::EVP_DigestVerifyInit(
+                mctx,
+                (&raw mut pctx_opt).cast<sys::EVP_PKEY_CTX*>(),
+                md,
+                null,
+                self.pkey
+            ) == 1;
+            if (init_ok) {
+                if let pctx = pctx_opt {
+                    init_ok = sys::EVP_PKEY_CTX_set_rsa_padding(
+                        pctx,
+                        RSA_PKCS1_PSS_PADDING
+                    ) == 1 && sys::EVP_PKEY_CTX_set_rsa_mgf1_md(pctx, md) == 1 &&
+                        sys::EVP_PKEY_CTX_set_rsa_pss_saltlen(
+                            pctx,
+                            pss_salt_len_c_int(salt_len)
+                        ) == 1;
+                } else {
+                    init_ok = false;
+                }
+            }
+            if (init_ok) {
+                init_ok = sys::EVP_DigestVerifyUpdate(mctx, msg_ptr, message.len()) == 1;
+            }
+            if (!init_ok) {
+                sys::EVP_MD_CTX_free(mctx);
+                sys::ERR_clear_error();
+                return err(CryptoError::unsupported);
+            }
+            let rc = sys::EVP_DigestVerifyFinal(
+                mctx,
+                &raw signature[0],
+                signature.len()
+            );
+            sys::EVP_MD_CTX_free(mctx);
+            sys::ERR_clear_error();
+            if (rc == 1) {
+                return ok();
+            }
+            return err(CryptoError::bad_signature);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::unsupported);
+    }
+}
+
+/// Verifies an RSASSA-PSS (`PS256` / `PS384` / `PS512`) signature over `message` using `hash` for
+/// both the digest and MGF1 and salt length equal to the digest length (RFC 8017 / RFC 7518).
+///
+/// Fails `CryptoError.bad_signature` if the signature length does not match `modulus_len()` or
+/// verification fails, and `CryptoError.unsupported` if AWS-LC refuses the verification context.
+/// @fails bad_signature The signature did not verify under this key and hash.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails authentication_failed,invalid_length,malformed,params_out_of_range,provider_failed,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPublicKey.verify_pss(
+    hash: RsaSigHash,
+    message: Slice<u8>,
+    signature: Slice<u8>
+) fails CryptoError {
+    return self.verify_pss_with_saltlen(hash, .digest_len, message, signature);
+}
+
+/// Move-only RSA private key backed by AWS-LC.
+///
+/// Omits `Copy` and `Eq`, prints `"RsaPrivateKey(redacted)"` via `fmt::Describe`, and releases its
+/// `EVP_PKEY*` on drop.
+/// SAFETY(immutable): `pkey` is a uniquely owned AWS-LC RSA `EVP_PKEY*` validated at construction; AWS-LC signing/decryption operations are read-only against the key material and freed once on drop.
+pub struct RsaPrivateKey: fmt::Describe, unsafe Transfer, unsafe Share {
+    pkey: sys::EVP_PKEY*?;
+    bit_len: usize;
+}
+
+drop fn RsaPrivateKey(self: &mut RsaPrivateKey) {
+    /// SAFETY(ffi): `self.pkey` is uniquely owned and freed at most once via `EVP_PKEY_free`.
+    unsafe {
+        if (self.pkey != null) {
+            sys::EVP_PKEY_free(self.pkey);
+            self.pkey = null;
+        }
+    }
+}
+
+/// Prints `"RsaPrivateKey(redacted)"` so private key material never appears in formatted logs.
+pub fn RsaPrivateKey.description(): StringView {
+    discard self;
+    return "RsaPrivateKey(redacted)";
+}
+
+fn validate_rsa_private_pkey(pkey: sys::EVP_PKEY*): RsaPrivateKey fails CryptoError {
+    /// SAFETY(ffi): `pkey` is an owned non-null `EVP_PKEY*` validated for key type, modulus size, and mathematical consistency; freed on every error exit.
+    unsafe {
+        if (sys::EVP_PKEY_id(pkey.cast_const()) != EVP_PKEY_RSA) {
+            sys::EVP_PKEY_free(pkey);
+            sys::ERR_clear_error();
+            return err(CryptoError::unsupported);
+        }
+        let bits_c = sys::EVP_PKEY_bits(pkey.cast_const());
+        if (
+            bits_c <= 0 || (bits_c as usize) < MIN_MODULUS_BITS ||
+                (bits_c as usize) > MAX_MODULUS_BITS
+        ) { // ffi: sign checked first
+            sys::EVP_PKEY_free(pkey);
+            sys::ERR_clear_error();
+            return err(CryptoError::params_out_of_range);
+        }
+        if let ctx = sys::EVP_PKEY_CTX_new(pkey, null) {
+            let check_rc = sys::EVP_PKEY_check(ctx);
+            sys::EVP_PKEY_CTX_free(ctx);
+            if (check_rc != 1) {
+                sys::EVP_PKEY_free(pkey);
+                sys::ERR_clear_error();
+                return err(CryptoError::malformed);
+            }
+        } else {
+            sys::EVP_PKEY_free(pkey);
+            sys::ERR_clear_error();
+            return err(CryptoError::provider_failed);
+        }
+        sys::ERR_clear_error();
+        return ok(RsaPrivateKey { pkey: pkey, bit_len: bits_c as usize }); // ffi: sign checked above
+    }
+}
+
+/// Generates a fresh RSA private key with modulus size `bits` (multiple of 8 in
+/// `MIN_MODULUS_BITS..=MAX_MODULUS_BITS`, i.e., `2048..=16384`).
+/// @fails params_out_of_range `bits` is below 2048, above 16384, or not a multiple of 8.
+/// @fails provider_failed Key generation failed in AWS-LC.
+/// @fails invalid_length,bad_signature,authentication_failed,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPrivateKey::generate(bits: usize): Self fails CryptoError {
+    if (bits < MIN_MODULUS_BITS || bits > MAX_MODULUS_BITS || (bits % 8) != 0) {
+        return err(CryptoError::params_out_of_range);
+    }
+    /// SAFETY(ffi): `bits` is bounded in `[2048, 16384]`; `ctx` is freed on all exits and ownership of `pkey` transfers to `validate_rsa_private_pkey`.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        if let ctx = sys::EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, null) {
+            var pkey_opt: sys::EVP_PKEY*? = null;
+            let gen_ok = sys::EVP_PKEY_keygen_init(ctx) == 1 &&
+                sys::EVP_PKEY_CTX_set_rsa_keygen_bits(
+                    ctx,
+                    bits as c_int // ffi: bounded <= MAX_MODULUS_BITS
+                ) == 1 &&
+                sys::EVP_PKEY_keygen(
+                    ctx,
+                    (&raw mut pkey_opt).cast<sys::EVP_PKEY*>()
+                ) == 1;
+            sys::EVP_PKEY_CTX_free(ctx);
+            sys::ERR_clear_error();
+            if (gen_ok) {
+                if let pkey = pkey_opt {
+                    return validate_rsa_private_pkey(pkey);
+                }
+            }
+            if let pkey = pkey_opt {
+                sys::EVP_PKEY_free(pkey);
+            }
+            return err(CryptoError::provider_failed);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::provider_failed);
+    }
+}
+
+/// Parses an RSA private key from DER-encoded PKCS#8 `PrivateKeyInfo` bytes.
+///
+/// Rejects empty or oversized input (`MAX_DER_BYTES`), trailing DER bytes, non-RSA keys, keys
+/// smaller than `MIN_MODULUS_BITS` (2048) or larger than `MAX_MODULUS_BITS` (16384), and
+/// inconsistent private key parameters.
+/// @fails params_out_of_range Input is empty, exceeds `MAX_DER_BYTES`, or modulus size is out of range.
+/// @fails malformed Invalid PKCS#8 DER, trailing bytes, or inconsistent RSA key material.
+/// @fails unsupported Key algorithm is not RSA.
+/// @fails provider_failed Provider key validation context allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPrivateKey::from_pkcs8_der(bytes: Slice<u8>): Self fails CryptoError {
+    if (bytes.len() == 0 || bytes.len() > MAX_DER_BYTES) {
+        return err(CryptoError::params_out_of_range);
+    }
+    /// SAFETY(ffi): `bytes` length is bounded in `(0..=MAX_DER_BYTES]`; `p8` is always freed and `pkey` ownership transfers to `validate_rsa_private_pkey`.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        let start: const u8* = &raw bytes[0];
+        var cur: const u8* = start;
+        let p8_opt = sys::d2i_PKCS8_PRIV_KEY_INFO(
+            null,
+            (&raw mut cur).cast<(const u8*)>(),
+            bytes.len() as c_long // ffi: bounded by MAX_DER_BYTES above
+        );
+        if let p8 = p8_opt {
+            if (cur != start.add(bytes.len())) {
+                sys::PKCS8_PRIV_KEY_INFO_free(p8);
+                sys::ERR_clear_error();
+                return err(CryptoError::malformed);
+            }
+            let pkey_opt = sys::EVP_PKCS82PKEY(p8.cast_const());
+            sys::PKCS8_PRIV_KEY_INFO_free(p8);
+            sys::ERR_clear_error();
+            if let pkey = pkey_opt {
+                return validate_rsa_private_pkey(pkey);
+            }
+            return err(CryptoError::malformed);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::malformed);
+    }
+}
+
+/// Parses an RSA private key from a single `PRIVATE KEY` PEM block containing PKCS#8 `PrivateKeyInfo`.
+/// @fails params_out_of_range Input is empty, exceeds `MAX_PEM_BYTES`, or modulus size is out of range.
+/// @fails malformed Invalid PEM, wrong label, multiple blocks, trailing data, or invalid PKCS#8 DER.
+/// @fails unsupported Key algorithm is not RSA.
+/// @fails provider_failed Provider key validation context allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPrivateKey::from_pkcs8_pem(pem: Slice<u8>): Self fails CryptoError {
+    let der = try decode_single_pem(pem, PEM_LABEL_PRIVATE);
+    return RsaPrivateKey::from_pkcs8_der(der.expose());
+}
+
+/// Exports this private key as DER-encoded PKCS#8 `PrivateKeyInfo` bytes inside `SecretBytes`.
+/// Temporary native allocations are cleansed via `OPENSSL_cleanse` on every exit path.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPrivateKey.export_pkcs8_der(): SecretBytes fails CryptoError {
+    /// SAFETY(ffi): `self.pkey` is valid; `p8` is freed and any `OPENSSL_malloc` buffer is cleansed and freed on every exit path.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        var p8_opt: sys::PKCS8_PRIV_KEY_INFO*? = null;
+        if let p = self.pkey {
+            p8_opt = sys::EVP_PKEY2PKCS8(p.cast_const());
+        }
+        if let p8 = p8_opt {
+            var buf: u8*? = null;
+            let der_len = sys::i2d_PKCS8_PRIV_KEY_INFO(
+                p8.cast_const(),
+                (&raw mut buf).cast<u8*>()
+            );
+            sys::PKCS8_PRIV_KEY_INFO_free(p8);
+            if (der_len <= 0 || buf == null) {
+                if let bp = buf {
+                    sys::OPENSSL_free(bp.cast<void>());
+                }
+                sys::ERR_clear_error();
+                return err(CryptoError::provider_failed);
+            }
+            let n = der_len as usize; // ffi: checked positive above
+            if (n > MAX_DER_BYTES) {
+                if let bp = buf {
+                    sys::OPENSSL_cleanse(bp.cast<void>(), n);
+                    sys::OPENSSL_free(bp.cast<void>());
+                }
+                sys::ERR_clear_error();
+                return err(CryptoError::invalid_length);
+            }
+            var out = ArrayList<u8>::new();
+            match out.try_reserve(n) {
+                ok() => {},
+                err(_) => {
+                    if let bp = buf {
+                        sys::OPENSSL_cleanse(bp.cast<void>(), n);
+                        sys::OPENSSL_free(bp.cast<void>());
+                    }
+                    return err(CryptoError::provider_failed);
+                },
+            }
+            out.resize_zeroed(n);
+            if let bp = buf {
+                var i: usize = 0;
+                while (i < n) {
+                    out.as_mut_slice()[i] = *bp.add(i);
+                    i += 1;
+                }
+                sys::OPENSSL_cleanse(bp.cast<void>(), n);
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+            sys::ERR_clear_error();
+            return ok(SecretBytes::from_list(move out));
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::provider_failed);
+    }
+}
+
+/// Exports this private key as a `PRIVATE KEY` PEM block directly inside `SecretBytes`.
+/// Temporary native `PKCS8_PRIV_KEY_INFO` and `BIO` buffers are cleansed on every exit path.
+/// @fails invalid_length Encoded PEM exceeded `MAX_PEM_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPrivateKey.export_pkcs8_pem(): SecretBytes fails CryptoError {
+    /// SAFETY(ffi): `self.pkey` is valid; `p8` and `bio` are freed on all exits and the `BIO` memory buffer is cleansed via `OPENSSL_cleanse` on every exit path.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        var p8_opt: sys::PKCS8_PRIV_KEY_INFO*? = null;
+        if let p = self.pkey {
+            p8_opt = sys::EVP_PKEY2PKCS8(p.cast_const());
+        }
+        if let p8 = p8_opt {
+            if let bio = sys::BIO_new(sys::BIO_s_mem()) {
+                let wr_ok = sys::PEM_write_bio_PKCS8_PRIV_KEY_INFO(bio, p8) == 1;
+                sys::PKCS8_PRIV_KEY_INFO_free(p8);
+                var data_ptr: (const u8*)? = null;
+                var data_len: c_size = 0;
+                let mem_ok = sys::BIO_mem_contents(
+                    bio.cast_const(),
+                    (&raw mut data_ptr).cast<(const u8*)>(),
+                    &raw mut data_len
+                ) == 1;
+                if (!wr_ok || !mem_ok || data_ptr == null || data_len == 0) {
+                    if let dp = data_ptr {
+                        if (data_len > 0) {
+                            sys::OPENSSL_cleanse(dp.cast_mut().cast<void>(), data_len);
+                        }
+                    }
+                    sys::BIO_free(bio);
+                    sys::ERR_clear_error();
+                    return err(CryptoError::provider_failed);
+                }
+                let n = data_len as usize;
+                if (n > MAX_PEM_BYTES) {
+                    if let dp = data_ptr {
+                        sys::OPENSSL_cleanse(dp.cast_mut().cast<void>(), data_len);
+                    }
+                    sys::BIO_free(bio);
+                    sys::ERR_clear_error();
+                    return err(CryptoError::invalid_length);
+                }
+                var out = ArrayList<u8>::new();
+                match out.try_reserve(n) {
+                    ok() => {},
+                    err(_) => {
+                        if let dp = data_ptr {
+                            sys::OPENSSL_cleanse(dp.cast_mut().cast<void>(), data_len);
+                        }
+                        sys::BIO_free(bio);
+                        return err(CryptoError::provider_failed);
+                    },
+                }
+                out.resize_zeroed(n);
+                if let dp = data_ptr {
+                    var i: usize = 0;
+                    while (i < n) {
+                        out.as_mut_slice()[i] = *dp.add(i);
+                        i += 1;
+                    }
+                    sys::OPENSSL_cleanse(dp.cast_mut().cast<void>(), data_len);
+                }
+                sys::BIO_free(bio);
+                sys::ERR_clear_error();
+                return ok(SecretBytes::from_list(move out));
+            }
+            sys::PKCS8_PRIV_KEY_INFO_free(p8);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::provider_failed);
+    }
+}
+
+/// Modulus size in bits.
+pub fn RsaPrivateKey.modulus_bits(): usize {
+    return self.bit_len;
+}
+
+/// Modulus (and signature/ciphertext) size in bytes (`k`).
+pub fn RsaPrivateKey.modulus_len(): usize {
+    return (self.bit_len + 7) / 8;
+}
+
+/// Derives the corresponding public key containing only public material.
+/// @fails invalid_length Encoded SPKI exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPrivateKey.public_key(): RsaPublicKey fails CryptoError {
+    let spki = try export_spki_der_raw(self.pkey);
+    return parse_spki_der_raw(spki.as_slice(), MIN_MODULUS_BITS);
+}
+
+fn rsa_sign_internal(
+    pkey: sys::EVP_PKEY*?,
+    k: usize,
+    hash: RsaSigHash,
+    use_pss: bool,
+    message: Slice<u8>
+): ArrayList<u8> fails CryptoError {
+    if (k == 0 || k > MAX_MODULUS_BYTES) {
+        return err(CryptoError::params_out_of_range);
+    }
+    var buf: u8[2048] = [0; 2048];
+    var sig_len: c_size = k;
+    var empty: u8 = 0;
+    /// SAFETY(ffi): `pkey` is valid, `k <= 2048` fits `buf`, `msg_ptr` is non-null, `pctx` is borrowed from `mctx`, and `mctx` is freed on all exits.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        if let mctx = sys::EVP_MD_CTX_new() {
+            let md = sig_evp_md(hash);
+            var pctx_opt: sys::EVP_PKEY_CTX*? = null;
+            var msg_ptr: (const void*)? = (&raw empty).cast<void>();
+            if (message.len() != 0) {
+                msg_ptr = (&raw message[0]).cast<void>();
+            }
+            var init_ok = sys::EVP_DigestSignInit(
+                mctx,
+                (&raw mut pctx_opt).cast<sys::EVP_PKEY_CTX*>(),
+                md,
+                null,
+                pkey
+            ) == 1;
+            if (init_ok) {
+                if let pctx = pctx_opt {
+                    if (use_pss) {
+                        init_ok = sys::EVP_PKEY_CTX_set_rsa_padding(
+                            pctx,
+                            RSA_PKCS1_PSS_PADDING
+                        ) == 1 && sys::EVP_PKEY_CTX_set_rsa_mgf1_md(pctx, md) == 1 &&
+                            sys::EVP_PKEY_CTX_set_rsa_pss_saltlen(
+                                pctx,
+                                RSA_PSS_SALTLEN_DIGEST
+                            ) == 1;
+                    } else {
+                        init_ok = sys::EVP_PKEY_CTX_set_rsa_padding(pctx, RSA_PKCS1_PADDING) == 1;
+                    }
+                } else {
+                    init_ok = false;
+                }
+            }
+            var sign_ok = false;
+            if (
+                init_ok && sys::EVP_DigestSignUpdate(mctx, msg_ptr, message.len()) == 1
+            ) {
+                sign_ok = sys::EVP_DigestSignFinal(
+                    mctx,
+                    &raw mut buf[0],
+                    &raw mut sig_len
+                ) == 1;
+            }
+            sys::EVP_MD_CTX_free(mctx);
+            sys::ERR_clear_error();
+            if (!sign_ok || sig_len != k) {
+                return err(CryptoError::provider_failed);
+            }
+        } else {
+            sys::ERR_clear_error();
+            return err(CryptoError::provider_failed);
+        }
+    }
+    var out = ArrayList<u8>::new();
+    match out.try_reserve(k) {
+        ok() => {},
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+    out.extend_from_slice((&buf)[0..k]);
+    return ok(out);
+}
+
+/// Signs `message` using RSASSA-PSS (`PS256` / `PS384` / `PS512`) with MGF1 matching `hash` and
+/// salt length equal to the digest length (RFC 8017 / RFC 7518).
+/// @fails params_out_of_range Modulus size is out of range.
+/// @fails provider_failed Provider signing context or allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPrivateKey.sign_pss(
+    hash: RsaSigHash,
+    message: Slice<u8>
+): ArrayList<u8> fails CryptoError {
+    return rsa_sign_internal(self.pkey, self.modulus_len(), hash, true, message);
+}
+
+/// Signs `message` using RSASSA-PKCS1-v1_5 (`RS256` / `RS384` / `RS512`).
+/// @fails params_out_of_range Modulus size is out of range.
+/// @fails provider_failed Provider signing context or allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPrivateKey.sign_pkcs1v15(
+    hash: RsaSigHash,
+    message: Slice<u8>
+): ArrayList<u8> fails CryptoError {
+    return rsa_sign_internal(self.pkey, self.modulus_len(), hash, false, message);
+}
+
+/// Decrypts an RSAES-OAEP ciphertext (empty label; `hash` for both label hash and MGF1) into
+/// `SecretBytes`.
+///
+/// Collapses all decryption/padding failures to `CryptoError.authentication_failed` and wipes
+/// temporary plaintext buffers via `OPENSSL_cleanse` on every exit path.
+/// @fails invalid_length `ciphertext.len()` does not match `modulus_len()`.
+/// @fails authentication_failed Ciphertext or OAEP padding failed decryption.
+/// @fails unsupported The modulus is too small for `hash` or AWS-LC refused the context.
+/// @fails provider_failed Backing allocation for `SecretBytes` failed.
+/// @fails bad_signature,malformed,params_out_of_range,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn RsaPrivateKey.decrypt_oaep(
+    hash: OaepHash,
+    ciphertext: Slice<u8>
+): SecretBytes fails CryptoError {
+    let k = self.modulus_len();
+    if (k > MAX_MODULUS_BYTES || k < 2 * hash.digest_len() + 2) {
+        return err(CryptoError::unsupported);
+    }
+    if (ciphertext.len() != k) {
+        return err(CryptoError::invalid_length);
+    }
+    var buf: u8[2048] = [0; 2048];
+    var out_len: c_size = k;
+    /// SAFETY(ffi): `k <= 2048` fits `buf`, `ciphertext.len() == k`, `ctx` is freed on all exits, and `buf[0..k]` is cleansed via `OPENSSL_cleanse` before every return.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        if let ctx = sys::EVP_PKEY_CTX_new(self.pkey, null) {
+            let md = evp_md(hash);
+            let setup_ok = sys::EVP_PKEY_decrypt_init(ctx) == 1 &&
+                sys::EVP_PKEY_CTX_set_rsa_padding(ctx, RSA_PKCS1_OAEP_PADDING) == 1 &&
+                sys::EVP_PKEY_CTX_set_rsa_oaep_md(ctx, md) == 1 &&
+                sys::EVP_PKEY_CTX_set_rsa_mgf1_md(ctx, md) == 1;
+            if (!setup_ok) {
+                sys::EVP_PKEY_CTX_free(ctx);
+                sys::ERR_clear_error();
+                return err(CryptoError::unsupported);
+            }
+            let dec_ok = sys::EVP_PKEY_decrypt(
+                ctx,
+                &raw mut buf[0],
+                &raw mut out_len,
+                &raw ciphertext[0],
+                ciphertext.len()
+            ) == 1;
+            sys::EVP_PKEY_CTX_free(ctx);
+            sys::ERR_clear_error();
+            if (!dec_ok || (out_len as usize) > k) {
+                sys::OPENSSL_cleanse((&raw mut buf[0]).cast<void>(), k);
+                return err(CryptoError::authentication_failed);
+            }
+            let n = out_len as usize;
+            var out = ArrayList<u8>::new();
+            match out.try_reserve(n) {
+                ok() => {},
+                err(_) => {
+                    sys::OPENSSL_cleanse((&raw mut buf[0]).cast<void>(), k);
+                    return err(CryptoError::provider_failed);
+                },
+            }
+            if (n > 0) {
+                out.extend_from_slice((&buf)[0..n]);
+            }
+            sys::OPENSSL_cleanse((&raw mut buf[0]).cast<void>(), k);
+            return ok(SecretBytes::from_list(move out));
         }
         sys::ERR_clear_error();
         return err(CryptoError::unsupported);

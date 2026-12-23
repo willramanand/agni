@@ -11,11 +11,601 @@ import std::crypto::x509::error::MAX_CHAIN_DEPTH_LIMIT;
 import std::crypto::x509::error::X509Error;
 import std::crypto::x509::sys as xsys;
 import std::crypto::x509::system_roots;
+import std::encoding::pem;
+import std::fmt;
 import std::net::addr::IpAddr;
+import std::ops;
 import std::string::StringView;
 import std::string::view::Text;
 import std::sys::vendor::awslc as awslc;
 import std::time::system::SystemTime;
+
+/// Default maximum DER-encoded CRL size in bytes (1 MiB).
+pub const DEFAULT_MAX_CRL_BYTES: usize = 1048576;
+
+/// Default maximum DER-encoded OCSP response size in bytes (64 KiB).
+pub const DEFAULT_MAX_OCSP_BYTES: usize = 65536;
+
+/// Outcome of checking a certificate's revocation status against a CRL or OCSP response.
+pub enum RevocationStatus: ops::Eq, fmt::Describe, Copy {
+    /// Certificate is not revoked and revocation evidence is fresh and validly signed.
+    good,
+    /// Certificate serial number is revoked according to validly signed revocation evidence.
+    revoked,
+    /// Revocation responder did not know the status of the certificate.
+    unknown,
+    /// Revocation evidence is expired, not yet valid, or older than `max_age_secs`.
+    stale,
+    /// Revocation evidence was unavailable or unsuccessful (non-successful OCSP status).
+    unavailable,
+}
+
+fn rev_status_id(s: RevocationStatus): u32 {
+    return match s {
+        .good => 0,
+        .revoked => 1,
+        .unknown => 2,
+        .stale => 3,
+        .unavailable => 4,
+    };
+}
+
+/// Equality check for `RevocationStatus`.
+pub fn RevocationStatus.eq(other: &Self): bool {
+    return rev_status_id(*self) == rev_status_id(*other);
+}
+
+/// Human-readable description of a `RevocationStatus`.
+pub fn RevocationStatus.description(): StringView {
+    return match *self {
+        .good => "good",
+        .revoked => "revoked",
+        .unknown => "unknown",
+        .stale => "stale",
+        .unavailable => "unavailable",
+    };
+}
+
+/// Policy describing how revocation checks should handle missing or stale evidence.
+pub enum RevocationPolicy: ops::Eq, fmt::Describe, Copy {
+    /// Do not enforce revocation checking.
+    disabled,
+    /// Reject revoked certificates; allow unknown or unavailable revocation evidence.
+    soft_fail,
+    /// Require fresh, validly signed `.good` revocation evidence (fail closed).
+    hard_fail,
+}
+
+fn rev_policy_id(p: RevocationPolicy): u32 {
+    return match p {
+        .disabled => 0,
+        .soft_fail => 1,
+        .hard_fail => 2,
+    };
+}
+
+/// Equality check for `RevocationPolicy`.
+pub fn RevocationPolicy.eq(other: &Self): bool {
+    return rev_policy_id(*self) == rev_policy_id(*other);
+}
+
+/// Human-readable description of a `RevocationPolicy`.
+pub fn RevocationPolicy.description(): StringView {
+    return match *self {
+        .disabled => "disabled",
+        .soft_fail => "soft_fail",
+        .hard_fail => "hard_fail",
+    };
+}
+
+/// An immutable parsed X.509 Certificate Revocation List (`X509_CRL*`).
+/// SAFETY(immutable): `raw` is an immutable AWS-LC `X509_CRL*` shared via atomic `X509_CRL_up_ref` and freed via `X509_CRL_free`.
+pub struct Crl: unsafe Transfer, unsafe Share {
+    raw: awslc::X509_CRL*?;
+}
+
+drop fn Crl(self: &mut Crl) {
+    /// SAFETY(ffi): `self.raw` is a valid owned `X509_CRL*` refcount released at most once via `X509_CRL_free`.
+    unsafe {
+        if let c = self.raw {
+            awslc::X509_CRL_free(c);
+            self.raw = null;
+        }
+    }
+}
+
+/// Returns the underlying borrowed AWS-LC `X509_CRL*` pointer.
+pub(pkg) fn Crl.as_raw(): awslc::X509_CRL*? {
+    return self.raw;
+}
+
+/// Clones the CRL handle by incrementing AWS-LC's atomic `X509_CRL` reference count.
+pub fn Crl.clone(): Crl {
+    /// SAFETY(ffi): `self.raw` is a live `X509_CRL*` whose atomic refcount is incremented via `X509_CRL_up_ref`.
+    unsafe {
+        if let c = self.raw {
+            assert(awslc::X509_CRL_up_ref(c) == 1, "X509_CRL_up_ref failed");
+            return Crl { raw: c };
+        }
+    }
+    return Crl { raw: null };
+}
+
+/// Parses a single DER-encoded X.509 CRL, rejecting empty, oversized, or trailing-byte inputs.
+/// @fails invalid_der,limit_exceeded,out_of_memory,unsupported,invalid_pem,invalid_key,invalid_config,verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,io,revoked,revocation_stale,revocation_unavailable
+/// Part of the shared `X509Error` type.
+pub fn Crl::from_der(der: Slice<u8>): Crl fails X509Error {
+    if (der.len() == 0) {
+        return err(X509Error::invalid_der);
+    }
+    if (der.len() > DEFAULT_MAX_CRL_BYTES) {
+        return err(X509Error::limit_exceeded);
+    }
+    /// SAFETY(ffi): `der.len()` is bounded in `(0..=DEFAULT_MAX_CRL_BYTES]` for `d2i_X509_CRL`; trailing bytes free `crl` via `X509_CRL_free`.
+    unsafe {
+        awslc::CRYPTO_library_init();
+        awslc::ERR_clear_error();
+        let start: const u8* = &raw der[0];
+        var cur: const u8* = start;
+        let crl_opt = awslc::d2i_X509_CRL(
+            null,
+            (&raw mut cur).cast<(const u8*)>(),
+            der.len() as c_long // ffi: bounded by DEFAULT_MAX_CRL_BYTES
+        );
+        awslc::ERR_clear_error();
+        if let crl = crl_opt {
+            if (cur != start.add(der.len())) {
+                awslc::X509_CRL_free(crl);
+                return err(X509Error::invalid_der);
+            }
+            return ok(Crl { raw: crl });
+        }
+        return err(X509Error::invalid_der);
+    }
+}
+
+/// Parses the first `X509 CRL` PEM block in `pem_text`.
+/// @fails invalid_pem,invalid_der,limit_exceeded,out_of_memory,unsupported,invalid_key,invalid_config,verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,io,revoked,revocation_stale,revocation_unavailable
+/// Part of the shared `X509Error` type.
+pub fn Crl::from_pem<ref T: Text>(pem_text: T): Crl fails X509Error {
+    let view = pem_text.view();
+    if (view.byte_len() == 0) {
+        return err(X509Error::invalid_pem);
+    }
+    if (view.byte_len() > DEFAULT_MAX_PEM_BYTES) {
+        return err(X509Error::limit_exceeded);
+    }
+    var it = match pem::iter_with_limits(view, pem::Limits::defaults()) {
+        ok(iter) => move iter,
+        err(e) => {
+            return err(xsys::map_pem_error(e));
+        },
+    };
+    while (true) {
+        match it.next() {
+            ok(maybe_blk) => {
+                if let blk = move maybe_blk {
+                    if (blk.label.view() == "X509 CRL") {
+                        return Crl::from_der(blk.data.as_slice());
+                    }
+                } else {
+                    break;
+                }
+            },
+            err(e) => {
+                return err(xsys::map_pem_error(e));
+            },
+        }
+    }
+    return err(X509Error::invalid_pem);
+}
+
+/// Serializes the CRL as ASN.1 DER bytes.
+/// @fails invalid_der,out_of_memory,limit_exceeded,unsupported,invalid_pem,invalid_key,invalid_config,verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,io,revoked,revocation_stale,revocation_unavailable
+/// Part of the shared `X509Error` type.
+pub fn Crl.to_der(): ArrayList<u8> fails X509Error {
+    /// SAFETY(ffi): `self.raw` is a live `X509_CRL*`; `i2d_X509_CRL` allocates `n` bytes copied and freed via `OPENSSL_free`.
+    unsafe {
+        if let crl = self.raw {
+            var raw_ptr: u8*? = null;
+            let n = awslc::i2d_X509_CRL(crl, (&raw mut raw_ptr).cast<u8*>());
+            if (n <= 0 || raw_ptr == null) {
+                if let p = raw_ptr {
+                    awslc::OPENSSL_free(p.cast<void>());
+                }
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_der);
+            }
+            if let p = raw_ptr {
+                let len = n as usize; // ffi: checked > 0
+                var out = ArrayList<u8>::new();
+                match out.try_reserve(len) {
+                    ok() => {},
+                    err(_) => {
+                        awslc::OPENSSL_free(p.cast<void>());
+                        return err(X509Error::out_of_memory);
+                    },
+                }
+                var i: usize = 0;
+                while (i < len) {
+                    out.push(*p.add(i));
+                    i += 1;
+                }
+                awslc::OPENSSL_free(p.cast<void>());
+                return ok(out);
+            }
+        }
+    }
+    return err(X509Error::invalid_der);
+}
+
+/// Verifies that `self` was issued by `issuer` (issuer name equality and cryptographic signature).
+/// @fails bad_signature,verification_failed,invalid_key,unsupported,invalid_der,invalid_pem,invalid_config,limit_exceeded,out_of_memory,expired,not_yet_valid,hostname_mismatch,untrusted_root,io,revoked,revocation_stale,revocation_unavailable
+/// Part of the shared `X509Error` type.
+pub fn Crl.verify_issuer(issuer: &Certificate) fails X509Error {
+    /// SAFETY(ffi): `self.raw` and `issuer.as_raw()` are live handles; `X509_NAME_cmp` and `X509_CRL_verify` borrow internal pointers for this call.
+    unsafe {
+        if let crl = self.raw {
+            if let ix = issuer.as_raw() {
+                let crl_issuer_opt = awslc::X509_CRL_get_issuer(crl.cast_const());
+                let cert_subj_opt = awslc::X509_get_subject_name(ix.cast_const());
+                if let ci = crl_issuer_opt {
+                    if let cs = cert_subj_opt {
+                        if (awslc::X509_NAME_cmp(ci.cast_const(), cs.cast_const()) != 0) {
+                            return err(X509Error::verification_failed);
+                        }
+                    } else {
+                        return err(X509Error::verification_failed);
+                    }
+                } else {
+                    return err(X509Error::verification_failed);
+                }
+                let pk_opt = awslc::X509_get0_pubkey(ix.cast_const());
+                if let pk = pk_opt {
+                    try xsys::validate_x509_pkey(pk.cast_const());
+                    let rc = awslc::X509_CRL_verify(crl, pk);
+                    awslc::ERR_clear_error();
+                    if (rc == 1) {
+                        return ok();
+                    }
+                    return err(X509Error::bad_signature);
+                }
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_key);
+            }
+        }
+    }
+    return err(X509Error::invalid_der);
+}
+
+/// Checks `cert` against `self` after verifying issuer match, CRL signature, and freshness at
+/// `at_time` (defaults to current UTC wall time).
+/// @fails bad_signature,verification_failed,invalid_key,unsupported,invalid_der,invalid_pem,invalid_config,limit_exceeded,out_of_memory,expired,not_yet_valid,hostname_mismatch,untrusted_root,io,revoked,revocation_stale,revocation_unavailable
+/// Part of the shared `X509Error` type.
+pub fn Crl.check_cert(
+    cert: &Certificate,
+    issuer: &Certificate,
+    at_time: SystemTime?
+): RevocationStatus fails X509Error {
+    try self.verify_issuer(issuer);
+    // Ensure the target certificate's issuer DN matches `issuer`'s subject DN.
+    /// SAFETY(ffi): `cert.as_raw()` and `issuer.as_raw()` are live `X509*` handles; `X509_get_issuer_name`/`X509_get_subject_name` return borrowed pointers compared via `X509_NAME_cmp`.
+    unsafe {
+        if let lx = cert.as_raw() {
+            if let ix = issuer.as_raw() {
+                let cert_issuer_opt = awslc::X509_get_issuer_name(lx.cast_const());
+                let iss_subj_opt = awslc::X509_get_subject_name(ix.cast_const());
+                if let ci = cert_issuer_opt {
+                    if let is = iss_subj_opt {
+                        if (awslc::X509_NAME_cmp(ci.cast_const(), is.cast_const()) != 0) {
+                            return err(X509Error::verification_failed);
+                        }
+                    } else {
+                        return err(X509Error::verification_failed);
+                    }
+                } else {
+                    return err(X509Error::verification_failed);
+                }
+            } else {
+                return err(X509Error::invalid_der);
+            }
+        } else {
+            return err(X509Error::invalid_der);
+        }
+    }
+    let now_secs = if let t = at_time {
+        t.unix_secs()
+    } else {
+        SystemTime::now().unix_secs()
+    };
+    /// SAFETY(ffi): `self.raw` and `cert.as_raw()` are live; `X509_CRL_get0_lastUpdate`/`nextUpdate` and `X509_get0_serialNumber` return borrowed interior pointers.
+    unsafe {
+        if let crl = self.raw {
+            if let lx = cert.as_raw() {
+                let last_opt = awslc::X509_CRL_get0_lastUpdate(crl.cast_const());
+                if let last = last_opt {
+                    var last_secs: i64 = 0;
+                    if (awslc::ASN1_TIME_to_posix(last, &raw mut last_secs) != 1) {
+                        awslc::ERR_clear_error();
+                        return err(X509Error::invalid_der);
+                    }
+                    if (now_secs < last_secs) {
+                        return ok(RevocationStatus::stale);
+                    }
+                } else {
+                    return ok(RevocationStatus::stale);
+                }
+                let next_opt = awslc::X509_CRL_get0_nextUpdate(crl.cast_const());
+                if let next = next_opt {
+                    var next_secs: i64 = 0;
+                    if (awslc::ASN1_TIME_to_posix(next, &raw mut next_secs) != 1) {
+                        awslc::ERR_clear_error();
+                        return err(X509Error::invalid_der);
+                    }
+                    if (now_secs > next_secs) {
+                        return ok(RevocationStatus::stale);
+                    }
+                } else {
+                    return ok(RevocationStatus::stale);
+                }
+                if let sn = awslc::X509_get0_serialNumber(lx.cast_const()) {
+                    var rev_entry: awslc::X509_REVOKED*? = null;
+                    let rc = awslc::X509_CRL_get0_by_serial(
+                        crl,
+                        (&raw mut rev_entry).cast<awslc::X509_REVOKED*>(),
+                        sn
+                    );
+                    if (rc == 1) {
+                        return ok(RevocationStatus::revoked);
+                    }
+                    return ok(RevocationStatus::good);
+                }
+                return err(X509Error::invalid_der);
+            }
+        }
+    }
+    return err(X509Error::invalid_der);
+}
+
+struct OcspBasicRespGuard {
+    ptr: awslc::OCSP_BASICRESP*?;
+}
+
+drop fn OcspBasicRespGuard(self: &mut OcspBasicRespGuard) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `OCSP_BASICRESP_free`.
+    unsafe {
+        if let p = self.ptr {
+            awslc::OCSP_BASICRESP_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
+struct OcspCertIdGuard {
+    ptr: awslc::OCSP_CERTID*?;
+}
+
+drop fn OcspCertIdGuard(self: &mut OcspCertIdGuard) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `OCSP_CERTID_free`.
+    unsafe {
+        if let p = self.ptr {
+            awslc::OCSP_CERTID_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
+/// A parsed DER-encoded OCSP response (`OCSP_RESPONSE*`).
+/// SAFETY(immutable): `raw` is uniquely owned and freed once on drop via `OCSP_RESPONSE_free`.
+pub struct OcspResponse: unsafe Transfer {
+    raw: awslc::OCSP_RESPONSE*?;
+}
+
+drop fn OcspResponse(self: &mut OcspResponse) {
+    /// SAFETY(ffi): `self.raw` is uniquely owned and freed at most once via `OCSP_RESPONSE_free`.
+    unsafe {
+        if let r = self.raw {
+            awslc::OCSP_RESPONSE_free(r);
+            self.raw = null;
+        }
+    }
+}
+
+/// Parses a DER-encoded OCSP response bounded to `DEFAULT_MAX_OCSP_BYTES` (64 KiB) and rejects trailing bytes.
+/// @fails invalid_der,limit_exceeded,out_of_memory,unsupported,invalid_pem,invalid_key,invalid_config,verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,io,revoked,revocation_stale,revocation_unavailable
+/// Part of the shared `X509Error` type.
+pub fn OcspResponse::from_der(der: Slice<u8>): OcspResponse fails X509Error {
+    if (der.len() == 0) {
+        return err(X509Error::invalid_der);
+    }
+    if (der.len() > DEFAULT_MAX_OCSP_BYTES) {
+        return err(X509Error::limit_exceeded);
+    }
+    /// SAFETY(ffi): `der.len()` is bounded in `(0..=DEFAULT_MAX_OCSP_BYTES]` for `d2i_OCSP_RESPONSE`; trailing bytes free `resp` via `OCSP_RESPONSE_free`.
+    unsafe {
+        awslc::CRYPTO_library_init();
+        awslc::ERR_clear_error();
+        let start: const u8* = &raw der[0];
+        var cur: const u8* = start;
+        let resp_opt = awslc::d2i_OCSP_RESPONSE(
+            null,
+            (&raw mut cur).cast<(const c_uchar*)>(),
+            der.len() as c_long // ffi: bounded by DEFAULT_MAX_OCSP_BYTES
+        );
+        awslc::ERR_clear_error();
+        if let resp = resp_opt {
+            if (cur != start.add(der.len())) {
+                awslc::OCSP_RESPONSE_free(resp);
+                return err(X509Error::invalid_der);
+            }
+            return ok(OcspResponse { raw: resp });
+        }
+        return err(X509Error::invalid_der);
+    }
+}
+
+/// Verifies `self` for `(leaf, issuer)` against `store`, validating OCSP status, responder
+/// signature chain, CertID match, and `thisUpdate`/`nextUpdate` freshness.
+/// Returns `err(X509Error::bad_signature)` if signature/chain verification fails (never returns `.good`).
+/// @fails bad_signature,invalid_der,invalid_config,verification_failed,unsupported,limit_exceeded,out_of_memory,expired,not_yet_valid,hostname_mismatch,untrusted_root,invalid_key,invalid_pem,io,revoked,revocation_stale,revocation_unavailable
+/// Part of the shared `X509Error` type.
+pub fn OcspResponse.verify_for_cert(
+    leaf: &Certificate,
+    issuer: &Certificate,
+    store: &TrustStore,
+    at_time: SystemTime?,
+    max_age_secs: i64
+): RevocationStatus fails X509Error {
+    // 1. Verify `issuer` itself chains to `store` (evaluated at `at_time` when provided).
+    let empty_inter: Certificate[0] = [];
+    var issuer_opts = VerifyOptions::defaults();
+    if let t = at_time {
+        issuer_opts = issuer_opts.with_time(t);
+    }
+    match verify_chain(issuer, &empty_inter[..], store, &issuer_opts) {
+        ok() => {},
+        err(_) => {
+            return err(X509Error::bad_signature);
+        },
+    }
+    // 2. Restrict `OCSP_basic_verify` to an issuer-only ephemeral trust store so no unrelated
+    // CA in the caller's `store` can validate a response for `issuer`.
+    var issuer_store = try TrustStore::new();
+    try issuer_store.add_cert(issuer);
+    /// SAFETY(ffi): `self.raw`, `leaf`, `issuer`, and `issuer_store` are live; temporary `OCSP_BASICRESP`, `OCSP_CERTID`, and helper `OPENSSL_STACK` are owned by RAII guards.
+    unsafe {
+        if let resp = self.raw {
+            if (awslc::OCSP_response_status(resp) != xsys::OCSP_RESPONSE_STATUS_SUCCESSFUL) {
+                awslc::ERR_clear_error();
+                return ok(RevocationStatus::unavailable);
+            }
+            var basic = OcspBasicRespGuard { ptr: awslc::OCSP_response_get1_basic(resp) };
+            if (basic.ptr == null) {
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_der);
+            }
+            if let bs = basic.ptr {
+                if let lx = leaf.as_raw() {
+                    if let ix = issuer.as_raw() {
+                        if let st = issuer_store.as_raw() {
+                            var sk_guard = xsys::StackGuard {
+                                ptr: awslc::OPENSSL_sk_new_null()
+                            };
+                            if (sk_guard.ptr == null) {
+                                return err(X509Error::out_of_memory);
+                            }
+                            if let sk = sk_guard.ptr {
+                                if (awslc::OPENSSL_sk_push(sk, ix.cast<void>()) == 0) {
+                                    return err(X509Error::out_of_memory);
+                                }
+                            }
+                            let x_certs: awslc::stack_st_X509*? = if let sk = sk_guard.ptr {
+                                sk.cast<awslc::stack_st_X509>()
+                            } else {
+                                null
+                            };
+                            let vrc = awslc::OCSP_basic_verify(bs, x_certs, st, 0);
+                            if (vrc != 1) {
+                                awslc::ERR_clear_error();
+                                return err(X509Error::bad_signature);
+                            }
+                            var cid = OcspCertIdGuard {
+                                ptr: awslc::OCSP_cert_to_id(
+                                    awslc::EVP_sha1(),
+                                    lx.cast_const(),
+                                    ix.cast_const()
+                                ),
+                            };
+                            if (cid.ptr == null) {
+                                awslc::ERR_clear_error();
+                                return err(X509Error::invalid_der);
+                            }
+                            var status: c_int = -1;
+                            var reason: c_int = 0;
+                            var revtime: awslc::ASN1_GENERALIZEDTIME*? = null;
+                            var thisupd: awslc::ASN1_GENERALIZEDTIME*? = null;
+                            var nextupd: awslc::ASN1_GENERALIZEDTIME*? = null;
+                            let found = awslc::OCSP_resp_find_status(
+                                bs,
+                                cid.ptr,
+                                &raw mut status,
+                                &raw mut reason,
+                                (&raw mut revtime).cast<awslc::ASN1_GENERALIZEDTIME*>(),
+                                (&raw mut thisupd).cast<awslc::ASN1_GENERALIZEDTIME*>(),
+                                (&raw mut nextupd).cast<awslc::ASN1_GENERALIZEDTIME*>()
+                            );
+                            if (found != 1) {
+                                awslc::ERR_clear_error();
+                                return ok(RevocationStatus::unknown);
+                            }
+                            if (thisupd == null) {
+                                return ok(RevocationStatus::stale);
+                            }
+                            // Fail closed when neither `nextUpdate` nor `max_age_secs` bounds freshness.
+                            if (nextupd == null && max_age_secs <= 0) {
+                                return ok(RevocationStatus::stale);
+                            }
+                            if let t = at_time {
+                                let now_secs = t.unix_secs();
+                                if let tu = thisupd {
+                                    var this_secs: i64 = 0;
+                                    if (awslc::ASN1_TIME_to_posix(tu, &raw mut this_secs) != 1) {
+                                        awslc::ERR_clear_error();
+                                        return err(X509Error::invalid_der);
+                                    }
+                                    if (now_secs < this_secs) {
+                                        return ok(RevocationStatus::stale);
+                                    }
+                                    if (
+                                        max_age_secs > 0 && (now_secs - this_secs) > max_age_secs
+                                    ) {
+                                        return ok(RevocationStatus::stale);
+                                    }
+                                }
+                                if let nu = nextupd {
+                                    var next_secs: i64 = 0;
+                                    if (awslc::ASN1_TIME_to_posix(nu, &raw mut next_secs) != 1) {
+                                        awslc::ERR_clear_error();
+                                        return err(X509Error::invalid_der);
+                                    }
+                                    if (now_secs > next_secs) {
+                                        return ok(RevocationStatus::stale);
+                                    }
+                                }
+                            } else {
+                                var max_age_c: c_long = -1;
+                                if (max_age_secs > 0) {
+                                    if (max_age_secs > 2147483647) {
+                                        max_age_c = 2147483647 as c_long; // clamped to c_long range
+                                    } else {
+                                        max_age_c = max_age_secs as c_long; // clamped 1..=2147483647
+                                    }
+                                }
+                                if (awslc::OCSP_check_validity(
+                                    thisupd,
+                                    nextupd,
+                                    60,
+                                    max_age_c
+                                ) != 1) {
+                                    awslc::ERR_clear_error();
+                                    return ok(RevocationStatus::stale);
+                                }
+                            }
+                            if (status == xsys::V_OCSP_CERTSTATUS_GOOD) {
+                                return ok(RevocationStatus::good);
+                            }
+                            if (status == xsys::V_OCSP_CERTSTATUS_REVOKED) {
+                                return ok(RevocationStatus::revoked);
+                            }
+                            return ok(RevocationStatus::unknown);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return err(X509Error::invalid_der);
+}
 
 /// A collection of trusted CA or pinned root certificates backed by AWS-LC `X509_STORE*`.
 ///
@@ -38,7 +628,7 @@ drop fn TrustStore(self: &mut TrustStore) {
 /// Creates an empty `TrustStore` with strict chain verification flags enabled.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -62,10 +652,15 @@ pub fn TrustStore::new(): TrustStore fails X509Error {
     return err(X509Error::out_of_memory);
 }
 
+/// Returns the underlying borrowed AWS-LC `X509_STORE*` pointer.
+pub(pkg) fn TrustStore.as_raw(): awslc::X509_STORE*? {
+    return self.store;
+}
+
 /// Adds a trusted root (or pinned) certificate to `self`.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -93,12 +688,37 @@ pub mut fn TrustStore.add_cert(cert: &Certificate) fails X509Error {
     return err(X509Error::invalid_config);
 }
 
+/// Adds a parsed CRL to `self` so `verify_chain` can enforce `VerifyOptions.with_crl_check`.
+/// @fails verification_failed,invalid_config,invalid_der,invalid_pem,invalid_key,unsupported,limit_exceeded,out_of_memory,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,io,revoked,revocation_stale,revocation_unavailable
+/// Part of the shared `X509Error` type.
+pub mut fn TrustStore.add_crl(crl: &Crl) fails X509Error {
+    /// SAFETY(ffi): `&mut self` grants exclusive mutation access to `self.store` and `crl.as_raw()` is a live `X509_CRL*` for `X509_STORE_add_crl`.
+    unsafe {
+        if let s = self.store {
+            if let c = crl.as_raw() {
+                let rc = awslc::X509_STORE_add_crl(s, c);
+                if (rc == 1) {
+                    return ok();
+                }
+                let err_code = awslc::ERR_get_error();
+                awslc::ERR_clear_error();
+                // BoringSSL/AWS-LC X509_R_CERT_ALREADY_IN_HASH_TABLE = 105.
+                if ((err_code & 0xFFF) == 105) {
+                    return ok();
+                }
+                return err(X509Error::verification_failed);
+            }
+        }
+    }
+    return err(X509Error::invalid_config);
+}
+
 /// Parses all `CERTIFICATE` PEM blocks from `pem_text` and adds them to `self`.
 /// Returns the number of certificates parsed and added.
 /// @fails invalid_pem The PEM representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -122,7 +742,7 @@ pub mut fn TrustStore.add_pem_bundle<ref T: Text>(pem_text: T): usize fails X509
 /// @fails io,untrusted_root The platform trust store could not provide usable roots.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,bad_signature,verification_failed These outcomes
+/// @fails expired,not_yet_valid,hostname_mismatch,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable These outcomes
 /// describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -137,6 +757,38 @@ pub fn TrustStore::system(): TrustStore fails X509Error {
     return ok(store);
 }
 
+/// Certificate verification purpose enforcing X.509 Key Usage / Extended Key Usage checks.
+pub enum VerifyPurpose: ops::Eq, fmt::Describe, Copy {
+    /// Do not restrict certificate purpose.
+    any,
+    /// Require suitability for authenticating a TLS server (`X509_PURPOSE_SSL_SERVER`).
+    tls_server,
+    /// Require suitability for authenticating a TLS client (`X509_PURPOSE_SSL_CLIENT`).
+    tls_client,
+}
+
+fn verify_purpose_id(p: VerifyPurpose): u32 {
+    return match p {
+        .any => 0,
+        .tls_server => 1,
+        .tls_client => 2,
+    };
+}
+
+/// Equality check for `VerifyPurpose`.
+pub fn VerifyPurpose.eq(other: &Self): bool {
+    return verify_purpose_id(*self) == verify_purpose_id(*other);
+}
+
+/// Human-readable description of a `VerifyPurpose`.
+pub fn VerifyPurpose.description(): StringView {
+    return match *self {
+        .any => "any",
+        .tls_server => "TLS server",
+        .tls_client => "TLS client",
+    };
+}
+
 /// Parameters controlling X.509 certificate chain verification.
 pub ref struct VerifyOptions: Copy {
     /// Expected DNS hostname to match against SubjectAltName DNS entries (`null` skips DNS check).
@@ -149,6 +801,12 @@ pub ref struct VerifyOptions: Copy {
     pub allow_self_signed: bool;
     /// Maximum intermediate chain depth (default `DEFAULT_MAX_CHAIN_DEPTH` = 16, max `64`).
     pub max_depth: u32;
+    /// Required X.509 certificate purpose (default `.any`).
+    pub purpose: VerifyPurpose;
+    /// Enables CRL revocation checking against CRLs loaded in the `TrustStore`.
+    pub check_crl: bool;
+    /// When `check_crl` is `true`, checks CRLs for every certificate in the chain (not just leaf).
+    pub check_crl_all: bool;
 }
 
 /// Returns default `VerifyOptions` (`allow_self_signed: false`, `max_depth: 16`, current time).
@@ -159,6 +817,9 @@ pub fn VerifyOptions::defaults(): VerifyOptions {
         at_time: null,
         allow_self_signed: false,
         max_depth: DEFAULT_MAX_CHAIN_DEPTH,
+        purpose: .any,
+        check_crl: false,
+        check_crl_all: false,
     };
 }
 
@@ -170,6 +831,9 @@ pub fn VerifyOptions::for_host(hostname: StringView): VerifyOptions {
         at_time: null,
         allow_self_signed: false,
         max_depth: DEFAULT_MAX_CHAIN_DEPTH,
+        purpose: .any,
+        check_crl: false,
+        check_crl_all: false,
     };
 }
 
@@ -181,6 +845,9 @@ pub fn VerifyOptions::for_ip(ip: IpAddr): VerifyOptions {
         at_time: null,
         allow_self_signed: false,
         max_depth: DEFAULT_MAX_CHAIN_DEPTH,
+        purpose: .any,
+        check_crl: false,
+        check_crl_all: false,
     };
 }
 
@@ -219,7 +886,40 @@ pub move fn VerifyOptions.with_max_depth(max_depth: u32): VerifyOptions {
     return next;
 }
 
+/// Sets `purpose` on `self`.
+pub move fn VerifyOptions.with_purpose(purpose: VerifyPurpose): VerifyOptions {
+    var next = self;
+    next.purpose = purpose;
+    return next;
+}
+
+/// Enables CRL checking against CRLs loaded in the `TrustStore`.
+/// When `check_all` is `true`, validates CRLs for the entire chain rather than only the leaf.
+pub move fn VerifyOptions.with_crl_check(check_all: bool): VerifyOptions {
+    var next = self;
+    next.check_crl = true;
+    next.check_crl_all = check_all;
+    return next;
+}
+
 fn map_verify_error(code: c_int): X509Error {
+    if (code == xsys::X509_V_ERR_CERT_REVOKED) {
+        return .revoked;
+    }
+    if (code == xsys::X509_V_ERR_UNABLE_TO_GET_CRL) {
+        return .revocation_unavailable;
+    }
+    if (
+        code == xsys::X509_V_ERR_CRL_HAS_EXPIRED || code == xsys::X509_V_ERR_CRL_NOT_YET_VALID
+    ) {
+        return .revocation_stale;
+    }
+    if (
+        code == xsys::X509_V_ERR_CRL_SIGNATURE_FAILURE ||
+            code == xsys::X509_V_ERR_UNABLE_TO_DECRYPT_CRL_SIGNATURE
+    ) {
+        return .bad_signature;
+    }
     if (code == xsys::X509_V_ERR_CERT_HAS_EXPIRED) {
         return .expired;
     }
@@ -261,7 +961,35 @@ fn configure_verify_param(
     /// SAFETY(ffi): `param` is a valid `X509_VERIFY_PARAM*` owned by `ctx`, `max_depth` is bounded in `1..=64`, and `host_cstr` is NUL-terminated when `len > 1`.
     unsafe {
         awslc::X509_VERIFY_PARAM_set_depth(param, options.max_depth as c_int); // ffi: bounded 1..=64
-        awslc::X509_VERIFY_PARAM_set_flags(param, xsys::X509_V_FLAG_CHECK_SS_SIGNATURE);
+        var flags: c_ulong = xsys::X509_V_FLAG_CHECK_SS_SIGNATURE;
+        if (options.check_crl) {
+            flags = flags | xsys::X509_V_FLAG_CRL_CHECK;
+            if (options.check_crl_all) {
+                flags = flags | xsys::X509_V_FLAG_CRL_CHECK_ALL;
+            }
+        }
+        awslc::X509_VERIFY_PARAM_set_flags(param, flags);
+        match options.purpose {
+            .any => {},
+            .tls_server => {
+                if (awslc::X509_VERIFY_PARAM_set_purpose(
+                    param,
+                    xsys::X509_PURPOSE_SSL_SERVER
+                ) != 1) {
+                    awslc::ERR_clear_error();
+                    return err(X509Error::invalid_config);
+                }
+            },
+            .tls_client => {
+                if (awslc::X509_VERIFY_PARAM_set_purpose(
+                    param,
+                    xsys::X509_PURPOSE_SSL_CLIENT
+                ) != 1) {
+                    awslc::ERR_clear_error();
+                    return err(X509Error::invalid_config);
+                }
+            },
+        }
         if let t = options.at_time {
             awslc::X509_VERIFY_PARAM_set_time_posix(param, t.unix_secs());
         }
@@ -365,7 +1093,7 @@ fn run_store_ctx_verify(
 /// validity timestamps (`notBefore`..=`notAfter`), and optional SAN hostname/IP matching.
 /// Untrusted self-signed certificates fail with `X509Error.untrusted_root` unless
 /// `options.allow_self_signed` is `true` (in which case signature, expiry, and SAN checks still run).
-/// @fails verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature
+/// @fails verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,revoked,revocation_stale,revocation_unavailable
 /// The certificate or chain does not satisfy the requested verification checks.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.

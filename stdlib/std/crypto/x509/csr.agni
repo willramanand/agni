@@ -209,7 +209,7 @@ fn build_signed_csr(
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -258,7 +258,7 @@ pub fn Csr::generate(params: &CsrParams): GeneratedCsr fails X509Error {
 /// @fails invalid_config,invalid_key Parameters are invalid or `params.key_algorithm` names a different ML-DSA set.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -288,7 +288,7 @@ pub fn Csr::create_with_mldsa(
 /// @fails invalid_der The DER representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -332,7 +332,7 @@ fn is_csr_pem_label(label: StringView): bool {
 /// @fails invalid_pem The PEM representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -375,7 +375,7 @@ pub fn Csr::from_pem<ref T: Text>(pem_text: T): Csr fails X509Error {
 /// @fails invalid_der The DER representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -421,7 +421,7 @@ pub fn Csr.to_der(): ArrayList<u8> fails X509Error {
 /// @fails invalid_pem The PEM representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -443,7 +443,7 @@ pub fn Csr.to_pem(): String fails X509Error {
 ///
 /// Fails `X509Error.bad_signature` if signature verification fails, or `X509Error.invalid_key`
 /// if the embedded public key cannot be decoded.
-/// @fails verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature
+/// @fails verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,revoked,revocation_stale,revocation_unavailable
 /// The certificate or chain does not satisfy the requested verification checks.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
@@ -475,7 +475,7 @@ pub fn Csr.verify_signature() fails X509Error {
 /// Returns the CSR's Subject Common Name (`CN`), or `null` if absent.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -553,7 +553,7 @@ fn collect_csr_sans(
 /// Returns all DNS names requested in the CSR's Subject Alternative Name (`SAN`) extension.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -571,7 +571,7 @@ pub fn Csr.san_dns_names(): ArrayList<String> fails X509Error {
 /// Returns all IPv4 and IPv6 addresses requested in the CSR's Subject Alternative Name (`SAN`) extension.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.

@@ -1,11 +1,21 @@
-/// ECDSA public-key signature verification for NIST P-256 (`ES256`, SHA-256) over AWS-LC.
-/// Public-key only: there is no private-key, signing, or key-generation surface.
+/// ECDSA signing, verification, and key serialization for NIST P-256 (`ES256`, SHA-256) and
+/// NIST P-384 (`ES384`, SHA-384) over AWS-LC.
 ///
 /// Layer: os.
 module std::crypto::ecdsa;
 
+import std::collection::array_list::ArrayList;
 import std::crypto::error::CryptoError;
+import std::crypto::sha2;
+import std::encoding::pem;
+import std::fmt;
+import std::memory::secret::SecretBytes;
+import std::string::String;
+import std::string::StringView;
 import std::sys::vendor::awslc as sys;
+
+/// Largest accepted DER input in bytes for SPKI and PKCS#8 codecs.
+pub const MAX_DER_BYTES: usize = 16384;
 
 /// Largest accepted PEM or X.509 DER input in bytes.
 pub const MAX_PEM_BYTES: usize = 16384;
@@ -19,8 +29,21 @@ pub const ES256_SIGNATURE_LEN: usize = 64;
 /// Length in bytes of an uncompressed SEC 1 P-256 public point (`0x04 || x || y`).
 pub const P256_SEC1_UNCOMPRESSED_LEN: usize = 65;
 
+/// Length in bytes of a single P-384 coordinate or ECDSA scalar (`r` or `s`).
+pub const P384_COORD_LEN: usize = 48;
+
+/// Length in bytes of a raw IEEE P1363 / JWS `ES384` signature (`r || s`).
+pub const ES384_SIGNATURE_LEN: usize = 96;
+
+/// Length in bytes of an uncompressed SEC 1 P-384 public point (`0x04 || x || y`).
+pub const P384_SEC1_UNCOMPRESSED_LEN: usize = 97;
+
 const EVP_PKEY_EC: c_int = 408;
 const NID_X9_62_PRIME256V1: c_int = 415;
+const NID_SECP384R1: c_int = 715;
+const MAX_EC_DER_SIG_LEN: usize = 128;
+const PEM_LABEL_PUBLIC: StringView = "PUBLIC KEY";
+const PEM_LABEL_PRIVATE: StringView = "PRIVATE KEY";
 
 // Order `n` of NIST P-256 (FIPS 186-4 / SEC 2).
 const P256_ORDER: u8[32] = [
@@ -58,6 +81,134 @@ const P256_ORDER: u8[32] = [
     0x51,
 ];
 
+// Order `n` of NIST P-384 (FIPS 186-4 / SEC 2).
+const P384_ORDER: u8[48] = [
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xFF,
+    0xC7,
+    0x63,
+    0x4D,
+    0x81,
+    0xF4,
+    0x37,
+    0x2D,
+    0xDF,
+    0x58,
+    0x1A,
+    0x0D,
+    0xB2,
+    0x48,
+    0xB0,
+    0xA7,
+    0x7A,
+    0xEC,
+    0xEC,
+    0x19,
+    0x6A,
+    0xCC,
+    0xC5,
+    0x29,
+    0x73,
+];
+
+fn is_ascii_ws(b: u8): bool {
+    return b == b' ' || b == b'\t' || b == b'\r' || b == b'\n';
+}
+
+fn decode_single_pem(
+    pem_bytes: Slice<u8>,
+    expected_label: StringView
+): SecretBytes fails CryptoError {
+    if (pem_bytes.len() == 0 || pem_bytes.len() > MAX_PEM_BYTES) {
+        return err(CryptoError::params_out_of_range);
+    }
+    var j: usize = 0;
+    while (j < pem_bytes.len()) {
+        if (pem_bytes[j] >= 0x80) {
+            return err(CryptoError::malformed);
+        }
+        j += 1;
+    }
+    var text: StringView = "";
+    /// SAFETY(pun): Every byte in `pem_bytes` was verified ASCII (`< 0x80`), hence valid UTF-8.
+    unsafe {
+        text = StringView::from_utf8_unchecked(pem_bytes);
+    }
+    let limits = pem::Limits {
+        max_input_bytes: MAX_PEM_BYTES,
+        max_block_bytes: MAX_PEM_BYTES,
+        max_label_len: 64,
+        max_blocks: 1,
+    };
+    var it = match pem::iter_with_limits(text, limits) {
+        ok(iter) => iter,
+        err(_) => {
+            return err(CryptoError::malformed);
+        },
+    };
+    var blk_opt: pem::PemBlock? = null;
+    match it.next() {
+        ok(b) => {
+            blk_opt = move b;
+        },
+        err(_) => {
+            return err(CryptoError::malformed);
+        },
+    }
+    if let blk = move blk_opt {
+        let pem::PemBlock { label, data } = move blk;
+        let secret = SecretBytes::from_list(move data);
+        if (label.view() != expected_label) {
+            return err(CryptoError::malformed);
+        }
+        let rem = it.remaining().bytes();
+        var i: usize = 0;
+        while (i < rem.len()) {
+            if (!is_ascii_ws(rem[i])) {
+                return err(CryptoError::malformed);
+            }
+            i += 1;
+        }
+        match it.next() {
+            ok(extra) => {
+                if (extra != null) {
+                    return err(CryptoError::malformed);
+                }
+            },
+            err(_) => {
+                return err(CryptoError::malformed);
+            },
+        }
+        if (secret.len() == 0 || secret.len() > MAX_DER_BYTES) {
+            return err(CryptoError::params_out_of_range);
+        }
+        return ok(secret);
+    }
+    return err(CryptoError::malformed);
+}
+
 extern C fn reject_pem_password(
     _buf: c_char*?,
     _size: c_int,
@@ -67,27 +218,12 @@ extern C fn reject_pem_password(
     return -1;
 }
 
-/// NIST P-256 ECDSA public key for `ES256` (SHA-256) signature verification.
-///
-/// Holds only public material. Immutable after construction, so it may be shared and sent across
-/// threads.
-/// SAFETY(immutable): `pkey` is an immutable AWS-LC `EVP_PKEY*` verified to be P-256 on construction and freed on unique drop.
-pub struct P256PublicKey: unsafe Transfer, unsafe Share {
-    pkey: sys::EVP_PKEY*?;
-}
-
-drop fn P256PublicKey(self: &mut P256PublicKey) {
-    /// SAFETY(ffi): `self.pkey` is uniquely owned and freed at most once via `EVP_PKEY_free`.
-    unsafe {
-        if (self.pkey != null) {
-            sys::EVP_PKEY_free(self.pkey);
-            self.pkey = null;
-        }
-    }
-}
-
-fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails CryptoError {
-    /// SAFETY(ffi): `pkey` is an owned non-null `EVP_PKEY*` inspected via `EVP_PKEY_id`/`EVP_PKEY_get0_EC_KEY` and freed on error.
+fn validate_ec_pkey(
+    pkey: sys::EVP_PKEY*,
+    expected_nid: c_int,
+    check_private: bool
+): sys::EVP_PKEY* fails CryptoError {
+    /// SAFETY(ffi): `pkey` is an owned non-null `EVP_PKEY*` inspected for key family, curve NID, and validity; freed on every error exit.
     unsafe {
         if (sys::EVP_PKEY_id(pkey.cast_const()) != EVP_PKEY_EC) {
             sys::EVP_PKEY_free(pkey);
@@ -99,7 +235,7 @@ fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails CryptoError {
         if let ec = ec_opt {
             let grp_opt = sys::EC_KEY_get0_group(ec.cast_const());
             if let grp = grp_opt {
-                if (sys::EC_GROUP_get_curve_name(grp) != NID_X9_62_PRIME256V1) {
+                if (sys::EC_GROUP_get_curve_name(grp) != expected_nid) {
                     sys::EVP_PKEY_free(pkey);
                     sys::ERR_clear_error();
                     return err(CryptoError::unsupported);
@@ -109,8 +245,23 @@ fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails CryptoError {
                     sys::ERR_clear_error();
                     return err(CryptoError::malformed);
                 }
+                if (check_private) {
+                    if let ctx = sys::EVP_PKEY_CTX_new(pkey, null) {
+                        let chk = sys::EVP_PKEY_check(ctx);
+                        sys::EVP_PKEY_CTX_free(ctx);
+                        if (chk != 1) {
+                            sys::EVP_PKEY_free(pkey);
+                            sys::ERR_clear_error();
+                            return err(CryptoError::malformed);
+                        }
+                    } else {
+                        sys::EVP_PKEY_free(pkey);
+                        sys::ERR_clear_error();
+                        return err(CryptoError::provider_failed);
+                    }
+                }
                 sys::ERR_clear_error();
-                return ok(P256PublicKey { pkey: pkey });
+                return ok(pkey);
             }
         }
         sys::EVP_PKEY_free(pkey);
@@ -119,24 +270,16 @@ fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails CryptoError {
     }
 }
 
-/// Constructs a P-256 public key from 32-byte big-endian affine coordinates `(x, y)` (for
-/// example from a JWK `x` and `y`).
-///
-/// Fails `CryptoError.invalid_length` if either slice is not `P256_COORD_LEN` (32) bytes, and
-/// `CryptoError.malformed` if `(x, y)` is not a valid non-infinity point on P-256.
-/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
-/// satisfy the operation’s requirements.
-/// @fails unsupported The requested operation is unavailable from the provider.
-/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
-/// shared error type.
-pub fn P256PublicKey::from_coordinates(
+fn ec_from_coordinates(
+    curve_nid: c_int,
+    coord_len: usize,
     x_be: Slice<u8>,
     y_be: Slice<u8>
-): Self fails CryptoError {
-    if (x_be.len() != P256_COORD_LEN || y_be.len() != P256_COORD_LEN) {
+): sys::EVP_PKEY* fails CryptoError {
+    if (x_be.len() != coord_len || y_be.len() != coord_len) {
         return err(CryptoError::invalid_length);
     }
-    /// SAFETY(ffi): `x_be` and `y_be` are checked to be 32 bytes; every `BN_bin2bn`/`EC_KEY`/`EVP_PKEY` allocation is checked and freed on failure.
+    /// SAFETY(ffi): `x_be` and `y_be` have validated length `coord_len`; every `BN_bin2bn`/`EC_KEY`/`EVP_PKEY` allocation is checked and freed on failure.
     unsafe {
         sys::CRYPTO_library_init();
         sys::ERR_clear_error();
@@ -152,7 +295,7 @@ pub fn P256PublicKey::from_coordinates(
             sys::ERR_clear_error();
             return err(CryptoError::malformed);
         }
-        let ec_opt = sys::EC_KEY_new_by_curve_name(NID_X9_62_PRIME256V1);
+        let ec_opt = sys::EC_KEY_new_by_curve_name(curve_nid);
         if (ec_opt == null) {
             sys::BN_free(x_bn_opt);
             sys::BN_free(y_bn_opt);
@@ -194,7 +337,7 @@ pub fn P256PublicKey::from_coordinates(
                     }
                     if let pkey = pkey_opt {
                         sys::ERR_clear_error();
-                        return ok(P256PublicKey { pkey: pkey });
+                        return ok(pkey);
                     }
                     return err(CryptoError::malformed);
                 }
@@ -202,6 +345,685 @@ pub fn P256PublicKey::from_coordinates(
         }
         return err(CryptoError::malformed);
     }
+}
+
+fn ec_from_spki_der(curve_nid: c_int, der: Slice<u8>): sys::EVP_PKEY* fails CryptoError {
+    if (der.len() == 0 || der.len() > MAX_DER_BYTES) {
+        return err(CryptoError::params_out_of_range);
+    }
+    /// SAFETY(ffi): `der` length is bounded in `(0..=MAX_DER_BYTES]` for `d2i_PUBKEY`; trailing bytes are rejected via `cur`.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        let start: const u8* = &raw der[0];
+        var cur: const u8* = start;
+        let pkey_opt = sys::d2i_PUBKEY(
+            null,
+            (&raw mut cur).cast<(const u8*)>(),
+            der.len() as c_long // ffi: bounded by MAX_DER_BYTES above
+        );
+        if let pkey = pkey_opt {
+            if (cur != start.add(der.len())) {
+                sys::EVP_PKEY_free(pkey);
+                sys::ERR_clear_error();
+                return err(CryptoError::malformed);
+            }
+            return validate_ec_pkey(pkey, curve_nid, false);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::malformed);
+    }
+}
+
+fn ec_to_spki_der(pkey: sys::EVP_PKEY*?): ArrayList<u8> fails CryptoError {
+    var buf: u8*? = null;
+    /// SAFETY(ffi): `pkey` is a valid non-null `EVP_PKEY*`; `i2d_PUBKEY` allocates `buf` via `OPENSSL_malloc`.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        var der_len: c_int = 0;
+        if let p = pkey {
+            der_len = sys::i2d_PUBKEY(p.cast_const(), (&raw mut buf).cast<u8*>());
+        } else {
+            return err(CryptoError::provider_failed);
+        }
+        if (der_len <= 0 || buf == null) {
+            if let bp = buf {
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+            sys::ERR_clear_error();
+            return err(CryptoError::provider_failed);
+        }
+        let n = der_len as usize; // ffi: checked positive above
+        if (n > MAX_DER_BYTES) {
+            if let bp = buf {
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+            sys::ERR_clear_error();
+            return err(CryptoError::invalid_length);
+        }
+        var out = ArrayList<u8>::new();
+        match out.try_reserve(n) {
+            ok() => {},
+            err(_) => {
+                if let bp = buf {
+                    sys::OPENSSL_free(bp.cast<void>());
+                }
+                return err(CryptoError::provider_failed);
+            },
+        }
+        out.resize_zeroed(n);
+        if let bp = buf {
+            var i: usize = 0;
+            while (i < n) {
+                out.as_mut_slice()[i] = *bp.add(i);
+                i += 1;
+            }
+            sys::OPENSSL_free(bp.cast<void>());
+        }
+        sys::ERR_clear_error();
+        return ok(out);
+    }
+}
+
+fn ec_to_spki_pem(pkey: sys::EVP_PKEY*?): String fails CryptoError {
+    let der = try ec_to_spki_der(pkey);
+    match pem::encode(PEM_LABEL_PUBLIC, der.as_slice()) {
+        ok(s) => {
+            return ok(s);
+        },
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+}
+
+fn ec_from_spki_pem(
+    curve_nid: c_int,
+    pem_bytes: Slice<u8>
+): sys::EVP_PKEY* fails CryptoError {
+    let der = try decode_single_pem(pem_bytes, PEM_LABEL_PUBLIC);
+    return ec_from_spki_der(curve_nid, der.expose());
+}
+
+fn ec_spki_sha256(pkey: sys::EVP_PKEY*?): u8[32] fails CryptoError {
+    let der = try ec_to_spki_der(pkey);
+    return ok(sha2::sha256(der.as_slice()));
+}
+
+fn ec_to_sec1(pkey: sys::EVP_PKEY*?, out: SliceMut<u8>) fails CryptoError {
+    /// SAFETY(ffi): `pkey` is a valid non-null EC `EVP_PKEY*`, borrowed `EC_KEY`/`EC_GROUP`/`EC_POINT` are valid for the call, and `out` has `out.len()` writable bytes.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        var ec_opt: sys::EC_KEY*? = null;
+        if let p = pkey {
+            ec_opt = sys::EVP_PKEY_get0_EC_KEY(p.cast_const());
+        }
+        if let ec = ec_opt {
+            if let grp = sys::EC_KEY_get0_group(ec.cast_const()) {
+                if let pt = sys::EC_KEY_get0_public_key(ec.cast_const()) {
+                    let written = sys::EC_POINT_point2oct(
+                        grp,
+                        pt,
+                        sys::point_conversion_form_t::POINT_CONVERSION_UNCOMPRESSED,
+                        &raw mut out[0],
+                        out.len(),
+                        null
+                    );
+                    sys::ERR_clear_error();
+                    if ((written as usize) == out.len()) {
+                        return ok();
+                    }
+                    return err(CryptoError::provider_failed);
+                }
+            }
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::provider_failed);
+    }
+}
+
+fn ec_from_x509_der(curve_nid: c_int, der: Slice<u8>): sys::EVP_PKEY* fails CryptoError {
+    if (der.len() == 0 || der.len() > MAX_PEM_BYTES) {
+        return err(CryptoError::params_out_of_range);
+    }
+    /// SAFETY(ffi): `der` length is bounded in `(0..=MAX_PEM_BYTES]` for `d2i_X509`; `x509` and `pkey` ownership are checked before `X509_free`.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        let start: const u8* = &raw der[0];
+        var cur: const u8* = start;
+        let x509_opt = sys::d2i_X509(
+            null,
+            (&raw mut cur).cast<(const u8*)>(),
+            der.len() as c_long // ffi: bounded by MAX_PEM_BYTES above
+        );
+        if let x509 = x509_opt {
+            if (cur != start.add(der.len())) {
+                sys::X509_free(x509);
+                sys::ERR_clear_error();
+                return err(CryptoError::malformed);
+            }
+            let pkey_opt = sys::X509_get_pubkey(x509.cast_const());
+            sys::X509_free(x509);
+            sys::ERR_clear_error();
+            if let pkey = pkey_opt {
+                return validate_ec_pkey(pkey, curve_nid, false);
+            }
+            return err(CryptoError::malformed);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::malformed);
+    }
+}
+
+fn ec_generate(curve_nid: c_int): sys::EVP_PKEY* fails CryptoError {
+    /// SAFETY(ffi): `ctx` is freed on all exits; ownership of generated `pkey` transfers to `validate_ec_pkey`.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        if let ctx = sys::EVP_PKEY_CTX_new_id(EVP_PKEY_EC, null) {
+            var pkey_opt: sys::EVP_PKEY*? = null;
+            let gen_ok = sys::EVP_PKEY_keygen_init(ctx) == 1 &&
+                sys::EVP_PKEY_CTX_set_ec_paramgen_curve_nid(ctx, curve_nid) == 1 &&
+                sys::EVP_PKEY_keygen(
+                    ctx,
+                    (&raw mut pkey_opt).cast<sys::EVP_PKEY*>()
+                ) == 1;
+            sys::EVP_PKEY_CTX_free(ctx);
+            sys::ERR_clear_error();
+            if (gen_ok) {
+                if let pkey = pkey_opt {
+                    return validate_ec_pkey(pkey, curve_nid, true);
+                }
+            }
+            if let pkey = pkey_opt {
+                sys::EVP_PKEY_free(pkey);
+            }
+            return err(CryptoError::provider_failed);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::provider_failed);
+    }
+}
+
+fn ec_from_pkcs8_der(curve_nid: c_int, der: Slice<u8>): sys::EVP_PKEY* fails CryptoError {
+    if (der.len() == 0 || der.len() > MAX_DER_BYTES) {
+        return err(CryptoError::params_out_of_range);
+    }
+    /// SAFETY(ffi): `der` length is bounded in `(0..=MAX_DER_BYTES]`; `p8` is always freed and `pkey` ownership transfers to `validate_ec_pkey`.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        let start: const u8* = &raw der[0];
+        var cur: const u8* = start;
+        let p8_opt = sys::d2i_PKCS8_PRIV_KEY_INFO(
+            null,
+            (&raw mut cur).cast<(const u8*)>(),
+            der.len() as c_long // ffi: bounded by MAX_DER_BYTES above
+        );
+        if let p8 = p8_opt {
+            if (cur != start.add(der.len())) {
+                sys::PKCS8_PRIV_KEY_INFO_free(p8);
+                sys::ERR_clear_error();
+                return err(CryptoError::malformed);
+            }
+            let pkey_opt = sys::EVP_PKCS82PKEY(p8.cast_const());
+            sys::PKCS8_PRIV_KEY_INFO_free(p8);
+            sys::ERR_clear_error();
+            if let pkey = pkey_opt {
+                return validate_ec_pkey(pkey, curve_nid, true);
+            }
+            return err(CryptoError::malformed);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::malformed);
+    }
+}
+
+fn ec_from_pkcs8_pem(
+    curve_nid: c_int,
+    pem_bytes: Slice<u8>
+): sys::EVP_PKEY* fails CryptoError {
+    let der = try decode_single_pem(pem_bytes, PEM_LABEL_PRIVATE);
+    return ec_from_pkcs8_der(curve_nid, der.expose());
+}
+
+fn ec_export_pkcs8_der(pkey: sys::EVP_PKEY*?): SecretBytes fails CryptoError {
+    /// SAFETY(ffi): `pkey` is valid; `p8` is freed and any `OPENSSL_malloc` buffer is cleansed and freed on every exit path.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        var p8_opt: sys::PKCS8_PRIV_KEY_INFO*? = null;
+        if let p = pkey {
+            p8_opt = sys::EVP_PKEY2PKCS8(p.cast_const());
+        }
+        if let p8 = p8_opt {
+            var buf: u8*? = null;
+            let der_len = sys::i2d_PKCS8_PRIV_KEY_INFO(
+                p8.cast_const(),
+                (&raw mut buf).cast<u8*>()
+            );
+            sys::PKCS8_PRIV_KEY_INFO_free(p8);
+            if (der_len <= 0 || buf == null) {
+                if let bp = buf {
+                    sys::OPENSSL_free(bp.cast<void>());
+                }
+                sys::ERR_clear_error();
+                return err(CryptoError::provider_failed);
+            }
+            let n = der_len as usize; // ffi: checked positive above
+            if (n > MAX_DER_BYTES) {
+                if let bp = buf {
+                    sys::OPENSSL_cleanse(bp.cast<void>(), n);
+                    sys::OPENSSL_free(bp.cast<void>());
+                }
+                sys::ERR_clear_error();
+                return err(CryptoError::invalid_length);
+            }
+            var out = ArrayList<u8>::new();
+            match out.try_reserve(n) {
+                ok() => {},
+                err(_) => {
+                    if let bp = buf {
+                        sys::OPENSSL_cleanse(bp.cast<void>(), n);
+                        sys::OPENSSL_free(bp.cast<void>());
+                    }
+                    return err(CryptoError::provider_failed);
+                },
+            }
+            out.resize_zeroed(n);
+            if let bp = buf {
+                var i: usize = 0;
+                while (i < n) {
+                    out.as_mut_slice()[i] = *bp.add(i);
+                    i += 1;
+                }
+                sys::OPENSSL_cleanse(bp.cast<void>(), n);
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+            sys::ERR_clear_error();
+            return ok(SecretBytes::from_list(move out));
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::provider_failed);
+    }
+}
+
+fn ec_export_pkcs8_pem(pkey: sys::EVP_PKEY*?): SecretBytes fails CryptoError {
+    /// SAFETY(ffi): `pkey` is valid; `p8` and `bio` are freed on all exits and the `BIO` buffer is cleansed via `OPENSSL_cleanse` on every exit path.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        var p8_opt: sys::PKCS8_PRIV_KEY_INFO*? = null;
+        if let p = pkey {
+            p8_opt = sys::EVP_PKEY2PKCS8(p.cast_const());
+        }
+        if let p8 = p8_opt {
+            if let bio = sys::BIO_new(sys::BIO_s_mem()) {
+                let wr_ok = sys::PEM_write_bio_PKCS8_PRIV_KEY_INFO(bio, p8) == 1;
+                sys::PKCS8_PRIV_KEY_INFO_free(p8);
+                var data_ptr: (const u8*)? = null;
+                var data_len: c_size = 0;
+                let mem_ok = sys::BIO_mem_contents(
+                    bio.cast_const(),
+                    (&raw mut data_ptr).cast<(const u8*)>(),
+                    &raw mut data_len
+                ) == 1;
+                if (!wr_ok || !mem_ok || data_ptr == null || data_len == 0) {
+                    if let dp = data_ptr {
+                        if (data_len > 0) {
+                            sys::OPENSSL_cleanse(dp.cast_mut().cast<void>(), data_len);
+                        }
+                    }
+                    sys::BIO_free(bio);
+                    sys::ERR_clear_error();
+                    return err(CryptoError::provider_failed);
+                }
+                let n = data_len as usize;
+                if (n > MAX_PEM_BYTES) {
+                    if let dp = data_ptr {
+                        sys::OPENSSL_cleanse(dp.cast_mut().cast<void>(), data_len);
+                    }
+                    sys::BIO_free(bio);
+                    sys::ERR_clear_error();
+                    return err(CryptoError::invalid_length);
+                }
+                var out = ArrayList<u8>::new();
+                match out.try_reserve(n) {
+                    ok() => {},
+                    err(_) => {
+                        if let dp = data_ptr {
+                            sys::OPENSSL_cleanse(dp.cast_mut().cast<void>(), data_len);
+                        }
+                        sys::BIO_free(bio);
+                        return err(CryptoError::provider_failed);
+                    },
+                }
+                out.resize_zeroed(n);
+                if let dp = data_ptr {
+                    var i: usize = 0;
+                    while (i < n) {
+                        out.as_mut_slice()[i] = *dp.add(i);
+                        i += 1;
+                    }
+                    sys::OPENSSL_cleanse(dp.cast_mut().cast<void>(), data_len);
+                }
+                sys::BIO_free(bio);
+                sys::ERR_clear_error();
+                return ok(SecretBytes::from_list(move out));
+            }
+            sys::PKCS8_PRIV_KEY_INFO_free(p8);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::provider_failed);
+    }
+}
+
+fn ec_public_key_from_private(
+    pkey: sys::EVP_PKEY*?,
+    curve_nid: c_int
+): sys::EVP_PKEY* fails CryptoError {
+    let spki = try ec_to_spki_der(pkey);
+    return ec_from_spki_der(curve_nid, spki.as_slice());
+}
+
+fn ec_verify_asn1_der(
+    pkey: sys::EVP_PKEY*?,
+    md: (const sys::EVP_MD*)?,
+    msg: Slice<u8>,
+    sig_der: Slice<u8>,
+    max_der_len: usize
+): bool fails CryptoError {
+    if (sig_der.len() == 0 || sig_der.len() > max_der_len) {
+        return ok(false);
+    }
+    var empty: u8 = 0;
+    /// SAFETY(ffi): `pkey` is valid and immutable, `sig_der` is non-empty, `msg_ptr` is non-null, and `mctx` is freed on every exit in `EVP_DigestVerify*`.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        if let mctx = sys::EVP_MD_CTX_new() {
+            var msg_ptr: (const void*)? = (&raw empty).cast<void>();
+            if (msg.len() != 0) {
+                msg_ptr = (&raw msg[0]).cast<void>();
+            }
+            var init_ok = sys::EVP_DigestVerifyInit(mctx, null, md, null, pkey) == 1;
+            if (init_ok) {
+                init_ok = sys::EVP_DigestVerifyUpdate(mctx, msg_ptr, msg.len()) == 1;
+            }
+            if (!init_ok) {
+                sys::EVP_MD_CTX_free(mctx);
+                sys::ERR_clear_error();
+                return err(CryptoError::unsupported);
+            }
+            let rc = sys::EVP_DigestVerifyFinal(mctx, &raw sig_der[0], sig_der.len());
+            sys::EVP_MD_CTX_free(mctx);
+            sys::ERR_clear_error();
+            if (rc == 1) {
+                return ok(true);
+            }
+            if (rc == 0) {
+                return ok(false);
+            }
+            return err(CryptoError::unsupported);
+        }
+        sys::ERR_clear_error();
+        return err(CryptoError::unsupported);
+    }
+}
+
+fn ec_sign_asn1_der(
+    pkey: sys::EVP_PKEY*?,
+    md: (const sys::EVP_MD*)?,
+    msg: Slice<u8>
+): ArrayList<u8> fails CryptoError {
+    var buf: u8[128] = [0; 128];
+    var sig_len: c_size = 128;
+    var empty: u8 = 0;
+    /// SAFETY(ffi): `pkey` is valid, `buf` holds 128 bytes (exceeding P-256 max 72B and P-384 max 104B DER signatures), `msg_ptr` is non-null, and `mctx` is freed on all exits.
+    unsafe {
+        sys::CRYPTO_library_init();
+        sys::ERR_clear_error();
+        var max_c: c_int = 0;
+        if let p = pkey {
+            max_c = sys::EVP_PKEY_size(p.cast_const());
+        } else {
+            return err(CryptoError::provider_failed);
+        }
+        if (max_c <= 0 || (max_c as usize) > 128) { // ffi: sign checked first
+            sys::ERR_clear_error();
+            return err(CryptoError::provider_failed);
+        }
+        sig_len = max_c as c_size; // ffi: sign checked above
+        if let mctx = sys::EVP_MD_CTX_new() {
+            var msg_ptr: (const void*)? = (&raw empty).cast<void>();
+            if (msg.len() != 0) {
+                msg_ptr = (&raw msg[0]).cast<void>();
+            }
+            let sign_ok = sys::EVP_DigestSignInit(mctx, null, md, null, pkey) == 1 &&
+                sys::EVP_DigestSignUpdate(mctx, msg_ptr, msg.len()) == 1 &&
+                sys::EVP_DigestSignFinal(mctx, &raw mut buf[0], &raw mut sig_len) == 1;
+            sys::EVP_MD_CTX_free(mctx);
+            sys::ERR_clear_error();
+            if (!sign_ok || sig_len == 0 || (sig_len as usize) > 128) {
+                return err(CryptoError::provider_failed);
+            }
+        } else {
+            sys::ERR_clear_error();
+            return err(CryptoError::provider_failed);
+        }
+    }
+    let n = sig_len as usize;
+    var out = ArrayList<u8>::new();
+    match out.try_reserve(n) {
+        ok() => {},
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+    out.extend_from_slice((&buf)[0..n]);
+    return ok(out);
+}
+
+fn is_valid_scalar(s: Slice<u8>, order: Slice<u8>): bool {
+    if (s.len() != order.len()) {
+        return false;
+    }
+    var nonzero = false;
+    var i: usize = 0;
+    while (i < order.len()) {
+        if (s[i] != 0) {
+            nonzero = true;
+            break;
+        }
+        i += 1;
+    }
+    if (!nonzero) {
+        return false;
+    }
+    i = 0;
+    while (i < order.len()) {
+        if (s[i] < order[i]) {
+            return true;
+        }
+        if (s[i] > order[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+fn write_der_integer(val: Slice<u8>, out: SliceMut<u8>, pos: usize): usize {
+    var start: usize = 0;
+    while (start < val.len() && val[start] == 0) {
+        start += 1;
+    }
+    let body_len = val.len() - start;
+    var pad: usize = 0;
+    if ((val[start] & 0x80) != 0) {
+        pad = 1;
+    }
+    let int_len = body_len + pad;
+    out[pos] = 0x02;
+    out[pos + 1] = int_len as u8; // bounded: 1..=49 for 32/48-byte scalars
+    var cur = pos + 2;
+    if (pad == 1) {
+        out[cur] = 0x00;
+        cur += 1;
+    }
+    var i = start;
+    while (i < val.len()) {
+        out[cur] = val[i];
+        cur += 1;
+        i += 1;
+    }
+    return cur;
+}
+
+fn encode_rs_to_der(
+    r: Slice<u8>,
+    s: Slice<u8>,
+    order: Slice<u8>,
+    out: SliceMut<u8>
+): usize? {
+    if (!is_valid_scalar(r, order) || !is_valid_scalar(s, order)) {
+        return null;
+    }
+    var pos: usize = 2;
+    pos = write_der_integer(r, out, pos);
+    pos = write_der_integer(s, out, pos);
+    let seq_len = pos - 2;
+    out[0] = 0x30;
+    out[1] = seq_len as u8; // bounded: <= 102 (< 128) for P-256 and P-384
+    return pos;
+}
+
+fn read_der_integer_fixed(
+    der: Slice<u8>,
+    pos: usize,
+    end: usize,
+    dst: SliceMut<u8>
+): usize? {
+    if (end - pos < 3 || der[pos] != 0x02) {
+        return null;
+    }
+    let len_byte = der[pos + 1];
+    if ((len_byte & 0x80) != 0) {
+        return null;
+    }
+    let int_len = len_byte as usize;
+    let body_start = pos + 2;
+    if (int_len == 0 || end - body_start < int_len) {
+        return null;
+    }
+    let b0 = der[body_start];
+    if ((b0 & 0x80) != 0) {
+        return null;
+    }
+    var start = body_start;
+    var mag_len = int_len;
+    if (b0 == 0x00) {
+        if (int_len < 2 || (der[body_start + 1] & 0x80) == 0) {
+            return null;
+        }
+        start += 1;
+        mag_len -= 1;
+    }
+    if (mag_len > dst.len()) {
+        return null;
+    }
+    var i: usize = 0;
+    while (i < dst.len()) {
+        dst[i] = 0;
+        i += 1;
+    }
+    let offset = dst.len() - mag_len;
+    i = 0;
+    while (i < mag_len) {
+        dst[offset + i] = der[start + i];
+        i += 1;
+    }
+    return body_start + int_len;
+}
+
+fn decode_der_sig_to_rs(
+    der: Slice<u8>,
+    coord_len: usize,
+    order: Slice<u8>,
+    out_rs: SliceMut<u8>
+): bool {
+    if (der.len() < 8 || der[0] != 0x30) {
+        return false;
+    }
+    let seq_len_byte = der[1];
+    if ((seq_len_byte & 0x80) != 0) {
+        return false;
+    }
+    let seq_len = seq_len_byte as usize;
+    let end = 2 + seq_len;
+    if (end != der.len()) {
+        return false;
+    }
+    if let after_r = read_der_integer_fixed(der, 2, end, out_rs[0..coord_len]) {
+        if let after_s = read_der_integer_fixed(
+            der,
+            after_r,
+            end,
+            out_rs[coord_len..2 * coord_len]
+        ) {
+            if (after_s != end) {
+                return false;
+            }
+            return is_valid_scalar(out_rs[0..coord_len], order) &&
+                is_valid_scalar(out_rs[coord_len..2 * coord_len], order);
+        }
+    }
+    return false;
+}
+
+/// NIST P-256 ECDSA public key for `ES256` (SHA-256) signature verification.
+///
+/// Holds only public material. Immutable after construction, so it may be shared and sent across
+/// threads.
+/// SAFETY(immutable): `pkey` is an immutable AWS-LC `EVP_PKEY*` verified to be P-256 on construction and freed on unique drop.
+pub struct P256PublicKey: unsafe Transfer, unsafe Share {
+    pkey: sys::EVP_PKEY*?;
+}
+
+drop fn P256PublicKey(self: &mut P256PublicKey) {
+    /// SAFETY(ffi): `self.pkey` is uniquely owned and freed at most once via `EVP_PKEY_free`.
+    unsafe {
+        if (self.pkey != null) {
+            sys::EVP_PKEY_free(self.pkey);
+            self.pkey = null;
+        }
+    }
+}
+
+fn validate_p256_pkey(pkey: sys::EVP_PKEY*): P256PublicKey fails CryptoError {
+    let valid = try validate_ec_pkey(pkey, NID_X9_62_PRIME256V1, false);
+    return ok(P256PublicKey { pkey: valid });
+}
+
+/// Constructs a P-256 public key from 32-byte big-endian affine coordinates `(x, y)` (for
+/// example from a JWK `x` and `y`).
+///
+/// Fails `CryptoError.invalid_length` if either slice is not `P256_COORD_LEN` (32) bytes, and
+/// `CryptoError.malformed` if `(x, y)` is not a valid non-infinity point on P-256.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
+/// shared error type.
+pub fn P256PublicKey::from_coordinates(
+    x_be: Slice<u8>,
+    y_be: Slice<u8>
+): Self fails CryptoError {
+    let pkey = try ec_from_coordinates(NID_X9_62_PRIME256V1, P256_COORD_LEN, x_be, y_be);
+    return ok(P256PublicKey { pkey: pkey });
 }
 
 /// Constructs a P-256 public key from an uncompressed SEC 1 point (`0x04 || x || y`, 65 bytes).
@@ -221,6 +1043,69 @@ pub fn P256PublicKey::from_sec1(bytes: Slice<u8>): Self fails CryptoError {
         return err(CryptoError::malformed);
     }
     return P256PublicKey::from_coordinates(bytes[1..33], bytes[33..65]);
+}
+
+/// Exports this P-256 public key as an uncompressed SEC 1 point (`0x04 || x || y`, 65 bytes).
+/// @fails provider_failed Provider point serialization failed.
+/// @fails invalid_length,malformed,params_out_of_range,unsupported,bad_signature,authentication_failed,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256PublicKey.to_sec1(): u8[65] fails CryptoError {
+    var out: u8[65] = [0; 65];
+    try ec_to_sec1(self.pkey, &mut out[..]);
+    return ok(out);
+}
+
+/// Parses a P-256 public key from DER-encoded `SubjectPublicKeyInfo` bytes.
+///
+/// Fails `CryptoError.params_out_of_range` for empty or oversized DER (`MAX_DER_BYTES`),
+/// `CryptoError.malformed` for invalid DER, trailing bytes, or invalid point, and
+/// `CryptoError.unsupported` for a non-EC key or an EC curve other than P-256.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
+/// shared error type.
+pub fn P256PublicKey::from_spki_der(bytes: Slice<u8>): Self fails CryptoError {
+    let pkey = try ec_from_spki_der(NID_X9_62_PRIME256V1, bytes);
+    return ok(P256PublicKey { pkey: pkey });
+}
+
+/// Exports this P-256 public key as DER-encoded `SubjectPublicKeyInfo` bytes.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256PublicKey.to_spki_der(): ArrayList<u8> fails CryptoError {
+    return ec_to_spki_der(self.pkey);
+}
+
+/// Parses a P-256 public key from a single `PUBLIC KEY` PEM block containing `SubjectPublicKeyInfo`.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
+/// shared error type.
+pub fn P256PublicKey::from_spki_pem(pem: Slice<u8>): Self fails CryptoError {
+    let pkey = try ec_from_spki_pem(NID_X9_62_PRIME256V1, pem);
+    return ok(P256PublicKey { pkey: pkey });
+}
+
+/// Exports this P-256 public key as a `PUBLIC KEY` PEM block containing `SubjectPublicKeyInfo`.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256PublicKey.to_spki_pem(): String fails CryptoError {
+    return ec_to_spki_pem(self.pkey);
+}
+
+/// Computes the SHA-256 fingerprint of this key's DER-encoded `SubjectPublicKeyInfo`.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256PublicKey.spki_sha256(): u8[32] fails CryptoError {
+    return ec_spki_sha256(self.pkey);
 }
 
 /// Parses a P-256 public key from PEM `SubjectPublicKeyInfo` (`-----BEGIN PUBLIC KEY-----`) bytes.
@@ -270,106 +1155,8 @@ pub fn P256PublicKey::from_pem(pem: Slice<u8>): Self fails CryptoError {
 /// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
 /// shared error type.
 pub fn P256PublicKey::from_x509_der(der: Slice<u8>): Self fails CryptoError {
-    if (der.len() == 0 || der.len() > MAX_PEM_BYTES) {
-        return err(CryptoError::params_out_of_range);
-    }
-    /// SAFETY(ffi): `der` length is bounded in `(0..=MAX_PEM_BYTES]` for `d2i_X509`; `x509` and `pkey` ownership are checked before `X509_free`.
-    unsafe {
-        sys::CRYPTO_library_init();
-        sys::ERR_clear_error();
-        let start: const u8* = &raw der[0];
-        var cur: const u8* = start;
-        let x509_opt = sys::d2i_X509(
-            null,
-            (&raw mut cur).cast<(const u8*)>(),
-            der.len() as c_long // ffi: bounded by MAX_PEM_BYTES above
-        );
-        if let x509 = x509_opt {
-            if (cur != start.add(der.len())) {
-                sys::X509_free(x509);
-                sys::ERR_clear_error();
-                return err(CryptoError::malformed);
-            }
-            let pkey_opt = sys::X509_get_pubkey(x509.cast_const());
-            sys::X509_free(x509);
-            sys::ERR_clear_error();
-            if let pkey = pkey_opt {
-                return validate_p256_pkey(pkey);
-            }
-            return err(CryptoError::malformed);
-        }
-        sys::ERR_clear_error();
-        return err(CryptoError::malformed);
-    }
-}
-
-fn is_valid_p256_scalar(s: Slice<u8>): bool {
-    if (s.len() != P256_COORD_LEN) {
-        return false;
-    }
-    var nonzero = false;
-    var i: usize = 0;
-    while (i < P256_COORD_LEN) {
-        if (s[i] != 0) {
-            nonzero = true;
-            break;
-        }
-        i += 1;
-    }
-    if (!nonzero) {
-        return false;
-    }
-    i = 0;
-    while (i < P256_COORD_LEN) {
-        if (s[i] < P256_ORDER[i]) {
-            return true;
-        }
-        if (s[i] > P256_ORDER[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    return false;
-}
-
-fn write_der_integer(val: Slice<u8>, out: &mut u8[72], pos: usize): usize {
-    var start: usize = 0;
-    while (start < val.len() && val[start] == 0) {
-        start += 1;
-    }
-    let body_len = val.len() - start;
-    var pad: usize = 0;
-    if ((val[start] & 0x80) != 0) {
-        pad = 1;
-    }
-    let int_len = body_len + pad;
-    out[pos] = 0x02;
-    out[pos + 1] = int_len as u8; // bounded: 1..=33 for a 32-byte scalar
-    var cur = pos + 2;
-    if (pad == 1) {
-        out[cur] = 0x00;
-        cur += 1;
-    }
-    var i = start;
-    while (i < val.len()) {
-        out[cur] = val[i];
-        cur += 1;
-        i += 1;
-    }
-    return cur;
-}
-
-fn encode_rs_to_der(r: Slice<u8>, s: Slice<u8>, out: &mut u8[72]): usize? {
-    if (!is_valid_p256_scalar(r) || !is_valid_p256_scalar(s)) {
-        return null;
-    }
-    var pos: usize = 2;
-    pos = write_der_integer(r, out, pos);
-    pos = write_der_integer(s, out, pos);
-    let seq_len = pos - 2;
-    out[0] = 0x30;
-    out[1] = seq_len as u8; // bounded: 6..=70 (< 128)
-    return pos;
+    let pkey = try ec_from_x509_der(NID_X9_62_PRIME256V1, der);
+    return ok(P256PublicKey { pkey: pkey });
 }
 
 /// Verifies an ASN.1 DER-encoded ECDSA SHA-256 signature (`SEQUENCE { INTEGER r, INTEGER s }`)
@@ -384,47 +1171,18 @@ fn encode_rs_to_der(r: Slice<u8>, s: Slice<u8>, out: &mut u8[72]): usize? {
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
 pub fn P256PublicKey.verify_asn1_der(
-
     msg: Slice<u8>,
     sig_der: Slice<u8>
 ): bool fails CryptoError {
-    if (sig_der.len() == 0 || sig_der.len() > 128) {
-        return ok(false);
-    }
-    var empty: u8 = 0;
-    /// SAFETY(ffi): `self.pkey` is valid and immutable, `sig_der` is non-empty, `msg_ptr` is non-null, and `mctx` is freed on every exit in `EVP_DigestVerify*`.
+    /// SAFETY(ffi): `EVP_sha256()` returns a static immutable `EVP_MD` descriptor.
     unsafe {
-        sys::CRYPTO_library_init();
-        sys::ERR_clear_error();
-        let mctx_opt = sys::EVP_MD_CTX_new();
-        if let mctx = mctx_opt {
-            let md = sys::EVP_sha256();
-            var msg_ptr: (const void*)? = (&raw empty).cast<void>();
-            if (msg.len() != 0) {
-                msg_ptr = (&raw msg[0]).cast<void>();
-            }
-            var init_ok = sys::EVP_DigestVerifyInit(mctx, null, md, null, self.pkey) == 1;
-            if (init_ok) {
-                init_ok = sys::EVP_DigestVerifyUpdate(mctx, msg_ptr, msg.len()) == 1;
-            }
-            if (!init_ok) {
-                sys::EVP_MD_CTX_free(mctx);
-                sys::ERR_clear_error();
-                return err(CryptoError::unsupported);
-            }
-            let rc = sys::EVP_DigestVerifyFinal(mctx, &raw sig_der[0], sig_der.len());
-            sys::EVP_MD_CTX_free(mctx);
-            sys::ERR_clear_error();
-            if (rc == 1) {
-                return ok(true);
-            }
-            if (rc == 0) {
-                return ok(false);
-            }
-            return err(CryptoError::unsupported);
-        }
-        sys::ERR_clear_error();
-        return err(CryptoError::unsupported);
+        return ec_verify_asn1_der(
+            self.pkey,
+            sys::EVP_sha256(),
+            msg,
+            sig_der,
+            MAX_EC_DER_SIG_LEN
+        );
     }
 }
 
@@ -440,7 +1198,6 @@ pub fn P256PublicKey.verify_asn1_der(
 /// @fails unsupported The requested operation is unavailable from the provider.
 /// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
 pub fn P256PublicKey.verify_es256(
-
     msg: Slice<u8>,
     sig_rs: Slice<u8>
 ): bool fails CryptoError {
@@ -448,8 +1205,419 @@ pub fn P256PublicKey.verify_es256(
         return ok(false);
     }
     var der: u8[72] = [0; 72];
-    if let der_len = encode_rs_to_der(sig_rs[0..32], sig_rs[32..64], &mut der) {
+    if let der_len = encode_rs_to_der(
+        sig_rs[0..32],
+        sig_rs[32..64],
+        &P256_ORDER,
+        &mut der[..]
+    ) {
         return self.verify_asn1_der(msg, der[0..der_len]);
     }
     return ok(false);
+}
+
+/// Move-only NIST P-256 ECDSA private signing key backed by AWS-LC.
+///
+/// Omits `Copy` and `Eq`, prints `"P256SigningKey(redacted)"` via `fmt::Describe`, and releases its
+/// `EVP_PKEY*` on drop.
+/// SAFETY(immutable): `pkey` is a uniquely owned AWS-LC P-256 `EVP_PKEY*` validated at construction; AWS-LC signing operations do not mutate key material and free it once on drop.
+pub struct P256SigningKey: fmt::Describe, unsafe Transfer, unsafe Share {
+    pkey: sys::EVP_PKEY*?;
+}
+
+drop fn P256SigningKey(self: &mut P256SigningKey) {
+    /// SAFETY(ffi): `self.pkey` is uniquely owned and freed at most once via `EVP_PKEY_free`.
+    unsafe {
+        if (self.pkey != null) {
+            sys::EVP_PKEY_free(self.pkey);
+            self.pkey = null;
+        }
+    }
+}
+
+/// Prints `"P256SigningKey(redacted)"` so private key material never appears in formatted logs.
+pub fn P256SigningKey.description(): StringView {
+    discard self;
+    return "P256SigningKey(redacted)";
+}
+
+/// Generates a fresh NIST P-256 signing key.
+/// @fails provider_failed Key generation failed in AWS-LC.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256SigningKey::generate(): Self fails CryptoError {
+    let pkey = try ec_generate(NID_X9_62_PRIME256V1);
+    return ok(P256SigningKey { pkey: pkey });
+}
+
+/// Parses a P-256 signing key from DER-encoded PKCS#8 `PrivateKeyInfo` bytes.
+///
+/// Rejects trailing bytes, non-EC keys, wrong curves (such as P-384), and invalid scalars.
+/// @fails params_out_of_range Input is empty or exceeds `MAX_DER_BYTES`.
+/// @fails malformed Invalid PKCS#8 DER, trailing bytes, or invalid EC key material.
+/// @fails unsupported Key algorithm is not EC or curve is not P-256.
+/// @fails provider_failed Provider validation context allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256SigningKey::from_pkcs8_der(bytes: Slice<u8>): Self fails CryptoError {
+    let pkey = try ec_from_pkcs8_der(NID_X9_62_PRIME256V1, bytes);
+    return ok(P256SigningKey { pkey: pkey });
+}
+
+/// Parses a P-256 signing key from a single `PRIVATE KEY` PEM block containing PKCS#8 `PrivateKeyInfo`.
+/// @fails params_out_of_range Input is empty or exceeds `MAX_PEM_BYTES`.
+/// @fails malformed Invalid PEM, wrong label, multiple blocks, trailing data, or invalid PKCS#8 DER.
+/// @fails unsupported Key algorithm is not EC or curve is not P-256.
+/// @fails provider_failed Provider validation context allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256SigningKey::from_pkcs8_pem(pem: Slice<u8>): Self fails CryptoError {
+    let pkey = try ec_from_pkcs8_pem(NID_X9_62_PRIME256V1, pem);
+    return ok(P256SigningKey { pkey: pkey });
+}
+
+/// Exports this signing key as DER-encoded PKCS#8 `PrivateKeyInfo` inside `SecretBytes`.
+/// Temporary native allocations are cleansed via `OPENSSL_cleanse` on every exit path.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256SigningKey.export_pkcs8_der(): SecretBytes fails CryptoError {
+    return ec_export_pkcs8_der(self.pkey);
+}
+
+/// Exports this signing key as a `PRIVATE KEY` PEM block directly inside `SecretBytes`.
+/// Temporary native buffers are cleansed via `OPENSSL_cleanse` on every exit path.
+/// @fails invalid_length Encoded PEM exceeded `MAX_PEM_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256SigningKey.export_pkcs8_pem(): SecretBytes fails CryptoError {
+    return ec_export_pkcs8_pem(self.pkey);
+}
+
+/// Derives the corresponding P-256 public key containing only public material.
+/// @fails invalid_length Encoded SPKI exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256SigningKey.public_key(): P256PublicKey fails CryptoError {
+    let pkey = try ec_public_key_from_private(self.pkey, NID_X9_62_PRIME256V1);
+    return ok(P256PublicKey { pkey: pkey });
+}
+
+/// Signs `message` with ECDSA SHA-256, returning an ASN.1 DER-encoded signature.
+/// @fails provider_failed Provider signing or allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256SigningKey.sign_asn1_der(message: Slice<u8>): ArrayList<u8> fails CryptoError {
+    /// SAFETY(ffi): `EVP_sha256()` returns a static immutable `EVP_MD` descriptor.
+    unsafe {
+        return ec_sign_asn1_der(self.pkey, sys::EVP_sha256(), message);
+    }
+}
+
+/// Signs `message` with ECDSA SHA-256 (`ES256`), returning fixed-width 64-byte big-endian `r || s`.
+/// @fails provider_failed Provider signing or DER-to-raw conversion failed.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P256SigningKey.sign_es256(message: Slice<u8>): u8[64] fails CryptoError {
+    let der = try self.sign_asn1_der(message);
+    var out: u8[64] = [0; 64];
+    if (!decode_der_sig_to_rs(
+        der.as_slice(),
+        P256_COORD_LEN,
+        &P256_ORDER,
+        &mut out[..]
+    )) {
+        return err(CryptoError::provider_failed);
+    }
+    return ok(out);
+}
+
+/// NIST P-384 ECDSA public key for `ES384` (SHA-384) signature verification.
+///
+/// Holds only public material. Immutable after construction, so it may be shared and sent across
+/// threads.
+/// SAFETY(immutable): `pkey` is an immutable AWS-LC `EVP_PKEY*` verified to be P-384 on construction and freed on unique drop.
+pub struct P384PublicKey: unsafe Transfer, unsafe Share {
+    pkey: sys::EVP_PKEY*?;
+}
+
+drop fn P384PublicKey(self: &mut P384PublicKey) {
+    /// SAFETY(ffi): `self.pkey` is uniquely owned and freed at most once via `EVP_PKEY_free`.
+    unsafe {
+        if (self.pkey != null) {
+            sys::EVP_PKEY_free(self.pkey);
+            self.pkey = null;
+        }
+    }
+}
+
+/// Constructs a P-384 public key from 48-byte big-endian affine coordinates `(x, y)`.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
+/// shared error type.
+pub fn P384PublicKey::from_coordinates(
+    x_be: Slice<u8>,
+    y_be: Slice<u8>
+): Self fails CryptoError {
+    let pkey = try ec_from_coordinates(NID_SECP384R1, P384_COORD_LEN, x_be, y_be);
+    return ok(P384PublicKey { pkey: pkey });
+}
+
+/// Constructs a P-384 public key from an uncompressed SEC 1 point (`0x04 || x || y`, 97 bytes).
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
+/// shared error type.
+pub fn P384PublicKey::from_sec1(bytes: Slice<u8>): Self fails CryptoError {
+    if (bytes.len() != P384_SEC1_UNCOMPRESSED_LEN) {
+        return err(CryptoError::invalid_length);
+    }
+    if (bytes[0] != 0x04) {
+        return err(CryptoError::malformed);
+    }
+    return P384PublicKey::from_coordinates(bytes[1..49], bytes[49..97]);
+}
+
+/// Exports this P-384 public key as an uncompressed SEC 1 point (`0x04 || x || y`, 97 bytes).
+/// @fails provider_failed Provider point serialization failed.
+/// @fails invalid_length,malformed,params_out_of_range,unsupported,bad_signature,authentication_failed,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384PublicKey.to_sec1(): u8[97] fails CryptoError {
+    var out: u8[97] = [0; 97];
+    try ec_to_sec1(self.pkey, &mut out[..]);
+    return ok(out);
+}
+
+/// Parses a P-384 public key from DER-encoded `SubjectPublicKeyInfo` bytes.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
+/// shared error type.
+pub fn P384PublicKey::from_spki_der(bytes: Slice<u8>): Self fails CryptoError {
+    let pkey = try ec_from_spki_der(NID_SECP384R1, bytes);
+    return ok(P384PublicKey { pkey: pkey });
+}
+
+/// Exports this P-384 public key as DER-encoded `SubjectPublicKeyInfo` bytes.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384PublicKey.to_spki_der(): ArrayList<u8> fails CryptoError {
+    return ec_to_spki_der(self.pkey);
+}
+
+/// Parses a P-384 public key from a single `PUBLIC KEY` PEM block containing `SubjectPublicKeyInfo`.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
+/// shared error type.
+pub fn P384PublicKey::from_spki_pem(pem: Slice<u8>): Self fails CryptoError {
+    let pkey = try ec_from_spki_pem(NID_SECP384R1, pem);
+    return ok(P384PublicKey { pkey: pkey });
+}
+
+/// Exports this P-384 public key as a `PUBLIC KEY` PEM block containing `SubjectPublicKeyInfo`.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384PublicKey.to_spki_pem(): String fails CryptoError {
+    return ec_to_spki_pem(self.pkey);
+}
+
+/// Parses a P-384 public key from a DER-encoded X.509 certificate.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails bad_signature,authentication_failed,provider_failed,entropy These cases belong to other operations on the
+/// shared error type.
+pub fn P384PublicKey::from_x509_der(der: Slice<u8>): Self fails CryptoError {
+    let pkey = try ec_from_x509_der(NID_SECP384R1, der);
+    return ok(P384PublicKey { pkey: pkey });
+}
+
+/// Computes the SHA-256 fingerprint of this key's DER-encoded `SubjectPublicKeyInfo`.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384PublicKey.spki_sha256(): u8[32] fails CryptoError {
+    return ec_spki_sha256(self.pkey);
+}
+
+/// Verifies an ASN.1 DER-encoded ECDSA SHA-384 signature (`SEQUENCE { INTEGER r, INTEGER s }`)
+/// over `msg`.
+/// @fails authentication_failed,bad_signature The supplied authentication data fails verification.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
+pub fn P384PublicKey.verify_asn1_der(
+    msg: Slice<u8>,
+    sig_der: Slice<u8>
+): bool fails CryptoError {
+    /// SAFETY(ffi): `EVP_sha384()` returns a static immutable `EVP_MD` descriptor.
+    unsafe {
+        return ec_verify_asn1_der(
+            self.pkey,
+            sys::EVP_sha384(),
+            msg,
+            sig_der,
+            MAX_EC_DER_SIG_LEN
+        );
+    }
+}
+
+/// Verifies a raw 96-byte IEEE P1363 / JWS `ES384` signature (`r || s`, each 48-byte
+/// big-endian) over `msg`.
+/// @fails authentication_failed,bad_signature The supplied authentication data fails verification.
+/// @fails invalid_length,malformed,params_out_of_range The input size, encoding or parameters do not
+/// satisfy the operation’s requirements.
+/// @fails unsupported The requested operation is unavailable from the provider.
+/// @fails provider_failed,entropy These cases belong to other operations on the shared error type.
+pub fn P384PublicKey.verify_es384(
+    msg: Slice<u8>,
+    sig_rs: Slice<u8>
+): bool fails CryptoError {
+    if (sig_rs.len() != ES384_SIGNATURE_LEN) {
+        return ok(false);
+    }
+    var der: u8[104] = [0; 104];
+    if let der_len = encode_rs_to_der(
+        sig_rs[0..48],
+        sig_rs[48..96],
+        &P384_ORDER,
+        &mut der[..]
+    ) {
+        return self.verify_asn1_der(msg, der[0..der_len]);
+    }
+    return ok(false);
+}
+
+/// Move-only NIST P-384 ECDSA private signing key backed by AWS-LC.
+///
+/// Omits `Copy` and `Eq`, prints `"P384SigningKey(redacted)"` via `fmt::Describe`, and releases its
+/// `EVP_PKEY*` on drop.
+/// SAFETY(immutable): `pkey` is a uniquely owned AWS-LC P-384 `EVP_PKEY*` validated at construction; AWS-LC signing operations do not mutate key material and free it once on drop.
+pub struct P384SigningKey: fmt::Describe, unsafe Transfer, unsafe Share {
+    pkey: sys::EVP_PKEY*?;
+}
+
+drop fn P384SigningKey(self: &mut P384SigningKey) {
+    /// SAFETY(ffi): `self.pkey` is uniquely owned and freed at most once via `EVP_PKEY_free`.
+    unsafe {
+        if (self.pkey != null) {
+            sys::EVP_PKEY_free(self.pkey);
+            self.pkey = null;
+        }
+    }
+}
+
+/// Prints `"P384SigningKey(redacted)"` so private key material never appears in formatted logs.
+pub fn P384SigningKey.description(): StringView {
+    discard self;
+    return "P384SigningKey(redacted)";
+}
+
+/// Generates a fresh NIST P-384 signing key.
+/// @fails provider_failed Key generation failed in AWS-LC.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384SigningKey::generate(): Self fails CryptoError {
+    let pkey = try ec_generate(NID_SECP384R1);
+    return ok(P384SigningKey { pkey: pkey });
+}
+
+/// Parses a P-384 signing key from DER-encoded PKCS#8 `PrivateKeyInfo` bytes.
+///
+/// Rejects trailing bytes, non-EC keys, wrong curves (such as P-256), and invalid scalars.
+/// @fails params_out_of_range Input is empty or exceeds `MAX_DER_BYTES`.
+/// @fails malformed Invalid PKCS#8 DER, trailing bytes, or invalid EC key material.
+/// @fails unsupported Key algorithm is not EC or curve is not P-384.
+/// @fails provider_failed Provider validation context allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384SigningKey::from_pkcs8_der(bytes: Slice<u8>): Self fails CryptoError {
+    let pkey = try ec_from_pkcs8_der(NID_SECP384R1, bytes);
+    return ok(P384SigningKey { pkey: pkey });
+}
+
+/// Parses a P-384 signing key from a single `PRIVATE KEY` PEM block containing PKCS#8 `PrivateKeyInfo`.
+/// @fails params_out_of_range Input is empty or exceeds `MAX_PEM_BYTES`.
+/// @fails malformed Invalid PEM, wrong label, multiple blocks, trailing data, or invalid PKCS#8 DER.
+/// @fails unsupported Key algorithm is not EC or curve is not P-384.
+/// @fails provider_failed Provider validation context allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384SigningKey::from_pkcs8_pem(pem: Slice<u8>): Self fails CryptoError {
+    let pkey = try ec_from_pkcs8_pem(NID_SECP384R1, pem);
+    return ok(P384SigningKey { pkey: pkey });
+}
+
+/// Exports this signing key as DER-encoded PKCS#8 `PrivateKeyInfo` inside `SecretBytes`.
+/// Temporary native allocations are cleansed via `OPENSSL_cleanse` on every exit path.
+/// @fails invalid_length Encoded DER exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384SigningKey.export_pkcs8_der(): SecretBytes fails CryptoError {
+    return ec_export_pkcs8_der(self.pkey);
+}
+
+/// Exports this signing key as a `PRIVATE KEY` PEM block directly inside `SecretBytes`.
+/// Temporary native buffers are cleansed via `OPENSSL_cleanse` on every exit path.
+/// @fails invalid_length Encoded PEM exceeded `MAX_PEM_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384SigningKey.export_pkcs8_pem(): SecretBytes fails CryptoError {
+    return ec_export_pkcs8_pem(self.pkey);
+}
+
+/// Derives the corresponding P-384 public key containing only public material.
+/// @fails invalid_length Encoded SPKI exceeded `MAX_DER_BYTES`.
+/// @fails provider_failed Provider encoding or allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384SigningKey.public_key(): P384PublicKey fails CryptoError {
+    let pkey = try ec_public_key_from_private(self.pkey, NID_SECP384R1);
+    return ok(P384PublicKey { pkey: pkey });
+}
+
+/// Signs `message` with ECDSA SHA-384, returning an ASN.1 DER-encoded signature.
+/// @fails provider_failed Provider signing or allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384SigningKey.sign_asn1_der(message: Slice<u8>): ArrayList<u8> fails CryptoError {
+    /// SAFETY(ffi): `EVP_sha384()` returns a static immutable `EVP_MD` descriptor.
+    unsafe {
+        return ec_sign_asn1_der(self.pkey, sys::EVP_sha384(), message);
+    }
+}
+
+/// Signs `message` with ECDSA SHA-384 (`ES384`), returning fixed-width 96-byte big-endian `r || s`.
+/// @fails provider_failed Provider signing or DER-to-raw conversion failed.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy
+/// These cases belong to other operations on the shared error type.
+pub fn P384SigningKey.sign_es384(message: Slice<u8>): u8[96] fails CryptoError {
+    let der = try self.sign_asn1_der(message);
+    var out: u8[96] = [0; 96];
+    if (!decode_der_sig_to_rs(
+        der.as_slice(),
+        P384_COORD_LEN,
+        &P384_ORDER,
+        &mut out[..]
+    )) {
+        return err(CryptoError::provider_failed);
+    }
+    return ok(out);
 }

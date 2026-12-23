@@ -7,8 +7,10 @@ module std::crypto::aead;
 import std::crypto::error::CryptoError;
 import std::crypto;
 import std::fmt;
+import std::io::error as io_error;
 import std::memory::core as memory_core;
 import std::ops::Eq;
+import std::random::os;
 import std::string::StringView;
 import std::sys::vendor::awslc as sys;
 
@@ -273,6 +275,95 @@ pub fn Key.open(
         return err(CryptoError::authentication_failed);
     }
     return ok(out_len as usize);
+}
+
+/// Encrypts and authenticates `plaintext` with a fresh OS CSPRNG nonce (`algorithm.nonce_len()`
+/// bytes) and associated data `aad`, writing `nonce || ciphertext || tag` into `dst` and
+/// returning the total byte count written (`nonce_len + plaintext.len() + tag_len`).
+/// On any failure, wipes `dst` to all zeros before returning.
+///
+/// Per-key usage guidance: prefer `Algorithm::xchacha20_poly1305` (192-bit random nonces,
+/// negligible collision probability) or `Algorithm::aes_256_gcm_siv` (nonce-misuse resistant)
+/// for random-nonce encryption. For high-volume 96-bit nonce algorithms (`aes_128_gcm`,
+/// `aes_256_gcm`, `chacha20_poly1305`), random nonces reach birthday collision risk around `2^32`
+/// messages per key; use `Sealer` for monotonic counter nonces in high-volume streams.
+/// @fails invalid_length `dst` cannot hold `nonce_len + plaintext.len() + tag_len` bytes.
+/// @fails entropy The randomness provider could not supply the required nonce bytes.
+/// @fails authentication_failed,bad_signature,malformed,params_out_of_range,unsupported,provider_failed
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Key.seal_random(
+    aad: Slice<u8>,
+    plaintext: Slice<u8>,
+    dst: SliceMut<u8>
+): usize fails CryptoError {
+    let nonce_len = self.alg.nonce_len();
+    let tag_len = self.alg.tag_len();
+    if (
+        dst.len() < nonce_len || dst.len() - nonce_len < plaintext.len() ||
+            dst.len() - nonce_len - plaintext.len() < tag_len
+    ) {
+        crypto::cleanse(dst);
+        return err(CryptoError::invalid_length);
+    }
+    var nonce: u8[24] = [0; 24];
+    match os::try_fill(&mut nonce[0..nonce_len]) {
+        ok() => {},
+        err(_) => {
+            crypto::cleanse(&mut nonce[0..nonce_len]);
+            crypto::cleanse(dst);
+            return err(
+                CryptoError::entropy { error: io_error::IoError { kind: .other, code: 0 }, }
+            );
+        },
+    }
+    let sealed_res = self.seal(
+        &nonce[0..nonce_len],
+        aad,
+        plaintext,
+        dst[nonce_len..dst.len()]
+    );
+    match sealed_res {
+        ok(sealed_len) => {
+            var i: usize = 0;
+            while (i < nonce_len) {
+                dst[i] = nonce[i];
+                i += 1;
+            }
+            crypto::cleanse(&mut nonce[0..nonce_len]);
+            return ok(nonce_len + sealed_len);
+        },
+        err(e) => {
+            crypto::cleanse(&mut nonce[0..nonce_len]);
+            crypto::cleanse(dst);
+            return err(e);
+        },
+    }
+}
+
+/// Splits the leading `algorithm.nonce_len()`-byte nonce from `prefixed`, authenticates and
+/// decrypts the remaining `ciphertext || tag` with `aad`, writes plaintext into `dst`, and
+/// returns the plaintext length. On any failure (including short input or authentication mismatch),
+/// wipes `dst` to all zeros before returning.
+/// @fails invalid_length `prefixed` is shorter than `nonce_len` or `dst` is too small.
+/// @fails authentication_failed `prefixed` lacks a full tag or authentication failed.
+/// @fails bad_signature,malformed,params_out_of_range,unsupported,provider_failed,entropy
+/// Unused on this operation; part of the shared `CryptoError` type.
+pub fn Key.open_prefixed(
+    aad: Slice<u8>,
+    prefixed: Slice<u8>,
+    dst: SliceMut<u8>
+): usize fails CryptoError {
+    let nonce_len = self.alg.nonce_len();
+    if (prefixed.len() < nonce_len) {
+        crypto::cleanse(dst);
+        return err(CryptoError::invalid_length);
+    }
+    return self.open(
+        prefixed[0..nonce_len],
+        aad,
+        prefixed[nonce_len..prefixed.len()],
+        dst
+    );
 }
 
 /// Stateful monotonic 96-bit counter-nonce AEAD sealer (`[prefix(4B), counter(8B)]`).

@@ -1,0 +1,374 @@
+/// Dedicated OS page-guarded test allocator (`GuardedAllocator`).
+///
+/// **For controlled test suites only — not for production hot paths.** Every allocation reserves
+/// its own virtual-memory region surrounded by leading and trailing inaccessible guard pages
+/// (`PAGE_NOACCESS` on Windows, `PROT_NONE` on POSIX). Non-empty allocations are right-aligned
+/// against the trailing guard page so a 1-byte buffer overflow faults immediately (subject only to
+/// unavoidable trailing slack when `layout.size()` is not a multiple of `layout.align()`).
+/// Zero-sized allocations reserve two guard pages with no accessible data page and return the
+/// boundary pointer so any dereference faults.
+///
+/// On `free`, the entire data region is scrubbed with `std::memory::cleansing::secure_zero`,
+/// protected to `PAGE_NOACCESS` / `PROT_NONE`, and released back to the OS via `VirtualFree` /
+/// `munmap` to catch use-after-free accesses immediately. Live allocation count, total allocation
+/// count, and live requested bytes are tracked atomically.
+///
+/// Supports alignments up to the OS page size (`page_size()`, typically 4096 bytes).
+module std::memory::guarded;
+
+import std::atomic::Atomic;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::cleansing::secure_zero;
+import std::memory::core::AllocError;
+import std::memory::core::Allocator;
+import std::memory::core::Layout;
+import std::memory::core as memory;
+import std::sync::arc::AtomicShared;
+@target::family("posix")
+import std::sys::posix as sys;
+@target::os("windows")
+import std::sys::windows as sys;
+
+/// Largest supported allocation size (`isize::MAX`) so address math stays in signed range.
+const MAX_OBJECT_BYTES: usize = 9223372036854775807;
+
+/// Fallback OS page size used only if querying the OS returns zero or a non-power-of-two value.
+const DEFAULT_PAGE_SIZE: usize = 4096;
+
+@target::family("posix")
+const MAP_FAILED_ADDR: usize = 18446744073709551615;
+
+@target::os("windows")
+c struct WinSystemInfo {
+    oem_id: u32;
+    page_size: u32;
+    min_app_addr: void*?;
+    max_app_addr: void*?;
+    active_proc_mask: usize;
+    num_processors: u32;
+    processor_type: u32;
+    alloc_granularity: u32;
+    processor_level: u16;
+    processor_revision: u16;
+}
+
+@target::os("windows")
+extern C fn GetSystemInfo(info: WinSystemInfo*);
+
+@target::family("posix")
+extern C fn sysconf(name: c_int): c_long;
+
+@target::os("linux")
+const SC_PAGESIZE: c_int = 30;
+@target::os("macos")
+const SC_PAGESIZE: c_int = 29;
+
+fn is_power_of_two(n: usize): bool {
+    return n > 0 && (n & (n - 1)) == 0;
+}
+
+fn round_up_pow2(value: usize, align: usize): usize {
+    let rem = align - 1;
+    return (value + rem) & ~rem;
+}
+
+fn os_page_size(): usize {
+    @target::os("windows") {
+        var info = memory::c_zeroed<WinSystemInfo>();
+        /// SAFETY(ffi): `info` is a live zeroed `SYSTEM_INFO` out-parameter for `GetSystemInfo`.
+        unsafe {
+            GetSystemInfo(&raw mut info);
+        }
+        let sz = info.page_size as usize;
+        if (is_power_of_two(sz)) {
+            return sz;
+        }
+        return DEFAULT_PAGE_SIZE;
+    }
+    @target::family("posix") {
+        var sz_raw: c_long = 0;
+        /// SAFETY(ffi): `SC_PAGESIZE` is a valid `sysconf` constant with no pointer arguments.
+        unsafe {
+            sz_raw = sysconf(SC_PAGESIZE);
+        }
+        if (sz_raw > 0) {
+            let sz = sz_raw as usize; // ffi: range checked for C ABI / wire boundary
+            if (is_power_of_two(sz)) {
+                return sz;
+            }
+        }
+        return DEFAULT_PAGE_SIZE;
+    }
+}
+
+fn reserve_guarded(total_len: usize): u8*? {
+    @target::os("windows") {
+        var raw: void*? = null;
+        /// SAFETY(ffi): `VirtualAlloc` reserves `total_len` bytes as `PAGE_NOACCESS`.
+        unsafe {
+            raw = sys::VirtualAlloc(null, total_len, sys::MEM_RESERVE, sys::PAGE_NOACCESS);
+        }
+        if let p = raw {
+            /// SAFETY(pun): `VirtualAlloc` returns a page-aligned base address for the reservation.
+            unsafe {
+                return p.cast<u8>();
+            }
+        }
+        return null;
+    }
+    @target::family("posix") {
+        var raw: void*? = null;
+        /// SAFETY(ffi): `mmap` maps `total_len` private anonymous `PROT_NONE` bytes (`fd = -1`, `offset = 0`).
+        unsafe {
+            raw = sys::mmap(
+                null,
+                total_len,
+                sys::PROT_NONE,
+                sys::MAP_PRIVATE | sys::map_anon(),
+                -1,
+                0,
+            );
+        }
+        if let p = raw {
+            if (p.addr() == MAP_FAILED_ADDR) {
+                return null;
+            }
+            /// SAFETY(pun): Valid `mmap` reservation holds `total_len` virtual bytes.
+            unsafe {
+                return p.cast<u8>();
+            }
+        }
+        return null;
+    }
+}
+
+fn commit_data_pages(data_start: u8*, data_len: usize): bool {
+    @target::os("windows") {
+        var raw: void*? = null;
+        /// SAFETY(ffi): `data_start` and `data_len` cover the interior data pages of our `MEM_RESERVE` region.
+        unsafe {
+            raw = sys::VirtualAlloc(
+                data_start.cast<void>(),
+                data_len,
+                sys::MEM_COMMIT,
+                sys::PAGE_READWRITE,
+            );
+        }
+        return raw != null;
+    }
+    @target::family("posix") {
+        var status: c_int = 0;
+        /// SAFETY(ffi): `data_start` and `data_len` cover the interior data pages of our `PROT_NONE` mapping.
+        unsafe {
+            status = sys::mprotect(
+                data_start.cast<void>(),
+                data_len,
+                sys::PROT_READ | sys::PROT_WRITE,
+            );
+        }
+        return status == 0;
+    }
+}
+
+fn protect_noaccess(data_start: u8*, data_len: usize) {
+    @target::os("windows") {
+        var old_protect: u32 = 0;
+        /// SAFETY(ffi): `data_start` and `data_len` cover live committed data pages; `old_protect` is a valid out-slot.
+        unsafe {
+            sys::VirtualProtect(
+                data_start.cast<void>(),
+                data_len,
+                sys::PAGE_NOACCESS,
+                &raw mut old_protect,
+            );
+        }
+    }
+    @target::family("posix") {
+        /// SAFETY(ffi): `data_start` and `data_len` cover live pages within our `mmap` region.
+        unsafe {
+            sys::mprotect(data_start.cast<void>(), data_len, sys::PROT_NONE);
+        }
+    }
+}
+
+fn release_guarded(base: u8*, total_len: usize) {
+    @target::os("windows") {
+        /// SAFETY(ffi): `base` was returned by `VirtualAlloc(MEM_RESERVE)` and is released once with size `0`.
+        unsafe {
+            sys::VirtualFree(base.cast<void>(), 0, sys::MEM_RELEASE);
+        }
+    }
+    @target::family("posix") {
+        /// SAFETY(ffi): `base` and `total_len` match a live mapping returned by `mmap`.
+        unsafe {
+            sys::munmap(base.cast<void>(), total_len);
+        }
+    }
+}
+
+/// Dedicated OS page-guarded allocator for controlled tests (not production hot paths).
+///
+/// Tracks `live_allocations()`, `total_allocations()`, and `live_bytes()` atomically so tests can
+/// assert zero leaks when containers drop.
+///
+/// SAFETY(alloc): Allocates isolated OS page-guarded regions satisfying `layout` up to `page_size()`, wipes and unmaps on `free`, and relocates via fresh allocation in `realloc`.
+pub struct GuardedAllocator: unsafe Allocator {
+    page_bytes: usize;
+    live_count: Atomic<usize>;
+    total_count: Atomic<usize>;
+    live_requested: Atomic<usize>;
+}
+
+/// Creates a new page-guarded test allocator using the runtime OS page size.
+pub fn GuardedAllocator::new(): Self {
+    return GuardedAllocator {
+        page_bytes: os_page_size(),
+        live_count: Atomic<usize>::new(0),
+        total_count: Atomic<usize>::new(0),
+        live_requested: Atomic<usize>::new(0),
+    };
+}
+
+/// Returns an `AllocRef` backed by a shared `GuardedAllocator` for container constructors
+/// such as `ArrayList::using` and `Map::using`.
+pub fn GuardedAllocator::shared_ref(alloc: AtomicShared<GuardedAllocator>): AllocRef {
+    return AllocRef::shared(move alloc);
+}
+
+/// Returns the OS page size used for guard pages and rounding.
+pub fn GuardedAllocator.page_size(): usize {
+    return self.page_bytes;
+}
+
+/// Returns the number of currently live allocations made through this allocator.
+pub fn GuardedAllocator.live_allocations(): usize {
+    return self.live_count.load_explicit(.acquire);
+}
+
+/// Returns the cumulative number of successful `alloc` calls (including those inside `realloc`).
+pub fn GuardedAllocator.total_allocations(): usize {
+    return self.total_count.load_explicit(.acquire);
+}
+
+/// Returns the sum of `layout.size()` bytes across currently live allocations.
+pub fn GuardedAllocator.live_bytes(): usize {
+    return self.live_requested.load_explicit(.acquire);
+}
+
+/// Allocates a dedicated guarded mapping for `layout` (alignments up to `page_size()`).
+///
+/// Non-empty blocks are right-aligned against the trailing guard page so overflows fault
+/// immediately. Zero-sized blocks reserve two inaccessible guard pages and return the boundary
+/// address between them.
+/// @fails invalid_layout `layout.align()` exceeds `page_size()` or page rounding overflows.
+/// @fails out_of_memory The operating system failed to reserve or commit guarded pages.
+pub fn GuardedAllocator.alloc(layout: Layout): u8* fails AllocError {
+    let valid = try Layout::from_size_align(layout.size(), layout.align());
+    let size = valid.size();
+    let align = valid.align();
+    let page = self.page_bytes;
+    if (align > page) {
+        return err(.invalid_layout);
+    }
+    let guard_pair = page * 2;
+    if (size == 0) {
+        let reserved = reserve_guarded(guard_pair);
+        if let base = reserved {
+            self.live_count.fetch_add_wrapping_explicit(1, .acq_rel);
+            self.total_count.fetch_add_wrapping_explicit(1, .relaxed);
+            /// SAFETY(raw-rw): `base` reserves `2 * page` bytes; `base + page` is the unique boundary pointer between guard pages.
+            unsafe {
+                return ok(base.add(page));
+            }
+        }
+        return err(.out_of_memory);
+    }
+    let rem = page - 1;
+    if (size > MAX_OBJECT_BYTES - rem - guard_pair) {
+        return err(.invalid_layout);
+    }
+    let data_len = round_up_pow2(size, page);
+    let total_len = data_len + guard_pair;
+    let reserved = reserve_guarded(total_len);
+    if let base = reserved {
+        /// SAFETY(raw-rw): `data_start` lies at `base + page` within the `total_len` reservation.
+        unsafe {
+            let data_start = base.add(page);
+            if (!commit_data_pages(data_start, data_len)) {
+                release_guarded(base, total_len);
+                return err(.out_of_memory);
+            }
+            let tail_offset = round_up_pow2(size, align);
+            let user_ptr = data_start.add(data_len - tail_offset);
+            self.live_count.fetch_add_wrapping_explicit(1, .acq_rel);
+            self.total_count.fetch_add_wrapping_explicit(1, .relaxed);
+            self.live_requested.fetch_add_wrapping_explicit(size, .acq_rel);
+            return ok(user_ptr);
+        }
+    }
+    return err(.out_of_memory);
+}
+
+/// Wipes data pages with `secure_zero`, protects them to `NOACCESS` / `PROT_NONE`, and releases
+/// the entire guarded mapping back to the OS.
+pub unsafe fn GuardedAllocator.free(block: u8*, layout: Layout) {
+    let size = layout.size();
+    let align = layout.align();
+    let page = self.page_bytes;
+    assert(align <= page, "GuardedAllocator::free: invalid alignment for guarded block");
+    if (size == 0) {
+        /// SAFETY(raw-rw): `block` came from `alloc` with `size == 0`, so `block.sub(page)` is the reservation base.
+        unsafe {
+            let base = block.sub(page);
+            release_guarded(base, page * 2);
+        }
+        let prev_live = self.live_count.fetch_sub_wrapping_explicit(1, .acq_rel);
+        assert(prev_live >= 1, "GuardedAllocator::free: live allocation underflow");
+        return;
+    }
+    let data_len = round_up_pow2(size, page);
+    let total_len = data_len + page * 2;
+    let tail_offset = round_up_pow2(size, align);
+    let data_end_addr = block.addr() + tail_offset;
+    let data_start_addr = data_end_addr - data_len;
+    let base_addr = data_start_addr - page;
+    /// SAFETY(raw-rw): `block` came from `alloc` with `layout`; recovered `base` and `data_start` share its allocation provenance.
+    unsafe {
+        let _exposed = block.expose_provenance();
+        let data_start = memory::with_exposed_provenance<u8>(data_start_addr);
+        let base = memory::with_exposed_provenance<u8>(base_addr);
+        var anchor = data_start;
+        secure_zero(SliceMut::from_raw_parts_mut(&mut anchor, data_start, data_len));
+        protect_noaccess(data_start, data_len);
+        release_guarded(base, total_len);
+    }
+    let prev_live = self.live_count.fetch_sub_wrapping_explicit(1, .acq_rel);
+    assert(prev_live >= 1, "GuardedAllocator::free: live allocation underflow");
+    let prev_bytes = self.live_requested.fetch_sub_wrapping_explicit(size, .acq_rel);
+    assert(prev_bytes >= size, "GuardedAllocator::free: live bytes underflow");
+}
+
+/// Allocates a fresh guarded region of `new_size` bytes, copies `min(old.size(), new_size)` bytes,
+/// and wipes + protects + unmaps the old region.
+///
+/// On layout error or allocation failure, `block` remains live and untouched.
+/// @fails invalid_layout `new_size` or `old.align()` exceeds guarded layout bounds.
+/// @fails out_of_memory The operating system failed to reserve or commit the new guarded pages.
+pub unsafe fn GuardedAllocator.realloc(
+    block: u8*,
+    old: Layout,
+    new_size: usize
+): u8* fails AllocError {
+    let resized = try Layout::from_size_align(new_size, old.align());
+    let fresh = try self.alloc(resized);
+    let old_size = old.size();
+    let copy_len = if (old_size < new_size) { old_size } else { new_size };
+    /// SAFETY(alloc): Copies `copy_len` bytes to newly allocated `fresh`, then scrubs and releases `block`.
+    unsafe {
+        if (copy_len > 0) {
+            memory::copy_nonoverlapping(block, fresh, copy_len);
+        }
+        self.free(block, old);
+    }
+    return ok(fresh);
+}

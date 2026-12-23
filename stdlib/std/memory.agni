@@ -2,12 +2,14 @@
 /// `Layout` describes the size and alignment of a block. `Heap` uses the global heap and `AllocRef`
 /// owns a handle to the allocator a container uses.
 ///
-/// Import test allocators from `std::memory::testing` and the wipe-on-drop containers `SecretBytes`
-/// and `SecretString` from `std::memory::secret`.
+/// Import test allocators from `std::memory::testing` or `std::memory::guarded`, heap-wiped
+/// secrets from `std::memory::secret`, and OS page-locked secrets from `std::memory::protected`.
 module std::memory;
 
 pub import std::memory::alloc_ref::AllocRef;
 pub import std::memory::arena::Arena;
+pub import std::memory::budget::Budget;
+pub import std::memory::budget::Budgeted;
 pub import std::memory::cleansing::Cleansing;
 pub import std::memory::cleansing::secure_zero;
 pub import std::memory::core::AllocError;

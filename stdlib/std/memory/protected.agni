@@ -1,0 +1,833 @@
+/// Protected in-memory secret values backed by dedicated OS pages (`ProtectedBytes`).
+///
+/// Each non-empty `ProtectedBytes` owns one or more dedicated virtual-memory pages obtained
+/// directly from the operating system (`VirtualAlloc` on Windows, anonymous private `mmap` on
+/// POSIX). It never shares pages with unrelated heap objects and never enters buffer pools.
+///
+/// Requested OS protections are established **before** any secret bytes are written into the page:
+///
+/// - `locking`: requests `VirtualLock` (Windows) or `mlock` (POSIX) to discourage swapping.
+/// - `dump_exclusion`: requests `madvise(..., MADV_DONTDUMP)` on Linux to exclude the pages from
+///   core dumps; on Windows and macOS, where per-range dump exclusion is unavailable, it reports
+///   `ProtectionOutcome::unsupported` (or fails with `ProtectError::dump_exclusion_unsupported`
+///   when configured as `DumpExclusion::required`).
+///
+/// If a `.required` protection cannot be established, the mapping is unlocked (if needed) and
+/// released immediately without touching secret bytes.
+///
+/// `ProtectedBytes` is fixed-capacity and move-only (no `Copy`, no `Clone`, no `Eq`, no `String`
+/// conversion, and no mutable field access). Formatting via `fmt::Describe` always emits
+/// `"ProtectedBytes(redacted)"`. On `drop`, the entire mapped region (including page padding) is
+/// scrubbed with `std::memory::cleansing::secure_zero` **before** unlocking and unmapping.
+module std::memory::protected;
+
+import std::fmt;
+import std::hint;
+import std::memory::cleansing::secure_zero;
+import std::memory::core as memory;
+import std::ops;
+import std::string::StringView;
+@target::family("posix")
+import std::sys::posix as sys;
+@target::os("windows")
+import std::sys::windows as sys;
+
+/// Largest supported allocation size (`isize::MAX`) so byte math stays in signed range.
+const MAX_OBJECT_BYTES: usize = 9223372036854775807;
+
+/// Fallback OS page size used only if querying the OS returns zero or a non-power-of-two value.
+const DEFAULT_PAGE_SIZE: usize = 4096;
+
+@target::family("posix")
+const MAP_FAILED_ADDR: usize = 18446744073709551615;
+
+@target::os("windows")
+c struct WinSystemInfo {
+    oem_id: u32;
+    page_size: u32;
+    min_app_addr: void*?;
+    max_app_addr: void*?;
+    active_proc_mask: usize;
+    num_processors: u32;
+    processor_type: u32;
+    alloc_granularity: u32;
+    processor_level: u16;
+    processor_revision: u16;
+}
+
+@target::os("windows")
+extern C fn GetSystemInfo(info: WinSystemInfo*);
+
+@target::family("posix")
+extern C fn sysconf(name: c_int): c_long;
+
+@target::os("linux")
+extern C fn __errno_location(): c_int*;
+
+@target::os("macos")
+extern C fn __error(): c_int*;
+
+@target::os("linux")
+const SC_PAGESIZE: c_int = 30;
+@target::os("macos")
+const SC_PAGESIZE: c_int = 29;
+
+@target::os("linux")
+const ERRNO_ENOSYS: i32 = 38;
+@target::os("macos")
+const ERRNO_ENOSYS: i32 = 78;
+
+fn is_power_of_two(n: usize): bool {
+    return n > 0 && (n & (n - 1)) == 0;
+}
+
+fn os_page_size(): usize {
+    @target::os("windows") {
+        var info = memory::c_zeroed<WinSystemInfo>();
+        /// SAFETY(ffi): `info` is a live zeroed `SYSTEM_INFO` out-parameter for `GetSystemInfo`.
+        unsafe {
+            GetSystemInfo(&raw mut info);
+        }
+        let sz = info.page_size as usize;
+        if (is_power_of_two(sz)) {
+            return sz;
+        }
+        return DEFAULT_PAGE_SIZE;
+    }
+    @target::family("posix") {
+        var sz_raw: c_long = 0;
+        /// SAFETY(ffi): `SC_PAGESIZE` is a valid `sysconf` constant with no pointer arguments.
+        unsafe {
+            sz_raw = sysconf(SC_PAGESIZE);
+        }
+        if (sz_raw > 0) {
+            let sz = sz_raw as usize; // ffi: range checked for C ABI / wire boundary
+            if (is_power_of_two(sz)) {
+                return sz;
+            }
+        }
+        return DEFAULT_PAGE_SIZE;
+    }
+}
+
+@target::family("posix")
+fn posix_errno(): i32 {
+    var code: c_int = 0;
+    @target::os("linux") {
+        /// SAFETY(ffi): `__errno_location()` returns this thread's live `errno` slot.
+        unsafe {
+            code = *__errno_location();
+        }
+    }
+    @target::os("macos") {
+        /// SAFETY(ffi): `__error()` returns this thread's live `errno` slot.
+        unsafe {
+            code = *__error();
+        }
+    }
+    return code;
+}
+
+@target::family("posix")
+fn posix_clear_errno() {
+    @target::os("linux") {
+        /// SAFETY(ffi): `__errno_location()` returns this thread's live writable `errno` slot.
+        unsafe {
+            *__errno_location() = 0;
+        }
+    }
+    @target::os("macos") {
+        /// SAFETY(ffi): `__error()` returns this thread's live writable `errno` slot.
+        unsafe {
+            *__error() = 0;
+        }
+    }
+}
+
+fn os_map(mapped_len: usize): u8*? {
+    @target::os("windows") {
+        var raw: void*? = null;
+        /// SAFETY(ffi): `VirtualAlloc` reserves and commits `mapped_len` private read/write pages.
+        unsafe {
+            raw = sys::VirtualAlloc(
+                null,
+                mapped_len,
+                sys::MEM_COMMIT | sys::MEM_RESERVE,
+                sys::PAGE_READWRITE,
+            );
+        }
+        if let p = raw {
+            /// SAFETY(pun): `VirtualAlloc` returns aligned writable byte storage for `mapped_len` bytes.
+            unsafe {
+                return p.cast<u8>();
+            }
+        }
+        return null;
+    }
+    @target::family("posix") {
+        var raw: void*? = null;
+        /// SAFETY(ffi): `mmap` maps `mapped_len` private anonymous read/write bytes (`fd = -1`, `offset = 0`).
+        unsafe {
+            raw = sys::mmap(
+                null,
+                mapped_len,
+                sys::PROT_READ | sys::PROT_WRITE,
+                sys::MAP_PRIVATE | sys::map_anon(),
+                -1,
+                0,
+            );
+        }
+        if let p = raw {
+            if (p.addr() == MAP_FAILED_ADDR) {
+                return null;
+            }
+            /// SAFETY(pun): Valid `mmap` mapping holds `mapped_len` writable bytes.
+            unsafe {
+                return p.cast<u8>();
+            }
+        }
+        return null;
+    }
+}
+
+fn os_unmap(base: u8*, _mapped_len: usize) {
+    @target::os("windows") {
+        /// SAFETY(ffi): `base` was returned by `VirtualAlloc` and is released once with size `0`.
+        unsafe {
+            sys::VirtualFree(base.cast<void>(), 0, sys::MEM_RELEASE);
+        }
+    }
+    @target::family("posix") {
+        /// SAFETY(ffi): `base` and `_mapped_len` match a live mapping returned by `mmap`.
+        unsafe {
+            sys::munmap(base.cast<void>(), _mapped_len);
+        }
+    }
+}
+
+fn os_lock(base: u8*, mapped_len: usize): ProtectionOutcome {
+    @target::os("windows") {
+        var ok_flag: c_int = 0;
+        /// SAFETY(ffi): `base` and `mapped_len` cover a live committed `VirtualAlloc` range.
+        unsafe {
+            ok_flag = sys::VirtualLock(base.cast<void>(), mapped_len);
+        }
+        if (ok_flag != 0) {
+            return .applied;
+        }
+        return .denied;
+    }
+    @target::family("posix") {
+        posix_clear_errno();
+        var status: c_int = 0;
+        /// SAFETY(ffi): `base` and `mapped_len` cover a live `mmap` range.
+        unsafe {
+            status = sys::mlock(base.cast_const().cast<void>(), mapped_len);
+        }
+        if (status == 0) {
+            return .applied;
+        }
+        if (posix_errno() == ERRNO_ENOSYS) {
+            return .unsupported;
+        }
+        return .denied;
+    }
+}
+
+fn os_unlock(base: u8*, mapped_len: usize) {
+    @target::os("windows") {
+        /// SAFETY(ffi): `base` and `mapped_len` were previously locked with `VirtualLock`.
+        unsafe {
+            sys::VirtualUnlock(base.cast<void>(), mapped_len);
+        }
+    }
+    @target::family("posix") {
+        /// SAFETY(ffi): `base` and `mapped_len` were previously locked with `mlock`.
+        unsafe {
+            sys::munlock(base.cast_const().cast<void>(), mapped_len);
+        }
+    }
+}
+
+fn os_exclude_from_dumps(base: u8*, mapped_len: usize): ProtectionOutcome {
+    @target::os("linux") {
+        posix_clear_errno();
+        var status: c_int = 0;
+        /// SAFETY(ffi): `base` and `mapped_len` cover a live page-aligned `mmap` range on Linux.
+        unsafe {
+            status = sys::madvise(base.cast<void>(), mapped_len, sys::MADV_DONTDUMP);
+        }
+        if (status == 0) {
+            return .applied;
+        }
+        if (posix_errno() == ERRNO_ENOSYS) {
+            return .unsupported;
+        }
+        return .denied;
+    }
+    @target::os("macos") {
+        return .unsupported;
+    }
+    @target::os("windows") {
+        return .unsupported;
+    }
+}
+
+fn wipe_and_release(base: u8*?, mapped_len: usize, is_locked: bool) {
+    if let p = base {
+        if (mapped_len > 0) {
+            var anchor = p;
+            /// SAFETY(raw-rw): `p` uniquely owns `mapped_len` writable bytes; wipes full page region before unlock/unmap.
+            unsafe {
+                secure_zero(SliceMut::from_raw_parts_mut(&mut anchor, p, mapped_len));
+            }
+            if (is_locked) {
+                os_unlock(p, mapped_len);
+            }
+            os_unmap(p, mapped_len);
+        }
+    }
+}
+
+/// Constant-time slice equality matching `std::memory::secret::SecretBytes.matches`.
+/// Lengths are public; when equal, every byte pair is folded behind an optimization barrier.
+fn ct_eq(a: Slice<u8>, b: Slice<u8>): bool {
+    if (a.len() != b.len()) {
+        return false;
+    }
+    var acc: u8 = 0;
+    var i: usize = 0;
+    while (i < a.len()) {
+        acc = hint::black_box(acc | (a[i] ^ b[i]));
+        i += 1;
+    }
+    return hint::black_box(acc) == 0;
+}
+
+/// Policy for locking secret pages in physical RAM (`VirtualLock` / `mlock`).
+pub enum LockMode: ops::Eq, Copy, fmt::Describe {
+    /// Do not attempt to lock pages in RAM.
+    disabled,
+    /// Attempt to lock pages; continue if the OS denies or does not support locking.
+    best_effort,
+    /// Fail construction without touching secret bytes if locking cannot be applied.
+    required,
+}
+
+fn lock_mode_id(m: LockMode): u8 {
+    return match m {
+        .disabled => 0,
+        .best_effort => 1,
+        .required => 2,
+    };
+}
+
+/// Equality check for `LockMode`.
+pub fn LockMode.eq(other: &Self): bool {
+    return lock_mode_id(*self) == lock_mode_id(*other);
+}
+
+/// Human-readable description of `LockMode`.
+pub fn LockMode.description(): StringView {
+    return match *self {
+        .disabled => "disabled",
+        .best_effort => "best_effort",
+        .required => "required",
+    };
+}
+
+/// Policy for excluding secret pages from process core dumps (`MADV_DONTDUMP` on Linux).
+pub enum DumpExclusion: ops::Eq, Copy, fmt::Describe {
+    /// Do not request core-dump exclusion.
+    disabled,
+    /// Request exclusion when supported; continue and report outcome otherwise.
+    best_effort,
+    /// Fail construction without touching secret bytes if exclusion cannot be applied.
+    required,
+}
+
+fn dump_exclusion_id(m: DumpExclusion): u8 {
+    return match m {
+        .disabled => 0,
+        .best_effort => 1,
+        .required => 2,
+    };
+}
+
+/// Equality check for `DumpExclusion`.
+pub fn DumpExclusion.eq(other: &Self): bool {
+    return dump_exclusion_id(*self) == dump_exclusion_id(*other);
+}
+
+/// Human-readable description of `DumpExclusion`.
+pub fn DumpExclusion.description(): StringView {
+    return match *self {
+        .disabled => "disabled",
+        .best_effort => "best_effort",
+        .required => "required",
+    };
+}
+
+/// Actual outcome observed for an individual OS memory-protection feature.
+pub enum ProtectionOutcome: ops::Eq, Copy, fmt::Describe {
+    /// The OS accepted and applied the protection to the dedicated mapping.
+    applied,
+    /// The feature was disabled (or no pages were mapped for an empty secret).
+    disabled,
+    /// The current platform or kernel does not support this protection per range.
+    unsupported,
+    /// The OS rejected the request (for example due to quota or privilege limits).
+    denied,
+}
+
+fn protection_outcome_id(o: ProtectionOutcome): u8 {
+    return match o {
+        .applied => 0,
+        .disabled => 1,
+        .unsupported => 2,
+        .denied => 3,
+    };
+}
+
+/// Equality check for `ProtectionOutcome`.
+pub fn ProtectionOutcome.eq(other: &Self): bool {
+    return protection_outcome_id(*self) == protection_outcome_id(*other);
+}
+
+/// Human-readable description of `ProtectionOutcome`.
+pub fn ProtectionOutcome.description(): StringView {
+    return match *self {
+        .applied => "applied",
+        .disabled => "disabled",
+        .unsupported => "unsupported",
+        .denied => "denied",
+    };
+}
+
+/// Typed failure returned when allocating or protecting a `ProtectedBytes` mapping fails.
+pub enum ProtectError: ops::Eq, Copy, fmt::Describe {
+    /// The requested length overflows page rounding or exceeds `isize::MAX`.
+    invalid_length,
+    /// The operating system failed to allocate dedicated virtual-memory pages.
+    allocation_failed,
+    /// Required page locking was denied by the operating system.
+    lock_denied,
+    /// Required page locking is not supported on the current target.
+    lock_unsupported,
+    /// Required core-dump exclusion was denied by the operating system.
+    dump_exclusion_denied,
+    /// Required core-dump exclusion is not supported on the current target.
+    dump_exclusion_unsupported,
+}
+
+fn protect_error_id(e: ProtectError): u8 {
+    return match e {
+        .invalid_length => 0,
+        .allocation_failed => 1,
+        .lock_denied => 2,
+        .lock_unsupported => 3,
+        .dump_exclusion_denied => 4,
+        .dump_exclusion_unsupported => 5,
+    };
+}
+
+/// Equality check for `ProtectError`.
+pub fn ProtectError.eq(other: &Self): bool {
+    return protect_error_id(*self) == protect_error_id(*other);
+}
+
+/// Human-readable description of `ProtectError`.
+pub fn ProtectError.description(): StringView {
+    return match *self {
+        .invalid_length => "invalid protected memory length",
+        .allocation_failed => "failed to allocate protected memory pages",
+        .lock_denied => "required memory page lock denied by OS",
+        .lock_unsupported => "required memory page lock unsupported on target",
+        .dump_exclusion_denied => "required core-dump exclusion denied by OS",
+        .dump_exclusion_unsupported => "required core-dump exclusion unsupported on target",
+    };
+}
+
+/// Error returned by `ProtectedBytes::try_init_with` distinguishing protection failure from
+/// caller initializer failure.
+pub enum ProtectedInitError<E> {
+    /// Allocating or establishing requested OS protections failed before calling the initializer.
+    protect { pub cause: ProtectError },
+    /// The caller-supplied initializer failed; the protected mapping was wiped and released.
+    callback { pub cause: E },
+}
+
+/// Requested OS memory-protection policy for `ProtectedBytes`.
+pub struct Protection: Copy {
+    /// Page-locking mode (`VirtualLock` / `mlock`).
+    pub locking: LockMode;
+    /// Core-dump exclusion mode (`MADV_DONTDUMP` on Linux).
+    pub dump_exclusion: DumpExclusion;
+}
+
+/// Default protection policy: `best_effort` for both locking and dump exclusion.
+pub fn Protection::new(): Self {
+    return Protection { locking: .best_effort, dump_exclusion: .best_effort };
+}
+
+/// Returns a copy of this policy with `locking` set to `mode`.
+pub fn Protection.with_locking(mode: LockMode): Self {
+    return Protection { locking: mode, dump_exclusion: self.dump_exclusion };
+}
+
+/// Returns a copy of this policy with `dump_exclusion` set to `mode`.
+pub fn Protection.with_dump_exclusion(mode: DumpExclusion): Self {
+    return Protection { locking: self.locking, dump_exclusion: mode };
+}
+
+/// Snapshot of the OS protections actually established for a `ProtectedBytes` instance.
+pub struct ProtectionReport: ops::Eq, Copy, fmt::Describe {
+    /// Observed outcome for page locking.
+    pub locking: ProtectionOutcome;
+    /// Observed outcome for core-dump exclusion.
+    pub dump_exclusion: ProtectionOutcome;
+    /// OS page size in bytes used to round the mapping.
+    pub page_size: usize;
+    /// Total bytes locked in RAM (`0` if locking was not applied or the secret is empty).
+    pub locked_bytes: usize;
+}
+
+/// Equality check for `ProtectionReport`.
+pub fn ProtectionReport.eq(other: &Self): bool {
+    return self.locking == other.locking && self.dump_exclusion == other.dump_exclusion &&
+        self.page_size == other.page_size && self.locked_bytes == other.locked_bytes;
+}
+
+/// Static human-readable summary of locking and dump-exclusion outcomes (zero allocations).
+pub fn ProtectionReport.description(): StringView {
+    return match self.locking {
+        .applied => match self.dump_exclusion {
+            .applied => "ProtectionReport(locking=applied, dump_exclusion=applied)",
+            .disabled => "ProtectionReport(locking=applied, dump_exclusion=disabled)",
+            .unsupported => "ProtectionReport(locking=applied, dump_exclusion=unsupported)",
+            .denied => "ProtectionReport(locking=applied, dump_exclusion=denied)",
+        },
+        .disabled => match self.dump_exclusion {
+            .applied => "ProtectionReport(locking=disabled, dump_exclusion=applied)",
+            .disabled => "ProtectionReport(locking=disabled, dump_exclusion=disabled)",
+            .unsupported => "ProtectionReport(locking=disabled, dump_exclusion=unsupported)",
+            .denied => "ProtectionReport(locking=disabled, dump_exclusion=denied)",
+        },
+        .unsupported => match self.dump_exclusion {
+            .applied => "ProtectionReport(locking=unsupported, dump_exclusion=applied)",
+            .disabled => "ProtectionReport(locking=unsupported, dump_exclusion=disabled)",
+            .unsupported => "ProtectionReport(locking=unsupported, dump_exclusion=unsupported)",
+            .denied => "ProtectionReport(locking=unsupported, dump_exclusion=denied)",
+        },
+        .denied => match self.dump_exclusion {
+            .applied => "ProtectionReport(locking=denied, dump_exclusion=applied)",
+            .disabled => "ProtectionReport(locking=denied, dump_exclusion=disabled)",
+            .unsupported => "ProtectionReport(locking=denied, dump_exclusion=unsupported)",
+            .denied => "ProtectionReport(locking=denied, dump_exclusion=denied)",
+        },
+    };
+}
+
+/// Fixed-capacity, move-only secret byte buffer stored on dedicated OS virtual-memory pages.
+///
+/// Establishes requested page locking and core-dump exclusion before writing secret bytes. Always
+/// redacts its contents in `fmt::Describe` (`"ProtectedBytes(redacted)"`), exposes only immutable
+/// borrows through `expose()`, compares in constant time via `matches()`, and wipes the full
+/// mapped region with `secure_zero` before unlocking and unmapping on `drop`.
+pub struct ProtectedBytes: fmt::Describe {
+    base: u8*?;
+    mapped_len: usize;
+    byte_len: usize;
+    report: ProtectionReport;
+}
+
+ProtectedBytes impl not Copy;
+
+/// SAFETY(owner): `ProtectedBytes` uniquely owns its dedicated OS page mapping and transfers cleanly across threads.
+ProtectedBytes impl unsafe Transfer;
+
+/// SAFETY(owner): `&ProtectedBytes` exposes only immutable borrowed views (`expose()`) and copy-value metadata (`len()`, `protection()`).
+ProtectedBytes impl unsafe Share;
+
+drop fn ProtectedBytes(self: &mut ProtectedBytes) {
+    wipe_and_release(self.base, self.mapped_len, self.report.locking == .applied);
+    self.base = null;
+    self.mapped_len = 0;
+    self.byte_len = 0;
+    self.report.locked_bytes = 0;
+}
+
+fn allocate_protected(len: usize, options: Protection): ProtectedBytes fails ProtectError {
+    let page_size = os_page_size();
+    if (len == 0) {
+        return ok(
+            ProtectedBytes {
+                base: null,
+                mapped_len: 0,
+                byte_len: 0,
+                report: ProtectionReport {
+                    locking: .disabled,
+                    dump_exclusion: .disabled,
+                    page_size: page_size,
+                    locked_bytes: 0,
+                },
+            }
+        );
+    }
+    let rem = page_size - 1;
+    if (len > MAX_OBJECT_BYTES - rem) {
+        return err(.invalid_length);
+    }
+    let mapped_len = (len + rem) & ~rem;
+    let raw = os_map(mapped_len);
+    if let base = raw {
+        var locking_outcome: ProtectionOutcome = .disabled;
+        var locked_bytes: usize = 0;
+        match options.locking {
+            .disabled => {},
+            .best_effort => {
+                let res = os_lock(base, mapped_len);
+                locking_outcome = res;
+                if (res == .applied) {
+                    locked_bytes = mapped_len;
+                }
+            },
+            .required => {
+                let res = os_lock(base, mapped_len);
+                if (res == .applied) {
+                    locking_outcome = .applied;
+                    locked_bytes = mapped_len;
+                } else {
+                    os_unmap(base, mapped_len);
+                    if (res == .unsupported) {
+                        return err(.lock_unsupported);
+                    }
+                    return err(.lock_denied);
+                }
+            },
+        }
+        var dump_outcome: ProtectionOutcome = .disabled;
+        match options.dump_exclusion {
+            .disabled => {},
+            .best_effort => {
+                dump_outcome = os_exclude_from_dumps(base, mapped_len);
+            },
+            .required => {
+                let res = os_exclude_from_dumps(base, mapped_len);
+                if (res == .applied) {
+                    dump_outcome = .applied;
+                } else {
+                    if (locking_outcome == .applied) {
+                        os_unlock(base, mapped_len);
+                    }
+                    os_unmap(base, mapped_len);
+                    if (res == .unsupported) {
+                        return err(.dump_exclusion_unsupported);
+                    }
+                    return err(.dump_exclusion_denied);
+                }
+            },
+        }
+        return ok(
+            ProtectedBytes {
+                base: base,
+                mapped_len: mapped_len,
+                byte_len: len,
+                report: ProtectionReport {
+                    locking: locking_outcome,
+                    dump_exclusion: dump_outcome,
+                    page_size: page_size,
+                    locked_bytes: locked_bytes,
+                },
+            }
+        );
+    }
+    return err(.allocation_failed);
+}
+
+/// Allocates protected zero-initialized pages holding `len` bytes under `options`.
+///
+/// For `len == 0`, returns an empty zero-page handle without invoking OS mapping calls.
+/// @fails invalid_length `len` overflows page rounding or exceeds `isize::MAX`.
+/// @fails allocation_failed The OS failed to allocate dedicated pages.
+/// @fails lock_denied Required page locking was denied by the OS.
+/// @fails lock_unsupported Required page locking is unsupported on the current target.
+/// @fails dump_exclusion_denied Required core-dump exclusion was denied by the OS.
+/// @fails dump_exclusion_unsupported Required core-dump exclusion is unsupported on the current target.
+pub fn ProtectedBytes::zeroed(len: usize, options: Protection): Self fails ProtectError {
+    return allocate_protected(len, options);
+}
+
+/// Allocates protected pages under `options` and copies `src` into them **after** protections are
+/// established. The caller remains responsible for wiping `src`.
+///
+/// For `src.len() == 0`, returns an empty zero-page handle without invoking OS mapping calls.
+/// @fails invalid_length `src.len()` overflows page rounding or exceeds `isize::MAX`.
+/// @fails allocation_failed The OS failed to allocate dedicated pages.
+/// @fails lock_denied Required page locking was denied by the OS.
+/// @fails lock_unsupported Required page locking is unsupported on the current target.
+/// @fails dump_exclusion_denied Required core-dump exclusion was denied by the OS.
+/// @fails dump_exclusion_unsupported Required core-dump exclusion is unsupported on the current target.
+pub fn ProtectedBytes::from_slice(
+    src: Slice<u8>,
+    options: Protection
+): Self fails ProtectError {
+    let region = try allocate_protected(src.len(), options);
+    if (src.len() > 0) {
+        if let p = region.base {
+            /// SAFETY(raw-rw): `p` owns `mapped_len >= src.len()` freshly mapped writable bytes disjoint from `src`.
+            unsafe {
+                memory::copy_nonoverlapping(src.as_ptr(), p, src.len());
+            }
+        }
+    }
+    return ok(region);
+}
+
+/// Allocates protected pages under `options` and runs `init` directly against the protected
+/// writable slice after protections are established.
+///
+/// @fails invalid_length `len` overflows page rounding or exceeds `isize::MAX`.
+/// @fails allocation_failed The OS failed to allocate dedicated pages.
+/// @fails lock_denied Required page locking was denied by the OS.
+/// @fails lock_unsupported Required page locking is unsupported on the current target.
+/// @fails dump_exclusion_denied Required core-dump exclusion was denied by the OS.
+/// @fails dump_exclusion_unsupported Required core-dump exclusion is unsupported on the current target.
+pub fn ProtectedBytes::init_with<F: FnOnce(SliceMut<u8>): void>(
+    len: usize,
+    options: Protection,
+    init: F
+): Self fails ProtectError {
+    let region = try allocate_protected(len, options);
+    if (len > 0) {
+        if let p = region.base {
+            var anchor = p;
+            /// SAFETY(raw-rw): `p` owns `mapped_len >= len` writable bytes already protected under `options`.
+            unsafe {
+                let target = SliceMut::from_raw_parts_mut(&mut anchor, p, len);
+                init(target);
+            }
+        }
+    } else {
+        var anchor: u8 = 0;
+        /// SAFETY(raw-rw): Length is `0`; callback receives an empty aligned slice with no provenance.
+        unsafe {
+            let target = SliceMut::from_raw_parts_mut(
+                &mut anchor,
+                memory::without_provenance<u8>(1),
+                0,
+            );
+            init(target);
+        }
+    }
+    return ok(region);
+}
+
+/// Allocates protected pages under `options` and runs a fallible initializer `init` directly
+/// against the protected writable slice. If `init` fails, the entire mapped region is wiped,
+/// unlocked, and unmapped before returning `ProtectedInitError::callback`.
+///
+/// @fails protect Allocating or protecting the pages failed before calling `init`.
+/// @fails callback The caller initializer returned an error after protections were established.
+pub fn ProtectedBytes::try_init_with<
+    E,
+    F: FnOnce(SliceMut<u8>): void fails E
+>(len: usize, options: Protection, init: F): Self fails ProtectedInitError<E> {
+    let region = match allocate_protected(len, options) {
+        ok(r) => move r,
+        err(e) => {
+            return err(ProtectedInitError::protect { cause: e });
+        },
+    };
+    if (len > 0) {
+        if let p = region.base {
+            var anchor = p;
+            /// SAFETY(raw-rw): `p` owns `mapped_len >= len` writable bytes already protected under `options`.
+            unsafe {
+                let target = SliceMut::from_raw_parts_mut(&mut anchor, p, len);
+                match init(target) {
+                    ok() => {},
+                    err(e) => {
+                        return err(ProtectedInitError::callback { cause: move e });
+                    },
+                }
+            }
+        }
+    } else {
+        var anchor: u8 = 0;
+        /// SAFETY(raw-rw): Length is `0`; callback receives an empty aligned slice with no provenance.
+        unsafe {
+            let target = SliceMut::from_raw_parts_mut(
+                &mut anchor,
+                memory::without_provenance<u8>(1),
+                0,
+            );
+            match init(target) {
+                ok() => {},
+                err(e) => {
+                    return err(ProtectedInitError::callback { cause: move e });
+                },
+            }
+        }
+    }
+    return ok(region);
+}
+
+/// Borrows the protected secret bytes as an immutable slice for immediate use.
+pub fn ProtectedBytes.expose(): Slice<u8> {
+    if let p = self.base {
+        /// SAFETY(raw-rw): `p` is live for `self.byte_len` readable bytes for the duration of `&self`.
+        unsafe {
+            return Slice::from_raw_parts(self, p.cast_const(), self.byte_len);
+        }
+    }
+    /// SAFETY(raw-rw): Empty buffer returns a zero-length aligned slice tied to `&self`.
+    unsafe {
+        return Slice::from_raw_parts(
+            self,
+            memory::without_provenance<u8>(1).cast_const(),
+            0
+        );
+    }
+}
+
+/// Number of secret bytes held (the length is not secret).
+pub fn ProtectedBytes.len(): usize {
+    return self.byte_len;
+}
+
+/// True when this buffer holds zero bytes.
+pub fn ProtectedBytes.is_empty(): bool {
+    return self.byte_len == 0;
+}
+
+/// Returns a copy of the OS protection outcomes recorded during construction (no OS calls).
+pub fn ProtectedBytes.protection(): ProtectionReport {
+    return self.report;
+}
+
+/// Compares the secret contents against `other` in time independent of byte values.
+/// Unequal lengths return `false` immediately (lengths are public).
+pub fn ProtectedBytes.matches(other: Slice<u8>): bool {
+    return ct_eq(self.expose(), other);
+}
+
+/// Wipes the entire mapped region (including trailing page padding) with volatile zero writes.
+pub mut fn ProtectedBytes.wipe() {
+    if let p = self.base {
+        if (self.mapped_len > 0) {
+            var anchor = p;
+            /// SAFETY(raw-rw): `p` owns `self.mapped_len` writable bytes; wipes full mapped region with volatile stores.
+            unsafe {
+                secure_zero(
+                    SliceMut::from_raw_parts_mut(&mut anchor, p, self.mapped_len)
+                );
+            }
+        }
+    }
+}
+
+/// Always returns `"ProtectedBytes(redacted)"`; neither secret bytes nor length are emitted.
+pub fn ProtectedBytes.description(): StringView {
+    return "ProtectedBytes(redacted)";
+}

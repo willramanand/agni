@@ -7,6 +7,7 @@ module std::net::async_tls;
 import std::collection::array_list::ArrayList;
 import std::io::error as io_error;
 import std::memory::core as memory_core;
+import std::memory::secret::SecretBytes;
 import std::net::async_tcp::AsyncRead;
 import std::net::async_tcp::AsyncWrite;
 import std::net::async_tcp;
@@ -1020,6 +1021,39 @@ pub fn AsyncTlsStream.peer_cert_der(): Slice<u8>? {
 /// Returns the SHA-256 hash of the peer's leaf X.509 certificate, if available.
 pub fn AsyncTlsStream.peer_cert_sha256(): u8[32]? {
     return self.sess.peer_cert_sha256();
+}
+
+/// Returns owned DER byte buffers for the entire peer certificate chain (leaf first).
+pub fn AsyncTlsStream.peer_cert_chain_der(): ArrayList<ArrayList<u8>> {
+    return self.sess.peer_cert_chain_der();
+}
+
+/// Returns the verified peer identity once handshake, verification, and policy checks pass.
+pub fn AsyncTlsStream.verified_peer(): tls::VerifiedPeer? {
+    return self.sess.verified_peer();
+}
+
+/// Returns the DER-encoded stapled OCSP response received from the server, if any.
+pub fn AsyncTlsStream.ocsp_response_der(): ArrayList<u8>? {
+    return self.sess.ocsp_response_der();
+}
+
+/// Exports TLS 1.3 keying material (RFC 8446 §7.5) wrapped in `SecretBytes`.
+///
+/// @fails Returns `tls::TlsError` as `tls::TlsSession.export_keying_material` does.
+pub fn AsyncTlsStream.export_keying_material(
+    label: StringView,
+    context: Slice<u8>?,
+    out_len: usize
+): SecretBytes fails tls::TlsError {
+    return self.sess.export_keying_material(label, context, out_len);
+}
+
+/// Computes the RFC 9266 `tls-exporter` channel binding (TLS 1.3 only).
+///
+/// @fails Returns `tls::TlsError` as `tls::TlsSession.tls_exporter_channel_binding` does.
+pub fn AsyncTlsStream.tls_exporter_channel_binding(): tls::TlsExporterChannelBinding fails tls::TlsError {
+    return self.sess.tls_exporter_channel_binding();
 }
 
 /// RFC 5929 `tls-server-end-point` channel binding of the peer certificate.

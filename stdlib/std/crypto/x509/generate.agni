@@ -373,7 +373,7 @@ fn build_self_signed_cert(
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -430,7 +430,7 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
 /// @fails invalid_config,invalid_key Parameters are invalid or `params.key_algorithm` names a different ML-DSA set.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -469,7 +469,7 @@ pub fn self_signed_with_mldsa(
 /// @fails invalid_config,invalid_key Parameters are invalid or `params.key_algorithm` names a different ML-DSA set.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -495,7 +495,7 @@ pub fn generate_mldsa_self_signed(
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -618,7 +618,7 @@ fn sign_csr_with_pkey(
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -677,7 +677,7 @@ pub fn sign_csr<ref T: Text>(
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.

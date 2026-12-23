@@ -71,7 +71,7 @@ pub fn Certificate.clone(): Certificate {
 /// @fails invalid_der The DER representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -115,7 +115,7 @@ fn is_cert_pem_label(label: StringView): bool {
 /// @fails invalid_pem The PEM representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -158,7 +158,7 @@ pub fn Certificate::from_pem<ref T: Text>(pem_text: T): Certificate fails X509Er
 /// @fails invalid_pem The PEM representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -216,7 +216,7 @@ pub fn Certificate::from_pem_bundle<ref T: Text>(
 /// @fails invalid_der The DER representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -262,7 +262,7 @@ pub fn Certificate.to_der(): ArrayList<u8> fails X509Error {
 /// @fails invalid_pem The PEM representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -283,7 +283,7 @@ pub fn Certificate.to_pem(): String fails X509Error {
 /// Returns the certificate's Subject Common Name (`CN`), or `null` if absent.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -303,7 +303,7 @@ pub fn Certificate.subject_cn(): String? fails X509Error {
 /// Returns the certificate's Issuer Common Name (`CN`), or `null` if absent.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -323,7 +323,7 @@ pub fn Certificate.issuer_cn(): String? fails X509Error {
 /// Returns the big-endian certificate serial number bytes.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -365,7 +365,7 @@ pub fn Certificate.serial_bytes(): ArrayList<u8> fails X509Error {
 /// Returns the certificate's `notBefore` validity start as a UTC `SystemTime`.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -390,7 +390,7 @@ pub fn Certificate.not_before(): SystemTime fails X509Error {
 /// Returns the certificate's `notAfter` validity end as a UTC `SystemTime`.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -415,7 +415,7 @@ pub fn Certificate.not_after(): SystemTime fails X509Error {
 /// Returns all DNS names in the Subject Alternative Name (`SAN`) extension.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -452,7 +452,7 @@ pub fn Certificate.san_dns_names(): ArrayList<String> fails X509Error {
 /// Returns all IPv4 and IPv6 addresses in the Subject Alternative Name (`SAN`) extension.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -501,7 +501,7 @@ pub fn Certificate.is_ca(): bool {
 /// Returns the SHA-256 fingerprint of the certificate's DER encoding.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -529,10 +529,56 @@ pub fn Certificate.fingerprint_sha256(): u8[32] fails X509Error {
     return err(X509Error::invalid_der);
 }
 
+/// Returns the SHA-256 digest of the certificate's canonical SubjectPublicKeyInfo (`SPKI`) DER.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
+/// settings.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
+/// @fails revoked,revocation_stale,revocation_unavailable Revocation checks are not performed here.
+pub fn Certificate.spki_sha256(): u8[32] fails X509Error {
+    var digest: u8[32] = [0; 32];
+    /// SAFETY(ffi): `self.raw` is a live `X509*`; `X509_get0_pubkey` borrows the key, `i2d_PUBKEY` allocates `n` DER bytes hashed by `SHA256` and freed via `OPENSSL_free`.
+    unsafe {
+        if let x = self.raw {
+            let pk_opt = awslc::X509_get0_pubkey(x.cast_const());
+            if let pk = pk_opt {
+                var raw_ptr: u8*? = null;
+                let n = awslc::i2d_PUBKEY(
+                    pk.cast_const(),
+                    (&raw mut raw_ptr).cast<u8*>()
+                );
+                if (n <= 0 || raw_ptr == null) {
+                    if let p = raw_ptr {
+                        awslc::OPENSSL_free(p.cast<void>());
+                    }
+                    awslc::ERR_clear_error();
+                    return err(X509Error::invalid_key);
+                }
+                if let p = raw_ptr {
+                    awslc::SHA256(
+                        p.cast_const(),
+                        n as c_size, // ffi: checked > 0 above
+                        &raw mut digest[0]
+                    );
+                    awslc::OPENSSL_free(p.cast<void>());
+                    return ok(digest);
+                }
+            }
+            awslc::ERR_clear_error();
+            return err(X509Error::invalid_key);
+        }
+    }
+    return err(X509Error::invalid_der);
+}
+
 /// Verifies `self`'s signature using `issuer`'s public key.
 /// Rejects ML-KEM and unrecognized PQDSA issuer keys with `X509Error.unsupported`.
 /// @fails bad_signature,invalid_key,unsupported The signature failed or the issuer key cannot verify X.509 certificates.
-/// @fails verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,limit_exceeded,out_of_memory,invalid_config,invalid_pem,invalid_der,io
+/// @fails verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,limit_exceeded,out_of_memory,invalid_config,invalid_pem,invalid_der,io,revoked,revocation_stale,revocation_unavailable
 /// Part of the shared `X509Error` type.
 pub fn Certificate.verify_signature(issuer: &Certificate) fails X509Error {
     /// SAFETY(ffi): `self.raw` and `issuer.raw` are live `X509*`; `X509_get0_pubkey` borrows the issuer key for `X509_verify`.

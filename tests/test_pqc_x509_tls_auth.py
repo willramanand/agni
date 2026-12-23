@@ -54,12 +54,29 @@ def _find_vendor_stage(compiler: Path) -> Path | None:
     return None
 
 
+def _openssl_is_35_or_newer(openssl: Path) -> bool:
+    try:
+        res = subprocess.run([str(openssl), "version"], capture_output=True, text=True, timeout=10)
+    except OSError:
+        return False
+    if res.returncode != 0:
+        return False
+    parts = res.stdout.strip().split()
+    if len(parts) >= 2 and parts[0] == "OpenSSL":
+        ver = parts[1].split(".")
+        try:
+            return (int(ver[0]), int(ver[1])) >= (3, 5)
+        except (IndexError, ValueError):
+            return False
+    return False
+
+
 def _find_openssl() -> Path | None:
     for cand in (
         Path(r"C:\openssl\bin\openssl.exe"),
         Path(shutil.which("openssl") or ""),
     ):
-        if cand and cand.is_file():
+        if cand and cand.is_file() and _openssl_is_35_or_newer(cand):
             return cand
     return None
 

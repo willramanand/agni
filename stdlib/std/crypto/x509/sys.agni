@@ -60,14 +60,24 @@ pub(pkg) const EXFLAG_SI: u32 = 0x20;
 pub(pkg) const X509_V_OK: c_int = 0;
 /// AWS-LC verification error: unable to get issuer certificate.
 pub(pkg) const X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT: c_int = 2;
+/// AWS-LC verification error: unable to get CRL.
+pub(pkg) const X509_V_ERR_UNABLE_TO_GET_CRL: c_int = 3;
 /// AWS-LC verification error: unable to decrypt certificate signature.
 pub(pkg) const X509_V_ERR_UNABLE_TO_DECRYPT_CERT_SIGNATURE: c_int = 4;
+/// AWS-LC verification error: unable to decrypt CRL signature.
+pub(pkg) const X509_V_ERR_UNABLE_TO_DECRYPT_CRL_SIGNATURE: c_int = 5;
 /// AWS-LC verification error: certificate signature failure.
 pub(pkg) const X509_V_ERR_CERT_SIGNATURE_FAILURE: c_int = 7;
+/// AWS-LC verification error: CRL signature failure.
+pub(pkg) const X509_V_ERR_CRL_SIGNATURE_FAILURE: c_int = 8;
 /// AWS-LC verification error: certificate not yet valid.
 pub(pkg) const X509_V_ERR_CERT_NOT_YET_VALID: c_int = 9;
 /// AWS-LC verification error: certificate has expired.
 pub(pkg) const X509_V_ERR_CERT_HAS_EXPIRED: c_int = 10;
+/// AWS-LC verification error: CRL not yet valid.
+pub(pkg) const X509_V_ERR_CRL_NOT_YET_VALID: c_int = 11;
+/// AWS-LC verification error: CRL has expired.
+pub(pkg) const X509_V_ERR_CRL_HAS_EXPIRED: c_int = 12;
 /// AWS-LC verification error: out of memory.
 pub(pkg) const X509_V_ERR_OUT_OF_MEM: c_int = 17;
 /// AWS-LC verification error: depth zero self-signed certificate.
@@ -78,6 +88,8 @@ pub(pkg) const X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN: c_int = 19;
 pub(pkg) const X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY: c_int = 20;
 /// AWS-LC verification error: unable to verify leaf signature.
 pub(pkg) const X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE: c_int = 21;
+/// AWS-LC verification error: certificate has been revoked.
+pub(pkg) const X509_V_ERR_CERT_REVOKED: c_int = 23;
 /// AWS-LC verification error: certificate untrusted.
 pub(pkg) const X509_V_ERR_CERT_UNTRUSTED: c_int = 27;
 /// AWS-LC verification error: hostname mismatch.
@@ -85,6 +97,10 @@ pub(pkg) const X509_V_ERR_HOSTNAME_MISMATCH: c_int = 62;
 /// AWS-LC verification error: IP address mismatch.
 pub(pkg) const X509_V_ERR_IP_ADDRESS_MISMATCH: c_int = 64;
 
+/// Verify flag checking CRL for the leaf certificate.
+pub(pkg) const X509_V_FLAG_CRL_CHECK: c_ulong = 0x4;
+/// Verify flag checking CRLs for the entire certificate chain.
+pub(pkg) const X509_V_FLAG_CRL_CHECK_ALL: c_ulong = 0x8;
 /// Verify flag checking self-signed root signatures.
 pub(pkg) const X509_V_FLAG_CHECK_SS_SIGNATURE: c_ulong = 0x4000;
 /// Verify flag preferring trust store anchors first.
@@ -93,6 +109,22 @@ pub(pkg) const X509_V_FLAG_TRUSTED_FIRST: c_ulong = 0x8000;
 pub(pkg) const X509_V_FLAG_PARTIAL_CHAIN: c_ulong = 0x80000;
 /// Host check flag disabling deprecated subject CN fallback.
 pub(pkg) const X509_CHECK_FLAG_NEVER_CHECK_SUBJECT: c_uint = 0x20;
+
+/// AWS-LC `X509_PURPOSE_SSL_CLIENT` constant.
+pub(pkg) const X509_PURPOSE_SSL_CLIENT: c_int = 1;
+/// AWS-LC `X509_PURPOSE_SSL_SERVER` constant.
+pub(pkg) const X509_PURPOSE_SSL_SERVER: c_int = 2;
+/// AWS-LC `X509_PURPOSE_ANY` constant.
+pub(pkg) const X509_PURPOSE_ANY: c_int = 7;
+
+/// AWS-LC `OCSP_RESPONSE_STATUS_SUCCESSFUL` constant.
+pub(pkg) const OCSP_RESPONSE_STATUS_SUCCESSFUL: c_int = 0;
+/// AWS-LC `V_OCSP_CERTSTATUS_GOOD` constant.
+pub(pkg) const V_OCSP_CERTSTATUS_GOOD: c_int = 0;
+/// AWS-LC `V_OCSP_CERTSTATUS_REVOKED` constant.
+pub(pkg) const V_OCSP_CERTSTATUS_REVOKED: c_int = 1;
+/// AWS-LC `V_OCSP_CERTSTATUS_UNKNOWN` constant.
+pub(pkg) const V_OCSP_CERTSTATUS_UNKNOWN: c_int = 2;
 
 /// RAII guard for AWS-LC `BIO*`.
 pub(pkg) struct BioGuard {
@@ -358,7 +390,7 @@ pub(pkg) fn is_valid_dns_san(name: StringView): bool {
 /// Formats validated DNS and IP SANs into a NUL-terminated OpenSSL `subjectAltName` value string.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -409,7 +441,7 @@ pub(pkg) fn build_san_cstr_strings(
 /// Extracts the Common Name (`NID_commonName`) UTF-8 string from an `X509_NAME*`.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -500,7 +532,7 @@ unsafe fn read_dns_name(data: const c_uchar*, len: usize): String fails X509Erro
 /// Collects DNS names and IP addresses from a decoded `GENERAL_NAMES*` list.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -592,7 +624,7 @@ fn cleanse_mem_bio(b: awslc::BIO*) {
 /// Copies a memory BIO's contents into a `String`, optionally scrubbing the BIO buffer with `OPENSSL_cleanse`.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -657,7 +689,7 @@ pub(pkg) fn export_mem_bio_string(bio: &mut BioGuard, cleanse: bool): String fai
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -698,7 +730,7 @@ pub(pkg) fn generate_p256_pkey(): PkeyGuard fails X509Error {
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -745,7 +777,7 @@ pub(pkg) fn is_mldsa_pkey(pkey: (const awslc::EVP_PKEY*)?): bool {
 /// Validates that `pkey` is usable as an X.509/CSR subject or verification key.
 /// Rejects ML-KEM keys and unrecognized PQDSA variants with `X509Error.unsupported`.
 /// @fails invalid_key,unsupported The key handle is missing or not valid for X.509 signing/verification.
-/// @fails invalid_config,limit_exceeded,out_of_memory,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,invalid_pem,invalid_der,io
+/// @fails invalid_config,limit_exceeded,out_of_memory,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,invalid_pem,invalid_der,io,revoked,revocation_stale,revocation_unavailable
 /// Part of the shared `X509Error` type.
 pub(pkg) fn validate_x509_pkey(pkey: (const awslc::EVP_PKEY*)?) fails X509Error {
     if (pkey == null) {
@@ -770,7 +802,7 @@ pub(pkg) fn validate_x509_pkey(pkey: (const awslc::EVP_PKEY*)?) fails X509Error 
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -817,7 +849,7 @@ pub(pkg) fn generate_mldsa_pkey(nid: c_int): PkeyGuard fails X509Error {
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
@@ -854,7 +886,7 @@ pub(pkg) fn signing_md_for_pkey(
 /// @fails invalid_pem The PEM representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
-/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,revoked,revocation_stale,revocation_unavailable
 /// These outcomes describe certificate validation rather than encoding or storage.
 /// @fails invalid_key,invalid_config The provider may reject incompatible key material or certificate
 /// settings.
@@ -897,7 +929,7 @@ pub(pkg) fn export_pkey_pem(pkey: awslc::EVP_PKEY*): String fails X509Error {
 /// `PEM_write_bio_PKCS8_PRIV_KEY_INFO`, cleansing temporary BIO memory.
 /// Never passes private key material through ordinary `String`.
 /// @fails invalid_key,invalid_pem,out_of_memory Private key export failed or ran out of memory.
-/// @fails unsupported,limit_exceeded,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,invalid_config,invalid_der,io
+/// @fails unsupported,limit_exceeded,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,invalid_config,invalid_der,io,revoked,revocation_stale,revocation_unavailable
 /// Part of the shared `X509Error` type.
 pub(pkg) fn export_pkey_pkcs8_pem_secret(pkey: awslc::EVP_PKEY*): SecretBytes fails X509Error {
     /// SAFETY(ffi): `Pkcs8Guard` and `BioGuard` own temporary handles; BIO buffer is cleansed before release.
@@ -955,7 +987,7 @@ pub(pkg) fn export_pkey_pkcs8_pem_secret(pkey: awslc::EVP_PKEY*): SecretBytes fa
 /// Exports `pkey` as PKCS#8 DER wrapped in `SecretBytes` via `i2d_PKCS8_PRIV_KEY_INFO`,
 /// cleansing and freeing the provider allocation before returning.
 /// @fails invalid_key,invalid_der,out_of_memory Private key export failed or ran out of memory.
-/// @fails unsupported,limit_exceeded,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,invalid_config,invalid_pem,io
+/// @fails unsupported,limit_exceeded,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,invalid_config,invalid_pem,io,revoked,revocation_stale,revocation_unavailable
 /// Part of the shared `X509Error` type.
 pub(pkg) fn export_pkey_pkcs8_der_secret(pkey: awslc::EVP_PKEY*): SecretBytes fails X509Error {
     /// SAFETY(ffi): `Pkcs8Guard` owns `PKCS8_PRIV_KEY_INFO*`; `buf` allocated by `i2d_PKCS8_PRIV_KEY_INFO` is cleansed and freed via `OPENSSL_free`.

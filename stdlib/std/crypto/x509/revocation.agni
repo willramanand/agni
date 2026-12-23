@@ -1,0 +1,11 @@
+/// X.509 revocation checking types (`Crl`, `OcspResponse`, `RevocationStatus`, `RevocationPolicy`).
+///
+/// Layer: os.
+module std::crypto::x509::revocation;
+
+pub import std::crypto::x509::verify::Crl;
+pub import std::crypto::x509::verify::DEFAULT_MAX_CRL_BYTES;
+pub import std::crypto::x509::verify::DEFAULT_MAX_OCSP_BYTES;
+pub import std::crypto::x509::verify::OcspResponse;
+pub import std::crypto::x509::verify::RevocationPolicy;
+pub import std::crypto::x509::verify::RevocationStatus;

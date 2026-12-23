@@ -51,6 +51,19 @@ def _find_vendor_stage(compiler: Path) -> Path | None:
     return None
 
 
+def _openssl_supports_pqc_groups(openssl: Path) -> bool:
+    try:
+        res = subprocess.run(
+            [str(openssl), "list", "-tls-groups"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except OSError:
+        return False
+    return res.returncode == 0 and "X25519MLKEM768" in res.stdout
+
+
 def _find_openssl() -> Path | None:
     for cand in (
         Path(r"C:\openssl\bin\openssl.exe"),
@@ -582,6 +595,8 @@ fn main() {
     def test_openssl_interop(self) -> None:
         if OPENSSL is None:
             self.skipTest("OpenSSL not available")
+        if not _openssl_supports_pqc_groups(OPENSSL):
+            self.skipTest("OpenSSL lacks X25519MLKEM768 hybrid group support (< 3.5)")
         # Generate CA + server leaf cert signed by CA with SAN IP:127.0.0.1,DNS:localhost
         ca_key = self.root / "ca.key"
         ca_pem = self.root / "ca.pem"

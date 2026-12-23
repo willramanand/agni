@@ -52,6 +52,12 @@ pub enum X509Error: ops::Eq, fmt::Describe, Copy {
     out_of_memory,
     /// System trust store or I/O operation failed.
     io,
+    /// Certificate has been revoked according to a CRL or OCSP response.
+    revoked,
+    /// Revocation evidence (CRL or OCSP response) is expired or not yet valid.
+    revocation_stale,
+    /// Revocation evidence could not be verified or is unavailable.
+    revocation_unavailable,
 }
 
 fn x509_err_id(e: X509Error): u32 {
@@ -70,6 +76,9 @@ fn x509_err_id(e: X509Error): u32 {
         .limit_exceeded => 11,
         .out_of_memory => 12,
         .io => 13,
+        .revoked => 14,
+        .revocation_stale => 15,
+        .revocation_unavailable => 16,
     };
 }
 
@@ -95,6 +104,9 @@ pub fn X509Error.description(): StringView {
         .limit_exceeded => "X.509 input or chain limit exceeded",
         .out_of_memory => "out of memory during X.509 operation",
         .io => "I/O error while accessing X.509 trust store",
+        .revoked => "X.509 certificate has been revoked",
+        .revocation_stale => "X.509 revocation data is expired or not yet valid",
+        .revocation_unavailable => "X.509 revocation status is unavailable",
     };
 }
 

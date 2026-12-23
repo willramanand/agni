@@ -6,6 +6,7 @@ module std::crypto::pqc_internal;
 
 import std::collection::array_list::ArrayList;
 import std::crypto::error::CryptoError;
+import std::crypto::sha2;
 import std::encoding::pem;
 import std::memory::cleansing::secure_zero;
 import std::memory::secret::SecretBytes;
@@ -13,6 +14,10 @@ import std::string::String;
 import std::string::StringView;
 import std::sys::vendor::awslc as sys;
 
+/// AWS-LC `EVP_PKEY_X25519` / `NID_X25519` identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const EVP_PKEY_X25519: c_int = 948;
+/// AWS-LC `EVP_PKEY_ED25519` / `NID_ED25519` identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const EVP_PKEY_ED25519: c_int = 949;
 /// AWS-LC `EVP_PKEY_KEM` key type identifier (verified against AWS-LC 5.12.0 `nid.h`).
 pub(pkg) const EVP_PKEY_KEM: c_int = 970;
 /// AWS-LC `NID_MLKEM512` parameter identifier (verified against AWS-LC 5.12.0 `nid.h`).
@@ -39,6 +44,60 @@ pub(pkg) const MAX_PEM_BYTES: usize = 32768;
 pub(pkg) const PEM_LABEL_PUBLIC: StringView = "PUBLIC KEY";
 /// PEM encapsulation label for PKCS#8 PrivateKeyInfo blocks.
 pub(pkg) const PEM_LABEL_PRIVATE: StringView = "PRIVATE KEY";
+/// PEM encapsulation label for PBES2-encrypted PKCS#8 EncryptedPrivateKeyInfo blocks.
+pub(pkg) const PEM_LABEL_ENCRYPTED_PRIVATE: StringView = "ENCRYPTED PRIVATE KEY";
+
+/// Default PBES2 PBKDF2 iteration count for encrypted PKCS#8 export.
+pub(pkg) const DEFAULT_PBES2_ITERATIONS: u32 = 200000;
+/// Minimum accepted PBES2 iteration count for encrypted PKCS#8 export.
+pub(pkg) const MIN_PBES2_ITERATIONS: u32 = 10000;
+/// Maximum accepted PBES2 iteration count for encrypted PKCS#8 export.
+pub(pkg) const MAX_PBES2_ITERATIONS: u32 = 2000000;
+/// Maximum passphrase length accepted by PBES2 PKCS#8 encrypt/decrypt (32 KiB).
+const MAX_PASSPHRASE_BYTES: usize = 32768;
+
+/// Bounded PBES2 parameters for encrypted PKCS#8 export (AES-256-CBC).
+pub(pkg) struct Pbes2Params: Copy {
+    /// PBKDF2 iteration count.
+    pub iterations: u32;
+}
+
+/// Default safe PBES2 parameters (`iterations = 200000`).
+pub(pkg) fn Pbes2Params::default(): Self {
+    return Pbes2Params { iterations: DEFAULT_PBES2_ITERATIONS };
+}
+
+/// Validates PBES2 iteration bounds (`10000..=2000000`).
+/// @fails params_out_of_range `self.iterations` is outside `MIN_PBES2_ITERATIONS..=MAX_PBES2_ITERATIONS`.
+/// @fails invalid_length,bad_signature,authentication_failed,malformed,unsupported,provider_failed,entropy Unused on this operation; part of the shared `CryptoError` type.
+pub(pkg) fn Pbes2Params.validate() fails CryptoError {
+    if (self.iterations < MIN_PBES2_ITERATIONS || self.iterations > MAX_PBES2_ITERATIONS) {
+        return err(CryptoError::params_out_of_range);
+    }
+    return ok();
+}
+
+/// DER OID content bytes for X25519 (`1.3.101.110`, RFC 8410).
+const OID_X25519: u8[3] = [0x2B, 0x65, 0x6E];
+/// DER OID content bytes for Ed25519 (`1.3.101.112`, RFC 8410).
+const OID_ED25519: u8[3] = [0x2B, 0x65, 0x70];
+
+/// DER OID content bytes for PBES2 (`1.2.840.113549.1.5.13`, RFC 8018).
+const OID_PBES2: u8[9] = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x05, 0x0D];
+/// DER OID content bytes for PBKDF2 (`1.2.840.113549.1.5.12`, RFC 8018).
+const OID_PBKDF2: u8[9] = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x05, 0x0C];
+/// DER OID content bytes for AES-256-CBC (`2.16.840.1.101.3.4.1.42`, RFC 3565).
+const OID_AES_256_CBC: u8[9] = [0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x01, 0x2A];
+/// DER OID content bytes for HMAC-SHA1 PRF (`1.2.840.113549.2.7`, RFC 8018 default).
+const OID_HMAC_SHA1: u8[8] = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x02, 0x07];
+/// DER OID content bytes for HMAC-SHA256 PRF (`1.2.840.113549.2.9`, RFC 8018).
+const OID_HMAC_SHA256: u8[8] = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x02, 0x09];
+/// DER OID content bytes for HMAC-SHA384 PRF (`1.2.840.113549.2.10`, RFC 8018).
+const OID_HMAC_SHA384: u8[8] = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x02, 0x0A];
+/// DER OID content bytes for HMAC-SHA512 PRF (`1.2.840.113549.2.11`, RFC 8018).
+const OID_HMAC_SHA512: u8[8] = [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x02, 0x0B];
+/// Maximum PBKDF2 salt length accepted inside PBES2 EncryptedPrivateKeyInfo.
+const MAX_PBES2_SALT_BYTES: usize = 128;
 
 const EMPTY_BYTE: u8 = 0;
 
@@ -122,7 +181,9 @@ pub(pkg) fn scrub_list(bytes: &mut ArrayList<u8>) {
     secure_zero(bytes.as_mut_slice());
 }
 
-// Copies `bytes` into an exact-capacity `ArrayList<u8>` (fails `provider_failed` on OOM).
+/// Copies `bytes` into an exact-capacity `ArrayList<u8>`.
+/// @fails provider_failed Allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn copy_bytes_exact(bytes: Slice<u8>): ArrayList<u8> fails CryptoError {
     var out = ArrayList<u8>::new();
     match out.try_reserve(bytes.len()) {
@@ -165,7 +226,9 @@ drop fn OwnedPkey(self: &mut OwnedPkey) {
     }
 }
 
-// Wraps a newly acquired `EVP_PKEY*` pointer, failing `provider_failed` if null.
+/// Wraps a newly acquired `EVP_PKEY*` pointer.
+/// @fails provider_failed `ptr` is null.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn OwnedPkey::from_raw(ptr: sys::EVP_PKEY*?): OwnedPkey fails CryptoError {
     if (ptr == null) {
         clear_errors();
@@ -183,7 +246,9 @@ pub(pkg) fn OwnedPkey.raw_ptr(): sys::EVP_PKEY* {
     while (true) {}
 }
 
-// Increments the AWS-LC reference count. ONLY call on immutable public keys, never private keys.
+/// Increments the AWS-LC reference count on an immutable public key. ONLY call on public keys, never private keys.
+/// @fails provider_failed `EVP_PKEY_up_ref` failed.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn OwnedPkey.clone_ref(): OwnedPkey fails CryptoError {
     let p = self.raw_ptr();
     /// SAFETY(ffi): `p` is a live immutable public `EVP_PKEY*`; `EVP_PKEY_up_ref` returns 1 on success.
@@ -223,7 +288,10 @@ pub(pkg) fn OwnedPkey.pqdsa_type(): c_int {
     }
 }
 
-// Validates a public key with `EVP_PKEY_public_check`.
+/// Validates a public key with `EVP_PKEY_public_check`.
+/// @fails malformed Public key validation failed.
+/// @fails provider_failed Context allocation failed.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn OwnedPkey.check_public() fails CryptoError {
     let p = self.raw_ptr();
     var ctx = OwnedPkeyCtx { ptr: null };
@@ -247,7 +315,9 @@ pub(pkg) fn OwnedPkey.check_public() fails CryptoError {
     return ok();
 }
 
-// Extracts exact `expected_len` raw public key bytes from `self`.
+/// Extracts exact `expected_len` raw public key bytes from `self`.
+/// @fails provider_failed Allocation or key extraction failed.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn OwnedPkey.get_raw_public_key(expected_len: usize): ArrayList<u8> fails CryptoError {
     let p = self.raw_ptr();
     var out = ArrayList<u8>::new();
@@ -275,7 +345,41 @@ pub(pkg) fn OwnedPkey.get_raw_public_key(expected_len: usize): ArrayList<u8> fai
     return ok(out);
 }
 
-// Exports `self` as SubjectPublicKeyInfo DER bytes (bounded by `MAX_DER_BYTES`).
+/// Extracts exact `expected_len` raw private key bytes from `self` into `SecretBytes`.
+/// @fails provider_failed Allocation or key extraction failed.
+/// @fails invalid_length,bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
+pub(pkg) fn OwnedPkey.get_raw_private_key(expected_len: usize): SecretBytes fails CryptoError {
+    let p = self.raw_ptr();
+    var out = ArrayList<u8>::new();
+    match out.try_reserve(expected_len) {
+        ok() => {},
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+    out.resize_zeroed(expected_len);
+    var out_len: c_size = expected_len as c_size;
+    var rc: c_int = 0;
+    /// SAFETY(ffi): `p` is live and `out` has `expected_len` writable bytes matching `out_len`.
+    unsafe {
+        rc = sys::EVP_PKEY_get_raw_private_key(
+            p.cast_const(),
+            &raw mut out.as_mut_slice()[0],
+            &raw mut out_len
+        );
+    }
+    if (rc != 1 || (out_len as usize) != expected_len) {
+        scrub_list(&mut out);
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    return ok(SecretBytes::from_list(move out));
+}
+
+/// Exports `self` as SubjectPublicKeyInfo DER bytes (bounded by `MAX_DER_BYTES`).
+/// @fails invalid_length Encoded DER exceeds `MAX_DER_BYTES`.
+/// @fails provider_failed Allocation or DER encoding failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn OwnedPkey.to_spki_der(): ArrayList<u8> fails CryptoError {
     let p = self.raw_ptr();
     var buf: u8*? = null;
@@ -332,7 +436,10 @@ pub(pkg) fn OwnedPkey.to_spki_der(): ArrayList<u8> fails CryptoError {
     return ok(out);
 }
 
-// Exports `self` as SubjectPublicKeyInfo PEM (`PUBLIC KEY`).
+/// Exports `self` as SubjectPublicKeyInfo PEM (`PUBLIC KEY`).
+/// @fails invalid_length Encoded DER exceeds `MAX_DER_BYTES`.
+/// @fails provider_failed DER or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn OwnedPkey.to_spki_pem(): String fails CryptoError {
     let der = try self.to_spki_der();
     match pem::encode(PEM_LABEL_PUBLIC, der.as_slice()) {
@@ -345,7 +452,10 @@ pub(pkg) fn OwnedPkey.to_spki_pem(): String fails CryptoError {
     }
 }
 
-// Exports `self` as seed-only PKCS#8 DER bytes wrapped in `SecretBytes`.
+/// Exports `self` as seed-only PKCS#8 DER bytes wrapped in `SecretBytes`.
+/// @fails invalid_length Encoded DER exceeds `MAX_DER_BYTES`.
+/// @fails provider_failed Allocation or DER encoding failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn OwnedPkey.export_pkcs8_der(): SecretBytes fails CryptoError {
     let p = self.raw_ptr();
     var p8 = OwnedPkcs8 { ptr: null };
@@ -419,8 +529,11 @@ pub(pkg) fn OwnedPkey.export_pkcs8_der(): SecretBytes fails CryptoError {
     return ok(SecretBytes::from_list(move out));
 }
 
-// Exports `self` as seed-only PKCS#8 PEM (`PRIVATE KEY`) directly into `SecretBytes`.
-// Never passes private key text through ordinary `String`.
+/// Exports `self` as seed-only PKCS#8 PEM (`PRIVATE KEY`) directly into `SecretBytes`.
+/// Never passes private key text through ordinary `String`.
+/// @fails invalid_length Encoded PEM exceeds `MAX_PEM_BYTES`.
+/// @fails provider_failed Allocation, BIO, or PEM encoding failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn OwnedPkey.export_pkcs8_pem(): SecretBytes fails CryptoError {
     let p = self.raw_ptr();
     var p8 = OwnedPkcs8 { ptr: null };
@@ -501,6 +614,7 @@ pub(pkg) fn OwnedPkey.export_pkcs8_pem(): SecretBytes fails CryptoError {
 
 /// Owned AWS-LC `EVP_PKEY_CTX*` freed once on drop.
 pub(pkg) struct OwnedPkeyCtx {
+    /// Underlying nullable `EVP_PKEY_CTX*` handle.
     pub ptr: sys::EVP_PKEY_CTX*?;
 }
 
@@ -516,6 +630,7 @@ drop fn OwnedPkeyCtx(self: &mut OwnedPkeyCtx) {
 
 /// Owned AWS-LC `EVP_MD_CTX*` freed once on drop.
 pub(pkg) struct OwnedMdCtx {
+    /// Underlying nullable `EVP_MD_CTX*` handle.
     pub ptr: sys::EVP_MD_CTX*?;
 }
 
@@ -531,6 +646,7 @@ drop fn OwnedMdCtx(self: &mut OwnedMdCtx) {
 
 /// Owned AWS-LC `PKCS8_PRIV_KEY_INFO*` freed once on drop.
 pub(pkg) struct OwnedPkcs8 {
+    /// Underlying nullable `PKCS8_PRIV_KEY_INFO*` handle.
     pub ptr: sys::PKCS8_PRIV_KEY_INFO*?;
 }
 
@@ -544,8 +660,40 @@ drop fn OwnedPkcs8(self: &mut OwnedPkcs8) {
     }
 }
 
+/// Owned AWS-LC `X509_SIG*` freed once on drop.
+pub(pkg) struct OwnedX509Sig {
+    /// Underlying nullable `X509_SIG*` handle.
+    pub ptr: sys::X509_SIG*?;
+}
+
+drop fn OwnedX509Sig(self: &mut OwnedX509Sig) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `X509_SIG_free`.
+    unsafe {
+        if let p = self.ptr {
+            sys::X509_SIG_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
+/// Owned AWS-LC `EVP_CIPHER_CTX*` freed once on drop.
+struct OwnedCipherCtx {
+    ptr: sys::EVP_CIPHER_CTX*?;
+}
+
+drop fn OwnedCipherCtx(self: &mut OwnedCipherCtx) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `EVP_CIPHER_CTX_free`.
+    unsafe {
+        if let p = self.ptr {
+            sys::EVP_CIPHER_CTX_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
 /// Owned AWS-LC `BIO*` freed once on drop.
 pub(pkg) struct OwnedBio {
+    /// Underlying nullable `BIO*` handle.
     pub ptr: sys::BIO*?;
 }
 
@@ -704,10 +852,13 @@ fn nid_for_index(family: Family, idx: usize): c_int {
     };
 }
 
-// Parses and validates an RFC 9935/9881 SubjectPublicKeyInfo DER buffer, returning the matched
-// parameter-set index (`0..=2`) and raw `EVP_PKEY` handle.
-// Rejects trailing bytes, wrong family OIDs, present AlgorithmIdentifier parameters (including
-// `NULL`), non-zero BIT STRING unused bits, and mismatched public key lengths.
+/// Parses and validates an RFC 9935/9881 SubjectPublicKeyInfo DER buffer into an `OwnedPkey`.
+/// Rejects trailing bytes, wrong family OIDs, present AlgorithmIdentifier parameters (including
+/// `NULL`), non-zero BIT STRING unused bits, and mismatched public key lengths.
+/// @fails invalid_length Input exceeds `MAX_DER_BYTES`.
+/// @fails malformed DER structure, OID, parameters, or public key bytes are invalid.
+/// @fails provider_failed Provider key import or check context allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn parse_spki_der(family: Family, der: Slice<u8>): OwnedPkey fails CryptoError {
     if (der.len() == 0) {
         return err(CryptoError::malformed);
@@ -784,10 +935,12 @@ pub(pkg) fn parse_spki_der(family: Family, der: Slice<u8>): OwnedPkey fails Cryp
     return ok(pkey);
 }
 
-// Validates a strict RFC 9935/9881 seed-only v0 PKCS#8 DER buffer and imports it via AWS-LC.
-// Rejects expanded-only (`0x04`) and combined (`0x30`) private keys with `CryptoError::unsupported`.
-// Rejects trailing bytes, non-v0 version, wrong family OIDs, and `NULL`/present AlgorithmIdentifier
-// parameters with `CryptoError::malformed`.
+/// Validates a strict RFC 9935/9881 seed-only v0 PKCS#8 DER buffer and imports it via AWS-LC.
+/// @fails invalid_length Input exceeds `MAX_DER_BYTES`.
+/// @fails unsupported Expanded-only (`0x04`) or combined (`0x30`) private key encoding.
+/// @fails malformed Trailing bytes, non-v0 version, wrong OID, present parameters, or invalid key encoding.
+/// @fails provider_failed Provider key import failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn parse_seed_pkcs8_der(
     family: Family,
     der: Slice<u8>
@@ -907,10 +1060,11 @@ fn b64_val(b: u8): i32 {
     return -1;
 }
 
-// Decodes a single strict PEM block directly from raw bytes without allocating a `String`.
-// Rejects inputs > `MAX_PEM_BYTES`, leading/trailing non-whitespace garbage, multiple blocks,
-// wrong label, and invalid base64. Returns decoded bytes wrapped in `SecretBytes` when
-// `secret_scrub` is requested (always wipes temporary buffers on failure).
+/// Decodes a single strict PEM block directly from raw bytes without allocating a `String`.
+/// @fails invalid_length PEM or decoded DER exceeds `MAX_PEM_BYTES`/`MAX_DER_BYTES`.
+/// @fails malformed Empty input, wrong label, trailing garbage, multiple blocks, or invalid base64.
+/// @fails provider_failed Output buffer allocation failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
 pub(pkg) fn decode_single_pem_bytes(
     pem_bytes: Slice<u8>,
     expected_label: StringView
@@ -1064,4 +1218,851 @@ pub(pkg) fn decode_single_pem_bytes(
         return err(CryptoError::malformed);
     }
     return ok(SecretBytes::from_list(move out));
+}
+
+/// Computes the SHA-256 fingerprint of a SubjectPublicKeyInfo DER encoding.
+pub(pkg) fn spki_sha256_from_der(der: Slice<u8>): u8[32] {
+    return sha2::sha256(der);
+}
+
+fn match_curve25519_oid(want_nid: c_int, oid: Slice<u8>): bool {
+    if (want_nid == EVP_PKEY_ED25519) {
+        return bytes_eq(oid, &OID_ED25519);
+    }
+    if (want_nid == EVP_PKEY_X25519) {
+        return bytes_eq(oid, &OID_X25519);
+    }
+    return false;
+}
+
+/// Parses and validates a strict RFC 8410 SubjectPublicKeyInfo DER buffer for Ed25519 or X25519.
+/// @fails invalid_length Input exceeds `MAX_DER_BYTES`.
+/// @fails malformed Trailing bytes, wrong OID, present parameters, or invalid 32-byte key encoding.
+/// @fails provider_failed Provider key import failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
+pub(pkg) fn parse_curve25519_spki_der(
+    want_nid: c_int,
+    der: Slice<u8>
+): OwnedPkey fails CryptoError {
+    if (der.len() == 0) {
+        return err(CryptoError::malformed);
+    }
+    if (der.len() > MAX_DER_BYTES) {
+        return err(CryptoError::invalid_length);
+    }
+    let outer = try read_der_tlv(der, 0, der.len());
+    if (outer.tag != 0x30 || outer.next != der.len()) {
+        return err(CryptoError::malformed);
+    }
+    let alg = try read_der_tlv(der, outer.content_start, outer.content_end);
+    if (alg.tag != 0x30) {
+        return err(CryptoError::malformed);
+    }
+    let oid_tlv = try read_der_tlv(der, alg.content_start, alg.content_end);
+    // Reject any AlgorithmIdentifier parameters (including ASN.1 NULL per RFC 8410).
+    if (oid_tlv.tag != 0x06 || oid_tlv.next != alg.content_end) {
+        return err(CryptoError::malformed);
+    }
+    let oid = der[oid_tlv.content_start..oid_tlv.content_end];
+    if (!match_curve25519_oid(want_nid, oid)) {
+        return err(CryptoError::malformed);
+    }
+    let spk = try read_der_tlv(der, alg.next, outer.content_end);
+    if (spk.tag != 0x03 || spk.next != outer.content_end) {
+        return err(CryptoError::malformed);
+    }
+    if (spk.content_end - spk.content_start != 33 || der[spk.content_start] != 0x00) {
+        return err(CryptoError::malformed);
+    }
+
+    init_crypto();
+    let start_p: (const u8*)? = slice_u8_ptr(der);
+    var p: (const u8*)? = start_p;
+    var pkey_opt: sys::EVP_PKEY*? = null;
+    /// SAFETY(ffi): `der` passed strict RFC 8410 DER precheck and fits within `c_long` (`<= MAX_DER_BYTES`).
+    unsafe {
+        pkey_opt = sys::d2i_PUBKEY(
+            null,
+            (&raw mut p).cast<(const u8*)>(),
+            der.len() as c_long // ffi: bounded <= MAX_DER_BYTES.
+        );
+    }
+    if (pkey_opt == null) {
+        clear_errors();
+        return err(CryptoError::malformed);
+    }
+    let pkey = try OwnedPkey::from_raw(pkey_opt);
+    var consumed_all = false;
+    /// SAFETY(ffi): `start_p` and `p` reference the same `der` allocation of length `der.len()`.
+    unsafe {
+        if let sp = start_p {
+            if let ep = p {
+                consumed_all = ep == sp.add(der.len());
+            }
+        }
+    }
+    if (!consumed_all || pkey.pkey_id() != want_nid) {
+        return err(CryptoError::malformed);
+    }
+    return ok(pkey);
+}
+
+/// Parses and validates a strict RFC 8410 v0 PKCS#8 DER buffer for Ed25519 or X25519.
+/// @fails invalid_length Input exceeds `MAX_DER_BYTES`.
+/// @fails malformed Trailing bytes, non-v0 version, wrong OID, present parameters, or invalid 32-byte key encoding.
+/// @fails provider_failed Provider key import failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
+pub(pkg) fn parse_curve25519_pkcs8_der(
+    want_nid: c_int,
+    der: Slice<u8>
+): OwnedPkey fails CryptoError {
+    if (der.len() == 0) {
+        return err(CryptoError::malformed);
+    }
+    if (der.len() > MAX_DER_BYTES) {
+        return err(CryptoError::invalid_length);
+    }
+    let outer = try read_der_tlv(der, 0, der.len());
+    if (outer.tag != 0x30 || outer.next != der.len()) {
+        return err(CryptoError::malformed);
+    }
+    let ver = try read_der_tlv(der, outer.content_start, outer.content_end);
+    if (
+        ver.tag != 0x02 || ver.content_end - ver.content_start != 1 ||
+            der[ver.content_start] != 0x00
+    ) {
+        return err(CryptoError::malformed);
+    }
+    let alg = try read_der_tlv(der, ver.next, outer.content_end);
+    if (alg.tag != 0x30) {
+        return err(CryptoError::malformed);
+    }
+    let oid_tlv = try read_der_tlv(der, alg.content_start, alg.content_end);
+    // Reject any AlgorithmIdentifier parameters (including ASN.1 NULL per RFC 8410).
+    if (oid_tlv.tag != 0x06 || oid_tlv.next != alg.content_end) {
+        return err(CryptoError::malformed);
+    }
+    let oid = der[oid_tlv.content_start..oid_tlv.content_end];
+    if (!match_curve25519_oid(want_nid, oid)) {
+        return err(CryptoError::malformed);
+    }
+    let priv_octet = try read_der_tlv(der, alg.next, outer.content_end);
+    if (priv_octet.tag != 0x04 || priv_octet.next != outer.content_end) {
+        return err(CryptoError::malformed);
+    }
+    let inner = try read_der_tlv(der, priv_octet.content_start, priv_octet.content_end);
+    if (inner.tag != 0x04 || inner.next != priv_octet.content_end) {
+        return err(CryptoError::malformed);
+    }
+    if (inner.content_end - inner.content_start != 32) {
+        return err(CryptoError::malformed);
+    }
+
+    init_crypto();
+    let start_p: (const u8*)? = slice_u8_ptr(der);
+    var p: (const u8*)? = start_p;
+    var p8 = OwnedPkcs8 { ptr: null };
+    /// SAFETY(ffi): `der` passed strict RFC 8410 DER precheck and fits within `c_long` (`<= MAX_DER_BYTES`).
+    unsafe {
+        p8.ptr = sys::d2i_PKCS8_PRIV_KEY_INFO(
+            null,
+            (&raw mut p).cast<(const u8*)>(),
+            der.len() as c_long // ffi: bounded <= MAX_DER_BYTES.
+        );
+    }
+    if (p8.ptr == null) {
+        clear_errors();
+        return err(CryptoError::malformed);
+    }
+    var consumed_all = false;
+    /// SAFETY(ffi): `start_p` and `p` reference the same `der` allocation of length `der.len()`.
+    unsafe {
+        if let sp = start_p {
+            if let ep = p {
+                consumed_all = ep == sp.add(der.len());
+            }
+        }
+    }
+    if (!consumed_all) {
+        return err(CryptoError::malformed);
+    }
+    var pkey_opt: sys::EVP_PKEY*? = null;
+    /// SAFETY(ffi): `p8.ptr` is a live owned `PKCS8_PRIV_KEY_INFO*`.
+    unsafe {
+        if let p8p = p8.ptr {
+            pkey_opt = sys::EVP_PKCS82PKEY(p8p.cast_const());
+        }
+    }
+    if (pkey_opt == null) {
+        clear_errors();
+        return err(CryptoError::malformed);
+    }
+    let pkey = try OwnedPkey::from_raw(pkey_opt);
+    if (pkey.pkey_id() != want_nid) {
+        return err(CryptoError::malformed);
+    }
+    return ok(pkey);
+}
+
+/// Wraps raw 32-byte Ed25519/X25519 public key bytes into an `OwnedPkey`.
+/// @fails invalid_length `raw.len()` is not 32.
+/// @fails provider_failed Provider key construction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
+pub(pkg) fn pkey_from_raw_public(
+    want_nid: c_int,
+    raw: Slice<u8>
+): OwnedPkey fails CryptoError {
+    if (raw.len() != 32) {
+        return err(CryptoError::invalid_length);
+    }
+    init_crypto();
+    var pkey_opt: sys::EVP_PKEY*? = null;
+    /// SAFETY(ffi): `raw.len() == 32`, so `slice_u8_ptr(raw)` spans 32 valid readable bytes.
+    unsafe {
+        pkey_opt = sys::EVP_PKEY_new_raw_public_key(
+            want_nid,
+            null,
+            slice_u8_ptr(raw),
+            raw.len()
+        );
+    }
+    if (pkey_opt == null) {
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    return OwnedPkey::from_raw(pkey_opt);
+}
+
+/// Wraps raw 32-byte Ed25519/X25519 private key bytes into an `OwnedPkey`.
+/// @fails invalid_length `raw.len()` is not 32.
+/// @fails provider_failed Provider key construction failed.
+/// @fails bad_signature,authentication_failed,params_out_of_range,malformed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
+pub(pkg) fn pkey_from_raw_private(
+    want_nid: c_int,
+    raw: Slice<u8>
+): OwnedPkey fails CryptoError {
+    if (raw.len() != 32) {
+        return err(CryptoError::invalid_length);
+    }
+    init_crypto();
+    var pkey_opt: sys::EVP_PKEY*? = null;
+    /// SAFETY(ffi): `raw.len() == 32`, so `slice_u8_ptr(raw)` spans 32 valid readable bytes.
+    unsafe {
+        pkey_opt = sys::EVP_PKEY_new_raw_private_key(
+            want_nid,
+            null,
+            slice_u8_ptr(raw),
+            raw.len()
+        );
+    }
+    if (pkey_opt == null) {
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    return OwnedPkey::from_raw(pkey_opt);
+}
+
+/// Encrypts a plaintext PKCS#8 `PrivateKeyInfo` DER buffer with PBES2 (AES-256-CBC, PBKDF2)
+/// into `EncryptedPrivateKeyInfo` DER bytes (`X509_SIG`).
+/// @fails invalid_length Passphrase is empty/oversized or DER exceeds `MAX_DER_BYTES`.
+/// @fails params_out_of_range `iterations` is outside `MIN_PBES2_ITERATIONS..=MAX_PBES2_ITERATIONS`.
+/// @fails malformed `pkcs8_der` is empty or not a valid PKCS#8 DER envelope.
+/// @fails provider_failed Encryption, DER serialization, or allocation failed.
+/// @fails bad_signature,authentication_failed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
+pub(pkg) fn encrypt_pkcs8_der(
+    pkcs8_der: Slice<u8>,
+    passphrase: Slice<u8>,
+    iterations: i32
+): ArrayList<u8> fails CryptoError {
+    if (passphrase.len() == 0 || passphrase.len() > MAX_PASSPHRASE_BYTES) {
+        return err(CryptoError::invalid_length);
+    }
+    if (
+        iterations < (MIN_PBES2_ITERATIONS as i32) || iterations > (MAX_PBES2_ITERATIONS as i32)
+    ) {
+        return err(CryptoError::params_out_of_range);
+    }
+    if (pkcs8_der.len() == 0) {
+        return err(CryptoError::malformed);
+    }
+    if (pkcs8_der.len() > MAX_DER_BYTES) {
+        return err(CryptoError::invalid_length);
+    }
+    let outer = try read_der_tlv(pkcs8_der, 0, pkcs8_der.len());
+    if (outer.tag != 0x30 || outer.next != pkcs8_der.len()) {
+        return err(CryptoError::malformed);
+    }
+
+    init_crypto();
+    let start_p: (const u8*)? = slice_u8_ptr(pkcs8_der);
+    var p: (const u8*)? = start_p;
+    var p8 = OwnedPkcs8 { ptr: null };
+    /// SAFETY(ffi): `pkcs8_der` is bounded (`<= MAX_DER_BYTES`) and passed DER envelope precheck.
+    unsafe {
+        p8.ptr = sys::d2i_PKCS8_PRIV_KEY_INFO(
+            null,
+            (&raw mut p).cast<(const u8*)>(),
+            pkcs8_der.len() as c_long // ffi: bounded <= MAX_DER_BYTES.
+        );
+    }
+    if (p8.ptr == null) {
+        clear_errors();
+        return err(CryptoError::malformed);
+    }
+    var consumed_all = false;
+    /// SAFETY(ffi): `start_p` and `p` reference the same `pkcs8_der` buffer of length `pkcs8_der.len()`.
+    unsafe {
+        if let sp = start_p {
+            if let ep = p {
+                consumed_all = ep == sp.add(pkcs8_der.len());
+            }
+        }
+    }
+    if (!consumed_all) {
+        return err(CryptoError::malformed);
+    }
+
+    var sig = OwnedX509Sig { ptr: null };
+    /// SAFETY(ffi): `pbe_nid = -1` with `EVP_aes_256_cbc()` selects PBES2; `passphrase` is bounded (`1..=MAX_PASSPHRASE_BYTES`).
+    unsafe {
+        sig.ptr = sys::PKCS8_encrypt(
+            -1,
+            sys::EVP_aes_256_cbc(),
+            (&raw passphrase[0]).cast<c_char>(),
+            passphrase.len() as c_int, // ffi: bounded <= MAX_PASSPHRASE_BYTES.
+            null,
+            0,
+            iterations,
+            p8.ptr
+        );
+    }
+    if (sig.ptr == null) {
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+
+    var buf: u8*? = null;
+    var der_len: c_int = 0;
+    /// SAFETY(ffi): `i2d_X509_SIG` allocates `buf` via `OPENSSL_malloc` on success.
+    unsafe {
+        if let sp = sig.ptr {
+            der_len = sys::i2d_X509_SIG(
+                sp.cast_const(),
+                (&raw mut buf).cast<u8*>()
+            );
+        }
+    }
+    if (der_len <= 0 || buf == null) {
+        /// SAFETY(ffi): Release partially allocated buffer if any.
+        unsafe {
+            if let bp = buf {
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+        }
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+    let n = der_len as usize; // ffi: checked positive above.
+    if (n > MAX_DER_BYTES) {
+        /// SAFETY(ffi): Cleanse and free native buffer before returning error.
+        unsafe {
+            if let bp = buf {
+                sys::OPENSSL_cleanse(bp.cast<void>(), n);
+                sys::OPENSSL_free(bp.cast<void>());
+            }
+        }
+        return err(CryptoError::invalid_length);
+    }
+    var out = ArrayList<u8>::new();
+    match out.try_reserve(n) {
+        ok() => {},
+        err(_) => {
+            /// SAFETY(ffi): Cleanse and free native buffer before returning error.
+            unsafe {
+                if let bp = buf {
+                    sys::OPENSSL_cleanse(bp.cast<void>(), n);
+                    sys::OPENSSL_free(bp.cast<void>());
+                }
+            }
+            return err(CryptoError::provider_failed);
+        },
+    }
+    out.resize_zeroed(n);
+    /// SAFETY(ffi): Copies `n` bytes from `buf` to `out`, then cleanses and frees `buf`.
+    unsafe {
+        if let bp = buf {
+            var i: usize = 0;
+            while (i < n) {
+                out.as_mut_slice()[i] = *bp.add(i);
+                i += 1;
+            }
+            sys::OPENSSL_cleanse(bp.cast<void>(), n);
+            sys::OPENSSL_free(bp.cast<void>());
+        }
+    }
+    return ok(out);
+}
+
+/// Encrypts a plaintext PKCS#8 `PrivateKeyInfo` DER buffer with PBES2 into an
+/// `ENCRYPTED PRIVATE KEY` PEM string.
+/// @fails invalid_length Passphrase is empty/oversized or DER exceeds `MAX_DER_BYTES`.
+/// @fails params_out_of_range `iterations` is outside `MIN_PBES2_ITERATIONS..=MAX_PBES2_ITERATIONS`.
+/// @fails malformed `pkcs8_der` is empty or not a valid PKCS#8 DER envelope.
+/// @fails provider_failed Encryption, PEM encoding, or allocation failed.
+/// @fails bad_signature,authentication_failed,unsupported,entropy Unused on this operation; part of the shared `CryptoError` type.
+pub(pkg) fn encrypt_pkcs8_pem(
+    pkcs8_der: Slice<u8>,
+    passphrase: Slice<u8>,
+    iterations: i32
+): String fails CryptoError {
+    let der = try encrypt_pkcs8_der(pkcs8_der, passphrase, iterations);
+    match pem::encode(PEM_LABEL_ENCRYPTED_PRIVATE, der.as_slice()) {
+        ok(s) => {
+            return ok(s);
+        },
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+}
+
+enum Pbes2Prf {
+    sha1,
+    sha256,
+    sha384,
+    sha512,
+}
+
+struct Pbes2Envelope {
+    prf: Pbes2Prf;
+    salt_start: usize;
+    salt_end: usize;
+    iterations: u32;
+    iv_start: usize;
+    ct_start: usize;
+    ct_end: usize;
+}
+
+// Parses a canonical positive DER INTEGER into `u64`, rejecting negative/non-minimal/empty
+// encodings (`malformed`) and overflow above `u64::MAX` (`params_out_of_range`).
+fn parse_der_pos_u64(data: Slice<u8>, start: usize, end: usize): u64 fails CryptoError {
+    let n = end - start;
+    if (n == 0) {
+        return err(CryptoError::malformed);
+    }
+    // Reject negative integers (high bit set).
+    if ((data[start] & 0x80) != 0) {
+        return err(CryptoError::malformed);
+    }
+    // Reject non-minimal leading zero byte (0x00 is only valid to clear sign bit of next byte).
+    if (n > 1 && data[start] == 0x00 && (data[start + 1] & 0x80) == 0) {
+        return err(CryptoError::malformed);
+    }
+    var val: u64 = 0;
+    var i = start;
+    if (n > 1 && data[i] == 0x00) {
+        i += 1;
+    }
+    if (end - i > 8) {
+        return err(CryptoError::params_out_of_range);
+    }
+    while (i < end) {
+        val = (val << 8) | (data[i] as u64);
+        i += 1;
+    }
+    return ok(val);
+}
+
+fn parse_pbes2_prf(oid: Slice<u8>): Pbes2Prf fails CryptoError {
+    if (bytes_eq(oid, &OID_HMAC_SHA256)) {
+        return ok(.sha256);
+    }
+    if (bytes_eq(oid, &OID_HMAC_SHA384)) {
+        return ok(.sha384);
+    }
+    if (bytes_eq(oid, &OID_HMAC_SHA512)) {
+        return ok(.sha512);
+    }
+    if (bytes_eq(oid, &OID_HMAC_SHA1)) {
+        return ok(.sha1);
+    }
+    return err(CryptoError::unsupported);
+}
+
+// Strictly parses and validates an RFC 8018 PBES2 (PBKDF2 + AES-256-CBC) EncryptedPrivateKeyInfo
+// DER envelope BEFORE any KDF or decryption work runs.
+// Rejects non-PBES2/non-PBKDF2/non-AES-256-CBC/unknown PRF OIDs (`unsupported`),
+// iteration counts outside `1..=MAX_PBES2_ITERATIONS` (`params_out_of_range`, blocking CPU DoS),
+// trailing bytes, bad salt/IV/ciphertext lengths, and non-canonical DER (`malformed`).
+fn parse_pbes2_encrypted_pkcs8(enc_der: Slice<u8>): Pbes2Envelope fails CryptoError {
+    let outer = try read_der_tlv(enc_der, 0, enc_der.len());
+    if (outer.tag != 0x30 || outer.next != enc_der.len()) {
+        return err(CryptoError::malformed);
+    }
+    let alg = try read_der_tlv(enc_der, outer.content_start, outer.content_end);
+    if (alg.tag != 0x30) {
+        return err(CryptoError::malformed);
+    }
+    let alg_oid = try read_der_tlv(enc_der, alg.content_start, alg.content_end);
+    if (alg_oid.tag != 0x06) {
+        return err(CryptoError::malformed);
+    }
+    if (!bytes_eq(enc_der[alg_oid.content_start..alg_oid.content_end], &OID_PBES2)) {
+        return err(CryptoError::unsupported);
+    }
+    let pbes2_params = try read_der_tlv(enc_der, alg_oid.next, alg.content_end);
+    if (pbes2_params.tag != 0x30 || pbes2_params.next != alg.content_end) {
+        return err(CryptoError::malformed);
+    }
+
+    // PBES2-params ::= SEQUENCE { keyDerivationFunc, encryptionScheme }
+    let kdf = try read_der_tlv(
+        enc_der,
+        pbes2_params.content_start,
+        pbes2_params.content_end
+    );
+    if (kdf.tag != 0x30) {
+        return err(CryptoError::malformed);
+    }
+    let kdf_oid = try read_der_tlv(enc_der, kdf.content_start, kdf.content_end);
+    if (kdf_oid.tag != 0x06) {
+        return err(CryptoError::malformed);
+    }
+    if (!bytes_eq(enc_der[kdf_oid.content_start..kdf_oid.content_end], &OID_PBKDF2)) {
+        return err(CryptoError::unsupported);
+    }
+    let pbkdf2_params = try read_der_tlv(enc_der, kdf_oid.next, kdf.content_end);
+    if (pbkdf2_params.tag != 0x30 || pbkdf2_params.next != kdf.content_end) {
+        return err(CryptoError::malformed);
+    }
+
+    // PBKDF2-params ::= SEQUENCE { salt OCTET STRING, iterationCount INTEGER,
+    //                              keyLength INTEGER OPTIONAL, prf AlgorithmIdentifier OPTIONAL }
+    let salt_tlv = try read_der_tlv(
+        enc_der,
+        pbkdf2_params.content_start,
+        pbkdf2_params.content_end
+    );
+    if (salt_tlv.tag != 0x04) {
+        return err(CryptoError::malformed);
+    }
+    let salt_len = salt_tlv.content_end - salt_tlv.content_start;
+    if (salt_len == 0 || salt_len > MAX_PBES2_SALT_BYTES) {
+        return err(CryptoError::invalid_length);
+    }
+    let iter_tlv = try read_der_tlv(enc_der, salt_tlv.next, pbkdf2_params.content_end);
+    if (iter_tlv.tag != 0x02) {
+        return err(CryptoError::malformed);
+    }
+    let iter_u64 = try parse_der_pos_u64(
+        enc_der,
+        iter_tlv.content_start,
+        iter_tlv.content_end
+    );
+    if (iter_u64 == 0 || iter_u64 > (MAX_PBES2_ITERATIONS as u64)) {
+        return err(CryptoError::params_out_of_range);
+    }
+
+    var cursor = iter_tlv.next;
+    var prf = Pbes2Prf::sha1;
+    if (cursor < pbkdf2_params.content_end) {
+        let opt_tlv = try read_der_tlv(enc_der, cursor, pbkdf2_params.content_end);
+        if (opt_tlv.tag == 0x02) {
+            let key_len = try parse_der_pos_u64(
+                enc_der,
+                opt_tlv.content_start,
+                opt_tlv.content_end
+            );
+            if (key_len != 32) {
+                return err(CryptoError::unsupported);
+            }
+            cursor = opt_tlv.next;
+        }
+    }
+    if (cursor < pbkdf2_params.content_end) {
+        let prf_tlv = try read_der_tlv(enc_der, cursor, pbkdf2_params.content_end);
+        if (prf_tlv.tag != 0x30 || prf_tlv.next != pbkdf2_params.content_end) {
+            return err(CryptoError::malformed);
+        }
+        let prf_oid = try read_der_tlv(enc_der, prf_tlv.content_start, prf_tlv.content_end);
+        if (prf_oid.tag != 0x06) {
+            return err(CryptoError::malformed);
+        }
+        prf = try parse_pbes2_prf(enc_der[prf_oid.content_start..prf_oid.content_end]);
+        if (prf_oid.next < prf_tlv.content_end) {
+            let prf_param = try read_der_tlv(enc_der, prf_oid.next, prf_tlv.content_end);
+            if (
+                prf_param.tag != 0x05 || prf_param.content_end != prf_param.content_start ||
+                    prf_param.next != prf_tlv.content_end
+            ) {
+                return err(CryptoError::malformed);
+            }
+        }
+    }
+
+    // encryptionScheme ::= AlgorithmIdentifier (AES-256-CBC + 16-byte IV OCTET STRING)
+    let enc_scheme = try read_der_tlv(enc_der, kdf.next, pbes2_params.content_end);
+    if (enc_scheme.tag != 0x30 || enc_scheme.next != pbes2_params.content_end) {
+        return err(CryptoError::malformed);
+    }
+    let enc_oid = try read_der_tlv(
+        enc_der,
+        enc_scheme.content_start,
+        enc_scheme.content_end
+    );
+    if (enc_oid.tag != 0x06) {
+        return err(CryptoError::malformed);
+    }
+    if (!bytes_eq(enc_der[enc_oid.content_start..enc_oid.content_end], &OID_AES_256_CBC)) {
+        return err(CryptoError::unsupported);
+    }
+    let iv_tlv = try read_der_tlv(enc_der, enc_oid.next, enc_scheme.content_end);
+    if (
+        iv_tlv.tag != 0x04 || iv_tlv.next != enc_scheme.content_end ||
+            iv_tlv.content_end - iv_tlv.content_start != 16
+    ) {
+        return err(CryptoError::malformed);
+    }
+
+    // encryptedData ::= OCTET STRING (non-empty multiple of 16 bytes for AES-256-CBC)
+    let ct_tlv = try read_der_tlv(enc_der, alg.next, outer.content_end);
+    if (ct_tlv.tag != 0x04 || ct_tlv.next != outer.content_end) {
+        return err(CryptoError::malformed);
+    }
+    let ct_len = ct_tlv.content_end - ct_tlv.content_start;
+    if (ct_len == 0 || (ct_len % 16) != 0) {
+        return err(CryptoError::malformed);
+    }
+
+    return ok(
+        Pbes2Envelope {
+            prf: prf,
+            salt_start: salt_tlv.content_start,
+            salt_end: salt_tlv.content_end,
+            iterations: iter_u64 as u32, // bounded: validated 1..=MAX_PBES2_ITERATIONS.
+            iv_start: iv_tlv.content_start,
+            ct_start: ct_tlv.content_start,
+            ct_end: ct_tlv.content_end,
+        }
+    );
+}
+
+fn prf_evp_md(prf: Pbes2Prf): (const sys::EVP_MD*)? {
+    /// SAFETY(ffi): AWS-LC `EVP_sha*()` return static immutable `EVP_MD` descriptors.
+    unsafe {
+        return match prf {
+            .sha1 => sys::EVP_sha1(),
+            .sha256 => sys::EVP_sha256(),
+            .sha384 => sys::EVP_sha384(),
+            .sha512 => sys::EVP_sha512(),
+        };
+    }
+}
+
+fn is_pkcs8_outer_der(bytes: Slice<u8>): bool {
+    let outer = match read_der_tlv(bytes, 0, bytes.len()) {
+        ok(t) => t,
+        err(_) => {
+            return false;
+        },
+    };
+    if (outer.tag != 0x30 || outer.next != bytes.len()) {
+        return false;
+    }
+    let ver = match read_der_tlv(bytes, outer.content_start, outer.content_end) {
+        ok(t) => t,
+        err(_) => {
+            return false;
+        },
+    };
+    return ver.tag == 0x02;
+}
+
+// Constant-time PKCS#7 unpadding check over `buf` (non-empty multiple of 16 bytes).
+// Visits all 16 bytes of the final block without secret-dependent branches.
+// Returns `unpadded_len` on valid padding, or `CryptoError::authentication_failed`.
+fn pkcs7_unpad_len_ct(buf: Slice<u8>): usize fails CryptoError {
+    let n = buf.len();
+    if (n == 0 || (n % 16) != 0) {
+        return err(CryptoError::authentication_failed);
+    }
+    let pad_u8 = buf[n - 1];
+    let pad = pad_u8 as usize;
+    // Check 1 <= pad <= 16 without branching on `pad`.
+    var bad: u32 = if (pad == 0 || pad > 16) { 1 } else { 0 };
+    let block_start = n - 16;
+    var i: usize = 0;
+    while (i < 16) {
+        let pos_from_end = 16 - i;
+        let in_pad: u32 = if (pos_from_end <= pad) { 1 } else { 0 };
+        let diff: u32 = (buf[block_start + i] as u32) ^ (pad_u8 as u32);
+        bad |= in_pad * diff;
+        i += 1;
+    }
+    if (bad != 0 || pad > n) {
+        return err(CryptoError::authentication_failed);
+    }
+    return ok(n - pad);
+}
+
+/// Decrypts a bounded PBES2/PKCS#8 `EncryptedPrivateKeyInfo` DER buffer (`<= MAX_DER_BYTES`)
+/// directly to raw inner PKCS#8 DER bytes wrapped in `SecretBytes`.
+/// @fails invalid_length DER or passphrase length is out of bounds or salt is invalid length.
+/// @fails params_out_of_range PBKDF2 iteration count is outside `1..=MAX_PBES2_ITERATIONS`.
+/// @fails unsupported Non-PBES2/PBKDF2/AES-256-CBC algorithm, key length, or PRF OID.
+/// @fails malformed Invalid or trailing DER structure.
+/// @fails authentication_failed Decryption, PKCS#7 unpadding, or inner PKCS#8 envelope check failed.
+/// @fails provider_failed KDF, cipher context, or buffer allocation failed.
+/// @fails bad_signature,entropy Unused on this operation; part of the shared `CryptoError` type.
+pub(pkg) fn decrypt_pkcs8_der(
+    enc_der: Slice<u8>,
+    passphrase: Slice<u8>
+): SecretBytes fails CryptoError {
+    if (enc_der.len() == 0) {
+        return err(CryptoError::malformed);
+    }
+    if (enc_der.len() > MAX_DER_BYTES) {
+        return err(CryptoError::invalid_length);
+    }
+    if (passphrase.len() == 0 || passphrase.len() > MAX_PASSPHRASE_BYTES) {
+        return err(CryptoError::invalid_length);
+    }
+    let env = try parse_pbes2_encrypted_pkcs8(enc_der);
+    let salt_len = env.salt_end - env.salt_start;
+    let ct_len = env.ct_end - env.ct_start;
+
+    init_crypto();
+    var key: u8[32] = [0; 32];
+    var kdf_ok: c_int = 0;
+    /// SAFETY(ffi): `passphrase` (`1..=MAX_PASSPHRASE_BYTES`), `salt` (`1..=MAX_PBES2_SALT_BYTES`),
+    /// `iterations` (`1..=MAX_PBES2_ITERATIONS`), and `key` (32B) are validated for `PKCS5_PBKDF2_HMAC`.
+    unsafe {
+        kdf_ok = sys::PKCS5_PBKDF2_HMAC(
+            (&raw passphrase[0]).cast<c_char>(),
+            passphrase.len(),
+            &raw enc_der[env.salt_start],
+            salt_len,
+            env.iterations,
+            prf_evp_md(env.prf),
+            32,
+            &raw mut key[0]
+        );
+    }
+    if (kdf_ok != 1) {
+        scrub_slice(&mut key[..]);
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+
+    var ctx = OwnedCipherCtx { ptr: null };
+    /// SAFETY(ffi): `OwnedCipherCtx` frees `ctx.ptr` on all exit paths.
+    unsafe {
+        ctx.ptr = sys::EVP_CIPHER_CTX_new();
+    }
+    if (ctx.ptr == null) {
+        scrub_slice(&mut key[..]);
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+
+    var init_ok: c_int = 0;
+    /// SAFETY(ffi): `ctx.ptr` is live, `key` is 32B, and `enc_der[env.iv_start..]` has >= 16B IV.
+    unsafe {
+        init_ok = sys::EVP_DecryptInit_ex(
+            ctx.ptr,
+            sys::EVP_aes_256_cbc(),
+            null,
+            &raw key[0],
+            &raw enc_der[env.iv_start]
+        );
+        if (init_ok == 1) {
+            init_ok = sys::EVP_CIPHER_CTX_set_padding(ctx.ptr, 0);
+        }
+    }
+    scrub_slice(&mut key[..]);
+    if (init_ok != 1) {
+        clear_errors();
+        return err(CryptoError::provider_failed);
+    }
+
+    var plain = ArrayList<u8>::new();
+    match plain.try_reserve(ct_len) {
+        ok() => {},
+        err(_) => {
+            return err(CryptoError::provider_failed);
+        },
+    }
+    plain.resize_zeroed(ct_len);
+    var out_len1: c_int = 0;
+    var out_len2: c_int = 0;
+    var dec_ok: c_int = 0;
+    /// SAFETY(ffi): `ct_len` is bounded (`<= MAX_DER_BYTES`) and divisible by 16; `plain` has
+    /// `ct_len` writable bytes with padding disabled so output never exceeds `ct_len`.
+    unsafe {
+        dec_ok = sys::EVP_DecryptUpdate(
+            ctx.ptr,
+            &raw mut plain.as_mut_slice()[0],
+            &raw mut out_len1,
+            &raw enc_der[env.ct_start],
+            ct_len as c_int // ffi: bounded <= MAX_DER_BYTES.
+        );
+        if (dec_ok == 1) {
+            dec_ok = sys::EVP_DecryptFinal_ex(
+                ctx.ptr,
+                (&raw mut plain.as_mut_slice()[0]).add(out_len1 as usize), // ffi: checked >= 0 below.
+                &raw mut out_len2
+            );
+        }
+    }
+    if (dec_ok != 1 || out_len1 < 0 || out_len2 != 0 || (out_len1 as usize) != ct_len) {
+        scrub_list(&mut plain);
+        clear_errors();
+        return err(CryptoError::authentication_failed);
+    }
+
+    let plain_len = match pkcs7_unpad_len_ct(plain.as_slice()) {
+        ok(n) => n,
+        err(e) => {
+            scrub_list(&mut plain);
+            return err(e);
+        },
+    };
+    if (plain_len == 0) {
+        scrub_list(&mut plain);
+        return err(CryptoError::authentication_failed);
+    }
+    // Reject wrong-passphrase CBC decrypts that accidentally pass PKCS#7 padding (~1/256) by
+    // checking for a complete outer PKCS#8 DER SEQUENCE whose first element is an INTEGER version.
+    if (!is_pkcs8_outer_der(plain.as_slice()[0..plain_len])) {
+        scrub_list(&mut plain);
+        return err(CryptoError::authentication_failed);
+    }
+    var out = ArrayList<u8>::new();
+    match out.try_reserve(plain_len) {
+        ok() => {},
+        err(_) => {
+            scrub_list(&mut plain);
+            return err(CryptoError::provider_failed);
+        },
+    }
+    out.extend_from_slice(plain.as_slice()[0..plain_len]);
+    scrub_list(&mut plain);
+    return ok(SecretBytes::from_list(move out));
+}
+
+/// Decrypts a single strictly-labeled `ENCRYPTED PRIVATE KEY` PEM block (`<= MAX_PEM_BYTES`)
+/// into plaintext PKCS#8 DER wrapped in `SecretBytes`. Never retries as unencrypted `PRIVATE KEY`.
+/// @fails invalid_length PEM, DER, passphrase, or salt length is out of bounds.
+/// @fails params_out_of_range PBKDF2 iteration count is outside `1..=MAX_PBES2_ITERATIONS`.
+/// @fails unsupported Non-PBES2/PBKDF2/AES-256-CBC algorithm, key length, or PRF OID.
+/// @fails malformed Invalid PEM block, base64, or DER structure.
+/// @fails authentication_failed Decryption, PKCS#7 unpadding, or inner PKCS#8 envelope check failed.
+/// @fails provider_failed KDF, cipher context, or buffer allocation failed.
+/// @fails bad_signature,entropy Unused on this operation; part of the shared `CryptoError` type.
+pub(pkg) fn decrypt_pkcs8_pem(
+    enc_pem: Slice<u8>,
+    passphrase: Slice<u8>
+): SecretBytes fails CryptoError {
+    let enc_der = try decode_single_pem_bytes(enc_pem, PEM_LABEL_ENCRYPTED_PRIVATE);
+    return decrypt_pkcs8_der(enc_der.expose(), passphrase);
 }
