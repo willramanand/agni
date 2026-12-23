@@ -1,5 +1,6 @@
-"""Regression tests for Kiln Batch 6 items (FR-669 f16/bf16 interpolation, FR-529 enum Clone)."""
+"""Regression tests for Kiln Batch 6 items (FR-669 f16/bf16 interpolation, FR-529 enum Clone, FR-733 bitnot shift literal width)."""
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -53,6 +54,15 @@ class KilnBatch6Tests(unittest.TestCase):
             text=True,
             timeout=120,
         )
+
+    def _check_json(self, src: Path) -> dict:
+        proc = self._run(["check", str(src), "--format", "json"])
+        return {
+            "returncode": proc.returncode,
+            "stdout": proc.stdout,
+            "stderr": proc.stderr,
+            "data": json.loads(proc.stdout) if proc.stdout.strip().startswith("{") else {},
+        }
 
     def _build_and_run(self, code: str, release: bool = False) -> subprocess.CompletedProcess[str]:
         src = self._write("main.agni", code)
@@ -353,6 +363,439 @@ fn main(): i32 {
         combined = res.stdout + res.stderr
         self.assertIn("E0102", combined)
         self.assertIn("slice::empty()", combined)
+
+    def test_fr733_bitnot_shift_literal_width_and_explicit_widen(self) -> None:
+        code = """\
+module main;
+
+@codegen::noinline
+fn without(bits: u64, bit: u32): u64 {
+    return bits & ~(1 << bit);
+}
+
+@codegen::noinline
+fn without_rev(bits: u64, bit: u32): u64 {
+    return ~(1 << bit) & bits;
+}
+
+@codegen::noinline
+fn clear_low3(bits: u64): u64 {
+    return bits & ~3;
+}
+
+@codegen::noinline
+fn pick_bit(bits: u64, bit: u32): u64 {
+    return bits & (1 << bit);
+}
+
+@codegen::noinline
+fn without_i64(bits: i64, bit: u32): i64 {
+    return bits & ~(1 << bit);
+}
+
+@codegen::noinline
+fn without_i64_rev(bits: i64, bit: u32): i64 {
+    return ~(1 << bit) & bits;
+}
+
+@codegen::noinline
+fn clear_low3_i64(bits: i64): i64 {
+    return bits & ~3;
+}
+
+@codegen::noinline
+fn pick_bit_i64(bits: i64, bit: u32): i64 {
+    return bits & (1 << bit);
+}
+
+@codegen::noinline
+fn pair128(hi: u64, lo: u64): u128 {
+    return ((hi as u128) << 64) | (lo as u128);
+}
+
+@codegen::noinline
+fn without_u128(bits: u128, bit: u32): u128 {
+    return bits & ~(1 << bit);
+}
+
+@codegen::noinline
+fn without_u128_rev(bits: u128, bit: u32): u128 {
+    return ~(1 << bit) & bits;
+}
+
+@codegen::noinline
+fn clear_low3_u128(bits: u128): u128 {
+    return bits & ~3;
+}
+
+@codegen::noinline
+fn pick_bit_u128(bits: u128, bit: u32): u128 {
+    return bits & (1 << bit);
+}
+
+@codegen::noinline
+fn nested_shl(bits: u64, bit: u32): u64 {
+    return bits & ~((1 << bit) << 1);
+}
+
+@codegen::noinline
+fn nested_add(bits: u64, bit: u32): u64 {
+    return bits & ~(1 << (bit + 1));
+}
+
+@codegen::noinline
+fn nested_shr(bits: u64, bit: u32): u64 {
+    return bits & ~((1 << bit) >> 1);
+}
+
+@codegen::noinline
+fn nested_or(bits: u64, bit: u32): u64 {
+    return bits & ~((1 << bit) | 3);
+}
+
+@codegen::noinline
+fn neg_shift(bit: u32): i64 {
+    let neg64: i64 = -(1 << bit);
+    return neg64;
+}
+
+@codegen::noinline
+fn neg_wrap_shift(bit: u32): i64 {
+    let neg64: i64 = -%(1 << bit);
+    return neg64;
+}
+
+@codegen::noinline
+fn add_neg_shift(x_i64: i64, bit: u32): i64 {
+    return x_i64 + -(1 << bit);
+}
+
+@codegen::noinline
+fn inv_neg_shift(bit: u32): i64 {
+    let inv_neg: i64 = ~(-(1 << bit));
+    return inv_neg;
+}
+
+@codegen::noinline
+fn explicit_widen_preserve(wide: u64, narrow: u32): u64 {
+    return wide & ~(narrow as u64);
+}
+
+@codegen::noinline
+fn explicit_widen_clear_upper(wide: u64, narrow: u32): u64 {
+    return wide & ((~narrow) as u64);
+}
+
+@codegen::noinline
+fn signed_widen_implicit(wide_i64: i64, narrow_i32: i32): i64 {
+    return wide_i64 & ~narrow_i32;
+}
+
+@codegen::noinline
+fn pack_unit_compat(bits: u32, slot: u32, unit: u32): u32 {
+    let shift = slot * 2;
+    let mask = 3 << shift;
+    return (bits & ~mask) | ((unit & 3) << shift);
+}
+
+fn signed_widen_explicit(wide_i64: i64, narrow_i32: i32): i64 {
+    return wide_i64 & ~(narrow_i32 as i64);
+}
+
+fn main() {
+    let all64: u64 = 0xFFFF_FFFF_FFFF_FFFF;
+    assert(without(all64, 0) == 0xFFFF_FFFF_FFFF_FFFE);
+    assert(without(all64, 1) == 0xFFFF_FFFF_FFFF_FFFD);
+    assert(without(all64, 31) == 0xFFFF_FFFF_7FFF_FFFF);
+    assert(without(all64, 32) == 0xFFFF_FFFE_FFFF_FFFF);
+    assert(without(all64, 63) == 0x7FFF_FFFF_FFFF_FFFF);
+    assert(without_rev(all64, 0) == 0xFFFF_FFFF_FFFF_FFFE);
+    assert(without_rev(all64, 1) == 0xFFFF_FFFF_FFFF_FFFD);
+    assert(without_rev(all64, 31) == 0xFFFF_FFFF_7FFF_FFFF);
+    assert(without_rev(all64, 32) == 0xFFFF_FFFE_FFFF_FFFF);
+    assert(without_rev(all64, 63) == 0x7FFF_FFFF_FFFF_FFFF);
+    assert(clear_low3(all64) == 0xFFFF_FFFF_FFFF_FFFC);
+    assert(pick_bit(all64, 0) == 0x0000_0000_0000_0001);
+    assert(pick_bit(all64, 1) == 0x0000_0000_0000_0002);
+    assert(pick_bit(all64, 31) == 0x0000_0000_8000_0000);
+    assert(pick_bit(all64, 32) == 0x0000_0001_0000_0000);
+    assert(pick_bit(all64, 63) == 0x8000_0000_0000_0000);
+
+    let all_i64: i64 = -1;
+    assert(without_i64(all_i64, 0) == -2);
+    assert(without_i64(all_i64, 1) == -3);
+    assert(without_i64(all_i64, 31) == -2147483649);
+    assert(without_i64(all_i64, 40) == -1099511627777);
+    assert(without_i64(all_i64, 62) == -4611686018427387905);
+    assert(without_i64_rev(all_i64, 0) == -2);
+    assert(without_i64_rev(all_i64, 40) == -1099511627777);
+    assert(without_i64_rev(all_i64, 62) == -4611686018427387905);
+    assert(clear_low3_i64(all_i64) == -4);
+    assert(pick_bit_i64(all_i64, 31) == 2147483648);
+    assert(pick_bit_i64(all_i64, 40) == 1099511627776);
+    assert(pick_bit_i64(all_i64, 62) == 4611686018427387904);
+
+    let all128: u128 = pair128(0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFFF);
+    assert(without_u128(all128, 0) == pair128(0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFFE));
+    assert(without_u128(all128, 1) == pair128(0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFFD));
+    assert(without_u128(all128, 31) == pair128(0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_7FFF_FFFF));
+    assert(without_u128(all128, 32) == pair128(0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFE_FFFF_FFFF));
+    assert(without_u128(all128, 63) == pair128(0xFFFF_FFFF_FFFF_FFFF, 0x7FFF_FFFF_FFFF_FFFF));
+    assert(without_u128(all128, 64) == pair128(0xFFFF_FFFF_FFFF_FFFE, 0xFFFF_FFFF_FFFF_FFFF));
+    assert(without_u128(all128, 65) == pair128(0xFFFF_FFFF_FFFF_FFFD, 0xFFFF_FFFF_FFFF_FFFF));
+    assert(without_u128(all128, 127) == pair128(0x7FFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFFF));
+    assert(without_u128_rev(all128, 64) == pair128(0xFFFF_FFFF_FFFF_FFFE, 0xFFFF_FFFF_FFFF_FFFF));
+    assert(without_u128_rev(all128, 127) == pair128(0x7FFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFFF));
+    assert(clear_low3_u128(all128) == pair128(0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFFC));
+    assert(pick_bit_u128(all128, 64) == pair128(0x0000_0000_0000_0001, 0x0000_0000_0000_0000));
+    assert(pick_bit_u128(all128, 127) == pair128(0x8000_0000_0000_0000, 0x0000_0000_0000_0000));
+
+    assert(nested_shl(all64, 32) == 0xFFFF_FFFD_FFFF_FFFF);
+    assert(nested_add(all64, 32) == 0xFFFF_FFFD_FFFF_FFFF);
+    assert(nested_shr(all64, 32) == 0xFFFF_FFFF_7FFF_FFFF);
+    assert(nested_or(all64, 32) == 0xFFFF_FFFE_FFFF_FFFC);
+    assert(neg_shift(40) == -1099511627776);
+    assert(neg_wrap_shift(40) == -1099511627776);
+    assert(add_neg_shift(1099511627780, 40) == 4);
+    assert(inv_neg_shift(40) == 1099511627775);
+
+    assert(explicit_widen_preserve(all64, 0x0000_000F) == 0xFFFF_FFFF_FFFF_FFF0);
+    assert(explicit_widen_clear_upper(all64, 0x0000_000F) == 0x0000_0000_FFFF_FFF0);
+
+    assert(signed_widen_implicit(all_i64, 15) == -16);
+    assert(signed_widen_implicit(all_i64, 15) == signed_widen_explicit(all_i64, 15));
+    assert(signed_widen_implicit(all_i64, -16) == 15);
+    assert(signed_widen_implicit(all_i64, -16) == signed_widen_explicit(all_i64, -16));
+    assert(pack_unit_compat(0x0000_000F, 1, 2) == 0x0000_000B);
+}
+"""
+        ok_src = self._write("fr733_ok.agni", code)
+        ok_check = self._check_json(ok_src)
+        self.assertEqual(ok_check["returncode"], 0, msg=f"check failed:\n{ok_check['stdout']}\n{ok_check['stderr']}")
+        self.assertEqual(
+            ok_check["data"].get("diagnostics", []),
+            [],
+            msg=f"unexpected diagnostics:\n{ok_check['stdout']}\n{ok_check['stderr']}",
+        )
+        self.assertEqual(
+            ok_check["data"].get("warnings", []),
+            [],
+            msg=f"unexpected warnings:\n{ok_check['stdout']}\n{ok_check['stderr']}",
+        )
+
+        for release in (False, True):
+            with self.subTest(release=release):
+                run = self._build_and_run(code, release=release)
+                self.assertEqual(run.returncode, 0, msg=f"stdout={run.stdout}\nstderr={run.stderr}")
+
+        rejected_cases = [
+            (
+                "wide_and_not_narrow_u32",
+                "fn f(wide: u64, narrow_u32: u32): u64 { return wide & ~narrow_u32; }\n",
+            ),
+            (
+                "not_narrow_u32_and_wide",
+                "fn f(wide: u64, narrow_u32: u32): u64 { return ~narrow_u32 & wide; }\n",
+            ),
+            (
+                "bits_and_not_narrow_u32_shl",
+                "fn f(bits: u64, narrow_u32: u32, bit: u32): u64 { return bits & ~(narrow_u32 << bit); }\n",
+            ),
+            (
+                "let_u64_not_narrow_u32",
+                "fn f(narrow_u32: u32): u64 { let x: u64 = ~narrow_u32; return x; }\n",
+            ),
+            (
+                "let_i64_not_narrow_u32",
+                "fn f(narrow_u32: u32): i64 { let x: i64 = ~narrow_u32; return x; }\n",
+            ),
+            (
+                "let_u128_not_narrow_u64",
+                "fn f(narrow_u64: u64): u128 { let x: u128 = ~narrow_u64; return x; }\n",
+            ),
+            (
+                "let_u64_not_0_as_u32",
+                "fn f(): u64 { let x: u64 = ~(0 as u32); return x; }\n",
+            ),
+        ]
+        for name, body in rejected_cases:
+            with self.subTest(rejected=name):
+                bad = self._write(f"fr733_bad_{name}.agni", f"module main;\n{body}fn main() {{}}\n")
+                res = self._check_json(bad)
+                self.assertNotEqual(res["returncode"], 0, msg=f"{name} must be rejected")
+                combined = res["stdout"] + res["stderr"]
+                self.assertIn("E0102", combined, msg=f"{name}: {combined}")
+                self.assertIn("cannot implicitly widen bitwise complement", combined, msg=f"{name}: {combined}")
+
+    def test_fr733_all_integer_widths_and_contexts(self) -> None:
+        code = """module main;
+
+@codegen::noinline
+fn check_u8(n: u32): bool {
+    let a: u8 = ~(1 << n);
+    let b: u8 = ~((1 as u8) << n);
+    return a == b;
+}
+
+@codegen::noinline
+fn check_i8(n: u32): bool {
+    let a: i8 = ~(1 << n);
+    let b: i8 = ~((1 as i8) << n);
+    return a == b;
+}
+
+@codegen::noinline
+fn check_u16(n: u32): bool {
+    let a: u16 = ~(1 << n);
+    let b: u16 = ~((1 as u16) << n);
+    return a == b;
+}
+
+@codegen::noinline
+fn check_i16(n: u32): bool {
+    let a: i16 = ~(1 << n);
+    let b: i16 = ~((1 as i16) << n);
+    return a == b;
+}
+
+@codegen::noinline
+fn check_u32(n: u32): bool {
+    let a: u32 = ~(1 << n);
+    let b: u32 = ~((1 as u32) << n);
+    return a == b;
+}
+
+@codegen::noinline
+fn check_i32(n: u32): bool {
+    let a: i32 = ~(1 << n);
+    let b: i32 = ~((1 as i32) << n);
+    return a == b;
+}
+
+@codegen::noinline
+fn check_u64(n: u32): bool {
+    let a: u64 = ~(1 << n);
+    let b: u64 = ~((1 as u64) << n);
+    return a == b;
+}
+
+@codegen::noinline
+fn check_i64(n: u32): bool {
+    let a: i64 = ~(1 << n);
+    let b: i64 = ~((1 as i64) << n);
+    return a == b;
+}
+
+@codegen::noinline
+fn check_u128(n: u32): bool {
+    let a: u128 = ~(1 << n);
+    let b: u128 = ~((1 as u128) << n);
+    return a == b;
+}
+
+@codegen::noinline
+fn check_i128(n: u32): bool {
+    let a: i128 = ~(1 << n);
+    let b: i128 = ~((1 as i128) << n);
+    return a == b;
+}
+
+@codegen::noinline
+fn take_u64(v: u64): u64 {
+    return v;
+}
+
+@codegen::noinline
+fn take_i64(v: i64): i64 {
+    return v;
+}
+
+@codegen::noinline
+fn check_contexts(flag: bool, m: u32): bool {
+    let if_u64: u64 = if (flag) { ~(1 << m) } else { 0 };
+    let if_i64: i64 = if (flag) { ~(1 << m) } else { 0 };
+    let call_u64: u64 = take_u64(~(1 << m));
+    let call_i64: i64 = take_i64(~(1 << m));
+    let sub1_u64: u64 = ~((1 << m) - 1);
+    let sub1_ref: u64 = ~(((1 as u64) << m) - 1);
+    let inv0_u64: u64 = ~(~0 << m);
+    let inv0_ref: u64 = ~((~(0 as u64)) << m);
+    let sub1_i64: i64 = ~((1 << m) - 1);
+    let sub1_i64_ref: i64 = ~(((1 as i64) << m) - 1);
+    let inv0_i64: i64 = ~(~0 << m);
+    let inv0_i64_ref: i64 = ~((~(0 as i64)) << m);
+    return if_u64 == ~((1 as u64) << m) &&
+        if_i64 == ~((1 as i64) << m) &&
+        call_u64 == ~((1 as u64) << m) &&
+        call_i64 == ~((1 as i64) << m) &&
+        sub1_u64 == sub1_ref &&
+        inv0_u64 == inv0_ref &&
+        sub1_i64 == sub1_i64_ref &&
+        inv0_i64 == inv0_i64_ref;
+}
+
+fn main() {
+    var n: u32 = 0;
+    while (n < 8) {
+        assert(check_u8(n));
+        assert(check_i8(n));
+        n += 1;
+    }
+    n = 0;
+    while (n < 16) {
+        assert(check_u16(n));
+        assert(check_i16(n));
+        n += 1;
+    }
+    n = 0;
+    while (n < 32) {
+        assert(check_u32(n));
+        assert(check_i32(n));
+        n += 1;
+    }
+    n = 0;
+    while (n < 64) {
+        assert(check_u64(n));
+        assert(check_i64(n));
+        n += 1;
+    }
+    n = 0;
+    while (n < 128) {
+        assert(check_u128(n));
+        assert(check_i128(n));
+        n += 1;
+    }
+
+    let neg1: i64 = ~(1 << (1 as u32));
+    assert(neg1 == -3);
+    let neg2: i64 = ~(1 << (2 as u32));
+    assert(neg2 == -5);
+
+    assert(check_contexts(true, 1));
+    assert(check_contexts(true, 31));
+    assert(check_contexts(true, 32));
+    assert(check_contexts(true, 40));
+    assert(check_contexts(true, 62));
+}
+"""
+        for release in (False, True):
+            with self.subTest(release=release):
+                run = self._build_and_run(code, release=release)
+                self.assertEqual(run.returncode, 0, msg=f"stdout={run.stdout}\nstderr={run.stderr}")
+
+        for name, body in (
+            ("not_u8_to_u64", "fn f(b: u8): u64 { return ~b; }\n"),
+            ("not_u16_to_u64", "fn f(b: u16): u64 { return ~b; }\n"),
+            ("not_u32_to_u64", "fn f(b: u32): u64 { return ~b; }\n"),
+            ("not_u8_to_u32", "fn f(b: u8): u32 { return ~b; }\n"),
+        ):
+            with self.subTest(rejected=name):
+                bad = self._write(f"fr733_widen_{name}.agni", f"module main;\n{body}fn main() {{}}\n")
+                res = self._check_json(bad)
+                self.assertNotEqual(res["returncode"], 0, msg=f"{name} must be rejected")
+                combined = res["stdout"] + res["stderr"]
+                self.assertIn("E0102", combined, msg=f"{name}: {combined}")
+                self.assertIn("cannot implicitly widen bitwise complement", combined, msg=f"{name}: {combined}")
 
 
 if __name__ == "__main__":

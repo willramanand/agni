@@ -2676,7 +2676,9 @@ void Checker::Coerce(E& e, const Type& target)
 {
     if (e.Get() == m_CastSite.m_Value && e->m_Kind == Expr::Kind::Cast && e->m_Type == target &&
         e->m_Args.size() == 1 && e->m_Args[0]->m_Span.m_End < e->m_Span.m_End &&
-        (e->m_Args[0]->m_Type == target || Widens(e->m_Args[0]->m_Type, target)))
+        (e->m_Args[0]->m_Type == target || Widens(e->m_Args[0]->m_Type, target)) &&
+        !(e->m_Args[0]->m_Kind == Expr::Kind::Unary && e->m_Args[0]->m_Text == "~" && e->m_Args[0]->m_Type.Integer() &&
+          !e->m_Args[0]->m_Type.SignedInt() && target.Integer() && e->m_Args[0]->m_Type != target))
     {
         e->m_RedundantCast = true;
     }
@@ -2686,6 +2688,17 @@ void Checker::Coerce(E& e, const Type& target)
     }
     if (Widens(e->m_Type, target) || (m_AllowIndexWidening && IndexWidens(e->m_Type, target)))
     {
+        if (e->m_Kind == Expr::Kind::Unary && e->m_Text == "~" && e->m_Type.Integer() && !e->m_Type.SignedInt() &&
+            target.Integer())
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "cannot implicitly widen bitwise complement '~' from '" + DisplayType(e->m_Type) +
+                                "' to '" + DisplayType(target) + "'; write '(~x) as " + DisplayType(target) +
+                                "' to zero-extend after inverting or '~(x as " + DisplayType(target) +
+                                ")' to widen before inverting",
+                            e->m_Span);
+            return;
+        }
         auto cast = MakeExpr();
         cast->m_Kind = Expr::Kind::Cast;
         cast->m_Type = target;
