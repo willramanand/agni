@@ -70,6 +70,10 @@ add_test(NAME vendor-aws-lc COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_
   "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-aws-lc" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
 set_tests_properties(vendor-aws-lc PROPERTIES LABELS "vendor;network" TIMEOUT 900
   ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
+add_test(NAME vendor-aws-lc-pqc COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_aws_lc_pqc.py"
+  "${CMAKE_CURRENT_BINARY_DIR}/test-vendor-aws-lc-pqc" "${CMAKE_CURRENT_BINARY_DIR}/vendor-cache")
+set_tests_properties(vendor-aws-lc-pqc PROPERTIES LABELS "vendor;network" TIMEOUT 900
+  ENVIRONMENT "AGNI_CLANG=${AGNI_CLANG};AGNI_LLVM_AR=${AGNI_LLVM_AR}")
 # Step 4 slice 2: upstream crypto_test + ssl_test (C++ + googletest, test-only) against the archives.
 add_test(NAME vendor-aws-lc-upstream COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/vendor/test_vendor_aws_lc_upstream.py"
