@@ -984,9 +984,29 @@ auto Machine::Select(const Expr& e) -> const MatchArm*
         {
             for (const auto& pattern : arm.m_Values)
             {
-                hit = hit ||
-                      (pattern.m_Low && pattern.m_Low->m_Constant &&
-                       k_Scrutinee.m_Bits >= Wide(*pattern.m_Low->m_Constant) && k_Scrutinee.m_Bits <= pattern.Last());
+                if (pattern.m_Low && pattern.m_Low->m_Kind == Expr::Kind::Integer &&
+                    pattern.m_Low->m_Literal == Expr::Literal::Text)
+                {
+                    if (!k_Scrutinee.m_Text)
+                    {
+                        Fail("text match scrutinee has no string value in const fn evaluation", e.m_Args[0]->m_Span);
+                        return nullptr;
+                    }
+                    const uint64_t k_Cost = k_Scrutinee.m_Text->size() == pattern.m_Low->m_Text.size()
+                                                ? std::max<uint64_t>(1, k_Scrutinee.m_Text->size())
+                                                : 1;
+                    if (!Charge(k_Cost, pattern.m_Span))
+                    {
+                        return nullptr;
+                    }
+                    hit = hit || (*k_Scrutinee.m_Text == pattern.m_Low->m_Text);
+                }
+                else
+                {
+                    hit = hit || (pattern.m_Low && pattern.m_Low->m_Constant &&
+                                  k_Scrutinee.m_Bits >= Wide(*pattern.m_Low->m_Constant) &&
+                                  k_Scrutinee.m_Bits <= pattern.Last());
+                }
             }
         }
         else if (!hit)

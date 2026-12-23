@@ -775,6 +775,54 @@ void Parser::ParseMatchPattern(MatchArm& arm)
             return;
         }
     }
+    else if (Peek().m_Kind == Token::Kind::Text)
+    {
+        const auto k_Tok = Take();
+        if (k_Tok.m_Text.empty() || k_Tok.m_Text.front() != '"')
+        {
+            if (!k_Tok.m_Text.empty() && k_Tok.m_Text.front() == '$')
+            {
+                Fail("E0003", "interpolated string literals cannot be used in match patterns", k_Tok.m_Span);
+            }
+            else if (!k_Tok.m_Text.empty() && k_Tok.m_Text.front() == 'b')
+            {
+                Fail("E0003", "byte string literals cannot be used in match patterns", k_Tok.m_Span);
+            }
+            else if (!k_Tok.m_Text.empty() && (k_Tok.m_Text.front() == 'c' || k_Tok.m_Text.front() == 'w'))
+            {
+                Fail("E0003", "C/wide string literals cannot be used in match patterns", k_Tok.m_Span);
+            }
+            else
+            {
+                Fail("E0003", "unsupported string literal in match pattern", k_Tok.m_Span);
+            }
+            return;
+        }
+        auto value = MakeExpr();
+        value->m_Kind = Expr::Kind::Integer;
+        value->m_Literal = Expr::Literal::Text;
+        value->m_Span = k_Tok.m_Span;
+        m_TextLiterals = true;
+        if (!TryDecodeText(m_Source, k_Tok, value->m_Text))
+        {
+            m_Stopped = true;
+            return;
+        }
+        if (At("..") || At("..="))
+        {
+            Fail("E0003", "range patterns are not supported for string literals", Peek().m_Span);
+            return;
+        }
+        if (At("|"))
+        {
+            Fail("E0003", "alternative `|` patterns are not supported for string literals", Peek().m_Span);
+            return;
+        }
+        MatchValuePattern pattern;
+        pattern.m_Span = k_Tok.m_Span;
+        pattern.m_Low = std::move(value);
+        arm.m_Values.push_back(std::move(pattern));
+    }
     else
     {
         // Integer / char literal, `a..=b` and half-open `a..b` (D-C220) range

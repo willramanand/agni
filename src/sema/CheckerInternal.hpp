@@ -762,6 +762,7 @@ private:
     // never overlap (E0311), so lowering may test them in any order; without `_` the patterns
     // must cover the whole domain (E0310).
     void CheckValueMatch(Expr& e, const Type& type, const std::optional<Type>& expected, bool statementContext);
+    void CheckTextMatch(Expr& e, const Type& type, const std::optional<Type>& expected, bool statementContext);
     // These shortcuts take one unqualified type and a member. The parser keeps
     // both separators as dots in text, but `::` always requires module lookup.
     static auto SimpleTypeMemberCall(const Expr& e) -> bool;

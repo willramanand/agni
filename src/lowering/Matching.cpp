@@ -268,6 +268,174 @@ auto Backend::MatchingValues(const Expr& e, const Addr& dest) -> Value
     }
     return result;
 }
+// Ordered literal match on StringView: evaluates scrutinee once, compares byte length and
+// (for non-empty literals) inline-compares bytes against immutable NUL-preserving constants in arm order.
+auto Backend::TextMatch(const Expr& e, const Addr& dest) -> Value
+{
+    const Value k_Slice = m_Fn.Load(m_Fn.Field(View(*e.m_Args[0]), 0));
+    Consume(*e.m_Args[0]);
+    if (HasFailure())
+    {
+        return {};
+    }
+    const Value k_SubjPtr = m_Fn.Extract(k_Slice, 0);
+    const Value k_SubjLen = m_Fn.Extract(k_Slice, 1);
+    const auto k_I8 = m_Types.I8();
+    const auto k_I64 = m_Types.I64();
+    const auto k_Zero64 = m_Fn.Integer(k_I64, "0");
+    const auto k_One64 = m_Fn.Integer(k_I64, "1");
+    const auto k_End = Label();
+    std::vector<std::string> arms(e.m_Arms.size());
+    for (auto& armLabel : arms)
+    {
+        armLabel = Label();
+    }
+    Addr idxSlot;
+    bool hasWildcard = false;
+    for (size_t i = 0; i < e.m_Arms.size(); ++i)
+    {
+        const auto& arm = *e.m_Arms[i];
+        if (arm.m_Guard)
+        {
+            FailInternal("internal error: guarded StringView match arm");
+            return {};
+        }
+        if (arm.m_Wildcard)
+        {
+            hasWildcard = true;
+            Jump(arms[i]);
+            break;
+        }
+        if (arm.m_Values.size() != 1 || !arm.m_Values[0].m_Low ||
+            arm.m_Values[0].m_Low->m_Kind != Expr::Kind::Integer ||
+            arm.m_Values[0].m_Low->m_Literal != Expr::Literal::Text)
+        {
+            FailInternal("internal error: invalid StringView match pattern");
+            return {};
+        }
+        const std::string& litBytes = arm.m_Values[0].m_Low->m_Text;
+        const auto k_Next = Label();
+        const auto k_LitLen = m_Fn.Integer(k_I64, std::to_string(litBytes.size()));
+        const auto k_LenEq = m_Fn.Icmp(Pred::Eq, k_SubjLen, k_LitLen);
+        if (litBytes.empty())
+        {
+            m_Fn.Br(k_LenEq, arms[i], k_Next);
+        }
+        else
+        {
+            if (!idxSlot.m_Ptr)
+            {
+                idxSlot = m_Fn.StackSlot("%tm.idx." + k_End, k_I64);
+            }
+            const auto k_Pre = Label();
+            const auto k_Loop = Label();
+            const auto k_Step = Label();
+            m_Fn.Br(k_LenEq, k_Pre, k_Next);
+            Begin(k_Pre);
+            (void)TextGlobalName(litBytes);
+            const auto k_LitPtr = m_TextConstants.at(litBytes).first.Value(m_Types);
+            m_Fn.Store(k_Zero64, idxSlot);
+            Jump(k_Loop);
+            Begin(k_Loop);
+            const auto k_Idx = m_Fn.Load(idxSlot);
+            const auto k_SPtr = m_Fn.PointerOffset(k_SubjPtr, k_I8, k_Idx, true);
+            const auto k_LPtr = m_Fn.PointerOffset(k_LitPtr, k_I8, k_Idx, true);
+            const auto k_SByte = m_Fn.RawLoad(k_I8, k_SPtr, 1, false);
+            const auto k_LByte = m_Fn.RawLoad(k_I8, k_LPtr, 1, false);
+            m_Fn.Br(m_Fn.Icmp(Pred::Eq, k_SByte, k_LByte), k_Step, k_Next);
+            Begin(k_Step);
+            const auto k_NextIdx = m_Fn.Binary(BinOp::Add, k_Idx, k_One64);
+            const auto k_Done = m_Fn.Icmp(Pred::Eq, k_NextIdx, k_LitLen);
+            m_Fn.Store(k_NextIdx, idxSlot);
+            m_Fn.Br(k_Done, arms[i], k_Loop);
+        }
+        Begin(k_Next);
+    }
+    if (!hasWildcard)
+    {
+        const auto k_Invalid = Label();
+        Jump(k_Invalid);
+        Begin(k_Invalid);
+        m_Fn.Unreachable();
+    }
+    auto outerTemporaries = m_PendingTemporaries;
+    if (e.m_StatementMatch)
+    {
+        m_Scopes.emplace_back();
+        for (const auto& resource : m_PendingTemporaries)
+        {
+            m_Scopes.back().emplace_back(resource);
+        }
+        m_PendingTemporaries.clear();
+        outerTemporaries.clear();
+    }
+    std::vector<std::pair<Value, std::string>> incoming;
+    bool normal = false;
+    for (size_t armIndex = 0; armIndex < e.m_Arms.size(); ++armIndex)
+    {
+        const auto& arm = *e.m_Arms[armIndex];
+        Begin(arms[armIndex]);
+        m_PendingTemporaries = outerTemporaries;
+        m_Scopes.emplace_back();
+        Value result;
+        if (arm.m_Body)
+        {
+            ArmStatements(arm);
+        }
+        if (arm.m_Expr && !m_Fn.Ended())
+        {
+            if (arm.m_Terminates)
+            {
+                NeverArm(*arm.m_Expr);
+            }
+            else if (dest)
+            {
+                Into(*arm.m_Expr, dest);
+                Consume(*arm.m_Expr);
+            }
+            else
+            {
+                result = Expression(*arm.m_Expr);
+                Consume(*arm.m_Expr);
+            }
+        }
+        if (!m_Fn.Ended())
+        {
+            while (m_PendingTemporaries.size() > outerTemporaries.size())
+            {
+                GuardedDrop(m_PendingTemporaries.back());
+                m_PendingTemporaries.pop_back();
+            }
+            CleanupFrom(m_Scopes.size() - 1);
+            incoming.emplace_back(result, m_Fn.Current());
+            normal = true;
+            Jump(k_End);
+        }
+        m_Scopes.pop_back();
+    }
+    m_PendingTemporaries = std::move(outerTemporaries);
+    if (!normal)
+    {
+        if (e.m_StatementMatch)
+        {
+            m_Scopes.pop_back();
+        }
+        m_Fn.SetEnded(true);
+        return {};
+    }
+    Begin(k_End);
+    Value result;
+    if (!dest && e.m_Type.m_Name != "void")
+    {
+        result = m_Fn.Phi(Ir(e.m_Type), incoming);
+    }
+    if (e.m_StatementMatch)
+    {
+        CleanupFrom(m_Scopes.size() - 1);
+        m_Scopes.pop_back();
+    }
+    return result;
+}
 auto Backend::MatchFieldPath(Addr base, const std::vector<size_t>& path, size_t from) -> Addr
 {
     for (size_t i = from; i < path.size(); ++i)
@@ -579,6 +747,10 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
     if (e.m_Args[0]->m_Type.Integer() || e.m_Args[0]->m_Type.Character() || e.m_Args[0]->m_Type == Type{"bool"})
     {
         return MatchingValues(e, dest);
+    }
+    if (e.m_Args[0]->m_Type.StringView())
+    {
+        return TextMatch(e, dest);
     }
     const bool k_Borrowed = e.m_Args[0]->m_Type.Reference();
     const auto& type = k_Borrowed ? *e.m_Args[0]->m_Type.m_Element : e.m_Args[0]->m_Type;

@@ -767,6 +767,7 @@ class Backend
     auto Matching(const Expr& e, const Addr& dest = {}) -> Value;
     auto MatchingStruct(const Expr& e, const Addr& dest = {}) -> Value;
     auto MatchingValues(const Expr& e, const Addr& dest = {}) -> Value;
+    auto TextMatch(const Expr& e, const Addr& dest = {}) -> Value;
     void ArmStatements(const MatchArm& arm);
     void NeverArm(const Expr& value);
     auto MatchFieldPath(Addr base, const std::vector<size_t>& path, size_t from = 0) -> Addr;

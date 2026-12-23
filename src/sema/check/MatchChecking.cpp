@@ -1568,6 +1568,40 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
         }
         e.m_Arms = std::move(expanded);
     }
+    const bool k_HasTextPattern =
+        std::ranges::any_of(e.m_Arms,
+                            [](const auto& arm)
+                            {
+                                return arm && std::ranges::any_of(arm->m_Values,
+                                                                  [](const auto& v)
+                                                                  {
+                                                                      return v.m_Low &&
+                                                                             v.m_Low->m_Kind == Expr::Kind::Integer &&
+                                                                             v.m_Low->m_Literal == Expr::Literal::Text;
+                                                                  });
+                            });
+    if (e.m_Args[0]->m_Type.StringView())
+    {
+        CheckTextMatch(e, e.m_Args[0]->m_Type, expected, statementContext);
+        return;
+    }
+    if (k_HasTextPattern)
+    {
+        const Type& subjectType = e.m_Args[0]->m_Type;
+        std::string msg = "text literal match patterns require an exact StringView scrutinee, found '" +
+                          DisplayType(subjectType) + "'";
+        if (subjectType.Reference() && subjectType.m_Element && subjectType.m_Element->StringView())
+        {
+            msg += "; dereference it with `*`";
+        }
+        else if (subjectType.m_Form == Type::Form::Named &&
+                 (subjectType.m_Name == "String" || subjectType.m_Name.Str().ends_with(".String")))
+        {
+            msg += "; call `.view()` first";
+        }
+        FailNonthrowing(m_S, "E0102", std::move(msg), e.m_Args[0]->m_Span);
+        return;
+    }
     if (type.Integer() || type.Character() || (type.m_Form == Type::Form::Named && type.m_Name == "bool"))
     {
         CheckValueMatch(e, type, expected, statementContext);
@@ -2411,6 +2445,106 @@ void Checker::CheckValueMatch(Expr& e, const Type& type, const std::optional<Typ
     matches.Check(m_Program, m_S, type, wildcard, e.m_Span);
     if (Aborted())
     {
+        return;
+    }
+    e.m_Type = common.value_or(Type{"void"});
+    e.m_Terminates = allReturn;
+}
+
+void Checker::CheckTextMatch(Expr& e, const Type& type, const std::optional<Type>& expected, bool statementContext)
+{
+    bool allReturn = true;
+    std::optional<Type> common = expected;
+    if (!common && !statementContext && m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    {
+        bool aborted = false;
+        common = ScanArmPeerType(
+            e.m_Arms, true,
+            [&](const E& expr)
+            {
+                return IsNeverArmCall(expr, aborted);
+            },
+            [&](const E& expr)
+            {
+                const PeerHintScope k_Scope(m_InferHint);
+                auto h = Hint(expr);
+                aborted = Aborted();
+                return h;
+            },
+            aborted);
+        if (aborted)
+        {
+            return;
+        }
+    }
+    bool wildcardSeen = false;
+    Span wildcardSpan{};
+    std::map<std::string, Span> seen;
+    for (auto& arm : e.m_Arms)
+    {
+        if (wildcardSeen)
+        {
+            Diagnostic diag{"E0311", "unreachable match arm", arm->m_Span, m_S.Locate(arm->m_Span)};
+            diag.m_Related.emplace_back(m_S.Locate(wildcardSpan), "wildcard already matched here");
+            RecordStop(m_S, std::move(diag));
+            return;
+        }
+        if (arm->m_Wildcard)
+        {
+            if (arm->m_Guard)
+            {
+                FailNonthrowing(m_S, "E0102", "guards are not supported on text match arms", arm->m_Guard->m_Span);
+                return;
+            }
+            wildcardSeen = true;
+            wildcardSpan = arm->m_Span;
+        }
+        else
+        {
+            if (arm->m_Guard)
+            {
+                FailNonthrowing(m_S, "E0102", "guards are not supported on text match arms", arm->m_Guard->m_Span);
+                return;
+            }
+            if (!arm->m_Bindings.empty() || arm->m_Pattern || !arm->m_Variant.empty() || arm->m_IsStructPattern ||
+                arm->m_Values.size() != 1 || arm->m_Values[0].m_High || !arm->m_Values[0].m_Low ||
+                arm->m_Values[0].m_Low->m_Kind != Expr::Kind::Integer ||
+                arm->m_Values[0].m_Low->m_Literal != Expr::Literal::Text)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "a StringView match takes non-interpolated string literal arms or a final `_`",
+                                arm->m_Span);
+                return;
+            }
+            auto& pat = arm->m_Values[0];
+            pat.m_Low->m_Type = type;
+            const auto [k_It, k_Inserted] = seen.emplace(pat.m_Low->m_Text, pat.m_Span);
+            if (!k_Inserted)
+            {
+                Diagnostic diag{"E0311", "this text value already has an arm", pat.m_Span, m_S.Locate(pat.m_Span)};
+                diag.m_Related.emplace_back(m_S.Locate(k_It->second), "first matched here");
+                RecordStop(m_S, std::move(diag));
+                return;
+            }
+        }
+        m_Scopes.Push();
+        const struct ScopePop
+        {
+            decltype(m_Scopes)& m_S;
+            ~ScopePop()
+            {
+                m_S.Pop();
+            }
+        } k_ArmScope{m_Scopes};
+        MatchArmBody(*arm, common, statementContext, allReturn, e.m_Text == "if let");
+        if (Aborted())
+        {
+            return;
+        }
+    }
+    if (!wildcardSeen)
+    {
+        FailNonthrowing(m_S, "E0310", "a text match needs a final wildcard", e.m_Span);
         return;
     }
     e.m_Type = common.value_or(Type{"void"});

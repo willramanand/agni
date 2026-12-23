@@ -387,6 +387,7 @@ foreach(suite IN ITEMS
     kiln_batch6_eq
     kiln_batch6_guard
     kiln_batch6_update
+    kiln_batch6_text_match
     pqc_primitives
     pqc_tls_http
     pqc_x509_tls_auth

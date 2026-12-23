@@ -3893,6 +3893,16 @@ fn match_pattern(src: StringView, p: &mut Layout) {
             (typed_struct_pattern_follows(src, p) && range_pattern_at(src, p) == false)
     ) {
         sub_match_pattern(src, p);
+    } else if (lex::code(p.tok.kind) == 5) {
+        if (src.byte(p.tok.start) != b'"') {
+            fail(p);
+            return;
+        }
+        take(src, p);
+        if (at(src, p, "..") || at(src, p, "..=") || at(src, p, "|")) {
+            fail(p);
+            return;
+        }
     } else {
         while (p.failed == 0) {
             pattern_literal(src, p);
