@@ -28,6 +28,7 @@ auto InitializeTarget(const LlvmApi& api, std::string_view triple) -> bool
             api.m_LlvmInitializeX86Target();
             api.m_LlvmInitializeX86TargetMc();
             api.m_LlvmInitializeX86AsmPrinter();
+            api.m_LlvmInitializeX86AsmParser();
             return true;
         }();
         return k_X86;
@@ -40,6 +41,7 @@ auto InitializeTarget(const LlvmApi& api, std::string_view triple) -> bool
             api.m_LlvmInitializeAArch64Target();
             api.m_LlvmInitializeAArch64TargetMc();
             api.m_LlvmInitializeAArch64AsmPrinter();
+            api.m_LlvmInitializeAArch64AsmParser();
             return true;
         }();
         return k_Aarch64;
@@ -52,6 +54,7 @@ auto InitializeTarget(const LlvmApi& api, std::string_view triple) -> bool
             api.m_LlvmInitializeRiscvTarget();
             api.m_LlvmInitializeRiscvTargetMc();
             api.m_LlvmInitializeRiscvAsmPrinter();
+            api.m_LlvmInitializeRiscvAsmParser();
             return true;
         }();
         return k_Riscv;

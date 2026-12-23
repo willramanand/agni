@@ -146,6 +146,7 @@ private:
     std::string m_Datalayout, m_Triple;
     // Mach-O has no COMDATs: a `linkonce_odr` definition there carries none.
     bool m_Comdats;
+    bool m_DeclaredX86Pause = false;
     std::ostringstream m_TypeDefs, m_Globals, m_Declarations, m_Code, m_Frame, m_Body;
     // Every operand's spelling; a deque keeps the addresses Refs hold.
     std::deque<std::string> m_Strings;

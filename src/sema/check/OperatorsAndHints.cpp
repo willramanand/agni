@@ -939,6 +939,7 @@ auto Checker::TryDerefStep(E& receiverExpr, Span span) -> bool
     call->m_Kind = Expr::Kind::MethodCall;
     call->m_Text = "deref";
     call->m_Span = receiverExpr->m_Span;
+    receiverExpr->m_Prechecked = true;
     call->m_Args.push_back(std::move(receiverExpr));
     m_OperatorMethods[call.Get()] = read;
     m_Links.RecordSyntheticCall(call.Get());

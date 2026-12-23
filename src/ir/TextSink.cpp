@@ -467,7 +467,12 @@ void TextSink::SpinLoop()
 {
     if (m_Triple.starts_with("x86_64") || m_Triple.starts_with("i686") || m_Triple.starts_with("i386"))
     {
-        Line("call void asm sideeffect \"pause\", \"~{memory}\"()");
+        if (!m_DeclaredX86Pause)
+        {
+            m_DeclaredX86Pause = true;
+            m_Declarations << "declare void @llvm.x86.sse2.pause()\n";
+        }
+        Line("call void @llvm.x86.sse2.pause()");
         return;
     }
     if (m_Triple.starts_with("aarch64") || m_Triple.starts_with("arm64"))

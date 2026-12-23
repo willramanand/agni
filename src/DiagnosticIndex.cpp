@@ -21,6 +21,13 @@ constexpr DiagnosticCode k_DiagnosticCodes[] = {
 };
 #undef DIAGNOSTIC
 constexpr size_t k_MaxExplainCode = 16;
+constexpr std::string_view k_W0925SuppressionHelp =
+    "silence with `// allow(W0925)`, `// allow(lossy_cast)`, `// nolint`, `// lint:ignore`, or a comment containing "
+    "one of (word-prefix match): intentional, deliberate, by design, on purpose, expected, truncat, wrap, lossy, "
+    "narrow, sign, clamp, clamped, bounded, bounds, range, below, above, at most, at least, never negative, "
+    "non-negative, nonnegative, positive, maximum, minimum, <=, >=, < , fits, checked, verified, invariant, "
+    "guaranteed, exact, known, safe, safety, bit, reinterp, provenance, ffi, abi, c_int, c_size, syscall, win32, "
+    "posix";
 } // namespace
 
 auto ExplainDiagnostic(std::string_view code) -> std::optional<DiagnosticExplanation>
@@ -98,6 +105,12 @@ auto ExplainText(const DiagnosticExplanation& explanation) -> std::string
     out += ": ";
     out += explanation.m_Meaning;
     out += '\n';
+    if (explanation.m_Code == "W0925")
+    {
+        out += "  suppress: ";
+        out += k_W0925SuppressionHelp;
+        out += '\n';
+    }
     for (const auto& chapter : explanation.m_Chapters)
     {
         out += "  manual: " + ChapterLabel(chapter) + " (docs/manual/" + chapter.m_File;
@@ -120,6 +133,11 @@ auto ExplainMarkdown(const DiagnosticExplanation& explanation, std::string_view 
     out += explanation.m_Code;
     out += "**: ";
     out += explanation.m_Meaning;
+    if (explanation.m_Code == "W0925")
+    {
+        out += "\n\nSuppress: ";
+        out += k_W0925SuppressionHelp;
+    }
     for (const auto& chapter : explanation.m_Chapters)
     {
         out += "\n\nManual: ";
@@ -160,6 +178,16 @@ auto ExplainTextFormatted(const DiagnosticExplanation& explanation, bool color) 
     out += explanation.m_Meaning;
     out += k_P.m_Reset;
     out += '\n';
+    if (explanation.m_Code == "W0925")
+    {
+        out += "  ";
+        out += k_P.m_CyanBold;
+        out += "suppress:";
+        out += k_P.m_Reset;
+        out += ' ';
+        out += k_W0925SuppressionHelp;
+        out += '\n';
+    }
     for (const auto& chapter : explanation.m_Chapters)
     {
         out += "  ";

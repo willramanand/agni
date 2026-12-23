@@ -284,7 +284,17 @@ auto CommentAllows(std::string_view rawComment, std::string_view lowerCode, std:
     }
     for (const auto k_Kw : extraKeywords)
     {
-        if (ContainsWordPrefix(k_Lower, k_Kw))
+        const unsigned char k_Head = k_Kw.empty() ? 0U : static_cast<unsigned char>(k_Kw.front());
+        const bool k_AlphaNum = (k_Head >= 'a' && k_Head <= 'z') || (k_Head >= 'A' && k_Head <= 'Z') ||
+                                (k_Head >= '0' && k_Head <= '9') || k_Head == '_';
+        if (!k_Kw.empty() && !k_AlphaNum)
+        {
+            if (k_Lower.find(k_Kw) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        else if (ContainsWordPrefix(k_Lower, k_Kw))
         {
             return true;
         }

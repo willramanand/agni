@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -505,6 +506,9 @@ void RejectMarkerBound(const Program& program, Source& source, Span span, const 
 {
     const bool k_Share = bound == "Share";
     const bool k_ReloadSafe = bound == "ReloadSafe";
+    const MarkerKind k_Kind = k_Share        ? MarkerKind::Share
+                              : k_ReloadSafe ? MarkerKind::ReloadSafe
+                                             : MarkerKind::Transfer;
     auto diagnostic =
         DiagnosticRules::Error(source,
                                k_Share        ? DiagnosticRules::k_ShareBound
@@ -520,16 +524,99 @@ void RejectMarkerBound(const Program& program, Source& source, Span span, const 
         walk.m_Origins = &diagnostic.m_Facts->m_Origin;
     }
     std::string why;
-    MarkerRule(program, argument,
-               k_Share        ? MarkerKind::Share
-               : k_ReloadSafe ? MarkerKind::ReloadSafe
-                              : MarkerKind::Transfer,
-               walk, &why);
+    MarkerRule(program, argument, k_Kind, walk, &why);
     if (!why.empty())
     {
         diagnostic.m_Message += ": " + why;
     }
     diagnostic.m_Message += hint;
+    // FR-307: if a closure env failed because disjoint field capture extracted a field
+    // separately from a struct that may carry an `unsafe Share`/`Transfer`/`ReloadSafe`
+    // impl, explain how to capture the whole value instead.
+    std::vector<std::string> captureNotes;
+    if (program.m_Structures)
+    {
+        MarkerKind fieldKind = k_Kind;
+        const Type* cur = &argument;
+        while (cur && (cur->Reference() || cur->m_Form == Type::Form::Owner) && cur->m_Element)
+        {
+            if (cur->m_Form == Type::Form::SharedReference && fieldKind == MarkerKind::Transfer)
+            {
+                fieldKind = MarkerKind::Share;
+            }
+            cur = cur->m_Element.get();
+        }
+        const std::string_view k_FieldBound = fieldKind == MarkerKind::Share        ? "Share"
+                                              : fieldKind == MarkerKind::ReloadSafe ? "ReloadSafe"
+                                                                                    : "Transfer";
+        if (cur && cur->m_Form == Type::Form::Named)
+        {
+            if (const auto k_StructIt = program.m_Structures->find(cur->m_Name.Str());
+                k_StructIt != program.m_Structures->end() && k_StructIt->second)
+            {
+                const Structure& env = *k_StructIt->second;
+                const Structure* envRoot = env.m_InstanceOf ? env.m_InstanceOf : &env;
+                if (envRoot->m_Closure)
+                {
+                    for (const auto& field : env.m_Fields)
+                    {
+                        if (MarkerType(program, field.m_Type, fieldKind))
+                        {
+                            continue;
+                        }
+                        for (const auto& cap : envRoot->m_Closure->m_ClosureCaptures)
+                        {
+                            if (cap.m_Name != field.m_Name || cap.m_Path.empty())
+                            {
+                                continue;
+                            }
+                            const std::string_view k_CapRoot = cap.RootName();
+                            if (cap.m_Path.size() <= k_CapRoot.size() + 1)
+                            {
+                                continue;
+                            }
+                            const std::string_view k_CapSuffix(cap.m_Path.data() + k_CapRoot.size() + 1,
+                                                               cap.m_Path.size() - k_CapRoot.size() - 1);
+                            const std::string_view k_Borrow =
+                                (!cap.m_Moved && field.m_Type.m_Form == Type::Form::MutableReference) ? "&mut " : "&";
+                            std::string note = "closure captured field '";
+                            note += cap.m_Path;
+                            note += "' separately instead of '";
+                            note += k_CapRoot;
+                            note += "', so a ";
+                            note += k_FieldBound;
+                            note += " impl on '";
+                            note += k_CapRoot;
+                            note += "' does not apply; bind `let whole = ";
+                            note += k_Borrow;
+                            note += k_CapRoot;
+                            note += ";` before the closure and read `whole.";
+                            note += k_CapSuffix;
+                            note += "` inside, or capture with `fn [move ";
+                            note += k_CapRoot;
+                            note += "](..)`";
+                            captureNotes.push_back(std::move(note));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (!captureNotes.empty())
+    {
+        for (const auto& note : captureNotes)
+        {
+            diagnostic.m_Message += "; ";
+            diagnostic.m_Message += note;
+        }
+        if (diagnostic.m_Facts)
+        {
+            for (auto& note : captureNotes)
+            {
+                diagnostic.m_Facts->m_Notes.push_back(std::move(note));
+            }
+        }
+    }
     if (diagnostic.m_Facts)
     {
         auto& origins = diagnostic.m_Facts->m_Origin;

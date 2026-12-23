@@ -377,7 +377,10 @@ foreach(suite IN ITEMS
     kiln_batch3_codegen_simd
     kiln_batch3_sema_syntax
     kiln_batch3_borrows
-    kiln_batch3_stdlib)
+    kiln_batch3_stdlib
+    kiln_batch4_llvm_fmt
+    kiln_batch4_sema
+    kiln_batch4_lint)
   string(REPLACE "_" "-" test_name "${suite}")
   add_test(NAME "${test_name}" COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${suite}.py"
     "$<TARGET_FILE:agni>")

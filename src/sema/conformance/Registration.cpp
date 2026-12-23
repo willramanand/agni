@@ -1487,7 +1487,7 @@ void ConformanceRegistration::CheckListed(Unit& unit, Source* operationSource)
                                                      MissingRequirement::Kind::AssocType, r.m_Name,
                                                      DisplayType(target) + k_ConfSep + k_Path +
                                                          " is missing associated type '" + r.m_Name + "'; add `type " +
-                                                         decl.m_Target.m_Name.Str() + '.' + r.m_Name + " = ..;`",
+                                                         decl.m_Target.m_Name.Str() + "::" + r.m_Name + " = ..;`",
                                                      decl.m_Span),
                                                  r.m_Span, "associated type declared here");
                     }

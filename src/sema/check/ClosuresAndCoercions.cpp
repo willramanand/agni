@@ -1580,24 +1580,27 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
         {
             const auto k_Dot = rest.find('.');
             const auto k_Seg = k_Dot == std::string_view::npos ? rest : rest.substr(0, k_Dot);
-            while (curType.Reference() && !curType.InterfaceReference() && curType.m_Element)
+            Type stepType = curType;
+            bool stepMut = curMut;
+            bool stepSawShared = sawSharedRef;
+            while (stepType.Reference() && !stepType.InterfaceReference() && stepType.m_Element)
             {
-                if (curType.m_Form == Type::Form::SharedReference)
+                if (stepType.m_Form == Type::Form::SharedReference)
                 {
-                    sawSharedRef = true;
-                    curMut = false;
+                    stepSawShared = true;
+                    stepMut = false;
                 }
                 else
                 {
-                    curMut = !sawSharedRef;
+                    stepMut = !stepSawShared;
                 }
-                curType = *curType.m_Element;
+                stepType = *stepType.m_Element;
             }
-            if (curType.m_Form != Type::Form::Named || curType.FnPointer())
+            if (stepType.m_Form != Type::Form::Named || stepType.FnPointer())
             {
                 break;
             }
-            const auto k_StructIt = m_Program.m_Structures->find(curType.m_Name.Str());
+            const auto k_StructIt = m_Program.m_Structures->find(stepType.m_Name.Str());
             if (k_StructIt == m_Program.m_Structures->end() || !k_StructIt->second)
             {
                 break;
@@ -1636,6 +1639,8 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
             outPath.push_back('.');
             outPath.append(k_Seg);
             curType = k_FieldIt->m_Type;
+            curMut = stepMut;
+            sawSharedRef = stepSawShared;
             rest = k_Dot == std::string_view::npos ? std::string_view{} : rest.substr(k_Dot + 1);
         }
         outType = curType;

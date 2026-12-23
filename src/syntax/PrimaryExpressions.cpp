@@ -98,6 +98,10 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
     if (t.m_Text == "@" && !At("build"))
     {
         --m_Position;
+        if (m_Layout && !m_Layout->m_Tokens.empty())
+        {
+            m_Layout->m_Tokens.pop_back();
+        }
         size_t annotationStart = t.m_Span.m_Start;
         const auto k_Hint = ParseClosureInlineHint(annotationStart);
         if (m_Stopped || !k_Hint)

@@ -398,17 +398,30 @@ void CheckLossyCastExpr(const Program& program, const Source& source, const Sour
         return;
     }
     static constexpr std::initializer_list<std::string_view> k_CastWords = {
-        "truncat",    "wrap",  "lossy", "narrow",  "sign",   "clamped", "clamp", "bounded",
-        "bounds",     "range", "fits",  "checked", "safe",   "safety",  "bit",   "reinterp",
-        "provenance", "ffi",   "abi",   "c_int",   "c_size", "syscall", "win32", "posix",
+        "truncat",      "wrap",        "lossy",      "narrow",   "sign",
+        "clamped",      "clamp",       "bounded",    "bounds",   "range",
+        "below",        "above",       "at most",    "at least", "never negative",
+        "non-negative", "nonnegative", "positive",   "maximum",  "minimum",
+        "<=",           ">=",          "< ",         "fits",     "checked",
+        "verified",     "invariant",   "guaranteed", "exact",    "known",
+        "safe",         "safety",      "bit",        "reinterp", "provenance",
+        "ffi",          "abi",         "c_int",      "c_size",   "syscall",
+        "win32",        "posix",
     };
     if (HasIntentionalComment(source, index, e.m_Span, "W0925", "lossy_cast", k_CastWords))
     {
         return;
     }
+    static constexpr std::string_view k_W0925SuppressionHelp =
+        "silence with `// allow(W0925)`, `// allow(lossy_cast)`, `// nolint`, `// lint:ignore`, or a comment "
+        "containing one of (word-prefix match): intentional, deliberate, by design, on purpose, expected, truncat, "
+        "wrap, lossy, narrow, sign, clamp, clamped, bounded, bounds, range, below, above, at most, at least, never "
+        "negative, non-negative, nonnegative, positive, maximum, minimum, <=, >=, < , fits, checked, verified, "
+        "invariant, guaranteed, exact, known, safe, safety, bit, reinterp, provenance, ffi, abi, c_int, c_size, "
+        "syscall, win32, posix";
     EmitLint(source, out, "W0925",
              reason + " cast `" + DisplayDiagnosticType(program, src) + " as " + DisplayDiagnosticType(program, dst) +
-                 "`",
+                 "` (" + std::string(k_W0925SuppressionHelp) + ")",
              e.m_Span);
 }
 

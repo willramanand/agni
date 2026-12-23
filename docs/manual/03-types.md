@@ -1121,4 +1121,10 @@ fn main(): u8 {
   `StringView`, `CStr`, or `WStr`; mark the enclosing wrapper `ref struct` or store an owned `String`.
 - **Lint catches both extra and risky `as` casts (`W0921`, `W0925`).** Under `--lint`, an `as T` that
   merely widens an argument or return value emits `W0921`, while narrowing, sign-changing, float-to-int,
-  or pointer/integer `as` casts without an explanatory comment emit `W0925`.
+  or pointer/integer `as` casts without an explanatory comment emit `W0925`. Silence `W0925` with
+  `// allow(W0925)`, `// allow(lossy_cast)`, `// nolint`, `// lint:ignore`, or a comment containing one of
+  (word-prefix match): `intentional`, `deliberate`, `by design`, `on purpose`, `expected`, `truncat`,
+  `wrap`, `lossy`, `narrow`, `sign`, `clamp`, `clamped`, `bounded`, `bounds`, `range`, `below`, `above`,
+  `at most`, `at least`, `never negative`, `non-negative`, `nonnegative`, `positive`, `maximum`, `minimum`, `<=`,
+  `>=`, `< `, `fits`, `checked`, `verified`, `invariant`, `guaranteed`, `exact`, `known`, `safe`, `safety`,
+  `bit`, `reinterp`, `provenance`, `ffi`, `abi`, `c_int`, `c_size`, `syscall`, `win32`, `posix`.
