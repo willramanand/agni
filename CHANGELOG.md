@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.13.0
+
+- fix(std::fs): place fallback comment on err arm in posix\_root\_dir\_open\_err for W0928 ([2ca65512e](https://github.com/willramanand/agni/commit/2ca65512e24cbc969f4aa1656b9e93223deea6b7))
+- refactor(std::fs): extract posix\_root\_dir\_open\_err and update stdlib audit limits ([5602f9bcc](https://github.com/willramanand/agni/commit/5602f9bcc8f716960bd16eb8b2a770b771cefcdf))
+- fix(std::fs): map ENOTDIR on symlink in POSIX Root::open to permission\_denied ([a4ff6222b](https://github.com/willramanand/agni/commit/a4ff6222b9a337e77f393dd33a865da37670e987))
+- fix(std::fs): zero OS error code on Root symlink/escape policy denials ([85a3e8749](https://github.com/willramanand/agni/commit/85a3e87490cc79a492240a11dd304c8b5fe67ceb))
+- fix(std,tests,docs): reject directories in POSIX Root.open\_file, add Describe on collection/protected errors, and sync CI test fixtures ([4d8aeab4a](https://github.com/willramanand/agni/commit/4d8aeab4adb91ea266bc15c79876b2d7c74b89c4))
+- fix(lowering): demote &gt;2 float/vector struct returns to sret to avoid x87 stack leaks (FR-633) ([dd43e5c16](https://github.com/willramanand/agni/commit/dd43e5c16d4d446e62dfbe87282adae7d43d3888))
+- docs(std,manual): update std-index (json::Reader non-Copy/coll, Options.duplicates default .reject) and embed boundary ([37379fcf3](https://github.com/willramanand/agni/commit/37379fcf306d0517b4d862ec5884e54ee1a2e0a3))
+- fix(compiler,fmt,stdlib,tests): static atomic arrays, incremental closures, bitnot width, lazy assert, and ergonomics ([2eab2f572](https://github.com/willramanand/agni/commit/2eab2f5726ca38fa1716905cf8fbbe1b543a16eb))
+- docs(std): register roadmap tests, update manual cookbooks, std-index, and audit limits ([8983dc7ae](https://github.com/willramanand/agni/commit/8983dc7ae897856ac26e45ead261b9746700e420))
+- feat(std-m4): add S13 streaming formats/limits, S14 collections, S15 UTF-8/TZif v4/paths, S16 redaction/test fixtures ([0c05ee9e5](https://github.com/willramanand/agni/commit/0c05ee9e59832a4201c1dc8da7d6fb8259140b08))
+- feat(std-m3): add S08 HTTP streaming, S09 vectored I/O, S10 DNS/dialer/sockets, S11 concurrency, S12 process/AsyncFile ([1f649cd03](https://github.com/willramanand/agni/commit/1f649cd0304797fdcffea8a1c69081b59b70e0cd))
+- feat(std-m2): add S04 protected secrets, S05 mTLS/revocation, S06 key interchange/password/AEAD, S07 RSA/ECDSA ([16b99ff7f](https://github.com/willramanand/agni/commit/16b99ff7f0751fe88d74f81212870c619a698627))
+- feat(std-m1): add S01 bounded I/O, S02 rooted fs/temp, and S03 allocation budgets ([280215e4b](https://github.com/willramanand/agni/commit/280215e4bb1415cca77ab575ed33355fef9bba14))
+- feat(std-sys): add AWS-LC 5.12 and OS FFI foundations for stdlib roadmap ([d50da72b3](https://github.com/willramanand/agni/commit/d50da72b3d43051c6cf9033f17c2f053ae9f0ee7))
+- fix(sema): materialize Result shape from projected Operation::Output ([d3adee512](https://github.com/willramanand/agni/commit/d3adee5121c6a1373f8fd324104d2e74678d78ca))
+- docs(pqc): update manual, X.509 design doc, std-index, and stdlib audit limits ([1f009f206](https://github.com/willramanand/agni/commit/1f009f206153850167cdede78a93ef5c2c544010))
+- feat(std-x509): add RFC 9881 ML-DSA certificates, CSRs, and TLS peer auth ([423defddd](https://github.com/willramanand/agni/commit/423defddd76e8d153e2d3ec4c3279b38e5dbcee5))
+- feat(std-net,std-http): add std::net::tls\_policy, hybrid TLS, and strict HTTP/WS enforcement ([24271420b](https://github.com/willramanand/agni/commit/24271420b2f4cbb46b7be76e4cc2263859d25875))
+- feat(std-crypto): add std::crypto::mlkem and std::crypto::mldsa primitives ([aa3375425](https://github.com/willramanand/agni/commit/aa3375425097b49cbcb0d9b0dd21b88973b00d64))
+- feat(vendor): add AWS-LC 5.12.0 ML-KEM, ML-DSA, and hybrid TLS bindings ([018168630](https://github.com/willramanand/agni/commit/018168630613183c6475c26a5c8a3befcb3d163b))
+
 ## 0.12.1
 
 - fix(llvm,fmt,sema,lint): resolve Kiln Batch 4 (FR-310, FR-309, FR-308, FR-317, FR-307, FR-297, FR-318) ([aab3c9418](https://github.com/willramanand/agni/commit/aab3c9418c41e483406641be62dc88e183feae98))
