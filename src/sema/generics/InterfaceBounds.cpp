@@ -686,13 +686,10 @@ auto SatisfiesBound(Program& program, const Type& type, const Interface* interfa
     // Built-in conditional conformances (`Option<T>`, `Result<T, E>`, shared `Slice<T>`)
     // store `Self` parametrically (`T?,`, `&T[],`), so exact text lookup on a concrete
     // instance (`u32?,`, `&u32[],`) misses; match `Eq<Self>` through their method entry.
-    if (type.m_Form == Type::Form::Optional || type.m_Form == Type::Form::Result ||
-        (type.Slice() && type.m_Form == Type::Form::SharedReference))
+    if (program.IsLangItem(LangItem::Eq, interface) &&
+        (type.m_Form == Type::Form::Optional || type.m_Form == Type::Form::Result ||
+         (type.Slice() && type.m_Form == Type::Form::SharedReference)))
     {
-        if (!program.IsLangItem(LangItem::Eq, interface))
-        {
-            return SatisfiesInterface(program, type, interface);
-        }
         const bool k_ExactMet = k_Exact();
         if (HasThreadBail())
         {
