@@ -896,11 +896,33 @@ fn work_call_args(bit_u64: u64, bit_u32: u32, bit_u8: u8) {
 }
 
 @codegen::noinline
-fn work_narrow_peer(bits_u8: u8, expected_u8: u8, bit_u32: u32) {
-    assert((bits_u8 & ~(1 << bit_u32)) == 0xF7);
-    assert((~(1 << bit_u32) & bits_u8) == 0xF7);
-    assert(expected_u8 == ~(1 << bit_u32));
-    assert(~(1 << bit_u32) == expected_u8);
+fn work_narrow_place(bits_u8: u8, bit_u32: u32) {
+    let r1: u8 = bits_u8 & ~(1 << bit_u32);
+    let r2: u8 = ~(1 << bit_u32) & bits_u8;
+    assert(r1 == 0xF7);
+    assert(r2 == 0xF7);
+}
+
+@codegen::noinline
+fn work_seq18_wider_peer(flags: u8, small: u8, bit_u32: u32, bit_u64: u64, bit_i32: i32) {
+    let cleared = flags ^ ~(1 << bit_u32);
+    assert(cleared == 4294967162);
+    let high_bit = (1 as u8) | (1 << (9 as u32));
+    assert(high_bit == 513);
+    let high_bit_right = (1 << bit_u64) | (1 as u8);
+    assert(high_bit_right == 1099511627777);
+    let sum = small + (1 << (7 as u32));
+    assert(sum == 328);
+    let minus = flags | -(1 << bit_i32);
+    assert(minus == -27);
+    let lit = flags ^ ~4;
+    assert(lit == 94);
+    let twice_let = flags ^ ~(1 << (5 as u64));
+    let twice_direct: u64 = flags ^ ~(1 << (5 as u64));
+    assert(take_u64(twice_let) == twice_direct);
+    assert(twice_direct == 18446744073709551482);
+    let lo8: u8 = 0x08;
+    assert((lo8 | ~(1 << (3 as u32))) == 0xFFFF_FFFF);
 }
 
 @codegen::noinline
@@ -912,9 +934,6 @@ fn work_same_width_and(link: u32, mask: u32, b1: u8, b2: u8) {
     let w2: u64 = ~mask & link;
     assert(w2 == 8);
     assert(take_u64(b1 & ~b2) == 8);
-    let bit3: u32 = 3;
-    let lo8: u8 = 0x08;
-    assert((lo8 | ~(1 << bit3)) == 0xFF);
 }
 
 fn main() {
@@ -926,7 +945,8 @@ fn main() {
     work_convert(5);
     work_interp(40, 5);
     work_call_args(40, 40, 5);
-    work_narrow_peer(0xFF, 0xF7, 3);
+    work_narrow_place(0xFF, 3);
+    work_seq18_wider_peer(0xA5, 200, 5, 40, 5);
     work_same_width_and(13, 5, 13, 5);
 }
 """

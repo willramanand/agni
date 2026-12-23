@@ -1018,22 +1018,9 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         {
             return {};
         }
-        if (k_Op != "<<" && k_Op != ">>")
+        if (k_Op != "<<" && k_Op != ">>" && a && b && (Widens(*a, *b) || Widens(*b, *a)))
         {
-            const bool k_LeftUntyped = IsUntypedNumericExpr(*e->m_Args[0]);
-            const bool k_RightUntyped = IsUntypedNumericExpr(*e->m_Args[1]);
-            if (k_LeftUntyped && !k_RightUntyped && b && !b->Simd() && !(a && a->Simd()))
-            {
-                a.reset();
-            }
-            else if (k_RightUntyped && !k_LeftUntyped && a && !a->Simd() && !(b && b->Simd()))
-            {
-                b.reset();
-            }
-            if (a && b && (Widens(*a, *b) || Widens(*b, *a)))
-            {
-                return Widens(*a, *b) ? b : a; // D935: the operand the other widens into
-            }
+            return Widens(*a, *b) ? b : a; // D935: the operand the other widens into
         }
         if (b && b->Simd() && !(a && a->Simd()))
         {

@@ -3853,26 +3853,15 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         const bool k_LeftUntyped = IsUntypedNumericExpr(*e->m_Args[0]);
         const bool k_RightUntyped = IsUntypedNumericExpr(*e->m_Args[1]);
-        if (!logical && !shift)
+        if (!logical && !shift && !compare && expected && expected->Numeric())
         {
-            if (k_LeftUntyped && !k_RightUntyped && b && !b->Simd() && !(a && a->Simd()))
+            if (k_LeftUntyped && !(a && a->Simd()))
             {
                 a.reset();
             }
-            else if (k_RightUntyped && !k_LeftUntyped && a && !a->Simd() && !(b && b->Simd()))
+            if (k_RightUntyped && !(b && b->Simd()))
             {
                 b.reset();
-            }
-            else if (!compare && expected && expected->Numeric())
-            {
-                if (k_LeftUntyped && !(a && a->Simd()))
-                {
-                    a.reset();
-                }
-                if (k_RightUntyped && !(b && b->Simd()))
-                {
-                    b.reset();
-                }
             }
         }
         {
