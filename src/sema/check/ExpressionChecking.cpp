@@ -27,6 +27,35 @@ namespace Agni
 
 namespace
 {
+auto ContainsBitNot(const Expr& e) -> bool
+{
+    if (e.m_Kind == Expr::Kind::Unary && e.m_Text == "~")
+    {
+        return true;
+    }
+    if (e.m_Kind == Expr::Kind::Unary || e.m_Kind == Expr::Kind::Binary)
+    {
+        for (const auto& arg : e.m_Args)
+        {
+            if (arg && ContainsBitNot(*arg))
+            {
+                return true;
+            }
+        }
+    }
+    else if (e.m_Kind == Expr::Kind::Match)
+    {
+        for (const auto& arm : e.m_Arms)
+        {
+            if (arm && arm->m_Expr && ContainsBitNot(*arm->m_Expr))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 auto AssociatedFnForSelf(const Module& module, const Function* current) -> const Function*
 {
     if (module.m_LanguageMode != LanguageMode::Beta2026 || !current)
@@ -3562,22 +3591,29 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         else if (e->m_Text == "~")
         {
-            const auto k_OpHint = Hint(e->m_Args[0]);
-            if (Aborted())
-            {
-                return;
-            }
-            if (k_OpHint && (k_OpHint->Integer() || k_OpHint->Simd()))
-            {
-                target = *k_OpHint;
-            }
-            else if (expected && expected->Numeric())
+            if (expected && expected->Numeric() && IsUntypedNumericExpr(*e->m_Args[0]))
             {
                 target = *expected;
             }
             else
             {
-                target = k_OpHint.value_or(Type{IsFloatingLiteral(e->m_Args[0]) ? "f64" : "i32"});
+                const auto k_OpHint = Hint(e->m_Args[0]);
+                if (Aborted())
+                {
+                    return;
+                }
+                if (k_OpHint && (k_OpHint->Integer() || k_OpHint->Simd()))
+                {
+                    target = *k_OpHint;
+                }
+                else if (expected && expected->Numeric())
+                {
+                    target = *expected;
+                }
+                else
+                {
+                    target = k_OpHint.value_or(Type{IsFloatingLiteral(e->m_Args[0]) ? "f64" : "i32"});
+                }
             }
         }
         else if (expected && expected->Numeric())
@@ -3815,6 +3851,30 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             b.reset();
         }
+        const bool k_LeftUntyped = IsUntypedNumericExpr(*e->m_Args[0]);
+        const bool k_RightUntyped = IsUntypedNumericExpr(*e->m_Args[1]);
+        if (!logical && !shift)
+        {
+            if (k_LeftUntyped && !k_RightUntyped && b && !b->Simd() && !(a && a->Simd()))
+            {
+                a.reset();
+            }
+            else if (k_RightUntyped && !k_LeftUntyped && a && !a->Simd() && !(b && b->Simd()))
+            {
+                b.reset();
+            }
+            else if (!compare && expected && expected->Numeric())
+            {
+                if (k_LeftUntyped && !(a && a->Simd()))
+                {
+                    a.reset();
+                }
+                if (k_RightUntyped && !(b && b->Simd()))
+                {
+                    b.reset();
+                }
+            }
+        }
         {
             // fix-distinct-eq nit: look through references like operator_call (`&D == &D`).
             auto pointee = a ? a : b;
@@ -3888,6 +3948,14 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         if (!logical && !(a && a->Simd()) && b && b->Simd())
         {
             target = *b; // `s * v`: the Simd operand sets the type
+        }
+        const bool k_LeftBitNot = e->m_Args[0]->m_Kind == Expr::Kind::Unary && e->m_Args[0]->m_Text == "~";
+        const bool k_RightBitNot = e->m_Args[1]->m_Kind == Expr::Kind::Unary && e->m_Args[1]->m_Text == "~";
+        if (op == "&" && expected && expected->Integer() && a && b && *a == *b && a->Integer() && !a->SignedInt() &&
+            Widens(*a, *expected) && !k_LeftUntyped && !k_RightUntyped && k_LeftBitNot != k_RightBitNot &&
+            !ContainsBitNot(*(k_LeftBitNot ? e->m_Args[1] : e->m_Args[0])))
+        {
+            target = *a;
         }
         // H7.7f (D909 overruled): beside a Simd operand, the other operand is a Simd of
         // the same type or a scalar of its lane type, so an untyped literal takes the lane

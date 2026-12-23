@@ -797,6 +797,196 @@ fn main() {
                 self.assertIn("E0102", combined, msg=f"{name}: {combined}")
                 self.assertIn("cannot implicitly widen bitwise complement", combined, msg=f"{name}: {combined}")
 
+    def test_seq17_shift_let_direct_equivalence_and_same_width_and(self) -> None:
+        code = """\
+module main;
+
+import std::math;
+import std::string::String;
+
+@codegen::noinline
+fn take_u64(v: u64): u64 {
+    return v;
+}
+
+@codegen::noinline
+fn take_i64(v: i64): i64 {
+    return v;
+}
+
+@codegen::noinline
+fn take_u8(v: u8): u8 {
+    return v;
+}
+
+@codegen::noinline
+fn take_usize(v: usize): usize {
+    return v;
+}
+
+@codegen::noinline
+fn work_compare(bit: u64) {
+    let one = 1 << bit;
+    assert((one > 0) == ((1 << bit) > 0));
+    assert((one > 0) == true);
+    assert((one > 5) == ((1 << bit) > 5));
+    assert((one > 5) == true);
+    assert((one == (1 as u64) << bit) && ((1 << bit) == (1 as u64) << bit));
+}
+
+@codegen::noinline
+fn work_cast(bit: u8) {
+    let inv = ~(1 << bit);
+    assert((inv as i64) == 223);
+    assert((~(1 << bit) as i64) == 223);
+    assert((inv as u64) == 223);
+    assert((~(1 << bit) as u64) == 223);
+}
+
+@codegen::noinline
+fn work_method(bit: u64) {
+    let one = 1 << bit;
+    assert(one.count_ones() == 1 && (1 << bit).count_ones() == 1);
+}
+
+@codegen::noinline
+fn work_convert(bit: u32) {
+    let one = 1 << bit;
+    assert(one.saturating_to_u8() == 32 && (1 << bit).saturating_to_u8() == 32);
+}
+
+@codegen::noinline
+fn work_interp(bit: u64, bit_u8: u8) {
+    let one = 1 << bit;
+    let s_let = String::format($"let {one}");
+    let s_direct = String::format($"direct {1 << bit}");
+    assert(s_let.view() == "let 1099511627776");
+    assert(s_direct.view() == "direct 1099511627776");
+
+    let inv = ~(1 << bit_u8);
+    let s_inv_let = String::format($"inv {inv}");
+    let s_inv_direct = String::format($"inv {~(1 << bit_u8)}");
+    assert(s_inv_let.view() == "inv 223");
+    assert(s_inv_direct.view() == "inv 223");
+    assert(s_inv_let.view() == s_inv_direct.view());
+}
+
+@codegen::noinline
+fn work_call_args(bit_u64: u64, bit_u32: u32, bit_u8: u8) {
+    let s_u64: u64 = 1 << bit_u64;
+    let inv_u64: u64 = ~(1 << bit_u64);
+    assert(take_u64(1 << bit_u64) == take_u64(s_u64));
+    assert(take_u64(1 << bit_u64) == ((1 as u64) << bit_u64));
+    assert(take_u64(~(1 << bit_u64)) == take_u64(inv_u64));
+    assert(take_u64(~(1 << bit_u64)) == ~((1 as u64) << bit_u64));
+
+    let s_i64: i64 = 1 << bit_u32;
+    let inv_i64: i64 = ~(1 << bit_u32);
+    assert(take_i64(1 << bit_u32) == take_i64(s_i64));
+    assert(take_i64(1 << bit_u32) == 1099511627776);
+    assert(take_i64(~(1 << bit_u32)) == take_i64(inv_i64));
+    assert(take_i64(~(1 << bit_u32)) == -1099511627777);
+
+    let s_u8: u8 = 1 << bit_u8;
+    let inv_u8: u8 = ~(1 << bit_u8);
+    assert(take_u8(1 << bit_u8) == take_u8(s_u8));
+    assert(take_u8(1 << bit_u8) == 32);
+    assert(take_u8(~(1 << bit_u8)) == take_u8(inv_u8));
+    assert(take_u8(~(1 << bit_u8)) == 223);
+}
+
+@codegen::noinline
+fn work_narrow_peer(bits_u8: u8, expected_u8: u8, bit_u32: u32) {
+    assert((bits_u8 & ~(1 << bit_u32)) == 0xF7);
+    assert((~(1 << bit_u32) & bits_u8) == 0xF7);
+    assert(expected_u8 == ~(1 << bit_u32));
+    assert(~(1 << bit_u32) == expected_u8);
+}
+
+@codegen::noinline
+fn work_same_width_and(link: u32, mask: u32, b1: u8, b2: u8) {
+    assert(take_usize(link & ~mask) == 8);
+    assert(take_usize(~mask & link) == 8);
+    let w: u64 = link & ~mask;
+    assert(w == 8);
+    let w2: u64 = ~mask & link;
+    assert(w2 == 8);
+    assert(take_u64(b1 & ~b2) == 8);
+    let bit3: u32 = 3;
+    let lo8: u8 = 0x08;
+    assert((lo8 | ~(1 << bit3)) == 0xFF);
+}
+
+fn main() {
+    work_compare(31);
+    work_compare(40);
+    work_cast(5);
+    work_method(5);
+    work_method(40);
+    work_convert(5);
+    work_interp(40, 5);
+    work_call_args(40, 40, 5);
+    work_narrow_peer(0xFF, 0xF7, 3);
+    work_same_width_and(13, 5, 13, 5);
+}
+"""
+        for release in (False, True):
+            with self.subTest(release=release):
+                run = self._build_and_run(code, release=release)
+                self.assertEqual(run.returncode, 0, msg=f"stdout={run.stdout}\nstderr={run.stderr}")
+
+        rejected_cases = [
+            (
+                "u32_or_not_mask",
+                "fn take_usize(v: usize): usize { return v; }\n"
+                "fn f(link: u32, mask: u32): usize { return take_usize(link | ~mask); }\n",
+            ),
+            (
+                "u32_xor_not_mask",
+                "fn take_usize(v: usize): usize { return v; }\n"
+                "fn f(link: u32, mask: u32): usize { return take_usize(link ^ ~mask); }\n",
+            ),
+            (
+                "both_sides_not",
+                "fn take_usize(v: usize): usize { return v; }\n"
+                "fn f(link: u32, mask: u32): usize { return take_usize(~link & ~mask); }\n",
+            ),
+            (
+                "other_side_contains_not",
+                "fn take_usize(v: usize): usize { return v; }\n"
+                "fn f(link: u32, other: u32, mask: u32): usize { return take_usize((link | ~other) & ~mask); }\n",
+            ),
+            (
+                "other_side_if_contains_not",
+                "fn take_usize(v: usize): usize { return v; }\n"
+                "fn f(flag: bool, link: u32, other: u32, mask: u32): usize {\n"
+                "    return take_usize((if (flag) { ~link } else { other }) & ~mask);\n"
+                "}\n",
+            ),
+            (
+                "bare_not_mask",
+                "fn take_usize(v: usize): usize { return v; }\n"
+                "fn f(mask: u32): usize { return take_usize(~mask); }\n",
+            ),
+            (
+                "mismatched_u32_u16",
+                "fn take_usize(v: usize): usize { return v; }\n"
+                "fn f(link_u32: u32, mask_u16: u16): usize { return take_usize(link_u32 & ~mask_u16); }\n",
+            ),
+            (
+                "mixed_u64_u32",
+                "fn f(wide_u64: u64, mask_u32: u32): u64 { return wide_u64 & ~mask_u32; }\n",
+            ),
+        ]
+        for name, body in rejected_cases:
+            with self.subTest(rejected=name):
+                bad = self._write(f"seq17_bad_{name}.agni", f"module main;\n{body}fn main() {{}}\n")
+                res = self._check_json(bad)
+                self.assertNotEqual(res["returncode"], 0, msg=f"{name} must be rejected")
+                combined = res["stdout"] + res["stderr"]
+                self.assertIn("E0102", combined, msg=f"{name}: {combined}")
+                self.assertIn("cannot implicitly widen bitwise complement", combined, msg=f"{name}: {combined}")
+
 
 if __name__ == "__main__":
     unittest.main()
