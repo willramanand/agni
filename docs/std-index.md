@@ -29,10 +29,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::collection::frozen` (37 items, `stdlib/std/collection/frozen.agni`)
 - `std::collection::hash_map` (37 items, `stdlib/std/collection/hash_map.agni`)
 - `std::collection::hash_set` (35 items, `stdlib/std/collection/hash_set.agni`)
-- `std::collection::inline_list` (17 items, `stdlib/std/collection/inline_list.agni`)
+- `std::collection::inline_list` (18 items, `stdlib/std/collection/inline_list.agni`)
 - `std::collection::ordered_map` (30 items, `stdlib/std/collection/ordered_map.agni`)
 - `std::collection::ordered_set` (28 items, `stdlib/std/collection/ordered_set.agni`)
-- `std::collection::small_list` (20 items, `stdlib/std/collection/small_list.agni`)
+- `std::collection::small_list` (21 items, `stdlib/std/collection/small_list.agni`)
 - `std::collection::store` (27 items, `stdlib/std/collection/store.agni`)
 - `std::compress` (2 items, `stdlib/std/compress.agni`)
 - `std::compress::error` (4 items, `stdlib/std/compress/error.agni`)
@@ -156,7 +156,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::memory::cleansing` (8 items, `stdlib/std/memory/cleansing.agni`)
 - `std::memory::core` (51 items, `stdlib/std/memory/core.agni`)
 - `std::memory::guarded` (10 items, `stdlib/std/memory/guarded.agni`)
-- `std::memory::protected` (31 items, `stdlib/std/memory/protected.agni`)
+- `std::memory::protected` (32 items, `stdlib/std/memory/protected.agni`)
 - `std::memory::secret` (21 items, `stdlib/std/memory/secret.agni`)
 - `std::memory::testing` (19 items, `stdlib/std/memory/testing.agni`)
 - `std::meta` (14 items, `stdlib/std/meta.agni`)
@@ -847,7 +847,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Full:` | struct | `pub struct Full: ops::Eq, Copy` | Error returned by fallible `InlineList` insertion when the buffer has reached capacity `N`. |
 | `Full.eq` | fn | `pub fn Full.eq(other: &Self): bool` | All `Full` values are identical. |
-| `CapacityError` | struct | `pub struct CapacityError<linear T>` | Error returned by retaining `InlineList` insertion when capacity `N` is already full. |
+| `CapacityError` | struct | `pub struct CapacityError<linear T>: fmt::Describe` | Error returned by retaining `InlineList` insertion when capacity `N` is already full. |
+| `CapacityError.description` | fn | `pub fn CapacityError.description(): StringView` | Human-readable description of a capacity failure. |
 | `InlineList` | struct | `pub struct InlineList<linear T, const N: usize>: ops::Index, ops::IndexMut` | A fixed-capacity list storing up to `N` elements inline (`Uninit<T[N]>`). |
 | `InlineList::new` | fn | `pub fn InlineList::new(): Self` | An empty fixed-capacity list with space for `N` elements inline. |
 | `InlineList.len` | fn | `pub fn InlineList.len(): usize` | The number of elements currently stored. |
@@ -935,7 +936,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `SpillError` | struct | `pub struct SpillError<linear T>` | Error returned by `SmallList.try_push_returning` when spilling or growing fails. |
+| `SpillError` | struct | `pub struct SpillError<linear T>: fmt::Describe` | Error returned by `SmallList.try_push_returning` when spilling or growing fails. |
+| `SpillError.description` | fn | `pub fn SpillError.description(): StringView` | Human-readable description of a spill allocation failure. |
 | `SmallList` | struct | `pub struct SmallList<linear T, const N: usize>: ops::Index, ops::IndexMut` | A contiguous list storing up to `N` elements inline before spilling to `alloc`. |
 | `SmallList::new` | fn | `pub fn SmallList::new(): Self` | An empty list using the global heap when spilled; zero allocations while `len() <= N`. |
 | `SmallList::using` | fn | `pub fn SmallList::using(allocator: AllocRef): Self` | An empty list using `allocator` when spilled; zero allocations while `len() <= N`. |
@@ -4448,7 +4450,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ProtectError:` | enum | `pub enum ProtectError: ops::Eq, Copy, fmt::Describe` | Typed failure returned when allocating or protecting a `ProtectedBytes` mapping fails. |
 | `ProtectError.eq` | fn | `pub fn ProtectError.eq(other: &Self): bool` | Equality check for `ProtectError`. |
 | `ProtectError.description` | fn | `pub fn ProtectError.description(): StringView` | Human-readable description of `ProtectError`. |
-| `ProtectedInitError` | enum | `pub enum ProtectedInitError<E>` | Error returned by `ProtectedBytes::try_init_with` distinguishing protection failure from caller initializer failure. |
+| `ProtectedInitError` | enum | `pub enum ProtectedInitError<E>: fmt::Describe` | Error returned by `ProtectedBytes::try_init_with` distinguishing protection failure from caller initializer failure. |
+| `ProtectedInitError.description` | fn | `pub fn ProtectedInitError.description(): StringView` | Human-readable description of a protected-buffer initialization failure. |
 | `Protection:` | struct | `pub struct Protection: Copy` | Requested OS memory-protection policy for `ProtectedBytes`. |
 | `Protection::new` | fn | `pub fn Protection::new(): Self` | Default protection policy: `best_effort` for both locking and dump exclusion. |
 | `Protection.with_locking` | fn | `pub fn Protection.with_locking(mode: LockMode): Self` | Returns a copy of this policy with `locking` set to `mode`. |

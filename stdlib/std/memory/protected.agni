@@ -450,11 +450,19 @@ pub fn ProtectError.description(): StringView {
 
 /// Error returned by `ProtectedBytes::try_init_with` distinguishing protection failure from
 /// caller initializer failure.
-pub enum ProtectedInitError<E> {
+pub enum ProtectedInitError<E>: fmt::Describe {
     /// Allocating or establishing requested OS protections failed before calling the initializer.
     protect { pub cause: ProtectError },
     /// The caller-supplied initializer failed; the protected mapping was wiped and released.
     callback { pub cause: E },
+}
+
+/// Human-readable description of a protected-buffer initialization failure.
+pub fn ProtectedInitError.description(): StringView {
+    return match self {
+        .protect { cause } => cause.description(),
+        .callback { cause: _ } => "protected buffer initializer failed",
+    };
 }
 
 /// Requested OS memory-protection policy for `ProtectedBytes`.

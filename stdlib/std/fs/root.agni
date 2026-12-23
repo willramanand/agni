@@ -639,6 +639,21 @@ pub(pkg) fn open_with_view(
 }
 
 // `regular_only`: `file` must be a regular file; then it may block again (POSIX O_NONBLOCK off).
+fn check_not_dir(file: &File) fails io_error::IoError {
+    let s = match sys::stat_handle(file.handle) {
+        ok(s) => s,
+        err(code) => {
+            return err(fail_of(code));
+        },
+    };
+    if (s.kind == sys::KIND_DIR) {
+        return err(
+            io_error::IoError { kind: io_error::ErrorKind::is_a_directory, code: 0 }
+        );
+    }
+    return ok();
+}
+
 fn check_regular(file: &File) fails io_error::IoError {
     let s = match sys::stat_handle(file.handle) {
         ok(s) => s,
@@ -2558,6 +2573,8 @@ fn os_open_file_at_parent(
         let file = File { handle: fd as usize }; // ffi: non-negative fd
         if (options.regular_only) {
             try check_regular(&file);
+        } else {
+            try check_not_dir(&file);
         }
         if (options.lock_exclusive) {
             let locked = try file.try_lock();
@@ -2605,6 +2622,8 @@ fn os_open_file_at_parent(
         }
         if (options.regular_only) {
             try check_regular(&file);
+        } else {
+            try check_not_dir(&file);
         }
         if (options.truncate) {
             try file.set_len(0);
@@ -3602,6 +3621,8 @@ fn root_open_file_view(
             let file = File { handle: fd };
             if (opts.regular_only) {
                 try check_regular(&file);
+            } else {
+                try check_not_dir(&file);
             }
             if (opts.lock_exclusive) {
                 let locked = try file.try_lock();

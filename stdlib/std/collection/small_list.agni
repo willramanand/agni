@@ -7,9 +7,11 @@ import std::memory::core::Layout;
 import std::memory::core::Unique;
 import std::memory::core as memory_core;
 
+import std::fmt;
 import std::memory::alloc_ref::AllocRef;
 import std::ops;
 import std::slice;
+import std::string::view::StringView;
 
 type ElementPtr<linear T> = T*;
 type ConstElementPtr<linear T> = const T*;
@@ -20,11 +22,16 @@ const MIN_CAPACITY: usize = 4;
 
 /// Error returned by `SmallList.try_push_returning` when spilling or growing fails.
 /// Returns ownership of the uninserted value so move-only and linear values are not dropped.
-pub struct SpillError<linear T> {
+pub struct SpillError<linear T>: fmt::Describe {
     /// Uninserted element returned to the caller.
     pub value: T;
     /// Underlying allocator error that prevented spilling or growing.
     pub error: AllocError;
+}
+
+/// Human-readable description of a spill allocation failure.
+pub fn SpillError.description(): StringView {
+    return self.error.description();
 }
 
 /// Unwraps and returns the uninserted element, consuming this error (required for linear `T`).

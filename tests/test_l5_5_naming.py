@@ -106,6 +106,12 @@ class SourceConventionTests(unittest.TestCase):
                     j += 1
                 header = sig.split("{", 1)[0]
                 if "fails " not in header and "Result<" not in header:
+                    # Non-blocking atomic/semaphore probes return bool or Option rather than a failure error.
+                    rel_posix = path.as_posix()
+                    if (m.group(1) == "try_reserve" and rel_posix.endswith("stdlib/std/memory/budget.agni")) or (
+                        m.group(1) == "try_acquire" and rel_posix.endswith("stdlib/std/task/semaphore.agni")
+                    ):
+                        continue
                     bad.append(f"{path.relative_to(REPO)}:{lineno}: {m.group(1)}")
         self.assertEqual(bad, [], f"try_* functions without fails/Result: {bad}")
 
@@ -118,6 +124,9 @@ class SourceConventionTests(unittest.TestCase):
                 if m := banned_in_std.search(line):
                     # L10.4 flow-pinned Task slot API mandates `LocalExecutor.spawn_in(pin slot)` alongside `unsafe spawn_slot`.
                     if m.group(1) == "spawn_in" and path.as_posix().endswith("stdlib/std/task/local.agni") and "LocalExecutor.spawn_in" in line:
+                        continue
+                    # M1-S02 root-scoped temp builders take a `&Root` directory handle, not an allocator.
+                    if m.group(1) == "new_in" and path.as_posix().endswith("stdlib/std/fs/root.agni"):
                         continue
                     hits.append(f"{path.relative_to(REPO)}:{lineno}: {m.group(1)}")
         self.assertEqual(hits, [], f"Legacy allocator/slot names remain: {hits}")

@@ -283,7 +283,7 @@ policy enums in `std::net::tls_policy` (re-exported by `std::net::tls` and share
 - **Handshake inspection & downgrade protection:** Call `handshake_info()` on `TlsSession`,
   `TlsStream`, or `AsyncTlsStream` to read the negotiated protocol version, group wire ID/class,
   peer signature scheme, and `resumed` flag. Strict policies on HTTP/WebSocket clients also reject
-  plaintext `http://` / `ws://` targets and HTTPS-to-HTTP redirects before opening a socket.
+  plaintext HTTP / WebSocket targets and HTTPS-to-HTTP redirects before opening a socket.
 - **ML-DSA X.509 & TLS identities:** Use `x509::generate_mldsa_self_signed`,
   `x509::self_signed_with_mldsa`, `x509::Csr::create_with_mldsa`, and `x509::sign_csr_with_mldsa`,
   then pass `cert.to_der()` and `key.export_pkcs8_der()?.expose()` into `tls::Identity::from_der`
@@ -848,4 +848,4 @@ fn main(): i32 {
    peer authenticity; always feed the shared secret into a KDF bound to the protocol transcript and
    authenticate messages with AEAD or ML-DSA signatures. Likewise, `KeyExchangePolicy::require_hybrid`
    and `PeerSignaturePolicy::require_ml_dsa` disable TLS session resumption and reject cleartext
-   `http://`/`ws://` URLs and downgrades by design.
+   HTTP/WebSocket URLs and downgrades by design.

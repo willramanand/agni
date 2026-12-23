@@ -2,9 +2,11 @@
 /// allocates a backing buffer.
 module std::collection::inline_list;
 
+import std::fmt;
 import std::memory::core as memory_core;
 import std::ops;
 import std::slice;
+import std::string::view::StringView;
 
 /// Pointer spellings for `transmute` across `Uninit<T[N]>`.
 type ElemPtr<linear T> = T*;
@@ -20,9 +22,14 @@ pub fn Full.eq(other: &Self): bool {
 
 /// Error returned by retaining `InlineList` insertion when capacity `N` is already full.
 /// Carries the uninserted element back to the caller so move-only and linear values are not dropped.
-pub struct CapacityError<linear T> {
+pub struct CapacityError<linear T>: fmt::Describe {
     /// Uninserted element returned to the caller.
     pub value: T;
+}
+
+/// Human-readable description of a capacity failure.
+pub fn CapacityError.description(): StringView {
+    return "inline list is at capacity";
 }
 
 /// Unwraps and returns the uninserted element, consuming this error (required for linear `T`).

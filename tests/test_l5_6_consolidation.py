@@ -112,8 +112,8 @@ class SourceHygieneTests(unittest.TestCase):
                 bufread_files.append(path.relative_to(REPO).as_posix())
         self.assertEqual(bufread_files, ["stdlib/std/io/stream.agni"])
 
-        fs_txt = (STD_DIR / "fs.agni").read_text(encoding="utf-8")
-        self.assertRegex(fs_txt, r"pub\s+struct\s+File\s*:\s*[^\n]*\bFlush\b")
+        fs_txt = (STD_DIR / "fs" / "root.agni").read_text(encoding="utf-8")
+        self.assertRegex(fs_txt, r"pub\s+struct\s+File\s*:[\s\S]*?\bFlush\b")
         self.assertRegex(fs_txt, r"pub\s+mut\s+fn\s+File\.flush\b")
         self.assertTrue((REPO / "docs" / "architecture" / "std-consolidation-l5-6.md").is_file())
 
