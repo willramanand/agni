@@ -89,7 +89,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::ffi::callback` (27 items, `stdlib/std/ffi/callback.agni`)
 - `std::ffi::cstr` (5 items, `stdlib/std/ffi/cstr.agni`)
 - `std::flags` (8 items, `stdlib/std/flags.agni`)
-- `std::fmt` (32 items, `stdlib/std/fmt.agni`)
+- `std::fmt` (34 items, `stdlib/std/fmt.agni`)
 - `std::fs` (46 items, `stdlib/std/fs.agni`)
 - `std::fs::async_file` (31 items, `stdlib/std/fs/async_file.agni`)
 - `std::fs::debounce` (4 items, `stdlib/std/fs/debounce.agni`)
@@ -2421,8 +2421,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `char.fmt` | fn | `pub fn char.fmt(out: &mut Formatter): bool` | Formats `self` as UTF-8. |
 | `i32.fmt` | fn | `pub fn i32.fmt(out: &mut Formatter): bool` | Formats `self` in decimal. |
 | `i64.fmt` | fn | `pub fn i64.fmt(out: &mut Formatter): bool` | Formats `self` in decimal. |
+| `i128.fmt` | fn | `pub fn i128.fmt(out: &mut Formatter): bool` | Formats `self` in decimal. |
 | `u32.fmt` | fn | `pub fn u32.fmt(out: &mut Formatter): bool` | Formats `self` in decimal. |
 | `u64.fmt` | fn | `pub fn u64.fmt(out: &mut Formatter): bool` | Formats `self` in decimal. |
+| `u128.fmt` | fn | `pub fn u128.fmt(out: &mut Formatter): bool` | Formats `self` in decimal. |
 | `usize.fmt` | fn | `pub fn usize.fmt(out: &mut Formatter): bool` | Formats `self` in decimal. |
 | `f64.fmt` | fn | `pub fn f64.fmt(out: &mut Formatter): bool` | Formats `self` using shortest round-trip decimal. |
 

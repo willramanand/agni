@@ -611,6 +611,8 @@ symlink or junction, must lie inside the package root (`E0890`). A file in `src/
 `E0891`; a file over 4 GiB - 1 bytes is `E0892`. Editing an embedded file rebuilds what uses it, like editing
 source.
 
+Note: `@build::embed` and `@build::embed_text` paths cannot escape the owning package root by design (`E0890`). To share embedded assets across packages in a workspace, export `pub const DATA: Slice<u8> = @build::embed("...");` from the owning package.
+
 ```agni expect-error=E0890
 module arrays::escape;
 
