@@ -127,6 +127,29 @@ fn main(): i32 {
 }
 ```
 
+## Shared slice equality
+
+`std::ops` provides a conditional conformance `Slice<T: Eq> impl Eq` that compares length first and
+then elements in index order. With `std::ops` imported, `a == b`, `a != b`, and `ops::Eq` bounds work
+on shared slices whenever `T: ops::Eq`; `std::slice` preserves legacy `a.eq(b)` compatibility:
+
+```agni run expect-exit=42
+module manual::ops_slice_eq;
+import std::ops;
+import std::slice;
+
+fn main(): i32 {
+    let a: i32[3] = [1, 2, 3];
+    let b: i32[3] = [1, 2, 3];
+    let c: i32[2] = [1, 2];
+    let sa: Slice<i32> = a[..];
+    let sb: Slice<i32> = b[..];
+    let sc: Slice<i32> = c[..];
+    if (!(sa == sb) || sa == sc || !sa.eq(sb)) { return 1; }
+    return 42;
+}
+```
+
 ## Counter-Intuitive Behavior & Watch-Outs
 
 - **A local interface named `Add` or `Mul` does not overload `+` or `*` (`E0102`)**: Only the compiler-recognized `std::ops` interfaces activate operator syntax (even when imported under an alias such as `import std::ops::Mul as Times;`). Using `+` on a type without `std::ops::Add` fails with `E0102`.

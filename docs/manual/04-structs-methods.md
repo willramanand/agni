@@ -88,6 +88,39 @@ fn main(): i32 {
 }
 ```
 
+### Copy-update record literals
+
+A named struct literal can copy omitted fields from an existing value with `..base`:
+
+```agni run expect-exit=42
+module structs::copy_update;
+
+struct Settings {
+    tickets: i32;
+    workers: i32;
+    retries: i32;
+}
+
+fn main(): i32 {
+    let base = Settings { tickets: 1, workers: 4, retries: 3 };
+    let next = Settings { tickets: 2, ..base };
+    if (next.workers != 4 || next.retries != 3) {
+        return 1;
+    }
+    return next.tickets * 20 + 2;
+}
+```
+
+- Only owned, non-linear, `Copy` Agni structs support `..base`; bare `{ ..base }`, enum variants,
+  foreign-layout/packed/bitfield structs, `ref struct` / borrow-carrying types, and non-`Copy` types
+  are rejected (`E0102`).
+- Omitted fields are copied from `base` with normal field-accessibility checks. Writing `..move base`
+  is rejected (`E0102`) because the base is copied, not moved.
+- **Evaluation order:** explicit field expressions evaluate left-to-right, and **`..base` is evaluated
+  LAST**. When migrating from `var s = get_base(); s.x = next();`, be careful if `get_base()` and
+  `next()` share side effects, because `Settings { x: next(), ..get_base() }` runs `next()` before
+  `get_base()`.
+
 ## Methods
 
 ```agni run expect-exit=11

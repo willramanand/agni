@@ -47,7 +47,7 @@ namespace Agni
 // link_name/Stmt::name
 // -> 4-byte InternedString, and E/S -> 8-byte AstPtr (Expr 672 -> 624, Stmt 368
 // -> 312, Function 1512 -> 1496).
-static_assert(sizeof(Expr) == 664, "Expr changed: copy the new field in Instantiator::Clone");
+static_assert(sizeof(Expr) == 656, "Expr changed: copy the new field in Instantiator::Clone");
 static_assert(sizeof(Stmt) == 312, "Stmt changed: copy the new field in Instantiator::Clone");
 // H7.4 slice 2: inherited_target_features is checker-only (skipped). R9 s5:
 // async_function / async_op / async_poll are set per instance by async_instance

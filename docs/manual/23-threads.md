@@ -166,6 +166,50 @@ fn accepts<T: Share>() {}
 fn main() { accepts<ArrayList<Cell<i32>>>(); }
 ```
 
+### Qualified shared interface references: `&(Interface + Share)`
+
+Plain interface references (`&I`, `&mut I`) and owned interface values (`own I`) do not satisfy
+`Share` or `Transfer` because the erased concrete type is unknown. Write parenthesized
+`&(Interface + Share)` directly under `&` when borrowed dynamic dispatch must cross threads:
+
+- Checked erasure proves both `T: Interface` and `T: Share` at formation.
+- `&(Interface + Share)` is valid only immediately under `&` (`E0102` elsewhere).
+- Forgetting `&(I + Share) -> &I` is allowed; upgrading `&I -> &(I + Share)` is rejected (`E0863`),
+  and `own I` cannot coerce to `&(I + Share)` (`E0863`).
+- `&(I + Share)` satisfies `Share` and `Transfer` (never `ReloadSafe`). It never grants `Transfer`
+  to the referent and never allows a borrowed reference to escape unscoped threads.
+
+```agni run expect-exit=42
+module manual::share_interface_ref;
+
+import std::thread;
+
+interface ReadValue {
+    fn value(): i32;
+}
+
+struct Config: ReadValue {
+    n: i32;
+}
+
+fn Config.value(): i32 => self.n;
+
+fn read_plain(r: &ReadValue): i32 => r.value();
+
+fn read_shared(r: &(ReadValue + Share)): i32 {
+    return thread::scope(fn(s: &thread::Scope): i32 {
+        let h = s.start(fn(): i32 => read_plain(r));
+        return (move h).join();
+    });
+}
+
+fn main(): i32 {
+    let cfg = Config { n: 42 };
+    let shared_ref: &(ReadValue + Share) = &cfg;
+    return read_shared(shared_ref);
+}
+```
+
 ## Handles and the rest
 
 - `join` consumes the handle (`(move h).join()`); dropping a handle detaches the thread, which

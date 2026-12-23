@@ -391,6 +391,7 @@ foreach(suite IN ITEMS
     kiln_batch6_share
     kiln_batch6_const
     kiln_batch6_borrow
+    kiln_batch6_integration
     pqc_primitives
     pqc_tls_http
     pqc_x509_tls_auth

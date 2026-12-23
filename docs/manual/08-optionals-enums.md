@@ -42,8 +42,12 @@ fn main(): i32 {
 - `T?` holds a `T` or `null`. A plain `T` converts to `T?` where one is expected (`return { points: 42 };`).
 - `a ?? b` is `a`'s payload, or `b` when `a` is `null`. `??` short-circuits (skipping `b` when `a` is
   present) and is right-associative (`a ?? b ?? c` means `a ?? (b ?? c)`).
-- `x == null` and `x != null` work on any optional `T?` without unwrapping (even though `a == b` between
-  two `T?` values is rejected below).
+- `x == null` and `x != null` work on any optional `T?` without unwrapping.
+- `a == b` and `a != b` compare two `T?` values when `T: ops::Eq` (`import std::ops;`): `null` equals
+  `null`, and present values compare via `T.eq`. Comparing `opt == raw` directly stays rejected (`E0102`);
+  use `opt.contains(&raw)` (`import std::option;`) for an exact payload match.
+- `let x = opt ?? return;` / `return expr;` / `break;` / `continue;` (or `var x = ...`) unwraps `opt`
+  into a local binding or exits immediately when `opt` is `null`.
 - `if let name = expr { ... }` runs the block with the payload bound to `name` when `expr` is not `null`; as an expression (`let x = if let v = opt { v } else { return ...; };`), each branch yields a value or diverges.
   `if let v = &o` / `&mut o` binds a reference to the payload in place instead of a copy.
 - A `T?` is never used as a `T` by accident: that is a type error (`E0102`).
@@ -78,15 +82,62 @@ fn main(): i32 {
 }
 ```
 
-**Not yet (E0102)** Two optional integers cannot be compared directly with `==`.
+With `std::ops` imported, two `T?` values compare with `==` / `!=` when `T: ops::Eq`. With
+`std::option` imported, `opt.contains(&raw)` tests for a present payload equal to `raw`.
+
+```agni run expect-exit=42
+module optionals::compare;
+
+import std::ops;
+import std::option;
+
+fn main(): i32 {
+    let a: i32? = 1;
+    let b: i32? = 1;
+    let none: i32? = null;
+    let target: i32 = 1;
+    if (!(a == b) || a == none || none != null || !a.contains(&target) || none.contains(&target)) {
+        return 1;
+    }
+    return 42;
+}
+```
+
+Comparing an optional directly against a raw `T` remains a type error (`E0102`):
 
 ```agni expect-error=E0102
-module optionals::compare;
+module optionals::compare_raw;
+
+import std::ops;
 
 fn main() {
     let a: i32? = 1;
-    let b: i32? = 1;
-    let same = a == b;
+    let same = a == 1;
+}
+```
+
+A simple local `let` or `var` binding can combine `??` with `return [expr]`, `break`, or `continue`
+to bail out on `null` while keeping normal scope cleanup and borrow rules:
+
+```agni run expect-exit=42
+module optionals::guard_binding;
+
+fn double_or_zero(opt: i32?): i32 {
+    let value = opt ?? return 0;
+    return value * 2;
+}
+
+fn main(): i32 {
+    var sum = double_or_zero(null) + double_or_zero(21);
+    let items: (i32?)[2] = [null, 5];
+    for (item in items) {
+        let v = *item ?? continue;
+        if (v == 5) {
+            let stop = items[0] ?? break;
+            sum += stop;
+        }
+    }
+    return sum;
 }
 ```
 
@@ -310,6 +361,32 @@ fn pick(x: i32): i32 {
 
 fn main(): i32 {
     return pick(4);
+}
+```
+
+### Matching `StringView` literals
+
+An exact `StringView` scrutinee can be matched against ordinary (`"..."`) or raw (`"""..."""`)
+non-interpolated string literals. The scrutinee is evaluated once and arms are tested byte-exact in
+written order. `|` alternatives (`E0003`) and guards (`E0102`) are rejected, a final `_`
+wildcard is required (`E0310`), and duplicate or unreachable arms are rejected (`E0311`):
+
+```agni run expect-exit=42
+module enums::text_match;
+
+import std::string::StringView;
+
+fn code(kind: StringView): i32 {
+    return match kind {
+        "A" => 10,
+        "B" => 32,
+        """raw\n""" => 99,
+        _ => 0,
+    };
+}
+
+fn main(): i32 {
+    return code("A") + code("B") + code("other");
 }
 ```
 
