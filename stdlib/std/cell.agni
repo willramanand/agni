@@ -162,7 +162,7 @@ pub fn RefCell.with_mut<R, F: FnOnce(&mut T): R>(f: F): R {
 /// Returns a mutable reference to the underlying value without a runtime check.
 /// The `&mut` receiver statically guarantees no borrows are active.
 pub mut fn RefCell.get_mut(): &mut T {
-    /// SAFETY(memory): `&mut RefCell<T>` proves exclusive access with no live `Ref` or `RefMut` guards.
+    /// SAFETY(owner): `&mut RefCell<T>` proves exclusive access with no live `Ref` or `RefMut` guards.
     unsafe {
         return &mut *self.value.get_ptr();
     }
@@ -172,7 +172,7 @@ pub mut fn RefCell.get_mut(): &mut T {
 pub move fn RefCell.into_inner(): T {
     // The husk ends in a never-dropped slot: `forget` refuses a linear T (F-044).
     var spent = Uninit<RefCell<T>>::new();
-    /// SAFETY(memory): Exclusive ownership moves `T` out once and retires the husk in `Uninit`.
+    /// SAFETY(owner): Exclusive ownership moves `T` out once and retires the husk in `Uninit`.
     unsafe {
         let value = (&raw self.value).read().into_inner();
         spent.write(move self);
@@ -184,7 +184,7 @@ pub move fn RefCell.into_inner(): T {
 /// Panics if the value is currently borrowed.
 pub fn RefCell.replace(value: T): T {
     var guard = self.borrow_mut();
-    /// SAFETY(memory): Live `RefMut` guard guarantees exclusive single-thread access to `guard.cell.value`.
+    /// SAFETY(owner): Live `RefMut` guard guarantees exclusive single-thread access to `guard.cell.value`.
     unsafe {
         let p = guard.cell.value.get_ptr();
         let old = p.read();
@@ -201,7 +201,7 @@ pub fn RefCell.swap(other: &RefCell<T>) {
     }
     var a = self.borrow_mut();
     var b = other.borrow_mut();
-    /// SAFETY(memory): Distinct `RefCell`s with live `RefMut` guards ensure disjoint exclusive access.
+    /// SAFETY(owner): Distinct `RefCell`s with live `RefMut` guards ensure disjoint exclusive access.
     unsafe {
         let pa = a.cell.value.get_ptr();
         let pb = b.cell.value.get_ptr();
@@ -230,7 +230,7 @@ pub fn Ref.deref(): &T {
 
 /// Returns a shared reference to the borrowed value.
 pub fn Ref.get(): &T {
-    /// SAFETY(memory): Live `Ref` guard holds a positive borrow count, excluding mutable borrows while `&T` lives.
+    /// SAFETY(owner): Live `Ref` guard holds a positive borrow count, excluding mutable borrows while `&T` lives.
     unsafe {
         return &*self.cell.value.get_ptr();
     }
@@ -267,7 +267,7 @@ pub mut fn RefMut.deref_mut(): &mut T {
 
 /// Returns a shared reference to the borrowed value.
 pub fn RefMut.get(): &T {
-    /// SAFETY(memory): Live `RefMut` guard holds exclusive borrow state `-1` over `self.cell.value`.
+    /// SAFETY(owner): Live `RefMut` guard holds exclusive borrow state `-1` over `self.cell.value`.
     unsafe {
         return &*self.cell.value.get_ptr();
     }
@@ -275,7 +275,7 @@ pub fn RefMut.get(): &T {
 
 /// Returns a mutable reference to the borrowed value.
 pub mut fn RefMut.get_mut(): &mut T {
-    /// SAFETY(memory): `&mut RefMut` holds exclusive borrow state `-1` over `self.cell.value`.
+    /// SAFETY(owner): `&mut RefMut` holds exclusive borrow state `-1` over `self.cell.value`.
     unsafe {
         return &mut *self.cell.value.get_ptr();
     }

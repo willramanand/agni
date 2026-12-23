@@ -374,9 +374,9 @@ be `bool` and may read or borrow the bindings but never `move` (`E0313`), and it
 or `&mut`-borrow a `&mut` value being matched (`E0202`): when it fails, the next arm still sees the whole
 value.
 
-**Not yet (E0003)** A range pattern needs literal bounds. A named constant cannot serve as a bound.
+A range pattern accepts literal bounds or named scalar constants:
 
-```agni expect-error=E0003
+```agni run expect-exit=42
 module enums::named_bound;
 
 const LIMIT: i32 = 10;

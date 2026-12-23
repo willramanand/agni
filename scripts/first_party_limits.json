@@ -3,7 +3,7 @@
   "limits": {
     "complexity.count": 541,
     "complexity.peak": 204,
-    "complexity.total": 20062,
+    "complexity.total": 20069,
     "duplicate_implementation.count": 39,
     "enum_like_constants.count": 9,
     "file_length.count": 80,
