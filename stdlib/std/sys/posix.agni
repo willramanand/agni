@@ -1823,13 +1823,7 @@ pub(pkg) fn processor_count(): usize {
 // arguments only, which the x86-64 and AArch64 ABIs pass like a fixed-argument call. macOS:
 // `__ulock_wait` / `__ulock_wake` (what libc++'s atomic wait uses, D874).
 @target::os("linux")
-extern C fn syscall(
-    number: c_long,
-    word: const u32*,
-    op: c_int,
-    value: u32,
-    timeout: (const Timespec*)?
-): c_long;
+extern C fn syscall(number: c_long, ...): c_long;
 @target::os("macos")
 extern C fn __ulock_wait(operation: u32, word: const u32*, value: u64, micros: u32): c_int;
 @target::os("macos")
@@ -1912,7 +1906,7 @@ pub unsafe fn futex_wait(word: const u32*, expected: u32, nanos: u64): bool {
 pub fn futex_wake(word: const u32*) {
     /// SAFETY(ffi): `FUTEX_WAKE_PRIVATE` uses `word` only as a wait key without dereferencing it.
     unsafe {
-        syscall(futex_number(), word, FUTEX_WAKE_PRIVATE, 1, null);
+        syscall(futex_number(), word, FUTEX_WAKE_PRIVATE, 1 as c_int, 0 as c_size);
     }
 }
 
@@ -1934,7 +1928,7 @@ pub fn futex_wake(word: const u32*) {}
 pub fn futex_wake_all(word: const u32*) {
     /// SAFETY(ffi): `FUTEX_WAKE_PRIVATE` uses `word` only as a wait key without dereferencing it.
     unsafe {
-        syscall(futex_number(), word, FUTEX_WAKE_PRIVATE, 2147483647, null);
+        syscall(futex_number(), word, FUTEX_WAKE_PRIVATE, 2147483647 as c_int, 0 as c_size);
     }
 }
 
@@ -2210,6 +2204,7 @@ pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
 }
 
 /// Windows stub of `exe_path` (never called).
+/// @fails Always returns `err(0)` on Windows targets.
 @target::os("windows")
 pub(pkg) fn exe_path(out: &mut ArrayList<u8>) fails i32 {
     return err(0);
@@ -3810,3 +3805,499 @@ pub(pkg) fn unix_peer_addr(fd: i32, out: &mut ArrayList<u8>) fails i32 {
     decode_sockaddr_un(&sa, len, out);
     return ok();
 }
+
+// ---- Shared OS FFI declarations (S02, S04, S09, S10, S12) ----
+
+// -- S02: Dirfd / openat / openat2 --
+
+/// Opens a file relative to a directory file descriptor (`openat(2)`).
+pub(pkg) extern C fn openat(dirfd: c_int, path: const u8*, flags: c_int, ...): c_int;
+/// Creates a directory relative to a directory file descriptor (`mkdirat(2)`).
+pub(pkg) extern C fn mkdirat(dirfd: c_int, path: const u8*, mode: c_uint): c_int;
+/// Removes a file or directory entry relative to a directory file descriptor (`unlinkat(2)`).
+pub(pkg) extern C fn unlinkat(dirfd: c_int, path: const u8*, flags: c_int): c_int;
+/// Renames a directory entry relative to directory file descriptors (`renameat(2)`).
+pub(pkg) extern C fn renameat(
+    olddirfd: c_int,
+    oldpath: const u8*,
+    newdirfd: c_int,
+    newpath: const u8*
+): c_int;
+/// Retrieves file status relative to a directory file descriptor (`fstatat(2)`).
+pub(pkg) extern C fn fstatat(
+    dirfd: c_int,
+    path: const u8*,
+    buf: u8*,
+    flags: c_int
+): c_int;
+/// Reads a symbolic link relative to a directory file descriptor (`readlinkat(2)`).
+pub(pkg) extern C fn readlinkat(
+    dirfd: c_int,
+    path: const u8*,
+    buf: u8*,
+    bufsiz: c_size
+): c_ptrdiff;
+/// Opens a directory stream from an open directory file descriptor (`fdopendir(3)`).
+pub(pkg) extern C fn fdopendir(fd: c_int): c_size;
+
+/// Special `dirfd` meaning the current working directory.
+@target::os("linux")
+pub(pkg) const AT_FDCWD: c_int = -100;
+/// Special `dirfd` meaning the current working directory.
+@target::os("macos")
+pub(pkg) const AT_FDCWD: c_int = -2;
+/// Special `dirfd` meaning the current working directory (Windows stub).
+@target::os("windows")
+pub(pkg) const AT_FDCWD: c_int = -1;
+
+/// `unlinkat` flag requesting directory removal.
+@target::os("linux")
+pub(pkg) const AT_REMOVEDIR: c_int = 0x200;
+/// `unlinkat` flag requesting directory removal.
+@target::os("macos")
+pub(pkg) const AT_REMOVEDIR: c_int = 0x0080;
+/// `unlinkat` flag requesting directory removal (Windows stub).
+@target::os("windows")
+pub(pkg) const AT_REMOVEDIR: c_int = 0;
+
+/// `*at` flag preventing trailing symlink resolution.
+@target::os("linux")
+pub(pkg) const AT_SYMLINK_NOFOLLOW: c_int = 0x100;
+/// `*at` flag preventing trailing symlink resolution.
+@target::os("macos")
+pub(pkg) const AT_SYMLINK_NOFOLLOW: c_int = 0x0020;
+/// `*at` flag preventing trailing symlink resolution (Windows stub).
+@target::os("windows")
+pub(pkg) const AT_SYMLINK_NOFOLLOW: c_int = 0;
+
+/// Returns `O_NOFOLLOW` for the current target (`0` on Windows stub).
+@target::os("linux")
+@target::arch("x86_64")
+pub(pkg) fn o_nofollow(): c_int {
+    return 0x20000;
+}
+
+/// Returns `O_NOFOLLOW` for Linux AArch64.
+@target::os("linux")
+@target::arch("aarch64")
+pub(pkg) fn o_nofollow(): c_int {
+    return 0x10000;
+}
+
+/// Returns `O_NOFOLLOW` for macOS.
+@target::os("macos")
+pub(pkg) fn o_nofollow(): c_int {
+    return 0x0100;
+}
+
+/// Returns `O_NOFOLLOW` stub (`0`) on Windows.
+@target::os("windows")
+pub(pkg) fn o_nofollow(): c_int {
+    return 0;
+}
+
+/// Returns `O_PATH` on Linux (`0` on macOS and Windows stub).
+@target::os("linux")
+pub(pkg) fn o_path(): c_int {
+    return 0x200000;
+}
+
+/// Returns `O_PATH` stub (`0`) on macOS.
+@target::os("macos")
+pub(pkg) fn o_path(): c_int {
+    return 0;
+}
+
+/// Returns `O_PATH` stub (`0`) on Windows.
+@target::os("windows")
+pub(pkg) fn o_path(): c_int {
+    return 0;
+}
+
+/// Linux `struct open_how` argument for `openat2(2)`.
+pub(pkg) c struct OpenHow {
+    /// Open flags (`O_*`).
+    pub flags: u64;
+    /// File mode bits when creating a file.
+    pub mode: u64;
+    /// Path resolution constraint flags (`RESOLVE_*`).
+    pub resolve: u64;
+}
+
+/// Linux syscall number for `openat2(2)` (x86_64 and aarch64).
+pub(pkg) const SYS_OPENAT2: c_long = 437;
+/// `openat2` resolution flag: forbid crossing mount points.
+pub(pkg) const RESOLVE_NO_XDEV: u64 = 0x01;
+/// `openat2` resolution flag: forbid magic links (`/proc/self/fd/*`, etc.).
+pub(pkg) const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
+/// `openat2` resolution flag: forbid all symlinks during traversal.
+pub(pkg) const RESOLVE_NO_SYMLINKS: u64 = 0x04;
+/// `openat2` resolution flag: refuse escape outside `dirfd`.
+pub(pkg) const RESOLVE_BENEATH: u64 = 0x08;
+/// `openat2` resolution flag: treat `dirfd` as the filesystem root.
+pub(pkg) const RESOLVE_IN_ROOT: u64 = 0x10;
+
+const OPENAT2_HOW_SIZE: usize = 24;
+const OPENAT2_EINVAL: i32 = 22;
+@target::os("macos")
+const OPENAT2_ENOSYS: i32 = 78;
+@target::os("windows")
+const OPENAT2_ENOSYS: i32 = 38;
+
+/// Calls Linux `openat2(dirfd, path, how)` via `syscall(SYS_OPENAT2, ...)`.
+/// Returns `ENOSYS` on older Linux kernels and non-Linux targets.
+/// @fails Returns the POSIX errno (or `NO_MEMORY` on temporary buffer allocation failure).
+pub(pkg) fn openat2(dirfd: c_int, path: Slice<u8>, how: &OpenHow): c_int fails i32 {
+    @target::os("linux") {
+        for (i in 0..path.len()) {
+            if (path[i] == 0) {
+                return err(OPENAT2_EINVAL);
+            }
+        }
+        var name = ArrayList<u8>::new();
+        if (!c_path(path, &mut name)) {
+            return err(NO_MEMORY);
+        }
+        let c_name: Slice<u8> = name.as_slice();
+        var rc: c_long = -1;
+        /// SAFETY(ffi): `c_name` is NUL-terminated and `how` is a live 24-byte `OpenHow` outliving `syscall(SYS_OPENAT2)`.
+        unsafe {
+            rc = syscall(
+                SYS_OPENAT2,
+                dirfd as c_long,
+                c_name.as_ptr(),
+                &raw *how,
+                OPENAT2_HOW_SIZE
+            );
+        }
+        if (rc >= 0) {
+            return ok(rc as c_int); // ffi: range checked for C ABI / wire boundary
+        }
+        return err(errno());
+    }
+    @target::os("macos") {
+        return err(OPENAT2_ENOSYS);
+    }
+    @target::os("windows") {
+        return err(OPENAT2_ENOSYS);
+    }
+}
+
+// -- S04: Protected memory --
+
+/// `mmap` / `mprotect` flag: disallow all access.
+pub(pkg) const PROT_NONE: c_int = 0;
+/// `mmap` / `mprotect` flag: allow reads.
+pub(pkg) const PROT_READ: c_int = 1;
+/// `mmap` / `mprotect` flag: allow writes.
+pub(pkg) const PROT_WRITE: c_int = 2;
+/// `mmap` flag: private copy-on-write mapping.
+pub(pkg) const MAP_PRIVATE: c_int = 2;
+
+/// Returns `MAP_ANON` / `MAP_ANONYMOUS` for the current target (`0` on Windows stub).
+@target::os("linux")
+pub(pkg) fn map_anon(): c_int {
+    return 0x20;
+}
+
+/// Returns `MAP_ANON` on macOS (`0x1000`).
+@target::os("macos")
+pub(pkg) fn map_anon(): c_int {
+    return 0x1000;
+}
+
+/// Returns `0` stub for `MAP_ANON` on Windows.
+@target::os("windows")
+pub(pkg) fn map_anon(): c_int {
+    return 0;
+}
+
+/// `madvise` advice excluding pages from core dumps (`0` where unsupported).
+@target::os("linux")
+pub(pkg) const MADV_DONTDUMP: c_int = 16;
+/// `madvise` advice excluding pages from core dumps (`0` unsupported on macOS).
+@target::os("macos")
+pub(pkg) const MADV_DONTDUMP: c_int = 0;
+/// `madvise` advice excluding pages from core dumps (`0` stub on Windows).
+@target::os("windows")
+pub(pkg) const MADV_DONTDUMP: c_int = 0;
+
+/// Maps pages into the process virtual address space (`mmap(2)`).
+pub(pkg) extern C fn mmap(
+    addr: void*?,
+    len: c_size,
+    prot: c_int,
+    flags: c_int,
+    fd: c_int,
+    offset: i64
+): void*?;
+/// Unmaps a previously mapped virtual memory region (`munmap(2)`).
+pub(pkg) extern C fn munmap(addr: void*, len: c_size): c_int;
+/// Changes protection flags on a virtual memory region (`mprotect(2)`).
+pub(pkg) extern C fn mprotect(addr: void*, len: c_size, prot: c_int): c_int;
+/// Locks memory pages in RAM to prevent swapping (`mlock(2)`).
+pub(pkg) extern C fn mlock(addr: const void*, len: c_size): c_int;
+/// Unlocks previously locked memory pages (`munlock(2)`).
+pub(pkg) extern C fn munlock(addr: const void*, len: c_size): c_int;
+/// Advises the kernel about expected access patterns for a memory range (`madvise(2)`).
+pub(pkg) extern C fn madvise(addr: void*, len: c_size, advice: c_int): c_int;
+
+// -- S09: Vectored I/O & zero-copy --
+
+/// POSIX `struct iovec` buffer descriptor for `readv` and `writev`.
+pub(pkg) c struct IoVec {
+    /// Starting address of the buffer.
+    pub iov_base: u8*?;
+    /// Number of bytes to transfer.
+    pub iov_len: usize;
+}
+
+/// Reads data from `fd` into multiple scatter buffers (`readv(2)`).
+pub(pkg) extern C fn readv(fd: c_int, iov: const IoVec*, iovcnt: c_int): c_ptrdiff;
+/// Writes data from multiple gather buffers to `fd` (`writev(2)`).
+pub(pkg) extern C fn writev(fd: c_int, iov: const IoVec*, iovcnt: c_int): c_ptrdiff;
+/// Copies bytes directly between two file descriptors in the kernel (`copy_file_range(2)`).
+@target::os("linux")
+pub(pkg) extern C fn copy_file_range(
+    fd_in: c_int,
+    off_in: i64*?,
+    fd_out: c_int,
+    off_out: i64*?,
+    len: c_size,
+    flags: c_uint
+): c_ptrdiff;
+/// Transfers bytes directly from `in_fd` to `out_fd` in the kernel (`sendfile(2)`).
+@target::os("linux")
+pub(pkg) extern C fn sendfile(
+    out_fd: c_int,
+    in_fd: c_int,
+    offset: i64*?,
+    count: c_size
+): c_ptrdiff;
+
+// -- S10: TCP keepalive, UDP multicast, recvmmsg --
+
+/// Socket option enabling TCP keepalive probes.
+@target::os("linux")
+pub(pkg) const SO_KEEPALIVE: c_int = 9;
+/// Socket option enabling TCP keepalive probes on macOS.
+@target::os("macos")
+pub(pkg) const SO_KEEPALIVE: c_int = 0x0008;
+/// Socket option enabling TCP keepalive probes on Windows.
+@target::os("windows")
+pub(pkg) const SO_KEEPALIVE: c_int = 0x0008;
+
+/// Returns `TCP_KEEPIDLE` on Linux (`4`) or `TCP_KEEPALIVE` on macOS (`0x10`).
+@target::os("linux")
+pub(pkg) fn tcp_keepidle_opt(): c_int {
+    return 4;
+}
+
+/// Returns `TCP_KEEPALIVE` on macOS (`0x10`).
+@target::os("macos")
+pub(pkg) fn tcp_keepidle_opt(): c_int {
+    return 0x10;
+}
+
+/// Returns `0` stub for `TCP_KEEPIDLE` on Windows.
+@target::os("windows")
+pub(pkg) fn tcp_keepidle_opt(): c_int {
+    return 0;
+}
+
+/// TCP keepalive probe interval option (`TCP_KEEPINTVL`).
+@target::os("linux")
+pub(pkg) const TCP_KEEPINTVL: c_int = 5;
+/// TCP keepalive probe interval option (`TCP_KEEPINTVL`) on macOS.
+@target::os("macos")
+pub(pkg) const TCP_KEEPINTVL: c_int = 0x101;
+/// TCP keepalive probe interval option (`0` stub on Windows).
+@target::os("windows")
+pub(pkg) const TCP_KEEPINTVL: c_int = 0;
+
+/// TCP keepalive probe count option (`TCP_KEEPCNT`).
+@target::os("linux")
+pub(pkg) const TCP_KEEPCNT: c_int = 6;
+/// TCP keepalive probe count option (`TCP_KEEPCNT`) on macOS.
+@target::os("macos")
+pub(pkg) const TCP_KEEPCNT: c_int = 0x102;
+/// TCP keepalive probe count option (`0` stub on Windows).
+@target::os("windows")
+pub(pkg) const TCP_KEEPCNT: c_int = 0;
+
+/// IPv4 multicast group join option (`IP_ADD_MEMBERSHIP`).
+@target::os("linux")
+pub(pkg) const IP_ADD_MEMBERSHIP: c_int = 35;
+/// IPv4 multicast group join option (`IP_ADD_MEMBERSHIP`) on macOS.
+@target::os("macos")
+pub(pkg) const IP_ADD_MEMBERSHIP: c_int = 12;
+/// IPv4 multicast group join option (`IP_ADD_MEMBERSHIP`) on Windows.
+@target::os("windows")
+pub(pkg) const IP_ADD_MEMBERSHIP: c_int = 12;
+
+/// IPv4 multicast group leave option (`IP_DROP_MEMBERSHIP`).
+@target::os("linux")
+pub(pkg) const IP_DROP_MEMBERSHIP: c_int = 36;
+/// IPv4 multicast group leave option (`IP_DROP_MEMBERSHIP`) on macOS.
+@target::os("macos")
+pub(pkg) const IP_DROP_MEMBERSHIP: c_int = 13;
+/// IPv4 multicast group leave option (`IP_DROP_MEMBERSHIP`) on Windows.
+@target::os("windows")
+pub(pkg) const IP_DROP_MEMBERSHIP: c_int = 13;
+
+/// IPv6 multicast group join option (`IPV6_JOIN_GROUP`).
+@target::os("linux")
+pub(pkg) const IPV6_JOIN_GROUP: c_int = 20;
+/// IPv6 multicast group join option (`IPV6_JOIN_GROUP`) on macOS.
+@target::os("macos")
+pub(pkg) const IPV6_JOIN_GROUP: c_int = 12;
+/// IPv6 multicast group join option (`IPV6_JOIN_GROUP`) on Windows.
+@target::os("windows")
+pub(pkg) const IPV6_JOIN_GROUP: c_int = 12;
+
+/// IPv6 multicast group leave option (`IPV6_LEAVE_GROUP`).
+@target::os("linux")
+pub(pkg) const IPV6_LEAVE_GROUP: c_int = 21;
+/// IPv6 multicast group leave option (`IPV6_LEAVE_GROUP`) on macOS.
+@target::os("macos")
+pub(pkg) const IPV6_LEAVE_GROUP: c_int = 13;
+/// IPv6 multicast group leave option (`IPV6_LEAVE_GROUP`) on Windows.
+@target::os("windows")
+pub(pkg) const IPV6_LEAVE_GROUP: c_int = 13;
+
+/// IPv4 multicast loopback option (`IP_MULTICAST_LOOP`).
+@target::os("linux")
+pub(pkg) const IP_MULTICAST_LOOP: c_int = 34;
+/// IPv4 multicast loopback option (`IP_MULTICAST_LOOP`) on macOS.
+@target::os("macos")
+pub(pkg) const IP_MULTICAST_LOOP: c_int = 11;
+/// IPv4 multicast loopback option (`IP_MULTICAST_LOOP`) on Windows.
+@target::os("windows")
+pub(pkg) const IP_MULTICAST_LOOP: c_int = 11;
+
+/// IPv4 multicast time-to-live option (`IP_MULTICAST_TTL`).
+@target::os("linux")
+pub(pkg) const IP_MULTICAST_TTL: c_int = 33;
+/// IPv4 multicast time-to-live option (`IP_MULTICAST_TTL`) on macOS.
+@target::os("macos")
+pub(pkg) const IP_MULTICAST_TTL: c_int = 10;
+/// IPv4 multicast time-to-live option (`IP_MULTICAST_TTL`) on Windows.
+@target::os("windows")
+pub(pkg) const IP_MULTICAST_TTL: c_int = 10;
+
+/// IPv4 multicast group membership request (`struct ip_mreq`).
+pub(pkg) c struct IpMreq {
+    /// IPv4 multicast group address in network byte order.
+    pub multiaddr: u8[4];
+    /// Local interface IPv4 address in network byte order.
+    pub iface: u8[4];
+}
+
+/// IPv6 multicast group membership request (`struct ipv6_mreq`).
+pub(pkg) c struct Ipv6Mreq {
+    /// IPv6 multicast group address in network byte order.
+    pub multiaddr: u8[16];
+    /// Local interface index (`0` selects default interface).
+    pub iface: u32;
+}
+
+/// Linux `struct msghdr` layout (x86_64 and aarch64).
+@target::os("linux")
+pub(pkg) c struct MsgHdr {
+    /// Optional peer address buffer.
+    pub msg_name: void*?;
+    /// Size of `msg_name` buffer in bytes.
+    pub msg_namelen: u32;
+    /// Explicit ABI padding.
+    pub pad: u32;
+    /// Scatter/gather vector array.
+    pub msg_iov: IoVec*?;
+    /// Number of entries in `msg_iov`.
+    pub msg_iovlen: usize;
+    /// Optional ancillary data buffer.
+    pub msg_control: void*?;
+    /// Size of `msg_control` buffer in bytes.
+    pub msg_controllen: usize;
+    /// Flags on received message.
+    pub msg_flags: c_int;
+    /// Explicit ABI padding.
+    pub pad2: u32;
+}
+
+/// Linux `struct mmsghdr` layout for `recvmmsg(2)`.
+@target::os("linux")
+pub(pkg) c struct MMsgHdr {
+    /// Message header descriptor.
+    pub msg_hdr: MsgHdr;
+    /// Number of received bytes stored by the kernel.
+    pub msg_len: u32;
+    /// Explicit ABI padding.
+    pub pad: u32;
+}
+
+/// Receives multiple messages from a socket in one system call (`recvmmsg(2)`).
+@target::os("linux")
+pub(pkg) extern C fn recvmmsg(
+    sockfd: c_int,
+    msgvec: MMsgHdr*,
+    vlen: c_uint,
+    flags: c_int,
+    timeout: Timespec*?
+): c_int;
+
+// -- S12: Resource limits & process groups --
+
+/// POSIX `struct rlimit` (64-bit `rlim_t` on Linux 64-bit and macOS).
+pub(pkg) c struct RLimit {
+    /// Soft limit enforced by the kernel.
+    pub rlim_cur: u64;
+    /// Hard ceiling for `rlim_cur`.
+    pub rlim_max: u64;
+}
+
+/// Sets the soft and hard limits for a process resource (`setrlimit(2)`).
+pub(pkg) extern C fn setrlimit(resource: c_int, rlim: const RLimit*): c_int;
+/// Retrieves the soft and hard limits for a process resource (`getrlimit(2)`).
+pub(pkg) extern C fn getrlimit(resource: c_int, rlim: RLimit*): c_int;
+/// Sets the process group ID of process `pid` (`setpgid(2)`).
+pub(pkg) extern C fn setpgid(pid: c_int, pgid: c_int): c_int;
+
+/// Resource limit: virtual address space size in bytes (`RLIMIT_AS`).
+@target::os("linux")
+pub(pkg) const RLIMIT_AS: c_int = 9;
+/// Resource limit: virtual address space size in bytes (`RLIMIT_AS`) on macOS.
+@target::os("macos")
+pub(pkg) const RLIMIT_AS: c_int = 5;
+/// Resource limit: virtual address space size (`0` stub on Windows).
+@target::os("windows")
+pub(pkg) const RLIMIT_AS: c_int = 0;
+
+/// Resource limit: CPU time in seconds (`RLIMIT_CPU`).
+@target::os("linux")
+pub(pkg) const RLIMIT_CPU: c_int = 0;
+/// Resource limit: CPU time in seconds (`RLIMIT_CPU`) on macOS.
+@target::os("macos")
+pub(pkg) const RLIMIT_CPU: c_int = 0;
+/// Resource limit: CPU time (`0` stub on Windows).
+@target::os("windows")
+pub(pkg) const RLIMIT_CPU: c_int = 0;
+
+/// Resource limit: maximum open file descriptors (`RLIMIT_NOFILE`).
+@target::os("linux")
+pub(pkg) const RLIMIT_NOFILE: c_int = 7;
+/// Resource limit: maximum open file descriptors (`RLIMIT_NOFILE`) on macOS.
+@target::os("macos")
+pub(pkg) const RLIMIT_NOFILE: c_int = 8;
+/// Resource limit: maximum open file descriptors (`0` stub on Windows).
+@target::os("windows")
+pub(pkg) const RLIMIT_NOFILE: c_int = 0;
+
+/// Resource limit: maximum file size in bytes (`RLIMIT_FSIZE`).
+@target::os("linux")
+pub(pkg) const RLIMIT_FSIZE: c_int = 1;
+/// Resource limit: maximum file size in bytes (`RLIMIT_FSIZE`) on macOS.
+@target::os("macos")
+pub(pkg) const RLIMIT_FSIZE: c_int = 1;
+/// Resource limit: maximum file size (`0` stub on Windows).
+@target::os("windows")
+pub(pkg) const RLIMIT_FSIZE: c_int = 0;

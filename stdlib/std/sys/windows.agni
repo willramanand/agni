@@ -1598,7 +1598,7 @@ const ERROR_LOCK_VIOLATION: u32 = 33;
 const LOCK_ALL_BYTES: u32 = 4294967295; // 0xFFFFFFFF
 
 fn lock_file_ex(handle: usize, flags: u32): bool fails i32 {
-    /// SAFETY(ffi): Win64 OVERLAPPED is 32 bytes, 8-byte aligned.
+    // Win64 OVERLAPPED is 32 bytes, 8-byte aligned.
     var overlapped: u64[4] = [0; 4];
     var status: c_int = 0;
     var code: u32 = 0;
@@ -1656,7 +1656,7 @@ pub(pkg) fn file_try_lock_shared(handle: usize): bool fails i32 {
 /// Releases the advisory lock held by `handle` (`UnlockFileEx`).
 /// @fails Returns the Windows status code if the operating system rejects the request.
 pub(pkg) fn file_unlock(handle: usize) fails i32 {
-    /// SAFETY(ffi): Win64 OVERLAPPED is 32 bytes, 8-byte aligned.
+    // Win64 OVERLAPPED is 32 bytes, 8-byte aligned.
     var overlapped: u64[4] = [0; 4];
     var status: c_int = 0;
     var code: u32 = 0;
@@ -4129,3 +4129,224 @@ pub(pkg) fn decode_win32_watch_bytes(
         off += next;
     }
 }
+
+// ---- Shared OS FFI declarations (S02, S04, S09, S10, S12) ----
+
+// -- S02: Rooted FS / reparse points / atomic rename --
+
+/// Win32 `CreateFileW` flag to open a symlink/reparse point itself instead of its target.
+pub(pkg) const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x00200000;
+/// Win32 `CreateFileW` / `FILE_RENAME_INFO_EX` flag requesting POSIX rename/delete semantics.
+pub(pkg) const FILE_FLAG_POSIX_SEMANTICS: u32 = 0x01000000;
+/// `FILE_INFO_BY_HANDLE_CLASS`: `FileRenameInfo`.
+pub(pkg) const FILE_RENAME_INFO_CLASS: c_int = 3;
+/// `FILE_INFO_BY_HANDLE_CLASS`: `FileDispositionInfo`.
+pub(pkg) const FILE_DISPOSITION_INFO_CLASS: c_int = 4;
+/// `FILE_INFO_BY_HANDLE_CLASS`: `FileIdInfo`.
+pub(pkg) const FILE_ID_INFO_CLASS: c_int = 18;
+/// `FILE_INFO_BY_HANDLE_CLASS`: `FileRenameInfoEx`.
+pub(pkg) const FILE_RENAME_INFO_EX_CLASS: c_int = 22;
+
+/// Native NT `UNICODE_STRING` layout for `OBJECT_ATTRIBUTES`.
+pub(pkg) c struct UnicodeString {
+    /// Byte length of `buffer` excluding any terminator.
+    pub length: u16;
+    /// Allocated byte capacity of `buffer`.
+    pub maximum_length: u16;
+    /// Explicit ABI padding on 64-bit Windows.
+    pub pad: u32;
+    /// Pointer to UTF-16 code units.
+    pub buffer: const u16*;
+}
+
+/// Native NT `OBJECT_ATTRIBUTES` layout for `NtCreateFile`.
+pub(pkg) c struct ObjectAttributes {
+    /// Struct size in bytes (`48` on 64-bit Windows).
+    pub length: u32;
+    /// Explicit ABI padding on 64-bit Windows.
+    pub pad: u32;
+    /// Optional root directory handle for relative opens.
+    pub root_directory: usize;
+    /// Pointer to the object name `UnicodeString`.
+    pub object_name: const UnicodeString*;
+    /// NT `OBJ_*` attribute flags.
+    pub attributes: u32;
+    /// Explicit ABI padding on 64-bit Windows.
+    pub pad2: u32;
+    /// Optional security descriptor pointer (as integer handle/address).
+    pub security_descriptor: usize;
+    /// Optional security quality-of-service pointer (as integer address).
+    pub security_qos: usize;
+}
+
+/// Native NT `IO_STATUS_BLOCK` layout for `NtCreateFile`.
+pub(pkg) c struct IoStatusBlock {
+    /// NTSTATUS completion code (overlaid with `Pointer` in the C union).
+    pub status: isize;
+    /// Request-dependent completion information.
+    pub information: usize;
+}
+
+/// Opens or creates a file or directory relative to an optional root directory handle (`ntdll`).
+@link::library("ntdll")
+pub(pkg) extern C fn NtCreateFile(
+    handle: usize*,
+    access: u32,
+    attributes: const ObjectAttributes*,
+    iosb: IoStatusBlock*,
+    allocation: usize,
+    file_attributes: u32,
+    share: u32,
+    disposition: u32,
+    options: u32,
+    ea: usize,
+    ea_len: u32
+): i32;
+
+// -- S04: Protected memory --
+
+/// Win32 `VirtualAlloc` flag: commit backing storage for pages.
+pub(pkg) const MEM_COMMIT: u32 = 0x1000;
+/// Win32 `VirtualAlloc` flag: reserve virtual address range.
+pub(pkg) const MEM_RESERVE: u32 = 0x2000;
+/// Win32 `VirtualFree` flag: release an entire reserved region.
+pub(pkg) const MEM_RELEASE: u32 = 0x8000;
+/// Win32 page protection: disallow all access.
+pub(pkg) const PAGE_NOACCESS: u32 = 0x01;
+/// Win32 page protection: allow reads only.
+pub(pkg) const PAGE_READONLY: u32 = 0x02;
+/// Win32 page protection: allow reads and writes.
+pub(pkg) const PAGE_READWRITE: u32 = 0x04;
+
+/// Reserves, commits, or changes the state of a region of virtual pages.
+pub(pkg) extern C fn VirtualAlloc(
+    addr: void*?,
+    size: c_size,
+    alloc_type: u32,
+    protect: u32
+): void*?;
+/// Releases or decommits a region of virtual pages allocated with `VirtualAlloc`.
+pub(pkg) extern C fn VirtualFree(addr: void*, size: c_size, free_type: u32): c_int;
+/// Locks the specified virtual address range into physical memory.
+pub(pkg) extern C fn VirtualLock(addr: void*, size: c_size): c_int;
+/// Unlocks a virtual address range previously locked with `VirtualLock`.
+pub(pkg) extern C fn VirtualUnlock(addr: void*, size: c_size): c_int;
+/// Changes the page protection on a region of committed virtual pages.
+pub(pkg) extern C fn VirtualProtect(
+    addr: void*,
+    size: c_size,
+    new_protect: u32,
+    old_protect: u32*
+): c_int;
+
+// -- S09: Vectored socket I/O --
+
+/// Winsock2 `WSABUF` buffer descriptor for `WSASend` and `WSARecv`.
+pub(pkg) c struct WsaBuf {
+    /// Length of the buffer in bytes.
+    pub len: u32;
+    /// Pointer to the buffer bytes.
+    pub buf: u8*?;
+}
+
+/// Sends data from one or more scatter/gather `WsaBuf` buffers on a connected socket.
+@link::library("ws2_32")
+pub(pkg) extern C fn WSASend(
+    sock: usize,
+    buffers: const WsaBuf*,
+    buffer_count: u32,
+    bytes_sent: u32*?,
+    flags: u32,
+    overlapped: void*?,
+    completion_routine: usize
+): c_int;
+/// Receives data into one or more scatter/gather `WsaBuf` buffers from a connected socket.
+@link::library("ws2_32")
+pub(pkg) extern C fn WSARecv(
+    sock: usize,
+    buffers: WsaBuf*,
+    buffer_count: u32,
+    bytes_recvd: u32*?,
+    flags: u32*,
+    overlapped: void*?,
+    completion_routine: usize
+): c_int;
+
+// -- S10: TCP keepalive & UDP multicast --
+
+/// Winsock2 `WSAIoctl` code for configuring TCP keepalive timers (`tcp_keepalive`).
+pub(pkg) const SIO_KEEPALIVE_VALS: u32 = 0x98000004;
+/// Winsock2 `tcp_keepalive` payload passed to `WSAIoctl(SIO_KEEPALIVE_VALS)`.
+pub(pkg) c struct TcpKeepaliveParams {
+    /// Non-zero to enable keepalive probes.
+    pub onoff: u32;
+    /// Idle time in milliseconds before sending the first probe.
+    pub keepalivetime: u32;
+    /// Interval in milliseconds between successive probes.
+    pub keepaliveinterval: u32;
+}
+/// Socket option enabling TCP keepalive probes.
+pub(pkg) const SO_KEEPALIVE: c_int = 0x0008;
+/// IPv4 multicast time-to-live socket option.
+pub(pkg) const IP_MULTICAST_TTL: c_int = 10;
+/// IPv4 multicast loopback socket option.
+pub(pkg) const IP_MULTICAST_LOOP: c_int = 11;
+/// IPv4 multicast group join socket option.
+pub(pkg) const IP_ADD_MEMBERSHIP: c_int = 12;
+/// IPv4 multicast group leave socket option.
+pub(pkg) const IP_DROP_MEMBERSHIP: c_int = 13;
+/// IPv6 multicast hop-limit socket option.
+pub(pkg) const IPV6_MULTICAST_HOPS: c_int = 10;
+/// IPv6 multicast loopback socket option.
+pub(pkg) const IPV6_MULTICAST_LOOP: c_int = 11;
+/// IPv6 multicast group join socket option.
+pub(pkg) const IPV6_ADD_MEMBERSHIP: c_int = 12;
+/// IPv6 multicast group leave socket option.
+pub(pkg) const IPV6_DROP_MEMBERSHIP: c_int = 13;
+
+/// IPv4 multicast group membership request (`struct ip_mreq`).
+pub(pkg) c struct IpMreq {
+    /// IPv4 multicast group address in network byte order.
+    pub multiaddr: u8[4];
+    /// Local interface IPv4 address in network byte order.
+    pub iface: u8[4];
+}
+
+/// IPv6 multicast group membership request (`struct ipv6_mreq`).
+pub(pkg) c struct Ipv6Mreq {
+    /// IPv6 multicast group address in network byte order.
+    pub multiaddr: u8[16];
+    /// Local interface index (`0` selects default interface).
+    pub iface: u32;
+}
+
+// -- S12: Job Objects & suspended process launch --
+
+/// Win32 `CreateProcessW` flag starting the primary thread suspended.
+pub(pkg) const CREATE_SUSPENDED: u32 = 0x00000004;
+/// Job object limit: terminate all processes when the last job handle closes.
+pub(pkg) const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x00002000;
+/// Job object limit: cap committed memory per process.
+pub(pkg) const JOB_OBJECT_LIMIT_PROCESS_MEMORY: u32 = 0x00000100;
+/// Job object limit: cap committed memory across the whole job.
+pub(pkg) const JOB_OBJECT_LIMIT_JOB_MEMORY: u32 = 0x00000200;
+/// Job object limit: cap number of active processes in the job.
+pub(pkg) const JOB_OBJECT_LIMIT_ACTIVE_PROCESS: u32 = 0x00000008;
+/// `JOBOBJECTINFOCLASS`: `JobObjectExtendedLimitInformation`.
+pub(pkg) const JobObjectExtendedLimitInformation: c_int = 9;
+
+/// Creates or opens a Windows Job Object handle.
+pub(pkg) extern C fn CreateJobObjectW(security: c_size, name: (const u16*)?): c_size;
+/// Sets limit and policy information for a Windows Job Object.
+pub(pkg) extern C fn SetInformationJobObject(
+    job: c_size,
+    info_class: c_int,
+    info: void*,
+    info_len: u32
+): c_int;
+/// Assigns a process handle to an existing Windows Job Object.
+pub(pkg) extern C fn AssignProcessToJobObject(job: c_size, process: c_size): c_int;
+/// Terminates all processes currently associated with a Windows Job Object.
+pub(pkg) extern C fn TerminateJobObject(job: c_size, exit_code: u32): c_int;
+/// Decrements a thread's suspend count and resumes execution when it reaches zero.
+pub(pkg) extern C fn ResumeThread(thread: c_size): u32;

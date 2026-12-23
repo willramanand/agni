@@ -58,6 +58,8 @@ pub enum ErrorKind: Copy {
     /// Operation or executor capability is not supported in the current context (for example,
     /// polling an OS/timer leaf without a reactor or timer hook).
     unsupported,
+    /// Input or output exceeded a configured byte or item limit.
+    limit_exceeded,
 }
 
 /// An I/O failure: a portable `kind` plus the OS error `code` (errno / Win32 error; 0 when
@@ -101,6 +103,7 @@ pub fn IoError.description(): StringView {
         .timed_out => "operation timed out",
         .cancelled => "operation cancelled",
         .unsupported => "operation not supported",
+        .limit_exceeded => "limit exceeded",
     };
 }
 
