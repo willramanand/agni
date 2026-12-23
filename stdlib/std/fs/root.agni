@@ -80,7 +80,7 @@ fn root_fail_of(code: i32): io_error::IoError {
         if (code == 18 || code == 40) {
             return io_error::IoError {
                 kind: io_error::ErrorKind::permission_denied,
-                code: code
+                code: 0
             };
         }
     }
@@ -89,7 +89,7 @@ fn root_fail_of(code: i32): io_error::IoError {
         if (code == 18 || code == 62) {
             return io_error::IoError {
                 kind: io_error::ErrorKind::permission_denied,
-                code: code
+                code: 0
             };
         }
     }
@@ -99,7 +99,7 @@ fn root_fail_of(code: i32): io_error::IoError {
         if (code == 1921) {
             return io_error::IoError {
                 kind: io_error::ErrorKind::permission_denied,
-                code: code
+                code: 0
             };
         }
     }
