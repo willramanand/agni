@@ -1,6 +1,6 @@
 # std::crypto::x509 Design (G3.1)
 
-> Status — implemented. Reviewed at `89336185a`.
+> Status — implemented. Reviewed at `faeff6311`.
 
 Scope: `stdlib/std/crypto/x509.agni` facade and leaves `stdlib/std/crypto/x509/{error,sys,system_roots,cert,verify,csr,generate}.agni`, plus missing `X509` / `X509_STORE` / `X509_REQ` / `ASN1_TIME` / `GENERAL_NAME` bindings in `third_party/vendor/aws-lc/bind.toml` (`stdlib/std/sys/vendor/awslc.agni`).
 Follows Agni stdlib idioms (`fails`/`try`, RAII `drop fn` guards, `ref struct` borrows, `<ref T: Text>` parameters, `eq`/`describe` errors, reuse of `std::encoding::pem`, `std::net::addr::IpAddr`, `std::time::{Duration, SystemTime}`, and strict pay-for-what-you-use linkage).
@@ -53,6 +53,9 @@ pub enum X509Error impl ops::Eq, fmt::Describe {
 pub enum KeyAlgorithm impl ops::Eq, fmt::Describe {
     ecdsa_p256,
     ed25519,
+    ml_dsa_44,
+    ml_dsa_65,
+    ml_dsa_87,
 }
 ```
 
@@ -212,9 +215,10 @@ pub fn Csr.san_dns_names(self: &Self): ArrayList<String> fails X509Error
 pub fn Csr.san_ip_addrs(self: &Self): ArrayList<IpAddr> fails X509Error
 ```
 
-- `Csr.generate` supports both `.ecdsa_p256` (signed with `EVP_sha256()`) and `.ed25519` (generated via `std::random::os` + `EVP_PKEY_new_raw_private_key`, signed with `md = null` per PureEdDSA).
+- `Csr.generate` supports `.ecdsa_p256` (signed with `EVP_sha256()`) and `.ed25519` (generated via `std::random::os` + `EVP_PKEY_new_raw_private_key`, signed with `md = null` per PureEdDSA). Legacy `key_pem: String` generators reject ML-DSA with `X509Error::unsupported` so ML-DSA private keys never enter unredacted `String` values.
+- `Csr::create_with_mldsa(params: &CsrParams, key: &mldsa::SigningKey): Csr fails X509Error` builds and signs a pure ML-DSA PKCS#10 CSR (`md = null`) directly from a caller-owned `mldsa::SigningKey`.
 - Temporary `EVP_PKEY*` and key-export `BIO*` memory buffers are wiped via `OPENSSL_cleanse` before freeing.
-- `Csr.verify_signature` checks `X509_REQ_get0_pubkey` and `X509_REQ_verify(req, pubkey)`: returns `ok()` on `1`, `err(X509Error.bad_signature)` on `0`, and `err(X509Error.invalid_key)` if no valid public key is present.
+- `Csr.verify_signature` checks `X509_REQ_get0_pubkey` and `X509_REQ_verify(req, pubkey)`: returns `ok()` on `1`, `err(X509Error.bad_signature)` on `0`, and `err(X509Error.invalid_key)` if no valid public key is present. ML-KEM public keys are explicitly rejected in certificate and CSR verification/signing paths (`X509Error::unsupported`).
 
 ---
 
@@ -265,12 +269,27 @@ pub fn sign_csr<ref T: Text>(
     issuer_key_pem: T,
     params: &IssueParams
 ): Certificate fails X509Error
+
+pub struct GeneratedMldsaIdentity {
+    pub cert: Certificate;
+    pub key: mldsa::SigningKey;
+}
+
+pub fn self_signed_with_mldsa(params: &SelfSignedParams, key: &mldsa::SigningKey): Certificate fails X509Error
+pub fn generate_mldsa_self_signed(params: &SelfSignedParams, set: mldsa::ParameterSet): GeneratedMldsaIdentity fails X509Error
+pub fn sign_csr_with_mldsa(
+    csr: &Csr,
+    issuer_cert: &Certificate,
+    issuer_key: &mldsa::SigningKey,
+    params: &IssueParams
+): Certificate fails X509Error
 ```
 
 ### Security & Cleanup Invariants
-- `generate_self_signed` generates a fresh ECDSA P-256 or Ed25519 key pair, sets X.509v3 (`version = 2`), assigns a 128-bit positive CSPRNG serial number (`std::random::os`), sets `notBefore` (default `now - 60s` for clock skew) and `notAfter` (`notBefore + valid_for`), sets `BasicConstraints` (`critical,CA:TRUE` or `critical,CA:FALSE`), `KeyUsage`, `ExtendedKeyUsage` (`serverAuth,clientAuth` for leaves), optional `SubjectAltName`, signs the certificate, exports PEM cert and PKCS#8 PEM private key, and cleanses/frees all temporary `EVP_PKEY*`, seed buffers, and `BIO*` buffers on every return path.
+- `generate_self_signed` generates a fresh ECDSA P-256 or Ed25519 key pair (rejecting ML-DSA variants with `X509Error::unsupported` so post-quantum private keys never return in plain `String`), sets X.509v3 (`version = 2`), assigns a 128-bit positive CSPRNG serial number (`std::random::os`), sets `notBefore` (default `now - 60s` for clock skew) and `notAfter` (`notBefore + valid_for`), sets `BasicConstraints` (`critical,CA:TRUE` or `critical,CA:FALSE`), `KeyUsage`, `ExtendedKeyUsage` (`serverAuth,clientAuth` for leaves), optional `SubjectAltName`, signs the certificate, exports PEM cert and PKCS#8 PEM private key, and cleanses/frees all temporary `EVP_PKEY*`, seed buffers, and `BIO*` buffers on every return path.
+- `generate_mldsa_self_signed`, `self_signed_with_mldsa`, and `sign_csr_with_mldsa` sign with `md = null` (RFC 9881 pure ML-DSA), borrow the caller's `mldsa::SigningKey` via `pub(pkg)` raw `EVP_PKEY*` ownership without duplicating secret bytes into `String`, and support mixed classical/ML-DSA chains (for example an ML-DSA CA issuing an ECDSA/Ed25519 leaf or an ECDSA/Ed25519 CA issuing an ML-DSA leaf).
 - `generate_dev_cert(host, valid_for)` provides a one-line dev/test path, placing `host` in `ip_addrs` when it parses as an `IpAddr` or in `dns_names` otherwise.
-- `sign_csr` verifies the CSR proof-of-possession signature (`csr.verify_signature()`) and checks that `issuer_key_pem` matches `issuer_cert` (`X509_check_private_key`) before issuing, copying subject and SAN extensions from the CSR and cleansing/freeing the issuer `EVP_PKEY*` on every path.
+- `sign_csr` and `sign_csr_with_mldsa` verify the CSR proof-of-possession signature (`csr.verify_signature()`) and check that the issuer key matches `issuer_cert` (`X509_check_private_key`) before issuing, copying subject and SAN extensions from the CSR and cleansing/freeing temporary handles on every path.
 
 ---
 

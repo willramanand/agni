@@ -5,8 +5,8 @@
 Agni wraps vetted C implementations (`lz4`, `zstd`, `zlib-ng`, `AWS-LC`, `libargon2`, and `blake3`) behind safe, length-checked Agni modules:
 
 - **`std::compress`** (`gzip`, `lz4`, `zstd`): bounded frame/block encoders and decoders that require explicit decompression `Limits` so untrusted headers cannot trigger unbounded allocations.
-- **`std::crypto`** (`sha2`, `sha3`, `blake2`, `blake3`, `hmac`, `hkdf`, `aead`, `ecdsa`, `ed25519`, `x25519`, `kdf`, `password`, `x509`): FIPS-off AWS-LC primitives and Argon2id password hashing with redacted debug descriptions, zeroization on drop/failure, OS CSPRNG entropy via `std::random::os`, and constant-time equality checks.
-- **`std::net`** (`addr`, `url`, `tcp`, `udp`, `unix`, `dns`, `tls`, `async_tcp`, `async_tls`, `wait`): pure-Agni address/URL parsing, blocking and non-blocking TCP/UDP/Unix sockets integrated with `&std::context::Context` and `OsReactor` (`std::task::reactor`), plus standalone/async TLS 1.2/1.3 over AWS-LC.
+- **`std::crypto`** (`sha2`, `sha3`, `blake2`, `blake3`, `hmac`, `hkdf`, `aead`, `ecdsa`, `ed25519`, `x25519`, `mlkem`, `mldsa`, `kdf`, `password`, `x509`): FIPS-off AWS-LC primitives (including FIPS 203 ML-KEM and FIPS 204 pure ML-DSA) and Argon2id password hashing with redacted debug descriptions, zeroization on drop/failure, OS CSPRNG entropy via `std::random::os`, and constant-time equality checks.
+- **`std::net`** (`addr`, `url`, `tcp`, `udp`, `unix`, `dns`, `tls_policy`, `tls`, `async_tcp`, `async_tls`, `wait`): pure-Agni address/URL parsing, shared TLS/QUIC post-quantum handshake policy (`tls_policy`), blocking and non-blocking TCP/UDP/Unix sockets integrated with `&std::context::Context` and `OsReactor` (`std::task::reactor`), plus standalone/async TLS 1.2/1.3 over AWS-LC with hybrid ML-KEM key exchange and ML-DSA peer authentication.
 - **`quic` (ecosystem package)**: QUIC v1 (RFC 9000 / 9001 / 9221) moved out of `std` into `agni-packages/packages/quic`, exposed both as a sans-IO state machine (`quic::Engine`) and an async UDP driver (`quic::Endpoint`).
 
 ## Mental model: layers, boundaries, and threat models
@@ -186,6 +186,115 @@ Passwords, API tokens and key bytes that a program keeps around belong in `Secre
 independent of the contents (lengths are public), and on drop or `wipe()` zeroes its whole heap
 block with `memory::secure_zero` (volatile stores). Reach the bytes only through `expose()`, for
 the one call that needs them; copies made from it are yours to wipe.
+
+### Post-quantum cryptography (`std::crypto::mlkem`, `std::crypto::mldsa`)
+
+Agni exposes FIPS 203 **ML-KEM** (`ml_kem_512`, `ml_kem_768`, `ml_kem_1024`) and FIPS 204 pure
+**ML-DSA** (`ml_dsa_44`, `ml_dsa_65`, `ml_dsa_87`) as independent leaf modules backed by AWS-LC:
+
+- **Move-only secret custody:** `mlkem::DecapsulationKey`, `mlkem::SharedSecret`, and
+  `mldsa::SigningKey` are non-copyable, redact descriptions, omit `ops::Eq` on secret key types,
+  and zeroize secret material on drop.
+- **RFC 9935 / RFC 9881 seed-only serialization:** Private keys export (`export_pkcs8_der` /
+  `export_pkcs8_pem`) and import strictly in seed-form PKCS#8 DER and PEM wrapped in `SecretBytes`.
+  Expanded-only or combined private-key encodings are rejected with `CryptoError::unsupported`.
+- **ML-KEM implicit rejection:** Per FIPS 203, `DecapsulationKey.decapsulate` does **not** return
+  an error on a tampered ciphertext of valid length; it returns a deterministic pseudorandom 32-byte
+  `SharedSecret`. Always derive session keys with a KDF bound to the protocol transcript and
+  authenticate traffic with an AEAD.
+- **ML-DSA pure signing + context:** `SigningKey.sign` / `VerifyingKey.verify` implement pure
+  ML-DSA with empty context; `sign_with_context` / `verify_with_context` accept an explicit
+  domain-separation context string of `0..=255` bytes (lengths `> 255` fail with `invalid_input`).
+
+```agni run vendor=aws-lc
+module pqc_demo;
+
+import std::crypto::hkdf;
+import std::crypto::mldsa;
+import std::crypto::mlkem;
+
+fn main(): i32 {
+    let dk = match mlkem::DecapsulationKey::generate(.ml_kem_768) {
+        ok(k) => move k,
+        err(_) => { return 1; },
+    };
+    let ek = dk.encapsulation_key();
+    let enc = match ek.encapsulate() {
+        ok(e) => move e,
+        err(_) => { return 2; },
+    };
+    let ss_recv = match dk.decapsulate(&enc.ciphertext) {
+        ok(s) => move s,
+        err(_) => { return 3; },
+    };
+    if (!enc.shared_secret.matches(ss_recv.expose())) { return 4; }
+
+    var aead_key: u8[32] = [0; 32];
+    match hkdf::derive(.sha256, "".bytes(), ss_recv.expose(), "demo-kex".bytes(), &mut aead_key[..]) {
+        ok() => {},
+        err(_) => { return 5; },
+    }
+
+    let sk = match mldsa::SigningKey::generate(.ml_dsa_65) {
+        ok(k) => move k,
+        err(_) => { return 6; },
+    };
+    let pkcs8 = match sk.export_pkcs8_der() {
+        ok(b) => move b,
+        err(_) => { return 7; },
+    };
+    let sk_rt = match mldsa::SigningKey::from_pkcs8_der(pkcs8.expose()) {
+        ok(k) => move k,
+        err(_) => { return 8; },
+    };
+    let sig = match sk_rt.sign_with_context("hello pqc".bytes(), "agni-doc-v1".bytes()) {
+        ok(s) => move s,
+        err(_) => { return 9; },
+    };
+    let vk = sk_rt.verifying_key();
+    match vk.verify_with_context("hello pqc".bytes(), &sig, "agni-doc-v1".bytes()) {
+        ok() => {},
+        err(_) => { return 10; },
+    }
+    return 0;
+}
+```
+
+### Hybrid post-quantum TLS & ML-DSA authentication (`std::net::tls_policy`, `std::net::tls`, `std::crypto::x509`)
+
+Key exchange and authentication have separate migration timelines and are controlled by independent
+policy enums in `std::net::tls_policy` (re-exported by `std::net::tls` and shared by `quic`,
+`http`, `http3`, `weft`, `redis`, `smtp`, `sql-wire`, `sql-odbc`, `s3`, and `tally`):
+
+- **`KeyExchangePolicy`:**
+  - `.provider_default` — keeps existing default behavior unchanged.
+  - `.prefer_hybrid` — offers RFC 10024 hybrid PQ/T groups (`X25519MLKEM768` `0x11EC`,
+    `SecP256r1MLKEM768` `0x11EB`, `SecP384r1MLKEM1024` `0x11ED`) ahead of classical ECDHE groups
+    and allows classical fallback for legacy peers.
+  - `.require_hybrid` — enforces TLS 1.3 minimum, restricts key exchange to the three hybrid groups,
+    disables session tickets/resumption/0-RTT so every handshake establishes fresh hybrid key
+    exchange, and rejects non-hybrid handshakes with `TlsErrorKind::policy_mismatch` before any
+    application data is exchanged.
+- **`PeerSignaturePolicy`:**
+  - `.provider_default` — keeps the TLS provider's default signature verification preferences.
+  - `.require_ml_dsa` — enforces TLS 1.3 minimum, disables resumption/tickets/0-RTT, advertises
+    `mldsa44` (`0x0904`), `mldsa65` (`0x0905`), and `mldsa87` (`0x0906`), and requires the peer's
+    TLS 1.3 `CertificateVerify` signature scheme to be ML-DSA.
+- **Handshake inspection & downgrade protection:** Call `handshake_info()` on `TlsSession`,
+  `TlsStream`, or `AsyncTlsStream` to read the negotiated protocol version, group wire ID/class,
+  peer signature scheme, and `resumed` flag. Strict policies on HTTP/WebSocket clients also reject
+  plaintext `http://` / `ws://` targets and HTTPS-to-HTTP redirects before opening a socket.
+- **ML-DSA X.509 & TLS identities:** Use `x509::generate_mldsa_self_signed`,
+  `x509::self_signed_with_mldsa`, `x509::Csr::create_with_mldsa`, and `x509::sign_csr_with_mldsa`,
+  then pass `cert.to_der()` and `key.export_pkcs8_der()?.expose()` into `tls::Identity::from_der`
+  (or `from_pem` with `export_pkcs8_pem()?.expose()`) so ML-DSA private keys stay inside
+  `mldsa::SigningKey` and `SecretBytes` rather than ordinary `String`.
+
+**Migration guide:** Deploy `KeyExchangePolicy::prefer_hybrid` first across services to protect
+against harvest-now-decrypt-later without breaking classical peers, then tighten internal links to
+`KeyExchangePolicy::require_hybrid`. Adopt ML-DSA certificates (`PeerSignaturePolicy::require_ml_dsa`)
+and RFC 9964 AKP tokens (`knot::JwsAlg::ml_dsa_65`) on a separate schedule once peers and proxies
+accept larger ML-DSA signatures and certificates (~2–5 KiB).
 
 ## Non-blocking UDP (`std::net`)
 
@@ -571,3 +680,11 @@ fn main() fails io::IoError {
    with `TlsErrorKind.certificate_invalid` or `.hostname_mismatch`. For async TLS streams, pair
    creation with `defer discard await stream.close_notify();` so cancellation sends the TLS shutdown
    alert within `DEFAULT_CLOSE_NOTIFY_GRACE_MS` (2000 ms) without hanging forever on a silent peer.
+
+7. **ML-KEM implicit rejection returns `ok(SharedSecret)`, not `err(...)`, on a modified ciphertext.**
+   Per FIPS 203, tampering with a valid-length ML-KEM ciphertext yields a deterministic pseudorandom
+   32-byte shared secret rather than a decapsulation error. Never assume decapsulation success proves
+   peer authenticity; always feed the shared secret into a KDF bound to the protocol transcript and
+   authenticate messages with AEAD or ML-DSA signatures. Likewise, `KeyExchangePolicy::require_hybrid`
+   and `PeerSignaturePolicy::require_ml_dsa` disable TLS session resumption and reject cleartext
+   `http://`/`ws://` URLs and downgrades by design.

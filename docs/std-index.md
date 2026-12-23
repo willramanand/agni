@@ -55,17 +55,19 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::crypto::kdf::pbkdf2` (1 items, `stdlib/std/crypto/kdf/pbkdf2.agni`)
 - `std::crypto::kdf::scrypt` (5 items, `stdlib/std/crypto/kdf/scrypt.agni`)
 - `std::crypto::legacy` (9 items, `stdlib/std/crypto/legacy.agni`)
+- `std::crypto::mldsa` (40 items, `stdlib/std/crypto/mldsa.agni`)
+- `std::crypto::mlkem` (43 items, `stdlib/std/crypto/mlkem.agni`)
 - `std::crypto::password` (6 items, `stdlib/std/crypto/password.agni`)
 - `std::crypto::rsa` (14 items, `stdlib/std/crypto/rsa.agni`)
 - `std::crypto::saslprep` (5 items, `stdlib/std/crypto/saslprep.agni`)
 - `std::crypto::sha2` (12 items, `stdlib/std/crypto/sha2.agni`)
 - `std::crypto::sha3` (12 items, `stdlib/std/crypto/sha3.agni`)
 - `std::crypto::x25519` (13 items, `stdlib/std/crypto/x25519.agni`)
-- `std::crypto::x509` (21 items, `stdlib/std/crypto/x509.agni`)
-- `std::crypto::x509::cert` (16 items, `stdlib/std/crypto/x509/cert.agni`)
-- `std::crypto::x509::csr` (14 items, `stdlib/std/crypto/x509/csr.agni`)
-- `std::crypto::x509::error` (11 items, `stdlib/std/crypto/x509/error.agni`)
-- `std::crypto::x509::generate` (9 items, `stdlib/std/crypto/x509/generate.agni`)
+- `std::crypto::x509` (25 items, `stdlib/std/crypto/x509.agni`)
+- `std::crypto::x509::cert` (17 items, `stdlib/std/crypto/x509/cert.agni`)
+- `std::crypto::x509::csr` (15 items, `stdlib/std/crypto/x509/csr.agni`)
+- `std::crypto::x509::error` (12 items, `stdlib/std/crypto/x509/error.agni`)
+- `std::crypto::x509::generate` (13 items, `stdlib/std/crypto/x509/generate.agni`)
 - `std::crypto::x509::verify` (8 items, `stdlib/std/crypto/x509/verify.agni`)
 - `std::csv` (119 items, `stdlib/std/csv.agni`)
 - `std::diag` (35 items, `stdlib/std/diag.agni`)
@@ -152,7 +154,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::net` (42 items, `stdlib/std/net.agni`)
 - `std::net::addr` (59 items, `stdlib/std/net/addr.agni`)
 - `std::net::async_tcp` (37 items, `stdlib/std/net/async_tcp.agni`)
-- `std::net::async_tls` (18 items, `stdlib/std/net/async_tls.agni`)
+- `std::net::async_tls` (19 items, `stdlib/std/net/async_tls.agni`)
 - `std::net::dns` (36 items, `stdlib/std/net/dns.agni`)
 - `std::net::dns::config` (6 items, `stdlib/std/net/dns/config.agni`)
 - `std::net::dns::error` (30 items, `stdlib/std/net/dns/error.agni`)
@@ -160,7 +162,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::net::dns::resolver` (17 items, `stdlib/std/net/dns/resolver.agni`)
 - `std::net::dns::wire` (15 items, `stdlib/std/net/dns/wire.agni`)
 - `std::net::tcp` (33 items, `stdlib/std/net/tcp.agni`)
-- `std::net::tls` (66 items, `stdlib/std/net/tls.agni`)
+- `std::net::tls` (74 items, `stdlib/std/net/tls.agni`)
+- `std::net::tls_policy` (43 items, `stdlib/std/net/tls_policy.agni`)
 - `std::net::udp` (27 items, `stdlib/std/net/udp.agni`)
 - `std::net::unix` (31 items, `stdlib/std/net/unix.agni`)
 - `std::net::url` (25 items, `stdlib/std/net/url.agni`)
@@ -1261,6 +1264,99 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Md4::new` | fn | `pub fn Md4::new(): Self` | Creates a fresh MD4 hasher initialized with the RFC 1320 §3.3 IV. |
 | `md4` | fn | `pub fn md4(bytes: Slice<u8>): u8[16]` | Computes the one-shot clean-room RFC 1320 MD4 digest of `bytes`. |
 
+## `std::crypto::mldsa`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `MAX_CONTEXT_LEN:` | const | `pub const MAX_CONTEXT_LEN: usize = 255` | Maximum context string length in bytes permitted by FIPS 204 pure ML-DSA. |
+| `ParameterSet:` | enum | `pub enum ParameterSet: Eq, Copy, fmt::Describe` | Standardized ML-DSA parameter sets (FIPS 204). |
+| `ParameterSet::Eq.eq` | fn | `pub fn ParameterSet::Eq.eq(other: &Self): bool` | Equality check for ML-DSA parameter sets. |
+| `ParameterSet.description` | fn | `pub fn ParameterSet.description(): StringView` | Human-readable canonical name of the ML-DSA parameter set. |
+| `ParameterSet.public_key_len` | fn | `pub fn ParameterSet.public_key_len(): usize` | Verifying (public) key length in bytes. |
+| `ParameterSet.private_key_len` | fn | `pub fn ParameterSet.private_key_len(): usize` | Expanded signing (private) key length in bytes. |
+| `ParameterSet.seed_len` | fn | `pub fn ParameterSet.seed_len(): usize` | Seed length in bytes for portable RFC 9881 seed-only private keys (32 bytes for all sets). |
+| `ParameterSet.signature_len` | fn | `pub fn ParameterSet.signature_len(): usize` | Signature length in bytes. |
+| `Signature:` | struct | `pub struct Signature: Eq, fmt::Describe` | An ML-DSA signature carrying its parameter set tag. |
+| `Signature.clone` | fn | `pub fn Signature.clone(): Signature` | Returns an owned copy of `self`. |
+| `Signature::Eq.eq` | fn | `pub fn Signature::Eq.eq(other: &Self): bool` | Equality check for public signature bytes (same parameter set and identical bytes). |
+| `Signature.description` | fn | `pub fn Signature.description(): StringView` | Parameter-set description for the signature (never prints signature bytes). |
+| `Signature.parameter_set` | fn | `pub fn Signature.parameter_set(): ParameterSet` | Parameter set associated with this signature. |
+| `Signature.as_bytes` | fn | `pub fn Signature.as_bytes(): Slice<u8>` | Borrows the raw signature bytes. |
+| `Signature::from_bytes` | fn | `pub fn Signature::from_bytes(set: ParameterSet, bytes: Slice<u8>): Signature fails CryptoError` | Validates exact length and copies raw signature bytes for `set`. |
+| `VerifyingKey:` | struct | `pub struct VerifyingKey: Eq, fmt::Describe` | An immutable ML-DSA verifying (public) key backed by AWS-LC. |
+| `VerifyingKey.clone` | fn | `pub fn VerifyingKey.clone(): VerifyingKey` | Returns a cheap independently owned handle sharing the immutable provider key. |
+| `VerifyingKey::Eq.eq` | fn | `pub fn VerifyingKey::Eq.eq(other: &Self): bool` | Equality check for public verifying keys (same parameter set and identical bytes). |
+| `VerifyingKey.description` | fn | `pub fn VerifyingKey.description(): StringView` | Human-readable description naming the parameter set (never prints key bytes). |
+| `VerifyingKey.parameter_set` | fn | `pub fn VerifyingKey.parameter_set(): ParameterSet` | Parameter set of this verifying key. |
+| `VerifyingKey.as_bytes` | fn | `pub fn VerifyingKey.as_bytes(): Slice<u8>` | Borrows the raw FIPS 204 public key bytes. |
+| `VerifyingKey::from_bytes` | fn | `pub fn VerifyingKey::from_bytes(set: ParameterSet, bytes: Slice<u8>): VerifyingKey fails CryptoError` | Imports and validates a raw FIPS 204 ML-DSA public key for `set`. |
+| `VerifyingKey::from_spki_der` | fn | `pub fn VerifyingKey::from_spki_der(bytes: Slice<u8>): VerifyingKey fails CryptoError` | Parses and validates an RFC 9881 SubjectPublicKeyInfo DER ML-DSA public key. |
+| `VerifyingKey.to_spki_der` | fn | `pub fn VerifyingKey.to_spki_der(): ArrayList<u8> fails CryptoError` | Exports this verifying key as RFC 9881 SubjectPublicKeyInfo DER bytes. |
+| `VerifyingKey::from_spki_pem` | fn | `pub fn VerifyingKey::from_spki_pem(pem: Slice<u8>): VerifyingKey fails CryptoError` | Parses and validates a single `PUBLIC KEY` PEM block containing an RFC 9881 ML-DSA SPKI key. |
+| `VerifyingKey.to_spki_pem` | fn | `pub fn VerifyingKey.to_spki_pem(): String fails CryptoError` | Exports this verifying key as a `PUBLIC KEY` PEM block containing RFC 9881 SPKI. |
+| `VerifyingKey.verify` | fn | `pub fn VerifyingKey.verify(message: Slice<u8>, signature: &Signature) fails CryptoError` | Verifies `signature` over `message` under pure ML-DSA with an empty context string. |
+| `VerifyingKey.verify_with_context` | fn | `pub fn VerifyingKey.verify_with_context(message: Slice<u8>, signature: &Signature, context: Slice<u8>) fails CryptoError` | Verifies `signature` over `message` with explicit `context` (0–255 bytes) under pure ML-DSA. |
+| `SigningKey:` | struct | `pub struct SigningKey: fmt::Describe` | A move-only ML-DSA signing (private) key backed by AWS-LC. |
+| `SigningKey.description` | fn | `pub fn SigningKey.description(): StringView` | Prints `"SigningKey(redacted)"` so private key material never appears in logs. |
+| `SigningKey::generate` | fn | `pub fn SigningKey::generate(set: ParameterSet): SigningKey fails CryptoError` | Generates a fresh ML-DSA signing key for `set` using AWS-LC key generation. |
+| `SigningKey::from_seed` | fn | `pub fn SigningKey::from_seed(set: ParameterSet, seed: &u8[32]): SigningKey fails CryptoError` | Derives an ML-DSA signing key deterministically from a unique, secret 32-byte FIPS 204 seed. |
+| `SigningKey.parameter_set` | fn | `pub fn SigningKey.parameter_set(): ParameterSet` | Parameter set of this signing key. |
+| `SigningKey.verifying_key` | fn | `pub fn SigningKey.verifying_key(): VerifyingKey` | Returns an independently owned handle to the cached public verifying key (infallible). |
+| `SigningKey.sign` | fn | `pub fn SigningKey.sign(message: Slice<u8>): Signature fails CryptoError` | Signs `message` under pure ML-DSA with an empty context string using randomized signing. |
+| `SigningKey.sign_with_context` | fn | `pub fn SigningKey.sign_with_context(message: Slice<u8>, context: Slice<u8>): Signature fails CryptoError` | Signs `message` with explicit `context` (0–255 bytes) under pure ML-DSA. |
+| `SigningKey::from_pkcs8_der` | fn | `pub fn SigningKey::from_pkcs8_der(bytes: Slice<u8>): SigningKey fails CryptoError` | Imports an RFC 9881 seed-only v0 PKCS#8 DER ML-DSA private key. |
+| `SigningKey.export_pkcs8_der` | fn | `pub fn SigningKey.export_pkcs8_der(): SecretBytes fails CryptoError` | Exports this private key as RFC 9881 seed-only PKCS#8 DER wrapped in `SecretBytes`. |
+| `SigningKey::from_pkcs8_pem` | fn | `pub fn SigningKey::from_pkcs8_pem(pem: Slice<u8>): SigningKey fails CryptoError` | Imports a single `PRIVATE KEY` PEM block containing an RFC 9881 seed-only ML-DSA private key. |
+| `SigningKey.export_pkcs8_pem` | fn | `pub fn SigningKey.export_pkcs8_pem(): SecretBytes fails CryptoError` | Exports this private key as an unencrypted `PRIVATE KEY` PEM block inside `SecretBytes`. |
+
+## `std::crypto::mlkem`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `ParameterSet:` | enum | `pub enum ParameterSet: Eq, Copy, fmt::Describe` | Standardized ML-KEM parameter sets (FIPS 203). |
+| `ParameterSet::Eq.eq` | fn | `pub fn ParameterSet::Eq.eq(other: &Self): bool` | Equality check for ML-KEM parameter sets. |
+| `ParameterSet.description` | fn | `pub fn ParameterSet.description(): StringView` | Human-readable canonical name of the ML-KEM parameter set. |
+| `ParameterSet.public_key_len` | fn | `pub fn ParameterSet.public_key_len(): usize` | Encapsulation (public) key length in bytes. |
+| `ParameterSet.private_key_len` | fn | `pub fn ParameterSet.private_key_len(): usize` | Expanded decapsulation (private) key length in bytes. |
+| `ParameterSet.seed_len` | fn | `pub fn ParameterSet.seed_len(): usize` | Seed length in bytes for portable RFC 9935 seed-only private keys (64 bytes for all sets). |
+| `ParameterSet.ciphertext_len` | fn | `pub fn ParameterSet.ciphertext_len(): usize` | Ciphertext length in bytes produced by encapsulation. |
+| `ParameterSet.shared_secret_len` | fn | `pub fn ParameterSet.shared_secret_len(): usize` | Shared secret length in bytes (32 bytes for all ML-KEM sets). |
+| `Ciphertext:` | struct | `pub struct Ciphertext: Eq, fmt::Describe` | An ML-KEM ciphertext carrying its parameter set tag. |
+| `Ciphertext.clone` | fn | `pub fn Ciphertext.clone(): Ciphertext` | Returns an owned copy of `self`. |
+| `Ciphertext::Eq.eq` | fn | `pub fn Ciphertext::Eq.eq(other: &Self): bool` | Equality check for ciphertexts (same parameter set and identical bytes). |
+| `Ciphertext.description` | fn | `pub fn Ciphertext.description(): StringView` | Parameter-set description for the ciphertext (never prints ciphertext bytes). |
+| `Ciphertext.parameter_set` | fn | `pub fn Ciphertext.parameter_set(): ParameterSet` | Parameter set associated with this ciphertext. |
+| `Ciphertext.as_bytes` | fn | `pub fn Ciphertext.as_bytes(): Slice<u8>` | Borrows the raw ciphertext bytes. |
+| `Ciphertext::from_bytes` | fn | `pub fn Ciphertext::from_bytes(set: ParameterSet, bytes: Slice<u8>): Ciphertext fails CryptoError` | Validates shape and copies raw ciphertext bytes for `set`. |
+| `SharedSecret:` | struct | `pub struct SharedSecret: fmt::Describe` | A move-only 32-byte ML-KEM shared secret. |
+| `SharedSecret.description` | fn | `pub fn SharedSecret.description(): StringView` | Prints `"SharedSecret(redacted)"` so secret bytes never appear in logs or diagnostics. |
+| `SharedSecret.expose` | fn | `pub fn SharedSecret.expose(): Slice<u8>` | Borrows the 32-byte shared secret for immediate use by an established protocol or KDF. |
+| `SharedSecret.len` | fn | `pub fn SharedSecret.len(): usize` | Length of the shared secret in bytes (always 32). |
+| `SharedSecret.matches` | fn | `pub fn SharedSecret.matches(other: Slice<u8>): bool` | Compares this shared secret against `other` in constant time via AWS-LC `CRYPTO_memcmp`. |
+| `Encapsulation` | struct | `pub struct Encapsulation` | Output of ML-KEM encapsulation: a public ciphertext and a move-only shared secret. |
+| `EncapsulationKey:` | struct | `pub struct EncapsulationKey: Eq, fmt::Describe` | An immutable ML-KEM encapsulation (public) key backed by AWS-LC. |
+| `EncapsulationKey.clone` | fn | `pub fn EncapsulationKey.clone(): EncapsulationKey` | Returns a cheap independently owned handle sharing the immutable provider key. |
+| `EncapsulationKey::Eq.eq` | fn | `pub fn EncapsulationKey::Eq.eq(other: &Self): bool` | Equality check for public encapsulation keys (same parameter set and identical bytes). |
+| `EncapsulationKey.description` | fn | `pub fn EncapsulationKey.description(): StringView` | Human-readable description naming the parameter set (never prints key bytes). |
+| `EncapsulationKey.parameter_set` | fn | `pub fn EncapsulationKey.parameter_set(): ParameterSet` | Parameter set of this encapsulation key. |
+| `EncapsulationKey.as_bytes` | fn | `pub fn EncapsulationKey.as_bytes(): Slice<u8>` | Borrows the raw FIPS 203 public key bytes. |
+| `EncapsulationKey::from_bytes` | fn | `pub fn EncapsulationKey::from_bytes(set: ParameterSet, bytes: Slice<u8>): EncapsulationKey fails CryptoError` | Imports and validates a raw FIPS 203 ML-KEM public key for `set`. |
+| `EncapsulationKey::from_spki_der` | fn | `pub fn EncapsulationKey::from_spki_der(bytes: Slice<u8>): EncapsulationKey fails CryptoError` | Parses and validates an RFC 9935 SubjectPublicKeyInfo DER ML-KEM public key. |
+| `EncapsulationKey.to_spki_der` | fn | `pub fn EncapsulationKey.to_spki_der(): ArrayList<u8> fails CryptoError` | Exports this public key as RFC 9935 SubjectPublicKeyInfo DER bytes. |
+| `EncapsulationKey::from_spki_pem` | fn | `pub fn EncapsulationKey::from_spki_pem(pem: Slice<u8>): EncapsulationKey fails CryptoError` | Parses and validates a single `PUBLIC KEY` PEM block containing an RFC 9935 ML-KEM SPKI key. |
+| `EncapsulationKey.to_spki_pem` | fn | `pub fn EncapsulationKey.to_spki_pem(): String fails CryptoError` | Exports this public key as a `PUBLIC KEY` PEM block containing RFC 9935 SPKI. |
+| `EncapsulationKey.encapsulate` | fn | `pub fn EncapsulationKey.encapsulate(): Encapsulation fails CryptoError` | Encapsulates a fresh 32-byte shared secret against `self`. |
+| `DecapsulationKey:` | struct | `pub struct DecapsulationKey: fmt::Describe` | A move-only ML-KEM decapsulation (private) key backed by AWS-LC. |
+| `DecapsulationKey.description` | fn | `pub fn DecapsulationKey.description(): StringView` | Prints `"DecapsulationKey(redacted)"` so private key material never appears in logs. |
+| `DecapsulationKey::generate` | fn | `pub fn DecapsulationKey::generate(set: ParameterSet): DecapsulationKey fails CryptoError` | Generates a fresh ML-KEM decapsulation key for `set` using AWS-LC key generation. |
+| `DecapsulationKey.parameter_set` | fn | `pub fn DecapsulationKey.parameter_set(): ParameterSet` | Parameter set of this decapsulation key. |
+| `DecapsulationKey.encapsulation_key` | fn | `pub fn DecapsulationKey.encapsulation_key(): EncapsulationKey` | Returns an independently owned handle to the cached public encapsulation key (infallible). |
+| `DecapsulationKey.decapsulate` | fn | `pub fn DecapsulationKey.decapsulate(ciphertext: &Ciphertext): SharedSecret fails CryptoError` | Decapsulates `ciphertext`, preserving FIPS 203 implicit rejection. |
+| `DecapsulationKey::from_pkcs8_der` | fn | `pub fn DecapsulationKey::from_pkcs8_der(bytes: Slice<u8>): DecapsulationKey fails CryptoError` | Imports an RFC 9935 seed-only v0 PKCS#8 DER ML-KEM private key. |
+| `DecapsulationKey.export_pkcs8_der` | fn | `pub fn DecapsulationKey.export_pkcs8_der(): SecretBytes fails CryptoError` | Exports this private key as RFC 9935 seed-only PKCS#8 DER wrapped in `SecretBytes`. |
+| `DecapsulationKey::from_pkcs8_pem` | fn | `pub fn DecapsulationKey::from_pkcs8_pem(pem: Slice<u8>): DecapsulationKey fails CryptoError` | Imports a single `PRIVATE KEY` PEM block containing an RFC 9935 seed-only ML-KEM private key. |
+| `DecapsulationKey.export_pkcs8_pem` | fn | `pub fn DecapsulationKey.export_pkcs8_pem(): SecretBytes fails CryptoError` | Exports this private key as an unencrypted `PRIVATE KEY` PEM block inside `SecretBytes`. |
+
 ## `std::crypto::password`
 
 | Item | Kind | Signature | Doc |
@@ -1370,11 +1466,15 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `MAX_CHAIN_DEPTH_LIMIT` | re-export | `pub import std::crypto::x509::error::MAX_CHAIN_DEPTH_LIMIT` |  |
 | `X509Error` | re-export | `pub import std::crypto::x509::error::X509Error` |  |
 | `GeneratedCert` | re-export | `pub import std::crypto::x509::generate::GeneratedCert` |  |
+| `GeneratedMldsaIdentity` | re-export | `pub import std::crypto::x509::generate::GeneratedMldsaIdentity` |  |
 | `IssueParams` | re-export | `pub import std::crypto::x509::generate::IssueParams` |  |
 | `SelfSignedParams` | re-export | `pub import std::crypto::x509::generate::SelfSignedParams` |  |
 | `generate_dev_cert` | re-export | `pub import std::crypto::x509::generate::generate_dev_cert` |  |
+| `generate_mldsa_self_signed` | re-export | `pub import std::crypto::x509::generate::generate_mldsa_self_signed` |  |
 | `generate_self_signed` | re-export | `pub import std::crypto::x509::generate::generate_self_signed` |  |
+| `self_signed_with_mldsa` | re-export | `pub import std::crypto::x509::generate::self_signed_with_mldsa` |  |
 | `sign_csr` | re-export | `pub import std::crypto::x509::generate::sign_csr` |  |
+| `sign_csr_with_mldsa` | re-export | `pub import std::crypto::x509::generate::sign_csr_with_mldsa` |  |
 | `TrustStore` | re-export | `pub import std::crypto::x509::verify::TrustStore` |  |
 | `VerifyOptions` | re-export | `pub import std::crypto::x509::verify::VerifyOptions` |  |
 | `verify_chain` | re-export | `pub import std::crypto::x509::verify::verify_chain` |  |
@@ -1399,6 +1499,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Certificate.san_ip_addrs` | fn | `pub fn Certificate.san_ip_addrs(): ArrayList<IpAddr> fails X509Error` | Returns all IPv4 and IPv6 addresses in the Subject Alternative Name (`SAN`) extension. |
 | `Certificate.is_ca` | fn | `pub fn Certificate.is_ca(): bool` | True if the certificate has `BasicConstraints` with `CA:TRUE`. |
 | `Certificate.fingerprint_sha256` | fn | `pub fn Certificate.fingerprint_sha256(): u8[32] fails X509Error` | Returns the SHA-256 fingerprint of the certificate's DER encoding. |
+| `Certificate.verify_signature` | fn | `pub fn Certificate.verify_signature(issuer: &Certificate) fails X509Error` | Verifies `self`'s signature using `issuer`'s public key. |
 
 ## `std::crypto::x509::csr`
 
@@ -1410,6 +1511,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `CsrParams::defaults` | fn | `pub fn CsrParams::defaults<ref T: Text>(common_name: T): CsrParams` | Returns default `CsrParams` for `common_name` using ECDSA P-256 and empty SAN lists. |
 | `GeneratedCsr` | struct | `pub struct GeneratedCsr` | Output of `Csr.generate`: the parsed `Csr`, RFC 7468 CSR PEM, and PKCS#8 private key PEM. |
 | `Csr::generate` | fn | `pub fn Csr::generate(params: &CsrParams): GeneratedCsr fails X509Error` | Generates a fresh ECDSA P-256 or Ed25519 key pair and signs a PKCS#10 CSR with CN and SANs. |
+| `Csr::create_with_mldsa` | fn | `pub fn Csr::create_with_mldsa(params: &CsrParams, key: &mldsa::SigningKey): Csr fails X509Error` | Creates a pure ML-DSA PKCS#10 CSR with CN and SANs from `params`, signed by `key`. |
 | `Csr::from_der` | fn | `pub fn Csr::from_der(der: Slice<u8>): Csr fails X509Error` | Parses a DER-encoded PKCS#10 CSR. |
 | `Csr::from_pem` | fn | `pub fn Csr::from_pem<ref T: Text>(pem_text: T): Csr fails X509Error` | Parses a PEM-encoded PKCS#10 CSR (`CERTIFICATE REQUEST` or `NEW CERTIFICATE REQUEST`). |
 | `Csr.to_der` | fn | `pub fn Csr.to_der(): ArrayList<u8> fails X509Error` | Serializes the CSR as ASN.1 DER bytes. |
@@ -1434,6 +1536,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `KeyAlgorithm:` | enum | `pub enum KeyAlgorithm: ops::Eq, fmt::Describe, Copy` | Asymmetric signature algorithm supported for CSR and certificate generation. |
 | `KeyAlgorithm.eq` | fn | `pub fn KeyAlgorithm.eq(other: &Self): bool` | Equality check for `KeyAlgorithm`. |
 | `KeyAlgorithm.description` | fn | `pub fn KeyAlgorithm.description(): StringView` | Human-readable name of a `KeyAlgorithm`. |
+| `KeyAlgorithm.is_ml_dsa` | fn | `pub fn KeyAlgorithm.is_ml_dsa(): bool` | Returns `true` if `self` is one of the ML-DSA parameter sets. |
 
 ## `std::crypto::x509::generate`
 
@@ -1442,12 +1545,16 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `SelfSignedParams` | struct | `pub struct SelfSignedParams` | Parameters for `generate_self_signed`. |
 | `SelfSignedParams::defaults` | fn | `pub fn SelfSignedParams::defaults<ref T: Text>(common_name: T): SelfSignedParams` | Returns default `SelfSignedParams` for an ECDSA P-256 end-entity certificate valid for 365 days. |
 | `GeneratedCert` | struct | `pub struct GeneratedCert` | Output of `generate_self_signed` and `generate_dev_cert`. |
+| `GeneratedMldsaIdentity` | struct | `pub struct GeneratedMldsaIdentity` | Move-only output of `generate_mldsa_self_signed` keeping the ML-DSA signing key out of `String`. |
 | `IssueParams:` | struct | `pub struct IssueParams: Copy` | Parameters for issuing a certificate from a CSR via `sign_csr`. |
 | `IssueParams::leaf` | fn | `pub fn IssueParams::leaf(valid_for: Duration): IssueParams` | Returns `IssueParams` for an end-entity leaf certificate (`CA:FALSE`). |
 | `IssueParams::ca` | fn | `pub fn IssueParams::ca(valid_for: Duration, path_len: u32?): IssueParams` | Returns `IssueParams` for an intermediate or root CA certificate (`CA:TRUE`). |
-| `generate_self_signed` | fn | `pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509Error` | Generates a fresh key pair and self-signed X.509v3 certificate according to `params`. |
+| `generate_self_signed` | fn | `pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509Error` | Generates a fresh classical key pair and self-signed X.509v3 certificate according to `params`. |
+| `self_signed_with_mldsa` | fn | `pub fn self_signed_with_mldsa(params: &SelfSignedParams, key: &mldsa::SigningKey): Certificate fails X509Error` | Builds a self-signed RFC 9881 ML-DSA X.509v3 certificate using caller-owned `key`. |
+| `generate_mldsa_self_signed` | fn | `pub fn generate_mldsa_self_signed(params: &SelfSignedParams, set: mldsa::ParameterSet): GeneratedMldsaIdentity fails X509Error` | Generates a fresh ML-DSA key pair for `set` and a self-signed RFC 9881 X.509v3 certificate. |
 | `generate_dev_cert` | fn | `pub fn generate_dev_cert<ref T: Text>(host: T, valid_for: Duration): GeneratedCert fails X509Error` | Convenience one-call helper generating a self-signed ECDSA P-256 leaf certificate for `host` (automatically placing `host` in `ip_addrs` if it parses as an `IpAddr`, otherwise in `dns_names`). |
-| `sign_csr` | fn | `pub fn sign_csr<ref T: Text>(csr: &Csr, issuer_cert: &Certificate, issuer_key_pem: T, params: &IssueParams): Certificate fails X509Error` | Issues an X.509v3 certificate from `csr` signed by `issuer_cert` and its matching PKCS#8 `issuer_key_pem`. |
+| `sign_csr` | fn | `pub fn sign_csr<ref T: Text>(csr: &Csr, issuer_cert: &Certificate, issuer_key_pem: T, params: &IssueParams): Certificate fails X509Error` | Issues an X.509v3 certificate from `csr` signed by `issuer_cert` and its matching classical PKCS#8 `issuer_key_pem`. |
+| `sign_csr_with_mldsa` | fn | `pub fn sign_csr_with_mldsa(csr: &Csr, issuer_cert: &Certificate, issuer_key: &mldsa::SigningKey, params: &IssueParams): Certificate fails X509Error` | Issues an X.509v3 certificate from `csr` signed by `issuer_cert` and caller-owned ML-DSA `issuer_key`. |
 
 ## `std::crypto::x509::verify`
 
@@ -4111,6 +4218,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `AsyncTlsStream.tls_server_end_point` | fn | `pub fn AsyncTlsStream.tls_server_end_point(): ArrayList<u8> fails tls::TlsError` | RFC 5929 `tls-server-end-point` channel binding of the peer certificate. |
 | `AsyncTlsStream.alpn_protocol` | fn | `pub fn AsyncTlsStream.alpn_protocol(): String?` | Returns the negotiated ALPN protocol name, or `null` when none was negotiated. |
 | `AsyncTlsStream.protocol_version` | fn | `pub fn AsyncTlsStream.protocol_version(): StringView` | Returns the negotiated TLS protocol version string (for example `"TLSv1.3"`). |
+| `AsyncTlsStream.handshake_info` | fn | `pub fn AsyncTlsStream.handshake_info(): tls::HandshakeInfo?` | Returns the immutable negotiated handshake snapshot once policy verification succeeds, or `null` before completion or after rejection. |
 | `AsyncTlsStream.has_buffered_input` | fn | `pub fn AsyncTlsStream.has_buffered_input(): bool` | Returns whether input is already buffered inside the TLS layer. |
 | `AsyncTlsStream.get_ref` | fn | `pub fn AsyncTlsStream.get_ref(): &S` | Returns a shared reference to the underlying stream `S`. |
 
@@ -4293,6 +4401,10 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
+| `GroupClass` | re-export | `pub import std::net::tls_policy::GroupClass` |  |
+| `HandshakeInfo` | re-export | `pub import std::net::tls_policy::HandshakeInfo` |  |
+| `KeyExchangePolicy` | re-export | `pub import std::net::tls_policy::KeyExchangePolicy` |  |
+| `PeerSignaturePolicy` | re-export | `pub import std::net::tls_policy::PeerSignaturePolicy` |  |
 | `TLS1_3_VERSION:` | const | `pub const TLS1_3_VERSION: u16 = 0x0304` | TLS 1.3 protocol version constant (`0x0304`). |
 | `TLS1_2_VERSION:` | const | `pub const TLS1_2_VERSION: u16 = 0x0303` | TLS 1.2 protocol version constant (`0x0303`). |
 | `ProtocolVersion:` | enum | `pub enum ProtocolVersion: Eq, Copy` | TLS protocol version selection bounds. |
@@ -4319,9 +4431,11 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Trust::pinned_many` | fn | `pub fn Trust::pinned_many(hashes: Slice<u8[32]>): Self` | Trust policy pinning any of `hashes` leaf certificate SHA-256 hashes. |
 | `ServerConfig` | struct | `pub struct ServerConfig` | TLS server configuration builder. |
 | `ServerConfig::new` | fn | `pub fn ServerConfig::new(identity: Identity): Self` | Creates a `ServerConfig` with `identity` supporting TLS 1.2 through TLS 1.3. |
+| `ServerConfig.is_strict` | fn | `pub fn ServerConfig.is_strict(): bool` | Returns `true` if either `require_hybrid` or `require_ml_dsa` is enabled. |
 | `ClientConfig` | struct | `pub struct ClientConfig` | TLS client configuration builder. |
 | `ClientConfig::new` | fn | `pub fn ClientConfig::new(trust: Trust): Self` | Creates a `ClientConfig` using the specified `trust` policy and TLS 1.2..=1.3. |
 | `ClientConfig::system` | fn | `pub fn ClientConfig::system(): Self` | Creates a `ClientConfig` verifying against the OS trust store. |
+| `ClientConfig.is_strict` | fn | `pub fn ClientConfig.is_strict(): bool` | Returns `true` if either `require_hybrid` or `require_ml_dsa` is enabled. |
 | `ServerContext:` | struct | `pub struct ServerContext: unsafe Transfer, unsafe Share` | Reusable server-side TLS configuration context (`SSL_CTX`). |
 | `ServerContext::new` | fn | `pub fn ServerContext::new(config: ServerConfig): Self fails TlsError` | Builds a reusable `ServerContext` from `config`. |
 | `ServerContext.accept` | fn | `pub fn ServerContext.accept<S: io_stream::Read + io_stream::Write>(stream: S): TlsStream<S> fails TlsError` | Accepts an inbound TLS handshake over `stream`, returning a ready `TlsStream<S>`. |
@@ -4340,6 +4454,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TlsSession:` | struct | `pub struct TlsSession: unsafe Transfer` | Sans-IO TLS connection: owns the TLS state machine with no transport of its own. |
 | `TlsSession.is_client` | fn | `pub fn TlsSession.is_client(): bool` | Returns whether this session runs the client side of the handshake. |
 | `TlsSession.is_handshake_done` | fn | `pub fn TlsSession.is_handshake_done(): bool` | Returns whether the handshake completed; `read` / `write` work only after it has. |
+| `TlsSession.handshake_info` | fn | `pub fn TlsSession.handshake_info(): HandshakeInfo?` | Returns the immutable negotiated handshake snapshot once policy verification succeeds, or `null` before completion or after rejection. |
 | `TlsSession.input_room` | fn | `pub fn TlsSession.input_room(): usize` | Returns how many more ciphertext bytes `feed` accepts right now. |
 | `TlsSession.pending_output` | fn | `pub fn TlsSession.pending_output(): usize` | Returns how many ciphertext bytes wait in the output queue for `take_output`. |
 | `TlsSession.has_buffered_input` | fn | `pub fn TlsSession.has_buffered_input(): bool` | Returns whether input is already buffered inside the session (decrypted plaintext or fed ciphertext not yet decrypted). |
@@ -4355,10 +4470,59 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `TlsStream.has_buffered_input` | fn | `pub fn TlsStream.has_buffered_input(): bool` | Returns whether input is already buffered inside the TLS layer (decrypted plaintext or received ciphertext not yet decrypted), so a `read` can progress without new transport bytes. |
 | `TlsStream.alpn_protocol` | fn | `pub fn TlsStream.alpn_protocol(): String?` | Returns the negotiated ALPN protocol name, or `null` when none was negotiated. |
 | `TlsStream.protocol_version` | fn | `pub fn TlsStream.protocol_version(): StringView` | Returns the negotiated TLS protocol version string (for example `"TLSv1.3"`). |
+| `TlsStream.handshake_info` | fn | `pub fn TlsStream.handshake_info(): HandshakeInfo?` | Returns the immutable negotiated handshake snapshot once policy verification succeeds, or `null` before completion or after rejection. |
 | `TlsStream.peer_cert_sha256` | fn | `pub fn TlsStream.peer_cert_sha256(): u8[32]?` | Returns the SHA-256 hash of the peer's leaf X.509 certificate, if available. |
 | `TlsStream.peer_cert_der` | fn | `pub fn TlsStream.peer_cert_der(): Slice<u8>?` | Returns the DER of the peer's leaf X.509 certificate, if available. |
 | `TlsStream.tls_server_end_point` | fn | `pub fn TlsStream.tls_server_end_point(): ArrayList<u8> fails TlsError` | RFC 5929 `tls-server-end-point` of the peer certificate (client streams; see `TlsSession.tls_server_end_point`). |
 | `TlsStream.get_ref` | fn | `pub fn TlsStream.get_ref(): &S` | Returns a shared reference to the underlying stream `S`. |
+
+## `std::net::tls_policy`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `TLS1_3_VERSION:` | const | `pub const TLS1_3_VERSION: u16 = 0x0304` | TLS 1.3 protocol version wire identifier (`0x0304`). |
+| `TLS1_2_VERSION:` | const | `pub const TLS1_2_VERSION: u16 = 0x0303` | TLS 1.2 protocol version wire identifier (`0x0303`). |
+| `GROUP_X25519_MLKEM768:` | const | `pub const GROUP_X25519_MLKEM768: u16 = 0x11EC` | IANA TLS Supported Group wire ID for hybrid `X25519MLKEM768` (RFC 10024). |
+| `GROUP_SECP256R1_MLKEM768:` | const | `pub const GROUP_SECP256R1_MLKEM768: u16 = 0x11EB` | IANA TLS Supported Group wire ID for hybrid `SecP256r1MLKEM768` (RFC 10024). |
+| `GROUP_SECP384R1_MLKEM1024:` | const | `pub const GROUP_SECP384R1_MLKEM1024: u16 = 0x11ED` | IANA TLS Supported Group wire ID for hybrid `SecP384r1MLKEM1024` (RFC 10024). |
+| `GROUP_X25519:` | const | `pub const GROUP_X25519: u16 = 0x001D` | IANA TLS Supported Group wire ID for classical `x25519`. |
+| `GROUP_X448:` | const | `pub const GROUP_X448: u16 = 0x001E` | IANA TLS Supported Group wire ID for classical `x448`. |
+| `GROUP_SECP256R1:` | const | `pub const GROUP_SECP256R1: u16 = 0x0017` | IANA TLS Supported Group wire ID for classical `secp256r1`. |
+| `GROUP_SECP384R1:` | const | `pub const GROUP_SECP384R1: u16 = 0x0018` | IANA TLS Supported Group wire ID for classical `secp384r1`. |
+| `GROUP_SECP521R1:` | const | `pub const GROUP_SECP521R1: u16 = 0x0019` | IANA TLS Supported Group wire ID for classical `secp521r1`. |
+| `GROUP_MLKEM512:` | const | `pub const GROUP_MLKEM512: u16 = 0x0200` | IANA TLS Supported Group wire ID for pure PQ `MLKEM512`. |
+| `GROUP_MLKEM768:` | const | `pub const GROUP_MLKEM768: u16 = 0x0201` | IANA TLS Supported Group wire ID for pure PQ `MLKEM768`. |
+| `GROUP_MLKEM1024:` | const | `pub const GROUP_MLKEM1024: u16 = 0x0202` | IANA TLS Supported Group wire ID for pure PQ `MLKEM1024`. |
+| `SIG_MLDSA44:` | const | `pub const SIG_MLDSA44: u16 = 0x0904` | IANA TLS SignatureScheme wire ID for `mldsa44`. |
+| `SIG_MLDSA65:` | const | `pub const SIG_MLDSA65: u16 = 0x0905` | IANA TLS SignatureScheme wire ID for `mldsa65`. |
+| `SIG_MLDSA87:` | const | `pub const SIG_MLDSA87: u16 = 0x0906` | IANA TLS SignatureScheme wire ID for `mldsa87`. |
+| `HYBRID_GROUP_IDS:` | const | `pub const HYBRID_GROUP_IDS: u16[3] = [ GROUP_X25519_MLKEM768, GROUP_SECP256R1_MLKEM768, GROUP_SECP384R1_MLKEM1024, ]` | Ordered hybrid PQ/T key-exchange groups permitted under `KeyExchangePolicy.require_hybrid`. |
+| `PREFER_HYBRID_GROUP_IDS:` | const | `pub const PREFER_HYBRID_GROUP_IDS: u16[6] = [ GROUP_X25519_MLKEM768, GROUP_SECP256R1_MLKEM768, GROUP_SECP384R1_MLKEM1024, GROUP_X25519, GROUP_SECP256R1, GROUP_SECP384R1, ]` | Ordered hybrid-preferred key-exchange groups installed under `KeyExchangePolicy.prefer_hybrid`. |
+| `MLDSA_SIG_SCHEMES:` | const | `pub const MLDSA_SIG_SCHEMES: u16[3] = [SIG_MLDSA44, SIG_MLDSA65, SIG_MLDSA87,]` | Ordered ML-DSA TLS SignatureScheme wire IDs installed under `PeerSignaturePolicy.require_ml_dsa`. |
+| `KeyExchangePolicy:` | enum | `pub enum KeyExchangePolicy: Eq, Copy, fmt::Describe` | Key-exchange group policy for TLS and QUIC connections. |
+| `KeyExchangePolicy.eq` | fn | `pub fn KeyExchangePolicy.eq(other: &Self): bool` | Equality check for `KeyExchangePolicy`. |
+| `KeyExchangePolicy.description` | fn | `pub fn KeyExchangePolicy.description(): StringView` | Human-readable description for `KeyExchangePolicy`. |
+| `PeerSignaturePolicy:` | enum | `pub enum PeerSignaturePolicy: Eq, Copy, fmt::Describe` | Peer handshake signature authentication policy (TLS 1.3 `CertificateVerify`). |
+| `PeerSignaturePolicy.eq` | fn | `pub fn PeerSignaturePolicy.eq(other: &Self): bool` | Equality check for `PeerSignaturePolicy`. |
+| `PeerSignaturePolicy.description` | fn | `pub fn PeerSignaturePolicy.description(): StringView` | Human-readable description for `PeerSignaturePolicy`. |
+| `GroupClass:` | enum | `pub enum GroupClass: Eq, Copy, fmt::Describe` | Closed classification of a negotiated TLS key-exchange group wire identifier. |
+| `GroupClass.eq` | fn | `pub fn GroupClass.eq(other: &Self): bool` | Equality check for `GroupClass`. |
+| `GroupClass.description` | fn | `pub fn GroupClass.description(): StringView` | Human-readable description for `GroupClass`. |
+| `PolicyVerdict:` | enum | `pub enum PolicyVerdict: Eq, Copy, fmt::Describe` | Enforcement decision returned by `evaluate_handshake_policy`. |
+| `PolicyVerdict.eq` | fn | `pub fn PolicyVerdict.eq(other: &Self): bool` | Equality check for `PolicyVerdict`. |
+| `PolicyVerdict.description` | fn | `pub fn PolicyVerdict.description(): StringView` | Human-readable description for `PolicyVerdict`. |
+| `is_hybrid_group_id` | fn | `pub fn is_hybrid_group_id(wire_id: u16): bool` | Returns `true` if `wire_id` is one of the three approved hybrid PQ/T TLS groups. |
+| `classify_group` | fn | `pub fn classify_group(wire_id: u16): GroupClass` | Classifies an IANA TLS Supported Group wire identifier into `GroupClass`. |
+| `is_ml_dsa_signature_scheme` | fn | `pub fn is_ml_dsa_signature_scheme(wire_scheme: u16): bool` | Returns `true` if `wire_scheme` is an ML-DSA TLS SignatureScheme (`0x0904..=0x0906`). |
+| `group_name` | fn | `pub fn group_name(wire_id: u16): StringView` | Returns a stable human-readable name for a known TLS Supported Group wire ID, or `"unknown"`. |
+| `signature_scheme_name` | fn | `pub fn signature_scheme_name(wire_scheme: u16): StringView` | Returns a stable human-readable name for a known TLS SignatureScheme wire ID, or `"unknown"`. |
+| `HandshakeInfo:` | struct | `pub struct HandshakeInfo: Copy, Eq` | Immutable value snapshot of negotiated TLS handshake evidence. |
+| `HandshakeInfo::from_wire` | fn | `pub fn HandshakeInfo::from_wire(protocol_version_wire: u16, resumed: bool, raw_group_id: u16, raw_peer_signature_scheme: u16): Self` | Constructs a `HandshakeInfo` snapshot from raw wire observations. |
+| `HandshakeInfo.eq` | fn | `pub fn HandshakeInfo.eq(other: &Self): bool` | Equality check for `HandshakeInfo`. |
+| `HandshakeInfo.is_tls13` | fn | `pub fn HandshakeInfo.is_tls13(): bool` | Returns `true` if the negotiated protocol version is TLS 1.3 (`0x0304`). |
+| `HandshakeInfo.is_hybrid_key_exchange` | fn | `pub fn HandshakeInfo.is_hybrid_key_exchange(): bool` | Returns `true` if a fresh TLS 1.3 handshake negotiated an approved hybrid PQ/T group. |
+| `HandshakeInfo.is_ml_dsa_peer_signature` | fn | `pub fn HandshakeInfo.is_ml_dsa_peer_signature(): bool` | Returns `true` if a fresh TLS 1.3 handshake observed an ML-DSA peer `CertificateVerify` signature. |
+| `evaluate_handshake_policy` | fn | `pub fn evaluate_handshake_policy(kex: KeyExchangePolicy, peer_sig: PeerSignaturePolicy, info: &HandshakeInfo): PolicyVerdict` | Evaluates negotiated handshake evidence against configured key-exchange and peer-signature policies. |
 
 ## `std::net::udp`
 
