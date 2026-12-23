@@ -113,6 +113,8 @@ pub struct Layout {
     pub sig_has_plain_self: bool;
     // Beta2026: true inside an instance method / default interface body with implicit `self`.
     pub implicit_self: bool;
+    // True only for the root expression of a simple non-async `let`/`var` binding statement.
+    pub allow_guard_exit: bool;
 }
 
 /// Empty tables, ready for `parse`.
@@ -155,6 +157,7 @@ pub fn empty(): Layout {
         sig_has_receiver_view: false,
         sig_has_plain_self: false,
         implicit_self: false,
+        allow_guard_exit: false,
     };
 }
 
@@ -4706,6 +4709,14 @@ fn drop_hole_layout(p: &mut Layout, open: usize, close: usize) {
     p.end_count = kept;
 }
 
+fn guard_exit_follows(src: StringView, p: &mut Layout): bool {
+    if (at(src, p, "??") == false) {
+        return false;
+    }
+    let next = following(src, p);
+    return is(src, next, "return") || is(src, next, "break") || is(src, next, "continue");
+}
+
 /// `Parser::expr(lowest, named_initializer, statement_match)`; returns the result's shape.
 fn expression(
     src: StringView,
@@ -4714,6 +4725,8 @@ fn expression(
     named: bool,
     statement_match: bool
 ): u32 {
+    let allow_guard_exit = p.allow_guard_exit;
+    p.allow_guard_exit = false;
     if (p.failed != 0 || enter(p) == false) {
         return shape_other;
     }
@@ -4932,6 +4945,14 @@ fn expression(
         }
         let level = precedence(src, p);
         if (level < lowest || level == 0) {
+            break;
+        }
+        if (guard_exit_follows(src, p)) {
+            if (allow_guard_exit) {
+                break;
+            }
+            take(src, p);
+            fail(p);
             break;
         }
         let coalesce = at(src, p, "??");
@@ -5361,11 +5382,13 @@ fn value_expression(src: StringView, p: &mut Layout) {
 
 /// `Parser::simple`: a binding, an expression or an assignment, `;` when `semicolon`.
 fn simple(src: StringView, p: &mut Layout, semicolon: bool) {
+    var is_async_let = false;
     if (
         at(src, p, "async") &&
             (is(src, following(src, p), "let") || is(src, following(src, p), "var"))
     ) {
         take(src, p);
+        is_async_let = true;
     }
     let is_var = at(src, p, "var");
     if (eat(src, p, "let") || eat(src, p, "var")) {
@@ -5391,7 +5414,19 @@ fn simple(src: StringView, p: &mut Layout, semicolon: bool) {
                 parse_type(src, p);
             }
             need(src, p, "=");
+            let allow_guard_exit = is_async_let == false && semicolon;
+            p.allow_guard_exit = allow_guard_exit;
             value_expression(src, p);
+            if (p.failed == 0 && allow_guard_exit && guard_exit_follows(src, p)) {
+                take(src, p);
+                if (eat(src, p, "return")) {
+                    if (at(src, p, ";") == false) {
+                        value_expression(src, p);
+                    }
+                } else {
+                    take(src, p);
+                }
+            }
         }
     } else {
         let shape = expression(src, p, 1, true, false);

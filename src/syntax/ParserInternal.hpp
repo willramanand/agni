@@ -769,13 +769,23 @@ class Parser
     // checker folds it to one static literal when every hole is constant text
     // (D607) and refuses runtime holes (D600).
     auto ParseInterpolated(const Token& t) -> E;
-    auto ParseExpression(int lowest = 1, bool namedInitializer = true, bool statementMatch = false) -> E;
+    auto GuardExitFollows() const -> bool
+    {
+        if (!At("??") || m_Position + 1 >= m_Tokens.size())
+        {
+            return false;
+        }
+        const auto& next = m_Tokens[m_Position + 1].m_Text;
+        return next == "return" || next == "break" || next == "continue";
+    }
+    auto ParseExpression(int lowest = 1, bool namedInitializer = true, bool statementMatch = false,
+                         bool allowGuardExit = false) -> E;
     auto ParseBlock() -> S;
     // L1 slice 5 (D628, D-C268): `a..b` / `a..=b` as a value (a binding /
     // assignment value or a `return`) is the initializer `$Range{start: a, end:
     // b}` of std::ops::Range<T> (T from the bounds). `for` heads and `xs[a..b]`
     // keep their own forms.
-    auto ValueExpr() -> E;
+    auto ValueExpr(bool allowGuardExit = false) -> E;
     // R4-4: `let T {` / `let a::T {` / `let T<A> {` / L2.1 `let (` / L2.2 `let {`
     // starts a destructuring `let`.
     auto DestructureFollows() const -> bool;

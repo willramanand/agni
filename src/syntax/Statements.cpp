@@ -566,9 +566,9 @@ auto Parser::ParseBlock() -> S
     return b;
 }
 
-auto Parser::ValueExpr() -> E
+auto Parser::ValueExpr(bool allowGuardExit) -> E
 {
-    auto first = ParseExpression();
+    auto first = ParseExpression(1, true, false, allowGuardExit);
     if (m_Stopped)
     {
         return {};
@@ -1007,10 +1007,66 @@ auto Parser::ParseSimpleStatement(bool semicolon) -> S
             return {};
         }
         Need("=");
-        st->m_Expr = ValueExpr();
+        const bool k_AllowGuardExit = !isAsyncLet && semicolon;
+        st->m_Expr = ValueExpr(k_AllowGuardExit);
         if (m_Stopped)
         {
             return {};
+        }
+        if (k_AllowGuardExit && GuardExitFollows())
+        {
+            Take(); // `??`
+            auto exitStmt = MakeStmt();
+            const auto k_ExitTok = Take();
+            exitStmt->m_Span = k_ExitTok.m_Span;
+            if (k_ExitTok.m_Text == "return")
+            {
+                exitStmt->m_Kind = Stmt::Kind::Return;
+                if (!At(";"))
+                {
+                    exitStmt->m_Expr = ValueExpr();
+                    if (m_Stopped)
+                    {
+                        return {};
+                    }
+                    exitStmt->m_Span.m_End = exitStmt->m_Expr->m_Span.m_End;
+                }
+            }
+            else if (k_ExitTok.m_Text == "break")
+            {
+                exitStmt->m_Kind = Stmt::Kind::Break;
+            }
+            else
+            {
+                exitStmt->m_Kind = Stmt::Kind::Continue;
+            }
+            auto source = std::move(st->m_Expr);
+            const Span k_ExitSpan = exitStmt->m_Span;
+            auto match = MakeExpr();
+            match->m_Kind = Expr::Kind::Match;
+            match->m_Text = "if let";
+            match->m_Span = {source->m_Span.m_Start, k_ExitSpan.m_End};
+            match->m_Args.push_back(std::move(source));
+            auto then = MakeMatchArm();
+            then->m_Span = k_Name.m_Span;
+            then->m_Bindings.push_back("$guard");
+            then->m_Expr = Synthetic(Expr::Kind::Name, "$guard", k_Name.m_Span);
+            auto otherwise = MakeMatchArm();
+            otherwise->m_Wildcard = true;
+            otherwise->m_Span = k_ExitSpan;
+            auto exitBlock = MakeStmt();
+            exitBlock->m_Kind = Stmt::Kind::Block;
+            exitBlock->m_Span = k_ExitSpan;
+            exitBlock->m_Statements.push_back(std::move(exitStmt));
+            otherwise->m_Body = std::move(exitBlock);
+            match->m_Arms.push_back(std::move(then));
+            match->m_Arms.push_back(std::move(otherwise));
+            TreeLimit(*match);
+            if (m_Stopped)
+            {
+                return {};
+            }
+            st->m_Expr = std::move(match);
         }
     }
     else

@@ -1061,18 +1061,50 @@ auto Checker::IfLetName(const Expr& e) -> bool
 void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
 {
     e.m_StatementMatch = false;
-    Expression(e.m_Args[0]);
+    const bool k_IsGuard = e.m_Arms[0]->m_Bindings[0] == "$guard";
+    if (k_IsGuard && expected)
+    {
+        auto hint = Hint(e.m_Args[0]);
+        if (Aborted())
+        {
+            return;
+        }
+        const bool k_NeedsContext = !hint || e.m_Args[0]->m_Kind == Expr::Kind::Null || TypeMentionsParameter(*hint);
+        if (k_NeedsContext)
+        {
+            const std::optional<Type> k_ExpectedScrutinee = Type::Compose(Type::Form::Optional, *expected);
+            Expression(e.m_Args[0], k_ExpectedScrutinee);
+        }
+        else
+        {
+            Expression(e.m_Args[0]);
+        }
+    }
+    else
+    {
+        Expression(e.m_Args[0]);
+    }
     if (Aborted())
     {
         return;
     }
+    if (k_IsGuard && e.m_Args[0]->m_Kind == Expr::Kind::Present && !e.m_Args[0]->m_Args.empty())
+    {
+        FailNonthrowing(m_S, "E0102",
+                        "null-default guard left operand must be optional, found '" +
+                            DisplayType(e.m_Args[0]->m_Args[0]->m_Type) + "'",
+                        e.m_Args[0]->m_Span);
+        return;
+    }
     const auto& scrutinee = e.m_Args[0]->m_Type;
-    const bool k_Borrowed = scrutinee.Reference() && scrutinee.m_Element->m_Form == Type::Form::Optional;
+    const bool k_Borrowed = !k_IsGuard && scrutinee.Reference() && scrutinee.m_Element->m_Form == Type::Form::Optional;
     if (scrutinee.m_Form != Type::Form::Optional && !k_Borrowed)
     {
         FailNonthrowing(m_S, "E0102",
-                        "`if let " + e.m_Arms[0]->m_Bindings[0] + " = ..` requires an optional scrutinee, found '" +
-                            DisplayType(scrutinee) + "'",
+                        k_IsGuard
+                            ? "null-default guard left operand must be optional, found '" + DisplayType(scrutinee) + "'"
+                            : "`if let " + e.m_Arms[0]->m_Bindings[0] +
+                                  " = ..` requires an optional scrutinee, found '" + DisplayType(scrutinee) + "'",
                         e.m_Args[0]->m_Span);
         return;
     }
@@ -1085,6 +1117,10 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
     }
     bool allReturn = true;
     std::optional<Type> common = expected;
+    if (k_IsGuard && !common)
+    {
+        common = k_Payload;
+    }
     if (!common && m_Module.m_LanguageMode == LanguageMode::Beta2026)
     {
         // Pre-scan the `else` arm (no extra binding). Also inspect `then` when it is a
@@ -1175,6 +1211,16 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
     m_Scopes.Push();
     then.m_Symbols = {m_Symbols.Bind(then.m_Bindings[0], k_Payload, false, then.m_Span)};
     then.m_Types = {k_Payload};
+    if (k_IsGuard && !k_Payload.Copyable() && then.m_Expr && then.m_Expr->m_Kind == Expr::Kind::Name &&
+        then.m_Expr->m_Text == "$guard")
+    {
+        auto move = MakeExpr();
+        move->m_Kind = Expr::Kind::Move;
+        move->m_Text = "move";
+        move->m_Span = then.m_Expr->m_Span;
+        move->m_Args.push_back(std::move(then.m_Expr));
+        then.m_Expr = std::move(move);
+    }
     MatchArmBody(then, common, false, allReturn, true);
     m_Scopes.Pop();
     if (Aborted())

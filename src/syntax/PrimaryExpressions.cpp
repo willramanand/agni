@@ -19,7 +19,7 @@
 namespace Agni::SyntaxInternal
 {
 
-auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMatch) -> E
+auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMatch, bool allowGuardExit) -> E
 {
     const Guard k_Guard(*this);
     if (!k_Guard)
@@ -1097,6 +1097,17 @@ auto Parser::ParseExpression(int lowest, bool namedInitializer, bool statementMa
         if (k_P < lowest || k_P == 0)
         {
             break;
+        }
+        if (GuardExitFollows())
+        {
+            if (allowGuardExit)
+            {
+                break;
+            }
+            Take();
+            const auto k_ExitTok = Take();
+            Fail("E0003", "an exit after '?\?' must finish a local binding", k_ExitTok.m_Span);
+            return {};
         }
         const auto k_Op = Take();
         auto right = ParseExpression(k_Op.m_Text == "??" ? k_P : k_P + 1, namedInitializer);
