@@ -721,6 +721,27 @@ void Checker::ResolveOperation(const Type& op, Span exprSpan, Span errSpan, cons
             Type parameter{"O"};
             parameter.m_Form = Type::Form::Parameter;
             outType = ProjectAssociated(m_Program, bound, op, ProjectionType(parameter, "Output", false));
+            if (Aborted())
+            {
+                return;
+            }
+            const Type* inner = &outType;
+            while (inner->m_Form == Type::Form::Optional || inner->m_Form == Type::Form::Array)
+            {
+                inner = inner->m_Element.get();
+            }
+            if (inner->m_Form == Type::Form::Result && !m_Program.m_Enumerations->contains(inner->m_Name))
+            {
+                Type resolved = ResolveResultShape(m_Program, m_Unit, *inner, exprSpan);
+                if (Aborted())
+                {
+                    return;
+                }
+                if (inner == &outType)
+                {
+                    outType = std::move(resolved);
+                }
+            }
             return;
         }
     }
@@ -735,6 +756,27 @@ void Checker::ResolveOperation(const Type& op, Span exprSpan, Span errSpan, cons
             Type parameter{"O"};
             parameter.m_Form = Type::Form::Parameter;
             outType = ProjectAssociated(m_Program, bound, op, ProjectionType(parameter, "Output", false));
+            if (Aborted())
+            {
+                return;
+            }
+            const Type* inner = &outType;
+            while (inner->m_Form == Type::Form::Optional || inner->m_Form == Type::Form::Array)
+            {
+                inner = inner->m_Element.get();
+            }
+            if (inner->m_Form == Type::Form::Result && !m_Program.m_Enumerations->contains(inner->m_Name))
+            {
+                Type resolved = ResolveResultShape(m_Program, m_Unit, *inner, exprSpan);
+                if (Aborted())
+                {
+                    return;
+                }
+                if (inner == &outType)
+                {
+                    outType = std::move(resolved);
+                }
+            }
             return;
         }
     }
