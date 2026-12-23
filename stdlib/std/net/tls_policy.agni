@@ -1,0 +1,446 @@
+/// Pure, safe TLS post-quantum key-exchange and peer-signature policy definitions,
+/// wire-identifier classification, negotiated handshake snapshot, and enforcement evaluator.
+///
+/// Shared single source of truth for `std::net::tls` and external transports such as QUIC.
+/// Contains no `unsafe` code and no provider-specific NIDs.
+///
+/// Layer: core.
+module std::net::tls_policy;
+
+import std::fmt;
+import std::ops::Eq;
+import std::string::StringView;
+
+/// TLS 1.3 protocol version wire identifier (`0x0304`).
+pub const TLS1_3_VERSION: u16 = 0x0304;
+/// TLS 1.2 protocol version wire identifier (`0x0303`).
+pub const TLS1_2_VERSION: u16 = 0x0303;
+
+/// IANA TLS Supported Group wire ID for hybrid `X25519MLKEM768` (RFC 10024).
+pub const GROUP_X25519_MLKEM768: u16 = 0x11EC;
+/// IANA TLS Supported Group wire ID for hybrid `SecP256r1MLKEM768` (RFC 10024).
+pub const GROUP_SECP256R1_MLKEM768: u16 = 0x11EB;
+/// IANA TLS Supported Group wire ID for hybrid `SecP384r1MLKEM1024` (RFC 10024).
+pub const GROUP_SECP384R1_MLKEM1024: u16 = 0x11ED;
+
+/// IANA TLS Supported Group wire ID for classical `x25519`.
+pub const GROUP_X25519: u16 = 0x001D;
+/// IANA TLS Supported Group wire ID for classical `x448`.
+pub const GROUP_X448: u16 = 0x001E;
+/// IANA TLS Supported Group wire ID for classical `secp256r1`.
+pub const GROUP_SECP256R1: u16 = 0x0017;
+/// IANA TLS Supported Group wire ID for classical `secp384r1`.
+pub const GROUP_SECP384R1: u16 = 0x0018;
+/// IANA TLS Supported Group wire ID for classical `secp521r1`.
+pub const GROUP_SECP521R1: u16 = 0x0019;
+
+/// IANA TLS Supported Group wire ID for pure PQ `MLKEM512`.
+pub const GROUP_MLKEM512: u16 = 0x0200;
+/// IANA TLS Supported Group wire ID for pure PQ `MLKEM768`.
+pub const GROUP_MLKEM768: u16 = 0x0201;
+/// IANA TLS Supported Group wire ID for pure PQ `MLKEM1024`.
+pub const GROUP_MLKEM1024: u16 = 0x0202;
+
+/// IANA TLS SignatureScheme wire ID for `mldsa44`.
+pub const SIG_MLDSA44: u16 = 0x0904;
+/// IANA TLS SignatureScheme wire ID for `mldsa65`.
+pub const SIG_MLDSA65: u16 = 0x0905;
+/// IANA TLS SignatureScheme wire ID for `mldsa87`.
+pub const SIG_MLDSA87: u16 = 0x0906;
+
+/// Ordered hybrid PQ/T key-exchange groups permitted under `KeyExchangePolicy.require_hybrid`.
+pub const HYBRID_GROUP_IDS: u16[3] = [
+    GROUP_X25519_MLKEM768,
+    GROUP_SECP256R1_MLKEM768,
+    GROUP_SECP384R1_MLKEM1024,
+];
+
+/// Ordered hybrid-preferred key-exchange groups installed under `KeyExchangePolicy.prefer_hybrid`.
+pub const PREFER_HYBRID_GROUP_IDS: u16[6] = [
+    GROUP_X25519_MLKEM768,
+    GROUP_SECP256R1_MLKEM768,
+    GROUP_SECP384R1_MLKEM1024,
+    GROUP_X25519,
+    GROUP_SECP256R1,
+    GROUP_SECP384R1,
+];
+
+/// Ordered ML-DSA TLS SignatureScheme wire IDs installed under `PeerSignaturePolicy.require_ml_dsa`.
+pub const MLDSA_SIG_SCHEMES: u16[3] = [SIG_MLDSA44, SIG_MLDSA65, SIG_MLDSA87,];
+
+/// Key-exchange group policy for TLS and QUIC connections.
+pub enum KeyExchangePolicy: Eq, Copy, fmt::Describe {
+    /// Keep the TLS provider's default group list and version behavior.
+    provider_default,
+    /// Prefer the three hybrid PQ/T groups ahead of X25519, P-256, and P-384; allows classical
+    /// fallback if the peer does not support hybrid. Does not prohibit plaintext endpoints.
+    prefer_hybrid,
+    /// Require a fresh TLS 1.3 handshake negotiating one of the three approved hybrid PQ/T groups.
+    /// Rejects classical fallback, TLS 1.2, resumed sessions, unknown groups, and plaintext URLs.
+    require_hybrid,
+}
+
+fn kex_policy_id(p: KeyExchangePolicy): u8 {
+    return match p {
+        .provider_default => 0,
+        .prefer_hybrid => 1,
+        .require_hybrid => 2,
+    };
+}
+
+/// Equality check for `KeyExchangePolicy`.
+pub fn KeyExchangePolicy.eq(other: &Self): bool {
+    return kex_policy_id(*self) == kex_policy_id(*other);
+}
+
+/// Human-readable description for `KeyExchangePolicy`.
+pub fn KeyExchangePolicy.description(): StringView {
+    return match *self {
+        .provider_default => "provider_default",
+        .prefer_hybrid => "prefer_hybrid",
+        .require_hybrid => "require_hybrid",
+    };
+}
+
+/// Peer handshake signature authentication policy (TLS 1.3 `CertificateVerify`).
+pub enum PeerSignaturePolicy: Eq, Copy, fmt::Describe {
+    /// Keep the TLS provider's default signature verification preferences.
+    provider_default,
+    /// Require a fresh TLS 1.3 handshake with peer verification enabled and an observed
+    /// ML-DSA `CertificateVerify` signature scheme (`mldsa44`, `mldsa65`, or `mldsa87`).
+    require_ml_dsa,
+}
+
+fn peer_sig_policy_id(p: PeerSignaturePolicy): u8 {
+    return match p {
+        .provider_default => 0,
+        .require_ml_dsa => 1,
+    };
+}
+
+/// Equality check for `PeerSignaturePolicy`.
+pub fn PeerSignaturePolicy.eq(other: &Self): bool {
+    return peer_sig_policy_id(*self) == peer_sig_policy_id(*other);
+}
+
+/// Human-readable description for `PeerSignaturePolicy`.
+pub fn PeerSignaturePolicy.description(): StringView {
+    return match *self {
+        .provider_default => "provider_default",
+        .require_ml_dsa => "require_ml_dsa",
+    };
+}
+
+/// Closed classification of a negotiated TLS key-exchange group wire identifier.
+pub enum GroupClass: Eq, Copy, fmt::Describe {
+    /// Approved hybrid PQ/T group (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`).
+    hybrid,
+    /// Known classical elliptic-curve group (`secp256r1`, `secp384r1`, `secp521r1`, `x25519`, `x448`).
+    classical,
+    /// Pure post-quantum ML-KEM group (`0x0200..=0x0202`); does not satisfy `require_hybrid`.
+    pure_pq,
+    /// Unavailable, resumed, zero, or unrecognized wire group ID.
+    unknown,
+}
+
+fn group_class_id(c: GroupClass): u8 {
+    return match c {
+        .hybrid => 0,
+        .classical => 1,
+        .pure_pq => 2,
+        .unknown => 3,
+    };
+}
+
+/// Equality check for `GroupClass`.
+pub fn GroupClass.eq(other: &Self): bool {
+    return group_class_id(*self) == group_class_id(*other);
+}
+
+/// Human-readable description for `GroupClass`.
+pub fn GroupClass.description(): StringView {
+    return match *self {
+        .hybrid => "hybrid",
+        .classical => "classical",
+        .pure_pq => "pure_pq",
+        .unknown => "unknown",
+    };
+}
+
+/// Enforcement decision returned by `evaluate_handshake_policy`.
+pub enum PolicyVerdict: Eq, Copy, fmt::Describe {
+    /// Handshake satisfies all configured key-exchange and peer-signature policies.
+    allow,
+    /// Negotiated protocol version is not TLS 1.3 (`0x0304`).
+    reject_version,
+    /// Session was resumed, so fresh handshake evidence is unavailable under strict policy.
+    reject_resumed,
+    /// Negotiated key-exchange group is missing, unknown, classical, or pure PQ under `require_hybrid`.
+    reject_group,
+    /// Peer `CertificateVerify` signature scheme is missing, unknown, or not ML-DSA under `require_ml_dsa`.
+    reject_peer_signature,
+}
+
+fn policy_verdict_id(v: PolicyVerdict): u8 {
+    return match v {
+        .allow => 0,
+        .reject_version => 1,
+        .reject_resumed => 2,
+        .reject_group => 3,
+        .reject_peer_signature => 4,
+    };
+}
+
+/// Equality check for `PolicyVerdict`.
+pub fn PolicyVerdict.eq(other: &Self): bool {
+    return policy_verdict_id(*self) == policy_verdict_id(*other);
+}
+
+/// Human-readable description for `PolicyVerdict`.
+pub fn PolicyVerdict.description(): StringView {
+    return match *self {
+        .allow => "allow",
+        .reject_version => "reject_version",
+        .reject_resumed => "reject_resumed",
+        .reject_group => "reject_group",
+        .reject_peer_signature => "reject_peer_signature",
+    };
+}
+
+/// Returns `true` if `wire_id` is one of the three approved hybrid PQ/T TLS groups.
+pub fn is_hybrid_group_id(wire_id: u16): bool {
+    return wire_id == GROUP_X25519_MLKEM768 || wire_id == GROUP_SECP256R1_MLKEM768 ||
+        wire_id == GROUP_SECP384R1_MLKEM1024;
+}
+
+/// Classifies an IANA TLS Supported Group wire identifier into `GroupClass`.
+pub fn classify_group(wire_id: u16): GroupClass {
+    if (is_hybrid_group_id(wire_id)) {
+        return .hybrid;
+    }
+    if (wire_id >= GROUP_MLKEM512 && wire_id <= GROUP_MLKEM1024) {
+        return .pure_pq;
+    }
+    if (
+        wire_id == GROUP_SECP256R1 || wire_id == GROUP_SECP384R1 || wire_id == GROUP_SECP521R1 ||
+            wire_id == GROUP_X25519 || wire_id == GROUP_X448
+    ) {
+        return .classical;
+    }
+    return .unknown;
+}
+
+/// Returns `true` if `wire_scheme` is an ML-DSA TLS SignatureScheme (`0x0904..=0x0906`).
+pub fn is_ml_dsa_signature_scheme(wire_scheme: u16): bool {
+    return wire_scheme == SIG_MLDSA44 || wire_scheme == SIG_MLDSA65 || wire_scheme == SIG_MLDSA87;
+}
+
+/// Returns a stable human-readable name for a known TLS Supported Group wire ID, or `"unknown"`.
+pub fn group_name(wire_id: u16): StringView {
+    if (wire_id == GROUP_X25519_MLKEM768) {
+        return "X25519MLKEM768";
+    }
+    if (wire_id == GROUP_SECP256R1_MLKEM768) {
+        return "SecP256r1MLKEM768";
+    }
+    if (wire_id == GROUP_SECP384R1_MLKEM1024) {
+        return "SecP384r1MLKEM1024";
+    }
+    if (wire_id == GROUP_X25519) {
+        return "X25519";
+    }
+    if (wire_id == GROUP_X448) {
+        return "X448";
+    }
+    if (wire_id == GROUP_SECP256R1) {
+        return "secp256r1";
+    }
+    if (wire_id == GROUP_SECP384R1) {
+        return "secp384r1";
+    }
+    if (wire_id == GROUP_SECP521R1) {
+        return "secp521r1";
+    }
+    if (wire_id == GROUP_MLKEM512) {
+        return "MLKEM512";
+    }
+    if (wire_id == GROUP_MLKEM768) {
+        return "MLKEM768";
+    }
+    if (wire_id == GROUP_MLKEM1024) {
+        return "MLKEM1024";
+    }
+    return "unknown";
+}
+
+/// Returns a stable human-readable name for a known TLS SignatureScheme wire ID, or `"unknown"`.
+pub fn signature_scheme_name(wire_scheme: u16): StringView {
+    if (wire_scheme == SIG_MLDSA44) {
+        return "mldsa44";
+    }
+    if (wire_scheme == SIG_MLDSA65) {
+        return "mldsa65";
+    }
+    if (wire_scheme == SIG_MLDSA87) {
+        return "mldsa87";
+    }
+    if (wire_scheme == 0x0403) {
+        return "ecdsa_secp256r1_sha256";
+    }
+    if (wire_scheme == 0x0503) {
+        return "ecdsa_secp384r1_sha384";
+    }
+    if (wire_scheme == 0x0603) {
+        return "ecdsa_secp521r1_sha512";
+    }
+    if (wire_scheme == 0x0804) {
+        return "rsa_pss_rsae_sha256";
+    }
+    if (wire_scheme == 0x0805) {
+        return "rsa_pss_rsae_sha384";
+    }
+    if (wire_scheme == 0x0806) {
+        return "rsa_pss_rsae_sha512";
+    }
+    if (wire_scheme == 0x0807) {
+        return "ed25519";
+    }
+    if (wire_scheme == 0x0808) {
+        return "ed448";
+    }
+    if (wire_scheme == 0x0401) {
+        return "rsa_pkcs1_sha256";
+    }
+    if (wire_scheme == 0x0501) {
+        return "rsa_pkcs1_sha384";
+    }
+    if (wire_scheme == 0x0601) {
+        return "rsa_pkcs1_sha512";
+    }
+    return "unknown";
+}
+
+/// Immutable value snapshot of negotiated TLS handshake evidence.
+/// Contains no borrowed provider strings or pointers.
+pub struct HandshakeInfo: Copy, Eq {
+    /// Negotiated TLS protocol version wire ID (e.g. `0x0304` for TLS 1.3, `0x0303` for TLS 1.2).
+    pub protocol_version_wire: u16;
+    /// Negotiated key-exchange group wire ID; `null` if unavailable or handshake was resumed.
+    pub group_id: u16?;
+    /// Closed classification of `group_id`; `.unknown` if unavailable or handshake was resumed.
+    pub group_class: GroupClass;
+    /// Whether the session was resumed (cached evidence is not treated as fresh negotiation).
+    pub resumed: bool;
+    /// Peer `CertificateVerify` signature scheme wire ID; `null` if absent, unverified, or resumed.
+    pub peer_signature_scheme: u16?;
+}
+
+fn opt_u16_eq(a: u16?, b: u16?): bool {
+    if let av = a {
+        if let bv = b {
+            return av == bv;
+        }
+        return false;
+    }
+    return b == null;
+}
+
+/// Constructs a `HandshakeInfo` snapshot from raw wire observations.
+/// When `resumed` is `true`, fresh key-exchange and peer-signature fields are cleared to unknown/`null`.
+pub fn HandshakeInfo::from_wire(
+    protocol_version_wire: u16,
+    resumed: bool,
+    raw_group_id: u16,
+    raw_peer_signature_scheme: u16
+): Self {
+    if (resumed) {
+        return HandshakeInfo {
+            protocol_version_wire: protocol_version_wire,
+            group_id: null,
+            group_class: .unknown,
+            resumed: true,
+            peer_signature_scheme: null,
+        };
+    }
+    let gid: u16? = if (raw_group_id == 0) { null } else { raw_group_id };
+    let gclass = if (raw_group_id == 0) {
+        GroupClass::unknown
+    } else {
+        classify_group(raw_group_id)
+    };
+    let sig: u16? = if (raw_peer_signature_scheme == 0) { null } else { raw_peer_signature_scheme };
+    return HandshakeInfo {
+        protocol_version_wire: protocol_version_wire,
+        group_id: gid,
+        group_class: gclass,
+        resumed: false,
+        peer_signature_scheme: sig,
+    };
+}
+
+/// Equality check for `HandshakeInfo`.
+pub fn HandshakeInfo.eq(other: &Self): bool {
+    return self.protocol_version_wire == other.protocol_version_wire &&
+        opt_u16_eq(self.group_id, other.group_id) && self.group_class == other.group_class &&
+        self.resumed == other.resumed &&
+        opt_u16_eq(self.peer_signature_scheme, other.peer_signature_scheme);
+}
+
+/// Returns `true` if the negotiated protocol version is TLS 1.3 (`0x0304`).
+pub fn HandshakeInfo.is_tls13(): bool {
+    return self.protocol_version_wire == TLS1_3_VERSION;
+}
+
+/// Returns `true` if a fresh TLS 1.3 handshake negotiated an approved hybrid PQ/T group.
+pub fn HandshakeInfo.is_hybrid_key_exchange(): bool {
+    if (self.resumed || !self.is_tls13() || self.group_class != .hybrid) {
+        return false;
+    }
+    if let gid = self.group_id {
+        return is_hybrid_group_id(gid);
+    }
+    return false;
+}
+
+/// Returns `true` if a fresh TLS 1.3 handshake observed an ML-DSA peer `CertificateVerify` signature.
+pub fn HandshakeInfo.is_ml_dsa_peer_signature(): bool {
+    if (self.resumed || !self.is_tls13()) {
+        return false;
+    }
+    if let sig = self.peer_signature_scheme {
+        return is_ml_dsa_signature_scheme(sig);
+    }
+    return false;
+}
+
+/// Evaluates negotiated handshake evidence against configured key-exchange and peer-signature policies.
+/// Returns `PolicyVerdict.allow` only when every strict requirement is freshly proven.
+pub fn evaluate_handshake_policy(
+    kex: KeyExchangePolicy,
+    peer_sig: PeerSignaturePolicy,
+    info: &HandshakeInfo
+): PolicyVerdict {
+    if (kex == .require_hybrid) {
+        if (!(*info).is_tls13()) {
+            return .reject_version;
+        }
+        if ((*info).resumed) {
+            return .reject_resumed;
+        }
+        if (!(*info).is_hybrid_key_exchange()) {
+            return .reject_group;
+        }
+    }
+    if (peer_sig == .require_ml_dsa) {
+        if (!(*info).is_tls13()) {
+            return .reject_version;
+        }
+        if ((*info).resumed) {
+            return .reject_resumed;
+        }
+        if (!(*info).is_ml_dsa_peer_signature()) {
+            return .reject_peer_signature;
+        }
+    }
+    return .allow;
+}

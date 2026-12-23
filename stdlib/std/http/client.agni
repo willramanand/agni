@@ -2040,6 +2040,7 @@ fn h2_tcp_alive(tcp: &TcpStream): bool {
 pub struct Client {
     config: ClientConfig;
     tls_ctx: tls::ClientContext;
+    tls_strict: bool;
     pool: Mutex<ConnPool>;
 }
 
@@ -2100,11 +2101,13 @@ pub fn Client::with_tls(
     tls_cfg: tls::ClientConfig
 ): Self fails tls::TlsError {
     let eff_tls = try build_effective_tls_config(&cfg, move tls_cfg);
+    let tls_strict = eff_tls.is_strict();
     let ctx = try tls::ClientContext::new(move eff_tls);
     return ok(
         Client {
             config: move cfg,
             tls_ctx: move ctx,
+            tls_strict: tls_strict,
             pool: Mutex<ConnPool>::new(ConnPool::new()),
         }
     );
@@ -2208,6 +2211,14 @@ fn Client.checkin_transport(key: PoolKey, transport: PooledTransport) {
 
 fn Client.open_transport(ctx: &Context, parsed: &ParsedUrl): PooledTransport fails HttpError {
     try check_http_ctx(ctx);
+    if (self.tls_strict && (*parsed).base.scheme() != "https") {
+        return err(
+            HttpError::with_detail(
+                .protocol,
+                "strict TLS policy rejects plaintext HTTP transport"
+            )
+        );
+    }
     let conn_ctx = (*ctx).with_timeout(self.config.connect_timeout);
     var tcp = match TcpStream::connect_host(
         &conn_ctx,
@@ -2456,6 +2467,14 @@ pub fn Client.send(ctx: &Context, req: ClientRequest): ClientResponse fails Http
 
     while (true) {
         try check_http_ctx(&req_ctx);
+        if (self.tls_strict && parsed.base.scheme() != "https") {
+            let msg = if (hops > 0) {
+                "strict TLS policy rejects HTTPS-to-HTTP redirect downgrade"
+            } else {
+                "strict TLS policy rejects plaintext http:// URL"
+            };
+            return err(HttpError::with_detail(.protocol, msg));
+        }
         let resp = try self.send_once(&req_ctx, &cur_req, &parsed);
 
         if (!(try follow_redirect(

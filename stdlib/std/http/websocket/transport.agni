@@ -1683,6 +1683,11 @@ pub(pkg) fn dial_client_transport(
     let hs_ctx = (*ctx).with_timeout(handshake_timeout);
 
     if (!(*parsed).is_tls) {
+        if (tls_cfg.is_strict()) {
+            return err(
+                WsError::with_detail(.tls, "strict TLS policy rejects plaintext ws:// URL")
+            );
+        }
         let conn_ctx = hs_ctx.with_timeout(connect_timeout);
         var tcp = match TcpStream::connect_host(
             &conn_ctx,
@@ -1731,6 +1736,10 @@ pub(pkg) fn dial_client_transport(
 
     let min_v = tls_cfg.min_version;
     let max_v = tls_cfg.max_version;
+    let kex_policy = tls_cfg.key_exchange;
+    let peer_sig_policy = tls_cfg.peer_signature;
+    let verify_host = tls_cfg.verify_hostname_enabled();
+    let skip_verify = tls_cfg.cert_verify_skipped();
     let trust_copy = clone_trust_policy(&tls_cfg.trust);
 
     let want_h2 = alpn_mode == .auto || alpn_mode == .h2_or_http1 || alpn_mode == .h2_only;
@@ -1836,8 +1845,17 @@ pub(pkg) fn dial_client_transport(
     let alpn_fb: StringView[1] = ["http/1.1"];
     let fb_base = tls::ClientConfig::new(
         move trust_copy
-    ).with_min_version(min_v).with_max_version(max_v);
-    let fb_cfg = match (move fb_base).with_alpn(&alpn_fb) {
+    ).with_min_version(
+        min_v
+    ).with_max_version(max_v).with_key_exchange(kex_policy).with_peer_signature(peer_sig_policy);
+    let fb_ver = if (skip_verify) {
+        (move fb_base).without_cert_verify()
+    } else if (!verify_host) {
+        (move fb_base).without_hostname_check()
+    } else {
+        move fb_base
+    };
+    let fb_cfg = match (move fb_ver).with_alpn(&alpn_fb) {
         ok(c) => move c,
         err(te) => {
             return err(WsError::from_tls(move te));

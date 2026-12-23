@@ -13,12 +13,18 @@ import std::io::error as io_error;
 import std::io::stream as io_stream;
 import std::net::addr as net_addr;
 import std::net::tcp::TcpStream;
+import std::net::tls_policy;
 import std::ops::Eq;
 import std::random::os as os_rand;
 import std::string::String;
 import std::string::StringView;
 import std::sys::vendor::awslc as awslc;
 import std::time::duration::Duration;
+
+pub import std::net::tls_policy::GroupClass;
+pub import std::net::tls_policy::HandshakeInfo;
+pub import std::net::tls_policy::KeyExchangePolicy;
+pub import std::net::tls_policy::PeerSignaturePolicy;
 
 /// TLS 1.3 protocol version constant (`0x0304`).
 pub const TLS1_3_VERSION: u16 = 0x0304;
@@ -27,6 +33,8 @@ pub const TLS1_2_VERSION: u16 = 0x0303;
 
 const SSL_VERIFY_NONE: c_int = 0;
 const SSL_VERIFY_PEER: c_int = 1;
+const SSL_OP_NO_TICKET: u32 = 0x00004000;
+const SSL_SESS_CACHE_OFF: c_int = 0;
 const SSL_ERROR_WANT_READ: c_int = 2;
 const SSL_ERROR_WANT_WRITE: c_int = 3;
 const SSL_ERROR_ZERO_RETURN: c_int = 6;
@@ -105,6 +113,8 @@ pub enum TlsErrorKind: Eq, Copy {
     closed,
     protocol,
     internal,
+    policy_mismatch,
+    unsupported,
 }
 
 fn error_kind_id(k: TlsErrorKind): u32 {
@@ -119,6 +129,8 @@ fn error_kind_id(k: TlsErrorKind): u32 {
         .closed => 7,
         .protocol => 8,
         .internal => 9,
+        .policy_mismatch => 10,
+        .unsupported => 11,
     };
 }
 
@@ -139,6 +151,8 @@ fn kind_summary(k: TlsErrorKind): StringView {
         .closed => "TLS session is already closed",
         .protocol => "TLS protocol error",
         .internal => "internal TLS backend error",
+        .policy_mismatch => "TLS handshake did not satisfy configured post-quantum policy",
+        .unsupported => "requested TLS post-quantum capability is unsupported",
     };
 }
 
@@ -924,6 +938,10 @@ pub struct ServerConfig {
     pub min_version: ProtocolVersion;
     /// Maximum TLS protocol version (default TLS 1.3).
     pub max_version: ProtocolVersion;
+    /// Post-quantum key-exchange policy (default `provider_default`).
+    pub key_exchange: KeyExchangePolicy;
+    /// Peer `CertificateVerify` signature policy (default `provider_default`).
+    pub peer_signature: PeerSignaturePolicy;
 }
 
 /// Creates a `ServerConfig` with `identity` supporting TLS 1.2 through TLS 1.3.
@@ -933,6 +951,8 @@ pub fn ServerConfig::new(identity: Identity): Self {
         alpn: ArrayList<String>::new(),
         min_version: .tls1_2,
         max_version: .tls1_3,
+        key_exchange: .provider_default,
+        peer_signature: .provider_default,
     };
 }
 
@@ -973,6 +993,27 @@ pub move fn ServerConfig.with_max_version(version: ProtocolVersion): Self {
     return next;
 }
 
+/// Sets the key-exchange group policy (`provider_default`, `prefer_hybrid`, or `require_hybrid`).
+pub move fn ServerConfig.with_key_exchange(policy: KeyExchangePolicy): Self {
+    var next = move self;
+    next.key_exchange = policy;
+    return next;
+}
+
+/// Sets the peer handshake signature policy (`provider_default` or `require_ml_dsa`).
+/// Server-side `require_ml_dsa` requires mandatory verified client certificates and is rejected at
+/// context construction when client authentication is not configured.
+pub move fn ServerConfig.with_peer_signature(policy: PeerSignaturePolicy): Self {
+    var next = move self;
+    next.peer_signature = policy;
+    return next;
+}
+
+/// Returns `true` if either `require_hybrid` or `require_ml_dsa` is enabled.
+pub fn ServerConfig.is_strict(): bool {
+    return self.key_exchange == .require_hybrid || self.peer_signature == .require_ml_dsa;
+}
+
 /// TLS client configuration builder.
 pub struct ClientConfig {
     /// Trust verification mode.
@@ -983,6 +1024,10 @@ pub struct ClientConfig {
     pub min_version: ProtocolVersion;
     /// Maximum TLS protocol version (default TLS 1.3).
     pub max_version: ProtocolVersion;
+    /// Post-quantum key-exchange policy (default `provider_default`).
+    pub key_exchange: KeyExchangePolicy;
+    /// Peer `CertificateVerify` signature policy (default `provider_default`).
+    pub peer_signature: PeerSignaturePolicy;
     identity: Identity?;
     verify_hostname: bool;
     skip_verify: bool;
@@ -995,6 +1040,8 @@ pub fn ClientConfig::new(trust: Trust): Self {
         alpn: ArrayList<String>::new(),
         min_version: .tls1_2,
         max_version: .tls1_3,
+        key_exchange: .provider_default,
+        peer_signature: .provider_default,
         identity: null,
         verify_hostname: true,
         skip_verify: false,
@@ -1051,6 +1098,36 @@ pub move fn ClientConfig.with_max_version(version: ProtocolVersion): Self {
     var next = move self;
     next.max_version = version;
     return next;
+}
+
+/// Sets the key-exchange group policy (`provider_default`, `prefer_hybrid`, or `require_hybrid`).
+/// Preference mode applies when TLS is used and does not prohibit plaintext endpoints.
+pub move fn ClientConfig.with_key_exchange(policy: KeyExchangePolicy): Self {
+    var next = move self;
+    next.key_exchange = policy;
+    return next;
+}
+
+/// Sets the peer handshake signature policy (`provider_default` or `require_ml_dsa`).
+pub move fn ClientConfig.with_peer_signature(policy: PeerSignaturePolicy): Self {
+    var next = move self;
+    next.peer_signature = policy;
+    return next;
+}
+
+/// Returns `true` if either `require_hybrid` or `require_ml_dsa` is enabled.
+pub fn ClientConfig.is_strict(): bool {
+    return self.key_exchange == .require_hybrid || self.peer_signature == .require_ml_dsa;
+}
+
+/// Returns whether peer hostname/IP verification is enabled on this client config.
+pub(pkg) fn ClientConfig.verify_hostname_enabled(): bool {
+    return self.verify_hostname;
+}
+
+/// Returns whether peer certificate verification is disabled on this client config.
+pub(pkg) fn ClientConfig.cert_verify_skipped(): bool {
+    return self.skip_verify;
 }
 
 struct AlpnWire {
@@ -1218,6 +1295,8 @@ pub struct ServerContext: unsafe Transfer, unsafe Share {
     ctx: awslc::SSL_CTX*?;
     alpn_wire: own AlpnWire;
     has_alpn: bool;
+    key_exchange: KeyExchangePolicy;
+    peer_signature: PeerSignaturePolicy;
 }
 
 drop fn ServerContext(self: &mut ServerContext) {
@@ -1271,15 +1350,103 @@ fn configure_ctx_identity(
     return ok();
 }
 
-/// Builds a reusable `ServerContext` from `config`.
-///
-/// @fails Returns `TlsError` if version bounds are invalid or certificate setup fails.
-pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
-    let min_v = proto_version_id(config.min_version);
-    let max_v = proto_version_id(config.max_version);
+fn validate_policy_versions(
+    min_v: u16,
+    max_v: u16,
+    kex: KeyExchangePolicy,
+    peer_sig: PeerSignaturePolicy
+): u16 fails TlsError {
     if (min_v > max_v) {
         return err(
             TlsError::with_detail(.invalid_input, "min_version exceeds max_version")
+        );
+    }
+    let needs_tls13 = kex == .prefer_hybrid || kex == .require_hybrid ||
+        peer_sig == .require_ml_dsa;
+    if (needs_tls13 && max_v < TLS1_3_VERSION) {
+        return err(
+            TlsError::with_detail(
+                .invalid_input,
+                "post-quantum TLS policy requires max_version to allow TLS 1.3"
+            )
+        );
+    }
+    let strict = kex == .require_hybrid || peer_sig == .require_ml_dsa;
+    if (strict) {
+        return ok(TLS1_3_VERSION);
+    }
+    return ok(min_v);
+}
+
+fn apply_tls_policy_to_ctx(
+    ctx: awslc::SSL_CTX*,
+    kex: KeyExchangePolicy,
+    peer_sig: PeerSignaturePolicy
+) fails TlsError {
+    /// SAFETY(ffi): `ctx` is a live `SSL_CTX*`; passes static-length local `u16` wire-ID arrays to `SSL_CTX_set1_group_ids` / `SSL_CTX_set_verify_algorithm_prefs` and clears error queue on failure.
+    unsafe {
+        if (kex == .prefer_hybrid) {
+            let groups: u16[6] = tls_policy::PREFER_HYBRID_GROUP_IDS;
+            if (awslc::SSL_CTX_set1_group_ids(ctx, &raw groups[0], 6) != 1) {
+                awslc::ERR_clear_error();
+                return err(
+                    TlsError::with_detail(
+                        .unsupported,
+                        "provider failed to configure hybrid-preferred key-exchange groups"
+                    )
+                );
+            }
+        } else if (kex == .require_hybrid) {
+            let groups: u16[3] = tls_policy::HYBRID_GROUP_IDS;
+            if (awslc::SSL_CTX_set1_group_ids(ctx, &raw groups[0], 3) != 1) {
+                awslc::ERR_clear_error();
+                return err(
+                    TlsError::with_detail(
+                        .unsupported,
+                        "provider failed to configure required hybrid key-exchange groups"
+                    )
+                );
+            }
+        }
+        if (peer_sig == .require_ml_dsa) {
+            let prefs: u16[3] = tls_policy::MLDSA_SIG_SCHEMES;
+            if (awslc::SSL_CTX_set_verify_algorithm_prefs(ctx, &raw prefs[0], 3) != 1) {
+                awslc::ERR_clear_error();
+                return err(
+                    TlsError::with_detail(
+                        .unsupported,
+                        "provider failed to configure ML-DSA peer signature verification preferences"
+                    )
+                );
+            }
+        }
+        if (kex == .require_hybrid || peer_sig == .require_ml_dsa) {
+            awslc::SSL_CTX_set_options(ctx, SSL_OP_NO_TICKET);
+            awslc::SSL_CTX_set_session_cache_mode(ctx, SSL_SESS_CACHE_OFF);
+            awslc::SSL_CTX_set_early_data_enabled(ctx, 0);
+        }
+    }
+    return ok();
+}
+
+/// Builds a reusable `ServerContext` from `config`.
+///
+/// @fails Returns `TlsError` if version bounds are invalid, policy configuration fails, or certificate setup fails.
+pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
+    let min_v = proto_version_id(config.min_version);
+    let max_v = proto_version_id(config.max_version);
+    let eff_min_v = try validate_policy_versions(
+        min_v,
+        max_v,
+        config.key_exchange,
+        config.peer_signature
+    );
+    if (config.peer_signature == .require_ml_dsa) {
+        return err(
+            TlsError::with_detail(
+                .invalid_input,
+                "server peer_signature require_ml_dsa requires mandatory verified client certificates"
+            )
         );
     }
     /// SAFETY(ffi): `CRYPTO_library_init()` and `ERR_clear_error()` initialize aws-lc and clear thread-local error state.
@@ -1289,15 +1456,22 @@ pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
     }
     let has_alpn = config.alpn.len() > 0;
     var wire = try encode_alpn_wire(&config.alpn);
-    /// SAFETY(ffi): allocates server `SSL_CTX*`, configures protocol versions, `identity`, and `ServerContext.alpn_wire` callbacks, freeing `ctx` on failure.
+    /// SAFETY(ffi): allocates server `SSL_CTX*`, configures protocol versions, policy, `identity`, and `ServerContext.alpn_wire` callbacks, freeing `ctx` on failure.
     unsafe {
         if let ctx = awslc::SSL_CTX_new(awslc::TLS_server_method()) {
             if (
-                awslc::SSL_CTX_set_min_proto_version(ctx, min_v) != 1 ||
+                awslc::SSL_CTX_set_min_proto_version(ctx, eff_min_v) != 1 ||
                     awslc::SSL_CTX_set_max_proto_version(ctx, max_v) != 1
             ) {
                 awslc::SSL_CTX_free(ctx);
                 return err(TlsError::of(.internal));
+            }
+            match apply_tls_policy_to_ctx(ctx, config.key_exchange, config.peer_signature) {
+                ok() => {},
+                err(e) => {
+                    awslc::SSL_CTX_free(ctx);
+                    return err(e);
+                },
             }
             match configure_ctx_identity(ctx, &config.identity, "server") {
                 ok() => {},
@@ -1314,7 +1488,15 @@ pub fn ServerContext::new(config: ServerConfig): Self fails TlsError {
                     (&raw mut *wire_ptr).cast<void>()
                 );
             }
-            return ok(ServerContext { ctx: ctx, alpn_wire: move wire, has_alpn: has_alpn });
+            return ok(
+                ServerContext {
+                    ctx: ctx,
+                    alpn_wire: move wire,
+                    has_alpn: has_alpn,
+                    key_exchange: config.key_exchange,
+                    peer_signature: config.peer_signature,
+                }
+            );
         }
         return err(TlsError::of(.internal));
     }
@@ -1375,6 +1557,9 @@ pub fn ServerContext.new_session(): TlsSession fails TlsError {
                             handshake_done: false,
                             failed: false,
                             shutdown_sent: false,
+                            key_exchange: self.key_exchange,
+                            peer_signature: self.peer_signature,
+                            handshake_snapshot: null,
                         }
                     );
                 }
@@ -1524,6 +1709,8 @@ pub struct ClientContext: unsafe Transfer, unsafe Share {
     has_alpn: bool;
     verify_hostname: bool;
     skip_verify: bool;
+    key_exchange: KeyExchangePolicy;
+    peer_signature: PeerSignaturePolicy;
 }
 
 drop fn ClientContext(self: &mut ClientContext) {
@@ -1542,9 +1729,19 @@ fn build_client_context(
 ): ClientContext fails TlsError {
     let min_v = proto_version_id(config.min_version);
     let max_v = proto_version_id(config.max_version);
-    if (min_v > max_v) {
+    let eff_min_v = try validate_policy_versions(
+        min_v,
+        max_v,
+        config.key_exchange,
+        config.peer_signature
+    );
+    let strict = config.key_exchange == .require_hybrid || config.peer_signature == .require_ml_dsa;
+    if (strict && (config.skip_verify || !config.verify_hostname)) {
         return err(
-            TlsError::with_detail(.invalid_input, "min_version exceeds max_version")
+            TlsError::with_detail(
+                .invalid_input,
+                "strict TLS policy requires peer certificate and hostname verification"
+            )
         );
     }
     /// SAFETY(ffi): `CRYPTO_library_init()` and `ERR_clear_error()` initialize aws-lc and clear thread-local error state.
@@ -1577,15 +1774,22 @@ fn build_client_context(
             _ => {},
         }
     }
-    /// SAFETY(ffi): allocates client `SSL_CTX*`, sets min/max TLS versions, ALPN protos, trust store/verify callbacks, and optional client identity, freeing on error.
+    /// SAFETY(ffi): allocates client `SSL_CTX*`, sets min/max TLS versions, policy, ALPN protos, trust store/verify callbacks, and optional client identity, freeing on error.
     unsafe {
         if let ctx = awslc::SSL_CTX_new(awslc::TLS_client_method()) {
             if (
-                awslc::SSL_CTX_set_min_proto_version(ctx, min_v) != 1 ||
+                awslc::SSL_CTX_set_min_proto_version(ctx, eff_min_v) != 1 ||
                     awslc::SSL_CTX_set_max_proto_version(ctx, max_v) != 1
             ) {
                 awslc::SSL_CTX_free(ctx);
                 return err(TlsError::of(.internal));
+            }
+            match apply_tls_policy_to_ctx(ctx, config.key_exchange, config.peer_signature) {
+                ok() => {},
+                err(e) => {
+                    awslc::SSL_CTX_free(ctx);
+                    return err(e);
+                },
             }
             if (has_alpn) {
                 let wslice = wire.bytes.as_slice();
@@ -1659,6 +1863,8 @@ fn build_client_context(
                     has_alpn: has_alpn,
                     verify_hostname: config.verify_hostname,
                     skip_verify: config.skip_verify,
+                    key_exchange: config.key_exchange,
+                    peer_signature: config.peer_signature,
                 }
             );
         }
@@ -1739,6 +1945,15 @@ pub fn ClientContext.new_session_sql(
     server_name: StringView,
     verify_hostname: bool
 ): TlsSession fails TlsError {
+    let strict = self.key_exchange == .require_hybrid || self.peer_signature == .require_ml_dsa;
+    if (strict && !self.use_pins && !verify_hostname) {
+        return err(
+            TlsError::with_detail(
+                .invalid_input,
+                "strict TLS policy requires hostname verification"
+            )
+        );
+    }
     let check_host = verify_hostname && self.verify_hostname && !self.skip_verify && !self.use_pins;
     if (check_host && server_name.byte_len() == 0) {
         return err(TlsError::with_detail(.invalid_input, "server_name cannot be empty"));
@@ -1840,6 +2055,9 @@ pub fn ClientContext.new_session_sql(
                             handshake_done: false,
                             failed: false,
                             shutdown_sent: false,
+                            key_exchange: self.key_exchange,
+                            peer_signature: self.peer_signature,
+                            handshake_snapshot: null,
                         }
                     );
                 }
@@ -1901,6 +2119,9 @@ pub struct TlsSession: unsafe Transfer {
     handshake_done: bool;
     failed: bool;
     shutdown_sent: bool;
+    key_exchange: KeyExchangePolicy;
+    peer_signature: PeerSignaturePolicy;
+    handshake_snapshot: HandshakeInfo?;
 }
 
 drop fn TlsSession(self: &mut TlsSession) {
@@ -1927,6 +2148,20 @@ pub fn TlsSession.is_client(): bool {
 /// Returns whether the handshake completed; `read` / `write` work only after it has.
 pub fn TlsSession.is_handshake_done(): bool {
     return self.handshake_done;
+}
+
+/// Returns the immutable negotiated handshake snapshot once policy verification succeeds, or
+/// `null` before completion or after rejection.
+pub fn TlsSession.handshake_info(): HandshakeInfo? {
+    if (!self.handshake_done || self.failed) {
+        return null;
+    }
+    return self.handshake_snapshot;
+}
+
+/// Returns whether the session permanently failed during handshake or policy enforcement.
+pub(pkg) fn TlsSession.is_failed(): bool {
+    return self.failed;
 }
 
 /// Returns how many more ciphertext bytes `feed` accepts right now.
@@ -2046,6 +2281,46 @@ pub mut fn TlsSession.handshake(): bool fails TlsError {
         }
     }
     if (rc == 1) {
+        var ver_wire: u16 = 0;
+        var reused = false;
+        var gid_raw: u16 = 0;
+        var sig_raw: u16 = 0;
+        /// SAFETY(ffi): `self.ssl` is live after successful `SSL_do_handshake`; queries wire protocol version, reuse flag, group ID, and peer signature scheme.
+        unsafe {
+            if let ssl = self.ssl {
+                let ver_i = awslc::SSL_version(ssl.cast_const());
+                if (ver_i > 0 && ver_i <= 65535) {
+                    ver_wire = ver_i as u16; // ffi: range checked for C ABI / wire boundary
+                }
+                reused = awslc::SSL_session_reused(ssl.cast_const()) != 0;
+                gid_raw = awslc::SSL_get_group_id(ssl.cast_const());
+                sig_raw = awslc::SSL_get_peer_signature_algorithm(ssl.cast_const());
+            }
+        }
+        let info = HandshakeInfo::from_wire(ver_wire, reused, gid_raw, sig_raw);
+        let verdict = tls_policy::evaluate_handshake_policy(
+            self.key_exchange,
+            self.peer_signature,
+            &info
+        );
+        if (verdict != .allow) {
+            self.failed = true;
+            self.handshake_snapshot = null;
+            // Discard any queued outbound handshake bytes (e.g. TLS 1.3 Finished) so no caller
+            // flush can deliver them to a policy-rejected peer.
+            var scratch: u8[4096] = [0; 4096];
+            var drained = self.take_output(&mut scratch[..]);
+            while (drained > 0) {
+                drained = self.take_output(&mut scratch[..]);
+            }
+            return err(
+                TlsError::with_detail(
+                    .policy_mismatch,
+                    policy_verdict_detail(verdict, &info)
+                )
+            );
+        }
+        self.handshake_snapshot = info;
         self.handshake_done = true;
         return ok(true);
     }
@@ -2072,11 +2347,11 @@ pub mut fn TlsSession.handshake(): bool fails TlsError {
 /// @fails Returns `io::IoError`: `would_block` when it needs more input (take output, feed, retry),
 /// `invalid_input` before the handshake completed, `invalid_data` on a bad record or alert.
 pub mut fn TlsSession.read(buf: SliceMut<u8>): usize fails io_error::IoError {
-    if (buf.len() == 0) {
-        return ok(0);
-    }
     if (!self.handshake_done || self.failed) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    if (buf.len() == 0) {
+        return ok(0);
     }
     var count = buf.len();
     if (count > 1073741824) {
@@ -2122,11 +2397,11 @@ pub mut fn TlsSession.read(buf: SliceMut<u8>): usize fails io_error::IoError {
 /// input first, `invalid_input` before the handshake completed, `broken_pipe` once released,
 /// `other` when encryption fails.
 pub mut fn TlsSession.write(bytes: Slice<u8>): usize fails io_error::IoError {
-    if (bytes.len() == 0) {
-        return ok(0);
-    }
     if (!self.handshake_done || self.failed) {
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    if (bytes.len() == 0) {
+        return ok(0);
     }
     let queued = self.pending_output();
     if (queued >= MAX_SESSION_OUTPUT_BYTES) {
@@ -2534,6 +2809,24 @@ fn is_would_block(e: &io_error::IoError): bool {
     };
 }
 
+fn policy_verdict_detail(
+    verdict: tls_policy::PolicyVerdict,
+    info: &HandshakeInfo
+): StringView {
+    return match verdict {
+        .allow => "TLS policy accepted",
+        .reject_version => "TLS policy requires TLS 1.3 handshake",
+        .reject_resumed => "TLS policy forbids resumed session without fresh handshake evidence",
+        .reject_group => match (*info).group_class {
+            .classical => "TLS policy requires hybrid key exchange but negotiated a classical group",
+            .pure_pq => "TLS policy requires hybrid key exchange but negotiated a pure PQ group",
+            .unknown => "TLS policy requires hybrid key exchange but negotiated group is unavailable or unknown",
+            .hybrid => "TLS policy rejected negotiated key-exchange group",
+        },
+        .reject_peer_signature => "TLS policy requires an observed ML-DSA peer CertificateVerify signature",
+    };
+}
+
 fn classify_handshake_failure(
     ssl: awslc::SSL*,
     state: &TlsConnState,
@@ -2753,6 +3046,12 @@ pub fn TlsStream.alpn_protocol(): String? {
 /// Returns the negotiated TLS protocol version string (for example `"TLSv1.3"`).
 pub fn TlsStream.protocol_version(): StringView {
     return self.sess.protocol_version();
+}
+
+/// Returns the immutable negotiated handshake snapshot once policy verification succeeds, or
+/// `null` before completion or after rejection.
+pub fn TlsStream.handshake_info(): HandshakeInfo? {
+    return self.sess.handshake_info();
 }
 
 /// Returns the SHA-256 hash of the peer's leaf X.509 certificate, if available.

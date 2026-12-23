@@ -639,6 +639,11 @@ pub mut fn AsyncTlsStream::AsyncRead.poll_read(
             return task::Poll<Result<usize, io_error::IoError>>::ready { value: err(e) };
         },
     }
+    if (!self.sess.is_handshake_done() || self.sess.is_failed()) {
+        return task::Poll<Result<usize, io_error::IoError>>::ready {
+            value: err(io_error::IoError { kind: .invalid_input, code: 0 }),
+        };
+    }
     if (buf.len() == 0) {
         return task::Poll<Result<usize, io_error::IoError>>::ready { value: ok(0) };
     }
@@ -730,6 +735,11 @@ pub mut fn AsyncTlsStream::AsyncWrite.poll_write(
             self.clear_watches();
             return task::Poll<Result<usize, io_error::IoError>>::ready { value: err(e) };
         },
+    }
+    if (!self.sess.is_handshake_done() || self.sess.is_failed()) {
+        return task::Poll<Result<usize, io_error::IoError>>::ready {
+            value: err(io_error::IoError { kind: .invalid_input, code: 0 }),
+        };
     }
     if (bytes.len() == 0) {
         return task::Poll<Result<usize, io_error::IoError>>::ready { value: ok(0) };
@@ -1027,6 +1037,12 @@ pub fn AsyncTlsStream.alpn_protocol(): String? {
 /// Returns the negotiated TLS protocol version string (for example `"TLSv1.3"`).
 pub fn AsyncTlsStream.protocol_version(): StringView {
     return self.sess.protocol_version();
+}
+
+/// Returns the immutable negotiated handshake snapshot once policy verification succeeds, or
+/// `null` before completion or after rejection.
+pub fn AsyncTlsStream.handshake_info(): tls::HandshakeInfo? {
+    return self.sess.handshake_info();
 }
 
 /// Returns whether input is already buffered inside the TLS layer.

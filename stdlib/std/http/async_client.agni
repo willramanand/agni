@@ -984,6 +984,7 @@ fn CancelConnectOp.poll(
 pub struct AsyncClient {
     config: ClientConfig;
     tls_ctx: tls::ClientContext;
+    tls_strict: bool;
     pool: Mutex<AsyncConnPool>;
 }
 
@@ -1011,11 +1012,13 @@ pub fn AsyncClient::with_tls(
     tls_cfg: tls::ClientConfig
 ): Self fails tls::TlsError {
     let eff_tls = try build_effective_tls_config(&cfg, move tls_cfg);
+    let tls_strict = eff_tls.is_strict();
     let ctx = try tls::ClientContext::new(move eff_tls);
     return ok(
         AsyncClient {
             config: move cfg,
             tls_ctx: move ctx,
+            tls_strict: tls_strict,
             pool: Mutex<AsyncConnPool>::new(
                 AsyncConnPool { conns: ArrayList<IdleAsyncConn>::new() }
             ),
@@ -1127,6 +1130,14 @@ async fn AsyncClient.open_transport(
     sc: &task::Scope
 ): AsyncPooledTransport fails HttpError {
     try check_deadline_and_scope(dl, sc);
+    if (self.tls_strict && (*parsed).base.scheme() != "https") {
+        return err(
+            HttpError::with_detail(
+                .protocol,
+                "strict TLS policy rejects plaintext HTTP transport"
+            )
+        );
+    }
     if (self.config.connect_timeout.is_zero()) {
         return err(HttpError::of(.timeout));
     }
@@ -1472,6 +1483,14 @@ async fn AsyncClient.send_with_scope(
 
     while (true) {
         try check_deadline_and_scope(dl, &sc);
+        if (self.tls_strict && parsed.base.scheme() != "https") {
+            let msg = if (hops > 0) {
+                "strict TLS policy rejects HTTPS-to-HTTP redirect downgrade"
+            } else {
+                "strict TLS policy rejects plaintext http:// URL"
+            };
+            return err(HttpError::with_detail(.protocol, msg));
+        }
         let resp = try await self.send_once(&mut cur_req, &parsed, dl, &sc);
 
         if (!(try follow_redirect(
