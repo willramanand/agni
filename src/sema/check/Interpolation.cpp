@@ -480,10 +480,10 @@ auto Checker::InterpolationHandler(E& e) -> bool
                                 k_At);
                 return false;
             }
-            const bool k_Single = k_Type == Type{"f32"};
+            const bool k_Narrow = k_Type != Type{"f64"};
             auto call = k_Step("fmt_float");
-            call->m_Args.push_back(k_Single ? HandlerCast(std::move(value), "f64") : std::move(value));
-            call->m_Args.push_back(HandlerNumber(k_Single ? 32 : 64, k_At));
+            call->m_Args.push_back(k_Narrow ? HandlerCast(std::move(value), "f64") : std::move(value));
+            call->m_Args.push_back(HandlerNumber(k_Narrow ? 32 : 64, k_At));
             k_Align(*call);
             call->m_Args.push_back(HandlerNumber(static_cast<unsigned char>(format.m_Spec), k_At));
             call->m_Args.push_back(

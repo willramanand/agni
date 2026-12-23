@@ -75,12 +75,11 @@ auto Machine::MetaCall(const Expr& e) -> Value
         }
         if (method == "Field.offset")
         {
-            if (scope->m_Kind != MetaScope::Kind::StructField)
-            {
-                Fail("`meta::Field.offset` only applies to struct fields", e.m_Span);
-                return {};
-            }
-            return Value{Wide(MetaFieldOffset(prog, scope->m_TargetType, scope->m_Index))};
+            const uint64_t k_Offset =
+                scope->m_Kind == MetaScope::Kind::VariantField
+                    ? MetaVariantFieldOffset(prog, scope->m_TargetType, scope->m_VariantIndex, scope->m_Index)
+                    : MetaFieldOffset(prog, scope->m_TargetType, scope->m_Index);
+            return Value{Wide(k_Offset)};
         }
         if (method == "Field.is")
         {

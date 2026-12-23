@@ -382,6 +382,7 @@ foreach(suite IN ITEMS
     kiln_batch4_sema
     kiln_batch4_lint
     kiln_batch5
+    kiln_batch6
     pqc_primitives
     pqc_tls_http
     pqc_x509_tls_auth

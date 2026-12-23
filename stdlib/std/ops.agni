@@ -770,12 +770,14 @@ pub fn usize.compare(other: &Self): Ordering {
 }
 
 type CloneBytePtr = u8*;
+type CloneConstBytePtr = const u8*;
+type CloneTagPtr = i32*;
 type CloneFieldPtr<linear ref T> = T*;
 
 /// Explicit value duplication: returns an owned copy of `*self`. Structs whose visible fields all
-/// implement `Clone` inherit a member-wise implementation via `const for`; structs with hidden
-/// non-`pub` fields must make fields `pub`, annotate `@meta::fields("all")`, or implement `fn
-/// T.clone` explicitly.
+/// implement `Clone` and enums whose payload fields all implement `Clone` inherit an
+/// implementation via `const for`; structs with hidden non-`pub` fields must make fields `pub`,
+/// annotate `@meta::fields("all")`, or implement `fn T.clone` explicitly.
 pub interface Clone {
     fn clone(): Self {
         static_assert(
@@ -790,6 +792,47 @@ pub interface Clone {
                 let base = memory::transmute<CloneBytePtr>(slot.as_mut_ptr());
                 let fp = memory::transmute<CloneFieldPtr<F>>(base.add(f.offset()));
                 fp.write(move val);
+            }
+        }
+        var is_enum: bool = false;
+        var has_payload: bool = false;
+        const for (v in meta::variants<Self>()) {
+            is_enum = true;
+            const for <linear ref F: Clone>(_f in v.fields()) {
+                has_payload = true;
+            }
+        }
+        if (is_enum && !has_payload) {
+            /// SAFETY(init): Fieldless enum shares representation between `*self` and `slot`; copies all bytes before `assume_init`.
+            unsafe {
+                let src = memory::transmute<CloneConstBytePtr>(&raw *self);
+                let dst = memory::transmute<CloneBytePtr>(slot.as_mut_ptr());
+                memory::copy_nonoverlapping(src, dst, memory::size_of<Self>());
+                return slot.assume_init();
+            }
+        }
+        const for (v in meta::variants<Self>()) {
+            if (has_payload && v.is(self)) {
+                /// SAFETY(init): Writes active variant discriminant at offset 0 of `Uninit<Self>`.
+                unsafe {
+                    let tag_ptr = memory::transmute<CloneTagPtr>(slot.as_mut_ptr());
+                    tag_ptr.write(v.tag() as i32);
+                }
+                const for <linear ref F: Clone>(f in v.fields()) {
+                    if let src = f.get_in(self) {
+                        let val = src.clone();
+                        /// SAFETY(init): Initializes payload field at `f.offset()` inside `Uninit<Self>` before `assume_init`.
+                        unsafe {
+                            let base = memory::transmute<CloneBytePtr>(slot.as_mut_ptr());
+                            let fp = memory::transmute<CloneFieldPtr<F>>(base.add(f.offset()));
+                            fp.write(move val);
+                        }
+                    }
+                }
+                /// SAFETY(init): Tag and all payload fields of the active variant have been written into `slot`.
+                unsafe {
+                    return slot.assume_init();
+                }
             }
         }
         /// SAFETY(init): All visible fields of `Self` have been written into `slot`.

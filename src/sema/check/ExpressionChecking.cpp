@@ -2692,8 +2692,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     function->m_Name == "Field.get_if_in" || function->m_Name == "Field.get_mut_if_in";
                 const bool k_IsStructPlace = function->m_Name == "Field.get" || function->m_Name == "Field.get_mut" ||
                                              function->m_Name == "Field.get_if" ||
-                                             function->m_Name == "Field.get_mut_if" ||
-                                             function->m_Name == "Field.offset";
+                                             function->m_Name == "Field.get_mut_if";
                 if (k_HandleKind == ConstForHandle::StructField && k_IsInVariant)
                 {
                     FailNonthrowing(m_S, "E0805",

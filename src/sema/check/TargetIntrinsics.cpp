@@ -362,6 +362,25 @@ auto MetaFieldOffset(const Program& program, const Type& type, size_t fieldIndex
     }
     return *k_Offset;
 }
+auto MetaVariantFieldOffset(const Program& program, const Type& type, size_t variantIndex, size_t fieldIndex)
+    -> uint64_t
+{
+    Lowering::IrTypes types;
+    std::set<std::string> open;
+    const auto k_Laid = CheckedIrShape(types, program, type, open);
+    if (!k_Laid)
+    {
+        return 0;
+    }
+    const auto k_Offset = Lowering::FieldOffset(types, *k_Laid, {variantIndex + 1, fieldIndex});
+    if (!k_Offset)
+    {
+        std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.Error().size()), types.Error().data());
+        std::fflush(stderr);
+        std::abort();
+    }
+    return *k_Offset;
+}
 auto ConstForBoundMiss(Program& program, const GenericParam& param, const Type& fieldType) -> std::string
 {
     const std::string k_Shown = DisplayDiagnosticType(program, fieldType);
