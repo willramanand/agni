@@ -490,6 +490,26 @@ pub mut fn Printer.fmt_signed(
     return self.fmt_unsigned(((1 as u64) << bits) - magnitude, align, spec, digits);
 }
 
+/// An unsigned 128-bit decimal integer hole.
+pub mut fn Printer.write_u128(value: u128): bool {
+    var scratch: u8[40] = [0; 40];
+    let at = fmt::write_u128_digits(value, &mut scratch);
+    self.append((&scratch)[at..40]);
+    return true;
+}
+
+/// A signed 128-bit decimal integer hole.
+pub mut fn Printer.write_i128(value: i128): bool {
+    var scratch: u8[40] = [0; 40];
+    var at = fmt::write_u128_digits(fmt::decimal_magnitude_128(value), &mut scratch);
+    if (value < 0) {
+        at -= 1;
+        scratch[at] = b'-';
+    }
+    self.append((&scratch)[at..40]);
+    return true;
+}
+
 /// A float hole (`spec` as in `std::fmt::Buffer.fmt_float`).
 pub mut fn Printer.fmt_float(
 

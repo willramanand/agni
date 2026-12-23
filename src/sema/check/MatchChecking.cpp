@@ -456,6 +456,38 @@ void Checker::CheckVariantSubpattern(MatchArm& arm, MatchPattern& pat, const Typ
     }
     if (!expectedType.m_Traits || !expectedType.m_Traits->m_Enumeration || expectedType.m_Form == Type::Form::Optional)
     {
+        // FR-394/324: disambiguate qualified struct pattern `mod::Struct { x, .. }` parsed as Variant.
+        if (qualified && !k_Positional && expectedType.m_Form == Type::Form::Named && m_Program.m_Structures &&
+            m_Program.m_Structures->contains(expectedType.m_Name) &&
+            (!expectedType.m_Traits || !expectedType.m_Traits->m_Enumeration))
+        {
+            const auto* st = m_Program.m_Structures->at(expectedType.m_Name);
+            if (st && !st->m_Tuple && !st->m_CEnum)
+            {
+                const Type k_Resolved = ResolveLocalType(m_Program, m_Unit, m_Scopes, Type{k_Norm}, pat.m_Span);
+                if (Aborted())
+                {
+                    return;
+                }
+                const auto k_ResolvedIt = m_Program.m_Structures->find(k_Resolved.m_Name);
+                const bool k_SameStruct =
+                    k_ResolvedIt != m_Program.m_Structures->end() &&
+                    (k_ResolvedIt->second == st || (st->m_InstanceOf && k_ResolvedIt->second == st->m_InstanceOf));
+                if (!k_SameStruct)
+                {
+                    FailNonthrowing(m_S, "E0102",
+                                    "this pattern matches '" + k_Norm + "', but the value is " +
+                                        DisplayType(expectedType),
+                                    pat.m_Span);
+                    return;
+                }
+                pat.m_Kind = MatchPattern::Kind::Struct;
+                pat.m_StructType = k_Resolved;
+                pat.m_Name.clear();
+                CheckMatchSubpattern(arm, pat, expectedType, borrowed, refForm, path, refutable, outBindings);
+                return;
+            }
+        }
         FailNonthrowing(m_S, "E0102",
                         "variant pattern '" + k_Tail() + "' requires an enum value, found " + DisplayType(expectedType),
                         pat.m_Span);
@@ -740,6 +772,134 @@ void Checker::CheckStructMatch(Expr& e, const Type& type, bool borrowed, const s
         }
         else if (arm->m_IsStructPattern && arm->m_Pattern)
         {
+            bool refutable = false;
+            std::vector<std::string> leafBindings;
+            CheckMatchSubpattern(*arm, *arm->m_Pattern, type, borrowed, k_RefForm, {}, refutable, leafBindings);
+            if (Aborted())
+            {
+                return;
+            }
+            arm->m_Bindings = std::move(leafBindings);
+            if (!arm->m_Guard)
+            {
+                covered = covered || !refutable;
+                rows.push_back({k_Space.Lower(*arm->m_Pattern, type)});
+            }
+        }
+        else if (!arm->m_Variant.empty() && !arm->m_Positional && !arm->m_Variant.starts_with('.') &&
+                 (arm->m_Variant.find('.') != std::string::npos || arm->m_Variant.find("::") != std::string::npos) &&
+                 arm->m_Span.m_Start < arm->m_Span.m_End && arm->m_Span.m_End <= m_S.m_Text.size() &&
+                 [&]
+                 {
+                     const std::string_view k_Src(m_S.m_Text.data() + arm->m_Span.m_Start,
+                                                  arm->m_Span.m_End - arm->m_Span.m_Start);
+                     const size_t k_Arrow = k_Src.find("=>");
+                     const size_t k_Brace = k_Src.find('{');
+                     return k_Brace != std::string_view::npos &&
+                            (k_Arrow == std::string_view::npos || k_Brace < k_Arrow);
+                 }())
+        {
+            // FR-394/324: qualified struct pattern `mod::Struct { x, .. }` parsed as a variant arm.
+            bool qualified = false;
+            const std::string k_Norm = NormalizeQualifiedPattern(arm->m_Variant, qualified);
+            const Type k_Resolved = ResolveLocalType(m_Program, m_Unit, m_Scopes, Type{k_Norm}, arm->m_Span);
+            if (Aborted())
+            {
+                return;
+            }
+            const auto k_ExpectedIt = m_Program.m_Structures->find(type.m_Name);
+            const auto k_ResolvedIt = m_Program.m_Structures->find(k_Resolved.m_Name);
+            if (k_ExpectedIt == m_Program.m_Structures->end() || k_ResolvedIt == m_Program.m_Structures->end() ||
+                (k_ResolvedIt->second != k_ExpectedIt->second &&
+                 (!k_ExpectedIt->second->m_InstanceOf || k_ResolvedIt->second != k_ExpectedIt->second->m_InstanceOf)))
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "this pattern matches '" + k_Norm + "', but the value is " + DisplayType(type),
+                                arm->m_Span);
+                return;
+            }
+            auto pat = std::make_shared<MatchPattern>();
+            pat->m_Kind = MatchPattern::Kind::Struct;
+            pat->m_Span = arm->m_Span;
+            pat->m_StructType = k_Resolved;
+            for (size_t i = 0; i < arm->m_Fields.size(); ++i)
+            {
+                MatchPattern::Entry entry;
+                entry.m_Key = arm->m_Fields[i];
+                entry.m_Span = arm->m_Span;
+                if (i < arm->m_PayloadPatterns.size() && arm->m_PayloadPatterns[i])
+                {
+                    entry.m_Sub = arm->m_PayloadPatterns[i];
+                }
+                else
+                {
+                    auto sub = std::make_shared<MatchPattern>();
+                    const std::string k_Bound =
+                        (i < arm->m_Bindings.size() && !arm->m_Bindings[i].empty()) ? arm->m_Bindings[i] : entry.m_Key;
+                    if (k_Bound == "_")
+                    {
+                        sub->m_Kind = MatchPattern::Kind::Wildcard;
+                    }
+                    else
+                    {
+                        sub->m_Kind = MatchPattern::Kind::Binding;
+                        sub->m_Name = k_Bound;
+                    }
+                    sub->m_Span = arm->m_Span;
+                    entry.m_Sub = std::move(sub);
+                }
+                pat->m_Entries.push_back(std::move(entry));
+            }
+            if (arm->m_Span.m_Start < arm->m_Span.m_End && arm->m_Span.m_End <= m_S.m_Text.size())
+            {
+                const std::string_view k_Src(m_S.m_Text.data() + arm->m_Span.m_Start,
+                                             arm->m_Span.m_End - arm->m_Span.m_Start);
+                const size_t k_Open = k_Src.find('{');
+                if (k_Open != std::string_view::npos)
+                {
+                    size_t depth = 1;
+                    for (size_t j = k_Open + 1; j < k_Src.size(); ++j)
+                    {
+                        const char k_Ch = k_Src[j];
+                        if (k_Ch == '"' || k_Ch == '\'')
+                        {
+                            const char k_Quote = k_Ch;
+                            for (++j; j < k_Src.size(); ++j)
+                            {
+                                if (k_Src[j] == '\\' && j + 1 < k_Src.size())
+                                {
+                                    ++j;
+                                }
+                                else if (k_Src[j] == k_Quote)
+                                {
+                                    break;
+                                }
+                            }
+                            continue;
+                        }
+                        if (depth == 1 && k_Ch == '.' && j + 1 < k_Src.size() && k_Src[j + 1] == '.' &&
+                            (j + 2 >= k_Src.size() || (k_Src[j + 2] != '.' && k_Src[j + 2] != '=')))
+                        {
+                            pat->m_Rest = true;
+                            break;
+                        }
+                        if (k_Ch == '{' || k_Ch == '(' || k_Ch == '[')
+                        {
+                            ++depth;
+                        }
+                        else if (k_Ch == '}' || k_Ch == ')' || k_Ch == ']')
+                        {
+                            if (--depth == 0)
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            arm->m_Variant.clear();
+            arm->m_IsStructPattern = true;
+            arm->m_Pattern = std::move(pat);
             bool refutable = false;
             std::vector<std::string> leafBindings;
             CheckMatchSubpattern(*arm, *arm->m_Pattern, type, borrowed, k_RefForm, {}, refutable, leafBindings);
@@ -1887,9 +2047,9 @@ void Checker::ValueMatchBlockArm(MatchArm& arm, bool ifArm)
     const Stmt& body = *arm.m_Body;
     bool straight = body.m_Kind == Stmt::Kind::Block;
     bool loopExit = false;
-    if (straight)
+    const auto k_CheckBlock = [&](const auto& self, const Stmt& blk) -> void
     {
-        for (const auto& st : body.m_Statements)
+        for (const auto& st : blk.m_Statements)
         {
             if (!st)
             {
@@ -1903,12 +2063,14 @@ void Checker::ValueMatchBlockArm(MatchArm& arm, bool ifArm)
             case Stmt::Kind::Discard:
             case Stmt::Kind::Return:
                 break;
+            case Stmt::Kind::Block:
+                self(self, *st);
+                break;
             case Stmt::Kind::Break:
             case Stmt::Kind::Continue:
                 loopExit = true;
                 straight = false;
                 break;
-            case Stmt::Kind::Block:
             case Stmt::Kind::If:
             case Stmt::Kind::IfLet:
             case Stmt::Kind::While:
@@ -1920,6 +2082,10 @@ void Checker::ValueMatchBlockArm(MatchArm& arm, bool ifArm)
                 break;
             }
         }
+    };
+    if (straight)
+    {
+        k_CheckBlock(k_CheckBlock, body);
     }
     if (arm.m_Expr)
     { // D1107: statements before an `if` arm's value

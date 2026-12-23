@@ -513,6 +513,57 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                         continue;
                     }
                     allNumeric = false;
+                    // FR-518: infer tuple element type for unannotated tuple array literals
+                    // such as `for ((a, b) in [(1, 2), (3, 4)])`.
+                    if (item->m_Kind == Expr::Kind::Initializer && item->m_Text == "$tuple" && !item->m_Args.empty())
+                    {
+                        std::vector<Type> tupleElems;
+                        tupleElems.reserve(item->m_Args.size());
+                        bool tupleOk = true;
+                        for (const auto& te : item->m_Args)
+                        {
+                            if (!te)
+                            {
+                                tupleOk = false;
+                                break;
+                            }
+                            if (const auto k_TCat = LiteralCategory(*te))
+                            {
+                                tupleElems.push_back(*k_TCat == NumericCategory::Float ? DefaultFloatType()
+                                                                                       : DefaultIntType());
+                                continue;
+                            }
+                            if (IsDeferrableInferenceExpr(*te))
+                            {
+                                tupleOk = false;
+                                break;
+                            }
+                            std::optional<Type> th;
+                            {
+                                const PeerHintScope k_Scope(m_InferHint);
+                                th = Hint(te);
+                            }
+                            if (Aborted())
+                            {
+                                return;
+                            }
+                            if (!th || th->m_Name == "void")
+                            {
+                                tupleOk = false;
+                                break;
+                            }
+                            tupleElems.push_back(std::move(*th));
+                        }
+                        if (tupleOk)
+                        {
+                            elemType = MakeTuple(m_Program, &m_Unit, std::move(tupleElems), item->m_Span);
+                            if (Aborted())
+                            {
+                                return;
+                            }
+                            break;
+                        }
+                    }
                     if (IsDeferrableInferenceExpr(*item))
                     {
                         continue;
@@ -550,7 +601,15 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     break;
                 }
             }
-            FailNonthrowing(m_S, "E0102", "an array literal requires an expected fixed array type T[N]", e->m_Span);
+            const bool k_ExpectsSlice =
+                expected &&
+                (expected->Slice() || (expected->m_Form == Type::Form::Array && expected->m_Length == Type::k_Unsized));
+            FailNonthrowing(m_S, "E0102",
+                            e->m_Args.empty() && k_ExpectsSlice
+                                ? "an array literal requires an expected fixed array type T[N]; for an empty slice, "
+                                  "use 'slice::empty()'"
+                                : "an array literal requires an expected fixed array type T[N]",
+                            e->m_Span);
             return;
         }
         if (expected->m_LengthExpr || e->m_Args.size() != expected->m_Length)
@@ -1322,6 +1381,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             InheritTargetFeatures(*named);
             if (named->m_Closure)
             {
+                RecordBodyEffect(m_Program, SummaryEffect::Closure);
                 const ClosureContext k_Ctx = ClosureContextOf(expected.m_Ptr, callbackResult.m_Ptr);
                 const bool k_FilledParams = FillClosureContext(m_S, m_CurrentFunction, *named, k_Ctx, e->m_Span);
                 if (Aborted())
@@ -3249,6 +3309,26 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             target = Type{"bool"};
         }
+        else if (e->m_Text == "~")
+        {
+            const auto k_OpHint = Hint(e->m_Args[0]);
+            if (Aborted())
+            {
+                return;
+            }
+            if (k_OpHint && (k_OpHint->Integer() || k_OpHint->Simd()))
+            {
+                target = *k_OpHint;
+            }
+            else if (expected && expected->Numeric())
+            {
+                target = *expected;
+            }
+            else
+            {
+                target = k_OpHint.value_or(Type{IsFloatingLiteral(e->m_Args[0]) ? "f64" : "i32"});
+            }
+        }
         else if (expected && expected->Numeric())
         {
             target = *expected;
@@ -3620,7 +3700,18 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         if (!logical && target.Numeric() && (k_LeftOpt || k_RightOpt))
         {
-            FailNonthrowing(m_S, "E0102", "operator requires numeric operands", e->m_Span);
+            if (op == "==" || op == "!=")
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "cannot compare optional '" + DisplayType(e->m_Args[0]->m_Type) + "' with '" +
+                                    DisplayType(e->m_Args[1]->m_Type) +
+                                    "'; unwrap with 'if let' / '?\?' or compare against 'null'",
+                                e->m_Span);
+            }
+            else
+            {
+                FailNonthrowing(m_S, "E0102", "operator requires numeric operands", e->m_Span);
+            }
             return;
         }
         if (shift && !e->m_Args[1]->m_Type.Integer())
@@ -3651,6 +3742,35 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         }
         else if (!logical && !(compare && (op == "==" || op == "!=") && target.m_Name == "bool") && !target.Numeric())
         {
+            const auto k_StripRefSlice = [](const Type& t) -> const Type&
+            {
+                const Type* cur = &t;
+                while (cur->Reference() && cur->m_Element)
+                {
+                    cur = cur->m_Element.get();
+                }
+                return *cur;
+            };
+            const Type& lhs = k_StripRefSlice(e->m_Args[0]->m_Type);
+            const Type& rhs = k_StripRefSlice(e->m_Args[1]->m_Type);
+            if ((op == "==" || op == "!=") && lhs.m_Form == Type::Form::Array && lhs.m_Length == Type::k_Unsized &&
+                rhs.m_Form == Type::Form::Array && rhs.m_Length == Type::k_Unsized)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "slices cannot be compared with '" + op +
+                                    "'; compare elements with 'a.eq(b)' (`Slice.eq`)",
+                                e->m_Span);
+                return;
+            }
+            if ((op == "==" || op == "!=") && (k_LeftOpt || k_RightOpt))
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "cannot compare optional '" + DisplayType(e->m_Args[0]->m_Type) + "' with '" +
+                                    DisplayType(e->m_Args[1]->m_Type) +
+                                    "'; unwrap with 'if let' / '?\?' or compare against 'null'",
+                                e->m_Span);
+                return;
+            }
             FailNonthrowing(m_S, "E0102", "operator requires numeric operands", e->m_Span);
             return;
         }

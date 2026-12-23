@@ -162,6 +162,7 @@ class ModuleLoader final
         ModuleExportHop m_HopMeta;
         bool m_HasHopMeta = false;
         std::unordered_set<std::string> m_OwnDecls;
+        std::unordered_set<std::string> m_PubOwnDecls;
         std::unordered_set<std::string> m_PkgOnlyDecls;
         std::unordered_map<std::string, std::string> m_PubReexports;
         std::unordered_set<std::string> m_NonPubImports;
@@ -347,7 +348,7 @@ private:
     auto EnterUnit(size_t index) -> Frame;
     auto BuildRequestIfValid(const std::string& pkgId, const std::string& name, Request& result) -> bool;
 
-    auto PeekExportSummary(const Request& req) -> const ExportSummary*;
+    auto PeekExportSummary(const Request& req, bool allowPackageEntry = false) -> const ExportSummary*;
 
     void RecordBypassedHop(Unit& importer, const Fs::path& canonPath, std::string sourceBytes) const;
 

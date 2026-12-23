@@ -896,7 +896,12 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
                              Type::Array(std::move(element), Type::k_Unsized));
     }
     Type result{name};
-    if (At("<"))
+    const bool k_PrimitiveCast =
+        m_InCastType &&
+        (name == "i8" || name == "i16" || name == "i32" || name == "i64" || name == "i128" || name == "u8" ||
+         name == "u16" || name == "u32" || name == "u64" || name == "u128" || name == "isize" || name == "usize" ||
+         name == "f32" || name == "f64" || name == "bool" || name == "char" || name == "void" || name == "never");
+    if (At("<") && !k_PrimitiveCast)
     {
         result.m_Args = ParseTypeArguments();
         if (m_Stopped)
@@ -939,7 +944,7 @@ auto Parser::ParseType(FailsOwner owner) -> Type
         Fail("E0003", "parenthesize an optional before applying a pointer or array suffix", Peek().m_Span);
         return Type{""};
     }
-    if (At("<"))
+    if (At("<") && !m_InCastType)
     {
         Fail("E0901", "generic types are not implemented", Peek().m_Span);
         return Type{""};
@@ -1600,7 +1605,12 @@ void Parser::ParseSignature(Function& f)
                 defaultExpr = ToSharedExpr(std::move(parsedDefault));
             }
             Parameter parsedParam;
-            parsedParam.m_Name = k_Name.m_Text;
+            const bool k_DupDiscard = k_Name.m_Text == "_" && std::ranges::any_of(f.m_Parameters,
+                                                                                  [](const Parameter& earlier)
+                                                                                  {
+                                                                                      return earlier.m_Name == "_";
+                                                                                  });
+            parsedParam.m_Name = k_DupDiscard ? "$discard" + std::to_string(f.m_Parameters.size()) : k_Name.m_Text;
             parsedParam.m_Type = ty;
             parsedParam.m_Span = k_Name.m_Span;
             parsedParam.m_MutableBinding = k_Mut;

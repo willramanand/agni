@@ -168,16 +168,17 @@ auto ConstHeadParamMatches(const GenericParam& decl, const GenericParam& head) -
 void MergeOwnerBounds(const Function& f, const std::string& owner, std::vector<GenericParam>& generics, Source* source)
 {
     bool fits = f.m_OwnerBounds.size() == generics.size();
+    const bool k_SealedView = owner == "Slice" || owner == "SliceMut";
     for (size_t i = 0; fits && i < generics.size(); ++i)
     {
         const auto& written = f.m_OwnerBounds[i];
         // RF2.d.3 (D1071): `linear` may be re-spelled only where the owner declares
         // it; leaving it out narrows the member to non-linear arguments (see
-        // below).
-        fits = generics[i].m_ConstType
-                   ? ConstHeadParamMatches(generics[i], written)
-                   : (written.m_Name == generics[i].m_Name && !written.m_ConstType &&
-                      (!written.m_Linear || generics[i].m_Linear) && !written.m_Ref && !written.m_FnBound);
+        // below). Opt-in `ref` is permitted for sealed view owners (`Slice`, `SliceMut`).
+        fits = generics[i].m_ConstType ? ConstHeadParamMatches(generics[i], written)
+                                       : (written.m_Name == generics[i].m_Name && !written.m_ConstType &&
+                                          (!written.m_Linear || generics[i].m_Linear) &&
+                                          (!written.m_Ref || generics[i].m_Ref || k_SealedView) && !written.m_FnBound);
     }
     if (!fits)
     {
@@ -215,6 +216,10 @@ void MergeOwnerBounds(const Function& f, const std::string& owner, std::vector<G
         if (!p.m_ConstType)
         {
             p.m_Linear = written.m_Linear;
+            if (written.m_Ref)
+            {
+                p.m_Ref = true;
+            }
         }
         p.m_BoundArgs.resize(p.m_Bounds.size());
         for (size_t j = 0; j < written.m_Bounds.size(); ++j)

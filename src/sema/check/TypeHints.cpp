@@ -614,7 +614,59 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         {
             return {};
         }
-        return callee && callee->FnPointer() ? std::optional<Type>{*callee->m_Element} : std::optional<Type>{};
+        if (callee)
+        {
+            while (callee->Reference() && callee->m_Element)
+            {
+                callee = *callee->m_Element;
+            }
+            if (callee->FnPointer() && callee->m_Element)
+            {
+                return *callee->m_Element;
+            }
+            if (const auto* bound = FnBounded(*callee);
+                bound && bound->m_FnSignature && bound->m_FnSignature->m_Element)
+            {
+                return *bound->m_FnSignature->m_Element;
+            }
+            if (callee->FnInterface() && callee->m_Element)
+            {
+                return *callee->m_Element;
+            }
+            if (callee->OwnedClosure() && callee->m_Element && callee->m_Element->FnInterface() &&
+                callee->m_Element->m_Element)
+            {
+                return *callee->m_Element->m_Element;
+            }
+            if (callee->m_Form == Type::Form::Named && m_Program.m_Structures)
+            {
+                if (const auto k_S = m_Program.m_Structures->find(callee->m_Name);
+                    k_S != m_Program.m_Structures->end() && k_S->second && k_S->second->m_Closure)
+                {
+                    const Function& fn = *k_S->second->m_Closure;
+                    if (fn.m_AsyncFunction || fn.m_Result.m_Name.Empty())
+                    {
+                        return std::nullopt;
+                    }
+                    if (!fn.m_Generics.empty() && k_S->second->m_InstanceArgs.size() == fn.m_Generics.size())
+                    {
+                        Bindings bound(fn.m_Generics.size());
+                        for (size_t i = 0; i < fn.m_Generics.size(); ++i)
+                        {
+                            bound[i] = k_S->second->m_InstanceArgs[i];
+                        }
+                        auto out = Substitute(fn, fn.m_Result, bound);
+                        return Aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
+                    }
+                    if (NeedsSubstitution(fn.m_Result))
+                    {
+                        return std::nullopt;
+                    }
+                    return fn.m_Result;
+                }
+            }
+        }
+        return std::nullopt;
     }
     if (e->m_Kind == Expr::Kind::Call)
     {
@@ -975,6 +1027,65 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
             return b; // H7.7f: `s * v` is a Simd
         }
         return a ? a : b;
+    }
+    if (e->m_Kind == Expr::Kind::Match)
+    {
+        std::optional<Type> joined;
+        bool sawNull = false;
+        for (const auto& arm : e->m_Arms)
+        {
+            if (!arm || arm->m_Terminates || !arm->m_Expr)
+            {
+                continue;
+            }
+            if (!arm->m_Bindings.empty() || arm->m_Pattern || !arm->m_PayloadPatterns.empty())
+            {
+                continue;
+            }
+            if (arm->m_Body && arm->m_Body->m_Kind == Stmt::Kind::Block &&
+                std::ranges::any_of(arm->m_Body->m_Statements,
+                                    [](const auto& st)
+                                    {
+                                        return st && st->m_Kind == Stmt::Kind::Binding;
+                                    }))
+            {
+                continue;
+            }
+            if (arm->m_Expr->m_Kind == Expr::Kind::Null)
+            {
+                sawNull = true;
+                continue;
+            }
+            if (IsDeferrableInferenceExpr(*arm->m_Expr))
+            {
+                continue;
+            }
+            auto h = Hint(arm->m_Expr);
+            if (Aborted())
+            {
+                return {};
+            }
+            if (!h || h->m_Name == "void" || h->m_Name == "never")
+            {
+                continue;
+            }
+            if (!joined || (h->m_Form == Type::Form::Optional && h->m_Element && *h->m_Element == *joined) ||
+                Widens(*joined, *h))
+            {
+                joined = std::move(h);
+            }
+            else if (*joined != *h &&
+                     !(joined->m_Form == Type::Form::Optional && joined->m_Element && *joined->m_Element == *h) &&
+                     !Widens(*h, *joined))
+            {
+                return {};
+            }
+        }
+        if (joined && sawNull && joined->m_Form != Type::Form::Optional)
+        {
+            return Type::Compose(Type::Form::Optional, *joined);
+        }
+        return joined;
     }
     return {};
 }

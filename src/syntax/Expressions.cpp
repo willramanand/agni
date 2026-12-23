@@ -709,17 +709,20 @@ auto Parser::ParseShorthandClosure(const Token& first, bool parenthesized, std::
     };
     const auto k_AddParam = [&](const Token& paramTok) -> bool
     {
-        if (std::ranges::any_of(f.m_Parameters,
-                                [&](const Parameter& existing)
-                                {
-                                    return existing.m_Name == paramTok.m_Text;
-                                }))
+        const bool k_Discard = paramTok.m_Text == "_";
+        const bool k_Duplicate = std::ranges::any_of(f.m_Parameters,
+                                                     [&](const Parameter& existing)
+                                                     {
+                                                         return existing.m_Name == paramTok.m_Text;
+                                                     });
+        if (!k_Discard && k_Duplicate)
         {
             Fail("E0101", "duplicate parameter '" + paramTok.m_Text + "'", paramTok.m_Span);
             return false;
         }
         Parameter param;
-        param.m_Name = paramTok.m_Text;
+        param.m_Name =
+            (k_Discard && k_Duplicate) ? "$discard" + std::to_string(f.m_Parameters.size()) : paramTok.m_Text;
         param.m_Type = Type{""};
         param.m_Span = paramTok.m_Span;
         f.m_Parameters.push_back(std::move(param));

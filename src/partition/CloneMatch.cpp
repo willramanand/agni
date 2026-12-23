@@ -115,13 +115,13 @@ auto Instantiator::Clone(const MatchArm& arm) -> AstPtr<MatchArm>
     {
         c->m_Guard = Clone(*arm.m_Guard);
     }
-    if (arm.m_Expr)
-    {
-        c->m_Expr = Clone(*arm.m_Expr);
-    }
     if (arm.m_Body)
     {
         c->m_Body = Clone(*arm.m_Body);
+    }
+    if (arm.m_Expr)
+    {
+        c->m_Expr = Clone(*arm.m_Expr);
     }
     return c;
 }

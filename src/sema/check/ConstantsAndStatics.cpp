@@ -22,6 +22,76 @@ namespace Agni
 
 namespace
 {
+// True if `type` directly contains (by value, not behind a reference/pointer) any interior-mutable
+// cell (e.g. `Atomic<i64>[2]`, tuples, optionals, results, structs, enums). Used to place statics
+// in writable `.data`/`.bss` instead of `.rdata` (FR-437).
+auto HasInteriorMutability(const Program& program, const Type& type, std::unordered_set<std::string>& seen) -> bool
+{
+    if (type.m_Traits && (type.m_Traits->m_Interior || type.m_Traits->m_InteriorRoot))
+    {
+        return true;
+    }
+    switch (type.m_Form)
+    {
+    case Type::Form::Array:
+    case Type::Form::Optional:
+        return type.m_Element && HasInteriorMutability(program, *type.m_Element, seen);
+    case Type::Form::Result:
+        return (type.m_Element && HasInteriorMutability(program, *type.m_Element, seen)) ||
+               (type.m_Error && HasInteriorMutability(program, *type.m_Error, seen));
+    case Type::Form::Tuple:
+        return type.m_Params && std::ranges::any_of(*type.m_Params,
+                                                    [&](const Type& param)
+                                                    {
+                                                        return HasInteriorMutability(program, param, seen);
+                                                    });
+    case Type::Form::Named:
+    {
+        if (!seen.insert(type.m_Name.Str()).second)
+        {
+            return false;
+        }
+        if (program.m_Structures)
+        {
+            if (const auto k_S = program.m_Structures->find(type.m_Name); k_S != program.m_Structures->end())
+            {
+                return std::ranges::any_of(k_S->second->m_Fields,
+                                           [&](const Field& f)
+                                           {
+                                               return HasInteriorMutability(program, f.m_Type, seen);
+                                           });
+            }
+        }
+        if (program.m_Enumerations)
+        {
+            if (const auto k_E = program.m_Enumerations->find(type.m_Name); k_E != program.m_Enumerations->end())
+            {
+                return std::ranges::any_of(k_E->second->m_Variants,
+                                           [&](const Variant& v)
+                                           {
+                                               return std::ranges::any_of(v.m_Fields,
+                                                                          [&](const Field& f)
+                                                                          {
+                                                                              return HasInteriorMutability(
+                                                                                  program, f.m_Type, seen);
+                                                                          });
+                                           });
+            }
+        }
+        return false;
+    }
+    case Type::Form::SharedReference:
+    case Type::Form::MutableReference:
+    case Type::Form::Owner:
+    case Type::Form::Parameter:
+    case Type::Form::Pointer:
+    case Type::Form::ConstPointer:
+    case Type::Form::Interface:
+    case Type::Form::FnPointer:
+        return false;
+    }
+    return false;
+}
 auto RequireFieldOffset(const Lowering::IrTypes& types, Lowering::IrType shape, const std::vector<size_t>& indices)
     -> uint64_t
 {
@@ -748,7 +818,10 @@ void Checker::StaticValue(GlobalDeclaration& g)
             g.m_Align = std::max<uint64_t>(g.m_Align, *a.m_Number);
         }
     }
-    g.m_Writable = g.m_Type.m_Traits && g.m_Type.m_Traits->m_Interior;
+    {
+        std::unordered_set<std::string> seenInterior;
+        g.m_Writable = HasInteriorMutability(m_Program, g.m_Type, seenInterior);
+    }
     g.m_Image.assign(g.m_Size, '\0');
     StaticImage(g.m_Initializer, g.m_Type, 0, g);
     if (Aborted())

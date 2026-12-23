@@ -210,7 +210,7 @@ pub move fn Slice.last(): &T? {
 ///     return 4;
 /// }
 /// ```
-pub move fn Slice<T: ops::Eq>.eq(other: Slice<T>): bool {
+pub move fn Slice<ref T: ops::Eq>.eq(other: Slice<T>): bool {
     if (self.len() != other.len()) {
         return false;
     }
@@ -225,7 +225,7 @@ pub move fn Slice<T: ops::Eq>.eq(other: Slice<T>): bool {
 }
 
 /// True when an element equals `value`.
-pub move fn Slice<T: ops::Eq>.contains(value: &T): bool {
+pub move fn Slice<ref T: ops::Eq>.contains(value: &T): bool {
     var i: usize = 0;
     while (i < self.len()) {
         if (self[i].eq(value)) {

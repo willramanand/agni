@@ -284,8 +284,20 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
             const std::string k_StatusLabel = k_Expected
                                                   ? (std::string(k_P.m_GreenBold) + "ok" + std::string(k_P.m_Reset))
                                                   : (std::string(k_P.m_RedBold) + "FAILED" + std::string(k_P.m_Reset));
-            rendered[index] = "test " + test.m_Module + "::" + test.m_Name + " ... " + k_StatusLabel + '\n' +
-                              (k_Expected ? std::string() : "  " + test.m_Message + '\n' + test.m_Err);
+            std::string detail;
+            if (!k_Expected)
+            {
+                detail = "  " + test.m_Message + '\n' + test.m_Err;
+                if (!test.m_Out.empty())
+                {
+                    if (!test.m_Err.empty() && test.m_Err.back() != '\n')
+                    {
+                        detail += '\n';
+                    }
+                    detail += test.m_Out;
+                }
+            }
+            rendered[index] = "test " + test.m_Module + "::" + test.m_Name + " ... " + k_StatusLabel + '\n' + detail;
         }
         k_FlushOrdered();
     };

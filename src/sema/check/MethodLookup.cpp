@@ -1958,6 +1958,148 @@ auto Checker::FindFunction(const std::string& name, Span span) -> Function*
     {
         return nullptr;
     }
+    // FR-508: resolve synthesized default associated functions & conformance associated
+    // functions on concrete struct/enum types (local `Type::fn` and imported `mod::Type::fn`).
+    const auto k_FindTypeAssoc = [&]() -> Function*
+    {
+        const auto k_LastDot = name.find_last_of('.');
+        if (k_LastDot == std::string::npos || m_Scopes.HasLocalRoot(name))
+        {
+            return nullptr;
+        }
+        const std::string k_Prefix = name.substr(0, k_LastDot);
+        const std::string k_Method = name.substr(k_LastDot + 1);
+        struct TypeOwner
+        {
+            std::string m_Mod;
+            std::string m_Name;
+            bool m_Public = true;
+            bool m_Found = false;
+        };
+        const auto k_FindTypeOwner = [&]() -> TypeOwner
+        {
+            const std::string k_LocalKey = m_Module.m_Name + "." + k_Prefix;
+            if (m_Program.m_Structures)
+            {
+                if (const auto k_It = m_Program.m_Structures->find(k_LocalKey);
+                    k_It != m_Program.m_Structures->end() && k_It->second)
+                {
+                    return {k_It->second->m_ModuleName, k_It->second->m_Name, k_It->second->m_PublicSymbol, true};
+                }
+            }
+            if (m_Program.m_Enumerations)
+            {
+                if (const auto k_It = m_Program.m_Enumerations->find(k_LocalKey);
+                    k_It != m_Program.m_Enumerations->end() && k_It->second)
+                {
+                    return {k_It->second->m_ModuleName, k_It->second->m_Name, k_It->second->m_PublicSymbol, true};
+                }
+            }
+            if (const auto* sym = FindImportedSymbol(m_Unit, k_Prefix);
+                sym && (sym->m_Kind == Unit::ImportedSymbol::Kind::Structure ||
+                        sym->m_Kind == Unit::ImportedSymbol::Kind::Enumeration))
+            {
+                return {m_Program.m_Units[sym->m_Unit]->m_Module.m_Name, sym->m_Name, true, true};
+            }
+            if (k_Prefix.find('.') != std::string::npos)
+            {
+                if (auto modMem = FindModuleMember(m_Program, m_Unit, k_Prefix))
+                {
+                    const std::string k_Full = modMem->first->m_Name + "." + modMem->second;
+                    if (m_Program.m_Structures)
+                    {
+                        if (const auto k_It = m_Program.m_Structures->find(k_Full);
+                            k_It != m_Program.m_Structures->end() && k_It->second)
+                        {
+                            return {modMem->first->m_Name, modMem->second, k_It->second->m_PublicSymbol, true};
+                        }
+                    }
+                    if (m_Program.m_Enumerations)
+                    {
+                        if (const auto k_It = m_Program.m_Enumerations->find(k_Full);
+                            k_It != m_Program.m_Enumerations->end() && k_It->second)
+                        {
+                            return {modMem->first->m_Name, modMem->second, k_It->second->m_PublicSymbol, true};
+                        }
+                    }
+                }
+            }
+            return {};
+        };
+        const TypeOwner k_Owner = k_FindTypeOwner();
+        if (!k_Owner.m_Found)
+        {
+            return nullptr;
+        }
+        if (k_Owner.m_Mod != m_Module.m_Name && !k_Owner.m_Public)
+        {
+            FailNonthrowing(m_S, "E0111", "containing type is private to module " + k_Owner.m_Mod, span);
+            return nullptr;
+        }
+        const Type k_OwnerType{k_Owner.m_Mod + "." + k_Owner.m_Name};
+        const std::string k_QualName = k_Owner.m_Name + "." + k_Method;
+        std::vector<std::pair<Function*, const Module*>> matches;
+        const auto k_AddMatch = [&](Function* fn, const Module* mod)
+        {
+            if (std::ranges::none_of(matches,
+                                     [&](const auto& m)
+                                     {
+                                         return m.first == fn;
+                                     }))
+            {
+                matches.emplace_back(fn, mod);
+            }
+        };
+        for (const auto& u : m_Program.m_Units)
+        {
+            if (u->m_Module.m_Name != k_Owner.m_Mod)
+            {
+                continue;
+            }
+            for (const auto& sm : u->m_Module.m_SynthesizedMethods)
+            {
+                if (sm && sm->m_Name == k_QualName && !sm->m_Receiver)
+                {
+                    k_AddMatch(sm.get(), &u->m_Module);
+                }
+            }
+        }
+        const auto k_ConfKey = ConformanceKey(m_Program, k_OwnerType);
+        for (const auto& [k_CKey, k_CVal] : m_Program.m_ConformanceMethods)
+        {
+            if (std::get<1>(k_CKey) == k_ConfKey && std::get<3>(k_CKey) == k_Method && k_CVal.first &&
+                !k_CVal.first->m_Receiver && !k_CVal.first->m_ConformanceQualifier)
+            {
+                k_AddMatch(k_CVal.first, k_CVal.second);
+            }
+        }
+        if (matches.size() > 1)
+        {
+            FailNonthrowing(m_S, "E0416",
+                            "associated function '" + name + "' is ambiguous across multiple conformance impls", span);
+            return nullptr;
+        }
+        if (matches.size() == 1)
+        {
+            const auto [k_Fn, k_Home] = matches[0];
+            if (k_Home && k_Home != &m_Module && !k_Fn->m_PublicSymbol)
+            {
+                RecordStop(m_S, DiagnosticRules::WithSubject(
+                                    m_S, "E0111", "function '" + name + "' is private to module " + k_Home->m_Name,
+                                    span, PrivateDeclaration{k_Home->m_Name, k_Fn->m_Name, k_Fn->m_Span}));
+                return nullptr;
+            }
+            return Usable(k_Fn);
+        }
+        return nullptr;
+    };
+    if (!FindModuleMember(m_Program, m_Unit, name))
+    {
+        if (Function* assoc = k_FindTypeAssoc(); assoc || Aborted())
+        {
+            return assoc;
+        }
+    }
     auto [target, member] = Qualified(name, span);
     if (Aborted() || !target)
     {
@@ -2026,7 +2168,7 @@ auto Checker::FindFunction(const std::string& name, Span span) -> Function*
                 return Usable(fp);
             }
         }
-        return nullptr;
+        return member.find('.') != std::string::npos ? k_FindTypeAssoc() : nullptr;
     }
     for (auto& f : target->m_Functions)
     {
@@ -2047,7 +2189,7 @@ auto Checker::FindFunction(const std::string& name, Span span) -> Function*
             return Usable(&f);
         }
     }
-    return nullptr;
+    return !keyed && member.find('.') != std::string::npos ? k_FindTypeAssoc() : nullptr;
 } // R4d d1: `&I` call callees
 // R4c c3 slice 2 (D115, D459-D461): a call to a generic fn. Each type parameter binds from
 // the explicit `f<..>` arguments, else the expected result type, else the arguments (left to
@@ -2627,6 +2769,15 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
             }
             if (Aborted() || !failMissing)
             {
+                return nullptr;
+            }
+            // FR-519: avoid misleading `import std::option;` hint for `void?` (from `Result<void, E>.ok()`).
+            if (type.m_Element && type.m_Element->m_Name == "void")
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "type 'void?' (from `Result<void, E>.ok()`) does not support '." + name +
+                                    "()'; handle the `Result<void, E>` directly with `match` or `try`",
+                                span);
                 return nullptr;
             }
             // RF1.l: `T?` methods (`ok_or`) live in std::option.

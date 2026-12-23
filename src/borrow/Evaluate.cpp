@@ -298,22 +298,60 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             std::vector<int> armLocals = arm->m_Symbols;
             if (arm->m_Body)
             {
-                for (const auto& st : arm->m_Body->m_Statements)
+                const auto k_WalkArmBlock = [&](const auto& self, const Stmt& blk, bool isInner) -> bool
                 {
-                    if (!st || !branch.Reachable())
+                    std::vector<int> innerLocals;
+                    if (isInner)
                     {
-                        continue;
+                        ++m_Scope;
                     }
-                    Simple(*st, branch, k_HeldResults);
-                    if (BorrowAborted())
+                    for (const auto& st : blk.m_Statements)
                     {
+                        if (!st || !branch.Reachable())
+                        {
+                            continue;
+                        }
+                        if (st->m_Kind == Stmt::Kind::Block)
+                        {
+                            if (!self(self, *st, true))
+                            {
+                                if (isInner)
+                                {
+                                    --m_Scope;
+                                }
+                                return false;
+                            }
+                            continue;
+                        }
+                        Simple(*st, branch, k_HeldResults);
+                        if (BorrowAborted())
+                        {
+                            if (isInner)
+                            {
+                                --m_Scope;
+                            }
+                            return false;
+                        }
+                        if (st->m_Kind == Stmt::Kind::Binding && st->m_Symbol >= 0)
+                        {
+                            (isInner ? innerLocals : armLocals).push_back(st->m_Symbol);
+                        }
+                    }
+                    if (isInner)
+                    {
+                        Close(branch, m_Scope, innerLocals.data(), innerLocals.size());
                         --m_Scope;
-                        return Unknown(e.m_Type);
+                        if (BorrowAborted())
+                        {
+                            return false;
+                        }
                     }
-                    if (st->m_Kind == Stmt::Kind::Binding && st->m_Symbol >= 0)
-                    {
-                        armLocals.push_back(st->m_Symbol);
-                    }
+                    return true;
+                };
+                if (!k_WalkArmBlock(k_WalkArmBlock, *arm->m_Body, false))
+                {
+                    --m_Scope;
+                    return Unknown(e.m_Type);
                 }
             }
             auto result = Expression(*arm->m_Expr, branch);

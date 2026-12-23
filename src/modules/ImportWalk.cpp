@@ -262,6 +262,94 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
                 }
             }
         }
+        else if (import.m_PublicSymbol)
+        {
+            const auto k_Dot = import.m_Path.find_last_of('.');
+            if (k_Dot != std::string::npos)
+            {
+                Request parent;
+                if (!ResolveRequest(unit, import, import.m_Path.substr(0, k_Dot), parent))
+                {
+                    return false;
+                }
+                bool parentAvailable = false;
+                if (!Available(unit, import, parent, parentAvailable))
+                {
+                    return false;
+                }
+                if (parentAvailable || parent.m_PackageEntry)
+                {
+                    const std::string k_Candidate = import.m_Path.substr(k_Dot + 1);
+                    bool parentExports = false;
+                    if (const auto k_Loaded = m_Names.find(parent.m_Key); k_Loaded != m_Names.end())
+                    {
+                        const size_t k_Dep = k_Loaded->second;
+                        if (!m_Active.contains(k_Dep))
+                        {
+                            const auto& parentUnit = *m_Program.m_Units[k_Dep];
+                            const auto& pm = parentUnit.m_Module;
+                            const auto k_HasPubDecl = [&](const auto& decls)
+                            {
+                                return std::ranges::any_of(
+                                    decls,
+                                    [&](const auto& d)
+                                    {
+                                        return d.m_Name == k_Candidate && d.m_PublicSymbol && !pm.IsStdOnly(d.m_Name) &&
+                                               (!pm.IsPkgOnly(d.m_Name) || SamePackage(unit, parentUnit));
+                                    });
+                            };
+                            parentExports = k_HasPubDecl(pm.m_Structures) || k_HasPubDecl(pm.m_Enumerations) ||
+                                            k_HasPubDecl(pm.m_Functions) || k_HasPubDecl(pm.m_Constants) ||
+                                            k_HasPubDecl(pm.m_Aliases) || k_HasPubDecl(pm.m_Interfaces) ||
+                                            std::ranges::any_of(
+                                                pm.m_Globals,
+                                                [&](const auto& g)
+                                                {
+                                                    return g.m_IsStatic && g.m_Name == k_Candidate &&
+                                                           g.m_PublicSymbol && !pm.IsStdOnly(g.m_Name) &&
+                                                           (!pm.IsPkgOnly(g.m_Name) || SamePackage(unit, parentUnit));
+                                                });
+                            if (!parentExports)
+                            {
+                                if (const auto k_Sym = parentUnit.m_ImportedSymbols.find(k_Candidate);
+                                    k_Sym != parentUnit.m_ImportedSymbols.end() && k_Sym->second.m_Reexported)
+                                {
+                                    parentExports = true;
+                                }
+                            }
+                            if (!parentExports && !m_Complete.contains(k_Dep))
+                            {
+                                parentExports = std::ranges::any_of(pm.m_Imports,
+                                                                    [&](const Import& candidate)
+                                                                    {
+                                                                        return candidate.m_Alias == k_Candidate &&
+                                                                               candidate.m_PublicSymbol &&
+                                                                               candidate.m_Path != import.m_Path;
+                                                                    });
+                            }
+                        }
+                    }
+                    else if (const ExportSummary* sum = PeekExportSummary(parent, parent.m_PackageEntry);
+                             sum && sum->m_Usable)
+                    {
+                        parentExports = sum->m_PubOwnDecls.contains(k_Candidate);
+                        if (!parentExports)
+                        {
+                            if (const auto k_ReIt = sum->m_PubReexports.find(k_Candidate);
+                                k_ReIt != sum->m_PubReexports.end() && k_ReIt->second != import.m_Path)
+                            {
+                                parentExports = true;
+                            }
+                        }
+                    }
+                    if (parentExports)
+                    {
+                        member = k_Candidate;
+                        selected = std::move(parent);
+                    }
+                }
+            }
+        }
     }
     if (!member.empty())
     {

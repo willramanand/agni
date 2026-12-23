@@ -784,12 +784,9 @@ void Checker::OffsetQuery(E& e)
 // text, fixed at compile time (a lazy `$"..."` message waits, hardening-debt L3).
 void Checker::Assertion(E& e)
 {
-    const bool k_WrongCount = e->m_Args.empty() || e->m_Args.size() > 2;
-    if (k_WrongCount || (e->m_Args.size() == 2 && (e->m_Args[1]->m_Literal != Expr::Literal::Text ||
-                                                   e->m_Args[1]->m_Kind != Expr::Kind::Integer)))
+    if (e->m_Args.empty() || e->m_Args.size() > 2)
     {
-        FailNonthrowing(m_S, k_WrongCount ? "E0127" : "E0102",
-                        "assert takes a condition and an optional string literal message", e->m_Span);
+        FailNonthrowing(m_S, "E0127", "assert takes a condition and an optional message", e->m_Span);
         return;
     }
     Expression(e->m_Args[0], Type{"bool"});
@@ -803,12 +800,82 @@ void Checker::Assertion(E& e)
     {
         c = c == '\n' || c == '\r' || c == '\t' ? ' ' : c;
     }
-    std::string text = "P0009: assertion failed: ";
-    text += e->m_Args.size() == 2 ? e->m_Args[1]->m_Text + " (" + condition + ")" : condition;
-    e->m_Args.resize(1);
+    const bool k_LiteralMsg = e->m_Args.size() == 2 && e->m_Args[1]->m_Literal == Expr::Literal::Text &&
+                              e->m_Args[1]->m_Kind == Expr::Kind::Integer;
+    if (e->m_Args.size() == 1 || k_LiteralMsg)
+    {
+        std::string text = "P0009: assertion failed: ";
+        text += k_LiteralMsg ? e->m_Args[1]->m_Text + " (" + condition + ")" : condition;
+        e->m_Args.resize(1);
+        e->m_Kind = Expr::Kind::PointerMethod;
+        e->m_Text = "assert";
+        e->m_LinkName = text;
+        e->m_Type = Type{"void"};
+        e->m_IsPlace = false;
+        return;
+    }
+    // FR-334/483/520: lazy runtime message (`$"..."` or `StringView`), evaluated in the cold
+    // failure block only when the condition is false (zero allocation/formatting on pass).
+    const Type k_Sv = StringViewType(m_Program, m_S, e->m_Span);
+    if (Aborted())
+    {
+        return;
+    }
+    if (TextOperand(*e->m_Args[1]))
+    {
+        auto fmtCall = MakeExpr();
+        fmtCall->m_Kind = Expr::Kind::Call;
+        fmtCall->m_Text = "String.format";
+        fmtCall->m_ModuleSegments = m_Module.m_LanguageMode == LanguageMode::Beta2026 ? 1 : 0;
+        fmtCall->m_TypeLevelPath = m_Module.m_LanguageMode == LanguageMode::Beta2026;
+        fmtCall->m_Span = e->m_Args[1]->m_Span;
+        fmtCall->m_Args.push_back(std::move(e->m_Args[1]));
+        bool handled = InterpolationHandler(fmtCall);
+        if (!handled && !Aborted())
+        {
+            fmtCall->m_Text = "string.String.format";
+            fmtCall->m_ModuleSegments = m_Module.m_LanguageMode == LanguageMode::Beta2026 ? 2 : 1;
+            fmtCall->m_TypeLevelPath = m_Module.m_LanguageMode == LanguageMode::Beta2026;
+            handled = InterpolationHandler(fmtCall);
+        }
+        if (Aborted())
+        {
+            return;
+        }
+        if (!handled)
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "interpolated assert message requires 'std::string::String' in scope "
+                            "(add `import std::string::String;`)",
+                            fmtCall->m_Span);
+            return;
+        }
+        auto viewCall = MakeExpr();
+        viewCall->m_Kind = Expr::Kind::MethodCall;
+        viewCall->m_Text = "view";
+        viewCall->m_Span = fmtCall->m_Span;
+        viewCall->m_Args.push_back(std::move(fmtCall));
+        e->m_Args[1] = std::move(viewCall);
+    }
+    Expression(e->m_Args[1], k_Sv);
+    if (Aborted())
+    {
+        return;
+    }
+    if (!e->m_Args[1]->m_Type.StringView())
+    {
+        FailNonthrowing(m_S, "E0102", "assert message must be a string literal, interpolated string, or StringView",
+                        e->m_Args[1]->m_Span);
+        return;
+    }
+    if (condition.size() > 200)
+    {
+        condition.resize(197);
+        condition += "...";
+    }
     e->m_Kind = Expr::Kind::PointerMethod;
     e->m_Text = "assert";
-    e->m_LinkName = text;
+    e->m_LinkName = condition;
     e->m_Type = Type{"void"};
     e->m_IsPlace = false;
 }

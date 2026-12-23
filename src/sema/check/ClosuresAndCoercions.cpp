@@ -1636,6 +1636,16 @@ void Checker::ClosureValue(E& e, Function& closure, const std::optional<Type>& e
             {
                 break;
             }
+            // FR-372: stop before projecting a reborrowable `&mut` root into a noncopyable
+            // borrow-holding field (e.g. a `DerefMut` guard), keeping the outer `&mut` capture
+            // instead of failing E0901 on the field type.
+            if (allowPartialMove && k_FieldIt->m_Type.ContainsBorrow() && !k_FieldIt->m_Type.Copyable() &&
+                !(k_FieldIt->m_Type.m_Form == Type::Form::MutableReference &&
+                  !k_FieldIt->m_Type.InterfaceReference()) &&
+                !(k_FieldIt->m_Type.BorrowParameter() && !k_FieldIt->m_Type.Copyable()))
+            {
+                break;
+            }
             outPath.push_back('.');
             outPath.append(k_Seg);
             curType = k_FieldIt->m_Type;

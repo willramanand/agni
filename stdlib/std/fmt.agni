@@ -228,6 +228,32 @@ pub(pkg) fn decimal_magnitude(value: i64): u64 {
     return raw;
 }
 
+/// Decimal digits exclude the sign. Invert the bits before adding one so
+/// the magnitude of i128::MIN fits without signed overflow.
+pub(pkg) fn decimal_magnitude_128(value: i128): u128 {
+    let raw = memory::bitcast<u128>(value);
+    if (value < 0) {
+        return ~raw + 1;
+    }
+    return raw;
+}
+
+/// Writes an unsigned 128-bit decimal backwards into a 40-byte buffer and returns the start index.
+pub(pkg) fn write_u128_digits(magnitude: u128, out: &mut u8[40]): usize {
+    var at: usize = 40;
+    var rest = magnitude;
+    while (true) {
+        let d = (rest % 10) as u8; // bounded: value range validated by invariant
+        (*out)[at - 1] = 0x30 + d;
+        at -= 1;
+        rest = rest / 10;
+        if (rest == 0) {
+            break;
+        }
+    }
+    return at;
+}
+
 /// For a binary or hex hole, strip sign extension above its original width.
 pub(pkg) fn integer_bits(value: i64, bits: u64): u64 {
     let raw = memory::bitcast<u64>(value);
@@ -370,6 +396,32 @@ pub mut fn Buffer.fmt_signed(
         return true;
     }
     return self.fmt_unsigned(integer_bits(value, bits), align, spec, digits);
+}
+
+/// An unsigned 128-bit integer hole in decimal (`D`).
+pub mut fn Buffer.write_u128(value: u128): bool {
+    var scratch: u8[40] = [0; 40];
+    var at = write_u128_digits(value, &mut scratch);
+    while (at < 40) {
+        self.put(scratch[at]);
+        at += 1;
+    }
+    return true;
+}
+
+/// A signed 128-bit integer hole in decimal (`D`).
+pub mut fn Buffer.write_i128(value: i128): bool {
+    var scratch: u8[40] = [0; 40];
+    var at = write_u128_digits(decimal_magnitude_128(value), &mut scratch);
+    if (value < 0) {
+        at -= 1;
+        scratch[at] = b'-';
+    }
+    while (at < 40) {
+        self.put(scratch[at]);
+        at += 1;
+    }
+    return true;
 }
 
 /// A float hole: `spec` 0 = the shortest text that parses back to the same value (`f32` digits when
@@ -790,6 +842,30 @@ pub mut fn Formatter.write_i64(value: i64): bool {
     return self.fmt_signed(value, 64, 0, 0x44, 0);
 }
 
+/// Appends decimal `value` directly to `self`.
+pub mut fn Formatter.write_u128(value: u128): bool {
+    var scratch: u8[40] = [0; 40];
+    let at = write_u128_digits(value, &mut scratch);
+    /// SAFETY(pun): `write_u128_digits` emits ASCII decimal bytes only, valid UTF-8 for `StringView`.
+    unsafe {
+        return self.write_str(StringView::from_utf8_unchecked((&scratch)[at..40]));
+    }
+}
+
+/// Appends decimal `value` directly to `self`.
+pub mut fn Formatter.write_i128(value: i128): bool {
+    var scratch: u8[40] = [0; 40];
+    var at = write_u128_digits(decimal_magnitude_128(value), &mut scratch);
+    if (value < 0) {
+        at -= 1;
+        scratch[at] = b'-';
+    }
+    /// SAFETY(pun): `write_u128_digits` and optional `'-'` emit ASCII bytes only, valid UTF-8 for `StringView`.
+    unsafe {
+        return self.write_str(StringView::from_utf8_unchecked((&scratch)[at..40]));
+    }
+}
+
 /// Appends shortest round-trip `value` directly to `self`.
 pub mut fn Formatter.write_f64(value: f64): bool {
     return self.fmt_float(value, 64, 0, 0, 0);
@@ -829,6 +905,12 @@ pub fn i64.fmt(out: &mut Formatter): bool {
     return out.write_i64(*self);
 }
 
+i128 impl Display;
+/// Formats `self` in decimal.
+pub fn i128.fmt(out: &mut Formatter): bool {
+    return out.write_i128(*self);
+}
+
 u32 impl Display;
 /// Formats `self` in decimal.
 pub fn u32.fmt(out: &mut Formatter): bool {
@@ -839,6 +921,12 @@ u64 impl Display;
 /// Formats `self` in decimal.
 pub fn u64.fmt(out: &mut Formatter): bool {
     return out.write_u64(*self);
+}
+
+u128 impl Display;
+/// Formats `self` in decimal.
+pub fn u128.fmt(out: &mut Formatter): bool {
+    return out.write_u128(*self);
 }
 
 usize impl Display;

@@ -270,6 +270,7 @@ auto Checker::InterpolationHandler(E& e) -> bool
     const Span k_Span = e->m_Span;
     std::string formatTmp;
     std::string formatTypePrefix;
+    std::optional<Type> handlerTargetType;
     E receiver;
     E chain;
     if (k_IsFormat)
@@ -283,6 +284,7 @@ auto Checker::InterpolationHandler(E& e) -> bool
         {
             return false;
         }
+        handlerTargetType = Type{"std.string.String"};
         formatTmp = "$fmt" + std::to_string(m_PrintHandlers++);
         receiver = MakeExpr();
         receiver->m_Kind = Expr::Kind::Name;
@@ -316,6 +318,7 @@ auto Checker::InterpolationHandler(E& e) -> bool
         {
             return false;
         }
+        handlerTargetType = *target;
         receiver = k_DottedReceiver();
         chain = std::move(e->m_Args[0]);
     }
@@ -349,6 +352,7 @@ auto Checker::InterpolationHandler(E& e) -> bool
         {
             return false;
         }
+        handlerTargetType = *target;
         receiver = std::move(e->m_Args[0]);
         chain = std::move(e->m_Args[1]);
     }
@@ -421,7 +425,26 @@ auto Checker::InterpolationHandler(E& e) -> bool
         {
             if (k_Type.Bits() > 64)
             {
-                FailNonthrowing(m_S, "E0901", "128-bit interpolation holes are not implemented yet", k_At);
+                if (format.m_Spec == 'F')
+                {
+                    FailNonthrowing(m_S, "E0125", "`F` formats float holes; integer holes take `D`, `X`, `x` or `B`",
+                                    k_At);
+                    return false;
+                }
+                // FR-509: route decimal i128/u128 holes through Formatter.write_i128 / write_u128.
+                const char* method = k_Type.SignedInt() ? "write_i128" : "write_u128";
+                if (handlerTargetType && HasMethod(*handlerTargetType, method) && format.m_Align == 0 &&
+                    (format.m_Spec == 0 || format.m_Spec == 'D'))
+                {
+                    auto call = k_Step(method);
+                    call->m_Args.push_back(std::move(value));
+                    finish->m_Args.push_back(std::move(call));
+                    continue;
+                }
+                FailNonthrowing(m_S, "E0901",
+                                "128-bit interpolation holes require a Formatter target (`" + std::string(method) +
+                                    "`) without alignment/radix specifiers, or formatting via `std::fmt::Display`",
+                                k_At);
                 return false;
             }
             if (format.m_Spec == 'F')
@@ -516,9 +539,31 @@ auto Checker::InterpolationHandler(E& e) -> bool
                             k_At);
             return false;
         }
+        std::string hint;
+        if (k_Type.Reference() && k_Type.m_Element)
+        {
+            const Type* inner = k_Type.m_Element.get();
+            while (inner->Reference() && inner->m_Element)
+            {
+                inner = inner->m_Element.get();
+            }
+            const bool k_InnerNameable = inner->m_Form == Type::Form::Named || inner->m_Form == Type::Form::Parameter;
+            const auto* innerDescribe = k_InnerNameable ? DescribeInterface() : nullptr;
+            const bool k_InnerFormattable = (inner->m_Form == Type::Form::Named &&
+                                             (inner->Integer() || inner->Floating() || *inner == Type{"bool"} ||
+                                              inner->Character() || inner->StringView())) ||
+                                            (innerDescribe && Satisfies(*inner, innerDescribe));
+            if (k_InnerFormattable)
+            {
+                hint = value->m_Kind == Expr::Kind::Name && !value->m_Text.empty()
+                           ? "; note: dereference the reference with '*" + value->m_Text + "'"
+                           : "; note: dereference the reference with '*'";
+            }
+        }
         FailNonthrowing(m_S, "E0102",
                         "this hole type cannot be formatted: holes take integers, floats, bool, "
-                        "char, StringView or a type conforming to 'fmt::Describe'",
+                        "char, StringView or a type conforming to 'fmt::Describe'" +
+                            hint,
                         k_At);
         return false;
     }

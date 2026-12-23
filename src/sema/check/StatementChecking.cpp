@@ -1301,6 +1301,106 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
         }
         break;
     case Stmt::Kind::Match:
+        // FR-527: `if let (x, z) = optional_pair { ... }` (irrefutable tuple/struct pattern on optional).
+        if (st.m_IfLetPattern && st.m_Expr && st.m_Expr->m_Arms.size() == 2 &&
+            st.m_Expr->m_Arms[0]->m_IsStructPattern && st.m_Expr->m_Arms[0]->m_Pattern &&
+            !st.m_Expr->m_Arms[0]->m_Guard && st.m_Expr->m_Arms[1]->m_Wildcard)
+        {
+            const auto k_IsIrrefutable = [](const auto& self, const MatchPattern& p) -> bool
+            {
+                switch (p.m_Kind)
+                {
+                case MatchPattern::Kind::Wildcard:
+                case MatchPattern::Kind::Binding:
+                    return true;
+                case MatchPattern::Kind::Tuple:
+                case MatchPattern::Kind::Struct:
+                    return std::ranges::all_of(p.m_Entries,
+                                               [&](const auto& entry)
+                                               {
+                                                   return entry.m_Sub && self(self, *entry.m_Sub);
+                                               });
+                case MatchPattern::Kind::Bool:
+                case MatchPattern::Kind::Value:
+                case MatchPattern::Kind::Variant:
+                    return false;
+                }
+                return false;
+            };
+            if (k_IsIrrefutable(k_IsIrrefutable, *st.m_Expr->m_Arms[0]->m_Pattern))
+            {
+                Expression(st.m_Expr->m_Args[0]);
+                if (Aborted())
+                {
+                    return false;
+                }
+                const Type& scrutType = st.m_Expr->m_Args[0]->m_Type;
+                const bool k_Borrowed =
+                    scrutType.Reference() && scrutType.m_Element && scrutType.m_Element->m_Form == Type::Form::Optional;
+                if (scrutType.m_Form == Type::Form::Optional || k_Borrowed)
+                {
+                    const std::string k_Tmp = "$iflet" + std::to_string(m_PrintHandlers++);
+                    const Span k_Span = st.m_Span;
+                    auto scrutExpr = std::move(st.m_Expr->m_Args[0]);
+                    scrutExpr->m_Prechecked = true;
+                    auto thenArm = std::move(st.m_Expr->m_Arms[0]);
+                    auto elseArm = std::move(st.m_Expr->m_Arms[1]);
+                    auto tmpName = MakeExpr();
+                    tmpName->m_Kind = Expr::Kind::Name;
+                    tmpName->m_Text = k_Tmp;
+                    tmpName->m_Span = k_Span;
+                    E innerScrut = std::move(tmpName);
+                    if (!k_Borrowed)
+                    {
+                        auto moved = MakeExpr();
+                        moved->m_Kind = Expr::Kind::Move;
+                        moved->m_Text = "move";
+                        moved->m_Span = k_Span;
+                        moved->m_Args.push_back(std::move(innerScrut));
+                        innerScrut = std::move(moved);
+                    }
+                    auto innerMatch = MakeExpr();
+                    innerMatch->m_Kind = Expr::Kind::Match;
+                    innerMatch->m_Span = k_Span;
+                    innerMatch->m_Args.push_back(std::move(innerScrut));
+                    innerMatch->m_Arms.push_back(std::move(thenArm));
+                    auto innerStmt = MakeStmt();
+                    innerStmt->m_Kind = Stmt::Kind::Match;
+                    innerStmt->m_Span = k_Span;
+                    innerStmt->m_IfLetPattern = true;
+                    innerStmt->m_Expr = std::move(innerMatch);
+                    auto thenBlock = MakeStmt();
+                    thenBlock->m_Kind = Stmt::Kind::Block;
+                    thenBlock->m_Span = k_Span;
+                    thenBlock->m_Statements.push_back(std::move(innerStmt));
+                    S elseBlock;
+                    if (elseArm->m_Body)
+                    {
+                        elseBlock = std::move(elseArm->m_Body);
+                    }
+                    else if (elseArm->m_Expr)
+                    {
+                        auto es = MakeStmt();
+                        es->m_Kind = Stmt::Kind::Expression;
+                        es->m_Span = elseArm->m_Span;
+                        es->m_Expr = std::move(elseArm->m_Expr);
+                        elseBlock = MakeStmt();
+                        elseBlock->m_Kind = Stmt::Kind::Block;
+                        elseBlock->m_Span = elseArm->m_Span;
+                        elseBlock->m_Statements.push_back(std::move(es));
+                    }
+                    st.m_Kind = Stmt::Kind::IfLet;
+                    st.m_IfLetPattern = false;
+                    st.m_Name = k_Tmp;
+                    st.m_Condition = std::move(scrutExpr);
+                    st.m_Body = std::move(thenBlock);
+                    st.m_Otherwise = std::move(elseBlock);
+                    st.m_Expr = nullptr;
+                    return Statement(st);
+                }
+                st.m_Expr->m_Args[0]->m_Prechecked = true;
+            }
+        }
         CheckMatch(*st.m_Expr, {}, true);
         if (Aborted())
         {

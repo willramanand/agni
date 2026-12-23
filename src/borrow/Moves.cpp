@@ -1000,58 +1000,110 @@ void BorrowChecker::RestoreHole(State& state, const Path& target)
 void BorrowChecker::LeavingArm(const Stmt& body, State& branch)
 {
     const auto k_Outer = branch.HeldResults();
-    for (const auto& st : body.m_Statements)
+    const auto k_WalkBlock = [&](const auto& self, const Stmt& blk, bool isInner) -> void
     {
-        if (!st || !branch.Reachable())
+        std::vector<int> innerLocals;
+        if (isInner)
         {
-            continue;
+            ++m_Scope;
         }
-        if (st->m_Kind != Stmt::Kind::Return)
+        for (const auto& st : blk.m_Statements)
         {
-            Simple(*st, branch, k_Outer);
-            if (BorrowAborted())
-            {
-                return;
-            }
-            if (st->m_Kind == Stmt::Kind::Expression && st->m_Expr && st->m_Expr->m_Kind == Expr::Kind::Call &&
-                st->m_Expr->m_Terminates)
-            {
-                branch.SetReachable(false);
-            }
-            continue;
-        }
-        if (st->m_Expr)
-        {
-            const auto k_Value = Expression(*st->m_Expr, branch);
-            if (BorrowAborted())
-            {
-                return;
-            }
-            if (!branch.Reachable())
+            if (!st || !branch.Reachable())
             {
                 continue;
             }
-            CheckHoles(branch, st->m_Span);
+            if (st->m_Kind == Stmt::Kind::Block)
+            {
+                self(self, *st, true);
+                if (BorrowAborted())
+                {
+                    if (isInner)
+                    {
+                        --m_Scope;
+                    }
+                    return;
+                }
+                continue;
+            }
+            if (st->m_Kind != Stmt::Kind::Return)
+            {
+                Simple(*st, branch, k_Outer);
+                if (BorrowAborted())
+                {
+                    if (isInner)
+                    {
+                        --m_Scope;
+                    }
+                    return;
+                }
+                if (isInner && st->m_Kind == Stmt::Kind::Binding && st->m_Symbol >= 0)
+                {
+                    innerLocals.push_back(st->m_Symbol);
+                }
+                if (st->m_Kind == Stmt::Kind::Expression && st->m_Expr && st->m_Expr->m_Kind == Expr::Kind::Call &&
+                    st->m_Expr->m_Terminates)
+                {
+                    branch.SetReachable(false);
+                }
+                continue;
+            }
+            if (st->m_Expr)
+            {
+                const auto k_Value = Expression(*st->m_Expr, branch);
+                if (BorrowAborted())
+                {
+                    if (isInner)
+                    {
+                        --m_Scope;
+                    }
+                    return;
+                }
+                if (!branch.Reachable())
+                {
+                    continue;
+                }
+                CheckHoles(branch, st->m_Span);
+                if (BorrowAborted())
+                {
+                    if (isInner)
+                    {
+                        --m_Scope;
+                    }
+                    return;
+                }
+                VerifyReturn(k_Value, st->m_Span);
+                if (BorrowAborted())
+                {
+                    if (isInner)
+                    {
+                        --m_Scope;
+                    }
+                    return;
+                }
+            }
+            // Return transfers only its own value. Earlier arguments of
+            // the enclosing expression have no callee on this exit.
+            branch.SetHeldResults(k_Outer);
+            CheckResults(branch, st->m_Span,
+                         st->m_Expr && st->m_Expr->m_ResultConstructor && st->m_Expr->m_Text == ".err");
             if (BorrowAborted())
             {
+                if (isInner)
+                {
+                    --m_Scope;
+                }
                 return;
             }
-            VerifyReturn(k_Value, st->m_Span);
-            if (BorrowAborted())
-            {
-                return;
-            }
+            branch.SetReachable(false);
         }
-        // Return transfers only its own value. Earlier arguments of
-        // the enclosing expression have no callee on this exit.
-        branch.SetHeldResults(k_Outer);
-        CheckResults(branch, st->m_Span, st->m_Expr && st->m_Expr->m_ResultConstructor && st->m_Expr->m_Text == ".err");
-        if (BorrowAborted())
+        if (isInner)
         {
-            return;
+            Close(branch, m_Scope, innerLocals.data(), innerLocals.size());
+            --m_Scope;
         }
-        branch.SetReachable(false);
-    }
+    };
+    k_WalkBlock(k_WalkBlock, body, false);
     branch.SetReachable(false);
 }
 

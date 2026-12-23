@@ -214,6 +214,116 @@ void RefreshUnitSurfaceState(BodySummaries& summaries, const Program& program, s
     const Digest k_SelfVal = UnitSelfInputsVal(program, u);
     summaries.m_CurrentSurfaceStates[DigestBytes(k_SelfKey)] = {SplitSurfaceHash{k_SelfVal, {}, {}, {}}, false};
 }
+
+auto StmtReferencesClosure(const Stmt& st, const std::unordered_set<std::string_view>& closures) -> bool;
+
+auto ExprReferencesClosure(const Expr& e, const std::unordered_set<std::string_view>& closures) -> bool
+{
+    if (!e.m_Text.empty() && closures.contains(e.m_Text))
+    {
+        return true;
+    }
+    for (const auto& arg : e.m_Args)
+    {
+        if (arg && ExprReferencesClosure(*arg, closures))
+        {
+            return true;
+        }
+    }
+    if (e.m_Count && ExprReferencesClosure(*e.m_Count, closures))
+    {
+        return true;
+    }
+    for (const auto& arm : e.m_Arms)
+    {
+        if (!arm)
+        {
+            continue;
+        }
+        if ((arm->m_Guard && ExprReferencesClosure(*arm->m_Guard, closures)) ||
+            (arm->m_Expr && ExprReferencesClosure(*arm->m_Expr, closures)) ||
+            (arm->m_Body && StmtReferencesClosure(*arm->m_Body, closures)))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto StmtReferencesClosure(const Stmt& st, const std::unordered_set<std::string_view>& closures) -> bool
+{
+    for (const auto* e : {st.m_Expr.Get(), st.m_Condition.Get(), st.m_Place.Get()})
+    {
+        if (e && ExprReferencesClosure(*e, closures))
+        {
+            return true;
+        }
+    }
+    for (const auto& child : st.m_Statements)
+    {
+        if (child && StmtReferencesClosure(*child, closures))
+        {
+            return true;
+        }
+    }
+    for (const Stmt* child : {st.m_Body.Get(), st.m_Otherwise.Get(), st.m_Init.Get(), st.m_Increment.Get()})
+    {
+        if (child && StmtReferencesClosure(*child, closures))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto UnitPlainReferencesClosure(const std::vector<Function>& functions,
+                                const std::vector<SummaryFunction>& candidateFns) -> bool
+{
+    std::unordered_set<std::string_view> closures;
+    std::vector<Span> closureSpans;
+    for (const auto& f : functions)
+    {
+        if (!f.m_Closure)
+        {
+            continue;
+        }
+        if (!f.m_Name.empty())
+        {
+            closures.insert(f.m_Name);
+        }
+        if (f.m_Span.m_Start < f.m_Span.m_End)
+        {
+            closureSpans.push_back(f.m_Span);
+        }
+    }
+    if (closures.empty() && closureSpans.empty())
+    {
+        return false;
+    }
+    for (const auto& r : candidateFns)
+    {
+        if (r.m_Index >= functions.size())
+        {
+            continue;
+        }
+        const auto& f = functions[r.m_Index];
+        if (f.m_Span.m_Start < f.m_Span.m_End)
+        {
+            for (const Span& cSpan : closureSpans)
+            {
+                if (cSpan.m_Start >= f.m_Span.m_Start && cSpan.m_End <= f.m_Span.m_End)
+                {
+                    return true;
+                }
+            }
+        }
+        if (!closures.empty() && f.m_Body && StmtReferencesClosure(*f.m_Body, closures))
+        {
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 void BodySummaries::Begin(const Program& program)
@@ -440,6 +550,14 @@ auto BodySummaries::TakeSummary(Program& program, std::size_t index) -> std::exp
                 }
                 return false;
             }
+        }
+        if (UnitPlainReferencesClosure(functions, candidateFns))
+        {
+            if (observed)
+            {
+                observed->m_Lookup = "closure";
+            }
+            return false;
         }
         for (const auto& dep : candidate->m_Deps)
         {
@@ -931,6 +1049,11 @@ auto CollectSummaries(const Program& program, const std::vector<std::string>& in
                 function.m_BodyEnd = static_cast<uint32_t>(body.m_End);
             }
             unit.m_Functions.push_back(std::move(function));
+        }
+        if (fits && UnitPlainReferencesClosure(functions, unit.m_Functions))
+        {
+            fits = false;
+            k_Reject("closure");
         }
         if (copies && index < copies->m_Deps.size())
         {

@@ -4,6 +4,8 @@
 /// allocation (LD-016).
 module std::result;
 
+import std::string::StringView;
+
 /// `true` if `self` holds an `ok` value (`Result::is_ok`).
 pub fn Result.is_ok(): bool {
     match (self) {
@@ -72,6 +74,21 @@ pub move fn Result.unwrap_or_else<F: FnOnce(E): T>(f: F): T {
         }
         err(error) => {
             return f(move error);
+        }
+    }
+}
+
+/// Returns the contained `ok` value or panics (`P0009`) when `self` holds `err`.
+pub move fn Result.expect(message: StringView): T {
+    match (move self) {
+        ok(value) => {
+            return value;
+        }
+        err(_) => {
+            discard message;
+            while (true) {
+                assert(false, "Result.expect called on err");
+            }
         }
     }
 }

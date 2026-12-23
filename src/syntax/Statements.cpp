@@ -1163,7 +1163,14 @@ auto Parser::ParseStatement() -> S
         if (!At("while") && !At("for") &&
             !(At("const") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "for"))
         {
-            Fail("E0913", "a label must precede a 'while' or 'for' loop", k_Label.m_Span);
+            Diagnostic diag{"E0913", "a label must precede a 'while' or 'for' loop", k_Label.m_Span,
+                            m_Source.Locate(k_Label.m_Span)};
+            if (Peek().m_Kind != Token::Kind::End && !At(";") && !At("}"))
+            {
+                auto& facts = diag.m_Facts.emplace("error", "loop_label", "label");
+                facts.m_Notes.emplace_back("if you meant a struct literal, write the type name before '{ ... }'");
+            }
+            Fail(std::move(diag));
             return {};
         }
         st->m_Label = k_Label.m_Text;

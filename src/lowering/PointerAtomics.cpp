@@ -207,13 +207,70 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
     }
     if (op == "assert")
     {
-        // L3 (D638): one message global per site (the checker's text in link_name).
         const auto k_Condition = Expression(*e.m_Args[0]);
+        auto [ln, col] = m_Source->Position(e.m_Span.m_Start);
+        const DebugRestore k_At(*this, e.m_Span.m_Start);
+        if (e.m_Args.size() == 2)
+        {
+            // FR-334/483/520: lazy runtime message — evaluated only inside the cold failure block.
+            const auto k_Fail = Label();
+            const auto k_Pass = Label();
+            const auto k_I8 = m_Types.I8();
+            const auto k_I32 = m_Types.I32();
+            const auto k_I64 = m_Types.I64();
+            m_Fn.BrWeighted(m_Fn.Icmp(Pred::Eq, k_Condition, m_Fn.Boolean(false)), k_Fail, k_Pass, 1, 1000);
+            Begin(k_Fail);
+            const size_t k_SavedTemps = m_PendingTemporaries.size();
+            const auto k_SvAddr = View(*e.m_Args[1]);
+            const auto k_SliceAddr = m_Fn.Field(k_SvAddr, 0);
+            const auto k_Data = m_Fn.Load(m_Fn.Field(k_SliceAddr, 0));
+            const auto k_Len = m_Fn.Load(m_Fn.Field(k_SliceAddr, 1));
+            constexpr size_t k_BufSize = 1024;
+            const std::string k_Prefix = "P0009: assertion failed: ";
+            const std::string k_Suffix = " (" + e.m_LinkName.Str() + ")";
+            const size_t k_PrefixLen = k_Prefix.size();
+            const size_t k_SuffixLen = k_Suffix.size();
+            const size_t k_MaxMsg =
+                k_BufSize > k_PrefixLen + k_SuffixLen + 1 ? k_BufSize - k_PrefixLen - k_SuffixLen - 1 : 0;
+            const auto k_BufType = m_Types.Array(k_BufSize, k_I8);
+            const auto k_Buf = SpareSlot(k_BufType);
+            const auto k_Site = std::to_string(m_AssertMessages++);
+            const auto k_PrefixGlob = m_Module.Global("@.assert.p." + k_Site, "private unnamed_addr constant",
+                                                      m_Types.Array(k_PrefixLen + 1, k_I8), Init::Bytes(k_Prefix));
+            const auto k_SuffixGlob = m_Module.Global("@.assert.s." + k_Site, "private unnamed_addr constant",
+                                                      m_Types.Array(k_SuffixLen + 1, k_I8), Init::Bytes(k_Suffix));
+            const auto k_BufPtr = k_Buf.Value(m_Types);
+            const auto k_Zero = m_Fn.Integer(k_I64, "0");
+            const auto k_PLenVal = m_Fn.Integer(k_I64, std::to_string(k_PrefixLen));
+            const auto k_SLenVal = m_Fn.Integer(k_I64, std::to_string(k_SuffixLen));
+            const auto k_MaxMsgVal = m_Fn.Integer(k_I64, std::to_string(k_MaxMsg));
+            m_Fn.RawMemory("llvm.memcpy.p0.p0.i64", k_BufPtr, k_PrefixGlob.Value(m_Types), k_PLenVal);
+            const auto k_CopyLen = m_Fn.Select(m_Fn.Icmp(Pred::Ult, k_Len, k_MaxMsgVal), k_Len, k_MaxMsgVal);
+            const auto k_MsgDst = m_Fn.PointerOffset(k_BufPtr, k_I8, k_PLenVal, true);
+            const auto k_HasMsg = Label();
+            const auto k_AfterMsg = Label();
+            m_Fn.Br(m_Fn.Icmp(Pred::Ne, k_CopyLen, k_Zero), k_HasMsg, k_AfterMsg);
+            Begin(k_HasMsg);
+            m_Fn.RawMemory("llvm.memcpy.p0.p0.i64", k_MsgDst, k_Data, k_CopyLen);
+            Jump(k_AfterMsg);
+            Begin(k_AfterMsg);
+            const auto k_SufDst = m_Fn.PointerOffset(k_MsgDst, k_I8, k_CopyLen, true);
+            m_Fn.RawMemory("llvm.memcpy.p0.p0.i64", k_SufDst, k_SuffixGlob.Value(m_Types), k_SLenVal);
+            const auto k_NulPtr = m_Fn.PointerOffset(k_SufDst, k_I8, k_SLenVal, true);
+            m_Fn.RawStore(m_Fn.Integer(k_I8, "0"), k_NulPtr, 1, false);
+            m_Fn.Call(m_Module.LookupCallee("agni_panic"),
+                      {Arg{k_BufPtr}, Arg{m_SourceGlobal.Value(m_Types)}, Arg{m_Fn.Integer(k_I32, std::to_string(ln))},
+                       Arg{m_Fn.Integer(k_I32, std::to_string(col))}});
+            m_Fn.Unreachable();
+            m_PendingTemporaries.resize(k_SavedTemps);
+            m_SpareScratch[k_BufType].push_back(k_Buf);
+            Begin(k_Pass);
+            return {};
+        }
+        // L3 (D638): one message global per site (the checker's text in link_name).
         const auto k_Message =
             m_Module.Global("@.assert." + std::to_string(m_AssertMessages++), "private unnamed_addr constant",
                             m_Types.Array(e.m_LinkName.Size() + 1, m_Types.I8()), Init::Bytes(e.m_LinkName));
-        auto [ln, col] = m_Source->Position(e.m_Span.m_Start);
-        const DebugRestore k_At(*this, e.m_Span.m_Start);
         m_Fn.Guard(m_Fn.Icmp(Pred::Eq, k_Condition, m_Fn.Boolean(false)), k_Message, m_SourceGlobal, ln, col);
         return {};
     }

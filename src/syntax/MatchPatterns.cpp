@@ -59,38 +59,7 @@ auto Parser::QualifiedStructPatternFollows() const -> bool
     {
         return false;
     }
-    if (m_Tokens[i].m_Text == "<")
-    {
-        return true;
-    }
-    if (m_Tokens[i].m_Text != "{")
-    {
-        return false;
-    }
-    size_t depth = 1;
-    std::string prev = "{";
-    for (size_t j = i + 1; j < m_Tokens.size() && m_Tokens[j].m_Kind != Token::Kind::End; ++j)
-    {
-        const auto& t = m_Tokens[j].m_Text;
-        if (depth == 1 && t == ".." && (prev == "{" || prev == ","))
-        {
-            return true;
-        }
-        if (t == "{" || t == "(" || t == "[")
-        {
-            ++depth;
-        }
-        else if (t == "}" || t == ")" || t == "]")
-        {
-            --depth;
-            if (depth == 0)
-            {
-                break;
-            }
-        }
-        prev = t;
-    }
-    return false;
+    return m_Tokens[i].m_Text == "<";
 }
 
 auto Parser::ParseValuePatterns() -> std::vector<MatchValuePattern>
@@ -238,6 +207,16 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
             MarkPrevious(SyntaxLayout::Role::List);
             while (!At("}"))
             {
+                if (Eat(".."))
+                {
+                    p->m_Rest = true;
+                    if (Eat(",") && !At("}"))
+                    {
+                        Fail("E0003", "'..' must be the last item in a variant pattern", Peek().m_Span);
+                        return nullptr;
+                    }
+                    break;
+                }
                 const auto k_Field = ParseIdentifier();
                 if (m_Stopped)
                 {
@@ -401,6 +380,16 @@ auto Parser::ParseMatchPattern(std::vector<std::string>& outBindings) -> std::sh
             MarkPrevious(SyntaxLayout::Role::List);
             while (!At("}"))
             {
+                if (Eat(".."))
+                {
+                    p->m_Rest = true;
+                    if (Eat(",") && !At("}"))
+                    {
+                        Fail("E0003", "'..' must be the last item in a variant pattern", Peek().m_Span);
+                        return nullptr;
+                    }
+                    break;
+                }
                 const auto k_Field = ParseIdentifier();
                 if (m_Stopped)
                 {
@@ -533,6 +522,15 @@ void Parser::ParseVariantArmPattern(Target& out)
             {
                 do
                 {
+                    if (Eat(".."))
+                    {
+                        if (Eat(",") && !At("}"))
+                        {
+                            Fail("E0003", "'..' must be the last item in a variant pattern", Peek().m_Span);
+                            return;
+                        }
+                        break;
+                    }
                     const auto k_Field = ParseIdentifier();
                     if (m_Stopped)
                     {

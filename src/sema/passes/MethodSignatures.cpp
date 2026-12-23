@@ -256,7 +256,12 @@ auto ResolveMethod(Program& program, Unit& unit, Function& f) -> SemaBailKind
             {
                 if (field.m_Name == k_Method)
                 {
-                    return FailNonThrowing(*unit.m_Source, "E0101", "field and method names cannot collide", f.m_Span);
+                    const auto [k_Line, k_Col] = unit.m_Source->Position(field.m_Span.m_Start);
+                    (void)k_Col;
+                    return FailNonThrowing(*unit.m_Source, "E0101",
+                                           "field and method names cannot collide: '" + field.m_Name +
+                                               "' is already declared as a field on line " + std::to_string(k_Line),
+                                           f.m_Span);
                 }
             }
         }

@@ -45,13 +45,14 @@
 namespace Agni::ModulesInternal
 {
 
-auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::ExportSummary*
+auto ModuleLoader::PeekExportSummary(const Request& req, bool allowPackageEntry) -> const ModuleLoader::ExportSummary*
 {
-    if (req.m_PackageEntry || req.m_Path.empty())
+    if ((!allowPackageEntry && req.m_PackageEntry) || req.m_Path.empty())
     {
         return nullptr;
     }
-    const std::string k_CacheKey = req.m_Key + "|" + req.m_PackageId + "|" + req.m_Path.string();
+    const std::string k_CacheKey =
+        req.m_Key + "|" + req.m_PackageId + "|" + req.m_Path.string() + (allowPackageEntry ? "|entry" : "");
     if (const auto k_It = m_ExportSummaryCache.find(k_CacheKey); k_It != m_ExportSummaryCache.end())
     {
         return &k_It->second;
@@ -244,7 +245,7 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
     }
     const bool k_PkgSnapPrefixed = !req.m_ShippedStd && m_Snapshots.NamesPackage(req.m_PackageId) &&
                                    mod.m_Name == req.m_PackageId + '.' + req.m_LogicalName;
-    if (mod.m_Name != req.m_LogicalName && !k_PkgSnapPrefixed)
+    if (!allowPackageEntry && mod.m_Name != req.m_LogicalName && !k_PkgSnapPrefixed)
     {
         return &m_ExportSummaryCache.emplace(k_CacheKey, std::move(summary)).first->second;
     }
@@ -255,6 +256,10 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
         for (const auto& d : decls)
         {
             summary.m_OwnDecls.insert(d.m_Name);
+            if (d.m_PublicSymbol && !mod.IsPkgOnly(d.m_Name) && !mod.IsStdOnly(d.m_Name))
+            {
+                summary.m_PubOwnDecls.insert(d.m_Name);
+            }
             if (mod.IsPkgOnly(d.m_Name))
             {
                 summary.m_PkgOnlyDecls.insert(d.m_Name);
@@ -272,6 +277,10 @@ auto ModuleLoader::PeekExportSummary(const Request& req) -> const ModuleLoader::
         if (g.m_IsStatic)
         {
             summary.m_OwnDecls.insert(g.m_Name);
+            if (g.m_PublicSymbol && !mod.IsPkgOnly(g.m_Name) && !mod.IsStdOnly(g.m_Name))
+            {
+                summary.m_PubOwnDecls.insert(g.m_Name);
+            }
         }
     }
     for (const auto& imp : mod.m_Imports)

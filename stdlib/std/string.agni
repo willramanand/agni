@@ -516,6 +516,30 @@ pub mut fn String.fmt_signed(
     return self.fmt_unsigned(fmt::integer_bits(value, bits), align, spec, digits);
 }
 
+/// Appends an unsigned 128-bit decimal integer hole (`D`).
+pub mut fn String.write_u128(value: u128): bool {
+    var scratch: u8[40] = [0; 40];
+    let at = fmt::write_u128_digits(value, &mut scratch);
+    return match self.bytes.try_extend_from_slice((&scratch)[at..40]) {
+        ok() => true,
+        err(_) => false,
+    };
+}
+
+/// Appends a signed 128-bit decimal integer hole (`D`).
+pub mut fn String.write_i128(value: i128): bool {
+    var scratch: u8[40] = [0; 40];
+    var at = fmt::write_u128_digits(fmt::decimal_magnitude_128(value), &mut scratch);
+    if (value < 0) {
+        at -= 1;
+        scratch[at] = b'-';
+    }
+    return match self.bytes.try_extend_from_slice((&scratch)[at..40]) {
+        ok() => true,
+        err(_) => false,
+    };
+}
+
 /// Appends a floating-point hole (`{v}` shortest round-trip or `{v:F[n]}` fixed).
 pub mut fn String.fmt_float(
 
