@@ -383,7 +383,23 @@ foreach(suite IN ITEMS
     kiln_batch4_lint
     pqc_primitives
     pqc_tls_http
-    pqc_x509_tls_auth)
+    pqc_x509_tls_auth
+    roadmap_m1_s01_bounded_io
+    roadmap_m1_s02_root_temp
+    roadmap_m1_s03_budget
+    roadmap_m2_s04_protected_secret
+    roadmap_m2_s05_mtls_revocation
+    roadmap_m2_s06_keys_pass_aead
+    roadmap_m2_s07_rsa_ecdsa
+    roadmap_m3_s08_http_stream
+    roadmap_m3_s09_vectored
+    roadmap_m3_s10_net_dns_udp
+    roadmap_m3_s11_concurrency
+    roadmap_m3_s12_process_async_file
+    roadmap_m4_s13_formats
+    roadmap_m4_s14_collections
+    roadmap_m4_s15_text_time_path
+    roadmap_m4_s16_diag_test)
   string(REPLACE "_" "-" test_name "${suite}")
   add_test(NAME "${test_name}" COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${suite}.py"
     "$<TARGET_FILE:agni>")

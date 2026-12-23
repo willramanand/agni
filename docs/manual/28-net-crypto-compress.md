@@ -642,6 +642,167 @@ fn main() fails io::IoError {
 }
 ```
 
+## Protected secrets, uniform key interchange, mTLS, and streaming HTTP
+
+- **Page-protected secrets (`std::memory::protected`, S04):** `ProtectedBytes` allocates dedicated OS
+  pages (`VirtualAlloc` on Windows, anonymous private `mmap` on POSIX), establishes requested
+  protections (`Protection` with `LockMode` and `DumpExclusion`) before writing secret bytes,
+  exposes `protection(): ProtectionReport`, redacts `fmt::Describe` output, and runs
+  `memory::secure_zero` across the entire mapped region before unlocking and unmapping on drop.
+  Use `zeroed`, `from_slice`, `init_with`, or `try_init_with`, and read via `expose()` or
+  constant-time `matches()`.
+- **Mutual TLS, verified peer identity, channel binding, and revocation (`std::net::tls`,
+  `std::crypto::x509::revocation`, S05 — Anchor #2):** Enable mTLS on servers with
+  `ServerConfig.with_client_auth(ClientAuth::required(ca_pem))` (or `.optional(ca_pem)` /
+  `.disabled()`) and on clients with `ClientConfig.with_identity(identity)`. After handshake
+  completion, `verified_peer()` returns `VerifiedPeer?` containing `cert_sha256`, `spki_sha256`,
+  `subject_cn`, `san_dns_names`, and `peer_sig_scheme`. Export session binding secrets via RFC 9266
+  `tls_exporter_channel_binding()` (returning the distinct `TlsExporterChannelBinding` wrapper) or
+  `export_keying_material(label, context, out_len)` (which rejects the reserved channel-binding
+  label). Validate CRL/OCSP evidence using `Crl`, `OcspResponse`, `RevocationStatus`, and
+  `RevocationPolicy`.
+- **Password policies, prefixed random-nonce AEAD, and uniform SPKI/PKCS#8 (`std::crypto`, S06):**
+  `password::PasswordPolicy` (`new`, `with_verify_caps`, `with_minimums`, `with_require_variant`,
+  `with_min_lengths`) governs `verify_with_policy` / `verify_with_policy_in` (returning
+  `VerificationStatus`) and `needs_rehash`. `aead::Key.seal_random` prepends a fresh OS CSPRNG nonce
+  and `Key.open_prefixed` splits, verifies, and wipes `dst` on failure (prefer `xchacha20_poly1305`
+  or `aes_256_gcm_siv` for random nonces, or `Sealer` for high-volume 96-bit streams). Public and
+  private keys across `ed25519`, `x25519`, `ecdsa`, `rsa`, `mlkem`, and `mldsa` share uniform
+  `from_spki_der` / `to_spki_der` / `from_spki_pem` / `to_spki_pem` / `spki_sha256` and
+  `from_pkcs8_der` / `from_pkcs8_pem` / `export_pkcs8_der` / `export_pkcs8_pem` methods.
+- **RSA PSS/OAEP and ECDSA P-256/P-384 (`std::crypto::rsa`, `std::crypto::ecdsa`, S07):**
+  `RsaPrivateKey` / `RsaPublicKey` provide `sign_pss`, `verify_pss`, `verify_pss_with_saltlen`
+  (`PssSaltLen`, `RsaSigHash`), `encrypt_oaep` / `decrypt_oaep` (`OaepHash`), and PKCS#1 v1.5
+  compatibility. `P256SigningKey` / `P256PublicKey` and `P384SigningKey` / `P384PublicKey` provide
+  ASN.1 DER signatures plus fixed-width `sign_es256` / `verify_es256` and `sign_es384` /
+  `verify_es384`.
+- **Streaming HTTP (`std::http::client`, `std::http::async_client`, S08 — Anchor #3):**
+  `Client.send_stream` / `Client.send_reader_stream` return `StreamingResponse` (and
+  `AsyncClient.send_stream` returns `AsyncStreamingResponse`) as soon as response headers arrive.
+  Read incrementally with `read_chunk(dst)` (or `copy_to`), inspect `trailers()`, and call
+  `(move resp).finish()` (or `await resp.finish(ctx)`) to drain and close cleanly.
+- **DNS cache, Happy Eyeballs dialer, TCP keepalive, UDP multicast/batch (`std::net`, S10):**
+  `dns::resolver::{CacheOptions, CacheStats}` add bounded positive/negative caching (wire TTL `0`
+  is never cached). `dialer::{Dialer, DialOptions}` implement RFC 8305 address interleaving and
+  raced connects (`interleave_addrs`, `connect_addrs`, `connect_host`, and `*_async` operations).
+  `TcpKeepalive` configures `TcpStream.set_keepalive` / `keepalive_enabled`. `UdpSocket` adds
+  IPv4/IPv6 multicast join/leave, RAII `join_multicast_*_guard`, TTL/hop/loop controls, and
+  `recv_batch(slots)` returning `RecvBatchResult { count, error }`.
+
+### Platform support summary (S01–S16)
+
+| Slice | Area | Linux | macOS | Windows |
+|---|---|---|---|---|
+| S01 | `std::io::bounded` | Portable | Portable | Portable |
+| S02 | `fs::Root`, `TempDir`, `TempFile` | `openat2` (`ENOSYS` -> `openat` + `O_NOFOLLOW`) | Component `openat` + `O_NOFOLLOW` | Handle-relative `NtCreateFile` + `FILE_OPEN_REPARSE_POINT` |
+| S03 | `memory::Budget`, `GuardedAllocator` | `mmap` + `PROT_NONE` guard pages | `mmap` + `PROT_NONE` guard pages | `VirtualAlloc` + `PAGE_NOACCESS` guard pages |
+| S04 | `memory::ProtectedBytes` | `mmap` + `mlock` + `MADV_DONTDUMP` | `mmap` + `mlock`; dump exclusion reports `unsupported` | `VirtualAlloc` + `VirtualLock`; dump exclusion reports `unsupported` |
+| S05–S07 | mTLS, revocation, `PasswordPolicy`, AEAD, SPKI/PKCS#8, RSA, ECDSA | AWS-LC / libargon2 | AWS-LC / libargon2 | AWS-LC / libargon2 |
+| S08 | HTTP streaming (`send_stream`, `StreamingResponse`) | Portable | Portable | Portable |
+| S09 | Vectored I/O, `File.copy_range_to` | `readv`/`writev`, `copy_file_range` fallback | `readv`/`writev`, loop fallback | Scatter/gather fallback, loop fallback |
+| S10 | DNS cache, `Dialer`, keepalive, UDP multicast/`recv_batch` | `SO_KEEPALIVE` + idle/intvl/cnt, `recvmmsg` | `SO_KEEPALIVE` + idle/intvl/cnt, recv loop | `SIO_KEEPALIVE_VALS`, recv loop |
+| S11 | `sync::wait`, `task::semaphore` | Portable | Portable | Portable |
+| S12 | `CaptureLimits`, `ResourceLimits`, `AsyncFile` | `kill_on_drop`; other rlimits fail `unsupported`; `pread`/`pwrite` | `kill_on_drop`; other rlimits fail `unsupported`; `pread`/`pwrite` | Job Object (`kill_on_drop`, mem, procs); CPU/FDs fail `unsupported` |
+| S13–S16 | Streaming JSON, archives, collections, text, tzdb, path, diag, test | Portable | Portable | Portable |
+
+```agni run vendor=aws-lc
+module net_crypto_cookbook;
+
+import std::crypto::aead;
+import std::crypto::ecdsa;
+import std::crypto::password;
+import std::memory::protected::DumpExclusion;
+import std::memory::protected::LockMode;
+import std::memory::protected::ProtectedBytes;
+import std::memory::protected::Protection;
+import std::string::String;
+
+fn main(): i32 {
+    // S04: Dedicated OS-page secret storage and runtime protection report.
+    let prot = Protection::new()
+        .with_locking(LockMode::best_effort)
+        .with_dump_exclusion(DumpExclusion::best_effort);
+    let key_seed = "0123456789abcdef0123456789abcdef".bytes();
+    var secret_key = match ProtectedBytes::from_slice(key_seed, prot) {
+        ok(s) => move s,
+        err(_) => { return 1; },
+    };
+    let _report = secret_key.protection();
+    if (!secret_key.matches(key_seed)) { return 2; }
+
+    // S06: Random-nonce prefixed AEAD using XChaCha20-Poly1305 (192-bit nonce).
+    let key = match aead::Key::new(.xchacha20_poly1305, secret_key.expose()) {
+        ok(k) => move k,
+        err(_) => { return 3; },
+    };
+    let msg = "secret-framed-event".bytes();
+    let aad = "evt-v1".bytes();
+    var sealed: u8[128] = [0; 128];
+    let sealed_len = match key.seal_random(aad, msg, &mut sealed[..]) {
+        ok(n) => n,
+        err(_) => { return 4; },
+    };
+    var opened: u8[128] = [0; 128];
+    let opened_len = match key.open_prefixed(aad, &sealed[0..sealed_len], &mut opened[..]) {
+        ok(n) => n,
+        err(_) => { return 5; },
+    };
+    if (opened_len != msg.len()) { return 6; }
+
+    // S06: PasswordPolicy verification and upgrade detection (small params for fast doc-test).
+    let weak = password::Params::single_threaded(8192, 1, 1);
+    var phc = String::new();
+    match password::hash("correct horse battery staple".bytes(), weak, &mut phc) {
+        ok() => {},
+        err(_) => { return 7; },
+    }
+    let policy = password::PasswordPolicy::new(weak);
+    let status = match password::verify_with_policy("correct horse battery staple".bytes(), phc.view(), &policy) {
+        ok(s) => s,
+        err(_) => { return 8; },
+    };
+    if (status != .current) { return 9; }
+
+    // S07: ECDSA P-256 PKCS#8 + SPKI round-trip and ES256 sign/verify.
+    let sk = match ecdsa::P256SigningKey::generate() {
+        ok(k) => move k,
+        err(_) => { return 10; },
+    };
+    let pkcs8 = match sk.export_pkcs8_der() {
+        ok(b) => move b,
+        err(_) => { return 11; },
+    };
+    let sk_rt = match ecdsa::P256SigningKey::from_pkcs8_der(pkcs8.expose()) {
+        ok(k) => move k,
+        err(_) => { return 12; },
+    };
+    let vk = match sk_rt.public_key() {
+        ok(v) => move v,
+        err(_) => { return 13; },
+    };
+    let spki = match vk.to_spki_der() {
+        ok(b) => move b,
+        err(_) => { return 14; },
+    };
+    let vk_rt = match ecdsa::P256PublicKey::from_spki_der(spki.as_slice()) {
+        ok(v) => move v,
+        err(_) => { return 15; },
+    };
+    let sig = match sk_rt.sign_es256(msg) {
+        ok(s) => s,
+        err(_) => { return 16; },
+    };
+    match vk_rt.verify_es256(msg, &sig[..]) {
+        ok(valid) => {
+            if (!valid) { return 17; }
+        },
+        err(_) => { return 18; },
+    }
+    secret_key.wipe();
+    return 0;
+}
+```
+
 ## Counter-intuitive behavior and watch-outs
 
 1. **`UdpSocket.bind` is always non-blocking, whereas `TcpListener.bind` is blocking by default.**

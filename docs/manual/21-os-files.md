@@ -383,6 +383,113 @@ stdin and the output pipes alone. If managing streams manually, close the
 input writer and drain all piped outputs before waiting. A child may
 otherwise block waiting for EOF or space in a full pipe.
 
+## Directory authority, allocation budgets, and bounded child processes
+
+For confined filesystem access, combine `fs::Root` and `fs::TempDir` (`std::fs::root`, re-exported
+by `std::fs` and `std::fs::temp`) with bounded reads and `std::memory::budget::{Budget, Budgeted}`:
+
+- **`fs::Root`** represents a capability handle to one directory tree. Every path method
+  (`open_dir`, `open_file`, `open_file_with`, `create_new`, `read_file_limited`, `metadata`,
+  `read_dir`, `create_dir`, `remove_file`, `rename`, `write_atomic`, `write_atomic_durable`)
+  rejects absolute paths, drive/UNC prefixes, `..`, NUL bytes, and Windows alternate data streams
+  before any OS call, then resolves relative components strictly through the owned OS directory
+  handle (Linux `openat2` with `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS` / `RESOLVE_IN_ROOT` and
+  `ENOSYS` fallback to component-by-component `openat(..., O_NOFOLLOW)`; non-Linux POSIX
+  `openat(..., O_NOFOLLOW)`; Windows handle-relative `NtCreateFile(..., FILE_OPEN_REPARSE_POINT)`).
+- **`fs::TempDir` / `fs::TempFile`** create exclusive CSPRNG-named entries via `new()` or
+  `new_in(&root)`. `TempDir.as_root()` borrows its owning `Root` capability; `close()` recursively
+  removes contents without following symlinks or junctions and reports cleanup errors explicitly
+  (drop cleans up best-effort).
+- **`memory::Budget` / `memory::Budgeted`** enforce a shared, thread-safe byte cap across any
+  container constructed with `::using(budget.allocator(AllocRef::heap()))`. Track live usage via
+  `live_bytes()`, `peak_bytes()`, `remaining_bytes()`, and `denied_count()`. Accounting covers only
+  requested `layout.size()` bytes through `Budgeted` `alloc`/`realloc`/`free`; allocator metadata,
+  alignment slack, `AtomicShared` control blocks, and native C allocations sit outside budget
+  accounting.
+
+For child process output limits and non-blocking file work:
+
+- **`process::CaptureLimits`** caps stdout, stderr, and combined bytes via
+  `CaptureLimits::new(max_stdout, max_stderr)` (plus `.with_max_total_bytes`, `.with_overflow`,
+  `.with_kill_grace`). Pass it to `Command.output_with(&ctx, limits)`, `output_with_in`, or
+  `Child.wait_with_output_limited` to receive a `CapturedOutput`. For OS-enforced process limits
+  (`process::ResourceLimits`), Windows Job Objects enforce `kill_on_drop`, `max_memory_bytes`, and
+  `max_active_processes` (while `max_cpu_secs` and `max_open_files` fail closed with
+  `ErrorKind::unsupported`); POSIX enforces `kill_on_drop` and fails the remaining limits closed
+  with `ErrorKind::unsupported` before spawn.
+- **`fs::AsyncFile`** (`std::fs::async_file`) runs file opens, reads, writes, syncs, and metadata
+  queries on an explicit `std::task::blocking::Pool`. Every operation transfers owned
+  `ArrayList<u8>` buffers to the worker and returns them on completion, so dropping or cancelling an
+  operation never invalidates memory referenced by an OS call. `AsyncWriteError` distinguishes
+  pre-submit cancellation from indeterminate post-submit progress (`indeterminate: bool`).
+
+```agni run expect-exit=0
+module os::authority_budget_demo;
+
+import std::collection::ArrayList;
+import std::context::Context;
+import std::env;
+import std::fs;
+import std::fs::async_file::AsyncFile;
+import std::io;
+import std::memory::AllocRef;
+import std::memory::budget::Budget;
+import std::path::PathView;
+import std::process::CaptureLimits;
+import std::process::Command;
+
+fn main() fails io::IoError {
+    if (env::args().len() > 1) {
+        return ok();
+    }
+
+    // Anchor #1: Root + write_atomic + read_file_limited + TempDir + Budget.
+    var td = try fs::TempDir::new();
+    let root = td.as_root();
+    try root.write_atomic("config.toml", "workers = 4\n".bytes());
+    let cfg = try root.read_file_limited("config.toml", 64);
+    if (cfg.len() != 12) {
+        try (move td).close();
+        return err(io::IoError { kind: .other, code: 0 });
+    }
+
+    let budget = Budget::new(32);
+    var scoped = ArrayList<u8>::using(budget.allocator(AllocRef::heap()));
+    match scoped.try_reserve(16) {
+        ok() => {},
+        err(_) => {
+            try (move td).close();
+            return err(io::IoError { kind: .out_of_memory, code: 0 });
+        },
+    }
+    match scoped.try_reserve(64) {
+        ok() => {
+            try (move td).close();
+            return err(io::IoError { kind: .other, code: 0 });
+        },
+        err(_) => {},
+    }
+    if (budget.denied_count() != 1 || budget.live_bytes() > 32) {
+        try (move td).close();
+        return err(io::IoError { kind: .other, code: 0 });
+    }
+
+    // S12: Bounded child output capture using this executable as a harmless child.
+    let exe = try env::current_exe();
+    let limits = CaptureLimits::new(1024, 1024).with_max_total_bytes(1024);
+    let captured = try Command::new(PathView::from_bytes(exe.as_bytes()))
+        .arg("--child-noop")
+        .output_with(&Context::none(), limits);
+    if (!captured.status.success()) {
+        try (move td).close();
+        return err(io::IoError { kind: .other, code: 0 });
+    }
+
+    try (move td).close();
+    return ok();
+}
+```
+
 ## Waiting on OS objects: `std::os`
 
 `os::WaitHandle` owns one waitable OS object: a Win32 `HANDLE` (event, waitable timer, process,
