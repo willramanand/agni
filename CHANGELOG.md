@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1
+
+- fix(llvm,fmt,sema,lint): resolve Kiln Batch 4 (FR-310, FR-309, FR-308, FR-317, FR-307, FR-297, FR-318) ([aab3c9418](https://github.com/willramanand/agni/commit/aab3c9418c41e483406641be62dc88e183feae98))
+- perf(registry): serve /config.json and /robots.txt via zero-Worker static assets ([1bc4063f6](https://github.com/willramanand/agni/commit/1bc4063f6b5c4f02f675f4ba9fd2d79358b4ba46))
+
 ## 0.12.0
 
 - fix(borrow,stdlib,tests): satisfy lang-item-inventory, l5-5-naming, and diagnostics-a7 ([80f5ccdcd](https://github.com/willramanand/agni/commit/80f5ccdcd101d43ea231214591593079d71ca259))
