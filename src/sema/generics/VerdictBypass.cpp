@@ -119,6 +119,45 @@ VerdictBypassContext::VerdictBypassContext(Program& owner) : m_Program(owner)
             k_AddImplementation(std::get<1>(k_Key), k_Mit->second);
         }
     }
+    if (!m_Program.m_AssociatedConsts.empty())
+    {
+        std::unordered_map<const Constant*, size_t> constUnits;
+        for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
+        {
+            if (!m_Program.m_Units[u])
+            {
+                continue;
+            }
+            for (const auto& c : m_Program.m_Units[u]->m_Module.m_Constants)
+            {
+                constUnits.emplace(&c, u);
+            }
+        }
+        for (const auto& [k_Key, k_Table] : m_Program.m_AssociatedConsts)
+        {
+            const std::string& targetName = std::get<1>(k_Key);
+            for (const auto& [k_Name, k_Const] : k_Table)
+            {
+                (void)k_Name;
+                if (!k_Const)
+                {
+                    continue;
+                }
+                if (const auto k_Cit = constUnits.find(k_Const); k_Cit != constUnits.end())
+                {
+                    k_AddImplementation(targetName, k_Cit->second);
+                }
+                else if (!targetName.empty())
+                {
+                    auto& list = m_ImplementationUnits[targetName];
+                    if (std::ranges::find(list, SIZE_MAX) == list.end())
+                    {
+                        list.push_back(SIZE_MAX);
+                    }
+                }
+            }
+        }
+    }
     for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
     {
         if (!m_Program.m_Units[u])
@@ -294,6 +333,18 @@ auto VerdictBypassContext::TypeUnchanged(const Type& t, std::unordered_set<std::
                 }
             }
         }
+    }
+    if (t.m_Form == Type::Form::Optional && !ImplUnitsUnchanged("Option"))
+    {
+        return false;
+    }
+    if (t.m_Form == Type::Form::Result && !ImplUnitsUnchanged("Result"))
+    {
+        return false;
+    }
+    if (t.Slice() && t.m_Form == Type::Form::SharedReference && !ImplUnitsUnchanged("Slice"))
+    {
+        return false;
     }
     if (t.m_Element && !TypeUnchanged(*t.m_Element, visitedNominals))
     {

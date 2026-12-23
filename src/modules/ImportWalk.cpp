@@ -262,7 +262,7 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
                 }
             }
         }
-        else if (import.m_PublicSymbol)
+        else
         {
             const auto k_Dot = import.m_Path.find_last_of('.');
             if (k_Dot != std::string::npos)
@@ -332,7 +332,10 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
                     else if (const ExportSummary* sum = PeekExportSummary(parent, parent.m_PackageEntry);
                              sum && sum->m_Usable)
                     {
-                        parentExports = sum->m_PubOwnDecls.contains(k_Candidate);
+                        const bool k_SamePkg = unit.m_ShippedStd == parent.m_ShippedStd &&
+                                               (unit.m_ShippedStd || unit.m_PackageId == parent.m_PackageId);
+                        parentExports = sum->m_PubOwnDecls.contains(k_Candidate) ||
+                                        (k_SamePkg && sum->m_PkgOnlyDecls.contains(k_Candidate));
                         if (!parentExports)
                         {
                             if (const auto k_ReIt = sum->m_PubReexports.find(k_Candidate);

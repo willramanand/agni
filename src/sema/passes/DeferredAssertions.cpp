@@ -48,9 +48,428 @@ namespace
 
 using StaticAssertMap = std::unordered_map<const Function*, std::vector<const ProgramStaticAssertReq*>>;
 
+auto TypeMentionsParamName(const Program& program, const Type& t, std::string_view name,
+                           std::unordered_set<std::string_view>& visited, size_t depth) -> bool
+{
+    constexpr size_t k_MaxTypeDepth = 64;
+    if (depth >= k_MaxTypeDepth)
+    {
+        return false;
+    }
+    if (t.m_Form == Type::Form::Parameter)
+    {
+        const std::string_view k_TypeName = t.m_Name.Str();
+        return k_TypeName == name ||
+               (k_TypeName.size() > name.size() && k_TypeName.starts_with(name) && k_TypeName[name.size()] == '.');
+    }
+    if (t.m_Element && TypeMentionsParamName(program, *t.m_Element, name, visited, depth + 1))
+    {
+        return true;
+    }
+    if (t.m_Error && TypeMentionsParamName(program, *t.m_Error, name, visited, depth + 1))
+    {
+        return true;
+    }
+    if (t.m_Params)
+    {
+        for (const auto& p : *t.m_Params)
+        {
+            if (TypeMentionsParamName(program, p, name, visited, depth + 1))
+            {
+                return true;
+            }
+        }
+    }
+    if (t.m_Form == Type::Form::Named && visited.insert(t.m_Name.Str()).second)
+    {
+        if (program.m_Structures)
+        {
+            if (const auto k_Found = program.m_Structures->find(t.m_Name); k_Found != program.m_Structures->end())
+            {
+                for (const auto& arg : k_Found->second->m_InstanceArgs)
+                {
+                    if (TypeMentionsParamName(program, arg, name, visited, depth + 1))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        if (program.m_Enumerations)
+        {
+            if (const auto k_Found = program.m_Enumerations->find(t.m_Name); k_Found != program.m_Enumerations->end())
+            {
+                for (const auto& arg : k_Found->second->m_InstanceArgs)
+                {
+                    if (TypeMentionsParamName(program, arg, name, visited, depth + 1))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
+auto TypeMentionsParamName(const Program& program, const Type& t, std::string_view name) -> bool
+{
+    std::unordered_set<std::string_view> visited;
+    return TypeMentionsParamName(program, t, name, visited, 0);
+}
+
+auto ExprMentionsParamName(const Program& program, const Expr& expr, std::string_view name) -> bool
+{
+    if (TypeMentionsParamName(program, expr.m_Type, name))
+    {
+        return true;
+    }
+    if (expr.m_CastType.Present() && TypeMentionsParamName(program, expr.m_CastType.Get(), name))
+    {
+        return true;
+    }
+    if (expr.m_Kind == Expr::Kind::Name)
+    {
+        if (expr.m_BoundInterface && expr.m_Text == name)
+        {
+            return true;
+        }
+        if (expr.m_Text.size() > name.size() && expr.m_Text.starts_with(name) &&
+            (expr.m_Text[name.size()] == '.' || expr.m_Text.compare(name.size(), 2, "::") == 0))
+        {
+            return true;
+        }
+    }
+    if (expr.m_InstanceCall)
+    {
+        for (const auto& arg : expr.m_InstanceCall->m_Args)
+        {
+            if (TypeMentionsParamName(program, arg, name))
+            {
+                return true;
+            }
+        }
+    }
+    for (const auto& arg : expr.m_Args)
+    {
+        if (arg && ExprMentionsParamName(program, *arg, name))
+        {
+            return true;
+        }
+    }
+    if (expr.m_UpdateBase && ExprMentionsParamName(program, *expr.m_UpdateBase, name))
+    {
+        return true;
+    }
+    if (expr.m_Count && ExprMentionsParamName(program, *expr.m_Count, name))
+    {
+        return true;
+    }
+    for (const auto& arm : expr.m_Arms)
+    {
+        if (!arm)
+        {
+            continue;
+        }
+        if ((arm->m_Guard && ExprMentionsParamName(program, *arm->m_Guard, name)) ||
+            (arm->m_Expr && ExprMentionsParamName(program, *arm->m_Expr, name)))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto FailStaticAssert(Source& source, Span span, std::string message, const Function& fn, const std::vector<Type>& args)
+    -> SemaBailKind
+{
+    if (args.empty())
+    {
+        return FailNonThrowing(source, "E0835", std::move(message), span);
+    }
+    Diagnostic diag;
+    diag.m_Code = "E0835";
+    diag.m_Message = std::move(message);
+    diag.m_Span = span;
+    diag.m_Location = source.Locate(span);
+    std::string argsText;
+    for (size_t i = 0; i < args.size(); ++i)
+    {
+        if (i > 0)
+        {
+            argsText += ", ";
+        }
+        argsText += DisplayType(args[i]);
+    }
+    const std::string k_InstNote = "instantiation: " + fn.m_Name + "<" + argsText + ">";
+    diag.m_Related.emplace_back(*diag.m_Location, k_InstNote);
+    auto& facts = diag.m_Facts.emplace();
+    facts.m_Notes.push_back(k_InstNote);
+    return RecordStop(source, std::move(diag));
+}
+
+auto ExpandConstForEdgeArgs(Program& program, const Function& caller, const std::vector<Type>& rawArgs,
+                            const Bindings& bound, const ConstForRequirements& reqsByFn,
+                            const std::string& siteModuleOverride = {}, bool substituteBase = true)
+    -> std::vector<std::vector<Type>>
+{
+    std::vector<Type> baseArgs;
+    baseArgs.reserve(rawArgs.size());
+    bool hasParam = false;
+    for (const auto& a : rawArgs)
+    {
+        Type sub = substituteBase ? SubstituteGeneric(program, caller, a, bound) : a;
+        if (TypeMentionsParameter(sub))
+        {
+            hasParam = true;
+        }
+        baseArgs.push_back(std::move(sub));
+    }
+    if (!hasParam)
+    {
+        return {std::move(baseArgs)};
+    }
+    const auto k_FoundReqs = reqsByFn.find(&caller);
+    if (k_FoundReqs == reqsByFn.end() || k_FoundReqs->second.empty())
+    {
+        return {std::move(baseArgs)};
+    }
+    const auto& reqs = k_FoundReqs->second;
+    constexpr size_t k_MaxDepth = 16;
+    constexpr size_t k_MaxExpansions = 4096;
+    std::vector<std::vector<Type>> results;
+    std::vector<GenericParam> loopParams;
+    std::vector<Type> loopValues;
+    const auto k_HasBound = [&](std::string_view name) -> bool
+    {
+        for (const auto& p : loopParams)
+        {
+            if (p.m_Name == name)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto k_SubTarget = [&](const Type& target) -> Type
+    {
+        Type t = SubstituteGeneric(program, caller, target, bound);
+        if (!loopParams.empty())
+        {
+            t = SubstituteTypeParams(program, loopParams, loopValues, t);
+        }
+        return t;
+    };
+    const auto k_Expand = [&](auto& self, const std::vector<Type>& curArgs, size_t depth) -> void
+    {
+        if (HasThreadBail() || results.size() >= k_MaxExpansions)
+        {
+            return;
+        }
+        bool curHasParam = false;
+        for (const auto& a : curArgs)
+        {
+            if (TypeMentionsParameter(a))
+            {
+                curHasParam = true;
+                break;
+            }
+        }
+        if (!curHasParam || depth >= k_MaxDepth)
+        {
+            results.push_back(curArgs);
+            return;
+        }
+        std::vector<bool> needed(reqs.size(), false);
+        std::vector<bool> computed(reqs.size(), false);
+        std::vector<Type> targets(reqs.size());
+        for (size_t i = 0; i < reqs.size(); ++i)
+        {
+            const std::string& name = reqs[i].m_Bound.m_Name;
+            if (name.empty() || k_HasBound(name))
+            {
+                continue;
+            }
+            for (const auto& a : curArgs)
+            {
+                if (TypeMentionsParamName(program, a, name))
+                {
+                    needed[i] = true;
+                    break;
+                }
+            }
+        }
+        std::optional<std::string> chosenName;
+        std::vector<size_t> chosenIndices;
+        for (bool grew = true; grew && chosenIndices.empty();)
+        {
+            grew = false;
+            for (size_t i = 0; i < reqs.size(); ++i)
+            {
+                if (!needed[i])
+                {
+                    continue;
+                }
+                if (chosenName && reqs[i].m_Bound.m_Name != *chosenName)
+                {
+                    continue;
+                }
+                if (!computed[i])
+                {
+                    targets[i] = k_SubTarget(reqs[i].m_Target);
+                    if (HasThreadBail())
+                    {
+                        return;
+                    }
+                    computed[i] = true;
+                }
+                if (!TypeMentionsParameter(targets[i]))
+                {
+                    if (!chosenName)
+                    {
+                        chosenName = reqs[i].m_Bound.m_Name;
+                    }
+                    chosenIndices.push_back(i);
+                }
+            }
+            if (!chosenIndices.empty())
+            {
+                break;
+            }
+            for (size_t j = 0; j < reqs.size(); ++j)
+            {
+                if (!needed[j] || !computed[j])
+                {
+                    continue;
+                }
+                for (size_t k = 0; k < reqs.size(); ++k)
+                {
+                    const std::string& name = reqs[k].m_Bound.m_Name;
+                    if (needed[k] || name.empty() || k_HasBound(name))
+                    {
+                        continue;
+                    }
+                    if (TypeMentionsParamName(program, targets[j], name))
+                    {
+                        needed[k] = true;
+                        grew = true;
+                    }
+                }
+            }
+        }
+        if (chosenIndices.empty())
+        {
+            results.push_back(curArgs);
+            return;
+        }
+        for (const size_t k_Idx : chosenIndices)
+        {
+            if (HasThreadBail() || results.size() >= k_MaxExpansions)
+            {
+                break;
+            }
+            const ProgramConstForReq& req = reqs[k_Idx];
+            const Type& target = targets[k_Idx];
+            const std::vector<GenericParam> k_OneParam{req.m_Bound};
+            std::vector<Type> oneVal(1);
+            loopParams.push_back(req.m_Bound);
+            loopValues.emplace_back();
+            const auto k_VisitField = [&](const Type& fieldType) -> void
+            {
+                if (HasThreadBail() || results.size() >= k_MaxExpansions)
+                {
+                    return;
+                }
+                if (!ConstForBoundMiss(program, req.m_Bound, fieldType).empty() || HasThreadBail())
+                {
+                    return;
+                }
+                oneVal[0] = fieldType;
+                loopValues.back() = fieldType;
+                std::vector<Type> nextArgs;
+                nextArgs.reserve(curArgs.size());
+                for (const auto& a : curArgs)
+                {
+                    nextArgs.push_back(SubstituteTypeParams(program, k_OneParam, oneVal, a));
+                    if (HasThreadBail())
+                    {
+                        return;
+                    }
+                }
+                self(self, nextArgs, depth + 1);
+            };
+            if (req.m_IsEnum)
+            {
+                if (const auto k_Found = program.m_Enumerations->find(target.m_Name);
+                    k_Found != program.m_Enumerations->end())
+                {
+                    for (const auto& variant : k_Found->second->m_Variants)
+                    {
+                        if (variant.m_Inactive || HasThreadBail() || results.size() >= k_MaxExpansions)
+                        {
+                            continue;
+                        }
+                        for (const auto& field : variant.m_Fields)
+                        {
+                            const Type k_FieldType =
+                                (!k_Found->second->m_Generics.empty() && target.m_Params && !target.m_Params->empty())
+                                    ? SubstituteTypeParams(program, k_Found->second->m_Generics, *target.m_Params,
+                                                           field.m_Type)
+                                    : field.m_Type;
+                            if (HasThreadBail())
+                            {
+                                break;
+                            }
+                            k_VisitField(k_FieldType);
+                            if (HasThreadBail() || results.size() >= k_MaxExpansions)
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            else
+            {
+                if (const auto k_Found = program.m_Structures->find(target.m_Name);
+                    k_Found != program.m_Structures->end())
+                {
+                    const std::string& siteModule = siteModuleOverride.empty() ? req.m_SiteModule : siteModuleOverride;
+                    for (const auto& field : k_Found->second->m_Fields)
+                    {
+                        if (!MetaFieldVisible(*k_Found->second, field, siteModule))
+                        {
+                            continue;
+                        }
+                        const Type k_FieldType =
+                            (!k_Found->second->m_Generics.empty() && target.m_Params && !target.m_Params->empty())
+                                ? SubstituteTypeParams(program, k_Found->second->m_Generics, *target.m_Params,
+                                                       field.m_Type)
+                                : field.m_Type;
+                        if (HasThreadBail())
+                        {
+                            break;
+                        }
+                        k_VisitField(k_FieldType);
+                        if (HasThreadBail() || results.size() >= k_MaxExpansions)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+            loopParams.pop_back();
+            loopValues.pop_back();
+        }
+    };
+    k_Expand(k_Expand, baseArgs, 0);
+    return results;
+}
+
 auto CheckDeferredAssertsForFn(Program& program, Lowering::IrTypes& assertTypes, const StaticAssertMap& assertsByFn,
-                               const Function& fn, const std::vector<Type>& args, Source& source, Span span,
-                               const std::string& where, bool openArgs) -> SemaBailKind
+                               const ConstForRequirements& reqsByFn, const Function& fn, const std::vector<Type>& args,
+                               Source& source, Span span, const std::string& where, bool openArgs,
+                               const std::string& siteModuleOverride = {}) -> SemaBailKind
 {
     const auto k_Found = assertsByFn.find(&fn);
     if (k_Found == assertsByFn.end())
@@ -67,9 +486,100 @@ auto CheckDeferredAssertsForFn(Program& program, Lowering::IrTypes& assertTypes,
             }
         }
     }
+    const auto k_FoundReqs = openArgs ? reqsByFn.end() : reqsByFn.find(&fn);
     for (const ProgramStaticAssertReq* req : k_Found->second)
     {
         const auto k_Hooks = ConstGenericsOf(program, assertTypes, req->m_SiteModule);
+        if (!openArgs && k_FoundReqs != reqsByFn.end() && !k_FoundReqs->second.empty())
+        {
+            std::vector<GenericParam> extraParams;
+            std::vector<Type> probeArgs;
+            for (const auto& cfReq : k_FoundReqs->second)
+            {
+                const std::string& name = cfReq.m_Bound.m_Name;
+                if (name.empty() || !ExprMentionsParamName(program, *req->m_Condition, name))
+                {
+                    continue;
+                }
+                bool seen = false;
+                for (const auto& p : extraParams)
+                {
+                    if (p.m_Name == name)
+                    {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (!seen)
+                {
+                    extraParams.push_back(cfReq.m_Bound);
+                    Type probe{name};
+                    probe.m_Form = Type::Form::Parameter;
+                    probeArgs.push_back(std::move(probe));
+                }
+            }
+            if (!probeArgs.empty())
+            {
+                const Bindings k_Bound(args.begin(), args.end());
+                const auto k_Expanded =
+                    ExpandConstForEdgeArgs(program, fn, probeArgs, k_Bound, reqsByFn, siteModuleOverride, false);
+                if (HasThreadBail())
+                {
+                    return CurrentThreadBail();
+                }
+                const size_t k_Prefix = fn.m_Generics.size() < args.size() ? fn.m_Generics.size() : args.size();
+                Function tempFn;
+                tempFn.m_Name = fn.m_Name;
+                tempFn.m_Generics.reserve(k_Prefix + extraParams.size());
+                for (size_t i = 0; i < k_Prefix; ++i)
+                {
+                    tempFn.m_Generics.push_back(fn.m_Generics[i]);
+                }
+                tempFn.m_Generics.insert(tempFn.m_Generics.end(), extraParams.begin(), extraParams.end());
+                for (const auto& expanded : k_Expanded)
+                {
+                    bool stillParam = false;
+                    for (const auto& a : expanded)
+                    {
+                        if (TypeMentionsParameter(a))
+                        {
+                            stillParam = true;
+                            break;
+                        }
+                    }
+                    if (stillParam)
+                    {
+                        continue;
+                    }
+                    std::vector<Type> extArgs;
+                    extArgs.reserve(k_Prefix + expanded.size());
+                    for (size_t i = 0; i < k_Prefix; ++i)
+                    {
+                        extArgs.push_back(args[i]);
+                    }
+                    extArgs.insert(extArgs.end(), expanded.begin(), expanded.end());
+                    const auto k_Outcome = ConstEval::ExpressionIn(
+                        *req->m_Condition,
+                        [&](const Expr& call)
+                        {
+                            return ConstCalleeOf(program, call, false);
+                        },
+                        k_Hooks, tempFn, extArgs);
+                    if (!k_Outcome.m_Error.empty() || !k_Outcome.m_Value)
+                    {
+                        return FailStaticAssert(
+                            source, span, where + ": static_assert condition is not a constant: " + req->m_Message,
+                            tempFn, extArgs);
+                    }
+                    if (*k_Outcome.m_Value == 0)
+                    {
+                        return FailStaticAssert(source, span, where + ": static_assert failed: " + req->m_Message,
+                                                tempFn, extArgs);
+                    }
+                }
+                continue;
+            }
+        }
         const auto k_Outcome = ConstEval::ExpressionIn(
             *req->m_Condition,
             [&](const Expr& call)
@@ -83,20 +593,20 @@ auto CheckDeferredAssertsForFn(Program& program, Lowering::IrTypes& assertTypes,
         }
         if (!k_Outcome.m_Error.empty() || !k_Outcome.m_Value)
         {
-            return FailNonThrowing(source, "E0835",
-                                   where + ": static_assert condition is not a constant: " + req->m_Message, span);
+            return FailStaticAssert(source, span,
+                                    where + ": static_assert condition is not a constant: " + req->m_Message, fn, args);
         }
         if (*k_Outcome.m_Value == 0)
         {
-            return FailNonThrowing(source, "E0835", where + ": static_assert failed: " + req->m_Message, span);
+            return FailStaticAssert(source, span, where + ": static_assert failed: " + req->m_Message, fn, args);
         }
     }
     return SemaBailKind::None;
 }
 
 auto CheckConcreteStaticAsserts(
-    Program& program, const StaticAssertMap& assertsByFn, const GenericCallEdges& edgesByFn,
-    const VerdictBypassContext* bypass,
+    Program& program, const StaticAssertMap& assertsByFn, const ConstForRequirements& reqsByFn,
+    const GenericCallEdges& edgesByFn, const VerdictBypassContext* bypass,
     const std::function<void(const std::function<void(std::span<const ConcreteGenericCall>)>&)>& visit) -> SemaBailKind
 {
     if (assertsByFn.empty())
@@ -133,6 +643,36 @@ auto CheckConcreteStaticAsserts(
             }
         }
     }
+    std::unordered_set<const Function*> reachesConstFor;
+    if (bypass && !reqsByFn.empty())
+    {
+        // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+        for (const auto& [k_Fn, k_Unused] : reqsByFn)
+        {
+            reachesConstFor.insert(k_Fn);
+        }
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+            for (const auto& [k_Caller, k_Edges] : edgesByFn)
+            {
+                if (reachesConstFor.count(k_Caller) != 0)
+                {
+                    continue;
+                }
+                for (const auto& edge : k_Edges)
+                {
+                    if (reachesConstFor.count(edge.m_Callee) != 0)
+                    {
+                        reachesConstFor.insert(k_Caller);
+                        grew = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
     Lowering::IrTypes assertTypes;
     std::set<std::pair<const Function*, std::string>> visited;
     SemaBailKind bail = SemaBailKind::None;
@@ -149,7 +689,7 @@ auto CheckConcreteStaticAsserts(
                 {
                     continue;
                 }
-                if (bypass)
+                if (bypass && reachesConstFor.count(call.m_Fn) == 0)
                 {
                     if (bypass->CachedPass(*call.m_Fn, call.m_Args, edgesByFn))
                     {
@@ -180,15 +720,18 @@ auto CheckConcreteStaticAsserts(
                             {
                                 continue;
                             }
-                            if (const auto k_Bail = CheckDeferredAssertsForFn(
-                                    program, assertTypes, assertsByFn, *k_Fn, k_CurArgs, *call.m_Unit->m_Source,
-                                    call.m_CallSpan,
-                                    "in call to '" + call.m_Fn->m_Name + "'" +
-                                        (k_Fn == call.m_Fn ? std::string() : " (through '" + k_Fn->m_Name + "')"),
-                                    false);
-                                k_Bail != SemaBailKind::None)
+                            if (assertsByFn.find(k_Fn) != assertsByFn.end())
                             {
-                                return k_Bail;
+                                const std::string k_Where =
+                                    "in call to '" + call.m_Fn->m_Name + "'" +
+                                    (k_Fn == call.m_Fn ? std::string() : " (through '" + k_Fn->m_Name + "')");
+                                if (const auto k_Bail = CheckDeferredAssertsForFn(
+                                        program, assertTypes, assertsByFn, reqsByFn, *k_Fn, k_CurArgs,
+                                        *call.m_Unit->m_Source, call.m_CallSpan, k_Where, false);
+                                    k_Bail != SemaBailKind::None)
+                                {
+                                    return k_Bail;
+                                }
                             }
                             const auto k_FoundEdges = edgesByFn.find(k_Fn);
                             if (k_FoundEdges == edgesByFn.end())
@@ -202,13 +745,11 @@ auto CheckConcreteStaticAsserts(
                                 {
                                     continue;
                                 }
-                                std::vector<Type> nextArgs;
-                                nextArgs.reserve(edge.m_Args.size());
-                                for (const auto& a : edge.m_Args)
+                                for (auto& nextArgs :
+                                     ExpandConstForEdgeArgs(program, *k_Fn, edge.m_Args, k_Bound, reqsByFn))
                                 {
-                                    nextArgs.push_back(SubstituteGeneric(program, *k_Fn, a, k_Bound));
+                                    worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
                                 }
-                                worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
                             }
                         }
                         return SemaBailKind::None;
@@ -1033,9 +1574,9 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                 [&]() -> SemaBailKind
                 {
                     return CheckDeferredAssertsForFn(
-                        program, assertTypes, assertsByFn, *use.m_DefaultTemplate, openArgs, *use.m_Unit->m_Source,
-                        use.m_Span, "in conformance " + DisplayType(use.m_Target) + " impl " + use.m_Interface->m_Name,
-                        true);
+                        program, assertTypes, assertsByFn, reqsByFn, *use.m_DefaultTemplate, openArgs,
+                        *use.m_Unit->m_Source, use.m_Span,
+                        "in conformance " + DisplayType(use.m_Target) + " impl " + use.m_Interface->m_Name, true);
                 });
             if (k_Outcome.m_Bail != SemaBailKind::None)
             {
@@ -1176,9 +1717,14 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                                 siteMod);
                         }
                     }
+                    const std::string k_SiteMod = (k_Fn->m_DefaultBodyTemplate && k_BothKinds && use.m_Unit)
+                                                      ? use.m_Unit->m_Module.m_Name
+                                                      : std::string{};
                     if (const auto k_Bail = CheckDeferredAssertsForFn(
-                            program, assertTypes, assertsByFn, *k_Fn, k_CurArgs, *use.m_Unit->m_Source, use.m_Span,
-                            "in conformance " + DisplayType(use.m_Target) + " impl " + use.m_Interface->m_Name, false);
+                            program, assertTypes, assertsByFn, reqsByFn, *k_Fn, k_CurArgs, *use.m_Unit->m_Source,
+                            use.m_Span,
+                            "in conformance " + DisplayType(use.m_Target) + " impl " + use.m_Interface->m_Name, false,
+                            k_SiteMod);
                         k_Bail != SemaBailKind::None)
                     {
                         return k_Bail;
@@ -1187,38 +1733,36 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                     {
                         for (const auto& edge : k_FoundEdges->second)
                         {
-                            std::vector<Type> nextArgs;
-                            nextArgs.reserve(edge.m_Args.size());
-                            for (const auto& a : edge.m_Args)
+                            for (auto& nextArgs :
+                                 ExpandConstForEdgeArgs(program, *k_Fn, edge.m_Args, bound, reqsByFn, k_SiteMod))
                             {
-                                nextArgs.push_back(SubstituteGeneric(program, *k_Fn, a, bound));
-                            }
-                            for (size_t k = 0; k < nextArgs.size() && k < edge.m_Callee->m_Generics.size(); ++k)
-                            {
-                                if (edge.m_Callee->m_Generics[k].m_RecordBound && !TypeMentionsParameter(nextArgs[k]) &&
-                                    !IsMetaRecord(program, nextArgs[k]))
+                                for (size_t k = 0; k < nextArgs.size() && k < edge.m_Callee->m_Generics.size(); ++k)
                                 {
-                                    return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
-                                                           "in conformance " + DisplayType(use.m_Target) + " impl " +
-                                                               use.m_Interface->m_Name + ": type " +
-                                                               DisplayType(nextArgs[k]) +
-                                                               " does not implement meta::Record (expected a "
-                                                               "`struct` or `c struct`)",
-                                                           use.m_Span);
+                                    if (edge.m_Callee->m_Generics[k].m_RecordBound &&
+                                        !TypeMentionsParameter(nextArgs[k]) && !IsMetaRecord(program, nextArgs[k]))
+                                    {
+                                        return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
+                                                               "in conformance " + DisplayType(use.m_Target) +
+                                                                   " impl " + use.m_Interface->m_Name + ": type " +
+                                                                   DisplayType(nextArgs[k]) +
+                                                                   " does not implement meta::Record (expected a "
+                                                                   "`struct` or `c struct`)",
+                                                               use.m_Span);
+                                    }
+                                    if (edge.m_Callee->m_Generics[k].m_EnumBound &&
+                                        !TypeMentionsParameter(nextArgs[k]) && !IsMetaEnum(program, nextArgs[k]))
+                                    {
+                                        return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
+                                                               "in conformance " + DisplayType(use.m_Target) +
+                                                                   " impl " + use.m_Interface->m_Name + ": type " +
+                                                                   DisplayType(nextArgs[k]) +
+                                                                   " does not implement meta::Enum (expected an "
+                                                                   "`enum`)",
+                                                               use.m_Span);
+                                    }
                                 }
-                                if (edge.m_Callee->m_Generics[k].m_EnumBound && !TypeMentionsParameter(nextArgs[k]) &&
-                                    !IsMetaEnum(program, nextArgs[k]))
-                                {
-                                    return FailNonThrowing(*use.m_Unit->m_Source, "E0102",
-                                                           "in conformance " + DisplayType(use.m_Target) + " impl " +
-                                                               use.m_Interface->m_Name + ": type " +
-                                                               DisplayType(nextArgs[k]) +
-                                                               " does not implement meta::Enum (expected an "
-                                                               "`enum`)",
-                                                           use.m_Span);
-                                }
+                                worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
                             }
-                            worklist.emplace_back(edge.m_Callee, std::move(nextArgs));
                         }
                     }
                 }
@@ -1520,7 +2064,7 @@ void CheckDeferredBodyObligations(Program& program, const PhaseUnits& units,
     if (!assertsByFn.empty())
     {
         const VerdictBypassContext k_AssertBypassCtx(program);
-        if (k_CheckBail(CheckConcreteStaticAsserts(program, assertsByFn, edgesByFn, &k_AssertBypassCtx,
+        if (k_CheckBail(CheckConcreteStaticAsserts(program, assertsByFn, reqsByFn, edgesByFn, &k_AssertBypassCtx,
                                                    [&](const auto& checkCalls)
                                                    {
                                                        for (const auto& entry : unitChecks)
@@ -1584,7 +2128,7 @@ auto CheckDirtyDeferredObligations(Program& program,
     {
         assertsByFn[req.m_Fn].push_back(&req);
     }
-    if (const auto k_Bail = CheckConcreteStaticAsserts(program, assertsByFn, edgesByFn, nullptr,
+    if (const auto k_Bail = CheckConcreteStaticAsserts(program, assertsByFn, reqsByFn, edgesByFn, nullptr,
                                                        [&](const auto& checkCalls)
                                                        {
                                                            for (const auto& calls : concreteCallLists)

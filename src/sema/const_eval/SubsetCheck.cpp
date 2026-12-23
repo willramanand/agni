@@ -204,7 +204,7 @@ struct Subset
         }
         // Folded constants returned above; any other name must be a parameter or local
         // (the Machine reads only those), not a `static` / global.
-        if (e.m_Kind == Expr::Kind::Name && !m_Locals.contains(e.m_Symbol))
+        if (e.m_Kind == Expr::Kind::Name && !m_Locals.contains(e.m_Symbol) && !e.m_BoundInterface)
         {
             Refuse(e.m_Span, "a read of non-constant '" + e.m_Text + "'");
             return;
