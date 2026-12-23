@@ -305,26 +305,26 @@ fn main(): i32 {
         return list.len();
     }) == 3, "len after pushes");
 
-    // Multiple shared borrows coexist; try_borrow_mut returns null until all drop.
+    // Multiple shared borrows coexist; borrow_mut_if_free returns null until all drop.
     {
         let r1 = state.get().borrow();
         let r2 = other.get().borrow();
         assert(r1.len() == 3, "deref r1");
         assert(r2.deref()[0] == 1 && r2.get()[1] == 2 && r1.deref()[2] == 3, "shared reads");
-        assert(state.get().try_borrow_mut() == null, "try_borrow_mut blocked by shared borrows");
+        assert(state.get().borrow_mut_if_free() == null, "borrow_mut_if_free blocked by shared borrows");
     }
 
-    // Exclusive borrow blocks both try_borrow and try_borrow_mut until dropped.
+    // Exclusive borrow blocks both borrow_if_free and borrow_mut_if_free until dropped.
     {
         var w = state.get().borrow_mut();
         w.push(4);
         w.deref_mut()[0] = 10;
-        assert(other.get().try_borrow() == null, "try_borrow blocked by RefMut");
-        assert(other.get().try_borrow_mut() == null, "try_borrow_mut blocked by RefMut");
+        assert(other.get().borrow_if_free() == null, "borrow_if_free blocked by RefMut");
+        assert(other.get().borrow_mut_if_free() == null, "borrow_mut_if_free blocked by RefMut");
         assert(w.get().len() == 4, "RefMut get");
         assert(w.get_mut()[0] == 10, "RefMut get_mut");
     }
-    assert(state.get().try_borrow() != null, "shared borrow succeeds after RefMut drop");
+    assert(state.get().borrow_if_free() != null, "shared borrow succeeds after RefMut drop");
 
     // replace, swap (including self-swap no-op), get_mut, and into_inner on linear T.
     var list_cell = RefCell::new(ArrayList<u32>::new());

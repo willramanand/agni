@@ -457,9 +457,9 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `RefCell` | struct | `pub struct RefCell<linear T: Owned>: not Share` | A mutable memory location with dynamically checked borrow rules. |
 | `fn` | const | `pub const fn RefCell::new(value: T): Self` | Creates a new unborrowed `RefCell` holding `value`. |
 | `RefCell.borrow` | fn | `pub fn RefCell.borrow(): Ref<T>` | Immutably borrows the wrapped value. |
-| `RefCell.try_borrow` | fn | `pub fn RefCell.try_borrow(): Ref<T>?` | Immutably borrows the wrapped value, returning `null` if it is currently mutably borrowed. |
+| `RefCell.borrow_if_free` | fn | `pub fn RefCell.borrow_if_free(): Ref<T>?` | Immutably borrows the wrapped value, returning `null` if it is currently mutably borrowed. |
 | `RefCell.borrow_mut` | fn | `pub fn RefCell.borrow_mut(): RefMut<T>` | Mutably borrows the wrapped value. |
-| `RefCell.try_borrow_mut` | fn | `pub fn RefCell.try_borrow_mut(): RefMut<T>?` | Mutably borrows the wrapped value, returning `null` if any borrow is currently live. |
+| `RefCell.borrow_mut_if_free` | fn | `pub fn RefCell.borrow_mut_if_free(): RefMut<T>?` | Mutably borrows the wrapped value, returning `null` if any borrow is currently live. |
 | `RefCell.with` | fn | `pub fn RefCell.with<R, F: FnOnce(&T): R>(f: F): R` | Runs `f` with a shared reference to the wrapped value under a shared borrow and returns its result. |
 | `RefCell.with_mut` | fn | `pub fn RefCell.with_mut<R, F: FnOnce(&mut T): R>(f: F): R` | Runs `f` with a mutable reference to the wrapped value under an exclusive borrow and returns its result. |
 | `RefCell.replace` | fn | `pub fn RefCell.replace(value: T): T` | Replaces the wrapped value with `value`, returning the old value. |

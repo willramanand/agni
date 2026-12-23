@@ -58,7 +58,7 @@ auto BorrowChecker::EvaluateCall(const Expr& e, State& state) -> Value
             return false;
         }
         const auto& unit = *m_Program.m_Units[k_Rv.m_CalleeUnit];
-        if (!unit.m_ShippedStd || unit.m_Module.m_Name != "std.result")
+        if (!unit.m_ShippedStd)
         {
             return false;
         }

@@ -12,12 +12,6 @@ import std::memory::core as memory;
 import std::ops::Deref;
 import std::ops::DerefMut;
 
-/// Zero-sized marker whose explicit `not Share, not Transfer` opt-outs keep borrow guards on one thread.
-struct GuardMarker: not Share, not Transfer {}
-
-/// Maximum concurrent shared borrow count (`isize::MAX`).
-const MAX_BORROWS: isize = 9223372036854775807;
-
 /// A mutable slot usable through a shared `&`.
 pub struct Cell<T> {
     inner: InteriorMut<T>;
@@ -76,6 +70,12 @@ pub move fn Cell.into_inner(): T {
     }
 }
 
+/// Zero-sized marker whose explicit `not Share, not Transfer` opt-outs keep borrow guards on one thread.
+struct GuardMarker: not Share, not Transfer {}
+
+/// Maximum concurrent shared borrow count (`isize::MAX`).
+const MAX_BORROWS: isize = 9223372036854775807;
+
 /// A mutable memory location with dynamically checked borrow rules.
 ///
 /// Multiple shared borrows (`borrow`) or a single exclusive borrow (`borrow_mut`) may be live at
@@ -108,7 +108,7 @@ pub fn RefCell.borrow(): Ref<T> {
 
 /// Immutably borrows the wrapped value, returning `null` if it is currently mutably borrowed.
 /// Panics if the shared borrow count would overflow.
-pub fn RefCell.try_borrow(): Ref<T>? {
+pub fn RefCell.borrow_if_free(): Ref<T>? {
     let state = self.borrow_state.get();
     if (state < 0) {
         return null;
@@ -133,7 +133,7 @@ pub fn RefCell.borrow_mut(): RefMut<T> {
 }
 
 /// Mutably borrows the wrapped value, returning `null` if any borrow is currently live.
-pub fn RefCell.try_borrow_mut(): RefMut<T>? {
+pub fn RefCell.borrow_mut_if_free(): RefMut<T>? {
     let state = self.borrow_state.get();
     if (state != 0) {
         return null;
