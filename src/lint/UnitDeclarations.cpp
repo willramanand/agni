@@ -57,6 +57,7 @@ void CollectLinkedModulesExpr(const Expr* e, std::unordered_set<std::string_view
         }
     }
     CollectLinkedModulesExpr(e->m_Count.get(), out);
+    CollectLinkedModulesExpr(e->m_UpdateBase.Get(), out);
     for (const auto& a : e->m_Args)
     {
         CollectLinkedModulesExpr(a.Get(), out);

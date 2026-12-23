@@ -18,7 +18,7 @@ static_assert(alignof(Expr) >= 8, "Expr alignment must leave AstPtr tag bit 0 cl
 static_assert(alignof(Stmt) >= 8, "Stmt alignment must leave AstPtr tag bit 0 clear");
 static_assert(alignof(MatchArm) >= 8, "MatchArm alignment must leave AstPtr tag bit 0 clear");
 #if defined(_MSVC_STL_VERSION) && defined(_WIN64) && _ITERATOR_DEBUG_LEVEL == 2
-static_assert(sizeof(Expr) == 640, "Expr changed: copy new fields in clone_expr_heap and update sizeof pins");
+static_assert(sizeof(Expr) == 664, "Expr changed: copy new fields in clone_expr_heap and update sizeof pins");
 static_assert(sizeof(Stmt) == 312, "Stmt changed: copy new fields in clone_stmt_heap and update sizeof pins");
 static_assert(sizeof(MatchArm) == 496, "MatchArm changed: copy new fields in clone_arm_heap and update "
                                        "sizeof pins");
@@ -74,6 +74,10 @@ auto ExprHasArenaNodes(const Expr* e, size_t depth, size_t maxDepth) -> bool
         {
             return true;
         }
+    }
+    if (e->m_UpdateBase.IsArena() || ExprHasArenaNodes(e->m_UpdateBase.Get(), depth + 1, maxDepth))
+    {
+        return true;
     }
     for (const auto& arm : e->m_Arms)
     {
@@ -288,6 +292,8 @@ auto CloneExprHeap(const Expr& src, size_t depth, size_t maxDepth) -> E
     {
         out->m_Arms.push_back(arm ? CloneArmHeap(*arm, depth + 1, maxDepth) : nullptr);
     }
+    out->m_UpdateBase = src.m_UpdateBase ? CloneExprHeap(*src.m_UpdateBase, depth + 1, maxDepth) : nullptr;
+    out->m_UpdateBaseSpan = src.m_UpdateBaseSpan;
     out->m_Count = src.m_Count;
     out->m_Type = src.m_Type;
     out->m_CastType = src.m_CastType;

@@ -370,6 +370,10 @@ private:
                 Expression(*arg, k_ChildAddress);
             }
         }
+        if (e.m_UpdateBase)
+        {
+            Expression(*e.m_UpdateBase, k_ChildAddress);
+        }
         // R4b b7 (D745) + D765: `&t` of any borrow-carrying value (ref struct,
         // reference, view) reads t's loans (the reference carries them); an
         // assignment's target root does not (it is overwritten), unless it is a ref

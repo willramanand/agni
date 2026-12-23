@@ -55,6 +55,15 @@ auto Instantiator::FinishClone(const Expr& e, E c) -> E
             return MakeExpr();
         }
     }
+    if (e.m_UpdateBase)
+    {
+        c->m_UpdateBase = Clone(*e.m_UpdateBase);
+        c->m_UpdateBaseSpan = e.m_UpdateBaseSpan;
+        if (Bailed())
+        {
+            return MakeExpr();
+        }
+    }
     c->m_Count = e.m_Count;
     c->m_Type = Substitute(e.m_Type);
     c->m_CastType = Substitute(e.m_CastType);

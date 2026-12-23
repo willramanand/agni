@@ -234,6 +234,10 @@ auto ExprReferencesClosure(const Expr& e, const std::unordered_set<std::string_v
     {
         return true;
     }
+    if (e.m_UpdateBase && ExprReferencesClosure(*e.m_UpdateBase, closures))
+    {
+        return true;
+    }
     for (const auto& arm : e.m_Arms)
     {
         if (!arm)

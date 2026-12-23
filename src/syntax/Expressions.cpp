@@ -85,9 +85,32 @@ void Parser::ParseInitializer(Expr& e)
         do
         {
             if (At(".."))
-            { // RF1.a (D1026): `{ a: 1, .. }` = the rest take defaults
-                Take();
-                e.m_RestDefaults = true;
+            { // RF1.a (D1026): `{ a: 1, .. }` = the rest take defaults;
+              // FR-274: `{ a: 1, ..base }` = copy update from `base`
+                const auto k_DotDot = Take();
+                if (At("}") || At(","))
+                {
+                    e.m_RestDefaults = true;
+                    break;
+                }
+                if (e.m_Args.empty())
+                {
+                    Fail("E0003", "copy update '..base' requires at least one explicit field override",
+                         k_DotDot.m_Span);
+                    return;
+                }
+                e.m_UpdateBase = ParseExpression();
+                if (m_Stopped || !e.m_UpdateBase)
+                {
+                    return;
+                }
+                e.m_UpdateBaseSpan = {k_DotDot.m_Span.m_Start, e.m_UpdateBase->m_Span.m_End};
+                if (Eat(",") && !At("}"))
+                {
+                    Fail("E0003", "copy update '..base' must be the final entry in a struct initializer",
+                         Peek().m_Span);
+                    return;
+                }
                 break;
             }
             const auto k_Field = ParseIdentifier();
@@ -121,6 +144,18 @@ void Parser::ParseInitializer(Expr& e)
     }
     e.m_Span.m_End = k_Rbrace.m_Span.m_End;
     TreeLimit(e);
+    if (!m_Stopped && e.m_UpdateBase)
+    {
+        e.m_TreeDepth = std::max(e.m_TreeDepth, e.m_UpdateBase->m_TreeDepth + 1);
+        if (e.m_TreeDepth > k_Limits.m_Expression)
+        {
+            Fail("E0002",
+                 "expression tree depth exceeds the compiler's stack-derived limit "
+                 "of " +
+                     std::to_string(k_Limits.m_Expression),
+                 e.m_Span);
+        }
+    }
 }
 
 auto Parser::Synthetic(Expr::Kind kind, std::string text, Span span) -> E

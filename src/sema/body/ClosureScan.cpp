@@ -354,6 +354,10 @@ private:
         {
             Expression(a.Get());
         }
+        if (e->m_UpdateBase)
+        {
+            Expression(e->m_UpdateBase.Get());
+        }
         for (const auto& arm : e->m_Arms)
         {
             Expression(arm->m_Guard.Get());

@@ -219,6 +219,7 @@ void AstEncoder::WriteExpr(const Expr& e)
     k_SetBit(27, e.m_TypeLevelPath);
     k_SetBit(28, e.m_ContextualCall);
     k_SetBit(29, e.m_FieldShorthand);
+    k_SetBit(30, e.m_UpdateBase != nullptr);
     m_W.WriteU32(flags);
 
     uint16_t ext = 0;
@@ -392,6 +393,11 @@ void AstEncoder::WriteExpr(const Expr& e)
     if (ext & (1u << 14u))
     {
         m_W.WriteU8(e.m_SynthesizedDefaults);
+    }
+    if (e.m_UpdateBase != nullptr)
+    {
+        WriteExpr(*e.m_UpdateBase);
+        m_W.WriteSpan(e.m_UpdateBaseSpan);
     }
 }
 

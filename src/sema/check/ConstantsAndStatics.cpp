@@ -185,6 +185,10 @@ auto CompositeValue(const Expr& root) -> bool
                 pending.push_back(arg.Get());
             }
         }
+        if (e.m_UpdateBase)
+        {
+            pending.push_back(e.m_UpdateBase.Get());
+        }
     }
     return false;
 }
@@ -368,11 +372,11 @@ auto Checker::HoldsConstCall(const Expr& e) -> bool
     {
         return true;
     }
-    return std::any_of(e.m_Args.begin(), e.m_Args.end(),
-                       [&](const E& arg)
-                       {
-                           return arg && HoldsConstCall(*arg);
-                       });
+    return (e.m_UpdateBase && HoldsConstCall(*e.m_UpdateBase)) || std::any_of(e.m_Args.begin(), e.m_Args.end(),
+                                                                              [&](const E& arg)
+                                                                              {
+                                                                                  return arg && HoldsConstCall(*arg);
+                                                                              });
 }
 auto Checker::ConstCallee(const Expr& call, bool any) const -> const Function*
 {
@@ -417,11 +421,12 @@ auto Checker::ConstGenerics() -> ConstEval::Generics
 }
 auto Checker::CallsConstFn(const Expr& e) const -> bool
 {
-    return ConstCallee(e, true) || std::any_of(e.m_Args.begin(), e.m_Args.end(),
-                                               [&](const E& arg)
-                                               {
-                                                   return arg && CallsConstFn(*arg);
-                                               });
+    return ConstCallee(e, true) || (e.m_UpdateBase && CallsConstFn(*e.m_UpdateBase)) ||
+           std::any_of(e.m_Args.begin(), e.m_Args.end(),
+                       [&](const E& arg)
+                       {
+                           return arg && CallsConstFn(*arg);
+                       });
 }
 // L-7 slice 3: a const fn's checked body within the v1 subset may run at compile time
 // (const_ready); anything else is E0901 naming the construct.
@@ -456,6 +461,10 @@ void Checker::Spelled(const Expr& e, std::vector<std::string>& calls, std::vecto
         {
             Spelled(*arg, calls, names);
         }
+    }
+    if (e.m_UpdateBase)
+    {
+        Spelled(*e.m_UpdateBase, calls, names);
     }
 }
 void Checker::Spelled(const Stmt& st, std::vector<std::string>& calls, std::vector<std::string>& names)
@@ -597,7 +606,8 @@ auto Checker::HoldsLayoutQuery(const Expr& e) -> bool
     {
         return true;
     }
-    return std::any_of(e.m_Args.begin(), e.m_Args.end(),
+    return (e.m_UpdateBase && HoldsLayoutQuery(*e.m_UpdateBase)) ||
+           std::any_of(e.m_Args.begin(), e.m_Args.end(),
                        [&](const E& arg)
                        {
                            return arg && HoldsLayoutQuery(*arg);
@@ -634,6 +644,11 @@ auto Checker::CloneParsedExpr(const Expr& src) -> E
     for (const auto& arg : src.m_Args)
     {
         copy->m_Args.push_back(arg ? CloneParsedExpr(*arg) : nullptr);
+    }
+    if (src.m_UpdateBase)
+    {
+        copy->m_UpdateBase = CloneParsedExpr(*src.m_UpdateBase);
+        copy->m_UpdateBaseSpan = src.m_UpdateBaseSpan;
     }
     return copy;
 }
@@ -771,7 +786,8 @@ auto Checker::NamesPending(const Expr& e, const std::unordered_set<std::string>&
     {
         return true;
     }
-    return std::any_of(e.m_Args.begin(), e.m_Args.end(),
+    return (e.m_UpdateBase && NamesPending(*e.m_UpdateBase, pending, self)) ||
+           std::any_of(e.m_Args.begin(), e.m_Args.end(),
                        [&](const E& arg)
                        {
                            return arg && NamesPending(*arg, pending, self);
@@ -993,6 +1009,77 @@ auto Checker::StaticAggregate(E& init, const Type& type, uint64_t offset, Global
         }
         return record.m_Fields.size();
     };
+    if (init->m_UpdateBase)
+    {
+        if (record.m_Poisoned)
+        {
+            RecordPoisoned();
+            return false;
+        }
+        const char* reason = nullptr;
+        std::optional<std::unordered_set<std::string_view>> linearSeen;
+        if (record.m_CUnion)
+        {
+            reason = "foreign-layout union";
+        }
+        else if (record.m_CLayout)
+        {
+            reason = "foreign-layout struct";
+        }
+        else if (Layout::PackedCap(record.m_Annotations) != 0)
+        {
+            reason = "packed struct";
+        }
+        else if (std::ranges::any_of(record.m_Fields,
+                                     [](const Field& field)
+                                     {
+                                         return Layout::BitWidth(field) != 0;
+                                     }))
+        {
+            reason = "bitfield struct";
+        }
+        else if (record.m_RefStruct || type.ContainsBorrow())
+        {
+            reason = "borrowed type";
+        }
+        else if (record.m_Linear || HoldsLinear(type, linearSeen))
+        {
+            reason = "linear type";
+        }
+        else if (record.HasDestructor())
+        {
+            reason = "type with a destructor";
+        }
+        else if (record.m_Distinct || record.m_CEnum || record.m_COpaque || record.m_Closure || record.m_AsyncFn)
+        {
+            reason = "not a plain struct";
+        }
+        else if (!type.Copyable())
+        {
+            reason = "non-Copy type";
+        }
+        if (reason)
+        {
+            FailNonthrowing(m_S, "E0102", std::string("this update requires a copyable record (") + reason + ")",
+                            init->m_Span);
+            return false;
+        }
+        if (checkPrivacy && own.m_ModuleName != m_Unit.m_Module.m_Name && !own.m_PublicSymbol)
+        {
+            FailNonthrowing(m_S, "E0111", "containing type is private to module " + own.m_ModuleName, init->m_Span);
+            return false;
+        }
+        if (init->m_UpdateBase->m_Kind == Expr::Kind::Move)
+        {
+            FailNonthrowing(m_S, "E0102", "copy update base is copied and cannot be moved", init->m_UpdateBase->m_Span);
+            return false;
+        }
+        StaticImage(init->m_UpdateBase, type, offset, g);
+        if (Aborted())
+        {
+            return false;
+        }
+    }
     std::vector<bool> given(record.m_Fields.size(), false);
     for (size_t i = 0; i < init->m_FieldNames.size(); ++i)
     {
@@ -1020,8 +1107,18 @@ auto Checker::StaticAggregate(E& init, const Type& type, uint64_t offset, Global
             return false;
         }
         given[k_At] = true;
-        StaticImage(init->m_Args[i], record.m_Fields[k_At].m_Type, offset + RequireFieldOffset(types, *k_Laid, {k_At}),
-                    g);
+        const uint64_t k_FieldOff = offset + RequireFieldOffset(types, *k_Laid, {k_At});
+        if (init->m_UpdateBase)
+        {
+            const auto k_FieldIr = CheckedIrShape(types, m_Program, record.m_Fields[k_At].m_Type, open);
+            const uint64_t k_FieldSize = k_FieldIr ? types.AllocSize(*k_FieldIr) : 0;
+            if (k_FieldOff + k_FieldSize <= g.m_Image.size())
+            {
+                std::fill_n(g.m_Image.begin() + static_cast<std::ptrdiff_t>(k_FieldOff),
+                            static_cast<std::ptrdiff_t>(k_FieldSize), '\0');
+            }
+        }
+        StaticImage(init->m_Args[i], record.m_Fields[k_At].m_Type, k_FieldOff, g);
         if (Aborted())
         {
             return false;
@@ -1031,6 +1128,22 @@ auto Checker::StaticAggregate(E& init, const Type& type, uint64_t offset, Global
     {
         if (given[i])
         {
+            continue;
+        }
+        if (init->m_UpdateBase)
+        {
+            if (checkPrivacy && own.m_ModuleName != m_Unit.m_Module.m_Name &&
+                (!record.m_Fields[i].m_PublicSymbol ||
+                 PackageHidden(m_Program, m_Unit, record.m_Fields[i], own.m_ModuleName)))
+            {
+                const Span k_Span = init->m_UpdateBaseSpan.m_End > init->m_UpdateBaseSpan.m_Start
+                                        ? init->m_UpdateBaseSpan
+                                        : init->m_Span;
+                FailNonthrowing(m_S, "E0111",
+                                "field '" + record.m_Fields[i].m_Name + "' is private to module " + own.m_ModuleName,
+                                k_Span);
+                return false;
+            }
             continue;
         }
         auto value = FieldDefault(own, i, init->m_Span);
@@ -1151,6 +1264,13 @@ auto Checker::NonConstantElement(const Expr& e) -> const Expr*
                 return &e;
             }
             if (const Expr* bad = NonConstantElement(*arg))
+            {
+                return bad;
+            }
+        }
+        if (e.m_UpdateBase)
+        {
+            if (const Expr* bad = NonConstantElement(*e.m_UpdateBase))
             {
                 return bad;
             }

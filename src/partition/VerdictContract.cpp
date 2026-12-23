@@ -151,6 +151,11 @@ void HashAstStructural(Hasher& h, const Stmt& root)
                     HashExpression(*a);
                 }
             }
+            VerdictU64(m_H, static_cast<uint64_t>(e.m_UpdateBase ? 1 : 0));
+            if (e.m_UpdateBase)
+            {
+                HashExpression(*e.m_UpdateBase);
+            }
             VerdictU64(m_H, e.m_Arms.size());
             for (const auto& arm : e.m_Arms)
             {

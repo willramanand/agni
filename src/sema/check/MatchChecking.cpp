@@ -2051,6 +2051,13 @@ auto Checker::GuardMove(const Expr& e) -> const Expr*
             return found;
         }
     }
+    if (e.m_UpdateBase)
+    {
+        if (const Expr* found = GuardMove(*e.m_UpdateBase))
+        {
+            return found;
+        }
+    }
     return nullptr;
 }
 void Checker::MatchGuard(MatchArm& arm)

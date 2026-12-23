@@ -216,6 +216,10 @@ struct Subset
                 Expression(*arg);
             }
         }
+        if (e.m_UpdateBase)
+        {
+            Expression(*e.m_UpdateBase);
+        }
     }
     void Statement(const Stmt& st)
     {

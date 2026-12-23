@@ -480,12 +480,14 @@ void CheckCallableHygieneUnit(const Program& program, const Unit& unit, std::vec
                         total = satAdd(total, self(self, e->m_Args[aIdx].Get()));
                     }
                     total = satAdd(total, self(self, e->m_Count.get()));
+                    total = satAdd(total, self(self, e->m_UpdateBase.Get()));
                     return total;
                 }
                 if (e->m_Kind == Expr::Kind::Match)
                 {
                     uint8_t total = 0;
                     total = satAdd(total, self(self, e->m_Count.get()));
+                    total = satAdd(total, self(self, e->m_UpdateBase.Get()));
                     for (const auto& arg : e->m_Args)
                     {
                         total = satAdd(total, self(self, arg.Get()));
@@ -510,6 +512,7 @@ void CheckCallableHygieneUnit(const Program& program, const Unit& unit, std::vec
                     return satAdd(total, armMax);
                 }
                 uint8_t total = self(self, e->m_Count.get());
+                total = satAdd(total, self(self, e->m_UpdateBase.Get()));
                 for (const auto& arg : e->m_Args)
                 {
                     total = satAdd(total, self(self, arg.Get()));

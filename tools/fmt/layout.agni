@@ -3468,13 +3468,27 @@ fn precedence(src: StringView, p: &mut Layout): u32 {
     return 0;
 }
 
-// `initializer`: after its `{` (already marked List and taken): `name[: expr], ... [..]` up to `}`.
+// `initializer`: after its `{` (already marked List and taken): `name[: expr], ... [.. [expr]]` up to `}`.
 fn initializer(src: StringView, p: &mut Layout) {
     let saved_ds = p.disallow_shorthand;
     p.disallow_shorthand = false;
+    var has_field = false;
     if (at(src, p, "}") == false) {
         while (p.failed == 0) {
             if (eat(src, p, "..")) {
+                if (at(src, p, "}") == false && at(src, p, ",") == false) {
+                    if (has_field == false) {
+                        fail(p);
+                        p.disallow_shorthand = saved_ds;
+                        return;
+                    }
+                    expression(src, p, 1, true, false);
+                    if (eat(src, p, ",") && at(src, p, "}") == false) {
+                        fail(p);
+                        p.disallow_shorthand = saved_ds;
+                        return;
+                    }
+                }
                 break;
             }
             identifier(src, p);
@@ -3486,6 +3500,7 @@ fn initializer(src: StringView, p: &mut Layout) {
                 need(src, p, ":");
                 expression(src, p, 1, true, false);
             }
+            has_field = true;
             if (eat(src, p, ",") == false || at(src, p, "}")) {
                 break;
             }

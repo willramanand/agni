@@ -297,6 +297,7 @@ void AstDecoder::ReadExpr(Expr& e)
     e.m_TypeLevelPath = k_GetBit(27);
     e.m_ContextualCall = k_GetBit(28);
     e.m_FieldShorthand = k_GetBit(29);
+    const bool k_HasUpdateBase = k_GetBit(30);
 
     const uint16_t k_Ext = m_R.ReadU16();
     ReadType(e.m_Type);
@@ -462,6 +463,16 @@ void AstDecoder::ReadExpr(Expr& e)
     if (k_Ext & (1u << 14u))
     {
         e.m_SynthesizedDefaults = m_R.ReadU8();
+    }
+    if (k_HasUpdateBase)
+    {
+        e.m_UpdateBase = MakeExpr<Expr>();
+        ReadExpr(*e.m_UpdateBase);
+        if (m_R.m_Failed)
+        {
+            return;
+        }
+        e.m_UpdateBaseSpan = m_R.ReadSpan();
     }
 }
 

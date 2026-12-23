@@ -140,6 +140,10 @@ private:
         {
             Temporaries(*arg);
         }
+        if (e.m_UpdateBase)
+        {
+            Temporaries(*e.m_UpdateBase);
+        }
         for (const auto& arm : e.m_Arms)
         {
             if (arm->m_Guard)
@@ -343,6 +347,10 @@ private:
                 return true;
             }
         }
+        if (e.m_UpdateBase && HasEarlyExit(*e.m_UpdateBase))
+        {
+            return true;
+        }
         for (const auto& arm : e.m_Arms)
         {
             if (arm->m_Guard && HasEarlyExit(*arm->m_Guard))
@@ -402,6 +410,10 @@ private:
             {
                 CollectLoopExits(*arg, out);
             }
+        }
+        if (e.m_UpdateBase)
+        {
+            CollectLoopExits(*e.m_UpdateBase, out);
         }
         for (const auto& arm : e.m_Arms)
         {

@@ -143,6 +143,10 @@ void CollectDefersExpr(const Expr& e, std::vector<const Stmt*>& out, size_t dept
             CollectDefersExpr(*a, out, depth);
         }
     }
+    if (e.m_UpdateBase)
+    {
+        CollectDefersExpr(*e.m_UpdateBase, out, depth);
+    }
     for (const auto& arm : e.m_Arms)
     {
         if (arm->m_Guard)

@@ -108,6 +108,10 @@ void ReferentRoots(const Expr& e, const std::vector<std::vector<int>>& referents
             ReferentRoots(*arg, referents, out);
         }
     }
+    if (e.m_UpdateBase)
+    {
+        ReferentRoots(*e.m_UpdateBase, referents, out);
+    }
     for (const auto& arm : e.m_Arms)
     {
         if (arm && arm->m_Expr)
@@ -159,6 +163,10 @@ void ArmSources(Expr& e, std::vector<std::pair<int, const Expr*>>& out)
         {
             ArmSources(*arg, out);
         }
+    }
+    if (e.m_UpdateBase)
+    {
+        ArmSources(*e.m_UpdateBase, out);
     }
     for (auto& arm : e.m_Arms)
     {

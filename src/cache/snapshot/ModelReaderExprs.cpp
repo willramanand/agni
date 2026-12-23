@@ -388,6 +388,7 @@ void AstReader::ReadExpr(Expr& e)
     e.m_TypeLevelPath = (k_Flags & (1u << 27u)) != 0;
     e.m_ContextualCall = (k_Flags & (1u << 28u)) != 0;
     e.m_FieldShorthand = (k_Flags & (1u << 29u)) != 0;
+    const bool k_HasUpdateBase = (k_Flags & (1u << 30u)) != 0;
 
     ReadType(e.m_Type, false);
     if (k_Ext & (1u << 0u))
@@ -659,6 +660,16 @@ void AstReader::ReadExpr(Expr& e)
     if (k_Ext & (1u << 15u))
     {
         e.m_SynthesizedDefaults = m_R.ReadU8();
+    }
+    if (k_HasUpdateBase)
+    {
+        e.m_UpdateBase = MakeExpr();
+        ReadExpr(*e.m_UpdateBase);
+        if (m_R.m_Failed)
+        {
+            return;
+        }
+        e.m_UpdateBaseSpan = m_R.ReadSpan();
     }
 }
 

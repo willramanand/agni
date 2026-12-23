@@ -948,24 +948,35 @@ auto FunctionPinChecker::EvalExprExt(const Expr& e, FlowState& state, bool emitD
     case Expr::Kind::ArrayLiteral:
     case Expr::Kind::ArrayRepeat:
     {
-        for (const auto& a : e.m_Args)
+        const auto k_CheckElem = [&](const Expr& a)
         {
-            if (a && EvalExpr(*a, state, emitDiags))
+            if (EvalExpr(a, state, emitDiags))
             {
                 // P4: pin-ref cannot be stored inside struct/enum/tuple/array
                 // literal.
                 if (emitDiags)
                 {
-                    Emit(DiagnosticRules::k_PinStoreRef, a->m_Span,
+                    Emit(DiagnosticRules::k_PinStoreRef, a.m_Span,
                          "cannot store a pinned reference inside a struct, enum, "
                          "closure, or "
                          "generic value argument",
                          "pin.store-ref",
                          "Pinned references are scoped to flow-tracked bindings and "
                          "calls.",
-                         a->m_Text);
+                         a.m_Text);
                 }
             }
+        };
+        for (const auto& a : e.m_Args)
+        {
+            if (a)
+            {
+                k_CheckElem(*a);
+            }
+        }
+        if (e.m_Kind == Expr::Kind::Initializer && e.m_UpdateBase)
+        {
+            k_CheckElem(*e.m_UpdateBase);
         }
         return {};
     }

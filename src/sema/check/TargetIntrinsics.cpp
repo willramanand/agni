@@ -107,6 +107,8 @@ auto Agni::CloneConstantExpr(const Expr& e, Span span) -> Agni::E
     c->m_CastType = e.m_CastType;
     c->m_Literal = e.m_Literal;
     c->m_Count = e.m_Count;
+    c->m_UpdateBase = e.m_UpdateBase ? CloneConstantExpr(*e.m_UpdateBase, span) : E{};
+    c->m_UpdateBaseSpan = e.m_UpdateBaseSpan;
     c->m_TreeDepth = e.m_TreeDepth;
     c->m_RestDefaults = e.m_RestDefaults;
     c->m_ModuleSegments = e.m_ModuleSegments;

@@ -660,6 +660,10 @@ class Parser
         {
             e.m_TreeDepth = std::max(e.m_TreeDepth, e.m_Count->m_TreeDepth + 1);
         }
+        if (e.m_UpdateBase)
+        {
+            e.m_TreeDepth = std::max(e.m_TreeDepth, e.m_UpdateBase->m_TreeDepth + 1);
+        }
         for (const auto& arm : e.m_Arms)
         {
             if (arm->m_Expr)

@@ -658,21 +658,50 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
     {
         auto result = Unknown(e.m_Type);
         result.m_Results.Clear();
-        for (size_t i = 0; i < e.m_Args.size(); ++i)
+        if (e.m_Kind == Expr::Kind::Initializer && e.m_UpdateBase)
         {
-            const auto k_Value = Expression(*e.m_Args[i], state);
+            std::vector<Value> overrides;
+            overrides.reserve(e.m_Args.size());
+            for (const auto& arg : e.m_Args)
+            {
+                auto value = Expression(*arg, state);
+                if (BorrowAborted())
+                {
+                    return Unknown(e.m_Type);
+                }
+                result.m_Moves.Insert(value.m_Moves.begin(), value.m_Moves.end());
+                overrides.push_back(std::move(value));
+            }
+            const auto k_Base = Expression(*e.m_UpdateBase, state);
             if (BorrowAborted())
             {
                 return Unknown(e.m_Type);
             }
-            result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
-            Projection prefix;
-            if (e.m_Kind == Expr::Kind::Variant)
+            result.m_Moves.Insert(k_Base.m_Moves.begin(), k_Base.m_Moves.end());
+            Embed(result, {}, k_Base);
+            for (size_t i = 0; i < overrides.size(); ++i)
             {
-                prefix.push_back(static_cast<size_t>(e.m_Symbol));
+                Embed(result, {e.m_FieldIndices[i]}, overrides[i]);
             }
-            prefix.push_back(e.m_FieldIndices[i]);
-            Embed(result, prefix, k_Value);
+        }
+        else
+        {
+            for (size_t i = 0; i < e.m_Args.size(); ++i)
+            {
+                const auto k_Value = Expression(*e.m_Args[i], state);
+                if (BorrowAborted())
+                {
+                    return Unknown(e.m_Type);
+                }
+                result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
+                Projection prefix;
+                if (e.m_Kind == Expr::Kind::Variant)
+                {
+                    prefix.push_back(static_cast<size_t>(e.m_Symbol));
+                }
+                prefix.push_back(e.m_FieldIndices[i]);
+                Embed(result, prefix, k_Value);
+            }
         }
         if (e.m_Kind == Expr::Kind::Variant)
         {

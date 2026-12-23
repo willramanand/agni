@@ -57,6 +57,10 @@ auto MaxSymbolInExpr(const Expr& e) -> int
             m = std::max(m, MaxSymbolInExpr(*a));
         }
     }
+    if (e.m_UpdateBase)
+    {
+        m = std::max(m, MaxSymbolInExpr(*e.m_UpdateBase));
+    }
     for (const auto& arm : e.m_Arms)
     {
         for (const int k_Sym : arm->m_Symbols)

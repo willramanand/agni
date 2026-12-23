@@ -27,7 +27,7 @@ namespace Agni
 {
 
 inline constexpr char k_AstCodecMagic[8] = {'A', 'G', 'N', 'A', '0', '1', '\0', '\0'};
-inline constexpr uint32_t k_AstCodecVersion = 6;
+inline constexpr uint32_t k_AstCodecVersion = 7;
 inline constexpr uint32_t k_AstCodecFlagBeta2026 = 1u << 0u;
 inline constexpr uint32_t k_AstCodecKnownFlags = k_AstCodecFlagBeta2026;
 inline constexpr size_t k_AstCodecPrefixBytes = 20;

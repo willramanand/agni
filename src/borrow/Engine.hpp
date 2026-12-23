@@ -1135,7 +1135,8 @@ class BorrowChecker
                            [&](const auto& arg)
                            {
                                return !arg || RestorableValue(*arg, symbol, uses);
-                           });
+                           }) &&
+               (!e.m_UpdateBase || RestorableValue(*e.m_UpdateBase, symbol, uses));
     }
     auto Expression(const Expr& e, State& state, bool inspect = false) -> Value;
     // D769: a read through rr (`let rr = &r`) also reads r (borrow_cfg referents,

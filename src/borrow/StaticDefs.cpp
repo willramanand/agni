@@ -100,6 +100,10 @@ void MayDefs::Named(const Expr& e, std::vector<int>& out)
             Named(*arg, out);
         }
     }
+    if (e.m_UpdateBase)
+    {
+        Named(*e.m_UpdateBase, out);
+    }
     for (const auto& arm : e.m_Arms)
     {
         for (const int k_Symbol : arm->m_Symbols)
@@ -398,6 +402,10 @@ auto MayDefs::Value(const Expr& e) -> int32_t
                 joined = Unify(joined, Deref(joined));
             }
         }
+        if (e.m_UpdateBase)
+        {
+            joined = Unify(joined, Value(*e.m_UpdateBase));
+        }
         return joined;
     }
     }
@@ -642,6 +650,10 @@ void StaticDefs::Calls(MayDefs& classes, const Expr& e, std::vector<int>& row)
         {
             Calls(classes, *arg, row);
         }
+    }
+    if (e.m_UpdateBase)
+    {
+        Calls(classes, *e.m_UpdateBase, row);
     }
     for (const auto& arm : e.m_Arms)
     {

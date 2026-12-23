@@ -316,6 +316,10 @@ void AstWriter::WriteExpr(const Expr& e)
     {
         flags |= (1u << 29u);
     }
+    if (e.m_UpdateBase != nullptr)
+    {
+        flags |= (1u << 30u);
+    }
     // Optional-section presence bits in top bits / second mask to keep common
     // Exprs tiny:
     uint16_t ext = 0;
@@ -517,6 +521,11 @@ void AstWriter::WriteExpr(const Expr& e)
     if (ext & (1u << 15u))
     {
         m_W.WriteU8(e.m_SynthesizedDefaults);
+    }
+    if (e.m_UpdateBase != nullptr)
+    {
+        WriteExpr(*e.m_UpdateBase);
+        m_W.WriteSpan(e.m_UpdateBaseSpan);
     }
 }
 

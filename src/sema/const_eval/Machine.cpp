@@ -499,6 +499,35 @@ auto Machine::Aggregate(const Expr& e) -> Value
         out.m_Parts.assign(static_cast<size_t>(e.m_Type.m_Length), k_Element);
         return out;
     }
+    if (e.m_Kind == Expr::Kind::Initializer && e.m_UpdateBase)
+    {
+        std::vector<Value> overrides;
+        overrides.reserve(e.m_Args.size());
+        for (const auto& arg : e.m_Args)
+        {
+            overrides.push_back(Eval(*arg));
+            if (Failed())
+            {
+                return {};
+            }
+        }
+        out = Eval(*e.m_UpdateBase);
+        if (Failed())
+        {
+            return {};
+        }
+        for (size_t i = 0; i < e.m_Args.size(); ++i)
+        {
+            const size_t k_At = e.m_FieldIndices[i];
+            if (k_At >= out.m_Parts.size())
+            {
+                Fail("copy update field index out of range in const fn evaluation", e.m_Span);
+                return {};
+            }
+            out.m_Parts[k_At] = std::move(overrides[i]);
+        }
+        return out;
+    }
     out.m_Parts.resize(e.m_Args.size());
     for (size_t i = 0; i < e.m_Args.size(); ++i)
     {

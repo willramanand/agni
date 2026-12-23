@@ -213,6 +213,8 @@ auto CloneDefaultExprNode(const Expr& src) -> E
     copy->m_ModuleSegments = src.m_ModuleSegments;
     copy->m_TypeLevelPath = src.m_TypeLevelPath;
     copy->m_Count = src.m_Count;
+    copy->m_UpdateBase = src.m_UpdateBase ? CloneDefaultExprNode(*src.m_UpdateBase) : E{};
+    copy->m_UpdateBaseSpan = src.m_UpdateBaseSpan;
     copy->m_Args.reserve(src.m_Args.size());
     for (const auto& arg : src.m_Args)
     {

@@ -877,6 +877,12 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         std::abort();
     case Expr::Kind::Variant:
     {
+        if (e->m_UpdateBase)
+        {
+            FailNonthrowing(m_S, "E0102", "copy update '..base' is not supported on enum variants",
+                            e->m_UpdateBaseSpan.m_End > e->m_UpdateBaseSpan.m_Start ? e->m_UpdateBaseSpan : e->m_Span);
+            return;
+        }
         if (expected && e->m_Args.empty() && FlagLiteral(e, *expected))
         {
             break;
@@ -1822,6 +1828,11 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             e->m_Type = MakeTuple(m_Program, &m_Unit, std::move(elements), e->m_Span);
             break;
         }
+        if (e->m_UpdateBase && e->m_Text.empty())
+        {
+            FailNonthrowing(m_S, "E0102", "copy update '..base' requires a named struct literal", e->m_Span);
+            return;
+        }
         std::vector<bool> checked;
         auto inferred = InferLiteral(e, expected, checked);
         if (Aborted())
@@ -1837,6 +1848,11 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             if (k_Resolved)
             {
+                if (e->m_UpdateBase)
+                {
+                    FailNonthrowing(m_S, "E0102", "copy update '..base' requires a named struct literal", e->m_Span);
+                    return;
+                }
                 e->m_Kind = Expr::Kind::Variant;
                 Expression(e, expected);
                 return;
@@ -1877,6 +1893,69 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                                 "' cannot be initialized with '{ ... }'; use '(a, b)'",
                             e->m_Span);
             return;
+        }
+        if (e->m_UpdateBase)
+        {
+            if (structure.m_Poisoned)
+            {
+                RecordPoisoned();
+                return;
+            }
+            const char* reason = nullptr;
+            std::optional<std::unordered_set<std::string_view>> linearSeen;
+            if (structure.m_CUnion)
+            {
+                reason = "foreign-layout union";
+            }
+            else if (structure.m_CLayout)
+            {
+                reason = "foreign-layout struct";
+            }
+            else if (Layout::PackedCap(structure.m_Annotations) != 0)
+            {
+                reason = "packed struct";
+            }
+            else if (std::ranges::any_of(structure.m_Fields,
+                                         [](const Field& field)
+                                         {
+                                             return Layout::BitWidth(field) != 0;
+                                         }))
+            {
+                reason = "bitfield struct";
+            }
+            else if (structure.m_RefStruct || e->m_Type.ContainsBorrow())
+            {
+                reason = "borrowed type";
+            }
+            else if (structure.m_Linear || HoldsLinear(e->m_Type, linearSeen))
+            {
+                reason = "linear type";
+            }
+            else if (structure.HasDestructor())
+            {
+                reason = "type with a destructor";
+            }
+            else if (structure.m_Distinct || structure.m_CEnum || structure.m_COpaque || structure.m_Closure ||
+                     structure.m_AsyncFn)
+            {
+                reason = "not a plain struct";
+            }
+            else if (!e->m_Type.Copyable())
+            {
+                reason = "non-Copy type";
+            }
+            if (reason)
+            {
+                FailNonthrowing(m_S, "E0102", std::string("this update requires a copyable record (") + reason + ")",
+                                e->m_Span);
+                return;
+            }
+            if (structure.m_ModuleName != m_Module.m_Name && !structure.m_PublicSymbol)
+            {
+                FailNonthrowing(m_S, "E0111", "containing type is private to module " + structure.m_ModuleName,
+                                e->m_Span);
+                return;
+            }
         }
         if (e->m_Text.empty() || (!e->m_TypeArgs && structure.m_InstanceOf))
         {
@@ -1946,10 +2025,47 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             break;
         }
+        if (e->m_UpdateBase)
+        {
+            if (e->m_UpdateBase->m_Kind == Expr::Kind::Move)
+            {
+                FailNonthrowing(m_S, "E0102", "copy update base is copied and cannot be moved",
+                                e->m_UpdateBase->m_Span);
+                return;
+            }
+            Expression(e->m_UpdateBase, e->m_Type);
+            if (Aborted())
+            {
+                return;
+            }
+            if (e->m_UpdateBase->m_Type != e->m_Type)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "copy update base must have exact type '" + DisplayType(e->m_Type) + "', found '" +
+                                    DisplayType(e->m_UpdateBase->m_Type) + "'",
+                                e->m_UpdateBase->m_Span);
+                return;
+            }
+        }
         for (size_t i = 0; i < structure.m_Fields.size(); ++i)
         {
             if (seen.contains(i))
             {
+                continue;
+            }
+            if (e->m_UpdateBase)
+            {
+                const auto& field = structure.m_Fields[i];
+                if (structure.m_ModuleName != m_Module.m_Name &&
+                    (!field.m_PublicSymbol || PackageHidden(m_Program, m_Unit, field, structure.m_ModuleName)))
+                {
+                    const Span k_Span =
+                        e->m_UpdateBaseSpan.m_End > e->m_UpdateBaseSpan.m_Start ? e->m_UpdateBaseSpan : e->m_Span;
+                    FailNonthrowing(m_S, "E0111",
+                                    "field '" + field.m_Name + "' is private to module " + structure.m_ModuleName,
+                                    k_Span);
+                    return;
+                }
                 continue;
             }
             auto value = FieldDefault(structure, i, e->m_Span);

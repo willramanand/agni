@@ -66,6 +66,10 @@ private:
                 Walk(*a);
             }
         }
+        if (e.m_UpdateBase)
+        {
+            Walk(*e.m_UpdateBase);
+        }
         for (auto& arm : e.m_Arms)
         {
             if (!arm)

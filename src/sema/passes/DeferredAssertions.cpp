@@ -336,6 +336,8 @@ void SpecializeDualKindDefaults(const Program& program,
             out->m_Arms.push_back(std::move(a));
         }
         out->m_Count = src.m_Count;
+        out->m_UpdateBase = src.m_UpdateBase ? cloneExpr(*src.m_UpdateBase, keepRecord) : nullptr;
+        out->m_UpdateBaseSpan = src.m_UpdateBaseSpan;
         out->m_Type = src.m_Type;
         out->m_CastType = src.m_CastType;
         out->m_Constant = src.m_Constant;
@@ -476,6 +478,10 @@ void SpecializeDualKindDefaults(const Program& program,
             {
                 fixMatchBodies(*dst.m_Args[i], *src.m_Args[i], keepRecord);
             }
+        }
+        if (src.m_UpdateBase && dst.m_UpdateBase)
+        {
+            fixMatchBodies(*dst.m_UpdateBase, *src.m_UpdateBase, keepRecord);
         }
         for (size_t i = 0; i < src.m_Arms.size() && i < dst.m_Arms.size(); ++i)
         {
@@ -906,6 +912,10 @@ auto CheckDefaultConformanceUses(Program& program, const std::vector<DefaultConf
                 {
                     visitEx(*a);
                 }
+            }
+            if (e.m_UpdateBase)
+            {
+                visitEx(*e.m_UpdateBase);
             }
             for (const auto& arm : e.m_Arms)
             {

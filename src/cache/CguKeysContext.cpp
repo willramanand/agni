@@ -155,6 +155,10 @@ auto LayoutText(const Program& program, const std::vector<std::string>& roots) -
         {
             self(self, *e.m_Count);
         }
+        if (e.m_UpdateBase)
+        {
+            self(self, *e.m_UpdateBase);
+        }
         out += ')';
     };
     while (!work.empty())
@@ -365,6 +369,10 @@ void CollectBodyCallsExpr(const Expr& e, std::vector<std::string_view>& out)
         {
             CollectBodyCallsExpr(*arg, out);
         }
+    }
+    if (e.m_UpdateBase)
+    {
+        CollectBodyCallsExpr(*e.m_UpdateBase, out);
     }
     for (const auto& arm : e.m_Arms)
     {

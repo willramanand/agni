@@ -49,6 +49,11 @@ void WriteDefaultExprCanonical(BinWriter& w, AstWriter& aw, const Expr& e)
             WriteDefaultExprCanonical(w, aw, *arg);
         }
     }
+    w.WriteBool(e.m_UpdateBase != nullptr);
+    if (e.m_UpdateBase)
+    {
+        WriteDefaultExprCanonical(w, aw, *e.m_UpdateBase);
+    }
 }
 
 } // namespace
@@ -511,6 +516,10 @@ void PkgReachState::MarkExpr(const Expr& e)
     if (e.m_Count)
     {
         MarkExpr(*e.m_Count);
+    }
+    if (e.m_UpdateBase)
+    {
+        MarkExpr(*e.m_UpdateBase);
     }
     for (const auto& arm : e.m_Arms)
     {

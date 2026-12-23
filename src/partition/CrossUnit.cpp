@@ -70,6 +70,10 @@ void WalkExprLoopCalls(const Expr& e, bool inLoop, std::unordered_set<std::strin
             WalkExprLoopCalls(*arg, inLoop, out);
         }
     }
+    if (e.m_UpdateBase)
+    {
+        WalkExprLoopCalls(*e.m_UpdateBase, inLoop, out);
+    }
     for (const auto& arm : e.m_Arms)
     {
         if (!arm)

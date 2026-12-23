@@ -70,6 +70,10 @@ void WalkReachExprImpl(const Expr& e, OnExpr&& onExpr, OnStmt&& onStmt, OnType&&
     {
         WalkReachExprImpl(*e.m_Count, onExpr, onStmt, onType);
     }
+    if (e.m_UpdateBase)
+    {
+        WalkReachExprImpl(*e.m_UpdateBase, onExpr, onStmt, onType);
+    }
     for (const auto& a : e.m_Args)
     {
         if (a)

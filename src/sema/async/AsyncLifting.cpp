@@ -91,11 +91,12 @@ auto Transform::HoldsAwaitingIf(const Expr& e) -> bool
     {
         return true;
     }
-    return e.m_Kind != Expr::Kind::Match && std::any_of(e.m_Args.begin(), e.m_Args.end(),
-                                                        [](const auto& a)
-                                                        {
-                                                            return a && HoldsAwaitingIf(*a);
-                                                        });
+    return e.m_Kind != Expr::Kind::Match && (std::any_of(e.m_Args.begin(), e.m_Args.end(),
+                                                         [](const auto& a)
+                                                         {
+                                                             return a && HoldsAwaitingIf(*a);
+                                                         }) ||
+                                             (e.m_UpdateBase && HoldsAwaitingIf(*e.m_UpdateBase)));
 }
 // Review 1 (D1118 / D1124): an operand evaluated before a lifted awaiting `if` / `match`
 // stays in place, so it runs after the arms; it is unaffected when no arm can change it:
@@ -330,6 +331,35 @@ void Transform::Lift(E& e, std::vector<S>& before, bool conditional)
             return;
         }
         effects = effects || ExpressionCalls(*a);
+    }
+    if (e->m_UpdateBase)
+    {
+        if (effects && ExpressionAwaits(*e->m_UpdateBase))
+        {
+            Refuse("an `await` after a call in the same expression", e->m_UpdateBase->m_Span);
+            return;
+        }
+        if (HoldsAwaitingIf(*e->m_UpdateBase))
+        {
+            for (auto& earlier : e->m_Args)
+            {
+                if (!earlier || Inert(*earlier))
+                {
+                    continue;
+                }
+                if (!CopiedRead(*earlier))
+                {
+                    Refuse("an `if` / `match` expression whose arms await, after an operand "
+                           "of the same expression its arms may change",
+                           e->m_UpdateBase->m_Span);
+                    return;
+                }
+                auto copy = Local("$arg", std::move(earlier));
+                earlier = Read(*copy, copy->m_Span);
+                before.push_back(std::move(copy));
+            }
+        }
+        Lift(e->m_UpdateBase, before, conditional);
     }
 }
 void Transform::Nested(S& body)

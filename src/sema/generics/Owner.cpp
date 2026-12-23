@@ -252,6 +252,10 @@ private:
             Rewrite(*count);
             e.m_Count = std::move(count);
         }
+        if (e.m_UpdateBase)
+        {
+            Rewrite(*e.m_UpdateBase);
+        }
         for (auto& a : e.m_Args)
         {
             Rewrite(*a);
