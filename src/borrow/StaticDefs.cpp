@@ -566,7 +566,8 @@ StaticDefs::StaticDefs(MayDefs& classes, const BorrowCfg::Forward& graph, bool s
             case Step::Kind::Enter:
             case Step::Kind::Prune:
             case Step::Kind::ClearHeld:
-            case Step::Kind::End: // Enter / Prune / ClearHeld / End: deaths only
+            case Step::Kind::LoopExit:
+            case Step::Kind::End: // Enter / Prune / ClearHeld / LoopExit / End: deaths only
                 break;
             }
             Add(row);

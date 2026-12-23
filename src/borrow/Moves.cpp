@@ -1000,13 +1000,44 @@ void BorrowChecker::RestoreHole(State& state, const Path& target)
 void BorrowChecker::LeavingArm(const Stmt& body, State& branch)
 {
     const auto k_Outer = branch.HeldResults();
+    struct OpenFrame
+    {
+        int m_Scope = 0;
+        std::vector<int> m_Locals;
+    };
+    std::vector<OpenFrame> openFrames;
+    const auto k_CloseFrames = [&](size_t from) -> bool
+    {
+        for (size_t idx = from; idx < m_PendingLoopExits.size(); ++idx)
+        {
+            for (auto it = openFrames.rbegin(); it != openFrames.rend(); ++it)
+            {
+                Close(m_PendingLoopExits[idx].second, it->m_Scope, it->m_Locals.data(), it->m_Locals.size());
+                if (BorrowAborted())
+                {
+                    return false;
+                }
+            }
+            m_PendingLoopExits[idx].second.ClearHeld();
+            m_PendingLoopExits[idx].second.SetHeldResults({});
+        }
+        return true;
+    };
     const auto k_WalkBlock = [&](const auto& self, const Stmt& blk, bool isInner) -> void
     {
-        std::vector<int> innerLocals;
         if (isInner)
         {
             ++m_Scope;
         }
+        openFrames.push_back({m_Scope, {}});
+        const auto k_PopFrame = [&]
+        {
+            openFrames.pop_back();
+            if (isInner)
+            {
+                --m_Scope;
+            }
+        };
         for (const auto& st : blk.m_Statements)
         {
             if (!st || !branch.Reachable())
@@ -1018,28 +1049,52 @@ void BorrowChecker::LeavingArm(const Stmt& body, State& branch)
                 self(self, *st, true);
                 if (BorrowAborted())
                 {
-                    if (isInner)
-                    {
-                        --m_Scope;
-                    }
+                    k_PopFrame();
                     return;
                 }
                 continue;
             }
+            if (st->m_Kind == Stmt::Kind::Break || st->m_Kind == Stmt::Kind::Continue)
+            {
+                branch.SetHeldResults(k_Outer);
+                if (branch.HeldResults().m_Definite)
+                {
+                    FailBorrow(m_Source, "E0301", "this exit would discard an earlier unhandled result argument",
+                               st->m_Span);
+                    k_PopFrame();
+                    return;
+                }
+                for (const int k_Slot : branch.HeldResults().m_Slots)
+                {
+                    m_GenericResults.Abandon(static_cast<size_t>(k_Slot));
+                }
+                const size_t k_ExitAt = m_PendingLoopExits.size();
+                m_PendingLoopExits.emplace_back(st.Get(), branch);
+                if (!k_CloseFrames(k_ExitAt))
+                {
+                    k_PopFrame();
+                    return;
+                }
+                branch.SetReachable(false);
+                continue;
+            }
             if (st->m_Kind != Stmt::Kind::Return)
             {
+                const size_t k_StmtExitMark = m_PendingLoopExits.size();
                 Simple(*st, branch, k_Outer);
                 if (BorrowAborted())
                 {
-                    if (isInner)
-                    {
-                        --m_Scope;
-                    }
+                    k_PopFrame();
                     return;
                 }
-                if (isInner && st->m_Kind == Stmt::Kind::Binding && st->m_Symbol >= 0)
+                if (!k_CloseFrames(k_StmtExitMark))
                 {
-                    innerLocals.push_back(st->m_Symbol);
+                    k_PopFrame();
+                    return;
+                }
+                if (st->m_Kind == Stmt::Kind::Binding && st->m_Symbol >= 0)
+                {
+                    openFrames.back().m_Locals.push_back(st->m_Symbol);
                 }
                 if (st->m_Kind == Stmt::Kind::Expression && st->m_Expr && st->m_Expr->m_Kind == Expr::Kind::Call &&
                     st->m_Expr->m_Terminates)
@@ -1050,13 +1105,16 @@ void BorrowChecker::LeavingArm(const Stmt& body, State& branch)
             }
             if (st->m_Expr)
             {
+                const size_t k_RetExitMark = m_PendingLoopExits.size();
                 const auto k_Value = Expression(*st->m_Expr, branch);
                 if (BorrowAborted())
                 {
-                    if (isInner)
-                    {
-                        --m_Scope;
-                    }
+                    k_PopFrame();
+                    return;
+                }
+                if (!k_CloseFrames(k_RetExitMark))
+                {
+                    k_PopFrame();
                     return;
                 }
                 if (!branch.Reachable())
@@ -1066,19 +1124,13 @@ void BorrowChecker::LeavingArm(const Stmt& body, State& branch)
                 CheckHoles(branch, st->m_Span);
                 if (BorrowAborted())
                 {
-                    if (isInner)
-                    {
-                        --m_Scope;
-                    }
+                    k_PopFrame();
                     return;
                 }
                 VerifyReturn(k_Value, st->m_Span);
                 if (BorrowAborted())
                 {
-                    if (isInner)
-                    {
-                        --m_Scope;
-                    }
+                    k_PopFrame();
                     return;
                 }
             }
@@ -1089,19 +1141,16 @@ void BorrowChecker::LeavingArm(const Stmt& body, State& branch)
                          st->m_Expr && st->m_Expr->m_ResultConstructor && st->m_Expr->m_Text == ".err");
             if (BorrowAborted())
             {
-                if (isInner)
-                {
-                    --m_Scope;
-                }
+                k_PopFrame();
                 return;
             }
             branch.SetReachable(false);
         }
         if (isInner)
         {
-            Close(branch, m_Scope, innerLocals.data(), innerLocals.size());
-            --m_Scope;
+            Close(branch, m_Scope, openFrames.back().m_Locals.data(), openFrames.back().m_Locals.size());
         }
+        k_PopFrame();
     };
     k_WalkBlock(k_WalkBlock, body, false);
     branch.SetReachable(false);

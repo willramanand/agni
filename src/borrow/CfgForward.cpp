@@ -364,6 +364,120 @@ private:
     {
         return e && HasEarlyExit(*e);
     }
+    static void CollectLoopExits(const Stmt& st, std::vector<const Stmt*>& out)
+    {
+        if (st.m_Kind == Stmt::Kind::Break || st.m_Kind == Stmt::Kind::Continue)
+        {
+            out.push_back(&st);
+            return;
+        }
+        if (st.m_Kind == Stmt::Kind::Defer || st.m_Kind == Stmt::Kind::While || st.m_Kind == Stmt::Kind::For ||
+            st.m_Kind == Stmt::Kind::ConstFor)
+        {
+            return;
+        }
+        CollectLoopExits(st.m_Place, out);
+        CollectLoopExits(st.m_Expr, out);
+        CollectLoopExits(st.m_Condition, out);
+        for (const auto& inner : st.m_Statements)
+        {
+            if (inner)
+            {
+                CollectLoopExits(*inner, out);
+            }
+        }
+        for (const auto* child : {&st.m_Body, &st.m_Otherwise})
+        {
+            if (*child)
+            {
+                CollectLoopExits(**child, out);
+            }
+        }
+    }
+    static void CollectLoopExits(const Expr& e, std::vector<const Stmt*>& out)
+    {
+        for (const auto& arg : e.m_Args)
+        {
+            if (arg)
+            {
+                CollectLoopExits(*arg, out);
+            }
+        }
+        for (const auto& arm : e.m_Arms)
+        {
+            if (arm->m_Guard)
+            {
+                CollectLoopExits(*arm->m_Guard, out);
+            }
+            if (arm->m_Body)
+            {
+                CollectLoopExits(*arm->m_Body, out);
+            }
+            if (arm->m_Expr)
+            {
+                CollectLoopExits(*arm->m_Expr, out);
+            }
+        }
+    }
+    static void CollectLoopExits(const E& e, std::vector<const Stmt*>& out)
+    {
+        if (e)
+        {
+            CollectLoopExits(*e, out);
+        }
+    }
+    void LoopExitBranchEdges(uint32_t from, const std::vector<const Stmt*>& exits)
+    {
+        for (const Stmt* exitSt : exits)
+        {
+            const auto& loop = TargetLoop(m_Loops, *exitSt);
+            const uint32_t k_Exit = Block();
+            Edge(from, k_Exit);
+            m_Current = k_Exit;
+            Emit({Step::Kind::LoopExit, 0, exitSt});
+            Emit({Step::Kind::ClearHeld});
+            Jump(exitSt->m_Kind == Stmt::Kind::Break ? loop.m_Exit : loop.m_Next, loop.m_Level);
+        }
+    }
+    void LoopExitExprBranches(const E& first, const E& second = E{})
+    {
+        if (m_Loops.empty())
+        {
+            return;
+        }
+        std::vector<const Stmt*> exits;
+        CollectLoopExits(first, exits);
+        CollectLoopExits(second, exits);
+        if (exits.empty())
+        {
+            return;
+        }
+        const uint32_t k_From = m_Current;
+        const uint32_t k_Cont = Block();
+        LoopExitBranchEdges(k_From, exits);
+        Edge(k_From, k_Cont);
+        m_Current = k_Cont;
+    }
+    void LoopExitBranches(const Stmt& st)
+    {
+        LoopExitExprBranches(st.m_Place, st.m_Expr);
+    }
+    void LoopExitAppendEdges(uint32_t from, const E& expr)
+    {
+        if (m_Loops.empty())
+        {
+            return;
+        }
+        std::vector<const Stmt*> exits;
+        CollectLoopExits(expr, exits);
+        if (exits.empty())
+        {
+            return;
+        }
+        const uint32_t k_Saved = m_Current;
+        LoopExitBranchEdges(from, exits);
+        m_Current = k_Saved;
+    }
     void TryFailureBranch()
     {
         if (!HasActiveDefers())
@@ -405,6 +519,7 @@ private:
         case Stmt::Kind::Binding:
             Emit({Step::Kind::Simple, 0, &st});
             Temporaries(st.m_Expr);
+            LoopExitBranches(st);
             if (HasEarlyExit(st.m_Expr))
             {
                 TryFailureBranch();
@@ -421,6 +536,7 @@ private:
             Emit({Step::Kind::Simple, 0, &st});
             Temporaries(st.m_Place);
             Temporaries(st.m_Expr);
+            LoopExitBranches(st);
             if (HasEarlyExit(st.m_Place) || HasEarlyExit(st.m_Expr))
             {
                 TryFailureBranch();
@@ -434,9 +550,24 @@ private:
             }
             return;
         case Stmt::Kind::Return:
+        {
+            std::vector<const Stmt*> exits;
+            if (!m_Loops.empty())
+            {
+                CollectLoopExits(st.m_Expr, exits);
+            }
+            if (!exits.empty())
+            {
+                Temporaries(st.m_Expr);
+            }
+            const uint32_t k_From = m_Current;
             if (HasActiveDefers())
             {
                 Emit({Step::Kind::ReturnEval, 0, &st});
+                if (!exits.empty())
+                {
+                    LoopExitExprBranches(st.m_Expr);
+                }
                 Emit({Step::Kind::ClearHeld});
                 CloseTo(-1);
                 Emit({Step::Kind::ReturnFinish, 0, &st});
@@ -444,9 +575,14 @@ private:
             else
             {
                 Emit({Step::Kind::Return, 0, &st});
+                if (!exits.empty())
+                {
+                    LoopExitBranchEdges(k_From, exits);
+                }
             }
             m_Current = Block();
             return;
+        }
         case Stmt::Kind::Break:
             Jump(TargetLoop(m_Loops, st).m_Exit, TargetLoop(m_Loops, st).m_Level);
             return;
@@ -490,6 +626,7 @@ private:
             {
                 Edge(k_From, k_Join);
             }
+            LoopExitAppendEdges(k_From, st.m_Condition);
             m_Current = k_Join;
             Emit({Step::Kind::Prune, 0, &st});
             return;
@@ -524,6 +661,7 @@ private:
                     guard.m_Arm = arm.Get();
                     Emit(guard);
                     Temporaries(*arm->m_Guard);
+                    LoopExitExprBranches(arm->m_Guard);
                     if (HasEarlyExit(*arm->m_Guard))
                     {
                         TryFailureBranch();
@@ -539,6 +677,7 @@ private:
                     step.m_Arm = arm.Get();
                     Emit(step);
                     Temporaries(*arm->m_Expr);
+                    LoopExitExprBranches(arm->m_Expr);
                     if (HasEarlyExit(*arm->m_Expr))
                     {
                         TryFailureBranch();
@@ -547,6 +686,7 @@ private:
                 Close();
                 Edge(m_Current, k_Join);
             }
+            LoopExitAppendEdges(k_From, st.m_Expr->m_Args[0]);
             m_Current = k_Join;
             Emit({Step::Kind::Prune, 0, &st});
             return;
@@ -574,6 +714,7 @@ private:
             {
                 Edge(k_Head, k_Exit);
             }
+            LoopExitAppendEdges(k_Head, st.m_Condition);
             m_Loops.push_back({k_Exit, k_Next, m_Level});
             m_Current = k_Body;
             if (HasEarlyExit(st.m_Condition))

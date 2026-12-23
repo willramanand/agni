@@ -1422,6 +1422,7 @@ void FunctionPinChecker::RunBlock(const BorrowCfg::Forward& cfg, const BorrowCfg
             break;
         case BorrowCfg::Step::Kind::ReturnFinish:
         case BorrowCfg::Step::Kind::ClearHeld:
+        case BorrowCfg::Step::Kind::LoopExit:
         case BorrowCfg::Step::Kind::End:
             break;
         }

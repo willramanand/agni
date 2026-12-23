@@ -610,6 +610,33 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
     {
         StaticDefsCheck(k_BlockAt, stepIndex, mark);
     };
+    const auto k_PropagateLoopExits = [&](const State* fallthrough)
+    {
+        const auto k_Succs = graph.BlockSuccessors(k_BlockAt);
+        for (size_t i = 0; i < outs.size(); ++i)
+        {
+            const auto k_SuccSteps = graph.BlockSteps(k_Succs[i]);
+            if (!k_SuccSteps.empty() && k_SuccSteps[0].m_Kind == Step::Kind::LoopExit)
+            {
+                const Stmt* const k_ExitStmt = k_SuccSteps[0].m_Stmt;
+                std::optional<State> joined;
+                for (const auto& [k_St, k_ExitState] : m_PendingLoopExits)
+                {
+                    if (k_St == k_ExitStmt)
+                    {
+                        joined = joined ? Unite(std::move(*joined), k_ExitState) : k_ExitState;
+                    }
+                }
+                outs[i] = std::move(joined);
+            }
+            else if (fallthrough)
+            {
+                outs[i] = *fallthrough;
+            }
+        }
+        m_PendingLoopExits.clear();
+    };
+    m_PendingLoopExits.clear();
     for (size_t index = 0; index < k_Steps.size(); ++index)
     {
         if (BorrowAborted())
@@ -619,6 +646,10 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
         const auto& step = k_Steps[index];
         if (!state.Reachable())
         {
+            if (block.m_Branch == BorrowCfg::ForwardBlock::Branch::Goto && !m_PendingLoopExits.empty())
+            {
+                k_PropagateLoopExits(nullptr);
+            }
             return;
         }
         k_StartStep(index);
@@ -633,6 +664,7 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
             }
             break;
         case Step::Kind::Simple:
+            m_PendingLoopExits.clear();
             Simple(*step.m_Stmt, state);
             break;
         case Step::Kind::Close:
@@ -650,17 +682,22 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
         case Step::Kind::ClearHeld:
             state.ClearHeld();
             break;
+        case Step::Kind::LoopExit:
+            break;
         case Step::Kind::ArmExpr:
         {
+            m_PendingLoopExits.clear();
             const FullExprScope k_FullExpr(*this);
             Expression(*step.m_Arm->m_Expr, state);
             break;
         }
         case Step::Kind::ArmGuard:
+            m_PendingLoopExits.clear();
             GuardExpression(*step.m_Arm, state);
             break;
         case Step::Kind::Return:
         {
+            m_PendingLoopExits.clear();
             const auto& st = *step.m_Stmt;
             if (st.m_Expr)
             {
@@ -668,22 +705,26 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
                 const auto k_Value = Expression(*st.m_Expr, state);
                 if (BorrowAborted())
                 {
+                    m_PendingLoopExits.clear();
                     return;
                 }
                 if (!state.Reachable())
                 {
                     k_DefsCheck(); // the expression's writes before it diverged
+                    k_PropagateLoopExits(nullptr);
                     return;
                 }
                 CheckHoles(state,
                            st.m_Span); // K16a: before the result's loans are read
                 if (BorrowAborted())
                 {
+                    m_PendingLoopExits.clear();
                     return;
                 }
                 VerifyReturn(k_Value, st.m_Span);
                 if (BorrowAborted())
                 {
+                    m_PendingLoopExits.clear();
                     return;
                 }
             }
@@ -692,13 +733,16 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
             CheckResults(state, st.m_Span, st.m_Expr && st.m_Expr->m_ResultConstructor && st.m_Expr->m_Text == ".err");
             if (BorrowAborted())
             {
+                m_PendingLoopExits.clear();
                 return;
             }
             k_DefsCheck();
+            k_PropagateLoopExits(nullptr);
             return;
         }
         case Step::Kind::ReturnEval:
         {
+            m_PendingLoopExits.clear();
             const auto& st = *step.m_Stmt;
             if (st.m_Expr)
             {
@@ -706,21 +750,25 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
                 auto value = Expression(*st.m_Expr, state);
                 if (BorrowAborted())
                 {
+                    m_PendingLoopExits.clear();
                     return;
                 }
                 if (!state.Reachable())
                 {
                     k_DefsCheck();
+                    k_PropagateLoopExits(nullptr);
                     return;
                 }
                 CheckHoles(state, st.m_Span);
                 if (BorrowAborted())
                 {
+                    m_PendingLoopExits.clear();
                     return;
                 }
                 VerifyReturn(value, st.m_Span);
                 if (BorrowAborted())
                 {
+                    m_PendingLoopExits.clear();
                     return;
                 }
                 state.Defer({&st, -1, {std::move(value)}});
@@ -764,8 +812,18 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
             return;
         }
     }
-    if (BorrowAborted() || !state.Reachable())
+    if (BorrowAborted())
     {
+        m_PendingLoopExits.clear();
+        return;
+    }
+    if (!state.Reachable())
+    {
+        if (block.m_Branch == BorrowCfg::ForwardBlock::Branch::Goto && !m_PendingLoopExits.empty())
+        {
+            k_PropagateLoopExits(nullptr);
+        }
+        m_PendingLoopExits.clear();
         return;
     }
     k_StartStep(k_Steps.size());
@@ -773,24 +831,35 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
     switch (block.m_Branch)
     {
     case BorrowCfg::ForwardBlock::Branch::Goto:
-        for (auto& out : outs)
-        {
-            out = state;
-        }
+        k_PropagateLoopExits(&state);
         break;
     case BorrowCfg::ForwardBlock::Branch::If:
+        m_PendingLoopExits.clear();
         BranchIf(*block.m_Stmt, std::move(state), outs);
+        if (BorrowAborted())
+        {
+            m_PendingLoopExits.clear();
+            return;
+        }
+        k_PropagateLoopExits(nullptr);
         break;
     case BorrowCfg::ForwardBlock::Branch::Loop:
     {
+        m_PendingLoopExits.clear();
         const auto& st = *block.m_Stmt;
         if (st.m_Condition)
         {
             const FullExprScope k_FullExpr(*this);
             Expression(*st.m_Condition, state);
         }
-        if (BorrowAborted() || !state.Reachable())
+        if (BorrowAborted())
         {
+            m_PendingLoopExits.clear();
+            return;
+        }
+        if (!state.Reachable())
+        {
+            k_PropagateLoopExits(nullptr);
             return;
         }
         state.ClearHeld();
@@ -800,20 +869,26 @@ void BorrowChecker::Transfer(const BorrowCfg::Forward& graph, const BorrowCfg::F
             Store(branch, st.m_Symbol, st.m_Type, Value{}, m_Scope + 1, st.m_Span);
             if (BorrowAborted())
             {
+                m_PendingLoopExits.clear();
                 return;
             }
             outs[0] = std::move(branch);
             outs[1] = std::move(state);
+            m_PendingLoopExits.clear();
             break;
         }
-        for (auto& out : outs)
-        {
-            out = state;
-        }
+        k_PropagateLoopExits(&state);
         break;
     }
     case BorrowCfg::ForwardBlock::Branch::Match:
+        m_PendingLoopExits.clear();
         BranchMatch(*block.m_Stmt, std::move(state), outs);
+        if (BorrowAborted())
+        {
+            m_PendingLoopExits.clear();
+            return;
+        }
+        k_PropagateLoopExits(nullptr);
         break;
     }
     k_DefsCheck();

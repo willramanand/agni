@@ -217,6 +217,8 @@ class BorrowChecker
     uint64_t m_OracleRuns = 0;  // D410 oracle passes run (forward-work line: tests see it ran)
     size_t m_EndLocals = 0;     // most locals still in a state when the body ends or returns
     int m_Scope = 0;
+    // FR-646: loop-exit states captured during a `Simple` step for `Step::Kind::LoopExit` edges.
+    std::vector<std::pair<const Stmt*, State>> m_PendingLoopExits;
     bool m_CheckingGuard = false;
     bool m_Cancellation = false;
     // Set by `move` for its projected operand: that place evaluation consumes its

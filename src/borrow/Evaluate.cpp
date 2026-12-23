@@ -239,6 +239,21 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             {
                 Narrow(e, *arm, *k_Referent, branch);
             }
+            const auto k_ClosePending = [&](size_t from, int scope, const int* syms, size_t count) -> bool
+            {
+                for (size_t idx = from; idx < m_PendingLoopExits.size(); ++idx)
+                {
+                    Close(m_PendingLoopExits[idx].second, scope, syms, count);
+                    if (BorrowAborted())
+                    {
+                        return false;
+                    }
+                    m_PendingLoopExits[idx].second.ClearHeld();
+                    m_PendingLoopExits[idx].second.SetHeldResults({});
+                }
+                return true;
+            };
+            const size_t k_ArmExitMark = m_PendingLoopExits.size();
             ++m_Scope;
             for (size_t i = 0; i < arm->m_Symbols.size(); ++i)
             {
@@ -281,6 +296,11 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                     --m_Scope;
                     return Unknown(e.m_Type);
                 }
+                if (!k_ClosePending(k_ArmExitMark, m_Scope, arm->m_Symbols.data(), arm->m_Symbols.size()))
+                {
+                    --m_Scope;
+                    return Unknown(e.m_Type);
+                }
                 Close(branch, m_Scope, arm->m_Symbols.data(), arm->m_Symbols.size());
                 --m_Scope;
                 if (BorrowAborted())
@@ -311,6 +331,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                         {
                             continue;
                         }
+                        const size_t k_StmtExitMark = m_PendingLoopExits.size();
                         if (st->m_Kind == Stmt::Kind::Block)
                         {
                             if (!self(self, *st, true))
@@ -319,6 +340,12 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                                 {
                                     --m_Scope;
                                 }
+                                return false;
+                            }
+                            if (isInner &&
+                                !k_ClosePending(k_StmtExitMark, m_Scope, innerLocals.data(), innerLocals.size()))
+                            {
+                                --m_Scope;
                                 return false;
                             }
                             continue;
@@ -330,6 +357,11 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                             {
                                 --m_Scope;
                             }
+                            return false;
+                        }
+                        if (isInner && !k_ClosePending(k_StmtExitMark, m_Scope, innerLocals.data(), innerLocals.size()))
+                        {
+                            --m_Scope;
                             return false;
                         }
                         if (st->m_Kind == Stmt::Kind::Binding && st->m_Symbol >= 0)
@@ -404,6 +436,11 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                            "internal error: the replay of a match result check raised "
                            "nothing",
                            arm->m_Span);
+                --m_Scope;
+                return Unknown(e.m_Type);
+            }
+            if (!k_ClosePending(k_ArmExitMark, m_Scope, armLocals.data(), armLocals.size()))
+            {
                 --m_Scope;
                 return Unknown(e.m_Type);
             }

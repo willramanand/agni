@@ -602,8 +602,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 }
             }
             const bool k_ExpectsSlice =
-                expected &&
-                (expected->Slice() || (expected->m_Form == Type::Form::Array && expected->m_Length == Type::k_Unsized));
+                expected && ((expected->Slice() && expected->m_Form != Type::Form::MutableReference) ||
+                             (expected->m_Form == Type::Form::Array && expected->m_Length == Type::k_Unsized));
             FailNonthrowing(m_S, "E0102",
                             e->m_Args.empty() && k_ExpectsSlice
                                 ? "an array literal requires an expected fixed array type T[N]; for an empty slice, "
@@ -970,6 +970,11 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                  opKind == Expr::Kind::Unary || (opKind == Expr::Kind::Call && e->m_Args[0]->m_ContextualCall)))
             {
                 operandExpected = *borrowExpected->m_Element;
+            }
+            else if (borrowExpected && borrowExpected->Slice() && opKind == Expr::Kind::ArrayLiteral &&
+                     e->m_Args[0]->m_Args.empty())
+            {
+                operandExpected = *borrowExpected;
             }
             // A borrowed pointer or interface gives a concrete signature.
             // Otherwise keep the immediate generic bound's result, if any.

@@ -210,6 +210,150 @@ fn main() {
         self.assertNotEqual(res.returncode, 0)
         self.assertNotIn("E9000", res.stdout + res.stderr)
 
+    def test_fr646_if_let_value_with_continue_and_break(self) -> None:
+        code = """\
+module main;
+
+enum Form {
+    slope { up: bool },
+    flat,
+    stop,
+}
+
+fn count(forms: Slice<Form>): i32 {
+    var total: i32 = 0;
+    for (form in forms) {
+        let is_up = if let .slope { up } = *form {
+            up
+        } else {
+            continue;
+        };
+        total += if (is_up) { 1 } else { 0 };
+    }
+    return total;
+}
+
+fn count_until_stop(forms: Slice<Form>): i32 {
+    var total: i32 = 0;
+    for (form in forms) {
+        let is_up = if let .slope { up } = *form {
+            up
+        } else {
+            break;
+        };
+        total += if (is_up) { 2 } else { 1 };
+    }
+    return total;
+}
+
+fn main() {
+    let forms: Form[4] = [.slope { up: true }, .flat, .slope { up: false }, .stop];
+    assert(count(forms[..]) == 1);
+    let forms2: Form[3] = [.slope { up: true }, .slope { up: false }, .stop];
+    assert(count_until_stop(forms2[..]) == 3);
+}
+"""
+        for release in (False, True):
+            with self.subTest(release=release):
+                run = self._build_and_run(code, release=release)
+                self.assertEqual(run.returncode, 0, msg=run.stderr)
+
+    def test_fr646_borrow_soundness_move_before_continue_or_break(self) -> None:
+        cont_src = self._write(
+            "move_before_continue.agni",
+            """\
+module main;
+
+import std::string::String;
+
+enum Form {
+    slope { up: bool },
+    flat,
+}
+
+fn consume(s: String): usize => s.len();
+
+fn bad(forms: Slice<Form>): usize {
+    var s = String::from("hi");
+    var n: usize = 0;
+    for (form in forms) {
+        let is_up = if let .slope { up } = *form {
+            up
+        } else {
+            n += consume(move s);
+            continue;
+        };
+        if (is_up) {
+            n += s.len();
+        }
+    }
+    return n;
+}
+
+fn main() {}
+""",
+        )
+        res = self._run(["check", str(cont_src)])
+        self.assertNotEqual(res.returncode, 0, msg="move before continue must be rejected")
+        self.assertIn("E0203", res.stdout + res.stderr)
+
+        brk_src = self._write(
+            "move_before_break.agni",
+            """\
+module main;
+
+import std::string::String;
+
+enum Form {
+    slope { up: bool },
+    flat,
+}
+
+fn consume(s: String): usize => s.len();
+
+fn bad(forms: Slice<Form>): usize {
+    var s = String::from("hi");
+    var n: usize = 0;
+    for (form in forms) {
+        let is_up = if let .slope { up } = *form {
+            up
+        } else {
+            n += consume(move s);
+            break;
+        };
+        if (is_up) { n += 1; }
+    }
+    return n + s.len();
+}
+
+fn main() {}
+""",
+        )
+        res2 = self._run(["check", str(brk_src)])
+        self.assertNotEqual(res2.returncode, 0, msg="move before break must be rejected after loop")
+        self.assertIn("E0203", res2.stdout + res2.stderr)
+
+    def test_fr466_borrowed_empty_array_slice_hint(self) -> None:
+        src = self._write(
+            "empty_slice_arg.agni",
+            """\
+module main;
+
+fn count(needs: Slice<u32>): usize {
+    return needs.len();
+}
+
+fn main(): i32 {
+    return if (count(&[]) == 0) { 0 } else { 1 };
+}
+""",
+        )
+        res = self._run(["check", str(src)])
+        self.assertNotEqual(res.returncode, 0)
+        combined = res.stdout + res.stderr
+        self.assertIn("E0102", combined)
+        self.assertIn("slice::empty()", combined)
+
 
 if __name__ == "__main__":
     unittest.main()
