@@ -63,7 +63,6 @@
     "run_worker_first": [
       "/api/*",
       "/auth/*",
-      "/config.json",
       "/packages",
       "/packages/*",
       "/dashboard",
@@ -72,7 +71,6 @@
       "/tokens",
       "/account",
       "/sitemap.xml",
-      "/robots.txt",
       "/healthz",
       "/",
       "/logo.png",
