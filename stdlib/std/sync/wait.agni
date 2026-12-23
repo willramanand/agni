@@ -1,0 +1,443 @@
+/// OS-layer waitable atomic word (`std::sync::wait`).
+///
+/// Wraps `Atomic<u32>` with futex-backed blocking wait and wake operations
+/// (`WaitOnAddress` on Windows, `futex` on Linux, `__ulock_wait` on macOS),
+/// keeping OS wait dependencies out of bare `std::atomic::Atomic<T>`.
+///
+/// Layer: os.
+module std::sync::wait;
+
+@target::os("windows")
+import std::sys::windows as sys;
+@target::family("posix")
+import std::sys::posix as sys;
+import std::atomic::Atomic;
+import std::atomic::MemoryOrder;
+import std::context::Context;
+import std::context::DoneHook;
+import std::memory::core as memory_core;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
+
+// Bounds wait sleep while a cancellable `Context` is attached so the narrow window
+// between `ctx.is_done()` and entering `futex_wait` cannot park indefinitely.
+const CTX_POLL_SLICE_NANOS: u64 = 5000000;
+
+fn nanos_of(span: Duration): u64 {
+    let limit: u64 = 18446744072;
+    if (span.as_secs() >= limit) {
+        return sys::FUTEX_FOREVER - 1;
+    }
+    return span.as_secs() * 1000000000 + (span.subsec_nanos() as u64);
+}
+
+fn wake_word_addr(data: usize) {
+    /// SAFETY(sync): `DoneHook` drop waits for any in-flight callback, and `futex_wake_all` uses the address solely as a wait key.
+    unsafe {
+        let ptr = memory_core::with_exposed_provenance<u32>(data).cast_const();
+        sys::futex_wake_all(ptr);
+    }
+}
+
+/// A 32-bit atomic word supporting OS-backed blocking waits and notifications.
+pub struct WaitableWord {
+    word: Atomic<u32>;
+}
+
+/// Creates a new waitable word initialized to `initial`.
+pub const fn WaitableWord::new(initial: u32): WaitableWord {
+    return WaitableWord { word: Atomic<u32>::new(initial) };
+}
+
+/// Loads the current value with the requested memory ordering.
+pub fn WaitableWord.load(order: MemoryOrder): u32 {
+    return match order {
+        .relaxed => self.word.load_explicit(.relaxed),
+        .acquire => self.word.load_explicit(.acquire),
+        .seq_cst => self.word.load_explicit(.seq_cst),
+        .release => {
+            assert(false, "sync::wait::WaitableWord::load: invalid release ordering");
+            return self.word.load_explicit(.seq_cst);
+        },
+        .acq_rel => {
+            assert(false, "sync::wait::WaitableWord::load: invalid acq_rel ordering");
+            return self.word.load_explicit(.seq_cst);
+        },
+    };
+}
+
+/// Stores `value` with the requested memory ordering.
+pub fn WaitableWord.store(value: u32, order: MemoryOrder) {
+    match order {
+        .relaxed => {
+            self.word.store_explicit(value, .relaxed);
+        },
+        .release => {
+            self.word.store_explicit(value, .release);
+        },
+        .seq_cst => {
+            self.word.store_explicit(value, .seq_cst);
+        },
+        .acquire => {
+            assert(false, "sync::wait::WaitableWord::store: invalid acquire ordering");
+            self.word.store_explicit(value, .seq_cst);
+        },
+        .acq_rel => {
+            assert(false, "sync::wait::WaitableWord::store: invalid acq_rel ordering");
+            self.word.store_explicit(value, .seq_cst);
+        },
+    }
+}
+
+/// Atomically adds `delta` (wrapping on overflow) and returns the previous value.
+pub fn WaitableWord.fetch_add(delta: u32, order: MemoryOrder): u32 {
+    return match order {
+        .relaxed => self.word.fetch_add_wrapping_explicit(delta, .relaxed),
+        .acquire => self.word.fetch_add_wrapping_explicit(delta, .acquire),
+        .release => self.word.fetch_add_wrapping_explicit(delta, .release),
+        .acq_rel => self.word.fetch_add_wrapping_explicit(delta, .acq_rel),
+        .seq_cst => self.word.fetch_add_wrapping_explicit(delta, .seq_cst),
+    };
+}
+
+/// Atomically subtracts `delta` (wrapping on underflow) and returns the previous value.
+pub fn WaitableWord.fetch_sub(delta: u32, order: MemoryOrder): u32 {
+    return match order {
+        .relaxed => self.word.fetch_sub_wrapping_explicit(delta, .relaxed),
+        .acquire => self.word.fetch_sub_wrapping_explicit(delta, .acquire),
+        .release => self.word.fetch_sub_wrapping_explicit(delta, .release),
+        .acq_rel => self.word.fetch_sub_wrapping_explicit(delta, .acq_rel),
+        .seq_cst => self.word.fetch_sub_wrapping_explicit(delta, .seq_cst),
+    };
+}
+
+/// Atomically replaces the word with `new_value` if it equals `current`.
+/// @fails Returns the observed value when it does not equal `current`.
+pub fn WaitableWord.compare_exchange(
+    current: u32,
+    new_value: u32,
+    success: MemoryOrder,
+    failure: MemoryOrder
+): u32 fails u32 {
+    return match success {
+        .relaxed => match failure {
+            .relaxed => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .relaxed,
+                .relaxed
+            ),
+            .acquire => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .relaxed,
+                .acquire
+            ),
+            .seq_cst => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .relaxed,
+                .seq_cst
+            ),
+            .release => {
+                assert(
+                    false,
+                    "sync::wait::WaitableWord::compare_exchange: invalid failure ordering"
+                );
+                return self.word.compare_exchange_explicit(
+                    current,
+                    new_value,
+                    .relaxed,
+                    .relaxed
+                );
+            },
+            .acq_rel => {
+                assert(
+                    false,
+                    "sync::wait::WaitableWord::compare_exchange: invalid failure ordering"
+                );
+                return self.word.compare_exchange_explicit(
+                    current,
+                    new_value,
+                    .relaxed,
+                    .relaxed
+                );
+            },
+        },
+        .acquire => match failure {
+            .relaxed => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .acquire,
+                .relaxed
+            ),
+            .acquire => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .acquire,
+                .acquire
+            ),
+            .seq_cst => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .acquire,
+                .seq_cst
+            ),
+            .release => {
+                assert(
+                    false,
+                    "sync::wait::WaitableWord::compare_exchange: invalid failure ordering"
+                );
+                return self.word.compare_exchange_explicit(
+                    current,
+                    new_value,
+                    .acquire,
+                    .acquire
+                );
+            },
+            .acq_rel => {
+                assert(
+                    false,
+                    "sync::wait::WaitableWord::compare_exchange: invalid failure ordering"
+                );
+                return self.word.compare_exchange_explicit(
+                    current,
+                    new_value,
+                    .acquire,
+                    .acquire
+                );
+            },
+        },
+        .release => match failure {
+            .relaxed => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .release,
+                .relaxed
+            ),
+            .acquire => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .release,
+                .acquire
+            ),
+            .seq_cst => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .release,
+                .seq_cst
+            ),
+            .release => {
+                assert(
+                    false,
+                    "sync::wait::WaitableWord::compare_exchange: invalid failure ordering"
+                );
+                return self.word.compare_exchange_explicit(
+                    current,
+                    new_value,
+                    .release,
+                    .relaxed
+                );
+            },
+            .acq_rel => {
+                assert(
+                    false,
+                    "sync::wait::WaitableWord::compare_exchange: invalid failure ordering"
+                );
+                return self.word.compare_exchange_explicit(
+                    current,
+                    new_value,
+                    .release,
+                    .relaxed
+                );
+            },
+        },
+        .acq_rel => match failure {
+            .relaxed => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .acq_rel,
+                .relaxed
+            ),
+            .acquire => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .acq_rel,
+                .acquire
+            ),
+            .seq_cst => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .acq_rel,
+                .seq_cst
+            ),
+            .release => {
+                assert(
+                    false,
+                    "sync::wait::WaitableWord::compare_exchange: invalid failure ordering"
+                );
+                return self.word.compare_exchange_explicit(
+                    current,
+                    new_value,
+                    .acq_rel,
+                    .acquire
+                );
+            },
+            .acq_rel => {
+                assert(
+                    false,
+                    "sync::wait::WaitableWord::compare_exchange: invalid failure ordering"
+                );
+                return self.word.compare_exchange_explicit(
+                    current,
+                    new_value,
+                    .acq_rel,
+                    .acquire
+                );
+            },
+        },
+        .seq_cst => match failure {
+            .relaxed => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .seq_cst,
+                .relaxed
+            ),
+            .acquire => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .seq_cst,
+                .acquire
+            ),
+            .seq_cst => self.word.compare_exchange_explicit(
+                current,
+                new_value,
+                .seq_cst,
+                .seq_cst
+            ),
+            .release => {
+                assert(
+                    false,
+                    "sync::wait::WaitableWord::compare_exchange: invalid failure ordering"
+                );
+                return self.word.compare_exchange_explicit(
+                    current,
+                    new_value,
+                    .seq_cst,
+                    .seq_cst
+                );
+            },
+            .acq_rel => {
+                assert(
+                    false,
+                    "sync::wait::WaitableWord::compare_exchange: invalid failure ordering"
+                );
+                return self.word.compare_exchange_explicit(
+                    current,
+                    new_value,
+                    .seq_cst,
+                    .seq_cst
+                );
+            },
+        },
+    };
+}
+
+/// Blocks until the stored value differs from `expected` (rechecking against spurious wakeups).
+pub fn WaitableWord.wait_while_equal(expected: u32) {
+    while (self.word.load_explicit(.acquire) == expected) {
+        /// SAFETY(sync): `self.word` remains live behind `&self` for the duration of `futex_wait`.
+        unsafe {
+            sys::futex_wait(
+                self.word.as_ptr().cast_const(),
+                expected,
+                sys::FUTEX_FOREVER
+            );
+        }
+    }
+}
+
+/// Blocks until the stored value differs from `expected` or `timeout` elapses.
+/// Returns `true` if the value changed, `false` if the timeout expired while still equal.
+pub fn WaitableWord.wait_while_equal_timeout(expected: u32, timeout: Duration): bool {
+    if (self.word.load_explicit(.acquire) != expected) {
+        return true;
+    }
+    let deadline = Instant::now().checked_add(timeout);
+    while (true) {
+        if (self.word.load_explicit(.acquire) != expected) {
+            return true;
+        }
+        var wait_nanos: u64 = sys::FUTEX_FOREVER;
+        if let end = deadline {
+            let now = Instant::now();
+            if (now >= end) {
+                return self.word.load_explicit(.acquire) != expected;
+            }
+            wait_nanos = nanos_of(end.duration_since(now));
+        }
+        /// SAFETY(sync): `self.word` remains live behind `&self` for the duration of `futex_wait`.
+        unsafe {
+            sys::futex_wait(self.word.as_ptr().cast_const(), expected, wait_nanos);
+        }
+    }
+    return false;
+}
+
+/// Blocks until the stored value differs from `expected` or `ctx` is cancelled / expires.
+/// Returns `true` if the value changed, `false` if `ctx` completed while still equal.
+pub fn WaitableWord.wait_while_equal_ctx(expected: u32, ctx: &Context): bool {
+    if (self.word.load_explicit(.acquire) != expected) {
+        return true;
+    }
+    if (ctx.is_done()) {
+        return false;
+    }
+    let key_ptr = self.word.as_ptr().cast_const();
+    let cancellable = ctx.is_cancellable();
+    var _hook: DoneHook? = null;
+    if (cancellable) {
+        let addr = key_ptr.expose_provenance();
+        /// SAFETY(sync): `key_ptr` stays live until `_hook` drops at function exit, and `wake_word_addr` only calls thread-safe `futex_wake_all`.
+        unsafe {
+            _hook = ctx.hook_raw(wake_word_addr, addr);
+        }
+    }
+    while (true) {
+        if (self.word.load_explicit(.acquire) != expected) {
+            return true;
+        }
+        if (ctx.is_done()) {
+            return false;
+        }
+        var wait_nanos: u64 = if (cancellable) {
+            CTX_POLL_SLICE_NANOS
+        } else {
+            sys::FUTEX_FOREVER
+        };
+        if let rem = ctx.remaining() {
+            let rem_ns = nanos_of(rem);
+            if (rem_ns == 0) {
+                return self.word.load_explicit(.acquire) != expected;
+            }
+            if (rem_ns < wait_nanos) {
+                wait_nanos = rem_ns;
+            }
+        }
+        /// SAFETY(sync): `self.word` remains live behind `&self` for the duration of `futex_wait`.
+        unsafe {
+            sys::futex_wait(key_ptr, expected, wait_nanos);
+        }
+    }
+    return false;
+}
+
+/// Wakes one thread waiting on this word, if any.
+pub fn WaitableWord.notify_one() {
+    sys::futex_wake(self.word.as_ptr().cast_const());
+}
+
+/// Wakes every thread waiting on this word.
+pub fn WaitableWord.notify_all() {
+    sys::futex_wake_all(self.word.as_ptr().cast_const());
+}

@@ -1,0 +1,371 @@
+/// Permit-based async counting semaphore with bounded waiter support (`std::task::semaphore`).
+///
+/// Permits are acquired either immediately (`try_acquire`) or asynchronously (`acquire`).
+/// Waiters are served FIFO, honor cooperative cancellation (`Cx.is_cancelled()` and `CancelHook`),
+/// and hand off granted permits cleanly if a woken waiter is cancelled or dropped before claiming.
+/// Internal locks are never held across user callbacks or `Waker.wake()`.
+///
+/// Layer: os.
+module std::task::semaphore;
+
+import std::collection::array_list::ArrayList;
+import std::fmt;
+import std::memory::core as memory_core;
+import std::string::StringView;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Mutex;
+import std::task::waker::Waker;
+import std::task;
+
+struct Waiter {
+    id: u64;
+    waker: Waker?;
+    granted: bool;
+    woken: bool;
+}
+
+struct SemaphoreState {
+    permits: usize;
+    has_waiter_limit: bool;
+    max_waiters: usize;
+    closed: bool;
+    next_id: u64;
+    waiters: ArrayList<Waiter>;
+}
+
+/// Failure reason returned by `AcquireOp`.
+pub enum SemaphoreError: fmt::Describe, Copy {
+    /// The semaphore was closed before a permit could be granted.
+    closed,
+    /// The polling context was cancelled or its deadline expired.
+    cancelled,
+    /// The waiter queue reached `max_waiters`.
+    queue_full,
+}
+
+/// Human-readable description of a semaphore acquisition error (`fmt::Describe`).
+pub fn SemaphoreError.description(): StringView {
+    return match *self {
+        .closed => "semaphore closed",
+        .cancelled => "semaphore acquire cancelled",
+        .queue_full => "semaphore waiter queue full",
+    };
+}
+
+/// Async counting semaphore shared across tasks and threads.
+pub struct Semaphore {
+    state: AtomicShared<Mutex<SemaphoreState>>;
+}
+
+/// Move-only RAII permit released exactly once on drop unless `forget()` is called.
+pub struct SemaphorePermit: not Copy {
+    state: AtomicShared<Mutex<SemaphoreState>>;
+    active: bool;
+}
+
+/// Async operation returned by `Semaphore.acquire()`.
+pub struct AcquireOp: task::Operation {
+    state: AtomicShared<Mutex<SemaphoreState>>;
+    waiter_id: u64;
+    cancel_hook: task::CancelHook?;
+    done: bool;
+}
+
+type AcquireOp::Output = Result<SemaphorePermit, SemaphoreError>;
+
+fn release_one(st: &mut SemaphoreState): Waker? {
+    var i: usize = 0;
+    while (i < st.waiters.len()) {
+        if (!st.waiters[i].granted && !st.waiters[i].woken) {
+            st.waiters[i].granted = true;
+            st.waiters[i].woken = true;
+            return memory_core::replace(&mut st.waiters[i].waker, null);
+        }
+        i += 1;
+    }
+    st.permits += 1;
+    return null;
+}
+
+fn remove_waiter_and_forward(st: &mut SemaphoreState, waiter_id: u64): Waker? {
+    if (waiter_id == 0) {
+        return null;
+    }
+    var i: usize = 0;
+    while (i < st.waiters.len()) {
+        if (st.waiters[i].id == waiter_id) {
+            let removed = st.waiters.remove(i);
+            if (removed.granted) {
+                return release_one(st);
+            }
+            return null;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn new_semaphore(permits: usize, has_waiter_limit: bool, max_waiters: usize): Semaphore {
+    return Semaphore {
+        state: AtomicShared<Mutex<SemaphoreState>>::new(
+            Mutex<SemaphoreState>::new(
+                SemaphoreState {
+                    permits: permits,
+                    has_waiter_limit: has_waiter_limit,
+                    max_waiters: max_waiters,
+                    closed: false,
+                    next_id: 1,
+                    waiters: ArrayList<Waiter>::new(),
+                }
+            )
+        ),
+    };
+}
+
+/// Creates a semaphore with `permits` initially available and an unbounded waiter queue.
+pub fn Semaphore::new(permits: usize): Semaphore {
+    return new_semaphore(permits, false, 0);
+}
+
+/// Creates a semaphore with `permits` initially available and at most `max_waiters` queued waiters.
+pub fn Semaphore::with_max_waiters(permits: usize, max_waiters: usize): Semaphore {
+    return new_semaphore(permits, true, max_waiters);
+}
+
+/// Returns another handle sharing the same underlying semaphore state.
+pub fn Semaphore.clone(): Semaphore {
+    return Semaphore { state: self.state.clone() };
+}
+
+/// Returns the number of currently available ungranted permits.
+pub fn Semaphore.available_permits(): usize {
+    var guard = self.state.get().lock();
+    return guard.get().permits;
+}
+
+/// Returns true once `close()` has been called on this semaphore.
+pub fn Semaphore.is_closed(): bool {
+    var guard = self.state.get().lock();
+    return guard.get().closed;
+}
+
+/// Closes the semaphore and wakes all currently waiting ungranted acquirers with `.closed`.
+pub fn Semaphore.close() {
+    var to_wake = ArrayList<Waker>::new();
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        st.closed = true;
+        var i: usize = 0;
+        while (i < st.waiters.len()) {
+            if (!st.waiters[i].granted && !st.waiters[i].woken) {
+                st.waiters[i].woken = true;
+                if let wk = memory_core::replace(&mut st.waiters[i].waker, null) {
+                    to_wake.push(move wk);
+                }
+            }
+            i += 1;
+        }
+    }
+    while (true) {
+        if let wk = to_wake.pop() {
+            wk.wake();
+        } else {
+            break;
+        }
+    }
+}
+
+/// Attempts to acquire one permit immediately without blocking.
+pub fn Semaphore.try_acquire(): SemaphorePermit? {
+    var acquired = false;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        if (!st.closed && st.permits > 0) {
+            st.permits -= 1;
+            acquired = true;
+        }
+    }
+    if (acquired) {
+        return SemaphorePermit { state: self.state.clone(), active: true };
+    }
+    return null;
+}
+
+/// Returns an async `Operation` acquiring one permit or failing with `SemaphoreError`.
+pub fn Semaphore.acquire(): AcquireOp {
+    return AcquireOp {
+        state: self.state.clone(),
+        waiter_id: 0,
+        cancel_hook: null,
+        done: false,
+    };
+}
+
+/// Releases this permit without returning it to the semaphore.
+pub move fn SemaphorePermit.forget() {
+    self.active = false;
+}
+
+/// Releases the permit exactly once and wakes the next live waiter outside the lock.
+drop fn SemaphorePermit(self: &mut SemaphorePermit) {
+    if (!self.active) {
+        return;
+    }
+    self.active = false;
+    var wake_target: Waker? = null;
+    {
+        var guard = self.state.get().lock();
+        wake_target = release_one(guard.get_mut());
+    }
+    if let wk = move wake_target {
+        wk.wake();
+    }
+}
+
+fn cancel_acquire(op: &mut AcquireOp): task::Poll<Result<SemaphorePermit, SemaphoreError>> {
+    var wake_next: Waker? = null;
+    if (op.waiter_id != 0) {
+        let wid = op.waiter_id;
+        op.waiter_id = 0;
+        {
+            var guard = op.state.get().lock();
+            wake_next = remove_waiter_and_forward(guard.get_mut(), wid);
+        }
+    }
+    op.cancel_hook = null;
+    op.done = true;
+    if let wk = move wake_next {
+        wk.wake();
+    }
+    return task::Poll<Result<SemaphorePermit, SemaphoreError>>::ready {
+        value: err(.cancelled),
+    };
+}
+
+/// Polls permit acquisition, honoring cancellation and bounded waiter limits.
+pub fn AcquireOp.poll(
+    pin self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<Result<SemaphorePermit, SemaphoreError>> {
+    assert(!self.done, "task::semaphore::AcquireOp polled after completion");
+    if (cx.is_cancelled()) {
+        return cancel_acquire(self);
+    }
+    var granted_now = false;
+    var closed_now = false;
+    var queue_full_now = false;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        if (self.waiter_id != 0) {
+            var found = false;
+            var i: usize = 0;
+            while (i < st.waiters.len()) {
+                if (st.waiters[i].id == self.waiter_id) {
+                    found = true;
+                    if (st.waiters[i].granted) {
+                        st.waiters.remove(i);
+                        self.waiter_id = 0;
+                        granted_now = true;
+                    } else if (st.closed) {
+                        st.waiters.remove(i);
+                        self.waiter_id = 0;
+                        closed_now = true;
+                    } else {
+                        var replace_waker = true;
+                        if let existing = &st.waiters[i].waker {
+                            if (existing.will_wake(cx.waker())) {
+                                replace_waker = false;
+                            }
+                        }
+                        if (replace_waker) {
+                            st.waiters[i].waker = cx.waker().clone();
+                        }
+                    }
+                    break;
+                }
+                i += 1;
+            }
+            if (!found) {
+                self.waiter_id = 0;
+                if (st.closed) {
+                    closed_now = true;
+                } else if (st.permits > 0) {
+                    st.permits -= 1;
+                    granted_now = true;
+                }
+            }
+        } else {
+            if (st.closed) {
+                closed_now = true;
+            } else if (st.permits > 0) {
+                st.permits -= 1;
+                granted_now = true;
+            } else if (st.has_waiter_limit && st.waiters.len() >= st.max_waiters) {
+                queue_full_now = true;
+            } else {
+                let id = st.next_id;
+                st.next_id += 1;
+                st.waiters.push(
+                    Waiter {
+                        id: id,
+                        waker: cx.waker().clone(),
+                        granted: false,
+                        woken: false,
+                    }
+                );
+                self.waiter_id = id;
+            }
+        }
+    }
+    if (granted_now) {
+        self.cancel_hook = null;
+        self.done = true;
+        return task::Poll<Result<SemaphorePermit, SemaphoreError>>::ready {
+            value: ok(SemaphorePermit { state: self.state.clone(), active: true }),
+        };
+    }
+    if (closed_now) {
+        self.cancel_hook = null;
+        self.done = true;
+        return task::Poll<Result<SemaphorePermit, SemaphoreError>>::ready {
+            value: err(.closed),
+        };
+    }
+    if (queue_full_now) {
+        self.cancel_hook = null;
+        self.done = true;
+        return task::Poll<Result<SemaphorePermit, SemaphoreError>>::ready {
+            value: err(.queue_full),
+        };
+    }
+    if (cx.scope.has_state()) {
+        let wk = cx.waker().clone();
+        let rw = cx.reactor_waker();
+        self.cancel_hook = cx.scope.hook_waker(move wk, move rw);
+    }
+    if (cx.is_cancelled()) {
+        return cancel_acquire(self);
+    }
+    return task::Poll<Result<SemaphorePermit, SemaphoreError>>::pending;
+}
+
+/// Removes an unfinished waiter entry and forwards any granted permit to the next live waiter.
+drop fn AcquireOp(self: &mut AcquireOp) {
+    self.cancel_hook = null;
+    if (self.waiter_id == 0) {
+        return;
+    }
+    let wid = self.waiter_id;
+    self.waiter_id = 0;
+    var wake_next: Waker? = null;
+    {
+        var guard = self.state.get().lock();
+        wake_next = remove_waiter_and_forward(guard.get_mut(), wid);
+    }
+    if let wk = move wake_next {
+        wk.wake();
+    }
+}

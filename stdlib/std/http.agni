@@ -11,11 +11,13 @@
 module std::http;
 
 pub import std::http::async_client::AsyncClient;
+pub import std::http::async_client::AsyncStreamingResponse;
 pub import std::http::client::Client;
 pub import std::http::client::ClientConfig;
 pub import std::http::client::ClientRequest;
 pub import std::http::client::ClientResponse;
 pub import std::http::client::RedirectPolicy;
+pub import std::http::client::StreamingResponse;
 pub import std::http::cookie::Cookie;
 pub import std::http::cookie::SameSite;
 pub import std::http::cookie::SetCookie;

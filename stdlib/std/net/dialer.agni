@@ -1,0 +1,639 @@
+/// RFC 8305 Happy Eyeballs TCP dialer (`Dialer`, `DialOptions`) with interleaved IPv6/IPv4
+/// connection attempts, single aggregate `Context` deadline, bounded concurrency, and both
+/// blocking (`connect_addrs` / `connect_host`) and async `OsReactor` operations.
+///
+/// Layer: os.
+module std::net::dialer;
+
+import std::collection::array_list::ArrayList;
+import std::context::Context;
+import std::context::Done;
+import std::io::error as io_error;
+import std::memory::core as memory_core;
+import std::net::addr::SocketAddr;
+import std::net::async_tcp::AsyncTcpStream;
+import std::net::tcp::PendingConnect;
+import std::net::tcp::TcpKeepalive;
+import std::net::tcp::TcpOptions;
+import std::net::tcp::TcpStream;
+import std::net::tcp;
+import std::string::String;
+import std::string::StringView;
+import std::sync::once::Once;
+import std::task::blocking;
+import std::task;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
+
+/// Default RFC 8305 §5 connection attempt delay (`250ms`).
+pub const DEFAULT_CONNECTION_ATTEMPT_DELAY_MS: u64 = 250;
+/// Default maximum concurrent in-flight connection attempts.
+pub const DEFAULT_MAX_CONCURRENT_ATTEMPTS: usize = 4;
+
+/// Configuration options for `Dialer` (RFC 8305 Happy Eyeballs).
+pub struct DialOptions: Copy {
+    /// Delay before launching the next interleaved address attempt when the prior attempt is
+    /// still in flight (`250ms` default per RFC 8305 §5).
+    pub connection_attempt_delay: Duration;
+    /// Maximum number of simultaneous non-blocking connect attempts (`4` default).
+    pub max_concurrent_attempts: usize;
+    /// TCP socket options applied to the winning connected stream (`nodelay`, `nonblocking`).
+    pub tcp: TcpOptions;
+    /// Optional TCP keepalive configuration applied to the winning connected stream.
+    pub keepalive: TcpKeepalive?;
+}
+
+/// Returns default Happy Eyeballs dialer options (`250ms` stagger, max `4` concurrent,
+/// `TcpOptions.default()`, `keepalive: null`).
+pub fn DialOptions::default(): Self {
+    return DialOptions {
+        connection_attempt_delay: Duration::from_millis(DEFAULT_CONNECTION_ATTEMPT_DELAY_MS),
+        max_concurrent_attempts: DEFAULT_MAX_CONCURRENT_ATTEMPTS,
+        tcp: TcpOptions::default(),
+        keepalive: null,
+    };
+}
+
+/// Interleaves IPv6 and IPv4 socket addresses per RFC 8305 §4, preserving relative order within
+/// each address family and starting with the preferred family (`prefer_v6 = true` starts with IPv6).
+pub fn interleave_addrs(addrs: Slice<SocketAddr>, prefer_v6: bool): ArrayList<SocketAddr> {
+    var v6 = ArrayList<SocketAddr>::new();
+    var v4 = ArrayList<SocketAddr>::new();
+    var i: usize = 0;
+    while (i < addrs.len()) {
+        if (addrs[i].ip.is_v6()) {
+            v6.push(addrs[i]);
+        } else {
+            v4.push(addrs[i]);
+        }
+        i += 1;
+    }
+    var out = ArrayList<SocketAddr>::with_capacity(addrs.len());
+    var i6: usize = 0;
+    var i4: usize = 0;
+    var pick_v6 = prefer_v6;
+    while (i6 < v6.len() || i4 < v4.len()) {
+        if (pick_v6) {
+            if (i6 < v6.len()) {
+                out.push(v6[i6]);
+                i6 += 1;
+            } else if (i4 < v4.len()) {
+                out.push(v4[i4]);
+                i4 += 1;
+            }
+        } else {
+            if (i4 < v4.len()) {
+                out.push(v4[i4]);
+                i4 += 1;
+            } else if (i6 < v6.len()) {
+                out.push(v6[i6]);
+                i6 += 1;
+            }
+        }
+        pick_v6 = !pick_v6;
+    }
+    return out;
+}
+
+fn finalize_stream(
+    pc_in: PendingConnect,
+    opts: DialOptions,
+    force_nonblocking: bool
+): TcpStream fails io_error::IoError {
+    var pc = move pc_in;
+    var stream = try pc.into_stream();
+    let want_nb = force_nonblocking || opts.tcp.nonblocking;
+    try stream.set_nonblocking(want_nb);
+    try stream.set_nodelay(opts.tcp.nodelay);
+    if (opts.keepalive != null) {
+        try stream.set_keepalive(opts.keepalive);
+    }
+    return ok(stream);
+}
+
+fn duration_to_wait_ms(d: Duration): i32 {
+    var ms = d.as_millis();
+    if (d.subsec_nanos() % 1000000 != 0 && ms < 2147483647) {
+        ms += 1;
+    }
+    if (ms > 2147483647) {
+        ms = 2147483647;
+    }
+    return ms as i32; // ffi: clamped to 0..=i32::MAX
+}
+
+fn max_conc_of(opts: DialOptions): usize {
+    if (opts.max_concurrent_attempts == 0) {
+        return 1;
+    }
+    return opts.max_concurrent_attempts;
+}
+
+fn next_start_time(now: Instant, delay: Duration): Instant {
+    if (delay.is_zero()) {
+        return now;
+    }
+    return now.checked_add(delay) ?? Instant::from_nanos(18446744073709551615);
+}
+
+/// RFC 8305 Happy Eyeballs TCP dialer racing interleaved IPv6/IPv4 addresses under one shared
+/// `Context` deadline.
+pub struct Dialer: Copy {
+    opts: DialOptions;
+}
+
+/// Creates a `Dialer` using `DialOptions.default()`.
+pub fn Dialer::new(): Self {
+    return Dialer { opts: DialOptions::default() };
+}
+
+/// Creates a `Dialer` configured with `options`.
+pub fn Dialer::with_options(options: DialOptions): Self {
+    return Dialer { opts: options };
+}
+
+/// Returns a copy of this dialer's active `DialOptions`.
+pub fn Dialer.options(): DialOptions {
+    return self.opts;
+}
+
+/// Connects to the first accepting address in `addrs` using RFC 8305 Happy Eyeballs interleaving
+/// and staggered concurrent non-blocking connect attempts under a single aggregate `ctx` deadline.
+///
+/// Immediately closes all losing sockets once one attempt succeeds and applies `tcp` options and
+/// `keepalive` to the winning `TcpStream`.
+///
+/// @fails Returns `io::IoError` (`invalid_input` if `addrs` is empty, `cancelled` / `timed_out`
+/// when `ctx` ends, or the last attempt's error if every address fails).
+pub fn Dialer.connect_addrs(
+    ctx: &Context,
+    addrs: Slice<SocketAddr>
+): TcpStream fails io_error::IoError {
+    if (addrs.len() == 0) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    try ctx.check();
+    let ordered = interleave_addrs(addrs, true);
+    let max_conc = max_conc_of(self.opts);
+    let delay = self.opts.connection_attempt_delay;
+
+    var active = ArrayList<PendingConnect>::new();
+    var socks = ArrayList<usize>::new();
+    var ready = ArrayList<bool>::new();
+    var next_idx: usize = 0;
+    var next_start_at = Instant::now();
+    var last_err = io_error::IoError { kind: .not_found, code: 0 };
+
+    while (true) {
+        if let r = ctx.reason() {
+            active.clear();
+            return err(r.to_io_error());
+        }
+        var now = Instant::now();
+        while (
+            next_idx < ordered.len() && active.len() < max_conc &&
+                (active.len() == 0 || now >= next_start_at)
+        ) {
+            let addr = ordered[next_idx];
+            next_idx += 1;
+            match PendingConnect::start(addr) {
+                ok(pc) => {
+                    if (pc.is_connected()) {
+                        active.clear();
+                        return finalize_stream(move pc, self.opts, false);
+                    }
+                    active.push(move pc);
+                    now = Instant::now();
+                    next_start_at = next_start_time(now, delay);
+                },
+                err(e) => {
+                    last_err = e;
+                },
+            }
+        }
+        if (active.len() == 0) {
+            if (next_idx >= ordered.len()) {
+                return err(last_err);
+            }
+            continue;
+        }
+        var wait_ms: i32 = if (ctx.is_cancellable()) { 20 } else { 5000 };
+        if let rem = ctx.remaining() {
+            let rem_ms = duration_to_wait_ms(rem);
+            if (rem_ms < wait_ms) {
+                wait_ms = rem_ms;
+            }
+        }
+        if (next_idx < ordered.len() && active.len() < max_conc) {
+            let d = next_start_at.duration_since(Instant::now());
+            let d_ms = duration_to_wait_ms(d);
+            if (d_ms < wait_ms) {
+                wait_ms = d_ms;
+            }
+        }
+        if (wait_ms < 0) {
+            wait_ms = 0;
+        }
+
+        socks.clear();
+        ready.clear();
+        var si: usize = 0;
+        while (si < active.len()) {
+            socks.push(active[si].raw_socket());
+            ready.push(false);
+            si += 1;
+        }
+        match tcp::poll_connect_wait(socks.as_slice(), ready.as_mut_slice(), wait_ms) {
+            ok(_) => {},
+            err(e) => {
+                active.clear();
+                return err(e);
+            },
+        }
+
+        var i: usize = 0;
+        while (i < active.len()) {
+            if (!ready[i]) {
+                i += 1;
+                continue;
+            }
+            match active[i].poll_ready() {
+                ok(done) => {
+                    if (done) {
+                        var winner = active.remove(i);
+                        // Immediately close every losing socket before returning winner.
+                        active.clear();
+                        return finalize_stream(move winner, self.opts, false);
+                    }
+                    i += 1;
+                },
+                err(e) => {
+                    last_err = e;
+                    active.remove(i);
+                    ready.remove(i);
+                },
+            }
+        }
+    }
+}
+
+/// Resolves `host` and connects on `port` using RFC 8305 Happy Eyeballs under `ctx`.
+///
+/// @fails Returns `io::IoError` if DNS resolution fails, `ctx` ends, or every address fails.
+pub fn Dialer.connect_host(
+    ctx: &Context,
+    host: StringView,
+    port: u16
+): TcpStream fails io_error::IoError {
+    try ctx.check();
+    let addrs = try tcp::resolve_host(host, port);
+    try ctx.check();
+    return self.connect_addrs(ctx, addrs.as_slice());
+}
+
+// ---------- Async Happy Eyeballs on OsReactor ----------
+
+struct ActiveAttempt {
+    pending: PendingConnect?;
+    reg: task::Registration?;
+}
+
+drop fn ActiveAttempt(self: &mut ActiveAttempt) {
+    // Deregister from OsReactor before `self.pending` closes its socket handle.
+    self.reg = null;
+}
+
+/// Async `Operation` leaf driving RFC 8305 Happy Eyeballs connects on `OsReactor`.
+pub struct HappyEyeballsConnectOp: task::Operation {
+    ctx: Context;
+    done: Done?;
+    opts: DialOptions;
+    addrs: ArrayList<SocketAddr>;
+    next_idx: usize;
+    active: ArrayList<ActiveAttempt>;
+    next_start_at: Instant;
+    timer_reg: task::Registration?;
+    last_err: io_error::IoError;
+}
+
+type HappyEyeballsConnectOp::Output = Result<AsyncTcpStream, io_error::IoError>;
+
+drop fn HappyEyeballsConnectOp(self: &mut HappyEyeballsConnectOp) {
+    self.timer_reg = null;
+    self.done = null;
+    self.active.clear();
+}
+
+mut fn HappyEyeballsConnectOp.fail(
+    e: io_error::IoError
+): task::Poll<Result<AsyncTcpStream, io_error::IoError>> {
+    self.timer_reg = null;
+    self.done = null;
+    self.active.clear();
+    return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready { value: err(e) };
+}
+
+mut fn HappyEyeballsConnectOp.succeed(
+    winner_in: ActiveAttempt
+): task::Poll<Result<AsyncTcpStream, io_error::IoError>> {
+    var winner = move winner_in;
+    winner.reg = null;
+    let pc_opt = memory_core::replace(&mut winner.pending, null);
+    self.timer_reg = null;
+    self.done = null;
+    self.active.clear();
+    if let pc = move pc_opt {
+        match finalize_stream(move pc, self.opts, true) {
+            ok(s) => {
+                match AsyncTcpStream::from_std(move s) {
+                    ok(astream) => {
+                        return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
+                            value: ok(move astream),
+                        };
+                    },
+                    err(e) => {
+                        return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
+                            value: err(e),
+                        };
+                    },
+                }
+            },
+            err(e) => {
+                return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
+                    value: err(e),
+                };
+            },
+        }
+    }
+    return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
+        value: err(io_error::IoError { kind: .other, code: 0 }),
+    };
+}
+
+/// Polls concurrent interleaved connect attempts without blocking, registering `SOCKET_WRITABLE`,
+/// stagger timer, and `ctx.done()` with `cx`.
+pub fn HappyEyeballsConnectOp.poll(
+    pin self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<Result<AsyncTcpStream, io_error::IoError>> {
+    if (self.addrs.len() == 0) {
+        return self.fail(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    if let r = self.ctx.reason() {
+        return self.fail(r.to_io_error());
+    }
+
+    // Check any active attempts first.
+    var i: usize = 0;
+    while (i < self.active.len()) {
+        var ready_now = false;
+        var failed_err: io_error::IoError? = null;
+        if let pc = &mut self.active[i].pending {
+            match pc.poll_ready() {
+                ok(done) => {
+                    ready_now = done;
+                },
+                err(e) => {
+                    failed_err = e;
+                },
+            }
+        }
+        if (ready_now) {
+            var winner = self.active.remove(i);
+            return self.succeed(move winner);
+        }
+        if let e = failed_err {
+            self.last_err = e;
+            self.active.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+
+    // Start new interleaved attempts when slot/delay allows.
+    let max_conc = max_conc_of(self.opts);
+    let delay = self.opts.connection_attempt_delay;
+    var now = Instant::now();
+    while (
+        self.next_idx < self.addrs.len() && self.active.len() < max_conc &&
+            (self.active.len() == 0 || now >= self.next_start_at)
+    ) {
+        let addr = self.addrs[self.next_idx];
+        self.next_idx += 1;
+        match PendingConnect::start(addr) {
+            ok(pc) => {
+                if (pc.is_connected()) {
+                    return self.succeed(ActiveAttempt { pending: move pc, reg: null });
+                }
+                self.active.push(ActiveAttempt { pending: move pc, reg: null });
+                now = Instant::now();
+                self.next_start_at = next_start_time(now, delay);
+            },
+            err(e) => {
+                self.last_err = e;
+            },
+        }
+    }
+
+    if (self.active.len() == 0) {
+        return self.fail(self.last_err);
+    }
+
+    // Arm reactor socket watches for every active attempt.
+    i = 0;
+    while (i < self.active.len()) {
+        self.active[i].reg = null;
+        var raw_sock: usize = 0;
+        if let pc = &self.active[i].pending {
+            raw_sock = pc.raw_socket();
+        }
+        match cx.register_socket(raw_sock, task::SOCKET_WRITABLE) {
+            ok(reg) => {
+                if (reg == null) {
+                    return self.fail(io_error::IoError { kind: .would_block, code: 0 });
+                }
+                self.active[i].reg = move reg;
+            },
+            err(re) => {
+                return self.fail(re);
+            },
+        }
+        i += 1;
+    }
+
+    // Arm stagger timer if more addresses remain queued below concurrency cap.
+    self.timer_reg = null;
+    if (self.next_idx < self.addrs.len() && self.active.len() < max_conc) {
+        match cx.register_timer(self.next_start_at) {
+            ok(treg) => {
+                if (treg == null) {
+                    return self.fail(io_error::IoError { kind: .unsupported, code: 0 });
+                }
+                self.timer_reg = move treg;
+            },
+            err(te) => {
+                return self.fail(te);
+            },
+        }
+    }
+
+    if (!self.ctx.never_done()) {
+        if (self.done == null) {
+            self.done = self.ctx.done();
+        }
+        if let d = &mut self.done {
+            match d.poll(cx) {
+                .ready { value: r } => {
+                    return self.fail(r.to_io_error());
+                },
+                .pending => {},
+            }
+        }
+    }
+    return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::pending;
+}
+
+struct DnsOutcome {
+    addrs: ArrayList<SocketAddr>;
+    err: io_error::IoError?;
+}
+
+static DIALER_DNS_POOL: Once<blocking::Pool> = Once::new();
+
+fn start_dns_lookup(
+    pool: &blocking::Pool,
+    host: StringView,
+    port: u16
+): blocking::BlockingOp<DnsOutcome> {
+    let host_copy = String::from(host);
+    return pool.run(
+        fn [move host_copy, move port](): DnsOutcome {
+            match tcp::resolve_host(host_copy.view(), port) {
+                ok(addrs) => {
+                    return DnsOutcome { addrs: move addrs, err: null };
+                },
+                err(e) => {
+                    return DnsOutcome { addrs: ArrayList<SocketAddr>::new(), err: e };
+                },
+            }
+        }
+    );
+}
+
+/// Async `Operation` leaf backing `Dialer.connect_host_async`.
+pub struct HappyEyeballsConnectHostOp: task::Operation {
+    host: String;
+    port: u16;
+    resolved: bool;
+    dns_op: blocking::BlockingOp<DnsOutcome>?;
+    inner: HappyEyeballsConnectOp;
+}
+
+type HappyEyeballsConnectHostOp::Output = Result<AsyncTcpStream, io_error::IoError>;
+
+/// Resolves `host` off the polling thread via `std::task::blocking::Pool` and drives
+/// `HappyEyeballsConnectOp`.
+pub fn HappyEyeballsConnectHostOp.poll(
+    pin self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<Result<AsyncTcpStream, io_error::IoError>> {
+    if (!self.resolved) {
+        if let r = self.inner.ctx.reason() {
+            self.dns_op = null;
+            return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
+                value: err(r.to_io_error()),
+            };
+        }
+        if (self.dns_op == null) {
+            let pool = DIALER_DNS_POOL.get_or_init(
+                fn(): blocking::Pool {
+                    return blocking::Pool::with_defaults();
+                }
+            );
+            self.dns_op = start_dns_lookup(pool, self.host.view(), self.port);
+        }
+        if let op = &mut self.dns_op {
+            match op.poll(cx) {
+                .pending => {
+                    if (!self.inner.ctx.never_done()) {
+                        if (self.inner.done == null) {
+                            self.inner.done = self.inner.ctx.done();
+                        }
+                        if let d = &mut self.inner.done {
+                            match d.poll(cx) {
+                                .ready { value: r } => {
+                                    self.dns_op = null;
+                                    self.inner.done = null;
+                                    return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
+                                        value: err(r.to_io_error()),
+                                    };
+                                },
+                                .pending => {},
+                            }
+                        }
+                    }
+                    return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::pending;
+                },
+                .ready { value } => {
+                    self.dns_op = null;
+                    if let r = self.inner.ctx.reason() {
+                        return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
+                            value: err(r.to_io_error()),
+                        };
+                    }
+                    if let e = value.err {
+                        return task::Poll<Result<AsyncTcpStream, io_error::IoError>>::ready {
+                            value: err(e),
+                        };
+                    }
+                    self.inner.addrs = interleave_addrs(value.addrs.as_slice(), true);
+                    self.resolved = true;
+                },
+            }
+        }
+    }
+    return self.inner.poll(cx);
+}
+
+/// Begins an asynchronous RFC 8305 Happy Eyeballs connect across `addrs` on `OsReactor`.
+pub fn Dialer.connect_addrs_async(
+    ctx: &Context,
+    addrs: Slice<SocketAddr>
+): HappyEyeballsConnectOp {
+    return HappyEyeballsConnectOp {
+        ctx: ctx.clone(),
+        done: null,
+        opts: self.opts,
+        addrs: interleave_addrs(addrs, true),
+        next_idx: 0,
+        active: ArrayList<ActiveAttempt>::new(),
+        next_start_at: Instant::now(),
+        timer_reg: null,
+        last_err: io_error::IoError { kind: .not_found, code: 0 },
+    };
+}
+
+/// Begins an asynchronous DNS lookup + RFC 8305 Happy Eyeballs connect on `OsReactor`.
+pub fn Dialer.connect_host_async(
+    ctx: &Context,
+    host: StringView,
+    port: u16
+): HappyEyeballsConnectHostOp {
+    return HappyEyeballsConnectHostOp {
+        host: String::from(host),
+        port: port,
+        resolved: false,
+        dns_op: null,
+        inner: HappyEyeballsConnectOp {
+            ctx: ctx.clone(),
+            done: null,
+            opts: self.opts,
+            addrs: ArrayList<SocketAddr>::new(),
+            next_idx: 0,
+            active: ArrayList<ActiveAttempt>::new(),
+            next_start_at: Instant::now(),
+            timer_reg: null,
+            last_err: io_error::IoError { kind: .not_found, code: 0 },
+        },
+    };
+}

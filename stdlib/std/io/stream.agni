@@ -8,7 +8,111 @@ import std::fmt;
 import std::io::error::ErrorKind;
 import std::io::error::IoError;
 import std::memory::core as memory;
+import std::string::StringView;
 import std::string::view::Text;
+
+/// An immutable borrowed byte segment for vectored write operations (`write_vectored` /
+/// `write_all_vectored`).
+pub ref struct IoSlice: Copy {
+    inner: Slice<u8>;
+}
+
+/// Wraps `buf` as an `IoSlice` borrowing from `buf`.
+pub fn IoSlice::new(buf: Slice<u8>): IoSlice {
+    return IoSlice { inner: buf };
+}
+
+/// Returns the underlying byte slice.
+pub fn IoSlice.as_slice(): Slice<u8> {
+    return self.inner;
+}
+
+/// Returns the length of this segment in bytes.
+pub fn IoSlice.len(): usize {
+    return self.inner.len();
+}
+
+/// Returns `true` when this segment contains no bytes.
+pub fn IoSlice.is_empty(): bool {
+    return self.inner.len() == 0;
+}
+
+/// Advances the start of this segment forward by `n` bytes (clamped to `self.len()`).
+pub mut fn IoSlice.advance(n: usize) {
+    let total = self.inner.len();
+    if (n >= total) {
+        self.inner = self.inner[total..total];
+    } else {
+        self.inner = self.inner[n..total];
+    }
+}
+
+/// An exclusively borrowed mutable byte segment for vectored read operations (`read_vectored`).
+pub ref struct IoSliceMut {
+    inner: SliceMut<u8>;
+    offset: usize;
+}
+
+/// Wraps `buf` as an `IoSliceMut` exclusively borrowing from `buf`.
+pub fn IoSliceMut::new(buf: SliceMut<u8>): IoSliceMut {
+    return IoSliceMut { inner: move buf, offset: 0 };
+}
+
+/// Returns a read-only view of the underlying byte slice.
+pub fn IoSliceMut.as_slice(): Slice<u8> {
+    if (self.offset >= self.inner.len()) {
+        return self.inner[self.inner.len()..self.inner.len()];
+    }
+    return self.inner[self.offset..self.inner.len()];
+}
+
+/// Returns a mutable view of the underlying byte slice.
+pub mut fn IoSliceMut.as_mut_slice(): SliceMut<u8> {
+    if (self.offset >= self.inner.len()) {
+        return self.inner[self.inner.len()..self.inner.len()];
+    }
+    return self.inner[self.offset..self.inner.len()];
+}
+
+/// Returns the length of this segment in bytes.
+pub fn IoSliceMut.len(): usize {
+    if (self.offset >= self.inner.len()) {
+        return 0;
+    }
+    return self.inner.len() - self.offset;
+}
+
+/// Returns `true` when this segment contains no bytes.
+pub fn IoSliceMut.is_empty(): bool {
+    return self.offset >= self.inner.len();
+}
+
+/// Advances the start of this segment forward by `n` bytes (clamped to `self.len()`).
+pub mut fn IoSliceMut.advance(n: usize) {
+    if (self.offset >= self.inner.len()) {
+        return;
+    }
+    let rem = self.inner.len() - self.offset;
+    if (n >= rem) {
+        self.offset = self.inner.len();
+    } else {
+        self.offset += n;
+    }
+}
+
+/// Failure returned by `write_all_vectored`, carrying both the `IoError` and the exact count of
+/// bytes accepted before failure.
+pub struct VectoredWriteError: fmt::Describe, Copy {
+    /// The underlying write error.
+    pub error: IoError;
+    /// Exact number of bytes successfully written before the error occurred.
+    pub bytes_written: u64;
+}
+
+/// Human-readable description of the underlying write failure (`fmt::Describe`).
+pub fn VectoredWriteError.description(): StringView {
+    return self.error.description();
+}
 
 /// A byte source.
 pub interface Read {
@@ -24,6 +128,54 @@ pub interface Write {
     /// Writes a prefix of `bytes` and returns its length (0 only for an empty `bytes`).
     /// @fails Propagates output errors after any prefix already accepted by the writer.
     mut fn write(bytes: Slice<u8>): usize fails IoError;
+}
+
+/// A byte source supporting scatter-read operations across multiple destination buffers.
+pub interface VectoredRead: Read {
+    /// Reads bytes into `bufs` as one logical destination sequence and returns total bytes read
+    /// (0 means end of input or all buffers are empty).
+    /// @fails Propagates input errors from the underlying stream or operating system.
+    mut fn read_vectored(bufs: SliceMut<IoSliceMut>): usize fails IoError;
+}
+
+/// A byte sink supporting gather-write operations across multiple source buffers.
+pub interface VectoredWrite: Write {
+    /// Writes bytes from `bufs` as one logical byte stream and returns total bytes written (0 only
+    /// when all buffers are empty).
+    /// @fails Propagates output errors after any prefix already accepted by the writer.
+    mut fn write_vectored(bufs: Slice<IoSlice>): usize fails IoError;
+}
+
+/// Default `read_vectored` fallback delegating the first non-empty buffer to `reader.read`.
+/// @fails Propagates input errors from the underlying stream or operating system.
+pub fn default_read_vectored<linear ref R: Read>(
+    reader: &mut R,
+    bufs: SliceMut<IoSliceMut>
+): usize fails IoError {
+    var i: usize = 0;
+    while (i < bufs.len()) {
+        if (!bufs[i].is_empty()) {
+            return reader.read(bufs[i].as_mut_slice());
+        }
+        i += 1;
+    }
+    return ok(0);
+}
+
+/// Default `write_vectored` fallback delegating the first non-empty buffer to `writer.write`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
+pub fn default_write_vectored<linear ref W: Write>(
+    writer: &mut W,
+    bufs: Slice<IoSlice>
+): usize fails IoError {
+    var i: usize = 0;
+    while (i < bufs.len()) {
+        if (!bufs[i].is_empty()) {
+            return writer.write(bufs[i].as_slice());
+        }
+        i += 1;
+    }
+    return ok(0);
 }
 
 /// A buffered sink that can flush pending bytes to its backing destination.
@@ -59,8 +211,8 @@ pub interface Seek {
     mut fn seek(pos: SeekFrom): u64 fails IoError;
 }
 
-/// An in-memory `Read`, `BufRead`, and `Seek` adapter over an immutable byte slice `Slice<u8>`.
-pub ref struct SliceReader: Read, BufRead, Seek, Copy {
+/// An in-memory `Read`, `VectoredRead`, `BufRead`, and `Seek` adapter over an immutable byte slice `Slice<u8>`.
+pub ref struct SliceReader: Read, VectoredRead, BufRead, Seek, Copy {
     bytes: Slice<u8>;
     pos: usize;
 }
@@ -127,6 +279,38 @@ pub mut fn SliceReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
     return ok(n);
 }
 
+/// Implements `std::io::VectoredRead.read_vectored` by filling destination segments sequentially
+/// without allocating.
+/// @fails Reading from a borrowed slice cannot fail. Zero indicates end of input or empty buffers.
+pub mut fn SliceReader::VectoredRead.read_vectored(
+    bufs: SliceMut<IoSliceMut>
+): usize fails IoError {
+    var total: usize = 0;
+    var i: usize = 0;
+    while (i < bufs.len() && self.pos < self.bytes.len()) {
+        if (!bufs[i].is_empty()) {
+            let dst = bufs[i].as_mut_slice();
+            let rem = self.bytes.len() - self.pos;
+            var n = dst.len();
+            if (rem < n) {
+                n = rem;
+            }
+            var j: usize = 0;
+            while (j < n) {
+                dst[j] = self.bytes[self.pos + j];
+                j += 1;
+            }
+            self.pos += n;
+            total += n;
+            if (n < dst.len()) {
+                break;
+            }
+        }
+        i += 1;
+    }
+    return ok(total);
+}
+
 fn checked_seek_from_base(base: u64, offset: i64): usize fails IoError {
     let max_u = ~(0 as usize) as u64;
     if (offset >= 0) {
@@ -182,7 +366,7 @@ type DynRead = &mut Read;
 
 /// Type-erased `Write` wrapper borrowing `&mut Write` with loan tracking (lets non-generic or
 /// single-instantiation codecs such as `json::Encode` stream to any `Write`).
-pub ref struct WriteRef: Write, Copy {
+pub ref struct WriteRef: Write, VectoredWrite, Copy {
     data: u8*;
     table: usize*;
 }
@@ -206,8 +390,14 @@ pub mut fn WriteRef::Write.write(bytes: Slice<u8>): usize fails IoError {
     }
 }
 
+/// Forwards vectored `bufs` to the wrapped writer via `default_write_vectored`.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
+pub mut fn WriteRef::VectoredWrite.write_vectored(bufs: Slice<IoSlice>): usize fails IoError {
+    return default_write_vectored(self, bufs);
+}
+
 /// Type-erased `Read` wrapper borrowing `&mut Read` with loan tracking.
-pub ref struct ReadRef: Read, Copy {
+pub ref struct ReadRef: Read, VectoredRead, Copy {
     data: u8*;
     table: usize*;
 }
@@ -229,6 +419,14 @@ pub mut fn ReadRef::Read.read(buf: SliceMut<u8>): usize fails IoError {
         let parts = RawIfaceParts { data: self.data, table: self.table };
         return memory::transmute<DynRead>(move parts).read(buf);
     }
+}
+
+/// Forwards vectored `bufs` to the wrapped reader via `default_read_vectored`.
+/// @fails Propagates input errors from the underlying stream or operating system.
+pub mut fn ReadRef::VectoredRead.read_vectored(
+    bufs: SliceMut<IoSliceMut>
+): usize fails IoError {
+    return default_read_vectored(self, bufs);
 }
 
 fmt::Buffer impl Write;
@@ -276,6 +474,108 @@ pub fn write_all<linear ref W: Write>(w: &mut W, bytes: Slice<u8>) fails IoError
         }
     }
     return ok();
+}
+
+/// Writes all bytes across `bufs` as one logical concatenated stream, skipping empty segments,
+/// handling arbitrary short writes landing inside any segment without mutating `bufs`, retrying
+/// `ErrorKind.interrupted`, and rejecting zero-byte progress with `ErrorKind.write_zero`.
+/// Returns exact bytes written on success, or inside `VectoredWriteError` on failure.
+/// @fails Reports a stalled write or an output error alongside exact `bytes_written` progress.
+pub fn write_all_vectored<linear ref W: VectoredWrite>(
+    writer: &mut W,
+    bufs: Slice<IoSlice>
+): u64 fails VectoredWriteError {
+    let WINDOW_CAP: usize = 64;
+    var idx: usize = 0;
+    var off: usize = 0;
+    var total: u64 = 0;
+    let max_u64: u64 = ~(0 as u64);
+    while (true) {
+        while (idx < bufs.len() && off >= bufs[idx].len()) {
+            idx += 1;
+            off = 0;
+        }
+        if (idx >= bufs.len()) {
+            return ok(total);
+        }
+        let seed = IoSlice::new(bufs[idx].as_slice()[0..0]);
+        var window: IoSlice[64] = [seed; 64];
+        var count: usize = 0;
+        var window_bytes: u64 = 0;
+        var scan = idx;
+        var scan_off = off;
+        while (scan < bufs.len() && count < WINDOW_CAP) {
+            let full = bufs[scan].as_slice();
+            if (scan_off < full.len()) {
+                let seg = full[scan_off..full.len()];
+                let seg_len = seg.len() as u64;
+                if (seg_len > max_u64 - window_bytes) {
+                    if (count == 0) {
+                        return err(
+                            VectoredWriteError {
+                                error: IoError { kind: ErrorKind::other, code: 0 },
+                                bytes_written: total,
+                            }
+                        );
+                    }
+                    break;
+                }
+                window[count] = IoSlice::new(seg);
+                window_bytes += seg_len;
+                count += 1;
+            }
+            scan += 1;
+            scan_off = 0;
+        }
+        match writer.write_vectored(window[0..count]) {
+            ok(n) => {
+                if (n == 0) {
+                    return err(
+                        VectoredWriteError {
+                            error: IoError { kind: ErrorKind::write_zero, code: 0 },
+                            bytes_written: total,
+                        }
+                    );
+                }
+                let n_u64 = n as u64;
+                if (n_u64 > window_bytes || n_u64 > max_u64 - total) {
+                    return err(
+                        VectoredWriteError {
+                            error: IoError { kind: ErrorKind::other, code: 0 },
+                            bytes_written: total,
+                        }
+                    );
+                }
+                var left = n;
+                while (left > 0 && idx < bufs.len()) {
+                    let seg_len = bufs[idx].len();
+                    if (off >= seg_len) {
+                        idx += 1;
+                        off = 0;
+                        continue;
+                    }
+                    let rem = seg_len - off;
+                    if (left >= rem) {
+                        left -= rem;
+                        idx += 1;
+                        off = 0;
+                    } else {
+                        off += left;
+                        left = 0;
+                    }
+                }
+                total += n_u64;
+            },
+            err(e) => {
+                match e.kind {
+                    .interrupted => {},
+                    _ => {
+                        return err(VectoredWriteError { error: e, bytes_written: total });
+                    },
+                }
+            },
+        }
+    }
 }
 
 /// Fills `buf` completely from `r`, looping over short reads and retrying `ErrorKind.interrupted`.

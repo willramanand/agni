@@ -34,6 +34,8 @@ import std::sync::once::Once;
 import std::task;
 import std::time::duration::Duration;
 import std::time::instant::Instant;
+@target::os("windows")
+import std::sys::windows as win_sys;
 @target::family("posix")
 import std::sys::posix;
 
@@ -86,6 +88,47 @@ pub fn TcpOptions::default(): Self {
         backlog: 128,
         nonblocking: false,
     };
+}
+
+/// TCP keepalive configuration passed to `TcpStream.set_keepalive` and `DialOptions`.
+pub struct TcpKeepalive: Copy {
+    /// Idle time before the first keepalive probe is transmitted.
+    pub idle: Duration;
+    /// Optional interval between successive keepalive probes.
+    pub interval: Duration?;
+    /// Optional number of unacknowledged probes before dropping the connection (POSIX).
+    pub probes: u32?;
+}
+
+fn clamp_keepalive_ms(d: Duration): u32 {
+    var ms = d.as_millis();
+    if (ms == 0 && d.subsec_nanos() != 0) {
+        ms = 1;
+    }
+    if (ms > 4294967295) {
+        ms = 4294967295;
+    }
+    return ms as u32; // ffi: clamped to u32 millisecond range
+}
+
+@target::family("posix")
+fn clamp_keepalive_secs(d: Duration): i32 {
+    var secs = d.as_secs();
+    if (secs == 0 && d.subsec_nanos() != 0) {
+        secs = 1;
+    }
+    if (secs > 2147483647) {
+        secs = 2147483647;
+    }
+    return secs as i32; // ffi: clamped to positive i32 second range
+}
+
+@target::family("posix")
+fn clamp_keepalive_probes(p: u32): i32 {
+    if (p > 2147483647) {
+        return 2147483647;
+    }
+    return p as i32; // ffi: clamped to i32 range
 }
 
 fn payload_ptr_const(bytes: Slice<u8>): const u8* {
@@ -239,6 +282,10 @@ const WIN_SOL_SOCKET: c_int = 65535;
 @target::os("windows")
 const WIN_SO_REUSEADDR: c_int = 4;
 @target::os("windows")
+const WIN_SO_SNDBUF: c_int = 4097;
+@target::os("windows")
+const WIN_SO_RCVBUF: c_int = 4098;
+@target::os("windows")
 const WIN_SO_SNDTIMEO: c_int = 0x1005;
 @target::os("windows")
 const WIN_SO_RCVTIMEO: c_int = 0x1006;
@@ -357,6 +404,20 @@ extern C fn wsa_getsockopt(
 @link::library("ws2_32")
 extern C fn wsa_ioctlsocket(sock: usize, cmd: u32, argp: u32*?): c_int;
 @target::os("windows")
+@link::name("WSAIoctl")
+@link::library("ws2_32")
+extern C fn wsa_ioctl(
+    sock: usize,
+    code: u32,
+    in_buf: void*?,
+    in_len: u32,
+    out_buf: void*?,
+    out_len: u32,
+    bytes: u32*?,
+    overlapped: void*?,
+    cb: void*?
+): c_int;
+@target::os("windows")
 @link::name("WSACreateEvent")
 @link::library("ws2_32")
 extern C fn wsa_create_event(): usize;
@@ -446,6 +507,25 @@ fn win_set_sockopt_i32(sock: usize, level: c_int, opt: c_int, val: i32): i32 {
 }
 
 @target::os("windows")
+fn win_get_sockopt_i32(sock: usize, level: c_int, opt: c_int): i32 fails io_error::IoError {
+    var val: i32 = 0;
+    var len: c_int = 4;
+    /// SAFETY(ffi): `sock` is live; `&raw mut val` (`4` bytes) and `&raw mut len` receive `getsockopt`.
+    unsafe {
+        if (wsa_getsockopt(
+            sock,
+            level,
+            opt,
+            (&raw mut val).cast<u8>(),
+            &raw mut len
+        ) != 0) {
+            return err(io_error::IoError::from_os(wsa_get_last_error()));
+        }
+    }
+    return ok(val);
+}
+
+@target::os("windows")
 fn win_set_timeout_opt(sock: usize, opt: c_int, timeout: Duration?) fails io_error::IoError {
     var ms: u32 = 0;
     if let d = timeout {
@@ -532,6 +612,14 @@ const POSIX_SOL_SOCKET: c_int = 65535;
 const POSIX_SO_REUSEADDR: c_int = 2;
 @target::os("macos")
 const POSIX_SO_REUSEADDR: c_int = 4;
+@target::os("linux")
+const POSIX_SO_SNDBUF: c_int = 7;
+@target::os("macos")
+const POSIX_SO_SNDBUF: c_int = 4097;
+@target::os("linux")
+const POSIX_SO_RCVBUF: c_int = 8;
+@target::os("macos")
+const POSIX_SO_RCVBUF: c_int = 4098;
 @target::os("linux")
 const POSIX_SO_ERROR: c_int = 4;
 @target::os("macos")
@@ -655,6 +743,9 @@ extern C fn sys_send(
     len: c_size,
     flags: c_int
 ): c_ptrdiff;
+@target::os("linux")
+@link::name("sendmsg")
+extern C fn sys_sendmsg(fd: c_int, msg: const posix::MsgHdr*, flags: c_int): c_ptrdiff;
 @target::family("posix")
 @link::name("shutdown")
 extern C fn sys_shutdown(fd: c_int, how: c_int): c_int;
@@ -697,6 +788,25 @@ fn posix_set_sockopt_i32(fd: c_int, level: c_int, opt: c_int, val: i32): i32 {
         }
     }
     return 0;
+}
+
+@target::family("posix")
+fn posix_get_sockopt_i32(fd: c_int, level: c_int, opt: c_int): i32 fails io_error::IoError {
+    var val: i32 = 0;
+    var len: u32 = 4;
+    /// SAFETY(ffi): `fd` is live; `&raw mut val` (`4` bytes) and `&raw mut len` receive `getsockopt`.
+    unsafe {
+        if (sys_getsockopt(
+            fd,
+            level,
+            opt,
+            (&raw mut val).cast<u8>(),
+            &raw mut len
+        ) != 0) {
+            return err(io_error::IoError::from_os(posix_errno()));
+        }
+    }
+    return ok(val);
 }
 
 @target::family("posix")
@@ -1366,7 +1476,13 @@ fn stream_abort_hook(data: usize) {
 /// A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`,
 /// timeouts, and `OsReactor` readiness polling.
 @target::os("windows")
-pub struct TcpStream: io_stream::Read, io_stream::Write, io_stream::Flush {
+pub struct TcpStream:
+    io_stream::Read,
+    io_stream::VectoredRead,
+    io_stream::Write,
+    io_stream::VectoredWrite,
+    io_stream::Flush
+{
     sock: usize;
     wait_event: wait::WaitHandle;
     event_armed: Atomic<u32>;
@@ -1386,7 +1502,13 @@ pub struct TcpStream: io_stream::Read, io_stream::Write, io_stream::Flush {
 /// A connected TCP stream supporting blocking/non-blocking I/O, `std::io::{Read, Write, Flush}`,
 /// timeouts, and `OsReactor` readiness polling.
 @target::family("posix")
-pub struct TcpStream: io_stream::Read, io_stream::Write, io_stream::Flush {
+pub struct TcpStream:
+    io_stream::Read,
+    io_stream::VectoredRead,
+    io_stream::Write,
+    io_stream::VectoredWrite,
+    io_stream::Flush
+{
     fd_handle: wait::WaitHandle;
     is_v6: bool;
     dual_stack: bool;
@@ -1894,6 +2016,250 @@ pub fn TcpStream.set_nodelay(nodelay: bool) fails io_error::IoError {
     }
 }
 
+/// Queries the effective `TCP_NODELAY` state on this socket.
+///
+/// @fails Returns `io::IoError` if `getsockopt` fails.
+pub fn TcpStream.nodelay(): bool fails io_error::IoError {
+    @target::os("windows") {
+        let v = try win_get_sockopt_i32(self.sock, WIN_IPPROTO_TCP, WIN_TCP_NODELAY);
+        return ok(v != 0);
+    }
+    @target::family("posix") {
+        let v = try posix_get_sockopt_i32(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_TCP,
+            POSIX_TCP_NODELAY
+        );
+        return ok(v != 0);
+    }
+}
+
+/// Configures TCP keepalive (`SO_KEEPALIVE` + platform idle/interval/probe parameters).
+/// Passing `null` disables `SO_KEEPALIVE`.
+///
+/// @fails Returns `io::IoError` if the underlying `setsockopt` or `WSAIoctl` fails.
+pub fn TcpStream.set_keepalive(ka: TcpKeepalive?) fails io_error::IoError {
+    @target::os("windows") {
+        if let cfg = ka {
+            let code = win_set_sockopt_i32(
+                self.sock,
+                WIN_SOL_SOCKET,
+                win_sys::SO_KEEPALIVE,
+                1
+            );
+            if (code != 0) {
+                return err(io_error::IoError::from_os(code));
+            }
+            var iv_ms: u32 = 1000;
+            if let iv = cfg.interval {
+                iv_ms = clamp_keepalive_ms(iv);
+            }
+            var params = win_sys::TcpKeepaliveParams {
+                onoff: 1,
+                keepalivetime: clamp_keepalive_ms(cfg.idle),
+                keepaliveinterval: iv_ms,
+            };
+            var returned: u32 = 0;
+            /// SAFETY(ffi): `self.sock` is live and `params` is a 12-byte `tcp_keepalive` struct passed to `WSAIoctl(SIO_KEEPALIVE_VALS)`.
+            unsafe {
+                if (wsa_ioctl(
+                    self.sock,
+                    win_sys::SIO_KEEPALIVE_VALS,
+                    (&raw mut params).cast<void>(),
+                    12,
+                    null,
+                    0,
+                    &raw mut returned,
+                    null,
+                    null
+                ) != 0) {
+                    return err(io_error::IoError::from_os(wsa_get_last_error()));
+                }
+            }
+            return ok();
+        }
+        let code = win_set_sockopt_i32(self.sock, WIN_SOL_SOCKET, win_sys::SO_KEEPALIVE, 0);
+        if (code != 0) {
+            return err(io_error::IoError::from_os(code));
+        }
+        return ok();
+    }
+    @target::family("posix") {
+        let fd = self.fd_handle.as_raw();
+        if let cfg = ka {
+            let code = posix_set_sockopt_i32(fd, POSIX_SOL_SOCKET, posix::SO_KEEPALIVE, 1);
+            if (code != 0) {
+                return err(io_error::IoError::from_os(code));
+            }
+            let idle_secs = clamp_keepalive_secs(cfg.idle);
+            if (idle_secs > 0) {
+                let ic = posix_set_sockopt_i32(
+                    fd,
+                    POSIX_IPPROTO_TCP,
+                    posix::tcp_keepidle_opt(),
+                    idle_secs
+                );
+                if (ic != 0) {
+                    return err(io_error::IoError::from_os(ic));
+                }
+            }
+            if let iv = cfg.interval {
+                let iv_secs = clamp_keepalive_secs(iv);
+                if (iv_secs > 0) {
+                    let rc = posix_set_sockopt_i32(
+                        fd,
+                        POSIX_IPPROTO_TCP,
+                        posix::TCP_KEEPINTVL,
+                        iv_secs
+                    );
+                    if (rc != 0) {
+                        return err(io_error::IoError::from_os(rc));
+                    }
+                }
+            }
+            if let p = cfg.probes {
+                if (p > 0) {
+                    let pc = posix_set_sockopt_i32(
+                        fd,
+                        POSIX_IPPROTO_TCP,
+                        posix::TCP_KEEPCNT,
+                        clamp_keepalive_probes(p)
+                    );
+                    if (pc != 0) {
+                        return err(io_error::IoError::from_os(pc));
+                    }
+                }
+            }
+            return ok();
+        }
+        let code = posix_set_sockopt_i32(fd, POSIX_SOL_SOCKET, posix::SO_KEEPALIVE, 0);
+        if (code != 0) {
+            return err(io_error::IoError::from_os(code));
+        }
+        return ok();
+    }
+}
+
+/// Queries whether `SO_KEEPALIVE` is enabled on this socket.
+///
+/// @fails Returns `io::IoError` if `getsockopt` fails.
+pub fn TcpStream.keepalive_enabled(): bool fails io_error::IoError {
+    @target::os("windows") {
+        let v = try win_get_sockopt_i32(self.sock, WIN_SOL_SOCKET, win_sys::SO_KEEPALIVE);
+        return ok(v != 0);
+    }
+    @target::family("posix") {
+        let v = try posix_get_sockopt_i32(
+            self.fd_handle.as_raw(),
+            POSIX_SOL_SOCKET,
+            posix::SO_KEEPALIVE
+        );
+        return ok(v != 0);
+    }
+}
+
+/// Queries the effective kernel receive buffer size (`SO_RCVBUF`) in bytes.
+///
+/// @fails Returns `io::IoError` if `getsockopt` fails.
+pub fn TcpStream.recv_buffer_size(): usize fails io_error::IoError {
+    @target::os("windows") {
+        let v = try win_get_sockopt_i32(self.sock, WIN_SOL_SOCKET, WIN_SO_RCVBUF);
+        return ok(if (v > 0) { v as usize } else { 0 }); // ffi: checked > 0 above
+    }
+    @target::family("posix") {
+        let v = try posix_get_sockopt_i32(
+            self.fd_handle.as_raw(),
+            POSIX_SOL_SOCKET,
+            POSIX_SO_RCVBUF
+        );
+        return ok(if (v > 0) { v as usize } else { 0 }); // ffi: checked > 0 above
+    }
+}
+
+/// Queries the effective kernel send buffer size (`SO_SNDBUF`) in bytes.
+///
+/// @fails Returns `io::IoError` if `getsockopt` fails.
+pub fn TcpStream.send_buffer_size(): usize fails io_error::IoError {
+    @target::os("windows") {
+        let v = try win_get_sockopt_i32(self.sock, WIN_SOL_SOCKET, WIN_SO_SNDBUF);
+        return ok(if (v > 0) { v as usize } else { 0 }); // ffi: checked > 0 above
+    }
+    @target::family("posix") {
+        let v = try posix_get_sockopt_i32(
+            self.fd_handle.as_raw(),
+            POSIX_SOL_SOCKET,
+            POSIX_SO_SNDBUF
+        );
+        return ok(if (v > 0) { v as usize } else { 0 }); // ffi: checked > 0 above
+    }
+}
+
+/// Sets the kernel receive buffer size (`SO_RCVBUF`) in bytes.
+///
+/// @fails Returns `io::IoError` (`invalid_input` if `bytes > 2147483647`, or OS error).
+pub fn TcpStream.set_recv_buffer_size(bytes: usize) fails io_error::IoError {
+    if (bytes > 2147483647) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    @target::os("windows") {
+        let code = win_set_sockopt_i32(
+            self.sock,
+            WIN_SOL_SOCKET,
+            WIN_SO_RCVBUF,
+            bytes as i32
+        ); // ffi: range checked <= i32::MAX
+        if (code != 0) {
+            return err(io_error::IoError::from_os(code));
+        }
+        return ok();
+    }
+    @target::family("posix") {
+        let code = posix_set_sockopt_i32(
+            self.fd_handle.as_raw(),
+            POSIX_SOL_SOCKET,
+            POSIX_SO_RCVBUF,
+            bytes as i32 // ffi: range checked <= i32::MAX
+        );
+        if (code != 0) {
+            return err(io_error::IoError::from_os(code));
+        }
+        return ok();
+    }
+}
+
+/// Sets the kernel send buffer size (`SO_SNDBUF`) in bytes.
+///
+/// @fails Returns `io::IoError` (`invalid_input` if `bytes > 2147483647`, or OS error).
+pub fn TcpStream.set_send_buffer_size(bytes: usize) fails io_error::IoError {
+    if (bytes > 2147483647) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    @target::os("windows") {
+        let code = win_set_sockopt_i32(
+            self.sock,
+            WIN_SOL_SOCKET,
+            WIN_SO_SNDBUF,
+            bytes as i32
+        ); // ffi: range checked <= i32::MAX
+        if (code != 0) {
+            return err(io_error::IoError::from_os(code));
+        }
+        return ok();
+    }
+    @target::family("posix") {
+        let code = posix_set_sockopt_i32(
+            self.fd_handle.as_raw(),
+            POSIX_SOL_SOCKET,
+            POSIX_SO_SNDBUF,
+            bytes as i32 // ffi: range checked <= i32::MAX
+        );
+        if (code != 0) {
+            return err(io_error::IoError::from_os(code));
+        }
+        return ok();
+    }
+}
+
 fn TcpStream.apply_timeout_os(is_read: bool, timeout: Duration?) fails io_error::IoError {
     @target::os("windows") {
         let opt = if (is_read) { WIN_SO_RCVTIMEO } else { WIN_SO_SNDTIMEO };
@@ -2287,6 +2653,118 @@ pub mut fn TcpStream.read(buf: SliceMut<u8>): usize fails io_error::IoError {
     }
 }
 
+/// Scatter-reads incoming bytes into `bufs` (up to 64 non-empty segments and 1 GiB per OS call);
+/// returns `0` at peer end-of-stream or when all buffers are empty.
+///
+/// @fails Returns `io::IoError` on socket failure, `ErrorKind.would_block` in non-blocking mode,
+/// or `ErrorKind.cancelled` / `.timed_out` when a bound `Context` ends the read.
+pub mut fn TcpStream.read_vectored(
+    bufs: SliceMut<io_stream::IoSliceMut>
+): usize fails io_error::IoError {
+    try self.ctx.check();
+    try self.read_ctx.check();
+    let IOV_CAP: usize = 64;
+    let MAX_IOV_BYTES: usize = 1073741824;
+    @target::os("windows") {
+        var wsabufs: win_sys::WsaBuf[64] = memory_core::c_zeroed<win_sys::WsaBuf[64]>();
+        var count: usize = 0;
+        var total_bytes: usize = 0;
+        var i: usize = 0;
+        while (i < bufs.len() && count < IOV_CAP && total_bytes < MAX_IOV_BYTES) {
+            let seg = bufs[i].as_mut_slice();
+            if (!seg.is_empty()) {
+                let room = MAX_IOV_BYTES - total_bytes;
+                let take = if (seg.len() > room) { room } else { seg.len() };
+                wsabufs[count] = win_sys::WsaBuf {
+                    len: take as u32, // ffi: range checked against MAX_IOV_BYTES (1 GiB <= u32::MAX)
+                    buf: payload_ptr_mut(seg),
+                };
+                total_bytes += take;
+                count += 1;
+            }
+            i += 1;
+        }
+        if (count == 0) {
+            return ok(0);
+        }
+        try self.wait_read_ctx_ready();
+        try self.sync_op_timeout(true);
+        var recvd: u32 = 0;
+        var flags: u32 = 0;
+        var status: c_int = 0;
+        var err_code: i32 = 0;
+        /// SAFETY(ffi): `self.sock` is live and `wsabufs[0..count]` holds live writable buffers borrowed from `bufs`.
+        unsafe {
+            status = win_sys::WSARecv(
+                self.sock,
+                &raw mut wsabufs[0],
+                count as u32, // ffi: bounded by IOV_CAP (64)
+                &raw mut recvd,
+                &raw mut flags,
+                null,
+                0
+            );
+            if (status != 0) {
+                err_code = wsa_get_last_error();
+            }
+        }
+        if (status != 0) {
+            return err(self.translate_io_err(err_code, true));
+        }
+        if (recvd == 0) {
+            try self.ctx.check();
+            try self.read_ctx.check();
+        }
+        return ok(recvd as usize);
+    }
+    @target::family("posix") {
+        var vecs: posix::IoVec[64] = memory_core::c_zeroed<posix::IoVec[64]>();
+        var count: usize = 0;
+        var total_bytes: usize = 0;
+        var i: usize = 0;
+        while (i < bufs.len() && count < IOV_CAP && total_bytes < MAX_IOV_BYTES) {
+            let seg = bufs[i].as_mut_slice();
+            if (!seg.is_empty()) {
+                let room = MAX_IOV_BYTES - total_bytes;
+                let take = if (seg.len() > room) { room } else { seg.len() };
+                vecs[count] = posix::IoVec { iov_base: payload_ptr_mut(seg), iov_len: take, };
+                total_bytes += take;
+                count += 1;
+            }
+            i += 1;
+        }
+        if (count == 0) {
+            return ok(0);
+        }
+        try self.wait_read_ctx_ready();
+        try self.sync_op_timeout(true);
+        while (true) {
+            var n: c_ptrdiff = -1;
+            /// SAFETY(ffi): `self.fd_handle` is live and `vecs[0..count]` holds live writable buffers borrowed from `bufs`.
+            unsafe {
+                n = posix::readv(
+                    self.fd_handle.as_raw(),
+                    &raw vecs[0],
+                    count as c_int // ffi: bounded by IOV_CAP (64)
+                );
+            }
+            if (n >= 0) {
+                if (n == 0) {
+                    try self.ctx.check();
+                    try self.read_ctx.check();
+                }
+                return ok(n as usize); // ffi: range checked for C ABI / wire boundary
+            }
+            let code = posix_errno();
+            if (code != POSIX_EINTR) {
+                return err(self.translate_io_err(code, true));
+            }
+            try self.ctx.check();
+            try self.read_ctx.check();
+        }
+    }
+}
+
 /// Writes a prefix of `bytes` to the socket and returns how many bytes were accepted.
 ///
 /// @fails Returns `io::IoError` on socket failure, `ErrorKind.would_block` in non-blocking mode,
@@ -2330,6 +2808,143 @@ pub mut fn TcpStream.write(bytes: Slice<u8>): usize fails io_error::IoError {
                     count,
                     POSIX_MSG_NOSIGNAL
                 );
+            }
+            if (n >= 0) {
+                if (n == 0) {
+                    try self.ctx.check();
+                }
+                return ok(n as usize); // ffi: range checked for C ABI / wire boundary
+            }
+            let code = posix_errno();
+            if (code != POSIX_EINTR) {
+                return err(self.translate_io_err(code, false));
+            }
+            try self.ctx.check();
+        }
+    }
+}
+
+/// Gather-writes bytes from `bufs` to the socket (up to 64 non-empty segments and 1 GiB per OS
+/// call); returns how many bytes were accepted (`0` only when all buffers are empty).
+///
+/// @fails Returns `io::IoError` on socket failure, `ErrorKind.would_block` in non-blocking mode,
+/// or `ErrorKind.cancelled` / `.timed_out` when a bound `Context` ends the write.
+pub mut fn TcpStream.write_vectored(
+    bufs: Slice<io_stream::IoSlice>
+): usize fails io_error::IoError {
+    try self.ctx.check();
+    let IOV_CAP: usize = 64;
+    let MAX_IOV_BYTES: usize = 1073741824;
+    @target::os("windows") {
+        var wsabufs: win_sys::WsaBuf[64] = memory_core::c_zeroed<win_sys::WsaBuf[64]>();
+        var count: usize = 0;
+        var total_bytes: usize = 0;
+        var i: usize = 0;
+        while (i < bufs.len() && count < IOV_CAP && total_bytes < MAX_IOV_BYTES) {
+            let seg = bufs[i].as_slice();
+            if (!seg.is_empty()) {
+                let room = MAX_IOV_BYTES - total_bytes;
+                let take = if (seg.len() > room) { room } else { seg.len() };
+                /// SAFETY(pun): `WSASend` treats `WSABUF.buf` as read-only input despite Win32's non-const `CHAR*` field.
+                unsafe {
+                    wsabufs[count] = win_sys::WsaBuf {
+                        len: take as u32, // ffi: range checked against MAX_IOV_BYTES (1 GiB <= u32::MAX)
+                        buf: memory_core::transmute<u8*>(payload_ptr_const(seg)),
+                    };
+                }
+                total_bytes += take;
+                count += 1;
+            }
+            i += 1;
+        }
+        if (count == 0) {
+            return ok(0);
+        }
+        try self.sync_op_timeout(false);
+        var sent: u32 = 0;
+        var status: c_int = 0;
+        var err_code: i32 = 0;
+        /// SAFETY(ffi): `self.sock` is live and `wsabufs[0..count]` holds live readable buffers borrowed from `bufs`.
+        unsafe {
+            status = win_sys::WSASend(
+                self.sock,
+                &raw wsabufs[0],
+                count as u32, // ffi: bounded by IOV_CAP (64)
+                &raw mut sent,
+                0,
+                null,
+                0
+            );
+            if (status != 0) {
+                err_code = wsa_get_last_error();
+            }
+        }
+        if (status != 0) {
+            return err(self.translate_io_err(err_code, false));
+        }
+        if (sent == 0) {
+            try self.ctx.check();
+        }
+        return ok(sent as usize);
+    }
+    @target::family("posix") {
+        var vecs: posix::IoVec[64] = memory_core::c_zeroed<posix::IoVec[64]>();
+        var count: usize = 0;
+        var total_bytes: usize = 0;
+        var i: usize = 0;
+        while (i < bufs.len() && count < IOV_CAP && total_bytes < MAX_IOV_BYTES) {
+            let seg = bufs[i].as_slice();
+            if (!seg.is_empty()) {
+                let room = MAX_IOV_BYTES - total_bytes;
+                let take = if (seg.len() > room) { room } else { seg.len() };
+                /// SAFETY(pun): `writev` treats `iov_base` as read-only input despite C's non-const `struct iovec` field.
+                unsafe {
+                    vecs[count] = posix::IoVec {
+                        iov_base: memory_core::transmute<u8*>(payload_ptr_const(seg)),
+                        iov_len: take,
+                    };
+                }
+                total_bytes += take;
+                count += 1;
+            }
+            i += 1;
+        }
+        if (count == 0) {
+            return ok(0);
+        }
+        try self.sync_op_timeout(false);
+        while (true) {
+            var n: c_ptrdiff = -1;
+            @target::os("linux") {
+                var hdr = posix::MsgHdr {
+                    msg_name: null,
+                    msg_namelen: 0,
+                    pad: 0,
+                    msg_iov: &raw mut vecs[0],
+                    msg_iovlen: count,
+                    msg_control: null,
+                    msg_controllen: 0,
+                    msg_flags: 0,
+                    pad2: 0,
+                };
+                /// SAFETY(ffi): `self.fd_handle` is live and `hdr.msg_iov[0..count]` holds live readable buffers borrowed from `bufs` with `MSG_NOSIGNAL`.
+                unsafe {
+                    n = sys_sendmsg(
+                        self.fd_handle.as_raw(),
+                        &raw hdr,
+                        POSIX_MSG_NOSIGNAL
+                    );
+                }
+            }
+            @target::os("macos") {
+                /// SAFETY(ffi): `self.fd_handle` is live and `vecs[0..count]` holds live readable buffers borrowed from `bufs`; `SO_NOSIGPIPE` is set on socket creation.
+                unsafe {
+                    n = posix::writev(
+                        self.fd_handle.as_raw(),
+                        &raw vecs[0],
+                        count as c_int // ffi: bounded by IOV_CAP (64)
+                    );
+                }
             }
             if (n >= 0) {
                 if (n == 0) {
@@ -2791,5 +3406,101 @@ pub(pkg) mut fn PendingConnect.into_stream(): TcpStream fails io_error::IoError 
             return ok(new_posix_tcp_stream(move handle, self.is_v6, .nonblocking));
         }
         return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+}
+
+/// Polls multiple in-progress non-blocking connect sockets concurrently for writability or error.
+/// Sets `ready_out[i] = true` for each ready socket and returns the number of ready entries.
+/// @fails Returns `io::IoError` if the underlying `WSAPoll` / `poll` call fails.
+pub(pkg) fn poll_connect_wait(
+    sockets: Slice<usize>,
+    ready_out: SliceMut<bool>,
+    timeout_ms: i32
+): usize fails io_error::IoError {
+    let n = sockets.len();
+    var k: usize = 0;
+    while (k < ready_out.len()) {
+        ready_out[k] = false;
+        k += 1;
+    }
+    if (n == 0) {
+        return ok(0);
+    }
+    if (ready_out.len() < n) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    @target::os("windows") {
+        var pfds = ArrayList<WsaPollFd>::with_capacity(n);
+        var i: usize = 0;
+        while (i < n) {
+            pfds.push(WsaPollFd { fd: sockets[i], events: WIN_POLLWRNORM, revents: 0 });
+            i += 1;
+        }
+        var rc: c_int = 0;
+        var poll_err: i32 = 0;
+        /// SAFETY(ffi): `pfds` holds `n` initialized `WsaPollFd` entries outliving `WSAPoll`.
+        unsafe {
+            rc = wsa_poll(&raw mut pfds[0], n as u32, timeout_ms); // ffi: range checked for C ABI
+            if (rc < 0) {
+                poll_err = wsa_get_last_error();
+            }
+        }
+        if (rc < 0) {
+            return err(io_error::IoError::from_os(poll_err));
+        }
+        if (rc == 0) {
+            return ok(0);
+        }
+        var ready_count: usize = 0;
+        i = 0;
+        while (i < n) {
+            // POLLERR (0x01) | POLLHUP (0x02) | POLLNVAL (0x04) | POLLWRNORM (0x10)
+            if ((pfds[i].revents & (WIN_POLLWRNORM | 7)) != 0) {
+                ready_out[i] = true;
+                ready_count += 1;
+            }
+            i += 1;
+        }
+        return ok(ready_count);
+    }
+    @target::family("posix") {
+        var pfds = ArrayList<PosixPollFd>::with_capacity(n);
+        var i: usize = 0;
+        while (i < n) {
+            pfds.push(
+                PosixPollFd {
+                    fd: sockets[i] as c_int, // ffi: range checked for C ABI
+                    events: POSIX_POLLOUT,
+                    revents: 0,
+                }
+            );
+            i += 1;
+        }
+        var rc: c_int = 0;
+        /// SAFETY(ffi): `pfds` holds `n` initialized `PosixPollFd` entries outliving `poll`.
+        unsafe {
+            rc = sys_poll(&raw mut pfds[0], n as c_ulong, timeout_ms);
+        }
+        if (rc < 0) {
+            let code = posix_errno();
+            if (code == POSIX_EINTR) {
+                return ok(0);
+            }
+            return err(io_error::IoError::from_os(code));
+        }
+        if (rc == 0) {
+            return ok(0);
+        }
+        var ready_count: usize = 0;
+        i = 0;
+        while (i < n) {
+            // POLLOUT (0x04) | POLLERR (0x08) | POLLHUP (0x10) | POLLNVAL (0x20)
+            if ((pfds[i].revents & (POSIX_POLLOUT | 0x38)) != 0) {
+                ready_out[i] = true;
+                ready_count += 1;
+            }
+            i += 1;
+        }
+        return ok(ready_count);
     }
 }

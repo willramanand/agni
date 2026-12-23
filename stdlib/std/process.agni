@@ -10,10 +10,14 @@ import std::sys::posix as sys;
 import std::sys::rt;
 import std::time::duration::Duration;
 
+pub import std::process::child::CaptureLimits;
+pub import std::process::child::CapturedOutput;
 pub import std::process::child::Child;
 pub import std::process::child::ChildExit;
 pub import std::process::child::ChildOutcome;
 pub import std::process::child::ExitStatus;
+pub import std::process::child::OverflowPolicy;
+pub import std::process::child::ResourceLimits;
 pub import std::process::command::Command;
 pub import std::process::command::Output;
 pub import std::process::command::Stdio;

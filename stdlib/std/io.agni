@@ -13,6 +13,14 @@
 module std::io;
 
 // SO.1 (D940): items live in the leaves; this facade re-exports them.
+pub import std::io::bounded::CopyLimitedError;
+pub import std::io::bounded::LimitedReader;
+pub import std::io::bounded::LimitedWriter;
+pub import std::io::bounded::copy_limited;
+pub import std::io::bounded::copy_limited_with_buf;
+pub import std::io::bounded::read_line_limited;
+pub import std::io::bounded::read_to_end_limited;
+pub import std::io::bounded::read_until_limited;
 pub import std::io::buffered::BufFinishError;
 pub import std::io::buffered::BufReader;
 pub import std::io::buffered::BufWriter;
@@ -36,14 +44,22 @@ pub import std::io::stdio::stdin;
 pub import std::io::stdio::stdout;
 pub import std::io::stream::BufRead;
 pub import std::io::stream::Flush;
+pub import std::io::stream::IoSlice;
+pub import std::io::stream::IoSliceMut;
 pub import std::io::stream::Read;
 pub import std::io::stream::ReadRef;
 pub import std::io::stream::Seek;
 pub import std::io::stream::SeekFrom;
 pub import std::io::stream::SliceReader;
+pub import std::io::stream::VectoredRead;
+pub import std::io::stream::VectoredWrite;
+pub import std::io::stream::VectoredWriteError;
 pub import std::io::stream::Write;
 pub import std::io::stream::WriteRef;
 pub import std::io::stream::copy;
+pub import std::io::stream::default_read_vectored;
+pub import std::io::stream::default_write_vectored;
 pub import std::io::stream::read_exact;
 pub import std::io::stream::write_all;
+pub import std::io::stream::write_all_vectored;
 pub import std::io::stream::write_str;

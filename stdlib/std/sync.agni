@@ -35,3 +35,4 @@ pub import std::sync::once::Once;
 pub import std::sync::rwlock::RwLock;
 pub import std::sync::rwlock::RwLockReadGuard;
 pub import std::sync::rwlock::RwLockWriteGuard;
+pub import std::sync::wait::WaitableWord;

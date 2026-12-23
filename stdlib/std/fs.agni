@@ -11,19 +11,16 @@ module std::fs;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
 import std::ffi::OsString;
+import std::fs::root as fs_root;
 import std::io::buffered as io_buffered;
 import std::io::error as io_error;
 import std::io::stream as io_stream;
-import std::math;
 import std::memory::alloc_ref::AllocRef;
 import std::path::Path;
 import std::path::PathLike;
 import std::path::PathView;
 import std::slice;
 import std::string::String;
-import std::string::StringView;
-import std::string::ascii;
-import std::time::system::SystemTime;
 @target::os("windows")
 import std::sys::windows as sys;
 @target::family("posix")
@@ -33,406 +30,56 @@ pub import std::fs::debounce::Debouncer;
 pub import std::fs::debounce::WatchEvent;
 pub import std::fs::debounce::WatchKind;
 pub import std::fs::options::OpenOptions;
+pub import std::fs::root::AtomicWriteError;
+pub import std::fs::root::CopyRangeError;
+pub import std::fs::root::DirEntry;
+pub import std::fs::root::File;
+pub import std::fs::root::FileKind;
+pub import std::fs::root::LinkPolicy;
+pub import std::fs::root::Metadata;
+pub import std::fs::root::Root;
+pub import std::fs::root::RootOptions;
+pub import std::fs::root::TempDir;
+pub import std::fs::root::TempFile;
 pub import std::fs::watch::WatchNext;
 pub import std::fs::watch::WatchOptions;
 pub import std::fs::watch::WatchOutcome;
 pub import std::fs::watch::Watcher;
 
-/// An open file. `read` / `write` are single OS calls (short counts possible: use
-/// `io::read_to_end` / `io::write_all`); the handle closes when the `File` is dropped.
-pub struct File: io_stream::Read, io_stream::Write, io_stream::Flush, io_stream::Seek {
-    handle: usize;
-}
-
 fn invalid(): io_error::IoError {
-    return io_error::IoError { kind: io_error::ErrorKind::invalid_input, code: 0 };
+    return fs_root::invalid();
 }
 
-// io::IoError for a backend failure code (`sys.NO_MEMORY` = allocation failed).
 fn fail_of(code: i32): io_error::IoError {
-    if (code == sys::NO_MEMORY) {
-        return io_error::IoError { kind: io_error::ErrorKind::out_of_memory, code: 0 };
-    }
-    return io_error::IoError::from_os(code);
+    return fs_root::fail_of(code);
 }
 
-// A path fit for an OS call: empty = not_found (as the OS says), NUL inside = invalid_input
-// (the OS would read the bytes before it), bytes the OS cannot take as they are (Windows: not
-// WTF-8, which would alias another name) = invalid_input.
 fn check_path(path: PathView) fails io_error::IoError {
-    let bytes = path.as_bytes();
-    if (bytes.is_empty()) {
-        return err(io_error::IoError { kind: io_error::ErrorKind::not_found, code: 0 });
-    }
-    for (i in 0..bytes.len()) {
-        if (bytes[i] == 0) {
-            return err(invalid());
-        }
-    }
-    if (!sys::os_bytes_ok(bytes)) {
-        return err(invalid());
-    }
-    return ok();
-}
-
-/// Opens an existing file for reading.
-/// @fails Reports an invalid path or flags, access denial or an OS failure opening the file.
-pub fn File::open<ref P: PathLike>(path: P): File fails io_error::IoError {
-    return open_view(path.as_path_view());
+    return fs_root::check_path(path);
 }
 
 fn open_view(path: PathView): File fails io_error::IoError {
-    var options = OpenOptions::new();
-    options.read = true;
-    return open_with_view(path, &options);
-}
-
-/// Creates a file for writing, or truncates the existing one.
-/// @fails Reports an invalid path or flags, access denial or an OS failure opening the file.
-pub fn File::create<ref P: PathLike>(path: P): File fails io_error::IoError {
-    return create_view(path.as_path_view());
+    return fs_root::open_view(path);
 }
 
 fn create_view(path: PathView): File fails io_error::IoError {
-    var options = OpenOptions::new();
-    options.write = true;
-    options.create = true;
-    options.truncate = true;
-    return open_with_view(path, &options);
-}
-
-/// Opens `path` as `options` say. Combinations that cannot work fail `invalid_input` before any
-/// OS call: no access at all, `truncate` without `write` (or with `append`), `create` /
-/// `create_new` without `write` / `append`.
-/// @fails Reports an invalid path or flags, access denial or an OS failure opening the file.
-pub fn File::open_with<ref P: PathLike>(
-    path: P,
-    options: &OpenOptions
-): File fails io_error::IoError {
-    return open_with_view(path.as_path_view(), options);
+    return fs_root::create_view(path);
 }
 
 fn open_with_view(path: PathView, options: &OpenOptions): File fails io_error::IoError {
-    let writes = options.write || options.append;
-    if (!options.read && !writes) {
-        return err(invalid());
-    }
-    if (options.truncate && (!options.write || options.append)) {
-        return err(invalid());
-    }
-    if ((options.create || options.create_new) && !writes) {
-        return err(invalid());
-    }
-    try check_path(path);
-    let bytes = path.as_bytes();
-    match sys::open_file(bytes, options) {
-        ok(handle) => {
-            let file = File { handle: handle };
-            if (options.regular_only) {
-                try check_regular(&file);
-            }
-            if (options.lock_exclusive) {
-                let locked = try file.try_lock();
-                if (!locked) {
-                    return err(
-                        io_error::IoError { kind: io_error::ErrorKind::busy, code: 0 }
-                    );
-                }
-            }
-            return ok(file);
-        },
-        err(code) => {
-            // The OS can refuse a non-regular path before the handle check runs (Windows:
-            // directory = access denied; POSIX: EISDIR, socket = ENXIO / EOPNOTSUPP, FIFO
-            // write-only with no reader = ENXIO): name the reason. Other codes (EEXIST, EMFILE,
-            // out of memory, ..) stay as they are. Windows `create_new` on a directory also
-            // says access denied: anything at the path = already_exists, as documented.
-            let kind_code = sys::open_kind_code(code);
-            if (options.create_new && kind_code) {
-                match stat_of(path, false) {
-                    ok(_m) => {
-                        return err(
-                            io_error::IoError {
-                                kind: io_error::ErrorKind::already_exists,
-                                code: 0
-                            }
-                        );
-                    },
-                    err(_e) => {}, // fallback: keep the open error
-                }
-            }
-            if (options.regular_only && kind_code) {
-                match stat_of(path, true) {
-                    ok(m) => {
-                        if (m.is_dir()) {
-                            return err(
-                                io_error::IoError {
-                                    kind: io_error::ErrorKind::is_a_directory,
-                                    code: 0
-                                }
-                            );
-                        }
-                        if (!m.is_file()) {
-                            return err(invalid());
-                        }
-                    },
-                    err(_e) => {}, // fallback: keep the open error
-                }
-            }
-            return err(fail_of(code));
-        },
-    }
+    return fs_root::open_with_view(path, options);
 }
 
-// `regular_only`: `file` must be a regular file; then it may block again (POSIX O_NONBLOCK
-// off). On failure the caller drops `file`, which closes it.
-fn check_regular(file: &File) fails io_error::IoError {
-    let s = match sys::stat_handle(file.handle) {
-        ok(s) => s,
-        err(code) => {
-            return err(fail_of(code));
-        },
-    };
-    if (s.kind == sys::KIND_DIR) {
-        return err(
-            io_error::IoError { kind: io_error::ErrorKind::is_a_directory, code: 0 }
-        );
-    }
-    if (s.kind != sys::KIND_FILE) {
-        return err(invalid());
-    }
-    match sys::set_blocking(file.handle) {
-        ok() => {
-            return ok();
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
+fn kind_from(k: u8): FileKind {
+    return fs_root::kind_from(k);
 }
 
-/// One OS read (0 = end of file).
-/// @fails Propagates input errors from the underlying stream or operating system.
-pub mut fn File.read(buf: SliceMut<u8>): usize fails io_error::IoError {
-    match sys::read_handle(self.handle, buf) {
-        ok(n) => {
-            return ok(n);
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
+fn stat_of(path: PathView, follow: bool): Metadata fails io_error::IoError {
+    return fs_root::stat_of(path, follow);
 }
 
-/// One OS write (may be short).
-/// @fails Propagates output errors after any prefix already accepted by the writer.
-pub mut fn File.write(bytes: Slice<u8>): usize fails io_error::IoError {
-    match sys::write_handle(self.handle, bytes) {
-        ok(n) => {
-            return ok(n);
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
-}
-
-/// Flushes user-space write buffers for `self` (no-op for unbuffered `File`; use `sync_data` / `sync_all` for disk durability).
-/// @fails No buffered data needs flushing here. This implementation always succeeds.
-pub mut fn File.flush() fails io_error::IoError {
-    &*self;
-    return ok();
-}
-
-/// Moves the file cursor to `pos` and returns the new byte offset from the start.
-/// @fails Reports an invalid offset or an OS failure operating on the open file.
-pub mut fn File.seek(pos: io_stream::SeekFrom): u64 fails io_error::IoError {
-    var whence: i32 = 0;
-    var offset: i64 = 0;
-    match (pos) {
-        .start { offset: off } => {
-            if let signed = off.checked_to_i64() {
-                offset = signed;
-            } else {
-                return err(invalid());
-            }
-        },
-        .current { offset: off } => {
-            whence = 1;
-            offset = off;
-        },
-        .end { offset: off } => {
-            whence = 2;
-            offset = off;
-        },
-    }
-    match sys::file_seek(self.handle, whence, offset) {
-        ok(n) => {
-            return ok(n);
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
-}
-
-/// Returns the current byte offset of the file cursor without moving it.
-/// @fails Reports an invalid offset or an OS failure operating on the open file.
-pub mut fn File.stream_position(): u64 fails io_error::IoError {
-    return self.seek(io_stream::SeekFrom::current { offset: 0 });
-}
-
-/// Flushes all modified file data and metadata to the underlying storage device.
-/// @fails Reports an OS synchronization failure. Durability is then uncertain.
-pub fn File.sync_all() fails io_error::IoError {
-    match sys::file_sync_all(self.handle) {
-        ok() => {
-            return ok();
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
-}
-
-/// Flushes modified file data to the underlying storage device (metadata may lag).
-/// @fails Reports an OS synchronization failure. Durability is then uncertain.
-pub fn File.sync_data() fails io_error::IoError {
-    match sys::file_sync_data(self.handle) {
-        ok() => {
-            return ok();
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
-}
-
-/// Truncates or extends the file to `size` bytes while preserving the current cursor position.
-/// @fails Reports an invalid offset or an OS failure operating on the open file.
-pub fn File.set_len(size: u64) fails io_error::IoError {
-    if (size > 9223372036854775807) {
-        return err(invalid());
-    }
-    match sys::file_set_len(self.handle, size) {
-        ok() => {
-            return ok();
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
-}
-
-/// Acquires an exclusive advisory lock on this file, blocking until available.
-/// The OS releases the lock automatically when the handle closes or the process exits or crashes.
-/// @fails Reports an OS failure acquiring the lock.
-pub fn File.lock() fails io_error::IoError {
-    match sys::file_lock(self.handle) {
-        ok() => {
-            return ok();
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
-}
-
-/// Acquires a shared advisory lock on this file, blocking until available.
-/// Multiple shared locks may coexist, excluding exclusive locks.
-/// The OS releases the lock automatically when the handle closes or the process exits or crashes.
-/// @fails Reports an OS failure acquiring the lock.
-pub fn File.lock_shared() fails io_error::IoError {
-    match sys::file_lock_shared(self.handle) {
-        ok() => {
-            return ok();
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
-}
-
-/// Attempts to acquire an exclusive advisory lock on this file without blocking.
-/// Returns `true` when acquired, or `false` when another handle or process holds a conflicting lock.
-/// @fails Reports an OS failure other than lock contention.
-pub fn File.try_lock(): bool fails io_error::IoError {
-    match sys::file_try_lock(self.handle) {
-        ok(locked) => {
-            return ok(locked);
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
-}
-
-/// Attempts to acquire a shared advisory lock on this file without blocking.
-/// Returns `true` when acquired, or `false` when another handle or process holds an exclusive lock.
-/// @fails Reports an OS failure other than lock contention.
-pub fn File.try_lock_shared(): bool fails io_error::IoError {
-    match sys::file_try_lock_shared(self.handle) {
-        ok(locked) => {
-            return ok(locked);
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
-}
-
-/// Releases the advisory lock held by this file handle.
-/// @fails Reports an OS failure releasing the lock.
-pub fn File.unlock() fails io_error::IoError {
-    match sys::file_unlock(self.handle) {
-        ok() => {
-            return ok();
-        },
-        err(code) => {
-            return err(io_error::IoError::from_os(code));
-        },
-    }
-}
-
-/// Kind, size and modification time of the open file, read from the handle (POSIX fstat,
-/// Windows GetFileInformationByHandle), so it describes the very file that was opened even if
-/// the path now names another one. Windows: a pipe, console or other non-disk handle is
-/// `FileKind.other` with size and time 0.
-/// @fails the kind the OS reports when it cannot describe the handle.
-pub fn File.metadata(): Metadata fails io_error::IoError {
-    match sys::stat_handle(self.handle) {
-        ok(s) => {
-            return ok(meta_of(s));
-        },
-        err(code) => {
-            return err(fail_of(code));
-        },
-    }
-}
-
-/// The absolute, symlink-free path of the open file now, in the form `canonical` gives
-/// (Windows: the `\\?\` prefix dropped when the plain form names the same file). Linux reads
-/// the `/proc/self/fd/N` link, macOS asks fcntl F_GETPATH, Windows GetFinalPathNameByHandleW.
-/// The answer is checked to still name this file (POSIX: same device + inode), so it never
-/// names a file that replaced the opened one. Like `canonical` it describes the moment of the
-/// call.
-/// @fails The error kind is `not_found` when the file was unlinked after opening,
-/// the handle names nothing in the file tree, or Linux lacks a mounted `/proc`.
-/// The kind is `out_of_memory` when the path buffer cannot grow.
-pub fn File.final_path(): Path fails io_error::IoError {
-    var out = ArrayList<u8>::new();
-    match sys::handle_path(self.handle, &mut out) {
-        ok() => {},
-        err(code) => {
-            return err(fail_of(code));
-        },
-    }
-    let plain = simplify_verbatim(out.as_slice());
-    return ok(Path::from_os(OsString::from_bytes(move plain)));
-}
-
-drop fn File(self: &mut File) {
-    sys::close_handle(self.handle);
+fn simplify_verbatim(bytes: Slice<u8>): ArrayList<u8> {
+    return fs_root::simplify_verbatim(bytes);
 }
 
 /// Reads the entire contents of `path` into an `ArrayList<u8>` using the global heap allocator.
@@ -470,6 +117,57 @@ pub fn read_bytes<ref P: PathLike>(path: P): ArrayList<u8> fails io_error::IoErr
 /// @fails Reports a read failure or input that is not valid UTF-8.
 pub fn read_to_string<ref P: PathLike>(path: P): String fails io_error::IoError {
     let bytes = try read_file_view(path.as_path_view(), AllocRef::heap());
+    return match String::from_utf8(move bytes) {
+        ok(s) => ok(s),
+        err(_e) => err(
+            io_error::IoError { kind: io_error::ErrorKind::invalid_data, code: 0 }
+        ),
+    };
+}
+
+/// Reads at most `max_bytes` bytes from `path` using the global heap allocator.
+/// Uses open-handle metadata only as an early rejection hint for regular files larger than
+/// `max_bytes`; `io::read_to_end_limited` always enforces the cap on actual bytes read.
+/// @fails Reports `limit_exceeded` if the file exceeds `max_bytes`, or open/read errors.
+pub fn read_file_limited<ref P: PathLike>(
+    path: P,
+    max_bytes: usize
+): ArrayList<u8> fails io_error::IoError {
+    return read_file_limited_view(path.as_path_view(), max_bytes, AllocRef::heap());
+}
+
+/// Reads at most `max_bytes` bytes from `path` into an `ArrayList<u8>` backed by `allocator`.
+/// Uses open-handle metadata only as an early rejection hint for regular files larger than
+/// `max_bytes`; `io::read_to_end_limited` always enforces the cap on actual bytes read.
+/// @fails Reports `limit_exceeded` if the file exceeds `max_bytes`, or open/read errors.
+pub fn read_file_limited_in<ref P: PathLike>(
+    path: P,
+    max_bytes: usize,
+    allocator: AllocRef
+): ArrayList<u8> fails io_error::IoError {
+    return read_file_limited_view(path.as_path_view(), max_bytes, move allocator);
+}
+
+fn read_file_limited_view(
+    path: PathView,
+    max_bytes: usize,
+    allocator: AllocRef
+): ArrayList<u8> fails io_error::IoError {
+    var file = try open_view(path);
+    return fs_root::read_file_limited_open(&mut file, max_bytes, move allocator);
+}
+
+/// Reads at most `max_bytes` bytes from `path` as a UTF-8 `String`.
+/// @fails Reports `limit_exceeded`, `invalid_data` on invalid UTF-8, or open/read errors.
+pub fn read_to_string_limited<ref P: PathLike>(
+    path: P,
+    max_bytes: usize
+): String fails io_error::IoError {
+    let bytes = try read_file_limited_view(
+        path.as_path_view(),
+        max_bytes,
+        AllocRef::heap()
+    );
     return match String::from_utf8(move bytes) {
         ok(s) => ok(s),
         err(_e) => err(
@@ -638,7 +336,7 @@ fn fill(
     if (keep_mode) {
         // Best effort: a file system that refuses chmod / attribute changes (CIFS, FUSE, vfat:
         // EPERM / ENOTSUP) keeps the default mode; the write below still decides success.
-        match sys::set_permissions(f.handle, mode) {
+        match sys::set_permissions(fs_root::file_handle(&f), mode) {
             ok() => {},
             err(_code) => {
                 // Best effort: keep default mode if the file system refuses permission changes.
@@ -799,92 +497,6 @@ fn fs_remove_quiet(path: PathView): bool {
 
 // ---- Metadata and directories (R6a.4c) ----
 
-/// What a path or directory entry names.
-pub enum FileKind: Copy {
-    file,
-    directory,
-    /// A symbolic link (Windows: any name-surrogate reparse point, junctions too), seen only
-    /// through `symlink_metadata` and `read_dir`.
-    symlink,
-    /// A device, pipe, socket, ...
-    other,
-}
-
-/// What `metadata` / `symlink_metadata` found.
-pub struct Metadata: Copy {
-    /// The kind.
-    pub kind: FileKind;
-    /// Size in bytes (a directory's size means nothing portable).
-    pub size: u64;
-    /// Last modification: whole seconds since the Unix epoch (see `Metadata.modified()`).
-    pub modified_sec: i64;
-    /// Nanoseconds past `modified_sec` (Windows: multiples of 100).
-    pub modified_nsec: u32;
-}
-
-/// Last modification timestamp as a canonical `std::time::SystemTime`.
-pub fn Metadata.modified(): SystemTime {
-    return SystemTime::from_unix_secs(self.modified_sec, self.modified_nsec);
-}
-
-/// True for a regular file.
-pub fn Metadata.is_file(): bool {
-    return match (self.kind) {
-        .file => true,
-        _ => false,
-    };
-}
-
-/// True for a directory.
-pub fn Metadata.is_dir(): bool {
-    return match (self.kind) {
-        .directory => true,
-        _ => false,
-    };
-}
-
-/// True for a symlink (only from `symlink_metadata`).
-pub fn Metadata.is_symlink(): bool {
-    return match (self.kind) {
-        .symlink => true,
-        _ => false,
-    };
-}
-
-fn kind_from(k: u8): FileKind {
-    if (k == sys::KIND_FILE) {
-        return FileKind::file;
-    }
-    if (k == sys::KIND_DIR) {
-        return FileKind::directory;
-    }
-    if (k == sys::KIND_SYMLINK) {
-        return FileKind::symlink;
-    }
-    return FileKind::other;
-}
-
-fn stat_of(path: PathView, follow: bool): Metadata fails io_error::IoError {
-    try check_path(path);
-    match sys::stat_path(path.as_bytes(), follow) {
-        ok(s) => {
-            return ok(meta_of(s));
-        },
-        err(code) => {
-            return err(fail_of(code));
-        },
-    }
-}
-
-fn meta_of(s: sys::FileStat): Metadata {
-    return Metadata {
-        kind: kind_from(s.kind),
-        size: s.size,
-        modified_sec: s.sec,
-        modified_nsec: s.nsec,
-    };
-}
-
 /// Kind, size and modification time of what `path` names, following symlinks (a dangling
 /// link is `not_found`).
 /// @fails Reports path conversion or metadata errors other than an explicitly handled missing path.
@@ -965,90 +577,6 @@ fn canonical_view(path: PathView): Path fails io_error::IoError {
     }
     let plain = simplify_verbatim(out.as_slice());
     return ok(Path::from_os(OsString::from_bytes(move plain)));
-}
-
-fn same_ascii(name: Slice<u8>, text: StringView): bool {
-    return ascii::bytes_eq_ignore_ascii_case(name, text.bytes());
-}
-
-// A Win32 reserved device name: the part before the first `.`, trailing spaces dropped, is
-// CON / PRN / AUX / NUL / COM0-9 / LPT0-9 (any case).
-fn reserved_name(name: Slice<u8>): bool {
-    var end: usize = 0;
-    while (end < name.len() && name[end] != 46) {
-        end += 1;
-    }
-    while (end > 0 && name[end - 1] == 32) {
-        end -= 1;
-    }
-    let stem = name[0..end];
-    if (
-        same_ascii(stem, "con") || same_ascii(stem, "prn") || same_ascii(stem, "aux") ||
-            same_ascii(stem, "nul")
-    ) {
-        return true;
-    }
-    if (stem.len() == 4 && stem[3] >= 48 && stem[3] <= 57) {
-        let head = stem[0..3];
-        return same_ascii(head, "com") || same_ascii(head, "lpt");
-    }
-    return false;
-}
-
-// True when every `\`-separated name in `rest` keeps its meaning outside verbatim form.
-fn plain_names(rest: Slice<u8>): bool {
-    var start: usize = 0;
-    for (i in 0..=rest.len()) {
-        if (i < rest.len() && rest[i] != 92) {
-            let b = rest[i];
-            // Win32 forbids these in names; `/` would become a separator.
-            if (
-                b < 32 || b == 34 || b == 42 || b == 47 || b == 58 || b == 60 || b == 62 ||
-                    b == 63 || b == 124
-            ) {
-                return false;
-            }
-            continue;
-        }
-        let name = rest[start..i];
-        if (!name.is_empty()) {
-            let last = name[name.len() - 1];
-            if (last == 46 || last == 32 || reserved_name(name)) {
-                return false;
-            }
-        }
-        start = i + 1;
-    }
-    return true;
-}
-
-// D849: `\\?\C:\x` -> `C:\x`, `\\?\UNC\srv\share\x` -> `\\srv\share\x` when the plain form
-// reads the same (see `canonical`); anything else is copied unchanged.
-fn simplify_verbatim(bytes: Slice<u8>): ArrayList<u8> {
-    var out = ArrayList<u8>::new();
-    let n = bytes.len();
-    let verbatim = n >= 4 && bytes[0] == 92 && bytes[1] == 92 && bytes[2] == 63 && bytes[3] == 92;
-    if (verbatim && n >= 7 && n - 4 < 260) {
-        let rest = bytes[4..n];
-        let letter = rest[0].is_ascii_alphabetic();
-        if (
-            letter && rest[1] == 58 && rest[2] == 92 && plain_names(rest[3..rest.len()])
-        ) {
-            out.extend_from_slice(rest);
-            return out;
-        }
-    }
-    if (verbatim && n >= 8 && n - 6 < 260 && same_ascii(bytes[4..8], "unc\\")) {
-        let rest = bytes[8..n];
-        if (!rest.is_empty() && plain_names(rest)) {
-            out.push(92);
-            out.push(92);
-            out.extend_from_slice(rest);
-            return out;
-        }
-    }
-    out.extend_from_slice(bytes);
-    return out;
 }
 
 /// `path` made absolute without touching the file system beyond the current directory (symlinks are
@@ -1321,15 +849,6 @@ fn symlink_dir_view(original: PathView, link: PathView) fails io_error::IoError 
             return err(fail_of(code));
         },
     }
-}
-
-/// One entry of `read_dir`: its file name (no directory part) and kind (a symlink is `symlink`,
-/// not followed).
-pub struct DirEntry {
-    /// The name.
-    pub name: OsString;
-    /// The kind.
-    pub kind: FileKind;
 }
 
 /// The entries of directory `path`, `.` and `..` left out, in no set order (the OS's). The list

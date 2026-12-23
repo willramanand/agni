@@ -8,6 +8,7 @@ import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::io::stream::read_exact;
 import std::io::stream::write_all;
+import std::memory::core as memory_core;
 import std::net::addr::IpAddr;
 import std::net::addr::Ipv4Addr;
 import std::net::addr::Ipv6Addr;
@@ -30,10 +31,12 @@ import std::net::dns::error::RCODE_NXDOMAIN;
 import std::net::dns::error::RCODE_REFUSED;
 import std::net::dns::error::RCODE_SERVFAIL;
 import std::net::dns::error::RecordType;
+import std::net::dns::hosts::HostEntry;
 import std::net::dns::hosts::lookup_hosts_ips;
 import std::net::dns::hosts::lookup_hosts_ptrs;
 import std::net::dns::wire::CaaRecord;
 import std::net::dns::wire::MxRecord;
+import std::net::dns::wire::Question;
 import std::net::dns::wire::RData;
 import std::net::dns::wire::Record;
 import std::net::dns::wire::Response;
@@ -47,17 +50,498 @@ import std::net::tcp::TcpStream;
 import std::net::udp::RecvPacket;
 import std::net::udp::UdpOptions;
 import std::net::udp::UdpSocket;
+import std::os::wait::WaitOutcome;
 
 import std::random::os as os_rng;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::view::Text;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Condvar;
+import std::sync::mutex::Mutex;
+import std::time::clock::ManualClock;
 import std::time::duration::Duration;
+import std::time::instant::Instant;
+
+const U64_MAX: u64 = 18446744073709551615;
+const DNS_TYPE_SOA: u16 = 6;
+const DEFAULT_CACHE_MAX_ENTRIES: usize = 1024;
+const DEFAULT_CACHE_MAX_TTL_SECS: u64 = 3600;
+const DEFAULT_CACHE_MAX_NEG_TTL_SECS: u64 = 300;
+const COALESCE_WAIT_SLICE_MS: u64 = 5;
+
+/// Bounded DNS cache configuration options for `Resolver`.
+pub struct CacheOptions: Copy {
+    /// Maximum cached entries (`0` disables caching).
+    pub max_entries: usize;
+    /// Upper TTL clamp applied to positive answers.
+    pub max_ttl: Duration;
+    /// Lower TTL clamp applied to non-zero positive answers (wire TTL `0` is never cached).
+    pub min_ttl: Duration;
+    /// Upper TTL cap applied to negative answers (`NXDOMAIN` / `NODATA`) per RFC 2308.
+    pub max_negative_ttl: Duration;
+}
+
+/// Default bounded cache options (`max_entries: 1024`, `min_ttl: 0s`, `max_ttl: 3600s`,
+/// `max_negative_ttl: 300s`).
+pub fn CacheOptions::default(): Self {
+    return CacheOptions {
+        max_entries: DEFAULT_CACHE_MAX_ENTRIES,
+        max_ttl: Duration::from_secs(DEFAULT_CACHE_MAX_TTL_SECS),
+        min_ttl: Duration::from_secs(0),
+        max_negative_ttl: Duration::from_secs(DEFAULT_CACHE_MAX_NEG_TTL_SECS),
+    };
+}
+
+/// Returns `CacheOptions` that completely disables caching.
+pub fn CacheOptions::disabled(): Self {
+    return CacheOptions {
+        max_entries: 0,
+        max_ttl: Duration::from_secs(0),
+        min_ttl: Duration::from_secs(0),
+        max_negative_ttl: Duration::from_secs(0),
+    };
+}
+
+/// Aggregate counters reported by `Resolver.cache_stats()` (never leaks individual keys).
+pub struct CacheStats: Copy {
+    /// Positive cache hits.
+    pub hits: u64;
+    /// Upstream lookups initiated on cache miss.
+    pub misses: u64;
+    /// Negative cache hits (`NXDOMAIN` / `NODATA`).
+    pub negative_hits: u64;
+    /// Concurrent callers coalesced onto an existing in-flight lookup.
+    pub coalesced: u64;
+    /// Live entries evicted due to `max_entries` bound.
+    pub evictions: u64;
+}
+
+struct CacheKey {
+    qname: String;
+    qclass: u16;
+    qtype: u16;
+    generation: u64;
+}
+
+fn clone_cache_key(k: &CacheKey): CacheKey {
+    return CacheKey {
+        qname: String::from(k.qname.view()),
+        qclass: k.qclass,
+        qtype: k.qtype,
+        generation: k.generation,
+    };
+}
+
+fn cache_key_eq(a: &CacheKey, b: &CacheKey): bool {
+    return a.generation == b.generation && a.qclass == b.qclass && a.qtype == b.qtype &&
+        a.qname.view() == b.qname.view();
+}
+
+fn lowercase_ascii_name(name: StringView): String {
+    let raw = name.bytes();
+    var out = ArrayList<u8>::with_capacity(raw.len());
+    var i: usize = 0;
+    while (i < raw.len()) {
+        out.push(raw[i].to_ascii_lowercase());
+        i += 1;
+    }
+    return String::from_utf8_lossy(out.as_slice());
+}
+
+fn make_cache_key(qname_norm: StringView, rtype: RecordType, generation: u64): CacheKey {
+    return CacheKey {
+        qname: lowercase_ascii_name(qname_norm),
+        qclass: DNS_CLASS_IN,
+        qtype: rtype.code(),
+        generation: generation,
+    };
+}
+
+enum CacheEntryKind {
+    positive { response: Response },
+    nxdomain { rcode: u16, detail: String },
+    nodata { response: Response },
+}
+
+struct CacheEntry {
+    key: CacheKey;
+    cached_at: Instant;
+    expires_at: Instant;
+    last_used: u64;
+    kind: CacheEntryKind;
+}
+
+struct PendingUdp {
+    sock: UdpSocket;
+    ns: SocketAddr;
+    txid: u16;
+    pkt: ArrayList<u8>;
+}
+
+enum FlightOutcome {
+    ok_resp { resp: Response },
+    err_dns { error: DnsError },
+}
+
+struct InFlightEntry {
+    id: u64;
+    key: CacheKey;
+    waiters: usize;
+    leader_active: bool;
+    done: bool;
+    outcome: FlightOutcome?;
+    pending_udp: PendingUdp?;
+}
+
+struct CacheInner {
+    generation: u64;
+    access_seq: u64;
+    next_flight_id: u64;
+    stats: CacheStats;
+    entries: ArrayList<CacheEntry>;
+    in_flight: ArrayList<InFlightEntry>;
+}
+
+struct CacheState {
+    mutex: Mutex<CacheInner>;
+    cond: Condvar;
+}
+
+fn CacheState::new(): CacheState {
+    return CacheState {
+        mutex: Mutex<CacheInner>::new(
+            CacheInner {
+                generation: 0,
+                access_seq: 0,
+                next_flight_id: 1,
+                stats: CacheStats {
+                    hits: 0,
+                    misses: 0,
+                    negative_hits: 0,
+                    coalesced: 0,
+                    evictions: 0,
+                },
+                entries: ArrayList<CacheEntry>::new(),
+                in_flight: ArrayList<InFlightEntry>::new(),
+            }
+        ),
+        cond: Condvar::new(),
+    };
+}
+
+fn clone_host_entry(entry: &HostEntry): HostEntry {
+    var names = ArrayList<String>::with_capacity(entry.names.len());
+    var j: usize = 0;
+    while (j < entry.names.len()) {
+        names.push(String::from(entry.names[j].view()));
+        j += 1;
+    }
+    return HostEntry { ip: entry.ip, names: move names };
+}
+
+fn clone_dns_config(cfg: &DnsConfig): DnsConfig {
+    var nameservers = ArrayList<SocketAddr>::with_capacity(cfg.nameservers.len());
+    var i: usize = 0;
+    while (i < cfg.nameservers.len()) {
+        nameservers.push(cfg.nameservers[i]);
+        i += 1;
+    }
+    var search = ArrayList<String>::with_capacity(cfg.search.len());
+    i = 0;
+    while (i < cfg.search.len()) {
+        search.push(String::from(cfg.search[i].view()));
+        i += 1;
+    }
+    var hosts = ArrayList<HostEntry>::with_capacity(cfg.hosts.len());
+    i = 0;
+    while (i < cfg.hosts.len()) {
+        hosts.push(clone_host_entry(&cfg.hosts[i]));
+        i += 1;
+    }
+    return DnsConfig {
+        nameservers: move nameservers,
+        search: move search,
+        ndots: cfg.ndots,
+        timeout: cfg.timeout,
+        attempts: cfg.attempts,
+        edns0: cfg.edns0,
+        use_hosts: cfg.use_hosts,
+        hosts: move hosts,
+        max_cname_hops: cfg.max_cname_hops,
+    };
+}
+
+fn clone_dns_error(e: &DnsError): DnsError {
+    return DnsError {
+        kind: e.kind,
+        rcode: e.rcode,
+        io_error: e.io_error,
+        detail: String::from(e.detail.view()),
+    };
+}
+
+fn clone_response_with_elapsed(resp: &Response, elapsed_secs: u64): Response {
+    var questions = ArrayList<Question>::with_capacity(resp.questions.len());
+    var i: usize = 0;
+    while (i < resp.questions.len()) {
+        questions.push(
+            Question {
+                name: String::from(resp.questions[i].name.view()),
+                rtype: resp.questions[i].rtype,
+                qclass: resp.questions[i].qclass,
+            }
+        );
+        i += 1;
+    }
+    var answers = ArrayList<Record>::with_capacity(resp.answers.len());
+    i = 0;
+    while (i < resp.answers.len()) {
+        var rec = clone_record(&resp.answers[i]);
+        if (elapsed_secs > 0) {
+            let ttl_u64 = rec.ttl as u64;
+            rec.ttl = if (elapsed_secs >= ttl_u64) {
+                0
+            } else {
+                (ttl_u64 - elapsed_secs) as u32 // checked < ttl_u64 <= u32::MAX
+            };
+        }
+        answers.push(move rec);
+        i += 1;
+    }
+    var authorities = ArrayList<Record>::with_capacity(resp.authorities.len());
+    i = 0;
+    while (i < resp.authorities.len()) {
+        authorities.push(clone_record(&resp.authorities[i]));
+        i += 1;
+    }
+    var additionals = ArrayList<Record>::with_capacity(resp.additionals.len());
+    i = 0;
+    while (i < resp.additionals.len()) {
+        additionals.push(clone_record(&resp.additionals[i]));
+        i += 1;
+    }
+    return Response {
+        id: resp.id,
+        rcode: resp.rcode,
+        authoritative: resp.authoritative,
+        truncated: resp.truncated,
+        recursion_desired: resp.recursion_desired,
+        recursion_available: resp.recursion_available,
+        questions: move questions,
+        answers: move answers,
+        authorities: move authorities,
+        additionals: move additionals,
+    };
+}
+
+fn clone_flight_outcome(o: &FlightOutcome): FlightOutcome {
+    return match o {
+        .ok_resp { resp } => FlightOutcome::ok_resp {
+            resp: clone_response_with_elapsed(resp, 0),
+        },
+        .err_dns { error } => FlightOutcome::err_dns { error: clone_dns_error(error) },
+    };
+}
+
+fn saturating_add_instant(base: Instant, d: Duration): Instant {
+    return base.checked_add(d) ?? Instant::from_nanos(U64_MAX);
+}
+
+fn positive_cache_ttl(resp: &Response, opts: CacheOptions): Duration? {
+    if (opts.max_entries == 0 || opts.max_ttl.is_zero() || resp.answers.is_empty()) {
+        return null;
+    }
+    var found_in = false;
+    var min_ttl: u32 = 4294967295;
+    var i: usize = 0;
+    while (i < resp.answers.len()) {
+        let rec = &resp.answers[i];
+        if (rec.rclass == DNS_CLASS_IN) {
+            if (!found_in || rec.ttl < min_ttl) {
+                min_ttl = rec.ttl;
+                found_in = true;
+            }
+        }
+        i += 1;
+    }
+    if (!found_in) {
+        i = 0;
+        while (i < resp.answers.len()) {
+            let rec = &resp.answers[i];
+            if (i == 0 || rec.ttl < min_ttl) {
+                min_ttl = rec.ttl;
+            }
+            i += 1;
+        }
+    }
+    // Wire TTL == 0 must never be cached (even when min_ttl > 0).
+    if (min_ttl == 0) {
+        return null;
+    }
+    var ttl = Duration::from_secs(min_ttl);
+    if (ttl < opts.min_ttl) {
+        ttl = opts.min_ttl;
+    }
+    if (ttl > opts.max_ttl) {
+        ttl = opts.max_ttl;
+    }
+    if (ttl.is_zero()) {
+        return null;
+    }
+    return ttl;
+}
+
+fn soa_negative_ttl(resp: &Response, opts: CacheOptions): Duration? {
+    if (opts.max_entries == 0 || opts.max_negative_ttl.is_zero()) {
+        return null;
+    }
+    var found_soa = false;
+    var best_secs: u64 = 0;
+    var i: usize = 0;
+    while (i < resp.authorities.len()) {
+        let rec = &resp.authorities[i];
+        if (rec.rclass == DNS_CLASS_IN && rec.rtype.code() == DNS_TYPE_SOA) {
+            var eff_secs = rec.ttl as u64;
+            match &rec.rdata {
+                .unknown { rtype, data } => {
+                    if (*rtype == DNS_TYPE_SOA && data.len() >= 22) {
+                        let off = data.len() - 4;
+                        let soa_min = ((data[off] as u32) << 24) | ((data[off + 1] as u32) << 16) | ((data[off + 2] as u32) << 8) | (data[off + 3] as u32);
+                        if ((soa_min as u64) < eff_secs) {
+                            eff_secs = soa_min as u64;
+                        }
+                    }
+                },
+                _ => {},
+            }
+            if (!found_soa || eff_secs < best_secs) {
+                best_secs = eff_secs;
+                found_soa = true;
+            }
+        }
+        i += 1;
+    }
+    if (found_soa) {
+        if (best_secs == 0) {
+            return null;
+        }
+        var d = Duration::from_secs(best_secs);
+        if (d > opts.max_negative_ttl) {
+            d = opts.max_negative_ttl;
+        }
+        if (d.is_zero()) {
+            return null;
+        }
+        return d;
+    }
+    return null;
+}
+
+fn find_cache_entry(entries: &ArrayList<CacheEntry>, key: &CacheKey): usize? {
+    var i: usize = 0;
+    while (i < entries.len()) {
+        if (cache_key_eq(&entries[i].key, key)) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn find_active_in_flight(list: &ArrayList<InFlightEntry>, key: &CacheKey): usize? {
+    var i: usize = 0;
+    while (i < list.len()) {
+        if (!list[i].done && cache_key_eq(&list[i].key, key)) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn find_in_flight_by_id(list: &ArrayList<InFlightEntry>, id: u64): usize? {
+    var i: usize = 0;
+    while (i < list.len()) {
+        if (list[i].id == id) {
+            return i;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn insert_cache_entry(
+    inner: &mut CacheInner,
+    opts: CacheOptions,
+    key: CacheKey,
+    now: Instant,
+    ttl: Duration,
+    kind: CacheEntryKind
+) {
+    if (opts.max_entries == 0 || ttl.is_zero()) {
+        return;
+    }
+    // Replace existing entry with same key if present.
+    if let idx = find_cache_entry(&inner.entries, &key) {
+        inner.access_seq += 1;
+        inner.entries[idx] = CacheEntry {
+            key: move key,
+            cached_at: now,
+            expires_at: saturating_add_instant(now, ttl),
+            last_used: inner.access_seq,
+            kind: move kind,
+        };
+        return;
+    }
+    // Purge expired entries before evicting live ones.
+    var pi: usize = 0;
+    while (pi < inner.entries.len()) {
+        if (
+            inner.entries[pi].expires_at <= now ||
+                inner.entries[pi].key.generation != inner.generation
+        ) {
+            inner.entries.remove(pi);
+        } else {
+            pi += 1;
+        }
+    }
+    // Enforce max_entries bound with deterministic LRU eviction.
+    while (inner.entries.len() >= opts.max_entries) {
+        var victim: usize = 0;
+        var oldest_seq = inner.entries[0].last_used;
+        var vi: usize = 1;
+        while (vi < inner.entries.len()) {
+            if (inner.entries[vi].last_used < oldest_seq) {
+                oldest_seq = inner.entries[vi].last_used;
+                victim = vi;
+            }
+            vi += 1;
+        }
+        inner.entries.remove(victim);
+        inner.stats.evictions += 1;
+    }
+    inner.access_seq += 1;
+    inner.entries.push(
+        CacheEntry {
+            key: move key,
+            cached_at: now,
+            expires_at: saturating_add_instant(now, ttl),
+            last_used: inner.access_seq,
+            kind: move kind,
+        }
+    );
+}
 
 /// Cancellable DNS stub resolver backed by OS/custom `DnsConfig`, UDP queries with
-/// `Context`-bounded readiness waits, TCP fallback on `TC=1`, CNAME following, and `hosts`.
+/// `Context`-bounded readiness waits, TCP fallback on `TC=1`, CNAME following, `hosts`,
+/// bounded RFC 2308/9520 caching, and in-flight request coalescing.
 pub struct Resolver {
     cfg: DnsConfig;
+    cache_opts: CacheOptions;
+    clock: ManualClock?;
+    cache: AtomicShared<CacheState>;
 }
 
 /// Creates a `Resolver` using OS-discovered DNS configuration (`DnsConfig.system()`).
@@ -93,7 +577,64 @@ pub fn Resolver::with_config(config: DnsConfig): Self fails DnsError {
             DnsError::with_detail(.limit_exceeded, "DnsConfig.max_cname_hops exceeds 16")
         );
     }
-    return ok(Resolver { cfg: move config });
+    return ok(
+        Resolver {
+            cfg: move config,
+            cache_opts: CacheOptions::default(),
+            clock: null,
+            cache: AtomicShared::new(CacheState::new()),
+        }
+    );
+}
+
+/// Configures bounded DNS caching options on this resolver.
+pub move fn Resolver.with_cache(opts: CacheOptions): Self {
+    var r = move self;
+    r.cache_opts = opts;
+    return r;
+}
+
+/// Injects a deterministic `ManualClock` for cache TTL evaluation and expiry.
+pub move fn Resolver.with_clock(clock: ManualClock): Self {
+    var r = move self;
+    r.clock = move clock;
+    return r;
+}
+
+/// Returns another `Resolver` handle sharing the same cache state, in-flight map, and clock.
+pub fn Resolver.clone(): Self {
+    var clk: ManualClock? = null;
+    if let c = &self.clock {
+        clk = c.clone();
+    }
+    return Resolver {
+        cfg: clone_dns_config(&self.cfg),
+        cache_opts: self.cache_opts,
+        clock: move clk,
+        cache: self.cache.clone(),
+    };
+}
+
+/// Returns aggregate cache statistics (`hits`, `misses`, `negative_hits`, `coalesced`, `evictions`).
+pub fn Resolver.cache_stats(): CacheStats {
+    let guard = self.cache.get().mutex.lock();
+    return guard.get().stats;
+}
+
+/// Clears all cached entries and bumps the resolver config generation so subsequent lookups do
+/// not reuse stale entries or coalesce with prior-generation in-flight queries.
+pub fn Resolver.flush_cache() {
+    var guard = self.cache.get().mutex.lock();
+    let inner = guard.get_mut();
+    inner.entries.clear();
+    inner.generation += 1;
+}
+
+fn Resolver.current_instant(): Instant {
+    if let c = &self.clock {
+        return c.now_instant();
+    }
+    return Instant::now();
 }
 
 /// Returns a borrowed reference to the resolver's active `DnsConfig`.
@@ -226,55 +767,73 @@ fn query_tcp_single(
     return ok(resp);
 }
 
-fn Resolver.query_udp_or_tcp_once(
+enum UdpAttemptOutcome {
+    resp { response: Response },
+    failed { error: DnsError },
+    handoff { pending: PendingUdp, error: DnsError },
+}
 
+fn Resolver.drive_udp_socket(
     ctx: &Context,
+    attempt_ctx: &Context,
+    sock: UdpSocket,
     ns: SocketAddr,
+    txid: u16,
     qname_norm: StringView,
     rtype: RecordType,
-    edns_payload: u16?
-): Response fails DnsError {
-    try check_ctx(ctx);
-    let txid = try random_txid();
-    let pkt = try encode_query(txid, qname_norm, rtype, edns_payload);
-
-    let bind_addr = match ns.ip {
-        .v4 { addr: _ } => SocketAddr::v4(0, 0, 0, 0, 0),
-        .v6 { addr: _ } => SocketAddr::v6(Ipv6Addr::unspecified(), 0),
-    };
-    var udp_opts = UdpOptions::default();
-    udp_opts.dual_stack = false;
-    let sock = match UdpSocket::bind(bind_addr, udp_opts) {
-        ok(s) => move s,
-        err(e) => {
-            return err(DnsError::from_io(e));
-        },
-    };
-    let attempt_ctx = ctx.with_timeout(self.cfg.timeout);
-    try check_ctx(&attempt_ctx);
-    match sock.send_to(pkt.as_slice(), ns) {
-        ok(_) => {},
-        err(e) => {
-            return err(DnsError::from_io(e));
-        },
-    }
-
+    pkt: ArrayList<u8>
+): UdpAttemptOutcome {
     var spurious_pkts: usize = 0;
     let max_spurious_pkts: usize = 128;
     var recv_buf: u8[4096] = [0; 4096];
     while (true) {
-        let outcome = match sock.wait_readable(&attempt_ctx) {
-            ok(o) => o,
-            err(e) => {
-                return err(DnsError::from_io(e));
+        var outcome = WaitOutcome::ready;
+        match sock.wait_readable(attempt_ctx) {
+            ok(o) => {
+                outcome = o;
             },
-        };
+            err(e) => {
+                if (ctx.reason() != null) {
+                    return UdpAttemptOutcome::handoff {
+                        pending: PendingUdp {
+                            sock: move sock,
+                            ns: ns,
+                            txid: txid,
+                            pkt: move pkt,
+                        },
+                        error: DnsError::from_io(e),
+                    };
+                }
+                return UdpAttemptOutcome::failed { error: DnsError::from_io(e) };
+            },
+        }
         match outcome {
             .cancelled => {
-                return err(DnsError::from_reason(.cancelled));
+                return UdpAttemptOutcome::handoff {
+                    pending: PendingUdp {
+                        sock: move sock,
+                        ns: ns,
+                        txid: txid,
+                        pkt: move pkt,
+                    },
+                    error: DnsError::from_reason(.cancelled),
+                };
             },
             .timed_out => {
-                return err(DnsError::from_reason(.deadline_exceeded));
+                if (ctx.reason() != null) {
+                    return UdpAttemptOutcome::handoff {
+                        pending: PendingUdp {
+                            sock: move sock,
+                            ns: ns,
+                            txid: txid,
+                            pkt: move pkt,
+                        },
+                        error: DnsError::from_reason(.deadline_exceeded),
+                    };
+                }
+                return UdpAttemptOutcome::failed {
+                    error: DnsError::from_reason(.deadline_exceeded),
+                };
             },
             .ready => {},
         }
@@ -289,7 +848,7 @@ fn Resolver.query_udp_or_tcp_once(
                         continue;
                     },
                     _ => {
-                        return err(DnsError::from_io(e));
+                        return UdpAttemptOutcome::failed { error: DnsError::from_io(e) };
                     },
                 }
             },
@@ -298,12 +857,12 @@ fn Resolver.query_udp_or_tcp_once(
             if (recvd.from != ns) {
                 spurious_pkts += 1;
                 if (spurious_pkts >= max_spurious_pkts) {
-                    return err(
-                        DnsError::with_detail(
+                    return UdpAttemptOutcome::failed {
+                        error: DnsError::with_detail(
                             .malformed_packet,
                             "spurious DNS UDP packet limit exceeded"
-                        )
-                    );
+                        ),
+                    };
                 }
                 continue;
             }
@@ -311,12 +870,12 @@ fn Resolver.query_udp_or_tcp_once(
             if (slice.len() < 12) {
                 spurious_pkts += 1;
                 if (spurious_pkts >= max_spurious_pkts) {
-                    return err(
-                        DnsError::with_detail(
+                    return UdpAttemptOutcome::failed {
+                        error: DnsError::with_detail(
                             .malformed_packet,
                             "spurious DNS UDP packet limit exceeded"
-                        )
-                    );
+                        ),
+                    };
                 }
                 continue;
             }
@@ -325,12 +884,12 @@ fn Resolver.query_udp_or_tcp_once(
             if (pkt_id != txid || (slice[2] & 0x80) == 0) {
                 spurious_pkts += 1;
                 if (spurious_pkts >= max_spurious_pkts) {
-                    return err(
-                        DnsError::with_detail(
+                    return UdpAttemptOutcome::failed {
+                        error: DnsError::with_detail(
                             .malformed_packet,
                             "spurious DNS UDP packet limit exceeded"
-                        )
-                    );
+                        ),
+                    };
                 }
                 continue;
             }
@@ -342,7 +901,7 @@ fn Resolver.query_udp_or_tcp_once(
                 err(de) => {
                     spurious_pkts += 1;
                     if (spurious_pkts >= max_spurious_pkts) {
-                        return err(de);
+                        return UdpAttemptOutcome::failed { error: move de };
                     }
                     continue;
                 },
@@ -351,107 +910,539 @@ fn Resolver.query_udp_or_tcp_once(
                 if (!response_matches_query(&resp, txid, qname_norm, rtype)) {
                     spurious_pkts += 1;
                     if (spurious_pkts >= max_spurious_pkts) {
-                        return err(
-                            DnsError::with_detail(
+                        return UdpAttemptOutcome::failed {
+                            error: DnsError::with_detail(
                                 .malformed_packet,
                                 "spurious DNS UDP packet limit exceeded"
-                            )
-                        );
+                            ),
+                        };
                     }
                     continue;
                 }
                 if (resp.truncated) {
-                    return query_tcp_single(
-                        &attempt_ctx,
+                    match query_tcp_single(
+                        attempt_ctx,
                         ns,
                         txid,
                         qname_norm,
                         rtype,
                         pkt.as_slice()
-                    );
+                    ) {
+                        ok(tcp_resp) => {
+                            return UdpAttemptOutcome::resp { response: move tcp_resp };
+                        },
+                        err(te) => {
+                            return UdpAttemptOutcome::failed { error: move te };
+                        },
+                    }
                 }
-                return ok(resp);
+                return UdpAttemptOutcome::resp { response: move resp };
             }
         }
     }
 }
 
-fn Resolver.query_ns_with_edns_fallback(
+fn Resolver.query_udp_or_tcp_once_handoff(
+    ctx: &Context,
+    ns: SocketAddr,
+    qname_norm: StringView,
+    rtype: RecordType,
+    edns_payload: u16?
+): UdpAttemptOutcome {
+    if let r = ctx.reason() {
+        return UdpAttemptOutcome::failed { error: DnsError::from_reason(r) };
+    }
+    let txid = match random_txid() {
+        ok(id) => id,
+        err(e) => {
+            return UdpAttemptOutcome::failed { error: move e };
+        },
+    };
+    let pkt = match encode_query(txid, qname_norm, rtype, edns_payload) {
+        ok(p) => move p,
+        err(e) => {
+            return UdpAttemptOutcome::failed { error: move e };
+        },
+    };
 
+    let bind_addr = match ns.ip {
+        .v4 { addr: _ } => SocketAddr::v4(0, 0, 0, 0, 0),
+        .v6 { addr: _ } => SocketAddr::v6(Ipv6Addr::unspecified(), 0),
+    };
+    var udp_opts = UdpOptions::default();
+    udp_opts.dual_stack = false;
+    let sock = match UdpSocket::bind(bind_addr, udp_opts) {
+        ok(s) => move s,
+        err(e) => {
+            return UdpAttemptOutcome::failed { error: DnsError::from_io(e) };
+        },
+    };
+    let attempt_ctx = ctx.with_timeout(self.cfg.timeout);
+    if let r = attempt_ctx.reason() {
+        return UdpAttemptOutcome::failed { error: DnsError::from_reason(r) };
+    }
+    match sock.send_to(pkt.as_slice(), ns) {
+        ok(_) => {},
+        err(e) => {
+            return UdpAttemptOutcome::failed { error: DnsError::from_io(e) };
+        },
+    }
+    return self.drive_udp_socket(
+        ctx,
+        &attempt_ctx,
+        move sock,
+        ns,
+        txid,
+        qname_norm,
+        rtype,
+        move pkt
+    );
+}
+
+struct UpstreamResult {
+    response: Response?;
+    error: DnsError?;
+    handoff: PendingUdp?;
+}
+
+fn Resolver.query_ns_with_edns_fallback_handoff(
     ctx: &Context,
     ns: SocketAddr,
     qname_norm: StringView,
     rtype: RecordType
-): Response fails DnsError {
+): UpstreamResult {
     if (!self.cfg.edns0) {
-        return self.query_udp_or_tcp_once(ctx, ns, qname_norm, rtype, null);
+        return match self.query_udp_or_tcp_once_handoff(ctx, ns, qname_norm, rtype, null) {
+            .resp {
+                response
+            } => UpstreamResult { response: move response, error: null, handoff: null, },
+            .failed {
+                error
+            } => UpstreamResult { response: null, error: move error, handoff: null, },
+            .handoff {
+                pending,
+                error
+            } => UpstreamResult { response: null, error: move error, handoff: move pending, },
+        };
     }
-    let resp = try self.query_udp_or_tcp_once(
+    var first_resp: Response? = null;
+    match self.query_udp_or_tcp_once_handoff(
         ctx,
         ns,
         qname_norm,
         rtype,
         DEFAULT_EDNS_UDP_PAYLOAD
-    );
-    if (
-        resp.rcode == RCODE_BADVERS || resp.rcode == RCODE_FORMERR || resp.rcode == RCODE_NOTIMP
     ) {
-        return self.query_udp_or_tcp_once(ctx, ns, qname_norm, rtype, null);
+        .resp { response } => {
+            first_resp = move response;
+        },
+        .failed { error } => {
+            return UpstreamResult { response: null, error: move error, handoff: null };
+        },
+        .handoff { pending, error } => {
+            return UpstreamResult {
+                response: null,
+                error: move error,
+                handoff: move pending,
+            };
+        },
     }
-    return ok(resp);
+    if let resp = move first_resp {
+        if (
+            resp.rcode == RCODE_BADVERS || resp.rcode == RCODE_FORMERR || resp.rcode == RCODE_NOTIMP
+        ) {
+            return match self.query_udp_or_tcp_once_handoff(ctx, ns, qname_norm, rtype, null) {
+                .resp {
+                    response
+                } => UpstreamResult { response: move response, error: null, handoff: null, },
+                .failed {
+                    error
+                } => UpstreamResult { response: null, error: move error, handoff: null, },
+                .handoff {
+                    pending,
+                    error
+                } => UpstreamResult {
+                    response: null,
+                    error: move error,
+                    handoff: move pending,
+                },
+            };
+        }
+        return UpstreamResult { response: move resp, error: null, handoff: null };
+    }
+    return UpstreamResult {
+        response: null,
+        error: DnsError::of(.timed_out),
+        handoff: null,
+    };
 }
 
-fn Resolver.query_with_retries(
-
+fn Resolver.query_with_retries_handoff(
     ctx: &Context,
     qname_norm: StringView,
-    rtype: RecordType
-): Response fails DnsError {
-    try check_ctx(ctx);
+    rtype: RecordType,
+    initial_pending: PendingUdp?
+): UpstreamResult {
+    if let r = ctx.reason() {
+        return UpstreamResult {
+            response: null,
+            error: DnsError::from_reason(r),
+            handoff: move initial_pending,
+        };
+    }
+    if let pend = move initial_pending {
+        let attempt_ctx = ctx.with_timeout(self.cfg.timeout);
+        match self.drive_udp_socket(
+            ctx,
+            &attempt_ctx,
+            move pend.sock,
+            pend.ns,
+            pend.txid,
+            qname_norm,
+            rtype,
+            move pend.pkt
+        ) {
+            .resp { response } => {
+                if (response.rcode == RCODE_NOERROR || response.rcode == RCODE_NXDOMAIN) {
+                    return UpstreamResult {
+                        response: move response,
+                        error: null,
+                        handoff: null,
+                    };
+                }
+                return UpstreamResult {
+                    response: null,
+                    error: rcode_to_error(response.rcode),
+                    handoff: null,
+                };
+            },
+            .handoff { pending, error } => {
+                return UpstreamResult {
+                    response: null,
+                    error: move error,
+                    handoff: move pending,
+                };
+            },
+            .failed { error } => {
+                if (error.kind == .cancelled || ctx.reason() != null) {
+                    return UpstreamResult {
+                        response: null,
+                        error: move error,
+                        handoff: null,
+                    };
+                }
+            },
+        }
+    }
     var last_err = DnsError::of(.timed_out);
     var has_err = false;
     var att: u8 = 0;
     while (att < self.cfg.attempts) {
         var ni: usize = 0;
         while (ni < self.cfg.nameservers.len()) {
-            try check_ctx(ctx);
+            if let r = ctx.reason() {
+                return UpstreamResult {
+                    response: null,
+                    error: DnsError::from_reason(r),
+                    handoff: null,
+                };
+            }
             let ns = self.cfg.nameservers[ni];
-            match self.query_ns_with_edns_fallback(ctx, ns, qname_norm, rtype) {
-                ok(resp) => {
-                    if (resp.rcode == RCODE_NOERROR) {
-                        return ok(resp);
-                    }
-                    if (resp.rcode == RCODE_NXDOMAIN) {
-                        return err(rcode_to_error(resp.rcode));
-                    }
-                    last_err = rcode_to_error(resp.rcode);
-                    has_err = true;
-                },
-                err(e) => {
-                    if (e.kind == .cancelled) {
-                        return err(e);
-                    }
-                    if let r = ctx.reason() {
-                        return err(DnsError::from_reason(r));
-                    }
-                    if (
-                        e.kind == .invalid_name || e.kind == .malformed_packet ||
-                            e.kind == .truncated || e.kind == .limit_exceeded
-                    ) {
-                        return err(e);
-                    }
-                    last_err = move e;
-                    has_err = true;
-                },
+            var res = self.query_ns_with_edns_fallback_handoff(ctx, ns, qname_norm, rtype);
+            if let hp = move res.handoff {
+                return UpstreamResult {
+                    response: null,
+                    error: (move res.error) ?? DnsError::of(.cancelled),
+                    handoff: move hp,
+                };
+            }
+            if let resp = move res.response {
+                if (resp.rcode == RCODE_NOERROR || resp.rcode == RCODE_NXDOMAIN) {
+                    return UpstreamResult { response: move resp, error: null, handoff: null, };
+                }
+                last_err = rcode_to_error(resp.rcode);
+                has_err = true;
+            } else if let e = move res.error {
+                if (e.kind == .cancelled) {
+                    return UpstreamResult { response: null, error: move e, handoff: null };
+                }
+                if let r = ctx.reason() {
+                    return UpstreamResult {
+                        response: null,
+                        error: DnsError::from_reason(r),
+                        handoff: null,
+                    };
+                }
+                if (
+                    e.kind == .invalid_name || e.kind == .malformed_packet ||
+                        e.kind == .truncated || e.kind == .limit_exceeded
+                ) {
+                    return UpstreamResult { response: null, error: move e, handoff: null };
+                }
+                last_err = move e;
+                has_err = true;
             }
             ni += 1;
         }
         att += 1;
     }
     if (has_err) {
-        return err(last_err);
+        return UpstreamResult { response: null, error: move last_err, handoff: null };
     }
-    return err(DnsError::of(.no_nameservers));
+    return UpstreamResult {
+        response: null,
+        error: DnsError::of(.no_nameservers),
+        handoff: null,
+    };
+}
+
+fn outcome_to_result(o: FlightOutcome): Response fails DnsError {
+    return match move o {
+        .ok_resp { resp } => ok(resp),
+        .err_dns { error } => err(error),
+    };
+}
+
+fn Resolver.query_with_retries(
+    ctx: &Context,
+    qname_norm: StringView,
+    rtype: RecordType,
+    now: Instant
+): Response fails DnsError {
+    try check_ctx(ctx);
+    let cache_enabled = self.cache_opts.max_entries > 0;
+    if (!cache_enabled) {
+        var up = self.query_with_retries_handoff(ctx, qname_norm, rtype, null);
+        if let resp = move up.response {
+            if (resp.rcode == RCODE_NXDOMAIN) {
+                return err(rcode_to_error(resp.rcode));
+            }
+            return ok(resp);
+        }
+        return err((move up.error) ?? DnsError::of(.timed_out));
+    }
+
+    var is_leader = false;
+    var flight_id: u64 = 0;
+    var initial_pending: PendingUdp? = null;
+    var flight_gen: u64 = 0;
+    var key = make_cache_key(qname_norm, rtype, 0);
+
+    // Phase 1: check cache or join/create an in-flight coalescing entry.
+    {
+        var guard = self.cache.get().mutex.lock();
+        var joined_existing = false;
+        {
+            let inner = guard.get_mut();
+            flight_gen = inner.generation;
+            key = make_cache_key(qname_norm, rtype, flight_gen);
+
+            if let idx = find_cache_entry(&inner.entries, &key) {
+                if (inner.entries[idx].expires_at > now) {
+                    inner.access_seq += 1;
+                    inner.entries[idx].last_used = inner.access_seq;
+                    let elapsed_secs = now.duration_since(
+                        inner.entries[idx].cached_at
+                    ).as_secs();
+                    match &inner.entries[idx].kind {
+                        .positive { response } => {
+                            inner.stats.hits += 1;
+                            return ok(clone_response_with_elapsed(response, elapsed_secs));
+                        },
+                        .nodata { response } => {
+                            inner.stats.negative_hits += 1;
+                            return ok(clone_response_with_elapsed(response, elapsed_secs));
+                        },
+                        .nxdomain { rcode, detail } => {
+                            inner.stats.negative_hits += 1;
+                            return err(
+                                DnsError::with_rcode(.nxdomain, *rcode, detail.view())
+                            );
+                        },
+                    }
+                } else {
+                    inner.entries.remove(idx);
+                }
+            }
+
+            if let fidx = find_active_in_flight(&inner.in_flight, &key) {
+                inner.stats.coalesced += 1;
+                inner.in_flight[fidx].waiters += 1;
+                flight_id = inner.in_flight[fidx].id;
+                joined_existing = true;
+            } else {
+                inner.stats.misses += 1;
+                flight_id = inner.next_flight_id;
+                inner.next_flight_id += 1;
+                inner.in_flight.push(
+                    InFlightEntry {
+                        id: flight_id,
+                        key: clone_cache_key(&key),
+                        waiters: 1,
+                        leader_active: true,
+                        done: false,
+                        outcome: null,
+                        pending_udp: null,
+                    }
+                );
+                is_leader = true;
+            }
+        }
+        if (joined_existing) {
+            while (true) {
+                var need_wait = false;
+                {
+                    let inner = guard.get_mut();
+                    if let ci = find_in_flight_by_id(&inner.in_flight, flight_id) {
+                        if (inner.in_flight[ci].done) {
+                            var cloned_opt: FlightOutcome? = null;
+                            if let out_ref = &inner.in_flight[ci].outcome {
+                                cloned_opt = clone_flight_outcome(out_ref);
+                            }
+                            inner.in_flight[ci].waiters -= 1;
+                            if (inner.in_flight[ci].waiters == 0) {
+                                inner.in_flight.remove(ci);
+                            }
+                            if let co = move cloned_opt {
+                                return outcome_to_result(move co);
+                            }
+                            return err(DnsError::of(.timed_out));
+                        }
+                        if (!inner.in_flight[ci].leader_active) {
+                            if let r = ctx.reason() {
+                                inner.in_flight[ci].waiters -= 1;
+                                if (inner.in_flight[ci].waiters == 0) {
+                                    inner.in_flight.remove(ci);
+                                }
+                                return err(DnsError::from_reason(r));
+                            }
+                            inner.in_flight[ci].leader_active = true;
+                            initial_pending = memory_core::replace(
+                                &mut inner.in_flight[ci].pending_udp,
+                                null
+                            );
+                            is_leader = true;
+                            break;
+                        }
+                        if let r = ctx.reason() {
+                            // Detach only this waiter; leader and other waiters keep running!
+                            inner.in_flight[ci].waiters -= 1;
+                            if (inner.in_flight[ci].waiters == 0) {
+                                inner.in_flight.remove(ci);
+                            }
+                            return err(DnsError::from_reason(r));
+                        }
+                        need_wait = true;
+                    } else {
+                        break;
+                    }
+                }
+                if (need_wait) {
+                    self.cache.get().cond.wait_timeout(
+                        &mut guard,
+                        Duration::from_millis(COALESCE_WAIT_SLICE_MS)
+                    );
+                }
+            }
+        }
+    }
+
+    if (!is_leader) {
+        return err(DnsError::of(.timed_out));
+    }
+
+    // Phase 2: execute (or resume handed-off) upstream query outside mutex.
+    var up = self.query_with_retries_handoff(ctx, qname_norm, rtype, move initial_pending);
+
+    // Check if this leader was cancelled/timed out while other waiters still need the flight.
+    if (up.response == null && ctx.reason() != null) {
+        let cancel_err = (move up.error) ?? DnsError::from_reason(ctx.reason() ?? .cancelled);
+        var guard = self.cache.get().mutex.lock();
+        let inner = guard.get_mut();
+        if let ci = find_in_flight_by_id(&inner.in_flight, flight_id) {
+            if (inner.in_flight[ci].waiters > 1) {
+                inner.in_flight[ci].waiters -= 1;
+                inner.in_flight[ci].leader_active = false;
+                if let hp = move up.handoff {
+                    inner.in_flight[ci].pending_udp = move hp;
+                }
+                self.cache.get().cond.notify_all();
+                return err(cancel_err);
+            }
+            inner.in_flight.remove(ci);
+        }
+        self.cache.get().cond.notify_all();
+        return err(cancel_err);
+    }
+
+    // Phase 3: build final outcome, populate cache if cacheable (RFC 2308 / RFC 9520), and wake waiters.
+    var cache_ttl: Duration? = null;
+    var cache_kind: CacheEntryKind? = null;
+    var final_outcome: FlightOutcome = FlightOutcome::err_dns {
+        error: DnsError::of(.timed_out),
+    };
+    if let resp = move up.response {
+        if (resp.rcode == RCODE_NXDOMAIN) {
+            if let ttl = soa_negative_ttl(&resp, self.cache_opts) {
+                cache_ttl = ttl;
+                cache_kind = CacheEntryKind::nxdomain {
+                    rcode: resp.rcode,
+                    detail: String::from("DNS NXDOMAIN"),
+                };
+            }
+            final_outcome = FlightOutcome::err_dns { error: rcode_to_error(resp.rcode) };
+        } else if (resp.answers.is_empty()) {
+            // NOERROR with empty answers -> NODATA (RFC 2308 negative cache).
+            if let ttl = soa_negative_ttl(&resp, self.cache_opts) {
+                cache_ttl = ttl;
+                cache_kind = CacheEntryKind::nodata {
+                    response: clone_response_with_elapsed(&resp, 0),
+                };
+            }
+            final_outcome = FlightOutcome::ok_resp { resp: move resp };
+        } else {
+            if let ttl = positive_cache_ttl(&resp, self.cache_opts) {
+                cache_ttl = ttl;
+                cache_kind = CacheEntryKind::positive {
+                    response: clone_response_with_elapsed(&resp, 0),
+                };
+            }
+            final_outcome = FlightOutcome::ok_resp { resp: move resp };
+        }
+    } else if let e = move up.error {
+        // Transport / SERVFAIL / REFUSED / FORMERR / malformed failures are NEVER cached (RFC 9520).
+        final_outcome = FlightOutcome::err_dns { error: move e };
+    }
+
+    {
+        var guard = self.cache.get().mutex.lock();
+        let inner = guard.get_mut();
+        if (flight_gen == inner.generation) {
+            if let ttl = cache_ttl {
+                if let ck = move cache_kind {
+                    insert_cache_entry(
+                        inner,
+                        self.cache_opts,
+                        clone_cache_key(&key),
+                        now,
+                        ttl,
+                        move ck
+                    );
+                }
+            }
+        }
+        if let ci = find_in_flight_by_id(&inner.in_flight, flight_id) {
+            inner.in_flight[ci].done = true;
+            inner.in_flight[ci].leader_active = false;
+            inner.in_flight[ci].outcome = clone_flight_outcome(&final_outcome);
+            inner.in_flight[ci].waiters -= 1;
+            if (inner.in_flight[ci].waiters == 0) {
+                inner.in_flight.remove(ci);
+            }
+        }
+        self.cache.get().cond.notify_all();
+    }
+    return outcome_to_result(move final_outcome);
 }
 
 fn clone_rdata(r: &RData): RData {
@@ -547,17 +1538,17 @@ fn contains_icase(list: &ArrayList<String>, target: StringView): bool {
 }
 
 fn Resolver.resolve_exact_with_cname(
-
     ctx: &Context,
     qname_norm: StringView,
-    rtype: RecordType
+    rtype: RecordType,
+    now: Instant
 ): ArrayList<Record> fails DnsError {
     var cur = String::from(qname_norm);
     var visited = ArrayList<String>::new();
     var hops: u8 = 0;
     while (true) {
         visited.push(String::from(cur.view()));
-        let resp = try self.query_with_retries(ctx, cur.view(), rtype);
+        let resp = try self.query_with_retries(ctx, cur.view(), rtype, now);
 
         var matches = ArrayList<Record>::new();
         var chased_in_packet = false;
@@ -713,8 +1704,9 @@ fn pick_better_err(ctx: &Context, current: DnsError?, next: DnsError): DnsError 
     return next;
 }
 
-/// Sends a single wire query (with retry across configured nameservers, TCP fallback on `TC=1`,
-/// and EDNS0 fallback) without search-list expansion or CNAME chasing.
+/// Sends a single wire query (with caching, in-flight coalescing, retry across configured
+/// nameservers, TCP fallback on `TC=1`, and EDNS0 fallback) without search-list expansion or
+/// CNAME chasing.
 ///
 /// @fails Returns `DnsError` on invalid domain name, cancellation, timeout, server error RCODE, or I/O error.
 pub fn Resolver.query<ref T: Text>(
@@ -723,18 +1715,30 @@ pub fn Resolver.query<ref T: Text>(
     name: T,
     rtype: RecordType
 ): Response fails DnsError {
-    return self.query_view(ctx, name.view(), rtype);
+    return self.query_view_at(ctx, name.view(), rtype, self.current_instant());
 }
 
-fn Resolver.query_view(
+/// Variant of `query` evaluating cache expiration against an explicit monotonic `now` instant.
+///
+/// @fails Returns `DnsError` on invalid domain name, cancellation, timeout, server error RCODE, or I/O error.
+pub fn Resolver.query_at<ref T: Text>(
+    ctx: &Context,
+    name: T,
+    rtype: RecordType,
+    now: Instant
+): Response fails DnsError {
+    return self.query_view_at(ctx, name.view(), rtype, now);
+}
 
+fn Resolver.query_view_at(
     ctx: &Context,
     name: StringView,
-    rtype: RecordType
+    rtype: RecordType,
+    now: Instant
 ): Response fails DnsError {
     try check_ctx(ctx);
     let norm = try normalize_name(name);
-    return self.query_with_retries(ctx, norm.view(), rtype);
+    return self.query_with_retries(ctx, norm.view(), rtype, now);
 }
 
 /// Resolves `name` for `rtype`, applying `search` / `ndots` expansion and CNAME chasing.
@@ -746,14 +1750,34 @@ pub fn Resolver.resolve<ref T: Text>(
     name: T,
     rtype: RecordType
 ): ArrayList<Record> fails DnsError {
-    return self.resolve_view(ctx, name.view(), rtype);
+    return self.resolve_view_at(ctx, name.view(), rtype, self.current_instant());
+}
+
+/// Variant of `resolve` evaluating cache expiration against an explicit monotonic `now` instant.
+///
+/// @fails Returns `DnsError` on cancellation, timeout, NXDOMAIN, NODATA, CNAME loop, or I/O failure.
+pub fn Resolver.resolve_at<ref T: Text>(
+    ctx: &Context,
+    name: T,
+    rtype: RecordType,
+    now: Instant
+): ArrayList<Record> fails DnsError {
+    return self.resolve_view_at(ctx, name.view(), rtype, now);
 }
 
 fn Resolver.resolve_view(
-
     ctx: &Context,
     name: StringView,
     rtype: RecordType
+): ArrayList<Record> fails DnsError {
+    return self.resolve_view_at(ctx, name, rtype, self.current_instant());
+}
+
+fn Resolver.resolve_view_at(
+    ctx: &Context,
+    name: StringView,
+    rtype: RecordType,
+    now: Instant
 ): ArrayList<Record> fails DnsError {
     try check_ctx(ctx);
     let norm = try normalize_name(name);
@@ -762,7 +1786,7 @@ fn Resolver.resolve_view(
     var ci: usize = 0;
     while (ci < cands.len()) {
         try check_ctx(ctx);
-        match self.resolve_exact_with_cname(ctx, cands[ci].view(), rtype) {
+        match self.resolve_exact_with_cname(ctx, cands[ci].view(), rtype, now) {
             ok(recs) => {
                 return ok(recs);
             },
@@ -831,7 +1855,7 @@ fn Resolver.lookup_ip_view(ctx: &Context, host: StringView): ArrayList<IpAddr> f
         var v4_err: DnsError? = null;
         var v6_err: DnsError? = null;
 
-        match self.resolve_exact_with_cname(ctx, cand, .a) {
+        match self.resolve_exact_with_cname(ctx, cand, .a, self.current_instant()) {
             ok(recs) => {
                 var i: usize = 0;
                 while (i < recs.len()) {
@@ -857,7 +1881,7 @@ fn Resolver.lookup_ip_view(ctx: &Context, host: StringView): ArrayList<IpAddr> f
                 return err(DnsError::from_reason(r));
             }
         } else {
-            match self.resolve_exact_with_cname(ctx, cand, .aaaa) {
+            match self.resolve_exact_with_cname(ctx, cand, .aaaa, self.current_instant()) {
                 ok(recs) => {
                     var i: usize = 0;
                     while (i < recs.len()) {
@@ -1359,7 +2383,12 @@ pub fn Resolver.lookup_ptr(ctx: &Context, ip: IpAddr): ArrayList<String> fails D
         }
     }
     let ptr_name = build_reverse_ptr_name(ip);
-    let recs = try self.resolve_exact_with_cname(ctx, ptr_name.view(), .ptr);
+    let recs = try self.resolve_exact_with_cname(
+        ctx,
+        ptr_name.view(),
+        .ptr,
+        self.current_instant()
+    );
     var out = ArrayList<String>::new();
     var i: usize = 0;
     while (i < recs.len()) {

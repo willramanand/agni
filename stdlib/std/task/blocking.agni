@@ -10,12 +10,15 @@ module std::task::blocking;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::collection::deque::Deque;
+import std::fmt;
 import std::memory::core as memory_core;
+import std::string::StringView;
 import std::sync::mutex::Condvar;
 import std::sync::mutex::Mutex;
 import std::task::waker::Waker;
 import std::task;
 import std::thread;
+import std::time::duration::Duration;
 
 type BytePtr = u8*;
 type StatePtr = PoolState*;
@@ -41,6 +44,7 @@ struct PacketState<T> {
     abandoned: bool;
     result: T?;
     waker: Waker?;
+    reactor_waker: Waker?;
 }
 
 /// Heap-allocated shared packet between a `BlockingOp<T>` and its worker thread.
@@ -49,12 +53,62 @@ struct Packet<T> {
     mu: Mutex<PacketState<T>>;
 }
 
+/// Configuration for a bounded blocking thread pool (`Pool::with_config`).
+pub struct PoolConfig: Copy {
+    /// Upper bound on worker threads spawned (`>= 1`).
+    pub max_threads: usize;
+    /// Maximum number of queued pending jobs admitted by `try_run`.
+    pub max_pending: usize;
+    /// Idle worker timeout duration stored with the pool configuration.
+    pub idle_timeout: Duration;
+}
+
+/// Returns default pool configuration sized for I/O-bound work.
+pub fn PoolConfig::default(): PoolConfig {
+    let cpus = thread::available_parallelism();
+    var cap = cpus * 4;
+    if (cap < 4) {
+        cap = 4;
+    }
+    if (cap > 64) {
+        cap = 64;
+    }
+    return PoolConfig {
+        max_threads: cap,
+        max_pending: 1024,
+        idle_timeout: Duration::from_secs(30),
+    };
+}
+
+/// Admission error returned by `Pool.try_run`.
+pub enum BlockingError: fmt::Describe, Copy {
+    /// The pending queue is already at `max_pending`.
+    busy,
+    /// The pool is shutting down or closed.
+    closed,
+    /// The job or caller context was cancelled.
+    cancelled,
+}
+
+/// Human-readable description of a blocking pool error (`fmt::Describe`).
+pub fn BlockingError.description(): StringView {
+    return match *self {
+        .busy => "blocking pool queue full",
+        .closed => "blocking pool closed",
+        .cancelled => "blocking job cancelled",
+    };
+}
+
 /// Synchronized pool queue and thread accounting.
 struct QueueInner {
     pending: Deque<QueuedJob>;
     active_threads: usize;
     idle_threads: usize;
     max_threads: usize;
+    has_pending_limit: bool;
+    max_pending: usize;
+    pending_reserved: usize;
+    idle_timeout: Duration;
     stop: bool;
     threads: ArrayList<thread::JoinHandle<u8>>;
 }
@@ -111,6 +165,7 @@ fn release_packet<T: Transfer>(packet: Packet<T>*) {
 
 fn finish_packet<T: Transfer>(packet: Packet<T>*, value: T) {
     var wake_target: Waker? = null;
+    var reactor_wake_target: Waker? = null;
     /// SAFETY(sync): Locks live refcounted `packet.mu` to publish `result`, `done`, and extract `waker`.
     unsafe {
         {
@@ -120,11 +175,15 @@ fn finish_packet<T: Transfer>(packet: Packet<T>*, value: T) {
                 st.result = move value;
                 st.done = true;
                 wake_target = memory_core::replace(&mut st.waker, null);
+                reactor_wake_target = memory_core::replace(&mut st.reactor_waker, null);
             }
         }
     }
     if let wk = move wake_target {
         wk.wake();
+    }
+    if let rwk = move reactor_wake_target {
+        rwk.wake();
     }
     release_packet(packet);
 }
@@ -170,8 +229,12 @@ fn worker_loop(state: usize) {
     }
 }
 
-/// Creates an elastic blocking pool spawning at most `max_threads` worker threads (`>= 1`).
-pub fn Pool::new(max_threads: usize): Pool {
+fn new_pool(
+    max_threads: usize,
+    has_pending_limit: bool,
+    max_pending: usize,
+    idle_timeout: Duration
+): Pool {
     let cap = if (max_threads > 0) { max_threads } else { 1 as usize };
     let spot = block_of(
         memory_core::size_of<PoolState>(),
@@ -189,6 +252,10 @@ pub fn Pool::new(max_threads: usize): Pool {
                         active_threads: 0,
                         idle_threads: 0,
                         max_threads: cap,
+                        has_pending_limit: has_pending_limit,
+                        max_pending: max_pending,
+                        pending_reserved: 0,
+                        idle_timeout: idle_timeout,
                         stop: false,
                         threads: ArrayList<thread::JoinHandle<u8>>::new(),
                     }
@@ -198,6 +265,16 @@ pub fn Pool::new(max_threads: usize): Pool {
         );
         return Pool { state: memory_core::transmute<usize>(spot) };
     }
+}
+
+/// Creates an elastic blocking pool spawning at most `max_threads` worker threads (`>= 1`).
+pub fn Pool::new(max_threads: usize): Pool {
+    return new_pool(max_threads, false, 0, Duration::from_secs(0));
+}
+
+/// Creates a blocking pool enforcing `cfg.max_threads` and bounded `cfg.max_pending` admission.
+pub fn Pool::with_config(cfg: PoolConfig): Pool {
+    return new_pool(cfg.max_threads, true, cfg.max_pending, cfg.idle_timeout);
 }
 
 /// Creates a blocking pool sized for I/O-bound work (`max(4, min(64, cpus * 4))`).
@@ -233,8 +310,30 @@ pub fn Pool.active_threads(): usize {
     }
 }
 
-/// Submits `f` to run on the blocking pool and returns an `Operation` producing its result.
-pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(f: F): BlockingOp<T> {
+/// Configured pending queue bound (`0` when created without a limit via `Pool::new`).
+pub fn Pool.max_pending(): usize {
+    /// SAFETY(sync): `self.state` points to live `PoolState` read under `mu: Mutex`.
+    unsafe {
+        let pool = memory_core::transmute<ConstStatePtr>(self.state);
+        var guard = (*pool).mu.lock();
+        return guard.get().max_pending;
+    }
+}
+
+/// Current number of queued pending jobs waiting for a worker thread.
+pub fn Pool.pending_len(): usize {
+    /// SAFETY(sync): `self.state` points to live `PoolState` read under `mu: Mutex`.
+    unsafe {
+        let pool = memory_core::transmute<ConstStatePtr>(self.state);
+        var guard = (*pool).mu.lock();
+        return guard.get().pending.len();
+    }
+}
+
+fn enqueue_job<
+    T: Transfer,
+    F: FnOnce(): T + Transfer
+>(state: usize, f: F, decrement_reserved: bool): BlockingOp<T> fails BlockingError {
     let pkt_raw = block_of(
         memory_core::size_of<Packet<T>>(),
         memory_core::align_of<Packet<T>>()
@@ -251,6 +350,7 @@ pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(f: F): BlockingOp<T> {
                         abandoned: false,
                         result: null,
                         waker: null,
+                        reactor_waker: null,
                     }
                 ),
             }
@@ -268,24 +368,45 @@ pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(f: F): BlockingOp<T> {
             run: run_erased_job<T, F>,
             data: memory_core::transmute<usize>(job_ptr),
         };
-        let pool = memory_core::transmute<ConstStatePtr>(self.state);
+        let pool = memory_core::transmute<ConstStatePtr>(state);
         var spawn_worker = false;
+        var stopped = false;
         {
             var guard = (*pool).mu.lock();
             let inner = guard.get_mut();
-            inner.pending.push_back(qjob);
-            if (inner.idle_threads > 0) {
-                (*pool).cv.notify_one();
+            if (decrement_reserved && inner.pending_reserved > 0) {
+                inner.pending_reserved -= 1;
             }
-            if (
-                inner.pending.len() > inner.idle_threads && inner.active_threads < inner.max_threads
-            ) {
-                inner.active_threads += 1;
-                spawn_worker = true;
+            if (inner.stop) {
+                stopped = true;
+            } else {
+                inner.pending.push_back(qjob);
+                if (inner.idle_threads > 0) {
+                    (*pool).cv.notify_one();
+                }
+                if (
+                    inner.pending.len() > inner.idle_threads &&
+                        inner.active_threads < inner.max_threads
+                ) {
+                    inner.active_threads += 1;
+                    spawn_worker = true;
+                }
             }
         }
+        if (stopped) {
+            let taken = job_ptr.read();
+            discard move taken;
+            memory_core::free(
+                memory_core::transmute<BytePtr>(job_ptr),
+                memory_core::size_of<JobData<T, F>>(),
+                memory_core::align_of<JobData<T, F>>()
+            );
+            release_packet(pkt);
+            release_packet(pkt);
+            return err(.closed);
+        }
         if (spawn_worker) {
-            let state_addr = self.state;
+            let state_addr = state;
             let h = thread::start(
                 fn [move state_addr](): u8 {
                     worker_loop(state_addr);
@@ -296,7 +417,48 @@ pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(f: F): BlockingOp<T> {
             guard.get_mut().threads.push(move h);
         }
     }
-    return BlockingOp<T> { packet: pkt, consumed: false };
+    return ok(BlockingOp<T> { packet: pkt, consumed: false });
+}
+
+/// Attempts to submit `f` without exceeding `max_pending`.
+/// Rejects immediately with `.busy` (zero allocation) when the pending queue is full.
+/// @fails busy Pending queue reached `max_pending`.
+/// @fails closed Pool is shutting down or closed.
+/// @fails cancelled Reserved for cancelled submissions; `try_run` never returns it directly.
+pub fn Pool.try_run<
+    T: Transfer,
+    F: FnOnce(): T + Transfer
+>(f: F): BlockingOp<T> fails BlockingError {
+    /// SAFETY(sync): Checks pending capacity and reserves a slot under `pool.mu` before allocating job storage.
+    unsafe {
+        let pool = memory_core::transmute<ConstStatePtr>(self.state);
+        var guard = (*pool).mu.lock();
+        let inner = guard.get_mut();
+        if (inner.stop) {
+            return err(.closed);
+        }
+        if (
+            inner.has_pending_limit &&
+                inner.pending.len() + inner.pending_reserved >= inner.max_pending
+        ) {
+            return err(.busy);
+        }
+        inner.pending_reserved += 1;
+    }
+    return enqueue_job<T, F>(self.state, move f, true);
+}
+
+/// Submits `f` to run on the blocking pool and returns an `Operation` producing its result.
+pub fn Pool.run<T: Transfer, F: FnOnce(): T + Transfer>(f: F): BlockingOp<T> {
+    match enqueue_job<T, F>(self.state, move f, false) {
+        ok(op) => {
+            return op;
+        },
+        err(_) => {
+            assert(false, "task::blocking::Pool::run called on closed pool");
+            while (true) {}
+        },
+    }
 }
 
 /// Polls completion of the submitted blocking job.
@@ -324,6 +486,7 @@ pub fn BlockingOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T> {
         if (replace_waker) {
             st.waker = cx.waker().clone();
         }
+        st.reactor_waker = cx.reactor_waker();
         return task::Poll<T>::pending;
     }
 }
@@ -337,6 +500,7 @@ drop fn BlockingOp(self: &mut BlockingOp<T>) {
             let st = guard.get_mut();
             st.abandoned = true;
             st.waker = null;
+            st.reactor_waker = null;
             st.result = null;
         }
         release_packet(self.packet);

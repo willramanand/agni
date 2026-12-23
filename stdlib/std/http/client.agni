@@ -33,16 +33,19 @@ import std::net::addr as net_addr;
 import std::net::tcp::TcpStream;
 import std::net::tls;
 import std::net::url::Url;
+import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::string::push_padded_u64;
 import std::string::utf8;
+import std::sync::arc::AtomicShared;
 import std::sync::mutex::Mutex;
 import std::sys::vendor::llhttp;
 import std::sys::vendor::nghttp2;
 import std::time::duration::Duration;
 
 const READ_CHUNK_BYTES: usize = 8192;
+const STREAM_DRAIN_LIMIT: usize = 65536;
 const H2_CLIENT_WINDOW: u32 = 1048576;
 const H2_CLIENT_CONN_WINDOW: i32 = 2097152;
 const MAX_POOL_CONNS: usize = 64;
@@ -217,6 +220,8 @@ pub struct ClientResponse {
     pub status: Status;
     /// Response headers.
     pub headers: Headers;
+    /// Response trailer fields captured after the message body (empty when none were sent).
+    pub trailers: Headers;
     /// Response body bytes.
     pub body: ArrayList<u8>;
     /// Negotiated wire protocol version (`"HTTP/1.1"` or `"HTTP/2"`).
@@ -382,20 +387,50 @@ fn resolve_location(base: &ParsedUrl, location: StringView): ParsedUrl fails Htt
     };
 }
 
-/// Advances the request and URL together for a permitted redirect. Returns false to use the current response.
-/// @fails Rejects invalid locations, forbidden origin changes and exhausted hop limits.
-pub(pkg) fn follow_redirect(
+/// Parses a valid `Content-Length` header value unless `Transfer-Encoding` is present.
+pub(pkg) fn parse_content_length(headers: &Headers): u64? {
+    if ((*headers).contains("transfer-encoding")) {
+        return null;
+    }
+    let raw = (*headers).get("content-length") ?? "";
+    let b = raw.bytes();
+    if (b.is_empty()) {
+        return null;
+    }
+    var acc: u64 = 0;
+    let max_u64: u64 = ~0;
+    var i: usize = 0;
+    while (i < b.len()) {
+        let ch = b[i];
+        if (ch < 48 || ch > 57) {
+            return null;
+        }
+        let d = (ch - 48) as u64;
+        if (acc > (max_u64 - d) / 10) {
+            return null;
+        }
+        acc = acc * 10 + d;
+        i += 1;
+    }
+    return acc;
+}
+
+/// Advances the request and URL together for a permitted redirect using status and headers.
+/// Returns `false` to use the current response. Rejects non-replayable redirects when requested.
+/// @fails Rejects invalid locations, forbidden origin changes, exhausted hop limits, or 307/308 with non-replayable bodies.
+pub(pkg) fn follow_redirect_head(
     req: &mut ClientRequest,
     parsed: &mut ParsedUrl,
-    resp: &ClientResponse,
+    code: u16,
+    headers: &Headers,
     policy: RedirectPolicy,
-    hops: usize
+    hops: usize,
+    non_replayable: bool
 ): bool fails HttpError {
-    let code = resp.status.code;
     if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) {
         return ok(false);
     }
-    let location = resp.headers.get("location");
+    let location = (*headers).get("location");
     if (location == null) {
         return ok(false);
     }
@@ -417,6 +452,16 @@ pub(pkg) fn follow_redirect(
     if (hops >= limit) {
         return err(HttpError::with_detail(.protocol, "exceeded maximum redirect hops"));
     }
+    let rewrite_to_get = (code == 303 && req.method != Method::get && req.method != Method::head) ||
+        ((code == 301 || code == 302) && req.method == Method::post);
+    if (non_replayable && !rewrite_to_get) {
+        let msg = if (code == 307 || code == 308) {
+            "cannot replay non-replayable streaming request body on 307/308 redirect"
+        } else {
+            "cannot replay non-replayable streaming request body on redirect"
+        };
+        return err(HttpError::with_detail(.protocol, msg));
+    }
     let next = try resolve_location(&*parsed, location ?? "");
     let same = parsed.base.scheme() == next.base.scheme() && parsed.port == next.port &&
         parsed.host.view() == next.host.view();
@@ -435,10 +480,7 @@ pub(pkg) fn follow_redirect(
     if (!same) {
         req.headers.remove_sensitive();
     }
-    if (
-        (code == 303 && req.method != Method::get && req.method != Method::head) ||
-            ((code == 301 || code == 302) && req.method == Method::post)
-    ) {
+    if (rewrite_to_get) {
         req.method = Method::get;
         req.body.clear();
         req.headers.remove("content-length");
@@ -447,6 +489,26 @@ pub(pkg) fn follow_redirect(
     }
     *parsed = move next;
     return ok(true);
+}
+
+/// Advances the request and URL together for a permitted redirect. Returns false to use the current response.
+/// @fails Rejects invalid locations, forbidden origin changes and exhausted hop limits.
+pub(pkg) fn follow_redirect(
+    req: &mut ClientRequest,
+    parsed: &mut ParsedUrl,
+    resp: &ClientResponse,
+    policy: RedirectPolicy,
+    hops: usize
+): bool fails HttpError {
+    return follow_redirect_head(
+        req,
+        parsed,
+        (*resp).status.code,
+        &(*resp).headers,
+        policy,
+        hops,
+        false
+    );
 }
 
 // ---------- Timeout & error helpers ----------
@@ -551,6 +613,7 @@ struct H1RespState {
     field_buf: ArrayList<u8>;
     val_buf: ArrayList<u8>;
     headers: Headers;
+    trailers: Headers;
     body_buf: ArrayList<u8>;
 }
 
@@ -575,6 +638,7 @@ fn H1RespState::new(
         field_buf: ArrayList<u8>::new(),
         val_buf: ArrayList<u8>::new(),
         headers: Headers::new(),
+        trailers: Headers::new(),
         body_buf: ArrayList<u8>::new(),
     };
 }
@@ -588,6 +652,7 @@ mut fn H1RespState.reset_for_final() {
     self.field_buf.clear();
     self.val_buf.clear();
     self.headers = Headers::new();
+    self.trailers = Headers::new();
     self.body_buf.clear();
 }
 
@@ -645,8 +710,17 @@ fn h1_flush_header(st: &mut H1RespState): bool {
         return false;
     }
     if (st.headers_complete) {
-        // Drop HTTP/1.1 chunked trailers after enforcing header limits and syntax (matches HTTP/2).
-        return true;
+        // Capture HTTP/1.1 chunked trailers after enforcing header limits and syntax.
+        match st.trailers.append(name_str.view(), val_str.view()) {
+            ok() => {
+                return true;
+            },
+            err(_) => {
+                st.error_kind = .invalid_header;
+                st.error_detail = String::from("rejected HTTP response trailer");
+                return false;
+            },
+        }
     }
     match st.headers.append(name_str.view(), val_str.view()) {
         ok() => {
@@ -839,6 +913,7 @@ fn h1_error_to_http(st: &H1RespState, parser: &llhttp::llhttp_t): HttpError {
                     return HttpError::with_detail(.protocol, s.view());
                 },
                 // Use the generic protocol error as a fallback for invalid UTF-8.
+                // Fallback to generic malformed response error when reason string is not valid UTF-8.
                 err(_) => {},
             }
         }
@@ -947,6 +1022,231 @@ fn serialize_h1_request(
         out.extend_from_slice((*req).body.as_slice());
     }
     return ok(wire);
+}
+
+fn serialize_h1_streaming_head(
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    keep_alive: bool,
+    content_length: u64?
+): RequestWire fails HttpError {
+    var host_val = String::from((*parsed).authority.view());
+    if let user_host = (*req).headers.get("host") {
+        if (user_host.byte_len() == 0 || !is_valid_header_value(user_host)) {
+            return err(HttpError::with_detail(.invalid_header, "invalid Host header"));
+        }
+        host_val = String::from(user_host);
+    }
+
+    var wire = req.start_h1((*parsed).path_and_query.view(), host_val.view());
+    let out = &mut wire.bytes;
+    out.extend_from_slice((*req).method.as_str().bytes());
+    out.push(32);
+    out.extend_from_slice((*parsed).path_and_query.view().bytes());
+    out.extend_from_slice(" HTTP/1.1\r\nHost: ".bytes());
+    out.extend_from_slice(host_val.view().bytes());
+    out.extend_from_slice("\r\n".bytes());
+
+    let hdrs = (*req).headers.as_slice();
+    var i: usize = 0;
+    while (i < hdrs.len()) {
+        let nm = hdrs[i].name.view();
+        let vl = hdrs[i].value.view();
+        if (!is_valid_header_name(nm) || !is_valid_header_value(vl)) {
+            return err(HttpError::with_detail(.invalid_header, "invalid request header"));
+        }
+        if (
+            !nm.eq_ignore_ascii_case("host") && !nm.eq_ignore_ascii_case("content-length") &&
+                !nm.eq_ignore_ascii_case("transfer-encoding") &&
+                !nm.eq_ignore_ascii_case("connection")
+        ) {
+            out.extend_from_slice(nm.bytes());
+            out.extend_from_slice(": ".bytes());
+            out.extend_from_slice(vl.bytes());
+            out.extend_from_slice("\r\n".bytes());
+        }
+        i += 1;
+    }
+
+    if let cl = content_length {
+        out.extend_from_slice("Content-Length: ".bytes());
+        push_padded_u64(out, cl, 0);
+        out.extend_from_slice("\r\n".bytes());
+    } else {
+        out.extend_from_slice("Transfer-Encoding: chunked\r\n".bytes());
+    }
+    if (keep_alive) {
+        out.extend_from_slice("Connection: keep-alive\r\n\r\n".bytes());
+    } else {
+        out.extend_from_slice("Connection: close\r\n\r\n".bytes());
+    }
+    return ok(wire);
+}
+
+fn push_hex_usize(dst: &mut ArrayList<u8>, value: usize) {
+    var digits: u8[20] = [0; 20];
+    var count: usize = 0;
+    var v = value;
+    if (v == 0) {
+        dst.push(48);
+        return;
+    }
+    while (v > 0) {
+        let nib = (v & 15) as u8;
+        digits[count] = if (nib < 10) { 48 + nib } else { 87 + nib };
+        v = v >> 4;
+        count += 1;
+    }
+    while (count > 0) {
+        count -= 1;
+        dst.push(digits[count]);
+    }
+}
+
+fn read_upload_chunk<ref R: io_stream::Read>(
+    body: &mut R,
+    buf: SliceMut<u8>
+): usize fails HttpError {
+    while (true) {
+        match (*body).read(buf) {
+            ok(n) => {
+                if (n > buf.len()) {
+                    return err(
+                        HttpError::with_detail(
+                            .io,
+                            "streaming upload reader returned invalid count"
+                        )
+                    );
+                }
+                return ok(n);
+            },
+            err(e) => {
+                match e.kind {
+                    .interrupted => {
+                        continue;
+                    },
+                    _ => {
+                        return err(io_err_to_http(e));
+                    },
+                }
+            },
+        }
+    }
+}
+
+fn write_h1_streaming_body<
+    ref S: io_stream::Write + io_stream::Flush,
+    ref R: io_stream::Read,
+    F: FnMut(&S, Duration): HttpError?
+>(
+    stream: &mut S,
+    set_timeout: &mut F,
+    body: &mut R,
+    content_length: u64?,
+    cfg: &ClientConfig,
+    ctx: &Context
+) fails HttpError {
+    var ubuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
+    var hdr_buf = ArrayList<u8>::with_capacity(24);
+    var sent: u64 = 0;
+
+    if let expected = content_length {
+        while (true) {
+            try check_http_ctx(ctx);
+            let n = try read_upload_chunk<R>(body, &mut ubuf[0..READ_CHUNK_BYTES]);
+            if (n == 0) {
+                if (sent != expected) {
+                    return err(
+                        HttpError::with_detail(
+                            .invalid_request,
+                            "streaming upload reader ended before declared Content-Length"
+                        )
+                    );
+                }
+                break;
+            }
+            let n64 = n as u64;
+            if (n64 > expected - sent) {
+                return err(
+                    HttpError::with_detail(
+                        .invalid_request,
+                        "streaming upload reader exceeded declared Content-Length"
+                    )
+                );
+            }
+            let eff = try min_timeout((*cfg).read_timeout, ctx);
+            if let te = (*set_timeout)(&*stream, eff) {
+                return err(te);
+            }
+            match io_stream::write_all(stream, (&ubuf)[0..n]) {
+                ok() => {},
+                err(e) => {
+                    return err(io_err_to_http(e));
+                },
+            }
+            sent += n64;
+            if (sent == expected) {
+                var probe: u8[1] = [0; 1];
+                let extra = try read_upload_chunk<R>(body, &mut probe[0..1]);
+                if (extra > 0) {
+                    return err(
+                        HttpError::with_detail(
+                            .invalid_request,
+                            "streaming upload reader exceeded declared Content-Length"
+                        )
+                    );
+                }
+                break;
+            }
+        }
+    } else {
+        while (true) {
+            try check_http_ctx(ctx);
+            let n = try read_upload_chunk<R>(body, &mut ubuf[0..READ_CHUNK_BYTES]);
+            let eff = try min_timeout((*cfg).read_timeout, ctx);
+            if let te = (*set_timeout)(&*stream, eff) {
+                return err(te);
+            }
+            if (n == 0) {
+                match io_stream::write_all(stream, "0\r\n\r\n".bytes()) {
+                    ok() => {},
+                    err(e) => {
+                        return err(io_err_to_http(e));
+                    },
+                }
+                break;
+            }
+            hdr_buf.clear();
+            push_hex_usize(&mut hdr_buf, n);
+            hdr_buf.extend_from_slice("\r\n".bytes());
+            match io_stream::write_all(stream, hdr_buf.as_slice()) {
+                ok() => {},
+                err(e) => {
+                    return err(io_err_to_http(e));
+                },
+            }
+            match io_stream::write_all(stream, (&ubuf)[0..n]) {
+                ok() => {},
+                err(e) => {
+                    return err(io_err_to_http(e));
+                },
+            }
+            match io_stream::write_all(stream, "\r\n".bytes()) {
+                ok() => {},
+                err(e) => {
+                    return err(io_err_to_http(e));
+                },
+            }
+        }
+    }
+
+    match stream.flush() {
+        ok() => {},
+        err(e) => {
+            return err(io_err_to_http(e));
+        },
+    }
+    return ok();
 }
 
 struct H1ExchangeResult {
@@ -1128,10 +1428,704 @@ fn run_h1_exchange<
     let resp = ClientResponse {
         status: Status::from_code(parser.status_code),
         headers: move state.headers,
+        trailers: move state.trailers,
         body: move state.body_buf,
         http_version: move ver_str,
     };
     return ok(H1ExchangeResult { resp: move resp, keep_alive: keep_alive });
+}
+
+// ---------- Sans-IO HTTP/1.1 streaming response parser (shared with AsyncClient) ----------
+
+const H1_STREAM_EMPTY_BYTE: u8 = 0;
+
+struct H1StreamState {
+    max_header_bytes: usize;
+    max_header_count: usize;
+    max_response_bytes: u64;
+    is_head: bool;
+    header_bytes: usize;
+    header_count: usize;
+    in_header_value: bool;
+    headers_complete: bool;
+    message_complete: bool;
+    is_informational: bool;
+    info_count: usize;
+    error_kind: HttpErrorKind?;
+    error_detail: String;
+    field_buf: ArrayList<u8>;
+    val_buf: ArrayList<u8>;
+    headers: Headers;
+    trailers: Headers;
+    body_buf: ArrayList<u8>;
+    body_buf_pos: usize;
+    body_bytes_total: u64;
+    body_out_ptr: u8*?;
+    body_out_cap: usize;
+    body_out_len: usize;
+}
+
+fn H1StreamState::new(
+    max_header_bytes: usize,
+    max_header_count: usize,
+    max_response_bytes: u64,
+    is_head: bool
+): Self {
+    return H1StreamState {
+        max_header_bytes: max_header_bytes,
+        max_header_count: max_header_count,
+        max_response_bytes: max_response_bytes,
+        is_head: is_head,
+        header_bytes: 0,
+        header_count: 0,
+        in_header_value: false,
+        headers_complete: false,
+        message_complete: false,
+        is_informational: false,
+        info_count: 0,
+        error_kind: null,
+        error_detail: String::new(),
+        field_buf: ArrayList<u8>::new(),
+        val_buf: ArrayList<u8>::new(),
+        headers: Headers::new(),
+        trailers: Headers::new(),
+        body_buf: ArrayList<u8>::new(),
+        body_buf_pos: 0,
+        body_bytes_total: 0,
+        body_out_ptr: null,
+        body_out_cap: 0,
+        body_out_len: 0,
+    };
+}
+
+fn h1s_state_from_parser(p: llhttp::llhttp__internal_s*?): H1StreamState*? {
+    if let parser = p {
+        /// SAFETY(pun): `parser.data` is kept synced to `&raw mut self.state` (`H1StreamState*`) before every `llhttp_*` call.
+        unsafe {
+            if let dp = (*parser).data {
+                return memory::transmute<H1StreamState*>(dp);
+            }
+        }
+    }
+    return null;
+}
+
+fn h1s_fail(st: &mut H1StreamState, kind: HttpErrorKind, detail: StringView): c_int {
+    if (st.error_kind == null) {
+        st.error_kind = kind;
+        st.error_detail = String::from(detail);
+    }
+    return -1;
+}
+
+fn h1s_flush_header(st: &mut H1StreamState): bool {
+    if (st.field_buf.is_empty()) {
+        return true;
+    }
+    var f_bytes = ArrayList<u8>::new();
+    memory::swap(&mut f_bytes, &mut st.field_buf);
+    var v_bytes = ArrayList<u8>::new();
+    memory::swap(&mut v_bytes, &mut st.val_buf);
+    st.in_header_value = false;
+
+    var name_str = String::new();
+    match String::from_utf8(move f_bytes) {
+        ok(s) => {
+            name_str = move s;
+        },
+        err(_) => {
+            h1s_fail(st, .invalid_header, "non-UTF-8 HTTP response header name");
+            return false;
+        },
+    }
+    var val_str = String::new();
+    match String::from_utf8(move v_bytes) {
+        ok(s) => {
+            val_str = move s;
+        },
+        err(_) => {
+            h1s_fail(st, .invalid_header, "non-UTF-8 HTTP response header value");
+            return false;
+        },
+    }
+    if (
+        !is_valid_header_name(name_str.view()) || !is_valid_header_value(val_str.view())
+    ) {
+        h1s_fail(st, .invalid_header, "invalid bytes in HTTP response header");
+        return false;
+    }
+    if (st.headers_complete) {
+        match st.trailers.append(name_str.view(), val_str.view()) {
+            ok() => {
+                return true;
+            },
+            err(_) => {
+                h1s_fail(st, .invalid_header, "rejected HTTP response trailer");
+                return false;
+            },
+        }
+    }
+    match st.headers.append(name_str.view(), val_str.view()) {
+        ok() => {
+            return true;
+        },
+        err(_) => {
+            h1s_fail(st, .invalid_header, "rejected HTTP response header");
+            return false;
+        },
+    }
+}
+
+extern C fn h1s_cb_status(
+    p: llhttp::llhttp__internal_s*?,
+    at: (const c_char*)?,
+    len: c_ulong
+): c_int {
+    at;
+    if let sp = h1s_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` points to active `H1StreamState` during `llhttp_execute`.
+        unsafe {
+            let st = &mut *sp;
+            let n = len as usize;
+            if (n > st.max_header_bytes || st.header_bytes > st.max_header_bytes - n) {
+                return h1s_fail(
+                    st,
+                    .header_too_large,
+                    "HTTP response status line exceeds max_header_bytes"
+                );
+            }
+            st.header_bytes += n;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+extern C fn h1s_cb_header_field(
+    p: llhttp::llhttp__internal_s*?,
+    at: (const c_char*)?,
+    len: c_ulong
+): c_int {
+    if let sp = h1s_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is live `H1StreamState*` and `(at, len)` is valid during `llhttp_execute`.
+        unsafe {
+            let st = &mut *sp;
+            if (st.in_header_value) {
+                if (!h1s_flush_header(st)) {
+                    return -1;
+                }
+            }
+            let n = len as usize;
+            if (n > st.max_header_bytes || st.header_bytes > st.max_header_bytes - n) {
+                return h1s_fail(
+                    st,
+                    .header_too_large,
+                    "HTTP response headers exceed max_header_bytes"
+                );
+            }
+            if (st.field_buf.is_empty()) {
+                st.header_count += 1;
+                if (st.header_count > st.max_header_count) {
+                    return h1s_fail(
+                        st,
+                        .header_too_large,
+                        "HTTP response header count exceeds max_header_count"
+                    );
+                }
+            }
+            append_c_bytes(&mut st.field_buf, at, n);
+            st.header_bytes += n;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+extern C fn h1s_cb_header_value(
+    p: llhttp::llhttp__internal_s*?,
+    at: (const c_char*)?,
+    len: c_ulong
+): c_int {
+    if let sp = h1s_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is live `H1StreamState*` and `(at, len)` is valid during `llhttp_execute`.
+        unsafe {
+            let st = &mut *sp;
+            st.in_header_value = true;
+            let n = len as usize;
+            if (n > st.max_header_bytes || st.header_bytes > st.max_header_bytes - n) {
+                return h1s_fail(
+                    st,
+                    .header_too_large,
+                    "HTTP response header value exceeds max_header_bytes"
+                );
+            }
+            append_c_bytes(&mut st.val_buf, at, n);
+            st.header_bytes += n;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+extern C fn h1s_cb_header_value_complete(p: llhttp::llhttp__internal_s*?): c_int {
+    if let sp = h1s_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is live `H1StreamState*` during `llhttp_execute`.
+        unsafe {
+            let st = &mut *sp;
+            if (!h1s_flush_header(st)) {
+                return -1;
+            }
+            return 0;
+        }
+    }
+    return -1;
+}
+
+extern C fn h1s_cb_headers_complete(p: llhttp::llhttp__internal_s*?): c_int {
+    if let sp = h1s_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` and `p` are live during `llhttp_execute`.
+        unsafe {
+            let st = &mut *sp;
+            if (!h1s_flush_header(st)) {
+                return -1;
+            }
+            var code: u16 = 0;
+            if let rp = p {
+                code = (*rp).status_code;
+            }
+            if (code >= 100 && code < 200 && code != 101) {
+                st.info_count += 1;
+                if (st.info_count > MAX_INFO_RESPONSES) {
+                    return h1s_fail(st, .protocol, "too many 1xx informational responses");
+                }
+                st.is_informational = true;
+                st.headers = Headers::new();
+                st.header_bytes = 0;
+                st.header_count = 0;
+                return 0;
+            }
+            st.is_informational = false;
+            st.headers_complete = true;
+            if (st.is_head) {
+                return 1;
+            }
+            return llhttp::llhttp_errno::HPE_PAUSED.raw() as c_int; // ffi: range checked for C ABI / wire boundary
+        }
+    }
+    return -1;
+}
+
+extern C fn h1s_cb_body(
+    p: llhttp::llhttp__internal_s*?,
+    at: (const c_char*)?,
+    len: c_ulong
+): c_int {
+    if let sp = h1s_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is live `H1StreamState*`; `(at, len)` is valid slice; `body_out_ptr` holds `body_out_cap` writable bytes when non-null.
+        unsafe {
+            let st = &mut *sp;
+            let n = len as usize;
+            if (n == 0) {
+                return 0;
+            }
+            let n64 = n as u64;
+            if (
+                n64 > st.max_response_bytes || st.body_bytes_total > st.max_response_bytes - n64
+            ) {
+                return h1s_fail(
+                    st,
+                    .body_too_large,
+                    "HTTP response body exceeds max_response_bytes"
+                );
+            }
+            st.body_bytes_total += n64;
+            var copied: usize = 0;
+            if let outp = st.body_out_ptr {
+                if let src = at {
+                    if (st.body_out_len < st.body_out_cap) {
+                        let space = st.body_out_cap - st.body_out_len;
+                        copied = if (n < space) { n } else { space };
+                        let up = memory::transmute<const u8*>(src);
+                        var k: usize = 0;
+                        while (k < copied) {
+                            *outp.add(st.body_out_len + k) = *up.add(k);
+                            k += 1;
+                        }
+                        st.body_out_len += copied;
+                    }
+                }
+            }
+            if (copied < n) {
+                if let src = at {
+                    let up = memory::transmute<const u8*>(src);
+                    let anchor: u8 = 0;
+                    if (st.body_buf_pos >= st.body_buf.len()) {
+                        st.body_buf.clear();
+                        st.body_buf_pos = 0;
+                    }
+                    st.body_buf.extend_from_slice(
+                        Slice::from_raw_parts(&anchor, up.add(copied), n - copied)
+                    );
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+extern C fn h1s_cb_message_complete(p: llhttp::llhttp__internal_s*?): c_int {
+    if let sp = h1s_state_from_parser(p) {
+        /// SAFETY(raw-rw): `sp` is live `H1StreamState*` during `llhttp_execute`.
+        unsafe {
+            let st = &mut *sp;
+            if (st.is_informational) {
+                st.is_informational = false;
+                return 0;
+            }
+            st.message_complete = true;
+            return llhttp::llhttp_errno::HPE_PAUSED.raw() as c_int; // ffi: range checked for C ABI / wire boundary
+        }
+    }
+    return -1;
+}
+
+fn h1s_error_to_http(st: &H1StreamState, parser: &llhttp::llhttp_t): HttpError {
+    if let k = st.error_kind {
+        return HttpError::with_detail(k, st.error_detail.view());
+    }
+    /// SAFETY(ffi): `&raw *parser` is live and `llhttp_get_error_reason` returns static ASCII C string.
+    unsafe {
+        if let rp = llhttp::llhttp_get_error_reason(&raw *parser) {
+            let up = memory::transmute<const u8*>(rp);
+            var bytes = ArrayList<u8>::new();
+            var i: usize = 0;
+            while (i < 256) {
+                let b = *up.add(i);
+                if (b == 0) {
+                    break;
+                }
+                bytes.push(b);
+                i += 1;
+            }
+            match String::from_utf8(move bytes) {
+                ok(s) => {
+                    return HttpError::with_detail(.protocol, s.view());
+                },
+                // Fallback to generic malformed response error when reason string is not valid UTF-8.
+                err(_) => {},
+            }
+        }
+    }
+    return HttpError::with_detail(.protocol, "malformed HTTP/1.1 response");
+}
+
+fn drain_buf_slice(
+    buf: &mut ArrayList<u8>,
+    pos: &mut usize,
+    dst: SliceMut<u8>
+): usize {
+    if (*pos >= (*buf).len() || dst.len() == 0) {
+        return 0;
+    }
+    let avail = (*buf).len() - *pos;
+    let n = if (avail < dst.len()) { avail } else { dst.len() };
+    let src = (*buf).as_slice();
+    var i: usize = 0;
+    while (i < n) {
+        dst[i] = src[*pos + i];
+        i += 1;
+    }
+    *pos += n;
+    if (*pos >= (*buf).len()) {
+        (*buf).clear();
+        *pos = 0;
+    }
+    return n;
+}
+
+/// Parsed HTTP/1.x response head from `H1StreamParser.poll_head`.
+pub(pkg) struct H1StreamHead {
+    /// Parsed HTTP response status code.
+    pub status: Status;
+    /// HTTP/1.x minor version (`0` for HTTP/1.0, `1` for HTTP/1.1).
+    pub version_minor: u8;
+    /// Parsed response header list.
+    pub headers: Headers;
+    /// Whether the connection may be kept alive for another request.
+    pub keep_alive: bool;
+    /// Whether the response carries a message body.
+    pub has_body: bool;
+}
+
+/// Sans-IO streaming HTTP/1.x response parser wrapping `llhttp` with trailer capture.
+pub(pkg) struct H1StreamParser {
+    parser: llhttp::llhttp_t;
+    settings: llhttp::llhttp_settings_t;
+    state: H1StreamState;
+    buf: ArrayList<u8>;
+    buf_pos: usize;
+}
+
+/// Constructs a new `H1StreamParser` enforcing header and body size limits.
+pub(pkg) fn H1StreamParser::new(
+    max_header_bytes: usize,
+    max_header_count: usize,
+    max_response_bytes: u64,
+    is_head: bool
+): Self {
+    var settings = memory::c_zeroed<llhttp::llhttp_settings_t>();
+    var parser = memory::c_zeroed<llhttp::llhttp_t>();
+    /// SAFETY(ffi): initializes stack `llhttp_settings_t` and `llhttp_t` via `llhttp_init`.
+    unsafe {
+        llhttp::llhttp_settings_init(&raw mut settings);
+        settings.on_status = h1s_cb_status;
+        settings.on_header_field = h1s_cb_header_field;
+        settings.on_header_value = h1s_cb_header_value;
+        settings.on_header_value_complete = h1s_cb_header_value_complete;
+        settings.on_headers_complete = h1s_cb_headers_complete;
+        settings.on_body = h1s_cb_body;
+        settings.on_message_complete = h1s_cb_message_complete;
+        llhttp::llhttp_init(&raw mut parser, .HTTP_RESPONSE, &raw settings);
+    }
+    return H1StreamParser {
+        parser: parser,
+        settings: settings,
+        state: H1StreamState::new(
+            max_header_bytes,
+            max_header_count,
+            max_response_bytes,
+            is_head
+        ),
+        buf: ArrayList<u8>::new(),
+        buf_pos: 0,
+    };
+}
+
+mut fn H1StreamParser.sync_ptrs() {
+    self.parser.settings = (&raw mut self.settings).cast<void>();
+    self.parser.data = (&raw mut self.state).cast<void>();
+}
+
+mut fn H1StreamParser.exec_slice(start: usize, len: usize): (llhttp::llhttp_errno_t, usize) {
+    self.sync_ptrs();
+    if (len == 0) {
+        /// SAFETY(ffi): `self.parser` is synced and `H1_STREAM_EMPTY_BYTE` satisfies non-null pointer arg.
+        unsafe {
+            let dp = (&raw H1_STREAM_EMPTY_BYTE).cast<c_char>();
+            let rc = llhttp::llhttp_execute(&raw mut self.parser, dp, 0);
+            return (rc, 0);
+        }
+    }
+    /// SAFETY(ffi): `self.parser` is synced; `dp` points inside `self.buf[start..start+len]`.
+    unsafe {
+        let base = self.buf.as_slice();
+        let dp = (&raw base[start]).cast<c_char>();
+        let rc = llhttp::llhttp_execute(&raw mut self.parser, dp, len);
+        let rc_u = rc.raw();
+        if (rc_u == llhttp::llhttp_errno::HPE_OK.raw()) {
+            return (rc, len);
+        }
+        var consumed = len;
+        if let ep = llhttp::llhttp_get_error_pos(&raw self.parser) {
+            let base_addr = memory::transmute<usize>(dp);
+            let err_addr = memory::transmute<usize>(ep);
+            if (err_addr >= base_addr && err_addr <= base_addr + len) {
+                consumed = err_addr - base_addr;
+            }
+        }
+        return (rc, consumed);
+    }
+}
+
+/// Appends raw wire bytes into the parser input buffer.
+pub(pkg) mut fn H1StreamParser.feed(bytes: Slice<u8>) {
+    if (self.buf_pos > 0 && self.buf_pos >= self.buf.len()) {
+        self.buf.clear();
+        self.buf_pos = 0;
+    }
+    if (!bytes.is_empty()) {
+        self.buf.extend_from_slice(bytes);
+    }
+}
+
+/// Parses response status and headers; returns `null` when more bytes are needed.
+/// @fails Returns `HttpError` on malformed response framing or exceeded header limits.
+pub(pkg) mut fn H1StreamParser.poll_head(): H1StreamHead? fails HttpError {
+    var paused_upgrade = false;
+    while (!self.state.headers_complete && self.buf_pos < self.buf.len()) {
+        let start = self.buf_pos;
+        let avail = self.buf.len() - start;
+        let step = self.exec_slice(start, avail);
+        let rc_u = step.0.raw();
+        self.buf_pos += step.1;
+        if (
+            (rc_u == llhttp::llhttp_errno::HPE_PAUSED.raw() ||
+                rc_u == llhttp::llhttp_errno::HPE_PAUSED_UPGRADE.raw()) &&
+                self.state.headers_complete
+        ) {
+            paused_upgrade = rc_u == llhttp::llhttp_errno::HPE_PAUSED_UPGRADE.raw();
+            break;
+        }
+        if (
+            rc_u != llhttp::llhttp_errno::HPE_OK.raw() || self.state.error_kind != null
+        ) {
+            return err(h1s_error_to_http(&self.state, &self.parser));
+        }
+    }
+    if (!self.state.headers_complete) {
+        return ok(null);
+    }
+    var after_u = llhttp::llhttp_errno::HPE_OK.raw();
+    if (!paused_upgrade) {
+        self.sync_ptrs();
+        /// SAFETY(ffi): `self.parser` is synced and paused on `headers_complete` before `llhttp_resume`.
+        unsafe {
+            llhttp::llhttp_resume(&raw mut self.parser);
+        }
+        let after = self.exec_slice(0, 0);
+        after_u = after.0.raw();
+        if (
+            after_u != llhttp::llhttp_errno::HPE_OK.raw() &&
+                after_u != llhttp::llhttp_errno::HPE_PAUSED_UPGRADE.raw() &&
+                !(after_u == llhttp::llhttp_errno::HPE_PAUSED.raw() && self.state.message_complete)
+        ) {
+            return err(h1s_error_to_http(&self.state, &self.parser));
+        }
+    }
+    let is_upgrade = paused_upgrade || after_u == llhttp::llhttp_errno::HPE_PAUSED_UPGRADE.raw();
+    let code = self.parser.status_code;
+    var keep_alive = false;
+    if (!is_upgrade && code != 101) {
+        /// SAFETY(ffi): `&raw self.parser` is live after `headers_complete`.
+        unsafe {
+            keep_alive = llhttp::llhttp_should_keep_alive(&raw self.parser) != 0;
+        }
+    }
+    let hdrs_out = memory::replace(&mut self.state.headers, Headers::new());
+    let has_body = !self.state.is_head && !self.state.message_complete && !is_upgrade &&
+        code != 101;
+    if (self.state.is_head || is_upgrade || code == 101) {
+        self.state.message_complete = true;
+    }
+    return ok(
+        H1StreamHead {
+            status: Status::from_code(code),
+            version_minor: self.parser.http_minor,
+            headers: move hdrs_out,
+            keep_alive: keep_alive,
+            has_body: has_body,
+        }
+    );
+}
+
+/// Decodes body bytes directly into `out`, returning `(bytes_copied, is_body_eof)`.
+/// @fails Returns `HttpError` on malformed framing, invalid trailers, or exceeded body/header limits.
+pub(pkg) mut fn H1StreamParser.poll_body_chunk(
+    out: SliceMut<u8>
+): (usize, bool) fails HttpError {
+    let buffered = drain_buf_slice(
+        &mut self.state.body_buf,
+        &mut self.state.body_buf_pos,
+        out
+    );
+    if (buffered > 0) {
+        let done = self.state.message_complete &&
+            self.state.body_buf_pos >= self.state.body_buf.len();
+        return ok((buffered, done));
+    }
+    if (self.state.message_complete) {
+        return ok((0, true));
+    }
+    if (out.len() == 0) {
+        return ok((0, false));
+    }
+    self.state.body_out_ptr = out.as_mut_ptr();
+    self.state.body_out_cap = out.len();
+    self.state.body_out_len = 0;
+    while (
+        self.state.body_out_len == 0 && !self.state.message_complete &&
+            self.buf_pos < self.buf.len()
+    ) {
+        let start = self.buf_pos;
+        let avail = self.buf.len() - start;
+        let out_rem = out.len() - self.state.body_out_len;
+        let feed = if (avail < out_rem) { avail } else { out_rem };
+        let step = self.exec_slice(start, feed);
+        let rc_u = step.0.raw();
+        self.buf_pos += step.1;
+        if (
+            rc_u == llhttp::llhttp_errno::HPE_PAUSED.raw() && self.state.message_complete
+        ) {
+            break;
+        }
+        if (
+            rc_u != llhttp::llhttp_errno::HPE_OK.raw() || self.state.error_kind != null
+        ) {
+            self.state.body_out_ptr = null;
+            self.state.body_out_cap = 0;
+            self.state.body_out_len = 0;
+            return err(h1s_error_to_http(&self.state, &self.parser));
+        }
+    }
+    let got = self.state.body_out_len;
+    self.state.body_out_ptr = null;
+    self.state.body_out_cap = 0;
+    self.state.body_out_len = 0;
+    let final_got = if (got > 0) {
+        got
+    } else {
+        drain_buf_slice(&mut self.state.body_buf, &mut self.state.body_buf_pos, out)
+    };
+    let done = self.state.message_complete && self.state.body_buf_pos >= self.state.body_buf.len();
+    return ok((final_got, done));
+}
+
+/// Signals transport EOF and verifies framing completeness.
+pub(pkg) mut fn H1StreamParser.finish_eof(): HttpError? {
+    if (self.state.message_complete) {
+        return null;
+    }
+    self.sync_ptrs();
+    var fin = llhttp::llhttp_errno::HPE_OK;
+    /// SAFETY(ffi): `self.parser` is synced prior to calling `llhttp_finish`.
+    unsafe {
+        fin = llhttp::llhttp_finish(&raw mut self.parser);
+    }
+    let fin_u = fin.raw();
+    if (
+        (fin_u == llhttp::llhttp_errno::HPE_OK.raw() ||
+            fin_u == llhttp::llhttp_errno::HPE_PAUSED.raw() ||
+            fin_u == llhttp::llhttp_errno::HPE_PAUSED_UPGRADE.raw()) && self.state.message_complete
+    ) {
+        return null;
+    }
+    return HttpError::with_detail(.protocol, "unexpected EOF while reading HTTP/1.1 response");
+}
+
+/// Takes any trailers captured after the response body.
+pub(pkg) mut fn H1StreamParser.take_trailers(): Headers {
+    return memory::replace(&mut self.state.trailers, Headers::new());
+}
+
+/// Returns `true` when unparsed wire bytes or unread body bytes remain buffered.
+pub(pkg) fn H1StreamParser.has_pending_bytes(): bool {
+    return self.buf_pos < self.buf.len() || self.state.body_buf_pos < self.state.body_buf.len();
+}
+
+/// Returns `true` when `llhttp` determined the connection may stay open for reuse.
+pub(pkg) fn H1StreamParser.should_keep_alive(): bool {
+    /// SAFETY(ffi): `&raw self.parser` is live after `headers_complete`.
+    unsafe {
+        return llhttp::llhttp_should_keep_alive(&raw self.parser) != 0;
+    }
+}
+
+/// Returns `true` when message framing relies on peer EOF.
+pub(pkg) fn H1StreamParser.needs_eof(): bool {
+    /// SAFETY(ffi): `&raw self.parser` is live after `headers_complete`.
+    unsafe {
+        return llhttp::llhttp_message_needs_eof(&raw self.parser) != 0;
+    }
 }
 
 // ---------- HTTP/2 nghttp2 client ----------
@@ -1140,7 +2134,7 @@ struct H2ClientState {
     active_stream_id: i32;
     max_header_bytes: usize;
     max_header_count: usize;
-    max_response_bytes: usize;
+    max_response_bytes: u64;
     header_bytes: usize;
     header_count: usize;
     saw_status: bool;
@@ -1148,9 +2142,17 @@ struct H2ClientState {
     is_informational: bool;
     saw_final_headers: bool;
     headers: Headers;
+    trailers: Headers;
     body: ArrayList<u8>;
+    body_pos: usize;
+    body_bytes_total: u64;
     req_body: ArrayList<u8>;
     req_body_off: usize;
+    streaming_upload: bool;
+    upload_buf: ArrayList<u8>;
+    upload_off: usize;
+    upload_eof: bool;
+    upload_deferred: bool;
     end_stream: bool;
     stream_closed: bool;
     close_error: u32;
@@ -1159,6 +2161,7 @@ struct H2ClientState {
     saw_goaway: bool;
     goaway_last_stream_id: i32;
     saw_stream_progress: bool;
+    flush_failed: bool;
     err_kind: HttpErrorKind?;
     err_detail: String;
 }
@@ -1167,7 +2170,7 @@ mut fn H2ClientState.reset_for_stream(cfg: &ClientConfig, body_bytes: Slice<u8>)
     self.active_stream_id = -1;
     self.max_header_bytes = (*cfg).max_header_bytes;
     self.max_header_count = (*cfg).max_header_count;
-    self.max_response_bytes = (*cfg).max_response_bytes;
+    self.max_response_bytes = (*cfg).max_response_bytes as u64;
     self.header_bytes = 0;
     self.header_count = 0;
     self.saw_status = false;
@@ -1175,16 +2178,25 @@ mut fn H2ClientState.reset_for_stream(cfg: &ClientConfig, body_bytes: Slice<u8>)
     self.is_informational = false;
     self.saw_final_headers = false;
     self.headers = Headers::new();
+    self.trailers = Headers::new();
     self.body.clear();
+    self.body_pos = 0;
+    self.body_bytes_total = 0;
     self.req_body.clear();
     self.req_body.extend_from_slice(body_bytes);
     self.req_body_off = 0;
+    self.streaming_upload = false;
+    self.upload_buf.clear();
+    self.upload_off = 0;
+    self.upload_eof = false;
+    self.upload_deferred = false;
     self.end_stream = false;
     self.stream_closed = false;
     self.close_error = 0;
     self.saw_rst = false;
     self.rst_error = 0;
     self.saw_stream_progress = false;
+    self.flush_failed = false;
     self.err_kind = null;
     self.err_detail.clear();
 }
@@ -1283,8 +2295,46 @@ extern C fn h2_cli_on_header(
                     return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
                 }
                 if (st.saw_final_headers) {
-                    // Ignore trailer fields after limits check.
-                    return 0;
+                    // Capture HTTP/2 trailing HEADERS fields after enforcing limits and syntax.
+                    let t_nm_opt = h2_string_from_c_slice(name, nlen);
+                    let t_vl_opt = h2_string_from_c_slice(value, vlen);
+                    if (t_nm_opt == null || t_vl_opt == null) {
+                        h2_fail_stream(
+                            st,
+                            .invalid_header,
+                            "invalid UTF-8 in HTTP/2 response trailer"
+                        );
+                        return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                    }
+                    var t_nm = String::new();
+                    if let tns = move t_nm_opt {
+                        t_nm = move tns;
+                    }
+                    var t_vl = String::new();
+                    if let tvs = move t_vl_opt {
+                        t_vl = move tvs;
+                    }
+                    if (t_nm.view().starts_with(":")) {
+                        h2_fail_stream(
+                            st,
+                            .protocol,
+                            "pseudo-header forbidden in HTTP/2 trailers"
+                        );
+                        return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                    }
+                    match st.trailers.append(t_nm.view(), t_vl.view()) {
+                        ok() => {
+                            return 0;
+                        },
+                        err(_) => {
+                            h2_fail_stream(
+                                st,
+                                .invalid_header,
+                                "invalid HTTP/2 response trailer"
+                            );
+                            return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
+                        },
+                    }
                 }
                 let nm_opt = h2_string_from_c_slice(name, nlen);
                 let vl_opt = h2_string_from_c_slice(value, vlen);
@@ -1354,7 +2404,10 @@ extern C fn h2_cli_on_data_chunk_recv(
                 return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
             }
             let n = len as usize;
-            if (st.body.len() + n > st.max_response_bytes) {
+            let n64 = n as u64;
+            if (
+                n64 > st.max_response_bytes || st.body_bytes_total > st.max_response_bytes - n64
+            ) {
                 h2_fail_stream(
                     st,
                     .body_too_large,
@@ -1362,8 +2415,13 @@ extern C fn h2_cli_on_data_chunk_recv(
                 );
                 return nghttp2::nghttp2_error::NGHTTP2_ERR_TEMPORAL_CALLBACK_FAILURE.raw();
             }
+            st.body_bytes_total += n64;
             if (n > 0) {
                 if let dp = data {
+                    if (st.body_pos >= st.body.len()) {
+                        st.body.clear();
+                        st.body_pos = 0;
+                    }
                     let anchor: u8 = 0;
                     st.body.extend_from_slice(Slice::from_raw_parts(&anchor, dp, n));
                 }
@@ -1463,6 +2521,45 @@ extern C fn h2_cli_data_read_cb(
         }
         if let st_ptr = sp {
             let st = &mut *st_ptr;
+            if (st.streaming_upload) {
+                let total = st.upload_buf.len();
+                var rem: usize = 0;
+                if (st.upload_off < total) {
+                    rem = total - st.upload_off;
+                }
+                if (rem == 0) {
+                    if (st.upload_eof) {
+                        if let df = data_flags {
+                            *df = *df | (nghttp2::nghttp2_data_flag::NGHTTP2_DATA_FLAG_EOF.raw() as u32);
+                        }
+                        return 0;
+                    }
+                    st.upload_deferred = true;
+                    return nghttp2::nghttp2_error::NGHTTP2_ERR_DEFERRED.raw();
+                }
+                var copy_n = rem;
+                if (copy_n > (length as usize)) {
+                    copy_n = length as usize;
+                }
+                if let dst = buf {
+                    var k: usize = 0;
+                    while (k < copy_n) {
+                        *dst.add(k) = st.upload_buf[st.upload_off + k];
+                        k += 1;
+                    }
+                }
+                st.upload_off += copy_n;
+                if (st.upload_off >= total) {
+                    st.upload_buf.clear();
+                    st.upload_off = 0;
+                    if (st.upload_eof) {
+                        if let df = data_flags {
+                            *df = *df | (nghttp2::nghttp2_data_flag::NGHTTP2_DATA_FLAG_EOF.raw() as u32);
+                        }
+                    }
+                }
+                return copy_n as nghttp2::nghttp2_ssize; // ffi: range checked for C ABI / wire boundary
+            }
             let total = st.req_body.len();
             var rem: usize = 0;
             if (st.req_body_off < total) {
@@ -1493,15 +2590,16 @@ extern C fn h2_cli_data_read_cb(
     }
 }
 
-/// SAFETY(owner): `H2Conn` exclusively owns its `nghttp2_session`, heap-pinned `H2ClientState`, and `TlsStream<TcpStream>`; `drop fn` frees the session before `state`.
-struct H2Conn: unsafe Transfer {
-    tls: tls::TlsStream<TcpStream>;
+/// Sans-IO HTTP/2 client engine wrapping `nghttp2_session` and pinned `H2ClientState`.
+/// Shared by blocking `Client` and `AsyncClient` so trailer capture and streaming behave identically.
+/// SAFETY(owner): exclusively owns `session` and pinned `state`; `drop fn` frees `session` before `state`.
+pub(pkg) struct H2ClientEngine: unsafe Transfer {
     session: nghttp2::nghttp2_session*?;
     state: own H2ClientState;
 }
 
-drop fn H2Conn(self: &mut H2Conn) {
-    /// SAFETY(ffi): `self.session` is non-null and uniquely owned by `H2Conn`; freed once in drop before `state` drops.
+drop fn H2ClientEngine(self: &mut H2ClientEngine) {
+    /// SAFETY(ffi): `self.session` is uniquely owned; freed once before `self.state` drops.
     unsafe {
         if (self.session != null) {
             nghttp2::nghttp2_session_del(self.session);
@@ -1510,9 +2608,11 @@ drop fn H2Conn(self: &mut H2Conn) {
     }
 }
 
-fn H2Conn::new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails HttpError {
+/// Allocates and initializes a new HTTP/2 client engine with default window settings.
+/// @fails Returns `HttpError` if `nghttp2` callback or session initialization fails.
+pub(pkg) fn H2ClientEngine::new(cfg: &ClientConfig): Self fails HttpError {
     var cbs: nghttp2::nghttp2_session_callbacks*? = null;
-    /// SAFETY(ffi): allocates `nghttp2_session_callbacks*` via `nghttp2_session_callbacks_new` and registers static `extern C` callbacks.
+    /// SAFETY(ffi): allocates `nghttp2_session_callbacks*` and registers static `extern C` callbacks.
     unsafe {
         if (nghttp2::nghttp2_session_callbacks_new(
             (&raw mut cbs).cast<nghttp2::nghttp2_session_callbacks*>()
@@ -1541,7 +2641,7 @@ fn H2Conn::new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails H
         active_stream_id: -1,
         max_header_bytes: (*cfg).max_header_bytes,
         max_header_count: (*cfg).max_header_count,
-        max_response_bytes: (*cfg).max_response_bytes,
+        max_response_bytes: (*cfg).max_response_bytes as u64,
         header_bytes: 0,
         header_count: 0,
         saw_status: false,
@@ -1549,9 +2649,17 @@ fn H2Conn::new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails H
         is_informational: false,
         saw_final_headers: false,
         headers: Headers::new(),
+        trailers: Headers::new(),
         body: ArrayList<u8>::new(),
+        body_pos: 0,
+        body_bytes_total: 0,
         req_body: ArrayList<u8>::new(),
         req_body_off: 0,
+        streaming_upload: false,
+        upload_buf: ArrayList<u8>::new(),
+        upload_off: 0,
+        upload_eof: false,
+        upload_deferred: false,
         end_stream: false,
         stream_closed: false,
         close_error: 0,
@@ -1560,11 +2668,12 @@ fn H2Conn::new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails H
         saw_goaway: false,
         goaway_last_stream_id: 2147483647,
         saw_stream_progress: false,
+        flush_failed: false,
         err_kind: null,
         err_detail: String::new(),
     };
     var state_ptr: void*? = null;
-    /// SAFETY(pun): `state` is heap-allocated `own H2ClientState` moved into `H2Conn` so its address remains pinned.
+    /// SAFETY(pun): `state` is heap-allocated `own H2ClientState` moved into `H2ClientEngine` so its address stays pinned.
     unsafe {
         state_ptr = memory::transmute<void*>(&raw *state);
     }
@@ -1598,7 +2707,7 @@ fn H2Conn::new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails H
             value: H2_CLIENT_WINDOW,
         }
     ];
-    /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw settings[0]` points to 2 initialized `nghttp2_settings_entry` items.
+    /// SAFETY(ffi): `session` is live `nghttp2_session*` and `&raw settings[0]` holds 2 entries.
     unsafe {
         nghttp2::nghttp2_submit_settings(
             session,
@@ -1613,7 +2722,360 @@ fn H2Conn::new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails H
             H2_CLIENT_CONN_WINDOW
         );
     }
-    return ok(H2Conn { tls: move tls, session: session, state: move state });
+    return ok(H2ClientEngine { session: session, state: move state });
+}
+
+/// Submits an HTTP/2 request on a new stream, optionally using streaming upload callbacks.
+/// @fails Returns `HttpError` on prior `GOAWAY`, invalid headers, or `nghttp2` submission failure.
+pub(pkg) mut fn H2ClientEngine.submit_request(
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    cfg: &ClientConfig,
+    streaming_upload: bool,
+    upload_len: u64?
+): i32 fails HttpError {
+    if (self.state.saw_goaway) {
+        return err(
+            HttpError::with_detail(.protocol, "HTTP/2 connection already received GOAWAY")
+        );
+    }
+    var authority = String::from((*parsed).authority.view());
+    if let user_host = (*req).headers.get("host") {
+        if (user_host.byte_len() == 0 || !is_valid_header_value(user_host)) {
+            return err(HttpError::with_detail(.invalid_header, "invalid Host header"));
+        }
+        authority = String::from(user_host);
+    }
+    let hdrs = (*req).headers.as_slice();
+    var owned_names = ArrayList<String>::with_capacity(hdrs.len());
+    var nva = ArrayList<nghttp2::nghttp2_nv>::with_capacity(hdrs.len() + 5);
+    nva.push(h2_make_nv(":method", (*req).method.as_str()));
+    nva.push(h2_make_nv(":scheme", (*parsed).base.scheme()));
+    nva.push(h2_make_nv(":authority", authority.view()));
+    nva.push(h2_make_nv(":path", (*parsed).path_and_query.view()));
+    var i: usize = 0;
+    while (i < hdrs.len()) {
+        let nm = hdrs[i].name.view();
+        let vl = hdrs[i].value.view();
+        if (!is_valid_header_name(nm) || !is_valid_header_value(vl)) {
+            return err(HttpError::with_detail(.invalid_header, "invalid request header"));
+        }
+        if (!is_forbidden_h2_req_header(nm)) {
+            let idx = owned_names.len();
+            owned_names.push(nm.to_ascii_lowercase());
+            nva.push(h2_make_nv(owned_names[idx].view(), vl));
+        }
+        i += 1;
+    }
+    var length = String::new();
+    if (streaming_upload) {
+        if let cl = upload_len {
+            var cl_buf = ArrayList<u8>::new();
+            push_padded_u64(&mut cl_buf, cl, 0);
+            length = String::from_utf8_lossy(cl_buf.as_slice());
+            nva.push(h2_make_nv("content-length", length.view()));
+        }
+        var empty_b: u8[1] = [0; 1];
+        self.state.reset_for_stream(cfg, (&empty_b)[0..0]);
+        self.state.streaming_upload = true;
+    } else {
+        let body_len = (*req).body.len();
+        let needs_cl = body_len > 0 || (*req).method == Method::post ||
+            (*req).method == Method::put || (*req).method == Method::patch;
+        if (needs_cl) {
+            var cl_buf = ArrayList<u8>::new();
+            push_padded_u64(&mut cl_buf, body_len as u64, 0);
+            length = String::from_utf8_lossy(cl_buf.as_slice());
+            nva.push(h2_make_nv("content-length", length.view()));
+        }
+        self.state.reset_for_stream(cfg, (*req).body.as_slice());
+    }
+
+    var sid: i32 = -1;
+    let need_provider = streaming_upload || !(*req).body.is_empty();
+    /// SAFETY(ffi): `self.session` is live; `nva_s` and `&raw prd` remain valid through `nghttp2_submit_request2`.
+    unsafe {
+        let nva_s = nva.as_slice();
+        if (!need_provider) {
+            sid = nghttp2::nghttp2_submit_request2(
+                self.session,
+                null,
+                &raw nva_s[0],
+                nva_s.len(),
+                null,
+                null
+            );
+        } else {
+            let state_void = memory::transmute<void*>(&raw *self.state);
+            var prd = nghttp2::nghttp2_data_provider2 {
+                source: nghttp2::nghttp2_data_source { ptr: state_void },
+                read_callback: h2_cli_data_read_cb,
+            };
+            sid = nghttp2::nghttp2_submit_request2(
+                self.session,
+                null,
+                &raw nva_s[0],
+                nva_s.len(),
+                &raw prd,
+                null
+            );
+        }
+    }
+    if (sid <= 0) {
+        self.state.req_body.clear();
+        self.state.upload_buf.clear();
+        return err(HttpError::with_detail(.protocol, "nghttp2_submit_request2 failed"));
+    }
+    self.state.active_stream_id = sid;
+    return ok(sid);
+}
+
+/// Serializes pending outbound HTTP/2 frames into `dst`, up to `max_bytes` (`0` for unlimited).
+/// @fails Returns `HttpError` if `nghttp2_session_mem_send2` reports a protocol error.
+pub(pkg) mut fn H2ClientEngine.drain_tx(
+    dst: &mut ArrayList<u8>,
+    max_bytes: usize,
+    sensitive: bool
+): usize fails HttpError {
+    var written: usize = 0;
+    while (max_bytes == 0 || written < max_bytes) {
+        var data_ptr: (const u8*)? = null;
+        var n: nghttp2::nghttp2_ssize = 0 as nghttp2::nghttp2_ssize;
+        /// SAFETY(ffi): `self.session` is live and `&raw mut data_ptr` receives the library-owned frame pointer.
+        unsafe {
+            n = nghttp2::nghttp2_session_mem_send2(
+                self.session,
+                (&raw mut data_ptr).cast<const u8*>()
+            );
+        }
+        let ni = n as isize;
+        if (ni < 0) {
+            return err(
+                HttpError::with_detail(.protocol, "nghttp2_session_mem_send2 failed")
+            );
+        }
+        if (ni == 0) {
+            break;
+        }
+        if let dp = data_ptr {
+            /// SAFETY(raw-rw): `nghttp2_session_mem_send2` guarantees `dp` points to `ni` valid bytes.
+            unsafe {
+                let anchor: u8 = 0;
+                append_h2_frame(
+                    dst,
+                    Slice::from_raw_parts(&anchor, dp, ni as usize),
+                    sensitive
+                ); // ffi: range checked for C ABI / wire boundary
+            }
+        }
+        written += ni as usize; // ffi: range checked for C ABI / wire boundary
+    }
+    return ok(written);
+}
+
+/// Feeds inbound HTTP/2 bytes into `nghttp2`, returning an error on protocol failure.
+pub(pkg) mut fn H2ClientEngine.feed(bytes: Slice<u8>): HttpError? {
+    var off: usize = 0;
+    while (off < bytes.len()) {
+        var consumed: nghttp2::nghttp2_ssize = 0 as nghttp2::nghttp2_ssize;
+        /// SAFETY(ffi): `self.session` is live and `&raw bytes[off]` is valid for `bytes.len() - off` bytes.
+        unsafe {
+            consumed = nghttp2::nghttp2_session_mem_recv2(
+                self.session,
+                &raw bytes[off],
+                bytes.len() - off
+            );
+        }
+        let ci = consumed as isize;
+        if (ci < 0) {
+            return HttpError::with_detail(.protocol, "HTTP/2 protocol error");
+        }
+        if (ci == 0) {
+            break;
+        }
+        off += ci as usize; // ffi: range checked for C ABI / wire boundary
+    }
+    return null;
+}
+
+/// Returns `true` if the active stream made progress during the last `feed`.
+pub(pkg) fn H2ClientEngine.saw_progress(): bool {
+    return self.state.saw_stream_progress;
+}
+
+/// Returns `true` once final response headers are ready or the stream has ended.
+pub(pkg) fn H2ClientEngine.is_headers_ready(): bool {
+    return self.state.saw_final_headers || self.state.end_stream || self.state.stream_closed;
+}
+
+/// Returns `true` once the active stream has received `END_STREAM` or closed.
+pub(pkg) fn H2ClientEngine.is_stream_done(): bool {
+    return self.state.end_stream || self.state.stream_closed;
+}
+
+/// Returns the parsed HTTP/2 `:status` code for the active response.
+pub(pkg) fn H2ClientEngine.status_code(): u16 {
+    return self.state.status_code;
+}
+
+/// Returns `true` if unread response body bytes are currently buffered.
+pub(pkg) fn H2ClientEngine.has_buffered_body(): bool {
+    return self.state.body_pos < self.state.body.len();
+}
+
+/// Copies buffered response body bytes into `dst` and returns the byte count drained.
+pub(pkg) mut fn H2ClientEngine.drain_body(dst: SliceMut<u8>): usize {
+    return drain_buf_slice(&mut self.state.body, &mut self.state.body_pos, dst);
+}
+
+/// Takes ownership of the parsed response headers, leaving an empty header list.
+pub(pkg) mut fn H2ClientEngine.take_headers(): Headers {
+    return memory::replace(&mut self.state.headers, Headers::new());
+}
+
+/// Takes ownership of the parsed response trailers, leaving an empty header list.
+pub(pkg) mut fn H2ClientEngine.take_trailers(): Headers {
+    return memory::replace(&mut self.state.trailers, Headers::new());
+}
+
+/// Takes ownership of the buffered response body and resets the read cursor.
+pub(pkg) mut fn H2ClientEngine.take_body(): ArrayList<u8> {
+    self.state.body_pos = 0;
+    return memory::replace(&mut self.state.body, ArrayList<u8>::new());
+}
+
+/// Clears buffered request body and streaming upload staging data.
+pub(pkg) mut fn H2ClientEngine.clear_req_body() {
+    self.state.req_body.clear();
+    self.state.upload_buf.clear();
+}
+
+/// Checks whether stream `sid` has failed due to a protocol error, `RST_STREAM`, or `GOAWAY`.
+pub(pkg) fn H2ClientEngine.check_active_error(sid: i32): HttpError? {
+    if let ek = self.state.err_kind {
+        return HttpError::with_detail(ek, self.state.err_detail.view());
+    }
+    if (
+        self.state.saw_rst && (!self.state.end_stream || self.state.rst_error != 0)
+    ) {
+        return HttpError::with_detail(.protocol, "HTTP/2 stream reset by server");
+    }
+    if (
+        sid > 0 && self.state.saw_goaway && sid > self.state.goaway_last_stream_id &&
+            !self.state.end_stream
+    ) {
+        return HttpError::with_detail(.protocol, "HTTP/2 stream rejected by server GOAWAY");
+    }
+    return null;
+}
+
+/// Validates final completion state of the active stream, reporting EOF or missing `:status`.
+pub(pkg) fn H2ClientEngine.check_finish_error(): HttpError? {
+    if let ek = self.state.err_kind {
+        return HttpError::with_detail(ek, self.state.err_detail.view());
+    }
+    if (
+        self.state.saw_rst && (!self.state.end_stream || self.state.rst_error != 0)
+    ) {
+        return HttpError::with_detail(.protocol, "HTTP/2 stream reset by server");
+    }
+    if (!self.state.end_stream && !self.state.stream_closed) {
+        return HttpError::with_detail(.protocol, "unexpected EOF while reading HTTP/2 response");
+    }
+    if (
+        self.state.stream_closed && self.state.close_error != 0 && !self.state.end_stream
+    ) {
+        return HttpError::with_detail(.protocol, "HTTP/2 stream closed with error");
+    }
+    if (!self.state.saw_status) {
+        return HttpError::with_detail(.protocol, "HTTP/2 response missing :status header");
+    }
+    return null;
+}
+
+/// Returns `true` if `nghttp2` has outbound frames ready to write.
+pub(pkg) fn H2ClientEngine.wants_write(): bool {
+    if (self.session == null) {
+        return false;
+    }
+    /// SAFETY(ffi): `self.session` is live `nghttp2_session*`.
+    unsafe {
+        return nghttp2::nghttp2_session_want_write(self.session) != 0;
+    }
+}
+
+/// Returns `true` if `nghttp2` expects additional inbound data to read.
+pub(pkg) fn H2ClientEngine.wants_read(): bool {
+    if (self.session == null) {
+        return false;
+    }
+    /// SAFETY(ffi): `self.session` is live `nghttp2_session*`.
+    unsafe {
+        return nghttp2::nghttp2_session_want_read(self.session) != 0;
+    }
+}
+
+/// Returns the active HTTP/2 stream identifier, or `-1` if none is active.
+pub(pkg) fn H2ClientEngine.active_stream_id(): i32 {
+    return self.state.active_stream_id;
+}
+
+/// Marks the underlying HTTP/2 connection as ineligible for pool reuse.
+pub(pkg) mut fn H2ClientEngine.mark_unreusable() {
+    self.state.flush_failed = true;
+}
+
+/// Returns `true` if the HTTP/2 connection remains healthy and reusable for future requests.
+pub(pkg) fn H2ClientEngine.is_reusable(): bool {
+    if (
+        self.state.saw_goaway || self.state.flush_failed || self.state.err_kind != null ||
+            self.session == null
+    ) {
+        return false;
+    }
+    return self.wants_read();
+}
+
+mut fn H2ClientEngine.feed_upload_chunk(bytes: Slice<u8>, eof: bool) {
+    if (!bytes.is_empty()) {
+        if (self.state.upload_off >= self.state.upload_buf.len()) {
+            self.state.upload_buf.clear();
+            self.state.upload_off = 0;
+        }
+        self.state.upload_buf.extend_from_slice(bytes);
+    }
+    if (eof) {
+        self.state.upload_eof = true;
+    }
+    if (
+        self.state.upload_deferred && self.session != null && self.state.active_stream_id > 0
+    ) {
+        self.state.upload_deferred = false;
+        /// SAFETY(ffi): `self.session` is live `nghttp2_session*` resuming active stream.
+        unsafe {
+            nghttp2::nghttp2_session_resume_data(self.session, self.state.active_stream_id);
+        }
+    }
+}
+
+fn H2ClientEngine.needs_upload_chunk(): bool {
+    return self.state.streaming_upload && !self.state.upload_eof &&
+        self.state.upload_off >= self.state.upload_buf.len();
+}
+
+fn H2ClientEngine.upload_done(): bool {
+    return !self.state.streaming_upload ||
+        (self.state.upload_eof && self.state.upload_off >= self.state.upload_buf.len());
+}
+
+struct H2Conn {
+    tls: tls::TlsStream<TcpStream>;
+    engine: H2ClientEngine;
+}
+
+fn H2Conn::new(tls: tls::TlsStream<TcpStream>, cfg: &ClientConfig): Self fails HttpError {
+    let engine = try H2ClientEngine::new(cfg);
+    return ok(H2Conn { tls: move tls, engine: move engine });
 }
 
 fn h2_flush_send(
@@ -1707,11 +3169,11 @@ fn h2_make_nv(name: StringView, value: StringView): nghttp2::nghttp2_nv {
     /// Neither flag suppresses the library's synchronous copy of these bytes.
     unsafe {
         var np: u8*? = null;
-        if (nb.len() > 0) {
+        if (!nb.is_empty()) {
             np = memory::transmute<u8*>(&raw nb[0]);
         }
         var vp: u8*? = null;
-        if (vb.len() > 0) {
+        if (!vb.is_empty()) {
             vp = memory::transmute<u8*>(&raw vb[0]);
         }
         return nghttp2::nghttp2_nv {
@@ -1740,224 +3202,294 @@ mut fn H2Conn.send_request(
     progress: &mut AttemptProgress
 ): ClientResponse fails HttpError {
     try check_http_ctx(ctx);
-    if (self.state.saw_goaway) {
-        return err(
-            HttpError::with_detail(.protocol, "HTTP/2 connection already received GOAWAY")
-        );
-    }
-
-    var authority = String::from((*parsed).authority.view());
-    if let user_host = (*req).headers.get("host") {
-        if (user_host.byte_len() == 0 || !is_valid_header_value(user_host)) {
-            return err(HttpError::with_detail(.invalid_header, "invalid Host header"));
-        }
-        authority = String::from(user_host);
-    }
-
-    // The normalized names and computed length own their storage until submission.
-    // Regular header values stay in the borrowed request.
-    let hdrs = (*req).headers.as_slice();
-    var owned_names = ArrayList<String>::with_capacity(hdrs.len());
-    var nva = ArrayList<nghttp2::nghttp2_nv>::with_capacity(hdrs.len() + 5);
-    nva.push(h2_make_nv(":method", (*req).method.as_str()));
-    nva.push(h2_make_nv(":scheme", (*parsed).base.scheme()));
-    nva.push(h2_make_nv(":authority", authority.view()));
-    nva.push(h2_make_nv(":path", (*parsed).path_and_query.view()));
-    var i: usize = 0;
-    while (i < hdrs.len()) {
-        let nm = hdrs[i].name.view();
-        let vl = hdrs[i].value.view();
-        if (!is_valid_header_name(nm) || !is_valid_header_value(vl)) {
-            return err(HttpError::with_detail(.invalid_header, "invalid request header"));
-        }
-        if (!is_forbidden_h2_req_header(nm)) {
-            let idx = owned_names.len();
-            owned_names.push(nm.to_ascii_lowercase());
-            nva.push(h2_make_nv(owned_names[idx].view(), vl));
-        }
-        i += 1;
-    }
-
-    let body_len = (*req).body.len();
-    let needs_cl = body_len > 0 || (*req).method == Method::post ||
-        (*req).method == Method::put || (*req).method == Method::patch;
-    var length = String::new();
-    if (needs_cl) {
-        var cl_buf = ArrayList<u8>::new();
-        push_padded_u64(&mut cl_buf, body_len as u64, 0);
-        length = String::from_utf8_lossy(cl_buf.as_slice());
-        nva.push(h2_make_nv("content-length", length.view()));
-    }
-
-    self.state.reset_for_stream(cfg, (*req).body.as_slice());
-
-    var sid: i32 = -1;
-    /// SAFETY(ffi): `self.session` is live; `nva_s` (`nghttp2_nv`) and `&raw prd` (`nghttp2_data_provider2`) remain valid through `nghttp2_submit_request2`.
-    unsafe {
-        let nva_s = nva.as_slice();
-        if (body_len == 0) {
-            sid = nghttp2::nghttp2_submit_request2(
-                self.session,
-                null,
-                &raw nva_s[0],
-                nva_s.len(),
-                null,
-                null
-            );
-        } else {
-            let state_void = memory::transmute<void*>(&raw *self.state);
-            var prd = nghttp2::nghttp2_data_provider2 {
-                source: nghttp2::nghttp2_data_source { ptr: state_void },
-                read_callback: h2_cli_data_read_cb,
-            };
-            sid = nghttp2::nghttp2_submit_request2(
-                self.session,
-                null,
-                &raw nva_s[0],
-                nva_s.len(),
-                &raw prd,
-                null
-            );
-        }
-    }
-    if (sid <= 0) {
-        self.state.req_body.clear();
-        return err(HttpError::with_detail(.protocol, "nghttp2_submit_request2 failed"));
-    }
-    self.state.active_stream_id = sid;
-
+    let sid = try self.engine.submit_request(req, parsed, cfg, false, null);
     let sensitive = (*req).headers.has_sensitive();
     var rbuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
     while (true) {
         try apply_socket_timeouts(self.tls.get_ref(), (*cfg).read_timeout, ctx);
         progress.write_attempted = true;
-        try h2_flush_send(self.session, &mut self.tls, sensitive);
+        try h2_flush_send(self.engine.session, &mut self.tls, sensitive);
 
-        if let ek = self.state.err_kind {
-            self.state.req_body.clear();
-            return err(HttpError::with_detail(ek, self.state.err_detail.view()));
+        if let e = self.engine.check_active_error(sid) {
+            self.engine.clear_req_body();
+            return err(e);
         }
-        if (
-            self.state.saw_rst && (!self.state.end_stream || self.state.rst_error != 0)
-        ) {
-            self.state.req_body.clear();
-            return err(HttpError::with_detail(.protocol, "HTTP/2 stream reset by server"));
-        }
-        if (self.state.end_stream || self.state.stream_closed) {
+        if (self.engine.is_stream_done()) {
             break;
         }
-        if (self.state.saw_goaway && sid > self.state.goaway_last_stream_id) {
-            self.state.req_body.clear();
-            return err(
-                HttpError::with_detail(.protocol, "HTTP/2 stream rejected by server GOAWAY")
-            );
-        }
-
         var n: usize = 0;
         match self.tls.read(&mut rbuf[0..READ_CHUNK_BYTES]) {
             ok(got) => {
                 n = got;
             },
             err(e) => {
-                self.state.req_body.clear();
+                self.engine.clear_req_body();
                 return err(io_err_to_http(e));
             },
         }
         if (n == 0) {
             break;
         }
-        var off: usize = 0;
-        while (off < n) {
-            var consumed: nghttp2::nghttp2_ssize = 0 as nghttp2::nghttp2_ssize;
-            /// SAFETY(ffi): `self.session` is live `nghttp2_session*` and `&raw rbuf[off]` is valid for `n - off` bytes (`off < n`).
-            unsafe {
-                consumed = nghttp2::nghttp2_session_mem_recv2(
-                    self.session,
-                    &raw rbuf[off],
-                    n - off
-                );
+        if let fe = self.engine.feed((&rbuf)[0..n]) {
+            if (self.engine.saw_progress()) {
+                progress.saw_response = true;
             }
-            let ci = consumed as isize;
-            if (ci < 0) {
-                if (self.state.saw_stream_progress) {
-                    progress.saw_response = true;
-                }
-                self.state.req_body.clear();
-                return err(HttpError::with_detail(.protocol, "HTTP/2 protocol error"));
-            }
-            if (ci == 0) {
-                break;
-            }
-            off += ci as usize; // ffi: range checked for C ABI / wire boundary
+            self.engine.clear_req_body();
+            return err(fe);
         }
-        if (self.state.saw_stream_progress) {
+        if (self.engine.saw_progress()) {
             progress.saw_response = true;
         }
-        if let ek = self.state.err_kind {
-            self.state.req_body.clear();
-            return err(HttpError::with_detail(ek, self.state.err_detail.view()));
+        if let e = self.engine.check_active_error(sid) {
+            self.engine.clear_req_body();
+            return err(e);
         }
-        if (
-            self.state.saw_rst && (!self.state.end_stream || self.state.rst_error != 0)
-        ) {
-            self.state.req_body.clear();
-            return err(HttpError::with_detail(.protocol, "HTTP/2 stream reset by server"));
-        }
-        if (self.state.end_stream || self.state.stream_closed) {
-            var want_w: c_int = 0;
-            /// SAFETY(ffi): `self.session` is a live `nghttp2_session*` queried via `nghttp2_session_want_write`.
-            unsafe {
-                want_w = nghttp2::nghttp2_session_want_write(self.session);
-            }
-            if (want_w != 0) {
-                discard h2_flush_send(self.session, &mut self.tls, sensitive);
+        if (self.engine.is_stream_done()) {
+            if (self.engine.wants_write()) {
+                discard h2_flush_send(self.engine.session, &mut self.tls, sensitive);
             }
             break;
         }
     }
 
-    self.state.req_body.clear();
+    self.engine.clear_req_body();
     try check_http_ctx(ctx);
-    if (!self.state.end_stream && !self.state.stream_closed) {
-        return err(
-            HttpError::with_detail(.protocol, "unexpected EOF while reading HTTP/2 response")
-        );
-    }
-    if (
-        self.state.stream_closed && self.state.close_error != 0 && !self.state.end_stream
-    ) {
-        return err(HttpError::with_detail(.protocol, "HTTP/2 stream closed with error"));
-    }
-    if (!self.state.saw_status) {
-        return err(
-            HttpError::with_detail(.protocol, "HTTP/2 response missing :status header")
-        );
+    if let e = self.engine.check_finish_error() {
+        return err(e);
     }
 
-    var resp_body = ArrayList<u8>::new();
-    memory::swap(&mut resp_body, &mut self.state.body);
-    let resp_headers = memory::replace(&mut self.state.headers, Headers::new());
+    let resp_body = self.engine.take_body();
+    let resp_headers = self.engine.take_headers();
+    let resp_trailers = self.engine.take_trailers();
     return ok(
         ClientResponse {
-            status: Status::from_code(self.state.status_code),
+            status: Status::from_code(self.engine.status_code()),
             headers: move resp_headers,
+            trailers: move resp_trailers,
             body: move resp_body,
             http_version: String::from("HTTP/2"),
         }
     );
 }
 
-fn H2Conn.is_reusable(): bool {
-    if (self.state.saw_goaway || self.state.err_kind != null || self.session == null) {
-        return false;
-    }
-    /// SAFETY(ffi): `self.session` is a live `nghttp2_session*` queried via `nghttp2_session_want_read`.
-    unsafe {
-        if (nghttp2::nghttp2_session_want_read(self.session) == 0) {
-            return false;
+mut fn H2Conn.begin_stream_request(
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    cfg: &ClientConfig,
+    ctx: &Context,
+    progress: &mut AttemptProgress
+): i32 fails HttpError {
+    try check_http_ctx(ctx);
+    let sid = try self.engine.submit_request(req, parsed, cfg, false, null);
+    let sensitive = (*req).headers.has_sensitive();
+    var rbuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
+    while (!self.engine.is_headers_ready()) {
+        try apply_socket_timeouts(self.tls.get_ref(), (*cfg).read_timeout, ctx);
+        progress.write_attempted = true;
+        try h2_flush_send(self.engine.session, &mut self.tls, sensitive);
+        if let e = self.engine.check_active_error(sid) {
+            self.engine.clear_req_body();
+            return err(e);
+        }
+        if (self.engine.is_headers_ready()) {
+            break;
+        }
+        var n: usize = 0;
+        match self.tls.read(&mut rbuf[0..READ_CHUNK_BYTES]) {
+            ok(got) => {
+                n = got;
+            },
+            err(e) => {
+                self.engine.clear_req_body();
+                return err(io_err_to_http(e));
+            },
+        }
+        if (n == 0) {
+            self.engine.clear_req_body();
+            return err(
+                HttpError::with_detail(
+                    .protocol,
+                    "unexpected EOF while reading HTTP/2 response headers"
+                )
+            );
+        }
+        if let fe = self.engine.feed((&rbuf)[0..n]) {
+            if (self.engine.saw_progress()) {
+                progress.saw_response = true;
+            }
+            self.engine.clear_req_body();
+            return err(fe);
+        }
+        if (self.engine.saw_progress()) {
+            progress.saw_response = true;
+        }
+        if let e = self.engine.check_active_error(sid) {
+            self.engine.clear_req_body();
+            return err(e);
         }
     }
-    return true;
+    self.engine.clear_req_body();
+    if (self.engine.is_stream_done()) {
+        if let e = self.engine.check_finish_error() {
+            return err(e);
+        }
+        if (self.engine.wants_write()) {
+            match h2_flush_send(self.engine.session, &mut self.tls, sensitive) {
+                ok() => {},
+                // Stream already finished; mark connection unreusable so pool never reuses it.
+                err(_) => {
+                    self.engine.mark_unreusable();
+                },
+            }
+        }
+    }
+    return ok(sid);
+}
+
+mut fn H2Conn.begin_reader_stream<ref R: io_stream::Read>(
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    body: &mut R,
+    content_length: u64?,
+    cfg: &ClientConfig,
+    ctx: &Context,
+    progress: &mut AttemptProgress
+): i32 fails HttpError {
+    try check_http_ctx(ctx);
+    let sid = try self.engine.submit_request(req, parsed, cfg, true, content_length);
+    let sensitive = (*req).headers.has_sensitive();
+    var ubuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
+    var rbuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
+    var sent: u64 = 0;
+
+    while (
+        (!self.engine.upload_done() && !self.engine.is_stream_done()) ||
+            !self.engine.is_headers_ready()
+    ) {
+        try check_http_ctx(ctx);
+        if (self.engine.is_stream_done()) {
+            break;
+        }
+        if (self.engine.needs_upload_chunk()) {
+            let n = try read_upload_chunk<R>(body, &mut ubuf[0..READ_CHUNK_BYTES]);
+            if (n == 0) {
+                if let expected = content_length {
+                    if (sent != expected) {
+                        self.engine.clear_req_body();
+                        return err(
+                            HttpError::with_detail(
+                                .invalid_request,
+                                "streaming upload reader ended before declared Content-Length"
+                            )
+                        );
+                    }
+                }
+                self.engine.feed_upload_chunk((&ubuf)[0..0], true);
+            } else {
+                let n64 = n as u64;
+                if let expected = content_length {
+                    if (n64 > expected - sent) {
+                        self.engine.clear_req_body();
+                        return err(
+                            HttpError::with_detail(
+                                .invalid_request,
+                                "streaming upload reader exceeded declared Content-Length"
+                            )
+                        );
+                    }
+                }
+                sent += n64;
+                var is_eof = false;
+                if let expected = content_length {
+                    if (sent == expected) {
+                        var probe: u8[1] = [0; 1];
+                        let extra = try read_upload_chunk<R>(body, &mut probe[0..1]);
+                        if (extra > 0) {
+                            self.engine.clear_req_body();
+                            return err(
+                                HttpError::with_detail(
+                                    .invalid_request,
+                                    "streaming upload reader exceeded declared Content-Length"
+                                )
+                            );
+                        }
+                        is_eof = true;
+                    }
+                }
+                self.engine.feed_upload_chunk((&ubuf)[0..n], is_eof);
+            }
+        }
+
+        try apply_socket_timeouts(self.tls.get_ref(), (*cfg).read_timeout, ctx);
+        progress.write_attempted = true;
+        try h2_flush_send(self.engine.session, &mut self.tls, sensitive);
+        if let e = self.engine.check_active_error(sid) {
+            self.engine.clear_req_body();
+            return err(e);
+        }
+        if (
+            self.engine.is_stream_done() ||
+                (self.engine.upload_done() && self.engine.is_headers_ready())
+        ) {
+            break;
+        }
+        // Only block reading when waiting for headers/EOF or when upload buffer couldn't fully drain (flow control).
+        if (!self.engine.needs_upload_chunk()) {
+            var rn: usize = 0;
+            match self.tls.read(&mut rbuf[0..READ_CHUNK_BYTES]) {
+                ok(got) => {
+                    rn = got;
+                },
+                err(e) => {
+                    self.engine.clear_req_body();
+                    return err(io_err_to_http(e));
+                },
+            }
+            if (rn == 0) {
+                self.engine.clear_req_body();
+                return err(
+                    HttpError::with_detail(
+                        .protocol,
+                        "unexpected EOF during HTTP/2 streaming upload"
+                    )
+                );
+            }
+            if let fe = self.engine.feed((&rbuf)[0..rn]) {
+                if (self.engine.saw_progress()) {
+                    progress.saw_response = true;
+                }
+                self.engine.clear_req_body();
+                return err(fe);
+            }
+            if (self.engine.saw_progress()) {
+                progress.saw_response = true;
+            }
+            if let e = self.engine.check_active_error(sid) {
+                self.engine.clear_req_body();
+                return err(e);
+            }
+        }
+    }
+    self.engine.clear_req_body();
+    if (self.engine.is_stream_done()) {
+        if let e = self.engine.check_finish_error() {
+            return err(e);
+        }
+        if (self.engine.wants_write()) {
+            match h2_flush_send(self.engine.session, &mut self.tls, sensitive) {
+                ok() => {},
+                // Stream already finished; mark connection unreusable so pool never reuses it.
+                err(_) => {
+                    self.engine.mark_unreusable();
+                },
+            }
+        }
+    }
+    return ok(sid);
+}
+
+fn H2Conn.is_reusable(): bool {
+    return self.engine.is_reusable();
 }
 
 // ---------- Connection pool ----------
@@ -2036,12 +3568,12 @@ fn h2_tcp_alive(tcp: &TcpStream): bool {
 /// Reusable, thread-safe outbound HTTP/1.1 + HTTP/2 client with connection pooling and redirect support.
 ///
 /// Share/Transfer invariant: `config` is immutable after construction, `tls_ctx` is `Share + Transfer`,
-/// and `pool` synchronizes all idle connections behind a `Mutex<ConnPool>`.
+/// and `pool` synchronizes all idle connections behind an `AtomicShared<Mutex<ConnPool>>`.
 pub struct Client {
     config: ClientConfig;
     tls_ctx: tls::ClientContext;
     tls_strict: bool;
-    pool: Mutex<ConnPool>;
+    pool: AtomicShared<Mutex<ConnPool>>;
 }
 
 /// Resolve protocol preferences once for either client.
@@ -2108,9 +3640,48 @@ pub fn Client::with_tls(
             config: move cfg,
             tls_ctx: move ctx,
             tls_strict: tls_strict,
-            pool: Mutex<ConnPool>::new(ConnPool::new()),
+            pool: AtomicShared::new(Mutex<ConnPool>::new(ConnPool::new())),
         }
     );
+}
+
+fn checkin_pool(
+    pool: &AtomicShared<Mutex<ConnPool>>,
+    max_idle_per_host: usize,
+    key: PoolKey,
+    transport: PooledTransport
+) {
+    if (max_idle_per_host == 0) {
+        return;
+    }
+    var evicted: PooledTransport? = null;
+    {
+        var guard = (*pool).get().lock();
+        let conns = &mut guard.get_mut().conns;
+        var host_count: usize = 0;
+        var first_host_idx: usize? = null;
+        var i: usize = 0;
+        while (i < conns.len()) {
+            if (pool_key_eq(&(*conns)[i].key, &key)) {
+                if (first_host_idx == null) {
+                    first_host_idx = i;
+                }
+                host_count += 1;
+            }
+            i += 1;
+        }
+        if (host_count >= max_idle_per_host) {
+            if let ev_idx = first_host_idx {
+                let old = conns.remove(ev_idx);
+                evicted = move old.transport;
+            }
+        } else if (conns.len() >= MAX_POOL_CONNS) {
+            let old = conns.remove(0);
+            evicted = move old.transport;
+        }
+        conns.push(IdleConn { key: move key, transport: move transport });
+    }
+    discard move evicted;
 }
 
 fn Client.checkout_transport(key: &PoolKey, is_https: bool): PooledTransport? {
@@ -2120,7 +3691,7 @@ fn Client.checkout_transport(key: &PoolKey, is_https: bool): PooledTransport? {
     while (true) {
         var found: PooledTransport? = null;
         {
-            var guard = self.pool.lock();
+            var guard = self.pool.get().lock();
             let conns = &mut guard.get_mut().conns;
             // Prefer pooled HTTP/2 connection first when HTTPS + allow_http2.
             if (is_https && self.config.allow_http2 && conns.len() > 0) {
@@ -2176,37 +3747,7 @@ fn Client.checkout_transport(key: &PoolKey, is_https: bool): PooledTransport? {
 }
 
 fn Client.checkin_transport(key: PoolKey, transport: PooledTransport) {
-    if (self.config.max_idle_per_host == 0) {
-        return;
-    }
-    var evicted: PooledTransport? = null;
-    {
-        var guard = self.pool.lock();
-        let conns = &mut guard.get_mut().conns;
-        var host_count: usize = 0;
-        var first_host_idx: usize? = null;
-        var i: usize = 0;
-        while (i < conns.len()) {
-            if (pool_key_eq(&(*conns)[i].key, &key)) {
-                if (first_host_idx == null) {
-                    first_host_idx = i;
-                }
-                host_count += 1;
-            }
-            i += 1;
-        }
-        if (host_count >= self.config.max_idle_per_host) {
-            if let ev_idx = first_host_idx {
-                let old = conns.remove(ev_idx);
-                evicted = move old.transport;
-            }
-        } else if (conns.len() >= MAX_POOL_CONNS) {
-            let old = conns.remove(0);
-            evicted = move old.transport;
-        }
-        conns.push(IdleConn { key: move key, transport: move transport });
-    }
-    discard move evicted;
+    checkin_pool(&self.pool, self.config.max_idle_per_host, move key, move transport);
 }
 
 fn Client.open_transport(ctx: &Context, parsed: &ParsedUrl): PooledTransport fails HttpError {
@@ -2528,4 +4069,1318 @@ pub fn Client.post_json<T: json_typed::Encode>(
         },
     };
     return self.send(ctx, move req);
+}
+
+// ---------- Sync streaming response & uploads ----------
+
+enum SyncStreamTransport {
+    h1_tcp {
+        pub stream: TcpStream,
+        pub parser: H1StreamParser,
+        pub server_keep_alive: bool,
+        pub eof_closed: bool,
+    },
+    h1_tls {
+        pub stream: tls::TlsStream<TcpStream>,
+        pub parser: H1StreamParser,
+        pub server_keep_alive: bool,
+        pub eof_closed: bool,
+    },
+    h2_tls { pub conn: H2Conn, },
+}
+
+fn http_err_to_io(e: HttpError): io_error::IoError {
+    return match e.kind {
+        .cancelled => io_error::IoError { kind: .cancelled, code: 0 },
+        .timeout => io_error::IoError { kind: .timed_out, code: 0 },
+        .io => io_error::IoError { kind: .other, code: 0 },
+        _ => io_error::IoError { kind: .invalid_data, code: 0 },
+    };
+}
+
+/// Streaming HTTP response returned by `Client.send_stream` and `Client.send_reader_stream`.
+///
+/// Owns the underlying HTTP/1.1 or HTTP/2 connection lease until `finish()` returns a clean
+/// idle connection to the pool or `drop` closes an abandoned connection without unbounded draining.
+pub struct StreamingResponse: io_stream::Read {
+    status_code: u16;
+    http_ver: String;
+    headers_val: Headers;
+    trailers_val: Headers;
+    content_len: u64?;
+    max_bytes: u64;
+    bytes_read: u64;
+    eof: bool;
+    failed: bool;
+    max_idle_per_host: usize;
+    read_timeout: Duration;
+    ctx: Context;
+    key: PoolKey;
+    pool: AtomicShared<Mutex<ConnPool>>;
+    transport: SyncStreamTransport?;
+}
+
+drop fn StreamingResponse(self: &mut StreamingResponse) {
+    if let tr = memory::replace(&mut self.transport, null) {
+        var mut_tr = move tr;
+        match &mut mut_tr {
+            .h1_tcp { stream, parser: _, server_keep_alive: _, eof_closed: _ } => {
+                (*stream).clear_context();
+            },
+            .h1_tls { stream, parser: _, server_keep_alive: _, eof_closed: _ } => {
+                (*stream).get_mut().clear_context();
+            },
+            .h2_tls { conn } => {
+                (*conn).tls.get_mut().clear_context();
+            },
+        }
+        // Abandoned connection is closed by dropping `mut_tr`; never returned to pool or drained.
+    }
+}
+
+/// HTTP response status code (`100..=599`).
+pub fn StreamingResponse.status(): u16 {
+    return self.status_code;
+}
+
+/// Response headers parsed before the body was read.
+pub fn StreamingResponse.headers(): &Headers {
+    return &self.headers_val;
+}
+
+/// Response trailers captured after the body finishes (empty until EOF is reached).
+pub fn StreamingResponse.trailers(): &Headers {
+    return &self.trailers_val;
+}
+
+/// Declared `Content-Length` if present and valid (null for chunked or unknown length).
+pub fn StreamingResponse.content_length(): u64? {
+    return self.content_len;
+}
+
+/// Negotiated HTTP wire protocol version (`"HTTP/1.0"`, `"HTTP/1.1"`, or `"HTTP/2"`).
+pub fn StreamingResponse.http_version(): StringView {
+    return self.http_ver.view();
+}
+
+/// Reads the next chunk of decoded response body bytes into caller-owned `dst`.
+/// Returns `0` once EOF is reached and `trailers()` is populated.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, limit violation, truncated framing, or I/O error.
+pub mut fn StreamingResponse.read_chunk(dst: SliceMut<u8>): usize fails HttpError {
+    if (self.failed) {
+        return err(HttpError::with_detail(.protocol, "streaming response already failed"));
+    }
+    if (self.eof || dst.len() == 0) {
+        return ok(0);
+    }
+    if let r = self.ctx.reason() {
+        self.failed = true;
+        self.transport = null;
+        return err(HttpError::from_reason(r));
+    }
+    var tr = if let t = memory::replace(
+        &mut self.transport,
+        null
+    ) {
+        move t
+    } else {
+        self.failed = true;
+        return err(
+            HttpError::with_detail(.protocol, "streaming response transport unavailable")
+        );
+    };
+
+    var rbuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
+    match &mut tr {
+        .h1_tcp { stream, parser, server_keep_alive: _, eof_closed } => {
+            while (true) {
+                if let r = self.ctx.reason() {
+                    (*stream).clear_context();
+                    self.failed = true;
+                    return err(HttpError::from_reason(r));
+                }
+                var got: usize = 0;
+                var done = false;
+                var perr: HttpError? = null;
+                match (*parser).poll_body_chunk(dst) {
+                    ok(pair) => {
+                        got = pair.0;
+                        done = pair.1;
+                    },
+                    err(e) => {
+                        perr = move e;
+                    },
+                }
+                if let e = move perr {
+                    (*stream).clear_context();
+                    self.failed = true;
+                    return err(e);
+                }
+                if (got > 0) {
+                    let g64 = got as u64;
+                    if (g64 > self.max_bytes || self.bytes_read > self.max_bytes - g64) {
+                        (*stream).clear_context();
+                        self.failed = true;
+                        return err(
+                            HttpError::with_detail(
+                                .body_too_large,
+                                "HTTP response body exceeds max_response_bytes"
+                            )
+                        );
+                    }
+                    self.bytes_read += g64;
+                }
+                if (done) {
+                    self.trailers_val = (*parser).take_trailers();
+                    self.eof = true;
+                    self.transport = move tr;
+                    return ok(got);
+                }
+                if (got > 0) {
+                    self.transport = move tr;
+                    return ok(got);
+                }
+                let eff = match min_timeout(self.read_timeout, &self.ctx) {
+                    ok(d) => d,
+                    err(e) => {
+                        (*stream).clear_context();
+                        self.failed = true;
+                        return err(e);
+                    },
+                };
+                if let te = apply_tcp_timeout_dur(&*stream, eff) {
+                    (*stream).clear_context();
+                    self.failed = true;
+                    return err(te);
+                }
+                var n: usize = 0;
+                match (*stream).read(&mut rbuf[0..READ_CHUNK_BYTES]) {
+                    ok(rv) => {
+                        n = rv;
+                    },
+                    err(e) => {
+                        (*stream).clear_context();
+                        self.failed = true;
+                        return err(normalize_attempt_err(&self.ctx, io_err_to_http(e)));
+                    },
+                }
+                if (n == 0) {
+                    *eof_closed = true;
+                    if let r = self.ctx.reason() {
+                        (*stream).clear_context();
+                        self.failed = true;
+                        return err(HttpError::from_reason(r));
+                    }
+                    if let fe = (*parser).finish_eof() {
+                        (*stream).clear_context();
+                        self.failed = true;
+                        return err(fe);
+                    }
+                    self.trailers_val = (*parser).take_trailers();
+                    self.eof = true;
+                    self.transport = move tr;
+                    return ok(0);
+                }
+                (*parser).feed((&rbuf)[0..n]);
+            }
+        },
+        .h1_tls { stream, parser, server_keep_alive: _, eof_closed } => {
+            while (true) {
+                if let r = self.ctx.reason() {
+                    (*stream).get_mut().clear_context();
+                    self.failed = true;
+                    return err(HttpError::from_reason(r));
+                }
+                var got: usize = 0;
+                var done = false;
+                var perr: HttpError? = null;
+                match (*parser).poll_body_chunk(dst) {
+                    ok(pair) => {
+                        got = pair.0;
+                        done = pair.1;
+                    },
+                    err(e) => {
+                        perr = move e;
+                    },
+                }
+                if let e = move perr {
+                    (*stream).get_mut().clear_context();
+                    self.failed = true;
+                    return err(e);
+                }
+                if (got > 0) {
+                    let g64 = got as u64;
+                    if (g64 > self.max_bytes || self.bytes_read > self.max_bytes - g64) {
+                        (*stream).get_mut().clear_context();
+                        self.failed = true;
+                        return err(
+                            HttpError::with_detail(
+                                .body_too_large,
+                                "HTTP response body exceeds max_response_bytes"
+                            )
+                        );
+                    }
+                    self.bytes_read += g64;
+                }
+                if (done) {
+                    self.trailers_val = (*parser).take_trailers();
+                    self.eof = true;
+                    self.transport = move tr;
+                    return ok(got);
+                }
+                if (got > 0) {
+                    self.transport = move tr;
+                    return ok(got);
+                }
+                let eff = match min_timeout(self.read_timeout, &self.ctx) {
+                    ok(d) => d,
+                    err(e) => {
+                        (*stream).get_mut().clear_context();
+                        self.failed = true;
+                        return err(e);
+                    },
+                };
+                if let te = apply_tcp_timeout_dur((*stream).get_ref(), eff) {
+                    (*stream).get_mut().clear_context();
+                    self.failed = true;
+                    return err(te);
+                }
+                var n: usize = 0;
+                match (*stream).read(&mut rbuf[0..READ_CHUNK_BYTES]) {
+                    ok(rv) => {
+                        n = rv;
+                    },
+                    err(e) => {
+                        (*stream).get_mut().clear_context();
+                        self.failed = true;
+                        return err(normalize_attempt_err(&self.ctx, io_err_to_http(e)));
+                    },
+                }
+                if (n == 0) {
+                    *eof_closed = true;
+                    if let r = self.ctx.reason() {
+                        (*stream).get_mut().clear_context();
+                        self.failed = true;
+                        return err(HttpError::from_reason(r));
+                    }
+                    if let fe = (*parser).finish_eof() {
+                        (*stream).get_mut().clear_context();
+                        self.failed = true;
+                        return err(fe);
+                    }
+                    self.trailers_val = (*parser).take_trailers();
+                    self.eof = true;
+                    self.transport = move tr;
+                    return ok(0);
+                }
+                (*parser).feed((&rbuf)[0..n]);
+            }
+        },
+        .h2_tls { conn } => {
+            while (true) {
+                if let r = self.ctx.reason() {
+                    (*conn).tls.get_mut().clear_context();
+                    self.failed = true;
+                    return err(HttpError::from_reason(r));
+                }
+                if ((*conn).engine.has_buffered_body()) {
+                    let got = (*conn).engine.drain_body(dst);
+                    if (got > 0) {
+                        let g64 = got as u64;
+                        if (g64 > self.max_bytes || self.bytes_read > self.max_bytes - g64) {
+                            (*conn).tls.get_mut().clear_context();
+                            self.failed = true;
+                            return err(
+                                HttpError::with_detail(
+                                    .body_too_large,
+                                    "HTTP/2 response body exceeds max_response_bytes"
+                                )
+                            );
+                        }
+                        self.bytes_read += g64;
+                    }
+                    if (
+                        !(*conn).engine.has_buffered_body() && (*conn).engine.is_stream_done()
+                    ) {
+                        if let e = (*conn).engine.check_finish_error() {
+                            (*conn).tls.get_mut().clear_context();
+                            self.failed = true;
+                            return err(e);
+                        }
+                        if ((*conn).engine.wants_write()) {
+                            match h2_flush_send(
+                                (*conn).engine.session,
+                                &mut (*conn).tls,
+                                false
+                            ) {
+                                ok() => {},
+                                // Stream already finished; prevent broken conn from returning to pool.
+                                err(_) => {
+                                    (*conn).engine.mark_unreusable();
+                                },
+                            }
+                        }
+                        self.trailers_val = (*conn).engine.take_trailers();
+                        self.eof = true;
+                    }
+                    self.transport = move tr;
+                    return ok(got);
+                }
+                if let e = (*conn).engine.check_active_error(
+                    (*conn).engine.active_stream_id()
+                ) {
+                    (*conn).tls.get_mut().clear_context();
+                    self.failed = true;
+                    return err(e);
+                }
+                if ((*conn).engine.is_stream_done()) {
+                    if let e = (*conn).engine.check_finish_error() {
+                        (*conn).tls.get_mut().clear_context();
+                        self.failed = true;
+                        return err(e);
+                    }
+                    if ((*conn).engine.wants_write()) {
+                        match h2_flush_send(
+                            (*conn).engine.session,
+                            &mut (*conn).tls,
+                            false
+                        ) {
+                            ok() => {},
+                            // Stream already finished; prevent broken conn from returning to pool.
+                            err(_) => {
+                                (*conn).engine.mark_unreusable();
+                            },
+                        }
+                    }
+                    self.trailers_val = (*conn).engine.take_trailers();
+                    self.eof = true;
+                    self.transport = move tr;
+                    return ok(0);
+                }
+                let eff = match min_timeout(self.read_timeout, &self.ctx) {
+                    ok(d) => d,
+                    err(e) => {
+                        (*conn).tls.get_mut().clear_context();
+                        self.failed = true;
+                        return err(e);
+                    },
+                };
+                if let te = apply_tcp_timeout_dur((*conn).tls.get_ref(), eff) {
+                    (*conn).tls.get_mut().clear_context();
+                    self.failed = true;
+                    return err(te);
+                }
+                if ((*conn).engine.wants_write()) {
+                    match h2_flush_send(
+                        (*conn).engine.session,
+                        &mut (*conn).tls,
+                        false
+                    ) {
+                        ok() => {},
+                        err(fe) => {
+                            (*conn).tls.get_mut().clear_context();
+                            self.failed = true;
+                            return err(normalize_attempt_err(&self.ctx, move fe));
+                        },
+                    }
+                }
+                var n: usize = 0;
+                match (*conn).tls.read(&mut rbuf[0..READ_CHUNK_BYTES]) {
+                    ok(rv) => {
+                        n = rv;
+                    },
+                    err(e) => {
+                        (*conn).tls.get_mut().clear_context();
+                        self.failed = true;
+                        return err(normalize_attempt_err(&self.ctx, io_err_to_http(e)));
+                    },
+                }
+                if (n == 0) {
+                    (*conn).tls.get_mut().clear_context();
+                    self.failed = true;
+                    return err(
+                        HttpError::with_detail(
+                            .protocol,
+                            "unexpected EOF while reading HTTP/2 response"
+                        )
+                    );
+                }
+                if let fe = (*conn).engine.feed((&rbuf)[0..n]) {
+                    (*conn).tls.get_mut().clear_context();
+                    self.failed = true;
+                    return err(fe);
+                }
+            }
+        },
+    }
+}
+
+/// Implements `std::io::Read` by delegating to `read_chunk`.
+/// @fails Maps `HttpError` to `IoError`.
+pub mut fn StreamingResponse.read(buf: SliceMut<u8>): usize fails io_error::IoError {
+    return match self.read_chunk(buf) {
+        ok(n) => ok(n),
+        err(e) => err(http_err_to_io(move e)),
+    };
+}
+
+/// Streams the remaining response body into `writer` using a fixed 8 KiB stack buffer,
+/// failing with `.body_too_large` if total copied bytes exceed `max_bytes`.
+///
+/// @fails Returns `HttpError` on limit violation, read/framing failure, or writer error.
+pub mut fn StreamingResponse.copy_to<ref W: io_stream::Write>(
+    writer: &mut W,
+    max_bytes: u64
+): u64 fails HttpError {
+    var buf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
+    var total: u64 = 0;
+    while (true) {
+        let n = try self.read_chunk(&mut buf[0..READ_CHUNK_BYTES]);
+        if (n == 0) {
+            return ok(total);
+        }
+        let n64 = n as u64;
+        if (n64 > max_bytes || total > max_bytes - n64) {
+            self.failed = true;
+            self.transport = null;
+            return err(
+                HttpError::with_detail(.body_too_large, "streamed response exceeded max_bytes")
+            );
+        }
+        match io_stream::write_all(writer, (&buf)[0..n]) {
+            ok() => {},
+            err(e) => {
+                self.failed = true;
+                self.transport = null;
+                return err(io_err_to_http(e));
+            },
+        }
+        total += n64;
+    }
+}
+
+/// Verifies framing completion, drains unread bytes only up to a bounded reuse threshold
+/// (64 KiB, closing the connection instead of blocking unboundedly), and returns a clean idle
+/// HTTP/1.1 or HTTP/2 connection back to `Client`'s pool.
+///
+/// @fails Returns `HttpError` on truncated framing, protocol error, or prior read failure.
+pub move fn StreamingResponse.finish() fails HttpError {
+    var this = move self;
+    if (this.failed) {
+        this.transport = null;
+        return err(HttpError::with_detail(.protocol, "streaming response failed"));
+    }
+    var drained_overflow = false;
+    if (!this.eof) {
+        var dbuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
+        var drained: usize = 0;
+        while (!this.eof) {
+            if (drained >= STREAM_DRAIN_LIMIT) {
+                drained_overflow = true;
+                break;
+            }
+            let rem = STREAM_DRAIN_LIMIT - drained;
+            let want = if (rem < READ_CHUNK_BYTES) { rem } else { READ_CHUNK_BYTES };
+            let n = try this.read_chunk(&mut dbuf[0..want]);
+            if (n == 0) {
+                break;
+            }
+            drained += n;
+        }
+    }
+    let tr_opt = memory::replace(&mut this.transport, null);
+    if (drained_overflow || !this.eof || this.failed || this.ctx.is_done()) {
+        if let tr = move tr_opt {
+            var mut_tr = move tr;
+            match &mut mut_tr {
+                .h1_tcp { stream, parser: _, server_keep_alive: _, eof_closed: _ } => {
+                    (*stream).clear_context();
+                },
+                .h1_tls { stream, parser: _, server_keep_alive: _, eof_closed: _ } => {
+                    (*stream).get_mut().clear_context();
+                },
+                .h2_tls { conn } => {
+                    (*conn).tls.get_mut().clear_context();
+                },
+            }
+        }
+        return ok();
+    }
+    if let tr = move tr_opt {
+        let key = PoolKey {
+            scheme: String::from(this.key.scheme.view()),
+            host: String::from(this.key.host.view()),
+            port: this.key.port,
+        };
+        match move tr {
+            .h1_tcp { stream, parser, server_keep_alive, eof_closed } => {
+                var s = move stream;
+                s.clear_context();
+                let ka = server_keep_alive && !eof_closed && parser.should_keep_alive() &&
+                    !parser.needs_eof() && !parser.has_pending_bytes() && tcp_is_clean_idle(&s) &&
+                    this.max_idle_per_host > 0;
+                if (ka) {
+                    checkin_pool(
+                        &this.pool,
+                        this.max_idle_per_host,
+                        move key,
+                        PooledTransport::h1_tcp { stream: move s }
+                    );
+                }
+            },
+            .h1_tls { stream, parser, server_keep_alive, eof_closed } => {
+                var s = move stream;
+                s.get_mut().clear_context();
+                let ka = server_keep_alive && !eof_closed && parser.should_keep_alive() &&
+                    !parser.needs_eof() && !parser.has_pending_bytes() && !s.has_buffered_input() &&
+                    tcp_is_clean_idle(s.get_ref()) && this.max_idle_per_host > 0;
+                if (ka) {
+                    checkin_pool(
+                        &this.pool,
+                        this.max_idle_per_host,
+                        move key,
+                        PooledTransport::h1_tls { stream: move s }
+                    );
+                }
+            },
+            .h2_tls { conn } => {
+                var c = move conn;
+                c.tls.get_mut().clear_context();
+                if (
+                    c.is_reusable() && h2_tcp_alive(c.tls.get_ref()) && this.max_idle_per_host > 0
+                ) {
+                    checkin_pool(
+                        &this.pool,
+                        this.max_idle_per_host,
+                        move key,
+                        PooledTransport::h2_tls { conn: move c }
+                    );
+                }
+            },
+        }
+    }
+    return ok();
+}
+
+fn read_h1_stream_head<
+    ref S: io_stream::Read,
+    F: FnMut(&S, Duration): HttpError?
+>(
+    stream: &mut S,
+    set_timeout: &mut F,
+    parser: &mut H1StreamParser,
+    cfg: &ClientConfig,
+    ctx: &Context,
+    progress: &mut AttemptProgress
+): H1StreamHead fails HttpError {
+    var rbuf: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
+    while (true) {
+        try check_http_ctx(ctx);
+        if let head = try (*parser).poll_head() {
+            return ok(head);
+        }
+        let eff = try min_timeout((*cfg).read_timeout, ctx);
+        if let te = (*set_timeout)(&*stream, eff) {
+            return err(te);
+        }
+        var n: usize = 0;
+        match (*stream).read(&mut rbuf[0..READ_CHUNK_BYTES]) {
+            ok(got) => {
+                n = got;
+            },
+            err(e) => {
+                return err(io_err_to_http(e));
+            },
+        }
+        if (n == 0) {
+            try check_http_ctx(ctx);
+            if let fe = (*parser).finish_eof() {
+                return err(fe);
+            }
+            return err(
+                HttpError::with_detail(
+                    .protocol,
+                    "unexpected EOF reading HTTP/1.1 response headers"
+                )
+            );
+        }
+        progress.saw_response = true;
+        (*parser).feed((&rbuf)[0..n]);
+    }
+}
+
+fn Client.make_streaming_response(
+    ctx: &Context,
+    key: PoolKey,
+    status_code: u16,
+    http_ver: String,
+    headers: Headers,
+    trailers: Headers,
+    eof: bool,
+    transport: SyncStreamTransport
+): StreamingResponse {
+    let cl = parse_content_length(&headers);
+    return StreamingResponse {
+        status_code: status_code,
+        http_ver: move http_ver,
+        headers_val: move headers,
+        trailers_val: move trailers,
+        content_len: cl,
+        max_bytes: self.config.max_response_bytes as u64,
+        bytes_read: 0,
+        eof: eof,
+        failed: false,
+        max_idle_per_host: self.config.max_idle_per_host,
+        read_timeout: self.config.read_timeout,
+        ctx: (*ctx).clone(),
+        key: move key,
+        pool: self.pool.clone(),
+        transport: move transport,
+    };
+}
+
+fn Client.begin_stream_attempt(
+    ctx: &Context,
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    transport: PooledTransport,
+    progress: &mut AttemptProgress
+): StreamingResponse fails HttpError {
+    var tr = move transport;
+    let is_head = (*req).method == Method::head;
+    let want_ka = self.config.max_idle_per_host > 0;
+    let key = make_pool_key(parsed);
+
+    match move tr {
+        .h1_tcp { stream } => {
+            var s = move stream;
+            match s.set_context(ctx) {
+                ok() => {},
+                err(e) => {
+                    return err(io_err_to_http(e));
+                },
+            }
+            let wire = try serialize_h1_request(req, parsed, want_ka);
+            {
+                let eff = try min_timeout(self.config.read_timeout, ctx);
+                if let te = apply_tcp_timeout_dur(&s, eff) {
+                    s.clear_context();
+                    return err(te);
+                }
+            }
+            progress.write_attempted = true;
+            match io_stream::write_all(&mut s, wire.bytes.as_slice()) {
+                ok() => {},
+                err(e) => {
+                    s.clear_context();
+                    return err(normalize_attempt_err(ctx, io_err_to_http(e)));
+                },
+            }
+            match s.flush() {
+                ok() => {},
+                err(e) => {
+                    s.clear_context();
+                    return err(normalize_attempt_err(ctx, io_err_to_http(e)));
+                },
+            }
+            var parser = H1StreamParser::new(
+                self.config.max_header_bytes,
+                self.config.max_header_count,
+                self.config.max_response_bytes as u64,
+                is_head
+            );
+            var set_to = fn(st: &TcpStream, eff: Duration): HttpError? {
+                return apply_tcp_timeout_dur(st, eff);
+            };
+            let head = match read_h1_stream_head(
+                &mut s,
+                &mut set_to,
+                &mut parser,
+                &self.config,
+                ctx,
+                progress
+            ) {
+                ok(h) => move h,
+                err(e) => {
+                    s.clear_context();
+                    return err(normalize_attempt_err(ctx, move e));
+                },
+            };
+            let ver = if (head.version_minor == 0) {
+                String::from("HTTP/1.0")
+            } else {
+                String::from("HTTP/1.1")
+            };
+            let eof = !head.has_body;
+            let tr_empty = Headers::new();
+            let srv_ka = head.keep_alive;
+            return ok(
+                self.make_streaming_response(
+                    ctx,
+                    move key,
+                    head.status.code,
+                    move ver,
+                    move head.headers,
+                    move tr_empty,
+                    eof,
+                    SyncStreamTransport::h1_tcp {
+                        stream: move s,
+                        parser: move parser,
+                        server_keep_alive: srv_ka,
+                        eof_closed: false,
+                    }
+                )
+            );
+        },
+        .h1_tls { stream } => {
+            var s = move stream;
+            match s.get_mut().set_context(ctx) {
+                ok() => {},
+                err(e) => {
+                    return err(io_err_to_http(e));
+                },
+            }
+            let wire = try serialize_h1_request(req, parsed, want_ka);
+            {
+                let eff = try min_timeout(self.config.read_timeout, ctx);
+                if let te = apply_tcp_timeout_dur(s.get_ref(), eff) {
+                    s.get_mut().clear_context();
+                    return err(te);
+                }
+            }
+            progress.write_attempted = true;
+            match io_stream::write_all(&mut s, wire.bytes.as_slice()) {
+                ok() => {},
+                err(e) => {
+                    s.get_mut().clear_context();
+                    return err(normalize_attempt_err(ctx, io_err_to_http(e)));
+                },
+            }
+            match s.flush() {
+                ok() => {},
+                err(e) => {
+                    s.get_mut().clear_context();
+                    return err(normalize_attempt_err(ctx, io_err_to_http(e)));
+                },
+            }
+            var parser = H1StreamParser::new(
+                self.config.max_header_bytes,
+                self.config.max_header_count,
+                self.config.max_response_bytes as u64,
+                is_head
+            );
+            var set_to = fn(st: &tls::TlsStream<TcpStream>, eff: Duration): HttpError? {
+                return apply_tcp_timeout_dur((*st).get_ref(), eff);
+            };
+            let head = match read_h1_stream_head(
+                &mut s,
+                &mut set_to,
+                &mut parser,
+                &self.config,
+                ctx,
+                progress
+            ) {
+                ok(h) => move h,
+                err(e) => {
+                    s.get_mut().clear_context();
+                    return err(normalize_attempt_err(ctx, move e));
+                },
+            };
+            let ver = if (head.version_minor == 0) {
+                String::from("HTTP/1.0")
+            } else {
+                String::from("HTTP/1.1")
+            };
+            let eof = !head.has_body;
+            let tr_empty = Headers::new();
+            let srv_ka = head.keep_alive;
+            return ok(
+                self.make_streaming_response(
+                    ctx,
+                    move key,
+                    head.status.code,
+                    move ver,
+                    move head.headers,
+                    move tr_empty,
+                    eof,
+                    SyncStreamTransport::h1_tls {
+                        stream: move s,
+                        parser: move parser,
+                        server_keep_alive: srv_ka,
+                        eof_closed: false,
+                    }
+                )
+            );
+        },
+        .h2_tls { conn } => {
+            var c = move conn;
+            match c.tls.get_mut().set_context(ctx) {
+                ok() => {},
+                err(e) => {
+                    return err(io_err_to_http(e));
+                },
+            }
+            match c.begin_stream_request(req, parsed, &self.config, ctx, progress) {
+                ok(_) => {},
+                err(e) => {
+                    c.tls.get_mut().clear_context();
+                    return err(normalize_attempt_err(ctx, move e));
+                },
+            }
+            let headers = c.engine.take_headers();
+            let eof = c.engine.is_stream_done() && !c.engine.has_buffered_body();
+            let trailers = if (eof) { c.engine.take_trailers() } else { Headers::new() };
+            let code = c.engine.status_code();
+            return ok(
+                self.make_streaming_response(
+                    ctx,
+                    move key,
+                    code,
+                    String::from("HTTP/2"),
+                    move headers,
+                    move trailers,
+                    eof,
+                    SyncStreamTransport::h2_tls { conn: move c }
+                )
+            );
+        },
+    }
+}
+
+fn Client.send_stream_once(
+    ctx: &Context,
+    req: &ClientRequest,
+    parsed: &ParsedUrl
+): StreamingResponse fails HttpError {
+    let key = make_pool_key(parsed);
+    let is_https = (*parsed).base.scheme() == "https";
+    if let pooled = self.checkout_transport(&key, is_https) {
+        var progress = AttemptProgress::new();
+        match self.begin_stream_attempt(ctx, req, parsed, move pooled, &mut progress) {
+            ok(resp) => {
+                return ok(resp);
+            },
+            err(e) => {
+                if (!progress.retry_pooled((*req).method, e.kind)) {
+                    return err(e);
+                }
+                try check_http_ctx(ctx);
+            },
+        }
+    }
+    try check_http_ctx(ctx);
+    let fresh = try self.open_transport(ctx, parsed);
+    var fresh_progress = AttemptProgress::new();
+    return self.begin_stream_attempt(ctx, req, parsed, move fresh, &mut fresh_progress);
+}
+
+fn Client.send_stream_from(
+    req_ctx: &Context,
+    req: ClientRequest,
+    init_parsed: ParsedUrl,
+    initial_hops: usize
+): StreamingResponse fails HttpError {
+    var cur_req = move req;
+    var parsed = move init_parsed;
+    var hops = initial_hops;
+
+    while (true) {
+        try check_http_ctx(req_ctx);
+        if (self.tls_strict && parsed.base.scheme() != "https") {
+            let msg = if (hops > 0) {
+                "strict TLS policy rejects HTTPS-to-HTTP redirect downgrade"
+            } else {
+                "strict TLS policy rejects plaintext http:// URL"
+            };
+            return err(HttpError::with_detail(.protocol, msg));
+        }
+        var resp = try self.send_stream_once(req_ctx, &cur_req, &parsed);
+        let follow = follow_redirect_head(
+            &mut cur_req,
+            &mut parsed,
+            resp.status(),
+            resp.headers(),
+            self.config.redirect,
+            hops,
+            false
+        );
+        match move follow {
+            ok(yes) => {
+                if (!yes) {
+                    return ok(resp);
+                }
+                discard (move resp).finish();
+                hops += 1;
+            },
+            err(e) => {
+                discard move resp;
+                return err(e);
+            },
+        }
+    }
+}
+
+/// Sends `req` under `ctx` and returns a `StreamingResponse` as soon as response status and
+/// headers are parsed, without buffering the response body in memory.
+///
+/// @fails Returns `HttpError` on cancellation, invalid URL/headers, timeout, limit violation, TLS/protocol failure, or I/O error.
+pub fn Client.send_stream(
+    ctx: &Context,
+    req: ClientRequest
+): StreamingResponse fails HttpError {
+    try check_http_ctx(ctx);
+    let req_ctx = (*ctx).with_timeout(self.config.total_timeout);
+    let parsed = try parse_url(req.url.view());
+    return self.send_stream_from(&req_ctx, move req, move parsed, 0);
+}
+
+fn Client.begin_reader_attempt<ref R: io_stream::Read>(
+    ctx: &Context,
+    req: &ClientRequest,
+    parsed: &ParsedUrl,
+    body: &mut R,
+    content_length: u64?,
+    transport: PooledTransport
+): StreamingResponse fails HttpError {
+    var tr = move transport;
+    let is_head = (*req).method == Method::head;
+    let want_ka = self.config.max_idle_per_host > 0;
+    let key = make_pool_key(parsed);
+    var progress = AttemptProgress::new();
+
+    match move tr {
+        .h1_tcp { stream } => {
+            var s = move stream;
+            match s.set_context(ctx) {
+                ok() => {},
+                err(e) => {
+                    return err(io_err_to_http(e));
+                },
+            }
+            let head_wire = try serialize_h1_streaming_head(
+                req,
+                parsed,
+                want_ka,
+                content_length
+            );
+            {
+                let eff = try min_timeout(self.config.read_timeout, ctx);
+                if let te = apply_tcp_timeout_dur(&s, eff) {
+                    s.clear_context();
+                    return err(te);
+                }
+            }
+            progress.write_attempted = true;
+            match io_stream::write_all(&mut s, head_wire.bytes.as_slice()) {
+                ok() => {},
+                err(e) => {
+                    s.clear_context();
+                    return err(normalize_attempt_err(ctx, io_err_to_http(e)));
+                },
+            }
+            var set_to = fn(st: &TcpStream, eff: Duration): HttpError? {
+                return apply_tcp_timeout_dur(st, eff);
+            };
+            match write_h1_streaming_body<
+                TcpStream,
+                R
+            >(&mut s, &mut set_to, body, content_length, &self.config, ctx) {
+                ok() => {},
+                err(we) => {
+                    s.clear_context();
+                    return err(normalize_attempt_err(ctx, move we));
+                },
+            }
+            var parser = H1StreamParser::new(
+                self.config.max_header_bytes,
+                self.config.max_header_count,
+                self.config.max_response_bytes as u64,
+                is_head
+            );
+            let head = match read_h1_stream_head(
+                &mut s,
+                &mut set_to,
+                &mut parser,
+                &self.config,
+                ctx,
+                &mut progress
+            ) {
+                ok(h) => move h,
+                err(e) => {
+                    s.clear_context();
+                    return err(normalize_attempt_err(ctx, move e));
+                },
+            };
+            let ver = if (head.version_minor == 0) {
+                String::from("HTTP/1.0")
+            } else {
+                String::from("HTTP/1.1")
+            };
+            let eof = !head.has_body;
+            let tr_empty = Headers::new();
+            let srv_ka = head.keep_alive;
+            return ok(
+                self.make_streaming_response(
+                    ctx,
+                    move key,
+                    head.status.code,
+                    move ver,
+                    move head.headers,
+                    move tr_empty,
+                    eof,
+                    SyncStreamTransport::h1_tcp {
+                        stream: move s,
+                        parser: move parser,
+                        server_keep_alive: srv_ka,
+                        eof_closed: false,
+                    }
+                )
+            );
+        },
+        .h1_tls { stream } => {
+            var s = move stream;
+            match s.get_mut().set_context(ctx) {
+                ok() => {},
+                err(e) => {
+                    return err(io_err_to_http(e));
+                },
+            }
+            let head_wire = try serialize_h1_streaming_head(
+                req,
+                parsed,
+                want_ka,
+                content_length
+            );
+            {
+                let eff = try min_timeout(self.config.read_timeout, ctx);
+                if let te = apply_tcp_timeout_dur(s.get_ref(), eff) {
+                    s.get_mut().clear_context();
+                    return err(te);
+                }
+            }
+            progress.write_attempted = true;
+            match io_stream::write_all(&mut s, head_wire.bytes.as_slice()) {
+                ok() => {},
+                err(e) => {
+                    s.get_mut().clear_context();
+                    return err(normalize_attempt_err(ctx, io_err_to_http(e)));
+                },
+            }
+            var set_to = fn(st: &tls::TlsStream<TcpStream>, eff: Duration): HttpError? {
+                return apply_tcp_timeout_dur((*st).get_ref(), eff);
+            };
+            match write_h1_streaming_body<
+                tls::TlsStream<TcpStream>,
+                R
+            >(&mut s, &mut set_to, body, content_length, &self.config, ctx) {
+                ok() => {},
+                err(we) => {
+                    s.get_mut().clear_context();
+                    return err(normalize_attempt_err(ctx, move we));
+                },
+            }
+            var parser = H1StreamParser::new(
+                self.config.max_header_bytes,
+                self.config.max_header_count,
+                self.config.max_response_bytes as u64,
+                is_head
+            );
+            let head = match read_h1_stream_head(
+                &mut s,
+                &mut set_to,
+                &mut parser,
+                &self.config,
+                ctx,
+                &mut progress
+            ) {
+                ok(h) => move h,
+                err(e) => {
+                    s.get_mut().clear_context();
+                    return err(normalize_attempt_err(ctx, move e));
+                },
+            };
+            let ver = if (head.version_minor == 0) {
+                String::from("HTTP/1.0")
+            } else {
+                String::from("HTTP/1.1")
+            };
+            let eof = !head.has_body;
+            let tr_empty = Headers::new();
+            let srv_ka = head.keep_alive;
+            return ok(
+                self.make_streaming_response(
+                    ctx,
+                    move key,
+                    head.status.code,
+                    move ver,
+                    move head.headers,
+                    move tr_empty,
+                    eof,
+                    SyncStreamTransport::h1_tls {
+                        stream: move s,
+                        parser: move parser,
+                        server_keep_alive: srv_ka,
+                        eof_closed: false,
+                    }
+                )
+            );
+        },
+        .h2_tls { conn } => {
+            var c = move conn;
+            match c.tls.get_mut().set_context(ctx) {
+                ok() => {},
+                err(e) => {
+                    return err(io_err_to_http(e));
+                },
+            }
+            match c.begin_reader_stream<R>(
+                req,
+                parsed,
+                body,
+                content_length,
+                &self.config,
+                ctx,
+                &mut progress
+            ) {
+                ok(_) => {},
+                err(e) => {
+                    c.tls.get_mut().clear_context();
+                    return err(normalize_attempt_err(ctx, move e));
+                },
+            }
+            let headers = c.engine.take_headers();
+            let eof = c.engine.is_stream_done() && !c.engine.has_buffered_body();
+            let trailers = if (eof) { c.engine.take_trailers() } else { Headers::new() };
+            let code = c.engine.status_code();
+            return ok(
+                self.make_streaming_response(
+                    ctx,
+                    move key,
+                    code,
+                    String::from("HTTP/2"),
+                    move headers,
+                    move trailers,
+                    eof,
+                    SyncStreamTransport::h2_tls { conn: move c }
+                )
+            );
+        },
+    }
+}
+
+/// Sends `req` with a streaming request body read incrementally from `body` without buffering
+/// the entire upload, returning a `StreamingResponse` as soon as response headers arrive.
+///
+/// When `content_length` is non-null, sends `Content-Length` and fails if the reader yields
+/// fewer or more bytes. When `null`, streams HTTP/1.1 `Transfer-Encoding: chunked` or HTTP/2 DATA.
+/// Never silently replays a consumed reader on redirect (returns a typed error on 307/308) or retry.
+///
+/// @fails Returns `HttpError` on length mismatch, non-replayable redirect, cancellation, timeout, protocol, or I/O error.
+pub fn Client.send_reader_stream<ref R: io_stream::Read>(
+    ctx: &Context,
+    req: ClientRequest,
+    body: &mut R,
+    content_length: u64?
+): StreamingResponse fails HttpError {
+    try check_http_ctx(ctx);
+    let req_ctx = (*ctx).with_timeout(self.config.total_timeout);
+    var cur_req = move req;
+    var parsed = try parse_url(cur_req.url.view());
+    if (self.tls_strict && parsed.base.scheme() != "https") {
+        return err(
+            HttpError::with_detail(.protocol, "strict TLS policy rejects plaintext http:// URL")
+        );
+    }
+    let key = make_pool_key(&parsed);
+    let is_https = parsed.base.scheme() == "https";
+    let tr = if let pooled = self.checkout_transport(
+        &key,
+        is_https
+    ) { move pooled } else { try self.open_transport(&req_ctx, &parsed) };
+    var resp = try self.begin_reader_attempt<R>(
+        &req_ctx,
+        &cur_req,
+        &parsed,
+        body,
+        content_length,
+        move tr
+    );
+    let follow = follow_redirect_head(
+        &mut cur_req,
+        &mut parsed,
+        resp.status(),
+        resp.headers(),
+        self.config.redirect,
+        0,
+        true
+    );
+    match move follow {
+        ok(yes) => {
+            if (!yes) {
+                return ok(resp);
+            }
+            discard (move resp).finish();
+            // Rewrite-to-GET redirect (301/302 POST or 303): follow with no body, counting this hop.
+            cur_req.url = String::from(parsed.base.as_str());
+            return self.send_stream_from(&req_ctx, move cur_req, move parsed, 1);
+        },
+        err(e) => {
+            discard move resp;
+            return err(e);
+        },
+    }
+}
+
+/// Sends `req` with a streaming request body read incrementally from `body` and buffers the
+/// response body (up to `ClientConfig.max_response_bytes`) into a `ClientResponse`.
+///
+/// @fails Returns `HttpError` on length mismatch, non-replayable redirect, limit violation, cancellation, timeout, protocol, or I/O error.
+pub fn Client.send_reader<ref R: io_stream::Read>(
+    ctx: &Context,
+    req: ClientRequest,
+    body: &mut R,
+    content_length: u64?
+): ClientResponse fails HttpError {
+    var sr = try self.send_reader_stream<R>(ctx, move req, body, content_length);
+    var out_body = ArrayList<u8>::new();
+    var chunk: u8[READ_CHUNK_BYTES] = [0; READ_CHUNK_BYTES];
+    let max_b = self.config.max_response_bytes as u64;
+    while (true) {
+        let n = match sr.read_chunk(&mut chunk[0..READ_CHUNK_BYTES]) {
+            ok(got) => got,
+            err(e) => {
+                discard move sr;
+                return err(e);
+            },
+        };
+        if (n == 0) {
+            break;
+        }
+        let n64 = n as u64;
+        if (n64 > max_b || (out_body.len() as u64) > max_b - n64) {
+            discard move sr;
+            return err(
+                HttpError::with_detail(
+                    .body_too_large,
+                    "HTTP response body exceeds max_response_bytes"
+                )
+            );
+        }
+        out_body.extend_from_slice((&chunk)[0..n]);
+    }
+    let status = Status::from_code(sr.status());
+    let ver = String::from(sr.http_version());
+    let hdrs = memory::replace(&mut sr.headers_val, Headers::new());
+    let trlrs = memory::replace(&mut sr.trailers_val, Headers::new());
+    try (move sr).finish();
+    return ok(
+        ClientResponse {
+            status: status,
+            headers: move hdrs,
+            trailers: move trlrs,
+            body: move out_body,
+            http_version: move ver,
+        }
+    );
 }

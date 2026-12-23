@@ -4,18 +4,145 @@
 module std::process::child;
 
 import std::collection::array_list::ArrayList;
+import std::context::Context;
+import std::context::DoneHook;
+import std::context::Reason;
+import std::fmt;
 import std::io::error as io_error;
 import std::memory::alloc_ref::AllocRef;
+import std::ops::Eq;
 import std::os::wait::WaitHandle;
 import std::process::pipe::ChildStderr;
 import std::process::pipe::ChildStdin;
 import std::process::pipe::ChildStdout;
 import std::process::pipe as pipe_mod;
+import std::string::StringView;
 @target::family("posix")
 import std::sys::posix as sys;
 @target::os("windows")
 import std::sys::windows as sys;
 import std::task;
+import std::thread;
+import std::time::duration::Duration;
+import std::time::instant::Instant;
+
+@target::os("windows")
+extern C fn ReadFile(
+    handle: c_size,
+    buf: u8*,
+    count: u32,
+    read: u32*,
+    overlapped: c_size
+): c_int;
+@target::os("windows")
+extern C fn GetOverlappedResult(
+    file: c_size,
+    overlapped: u8*,
+    transferred: u32*,
+    wait: c_int
+): c_int;
+@target::os("windows")
+extern C fn CancelIoEx(handle: c_size, overlapped: u8*): c_int;
+@target::os("windows")
+extern C fn CreateEventW(
+    security: c_size,
+    manual_reset: c_int,
+    initial_state: c_int,
+    name: c_size
+): c_size;
+@target::os("windows")
+extern C fn SetEvent(event: c_size): c_int;
+@target::os("windows")
+extern C fn GetLastError(): u32;
+
+@target::os("windows")
+const ERROR_HANDLE_EOF: u32 = 38;
+@target::os("windows")
+const ERROR_BROKEN_PIPE: u32 = 109;
+@target::os("windows")
+const ERROR_IO_INCOMPLETE: u32 = 996;
+@target::os("windows")
+const ERROR_IO_PENDING: u32 = 997;
+
+@target::family("posix")
+c struct PollFd {
+    fd: c_int;
+    events: i16;
+    revents: i16;
+}
+@target::family("posix")
+extern C fn poll(fds: PollFd*, count: c_ulong, millis: c_int): c_int;
+
+@target::family("posix")
+const POLLIN: i16 = 0x0001;
+@target::family("posix")
+const POLLNVAL: i16 = 0x0020;
+@target::family("posix")
+const EINTR: i32 = 4;
+@target::family("posix")
+const EBADF: i32 = 9;
+@target::family("posix")
+const EINVAL: i32 = 22;
+
+@target::os("linux")
+extern C fn __errno_location(): c_int*;
+@target::os("macos")
+extern C fn __error(): c_int*;
+
+@target::os("linux")
+fn posix_errno(): i32 {
+    /// SAFETY(ffi): `__errno_location` returns the calling thread's live `errno` slot.
+    unsafe {
+        return *__errno_location();
+    }
+}
+
+@target::os("macos")
+fn posix_errno(): i32 {
+    /// SAFETY(ffi): `__error` returns the calling thread's live `errno` slot.
+    unsafe {
+        return *__error();
+    }
+}
+
+const MAX_USIZE: usize = 0 -% 1;
+
+fn sat_add_usize(a: usize, b: usize): usize {
+    if (b > MAX_USIZE - a) {
+        return MAX_USIZE;
+    }
+    return a + b;
+}
+
+@target::os("windows")
+fn win32_err(code: u32): i32 {
+    if (code > 2147483647) {
+        return ((code as i64) - 4294967296) as i32; // ffi: Win32 error code range check
+    }
+    return code as i32; // ffi: Win32 error code range check
+}
+
+@target::os("windows")
+fn write_le32_child(buf: SliceMut<u8>, off: usize, v: u32) {
+    buf[off] = (v & 255) as u8;
+    buf[off + 1] = ((v >> 8) & 255) as u8;
+    buf[off + 2] = ((v >> 16) & 255) as u8;
+    buf[off + 3] = ((v >> 24) & 255) as u8;
+}
+
+@target::os("windows")
+fn write_le64_child(buf: SliceMut<u8>, off: usize, v: u64) {
+    write_le32_child(buf, off, (v & 4294967295) as u32);
+    write_le32_child(buf, off + 4, (v >> 32) as u32);
+}
+
+@target::os("windows")
+fn set_cancel_event(ev_addr: usize) {
+    /// SAFETY(ffi): `ev_addr` is a live manual-reset Win32 event kept open until `DoneHook` drops.
+    unsafe {
+        SetEvent(ev_addr);
+    }
+}
 
 fn io_err(code: i32): io_error::IoError {
     if (code == sys::NO_MEMORY) {
@@ -91,6 +218,171 @@ pub struct Output {
     pub stderr: ArrayList<u8>;
 }
 
+/// Action taken when bounded subprocess capture hits a configured byte limit.
+pub enum OverflowPolicy: Eq, Copy, fmt::Describe {
+    /// Terminate the child (and attached job/tree), reap within `kill_grace`, and fail with
+    /// `ErrorKind::limit_exceeded`.
+    terminate,
+    /// Retain bytes up to the cap per stream while draining the remaining pipe cleanly so the
+    /// child never deadlocks, recording truncation flags and total observed bytes.
+    drain_and_truncate,
+}
+
+fn overflow_policy_id(p: OverflowPolicy): u8 {
+    return match p {
+        .terminate => 0,
+        .drain_and_truncate => 1,
+    };
+}
+
+/// `a == b`: true when both overflow policies match.
+pub fn OverflowPolicy::Eq.eq(other: &Self): bool {
+    return overflow_policy_id(*self) == overflow_policy_id(*other);
+}
+
+/// Human-readable description of an `OverflowPolicy`.
+pub fn OverflowPolicy.description(): StringView {
+    return match *self {
+        .terminate => "terminate",
+        .drain_and_truncate => "drain and truncate",
+    };
+}
+
+/// Byte caps, overflow policy, and kill grace period for bounded subprocess capture.
+pub struct CaptureLimits: Copy {
+    /// Maximum stdout bytes retained (or allowed before termination under `.terminate`).
+    pub max_stdout_bytes: usize;
+    /// Maximum stderr bytes retained (or allowed before termination under `.terminate`).
+    pub max_stderr_bytes: usize;
+    /// Combined maximum stdout + stderr bytes retained (or allowed before termination).
+    pub max_total_bytes: usize;
+    /// Policy executed when any configured byte cap is exceeded.
+    pub overflow: OverflowPolicy;
+    /// Maximum time allowed to reap a terminated child after limit overflow or cancellation.
+    pub kill_grace: Duration;
+}
+
+/// Constructs `CaptureLimits` with `max_total_bytes = max_stdout + max_stderr` (saturating),
+/// `overflow = .terminate`, and `kill_grace = 2s`.
+pub fn CaptureLimits::new(max_stdout: usize, max_stderr: usize): CaptureLimits {
+    return CaptureLimits {
+        max_stdout_bytes: max_stdout,
+        max_stderr_bytes: max_stderr,
+        max_total_bytes: sat_add_usize(max_stdout, max_stderr),
+        overflow: .terminate,
+        kill_grace: Duration::from_secs(2),
+    };
+}
+
+/// Returns a copy with `max_total_bytes` set to `max_total`.
+pub fn CaptureLimits.with_max_total_bytes(max_total: usize): CaptureLimits {
+    var next = *self;
+    next.max_total_bytes = max_total;
+    return next;
+}
+
+/// Returns a copy with `overflow` set to `policy`.
+pub fn CaptureLimits.with_overflow(policy: OverflowPolicy): CaptureLimits {
+    var next = *self;
+    next.overflow = policy;
+    return next;
+}
+
+/// Returns a copy with `kill_grace` set to `grace`.
+pub fn CaptureLimits.with_kill_grace(grace: Duration): CaptureLimits {
+    var next = *self;
+    next.kill_grace = grace;
+    return next;
+}
+
+/// Exit status, bounded stdout/stderr bytes, and truncation accounting from `output_with` /
+/// `wait_with_output_limited`.
+pub struct CapturedOutput {
+    /// How the child exited.
+    pub status: ExitStatus;
+    /// Retained stdout bytes (capped by `CaptureLimits`).
+    pub stdout: ArrayList<u8>;
+    /// Retained stderr bytes (capped by `CaptureLimits`).
+    pub stderr: ArrayList<u8>;
+    /// True if stdout exceeded the configured cap and bytes were discarded.
+    pub stdout_truncated: bool;
+    /// True if stderr exceeded the configured cap and bytes were discarded.
+    pub stderr_truncated: bool;
+    /// Total stdout bytes observed from the child before EOF.
+    pub stdout_total_bytes: u64;
+    /// Total stderr bytes observed from the child before EOF.
+    pub stderr_total_bytes: u64;
+}
+
+/// Typed resource limits applied to a spawned child process before user code runs.
+///
+/// Per-target enforcement:
+/// - **Windows**: `kill_on_drop`, `max_memory_bytes`, and `max_active_processes` are enforced
+///   via a Win32 Job Object assigned while the child starts `CREATE_SUSPENDED` before resuming.
+///   `max_cpu_secs` and `max_open_files` fail closed with `ErrorKind::unsupported` before spawn.
+/// - **POSIX**: `kill_on_drop` terminates the direct child process on `Child` drop.
+///   `max_memory_bytes`, `max_cpu_secs`, `max_open_files`, and `max_active_processes` fail closed
+///   with `ErrorKind::unsupported` before spawn because `agni_rt_posix_spawn` does not apply
+///   pre-exec `setrlimit` / process-group / cgroup limits.
+pub struct ResourceLimits: Copy {
+    /// Terminate the child (and attached Windows Job Object tree) when `Child` is dropped.
+    pub kill_on_drop: bool;
+    /// Maximum committed memory in bytes (Windows: process and job commit limits).
+    pub max_memory_bytes: u64?;
+    /// Maximum active processes inside the job (Windows Job Object).
+    pub max_active_processes: u32?;
+    /// Maximum CPU time in seconds (fail-closed `.unsupported` where unimplemented).
+    pub max_cpu_secs: u64?;
+    /// Maximum open file descriptors (fail-closed `.unsupported` where unimplemented).
+    pub max_open_files: u64?;
+}
+
+/// Returns empty `ResourceLimits` (no limits enforced).
+pub fn ResourceLimits::none(): ResourceLimits {
+    return ResourceLimits {
+        kill_on_drop: false,
+        max_memory_bytes: null,
+        max_active_processes: null,
+        max_cpu_secs: null,
+        max_open_files: null,
+    };
+}
+
+/// Returns a copy with `kill_on_drop` set to `enabled`.
+pub fn ResourceLimits.with_kill_on_drop(enabled: bool): ResourceLimits {
+    var next = *self;
+    next.kill_on_drop = enabled;
+    return next;
+}
+
+/// Returns a copy with `max_memory_bytes` set to `bytes`.
+pub fn ResourceLimits.with_max_memory_bytes(bytes: u64): ResourceLimits {
+    var next = *self;
+    next.max_memory_bytes = bytes;
+    return next;
+}
+
+/// Returns a copy with `max_active_processes` set to `count`.
+pub fn ResourceLimits.with_max_active_processes(count: u32): ResourceLimits {
+    var next = *self;
+    next.max_active_processes = count;
+    return next;
+}
+
+/// Returns a copy with `max_cpu_secs` set to `secs`.
+pub fn ResourceLimits.with_max_cpu_secs(secs: u64): ResourceLimits {
+    var next = *self;
+    next.max_cpu_secs = secs;
+    return next;
+}
+
+/// Returns a copy with `max_open_files` set to `count`.
+pub fn ResourceLimits.with_max_open_files(count: u64): ResourceLimits {
+    var next = *self;
+    next.max_open_files = count;
+    return next;
+}
+
 /// Handle to a running or completed child process.
 pub struct Child {
     pid: u32;
@@ -104,6 +396,9 @@ pub struct Child {
     out_h: usize;
     has_err: bool;
     err_h: usize;
+    has_job: bool;
+    job_h: usize;
+    kill_on_drop: bool;
 }
 
 /// Wraps a freshly spawned process and its parent-side pipe handles in a `Child`.
@@ -117,7 +412,35 @@ pub(pkg) fn child_from_spawned(
     has_err: bool,
     err_h: usize
 ): Child {
-    /// SAFETY(handle): `spawned.handle` is a uniquely owned OS process handle wrapped in `WaitHandle`.
+    return child_from_spawned_with_limits(
+        spawned,
+        has_in,
+        in_h,
+        has_out,
+        out_h,
+        has_err,
+        err_h,
+        false,
+        0,
+        false
+    );
+}
+
+/// Wraps a freshly spawned Windows process with an optional owned Job Object handle.
+@target::os("windows")
+pub(pkg) fn child_from_spawned_with_limits(
+    spawned: sys::SpawnedProcess,
+    has_in: bool,
+    in_h: usize,
+    has_out: bool,
+    out_h: usize,
+    has_err: bool,
+    err_h: usize,
+    has_job: bool,
+    job_h: usize,
+    kill_on_drop: bool
+): Child {
+    /// SAFETY(handle): `spawned.handle` is a uniquely owned OS process handle wrapped in `WaitHandle`; `job_h` (when `has_job`) is uniquely owned.
     unsafe {
         return Child {
             pid: spawned.pid,
@@ -131,6 +454,9 @@ pub(pkg) fn child_from_spawned(
             out_h: out_h,
             has_err: has_err,
             err_h: err_h,
+            has_job: has_job,
+            job_h: job_h,
+            kill_on_drop: kill_on_drop,
         };
     }
 }
@@ -146,6 +472,34 @@ pub(pkg) fn child_from_spawned(
     has_err: bool,
     err_h: usize
 ): Child {
+    return child_from_spawned_with_limits(
+        spawned,
+        has_in,
+        in_h,
+        has_out,
+        out_h,
+        has_err,
+        err_h,
+        false,
+        0,
+        false
+    );
+}
+
+/// Wraps a freshly spawned POSIX process with optional `kill_on_drop` supervision.
+@target::family("posix")
+pub(pkg) fn child_from_spawned_with_limits(
+    spawned: sys::SpawnedProcess,
+    has_in: bool,
+    in_h: usize,
+    has_out: bool,
+    out_h: usize,
+    has_err: bool,
+    err_h: usize,
+    _has_job: bool,
+    _job_h: usize,
+    kill_on_drop: bool
+): Child {
     return Child {
         pid: spawned.pid,
         wait_obj: null,
@@ -158,6 +512,9 @@ pub(pkg) fn child_from_spawned(
         out_h: out_h,
         has_err: has_err,
         err_h: err_h,
+        has_job: false,
+        job_h: 0,
+        kill_on_drop: kill_on_drop,
     };
 }
 
@@ -173,6 +530,39 @@ drop fn Child(self: &mut Child) {
     if (self.has_err) {
         self.has_err = false;
         sys::close_handle(self.err_h);
+    }
+    @target::os("windows") {
+        if (self.has_job) {
+            self.has_job = false;
+            sys::close_handle(self.job_h);
+        }
+    }
+    @target::family("posix") {
+        if (self.kill_on_drop && !self.waited) {
+            discard sys::process_kill(self.pid);
+            let deadline = Instant::now().checked_add(Duration::from_millis(200));
+            while (true) {
+                match sys::process_try_wait(self.pid) {
+                    ok(maybe) => {
+                        if (maybe != null) {
+                            self.waited = true;
+                            break;
+                        }
+                    },
+                    err(_) => { // fallback: child already reaped or unavailable during drop
+                        break;
+                    },
+                }
+                if let due = deadline {
+                    if (Instant::now() >= due) {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(2));
+            }
+        }
     }
 }
 
@@ -242,6 +632,742 @@ pub mut fn Child.wait_with_output_in(allocator: AllocRef): Output fails io_error
     }
     let status = try self.wait();
     return ok(Output { status: status, stdout: move out_buf, stderr: move err_buf });
+}
+
+enum DrainAbort {
+    limit_exceeded,
+    context { reason: Reason },
+    os { code: i32 },
+}
+
+struct CaptureState {
+    max_stdout: usize;
+    max_stderr: usize;
+    max_total: usize;
+    overflow: OverflowPolicy;
+    stdout_total: u64;
+    stderr_total: u64;
+    stdout_truncated: bool;
+    stderr_truncated: bool;
+}
+
+fn capture_chunk(
+    state: &mut CaptureState,
+    is_stdout: bool,
+    chunk: Slice<u8>,
+    out_buf: &mut ArrayList<u8>,
+    err_buf: &mut ArrayList<u8>
+): DrainAbort? {
+    let n = chunk.len();
+    if (n == 0) {
+        return null;
+    }
+    if (is_stdout) {
+        state.stdout_total = state.stdout_total +% (n as u64);
+    } else {
+        state.stderr_total = state.stderr_total +% (n as u64);
+    }
+    let used_stream = if (is_stdout) { out_buf.len() } else { err_buf.len() };
+    let cap_stream = if (is_stdout) { state.max_stdout } else { state.max_stderr };
+    let rem_stream = if (used_stream >= cap_stream) { 0 as usize } else { cap_stream - used_stream };
+    let total_used = sat_add_usize(out_buf.len(), err_buf.len());
+    let rem_total = if (total_used >= state.max_total) {
+        0 as usize
+    } else {
+        state.max_total - total_used
+    };
+    let keep = if (rem_stream < rem_total) { rem_stream } else { rem_total };
+
+    if (n > keep) {
+        if (state.overflow == .terminate) {
+            return .limit_exceeded;
+        }
+        if (is_stdout) {
+            state.stdout_truncated = true;
+        } else {
+            state.stderr_truncated = true;
+        }
+    }
+    if (keep > 0) {
+        let take = if (n < keep) { n } else { keep };
+        let ok_ext = if (is_stdout) {
+            match out_buf.try_extend_from_slice(chunk[0..take]) {
+                ok() => true,
+                err(_) => false, // fallback: map allocation failure to NO_MEMORY
+            }
+        } else {
+            match err_buf.try_extend_from_slice(chunk[0..take]) {
+                ok() => true,
+                err(_) => false, // fallback: map allocation failure to NO_MEMORY
+            }
+        };
+        if (!ok_ext) {
+            return .os { code: sys::NO_MEMORY };
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+fn issue_pipe_read_limited(
+    handle: usize,
+    ev: usize,
+    ol: SliceMut<u8>,
+    chunk: SliceMut<u8>,
+    is_stdout: bool,
+    state: &mut CaptureState,
+    out_buf: &mut ArrayList<u8>,
+    err_buf: &mut ArrayList<u8>,
+    pending: &mut bool,
+    done_flag: &mut bool,
+    made_progress: &mut bool
+): DrainAbort? {
+    if (!*done_flag && !*pending) {
+        for (var i: usize = 0; i < 32; i += 1) {
+            ol[i] = 0;
+        }
+        write_le64_child(ol, 24, ev as u64);
+        var got: u32 = 0;
+        var ok_r: c_int = 0;
+        var code: u32 = 0;
+        /// SAFETY(ffi): `chunk`, `got`, and 32-byte `ol` remain live across overlapped `ReadFile`.
+        unsafe {
+            ok_r = ReadFile(
+                handle,
+                chunk.as_mut_ptr(),
+                chunk.len() as u32, // ffi: bounded 16 KiB stack buffer
+                &raw mut got,
+                ol.as_mut_ptr().expose_provenance()
+            );
+            if (ok_r == 0) {
+                code = GetLastError();
+            }
+        }
+        if (ok_r != 0) {
+            *made_progress = true;
+            if (got == 0) {
+                *done_flag = true;
+            } else if let abort = capture_chunk(
+                state,
+                is_stdout,
+                chunk[0..got as usize],
+                out_buf,
+                err_buf
+            ) {
+                return abort;
+            }
+        } else if (code == ERROR_IO_PENDING) {
+            *pending = true;
+        } else if (code == ERROR_BROKEN_PIPE || code == ERROR_HANDLE_EOF) {
+            *made_progress = true;
+            *done_flag = true;
+        } else {
+            return .os { code: win32_err(code) };
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+fn check_pipe_limited(
+    handle: usize,
+    ol: SliceMut<u8>,
+    chunk: Slice<u8>,
+    is_stdout: bool,
+    state: &mut CaptureState,
+    out_buf: &mut ArrayList<u8>,
+    err_buf: &mut ArrayList<u8>,
+    pending: &mut bool,
+    done_flag: &mut bool
+): DrainAbort? {
+    if (!*pending) {
+        return null;
+    }
+    var got: u32 = 0;
+    var ok_g: c_int = 0;
+    var code: u32 = 0;
+    /// SAFETY(ffi): `ol` and `got` are live locals passed to non-blocking `GetOverlappedResult`.
+    unsafe {
+        ok_g = GetOverlappedResult(handle, ol.as_mut_ptr(), &raw mut got, 0);
+        if (ok_g == 0) {
+            code = GetLastError();
+        }
+    }
+    if (ok_g != 0) {
+        *pending = false;
+        if (got == 0) {
+            *done_flag = true;
+        } else if let abort = capture_chunk(
+            state,
+            is_stdout,
+            chunk[0..got as usize],
+            out_buf,
+            err_buf
+        ) {
+            return abort;
+        }
+        return null;
+    }
+    if (code == ERROR_IO_INCOMPLETE) {
+        return null;
+    }
+    *pending = false;
+    if (code == ERROR_BROKEN_PIPE || code == ERROR_HANDLE_EOF) {
+        *done_flag = true;
+        return null;
+    }
+    return .os { code: win32_err(code) };
+}
+
+@target::os("windows")
+fn cancel_pipe_io(handle: usize, ol: SliceMut<u8>) {
+    var got: u32 = 0;
+    /// SAFETY(ffi): Caller keeps event, `ol`, and read buffer alive until `GetOverlappedResult` completes.
+    unsafe {
+        CancelIoEx(handle, ol.as_mut_ptr());
+        GetOverlappedResult(handle, ol.as_mut_ptr(), &raw mut got, 1);
+    }
+}
+
+@target::os("windows")
+fn drain_two_pipes_limited(
+    ctx: &Context,
+    out_h: usize,
+    err_h: usize,
+    state: &mut CaptureState,
+    out_buf: &mut ArrayList<u8>,
+    err_buf: &mut ArrayList<u8>
+): DrainAbort? {
+    if let r = ctx.reason() {
+        return .context { reason: r };
+    }
+    var ev_out: c_size = 0;
+    var ev_err: c_size = 0;
+    var ev_cancel: c_size = 0;
+    var code: u32 = 0;
+    /// SAFETY(ffi): `CreateEventW` creates unnamed manual-reset events with null security attributes.
+    unsafe {
+        ev_out = CreateEventW(0, 1, 0, 0);
+        if (ev_out == 0) {
+            code = GetLastError();
+        }
+    }
+    if (ev_out == 0) {
+        return .os { code: win32_err(code) };
+    }
+    /// SAFETY(ffi): `CreateEventW` creates unnamed manual-reset events with null security attributes.
+    unsafe {
+        ev_err = CreateEventW(0, 1, 0, 0);
+        if (ev_err == 0) {
+            code = GetLastError();
+        }
+    }
+    if (ev_err == 0) {
+        sys::close_handle(ev_out);
+        return .os { code: win32_err(code) };
+    }
+    /// SAFETY(ffi): `CreateEventW` creates unnamed manual-reset cancel wakeup event.
+    unsafe {
+        ev_cancel = CreateEventW(0, 1, 0, 0);
+        if (ev_cancel == 0) {
+            code = GetLastError();
+        }
+    }
+    if (ev_cancel == 0) {
+        sys::close_handle(ev_out);
+        sys::close_handle(ev_err);
+        return .os { code: win32_err(code) };
+    }
+
+    var ol_out: u8[32] = [0; 32];
+    var ol_err: u8[32] = [0; 32];
+    var chunk_out: u8[16384] = [0; 16384];
+    var chunk_err: u8[16384] = [0; 16384];
+    var out_pending = false;
+    var err_pending = false;
+    var out_done = false;
+    var err_done = false;
+    var abort: DrainAbort? = null;
+
+    {
+        // Scope guarantees `cancel_hook` drops (joining any active callback) before `ev_cancel` closes.
+        var cancel_hook: DoneHook? = null;
+        /// SAFETY(sync): `ev_cancel` outlives `cancel_hook` because this inner block drops `cancel_hook` first.
+        unsafe {
+            cancel_hook = ctx.hook_raw(set_cancel_event, ev_cancel);
+        }
+        while (!out_done || !err_done) {
+            if let r = ctx.reason() {
+                abort = .context { reason: r };
+                break;
+            }
+            var made_progress = false;
+            if let ab = issue_pipe_read_limited(
+                out_h,
+                ev_out,
+                &mut ol_out,
+                &mut chunk_out,
+                true,
+                state,
+                out_buf,
+                err_buf,
+                &mut out_pending,
+                &mut out_done,
+                &mut made_progress
+            ) {
+                abort = ab;
+                break;
+            }
+            if let ab = issue_pipe_read_limited(
+                err_h,
+                ev_err,
+                &mut ol_err,
+                &mut chunk_err,
+                false,
+                state,
+                out_buf,
+                err_buf,
+                &mut err_pending,
+                &mut err_done,
+                &mut made_progress
+            ) {
+                abort = ab;
+                break;
+            }
+            if (out_done && err_done) {
+                break;
+            }
+            if (made_progress) {
+                if let ab = check_pipe_limited(
+                    out_h,
+                    &mut ol_out,
+                    (&chunk_out)[0..16384],
+                    true,
+                    state,
+                    out_buf,
+                    err_buf,
+                    &mut out_pending,
+                    &mut out_done
+                ) {
+                    abort = ab;
+                    break;
+                }
+                if let ab = check_pipe_limited(
+                    err_h,
+                    &mut ol_err,
+                    (&chunk_err)[0..16384],
+                    false,
+                    state,
+                    out_buf,
+                    err_buf,
+                    &mut err_pending,
+                    &mut err_done
+                ) {
+                    abort = ab;
+                    break;
+                }
+                continue;
+            }
+            var wait_list: usize[3] = [0, 0, 0];
+            var wc: usize = 0;
+            if (out_pending) {
+                wait_list[wc] = ev_out as usize;
+                wc += 1;
+            }
+            if (err_pending) {
+                wait_list[wc] = ev_err as usize;
+                wc += 1;
+            }
+            wait_list[wc] = ev_cancel as usize;
+            wc += 1;
+            var wait_ms: u64 = 4294967295;
+            if let rem = ctx.remaining() {
+                if (rem.is_zero()) {
+                    if let r = ctx.reason() {
+                        abort = .context { reason: r };
+                        break;
+                    }
+                    wait_ms = 0;
+                } else {
+                    let ms = rem.as_millis();
+                    wait_ms = if (ms == 0) { 1 as u64 } else { ms };
+                }
+            }
+            match sys::handles_wait((&wait_list)[0..wc], wait_ms) {
+                ok(_idx) => {},
+                err(ec) => {
+                    abort = .os { code: ec };
+                    break;
+                },
+            }
+            if let r = ctx.reason() {
+                abort = .context { reason: r };
+                break;
+            }
+            if let ab = check_pipe_limited(
+                out_h,
+                &mut ol_out,
+                (&chunk_out)[0..16384],
+                true,
+                state,
+                out_buf,
+                err_buf,
+                &mut out_pending,
+                &mut out_done
+            ) {
+                abort = ab;
+                break;
+            }
+            if let ab = check_pipe_limited(
+                err_h,
+                &mut ol_err,
+                (&chunk_err)[0..16384],
+                false,
+                state,
+                out_buf,
+                err_buf,
+                &mut err_pending,
+                &mut err_done
+            ) {
+                abort = ab;
+                break;
+            }
+        }
+        discard move cancel_hook;
+    }
+
+    if (out_pending) {
+        cancel_pipe_io(out_h, &mut ol_out);
+    }
+    if (err_pending) {
+        cancel_pipe_io(err_h, &mut ol_err);
+    }
+    sys::close_handle(ev_cancel);
+    sys::close_handle(ev_out);
+    sys::close_handle(ev_err);
+    return abort;
+}
+
+@target::family("posix")
+fn drain_two_pipes_limited(
+    ctx: &Context,
+    out_h: usize,
+    err_h: usize,
+    state: &mut CaptureState,
+    out_buf: &mut ArrayList<u8>,
+    err_buf: &mut ArrayList<u8>
+): DrainAbort? {
+    if let r = ctx.reason() {
+        return .context { reason: r };
+    }
+    var fd0: c_int = out_h as c_int; // ffi: POSIX pipe fd range check
+    var fd1: c_int = err_h as c_int; // ffi: POSIX pipe fd range check
+    var wake_fd: c_int = -1;
+    var wake_poll_fallback = false;
+    match ctx.wake_socket() {
+        ok(maybe_ws) => {
+            if let ws = maybe_ws {
+                wake_fd = ws as c_int; // ffi: POSIX wake socket fd
+            }
+        },
+        err(_) => { // fallback: poll periodically when wake fd cannot be allocated
+            wake_poll_fallback = true;
+        },
+    }
+    var chunk: u8[16384] = [0; 16384];
+    while (fd0 >= 0 || fd1 >= 0) {
+        if let r = ctx.reason() {
+            return .context { reason: r };
+        }
+        var fds: PollFd[3] = [
+            PollFd { fd: -1, events: 0, revents: 0 },
+            PollFd { fd: -1, events: 0, revents: 0 },
+            PollFd { fd: -1, events: 0, revents: 0 },
+        ];
+        var nfds: usize = 0;
+        var out_idx: usize = 3;
+        var err_idx: usize = 3;
+        if (fd0 >= 0) {
+            out_idx = nfds;
+            fds[nfds] = PollFd { fd: fd0, events: POLLIN, revents: 0 };
+            nfds += 1;
+        }
+        if (fd1 >= 0) {
+            err_idx = nfds;
+            fds[nfds] = PollFd { fd: fd1, events: POLLIN, revents: 0 };
+            nfds += 1;
+        }
+        if (wake_fd >= 0) {
+            fds[nfds] = PollFd { fd: wake_fd, events: POLLIN, revents: 0 };
+            nfds += 1;
+        }
+        var timeout_ms: c_int = -1;
+        if let rem = ctx.remaining() {
+            let ms = rem.as_millis();
+            if (ms == 0) {
+                timeout_ms = if (rem.is_zero()) { 0 as c_int } else { 1 as c_int };
+            } else if (ms > 2147483647) {
+                timeout_ms = 2147483647;
+            } else {
+                timeout_ms = ms as c_int; // ffi: clamped to c_int range
+            }
+        }
+        if (wake_poll_fallback && (timeout_ms < 0 || timeout_ms > 50)) {
+            timeout_ms = 50;
+        }
+        var pr: c_int = 0;
+        /// SAFETY(ffi): `fds` holds `nfds` initialized `PollFd` entries for `poll`.
+        unsafe {
+            pr = poll(&raw mut fds[0], nfds as c_ulong, timeout_ms);
+        }
+        if (pr < 0) {
+            let ec = posix_errno();
+            if (ec == EINTR) {
+                continue;
+            }
+            return .os { code: ec };
+        }
+        if let r = ctx.reason() {
+            return .context { reason: r };
+        }
+        if (out_idx < nfds && fds[out_idx].revents != 0) {
+            if ((fds[out_idx].revents & POLLNVAL) != 0) {
+                return .os { code: EBADF };
+            }
+            match sys::read_handle(fd0 as usize, &mut chunk) { // ffi: non-negative fd
+                ok(n) => {
+                    if (n == 0) {
+                        fd0 = -1;
+                    } else if let ab = capture_chunk(
+                        state,
+                        true,
+                        (&chunk)[0..n],
+                        out_buf,
+                        err_buf
+                    ) {
+                        return ab;
+                    }
+                },
+                err(ec) => {
+                    return .os { code: ec };
+                },
+            }
+        }
+        if (err_idx < nfds && fds[err_idx].revents != 0) {
+            if ((fds[err_idx].revents & POLLNVAL) != 0) {
+                return .os { code: EBADF };
+            }
+            match sys::read_handle(fd1 as usize, &mut chunk) { // ffi: non-negative fd
+                ok(n) => {
+                    if (n == 0) {
+                        fd1 = -1;
+                    } else if let ab = capture_chunk(
+                        state,
+                        false,
+                        (&chunk)[0..n],
+                        out_buf,
+                        err_buf
+                    ) {
+                        return ab;
+                    }
+                },
+                err(ec) => {
+                    return .os { code: ec };
+                },
+            }
+        }
+        if (nfds == 0) {
+            return .os { code: EINVAL };
+        }
+    }
+    return null;
+}
+
+mut fn Child.reap_within(grace: Duration): ExitStatus? {
+    if let maybe = match self.try_wait() {
+        ok(m) => m,
+        err(_) => null, // fallback: treat wait error during bounded cleanup as un-reapable
+    } {
+        return maybe;
+    }
+    if (grace.is_zero()) {
+        return null;
+    }
+    let deadline = Instant::now().checked_add(grace);
+    while (true) {
+        @target::os("windows") {
+            var wait_ms: u64 = 50;
+            if let due = deadline {
+                let rem = due.duration_since(Instant::now());
+                if (rem.is_zero()) {
+                    break;
+                }
+                let ms = rem.as_millis();
+                wait_ms = if (ms == 0) { 1 as u64 } else { ms };
+            }
+            var h: usize = 0;
+            if let w = &self.wait_obj {
+                h = w.as_raw();
+            }
+            if (h != 0) {
+                let wl: usize[1] = [h];
+                discard sys::handles_wait(&wl, wait_ms);
+            } else {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        @target::family("posix") {
+            if let due = deadline {
+                let rem = due.duration_since(Instant::now());
+                if (rem.is_zero()) {
+                    break;
+                }
+                let ms = rem.as_millis();
+                let sl = if (ms > 5) { 5 as u64 } else if (ms == 0) { 1 as u64 } else { ms };
+                thread::sleep(Duration::from_millis(sl));
+            } else {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        match self.try_wait() {
+            ok(maybe) => {
+                if let st = maybe {
+                    return st;
+                }
+            },
+            err(_) => { // fallback: stop reaping if OS wait handle failed
+                return null;
+            },
+        }
+    }
+    return null;
+}
+
+mut fn Child.terminate_and_reap(grace: Duration) {
+    discard self.kill();
+    self.reap_within(grace);
+}
+
+/// Closes owned piped stdin immediately, drains stdout and stderr concurrently under `limits`
+/// and `ctx`, and waits for exit.
+///
+/// Under `.terminate`, exceeding any byte cap terminates the child (and attached job/tree),
+/// reaps within `limits.kill_grace`, and returns `ErrorKind::limit_exceeded`. Under
+/// `.drain_and_truncate`, streams are capped while remaining bytes are drained cleanly to prevent
+/// pipe deadlock. On `ctx` cancellation or deadline expiry, the child is terminated, pipes are
+/// closed, and `.cancelled` / `.timed_out` is returned.
+/// @fails Reports `limit_exceeded`, `cancelled`, `timed_out`, `invalid_input`, or OS failures
+/// without exposing command arguments, environment variables, or secrets.
+pub mut fn Child.wait_with_output_limited(
+    ctx: &Context,
+    limits: CaptureLimits
+): CapturedOutput fails io_error::IoError {
+    return self.wait_with_output_limited_in(ctx, limits, AllocRef::heap());
+}
+
+/// Like `wait_with_output_limited`, using `allocator` for both captured byte buffers.
+/// @fails Reports `limit_exceeded`, `cancelled`, `timed_out`, `invalid_input`, or OS failures
+/// without exposing command arguments, environment variables, or secrets.
+pub mut fn Child.wait_with_output_limited_in(
+    ctx: &Context,
+    limits: CaptureLimits,
+    allocator: AllocRef
+): CapturedOutput fails io_error::IoError {
+    if (!self.has_out || !self.has_err || self.stdin_taken) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    if (self.has_in) {
+        self.has_in = false;
+        sys::close_handle(self.in_h);
+    }
+    let oh = self.out_h;
+    let eh = self.err_h;
+    self.has_out = false;
+    self.has_err = false;
+
+    if let r = ctx.reason() {
+        sys::close_handle(oh);
+        sys::close_handle(eh);
+        self.terminate_and_reap(limits.kill_grace);
+        return err(r.to_io_error());
+    }
+
+    var out_buf = ArrayList<u8>::using(allocator.clone());
+    var err_buf = ArrayList<u8>::using(move allocator);
+    var state = CaptureState {
+        max_stdout: limits.max_stdout_bytes,
+        max_stderr: limits.max_stderr_bytes,
+        max_total: limits.max_total_bytes,
+        overflow: limits.overflow,
+        stdout_total: 0,
+        stderr_total: 0,
+        stdout_truncated: false,
+        stderr_truncated: false,
+    };
+    let aborted = drain_two_pipes_limited(
+        ctx,
+        oh,
+        eh,
+        &mut state,
+        &mut out_buf,
+        &mut err_buf
+    );
+    sys::close_handle(oh);
+    sys::close_handle(eh);
+
+    if let ab = aborted {
+        self.terminate_and_reap(limits.kill_grace);
+        return match ab {
+            .limit_exceeded => err(io_error::IoError { kind: .limit_exceeded, code: 0 }),
+            .context { reason } => err(reason.to_io_error()),
+            .os { code } => err(io_err(code)),
+        };
+    }
+
+    var status = ExitStatus { raw: 0 };
+    if (!ctx.never_done()) {
+        while (true) {
+            if let r = ctx.reason() {
+                self.terminate_and_reap(limits.kill_grace);
+                return err(r.to_io_error());
+            }
+            match self.try_wait() {
+                ok(maybe) => {
+                    if let st = maybe {
+                        status = st;
+                        break;
+                    }
+                },
+                err(e) => {
+                    return err(e);
+                },
+            }
+            var slice = Duration::from_millis(10);
+            if let rem = ctx.remaining() {
+                let ms = rem.as_millis();
+                if (ms == 0) {
+                    slice = Duration::from_millis(1);
+                } else if (ms < 10) {
+                    slice = rem;
+                }
+            }
+            thread::sleep(slice);
+        }
+    } else {
+        status = try self.wait();
+    }
+
+    return ok(
+        CapturedOutput {
+            status: status,
+            stdout: move out_buf,
+            stderr: move err_buf,
+            stdout_truncated: state.stdout_truncated,
+            stderr_truncated: state.stderr_truncated,
+            stdout_total_bytes: state.stdout_total,
+            stderr_total_bytes: state.stderr_total,
+        }
+    );
 }
 
 /// OS process identifier (`PID`) of the child.
@@ -328,13 +1454,29 @@ pub mut fn Child.try_wait(): ExitStatus? fails io_error::IoError {
     }
 }
 
-/// Forces immediate termination of the child process (`TerminateProcess` / `SIGKILL`).
+/// Forces immediate termination of the child process (and its attached Windows Job Object tree,
+/// if any) via `TerminateJobObject` / `TerminateProcess` / `SIGKILL`.
 /// @fails Reports an OS failure managing the child process or its handles.
 pub mut fn Child.kill() fails io_error::IoError {
     if (self.waited) {
         return ok();
     }
     @target::os("windows") {
+        if (self.has_job) {
+            var ok_job: c_int = 0;
+            var code: u32 = 0;
+            /// SAFETY(ffi): `self.job_h` is an owned live Win32 Job Object handle.
+            unsafe {
+                ok_job = sys::TerminateJobObject(self.job_h, 1);
+                if (ok_job == 0) {
+                    code = GetLastError();
+                }
+            }
+            if (ok_job == 0) {
+                return err(io_err(win32_err(code)));
+            }
+            return ok();
+        }
         var h: usize = 0;
         if let w = &self.wait_obj {
             h = w.as_raw();

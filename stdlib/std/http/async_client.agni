@@ -11,19 +11,24 @@ import std::http::client::AttemptProgress;
 import std::http::client::ClientConfig;
 import std::http::client::ClientRequest;
 import std::http::client::ClientResponse;
+import std::http::client::H1StreamHead;
+import std::http::client::H1StreamParser;
+import std::http::client::H2ClientEngine;
 import std::http::client::ParsedUrl;
 import std::http::client::RequestWire;
 import std::http::client::build_effective_tls_config;
 import std::http::client::follow_redirect;
+import std::http::client::follow_redirect_head;
+import std::http::client::parse_content_length;
 import std::http::client::parse_url;
 import std::http::client::tls_err_to_http;
 import std::http::core::h1 as h1_core;
-import std::http::core::h2 as h2_core;
 import std::http::types::Headers;
 import std::http::types::HttpError;
 import std::http::types::Method;
 import std::http::types::Status;
 import std::io::error as io_error;
+import std::io::stream as io_stream;
 import std::json::typed as json_typed;
 import std::memory::core as memory;
 import std::net::async_tcp;
@@ -32,6 +37,7 @@ import std::net::tls;
 
 import std::string::String;
 import std::string::StringView;
+import std::sync::arc::AtomicShared;
 import std::sync::mutex::Mutex;
 import std::task::scope;
 import std::task::timer;
@@ -40,6 +46,7 @@ import std::time::duration::Duration;
 import std::time::instant::Instant;
 
 const READ_CHUNK_BYTES: usize = 8192;
+const STREAM_DRAIN_LIMIT: usize = 65536;
 const MAX_POOL_CONNS: usize = 64;
 
 // ---------- Error & Timeout helpers ----------
@@ -328,30 +335,19 @@ fn pool_key_eq(a: &AsyncPoolKey, b: &AsyncPoolKey): bool {
 
 struct AsyncH2Conn {
     tls: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>;
-    core: h2_core::H2SessionCore;
+    engine: H2ClientEngine;
 }
-
-/// SAFETY(carried): `AsyncH2Conn` wraps exclusive TLS socket + `nghttp2_session*` touched only by the checkout owner.
-AsyncH2Conn impl unsafe Transfer;
 
 fn AsyncH2Conn::new(
     tls: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>,
     cfg: &ClientConfig
 ): Self fails HttpError {
-    var h2_cfg = h2_core::H2Config::default(true);
-    h2_cfg.limits.max_header_bytes = (*cfg).max_header_bytes;
-    h2_cfg.limits.max_header_count = (*cfg).max_header_count;
-    h2_cfg.limits.max_body_bytes = (*cfg).max_response_bytes;
-    var core = try h2_core::H2SessionCore::client(h2_cfg);
-    core.aggregate_response_fields();
-    return ok(AsyncH2Conn { tls: move tls, core: move core });
+    let engine = try H2ClientEngine::new(cfg);
+    return ok(AsyncH2Conn { tls: move tls, engine: move engine });
 }
 
 fn AsyncH2Conn.is_reusable(): bool {
-    if (self.core.goaway_last_stream_id() != null) {
-        return false;
-    }
-    return self.core.wants_read() || self.core.wants_write();
+    return self.engine.is_reusable();
 }
 
 enum AsyncPooledTransport {
@@ -421,15 +417,14 @@ fn serialize_h1_request(
 }
 
 fn finish_h1_out(
-    head: h1_core::H1ResponseHead,
+    head: H1StreamHead,
+    trailers: Headers,
     body: ArrayList<u8>,
     wire: ClientWire,
     ka: bool
 ): H1ExchangeOut {
-    let h1_core::H1ResponseHead {
+    let H1StreamHead {
         status,
-        reason: _,
-        version_major: _,
         version_minor,
         headers,
         keep_alive: _,
@@ -444,6 +439,7 @@ fn finish_h1_out(
         resp: ClientResponse {
             status: status,
             headers: move headers,
+            trailers: move trailers,
             body: move body,
             http_version: move ver,
         },
@@ -471,22 +467,22 @@ async fn run_h1_async_exchange(
         return err(fe);
     }
 
-    var core = h1_core::H1ClientCore::new(
+    var parser = H1StreamParser::new(
         (*cfg).max_header_bytes,
         (*cfg).max_header_count,
-        (*cfg).max_response_bytes
+        (*cfg).max_response_bytes as u64,
+        is_head
     );
-    core.charge_reason_bytes();
     var rx_buf = ArrayList<u8>::new();
     rx_buf.resize(READ_CHUNK_BYTES, 0);
     var chunk_out = ArrayList<u8>::new();
     chunk_out.resize(READ_CHUNK_BYTES, 0);
 
-    var head_opt: h1_core::H1ResponseHead? = null;
+    var head_opt: H1StreamHead? = null;
     while (true) {
         try check_deadline_and_scope(dl, sc);
         var ph_err: HttpError? = null;
-        match core.poll_head(is_head) {
+        match parser.poll_head() {
             ok(ho) => {
                 if let h = move ho {
                     head_opt = move h;
@@ -503,7 +499,7 @@ async fn run_h1_async_exchange(
         let rto = effective_step_timeout((*cfg).read_timeout, dl);
         let n = try await read_wire_timed(&mut wire, rx_buf.as_mut_slice(), rto);
         if (n == 0) {
-            if let fe = core.finish_eof() {
+            if let fe = parser.finish_eof() {
                 return err(fe);
             }
             return err(
@@ -511,7 +507,7 @@ async fn run_h1_async_exchange(
             );
         }
         progress.saw_response = true;
-        core.feed(rx_buf.as_slice()[0..n]);
+        parser.feed(rx_buf.as_slice()[0..n]);
     }
 
     let head = if let h = move head_opt {
@@ -527,7 +523,7 @@ async fn run_h1_async_exchange(
             var step_got: usize = 0;
             var step_done = false;
             var step_err: HttpError? = null;
-            match core.poll_body_chunk(chunk_out.as_mut_slice()) {
+            match parser.poll_body_chunk(chunk_out.as_mut_slice()) {
                 ok(pair) => {
                     step_got = pair.0;
                     step_done = pair.1;
@@ -561,25 +557,26 @@ async fn run_h1_async_exchange(
                 let n = try await read_wire_timed(&mut wire, rx_buf.as_mut_slice(), rto);
                 if (n == 0) {
                     eof_closed = true;
-                    if let fe = core.finish_eof() {
+                    if let fe = parser.finish_eof() {
                         return err(fe);
                     }
                     break;
                 }
-                core.feed(rx_buf.as_slice()[0..n]);
+                parser.feed(rx_buf.as_slice()[0..n]);
             }
         }
     }
 
+    let trailers = parser.take_trailers();
     let wire_clean = match &wire {
         .tcp { s } => async_tcp_is_clean_idle_const(s),
         .tls { s } => !(*s).has_buffered_input() && async_tcp_is_clean_idle_const(
             (*s).get_ref()
         ),
     };
-    let ka = head.keep_alive && !eof_closed && !core.has_pending_bytes() && wire_clean &&
-        (*cfg).max_idle_per_host > 0;
-    return ok(finish_h1_out(move head, move body, move wire, ka));
+    let ka = head.keep_alive && !eof_closed && parser.should_keep_alive() && !parser.needs_eof() &&
+        !parser.has_pending_bytes() && wire_clean && (*cfg).max_idle_per_host > 0;
+    return ok(finish_h1_out(move head, move trailers, move body, move wire, ka));
 }
 
 struct H2ExchangeOut {
@@ -590,138 +587,45 @@ struct H2ExchangeOut {
 
 struct H2Split {
     tls: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>?;
-    core: h2_core::H2SessionCore?;
+    engine: H2ClientEngine?;
 }
 
 fn split_h2_conn(c: AsyncH2Conn): H2Split {
-    let AsyncH2Conn { tls, core } = move c;
-    return H2Split { tls: move tls, core: move core };
+    let AsyncH2Conn { tls, engine } = move c;
+    return H2Split { tls: move tls, engine: move engine };
 }
 
 mut fn H2Split.take_tls(): async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? {
     return memory::replace(&mut self.tls, null);
 }
 
-mut fn H2Split.take_core(): h2_core::H2SessionCore? {
-    return memory::replace(&mut self.core, null);
+mut fn H2Split.take_engine(): H2ClientEngine? {
+    return memory::replace(&mut self.engine, null);
 }
 
 fn finish_h2_out(
     status: u16,
     headers: Headers,
+    trailers: Headers,
     body: ArrayList<u8>,
     tls: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>,
-    core: h2_core::H2SessionCore,
+    engine: H2ClientEngine,
     reusable: bool
 ): H2ExchangeOut {
     return H2ExchangeOut {
         resp: ClientResponse {
             status: Status::from_code(status),
             headers: move headers,
+            trailers: move trailers,
             body: move body,
             http_version: String::from("HTTP/2"),
         },
-        conn: AsyncH2Conn { tls: move tls, core: move core },
+        conn: AsyncH2Conn { tls: move tls, engine: move engine },
         reusable: reusable,
     };
 }
 
-fn h2_drain_events_sync(
-    core: &mut h2_core::H2SessionCore,
-    sid: i32,
-    max_resp_bytes: usize,
-    got_status: &mut u16,
-    got_headers: &mut Headers,
-    body: &mut ArrayList<u8>,
-    done: &mut bool,
-    progress: &mut AttemptProgress
-): HttpError? {
-    while (true) {
-        if let he = (*core).pop_head() {
-            let h2_core::H2HeadEvent {
-                stream_id,
-                status,
-                method: _,
-                scheme: _,
-                authority: _,
-                path: _,
-                protocol: _,
-                headers,
-                end_stream,
-                err_status,
-                err_detail,
-            } = move he;
-            if ((stream_id == sid || stream_id == 0) && err_status != 0) {
-                progress.saw_response = true;
-                if (err_status == 431) {
-                    return HttpError::with_detail(.header_too_large, err_detail.view());
-                }
-                return HttpError::with_detail(.protocol, err_detail.view());
-            }
-            if (stream_id == sid) {
-                progress.saw_response = true;
-                if (*got_status == 0) {
-                    if (status >= 200) {
-                        *got_status = status;
-                        *got_headers = move headers;
-                    } else if (status == 0) {
-                        return HttpError::with_detail(
-                            .protocol,
-                            "HTTP/2 response headers missing :status"
-                        );
-                    }
-                }
-                if (end_stream) {
-                    *done = true;
-                }
-            }
-        } else {
-            break;
-        }
-    }
-    while (true) {
-        if let de = (*core).pop_data() {
-            if (de.stream_id == sid) {
-                progress.saw_response = true;
-                if (!de.data.is_empty()) {
-                    let dlen = de.data.len();
-                    if (dlen > max_resp_bytes || (*body).len() > max_resp_bytes - dlen) {
-                        return HttpError::with_detail(
-                            .body_too_large,
-                            "HTTP/2 response body exceeded max_response_bytes"
-                        );
-                    }
-                    (*body).extend_from_slice(de.data.as_slice());
-                    (*core).consume_recv(sid, dlen);
-                }
-                if (de.end_stream) {
-                    *done = true;
-                }
-            }
-        } else {
-            break;
-        }
-    }
-    while (true) {
-        if let ce = (*core).pop_closed() {
-            if (ce.stream_id == sid) {
-                if (ce.error_code != 0) {
-                    return HttpError::with_detail(.protocol, "HTTP/2 stream reset by peer");
-                }
-                if (*got_status == 0) {
-                    return HttpError::with_detail(
-                        .protocol,
-                        "HTTP/2 stream closed before response headers"
-                    );
-                }
-                *done = true;
-            }
-        } else {
-            break;
-        }
-    }
-    return null;
-}
+const H2_ASYNC_FLUSH_CAP: usize = 262144;
 
 @task::local
 async fn run_h2_async_exchange(
@@ -739,22 +643,14 @@ async fn run_h2_async_exchange(
     } else {
         return err(HttpError::of(.io));
     };
-    var core = if let c = split.take_core() {
-        move c
+    var engine = if let e = split.take_engine() {
+        move e
     } else {
         return err(HttpError::of(.io));
     };
     discard move split;
     var wire = ClientWire::tls { s: move split_tls };
-    let sid = try core.submit_request(
-        (*req).method.as_str(),
-        (*parsed).base.scheme(),
-        (*parsed).authority.view(),
-        (*parsed).path_and_query.view(),
-        &(*req).headers,
-        (*req).body.as_slice(),
-        true
-    );
+    let sid = try engine.submit_request(req, parsed, cfg, false, null);
 
     let sensitive = (*req).headers.has_sensitive();
     var tx = RequestWire::empty(sensitive);
@@ -762,81 +658,83 @@ async fn run_h2_async_exchange(
     var rx_buf = ArrayList<u8>::new();
     rx_buf.resize(READ_CHUNK_BYTES, 0);
 
-    var got_status: u16 = 0;
-    var got_headers = Headers::new();
-    var body = ArrayList<u8>::new();
-    var done = false;
-
-    while (!done) {
+    while (!engine.is_stream_done()) {
         try check_deadline_and_scope(dl, sc);
         tx_buf.clear();
-        discard core.drain_request_tx(tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP, sensitive);
+        match engine.drain_tx(tx_buf, H2_ASYNC_FLUSH_CAP, sensitive) {
+            ok(_) => {},
+            err(de) => {
+                engine.clear_req_body();
+                engine.mark_unreusable();
+                return err(de);
+            },
+        }
         if (!tx_buf.is_empty()) {
             let wto = effective_step_timeout((*cfg).read_timeout, dl);
             progress.write_attempted = true;
             if let we = await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto) {
+                engine.clear_req_body();
                 return err(we);
             }
             if let fe = await flush_wire_timed(&mut wire, wto) {
+                engine.clear_req_body();
                 return err(fe);
             }
         }
-
-        if let ev_err = h2_drain_events_sync(
-            &mut core,
-            sid,
-            (*cfg).max_response_bytes,
-            &mut got_status,
-            &mut got_headers,
-            &mut body,
-            &mut done,
-            progress
-        ) {
-            return err(ev_err);
+        if let e = engine.check_active_error(sid) {
+            engine.clear_req_body();
+            return err(e);
         }
-        if (done) {
+        if (engine.is_stream_done()) {
             break;
         }
-
-        tx_buf.clear();
-        discard core.drain_request_tx(tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP, sensitive);
-        if (!tx_buf.is_empty()) {
-            let wto = effective_step_timeout((*cfg).read_timeout, dl);
-            progress.write_attempted = true;
-            if let we = await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto) {
-                return err(we);
-            }
-            if let fe = await flush_wire_timed(&mut wire, wto) {
-                return err(fe);
-            }
-        }
-
         let rto = effective_step_timeout((*cfg).read_timeout, dl);
         let n = try await read_wire_timed(&mut wire, rx_buf.as_mut_slice(), rto);
         if (n == 0) {
-            if (!done) {
-                return err(
-                    HttpError::with_detail(.protocol, "unexpected EOF on HTTP/2 connection")
-                );
-            }
-            break;
+            engine.clear_req_body();
+            return err(
+                HttpError::with_detail(.protocol, "unexpected EOF on HTTP/2 connection")
+            );
         }
-        try core.feed(rx_buf.as_slice()[0..n]);
+        if let fe = engine.feed(rx_buf.as_slice()[0..n]) {
+            if (engine.saw_progress()) {
+                progress.saw_response = true;
+            }
+            engine.clear_req_body();
+            return err(fe);
+        }
+        if (engine.saw_progress()) {
+            progress.saw_response = true;
+        }
+        if let e = engine.check_active_error(sid) {
+            engine.clear_req_body();
+            return err(e);
+        }
     }
-    if (got_status == 0) {
-        return err(HttpError::with_detail(.protocol, "HTTP/2 response missing :status"));
+    engine.clear_req_body();
+    if let e = engine.check_finish_error() {
+        return err(e);
     }
 
     // Drain any trailing WINDOW_UPDATE/PING ACKs queued by nghttp2 before returning connection to pool.
     var pool_ok = true;
     tx_buf.clear();
-    discard core.drain_request_tx(tx_buf, h2_core::H2_DEFAULT_FLUSH_CAP, sensitive);
-    if (!tx_buf.is_empty()) {
+    match engine.drain_tx(tx_buf, H2_ASYNC_FLUSH_CAP, sensitive) {
+        ok(_) => {},
+        // Stream already finished; mark connection unreusable so pool never reuses it.
+        err(_) => {
+            pool_ok = false;
+            engine.mark_unreusable();
+        },
+    }
+    if (pool_ok && !tx_buf.is_empty()) {
         let wto = effective_step_timeout((*cfg).read_timeout, dl);
         if let _we = await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto) {
             pool_ok = false;
+            engine.mark_unreusable();
         } else if let _fe = await flush_wire_timed(&mut wire, wto) {
             pool_ok = false;
+            engine.mark_unreusable();
         }
     }
 
@@ -847,13 +745,18 @@ async fn run_h2_async_exchange(
     } else {
         return err(HttpError::of(.io));
     };
+    let got_status = engine.status_code();
+    let got_headers = engine.take_headers();
+    let got_trailers = engine.take_trailers();
+    let body = engine.take_body();
     return ok(
         finish_h2_out(
             got_status,
             move got_headers,
+            move got_trailers,
             move body,
             move out_tls,
-            move core,
+            move engine,
             pool_ok
         )
     );
@@ -985,7 +888,7 @@ pub struct AsyncClient {
     config: ClientConfig;
     tls_ctx: tls::ClientContext;
     tls_strict: bool;
-    pool: Mutex<AsyncConnPool>;
+    pool: AtomicShared<Mutex<AsyncConnPool>>;
 }
 
 /// Creates an `AsyncClient` using `ClientConfig.default()` and system root certificates.
@@ -1019,11 +922,52 @@ pub fn AsyncClient::with_tls(
             config: move cfg,
             tls_ctx: move ctx,
             tls_strict: tls_strict,
-            pool: Mutex<AsyncConnPool>::new(
-                AsyncConnPool { conns: ArrayList<IdleAsyncConn>::new() }
+            pool: AtomicShared::new(
+                Mutex<AsyncConnPool>::new(
+                    AsyncConnPool { conns: ArrayList<IdleAsyncConn>::new() }
+                )
             ),
         }
     );
+}
+
+fn checkin_async_pool(
+    pool: &AtomicShared<Mutex<AsyncConnPool>>,
+    max_idle_per_host: usize,
+    key: AsyncPoolKey,
+    transport: AsyncPooledTransport
+) {
+    if (max_idle_per_host == 0) {
+        return;
+    }
+    var evicted: AsyncPooledTransport? = null;
+    {
+        var guard = (*pool).get().lock();
+        let conns = &mut guard.get_mut().conns;
+        var host_count: usize = 0;
+        var first_host_idx: usize? = null;
+        var i: usize = 0;
+        while (i < conns.len()) {
+            if (pool_key_eq(&(*conns)[i].key, &key)) {
+                if (first_host_idx == null) {
+                    first_host_idx = i;
+                }
+                host_count += 1;
+            }
+            i += 1;
+        }
+        if (host_count >= max_idle_per_host) {
+            if let ev_idx = first_host_idx {
+                let old = conns.remove(ev_idx);
+                evicted = move old.transport;
+            }
+        } else if (conns.len() >= MAX_POOL_CONNS) {
+            let old = conns.remove(0);
+            evicted = move old.transport;
+        }
+        conns.push(IdleAsyncConn { key: move key, transport: move transport });
+    }
+    discard move evicted;
 }
 
 fn AsyncClient.checkout_transport(key: &AsyncPoolKey, is_https: bool): AsyncPooledTransport? {
@@ -1033,7 +977,7 @@ fn AsyncClient.checkout_transport(key: &AsyncPoolKey, is_https: bool): AsyncPool
     while (true) {
         var found: AsyncPooledTransport? = null;
         {
-            var guard = self.pool.lock();
+            var guard = self.pool.get().lock();
             let conns = &mut guard.get_mut().conns;
             if (is_https && self.config.allow_http2 && conns.len() > 0) {
                 var idx = conns.len();
@@ -1089,37 +1033,12 @@ fn AsyncClient.checkout_transport(key: &AsyncPoolKey, is_https: bool): AsyncPool
 }
 
 fn AsyncClient.checkin_transport(key: AsyncPoolKey, transport: AsyncPooledTransport) {
-    if (self.config.max_idle_per_host == 0) {
-        return;
-    }
-    var evicted: AsyncPooledTransport? = null;
-    {
-        var guard = self.pool.lock();
-        let conns = &mut guard.get_mut().conns;
-        var host_count: usize = 0;
-        var first_host_idx: usize? = null;
-        var i: usize = 0;
-        while (i < conns.len()) {
-            if (pool_key_eq(&(*conns)[i].key, &key)) {
-                if (first_host_idx == null) {
-                    first_host_idx = i;
-                }
-                host_count += 1;
-            }
-            i += 1;
-        }
-        if (host_count >= self.config.max_idle_per_host) {
-            if let ev_idx = first_host_idx {
-                let old = conns.remove(ev_idx);
-                evicted = move old.transport;
-            }
-        } else if (conns.len() >= MAX_POOL_CONNS) {
-            let old = conns.remove(0);
-            evicted = move old.transport;
-        }
-        conns.push(IdleAsyncConn { key: move key, transport: move transport });
-    }
-    discard move evicted;
+    checkin_async_pool(
+        &self.pool,
+        self.config.max_idle_per_host,
+        move key,
+        move transport
+    );
 }
 
 @task::local
@@ -1623,4 +1542,937 @@ pub async fn AsyncClient.post_json<T: json_typed::Encode>(
         },
     };
     return await self.send(move req);
+}
+
+// ---------- Async streaming response ----------
+
+@task::local
+async fn read_wire_ctx_timed(
+    wire: &mut ClientWire,
+    buf: SliceMut<u8>,
+    to: Duration,
+    ctx: &Context
+): usize fails HttpError {
+    if let r = (*ctx).reason() {
+        return err(HttpError::from_reason(r));
+    }
+    let step_ctx = (*ctx).with_timeout(to);
+    let rop = async_tcp::read(wire, buf);
+    match await task::select(move rop, step_ctx.done()) {
+        .left { value } => {
+            return match value {
+                ok(n) => ok(n),
+                err(e) => err(io_err_to_http(e)),
+            };
+        },
+        .right { value } => {
+            return err(HttpError::from_reason(value));
+        },
+    }
+}
+
+enum AsyncStreamTransport {
+    h1 {
+        pub wire: ClientWire,
+        pub parser: H1StreamParser,
+        pub server_keep_alive: bool,
+        pub eof_closed: bool,
+    },
+    h2 { pub wire: ClientWire, pub engine: H2ClientEngine, },
+}
+
+/// Async streaming HTTP response returned by `AsyncClient.send_stream`.
+///
+/// Owns the underlying async HTTP/1.1 or HTTP/2 connection lease until `finish(ctx)` returns a
+/// clean idle connection to `AsyncClient`'s pool or `drop` closes an abandoned connection cleanly
+/// without blocking or draining.
+pub struct AsyncStreamingResponse {
+    status_code: u16;
+    http_ver: String;
+    headers_val: Headers;
+    trailers_val: Headers;
+    content_len: u64?;
+    max_bytes: u64;
+    bytes_read: u64;
+    eof: bool;
+    failed: bool;
+    max_idle_per_host: usize;
+    read_timeout: Duration;
+    dl: Instant?;
+    key: AsyncPoolKey;
+    pool: AtomicShared<Mutex<AsyncConnPool>>;
+    transport: AsyncStreamTransport?;
+}
+
+drop fn AsyncStreamingResponse(self: &mut AsyncStreamingResponse) {
+    // Drops any unconsumed transport immediately without blocking drain or pool return.
+    self.transport = null;
+}
+
+/// HTTP response status code (`100..=599`).
+pub fn AsyncStreamingResponse.status(): u16 {
+    return self.status_code;
+}
+
+/// Response headers parsed before the body was read.
+pub fn AsyncStreamingResponse.headers(): &Headers {
+    return &self.headers_val;
+}
+
+/// Response trailers captured after EOF is reached.
+pub fn AsyncStreamingResponse.trailers(): &Headers {
+    return &self.trailers_val;
+}
+
+/// Declared `Content-Length` if present and valid (null for chunked or unknown length).
+pub fn AsyncStreamingResponse.content_length(): u64? {
+    return self.content_len;
+}
+
+/// Negotiated HTTP wire protocol version (`"HTTP/1.0"`, `"HTTP/1.1"`, or `"HTTP/2"`).
+pub fn AsyncStreamingResponse.http_version(): StringView {
+    return self.http_ver.view();
+}
+
+/// Reads the next chunk of decoded response body bytes into caller-owned `dst`.
+/// Returns `0` once EOF is reached and `trailers()` is populated.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, limit violation, truncated framing, or I/O error.
+@task::local
+pub async mut fn AsyncStreamingResponse.read_chunk(
+    ctx: &Context,
+    dst: SliceMut<u8>
+): usize fails HttpError {
+    if (self.failed) {
+        return err(HttpError::with_detail(.protocol, "streaming response already failed"));
+    }
+    if (self.eof || dst.len() == 0) {
+        return ok(0);
+    }
+    let sc = await task::current_scope();
+    if let r = (*ctx).reason() {
+        self.failed = true;
+        self.transport = null;
+        return err(HttpError::from_reason(r));
+    }
+    match check_deadline_and_scope(self.dl, &sc) {
+        ok() => {},
+        err(e) => {
+            self.failed = true;
+            self.transport = null;
+            return err(e);
+        },
+    }
+    var tr = if let t = memory::replace(
+        &mut self.transport,
+        null
+    ) {
+        move t
+    } else {
+        self.failed = true;
+        return err(
+            HttpError::with_detail(.protocol, "streaming response transport unavailable")
+        );
+    };
+
+    var rx_buf = ArrayList<u8>::new();
+    rx_buf.resize(READ_CHUNK_BYTES, 0);
+
+    match &mut tr {
+        .h1 { wire, parser, server_keep_alive: _, eof_closed } => {
+            while (true) {
+                if let r = (*ctx).reason() {
+                    self.failed = true;
+                    return err(HttpError::from_reason(r));
+                }
+                match check_deadline_and_scope(self.dl, &sc) {
+                    ok() => {},
+                    err(e) => {
+                        self.failed = true;
+                        return err(e);
+                    },
+                }
+                var got: usize = 0;
+                var done = false;
+                var perr: HttpError? = null;
+                match (*parser).poll_body_chunk(dst) {
+                    ok(pair) => {
+                        got = pair.0;
+                        done = pair.1;
+                    },
+                    err(e) => {
+                        perr = move e;
+                    },
+                }
+                if let e = move perr {
+                    self.failed = true;
+                    return err(e);
+                }
+                if (got > 0) {
+                    let g64 = got as u64;
+                    if (g64 > self.max_bytes || self.bytes_read > self.max_bytes - g64) {
+                        self.failed = true;
+                        return err(
+                            HttpError::with_detail(
+                                .body_too_large,
+                                "HTTP response body exceeds max_response_bytes"
+                            )
+                        );
+                    }
+                    self.bytes_read += g64;
+                }
+                if (done) {
+                    self.trailers_val = (*parser).take_trailers();
+                    self.eof = true;
+                    self.transport = move tr;
+                    return ok(got);
+                }
+                if (got > 0) {
+                    self.transport = move tr;
+                    return ok(got);
+                }
+                let rto = effective_step_timeout(self.read_timeout, self.dl);
+                var n: usize = 0;
+                var rerr: HttpError? = null;
+                match await read_wire_ctx_timed(wire, rx_buf.as_mut_slice(), rto, ctx) {
+                    ok(rv) => {
+                        n = rv;
+                    },
+                    err(e) => {
+                        rerr = move e;
+                    },
+                }
+                if let e = move rerr {
+                    self.failed = true;
+                    return err(e);
+                }
+                if (n == 0) {
+                    *eof_closed = true;
+                    if let fe = (*parser).finish_eof() {
+                        self.failed = true;
+                        return err(fe);
+                    }
+                    self.trailers_val = (*parser).take_trailers();
+                    self.eof = true;
+                    self.transport = move tr;
+                    return ok(0);
+                }
+                (*parser).feed(rx_buf.as_slice()[0..n]);
+            }
+        },
+        .h2 { wire, engine } => {
+            var tx_buf = ArrayList<u8>::new();
+            while (true) {
+                if let r = (*ctx).reason() {
+                    self.failed = true;
+                    return err(HttpError::from_reason(r));
+                }
+                match check_deadline_and_scope(self.dl, &sc) {
+                    ok() => {},
+                    err(e) => {
+                        self.failed = true;
+                        return err(e);
+                    },
+                }
+                if ((*engine).has_buffered_body()) {
+                    let got = (*engine).drain_body(dst);
+                    if (got > 0) {
+                        let g64 = got as u64;
+                        if (g64 > self.max_bytes || self.bytes_read > self.max_bytes - g64) {
+                            self.failed = true;
+                            return err(
+                                HttpError::with_detail(
+                                    .body_too_large,
+                                    "HTTP/2 response body exceeds max_response_bytes"
+                                )
+                            );
+                        }
+                        self.bytes_read += g64;
+                    }
+                    if (
+                        !(*engine).has_buffered_body() && (*engine).is_stream_done()
+                    ) {
+                        if let e = (*engine).check_finish_error() {
+                            self.failed = true;
+                            return err(e);
+                        }
+                        tx_buf.clear();
+                        var drain_ok = true;
+                        match (*engine).drain_tx(&mut tx_buf, H2_ASYNC_FLUSH_CAP, false) {
+                            ok(_) => {},
+                            // Stream already finished; mark connection unreusable so pool never reuses it.
+                            err(_) => {
+                                drain_ok = false;
+                                (*engine).mark_unreusable();
+                            },
+                        }
+                        if (drain_ok && !tx_buf.is_empty()) {
+                            let wto = effective_step_timeout(self.read_timeout, self.dl);
+                            if let _we = await write_all_wire_timed(
+                                wire,
+                                tx_buf.as_slice(),
+                                wto
+                            ) {
+                                (*engine).mark_unreusable();
+                            } else if let _fe = await flush_wire_timed(wire, wto) {
+                                (*engine).mark_unreusable();
+                            }
+                        }
+                        self.trailers_val = (*engine).take_trailers();
+                        self.eof = true;
+                    }
+                    self.transport = move tr;
+                    return ok(got);
+                }
+                if let e = (*engine).check_active_error((*engine).active_stream_id()) {
+                    self.failed = true;
+                    return err(e);
+                }
+                if ((*engine).is_stream_done()) {
+                    if let e = (*engine).check_finish_error() {
+                        self.failed = true;
+                        return err(e);
+                    }
+                    tx_buf.clear();
+                    var drain_ok = true;
+                    match (*engine).drain_tx(&mut tx_buf, H2_ASYNC_FLUSH_CAP, false) {
+                        ok(_) => {},
+                        // Stream already finished; mark connection unreusable so pool never reuses it.
+                        err(_) => {
+                            drain_ok = false;
+                            (*engine).mark_unreusable();
+                        },
+                    }
+                    if (drain_ok && !tx_buf.is_empty()) {
+                        let wto = effective_step_timeout(self.read_timeout, self.dl);
+                        if let _we = await write_all_wire_timed(
+                            wire,
+                            tx_buf.as_slice(),
+                            wto
+                        ) {
+                            (*engine).mark_unreusable();
+                        } else if let _fe = await flush_wire_timed(wire, wto) {
+                            (*engine).mark_unreusable();
+                        }
+                    }
+                    self.trailers_val = (*engine).take_trailers();
+                    self.eof = true;
+                    self.transport = move tr;
+                    return ok(0);
+                }
+                tx_buf.clear();
+                var d_err: HttpError? = null;
+                match (*engine).drain_tx(&mut tx_buf, H2_ASYNC_FLUSH_CAP, false) {
+                    ok(_) => {},
+                    err(de) => {
+                        d_err = move de;
+                    },
+                }
+                if let de = move d_err {
+                    (*engine).mark_unreusable();
+                    self.failed = true;
+                    return err(de);
+                }
+                if (!tx_buf.is_empty()) {
+                    let wto = effective_step_timeout(self.read_timeout, self.dl);
+                    if let we = await write_all_wire_timed(wire, tx_buf.as_slice(), wto) {
+                        self.failed = true;
+                        return err(we);
+                    }
+                    if let fe = await flush_wire_timed(wire, wto) {
+                        self.failed = true;
+                        return err(fe);
+                    }
+                }
+                let rto = effective_step_timeout(self.read_timeout, self.dl);
+                var n: usize = 0;
+                var rerr: HttpError? = null;
+                match await read_wire_ctx_timed(wire, rx_buf.as_mut_slice(), rto, ctx) {
+                    ok(rv) => {
+                        n = rv;
+                    },
+                    err(e) => {
+                        rerr = move e;
+                    },
+                }
+                if let e = move rerr {
+                    self.failed = true;
+                    return err(e);
+                }
+                if (n == 0) {
+                    self.failed = true;
+                    return err(
+                        HttpError::with_detail(.protocol, "unexpected EOF on HTTP/2 connection")
+                    );
+                }
+                if let fe = (*engine).feed(rx_buf.as_slice()[0..n]) {
+                    self.failed = true;
+                    return err(fe);
+                }
+            }
+        },
+    }
+}
+
+/// Streams the remaining response body into `writer` using a fixed 8 KiB buffer,
+/// failing with `.body_too_large` if total copied bytes exceed `max_bytes`.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, limit violation, framing failure, or writer error.
+@task::local
+pub async mut fn AsyncStreamingResponse.copy_to<ref W: io_stream::Write>(
+    ctx: &Context,
+    writer: &mut W,
+    max_bytes: u64
+): u64 fails HttpError {
+    var buf = ArrayList<u8>::new();
+    buf.resize(READ_CHUNK_BYTES, 0);
+    var total: u64 = 0;
+    while (true) {
+        let n = try await self.read_chunk(ctx, buf.as_mut_slice());
+        if (n == 0) {
+            return ok(total);
+        }
+        let n64 = n as u64;
+        if (n64 > max_bytes || total > max_bytes - n64) {
+            self.failed = true;
+            self.transport = null;
+            return err(
+                HttpError::with_detail(.body_too_large, "streamed response exceeded max_bytes")
+            );
+        }
+        match io_stream::write_all(writer, buf.as_slice()[0..n]) {
+            ok() => {},
+            err(e) => {
+                self.failed = true;
+                self.transport = null;
+                return err(io_err_to_http(e));
+            },
+        }
+        total += n64;
+    }
+}
+
+/// Streams the remaining response body into a dynamic `&mut io::Write`.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, limit violation, framing failure, or writer error.
+@task::local
+pub async mut fn AsyncStreamingResponse.copy_to_writer(
+    ctx: &Context,
+    writer: &mut io_stream::Write,
+    max_bytes: u64
+): u64 fails HttpError {
+    var wr = io_stream::WriteRef::new(move writer);
+    return await self.copy_to<io_stream::WriteRef>(ctx, &mut wr, max_bytes);
+}
+
+/// Verifies framing completion, drains unread bytes only up to the bounded 64 KiB reuse
+/// threshold (closing instead of blocking unboundedly), and returns a clean idle HTTP/1.1 or
+/// HTTP/2 connection back to `AsyncClient`'s pool.
+///
+/// @fails Returns `HttpError` on truncated framing, protocol error, or prior read failure.
+@task::local
+pub async mut fn AsyncStreamingResponse.finish(ctx: &Context) fails HttpError {
+    if (self.failed) {
+        self.transport = null;
+        return err(HttpError::with_detail(.protocol, "streaming response failed"));
+    }
+    var drained_overflow = false;
+    if (!self.eof) {
+        var dbuf = ArrayList<u8>::new();
+        dbuf.resize(READ_CHUNK_BYTES, 0);
+        var drained: usize = 0;
+        while (!self.eof) {
+            if (drained >= STREAM_DRAIN_LIMIT) {
+                drained_overflow = true;
+                break;
+            }
+            let rem = STREAM_DRAIN_LIMIT - drained;
+            let want = if (rem < READ_CHUNK_BYTES) { rem } else { READ_CHUNK_BYTES };
+            let n = try await self.read_chunk(ctx, dbuf.as_mut_slice()[0..want]);
+            if (n == 0) {
+                break;
+            }
+            drained += n;
+        }
+    }
+    let tr_opt = memory::replace(&mut self.transport, null);
+    if (drained_overflow || !self.eof || self.failed || (*ctx).is_done()) {
+        return ok();
+    }
+    if let tr = move tr_opt {
+        let key = AsyncPoolKey {
+            scheme: String::from(self.key.scheme.view()),
+            host: String::from(self.key.host.view()),
+            port: self.key.port,
+        };
+        match move tr {
+            .h1 { wire, parser, server_keep_alive, eof_closed } => {
+                let wire_clean = match &wire {
+                    .tcp { s } => async_tcp_is_clean_idle_const(s),
+                    .tls {
+                        s
+                    } => !(*s).has_buffered_input() && async_tcp_is_clean_idle_const(
+                        (*s).get_ref()
+                    ),
+                };
+                let ka = server_keep_alive && !eof_closed && parser.should_keep_alive() &&
+                    !parser.needs_eof() && !parser.has_pending_bytes() && wire_clean &&
+                    self.max_idle_per_host > 0;
+                if (ka) {
+                    match move wire {
+                        .tcp { s } => {
+                            checkin_async_pool(
+                                &self.pool,
+                                self.max_idle_per_host,
+                                move key,
+                                AsyncPooledTransport::h1_tcp { stream: move s }
+                            );
+                        },
+                        .tls { s } => {
+                            checkin_async_pool(
+                                &self.pool,
+                                self.max_idle_per_host,
+                                move key,
+                                AsyncPooledTransport::h1_tls { stream: move s }
+                            );
+                        },
+                    }
+                }
+            },
+            .h2 { wire, engine } => {
+                if (engine.is_reusable() && self.max_idle_per_host > 0) {
+                    if let tls_s = take_tls_from_wire(move wire) {
+                        if (async_tcp_is_clean_idle_const(tls_s.get_ref())) {
+                            checkin_async_pool(
+                                &self.pool,
+                                self.max_idle_per_host,
+                                move key,
+                                AsyncPooledTransport::h2_tls {
+                                    conn: AsyncH2Conn { tls: move tls_s, engine: move engine },
+                                }
+                            );
+                        }
+                    }
+                }
+            },
+        }
+    }
+    return ok();
+}
+
+fn build_h1_async_stream_response(
+    client: &AsyncClient,
+    head: H1StreamHead,
+    wire: ClientWire,
+    parser: H1StreamParser,
+    dl: Instant?,
+    key: AsyncPoolKey
+): AsyncStreamingResponse {
+    let H1StreamHead { status, version_minor, headers, keep_alive, has_body } = move head;
+    let cl = parse_content_length(&headers);
+    let ver = if (version_minor == 0) {
+        String::from("HTTP/1.0")
+    } else {
+        String::from("HTTP/1.1")
+    };
+    return AsyncStreamingResponse {
+        status_code: status.code,
+        http_ver: move ver,
+        headers_val: move headers,
+        trailers_val: Headers::new(),
+        content_len: cl,
+        max_bytes: (*client).config.max_response_bytes as u64,
+        bytes_read: 0,
+        eof: !has_body,
+        failed: false,
+        max_idle_per_host: (*client).config.max_idle_per_host,
+        read_timeout: (*client).config.read_timeout,
+        dl: dl,
+        key: move key,
+        pool: (*client).pool.clone(),
+        transport: AsyncStreamTransport::h1 {
+            wire: move wire,
+            parser: move parser,
+            server_keep_alive: keep_alive,
+            eof_closed: false,
+        },
+    };
+}
+
+@task::local
+async fn AsyncClient.begin_stream_attempt(
+    ctx: &Context,
+    req: &mut ClientRequest,
+    parsed: &ParsedUrl,
+    transport: AsyncPooledTransport,
+    dl: Instant?,
+    sc: &task::Scope,
+    progress: &mut AttemptProgress
+): AsyncStreamingResponse fails HttpError {
+    var tr = move transport;
+    let is_head = (*req).method == Method::head;
+    let want_ka = self.config.max_idle_per_host > 0;
+    let key = make_pool_key(parsed);
+
+    var h1_tcp_opt: async_tcp::AsyncTcpStream? = null;
+    var h1_tls_opt: async_tls::AsyncTlsStream<async_tcp::AsyncTcpStream>? = null;
+    var h2_opt: AsyncH2Conn? = null;
+    match move tr {
+        .h1_tcp { stream } => {
+            h1_tcp_opt = move stream;
+        },
+        .h1_tls { stream } => {
+            h1_tls_opt = move stream;
+        },
+        .h2_tls { conn } => {
+            h2_opt = move conn;
+        },
+    }
+
+    var h1_wire_opt: ClientWire? = null;
+    if let s = move h1_tcp_opt {
+        h1_wire_opt = ClientWire::tcp { s: move s };
+    } else if let s = move h1_tls_opt {
+        h1_wire_opt = ClientWire::tls { s: move s };
+    }
+    if let wire_init = move h1_wire_opt {
+        var wire = move wire_init;
+        let req_wire = try serialize_h1_request(req, parsed, want_ka);
+        let wto = effective_step_timeout(self.config.read_timeout, dl);
+        progress.write_attempted = true;
+        if let we = await write_all_wire_timed(
+            &mut wire,
+            req_wire.bytes.as_slice(),
+            wto
+        ) {
+            return err(we);
+        }
+        if let fe = await flush_wire_timed(&mut wire, wto) {
+            return err(fe);
+        }
+        var parser = H1StreamParser::new(
+            self.config.max_header_bytes,
+            self.config.max_header_count,
+            self.config.max_response_bytes as u64,
+            is_head
+        );
+        var rx_buf = ArrayList<u8>::new();
+        rx_buf.resize(READ_CHUNK_BYTES, 0);
+        var head_opt: H1StreamHead? = null;
+        while (true) {
+            try check_deadline_and_scope(dl, sc);
+            var ph_err: HttpError? = null;
+            match parser.poll_head() {
+                ok(ho) => {
+                    if let h = move ho {
+                        head_opt = move h;
+                        break;
+                    }
+                },
+                err(he) => {
+                    ph_err = move he;
+                },
+            }
+            if let e = move ph_err {
+                return err(e);
+            }
+            let rto = effective_step_timeout(self.config.read_timeout, dl);
+            let n = try await read_wire_ctx_timed(
+                &mut wire,
+                rx_buf.as_mut_slice(),
+                rto,
+                ctx
+            );
+            if (n == 0) {
+                if let fe = parser.finish_eof() {
+                    return err(fe);
+                }
+                return err(
+                    HttpError::with_detail(.protocol, "unexpected EOF reading response headers")
+                );
+            }
+            progress.saw_response = true;
+            parser.feed(rx_buf.as_slice()[0..n]);
+        }
+        let head = if let h = move head_opt {
+            move h
+        } else {
+            return err(HttpError::of(.protocol));
+        };
+        return ok(
+            build_h1_async_stream_response(
+                self,
+                move head,
+                move wire,
+                move parser,
+                dl,
+                move key
+            )
+        );
+    }
+
+    if let c = move h2_opt {
+        var split = split_h2_conn(move c);
+        let split_tls = if let t = split.take_tls() {
+            move t
+        } else {
+            return err(HttpError::of(.io));
+        };
+        var engine = if let e = split.take_engine() {
+            move e
+        } else {
+            return err(HttpError::of(.io));
+        };
+        discard move split;
+        var wire = ClientWire::tls { s: move split_tls };
+        let sid = try engine.submit_request(req, parsed, &self.config, false, null);
+        let sensitive = (*req).headers.has_sensitive();
+        var tx = RequestWire::empty(sensitive);
+        let tx_buf = &mut tx.bytes;
+        var rx_buf = ArrayList<u8>::new();
+        rx_buf.resize(READ_CHUNK_BYTES, 0);
+
+        while (!engine.is_headers_ready()) {
+            try check_deadline_and_scope(dl, sc);
+            tx_buf.clear();
+            match engine.drain_tx(tx_buf, H2_ASYNC_FLUSH_CAP, sensitive) {
+                ok(_) => {},
+                err(de) => {
+                    engine.clear_req_body();
+                    engine.mark_unreusable();
+                    return err(de);
+                },
+            }
+            if (!tx_buf.is_empty()) {
+                let wto = effective_step_timeout(self.config.read_timeout, dl);
+                progress.write_attempted = true;
+                if let we = await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto) {
+                    engine.clear_req_body();
+                    return err(we);
+                }
+                if let fe = await flush_wire_timed(&mut wire, wto) {
+                    engine.clear_req_body();
+                    return err(fe);
+                }
+            }
+            if let e = engine.check_active_error(sid) {
+                engine.clear_req_body();
+                return err(e);
+            }
+            if (engine.is_headers_ready()) {
+                break;
+            }
+            let rto = effective_step_timeout(self.config.read_timeout, dl);
+            let n = try await read_wire_ctx_timed(
+                &mut wire,
+                rx_buf.as_mut_slice(),
+                rto,
+                ctx
+            );
+            if (n == 0) {
+                engine.clear_req_body();
+                return err(
+                    HttpError::with_detail(.protocol, "unexpected EOF on HTTP/2 connection")
+                );
+            }
+            if let fe = engine.feed(rx_buf.as_slice()[0..n]) {
+                if (engine.saw_progress()) {
+                    progress.saw_response = true;
+                }
+                engine.clear_req_body();
+                return err(fe);
+            }
+            if (engine.saw_progress()) {
+                progress.saw_response = true;
+            }
+            if let e = engine.check_active_error(sid) {
+                engine.clear_req_body();
+                return err(e);
+            }
+        }
+        engine.clear_req_body();
+        if (engine.is_stream_done()) {
+            if let e = engine.check_finish_error() {
+                return err(e);
+            }
+            tx_buf.clear();
+            var drain_ok = true;
+            match engine.drain_tx(tx_buf, H2_ASYNC_FLUSH_CAP, sensitive) {
+                ok(_) => {},
+                // Stream already finished; mark connection unreusable so pool never reuses it.
+                err(_) => {
+                    drain_ok = false;
+                    engine.mark_unreusable();
+                },
+            }
+            if (drain_ok && !tx_buf.is_empty()) {
+                let wto = effective_step_timeout(self.config.read_timeout, dl);
+                if let _we = await write_all_wire_timed(&mut wire, tx_buf.as_slice(), wto) {
+                    engine.mark_unreusable();
+                } else if let _fe = await flush_wire_timed(&mut wire, wto) {
+                    engine.mark_unreusable();
+                }
+            }
+        }
+        let headers = engine.take_headers();
+        let cl = parse_content_length(&headers);
+        let eof = engine.is_stream_done() && !engine.has_buffered_body();
+        let trailers = if (eof) { engine.take_trailers() } else { Headers::new() };
+        let code = engine.status_code();
+        return ok(
+            AsyncStreamingResponse {
+                status_code: code,
+                http_ver: String::from("HTTP/2"),
+                headers_val: move headers,
+                trailers_val: move trailers,
+                content_len: cl,
+                max_bytes: self.config.max_response_bytes as u64,
+                bytes_read: 0,
+                eof: eof,
+                failed: false,
+                max_idle_per_host: self.config.max_idle_per_host,
+                read_timeout: self.config.read_timeout,
+                dl: dl,
+                key: move key,
+                pool: self.pool.clone(),
+                transport: AsyncStreamTransport::h2 { wire: move wire, engine: move engine },
+            }
+        );
+    }
+
+    return err(HttpError::of(.io));
+}
+
+/// Sends `req` asynchronously under `ctx` and ambient `task::Scope`, returning an
+/// `AsyncStreamingResponse` as soon as response headers are parsed without buffering the body.
+///
+/// @fails Returns `HttpError` on cancellation, timeout, invalid URL/headers, TLS/protocol failure, or I/O error.
+@task::local
+pub async fn AsyncClient.send_stream(
+    ctx: &Context,
+    req: ClientRequest
+): AsyncStreamingResponse fails HttpError {
+    match (*ctx).check() {
+        ok() => {},
+        err(e) => {
+            return err(io_err_to_http(e));
+        },
+    }
+    let sc = await task::current_scope();
+    var dl: Instant? = sc.deadline();
+    if let cd = (*ctx).deadline() {
+        if let cur = dl {
+            if (cd < cur) {
+                dl = cd;
+            }
+        } else {
+            dl = cd;
+        }
+    }
+    if let tot = Instant::now().checked_add(self.config.total_timeout) {
+        if let cur = dl {
+            if (tot < cur) {
+                dl = tot;
+            }
+        } else {
+            dl = tot;
+        }
+    }
+    try check_deadline_and_scope(dl, &sc);
+
+    var cur_req = move req;
+    var parsed = try parse_url(cur_req.url.view());
+    if let host = cur_req.headers.get("host") {
+        if (host.byte_len() == 0) {
+            return err(HttpError::with_detail(.invalid_header, "invalid Host header"));
+        }
+        parsed.authority = String::from(host);
+        cur_req.headers.remove("host");
+    }
+    var hops: usize = 0;
+
+    while (true) {
+        try check_deadline_and_scope(dl, &sc);
+        if (self.tls_strict && parsed.base.scheme() != "https") {
+            let msg = if (hops > 0) {
+                "strict TLS policy rejects HTTPS-to-HTTP redirect downgrade"
+            } else {
+                "strict TLS policy rejects plaintext http:// URL"
+            };
+            return err(HttpError::with_detail(.protocol, msg));
+        }
+        let key = make_pool_key(&parsed);
+        let is_https = parsed.base.scheme() == "https";
+        var resp_opt: AsyncStreamingResponse? = null;
+        if let pooled = self.checkout_transport(&key, is_https) {
+            var progress = AttemptProgress::new();
+            var attempt_err: HttpError? = null;
+            match await self.begin_stream_attempt(
+                ctx,
+                &mut cur_req,
+                &parsed,
+                move pooled,
+                dl,
+                &sc,
+                &mut progress
+            ) {
+                ok(r) => {
+                    resp_opt = move r;
+                },
+                err(e) => {
+                    attempt_err = move e;
+                },
+            }
+            if let e = move attempt_err {
+                if (!progress.retry_pooled(cur_req.method, e.kind)) {
+                    return err(e);
+                }
+                try check_deadline_and_scope(dl, &sc);
+            }
+        }
+        var resp = if let r = move resp_opt {
+            move r
+        } else {
+            try check_deadline_and_scope(dl, &sc);
+            let fresh = try await self.open_transport(&parsed, dl, &sc);
+            var fresh_progress = AttemptProgress::new();
+            try await self.begin_stream_attempt(
+                ctx,
+                &mut cur_req,
+                &parsed,
+                move fresh,
+                dl,
+                &sc,
+                &mut fresh_progress
+            )
+        };
+        let follow = follow_redirect_head(
+            &mut cur_req,
+            &mut parsed,
+            resp.status(),
+            resp.headers(),
+            self.config.redirect,
+            hops,
+            false
+        );
+        var should_follow = false;
+        var follow_err: HttpError? = null;
+        match move follow {
+            ok(yes) => {
+                should_follow = yes;
+            },
+            err(e) => {
+                follow_err = move e;
+            },
+        }
+        if let e = move follow_err {
+            discard move resp;
+            return err(e);
+        }
+        if (!should_follow) {
+            return ok(resp);
+        }
+        discard await resp.finish(ctx);
+        hops += 1;
+    }
 }

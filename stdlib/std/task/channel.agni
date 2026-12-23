@@ -27,6 +27,7 @@ struct SendWaiter {
 struct ChannelState<T: Transfer> {
     queue: Deque<T>;
     capacity: usize; // 0 = unbounded, >0 = bounded capacity
+    reserved: usize;
     senders: usize;
     closed: bool;
     recv_waker: Waker?;
@@ -53,17 +54,39 @@ pub struct Channel<T: Transfer> {
     pub receiver: Receiver<T>;
 }
 
-/// `send` / `try_send` found the receiver closed; returns the unsent value.
+/// `send` / `try_send` failed (receiver closed or send cancelled); returns the unsent value.
 pub struct ChannelSendError<T>: fmt::Describe {
     /// Value that could not be delivered.
     pub value: T;
+    /// True when the send was cancelled; false when the receiver closed/dropped.
+    pub cancelled: bool;
 }
 
 ChannelSendError<T: Copy> impl Copy;
 
-/// Human-readable description of a closed async channel send error (`fmt::Describe`).
+/// Human-readable description of a failed async channel send error (`fmt::Describe`).
 pub fn ChannelSendError.description(): StringView {
-    return "async channel receiver closed";
+    return if (self.cancelled) {
+        "async channel send cancelled"
+    } else {
+        "async channel receiver closed"
+    };
+}
+
+/// Failure reason returned by `ReserveOp`.
+pub enum ReserveError: fmt::Describe, Copy {
+    /// The receiving end was closed before a slot could be reserved.
+    closed,
+    /// The polling context was cancelled or its deadline expired.
+    cancelled,
+}
+
+/// Human-readable description of a channel slot reservation error (`fmt::Describe`).
+pub fn ReserveError.description(): StringView {
+    return match *self {
+        .closed => "async channel receiver closed",
+        .cancelled => "async channel reserve cancelled",
+    };
 }
 
 /// `try_send` failed because the channel is full or closed.
@@ -101,16 +124,36 @@ pub fn ChannelTryRecvError.description(): StringView {
     };
 }
 
+/// Move-only permit holding one reserved channel slot (`Sender.reserve()`).
+/// Dropping unused releases the slot and wakes the next waiting sender.
+pub struct SendPermit<T: Transfer>: not Copy {
+    state: AtomicShared<Mutex<ChannelState<T>>>;
+    sender: Sender<T>?;
+    active: bool;
+}
+
 /// Async send operation (`Operation<Output = ChannelSendError<T>?>`, `null` on success).
 pub struct SendOp<T: Transfer>: task::Operation {
     state: AtomicShared<Mutex<ChannelState<T>>>;
     sender: Sender<T>?;
     value: T?;
     waiter_id: u64;
+    cancel_hook: task::CancelHook?;
     done: bool;
 }
 
 type SendOp::Output = ChannelSendError<T>?;
+
+/// Async slot-reservation operation (`Operation<Output = Result<SendPermit<T>, ReserveError>>`).
+pub struct ReserveOp<T: Transfer>: task::Operation {
+    state: AtomicShared<Mutex<ChannelState<T>>>;
+    sender: Sender<T>?;
+    waiter_id: u64;
+    cancel_hook: task::CancelHook?;
+    done: bool;
+}
+
+type ReserveOp::Output = Result<SendPermit<T>, ReserveError>;
 
 /// Async receive operation (`Operation<Output = T?>`).
 pub struct RecvOp<T: Transfer>: task::Operation {
@@ -142,6 +185,7 @@ fn new_channel<T: Transfer>(capacity: usize): Channel<T> {
             ChannelState<T> {
                 queue: Deque<T>::new(),
                 capacity: capacity,
+                reserved: 0,
                 senders: 1,
                 closed: false,
                 recv_waker: null,
@@ -181,7 +225,7 @@ pub fn Sender.try_send(value: T) fails ChannelTrySendError<T> {
         if (st.closed) {
             return err(ChannelTrySendError<T> { value: move value, disconnected: true });
         }
-        if (st.capacity != 0 && st.queue.len() >= st.capacity) {
+        if (st.capacity != 0 && st.queue.len() + st.reserved >= st.capacity) {
             return err(ChannelTrySendError<T> { value: move value, disconnected: false });
         }
         st.queue.push_back(move value);
@@ -201,8 +245,78 @@ pub fn Sender.send(value: T): SendOp<T> {
         sender: move keepalive,
         value: move value,
         waiter_id: 0,
+        cancel_hook: null,
         done: false,
     };
+}
+
+/// Returns an `Operation` reserving one channel slot asynchronously without committing a value yet.
+/// On cancellation before a slot is reserved, no value is lost or dropped.
+pub fn Sender.reserve(): ReserveOp<T> {
+    let keepalive = self.clone();
+    return ReserveOp<T> {
+        state: self.state.clone(),
+        sender: move keepalive,
+        waiter_id: 0,
+        cancel_hook: null,
+        done: false,
+    };
+}
+
+/// Commits `value` synchronously into the reserved slot without blocking.
+/// @fails Returns `value` in `ChannelSendError` if the receiver closed after reservation.
+pub move fn SendPermit.send(value: T) fails ChannelSendError<T> {
+    assert(self.active, "task::channel::SendPermit used after commit");
+    self.active = false;
+    var wake_recv: Waker? = null;
+    var unsent: T? = null;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        if (st.capacity != 0 && st.reserved > 0) {
+            st.reserved -= 1;
+        }
+        if (st.closed) {
+            unsent = move value;
+        } else {
+            st.queue.push_back(move value);
+            wake_recv = memory_core::replace(&mut st.recv_waker, null);
+        }
+    }
+    self.sender = null;
+    if let back = move unsent {
+        return err(ChannelSendError<T> { value: move back, cancelled: false });
+    }
+    if let wk = move wake_recv {
+        wk.wake();
+    }
+    return ok();
+}
+
+/// Releases an unused reserved slot and wakes the next waiting sender outside the lock.
+drop fn SendPermit(self: &mut SendPermit<T>) {
+    if (!self.active) {
+        self.sender = null;
+        return;
+    }
+    self.active = false;
+    var wake_send: Waker? = null;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        if (st.capacity != 0 && st.reserved > 0) {
+            st.reserved -= 1;
+        }
+        if (
+            !st.closed && st.capacity != 0 && st.queue.len() + st.reserved < st.capacity
+        ) {
+            wake_send = wake_one_sender(st);
+        }
+    }
+    self.sender = null;
+    if let wk = move wake_send {
+        wk.wake();
+    }
 }
 
 /// Clones this sender handle, keeping the channel open while any clone remains live.
@@ -241,7 +355,9 @@ pub fn Receiver.try_recv(): T fails ChannelTryRecvError {
         let st = guard.get_mut();
         if let val = st.queue.pop_front() {
             out = move val;
-            wake_send = wake_one_sender(st);
+            if (st.capacity != 0 && st.queue.len() + st.reserved < st.capacity) {
+                wake_send = wake_one_sender(st);
+            }
         } else {
             if (st.senders == 0) {
                 return err(.disconnected);
@@ -310,15 +426,109 @@ fn remove_send_waiter<T: Transfer>(st: &mut ChannelState<T>, waiter_id: u64) {
     }
 }
 
-/// Polls send readiness; wakes a waiting receiver once on enqueue.
+fn remove_send_waiter_and_forward<T: Transfer>(
+    st: &mut ChannelState<T>,
+    waiter_id: u64
+): Waker? {
+    if (waiter_id == 0) {
+        return null;
+    }
+    var was_woken = false;
+    var i: usize = 0;
+    while (i < st.send_waiters.len()) {
+        if (st.send_waiters[i].id == waiter_id) {
+            let removed = st.send_waiters.remove(i);
+            was_woken = removed.woken;
+            break;
+        }
+        i += 1;
+    }
+    if (
+        was_woken && !st.closed && st.capacity != 0 && st.queue.len() + st.reserved < st.capacity
+    ) {
+        return wake_one_sender(st);
+    }
+    return null;
+}
+
+fn upsert_send_waiter<T: Transfer>(
+    st: &mut ChannelState<T>,
+    waiter_id: &mut u64,
+    waker: &Waker
+) {
+    if (*waiter_id == 0) {
+        let id = st.next_waiter_id;
+        st.next_waiter_id += 1;
+        st.send_waiters.push(SendWaiter { id: id, waker: waker.clone(), woken: false });
+        *waiter_id = id;
+        return;
+    }
+    var i: usize = 0;
+    while (i < st.send_waiters.len()) {
+        if (st.send_waiters[i].id == *waiter_id) {
+            st.send_waiters[i].woken = false;
+            var replace_waker = true;
+            if let existing = &st.send_waiters[i].waker {
+                if (existing.will_wake(waker)) {
+                    replace_waker = false;
+                }
+            }
+            if (replace_waker) {
+                st.send_waiters[i].waker = waker.clone();
+            }
+            return;
+        }
+        i += 1;
+    }
+    let id = st.next_waiter_id;
+    st.next_waiter_id += 1;
+    st.send_waiters.push(SendWaiter { id: id, waker: waker.clone(), woken: false });
+    *waiter_id = id;
+}
+
+fn cancel_send_op<T: Transfer>(pin op: &mut SendOp<T>): task::Poll<ChannelSendError<T>?> {
+    var wake_next: Waker? = null;
+    if (op.waiter_id != 0) {
+        let wid = op.waiter_id;
+        op.waiter_id = 0;
+        {
+            var guard = op.state.get().lock();
+            wake_next = remove_send_waiter_and_forward(guard.get_mut(), wid);
+        }
+    }
+    op.cancel_hook = null;
+    op.done = true;
+    var unsent: T? = null;
+    /// SAFETY(confined): `op.value` is extracted once to return ownership to the caller on cancelled send.
+    unsafe {
+        unsent = memory_core::replace(&mut op.value, null);
+    }
+    if let wk = move wake_next {
+        wk.wake();
+    }
+    op.sender = null;
+    if let val = move unsent {
+        return task::Poll<ChannelSendError<T>?>::ready {
+            value: ChannelSendError<T> { value: move val, cancelled: true },
+        };
+    }
+    assert(false, "task::channel::SendOp missing pending value on cancel");
+    while (true) {}
+}
+
+/// Polls send readiness; wakes a waiting receiver once on enqueue and returns ownership on close/cancel.
 pub fn SendOp.poll(
     pin self: &mut Self,
     cx: &mut task::Cx
 ): task::Poll<ChannelSendError<T>?> {
     assert(!self.done, "task::channel::SendOp polled after completion");
+    if (cx.is_cancelled()) {
+        return cancel_send_op(self);
+    }
     var wake_recv: Waker? = null;
     var closed_unsent: T? = null;
     var was_closed = false;
+    var pending_now = false;
     {
         var guard = self.state.get().lock();
         let st = guard.get_mut();
@@ -331,7 +541,7 @@ pub fn SendOp.poll(
             unsafe {
                 closed_unsent = memory_core::replace(&mut self.value, null);
             }
-        } else if (st.capacity == 0 || st.queue.len() < st.capacity) {
+        } else if (st.capacity == 0 || st.queue.len() + st.reserved < st.capacity) {
             remove_send_waiter(st, self.waiter_id);
             self.waiter_id = 0;
             self.done = true;
@@ -343,40 +553,27 @@ pub fn SendOp.poll(
             }
             wake_recv = memory_core::replace(&mut st.recv_waker, null);
         } else {
-            if (self.waiter_id == 0) {
-                let id = st.next_waiter_id;
-                st.next_waiter_id += 1;
-                st.send_waiters.push(
-                    SendWaiter { id: id, waker: cx.waker().clone(), woken: false }
-                );
-                self.waiter_id = id;
-            } else {
-                var i: usize = 0;
-                while (i < st.send_waiters.len()) {
-                    if (st.send_waiters[i].id == self.waiter_id) {
-                        st.send_waiters[i].woken = false;
-                        var replace_waker = true;
-                        if let existing = &st.send_waiters[i].waker {
-                            if (existing.will_wake(cx.waker())) {
-                                replace_waker = false;
-                            }
-                        }
-                        if (replace_waker) {
-                            st.send_waiters[i].waker = cx.waker().clone();
-                        }
-                        break;
-                    }
-                    i += 1;
-                }
-            }
-            return task::Poll<ChannelSendError<T>?>::pending;
+            upsert_send_waiter(st, &mut self.waiter_id, cx.waker());
+            pending_now = true;
         }
     }
+    if (pending_now) {
+        if (cx.scope.has_state()) {
+            let wk = cx.waker().clone();
+            let rw = cx.reactor_waker();
+            self.cancel_hook = cx.scope.hook_waker(move wk, move rw);
+        }
+        if (cx.is_cancelled()) {
+            return cancel_send_op(self);
+        }
+        return task::Poll<ChannelSendError<T>?>::pending;
+    }
+    self.cancel_hook = null;
     if (was_closed) {
         self.sender = null;
         if let unsent = move closed_unsent {
             return task::Poll<ChannelSendError<T>?>::ready {
-                value: ChannelSendError<T> { value: move unsent },
+                value: ChannelSendError<T> { value: move unsent, cancelled: false },
             };
         }
         assert(false, "task::channel::SendOp missing pending value");
@@ -391,28 +588,119 @@ pub fn SendOp.poll(
 
 /// Removes an unfinished send waiter and passes room notification if already woken.
 drop fn SendOp(self: &mut SendOp<T>) {
+    self.cancel_hook = null;
     if (self.waiter_id == 0) {
         return;
     }
+    let wid = self.waiter_id;
+    self.waiter_id = 0;
     var wake_next: Waker? = null;
     {
         var guard = self.state.get().lock();
-        let st = guard.get_mut();
-        var was_woken = false;
-        var i: usize = 0;
-        while (i < st.send_waiters.len()) {
-            if (st.send_waiters[i].id == self.waiter_id) {
-                let removed = st.send_waiters.remove(i);
-                was_woken = removed.woken;
-                break;
-            }
-            i += 1;
-        }
-        if (was_woken && st.queue.len() < st.capacity) {
-            wake_next = wake_one_sender(st);
+        wake_next = remove_send_waiter_and_forward(guard.get_mut(), wid);
+    }
+    if let wk = move wake_next {
+        wk.wake();
+    }
+}
+
+fn cancel_reserve_op<T: Transfer>(
+    pin op: &mut ReserveOp<T>
+): task::Poll<Result<SendPermit<T>, ReserveError>> {
+    var wake_next: Waker? = null;
+    if (op.waiter_id != 0) {
+        let wid = op.waiter_id;
+        op.waiter_id = 0;
+        {
+            var guard = op.state.get().lock();
+            wake_next = remove_send_waiter_and_forward(guard.get_mut(), wid);
         }
     }
+    op.cancel_hook = null;
+    op.done = true;
+    if let wk = move wake_next {
+        wk.wake();
+    }
+    op.sender = null;
+    return task::Poll<Result<SendPermit<T>, ReserveError>>::ready { value: err(.cancelled), };
+}
+
+/// Polls slot reservation readiness, honoring cancellation and receiver close.
+pub fn ReserveOp.poll(
+    pin self: &mut Self,
+    cx: &mut task::Cx
+): task::Poll<Result<SendPermit<T>, ReserveError>> {
+    assert(!self.done, "task::channel::ReserveOp polled after completion");
+    if (cx.is_cancelled()) {
+        return cancel_reserve_op(self);
+    }
+    var reserved_now = false;
+    var closed_now = false;
+    var pending_now = false;
+    {
+        var guard = self.state.get().lock();
+        let st = guard.get_mut();
+        if (st.closed) {
+            remove_send_waiter(st, self.waiter_id);
+            self.waiter_id = 0;
+            closed_now = true;
+        } else if (st.capacity == 0 || st.queue.len() + st.reserved < st.capacity) {
+            remove_send_waiter(st, self.waiter_id);
+            self.waiter_id = 0;
+            if (st.capacity != 0) {
+                st.reserved += 1;
+            }
+            reserved_now = true;
+        } else {
+            upsert_send_waiter(st, &mut self.waiter_id, cx.waker());
+            pending_now = true;
+        }
+    }
+    if (pending_now) {
+        if (cx.scope.has_state()) {
+            let wk = cx.waker().clone();
+            let rw = cx.reactor_waker();
+            self.cancel_hook = cx.scope.hook_waker(move wk, move rw);
+        }
+        if (cx.is_cancelled()) {
+            return cancel_reserve_op(self);
+        }
+        return task::Poll<Result<SendPermit<T>, ReserveError>>::pending;
+    }
+    self.cancel_hook = null;
+    self.done = true;
+    if (closed_now) {
+        self.sender = null;
+        return task::Poll<Result<SendPermit<T>, ReserveError>>::ready { value: err(.closed), };
+    }
+    let keepalive = memory_core::replace(&mut self.sender, null);
+    if (reserved_now) {
+        return task::Poll<Result<SendPermit<T>, ReserveError>>::ready {
+            value: ok(
+                SendPermit<T> {
+                    state: self.state.clone(),
+                    sender: move keepalive,
+                    active: true,
+                }
+            ),
+        };
+    }
+    return task::Poll<Result<SendPermit<T>, ReserveError>>::pending;
+}
+
+/// Removes an unfinished reservation waiter and forwards room notification if already woken.
+drop fn ReserveOp(self: &mut ReserveOp<T>) {
+    self.cancel_hook = null;
+    if (self.waiter_id == 0) {
+        return;
+    }
+    let wid = self.waiter_id;
     self.waiter_id = 0;
+    var wake_next: Waker? = null;
+    {
+        var guard = self.state.get().lock();
+        wake_next = remove_send_waiter_and_forward(guard.get_mut(), wid);
+    }
     if let wk = move wake_next {
         wk.wake();
     }
@@ -436,7 +724,9 @@ pub fn RecvOp.poll(pin self: &mut Self, cx: &mut task::Cx): task::Poll<T?> {
                 st.recv_waker_id = 0;
             }
             self.done = true;
-            wake_send = wake_one_sender(st);
+            if (st.capacity != 0 && st.queue.len() + st.reserved < st.capacity) {
+                wake_send = wake_one_sender(st);
+            }
         } else if (st.senders == 0) {
             if (self.waiter_id != 0 && st.recv_waker_id == self.waiter_id) {
                 st.recv_waker = null;

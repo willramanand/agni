@@ -6,6 +6,7 @@ module std::process::command;
 import std::atomic::Atomic;
 import std::collection::array_list::ArrayList;
 import std::collection::array_list as collection_array_list;
+import std::context::Context;
 import std::env;
 import std::ffi::OsStr;
 import std::ffi::OsString;
@@ -15,15 +16,113 @@ import std::memory::alloc_ref::AllocRef;
 import std::path::Path;
 import std::path::PathLike;
 import std::path::PathView;
+pub import std::process::child::CaptureLimits;
+pub import std::process::child::CapturedOutput;
 import std::process::child::Child;
-import std::process::child as child_mod;
 pub import std::process::child::Output;
+pub import std::process::child::OverflowPolicy;
+pub import std::process::child::ResourceLimits;
+import std::process::child as child_mod;
 import std::random::os as os_rng;
+@target::os("windows")
+import std::string::utf16;
 import std::string::view::Text;
 @target::family("posix")
 import std::sys::posix as sys;
 @target::os("windows")
+import std::sys::windows::cmdline;
+@target::os("windows")
 import std::sys::windows as sys;
+
+@target::os("windows")
+extern C fn CreateFileW(
+    name: const u16*,
+    access: u32,
+    share: u32,
+    security: c_size,
+    disposition: u32,
+    flags: u32,
+    template_file: c_size
+): c_size;
+@target::os("windows")
+extern C fn GetStdHandle(which: u32): c_size;
+@target::os("windows")
+extern C fn GetCurrentProcess(): c_size;
+@target::os("windows")
+extern C fn DuplicateHandle(
+    src_proc: c_size,
+    src_handle: c_size,
+    dst_proc: c_size,
+    dst_handle: c_size*,
+    access: u32,
+    inherit: c_int,
+    options: u32
+): c_int;
+@target::os("windows")
+extern C fn GetEnvironmentStringsW(): (const u16*)?;
+@target::os("windows")
+extern C fn FreeEnvironmentStringsW(block: const u16*): c_int;
+@target::os("windows")
+extern C fn InitializeProcThreadAttributeList(
+    list: u8*?,
+    count: u32,
+    flags: u32,
+    size: c_size*
+): c_int;
+@target::os("windows")
+extern C fn UpdateProcThreadAttribute(
+    list: u8*,
+    flags: u32,
+    attr: c_size,
+    value: const c_size*,
+    size: c_size,
+    prev: c_size,
+    ret_size: c_size
+): c_int;
+@target::os("windows")
+extern C fn DeleteProcThreadAttributeList(list: u8*);
+@target::os("windows")
+extern C fn CreateProcessW(
+    app: const u16*,
+    cmdline: u16*,
+    proc_attr: c_size,
+    thread_attr: c_size,
+    inherit: c_int,
+    flags: u32,
+    env: const u16*,
+    cwd: (const u16*)?,
+    si: u8*,
+    pi: u8*
+): c_int;
+@target::os("windows")
+extern C fn TerminateProcess(proc_h: c_size, exit_code: u32): c_int;
+@target::os("windows")
+extern C fn GetLastError(): u32;
+
+@target::os("windows")
+const WIN_INVALID_HANDLE: usize = 18446744073709551615;
+@target::os("windows")
+const ERROR_INVALID_PARAMETER: u32 = 87;
+@target::os("windows")
+const CREATE_UNICODE_ENVIRONMENT: u32 = 0x00000400;
+@target::os("windows")
+const EXTENDED_STARTUPINFO_PRESENT: u32 = 0x00080000;
+@target::os("windows")
+const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: c_size = 0x00020002;
+@target::os("windows")
+const STARTF_USESTDHANDLES: u32 = 0x00000100;
+@target::os("windows")
+const DUPLICATE_SAME_ACCESS: u32 = 2;
+@target::os("windows")
+const STD_INPUT_HANDLE: u32 = 4294967286;
+@target::os("windows")
+const STD_OUTPUT_HANDLE: u32 = 4294967285;
+@target::os("windows")
+const STD_ERROR_HANDLE: u32 = 4294967284;
+@target::os("windows")
+const JOB_EXTENDED_LIMIT_INFO_BYTES: u32 = 144;
+@target::os("windows")
+const RESUME_THREAD_FAILED: u32 = 0xFFFFFFFF;
 
 static PIPE_SEQ: Atomic<u64> = Atomic::new(0);
 
@@ -46,6 +145,7 @@ pub struct Command {
     in_mode: Stdio;
     out_mode: Stdio;
     err_mode: Stdio;
+    res_limits: ResourceLimits;
 }
 
 fn invalid_input(): io_error::IoError {
@@ -143,6 +243,7 @@ fn Command::new_view(program: PathView): Command {
         in_mode: .inherit,
         out_mode: .inherit,
         err_mode: .inherit,
+        res_limits: ResourceLimits::none(),
     };
 }
 
@@ -222,6 +323,613 @@ pub move fn Command.stderr(s: Stdio): Self {
     return next;
 }
 
+/// Applies typed resource limits and supervision before the child executes user code.
+/// Unsupported limits on the active target fail closed with `ErrorKind::unsupported` prior to
+/// spawn (see `ResourceLimits` documentation for per-target support).
+pub mut fn Command.with_resource_limits(limits: ResourceLimits): &mut Self {
+    self.res_limits = limits;
+    return self;
+}
+
+fn check_resource_limits(limits: ResourceLimits) fails io_error::IoError {
+    @target::os("windows") {
+        if (limits.max_cpu_secs != null || limits.max_open_files != null) {
+            return err(io_error::IoError { kind: .unsupported, code: 0 });
+        }
+        if let mem = limits.max_memory_bytes {
+            if (mem == 0) {
+                return err(invalid_input());
+            }
+        }
+        if let procs = limits.max_active_processes {
+            if (procs == 0) {
+                return err(invalid_input());
+            }
+        }
+        return ok();
+    }
+    @target::family("posix") {
+        if (
+            limits.max_memory_bytes != null || limits.max_cpu_secs != null ||
+                limits.max_open_files != null || limits.max_active_processes != null
+        ) {
+            return err(io_error::IoError { kind: .unsupported, code: 0 });
+        }
+        return ok();
+    }
+}
+
+@target::os("windows")
+fn win32_err(code: u32): i32 {
+    if (code > 2147483647) {
+        return ((code as i64) - 4294967296) as i32; // ffi: Win32 error code range check
+    }
+    return code as i32; // ffi: Win32 error code range check
+}
+
+@target::os("windows")
+fn write_le32_cmd(buf: SliceMut<u8>, off: usize, v: u32) {
+    buf[off] = (v & 255) as u8;
+    buf[off + 1] = ((v >> 8) & 255) as u8;
+    buf[off + 2] = ((v >> 16) & 255) as u8;
+    buf[off + 3] = ((v >> 24) & 255) as u8;
+}
+
+@target::os("windows")
+fn write_le64_cmd(buf: SliceMut<u8>, off: usize, v: u64) {
+    write_le32_cmd(buf, off, (v & 4294967295) as u32);
+    write_le32_cmd(buf, off + 4, (v >> 32) as u32);
+}
+
+@target::os("windows")
+fn le32_cmd(buf: Slice<u8>, off: usize): u32 {
+    return (buf[off] as u32) | ((buf[off + 1] as u32) << 8) | ((buf[off + 2] as u32) << 16) | ((buf[off + 3] as u32) << 24);
+}
+
+@target::os("windows")
+struct WinEnvEntry {
+    key: ArrayList<u16>;
+    val: ArrayList<u16>;
+}
+
+@target::os("windows")
+fn lower_ascii_u16(u: u16): u16 {
+    if (u >= 65 && u <= 90) {
+        return u + 32;
+    }
+    return u;
+}
+
+@target::os("windows")
+fn cmp_env_key(a: Slice<u16>, b: Slice<u16>): i32 {
+    let min_len = if (a.len() < b.len()) { a.len() } else { b.len() };
+    for (i in 0..min_len) {
+        let la = lower_ascii_u16(a[i]);
+        let lb = lower_ascii_u16(b[i]);
+        if (la < lb) {
+            return -1;
+        }
+        if (la > lb) {
+            return 1;
+        }
+    }
+    if (a.len() < b.len()) {
+        return -1;
+    }
+    if (a.len() > b.len()) {
+        return 1;
+    }
+    return 0;
+}
+
+@target::os("windows")
+fn find_env_entry(entries: &ArrayList<WinEnvEntry>, key: Slice<u16>): usize? {
+    for (i in 0..entries.len()) {
+        if (cmp_env_key(entries[i].key.as_slice(), key) == 0) {
+            return i;
+        }
+    }
+    return null;
+}
+
+@target::os("windows")
+fn build_win_env_block(
+    env_keys: Slice<OsString>,
+    env_vals: Slice<OsString>,
+    env_set: Slice<u8>,
+    env_clear: bool,
+    out: &mut ArrayList<u16>
+) fails i32 {
+    var entries = ArrayList<WinEnvEntry>::new();
+    if (!env_clear) {
+        var raw_env: (const u16*)? = null;
+        /// SAFETY(ffi): `GetEnvironmentStringsW` allocates a double-NUL block paired with `FreeEnvironmentStringsW`.
+        unsafe {
+            raw_env = GetEnvironmentStringsW();
+        }
+        if let base = raw_env {
+            var pos: usize = 0;
+            while (true) {
+                var u: u16 = 0;
+                /// SAFETY(raw-rw): `base` is a live double-NUL block until `FreeEnvironmentStringsW`.
+                unsafe {
+                    u = base.add(pos).read();
+                }
+                if (u == 0) {
+                    break;
+                }
+                var k = ArrayList<u16>::new();
+                var v = ArrayList<u16>::new();
+                var eq_seen = false;
+                var idx: usize = 0;
+                while (true) {
+                    /// SAFETY(raw-rw): Reads within NUL-terminated entry inside `GetEnvironmentStringsW` block.
+                    unsafe {
+                        u = base.add(pos).read();
+                    }
+                    pos += 1;
+                    if (u == 0) {
+                        break;
+                    }
+                    if (!eq_seen && u == 61 && idx > 0) {
+                        eq_seen = true;
+                    } else if (!eq_seen) {
+                        k.push(u);
+                    } else {
+                        v.push(u);
+                    }
+                    idx += 1;
+                }
+                if (eq_seen && k.len() > 0) {
+                    entries.push(WinEnvEntry { key: move k, val: move v });
+                }
+            }
+            /// SAFETY(ffi): Frees block returned by `GetEnvironmentStringsW` once.
+            unsafe {
+                FreeEnvironmentStringsW(base);
+            }
+        }
+    }
+    for (i in 0..env_keys.len()) {
+        var k16 = ArrayList<u16>::new();
+        var v16 = ArrayList<u16>::new();
+        let ok_k = match utf16::from_wtf8(env_keys[i].as_bytes(), &mut k16) {
+            ok() => true,
+            err(_) => false, // fallback: map allocation/encoding error to NO_MEMORY
+        };
+        let ok_v = match utf16::from_wtf8(env_vals[i].as_bytes(), &mut v16) {
+            ok() => true,
+            err(_) => false, // fallback: map allocation/encoding error to NO_MEMORY
+        };
+        if (!ok_k || !ok_v) {
+            return err(sys::NO_MEMORY);
+        }
+        if let existing = find_env_entry(&entries, k16.as_slice()) {
+            if (env_set[i] != 0) {
+                entries[existing].val = move v16;
+            } else {
+                entries.swap_remove(existing);
+            }
+        } else if (env_set[i] != 0) {
+            entries.push(WinEnvEntry { key: move k16, val: move v16 });
+        }
+    }
+    let n = entries.len();
+    var order = ArrayList<usize>::new();
+    for (i in 0..n) {
+        order.push(i);
+    }
+    for (i in 1..n) {
+        var j = i;
+        while (
+            j > 0 &&
+                cmp_env_key(
+                    entries[order[j - 1]].key.as_slice(),
+                    entries[order[j]].key.as_slice()
+                ) > 0
+        ) {
+            let tmp = order[j - 1];
+            order[j - 1] = order[j];
+            order[j] = tmp;
+            j -= 1;
+        }
+    }
+    out.clear();
+    for (i in 0..n) {
+        let p_idx = order[i];
+        discard out.try_extend_from_slice(entries[p_idx].key.as_slice());
+        out.push(61);
+        discard out.try_extend_from_slice(entries[p_idx].val.as_slice());
+        out.push(0);
+    }
+    if (out.len() == 0) {
+        out.push(0);
+    }
+    out.push(0);
+    return ok();
+}
+
+@target::os("windows")
+fn open_win_null_inheritable(for_write: bool): usize fails i32 {
+    let nul_name: u16[4] = [78, 85, 76, 0];
+    var sa: u64[3] = [24, 0, 1];
+    let access: u32 = if (for_write) { 1073741824 } else { 2147483648 };
+    var h: c_size = 0;
+    var code: u32 = 0;
+    /// SAFETY(ffi): `nul_name` is NUL-terminated UTF-16 and `sa` is live `SECURITY_ATTRIBUTES`.
+    unsafe {
+        h = CreateFileW(
+            &raw nul_name[0],
+            access,
+            3,
+            (&raw mut sa[0]).expose_provenance(),
+            3,
+            0,
+            0
+        );
+        if (h as usize == WIN_INVALID_HANDLE) {
+            code = GetLastError();
+        }
+    }
+    if (h as usize == WIN_INVALID_HANDLE) {
+        return err(win32_err(code));
+    }
+    return ok(h as usize);
+}
+
+@target::os("windows")
+fn resolve_win_std(
+    mode: u8,
+    custom: usize,
+    std_which: u32,
+    for_write: bool,
+    close_after: &mut ArrayList<usize>
+): usize fails i32 {
+    if (mode == 1) {
+        let h = try open_win_null_inheritable(for_write);
+        close_after.push(h);
+        return ok(h);
+    }
+    if (mode == 2) {
+        return ok(custom);
+    }
+    var raw: c_size = 0;
+    var dup: c_size = 0;
+    var dup_ok: c_int = 0;
+    /// SAFETY(ffi): `GetStdHandle`, `GetCurrentProcess`, and `DuplicateHandle` use live handle table entries.
+    unsafe {
+        raw = GetStdHandle(std_which);
+        if (raw != 0 && raw as usize != WIN_INVALID_HANDLE) {
+            let cur = GetCurrentProcess();
+            dup_ok = DuplicateHandle(
+                cur,
+                raw,
+                cur,
+                &raw mut dup,
+                0,
+                1,
+                DUPLICATE_SAME_ACCESS
+            );
+        }
+    }
+    if (dup_ok != 0 && dup != 0) {
+        close_after.push(dup as usize);
+        return ok(dup as usize);
+    }
+    return ok(0);
+}
+
+@target::os("windows")
+fn wide_nul(bytes: Slice<u8>, out: &mut ArrayList<u16>): bool {
+    match utf16::from_wtf8(bytes, out) {
+        ok() => {},
+        err(_) => { // fallback: map allocation/encoding failure to caller NO_MEMORY
+            return false;
+        },
+    }
+    match out.try_push(0) {
+        ok() => {
+            return true;
+        },
+        err(_) => { // fallback: map allocation failure to caller NO_MEMORY
+            return false;
+        },
+    }
+}
+
+@target::os("windows")
+struct SuspendedSpawn {
+    proc_handle: usize;
+    thread_handle: usize;
+    pid: u32;
+}
+
+@target::os("windows")
+fn create_configured_job(limits: ResourceLimits): usize fails i32 {
+    var job: c_size = 0;
+    var code: u32 = 0;
+    /// SAFETY(ffi): `CreateJobObjectW` creates an unnamed job object with default security attributes.
+    unsafe {
+        job = sys::CreateJobObjectW(0, null);
+        if (job == 0) {
+            code = GetLastError();
+        }
+    }
+    if (job == 0) {
+        return err(win32_err(code));
+    }
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION (x64): 144 bytes, 8-byte aligned.
+    // LimitFlags @ 16 (u32), ActiveProcessLimit @ 40 (u32),
+    // ProcessMemoryLimit @ 112 (u64), JobMemoryLimit @ 120 (u64).
+    var info: u64[18] = [0; 18];
+    var flags: u32 = 0;
+    if (limits.kill_on_drop) {
+        flags = flags | sys::JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    }
+    if let mem = limits.max_memory_bytes {
+        flags = flags | sys::JOB_OBJECT_LIMIT_PROCESS_MEMORY | sys::JOB_OBJECT_LIMIT_JOB_MEMORY;
+        info[14] = mem;
+        info[15] = mem;
+    }
+    if let procs = limits.max_active_processes {
+        flags = flags | sys::JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+        info[5] = procs as u64;
+    }
+    info[2] = flags as u64;
+    var ok_set: c_int = 0;
+    /// SAFETY(ffi): `info` holds a 144-byte aligned `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`.
+    unsafe {
+        ok_set = sys::SetInformationJobObject(
+            job,
+            sys::JobObjectExtendedLimitInformation,
+            (&raw mut info[0]).cast<void>(),
+            JOB_EXTENDED_LIMIT_INFO_BYTES
+        );
+        if (ok_set == 0) {
+            code = GetLastError();
+        }
+    }
+    if (ok_set == 0) {
+        sys::close_handle(job);
+        return err(win32_err(code));
+    }
+    return ok(job as usize);
+}
+
+@target::os("windows")
+fn spawn_process_suspended(
+    program: Slice<u8>,
+    args: Slice<OsString>,
+    cwd: Slice<u8>,
+    env_keys: Slice<OsString>,
+    env_vals: Slice<OsString>,
+    env_set: Slice<u8>,
+    env_clear: bool,
+    stdin_mode: u8,
+    stdin_handle: usize,
+    stdout_mode: u8,
+    stdout_handle: usize,
+    stderr_mode: u8,
+    stderr_handle: usize
+): SuspendedSpawn fails i32 {
+    var app_u16 = ArrayList<u16>::new();
+    if (!wide_nul(program, &mut app_u16)) {
+        return err(sys::NO_MEMORY);
+    }
+    var cmd_u16 = ArrayList<u16>::new();
+    match cmdline::join(program, args, &mut cmd_u16) {
+        ok(valid) => {
+            if (!valid) {
+                return err(win32_err(ERROR_INVALID_PARAMETER));
+            }
+        },
+        err(_) => { // fallback: map allocation failure to NO_MEMORY
+            return err(sys::NO_MEMORY);
+        },
+    }
+    var cwd_u16 = ArrayList<u16>::new();
+    if (cwd.len() > 0 && !wide_nul(cwd, &mut cwd_u16)) {
+        return err(sys::NO_MEMORY);
+    }
+    var env_block = ArrayList<u16>::new();
+    try build_win_env_block(env_keys, env_vals, env_set, env_clear, &mut env_block);
+
+    var close_after = ArrayList<usize>::new();
+    let h_in = try resolve_win_std(
+        stdin_mode,
+        stdin_handle,
+        STD_INPUT_HANDLE,
+        false,
+        &mut close_after
+    );
+    var h_out: usize = 0;
+    match resolve_win_std(
+        stdout_mode,
+        stdout_handle,
+        STD_OUTPUT_HANDLE,
+        true,
+        &mut close_after
+    ) {
+        ok(h) => {
+            h_out = h;
+        },
+        err(e) => {
+            for (i in 0..close_after.len()) {
+                sys::close_handle(close_after[i]);
+            }
+            return err(e);
+        },
+    }
+    var h_err: usize = 0;
+    match resolve_win_std(
+        stderr_mode,
+        stderr_handle,
+        STD_ERROR_HANDLE,
+        true,
+        &mut close_after
+    ) {
+        ok(h) => {
+            h_err = h;
+        },
+        err(e) => {
+            for (i in 0..close_after.len()) {
+                sys::close_handle(close_after[i]);
+            }
+            return err(e);
+        },
+    }
+
+    var uniq: c_size[3] = [0, 0, 0];
+    var uniq_count: usize = 0;
+    let raw3: usize[3] = [h_in, h_out, h_err];
+    for (var i: usize = 0; i < 3; i += 1) {
+        let cand = raw3[i];
+        if (cand != 0 && cand != WIN_INVALID_HANDLE) {
+            var seen = false;
+            for (j in 0..uniq_count) {
+                if (uniq[j] as usize == cand) {
+                    seen = true;
+                }
+            }
+            if (!seen) {
+                uniq[uniq_count] = cand as c_size;
+                uniq_count += 1;
+            }
+        }
+    }
+
+    var attr_buf = ArrayList<u64>::new();
+    var has_attr = false;
+    var flags: u32 = CREATE_UNICODE_ENVIRONMENT | sys::CREATE_SUSPENDED;
+    var inherit_flag: c_int = 0;
+    var si_bytes: u8[112] = [0; 112];
+    if (uniq_count > 0) {
+        var list_size: c_size = 0;
+        /// SAFETY(ffi): Size query writes only `list_size`.
+        unsafe {
+            InitializeProcThreadAttributeList(null, 1, 0, &raw mut list_size);
+        }
+        if (list_size > 0) {
+            let words = ((list_size as usize) + 7) / 8;
+            match attr_buf.try_resize_zeroed(words) {
+                ok() => {},
+                err(_) => { // fallback: map allocation failure to NO_MEMORY
+                    for (i in 0..close_after.len()) {
+                        sys::close_handle(close_after[i]);
+                    }
+                    return err(sys::NO_MEMORY);
+                },
+            }
+            var ok_init: c_int = 0;
+            var ok_upd: c_int = 0;
+            var attr_addr: usize = 0;
+            /// SAFETY(ffi): `attr_buf` holds `list_size` aligned bytes and `uniq` outlives the call.
+            unsafe {
+                let attr_ptr = attr_buf.as_mut_slice().as_mut_ptr().cast<u8>();
+                attr_addr = attr_ptr.expose_provenance();
+                ok_init = InitializeProcThreadAttributeList(
+                    attr_ptr,
+                    1,
+                    0,
+                    &raw mut list_size
+                );
+                if (ok_init != 0) {
+                    ok_upd = UpdateProcThreadAttribute(
+                        attr_ptr,
+                        0,
+                        PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                        &raw uniq[0],
+                        (uniq_count * 8),
+                        0,
+                        0
+                    );
+                }
+            }
+            if (ok_init != 0 && ok_upd != 0) {
+                has_attr = true;
+                inherit_flag = 1;
+                flags = flags | EXTENDED_STARTUPINFO_PRESENT;
+                write_le32_cmd(&mut si_bytes, 0, 112);
+                write_le64_cmd(&mut si_bytes, 104, attr_addr as u64);
+            } else {
+                if (ok_init != 0) {
+                    /// SAFETY(ffi): Destroys initialized attribute list on error cleanup.
+                    unsafe {
+                        DeleteProcThreadAttributeList(
+                            attr_buf.as_mut_slice().as_mut_ptr().cast<u8>()
+                        );
+                    }
+                }
+                for (i in 0..close_after.len()) {
+                    sys::close_handle(close_after[i]);
+                }
+                return err(win32_err(ERROR_INVALID_PARAMETER));
+            }
+        }
+    }
+    if (!has_attr) {
+        write_le32_cmd(&mut si_bytes, 0, 104);
+    }
+    write_le32_cmd(&mut si_bytes, 60, STARTF_USESTDHANDLES);
+    write_le64_cmd(&mut si_bytes, 80, h_in as u64);
+    write_le64_cmd(&mut si_bytes, 88, h_out as u64);
+    write_le64_cmd(&mut si_bytes, 96, h_err as u64);
+
+    var pi_bytes: u8[24] = [0; 24];
+    var created: c_int = 0;
+    var err_code: u32 = 0;
+    {
+        let app_s: Slice<u16> = app_u16.as_slice();
+        let cmd_s: SliceMut<u16> = cmd_u16.as_mut_slice();
+        let env_s: Slice<u16> = env_block.as_slice();
+        var cwd_ptr: (const u16*)? = null;
+        if (cwd_u16.len() > 0) {
+            cwd_ptr = cwd_u16.as_slice().as_ptr();
+        }
+        let si_s: SliceMut<u8> = &mut si_bytes;
+        let pi_s: SliceMut<u8> = &mut pi_bytes;
+        /// SAFETY(ffi): All string, environment, startup-info, and process-info buffers outlive `CreateProcessW`.
+        unsafe {
+            created = CreateProcessW(
+                app_s.as_ptr(),
+                cmd_s.as_mut_ptr(),
+                0,
+                0,
+                inherit_flag,
+                flags,
+                env_s.as_ptr(),
+                cwd_ptr,
+                si_s.as_mut_ptr(),
+                pi_s.as_mut_ptr()
+            );
+            if (created == 0) {
+                err_code = GetLastError();
+            }
+        }
+    }
+    if (has_attr) {
+        /// SAFETY(ffi): Destroys attribute list once after `CreateProcessW`.
+        unsafe {
+            DeleteProcThreadAttributeList(
+                attr_buf.as_mut_slice().as_mut_ptr().cast<u8>()
+            );
+        }
+    }
+    for (i in 0..close_after.len()) {
+        sys::close_handle(close_after[i]);
+    }
+    if (created == 0) {
+        return err(win32_err(err_code));
+    }
+    let piv: Slice<u8> = &pi_bytes;
+    let proc_handle = ((le32_cmd(piv, 4) as u64) << 32 | (le32_cmd(piv, 0) as u64)) as usize;
+    let thread_handle = ((le32_cmd(piv, 12) as u64) << 32 | (le32_cmd(piv, 8) as u64)) as usize;
+    let pid = le32_cmd(piv, 16);
+    return ok(
+        SuspendedSpawn { proc_handle: proc_handle, thread_handle: thread_handle, pid: pid }
+    );
+}
+
 fn stdio_mode(s: Stdio): u8 {
     return match s {
         .inherit => 0,
@@ -262,6 +970,7 @@ fn Command.start_with_modes(
     out_m: Stdio,
     err_m: Stdio
 ): Child fails io_error::IoError {
+    try check_resource_limits(self.res_limits);
     let prog_bytes = self.program.as_bytes();
     if (
         prog_bytes.len() == 0 || has_nul(prog_bytes) || !sys::os_bytes_ok(prog_bytes)
@@ -387,6 +1096,154 @@ fn Command.start_with_modes(
                 return err(io_err(ec));
             },
         }
+        let needs_job = self.res_limits.kill_on_drop || self.res_limits.max_memory_bytes != null ||
+            self.res_limits.max_active_processes != null;
+        if (needs_job) {
+            var job_h: usize = 0;
+            match create_configured_job(self.res_limits) {
+                ok(jh) => {
+                    job_h = jh;
+                },
+                err(ec) => {
+                    if (has_in) {
+                        sys::close_handle(in_parent);
+                        sys::close_handle(in_child);
+                    }
+                    if (has_out) {
+                        sys::close_handle(out_parent);
+                        sys::close_handle(out_child);
+                    }
+                    if (has_err) {
+                        sys::close_handle(err_parent);
+                        sys::close_handle(err_child);
+                    }
+                    return err(io_err(ec));
+                },
+            }
+            var sp = SuspendedSpawn { proc_handle: 0, thread_handle: 0, pid: 0 };
+            match spawn_process_suspended(
+                abs_prog.as_slice(),
+                self.args.as_slice(),
+                cwd_bytes,
+                self.env_keys.as_slice(),
+                self.env_vals.as_slice(),
+                self.env_set.as_slice(),
+                self.env_cleared,
+                stdio_mode(in_m),
+                in_child,
+                stdio_mode(out_m),
+                out_child,
+                stdio_mode(err_m),
+                err_child
+            ) {
+                ok(s) => {
+                    sp = s;
+                },
+                err(ec) => {
+                    sys::close_handle(job_h);
+                    if (has_in) {
+                        sys::close_handle(in_parent);
+                        sys::close_handle(in_child);
+                    }
+                    if (has_out) {
+                        sys::close_handle(out_parent);
+                        sys::close_handle(out_child);
+                    }
+                    if (has_err) {
+                        sys::close_handle(err_parent);
+                        sys::close_handle(err_child);
+                    }
+                    return err(io_err(ec));
+                },
+            }
+            var assigned: c_int = 0;
+            var assign_err: u32 = 0;
+            /// SAFETY(ffi): Both `job_h` and `sp.proc_handle` are live owned Win32 handles; child is suspended.
+            unsafe {
+                assigned = sys::AssignProcessToJobObject(job_h, sp.proc_handle);
+                if (assigned == 0) {
+                    assign_err = GetLastError();
+                }
+            }
+            if (assigned == 0) {
+                /// SAFETY(ffi): Fail-closed cleanup terminates the suspended child before any user code runs.
+                unsafe {
+                    TerminateProcess(sp.proc_handle, 1);
+                }
+                sys::close_handle(sp.thread_handle);
+                sys::close_handle(sp.proc_handle);
+                sys::close_handle(job_h);
+                if (has_in) {
+                    sys::close_handle(in_parent);
+                    sys::close_handle(in_child);
+                }
+                if (has_out) {
+                    sys::close_handle(out_parent);
+                    sys::close_handle(out_child);
+                }
+                if (has_err) {
+                    sys::close_handle(err_parent);
+                    sys::close_handle(err_child);
+                }
+                return err(io_err(win32_err(assign_err)));
+            }
+            var prev_suspend: u32 = 0;
+            var resume_err: u32 = 0;
+            /// SAFETY(ffi): `sp.thread_handle` is the primary suspended thread of the job-assigned child.
+            unsafe {
+                prev_suspend = sys::ResumeThread(sp.thread_handle);
+                if (prev_suspend == RESUME_THREAD_FAILED) {
+                    resume_err = GetLastError();
+                }
+            }
+            if (prev_suspend == RESUME_THREAD_FAILED) {
+                /// SAFETY(ffi): Terminates the job and suspended child before returning error.
+                unsafe {
+                    sys::TerminateJobObject(job_h, 1);
+                    TerminateProcess(sp.proc_handle, 1);
+                }
+                sys::close_handle(sp.thread_handle);
+                sys::close_handle(sp.proc_handle);
+                sys::close_handle(job_h);
+                if (has_in) {
+                    sys::close_handle(in_parent);
+                    sys::close_handle(in_child);
+                }
+                if (has_out) {
+                    sys::close_handle(out_parent);
+                    sys::close_handle(out_child);
+                }
+                if (has_err) {
+                    sys::close_handle(err_parent);
+                    sys::close_handle(err_child);
+                }
+                return err(io_err(win32_err(resume_err)));
+            }
+            sys::close_handle(sp.thread_handle);
+            if (has_in) {
+                sys::close_handle(in_child);
+            }
+            if (has_out) {
+                sys::close_handle(out_child);
+            }
+            if (has_err) {
+                sys::close_handle(err_child);
+            }
+            return ok(
+                child_mod::child_from_spawned_with_limits(
+                    sys::SpawnedProcess { handle: sp.proc_handle, pid: sp.pid },
+                    has_in,
+                    in_parent,
+                    has_out,
+                    out_parent,
+                    has_err,
+                    err_parent,
+                    true,
+                    job_h,
+                    self.res_limits.kill_on_drop
+                )
+            );
+        }
         var spawned = sys::SpawnedProcess { handle: 0, pid: 0 };
         match sys::spawn_process(
             abs_prog.as_slice(),
@@ -490,14 +1347,17 @@ fn Command.start_with_modes(
             sys::close_handle(err_child);
         }
         return ok(
-            child_mod::child_from_spawned(
+            child_mod::child_from_spawned_with_limits(
                 spawned,
                 has_in,
                 in_parent,
                 has_out,
                 out_parent,
                 has_err,
-                err_parent
+                err_parent,
+                false,
+                0,
+                self.res_limits.kill_on_drop
             )
         );
     }
@@ -516,6 +1376,30 @@ pub fn Command.output(): Output fails io_error::IoError {
 pub fn Command.output_in(allocator: AllocRef): Output fails io_error::IoError {
     var child = try self.start_with_modes(.null_io, .piped, .piped);
     return child.wait_with_output_in(move allocator);
+}
+
+/// Runs the command with null stdin and piped stdout/stderr, enforces `limits` and `ctx`
+/// cancellation/deadlines while draining both streams concurrently, and returns bounded output.
+/// @fails Reports `limit_exceeded`, `cancelled`, `timed_out`, `unsupported`, or OS failures
+/// without exposing command arguments, environment variables, or secrets.
+pub fn Command.output_with(
+    ctx: &Context,
+    limits: CaptureLimits
+): CapturedOutput fails io_error::IoError {
+    return self.output_with_in(ctx, limits, AllocRef::heap());
+}
+
+/// Like `output_with`, using `allocator` for both captured output buffers.
+/// @fails Reports `limit_exceeded`, `cancelled`, `timed_out`, `unsupported`, or OS failures
+/// without exposing command arguments, environment variables, or secrets.
+pub fn Command.output_with_in(
+    ctx: &Context,
+    limits: CaptureLimits,
+    allocator: AllocRef
+): CapturedOutput fails io_error::IoError {
+    try ctx.check();
+    var child = try self.start_with_modes(.null_io, .piped, .piped);
+    return child.wait_with_output_limited_in(ctx, limits, move allocator);
 }
 
 fn check_candidate_file(candidate: &Path): bool {

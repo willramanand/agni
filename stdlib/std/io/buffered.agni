@@ -12,7 +12,9 @@ import std::io::error::ErrorKind;
 import std::io::error::IoError;
 import std::io::stream::BufRead;
 import std::io::stream::Flush;
+import std::io::stream::IoSlice;
 import std::io::stream::Read;
+import std::io::stream::VectoredWrite;
 import std::io::stream::Write;
 import std::io::stream::write_all;
 import std::memory::alloc_ref::AllocRef;
@@ -62,7 +64,7 @@ pub fn read_to_end<ref R: Read>(r: &mut R, out: &mut ArrayList<u8>): usize fails
 /// Use this anywhere an API accepts `std::io::Write` (`json::encode_to`, `json::write_document`,
 /// `compress::zstd::FrameWriter`, `io::copy`, `net::addr::SocketAddr.write_to`) when you want
 /// the output in memory.
-pub struct ByteWriter: Write {
+pub struct ByteWriter: Write, VectoredWrite {
     bytes: ArrayList<u8>;
 }
 
@@ -127,6 +129,41 @@ pub mut fn ByteWriter::Write.write(bytes: Slice<u8>): usize fails IoError {
             return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
         },
     }
+}
+
+/// Implements `std::io::VectoredWrite.write_vectored` by appending each non-empty segment in order.
+/// Returns the accepted prefix if allocation fails after an earlier segment succeeded.
+/// @fails Reports `out_of_memory` when no bytes could be appended before allocation failed.
+pub mut fn ByteWriter::VectoredWrite.write_vectored(
+    bufs: Slice<IoSlice>
+): usize fails IoError {
+    var total: usize = 0;
+    var i: usize = 0;
+    let max_u = ~(0 as usize);
+    while (i < bufs.len()) {
+        let seg = bufs[i].as_slice();
+        if (!seg.is_empty()) {
+            if (seg.len() > max_u - total) {
+                if (total > 0) {
+                    return ok(total);
+                }
+                return err(IoError { kind: ErrorKind::other, code: 0 });
+            }
+            match self.bytes.try_extend_from_slice(seg) {
+                ok() => {
+                    total += seg.len();
+                },
+                err(_) => { // fallback: error translated to domain error type
+                    if (total > 0) {
+                        return ok(total);
+                    }
+                    return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+                },
+            }
+        }
+        i += 1;
+    }
+    return ok(total);
 }
 
 /// Buffers reads from any `R: Read` so repeated small `read` or `read_line` calls avoid per-call
@@ -718,6 +755,268 @@ pub mut fn BufWriter::Write.write(bytes: Slice<u8>): usize fails IoError {
         }
     }
     return self.hold_partial(bytes);
+}
+
+fn write_vectored_once<ref W: VectoredWrite>(
+    inner: &mut W,
+    bufs: Slice<IoSlice>
+): usize fails IoError {
+    while (true) {
+        match inner.write_vectored(bufs) {
+            ok(n) => {
+                return ok(n);
+            },
+            err(e) => {
+                match e.kind {
+                    .interrupted => {},
+                    _ => {
+                        return err(e);
+                    },
+                }
+            },
+        }
+    }
+}
+
+BufWriter<W: VectoredWrite> impl VectoredWrite;
+
+/// Writes `bufs` as one logical byte sequence: coalesces all segments into the buffer when they
+/// fit, otherwise flushes pending buffered bytes and either buffers the payload if it now fits or
+/// delegates directly via `inner.write_vectored`. In `line_flushed` mode, bytes through the last
+/// `\n` across `bufs` are flushed together and the tail is buffered.
+/// @fails Propagates output errors after any prefix already accepted by the writer.
+pub mut fn BufWriter<W: VectoredWrite>.write_vectored(
+    bufs: Slice<IoSlice>
+): usize fails IoError {
+    var total: usize = 0;
+    var overflowed = false;
+    let max_u = ~(0 as usize);
+    var i: usize = 0;
+    while (i < bufs.len()) {
+        let len = bufs[i].len();
+        if (len > max_u - total) {
+            overflowed = true;
+            break;
+        }
+        total += len;
+        i += 1;
+    }
+    if (!overflowed && total == 0) {
+        return ok(0);
+    }
+    if (self.line) {
+        var nl_seg: usize = bufs.len();
+        var nl_cut: usize = 0;
+        var k = bufs.len();
+        while (k > 0) {
+            k -= 1;
+            let cut = after_last_newline(bufs[k].as_slice());
+            if (cut > 0) {
+                nl_seg = k;
+                nl_cut = cut;
+                break;
+            }
+        }
+        if (nl_seg < bufs.len()) {
+            var through_nl: usize = 0;
+            var nl_overflow = false;
+            var j: usize = 0;
+            while (j < nl_seg) {
+                let sl = bufs[j].len();
+                if (sl > max_u - through_nl) {
+                    nl_overflow = true;
+                    break;
+                }
+                through_nl += sl;
+                j += 1;
+            }
+            if (!nl_overflow && nl_cut <= max_u - through_nl) {
+                through_nl += nl_cut;
+            } else {
+                nl_overflow = true;
+            }
+            var accepted: usize = 0;
+            if (!nl_overflow && through_nl <= self.size - self.held.len()) {
+                if (self.held.capacity() < self.size) {
+                    let room = self.size - self.held.len();
+                    match self.held.try_reserve(room) {
+                        ok() => {},
+                        err(_) => { // fallback: error translated to domain error type
+                            return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+                        },
+                    }
+                }
+                j = 0;
+                while (j < nl_seg) {
+                    let seg = bufs[j].as_slice();
+                    if (!seg.is_empty()) {
+                        self.held.extend_from_slice(seg);
+                    }
+                    j += 1;
+                }
+                self.held.extend_from_slice(bufs[nl_seg].as_slice()[0..nl_cut]);
+                accepted = through_nl;
+                match self.flush() {
+                    ok() => {},
+                    err(_) => { // fallback: buffered `lines` remain in `self.held` for retry
+                        return ok(accepted);
+                    },
+                }
+            } else {
+                try self.flush();
+                j = 0;
+                while (j < nl_seg) {
+                    let full_seg = bufs[j].as_slice();
+                    if (!full_seg.is_empty()) {
+                        let budget = max_u - accepted;
+                        if (budget == 0) {
+                            return ok(accepted);
+                        }
+                        let seg = if (full_seg.len() > budget) {
+                            full_seg[0..budget]
+                        } else {
+                            full_seg
+                        };
+                        match write_prefix(&mut self.inner, seg) {
+                            ok(n) => {
+                                accepted += n;
+                                if (n < full_seg.len()) {
+                                    return ok(accepted);
+                                }
+                            },
+                            err(e) => {
+                                if (accepted > 0) {
+                                    return ok(accepted);
+                                }
+                                return err(e);
+                            },
+                        }
+                    }
+                    j += 1;
+                }
+                let full_head = bufs[nl_seg].as_slice()[0..nl_cut];
+                if (!full_head.is_empty()) {
+                    let budget = max_u - accepted;
+                    if (budget == 0) {
+                        return ok(accepted);
+                    }
+                    let head = if (full_head.len() > budget) {
+                        full_head[0..budget]
+                    } else {
+                        full_head
+                    };
+                    match write_prefix(&mut self.inner, head) {
+                        ok(n) => {
+                            accepted += n;
+                            if (n < full_head.len()) {
+                                return ok(accepted);
+                            }
+                        },
+                        err(e) => {
+                            if (accepted > 0) {
+                                return ok(accepted);
+                            }
+                            return err(e);
+                        },
+                    }
+                }
+            }
+            let full_tail0 = bufs[nl_seg].as_slice()[nl_cut..bufs[nl_seg].len()];
+            if (!full_tail0.is_empty()) {
+                let budget = max_u - accepted;
+                if (budget == 0) {
+                    return ok(accepted);
+                }
+                let tail0 = if (full_tail0.len() > budget) {
+                    full_tail0[0..budget]
+                } else {
+                    full_tail0
+                };
+                match self.hold_partial(tail0) {
+                    ok(n) => {
+                        accepted += n;
+                        if (n < full_tail0.len()) {
+                            return ok(accepted);
+                        }
+                    },
+                    err(_) => { // fallback: error translated to domain error type
+                        return ok(accepted);
+                    },
+                }
+            }
+            j = nl_seg + 1;
+            while (j < bufs.len()) {
+                let full_seg = bufs[j].as_slice();
+                if (!full_seg.is_empty()) {
+                    let budget = max_u - accepted;
+                    if (budget == 0) {
+                        return ok(accepted);
+                    }
+                    let seg = if (full_seg.len() > budget) {
+                        full_seg[0..budget]
+                    } else {
+                        full_seg
+                    };
+                    match self.hold_partial(seg) {
+                        ok(n) => {
+                            accepted += n;
+                            if (n < full_seg.len()) {
+                                return ok(accepted);
+                            }
+                        },
+                        err(_) => { // fallback: error translated to domain error type
+                            return ok(accepted);
+                        },
+                    }
+                }
+                j += 1;
+            }
+            return ok(accepted);
+        }
+    }
+    let avail = self.size - self.held.len();
+    if (!overflowed && total <= avail) {
+        if (self.held.capacity() < self.size) {
+            let room = self.size - self.held.len();
+            match self.held.try_reserve(room) {
+                ok() => {},
+                err(_) => { // fallback: error translated to domain error type
+                    return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+                },
+            }
+        }
+        i = 0;
+        while (i < bufs.len()) {
+            let seg = bufs[i].as_slice();
+            if (!seg.is_empty()) {
+                self.held.extend_from_slice(seg);
+            }
+            i += 1;
+        }
+        return ok(total);
+    }
+    try self.flush();
+    if (!overflowed && total < self.size) {
+        if (self.held.capacity() < self.size) {
+            let room = self.size - self.held.len();
+            match self.held.try_reserve(room) {
+                ok() => {},
+                err(_) => { // fallback: error translated to domain error type
+                    return err(IoError { kind: ErrorKind::out_of_memory, code: 0 });
+                },
+            }
+        }
+        i = 0;
+        while (i < bufs.len()) {
+            let seg = bufs[i].as_slice();
+            if (!seg.is_empty()) {
+                self.held.extend_from_slice(seg);
+            }
+            i += 1;
+        }
+        return ok(total);
+    }
+    return write_vectored_once(&mut self.inner, bufs);
 }
 
 // Buffers or writes `bytes`, flushing first when they do not fit; one at least as large as the

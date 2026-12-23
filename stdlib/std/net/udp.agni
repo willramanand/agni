@@ -6,9 +6,12 @@
 module std::net::udp;
 
 import std::atomic::Atomic;
+import std::collection::array_list::ArrayList;
 import std::context::Context;
 import std::io::error as io_error;
 import std::memory::core as memory_core;
+import std::net::addr::Ipv4Addr;
+import std::net::addr::Ipv6Addr;
 import std::net::addr::SocketAddr;
 import std::net::socket_abi::SockAddrRaw;
 import std::net::socket_abi::fill_sockaddr;
@@ -23,6 +26,8 @@ import std::os::wait;
 import std::sync::once::Once;
 import std::task;
 
+@target::os("windows")
+import std::sys::windows as win_sys;
 @target::family("posix")
 import std::sys::posix;
 
@@ -124,6 +129,83 @@ pub ref struct Batch: Copy {
     pub segment_size: u16;
     /// ECN codepoint to mark outgoing datagrams with.
     pub ecn: Ecn;
+}
+
+/// One caller-owned receive slot populated by `UdpSocket.recv_batch`.
+pub ref struct RecvSlot {
+    /// Caller-owned buffer receiving this datagram's payload bytes.
+    pub buf: SliceMut<u8>;
+    /// Number of payload bytes written into `buf`.
+    pub len: usize;
+    /// Source address of the received datagram.
+    pub addr: SocketAddr;
+    /// ECN codepoint carried by the datagram (if available).
+    pub ecn: Ecn;
+    /// True if payload or ancillary control data was truncated.
+    pub truncated: bool;
+}
+
+/// Constructs an initialized `RecvSlot` wrapping caller-owned `buf`.
+pub fn RecvSlot::new(buf: SliceMut<u8>): RecvSlot {
+    return RecvSlot {
+        buf: move buf,
+        len: 0,
+        addr: SocketAddr::v4(0, 0, 0, 0, 0),
+        ecn: Ecn::not_ect,
+        truncated: false,
+    };
+}
+
+/// Result returned by `UdpSocket.recv_batch`.
+pub struct RecvBatchResult: Copy {
+    /// Number of datagrams stored into `slots[0..count]`.
+    pub count: usize;
+    /// Deferred error encountered after receiving `count >= 1` datagrams, or `null`.
+    pub error: io_error::IoError?;
+}
+
+enum MulticastKind {
+    v4 { multiaddr: Ipv4Addr, iface: Ipv4Addr },
+    v6 { multiaddr: Ipv6Addr, iface: u32 },
+}
+
+/// RAII guard leaving a joined multicast group when dropped (or on explicit `leave()`).
+pub ref struct MulticastGuard {
+    socket: &UdpSocket;
+    kind: MulticastKind;
+    active: bool;
+}
+
+/// Explicitly leaves the multicast group represented by this guard (idempotent).
+///
+/// @fails Returns `io::IoError` if the OS leave call fails.
+pub mut fn MulticastGuard.leave() fails io_error::IoError {
+    if (!self.active) {
+        return ok();
+    }
+    self.active = false;
+    match self.kind {
+        .v4 { multiaddr, iface } => {
+            return self.socket.leave_multicast_v4(multiaddr, iface);
+        },
+        .v6 { multiaddr, iface } => {
+            return self.socket.leave_multicast_v6(multiaddr, iface);
+        },
+    }
+}
+
+drop fn MulticastGuard(self: &mut MulticastGuard) {
+    if (self.active) {
+        self.active = false;
+        match self.kind {
+            .v4 { multiaddr, iface } => {
+                discard self.socket.leave_multicast_v4(multiaddr, iface);
+            },
+            .v6 { multiaddr, iface } => {
+                discard self.socket.leave_multicast_v6(multiaddr, iface);
+            },
+        }
+    }
 }
 
 fn payload_ptr(bytes: Slice<u8>): u8* {
@@ -383,6 +465,23 @@ fn win_set_sockopt_i32(sock: usize, level: c_int, opt: c_int, val: i32): bool {
 }
 
 @target::os("windows")
+fn win_set_sockopt_raw(
+    sock: usize,
+    level: c_int,
+    opt: c_int,
+    ptr: const u8*,
+    len: c_int
+) fails io_error::IoError {
+    /// SAFETY(ffi): caller passes live `ptr` of `len` bytes for `setsockopt` on `sock`.
+    unsafe {
+        if (wsa_setsockopt(sock, level, opt, ptr, len) != 0) {
+            return err(io_error::IoError::from_os(wsa_get_last_error()));
+        }
+    }
+    return ok();
+}
+
+@target::os("windows")
 fn win_load_ext_fns(sock: usize): (WsaSendMsgFn?, WsaRecvMsgFn?) {
     var g_send = WsaGuid {
         data1: 0xa441e712,
@@ -508,6 +607,16 @@ const LINUX_EIO: c_int = 5;
 @target::os("linux")
 const LINUX_ENOPROTOOPT: c_int = 92;
 @target::os("linux")
+const LINUX_MSG_DONTWAIT: c_int = 0x40;
+@target::os("linux")
+const POSIX_IPV6_MULTICAST_HOPS: c_int = 18;
+@target::os("macos")
+const POSIX_IPV6_MULTICAST_HOPS: c_int = 10;
+@target::os("linux")
+const POSIX_IPV6_MULTICAST_LOOP: c_int = 19;
+@target::os("macos")
+const POSIX_IPV6_MULTICAST_LOOP: c_int = 11;
+@target::os("linux")
 const CMSG_ALIGN: usize = 8;
 @target::os("macos")
 const CMSG_ALIGN: usize = 4;
@@ -592,6 +701,23 @@ fn posix_set_sockopt_i32(fd: c_int, level: c_int, opt: c_int, val: i32): bool {
     unsafe {
         return sys_setsockopt(fd, level, opt, (&raw v).cast<u8>(), 4) == 0;
     }
+}
+
+@target::family("posix")
+fn posix_set_sockopt_raw(
+    fd: c_int,
+    level: c_int,
+    opt: c_int,
+    ptr: const u8*,
+    len: u32
+) fails io_error::IoError {
+    /// SAFETY(ffi): caller passes live `ptr` of `len` bytes for `setsockopt` on `fd`.
+    unsafe {
+        if (sys_setsockopt(fd, level, opt, ptr, len) != 0) {
+            return err(io_error::IoError::from_os(posix_errno()));
+        }
+    }
+    return ok();
 }
 
 /// Non-blocking UDP socket with reactor integration, ECN/DF socket options, and GSO/USO batching.
@@ -1646,6 +1772,583 @@ pub fn UdpSocket.recv_from(buf: SliceMut<u8>): RecvPacket fails io_error::IoErro
     }
     @target::family("posix") {
         return posix_recv_from_impl(self, dst_ptr, buf.len());
+    }
+}
+
+@target::os("windows")
+fn win_recv_slot(self: &UdpSocket, slot: &mut RecvSlot): void fails io_error::IoError {
+    var empty_dst: u8 = 0;
+    var dst_ptr: u8* = &raw mut empty_dst;
+    let dst_len = slot.buf.len();
+    /// SAFETY(raw-rw): `dst_len != 0` checked before taking `&raw mut slot.buf[0]`.
+    unsafe {
+        if (dst_len != 0) {
+            dst_ptr = &raw mut slot.buf[0];
+        }
+    }
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
+    if let rfn = self.recv_msg_fn {
+        var ctrl = RecvControl { data: [0; 128] };
+        var recvd: u32 = 0;
+        var rc: c_int = 0;
+        var err_code: i32 = 0;
+        var msg_namelen: c_int = 0;
+        var flags: u32 = 0;
+        var clen: usize = 0;
+        /// SAFETY(ffi): `self.sock` is live; `WSARecvMsg` writes into caller `dst_ptr[0..dst_len]`, `sa`, and `ctrl`.
+        unsafe {
+            var wbuf = WsaBuf { len: dst_len as u32, buf: dst_ptr }; // ffi: range checked for C ABI / wire boundary
+            var msg = WsaMsg {
+                name: &raw mut sa.data[0],
+                namelen: 28,
+                lp_buffers: &raw mut wbuf,
+                dw_buffer_count: 1,
+                control: WsaBuf { len: 128, buf: &raw mut ctrl.data[0] },
+                dw_flags: 0,
+            };
+            rc = rfn(self.sock, &raw mut msg, &raw mut recvd, null, null);
+            if (rc != 0) {
+                err_code = wsa_get_last_error();
+            }
+            msg_namelen = msg.namelen;
+            clen = msg.control.len as usize;
+            flags = msg.dw_flags;
+        }
+        if (rc != 0 && err_code != EMSGSIZE) {
+            return err(io_error::IoError::from_os(err_code));
+        }
+        let trunc = (rc != 0 && err_code == EMSGSIZE) ||
+            ((flags & (MSG_TRUNC | MSG_CTRUNC)) != 0);
+        let (ecn, _seg) = win_parse_recv_cmsg(&ctrl.data, clen);
+        var copy_len = recvd as usize;
+        if (
+            rc != 0 && err_code == EMSGSIZE && copy_len == 0 &&
+                ((flags & MSG_CTRUNC) == 0 || (flags & MSG_TRUNC) != 0)
+        ) {
+            copy_len = dst_len;
+        }
+        if (copy_len > dst_len) {
+            copy_len = dst_len;
+        }
+        slot.len = copy_len;
+        slot.addr = read_sockaddr(&sa, msg_namelen, self.dual_stack);
+        slot.ecn = ecn;
+        slot.truncated = trunc;
+        return ok();
+    }
+    var fromlen: c_int = 28;
+    var n: c_int = -1;
+    var err_code2: i32 = 0;
+    /// SAFETY(ffi): `self.sock` is live; `wsa_recvfrom` writes into `dst_ptr[0..dst_len]` and `sa`.
+    unsafe {
+        n = wsa_recvfrom(
+            self.sock,
+            dst_ptr,
+            dst_len as c_int, // ffi: range checked for C ABI / wire boundary
+            0,
+            &raw mut sa.data[0],
+            &raw mut fromlen
+        );
+        if (n < 0) {
+            err_code2 = wsa_get_last_error();
+        }
+    }
+    if (n < 0 && err_code2 != EMSGSIZE) {
+        return err(io_error::IoError::from_os(err_code2));
+    }
+    let trunc2 = (n < 0 && err_code2 == EMSGSIZE);
+    var copy_len2 = dst_len;
+    if (n >= 0) {
+        let nl = n as usize; // ffi: checked >= 0 above
+        if (nl < copy_len2) {
+            copy_len2 = nl;
+        }
+    }
+    slot.len = copy_len2;
+    slot.addr = read_sockaddr(&sa, fromlen, self.dual_stack);
+    slot.ecn = Ecn::not_ect;
+    slot.truncated = trunc2;
+    return ok();
+}
+
+@target::os("macos")
+fn macos_recv_slot(self: &UdpSocket, slot: &mut RecvSlot): void fails io_error::IoError {
+    var empty_dst: u8 = 0;
+    var dst_ptr: u8* = &raw mut empty_dst;
+    let dst_len = slot.buf.len();
+    /// SAFETY(raw-rw): `dst_len != 0` checked before taking `&raw mut slot.buf[0]`.
+    unsafe {
+        if (dst_len != 0) {
+            dst_ptr = &raw mut slot.buf[0];
+        }
+    }
+    var sa = memory_core::c_zeroed<SockAddrRaw>();
+    var ctrl = RecvControl { data: [0; 128] };
+    var n: c_ptrdiff = -1;
+    var msg_namelen: u32 = 0;
+    var flags: c_int = 0;
+    var clen: usize = 0;
+    /// SAFETY(ffi): `self.fd_handle` is live; `recvmsg` writes into `dst_ptr[0..dst_len]`, `sa`, and `ctrl`.
+    unsafe {
+        var iov = IoVec { base: dst_ptr, len: dst_len as c_size };
+        var msg = MsgHdr {
+            name: &raw mut sa.data[0],
+            namelen: 28,
+            iov: &raw mut iov,
+            iovlen: 1,
+            control: &raw mut ctrl.data[0],
+            controllen: 128,
+            flags: 0,
+        };
+        n = sys_recvmsg(self.fd_handle.as_raw(), &raw mut msg, 0);
+        msg_namelen = msg.namelen;
+        clen = msg.controllen as usize;
+        flags = msg.flags;
+    }
+    if (n < 0) {
+        return err(io_error::IoError::from_os(posix_errno()));
+    }
+    let trunc = (flags & (MSG_TRUNC | MSG_CTRUNC)) != 0;
+    let (ecn, _seg) = posix_parse_recv_cmsg(&ctrl.data, clen);
+    var copy_len = n as usize; // ffi: range checked >= 0 above
+    if (copy_len > dst_len) {
+        copy_len = dst_len;
+    }
+    slot.len = copy_len;
+    slot.addr = read_sockaddr(&sa, msg_namelen as c_int, self.dual_stack); // ffi: range checked for C ABI / wire boundary
+    slot.ecn = ecn;
+    slot.truncated = trunc;
+    return ok();
+}
+
+@target::os("linux")
+fn linux_recv_batch_impl(
+    self: &UdpSocket,
+    slots: SliceMut<RecvSlot>
+): RecvBatchResult fails io_error::IoError {
+    let vlen = slots.len();
+    var empty_dst: u8 = 0;
+    var iovs = ArrayList<posix::IoVec>::with_capacity(vlen);
+    var addrs = ArrayList<SockAddrRaw>::with_capacity(vlen);
+    var ctrls = ArrayList<RecvControl>::with_capacity(vlen);
+    var msgs = ArrayList<posix::MMsgHdr>::with_capacity(vlen);
+
+    var i: usize = 0;
+    while (i < vlen) {
+        addrs.push(memory_core::c_zeroed<SockAddrRaw>());
+        ctrls.push(RecvControl { data: [0; 128] });
+        var dst_ptr: u8* = &raw mut empty_dst;
+        let dst_len = slots[i].buf.len();
+        /// SAFETY(raw-rw): `dst_len != 0` checked before taking `&raw mut slots[i].buf[0]`.
+        unsafe {
+            if (dst_len != 0) {
+                dst_ptr = &raw mut slots[i].buf[0];
+            }
+        }
+        iovs.push(posix::IoVec { iov_base: dst_ptr, iov_len: dst_len });
+        i += 1;
+    }
+
+    i = 0;
+    while (i < vlen) {
+        /// SAFETY(raw-rw): `addrs`, `iovs`, and `ctrls` are fully populated with capacity `vlen` and never reallocated before `recvmmsg` completes.
+        unsafe {
+            msgs.push(
+                posix::MMsgHdr {
+                    msg_hdr: posix::MsgHdr {
+                        msg_name: (&raw mut addrs[i].data[0]).cast<void>(),
+                        msg_namelen: 28,
+                        pad: 0,
+                        msg_iov: &raw mut iovs[i],
+                        msg_iovlen: 1,
+                        msg_control: (&raw mut ctrls[i].data[0]).cast<void>(),
+                        msg_controllen: 128,
+                        msg_flags: 0,
+                        pad2: 0,
+                    },
+                    msg_len: 0,
+                    pad: 0,
+                }
+            );
+        }
+        i += 1;
+    }
+
+    var rc: c_int = -1;
+    /// SAFETY(ffi): `self.fd_handle` is live; `msgs`, `iovs`, `addrs`, `ctrls`, and `slots[i].buf` stay pinned for the `recvmmsg` syscall.
+    unsafe {
+        rc = posix::recvmmsg(
+            self.fd_handle.as_raw(),
+            &raw mut msgs[0],
+            vlen as c_uint, // ffi: bounded by caller slice
+            LINUX_MSG_DONTWAIT,
+            null
+        );
+    }
+    if (rc < 0) {
+        return err(io_error::IoError::from_os(posix_errno()));
+    }
+    if (rc == 0) {
+        return err(io_error::IoError { kind: .would_block, code: 0 });
+    }
+    let got = rc as usize;
+    i = 0;
+    while (i < got) {
+        let trunc = (msgs[i].msg_hdr.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) != 0;
+        let clen = msgs[i].msg_hdr.msg_controllen;
+        let (ecn, _seg) = posix_parse_recv_cmsg(&ctrls[i].data, clen);
+        var mlen = msgs[i].msg_len as usize;
+        if (mlen > slots[i].buf.len()) {
+            mlen = slots[i].buf.len();
+        }
+        slots[i].len = mlen;
+        slots[i].addr = read_sockaddr(
+            &addrs[i],
+            msgs[i].msg_hdr.msg_namelen as c_int, // ffi: range checked for C ABI / wire boundary
+            self.dual_stack
+        );
+        slots[i].ecn = ecn;
+        slots[i].truncated = trunc;
+        i += 1;
+    }
+    return ok(RecvBatchResult { count: got, error: null });
+}
+
+/// Receives up to `slots.len()` datagrams into caller-owned slots in one batch.
+///
+/// On Linux this executes a single `recvmmsg(..., MSG_DONTWAIT, null)` syscall. On Windows and
+/// macOS it loops non-blockingly over single-datagram receives, preserving per-slot boundaries,
+/// zero-length datagrams, source addresses, ECN codepoints, and truncation flags. If at least one
+/// datagram was received before a later error (including `would_block`), returns `ok` with
+/// `count >= 1` and the deferred `error` so zero packets are lost.
+///
+/// @fails Returns `io::IoError` only when zero datagrams were received.
+pub fn UdpSocket.recv_batch(
+    slots: SliceMut<RecvSlot>
+): RecvBatchResult fails io_error::IoError {
+    if (slots.len() == 0) {
+        return ok(RecvBatchResult { count: 0, error: null });
+    }
+    @target::os("linux") {
+        return linux_recv_batch_impl(self, slots);
+    }
+    @target::os("windows") {
+        var count: usize = 0;
+        while (count < slots.len()) {
+            match win_recv_slot(self, &mut slots[count]) {
+                ok() => {
+                    count += 1;
+                },
+                err(e) => {
+                    if (count > 0) {
+                        return ok(RecvBatchResult { count: count, error: e });
+                    }
+                    return err(e);
+                },
+            }
+        }
+        return ok(RecvBatchResult { count: count, error: null });
+    }
+    @target::os("macos") {
+        var count: usize = 0;
+        while (count < slots.len()) {
+            match macos_recv_slot(self, &mut slots[count]) {
+                ok() => {
+                    count += 1;
+                },
+                err(e) => {
+                    if (count > 0) {
+                        return ok(RecvBatchResult { count: count, error: e });
+                    }
+                    return err(e);
+                },
+            }
+        }
+        return ok(RecvBatchResult { count: count, error: null });
+    }
+}
+
+/// Joins an IPv4 multicast group (`IP_ADD_MEMBERSHIP`).
+///
+/// @fails Returns `io::IoError` if `setsockopt` fails.
+pub fn UdpSocket.join_multicast_v4(
+    multiaddr: Ipv4Addr,
+    iface: Ipv4Addr
+) fails io_error::IoError {
+    @target::os("windows") {
+        var mreq = win_sys::IpMreq {
+            multiaddr: multiaddr.octets(),
+            iface: iface.octets(),
+        };
+        return win_set_sockopt_raw(
+            self.sock,
+            WIN_IPPROTO_IP,
+            win_sys::IP_ADD_MEMBERSHIP,
+            (&raw mreq).cast<u8>(),
+            8
+        );
+    }
+    @target::family("posix") {
+        var mreq = posix::IpMreq {
+            multiaddr: multiaddr.octets(),
+            iface: iface.octets(),
+        };
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IP,
+            posix::IP_ADD_MEMBERSHIP,
+            (&raw mreq).cast<u8>(),
+            8
+        );
+    }
+}
+
+/// Leaves an IPv4 multicast group (`IP_DROP_MEMBERSHIP`).
+///
+/// @fails Returns `io::IoError` if `setsockopt` fails.
+pub fn UdpSocket.leave_multicast_v4(
+    multiaddr: Ipv4Addr,
+    iface: Ipv4Addr
+) fails io_error::IoError {
+    @target::os("windows") {
+        var mreq = win_sys::IpMreq {
+            multiaddr: multiaddr.octets(),
+            iface: iface.octets(),
+        };
+        return win_set_sockopt_raw(
+            self.sock,
+            WIN_IPPROTO_IP,
+            win_sys::IP_DROP_MEMBERSHIP,
+            (&raw mreq).cast<u8>(),
+            8
+        );
+    }
+    @target::family("posix") {
+        var mreq = posix::IpMreq {
+            multiaddr: multiaddr.octets(),
+            iface: iface.octets(),
+        };
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IP,
+            posix::IP_DROP_MEMBERSHIP,
+            (&raw mreq).cast<u8>(),
+            8
+        );
+    }
+}
+
+/// Joins an IPv4 multicast group and returns an RAII `MulticastGuard` that leaves on drop.
+///
+/// @fails Returns `io::IoError` if joining fails.
+pub fn UdpSocket.join_multicast_v4_guard(
+    multiaddr: Ipv4Addr,
+    iface: Ipv4Addr
+): MulticastGuard fails io_error::IoError {
+    try self.join_multicast_v4(multiaddr, iface);
+    return ok(
+        MulticastGuard {
+            socket: self,
+            kind: MulticastKind::v4 { multiaddr: multiaddr, iface: iface },
+            active: true,
+        }
+    );
+}
+
+/// Joins an IPv6 multicast group (`IPV6_ADD_MEMBERSHIP` / `IPV6_JOIN_GROUP`).
+///
+/// @fails Returns `io::IoError` if `setsockopt` fails.
+pub fn UdpSocket.join_multicast_v6(multiaddr: Ipv6Addr, iface: u32) fails io_error::IoError {
+    @target::os("windows") {
+        var mreq = win_sys::Ipv6Mreq { multiaddr: multiaddr.octets(), iface: iface };
+        return win_set_sockopt_raw(
+            self.sock,
+            WIN_IPPROTO_IPV6,
+            win_sys::IPV6_ADD_MEMBERSHIP,
+            (&raw mreq).cast<u8>(),
+            20
+        );
+    }
+    @target::family("posix") {
+        var mreq = posix::Ipv6Mreq { multiaddr: multiaddr.octets(), iface: iface };
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IPV6,
+            posix::IPV6_JOIN_GROUP,
+            (&raw mreq).cast<u8>(),
+            20
+        );
+    }
+}
+
+/// Leaves an IPv6 multicast group (`IPV6_DROP_MEMBERSHIP` / `IPV6_LEAVE_GROUP`).
+///
+/// @fails Returns `io::IoError` if `setsockopt` fails.
+pub fn UdpSocket.leave_multicast_v6(multiaddr: Ipv6Addr, iface: u32) fails io_error::IoError {
+    @target::os("windows") {
+        var mreq = win_sys::Ipv6Mreq { multiaddr: multiaddr.octets(), iface: iface };
+        return win_set_sockopt_raw(
+            self.sock,
+            WIN_IPPROTO_IPV6,
+            win_sys::IPV6_DROP_MEMBERSHIP,
+            (&raw mreq).cast<u8>(),
+            20
+        );
+    }
+    @target::family("posix") {
+        var mreq = posix::Ipv6Mreq { multiaddr: multiaddr.octets(), iface: iface };
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IPV6,
+            posix::IPV6_LEAVE_GROUP,
+            (&raw mreq).cast<u8>(),
+            20
+        );
+    }
+}
+
+/// Joins an IPv6 multicast group and returns an RAII `MulticastGuard` that leaves on drop.
+///
+/// @fails Returns `io::IoError` if joining fails.
+pub fn UdpSocket.join_multicast_v6_guard(
+    multiaddr: Ipv6Addr,
+    iface: u32
+): MulticastGuard fails io_error::IoError {
+    try self.join_multicast_v6(multiaddr, iface);
+    return ok(
+        MulticastGuard {
+            socket: self,
+            kind: MulticastKind::v6 { multiaddr: multiaddr, iface: iface },
+            active: true,
+        }
+    );
+}
+
+/// Controls whether outgoing IPv4 multicast packets are looped back to local sockets.
+///
+/// @fails Returns `io::IoError` if `setsockopt` fails.
+pub fn UdpSocket.set_multicast_loop_v4(enabled: bool) fails io_error::IoError {
+    @target::os("windows") {
+        var v: i32 = if (enabled) { 1 } else { 0 };
+        return win_set_sockopt_raw(
+            self.sock,
+            WIN_IPPROTO_IP,
+            win_sys::IP_MULTICAST_LOOP,
+            (&raw v).cast<u8>(),
+            4
+        );
+    }
+    @target::os("linux") {
+        var v: i32 = if (enabled) { 1 } else { 0 };
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IP,
+            posix::IP_MULTICAST_LOOP,
+            (&raw v).cast<u8>(),
+            4
+        );
+    }
+    @target::os("macos") {
+        var v: u8 = if (enabled) { 1 } else { 0 };
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IP,
+            posix::IP_MULTICAST_LOOP,
+            &raw v,
+            1
+        );
+    }
+}
+
+/// Controls whether outgoing IPv6 multicast packets are looped back to local sockets.
+///
+/// @fails Returns `io::IoError` if `setsockopt` fails.
+pub fn UdpSocket.set_multicast_loop_v6(enabled: bool) fails io_error::IoError {
+    var v: i32 = if (enabled) { 1 } else { 0 };
+    @target::os("windows") {
+        return win_set_sockopt_raw(
+            self.sock,
+            WIN_IPPROTO_IPV6,
+            win_sys::IPV6_MULTICAST_LOOP,
+            (&raw v).cast<u8>(),
+            4
+        );
+    }
+    @target::family("posix") {
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IPV6,
+            POSIX_IPV6_MULTICAST_LOOP,
+            (&raw v).cast<u8>(),
+            4
+        );
+    }
+}
+
+/// Sets the time-to-live (`IP_MULTICAST_TTL`, `0..=255`) for outgoing IPv4 multicast packets.
+///
+/// @fails Returns `io::IoError` (`invalid_input` if `ttl > 255`, or OS error).
+pub fn UdpSocket.set_multicast_ttl_v4(ttl: u32) fails io_error::IoError {
+    if (ttl > 255) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    @target::os("windows") {
+        var v: i32 = ttl as i32; // ffi: validated 0..=255
+        return win_set_sockopt_raw(
+            self.sock,
+            WIN_IPPROTO_IP,
+            win_sys::IP_MULTICAST_TTL,
+            (&raw v).cast<u8>(),
+            4
+        );
+    }
+    @target::os("linux") {
+        var v: i32 = ttl as i32; // ffi: validated 0..=255
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IP,
+            posix::IP_MULTICAST_TTL,
+            (&raw v).cast<u8>(),
+            4
+        );
+    }
+    @target::os("macos") {
+        var v: u8 = ttl as u8; // ffi: validated 0..=255
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IP,
+            posix::IP_MULTICAST_TTL,
+            &raw v,
+            1
+        );
+    }
+}
+
+/// Sets the hop limit (`IPV6_MULTICAST_HOPS`, `0..=255`) for outgoing IPv6 multicast packets.
+///
+/// @fails Returns `io::IoError` (`invalid_input` if `hops > 255`, or OS error).
+pub fn UdpSocket.set_multicast_hops_v6(hops: u32) fails io_error::IoError {
+    if (hops > 255) {
+        return err(io_error::IoError { kind: .invalid_input, code: 0 });
+    }
+    var v: i32 = hops as i32; // ffi: validated 0..=255
+    @target::os("windows") {
+        return win_set_sockopt_raw(
+            self.sock,
+            WIN_IPPROTO_IPV6,
+            win_sys::IPV6_MULTICAST_HOPS,
+            (&raw v).cast<u8>(),
+            4
+        );
+    }
+    @target::family("posix") {
+        return posix_set_sockopt_raw(
+            self.fd_handle.as_raw(),
+            POSIX_IPPROTO_IPV6,
+            POSIX_IPV6_MULTICAST_HOPS,
+            (&raw v).cast<u8>(),
+            4
+        );
     }
 }
 

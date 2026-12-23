@@ -29,6 +29,8 @@ pub import std::net::dns::error::RecordType;
 pub import std::net::dns::hosts::HostEntry;
 pub import std::net::dns::hosts::load_system_hosts;
 pub import std::net::dns::hosts::parse_hosts;
+pub import std::net::dns::resolver::CacheOptions;
+pub import std::net::dns::resolver::CacheStats;
 pub import std::net::dns::resolver::Resolver;
 pub import std::net::dns::wire::CaaRecord;
 pub import std::net::dns::wire::MxRecord;

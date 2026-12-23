@@ -1,0 +1,896 @@
+/// Async file facade over an explicit `std::task::blocking::Pool`.
+///
+/// Every read/write transfers owned `ArrayList<u8>` buffers to the worker thread and returns them
+/// on completion, so dropping or cancelling an in-flight operation never frees or invalidates a
+/// buffer referenced by an OS call.
+///
+/// Layer: os.
+module std::fs::async_file;
+
+import std::collection::array_list::ArrayList;
+import std::context::Context;
+import std::fmt;
+import std::fs::options::OpenOptions;
+import std::fs::root::File;
+import std::fs::root::Metadata;
+import std::fs::root as fs_root;
+import std::io::error as io_error;
+import std::io::stream as io_stream;
+import std::string::String;
+import std::string::StringView;
+import std::sync::arc::AtomicShared;
+import std::sync::mutex::Mutex;
+import std::task::blocking;
+import std::task;
+
+@target::os("linux")
+extern C fn __errno_location(): c_int*;
+@target::os("macos")
+extern C fn __error(): c_int*;
+
+@target::os("linux")
+fn posix_errno(): i32 {
+    /// SAFETY(ffi): `__errno_location` returns the calling thread's live `errno` slot.
+    unsafe {
+        return *__errno_location();
+    }
+}
+
+@target::os("macos")
+fn posix_errno(): i32 {
+    /// SAFETY(ffi): `__error` returns the calling thread's live `errno` slot.
+    unsafe {
+        return *__error();
+    }
+}
+
+@target::family("posix")
+extern C fn pread(fd: c_int, buf: u8*, count: c_size, offset: i64): c_ptrdiff;
+@target::family("posix")
+extern C fn pwrite(fd: c_int, buf: const u8*, count: c_size, offset: i64): c_ptrdiff;
+
+@target::family("posix")
+const EINTR: i32 = 4;
+
+const MAX_I64_OFFSET: u64 = 9223372036854775807;
+const MAX_IO_CHUNK: usize = 65536;
+
+/// Shared open-file slot serialized by a mutex so positional reads/writes stay safe across workers
+/// and the OS handle remains open until every in-flight operation completes.
+struct FileSlot {
+    file: Mutex<File>;
+}
+
+/// Outcome of an owned asynchronous write returning confirmed progress and the caller's buffer.
+pub struct AsyncWriteOutput {
+    /// Bytes confirmed written by the operating system.
+    pub bytes_written: usize;
+    /// Caller's owned buffer returned for reuse.
+    pub buffer: ArrayList<u8>;
+}
+
+/// Error reported by an owned asynchronous write, distinguishing known pre-submit cancellation
+/// from indeterminate post-submit failure.
+pub struct AsyncWriteError: fmt::Describe {
+    /// Portable I/O error (`cancelled` / `timed_out` when stopped by `Context`).
+    pub error: io_error::IoError;
+    /// Bytes confirmed written prior to failure or cancellation.
+    pub bytes_written: usize;
+    /// True when the OS write may already have made partial or unconfirmed progress.
+    pub indeterminate: bool;
+    /// Caller's owned buffer returned when the worker finishes.
+    pub buffer: ArrayList<u8>?;
+}
+
+/// Human-readable description of an `AsyncWriteError`.
+pub fn AsyncWriteError.description(): StringView {
+    return self.error.description();
+}
+
+/// Async file handle backed by an explicit `task::blocking::Pool`.
+///
+/// Holds an `AtomicShared` reference to both the open `FileSlot` and the `blocking::Pool`, so
+/// it is owned, `Transfer`, and safe to return from `task::Operation`s. All worker calls transfer
+/// owned `ArrayList<u8>` buffers rather than raw borrowed slices.
+pub struct AsyncFile {
+    slot: AtomicShared<FileSlot>;
+    pool: AtomicShared<blocking::Pool>;
+}
+
+enum OpenPayload {
+    opened { file: File },
+    failed { error: io_error::IoError },
+}
+
+enum ReadPayload {
+    bytes { data: ArrayList<u8> },
+    failed { error: io_error::IoError },
+}
+
+enum WritePayload {
+    written { output: AsyncWriteOutput },
+    failed { error: AsyncWriteError },
+}
+
+enum SyncPayload {
+    synced,
+    failed { error: io_error::IoError },
+}
+
+enum MetadataPayload {
+    info { meta: Metadata },
+    failed { error: io_error::IoError },
+}
+
+/// Async operation produced by `AsyncFile::open` / `AsyncFile::open_with`.
+///
+/// `pool` stays strictly on the caller side (never captured by the worker closure) so dropping
+/// the operation can never self-join a worker thread.
+pub struct OpenFileOp: task::Operation {
+    inner: blocking::BlockingOp<OpenPayload>;
+    pool: AtomicShared<blocking::Pool>;
+}
+
+type OpenFileOp::Output = Result<AsyncFile, io_error::IoError>;
+
+/// Polls completion of the background file open operation.
+pub mut fn OpenFileOp.poll(
+    cx: &mut task::Cx
+): task::Poll<Result<AsyncFile, io_error::IoError>> {
+    return match self.inner.poll(cx) {
+        .pending => task::Poll<Result<AsyncFile, io_error::IoError>>::pending,
+        .ready { value } => match move value {
+            .opened {
+                file
+            } => task::Poll<Result<AsyncFile, io_error::IoError>>::ready {
+                value: ok(AsyncFile::from_file(self.pool.clone(), move file)),
+            },
+            .failed {
+                error
+            } => task::Poll<Result<AsyncFile, io_error::IoError>>::ready { value: err(error), },
+        },
+    };
+}
+
+/// Async operation producing an owned `ArrayList<u8>` read from an `AsyncFile`.
+pub struct ReadChunkOp: task::Operation {
+    inner: blocking::BlockingOp<ReadPayload>;
+}
+
+type ReadChunkOp::Output = Result<ArrayList<u8>, io_error::IoError>;
+
+/// Polls completion of the background read operation.
+pub mut fn ReadChunkOp.poll(
+    cx: &mut task::Cx
+): task::Poll<Result<ArrayList<u8>, io_error::IoError>> {
+    return match self.inner.poll(cx) {
+        .pending => task::Poll<Result<ArrayList<u8>, io_error::IoError>>::pending,
+        .ready { value } => match move value {
+            .bytes {
+                data
+            } => task::Poll<Result<ArrayList<u8>, io_error::IoError>>::ready {
+                value: ok(move data),
+            },
+            .failed {
+                error
+            } => task::Poll<Result<ArrayList<u8>, io_error::IoError>>::ready {
+                value: err(error),
+            },
+        },
+    };
+}
+
+/// Async operation completing an owned write to an `AsyncFile`.
+pub struct WriteOwnedOp: task::Operation {
+    inner: blocking::BlockingOp<WritePayload>;
+}
+
+type WriteOwnedOp::Output = Result<AsyncWriteOutput, AsyncWriteError>;
+
+/// Polls completion of the background write operation.
+pub mut fn WriteOwnedOp.poll(
+    cx: &mut task::Cx
+): task::Poll<Result<AsyncWriteOutput, AsyncWriteError>> {
+    return match self.inner.poll(cx) {
+        .pending => task::Poll<Result<AsyncWriteOutput, AsyncWriteError>>::pending,
+        .ready { value } => match move value {
+            .written {
+                output
+            } => task::Poll<Result<AsyncWriteOutput, AsyncWriteError>>::ready {
+                value: ok(move output),
+            },
+            .failed {
+                error
+            } => task::Poll<Result<AsyncWriteOutput, AsyncWriteError>>::ready {
+                value: err(move error),
+            },
+        },
+    };
+}
+
+/// Async operation synchronizing an `AsyncFile` (`sync_all` / `sync_data`).
+pub struct SyncFileOp: task::Operation {
+    inner: blocking::BlockingOp<SyncPayload>;
+}
+
+type SyncFileOp::Output = Result<void, io_error::IoError>;
+
+/// Polls completion of the background sync operation.
+pub mut fn SyncFileOp.poll(cx: &mut task::Cx): task::Poll<Result<void, io_error::IoError>> {
+    return match self.inner.poll(cx) {
+        .pending => task::Poll<Result<void, io_error::IoError>>::pending,
+        .ready { value } => match move value {
+            .synced => task::Poll<Result<void, io_error::IoError>>::ready { value: ok(), },
+            .failed {
+                error
+            } => task::Poll<Result<void, io_error::IoError>>::ready { value: err(error), },
+        },
+    };
+}
+
+/// Async operation querying `Metadata` of an `AsyncFile`.
+pub struct MetadataOp: task::Operation {
+    inner: blocking::BlockingOp<MetadataPayload>;
+}
+
+type MetadataOp::Output = Result<Metadata, io_error::IoError>;
+
+/// Polls completion of the background metadata operation.
+pub mut fn MetadataOp.poll(
+    cx: &mut task::Cx
+): task::Poll<Result<Metadata, io_error::IoError>> {
+    return match self.inner.poll(cx) {
+        .pending => task::Poll<Result<Metadata, io_error::IoError>>::pending,
+        .ready { value } => match move value {
+            .info {
+                meta
+            } => task::Poll<Result<Metadata, io_error::IoError>>::ready { value: ok(meta), },
+            .failed {
+                error
+            } => task::Poll<Result<Metadata, io_error::IoError>>::ready { value: err(error), },
+        },
+    };
+}
+
+fn oom_err(): io_error::IoError {
+    return io_error::IoError { kind: .out_of_memory, code: 0 };
+}
+
+fn invalid_offset_err(): io_error::IoError {
+    return io_error::IoError { kind: .invalid_input, code: 0 };
+}
+
+@target::family("posix")
+fn pread_pos(file: &File, buf: SliceMut<u8>, offset: u64): usize fails io_error::IoError {
+    if (offset > MAX_I64_OFFSET) {
+        return err(invalid_offset_err());
+    }
+    let fd = fs_root::file_handle(file) as c_int; // ffi: open POSIX file descriptor
+    let count = if (buf.len() > MAX_IO_CHUNK) { MAX_IO_CHUNK } else { buf.len() };
+    let off = offset as i64; // ffi: checked <= MAX_I64_OFFSET
+    while (true) {
+        var got: c_ptrdiff = 0;
+        /// SAFETY(ffi): `buf` is an owned heap slice writable for `count` bytes across `pread`.
+        unsafe {
+            got = pread(fd, buf.as_mut_ptr(), count, off);
+        }
+        if (got >= 0) {
+            return ok(got as usize); // ffi: non-negative byte count
+        }
+        let ec = posix_errno();
+        if (ec != EINTR) {
+            return err(io_error::IoError::from_os(ec));
+        }
+    }
+}
+
+@target::family("posix")
+fn pwrite_pos(file: &File, bytes: Slice<u8>, offset: u64): usize fails io_error::IoError {
+    if (offset > MAX_I64_OFFSET) {
+        return err(invalid_offset_err());
+    }
+    let fd = fs_root::file_handle(file) as c_int; // ffi: open POSIX file descriptor
+    let count = if (bytes.len() > MAX_IO_CHUNK) { MAX_IO_CHUNK } else { bytes.len() };
+    let off = offset as i64; // ffi: checked <= MAX_I64_OFFSET
+    while (true) {
+        var put: c_ptrdiff = 0;
+        /// SAFETY(ffi): `bytes` is an owned heap slice readable for `count` bytes across `pwrite`.
+        unsafe {
+            put = pwrite(fd, bytes.as_ptr(), count, off);
+        }
+        if (put >= 0) {
+            return ok(put as usize); // ffi: non-negative byte count
+        }
+        let ec = posix_errno();
+        if (ec != EINTR) {
+            return err(io_error::IoError::from_os(ec));
+        }
+    }
+}
+
+@target::os("windows")
+fn read_at_locked(
+    file: &mut File,
+    buf: SliceMut<u8>,
+    offset: u64
+): usize fails io_error::IoError {
+    if (offset > MAX_I64_OFFSET) {
+        return err(invalid_offset_err());
+    }
+    let saved = try file.stream_position();
+    try file.seek(io_stream::SeekFrom::start { offset: offset });
+    let res = file.read(buf);
+    discard file.seek(io_stream::SeekFrom::start { offset: saved });
+    return res;
+}
+
+@target::os("windows")
+fn write_at_locked(
+    file: &mut File,
+    bytes: Slice<u8>,
+    offset: u64
+): usize fails io_error::IoError {
+    if (offset > MAX_I64_OFFSET) {
+        return err(invalid_offset_err());
+    }
+    let saved = try file.stream_position();
+    try file.seek(io_stream::SeekFrom::start { offset: offset });
+    let res = file.write(bytes);
+    discard file.seek(io_stream::SeekFrom::start { offset: saved });
+    return res;
+}
+
+@target::family("posix")
+fn read_at_locked(
+    file: &mut File,
+    buf: SliceMut<u8>,
+    offset: u64
+): usize fails io_error::IoError {
+    return pread_pos(file, buf, offset);
+}
+
+@target::family("posix")
+fn write_at_locked(
+    file: &mut File,
+    bytes: Slice<u8>,
+    offset: u64
+): usize fails io_error::IoError {
+    return pwrite_pos(file, bytes, offset);
+}
+
+fn do_open_file(
+    ctx: Context,
+    path: String,
+    options: OpenOptions
+): File fails io_error::IoError {
+    try ctx.check();
+    return File::open_with(&path, &options);
+}
+
+fn do_read_chunk(
+    slot: AtomicShared<FileSlot>,
+    ctx: Context,
+    max_bytes: usize
+): ArrayList<u8> fails io_error::IoError {
+    try ctx.check();
+    var buf = ArrayList<u8>::new();
+    if (max_bytes == 0) {
+        return ok(buf);
+    }
+    match buf.try_resize_zeroed(max_bytes) {
+        ok() => {},
+        err(_) => { // fallback: map allocation error to IoError
+            return err(oom_err());
+        },
+    }
+    var guard = slot.get().file.lock();
+    let n = try guard.get_mut().read(buf.as_mut_slice());
+    buf.truncate(n);
+    return ok(buf);
+}
+
+fn do_read_exact(
+    slot: AtomicShared<FileSlot>,
+    ctx: Context,
+    len: usize
+): ArrayList<u8> fails io_error::IoError {
+    try ctx.check();
+    var buf = ArrayList<u8>::new();
+    if (len == 0) {
+        return ok(buf);
+    }
+    match buf.try_resize_zeroed(len) {
+        ok() => {},
+        err(_) => { // fallback: map allocation error to IoError
+            return err(oom_err());
+        },
+    }
+    var done: usize = 0;
+    while (done < len) {
+        try ctx.check();
+        var got: usize = 0;
+        var retry = false;
+        var read_err: io_error::IoError? = null;
+        {
+            var guard = slot.get().file.lock();
+            match guard.get_mut().read(buf.as_mut_slice()[done..len]) {
+                ok(n) => {
+                    got = n;
+                },
+                err(e) => {
+                    match e.kind {
+                        .interrupted => {
+                            retry = true;
+                        },
+                        _ => {
+                            read_err = e;
+                        },
+                    }
+                },
+            }
+        }
+        if (retry) {
+            continue;
+        }
+        if let e = read_err {
+            return err(e);
+        }
+        if (got == 0) {
+            return err(io_error::IoError { kind: .unexpected_eof, code: 0 });
+        }
+        done += got;
+    }
+    return ok(buf);
+}
+
+fn do_read_at(
+    slot: AtomicShared<FileSlot>,
+    ctx: Context,
+    offset: u64,
+    max_bytes: usize
+): ArrayList<u8> fails io_error::IoError {
+    try ctx.check();
+    if (offset > MAX_I64_OFFSET) {
+        return err(invalid_offset_err());
+    }
+    var buf = ArrayList<u8>::new();
+    if (max_bytes == 0) {
+        return ok(buf);
+    }
+    match buf.try_resize_zeroed(max_bytes) {
+        ok() => {},
+        err(_) => { // fallback: map allocation error to IoError
+            return err(oom_err());
+        },
+    }
+    var guard = slot.get().file.lock();
+    let n = try read_at_locked(guard.get_mut(), buf.as_mut_slice(), offset);
+    buf.truncate(n);
+    return ok(buf);
+}
+
+fn do_write_owned(
+    slot: AtomicShared<FileSlot>,
+    ctx: Context,
+    data: ArrayList<u8>
+): Result<AsyncWriteOutput, AsyncWriteError> {
+    if let r = ctx.reason() {
+        return err(
+            AsyncWriteError {
+                error: r.to_io_error(),
+                bytes_written: 0,
+                indeterminate: false,
+                buffer: move data,
+            }
+        );
+    }
+    let total = data.len();
+    var written: usize = 0;
+    while (written < total) {
+        if let r = ctx.reason() {
+            return err(
+                AsyncWriteError {
+                    error: r.to_io_error(),
+                    bytes_written: written,
+                    indeterminate: written > 0,
+                    buffer: move data,
+                }
+            );
+        }
+        var step: usize = 0;
+        var write_err: io_error::IoError? = null;
+        var retry = false;
+        {
+            var guard = slot.get().file.lock();
+            match guard.get_mut().write(data.as_slice()[written..total]) {
+                ok(n) => {
+                    step = n;
+                },
+                err(e) => {
+                    match e.kind {
+                        .interrupted => {
+                            retry = true;
+                        },
+                        _ => {
+                            write_err = e;
+                        },
+                    }
+                },
+            }
+        }
+        if (retry) {
+            continue;
+        }
+        if let e = write_err {
+            return err(
+                AsyncWriteError {
+                    error: e,
+                    bytes_written: written,
+                    indeterminate: true,
+                    buffer: move data,
+                }
+            );
+        }
+        if (step == 0) {
+            return err(
+                AsyncWriteError {
+                    error: io_error::IoError { kind: .write_zero, code: 0 },
+                    bytes_written: written,
+                    indeterminate: written > 0,
+                    buffer: move data,
+                }
+            );
+        }
+        written += step;
+    }
+    return ok(AsyncWriteOutput { bytes_written: written, buffer: move data });
+}
+
+fn do_write_at(
+    slot: AtomicShared<FileSlot>,
+    ctx: Context,
+    offset: u64,
+    data: ArrayList<u8>
+): Result<AsyncWriteOutput, AsyncWriteError> {
+    if let r = ctx.reason() {
+        return err(
+            AsyncWriteError {
+                error: r.to_io_error(),
+                bytes_written: 0,
+                indeterminate: false,
+                buffer: move data,
+            }
+        );
+    }
+    if (offset > MAX_I64_OFFSET) {
+        return err(
+            AsyncWriteError {
+                error: invalid_offset_err(),
+                bytes_written: 0,
+                indeterminate: false,
+                buffer: move data,
+            }
+        );
+    }
+    let total = data.len();
+    var written: usize = 0;
+    while (written < total) {
+        if let r = ctx.reason() {
+            return err(
+                AsyncWriteError {
+                    error: r.to_io_error(),
+                    bytes_written: written,
+                    indeterminate: written > 0,
+                    buffer: move data,
+                }
+            );
+        }
+        let cur_off = offset + (written as u64);
+        if (cur_off > MAX_I64_OFFSET) {
+            return err(
+                AsyncWriteError {
+                    error: invalid_offset_err(),
+                    bytes_written: written,
+                    indeterminate: written > 0,
+                    buffer: move data,
+                }
+            );
+        }
+        var step: usize = 0;
+        var write_err: io_error::IoError? = null;
+        var retry = false;
+        {
+            var guard = slot.get().file.lock();
+            match write_at_locked(
+                guard.get_mut(),
+                data.as_slice()[written..total],
+                cur_off
+            ) {
+                ok(n) => {
+                    step = n;
+                },
+                err(e) => {
+                    match e.kind {
+                        .interrupted => {
+                            retry = true;
+                        },
+                        _ => {
+                            write_err = e;
+                        },
+                    }
+                },
+            }
+        }
+        if (retry) {
+            continue;
+        }
+        if let e = write_err {
+            return err(
+                AsyncWriteError {
+                    error: e,
+                    bytes_written: written,
+                    indeterminate: true,
+                    buffer: move data,
+                }
+            );
+        }
+        if (step == 0) {
+            return err(
+                AsyncWriteError {
+                    error: io_error::IoError { kind: .write_zero, code: 0 },
+                    bytes_written: written,
+                    indeterminate: written > 0,
+                    buffer: move data,
+                }
+            );
+        }
+        written += step;
+    }
+    return ok(AsyncWriteOutput { bytes_written: written, buffer: move data });
+}
+
+/// Wraps an already open `File` in an `AsyncFile` bound to `pool`.
+pub fn AsyncFile::from_file(pool: AtomicShared<blocking::Pool>, file: File): AsyncFile {
+    return AsyncFile {
+        slot: AtomicShared::new(FileSlot { file: Mutex<File>::new(move file) }),
+        pool: move pool,
+    };
+}
+
+/// Opens `path` read-only on `pool`.
+pub fn AsyncFile::open(pool: &AtomicShared<blocking::Pool>, path: String): OpenFileOp {
+    var options = OpenOptions::new();
+    options.read = true;
+    return AsyncFile::open_with_ctx(pool, &Context::none(), move path, options);
+}
+
+/// Opens `path` read-only on `pool`, checking `ctx` before issuing the OS open.
+pub fn AsyncFile::open_ctx(
+    pool: &AtomicShared<blocking::Pool>,
+    ctx: &Context,
+    path: String
+): OpenFileOp {
+    var options = OpenOptions::new();
+    options.read = true;
+    return AsyncFile::open_with_ctx(pool, ctx, move path, options);
+}
+
+/// Opens `path` with explicit `OpenOptions` on `pool`.
+pub fn AsyncFile::open_with(
+    pool: &AtomicShared<blocking::Pool>,
+    path: String,
+    options: OpenOptions
+): OpenFileOp {
+    return AsyncFile::open_with_ctx(pool, &Context::none(), move path, options);
+}
+
+/// Opens `path` with explicit `OpenOptions` on `pool`, checking `ctx` before issuing the OS open.
+pub fn AsyncFile::open_with_ctx(
+    pool: &AtomicShared<blocking::Pool>,
+    ctx: &Context,
+    path: String,
+    options: OpenOptions
+): OpenFileOp {
+    let cloned_ctx = ctx.clone();
+    let op = pool.get().run(
+        fn [move cloned_ctx, move path, move options](): OpenPayload {
+            return match do_open_file(move cloned_ctx, move path, options) {
+                ok(file) => OpenPayload::opened { file: move file },
+                err(e) => OpenPayload::failed { error: e },
+            };
+        }
+    );
+    return OpenFileOp { inner: move op, pool: pool.clone() };
+}
+
+/// Clones this handle (atomic refcount bumps on both the shared file slot and pool handle).
+pub fn AsyncFile.clone(): AsyncFile {
+    return AsyncFile { slot: self.slot.clone(), pool: self.pool.clone() };
+}
+
+/// Reads up to `max_bytes` from the current file offset into a newly owned `ArrayList<u8>`.
+pub fn AsyncFile.read_chunk(max_bytes: usize): ReadChunkOp {
+    return self.read_chunk_ctx(&Context::none(), max_bytes);
+}
+
+/// Reads up to `max_bytes` from the current file offset into an owned `ArrayList<u8>` under `ctx`.
+pub fn AsyncFile.read_chunk_ctx(ctx: &Context, max_bytes: usize): ReadChunkOp {
+    let slot = self.slot.clone();
+    let cloned_ctx = ctx.clone();
+    let op = self.pool.get().run(
+        fn [move slot, move cloned_ctx, move max_bytes](): ReadPayload {
+            return match do_read_chunk(move slot, move cloned_ctx, max_bytes) {
+                ok(data) => ReadPayload::bytes { data: move data },
+                err(e) => ReadPayload::failed { error: e },
+            };
+        }
+    );
+    return ReadChunkOp { inner: move op };
+}
+
+/// Reads exactly `len` bytes from the current file offset into an owned `ArrayList<u8>`
+/// (`unexpected_eof` if EOF arrives early).
+pub fn AsyncFile.read_exact_buf(len: usize): ReadChunkOp {
+    return self.read_exact_buf_ctx(&Context::none(), len);
+}
+
+/// Reads exactly `len` bytes from the current file offset under `ctx`.
+pub fn AsyncFile.read_exact_buf_ctx(ctx: &Context, len: usize): ReadChunkOp {
+    let slot = self.slot.clone();
+    let cloned_ctx = ctx.clone();
+    let op = self.pool.get().run(
+        fn [move slot, move cloned_ctx, move len](): ReadPayload {
+            return match do_read_exact(move slot, move cloned_ctx, len) {
+                ok(data) => ReadPayload::bytes { data: move data },
+                err(e) => ReadPayload::failed { error: e },
+            };
+        }
+    );
+    return ReadChunkOp { inner: move op };
+}
+
+/// Reads up to `max_bytes` starting at explicit byte `offset` into an owned `ArrayList<u8>`.
+pub fn AsyncFile.read_at(offset: u64, max_bytes: usize): ReadChunkOp {
+    return self.read_at_ctx(&Context::none(), offset, max_bytes);
+}
+
+/// Reads up to `max_bytes` starting at explicit byte `offset` under `ctx`.
+pub fn AsyncFile.read_at_ctx(ctx: &Context, offset: u64, max_bytes: usize): ReadChunkOp {
+    let slot = self.slot.clone();
+    let cloned_ctx = ctx.clone();
+    let op = self.pool.get().run(
+        fn [move slot, move cloned_ctx, move offset, move max_bytes](): ReadPayload {
+            return match do_read_at(move slot, move cloned_ctx, offset, max_bytes) {
+                ok(data) => ReadPayload::bytes { data: move data },
+                err(e) => ReadPayload::failed { error: e },
+            };
+        }
+    );
+    return ReadChunkOp { inner: move op };
+}
+
+/// Transfers ownership of `data` to the blocking pool, writes it at the current file offset, and
+/// returns the buffer alongside confirmed bytes written (or `AsyncWriteError` on failure).
+pub fn AsyncFile.write_owned(data: ArrayList<u8>): WriteOwnedOp {
+    return self.write_owned_ctx(&Context::none(), move data);
+}
+
+/// Context-aware variant of `write_owned`.
+pub fn AsyncFile.write_owned_ctx(ctx: &Context, data: ArrayList<u8>): WriteOwnedOp {
+    let slot = self.slot.clone();
+    let cloned_ctx = ctx.clone();
+    let op = self.pool.get().run(
+        fn [move slot, move cloned_ctx, move data](): WritePayload {
+            return match do_write_owned(move slot, move cloned_ctx, move data) {
+                ok(output) => WritePayload::written { output: move output },
+                err(e) => WritePayload::failed { error: move e },
+            };
+        }
+    );
+    return WriteOwnedOp { inner: move op };
+}
+
+/// Transfers ownership of `data` to the blocking pool and writes it at explicit byte `offset`.
+pub fn AsyncFile.write_at(offset: u64, data: ArrayList<u8>): WriteOwnedOp {
+    return self.write_at_ctx(&Context::none(), offset, move data);
+}
+
+/// Context-aware variant of `write_at`.
+pub fn AsyncFile.write_at_ctx(
+    ctx: &Context,
+    offset: u64,
+    data: ArrayList<u8>
+): WriteOwnedOp {
+    let slot = self.slot.clone();
+    let cloned_ctx = ctx.clone();
+    let op = self.pool.get().run(
+        fn [move slot, move cloned_ctx, move offset, move data](): WritePayload {
+            return match do_write_at(move slot, move cloned_ctx, offset, move data) {
+                ok(output) => WritePayload::written { output: move output },
+                err(e) => WritePayload::failed { error: move e },
+            };
+        }
+    );
+    return WriteOwnedOp { inner: move op };
+}
+
+/// Flushes modified file data and metadata to stable storage on the blocking pool.
+pub fn AsyncFile.sync_all(): SyncFileOp {
+    return self.sync_all_ctx(&Context::none());
+}
+
+/// Context-aware variant of `sync_all`.
+pub fn AsyncFile.sync_all_ctx(ctx: &Context): SyncFileOp {
+    let slot = self.slot.clone();
+    let cloned_ctx = ctx.clone();
+    let op = self.pool.get().run(
+        fn [move slot, move cloned_ctx](): SyncPayload {
+            match cloned_ctx.check() {
+                ok() => {},
+                err(e) => {
+                    return SyncPayload::failed { error: e };
+                },
+            }
+            var guard = slot.get().file.lock();
+            return match guard.get().sync_all() {
+                ok() => SyncPayload::synced,
+                err(e) => SyncPayload::failed { error: e },
+            };
+        }
+    );
+    return SyncFileOp { inner: move op };
+}
+
+/// Flushes modified file data to stable storage on the blocking pool (metadata may lag).
+pub fn AsyncFile.sync_data(): SyncFileOp {
+    return self.sync_data_ctx(&Context::none());
+}
+
+/// Context-aware variant of `sync_data`.
+pub fn AsyncFile.sync_data_ctx(ctx: &Context): SyncFileOp {
+    let slot = self.slot.clone();
+    let cloned_ctx = ctx.clone();
+    let op = self.pool.get().run(
+        fn [move slot, move cloned_ctx](): SyncPayload {
+            match cloned_ctx.check() {
+                ok() => {},
+                err(e) => {
+                    return SyncPayload::failed { error: e };
+                },
+            }
+            var guard = slot.get().file.lock();
+            return match guard.get().sync_data() {
+                ok() => SyncPayload::synced,
+                err(e) => SyncPayload::failed { error: e },
+            };
+        }
+    );
+    return SyncFileOp { inner: move op };
+}
+
+/// Queries metadata of the open file handle on the blocking pool.
+pub fn AsyncFile.metadata(): MetadataOp {
+    return self.metadata_ctx(&Context::none());
+}
+
+/// Context-aware variant of `metadata`.
+pub fn AsyncFile.metadata_ctx(ctx: &Context): MetadataOp {
+    let slot = self.slot.clone();
+    let cloned_ctx = ctx.clone();
+    let op = self.pool.get().run(
+        fn [move slot, move cloned_ctx](): MetadataPayload {
+            match cloned_ctx.check() {
+                ok() => {},
+                err(e) => {
+                    return MetadataPayload::failed { error: e };
+                },
+            }
+            var guard = slot.get().file.lock();
+            return match guard.get().metadata() {
+                ok(meta) => MetadataPayload::info { meta: meta },
+                err(e) => MetadataPayload::failed { error: e },
+            };
+        }
+    );
+    return MetadataOp { inner: move op };
+}

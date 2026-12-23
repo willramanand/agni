@@ -351,6 +351,55 @@ pub fn AsyncTcpStream.set_nodelay(nodelay: bool) fails io_error::IoError {
     return self.inner.set_nodelay(nodelay);
 }
 
+/// Queries the effective `TCP_NODELAY` state on this socket.
+///
+/// @fails Returns `io::IoError` if `getsockopt` fails.
+pub fn AsyncTcpStream.nodelay(): bool fails io_error::IoError {
+    return self.inner.nodelay();
+}
+
+/// Configures TCP keepalive (`SO_KEEPALIVE` + platform timers). Passing `null` disables it.
+///
+/// @fails Returns `io::IoError` if the underlying `setsockopt` or `WSAIoctl` fails.
+pub fn AsyncTcpStream.set_keepalive(ka: tcp::TcpKeepalive?) fails io_error::IoError {
+    return self.inner.set_keepalive(ka);
+}
+
+/// Queries whether `SO_KEEPALIVE` is enabled on this socket.
+///
+/// @fails Returns `io::IoError` if `getsockopt` fails.
+pub fn AsyncTcpStream.keepalive_enabled(): bool fails io_error::IoError {
+    return self.inner.keepalive_enabled();
+}
+
+/// Queries the effective kernel receive buffer size (`SO_RCVBUF`) in bytes.
+///
+/// @fails Returns `io::IoError` if `getsockopt` fails.
+pub fn AsyncTcpStream.recv_buffer_size(): usize fails io_error::IoError {
+    return self.inner.recv_buffer_size();
+}
+
+/// Queries the effective kernel send buffer size (`SO_SNDBUF`) in bytes.
+///
+/// @fails Returns `io::IoError` if `getsockopt` fails.
+pub fn AsyncTcpStream.send_buffer_size(): usize fails io_error::IoError {
+    return self.inner.send_buffer_size();
+}
+
+/// Sets the kernel receive buffer size (`SO_RCVBUF`) in bytes.
+///
+/// @fails Returns `io::IoError` (`invalid_input` if `bytes > 2147483647`, or OS error).
+pub fn AsyncTcpStream.set_recv_buffer_size(bytes: usize) fails io_error::IoError {
+    return self.inner.set_recv_buffer_size(bytes);
+}
+
+/// Sets the kernel send buffer size (`SO_SNDBUF`) in bytes.
+///
+/// @fails Returns `io::IoError` (`invalid_input` if `bytes > 2147483647`, or OS error).
+pub fn AsyncTcpStream.set_send_buffer_size(bytes: usize) fails io_error::IoError {
+    return self.inner.set_send_buffer_size(bytes);
+}
+
 /// Returns a shared reference to the underlying `tcp::TcpStream`.
 pub fn AsyncTcpStream.get_ref(): &tcp::TcpStream {
     return &self.inner;
