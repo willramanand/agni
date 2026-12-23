@@ -197,12 +197,23 @@ auto Backend::Returning(const Type& type) -> Backend::Passing
         return k_How;
     }
     // D47: count 8-byte register words, not leaves: an i128 leaf takes two.
+    // FR-633: x86-64 has only 2 XMM return registers (XMM0/XMM1); >2 floating/vector
+    // leaves spill onto x87 ST0/ST1, where LLVM tail-call optimization leaks the x87 stack
+    // when a caller projects only the first field. Demote >2 FP leaves to sret.
     size_t words = 0;
+    size_t fpLeaves = 0;
     for (const auto& leaf : m_Types.Leaves(Ir(type)))
     {
         words += std::max<uint64_t>(1, (m_Types.AllocSize(leaf.m_Type) + 7) / 8);
+        const auto k_Kind = leaf.m_Type->m_Kind;
+        if (k_Kind == IrTypeNode::Kind::Float || k_Kind == IrTypeNode::Kind::Double ||
+            k_Kind == IrTypeNode::Kind::Half || k_Kind == IrTypeNode::Kind::BFloat ||
+            k_Kind == IrTypeNode::Kind::Vector)
+        {
+            ++fpLeaves;
+        }
     }
-    return words > k_DirectResultLeaves ? Passing::Indirect : k_How;
+    return (words > k_DirectResultLeaves || fpLeaves > k_DirectFloatResultLeaves) ? Passing::Indirect : k_How;
 }
 // The IR signature of `f`: an Indirect result becomes a leading sret pointer, an Indirect
 // parameter a pointer to the caller's copy. Computes types only; prints nothing.

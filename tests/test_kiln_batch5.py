@@ -428,6 +428,79 @@ test "fails_with_details" {
         self.assertIn("got=7, want=9", combined)
         self.assertIn("measured_stdout=123", combined)
 
+    def test_fr633_x87_stack_no_tailcall_leak(self) -> None:
+        self._write(
+            "fr633_part.agni",
+            """module fr633_part;
+
+pub struct F32x3 { pub a: f32; pub b: f32; pub c: f32; }
+pub struct F32x4 { pub a: f32; pub b: f32; pub c: f32; pub d: f32; }
+pub struct F64x3 { pub a: f64; pub b: f64; pub c: f64; }
+
+@codegen::noinline
+pub fn mk_f32x3(x: f32): F32x3 { return { a: x, b: x + 1.0, c: x + 2.0 }; }
+@codegen::noinline
+pub fn first_f32x3(x: f32): f32 { return mk_f32x3(x).a; }
+
+@codegen::noinline
+pub fn mk_f32x4(x: f32): F32x4 { return { a: x, b: x + 1.0, c: x + 2.0, d: x + 3.0 }; }
+@codegen::noinline
+pub fn first_f32x4(x: f32): f32 { return mk_f32x4(x).a; }
+
+@codegen::noinline
+pub fn mk_f64x3(x: f64): F64x3 { return { a: x, b: x + 1.0, c: x + 2.0 }; }
+@codegen::noinline
+pub fn first_f64x3(x: f64): f64 { return mk_f64x3(x).a; }
+""",
+        )
+        src = self._write(
+            "fr633_main.agni",
+            """module main;
+import fr633_part::{first_f32x3, mk_f32x3, first_f32x4, mk_f32x4, first_f64x3, mk_f64x3};
+
+fn main(): i32 {
+    var s1: f32 = 0.0;
+    for (_ in 0..16) { s1 += first_f32x3(1.0); }
+    let r1 = mk_f32x3(1.0);
+    if (r1.a != 1.0 || r1.b != 2.0 || r1.c != 3.0 || s1 != 16.0) { return 1; }
+
+    var s2: f32 = 0.0;
+    for (_ in 0..16) { s2 += first_f32x4(2.0); }
+    let r2 = mk_f32x4(2.0);
+    if (r2.a != 2.0 || r2.b != 3.0 || r2.c != 4.0 || r2.d != 5.0 || s2 != 32.0) { return 2; }
+
+    var s3: f64 = 0.0;
+    for (_ in 0..16) { s3 += first_f64x3(3.0); }
+    let r3 = mk_f64x3(3.0);
+    if (r3.a != 3.0 || r3.b != 4.0 || r3.c != 5.0 || s3 != 48.0) { return 3; }
+
+    return 0;
+}
+""",
+        )
+        for level in (1, 2, 3):
+            exe = self.tmp / f"fr633_o{level}{EXE}"
+            build = subprocess.run(
+                [
+                    str(COMPILER),
+                    "build",
+                    str(src),
+                    "--release",
+                    f"--opt-level={level}",
+                    "-o",
+                    str(exe),
+                    "--cache-root",
+                    str(self.tmp / f"cache_o{level}"),
+                ],
+                capture_output=True,
+                text=True,
+                env=self.env,
+                timeout=120,
+            )
+            self.assertEqual(build.returncode, 0, f"O{level} build failed:\n{build.stdout}\n{build.stderr}")
+            run = subprocess.run([str(exe)], capture_output=True, text=True, env=self.env, timeout=60)
+            self.assertEqual(run.returncode, 0, f"O{level} run exit={run.returncode}:\n{run.stdout}\n{run.stderr}")
+
     def test_fr354_value_match_block_arm_with_discard_io(self) -> None:
         src = self._write(
             "fr354.agni",

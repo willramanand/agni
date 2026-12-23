@@ -413,7 +413,12 @@ class Backend
     // call and the `ret` FastISel-selectable (fast-builds step 6 (d)). 3 is the x86-64 integer
     // case only: AArch64 returns up to 8 leaves in x0-x7 and float leaves in XMM / v registers,
     // so the limit should become per target (fast-builds step 6 follow-ups).
+    // x86-64 returns at most 3 integer registers and 2 XMM floating-point registers (XMM0/XMM1);
+    // a 3rd/4th floating leaf spills to the x87 FP stack (ST0/ST1), where LLVM tail-call
+    // optimization leaks the x87 stack on partial-field projections (FR-633). Demoting >2
+    // floating/vector leaves to sret keeps every direct return in GPR/XMM registers only.
     static constexpr size_t k_DirectResultLeaves = 3;
+    static constexpr size_t k_DirectFloatResultLeaves = 2;
     auto Returning(const Type& type) -> Passing;
     // Where the current function builds its result: `%ret` (sret) or `%retslot` (Direct).
     Addr m_ResultSlot;
