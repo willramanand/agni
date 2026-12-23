@@ -6,6 +6,7 @@ module std::crypto::x509::sys;
 import std::collection::array_list::ArrayList;
 import std::crypto::x509::error::X509Error;
 import std::encoding::pem::PemError;
+import std::memory::secret::SecretBytes;
 import std::net::addr::IpAddr;
 import std::net::addr::Ipv4Addr;
 import std::net::addr::Ipv6Addr;
@@ -15,6 +16,8 @@ import std::string::StringView;
 import std::string::ascii;
 import std::sys::vendor::awslc as awslc;
 
+/// EVP_PKEY type for RSA keys.
+pub(pkg) const EVP_PKEY_RSA: c_int = 6;
 /// X.509 NID for Common Name.
 pub(pkg) const NID_COMMON_NAME: c_int = 13;
 /// X.509 NID for Key Usage.
@@ -31,6 +34,16 @@ pub(pkg) const NID_X9_62_PRIME256V1: c_int = 415;
 pub(pkg) const NID_ED25519: c_int = 949;
 /// EVP_PKEY type for EC keys.
 pub(pkg) const EVP_PKEY_EC: c_int = 408;
+/// AWS-LC `EVP_PKEY_KEM` key type identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const EVP_PKEY_KEM: c_int = 970;
+/// AWS-LC `EVP_PKEY_PQDSA` key type identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const EVP_PKEY_PQDSA: c_int = 993;
+/// AWS-LC `NID_MLDSA44` parameter identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const NID_MLDSA44: c_int = 994;
+/// AWS-LC `NID_MLDSA65` parameter identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const NID_MLDSA65: c_int = 995;
+/// AWS-LC `NID_MLDSA87` parameter identifier (verified against AWS-LC 5.12.0 `nid.h`).
+pub(pkg) const NID_MLDSA87: c_int = 996;
 
 /// ASN.1 UTF-8 string tag flag.
 pub(pkg) const MBSTRING_UTF8: c_int = 4096;
@@ -108,6 +121,38 @@ drop fn PkeyGuard(self: &mut PkeyGuard) {
     unsafe {
         if let p = self.ptr {
             awslc::EVP_PKEY_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
+/// RAII guard for AWS-LC `EVP_PKEY_CTX*`.
+pub(pkg) struct PkeyCtxGuard {
+    /// Underlying `EVP_PKEY_CTX*` handle.
+    pub ptr: awslc::EVP_PKEY_CTX*?;
+}
+
+drop fn PkeyCtxGuard(self: &mut PkeyCtxGuard) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `EVP_PKEY_CTX_free`.
+    unsafe {
+        if let p = self.ptr {
+            awslc::EVP_PKEY_CTX_free(p);
+            self.ptr = null;
+        }
+    }
+}
+
+/// RAII guard for AWS-LC `PKCS8_PRIV_KEY_INFO*`.
+pub(pkg) struct Pkcs8Guard {
+    /// Underlying `PKCS8_PRIV_KEY_INFO*` handle.
+    pub ptr: awslc::PKCS8_PRIV_KEY_INFO*?;
+}
+
+drop fn Pkcs8Guard(self: &mut Pkcs8Guard) {
+    /// SAFETY(ffi): `self.ptr` is uniquely owned and freed at most once via `PKCS8_PRIV_KEY_INFO_free`.
+    unsafe {
+        if let p = self.ptr {
+            awslc::PKCS8_PRIV_KEY_INFO_free(p);
             self.ptr = null;
         }
     }
@@ -678,7 +723,97 @@ pub(pkg) fn generate_ed25519_pkey(): PkeyGuard fails X509Error {
     }
 }
 
-/// Selects the AWS-LC signing digest for `pkey` (`null` for Ed25519, `EVP_sha256()` for ECDSA/RSA).
+/// Returns `true` if `nid` identifies a standardized ML-DSA parameter set.
+pub(pkg) fn is_mldsa_nid(nid: c_int): bool {
+    return nid == NID_MLDSA44 || nid == NID_MLDSA65 || nid == NID_MLDSA87;
+}
+
+/// Returns `true` if `pkey` is a supported ML-DSA (`EVP_PKEY_PQDSA`) key.
+pub(pkg) fn is_mldsa_pkey(pkey: (const awslc::EVP_PKEY*)?): bool {
+    if (pkey == null) {
+        return false;
+    }
+    /// SAFETY(ffi): `pkey` is non-null and borrowed for `EVP_PKEY_id` and `EVP_PKEY_pqdsa_get_type`.
+    unsafe {
+        if (awslc::EVP_PKEY_id(pkey) != EVP_PKEY_PQDSA) {
+            return false;
+        }
+        return is_mldsa_nid(awslc::EVP_PKEY_pqdsa_get_type(pkey));
+    }
+}
+
+/// Validates that `pkey` is usable as an X.509/CSR subject or verification key.
+/// Rejects ML-KEM keys and unrecognized PQDSA variants with `X509Error.unsupported`.
+/// @fails invalid_key,unsupported The key handle is missing or not valid for X.509 signing/verification.
+/// @fails invalid_config,limit_exceeded,out_of_memory,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,invalid_pem,invalid_der,io
+/// Part of the shared `X509Error` type.
+pub(pkg) fn validate_x509_pkey(pkey: (const awslc::EVP_PKEY*)?) fails X509Error {
+    if (pkey == null) {
+        return err(X509Error::invalid_key);
+    }
+    /// SAFETY(ffi): `pkey` is non-null and borrowed for `EVP_PKEY_id` and `EVP_PKEY_pqdsa_get_type`.
+    unsafe {
+        let kid = awslc::EVP_PKEY_id(pkey);
+        if (kid == EVP_PKEY_KEM) {
+            return err(X509Error::unsupported);
+        }
+        if (
+            kid == EVP_PKEY_PQDSA && !is_mldsa_nid(awslc::EVP_PKEY_pqdsa_get_type(pkey))
+        ) {
+            return err(X509Error::unsupported);
+        }
+    }
+    return ok();
+}
+
+/// Generates a fresh ML-DSA key pair for `nid` (`NID_MLDSA44`, `NID_MLDSA65`, or `NID_MLDSA87`).
+/// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
+pub(pkg) fn generate_mldsa_pkey(nid: c_int): PkeyGuard fails X509Error {
+    if (!is_mldsa_nid(nid)) {
+        return err(X509Error::unsupported);
+    }
+    /// SAFETY(ffi): `PkeyCtxGuard` owns `EVP_PKEY_CTX*` and `PkeyGuard` takes ownership of `pkey_opt` on success.
+    unsafe {
+        awslc::CRYPTO_library_init();
+        var ctx = PkeyCtxGuard { ptr: awslc::EVP_PKEY_CTX_new_id(EVP_PKEY_PQDSA, null) };
+        if (ctx.ptr == null) {
+            awslc::ERR_clear_error();
+            return err(X509Error::out_of_memory);
+        }
+        var pkey_opt: awslc::EVP_PKEY*? = null;
+        if let c = ctx.ptr {
+            if (
+                awslc::EVP_PKEY_keygen_init(c) != 1 ||
+                    awslc::EVP_PKEY_CTX_pqdsa_set_params(c, nid) != 1 ||
+                    awslc::EVP_PKEY_keygen(
+                        c,
+                        (&raw mut pkey_opt).cast<awslc::EVP_PKEY*>()
+                    ) != 1
+            ) {
+                if let p = pkey_opt {
+                    awslc::EVP_PKEY_free(p);
+                }
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_key);
+            }
+        }
+        if (pkey_opt == null) {
+            awslc::ERR_clear_error();
+            return err(X509Error::out_of_memory);
+        }
+        return ok(PkeyGuard { ptr: pkey_opt });
+    }
+}
+
+/// Selects the AWS-LC signing digest for the **issuer** signing key `pkey`.
+/// Returns `null` for pure Ed25519 and standardized ML-DSA keys, `EVP_sha256()` for ECDSA/RSA,
+/// and fails `X509Error.unsupported` for ML-KEM or unsupported key types.
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
@@ -689,20 +824,33 @@ pub(pkg) fn generate_ed25519_pkey(): PkeyGuard fails X509Error {
 pub(pkg) fn signing_md_for_pkey(
     pkey: (const awslc::EVP_PKEY*)?
 ): (const awslc::EVP_MD*)? fails X509Error {
-    /// SAFETY(ffi): `EVP_PKEY_id` inspects `pkey` and `EVP_sha256()` returns a static immutable `EVP_MD*`.
+    if (pkey == null) {
+        return err(X509Error::invalid_key);
+    }
+    /// SAFETY(ffi): `EVP_PKEY_id` / `EVP_PKEY_pqdsa_get_type` inspect non-null `pkey`; `EVP_sha256()` returns a static immutable `EVP_MD*`.
     unsafe {
         let kid = awslc::EVP_PKEY_id(pkey);
+        if (kid == EVP_PKEY_KEM) {
+            return err(X509Error::unsupported);
+        }
+        if (kid == EVP_PKEY_PQDSA) {
+            if (is_mldsa_nid(awslc::EVP_PKEY_pqdsa_get_type(pkey))) {
+                return ok(null);
+            }
+            return err(X509Error::unsupported);
+        }
         if (kid == NID_ED25519) {
             return ok(null);
         }
-        if (kid == EVP_PKEY_EC) {
+        if (kid == EVP_PKEY_EC || kid == EVP_PKEY_RSA) {
             return ok(awslc::EVP_sha256());
         }
-        return ok(awslc::EVP_sha256());
+        return err(X509Error::unsupported);
     }
 }
 
-/// Exports `pkey` as an unencrypted PKCS#8 PEM string, cleansing temporary BIO memory.
+/// Exports `pkey` as an unencrypted PKCS#8 PEM string for legacy classical callers only.
+/// Rejects ML-DSA and ML-KEM keys so post-quantum private keys never enter ordinary `String`.
 /// @fails invalid_pem The PEM representation could not be read or written.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
@@ -713,6 +861,13 @@ pub(pkg) fn signing_md_for_pkey(
 /// @fails invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
 pub(pkg) fn export_pkey_pem(pkey: awslc::EVP_PKEY*): String fails X509Error {
+    /// SAFETY(ffi): `EVP_PKEY_id` inspects live `pkey`; rejects PQDSA/KEM before touching `String`.
+    unsafe {
+        let kid = awslc::EVP_PKEY_id(pkey.cast_const());
+        if (kid == EVP_PKEY_PQDSA || kid == EVP_PKEY_KEM) {
+            return err(X509Error::unsupported);
+        }
+    }
     /// SAFETY(ffi): `BioGuard` owns the memory `BIO*` for `PEM_write_bio_PrivateKey` and cleanses it on error or export.
     unsafe {
         var bio = BioGuard { ptr: awslc::BIO_new(awslc::BIO_s_mem()) };
@@ -735,6 +890,118 @@ pub(pkg) fn export_pkey_pem(pkey: awslc::EVP_PKEY*): String fails X509Error {
             }
         }
         return export_mem_bio_string(&mut bio, true);
+    }
+}
+
+/// Exports `pkey` as PKCS#8 `PRIVATE KEY` PEM wrapped in `SecretBytes` via
+/// `PEM_write_bio_PKCS8_PRIV_KEY_INFO`, cleansing temporary BIO memory.
+/// Never passes private key material through ordinary `String`.
+/// @fails invalid_key,invalid_pem,out_of_memory Private key export failed or ran out of memory.
+/// @fails unsupported,limit_exceeded,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,invalid_config,invalid_der,io
+/// Part of the shared `X509Error` type.
+pub(pkg) fn export_pkey_pkcs8_pem_secret(pkey: awslc::EVP_PKEY*): SecretBytes fails X509Error {
+    /// SAFETY(ffi): `Pkcs8Guard` and `BioGuard` own temporary handles; BIO buffer is cleansed before release.
+    unsafe {
+        var p8 = Pkcs8Guard { ptr: awslc::EVP_PKEY2PKCS8(pkey.cast_const()) };
+        if (p8.ptr == null) {
+            awslc::ERR_clear_error();
+            return err(X509Error::invalid_key);
+        }
+        var bio = BioGuard { ptr: awslc::BIO_new(awslc::BIO_s_mem()) };
+        if (bio.ptr == null) {
+            return err(X509Error::out_of_memory);
+        }
+        if let b = bio.ptr {
+            if (awslc::PEM_write_bio_PKCS8_PRIV_KEY_INFO(b, p8.ptr) != 1) {
+                cleanse_mem_bio(b);
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_key);
+            }
+            var data_ptr: (const u8*)? = null;
+            var data_len: c_size = 0;
+            let rc = awslc::BIO_mem_contents(
+                b.cast_const(),
+                (&raw mut data_ptr).cast<(const u8*)>(),
+                &raw mut data_len
+            );
+            let n = data_len as usize;
+            if (rc != 1 || data_ptr == null || n == 0) {
+                cleanse_mem_bio(b);
+                awslc::ERR_clear_error();
+                return err(X509Error::out_of_memory);
+            }
+            var out = ArrayList<u8>::new();
+            match out.try_reserve(n) {
+                ok() => {},
+                err(_) => {
+                    cleanse_mem_bio(b);
+                    return err(X509Error::out_of_memory);
+                },
+            }
+            if let dp = data_ptr {
+                var i: usize = 0;
+                while (i < n) {
+                    out.push(*dp.add(i));
+                    i += 1;
+                }
+            }
+            cleanse_mem_bio(b);
+            return ok(SecretBytes::from_list(move out));
+        }
+    }
+    return err(X509Error::out_of_memory);
+}
+
+/// Exports `pkey` as PKCS#8 DER wrapped in `SecretBytes` via `i2d_PKCS8_PRIV_KEY_INFO`,
+/// cleansing and freeing the provider allocation before returning.
+/// @fails invalid_key,invalid_der,out_of_memory Private key export failed or ran out of memory.
+/// @fails unsupported,limit_exceeded,expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed,invalid_config,invalid_pem,io
+/// Part of the shared `X509Error` type.
+pub(pkg) fn export_pkey_pkcs8_der_secret(pkey: awslc::EVP_PKEY*): SecretBytes fails X509Error {
+    /// SAFETY(ffi): `Pkcs8Guard` owns `PKCS8_PRIV_KEY_INFO*`; `buf` allocated by `i2d_PKCS8_PRIV_KEY_INFO` is cleansed and freed via `OPENSSL_free`.
+    unsafe {
+        var p8 = Pkcs8Guard { ptr: awslc::EVP_PKEY2PKCS8(pkey.cast_const()) };
+        if (p8.ptr == null) {
+            awslc::ERR_clear_error();
+            return err(X509Error::invalid_key);
+        }
+        var buf: u8*? = null;
+        var der_len: c_int = 0;
+        if let p8p = p8.ptr {
+            der_len = awslc::i2d_PKCS8_PRIV_KEY_INFO(
+                p8p.cast_const(),
+                (&raw mut buf).cast<u8*>()
+            );
+        }
+        if (der_len <= 0 || buf == null) {
+            if let bp = buf {
+                awslc::OPENSSL_free(bp.cast<void>());
+            }
+            awslc::ERR_clear_error();
+            return err(X509Error::invalid_key);
+        }
+        let n = der_len as usize; // ffi: checked > 0 above
+        var out = ArrayList<u8>::new();
+        match out.try_reserve(n) {
+            ok() => {},
+            err(_) => {
+                if let bp = buf {
+                    awslc::OPENSSL_cleanse(bp.cast<void>(), n);
+                    awslc::OPENSSL_free(bp.cast<void>());
+                }
+                return err(X509Error::out_of_memory);
+            },
+        }
+        if let bp = buf {
+            var i: usize = 0;
+            while (i < n) {
+                out.push(*bp.add(i));
+                i += 1;
+            }
+            awslc::OPENSSL_cleanse(bp.cast<void>(), n);
+            awslc::OPENSSL_free(bp.cast<void>());
+        }
+        return ok(SecretBytes::from_list(move out));
     }
 }
 

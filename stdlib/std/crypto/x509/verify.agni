@@ -388,6 +388,29 @@ pub fn verify_chain(
     if (intermediates.len() > (MAX_CHAIN_DEPTH_LIMIT as usize)) {
         return err(X509Error::limit_exceeded);
     }
+    /// SAFETY(ffi): `leaf` and `intermediates` are live `X509*` handles; rejects ML-KEM or unsupported PQDSA keys before chain verification.
+    unsafe {
+        if let lx = leaf.as_raw() {
+            if let lpk = awslc::X509_get0_pubkey(lx.cast_const()) {
+                try xsys::validate_x509_pkey(lpk.cast_const());
+            } else {
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_key);
+            }
+        }
+        var idx: usize = 0;
+        while (idx < intermediates.len()) {
+            if let ix = intermediates[idx].as_raw() {
+                if let ipk = awslc::X509_get0_pubkey(ix.cast_const()) {
+                    try xsys::validate_x509_pkey(ipk.cast_const());
+                } else {
+                    awslc::ERR_clear_error();
+                    return err(X509Error::invalid_key);
+                }
+            }
+            idx += 1;
+        }
+    }
     var host_cstr = ArrayList<u8>::new();
     if let h = options.hostname {
         if (h.byte_len() == 0 || h.byte_len() > 253) {

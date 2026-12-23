@@ -4,6 +4,8 @@
 module std::crypto::x509::generate;
 
 import std::collection::array_list::ArrayList;
+import std::crypto::error::CryptoError;
+import std::crypto::mldsa;
 import std::crypto::x509::cert::Certificate;
 import std::crypto::x509::csr::Csr;
 import std::crypto::x509::error::DEFAULT_MAX_PEM_BYTES;
@@ -34,7 +36,7 @@ pub struct SelfSignedParams {
     pub not_before: SystemTime?;
     /// Whether `BasicConstraints` marks `CA:TRUE` (`false` for end-entity certificates).
     pub is_ca: bool;
-    /// Asymmetric key and signature algorithm (`.ecdsa_p256` or `.ed25519`).
+    /// Asymmetric key and signature algorithm (`.ecdsa_p256`, `.ed25519`, or `.ml_dsa_{44,65,87}`).
     pub key_algorithm: KeyAlgorithm;
 }
 
@@ -97,7 +99,7 @@ pub move fn SelfSignedParams.with_is_ca(is_ca: bool): SelfSignedParams {
     return next;
 }
 
-/// Sets the signing key algorithm (`.ecdsa_p256` or `.ed25519`).
+/// Sets the signing key algorithm (`.ecdsa_p256`, `.ed25519`, or `.ml_dsa_{44,65,87}`).
 pub move fn SelfSignedParams.with_key_algorithm(alg: KeyAlgorithm): SelfSignedParams {
     var next = move self;
     next.key_algorithm = alg;
@@ -112,6 +114,14 @@ pub struct GeneratedCert {
     pub cert_pem: String;
     /// PKCS#8 `"PRIVATE KEY"` PEM text.
     pub key_pem: String;
+}
+
+/// Move-only output of `generate_mldsa_self_signed` keeping the ML-DSA signing key out of `String`.
+pub struct GeneratedMldsaIdentity {
+    /// Parsed self-signed `Certificate` handle.
+    pub cert: Certificate;
+    /// Move-only ML-DSA signing key.
+    pub key: mldsa::SigningKey;
 }
 
 /// Parameters for issuing a certificate from a CSR via `sign_csr`.
@@ -185,11 +195,35 @@ fn append_u32_dec(dst: &mut ArrayList<u8>, val: u32) {
     }
 }
 
+fn map_crypto_error(e: CryptoError): X509Error {
+    return match e {
+        .invalid_length => .invalid_key,
+        .bad_signature => .bad_signature,
+        .authentication_failed => .bad_signature,
+        .params_out_of_range => .invalid_config,
+        .malformed => .invalid_key,
+        .unsupported => .unsupported,
+        .provider_failed => .out_of_memory,
+        .entropy { error: _ } => .io,
+    };
+}
+
+fn alg_matches_mldsa_set(alg: KeyAlgorithm, set: mldsa::ParameterSet): bool {
+    return match alg {
+        .ml_dsa_44 => set == .ml_dsa_44,
+        .ml_dsa_65 => set == .ml_dsa_65,
+        .ml_dsa_87 => set == .ml_dsa_87,
+        .ecdsa_p256 => true,
+        .ed25519 => true,
+    };
+}
+
 fn add_standard_extensions(
     x509: awslc::X509*,
     is_ca: bool,
     path_len: u32?,
-    san_cstr: Slice<u8>
+    san_cstr: Slice<u8>,
+    is_pqdsa_subject: bool
 ): bool {
     var bc_z = ArrayList<u8>::new();
     var ku_z = ArrayList<u8>::new();
@@ -200,13 +234,27 @@ fn add_standard_extensions(
         } else {
             xsys::append_bytes(&mut bc_z, "critical,CA:TRUE".bytes());
         }
-        xsys::append_bytes(
-            &mut ku_z,
-            "critical,digitalSignature,keyEncipherment,keyCertSign,cRLSign".bytes()
-        );
+        if (is_pqdsa_subject) {
+            xsys::append_bytes(
+                &mut ku_z,
+                "critical,digitalSignature,keyCertSign,cRLSign".bytes()
+            );
+        } else {
+            xsys::append_bytes(
+                &mut ku_z,
+                "critical,digitalSignature,keyEncipherment,keyCertSign,cRLSign".bytes()
+            );
+        }
     } else {
         xsys::append_bytes(&mut bc_z, "critical,CA:FALSE".bytes());
-        xsys::append_bytes(&mut ku_z, "critical,digitalSignature,keyEncipherment".bytes());
+        if (is_pqdsa_subject) {
+            xsys::append_bytes(&mut ku_z, "critical,digitalSignature".bytes());
+        } else {
+            xsys::append_bytes(
+                &mut ku_z,
+                "critical,digitalSignature,keyEncipherment".bytes()
+            );
+        }
     }
     bc_z.push(0);
     ku_z.push(0);
@@ -251,7 +299,75 @@ fn add_standard_extensions(
     return true;
 }
 
-/// Generates a fresh key pair and self-signed X.509v3 certificate according to `params`.
+fn build_self_signed_cert(
+    cn_view: StringView,
+    nb_secs: i64,
+    na_secs: i64,
+    san_buf: Slice<u8>,
+    is_ca: bool,
+    pk: awslc::EVP_PKEY*
+): Certificate fails X509Error {
+    let md = try xsys::signing_md_for_pkey(pk.cast_const());
+    let is_pqdsa = xsys::is_mldsa_pkey(pk.cast_const());
+    /// SAFETY(ffi): `X509_new()` handle is wrapped in `Certificate::from_raw` (or freed via `X509_free` on error) with borrowed `pk` valid for `X509_sign`.
+    unsafe {
+        let raw_opt = awslc::X509_new();
+        if (raw_opt == null) {
+            awslc::ERR_clear_error();
+            return err(X509Error::out_of_memory);
+        }
+        if let x509 = raw_opt {
+            let ok_hdr = awslc::X509_set_version(x509, 2) == 1 && xsys::set_random_serial(x509) &&
+                awslc::ASN1_TIME_set_posix(
+                    awslc::X509_getm_notBefore(x509),
+                    nb_secs
+                ) != null &&
+                awslc::ASN1_TIME_set_posix(
+                    awslc::X509_getm_notAfter(x509),
+                    na_secs
+                ) != null && awslc::X509_set_pubkey(x509, pk) == 1;
+            if (!ok_hdr) {
+                awslc::X509_free(x509);
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_config);
+            }
+            let subj = awslc::X509_get_subject_name(x509.cast_const());
+            var cn_tag: u8[3] = [b'C', b'N', 0];
+            let cn_bytes = cn_view.bytes();
+            if (
+                subj == null || awslc::X509_NAME_add_entry_by_txt(
+                    subj,
+                    (&raw cn_tag[0]).cast<c_char>(),
+                    xsys::MBSTRING_UTF8,
+                    &raw cn_bytes[0],
+                    cn_bytes.len() as awslc::ossl_ssize_t, // ffi: bounded <= 253
+                    -1,
+                    0
+                ) != 1 || awslc::X509_set_issuer_name(x509, subj) != 1
+            ) {
+                awslc::X509_free(x509);
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_config);
+            }
+            if (!add_standard_extensions(x509, is_ca, null, san_buf, is_pqdsa)) {
+                awslc::X509_free(x509);
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_config);
+            }
+            if (awslc::X509_sign(x509, pk, md) <= 0) {
+                awslc::X509_free(x509);
+                awslc::ERR_clear_error();
+                return err(X509Error::bad_signature);
+            }
+            return ok(Certificate::from_raw(x509));
+        }
+    }
+    return err(X509Error::out_of_memory);
+}
+
+/// Generates a fresh classical key pair and self-signed X.509v3 certificate according to `params`.
+/// Rejects ML-DSA algorithms with `X509Error.unsupported` because this legacy API returns
+/// `key_pem: String`; use `generate_mldsa_self_signed` or `self_signed_with_mldsa` instead.
 ///
 /// Cleanses and frees all temporary key handles and private-key buffers before returning.
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
@@ -262,6 +378,9 @@ fn add_standard_extensions(
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
 pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509Error {
+    if (params.key_algorithm.is_ml_dsa()) {
+        return err(X509Error::unsupported);
+    }
     let cn_view = params.common_name.view();
     if (!xsys::validate_cn(cn_view)) {
         return err(X509Error::invalid_config);
@@ -278,81 +397,97 @@ pub fn generate_self_signed(params: &SelfSignedParams): GeneratedCert fails X509
     var pkey_guard = match params.key_algorithm {
         .ecdsa_p256 => try xsys::generate_p256_pkey(),
         .ed25519 => try xsys::generate_ed25519_pkey(),
+        .ml_dsa_44 => {
+            return err(X509Error::unsupported);
+        },
+        .ml_dsa_65 => {
+            return err(X509Error::unsupported);
+        },
+        .ml_dsa_87 => {
+            return err(X509Error::unsupported);
+        },
     };
-    /// SAFETY(ffi): `X509_new()` handle is wrapped in `Certificate.from_raw` (or freed via `X509_free` on error) with `pkey_guard` valid for `X509_sign`.
-    unsafe {
-        let raw_opt = awslc::X509_new();
-        if (raw_opt == null) {
-            awslc::ERR_clear_error();
-            return err(X509Error::out_of_memory);
-        }
-        if let x509 = raw_opt {
-            if let pk = pkey_guard.ptr {
-                let ok_hdr = awslc::X509_set_version(x509, 2) == 1 &&
-                    xsys::set_random_serial(x509) &&
-                    awslc::ASN1_TIME_set_posix(
-                        awslc::X509_getm_notBefore(x509),
-                        nb_secs
-                    ) != null &&
-                    awslc::ASN1_TIME_set_posix(
-                        awslc::X509_getm_notAfter(x509),
-                        na_secs
-                    ) != null && awslc::X509_set_pubkey(x509, pk) == 1;
-                if (!ok_hdr) {
-                    awslc::X509_free(x509);
-                    awslc::ERR_clear_error();
-                    return err(X509Error::invalid_config);
-                }
-                let subj = awslc::X509_get_subject_name(x509.cast_const());
-                var cn_tag: u8[3] = [b'C', b'N', 0];
-                let cn_bytes = cn_view.bytes();
-                if (
-                    subj == null || awslc::X509_NAME_add_entry_by_txt(
-                        subj,
-                        (&raw cn_tag[0]).cast<c_char>(),
-                        xsys::MBSTRING_UTF8,
-                        &raw cn_bytes[0],
-                        cn_bytes.len() as awslc::ossl_ssize_t, // ffi: bounded <= 253
-                        -1,
-                        0
-                    ) != 1 || awslc::X509_set_issuer_name(x509, subj) != 1
-                ) {
-                    awslc::X509_free(x509);
-                    awslc::ERR_clear_error();
-                    return err(X509Error::invalid_config);
-                }
-                if (!add_standard_extensions(x509, params.is_ca, null, san_buf.as_slice())) {
-                    awslc::X509_free(x509);
-                    awslc::ERR_clear_error();
-                    return err(X509Error::invalid_config);
-                }
-                let md = match xsys::signing_md_for_pkey(pk.cast_const()) {
-                    ok(m) => m,
-                    err(e) => {
-                        awslc::X509_free(x509);
-                        return err(e);
-                    },
-                };
-                if (awslc::X509_sign(x509, pk, md) <= 0) {
-                    awslc::X509_free(x509);
-                    awslc::ERR_clear_error();
-                    return err(X509Error::bad_signature);
-                }
-                var cert = Certificate::from_raw(x509);
-                let cert_pem = try cert.to_pem();
-                let key_pem = try xsys::export_pkey_pem(pk);
-                return ok(
-                    GeneratedCert {
-                        cert: move cert,
-                        cert_pem: move cert_pem,
-                        key_pem: move key_pem,
-                    }
-                );
-            }
-            awslc::X509_free(x509);
-        }
+    if let pk = pkey_guard.ptr {
+        let cert = try build_self_signed_cert(
+            cn_view,
+            nb_secs,
+            na_secs,
+            san_buf.as_slice(),
+            params.is_ca,
+            pk
+        );
+        let cert_pem = try cert.to_pem();
+        let key_pem = try xsys::export_pkey_pem(pk);
+        return ok(
+            GeneratedCert { cert: move cert, cert_pem: move cert_pem, key_pem: move key_pem, }
+        );
     }
     return err(X509Error::out_of_memory);
+}
+
+/// Builds a self-signed RFC 9881 ML-DSA X.509v3 certificate using caller-owned `key`.
+/// Omits `keyEncipherment` from `KeyUsage` and leaves `key` under caller ownership.
+/// @fails invalid_config,invalid_key Parameters are invalid or `params.key_algorithm` names a different ML-DSA set.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
+pub fn self_signed_with_mldsa(
+    params: &SelfSignedParams,
+    key: &mldsa::SigningKey
+): Certificate fails X509Error {
+    if (!alg_matches_mldsa_set(params.key_algorithm, key.parameter_set())) {
+        return err(X509Error::invalid_config);
+    }
+    let cn_view = params.common_name.view();
+    if (!xsys::validate_cn(cn_view)) {
+        return err(X509Error::invalid_config);
+    }
+    let (nb_secs, na_secs) = try resolve_validity_window(params.not_before, params.valid_for);
+    var san_cstr_opt = try xsys::build_san_cstr_strings(
+        params.dns_names.as_slice(),
+        params.ip_addrs.as_slice()
+    );
+    var san_buf = ArrayList<u8>::new();
+    if let sb = move san_cstr_opt {
+        san_buf = move sb;
+    }
+    return build_self_signed_cert(
+        cn_view,
+        nb_secs,
+        na_secs,
+        san_buf.as_slice(),
+        params.is_ca,
+        key.pkey_ptr()
+    );
+}
+
+/// Generates a fresh ML-DSA key pair for `set` and a self-signed RFC 9881 X.509v3 certificate.
+/// Returns a move-only `GeneratedMldsaIdentity`; private key material never enters `String`.
+/// @fails invalid_config,invalid_key Parameters are invalid or `params.key_algorithm` names a different ML-DSA set.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
+pub fn generate_mldsa_self_signed(
+    params: &SelfSignedParams,
+    set: mldsa::ParameterSet
+): GeneratedMldsaIdentity fails X509Error {
+    if (!alg_matches_mldsa_set(params.key_algorithm, set)) {
+        return err(X509Error::invalid_config);
+    }
+    let key = match mldsa::SigningKey::generate(set) {
+        ok(k) => move k,
+        err(e) => {
+            return err(map_crypto_error(e));
+        },
+    };
+    let cert = try self_signed_with_mldsa(params, &key);
+    return ok(GeneratedMldsaIdentity { cert: move cert, key: move key });
 }
 
 /// Convenience one-call helper generating a self-signed ECDSA P-256 leaf certificate for `host`
@@ -385,8 +520,101 @@ pub fn generate_dev_cert<ref T: Text>(
     }
 }
 
-/// Issues an X.509v3 certificate from `csr` signed by `issuer_cert` and its matching PKCS#8
-/// `issuer_key_pem`. Verifies the CSR proof-of-possession signature and issuer key match first.
+fn sign_csr_with_pkey(
+    csr: &Csr,
+    issuer_cert: &Certificate,
+    ik: awslc::EVP_PKEY*,
+    params: &IssueParams
+): Certificate fails X509Error {
+    try csr.verify_signature();
+    let (nb_secs, na_secs) = try resolve_validity_window(params.not_before, params.valid_for);
+    let md = try xsys::signing_md_for_pkey(ik.cast_const());
+    let csr_dns = try csr.san_dns_names();
+    let csr_ips = try csr.san_ip_addrs();
+    var san_cstr_opt = try xsys::build_san_cstr_strings(
+        csr_dns.as_slice(),
+        csr_ips.as_slice()
+    );
+    var san_buf = ArrayList<u8>::new();
+    if let sb = move san_cstr_opt {
+        san_buf = move sb;
+    }
+    /// SAFETY(ffi): `issuer_cert`, `csr`, and `ik` are live borrowed handles; `leaf` is wrapped in `Certificate::from_raw` or freed via `X509_free`.
+    unsafe {
+        let issuer_raw_opt = issuer_cert.as_raw();
+        let req_raw_opt = csr.as_raw();
+        if let issuer_x = issuer_raw_opt {
+            if let req = req_raw_opt {
+                if (awslc::X509_check_private_key(
+                    issuer_x.cast_const(),
+                    ik.cast_const()
+                ) != 1) {
+                    awslc::ERR_clear_error();
+                    return err(X509Error::invalid_key);
+                }
+                let req_pk_opt = awslc::X509_REQ_get0_pubkey(req.cast_const());
+                var is_pqdsa_subject = false;
+                if let req_pk = req_pk_opt {
+                    try xsys::validate_x509_pkey(req_pk.cast_const());
+                    is_pqdsa_subject = xsys::is_mldsa_pkey(req_pk.cast_const());
+                } else {
+                    awslc::ERR_clear_error();
+                    return err(X509Error::invalid_key);
+                }
+                let leaf_opt = awslc::X509_new();
+                if (leaf_opt == null) {
+                    awslc::ERR_clear_error();
+                    return err(X509Error::out_of_memory);
+                }
+                if let leaf = leaf_opt {
+                    let req_subj = awslc::X509_REQ_get_subject_name(req.cast_const());
+                    let issuer_subj = awslc::X509_get_subject_name(issuer_x.cast_const());
+                    let ok_hdr = awslc::X509_set_version(leaf, 2) == 1 &&
+                        xsys::set_random_serial(leaf) &&
+                        awslc::ASN1_TIME_set_posix(
+                            awslc::X509_getm_notBefore(leaf),
+                            nb_secs
+                        ) != null &&
+                        awslc::ASN1_TIME_set_posix(
+                            awslc::X509_getm_notAfter(leaf),
+                            na_secs
+                        ) != null && req_subj != null && issuer_subj != null &&
+                        req_pk_opt != null && awslc::X509_set_subject_name(leaf, req_subj) == 1 &&
+                        awslc::X509_set_issuer_name(leaf, issuer_subj) == 1 &&
+                        awslc::X509_set_pubkey(leaf, req_pk_opt) == 1;
+                    if (!ok_hdr) {
+                        awslc::X509_free(leaf);
+                        awslc::ERR_clear_error();
+                        return err(X509Error::invalid_config);
+                    }
+                    if (!add_standard_extensions(
+                        leaf,
+                        params.is_ca,
+                        params.path_len,
+                        san_buf.as_slice(),
+                        is_pqdsa_subject
+                    )) {
+                        awslc::X509_free(leaf);
+                        awslc::ERR_clear_error();
+                        return err(X509Error::invalid_config);
+                    }
+                    if (awslc::X509_sign(leaf, ik, md) <= 0) {
+                        awslc::X509_free(leaf);
+                        awslc::ERR_clear_error();
+                        return err(X509Error::bad_signature);
+                    }
+                    return ok(Certificate::from_raw(leaf));
+                }
+            }
+        }
+    }
+    return err(X509Error::invalid_config);
+}
+
+/// Issues an X.509v3 certificate from `csr` signed by `issuer_cert` and its matching classical
+/// PKCS#8 `issuer_key_pem`. Verifies the CSR proof-of-possession signature and issuer key match first.
+/// Supports mixed chains (classical CA issuing an ML-DSA leaf CSR), but rejects ML-DSA or ML-KEM
+/// issuer private keys passed as ordinary text with `X509Error.unsupported`; use `sign_csr_with_mldsa`.
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
@@ -400,8 +628,6 @@ pub fn sign_csr<ref T: Text>(
     issuer_key_pem: T,
     params: &IssueParams
 ): Certificate fails X509Error {
-    try csr.verify_signature();
-    let (nb_secs, na_secs) = try resolve_validity_window(params.not_before, params.valid_for);
     let key_bytes = issuer_key_pem.view().bytes();
     if (key_bytes.len() == 0) {
         return err(X509Error::invalid_key);
@@ -409,17 +635,7 @@ pub fn sign_csr<ref T: Text>(
     if (key_bytes.len() > DEFAULT_MAX_PEM_BYTES) {
         return err(X509Error::limit_exceeded);
     }
-    let csr_dns = try csr.san_dns_names();
-    let csr_ips = try csr.san_ip_addrs();
-    var san_cstr_opt = try xsys::build_san_cstr_strings(
-        csr_dns.as_slice(),
-        csr_ips.as_slice()
-    );
-    var san_buf = ArrayList<u8>::new();
-    if let sb = move san_cstr_opt {
-        san_buf = move sb;
-    }
-    /// SAFETY(ffi): `key_bytes` is bounded in `(0..=DEFAULT_MAX_PEM_BYTES]` for `BIO_new_mem_buf`; `BioGuard`, `PkeyGuard`, and `X509` handle ownership cleanly.
+    /// SAFETY(ffi): `key_bytes` is bounded in `(0..=DEFAULT_MAX_PEM_BYTES]` for `BIO_new_mem_buf`; `BioGuard` and `PkeyGuard` handle ownership cleanly.
     unsafe {
         awslc::CRYPTO_library_init();
         awslc::ERR_clear_error();
@@ -444,72 +660,32 @@ pub fn sign_csr<ref T: Text>(
         if (issuer_pkey.ptr == null) {
             return err(X509Error::invalid_key);
         }
-        let issuer_raw_opt = issuer_cert.as_raw();
-        let req_raw_opt = csr.as_raw();
-        if let issuer_x = issuer_raw_opt {
-            if let req = req_raw_opt {
-                if let ik = issuer_pkey.ptr {
-                    if (awslc::X509_check_private_key(
-                        issuer_x.cast_const(),
-                        ik.cast_const()
-                    ) != 1) {
-                        awslc::ERR_clear_error();
-                        return err(X509Error::invalid_key);
-                    }
-                    let leaf_opt = awslc::X509_new();
-                    if (leaf_opt == null) {
-                        awslc::ERR_clear_error();
-                        return err(X509Error::out_of_memory);
-                    }
-                    if let leaf = leaf_opt {
-                        let req_subj = awslc::X509_REQ_get_subject_name(req.cast_const());
-                        let issuer_subj = awslc::X509_get_subject_name(issuer_x.cast_const());
-                        let req_pk = awslc::X509_REQ_get0_pubkey(req.cast_const());
-                        let ok_hdr = awslc::X509_set_version(leaf, 2) == 1 &&
-                            xsys::set_random_serial(leaf) &&
-                            awslc::ASN1_TIME_set_posix(
-                                awslc::X509_getm_notBefore(leaf),
-                                nb_secs
-                            ) != null &&
-                            awslc::ASN1_TIME_set_posix(
-                                awslc::X509_getm_notAfter(leaf),
-                                na_secs
-                            ) != null && req_subj != null && issuer_subj != null &&
-                            req_pk != null && awslc::X509_set_subject_name(leaf, req_subj) == 1 &&
-                            awslc::X509_set_issuer_name(leaf, issuer_subj) == 1 &&
-                            awslc::X509_set_pubkey(leaf, req_pk) == 1;
-                        if (!ok_hdr) {
-                            awslc::X509_free(leaf);
-                            awslc::ERR_clear_error();
-                            return err(X509Error::invalid_config);
-                        }
-                        if (!add_standard_extensions(
-                            leaf,
-                            params.is_ca,
-                            params.path_len,
-                            san_buf.as_slice()
-                        )) {
-                            awslc::X509_free(leaf);
-                            awslc::ERR_clear_error();
-                            return err(X509Error::invalid_config);
-                        }
-                        let md = match xsys::signing_md_for_pkey(ik.cast_const()) {
-                            ok(m) => m,
-                            err(e) => {
-                                awslc::X509_free(leaf);
-                                return err(e);
-                            },
-                        };
-                        if (awslc::X509_sign(leaf, ik, md) <= 0) {
-                            awslc::X509_free(leaf);
-                            awslc::ERR_clear_error();
-                            return err(X509Error::bad_signature);
-                        }
-                        return ok(Certificate::from_raw(leaf));
-                    }
-                }
+        if let ik = issuer_pkey.ptr {
+            let kid = awslc::EVP_PKEY_id(ik.cast_const());
+            if (kid == xsys::EVP_PKEY_PQDSA || kid == xsys::EVP_PKEY_KEM) {
+                return err(X509Error::unsupported);
             }
+            return sign_csr_with_pkey(csr, issuer_cert, ik, params);
         }
     }
     return err(X509Error::invalid_config);
+}
+
+/// Issues an X.509v3 certificate from `csr` signed by `issuer_cert` and caller-owned ML-DSA
+/// `issuer_key`. Supports both ML-DSA and classical subject CSRs (mixed chains) and leaves
+/// `issuer_key` under caller ownership.
+/// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
+pub fn sign_csr_with_mldsa(
+    csr: &Csr,
+    issuer_cert: &Certificate,
+    issuer_key: &mldsa::SigningKey,
+    params: &IssueParams
+): Certificate fails X509Error {
+    return sign_csr_with_pkey(csr, issuer_cert, issuer_key.pkey_ptr(), params);
 }

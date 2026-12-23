@@ -528,3 +528,31 @@ pub fn Certificate.fingerprint_sha256(): u8[32] fails X509Error {
     }
     return err(X509Error::invalid_der);
 }
+
+/// Verifies `self`'s signature using `issuer`'s public key.
+/// Rejects ML-KEM and unrecognized PQDSA issuer keys with `X509Error.unsupported`.
+/// @fails bad_signature,invalid_key,unsupported The signature failed or the issuer key cannot verify X.509 certificates.
+/// @fails verification_failed,expired,not_yet_valid,hostname_mismatch,untrusted_root,limit_exceeded,out_of_memory,invalid_config,invalid_pem,invalid_der,io
+/// Part of the shared `X509Error` type.
+pub fn Certificate.verify_signature(issuer: &Certificate) fails X509Error {
+    /// SAFETY(ffi): `self.raw` and `issuer.raw` are live `X509*`; `X509_get0_pubkey` borrows the issuer key for `X509_verify`.
+    unsafe {
+        if let x = self.raw {
+            if let ix = issuer.raw {
+                let pk_opt = awslc::X509_get0_pubkey(ix.cast_const());
+                if let pk = pk_opt {
+                    try xsys::validate_x509_pkey(pk.cast_const());
+                    let rc = awslc::X509_verify(x, pk);
+                    awslc::ERR_clear_error();
+                    if (rc == 1) {
+                        return ok();
+                    }
+                    return err(X509Error::bad_signature);
+                }
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_key);
+            }
+        }
+    }
+    return err(X509Error::invalid_der);
+}

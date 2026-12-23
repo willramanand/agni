@@ -104,12 +104,21 @@ pub enum KeyAlgorithm: ops::Eq, fmt::Describe, Copy {
     ecdsa_p256,
     /// Pure Ed25519 (RFC 8032 / RFC 8410).
     ed25519,
+    /// Pure ML-DSA-44 (FIPS 204 / RFC 9881).
+    ml_dsa_44,
+    /// Pure ML-DSA-65 (FIPS 204 / RFC 9881).
+    ml_dsa_65,
+    /// Pure ML-DSA-87 (FIPS 204 / RFC 9881).
+    ml_dsa_87,
 }
 
 fn key_alg_id(a: KeyAlgorithm): u32 {
     return match a {
         .ecdsa_p256 => 0,
         .ed25519 => 1,
+        .ml_dsa_44 => 2,
+        .ml_dsa_65 => 3,
+        .ml_dsa_87 => 4,
     };
 }
 
@@ -123,5 +132,19 @@ pub fn KeyAlgorithm.description(): StringView {
     return match *self {
         .ecdsa_p256 => "ECDSA P-256",
         .ed25519 => "Ed25519",
+        .ml_dsa_44 => "ML-DSA-44",
+        .ml_dsa_65 => "ML-DSA-65",
+        .ml_dsa_87 => "ML-DSA-87",
+    };
+}
+
+/// Returns `true` if `self` is one of the ML-DSA parameter sets.
+pub fn KeyAlgorithm.is_ml_dsa(): bool {
+    return match *self {
+        .ml_dsa_44 => true,
+        .ml_dsa_65 => true,
+        .ml_dsa_87 => true,
+        .ecdsa_p256 => false,
+        .ed25519 => false,
     };
 }

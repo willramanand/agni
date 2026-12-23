@@ -5,6 +5,7 @@
 module std::crypto::x509::csr;
 
 import std::collection::array_list::ArrayList;
+import std::crypto::mldsa;
 import std::crypto::x509::error::DEFAULT_MAX_DER_BYTES;
 import std::crypto::x509::error::DEFAULT_MAX_PEM_BYTES;
 import std::crypto::x509::error::KeyAlgorithm;
@@ -51,7 +52,7 @@ pub struct CsrParams {
     pub dns_names: ArrayList<String>;
     /// IP Subject Alternative Names.
     pub ip_addrs: ArrayList<IpAddr>;
-    /// Asymmetric signing algorithm (`.ecdsa_p256` or `.ed25519`).
+    /// Asymmetric signing algorithm (`.ecdsa_p256`, `.ed25519`, or `.ml_dsa_{44,65,87}`).
     pub key_algorithm: KeyAlgorithm;
 }
 
@@ -90,7 +91,7 @@ pub move fn CsrParams.with_ip(ip: IpAddr): CsrParams {
     return next;
 }
 
-/// Sets the signing key algorithm (`.ecdsa_p256` or `.ed25519`).
+/// Sets the signing key algorithm (`.ecdsa_p256`, `.ed25519`, or `.ml_dsa_{44,65,87}`).
 pub move fn CsrParams.with_key_algorithm(alg: KeyAlgorithm): CsrParams {
     var next = move self;
     next.key_algorithm = alg;
@@ -107,7 +108,104 @@ pub struct GeneratedCsr {
     pub key_pem: String;
 }
 
+fn alg_matches_mldsa_set(alg: KeyAlgorithm, set: mldsa::ParameterSet): bool {
+    return match alg {
+        .ml_dsa_44 => set == .ml_dsa_44,
+        .ml_dsa_65 => set == .ml_dsa_65,
+        .ml_dsa_87 => set == .ml_dsa_87,
+        .ecdsa_p256 => true,
+        .ed25519 => true,
+    };
+}
+
+fn build_signed_csr(
+    cn_view: StringView,
+    san_cstr: Slice<u8>,
+    pk: awslc::EVP_PKEY*
+): Csr fails X509Error {
+    let md = try xsys::signing_md_for_pkey(pk.cast_const());
+    /// SAFETY(ffi): `X509_REQ_new()` handle is owned by `Csr` (`drop` frees on error); `pk` is borrowed for `X509_REQ_set_pubkey`/`X509_REQ_sign` and `ext_stack` cleans up on every path.
+    unsafe {
+        var req = Csr { raw: awslc::X509_REQ_new() };
+        if (req.raw == null) {
+            awslc::ERR_clear_error();
+            return err(X509Error::out_of_memory);
+        }
+        if let r = req.raw {
+            if (
+                awslc::X509_REQ_set_version(r, 0) != 1 || awslc::X509_REQ_set_pubkey(r, pk) != 1
+            ) {
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_key);
+            }
+            let subj = awslc::X509_REQ_get_subject_name(r.cast_const());
+            var cn_tag: u8[3] = [b'C', b'N', 0];
+            let cn_bytes = cn_view.bytes();
+            if (
+                subj == null || awslc::X509_NAME_add_entry_by_txt(
+                    subj,
+                    (&raw cn_tag[0]).cast<c_char>(),
+                    xsys::MBSTRING_UTF8,
+                    &raw cn_bytes[0],
+                    cn_bytes.len() as awslc::ossl_ssize_t, // ffi: bounded <= 253
+                    -1,
+                    0
+                ) != 1
+            ) {
+                awslc::ERR_clear_error();
+                return err(X509Error::invalid_config);
+            }
+            if (san_cstr.len() > 1) {
+                let raw_sk = awslc::OPENSSL_sk_new_null();
+                var ext_stack = xsys::ExtStackGuard {
+                    ptr: if let s = raw_sk {
+                        s.cast<awslc::stack_st_X509_EXTENSION>()
+                    } else {
+                        null
+                    },
+                };
+                if (ext_stack.ptr == null) {
+                    return err(X509Error::out_of_memory);
+                }
+                let ext_opt = awslc::X509V3_EXT_conf_nid(
+                    null,
+                    null,
+                    xsys::NID_SUBJECT_ALT_NAME,
+                    (&raw san_cstr[0]).cast<c_char>()
+                );
+                if (ext_opt == null) {
+                    awslc::ERR_clear_error();
+                    return err(X509Error::invalid_config);
+                }
+                if let ext = ext_opt {
+                    if let sk = ext_stack.ptr {
+                        if (awslc::OPENSSL_sk_push(
+                            sk.cast<awslc::OPENSSL_STACK>(),
+                            ext.cast<void>()
+                        ) == 0) {
+                            awslc::X509_EXTENSION_free(ext);
+                            return err(X509Error::out_of_memory);
+                        }
+                        if (awslc::X509_REQ_add_extensions(r, sk.cast_const()) != 1) {
+                            awslc::ERR_clear_error();
+                            return err(X509Error::invalid_config);
+                        }
+                    }
+                }
+            }
+            if (awslc::X509_REQ_sign(r, pk, md) <= 0) {
+                awslc::ERR_clear_error();
+                return err(X509Error::bad_signature);
+            }
+            return ok(req);
+        }
+    }
+    return err(X509Error::out_of_memory);
+}
+
 /// Generates a fresh ECDSA P-256 or Ed25519 key pair and signs a PKCS#10 CSR with CN and SANs.
+/// Rejects ML-DSA algorithms with `X509Error.unsupported` because this legacy API returns
+/// `key_pem: String`; use `Csr::create_with_mldsa` instead.
 /// @fails invalid_config,invalid_key The key or certificate settings are invalid for issuance.
 /// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
 /// satisfy a size or storage requirement.
@@ -116,107 +214,74 @@ pub struct GeneratedCsr {
 /// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
 /// @fails io Reserved for provider or system I/O errors.
 pub fn Csr::generate(params: &CsrParams): GeneratedCsr fails X509Error {
+    if (params.key_algorithm.is_ml_dsa()) {
+        return err(X509Error::unsupported);
+    }
     let cn_view = params.common_name.view();
     if (!xsys::validate_cn(cn_view)) {
         return err(X509Error::invalid_config);
     }
-    let san_cstr_opt = try xsys::build_san_cstr_strings(
+    var san_cstr_opt = try xsys::build_san_cstr_strings(
         params.dns_names.as_slice(),
         params.ip_addrs.as_slice()
     );
+    var san_buf = ArrayList<u8>::new();
+    if let sb = move san_cstr_opt {
+        san_buf = move sb;
+    }
     var pkey_guard = match params.key_algorithm {
         .ecdsa_p256 => try xsys::generate_p256_pkey(),
         .ed25519 => try xsys::generate_ed25519_pkey(),
+        .ml_dsa_44 => {
+            return err(X509Error::unsupported);
+        },
+        .ml_dsa_65 => {
+            return err(X509Error::unsupported);
+        },
+        .ml_dsa_87 => {
+            return err(X509Error::unsupported);
+        },
     };
-    /// SAFETY(ffi): `X509_REQ_new()` handle is owned by `Csr` (`drop` frees on error); `pkey_guard` and `ext_stack` clean up on every path.
-    unsafe {
-        var req = Csr { raw: awslc::X509_REQ_new() };
-        if (req.raw == null) {
-            awslc::ERR_clear_error();
-            return err(X509Error::out_of_memory);
-        }
-        if let r = req.raw {
-            if let pk = pkey_guard.ptr {
-                if (
-                    awslc::X509_REQ_set_version(r, 0) != 1 ||
-                        awslc::X509_REQ_set_pubkey(r, pk) != 1
-                ) {
-                    awslc::ERR_clear_error();
-                    return err(X509Error::invalid_key);
-                }
-                let subj = awslc::X509_REQ_get_subject_name(r.cast_const());
-                var cn_tag: u8[3] = [b'C', b'N', 0];
-                let cn_bytes = cn_view.bytes();
-                if (
-                    subj == null || awslc::X509_NAME_add_entry_by_txt(
-                        subj,
-                        (&raw cn_tag[0]).cast<c_char>(),
-                        xsys::MBSTRING_UTF8,
-                        &raw cn_bytes[0],
-                        cn_bytes.len() as awslc::ossl_ssize_t, // ffi: bounded <= 253
-                        -1,
-                        0
-                    ) != 1
-                ) {
-                    awslc::ERR_clear_error();
-                    return err(X509Error::invalid_config);
-                }
-                if let san_z = &san_cstr_opt {
-                    let raw_sk = awslc::OPENSSL_sk_new_null();
-                    var ext_stack = xsys::ExtStackGuard {
-                        ptr: if let s = raw_sk {
-                            s.cast<awslc::stack_st_X509_EXTENSION>()
-                        } else {
-                            null
-                        },
-                    };
-                    if (ext_stack.ptr == null) {
-                        return err(X509Error::out_of_memory);
-                    }
-                    let ext_opt = awslc::X509V3_EXT_conf_nid(
-                        null,
-                        null,
-                        xsys::NID_SUBJECT_ALT_NAME,
-                        (&raw (*san_z)[0]).cast<c_char>()
-                    );
-                    if (ext_opt == null) {
-                        awslc::ERR_clear_error();
-                        return err(X509Error::invalid_config);
-                    }
-                    if let ext = ext_opt {
-                        if let sk = ext_stack.ptr {
-                            if (awslc::OPENSSL_sk_push(
-                                sk.cast<awslc::OPENSSL_STACK>(),
-                                ext.cast<void>()
-                            ) == 0) {
-                                awslc::X509_EXTENSION_free(ext);
-                                return err(X509Error::out_of_memory);
-                            }
-                            if (awslc::X509_REQ_add_extensions(r, sk.cast_const()) != 1) {
-                                awslc::ERR_clear_error();
-                                return err(X509Error::invalid_config);
-                            }
-                        }
-                    }
-                }
-                let md = try xsys::signing_md_for_pkey(pk.cast_const());
-                if (awslc::X509_REQ_sign(r, pk, md) <= 0) {
-                    awslc::ERR_clear_error();
-                    return err(X509Error::bad_signature);
-                }
-                let key_pem = try xsys::export_pkey_pem(pk);
-                let csr_pem = try req.to_pem();
-                return ok(
-                    GeneratedCsr {
-                        csr: move req,
-                        csr_pem: move csr_pem,
-                        key_pem: move key_pem,
-                    }
-                );
-            }
-        }
+    if let pk = pkey_guard.ptr {
+        let req = try build_signed_csr(cn_view, san_buf.as_slice(), pk);
+        let key_pem = try xsys::export_pkey_pem(pk);
+        let csr_pem = try req.to_pem();
+        return ok(
+            GeneratedCsr { csr: move req, csr_pem: move csr_pem, key_pem: move key_pem, }
+        );
     }
     return err(X509Error::out_of_memory);
+}
+
+/// Creates a pure ML-DSA PKCS#10 CSR with CN and SANs from `params`, signed by `key`.
+/// Leaves `key` under caller ownership and never exports private key material to `String`.
+/// @fails invalid_config,invalid_key Parameters are invalid or `params.key_algorithm` names a different ML-DSA set.
+/// @fails unsupported,limit_exceeded,out_of_memory The certificate backend lacks support or cannot
+/// satisfy a size or storage requirement.
+/// @fails expired,not_yet_valid,hostname_mismatch,untrusted_root,bad_signature,verification_failed
+/// These outcomes describe certificate validation rather than encoding or storage.
+/// @fails invalid_pem,invalid_der These diagnostics distinguish PEM and DER representation errors.
+/// @fails io Reserved for provider or system I/O errors.
+pub fn Csr::create_with_mldsa(
+    params: &CsrParams,
+    key: &mldsa::SigningKey
+): Csr fails X509Error {
+    if (!alg_matches_mldsa_set(params.key_algorithm, key.parameter_set())) {
+        return err(X509Error::invalid_config);
+    }
+    let cn_view = params.common_name.view();
+    if (!xsys::validate_cn(cn_view)) {
+        return err(X509Error::invalid_config);
+    }
+    var san_cstr_opt = try xsys::build_san_cstr_strings(
+        params.dns_names.as_slice(),
+        params.ip_addrs.as_slice()
+    );
+    var san_buf = ArrayList<u8>::new();
+    if let sb = move san_cstr_opt {
+        san_buf = move sb;
+    }
+    return build_signed_csr(cn_view, san_buf.as_slice(), key.pkey_ptr());
 }
 
 /// Parses a DER-encoded PKCS#10 CSR.
@@ -392,6 +457,7 @@ pub fn Csr.verify_signature() fails X509Error {
         if let r = self.raw {
             let pk_opt = awslc::X509_REQ_get0_pubkey(r.cast_const());
             if let pk = pk_opt {
+                try xsys::validate_x509_pkey(pk.cast_const());
                 let rc = awslc::X509_REQ_verify(r, pk);
                 awslc::ERR_clear_error();
                 if (rc == 1) {
