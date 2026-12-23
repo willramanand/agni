@@ -21,6 +21,7 @@ import std::slice;
 import std::string::String;
 import std::string::StringView;
 import std::string::ascii;
+import std::string::utf8;
 import std::string::view::Text;
 import std::string::view as sv;
 import std::string;
@@ -153,6 +154,11 @@ pub fn PathView::windows_bytes(bytes: Slice<u8>): Self {
     return PathView { bytes: bytes, win: true };
 }
 
+/// Borrows an OS string as a path view of the target's style without copying.
+pub fn PathView::from_os(s: OsStr): Self {
+    return PathView { bytes: s.as_bytes(), win: is_windows(native_style()) };
+}
+
 /// Anything that reads as a borrowed path: `StringView` (target style), `PathView`, `Path`.
 /// Path-taking functions accept `P: PathLike`, so `dir.join("lib.agni")` needs no wrapper.
 pub interface PathLike {
@@ -221,6 +227,29 @@ fn is_windows(style: Style): bool {
 /// The raw bytes.
 pub fn PathView.as_bytes(): Slice<u8> {
     return self.bytes;
+}
+
+/// This path view as a borrowed OS string without copying.
+pub fn PathView.as_os_str(): OsStr {
+    return OsStr::from_bytes(self.bytes);
+}
+
+/// The path text when its bytes are well-formed UTF-8, or `null` otherwise (including lone
+/// Windows WTF-8 surrogates). No copy.
+pub fn PathView.to_str(): StringView? {
+    match utf8::view(self.bytes) {
+        ok(text) => {
+            return text;
+        },
+        err(_) => {
+            return null;
+        },
+    }
+}
+
+/// An owned UTF-8 copy of this path; each maximal ill-formed sequence becomes U+FFFD.
+pub fn PathView.to_string_lossy(): String {
+    return String::from_utf8_lossy(self.bytes);
 }
 
 /// The style.
@@ -1057,6 +1086,29 @@ pub fn Path.len(): usize {
 /// A borrowed OS string.
 pub fn Path.as_os_str(): OsStr {
     return self.os.as_os_str();
+}
+
+/// Consumes this path and returns its underlying `OsString` without copying.
+pub move fn Path.into_os_string(): OsString {
+    return self.os;
+}
+
+/// The path text when its bytes are well-formed UTF-8, or `null` otherwise (including lone
+/// Windows WTF-8 surrogates). No copy.
+pub fn Path.to_str(): StringView? {
+    match self.os.to_str() {
+        ok(text) => {
+            return text;
+        },
+        err(_) => {
+            return null;
+        },
+    }
+}
+
+/// An owned UTF-8 copy of this path; each maximal ill-formed sequence becomes U+FFFD.
+pub fn Path.to_string_lossy(): String {
+    return self.os.to_string_lossy();
 }
 
 fn separator(win: bool): u8 {

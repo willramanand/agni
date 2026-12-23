@@ -117,10 +117,61 @@ fn check_common_raw(
 /// Validates and normalizes an archive entry path to a canonical relative POSIX path.
 ///
 /// Rejects empty or root-only paths, NUL bytes, invalid UTF-8, paths exceeding `max_bytes`,
-/// leading `/`, any `\`, Windows drive prefixes (`C:...`), and any `..` component.
+/// paths deeper than `DEFAULT_MAX_PATH_DEPTH`, leading `/`, any `\`, Windows drive prefixes
+/// (`C:...`), and any `..` component.
 /// @fails Rejects invalid paths or targets outside the allowed archive namespace.
 pub fn validate_archive_path<ref T: Text>(raw: T, max_bytes: usize): String fails ArchiveError {
-    return validate_archive_path_at(raw.view().bytes(), max_bytes, 0, 0);
+    return validate_archive_path_at(
+        raw.view().bytes(),
+        max_bytes,
+        err_mod::DEFAULT_MAX_PATH_DEPTH,
+        0,
+        0
+    );
+}
+
+/// Validates and normalizes an archive entry path with an explicit component-depth cap `max_depth`.
+/// @fails Rejects invalid paths, excessive depth, or targets outside the allowed archive namespace.
+pub fn validate_archive_path_with_depth<ref T: Text>(
+    raw: T,
+    max_bytes: usize,
+    max_depth: usize
+): String fails ArchiveError {
+    return validate_archive_path_at(raw.view().bytes(), max_bytes, max_depth, 0, 0);
+}
+
+/// Checks that the normalized (non-empty, non-`.`) component count of `bytes` does not exceed `max_depth`.
+/// @fails Rejects zero `max_depth` (`invalid_config`) or deeper paths (`limit_exceeded`).
+pub(pkg) fn check_path_depth(
+    bytes: Slice<u8>,
+    max_depth: usize,
+    entry_index: usize,
+    offset: u64
+) fails ArchiveError {
+    if (max_depth == 0) {
+        return err(err_mod::make_error_at(.invalid_config, entry_index, offset));
+    }
+    var depth: usize = 0;
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= bytes.len()) {
+        if (i == bytes.len() || bytes[i] == b'/' || bytes[i] == b'\\') {
+            if (i > start) {
+                let seg = bytes[start..i];
+                if (!(seg.len() == 1 && seg[0] == b'.')) {
+                    depth += 1;
+                    if (depth > max_depth) {
+                        return err(
+                            err_mod::make_error_at(.limit_exceeded, entry_index, offset)
+                        );
+                    }
+                }
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return ok();
 }
 
 /// Validates and normalizes `bytes` as a relative archive path, attributing errors to `entry_index`/`offset`.
@@ -128,11 +179,16 @@ pub fn validate_archive_path<ref T: Text>(raw: T, max_bytes: usize): String fail
 pub(pkg) fn validate_archive_path_at(
     bytes: Slice<u8>,
     max_bytes: usize,
+    max_depth: usize,
     entry_index: usize,
     offset: u64
 ): String fails ArchiveError {
+    if (max_depth == 0) {
+        return err(err_mod::make_error_at(.invalid_config, entry_index, offset));
+    }
     try check_common_raw(bytes, max_bytes, entry_index, offset);
     var out = ArrayList<u8>::new();
+    var depth: usize = 0;
     var start: usize = 0;
     var i: usize = 0;
     while (i <= bytes.len()) {
@@ -145,6 +201,12 @@ pub(pkg) fn validate_archive_path_at(
                     );
                 }
                 if (!(seg.len() == 1 && seg[0] == b'.')) {
+                    depth += 1;
+                    if (depth > max_depth) {
+                        return err(
+                            err_mod::make_error_at(.limit_exceeded, entry_index, offset)
+                        );
+                    }
                     if (out.len() > 0) {
                         match out.try_push(b'/') {
                             ok() => {},
@@ -211,9 +273,13 @@ pub(pkg) fn validate_symlink_target(
     entry_rel_path: StringView,
     target_bytes: Slice<u8>,
     max_bytes: usize,
+    max_depth: usize,
     entry_index: usize,
     offset: u64
 ): String fails ArchiveError {
+    if (max_depth == 0) {
+        return err(err_mod::make_error_at(.invalid_config, entry_index, offset));
+    }
     try check_common_raw(target_bytes, max_bytes, entry_index, offset);
     // Compute parent directory component depth of `entry_rel_path`.
     let eb = entry_rel_path.bytes();
@@ -226,6 +292,7 @@ pub(pkg) fn validate_symlink_target(
         i += 1;
     }
     var depth = parent_depth;
+    var target_comps: usize = 0;
     var start: usize = 0;
     i = 0;
     while (i <= target_bytes.len()) {
@@ -239,8 +306,20 @@ pub(pkg) fn validate_symlink_target(
                         );
                     }
                     depth -= 1;
+                    target_comps += 1;
+                    if (target_comps > max_depth) {
+                        return err(
+                            err_mod::make_error_at(.limit_exceeded, entry_index, offset)
+                        );
+                    }
                 } else if (!(seg.len() == 1 && seg[0] == b'.')) {
                     depth += 1;
+                    target_comps += 1;
+                    if (depth > max_depth || target_comps > max_depth) {
+                        return err(
+                            err_mod::make_error_at(.limit_exceeded, entry_index, offset)
+                        );
+                    }
                 }
             }
             start = i + 1;

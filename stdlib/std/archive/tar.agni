@@ -120,6 +120,7 @@ pub ref struct TarReader<ref R: Read>: Read {
     offset: u64;
     entries_seen: usize;
     total_bytes: u64;
+    work_units: u64;
     entry_remaining: u64;
     entry_pad: usize;
     done: bool;
@@ -135,6 +136,7 @@ pub fn TarReader::new(inner: R): Self {
         offset: 0,
         entries_seen: 0,
         total_bytes: 0,
+        work_units: 0,
         entry_remaining: 0,
         entry_pad: 0,
         done: false,
@@ -195,9 +197,28 @@ pub fn TarReader.total_bytes_read(): u64 {
     return self.total_bytes;
 }
 
+/// Returns the cumulative work units charged across headers, skipped bytes, and payloads.
+pub fn TarReader.work_units_used(): u64 {
+    return self.work_units;
+}
+
 mut fn TarReader.fail_sticky(e: ArchiveError): ArchiveError {
     self.failed = e;
     return e;
+}
+
+mut fn TarReader.charge_work(units: u64, off: u64) fails ArchiveError {
+    if (
+        units > self.lim.max_work_units || self.work_units > self.lim.max_work_units - units
+    ) {
+        return err(
+            self.fail_sticky(
+                err_mod::make_error_at(.limit_exceeded, self.entries_seen, off)
+            )
+        );
+    }
+    self.work_units += units;
+    return ok();
 }
 
 // Reads up to `buf.len()` bytes into `buf`, returning 0 only at EOF, or failing on I/O error.
@@ -234,6 +255,7 @@ mut fn TarReader.read_block_or_eof(buf: SliceMut<u8>): usize fails ArchiveError 
                 }
                 got += n;
                 self.offset += n as u64;
+                try self.charge_work(n as u64, self.offset);
             },
             err(e) => {
                 match e.kind {
@@ -695,6 +717,7 @@ pub mut fn TarReader.next_entry(): TarEntry? fails ArchiveError {
 
     while (true) {
         let hdr_off = self.offset;
+        try self.charge_work(1, hdr_off);
         let n = try self.read_block_or_eof(&mut hdr);
         if (n == 0) {
             return err(
@@ -949,6 +972,17 @@ pub mut fn TarReader.next_entry(): TarEntry? fails ArchiveError {
                 )
             );
         }
+        match apath::check_path_depth(
+            name_bytes.as_slice(),
+            self.lim.max_depth,
+            self.entries_seen,
+            hdr_off
+        ) {
+            ok() => {},
+            err(e) => {
+                return err(self.fail_sticky(e));
+            },
+        }
         if (!utf8::validate(name_bytes.as_slice())) {
             return err(
                 self.fail_sticky(
@@ -1110,6 +1144,20 @@ pub mut fn TarReader::Read.read(buf: SliceMut<u8>): usize fails IoError {
                 }
                 self.entry_remaining -= n as u64;
                 self.offset += n as u64;
+                if (
+                    (n as u64) > self.lim.max_work_units ||
+                        self.work_units > self.lim.max_work_units - (n as u64)
+                ) {
+                    self.fail_sticky(
+                        err_mod::make_error_at(
+                            .limit_exceeded,
+                            self.entries_seen,
+                            self.offset
+                        )
+                    );
+                    return err(IoError { kind: IoErrorKind::other, code: 0 });
+                }
+                self.work_units += n as u64;
                 return ok(n);
             },
             err(e) => {
@@ -1157,6 +1205,9 @@ pub mut fn TarReader.read_entry_bytes(): ArrayList<u8> fails ArchiveError {
                 }
             },
             err(e) => {
+                if let err_sticky = self.failed {
+                    return err(err_sticky);
+                }
                 return err(
                     self.fail_sticky(
                         err_mod::from_io_error(e, self.entries_seen, self.offset)
@@ -1178,16 +1229,22 @@ pub mut fn TarReader.read_entry_to<ref W: Write>(out: &mut W): u64 fails Archive
     var total: u64 = 0;
     var chunk: u8[IO_CHUNK] = [0; IO_CHUNK];
     while (self.entry_remaining > 0) {
-        let n = match self.read(&mut chunk) {
-            ok(got) => got,
+        var n: usize = 0;
+        match self.read(&mut chunk) {
+            ok(got) => {
+                n = got;
+            },
             err(e) => {
+                if let err_sticky = self.failed {
+                    return err(err_sticky);
+                }
                 return err(
                     self.fail_sticky(
                         err_mod::from_io_error(e, self.entries_seen, self.offset)
                     )
                 );
             },
-        };
+        }
         if (n == 0) {
             break;
         }
@@ -1229,7 +1286,8 @@ pub mut fn TarReader.extract_to_with<ref P: PathLike>(
     try err_mod::validate_limits(&opts.limits);
     if (
         self.total_bytes > opts.limits.max_total_bytes ||
-            self.entries_seen > opts.limits.max_entries
+            self.entries_seen > opts.limits.max_entries ||
+            self.work_units > opts.limits.max_work_units
     ) {
         return err(
             self.fail_sticky(
@@ -1253,6 +1311,7 @@ pub mut fn TarReader.extract_to_with<ref P: PathLike>(
                     let rel = try apath::validate_archive_path_at(
                         entry.name.view().bytes(),
                         opts.limits.max_path_bytes,
+                        opts.limits.max_depth,
                         idx,
                         off
                     );
@@ -1268,6 +1327,7 @@ pub mut fn TarReader.extract_to_with<ref P: PathLike>(
                     let rel = try apath::validate_archive_path_at(
                         entry.name.view().bytes(),
                         opts.limits.max_path_bytes,
+                        opts.limits.max_depth,
                         idx,
                         off
                     );
@@ -1286,16 +1346,22 @@ pub mut fn TarReader.extract_to_with<ref P: PathLike>(
                     );
                     var chunk: u8[IO_CHUNK] = [0; IO_CHUNK];
                     while (self.entry_remaining > 0) {
-                        let got = match self.read(&mut chunk) {
-                            ok(n) => n,
+                        var got: usize = 0;
+                        match self.read(&mut chunk) {
+                            ok(n) => {
+                                got = n;
+                            },
                             err(e) => {
+                                if let err_sticky = self.failed {
+                                    return err(err_sticky);
+                                }
                                 return err(
                                     self.fail_sticky(
                                         err_mod::from_io_error(e, idx, self.offset)
                                     )
                                 );
                             },
-                        };
+                        }
                         if (got == 0) {
                             break;
                         }
@@ -1319,6 +1385,7 @@ pub mut fn TarReader.extract_to_with<ref P: PathLike>(
                     let rel = try apath::validate_archive_path_at(
                         entry.name.view().bytes(),
                         opts.limits.max_path_bytes,
+                        opts.limits.max_depth,
                         idx,
                         off
                     );
@@ -1326,6 +1393,7 @@ pub mut fn TarReader.extract_to_with<ref P: PathLike>(
                         rel.view(),
                         entry.link_name.view().bytes(),
                         opts.limits.max_path_bytes,
+                        opts.limits.max_depth,
                         idx,
                         off
                     );
@@ -1351,12 +1419,14 @@ pub mut fn TarReader.extract_to_with<ref P: PathLike>(
                     let rel = try apath::validate_archive_path_at(
                         entry.name.view().bytes(),
                         opts.limits.max_path_bytes,
+                        opts.limits.max_depth,
                         idx,
                         off
                     );
                     let link_target = try apath::validate_archive_path_at(
                         entry.link_name.view().bytes(),
                         opts.limits.max_path_bytes,
+                        opts.limits.max_depth,
                         idx,
                         off
                     );

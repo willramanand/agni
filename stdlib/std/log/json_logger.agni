@@ -5,6 +5,7 @@
 module std::log::json_logger;
 
 import std::collection::array_list::ArrayList;
+import std::diag::value as diag_value;
 import std::fmt;
 import std::fs;
 import std::io::error as io_error;
@@ -53,17 +54,129 @@ pub fn Level.description(): StringView {
     return self.as_str();
 }
 
+/// Sensitivity classification for a structured logging `Field`.
+pub enum FieldSensitivity: u8 impl Eq, fmt::Describe, Copy {
+    /// Field value may be emitted verbatim unless matched by the logger's `RedactionPolicy`.
+    public = 0,
+    /// Field value must always be redacted to `"[REDACTED]"` before formatting or output.
+    sensitive = 1,
+}
+
+/// Structural equality for `FieldSensitivity`.
+pub fn FieldSensitivity.eq(other: &Self): bool {
+    return self.raw() == other.raw();
+}
+
+/// Human-readable description for `fmt::Describe`.
+pub fn FieldSensitivity.description(): StringView {
+    return match *self {
+        .public => "public",
+        .sensitive => "sensitive",
+    };
+}
+
 /// Key/value structured logging field attached to a `JsonLogger` record.
 pub ref struct Field: Copy {
     /// JSON field name inside `"fields"`.
     pub key: StringView;
     /// JSON string value inside `"fields"`.
     pub value: StringView;
+    /// Explicit sensitivity marker controlling pre-format redaction.
+    pub sensitivity: FieldSensitivity;
 }
 
-/// Constructs a `Field` from `(key, value)`.
+/// Constructs a public `Field` from `(key, value)`.
+/// Default-sensitive keys (such as `"password"` or `"authorization"`) are still redacted by
+/// `RedactionPolicy::default_redacted()`.
 pub fn Field::of(key: StringView, value: StringView): Self {
-    return Field { key: key, value: value };
+    return Field { key: key, value: value, sensitivity: FieldSensitivity::public };
+}
+
+/// Constructs a sensitive `Field` whose raw value is immediately discarded and replaced with
+/// `"[REDACTED]"` before formatting, queueing, or writing.
+pub fn Field::sensitive(key: StringView, value: StringView): Self {
+    discard value;
+    return Field {
+        key: key,
+        value: diag_value::REDACTED_VALUE,
+        sensitivity: FieldSensitivity::sensitive,
+    };
+}
+
+/// Constructs a redacted `Field` emitting `"[REDACTED]"` without accepting the secret value.
+pub fn Field::redacted(key: StringView): Self {
+    return Field {
+        key: key,
+        value: diag_value::REDACTED_VALUE,
+        sensitivity: FieldSensitivity::sensitive,
+    };
+}
+
+/// Controls which structured logging fields are redacted to `"[REDACTED]"` before JSON formatting.
+pub struct RedactionPolicy {
+    redact_default_keys: bool;
+    extra_keys: ArrayList<String>;
+}
+
+/// Default policy redacting explicitly sensitive fields and the shared default sensitive key set
+/// (`std::diag::value::is_sensitive_key`, ASCII case-insensitive).
+pub fn RedactionPolicy::default_redacted(): Self {
+    return RedactionPolicy {
+        redact_default_keys: true,
+        extra_keys: ArrayList<String>::new(),
+    };
+}
+
+/// Policy redacting only explicitly sensitive fields (`Field::sensitive` / `Field::redacted`)
+/// plus any keys added with `with_redacted_key`.
+pub fn RedactionPolicy::explicit_only(): Self {
+    return RedactionPolicy {
+        redact_default_keys: false,
+        extra_keys: ArrayList<String>::new(),
+    };
+}
+
+/// Adds an additional key name (matched ASCII case-insensitively) to the redaction set.
+pub move fn RedactionPolicy.with_redacted_key(key: StringView): Self {
+    self.extra_keys.push(String::from(key));
+    return self;
+}
+
+/// Clones this `RedactionPolicy`.
+pub fn RedactionPolicy.clone(): Self {
+    var copied = ArrayList<String>::new();
+    copied.reserve(self.extra_keys.len());
+    var i: usize = 0;
+    while (i < self.extra_keys.len()) {
+        copied.push(String::from(self.extra_keys[i].view()));
+        i += 1;
+    }
+    return RedactionPolicy {
+        redact_default_keys: self.redact_default_keys,
+        extra_keys: move copied,
+    };
+}
+
+/// Returns `true` when `field` must be redacted under this policy.
+pub fn RedactionPolicy.should_redact(field: &Field): bool {
+    if (field.sensitivity == FieldSensitivity::sensitive) {
+        return true;
+    }
+    if (self.redact_default_keys && diag_value::is_sensitive_key(field.key)) {
+        return true;
+    }
+    let key_bytes = field.key.bytes();
+    var i: usize = 0;
+    while (i < self.extra_keys.len()) {
+        if (ascii::bytes_eq_ignore_ascii_case(
+            key_bytes,
+            self.extra_keys[i].view().bytes()
+        )) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
 }
 
 fn push_json_escaped_str(dst: &mut ArrayList<u8>, sv: StringView) {
@@ -108,7 +221,12 @@ fn push_json_escaped_str(dst: &mut ArrayList<u8>, sv: StringView) {
     dst.push(b'"');
 }
 
-fn format_json_line(level: Level, msg: StringView, fields: Slice<Field>): ArrayList<u8> {
+fn format_json_line(
+    level: Level,
+    msg: StringView,
+    fields: Slice<Field>,
+    policy: &RedactionPolicy
+): ArrayList<u8> {
     var out = ArrayList<u8>::new();
     out.reserve(96 + msg.byte_len());
     out.extend_from_slice("{\"ts\":".bytes());
@@ -125,7 +243,12 @@ fn format_json_line(level: Level, msg: StringView, fields: Slice<Field>): ArrayL
         }
         push_json_escaped_str(&mut out, fields[i].key);
         out.push(b':');
-        push_json_escaped_str(&mut out, fields[i].value);
+        let val = if (policy.should_redact(&fields[i])) {
+            diag_value::REDACTED_VALUE
+        } else {
+            fields[i].value
+        };
+        push_json_escaped_str(&mut out, val);
         i += 1;
     }
     out.extend_from_slice("}}\n".bytes());
@@ -208,22 +331,85 @@ fn rotate_sink(s: &mut RotatingSink) {
     }
 }
 
+struct ErasedWriter {
+    write_all: own FnMut(Slice<u8>): void;
+}
+
+/// SAFETY(carried): `JsonLogger::to_writer` requires `W: io_stream::Write + Transfer`, and `write_all` is owned exclusively under `Mutex`.
+ErasedWriter impl unsafe Transfer;
+
 enum LoggerSink {
     stderr { pub stream: io_stdio::Stderr },
     stdout { pub stream: io_stdio::Stdout },
     file { pub sink: RotatingSink },
+    writer { pub sink: ErasedWriter },
 }
 
-/// Invariant: all mutable sink state is protected by `mu: Mutex<LoggerSink>` and `min_level` is immutable.
+/// Thread-safe in-memory `io::Write` buffer suitable for capturing `JsonLogger` output in tests.
+pub struct LogBuffer: io_stream::Write {
+    inner: AtomicShared<Mutex<ArrayList<u8>>>;
+}
+
+/// Creates an empty `LogBuffer`.
+pub fn LogBuffer::new(): Self {
+    return LogBuffer {
+        inner: AtomicShared::new(
+            Mutex<ArrayList<u8>>::new(ArrayList<u8>::new())
+        ),
+    };
+}
+
+/// Clones a handle sharing the same underlying buffer.
+pub fn LogBuffer.clone(): Self {
+    return LogBuffer { inner: self.inner.clone() };
+}
+
+/// Appends `bytes` to the in-memory buffer.
+/// @fails Never fails.
+pub mut fn LogBuffer.write(bytes: Slice<u8>): usize fails io_error::IoError {
+    var guard = self.inner.get().lock();
+    guard.get_mut().extend_from_slice(bytes);
+    return ok(bytes.len());
+}
+
+/// Returns a UTF-8 lossy copy of all buffered log bytes.
+pub fn LogBuffer.to_string(): String {
+    var guard = self.inner.get().lock();
+    return String::from_utf8_lossy(guard.get().as_slice());
+}
+
+/// Returns a cloned byte snapshot of the buffered log output.
+pub fn LogBuffer.bytes(): ArrayList<u8> {
+    var guard = self.inner.get().lock();
+    var out = ArrayList<u8>::new();
+    out.extend_from_slice(guard.get().as_slice());
+    return out;
+}
+
+/// Returns the number of bytes currently buffered.
+pub fn LogBuffer.len(): usize {
+    var guard = self.inner.get().lock();
+    return guard.get().len();
+}
+
+/// Clears all buffered bytes.
+pub fn LogBuffer.clear() {
+    var guard = self.inner.get().lock();
+    guard.get_mut().clear();
+}
+
+/// Invariant: all mutable sink state is protected by `sink: AtomicShared<Mutex<LoggerSink>>`;
+/// `min_level` and `redaction` are immutable.
 struct LoggerInner {
     min_level: Level;
-    mu: Mutex<LoggerSink>;
+    redaction: RedactionPolicy;
+    sink: AtomicShared<Mutex<LoggerSink>>;
 }
 
-/// Thread-safe structured JSON-lines logger (`stderr`, `stdout`, or size-rotating file).
+/// Thread-safe structured JSON-lines logger (`stderr`, `stdout`, custom `Write`, or size-rotating file).
 ///
 /// Cloneable handle (`JsonLogger.clone()`) sharing the same synchronized output sink.
-/// Invariant: `AtomicShared<LoggerInner>` shares an immutable `min_level` and mutex-guarded sink.
+/// Invariant: `AtomicShared<LoggerInner>` shares an immutable `min_level`, `redaction`, and mutex-guarded sink.
 pub struct JsonLogger {
     inner: AtomicShared<LoggerInner>;
 }
@@ -234,8 +420,11 @@ pub fn JsonLogger::to_stderr(min_level: Level): Self {
         inner: AtomicShared::new(
             LoggerInner {
                 min_level: min_level,
-                mu: Mutex<LoggerSink>::new(
-                    LoggerSink::stderr { stream: io_stdio::stderr() }
+                redaction: RedactionPolicy::default_redacted(),
+                sink: AtomicShared::new(
+                    Mutex<LoggerSink>::new(
+                        LoggerSink::stderr { stream: io_stdio::stderr() }
+                    )
                 ),
             }
         ),
@@ -248,8 +437,39 @@ pub fn JsonLogger::to_stdout(min_level: Level): Self {
         inner: AtomicShared::new(
             LoggerInner {
                 min_level: min_level,
-                mu: Mutex<LoggerSink>::new(
-                    LoggerSink::stdout { stream: io_stdio::stdout() }
+                redaction: RedactionPolicy::default_redacted(),
+                sink: AtomicShared::new(
+                    Mutex<LoggerSink>::new(
+                        LoggerSink::stdout { stream: io_stdio::stdout() }
+                    )
+                ),
+            }
+        ),
+    };
+}
+
+/// Creates a `JsonLogger` writing JSON lines to any `io::Write + Transfer` sink for records >= `min_level`.
+pub fn JsonLogger::to_writer<W: io_stream::Write + Transfer>(
+    writer: W,
+    min_level: Level
+): Self {
+    var mut_writer = move writer;
+    let write_all_fn: own FnMut(
+        Slice<u8>
+    ): void = new fn [move mut_writer](bytes: Slice<u8>) {
+        discard io_stream::write_all(&mut mut_writer, bytes);
+    };
+    return JsonLogger {
+        inner: AtomicShared::new(
+            LoggerInner {
+                min_level: min_level,
+                redaction: RedactionPolicy::default_redacted(),
+                sink: AtomicShared::new(
+                    Mutex<LoggerSink>::new(
+                        LoggerSink::writer {
+                            sink: ErasedWriter { write_all: move write_all_fn },
+                        }
+                    )
                 ),
             }
         ),
@@ -280,16 +500,19 @@ pub fn JsonLogger::to_rotating_file(
             inner: AtomicShared::new(
                 LoggerInner {
                     min_level: min_level,
-                    mu: Mutex<LoggerSink>::new(
-                        LoggerSink::file {
-                            sink: RotatingSink {
-                                path: String::from(path),
-                                file: move f,
-                                max_bytes: max_bytes,
-                                max_backups: max_backups,
-                                bytes_written: existing_size,
-                            },
-                        }
+                    redaction: RedactionPolicy::default_redacted(),
+                    sink: AtomicShared::new(
+                        Mutex<LoggerSink>::new(
+                            LoggerSink::file {
+                                sink: RotatingSink {
+                                    path: String::from(path),
+                                    file: move f,
+                                    max_bytes: max_bytes,
+                                    max_backups: max_backups,
+                                    bytes_written: existing_size,
+                                },
+                            }
+                        )
                     ),
                 }
             ),
@@ -297,9 +520,36 @@ pub fn JsonLogger::to_rotating_file(
     );
 }
 
-/// Clones a handle sharing the same underlying logger state and mutex.
+/// Returns a logger handle sharing the same output sink and `min_level` with `policy` applied
+/// before JSON formatting.
+pub fn JsonLogger.with_redaction(policy: RedactionPolicy): Self {
+    let st = self.inner.get();
+    return JsonLogger {
+        inner: AtomicShared::new(
+            LoggerInner {
+                min_level: st.min_level,
+                redaction: move policy,
+                sink: st.sink.clone(),
+            }
+        ),
+    };
+}
+
+/// Clones a handle sharing the same underlying logger state, policy, and mutex.
 pub fn JsonLogger.clone(): Self {
     return JsonLogger { inner: self.inner.clone() };
+}
+
+/// Formats one JSON line using this logger's `RedactionPolicy` without writing to its sink.
+/// Sensitive fields are redacted to `"[REDACTED]"` before entering the formatted line.
+pub fn JsonLogger.format_record(
+    level: Level,
+    msg: StringView,
+    fields: Slice<Field>
+): String {
+    let st = self.inner.get();
+    let line = format_json_line(level, msg, fields, &st.redaction);
+    return String::from_utf8_lossy(line.as_slice());
 }
 
 /// Logs one structured JSON line when `level >= min_level`.
@@ -308,15 +558,18 @@ pub fn JsonLogger.log(level: Level, msg: StringView, fields: Slice<Field>) {
     if (level.raw() < st.min_level.raw()) {
         return;
     }
-    let line = format_json_line(level, msg, fields);
+    let line = format_json_line(level, msg, fields, &st.redaction);
     let bytes = line.as_slice();
-    var guard = st.mu.lock();
+    var guard = st.sink.get().lock();
     match guard.get_mut() {
         .stderr { stream } => {
             discard io_stream::write_all(stream, bytes);
         },
         .stdout { stream } => {
             discard io_stream::write_all(stream, bytes);
+        },
+        .writer { sink } => {
+            (sink.write_all)(bytes);
         },
         .file { sink } => {
             if (sink.max_bytes > 0 && sink.bytes_written >= sink.max_bytes) {

@@ -6,6 +6,7 @@ module std::time::zone::tzdb;
 import std::collection::array_list::ArrayList;
 import std::env;
 import std::ffi::OsString;
+import std::fmt;
 import std::fs;
 import std::ops;
 import std::path::Path;
@@ -30,6 +31,52 @@ import std::time::zone::tzif;
 /// Maximum accepted IANA zone identifier length.
 pub const MAX_ZONE_ID_LEN: usize = 255;
 
+/// Origin from which a `TimeZone` definition was obtained.
+pub enum TzdbSource: ops::Eq, fmt::Describe, Copy {
+    /// Loaded from the embedded compact IANA tzdb snapshot.
+    embedded,
+    /// Loaded from the host operating system zone database.
+    system,
+    /// Loaded from the directory named by the `TZDIR` environment variable.
+    tzdir,
+    /// Constructed from caller-supplied TZif bytes, a file path, or a POSIX TZ string.
+    custom_bytes,
+    /// Fixed UTC offset (`utc`, `fixed`, `fixed_named`, or `"UTC"` / `"Z"`).
+    fixed_offset,
+}
+
+fn tzdb_source_id(s: TzdbSource): u8 {
+    return match s {
+        .embedded => 0,
+        .system => 1,
+        .tzdir => 2,
+        .custom_bytes => 3,
+        .fixed_offset => 4,
+    };
+}
+
+/// Equality check for `TzdbSource`.
+pub fn TzdbSource.eq(other: &Self): bool {
+    return tzdb_source_id(*self) == tzdb_source_id(*other);
+}
+
+/// Human-readable description of a `TzdbSource`.
+pub fn TzdbSource.description(): StringView {
+    return match *self {
+        .embedded => "embedded",
+        .system => "system",
+        .tzdir => "tzdir",
+        .custom_bytes => "custom_bytes",
+        .fixed_offset => "fixed_offset",
+    };
+}
+
+/// Returns the embedded IANA tzdb release version (for example `"2025a"`), or `null` when the
+/// compiled snapshot carries no version metadata.
+pub fn tzdb_version(): StringView? {
+    return null;
+}
+
 /// Internal loaded time zone record constructed by `tzdb` loaders.
 pub(pkg) struct LoadedZone {
     /// Canonical or assigned zone identifier.
@@ -38,6 +85,8 @@ pub(pkg) struct LoadedZone {
     pub fixed_offset: i32?;
     /// Parsed TZif data if rule-based zone, else `null`.
     pub tzif: TzifData?;
+    /// Origin from which this zone was loaded.
+    pub source: TzdbSource;
 }
 
 fn read_le_u32(bytes: Slice<u8>, off: usize): u32 {
@@ -172,6 +221,7 @@ fn load_embedded_zone(id: StringView): LoadedZone? fails ZonedError {
                 id_str: String::from(id),
                 fixed_offset: null,
                 tzif: move parsed,
+                source: .embedded,
             }
         );
     }
@@ -301,7 +351,11 @@ fn copy_path(p: &Path): Path {
     return Path::from_os(OsString::from_bytes(move buf));
 }
 
-fn load_confined_from_dir(root_dir: StringView, id: StringView): LoadedZone? fails ZonedError {
+fn load_confined_from_dir(
+    root_dir: StringView,
+    id: StringView,
+    source: TzdbSource,
+): LoadedZone? fails ZonedError {
     if (
         !validate_zone_id(id) || root_dir.bytes().len() == 0 || has_nul_byte(root_dir.bytes())
     ) {
@@ -335,6 +389,7 @@ fn load_confined_from_dir(root_dir: StringView, id: StringView): LoadedZone? fai
                     id_str: String::from(id),
                     fixed_offset: null,
                     tzif: move parsed,
+                    source: source,
                 }
             );
         },
@@ -364,7 +419,7 @@ pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
         ok(maybe_dir) => {
             if let tzdir = move maybe_dir {
                 if (tzdir.len() > 0) {
-                    if let lz = try load_confined_from_dir(tzdir.view(), id) {
+                    if let lz = try load_confined_from_dir(tzdir.view(), id, .tzdir) {
                         return ok(lz);
                     }
                 }
@@ -373,7 +428,7 @@ pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
         // Use the system zoneinfo fallback when TZDIR cannot be read.
         err(_) => {},
     }
-    if let lz = try load_confined_from_dir("/usr/share/zoneinfo", id) {
+    if let lz = try load_confined_from_dir("/usr/share/zoneinfo", id, .system) {
         return ok(lz);
     }
     return err(.unknown_zone);
@@ -387,7 +442,12 @@ pub(pkg) fn load_system_zone(id: StringView): LoadedZone fails ZonedError {
 pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
     if (id == "UTC" || id == "Z") {
         return ok(
-            LoadedZone { id_str: String::from("UTC"), fixed_offset: 0, tzif: null }
+            LoadedZone {
+                id_str: String::from("UTC"),
+                fixed_offset: 0,
+                tzif: null,
+                source: .fixed_offset,
+            }
         );
     }
     if (!validate_zone_id(id)) {
@@ -397,7 +457,7 @@ pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
         ok(maybe_dir) => {
             if let tzdir = move maybe_dir {
                 if (tzdir.len() > 0) {
-                    if let lz = try load_confined_from_dir(tzdir.view(), id) {
+                    if let lz = try load_confined_from_dir(tzdir.view(), id, .tzdir) {
                         return ok(lz);
                     }
                 }
@@ -409,7 +469,7 @@ pub(pkg) fn load_zone_by_id(id: StringView): LoadedZone fails ZonedError {
     if let embedded = try load_embedded_zone(id) {
         return ok(embedded);
     }
-    if let sys_tz = try load_confined_from_dir("/usr/share/zoneinfo", id) {
+    if let sys_tz = try load_confined_from_dir("/usr/share/zoneinfo", id, .system) {
         return ok(sys_tz);
     }
     return err(.unknown_zone);
@@ -451,7 +511,12 @@ pub(pkg) fn load_local_zone(): LoadedZone {
             String::from("local")
         };
         if (!info.has_dst) {
-            return LoadedZone { id_str: move zone_name, fixed_offset: std_off, tzif: null, };
+            return LoadedZone {
+                id_str: move zone_name,
+                fixed_offset: std_off,
+                tzif: null,
+                source: .system,
+            };
         }
         let px = PosixTz {
             std_abbr: String::from("STD"),
@@ -486,10 +551,18 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                 type_indices: ArrayList<u8>::new(),
                 types: move types,
                 posix: move px,
+                version: 0,
+                leap_expiration: null,
             },
+            source: .system,
         };
     }
-    return LoadedZone { id_str: String::from("UTC"), fixed_offset: 0, tzif: null };
+    return LoadedZone {
+        id_str: String::from("UTC"),
+        fixed_offset: 0,
+        tzif: null,
+        source: .fixed_offset,
+    };
 }
 
 fn extract_zoneinfo_suffix(path_bytes: Slice<u8>): StringView? {
@@ -559,7 +632,10 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                                             type_indices: ArrayList<u8>::new(),
                                             types: move types,
                                             posix: move px,
+                                            version: 0,
+                                            leap_expiration: null,
                                         },
+                                        source: .system,
                                     };
                                 },
                                 // Use the system local time fallback if TZ is not a POSIX rule.
@@ -604,6 +680,7 @@ pub(pkg) fn load_local_zone(): LoadedZone {
                                 id_str: move local_id,
                                 fixed_offset: null,
                                 tzif: move parsed,
+                                source: .system,
                             };
                         },
                         // Use the UTC fallback when the local zone data is malformed.
@@ -617,5 +694,10 @@ pub(pkg) fn load_local_zone(): LoadedZone {
         // Use the UTC fallback when no local zone file is available.
         err(_) => {},
     }
-    return LoadedZone { id_str: String::from("UTC"), fixed_offset: 0, tzif: null };
+    return LoadedZone {
+        id_str: String::from("UTC"),
+        fixed_offset: 0,
+        tzif: null,
+        source: .fixed_offset,
+    };
 }

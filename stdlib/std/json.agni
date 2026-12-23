@@ -13,6 +13,7 @@ pub import std::json::reader::Number;
 pub import std::json::reader::Reader;
 pub import std::json::reader::Str;
 pub import std::json::reader::Token;
+pub import std::json::stream_reader::StreamReader;
 
 pub import std::json::document::Document;
 pub import std::json::document::Items;

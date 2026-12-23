@@ -13,15 +13,108 @@ import std::string::ascii;
 import std::string::utf8;
 import std::string::view::Text;
 
-const MAX_NEST_DEPTH: usize = 64;
-const MAX_INSTS: usize = 16384;
-const MAX_CAPTURES: usize = 32;
-const MAX_REPEAT_EXPAND: usize = 1000;
+const DEFAULT_MAX_PATTERN_BYTES: usize = 65536;
+const DEFAULT_MAX_NEST_DEPTH: usize = 64;
+const DEFAULT_MAX_INSTS: usize = 16384;
+const DEFAULT_MAX_CAPTURES: usize = 32;
+const DEFAULT_MAX_REPEAT_EXPAND: usize = 1000;
+const DEFAULT_MAX_MATCH_STEPS: usize = 1000000;
+const DEFAULT_MAX_REPLACE_BYTES: usize = 67108864;
 const UNSET: usize = ~(0 as usize);
 const UNPATCHED: usize = ~(0 as usize);
 const MAX_UNICODE: u32 = 0x10FFFF;
 
-/// Why compiling a regular expression pattern failed.
+/// Configurable compile-time and execution-time resource limits for `Regex`.
+pub struct RegexOptions: ops::Eq, Copy {
+    /// Maximum byte length of the pattern string.
+    pub max_pattern_bytes: usize;
+    /// Maximum nested group depth allowed during compilation.
+    pub max_nest_depth: usize;
+    /// Maximum number of compiled NFA bytecode instructions.
+    pub max_insts: usize;
+    /// Maximum number of capture groups (including group 0).
+    pub max_captures: usize;
+    /// Maximum bounded quantifier repeat expansion `{n,m}`.
+    pub max_repeat_expand: usize;
+    /// Maximum NFA transition steps allowed in `try_*` search/replace calls.
+    pub max_match_steps: usize;
+    /// Maximum output byte length allowed in `try_replace_all`.
+    pub max_replace_bytes: usize;
+}
+
+/// Equality check for `RegexOptions`.
+pub fn RegexOptions.eq(other: &Self): bool {
+    return self.max_pattern_bytes == other.max_pattern_bytes &&
+        self.max_nest_depth == other.max_nest_depth && self.max_insts == other.max_insts &&
+        self.max_captures == other.max_captures &&
+        self.max_repeat_expand == other.max_repeat_expand &&
+        self.max_match_steps == other.max_match_steps &&
+        self.max_replace_bytes == other.max_replace_bytes;
+}
+
+/// Returns conservative default `RegexOptions`.
+pub fn RegexOptions::default(): Self {
+    return RegexOptions {
+        max_pattern_bytes: DEFAULT_MAX_PATTERN_BYTES,
+        max_nest_depth: DEFAULT_MAX_NEST_DEPTH,
+        max_insts: DEFAULT_MAX_INSTS,
+        max_captures: DEFAULT_MAX_CAPTURES,
+        max_repeat_expand: DEFAULT_MAX_REPEAT_EXPAND,
+        max_match_steps: DEFAULT_MAX_MATCH_STEPS,
+        max_replace_bytes: DEFAULT_MAX_REPLACE_BYTES,
+    };
+}
+
+/// Sets `max_pattern_bytes`.
+pub fn RegexOptions.with_max_pattern_bytes(n: usize): Self {
+    var o = *self;
+    o.max_pattern_bytes = n;
+    return o;
+}
+
+/// Sets `max_nest_depth`.
+pub fn RegexOptions.with_max_nest_depth(n: usize): Self {
+    var o = *self;
+    o.max_nest_depth = n;
+    return o;
+}
+
+/// Sets `max_insts`.
+pub fn RegexOptions.with_max_insts(n: usize): Self {
+    var o = *self;
+    o.max_insts = n;
+    return o;
+}
+
+/// Sets `max_captures`.
+pub fn RegexOptions.with_max_captures(n: usize): Self {
+    var o = *self;
+    o.max_captures = n;
+    return o;
+}
+
+/// Sets `max_repeat_expand`.
+pub fn RegexOptions.with_max_repeat_expand(n: usize): Self {
+    var o = *self;
+    o.max_repeat_expand = n;
+    return o;
+}
+
+/// Sets `max_match_steps`.
+pub fn RegexOptions.with_max_match_steps(n: usize): Self {
+    var o = *self;
+    o.max_match_steps = n;
+    return o;
+}
+
+/// Sets `max_replace_bytes`.
+pub fn RegexOptions.with_max_replace_bytes(n: usize): Self {
+    var o = *self;
+    o.max_replace_bytes = n;
+    return o;
+}
+
+/// Why compiling or executing a regular expression pattern failed.
 pub enum RegexError: ops::Eq, fmt::Describe, Copy {
     /// The pattern was empty where a non-empty pattern was required.
     empty_pattern,
@@ -39,6 +132,8 @@ pub enum RegexError: ops::Eq, fmt::Describe, Copy {
     invalid_range,
     /// The pattern exceeds nesting, repetition, capture-group, or instruction limits.
     pattern_too_large,
+    /// Execution exceeded configured `max_match_steps` or `max_replace_bytes`.
+    limit_exceeded,
 }
 
 /// Equality check for `RegexError`.
@@ -52,6 +147,7 @@ pub fn RegexError.eq(other: &Self): bool {
         (.invalid_quantifier, .invalid_quantifier) => true,
         (.invalid_range, .invalid_range) => true,
         (.pattern_too_large, .pattern_too_large) => true,
+        (.limit_exceeded, .limit_exceeded) => true,
         _ => false,
     };
 }
@@ -67,6 +163,7 @@ pub fn RegexError.description(): StringView {
         .invalid_quantifier => "invalid quantifier in regular expression",
         .invalid_range => "invalid range in regular expression",
         .pattern_too_large => "regular expression exceeds compiler limits",
+        .limit_exceeded => "regular expression execution exceeded configured limits",
     };
 }
 
@@ -167,6 +264,8 @@ pub struct Regex {
     insts: ArrayList<Inst>;
     ranges: ArrayList<CharRange>;
     num_groups: usize;
+    max_match_steps: usize;
+    max_replace_bytes: usize;
 }
 
 // ---- Parser & Compiler ----
@@ -217,6 +316,10 @@ ref struct Compiler {
     num_groups: usize;
     depth: usize;
     flags: Flags;
+    max_nest_depth: usize;
+    max_insts: usize;
+    max_captures: usize;
+    max_repeat_expand: usize;
 }
 
 fn ascii_to_lower_cp(cp: u32): u32 {
@@ -261,7 +364,7 @@ mut fn Compiler.next_scalar(): u32? {
 }
 
 mut fn Compiler.emit(inst: Inst): usize fails RegexError {
-    if (self.insts.len() >= MAX_INSTS) {
+    if (self.insts.len() >= self.max_insts) {
         return err(RegexError::pattern_too_large);
     }
     let idx = self.insts.len();
@@ -376,7 +479,7 @@ mut fn Compiler.clone_frag(
         return ok((self.insts.len(), self.insts.len(), empty_frag()));
     }
     let count = end - base;
-    if (self.insts.len() + count > MAX_INSTS) {
+    if (count > self.max_insts || self.insts.len() > self.max_insts - count) {
         return err(RegexError::pattern_too_large);
     }
     let new_base = self.insts.len();
@@ -804,7 +907,7 @@ mut fn Compiler.parse_outside_escape(): Frag fails RegexError {
 }
 
 mut fn Compiler.parse_group(): (bool, Frag) fails RegexError {
-    if (self.depth >= MAX_NEST_DEPTH) {
+    if (self.depth >= self.max_nest_depth) {
         return err(RegexError::pattern_too_large);
     }
     self.depth += 1;
@@ -897,7 +1000,7 @@ mut fn Compiler.parse_group(): (bool, Frag) fails RegexError {
     }
 
     // Capturing group (...)
-    if (self.num_groups >= MAX_CAPTURES) {
+    if (self.num_groups >= self.max_captures) {
         self.depth -= 1;
         return err(RegexError::pattern_too_large);
     }
@@ -953,7 +1056,7 @@ mut fn Compiler.parse_brace_num(): (usize, bool) fails RegexError {
             digits += 1;
             if (!too_large) {
                 let d = (b - b'0') as usize;
-                if (val > (MAX_REPEAT_EXPAND - d) / 10) {
+                if (d > self.max_repeat_expand || val > (self.max_repeat_expand - d) / 10) {
                     too_large = true;
                 } else {
                     val = val * 10 + d;
@@ -1347,24 +1450,42 @@ mut fn Compiler.parse_alt(): Frag fails RegexError {
     return ok(acc);
 }
 
-/// Compiles `pattern` into a linear-time `Regex` automaton.
+/// Compiles `pattern` into a linear-time `Regex` automaton using `RegexOptions::default()`.
 /// @fails pattern_too_large The compiled expression exceeds the size limit.
 /// @fails empty_pattern,syntax,unclosed_group,unclosed_class The pattern is empty or incomplete.
 /// @fails invalid_escape,invalid_quantifier,invalid_range An escape, character range or quantifier is
 /// invalid.
+/// @fails limit_exceeded Unused during compilation; reserved for execution-time `try_*` calls.
 pub fn Regex::compile<ref T: Text>(pattern: T): Self fails RegexError {
-    return compile_view(pattern.view());
+    return Regex::compile_with(pattern.view(), RegexOptions::default());
 }
 
-fn compile_view(pattern: StringView): Regex fails RegexError {
+/// Compiles `pattern` into a linear-time `Regex` automaton under explicit `opts`.
+/// @fails pattern_too_large The pattern exceeds `opts` compile-time limits.
+/// @fails empty_pattern,syntax,unclosed_group,unclosed_class The pattern is empty or incomplete.
+/// @fails invalid_escape,invalid_quantifier,invalid_range An escape, character range or quantifier is
+/// invalid.
+/// @fails limit_exceeded Unused during compilation; reserved for execution-time `try_*` calls.
+pub fn Regex::compile_with(pattern: StringView, opts: RegexOptions): Self fails RegexError {
+    if (opts.max_captures == 0) {
+        return err(RegexError::pattern_too_large);
+    }
+    let bytes = pattern.bytes();
+    if (bytes.len() > opts.max_pattern_bytes) {
+        return err(RegexError::pattern_too_large);
+    }
     var comp = Compiler {
-        bytes: pattern.bytes(),
+        bytes: bytes,
         pos: 0,
         insts: ArrayList<Inst>::new(),
         ranges: ArrayList<CharRange>::new(),
         num_groups: 1,
         depth: 0,
         flags: Flags { i: false, m: false, s: false },
+        max_nest_depth: opts.max_nest_depth,
+        max_insts: opts.max_insts,
+        max_captures: opts.max_captures,
+        max_repeat_expand: opts.max_repeat_expand,
     };
     let s0 = try comp.emit(
         Inst { kind: .save, out1: UNPATCHED, out2: UNPATCHED, cp: 0, aux: 0, neg: false }
@@ -1399,6 +1520,8 @@ fn compile_view(pattern: StringView): Regex fails RegexError {
             insts: move comp.insts,
             ranges: move comp.ranges,
             num_groups: comp.num_groups,
+            max_match_steps: opts.max_match_steps,
+            max_replace_bytes: opts.max_replace_bytes,
         }
     );
 }
@@ -1644,6 +1767,185 @@ fn Regex.find_nfa(text: StringView, start_at: usize, stop_on_first: bool): Match
         return Match { start: best_start, end: best_end };
     }
     return null;
+}
+
+fn add_nfa_thread_bounded(
+    insts: Slice<Inst>,
+    list: &mut ArrayList<NfaThread>,
+    visited: SliceMut<usize>,
+    gen: usize,
+    work: &mut ArrayList<usize>,
+    start_pc: usize,
+    match_start: usize,
+    bytes: Slice<u8>,
+    at_pos: usize,
+    steps: &mut usize,
+    max_steps: usize
+) fails RegexError {
+    work.clear();
+    work.push(start_pc);
+    while (work.len() > 0) {
+        if let pc = work.pop() {
+            if (*steps >= max_steps) {
+                return err(RegexError::limit_exceeded);
+            }
+            *steps += 1;
+            if (visited[pc] == gen) {
+                continue;
+            }
+            visited[pc] = gen;
+            let inst = insts[pc];
+            match inst.kind {
+                .jmp => {
+                    work.push(inst.out1);
+                },
+                .save => {
+                    work.push(inst.out1);
+                },
+                .split => {
+                    // Push out2 first so out1 is popped first (leftmost-first priority).
+                    work.push(inst.out2);
+                    work.push(inst.out1);
+                },
+                .assert_start => {
+                    if (at_pos == 0 || (inst.aux != 0 && bytes[at_pos - 1] == b'\n')) {
+                        work.push(inst.out1);
+                    }
+                },
+                .assert_end => {
+                    if (
+                        at_pos == bytes.len() || (inst.aux != 0 && bytes[at_pos] == b'\n')
+                    ) {
+                        work.push(inst.out1);
+                    }
+                },
+                .assert_word => {
+                    if (check_word_boundary(bytes, at_pos, inst.aux != 0)) {
+                        work.push(inst.out1);
+                    }
+                },
+                _ => {
+                    list.push(NfaThread { pc: pc, start: match_start });
+                },
+            }
+        }
+    }
+    return ok();
+}
+
+fn Regex.find_nfa_bounded(
+    text: StringView,
+    start_at: usize,
+    stop_on_first: bool,
+    steps: &mut usize,
+    max_steps: usize
+): Match? fails RegexError {
+    if (!text.is_char_boundary(start_at)) {
+        return ok(null);
+    }
+    let bytes = text.bytes();
+    let insts = self.insts.as_slice();
+    let ranges = self.ranges.as_slice();
+    var visited_buf = ArrayList<usize>::new();
+    visited_buf.resize_zeroed(insts.len());
+    let visited = visited_buf.as_mut_slice();
+    var curr = ArrayList<NfaThread>::new();
+    var next = ArrayList<NfaThread>::new();
+    var work = ArrayList<usize>::new();
+    var gen: usize = 1;
+    var pos = start_at;
+    var found = false;
+    var best_start: usize = 0;
+    var best_end: usize = 0;
+
+    while (true) {
+        if (*steps >= max_steps) {
+            return err(RegexError::limit_exceeded);
+        }
+        *steps += 1;
+        if (!found) {
+            try add_nfa_thread_bounded(
+                insts,
+                &mut curr,
+                visited,
+                gen,
+                &mut work,
+                0,
+                pos,
+                bytes,
+                pos,
+                steps,
+                max_steps
+            );
+        }
+        if (curr.is_empty()) {
+            if (found || pos >= bytes.len()) {
+                break;
+            }
+            gen += 1;
+            pos = next_char_boundary(bytes, pos);
+            continue;
+        }
+        let has_char = pos < bytes.len();
+        var ch: u32 = 0;
+        var step: usize = 0;
+        if (has_char) {
+            let (c, s) = decode_scalar_at(bytes, pos);
+            ch = c;
+            step = s;
+        }
+        let next_pos = pos + step;
+        let next_gen = gen + 1;
+        var i: usize = 0;
+        while (i < curr.len()) {
+            if (*steps >= max_steps) {
+                return err(RegexError::limit_exceeded);
+            }
+            *steps += 1;
+            let t = curr[i];
+            let inst = insts[t.pc];
+            match inst.kind {
+                .match_end => {
+                    best_start = t.start;
+                    best_end = pos;
+                    found = true;
+                    break;
+                },
+                _ => {
+                    if (has_char && inst_matches_char(ranges, inst, ch)) {
+                        try add_nfa_thread_bounded(
+                            insts,
+                            &mut next,
+                            visited,
+                            next_gen,
+                            &mut work,
+                            inst.out1,
+                            t.start,
+                            bytes,
+                            next_pos,
+                            steps,
+                            max_steps
+                        );
+                    }
+                },
+            }
+            i += 1;
+        }
+        if (found && stop_on_first) {
+            return ok(Match { start: best_start, end: best_end });
+        }
+        if (!has_char) {
+            break;
+        }
+        curr.clear();
+        memory_core::swap(&mut curr, &mut next);
+        gen = next_gen;
+        pos = next_pos;
+    }
+    if (found) {
+        return ok(Match { start: best_start, end: best_end });
+    }
+    return ok(null);
 }
 
 // ---- PikeVM Runner for Capture Groups ----
@@ -1957,6 +2259,155 @@ fn Regex.replace_all_view(text: StringView, rep: StringView): String {
         out.push_str(text.slice(last, len));
     }
     return out;
+}
+
+/// Returns `true` if `text` contains any match within `max_match_steps`.
+/// @fails limit_exceeded Matching exceeded `max_match_steps`.
+/// @fails empty_pattern,syntax,unclosed_group,unclosed_class,invalid_escape,invalid_quantifier,invalid_range,pattern_too_large Compile-time errors; not returned after compilation.
+pub fn Regex.try_is_match<ref T: Text>(text: T): bool fails RegexError {
+    var steps: usize = 0;
+    return ok(
+        (try self.find_nfa_bounded(
+            text.view(),
+            0,
+            true,
+            &mut steps,
+            self.max_match_steps
+        )) != null
+    );
+}
+
+/// Returns the leftmost-first match in `text` within `max_match_steps`, or `null`.
+/// @fails limit_exceeded Matching exceeded `max_match_steps`.
+/// @fails empty_pattern,syntax,unclosed_group,unclosed_class,invalid_escape,invalid_quantifier,invalid_range,pattern_too_large Compile-time errors; not returned after compilation.
+pub fn Regex.try_find<ref T: Text>(text: T): Match? fails RegexError {
+    var steps: usize = 0;
+    return self.find_nfa_bounded(
+        text.view(),
+        0,
+        false,
+        &mut steps,
+        self.max_match_steps
+    );
+}
+
+/// Returns the leftmost-first match in `text` at or after `start` within `max_match_steps`, or `null`.
+/// @fails limit_exceeded Matching exceeded `max_match_steps`.
+/// @fails empty_pattern,syntax,unclosed_group,unclosed_class,invalid_escape,invalid_quantifier,invalid_range,pattern_too_large Compile-time errors; not returned after compilation.
+pub fn Regex.try_find_at<ref T: Text>(text: T, start: usize): Match? fails RegexError {
+    var steps: usize = 0;
+    return self.find_nfa_bounded(
+        text.view(),
+        start,
+        false,
+        &mut steps,
+        self.max_match_steps
+    );
+}
+
+/// Returns all non-overlapping leftmost-first matches in `text` within `max_match_steps`.
+/// @fails limit_exceeded Matching exceeded `max_match_steps`.
+/// @fails empty_pattern,syntax,unclosed_group,unclosed_class,invalid_escape,invalid_quantifier,invalid_range,pattern_too_large Compile-time errors; not returned after compilation.
+pub fn Regex.try_find_all<ref T: Text>(text: T): ArrayList<Match> fails RegexError {
+    return self.try_find_all_view(text.view());
+}
+
+fn Regex.try_find_all_view(text: StringView): ArrayList<Match> fails RegexError {
+    var out = ArrayList<Match>::new();
+    let bytes = text.bytes();
+    var steps: usize = 0;
+    var pos: usize = 0;
+    while (true) {
+        if let m = try self.find_nfa_bounded(
+            text,
+            pos,
+            false,
+            &mut steps,
+            self.max_match_steps
+        ) {
+            let m_end = m.end;
+            let is_empty = m.start == m.end;
+            out.push(m);
+            if (is_empty) {
+                if (m_end >= bytes.len()) {
+                    break;
+                }
+                pos = next_char_boundary(bytes, m_end);
+            } else {
+                pos = m_end;
+            }
+        } else {
+            break;
+        }
+    }
+    return ok(out);
+}
+
+/// Replaces all non-overlapping matches in `text` with literal `rep`, honoring `max_match_steps`
+/// and `max_replace_bytes`.
+/// @fails limit_exceeded Matching exceeded `max_match_steps` or output exceeded `max_replace_bytes`.
+/// @fails empty_pattern,syntax,unclosed_group,unclosed_class,invalid_escape,invalid_quantifier,invalid_range,pattern_too_large Compile-time errors; not returned after compilation.
+pub fn Regex.try_replace_all<
+    ref T: Text,
+    ref R: Text
+>(text: T, rep: R): String fails RegexError {
+    return self.try_replace_all_view(text.view(), rep.view());
+}
+
+fn append_bounded(out: &mut String, seg: StringView, max_bytes: usize) fails RegexError {
+    let add_len = seg.byte_len();
+    let cur_len = out.len();
+    if (cur_len > max_bytes || add_len > max_bytes - cur_len) {
+        return err(RegexError::limit_exceeded);
+    }
+    out.push_str(seg);
+    return ok();
+}
+
+fn Regex.try_replace_all_view(text: StringView, rep: StringView): String fails RegexError {
+    let bytes = text.bytes();
+    let len = bytes.len();
+    var init_cap = len;
+    if (init_cap > self.max_replace_bytes) {
+        init_cap = self.max_replace_bytes;
+    }
+    var out = String::with_capacity(init_cap);
+    var steps: usize = 0;
+    var last: usize = 0;
+    var pos: usize = 0;
+    while (true) {
+        if let m = try self.find_nfa_bounded(
+            text,
+            pos,
+            false,
+            &mut steps,
+            self.max_match_steps
+        ) {
+            if (m.start > last) {
+                try append_bounded(
+                    &mut out,
+                    text.slice(last, m.start),
+                    self.max_replace_bytes
+                );
+            }
+            try append_bounded(&mut out, rep, self.max_replace_bytes);
+            last = m.end;
+            if (m.start == m.end) {
+                if (m.end >= len) {
+                    break;
+                }
+                pos = next_char_boundary(bytes, m.end);
+            } else {
+                pos = m.end;
+            }
+        } else {
+            break;
+        }
+    }
+    if (last < len) {
+        try append_bounded(&mut out, text.slice(last, len), self.max_replace_bytes);
+    }
+    return ok(out);
 }
 
 /// Splits `text` at every non-overlapping match of this regular expression.

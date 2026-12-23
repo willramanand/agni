@@ -256,6 +256,20 @@ fn map_compress_err(e: CompressError, entry_idx: usize, off: u64): ArchiveError 
     };
 }
 
+fn charge_work(
+    cur: &mut u64,
+    max_work: u64,
+    units: u64,
+    entry_idx: usize,
+    off: u64
+) fails ArchiveError {
+    if (units > max_work || *cur > max_work - units) {
+        return err(err_mod::make_error_at(.limit_exceeded, entry_idx, off));
+    }
+    *cur += units;
+    return ok();
+}
+
 /// Seekable ZIP32 archive reader over any `std::io::Read + std::io::Seek`.
 pub ref struct ZipReader<ref R: Read + Seek> {
     inner: R;
@@ -264,6 +278,7 @@ pub ref struct ZipReader<ref R: Read + Seek> {
     cd_offset: u64;
     records: ArrayList<ZipRecord>;
     total_bytes_read: u64;
+    work_units: u64;
 }
 
 /// Opens a `ZipReader` over seekable stream `inner` using `ArchiveLimits.defaults()`.
@@ -287,6 +302,8 @@ pub fn ZipReader::with_limits(inner: R, limits: ArchiveLimits): Self fails Archi
         return err(err_mod::make_error_at(.unexpected_eof, 0, archive_len));
     }
     let tail_len_u64 = if (archive_len > EOCD_SEARCH_MAX) { EOCD_SEARCH_MAX } else { archive_len };
+    var work_units: u64 = 0;
+    try charge_work(&mut work_units, limits.max_work_units, tail_len_u64, 0, archive_len);
     let tail_len = tail_len_u64 as usize; // bounded: <= 65557
     let tail_start = archive_len - tail_len_u64;
     try seek_abs(&mut stream, tail_start, 0);
@@ -365,6 +382,7 @@ pub fn ZipReader::with_limits(inner: R, limits: ArchiveLimits): Self fails Archi
             return err(err_mod::make_error_at(.corrupt, idx, cur_cd_off));
         }
         var hdr: u8[46] = [0; 46];
+        try charge_work(&mut work_units, limits.max_work_units, 47, idx, cur_cd_off);
         try read_exact_stream(&mut stream, &mut hdr, idx, cur_cd_off);
         cd_rem -= 46;
         cur_cd_off += 46;
@@ -411,6 +429,7 @@ pub fn ZipReader::with_limits(inner: R, limits: ArchiveLimits): Self fails Archi
         if (var_len > cd_rem) {
             return err(err_mod::make_error_at(.corrupt, idx, cur_cd_off - 46));
         }
+        try charge_work(&mut work_units, limits.max_work_units, var_len, idx, cur_cd_off);
         if (lfh_off > cd_offset || 30 > cd_offset - lfh_off) {
             return err(err_mod::make_error_at(.corrupt, idx, cur_cd_off - 46));
         }
@@ -426,6 +445,12 @@ pub fn ZipReader::with_limits(inner: R, limits: ArchiveLimits): Self fails Archi
         if (!utf8::validate(name_buf.as_slice())) {
             return err(err_mod::make_error_at(.invalid_path, idx, cur_cd_off));
         }
+        try apath::check_path_depth(
+            name_buf.as_slice(),
+            limits.max_depth,
+            idx,
+            cur_cd_off
+        );
         let skip_len = (extra_len + comment_len) as u64;
         if (skip_len > 0) {
             try seek_abs(&mut stream, cur_cd_off + name_len as u64 + skip_len, idx);
@@ -501,6 +526,7 @@ pub fn ZipReader::with_limits(inner: R, limits: ArchiveLimits): Self fails Archi
             cd_offset: cd_offset,
             records: move records,
             total_bytes_read: 0,
+            work_units: work_units,
         }
     );
 }
@@ -543,6 +569,16 @@ pub fn ZipReader.len(): usize {
 /// Returns `true` if the ZIP archive has zero entries.
 pub fn ZipReader.is_empty(): bool {
     return self.records.len() == 0;
+}
+
+/// Returns cumulative uncompressed bytes read across `read_entry` and `extract_to` calls.
+pub fn ZipReader.cumulative_bytes_read(): u64 {
+    return self.total_bytes_read;
+}
+
+/// Returns cumulative work units charged across headers, skipped bytes, and decompressed payloads.
+pub fn ZipReader.work_units_used(): u64 {
+    return self.work_units;
 }
 
 /// Returns a copy of the metadata for entry `idx`, or `null` if out of range.
@@ -631,6 +667,13 @@ pub mut fn ZipReader.read_entry(idx: usize): ArrayList<u8> fails ArchiveError {
     if (header_total > self.cd_offset - lfh_off) {
         return err(err_mod::make_error_at(.corrupt, idx, lfh_off));
     }
+    try charge_work(
+        &mut self.work_units,
+        self.limits.max_work_units,
+        1 + header_total,
+        idx,
+        lfh_off
+    );
 
     var lfh_name = ArrayList<u8>::new();
     match lfh_name.try_resize_zeroed(lfh_name_len) {
@@ -689,6 +732,13 @@ pub mut fn ZipReader.read_entry(idx: usize): ArrayList<u8> fails ArchiveError {
         if (cd_comp != cd_uncomp) {
             return err(err_mod::make_error_at(.corrupt, idx, payload_off));
         }
+        try charge_work(
+            &mut self.work_units,
+            self.limits.max_work_units,
+            cd_comp,
+            idx,
+            payload_off
+        );
         var rem = cd_comp;
         var scratch: u8[IO_CHUNK] = [0; IO_CHUNK];
         while (rem > 0) {
@@ -717,6 +767,21 @@ pub mut fn ZipReader.read_entry(idx: usize): ArrayList<u8> fails ArchiveError {
         if (cd_comp > max_comp_allow) {
             return err(err_mod::make_error_at(.limit_exceeded, idx, payload_off));
         }
+        try charge_work(
+            &mut self.work_units,
+            self.limits.max_work_units,
+            cd_comp,
+            idx,
+            payload_off
+        );
+        let remaining_work_units = self.limits.max_work_units - self.work_units;
+        try charge_work(
+            &mut self.work_units,
+            self.limits.max_work_units,
+            cd_uncomp,
+            idx,
+            payload_off
+        );
         let comp_len = cd_comp as usize; // bounded: <= max_comp_allow
         var comp_buf = ArrayList<u8>::new();
         var rem = comp_len;
@@ -736,11 +801,17 @@ pub mut fn ZipReader.read_entry(idx: usize): ArrayList<u8> fails ArchiveError {
             rem -= ask;
         }
         let room = self.limits.max_total_bytes - self.total_bytes_read;
-        let cap_u64 = if (self.limits.max_entry_bytes < room) {
+        var cap_u64 = if (self.limits.max_entry_bytes < room) {
             self.limits.max_entry_bytes
         } else {
             room
         };
+        if (cd_uncomp < cap_u64) {
+            cap_u64 = cd_uncomp;
+        }
+        if (remaining_work_units < cap_u64) {
+            cap_u64 = remaining_work_units;
+        }
         let max_usize: u64 = (~(0 as usize)) as u64;
         let cap = if (cap_u64 > max_usize) { ~(0 as usize) } else { cap_u64 as usize }; // bounded: <= usize::MAX
         out = match gzip::raw_deflate_decompress(comp_buf.as_slice(), cap) {
@@ -769,12 +840,26 @@ pub mut fn ZipReader.read_entry(idx: usize): ArrayList<u8> fails ArchiveError {
             if (16 > self.cd_offset - desc_off) {
                 return err(err_mod::make_error_at(.corrupt, idx, desc_off));
             }
+            try charge_work(
+                &mut self.work_units,
+                self.limits.max_work_units,
+                16,
+                idx,
+                desc_off
+            );
             var rest12: u8[12] = [0; 12];
             try read_exact_stream(&mut self.inner, &mut rest12, idx, desc_off + 4);
             dd_crc = read_u32_le(&rest12, 0);
             dd_comp = read_u32_le(&rest12, 4) as u64;
             dd_uncomp = read_u32_le(&rest12, 8) as u64;
         } else {
+            try charge_work(
+                &mut self.work_units,
+                self.limits.max_work_units,
+                12,
+                idx,
+                desc_off
+            );
             var rest8: u8[8] = [0; 8];
             try read_exact_stream(&mut self.inner, &mut rest8, idx, desc_off + 4);
             dd_crc = w0;
@@ -818,11 +903,14 @@ pub mut fn ZipReader.extract_to_with<ref P: PathLike>(
     opts: ExtractOptions
 ) fails ArchiveError {
     try err_mod::validate_limits(&opts.limits);
-    self.limits = opts.limits;
-    self.total_bytes_read = 0;
-    if (self.records.len() > opts.limits.max_entries) {
+    if (
+        self.total_bytes_read > opts.limits.max_total_bytes ||
+            self.work_units > opts.limits.max_work_units ||
+            self.records.len() > opts.limits.max_entries
+    ) {
         return err(err_mod::make_error(.limit_exceeded));
     }
+    self.limits = opts.limits;
     let canonical_root = try apath::prepare_dest_root(dest_dir.as_path_view());
 
     var i: usize = 0;
@@ -839,6 +927,7 @@ pub mut fn ZipReader.extract_to_with<ref P: PathLike>(
                 let rel = try apath::validate_archive_path_at(
                     name_view.bytes(),
                     opts.limits.max_path_bytes,
+                    opts.limits.max_depth,
                     i,
                     off
                 );
@@ -854,6 +943,7 @@ pub mut fn ZipReader.extract_to_with<ref P: PathLike>(
                 let rel = try apath::validate_archive_path_at(
                     name_view.bytes(),
                     opts.limits.max_path_bytes,
+                    opts.limits.max_depth,
                     i,
                     off
                 );
@@ -880,6 +970,7 @@ pub mut fn ZipReader.extract_to_with<ref P: PathLike>(
                 let rel = try apath::validate_archive_path_at(
                     name_view.bytes(),
                     opts.limits.max_path_bytes,
+                    opts.limits.max_depth,
                     i,
                     off
                 );
@@ -891,6 +982,7 @@ pub mut fn ZipReader.extract_to_with<ref P: PathLike>(
                     rel.view(),
                     target_bytes.as_slice(),
                     opts.limits.max_path_bytes,
+                    opts.limits.max_depth,
                     i,
                     off
                 );

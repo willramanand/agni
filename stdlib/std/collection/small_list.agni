@@ -18,6 +18,20 @@ type BytePtr = u8*;
 const UNBOUNDED: usize = 18446744073709551615;
 const MIN_CAPACITY: usize = 4;
 
+/// Error returned by `SmallList.try_push_returning` when spilling or growing fails.
+/// Returns ownership of the uninserted value so move-only and linear values are not dropped.
+pub struct SpillError<linear T> {
+    /// Uninserted element returned to the caller.
+    pub value: T;
+    /// Underlying allocator error that prevented spilling or growing.
+    pub error: AllocError;
+}
+
+/// Unwraps and returns the uninserted element, consuming this error (required for linear `T`).
+pub move fn SpillError.into_value(): T {
+    return self.value;
+}
+
 /// A contiguous list storing up to `N` elements inline before spilling to `alloc`.
 /// Never holds a self-referential pointer into `inline_data`, so moving `SmallList` by value
 /// is always safe.
@@ -220,6 +234,25 @@ pub mut fn SmallList.push_within_capacity(value: T) {
 pub mut fn SmallList<T, const N: usize>.try_push(value: T) fails AllocError {
     if (self.count == self.room) {
         try self.try_reserve(1);
+    }
+    self.push_within_capacity(move value);
+    return ok();
+}
+
+/// Appends `value`, spilling or growing on demand. On failure `self` stays unchanged and `value`
+/// is returned inside `SpillError` without being dropped.
+/// @fails Returns SpillError carrying the uninserted element and the underlying AllocError.
+pub mut fn SmallList<
+    linear T,
+    const N: usize
+>.try_push_returning(value: T) fails SpillError<T> {
+    if (self.count == self.room) {
+        match self.try_reserve(1) {
+            ok() => {},
+            err(e) => {
+                return err(SpillError<T> { value: move value, error: e });
+            },
+        }
     }
     self.push_within_capacity(move value);
     return ok();

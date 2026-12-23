@@ -1,7 +1,11 @@
 /// Helpers for `test "name" { }` declarations and benchmarks.
 module std::test;
 
+import std::collection::array_list::ArrayList;
+import std::context;
+import std::io::error as io_error;
 import std::io::stdio as io_stdio;
+import std::io::stream as io_stream;
 import std::process;
 import std::string::StringView;
 @target::os("windows")
@@ -75,4 +79,254 @@ pub mut fn Bencher.next(): bool {
 /// Records `per_iteration` bytes processed per iteration for MB/s reporting.
 pub mut fn Bencher.bytes(per_iteration: u64) {
     self.bytes_per_iter = per_iteration;
+}
+
+/// Deterministic `io::Read` fixture delivering bounded or scheduled chunks with optional fault
+/// injection at a 0-based read operation index.
+pub ref struct ShortReader: io_stream::Read, Copy {
+    data: Slice<u8>;
+    pos: usize;
+    max_chunk: usize;
+    schedule: Slice<usize>?;
+    schedule_idx: usize;
+    reads: usize;
+    fail_at: usize?;
+    fail_err: io_error::IoError;
+    interrupt_at: usize?;
+}
+
+/// Creates a `ShortReader` capped at `max_chunk` bytes per read (`0` = unbounded).
+pub fn ShortReader::new(data: Slice<u8>, max_chunk: usize): Self {
+    return ShortReader {
+        data: data,
+        pos: 0,
+        max_chunk: max_chunk,
+        schedule: null,
+        schedule_idx: 0,
+        reads: 0,
+        fail_at: null,
+        fail_err: io_error::IoError { kind: .other, code: 0 },
+        interrupt_at: null,
+    };
+}
+
+/// Creates a `ShortReader` delivering chunk sizes from `schedule` in order.
+/// Once `schedule` is exhausted, reads proceed unbounded.
+pub fn ShortReader::with_schedule(data: Slice<u8>, schedule: Slice<usize>): Self {
+    return ShortReader {
+        data: data,
+        pos: 0,
+        max_chunk: 0,
+        schedule: schedule,
+        schedule_idx: 0,
+        reads: 0,
+        fail_at: null,
+        fail_err: io_error::IoError { kind: .other, code: 0 },
+        interrupt_at: null,
+    };
+}
+
+/// Returns a copy configured to return `err_val` on read call `op_index` (0-based).
+/// Can inject `ErrorKind::interrupted` or any terminal `IoError`.
+pub move fn ShortReader.with_error_at(op_index: usize, err_val: io_error::IoError): Self {
+    self.fail_at = op_index;
+    self.fail_err = err_val;
+    return self;
+}
+
+/// Returns a copy configured to return `ErrorKind::interrupted` on read call `op_index` (0-based).
+pub move fn ShortReader.with_interrupt_at(op_index: usize): Self {
+    self.interrupt_at = op_index;
+    return self;
+}
+
+/// Returns the total number of `read` calls performed (including injected errors).
+pub fn ShortReader.reads_performed(): usize {
+    return self.reads;
+}
+
+/// Returns the total number of bytes delivered so far.
+pub fn ShortReader.bytes_delivered(): usize {
+    return self.pos;
+}
+
+/// Returns the unread byte count remaining.
+pub fn ShortReader.remaining(): usize {
+    if (self.pos >= self.data.len()) {
+        return 0;
+    }
+    return self.data.len() - self.pos;
+}
+
+/// Implements `std::io::Read` with deterministic chunking and optional fault injection.
+/// @fails Returns the injected `IoError` when `reads_performed()` hits `fail_at` or `interrupt_at`.
+pub mut fn ShortReader.read(buf: SliceMut<u8>): usize fails io_error::IoError {
+    let op_idx = self.reads;
+    self.reads += 1;
+    if let target = self.fail_at {
+        if (op_idx == target) {
+            return err(self.fail_err);
+        }
+    }
+    if let target = self.interrupt_at {
+        if (op_idx == target) {
+            return err(io_error::IoError { kind: .interrupted, code: 0 });
+        }
+    }
+    if (self.pos >= self.data.len() || buf.len() == 0) {
+        return ok(0);
+    }
+    var n = buf.len();
+    let rem = self.data.len() - self.pos;
+    if (rem < n) {
+        n = rem;
+    }
+    var used_schedule = false;
+    if let sched = self.schedule {
+        if (self.schedule_idx < sched.len()) {
+            let cap = sched[self.schedule_idx];
+            self.schedule_idx += 1;
+            if (cap < n) {
+                n = cap;
+            }
+            used_schedule = true;
+        }
+    }
+    if (!used_schedule && self.max_chunk > 0 && n > self.max_chunk) {
+        n = self.max_chunk;
+    }
+    var i: usize = 0;
+    while (i < n) {
+        buf[i] = self.data[self.pos + i];
+        i += 1;
+    }
+    self.pos += n;
+    return ok(n);
+}
+
+/// Deterministic `io::Write` + `io::Flush` fixture accepting at most `max_chunk` bytes per write
+/// (`0` = unbounded) with optional fault injection at a 0-based write operation index.
+pub struct ShortWriter: io_stream::Write, io_stream::VectoredWrite, io_stream::Flush {
+    buf: ArrayList<u8>;
+    max_chunk: usize;
+    writes: usize;
+    flushes: usize;
+    fail_at: usize?;
+    fail_err: io_error::IoError;
+}
+
+/// Creates a `ShortWriter` capped at `max_chunk` bytes per write (`0` = unbounded).
+pub fn ShortWriter::new(max_chunk: usize): Self {
+    return ShortWriter {
+        buf: ArrayList<u8>::new(),
+        max_chunk: max_chunk,
+        writes: 0,
+        flushes: 0,
+        fail_at: null,
+        fail_err: io_error::IoError { kind: .other, code: 0 },
+    };
+}
+
+/// Configures this `ShortWriter` to return `err_val` on write call `op_index` (0-based).
+/// Can inject `ErrorKind::interrupted` or any terminal `IoError`.
+pub move fn ShortWriter.with_error_at(op_index: usize, err_val: io_error::IoError): Self {
+    self.fail_at = op_index;
+    self.fail_err = err_val;
+    return self;
+}
+
+/// Returns the total number of `write` calls performed (including injected errors).
+pub fn ShortWriter.writes_performed(): usize {
+    return self.writes;
+}
+
+/// Returns the total number of `flush` calls performed.
+pub fn ShortWriter.flushes_performed(): usize {
+    return self.flushes;
+}
+
+/// Returns a borrowed slice of all bytes accepted so far.
+pub fn ShortWriter.written_bytes(): Slice<u8> {
+    return self.buf.as_slice();
+}
+
+/// Implements `std::io::Write` with deterministic short writes and optional fault injection.
+/// @fails Returns the injected `IoError` when `writes_performed()` hits `fail_at`.
+pub mut fn ShortWriter.write(bytes: Slice<u8>): usize fails io_error::IoError {
+    let op_idx = self.writes;
+    self.writes += 1;
+    if let target = self.fail_at {
+        if (op_idx == target) {
+            return err(self.fail_err);
+        }
+    }
+    if (bytes.len() == 0) {
+        return ok(0);
+    }
+    var n = bytes.len();
+    if (self.max_chunk > 0 && n > self.max_chunk) {
+        n = self.max_chunk;
+    }
+    self.buf.extend_from_slice(bytes[0..n]);
+    return ok(n);
+}
+
+/// Implements `std::io::VectoredWrite` by delegating the first non-empty segment to `write`.
+/// @fails Returns the injected `IoError` when `writes_performed()` hits `fail_at`.
+pub mut fn ShortWriter.write_vectored(
+    bufs: Slice<io_stream::IoSlice>
+): usize fails io_error::IoError {
+    return io_stream::default_write_vectored(self, bufs);
+}
+
+/// Implements `std::io::Flush` by incrementing the flush counter.
+/// @fails Never fails.
+pub mut fn ShortWriter.flush() fails io_error::IoError {
+    self.flushes += 1;
+    return ok();
+}
+
+/// Deterministic cancellation fixture wrapping a `std::context::CancelSource`.
+/// Each call to `step()` increments the step count and cancels the context on the exact
+/// `cancel_after`-th step (`0` cancels immediately on construction).
+pub struct ScriptedCancel {
+    source: context::CancelSource;
+    cancel_after: usize;
+    step_count: usize;
+}
+
+/// Creates a `ScriptedCancel` that fires after `cancel_after` calls to `step()`.
+/// Passing `0` cancels the context immediately.
+pub fn ScriptedCancel::new(cancel_after: usize): Self {
+    let src = context::CancelSource::new();
+    if (cancel_after == 0) {
+        src.cancel();
+    }
+    return ScriptedCancel { source: move src, cancel_after: cancel_after, step_count: 0, };
+}
+
+/// Advances the fixture by one step and cancels its `Context` on the exact `cancel_after`-th step.
+pub mut fn ScriptedCancel.step() {
+    self.step_count += 1;
+    if (self.step_count >= self.cancel_after) {
+        self.source.cancel();
+    }
+}
+
+/// Returns a cloned read-side `std::context::Context` bound to this fixture.
+pub fn ScriptedCancel.ctx(): context::Context {
+    return self.source.context();
+}
+
+/// Returns the number of `step()` calls executed so far.
+pub fn ScriptedCancel.steps(): usize {
+    return self.step_count;
+}
+
+/// Returns how many additional `step()` calls remain before cancellation fires.
+pub fn ScriptedCancel.remaining_steps(): usize {
+    if (self.step_count >= self.cancel_after) {
+        return 0;
+    }
+    return self.cancel_after - self.step_count;
 }

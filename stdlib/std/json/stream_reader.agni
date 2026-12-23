@@ -1,0 +1,1303 @@
+/// Incremental RFC 8259 / JSONC / I-JSON streaming reader over any `std::io::BufRead`.
+///
+/// Layer: coll.
+module std::json::stream_reader;
+
+import std::collection::array_list::ArrayList;
+import std::io::stream::BufRead;
+import std::json::error::Error;
+import std::json::error::ErrorKind;
+import std::json::error::Options;
+import std::json::reader::DupTracker;
+import std::json::reader::Number;
+import std::json::reader::Str;
+import std::json::reader::Token;
+import std::json::reader as reader_mod;
+import std::string::String;
+import std::string::ascii;
+
+enum StreamPhase {
+    start,
+    obj_first,
+    obj_colon,
+    obj_comma,
+    arr_first,
+    arr_comma,
+    after_root,
+    done,
+}
+
+/// Incremental pull parser over any buffered `std::io::BufRead` byte source.
+///
+/// Reads only enough bytes from `inner` to satisfy the current token (bounded by a 16-byte
+/// lookahead ring buffer for UTF-8 BOM, comments, literals, and surrogate pairs) without
+/// loading the entire document into memory. Enforces all `json::Options` limits, incremental
+/// UTF-8 validation, exact cumulative byte/line/column tracking across refills, and
+/// `Options.duplicates == .reject` per object nesting level.
+pub ref struct StreamReader<ref R: BufRead> {
+    inner: R;
+    options: Options;
+    phase: StreamPhase;
+    nest_kinds: u64[16];
+    depth: u32;
+    max_depth: u32;
+    item_count: usize;
+    checked_bom: bool;
+    failed: Error?;
+    has_peek: bool;
+    peek_tok: Token;
+    /// Logical cursor position (bytes consumed into tokens/whitespace).
+    pos: usize;
+    cur_line: u64;
+    cur_col: u64;
+    /// Start position of the most recent token.
+    last_token_pos: usize;
+    last_token_line: u64;
+    last_token_col: u64;
+    /// Raw underlying stream position (bytes pulled into `la_buf`).
+    raw_offset: usize;
+    raw_line: u64;
+    raw_col: u64;
+    eof: bool;
+    /// 16-byte circular lookahead buffer (`la_head` masked by `& 15`).
+    la_buf: u8[16];
+    la_head: usize;
+    la_len: usize;
+    /// Incremental RFC 3629 UTF-8 validator state.
+    utf8_state: u8;
+    utf8_lo: u8;
+    utf8_hi: u8;
+    utf8_seq_offset: usize;
+    utf8_seq_line: u64;
+    utf8_seq_col: u64;
+    /// Reusable buffer backing the current token's `Str` / `Number` view.
+    token_buf: ArrayList<u8>;
+    last_escaped: bool;
+    last_is_int: bool;
+    last_bool: bool;
+    dups: DupTracker;
+    dup_scratch: ArrayList<u8>;
+}
+
+/// Creates a `StreamReader` over `inner` with `Options::default()`.
+pub fn StreamReader::new(inner: R): Self {
+    let opts = Options::default();
+    return StreamReader<R>::with_options(move inner, &opts);
+}
+
+/// Creates a `StreamReader` over `inner` with explicit `options`.
+pub fn StreamReader::with_options(inner: R, options: &Options): Self from inner {
+    var eff_depth = options.limits.max_depth;
+    if (eff_depth > 1024) {
+        eff_depth = 1024;
+    }
+    return StreamReader<R> {
+        inner: move inner,
+        options: *options,
+        phase: .start,
+        nest_kinds: [0; 16],
+        depth: 0,
+        max_depth: eff_depth,
+        item_count: 0,
+        checked_bom: false,
+        failed: null,
+        has_peek: false,
+        peek_tok: Token::end,
+        pos: 0,
+        cur_line: 1,
+        cur_col: 1,
+        last_token_pos: 0,
+        last_token_line: 1,
+        last_token_col: 1,
+        raw_offset: 0,
+        raw_line: 1,
+        raw_col: 1,
+        eof: false,
+        la_buf: [0; 16],
+        la_head: 0,
+        la_len: 0,
+        utf8_state: 0,
+        utf8_lo: 0x80,
+        utf8_hi: 0xBF,
+        utf8_seq_offset: 0,
+        utf8_seq_line: 1,
+        utf8_seq_col: 1,
+        token_buf: ArrayList<u8>::new(),
+        last_escaped: false,
+        last_is_int: false,
+        last_bool: false,
+        dups: DupTracker::new(),
+        dup_scratch: ArrayList<u8>::new(),
+    };
+}
+
+/// Returns the active `Options` configured on this `StreamReader`.
+pub fn StreamReader.get_options(): &Options {
+    return &self.options;
+}
+
+/// Returns the exact cumulative byte offset consumed so far across all refills.
+pub fn StreamReader.byte_offset(): usize {
+    return self.pos;
+}
+
+/// Returns the exact cumulative byte offset where the most recent token started.
+pub fn StreamReader.token_offset(): usize {
+    return self.last_token_pos;
+}
+
+/// Returns the current 1-based line number of the stream cursor.
+pub fn StreamReader.line(): u64 {
+    return self.cur_line;
+}
+
+/// Returns the current 1-based column number of the stream cursor.
+pub fn StreamReader.column(): u64 {
+    return self.cur_col;
+}
+
+/// Constructs a structured `Error` anchored at the start of the most recent token.
+pub fn StreamReader.error_at_token(kind: ErrorKind): Error {
+    return Error {
+        kind: kind,
+        line: self.last_token_line,
+        column: self.last_token_col,
+        offset: self.last_token_pos,
+        io: null,
+    };
+}
+
+fn StreamReader.fail_here(kind: ErrorKind): Error {
+    return Error {
+        kind: kind,
+        line: self.cur_line,
+        column: self.cur_col,
+        offset: self.pos,
+        io: null,
+    };
+}
+
+fn StreamReader.fail_at_offset(kind: ErrorKind, offset: usize): Error {
+    return Error {
+        kind: kind,
+        line: self.cur_line,
+        column: self.cur_col,
+        offset: offset,
+        io: null,
+    };
+}
+
+mut fn StreamReader.stick(e: Error): Error {
+    self.failed = e;
+    return e;
+}
+
+/// Increments the cumulative decoded container item count and checks `options.limits.max_items`.
+/// @fails Error `too_many_items` when `options.limits.max_items` is exceeded.
+pub mut fn StreamReader.note_item() fails Error {
+    if (self.item_count >= self.options.limits.max_items) {
+        return err(self.error_at_token(.too_many_items));
+    }
+    self.item_count += 1;
+    return ok();
+}
+
+/// Returns the string payload after `.key` or `.string` (valid until next `next()`/`advance()`).
+pub fn StreamReader.str(): Str {
+    return reader_mod::make_str(
+        self.token_buf.as_slice(),
+        self.last_escaped,
+        self.options.surrogates
+    );
+}
+
+/// Returns the number payload after `.number` (valid until next `next()`/`advance()`).
+pub fn StreamReader.number(): Number {
+    return reader_mod::make_number(self.token_buf.as_slice(), self.last_is_int);
+}
+
+/// Returns the boolean payload after `.boolean`.
+pub fn StreamReader.boolean(): bool {
+    return self.last_bool;
+}
+
+/// Decodes the current `.key` or `.string` token into an owned UTF-8 `String`.
+/// @fails Propagates escape, lone-surrogate, or out-of-memory errors.
+pub fn StreamReader.string_owned(): String fails Error {
+    let s = self.str();
+    if let v = s.view() {
+        return ok(String::from(v));
+    }
+    var buf = ArrayList<u8>::new();
+    match buf.try_resize_zeroed(s.raw_len()) {
+        ok() => {},
+        err(_) => {
+            return err(self.error_at_token(.out_of_memory));
+        },
+    }
+    let decoded = try s.decode_to(buf.as_mut_slice());
+    return ok(String::from(decoded));
+}
+
+/// Pulls the next token, expecting `.string` or `.key`, and returns its decoded owned `String`.
+/// @fails Reports `type_mismatch` for non-string tokens or any underlying JSON/I/O error.
+pub mut fn StreamReader.next_string_owned(): String fails Error {
+    let tok = try self.next();
+    if (tok != .string && tok != .key) {
+        return err(self.error_at_token(.type_mismatch));
+    }
+    return self.string_owned();
+}
+
+mut fn StreamReader.validate_raw_utf8(b: u8) fails Error {
+    if (self.utf8_state == 0) {
+        if (b < 0x80) {
+            return ok();
+        }
+        self.utf8_seq_offset = self.raw_offset;
+        self.utf8_seq_line = self.raw_line;
+        self.utf8_seq_col = self.raw_col;
+        if (b >= 0xC2 && b <= 0xDF) {
+            self.utf8_state = 1;
+            self.utf8_lo = 0x80;
+            self.utf8_hi = 0xBF;
+            return ok();
+        }
+        if (b == 0xE0) {
+            self.utf8_state = 2;
+            self.utf8_lo = 0xA0;
+            self.utf8_hi = 0xBF;
+            return ok();
+        }
+        if ((b >= 0xE1 && b <= 0xEC) || (b >= 0xEE && b <= 0xEF)) {
+            self.utf8_state = 2;
+            self.utf8_lo = 0x80;
+            self.utf8_hi = 0xBF;
+            return ok();
+        }
+        if (b == 0xED) {
+            self.utf8_state = 2;
+            self.utf8_lo = 0x80;
+            self.utf8_hi = 0x9F;
+            return ok();
+        }
+        if (b == 0xF0) {
+            self.utf8_state = 3;
+            self.utf8_lo = 0x90;
+            self.utf8_hi = 0xBF;
+            return ok();
+        }
+        if (b >= 0xF1 && b <= 0xF3) {
+            self.utf8_state = 3;
+            self.utf8_lo = 0x80;
+            self.utf8_hi = 0xBF;
+            return ok();
+        }
+        if (b == 0xF4) {
+            self.utf8_state = 3;
+            self.utf8_lo = 0x80;
+            self.utf8_hi = 0x8F;
+            return ok();
+        }
+        return err(
+            Error {
+                kind: .invalid_utf8,
+                line: self.raw_line,
+                column: self.raw_col,
+                offset: self.raw_offset,
+                io: null,
+            }
+        );
+    }
+    if (b < self.utf8_lo || b > self.utf8_hi) {
+        return err(
+            Error {
+                kind: .invalid_utf8,
+                line: self.utf8_seq_line,
+                column: self.utf8_seq_col,
+                offset: self.utf8_seq_offset,
+                io: null,
+            }
+        );
+    }
+    self.utf8_state -= 1;
+    self.utf8_lo = 0x80;
+    self.utf8_hi = 0xBF;
+    return ok();
+}
+
+mut fn StreamReader.pull_raw_byte(): bool fails Error {
+    if (self.eof) {
+        return ok(false);
+    }
+    while (true) {
+        match self.inner.fill_buf() {
+            ok(chunk) => {
+                if (chunk.len() == 0) {
+                    self.eof = true;
+                    if (self.utf8_state != 0) {
+                        return err(
+                            Error {
+                                kind: .invalid_utf8,
+                                line: self.utf8_seq_line,
+                                column: self.utf8_seq_col,
+                                offset: self.utf8_seq_offset,
+                                io: null,
+                            }
+                        );
+                    }
+                    return ok(false);
+                }
+                let b = chunk[0];
+                if (self.raw_offset >= self.options.limits.max_input_bytes) {
+                    return err(
+                        Error {
+                            kind: .input_too_large,
+                            line: self.raw_line,
+                            column: self.raw_col,
+                            offset: self.options.limits.max_input_bytes,
+                            io: null,
+                        }
+                    );
+                }
+                self.inner.consume(1);
+                try self.validate_raw_utf8(b);
+                self.raw_offset += 1;
+                if (b == b'\n') {
+                    self.raw_line += 1;
+                    self.raw_col = 1;
+                } else {
+                    self.raw_col += 1;
+                }
+                self.la_buf[(self.la_head + self.la_len) & 15] = b;
+                self.la_len += 1;
+                return ok(true);
+            },
+            err(e) => {
+                match e.kind {
+                    .interrupted => {},
+                    _ => {
+                        return err(Error::from_io(e));
+                    },
+                }
+            },
+        }
+    }
+}
+
+mut fn StreamReader.peek_ahead(k: usize): u8? fails Error {
+    while (self.la_len <= k) {
+        if (!try self.pull_raw_byte()) {
+            return ok(null);
+        }
+    }
+    return ok(self.la_buf[(self.la_head + k) & 15]);
+}
+
+mut fn StreamReader.peek_byte(): u8? fails Error {
+    return self.peek_ahead(0);
+}
+
+mut fn StreamReader.consume_byte(): u8 {
+    let b = self.la_buf[self.la_head];
+    self.la_head = (self.la_head + 1) & 15;
+    self.la_len -= 1;
+    self.pos += 1;
+    if (b == b'\n') {
+        self.cur_line += 1;
+        self.cur_col = 1;
+    } else {
+        self.cur_col += 1;
+    }
+    return b;
+}
+
+mut fn StreamReader.push_tok_byte(b: u8) fails Error {
+    match self.token_buf.try_push(b) {
+        ok() => {
+            return ok();
+        },
+        err(_) => {
+            return err(self.fail_here(.out_of_memory));
+        },
+    }
+}
+
+mut fn StreamReader.record_token_start() {
+    self.last_token_pos = self.pos;
+    self.last_token_line = self.cur_line;
+    self.last_token_col = self.cur_col;
+}
+
+mut fn StreamReader.skip_ws() fails Error {
+    while (true) {
+        let opt_b = try self.peek_byte();
+        if let b = opt_b {
+            if (reader_mod::is_ws(b)) {
+                self.consume_byte();
+                continue;
+            }
+            if (self.options.comments && b == b'/') {
+                let opt_n = try self.peek_ahead(1);
+                if let next_b = opt_n {
+                    if (next_b == b'/') {
+                        self.consume_byte();
+                        self.consume_byte();
+                        while (true) {
+                            let copt = try self.peek_byte();
+                            if let c = copt {
+                                if (c == b'\n') {
+                                    break;
+                                }
+                                self.consume_byte();
+                            } else {
+                                break;
+                            }
+                        }
+                        continue;
+                    }
+                    if (next_b == b'*') {
+                        self.consume_byte();
+                        self.consume_byte();
+                        var closed = false;
+                        while (true) {
+                            let c0 = try self.peek_byte();
+                            if let ch = c0 {
+                                if (ch == b'*') {
+                                    let c1 = try self.peek_ahead(1);
+                                    if let ch2 = c1 {
+                                        if (ch2 == b'/') {
+                                            self.consume_byte();
+                                            self.consume_byte();
+                                            closed = true;
+                                            break;
+                                        }
+                                    } else {
+                                        self.consume_byte();
+                                        break;
+                                    }
+                                }
+                                self.consume_byte();
+                            } else {
+                                break;
+                            }
+                        }
+                        if (!closed) {
+                            return err(self.fail_here(.unexpected_end));
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
+        break;
+    }
+    return ok();
+}
+
+mut fn StreamReader.push_container(is_object: bool) fails Error {
+    if (self.depth >= self.max_depth) {
+        return err(self.fail_at_offset(.too_deep, self.last_token_pos));
+    }
+    let word = (self.depth / 64) as usize;
+    let bit = (self.depth % 64) as u64;
+    let mask = (1 as u64) << bit;
+    if (is_object) {
+        if (self.options.duplicates == .reject) {
+            try self.dups.push_object();
+        }
+        self.nest_kinds[word] = self.nest_kinds[word] | mask;
+        self.phase = .obj_first;
+    } else {
+        self.nest_kinds[word] = self.nest_kinds[word] & (~mask);
+        self.phase = .arr_first;
+    }
+    self.depth += 1;
+    return ok();
+}
+
+mut fn StreamReader.pop_container() {
+    let closing = self.depth - 1;
+    let cword = (closing / 64) as usize;
+    let cbit = (closing % 64) as u64;
+    let was_object = (self.nest_kinds[cword] & ((1 as u64) << cbit)) != 0;
+    if (was_object && self.options.duplicates == .reject) {
+        self.dups.pop_object();
+    }
+    self.depth = closing;
+    if (self.depth == 0) {
+        self.phase = .after_root;
+        return;
+    }
+    let parent = self.depth - 1;
+    let word = (parent / 64) as usize;
+    let bit = (parent % 64) as u64;
+    if ((self.nest_kinds[word] & ((1 as u64) << bit)) != 0) {
+        self.phase = .obj_comma;
+    } else {
+        self.phase = .arr_comma;
+    }
+}
+
+mut fn StreamReader.advance_after_scalar() {
+    if (self.depth == 0) {
+        self.phase = .after_root;
+        return;
+    }
+    let parent = self.depth - 1;
+    let word = (parent / 64) as usize;
+    let bit = (parent % 64) as u64;
+    if ((self.nest_kinds[word] & ((1 as u64) << bit)) != 0) {
+        self.phase = .obj_comma;
+    } else {
+        self.phase = .arr_comma;
+    }
+}
+
+mut fn StreamReader.check_duplicate_key() fails Error {
+    if (self.options.duplicates != .reject) {
+        return ok();
+    }
+    let cur_depth = self.depth - 1;
+    let raw = self.token_buf.as_slice();
+    if (!self.last_escaped) {
+        let inserted = match self.dups.insert_key(cur_depth, raw) {
+            ok(ok_ins) => ok_ins,
+            err(e) => {
+                return err(self.error_at_token(e.kind));
+            },
+        };
+        if (!inserted) {
+            return err(self.error_at_token(.duplicate_key));
+        }
+        return ok();
+    }
+    match self.dup_scratch.try_resize_zeroed(raw.len()) {
+        ok() => {},
+        err(_) => {
+            return err(self.error_at_token(.out_of_memory));
+        },
+    }
+    let s = reader_mod::make_str(raw, true, self.options.surrogates);
+    let decoded = try s.decode_to(self.dup_scratch.as_mut_slice());
+    let inserted = match self.dups.insert_key(cur_depth, decoded.bytes()) {
+        ok(ok_ins) => ok_ins,
+        err(e) => {
+            return err(self.error_at_token(e.kind));
+        },
+    };
+    if (!inserted) {
+        return err(self.error_at_token(.duplicate_key));
+    }
+    return ok();
+}
+
+mut fn StreamReader.read_hex4_into_buf(): u32 fails Error {
+    let start_pos = self.pos;
+    let start_line = self.cur_line;
+    let start_col = self.cur_col;
+    var h: u8[4] = [0; 4];
+    var k: usize = 0;
+    while (k < 4) {
+        let opt_b = try self.peek_byte();
+        if let b = opt_b {
+            h[k] = b;
+            try self.push_tok_byte(b);
+            self.consume_byte();
+            k += 1;
+        } else {
+            return err(
+                Error {
+                    kind: .invalid_escape,
+                    line: start_line,
+                    column: start_col,
+                    offset: start_pos,
+                    io: null,
+                }
+            );
+        }
+    }
+    if let v = reader_mod::parse_hex4(&h, 0) {
+        return ok(v);
+    }
+    return err(
+        Error {
+            kind: .invalid_escape,
+            line: start_line,
+            column: start_col,
+            offset: start_pos,
+            io: null,
+        }
+    );
+}
+
+mut fn StreamReader.scan_string() fails Error {
+    // Caller sits on opening `"`.
+    self.consume_byte();
+    self.token_buf.clear();
+    var escaped = false;
+    var decoded_len: usize = 0;
+
+    while (true) {
+        let opt_b = try self.peek_byte();
+        if let b = opt_b {
+            if (b == b'"') {
+                self.consume_byte();
+                self.last_escaped = escaped;
+                return ok();
+            }
+            if (b < 0x20) {
+                return err(self.fail_here(.control_in_string));
+            }
+            if (b == b'\\') {
+                escaped = true;
+                try self.consume_into_tok();
+                let opt_esc = try self.peek_byte();
+                if let esc = opt_esc {
+                    try self.consume_into_tok();
+                    if (
+                        esc == b'"' || esc == b'\\' || esc == b'/' || esc == b'b' || esc == b'f' ||
+                            esc == b'n' || esc == b'r' || esc == b't'
+                    ) {
+                        decoded_len += 1;
+                    } else if (esc == b'u') {
+                        let u1 = try self.read_hex4_into_buf();
+                        if (u1 >= 0xD800 && u1 <= 0xDBFF) {
+                            var paired = false;
+                            let p0 = try self.peek_ahead(0);
+                            if let b0 = p0 {
+                                if (b0 == b'\\') {
+                                    let p1 = try self.peek_ahead(1);
+                                    if let b1 = p1 {
+                                        if (b1 == b'u') {
+                                            var h2: u8[4] = [0; 4];
+                                            var have_all = true;
+                                            var k: usize = 0;
+                                            while (k < 4) {
+                                                let pk = try self.peek_ahead(2 + k);
+                                                if let hk = pk {
+                                                    h2[k] = hk;
+                                                } else {
+                                                    have_all = false;
+                                                    break;
+                                                }
+                                                k += 1;
+                                            }
+                                            if (have_all) {
+                                                if let u2 = reader_mod::parse_hex4(&h2, 0) {
+                                                    if (u2 >= 0xDC00 && u2 <= 0xDFFF) {
+                                                        var c: usize = 0;
+                                                        while (c < 6) {
+                                                            try self.consume_into_tok();
+                                                            c += 1;
+                                                        }
+                                                        let cp = 0x10000 + (((u1 - 0xD800) << 10) | (u2 - 0xDC00));
+                                                        if (
+                                                            self.options.enforce_i_json &&
+                                                                reader_mod::is_noncharacter(cp)
+                                                        ) {
+                                                            return err(
+                                                                self.fail_at_offset(
+                                                                    .invalid_utf8,
+                                                                    self.pos - 6
+                                                                )
+                                                            );
+                                                        }
+                                                        decoded_len += 4;
+                                                        paired = true;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (!paired) {
+                                if (self.options.surrogates == .reject) {
+                                    return err(
+                                        self.fail_at_offset(.lone_surrogate, self.pos - 4)
+                                    );
+                                }
+                                decoded_len += 3;
+                            }
+                        } else if (u1 >= 0xDC00 && u1 <= 0xDFFF) {
+                            if (self.options.surrogates == .reject) {
+                                return err(
+                                    self.fail_at_offset(.lone_surrogate, self.pos - 4)
+                                );
+                            }
+                            decoded_len += 3;
+                        } else {
+                            if (
+                                self.options.enforce_i_json && reader_mod::is_noncharacter(u1)
+                            ) {
+                                return err(
+                                    self.fail_at_offset(.invalid_utf8, self.pos - 4)
+                                );
+                            }
+                            if (u1 <= 0x7F) {
+                                decoded_len += 1;
+                            } else if (u1 <= 0x7FF) {
+                                decoded_len += 2;
+                            } else {
+                                decoded_len += 3;
+                            }
+                        }
+                    } else {
+                        return err(self.fail_at_offset(.invalid_escape, self.pos - 1));
+                    }
+                } else {
+                    return err(self.fail_here(.unexpected_end));
+                }
+            } else {
+                if (b >= 0xE0 && self.options.enforce_i_json) {
+                    var cp: u32 = 0;
+                    if (b <= 0xEF) {
+                        let b1_opt = try self.peek_ahead(1);
+                        let b2_opt = try self.peek_ahead(2);
+                        if let b1 = b1_opt {
+                            if let b2 = b2_opt {
+                                cp = (((b & 0x0F) as u32) << 12) | (((b1 & 0x3F) as u32) << 6) | ((b2 & 0x3F) as u32);
+                            }
+                        }
+                    } else if (b <= 0xF4) {
+                        let b1_opt = try self.peek_ahead(1);
+                        let b2_opt = try self.peek_ahead(2);
+                        let b3_opt = try self.peek_ahead(3);
+                        if let b1 = b1_opt {
+                            if let b2 = b2_opt {
+                                if let b3 = b3_opt {
+                                    cp = (((b & 0x07) as u32) << 18) | (((b1 & 0x3F) as u32) << 12) | (((b2 & 0x3F) as u32) << 6) | ((b3 & 0x3F) as u32);
+                                }
+                            }
+                        }
+                    }
+                    if (cp != 0 && reader_mod::is_noncharacter(cp)) {
+                        return err(self.fail_here(.invalid_utf8));
+                    }
+                }
+                try self.consume_into_tok();
+                decoded_len += 1;
+            }
+            if (decoded_len > self.options.limits.max_string_bytes) {
+                return err(self.fail_here(.string_too_long));
+            }
+        } else {
+            return err(self.fail_here(.unexpected_end));
+        }
+    }
+}
+
+mut fn StreamReader.push_num_byte(b: u8) fails Error {
+    if (self.token_buf.len() >= self.options.limits.max_number_bytes) {
+        return err(self.fail_here(.number_too_long));
+    }
+    return self.push_tok_byte(b);
+}
+
+mut fn StreamReader.consume_into_tok() fails Error {
+    let ch = self.consume_byte();
+    return self.push_tok_byte(ch);
+}
+
+mut fn StreamReader.consume_into_num() fails Error {
+    let ch = self.consume_byte();
+    return self.push_num_byte(ch);
+}
+
+mut fn StreamReader.scan_number() fails Error {
+    self.token_buf.clear();
+    if let b0 = try self.peek_byte() {
+        if (b0 == b'-') {
+            try self.consume_into_num();
+        }
+    } else {
+        return err(self.fail_here(.invalid_number));
+    }
+    let first_opt = try self.peek_byte();
+    if let first = first_opt {
+        if (first == b'0') {
+            try self.consume_into_num();
+            if let nxt = try self.peek_byte() {
+                if (nxt >= b'0' && nxt <= b'9') {
+                    return err(self.fail_here(.invalid_number));
+                }
+            }
+        } else if (first >= b'1' && first <= b'9') {
+            try self.consume_into_num();
+            while (true) {
+                if let d = try self.peek_byte() {
+                    if (d >= b'0' && d <= b'9') {
+                        try self.consume_into_num();
+                        continue;
+                    }
+                }
+                break;
+            }
+        } else {
+            return err(self.fail_here(.invalid_number));
+        }
+    } else {
+        return err(self.fail_here(.invalid_number));
+    }
+
+    var is_int = true;
+    if let dot = try self.peek_byte() {
+        if (dot == b'.') {
+            is_int = false;
+            try self.consume_into_num();
+            let fd_opt = try self.peek_byte();
+            if let fd = fd_opt {
+                if (fd < b'0' || fd > b'9') {
+                    return err(self.fail_here(.invalid_number));
+                }
+                try self.consume_into_num();
+            } else {
+                return err(self.fail_here(.invalid_number));
+            }
+            while (true) {
+                if let d = try self.peek_byte() {
+                    if (d >= b'0' && d <= b'9') {
+                        try self.consume_into_num();
+                        continue;
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    if let exp = try self.peek_byte() {
+        if (exp == b'e' || exp == b'E') {
+            is_int = false;
+            try self.consume_into_num();
+            if let sign = try self.peek_byte() {
+                if (sign == b'+' || sign == b'-') {
+                    try self.consume_into_num();
+                }
+            }
+            let ed_opt = try self.peek_byte();
+            if let ed = ed_opt {
+                if (ed < b'0' || ed > b'9') {
+                    return err(self.fail_here(.invalid_number));
+                }
+                try self.consume_into_num();
+            } else {
+                return err(self.fail_here(.invalid_number));
+            }
+            while (true) {
+                if let d = try self.peek_byte() {
+                    if (d >= b'0' && d <= b'9') {
+                        try self.consume_into_num();
+                        continue;
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    if (self.options.enforce_i_json && is_int) {
+        let n = reader_mod::make_number(self.token_buf.as_slice(), true);
+        let val = try n.as_i64();
+        if (val < -9007199254740991 || val > 9007199254740991) {
+            return err(self.error_at_token(.number_out_of_range));
+        }
+    }
+    self.last_is_int = is_int;
+    return ok();
+}
+
+mut fn StreamReader.expect_literal(lit: Slice<u8>) fails Error {
+    var i: usize = 0;
+    while (i < lit.len()) {
+        let opt_b = try self.peek_ahead(i);
+        if let b = opt_b {
+            if (b != lit[i]) {
+                return err(self.fail_here(.unexpected_byte));
+            }
+        } else {
+            return err(self.fail_here(.unexpected_byte));
+        }
+        i += 1;
+    }
+    i = 0;
+    while (i < lit.len()) {
+        self.consume_byte();
+        i += 1;
+    }
+    return ok();
+}
+
+mut fn StreamReader.scan_value(): Token fails Error {
+    self.record_token_start();
+    let opt_b = try self.peek_byte();
+    if let b = opt_b {
+        if (b == b'{') {
+            self.consume_byte();
+            try self.push_container(true);
+            return ok(Token::begin_object);
+        }
+        if (b == b'[') {
+            self.consume_byte();
+            try self.push_container(false);
+            return ok(Token::begin_array);
+        }
+        if (b == b'"') {
+            try self.scan_string();
+            self.advance_after_scalar();
+            return ok(Token::string);
+        }
+        if (b == b'-' || b.is_ascii_digit()) {
+            try self.scan_number();
+            self.advance_after_scalar();
+            return ok(Token::number);
+        }
+        if (b == b't') {
+            try self.expect_literal("true".bytes());
+            self.last_bool = true;
+            self.advance_after_scalar();
+            return ok(Token::boolean);
+        }
+        if (b == b'f') {
+            try self.expect_literal("false".bytes());
+            self.last_bool = false;
+            self.advance_after_scalar();
+            return ok(Token::boolean);
+        }
+        if (b == b'n') {
+            try self.expect_literal("null".bytes());
+            self.advance_after_scalar();
+            return ok(Token::null_value);
+        }
+        return err(self.fail_here(.unexpected_byte));
+    }
+    return err(self.fail_here(.unexpected_end));
+}
+
+mut fn StreamReader.ensure_bom_checked() fails Error {
+    if (self.checked_bom) {
+        return ok();
+    }
+    let b0 = try self.peek_ahead(0);
+    if let c0 = b0 {
+        if (c0 == 0xEF) {
+            let b1 = try self.peek_ahead(1);
+            let b2 = try self.peek_ahead(2);
+            if let c1 = b1 {
+                if let c2 = b2 {
+                    if (c1 == 0xBB && c2 == 0xBF) {
+                        self.consume_byte();
+                        self.consume_byte();
+                        self.consume_byte();
+                    }
+                }
+            }
+        }
+    }
+    self.checked_bom = true;
+    return ok();
+}
+
+/// Peeks at the next structural or scalar JSON `Token` without consuming it.
+/// @fails Reports malformed or incomplete JSON input or an underlying read error.
+pub mut fn StreamReader.peek(): Token fails Error {
+    if (self.has_peek) {
+        return ok(self.peek_tok);
+    }
+    let tok = try self.next();
+    self.peek_tok = tok;
+    self.has_peek = true;
+    return ok(tok);
+}
+
+/// Advances to and returns the next structural or scalar JSON `Token` (sticky on error).
+/// @fails Reports malformed or incomplete JSON input, limit violations, or an underlying read error.
+pub mut fn StreamReader.next(): Token fails Error {
+    if let f = self.failed {
+        return err(f);
+    }
+    if (!self.options.limits.is_valid()) {
+        return err(self.stick(Error::from_kind(.invalid_config)));
+    }
+    match self.next_token() {
+        ok(tok) => {
+            return ok(tok);
+        },
+        err(e) => {
+            return err(self.stick(e));
+        },
+    }
+}
+
+/// Alias for `next()`.
+/// @fails Reports malformed or incomplete JSON input, limit violations, or an underlying read error.
+pub mut fn StreamReader.advance(): Token fails Error {
+    return self.next();
+}
+
+mut fn StreamReader.next_token(): Token fails Error {
+    if (self.has_peek) {
+        self.has_peek = false;
+        return ok(self.peek_tok);
+    }
+    try self.ensure_bom_checked();
+
+    match self.phase {
+        .done => {
+            return ok(Token::end);
+        },
+        .after_root => {
+            try self.skip_ws();
+            self.record_token_start();
+            if let _b = try self.peek_byte() {
+                return err(self.fail_here(.trailing_content));
+            }
+            self.phase = .done;
+            return ok(Token::end);
+        },
+        .start => {
+            try self.skip_ws();
+            return self.scan_value();
+        },
+        .arr_first => {
+            try self.skip_ws();
+            if let b = try self.peek_byte() {
+                if (b == b']') {
+                    self.record_token_start();
+                    self.consume_byte();
+                    self.pop_container();
+                    return ok(Token::end_array);
+                }
+            }
+            return self.scan_value();
+        },
+        .arr_comma => {
+            try self.skip_ws();
+            let opt_b = try self.peek_byte();
+            if let b = opt_b {
+                if (b == b']') {
+                    self.record_token_start();
+                    self.consume_byte();
+                    self.pop_container();
+                    return ok(Token::end_array);
+                }
+                if (b != b',') {
+                    return err(self.fail_here(.unexpected_byte));
+                }
+                self.consume_byte();
+                try self.skip_ws();
+                if (self.options.trailing_commas) {
+                    if let nb = try self.peek_byte() {
+                        if (nb == b']') {
+                            self.record_token_start();
+                            self.consume_byte();
+                            self.pop_container();
+                            return ok(Token::end_array);
+                        }
+                    }
+                }
+                return self.scan_value();
+            }
+            return err(self.fail_here(.unexpected_end));
+        },
+        .obj_first => {
+            try self.skip_ws();
+            let opt_b = try self.peek_byte();
+            if let b = opt_b {
+                if (b == b'}') {
+                    self.record_token_start();
+                    self.consume_byte();
+                    self.pop_container();
+                    return ok(Token::end_object);
+                }
+                if (b != b'"') {
+                    return err(self.fail_here(.unexpected_byte));
+                }
+                self.record_token_start();
+                try self.scan_string();
+                try self.check_duplicate_key();
+                self.phase = .obj_colon;
+                return ok(Token::key);
+            }
+            return err(self.fail_here(.unexpected_end));
+        },
+        .obj_colon => {
+            try self.skip_ws();
+            let opt_b = try self.peek_byte();
+            if let b = opt_b {
+                if (b != b':') {
+                    return err(self.fail_here(.unexpected_byte));
+                }
+                self.consume_byte();
+                try self.skip_ws();
+                return self.scan_value();
+            }
+            return err(self.fail_here(.unexpected_end));
+        },
+        .obj_comma => {
+            try self.skip_ws();
+            let opt_b = try self.peek_byte();
+            if let b = opt_b {
+                if (b == b'}') {
+                    self.record_token_start();
+                    self.consume_byte();
+                    self.pop_container();
+                    return ok(Token::end_object);
+                }
+                if (b != b',') {
+                    return err(self.fail_here(.unexpected_byte));
+                }
+                self.consume_byte();
+                try self.skip_ws();
+                if (self.options.trailing_commas) {
+                    if let nb = try self.peek_byte() {
+                        if (nb == b'}') {
+                            self.record_token_start();
+                            self.consume_byte();
+                            self.pop_container();
+                            return ok(Token::end_object);
+                        }
+                    }
+                }
+                let kopt = try self.peek_byte();
+                if let kb = kopt {
+                    if (kb != b'"') {
+                        return err(self.fail_here(.unexpected_byte));
+                    }
+                    self.record_token_start();
+                    try self.scan_string();
+                    try self.check_duplicate_key();
+                    self.phase = .obj_colon;
+                    return ok(Token::key);
+                }
+                return err(self.fail_here(.unexpected_end));
+            }
+            return err(self.fail_here(.unexpected_end));
+        },
+    }
+}
+
+/// Skips the complete next JSON value (including nested arrays and objects).
+/// @fails Reports malformed or incomplete JSON input, limit violations, or an underlying read error.
+pub mut fn StreamReader.skip() fails Error {
+    let first = try self.next();
+    if (first != .begin_object && first != .begin_array) {
+        return ok();
+    }
+    var depth: u32 = 1;
+    while (depth > 0) {
+        let tok = try self.next();
+        if (tok == .begin_object || tok == .begin_array) {
+            depth += 1;
+        } else if (tok == .end_object || tok == .end_array) {
+            depth -= 1;
+        } else if (tok == .end) {
+            return err(self.stick(self.fail_here(.unexpected_end)));
+        }
+    }
+    return ok();
+}
+
+/// Verifies single-document end condition: the root value is complete and only whitespace
+/// (or comments when enabled) remains before EOF.
+/// @fails `unexpected_end` if incomplete; `trailing_content` if non-whitespace follows.
+pub mut fn StreamReader.finish() fails Error {
+    if let f = self.failed {
+        return err(f);
+    }
+    if (!self.options.limits.is_valid()) {
+        return err(self.stick(Error::from_kind(.invalid_config)));
+    }
+    if (self.has_peek && self.peek_tok != .end) {
+        return err(self.stick(self.fail_here(.unexpected_end)));
+    }
+    match self.phase {
+        .done => {
+            return ok();
+        },
+        .after_root => {
+            match self.skip_ws() {
+                ok() => {},
+                err(e) => {
+                    return err(self.stick(e));
+                },
+            }
+            self.record_token_start();
+            match self.peek_byte() {
+                ok(opt_b) => {
+                    if let _b = opt_b {
+                        return err(self.stick(self.fail_here(.trailing_content)));
+                    }
+                    self.phase = .done;
+                    return ok();
+                },
+                err(e) => {
+                    return err(self.stick(e));
+                },
+            }
+        },
+        _ => {
+            return err(self.stick(self.fail_here(.unexpected_end)));
+        },
+    }
+}
+
+/// Advances to the next JSON document in an NDJSON or whitespace-delimited multi-document stream.
+///
+/// Must be called before reading a document or immediately after the previous document's root
+/// value finishes (when depth returns to `0`). Returns `ok(true)` if another document begins
+/// (resetting per-document container/duplicate/item state while keeping cumulative byte offset),
+/// or `ok(false)` at clean EOF.
+/// @fails `unexpected_end` if the previous document is still open, or any I/O / UTF-8 / limit error.
+pub mut fn StreamReader.next_document(): bool fails Error {
+    if let f = self.failed {
+        return err(f);
+    }
+    if (!self.options.limits.is_valid()) {
+        return err(self.stick(Error::from_kind(.invalid_config)));
+    }
+    if (self.has_peek && self.peek_tok != .end) {
+        return err(self.stick(self.fail_here(.unexpected_end)));
+    }
+    if (self.depth != 0) {
+        return err(self.stick(self.fail_here(.unexpected_end)));
+    }
+    match self.phase {
+        .start => {},
+        .after_root => {},
+        .done => {},
+        _ => {
+            return err(self.stick(self.fail_here(.unexpected_end)));
+        },
+    }
+    match self.ensure_bom_checked() {
+        ok() => {},
+        err(e) => {
+            return err(self.stick(e));
+        },
+    }
+    match self.skip_ws() {
+        ok() => {},
+        err(e) => {
+            return err(self.stick(e));
+        },
+    }
+    let opt_b = match self.peek_byte() {
+        ok(v) => v,
+        err(e) => {
+            return err(self.stick(e));
+        },
+    };
+    if let _b = opt_b {
+        self.phase = .start;
+        self.nest_kinds = [0; 16];
+        self.depth = 0;
+        self.item_count = 0;
+        self.has_peek = false;
+        self.dups.clear();
+        return ok(true);
+    }
+    self.phase = .done;
+    return ok(false);
+}

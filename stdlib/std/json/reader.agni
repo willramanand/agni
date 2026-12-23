@@ -1,11 +1,15 @@
-/// Zero-allocation iterative RFC 8259 / JSONC / I-JSON streaming reader.
+/// Iterative RFC 8259 / JSONC / I-JSON streaming reader.
 ///
-/// Layer: core.
+/// Layer: coll.
 module std::json::reader;
 
+import std::atomic::Atomic;
+import std::collection::array_list::ArrayList;
+import std::hash::SipHash13;
 import std::json::error::Error;
 import std::json::error::ErrorKind;
 import std::json::error::Options;
+import std::json::error::Surrogates;
 import std::json::error as err_mod;
 
 import std::memory::core as memory;
@@ -80,7 +84,22 @@ pub move fn Str.view(): StringView? {
     }
 }
 
-fn parse_hex4(bytes: Slice<u8>, at: usize): u32? {
+/// Constructs a `Str` value from raw JSON slice bytes, escape flag, and surrogate policy.
+pub(pkg) fn make_str(data: Slice<u8>, has_escapes: bool, surrogates: Surrogates): Str {
+    return Str {
+        data: data,
+        has_escapes: has_escapes,
+        replace_surrogates: surrogates == .replace,
+    };
+}
+
+/// Constructs a `Number` value from raw JSON slice bytes and integer flag.
+pub(pkg) fn make_number(raw_bytes: Slice<u8>, is_int: bool): Number {
+    return Number { raw_bytes: raw_bytes, is_int: is_int };
+}
+
+/// Parses four hexadecimal ASCII digits at `bytes[at..at + 4]`, or returns `null`.
+pub(pkg) fn parse_hex4(bytes: Slice<u8>, at: usize): u32? {
     if (at + 4 > bytes.len()) {
         return null;
     }
@@ -369,6 +388,245 @@ pub move fn Number.as_f64(): f64 fails Error {
     return ok(parsed);
 }
 
+const DUP_NONE: u32 = 0xFFFFFFFF;
+
+/// Per-process default SipHash-1-3 key state: 0 = unset, 1 = publishing, 2 = published.
+static DUP_KEY_STATE: Atomic<u32> = Atomic::new(0);
+static DUP_K0: Atomic<u64> = Atomic::new(0);
+static DUP_K1: Atomic<u64> = Atomic::new(0);
+
+extern C fn agni_rt_os_random(out: u8*, len: usize): i32;
+
+fn decode_dup_key_half(bytes: Slice<u8>): u64 {
+    var v: u64 = 0;
+    var i: usize = 0;
+    while (i < 8) {
+        // bounded: byte index i in 0..8 shifts by 0..56 bits
+        v = v | ((bytes[i] as u64) << ((i as u64) * 8));
+        i += 1;
+    }
+    return v;
+}
+
+fn dup_default_keys(): (u64, u64) {
+    if (DUP_KEY_STATE.load_explicit(.acquire) == 2) {
+        return (DUP_K0.load_explicit(.relaxed), DUP_K1.load_explicit(.relaxed));
+    }
+    var buf: u8[16] = [0; 16];
+    var status: i32 = -1;
+    /// SAFETY(ffi): `buf` is a live 16-byte stack buffer writable by `agni_rt_os_random`.
+    unsafe {
+        status = agni_rt_os_random(&raw mut buf[0], 16);
+    }
+    assert(status == 0, "std::json::reader: OS random source failed");
+    let k0 = decode_dup_key_half(&buf[0..8]);
+    let k1 = decode_dup_key_half(&buf[8..16]);
+    while (true) {
+        match DUP_KEY_STATE.compare_exchange_weak_explicit(0, 1, .acq_rel, .acquire) {
+            ok(_) => {
+                DUP_K0.store_explicit(k0, .relaxed);
+                DUP_K1.store_explicit(k1, .relaxed);
+                DUP_KEY_STATE.store_explicit(2, .release);
+                return (k0, k1);
+            },
+            err(cur) => {
+                if (cur == 2) {
+                    return (
+                        DUP_K0.load_explicit(.relaxed),
+                        DUP_K1.load_explicit(.relaxed)
+                    );
+                }
+            },
+        }
+    }
+}
+
+struct DupEntry {
+    hash: u64;
+    offset: usize;
+    len: usize;
+    depth: u32;
+    next: u32;
+}
+
+struct DupFrame {
+    entries_mark: usize;
+    bytes_mark: usize;
+}
+
+/// LIFO stack-scoped duplicate-key tracker shared by `Reader` and `StreamReader`.
+///
+/// Entries are appended in non-decreasing container depth order and popped in strict LIFO order
+/// on `end_object`, giving O(1) insert, lookup, and frame unwind with zero tombstones.
+pub(pkg) struct DupTracker {
+    bytes: ArrayList<u8>;
+    entries: ArrayList<DupEntry>;
+    frames: ArrayList<DupFrame>;
+    buckets: ArrayList<u32>;
+    k0: u64;
+    k1: u64;
+    seeded: bool;
+}
+
+/// Constructs an empty duplicate-key tracker with deferred hash seeding.
+pub(pkg) fn DupTracker::new(): Self {
+    return DupTracker {
+        bytes: ArrayList<u8>::new(),
+        entries: ArrayList<DupEntry>::new(),
+        frames: ArrayList<DupFrame>::new(),
+        buckets: ArrayList<u32>::new(),
+        k0: 0,
+        k1: 0,
+        seeded: false,
+    };
+}
+
+/// Clears all tracked keys, frames, and hash bucket heads while retaining capacity.
+pub(pkg) mut fn DupTracker.clear() {
+    self.bytes.clear();
+    self.entries.clear();
+    self.frames.clear();
+    var i: usize = 0;
+    while (i < self.buckets.len()) {
+        self.buckets[i] = DUP_NONE;
+        i += 1;
+    }
+}
+
+/// Pushes a new object frame mark onto the duplicate-key tracker stack.
+/// @fails Returns `out_of_memory` if the frame stack fails to grow.
+pub(pkg) mut fn DupTracker.push_object() fails Error {
+    match self.frames.try_push(
+        DupFrame { entries_mark: self.entries.len(), bytes_mark: self.bytes.len() }
+    ) {
+        ok() => {
+            return ok();
+        },
+        err(_) => {
+            return err(Error::from_kind(.out_of_memory));
+        },
+    }
+}
+
+/// Pops the innermost object frame and removes its keys in LIFO order.
+pub(pkg) mut fn DupTracker.pop_object() {
+    if let frame = self.frames.pop() {
+        if (self.buckets.len() > 0) {
+            let mask = self.buckets.len() - 1;
+            while (self.entries.len() > frame.entries_mark) {
+                if let e = self.entries.pop() {
+                    let b = (e.hash as usize) & mask;
+                    self.buckets[b] = e.next;
+                }
+            }
+        } else {
+            while (self.entries.len() > frame.entries_mark) {
+                self.entries.pop();
+            }
+        }
+        self.bytes.truncate(frame.bytes_mark);
+    }
+}
+
+fn dup_hash(k0: u64, k1: u64, key: Slice<u8>): u64 {
+    var h = SipHash13::with_keys(k0, k1);
+    h.write(key);
+    return h.finish();
+}
+
+mut fn DupTracker.rehash(new_cap: usize) fails Error {
+    match self.buckets.try_resize(new_cap, DUP_NONE) {
+        ok() => {},
+        err(_) => {
+            return err(Error::from_kind(.out_of_memory));
+        },
+    }
+    var i: usize = 0;
+    while (i < new_cap) {
+        self.buckets[i] = DUP_NONE;
+        i += 1;
+    }
+    let mask = new_cap - 1;
+    i = 0;
+    while (i < self.entries.len()) {
+        let b = (self.entries[i].hash as usize) & mask;
+        self.entries[i].next = self.buckets[b];
+        self.buckets[b] = i as u32; // bounded: checked < DUP_NONE on insert
+        i += 1;
+    }
+    return ok();
+}
+
+/// Inserts decoded `key` at container `depth`. Returns `ok(true)` if newly inserted,
+/// `ok(false)` if an identical key already exists in the current object at `depth`.
+/// @fails Returns `Error` on allocation failure or table capacity overflow.
+pub(pkg) mut fn DupTracker.insert_key(depth: u32, key: Slice<u8>): bool fails Error {
+    if (!self.seeded) {
+        let (rk0, rk1) = dup_default_keys();
+        self.k0 = rk0;
+        self.k1 = rk1;
+        self.seeded = true;
+    }
+    let h = dup_hash(self.k0, self.k1, key);
+    if (self.buckets.len() > 0) {
+        let mask = self.buckets.len() - 1;
+        var idx = self.buckets[(h as usize) & mask];
+        let all_bytes = self.bytes.as_slice();
+        while (idx != DUP_NONE) {
+            let e = self.entries[idx as usize];
+            if (e.depth < depth) {
+                break;
+            }
+            if (e.depth == depth && e.hash == h && e.len == key.len()) {
+                if (all_bytes[e.offset..e.offset + e.len].eq(key)) {
+                    return ok(false);
+                }
+            }
+            idx = e.next;
+        }
+    }
+    if (self.entries.len() >= (DUP_NONE as usize)) {
+        return err(Error::from_kind(.out_of_memory));
+    }
+    if (self.buckets.len() == 0) {
+        try self.rehash(16);
+    } else if (self.entries.len() >= self.buckets.len()) {
+        let cur = self.buckets.len();
+        if (cur > ((~(0 as usize)) / 2)) {
+            return err(Error::from_kind(.out_of_memory));
+        }
+        try self.rehash(cur * 2);
+    }
+    let off = self.bytes.len();
+    match self.bytes.try_extend_from_slice(key) {
+        ok() => {},
+        err(_) => {
+            self.bytes.truncate(off);
+            return err(Error::from_kind(.out_of_memory));
+        },
+    }
+    let mask = self.buckets.len() - 1;
+    let b = (h as usize) & mask;
+    let new_idx = self.entries.len() as u32; // bounded: checked < DUP_NONE above
+    match self.entries.try_push(
+        DupEntry {
+            hash: h,
+            offset: off,
+            len: key.len(),
+            depth: depth,
+            next: self.buckets[b]
+        }
+    ) {
+        ok() => {},
+        err(_) => {
+            self.bytes.truncate(off);
+            return err(Error::from_kind(.out_of_memory));
+        },
+    }
+    self.buckets[b] = new_idx;
+    return ok(true);
+}
+
 enum Phase {
     start,
     obj_first,
@@ -380,8 +638,8 @@ enum Phase {
     done,
 }
 
-/// Zero-allocation pull parser over `Slice<u8>` (core layer, 1024-level inline stack).
-pub ref struct Reader: Copy {
+/// Pull parser over `Slice<u8>` (1024-level inline nesting stack; enforces `Options.duplicates == .reject`).
+pub ref struct Reader {
     bytes: Slice<u8>;
     pos: usize;
     options: Options;
@@ -402,6 +660,8 @@ pub ref struct Reader: Copy {
     last_escaped: bool;
     last_is_int: bool;
     last_bool: bool;
+    dups: DupTracker;
+    dup_scratch: ArrayList<u8>;
 }
 
 /// Creates a `Reader` borrowing `input` with `options`. Input is validated upfront on first `next()`.
@@ -429,6 +689,8 @@ pub fn Reader::new(input: Slice<u8>, options: &Options): Self from input {
         last_escaped: false,
         last_is_int: false,
         last_bool: false,
+        dups: DupTracker::new(),
+        dup_scratch: ArrayList<u8>::new(),
     };
 }
 
@@ -483,6 +745,16 @@ pub fn Reader.error_at_token(kind: ErrorKind): Error {
     return self.fail(kind, self.last_token_pos);
 }
 
+/// Returns the byte offset where the most recent token started.
+pub fn Reader.token_offset(): usize {
+    return self.last_token_pos;
+}
+
+/// Returns the current cursor byte offset within the input slice.
+pub fn Reader.byte_offset(): usize {
+    return self.pos;
+}
+
 /// Returns the string payload after `.key` or `.string`.
 pub fn Reader.str(): Str {
     return Str {
@@ -505,7 +777,8 @@ pub fn Reader.boolean(): bool {
     return self.last_bool;
 }
 
-fn is_ws(b: u8): bool {
+/// Returns `true` if `b` is RFC 8259 JSON whitespace (space, tab, LF, or CR).
+pub(pkg) fn is_ws(b: u8): bool {
     return b == b' ' || b == b'\t' || b == b'\n' || b == b'\r';
 }
 
@@ -559,6 +832,9 @@ mut fn Reader.push_container(is_object: bool, at: usize) fails Error {
     let bit = (self.depth % 64) as u64;
     let mask = (1 as u64) << bit;
     if (is_object) {
+        if (self.options.duplicates == .reject) {
+            try self.dups.push_object();
+        }
         self.nest_kinds[word] = self.nest_kinds[word] | mask;
         self.phase = .obj_first;
     } else {
@@ -570,7 +846,14 @@ mut fn Reader.push_container(is_object: bool, at: usize) fails Error {
 }
 
 mut fn Reader.pop_container() {
-    self.depth -= 1;
+    let closing = self.depth - 1;
+    let cword = (closing / 64) as usize;
+    let cbit = (closing % 64) as u64;
+    let was_object = (self.nest_kinds[cword] & ((1 as u64) << cbit)) != 0;
+    if (was_object && self.options.duplicates == .reject) {
+        self.dups.pop_object();
+    }
+    self.depth = closing;
     if (self.depth == 0) {
         self.phase = .after_root;
         return;
@@ -583,6 +866,49 @@ mut fn Reader.pop_container() {
     } else {
         self.phase = .arr_comma;
     }
+}
+
+mut fn Reader.check_duplicate_key() fails Error {
+    if (self.options.duplicates != .reject) {
+        return ok();
+    }
+    let cur_depth = self.depth - 1;
+    let tok_pos = self.last_token_pos;
+    let raw = self.bytes[self.last_start..self.last_end];
+    if (!self.last_escaped) {
+        let inserted = match self.dups.insert_key(cur_depth, raw) {
+            ok(ok_ins) => ok_ins,
+            err(e) => {
+                return err(self.fail(e.kind, tok_pos));
+            },
+        };
+        if (!inserted) {
+            return err(self.fail(.duplicate_key, tok_pos));
+        }
+        return ok();
+    }
+    match self.dup_scratch.try_resize_zeroed(raw.len()) {
+        ok() => {},
+        err(_) => {
+            return err(self.fail(.out_of_memory, tok_pos));
+        },
+    }
+    let s = Str {
+        data: raw,
+        has_escapes: true,
+        replace_surrogates: self.options.surrogates == .replace,
+    };
+    let decoded = try s.decode_to(self.dup_scratch.as_mut_slice());
+    let inserted = match self.dups.insert_key(cur_depth, decoded.bytes()) {
+        ok(ok_ins) => ok_ins,
+        err(e) => {
+            return err(self.fail(e.kind, tok_pos));
+        },
+    };
+    if (!inserted) {
+        return err(self.fail(.duplicate_key, tok_pos));
+    }
+    return ok();
 }
 
 mut fn Reader.advance_after_scalar() {
@@ -600,7 +926,8 @@ mut fn Reader.advance_after_scalar() {
     }
 }
 
-fn is_noncharacter(cp: u32): bool {
+/// Returns `true` if `cp` is a Unicode noncharacter code point.
+pub(pkg) fn is_noncharacter(cp: u32): bool {
     return (cp >= 0xFDD0 && cp <= 0xFDEF) || ((cp & 0xFFFF) >= 0xFFFE);
 }
 
@@ -1004,6 +1331,7 @@ mut fn Reader.next_token(): Token fails Error {
             }
             self.last_token_pos = self.pos;
             try self.scan_string();
+            try self.check_duplicate_key();
             self.phase = .obj_colon;
             return ok(Token::key);
         },
@@ -1053,6 +1381,7 @@ mut fn Reader.next_token(): Token fails Error {
             }
             self.last_token_pos = self.pos;
             try self.scan_string();
+            try self.check_duplicate_key();
             self.phase = .obj_colon;
             return ok(Token::key);
         },

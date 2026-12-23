@@ -1,4 +1,4 @@
-/// Bounded RFC 8536 / RFC 9636 TZif v1/v2/v3 and POSIX TZ rule parser + evaluator.
+/// Bounded RFC 8536 / RFC 9636 TZif v1/v2/v3/v4 and POSIX TZ rule parser + evaluator.
 /// Layer: coll.
 module std::time::zone::tzif;
 
@@ -205,6 +205,10 @@ pub(pkg) struct TzifData {
     pub types: ArrayList<TtInfo>;
     /// Optional trailing POSIX TZ rule for post-table transitions.
     pub posix: PosixTz?;
+    /// TZif header version byte (`0`, `b'2'`, `b'3'`, or `b'4'`).
+    pub version: u8;
+    /// RFC 9636 §3.3 leap-second table expiration timestamp, when present in a v4 file.
+    pub leap_expiration: i64?;
 }
 
 /// Clones a `TzifData`.
@@ -230,6 +234,8 @@ pub(pkg) fn TzifData.clone(): TzifData {
         type_indices: move ti,
         types: move ty,
         posix: move px,
+        version: self.version,
+        leap_expiration: self.leap_expiration,
     };
 }
 
@@ -274,7 +280,7 @@ fn read_be_i64(bytes: Slice<u8>, off: usize): i64 {
 }
 
 fn header_version_valid(b: u8): bool {
-    return b == 0 || b == b'2' || b == b'3';
+    return b == 0 || b == b'2' || b == b'3' || b == b'4';
 }
 
 struct TzifHeader {
@@ -418,12 +424,60 @@ fn parse_data_block(
         types.push(TtInfo { utoff: utoff, is_dst: dst_byte == 1, abbr: move abbr });
     }
 
+    let leap_off = chars_off + h.charcnt;
+    var leap_expiration: i64? = null;
+    if (h.leapcnt > 0) {
+        let is_v4 = h.version == b'4';
+        var prev_occur: i64 = 0;
+        var prev_corr: i32 = 0;
+        for (i in 0..h.leapcnt) {
+            let rec_off = leap_off + (i * leap_sz);
+            let occur: i64 = if (is_64) {
+                read_be_i64(bytes, rec_off)
+            } else {
+                read_be_i32(bytes, rec_off) as i64
+            };
+            let corr: i32 = if (is_64) {
+                read_be_i32(bytes, rec_off + 8)
+            } else {
+                read_be_i32(bytes, rec_off + 4)
+            };
+            if (i == 0) {
+                if (corr == 0) {
+                    if (is_v4 && h.leapcnt == 1) {
+                        leap_expiration = occur;
+                    } else {
+                        return err(.invalid_tzif);
+                    }
+                }
+            } else {
+                if (occur <= prev_occur) {
+                    return err(.invalid_tzif);
+                }
+                let delta = (corr as i64) - (prev_corr as i64);
+                if (delta == 0) {
+                    if (is_v4 && i == h.leapcnt - 1) {
+                        leap_expiration = occur;
+                    } else {
+                        return err(.invalid_tzif);
+                    }
+                } else if (delta != 1 && delta != -1) {
+                    return err(.invalid_tzif);
+                }
+            }
+            prev_occur = occur;
+            prev_corr = corr;
+        }
+    }
+
     return ok(
         TzifData {
             transitions: move transitions,
             type_indices: move type_indices,
             types: move types,
             posix: null,
+            version: h.version,
+            leap_expiration: leap_expiration,
         }
     );
 }
@@ -728,7 +782,7 @@ pub(pkg) fn parse_posix_tz(text: StringView): PosixTz fails ZonedError {
     );
 }
 
-/// Parses a complete TZif v1/v2/v3 byte payload (with optional trailing POSIX TZ footer).
+/// Parses a complete TZif v1/v2/v3/v4 byte payload (with optional trailing POSIX TZ footer).
 /// @fails limit_exceeded if payload or header counts exceed caps.
 /// @fails invalid_tzif on malformed, truncated, or inconsistent TZif data.
 /// @fails ambiguous_local_time,nonexistent_local_time A zone transition leaves the local time

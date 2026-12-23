@@ -18,6 +18,10 @@ pub const DEFAULT_MAX_TOTAL_BYTES: u64 = 536870912;
 pub const DEFAULT_MAX_HEADER_BYTES: usize = 65536;
 /// Default maximum byte length of an entry path or link target (`4 KiB`).
 pub const DEFAULT_MAX_PATH_BYTES: usize = 4096;
+/// Default maximum number of normalized path components in an entry path (`32`).
+pub const DEFAULT_MAX_PATH_DEPTH: usize = 32;
+/// Default maximum cumulative work units (headers, skipped bytes, payload/decompressed bytes) (`16,000,000`).
+pub const DEFAULT_MAX_WORK_UNITS: u64 = 16000000;
 /// Default compression ratio cap (`0` = disabled; byte bounds `max_entry_bytes` / `max_total_bytes` remain enforced).
 pub const DEFAULT_MAX_COMPRESSION_RATIO: u32 = 0;
 
@@ -33,6 +37,10 @@ pub struct ArchiveLimits: Eq, Copy {
     pub max_header_bytes: usize;
     /// Maximum byte length of an entry path or link target.
     pub max_path_bytes: usize;
+    /// Maximum number of normalized components in an entry path.
+    pub max_depth: usize;
+    /// Maximum cumulative work units across headers, skipped bytes, and decompressed/payload bytes.
+    pub max_work_units: u64;
     /// Optional maximum uncompressed-to-compressed ratio (`0` disables ratio check).
     pub max_compression_ratio: u32;
 }
@@ -42,7 +50,8 @@ pub fn ArchiveLimits::Eq.eq(other: &Self): bool {
     return self.max_entries == other.max_entries && self.max_entry_bytes == other.max_entry_bytes &&
         self.max_total_bytes == other.max_total_bytes &&
         self.max_header_bytes == other.max_header_bytes &&
-        self.max_path_bytes == other.max_path_bytes &&
+        self.max_path_bytes == other.max_path_bytes && self.max_depth == other.max_depth &&
+        self.max_work_units == other.max_work_units &&
         self.max_compression_ratio == other.max_compression_ratio;
 }
 
@@ -54,6 +63,8 @@ pub fn ArchiveLimits::defaults(): Self {
         max_total_bytes: DEFAULT_MAX_TOTAL_BYTES,
         max_header_bytes: DEFAULT_MAX_HEADER_BYTES,
         max_path_bytes: DEFAULT_MAX_PATH_BYTES,
+        max_depth: DEFAULT_MAX_PATH_DEPTH,
+        max_work_units: DEFAULT_MAX_WORK_UNITS,
         max_compression_ratio: DEFAULT_MAX_COMPRESSION_RATIO,
     };
 }
@@ -285,7 +296,8 @@ pub fn from_io_error(e: io_error_::IoError, entry_index: usize, offset: u64): Ar
 pub fn validate_limits(limits: &ArchiveLimits) fails ArchiveError {
     if (
         limits.max_entries == 0 || limits.max_entry_bytes == 0 || limits.max_total_bytes == 0 ||
-            limits.max_header_bytes == 0 || limits.max_path_bytes == 0
+            limits.max_header_bytes == 0 || limits.max_path_bytes == 0 || limits.max_depth == 0 ||
+            limits.max_work_units == 0
     ) {
         return err(make_error(.invalid_config));
     }

@@ -13,9 +13,11 @@ module std::diag;
 
 pub import std::diag::value::OwnedTag;
 pub import std::diag::value::OwnedValue;
+pub import std::diag::value::REDACTED_VALUE;
 pub import std::diag::value::Tag;
 pub import std::diag::value::Value;
 pub import std::diag::value::ValueKind;
+pub import std::diag::value::is_sensitive_key;
 
 pub import std::diag::metric::Counter;
 pub import std::diag::metric::CounterF64;

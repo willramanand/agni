@@ -11,7 +11,31 @@ import std::fmt;
 import std::ops::Eq;
 import std::string::String;
 import std::string::StringView;
+import std::string::ascii;
 import std::string::view::Text;
+
+/// Canonical placeholder emitted in place of redacted sensitive values.
+pub const REDACTED_VALUE: StringView = "[REDACTED]";
+
+/// Returns `true` when `key` matches a default sensitive credential or secret field name
+/// (ASCII case-insensitive).
+pub fn is_sensitive_key(key: StringView): bool {
+    let b = key.bytes();
+    return ascii::bytes_eq_ignore_ascii_case(b, "password".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "passwd".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "secret".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "token".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "authorization".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "proxy-authorization".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "cookie".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "set-cookie".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "api_key".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "api-key".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "x-api-key".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "private_key".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "access_token".bytes()) ||
+        ascii::bytes_eq_ignore_ascii_case(b, "refresh_token".bytes());
+}
 
 /// Discriminant tag for `Value` and `OwnedValue`.
 pub enum ValueKind: u8 impl Eq, fmt::Describe, Copy {
@@ -188,6 +212,11 @@ pub fn Tag::str(key: StringView, value: StringView): Tag {
     return Tag { key: key, value: Value::str { value: value } };
 }
 
+/// Constructs a redacted string `Tag` whose value is `"[REDACTED]"` without accepting a secret.
+pub fn Tag::redacted(key: StringView): Tag {
+    return Tag { key: key, value: Value::str { value: REDACTED_VALUE } };
+}
+
 /// Copies this borrowed `Tag` into an `OwnedTag`.
 pub fn Tag.to_owned(): OwnedTag {
     return OwnedTag { key: String::from(self.key), value: self.value.to_owned() };
@@ -315,6 +344,14 @@ pub fn OwnedTag::str<ref K: Text, ref V: Text>(key: K, value: V): OwnedTag {
     return OwnedTag {
         key: String::from(key.view()),
         value: OwnedValue::str { value: String::from(value.view()) },
+    };
+}
+
+/// Constructs a redacted string `OwnedTag` whose value is `"[REDACTED]"` without accepting a secret.
+pub fn OwnedTag::redacted(key: StringView): OwnedTag {
+    return OwnedTag {
+        key: String::from(key),
+        value: OwnedValue::str { value: String::from(REDACTED_VALUE) },
     };
 }
 

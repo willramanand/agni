@@ -86,8 +86,13 @@ pub fn OsString.to_string_lossy(): String {
     return String::from_utf8_lossy(self.bytes.as_slice());
 }
 
+/// Borrows `bytes` (POSIX bytes / Windows WTF-8) as an `OsStr` without copying or checking.
+pub fn OsStr::from_bytes(bytes: Slice<u8>): Self {
+    return OsStr { bytes: bytes };
+}
+
 /// The raw bytes.
-pub fn OsStr.as_bytes(): Slice<u8> {
+pub move fn OsStr.as_bytes(): Slice<u8> {
     return self.bytes;
 }
 

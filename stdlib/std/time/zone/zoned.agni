@@ -28,6 +28,7 @@ import std::time::duration::Duration;
 import std::time::system::DateTime;
 import std::time::system::SystemTime;
 import std::time::zone::tzdb::LoadedZone;
+import std::time::zone::tzdb::TzdbSource;
 import std::time::zone::tzdb;
 import std::time::zone::tzif::Disambiguation;
 import std::time::zone::tzif::OffsetInterval;
@@ -49,6 +50,7 @@ pub struct TimeZone: ops::Eq {
     id_str: String;
     fixed_offset: i32?;
     tzif: TzifData?;
+    source_val: TzdbSource;
 }
 
 fn zone_from_loaded(lz: LoadedZone): TimeZone {
@@ -56,12 +58,18 @@ fn zone_from_loaded(lz: LoadedZone): TimeZone {
         id_str: move lz.id_str,
         fixed_offset: lz.fixed_offset,
         tzif: move lz.tzif,
+        source_val: lz.source,
     };
 }
 
 /// Returns the UTC time zone (`"UTC"`).
 pub fn TimeZone::utc(): TimeZone {
-    return TimeZone { id_str: String::from("UTC"), fixed_offset: 0, tzif: null, };
+    return TimeZone {
+        id_str: String::from("UTC"),
+        fixed_offset: 0,
+        tzif: null,
+        source_val: .fixed_offset,
+    };
 }
 
 /// Returns a fixed-offset time zone with no DST transitions, named by its offset (e.g. `"+05:30"`).
@@ -70,6 +78,7 @@ pub fn TimeZone::fixed(offset: UtcOffset): TimeZone {
         id_str: offset.to_string(),
         fixed_offset: offset.total_seconds(),
         tzif: null,
+        source_val: .fixed_offset,
     };
 }
 
@@ -79,10 +88,11 @@ pub fn TimeZone::fixed_named(id: StringView, offset: UtcOffset): TimeZone {
         id_str: String::from(id),
         fixed_offset: offset.total_seconds(),
         tzif: null,
+        source_val: .fixed_offset,
     };
 }
 
-/// Parses a `TimeZone` directly from TZif v1/v2/v3 bytes, bounded by `MAX_TZIF_BYTES`.
+/// Parses a `TimeZone` directly from TZif v1/v2/v3/v4 bytes, bounded by `MAX_TZIF_BYTES`.
 /// @fails limit_exceeded if oversized.
 /// @fails invalid_tzif on malformed TZif data.
 /// @fails invalid_format The timestamp or zone data violates the expected format or its input bounds.
@@ -92,7 +102,12 @@ pub fn TimeZone::fixed_named(id: StringView, offset: UtcOffset): TimeZone {
 pub fn TimeZone::from_tzif(id: StringView, bytes: Slice<u8>): TimeZone fails ZonedError {
     let parsed = try tzif::parse_tzif(bytes);
     return ok(
-        TimeZone { id_str: String::from(id), fixed_offset: null, tzif: move parsed, }
+        TimeZone {
+            id_str: String::from(id),
+            fixed_offset: null,
+            tzif: move parsed,
+            source_val: .custom_bytes,
+        }
     );
 }
 
@@ -118,9 +133,16 @@ pub fn TimeZone::from_posix_tz(tz: StringView): TimeZone fails ZonedError {
         type_indices: ArrayList<u8>::new(),
         types: move types,
         posix: move px,
+        version: 0,
+        leap_expiration: null,
     };
     return ok(
-        TimeZone { id_str: String::from(tz), fixed_offset: null, tzif: move data, }
+        TimeZone {
+            id_str: String::from(tz),
+            fixed_offset: null,
+            tzif: move data,
+            source_val: .custom_bytes,
+        }
     );
 }
 
@@ -216,6 +238,11 @@ pub fn TimeZone.is_fixed(): bool {
     return self.fixed_offset != null;
 }
 
+/// Returns the origin from which this `TimeZone` was loaded.
+pub fn TimeZone.source(): TzdbSource {
+    return self.source_val;
+}
+
 /// Clones this `TimeZone`.
 pub fn TimeZone.clone(): TimeZone {
     var cloned_tzif: TzifData? = null;
@@ -226,6 +253,7 @@ pub fn TimeZone.clone(): TimeZone {
         id_str: String::from(&self.id_str),
         fixed_offset: self.fixed_offset,
         tzif: move cloned_tzif,
+        source_val: self.source_val,
     };
 }
 

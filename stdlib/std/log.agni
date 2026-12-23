@@ -1,8 +1,11 @@
-/// Structured JSON logging (`JsonLogger`, `Level`, `Field`).
+/// Structured JSON logging (`JsonLogger`, `Level`, `Field`, `FieldSensitivity`, `RedactionPolicy`, `LogBuffer`).
 ///
 /// Layer: os.
 module std::log;
 
 pub import std::log::json_logger::Field;
+pub import std::log::json_logger::FieldSensitivity;
 pub import std::log::json_logger::JsonLogger;
 pub import std::log::json_logger::Level;
+pub import std::log::json_logger::LogBuffer;
+pub import std::log::json_logger::RedactionPolicy;

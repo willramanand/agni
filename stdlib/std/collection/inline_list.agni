@@ -18,6 +18,18 @@ pub fn Full.eq(other: &Self): bool {
     return true;
 }
 
+/// Error returned by retaining `InlineList` insertion when capacity `N` is already full.
+/// Carries the uninserted element back to the caller so move-only and linear values are not dropped.
+pub struct CapacityError<linear T> {
+    /// Uninserted element returned to the caller.
+    pub value: T;
+}
+
+/// Unwraps and returns the uninserted element, consuming this error (required for linear `T`).
+pub move fn CapacityError.into_value(): T {
+    return self.value;
+}
+
 /// A fixed-capacity list storing up to `N` elements inline (`Uninit<T[N]>`).
 /// Never allocates heap memory. A linear `T` makes `InlineList<T, N>` linear too: its elements
 /// must be removed and consumed, then `destroy_empty()` ends the empty container.
@@ -105,6 +117,23 @@ pub mut fn InlineList<T, const N: usize>.try_push(value: T) fails Full {
     return ok();
 }
 
+/// Appends `value` if room remains, else returns `value` inside `CapacityError` without dropping it.
+/// @fails Returns CapacityError containing the uninserted element if no capacity remains.
+pub mut fn InlineList<
+    linear T,
+    const N: usize
+>.try_push_returning(value: T) fails CapacityError<T> {
+    if (self.length >= N) {
+        return err(CapacityError<T> { value: move value });
+    }
+    /// SAFETY(init): `self.length < N` checked above; slot `self.length` is uninitialized and writable.
+    unsafe {
+        elem_mut_ptr(self).add(self.length).write(move value);
+    }
+    self.length += 1;
+    return ok();
+}
+
 /// Removes and returns the last element, or `null` when empty.
 pub mut fn InlineList.pop(): T? {
     if (self.length == 0) {
@@ -179,6 +208,20 @@ pub mut fn InlineList<T, const N: usize>.try_insert(index: usize, value: T) fail
     assert(index <= self.length, "InlineList: insert index out of range");
     if (self.length >= N) {
         return err(Full {});
+    }
+    self.place(index, move value);
+    return ok();
+}
+
+/// Inserts `value` at `index`; returns `value` inside `CapacityError` if already full without dropping it. Panics if `index > len()`.
+/// @fails Returns CapacityError containing the uninserted element if no capacity remains.
+pub mut fn InlineList<
+    linear T,
+    const N: usize
+>.try_insert_returning(index: usize, value: T) fails CapacityError<T> {
+    assert(index <= self.length, "InlineList: insert index out of range");
+    if (self.length >= N) {
+        return err(CapacityError<T> { value: move value });
     }
     self.place(index, move value);
     return ok();

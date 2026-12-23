@@ -5,6 +5,7 @@
 /// continuation bytes and sequences truncated by the end of the input.
 module std::string::utf8;
 
+import std::collection::array_list::ArrayList;
 import std::string::StringView;
 
 /// Why a byte sequence is not well-formed UTF-8.
@@ -307,4 +308,270 @@ pub fn view(bytes: Slice<u8>): StringView fails Utf8Error {
     unsafe {
         return ok(StringView::from_utf8_unchecked(bytes));
     }
+}
+
+/// Bounded incremental UTF-8 decoder with a fixed 4-byte carry buffer.
+///
+/// Buffers incomplete multi-byte sequences (1..=3 bytes) across chunk boundaries and rejects
+/// malformed sequences immediately with the exact cumulative byte offset and maximal ill-formed
+/// subpart length (`last_error_len()`). `finish()` distinguishes a truncated tail from a clean
+/// stream end.
+pub struct StreamDecoder: Copy {
+    pending: u8[4];
+    pending_count: u8;
+    bytes_seen: usize;
+    last_err_len: usize;
+}
+
+/// Creates a fresh incremental UTF-8 decoder with no buffered bytes.
+pub fn StreamDecoder::new(): StreamDecoder {
+    return StreamDecoder {
+        pending: [0, 0, 0, 0],
+        pending_count: 0,
+        bytes_seen: 0,
+        last_err_len: 0,
+    };
+}
+
+/// Clears buffered bytes, cumulative offset, and last error length.
+pub mut fn StreamDecoder.reset() {
+    self.pending = [0, 0, 0, 0];
+    self.pending_count = 0;
+    self.bytes_seen = 0;
+    self.last_err_len = 0;
+}
+
+/// True when an incomplete multi-byte sequence is buffered waiting for more input.
+pub fn StreamDecoder.has_pending(): bool {
+    return self.pending_count > 0;
+}
+
+/// Number of buffered bytes (0..=3) from an incomplete trailing sequence.
+pub fn StreamDecoder.pending_len(): usize {
+    return self.pending_count;
+}
+
+/// Total number of input bytes fed into the decoder so far (or up to the first error).
+pub fn StreamDecoder.total_bytes(): usize {
+    return self.bytes_seen;
+}
+
+/// Maximal ill-formed subpart length (Unicode §3.9) of the most recent error, or 0 if none.
+pub fn StreamDecoder.last_error_len(): usize {
+    return self.last_err_len;
+}
+
+fn is_truncated(kind: Utf8ErrorKind): bool {
+    return match kind {
+        .truncated => true,
+        _ => false,
+    };
+}
+
+mut fn StreamDecoder.push_pending_scalars(
+    chunk: Slice<u8>,
+    out: &mut ArrayList<u32>
+): (usize, bool) fails Utf8Error {
+    let plen = self.pending_count as usize;
+    if (plen == 0) {
+        return ok((0, false));
+    }
+    var tmp: u8[4] = [
+        self.pending[0],
+        self.pending[1],
+        self.pending[2],
+        self.pending[3],
+    ];
+    let avail = 4 - plen;
+    let take = if (chunk.len() < avail) { chunk.len() } else { avail };
+    for (i in 0..take) {
+        tmp[plen + i] = chunk[i];
+    }
+    let tmp_len = plen + take;
+    let next = step((&tmp)[0..tmp_len], 0);
+    if (!next.ok) {
+        if (is_truncated(next.kind) && take == chunk.len()) {
+            for (i in 0..tmp_len) {
+                self.pending[i] = tmp[i];
+            }
+            self.pending_count = tmp_len as u8; // bounded: 1..=3
+            self.bytes_seen += chunk.len();
+            return ok((chunk.len(), false));
+        }
+        let err_offset = self.bytes_seen - plen;
+        self.last_err_len = next.length;
+        return err(Utf8Error { offset: err_offset, kind: next.kind });
+    }
+    let consumed = next.length - plen;
+    out.push(next.value);
+    self.pending = [0, 0, 0, 0];
+    self.pending_count = 0;
+    self.bytes_seen += consumed;
+    return ok((consumed, true));
+}
+
+mut fn StreamDecoder.push_pending_bytes(
+    chunk: Slice<u8>,
+    out: &mut ArrayList<u8>
+): (usize, bool) fails Utf8Error {
+    let plen = self.pending_count as usize;
+    if (plen == 0) {
+        return ok((0, false));
+    }
+    var tmp: u8[4] = [
+        self.pending[0],
+        self.pending[1],
+        self.pending[2],
+        self.pending[3],
+    ];
+    let avail = 4 - plen;
+    let take = if (chunk.len() < avail) { chunk.len() } else { avail };
+    for (i in 0..take) {
+        tmp[plen + i] = chunk[i];
+    }
+    let tmp_len = plen + take;
+    let next = step((&tmp)[0..tmp_len], 0);
+    if (!next.ok) {
+        if (is_truncated(next.kind) && take == chunk.len()) {
+            for (i in 0..tmp_len) {
+                self.pending[i] = tmp[i];
+            }
+            self.pending_count = tmp_len as u8; // bounded: 1..=3
+            self.bytes_seen += chunk.len();
+            return ok((chunk.len(), false));
+        }
+        let err_offset = self.bytes_seen - plen;
+        self.last_err_len = next.length;
+        return err(Utf8Error { offset: err_offset, kind: next.kind });
+    }
+    let consumed = next.length - plen;
+    for (i in 0..next.length) {
+        out.push(tmp[i]);
+    }
+    self.pending = [0, 0, 0, 0];
+    self.pending_count = 0;
+    self.bytes_seen += consumed;
+    return ok((consumed, true));
+}
+
+/// Decodes `chunk`, appending Unicode scalar values to `out`, and returns the number of scalars
+/// emitted during this call. Incomplete trailing multi-byte sequences (1..=3 bytes) are carried
+/// in `pending` until the next `push_chunk` or rejected by `finish()`.
+///
+/// @fails Rejects malformed sequences immediately with cumulative byte offset and records the
+/// maximal subpart length in `last_error_len()`. Valid scalars preceding the error are appended
+/// to `out` and `total_bytes()` stops at the offending byte.
+pub mut fn StreamDecoder.push_chunk(
+    chunk: Slice<u8>,
+    out: &mut ArrayList<u32>
+): usize fails Utf8Error {
+    if (chunk.len() == 0) {
+        return ok(0);
+    }
+    var emitted: usize = 0;
+    var pos: usize = 0;
+    if (self.pending_count > 0) {
+        let (consumed, completed) = try self.push_pending_scalars(chunk, out);
+        pos = consumed;
+        if (completed) {
+            emitted += 1;
+        } else {
+            return ok(0);
+        }
+    }
+    while (pos < chunk.len()) {
+        if (chunk[pos] <= 0x7F) {
+            out.push(chunk[pos] as u32);
+            pos += 1;
+            self.bytes_seen += 1;
+            emitted += 1;
+        } else {
+            let next = step(chunk, pos);
+            if (!next.ok) {
+                if (is_truncated(next.kind)) {
+                    let rem = chunk.len() - pos;
+                    for (i in 0..rem) {
+                        self.pending[i] = chunk[pos + i];
+                    }
+                    self.pending_count = rem as u8; // bounded: 1..=3
+                    self.bytes_seen += rem;
+                    return ok(emitted);
+                }
+                self.last_err_len = next.length;
+                return err(Utf8Error { offset: self.bytes_seen, kind: next.kind });
+            }
+            out.push(next.value);
+            pos += next.length;
+            self.bytes_seen += next.length;
+            emitted += 1;
+        }
+    }
+    return ok(emitted);
+}
+
+/// Validates `chunk` incrementally, appending complete well-formed UTF-8 bytes to `out`, and
+/// returns the number of validated bytes emitted during this call. Incomplete trailing multi-byte
+/// sequences (1..=3 bytes) are carried in `pending` until the next `push_utf8` or rejected by
+/// `finish()`.
+///
+/// @fails Rejects malformed sequences immediately with cumulative byte offset and records the
+/// maximal subpart length in `last_error_len()`. Valid bytes preceding the error are appended to
+/// `out` and `total_bytes()` stops at the offending byte.
+pub mut fn StreamDecoder.push_utf8(
+    chunk: Slice<u8>,
+    out: &mut ArrayList<u8>
+): usize fails Utf8Error {
+    if (chunk.len() == 0) {
+        return ok(0);
+    }
+    let start_out = out.len();
+    var pos: usize = 0;
+    if (self.pending_count > 0) {
+        let (consumed, completed) = try self.push_pending_bytes(chunk, out);
+        pos = consumed;
+        if (!completed) {
+            return ok(0);
+        }
+    }
+    while (pos < chunk.len()) {
+        if (chunk[pos] <= 0x7F) {
+            out.push(chunk[pos]);
+            pos += 1;
+            self.bytes_seen += 1;
+        } else {
+            let next = step(chunk, pos);
+            if (!next.ok) {
+                if (is_truncated(next.kind)) {
+                    let rem = chunk.len() - pos;
+                    for (i in 0..rem) {
+                        self.pending[i] = chunk[pos + i];
+                    }
+                    self.pending_count = rem as u8; // bounded: 1..=3
+                    self.bytes_seen += rem;
+                    return ok(out.len() - start_out);
+                }
+                self.last_err_len = next.length;
+                return err(Utf8Error { offset: self.bytes_seen, kind: next.kind });
+            }
+            for (i in 0..next.length) {
+                out.push(chunk[pos + i]);
+            }
+            pos += next.length;
+            self.bytes_seen += next.length;
+        }
+    }
+    return ok(out.len() - start_out);
+}
+
+/// Finishes decoding, succeeding when no incomplete multi-byte sequence remains buffered.
+///
+/// @fails Returns `Utf8Error { offset, kind: .truncated }` when 1..=3 trailing bytes remain in
+/// `pending`, and records the trailing length in `last_error_len()`.
+pub mut fn StreamDecoder.finish() fails Utf8Error {
+    let plen = self.pending_count as usize;
+    if (plen == 0) {
+        return ok();
+    }
+    self.last_err_len = plen;
+    return err(Utf8Error { offset: self.bytes_seen - plen, kind: .truncated });
 }
