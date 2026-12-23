@@ -220,6 +220,7 @@ void Checker::Constants()
         // struct / array constant naming one (`up: Vec3 = UP`, in any order).
         if (!c.m_Placeholder && !c.m_Poisoned &&
             (HoldsLayoutQuery(*c.m_Expr) || CompositeConstant(c) ||
+             (c.m_Name.starts_with("$default$") && c.m_Expr->m_Kind == Expr::Kind::Null) ||
              (c.m_Expr->m_Kind == Expr::Kind::Name &&
               (c.m_Type.m_Form == Type::Form::Array ||
                (c.m_Type.m_Form == Type::Form::Named && c.m_Type.Bits() == 0)))))
@@ -1608,6 +1609,9 @@ void Checker::EvaluateConstant(Constant& c)
         m_Scopes.Current()[c.m_Name].m_View = &c;
         return;
     }
+    const bool k_OptionalNullFieldDefault =
+        c.m_Late && c.m_Name.starts_with("$default$") && c.m_Type.m_Form == Type::Form::Optional && c.m_Expr &&
+        c.m_Expr->m_Kind == Expr::Kind::Null && !c.m_Expr->m_Constant && !c.m_Expr->m_FloatingConstant;
     const auto k_StaticTextType = [](const auto& self, const Type& t) -> bool
     {
         if ((t.m_Form == Type::Form::Array || t.m_Form == Type::Form::Optional) && t.m_Element)
@@ -1621,7 +1625,7 @@ void Checker::EvaluateConstant(Constant& c)
         (c.m_Type.m_Form == Type::Form::Array || c.m_Type.m_Form == Type::Form::Optional ||
          (c.m_Type.m_Form == Type::Form::Named && c.m_Type.Bits() == 0)) &&
         k_StaticTextType(k_StaticTextType, c.m_Type);
-    if (!k_StaticTextComposite && c.m_Type.ContainsRefStruct())
+    if (!k_StaticTextComposite && !k_OptionalNullFieldDefault && c.m_Type.ContainsRefStruct())
     {
         auto diagnostic = DiagnosticRules::Error(
             m_S, DiagnosticRules::k_StorageGlobalRefStruct, c.m_Span,
@@ -1634,7 +1638,7 @@ void Checker::EvaluateConstant(Constant& c)
         RecordStop(m_S, std::move(diagnostic));
         return;
     }
-    else if (!k_StaticTextComposite && c.m_Type.ContainsBorrow())
+    else if (!k_StaticTextComposite && !k_OptionalNullFieldDefault && c.m_Type.ContainsBorrow())
     {
         auto diagnostic = DiagnosticRules::Error(m_S, DiagnosticRules::k_StorageGlobalBorrow, c.m_Span,
                                                  "borrowed references cannot be stored in globals", "declare-global",

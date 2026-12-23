@@ -1452,19 +1452,31 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
     {
         if (!bound[i])
         {
+            const bool k_HasUnnamedInit =
+                std::ranges::any_of(e->m_Args,
+                                    [](const E& arg)
+                                    {
+                                        return arg && arg->m_Kind == Expr::Kind::Initializer && arg->m_Text.empty();
+                                    });
             if (k_Beta)
             {
+                evidence.m_HasUnnamedInitializerArg = k_HasUnnamedInit;
                 FailNonthrowing(m_S, "E0102", ExplainUnresolvedSlot(m_Program, evidence, f.m_Generics[i].m_Name),
                                 e->m_Span);
             }
             else
             {
                 // D459: D115 names an E04xx code, not indexed yet.
-                FailNonthrowing(m_S, "E0102",
-                                std::string("cannot infer ") + (f.m_Generics[i].m_ConstType ? "const" : "type") +
-                                    " parameter '" + f.m_Generics[i].m_Name + "' of '" + e->m_Text +
-                                    "'; write it explicitly: " + e->m_Text + "<..>(..)",
-                                e->m_Span);
+                std::string message = std::string("cannot infer ") + (f.m_Generics[i].m_ConstType ? "const" : "type") +
+                                      " parameter '" + f.m_Generics[i].m_Name + "' of '" + e->m_Text +
+                                      "'; write it explicitly: " + e->m_Text + "<..>(..)";
+                if (k_HasUnnamedInit)
+                {
+                    message += "; write an explicit record type (e.g. 'TypeName { ... }') or an explicit type argument "
+                               "('" +
+                               e->m_Text + "<TypeName>(...)')";
+                }
+                FailNonthrowing(m_S, "E0102", std::move(message), e->m_Span);
             }
             return {};
         }

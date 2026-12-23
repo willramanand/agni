@@ -540,31 +540,103 @@ auto Checker::InterpolationHandler(E& e) -> bool
             return false;
         }
         std::string hint;
+        bool attachFix = false;
         if (k_Type.Reference() && k_Type.m_Element)
         {
             const Type* inner = k_Type.m_Element.get();
+            size_t depth = 1;
             while (inner->Reference() && inner->m_Element)
             {
                 inner = inner->m_Element.get();
+                ++depth;
             }
             const bool k_InnerNameable = inner->m_Form == Type::Form::Named || inner->m_Form == Type::Form::Parameter;
             const auto* innerDescribe = k_InnerNameable ? DescribeInterface() : nullptr;
-            const bool k_InnerFormattable = (inner->m_Form == Type::Form::Named &&
-                                             (inner->Integer() || inner->Floating() || *inner == Type{"bool"} ||
-                                              inner->Character() || inner->StringView())) ||
+            const bool k_InnerInteger = inner->m_Form == Type::Form::Named && inner->Integer();
+            const bool k_InnerFloating = inner->m_Form == Type::Form::Named && inner->Floating();
+            const bool k_InnerNumeric = k_InnerInteger || k_InnerFloating;
+            const bool k_InnerFormattable = k_InnerNumeric ||
+                                            (inner->m_Form == Type::Form::Named &&
+                                             (*inner == Type{"bool"} || inner->Character() || inner->StringView())) ||
                                             (innerDescribe && Satisfies(*inner, innerDescribe));
             if (k_InnerFormattable)
             {
-                hint = value->m_Kind == Expr::Kind::Name && !value->m_Text.empty()
-                           ? "; note: dereference the reference with '*" + value->m_Text + "'"
-                           : "; note: dereference the reference with '*'";
+                if (depth > 1)
+                {
+                    hint = "; note: dereference the nested reference";
+                }
+                else if (k_InnerNumeric)
+                {
+                    bool formatCompatible = true;
+                    if (k_InnerInteger)
+                    {
+                        if (format.m_Spec == 'F')
+                        {
+                            formatCompatible = false;
+                        }
+                        else if (inner->Bits() > 64)
+                        {
+                            const char* method = inner->SignedInt() ? "write_i128" : "write_u128";
+                            formatCompatible = handlerTargetType && HasMethod(*handlerTargetType, method) &&
+                                               format.m_Align == 0 && (format.m_Spec == 0 || format.m_Spec == 'D');
+                        }
+                    }
+                    else
+                    {
+                        formatCompatible = format.m_Spec == 0 || format.m_Spec == 'F';
+                    }
+
+                    if (!formatCompatible)
+                    {
+                        if (k_InnerInteger && inner->Bits() > 64 && format.m_Spec != 'F')
+                        {
+                            const char* method = inner->SignedInt() ? "write_i128" : "write_u128";
+                            hint = "; note: dereferencing yields a 128-bit integer, which requires a Formatter target "
+                                   "(`" +
+                                   std::string(method) + "`) without alignment/radix specifiers";
+                        }
+                        else if (k_InnerInteger)
+                        {
+                            hint = "; note: dereferencing yields an integer, which takes `D`, `X`, `x` or `B` "
+                                   "(not `F`)";
+                        }
+                        else
+                        {
+                            hint = "; note: dereferencing yields a float, which takes `F[n]` or no specifier "
+                                   "(`D`, `X`, `x` and `B` format integers)";
+                        }
+                    }
+                    else if (value->m_Kind == Expr::Kind::Name && !value->m_Text.empty())
+                    {
+                        hint = "; note: dereference the reference with '*" + value->m_Text + "'";
+                        attachFix = value->m_Span.m_Start < value->m_Span.m_End;
+                    }
+                    else
+                    {
+                        hint = "; note: dereference the reference with '*'";
+                    }
+                }
+                else
+                {
+                    hint = value->m_Kind == Expr::Kind::Name && !value->m_Text.empty()
+                               ? "; note: dereference the reference with '*" + value->m_Text + "'"
+                               : "; note: dereference the reference with '*'";
+                }
             }
         }
-        FailNonthrowing(m_S, "E0102",
-                        "this hole type cannot be formatted: holes take integers, floats, bool, "
-                        "char, StringView or a type conforming to 'fmt::Describe'" +
-                            hint,
-                        k_At);
+        Diagnostic diag;
+        diag.m_Code = "E0102";
+        diag.m_Message = "this hole type cannot be formatted: holes take integers, floats, bool, "
+                         "char, StringView or a type conforming to 'fmt::Describe'" +
+                         hint;
+        diag.m_Span = k_At;
+        diag.m_Location = m_S.Locate(k_At);
+        if (attachFix)
+        {
+            diag.m_Fix = "*" + value->m_Text;
+            diag.m_FixRange = value->m_Span;
+        }
+        RecordStop(m_S, std::move(diag));
         return false;
     }
     // The steps travel as one `Slice<bool>` view of a caller temp array (the R5.8a pack

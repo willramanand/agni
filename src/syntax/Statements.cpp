@@ -1163,12 +1163,21 @@ auto Parser::ParseStatement() -> S
         if (!At("while") && !At("for") &&
             !(At("const") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "for"))
         {
-            Diagnostic diag{"E0913", "a label must precede a 'while' or 'for' loop", k_Label.m_Span,
-                            m_Source.Locate(k_Label.m_Span)};
-            if (Peek().m_Kind != Token::Kind::End && !At(";") && !At("}"))
+            const bool k_HasFollowing = Peek().m_Kind != Token::Kind::End && !At(";") && !At("}");
+            std::string message = "a label must precede a 'while' or 'for' loop";
+            if (k_HasFollowing)
+            {
+                message += "; '{ ... }' in statement position is parsed as a block, not an unnamed record literal — "
+                           "if you meant a record literal, write the type name before '{ ... }' (e.g. 'Point { x: 1, "
+                           "y: 2 }')";
+            }
+            Diagnostic diag{"E0913", std::move(message), k_Label.m_Span, m_Source.Locate(k_Label.m_Span)};
+            if (k_HasFollowing)
             {
                 auto& facts = diag.m_Facts.emplace("error", "loop_label", "label");
-                facts.m_Notes.emplace_back("if you meant a struct literal, write the type name before '{ ... }'");
+                facts.m_Notes.emplace_back(
+                    "'{ ... }' in statement position is parsed as a block, not an unnamed record literal; write the "
+                    "type name before '{ ... }' (e.g. 'Point { x: 1, y: 2 }')");
             }
             Fail(std::move(diag));
             return {};

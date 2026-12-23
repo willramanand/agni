@@ -90,6 +90,119 @@ auto FormatBetaTypeName(const Type& type) -> std::string
     }
     return shown;
 }
+
+enum class EmptySliceFixState
+{
+    Available,
+    Shadowed,
+    MissingImport,
+};
+
+auto IsShadowedByModuleSymbol(const Module& module, const Unit& unit, std::string_view name) -> bool
+{
+    if (unit.m_ImportedSymbols.contains(std::string(name)))
+    {
+        return true;
+    }
+    return std::ranges::any_of(module.m_Functions,
+                               [&](const auto& f)
+                               {
+                                   return f.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Constants,
+                               [&](const auto& c)
+                               {
+                                   return c.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Aliases,
+                               [&](const auto& a)
+                               {
+                                   return a.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Structures,
+                               [&](const auto& s)
+                               {
+                                   return s.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Enumerations,
+                               [&](const auto& en)
+                               {
+                                   return en.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Globals,
+                               [&](const auto& g)
+                               {
+                                   return g.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Interfaces,
+                               [&](const auto& i)
+                               {
+                                   return i.m_Name == name;
+                               });
+}
+
+auto SliceEmptyFixState(Program& program, const Unit& unit, bool localShadowed) -> EmptySliceFixState
+{
+    if (localShadowed || IsShadowedByModuleSymbol(unit.m_Module, unit, "slice"))
+    {
+        return EmptySliceFixState::Shadowed;
+    }
+    auto [mod, resolved] = ExactMember(program, unit, "slice", "empty");
+    if (!mod)
+    {
+        return EmptySliceFixState::MissingImport;
+    }
+    if (mod->m_Name != "std.slice")
+    {
+        return EmptySliceFixState::Shadowed;
+    }
+    const bool k_HasPublicEmpty = std::ranges::any_of(mod->m_Functions,
+                                                      [&](const Function& f)
+                                                      {
+                                                          return f.m_Name == resolved && f.m_PublicSymbol;
+                                                      });
+    return k_HasPublicEmpty ? EmptySliceFixState::Available : EmptySliceFixState::MissingImport;
+}
+
+auto BuildEmptySliceDiagnostic(Program& program, const Unit& unit, const Source& source, bool localShadowed, Span span,
+                               bool isMutable) -> Diagnostic
+{
+    if (isMutable)
+    {
+        return Diagnostic{"E0102",
+                          "an array literal requires an expected fixed array type T[N]; an empty mutable slice "
+                          "requires mutable backing storage and cannot use 'slice::empty()'",
+                          span, source.Locate(span)};
+    }
+    switch (SliceEmptyFixState(program, unit, localShadowed))
+    {
+    case EmptySliceFixState::Available:
+    {
+        Diagnostic diag{"E0102",
+                        "an array literal requires an expected fixed array type T[N]; use 'slice::empty()' for an "
+                        "empty shared slice",
+                        span, source.Locate(span)};
+        diag.m_Fix = "slice::empty()";
+        diag.m_FixRange = span;
+        return diag;
+    }
+    case EmptySliceFixState::Shadowed:
+        return Diagnostic{"E0102",
+                          unit.m_ImportPaths.contains("std.slice")
+                              ? "an array literal requires an expected fixed array type T[N]; 'slice' is shadowed "
+                                "here, so use 'std::slice::empty()' for an empty shared slice"
+                              : "an array literal requires an expected fixed array type T[N]; 'slice' is shadowed "
+                                "here; import std::slice and use 'std::slice::empty()' for an empty shared slice",
+                          span, source.Locate(span)};
+    case EmptySliceFixState::MissingImport:
+        return Diagnostic{"E0102",
+                          "an array literal requires an expected fixed array type T[N]; import std::slice and use "
+                          "'slice::empty()' for an empty shared slice",
+                          span, source.Locate(span)};
+    }
+    return Diagnostic{"E0102", "an array literal requires an expected fixed array type T[N]", span,
+                      source.Locate(span)};
+}
 } // namespace
 
 // Every value borrow analysis and lowering track spends its result positions here.
@@ -601,15 +714,23 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     break;
                 }
             }
-            const bool k_ExpectsSlice =
-                expected && ((expected->Slice() && expected->m_Form != Type::Form::MutableReference) ||
-                             (expected->m_Form == Type::Form::Array && expected->m_Length == Type::k_Unsized));
-            FailNonthrowing(m_S, "E0102",
-                            e->m_Args.empty() && k_ExpectsSlice
-                                ? "an array literal requires an expected fixed array type T[N]; for an empty slice, "
-                                  "use 'slice::empty()'"
-                                : "an array literal requires an expected fixed array type T[N]",
-                            e->m_Span);
+            if (e->m_Args.empty() && expected)
+            {
+                const Type* sliceExpected = &PeelProjectedExpected(*expected);
+                while (sliceExpected->m_Form == Type::Form::Optional && sliceExpected->m_Element)
+                {
+                    sliceExpected = sliceExpected->m_Element.get();
+                }
+                if (sliceExpected->Slice() ||
+                    (sliceExpected->m_Form == Type::Form::Array && sliceExpected->m_Length == Type::k_Unsized))
+                {
+                    const bool k_IsMutable = sliceExpected->m_Form == Type::Form::MutableReference;
+                    RecordStop(m_S, BuildEmptySliceDiagnostic(m_Program, m_Unit, m_S, m_Scopes.HasLocalRoot("slice"),
+                                                              e->m_Span, k_IsMutable));
+                    return;
+                }
+            }
+            FailNonthrowing(m_S, "E0102", "an array literal requires an expected fixed array type T[N]", e->m_Span);
             return;
         }
         if (expected->m_LengthExpr || e->m_Args.size() != expected->m_Length)
@@ -951,6 +1072,21 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             Subslice(e, expected, k_Access);
             break;
         }
+        {
+            const Type* borrowExpected = expected ? &PeelProjectedExpected(*expected) : nullptr;
+            while (borrowExpected && borrowExpected->m_Form == Type::Form::Optional && borrowExpected->m_Element)
+            {
+                borrowExpected = borrowExpected->m_Element.get();
+            }
+            if (borrowExpected && borrowExpected->Slice() && e->m_Args[0]->m_Kind == Expr::Kind::ArrayLiteral &&
+                e->m_Args[0]->m_Args.empty())
+            {
+                const bool k_IsMutable = e->m_Text == "&mut" || borrowExpected->m_Form == Type::Form::MutableReference;
+                RecordStop(m_S, BuildEmptySliceDiagnostic(m_Program, m_Unit, m_S, m_Scopes.HasLocalRoot("slice"),
+                                                          e->m_Span, k_IsMutable));
+                return;
+            }
+        }
         m_AllowUnsized = true;
         {
             const PlaceMark k_Operand{m_PlaceOperands, e->m_Args[0].Get()};
@@ -970,11 +1106,6 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                  opKind == Expr::Kind::Unary || (opKind == Expr::Kind::Call && e->m_Args[0]->m_ContextualCall)))
             {
                 operandExpected = *borrowExpected->m_Element;
-            }
-            else if (borrowExpected && borrowExpected->Slice() && opKind == Expr::Kind::ArrayLiteral &&
-                     e->m_Args[0]->m_Args.empty())
-            {
-                operandExpected = *borrowExpected;
             }
             // A borrowed pointer or interface gives a concrete signature.
             // Otherwise keep the immediate generic bound's result, if any.

@@ -1587,6 +1587,16 @@ void Parser::ParseSignature(Function& f)
                         }
                         parsedDefault->m_Span = {k_First.m_Span.m_Start, m_Tokens[m_Position - 1].m_Span.m_End};
                     }
+                    else if (tok.m_Text == "{")
+                    {
+                        Fail("E0003",
+                             std::string(k_DefaultErr) +
+                                 "; inline record defaults are not allowed — declare a named typed constant (e.g. "
+                                 "'const DEFAULT: T = {};') and pass it as the default",
+                             tok.m_Span);
+                        k_SkipToParamEnd();
+                        return;
+                    }
                     else
                     {
                         Fail("E0003", k_DefaultErr, tok.m_Span);
