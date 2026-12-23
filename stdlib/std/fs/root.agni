@@ -2443,6 +2443,18 @@ fn os_open_root_dir(path: PathView, policy: LinkPolicy): usize fails io_error::I
                 return ok(fd as usize); // ffi: non-negative fd
             },
             err(code) => {
+                if (policy == LinkPolicy::deny_links && code == 20) {
+                    match p_fstatat_nofollow(sys::AT_FDCWD, c_name.as_slice()) {
+                        ok(meta) => {
+                            if (meta.is_symlink()) {
+                                return err(denied());
+                            }
+                        },
+                        err(_) => {
+                            // Fall through to report the original openat error code.
+                        },
+                    }
+                }
                 return err(root_fail_of(code));
             },
         }
