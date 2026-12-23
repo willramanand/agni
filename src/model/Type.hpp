@@ -60,6 +60,7 @@ struct Type
     // `Self`, not the target's name): only these become the parametric
     // `Holder<T>` of a generic target.
     bool m_SelfSpelled = false;
+    bool m_ShareQualified = false;
     // Stable declaration identity for opaque parameters. Keep name bare for
     // substitution.
     CompactString m_ParameterScope;
@@ -95,6 +96,7 @@ struct Type
     {
         std::swap(m_Form, value.m_Form);
         std::swap(m_SelfSpelled, value.m_SelfSpelled);
+        std::swap(m_ShareQualified, value.m_ShareQualified);
         m_ParameterScope.Swap(value.m_ParameterScope);
         m_Name.Swap(value.m_Name);
         std::swap(m_Length, value.m_Length);
@@ -229,6 +231,29 @@ struct Type
     auto InterfaceReference() const -> bool
     {
         return Reference() && m_Element && m_Element->m_Form == Form::Interface;
+    }
+    [[nodiscard]]
+    auto ShareQualifiedInterfaceRef() const -> bool
+    {
+        return m_Form == Form::SharedReference && m_Element && m_Element->m_Form == Form::Interface &&
+               !m_Element->FnInterface() && m_Element->m_ShareQualified;
+    }
+    [[nodiscard]]
+    auto InterfaceRefMeetsMarker(bool isShare, bool isTransfer) const -> bool
+    {
+        if (!m_Element || m_Element->m_Form != Type::Form::Interface)
+        {
+            return false;
+        }
+        if (m_Form == Form::SharedReference)
+        {
+            return (isShare || isTransfer) && ShareQualifiedInterfaceRef();
+        }
+        if (m_Form == Form::MutableReference)
+        {
+            return isTransfer && m_Element->FnInterfaceTransfer();
+        }
+        return false;
     }
     // R4d d3 slice 3 (D748): the referent of `&Fn(A): R` / `&mut FnMut(A): R`, an
     // Interface leaf carrying the signature like a FnPointer (`params`, `element`
@@ -415,7 +440,7 @@ struct Type
     }
     auto operator==(const Type& other) const -> bool
     {
-        return m_Form == other.m_Form &&
+        return m_Form == other.m_Form && m_ShareQualified == other.m_ShareQualified &&
                (m_Form == Form::Named || m_Form == Form::Parameter || m_Form == Form::Interface ||
                         m_Form == Form::FnPointer
                     ? m_Name == other.m_Name
@@ -568,8 +593,8 @@ inline auto Caps::Combine(const Type& type, const Caps* elementCaps, const Caps*
         // A shared handle is Copy, but its referent can still carry exclusive
         // loans.
         c.m_MutableBorrows = k_Elem.m_MutableBorrows;
-        c.m_Share = !k_Iface && k_Elem.m_Share;
-        c.m_Transfer = !k_Iface && k_Elem.m_Share;
+        c.m_Share = (!k_Iface && k_Elem.m_Share) || type.InterfaceRefMeetsMarker(true, false);
+        c.m_Transfer = (!k_Iface && k_Elem.m_Share) || type.InterfaceRefMeetsMarker(false, true);
         c.m_ReloadSafe = false;
         return c;
     }
@@ -887,9 +912,9 @@ class CompactType
     }
     static auto IsPlainDefault(const Type& v) noexcept -> bool
     {
-        return v.m_Form == Type::Form::Named && v.m_Name == "void" && !v.m_SelfSpelled && v.m_Length == 0 &&
-               v.m_LengthText.Empty() && v.m_Spelling.Empty() && !v.m_LengthExpr && !v.m_Element && !v.m_Error &&
-               !v.m_Traits && !v.m_Args && !v.m_Params;
+        return v.m_Form == Type::Form::Named && v.m_Name == "void" && !v.m_SelfSpelled && !v.m_ShareQualified &&
+               v.m_Length == 0 && v.m_LengthText.Empty() && v.m_Spelling.Empty() && !v.m_LengthExpr && !v.m_Element &&
+               !v.m_Error && !v.m_Traits && !v.m_Args && !v.m_Params;
     }
 
 public:

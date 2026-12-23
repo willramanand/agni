@@ -527,7 +527,9 @@ void Parser::ScanTypeArguments(size_t from) const
                 k_FailAll();
             }
         }
-        else if ((x == ":" && before == ")" && parens >= 0) ||
+        else if ((x == "+" && parens > 0 && i + 2 < m_Tokens.size() && m_Tokens[i + 1].m_Text == "Share" &&
+                  m_Tokens[i + 2].m_Text == ")") ||
+                 (x == ":" && before == ")" && parens >= 0) ||
                  (x == "..." && parens > 0 && (before == "," || before == "(")) ||
                  (x == "." && m_Tokens[i + 1].m_Kind == Token::Kind::Word &&
                   ((before == "Self" ||
@@ -642,6 +644,49 @@ auto Parser::ParseTypeAtom(FailsOwner owner) -> Type
         if (m_Stopped)
         {
             return Type{""};
+        }
+        if (Eat("+"))
+        {
+            const Span k_PlusSpan = m_Tokens[m_Position - 1].m_Span;
+            if (first.m_ShareQualified)
+            {
+                Fail("E0003", "only a single '+ Share' marker is supported on shared interface references", k_PlusSpan);
+                return Type{""};
+            }
+            if (first.m_Form == Type::Form::Named && first.m_Name == "Share")
+            {
+                Fail("E0003", "write the interface before '+ Share', e.g. '&(Interface + Share)'", k_PlusSpan);
+                return Type{""};
+            }
+            if (first.FnInterface() || first.m_Form != Type::Form::Named)
+            {
+                Fail("E0003", "'+ Share' can only qualify an interface name directly under '&'", k_PlusSpan);
+                return Type{""};
+            }
+            const std::string k_Marker = ParsePath();
+            if (m_Stopped)
+            {
+                return Type{""};
+            }
+            if (k_Marker != "Share")
+            {
+                Fail("E0003", "only '+ Share' is supported on shared interface references, found '" + k_Marker + "'",
+                     k_PlusSpan);
+                return Type{""};
+            }
+            if (At("+"))
+            {
+                Fail("E0003", "only a single '+ Share' marker is supported on shared interface references",
+                     Peek().m_Span);
+                return Type{""};
+            }
+            Need(")");
+            if (m_Stopped)
+            {
+                return Type{""};
+            }
+            first.m_ShareQualified = true;
+            return first;
         }
         if (Eat(","))
         {

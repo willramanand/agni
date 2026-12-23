@@ -602,6 +602,7 @@ auto ScanArmPeerType(const std::vector<AstPtr<MatchArm>>& arms, bool skipWithBin
 {
     bool allNumeric = true;
     bool anyFloat = false;
+    std::optional<Type> shareCandidate;
     for (const auto& arm : arms)
     {
         if (!arm || arm->m_Terminates || !arm->m_Expr)
@@ -658,8 +659,27 @@ auto ScanArmPeerType(const std::vector<AstPtr<MatchArm>>& arms, bool skipWithBin
         }
         if (h && h->m_Name != "void" && h->m_Name != "never")
         {
+            if (shareCandidate)
+            {
+                if (h->m_Form == Type::Form::SharedReference && h->InterfaceReference() &&
+                    !h->ShareQualifiedInterfaceRef() && !h->m_Element->FnInterface() &&
+                    h->m_Element->m_Name == shareCandidate->m_Element->m_Name)
+                {
+                    return h;
+                }
+                continue;
+            }
+            if (h->ShareQualifiedInterfaceRef())
+            {
+                shareCandidate = h;
+                continue;
+            }
             return h;
         }
+    }
+    if (shareCandidate)
+    {
+        return shareCandidate;
     }
     if (allNumeric && anyFloat)
     {

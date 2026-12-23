@@ -147,13 +147,17 @@ private:
         {
             if (const auto k_Found = m_Associated.find(t.m_Name.Str().substr(5)); k_Found != m_Associated.end())
             {
+                const bool k_ShareQual = t.m_ShareQualified;
                 t = k_Found->second;
+                t.m_ShareQualified = t.m_ShareQualified || k_ShareQual;
                 return;
             }
         }
         if (t.m_Form == Type::Form::Named && (t.m_Name == "Self" || t.m_SelfSpelled) && !t.m_Args)
         {
+            const bool k_ShareQual = t.m_ShareQualified;
             t = m_With;
+            t.m_ShareQualified = t.m_ShareQualified || k_ShareQual;
             return;
         }
         if (t.m_Element)

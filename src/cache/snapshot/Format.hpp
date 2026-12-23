@@ -24,7 +24,8 @@ inline constexpr char k_StdSnapshotMagic[8] = {'A', 'G', 'M', 'D', '0', '1', '\0
 // 22: retain method receiver autoref for two-phase borrowing in hydrated
 // instances 23: charge result positions only to the snapshot that owns each
 // unit 24: record copy-update base expression and span (FR-274)
-inline constexpr uint32_t k_StdSnapshotVersion = 24;
+// 25: Type::m_ShareQualified bit 15 for &(Interface + Share) (FR-28)
+inline constexpr uint32_t k_StdSnapshotVersion = 25;
 inline constexpr size_t k_StdSnapshotHeaderBytes = 48;             // 8 magic + 4 ver + 4 flags + 32 MAC
 inline constexpr size_t k_StdSnapshotMaxBytes = size_t{64} << 20u; // 64 MiB
 inline constexpr size_t k_StdSnapshotMaxUnits = 4096;
@@ -38,7 +39,8 @@ inline constexpr char k_PkgSnapshotMagic[8] = {'A', 'G', 'P', 'K', '0', '1', '\0
 // source offsets that occur in generic type identities.
 // v11 includes package-local re-export files bypassed by the loader.
 // v12 records copy-update base expression and span (FR-274).
-inline constexpr uint32_t k_PkgSnapshotVersion = 12;
+// v13 records Type::m_ShareQualified bit 15 for &(Interface + Share) (FR-28).
+inline constexpr uint32_t k_PkgSnapshotVersion = 13;
 inline constexpr size_t k_PkgSnapshotMaxDeps = 4096;
 
 } // namespace Agni

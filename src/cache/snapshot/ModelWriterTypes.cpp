@@ -161,6 +161,10 @@ void AstWriter::WriteType(const Type& t)
     {
         flags |= (1u << 14u);
     }
+    if (t.m_ShareQualified)
+    {
+        flags |= (1u << 15u);
+    }
     m_W.WriteU16(flags);
     m_W.WriteString(t.m_Name.Str());
     if (!t.m_ParameterScope.Empty())

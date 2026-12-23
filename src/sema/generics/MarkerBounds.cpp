@@ -147,13 +147,20 @@ auto MarkerRule(const Program& program, const Type& t, MarkerKind kind, MarkerWa
                     return k_Shown() + " is a borrowed reference";
                 });
         }
-        if (t.m_Form == Type::Form::MutableReference && kind == MarkerKind::Transfer &&
-            t.m_Element->FnInterfaceTransfer())
-        {
-            return true;
-        }
         if (t.m_Element->m_Form == Type::Form::Interface)
         {
+            if (t.InterfaceRefMeetsMarker(kind == MarkerKind::Share, kind == MarkerKind::Transfer))
+            {
+                return true;
+            }
+            if (t.m_Form == Type::Form::SharedReference)
+            {
+                return k_Fail(
+                    [&]
+                    {
+                        return k_Shown() + " is an interface reference that does not retain a `Share` guarantee";
+                    });
+            }
             return k_Fail(
                 [&]
                 {

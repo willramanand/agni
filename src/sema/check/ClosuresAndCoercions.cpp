@@ -2721,6 +2721,44 @@ void Checker::Coerce(E& e, const Type& target)
             return;
         }
     }
+    if (e->m_Type.ShareQualifiedInterfaceRef() && target.m_Form == Type::Form::SharedReference &&
+        target.InterfaceReference() && !target.ShareQualifiedInterfaceRef() && !target.m_Element->FnInterface() &&
+        e->m_Type.m_Element->m_Name == target.m_Element->m_Name)
+    {
+        e->m_Type = target;
+        return;
+    }
+    if (target.ShareQualifiedInterfaceRef() && e->m_Type.m_Form == Type::Form::SharedReference &&
+        e->m_Type.InterfaceReference() && !e->m_Type.ShareQualifiedInterfaceRef() &&
+        !e->m_Type.m_Element->FnInterface() && e->m_Type.m_Element->m_Name == target.m_Element->m_Name)
+    {
+        std::string msg = "cannot upgrade `" + Display(e->m_Type) + "` to `" + Display(target) +
+                          "`: this interface reference does not retain a `Share` guarantee; retain `" +
+                          Display(target) + "` where the concrete reference is erased";
+        if (e->m_Kind == Expr::Kind::Name && e->m_Symbol >= 0)
+        {
+            if (const SymbolReference* decl = m_Symbols.DeclarationFor(e->m_Symbol);
+                decl && decl->m_Declaration.m_Start < decl->m_Declaration.m_End &&
+                decl->m_Declaration.m_End <= m_S.m_Text.size() &&
+                (decl->m_Target.empty() || decl->m_Target == m_S.m_Path))
+            {
+                auto diagnostic = DiagnosticRules::Error(
+                    m_S, DiagnosticRules::k_ShareBound, e->m_Span, std::move(msg), "share-interface-upgrade",
+                    "Retain `" + Display(target) + "` where the concrete reference is erased.");
+                if (diagnostic.m_Facts)
+                {
+                    diagnostic.m_Facts->m_Place = e->m_Text;
+                    diagnostic.m_Facts->m_Origin.push_back(
+                        {"binding", m_S.Locate(decl->m_Declaration),
+                         "this binding has type `" + Display(e->m_Type) + "` without a `Share` guarantee"});
+                }
+                RecordStop(m_S, std::move(diagnostic));
+                return;
+            }
+        }
+        FailNonthrowing(m_S, "E0863", std::move(msg), e->m_Span);
+        return;
+    }
     if (target.OwnedClosure() && e->m_Type.m_Form == Type::Form::Owner && !e->m_Type.OwnedClosure())
     {
         OwnedClosureCoercion(e, target);
@@ -2748,6 +2786,15 @@ void Checker::Coerce(E& e, const Type& target)
         }
         if (IsOwnedInterfaceType(*e->m_Type.m_Element) && !e->m_Type.m_Element->OwnedClosure())
         {
+            if (target.ShareQualifiedInterfaceRef() &&
+                e->m_Type.m_Element->m_Element->m_Name == target.m_Element->m_Name)
+            {
+                FailNonthrowing(m_S, "E0863",
+                                "expected " + Display(target) + ", found " + Display(e->m_Type) +
+                                    ": an owned interface value does not retain a `Share` guarantee",
+                                e->m_Span);
+                return;
+            }
             if (*e->m_Type.m_Element->m_Element != *target.m_Element)
             {
                 RejectMismatch(e, target, "expected " + Display(target) + ", found " + Display(e->m_Type));

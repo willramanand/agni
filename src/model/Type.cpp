@@ -37,6 +37,7 @@ struct TypePartKey
     SymbolId m_Spelling = k_EmptySymbolId;
     Type::Form m_Form = Type::Form::Named;
     bool m_SelfSpelled = false;
+    bool m_ShareQualified = false;
     SymbolId m_ParameterScope = k_EmptySymbolId;
     const TypeTraits* m_Traits = nullptr;
     const Type* m_Element = nullptr;
@@ -50,16 +51,17 @@ struct TypePartKey
 };
 inline auto MakePartKey(const Type& t) noexcept -> TypePartKey
 {
-    return {t.m_Name.MemoKey(),   t.m_Spelling.Id(), t.m_Form,           t.m_SelfSpelled, t.m_ParameterScope.Id(),
-            t.m_Traits.get(),     t.m_Element.get(), t.m_Error.get(),    t.m_Args.get(),  t.m_Params.get(),
-            t.m_LengthExpr.get(), t.m_Length,        t.m_LengthText.Id()};
+    return {t.m_Name.MemoKey(),      t.m_Spelling.Id(),    t.m_Form,          t.m_SelfSpelled,    t.m_ShareQualified,
+            t.m_ParameterScope.Id(), t.m_Traits.get(),     t.m_Element.get(), t.m_Error.get(),    t.m_Args.get(),
+            t.m_Params.get(),        t.m_LengthExpr.get(), t.m_Length,        t.m_LengthText.Id()};
 }
 inline auto HashPartKey(const TypePartKey& p) noexcept -> size_t
 {
     size_t h = std::hash<uint64_t>{}(p.m_Name);
     h = h * 1000003u ^ std::hash<SymbolId>{}(p.m_Spelling);
     h = h * 1000003u ^ std::hash<SymbolId>{}(p.m_ParameterScope);
-    h = h * 1000003u ^ (static_cast<size_t>(p.m_Form) + (p.m_SelfSpelled ? 256u : 0u));
+    h = h * 1000003u ^
+        (static_cast<size_t>(p.m_Form) + (p.m_SelfSpelled ? 256u : 0u) + (p.m_ShareQualified ? 512u : 0u));
     h = h * 1000003u ^ std::hash<const void*>{}(p.m_Traits);
     h = h * 1000003u ^ std::hash<const void*>{}(p.m_Element);
     h = h * 1000003u ^ std::hash<const void*>{}(p.m_Error);
@@ -404,6 +406,10 @@ auto Type::MakeComposite(Form form, Type element) -> Type
                              (form == Form::ConstPointer && element.Pointer());
         result.m_Name = std::string(form == Form::ConstPointer ? "const " : "") +
                         (k_Group ? '(' + element.m_Name + ')' : element.m_Name.Str()) + '*';
+    }
+    else if (form == Form::SharedReference && element.m_ShareQualified)
+    {
+        result.m_Name = "&(" + element.m_Name + "+Share)";
     }
     else
     {

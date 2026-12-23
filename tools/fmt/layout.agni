@@ -726,7 +726,9 @@ fn type_atom(src: StringView, p: &mut Layout, outer_result: bool) {
         let outer = p.in_cast;
         p.in_cast = false;
         parse_type(src, p);
-        if (eat(src, p, ",")) {
+        if (eat(src, p, "+")) {
+            path(src, p);
+        } else if (eat(src, p, ",")) {
             if (at(src, p, ")")) {
                 fail(p);
                 p.in_cast = outer;
@@ -5218,6 +5220,12 @@ fn scan_type_arguments(src: StringView, p: &mut Layout) {
                 fail_open(p, head, count);
                 head = count;
             }
+        } else if (
+            is(src, t, "+") && parens > 0 &&
+                is(src, lex::next(src, t.end), "Share") &&
+                is(src, lex::next(src, lex::next(src, t.end).end), ")")
+        ) {
+            // `&(Interface + Share)` in type arguments.
         } else if (
             is(src, t, "...") && parens > 0 &&
                 (is(src, before, ",") || is(src, before, "("))

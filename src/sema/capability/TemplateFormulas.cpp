@@ -417,9 +417,15 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
             }
             if (prop == CapProp::Share || prop == CapProp::Transfer)
             {
-                if (!type.m_Element || type.m_Element->m_Form == Type::Form::Interface)
+                if (!type.m_Element)
                 {
                     return CapFormulaGraph::k_False;
+                }
+                if (type.m_Element->m_Form == Type::Form::Interface)
+                {
+                    return type.InterfaceRefMeetsMarker(prop == CapProp::Share, prop == CapProp::Transfer)
+                               ? CapFormulaGraph::k_True
+                               : CapFormulaGraph::k_False;
                 }
                 return self(self, enclosingItem, *type.m_Element, CapProp::Share, sccOverrides);
             }
@@ -437,7 +443,7 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
                 }
                 if (type.m_Element->m_Form == Type::Form::Interface)
                 {
-                    return (prop == CapProp::Transfer && type.m_Element->FnInterfaceTransfer())
+                    return type.InterfaceRefMeetsMarker(prop == CapProp::Share, prop == CapProp::Transfer)
                                ? CapFormulaGraph::k_True
                                : CapFormulaGraph::k_False;
                 }

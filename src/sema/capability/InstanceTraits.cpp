@@ -234,9 +234,17 @@ auto TypeHoldsStructuralMarker(const Type& rootType, CapProp prop, const std::ve
             }
             break;
         case CapLeafRule::SharedRef:
-            if (k_CurProp == CapProp::ReloadSafe || !k_T->m_Element || k_T->m_Element->m_Form == Type::Form::Interface)
+            if (k_CurProp == CapProp::ReloadSafe || !k_T->m_Element)
             {
                 return false;
+            }
+            if (k_T->m_Element->m_Form == Type::Form::Interface)
+            {
+                if (!k_T->InterfaceRefMeetsMarker(k_CurProp == CapProp::Share, k_CurProp == CapProp::Transfer))
+                {
+                    return false;
+                }
+                break;
             }
             stack.push_back({k_T->m_Element.get(), CapProp::Share});
             break;
@@ -247,7 +255,11 @@ auto TypeHoldsStructuralMarker(const Type& rootType, CapProp prop, const std::ve
             }
             if (k_T->m_Element->m_Form == Type::Form::Interface)
             {
-                return k_CurProp == CapProp::Transfer && k_T->m_Element->FnInterfaceTransfer();
+                if (!k_T->InterfaceRefMeetsMarker(k_CurProp == CapProp::Share, k_CurProp == CapProp::Transfer))
+                {
+                    return false;
+                }
+                break;
             }
             stack.push_back({k_T->m_Element.get(), k_CurProp});
             break;

@@ -195,7 +195,7 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
             }
             return EncodeMemoTypeInto(program, *type.m_Element, out, depth + 1);
         }
-        out.push_back('I');
+        out.push_back(type.m_ShareQualified ? 'J' : 'I');
         AppendLengthPrefixed(out, k_Full);
         return true;
     }
