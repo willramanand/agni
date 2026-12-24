@@ -754,6 +754,169 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
     }
     const bool k_Borrowed = e.m_Args[0]->m_Type.Reference();
     const auto& type = k_Borrowed ? *e.m_Args[0]->m_Type.m_Element : e.m_Args[0]->m_Type;
+    // Inline `if let name = optional { a } else { b }` expression.
+    if (type.m_Form == Type::Form::Optional)
+    {
+        const auto& thenArm = *e.m_Arms[0];
+        const auto& elseArm = *e.m_Arms[1];
+        const int k_Symbol = thenArm.m_Symbols.empty() ? -1 : thenArm.m_Symbols[0];
+        const Type k_PayloadType = thenArm.m_Types.empty() ? Type{"void"} : thenArm.m_Types[0];
+        const auto k_End = Label();
+        const auto k_Yes = Label();
+        const auto k_No = Label();
+        const bool k_AlwaysNull = !k_Borrowed && e.m_Args[0]->m_Kind == Expr::Kind::Null;
+        const bool k_AlwaysPresent = !k_Borrowed && e.m_Args[0]->m_Kind == Expr::Kind::Present &&
+                                     e.m_Args[0]->m_Args.size() == 1 && e.m_Args[0]->m_Args[0] &&
+                                     !(e.m_Args[0]->m_Args[0]->m_Kind == Expr::Kind::PointerMethod &&
+                                       (e.m_Args[0]->m_Args[0]->m_Text == "with_exposed_provenance" ||
+                                        e.m_Args[0]->m_Args[0]->m_Text == "without_provenance"));
+        auto outerTemporaries = m_PendingTemporaries;
+        if (k_AlwaysNull)
+        {
+            Jump(k_No);
+        }
+        else if (k_AlwaysPresent)
+        {
+            if (k_Symbol >= 0)
+            {
+                StatementLocal(k_Symbol, k_PayloadType);
+            }
+            if (k_Symbol >= 0 && k_PayloadType.m_Name != "void")
+            {
+                if (Memory(k_PayloadType))
+                {
+                    Into(*e.m_Args[0]->m_Args[0], Place(k_Symbol));
+                }
+                else
+                {
+                    m_Fn.Store(Expression(*e.m_Args[0]->m_Args[0]), Place(k_Symbol));
+                }
+                Consume(*e.m_Args[0]->m_Args[0]);
+            }
+            else
+            {
+                Discard(*e.m_Args[0]->m_Args[0]);
+            }
+            outerTemporaries = m_PendingTemporaries;
+            Jump(k_Yes);
+        }
+        else
+        {
+            if (k_Symbol >= 0)
+            {
+                StatementLocal(k_Symbol, k_PayloadType);
+            }
+            Value cond;
+            if (k_Borrowed)
+            {
+                const auto k_Optional = Referent(*e.m_Args[0], type);
+                cond = OptionalPresent(k_Optional, type);
+                if (k_Symbol >= 0 && k_PayloadType.m_Name != "void")
+                {
+                    m_Fn.Store(OptionalPayload(k_Optional, type).Value(m_Types), Place(k_Symbol));
+                }
+            }
+            else
+            {
+                const auto k_Optional = View(*e.m_Args[0]);
+                cond = OptionalPresent(k_Optional, type);
+                if (k_Symbol >= 0 && k_PayloadType.m_Name != "void")
+                {
+                    Transfer(Place(k_Symbol), OptionalPayload(k_Optional, type), k_PayloadType);
+                }
+                Consume(*e.m_Args[0]);
+            }
+            outerTemporaries = m_PendingTemporaries;
+            m_Fn.Br(cond, k_Yes, k_No);
+        }
+        std::vector<std::pair<Value, std::string>> incoming;
+        bool normal = false;
+        const auto k_LowerArm = [&](const MatchArm& arm, const std::string& label, bool bindPayload)
+        {
+            Begin(label);
+            m_PendingTemporaries = outerTemporaries;
+            m_Scopes.emplace_back();
+            if (bindPayload && k_Symbol >= 0)
+            {
+                if (Debug() && !arm.m_Bindings.empty())
+                {
+                    DebugVariable(arm.m_Bindings[0], arm.m_Span.m_Start, k_PayloadType,
+                                  m_Locals.at(k_Symbol).m_Slot.m_Ptr, 0);
+                }
+                if (!k_Borrowed && k_PayloadType.NeedsCleanup())
+                {
+                    auto resource = LocalResource(k_Symbol, k_PayloadType);
+                    m_Fn.Store(m_Fn.Boolean(true), resource.m_Flag);
+                    ResetMoved(k_Symbol);
+                    m_Scopes.back().emplace_back(std::move(resource));
+                }
+            }
+            Value result;
+            if (arm.m_Body)
+            {
+                ArmStatements(arm);
+            }
+            if (arm.m_Expr && !m_Fn.Ended())
+            {
+                if (arm.m_Terminates)
+                {
+                    NeverArm(*arm.m_Expr);
+                }
+                else if (dest)
+                {
+                    Into(*arm.m_Expr, dest);
+                    Consume(*arm.m_Expr);
+                }
+                else
+                {
+                    result = Expression(*arm.m_Expr);
+                    Consume(*arm.m_Expr);
+                }
+            }
+            if (!m_Fn.Ended())
+            {
+                while (m_PendingTemporaries.size() > outerTemporaries.size())
+                {
+                    GuardedDrop(m_PendingTemporaries.back());
+                    m_PendingTemporaries.pop_back();
+                }
+                CleanupFrom(m_Scopes.size() - 1);
+                incoming.emplace_back(result, m_Fn.Current());
+                normal = true;
+                Jump(k_End);
+            }
+            m_Scopes.pop_back();
+        };
+        if (!k_AlwaysNull)
+        {
+            k_LowerArm(thenArm, k_Yes, true);
+        }
+        if (!k_AlwaysPresent)
+        {
+            k_LowerArm(elseArm, k_No, false);
+        }
+        m_PendingTemporaries = std::move(outerTemporaries);
+        if (!normal)
+        {
+            if (e.m_Terminates)
+            {
+                m_Fn.SetEnded(true);
+                return {};
+            }
+            Begin(k_End);
+            if (!dest && e.m_Type.m_Name != "void")
+            {
+                return m_Fn.Poison(Ir(e.m_Type));
+            }
+            return {};
+        }
+        Begin(k_End);
+        if (!dest && e.m_Type.m_Name != "void")
+        {
+            return m_Fn.Phi(Ir(e.m_Type), incoming);
+        }
+        return {};
+    }
     // A struct or tuple may have only catch-all arms, with no destructuring pattern.
     if (!type.m_Traits || !type.m_Traits->m_Enumeration)
     {

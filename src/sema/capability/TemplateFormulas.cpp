@@ -953,6 +953,10 @@ void BuildTemplateFormulas(const std::vector<std::variant<Structure*, Enumeratio
             {
                 return CapFormulaGraph::k_False;
             }
+            if (k_Flags.m_IsAsync && traitsPtr->m_Borrows)
+            {
+                return CapFormulaGraph::k_True;
+            }
             uint32_t acc = CapFormulaGraph::k_False;
             EachField(item,
                       [&](const Type& f)

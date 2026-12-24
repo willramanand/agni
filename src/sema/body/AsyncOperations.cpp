@@ -172,6 +172,7 @@ auto EnsureAsyncOperation(Program& program, Unit& unit, Source& source, const Fu
         {
             op.m_RefStruct = true;
             op.m_Type.m_Traits->m_Borrows = true;
+            op.m_Type.m_Traits->m_LoanDrop = true;
             op.m_Type.m_Traits->m_MutableBorrows =
                 op.m_Type.m_Traits->m_MutableBorrows || p.m_Type.ContainsMutableBorrow();
         }

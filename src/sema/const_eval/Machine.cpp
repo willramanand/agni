@@ -1107,6 +1107,25 @@ auto Machine::Select(const Expr& e) -> const MatchArm*
     {
         return nullptr;
     }
+    const Type& scrutType = e.m_Args[0]->m_Type.Reference() ? *e.m_Args[0]->m_Type.m_Element : e.m_Args[0]->m_Type;
+    if (e.m_Text == "if let" && scrutType.m_Form == Type::Form::Optional && e.m_Arms.size() == 2)
+    {
+        if (k_Scrutinee.m_Bits != 0 && !k_Scrutinee.m_Parts.empty())
+        {
+            const MatchArm& thenArm = *e.m_Arms[0];
+            if (!thenArm.m_Symbols.empty() && thenArm.m_Symbols[0] >= 0)
+            {
+                Value inner = Copied(k_Scrutinee.m_Parts[0], thenArm.m_Span);
+                if (Failed())
+                {
+                    return nullptr;
+                }
+                (*m_Locals)[thenArm.m_Symbols[0]] = std::move(inner);
+            }
+            return &thenArm;
+        }
+        return e.m_Arms[1].Get();
+    }
     for (const auto& owned : e.m_Arms)
     {
         const MatchArm& arm = *owned;

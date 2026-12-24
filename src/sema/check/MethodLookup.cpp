@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -23,6 +24,30 @@ namespace Agni
 namespace
 {
 constexpr size_t k_MaxParentExpansionDepth = 32;
+
+auto IsCanonicalTupleIndex(std::string_view name) -> std::optional<size_t>
+{
+    if (name.empty() || (name.size() > 1 && name[0] == '0'))
+    {
+        return std::nullopt;
+    }
+    size_t idx = 0;
+    for (const char k_Ch : name)
+    {
+        const auto k_C = static_cast<unsigned char>(k_Ch);
+        if (k_C < '0' || k_C > '9')
+        {
+            return std::nullopt;
+        }
+        const size_t k_Digit = static_cast<size_t>(k_C - '0');
+        if (idx > (std::numeric_limits<size_t>::max() - k_Digit) / 10)
+        {
+            return std::nullopt;
+        }
+        idx = idx * 10 + k_Digit;
+    }
+    return idx;
+}
 
 struct ExpandedAssocBound
 {
@@ -2841,6 +2866,68 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
         return nullptr;
     }
     const auto* named = structure->second->m_InstanceOf ? structure->second->m_InstanceOf : structure->second;
+    const auto k_IsCallableField = [&](Type ft)
+    {
+        while (ft.Reference() || (ft.m_Form == Type::Form::Owner && !ft.OwnedClosure()))
+        {
+            if (ft.InterfaceReference() && ft.m_Element && ft.m_Element->FnInterface())
+            {
+                return true;
+            }
+            if (!ft.m_Element)
+            {
+                break;
+            }
+            ft = *ft.m_Element;
+        }
+        if (ft.FnPointer() || ft.OwnedClosure() || FnBounded(ft) != nullptr)
+        {
+            return true;
+        }
+        if (ft.m_Form == Type::Form::Named)
+        {
+            if (const auto k_St = m_Program.m_Structures->find(ft.m_Name.Str());
+                k_St != m_Program.m_Structures->end() && k_St->second->m_Closure)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (structure->second->m_Tuple)
+    {
+        if (const auto k_Index = IsCanonicalTupleIndex(name))
+        {
+            if (*k_Index < structure->second->m_Fields.size())
+            {
+                const Field& f = structure->second->m_Fields[*k_Index];
+                if (m_CallableFieldProbe && k_IsCallableField(f.m_Type))
+                {
+                    *m_CallableFieldProbe = &f;
+                    return nullptr;
+                }
+                if (!failMissing)
+                {
+                    return nullptr;
+                }
+                std::string message = "tuple field '" + name + "' is not callable: its type is " +
+                                      DisplayType(f.m_Type) + ", not a function pointer";
+                if (f.m_Type.m_Form == Type::Form::Optional && f.m_Type.m_Element && f.m_Type.m_Element->FnPointer())
+                {
+                    message += "; an optional fn pointer may be null: unwrap it first (`if let "
+                               "g = v." +
+                               name + " { g(..) }`)";
+                }
+                FailNonthrowing(m_S, "E0102", message, span);
+                return nullptr;
+            }
+            if (failMissing)
+            {
+                FailNonthrowing(m_S, "E0100", "tuple '" + DisplayType(type) + "' has no field '" + name + "'", span);
+            }
+            return nullptr;
+        }
+    }
     const auto k_QualifiedName = named->m_Name + '.' + name;
     const auto k_CheckTarget = [&](Unit* target) -> Function*
     {
@@ -2918,34 +3005,6 @@ auto Checker::FindMethod(const Type& receiverType, const std::string& name, Span
             {
                 continue;
             }
-            const auto k_IsCallableField = [&](Type ft)
-            {
-                while (ft.Reference() || ft.m_Form == Type::Form::Owner)
-                {
-                    if (ft.InterfaceReference() && ft.m_Element->FnInterface())
-                    {
-                        return true;
-                    }
-                    if (!ft.m_Element)
-                    {
-                        break;
-                    }
-                    ft = *ft.m_Element;
-                }
-                if (ft.FnPointer() || ft.OwnedClosure() || FnBounded(ft) != nullptr)
-                {
-                    return true;
-                }
-                if (ft.m_Form == Type::Form::Named)
-                {
-                    if (const auto k_St = m_Program.m_Structures->find(ft.m_Name.Str());
-                        k_St != m_Program.m_Structures->end() && k_St->second->m_Closure)
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            };
             if (m_CallableFieldProbe && k_IsCallableField(f.m_Type))
             {
                 *m_CallableFieldProbe = &f; // D-CI3-2: the caller calls through it

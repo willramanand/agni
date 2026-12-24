@@ -166,6 +166,41 @@ void FailLookup(const Program& program, const Unit& unit, const std::string& nam
     const auto k_Facade = lookup == MissingLookup::Function ? std::string_view{} : ImportFacade(name, k_Type);
     std::string message = k_Type ? "unknown type '" : "unknown function '";
     message += name + "'";
+    if (!k_Type && lookup == MissingLookup::Function)
+    {
+        if (const auto k_Imp = unit.m_Imports.find(name);
+            k_Imp != unit.m_Imports.end() && k_Imp->second < program.m_Units.size() && program.m_Units[k_Imp->second])
+        {
+            const Unit& mod = *program.m_Units[k_Imp->second];
+            bool hasSameName = false;
+            for (const auto& fn : mod.m_Module.m_Functions)
+            {
+                if (fn.m_Name == name && fn.m_PublicSymbol && (!fn.m_PackageOnly || SamePackage(mod, unit)))
+                {
+                    hasSameName = true;
+                    break;
+                }
+            }
+            if (!hasSameName)
+            {
+                if (const auto k_Sym = mod.m_ImportedSymbols.find(name);
+                    k_Sym != mod.m_ImportedSymbols.end() && k_Sym->second.m_Reexported &&
+                    k_Sym->second.m_Kind == Unit::ImportedSymbol::Kind::Function)
+                {
+                    hasSameName = true;
+                }
+            }
+            if (hasSameName)
+            {
+                message += ": '" + name + "' is an imported module; call '" + name + "::" + name + "(...)'";
+            }
+            else
+            {
+                message +=
+                    ": '" + name + "' is an imported module; qualify a function inside it as '" + name + "::<fn>(...)'";
+            }
+        }
+    }
     if (!k_Facade.empty())
     {
         message += ": import it with `import " + std::string(k_Facade) + "::" + name + ";`";

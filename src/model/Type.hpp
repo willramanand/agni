@@ -293,9 +293,9 @@ struct Type
     }
     // DF.3b K20 (D763): dropping the value may run a destructor that reads the
     // loans it holds: an own `drop fn`, or a field whose drop does (`loan_drop`);
-    // an owned field without one cannot reach the loans. A generic body is
-    // checked once for all instances, so a non-Copy type parameter (`ref T`) or a
-    // generic struct over one counts as reading (conservative there only).
+    // an owned field without one cannot reach the loans. A generic `ref struct`
+    // without a `drop fn` only counts as reading when a field's drop does (such
+    // as a non-Copy `ref T` parameter or nested `drop fn` ref struct).
     [[nodiscard]]
     auto DropReadsLoans() const -> bool
     {
@@ -533,8 +533,7 @@ inline auto Caps::Combine(const Type& type, const Caps* elementCaps, const Caps*
             c.m_Interior = type.m_Traits->m_Interior;
             c.m_Borrows = type.m_Traits->m_Borrows;
             c.m_MutableBorrows = type.m_Traits->m_MutableBorrows;
-            c.m_LoanDrop = type.m_Traits->m_Borrows &&
-                           (type.m_Traits->m_Destructor || type.m_Traits->m_LoanDrop || type.m_Traits->m_Parametric);
+            c.m_LoanDrop = type.m_Traits->m_Borrows && (type.m_Traits->m_Destructor || type.m_Traits->m_LoanDrop);
             c.m_Share = type.m_Traits->m_Share;
             c.m_Transfer = type.m_Traits->m_Transfer;
             c.m_ReloadSafe = type.m_Traits->m_ReloadSafe;

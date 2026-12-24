@@ -31,6 +31,12 @@ namespace Agni::BorrowInternal
 auto BorrowChecker::MatchArmPossible(const Expr& e, const MatchArm& arm, const Value& value,
                                      bool hasStructPattern) const -> bool
 {
+    const Type& scrutType = e.m_Args[0]->m_Type.Reference() ? *e.m_Args[0]->m_Type.m_Element : e.m_Args[0]->m_Type;
+    if (scrutType.m_Form == Type::Form::Optional)
+    {
+        return e.m_Args[0]->m_Type.Reference() ? true
+                                               : (arm.m_Wildcard ? value.m_Absences.Contains(0) : value.Present());
+    }
     if (arm.m_IsStructPattern || hasStructPattern)
     {
         return true;
@@ -104,11 +110,13 @@ auto BorrowChecker::BorrowedReferent(const Expr& e, const Value& scrutinee, cons
 
 void BorrowChecker::Narrow(const Expr& e, const MatchArm& arm, const Path& path, State& state) const
 {
-    if (arm.m_IsStructPattern || std::any_of(e.m_Arms.begin(), e.m_Arms.end(),
-                                             [](const auto& a)
-                                             {
-                                                 return a->m_IsStructPattern;
-                                             }))
+    const Type& scrutType = e.m_Args[0]->m_Type.Reference() ? *e.m_Args[0]->m_Type.m_Element : e.m_Args[0]->m_Type;
+    if (scrutType.m_Form == Type::Form::Optional || arm.m_IsStructPattern ||
+        std::any_of(e.m_Arms.begin(), e.m_Arms.end(),
+                    [](const auto& a)
+                    {
+                        return a->m_IsStructPattern;
+                    }))
     {
         return;
     }

@@ -635,6 +635,15 @@ void BorrowChecker::GuardExpression(const MatchArm& arm, State& state)
 auto BorrowChecker::MatchPayload(const Expr& e, const MatchArm& arm, size_t index, const Value& scrutinee, State& state)
     -> Value
 {
+    const Type& scrutType = e.m_Args[0]->m_Type.Reference() ? *e.m_Args[0]->m_Type.m_Element : e.m_Args[0]->m_Type;
+    if (scrutType.m_Form == Type::Form::Optional)
+    {
+        if (!e.m_Args[0]->m_Type.Reference())
+        {
+            return ProjectValue(scrutinee, {k_OptionalPayload}, arm.m_Types[index]);
+        }
+        return BorrowedPayload(*e.m_Args[0], scrutinee, {k_OptionalPayload}, arm.m_Types[index], state);
+    }
     Projection proj;
     if (!arm.m_IsStructPattern)
     {

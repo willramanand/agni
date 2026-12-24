@@ -73,6 +73,10 @@ void ApplyInstanceOverrides(TypeTraits& traits, const Structure& templateStruct)
         traits.m_Linear = false;
         traits.m_Plain = false;
         traits.m_ZeroValid = false;
+        if (traits.m_Borrows && !traits.m_NeverDrops)
+        {
+            traits.m_LoanDrop = true;
+        }
     }
 }
 
@@ -501,7 +505,7 @@ void SettleTraitsDirectT(TypeTraits& traits, const Item& item, bool interior, bo
     traits.m_ReleasedLinear = false;
     traits.m_Interior = traits.m_InteriorRoot;
     traits.m_MutableBorrows = false;
-    traits.m_LoanDrop = false;
+    traits.m_LoanDrop = k_Flags.m_IsAsync && traits.m_Borrows && !traits.m_NeverDrops;
     bool share = !traits.m_InteriorRoot;
     bool transfer = true;
     bool reloadSafe = !traits.m_Borrows && !k_Flags.m_IsClosure;
@@ -918,6 +922,14 @@ auto EvaluatePropT(Item& item, CapProp prop, bool interior, bool noPadding, bool
     case CapProp::LoanDrop:
         if (!traits.m_NeverDrops)
         {
+            if constexpr (requires { item.m_Fields; })
+            {
+                if (root->m_AsyncFn && traits.m_Borrows)
+                {
+                    next = true;
+                    break;
+                }
+            }
             EachField(item,
                       [&](const Type& t)
                       {

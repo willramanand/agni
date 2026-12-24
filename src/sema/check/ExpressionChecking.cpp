@@ -2821,8 +2821,42 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 e->m_Args[0] = std::move(member);
                 e->m_Kind = Expr::Kind::Call;
                 e->m_Text.clear();
-                FnPointerCall(e, true);
-                break;
+                if (FnPointerCall(e, true) || Aborted())
+                {
+                    break;
+                }
+                // Closure-struct field was rewritten into a direct call to its generated fn
+                // with `e->m_Args[0]` wrapped in Borrow/Move around the checked `member`.
+                auto& wrap = e->m_Args[0];
+                const Type k_ClosureType = wrap->m_Args[0]->m_Type;
+                if (wrap->m_Kind == Expr::Kind::Move)
+                {
+                    wrap->m_Type = k_ClosureType;
+                    RecordPartialMove(*wrap->m_Args[0]);
+                }
+                else
+                {
+                    const bool k_Mut = wrap->m_Text == "&mut";
+                    if (k_Mut && !wrap->m_Args[0]->m_MutablePlace)
+                    {
+                        FailNonthrowing(m_S, "E0104", "an exclusive borrow requires a mutable place", wrap->m_Span);
+                        return;
+                    }
+                    wrap->m_Type = Type::Compose(k_Mut ? Type::Form::MutableReference : Type::Form::SharedReference,
+                                                 k_ClosureType);
+                }
+                if (Aborted())
+                {
+                    return;
+                }
+                function = FindFunction(e->m_Text, e->m_Span);
+                if (Aborted())
+                {
+                    return;
+                }
+                // Generated closure fn is a top-level fn taking env as arg 0 (not a method receiver).
+                // Skip the `function && !function->m_Receiver` associated-fn error below.
+                goto check_resolved_call;
             }
             if (function && !function->m_Receiver)
             {
@@ -2871,11 +2905,18 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 e->m_CastType = param->m_Type; // R4-1: lowering picks T's fn per instance
             }
         }
+    check_resolved_call:
         if (!function)
         {
             if (k_Instance)
             {
                 ProbeMember(m_Program, m_Unit, e->m_Args[0]->m_Type, e->m_Text);
+                if (m_Unit.m_Imports.contains(e->m_Text))
+                {
+                    RecordThreadStop(m_S, MissingName(m_S, DiagnosticRules::k_UnknownFunction, e->m_Text, e->m_Span,
+                                                      "unknown function '" + e->m_Text + "'", "resolve-function"));
+                    return;
+                }
             }
             else
             {

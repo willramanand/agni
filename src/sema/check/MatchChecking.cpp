@@ -1,4 +1,5 @@
 #include "sema/CheckerInternal.hpp"
+#include "sema/async/AsyncInternal.hpp"
 #include "sema/check/CallDefaults.hpp"
 #include "sema/inference/NumericPolicy.hpp"
 
@@ -1066,8 +1067,8 @@ void Checker::IfArmsDone(Expr& e, const std::optional<Type>& common, bool allRet
 }
 // D1120: `if let name = optional { a } else { b }` (parser if_expression: text "if let",
 // the then arm's one binding and no pattern) binds the payload like the `if let`
-// statement (spec l.263: a borrowed scrutinee binds `&T` / `&mut T`). It always takes the
-// statement form (`Stmt::Kind::IfLet` assigning the value).
+// statement (spec l.263: a borrowed scrutinee binds `&T` / `&mut T`). Inline unless an arm
+// needs statement form (or it is a `$guard` binding).
 auto Checker::IfLetName(const Expr& e) -> bool
 {
     if (e.m_Kind != Expr::Kind::Match || e.m_Text != "if let" || e.m_Arms.size() != 2)
@@ -1227,6 +1228,7 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
         }
     }
     const bool k_OuterForm = std::exchange(m_IfStatementFormNeeded, false);
+    const size_t k_Forms = m_StatementForms.size();
     auto& then = *e.m_Arms[0];
     m_Scopes.Push();
     then.m_Symbols = {m_Symbols.Bind(then.m_Bindings[0], k_Payload, false, then.m_Span)};
@@ -1251,12 +1253,25 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
     m_Scopes.Push();
     MatchArmBody(*e.m_Arms[1], common, false, allReturn, true);
     m_Scopes.Pop();
-    m_IfStatementFormNeeded = k_OuterForm;
+    const bool k_ArmForm = std::exchange(m_IfStatementFormNeeded, k_OuterForm);
     if (Aborted())
     {
         return;
     }
-    IfArmsDone(e, common, allReturn, true);
+    const bool k_Nested = std::ranges::any_of(
+        e.m_Arms,
+        [&](const auto& arm)
+        {
+            return arm->m_Expr && ((IfForm(*arm->m_Expr) && arm->m_Expr->m_Terminates) ||
+                                   std::find(m_StatementForms.begin() + static_cast<std::ptrdiff_t>(k_Forms),
+                                             m_StatementForms.end(), arm->m_Expr.Get()) != m_StatementForms.end());
+        });
+    const bool k_ArmAwaits = std::ranges::any_of(e.m_Arms,
+                                                 [](const auto& arm)
+                                                 {
+                                                     return arm && AsyncInternal::ArmAwaits(*arm);
+                                                 });
+    IfArmsDone(e, common, allReturn, k_IsGuard || k_ArmForm || k_Nested || k_ArmAwaits);
 }
 auto Checker::LocalName(const std::string& name, int symbol, const Type& type, Span span) const -> E
 {
