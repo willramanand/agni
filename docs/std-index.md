@@ -275,7 +275,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::time::civil` (102 items, `stdlib/std/time/civil.agni`)
 - `std::time::clock` (17 items, `stdlib/std/time/clock.agni`)
 - `std::time::duration` (21 items, `stdlib/std/time/duration.agni`)
-- `std::time::instant` (8 items, `stdlib/std/time/instant.agni`)
+- `std::time::instant` (9 items, `stdlib/std/time/instant.agni`)
 - `std::time::system` (50 items, `stdlib/std/time/system.agni`)
 - `std::time::zone` (13 items, `stdlib/std/time/zone.agni`)
 - `std::time::zone::tzdb` (5 items, `stdlib/std/time/zone/tzdb.agni`)
@@ -7718,11 +7718,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Instant:` | struct | `pub struct Instant: ops::Eq, ops::Order, hash::Hash, Copy, Plain` | A measurement of a monotonically non-decreasing clock, useful for elapsed intervals and benchmarks. |
+| `Instant:` | struct | `pub struct Instant: ops::Eq, ops::Order, ops::Add<Duration>, ops::Sub<Duration>, hash::Hash, Copy, Plain` | A measurement of a monotonically non-decreasing clock, useful for elapsed intervals and benchmarks. |
 | `Instant::now` | fn | `pub fn Instant::now(): Instant` | Returns an `Instant` corresponding to "now". |
 | `Instant.elapsed` | fn | `pub fn Instant.elapsed(): Duration` | Returns the elapsed `Duration` since `self` was captured. |
 | `Instant.duration_since` | fn | `pub fn Instant.duration_since(earlier: Instant): Duration` | Returns the `Duration` elapsed from `earlier` to `self`, saturating at zero if `self < earlier`. |
 | `Instant.checked_add` | fn | `pub fn Instant.checked_add(duration: Duration): Instant?` | Returns `self + duration`, or `null` if the underlying nanosecond timestamp overflows. |
+| `Instant.checked_sub` | fn | `pub fn Instant.checked_sub(duration: Duration): Instant?` | Returns `self - duration`, or `null` if the underlying nanosecond timestamp underflows. |
 | `Instant.eq` | fn | `pub fn Instant.eq(other: &Instant): bool` | Equality check between two instants. |
 | `Instant.compare` | fn | `pub fn Instant.compare(other: &Self): ops::Ordering` | Ordering comparison between two instants. |
 | `Instant.hash` | fn | `pub fn Instant.hash(state: &mut hash::SipHash13)` | Feeds the instant's internal nanosecond timestamp into `state`. |

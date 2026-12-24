@@ -14,9 +14,20 @@ const U64_MAX: u64 = 18446744073709551615;
 
 /// A measurement of a monotonically non-decreasing clock, useful for elapsed intervals and
 /// benchmarks. Users import it through `std::time::Instant`.
-pub struct Instant: ops::Eq, ops::Order, hash::Hash, Copy, Plain {
+pub struct Instant:
+    ops::Eq,
+    ops::Order,
+    ops::Add<Duration>,
+    ops::Sub<Duration>,
+    hash::Hash,
+    Copy,
+    Plain
+{
     nanos: u64;
 }
+
+type Instant::ops::Add<Duration>::Output = Instant;
+type Instant::ops::Sub<Duration>::Output = Instant;
 
 /// Returns an `Instant` corresponding to "now".
 pub fn Instant::now(): Instant {
@@ -55,6 +66,35 @@ pub fn Instant.checked_add(duration: Duration): Instant? {
         return Instant { nanos: self.nanos + d_nanos };
     }
     return null;
+}
+
+/// Returns `self - duration`, or `null` if the underlying nanosecond timestamp underflows.
+pub fn Instant.checked_sub(duration: Duration): Instant? {
+    if let d_nanos = duration.as_nanos() {
+        if (d_nanos > self.nanos) {
+            return null;
+        }
+        return Instant { nanos: self.nanos - d_nanos };
+    }
+    return null;
+}
+
+/// Returns `self + rhs`, panicking on overflow.
+pub move fn Instant::ops::Add<Duration>.add(rhs: Duration): Instant {
+    if let next = self.checked_add(rhs) {
+        return next;
+    }
+    assert(false, "overflow when adding duration to instant");
+    return Instant { nanos: 0 };
+}
+
+/// Returns `self - rhs`, panicking on underflow.
+pub move fn Instant::ops::Sub<Duration>.sub(rhs: Duration): Instant {
+    if let prev = self.checked_sub(rhs) {
+        return prev;
+    }
+    assert(false, "underflow when subtracting duration from instant");
+    return Instant { nanos: 0 };
 }
 
 /// Equality check between two instants.

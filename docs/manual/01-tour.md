@@ -177,10 +177,13 @@ fn main(): i32 {
 ```
 
 `if let name = optional { a } else { b }` is an expression too, binding the payload in the first
-arm. An arm may also run loops or `if` statements before its value, or leave with `break` /
-`continue`. Such an `if` (and every `if let name =` one) runs before the rest of its statement, so
+arm. Simple `if let name = opt { a } else { b }` evaluates inline as a value expression unless an
+arm runs statements, jumps, or awaits. An arm may also run loops or `if` statements before its
+value, or leave with `break` / `continue`; such an `if` runs before the rest of its statement, so
 inside a larger expression only constants and immutable locals may come before it (`f(n, if ..)`,
-`1 + if ..`); otherwise bind it with `let` first:
+`1 + if ..`); otherwise bind it with `let` first. Note that `if (cond)` and `if let name = ..`
+drop condition/scrutinee temporaries before entering either arm (unlike `match` and
+`if let .variant = ..`; see chapter 8):
 
 ```agni run expect-exit=9
 module tour::if_flow;

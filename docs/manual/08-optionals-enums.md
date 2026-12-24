@@ -50,6 +50,7 @@ fn main(): i32 {
   into a local binding or exits immediately when `opt` is `null`.
 - `if let name = expr { ... }` runs the block with the payload bound to `name` when `expr` is not `null`; as an expression (`let x = if let v = opt { v } else { return ...; };`), each branch yields a value or diverges.
   `if let v = &o` / `&mut o` binds a reference to the payload in place instead of a copy.
+  `if (cond)` and `if let name = ..` drop condition/scrutinee temporaries before entering either arm (bind a guard such as `Mutex::lock()` to a local first when it must cover the arm), whereas `match` and `if let .variant = ..` keep scrutinee temporaries alive through the arm.
 - A `T?` is never used as a `T` by accident: that is a type error (`E0102`).
 
 ```agni expect-error=E0102
