@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.0
+
+- fix(ci): exempt lang Operation parametric linear assoc, keep Result.is\_ok non-linear, wrap help width ([aa4bada2c](https://github.com/willramanand/agni/commit/aa4bada2cd773f40c4c7784b93646ece70605d5f))
+- fix(borrow): ignore non-ref associated projections in store plans and preserve conditional ref params ([193df1ffd](https://github.com/willramanand/agni/commit/193df1ffd0220f53d49078160e7083ffc1a6de38))
+- fix(sema): allow linear ok type on non-dropping std::result methods ([c822e4184](https://github.com/willramanand/agni/commit/c822e41847578f4058238ac379eb92dcc1681706))
+- feat(sema): infer unbound generic parameters from unique interface bounds ([b40a8c725](https://github.com/willramanand/agni/commit/b40a8c725d48540d50b0cc9f9b02a2e73eb356a6))
+- fix(sema): reject concrete and non-index linear associated types with E0126 ([d0be0a666](https://github.com/willramanand/agni/commit/d0be0a66656dd936019c0aceb6f26fc3df0d136f))
+- perf(query): compact std-index serialization, add selective parser, and accelerate std lookup/search ([d83df17fb](https://github.com/willramanand/agni/commit/d83df17fb1ea4df5e94be2ea97699565ca1c7512))
+- fix(sema): propagate generic call result types to sibling binary literals ([a04db91e4](https://github.com/willramanand/agni/commit/a04db91e4cd45b407ec4579d94aae64b8fb23418))
+- docs(agents): refresh agent guide for v0.14.1 and document query commands ([62fcb2f19](https://github.com/willramanand/agni/commit/62fcb2f192886bb8bee1c4e0fbb4b235d2dc5912))
+- feat(query): add agent onboarding, relocated std-index packaging, Q01-Q10 matrix, and zero-DOM loader ([805432a5f](https://github.com/willramanand/agni/commit/805432a5fc3c4c1390251c51f9a569aa7c592e90))
+- feat(query): implement Increment 3 read-only context, project/deps api &amp; search ([567cf8319](https://github.com/willramanand/agni/commit/567cf8319cf93fe7a415e4f6b11c636b94022b8d))
+- feat(query): add typed symbol extraction, agni api, agni search, and stdlib coverage (Inc 2) ([933a227f5](https://github.com/willramanand/agni/commit/933a227f5b958a5383b960ad92f7f9fe4355ad6e))
+- feat(query): add guide, examples, explain --format json, and portable agent bundle (Inc 1) ([e7dfa62ed](https://github.com/willramanand/agni/commit/e7dfa62ed780f282da3ab1124bd6dc6e243b9c2e))
+- docs(agents): align agent guide and README highlights with 2026 default mode ([5efcb9266](https://github.com/willramanand/agni/commit/5efcb9266f745d3d37a3032e8bbe4860a196099e))
+- feat(std::time,docs): implement Instant +/- Duration ops and document if/if-let temporary drop timing ([08f211456](https://github.com/willramanand/agni/commit/08f2114560ac8f193f244112833beffd9ed781b3))
+
 ## 0.14.1
 
 ### Migration Notes
