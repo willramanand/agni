@@ -96,8 +96,17 @@ void Backend::NeverArm(const Expr& value)
 auto Backend::MatchingValues(const Expr& e, const Addr& dest) -> Value
 {
     const auto& type = e.m_Args[0]->m_Type;
+    const size_t k_OuterTempCount = m_PendingTemporaries.size();
     auto value = Expression(*e.m_Args[0]);
     Consume(*e.m_Args[0]);
+    if (e.m_Text == "if")
+    {
+        while (m_PendingTemporaries.size() > k_OuterTempCount)
+        {
+            GuardedDrop(m_PendingTemporaries.back());
+            m_PendingTemporaries.pop_back();
+        }
+    }
     const auto k_Width = Ir(type);
     const auto k_End = Label();
     auto invalid = Label();
@@ -771,8 +780,6 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
                                        (e.m_Args[0]->m_Args[0]->m_Text == "with_exposed_provenance" ||
                                         e.m_Args[0]->m_Args[0]->m_Text == "without_provenance"));
         const size_t k_OuterTempCount = m_PendingTemporaries.size();
-        const bool k_PayloadBorrows = k_Borrowed || k_PayloadType.ContainsBorrow();
-        const bool k_ResultBorrows = e.m_Type.ContainsBorrow();
         const auto k_DropScrutineeTemps = [&]()
         {
             while (m_PendingTemporaries.size() > k_OuterTempCount)
@@ -807,10 +814,7 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
             {
                 Discard(*e.m_Args[0]->m_Args[0]);
             }
-            if (!k_PayloadBorrows)
-            {
-                k_DropScrutineeTemps();
-            }
+            k_DropScrutineeTemps();
             Jump(k_Yes);
         }
         else
@@ -839,40 +843,16 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
                 }
                 Consume(*e.m_Args[0]);
             }
-            if (!k_PayloadBorrows)
-            {
-                k_DropScrutineeTemps();
-            }
+            k_DropScrutineeTemps();
             m_Fn.Br(cond, k_Yes, k_No);
         }
-        auto armBaseTemporaries = m_PendingTemporaries;
+        auto outerTemporaries = m_PendingTemporaries;
         std::vector<std::pair<Value, std::string>> incoming;
         bool normal = false;
         const auto k_LowerArm = [&](const MatchArm& arm, const std::string& label, bool bindPayload)
         {
             Begin(label);
-            m_PendingTemporaries = armBaseTemporaries;
-            bool hasScrutineeScope = false;
-            if (k_PayloadBorrows && m_PendingTemporaries.size() > k_OuterTempCount)
-            {
-                if (!bindPayload)
-                {
-                    k_DropScrutineeTemps();
-                }
-                else
-                {
-                    // Place scrutinee temporaries in a scope strictly below the arm's binding scope
-                    // so both normal exit and `try` early-return drop `k_Symbol` before them (LIFO).
-                    m_Scopes.emplace_back();
-                    for (size_t idx = k_OuterTempCount; idx < m_PendingTemporaries.size(); ++idx)
-                    {
-                        m_Scopes.back().emplace_back(m_PendingTemporaries[idx]);
-                    }
-                    m_PendingTemporaries.resize(k_OuterTempCount);
-                    hasScrutineeScope = true;
-                }
-            }
-            const size_t k_ArmTempBase = m_PendingTemporaries.size();
+            m_PendingTemporaries = outerTemporaries;
             m_Scopes.emplace_back();
             if (bindPayload && k_Symbol >= 0)
             {
@@ -913,21 +893,17 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
             }
             if (!m_Fn.Ended())
             {
-                while (m_PendingTemporaries.size() > k_ArmTempBase)
+                while (m_PendingTemporaries.size() > outerTemporaries.size())
                 {
                     GuardedDrop(m_PendingTemporaries.back());
                     m_PendingTemporaries.pop_back();
                 }
-                CleanupFrom(m_Scopes.size() - (hasScrutineeScope && !k_ResultBorrows ? 2 : 1));
+                CleanupFrom(m_Scopes.size() - 1);
                 incoming.emplace_back(result, m_Fn.Current());
                 normal = true;
                 Jump(k_End);
             }
             m_Scopes.pop_back();
-            if (hasScrutineeScope)
-            {
-                m_Scopes.pop_back();
-            }
         };
         if (!k_AlwaysNull)
         {
@@ -937,11 +913,7 @@ auto Backend::Matching(const Expr& e, const Addr& dest) -> Value
         {
             k_LowerArm(elseArm, k_No, false);
         }
-        if (!(k_PayloadBorrows && k_ResultBorrows))
-        {
-            armBaseTemporaries.resize(k_OuterTempCount);
-        }
-        m_PendingTemporaries = std::move(armBaseTemporaries);
+        m_PendingTemporaries = std::move(outerTemporaries);
         if (!normal)
         {
             if (e.m_Terminates)

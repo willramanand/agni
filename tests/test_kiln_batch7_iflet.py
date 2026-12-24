@@ -624,149 +624,115 @@ fn main(): i32 {
         self._build_and_run(src, release=True)
 
 
-    def test_borrowing_payload_and_result_scrutinee_temp_drops(self) -> None:
+    def test_borrowing_payload_and_mixed_if_scrutinee_temp_drops(self) -> None:
         src = self._write(
-            "borrowing_scrutinee_temp.agni",
+            "borrowing_and_mixed_if.agni",
             """module main;
 import std::atomic::Atomic;
+import std::sync::Mutex;
 
-static EVENTS: Atomic<i32> = Atomic<i32>::new(0);
 static GUARD_DROPS: Atomic<i32> = Atomic<i32>::new(0);
 
-fn log_event(code: i32) {
-    EVENTS.store(EVENTS.load() * 10 + code);
-}
-
 struct Guard {
-    tag: i32;
+    val: i32;
 }
 
 drop fn Guard(self: &mut Guard) {
     GUARD_DROPS.store(GUARD_DROPS.load() + 1);
-    log_event(2);
 }
 
-struct Owner {
-    val: i32?;
+fn make_guard(val: i32): Guard {
+    return { val: val };
 }
 
-ref struct View {
-    p: &i32;
+struct Cell {
+    n: i32;
 }
 
-drop fn View(self: &mut View) {
-    if (*self.p > 0) {
-        log_event(1);
-    }
+struct Row {
+    key: i32;
+    value: i32;
 }
 
-fn make_guard(): Guard {
-    return { tag: 1 };
-}
-
-fn borrow_with_guard(owner: &Owner, g: Guard): View? from owner {
-    discard move g;
-    if let p = &owner.val {
-        return View { p: p };
+fn find(rows: &Row[2], key: &i32): (&Row)? from rows {
+    if (rows[0].key == *key) {
+        return &rows[0];
     }
     return null;
 }
 
-fn pick_ref_with_guard(owner: &Owner, g: &Guard): (&i32)? from owner {
-    discard g;
-    if let p = &owner.val {
-        return p;
+fn bump(cell: &Mutex<Cell>, by: i32): i32 {
+    var held = cell.lock();
+    held.get_mut().n = by;
+    return by;
+}
+
+fn none(): i32? {
+    return null;
+}
+
+fn some(v: i32): i32? {
+    return v;
+}
+
+fn pick_ref_with_guard(rows: &Row[2], g: &Guard): (&Row)? from rows {
+    if (rows[0].key == g.val) {
+        return &rows[0];
     }
     return null;
 }
 
-fn fail_now(): i32 fails i32 {
-    return err(7);
-}
-
-fn try_in_then(owner: &Owner): i32 fails i32 {
-    let x = if let v = borrow_with_guard(owner, make_guard()) {
-        try fail_now() + *v.p
-    } else {
-        // Else arm must see Guard already dropped before entering arm.
-        let d = GUARD_DROPS.load();
-        d * 10 + 5
-    };
-    return ok(x);
-}
-
-fn use_ref(r: &i32): i32 {
-    return GUARD_DROPS.load() * 100 + *r;
+fn read_row_after_drop(r: &Row): i32 {
+    return GUARD_DROPS.load() * 100 + r.value;
 }
 
 fn main(): i32 {
-    // 1. Borrowing payload + try early-return: View drops (1) strictly BEFORE scrutinee Guard drops (2).
-    let some_owner = Owner { val: 9 };
-    let none_owner = Owner { val: null };
-    EVENTS.store(0);
-    GUARD_DROPS.store(0);
-    match try_in_then(&some_owner) {
-        ok(_) => { return 1; },
-        err(e) => {
-            if (e != 7) { return 2; }
-        },
-    }
-    if (GUARD_DROPS.load() != 1) { return 3; }
+    // 1. Kiln SEQ 33 case 1: bound payload borrows from `rows`, lock guard is search key -> drops BEFORE then arm.
+    let cell1 = Mutex::new(Cell { n: 5 });
+    let rows: Row[2] = [Row { key: 5, value: 6 }, Row { key: 7, value: 8 }];
+    let n1 = if let row = find(&rows, &cell1.lock().get().n) { bump(&cell1, row.value) } else { 0 };
+    if (n1 != 6 || cell1.lock().get().n != 6) { return 1; }
 
-    // 2. Borrowing payload + else arm: Guard drops BEFORE else arm body runs, and no double-drop.
-    EVENTS.store(0);
+    // 2. Borrowing payload + borrowing result: search-key guard drops BEFORE arm (not double-dropped at statement end).
+    let fallback = Row { key: 0, value: 99 };
     GUARD_DROPS.store(0);
-    match try_in_then(&none_owner) {
-        ok(v) => {
-            if (v != 15) { return 4; }
-        },
-        err(_) => { return 5; },
-    }
-    if (EVENTS.load() != 2 || GUARD_DROPS.load() != 1) { return 6; }
-
-    // 3. Borrowing payload + borrowing result with scrutinee temp (&make_guard()):
-    // then arm keeps scrutinee Guard live through use_ref (drops once at statement end);
-    // else arm drops scrutinee Guard before else arm and does NOT double-drop at statement end.
-    let fallback: i32 = 88;
-    GUARD_DROPS.store(0);
-    let r1 = use_ref(if let p = pick_ref_with_guard(&some_owner, &make_guard()) { p } else { &fallback });
-    if (r1 != 9 || GUARD_DROPS.load() != 1) { return 7; }
+    let r1 = read_row_after_drop(if let row = pick_ref_with_guard(&rows, &make_guard(5)) { row } else { &fallback });
+    if (r1 != 106 || GUARD_DROPS.load() != 1) { return 2; }
 
     GUARD_DROPS.store(0);
-    let r2 = use_ref(if let p = pick_ref_with_guard(&none_owner, &make_guard()) { p } else { &fallback });
-    if (r2 != 188 || GUARD_DROPS.load() != 1) { return 8; }
+    let r2 = read_row_after_drop(if let row = pick_ref_with_guard(&rows, &make_guard(999)) { row } else { &fallback });
+    if (r2 != 199 || GUARD_DROPS.load() != 1) { return 3; }
 
-    // 4. Borrowing payload + try early-return with live scrutinee temporary (&make_guard()):
-    // View (k_Symbol) must drop (1) strictly BEFORE scrutinee Guard drops (2) on `try` unwind!
-    EVENTS.store(0);
+    // 3. Kiln SEQ 33 case 2: `if let .. else if (cond)` -> cond guard drops BEFORE arm.
+    let cell2 = Mutex::new(Cell { n: 5 });
+    let n2 = if let v = none() { v } else if (cell2.lock().get().n == 5) { bump(&cell2, 7) } else { 0 };
+    if (n2 != 7 || cell2.lock().get().n != 7) { return 4; }
+
+    // 4. Reverse mix: `if (cond) .. else if let ..` -> cond guard drops BEFORE arm.
+    let cell3 = Mutex::new(Cell { n: 5 });
+    let n3 = if (cell3.lock().get().n == 5) { bump(&cell3, 8) } else if let v = some(1) { v } else { 0 };
+    if (n3 != 8 || cell3.lock().get().n != 8) { return 5; }
+
+    // 5. Nested plain `if (cond)` inside an `if let` arm -> cond guard drops BEFORE inner arm.
+    let cell4 = Mutex::new(Cell { n: 5 });
+    let n4 = if let base = some(10) {
+        let inner = if (cell4.lock().get().n == 5) { bump(&cell4, base + 2) } else { 0 };
+        inner
+    } else {
+        -1
+    };
+    if (n4 != 12 || cell4.lock().get().n != 12) { return 6; }
+
+    // 6. Plain value `if (cond)` inside struct literal field after earlier call field.
+    let cell5 = Mutex::new(Cell { n: 5 });
     GUARD_DROPS.store(0);
-    let r3 = try_live_guard(&some_owner);
-    match r3 {
-        ok(_) => { return 9; },
-        err(e) => {
-            if (e != 7) { return 10; }
-        },
-    }
-    if (EVENTS.load() != 12 || GUARD_DROPS.load() != 1) { return 11; }
+    let pair = Row {
+        key: make_guard(1).val,
+        value: if (cell5.lock().get().n == 5) { bump(&cell5, 13) } else { 0 }
+    };
+    if (pair.key != 1 || pair.value != 13 || cell5.lock().get().n != 13 || GUARD_DROPS.load() != 1) { return 7; }
 
     return 0;
-}
-
-fn borrow_ref_guard(owner: &Owner, g: &Guard): View? from owner {
-    discard g;
-    if let p = &owner.val {
-        return View { p: p };
-    }
-    return null;
-}
-
-fn try_live_guard(owner: &Owner): i32 fails i32 {
-    let x = if let v = borrow_ref_guard(owner, &make_guard()) {
-        try fail_now() + *v.p
-    } else {
-        0
-    };
-    return ok(x);
 }
 """,
         )
