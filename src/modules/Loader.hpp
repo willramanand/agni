@@ -163,7 +163,10 @@ class ModuleLoader final
         bool m_HasHopMeta = false;
         std::unordered_set<std::string> m_OwnDecls;
         std::unordered_set<std::string> m_PubOwnDecls;
+        std::unordered_set<std::string> m_PubOwnFunctions;
         std::unordered_set<std::string> m_PkgOnlyDecls;
+        std::unordered_set<std::string> m_PkgOnlyFunctions;
+        std::unordered_set<std::string> m_StdOnlyFunctions;
         std::unordered_map<std::string, std::string> m_PubReexports;
         std::unordered_set<std::string> m_NonPubImports;
     };
@@ -344,6 +347,7 @@ private:
         size_t m_Index;
         std::unique_ptr<Introduced> m_Introduced;
         size_t m_Next = 0;
+        bool m_Started = false;
     };
     auto EnterUnit(size_t index) -> Frame;
     auto BuildRequestIfValid(const std::string& pkgId, const std::string& name, Request& result) -> bool;
@@ -368,7 +372,8 @@ private:
     // the names resolving to it go, so later imports of that module load it
     // afresh. An import that failed on a conflicting name never set it: the
     // earlier import keeps it (D223 first stays).
-    void Forget(Unit& unit, const Import& import, size_t loaded, bool aliasTaken);
+    void Forget(Unit& unit, const Import& import, size_t loaded, bool aliasTaken, bool symAliasTaken,
+                bool importPathTaken, bool symPathTaken);
     [[nodiscard]]
     auto VisitImports(size_t rootIndex) -> LoadOutcome;
 

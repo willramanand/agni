@@ -60,7 +60,10 @@ auto HasScopeItem(const Unit& unit, const std::string& name) -> bool
     {
         return item.m_Name == name;
     };
-    return FindImportedSymbol(unit, name) || std::ranges::any_of(m.m_Interfaces, k_Named) ||
+    const auto* sym = FindImportedSymbol(unit, name);
+    const bool k_SymShadows =
+        sym && (!unit.m_Imports.contains(name) || sym->m_Kind != Unit::ImportedSymbol::Kind::Function);
+    return k_SymShadows || std::ranges::any_of(m.m_Interfaces, k_Named) ||
            std::ranges::any_of(m.m_Structures, k_Named) || std::ranges::any_of(m.m_Enumerations, k_Named);
 }
 

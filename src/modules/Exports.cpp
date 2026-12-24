@@ -269,6 +269,25 @@ auto ModuleLoader::PeekExportSummary(const Request& req, bool allowPackageEntry)
     k_AddDecls(mod.m_Structures);
     k_AddDecls(mod.m_Enumerations);
     k_AddDecls(mod.m_Functions);
+    for (const auto& d : mod.m_Functions)
+    {
+        if (!d.m_PublicSymbol)
+        {
+            continue;
+        }
+        if (mod.IsStdOnly(d.m_Name))
+        {
+            summary.m_StdOnlyFunctions.insert(d.m_Name);
+        }
+        else if (mod.IsPkgOnly(d.m_Name))
+        {
+            summary.m_PkgOnlyFunctions.insert(d.m_Name);
+        }
+        else
+        {
+            summary.m_PubOwnFunctions.insert(d.m_Name);
+        }
+    }
     k_AddDecls(mod.m_Constants);
     k_AddDecls(mod.m_Aliases);
     k_AddDecls(mod.m_Interfaces);

@@ -937,6 +937,17 @@ fn main() {
 }
 """,
             ),
+            (
+                "both_uses",
+                """module main;
+import dep::reach;
+
+fn main() {
+    assert(reach() == 1);
+    assert(reach::helper() == 2);
+}
+""",
+            ),
         )
 
         for label, main_code in cases:
@@ -973,6 +984,341 @@ fn main() {
                 0,
                 msg=f"{label} run exit={run.returncode}:\n{run.stdout}\n{run.stderr}",
             )
+
+    # --- Submodule vs same-name parent export import resolution ---
+
+    def _run_import_case(
+        self,
+        name: str,
+        files: dict[str, str],
+        *,
+        run_binary: bool = True,
+    ) -> None:
+        base = f"submod_import/{name}"
+        self._write(
+            f"{base}/agni.toml",
+            '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
+        )
+        main_path: Path | None = None
+        for rel, code in files.items():
+            written = self._write(f"{base}/src/{rel}.agni", code)
+            if rel == "main":
+                main_path = written
+        assert main_path is not None
+
+        chk, data = self._check_json(main_path)
+        self.assertEqual(
+            chk.returncode,
+            0,
+            msg=f"{name} check failed:\n{chk.stdout}\n{chk.stderr}\n{data}",
+        )
+        if run_binary:
+            self._build_and_run(
+                main_path,
+                release=False,
+                suffix=f"_{name}",
+                cache_dir=self.tmp / f"cache_{name}",
+            )
+
+    def test_submodule_vs_parent_export_imports(self) -> None:
+        parent = "module kdf;\npub fn mix(x: i32): i32 { return x; }\n"
+        child = (
+            "module kdf::mix;\n"
+            "pub fn mix(x: i32): i32 { return x + 1; }\n"
+            "pub fn other(x: i32): i32 { return x + 2; }\n"
+        )
+        reexport = "module kdf;\npub import kdf::deep::mix;\n"
+        deep = "module kdf::deep;\npub fn mix(x: i32): i32 { return x + 5; }\n"
+        typed = (
+            "module kdf;\n"
+            "pub struct mix: Copy { v: i32; }\n"
+            "pub fn mix::two(x: i32): i32 { return x + 7; }\n"
+        )
+        child_two = "module kdf::mix;\npub fn two(x: i32): i32 { return x + 1; }\n"
+
+        cases: tuple[tuple[str, dict[str, str], bool], ...] = (
+            (
+                "std_alias",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import std::crypto::kdf::pbkdf2 as kdf_pbkdf2;\n"
+                        "fn main() { let f = kdf_pbkdf2::pbkdf2; discard f; }\n"
+                    ),
+                },
+                False,
+            ),
+            (
+                "std_no_alias",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import std::crypto::kdf::pbkdf2;\n"
+                        "fn main() { let f = pbkdf2::pbkdf2; discard f; }\n"
+                    ),
+                },
+                False,
+            ),
+            (
+                "child_alias",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix as k;\n"
+                        "fn main() { assert(k::mix(1) == 2); }\n"
+                    ),
+                    "kdf": parent,
+                    "kdf/mix": child,
+                },
+                True,
+            ),
+            (
+                "child_alias_other",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix as k;\n"
+                        "fn main() { assert(k::other(1) == 3); }\n"
+                    ),
+                    "kdf": parent,
+                    "kdf/mix": child,
+                },
+                True,
+            ),
+            (
+                "child_alias_function",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix as k;\n"
+                        "fn main() { assert(k(1) == 1); }\n"
+                    ),
+                    "kdf": parent,
+                    "kdf/mix": child,
+                },
+                True,
+            ),
+            (
+                "child_no_alias",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() { assert(mix::mix(1) == 2); }\n"
+                    ),
+                    "kdf": parent,
+                    "kdf/mix": child,
+                },
+                True,
+            ),
+            (
+                "child_no_function",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix as k;\n"
+                        "fn main() { assert(k::mix(1) == 2); }\n"
+                    ),
+                    "kdf": "module kdf;\npub fn no(x: i32): i32 { return x; }\n",
+                    "kdf/mix": child,
+                },
+                True,
+            ),
+            (
+                "both_uses",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix as k;\n"
+                        "fn main() { assert(k::mix(1) == 2 && k(1) == 1); }\n"
+                    ),
+                    "kdf": parent,
+                    "kdf/mix": child,
+                },
+                True,
+            ),
+            (
+                "reexport_path",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() { assert(mix::mix(1) == 2); }\n"
+                    ),
+                    "kdf": reexport,
+                    "kdf/deep": deep,
+                    "kdf/mix": child,
+                },
+                True,
+            ),
+            (
+                "reexport_plain",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() { assert(mix(1) == 6); }\n"
+                    ),
+                    "kdf": reexport,
+                    "kdf/deep": deep,
+                    "kdf/mix": child,
+                },
+                True,
+            ),
+            (
+                "type_or_module",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() { assert(mix::two(1) == 2); }\n"
+                    ),
+                    "kdf": typed,
+                    "kdf/mix": child_two,
+                },
+                True,
+            ),
+        )
+
+        for name, files, run_binary in cases:
+            with self.subTest(case=name):
+                self._run_import_case(name, files, run_binary=run_binary)
+
+    def test_submodule_vs_parent_export_edge_cases(self) -> None:
+        cases: tuple[tuple[str, dict[str, str]], ...] = (
+            (
+                "type_or_module_reexport",
+                {
+                    "other": (
+                        "module other;\n"
+                        "pub struct mix: Copy { v: i32; }\n"
+                        "pub fn mix::two(x: i32): i32 { return x + 7; }\n"
+                    ),
+                    "kdf": "module kdf;\npub import other::mix;\n",
+                    "kdf/mix": "module kdf::mix;\npub fn two(x: i32): i32 { return x + 1; }\n",
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() { assert(mix::two(1) == 2); }\n"
+                    ),
+                },
+            ),
+            (
+                "const_collision_submodule",
+                {
+                    "kdf": "module kdf;\npub const mix: i32 = 99;\n",
+                    "kdf/mix": "module kdf::mix;\npub fn two(): i32 { return 2; }\n",
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() { assert(mix::two() == 2); }\n"
+                    ),
+                },
+            ),
+            (
+                "parent_imports_child_no_cycle",
+                {
+                    "kdf": (
+                        "module kdf;\n"
+                        "import kdf::mix as sub;\n"
+                        "pub fn mix(x: i32): i32 { return sub::helper(x); }\n"
+                    ),
+                    "kdf/mix": (
+                        "module kdf::mix;\n"
+                        "pub fn mix(x: i32): i32 { return x + 1; }\n"
+                        "pub fn helper(x: i32): i32 { return x + 10; }\n"
+                    ),
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix as k;\n"
+                        "fn main() { assert(k::mix(1) == 2 && k(1) == 11); }\n"
+                    ),
+                },
+            ),
+            (
+                "child_imports_parent_no_cycle",
+                {
+                    "kdf": (
+                        "module kdf;\n"
+                        "pub fn mix(x: i32): i32 { return x + 10; }\n"
+                        "pub fn base(): i32 { return 5; }\n"
+                    ),
+                    "kdf/mix": (
+                        "module kdf::mix;\n"
+                        "import kdf;\n"
+                        "pub fn mix(x: i32): i32 { return kdf::base() + x; }\n"
+                    ),
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix as k;\n"
+                        "fn main() { assert(k::mix(1) == 6 && k(1) == 11); }\n"
+                    ),
+                },
+            ),
+            (
+                "pub_import_parent_type_still_reexports",
+                {
+                    "kdf": "module kdf;\npub struct mix: Copy { pub v: i32; }\n",
+                    "kdf/mix": "module kdf::mix;\npub fn helper(): i32 { return 0; }\n",
+                    "facade": "module facade;\npub import kdf::mix;\n",
+                    "main": (
+                        "module main;\n"
+                        "import facade::mix;\n"
+                        "fn main() { let m = mix { v: 3 }; assert(m.v == 3); }\n"
+                    ),
+                },
+            ),
+            (
+                "imported_const_and_static_field_access",
+                {
+                    "dep": (
+                        "module dep;\n"
+                        "pub struct Pt: Copy { pub x: i32; }\n"
+                        "pub const ORIGIN: Pt = Pt { x: 7 };\n"
+                        "pub static SHARED: Pt = Pt { x: 9 };\n"
+                    ),
+                    "main": (
+                        "module main;\n"
+                        "import dep::ORIGIN;\n"
+                        "import dep::SHARED;\n"
+                        "fn main() {\n"
+                        "    assert(ORIGIN.x == 7 && dep::ORIGIN.x == 7 && SHARED.x == 9 && dep::SHARED.x == 9);\n"
+                        "}\n"
+                    ),
+                },
+            ),
+        )
+
+        for name, files in cases:
+            with self.subTest(case=name):
+                self._run_import_case(name, files, run_binary=True)
+
+        # Verify parent `pub const mix` is not dual-bound into imported symbols.
+        neg_base = "submod_import/const_collision_match_not_dual_bound"
+        self._write(
+            f"{neg_base}/agni.toml",
+            '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
+        )
+        self._write(f"{neg_base}/src/kdf.agni", "module kdf;\npub const mix: i32 = 99;\n")
+        self._write(f"{neg_base}/src/kdf/mix.agni", "module kdf::mix;\npub fn two(): i32 { return 2; }\n")
+        neg_main = self._write(
+            f"{neg_base}/src/main.agni",
+            "module main;\n"
+            "import kdf::mix;\n"
+            "fn main() {\n"
+            "    let x: i32 = 1;\n"
+            "    match x {\n"
+            "        mix => { assert(mix == 1); }\n"
+            "    };\n"
+            "}\n",
+        )
+        neg_res, neg_data = self._check_json(neg_main)
+        self._assert_diags(
+            "const_collision_match_not_dual_bound",
+            neg_res,
+            neg_data,
+            codes={"E0100"},
+        )
 
 
 if __name__ == "__main__":
