@@ -2928,9 +2928,129 @@ auto Checker::Integer(const Expr& e, const Type& t, bool negative) -> Wide
 // never from literal defaulting; `scale(v, 3.0).x != 6.0`).
 auto Checker::CheckableFirst(const E& e) -> bool
 {
-    if (!HasUntypedNumber(e))
+    const auto k_UnboundParam = [&](this const auto& self, const Type& t) -> bool
     {
-        return true;
+        if (t.m_Form == Type::Form::Parameter)
+        {
+            bool active = false;
+            EachNamedParameter(ActiveTypeParameters(m_Program), t.m_Name.Str(),
+                               [&](const GenericParam& p)
+                               {
+                                   if (t.m_ParameterScope.Empty() || p.m_Type.m_ParameterScope == t.m_ParameterScope)
+                                   {
+                                       active = true;
+                                   }
+                               });
+            return !active;
+        }
+        if (t.m_Traits && t.m_Traits->m_Parametric)
+        {
+            auto [_, args] = InstanceParts(t);
+            if (!args || std::ranges::any_of(*args,
+                                             [&](const Type& a)
+                                             {
+                                                 return self(a);
+                                             }))
+            {
+                return true;
+            }
+        }
+        if (t.m_Args)
+        {
+            for (const auto& arg : *t.m_Args)
+            {
+                if (arg.m_Value || self(arg.m_Type))
+                {
+                    return true;
+                }
+            }
+        }
+        if (t.m_Form == Type::Form::Array && t.m_LengthExpr)
+        {
+            return true;
+        }
+        if (t.m_Element && self(*t.m_Element))
+        {
+            return true;
+        }
+        if (t.m_Error && self(*t.m_Error))
+        {
+            return true;
+        }
+        if (t.m_Params)
+        {
+            for (const auto& param : *t.m_Params)
+            {
+                if (self(param))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    const auto k_ConcreteHint = [&](const E& x) -> bool
+    {
+        auto h = Hint(x);
+        if (Aborted())
+        {
+            return false;
+        }
+        return h && !k_UnboundParam(*h);
+    };
+    // FR-889: only unguided untyped literals must wait for a sibling literal (e.g. `1 + 2 == 3.0`,
+    // `id(2) == 2.0`). A literal inside a call/method call with a concrete Hint (like `half(4)` in
+    // `same(half(4)) == 4`) is already typed by that callee, and arithmetic/bitwise binary ops are
+    // typed as soon as one operand has no unguided literal (e.g. `same(half(4)) + 1 == 5`).
+    const auto k_HasUnguidedNumber = [&](this const auto& self, const E& x) -> bool
+    {
+        if (x->m_Kind == Expr::Kind::Float ||
+            (x->m_Kind == Expr::Kind::Integer && x->m_Literal == Expr::Literal::Number) ||
+            x->m_Kind == Expr::Kind::Match)
+        {
+            return true;
+        }
+        if (x->m_Kind == Expr::Kind::Cast)
+        {
+            return false;
+        }
+        if (x->m_Kind == Expr::Kind::Call || x->m_Kind == Expr::Kind::MethodCall)
+        {
+            if (k_ConcreteHint(x))
+            {
+                return false;
+            }
+            if (Aborted())
+            {
+                return true;
+            }
+        }
+        if (x->m_Kind == Expr::Kind::Binary && x->m_Args.size() == 2)
+        {
+            const auto& op = x->m_Text;
+            if (op == "<<" || op == ">>")
+            {
+                return self(x->m_Args[0]);
+            }
+            if (op != "&&" && op != "||" && op != "==" && op != "!=" && op != "<" && op != "<=" && op != ">" &&
+                op != ">=" && op != "??")
+            {
+                return self(x->m_Args[0]) && self(x->m_Args[1]);
+            }
+        }
+        return std::ranges::any_of(x->m_Args,
+                                   [&](const E& a)
+                                   {
+                                       return self(a);
+                                   });
+    };
+    if (!k_HasUnguidedNumber(e))
+    {
+        return !Aborted();
+    }
+    if (Aborted())
+    {
+        return false;
     }
     const Expr* base = e.Get();
     while ((base->m_Kind == Expr::Kind::Member || base->m_Kind == Expr::Kind::Dereference ||

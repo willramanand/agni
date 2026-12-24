@@ -3914,6 +3914,26 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             return false;
         };
+        const auto k_StripOuterHint = [](const std::optional<Type>& opt) -> const Type*
+        {
+            if (!opt)
+            {
+                return nullptr;
+            }
+            const Type* cur = &*opt;
+            while (cur->Reference() && cur->m_Element && !(cur->Slice() && cur->m_Form == Type::Form::SharedReference))
+            {
+                cur = cur->m_Element.get();
+            }
+            return cur;
+        };
+        const auto k_IsOptOrSliceHint = [&](const std::optional<Type>& opt) -> bool
+        {
+            const Type* cur = k_StripOuterHint(opt);
+            return cur && (cur->m_Form == Type::Form::Optional ||
+                           (cur->Slice() && cur->m_Form == Type::Form::SharedReference));
+        };
+        const bool k_RawOptOrSlice = k_IsOptOrSliceHint(a) || k_IsOptOrSliceHint(b);
         if (a && k_UnboundHintParam(*a))
         {
             a.reset();
@@ -3956,31 +3976,37 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         // `T.Output`) beside an untyped number literal is checked first and types the
         // literal (`sum(f, f) != 4.0` with f: f32 compares f32), instead of the f64 / i32
         // literal fallback.
+        const auto k_Number = [&](const E& x)
+        {
+            return IsFloatingLiteral(x) || (x->m_Kind == Expr::Kind::Integer && x->m_Literal == Expr::Literal::Number);
+        };
+        const bool k_FirstNumber = k_Number(e->m_Args[0]);
+        const bool k_SecondNumber = k_Number(e->m_Args[1]);
         std::array<bool, 2> checked{};
         if (!logical && !a && !b && (compare || !expected || !expected->Numeric()))
         {
-            const auto k_Number = [&](const E& x)
-            {
-                return IsFloatingLiteral(x) ||
-                       (x->m_Kind == Expr::Kind::Integer && x->m_Literal == Expr::Literal::Number);
-            };
-            const bool k_First = k_Number(e->m_Args[0]);
-            const bool k_Second = k_Number(e->m_Args[1]);
             // `1 + 2 == 3.0` and `id(2) == 2.0` have no hint only because their literals
             // default later; a pre-check would default them to i32 before the float literal
             // is seen (checkable_first).
-            if (k_First != k_Second && CheckableFirst(e->m_Args[k_First ? 1 : 0]))
+            if (k_FirstNumber != k_SecondNumber && CheckableFirst(e->m_Args[k_FirstNumber ? 1 : 0]))
             {
-                const size_t k_Other = k_First ? 1 : 0;
+                const size_t k_Other = k_FirstNumber ? 1 : 0;
                 Expression(e->m_Args[k_Other]);
                 if (Aborted())
                 {
                     return;
                 }
                 checked[k_Other] = true;
-                if (e->m_Args[k_Other]->m_Type.Numeric())
+                const Type& preType = e->m_Args[k_Other]->m_Type;
+                if (preType.Numeric() || preType.Pointer() || preType.Character() ||
+                    (preType.m_Form == Type::Form::Named && preType.m_Name == "bool"))
                 {
-                    (k_Other == 0 ? a : b) = e->m_Args[k_Other]->m_Type;
+                    (k_Other == 0 ? a : b) = preType;
+                }
+                if (!compare && !logical && preType.Pointer())
+                {
+                    PointerOperator(e->m_Span);
+                    return;
                 }
             }
         }
@@ -4029,19 +4055,6 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                                 DisplayType(otherType) + "'; " + k_Hint,
                             e->m_Span);
         };
-        const auto k_StripOuterHint = [](const std::optional<Type>& opt) -> const Type*
-        {
-            if (!opt)
-            {
-                return nullptr;
-            }
-            const Type* cur = &*opt;
-            while (cur->Reference() && cur->m_Element && !(cur->Slice() && cur->m_Form == Type::Form::SharedReference))
-            {
-                cur = cur->m_Element.get();
-            }
-            return cur;
-        };
         const Type* aEq = k_StripOuterHint(a);
         const Type* bEq = k_StripOuterHint(b);
         if (!logical && (op == "==" || op == "!=") && aEq && bEq &&
@@ -4059,8 +4072,11 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             return x->m_Kind == Expr::Kind::Call || x->m_Kind == Expr::Kind::MethodCall;
         };
-        const bool k_UnhintedEqCalls =
-            !logical && (op == "==" || op == "!=") && !a && !b && (k_IsCall(e->m_Args[0]) || k_IsCall(e->m_Args[1]));
+        // FR-889: avoid bypassing `target` when one side is an untyped number literal and
+        // neither raw hint is an optional/slice (so `id(2) == 2.0` still gets `f64`).
+        const bool k_UnhintedEqCalls = !logical && (op == "==" || op == "!=") && !a && !b &&
+                                       (k_IsCall(e->m_Args[0]) || k_IsCall(e->m_Args[1])) &&
+                                       (k_RawOptOrSlice || k_FirstNumber == k_SecondNumber);
         if (!checked[0])
         {
             // A shifted Simd keeps the Simd target (operand_target gives a shift operand
@@ -4077,6 +4093,17 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             if (Aborted())
             {
                 return;
+            }
+        }
+        const bool k_LhsCheckedUnhinted = k_UnhintedEqCalls && !checked[0];
+        if (k_LhsCheckedUnhinted)
+        {
+            const Type& lhsType = e->m_Args[0]->m_Type;
+            if (lhsType.Numeric() || lhsType.Character() || lhsType.Pointer() ||
+                (lhsType.m_Form == Type::Form::Named && lhsType.m_Name == "bool"))
+            {
+                a = lhsType;
+                target = lhsType;
             }
         }
         if (!checked[1])
@@ -4101,12 +4128,31 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         if (e->m_Args[0]->m_Type.Pointer() || e->m_Args[1]->m_Type.Pointer())
         {
             // Pointer compare = address compare (icmp on ptr, unsigned order;
-            // history.md#raw-memory Provenance lowering). Both sides were checked against one
+            // history.md#raw-memory Provenance lowering). Both sides must match one
             // pointer type.
             if (!compare)
             {
                 PointerOperator(e->m_Span);
                 return;
+            }
+            const Type k_PtrTarget = target.Pointer()                 ? target
+                                     : e->m_Args[0]->m_Type.Pointer() ? e->m_Args[0]->m_Type
+                                                                      : e->m_Args[1]->m_Type;
+            if (!(e->m_Args[0]->m_Type == k_PtrTarget))
+            {
+                Coerce(e->m_Args[0], k_PtrTarget);
+                if (Aborted())
+                {
+                    return;
+                }
+            }
+            if (!(e->m_Args[1]->m_Type == k_PtrTarget))
+            {
+                Coerce(e->m_Args[1], k_PtrTarget);
+                if (Aborted())
+                {
+                    return;
+                }
             }
             e->m_Type = Type{"bool"};
             break;
@@ -4240,6 +4286,27 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             FailNonthrowing(m_S, "E0102", "operator requires integers", e->m_Span);
             return;
+        }
+        const bool k_ScalarTarget =
+            target.Numeric() || target.Character() || (target.m_Form == Type::Form::Named && target.m_Name == "bool");
+        if (k_ScalarTarget)
+        {
+            if ((k_LhsCheckedUnhinted || checked[0]) && !(e->m_Args[0]->m_Type == target))
+            {
+                Coerce(e->m_Args[0], target);
+                if (Aborted())
+                {
+                    return;
+                }
+            }
+            if (checked[1] && !(e->m_Args[1]->m_Type == target))
+            {
+                Coerce(e->m_Args[1], target);
+                if (Aborted())
+                {
+                    return;
+                }
+            }
         }
         e->m_Type = logical || compare ? Type{"bool"} : target;
         if (e->m_Args[0]->m_Constant && e->m_Args[1]->m_Constant)
