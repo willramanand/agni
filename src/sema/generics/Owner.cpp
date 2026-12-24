@@ -541,6 +541,16 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f, Source*
         {
             copy.m_Ref = false;
         }
+        // FR-887: fail-closed allowlist of sealed Result methods that never drop `T`
+        // (preserving `ref T` / `ref E`); `err`, `unwrap_or`, and any future methods stay non-linear.
+        if (k_Sealed == SealedOwner::Result && copy.m_Name == "T" && f.m_OwnerBounds.empty() &&
+            (f.m_Name == "Result.is_ok" || f.m_Name == "Result.is_err" || f.m_Name == "Result.ok" ||
+             f.m_Name == "Result.unwrap_or_else" || f.m_Name == "Result.expect" || f.m_Name == "Result.map_err" ||
+             f.m_Name == "Result.or_err" || f.m_Name == "Result.map" || f.m_Name == "Result.and_then" ||
+             f.m_Name == "Result.or_else"))
+        {
+            copy.m_Linear = true;
+        }
         generics.push_back(std::move(copy));
         self->push_back(TypeArgument{Type{p.m_Name}, nullptr, p.m_Span});
     }
