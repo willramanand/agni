@@ -896,11 +896,12 @@ fn work_call_args(bit_u64: u64, bit_u32: u32, bit_u8: u8) {
 }
 
 @codegen::noinline
-fn work_narrow_place(bits_u8: u8, bit_u32: u32) {
-    let r1: u8 = bits_u8 & ~(1 << bit_u32);
-    let r2: u8 = ~(1 << bit_u32) & bits_u8;
-    assert(r1 == 0xF7);
-    assert(r2 == 0xF7);
+fn work_explicit_and_mixed(link: u32, mask: u32, wide: u64, b1: u8, b2: u8) {
+    assert(take_usize((link & ~mask) as usize) == 8);
+    assert(take_usize(link & ~(mask as usize)) == 8);
+    assert(take_u64((b1 & ~b2) as u64) == 8);
+    let mix: u64 = ~(mask | wide);
+    assert(mix == ~((mask as u64) | wide));
 }
 
 @codegen::noinline
@@ -926,14 +927,37 @@ fn work_seq18_wider_peer(flags: u8, small: u8, bit_u32: u32, bit_u64: u64, bit_i
 }
 
 @codegen::noinline
-fn work_same_width_and(link: u32, mask: u32, b1: u8, b2: u8) {
-    assert(take_usize(link & ~mask) == 8);
-    assert(take_usize(~mask & link) == 8);
-    let w: u64 = link & ~mask;
-    assert(w == 8);
-    let w2: u64 = ~mask & link;
-    assert(w2 == 8);
-    assert(take_u64(b1 & ~b2) == 8);
+fn work_seq19_signed_not_shift(flags_i32: i32, flags_i8: i8, bit_u32: u32, bit_u64: u64, bit_i32: i32) {
+    let a: i64 = ~(flags_i32 | 1 << bit_u32);
+    let b: i64 = ~(1 << bit_u32 | flags_i32);
+    let c: i64 = ~(flags_i32 | (1 << bit_u32));
+    let d: i64 = ~(flags_i32 ^ 1 << bit_u32);
+    let e: i64 = ~(flags_i32 + (1 << bit_u32));
+    let f: i64 = -(flags_i32 | 1 << bit_u32);
+    assert(a == -2147483650);
+    assert(b == -2147483650);
+    assert(c == -2147483650);
+    assert(d == -2147483650);
+    assert(e == -2147483650);
+    assert(f == -2147483649);
+
+    let hi_a: i64 = ~(flags_i32 | 1 << (40 as u32));
+    let hi_b: i64 = ~(1 << (40 as u32) | flags_i32);
+    let hi_c: i64 = ~(flags_i32 | 1 << bit_u64);
+    let hi_d: i64 = ~(1 << bit_u64 | flags_i32);
+    assert(hi_a == -1099511627778);
+    assert(hi_b == -1099511627778);
+    assert(hi_c == -1099511627778);
+    assert(hi_d == -1099511627778);
+
+    let s8_a: i64 = ~(flags_i8 | 1 << (7 as u32));
+    let s8_b: i64 = ~(1 << (7 as u32) | flags_i8);
+    let s8_c: i64 = ~(flags_i8 | 1 << bit_i32);
+    let s8_hi: i64 = ~(flags_i8 | 1 << bit_u64);
+    assert(s8_a == -130);
+    assert(s8_b == -130);
+    assert(s8_c == -130);
+    assert(s8_hi == -1099511627778);
 }
 
 fn main() {
@@ -945,9 +969,9 @@ fn main() {
     work_convert(5);
     work_interp(40, 5);
     work_call_args(40, 40, 5);
-    work_narrow_place(0xFF, 3);
+    work_explicit_and_mixed(13, 5, 0x0000_0001_0000_0000, 13, 5);
     work_seq18_wider_peer(0xA5, 200, 5, 40, 5);
-    work_same_width_and(13, 5, 13, 5);
+    work_seq19_signed_not_shift(1, 1, 31, 40, 7);
 }
 """
         for release in (False, True):
@@ -996,6 +1020,39 @@ fn main() {
             (
                 "mixed_u64_u32",
                 "fn f(wide_u64: u64, mask_u32: u32): u64 { return wide_u64 & ~mask_u32; }\n",
+            ),
+            (
+                "same_width_u32_and_not_into_usize",
+                "fn take_usize(v: usize): usize { return v; }\n"
+                "fn f(link: u32, mask: u32): usize { return take_usize(link & ~mask); }\n",
+            ),
+            (
+                "narrower_u8_and_not_u16_into_u64",
+                "fn f(p8: u8, p16: u16): u64 { return p8 & ~p16; }\n",
+            ),
+            (
+                "shift_widened_u8_by_u32_count",
+                "fn f(flags: u8, bit: u32): u32 { return ~(flags << bit); }\n",
+            ),
+            (
+                "shift_widened_u8_let_no_place",
+                "fn f(flags: u8, bit: u32): u32 { let x = ~(flags << bit); return x; }\n",
+            ),
+            (
+                "u32_or_shift_in_u64_lhs",
+                "fn f(flags: u32, bit: u32): u64 { return ~(flags | 1 << bit); }\n",
+            ),
+            (
+                "u32_or_shift_in_u64_rhs",
+                "fn f(flags: u32, bit: u32): u64 { return ~(1 << bit | flags); }\n",
+            ),
+            (
+                "u8_or_neg1_in_i64",
+                "fn f(b: u8): i64 { return ~(b | -1); }\n",
+            ),
+            (
+                "null_coalesce_u8_in_u64",
+                "fn f(b: u8): u64 { return ~(null ?? b); }\n",
             ),
         ]
         for name, body in rejected_cases:

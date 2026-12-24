@@ -27,35 +27,6 @@ namespace Agni
 
 namespace
 {
-auto ContainsBitNot(const Expr& e) -> bool
-{
-    if (e.m_Kind == Expr::Kind::Unary && e.m_Text == "~")
-    {
-        return true;
-    }
-    if (e.m_Kind == Expr::Kind::Unary || e.m_Kind == Expr::Kind::Binary)
-    {
-        for (const auto& arg : e.m_Args)
-        {
-            if (arg && ContainsBitNot(*arg))
-            {
-                return true;
-            }
-        }
-    }
-    else if (e.m_Kind == Expr::Kind::Match)
-    {
-        for (const auto& arm : e.m_Arms)
-        {
-            if (arm && arm->m_Expr && ContainsBitNot(*arm->m_Expr))
-            {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 auto AssociatedFnForSelf(const Module& module, const Function* current) -> const Function*
 {
     if (module.m_LanguageMode != LanguageMode::Beta2026 || !current)
@@ -3589,33 +3560,6 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             target = Type{"bool"};
         }
-        else if (e->m_Text == "~")
-        {
-            if (expected && expected->Numeric() && IsUntypedNumericExpr(*e->m_Args[0]))
-            {
-                target = *expected;
-            }
-            else
-            {
-                const auto k_OpHint = Hint(e->m_Args[0]);
-                if (Aborted())
-                {
-                    return;
-                }
-                if (k_OpHint && (k_OpHint->Integer() || k_OpHint->Simd()))
-                {
-                    target = *k_OpHint;
-                }
-                else if (expected && expected->Numeric())
-                {
-                    target = *expected;
-                }
-                else
-                {
-                    target = k_OpHint.value_or(Type{IsFloatingLiteral(e->m_Args[0]) ? "f64" : "i32"});
-                }
-            }
-        }
         else if (expected && expected->Numeric())
         {
             target = *expected;
@@ -3675,6 +3619,92 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             FailNonthrowing(m_S, "E0102", "bitwise complement requires an integer", e->m_Span);
             return;
+        }
+        if (e->m_Text == "~")
+        {
+            // Post-typing check only (never alters any type or value): reject implicit
+            // widening of a narrower unsigned operand below `~` because `widen(~x) != ~widen(x)`.
+            std::optional<Type> widenedFrom;
+            bool sawConcreteAtTarget = false;
+            const auto k_Walk = [&](this const auto& self, const E& node) -> void
+            {
+                if (!node)
+                {
+                    return;
+                }
+                if (node->m_Kind == Expr::Kind::Integer && node->m_Literal == Expr::Literal::Number)
+                {
+                    return;
+                }
+                if (node->m_Kind == Expr::Kind::Cast && node->m_Args.size() == 1 && node->m_Args[0] &&
+                    node->m_Span.m_Start == node->m_Args[0]->m_Span.m_Start &&
+                    node->m_Span.m_End == node->m_Args[0]->m_Span.m_End)
+                {
+                    const Type& from = node->m_Args[0]->m_Type;
+                    if (from.Integer() && !from.SignedInt() && Widens(from, node->m_Type))
+                    {
+                        if (!widenedFrom || Widens(*widenedFrom, from))
+                        {
+                            widenedFrom = from;
+                        }
+                    }
+                    return;
+                }
+                if (node->m_Kind == Expr::Kind::Unary &&
+                    (node->m_Text == "~" || node->m_Text == "-" || node->m_Text == "-%" || node->m_Text == "+") &&
+                    node->m_Args.size() == 1)
+                {
+                    self(node->m_Args[0]);
+                    return;
+                }
+                if (node->m_Kind == Expr::Kind::Binary && node->m_Args.size() == 2)
+                {
+                    if (node->m_Text == "??" && node->m_Args[0] && node->m_Args[0]->m_Kind == Expr::Kind::Null)
+                    {
+                        self(node->m_Args[1]);
+                        return;
+                    }
+                    if (node->m_Text == "<<" || node->m_Text == ">>")
+                    {
+                        self(node->m_Args[0]);
+                        return;
+                    }
+                    if (node->m_Text == "+" || node->m_Text == "-" || node->m_Text == "*" || node->m_Text == "/" ||
+                        node->m_Text == "%" || node->m_Text == "+%" || node->m_Text == "-%" || node->m_Text == "*%" ||
+                        node->m_Text == "&" || node->m_Text == "|" || node->m_Text == "^")
+                    {
+                        self(node->m_Args[0]);
+                        self(node->m_Args[1]);
+                        return;
+                    }
+                }
+                if (node->m_Kind == Expr::Kind::Match)
+                {
+                    for (const auto& arm : node->m_Arms)
+                    {
+                        if (arm && arm->m_Expr)
+                        {
+                            self(arm->m_Expr);
+                        }
+                    }
+                    return;
+                }
+                if (node->m_Type == e->m_Type)
+                {
+                    sawConcreteAtTarget = true;
+                }
+            };
+            k_Walk(e->m_Args[0]);
+            if (widenedFrom && !sawConcreteAtTarget)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "cannot implicitly widen bitwise complement '~' from '" + DisplayType(*widenedFrom) +
+                                    "' to '" + DisplayType(e->m_Type) + "'; write '(~x) as " + DisplayType(e->m_Type) +
+                                    "' to zero-extend after inverting or '~(x as " + DisplayType(e->m_Type) +
+                                    ")' to widen before inverting",
+                                e->m_Span);
+                return;
+            }
         }
         if (e->m_Text == "-%" && !e->m_Type.Integer())
         {
@@ -3851,19 +3881,6 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             b.reset();
         }
-        const bool k_LeftUntyped = IsUntypedNumericExpr(*e->m_Args[0]);
-        const bool k_RightUntyped = IsUntypedNumericExpr(*e->m_Args[1]);
-        if (!logical && !shift && !compare && expected && expected->Numeric())
-        {
-            if (k_LeftUntyped && !(a && a->Simd()))
-            {
-                a.reset();
-            }
-            if (k_RightUntyped && !(b && b->Simd()))
-            {
-                b.reset();
-            }
-        }
         {
             // fix-distinct-eq nit: look through references like operator_call (`&D == &D`).
             auto pointee = a ? a : b;
@@ -3937,14 +3954,6 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         if (!logical && !(a && a->Simd()) && b && b->Simd())
         {
             target = *b; // `s * v`: the Simd operand sets the type
-        }
-        const bool k_LeftBitNot = e->m_Args[0]->m_Kind == Expr::Kind::Unary && e->m_Args[0]->m_Text == "~";
-        const bool k_RightBitNot = e->m_Args[1]->m_Kind == Expr::Kind::Unary && e->m_Args[1]->m_Text == "~";
-        if (op == "&" && expected && expected->Integer() && a && b && *a == *b && a->Integer() && !a->SignedInt() &&
-            Widens(*a, *expected) && !k_LeftUntyped && !k_RightUntyped && k_LeftBitNot != k_RightBitNot &&
-            !ContainsBitNot(*(k_LeftBitNot ? e->m_Args[1] : e->m_Args[0])))
-        {
-            target = *a;
         }
         // H7.7f (D909 overruled): beside a Simd operand, the other operand is a Simd of
         // the same type or a scalar of its lane type, so an untyped literal takes the lane

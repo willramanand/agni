@@ -1018,7 +1018,7 @@ auto Checker::HintUncached(const E& e) -> std::optional<Type>
         {
             return {};
         }
-        if (k_Op != "<<" && k_Op != ">>" && a && b && (Widens(*a, *b) || Widens(*b, *a)))
+        if (a && b && (Widens(*a, *b) || Widens(*b, *a)))
         {
             return Widens(*a, *b) ? b : a; // D935: the operand the other widens into
         }
