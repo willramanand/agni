@@ -1345,8 +1345,8 @@ fn main(): i32 { return S { v: 0 }.ping(); }
                 self.build_and_run_file(target, cache=self.cache, language="2026", expected_rc=0, suffix=f"_{fixture.stem}")
 
         # Representative multi-file rehearsal with already-migrated Beta2026 examples
-        arith_text = (EXAMPLES_DIR / "arithmetic.agni").read_text(encoding="utf-8")
-        enums_text = (EXAMPLES_DIR / "borrowed-enums.agni").read_text(encoding="utf-8")
+        arith_text = (EXAMPLES_DIR / "basics" / "types_casts.agni").read_text(encoding="utf-8")
+        enums_text = (EXAMPLES_DIR / "data" / "enums_match.agni").read_text(encoding="utf-8")
         multi_proj, multi_files = self.write_project(
             "m06_examples",
             {
@@ -1375,8 +1375,8 @@ fn main(): i32 { return S { v: 0 }.ping(); }
         )
         self.assertEqual(json.loads(second_multi.stdout)["applied_fixes"], 0)
 
-        self.build_and_run_file(multi_files["src/main.agni"], cache=self.cache, language="2026", expected_rc=30, suffix="_arith")
-        self.build_and_run_file(multi_files["src/borrowed_enums.agni"], cache=self.cache, language="2026", expected_rc=42, suffix="_enums")
+        self.build_and_run_file(multi_files["src/main.agni"], cache=self.cache, language="2026", expected_rc=0, suffix="_arith")
+        self.build_and_run_file(multi_files["src/borrowed_enums.agni"], cache=self.cache, language="2026", expected_rc=0, suffix="_enums")
 
     # ------------------------------------------------------------------
     # V12: Parameter default tooling (fmt, rename, doc JSON, LSP sig, recovery)

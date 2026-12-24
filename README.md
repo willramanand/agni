@@ -8,7 +8,7 @@
 The `agni` executable checks types, ownership, borrowing and error handling. It also builds native programs,
 manages packages, formats source and runs the language server.
 
-The [language specification](docs/Agni_Language_Spec.md) is the normative authority. For day-to-day learning and API lookup, see the [Programmer's Manual](docs/manual/README.md), [Agent Guide](docs/agents/agni-for-agents.md), [Standard Library Index](docs/std-index.md), [decision index](docs/ledger.md), and [historical designs](docs/history.md).
+The [language specification](docs/Agni_Language_Spec.md) is the normative authority. New to Agni? Start with the [Language Tour](docs/tour/README.md) or browse the [concise feature examples](examples/README.md). For deep technical reference and API lookup, see the [Technical Manual](docs/manual/README.md), [Agent Guide](docs/agents/agni-for-agents.md), [Standard Library Index](docs/std-index.md), [decision index](docs/ledger.md), and [historical designs](docs/history.md).
 
 ## Get started
 
@@ -38,7 +38,7 @@ Use [`agni fmt --check`](docs/manual/02-toolchain.md#agni-fmt) to check formatti
 
 - **Default-private modules**: Declarations and fields are private unless marked `pub`. Module paths and type-level members (`Type::new()`, `Enum::variant`, `T::Item`) use `::`; fields and instance methods use `.`.
 - **Explicit imports**: `import library::Value;` and `import library::read as read_value;` resolve module members cleanly with [executable import fixtures](examples/imports/README.md).
-- **Ownership, borrowing & `ref struct`**: Explicit `from` lifetimes, [`ref struct`](docs/manual/06-borrowing.md) borrowed fields, borrowed enum matching ([example](examples/borrowed-enums.agni)), and explicit `Result` propagation including borrowed errors ([direct](examples/returned-borrows.agni), [fallible](examples/borrowed-results.agni), [manual](docs/manual/09-errors.md#borrowing-a-result)).
+- **Ownership, borrowing & `ref struct`**: Explicit `from` lifetimes, [`ref struct`](docs/manual/06-borrowing.md) borrowed fields ([example](examples/memory/ref_struct.agni)), enum matching ([example](examples/data/enums_match.agni)), and explicit `Result` propagation including borrowed returns ([borrowing](examples/memory/borrowing_from.agni), [errors](examples/errors/fails_try.agni), [manual](docs/manual/09-errors.md#borrowing-a-result)).
 - **Target conditions**: `@target::os`, `@target::arch`, `@target::family`, `@target::feature`, `@build::profile`, and `@build::feature` ([Targets](docs/manual/12-targets.md)).
 
 ## Feature support

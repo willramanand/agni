@@ -167,8 +167,8 @@ status = "stable"
 targets = ["*"]
 stages = "frontend"
 diagnostics = ["E0102", "E0104", "E0106", "E0501"]
-evidence = ["tour::constants", "types::wide", "types::floats", "types::cast", "types::wrap_byte",
-    "examples/scalars.agni", "tests/features/values.agni"]
+evidence = ["types::wide", "types::floats", "types::cast", "types::wrap_byte",
+    "examples/basics/types_casts.agni", "tests/features/values.agni"]
 negative = [
     { test = "tour::immutable", code = "E0104" },
     { test = "types::constant", code = "E0501" },
@@ -184,11 +184,10 @@ status = "stable"
 targets = ["*"]
 stages = "frontend"
 diagnostics = ["E0105", "E0107", "E0108", "E0815", "E0910", "E0911", "E0912", "E0913", "E0102"]
-evidence = ["tour::control", "tour::sum", "tour::labels", "tour::never_result"]
+evidence = ["tour::eval_and_flow", "examples/basics/control_flow.agni"]
 negative = [
     { test = "tour::unused_label", code = "E0912" },
     { test = "tour::never_returns", code = "E0815" },
-    { test = "tour::truthiness", code = "E0102" },
 ]
 
 [feature.native_linking]
@@ -244,7 +243,7 @@ status = "stable"
 targets = ["*"]
 stages = "frontend"
 diagnostics = ["E0103"]
-evidence = ["examples/structs.agni", "structs::basics"]
+evidence = ["examples/data/structs_methods.agni", "structs::basics"]
 negative = [
     { test = "structs::missing", code = "E0103" },
 ]
@@ -258,7 +257,7 @@ status = "stable"
 targets = ["*"]
 stages = "frontend"
 diagnostics = ["E0104"]
-evidence = ["structs::methods", "examples/returned-borrows.agni"]
+evidence = ["structs::methods", "examples/memory/borrowing_from.agni"]
 negative = [
     { test = "structs::receiver", code = "E0104" },
 ]
@@ -272,7 +271,7 @@ status = "stable"
 targets = ["*"]
 stages = "frontend"
 diagnostics = ["E0102"]
-evidence = ["optionals::basics", "optionals::compare", "examples/optionals.agni", "tests/features/values.agni"]
+evidence = ["optionals::basics", "optionals::compare", "examples/data/optionals.agni", "tests/features/values.agni"]
 negative = [
     { test = "optionals::unwrap", code = "E0102" },
     { test = "optionals::compare_raw", code = "E0102" },
@@ -288,7 +287,7 @@ targets = ["*"]
 stages = "frontend"
 owner = "src/borrow/Access.cpp"
 diagnostics = ["E0202", "E0204", "E0902"]
-evidence = ["borrowing::basics", "borrowing::last_use", "examples/references.agni",
+evidence = ["borrowing::basics", "borrowing::last_use", "examples/memory/borrowing_from.agni",
     "borrowing::items_mut"]
 negative = [
     { test = "borrowing::conflict", code = "E0202" },
@@ -305,7 +304,7 @@ targets = ["*"]
 stages = "frontend"
 owner = "src/borrow/ReturnLoans.cpp"
 diagnostics = ["E0204", "E0212", "E0202"]
-evidence = ["borrowing::from_input", "borrowing::two_sources", "examples/returned-borrows.agni",
+evidence = ["borrowing::from_input", "borrowing::two_sources", "examples/memory/borrowing_from.agni",
     "tests/features/values.agni"]
 negative = [
     { test = "borrowing::wrong_source", code = "E0204" },
@@ -339,7 +338,7 @@ stages = "frontend"
 owner = "src/borrow/Moves.cpp"
 diagnostics = ["E0201", "E0203", "E0205", "E0206"]
 evidence = ["ownership::basics", "ownership::partial", "ownership::return_field",
-    "examples/ownership.agni", "tests/features/values.agni"]
+    "examples/memory/ownership_move.agni", "tests/features/values.agni"]
 negative = [
     { test = "ownership::implicit", code = "E0205" },
     { test = "ownership::after_move", code = "E0201" },
@@ -357,7 +356,7 @@ targets = ["*"]
 stages = "frontend"
 owner = "src/lowering/Statements.cpp"
 diagnostics = ["E0210", "E0303", "E0810", "E0206"]
-evidence = ["cleanup::destructor", "cleanup::order", "examples/cleanup.agni"]
+evidence = ["cleanup::destructor", "cleanup::order", "examples/memory/defer_drop.agni"]
 negative = [
     { test = "cleanup::no_partial", code = "E0206" },
 ]
@@ -386,7 +385,7 @@ status = "stable"
 targets = ["*"]
 stages = "frontend"
 diagnostics = ["E0310", "E0311", "E0312", "E0313"]
-evidence = ["enums::basics", "enums::matching", "enums::borrowed_match", "examples/borrowed-enums.agni"]
+evidence = ["enums::basics", "enums::matching", "enums::borrowed_match", "examples/data/enums_match.agni"]
 negative = [
     { test = "enums::exhaustive", code = "E0310" },
 ]
@@ -400,7 +399,7 @@ targets = ["*"]
 stages = "frontend"
 owner = "src/Checker.cpp"
 diagnostics = ["E0901"]
-evidence = ["examples/borrowed-results.agni", "enums::values", "tests/features/values.agni"]
+evidence = ["examples/errors/fails_try.agni", "enums::values", "tests/features/values.agni"]
 negative = [
     { test = "enums::match_break", code = "E0901", limit = "A block arm of a value match cannot exit with break." },
 ]
@@ -415,8 +414,8 @@ status = "stable"
 targets = ["*"]
 stages = "frontend"
 diagnostics = ["E0301", "E0302", "E0304", "E0305"]
-evidence = ["errors::basics", "examples/results.agni", "examples/nested-results.agni",
-    "examples/aggregate-results.agni", "errors::wrapping"]
+evidence = ["errors::basics", "examples/errors/fails_try.agni", "examples/errors/error_wrapping.agni",
+    "examples/errors/result_methods.agni", "errors::wrapping"]
 negative = [
     { test = "errors::unhandled", code = "E0301" },
     { test = "errors::try_outside", code = "E0302" },
@@ -433,7 +432,7 @@ targets = ["*"]
 stages = "frontend"
 owner = "src/borrow/ReturnLoans.cpp"
 diagnostics = ["E0301"]
-evidence = ["errors::inspect", "examples/borrowed-results.agni"]
+evidence = ["errors::inspect", "examples/errors/fails_try.agni"]
 negative = [
     { test = "errors::inspect_unhandled", code = "E0301" },
 ]
@@ -477,7 +476,7 @@ targets = ["*"]
 stages = "frontend"
 owner = "src/Checker.cpp"
 diagnostics = ["E0901", "E0501", "E0124"]
-evidence = ["examples/arrays_views.agni", "arrays::basics", "arrays::views", "arrays::owned", "arrays::params"]
+evidence = ["examples/data/arrays_slices.agni", "arrays::basics", "arrays::views", "arrays::owned", "arrays::params"]
 negative = [
     { test = "arrays::linear_array", code = "E0901", limit = "Fixed arrays cannot store linear elements." },
 ]
