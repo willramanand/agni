@@ -233,14 +233,19 @@ fn main() {
 '''
         bad_enum = r'''module main;
 import std::ops::Clone;
+import std::string::String;
+
+struct NoClone {
+    pub label: String;
+}
 
 enum BadEnum: Clone {
     a,
-    b,
+    b(NoClone),
 }
 
 fn main() {
-    let e = BadEnum::a;
+    let e = BadEnum::b(NoClone { label: String::from("x") });
     let _c = e.clone();
 }
 '''

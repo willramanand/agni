@@ -272,10 +272,10 @@ status = "stable"
 targets = ["*"]
 stages = "frontend"
 diagnostics = ["E0102"]
-evidence = ["optionals::basics", "examples/optionals.agni", "tests/features/values.agni"]
+evidence = ["optionals::basics", "optionals::compare", "examples/optionals.agni", "tests/features/values.agni"]
 negative = [
     { test = "optionals::unwrap", code = "E0102" },
-    { test = "optionals::compare", code = "E0102" },
+    { test = "optionals::compare_raw", code = "E0102" },
 ]
 
 [feature.shared_references]
