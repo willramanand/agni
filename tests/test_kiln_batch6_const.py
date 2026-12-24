@@ -856,7 +856,7 @@ fn main() {
 """
         self._assert_check_err("t06c_vec3_wire_over", code_over, codes={"E0835"})
 
-    # --- Kiln SEQ 14 / FR-697: Re-export vs same-name submodule ---
+    # --- Re-export vs same-name submodule (submodule wins non-pub imports) ---
 
     def test_fr697_reexport_vs_same_name_submodule(self) -> None:
         ws = self.tmp / "fr697_ws"
@@ -906,24 +906,23 @@ fn main() {
 
         cases = (
             (
-                "grouped_reexport_and_submodule_member",
+                "grouped_and_explicit_member",
                 """module main;
 import dep::{reach};
 import dep::reach::helper;
 
 fn main() {
-    assert(reach() == 1);
-    assert(helper() == 2);
+    assert(reach::reach() == 1 && helper() == 2);
 }
 """,
             ),
             (
-                "nongrouped_reexport_fn",
+                "submodule_member_calls",
                 """module main;
 import dep::reach;
 
 fn main() {
-    assert(reach() == 1);
+    assert(reach::reach() == 1 && reach::helper() == 2);
 }
 """,
             ),
@@ -934,17 +933,6 @@ import dep2::sub;
 
 fn main() {
     assert(sub::val() == 7);
-}
-""",
-            ),
-            (
-                "both_uses",
-                """module main;
-import dep::reach;
-
-fn main() {
-    assert(reach() == 1);
-    assert(reach::helper() == 2);
 }
 """,
             ),
@@ -985,6 +973,18 @@ fn main() {
                 msg=f"{label} run exit={run.returncode}:\n{run.stdout}\n{run.stderr}",
             )
 
+        main_path.write_text(
+            "module main;\nimport dep::reach;\nfn main() { assert(reach() == 1); }\n",
+            encoding="utf-8",
+        )
+        chk_neg, data_neg = self._check_manifest_json(manifest)
+        report_neg = (
+            json.loads(data_neg["compiler_report_json"])
+            if isinstance(data_neg.get("compiler_report_json"), str)
+            else data_neg
+        )
+        self._assert_diags("plain_call_refused_as_module", chk_neg, report_neg, codes={"E0100"})
+
     # --- Submodule vs same-name parent export import resolution ---
 
     def _run_import_case(
@@ -993,6 +993,7 @@ fn main() {
         files: dict[str, str],
         *,
         run_binary: bool = True,
+        expect_err_codes: set[str] | None = None,
     ) -> None:
         base = f"submod_import/{name}"
         self._write(
@@ -1007,6 +1008,9 @@ fn main() {
         assert main_path is not None
 
         chk, data = self._check_json(main_path)
+        if expect_err_codes is not None:
+            self._assert_diags(name, chk, data, codes=expect_err_codes)
+            return
         self.assertEqual(
             chk.returncode,
             0,
@@ -1036,7 +1040,7 @@ fn main() {
         )
         child_two = "module kdf::mix;\npub fn two(x: i32): i32 { return x + 1; }\n"
 
-        cases: tuple[tuple[str, dict[str, str], bool], ...] = (
+        cases: tuple[tuple[str, dict[str, str], bool, set[str] | None], ...] = (
             (
                 "std_alias",
                 {
@@ -1047,6 +1051,7 @@ fn main() {
                     ),
                 },
                 False,
+                None,
             ),
             (
                 "std_no_alias",
@@ -1058,6 +1063,7 @@ fn main() {
                     ),
                 },
                 False,
+                None,
             ),
             (
                 "child_alias",
@@ -1071,6 +1077,7 @@ fn main() {
                     "kdf/mix": child,
                 },
                 True,
+                None,
             ),
             (
                 "child_alias_other",
@@ -1084,6 +1091,7 @@ fn main() {
                     "kdf/mix": child,
                 },
                 True,
+                None,
             ),
             (
                 "child_alias_function",
@@ -1096,7 +1104,8 @@ fn main() {
                     "kdf": parent,
                     "kdf/mix": child,
                 },
-                True,
+                False,
+                {"E0100"},
             ),
             (
                 "child_no_alias",
@@ -1110,6 +1119,7 @@ fn main() {
                     "kdf/mix": child,
                 },
                 True,
+                None,
             ),
             (
                 "child_no_function",
@@ -1123,6 +1133,7 @@ fn main() {
                     "kdf/mix": child,
                 },
                 True,
+                None,
             ),
             (
                 "both_uses",
@@ -1135,7 +1146,8 @@ fn main() {
                     "kdf": parent,
                     "kdf/mix": child,
                 },
-                True,
+                False,
+                {"E0100"},
             ),
             (
                 "reexport_path",
@@ -1150,6 +1162,7 @@ fn main() {
                     "kdf/mix": child,
                 },
                 True,
+                None,
             ),
             (
                 "reexport_plain",
@@ -1163,7 +1176,8 @@ fn main() {
                     "kdf/deep": deep,
                     "kdf/mix": child,
                 },
-                True,
+                False,
+                {"E0100"},
             ),
             (
                 "type_or_module",
@@ -1177,12 +1191,18 @@ fn main() {
                     "kdf/mix": child_two,
                 },
                 True,
+                None,
             ),
         )
 
-        for name, files, run_binary in cases:
+        for name, files, run_binary, expect_err_codes in cases:
             with self.subTest(case=name):
-                self._run_import_case(name, files, run_binary=run_binary)
+                self._run_import_case(
+                    name,
+                    files,
+                    run_binary=run_binary,
+                    expect_err_codes=expect_err_codes,
+                )
 
     def test_submodule_vs_parent_export_edge_cases(self) -> None:
         cases: tuple[tuple[str, dict[str, str]], ...] = (
@@ -1231,7 +1251,7 @@ fn main() {
                     "main": (
                         "module main;\n"
                         "import kdf::mix as k;\n"
-                        "fn main() { assert(k::mix(1) == 2 && k(1) == 11); }\n"
+                        "fn main() { assert(k::mix(1) == 2); }\n"
                     ),
                 },
             ),
@@ -1251,7 +1271,7 @@ fn main() {
                     "main": (
                         "module main;\n"
                         "import kdf::mix as k;\n"
-                        "fn main() { assert(k::mix(1) == 6 && k(1) == 11); }\n"
+                        "fn main() { assert(k::mix(1) == 6); }\n"
                     ),
                 },
             ),
@@ -1287,6 +1307,74 @@ fn main() {
                     ),
                 },
             ),
+            (
+                "facade_reexport_back_alias",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() { assert(mix::two(1) == 3); }\n"
+                    ),
+                    "kdf": "module kdf;\npub import other::mix;\n",
+                    "other": (
+                        "module other;\n"
+                        "import kdf::mix as m;\n"
+                        "pub fn mix(x: i32): i32 { return x + 9; }\n"
+                    ),
+                    "kdf/mix": "module kdf::mix;\npub fn two(x: i32): i32 { return x + 2; }\n",
+                },
+            ),
+            (
+                "facade_reexport_back_child",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() { assert(mix::two(1) == 3); }\n"
+                    ),
+                    "kdf": "module kdf;\npub import other::mix;\n",
+                    "other": (
+                        "module other;\n"
+                        "import kdf::mix;\n"
+                        "pub fn mix(x: i32): i32 { return x + 9; }\n"
+                    ),
+                    "kdf/mix": "module kdf::mix;\npub fn two(x: i32): i32 { return x + 2; }\n",
+                },
+            ),
+            (
+                "facade_reexport_back_parent",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() { assert(mix::two(1) == 3); }\n"
+                    ),
+                    "kdf": "module kdf;\npub import other::mix;\n",
+                    "other": (
+                        "module other;\n"
+                        "import kdf;\n"
+                        "pub fn mix(x: i32): i32 { return x + 9; }\n"
+                    ),
+                    "kdf/mix": "module kdf::mix;\npub fn two(x: i32): i32 { return x + 2; }\n",
+                },
+            ),
+            (
+                "facade_reexport_back_main",
+                {
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() { assert(mix::two(1) == 3); }\n"
+                    ),
+                    "kdf": "module kdf;\npub import other::mix;\n",
+                    "other": (
+                        "module other;\n"
+                        "import main;\n"
+                        "pub fn mix(x: i32): i32 { return x + 9; }\n"
+                    ),
+                    "kdf/mix": "module kdf::mix;\npub fn two(x: i32): i32 { return x + 2; }\n",
+                },
+            ),
         )
 
         for name, files in cases:
@@ -1294,31 +1382,39 @@ fn main() {
                 self._run_import_case(name, files, run_binary=True)
 
         # Verify parent `pub const mix` is not dual-bound into imported symbols.
-        neg_base = "submod_import/const_collision_match_not_dual_bound"
-        self._write(
-            f"{neg_base}/agni.toml",
-            '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
-        )
-        self._write(f"{neg_base}/src/kdf.agni", "module kdf;\npub const mix: i32 = 99;\n")
-        self._write(f"{neg_base}/src/kdf/mix.agni", "module kdf::mix;\npub fn two(): i32 { return 2; }\n")
-        neg_main = self._write(
-            f"{neg_base}/src/main.agni",
-            "module main;\n"
-            "import kdf::mix;\n"
-            "fn main() {\n"
-            "    let x: i32 = 1;\n"
-            "    match x {\n"
-            "        mix => { assert(mix == 1); }\n"
-            "    };\n"
-            "}\n",
-        )
-        neg_res, neg_data = self._check_json(neg_main)
-        self._assert_diags(
-            "const_collision_match_not_dual_bound",
-            neg_res,
-            neg_data,
-            codes={"E0100"},
-        )
+        with self.subTest(case="const_collision_match_not_dual_bound"):
+            self._run_import_case(
+                "const_collision_match_not_dual_bound",
+                {
+                    "kdf": "module kdf;\npub const mix: i32 = 99;\n",
+                    "kdf/mix": "module kdf::mix;\npub fn two(): i32 { return 2; }\n",
+                    "main": (
+                        "module main;\n"
+                        "import kdf::mix;\n"
+                        "fn main() {\n"
+                        "    let x: i32 = 1;\n"
+                        "    match x {\n"
+                        "        mix => { assert(mix == 1); }\n"
+                        "    };\n"
+                        "}\n"
+                    ),
+                },
+                run_binary=False,
+                expect_err_codes={"E0100"},
+            )
+
+        # Real import cycles are still rejected with E0901.
+        with self.subTest(case="two_module_cycle"):
+            self._run_import_case(
+                "two_module_cycle",
+                {
+                    "main": "module main;\nimport a;\nfn main() { assert(a::f() == 1); }\n",
+                    "a": "module a;\nimport b;\npub fn f(): i32 { return b::g(); }\n",
+                    "b": "module b;\nimport a;\npub fn g(): i32 { return 2; }\n",
+                },
+                run_binary=False,
+                expect_err_codes={"E0901"},
+            )
 
 
 if __name__ == "__main__":

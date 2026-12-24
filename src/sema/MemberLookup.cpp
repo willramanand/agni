@@ -98,8 +98,11 @@ auto FindModuleMember(Program& program, Unit& unit, const std::string& name)
     auto boundary = name.find_last_of('.');
     while (boundary != std::string::npos)
     {
-        const auto k_Prefix = name.substr(0, boundary);
-        if (const auto* found = ExactUnit(program, unit, k_Prefix))
+        if (const auto* symbol = FindImportedSymbol(unit, name.substr(0, boundary)))
+        {
+            return std::pair{&program.m_Units[symbol->m_Unit]->m_Module, symbol->m_Name + name.substr(boundary)};
+        }
+        if (const auto* found = ExactUnit(program, unit, name.substr(0, boundary)))
         {
             auto rest = name.substr(boundary + 1);
             // R5.3d: `facade::X` names what the facade's `pub import` re-exports: the
@@ -112,11 +115,6 @@ auto FindModuleMember(Program& program, Unit& unit, const std::string& name)
                                  k_Re->second.m_Name + (k_First == std::string::npos ? "" : rest.substr(k_First))};
             }
             return std::pair{MutableModule(program, found), std::move(rest)};
-        }
-        if (const auto* symbol = FindImportedSymbol(unit, k_Prefix);
-            symbol && symbol->m_Kind != Unit::ImportedSymbol::Kind::Function)
-        {
-            return std::pair{&program.m_Units[symbol->m_Unit]->m_Module, symbol->m_Name + name.substr(boundary)};
         }
         boundary = boundary == 0 ? std::string::npos : name.find_last_of('.', boundary - 1);
     }

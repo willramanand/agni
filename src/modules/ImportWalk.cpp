@@ -56,43 +56,6 @@ void FailRuleAndStop(Source& source, DiagnosticRules::Rule rule, Span span, std:
     }
     RecordFailure(source, std::move(diagnostic));
 }
-
-auto FindPublicFunctionSymbol(const Unit& importer, size_t depIdx, const Unit& depUnit, const std::string& name,
-                              Span importSpan, Unit::ImportedSymbol& out) -> bool
-{
-    const auto& target = depUnit.m_Module;
-    for (const auto& fn : target.m_Functions)
-    {
-        if (fn.m_Name != name)
-        {
-            continue;
-        }
-        if (!fn.m_PublicSymbol)
-        {
-            return false;
-        }
-        if (!importer.m_ShippedStd && target.IsStdOnly(name))
-        {
-            return false;
-        }
-        if (target.IsPkgOnly(name) && !SamePackage(importer, depUnit))
-        {
-            return false;
-        }
-        out = Unit::ImportedSymbol{Unit::ImportedSymbol::Kind::Function, depIdx, name, fn.m_Span, importSpan, false};
-        return true;
-    }
-    if (const auto k_Found = depUnit.m_ImportedSymbols.find(name);
-        k_Found != depUnit.m_ImportedSymbols.end() && k_Found->second.m_Reexported &&
-        k_Found->second.m_Kind == Unit::ImportedSymbol::Kind::Function)
-    {
-        out = k_Found->second;
-        out.m_ImportSpan = importSpan;
-        out.m_Reexported = false;
-        return true;
-    }
-    return false;
-}
 } // namespace
 
 auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t dependency, const std::string& name,
@@ -215,7 +178,8 @@ auto ModuleLoader::ResolveSymbol(Unit& unit, const Import& import, size_t depend
 auto ModuleLoader::EnterUnit(size_t index) -> ModuleLoader::Frame
 {
     const auto& unit = *m_Program.m_Units[index];
-    Frame frame{index, std::make_unique<Introduced>(), 0, false};
+    m_Active.insert(index);
+    Frame frame{index, std::make_unique<Introduced>(), 0};
     const auto k_Declarations = [&](const auto& members)
     {
         for (const auto& declaration : members)
@@ -269,29 +233,6 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
         return false;
     }
     std::string member;
-    std::optional<Request> secondaryParent;
-    std::string secondaryMember;
-    const auto k_SummaryHasVisibleFunction = [&](const Request& req, const ExportSummary& sum, const std::string& name)
-    {
-        const bool k_SamePkg =
-            unit.m_ShippedStd == req.m_ShippedStd && (unit.m_ShippedStd || unit.m_PackageId == req.m_PackageId);
-        return sum.m_PubOwnFunctions.contains(name) || (k_SamePkg && sum.m_PkgOnlyFunctions.contains(name)) ||
-               (unit.m_ShippedStd && sum.m_StdOnlyFunctions.contains(name));
-    };
-    const auto k_RollbackUnits = [&](size_t before)
-    {
-        if (m_Program.m_Units.size() <= before)
-        {
-            return;
-        }
-        std::erase_if(m_Names,
-                      [&](const auto& entry)
-                      {
-                          return entry.second >= before;
-                      });
-        m_Program.m_Units.erase(m_Program.m_Units.begin() + static_cast<ptrdiff_t>(before), m_Program.m_Units.end());
-        m_Snapshots.Trim(m_Program.m_Units.size());
-    };
     if (!selected.m_PackageEntry)
     {
         bool selectedAvailable = false;
@@ -391,10 +332,7 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
                     else if (const ExportSummary* sum = PeekExportSummary(parent, parent.m_PackageEntry);
                              sum && sum->m_Usable)
                     {
-                        const bool k_SamePkg = unit.m_ShippedStd == parent.m_ShippedStd &&
-                                               (unit.m_ShippedStd || unit.m_PackageId == parent.m_PackageId);
-                        parentExports = sum->m_PubOwnDecls.contains(k_Candidate) ||
-                                        (k_SamePkg && sum->m_PkgOnlyDecls.contains(k_Candidate));
+                        parentExports = sum->m_PubOwnDecls.contains(k_Candidate);
                         if (!parentExports)
                         {
                             if (const auto k_ReIt = sum->m_PubReexports.find(k_Candidate);
@@ -408,71 +346,6 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
                     {
                         member = k_Candidate;
                         selected = std::move(parent);
-                    }
-                }
-            }
-        }
-        else
-        {
-            const auto k_Dot = import.m_Path.find_last_of('.');
-            if (k_Dot != std::string::npos)
-            {
-                Request parent;
-                if (!ResolveRequest(unit, import, import.m_Path.substr(0, k_Dot), parent))
-                {
-                    return false;
-                }
-                bool parentAvailable = false;
-                if (!Available(unit, import, parent, parentAvailable))
-                {
-                    return false;
-                }
-                if (parentAvailable || parent.m_PackageEntry)
-                {
-                    const std::string k_Candidate = import.m_Path.substr(k_Dot + 1);
-                    if (const auto k_Loaded = m_Names.find(parent.m_Key); k_Loaded != m_Names.end())
-                    {
-                        const size_t k_Dep = k_Loaded->second;
-                        if (!m_Active.contains(k_Dep))
-                        {
-                            const auto& parentUnit = *m_Program.m_Units[k_Dep];
-                            const auto& pm = parentUnit.m_Module;
-                            const bool k_HasDeferredReexport =
-                                !m_Complete.contains(k_Dep) &&
-                                std::ranges::any_of(pm.m_Imports,
-                                                    [&](const Import& candidate)
-                                                    {
-                                                        return candidate.m_Alias == k_Candidate &&
-                                                               candidate.m_PublicSymbol &&
-                                                               candidate.m_Path != import.m_Path;
-                                                    });
-                            if (k_HasDeferredReexport)
-                            {
-                                introduced.erase(import.m_Alias);
-                                stack.push_back(EnterUnit(k_Dep));
-                                deferred = true;
-                                return true;
-                            }
-                            Unit::ImportedSymbol probe;
-                            if (FindPublicFunctionSymbol(unit, k_Dep, parentUnit, k_Candidate, import.m_Span, probe))
-                            {
-                                secondaryParent = std::move(parent);
-                                secondaryMember = k_Candidate;
-                            }
-                        }
-                    }
-                    else if (const ExportSummary* sum = PeekExportSummary(parent, parent.m_PackageEntry);
-                             sum && sum->m_Usable)
-                    {
-                        const bool k_HasOwnFn = k_SummaryHasVisibleFunction(parent, *sum, k_Candidate);
-                        const auto k_ReIt = sum->m_PubReexports.find(k_Candidate);
-                        const bool k_HasReexport =
-                            k_ReIt != sum->m_PubReexports.end() && k_ReIt->second != import.m_Path;
-                        if (k_HasOwnFn || k_HasReexport)
-                        {
-                            secondaryParent = std::move(parent);
-                            secondaryMember = k_Candidate;
-                        }
                     }
                 }
             }
@@ -554,115 +427,14 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
     }
     if (member.empty())
     {
+        unit.m_Imports[import.m_Alias] = dependency;
         if (const auto k_Existing = unit.m_ImportPaths.find(import.m_Path);
             k_Existing != unit.m_ImportPaths.end() && k_Existing->second != dependency)
         {
             FailAndStop(*unit.m_Source, "E0112", "one imported module path selects two identities", import.m_Span);
             return false;
         }
-        std::optional<Unit::ImportedSymbol> boundSecondary;
-        std::optional<size_t> extraDep;
-        if (!secondaryMember.empty() && secondaryParent)
-        {
-            Request routedReq;
-            std::string routedSym;
-            if (ResolveExportRoute(unit, *secondaryParent, secondaryMember, routedReq, routedSym))
-            {
-                bool shouldLoad = false;
-                if (const auto k_Loaded = m_Names.find(routedReq.m_Key); k_Loaded != m_Names.end())
-                {
-                    const size_t k_SymDep = k_Loaded->second;
-                    Unit::ImportedSymbol probe;
-                    shouldLoad = !m_Active.contains(k_SymDep) &&
-                                 FindPublicFunctionSymbol(unit, k_SymDep, *m_Program.m_Units[k_SymDep], routedSym,
-                                                          import.m_Span, probe);
-                }
-                else if (const ExportSummary* routedSum = PeekExportSummary(routedReq, routedReq.m_PackageEntry);
-                         routedSum && routedSum->m_Usable)
-                {
-                    shouldLoad = k_SummaryHasVisibleFunction(routedReq, *routedSum, routedSym);
-                }
-                if (shouldLoad)
-                {
-                    const size_t k_BeforeSym = m_Program.m_Units.size();
-                    size_t symDep = 0;
-                    if (!LoadUnit(unit, import, routedReq, symDep))
-                    {
-                        return false;
-                    }
-                    Unit::ImportedSymbol imported;
-                    if (!m_Active.contains(symDep) && FindPublicFunctionSymbol(unit, symDep, *m_Program.m_Units[symDep],
-                                                                               routedSym, import.m_Span, imported))
-                    {
-                        boundSecondary = std::move(imported);
-                        if (symDep != dependency && !m_Complete.contains(symDep))
-                        {
-                            extraDep = symDep;
-                        }
-                    }
-                    else
-                    {
-                        k_RollbackUnits(k_BeforeSym);
-                    }
-                }
-            }
-            else
-            {
-                const size_t k_BeforeSym = m_Program.m_Units.size();
-                size_t symDep = 0;
-                if (!LoadUnit(unit, import, *secondaryParent, symDep))
-                {
-                    return false;
-                }
-                if (!m_Active.contains(symDep))
-                {
-                    const auto& symUnit = *m_Program.m_Units[symDep];
-                    const bool k_HasDeferredReexport =
-                        !m_Complete.contains(symDep) &&
-                        std::ranges::any_of(symUnit.m_Module.m_Imports,
-                                            [&](const Import& candidate)
-                                            {
-                                                return candidate.m_Alias == secondaryMember &&
-                                                       candidate.m_PublicSymbol && candidate.m_Path != import.m_Path;
-                                            });
-                    if (k_HasDeferredReexport)
-                    {
-                        introduced.erase(import.m_Alias);
-                        stack.push_back(EnterUnit(symDep));
-                        deferred = true;
-                        return true;
-                    }
-                    Unit::ImportedSymbol imported;
-                    if (FindPublicFunctionSymbol(unit, symDep, symUnit, secondaryMember, import.m_Span, imported))
-                    {
-                        boundSecondary = std::move(imported);
-                        if (symDep != dependency && !m_Complete.contains(symDep))
-                        {
-                            extraDep = symDep;
-                        }
-                    }
-                    else
-                    {
-                        k_RollbackUnits(k_BeforeSym);
-                    }
-                }
-                else
-                {
-                    k_RollbackUnits(k_BeforeSym);
-                }
-            }
-        }
-        unit.m_Imports[import.m_Alias] = dependency;
         unit.m_ImportPaths[import.m_Path] = dependency;
-        if (boundSecondary)
-        {
-            unit.m_ImportedSymbols.emplace(import.m_Alias, *boundSecondary);
-            unit.m_SymbolPaths.emplace(import.m_Path, std::move(*boundSecondary));
-        }
-        if (extraDep)
-        {
-            stack.push_back(EnterUnit(*extraDep));
-        }
     }
     else
     {
@@ -681,24 +453,11 @@ auto ModuleLoader::Follow(Unit& unit, const Import& import, Introduced& introduc
     return true;
 }
 
-void ModuleLoader::Forget(Unit& unit, const Import& import, size_t loaded, bool aliasTaken, bool symAliasTaken,
-                          bool importPathTaken, bool symPathTaken)
+void ModuleLoader::Forget(Unit& unit, const Import& import, size_t loaded, bool aliasTaken)
 {
     if (!aliasTaken)
     {
         unit.m_Imports.erase(import.m_Alias);
-    }
-    if (!importPathTaken)
-    {
-        unit.m_ImportPaths.erase(import.m_Path);
-    }
-    if (!symAliasTaken)
-    {
-        unit.m_ImportedSymbols.erase(import.m_Alias);
-    }
-    if (!symPathTaken)
-    {
-        unit.m_SymbolPaths.erase(import.m_Path);
     }
     std::erase_if(m_Names,
                   [&](const auto& entry)
@@ -724,16 +483,6 @@ auto ModuleLoader::VisitImports(size_t rootIndex) -> LoadOutcome
             return LoadOutcome::Cancelled;
         }
         auto& frame = stack.back();
-        if (!frame.m_Started)
-        {
-            if (m_Complete.contains(frame.m_Index))
-            {
-                stack.pop_back();
-                continue;
-            }
-            frame.m_Started = true;
-            m_Active.insert(frame.m_Index);
-        }
         auto& unit = *m_Program.m_Units[frame.m_Index];
         if (frame.m_Next == unit.m_Module.m_Imports.size())
         {
@@ -753,9 +502,6 @@ auto ModuleLoader::VisitImports(size_t rootIndex) -> LoadOutcome
         // visit.
         const size_t k_Loaded = m_Program.m_Units.size();
         const bool k_AliasTaken = unit.m_Imports.contains(import.m_Alias);
-        const bool k_SymAliasTaken = unit.m_ImportedSymbols.contains(import.m_Alias);
-        const bool k_ImportPathTaken = unit.m_ImportPaths.contains(import.m_Path);
-        const bool k_SymPathTaken = unit.m_SymbolPaths.contains(import.m_Path);
         const size_t k_FrameIndex = stack.size() - 1;
         if (PollCancellationNonThrowing())
         {
@@ -787,7 +533,7 @@ auto ModuleLoader::VisitImports(size_t rootIndex) -> LoadOutcome
         }
         if (!k_Followed)
         {
-            Forget(unit, import, k_Loaded, k_AliasTaken, k_SymAliasTaken, k_ImportPathTaken, k_SymPathTaken);
+            Forget(unit, import, k_Loaded, k_AliasTaken);
         }
         else if (deferred)
         {
