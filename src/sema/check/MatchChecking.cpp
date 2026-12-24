@@ -1,5 +1,4 @@
 #include "sema/CheckerInternal.hpp"
-#include "sema/async/AsyncInternal.hpp"
 #include "sema/check/CallDefaults.hpp"
 #include "sema/inference/NumericPolicy.hpp"
 
@@ -41,6 +40,67 @@ auto NormalizeQualifiedPattern(const std::string& raw, bool& outQualified) -> st
         outQualified = true;
     }
     return out;
+}
+
+auto ExprHasAwait(const Expr& e) -> bool;
+
+auto StmtHasAwait(const Stmt& st) -> bool
+{
+    for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place})
+    {
+        if (*e && ExprHasAwait(**e))
+        {
+            return true;
+        }
+    }
+    for (const auto& inner : st.m_Statements)
+    {
+        if (inner && StmtHasAwait(*inner))
+        {
+            return true;
+        }
+    }
+    for (const S* inner : {&st.m_Body, &st.m_Otherwise, &st.m_Init, &st.m_Increment})
+    {
+        if (*inner && StmtHasAwait(**inner))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto ArmHasAwait(const MatchArm& arm) -> bool
+{
+    return (arm.m_Guard && ExprHasAwait(*arm.m_Guard)) || (arm.m_Expr && ExprHasAwait(*arm.m_Expr)) ||
+           (arm.m_Body && StmtHasAwait(*arm.m_Body));
+}
+
+auto ExprHasAwait(const Expr& e) -> bool
+{
+    if (e.m_Kind == Expr::Kind::Await)
+    {
+        return true;
+    }
+    for (const auto& a : e.m_Args)
+    {
+        if (a && ExprHasAwait(*a))
+        {
+            return true;
+        }
+    }
+    if (e.m_UpdateBase && ExprHasAwait(*e.m_UpdateBase))
+    {
+        return true;
+    }
+    for (const auto& arm : e.m_Arms)
+    {
+        if (arm && ArmHasAwait(*arm))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 } // namespace
 
@@ -1269,7 +1329,7 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
     const bool k_ArmAwaits = std::ranges::any_of(e.m_Arms,
                                                  [](const auto& arm)
                                                  {
-                                                     return arm && AsyncInternal::ArmAwaits(*arm);
+                                                     return arm && ArmHasAwait(*arm);
                                                  });
     IfArmsDone(e, common, allReturn, k_IsGuard || k_ArmForm || k_Nested || k_ArmAwaits);
 }
