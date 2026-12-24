@@ -236,16 +236,16 @@ void AssociatedChecks::CheckMarkers(const Program& program)
             [&]() -> SemaBailKind
             {
                 std::optional<std::unordered_set<std::string_view>> seen;
-                // Reference-only lang projection interfaces (`Index`, `IndexMut`,
-                // `Deref`, `DerefMut`) only expose `&`/`&mut` views of `Output`/`Target`,
-                // so `<linear T>` containers (`ArrayList<linear T>`, etc.) may bind
-                // their parametric associated type to `T`.
-                const bool k_RefOnlyLangInterface =
+                // Compiler lang-item interfaces (`Index`, `IndexMut`, `Deref`, `DerefMut`,
+                // `Operation`) legitimately bind a container/future's parametric `<linear T>`
+                // to `Output`/`Target` (e.g. `ArrayList<linear T>`, `Job<linear R>`).
+                const bool k_LinearParamLangInterface =
                     k_B.m_Interface && (program.IsLangItem(LangItem::Index, k_B.m_Interface) ||
                                         program.IsLangItem(LangItem::IndexMut, k_B.m_Interface) ||
                                         program.IsLangItem(LangItem::Deref, k_B.m_Interface) ||
-                                        program.IsLangItem(LangItem::DerefMut, k_B.m_Interface));
-                if (!(k_RefOnlyLangInterface && TypeMentionsParameter(k_B.m_Type)) &&
+                                        program.IsLangItem(LangItem::DerefMut, k_B.m_Interface) ||
+                                        program.IsLangItem(LangItem::Operation, k_B.m_Interface));
+                if (!(k_LinearParamLangInterface && TypeMentionsParameter(k_B.m_Type)) &&
                     AssociatedTypeHoldsLinear(program, k_B.m_Type, seen))
                 {
                     return FailNonThrowing(*k_B.m_Unit->m_Source, "E0126",

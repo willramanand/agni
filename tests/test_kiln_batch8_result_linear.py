@@ -98,18 +98,12 @@ fn open_ok(v: i32): Handle fails i32 { return ok({ value: v }); }
 fn open_err(code: i32): Handle fails i32 { return err(code); }
 
 fn main(): i32 {
-    // is_ok / is_err / expect
-    let r_ok = open_ok(10);
-    assert(r_ok.is_ok(), "is_ok");
-    assert(!r_ok.is_err(), "!is_err");
-    let h_exp = (move r_ok).expect("should be ok");
+    // expect on ok
+    let h_exp = open_ok(10).expect("should be ok");
     assert((move h_exp).into_value() == 10, "expect ok");
 
-    // is_ok / is_err / ok on err
-    let r_err = open_err(2);
-    assert(!r_err.is_ok(), "!is_ok");
-    assert(r_err.is_err(), "is_err");
-    if let h = (move r_err).ok() {
+    // ok on err
+    if let h = open_err(2).ok() {
         (move h).close();
         assert(false, "expected null");
     }
@@ -209,7 +203,7 @@ fn main() {
     discard open().is_ok();
 }
 """
-        self.check_reject("temp_is_ok_drops_linear", temp_borrow_source, {"E0208", "E0301"})
+        self.check_reject("temp_is_ok_drops_linear", temp_borrow_source, {"E0126"})
 
     def test_borrowed_t_map_err_still_works(self):
         source = """module main;

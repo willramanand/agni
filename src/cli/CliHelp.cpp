@@ -151,8 +151,8 @@ constexpr Topic k_Topics[] = {
      "api SYMBOL [--scope std|project|deps|all] [--dependency ALIAS]\n"
      "    [--source-file PATH | --manifest-path PATH] [--module-root DIR]\n"
      "    [--std-root DIR] [--target PROFILE] [--profile P | --release]\n"
-     "    [--features F1,F2] [--all-features] [--no-default-features] [--locked]\n"
-     "    [--language legacy|2026] [--format text|json]\n"
+     "    [--features F1,F2] [--all-features] [--no-default-features]\n"
+     "    [--locked] [--language legacy|2026] [--format text|json]\n"
      "api --emit-std-index --out-dir DIR [--std-root DIR]",
      "Resolve a type, function, associated function, or method from the checked\n"
      "program and report its canonical import, signature, receiver, defaults,\n"
@@ -173,10 +173,11 @@ constexpr Topic k_Topics[] = {
      "to select project and dependency APIs, --profile/--features for conditional\n"
      "items, and --limit/--offset to paginate.",
      "agni search \"read file\" --module std::fs --format json\nagni search \"ArrayList try_push\""},
-    {"context", "Inspect toolchain, project, workspace, and dependency context.",
-     "context [--manifest-path PATH] [--target PROFILE] [--profile P | --release]\n"
-     "        [--features F1,F2] [--all-features] [--no-default-features]\n"
-     "        [--locked] [--offline] [--language legacy|2026] [--format text|json]",
+    {"context", "Inspect toolchain, project, and dependency context.",
+     "context [--manifest-path PATH] [--target PROFILE]\n"
+     "        [--profile P | --release] [--features F1,F2] [--all-features]\n"
+     "        [--no-default-features] [--locked] [--offline]\n"
+     "        [--language legacy|2026] [--format text|json]",
      "Report read-only project and workspace discovery, effective language mode,\n"
      "profile chain, dependency aliases, lock state, and verification commands.\n"
      "Never modifies files or rebuilds lockfiles.",
