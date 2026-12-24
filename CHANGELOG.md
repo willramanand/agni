@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.14.1
+
+### Migration Notes
+- **Value `if (cond)` condition temporary drops:** A plain `if (cond)` used as a value now drops the temporaries of its condition before entering the taken arm (matching statement `if` and `if let name = ..`). `0.14.0` kept condition temporaries alive until the end of the enclosing statement, so a lock guard created inside `cond` covered the arm. To keep a guard alive across the arm, bind the guard to a local name before the `if`.
+- **Companion Agni Packages (`rhift`):**
+  - `TextureUpload` literals without `..` no longer compile due to defaulted 3D volume fields (`z = 0`, `depth = 1`, `slice_stride = 0`).
+  - `TransferBatch.stage_texture_region` on a 3D texture now writes slice `0` (previously refused).
+  - Cross-thread D3D12 device create/release race is mitigated via process-wide DLL pinning and a non-reentrant lifecycle lock.
+
+### Highlights
+- Precise generic `DropReadsLoans` / `m_LoanDrop` propagation so temporary generic `ref struct` values without destructors or non-Copy `ref T` fields end their loans at statement end, while preserving `m_LoanDrop` on borrowing generic `async fn` operations (snapshot versions bumped to std=26, pkg=14).
+- Inline value `if let name = opt { a } else { b }` lowering across sema, borrow checking, LLVM lowering, and `const fn` (enabling `if let` in struct literal fields after call fields while preserving exact left-to-right evaluation order and condition-temporary drop timing).
+- Direct calls on callable tuple fields (`pair.1(2)`), capturing closure field call fix, and `E0100` hints when calling an imported module alias.
+
+### Commits
+- fix(lowering,tests): unify condition temporary drops across value if, else if, and if let ([5d5a1643b](https://github.com/willramanand/agni/commit/5d5a1643bd90d0a779e5442608c1ffa033111262))
+- fix(lowering,tests): drop inline if-let scrutinee temporaries before arms and preserve LIFO drop scope ([4a21cfb3f](https://github.com/willramanand/agni/commit/4a21cfb3f335bf7db3a3f5ecf9e5f7a9f272a836))
+- fix(sema,borrow,lowering): precise generic LoanDrop, inline if-let values, tuple-field calls, and module-alias call hints ([d7b0ae3db](https://github.com/willramanand/agni/commit/d7b0ae3db73b7f3e12dbc0218f53874191fff95f))
+
 ## 0.14.0
 
 ### Migration Notes: Bitwise NOT (`~`) and Shifts
