@@ -176,6 +176,15 @@ auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const State
                                                            std::to_string(impl.m_StatementGenerics.size()),
                                                        impl.m_TargetSpan));
             }
+            StatementRecord* mutRecord = nullptr;
+            for (auto& rec : unit.m_Module.m_StatementRecords)
+            {
+                if (&rec == &impl)
+                {
+                    mutRecord = &rec;
+                    break;
+                }
+            }
             for (size_t i = 0; i < generics.size(); ++i)
             {
                 const auto& sg = impl.m_StatementGenerics[i];
@@ -188,6 +197,19 @@ auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const State
                                                                "' must match declaration parameter '" +
                                                                generics[i].m_Name + "' in name and order",
                                                            sg.m_Span));
+                }
+                if (mutRecord && !generics[i].m_ConstType &&
+                    (generics[i].m_Ref || generics[i].m_Type.BorrowParameter()))
+                {
+                    auto& mutSg = mutRecord->m_StatementGenerics[i];
+                    mutSg.m_Ref = true;
+                    mutSg.m_Type = generics[i].m_Type;
+                    mutSg.m_Type.m_Form = Type::Form::Parameter;
+                    mutSg.m_Type.m_Traits = generics[i].m_Type.m_Traits
+                                                ? std::make_shared<TypeTraits>(*generics[i].m_Type.m_Traits)
+                                                : std::make_shared<TypeTraits>();
+                    mutSg.m_Type.m_Traits->m_Borrows = true;
+                    mutSg.m_Type.m_Traits->m_MutableBorrows = !mutSg.m_Type.m_Traits->m_Copyable;
                 }
             }
             Type shape{impl.m_Target.m_Name};
