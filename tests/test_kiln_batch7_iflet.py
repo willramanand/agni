@@ -526,5 +526,253 @@ fn main(): i32 {
         self._build_and_run(src, release=True)
 
 
+    def test_scrutinee_temporaries_drop_before_arms(self) -> None:
+        src = self._write(
+            "scrutinee_temp_drop.agni",
+            """module main;
+import std::atomic::Atomic;
+import std::sync::Mutex;
+
+static DROPS: Atomic<i32> = Atomic<i32>::new(0);
+
+struct Guard {
+    val: i32?;
+}
+
+drop fn Guard(self: &mut Guard) {
+    DROPS.store(DROPS.load() + 1);
+}
+
+fn make_guard(val: i32?): Guard {
+    return { val: val };
+}
+
+struct Row {
+    before: i32;
+    result: i32;
+}
+
+fn check_return(val: i32?): i32 {
+    return if let v = make_guard(val).val {
+        let d = DROPS.load();
+        d * 100 + v
+    } else {
+        let d = DROPS.load();
+        d * 100 + 99
+    };
+}
+
+struct Cell {
+    n: i32?;
+}
+
+fn bump(cell: &Mutex<Cell>, by: i32): i32 {
+    var held = cell.lock();
+    held.get_mut().n = by;
+    return by;
+}
+
+fn main(): i32 {
+    // 1. let binding: both then and else arms see guard already dropped.
+    DROPS.store(0);
+    let a = if let v = make_guard(5).val { DROPS.load() * 10 + v } else { -1 };
+    if (a != 15 || DROPS.load() != 1) { return 1; }
+
+    let b = if let v = make_guard(null).val { v } else { DROPS.load() * 10 + 7 };
+    if (b != 27 || DROPS.load() != 2) { return 2; }
+
+    // 2. assignment: both arms see guard dropped before arm body.
+    var c: i32 = 0;
+    c = if let v = make_guard(4).val { DROPS.load() * 10 + v } else { -1 };
+    if (c != 34 || DROPS.load() != 3) { return 3; }
+
+    c = if let v = make_guard(null).val { v } else { DROPS.load() * 10 + 8 };
+    if (c != 48 || DROPS.load() != 4) { return 4; }
+
+    // 3. return expression: both arms see guard dropped before arm body.
+    if (check_return(6) != 506 || DROPS.load() != 5) { return 5; }
+    if (check_return(null) != 699 || DROPS.load() != 6) { return 6; }
+
+    // 4. struct literal field after earlier call field (outer temp stays live; scrutinee temp drops before arm).
+    let r1 = Row {
+        before: make_guard(1).val ?? 0,
+        result: if let v = make_guard(3).val { DROPS.load() * 10 + v } else { -1 }
+    };
+    // Before r1 ends: outer guard from `before` still alive (6 -> 7 when scrutinee guard drops), then 8 after r1.
+    if (r1.before != 1 || r1.result != 73 || DROPS.load() != 8) { return 7; }
+
+    let r2 = Row {
+        before: make_guard(2).val ?? 0,
+        result: if let v = make_guard(null).val { v } else { DROPS.load() * 10 + 9 }
+    };
+    if (r2.before != 2 || r2.result != 99 || DROPS.load() != 10) { return 8; }
+
+    // 5. Kiln SEQ 32 Mutex repro (then arm and else arm must not deadlock).
+    let cell = Mutex::new(Cell { n: 5 });
+    let n1 = if let v = cell.lock().get().n { bump(&cell, v + 1) } else { 0 };
+    if (n1 != 6 || (cell.lock().get().n ?? 0) != 6) { return 9; }
+
+    let empty = Mutex::new(Cell { n: null });
+    let n2 = if let v = empty.lock().get().n { v } else { bump(&empty, 42) };
+    if (n2 != 42 || (empty.lock().get().n ?? 0) != 42) { return 10; }
+
+    return 0;
+}
+""",
+        )
+        self._build_and_run(src, release=False)
+        self._build_and_run(src, release=True)
+
+
+    def test_borrowing_payload_and_result_scrutinee_temp_drops(self) -> None:
+        src = self._write(
+            "borrowing_scrutinee_temp.agni",
+            """module main;
+import std::atomic::Atomic;
+
+static EVENTS: Atomic<i32> = Atomic<i32>::new(0);
+static GUARD_DROPS: Atomic<i32> = Atomic<i32>::new(0);
+
+fn log_event(code: i32) {
+    EVENTS.store(EVENTS.load() * 10 + code);
+}
+
+struct Guard {
+    tag: i32;
+}
+
+drop fn Guard(self: &mut Guard) {
+    GUARD_DROPS.store(GUARD_DROPS.load() + 1);
+    log_event(2);
+}
+
+struct Owner {
+    val: i32?;
+}
+
+ref struct View {
+    p: &i32;
+}
+
+drop fn View(self: &mut View) {
+    if (*self.p > 0) {
+        log_event(1);
+    }
+}
+
+fn make_guard(): Guard {
+    return { tag: 1 };
+}
+
+fn borrow_with_guard(owner: &Owner, g: Guard): View? from owner {
+    discard move g;
+    if let p = &owner.val {
+        return View { p: p };
+    }
+    return null;
+}
+
+fn pick_ref_with_guard(owner: &Owner, g: &Guard): (&i32)? from owner {
+    discard g;
+    if let p = &owner.val {
+        return p;
+    }
+    return null;
+}
+
+fn fail_now(): i32 fails i32 {
+    return err(7);
+}
+
+fn try_in_then(owner: &Owner): i32 fails i32 {
+    let x = if let v = borrow_with_guard(owner, make_guard()) {
+        try fail_now() + *v.p
+    } else {
+        // Else arm must see Guard already dropped before entering arm.
+        let d = GUARD_DROPS.load();
+        d * 10 + 5
+    };
+    return ok(x);
+}
+
+fn use_ref(r: &i32): i32 {
+    return GUARD_DROPS.load() * 100 + *r;
+}
+
+fn main(): i32 {
+    // 1. Borrowing payload + try early-return: View drops (1) strictly BEFORE scrutinee Guard drops (2).
+    let some_owner = Owner { val: 9 };
+    let none_owner = Owner { val: null };
+    EVENTS.store(0);
+    GUARD_DROPS.store(0);
+    match try_in_then(&some_owner) {
+        ok(_) => { return 1; },
+        err(e) => {
+            if (e != 7) { return 2; }
+        },
+    }
+    if (GUARD_DROPS.load() != 1) { return 3; }
+
+    // 2. Borrowing payload + else arm: Guard drops BEFORE else arm body runs, and no double-drop.
+    EVENTS.store(0);
+    GUARD_DROPS.store(0);
+    match try_in_then(&none_owner) {
+        ok(v) => {
+            if (v != 15) { return 4; }
+        },
+        err(_) => { return 5; },
+    }
+    if (EVENTS.load() != 2 || GUARD_DROPS.load() != 1) { return 6; }
+
+    // 3. Borrowing payload + borrowing result with scrutinee temp (&make_guard()):
+    // then arm keeps scrutinee Guard live through use_ref (drops once at statement end);
+    // else arm drops scrutinee Guard before else arm and does NOT double-drop at statement end.
+    let fallback: i32 = 88;
+    GUARD_DROPS.store(0);
+    let r1 = use_ref(if let p = pick_ref_with_guard(&some_owner, &make_guard()) { p } else { &fallback });
+    if (r1 != 9 || GUARD_DROPS.load() != 1) { return 7; }
+
+    GUARD_DROPS.store(0);
+    let r2 = use_ref(if let p = pick_ref_with_guard(&none_owner, &make_guard()) { p } else { &fallback });
+    if (r2 != 188 || GUARD_DROPS.load() != 1) { return 8; }
+
+    // 4. Borrowing payload + try early-return with live scrutinee temporary (&make_guard()):
+    // View (k_Symbol) must drop (1) strictly BEFORE scrutinee Guard drops (2) on `try` unwind!
+    EVENTS.store(0);
+    GUARD_DROPS.store(0);
+    let r3 = try_live_guard(&some_owner);
+    match r3 {
+        ok(_) => { return 9; },
+        err(e) => {
+            if (e != 7) { return 10; }
+        },
+    }
+    if (EVENTS.load() != 12 || GUARD_DROPS.load() != 1) { return 11; }
+
+    return 0;
+}
+
+fn borrow_ref_guard(owner: &Owner, g: &Guard): View? from owner {
+    discard g;
+    if let p = &owner.val {
+        return View { p: p };
+    }
+    return null;
+}
+
+fn try_live_guard(owner: &Owner): i32 fails i32 {
+    let x = if let v = borrow_ref_guard(owner, &make_guard()) {
+        try fail_now() + *v.p
+    } else {
+        0
+    };
+    return ok(x);
+}
+""",
+        )
+        self._build_and_run(src, release=False)
+        self._build_and_run(src, release=True)
+
+
 if __name__ == "__main__":
     unittest.main()
