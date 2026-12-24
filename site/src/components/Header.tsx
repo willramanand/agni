@@ -7,12 +7,13 @@ interface HeaderProps {
 }
 
 const PRIMARY_LINKS = [
-  { to: "/learn", label: "Learn", end: false },
-  { to: "/play", label: "Playground", end: true },
-  { to: "/docs", label: "Reference", end: false },
-  { to: "/ecosystem", label: "Ecosystem", end: false },
-  { to: "/releases", label: "Project", end: false },
-  { to: "/install", label: "Install", end: true },
+  { to: "/tour", label: "Tour", end: false, aliases: [] as string[] },
+  { to: "/docs", label: "Manual", end: false, aliases: ["/manual"] },
+  { to: "/examples", label: "Examples", end: false, aliases: [] as string[] },
+  { to: "/std", label: "Stdlib", end: false, aliases: [] as string[] },
+  { to: "/play", label: "Playground", end: true, aliases: [] as string[] },
+  { to: "/ecosystem", label: "Ecosystem", end: false, aliases: [] as string[] },
+  { to: "/install", label: "Install", end: true, aliases: [] as string[] },
 ] as const;
 
 export function Header({ onOpenSearch }: HeaderProps) {
@@ -39,19 +40,24 @@ export function Header({ onOpenSearch }: HeaderProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [menuOpen]);
 
-  const navClass = ({ isActive }: { isActive: boolean }) =>
+  const isItemActive = (item: (typeof PRIMARY_LINKS)[number], routerActive: boolean) =>
+    routerActive || item.aliases.some((alias) => pathname === alias || pathname.startsWith(`${alias}/`));
+
+  const navClass = (item: (typeof PRIMARY_LINKS)[number]) => ({ isActive }: { isActive: boolean }) =>
     `whitespace-nowrap border-b-2 py-1 text-sm font-medium transition ${
-      isActive
+      isItemActive(item, isActive)
         ? "border-agni-orange text-agni-orange"
         : "border-transparent text-text-secondary hover:text-text-primary"
     }`;
 
-  const mobileNavClass = ({ isActive }: { isActive: boolean }) =>
+  const mobileLinkClass = (active: boolean) =>
     `flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition ${
-      isActive
+      active
         ? "bg-agni-orange/15 text-agni-orange ring-1 ring-agni-orange/40"
         : "text-text-secondary hover:bg-surface-muted hover:text-text-primary"
     }`;
+
+  const mobileNavClass = ({ isActive }: { isActive: boolean }) => mobileLinkClass(isActive);
 
   return (
     <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface/90 backdrop-blur-md">
@@ -80,7 +86,7 @@ export function Header({ onOpenSearch }: HeaderProps) {
 
           <nav className="hidden lg:flex items-center gap-5" aria-label="Primary">
             {PRIMARY_LINKS.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end} className={navClass}>
+              <NavLink key={item.to} to={item.to} end={item.end} className={navClass(item)}>
                 {item.label}
               </NavLink>
             ))}
@@ -177,22 +183,30 @@ export function Header({ onOpenSearch }: HeaderProps) {
         >
           <div className="mx-auto max-w-7xl space-y-1 px-3 py-3 sm:px-6">
             {PRIMARY_LINKS.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end} className={mobileNavClass}>
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) => mobileLinkClass(isItemActive(item, isActive))}
+              >
                 <span>{item.label}</span>
               </NavLink>
             ))}
             <div className="grid grid-cols-2 gap-2 border-t border-border-subtle pt-3 mt-2">
-              <NavLink to="/std" className={mobileNavClass}>
-                <span>Stdlib</span>
+              <NavLink to="/learn" className={mobileNavClass}>
+                <span>Learn</span>
               </NavLink>
               <NavLink to="/errors" className={mobileNavClass}>
                 <span>Errors</span>
               </NavLink>
-              <NavLink to="/examples" className={mobileNavClass}>
-                <span>Examples</span>
+              <NavLink to="/releases" className={mobileNavClass}>
+                <span>Releases</span>
               </NavLink>
               <NavLink to="/support" className={mobileNavClass}>
                 <span>Support</span>
+              </NavLink>
+              <NavLink to="/why" className={mobileNavClass}>
+                <span>Why Agni</span>
               </NavLink>
             </div>
             <div className="flex items-center gap-2 border-t border-border-subtle pt-3 mt-2">

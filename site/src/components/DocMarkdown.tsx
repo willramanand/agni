@@ -67,7 +67,15 @@ function CodeBlock({ className, rawCode }: { className?: string; rawCode: string
   );
 }
 
-export function DocMarkdown({ content, toc = [] }: { content: string; toc?: readonly TocItem[] }) {
+export function DocMarkdown({
+  content,
+  toc = [],
+  basePath = "/docs",
+}: {
+  content: string;
+  toc?: readonly TocItem[];
+  basePath?: string;
+}) {
   // Use the generator's IDs even when React renders a heading more than once.
   const headingIds = new Map(toc.map(({ line, id }) => [line, id]));
 
@@ -128,10 +136,24 @@ export function DocMarkdown({ content, toc = [] }: { content: string; toc?: read
           hr: () => <hr className="my-8 border-border-subtle" />,
           a: ({ href, children }) => {
             // Resolve actual links only. Examples, literal URLs and ABI names stay verbatim.
+            const normalizedBase = basePath.replace(/\/+$/, "");
             const target = href
-              ?.replace(/^([0-9]{2}-[a-z0-9-]+)\.md(?=#|$)/, "/docs/$1")
-              .replace(/^\.\.\/std-index\.md(?=#|$)/, "/docs/std-index");
-            if (target?.startsWith("/")) {
+              ?.replace(/^\.\.\/manual\/README\.md(?=#|$)/, "/docs")
+              .replace(/^\.\.\/manual\/([0-9]{2}-[a-z0-9-]+)\.md(?=#|$)/, "/docs/$1")
+              .replace(/^\.\.\/tour\/README\.md(?=#|$)/, "/tour")
+              .replace(/^\.\.\/tour\/([0-9]{2}-[a-z0-9-]+)\.md(?=#|$)/, "/tour/$1")
+              .replace(/^\.\.\/std-index\.md(?=#|$)/, "/docs/std-index")
+              .replace(
+                /^\.\.\/(agents\/(?:(?!\.\.)[a-zA-Z0-9._/-])+\.md)(?=#|$)/,
+                "https://github.com/willramanand/agni/blob/main/docs/$1",
+              )
+              .replace(
+                /^\.\.\/(Agni_Language_Spec\.md)(?=#|$)/,
+                "https://github.com/willramanand/agni/blob/main/docs/$1",
+              )
+              .replace(/^([0-9]{2}-[a-z0-9-]+)\.md(?=#|$)/, `${normalizedBase}/$1`)
+              .replace(/^README\.md(?=#|$)/, normalizedBase);
+            if (target?.startsWith("/") && !target.startsWith("//")) {
               return (
                 <Link
                   to={target}
@@ -143,9 +165,9 @@ export function DocMarkdown({ content, toc = [] }: { content: string; toc?: read
             }
             return (
               <a
-                href={href}
-                target={href?.startsWith("http") ? "_blank" : undefined}
-                rel={href?.startsWith("http") ? "noreferrer" : undefined}
+                href={target}
+                target={target?.startsWith("http") ? "_blank" : undefined}
+                rel={target?.startsWith("http") ? "noreferrer" : undefined}
                 className="font-medium text-agni-orange underline decoration-agni-orange/40 underline-offset-2 hover:text-agni-crimson transition"
               >
                 {children}

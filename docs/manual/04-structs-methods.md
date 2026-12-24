@@ -19,6 +19,17 @@ If you are new to structs and interfaces, picture three separate building blocks
   at compile time, or interface references (`&Shape`, `own Shape`) that carry a pointer to the value plus
   its method table at run time.
 
+## Layout and ABI rules
+
+| Record kind | Field ordering & padding | ABI / storage rules | Restrictions |
+|---|---|---|---|
+| `struct` (default) | Compiler-controlled layout; no hidden vptr or header | Zero-overhead value aggregate; query offsets via `std::memory::offset_of` | Not guaranteed C-compatible across targets |
+| `c struct` | Exact C declaration order with target natural alignment and tail padding | Matches MSVC x64 / SysV x64 / AAPCS64 C rules; valid in `extern C` / `export C` | No native-only field types, generics, or `drop fn` (`E0609`); cannot be `ref struct` (`E0207`) |
+| `c union` | All fields at offset `0`; size = max field size rounded to max align | Matches C union ABI | Member read/write/borrow requires `unsafe { }` (`E0612`) |
+| `@layout::packed` | Alignment capped at 1 (no inter-field padding) | Compact wire/binary layout | Safe `&` / `&mut` / `self` borrow of misaligned field rejected (`E0833`); copy out or use `&raw`; no cleanup |
+| `@layout::bits(W)` | Bit-packed integer field of width `W` | Integer types only (`0 < W <= width(T)`) | Any `&` / `&mut` / `&raw` rejected (`E0833`); bad width or out-of-range const write is `E0842` |
+| `@layout::gpu(...)` | Validated against std140 / std430 / scalar shader layout rules | CPU offsets and strides must match GPU rules | Misaligned offset, stride mismatch, `bool`, pointer, or bitfield fails `E0841` |
+
 ## Declaring and initializing
 
 ```agni run expect-exit=41
@@ -120,6 +131,27 @@ fn main(): i32 {
   LAST**. When migrating from `var s = get_base(); s.x = next();`, be careful if `get_base()` and
   `next()` share side effects, because `Settings { x: next(), ..get_base() }` runs `next()` before
   `get_base()`.
+
+- **Contextual `{ field: value }` resolution:** Bare `{ ... }` resolves *only* when an expected type flows top-down (typed `let`, function argument, `return`, enclosing field, or `match` arm). The compiler never guesses a struct from field names. Static declarations require explicit `Type { ... }` (`E0901` on bare `{ ... }`, `E0102` on missing field vs `E0103` locally).
+- **Copy-update literals (`..base`):** Allowed only on owned, non-linear, `Copy` Agni structs; explicit fields evaluate left-to-right, and `..base` evaluates **last**.
+- **Bare generic template literals:** Writing `Pair { first: a, second: b }` without type arguments infers type parameters from field values; every type parameter must be constrained (`E0102`).
+
+## Receiver borrowing and dispatch
+
+| Declaration | Effective `self` | Dispatch / call syntax | Borrowing semantics |
+|---|---|---|---|
+| `fn T.m(...)` | `self: &Self` | Static (`x.m()`, autoref `&x`) | Shared loan on `x` (field-scoped in-module; `.{&f}` on `pub fn`) |
+| `mut fn T.m(...)` | `self: &mut Self` | Static (`x.m()`, autoref `&mut x`) | Exclusive loan on mutable place `x` (`E0104` on `let`); two-phase autoref |
+| `move fn T.m(...)` | `self: Self` | Static (`(move x).m()` or `x.m()` if `Copy`) | Moves value into method (`E0205` if non-`Copy` without `move`) |
+| `fn T::f(...)` | none (associated fn) | Static (`T::f(...)`, `T::f(...)` via bound, `.f(...)` contextually) | No receiver; invalid through `&I` (`E0421`) |
+| `&I` / `&mut I` | fat pointer `(data, vtable)` (16B) | Dynamic indirect call via vtable | Borrows concrete value; per-method object safety (`E0421`) |
+| `own I` | heap-boxed erased object | Dynamic indirect call via vtable | Move-only unique owner (`new Concrete { ... }`); drops concrete type |
+
+## Structural `Copy` derivation and capabilities
+
+- **Private / module-local types:** `Copy` is derived structurally—a `struct` or `enum` is `Copy` iff every field/payload is `Copy` and the type has no `drop fn` and is not `linear`.
+- **Public types (`pub struct` / `pub enum`):** Exposing `Copy` or `Plain` across module boundaries should be promised explicitly (`W0931` preview warns when a `pub` type satisfies `Copy` or `Plain` structurally without declaring it).
+- **Capability interactions:** `Plain` permits safe raw byte reinterpretation (`E0832` otherwise); `Owned` excludes borrowed types; `Share` / `Transfer` govern static and thread safety (`E0863`).
 
 ## Methods
 

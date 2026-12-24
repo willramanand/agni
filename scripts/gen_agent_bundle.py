@@ -473,28 +473,28 @@ def collect_examples() -> list[dict[str, Any]]:
     examples.extend(
         [
             build_entry_from_file(
-                "examples/returned-borrows.agni",
+                "examples/memory/borrowing_from.agni",
                 example_id="borrowing/returned-borrows-file",
-                title="Returned borrows and receiver loan end",
+                title="Shared and mutable borrows with returned borrow from input",
                 topics=["borrowing", "methods"],
-                expected_result="exit:42",
+                expected_result="exit:0",
             ),
             build_entry_from_file(
-                "examples/borrowed-results.agni",
+                "examples/errors/fails_try.agni",
                 example_id="errors/borrowed-results-file",
-                title="Methods returning borrowed payloads on fails",
+                title="Fallible functions with fails, try propagation, and match",
                 topics=["errors", "borrowing"],
-                expected_result="exit:42",
+                expected_result="exit:0",
             ),
             build_entry_from_file(
-                "examples/borrowed-enums.agni",
+                "examples/data/enums_match.agni",
                 example_id="optionals/borrowed-enums-file",
-                title="Matching borrowed enum payloads",
+                title="Enums with unit and payload variants and exhaustive match",
                 topics=["optionals", "borrowing"],
-                expected_result="exit:42",
+                expected_result="exit:0",
             ),
             build_entry_from_file(
-                "examples/ownership.agni",
+                "examples/memory/ownership_move.agni",
                 example_id="ownership/ownership-file",
                 title="Owned counter factory, mutation, and move",
                 topics=["ownership", "methods"],

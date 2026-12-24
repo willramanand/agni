@@ -1,4 +1,6 @@
-module demo::ownership;
+// Owned heap allocation (own T, new), explicit move transfer, and automatic drop.
+// Run: agni run examples/memory/ownership_move.agni
+module memory::ownership_move;
 
 struct Counter {
     value: i32;

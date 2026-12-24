@@ -1,0 +1,19 @@
+// Generic functions and generic structs parameterized over types.
+// Run: agni run examples/abstractions/generics.agni
+module abstractions::generics;
+
+import std::io;
+
+struct BoxedPair<A, B> {
+    first: A;
+    second: B;
+}
+
+fn choose_first<T: Copy>(a: T, _b: T): T => a;
+
+fn main(): i32 fails io::IoError {
+    let p = BoxedPair<i32, bool> { first: 42, second: true };
+    let x = choose_first(p.first, 0);
+    try io::println($"x={x}, second={p.second}");
+    return ok(0);
+}

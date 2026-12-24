@@ -3,7 +3,9 @@ const CONTROL_CHAR_RE = /[\u0000-\u001f\u007f]/;
 const EXACT_ROUTES = new Set<string>([
   "/",
   "/install",
+  "/tour",
   "/docs",
+  "/manual",
   "/std",
   "/errors",
   "/ecosystem",
@@ -16,7 +18,9 @@ const EXACT_ROUTES = new Set<string>([
 ]);
 
 const SINGLE_SEGMENT_PREFIXES = [
+  "/tour/",
   "/docs/",
+  "/manual/",
   "/errors/",
   "/ecosystem/",
   "/examples/",

@@ -107,12 +107,13 @@ def legit_row(name, command, cwd, folder, nbytes):
 def legit_corpus(agni, work, gens, mixes):
     import benchmark_compile
     rows = []
-    for source in sorted((ROOT / "examples").glob("*.agni")):
-        folder = work / "examples" / source.stem
+    for source in sorted(p for d in ("basics", "data", "errors", "memory", "abstractions", "systems")
+                         for p in (ROOT / "examples" / d).glob("*.agni")):
+        folder = work / "examples" / source.parent.name / source.stem
         folder.mkdir(parents=True, exist_ok=True)
         copy = folder / source.name
         shutil.copyfile(source, copy)
-        row = legit_row(f"examples/{source.name}", [agni, "check", copy, "--borrow-work-scale", "0"], folder,
+        row = legit_row(source.relative_to(ROOT).as_posix(), [agni, "check", copy, "--borrow-work-scale", "0"], folder,
                         folder, copy.stat().st_size)
         if "error" not in row:
             rows.append(row)

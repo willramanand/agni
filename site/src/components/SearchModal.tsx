@@ -6,6 +6,7 @@ import { CURATED_EXAMPLES } from "../data/examples.ts";
 import { DIAGNOSTIC_ERRORS } from "../generated/errors.ts";
 import { DOC_MANIFEST } from "../generated/manifest.ts";
 import { STD_MODULES, loadStdSymbols, type StdSymbolEntry } from "../generated/std-manifest.ts";
+import { TOUR_MANIFEST } from "../generated/tour-manifest.ts";
 import {
   REGISTRY_ORIGIN,
   groupSearchHits,
@@ -23,11 +24,12 @@ interface SearchModalProps {
 
 const CATEGORY_TABS: { id: SearchCategory; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "packages", label: "Packages" },
-  { id: "ecosystem", label: "Guides" },
+  { id: "tour", label: "Tour" },
   { id: "examples", label: "Examples" },
   { id: "manual", label: "Manual" },
   { id: "stdlib", label: "Stdlib" },
+  { id: "packages", label: "Packages" },
+  { id: "ecosystem", label: "Guides" },
   { id: "errors", label: "Errors" },
 ];
 
@@ -88,6 +90,8 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
         slug: ex.slug,
         title: ex.title,
         goal: ex.goal,
+        category: ex.category,
+        filename: ex.filename,
         verificationStatus: ex.verificationStatus,
         keywords: ex.keywords,
       })),
@@ -102,6 +106,7 @@ export function SearchModal({ open, onClose }: SearchModalProps) {
         packages: catalogState.catalog.packages,
         ecosystem: ecosystemItems,
         examples: exampleItems,
+        tour: TOUR_MANIFEST,
         docs: DOC_MANIFEST,
         stdModules: STD_MODULES,
         stdSymbols,

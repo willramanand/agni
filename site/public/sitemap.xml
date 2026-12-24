@@ -6,9 +6,56 @@
   <url><loc>https://agnilang.org/play</loc></url>
   <url><loc>https://agnilang.org/ecosystem</loc></url>
   <url><loc>https://agnilang.org/examples</loc></url>
+  <url><loc>https://agnilang.org/examples/basics-control-flow</loc></url>
+  <url><loc>https://agnilang.org/examples/basics-formatting</loc></url>
+  <url><loc>https://agnilang.org/examples/basics-functions</loc></url>
+  <url><loc>https://agnilang.org/examples/basics-hello</loc></url>
+  <url><loc>https://agnilang.org/examples/basics-types-casts</loc></url>
+  <url><loc>https://agnilang.org/examples/basics-variables</loc></url>
+  <url><loc>https://agnilang.org/examples/data-arrays-slices</loc></url>
+  <url><loc>https://agnilang.org/examples/data-collections</loc></url>
+  <url><loc>https://agnilang.org/examples/data-enums-match</loc></url>
+  <url><loc>https://agnilang.org/examples/data-optionals</loc></url>
+  <url><loc>https://agnilang.org/examples/data-structs-methods</loc></url>
+  <url><loc>https://agnilang.org/examples/errors-error-wrapping</loc></url>
+  <url><loc>https://agnilang.org/examples/errors-fails-try</loc></url>
+  <url><loc>https://agnilang.org/examples/errors-result-methods</loc></url>
+  <url><loc>https://agnilang.org/examples/memory-borrowing-from</loc></url>
+  <url><loc>https://agnilang.org/examples/memory-defer-drop</loc></url>
+  <url><loc>https://agnilang.org/examples/memory-interior-mut</loc></url>
+  <url><loc>https://agnilang.org/examples/memory-linear-types</loc></url>
+  <url><loc>https://agnilang.org/examples/memory-ownership-move</loc></url>
+  <url><loc>https://agnilang.org/examples/memory-ref-struct</loc></url>
+  <url><loc>https://agnilang.org/examples/abstractions-annotations</loc></url>
+  <url><loc>https://agnilang.org/examples/abstractions-closures</loc></url>
+  <url><loc>https://agnilang.org/examples/abstractions-generics</loc></url>
+  <url><loc>https://agnilang.org/examples/abstractions-interfaces</loc></url>
+  <url><loc>https://agnilang.org/examples/abstractions-operators</loc></url>
+  <url><loc>https://agnilang.org/examples/systems-async-await</loc></url>
+  <url><loc>https://agnilang.org/examples/systems-atomics</loc></url>
+  <url><loc>https://agnilang.org/examples/systems-c-interop</loc></url>
+  <url><loc>https://agnilang.org/examples/systems-files-io</loc></url>
+  <url><loc>https://agnilang.org/examples/systems-simd</loc></url>
+  <url><loc>https://agnilang.org/examples/systems-threads</loc></url>
+  <url><loc>https://agnilang.org/examples/web-api-weft</loc></url>
+  <url><loc>https://agnilang.org/examples/sqlite-warp</loc></url>
+  <url><loc>https://agnilang.org/examples/cli-cord</loc></url>
   <url><loc>https://agnilang.org/releases</loc></url>
   <url><loc>https://agnilang.org/support</loc></url>
   <url><loc>https://agnilang.org/why</loc></url>
+  <url><loc>https://agnilang.org/tour</loc></url>
+  <url><loc>https://agnilang.org/tour/01-getting-started</loc></url>
+  <url><loc>https://agnilang.org/tour/02-values-and-types</loc></url>
+  <url><loc>https://agnilang.org/tour/03-control-flow</loc></url>
+  <url><loc>https://agnilang.org/tour/04-functions-and-modules</loc></url>
+  <url><loc>https://agnilang.org/tour/05-structs-and-methods</loc></url>
+  <url><loc>https://agnilang.org/tour/06-enums-and-optionals</loc></url>
+  <url><loc>https://agnilang.org/tour/07-errors</loc></url>
+  <url><loc>https://agnilang.org/tour/08-ownership-and-moves</loc></url>
+  <url><loc>https://agnilang.org/tour/09-borrowing</loc></url>
+  <url><loc>https://agnilang.org/tour/10-slices-and-collections</loc></url>
+  <url><loc>https://agnilang.org/tour/11-generics-and-interfaces</loc></url>
+  <url><loc>https://agnilang.org/tour/12-cleanup-and-concurrency</loc></url>
   <url><loc>https://agnilang.org/docs</loc></url>
   <url><loc>https://agnilang.org/docs/01-tour</loc></url>
   <url><loc>https://agnilang.org/docs/02-toolchain</loc></url>

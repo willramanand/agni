@@ -1,0 +1,27 @@
+// Enums with unit and payload variants handled by exhaustive match.
+// Run: agni run examples/data/enums_match.agni
+module data::enums_match;
+
+import std::io;
+
+enum Shape {
+    point,
+    circle { r: f64 },
+    rect { w: f64, h: f64 },
+}
+
+fn area(s: &Shape): f64 {
+    return match (s) {
+        .point => 0.0,
+        .circle { r } => 3.14159 * (*r) * (*r),
+        .rect { w, h } => (*w) * (*h),
+    };
+}
+
+fn main(): i32 fails io::IoError {
+    let shapes: Shape[3] = [.point, .circle { r: 2.0 }, .rect { w: 3.0, h: 4.0 }];
+    for (s in &shapes) {
+        try io::println($"area={area(s):F2}");
+    }
+    return ok(0);
+}

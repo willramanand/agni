@@ -1,0 +1,19 @@
+// Immutable bindings, mutable variables, compile-time constants, and shadowing.
+// Run: agni run examples/basics/variables.agni
+module basics::variables;
+
+import std::io;
+
+const BASE: i32 = 10;
+
+fn main(): i32 fails io::IoError {
+    let x = BASE;
+    var count = 0;
+    count += x;
+    {
+        let x = x * 2;
+        count += x;
+    }
+    try io::println($"x={x}, count={count}");
+    return ok(0);
+}

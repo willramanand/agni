@@ -1,0 +1,25 @@
+// LIFO scope cleanup with `defer` and custom destructors via `drop fn`.
+// Run: agni run examples/memory/defer_drop.agni
+module memory::defer_drop;
+
+import std::io;
+
+struct Guard {
+    id: i32;
+}
+
+drop fn Guard(self: &mut Guard) {
+    discard io::println($"drop Guard {self.id}");
+}
+
+fn main(): i32 fails io::IoError {
+    let g = Guard { id: 1 };
+    defer {
+        discard io::println("defer first");
+    }
+    defer {
+        discard io::println("defer second");
+    }
+    try io::println($"body using Guard {g.id}");
+    return ok(0);
+}

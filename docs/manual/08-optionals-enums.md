@@ -15,6 +15,41 @@ Agni has no null pointers in ordinary types. "Maybe a value" is spelled `T?`; "o
 - **`match` is a compiler-verified switch.** Every `match` checks that all variants (or all integer/`char`
   values) are handled (`E0310`) and rejects unreachable or overlapping arms (`E0311`).
 
+## Representation and layout
+
+| Type | Layout / representation | Notes |
+|---|---|---|
+| `T*?` (nullable raw pointer) | Single pointer (null niche = `0`) | Zero tag overhead; matches C pointer ABI |
+| `T?` (general optional) | Discriminant tag + aligned `T` payload | `null` sets tag absent; `T` promotes implicitly where `T?` is expected |
+| `enum` (native, unbacked) | Compiler-chosen discriminant tag + max-payload union aligned to max payload alignment | No guaranteed C layout or tag ordering |
+| `enum Name: <int>` (backed) | Explicit integer backing representation (`u8`..`u64`, `i8`..`i64`) | Fieldless variants map to explicit integer values (`.raw()`) |
+| `c enum Name: <int>` | C ABI integer; open domain | Any integer bit pattern is valid; `match` requires `_` (`E0604`), no `as` (`E0605`) |
+| `ref enum` | Same tagged union layout as `enum`, carrying merged loans of its payload variants | Subject to `ref struct` storage restrictions (`E0207`) |
+
+## Pattern binding semantics and temporary lifetimes
+
+| Form | Scrutinee ownership | Payload binding | Scrutinee temporary lifetime |
+|---|---|---|---|
+| `match x { ... }` | Copies `x` (or borrows if `&x`) | Value copy (or `&field` through `&x`) | Lives **through** the matched arm body |
+| `match move x { ... }` | Moves `x` into match | Moves each bound field out (`drop fn` types -> `E0206`) | Lives through the matched arm body |
+| `if (cond) { ... }` | Evaluates `cond: bool` | N/A | Dropped **before** entering either arm |
+| `if let name = opt { ... }` | Unwraps optional `opt` (or borrows `&opt`) | Payload value or reference | Dropped **before** entering either arm |
+| `if let .variant = x { ... }` | Same as `match x` | Variant field bindings | Lives **through** the arm body |
+
+> **Lock-guard pitfall:** Because `if (cond)` and `if let name = ..` drop temporaries before entering the arm,
+> bind any guard (such as `Mutex::lock()`) to a local variable first when it must remain held inside the arm.
+
+## Diagnostic codes
+
+| Code | Meaning |
+|---|---|
+| `E0102` | Using `T?` as `T`, comparing `T? == T`, or mismatching `|`-pattern binding types |
+| `E0310` | Non-exhaustive `match` (missing variant, integer/`char` value, or `_` for `StringView`) |
+| `E0311` | Duplicate, overlapping, or unreachable `match` arm (including guarded arm after unguarded) |
+| `E0312` | Empty range pattern (`5..=3`, `3..3`) |
+| `E0313` | `match` guard attempts to move any value |
+| `E0604` / `E0605` | `c enum` `match` missing `_` / invalid `as` cast on `c enum` (use `from_raw` / `.raw()`) |
+
 ## Optionals: `T?`
 
 ```agni run expect-exit=42

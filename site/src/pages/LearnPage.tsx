@@ -9,9 +9,9 @@ const LEARNING_PATHS = [
     summary: "Install Agni, run Hello World with stdout output, and learn let/var, control flow, and errors.",
     steps: [
       { label: "Install the toolchain", to: "/install" },
-      { label: "Run Hello World", to: "/examples/hello-world" },
-      { label: "Ch. 01 · A Tour of Agni", to: "/docs/01-tour" },
-      { label: "Values & Inference example", to: "/examples/values-inference" },
+      { label: "Tour Lesson 01 · Getting Started", to: "/tour/01-getting-started" },
+      { label: "Run Hello World", to: "/examples/basics-hello" },
+      { label: "Tour Lesson 02 · Values & Types", to: "/tour/02-values-and-types" },
     ],
   },
   {
@@ -99,9 +99,58 @@ export function LearnPage() {
           Guided <span className="agni-gradient-text">learning paths</span>
         </h1>
         <p className="max-w-3xl text-base text-text-secondary leading-relaxed">
-          Pick a path based on what you want to build, configure VS Code or Zed with the built-in
-          LSP, and troubleshoot native SDK setup when linking.
+          Start with the step-by-step Language Tour, jump straight into concise Feature Examples,
+          or consult the Technical Manual for exact semantics and systems APIs.
         </p>
+      </section>
+
+      {/* Core tracks: Tour vs Manual vs Examples */}
+      <section className="grid gap-4 md:grid-cols-3">
+        <Link
+          to="/tour"
+          className="group rounded-2xl border border-agni-orange/40 bg-agni-orange/5 p-5 transition hover:-translate-y-0.5 hover:border-agni-orange"
+        >
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-agni-orange">
+            Step-by-step · Beginner
+          </div>
+          <h2 className="mt-1.5 font-display text-lg font-bold text-text-primary group-hover:text-agni-orange transition">
+            Language Tour →
+          </h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">
+            12 guided lessons building from Hello World to ownership, borrowing, generics, and
+            concurrency.
+          </p>
+        </Link>
+        <Link
+          to="/examples"
+          className="group rounded-2xl border border-border-subtle bg-surface-elevated p-5 transition hover:-translate-y-0.5 hover:border-agni-orange/60"
+        >
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+            Concise recipes · 31 files
+          </div>
+          <h2 className="mt-1.5 font-display text-lg font-bold text-text-primary group-hover:text-agni-orange transition">
+            Feature Examples →
+          </h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">
+            Short, copy-ready programs grouped by basics, data, errors, memory, abstractions, and
+            systems.
+          </p>
+        </Link>
+        <Link
+          to="/docs"
+          className="group rounded-2xl border border-border-subtle bg-surface-elevated p-5 transition hover:-translate-y-0.5 hover:border-agni-orange/60"
+        >
+          <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+            Deep specification · Reference
+          </div>
+          <h2 className="mt-1.5 font-display text-lg font-bold text-text-primary group-hover:text-agni-orange transition">
+            Technical Manual →
+          </h2>
+          <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">
+            Complete language rules, compiler diagnostics, targets, SIMD, unsafe memory, and C
+            interop.
+          </p>
+        </Link>
       </section>
 
       {/* Learning paths */}

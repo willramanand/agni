@@ -1,0 +1,31 @@
+// User-defined compile-time annotations inspected via `const for` and std::meta.
+// Run: agni run examples/abstractions/annotations.agni
+module abstractions::annotations;
+
+import std::io;
+import std::meta;
+
+@meta::annotation("field")
+struct Skip {}
+
+struct Packet {
+    id: u32;
+    @abstractions::annotations::Skip
+    scratch: u32;
+    len: u16;
+}
+
+fn serialized_fields<T: meta::Record>(): i32 {
+    var count = 0;
+    const for (f in meta::fields<T>()) {
+        if (!f.has<Skip>()) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+fn main(): i32 fails io::IoError {
+    try io::println($"fields={serialized_fields<Packet>()}");
+    return ok(0);
+}

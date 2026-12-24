@@ -1,0 +1,19 @@
+// Concise async fn, await, and running an operation with std::task::block_on.
+// Run: agni run examples/systems/async_await.agni
+module systems::async_await;
+
+import std::io;
+import std::task;
+import std::task::timer;
+import std::time::Duration;
+
+async fn compute(): i32 {
+    discard await timer::sleep(Duration::from_millis(1));
+    return 42;
+}
+
+fn main(): i32 fails io::IoError {
+    let result = task::block_on(compute());
+    try io::println($"result={result}");
+    return ok(0);
+}

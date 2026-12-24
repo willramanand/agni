@@ -1,0 +1,25 @@
+// Function pointers and capturing closures with Fn and FnMut bounds.
+// Run: agni run examples/abstractions/closures.agni
+module abstractions::closures;
+
+import std::io;
+
+fn apply<F: Fn(i32): i32>(f: &F, x: i32): i32 => f(x);
+
+fn run_twice<F: FnMut()>(f: &mut F) {
+    f();
+    f();
+}
+
+fn main(): i32 fails io::IoError {
+    let offset = 10;
+    let add_offset = fn(x: i32): i32 => x + offset;
+    let result = apply(&add_offset, 5);
+    var count = 0;
+    var bump = fn() {
+        count += 1;
+    };
+    run_twice(&mut bump);
+    try io::println($"result={result}, count={count}");
+    return ok(0);
+}

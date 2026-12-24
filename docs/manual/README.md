@@ -1,19 +1,26 @@
-# The Agni Programmer's Manual
+# The Agni Technical Manual
 
-Start with the [tour](01-tour.md) for a complete program, or follow the [installation steps](02-toolchain.md#installation).
+This manual is the **authoritative technical reference** for Agni: semantics, memory layout, ABI lowering,
+ownership and borrowing rules, deterministic cleanup, and diagnostic codes.
+
+- **New to Agni?** Start with the step-by-step **Language Tour** ([`docs/tour/README.md`](https://github.com/willramanand/agni/blob/main/docs/tour/README.md),
+  or [`/tour`](https://agnilang.org/tour) on agnilang.org) for a beginner-first guided walkthrough.
+- **Need compiler, layout, or diagnostic detail?** Stay here in `docs/manual/`, beginning with
+  [Language overview and architecture](01-tour.md) or the [installation steps](02-toolchain.md#installation).
+
 The [toolchain chapter](02-toolchain.md) covers standalone files, packages, the [terminal menu](02-toolchain.md#terminal-menu)
-and [source formatting](02-toolchain.md#agni-fmt). The [language specification](https://github.com/willramanand/agni/blob/main/docs/Agni_Language_Spec.md) defines the language rules.
+and [source formatting](02-toolchain.md#agni-fmt). The [language specification](https://github.com/willramanand/agni/blob/main/docs/Agni_Language_Spec.md) defines the formal language rules.
 
 The manual test runner checks the Agni examples according to their fence annotations.
 To build the offline HTML manual, run `python scripts/build_manual.py` and open `build/manual-site/`.
 
 ## Chapters
 
-### Introductory Core (Everyday Agni)
+### Core Reference (Language Semantics)
 
 | # | Chapter | Status |
 |---|---|---|
-| 01 | [Tour](01-tour.md) | written |
+| 01 | [Language overview and architecture](01-tour.md) | written |
 | 02 | [Using `agni` for files, packages and formatting](02-toolchain.md) | written |
 | 03 | [Types and numeric checks](03-types.md) | written |
 | 04 | [Structs and methods](04-structs-methods.md) | written |

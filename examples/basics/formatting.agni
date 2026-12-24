@@ -1,0 +1,14 @@
+// String interpolation with $"..." and compile-time checked format specifiers.
+// Run: agni run examples/basics/formatting.agni
+module basics::formatting;
+
+import std::io;
+
+fn main(): i32 fails io::IoError {
+    let n: u32 = 255;
+    let bits: u8 = 10;
+    let pi: f64 = 3.14159;
+    let name = "agni";
+    try io::println($"name={name} dec={n} hex={n:X4} bin={bits:B8} pi={pi:F2}");
+    return ok(0);
+}

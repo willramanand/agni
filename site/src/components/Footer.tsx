@@ -24,20 +24,26 @@ export function Footer() {
         </div>
 
         <nav aria-label="Footer" className="flex flex-wrap items-center gap-x-5 gap-y-2.5 text-xs text-text-secondary">
-          <Link to="/learn" className="hover:text-text-primary transition">
-            Learn
-          </Link>
-          <Link to="/examples" className="hover:text-text-primary transition">
-            Examples
-          </Link>
-          <Link to="/ecosystem" className="hover:text-text-primary transition">
-            Ecosystem
+          <Link to="/tour" className="hover:text-text-primary transition">
+            Tour
           </Link>
           <Link to="/docs" className="hover:text-text-primary transition">
             Manual
           </Link>
+          <Link to="/examples" className="hover:text-text-primary transition">
+            Examples
+          </Link>
           <Link to="/std" className="hover:text-text-primary transition">
             Stdlib
+          </Link>
+          <Link to="/play" className="hover:text-text-primary transition">
+            Playground
+          </Link>
+          <Link to="/ecosystem" className="hover:text-text-primary transition">
+            Ecosystem
+          </Link>
+          <Link to="/learn" className="hover:text-text-primary transition">
+            Learn
           </Link>
           <Link to="/errors" className="hover:text-text-primary transition">
             Errors

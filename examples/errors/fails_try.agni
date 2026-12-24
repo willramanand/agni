@@ -1,0 +1,34 @@
+// Fallible functions with fails, ok(), err(), try propagation, and match.
+// Run: agni run examples/errors/fails_try.agni
+module errors::fails_try;
+
+import std::io;
+
+enum MathError {
+    div_by_zero,
+}
+
+fn divide(a: i32, b: i32): i32 fails MathError {
+    if (b == 0) {
+        return err(.div_by_zero);
+    }
+    return ok(a / b);
+}
+
+fn half_quotient(a: i32, b: i32): i32 fails MathError {
+    let q = try divide(a, b);
+    return ok(q / 2);
+}
+
+fn main(): i32 fails io::IoError {
+    let good = match (half_quotient(20, 2)) {
+        ok(v) => v,
+        err(_) => -1,
+    };
+    let bad = match (half_quotient(20, 0)) {
+        ok(v) => v,
+        err(_) => -1,
+    };
+    try io::println($"good={good}, bad={bad}");
+    return ok(0);
+}

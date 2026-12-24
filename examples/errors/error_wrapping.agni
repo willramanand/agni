@@ -1,0 +1,31 @@
+// Automatic error conversion via enum variant `wraps` and try.
+// Run: agni run examples/errors/error_wrapping.agni
+module errors::error_wrapping;
+
+import std::io;
+
+enum ReadError {
+    missing
+}
+enum LoadError {
+    io wraps ReadError
+}
+
+fn read_byte(
+    exists: bool
+): u8 fails ReadError => if (exists) { ok(42) } else { err(.missing) };
+
+fn load_config(exists: bool): u8 fails LoadError => ok(try read_byte(exists));
+
+fn main(): i32 fails io::IoError {
+    let msg = match (load_config(false)) {
+        ok(_) => "ok",
+        err(e) => match (e) {
+            .io { cause } => match (cause) {
+                .missing => "wrapped:missing",
+            },
+        },
+    };
+    try io::println(msg);
+    return ok(0);
+}

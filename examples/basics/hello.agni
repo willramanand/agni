@@ -1,0 +1,10 @@
+// Hello World using std::io::println.
+// Run: agni run examples/basics/hello.agni
+module basics::hello;
+
+import std::io;
+
+fn main(): i32 fails io::IoError {
+    try io::println("Hello, Agni!");
+    return ok(0);
+}

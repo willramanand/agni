@@ -28,6 +28,33 @@ Think of **ownership** as responsibility for cleanup:
 | Partial field move | Manual | Moves field, whole struct destructor still runs | Moves field if struct has no `Drop` | `move x.f` allowed if no `drop fn` (`E0206` otherwise) |
 | OOM handling | Returns `NULL` | Throws `std::bad_alloc` | Aborts (`Box::new`) or `try_reserve` | `new` traps (`P0005`); `try new` returns `AllocError` |
 
+## Formal ownership state machine
+
+For every local place and struct field along each control-flow graph (CFG) edge, the borrow checker tracks an ownership state lattice:
+
+| State | Meaning | Read / borrow | Move out | Reassign (`var`) | Scope-exit cleanup |
+|---|---|---|---|---|---|
+| `Owned` | Place holds a fully initialized value | Allowed (subject to loan conflicts `E0202`) | Allowed (`move x`, transitions to `Moved`) | Drops old value (if any), stores new | Runs `drop fn` / frees `own` |
+| `Moved` | Value unconditionally transferred out | `E0201` | `E0201` | Restores `Owned` | Skipped (new owner cleans up) |
+| `PartiallyMoved` | One or more fields moved out of a struct without `drop fn` | Unmoved fields allowed; whole struct `E0206` | Other unmoved fields allowed; whole `E0206` | Assigning missing field restores `Owned` when all filled | Drops only remaining `Owned` fields |
+| `MaybeMoved` | Join state when incoming CFG edges disagree (`Owned` ⊔ `Moved`) | `E0203` | `E0203` | Restores `Owned` | Conditional via compiler drop flag |
+
+### Move-only vs. `Copy` criteria
+
+| Type | Classification | Reason |
+|---|---|---|
+| Scalars (`i8`..`u128`, `f16`..`f64`, `bool`, `char`), raw pointers | `Copy` | Bitwise copy is complete and independent |
+| `&T`, `Slice<T>`, `StringView`, `CStr`, `WStr` | `Copy` | Shared read-only view; carries loans but no unique cleanup |
+| `&mut T`, `SliceMut<T>` | Move-only | Exclusive aliasing invariant forbids duplication |
+| `own T`, `own I`, `ArrayList<T>`, `String` | Move-only | Single heap owner; duplication would double-free |
+| Any type with `drop fn` or `linear` | Move-only | Custom cleanup or consumption obligation runs exactly once |
+| Private `struct` / `enum` / `T[N]` | `Copy` iff all fields `Copy`, no `drop fn`, not `linear` | Structural capability derivation |
+| `pub struct` / `pub enum` | Explicit `impl Copy` required for external callers | Prevents silent API breakage when adding owning fields |
+
+### Return-value move elision
+
+Returning a non-copyable local, by-value parameter, or owned field directly (`return x;`, `return self.left;`, `=> x`, `return ok(x);`, `return err(e);`, or through `if`/`match` arms and optional promotion) implicitly transfers ownership without requiring `move`—writing a redundant `move` triggers lint `W0939`. Elision applies *only* where an explicit `move` would be legal: borrowed receivers (`self: &Pair` -> `E0206`), pending `defer` readers (`E0201`), statics (`E0205`), and types with `drop fn` (for field extraction, `E0206`) still reject it.
+
 ## Copy types and move types
 
 A type is *copyable* when copying its bytes is enough. Examples include integers, floats, `bool`, shared
@@ -390,3 +417,16 @@ fn main(): i32 {
 - **Statics cannot be moved (`E0205`):** A `static` item lives for the entire program; borrow it with `&` instead of moving out of it.
 - **`pub struct` does not imply `Copy`:** Private structs infer `Copy` structurally from their fields, whereas a `pub struct` only exposes `Copy` to external callers when it explicitly declares `impl Copy` (such as `pub struct Point impl Copy`).
 - **Last use never auto-moves:** Even if a binding is never mentioned again after `consume(x)`, you must still write `consume(move x)` (`E0205` otherwise).
+
+## Diagnostic code matrix
+
+| Code | Condition | Fix / rule |
+|---|---|---|
+| `E0201` | Read, borrow, or move of a definitely `Moved` value (incl. `defer`-held local, `FnOnce` called twice) | Reassign `var`, borrow earlier, or clone/reorder |
+| `E0202` | Access or move conflicts with a live loan | End loan before access or split disjoint fields |
+| `E0203` | Use of a `MaybeMoved` value after diverging branches | Ensure all branches move or none do, or reassign |
+| `E0204` | Reference escapes source or violates `from` contract | Return owned value or update `from` clause |
+| `E0205` | Implicit move without `move`, moving a `static`, or closure moving borrowed capture | Write `move x` (or `[move x]` in closure) |
+| `E0206` | Whole-struct use after partial move, partial move from `drop fn` type, or `move a[i]` | Restore moved field, move whole value, or destructure in defining module |
+| `E0207` | Borrow-carrying type placed in ordinary `struct`/`enum`, `own`, `new`, or global | Declare enclosing aggregate `ref struct`/`ref enum`, or store owned data |
+| `W0939` | Lint: redundant `move` in implicit return position | Remove redundant `move` |

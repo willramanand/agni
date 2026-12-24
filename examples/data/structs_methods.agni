@@ -1,0 +1,30 @@
+// Structs with field defaults, contextual literals, constructors, and methods.
+// Run: agni run examples/data/structs_methods.agni
+module data::structs_methods;
+
+import std::io;
+
+struct Counter {
+    value: i32 = 0;
+}
+
+fn Counter::new(start: i32): Counter {
+    return { value: start };
+}
+
+mut fn Counter.inc(by: i32 = 1) {
+    self.value += by;
+}
+
+fn Counter.get(): i32 {
+    return self.value;
+}
+
+fn main(): i32 fails io::IoError {
+    var c = Counter::new(10);
+    c.inc();
+    c.inc(5);
+    let zero: Counter = {};
+    try io::println($"c={c.get()}, zero={zero.get()}");
+    return ok(0);
+}

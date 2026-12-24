@@ -33,7 +33,7 @@ export function DocsPage() {
       setChapter(loaded);
       setLoading(false);
       if (loaded) {
-        document.title = `${loaded.title} — Agni Manual`;
+        document.title = `${loaded.title} — Agni Technical Manual`;
       }
     });
     return () => {
@@ -55,7 +55,26 @@ export function DocsPage() {
   }, [loading, chapter, activeSlug, location.hash]);
 
   const sidebarContent = (
-    <nav aria-label="Manual chapters" className="space-y-6">
+    <nav aria-label="Technical Manual chapters" className="space-y-5">
+      <Link
+        to="/tour"
+        className="block rounded-xl border border-agni-orange/35 bg-agni-orange/10 p-3 text-xs transition hover:border-agni-orange/70"
+      >
+        <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-agni-orange">
+          New to Agni?
+        </div>
+        <div className="mt-1 font-medium text-text-primary leading-snug">
+          Looking for a beginner guide? Start the Language Tour →
+        </div>
+      </Link>
+
+      <div className="px-2">
+        <div className="font-display text-sm font-bold text-text-primary">Technical Manual</div>
+        <p className="mt-0.5 text-[11px] text-text-muted">
+          Specification, semantics &amp; systems reference
+        </p>
+      </div>
+
       {DOC_GROUPS.map((group) => {
         const items = DOC_MANIFEST.filter((d) => d.group === group.id);
         return (
@@ -146,10 +165,14 @@ export function DocsPage() {
             <>
               <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-mono text-text-muted">
                 <span className="rounded-md border border-agni-orange/35 bg-agni-orange/10 px-2 py-0.5 font-semibold text-agni-orange">
-                  {chapter.num === "std" ? "Reference" : `Chapter ${chapter.num}`}
+                  {chapter.num === "std" ? "Technical Manual · Reference" : `Technical Manual · Ch. ${chapter.num}`}
                 </span>
                 <span>·</span>
                 <span>{chapter.readingMinutes} min read</span>
+                <span className="hidden sm:inline">·</span>
+                <Link to="/tour" className="hidden sm:inline text-agni-orange hover:underline">
+                  Beginner guide? Language Tour →
+                </Link>
               </div>
 
               <DocMarkdown content={chapter.content} toc={chapter.toc} />

@@ -1,0 +1,22 @@
+// Calling a C function via extern C and defining a C-layout struct (`c struct`).
+// Run: agni run examples/systems/c_interop.agni
+module systems::c_interop;
+
+import std::io;
+
+extern C fn abs(x: c_int): c_int;
+
+c struct Point {
+    x: c_int;
+    y: c_int;
+}
+
+fn main(): i32 fails io::IoError {
+    let p = Point { x: -7, y: 3 };
+    var mag: c_int = 0;
+    unsafe {
+        mag = abs(p.x) + abs(p.y);
+    }
+    try io::println($"manhattan={mag}");
+    return ok(0);
+}

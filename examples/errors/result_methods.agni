@@ -1,0 +1,32 @@
+// Transforming Result values with map, map_err, and unwrap_or from std::result.
+// Run: agni run examples/errors/result_methods.agni
+module errors::result_methods;
+
+import std::io;
+import std::result;
+
+enum InputErr {
+    empty,
+}
+
+enum AppErr {
+    bad_input,
+}
+
+fn parse(flag: bool): i32 fails InputErr {
+    if (flag) {
+        return ok(21);
+    }
+    return err(.empty);
+}
+
+fn main(): i32 fails io::IoError {
+    let doubled = parse(true).map(fn(x: i32): i32 => x * 2).unwrap_or(0);
+    let mapped = parse(false).map_err(fn(_e: InputErr): AppErr => .bad_input);
+    let fallback = match (mapped) {
+        ok(v) => v,
+        err(.bad_input) => -1,
+    };
+    try io::println($"doubled={doubled}, fallback={fallback}");
+    return ok(0);
+}

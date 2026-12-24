@@ -1,0 +1,14 @@
+// Lock-free shared counter using std::atomic::Atomic<T> fetch_add and load.
+// Run: agni run examples/systems/atomics.agni
+module systems::atomics;
+
+import std::atomic::Atomic;
+import std::io;
+
+fn main(): i32 fails io::IoError {
+    let counter = Atomic<u32>::new(40);
+    let prev = counter.fetch_add_wrapping(2);
+    let curr = counter.load();
+    try io::println($"prev={prev}, curr={curr}");
+    return ok(0);
+}

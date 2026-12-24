@@ -16,6 +16,7 @@ import { PlayPage } from "./pages/PlayPage.tsx";
 import { ReleasesPage } from "./pages/ReleasesPage.tsx";
 import { StdPage } from "./pages/StdPage.tsx";
 import { SupportPage } from "./pages/SupportPage.tsx";
+import { TourPage } from "./pages/TourPage.tsx";
 import { VersionedPage } from "./pages/VersionedPage.tsx";
 import { WhyAgniPage } from "./pages/WhyAgniPage.tsx";
 
@@ -50,8 +51,12 @@ function Shell() {
         <Routes>
           <Route path="/" element={<HomePage onOpenSearch={() => setSearchOpen(true)} />} />
           <Route path="/install" element={<InstallPage />} />
+          <Route path="/tour" element={<TourPage />} />
+          <Route path="/tour/:slug" element={<TourPage />} />
           <Route path="/docs" element={<DocsPage />} />
           <Route path="/docs/:slug" element={<DocsPage />} />
+          <Route path="/manual" element={<DocsPage />} />
+          <Route path="/manual/:slug" element={<DocsPage />} />
           <Route path="/std" element={<StdPage />} />
           <Route path="/std/*" element={<StdPage />} />
           <Route path="/errors" element={<ErrorsPage />} />

@@ -332,7 +332,7 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
                   Install Agni
                 </Link>
                 <Link
-                  to="/docs/01-tour"
+                  to="/tour"
                   className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-elevated px-5 py-3 text-sm font-semibold text-text-primary hover:border-agni-orange/60 transition"
                 >
                   Language Tour
@@ -405,6 +405,58 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Three-Way Documentation Entry */}
+      <section className="border-b border-border-subtle bg-surface">
+        <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
+          <div className="grid gap-4 md:grid-cols-3">
+            <Link
+              to="/tour"
+              className="group rounded-2xl border border-agni-orange/40 bg-agni-orange/5 p-5 transition hover:-translate-y-0.5 hover:border-agni-orange"
+            >
+              <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-agni-orange">
+                Start Here · 12 Lessons
+              </div>
+              <h2 className="mt-1.5 font-display text-lg font-bold text-text-primary group-hover:text-agni-orange transition">
+                Language Tour →
+              </h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">
+                Step-by-step beginner guide introducing values, errors, ownership, borrowing, and
+                concurrency with runnable code.
+              </p>
+            </Link>
+            <Link
+              to="/examples"
+              className="group rounded-2xl border border-border-subtle bg-surface-elevated p-5 transition hover:-translate-y-0.5 hover:border-agni-orange/60"
+            >
+              <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                Quick Recipes · 31 Samples
+              </div>
+              <h2 className="mt-1.5 font-display text-lg font-bold text-text-primary group-hover:text-agni-orange transition">
+                Feature Examples →
+              </h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">
+                Concise, single-topic programs sourced straight from <code className="font-mono text-xs">examples/</code> across basics, data, errors, memory, abstractions, and systems.
+              </p>
+            </Link>
+            <Link
+              to="/docs"
+              className="group rounded-2xl border border-border-subtle bg-surface-elevated p-5 transition hover:-translate-y-0.5 hover:border-agni-orange/60"
+            >
+              <div className="font-mono text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                Deep Reference · 29 Chapters
+              </div>
+              <h2 className="mt-1.5 font-display text-lg font-bold text-text-primary group-hover:text-agni-orange transition">
+                Technical Manual →
+              </h2>
+              <p className="mt-1.5 text-sm leading-relaxed text-text-secondary">
+                Exact semantics, compiler pipeline, unsafe memory, SIMD, targets, and C interop
+                for experienced systems engineers.
+              </p>
+            </Link>
           </div>
         </div>
       </section>
@@ -540,13 +592,19 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
           <div className="mb-10 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <div className="font-mono text-xs uppercase tracking-widest text-agni-orange">
-                The Agni Programmer&apos;s Manual
+                The Agni Technical Manual
               </div>
               <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-text-primary">
-                29 in-depth chapters + Standard Library Reference
+                29 in-depth reference chapters + Standard Library Index
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-4">
+              <Link
+                to="/tour"
+                className="text-sm font-semibold text-text-secondary hover:text-agni-orange transition"
+              >
+                New? Start Language Tour →
+              </Link>
               <Link
                 to="/std"
                 className="text-sm font-semibold text-text-secondary hover:text-agni-orange transition"
@@ -557,7 +615,7 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
                 to="/docs/01-tour"
                 className="text-sm font-semibold text-agni-orange hover:text-agni-crimson transition"
               >
-                Start reading from Chapter 01 →
+                Open Chapter 01 →
               </Link>
             </div>
           </div>

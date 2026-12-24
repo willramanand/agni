@@ -10,7 +10,7 @@ def main():
     compiler = Path(sys.argv[1]).resolve(strict=True)
     site = Path(__file__).resolve().parents[1] / "site"
     page = (site / "src/pages/HomePage.tsx").read_text(encoding="utf-8")
-    pattern = r'file: "(\w+\.agni)",\s+docSlug: "[^"]+",\s+code: `((?:\\.|[^`])+)`'
+    pattern = r'file: "(\w+\.agni)",\s+docSlug: "[^"]+",(?:\s+(?:output|command): (?:"[^"]*"|`(?:\\.|[^`])*`),)*\s+code: `((?:\\.|[^`])+)`'
     blocks = re.findall(pattern, page)
     if not blocks or len(blocks) != page.count("code: `"):
         raise SystemExit("Could not locate every homepage example")

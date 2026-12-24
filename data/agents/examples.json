@@ -143,7 +143,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "086ab38bd813a04f055f03057535f7df18c9786110e1c8ba8d1a56c1cbccd12d",
-      "source_anchor": "docs/manual/06-borrowing.md:42",
+      "source_anchor": "docs/manual/06-borrowing.md:64",
       "symbol_ids": [
         "borrowing::basics::bump",
         "borrowing::basics::read"
@@ -171,7 +171,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "b0610efd584a22e57bea404ef95195d31fdbd2cdef332d22f769ee6bd13e51ca",
-      "source_anchor": "docs/manual/06-borrowing.md:148",
+      "source_anchor": "docs/manual/06-borrowing.md:170",
       "symbol_ids": [
         "borrowing::from_input::Inventory",
         "borrowing::from_input::Inventory.item",
@@ -201,7 +201,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "a130f85223fe91bd8078e0671f8806be74ea78f2a6089fe08a9f52205830373f",
-      "source_anchor": "docs/manual/06-borrowing.md:819",
+      "source_anchor": "docs/manual/06-borrowing.md:841",
       "symbol_ids": [
         "borrowing::ref_param::Wrap",
         "borrowing::ref_param::id"
@@ -230,7 +230,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "550a31ccd4a3c8b88269ca91695d0681f3cba0564986f3f43dcb85b4159800d4",
-      "source_anchor": "docs/manual/06-borrowing.md:451",
+      "source_anchor": "docs/manual/06-borrowing.md:473",
       "symbol_ids": [
         "borrowing::ref_struct::Window",
         "borrowing::ref_struct::Window.read"
@@ -246,29 +246,28 @@
     },
     {
       "counterpart_id": null,
-      "entry_file": "returned-borrows.agni",
-      "expected_result": "exit:42",
+      "entry_file": "borrowing_from.agni",
+      "expected_result": "exit:0",
       "files": [
         {
-          "content": "module returned_borrows;\n\nstruct Inventory {\n    selected: i32;\n}\n\nfn Inventory.item(): &i32 {\n    return &self.selected;\n}\n\nmut fn Inventory.edit(): &mut i32 {\n    return &mut self.selected;\n}\n\nfn choose(first: &i32, second: &i32): &i32 from second {\n    return second;\n}\n\nfn main(): i32 {\n    var inventory = Inventory { selected: 40 };\n    let item = inventory.edit();\n    *item += 1;\n    // The returned loan ended at its last use, so a new receiver borrow is valid.\n    *inventory.edit() += 1;\n    let unused = 0;\n    return *choose(&unused, inventory.item());\n}\n",
-          "name": "returned-borrows.agni"
+          "content": "// Shared (&T) and mutable (&mut T) borrows, plus returned borrows using `from`.\n// Run: agni run examples/memory/borrowing_from.agni\nmodule memory::borrowing_from;\n\nimport std::io;\n\nstruct Pair {\n    first: i32;\n    second: i32;\n}\n\nfn pick(p: &Pair, use_first: bool): &i32 from p {\n    if (use_first) {\n        return &p.first;\n    }\n    return &p.second;\n}\n\nfn bump(x: &mut i32, by: i32) {\n    *x += by;\n}\n\nfn main(): i32 fails io::IoError {\n    var p = Pair { first: 10, second: 20 };\n    bump(&mut p.second, 5);\n    let chosen = pick(&p, false);\n    try io::println($\"chosen={*chosen}\");\n    return ok(0);\n}\n",
+          "name": "borrowing_from.agni"
         }
       ],
       "id": "borrowing/returned-borrows-file",
       "language_mode": "2026",
       "prerequisites": [],
-      "sha256": "a89dee183f9d6f6bd62ad6384336d80b162017f2b38631cbeb0f47afa75cbcc1",
-      "source_anchor": "examples/returned-borrows.agni:1",
+      "sha256": "5e9887f025da44072aa646a6a431191f7e36e47382f54d93a79a900e93ae3833",
+      "source_anchor": "examples/memory/borrowing_from.agni:1",
       "symbol_ids": [
-        "returned_borrows::Inventory",
-        "returned_borrows::Inventory.item",
-        "returned_borrows::Inventory.edit",
-        "returned_borrows::choose"
+        "memory::borrowing_from::Pair",
+        "memory::borrowing_from::pick",
+        "memory::borrowing_from::bump"
       ],
       "targets": [
         "*"
       ],
-      "title": "Returned borrows and receiver loan end",
+      "title": "Shared and mutable borrows with returned borrow from input",
       "topics": [
         "borrowing",
         "methods"
@@ -319,7 +318,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "f468caee5c8d78d72b9028becaefe2e576bb255f483b9be78b0489f38417fbdf",
-      "source_anchor": "docs/manual/06-borrowing.md:206",
+      "source_anchor": "docs/manual/06-borrowing.md:228",
       "symbol_ids": [
         "borrowing::two_sources::Item",
         "borrowing::two_sources::pick"
@@ -629,7 +628,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "d76a5e98e2c0b6fa5ca6a53069ddf2a9dfc316c1cd13ba1406307b4578d15a5b",
-      "source_anchor": "docs/manual/09-errors.md:25",
+      "source_anchor": "docs/manual/09-errors.md:41",
       "symbol_ids": [
         "errors::basics::ReadError",
         "errors::basics::read_value",
@@ -646,30 +645,28 @@
     },
     {
       "counterpart_id": null,
-      "entry_file": "borrowed-results.agni",
-      "expected_result": "exit:42",
+      "entry_file": "fails_try.agni",
+      "expected_result": "exit:0",
       "files": [
         {
-          "content": "module borrowed_results;\n\nstruct Item {\n    id: u32;\n    value: i32;\n}\n\nstruct Inventory {\n    item: Item;\n}\n\nenum LookupError { missing, }\n\nfn Inventory.selected(id: u32): &Item fails LookupError {\n    if (self.item.id == id) {\n        return ok(&self.item);\n    }\n    return err(.missing);\n}\n\nfn Inventory.value(id: u32): i32 fails LookupError {\n    let item = try self.selected(id);\n    return ok(item.value);\n}\n\nfn main(): i32 {\n    let inventory = Inventory { item: Item { id: 7, value: 42 } };\n    match inventory.value(0) {\n        ok(_) => { return 1; }\n        err(_) => {}\n    }\n    return match inventory.value(7) {\n        ok(value) => value,\n        err(_) => 0,\n    };\n}\n",
-          "name": "borrowed-results.agni"
+          "content": "// Fallible functions with fails, ok(), err(), try propagation, and match.\n// Run: agni run examples/errors/fails_try.agni\nmodule errors::fails_try;\n\nimport std::io;\n\nenum MathError {\n    div_by_zero,\n}\n\nfn divide(a: i32, b: i32): i32 fails MathError {\n    if (b == 0) {\n        return err(.div_by_zero);\n    }\n    return ok(a / b);\n}\n\nfn half_quotient(a: i32, b: i32): i32 fails MathError {\n    let q = try divide(a, b);\n    return ok(q / 2);\n}\n\nfn main(): i32 fails io::IoError {\n    let good = match (half_quotient(20, 2)) {\n        ok(v) => v,\n        err(_) => -1,\n    };\n    let bad = match (half_quotient(20, 0)) {\n        ok(v) => v,\n        err(_) => -1,\n    };\n    try io::println($\"good={good}, bad={bad}\");\n    return ok(0);\n}\n",
+          "name": "fails_try.agni"
         }
       ],
       "id": "errors/borrowed-results-file",
       "language_mode": "2026",
       "prerequisites": [],
-      "sha256": "e98de552eaa411c15e30cb870597d9b500a8c926f9a5705a689e57e799049976",
-      "source_anchor": "examples/borrowed-results.agni:1",
+      "sha256": "01926f5c8cabea496d7c171da63d3be9228a99d91f668a92329e564df3f3fa13",
+      "source_anchor": "examples/errors/fails_try.agni:1",
       "symbol_ids": [
-        "borrowed_results::Item",
-        "borrowed_results::Inventory",
-        "borrowed_results::LookupError",
-        "borrowed_results::Inventory.selected",
-        "borrowed_results::Inventory.value"
+        "errors::fails_try::MathError",
+        "errors::fails_try::divide",
+        "errors::fails_try::half_quotient"
       ],
       "targets": [
         "*"
       ],
-      "title": "Methods returning borrowed payloads on fails",
+      "title": "Fallible functions with fails, try propagation, and match",
       "topics": [
         "errors",
         "borrowing"
@@ -720,7 +717,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "4638e0ea738a78569bb24b0e07ab3c12f744550988d6c3f7702dd0df7cace515",
-      "source_anchor": "docs/manual/09-errors.md:131",
+      "source_anchor": "docs/manual/09-errors.md:147",
       "symbol_ids": [
         "errors::inspect::Failure",
         "errors::inspect::read"
@@ -749,7 +746,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "2675b61dea8417de55cacadea3b72da7b38f4243db8075d764d13f474382bc46",
-      "source_anchor": "docs/manual/09-errors.md:227",
+      "source_anchor": "docs/manual/09-errors.md:243",
       "symbol_ids": [
         "errors::wrapping::IoError",
         "errors::wrapping::ParseError",
@@ -880,7 +877,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "00458d187d938232f28fb78d52e9a93b943caa576cc99aa539658fa846884058",
-      "source_anchor": "docs/manual/07-cleanup.md:289",
+      "source_anchor": "docs/manual/07-cleanup.md:305",
       "symbol_ids": [
         "cleanup::linear_txn::Ledger",
         "cleanup::linear_txn::Txn",
@@ -912,7 +909,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "9a46a7a47ed7f02b5dac440ce108cd7cf7684b3690e7f81a6a9ec5886eb11a86",
-      "source_anchor": "docs/manual/07-cleanup.md:409",
+      "source_anchor": "docs/manual/07-cleanup.md:433",
       "symbol_ids": [
         "cleanup::linear_rollback_commit::Txn.commit",
         "cleanup::linear_rollback_commit::run"
@@ -1150,7 +1147,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "9a85f9b1e1732d1f577bb3c90bbed845c8f7d6bbf1021977e4cfc9e7b0dd2112",
-      "source_anchor": "docs/manual/06-borrowing.md:96",
+      "source_anchor": "docs/manual/06-borrowing.md:118",
       "symbol_ids": [
         "borrowing::conflict::Counter",
         "borrowing::conflict::Counter.add",
@@ -1179,7 +1176,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "122d5d7307d4d0dc70ed13ec4a9918eafeeba8704faf82c350859dc3c94bcb13",
-      "source_anchor": "docs/manual/06-borrowing.md:127",
+      "source_anchor": "docs/manual/06-borrowing.md:149",
       "symbol_ids": [
         "borrowing::dangling::broken"
       ],
@@ -1235,7 +1232,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "5a2a246d4f9fa142a1411182aa700728d5063e8b7cab6168fca1a9f04facd150",
-      "source_anchor": "docs/manual/09-errors.md:283",
+      "source_anchor": "docs/manual/09-errors.md:299",
       "symbol_ids": [
         "errors::wrap_twice::IoError",
         "errors::wrap_twice::LoadError"
@@ -1319,7 +1316,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "902cab93fd7b6fc057b122ae37eeaf4ab0e2f5ebcc2d88dda2ccceb084e5fde4",
-      "source_anchor": "docs/manual/05-ownership.md:123",
+      "source_anchor": "docs/manual/05-ownership.md:150",
       "symbol_ids": [
         "ownership::implicit::Buffer",
         "ownership::implicit::consume"
@@ -1347,7 +1344,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "6155615b0c7ac8d33fdbb06b6f99557e77133a9d71aed4d0bf3ad55a1ac16714",
-      "source_anchor": "docs/manual/07-cleanup.md:333",
+      "source_anchor": "docs/manual/07-cleanup.md:349",
       "symbol_ids": [
         "cleanup::linear_lost::Txn",
         "cleanup::linear_lost::Txn.commit"
@@ -1375,7 +1372,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "becf267faf8ed7a4fbf23c7372fc6e90b91aab1e72028e2178ab7081b534adfe",
-      "source_anchor": "docs/manual/05-ownership.md:206",
+      "source_anchor": "docs/manual/05-ownership.md:233",
       "symbol_ids": [
         "ownership::maybe_moved::Buffer",
         "ownership::maybe_moved::consume"
@@ -1431,7 +1428,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "5481c128c1e088ec5ca76aeef26a8a04edaa6652e21bff409b39e22e53cd67ba",
-      "source_anchor": "docs/manual/06-borrowing.md:841",
+      "source_anchor": "docs/manual/06-borrowing.md:863",
       "symbol_ids": [
         "borrowing::plain_param::id"
       ],
@@ -1488,7 +1485,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "f8ff61eb494eae7ee6f6d3de57bb53175a02b84387428e5ecadf654c0deef70e",
-      "source_anchor": "docs/manual/06-borrowing.md:481",
+      "source_anchor": "docs/manual/06-borrowing.md:503",
       "symbol_ids": [
         "borrowing::ref_struct_storage::Window",
         "borrowing::ref_struct_storage::Holder"
@@ -1543,7 +1540,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "c6c563e61b835afb7cb44b5767f46a19e4dc15603d25355393d8819a2a854481",
-      "source_anchor": "docs/manual/09-errors.md:167",
+      "source_anchor": "docs/manual/09-errors.md:183",
       "symbol_ids": [
         "errors::try_outside::ReadError",
         "errors::try_outside::read_value"
@@ -1571,7 +1568,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "b3109c9ed06086a82694d33e3aa23837f5de1d379e4bc8abd768ddee6f6cc734",
-      "source_anchor": "docs/manual/09-errors.md:67",
+      "source_anchor": "docs/manual/09-errors.md:83",
       "symbol_ids": [
         "errors::unhandled::ReadError",
         "errors::unhandled::read_value"
@@ -1599,7 +1596,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "9e66b4ffb11307481fbb2241eae7067b3965df79059534337061a8a467b33078",
-      "source_anchor": "docs/manual/05-ownership.md:185",
+      "source_anchor": "docs/manual/05-ownership.md:212",
       "symbol_ids": [
         "ownership::after_move::Buffer",
         "ownership::after_move::consume"
@@ -1615,28 +1612,27 @@
     },
     {
       "counterpart_id": null,
-      "entry_file": "borrowed-enums.agni",
-      "expected_result": "exit:42",
+      "entry_file": "enums_match.agni",
+      "expected_result": "exit:0",
       "files": [
         {
-          "content": "module borrowed_enums;\n\nenum Event {\n    none,\n    count { value: i32 },\n}\n\nfn selected(event: &mut Event): &mut i32? {\n    match event {\n        .none => { return null; }\n        .count { value } => { return move value; }\n    }\n}\n\nfn read(event: &Event): i32 {\n    return match event {\n        .none => 0,\n        .count { value } => *value,\n    };\n}\n\nfn main(): i32 {\n    let absent = Event::none;\n    if (read(&absent) != 0) {\n        return 1;\n    }\n    var empty = Event::none;\n    if let value = selected(&mut empty) {\n        return 2;\n    }\n    var event = Event::count { value: 40 };\n    if let value = selected(&mut event) {\n        *value += 2;\n    }\n    return read(&event);\n}\n",
-          "name": "borrowed-enums.agni"
+          "content": "// Enums with unit and payload variants handled by exhaustive match.\n// Run: agni run examples/data/enums_match.agni\nmodule data::enums_match;\n\nimport std::io;\n\nenum Shape {\n    point,\n    circle { r: f64 },\n    rect { w: f64, h: f64 },\n}\n\nfn area(s: &Shape): f64 {\n    return match (s) {\n        .point => 0.0,\n        .circle { r } => 3.14159 * (*r) * (*r),\n        .rect { w, h } => (*w) * (*h),\n    };\n}\n\nfn main(): i32 fails io::IoError {\n    let shapes: Shape[3] = [.point, .circle { r: 2.0 }, .rect { w: 3.0, h: 4.0 }];\n    for (s in &shapes) {\n        try io::println($\"area={area(s):F2}\");\n    }\n    return ok(0);\n}\n",
+          "name": "enums_match.agni"
         }
       ],
       "id": "optionals/borrowed-enums-file",
       "language_mode": "2026",
       "prerequisites": [],
-      "sha256": "5de90808c5f5058fef81c03ef5462e9b03b54852f8a4c418c237e3a800dd2352",
-      "source_anchor": "examples/borrowed-enums.agni:1",
+      "sha256": "5a98972686d34e239a8bfd2e0cf06e07f3dc88002521e16f5298beddc0a45110",
+      "source_anchor": "examples/data/enums_match.agni:1",
       "symbol_ids": [
-        "borrowed_enums::Event",
-        "borrowed_enums::selected",
-        "borrowed_enums::read"
+        "data::enums_match::Shape",
+        "data::enums_match::area"
       ],
       "targets": [
         "*"
       ],
-      "title": "Matching borrowed enum payloads",
+      "title": "Enums with unit and payload variants and exhaustive match",
       "topics": [
         "optionals",
         "borrowing"
@@ -1688,7 +1684,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "9de2fece3bce7f76ea0a391ddcf095668992a30d012bfd9e243b3493998f75c5",
-      "source_anchor": "docs/manual/05-ownership.md:41",
+      "source_anchor": "docs/manual/05-ownership.md:68",
       "symbol_ids": [
         "ownership::basics::Counter",
         "ownership::basics::Counter::create",
@@ -1791,23 +1787,23 @@
     },
     {
       "counterpart_id": null,
-      "entry_file": "ownership.agni",
+      "entry_file": "ownership_move.agni",
       "expected_result": "exit:42",
       "files": [
         {
-          "content": "module demo::ownership;\n\nstruct Counter {\n    value: i32;\n}\n\nfn Counter::create(): own Counter {\n    return new Counter { value: 40 };\n}\n\nmut fn Counter.add(amount: i32) {\n    self.value += amount;\n}\n\nfn main(): i32 {\n    var counter = Counter::create();\n    counter.add(2);\n    let transferred = move counter;\n    return transferred.value;\n}\n",
-          "name": "ownership.agni"
+          "content": "// Owned heap allocation (own T, new), explicit move transfer, and automatic drop.\n// Run: agni run examples/memory/ownership_move.agni\nmodule memory::ownership_move;\n\nstruct Counter {\n    value: i32;\n}\n\nfn Counter::create(): own Counter {\n    return new Counter { value: 40 };\n}\n\nmut fn Counter.add(amount: i32) {\n    self.value += amount;\n}\n\nfn main(): i32 {\n    var counter = Counter::create();\n    counter.add(2);\n    let transferred = move counter;\n    return transferred.value;\n}\n",
+          "name": "ownership_move.agni"
         }
       ],
       "id": "ownership/ownership-file",
       "language_mode": "2026",
       "prerequisites": [],
-      "sha256": "b1408e271468e27015cdcd3e1ac04b536a1c5de46a4a20308c474294f3dde83f",
-      "source_anchor": "examples/ownership.agni:1",
+      "sha256": "5a80b315b0e18ffe841f2c2a6171d12d0549244cca292ef8f92841dfe327a239",
+      "source_anchor": "examples/memory/ownership_move.agni:1",
       "symbol_ids": [
-        "demo::ownership::Counter",
-        "demo::ownership::Counter::create",
-        "demo::ownership::Counter.add"
+        "memory::ownership_move::Counter",
+        "memory::ownership_move::Counter::create",
+        "memory::ownership_move::Counter.add"
       ],
       "targets": [
         "*"
@@ -1833,7 +1829,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "ae72fcee26d47cb118c8098fb2f408f67d668c7d500ff925c0df43d0d8c21405",
-      "source_anchor": "docs/manual/05-ownership.md:253",
+      "source_anchor": "docs/manual/05-ownership.md:280",
       "symbol_ids": [
         "ownership::partial::Buffer",
         "ownership::partial::Pair",
@@ -1862,7 +1858,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "6b148fa315467a09a40db0c75fbc770d253da76cac27750842d1f9ff54d2648b",
-      "source_anchor": "docs/manual/05-ownership.md:146",
+      "source_anchor": "docs/manual/05-ownership.md:173",
       "symbol_ids": [
         "ownership::return_field::Buffer",
         "ownership::return_field::Pair",
@@ -1891,7 +1887,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "79c8bbed87677e4dde733f2dfc121f8534fce720145f906d976baa713c8c9658",
-      "source_anchor": "docs/manual/03-types.md:865",
+      "source_anchor": "docs/manual/03-types.md:898",
       "symbol_ids": [
         "types::owned_text::width"
       ],
@@ -1919,7 +1915,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "57c51e199afe423fb10d0af6e7cccb727e562ab2984bcf77925943bb63255c40",
-      "source_anchor": "docs/manual/03-types.md:518",
+      "source_anchor": "docs/manual/03-types.md:551",
       "symbol_ids": [
         "types::views::width"
       ],

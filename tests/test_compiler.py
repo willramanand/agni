@@ -59491,7 +59491,7 @@ fn main(): i32 {
     def test_ua3_net_codec_and_codegen_gate(self):
         # 1. Build and run examples/net_codec (PlayerState + Chunk custom serialization + 10k fuzz)
         # at both -O0 and -O2, capturing --emit-llvm CGUs from isolated caches.
-        ex_dir = ROOT / 'examples/net_codec'
+        ex_dir = ROOT / 'tests/fixtures/net_codec'
         net_dir = WORK / 'net_codec'
         if net_dir.exists():
             shutil.rmtree(net_dir)

@@ -25,6 +25,9 @@ import {
   getReleaseSnapshot,
 } from "../src/generated/release-snapshots.ts";
 import { ROUTE_META } from "../src/generated/route-meta.ts";
+import { TOUR_MANIFEST } from "../src/generated/tour-manifest.ts";
+import { REPO_EXAMPLES, REPO_EXAMPLE_CATEGORIES } from "../src/generated/repo-examples.ts";
+import { CURATED_EXAMPLES, EXAMPLE_BY_SLUG, resolveExample } from "../src/data/examples.ts";
 import { getReleaseEntry } from "../src/data/releases.ts";
 import { isKnownSpaRoute, sanitizeInternalSubPath } from "../worker/routes.ts";
 
@@ -388,9 +391,13 @@ describe("worker route matcher", () => {
       "/",
       "/install",
       "/install/",
+      "/tour",
+      "/tour/01-getting-started",
       "/docs",
       "/docs/01-tour",
       "/docs/02-toolchain",
+      "/manual",
+      "/manual/05-ownership",
       "/std",
       "/std/collection",
       "/std/task/timer",
@@ -420,6 +427,8 @@ describe("worker route matcher", () => {
       "/nonexistent",
       "/foo/bar",
       "/docs/a/b",
+      "/tour/a/b",
+      "/manual/a/b",
       "/install/extra",
       "/errors/a/b",
       "/ecosystem/weft/extra",
@@ -613,5 +622,105 @@ describe("D1 real multi-release snapshots", () => {
     assert.ok(ROUTE_META["/play"], "missing /play in ROUTE_META");
     const sitemap = fs.readFileSync(path.join(siteRoot, "public", "sitemap.xml"), "utf8");
     assert.ok(sitemap.includes("<loc>https://agnilang.org/play</loc>"));
+  });
+});
+
+describe("Language Tour, Manual alias & repo-backed concise examples", () => {
+  test("TOUR_MANIFEST contains 12 lessons and is registered in ROUTE_META and sitemap.xml", () => {
+    assert.equal(TOUR_MANIFEST.length, 12);
+    assert.equal(TOUR_MANIFEST[0].slug, "01-getting-started");
+    assert.equal(TOUR_MANIFEST[11].slug, "12-cleanup-and-concurrency");
+    assert.ok(ROUTE_META["/tour"], "missing /tour in ROUTE_META");
+    assert.ok(ROUTE_META["/manual"], "missing /manual in ROUTE_META");
+    assert.ok(
+      ROUTE_META["/tour/01-getting-started"],
+      "missing /tour/01-getting-started in ROUTE_META",
+    );
+    const sitemap = fs.readFileSync(path.join(siteRoot, "public", "sitemap.xml"), "utf8");
+    assert.ok(sitemap.includes("<loc>https://agnilang.org/tour</loc>"));
+    assert.ok(sitemap.includes("<loc>https://agnilang.org/tour/01-getting-started</loc>"));
+    for (const lesson of TOUR_MANIFEST) {
+      assert.ok(lesson.title.length > 0);
+      assert.ok(!/^\d+\.\s/.test(lesson.title), `unexpected numeric prefix in ${lesson.title}`);
+      assert.ok(ROUTE_META[`/tour/${lesson.slug}`], `missing ROUTE_META for /tour/${lesson.slug}`);
+    }
+  });
+
+  test("REPO_EXAMPLES includes all 31 concise samples across 6 categories and preserves legacy aliases", () => {
+    assert.equal(REPO_EXAMPLE_CATEGORIES.length, 6);
+    assert.deepEqual(
+      REPO_EXAMPLE_CATEGORIES.map((c) => c.id),
+      ["basics", "data", "errors", "memory", "abstractions", "systems"],
+    );
+    assert.equal(REPO_EXAMPLES.length, 31);
+    assert.equal(CURATED_EXAMPLES.length, 34);
+    for (const ex of REPO_EXAMPLES) {
+      assert.ok(ex.title.length > 0);
+      assert.ok(ex.summary.length > 0);
+      assert.ok(ex.code.includes("module "));
+      assert.ok(ex.command.startsWith("agni "));
+      assert.ok(ROUTE_META[`/examples/${ex.slug}`], `missing ROUTE_META for /examples/${ex.slug}`);
+    }
+    const sitemap = fs.readFileSync(path.join(siteRoot, "public", "sitemap.xml"), "utf8");
+    assert.ok(sitemap.includes("<loc>https://agnilang.org/examples/basics-hello</loc>"));
+    for (const showcase of ["web-api-weft", "sqlite-warp", "cli-cord"]) {
+      assert.ok(EXAMPLE_BY_SLUG[showcase], `missing showcase slug: ${showcase}`);
+      assert.equal(EXAMPLE_BY_SLUG[showcase].category, "packages");
+    }
+    for (const legacy of [
+      "hello-world",
+      "values-inference",
+      "structs-interfaces",
+      "ownership",
+      "error-handling",
+    ]) {
+      assert.ok(resolveExample(legacy), `missing legacy example alias: ${legacy}`);
+    }
+    assert.equal(resolveExample("toString"), undefined);
+    assert.equal(resolveExample("__proto__"), undefined);
+  });
+
+  test("searchAll indexes Tour lessons and concise repo examples by category and title", () => {
+    const inputs = {
+      ...sampleInputs,
+      tour: TOUR_MANIFEST,
+      examples: CURATED_EXAMPLES.map((ex) => ({
+        slug: ex.slug,
+        title: ex.title,
+        goal: ex.goal,
+        category: ex.category,
+        filename: ex.filename,
+        verificationStatus: ex.verificationStatus,
+        keywords: ex.keywords,
+      })),
+    };
+    const tourHits = searchAll("getting started", "tour", inputs);
+    assert.ok(tourHits.length > 0);
+    assert.equal(tourHits[0].category, "tour");
+    assert.equal(tourHits[0].to, "/tour/01-getting-started");
+
+    const allTourHits = searchAll("borrowing", "all", inputs);
+    assert.ok(allTourHits.some((h) => h.category === "tour" && h.to === "/tour/09-borrowing"));
+
+    const exampleHits = searchAll("linear types", "examples", inputs);
+    assert.ok(exampleHits.length > 0);
+    assert.equal(exampleHits[0].to, "/examples/memory-linear-types");
+
+    const catHits = searchAll("memory", "examples", inputs, 40);
+    assert.ok(catHits.some((h) => h.to === "/examples/memory-ownership-move"));
+    assert.ok(catHits.some((h) => h.to === "/examples/memory-borrowing-from"));
+    assert.ok(catHits.some((h) => h.to === "/examples/memory-defer-drop"));
+  });
+
+  test("DocMarkdown supports basePath and cross-rewrites between tour and manual", () => {
+    const src = fs.readFileSync(
+      path.join(siteRoot, "src", "components", "DocMarkdown.tsx"),
+      "utf8",
+    );
+    assert.match(src, /basePath\s*=\s*"\/docs"/);
+    assert.match(src, /\\\.\\\.\\\/manual/);
+    assert.match(src, /\\\.\\\.\\\/tour/);
+    const tourSrc = fs.readFileSync(path.join(siteRoot, "src", "pages", "TourPage.tsx"), "utf8");
+    assert.match(tourSrc, /basePath="\/tour"/);
   });
 });

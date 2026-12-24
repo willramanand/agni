@@ -26,6 +26,7 @@ export interface RegistryCatalog {
 
 export type SearchCategory =
   | "all"
+  | "tour"
   | "packages"
   | "ecosystem"
   | "examples"
@@ -95,10 +96,21 @@ export interface SearchEcosystemItem {
   keywords: string[];
 }
 
+export interface SearchTourItem {
+  slug: string;
+  num: string;
+  title: string;
+  summary: string;
+  toc: { text: string; id: string }[];
+  searchText: string;
+}
+
 export interface SearchExampleItem {
   slug: string;
   title: string;
   goal: string;
+  category?: string;
+  filename?: string;
   verificationStatus: string;
   keywords: string[];
 }
@@ -107,6 +119,7 @@ export interface SearchInputs {
   packages: CatalogPackage[];
   ecosystem?: SearchEcosystemItem[];
   examples?: SearchExampleItem[];
+  tour?: SearchTourItem[];
   docs: SearchDocItem[];
   stdModules: SearchStdModule[];
   stdSymbols?: SearchStdSymbol[] | null;
@@ -125,8 +138,9 @@ export const LIVE_CATALOG_URL = "https://pkg.agnilang.org/api/v1/catalog.json";
 export const GROUP_ORDER: readonly { category: SearchHitCategory; label: string }[] = [
   { category: "packages", label: "Packages" },
   { category: "ecosystem", label: "Ecosystem Guides" },
+  { category: "tour", label: "Language Tour" },
   { category: "examples", label: "Examples" },
-  { category: "manual", label: "Manual" },
+  { category: "manual", label: "Technical Manual" },
   { category: "stdlib", label: "Standard Library" },
   { category: "errors", label: "Diagnostics" },
 ];
@@ -384,6 +398,21 @@ export function searchAll(
         });
       }
     }
+    if ((category === "all" || category === "tour") && inputs.tour) {
+      for (const lesson of inputs.tour.slice(0, category === "all" ? 3 : 12)) {
+        pushHit({
+          key: `tour-${lesson.slug}`,
+          category: "tour",
+          badge: `TOUR ${lesson.num}`,
+          title: lesson.title,
+          snippet: lesson.summary,
+          to: `/tour/${lesson.slug}`,
+          external: false,
+          destination: "Tour",
+          score: 1,
+        });
+      }
+    }
     if ((category === "all" || category === "examples") && inputs.examples) {
       for (const ex of inputs.examples.slice(0, category === "all" ? 2 : 10)) {
         pushHit({
@@ -522,26 +551,77 @@ export function searchAll(
     }
   }
 
+  if ((category === "all" || category === "tour") && inputs.tour) {
+    for (const lesson of inputs.tour) {
+      const titleLower = lesson.title.toLowerCase();
+      const bodyLower = lesson.searchText.toLowerCase();
+      let score = 0;
+      let matchedHeading: { text: string; id: string } | undefined;
+
+      for (const h of lesson.toc) {
+        if (terms.every((t) => h.text.toLowerCase().includes(t))) {
+          matchedHeading = { text: h.text, id: h.id };
+          score += 60;
+          break;
+        }
+      }
+      if (titleLower === q) score += 280;
+      else if (terms.every((t) => titleLower.includes(t))) score += 110;
+      if (terms.every((t) => bodyLower.includes(t))) score += 25;
+      if (lesson.num.toLowerCase() === q) score += 75;
+      if (q === "tour") score += 40;
+
+      if (score > 0) {
+        let snippet = lesson.summary;
+        const idx = bodyLower.indexOf(terms[0]!);
+        if (idx >= 0) {
+          const start = Math.max(0, idx - 45);
+          const end = Math.min(lesson.searchText.length, idx + 115);
+          snippet =
+            (start > 0 ? "…" : "") +
+            lesson.searchText.slice(start, end) +
+            (end < lesson.searchText.length ? "…" : "");
+        }
+        pushHit({
+          key: `tour-${lesson.slug}-${matchedHeading?.id ?? "root"}`,
+          category: "tour",
+          badge: `TOUR ${lesson.num}`,
+          title: lesson.title,
+          subtitle: matchedHeading?.text,
+          snippet,
+          to: `/tour/${lesson.slug}${matchedHeading ? `#${matchedHeading.id}` : ""}`,
+          external: false,
+          destination: "Tour",
+          score,
+        });
+      }
+    }
+  }
+
   if ((category === "all" || category === "examples") && inputs.examples) {
     for (const ex of inputs.examples) {
       const slugLower = ex.slug.toLowerCase();
       const titleLower = ex.title.toLowerCase();
+      const catLower = (ex.category ?? "").toLowerCase();
+      const fileLower = (ex.filename ?? "").toLowerCase();
       const kwLower = ex.keywords.map((k) => k.toLowerCase());
-      const haystack = `${slugLower} ${titleLower} ${ex.goal.toLowerCase()} ${kwLower.join(" ")}`;
+      const haystack = `${slugLower} ${titleLower} ${catLower} ${fileLower} ${ex.goal.toLowerCase()} ${kwLower.join(" ")}`;
       let score = 0;
 
-      if (slugLower === q || titleLower === q) score += 480;
+      if (slugLower === q || titleLower === q || fileLower === q) score += 480;
       else if (synTargets.includes(slugLower)) score += 220;
-      else if (terms.every((t) => titleLower.includes(t))) score += 120;
+      else if (terms.every((t) => titleLower.includes(t))) score += 130;
+      else if (catLower && catLower === q) score += 95;
+      else if (kwLower.some((k) => k === q)) score += 80;
       if (terms.every((t) => haystack.includes(t))) score += 35;
 
       if (score > 0) {
         pushHit({
           key: `ex-${ex.slug}`,
           category: "examples",
-          badge: "EXAMPLE",
+          badge: catLower ? catLower.toUpperCase() : "EXAMPLE",
           title: ex.title,
-          subtitle: ex.verificationStatus,
+          subtitle: ex.filename ?? ex.verificationStatus,
           snippet: ex.goal,
           to: `/examples/${ex.slug}`,
           external: false,
