@@ -72,7 +72,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "5e5648c8dd85633b7ca3b5233a522b93bfe89740d78213c623be3fd66aa6966b",
-      "source_anchor": "docs/agents/agni-for-agents.md:67",
+      "source_anchor": "docs/agents/agni-for-agents.md:73",
       "symbol_ids": [
         "agents::basics::add",
         "agents::basics::double"
@@ -100,7 +100,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "9a9c69a2e987ab866424656584e5a6803b1ecb6c087334769ff4ec5c8278527a",
-      "source_anchor": "docs/agents/agni-for-agents.md:567",
+      "source_anchor": "docs/agents/agni-for-agents.md:571",
       "symbol_ids": [
         "agents::mode_2026::Damageable",
         "agents::mode_2026::Healable",
@@ -289,7 +289,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "a6ddc08fe8a408eed5f51776b25a5aba0537e857e5823481ad898f03bd84dc1a",
-      "source_anchor": "docs/agents/agni-for-agents.md:256",
+      "source_anchor": "docs/agents/agni-for-agents.md:262",
       "symbol_ids": [
         "agents::borrows::Item",
         "agents::borrows::pricier",
@@ -347,7 +347,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "f0683f4e5d550e743b1a8a1053a97d1455c9e9371b6116372f5cade5075aa0c6",
-      "source_anchor": "docs/agents/agni-for-agents.md:292",
+      "source_anchor": "docs/agents/agni-for-agents.md:298",
       "symbol_ids": [
         "agents::closures::apply",
         "agents::closures::run",
@@ -376,7 +376,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "354a5cad8e86938a7dc7a47b43a2bb7203d6bd5ea8e1156ef234c60522f5ea99",
-      "source_anchor": "docs/agents/agni-for-agents.md:364",
+      "source_anchor": "docs/agents/agni-for-agents.md:370",
       "symbol_ids": [
         "agents::collections::Point",
         "agents::collections::sum"
@@ -690,7 +690,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "84e50328526a6db5622e9b24e94ba714738451917e2b0339c400b939602bba1a",
-      "source_anchor": "docs/agents/agni-for-agents.md:181",
+      "source_anchor": "docs/agents/agni-for-agents.md:187",
       "symbol_ids": [
         "agents::errors::ParseError",
         "agents::errors::LoadError",
@@ -781,7 +781,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "8c11166ef823f0e34a24f52857435f118dbadb3e3a4752d4c2058f2775c5f266",
-      "source_anchor": "docs/agents/agni-for-agents.md:317",
+      "source_anchor": "docs/agents/agni-for-agents.md:323",
       "symbol_ids": [
         "agents::generic_types::Source",
         "agents::generic_types::Counter",
@@ -853,7 +853,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "8e20fd172488f10c4ef704d47f26512426dcce3591816c56a3960a91c63249a2",
-      "source_anchor": "docs/agents/agni-for-agents.md:475",
+      "source_anchor": "docs/agents/agni-for-agents.md:481",
       "symbol_ids": [
         "agents::unsafe_c::bump"
       ],
@@ -941,7 +941,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "14710406ff0ba3da9593f6648ce8ba6b64d2cef9858ac91c68dc0c26b0e7ba1b",
-      "source_anchor": "docs/agents/agni-for-agents.md:101",
+      "source_anchor": "docs/agents/agni-for-agents.md:107",
       "symbol_ids": [
         "agents::interfaces::Shape",
         "agents::interfaces::Maker",
@@ -975,7 +975,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "da24cc96ec5c19ce114f026d036e21f5ac18cc422b0b4bb523c5a228b9b5be15",
-      "source_anchor": "docs/agents/agni-for-agents.md:158",
+      "source_anchor": "docs/agents/agni-for-agents.md:164",
       "symbol_ids": [
         "agents::unsafe_interface::Narrow",
         "agents::unsafe_interface::Three:",
@@ -1013,7 +1013,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "63cd01fbbd0c290598b83af1f6be632e972cfdd5e447cd43a716e45aa549088a",
-      "source_anchor": "docs/agents/agni-for-agents.md:462",
+      "source_anchor": "docs/agents/agni-for-agents.md:468",
       "symbol_ids": [
         "geo::shapes::area"
       ],
@@ -1291,7 +1291,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "06f17dea808429d94ed66c108715d58df9ee5eb551ab30cc653c7723819da172",
-      "source_anchor": "docs/agents/agni-for-agents.md:138",
+      "source_anchor": "docs/agents/agni-for-agents.md:144",
       "symbol_ids": [
         "agents::impl_block::Shape",
         "agents::impl_block::Square"
@@ -1459,7 +1459,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "baadac333b3e008e830f29f31810a80f9b4b13b0552290d5dcf45d16634e903a",
-      "source_anchor": "docs/agents/agni-for-agents.md:215",
+      "source_anchor": "docs/agents/agni-for-agents.md:221",
       "symbol_ids": [
         "agents::question::E",
         "agents::question::f",
@@ -1516,7 +1516,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "73aa7bde213528c2f167394e383b0d95271fe758d82a2a86b0550902c837d819",
-      "source_anchor": "docs/agents/agni-for-agents.md:87",
+      "source_anchor": "docs/agents/agni-for-agents.md:93",
       "symbol_ids": [
         "agents::tail::add"
       ],
@@ -1657,7 +1657,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "727d4359a156a76058f9a647847f2162b2a1309c16f9fe45ebf2536bfe8e89fe",
-      "source_anchor": "docs/agents/agni-for-agents.md:400",
+      "source_anchor": "docs/agents/agni-for-agents.md:406",
       "symbol_ids": [
         "agents::control::Event",
         "agents::control::Log",
@@ -1775,7 +1775,7 @@
       "language_mode": "2026",
       "prerequisites": [],
       "sha256": "3b1801145fb5d4d6471f4809b1e412024c384de1160b72367ae34ab0226a8a8f",
-      "source_anchor": "docs/agents/agni-for-agents.md:236",
+      "source_anchor": "docs/agents/agni-for-agents.md:242",
       "symbol_ids": [
         "agents::ownership::Counter",
         "agents::ownership::consume"

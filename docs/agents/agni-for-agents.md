@@ -17,6 +17,12 @@ See [Choose a command](../manual/02-toolchain.md#choose-a-command) for routing a
   its exit status. A package report includes `compiler_report_json` for compiler details.
 - For a source excerpt without color, use `agni check --diagnostic-style=rich --color=never`.
   Look up a code with `agni explain E0205`.
+- Offline read-only agent query and onboarding commands:
+  - `agni context` — inspect active workspace/member, effective language mode, target, and dependencies.
+  - `agni guide [TOPIC]` and `agni examples [TOPIC]` — compact syntax/idioms and verified runnable examples.
+  - `agni search "terms"` and `agni api SYMBOL` — search and inspect exact public signatures, ownership, errors, and contracts.
+  - `agni explain CODE --format json` — machine-readable rule with linked guide and example IDs.
+  - `agni guide --template agents` / `agni new --agents DIR` — opt-in project `AGENTS.md` template.
 - In an interactive terminal, `agni` or `agni ui` opens the
   [menu](../manual/02-toolchain.md#terminal-menu). Select a row with the arrow keys or
   mouse wheel. Press `?` or click Guide for help, then Esc or Back to return.
@@ -512,18 +518,16 @@ fn main(): i32 {
 - [Deferred calls](../manual/07-cleanup.md#defer) evaluate their receiver and arguments at block exit.
   Registering a call does not borrow the receiver for the rest of the block. Passing an existing
   reference to a deferred call keeps that reference live until exit.
-- Known bug: `match` on a generic call returning `&T fails E` is `E9000` (internal); use `try` (debt row
-  R5.6b).
 - Use `agni fmt --check FILE.agni` to inspect formatting. On refusal, read the diagnostic
   and preserve the original input. See [source formatting](../manual/02-toolchain.md#agni-fmt).
 - Field and method names share one namespace: `fn W.items()` beside field `items` is `E0101`.
 - Use [`<ref T>`](../manual/06-borrowing.md#borrowed-type-arguments-ref-t) for type arguments that
   may contain borrows and [`<const N: usize>`](../manual/04-structs-methods.md#generics) for array lengths.
   A [`linear struct`](../manual/07-cleanup.md#linear-types-cleanup-that-must-not-be-skipped) must be consumed on every successful path.
-- `&mut x` where `&T` is wanted: write `&*x`; `&Point { .. }` is `E0106` (bind a `let` first); a
-  `Result` has no methods (`match` or `discard`); integers have no `.compare()` (write `<` / `>`);
-  a generic `SliceMut<T>` param needs `let v: SliceMut<u32> = &mut arr;` first; an `own FnMut` reached
-  through `&mut` is called as `(*h)(e)`; `&&T` lexes as `&&` (write `& &T`).
+- `Result` helper methods (`.unwrap_or(...)`, `.is_ok()`, `.map(...)`, etc.) require
+  `import std::result;` (without it, `match` or `discard` the result); `Option` helpers live in
+  `std::option`.
+- Integers have no `.compare()` method (write `<` / `>`).
 - Suspected compiler or std bug: write a minimal repro (<= 15 lines) first, then a friction-log entry or a
   debt row with it. Document any workaround alongside the reproduction.
 
