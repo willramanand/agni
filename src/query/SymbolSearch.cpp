@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -75,6 +76,31 @@ auto ToLowerAscii(std::string_view text) -> std::string
         out.push_back(AsciiLower(k_Ch));
     }
     return out;
+}
+
+void ToLowerAsciiInto(std::string_view text, std::string& out)
+{
+    out.resize(text.size());
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        out[i] = AsciiLower(text[i]);
+    }
+}
+
+auto EqualsLowerAscii(std::string_view raw, std::string_view lowerTarget) noexcept -> bool
+{
+    if (raw.size() != lowerTarget.size())
+    {
+        return false;
+    }
+    for (size_t i = 0; i < raw.size(); ++i)
+    {
+        if (AsciiLower(raw[i]) != lowerTarget[i])
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 auto EqualsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept -> bool
@@ -655,20 +681,24 @@ auto BuildSuggestions(const std::vector<const SymbolRecord*>& filtered, std::str
     return suggestions;
 }
 
-void PushUniqueToken(std::vector<std::string>& out, std::string_view token)
+void PushUniqueTokenInto(std::vector<std::string>& out, std::string_view token, std::string& scratch)
 {
     if (token.empty())
     {
         return;
     }
-    std::string lower = ToLowerAscii(token);
-    if (std::find(out.begin(), out.end(), lower) == out.end())
+    ToLowerAsciiInto(token, scratch);
+    for (const auto& existing : out)
     {
-        out.push_back(std::move(lower));
+        if (existing == scratch)
+        {
+            return;
+        }
     }
+    out.push_back(scratch);
 }
 
-void SplitCamelAndPush(std::vector<std::string>& out, std::string_view chunk, bool keepJoined)
+void SplitCamelAndPushInto(std::vector<std::string>& out, std::string_view chunk, bool keepJoined, std::string& scratch)
 {
     if (chunk.empty())
     {
@@ -686,22 +716,22 @@ void SplitCamelAndPush(std::vector<std::string>& out, std::string_view chunk, bo
         const bool k_AcronymEnd = IsAsciiUpper(k_Prev) && IsAsciiUpper(k_Curr) && k_NextLower;
         if (k_LowerToUpper || k_AcronymEnd)
         {
-            PushUniqueToken(out, chunk.substr(start, i - start));
+            PushUniqueTokenInto(out, chunk.substr(start, i - start), scratch);
             start = i;
             ++parts;
         }
     }
-    PushUniqueToken(out, chunk.substr(start));
+    PushUniqueTokenInto(out, chunk.substr(start), scratch);
     ++parts;
     if (keepJoined && parts > 1)
     {
-        PushUniqueToken(out, chunk);
+        PushUniqueTokenInto(out, chunk, scratch);
     }
 }
 
-auto TokenizeText(std::string_view text, bool keepJoined) -> std::vector<std::string>
+void TokenizeTextInto(std::string_view text, bool keepJoined, std::vector<std::string>& out, std::string& scratch)
 {
-    std::vector<std::string> tokens;
+    out.clear();
     size_t pos = 0;
     while (pos < text.size())
     {
@@ -716,10 +746,66 @@ auto TokenizeText(std::string_view text, bool keepJoined) -> std::vector<std::st
         }
         if (pos > k_Start)
         {
-            SplitCamelAndPush(tokens, text.substr(k_Start, pos - k_Start), keepJoined);
+            SplitCamelAndPushInto(out, text.substr(k_Start, pos - k_Start), keepJoined, scratch);
         }
     }
+}
+
+auto TokenizeText(std::string_view text, bool keepJoined) -> std::vector<std::string>
+{
+    std::vector<std::string> tokens;
+    std::string scratch;
+    TokenizeTextInto(text, keepJoined, tokens, scratch);
     return tokens;
+}
+
+auto SummaryContainsToken(std::string_view summary, std::string_view lowerTerm) noexcept -> bool
+{
+    if (lowerTerm.empty() || summary.size() < lowerTerm.size())
+    {
+        return false;
+    }
+    size_t pos = 0;
+    while (pos < summary.size())
+    {
+        while (pos < summary.size() && !IsAsciiAlnum(summary[pos]))
+        {
+            ++pos;
+        }
+        const size_t k_ChunkStart = pos;
+        while (pos < summary.size() && IsAsciiAlnum(summary[pos]))
+        {
+            ++pos;
+        }
+        if (pos - k_ChunkStart < lowerTerm.size())
+        {
+            continue;
+        }
+        const std::string_view k_Chunk = summary.substr(k_ChunkStart, pos - k_ChunkStart);
+        size_t start = 0;
+        for (size_t i = 1; i < k_Chunk.size(); ++i)
+        {
+            const char k_Prev = k_Chunk[i - 1];
+            const char k_Curr = k_Chunk[i];
+            const bool k_HasNext = i + 1 < k_Chunk.size();
+            const bool k_NextLower = k_HasNext && IsAsciiLower(k_Chunk[i + 1]);
+            const bool k_LowerToUpper = (IsAsciiLower(k_Prev) || IsAsciiDigit(k_Prev)) && IsAsciiUpper(k_Curr);
+            const bool k_AcronymEnd = IsAsciiUpper(k_Prev) && IsAsciiUpper(k_Curr) && k_NextLower;
+            if (k_LowerToUpper || k_AcronymEnd)
+            {
+                if (EqualsLowerAscii(k_Chunk.substr(start, i - start), lowerTerm))
+                {
+                    return true;
+                }
+                start = i;
+            }
+        }
+        if (EqualsLowerAscii(k_Chunk.substr(start), lowerTerm))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 auto SplitQueryChunks(std::string_view query) -> std::vector<std::string>
@@ -837,29 +923,35 @@ struct RecordTokens
     std::vector<std::string> m_OwnerTokens;
     std::vector<std::string> m_ModuleTokens;
     std::vector<std::string> m_PathTokens;
-    std::vector<std::string> m_SummaryTokens;
+    std::vector<std::string> m_ExtraPathScratch;
+    std::string m_TokenScratch;
 };
 
-auto BuildRecordTokens(const SymbolRecord& rec) -> RecordTokens
+void BuildRecordTokensInto(const SymbolRecord& rec, RecordTokens& rt, bool includeModAndPath = true)
 {
-    RecordTokens rt;
     const std::string_view k_Owner = OwnerView(rec);
-    rt.m_LowerName = ToLowerAscii(rec.m_Name);
-    rt.m_LowerOwnerLast = ToLowerAscii(LastSegment(k_Owner));
-    rt.m_NameTokens = TokenizeText(rec.m_Name, true);
-    rt.m_OwnerTokens = TokenizeText(k_Owner, true);
-    rt.m_ModuleTokens = TokenizeText(rec.m_Module, true);
-    rt.m_PathTokens = TokenizeText(rec.m_Path, true);
+    ToLowerAsciiInto(rec.m_Name, rt.m_LowerName);
+    ToLowerAsciiInto(LastSegment(k_Owner), rt.m_LowerOwnerLast);
+    TokenizeTextInto(rec.m_Name, true, rt.m_NameTokens, rt.m_TokenScratch);
+    TokenizeTextInto(k_Owner, true, rt.m_OwnerTokens, rt.m_TokenScratch);
+    if (!includeModAndPath)
+    {
+        return;
+    }
+    TokenizeTextInto(rec.m_Module, true, rt.m_ModuleTokens, rt.m_TokenScratch);
+    TokenizeTextInto(rec.m_Path, true, rt.m_PathTokens, rt.m_TokenScratch);
     for (const auto& pubPath : rec.m_PublicPaths)
     {
-        const auto k_Extra = TokenizeText(pubPath, true);
-        for (const auto& tok : k_Extra)
+        if (pubPath == rec.m_Path)
         {
-            PushUniqueToken(rt.m_PathTokens, tok);
+            continue;
+        }
+        TokenizeTextInto(pubPath, true, rt.m_ExtraPathScratch, rt.m_TokenScratch);
+        for (const auto& tok : rt.m_ExtraPathScratch)
+        {
+            PushUniqueTokenInto(rt.m_PathTokens, tok, rt.m_TokenScratch);
         }
     }
-    rt.m_SummaryTokens = TokenizeText(rec.m_Summary, false);
-    return rt;
 }
 
 auto SynonymMatchesRecord(std::string_view syn, const SymbolRecord& rec, const RecordTokens& rt) noexcept -> int
@@ -888,7 +980,8 @@ auto ClampScore(int score, int minScore, int maxScore) noexcept -> int
 }
 
 auto MatchTier0Or1(const SymbolRecord& rec, const RecordTokens& rt, std::string_view trimmed,
-                   const SplitQualified& split, const std::vector<std::string>& chunks, std::string& outReason) -> int
+                   const SplitQualified& split, std::string_view colonQuery, const std::vector<std::string>& chunks,
+                   std::string_view& outReason) -> int
 {
     // Tier 0: exact public path match (case-insensitive, or '.' normalized to '::').
     const int k_ExactPath = MatchesExactPathFieldIgnoreCase(rec, trimmed);
@@ -899,8 +992,7 @@ auto MatchTier0Or1(const SymbolRecord& rec, const RecordTokens& rt, std::string_
     }
     if (split.m_IsDot)
     {
-        const std::string k_ColonQuery = ReplaceDotsWithDoubleColon(trimmed);
-        const int k_NormPath = MatchesExactPathFieldIgnoreCase(rec, k_ColonQuery);
+        const int k_NormPath = MatchesExactPathFieldIgnoreCase(rec, colonQuery);
         if (k_NormPath >= 0)
         {
             outReason = "exact_path";
@@ -945,7 +1037,8 @@ auto MatchTier0Or1(const SymbolRecord& rec, const RecordTokens& rt, std::string_
 }
 
 auto EvaluateQueryScore(const SymbolRecord& rec, const RecordTokens& rt, const std::vector<std::string>& terms,
-                        bool hasModuleBoostTerm, std::string& outReason) -> int
+                        const std::vector<std::vector<std::string_view>>& termSynonyms, bool hasModuleBoostTerm,
+                        std::string_view& outReason) -> int
 {
     if (terms.empty())
     {
@@ -962,8 +1055,9 @@ auto EvaluateQueryScore(const SymbolRecord& rec, const RecordTokens& rt, const s
     size_t summaryHits = 0;
     bool moduleBoostMatch = false;
 
-    for (const auto& term : terms)
+    for (size_t termIdx = 0; termIdx < terms.size(); ++termIdx)
     {
+        const auto& term = terms[termIdx];
         if (hasModuleBoostTerm && IsModuleBoostTerm(term) && HasModuleSegment(rec.m_Module, term))
         {
             moduleBoostMatch = true;
@@ -999,9 +1093,9 @@ auto EvaluateQueryScore(const SymbolRecord& rec, const RecordTokens& rt, const s
             continue;
         }
 
-        const auto k_Syns = CollectSynonyms(term);
+        const auto& syns = termSynonyms[termIdx];
         int bestSyn = 0;
-        for (const std::string_view k_Syn : k_Syns)
+        for (const std::string_view k_Syn : syns)
         {
             bestSyn = std::max(bestSyn, SynonymMatchesRecord(k_Syn, rec, rt));
             if (bestSyn == 2)
@@ -1019,14 +1113,14 @@ auto EvaluateQueryScore(const SymbolRecord& rec, const RecordTokens& rt, const s
             continue;
         }
 
-        if (ContainsToken(rt.m_SummaryTokens, term))
+        if (SummaryContainsToken(rec.m_Summary, term))
         {
             ++summaryHits;
             continue;
         }
-        for (const std::string_view k_Syn : k_Syns)
+        for (const std::string_view k_Syn : syns)
         {
-            if (ContainsToken(rt.m_SummaryTokens, k_Syn))
+            if (SummaryContainsToken(rec.m_Summary, k_Syn))
             {
                 ++summaryHits;
                 break;
@@ -1342,24 +1436,30 @@ auto SearchSymbols(const SymbolIndex& index, std::string_view query, const Looku
     }
 
     const SplitQualified k_Split = TrySplitQualified(k_Trimmed);
+    const std::string k_ColonQuery = k_Split.m_IsDot ? ReplaceDotsWithDoubleColon(k_Trimmed) : std::string{};
     const std::vector<std::string> k_Chunks = SplitQueryChunks(k_Trimmed);
     const std::vector<std::string> k_Terms = TokenizeText(k_Trimmed, false);
 
+    std::vector<std::vector<std::string_view>> termSynonyms;
+    termSynonyms.reserve(k_Terms.size());
     bool hasModuleBoostTerm = false;
     for (const auto& term : k_Terms)
     {
         if (IsModuleBoostTerm(term))
         {
             hasModuleBoostTerm = true;
-            break;
         }
+        termSynonyms.push_back(CollectSynonyms(term));
     }
 
+    const bool k_MayNeedFuzzy = k_Terms.size() >= 1 && k_Terms.size() <= 2;
     std::vector<const SymbolRecord*> filtered;
-    std::vector<RecordTokens> recordTokens;
-    filtered.reserve(index.m_Records.size());
-    recordTokens.reserve(index.m_Records.size());
+    if (k_MayNeedFuzzy)
+    {
+        filtered.reserve(index.m_Records.size());
+    }
 
+    RecordTokens rt;
     std::vector<SearchHit> hits;
     for (const auto& rec : index.m_Records)
     {
@@ -1367,41 +1467,44 @@ auto SearchSymbols(const SymbolIndex& index, std::string_view query, const Looku
         {
             continue;
         }
-        RecordTokens rt = BuildRecordTokens(rec);
+        BuildRecordTokensInto(rec, rt, true);
 
-        std::string reason;
-        int score = MatchTier0Or1(rec, rt, k_Trimmed, k_Split, k_Chunks, reason);
+        std::string_view reason;
+        int score = MatchTier0Or1(rec, rt, k_Trimmed, k_Split, k_ColonQuery, k_Chunks, reason);
         if (score < 0)
         {
-            score = EvaluateQueryScore(rec, rt, k_Terms, hasModuleBoostTerm, reason);
+            score = EvaluateQueryScore(rec, rt, k_Terms, termSynonyms, hasModuleBoostTerm, reason);
         }
         if (score >= 0)
         {
             hits.push_back(SearchHit{
                 .m_Score = score,
-                .m_MatchReason = std::move(reason),
+                .m_MatchReason = std::string(reason),
                 .m_Record = &rec,
             });
         }
 
-        filtered.push_back(&rec);
-        recordTokens.push_back(std::move(rt));
+        if (k_MayNeedFuzzy)
+        {
+            filtered.push_back(&rec);
+        }
     }
 
     DeduplicateAndSortHits(hits);
 
     // Tier 5 (80..99): fuzzy edit-distance <= 2 only when query has 1-2 tokens and non-fuzzy hits are scarce.
-    if (k_Terms.size() >= 1 && k_Terms.size() <= 2 && hits.size() < k_FuzzyMinNonFuzzyHits)
+    if (k_MayNeedFuzzy && hits.size() < k_FuzzyMinNonFuzzyHits)
     {
-        for (size_t i = 0; i < filtered.size(); ++i)
+        for (const SymbolRecord* const k_Rec : filtered)
         {
-            const int k_FuzzyScore = EvaluateFuzzyScore(recordTokens[i], k_Terms);
+            BuildRecordTokensInto(*k_Rec, rt, false);
+            const int k_FuzzyScore = EvaluateFuzzyScore(rt, k_Terms);
             if (k_FuzzyScore >= 0)
             {
                 hits.push_back(SearchHit{
                     .m_Score = k_FuzzyScore,
                     .m_MatchReason = "fuzzy",
-                    .m_Record = filtered[i],
+                    .m_Record = k_Rec,
                 });
             }
         }
@@ -1411,15 +1514,24 @@ auto SearchSymbols(const SymbolIndex& index, std::string_view query, const Looku
     return hits;
 }
 
-auto LoadOrBuildStdIndex(const TargetDescription& target, LanguageMode mode, SymbolIndex& outIndex,
-                         std::optional<QueryError>& outError) -> bool
+namespace
+{
+
+auto LoadOrBuildStdIndexImpl(const TargetDescription& target, LanguageMode mode, SymbolIndexParseMode parseMode,
+                             SymbolIndex& outIndex, std::string* outRawText,
+                             std::vector<std::pair<size_t, size_t>>* outSpans, bool* outHasRawSlices,
+                             std::optional<QueryError>& outError) -> bool
 {
     outError.reset();
+    if (outHasRawSlices != nullptr)
+    {
+        *outHasRawSlices = false;
+    }
     const std::string_view k_TargetName =
         target.m_Name != nullptr ? std::string_view(target.m_Name) : std::string_view{};
     const std::string_view k_ModeName = LanguageModeName(mode);
 
-    auto bundleRes = LoadAgentStdIndex(k_TargetName);
+    auto bundleRes = LoadAgentStdIndex(k_TargetName, false);
     if (bundleRes.m_Error.has_value())
     {
         outError = std::move(bundleRes.m_Error);
@@ -1430,7 +1542,7 @@ auto LoadOrBuildStdIndex(const TargetDescription& target, LanguageMode mode, Sym
     std::string bundledMode;
     if (bundleRes.m_StdIndexText.has_value())
     {
-        auto parsed = SymbolIndexFromJsonText(*bundleRes.m_StdIndexText);
+        auto parsed = SymbolIndexFromJsonText(*bundleRes.m_StdIndexText, parseMode, outSpans);
         if (!parsed.has_value())
         {
             outError = QueryError{
@@ -1446,6 +1558,14 @@ auto LoadOrBuildStdIndex(const TargetDescription& target, LanguageMode mode, Sym
         if (parsed->m_Target == k_TargetName && parsed->m_LanguageMode == k_ModeName)
         {
             outIndex = std::move(*parsed);
+            if (outRawText != nullptr)
+            {
+                *outRawText = std::move(*bundleRes.m_StdIndexText);
+            }
+            if (outHasRawSlices != nullptr)
+            {
+                *outHasRawSlices = true;
+            }
             return true;
         }
         bundledTarget = parsed->m_Target;
@@ -1486,6 +1606,91 @@ auto LoadOrBuildStdIndex(const TargetDescription& target, LanguageMode mode, Sym
     }
 
     return true;
+}
+
+} // namespace
+
+auto LoadOrBuildStdIndex(const TargetDescription& target, LanguageMode mode, SymbolIndex& outIndex,
+                         std::optional<QueryError>& outError) -> bool
+{
+    return LoadOrBuildStdIndexImpl(target, mode, SymbolIndexParseMode::Full, outIndex, nullptr, nullptr, nullptr,
+                                   outError);
+}
+
+auto LoadOrBuildStdIndexForSearch(const TargetDescription& target, LanguageMode mode, SymbolIndex& outIndex,
+                                  std::optional<QueryError>& outError) -> bool
+{
+    return LoadOrBuildStdIndexImpl(target, mode, SymbolIndexParseMode::SearchFields, outIndex, nullptr, nullptr,
+                                   nullptr, outError);
+}
+
+auto LoadOrBuildStdIndexForApi(const TargetDescription& target, LanguageMode mode, StdIndexLookupSession& outSession,
+                               std::optional<QueryError>& outError) -> bool
+{
+    outSession.m_RawJsonText.clear();
+    outSession.m_RecordSpans.clear();
+    outSession.m_HasRawSlices = false;
+    return LoadOrBuildStdIndexImpl(target, mode, SymbolIndexParseMode::LookupHeader, outSession.m_Index,
+                                   &outSession.m_RawJsonText, &outSession.m_RecordSpans, &outSession.m_HasRawSlices,
+                                   outError);
+}
+
+auto HydrateStdRecord(const StdIndexLookupSession& session, const SymbolRecord& headerRec, SymbolRecord& outFullRec)
+    -> HydrateStdStatus
+{
+    if (!session.m_HasRawSlices)
+    {
+        return HydrateStdStatus::NotStdRecord;
+    }
+    const auto& records = session.m_Index.m_Records;
+    if (records.empty())
+    {
+        return HydrateStdStatus::NotStdRecord;
+    }
+
+    size_t idx = records.size();
+    const SymbolRecord* const k_Begin = records.data();
+    const SymbolRecord* const k_End = k_Begin + records.size();
+    if (std::greater_equal<const SymbolRecord*>{}(&headerRec, k_Begin) &&
+        std::less<const SymbolRecord*>{}(&headerRec, k_End))
+    {
+        idx = static_cast<size_t>(&headerRec - k_Begin);
+    }
+    else
+    {
+        for (size_t i = 0; i < records.size(); ++i)
+        {
+            const auto& r = records[i];
+            if (r.m_Id == headerRec.m_Id && r.m_Path == headerRec.m_Path && r.m_Kind == headerRec.m_Kind &&
+                r.m_Package == headerRec.m_Package)
+            {
+                idx = i;
+                break;
+            }
+        }
+    }
+
+    if (idx >= records.size())
+    {
+        return HydrateStdStatus::NotStdRecord;
+    }
+    if (session.m_RecordSpans.size() != records.size())
+    {
+        return HydrateStdStatus::Error;
+    }
+    const auto [k_Start, k_Stop] = session.m_RecordSpans[idx];
+    if (k_Stop < k_Start || k_Stop > session.m_RawJsonText.size())
+    {
+        return HydrateStdStatus::Error;
+    }
+    auto hydrated =
+        SymbolRecordFromJsonSlice(std::string_view(session.m_RawJsonText).substr(k_Start, k_Stop - k_Start));
+    if (!hydrated.has_value())
+    {
+        return HydrateStdStatus::Error;
+    }
+    outFullRec = std::move(*hydrated);
+    return HydrateStdStatus::Hydrated;
 }
 
 } // namespace Agni::Query

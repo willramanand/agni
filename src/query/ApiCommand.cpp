@@ -1451,6 +1451,8 @@ auto RunApi(int argc, const char* const* argv, const CommandContext& ctx) -> int
     sel.m_Scope = std::string(k_RequestedScope);
 
     SymbolIndex index;
+    StdIndexLookupSession stdSession;
+    bool useStdSessionDirectly = false;
     QueryStatus status = QueryStatus::Ok;
     std::vector<QueryWarning> warnings;
     std::vector<std::string> missingScopes;
@@ -1489,7 +1491,7 @@ auto RunApi(int argc, const char* const* argv, const CommandContext& ctx) -> int
         else
         {
             std::optional<QueryError> loadErr;
-            if (!LoadOrBuildStdIndex(*k_Target, k_ModeSel.m_Mode, index, loadErr))
+            if (!LoadOrBuildStdIndexForApi(*k_Target, k_ModeSel.m_Mode, stdSession, loadErr))
             {
                 const QueryError k_Err = loadErr.has_value()
                                              ? *loadErr
@@ -1500,6 +1502,7 @@ auto RunApi(int argc, const char* const* argv, const CommandContext& ctx) -> int
                                                           {}};
                 return EmitError("api", args.m_Format, k_Toolchain, sel, k_Err, 1);
             }
+            useStdSessionDirectly = true;
         }
     }
     else
@@ -1633,11 +1636,10 @@ auto RunApi(int argc, const char* const* argv, const CommandContext& ctx) -> int
         {
             std::set<std::string> seenIds;
 
-            SymbolIndex stdIdx;
             std::optional<QueryError> stdErr;
-            if (LoadOrBuildStdIndex(*k_Target, k_EffectiveMode, stdIdx, stdErr))
+            if (LoadOrBuildStdIndexForApi(*k_Target, k_EffectiveMode, stdSession, stdErr))
             {
-                MergeSymbolRecords(index, stdIdx, seenIds);
+                MergeSymbolRecords(index, stdSession.m_Index, seenIds);
             }
             else
             {
@@ -1759,7 +1761,8 @@ auto RunApi(int argc, const char* const* argv, const CommandContext& ctx) -> int
     const std::string k_Symbol = *args.m_Symbol;
 
     const LookupFilter k_Filter{};
-    const ExactLookupResult k_Res = ResolveExactApi(index, k_Symbol, k_Filter);
+    const SymbolIndex& lookupIndex = useStdSessionDirectly ? stdSession.m_Index : index;
+    const ExactLookupResult k_Res = ResolveExactApi(lookupIndex, k_Symbol, k_Filter);
     if (k_Res.m_Status == ExactLookupResult::Status::NotFound)
     {
         if (!missingScopes.empty())
@@ -1833,9 +1836,32 @@ auto RunApi(int argc, const char* const* argv, const CommandContext& ctx) -> int
         return EmitError("api", args.m_Format, k_Toolchain, sel, err, 1);
     }
 
+    SymbolRecord hydratedMatch;
+    const SymbolRecord* matchedRec = k_Res.m_Match;
+    if (stdSession.m_HasRawSlices)
+    {
+        const HydrateStdStatus k_HydrateStatus = HydrateStdRecord(stdSession, *k_Res.m_Match, hydratedMatch);
+        if (k_HydrateStatus == HydrateStdStatus::Error ||
+            (useStdSessionDirectly && k_HydrateStatus != HydrateStdStatus::Hydrated))
+        {
+            const QueryError k_Err{"index_mismatch",
+                                   "failed to hydrate standard library symbol record '" +
+                                       SanitizeTerminalText(k_Res.m_Match->m_Path) +
+                                       "' from agent bundle; reinstall Agni or set AGNI_AGENT_BUNDLE_DIR",
+                                   std::nullopt,
+                                   {},
+                                   {}};
+            return EmitError("api", args.m_Format, k_Toolchain, sel, k_Err, 1);
+        }
+        if (k_HydrateStatus == HydrateStdStatus::Hydrated)
+        {
+            matchedRec = &hydratedMatch;
+        }
+    }
+
     if (args.m_Format == OutputFormat::Json)
     {
-        Protocol::Json data = BuildPaginatedRecordJson(*k_Res.m_Match, args.m_Offset, args.m_Limit);
+        Protocol::Json data = BuildPaginatedRecordJson(*matchedRec, args.m_Offset, args.m_Limit);
         if (status == QueryStatus::Partial && !missingScopes.empty())
         {
             Protocol::Json missingJson = Protocol::Json::Array();
@@ -1850,7 +1876,7 @@ auto RunApi(int argc, const char* const* argv, const CommandContext& ctx) -> int
         return 0;
     }
 
-    PrintSymbolText(*k_Res.m_Match, args);
+    PrintSymbolText(*matchedRec, args);
     for (const auto& warning : warnings)
     {
         std::cerr << "warning[" << SanitizeTerminalText(warning.m_Code)

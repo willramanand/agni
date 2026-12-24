@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "protocol/Json.hpp"
@@ -142,16 +143,27 @@ struct SymbolIndex
     std::vector<StdCoverageEntry> m_Coverage;
 };
 
+enum class SymbolIndexParseMode
+{
+    Full,
+    SearchFields,
+    LookupHeader,
+};
+
 [[nodiscard]]
 auto SymbolRecordToJson(const SymbolRecord& rec) -> Protocol::Json;
 [[nodiscard]]
 auto SymbolRecordFromJson(const Protocol::Json& obj) -> std::optional<SymbolRecord>;
 [[nodiscard]]
+auto SymbolRecordFromJsonSlice(std::string_view slice) -> std::optional<SymbolRecord>;
+[[nodiscard]]
 auto SymbolIndexToJson(const SymbolIndex& idx) -> Protocol::Json;
 [[nodiscard]]
 auto SymbolIndexFromJson(const Protocol::Json& obj) -> std::optional<SymbolIndex>;
 [[nodiscard]]
-auto SymbolIndexFromJsonText(std::string_view text) -> std::optional<SymbolIndex>;
+auto SymbolIndexFromJsonText(std::string_view text, SymbolIndexParseMode mode = SymbolIndexParseMode::Full,
+                             std::vector<std::pair<size_t, size_t>>* outRecordSpans = nullptr)
+    -> std::optional<SymbolIndex>;
 [[nodiscard]]
 auto StdCoverageToJson(const SymbolIndex& idx) -> Protocol::Json;
 

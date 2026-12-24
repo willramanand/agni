@@ -41,6 +41,6 @@ auto LocateBundleDir() -> std::optional<std::filesystem::path>;
 auto LoadAgentBundle(bool requireGuide, bool requireExamples, bool requireExplainLinks) -> BundleResult;
 
 [[nodiscard]]
-auto LoadAgentStdIndex(std::string_view targetName = {}) -> StdIndexBundleResult;
+auto LoadAgentStdIndex(std::string_view targetName = {}, bool loadCoverage = false) -> StdIndexBundleResult;
 
 } // namespace Agni::Query

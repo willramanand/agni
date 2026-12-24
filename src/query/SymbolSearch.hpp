@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Target.hpp"
@@ -42,6 +44,14 @@ struct SearchHit
     const SymbolRecord* m_Record = nullptr;
 };
 
+struct StdIndexLookupSession
+{
+    SymbolIndex m_Index;
+    std::string m_RawJsonText;
+    std::vector<std::pair<size_t, size_t>> m_RecordSpans;
+    bool m_HasRawSlices = false;
+};
+
 [[nodiscard]]
 auto ResolveExactApi(const SymbolIndex& index, std::string_view query, const LookupFilter& filter = {})
     -> ExactLookupResult;
@@ -53,5 +63,24 @@ auto SearchSymbols(const SymbolIndex& index, std::string_view query, const Looku
 [[nodiscard]]
 auto LoadOrBuildStdIndex(const TargetDescription& target, LanguageMode mode, SymbolIndex& outIndex,
                          std::optional<QueryError>& outError) -> bool;
+
+[[nodiscard]]
+auto LoadOrBuildStdIndexForSearch(const TargetDescription& target, LanguageMode mode, SymbolIndex& outIndex,
+                                  std::optional<QueryError>& outError) -> bool;
+
+[[nodiscard]]
+auto LoadOrBuildStdIndexForApi(const TargetDescription& target, LanguageMode mode, StdIndexLookupSession& outSession,
+                               std::optional<QueryError>& outError) -> bool;
+
+enum class HydrateStdStatus
+{
+    NotStdRecord,
+    Hydrated,
+    Error,
+};
+
+[[nodiscard]]
+auto HydrateStdRecord(const StdIndexLookupSession& session, const SymbolRecord& headerRec, SymbolRecord& outFullRec)
+    -> HydrateStdStatus;
 
 } // namespace Agni::Query

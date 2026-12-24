@@ -863,7 +863,7 @@ auto RunSearch(int argc, const char* const* argv, const CommandContext& ctx) -> 
         else
         {
             std::optional<QueryError> loadErr;
-            if (!LoadOrBuildStdIndex(*k_Target, k_ModeSel.m_Mode, index, loadErr))
+            if (!LoadOrBuildStdIndexForSearch(*k_Target, k_ModeSel.m_Mode, index, loadErr))
             {
                 const QueryError k_Err = loadErr.has_value()
                                              ? *loadErr
@@ -1000,7 +1000,7 @@ auto RunSearch(int argc, const char* const* argv, const CommandContext& ctx) -> 
 
             SymbolIndex stdIdx;
             std::optional<QueryError> stdErr;
-            if (LoadOrBuildStdIndex(*k_Target, k_EffectiveMode, stdIdx, stdErr))
+            if (LoadOrBuildStdIndexForSearch(*k_Target, k_EffectiveMode, stdIdx, stdErr))
             {
                 MergeSymbolRecords(index, stdIdx, seenIds);
             }
