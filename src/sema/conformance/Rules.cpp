@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -11,12 +12,15 @@
 #include "language/LangItems.hpp"
 #include "model/BorrowTraits.hpp"
 #include "model/Declarations.hpp"
+#include "model/Display.hpp"
 #include "model/Function.hpp"
 #include "model/GenericParam.hpp"
 #include "model/Program.hpp"
+#include "model/Traits.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "sema/generics/Bounds.hpp"
+#include "sema/generics/Parameters.hpp"
 #include "source/SourceFile.hpp"
 #include "source/Span.hpp"
 
@@ -34,12 +38,31 @@ auto MissingRequirementDiagnostic(const Source& source, const Interface& interfa
 // DF.3b (D124): a plain `type X;` is owned in every conformance (generic bodies
 // store `T.X` freely); only `ref type X;` admits a borrowed type (reference,
 // view, ref struct).
+// FR-886: no associated type admits a linear type (projections never carry
+// linearity, so generic bodies would drop/leak it and fail the borrow check at
+// monomorphization). Parametric types and transitive concrete linear types wait
+// for final traits and lang-item info in `AssociatedChecks::CheckMarkers`.
 auto CheckAssociatedOwnership(Source& source, const Interface& interface, const std::string& name, const Type& resolved,
                               Span span) -> SemaBailKind
 {
     for (const auto& a : interface.m_Types)
     {
-        if (a.m_Name == name && !a.m_Ref && (StoresBorrow(resolved) || resolved.ContainsRefStruct()))
+        if (a.m_Name != name)
+        {
+            continue;
+        }
+        if (!TypeMentionsParameter(resolved) && resolved.ContainsLinear())
+        {
+            std::string message = "associated type '";
+            message += name;
+            message += "' of ";
+            message += interface.m_Name;
+            message += " cannot be linear type '";
+            message += DisplayType(resolved);
+            message += "'; use a '<linear V>' type parameter on the interface instead";
+            return FailNonThrowing(source, "E0126", std::move(message), span);
+        }
+        if (!a.m_Ref && (StoresBorrow(resolved) || resolved.ContainsRefStruct()))
         {
             std::string message = "associated type '";
             message += name;
@@ -73,10 +96,34 @@ auto RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
         return SemaBailKind::None;
     }
     ResolveBounds(program, unit, statementGenerics, BoundSite::Type);
+    // Conditional conformances only enforce interface bounds (`SatisfiesInterface`),
+    // never `<linear T>`. Stamp `m_Linear` on statement parameters whose target
+    // template (or builtin linear-admitting container) accepts linear arguments so
+    // associated type checks reject them with E0126.
+    const bool k_BuiltinLinearContainer = key == "Option" || key == "Result" || key == "Slice";
+    const std::vector<GenericParam>* declaredGenerics = nullptr;
+    if (!k_BuiltinLinearContainer)
+    {
+        if (program.m_Structures)
+        {
+            if (const auto k_S = program.m_Structures->find(key); k_S != program.m_Structures->end())
+            {
+                declaredGenerics = &k_S->second->m_Generics;
+            }
+        }
+        if (!declaredGenerics && program.m_Enumerations)
+        {
+            if (const auto k_E = program.m_Enumerations->find(key); k_E != program.m_Enumerations->end())
+            {
+                declaredGenerics = &k_E->second->m_Generics;
+            }
+        }
+    }
     Program::ConformanceConditions conditions;
     conditions.reserve(statementGenerics.size());
-    for (const auto& p : statementGenerics)
+    for (size_t i = 0; i < statementGenerics.size(); ++i)
     {
+        auto& p = statementGenerics[i];
         if (p.m_CopyBound || p.m_PlainBound || p.m_ShareBound || p.m_TransferBound || p.m_ReloadSafeBound ||
             p.m_RecordBound || p.m_EnumBound || p.m_FnSignature || (p.m_LinearBound && !p.m_Linear))
         {
@@ -84,6 +131,24 @@ auto RegisterConditions(Program& program, Unit& unit, std::vector<GenericParam>&
                                    "a conditional conformance bound is an interface; marker and "
                                    "closure bounds are not implemented here",
                                    p.m_Span);
+        }
+        const bool k_AdmitsLinear =
+            p.m_Linear || k_BuiltinLinearContainer ||
+            (declaredGenerics && i < declaredGenerics->size() && (*declaredGenerics)[i].m_Linear);
+        if (k_AdmitsLinear && !p.m_ConstType && p.m_Type.m_Form == Type::Form::Parameter)
+        {
+            if (!p.m_Type.m_Traits)
+            {
+                p.m_Type.m_Traits = std::make_shared<TypeTraits>();
+            }
+            p.m_Type.m_Traits->m_Copyable = false;
+            p.m_Type.m_Traits->m_Linear = true;
+            p.m_Type.m_Traits->m_LinearRoot = true;
+            p.m_Type.m_Traits->m_Share = false;
+            p.m_Type.m_Traits->m_Transfer = false;
+            p.m_Type.m_Traits->m_ReloadSafe = false;
+            p.m_Type.m_Traits->m_Plain = false;
+            p.m_Type.m_Traits->m_ZeroValid = false;
         }
         std::vector<Program::ConformanceBound> bounds;
         bounds.reserve(p.m_Interfaces.size());
