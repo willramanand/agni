@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0
+
+- fix(docs,tests): update README, features.toml, and oo-stage-g for concise examples layout ([1063d155f](https://github.com/willramanand/agni/commit/1063d155fd919c526ade3baa872cb09b05475eed))
+- feat(docs,site,examples): split beginner Language Tour from Technical Manual and overhaul concise examples ([ee311ae6e](https://github.com/willramanand/agni/commit/ee311ae6e4ef76662d2fa7e2ffe7e18dd72f7f1e))
+- ci(web): run site unit tests in web verification workflow ([e19bd88f7](https://github.com/willramanand/agni/commit/e19bd88f78b5523799efa09afab79d42d9a88a7d))
+- feat(web): add registry discovery, pinned releases, publisher lifecycle, and site overhaul ([aac37a192](https://github.com/willramanand/agni/commit/aac37a192284a44475f0f2614f72b29bc4a5fb00))
+
 ## 0.15.0
 
 - fix(ci): exempt lang Operation parametric linear assoc, keep Result.is\_ok non-linear, wrap help width ([aa4bada2c](https://github.com/willramanand/agni/commit/aa4bada2cd773f40c4c7784b93646ece70605d5f))
