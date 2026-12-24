@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.14.0
+
+### Migration Notes: Bitwise NOT (`~`) and Shifts
+- **Exact `0.12.1` `~` and shift typing restored:** `0.14.0` reverts the `0.13.0` target-width typing override on unary `~`, restoring exact `0.12.1` integer typing for `~` and shift expressions (`<<`, `>>`) and fixing silent bit-width mismatches on untyped shifts inside `~` (e.g., `flags & ~(1 << bit)`).
+- **Explicit width required when widening unsigned `~` (`E0102`):** A post-typing check now rejects implicit widening of an unsigned bitwise NOT `~x` (or an expression combining `~x`) to a wider integer type unless paired with a concrete peer of the wider type. Programs relying on `0.13.0`'s implicit unsigned `~` widening now receive `E0102` instead of silently changing semantics back to `0.12.1`. Make the intended width explicit with `~(x as T)` (invert in the wider width `T`) or `(~x) as T` (invert in the narrower width, then zero-extend to `T`).
+
+### Highlights
+- Early-exit optional guard bindings: `let x = opt ?? return;` / `break` / `continue` (and `var`).
+- Copy-update record literals: `Settings { tickets: 2, ..base }`.
+- Ordered literal `match` on exact `StringView`.
+- Qualified shared interface references: `&(Interface + Share)`.
+- Conditional `ops::Eq` for `Option<T: Eq>` and shared `Slice<T: Eq>`, plus `Option.contains`.
+- Bound associated constants in `const_eval` and eager `const for` `static_assert` expansion.
+- `f16`/`bf16` string interpolation, `ops::Clone` enum derive, `null` optional struct field defaults, `break`/`continue` in value `match` leaving arms, and empty-slice (`&[]`) / interpolation quick fixes.
+
+### Commits
+- revert(modules,sema): restore 0.13.0 submodule import precedence and add import-graph regression tests ([f30787203](https://github.com/willramanand/agni/commit/f3078720343c4be5779cf49c09386d1de6c4a65d))
+- fix(modules,sema): keep submodule precedence on non-pub imports while dual-binding parent public functions ([5a216b905](https://github.com/willramanand/agni/commit/5a216b9055fc0d8e3555a31f100a6a37ec6f560b))
+- fix(sema,tests): restore 0.12.1 bitwise-NOT/shift typing and enforce post-typing unsigned widening check ([7fcb73ddc](https://github.com/willramanand/agni/commit/7fcb73ddc6f14d3af30c1c2b14f4f927c993f3f2))
+- fix(sema,tests): preserve 0.12.1 wider-peer typing for untyped shifts and limit narrowing to numeric places ([8308804ba](https://github.com/willramanand/agni/commit/8308804ba23d43c3a401e4659071d107fc076bc4))
+- fix(sema,tests): unify untyped shift typing across contexts and allow same-width unsigned a &amp; \~b widening ([bc7338e8b](https://github.com/willramanand/agni/commit/bc7338e8bfa68aac2af15bf3e3580947b877df01))
+- fix(sema,tests): stop shift hints from leaking shift-count width and require explicit cast when widening unsigned bitwise NOT ([eecd58f12](https://github.com/willramanand/agni/commit/eecd58f12de9151501afb93f7d918ac86bd83fab))
+- test(lang-items): record std.slice empty-slice diagnostic checks in inventory ([78a504492](https://github.com/willramanand/agni/commit/78a5044928b280698adf569517bc6e7663e5b773))
+- fix(sema,tests): preserve exact bound operand check for non-Eq builtin conformances and update wire fixtures ([00d183a48](https://github.com/willramanand/agni/commit/00d183a48eda8172b0e1f1b6cd995e9d1789dd02))
+- docs,tests,model: add integration suite, language/manual docs, stdlib audit limit, and Debug Expr size pin ([449899690](https://github.com/willramanand/agni/commit/4498996907087dcb8d9464d14aacf77fa2d1a81c))
+- test(borrow,modules): add Batch 6 borrow, consumer callback, module, and lending coverage ([c703cb570](https://github.com/willramanand/agni/commit/c703cb570e7aadef76f906c9d92367dfa84e01d2))
+- fix(sema,const\_eval,modules): evaluate bound associated constants, expand const-for static\_asserts, and resolve re-exported symbols over same-name submodules ([ef3d6f8eb](https://github.com/willramanand/agni/commit/ef3d6f8ebf9e7107d36c305aeee55d57d1017243))
+- feat(types,sema,cache,fmt): support &amp;(Interface + Share) qualified shared interface references ([5e47c94f6](https://github.com/willramanand/agni/commit/5e47c94f607fc51017afaca7b56380e1a5dc115e))
+- feat(syntax,sema,lowering,fmt): add ordered literal match on exact StringView ([e085ce106](https://github.com/willramanand/agni/commit/e085ce1067770efd03a0abbb4a81819db1462d35))
+- feat(syntax,sema,borrow,lowering,fmt): add copy-update record literals (S { field: val, ..base }) ([60b59b06f](https://github.com/willramanand/agni/commit/60b59b06fda156c495340ca573fb15a80b2d2e21))
+- feat(syntax,sema,fmt): add early-exit optional guard bindings (let/var x = opt ?? return/break/continue) ([252ad215e](https://github.com/willramanand/agni/commit/252ad215ef29bfabf459c8daf388986f1184a988))
+- feat(sema,std): add conditional ops::Eq for Option and shared Slice and Option.contains ([2f0da15da](https://github.com/willramanand/agni/commit/2f0da15dafd83b11ae9bea55a714052b0a30305d))
+- fix(sema,diagnostics,lsp): allow null optional field defaults and add empty-slice and interpolation quick fixes ([5ee0cebe4](https://github.com/willramanand/agni/commit/5ee0cebe4929442834b806cc2e728dfd99095ed3))
+- fix(borrow,sema): support break/continue in value match leaving arms and add slice::empty hint for &amp;\[\] ([dbc842af3](https://github.com/willramanand/agni/commit/dbc842af31b42805eb43bee838f6df5ae5239489))
+- fix(sema,stdlib): cast f16/bf16 in string interpolation and derive ops::Clone for enums ([feaa6f5da](https://github.com/willramanand/agni/commit/feaa6f5da47d9612542deaff680dbf5583613829))
+
 ## 0.13.0
 
 - fix(std::fs): place fallback comment on err arm in posix\_root\_dir\_open\_err for W0928 ([2ca65512e](https://github.com/willramanand/agni/commit/2ca65512e24cbc969f4aa1656b9e93223deea6b7))
