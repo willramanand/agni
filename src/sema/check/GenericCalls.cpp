@@ -1,5 +1,6 @@
 #include "sema/CheckerInternal.hpp"
 #include "sema/check/CallDefaults.hpp"
+#include "sema/conformance/InterfaceGraph.hpp"
 #include "sema/inference/Evidence.hpp"
 #include "sema/inference/ExpectedType.hpp"
 #include "sema/inference/Explain.hpp"
@@ -11,6 +12,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -1448,6 +1450,541 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             }
         }
     }
+    // FR-885: When `P` is already inferred and implements `I<Args>` uniquely for unbound
+    // type parameters mentioned in `Args`, infer those parameters from the conformance.
+    std::vector<std::string> ambiguityNotes(f.m_Generics.size());
+    {
+        constexpr size_t k_MaxParentSearchDepth = 32;
+        const auto k_InterfaceMightReach = [](const Interface* start, const Interface* target) -> bool
+        {
+            if (!start || !target || start->m_Poisoned || target->m_Poisoned)
+            {
+                return false;
+            }
+            struct Node
+            {
+                const Interface* m_Iface = nullptr;
+                size_t m_Depth = 0;
+            };
+            std::vector<Node> work{{start, 0}};
+            std::vector<const Interface*> seen;
+            while (!work.empty())
+            {
+                const Node k_Cur = work.back();
+                work.pop_back();
+                if (!k_Cur.m_Iface || k_Cur.m_Iface->m_Poisoned)
+                {
+                    continue;
+                }
+                if (k_Cur.m_Iface == target)
+                {
+                    return true;
+                }
+                if (k_Cur.m_Depth >= k_MaxParentSearchDepth || std::ranges::find(seen, k_Cur.m_Iface) != seen.end())
+                {
+                    continue;
+                }
+                seen.push_back(k_Cur.m_Iface);
+                for (const auto& parent : k_Cur.m_Iface->m_Parents)
+                {
+                    if (parent.m_Resolved && !parent.m_Resolved->m_Poisoned)
+                    {
+                        work.push_back({parent.m_Resolved, k_Cur.m_Depth + 1});
+                    }
+                }
+            }
+            return false;
+        };
+        const auto k_TargetInstanceArgs = [&](const Type& target) -> std::vector<Type>
+        {
+            std::vector<Type> out;
+            if (target.m_Form == Type::Form::Optional && target.m_Element)
+            {
+                out.push_back(*target.m_Element);
+            }
+            else if (target.m_Form == Type::Form::Result && target.m_Element && target.m_Error)
+            {
+                out.push_back(*target.m_Element);
+                out.push_back(*target.m_Error);
+            }
+            else if (target.Slice() && target.m_Form == Type::Form::SharedReference && target.m_Element &&
+                     target.m_Element->m_Element)
+            {
+                out.push_back(*target.m_Element->m_Element);
+            }
+            else if (const auto k_S = m_Program.m_Structures->find(target.m_Name);
+                     k_S != m_Program.m_Structures->end() && !k_S->second->m_InstanceArgs.empty())
+            {
+                out = k_S->second->m_InstanceArgs;
+            }
+            else if (const auto k_E = m_Program.m_Enumerations->find(target.m_Name);
+                     k_E != m_Program.m_Enumerations->end() && !k_E->second->m_InstanceArgs.empty())
+            {
+                out = k_E->second->m_InstanceArgs;
+            }
+            else if (target.m_Args && !target.m_Args->empty())
+            {
+                out.reserve(target.m_Args->size());
+                for (const auto& a : *target.m_Args)
+                {
+                    out.push_back(a.m_Type);
+                }
+            }
+            return out;
+        };
+        const auto k_FillDefaults = [&](Unit& unit, const Interface& iface, const std::vector<Type>& given,
+                                        const Type& selfType, Span span) -> std::optional<std::vector<Type>>
+        {
+            std::vector<Type> full = given;
+            if (full.size() < iface.m_Generics.size())
+            {
+                const DeprecatedSuppressGuard k_DepGuard(true);
+                Unit* declaring = FindInterfaceUnit(m_Program, iface);
+                for (size_t k = full.size(); k < iface.m_Generics.size(); ++k)
+                {
+                    const auto& def = iface.m_Generics[k].m_DefaultType;
+                    if (!def)
+                    {
+                        break;
+                    }
+                    if (def->m_Form == Type::Form::Named && def->m_Name == "Self" && !def->m_Args)
+                    {
+                        full.push_back(selfType);
+                    }
+                    else
+                    {
+                        Type resolved = ResolveType(m_Program, declaring ? *declaring : unit, *def, span);
+                        if (Aborted())
+                        {
+                            return std::nullopt;
+                        }
+                        full.push_back(std::move(resolved));
+                    }
+                }
+            }
+            return full;
+        };
+        struct CandidateBinding
+        {
+            Bindings m_Bound;
+            std::string m_Display;
+            std::vector<size_t> m_NewSlots;
+        };
+        for (size_t pass = 0; pass < f.m_Generics.size(); ++pass)
+        {
+            bool progress = false;
+            std::vector<std::string> passAmbiguity(f.m_Generics.size());
+            for (size_t i = 0; i < f.m_Generics.size(); ++i)
+            {
+                const auto& p = f.m_Generics[i];
+                if (!bound[i] || p.m_ConstType)
+                {
+                    continue;
+                }
+                const Type k_Target = *bound[i];
+                const std::string k_Key = ConformanceKey(m_Program, k_Target);
+                for (size_t j = 0; j < p.m_Interfaces.size(); ++j)
+                {
+                    const auto* interface = p.m_Interfaces[j].second;
+                    if (!interface || interface->m_Poisoned || interface->m_Generics.empty())
+                    {
+                        continue;
+                    }
+                    const auto& writtenArgs = j < p.m_InterfaceArgs.size() ? p.m_InterfaceArgs[j] : std::vector<Type>{};
+                    if (writtenArgs.empty())
+                    {
+                        continue;
+                    }
+                    const bool k_HasUnbound = std::ranges::any_of(writtenArgs,
+                                                                  [&](const Type& arg)
+                                                                  {
+                                                                      return MentionsUnbound(f, arg, bound);
+                                                                  });
+                    if (!k_HasUnbound)
+                    {
+                        continue;
+                    }
+                    const auto k_FilledWritten = k_FillDefaults(m_Unit, *interface, writtenArgs, k_Target, e->m_Span);
+                    if (!k_FilledWritten)
+                    {
+                        return {};
+                    }
+                    const std::vector<Type>& fullWrittenArgs = *k_FilledWritten;
+                    std::map<std::string, CandidateBinding> candidates;
+                    const auto k_TryCandidate = [&](const std::vector<Type>& candidateArgs) -> bool
+                    {
+                        if (candidateArgs.size() != fullWrittenArgs.size())
+                        {
+                            return true;
+                        }
+                        Bindings trial = bound;
+                        for (size_t k = 0; k < fullWrittenArgs.size(); ++k)
+                        {
+                            if ((k < interface->m_Generics.size() && interface->m_Generics[k].m_ConstType.HasValue()) ||
+                                IsConstArgument(fullWrittenArgs[k]) || IsConstArgument(candidateArgs[k]))
+                            {
+                                continue;
+                            }
+                            if (!Unify(f, fullWrittenArgs[k], candidateArgs[k], trial))
+                            {
+                                return !Aborted();
+                            }
+                            if (Aborted())
+                            {
+                                return false;
+                            }
+                        }
+                        for (size_t k = 0; k < fullWrittenArgs.size(); ++k)
+                        {
+                            if ((k < interface->m_Generics.size() && interface->m_Generics[k].m_ConstType.HasValue()) ||
+                                IsConstArgument(fullWrittenArgs[k]) || IsConstArgument(candidateArgs[k]))
+                            {
+                                continue;
+                            }
+                            const Type k_ExpectedArg = Substitute(f, fullWrittenArgs[k], trial);
+                            if (Aborted())
+                            {
+                                return false;
+                            }
+                            if (k_ExpectedArg != candidateArgs[k])
+                            {
+                                return true;
+                            }
+                        }
+                        std::string slotKey;
+                        std::vector<size_t> newSlots;
+                        for (size_t s = 0; s < f.m_Generics.size(); ++s)
+                        {
+                            if (!bound[s] && trial[s])
+                            {
+                                newSlots.push_back(s);
+                                slotKey += std::to_string(s) + '=' + DisplayType(*trial[s]) + ';';
+                            }
+                        }
+                        if (newSlots.empty() || candidates.contains(slotKey))
+                        {
+                            return true;
+                        }
+                        const bool k_Valid = SatisfiesBound(m_Program, k_Target, interface, candidateArgs);
+                        if (Aborted())
+                        {
+                            return false;
+                        }
+                        if (!k_Valid)
+                        {
+                            return true;
+                        }
+                        candidates.emplace(std::move(slotKey),
+                                           CandidateBinding{std::move(trial),
+                                                            BoundDisplay(m_Program, interface, candidateArgs),
+                                                            std::move(newSlots)});
+                        return true;
+                    };
+                    if (k_Target.m_Form == Type::Form::Parameter)
+                    {
+                        bool ok = true;
+                        EachNamedParameter(
+                            ActiveTypeParameters(m_Program), k_Target.m_Name.Str(),
+                            [&](const GenericParam& gp)
+                            {
+                                if (!ok)
+                                {
+                                    return;
+                                }
+                                for (size_t bj = 0; bj < gp.m_Interfaces.size(); ++bj)
+                                {
+                                    const auto* gpIface = gp.m_Interfaces[bj].second;
+                                    if (!gpIface || !k_InterfaceMightReach(gpIface, interface))
+                                    {
+                                        continue;
+                                    }
+                                    const auto& rawArgs =
+                                        bj < gp.m_InterfaceArgs.size() ? gp.m_InterfaceArgs[bj] : std::vector<Type>{};
+                                    auto filled = k_FillDefaults(m_Unit, *gpIface, rawArgs, k_Target, e->m_Span);
+                                    if (!filled)
+                                    {
+                                        ok = false;
+                                        return;
+                                    }
+                                    if (gpIface == interface)
+                                    {
+                                        if (!k_TryCandidate(*filled))
+                                        {
+                                            ok = false;
+                                            return;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        const auto k_Parents =
+                                            CollectTransitiveParents(*gpIface, *filled, m_Program, &k_Target);
+                                        if (Aborted())
+                                        {
+                                            ok = false;
+                                            return;
+                                        }
+                                        for (const auto& reach : k_Parents)
+                                        {
+                                            if (reach.m_Interface == interface && !k_TryCandidate(reach.m_Args))
+                                            {
+                                                ok = false;
+                                                return;
+                                            }
+                                        }
+                                    }
+                                }
+                            });
+                        if (!ok || Aborted())
+                        {
+                            return {};
+                        }
+                    }
+                    else
+                    {
+                        if (BuiltinOperatorConformance(m_Program, k_Target, interface) &&
+                            std::ranges::none_of(interface->m_Generics,
+                                                 [](const GenericParam& g)
+                                                 {
+                                                     return g.m_ConstType.HasValue();
+                                                 }))
+                        {
+                            const std::vector<Type> k_BuiltinArgs(interface->m_Generics.size(), k_Target);
+                            if (!k_TryCandidate(k_BuiltinArgs))
+                            {
+                                return {};
+                            }
+                        }
+                        if (m_Program.m_Conformances.contains({interface, k_Key}))
+                        {
+                            const std::vector<Type> k_InstanceArgs = k_TargetInstanceArgs(k_Target);
+                            const auto k_VisitDecl = [&](Unit& declUnit, const Type& declTarget, const Type& ifaceType,
+                                                         Span declSpan,
+                                                         const std::vector<GenericParam>* ownerGenerics) -> bool
+                            {
+                                const bool k_IsTemplate = ownerGenerics && !ownerGenerics->empty();
+                                if (k_IsTemplate)
+                                {
+                                    if (ConformanceKey(m_Program, declTarget) != k_Key ||
+                                        k_InstanceArgs.size() < ownerGenerics->size())
+                                    {
+                                        return true;
+                                    }
+                                    for (size_t gi = 0; gi < ownerGenerics->size(); ++gi)
+                                    {
+                                        const auto& og = (*ownerGenerics)[gi];
+                                        if (og.m_ConstType.HasValue())
+                                        {
+                                            continue;
+                                        }
+                                        for (size_t bj = 0; bj < og.m_Interfaces.size(); ++bj)
+                                        {
+                                            const auto* condIface = og.m_Interfaces[bj].second;
+                                            if (!condIface || condIface->m_Poisoned)
+                                            {
+                                                return true;
+                                            }
+                                            std::vector<Type> condArgs;
+                                            if (bj < og.m_InterfaceArgs.size())
+                                            {
+                                                condArgs.reserve(og.m_InterfaceArgs[bj].size());
+                                                for (const auto& ca : og.m_InterfaceArgs[bj])
+                                                {
+                                                    if (NeedsSubstitution(ca))
+                                                    {
+                                                        condArgs.push_back(SubstituteTypeParams(
+                                                            m_Program, *ownerGenerics, k_InstanceArgs, ca));
+                                                        if (Aborted())
+                                                        {
+                                                            return false;
+                                                        }
+                                                    }
+                                                    else
+                                                    {
+                                                        condArgs.push_back(ca);
+                                                    }
+                                                }
+                                            }
+                                            if (!SatisfiesBound(m_Program, k_InstanceArgs[gi], condIface, condArgs))
+                                            {
+                                                return !Aborted();
+                                            }
+                                            if (Aborted())
+                                            {
+                                                return false;
+                                            }
+                                        }
+                                    }
+                                }
+                                else if (declTarget != k_Target)
+                                {
+                                    return true;
+                                }
+                                const Interface* declIface = FindWrittenInterface(m_Program, declUnit, ifaceType);
+                                if (!declIface || !k_InterfaceMightReach(declIface, interface))
+                                {
+                                    return true;
+                                }
+                                const size_t k_Given = ifaceType.m_Args ? ifaceType.m_Args->size() : 0;
+                                if (k_Given > declIface->m_Generics.size())
+                                {
+                                    return true;
+                                }
+                                std::vector<Type> resolvedArgs;
+                                resolvedArgs.reserve(declIface->m_Generics.size());
+                                {
+                                    const DeprecatedSuppressGuard k_DepGuard(true);
+                                    std::optional<TypeParameters> scope;
+                                    if (k_IsTemplate)
+                                    {
+                                        scope.emplace(m_Program, *ownerGenerics);
+                                    }
+                                    for (size_t k = 0; k < k_Given; ++k)
+                                    {
+                                        const auto& rawArg = (*ifaceType.m_Args)[k];
+                                        if (rawArg.m_Value)
+                                        {
+                                            return true;
+                                        }
+                                        Type resolved = ResolveType(m_Program, declUnit, rawArg.m_Type, declSpan);
+                                        if (Aborted())
+                                        {
+                                            return false;
+                                        }
+                                        if (k_IsTemplate)
+                                        {
+                                            resolved = SubstituteTypeParams(m_Program, *ownerGenerics, k_InstanceArgs,
+                                                                            resolved);
+                                            if (Aborted())
+                                            {
+                                                return false;
+                                            }
+                                        }
+                                        resolvedArgs.push_back(std::move(resolved));
+                                    }
+                                }
+                                auto filled = k_FillDefaults(declUnit, *declIface, resolvedArgs, k_Target, declSpan);
+                                if (!filled)
+                                {
+                                    return false;
+                                }
+                                if (declIface == interface)
+                                {
+                                    return k_TryCandidate(*filled);
+                                }
+                                const auto k_Parents =
+                                    CollectTransitiveParents(*declIface, *filled, m_Program, &k_Target);
+                                if (Aborted())
+                                {
+                                    return false;
+                                }
+                                for (const auto& reach : k_Parents)
+                                {
+                                    if (reach.m_Interface == interface && !k_TryCandidate(reach.m_Args))
+                                    {
+                                        return false;
+                                    }
+                                }
+                                return true;
+                            };
+                            for (const auto& uPtr : m_Program.m_Units)
+                            {
+                                if (!uPtr)
+                                {
+                                    continue;
+                                }
+                                auto& declMod = uPtr->m_Module;
+                                for (const auto& decl : declMod.m_Conformances)
+                                {
+                                    if (decl.m_Statement || decl.m_Poisoned || decl.m_Negated || !decl.m_ResolvedTarget)
+                                    {
+                                        continue;
+                                    }
+                                    const std::vector<GenericParam>* ownerGenerics = nullptr;
+                                    if (decl.m_Owner)
+                                    {
+                                        ownerGenerics = decl.m_OwnerEnumeration
+                                                            ? &declMod.m_Enumerations[*decl.m_Owner].m_Generics
+                                                            : &declMod.m_Structures[*decl.m_Owner].m_Generics;
+                                    }
+                                    if ((!ownerGenerics || ownerGenerics->empty()) && !decl.m_StatementGenerics.empty())
+                                    {
+                                        ownerGenerics = &decl.m_StatementGenerics;
+                                    }
+                                    if (!k_VisitDecl(*uPtr, *decl.m_ResolvedTarget, decl.m_InterfaceType,
+                                                     decl.m_InterfaceSpan, ownerGenerics))
+                                    {
+                                        return {};
+                                    }
+                                }
+                                for (const auto& sr : declMod.m_StatementRecords)
+                                {
+                                    if (sr.m_Poisoned || !sr.m_ResolvedTarget)
+                                    {
+                                        continue;
+                                    }
+                                    const std::vector<GenericParam>* ownerGenerics =
+                                        sr.m_StatementGenerics.empty() ? nullptr : &sr.m_StatementGenerics;
+                                    if (!k_VisitDecl(*uPtr, *sr.m_ResolvedTarget, sr.m_InterfaceType,
+                                                     sr.m_InterfaceSpan, ownerGenerics))
+                                    {
+                                        return {};
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (candidates.size() == 1)
+                    {
+                        auto& chosen = candidates.begin()->second;
+                        if (k_Beta)
+                        {
+                            for (const size_t k_Slot : chosen.m_NewSlots)
+                            {
+                                if (chosen.m_Bound[k_Slot])
+                                {
+                                    evidence.RecordSlot(k_Slot, f.m_Generics[k_Slot].m_Name, *chosen.m_Bound[k_Slot],
+                                                        EvidenceOrigin{EvidenceKind::Projection, e->m_Span,
+                                                                       "conformance " + chosen.m_Display, i, false},
+                                                        f.m_Generics[k_Slot].m_ConstType.HasValue());
+                                }
+                            }
+                        }
+                        bound = std::move(chosen.m_Bound);
+                        progress = true;
+                    }
+                    else if (candidates.size() >= 2)
+                    {
+                        std::string note = DisplayDiagnosticType(m_Program, k_Target) + " implements ";
+                        bool first = true;
+                        for (const auto& [k_SlotKey, k_Cand] : candidates)
+                        {
+                            if (!first)
+                            {
+                                note += ", ";
+                            }
+                            first = false;
+                            note += k_Cand.m_Display;
+                        }
+                        for (const auto& [k_SlotKey, k_Cand] : candidates)
+                        {
+                            for (const size_t k_Slot : k_Cand.m_NewSlots)
+                            {
+                                if (passAmbiguity[k_Slot].empty())
+                                {
+                                    passAmbiguity[k_Slot] = note;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            ambiguityNotes = std::move(passAmbiguity);
+            if (!progress)
+            {
+                break;
+            }
+        }
+    }
     for (size_t i = 0; i < f.m_Generics.size(); ++i)
     {
         if (!bound[i])
@@ -1461,8 +1998,12 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
             if (k_Beta)
             {
                 evidence.m_HasUnnamedInitializerArg = k_HasUnnamedInit;
-                FailNonthrowing(m_S, "E0102", ExplainUnresolvedSlot(m_Program, evidence, f.m_Generics[i].m_Name),
-                                e->m_Span);
+                std::string message = ExplainUnresolvedSlot(m_Program, evidence, f.m_Generics[i].m_Name);
+                if (!ambiguityNotes[i].empty())
+                {
+                    message += "; " + ambiguityNotes[i];
+                }
+                FailNonthrowing(m_S, "E0102", std::move(message), e->m_Span);
             }
             else
             {
@@ -1470,6 +2011,10 @@ auto Checker::GenericCall(E& e, const Function& f, const std::optional<Type>& ex
                 std::string message = std::string("cannot infer ") + (f.m_Generics[i].m_ConstType ? "const" : "type") +
                                       " parameter '" + f.m_Generics[i].m_Name + "' of '" + e->m_Text +
                                       "'; write it explicitly: " + e->m_Text + "<..>(..)";
+                if (!ambiguityNotes[i].empty())
+                {
+                    message += "; " + ambiguityNotes[i];
+                }
                 if (k_HasUnnamedInit)
                 {
                     message += "; write an explicit record type (e.g. 'TypeName { ... }') or an explicit type argument "
