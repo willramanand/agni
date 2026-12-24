@@ -12,13 +12,19 @@
 #include "cli/ProjectRequest.hpp"
 #include "cli/SymbolizeCommand.hpp"
 #include "cli/TerminalMenu.hpp"
-#include "DiagnosticIndex.hpp"
 #include "driver/FileInvocation.hpp"
+#include "driver/IdentityRecord.hpp"
 #include "ffi/bind_c/BindC.hpp"
 #include "format/Formatter.hpp"
 #include "integrations/veyl/ModelExport.hpp"
 #include "lsp/LanguageServer.hpp"
 #include "platform/ProcessTuning.hpp"
+#include "query/ApiCommand.hpp"
+#include "query/ContextCommand.hpp"
+#include "query/ExamplesCommand.hpp"
+#include "query/ExplainJson.hpp"
+#include "query/GuideCommand.hpp"
+#include "query/SearchCommand.hpp"
 #include "Stack.hpp"
 #include "support/ToolName.hpp"
 
@@ -57,12 +63,23 @@ auto main(int argc, char** argv) -> int
         [&]
         {
             using Agni::Cli::CommandRoute;
+            const Agni::Query::CommandContext k_QueryCtx{Agni::k_CompilerBuildId};
             switch (k_Route)
             {
             case CommandRoute::Formatter:
                 return Agni::RunFormatter(argc - 1, argv + 1);
+            case CommandRoute::Guide:
+                return Agni::Query::RunGuide(argc - 1, argv + 1, k_QueryCtx);
+            case CommandRoute::Examples:
+                return Agni::Query::RunExamples(argc - 1, argv + 1, k_QueryCtx);
+            case CommandRoute::Api:
+                return Agni::Query::RunApi(argc - 1, argv + 1, k_QueryCtx);
+            case CommandRoute::Search:
+                return Agni::Query::RunSearch(argc - 1, argv + 1, k_QueryCtx);
+            case CommandRoute::Context:
+                return Agni::Query::RunContext(argc - 1, argv + 1, k_QueryCtx);
             case CommandRoute::Explain:
-                return Agni::RunExplain(argc - 1, argv + 1);
+                return Agni::Query::RunExplainCommand(argc - 1, argv + 1, k_QueryCtx);
             case CommandRoute::LanguageServer:
                 return Agni::Lsp::RunLanguageServer(argc - 1, argv + 1);
             case CommandRoute::BindC:

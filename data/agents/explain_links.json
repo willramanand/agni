@@ -1,0 +1,361 @@
+{
+  "links": {
+    "E0003": {
+      "example_ids": [
+        "negative/tail-return",
+        "negative/impl-block",
+        "negative/postfix-question"
+      ],
+      "guide_topics": [
+        "basics",
+        "methods",
+        "errors",
+        "optionals"
+      ]
+    },
+    "E0101": {
+      "example_ids": [
+        "methods/interfaces",
+        "generics/associated-types"
+      ],
+      "guide_topics": [
+        "methods",
+        "generics"
+      ]
+    },
+    "E0102": {
+      "example_ids": [
+        "errors/fails-try",
+        "defaults/direct-and-indirect"
+      ],
+      "guide_topics": [
+        "basics",
+        "errors",
+        "defaults"
+      ]
+    },
+    "E0104": {
+      "example_ids": [
+        "basics/functions",
+        "borrowing/basics"
+      ],
+      "guide_topics": [
+        "basics",
+        "methods",
+        "borrowing"
+      ]
+    },
+    "E0106": {
+      "example_ids": [
+        "borrowing/basics",
+        "ownership/move-transfer"
+      ],
+      "guide_topics": [
+        "borrowing",
+        "ownership"
+      ]
+    },
+    "E0110": {
+      "example_ids": [
+        "modules/reexports"
+      ],
+      "guide_topics": [
+        "modules"
+      ]
+    },
+    "E0201": {
+      "example_ids": [
+        "negative/use-after-move",
+        "ownership/move-transfer"
+      ],
+      "guide_topics": [
+        "ownership"
+      ]
+    },
+    "E0202": {
+      "example_ids": [
+        "negative/borrow-conflict",
+        "negative/borrow-across-push",
+        "borrowing/basics"
+      ],
+      "guide_topics": [
+        "borrowing",
+        "collections"
+      ]
+    },
+    "E0203": {
+      "example_ids": [
+        "negative/maybe-moved",
+        "ownership/move-transfer"
+      ],
+      "guide_topics": [
+        "ownership"
+      ]
+    },
+    "E0204": {
+      "example_ids": [
+        "negative/dangling-borrow",
+        "borrowing/from-input",
+        "borrowing/returned-view"
+      ],
+      "guide_topics": [
+        "borrowing"
+      ]
+    },
+    "E0205": {
+      "example_ids": [
+        "negative/implicit-move",
+        "ownership/move-transfer"
+      ],
+      "guide_topics": [
+        "ownership"
+      ]
+    },
+    "E0206": {
+      "example_ids": [
+        "ownership/partial-move",
+        "ownership/destructor"
+      ],
+      "guide_topics": [
+        "ownership"
+      ]
+    },
+    "E0207": {
+      "example_ids": [
+        "negative/ref-struct-storage",
+        "borrowing/ref-struct"
+      ],
+      "guide_topics": [
+        "borrowing"
+      ]
+    },
+    "E0208": {
+      "example_ids": [
+        "negative/linear-unconsumed",
+        "negative/async-linear-no-drop",
+        "linear/must-consume"
+      ],
+      "guide_topics": [
+        "linear",
+        "async"
+      ]
+    },
+    "E0211": {
+      "example_ids": [
+        "negative/pin-move",
+        "async/frame-borrow"
+      ],
+      "guide_topics": [
+        "async",
+        "ownership"
+      ]
+    },
+    "E0213": {
+      "example_ids": [
+        "negative/plain-generic-borrow",
+        "borrowing/ref-generic-param"
+      ],
+      "guide_topics": [
+        "borrowing",
+        "generics"
+      ]
+    },
+    "E0301": {
+      "example_ids": [
+        "negative/unhandled-result",
+        "errors/basics"
+      ],
+      "guide_topics": [
+        "errors"
+      ]
+    },
+    "E0302": {
+      "example_ids": [
+        "negative/try-outside-fallible",
+        "errors/fails-try"
+      ],
+      "guide_topics": [
+        "errors"
+      ]
+    },
+    "E0303": {
+      "example_ids": [
+        "negative/defer-try",
+        "ownership/defer-order"
+      ],
+      "guide_topics": [
+        "errors",
+        "optionals"
+      ]
+    },
+    "E0304": {
+      "example_ids": [
+        "negative/duplicate-wraps",
+        "errors/wraps"
+      ],
+      "guide_topics": [
+        "errors"
+      ]
+    },
+    "E0414": {
+      "example_ids": [
+        "methods/interfaces",
+        "closures/fn-bounds"
+      ],
+      "guide_topics": [
+        "methods",
+        "generics",
+        "collections"
+      ]
+    },
+    "E0422": {
+      "example_ids": [
+        "methods/unsafe-interface"
+      ],
+      "guide_topics": [
+        "methods",
+        "interop"
+      ]
+    },
+    "E0423": {
+      "example_ids": [
+        "closures/fn-bounds"
+      ],
+      "guide_topics": [
+        "generics"
+      ]
+    },
+    "E0830": {
+      "example_ids": [
+        "interop/unsafe-c"
+      ],
+      "guide_topics": [
+        "interop"
+      ]
+    },
+    "E0836": {
+      "example_ids": [
+        "interop/unsafe-c"
+      ],
+      "guide_topics": [
+        "interop"
+      ]
+    },
+    "E0920": {
+      "example_ids": [
+        "negative/await-in-sync",
+        "async/async-fn"
+      ],
+      "guide_topics": [
+        "async"
+      ]
+    },
+    "E0921": {
+      "example_ids": [
+        "negative/await-non-operation",
+        "async/async-fn"
+      ],
+      "guide_topics": [
+        "async"
+      ]
+    },
+    "E0923": {
+      "example_ids": [
+        "negative/guard-across-await",
+        "async/frame-borrow"
+      ],
+      "guide_topics": [
+        "async"
+      ]
+    },
+    "F0001": {
+      "example_ids": [
+        "basics/mode-2026"
+      ],
+      "guide_topics": [
+        "migration",
+        "basics"
+      ]
+    },
+    "W0925": {
+      "example_ids": [
+        "basics/functions"
+      ],
+      "guide_topics": [
+        "basics",
+        "interop"
+      ]
+    },
+    "W0928": {
+      "example_ids": [
+        "errors/basics",
+        "errors/fails-try"
+      ],
+      "guide_topics": [
+        "errors"
+      ]
+    },
+    "W0933": {
+      "example_ids": [
+        "borrowing/from-input"
+      ],
+      "guide_topics": [
+        "borrowing"
+      ]
+    },
+    "W0934": {
+      "example_ids": [
+        "closures/fn-bounds"
+      ],
+      "guide_topics": [
+        "generics"
+      ]
+    },
+    "W0939": {
+      "example_ids": [
+        "ownership/return-field"
+      ],
+      "guide_topics": [
+        "ownership"
+      ]
+    },
+    "W0972": {
+      "example_ids": [
+        "modules/reexports"
+      ],
+      "guide_topics": [
+        "testing",
+        "modules"
+      ]
+    },
+    "W0975": {
+      "example_ids": [
+        "errors/borrowed-results-file",
+        "errors/basics"
+      ],
+      "guide_topics": [
+        "errors"
+      ]
+    },
+    "W0976": {
+      "example_ids": [
+        "defaults/trailing-constants",
+        "methods/interfaces"
+      ],
+      "guide_topics": [
+        "methods",
+        "defaults"
+      ]
+    },
+    "W0977": {
+      "example_ids": [
+        "optionals/control-defer"
+      ],
+      "guide_topics": [
+        "optionals",
+        "methods"
+      ]
+    }
+  },
+  "schema_version": "1.0"
+}

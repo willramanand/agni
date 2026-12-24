@@ -1,0 +1,18 @@
+{
+  "files": {
+    "examples.json": {
+      "bytes": 85806,
+      "sha256": "4eb980783615c64cbc941d60fb161eeb67b1551eca334845ab991eff62f9888e"
+    },
+    "explain_links.json": {
+      "bytes": 6621,
+      "sha256": "375f90ef8b8d8876ef26674edc6898c0d4370281454ebc75c25b6013df7329b3"
+    },
+    "guide.json": {
+      "bytes": 21416,
+      "sha256": "1672ca0aa223216b6e2a4567ad727e8b5444019f8e63df7315472a01991a05aa"
+    }
+  },
+  "generator_version": 1,
+  "schema_version": "1.0"
+}

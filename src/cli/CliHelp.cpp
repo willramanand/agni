@@ -90,8 +90,10 @@ constexpr Topic k_Topics[] = {
      "Project mode builds a documentation site. Add --open to view it.\n"
      "For a standalone file, choose JSON or HTML and a destination.",
      "agni doc hello.agni --format html --out site"},
-    {"new", "Start a project in a new directory.", "new DIRECTORY [--lib]",
-     "Use --lib for a library. Run project commands inside the new directory.", "agni new hello"},
+    {"new", "Start a project in a new directory.", "new DIRECTORY [--lib] [--agents]",
+     "Use --lib for a library. Use --agents to write AGENTS.md.\n"
+     "Run project commands inside the new directory.",
+     "agni new hello"},
     {"add", "Add a dependency to a package.",
      "add PKG[@VER] [VER] [--registry R]\n"
      "add ALIAS --path DIR\n"
@@ -131,10 +133,60 @@ constexpr Topic k_Topics[] = {
      "Use --vendor to generate the project's [c-import.*] outputs under\n"
      "vendor/c-import. See agni bind-c --help for overlays and native options.",
      "agni bind-c --help"},
-    {"explain", "Look up a diagnostic code and its manual references.", "explain CODE [--color=auto|always|never]",
-     "Copy the code next to an error or warning. Use agni help output to\n"
-     "choose how diagnostics are shown.",
-     "agni explain E0202\nagni explain W0925"},
+    {"guide", "Read compact language and tooling guidance.",
+     "guide [TOPIC] [--language legacy|2026] [--format text|json]\n"
+     "guide --template agents",
+     "Without a topic, show a short overview of rules and next commands.\n"
+     "Use --template agents to print the AGENTS.md snippet without writing "
+     "files.",
+     "agni guide\nagni guide borrowing --format json\nagni guide --template agents"},
+    {"examples", "List or retrieve packaged Agni examples.",
+     "examples [TOPIC | --topic TOPIC] [--language legacy|2026] [--negative]\n"
+     "         [--limit N] [--offset N] [--format text|json]\n"
+     "examples --id ID [--format text|json]",
+     "List verified examples with pagination. Negative examples are hidden\n"
+     "unless --negative is passed. Use --id to retrieve all files in a group.",
+     "agni examples --limit 8\nagni examples --id modules/reexports --format json"},
+    {"api", "Inspect the exact signature, import, and contract of a symbol.",
+     "api SYMBOL [--scope std|project|deps|all] [--dependency ALIAS]\n"
+     "    [--source-file PATH | --manifest-path PATH] [--module-root DIR]\n"
+     "    [--std-root DIR] [--target PROFILE] [--profile P | --release]\n"
+     "    [--features F1,F2] [--all-features] [--no-default-features] [--locked]\n"
+     "    [--language legacy|2026] [--format text|json]\n"
+     "api --emit-std-index --out-dir DIR [--std-root DIR]",
+     "Resolve a type, function, associated function, or method from the checked\n"
+     "program and report its canonical import, signature, receiver, defaults,\n"
+     "failure type, and dispatch origin. Use --scope std|project|deps|all or\n"
+     "--dependency ALIAS to select project and dependency APIs, and --profile P\n"
+     "or --features F1,F2 to match build configuration. Use --emit-std-index to\n"
+     "generate std-index.json and std-coverage.json.",
+     "agni api std::collection::ArrayList.try_push --format json\nagni api std::fs::read_to_string"},
+    {"search", "Search public standard library and project APIs.",
+     "search QUERY [--module PREFIX] [--scope std|project|deps|all]\n"
+     "       [--dependency ALIAS] [--source-file PATH | --manifest-path PATH]\n"
+     "       [--module-root DIR] [--std-root DIR] [--target PROFILE]\n"
+     "       [--profile P | --release] [--features F1,F2] [--all-features]\n"
+     "       [--no-default-features] [--locked] [--language legacy|2026]\n"
+     "       [--limit N] [--offset N] [--format text|json]",
+     "Rank deduplicated public symbols by name, signature, module path, and docs.\n"
+     "Use --module to scope results to a namespace prefix, --scope or --dependency\n"
+     "to select project and dependency APIs, --profile/--features for conditional\n"
+     "items, and --limit/--offset to paginate.",
+     "agni search \"read file\" --module std::fs --format json\nagni search \"ArrayList try_push\""},
+    {"context", "Inspect toolchain, project, workspace, and dependency context.",
+     "context [--manifest-path PATH] [--target PROFILE] [--profile P | --release]\n"
+     "        [--features F1,F2] [--all-features] [--no-default-features]\n"
+     "        [--locked] [--offline] [--language legacy|2026] [--format text|json]",
+     "Report read-only project and workspace discovery, effective language mode,\n"
+     "profile chain, dependency aliases, lock state, and verification commands.\n"
+     "Never modifies files or rebuilds lockfiles.",
+     "agni context --format json\nagni context --manifest-path app/agni.toml --profile fast"},
+    {"explain", "Look up a diagnostic code and its manual references.",
+     "explain CODE [--format text|json] [--color=auto|always|never]",
+     "Copy the code next to an error or warning. Use --format json for\n"
+     "structured output with guide topics, example IDs and references.\n"
+     "Use agni help output to choose how diagnostics are shown.",
+     "agni explain E0202\nagni explain E0202 --format json\nagni explain W0925"},
     {"symbolize", "Map panic frames to function names and file locations.", "symbolize EXE [LOG]",
      "Use the executable that produced the trace. Omit LOG to read stdin.", "agni symbolize hello panic.log"},
     {"lsp", "Start the Agni language server for an editor.", "lsp [--stdio]",
@@ -336,13 +388,18 @@ void PrintCliHelp(std::string_view colorFlag)
     k_Heading("Commands");
     k_Item("Project", "new  add  fetch  update  plan  clean");
     k_Item("Development", "check  lint  fix  build  run  test  fmt  doc");
-    k_Item("Analysis", "explain  symbolize  bench  fuzz");
+    k_Item("Analysis", "explain  guide  examples  api  search  context  symbolize  bench  fuzz");
     k_Item("Tools", "ui  help  daemon  bind-c  lsp  capabilities");
     k_Item("Registry", "login  logout  publish  yank  owner");
     k_Item("Installation", "upgrade  --version");
     k_Heading("Quick reference");
     k_Item("agni fmt [FILE|DIR|@LIST]...", "Format code, or add --check");
     k_Item("agni explain CODE", "Read about an error or warning");
+    k_Item("agni guide [TOPIC]", "Compact rules, aliases and AGENTS template");
+    k_Item("agni examples [--id ID]", "List or fetch verified example programs");
+    k_Item("agni api SYMBOL", "Inspect a symbol's signature, import and contract");
+    k_Item("agni search QUERY", "Search public stdlib and project APIs");
+    k_Item("agni context", "Inspect project, dependencies and verification commands");
     k_Item("agni help files", "Standalone inputs, libraries and objects");
     k_Item("agni help projects", "Package paths, features and profiles");
     k_Item("agni help codegen", "Optimization, debugging and sanitizers");

@@ -28,8 +28,16 @@ add_test(NAME generic-recheck COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_S
   CompilerTests.test_generic_instance_impl_bound)
 set_tests_properties(generic-recheck PROPERTIES ENVIRONMENT AGNI_INTERNAL_RECHECK_INSTANCES=1)
 # "fast" = everything but the full conformance run; scripts/gates.ps1 G2 runs ctest -C Fast -L fast.
+add_test(NAME query-inc1 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_query_inc1.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-query-inc1-work")
+add_test(NAME query-inc2 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_query_inc2.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-query-inc2-work")
+add_test(NAME query-inc3 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_query_inc3.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-query-inc3-work")
+add_test(NAME query-q01-q10 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_query_q01_q10.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-query-q01-q10-work")
 set_tests_properties(type-parser doc-comment resolution-spans doc-markdown utf8-core utf8-oracle target-model analysis-cancel arch-table hash layout-vs-llvm ir-failure ir-builder lowering-unit llvm-smoke llvm-sink process-capture lowering-escapes llvm-vendor compiler-rt-vendor llvm-libc-vendor core-math-vendor runtime-embed build-id find-libclang ${AGNI_FAST_SHARDS}
-  formatter borrow-regions lsp-interval-index lsp-bench lsp-incremental editor-grammars ${AGNI_SMOKE_SHARDS} generic-recheck host-lease job-guard check-cpp-tests bench-units wsl-mirror runtime-struct-step PROPERTIES LABELS fast)
+  formatter borrow-regions lsp-interval-index lsp-bench lsp-incremental editor-grammars ${AGNI_SMOKE_SHARDS} generic-recheck host-lease job-guard check-cpp-tests bench-units wsl-mirror runtime-struct-step query-inc1 query-inc2 query-inc3 query-q01-q10 PROPERTIES LABELS fast)
 # Phase 3/4B harness isolation: default AGNI_STD_CACHE=off on every ctest so tests never read
 # or pollute the user's global stdlib cache (tests exercising StdlibCache set an explicit
 # scratch AGNI_STD_CACHE per subprocess). APPEND keeps each test's own ENVIRONMENT.

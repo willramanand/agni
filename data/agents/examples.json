@@ -1,0 +1,1989 @@
+{
+  "examples": [
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "clean_check",
+      "files": [
+        {
+          "content": "module manual::async_fn;\nimport std::task;\n\nenum LoadError { missing }\n\nasync fn size(n: u32): u32 fails LoadError {\n    if (n == 0) {\n        return err(.missing);\n    }\n    return ok(n * 2);\n}\n\nasync fn total(): u32 fails LoadError {\n    let a = try await size(20);\n    let b = try await size(1);\n    return ok(a + b);\n}\n\nfn main() {}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "async/async-fn",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "78c362a1d48d55574cc61a06b17c3f1fee00bb1d398e1604078c77a93474aea2",
+      "source_anchor": "docs/manual/26-async.md:145",
+      "symbol_ids": [
+        "manual::async_fn::LoadError",
+        "manual::async_fn::size",
+        "manual::async_fn::total"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Basic async fn and await",
+      "topics": [
+        "async"
+      ],
+      "verification_mode": "checked"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module manual::frame_borrow;\nimport std::task;\n\nasync fn one(): i32 { return 1; }\n\nasync fn total(): i32 {\n    var n = 41;\n    let p = &mut n;\n    let v = await one();\n    *p = *p + v;\n    return n;\n}\n\nfn main(): i32 { return task::block_on(total()); }\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "async/frame-borrow",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "e8d26756d2930bddbd6fa4b82ee32996a2645640828ab02c2b366a9961a4cb49",
+      "source_anchor": "docs/manual/26-async.md:264",
+      "symbol_ids": [
+        "manual::frame_borrow::one",
+        "manual::frame_borrow::total"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Local borrow held across await inside async frame",
+      "topics": [
+        "async",
+        "borrowing"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module agents::basics;\n\nfn add(a: i32, b: i32): i32 {\n    return a + b;\n}\n\nfn double(x: i32): i32 => x * 2;\n\nfn main(): i32 {\n    var total = 0;\n    for (var i: i32 = 0; i < 3; i += 1) {\n        total += i;\n    }\n    return add(double(total), 36);\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "basics/functions",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "5e5648c8dd85633b7ca3b5233a522b93bfe89740d78213c623be3fd66aa6966b",
+      "source_anchor": "docs/agents/agni-for-agents.md:73",
+      "symbol_ids": [
+        "agents::basics::add",
+        "agents::basics::double"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Functions, var, explicit return",
+      "topics": [
+        "basics"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module agents::mode_2026;\n\ninterface Damageable { mut fn take_damage(amount: i32); }\ninterface Healable { mut fn heal(amount: i32); }\ninterface Living: Damageable, Healable {}\n\nstruct Health: Living { value: i32; }\nmut fn Health.take_damage(amount: i32) { self.value -= amount; }\nmut fn Health.heal(amount: i32) { self.value += amount; }\n\nstruct Player: Living(health) { health: Health; }\n\nstruct Point { x: i32; y: i32; }\nfn Point::create(x: i32, y: i32 = 0): Point => Point { x, y };\nfn Point.sum(): i32 => self.x + self.y;\nmut fn Point.shift(dx: i32) { self.x += dx; }\nmove fn Point.take_x(): i32 => self.x;\n\ninterface Describe { fn tag(): i32; }\nenum Code: u16 impl Describe { ok = 0, }\nfn Code.tag(): i32 => self.raw() as i32;\nc enum Color: u32 impl Describe { red = 1, }\nfn Color.tag(): i32 => self.raw() as i32;\n\nfn main(): i32 {\n    var hero = Player { health: Health { value: 10 } };\n    hero.take_damage(3);\n    hero.heal(5);\n    var p: Point = .create(30);\n    p.shift(hero.health.value);\n    return p.take_x() + Code::ok.tag() + Color::red.tag() - 1;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "basics/mode-2026",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "9a9c69a2e987ab866424656584e5a6803b1ecb6c087334769ff4ec5c8278527a",
+      "source_anchor": "docs/agents/agni-for-agents.md:571",
+      "symbol_ids": [
+        "agents::mode_2026::Damageable",
+        "agents::mode_2026::Healable",
+        "agents::mode_2026::Living:",
+        "agents::mode_2026::Health:",
+        "agents::mode_2026::Health.take_damage",
+        "agents::mode_2026::Health.heal",
+        "agents::mode_2026::Player:",
+        "agents::mode_2026::Point",
+        "agents::mode_2026::Point::create",
+        "agents::mode_2026::Point.sum",
+        "agents::mode_2026::Point.shift",
+        "agents::mode_2026::Point.take_x"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Language mode 2026 idioms end to end",
+      "topics": [
+        "basics",
+        "methods",
+        "defaults",
+        "delegation",
+        "inference",
+        "migration"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:43",
+      "files": [
+        {
+          "content": "module borrowing::basics;\n\nfn bump(target: &mut i32) {\n    *target += 1;\n}\n\nfn read(source: &i32): i32 {\n    return *source;\n}\n\nfn main(): i32 {\n    var score = 41;\n    bump(&mut score);\n    bump(&mut score);\n    return read(&score);\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "borrowing/basics",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "086ab38bd813a04f055f03057535f7df18c9786110e1c8ba8d1a56c1cbccd12d",
+      "source_anchor": "docs/manual/06-borrowing.md:42",
+      "symbol_ids": [
+        "borrowing::basics::bump",
+        "borrowing::basics::read"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Shared and exclusive loans",
+      "topics": [
+        "borrowing"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module borrowing::from_input;\n\nstruct Inventory {\n    selected: i32;\n}\n\nfn Inventory.item(): &i32 {\n    return &self.selected;\n}\n\nmut fn Inventory.edit(): &mut i32 {\n    return &mut self.selected;\n}\n\nfn choose(first: &i32, second: &i32): &i32 from second {\n    return second;\n}\n\nfn main(): i32 {\n    var inventory = Inventory { selected: 40 };\n    let item = inventory.edit();\n    *item += 1;\n    *inventory.edit() += 1;\n    let unused = 0;\n    return *choose(&unused, inventory.item());\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "borrowing/from-input",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "b0610efd584a22e57bea404ef95195d31fdbd2cdef332d22f769ee6bd13e51ca",
+      "source_anchor": "docs/manual/06-borrowing.md:148",
+      "symbol_ids": [
+        "borrowing::from_input::Inventory",
+        "borrowing::from_input::Inventory.item",
+        "borrowing::from_input::Inventory.edit",
+        "borrowing::from_input::choose"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Returned borrow linked to input with from",
+      "topics": [
+        "borrowing"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module borrowing::ref_param;\n\nref struct Wrap<ref T> {\n    t: T;\n}\n\nfn id<ref T>(x: T): T {\n    return move x;\n}\n\nfn main(): u32 {\n    let a: u32 = 40;\n    var m: u32 = 1;\n    let r = id(&a);\n    let q = id(&mut m);\n    *q += 1;\n    let w = Wrap<&u32> { t: r };\n    return *w.t + m;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "borrowing/ref-generic-param",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "a130f85223fe91bd8078e0671f8806be74ea78f2a6089fe08a9f52205830373f",
+      "source_anchor": "docs/manual/06-borrowing.md:819",
+      "symbol_ids": [
+        "borrowing::ref_param::Wrap",
+        "borrowing::ref_param::id"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Generic parameter admitting borrows via ref T",
+      "topics": [
+        "borrowing",
+        "generics"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module borrowing::ref_struct;\n\nref struct Window {\n    data: &i32;\n    offset: i32;\n}\n\nmove fn Window.read(): i32 {\n    return *self.data + self.offset;\n}\n\nfn main(): i32 {\n    var value = 40;\n    let window = Window { data: &value, offset: 2 };\n    let result = window.read();\n    value = 0; // fine: `window` is not used after this\n    return result + value;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "borrowing/ref-struct",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "550a31ccd4a3c8b88269ca91695d0681f3cba0564986f3f43dcb85b4159800d4",
+      "source_anchor": "docs/manual/06-borrowing.md:451",
+      "symbol_ids": [
+        "borrowing::ref_struct::Window",
+        "borrowing::ref_struct::Window.read"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Borrow-holding ref struct",
+      "topics": [
+        "borrowing"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "returned-borrows.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module returned_borrows;\n\nstruct Inventory {\n    selected: i32;\n}\n\nfn Inventory.item(): &i32 {\n    return &self.selected;\n}\n\nmut fn Inventory.edit(): &mut i32 {\n    return &mut self.selected;\n}\n\nfn choose(first: &i32, second: &i32): &i32 from second {\n    return second;\n}\n\nfn main(): i32 {\n    var inventory = Inventory { selected: 40 };\n    let item = inventory.edit();\n    *item += 1;\n    // The returned loan ended at its last use, so a new receiver borrow is valid.\n    *inventory.edit() += 1;\n    let unused = 0;\n    return *choose(&unused, inventory.item());\n}\n",
+          "name": "returned-borrows.agni"
+        }
+      ],
+      "id": "borrowing/returned-borrows-file",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "a89dee183f9d6f6bd62ad6384336d80b162017f2b38631cbeb0f47afa75cbcc1",
+      "source_anchor": "examples/returned-borrows.agni:1",
+      "symbol_ids": [
+        "returned_borrows::Inventory",
+        "returned_borrows::Inventory.item",
+        "returned_borrows::Inventory.edit",
+        "returned_borrows::choose"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Returned borrows and receiver loan end",
+      "topics": [
+        "borrowing",
+        "methods"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module agents::borrows;\n\nstruct Item {\n    cost: i32;\n}\n\nfn pricier(a: &Item, b: &Item): &Item from a, b {\n    if (a.cost > b.cost) {\n        return a;\n    }\n    return b;\n}\n\nref struct Cursor {\n    items: Slice<i32>;\n    pos: usize;\n}\n\nmut fn Cursor.next(): i32 {\n    let v = self.items[self.pos];\n    self.pos += 1;\n    return v;\n}\n\nfn main(): i32 {\n    let a = Item { cost: 30 };\n    let b = Item { cost: 10 };\n    let data: i32[2] = [1, 1];\n    var cursor = Cursor { items: &data, pos: 0 };\n    return pricier(&a, &b).cost + cursor.next() + cursor.next() + 10;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "borrowing/returned-view",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "a6ddc08fe8a408eed5f51776b25a5aba0537e857e5823481ad898f03bd84dc1a",
+      "source_anchor": "docs/agents/agni-for-agents.md:262",
+      "symbol_ids": [
+        "agents::borrows::Item",
+        "agents::borrows::pricier",
+        "agents::borrows::Cursor",
+        "agents::borrows::Cursor.next"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Returned borrows with from and ref struct",
+      "topics": [
+        "borrowing"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:4",
+      "files": [
+        {
+          "content": "module borrowing::two_sources;\n\nstruct Item { n: i32; }\n\nfn pick(a: &Item, b: &Item, first: bool): &Item from a, b {\n    if (first) {\n        return a;\n    }\n    return b;\n}\n\nfn main(): i32 {\n    let x = Item { n: 3 };\n    let y = Item { n: 4 };\n    let r = pick(&x, &y, false);\n    return r.n;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "borrowing/two-sources",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "f468caee5c8d78d72b9028becaefe2e576bb255f483b9be78b0489f38417fbdf",
+      "source_anchor": "docs/manual/06-borrowing.md:206",
+      "symbol_ids": [
+        "borrowing::two_sources::Item",
+        "borrowing::two_sources::pick"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Returned borrow with multiple from sources",
+      "topics": [
+        "borrowing"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module agents::closures;\n\nfn apply<F: Fn(i32): i32>(f: F, x: i32): i32 {\n    return f(x);\n}\n\nfn run(f: &Fn(i32): i32): i32 {\n    return f(1);\n}\n\nfn make(base: i32): own Fn(i32): i32 {\n    return new fn [move base](k: i32): i32 => base + k;\n}\n\nfn main(): i32 {\n    let offset = 10;\n    let add = fn(v: i32): i32 => v + offset;\n    let boxed = make(20);\n    return apply(add, 1) + run(&add) + boxed(0);\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "closures/fn-bounds",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "f0683f4e5d550e743b1a8a1053a97d1455c9e9371b6116372f5cade5075aa0c6",
+      "source_anchor": "docs/agents/agni-for-agents.md:298",
+      "symbol_ids": [
+        "agents::closures::apply",
+        "agents::closures::run",
+        "agents::closures::make"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Explicit closures, Fn bounds, and move captures",
+      "topics": [
+        "generics"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module agents::collections;\n\nimport std::memory::arena::Arena;\nimport std::collection;\nimport std::collection::ArrayList;\nimport std::memory::AllocRef;\nimport std::string::String;\n\nstruct Point {\n    x: i32;\n}\n\nfn sum(params values: Slice<i32>): i32 {\n    var t = 0;\n    for (var i: usize = 0; i < values.len(); i += 1) {\n        t += values[i];\n    }\n    return t;\n}\n\nfn main(): i32 {\n    var xs = ArrayList<i32>::new();\n    xs.push(10);\n    xs.push(20);\n    let last = xs.pop() ?? 0;\n    let name = String::from(\"abc\");\n    var arena = Arena::new(AllocRef::heap());\n    let p = arena.create(Point { x: 6 });\n    let row: i32[3] = [1, 2, 3];\n    return last + xs[0] + p.x + (name.len() as i32) + sum(&row) - sum(1, 2) - 0 * sum();\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "collections/array-list",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "354a5cad8e86938a7dc7a47b43a2bb7203d6bd5ea8e1156ef234c60522f5ea99",
+      "source_anchor": "docs/agents/agni-for-agents.md:370",
+      "symbol_ids": [
+        "agents::collections::Point",
+        "agents::collections::sum"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "ArrayList, String, Arena, and params slices",
+      "topics": [
+        "collections",
+        "strings"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:0",
+      "files": [
+        {
+          "content": "module collections::maps;\n\nimport std::collection::Map;\n\nfn main(): i32 {\n    var ages = Map<u32, i32>::new();\n    let old = ages.insert(7, 30);       // null: 7 was new\n    if (old != null) {\n        return 1;\n    }\n    if ((ages.insert(7, 31) ?? 0) != 30) {   // the replaced value comes back\n        return 2;\n    }\n    let key: u32 = 7;\n    if let age = ages.get(&key) {\n        if (*age != 31) {\n            return 3;\n        }\n    }\n    var counts = Map<u8, i32>::new();\n    for (c in \"hello\".bytes()) {\n        *counts.get_or_insert(*c, 0) += 1;   // count each byte\n    }\n    var total = 0;\n    for (kv in counts) {\n        total += kv.value;\n    }\n    let l: u8 = b'l';\n    if (total != 5 || counts.len() != 4) {\n        return 4;\n    }\n    let gone = counts.remove(&l);\n    if (counts.contains_key(&l)) {\n        return 5;\n    }\n    return 0;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "collections/hash-map",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "c6c7adf3918fd1d6ec89e717e71c97e10198fa5a17c07c7804c68f5471b7359e",
+      "source_anchor": "docs/manual/19-collections.md:514",
+      "symbol_ids": [],
+      "targets": [
+        "*"
+      ],
+      "title": "HashMap insert, lookup, and iteration",
+      "topics": [
+        "collections"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:0",
+      "files": [
+        {
+          "content": "module collections::sets;\n\nimport std::collection::Set;\n\nfn main(): i32 {\n    var seen = Set<u8>::new();\n    var repeats = 0;\n    for (c in \"mississippi\".bytes()) {\n        if (!seen.insert(*c)) {   // false: already in the set\n            repeats += 1;\n        }\n    }\n    if (seen.len() != 4 || repeats != 7) {\n        return 1;\n    }\n    var vowels = Set<u8>::new();\n    for (c in \"aeiou\".bytes()) {\n        let fresh = vowels.insert(*c);\n    }\n    var shared = 0;\n    for (c in seen.intersection(&vowels)) {   // i\n        shared += 1;\n    }\n    var others = 0;\n    for (c in seen.difference(&vowels)) {     // m, s, p\n        others += 1;\n    }\n    if (shared != 1 || others != 3 || seen.is_subset(&vowels)) {\n        return 2;\n    }\n    let s: u8 = b's';\n    if (!seen.remove(&s) || seen.contains(&s)) {\n        return 3;\n    }\n    return 0;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "collections/hash-set",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "55fab60313b015dc44fb900212053c9592507964794d74c6b36dd156f89856a6",
+      "source_anchor": "docs/manual/19-collections.md:691",
+      "symbol_ids": [],
+      "targets": [
+        "*"
+      ],
+      "title": "HashSet membership and operations",
+      "topics": [
+        "collections"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module arrays::lists;\n\nimport std::collection;\nimport std::collection::ArrayList;\n\nfn total(s: Slice<i32>): i32 {\n    var t: i32 = 0;\n    var i: usize = 0;\n    while (i < s.len()) {\n        t = t + s[i];\n        i = i + 1;\n    }\n    return t;\n}\n\nfn main(): i32 {\n    var xs = ArrayList<i32>::new();\n    xs.reserve(8);\n    var i: i32 = 1;\n    while (i <= 8) {\n        xs.push(i);\n        i = i + 1;\n    }\n    xs[0] = 10;\n    let last = xs.pop() ?? 0;\n    if (xs.len() != 7 || last != 8) {\n        return 1;\n    }\n    return total(&xs) + 5;                  // `&ArrayList<T>` coerces to `Slice<T>`\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "collections/lists-basics",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "168f848f3febfbf14d1b917b2b8f48c5a561db3b19c6ee4005680af0e04e1628",
+      "source_anchor": "docs/manual/19-collections.md:89",
+      "symbol_ids": [
+        "arrays::lists::total"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "ArrayList creation, push, pop, and indexing",
+      "topics": [
+        "collections"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module collections::owners;\n\nimport std::collection::ArrayList;\nimport std::memory::AllocRef;\nimport std::memory::Heap;\nimport std::memory::testing::Counting;\nimport std::shared::Shared;\nimport std::sync::AtomicShared;\nimport std::string::String;\n\nfn main(): i32 {\n    let counting = AtomicShared::new(Counting::new(Heap {}));\n    {\n        var names = ArrayList<String>::using(AllocRef::shared(counting.clone()));\n        names.push(String::from(\"alpha\"));\n        names.push(String::from(\"be\"));\n        names.push(String::from(\"gamma\"));\n        names[1].push('t');          // `list[i]` borrows the element mutably\n        names[1].push('a');\n        let last = names.pop() ?? String::new();   // moved out; the caller owns it now\n        if (last != \"gamma\" || names.len() != 2 || names[1] != \"beta\") {\n            return 1;\n        }\n        var grid = ArrayList<ArrayList<i32>>::new();\n        var row = ArrayList<i32>::new();\n        row.push(7);\n        grid.push(move row);\n        if (grid[0][0] != 7) {\n            return 2;\n        }\n    }\n    if (counting.get().live_blocks() != 0) {   // every block the strings used was freed\n        return 3;\n    }\n    return 42;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "collections/owned-elements",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "42c508f84e170241e737ce57a8fdd27f2edd7b9792497d676333c64ca4363327",
+      "source_anchor": "docs/manual/19-collections.md:168",
+      "symbol_ids": [],
+      "targets": [
+        "*"
+      ],
+      "title": "ArrayList of owned move types",
+      "topics": [
+        "collections",
+        "ownership"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module collections::failing;\n\nimport std::collection::ArrayList;\nimport std::memory::AllocRef;\nimport std::memory::Heap;\nimport std::memory::testing::Failing;\nimport std::shared::Shared;\nimport std::sync::AtomicShared;\n\nfn main(): i32 {\n    // `Failing` makes allocation request 0 fail, like an out-of-memory machine.\n    let broken = AtomicShared::new(Failing::new(Heap {}, 0));\n    var xs = ArrayList<i32>::using(AllocRef::shared(broken.clone()));\n    let failed = match xs.try_push(1) {\n        ok() => false,\n        err(e) => true,\n    };\n    if (!failed || xs.len() != 0) {\n        return 1;\n    }\n    var ys = ArrayList<i32>::new();\n    let reserved = match ys.try_reserve(4) {   // the heap does not fail here\n        ok() => true,\n        err(e) => false,\n    };\n    if (!reserved) {\n        return 2;\n    }\n    ys.push_within_capacity(40);\n    ys.push_within_capacity(2);\n    return ys[0] + ys[1];\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "collections/try-push",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "2675ae5045f80b2950ab02558f1efed81cbc3598675b84d0d232821f62536db1",
+      "source_anchor": "docs/manual/19-collections.md:217",
+      "symbol_ids": [],
+      "targets": [
+        "*"
+      ],
+      "title": "Fallible ArrayList try_push and try_reserve",
+      "topics": [
+        "collections",
+        "errors"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "defaults_direct-and-indirect.agni",
+      "expected_result": "exit:0",
+      "files": [
+        {
+          "content": "module v08_ok;\nfn in_range(value: i32, low: i32 = 0, high: i32 = 100): bool => value >= low && value <= high;\nfn main(): i32 {\n    let check: fn(i32, i32, i32): bool = in_range;\n    if (!check(75, 0, 100)) { return 1; }\n    if (check(75, 80, 100)) { return 2; }\n    return 0;\n}\n",
+          "name": "defaults_direct-and-indirect.agni"
+        }
+      ],
+      "id": "defaults/direct-and-indirect",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "273c880cde0f3bb44e2c6948381c0b50fda8ca2cb59f5f3d5dae5f426327297b",
+      "source_anchor": "tests/test_oo_stage_f1.py:627",
+      "symbol_ids": [
+        "v08_ok::in_range"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Parameter defaults on direct calls vs full-arity function pointers",
+      "topics": [
+        "defaults",
+        "generics"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "defaults_trailing-constants.agni",
+      "expected_result": "exit:0",
+      "files": [
+        {
+          "content": "module v01_ok;\nconst MAX_SCORE: i32 = 100;\n\nfn in_range(value: i32, low: i32 = 0, high: i32 = MAX_SCORE): bool {\n    return value >= low && value <= high;\n}\n\nfn configure(width: i32 = 800, height: i32 = 600): i32 {\n    return width * 1000 + height;\n}\n\nfn main(): i32 {\n    if (!in_range(75)) { return 1; }\n    if (in_range(120)) { return 2; }\n    if (!in_range(75, 50)) { return 3; }\n    if (in_range(25, 50)) { return 4; }\n    if (!in_range(75, 50, 80)) { return 5; }\n    if (in_range(90, 50, 80)) { return 6; }\n    if (configure() != 800600) { return 7; }\n    if (configure(1024) != 1024600) { return 8; }\n    if (configure(1024, 768) != 1024768) { return 9; }\n    return 0;\n}\n",
+          "name": "defaults_trailing-constants.agni"
+        }
+      ],
+      "id": "defaults/trailing-constants",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "d65e356e0a1c90674958da9256c2b347e72aac9f97a7ca3e2f68539350507a54",
+      "source_anchor": "tests/test_oo_stage_f1.py:110",
+      "symbol_ids": [
+        "v01_ok::in_range",
+        "v01_ok::configure"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Trailing constant parameter defaults and zero-arg calls",
+      "topics": [
+        "defaults"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "delegation_field-forward.agni",
+      "expected_result": "exit:0",
+      "files": [
+        {
+          "content": "module examples::living;\n\ninterface Damageable {\n    mut fn take_damage(amount: i32);\n    fn remaining(): i32;\n}\ninterface Healable {\n    mut fn heal(amount: i32);\n}\ninterface Living: Damageable, Healable {\n    fn Self::spawn(): Self;\n    fn is_alive(): bool => self.remaining() > 0;\n}\n\nstruct Health: Living {\n    current: i32;\n    maximum: i32;\n}\nfn Health::create(maximum: i32): Health {\n    return Health { current: maximum, maximum: maximum };\n}\nfn Health::spawn(): Health {\n    return Health::create(100);\n}\nmut fn Health.take_damage(amount: i32) {\n    if (amount >= self.current) {\n        self.current = 0;\n    } else {\n        self.current -= amount;\n    }\n}\nfn Health.remaining(): i32 => self.current;\nmut fn Health.heal(amount: i32) {\n    let next = self.current + amount;\n    if (next > self.maximum) {\n        self.current = self.maximum;\n    } else {\n        self.current = next;\n    }\n}\n\nstruct Player: Living(health) {\n    health: Health;\n}\nfn Player::spawn(): Player {\n    return Player { health: Health::create(100) };\n}\n\nfn strike<T: Damageable>(target: &mut T, amount: i32) {\n    target.take_damage(amount);\n}\nfn mend(target: &mut Healable, amount: i32) {\n    target.heal(amount);\n}\n\nfn main(): i32 {\n    var player = Player::spawn();\n    if (!player.is_alive() || player.remaining() != 100) { return 1; }\n    strike<Player>(&mut player, 35);\n    if (player.remaining() != 65) { return 2; }\n    mend(&mut player, 20);\n    if (player.remaining() != 85) { return 3; }\n    strike<Player>(&mut player, 200);\n    if (player.is_alive() || player.remaining() != 0) { return 4; }\n    return 0;\n}\n",
+          "name": "delegation_field-forward.agni"
+        }
+      ],
+      "id": "delegation/field-forward",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "c6fe0015aa4d5c47d78c5dd95308a30925c67918379ad0430d8a9c84a34f4c4d",
+      "source_anchor": "tests/test_oo_stage_e.py:122",
+      "symbol_ids": [
+        "examples::living::Damageable",
+        "examples::living::Healable",
+        "examples::living::Living:",
+        "examples::living::Health:",
+        "examples::living::Health::create",
+        "examples::living::Health::spawn",
+        "examples::living::Health.take_damage",
+        "examples::living::Health.remaining",
+        "examples::living::Health.heal",
+        "examples::living::Player:",
+        "examples::living::Player::spawn",
+        "examples::living::strike"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Interface composition and explicit field delegation",
+      "topics": [
+        "delegation",
+        "methods"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module errors::basics;\n\nenum ReadError {\n    invalid,\n    too_large { limit: i32 },\n}\n\nfn read_value(valid: bool): i32 fails ReadError {\n    if (valid) {\n        return ok(40);\n    }\n    return err(.invalid);\n}\n\nfn answer(): i32 fails ReadError {\n    let value = try read_value(true);\n    return ok(value + 2);\n}\n\nfn main(): i32 {\n    return match answer() {\n        ok(value) => value,\n        err(error) => 1,\n    };\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "errors/basics",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "d76a5e98e2c0b6fa5ca6a53069ddf2a9dfc316c1cd13ba1406307b4578d15a5b",
+      "source_anchor": "docs/manual/09-errors.md:25",
+      "symbol_ids": [
+        "errors::basics::ReadError",
+        "errors::basics::read_value",
+        "errors::basics::answer"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Fallible functions and match handling",
+      "topics": [
+        "errors"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "borrowed-results.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module borrowed_results;\n\nstruct Item {\n    id: u32;\n    value: i32;\n}\n\nstruct Inventory {\n    item: Item;\n}\n\nenum LookupError { missing, }\n\nfn Inventory.selected(id: u32): &Item fails LookupError {\n    if (self.item.id == id) {\n        return ok(&self.item);\n    }\n    return err(.missing);\n}\n\nfn Inventory.value(id: u32): i32 fails LookupError {\n    let item = try self.selected(id);\n    return ok(item.value);\n}\n\nfn main(): i32 {\n    let inventory = Inventory { item: Item { id: 7, value: 42 } };\n    match inventory.value(0) {\n        ok(_) => { return 1; }\n        err(_) => {}\n    }\n    return match inventory.value(7) {\n        ok(value) => value,\n        err(_) => 0,\n    };\n}\n",
+          "name": "borrowed-results.agni"
+        }
+      ],
+      "id": "errors/borrowed-results-file",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "e98de552eaa411c15e30cb870597d9b500a8c926f9a5705a689e57e799049976",
+      "source_anchor": "examples/borrowed-results.agni:1",
+      "symbol_ids": [
+        "borrowed_results::Item",
+        "borrowed_results::Inventory",
+        "borrowed_results::LookupError",
+        "borrowed_results::Inventory.selected",
+        "borrowed_results::Inventory.value"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Methods returning borrowed payloads on fails",
+      "topics": [
+        "errors",
+        "borrowing"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module agents::errors;\n\nenum ParseError {\n    empty,\n}\n\nenum LoadError {\n    missing,\n    parse wraps ParseError,\n}\n\nfn parse(n: i32): i32 fails ParseError {\n    if (n == 0) {\n        return err(.empty);\n    }\n    return ok(n * 2);\n}\n\nfn load(n: i32): i32 fails LoadError {\n    let v = try parse(n); // ParseError -> LoadError.parse\n    return ok(v + 2);\n}\n\nfn main(): i32 {\n    return match load(20) {\n        ok(v) => v,\n        err(e) => 1,\n    };\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "errors/fails-try",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "84e50328526a6db5622e9b24e94ba714738451917e2b0339c400b939602bba1a",
+      "source_anchor": "docs/agents/agni-for-agents.md:187",
+      "symbol_ids": [
+        "agents::errors::ParseError",
+        "agents::errors::LoadError",
+        "agents::errors::parse",
+        "agents::errors::load"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Typed errors with fails, wraps, and prefix try",
+      "topics": [
+        "errors"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module errors::inspect;\n\nenum Failure { absent, }\n\nfn read(r: &Result<i32, Failure>): i32 {\n    return match r { ok(n) => *n, err(_) => 0, };\n}\n\nfn main(): i32 {\n    let r: Result<i32, Failure> = ok(42);\n    let value = read(&r);\n    discard r;\n    return value;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "errors/inspect-borrowed",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "4638e0ea738a78569bb24b0e07ab3c12f744550988d6c3f7702dd0df7cace515",
+      "source_anchor": "docs/manual/09-errors.md:131",
+      "symbol_ids": [
+        "errors::inspect::Failure",
+        "errors::inspect::read"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Inspecting a borrowed result payload",
+      "topics": [
+        "errors",
+        "borrowing"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:7",
+      "files": [
+        {
+          "content": "module errors::wrapping;\n\nenum IoError {\n    eof,\n}\n\nenum ParseError {\n    bad { at: i32 },\n}\n\nenum LoadError {\n    not_found,\n    io wraps IoError,\n    parse wraps ParseError,\n}\n\nfn read(n: i32): i32 fails IoError {\n    if (n < 0) {\n        return err(.eof);\n    }\n    return ok(n);\n}\n\nfn parse(n: i32): i32 fails ParseError {\n    if (n > 100) {\n        return err(.bad { at: n });\n    }\n    return ok(n);\n}\n\nfn load(n: i32): i32 fails LoadError {\n    let value = try read(n);\n    return parse(value);\n}\n\nfn main(): i32 {\n    return match load(107) {\n        ok(value) => value,\n        err(error) => match error {\n            .not_found => 1,\n            .io { cause } => 2,\n            .parse { cause } => match cause {\n                .bad { at } => at - 100,\n            },\n        },\n    };\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "errors/wraps",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "2675b61dea8417de55cacadea3b72da7b38f4243db8075d764d13f474382bc46",
+      "source_anchor": "docs/manual/09-errors.md:227",
+      "symbol_ids": [
+        "errors::wrapping::IoError",
+        "errors::wrapping::ParseError",
+        "errors::wrapping::LoadError",
+        "errors::wrapping::read",
+        "errors::wrapping::parse",
+        "errors::wrapping::load"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Automatic error conversion with wraps",
+      "topics": [
+        "errors"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module agents::generic_types;\n\ninterface Source {\n    type Item;\n    mut fn next(): Self::Item?;\n}\n\nstruct Counter<T: Copy>: Source {\n    value: T;\n    left: u32;\n}\n\ntype Counter::Item = T;\n\nfn Counter::start(value: T, left: u32): Counter<T> {\n    return { value: value, left: left };\n}\n\nmut fn Counter.next(): T? {\n    if (self.left == 0) {\n        return null;\n    }\n    self.left -= 1;\n    return self.value;\n}\n\nfn total<S: Source, F: Fn(&S::Item): i32>(var s: S, weigh: F): i32 {\n    var sum = 0;\n    while (true) {\n        if let item = s.next() {\n            sum += weigh(&item);\n        } else {\n            break;\n        }\n    }\n    return sum;\n}\n\nfn main(): i32 {\n    let c = Counter<i32>::start(6, 7);\n    return total(c, fn(x: &i32): i32 => *x);\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "generics/associated-types",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "8c11166ef823f0e34a24f52857435f118dbadb3e3a4752d4c2058f2775c5f266",
+      "source_anchor": "docs/agents/agni-for-agents.md:323",
+      "symbol_ids": [
+        "agents::generic_types::Source",
+        "agents::generic_types::Counter",
+        "agents::generic_types::Counter::start",
+        "agents::generic_types::Counter.next",
+        "agents::generic_types::total"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Generic types, bounds, and associated types",
+      "topics": [
+        "generics",
+        "methods"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "inference_contextual-wrappers.agni",
+      "expected_result": "exit:0",
+      "files": [
+        {
+          "content": "module examples::wrappers;\n\ninterface Damageable {\n    mut fn take_damage(amount: i32);\n    fn remaining(): i32;\n}\ninterface Healable {\n    mut fn heal(amount: i32);\n}\ninterface Living: Damageable, Healable {\n    fn Self::spawn(): Self;\n    fn is_alive(): bool => self.remaining() > 0;\n}\n\nstruct Health: Living {\n    current: i32;\n    maximum: i32;\n}\nfn Health::create(maximum: i32): Health {\n    return Health { current: maximum, maximum };\n}\nfn Health::spawn(): Health {\n    return .create(100);\n}\nmut fn Health.take_damage(amount: i32) {\n    if (amount >= self.current) {\n        self.current = 0;\n    } else {\n        self.current -= amount;\n    }\n}\nfn Health.remaining(): i32 => self.current;\nmut fn Health.heal(amount: i32) {\n    let next = self.current + amount;\n    if (next > self.maximum) {\n        self.current = self.maximum;\n    } else {\n        self.current = next;\n    }\n}\n\nstruct Door: Damageable(health) {\n    health: Health;\n}\nstruct SealedDoor: Damageable(health) {\n    health: Health;\n    sealed: bool;\n}\nmut fn SealedDoor.take_damage(amount: i32) {\n    if (!self.sealed) {\n        self.health.take_damage(amount);\n    }\n}\nstruct Werewolf: Living(health) {\n    health: Health;\n}\nfn Werewolf::spawn(): Werewolf {\n    return Werewolf { health: .create(100) };\n}\n\nfn strike<T: Damageable>(target: &mut T, amount: i32) {\n    target.take_damage(amount);\n}\nfn mend(target: &mut Healable, amount: i32) {\n    target.heal(amount);\n}\n\nfn main(): i32 {\n    var door = Door { health: .create(80) };\n    var sealed = SealedDoor { health: .create(80), sealed: true };\n    var wolf = Werewolf::spawn();\n\n    strike<Door>(&mut door, 25);\n    if (door.remaining() != 55) { return 1; }\n\n    strike<SealedDoor>(&mut sealed, 40);\n    if (sealed.remaining() != 80) { return 2; }\n    sealed.sealed = false;\n    strike<SealedDoor>(&mut sealed, 40);\n    if (sealed.remaining() != 40) { return 3; }\n\n    strike<Werewolf>(&mut wolf, 60);\n    if (wolf.remaining() != 40) { return 4; }\n    mend(&mut wolf, 15);\n    if (wolf.remaining() != 55 || !wolf.is_alive()) { return 5; }\n    return 0;\n}\n",
+          "name": "inference_contextual-wrappers.agni"
+        }
+      ],
+      "id": "inference/contextual-wrappers",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "c1f96f5ed1fc05f8b23886ceefe0bb94c697ea07d40fb800108b9fd7764e537f",
+      "source_anchor": "tests/test_oo_stage_f.py:205",
+      "symbol_ids": [
+        "examples::wrappers::Damageable",
+        "examples::wrappers::Healable",
+        "examples::wrappers::Living:",
+        "examples::wrappers::Health:",
+        "examples::wrappers::Health::create",
+        "examples::wrappers::Health::spawn",
+        "examples::wrappers::Health.take_damage",
+        "examples::wrappers::Health.remaining",
+        "examples::wrappers::Health.heal",
+        "examples::wrappers::Door:",
+        "examples::wrappers::SealedDoor:",
+        "examples::wrappers::SealedDoor.take_damage"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Field shorthand, contextual .create calls, and delegation overrides",
+      "topics": [
+        "inference",
+        "delegation",
+        "methods"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:7",
+      "files": [
+        {
+          "content": "module agents::unsafe_c;\n\n@link::name(\"abs\")\nextern C fn c_abs(x: c_int): c_int;\n\nfn bump(p: i32*) {\n    unsafe {\n        *p = *p + 1;\n    }\n}\n\nfn main(): i32 {\n    var x: i32 = 2;\n    bump(&raw mut x);\n    var r: c_int = 0;\n    unsafe {\n        r = c_abs(-4);\n    }\n    return x + r;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "interop/unsafe-c",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "8e20fd172488f10c4ef704d47f26512426dcce3591816c56a3960a91c63249a2",
+      "source_anchor": "docs/agents/agni-for-agents.md:481",
+      "symbol_ids": [
+        "agents::unsafe_c::bump"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Raw pointers, unsafe blocks, and extern C calls",
+      "topics": [
+        "interop"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:0",
+      "files": [
+        {
+          "content": "module cleanup::linear_txn;\n\nstruct Ledger {\n    total: u32;\n}\n\nlinear struct Txn {\n    amount: u32;\n}\n\nfn Txn::open(amount: u32): Txn {\n    return Txn { amount: amount };\n}\n\nmove fn Txn.commit(ledger: &mut Ledger) {\n    ledger.total += self.amount;\n}\n\nfn pay(amount: u32, ledger: &mut Ledger): u32 fails u32 {\n    let txn = Txn::open(amount);\n    if (amount > 100) {\n        return err(amount); // error exit: txn is cleaned up normally\n    }\n    (move txn).commit(ledger);\n    return ok(amount);\n}\n\nfn main(): u32 {\n    var ledger = Ledger { total: 0 };\n    match pay(40, &mut ledger) {\n        ok(v) => {}\n        err(e) => {}\n    }\n    match pay(500, &mut ledger) {\n        ok(v) => {}\n        err(e) => {}\n    }\n    return ledger.total - 40;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "linear/must-consume",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "00458d187d938232f28fb78d52e9a93b943caa576cc99aa539658fa846884058",
+      "source_anchor": "docs/manual/07-cleanup.md:289",
+      "symbol_ids": [
+        "cleanup::linear_txn::Ledger",
+        "cleanup::linear_txn::Txn",
+        "cleanup::linear_txn::Txn::open",
+        "cleanup::linear_txn::Txn.commit",
+        "cleanup::linear_txn::pay"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Linear transaction consumed on success path",
+      "topics": [
+        "linear",
+        "errors"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module cleanup::linear_rollback_commit;\n\nlinear ref struct Txn {\n    amount: i32;\n    out: &mut i32;\n}\n\ndrop fn Txn(self: &mut Txn) {\n    *self.out -= self.amount; // rollback if error exit or cancelled\n}\n\nmove fn Txn.commit() {\n    *self.out += self.amount;\n    let Txn { amount: _a, out: _o } = move self; // skips `Txn` drop fn\n}\n\nfn run(fail_midway: bool, balance: &mut i32): i32 fails i32 {\n    let txn = Txn { amount: 42, out: move balance };\n    if (fail_midway) {\n        return err(1); // error exit runs rollback `drop fn`\n    }\n    (move txn).commit();\n    return ok(0);\n}\n\nfn main(): i32 {\n    var balance = 100;\n    discard run(true, &mut balance); // balance: 100 - 42 = 58\n    discard run(false, &mut balance); // balance: 58 + 42 = 100\n    return balance - 58;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "linear/rollback-commit",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "9a46a7a47ed7f02b5dac440ce108cd7cf7684b3690e7f81a6a9ec5886eb11a86",
+      "source_anchor": "docs/manual/07-cleanup.md:409",
+      "symbol_ids": [
+        "cleanup::linear_rollback_commit::Txn.commit",
+        "cleanup::linear_rollback_commit::run"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Linear guard with rollback destructor",
+      "topics": [
+        "linear",
+        "ownership"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module agents::interfaces;\n\ninterface Shape {\n    fn area(): i32;\n}\n\ninterface Maker {\n    fn Self::make(v: i32): Self;\n}\n\nstruct Square: Shape, Maker {\n    side: i32;\n}\n\nfn Square.area(): i32 {\n    return self.side * self.side;\n}\n\nfn Square::make(v: i32): Square {\n    return { side: v };\n}\n\nfn total<T: Shape>(item: &T): i32 {\n    return item.area();\n}\n\nfn build<T: Maker>(v: i32): T {\n    return T::make(v);\n}\n\nfn main(): i32 {\n    let s: Square = build(6);\n    return total(&s) + 6;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "methods/interfaces",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "14710406ff0ba3da9593f6648ce8ba6b64d2cef9858ac91c68dc0c26b0e7ba1b",
+      "source_anchor": "docs/agents/agni-for-agents.md:107",
+      "symbol_ids": [
+        "agents::interfaces::Shape",
+        "agents::interfaces::Maker",
+        "agents::interfaces::Square:",
+        "agents::interfaces::Square.area",
+        "agents::interfaces::Square::make",
+        "agents::interfaces::total",
+        "agents::interfaces::build"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Structs, module-scope methods, and interfaces",
+      "topics": [
+        "methods",
+        "generics"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:3",
+      "files": [
+        {
+          "content": "module agents::unsafe_interface;\n\n/// `width` is at most 4.\nunsafe interface Narrow {\n    fn width(): usize;\n}\n\n/// Unsafe impl: always 3.\nstruct Three: unsafe Narrow {}\n\nfn Three.width(): usize {\n    return 3;\n}\n\nfn main(): i32 {\n    let t = Three {};\n    return t.width() as i32;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "methods/unsafe-interface",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "da24cc96ec5c19ce114f026d036e21f5ac18cc422b0b4bb523c5a228b9b5be15",
+      "source_anchor": "docs/agents/agni-for-agents.md:164",
+      "symbol_ids": [
+        "agents::unsafe_interface::Narrow",
+        "agents::unsafe_interface::Three:",
+        "agents::unsafe_interface::Three.width"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Unsafe interface conformance",
+      "topics": [
+        "methods",
+        "interop"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module geo;\n\npub import geo::shapes::area;\n",
+          "name": "geo.agni"
+        },
+        {
+          "content": "module geo::shapes;\n\npub fn area(w: i32, h: i32): i32 {\n    return w * h;\n}\n",
+          "name": "geo/shapes.agni"
+        },
+        {
+          "content": "module agents::app;\n\nimport geo;\nimport geo::shapes;\n\nfn main(): i32 {\n    return geo::area(5, 8) + shapes::area(1, 2);\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "modules/reexports",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "63cd01fbbd0c290598b83af1f6be632e972cfdd5e447cd43a716e45aa549088a",
+      "source_anchor": "docs/agents/agni-for-agents.md:468",
+      "symbol_ids": [
+        "geo::shapes::area"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Multi-file modules and pub import re-exports",
+      "topics": [
+        "modules"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": "linear/must-consume",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0208",
+      "files": [
+        {
+          "content": "module manual::async_linear_param_no_drop;\n\nimport std::task;\n\nlinear struct Ticket {\n    id: u32;\n}\n\nmove fn Ticket.redeem(): u32 {\n    return self.id;\n}\n\nasync fn use_ticket(t: Ticket): u32 {\n    return (move t).redeem();\n}\n\nfn main() {}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/async-linear-no-drop",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "0b91aacfbd75bfdb45e04e36517057222fc5a7174973bc0ba1e4e2d965878259",
+      "source_anchor": "docs/manual/26-async.md:829",
+      "symbol_ids": [
+        "manual::async_linear_param_no_drop::Ticket",
+        "manual::async_linear_param_no_drop::Ticket.redeem",
+        "manual::async_linear_param_no_drop::use_ticket"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected linear param without rollback destructor in async fn",
+      "topics": [
+        "async",
+        "linear"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "async/async-fn",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0920",
+      "files": [
+        {
+          "content": "module manual::await_sync;\nimport std::task;\n\nasync fn one(): u32 {\n    return 1;\n}\n\nfn main() {\n    let x = await one();\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/await-in-sync",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "827981d609fd0379dca823cc90c2f87344e004b0404bd201ce1b07a99898deed",
+      "source_anchor": "docs/manual/26-async.md:169",
+      "symbol_ids": [
+        "manual::await_sync::one"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected await outside async fn",
+      "topics": [
+        "async"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "async/async-fn",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0921",
+      "files": [
+        {
+          "content": "module manual::await_value;\nimport std::task;\n\nasync fn twice(n: u32): u32 {\n    return await n;\n}\n\nfn main() {}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/await-non-operation",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "34e55a1c57f19a683e5b16c37572c855368c3508f6ef1f84d25b1a0a6ec48d36",
+      "source_anchor": "docs/manual/26-async.md:182",
+      "symbol_ids": [
+        "manual::await_value::twice"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected await on non-operation value",
+      "topics": [
+        "async"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "collections/lists-basics",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0202",
+      "files": [
+        {
+          "content": "module collections::borrow_across_push;\n\nimport std::collection::ArrayList;\n\nfn main(): i32 {\n    var xs = ArrayList<i32>::new();\n    xs.push(10);\n    let first = &xs[0];\n    xs.push(20);\n    return *first;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/borrow-across-push",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "05cd1d5975bf21a316121b87db1b972926fa47a52cbb020cd8084d1e9ce7b28d",
+      "source_anchor": "docs/manual/19-collections.md:788",
+      "symbol_ids": [],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected element borrow held across push",
+      "topics": [
+        "collections",
+        "borrowing"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "borrowing/basics",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0202",
+      "files": [
+        {
+          "content": "module borrowing::conflict;\n\nstruct Counter {\n    value: i32;\n}\n\nmut fn Counter.add(amount: i32) {\n    self.value += amount;\n}\n\nfn Counter.get(): i32 {\n    return self.value;\n}\n\nfn main(): i32 {\n    var counter = Counter { value: 40 };\n    let reader = &counter;\n    counter.add(2);\n    return reader.get();\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/borrow-conflict",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "9a85f9b1e1732d1f577bb3c90bbed845c8f7d6bbf1021977e4cfc9e7b0dd2112",
+      "source_anchor": "docs/manual/06-borrowing.md:96",
+      "symbol_ids": [
+        "borrowing::conflict::Counter",
+        "borrowing::conflict::Counter.add",
+        "borrowing::conflict::Counter.get"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected conflicting loan access",
+      "topics": [
+        "borrowing"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "borrowing/from-input",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0204",
+      "files": [
+        {
+          "content": "module borrowing::dangling;\n\nfn broken(): &i32 {\n    let local = 5;\n    return &local;\n}\n\nfn main(): i32 {\n    return *broken();\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/dangling-borrow",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "122d5d7307d4d0dc70ed13ec4a9918eafeeba8704faf82c350859dc3c94bcb13",
+      "source_anchor": "docs/manual/06-borrowing.md:127",
+      "symbol_ids": [
+        "borrowing::dangling::broken"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected reference outliving source",
+      "topics": [
+        "borrowing"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "errors/fails-try",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0303",
+      "files": [
+        {
+          "content": "module cleanup::defer_try;\n\nenum Fail {\n    bad,\n}\n\nfn risky(): i32 fails Fail {\n    return err(Fail::bad);\n}\n\nfn run(): i32 fails Fail {\n    defer {\n        let _x = try risky();\n    }\n    return ok(0);\n}\n\nfn main(): i32 {\n    return 0;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/defer-try",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "a2971f2b53ba234a42bbd7ca5bfacbd3a744ccd17b276e6ccb0f7e0ab3f2b7ed",
+      "source_anchor": "docs/manual/07-cleanup.md:109",
+      "symbol_ids": [
+        "cleanup::defer_try::Fail",
+        "cleanup::defer_try::risky",
+        "cleanup::defer_try::run"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected try inside defer block",
+      "topics": [
+        "errors"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "errors/wraps",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0304",
+      "files": [
+        {
+          "content": "module errors::wrap_twice;\n\nenum IoError {\n    eof,\n}\n\nenum LoadError {\n    first wraps IoError,\n    second wraps IoError,\n}\n\nfn main() {}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/duplicate-wraps",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "5a2a246d4f9fa142a1411182aa700728d5063e8b7cab6168fca1a9f04facd150",
+      "source_anchor": "docs/manual/09-errors.md:283",
+      "symbol_ids": [
+        "errors::wrap_twice::IoError",
+        "errors::wrap_twice::LoadError"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected duplicate wraps variant",
+      "topics": [
+        "errors"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "async/frame-borrow",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0923",
+      "files": [
+        {
+          "content": "module manual::guard_across_await;\nimport std::sync::mutex::Mutex;\nimport std::task;\n\nasync fn one(): i32 { return 1; }\n\nasync fn bad(m: &Mutex<i32>): i32 {\n    let g = m.lock();\n    let v = await one();\n    return *g.get() + v;\n}\n\nfn main() {}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/guard-across-await",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "432a59abb1048ad41e8f23ae6f738f6b39c36f6022dc6022c0a1fed12fa54a00",
+      "source_anchor": "docs/manual/26-async.md:309",
+      "symbol_ids": [
+        "manual::guard_across_await::one",
+        "manual::guard_across_await::bad"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected @task::not_across_await guard across await",
+      "topics": [
+        "async"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "methods/interfaces",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0003",
+      "files": [
+        {
+          "content": "module agents::impl_block;\n\ninterface Shape {\n    fn area(self: &Self): i32;\n}\n\nstruct Square {\n    side: i32;\n}\n\nimpl Shape for Square {\n}\n\nfn main() {}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/impl-block",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "06f17dea808429d94ed66c108715d58df9ee5eb551ab30cc653c7723819da172",
+      "source_anchor": "docs/agents/agni-for-agents.md:144",
+      "symbol_ids": [
+        "agents::impl_block::Shape",
+        "agents::impl_block::Square"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected Rust-style impl I for T block",
+      "topics": [
+        "methods"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "ownership/move-transfer",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0205",
+      "files": [
+        {
+          "content": "module ownership::implicit;\n\nstruct Buffer {\n    size: i32;\n}\n\nfn consume(buffer: own Buffer): i32 {\n    return buffer.size;\n}\n\nfn main(): i32 {\n    let buffer = new Buffer { size: 7 };\n    return consume(buffer);\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/implicit-move",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "902cab93fd7b6fc057b122ae37eeaf4ab0e2f5ebcc2d88dda2ccceb084e5fde4",
+      "source_anchor": "docs/manual/05-ownership.md:123",
+      "symbol_ids": [
+        "ownership::implicit::Buffer",
+        "ownership::implicit::consume"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected implicit move without move keyword",
+      "topics": [
+        "ownership"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "linear/must-consume",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0208",
+      "files": [
+        {
+          "content": "module cleanup::linear_lost;\n\nlinear struct Txn {\n    amount: u32;\n}\n\nmove fn Txn.commit() {\n}\n\nfn main() {\n    let txn = Txn { amount: 1 };\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/linear-unconsumed",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "6155615b0c7ac8d33fdbb06b6f99557e77133a9d71aed4d0bf3ad55a1ac16714",
+      "source_anchor": "docs/manual/07-cleanup.md:333",
+      "symbol_ids": [
+        "cleanup::linear_lost::Txn",
+        "cleanup::linear_lost::Txn.commit"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected unconsumed linear value leaving scope",
+      "topics": [
+        "linear"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "ownership/move-transfer",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0203",
+      "files": [
+        {
+          "content": "module ownership::maybe_moved;\n\nstruct Buffer {\n    size: i32;\n}\n\nfn consume(buffer: own Buffer): i32 {\n    return buffer.size;\n}\n\nfn main(): i32 {\n    let buffer = new Buffer { size: 7 };\n    var total = 0;\n    if (total == 0) {\n        total = consume(move buffer);\n    }\n    return total + buffer.size;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/maybe-moved",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "becf267faf8ed7a4fbf23c7372fc6e90b91aab1e72028e2178ab7081b534adfe",
+      "source_anchor": "docs/manual/05-ownership.md:206",
+      "symbol_ids": [
+        "ownership::maybe_moved::Buffer",
+        "ownership::maybe_moved::consume"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected use of conditionally moved value",
+      "topics": [
+        "ownership"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "async/frame-borrow",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0211",
+      "files": [
+        {
+          "content": "module manual::pin_move;\nimport std::task::local::LocalExecutor;\nimport std::task::local::Task;\nimport std::task::timer;\nimport std::time::Duration;\n\nasync fn work(): i32 {\n    discard await timer::sleep(Duration::from_nanos(0));\n    return 42;\n}\n\nfn main(): i32 {\n    var exec = LocalExecutor::new(2);\n    var slot = Task::new(work());\n    discard exec.spawn_in(&mut slot);\n    let moved = move slot;\n    discard move moved;\n    return 0;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/pin-move",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "9e3afffc97fc74823cab971a976c07407a630758a045cc1a527f61e991c3507a",
+      "source_anchor": "docs/manual/26-async.md:285",
+      "symbol_ids": [
+        "manual::pin_move::work"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected move of pinned value",
+      "topics": [
+        "async",
+        "ownership"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "borrowing/ref-generic-param",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0213",
+      "files": [
+        {
+          "content": "module borrowing::plain_param;\n\nfn id<T>(x: T): T {\n    return move x;\n}\n\nfn main(): i32 {\n    let a: u32 = 3;\n    let r = id(&a);\n    return (*r) as i32;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/plain-generic-borrow",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "5481c128c1e088ec5ca76aeef26a8a04edaa6652e21bff409b39e22e53cd67ba",
+      "source_anchor": "docs/manual/06-borrowing.md:841",
+      "symbol_ids": [
+        "borrowing::plain_param::id"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected borrowed arg to non-ref generic param",
+      "topics": [
+        "borrowing",
+        "generics"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "errors/fails-try",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0003",
+      "files": [
+        {
+          "content": "module agents::question;\n\nenum E {\n    bad,\n}\n\nfn f(): i32 fails E {\n    return ok(1);\n}\n\nfn g(): i32 fails E {\n    let x = f()?;\n    return ok(x);\n}\n\nfn main() {}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/postfix-question",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "baadac333b3e008e830f29f31810a80f9b4b13b0552290d5dcf45d16634e903a",
+      "source_anchor": "docs/agents/agni-for-agents.md:221",
+      "symbol_ids": [
+        "agents::question::E",
+        "agents::question::f",
+        "agents::question::g"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected postfix ? operator",
+      "topics": [
+        "errors"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "borrowing/ref-struct",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0207",
+      "files": [
+        {
+          "content": "module borrowing::ref_struct_storage;\n\nref struct Window {\n    data: &i32;\n}\n\nstruct Holder {\n    window: Window;\n}\n\nfn main(): i32 {\n    return 0;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/ref-struct-storage",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "f8ff61eb494eae7ee6f6d3de57bb53175a02b84387428e5ecadf654c0deef70e",
+      "source_anchor": "docs/manual/06-borrowing.md:481",
+      "symbol_ids": [
+        "borrowing::ref_struct_storage::Window",
+        "borrowing::ref_struct_storage::Holder"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected borrow stored in ordinary struct",
+      "topics": [
+        "borrowing"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "basics/functions",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0003",
+      "files": [
+        {
+          "content": "module agents::tail;\n\nfn add(a: i32, b: i32): i32 {\n    a + b\n}\n\nfn main() {}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/tail-return",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "73aa7bde213528c2f167394e383b0d95271fe758d82a2a86b0550902c837d819",
+      "source_anchor": "docs/agents/agni-for-agents.md:93",
+      "symbol_ids": [
+        "agents::tail::add"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected implicit tail return",
+      "topics": [
+        "basics"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "errors/basics",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0302",
+      "files": [
+        {
+          "content": "module errors::try_outside;\n\nenum ReadError {\n    invalid,\n}\n\nfn read_value(): i32 fails ReadError {\n    return ok(1);\n}\n\nfn main(): i32 {\n    return try read_value();\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/try-outside-fallible",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "c6c563e61b835afb7cb44b5767f46a19e4dc15603d25355393d8819a2a854481",
+      "source_anchor": "docs/manual/09-errors.md:167",
+      "symbol_ids": [
+        "errors::try_outside::ReadError",
+        "errors::try_outside::read_value"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected try outside fallible function",
+      "topics": [
+        "errors"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "errors/basics",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0301",
+      "files": [
+        {
+          "content": "module errors::unhandled;\n\nenum ReadError {\n    invalid,\n}\n\nfn read_value(valid: bool): i32 fails ReadError {\n    if (valid) {\n        return ok(40);\n    }\n    return err(.invalid);\n}\n\nfn main(): i32 {\n    let result = read_value(true);\n    return 0;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/unhandled-result",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "b3109c9ed06086a82694d33e3aa23837f5de1d379e4bc8abd768ddee6f6cc734",
+      "source_anchor": "docs/manual/09-errors.md:67",
+      "symbol_ids": [
+        "errors::unhandled::ReadError",
+        "errors::unhandled::read_value"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected unhandled fallible result",
+      "topics": [
+        "errors"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": "ownership/move-transfer",
+      "entry_file": "main.agni",
+      "expected_result": "error:E0201",
+      "files": [
+        {
+          "content": "module ownership::after_move;\n\nstruct Buffer {\n    size: i32;\n}\n\nfn consume(buffer: own Buffer): i32 {\n    return buffer.size;\n}\n\nfn main(): i32 {\n    let buffer = new Buffer { size: 7 };\n    let first = consume(move buffer);\n    return first + buffer.size;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "negative/use-after-move",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "9e66b4ffb11307481fbb2241eae7067b3965df79059534337061a8a467b33078",
+      "source_anchor": "docs/manual/05-ownership.md:185",
+      "symbol_ids": [
+        "ownership::after_move::Buffer",
+        "ownership::after_move::consume"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Rejected use of moved value",
+      "topics": [
+        "ownership"
+      ],
+      "verification_mode": "expected_rejection"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "borrowed-enums.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module borrowed_enums;\n\nenum Event {\n    none,\n    count { value: i32 },\n}\n\nfn selected(event: &mut Event): &mut i32? {\n    match event {\n        .none => { return null; }\n        .count { value } => { return move value; }\n    }\n}\n\nfn read(event: &Event): i32 {\n    return match event {\n        .none => 0,\n        .count { value } => *value,\n    };\n}\n\nfn main(): i32 {\n    let absent = Event::none;\n    if (read(&absent) != 0) {\n        return 1;\n    }\n    var empty = Event::none;\n    if let value = selected(&mut empty) {\n        return 2;\n    }\n    var event = Event::count { value: 40 };\n    if let value = selected(&mut event) {\n        *value += 2;\n    }\n    return read(&event);\n}\n",
+          "name": "borrowed-enums.agni"
+        }
+      ],
+      "id": "optionals/borrowed-enums-file",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "5de90808c5f5058fef81c03ef5462e9b03b54852f8a4c418c237e3a800dd2352",
+      "source_anchor": "examples/borrowed-enums.agni:1",
+      "symbol_ids": [
+        "borrowed_enums::Event",
+        "borrowed_enums::selected",
+        "borrowed_enums::read"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Matching borrowed enum payloads",
+      "topics": [
+        "optionals",
+        "borrowing"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module agents::control;\n\nenum Event {\n    quit,\n    damage { amount: i32 },\n}\n\nstruct Log {\n    count: i32;\n}\n\nmut fn Log.bump() {\n    self.count += 1;\n}\n\nfn amount(e: Event): i32 {\n    return match e {\n        .quit => 0,\n        .damage { amount } => amount,\n    };\n}\n\nfn find(ok: bool): i32? {\n    if (ok) {\n        return 30;\n    }\n    return null;\n}\n\nfn main(): i32 {\n    var log = Log { count: 0 };\n    {\n        defer log.bump();\n    }\n    var total = amount(Event::damage { amount: 10 }) + log.count;\n    if let v = find(true) {\n        total += v;\n    }\n    return total + (find(false) ?? 1);\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "optionals/control-defer",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "727d4359a156a76058f9a647847f2162b2a1309c16f9fe45ebf2536bfe8e89fe",
+      "source_anchor": "docs/agents/agni-for-agents.md:406",
+      "symbol_ids": [
+        "agents::control::Event",
+        "agents::control::Log",
+        "agents::control::Log.bump",
+        "agents::control::amount",
+        "agents::control::find"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Optionals, tagged enums, match, and defer",
+      "topics": [
+        "optionals"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module ownership::basics;\n\nstruct Counter {\n    value: i32;\n}\n\nfn Counter::create(): own Counter {\n    return new Counter { value: 40 };\n}\n\nmut fn Counter.add(amount: i32) {\n    self.value += amount;\n}\n\nfn main(): i32 {\n    var counter = Counter::create();\n    counter.add(2);\n    let transferred = move counter;\n    return transferred.value;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "ownership/basics",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "9de2fece3bce7f76ea0a391ddcf095668992a30d012bfd9e243b3493998f75c5",
+      "source_anchor": "docs/manual/05-ownership.md:41",
+      "symbol_ids": [
+        "ownership::basics::Counter",
+        "ownership::basics::Counter::create",
+        "ownership::basics::Counter.add"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Basic own allocation and automatic drop",
+      "topics": [
+        "ownership"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:12",
+      "files": [
+        {
+          "content": "module cleanup::order;\n\nstruct Log {\n    digits: i32;\n}\n\nmut fn Log.push(digit: i32) {\n    self.digits = self.digits * 10 + digit;\n}\n\nfn main(): i32 {\n    var log = Log { digits: 1 };\n    {\n        defer log.push(2);\n    }\n    return log.digits;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "ownership/defer-order",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "9f1696cbe7c1a33daa6380c7c43bbba42b13dcdc57f935de8c4af7b2bfbe7507",
+      "source_anchor": "docs/manual/07-cleanup.md:43",
+      "symbol_ids": [
+        "cleanup::order::Log",
+        "cleanup::order::Log.push"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "LIFO defer execution order",
+      "topics": [
+        "ownership",
+        "optionals"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module cleanup::destructor;\n\nstruct Counter {\n    value: i32;\n}\n\nstruct Resource {\n    counter: own Counter;\n    finished: bool;\n}\n\ndrop fn Resource(self: &mut Resource) {\n    self.finished = true;\n}\n\nmut fn Resource.add(amount: i32) {\n    self.counter.value += amount;\n}\n\nfn main(): i32 {\n    var resource: Resource = {\n        counter: new Counter { value: 40 },\n        finished: false\n    };\n    {\n        defer resource.add(2);\n    }\n    return resource.counter.value;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "ownership/destructor",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "146899ed7ad188a8c23b67f0001c6fe0178f22c634d8e7211c6a52eff8fd14df",
+      "source_anchor": "docs/manual/07-cleanup.md:138",
+      "symbol_ids": [
+        "cleanup::destructor::Counter",
+        "cleanup::destructor::Resource",
+        "cleanup::destructor::Resource.add"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Custom drop fn destructor",
+      "topics": [
+        "ownership"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module agents::ownership;\n\nstruct Counter {\n    value: i32;\n}\n\nfn consume(c: own Counter): i32 {\n    return c.value;\n}\n\nfn main(): i32 {\n    let c = new Counter { value: 42 };\n    let moved = move c;\n    return consume(move moved);\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "ownership/move-transfer",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "3b1801145fb5d4d6471f4809b1e412024c384de1160b72367ae34ab0226a8a8f",
+      "source_anchor": "docs/agents/agni-for-agents.md:242",
+      "symbol_ids": [
+        "agents::ownership::Counter",
+        "agents::ownership::consume"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Owned allocations with own, new, and move",
+      "topics": [
+        "ownership"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "ownership.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module demo::ownership;\n\nstruct Counter {\n    value: i32;\n}\n\nfn Counter::create(): own Counter {\n    return new Counter { value: 40 };\n}\n\nmut fn Counter.add(amount: i32) {\n    self.value += amount;\n}\n\nfn main(): i32 {\n    var counter = Counter::create();\n    counter.add(2);\n    let transferred = move counter;\n    return transferred.value;\n}\n",
+          "name": "ownership.agni"
+        }
+      ],
+      "id": "ownership/ownership-file",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "b1408e271468e27015cdcd3e1ac04b536a1c5de46a4a20308c474294f3dde83f",
+      "source_anchor": "examples/ownership.agni:1",
+      "symbol_ids": [
+        "demo::ownership::Counter",
+        "demo::ownership::Counter::create",
+        "demo::ownership::Counter.add"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Owned counter factory, mutation, and move",
+      "topics": [
+        "ownership",
+        "methods"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:5",
+      "files": [
+        {
+          "content": "module ownership::partial;\n\nstruct Buffer {\n    size: i32;\n}\n\nstruct Pair {\n    left: own Buffer;\n    right: own Buffer;\n}\n\nfn consume(buffer: own Buffer): i32 {\n    return buffer.size;\n}\n\nfn main(): i32 {\n    let pair: Pair = { left: new Buffer { size: 2 }, right: new Buffer { size: 3 } };\n    let left = consume(move pair.left);\n    return left + pair.right.size;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "ownership/partial-move",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "ae72fcee26d47cb118c8098fb2f408f67d668c7d500ff925c0df43d0d8c21405",
+      "source_anchor": "docs/manual/05-ownership.md:253",
+      "symbol_ids": [
+        "ownership::partial::Buffer",
+        "ownership::partial::Pair",
+        "ownership::partial::consume"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Moving out of a struct field without destructor",
+      "topics": [
+        "ownership"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:7",
+      "files": [
+        {
+          "content": "module ownership::return_field;\n\nstruct Buffer {\n    size: i32;\n}\n\nstruct Pair {\n    left: own Buffer;\n    right: own Buffer;\n}\n\nmove fn Pair.take_left(): own Buffer {\n    return self.left;\n}\n\nfn main(): i32 {\n    let pair = Pair { left: new Buffer { size: 7 }, right: new Buffer { size: 9 } };\n    let buffer = (move pair).take_left();\n    return buffer.size;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "ownership/return-field",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "6b148fa315467a09a40db0c75fbc770d253da76cac27750842d1f9ff54d2648b",
+      "source_anchor": "docs/manual/05-ownership.md:146",
+      "symbol_ids": [
+        "ownership::return_field::Buffer",
+        "ownership::return_field::Pair",
+        "ownership::return_field::Pair.take_left"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Returning an owned field directly",
+      "topics": [
+        "ownership"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:42",
+      "files": [
+        {
+          "content": "module types::owned_text;\n\nimport std::string::String;\nimport std::string::StringView;\n\nfn width(text: StringView): usize {\n    return text.byte_len();\n}\n\nfn main(): i32 {\n    var s = String::from(\"h\");\n    s.push('\\u{e9}');          // appends the scalar's UTF-8 bytes: 2\n    s.push_str(\"llo \");        // 4\n    s.push('\\u{1F600}');       // 4\n    if (s != \"h\\u{e9}llo \\u{1F600}\" || s.len() != 11) {\n        return 1;\n    }\n    if (width(&s) != s.view().byte_len()) {\n        return 2;\n    }\n    return (width(&s) as i32) + 31;         // `&String` coerces to `StringView`, no copy\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "strings/owned-string",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "79c8bbed87677e4dde733f2dfc121f8534fce720145f906d976baa713c8c9658",
+      "source_anchor": "docs/manual/03-types.md:865",
+      "symbol_ids": [
+        "types::owned_text::width"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Owned std::string::String allocation and edits",
+      "topics": [
+        "strings",
+        "ownership"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:5",
+      "files": [
+        {
+          "content": "module types::views;\n\nimport std::string::StringView;\n\nfn width(text: StringView): usize {\n    return text.byte_len();\n}\n\nfn main(): usize {\n    let greeting: StringView = \"h\\u{e9}!\";   // 'h', two bytes for U+00E9, '!'\n    return width(greeting) + width(\"x\");\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "strings/string-views",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "57c51e199afe423fb10d0af6e7cccb727e562ab2984bcf77925943bb63255c40",
+      "source_anchor": "docs/manual/03-types.md:518",
+      "symbol_ids": [
+        "types::views::width"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "UTF-8 StringView slices and indexing",
+      "topics": [
+        "strings"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "exit:0",
+      "files": [
+        {
+          "content": "module smoke;\n\nfn main(): i32 {\n    return 0;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "testing/smoke-program",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "9cf65ee3317ec368163c47c0e3abc9f0f32ef4a064d761802e230f2dd390d55e",
+      "source_anchor": "docs/manual/02-toolchain.md:364",
+      "symbol_ids": [],
+      "targets": [
+        "*"
+      ],
+      "title": "Minimal tests/ integration test program",
+      "topics": [
+        "testing"
+      ],
+      "verification_mode": "executed"
+    },
+    {
+      "counterpart_id": null,
+      "entry_file": "main.agni",
+      "expected_result": "clean_check",
+      "files": [
+        {
+          "content": "module main;\n\nfn add(a: i32, b: i32): i32 {\n    return a + b;\n}\n\ntest \"adds two numbers\" {\n    assert(add(1, 2) == 3);\n    assert(add(-1, 1) == 0, \"adding a negative\");\n}\n\ntest \"overflow is caught\" panics P0001 {\n    let big: i32 = 2147483647;\n    discard add(big, 1);\n}\n\nfn main(): i32 {\n    return 0;\n}\n",
+          "name": "main.agni"
+        }
+      ],
+      "id": "testing/unit-tests",
+      "language_mode": "2026",
+      "prerequisites": [],
+      "sha256": "2703b6b0d3a4ba773fac61152cf36941f6e0f02bbc1a8167090af990e3a128cf",
+      "source_anchor": "docs/manual/02-toolchain.md:293",
+      "symbol_ids": [
+        "main::add"
+      ],
+      "targets": [
+        "*"
+      ],
+      "title": "Inline test declarations with assert and panics",
+      "topics": [
+        "testing"
+      ],
+      "verification_mode": "checked"
+    }
+  ],
+  "schema_version": "1.0"
+}

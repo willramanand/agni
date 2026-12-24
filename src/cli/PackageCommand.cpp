@@ -15,6 +15,7 @@
 #include "package/Error.hpp"
 #include "package/Resolve.hpp"
 #include "platform/Files.hpp"
+#include "query/QueryTypes.hpp"
 #include "RegistrySource.hpp"
 #include "support/ToolName.hpp"
 #include "Upgrade.hpp"
@@ -102,6 +103,23 @@ auto RunNew(const ProjectOptions& options, const ProjectReport& report) -> std::
         if (!resolved)
         {
             return std::unexpected(resolved.error());
+        }
+    }
+    if (options.m_Agents)
+    {
+        const auto k_AgentsPath = k_Dest / "AGENTS.md";
+        ec.clear();
+        const bool k_Exists = Fs::exists(k_AgentsPath, ec);
+        if (ec)
+        {
+            return std::unexpected(Cp::Error("PKG0002", "cannot check AGENTS.md: " + ec.message()));
+        }
+        if (!k_Exists)
+        {
+            if (auto ok = Agni::TryWriteWholeFile(k_AgentsPath, Agni::Query::AgentsTemplateText()); !ok)
+            {
+                return std::unexpected(Cp::Error("PKG0002", ok.error()));
+            }
         }
     }
     return {};

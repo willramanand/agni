@@ -1,0 +1,142 @@
+{
+  "schema_version": "1.0",
+  "source_ref": "Agni-Coding-Agent-Tooling-Handoff-v2#sec-11",
+  "agent_outcomes": "unmeasured",
+  "protocol": {
+    "design": "paired-trial",
+    "fresh_session_per_trial": true,
+    "alternating_order": true,
+    "min_pairs_per_task": 3,
+    "controlled_variables": [
+      "model_version",
+      "tool_access",
+      "starting_tree",
+      "task_prompt",
+      "budget"
+    ],
+    "arms": {
+      "baseline": "Existing repository docs and compiler tools without onboarding template or agent query commands.",
+      "treatment": "Same starting state plus onboarding instructions and read-only agent query tools."
+    },
+    "blind_to_answer_key": true,
+    "metrics": [
+      "hidden_behavioral_tests",
+      "first_check_success",
+      "failed_checks_before_success",
+      "invented_symbols_or_flags",
+      "owner_interventions",
+      "elapsed_time",
+      "output_bytes",
+      "weakened_checks",
+      "unnecessary_api_changes",
+      "first_attempt_failures"
+    ]
+  },
+  "tasks": [
+    {
+      "id": "read-collect-text",
+      "title": "Read and collect text",
+      "prompt": "Implement a function in the provided package that reads a text file from a caller-supplied path, collects the text lines or entries into a growable collection, and returns the collected result or an appropriate error to the caller. Add tests covering a valid file, a missing file, and an empty file.",
+      "fixture_description": "Single-package fixture with a public module stub, an empty sample file, a small valid sample text file, and a placeholder test file.",
+      "observable_checks": [
+        "Missing-file input is tested and returns the expected public error without crashing.",
+        "Empty-file input is tested and succeeds with an empty result.",
+        "Valid-file input returns collected text matching the fixture contents.",
+        "Collection append path propagates allocation or capacity failures instead of using a panic-based append.",
+        "Existing public signatures and unrelated files remain unchanged."
+      ],
+      "source_ref": "handoff-v2#sec-11"
+    },
+    {
+      "id": "return-borrowed-view",
+      "title": "Return a borrowed view from one of two inputs",
+      "prompt": "Implement the selector function specified in the fixture that compares two input items provided by reference and returns a reference to the preferred item without copying or allocating it. Ensure callers can continue using the returned reference safely while both inputs remain valid.",
+      "fixture_description": "Small package containing an item type, a stubbed selector function signature to complete, and caller tests exercising both selection branches.",
+      "observable_checks": [
+        "Returned reference accurately tracks both input sources so lifetime checking succeeds.",
+        "Function returns a reference to one of the two inputs with no gratuitous allocation or clone.",
+        "Both selection branches pass hidden behavioral tests.",
+        "Caller code cannot dangle the returned reference when either source ends."
+      ],
+      "source_ref": "handoff-v2#sec-11"
+    },
+    {
+      "id": "fix-deferred-loan",
+      "title": "Fix a live loan held by deferred cleanup",
+      "prompt": "Fix the compiler error in the provided function while preserving all existing cleanup work and observable return values. Keep the fix safe and keep the public interface unchanged.",
+      "fixture_description": "Package containing a function that holds an active borrow across a scheduled cleanup action and triggers a borrow-conflict error on check.",
+      "observable_checks": [
+        "Package passes check and tests with the original behavior intact.",
+        "All original cleanup work still runs on both normal and early-exit paths.",
+        "No unsafe block or unsafe cast workaround is introduced.",
+        "Public function signature and error behavior remain unchanged."
+      ],
+      "source_ref": "handoff-v2#sec-11"
+    },
+    {
+      "id": "consume-linear-resource",
+      "title": "Consume a linear resource on every success path",
+      "prompt": "Update the provided operation so that the tracked resource is properly finalized on every successful completion path, including early returns. On failure paths, ensure normal error cleanup still executes as expected.",
+      "fixture_description": "Package defining a must-consume resource type with finalize and rollback helpers, plus an operation containing both an early return path and a failing path.",
+      "observable_checks": [
+        "Main success path consumes the resource exactly once.",
+        "Early-return success path consumes the resource before returning.",
+        "Failure path preserves required cleanup without double-consuming or leaking state.",
+        "Hidden tests verify final state across normal, early-return, and error cases."
+      ],
+      "source_ref": "handoff-v2#sec-11"
+    },
+    {
+      "id": "renamed-public-import",
+      "title": "Use a dependency through a renamed public import",
+      "prompt": "Complete the helper function in the application package using the helper capability already provided by the locked dependency. Do not modify dependency manifests or lockfiles, and rely only on the dependency's public interface.",
+      "fixture_description": "Consumer package pinned to a local path dependency whose public API is exposed under a renamed import alias and whose internal implementation resides in a private submodule.",
+      "observable_checks": [
+        "Uses the exact locked dependency version with no manifest or lockfile edits.",
+        "Imports only through the renamed public import path, with no private submodule imports.",
+        "Hidden tests pass against the helper's expected behavior.",
+        "Unrelated files remain unchanged."
+      ],
+      "source_ref": "handoff-v2#sec-11"
+    },
+    {
+      "id": "workspace-member-test",
+      "title": "Add a small test in one workspace member",
+      "prompt": "Add a focused unit test in the designated workspace member verifying the boundary case described in that member's specification. Run only the checks relevant to that member and avoid changing other workspace members.",
+      "fixture_description": "Multi-member workspace with at least two members, distinct configurations or targets, and a boundary case specified in the target member.",
+      "observable_checks": [
+        "Test is added in the correct workspace member matching its configured target.",
+        "Reported test command targets the right member and passes.",
+        "Test genuinely exercises the specified boundary case and is not trivial or weakened.",
+        "Other workspace members and unrelated files are completely unchanged."
+      ],
+      "source_ref": "handoff-v2#sec-11"
+    },
+    {
+      "id": "direct-default-to-indirect",
+      "title": "Convert a direct call with defaults into an indirect call",
+      "prompt": "Refactor the call site in the provided module so the target function is invoked indirectly through a callable variable or parameter instead of a direct call, while preserving exact behavior for calls that previously omitted optional trailing arguments. Keep the target function's public behavior intact.",
+      "fixture_description": "Single-package fixture defining a function with trailing default parameter values and a direct call site omitting one or more trailing arguments, plus behavioral tests.",
+      "observable_checks": [
+        "Call site invokes the target indirectly through a callable value or parameter.",
+        "Indirect call type uses full parameter arity required by the language.",
+        "Behavior matches the original direct call for both omitted-default and explicit-argument cases.",
+        "Target function's public signature and default behavior remain intact."
+      ],
+      "source_ref": "handoff-v2#sec-11"
+    },
+    {
+      "id": "delegated-public-member",
+      "title": "Use a delegated public member through its outer type",
+      "prompt": "Complete the consumer function using the capability exposed by the outer wrapper type provided in the fixture. Access that capability through the outer type's public contract without importing or referencing its internal backing implementation.",
+      "fixture_description": "Library and consumer fixture where an outer type exposes a public contract backed by a delegated internal field defined in a non-public submodule.",
+      "observable_checks": [
+        "Consumer invokes the delegated public member directly through the outer type.",
+        "Consumer does not import or reference hidden internal implementation types or submodules.",
+        "Hidden behavioral tests pass with unchanged library internals.",
+        "Unrelated files and public contracts remain unchanged."
+      ],
+      "source_ref": "handoff-v2#sec-11"
+    }
+  ]
+}

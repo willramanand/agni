@@ -1350,3 +1350,30 @@ src/sema/conformance/InterfaceGraph.cpp,src/sema/conformance/InterfaceGraph.cpp,
 src/sema/conformance/Delegation.hpp,src/sema/conformance/Delegation.hpp,sema,src/sema/conformance/Delegation.hpp,7,all,,explicit field delegation validation and checked forwarder synthesis
 src/sema/conformance/Delegation.cpp,src/sema/conformance/Delegation.cpp,sema,src/sema/conformance/Delegation.cpp,7,all,crux_frontend,explicit field delegation validation and checked forwarder synthesis
 src/sema/check/CallDefaults.hpp,src/sema/check/CallDefaults.hpp,sema,src/sema/check/CallDefaults.hpp,7,all,,shared direct call parameter default binding and contextual deferral helpers
+src/query/QueryTypes.hpp,src/query/QueryTypes.hpp,query,src/query/QueryTypes.hpp,7,all,,shared query envelope types limits and command context
+src/query/QueryJson.hpp,src/query/QueryJson.hpp,query,src/query/QueryJson.hpp,7,all,,query JSON envelope serialization helpers
+src/query/QueryJson.cpp,src/query/QueryJson.cpp,query,src/query/QueryJson.cpp,7,all,agni_query,query JSON envelope serialization helpers
+src/query/LanguageSelect.hpp,src/query/LanguageSelect.hpp,query,src/query/LanguageSelect.hpp,7,all,,read-only language mode selection from flags and manifest
+src/query/LanguageSelect.cpp,src/query/LanguageSelect.cpp,query,src/query/LanguageSelect.cpp,7,all,agni_query,read-only language mode selection from flags and manifest
+src/query/Bundle.hpp,src/query/Bundle.hpp,query,src/query/Bundle.hpp,7,all,,offline agent bundle discovery schema verification and loader
+src/query/Bundle.cpp,src/query/Bundle.cpp,query,src/query/Bundle.cpp,7,all,agni_query,offline agent bundle discovery schema verification and loader
+src/query/GuideCommand.hpp,src/query/GuideCommand.hpp,query,src/query/GuideCommand.hpp,7,all,,agni guide command implementation and AGENTS template output
+src/query/GuideCommand.cpp,src/query/GuideCommand.cpp,query,src/query/GuideCommand.cpp,7,all,agni_query,agni guide command implementation and AGENTS template output
+src/query/ExamplesCommand.hpp,src/query/ExamplesCommand.hpp,query,src/query/ExamplesCommand.hpp,7,all,,agni examples listing pagination and grouped file retrieval
+src/query/ExamplesCommand.cpp,src/query/ExamplesCommand.cpp,query,src/query/ExamplesCommand.cpp,7,all,agni_query,agni examples listing pagination and grouped file retrieval
+src/query/ExplainJson.hpp,src/query/ExplainJson.hpp,query,src/query/ExplainJson.hpp,7,all,,agni explain JSON envelope command wrapper with bundle links
+src/query/ExplainJson.cpp,src/query/ExplainJson.cpp,query,src/query/ExplainJson.cpp,7,all,agni_query,agni explain JSON envelope command wrapper with bundle links
+src/query/SymbolModel.hpp,src/query/SymbolModel.hpp,query,src/query/SymbolModel.hpp,7,all,,symbol API model structs and canonical JSON serialization
+src/query/SymbolModel.cpp,src/query/SymbolModel.cpp,query,src/query/SymbolModel.cpp,7,all,agni_query,symbol API model structs and canonical JSON serialization
+src/query/SymbolExtract.hpp,src/query/SymbolExtract.hpp,query,src/query/SymbolExtract.hpp,7,all,,checked-program and stdlib symbol API extraction
+src/query/SymbolExtract.cpp,src/query/SymbolExtract.cpp,query,src/query/SymbolExtract.cpp,7,all,agni_query,checked-program and stdlib symbol API extraction
+src/query/SymbolSearch.hpp,src/query/SymbolSearch.hpp,query,src/query/SymbolSearch.hpp,7,all,,symbol API ranking search and edit-distance suggestions
+src/query/SymbolSearch.cpp,src/query/SymbolSearch.cpp,query,src/query/SymbolSearch.cpp,7,all,agni_query,symbol API ranking search and edit-distance suggestions
+src/query/ApiCommand.hpp,src/query/ApiCommand.hpp,query,src/query/ApiCommand.hpp,7,all,,agni api command implementation and stdlib index emission
+src/query/ApiCommand.cpp,src/query/ApiCommand.cpp,query,src/query/ApiCommand.cpp,7,all,agni_query,agni api command implementation and stdlib index emission
+src/query/SearchCommand.hpp,src/query/SearchCommand.hpp,query,src/query/SearchCommand.hpp,7,all,,agni search command implementation with pagination
+src/query/SearchCommand.cpp,src/query/SearchCommand.cpp,query,src/query/SearchCommand.cpp,7,all,agni_query,agni search command implementation with pagination
+src/query/ProjectQuery.hpp,src/query/ProjectQuery.hpp,query,src/query/ProjectQuery.hpp,7,all,,read-only project workspace and dependency query context
+src/query/ProjectQuery.cpp,src/query/ProjectQuery.cpp,query,src/query/ProjectQuery.cpp,7,all,agni_query,read-only project workspace and dependency query context
+src/query/ContextCommand.hpp,src/query/ContextCommand.hpp,query,src/query/ContextCommand.hpp,7,all,,agni context command implementation
+src/query/ContextCommand.cpp,src/query/ContextCommand.cpp,query,src/query/ContextCommand.cpp,7,all,agni_query,agni context command implementation
