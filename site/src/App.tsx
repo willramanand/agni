@@ -1,14 +1,23 @@
 import { useEffect, useState } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { Footer } from "./components/Footer.tsx";
 import { Header } from "./components/Header.tsx";
 import { SearchModal } from "./components/SearchModal.tsx";
 import { ThemeProvider } from "./context/ThemeContext.tsx";
 import { DocsPage } from "./pages/DocsPage.tsx";
+import { EcosystemPage } from "./pages/EcosystemPage.tsx";
 import { ErrorsPage } from "./pages/ErrorsPage.tsx";
+import { ExamplesPage } from "./pages/ExamplesPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
 import { InstallPage } from "./pages/InstallPage.tsx";
+import { LearnPage } from "./pages/LearnPage.tsx";
+import { NotFoundPage } from "./pages/NotFoundPage.tsx";
+import { PlayPage } from "./pages/PlayPage.tsx";
+import { ReleasesPage } from "./pages/ReleasesPage.tsx";
 import { StdPage } from "./pages/StdPage.tsx";
+import { SupportPage } from "./pages/SupportPage.tsx";
+import { VersionedPage } from "./pages/VersionedPage.tsx";
+import { WhyAgniPage } from "./pages/WhyAgniPage.tsx";
 
 function Shell() {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -22,7 +31,9 @@ function Shell() {
         e.key === "/" &&
         !searchOpen &&
         document.activeElement?.tagName !== "INPUT" &&
-        document.activeElement?.tagName !== "TEXTAREA"
+        document.activeElement?.tagName !== "TEXTAREA" &&
+        document.activeElement?.tagName !== "SELECT" &&
+        !(document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable)
       ) {
         e.preventDefault();
         setSearchOpen(true);
@@ -45,7 +56,19 @@ function Shell() {
           <Route path="/std/*" element={<StdPage />} />
           <Route path="/errors" element={<ErrorsPage />} />
           <Route path="/errors/:code" element={<ErrorsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="/ecosystem" element={<EcosystemPage />} />
+          <Route path="/ecosystem/:slug" element={<EcosystemPage />} />
+          <Route path="/examples" element={<ExamplesPage />} />
+          <Route path="/examples/:slug" element={<ExamplesPage />} />
+          <Route path="/releases" element={<ReleasesPage />} />
+          <Route path="/releases/:version" element={<ReleasesPage />} />
+          <Route path="/support" element={<SupportPage />} />
+          <Route path="/learn" element={<LearnPage />} />
+          <Route path="/play" element={<PlayPage />} />
+          <Route path="/why" element={<WhyAgniPage />} />
+          <Route path="/v/:version" element={<VersionedPage />} />
+          <Route path="/v/:version/*" element={<VersionedPage />} />
+          <Route path="*" element={<NotFoundPage onOpenSearch={() => setSearchOpen(true)} />} />
         </Routes>
       </div>
       <Footer />

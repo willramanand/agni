@@ -84,6 +84,15 @@
   border: 1px solid var(--code-border);
 }
 
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 @media (forced-colors: active) {
   .agni-gradient-text {
     background: none;

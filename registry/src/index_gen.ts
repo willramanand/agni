@@ -100,6 +100,7 @@ export async function invalidatePackageEdgeCache(env: Env, pkgName: string): Pro
   const encoded = encodeURIComponent(pkgName);
   const urls = [
     `${apiBase}/api/v1/packages`,
+    `${apiBase}/api/v1/catalog.json`,
     `${apiBase}/api/v1/packages/${encoded}`,
     `${apiBase}/packages/${encoded}`,
     `${apiBase}/sitemap.xml`,

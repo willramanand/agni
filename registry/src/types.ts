@@ -12,6 +12,7 @@ export interface Env {
   SESSION_SECRET?: string;
   CF_CACHE_PURGE_TOKEN?: string;
   CF_ZONE_ID?: string;
+  TRUSTED_PUBLISHING_ENABLED?: string;
   ASSETS?: Fetcher | undefined;
   RL_PUBLIC?: RateLimitBinding | undefined;
   RL_AUTH?: RateLimitBinding | undefined;

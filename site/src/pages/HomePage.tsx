@@ -1,14 +1,47 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { ECOSYSTEM_GUIDES } from "../data/ecosystem.ts";
+import { CURRENT_RELEASE_VERSION } from "../data/releases.ts";
 import { DOC_GROUPS, DOC_MANIFEST } from "../generated/manifest.ts";
 import { highlightCode } from "../lib/highlight.tsx";
 
 const CODE_TABS = [
   {
+    id: "hello",
+    label: "Hello World",
+    file: "hello.agni",
+    docSlug: "20-io",
+    output: `hello\nx = 42, hex 002A`,
+    command: "agni run hello.agni",
+    code: `module demo::hello;
+
+import std::io;
+
+fn run() fails io::IoError {
+    let x: i32 = 42;
+    try io::println("hello");
+    try io::println($"x = {x}, hex {x:X4}");
+    return ok();
+}
+
+fn main(): i32 {
+    match run() {
+        ok() => {
+            return 0;
+        },
+        err(_) => {
+            return 1;
+        },
+    }
+}`,
+  },
+  {
     id: "ownership",
-    label: "Ownership & Borrow",
+    label: "Ownership",
     file: "buffer.agni",
     docSlug: "05-ownership",
+    output: "",
+    command: "agni check buffer.agni",
     code: `module demo::buffer;
 
 import std::collection::ArrayList;
@@ -36,6 +69,8 @@ fn head_slice(buf: &Buffer, n: usize): Slice<u8> from buf {
     label: "Checked Errors",
     file: "config.agni",
     docSlug: "09-errors",
+    output: "",
+    command: "agni check config.agni",
     code: `module demo::config;
 
 import std::fs;
@@ -66,9 +101,11 @@ fn load_port(path: StringView): u16 fails ConfigError {
   },
   {
     id: "async",
-    label: "Async & Concurrency",
+    label: "Async",
     file: "fetch.agni",
     docSlug: "26-async",
+    output: "",
+    command: "agni check fetch.agni",
     code: `module demo::fetch;
 
 import std::task;
@@ -95,6 +132,8 @@ async fn run_pipeline(): u32 fails FetchError {
     label: "Interfaces & const for",
     file: "serial.agni",
     docSlug: "27-annotations",
+    output: "",
+    command: "agni check serial.agni",
     code: `module demo::serial;
 
 import std::meta;
@@ -124,6 +163,8 @@ pub struct Header: Checksum {
     label: "C Interop",
     file: "ffi.agni",
     docSlug: "17-c-interop",
+    output: "Hello from Agni",
+    command: "agni run ffi.agni",
     code: `module demo::ffi;
 
 @link::name("puts")
@@ -156,20 +197,20 @@ const PILLARS = [
     linkLabel: "Read Errors & Safety →",
   },
   {
-    title: "Native LLVM Performance",
+    title: "Native LLVM Codegen & C Interop",
     body: "Compiles directly to native executables and libraries via LLVM with SIMD vectors, zero-cost generics, inline C interop, and predictable layout.",
     link: "/docs/12-targets",
     linkLabel: "Read Targets & Interop →",
   },
   {
-    title: "One command for files and projects",
-    body: "Use agni run hello.agni for one file or agni run for a package. Open agni ui to choose a project action with the keyboard or mouse.",
+    title: "One Command for Files and Projects",
+    body: "Run agni run hello.agni for a single file or agni run for a package. Open agni ui to pick project actions with keyboard or mouse.",
     link: "/docs/02-toolchain#terminal-menu",
     linkLabel: "Explore the terminal menu →",
   },
 ];
 
-export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => void }) {
+export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
   const [activeTab, setActiveTab] = useState(CODE_TABS[0]!);
   const [installOs, setInstallOs] = useState<"windows" | "unix">(() => {
     if (typeof navigator !== "undefined") {
@@ -199,23 +240,40 @@ export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => 
     <div>
       {/* Hero */}
       <section className="hero-grid border-b border-border-subtle">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-24">
-          <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
-            <div className="lg:col-span-6 space-y-6">
-              <div className="inline-flex items-center gap-2.5 rounded-full border border-border-subtle bg-surface-elevated px-3.5 py-1.5 text-xs font-mono text-text-secondary">
-                <img src="/agni-flame.svg" alt="" aria-hidden="true" className="h-4 w-4" />
-                <span>Agni Programming Language · .agni · Native LLVM</span>
+        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20">
+          <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
+            <div className="lg:col-span-6 space-y-5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="inline-flex items-center gap-2 rounded-full border border-border-subtle bg-surface-elevated px-3 py-1 text-xs font-mono text-text-secondary">
+                  <img src="/agni-flame.svg" alt="" aria-hidden="true" className="h-4 w-4" />
+                  <span>Agni · .agni · Native LLVM</span>
+                </div>
+                <Link
+                  to="/releases"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-agni-orange/40 bg-agni-orange/10 px-3 py-1 text-xs font-mono font-semibold text-agni-orange hover:bg-agni-orange/20 transition"
+                >
+                  <span>Current: v{CURRENT_RELEASE_VERSION}</span>
+                  <span aria-hidden="true">→</span>
+                </Link>
               </div>
 
-              <h1 className="font-display text-4xl sm:text-5xl lg:text-[54px] font-bold tracking-tight leading-[1.08] text-text-primary">
+              <h1 className="font-display text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-tight leading-[1.08] text-text-primary">
                 Systems programming,{" "}
                 <span className="agni-gradient-text">forged for clarity.</span>
               </h1>
 
               <p className="max-w-xl text-base sm:text-lg leading-relaxed text-text-secondary">
-                Agni is a compiled native language combining explicit ownership, ergonomic borrowing,
-                checked errors, and first-class C interop — backed by a fast LLVM toolchain and
-                sparse package registry.
+                Agni is a compiled native language with explicit ownership, clean borrowing, checked
+                errors, and first-class C interop — backed by LLVM codegen and the{" "}
+                <a
+                  href="https://pkg.agnilang.org"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-agni-orange hover:underline"
+                >
+                  pkg.agnilang.org
+                </a>{" "}
+                package registry.
               </p>
 
               {/* Quick Install Bar */}
@@ -280,21 +338,22 @@ export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => 
                   Language Tour
                 </Link>
                 <Link
-                  to="/std"
+                  to="/examples"
                   className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-3 text-sm font-medium text-text-secondary hover:border-agni-orange/60 hover:text-text-primary transition"
                 >
-                  Standard Library
+                  Examples
                 </Link>
-                <Link
-                  to="/errors"
+                <button
+                  type="button"
+                  onClick={onOpenSearch}
                   className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-3 text-sm font-medium text-text-secondary hover:border-agni-orange/60 hover:text-text-primary transition"
                 >
-                  Errors
-                </Link>
+                  Search docs &amp; pkgs
+                </button>
               </div>
             </div>
 
-            {/* Interactive Code Showcase */}
+            {/* Interactive Code Showcase with stdout */}
             <div className="lg:col-span-6 min-w-0">
               <div className="agni-gradient-border overflow-hidden rounded-2xl shadow-brand">
                 <div className="flex items-center gap-1 overflow-x-auto border-b border-neutral-700 bg-neutral-800 px-3 pt-2.5">
@@ -330,6 +389,19 @@ export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => 
                   <pre className="overflow-x-auto p-4 sm:p-5 font-mono text-xs sm:text-[13px] leading-relaxed text-neutral-100">
                     <code>{highlightCode(activeTab.code, "agni")}</code>
                   </pre>
+                  <div className="border-t border-neutral-800 bg-neutral-950/90 px-4 py-3 font-mono text-xs">
+                    <div className="text-neutral-400">
+                      <span className="text-agni-orange select-none">$ </span>
+                      <span>{activeTab.command}</span>
+                    </div>
+                    {activeTab.output ? (
+                      <pre className="mt-1.5 whitespace-pre-wrap text-emerald-300">
+                        {activeTab.output}
+                      </pre>
+                    ) : (
+                      <div className="mt-1.5 text-neutral-400">check passed (exit code 0)</div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -337,16 +409,106 @@ export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => 
         </div>
       </section>
 
+      {/* What can I build? — placed BEFORE the chapter directory */}
+      <section className="border-b border-border-subtle bg-surface-elevated/40">
+        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+          <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-widest text-agni-orange">
+                Ecosystem &amp; Frameworks
+              </div>
+              <h2 className="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-tight text-text-primary">
+                What can I build?
+              </h2>
+              <p className="mt-1.5 max-w-2xl text-sm text-text-secondary">
+                Official Agni packages cover web APIs, SQL databases, CLIs, desktop windowing,
+                typed UIX interfaces, and direct GPU rendering.
+              </p>
+            </div>
+            <Link
+              to="/ecosystem"
+              className="text-sm font-semibold text-agni-orange hover:text-agni-crimson transition shrink-0"
+            >
+              Browse all 25 official packages →
+            </Link>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {ECOSYSTEM_GUIDES.map((guide) => (
+              <div
+                key={guide.slug}
+                className="flex flex-col justify-between rounded-2xl border border-border-subtle bg-surface-elevated p-5 transition hover:-translate-y-0.5 hover:border-agni-orange/60"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-display text-lg font-bold text-text-primary">
+                      {guide.name}
+                    </h3>
+                    <span className="rounded bg-surface-muted px-2 py-0.5 font-mono text-[11px] text-text-secondary">
+                      {guide.category}
+                    </span>
+                  </div>
+                  <p className="mt-0.5 font-mono text-xs text-agni-orange">{guide.tagline}</p>
+                  <p className="mt-2.5 text-sm leading-relaxed text-text-secondary">
+                    {guide.description}
+                  </p>
+                </div>
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3 text-xs">
+                  <Link
+                    to={`/ecosystem/${guide.slug}`}
+                    className="font-semibold text-agni-orange hover:underline"
+                  >
+                    Read guide →
+                  </Link>
+                  <a
+                    href={guide.registryUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-mono text-text-muted hover:text-text-primary transition"
+                  >
+                    pkg.agnilang.org ↗
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-6 rounded-xl border border-border-subtle bg-surface px-4 py-3 text-xs leading-relaxed text-text-secondary">
+            <strong className="text-text-primary">Native SDK prerequisites:</strong>{" "}
+            Linking native executables requires LLVM 23 with MSVC Build Tools / Windows SDK on
+            Windows x64, or Clang 23 / LLD 23 / libc dev headers on Linux x64.{" "}
+            <Link
+              to="/docs/02-toolchain#optional-veyl-uix-projects"
+              className="font-medium text-agni-orange hover:underline"
+            >
+              Veyl UIX projects
+            </Link>{" "}
+            are optional external packages requiring a separately installed matched native SDK.{" "}
+            <Link to="/support" className="font-medium text-agni-orange hover:underline">
+              View support matrix →
+            </Link>
+          </div>
+        </div>
+      </section>
+
       {/* Core Pillars */}
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
-        <div className="mb-10 max-w-2xl">
-          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-text-primary">
-            Built for engineers coming from C, C++, and Rust
-          </h2>
-          <p className="mt-2 text-sm sm:text-base text-text-secondary">
-            Every design choice optimizes for predictable performance, fast compilation, and code
-            that stays legible at scale.
-          </p>
+      <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
+        <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="max-w-2xl">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-text-primary">
+              Built for engineers coming from C, C++, Rust, Go, and Zig
+            </h2>
+            <p className="mt-2 text-sm sm:text-base text-text-secondary">
+              Predictable layout, explicit resource lifetimes, and readable diagnostics across
+              small tools and larger native systems.
+            </p>
+          </div>
+          <Link
+            to="/why"
+            className="text-sm font-semibold text-agni-orange hover:underline shrink-0"
+          >
+            Compare tradeoffs →
+          </Link>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -374,7 +536,7 @@ export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => 
 
       {/* Complete Manual Book Overview */}
       <section className="border-y border-border-subtle bg-surface-elevated/40">
-        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
+        <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
           <div className="mb-10 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <div className="font-mono text-xs uppercase tracking-widest text-agni-orange">
@@ -436,7 +598,7 @@ export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => 
       </section>
 
       {/* Package Registry Callout */}
-      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6">
+      <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6">
         <div className="agni-gradient-border rounded-2xl p-6 sm:p-10">
           <div className="flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-4 sm:items-center">
@@ -461,13 +623,13 @@ export function HomePage({ onOpenSearch: _onOpenSearch }: { onOpenSearch: () => 
                   Find the current dependency declaration on each package page.
                 </p>
                 <p className="mt-3 text-sm text-text-secondary">
-                  <Link className="underline" to="/docs/02-toolchain#optional-veyl-uix-projects">
+                  <Link className="underline hover:text-agni-orange" to="/docs/02-toolchain#optional-veyl-uix-projects">
                     Set up a Veyl UIX project
                   </Link>
                   {" · "}
-                  <a className="underline" href="https://github.com/willramanand/agni/blob/main/CHANGELOG.md">
-                    Agni release notes
-                  </a>
+                  <Link className="underline hover:text-agni-orange" to="/releases">
+                    Release notes (v{CURRENT_RELEASE_VERSION})
+                  </Link>
                 </p>
               </div>
             </div>

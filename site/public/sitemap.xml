@@ -2,6 +2,13 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://agnilang.org/</loc></url>
   <url><loc>https://agnilang.org/install</loc></url>
+  <url><loc>https://agnilang.org/learn</loc></url>
+  <url><loc>https://agnilang.org/play</loc></url>
+  <url><loc>https://agnilang.org/ecosystem</loc></url>
+  <url><loc>https://agnilang.org/examples</loc></url>
+  <url><loc>https://agnilang.org/releases</loc></url>
+  <url><loc>https://agnilang.org/support</loc></url>
+  <url><loc>https://agnilang.org/why</loc></url>
   <url><loc>https://agnilang.org/docs</loc></url>
   <url><loc>https://agnilang.org/docs/01-tour</loc></url>
   <url><loc>https://agnilang.org/docs/02-toolchain</loc></url>
@@ -82,7 +89,10 @@
   <url><loc>https://agnilang.org/std/crypto/kdf/pbkdf2</loc></url>
   <url><loc>https://agnilang.org/std/crypto/kdf/scrypt</loc></url>
   <url><loc>https://agnilang.org/std/crypto/legacy</loc></url>
+  <url><loc>https://agnilang.org/std/crypto/mldsa</loc></url>
+  <url><loc>https://agnilang.org/std/crypto/mlkem</loc></url>
   <url><loc>https://agnilang.org/std/crypto/password</loc></url>
+  <url><loc>https://agnilang.org/std/crypto/pqc_internal</loc></url>
   <url><loc>https://agnilang.org/std/crypto/rsa</loc></url>
   <url><loc>https://agnilang.org/std/crypto/saslprep</loc></url>
   <url><loc>https://agnilang.org/std/crypto/saslprep_tables</loc></url>
@@ -94,6 +104,7 @@
   <url><loc>https://agnilang.org/std/crypto/x509/csr</loc></url>
   <url><loc>https://agnilang.org/std/crypto/x509/error</loc></url>
   <url><loc>https://agnilang.org/std/crypto/x509/generate</loc></url>
+  <url><loc>https://agnilang.org/std/crypto/x509/revocation</loc></url>
   <url><loc>https://agnilang.org/std/crypto/x509/sys</loc></url>
   <url><loc>https://agnilang.org/std/crypto/x509/system_roots</loc></url>
   <url><loc>https://agnilang.org/std/crypto/x509/verify</loc></url>
@@ -118,8 +129,11 @@
   <url><loc>https://agnilang.org/std/flags</loc></url>
   <url><loc>https://agnilang.org/std/fmt</loc></url>
   <url><loc>https://agnilang.org/std/fs</loc></url>
+  <url><loc>https://agnilang.org/std/fs/async_file</loc></url>
   <url><loc>https://agnilang.org/std/fs/debounce</loc></url>
   <url><loc>https://agnilang.org/std/fs/options</loc></url>
+  <url><loc>https://agnilang.org/std/fs/root</loc></url>
+  <url><loc>https://agnilang.org/std/fs/temp</loc></url>
   <url><loc>https://agnilang.org/std/fs/watch</loc></url>
   <url><loc>https://agnilang.org/std/hash</loc></url>
   <url><loc>https://agnilang.org/std/hash/crc32</loc></url>
@@ -150,6 +164,7 @@
   <url><loc>https://agnilang.org/std/http/websocket/server</loc></url>
   <url><loc>https://agnilang.org/std/http/websocket/transport</loc></url>
   <url><loc>https://agnilang.org/std/io</loc></url>
+  <url><loc>https://agnilang.org/std/io/bounded</loc></url>
   <url><loc>https://agnilang.org/std/io/buffered</loc></url>
   <url><loc>https://agnilang.org/std/io/error</loc></url>
   <url><loc>https://agnilang.org/std/io/stdio</loc></url>
@@ -160,6 +175,7 @@
   <url><loc>https://agnilang.org/std/json/error</loc></url>
   <url><loc>https://agnilang.org/std/json/file</loc></url>
   <url><loc>https://agnilang.org/std/json/reader</loc></url>
+  <url><loc>https://agnilang.org/std/json/stream_reader</loc></url>
   <url><loc>https://agnilang.org/std/json/typed</loc></url>
   <url><loc>https://agnilang.org/std/json/writer</loc></url>
   <url><loc>https://agnilang.org/std/log</loc></url>
@@ -175,8 +191,11 @@
   <url><loc>https://agnilang.org/std/memory</loc></url>
   <url><loc>https://agnilang.org/std/memory/alloc_ref</loc></url>
   <url><loc>https://agnilang.org/std/memory/arena</loc></url>
+  <url><loc>https://agnilang.org/std/memory/budget</loc></url>
   <url><loc>https://agnilang.org/std/memory/cleansing</loc></url>
   <url><loc>https://agnilang.org/std/memory/core</loc></url>
+  <url><loc>https://agnilang.org/std/memory/guarded</loc></url>
+  <url><loc>https://agnilang.org/std/memory/protected</loc></url>
   <url><loc>https://agnilang.org/std/memory/secret</loc></url>
   <url><loc>https://agnilang.org/std/memory/testing</loc></url>
   <url><loc>https://agnilang.org/std/meta</loc></url>
@@ -184,6 +203,7 @@
   <url><loc>https://agnilang.org/std/net/addr</loc></url>
   <url><loc>https://agnilang.org/std/net/async_tcp</loc></url>
   <url><loc>https://agnilang.org/std/net/async_tls</loc></url>
+  <url><loc>https://agnilang.org/std/net/dialer</loc></url>
   <url><loc>https://agnilang.org/std/net/dns</loc></url>
   <url><loc>https://agnilang.org/std/net/dns/config</loc></url>
   <url><loc>https://agnilang.org/std/net/dns/error</loc></url>
@@ -193,6 +213,7 @@
   <url><loc>https://agnilang.org/std/net/socket_abi</loc></url>
   <url><loc>https://agnilang.org/std/net/tcp</loc></url>
   <url><loc>https://agnilang.org/std/net/tls</loc></url>
+  <url><loc>https://agnilang.org/std/net/tls_policy</loc></url>
   <url><loc>https://agnilang.org/std/net/udp</loc></url>
   <url><loc>https://agnilang.org/std/net/unix</loc></url>
   <url><loc>https://agnilang.org/std/net/url</loc></url>
@@ -260,6 +281,7 @@
   <url><loc>https://agnilang.org/std/sync/mutex</loc></url>
   <url><loc>https://agnilang.org/std/sync/once</loc></url>
   <url><loc>https://agnilang.org/std/sync/rwlock</loc></url>
+  <url><loc>https://agnilang.org/std/sync/wait</loc></url>
   <url><loc>https://agnilang.org/std/sys/posix</loc></url>
   <url><loc>https://agnilang.org/std/sys/rt</loc></url>
   <url><loc>https://agnilang.org/std/sys/vendor/argon2</loc></url>
@@ -283,6 +305,7 @@
   <url><loc>https://agnilang.org/std/task/poll</loc></url>
   <url><loc>https://agnilang.org/std/task/reactor</loc></url>
   <url><loc>https://agnilang.org/std/task/scope</loc></url>
+  <url><loc>https://agnilang.org/std/task/semaphore</loc></url>
   <url><loc>https://agnilang.org/std/task/timer</loc></url>
   <url><loc>https://agnilang.org/std/task/waker</loc></url>
   <url><loc>https://agnilang.org/std/term</loc></url>

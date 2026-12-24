@@ -244,6 +244,48 @@ const routeMeta = {
       "Look up Agni errors, warnings, formatter diagnostics and runtime panics by code, with explanations and links to the manual.",
     kind: "article",
   },
+  "/ecosystem": {
+    title: "Ecosystem & Official Packages — Agni",
+    description:
+      "Explore official Agni packages for web APIs, SQL databases, CLIs, desktop UI, graphics, services, and networking.",
+    kind: "article",
+  },
+  "/examples": {
+    title: "Curated Examples — Agni",
+    description:
+      "Run verified Agni examples covering Hello World, values, structs, ownership, error handling, Weft, Warp, and Cord.",
+    kind: "article",
+  },
+  "/releases": {
+    title: "Releases — Agni",
+    description:
+      "Release notes, asset metadata, and snapshot status for published Agni toolchain versions.",
+    kind: "article",
+  },
+  "/support": {
+    title: "Platform & Feature Support Matrix — Agni",
+    description:
+      "Evidence levels for Agni platforms and language features across Windows x64, Linux x64, and cross-target checks.",
+    kind: "article",
+  },
+  "/learn": {
+    title: "Learn Agni — Guided Paths & Editor Setup",
+    description:
+      "Guided learning paths for first programs, CLIs, backends, desktop UI, and native interop, plus VS Code and Zed setup.",
+    kind: "article",
+  },
+  "/play": {
+    title: "Playground — Agni",
+    description:
+      "Edit vetted Agni snippets, inspect local CLI commands, and explore the F2 asynchronous check/run/format job contract.",
+    kind: "article",
+  },
+  "/why": {
+    title: "Why Agni? — Comparisons & Tradeoffs",
+    description:
+      "Honest comparisons of Agni against C/C++, Rust, Go, Zig, and C# without unmeasured performance claims.",
+    kind: "article",
+  },
 };
 
 for (const d of docs) {
@@ -303,6 +345,13 @@ fs.writeFileSync(path.join(outDir, "route-meta.ts"), routeMetaTs, "utf8");
 const urls = [
   "https://agnilang.org/",
   "https://agnilang.org/install",
+  "https://agnilang.org/learn",
+  "https://agnilang.org/play",
+  "https://agnilang.org/ecosystem",
+  "https://agnilang.org/examples",
+  "https://agnilang.org/releases",
+  "https://agnilang.org/support",
+  "https://agnilang.org/why",
   "https://agnilang.org/docs",
   ...docs.map((d) => `https://agnilang.org/docs/${d.slug}`),
   "https://agnilang.org/std",

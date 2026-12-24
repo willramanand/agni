@@ -1,4 +1,4 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import {
   createApiAuthRoutes,
@@ -9,14 +9,44 @@ import {
 } from "./auth.js";
 import { sha256TextHex } from "./blake3.js";
 import { handleConfigJson } from "./index_gen.js";
-import { createPackageRoutes, handleMyPackages } from "./publish.js";
+import {
+  handleCreateTrustedPublisher,
+  handleDeleteTrustedPublisher,
+  handleListTrustedPublishers,
+  handleOidcExchange,
+} from "./oidc.js";
+import {
+  handleAcceptInvitation,
+  handleAddOrgMember,
+  handleCreateInvitation,
+  handleCreateOrg,
+  handleListInvitations,
+  handleListOrgMembers,
+  handleListOrgs,
+  handlePackageAudit,
+  handleRemoveOrgMember,
+  handleTransferOwnership,
+} from "./orgs.js";
+import {
+  createPackageRoutes,
+  handleCatalogJson,
+  handleListAdvisories,
+  handleMyPackages,
+} from "./publish.js";
 import { enforceRateLimit, pruneExpiredState } from "./rate_limit.js";
-import { createDb, packages } from "./schema.js";
+import { extractReleaseMetadata, selectReleasePolicy } from "./release_policy.js";
+import { createDb, packages, versions } from "./schema.js";
+import { handleSourceFile, handleSourceList } from "./source_browser.js";
 import type { AppEnv, Env } from "./types.js";
 import { clientIp, computeWeakEtag, HttpError, jsonResponse, matchesIfNoneMatch } from "./types.js";
-import { handleAppJs, handleLogoPng, handleWebHome, handleWebPackage } from "./web.js";
-
-const PACKAGE_NAME_SYNTAX = /^[a-z][a-z0-9_-]{0,63}$/;
+import { validatePackageName, validateVersionString } from "./validate.js";
+import {
+  handleAppJs,
+  handleLogoPng,
+  handleWebHome,
+  handleWebPackage,
+  handleWebPackageVersion,
+} from "./web.js";
 
 function getDefaultCache(): Cache | null {
   try {
@@ -45,21 +75,27 @@ function escapeSeo(s: string): string {
     .replace(/>/g, "&gt;");
 }
 
-async function serveSpaAsset(request: Request, assets: Fetcher, seo?: PageSeo): Promise<Response> {
+async function serveSpaAsset(
+  request: Request,
+  assets: Fetcher,
+  seo?: PageSeo,
+  statusOverride?: number,
+): Promise<Response> {
   const assetResp = await assets.fetch(request);
   const contentType = assetResp.headers.get("content-type") ?? "";
   const headers = new Headers(assetResp.headers);
   headers.set("x-content-type-options", "nosniff");
+  const status = statusOverride ?? assetResp.status;
   if (contentType.includes("text/html")) {
     headers.set("content-security-policy", SPA_CSP);
     headers.set("x-frame-options", "DENY");
     headers.set("referrer-policy", "strict-origin-when-cross-origin");
     if (seo) {
       let html = await assetResp.text();
-      html = html.replace(/<title>[^<]*<\/title>/, `<title>${escapeSeo(seo.title)}</title>`);
+      html = html.replace(/<title>[^<]*<\/title>/, () => `<title>${escapeSeo(seo.title)}</title>`);
       html = html.replace(
         /<meta\s+name="description"[\s\S]*?\/>/,
-        `<meta name="description" content="${escapeSeo(seo.description)}" />`,
+        () => `<meta name="description" content="${escapeSeo(seo.description)}" />`,
       );
       const tags = [
         `<link rel="canonical" href="${escapeSeo(seo.canonical)}" />`,
@@ -72,24 +108,58 @@ async function serveSpaAsset(request: Request, assets: Fetcher, seo?: PageSeo): 
       if (seo.jsonLd) {
         tags.push(`<script type="application/ld+json">${JSON.stringify(seo.jsonLd).replace(/</g, "\\u003c")}</script>`);
       }
-      html = html.replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
+      html = html.replace("</head>", () => `    ${tags.join("\n    ")}\n  </head>`);
       headers.delete("content-length");
       headers.delete("etag");
       return new Response(request.method === "HEAD" ? null : html, {
-        status: assetResp.status,
-        statusText: assetResp.statusText,
+        status,
+        statusText: statusOverride === 404 ? "Not Found" : assetResp.statusText,
         headers,
       });
     }
   }
   return new Response(assetResp.body, {
-    status: assetResp.status,
-    statusText: assetResp.statusText,
+    status,
+    statusText: statusOverride === 404 ? "Not Found" : assetResp.statusText,
     headers,
   });
 }
 
+function isAuthCachePrivatePath(path: string): boolean {
+  return (
+    path.startsWith("/auth/") ||
+    path.startsWith("/api/v1/auth/") ||
+    path === "/api/v1/tokens" ||
+    path.startsWith("/api/v1/tokens/") ||
+    path === "/api/v1/me" ||
+    path.startsWith("/api/v1/me/") ||
+    path === "/api/v1/whoami" ||
+    path === "/api/v1/orgs" ||
+    path.startsWith("/api/v1/orgs/") ||
+    path.startsWith("/api/v1/invitations/") ||
+    path.startsWith("/api/v1/oidc/") ||
+    /^\/api\/v1\/packages\/[^/]+\/(invitations|transfer|audit|trusted-publishers)(\/|$)/.test(path)
+  );
+}
+
 export const app = new Hono<AppEnv>();
+
+app.use("*", async (c, next) => {
+  await next();
+  if (isAuthCachePrivatePath(c.req.path)) {
+    try {
+      c.res.headers.set("cache-control", "private, no-store");
+    } catch {
+      const cloned = new Headers(c.res.headers);
+      cloned.set("cache-control", "private, no-store");
+      c.res = new Response(c.res.body, {
+        status: c.res.status,
+        statusText: c.res.statusText,
+        headers: cloned,
+      });
+    }
+  }
+});
 
 app.get("/logo.png", (c) => handleLogoPng(c.env, c.req.raw));
 app.get("/favicon.ico", (c) => handleLogoPng(c.env, c.req.raw));
@@ -196,10 +266,48 @@ app.get("/healthz", async (c) => {
 
 app.route("/auth/github", createOAuthRoutes());
 app.route("/api/v1/auth", createApiAuthRoutes());
+app.get("/api/v1/catalog.json", handleCatalogJson);
+app.get("/api/v1/advisories", handleListAdvisories);
 app.get("/api/v1/whoami", handleWhoami);
 app.get("/api/v1/me", handleMe);
 app.get("/api/v1/me/packages", handleMyPackages);
 app.route("/api/v1/tokens", createTokenRoutes());
+app.get("/api/v1/orgs", handleListOrgs);
+app.post("/api/v1/orgs", handleCreateOrg);
+app.get("/api/v1/orgs/:slug/members", (c) => handleListOrgMembers(c, c.req.param("slug")));
+app.post("/api/v1/orgs/:slug/members", (c) => handleAddOrgMember(c, c.req.param("slug")));
+app.delete("/api/v1/orgs/:slug/members/:login", (c) =>
+  handleRemoveOrgMember(c, c.req.param("slug"), c.req.param("login")),
+);
+app.post("/api/v1/invitations/:token/accept", (c) =>
+  handleAcceptInvitation(c, c.req.param("token")),
+);
+app.post("/api/v1/oidc/exchange", handleOidcExchange);
+app.get("/api/v1/packages/:name/invitations", (c) =>
+  handleListInvitations(c, c.req.param("name")),
+);
+app.post("/api/v1/packages/:name/invitations", (c) =>
+  handleCreateInvitation(c, c.req.param("name")),
+);
+app.post("/api/v1/packages/:name/transfer", (c) =>
+  handleTransferOwnership(c, c.req.param("name")),
+);
+app.get("/api/v1/packages/:name/audit", (c) => handlePackageAudit(c, c.req.param("name")));
+app.get("/api/v1/packages/:name/trusted-publishers", (c) =>
+  handleListTrustedPublishers(c, c.req.param("name")),
+);
+app.post("/api/v1/packages/:name/trusted-publishers", (c) =>
+  handleCreateTrustedPublisher(c, c.req.param("name")),
+);
+app.delete("/api/v1/packages/:name/trusted-publishers/:id", (c) =>
+  handleDeleteTrustedPublisher(c, c.req.param("name"), c.req.param("id")),
+);
+app.get("/api/v1/packages/:name/versions/:version/source", (c) =>
+  handleSourceList(c, c.req.param("name"), c.req.param("version")),
+);
+app.get("/api/v1/packages/:name/versions/:version/source/*", (c) =>
+  handleSourceFile(c, c.req.param("name"), c.req.param("version")),
+);
 app.route("/api/v1/packages", createPackageRoutes());
 
 app.get("/", (c) => {
@@ -232,21 +340,133 @@ app.get("/app.js", (c) => {
   return handleAppJs();
 });
 
+async function servePackageVersionSpaRoute(
+  request: Request,
+  env: Env,
+  rawName: string,
+  rawVersion: string,
+): Promise<Response> {
+  if (!env.ASSETS) {
+    return handleWebPackageVersion(env, rawName, rawVersion);
+  }
+  let validName: string;
+  let validVersion: string;
+  try {
+    validName = validatePackageName(rawName).name;
+    validVersion = validateVersionString(rawVersion);
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 400) {
+      return serveSpaAsset(
+        request,
+        env.ASSETS,
+        {
+          title: "Version not found — Agni Package Registry",
+          description: "The requested package version was not found in the Agni Package Registry.",
+          canonical: `https://pkg.agnilang.org/packages/${encodeURIComponent(rawName)}/${encodeURIComponent(rawVersion)}`,
+        },
+        404,
+      );
+    }
+    throw err;
+  }
+
+  const db = createDb(env.DB);
+  const row = await db
+    .select({
+      name: packages.name,
+      pkgDescription: packages.description,
+      pkgRepository: packages.repository,
+      pkgLicense: packages.license,
+      version: versions.version,
+      manifestJson: versions.manifestJson,
+    })
+    .from(versions)
+    .innerJoin(packages, eq(packages.name, versions.packageName))
+    .where(and(eq(versions.packageName, validName), eq(versions.version, validVersion)))
+    .get();
+
+  const canonical = `https://pkg.agnilang.org/packages/${encodeURIComponent(validName)}/${encodeURIComponent(validVersion)}`;
+  if (!row) {
+    return serveSpaAsset(
+      request,
+      env.ASSETS,
+      {
+        title: `${validName} ${validVersion} not found — Agni Package Registry`,
+        description: `Version ${validVersion} of package ${validName} does not exist in pkg.agnilang.org.`,
+        canonical,
+      },
+      404,
+    );
+  }
+
+  const meta = extractReleaseMetadata(row.manifestJson);
+  const effectiveDesc =
+    meta.description.trim().length > 0
+      ? meta.description.trim().slice(0, 160)
+      : row.pkgDescription.trim().length > 0
+        ? row.pkgDescription.trim().slice(0, 160)
+        : `Install and explore ${row.name} ${row.version} for the Agni programming language on pkg.agnilang.org.`;
+  const repo = meta.valid ? meta.repository : row.pkgRepository;
+  const license = meta.valid ? meta.license : row.pkgLicense;
+
+  return serveSpaAsset(request, env.ASSETS, {
+    title: `${row.name} ${row.version} — Agni Package Registry`,
+    description: effectiveDesc,
+    canonical,
+    jsonLd: {
+      "@context": "https://schema.org",
+      "@type": "SoftwareSourceCode",
+      name: row.name,
+      version: row.version,
+      description: effectiveDesc,
+      url: canonical,
+      programmingLanguage: "Agni",
+      ...(repo ? { codeRepository: repo } : {}),
+      ...(license ? { license } : {}),
+    },
+  });
+}
+
+app.get("/packages/:name/:version/:tab", (c) =>
+  servePackageVersionSpaRoute(c.req.raw, c.env, c.req.param("name"), c.req.param("version")),
+);
+
+app.get("/packages/:name/:version", (c) =>
+  servePackageVersionSpaRoute(c.req.raw, c.env, c.req.param("name"), c.req.param("version")),
+);
+
 app.get("/packages/:name", async (c) => {
   if (c.env.ASSETS) {
     const pkgName = c.req.param("name");
-    if (!PACKAGE_NAME_SYNTAX.test(pkgName)) {
-      return serveSpaAsset(c.req.raw, c.env.ASSETS);
+    let validName: string | null = null;
+    try {
+      validName = validatePackageName(pkgName).name;
+    } catch {
+      validName = null;
     }
+    if (!validName) {
+      return serveSpaAsset(
+        c.req.raw,
+        c.env.ASSETS,
+        {
+          title: "Package not found — Agni Package Registry",
+          description: "The requested package was not found in the Agni Package Registry.",
+          canonical: `https://pkg.agnilang.org/packages/${encodeURIComponent(pkgName)}`,
+        },
+        404,
+      );
+    }
+
     const apiBase = c.env.API_BASE_URL.replace(/\/+$/, "");
     const cache = getDefaultCache();
-    const cacheKey = new Request(`${apiBase}/packages/${encodeURIComponent(pkgName)}`, { method: "GET" });
+    const cacheKey = new Request(`${apiBase}/packages/${encodeURIComponent(validName)}`, { method: "GET" });
     if (cache && c.req.method === "GET") {
       const cached = await cache.match(cacheKey).catch(() => undefined);
       if (cached) {
         return cached;
       }
     }
+
     const db = createDb(c.env.DB);
     const row = await db
       .select({
@@ -256,30 +476,61 @@ app.get("/packages/:name", async (c) => {
         license: packages.license,
       })
       .from(packages)
-      .where(eq(packages.name, pkgName))
+      .where(eq(packages.name, validName))
       .get();
-    const title = row ? `${row.name} — Agni Package Registry` : `${pkgName} — Agni Package Registry`;
+
+    const canonical = `https://pkg.agnilang.org/packages/${encodeURIComponent(validName)}`;
+    if (!row) {
+      return serveSpaAsset(
+        c.req.raw,
+        c.env.ASSETS,
+        {
+          title: `${validName} not found — Agni Package Registry`,
+          description: `Package ${validName} does not exist in pkg.agnilang.org.`,
+          canonical,
+        },
+        404,
+      );
+    }
+
+    const verRows = await db
+      .select({
+        version: versions.version,
+        yanked: versions.yanked,
+        manifestJson: versions.manifestJson,
+      })
+      .from(versions)
+      .where(eq(versions.packageName, validName))
+      .all();
+    const policy = selectReleasePolicy(verRows);
+    const selectedVer = policy.default_version
+      ? verRows.find((v) => v.version === policy.default_version)
+      : undefined;
+    const meta = extractReleaseMetadata(selectedVer?.manifestJson);
+
+    const rawDesc = meta.description.trim().length > 0 ? meta.description.trim() : row.description.trim();
     const description =
-      row && row.description.trim().length > 0
-        ? row.description.trim().slice(0, 160)
-        : `Install and explore the ${pkgName} package for the Agni programming language on pkg.agnilang.org.`;
-    const canonical = `https://pkg.agnilang.org/packages/${encodeURIComponent(pkgName)}`;
+      rawDesc.length > 0
+        ? rawDesc.slice(0, 160)
+        : `Install and explore the ${row.name} package for the Agni programming language on pkg.agnilang.org.`;
+    const repo = selectedVer && meta.valid ? meta.repository : row.repository;
+    const license = selectedVer && meta.valid ? meta.license : row.license;
+
     const rendered = await serveSpaAsset(c.req.raw, c.env.ASSETS, {
-      title,
+      title: `${row.name} — Agni Package Registry`,
       description,
       canonical,
-      jsonLd: row
-        ? {
-            "@context": "https://schema.org",
-            "@type": "SoftwareSourceCode",
-            name: row.name,
-            description,
-            url: canonical,
-            programmingLanguage: "Agni",
-            ...(row.repository ? { codeRepository: row.repository } : {}),
-            ...(row.license ? { license: row.license } : {}),
-          }
-        : undefined,
+      jsonLd: {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        name: row.name,
+        ...(policy.default_version ? { version: policy.default_version } : {}),
+        description,
+        url: canonical,
+        programmingLanguage: "Agni",
+        ...(repo ? { codeRepository: repo } : {}),
+        ...(license ? { license } : {}),
+      },
     });
     const headers = new Headers(rendered.headers);
     headers.set("cache-control", "public, max-age=300");

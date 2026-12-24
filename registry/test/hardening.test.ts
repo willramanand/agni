@@ -462,6 +462,9 @@ ext_dep = { version = "^1.0.0", registry = "https://other.example/index" }
       env.DB.prepare(
         "INSERT INTO rate_limits (bucket_key, window_start, count) VALUES ('rl_old', ?1, 5), ('rl_new', ?2, 1)",
       ).bind(nowSec - 49 * 3600, nowSec),
+      env.DB.prepare(
+        "INSERT INTO oidc_nonces (jti_hash, expires_at, consumed_at) VALUES ('n_exp', ?1, ?2), ('n_live', ?3, ?2)",
+      ).bind(nowSec - 10, nowSec - 60, nowSec + 600),
     ]);
     const pruned = await pruneExpiredState(db, nowSec);
     expect(pruned).toEqual({
@@ -469,6 +472,7 @@ ext_dep = { version = "^1.0.0", registry = "https://other.example/index" }
       deletedCodes: 1,
       deletedFlows: 1,
       deletedLimits: 1,
+      deletedNonces: 1,
     });
   });
 

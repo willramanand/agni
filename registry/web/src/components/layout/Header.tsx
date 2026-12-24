@@ -72,6 +72,18 @@ export function Header() {
             >
               Dashboard
             </NavLink>
+            <NavLink
+              to="/docs/publishing"
+              className={({ isActive }) =>
+                `rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                  isActive
+                    ? "bg-surface-muted text-text-primary"
+                    : "text-text-secondary hover:text-text-primary hover:bg-surface-muted/60"
+                }`
+              }
+            >
+              Docs
+            </NavLink>
           </nav>
         </div>
 
@@ -148,6 +160,18 @@ export function Header() {
           }
         >
           Dashboard
+        </NavLink>
+        <NavLink
+          to="/docs/publishing"
+          className={({ isActive }) =>
+            `rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              isActive
+                ? "bg-surface-muted text-text-primary"
+                : "text-text-secondary hover:text-text-primary"
+            }`
+          }
+        >
+          Docs
         </NavLink>
       </nav>
     </header>

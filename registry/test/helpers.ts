@@ -126,6 +126,17 @@ export async function buildPackageTarGz(entries: readonly TarBuildEntry[]): Prom
 export async function setupCleanDbAndStorage(): Promise<void> {
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM oidc_nonces"),
+    env.DB.prepare("DELETE FROM trusted_publishers"),
+    env.DB.prepare("DELETE FROM owner_invitations"),
+    env.DB.prepare("DELETE FROM org_members"),
+    env.DB.prepare("DELETE FROM organizations"),
+    env.DB.prepare("DELETE FROM audit_logs"),
+    env.DB.prepare("DELETE FROM advisories"),
+    env.DB.prepare("DELETE FROM package_deprecations"),
+    env.DB.prepare("DELETE FROM doc_builds"),
+    env.DB.prepare("DELETE FROM download_buckets"),
+    env.DB.prepare("DELETE FROM catalog_corrections"),
     env.DB.prepare("DELETE FROM audit_log"),
     env.DB.prepare("DELETE FROM rate_limits"),
     env.DB.prepare("DELETE FROM device_flows"),
