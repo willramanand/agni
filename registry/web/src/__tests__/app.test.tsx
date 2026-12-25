@@ -16,6 +16,7 @@ import { ThemeToggle } from "../components/ui/ThemeToggle.tsx";
 import { ThemeProvider } from "../context/ThemeContext.tsx";
 import { ToastProvider } from "../context/ToastContext.tsx";
 import { readmeUrl } from "../lib/readme.ts";
+import { isIndexablePackageTab, isPackageTab, PACKAGE_TABS } from "../lib/tabs.ts";
 
 interface MockRequestRecord {
   url: string;
@@ -1537,5 +1538,113 @@ describe("Agni Registry SPA", () => {
     expect(await screen.findByText(/No other packages in this registry depend on/i)).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Docs" }));
     expect(await screen.findByText("Generated documentation has not been built for this release.")).toBeInTheDocument();
+  });
+
+  it("renders Unknown package tab NotFound state for invalid tabs without falling back to overview", async () => {
+    expect(PACKAGE_TABS).toEqual([
+      "overview",
+      "docs",
+      "features",
+      "dependencies",
+      "dependents",
+      "versions",
+      "source",
+    ]);
+    expect(isIndexablePackageTab("overview")).toBe(true);
+    expect(isIndexablePackageTab("source")).toBe(false);
+    for (const badTab of ["bogus-tab", "security", "toString", "__proto__"]) {
+      expect(isPackageTab(badTab)).toBe(false);
+    }
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/v1/me")) return makeJsonResponse({}, 401);
+      return makeJsonResponse({}, 404);
+    });
+
+    for (const badTab of ["bogus-tab", "security", "toString"]) {
+      const { unmount } = renderApp(`/packages/weft/0.10.1/${badTab}`);
+      expect(await screen.findByRole("heading", { name: "Unknown package tab" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Open Overview" })).toHaveAttribute(
+        "href",
+        "/packages/weft/0.10.1/overview",
+      );
+      expect(screen.queryByRole("tab", { name: "Overview" })).not.toBeInTheDocument();
+      unmount();
+    }
+    expect(
+      fetchSpy.mock.calls.some(([input]) => String(input).includes("/api/v1/packages/")),
+    ).toBe(false);
+  });
+
+  it("marks non-official package external links rel='ugc noopener noreferrer' and official rel='noopener noreferrer'", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/v1/me")) return makeJsonResponse({}, 401);
+      if (url.endsWith("/api/v1/packages/community_pkg")) {
+        return makeJsonResponse({
+          package: {
+            name: "community_pkg",
+            canonical_name: "community_pkg",
+            description: "Community library",
+            repository: "https://example.org/community_pkg",
+            homepage: "https://example.org/docs",
+            license: "MIT",
+            official: false,
+            created_at: "2026-12-01T00:00:00.000Z",
+            updated_at: "2026-12-10T00:00:00.000Z",
+          },
+          owners: ["alice"],
+          versions: [
+            {
+              version: "1.0.0",
+              archive_sha256: "a".repeat(64),
+              tree_blake3: "b".repeat(64),
+              size_bytes: 100,
+              yanked: false,
+              yanked_reason: "",
+              published_at: "2026-12-10T00:00:00.000Z",
+            },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/packages/official_pkg")) {
+        return makeJsonResponse({
+          package: {
+            name: "official_pkg",
+            canonical_name: "official_pkg",
+            description: "Official library",
+            repository: "https://github.com/willramanand/agni-packages",
+            homepage: "https://agnilang.org/",
+            license: "MIT",
+            official: true,
+            created_at: "2026-12-01T00:00:00.000Z",
+            updated_at: "2026-12-10T00:00:00.000Z",
+          },
+          owners: ["agni-official"],
+          versions: [
+            {
+              version: "1.0.0",
+              archive_sha256: "a".repeat(64),
+              tree_blake3: "b".repeat(64),
+              size_bytes: 100,
+              yanked: false,
+              yanked_reason: "",
+              published_at: "2026-12-10T00:00:00.000Z",
+            },
+          ],
+        });
+      }
+      return makeJsonResponse({}, 404);
+    });
+
+    const first = renderApp("/packages/community_pkg");
+    const commRepo = await screen.findByRole("link", { name: "Source Repository" });
+    expect(commRepo).toHaveAttribute("rel", "ugc noopener noreferrer");
+    first.unmount();
+
+    renderApp("/packages/official_pkg");
+    const offRepo = await screen.findByRole("link", { name: "Source Repository" });
+    expect(offRepo).toHaveAttribute("rel", "noopener noreferrer");
   });
 });

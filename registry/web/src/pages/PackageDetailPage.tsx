@@ -35,18 +35,8 @@ import {
   isSafeHttpsUrl,
   isZeroMajor,
 } from "../lib/format.ts";
-
-const PACKAGE_TABS = [
-  "overview",
-  "docs",
-  "features",
-  "dependencies",
-  "dependents",
-  "versions",
-  "source",
-] as const;
-
-type PackageTab = (typeof PACKAGE_TABS)[number];
+import { isPackageTab, PACKAGE_TABS } from "../lib/tabs.ts";
+import type { PackageTab } from "../lib/tabs.ts";
 
 const TAB_LABELS: Record<PackageTab, string> = {
   overview: "Overview",
@@ -57,10 +47,6 @@ const TAB_LABELS: Record<PackageTab, string> = {
   versions: "Versions",
   source: "Source",
 };
-
-function isPackageTab(value: string | undefined): value is PackageTab {
-  return Boolean(value && (PACKAGE_TABS as readonly string[]).includes(value));
-}
 
 function advisorySeverityClasses(severity: string): string {
   const norm = severity.toLowerCase();
@@ -215,9 +201,10 @@ export function PackageDetailPage() {
   const navigate = useNavigate();
   const { data: me } = useMe();
   const isPinnedRoute = Boolean(urlVersion);
+  const invalidTab = Boolean(urlTab && !isPackageTab(urlTab));
 
-  const versionQuery = usePackageVersion(name, urlVersion ?? "");
-  const detailQuery = usePackageDetail(name, Boolean(name));
+  const versionQuery = usePackageVersion(name, invalidTab ? "" : urlVersion ?? "");
+  const detailQuery = usePackageDetail(name, Boolean(name && !invalidTab));
   const yankMutation = useYankVersion(name);
   const { pushToast } = useToast();
 
@@ -240,6 +227,36 @@ export function PackageDetailPage() {
     } catch {
       pushToast("Copy failed", "error");
     }
+  }
+
+  if (invalidTab) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6">
+        <Card className="p-10 space-y-4">
+          <h1 className="font-display text-2xl font-bold text-text-primary">Unknown package tab</h1>
+          <p className="text-sm text-text-secondary">
+            Tab <code className="font-mono text-text-primary">{urlTab}</code> is not valid for{" "}
+            <code className="font-mono text-text-primary">{name}</code>.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            {urlVersion ? (
+              <Link
+                to={`/packages/${encodeURIComponent(name)}/${encodeURIComponent(urlVersion)}/overview`}
+              >
+                <Button>Open Overview</Button>
+              </Link>
+            ) : (
+              <Link to={`/packages/${encodeURIComponent(name)}`}>
+                <Button>Open Package</Button>
+              </Link>
+            )}
+            <Link to="/packages">
+              <Button variant="secondary">Browse Directory</Button>
+            </Link>
+          </div>
+        </Card>
+      </div>
+    );
   }
 
   const primaryLoading = isPinnedRoute ? versionQuery.isLoading : detailQuery.isLoading;
@@ -421,7 +438,7 @@ export function PackageDetailPage() {
   const effectiveDescription = (isPinnedRoute ? versionData?.version.description : undefined) || pkg.description;
 
   const isOwner = Boolean(me && owners.includes(me.github_login));
-  const invalidTab = Boolean(urlTab && !isPackageTab(urlTab));
+  const externalLinkRel = pkg.official ? "noopener noreferrer" : "ugc noopener noreferrer";
   const activeTab: PackageTab = isPackageTab(urlTab)
     ? urlTab
     : hasReadme
@@ -491,36 +508,6 @@ export function PackageDetailPage() {
           pushToast("Version update failed", "error", err.message);
         },
       },
-    );
-  }
-
-  if (invalidTab) {
-    return (
-      <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6">
-        <Card className="p-10 space-y-4">
-          <h1 className="font-display text-2xl font-bold text-text-primary">Unknown package tab</h1>
-          <p className="text-sm text-text-secondary">
-            Tab <code className="font-mono text-text-primary">{urlTab}</code> is not valid for{" "}
-            <code className="font-mono text-text-primary">{pkg.name}</code>.
-          </p>
-          <div className="flex flex-wrap justify-center gap-3 pt-2">
-            {pinnedVersionForUrl ? (
-              <Link
-                to={`/packages/${encodeURIComponent(pkg.name)}/${encodeURIComponent(pinnedVersionForUrl)}/overview`}
-              >
-                <Button>Open Overview</Button>
-              </Link>
-            ) : (
-              <Link to={`/packages/${encodeURIComponent(pkg.name)}`}>
-                <Button>Open Package</Button>
-              </Link>
-            )}
-            <Link to="/packages">
-              <Button variant="secondary">Browse Directory</Button>
-            </Link>
-          </div>
-        </Card>
-      </div>
     );
   }
 
@@ -623,7 +610,7 @@ export function PackageDetailPage() {
                   <a
                     href={safeMigrationUrl}
                     target="_blank"
-                    rel="noreferrer noopener"
+                    rel={externalLinkRel}
                     className="inline-flex items-center gap-1 font-semibold underline underline-offset-2"
                   >
                     <span>Migration guide</span>
@@ -960,7 +947,7 @@ export function PackageDetailPage() {
                         <a
                           href={safeRepoUrl}
                           target="_blank"
-                          rel="noreferrer noopener"
+                          rel={externalLinkRel}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-text-primary hover:border-agni-orange/60 transition"
                         >
                           <span>Repository</span>
@@ -971,7 +958,7 @@ export function PackageDetailPage() {
                         <a
                           href={safeHomepageUrl}
                           target="_blank"
-                          rel="noreferrer noopener"
+                          rel={externalLinkRel}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-text-primary hover:border-agni-orange/60 transition"
                         >
                           <span>Homepage</span>
@@ -1324,7 +1311,7 @@ export function PackageDetailPage() {
                   <a
                     href={safeRepoUrl}
                     target="_blank"
-                    rel="noreferrer noopener"
+                    rel={externalLinkRel}
                     className="inline-flex items-center justify-between rounded-lg border border-border-subtle bg-surface px-3 py-2 text-xs font-medium text-text-primary hover:border-agni-orange/60 transition"
                   >
                     <span>Source Repository</span>
@@ -1335,7 +1322,7 @@ export function PackageDetailPage() {
                   <a
                     href={safeHomepageUrl}
                     target="_blank"
-                    rel="noreferrer noopener"
+                    rel={externalLinkRel}
                     className="inline-flex items-center justify-between rounded-lg border border-border-subtle bg-surface px-3 py-2 text-xs font-medium text-text-primary hover:border-agni-orange/60 transition"
                   >
                     <span>Homepage</span>

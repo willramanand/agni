@@ -95,6 +95,8 @@ async function purgeEdgeUrl(env: Env, url: string): Promise<void> {
   await purgeEdgeUrls(env, [url]);
 }
 
+export const HTML_SEO_CACHE_QUERY = "?v=seo2";
+
 export async function invalidatePackageEdgeCache(env: Env, pkgName: string): Promise<void> {
   const apiBase = env.API_BASE_URL.replace(/\/+$/, "");
   const encoded = encodeURIComponent(pkgName);
@@ -102,8 +104,14 @@ export async function invalidatePackageEdgeCache(env: Env, pkgName: string): Pro
     `${apiBase}/api/v1/packages`,
     `${apiBase}/api/v1/catalog.json`,
     `${apiBase}/api/v1/packages/${encoded}`,
+    `${apiBase}/`,
+    `${apiBase}/${HTML_SEO_CACHE_QUERY}`,
+    `${apiBase}/packages`,
+    `${apiBase}/packages${HTML_SEO_CACHE_QUERY}`,
     `${apiBase}/packages/${encoded}`,
+    `${apiBase}/packages/${encoded}${HTML_SEO_CACHE_QUERY}`,
     `${apiBase}/sitemap.xml`,
+    `${apiBase}/sitemap.xml${HTML_SEO_CACHE_QUERY}`,
   ];
   const cache = getDefaultCache();
   if (cache) {
