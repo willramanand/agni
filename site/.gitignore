@@ -2,3 +2,5 @@ node_modules/
 dist/
 src/generated/
 .wrangler/
+.ssr-build/
+build-reports/

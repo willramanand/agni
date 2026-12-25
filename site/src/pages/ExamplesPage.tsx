@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
+import { Breadcrumbs } from "../components/Breadcrumbs.tsx";
 import {
   CURATED_EXAMPLES,
   EXAMPLE_CATEGORIES,
+  LEGACY_EXAMPLE_ALIASES,
   REPO_CURATED_EXAMPLES,
   resolveExample,
   type CuratedExample,
@@ -10,6 +12,8 @@ import {
   type VerificationStatus,
 } from "../data/examples.ts";
 import { highlightCode } from "../lib/highlight.tsx";
+
+const GITHUB_REPO_BLOB_BASE = "https://github.com/willramanand/agni/blob/main";
 
 const STATUS_BADGES: Record<VerificationStatus, { label: string; className: string }> = {
   verified: {
@@ -134,13 +138,14 @@ function ExampleCard({ example }: { example: CuratedExample }) {
 
 export function ExamplesPage() {
   const { slug } = useParams();
+  const canonicalAlias =
+    slug && Object.prototype.hasOwnProperty.call(LEGACY_EXAMPLE_ALIASES, slug)
+      ? LEGACY_EXAMPLE_ALIASES[slug]
+      : undefined;
   const example = resolveExample(slug);
   const [selectedCategory, setSelectedCategory] = useState<ExampleCategoryId | "all">("all");
 
   useEffect(() => {
-    document.title = example
-      ? `${example.title} — Agni Examples`
-      : "Examples — Agni";
     window.scrollTo({ top: 0 });
   }, [example]);
 
@@ -157,9 +162,20 @@ export function ExamplesPage() {
     return EXAMPLE_CATEGORIES.filter((c) => c.id === selectedCategory);
   }, [selectedCategory]);
 
+  if (canonicalAlias) {
+    return <Navigate to={`/examples/${canonicalAlias}`} replace />;
+  }
+
   if (slug && !example) {
     return (
-      <main className="mx-auto max-w-4xl px-4 py-16 sm:px-6 space-y-4">
+      <main id="main-content" className="mx-auto max-w-4xl px-4 py-16 sm:px-6 space-y-4">
+        <Breadcrumbs
+          items={[
+            { label: "Agni", to: "/" },
+            { label: "Examples", to: "/examples" },
+            { label: slug },
+          ]}
+        />
         <h1 className="font-display text-3xl font-bold text-text-primary">Example not found</h1>
         <p className="text-sm text-text-secondary">
           No example matches <code className="font-mono">{slug}</code>.
@@ -181,14 +197,15 @@ export function ExamplesPage() {
     const nextEx = idx >= 0 && idx < sameCategory.length - 1 ? sameCategory[idx + 1] : null;
 
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 space-y-8">
+      <main id="main-content" className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 space-y-8">
         <div className="space-y-4">
-          <Link
-            to="/examples"
-            className="inline-flex items-center text-xs font-mono text-text-muted hover:text-agni-orange transition"
-          >
-            ← Back to Examples
-          </Link>
+          <Breadcrumbs
+            items={[
+              { label: "Agni", to: "/" },
+              { label: "Examples", to: "/examples" },
+              { label: example.title },
+            ]}
+          />
           <div className="flex flex-wrap items-center gap-2.5">
             {categoryMeta ? (
               <span className="rounded-full border border-agni-orange/35 bg-agni-orange/10 px-2.5 py-0.5 font-mono text-xs font-semibold text-agni-orange">
@@ -200,9 +217,18 @@ export function ExamplesPage() {
             >
               {badge.label}
             </span>
-            <span className="font-mono text-xs text-text-muted">
-              {example.relPath ?? example.filename}
-            </span>
+            {example.relPath ? (
+              <a
+                href={`${GITHUB_REPO_BLOB_BASE}/${example.relPath}`}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono text-xs text-text-muted hover:text-agni-orange transition"
+              >
+                {example.relPath} ↗
+              </a>
+            ) : (
+              <span className="font-mono text-xs text-text-muted">{example.filename}</span>
+            )}
           </div>
           <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-text-primary">
             {example.title}
@@ -333,7 +359,7 @@ export function ExamplesPage() {
   }
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 space-y-10">
+    <main id="main-content" className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 space-y-10">
       <section className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-agni-orange/35 bg-agni-orange/10 px-3 py-1 font-mono text-xs font-semibold text-agni-orange">

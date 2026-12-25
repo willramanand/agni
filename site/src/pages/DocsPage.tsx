@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Breadcrumbs } from "../components/Breadcrumbs.tsx";
 import { DocMarkdown } from "../components/DocMarkdown.tsx";
 import {
   DOC_GROUPS,
@@ -7,42 +8,88 @@ import {
   loadChapter,
   type DocChapter,
 } from "../generated/manifest.ts";
+import { useInitialRouteData } from "../lib/initial-data.tsx";
+
+const SPEC_URL = "https://github.com/willramanand/agni/blob/main/docs/Agni_Language_Spec.md";
 
 export function DocsPage() {
   const { slug } = useParams<{ slug?: string }>();
   const location = useLocation();
-  const activeSlug = slug || "01-tour";
+  const navigate = useNavigate();
+  const initialData = useInitialRouteData();
 
-  const [chapter, setChapter] = useState<DocChapter | null>(null);
-  const [loading, setLoading] = useState(true);
+  const ssrChapter =
+    slug && initialData?.pathname === `/docs/${slug}` && initialData.chapter
+      ? initialData.chapter
+      : null;
+
+  const [chapter, setChapter] = useState<DocChapter | null>(ssrChapter);
+  const [loading, setLoading] = useState(Boolean(slug && !ssrChapter));
+  const [loadError, setLoadError] = useState(false);
+  const [reloadToken, setReloadToken] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const currentIndex = DOC_MANIFEST.findIndex((d) => d.slug === activeSlug);
+  const activeSlug = slug ?? "";
+  const currentIndex = activeSlug ? DOC_MANIFEST.findIndex((d) => d.slug === activeSlug) : -1;
   const prevDoc = currentIndex > 0 ? DOC_MANIFEST[currentIndex - 1] : null;
   const nextDoc =
     currentIndex >= 0 && currentIndex < DOC_MANIFEST.length - 1
       ? DOC_MANIFEST[currentIndex + 1]
       : null;
 
+  // Redirect historic /docs#<heading> fragments only if they match Chapter 01 TOC.
   useEffect(() => {
+    if (slug || !location.hash) return;
+    const hashId = location.hash.slice(1);
+    const firstDoc = DOC_MANIFEST[0];
+    if (firstDoc && firstDoc.toc.some((item) => item.id === hashId)) {
+      navigate(`/docs/${firstDoc.slug}${location.hash}`, { replace: true });
+    }
+  }, [slug, location.hash, navigate]);
+
+  useEffect(() => {
+    if (!slug) {
+      setChapter(null);
+      setLoading(false);
+      setLoadError(false);
+      setMobileNavOpen(false);
+      return;
+    }
+
+    if (ssrChapter && ssrChapter.slug === slug && reloadToken === 0) {
+      setChapter(ssrChapter);
+      setLoading(false);
+      setLoadError(false);
+      return;
+    }
+
     let cancelled = false;
     setLoading(true);
+    setLoadError(false);
     setMobileNavOpen(false);
-    void loadChapter(activeSlug).then((loaded) => {
-      if (cancelled) return;
-      setChapter(loaded);
-      setLoading(false);
-      if (loaded) {
-        document.title = `${loaded.title} — Agni Technical Manual`;
-      }
-    });
+    loadChapter(slug)
+      .then((loaded) => {
+        if (cancelled) return;
+        setChapter(loaded);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setChapter(null);
+        setLoadError(true);
+        setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [activeSlug]);
+  }, [slug, ssrChapter, reloadToken]);
 
   useEffect(() => {
-    if (loading || (chapter && chapter.slug !== activeSlug)) return;
+    if (!slug) {
+      if (!location.hash) window.scrollTo({ top: 0 });
+      return;
+    }
+    if (loading || (chapter && chapter.slug !== slug)) return;
     if (location.hash) {
       const id = location.hash.slice(1);
       const el = document.getElementById(id);
@@ -52,7 +99,7 @@ export function DocsPage() {
       }
     }
     window.scrollTo({ top: 0 });
-  }, [loading, chapter, activeSlug, location.hash]);
+  }, [slug, loading, chapter, location.hash]);
 
   const sidebarContent = (
     <nav aria-label="Technical Manual chapters" className="space-y-5">
@@ -69,7 +116,14 @@ export function DocsPage() {
       </Link>
 
       <div className="px-2">
-        <div className="font-display text-sm font-bold text-text-primary">Technical Manual</div>
+        <Link
+          to="/docs"
+          className={`font-display text-sm font-bold transition ${
+            !slug ? "text-agni-orange" : "text-text-primary hover:text-agni-orange"
+          }`}
+        >
+          Technical Manual
+        </Link>
         <p className="mt-0.5 text-[11px] text-text-muted">
           Specification, semantics &amp; systems reference
         </p>
@@ -110,6 +164,94 @@ export function DocsPage() {
     </nav>
   );
 
+  // Dedicated index view for /docs
+  if (!slug) {
+    return (
+      <main id="main-content" className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 space-y-12">
+        <section className="space-y-5 border-b border-border-subtle pb-10">
+          <div className="inline-flex items-center gap-2 rounded-full border border-agni-orange/35 bg-agni-orange/10 px-3 py-1 font-mono text-xs font-semibold text-agni-orange">
+            Technical Manual · {DOC_MANIFEST.length} Chapters
+          </div>
+          <h1 className="font-display text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-text-primary">
+            Agni Technical Manual
+          </h1>
+          <p className="max-w-3xl text-base leading-relaxed text-text-secondary">
+            Task-oriented reference covering language semantics, ownership, borrowing, error
+            handling, toolchain flags, targets, unsafe memory, SIMD, and C interop. The normative
+            authority is{" "}
+            <a
+              href={SPEC_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-agni-orange hover:underline"
+            >
+              docs/Agni_Language_Spec.md ↗
+            </a>
+            . New to Agni? Start with the{" "}
+            <Link to="/tour" className="font-medium text-agni-orange hover:underline">
+              Language Tour
+            </Link>
+            .
+          </p>
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link to="/docs/01-tour" className="agni-btn-chamfer px-5 py-2.5 text-sm">
+              Read Chapter 01 — Overview &amp; Architecture
+            </Link>
+            <Link
+              to="/std"
+              className="inline-flex items-center rounded-xl border border-border-subtle bg-surface-elevated px-4 py-2.5 text-sm font-semibold text-text-primary hover:border-agni-orange/60 transition"
+            >
+              Standard Library Reference →
+            </Link>
+            <Link
+              to="/errors"
+              className="inline-flex items-center rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-sm font-medium text-text-secondary hover:border-agni-orange/60 hover:text-text-primary transition"
+            >
+              Diagnostics Encyclopedia →
+            </Link>
+          </div>
+        </section>
+
+        <div className="space-y-10">
+          {DOC_GROUPS.map((group) => {
+            const items = DOC_MANIFEST.filter((d) => d.group === group.id);
+            return (
+              <section key={group.id} className="space-y-4">
+                <h2 className="font-display text-xl font-bold text-text-primary border-b border-border-subtle pb-2">
+                  {group.title}
+                </h2>
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {items.map((doc) => (
+                    <Link
+                      key={doc.slug}
+                      to={`/docs/${doc.slug}`}
+                      className="group flex flex-col justify-between rounded-2xl border border-border-subtle bg-surface-elevated p-5 transition hover:-translate-y-0.5 hover:border-agni-orange/60"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2 font-mono text-xs text-text-muted">
+                          <span className="font-semibold text-agni-orange">
+                            {doc.num === "std" ? "STD" : `Ch. ${doc.num}`}
+                          </span>
+                          <span>{doc.readingMinutes} min read</span>
+                        </div>
+                        <h3 className="font-display text-base font-bold text-text-primary group-hover:text-agni-orange transition">
+                          {doc.title}
+                        </h3>
+                        <p className="text-xs leading-relaxed text-text-secondary line-clamp-3">
+                          {doc.summary}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      </main>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6">
       {/* Mobile chapter switcher */}
@@ -141,13 +283,37 @@ export function DocsPage() {
         </aside>
 
         {/* Main Chapter Content */}
-        <main className="min-w-0">
+        <main id="main-content" className="min-w-0">
           {loading ? (
             <div className="space-y-4 py-8">
               <div className="h-8 w-2/3 animate-pulse rounded-lg bg-surface-elevated" />
               <div className="h-4 w-full animate-pulse rounded bg-surface-elevated" />
               <div className="h-4 w-5/6 animate-pulse rounded bg-surface-elevated" />
               <div className="h-40 w-full animate-pulse rounded-xl bg-surface-elevated" />
+            </div>
+          ) : loadError ? (
+            <div className="rounded-2xl border border-border-subtle bg-surface-elevated p-10 text-center space-y-4">
+              <h1 className="font-display text-2xl font-bold text-text-primary">
+                Failed to load chapter
+              </h1>
+              <p className="text-sm text-text-secondary">
+                Could not load manual chapter <code>{activeSlug}</code>. Check your connection and try again.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setReloadToken((n) => n + 1)}
+                  className="agni-btn-chamfer px-5 py-2.5 text-sm"
+                >
+                  Retry
+                </button>
+                <a
+                  href={`/docs/${activeSlug}`}
+                  className="inline-flex items-center rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-sm font-medium text-text-primary hover:border-agni-orange/60 transition"
+                >
+                  Open full page
+                </a>
+              </div>
             </div>
           ) : !chapter ? (
             <div className="rounded-2xl border border-border-subtle bg-surface-elevated p-10 text-center">
@@ -157,12 +323,27 @@ export function DocsPage() {
               <p className="mt-2 text-sm text-text-secondary">
                 No manual chapter matches <code>{activeSlug}</code>.
               </p>
-              <Link to="/docs/01-tour" className="agni-btn-chamfer mt-6 px-5 py-2.5 text-sm">
-                Go to Chapter 01
-              </Link>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <Link to="/docs" className="agni-btn-chamfer px-5 py-2.5 text-sm">
+                  Manual index
+                </Link>
+                <Link
+                  to="/docs/01-tour"
+                  className="inline-flex items-center rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-sm font-medium text-text-primary hover:border-agni-orange/60 transition"
+                >
+                  Go to Chapter 01
+                </Link>
+              </div>
             </div>
           ) : (
             <>
+              <Breadcrumbs
+                items={[
+                  { label: "Agni", to: "/" },
+                  { label: "Technical Manual", to: "/docs" },
+                  { label: chapter.title },
+                ]}
+              />
               <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-mono text-text-muted">
                 <span className="rounded-md border border-agni-orange/35 bg-agni-orange/10 px-2 py-0.5 font-semibold text-agni-orange">
                   {chapter.num === "std" ? "Technical Manual · Reference" : `Technical Manual · Ch. ${chapter.num}`}

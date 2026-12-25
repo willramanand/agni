@@ -63,6 +63,9 @@ jobs:
           npm run typecheck
           npm run build
           npm test
+          npm run test:seo
+          test -s dist/__pages/home.html
+          test -s dist/__pages/404.html
           test -s dist/install.sh
           test -s dist/install.ps1
           grep -q 'optional-veyl-uix-projects' src/generated/manifest.ts
@@ -84,6 +87,14 @@ jobs:
         run: |
           npm test
           npx --no-install wrangler versions upload --dry-run --keep-vars
+      - name: Store SEO verification reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seo-reports
+          if-no-files-found: warn
+          retention-days: 5
+          path: site/build-reports
       - name: Store the checked sites
         uses: actions/upload-artifact@v4
         with:
@@ -165,6 +176,27 @@ jobs:
           (cd registry && npx --no-install wrangler d1 migrations apply agni-registry --remote)
           deploy_worker site agni-site
           deploy_worker registry agni-registry
-          for url in https://agnilang.org/docs/02-toolchain https://pkg.agnilang.org/ https://pkg.agnilang.org/healthz; do
-            curl --fail --silent --show-error --location --retry 4 --max-time 20 "$url" -o /dev/null
+          check_status() {
+            local url=$1 expected=$2 actual
+            actual=$(curl --silent --show-error --retry 4 --max-time 20 --output /dev/null --write-out '%{http_code}' "$url")
+            if [[ "$actual" != "$expected" ]]; then
+              echo "Smoke check failed for $url: expected HTTP $expected, got $actual" >&2
+              exit 1
+            fi
+          }
+          for url in \
+            https://agnilang.org/ \
+            https://agnilang.org/why \
+            https://agnilang.org/docs/02-toolchain \
+            https://agnilang.org/errors/E0202 \
+            https://agnilang.org/robots.txt \
+            https://agnilang.org/sitemap.xml \
+            https://pkg.agnilang.org/ \
+            https://pkg.agnilang.org/packages \
+            https://pkg.agnilang.org/docs/publishing \
+            https://pkg.agnilang.org/healthz; do
+            check_status "$url" 200
           done
+          check_status https://agnilang.org/examples/hello-world 301
+          check_status https://agnilang.org/nonexistent-smoke-check 404
+          check_status https://pkg.agnilang.org/nonexistent-smoke-check 404

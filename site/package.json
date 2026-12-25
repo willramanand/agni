@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "gen:releases": "node scripts/gen-release-snapshots.mjs",
-    "gen:docs": "node scripts/gen-examples.mjs && node scripts/gen-std-docs.mjs && node scripts/gen-errors.mjs && node scripts/gen-docs.mjs && node scripts/gen-release-snapshots.mjs",
+    "gen:docs": "node scripts/gen-examples.mjs && node scripts/gen-std-docs.mjs && node scripts/gen-errors.mjs && node scripts/gen-docs.mjs && node scripts/gen-release-snapshots.mjs && node scripts/gen-routes.mjs",
     "dev": "npm run gen:docs && vite",
-    "build": "npm run gen:docs && vite build",
+    "build": "npm run gen:docs && vite build && vite build --ssr src/entry-server.tsx --outDir .ssr-build && node scripts/prerender.mjs",
     "typecheck": "npm run gen:docs && tsc --noEmit",
     "test": "node scripts/test-site.mjs",
+    "test:seo": "node scripts/check-seo.mjs",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {

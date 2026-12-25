@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 type Theme = "dark" | "light";
 
@@ -9,29 +9,35 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue>({ theme: "dark", toggle: () => {} });
 
-function readInitialTheme(): Theme {
-  if (typeof document === "undefined") return "dark";
-  return document.documentElement.classList.contains("dark") ? "dark" : "light";
-}
-
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(readInitialTheme);
+  // Always start with deterministic "dark" so SSR markup and initial hydration match.
+  const [theme, setTheme] = useState<Theme>("dark");
+  const userToggledRef = useRef(false);
 
   useEffect(() => {
-    const root = document.documentElement;
+    // Sync from document class already set before paint by /theme-init.js without clobbering localStorage.
+    const detected: Theme = document.documentElement.classList.contains("dark") ? "dark" : "light";
+    setTheme((prev) => (prev === detected ? prev : detected));
+  }, []);
+
+  useEffect(() => {
+    if (!userToggledRef.current) return;
     if (theme === "dark") {
-      root.classList.add("dark");
+      document.documentElement.classList.add("dark");
     } else {
-      root.classList.remove("dark");
+      document.documentElement.classList.remove("dark");
     }
     try {
-      localStorage.setItem("agni-theme", theme);
+      localStorage.setItem("agni_theme", theme);
     } catch {
       // ignore storage errors
     }
   }, [theme]);
 
-  const toggle = () => setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  const toggle = () => {
+    userToggledRef.current = true;
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  };
 
   return <ThemeContext.Provider value={{ theme, toggle }}>{children}</ThemeContext.Provider>;
 }

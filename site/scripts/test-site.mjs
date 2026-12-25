@@ -24,11 +24,12 @@ import {
   checkVersionedPath,
   getReleaseSnapshot,
 } from "../src/generated/release-snapshots.ts";
+import { ROUTE_REDIRECTS } from "../src/generated/route-inventory.ts";
 import { ROUTE_META } from "../src/generated/route-meta.ts";
 import { TOUR_MANIFEST } from "../src/generated/tour-manifest.ts";
 import { REPO_EXAMPLES, REPO_EXAMPLE_CATEGORIES } from "../src/generated/repo-examples.ts";
 import { CURATED_EXAMPLES, EXAMPLE_BY_SLUG, resolveExample } from "../src/data/examples.ts";
-import { getReleaseEntry } from "../src/data/releases.ts";
+import { RELEASES, getReleaseEntry } from "../src/data/releases.ts";
 import { isKnownSpaRoute, sanitizeInternalSubPath } from "../worker/routes.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -386,7 +387,11 @@ describe("search ranking & safety", () => {
 });
 
 describe("worker route matcher", () => {
-  test("returns true for valid SPA routes", () => {
+  test("returns true for valid SPA routes and controlled redirects", () => {
+    const latestRelease = RELEASES[0].version;
+    const snapLatest = RELEASE_SNAPSHOTS[0].version;
+    const snapPrev = RELEASE_SNAPSHOTS[1]?.version ?? snapLatest;
+    const snapPrevStd = RELEASE_SNAPSHOTS[1]?.stdModules?.[0] ?? "collection";
     const valid = [
       "/",
       "/install",
@@ -400,44 +405,58 @@ describe("worker route matcher", () => {
       "/manual/05-ownership",
       "/std",
       "/std/collection",
-      "/std/task/timer",
       "/errors",
       "/errors/E0202",
       "/ecosystem",
       "/ecosystem/weft",
       "/examples",
+      "/examples/basics-hello",
       "/examples/hello-world",
       "/releases",
-      "/releases/0.9.0",
+      `/releases/${latestRelease}`,
       "/support",
       "/learn",
       "/play",
       "/why",
-      "/v/0.9.0",
-      "/v/0.9.0/docs/01-tour",
-      "/v/0.8.0/std/collection",
+      `/v/${snapLatest}`,
+      `/v/${snapLatest}/docs/01-tour`,
+      `/v/${snapPrev}/std/${snapPrevStd}`,
     ];
     for (const route of valid) {
       assert.equal(isKnownSpaRoute(route), true, `expected valid route: ${route}`);
     }
   });
 
-  test("returns false for unknown paths and encoded/double-slash bypass attempts", () => {
+  test("returns false for unknown paths, nonexistent slugs, and bypass attempts", () => {
+    const latestRelease = RELEASES[0].version;
     const invalid = [
       "/nonexistent",
       "/foo/bar",
       "/docs/a/b",
+      "/docs/nonexistent-chapter",
       "/tour/a/b",
+      "/tour/99-nonexistent",
       "/manual/a/b",
+      "/manual/99-nonexistent",
       "/install/extra",
+      "/std/nonexistent/deep",
       "/errors/a/b",
+      "/errors/E9999",
+      "/ecosystem/nonexistent",
       "/ecosystem/weft/extra",
+      "/examples/nonexistent",
       "/examples/a/b",
-      "/releases/0.9.0/extra",
+      "/releases/99.99.99",
+      `/releases/${latestRelease}/extra`,
       "/v/",
+      "/v/99.99.99",
+      "/v/toString",
       "/v/../secret",
       "/v/%2e%2e/secret",
-      "/v/0.9.0/%2fevil.com",
+      `/v/${latestRelease}/%2fevil.com`,
+      "/docs/__proto__",
+      "/examples/constructor",
+      "/__pages/home.html",
       "/docs/%2e%2e",
       "/docs/%2f%2fevil.com",
       "//docs/01-tour",
@@ -631,7 +650,7 @@ describe("Language Tour, Manual alias & repo-backed concise examples", () => {
     assert.equal(TOUR_MANIFEST[0].slug, "01-getting-started");
     assert.equal(TOUR_MANIFEST[11].slug, "12-cleanup-and-concurrency");
     assert.ok(ROUTE_META["/tour"], "missing /tour in ROUTE_META");
-    assert.ok(ROUTE_META["/manual"], "missing /manual in ROUTE_META");
+    assert.equal(ROUTE_REDIRECTS["/manual"], "/docs", "missing /manual -> /docs in ROUTE_REDIRECTS");
     assert.ok(
       ROUTE_META["/tour/01-getting-started"],
       "missing /tour/01-getting-started in ROUTE_META",

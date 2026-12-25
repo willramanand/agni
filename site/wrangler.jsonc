@@ -16,17 +16,8 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": [
-      "/",
-      "/install",
-      "/install/",
-      "/docs",
-      "/docs/*",
-      "/std",
-      "/std/*",
-      "/errors",
-      "/errors/*"
-    ]
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "run_worker_first": ["/*", "!/assets/*"]
   }
 }

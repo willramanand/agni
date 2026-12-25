@@ -1,13 +1,8 @@
-import { useEffect } from "react";
 import { Link } from "react-router-dom";
 
 export function NotFoundPage({ onOpenSearch }: { onOpenSearch: () => void }) {
-  useEffect(() => {
-    document.title = "Page Not Found — Agni";
-  }, []);
-
   return (
-    <main className="mx-auto max-w-3xl px-4 py-20 sm:px-6 text-center space-y-6">
+    <main id="main-content" className="mx-auto max-w-3xl px-4 py-20 sm:px-6 text-center space-y-6">
       <div className="inline-flex items-center gap-2 rounded-full border border-agni-orange/40 bg-agni-orange/10 px-3.5 py-1 font-mono text-xs font-semibold text-agni-orange">
         404 · Not Found
       </div>

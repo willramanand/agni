@@ -31,7 +31,6 @@ export function VersionedPage() {
   const presentInTag = pathCheck.status === "present";
 
   useEffect(() => {
-    document.title = `v${version} Snapshot — Agni`;
     window.scrollTo({ top: 0 });
   }, [version]);
 
@@ -43,7 +42,7 @@ export function VersionedPage() {
   return (
     <div>
       <SnapshotBanner version={version} targetPath={subPath} />
-      <main className="mx-auto max-w-4xl px-4 py-12 sm:px-6 space-y-6">
+      <main id="main-content" className="mx-auto max-w-4xl px-4 py-12 sm:px-6 space-y-6">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-2 rounded-full border border-border-subtle bg-surface-elevated px-3 py-1 font-mono text-xs text-text-secondary">

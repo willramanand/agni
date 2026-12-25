@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ECOSYSTEM_GUIDES } from "../data/ecosystem.ts";
 import { CURRENT_RELEASE_VERSION } from "../data/releases.ts";
@@ -212,19 +212,27 @@ const PILLARS = [
 
 export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
   const [activeTab, setActiveTab] = useState(CODE_TABS[0]!);
-  const [installOs, setInstallOs] = useState<"windows" | "unix">(() => {
-    if (typeof navigator !== "undefined") {
-      const ua = (navigator.userAgent || "").toLowerCase();
-      if (ua.includes("linux") || ua.includes("x11")) return "unix";
-    }
-    return "windows";
-  });
+  const [installOs, setInstallOs] = useState<"windows" | "unix">("windows");
+  const userSelectedOs = useRef(false);
   const [copiedCli, setCopiedCli] = useState(false);
+
+  useEffect(() => {
+    if (userSelectedOs.current || typeof navigator === "undefined") return;
+    const ua = (navigator.userAgent || "").toLowerCase();
+    if (ua.includes("linux") || ua.includes("x11")) {
+      setInstallOs("unix");
+    }
+  }, []);
 
   const installCmd =
     installOs === "windows"
       ? "irm https://agnilang.org/install.ps1 | iex"
       : "curl -fsSL https://agnilang.org/install.sh | sh";
+
+  function selectInstallOs(os: "windows" | "unix") {
+    userSelectedOs.current = true;
+    setInstallOs(os);
+  }
 
   async function copyCli() {
     try {
@@ -237,7 +245,7 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
   }
 
   return (
-    <div>
+    <main id="main-content">
       {/* Hero */}
       <section className="hero-grid border-b border-border-subtle">
         <div className="mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20">
@@ -245,7 +253,7 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
             <div className="lg:col-span-6 space-y-5">
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="inline-flex items-center gap-2 rounded-full border border-border-subtle bg-surface-elevated px-3 py-1 text-xs font-mono text-text-secondary">
-                  <img src="/agni-flame.svg" alt="" aria-hidden="true" className="h-4 w-4" />
+                  <img src="/agni-flame.svg" alt="" aria-hidden="true" width={16} height={16} className="h-4 w-4" />
                   <span>Agni · .agni · Native LLVM</span>
                 </div>
                 <Link
@@ -257,14 +265,20 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
                 </Link>
               </div>
 
-              <h1 className="font-display text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-tight leading-[1.08] text-text-primary">
-                Systems programming,{" "}
-                <span className="agni-gradient-text">forged for clarity.</span>
-              </h1>
+              <div className="space-y-2">
+                <h1 className="font-display text-4xl sm:text-5xl lg:text-[52px] font-bold tracking-tight leading-[1.08] text-text-primary">
+                  The Agni Programming Language
+                </h1>
+                <p className="font-display text-2xl sm:text-3xl font-bold tracking-tight leading-snug text-text-primary">
+                  Systems programming,{" "}
+                  <span className="agni-gradient-text">forged for clarity.</span>
+                </p>
+              </div>
 
               <p className="max-w-xl text-base sm:text-lg leading-relaxed text-text-secondary">
-                Agni is a compiled native language with explicit ownership, clean borrowing, checked
-                errors, and first-class C interop — backed by LLVM codegen and the{" "}
+                Agni is a systems programming language that compiles to native code with LLVM. The
+                compiler checks ownership, borrowing and error handling. You can call C libraries
+                directly from Agni, and find packages on the{" "}
                 <a
                   href="https://pkg.agnilang.org"
                   target="_blank"
@@ -277,54 +291,71 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
               </p>
 
               {/* Quick Install Bar */}
-              <div className="max-w-xl overflow-hidden rounded-xl border border-border-subtle bg-surface-elevated">
-                <div className="flex items-center justify-between border-b border-border-subtle px-3 py-1.5 text-[11px]">
-                  <div className="flex items-center gap-1">
+              <div className="max-w-xl space-y-2">
+                <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface-elevated">
+                  <div className="flex items-center justify-between border-b border-border-subtle px-3 py-1.5 text-[11px]">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => selectInstallOs("windows")}
+                        className={`rounded-md px-2 py-0.5 font-mono transition ${
+                          installOs === "windows"
+                            ? "bg-agni-orange/15 font-semibold text-agni-orange"
+                            : "text-text-muted hover:text-text-primary"
+                        }`}
+                      >
+                        PowerShell
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectInstallOs("unix")}
+                        className={`rounded-md px-2 py-0.5 font-mono transition ${
+                          installOs === "unix"
+                            ? "bg-agni-orange/15 font-semibold text-agni-orange"
+                            : "text-text-muted hover:text-text-primary"
+                        }`}
+                      >
+                        Linux x64
+                      </button>
+                    </div>
+                    <Link
+                      to="/install"
+                      className="font-mono text-[11px] text-text-muted hover:text-agni-orange transition"
+                    >
+                      All install options →
+                    </Link>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 px-4 py-2.5 font-mono text-xs sm:text-sm">
+                    <div className="flex items-center gap-2.5 min-w-0 overflow-x-auto">
+                      <span className="select-none font-bold text-agni-orange">
+                        {installOs === "windows" ? ">" : "$"}
+                      </span>
+                      <code className="whitespace-nowrap text-text-primary">{installCmd}</code>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => setInstallOs("windows")}
-                      className={`rounded-md px-2 py-0.5 font-mono transition ${
-                        installOs === "windows"
-                          ? "bg-agni-orange/15 font-semibold text-agni-orange"
-                          : "text-text-muted hover:text-text-primary"
-                      }`}
+                      onClick={() => void copyCli()}
+                      className="shrink-0 rounded-lg border border-border-subtle bg-surface px-2.5 py-1 text-xs font-sans font-medium text-text-secondary hover:border-agni-orange hover:text-text-primary transition"
                     >
-                      PowerShell
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setInstallOs("unix")}
-                      className={`rounded-md px-2 py-0.5 font-mono transition ${
-                        installOs === "unix"
-                          ? "bg-agni-orange/15 font-semibold text-agni-orange"
-                          : "text-text-muted hover:text-text-primary"
-                      }`}
-                    >
-                      Linux x64
+                      {copiedCli ? "Copied" : "Copy"}
                     </button>
                   </div>
-                  <Link
-                    to="/install"
-                    className="font-mono text-[11px] text-text-muted hover:text-agni-orange transition"
-                  >
-                    All install options →
-                  </Link>
                 </div>
-                <div className="flex items-center justify-between gap-3 px-4 py-2.5 font-mono text-xs sm:text-sm">
-                  <div className="flex items-center gap-2.5 min-w-0 overflow-x-auto">
-                    <span className="select-none font-bold text-agni-orange">
-                      {installOs === "windows" ? ">" : "$"}
-                    </span>
-                    <code className="whitespace-nowrap text-text-primary">{installCmd}</code>
+                <details className="rounded-lg border border-border-subtle/80 bg-surface-elevated/60 px-3 py-1.5 text-xs text-text-secondary">
+                  <summary className="cursor-pointer font-mono text-[11px] text-text-muted hover:text-text-primary">
+                    Commands for both platforms (Windows &amp; Linux x64)
+                  </summary>
+                  <div className="mt-2 space-y-1.5 pb-1 font-mono text-[11px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-text-muted">Windows PowerShell:</span>
+                      <code className="text-text-primary">irm https://agnilang.org/install.ps1 | iex</code>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-text-muted">Linux x64:</span>
+                      <code className="text-text-primary">curl -fsSL https://agnilang.org/install.sh | sh</code>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void copyCli()}
-                    className="shrink-0 rounded-lg border border-border-subtle bg-surface px-2.5 py-1 text-xs font-sans font-medium text-text-secondary hover:border-agni-orange hover:text-text-primary transition"
-                  >
-                    {copiedCli ? "Copied" : "Copy"}
-                  </button>
-                </div>
+                </details>
               </div>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -335,13 +366,13 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
                   to="/tour"
                   className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface-elevated px-5 py-3 text-sm font-semibold text-text-primary hover:border-agni-orange/60 transition"
                 >
-                  Language Tour
+                  Take the language tour
                 </Link>
                 <Link
-                  to="/examples"
+                  to="/examples/basics-hello"
                   className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-3 text-sm font-medium text-text-secondary hover:border-agni-orange/60 hover:text-text-primary transition"
                 >
-                  Examples
+                  See Hello World
                 </Link>
                 <button
                   type="button"
@@ -664,12 +695,16 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
                 src="/agni-registry-light.svg"
                 alt=""
                 aria-hidden="true"
+                width={56}
+                height={56}
                 className="block dark:hidden h-14 w-14 shrink-0 object-contain"
               />
               <img
                 src="/agni-registry-dark.svg"
                 alt=""
                 aria-hidden="true"
+                width={56}
+                height={56}
                 className="hidden dark:block h-14 w-14 shrink-0 object-contain"
               />
               <div>
@@ -703,6 +738,6 @@ export function HomePage({ onOpenSearch }: { onOpenSearch: () => void }) {
           </div>
         </div>
       </section>
-    </div>
+    </main>
   );
 }

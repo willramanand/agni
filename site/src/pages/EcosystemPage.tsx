@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { Breadcrumbs } from "../components/Breadcrumbs.tsx";
 import { PINNED_CATALOG } from "../data/catalog.ts";
 import {
   ECOSYSTEM_GUIDES,
@@ -16,15 +17,19 @@ export function EcosystemPage() {
   const guide = slug ? ECOSYSTEM_GUIDE_BY_SLUG[slug] : undefined;
 
   useEffect(() => {
-    document.title = guide
-      ? `${guide.name} — Agni Ecosystem`
-      : "Ecosystem & Official Packages — Agni";
     window.scrollTo({ top: 0 });
   }, [guide]);
 
   if (slug && !guide) {
     return (
-      <main className="mx-auto max-w-4xl px-4 py-16 sm:px-6 space-y-4">
+      <main id="main-content" className="mx-auto max-w-4xl px-4 py-16 sm:px-6 space-y-4">
+        <Breadcrumbs
+          items={[
+            { label: "Agni", to: "/" },
+            { label: "Ecosystem", to: "/ecosystem" },
+            { label: slug },
+          ]}
+        />
         <h1 className="font-display text-3xl font-bold text-text-primary">
           Ecosystem guide not found
         </h1>
@@ -51,14 +56,15 @@ export function EcosystemPage() {
 
   if (guide) {
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 space-y-10">
+      <main id="main-content" className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 space-y-10">
         <div className="space-y-4">
-          <Link
-            to="/ecosystem"
-            className="inline-flex items-center text-xs font-mono text-text-muted hover:text-agni-orange transition"
-          >
-            ← Back to Ecosystem
-          </Link>
+          <Breadcrumbs
+            items={[
+              { label: "Agni", to: "/" },
+              { label: "Ecosystem", to: "/ecosystem" },
+              { label: guide.name },
+            ]}
+          />
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="rounded bg-agni-orange/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-agni-orange">
               {guide.category}
@@ -234,7 +240,7 @@ export function EcosystemPage() {
       : PINNED_CATALOG.packages.filter((p) => p.category === selectedCategory);
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 space-y-12">
+    <main id="main-content" className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-14 space-y-12">
       <section className="space-y-4">
         <div className="inline-flex items-center gap-2 rounded-full border border-agni-orange/35 bg-agni-orange/10 px-3 py-1 font-mono text-xs font-semibold text-agni-orange">
           Agni Ecosystem · {PINNED_CATALOG.packages.length} Official Packages

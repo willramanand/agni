@@ -32,7 +32,7 @@ const LEARNING_PATHS = [
     duration: "~45 min",
     summary: "Combine async handlers, Weft routing, Warp typed SQL, and explicit error contracts.",
     steps: [
-      { label: "Error Handling example", to: "/examples/error-handling" },
+      { label: "Error Handling example", to: "/examples/errors-fails-try" },
       { label: "Weft web framework guide", to: "/ecosystem/weft" },
       { label: "Warp SQL guide", to: "/ecosystem/warp" },
       { label: "Ch. 26 · Async & Concurrency", to: "/docs/26-async" },
@@ -56,7 +56,7 @@ const LEARNING_PATHS = [
     duration: "~40 min",
     summary: "Call C libraries safely, generate bindings with libclang, and inspect memory layouts.",
     steps: [
-      { label: "Ownership & Borrowing example", to: "/examples/ownership" },
+      { label: "Ownership & Borrowing example", to: "/examples/memory-ownership-move" },
       { label: "Ch. 14 · Unsafe & Raw Memory", to: "/docs/14-unsafe-raw-memory" },
       { label: "Ch. 17 · C Interop", to: "/docs/17-c-interop" },
       { label: "Ch. 25 · Native Interop", to: "/docs/25-native-interop" },
@@ -85,12 +85,11 @@ const FAQS = [
 
 export function LearnPage() {
   useEffect(() => {
-    document.title = "Learn Agni — Guided Paths & Editor Setup";
     window.scrollTo({ top: 0 });
   }, []);
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 space-y-12">
+    <main id="main-content" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 space-y-12">
       <section className="space-y-4">
         <div className="inline-flex items-center gap-2 rounded-full border border-agni-orange/35 bg-agni-orange/10 px-3 py-1 font-mono text-xs font-semibold text-agni-orange">
           Learn Agni

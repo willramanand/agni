@@ -7,6 +7,7 @@
 **Agni** is a systems programming language built on LLVM/Clang 23 and distributed under the [MIT License](LICENSE).
 The `agni` executable checks types, ownership, borrowing and error handling. It also builds native programs,
 manages packages, formats source and runs the language server.
+Explore the [Agni programming language](https://agnilang.org/), take the [tour](https://agnilang.org/tour) or [install the toolchain](https://agnilang.org/install).
 
 The [language specification](docs/Agni_Language_Spec.md) is the normative authority. New to Agni? Start with the [Language Tour](docs/tour/README.md) or browse the [concise feature examples](examples/README.md). For deep technical reference and API lookup, see the [Technical Manual](docs/manual/README.md), [Agent Guide](docs/agents/agni-for-agents.md), [Standard Library Index](docs/std-index.md), [decision index](docs/ledger.md), and [historical designs](docs/history.md).
 

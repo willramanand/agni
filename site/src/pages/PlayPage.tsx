@@ -67,7 +67,6 @@ export function PlayPage() {
   const lineCount = useMemo(() => Math.max(1, source.split("\n").length), [source]);
 
   useEffect(() => {
-    document.title = "Playground — Agni";
     window.scrollTo({ top: 0 });
   }, []);
 
@@ -174,10 +173,10 @@ export function PlayPage() {
           : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200";
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 space-y-6">
+    <main id="main-content" className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-10 space-y-6">
       <header className="space-y-3">
         <div className="inline-flex items-center gap-2 rounded-full border border-agni-orange/35 bg-agni-orange/10 px-3 py-1 font-mono text-xs font-semibold text-agni-orange">
-          F1 Shell · F2 Job Contract
+          Local CLI Workflow · Sandbox Preview
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -185,8 +184,10 @@ export function PlayPage() {
               Agni <span className="agni-gradient-text">Playground</span>
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-text-secondary">
-              Edit vetted Agni snippets, inspect local CLI commands, and preview the F2 asynchronous
-              check/run/format job contract.
+              Edit vetted Agni snippets and copy ready-to-run local CLI commands for{" "}
+              <code className="font-mono text-xs">agni check</code>,{" "}
+              <code className="font-mono text-xs">agni run</code>, and{" "}
+              <code className="font-mono text-xs">agni fmt</code>.
             </p>
           </div>
           <Link
@@ -203,14 +204,14 @@ export function PlayPage() {
         className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs sm:text-sm text-text-primary"
       >
         <p className="font-semibold text-amber-800 dark:text-amber-200">
-          Remote execution disabled pending F2 sandbox isolation
+          Remote execution is not enabled yet
         </p>
         <p className="mt-1 text-text-secondary">
-          This build keeps <code className="font-mono text-xs">runnerEnabled: false</code>.
-          Clicking Check, Run, or Format returns an honest{" "}
-          <code className="font-mono text-xs">unavailable</code> job status with{" "}
-          <code className="font-mono text-xs">isLiveExecution: false</code> — precomputed example
-          output is never presented as a live execution result.
+          This build runs without a remote compiler sandbox (
+          <code className="font-mono text-xs">runnerEnabled: false</code>). Clicking Check, Run,
+          or Format returns an honest <code className="font-mono text-xs">unavailable</code> status
+          with <code className="font-mono text-xs">isLiveExecution: false</code> — example output is
+          never presented as a live execution result.
         </p>
       </div>
 
@@ -474,8 +475,8 @@ export function PlayPage() {
               ) : !clientError ? (
                 <p className="text-text-secondary leading-relaxed">
                   Select <strong>Check</strong>, <strong>Run</strong>, or <strong>Format</strong>{" "}
-                  to test the F2 job contract. Because remote execution is disabled in this build,
-                  no code runs in the browser and no fake stdout is displayed.
+                  to test the asynchronous runner contract. Because remote execution is disabled in
+                  this build, no code runs in the browser and no fake stdout is displayed.
                 </p>
               ) : null}
             </div>

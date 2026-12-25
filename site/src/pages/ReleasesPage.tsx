@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { Breadcrumbs } from "../components/Breadcrumbs.tsx";
 import {
   CURRENT_RELEASE_VERSION,
   RELEASES,
@@ -13,15 +14,19 @@ export function ReleasesPage() {
   const release = version ? getReleaseEntry(version) : undefined;
 
   useEffect(() => {
-    document.title = release
-      ? `${release.label} — Agni Releases`
-      : "Releases & Roadmap — Agni";
     window.scrollTo({ top: 0 });
   }, [release]);
 
   if (version && !release) {
     return (
-      <main className="mx-auto max-w-4xl px-4 py-16 sm:px-6 space-y-4">
+      <main id="main-content" className="mx-auto max-w-4xl px-4 py-16 sm:px-6 space-y-4">
+        <Breadcrumbs
+          items={[
+            { label: "Agni", to: "/" },
+            { label: "Releases", to: "/releases" },
+            { label: `v${version}` },
+          ]}
+        />
         <h1 className="font-display text-3xl font-bold text-text-primary">
           Release v{version} not found in this snapshot
         </h1>
@@ -50,15 +55,16 @@ export function ReleasesPage() {
     const isCurrent = release.status === "current-snapshot";
     const snapshot = getReleaseSnapshot(release.version);
     return (
-      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 space-y-8">
+      <main id="main-content" className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 space-y-8">
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link
-              to="/releases"
-              className="inline-flex items-center text-xs font-mono text-text-muted hover:text-agni-orange transition"
-            >
-              ← Back to Releases
-            </Link>
+            <Breadcrumbs
+              items={[
+                { label: "Agni", to: "/" },
+                { label: "Releases", to: "/releases" },
+                { label: `v${release.version}` },
+              ]}
+            />
             <label className="flex items-center gap-2 text-xs text-text-muted">
               <span>Version:</span>
               <select
@@ -112,10 +118,12 @@ export function ReleasesPage() {
               Full CHANGELOG entry ↗
             </a>
             <Link
-              to={`/v/${release.version}/docs`}
+              to={snapshot ? `/v/${release.version}/docs` : `/v/${release.version}`}
               className="inline-flex items-center rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-sm font-medium text-text-secondary hover:border-agni-orange/60 hover:text-text-primary transition"
             >
-              Browse v{release.version} snapshot index →
+              {snapshot
+                ? `Browse v${release.version} snapshot index →`
+                : `View v${release.version} overview →`}
             </Link>
           </div>
         </div>
@@ -226,7 +234,7 @@ export function ReleasesPage() {
   }
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 space-y-10">
+    <main id="main-content" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14 space-y-10">
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex items-center gap-2 rounded-full border border-agni-orange/35 bg-agni-orange/10 px-3 py-1 font-mono text-xs font-semibold text-agni-orange">
@@ -319,10 +327,10 @@ export function ReleasesPage() {
                     Release details →
                   </Link>
                   <Link
-                    to={`/v/${rel.version}/docs`}
+                    to={snap ? `/v/${rel.version}/docs` : `/v/${rel.version}`}
                     className="text-xs font-mono text-text-secondary hover:text-agni-orange transition"
                   >
-                    /v/{rel.version}/docs →
+                    {snap ? `/v/${rel.version}/docs →` : `/v/${rel.version} →`}
                   </Link>
                   <a
                     href={rel.releaseUrl}
