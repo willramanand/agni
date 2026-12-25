@@ -6,7 +6,12 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppRoutes } from "../App.tsx";
 import type { ApiTokenSummary } from "../api/types.ts";
-import { getPackageVersionSourceFile, setCsrfToken } from "../api/client.ts";
+import {
+  getPackageDetail,
+  getPackageVersion,
+  getPackageVersionSourceFile,
+  setCsrfToken,
+} from "../api/client.ts";
 import { ThemeToggle } from "../components/ui/ThemeToggle.tsx";
 import { ThemeProvider } from "../context/ThemeContext.tsx";
 import { ToastProvider } from "../context/ToastContext.tsx";
@@ -1264,5 +1269,273 @@ describe("Agni Registry SPA", () => {
     expect(() => getPackageVersionSourceFile("knot", "0.2.0", "../secret")).toThrow("Invalid source file path");
     expect(() => getPackageVersionSourceFile("knot", "0.2.0", "src/./lib.agni")).toThrow("Invalid source file path");
     expect(() => getPackageVersionSourceFile("knot", "0.2.0", "src\\lib.agni")).toThrow("Invalid source file path");
+  });
+
+  it("renders all 7 tabs with exact flat backend getPackageVersion payload and normalized docs/advisories", async () => {
+    const user = userEvent.setup();
+    const sha0101 = "1".repeat(64);
+    const blake0101 = "2".repeat(64);
+    const sha0100 = "3".repeat(64);
+    const blake0100 = "4".repeat(64);
+
+    const flatVersion0101 = {
+      name: "weft",
+      version: "0.10.1",
+      recommended_stable: "0.10.1",
+      latest_preview: null,
+      all_yanked: false,
+      yanked: false,
+      yanked_reason: "",
+      deprecation: null,
+      description: "Async runtime and task scheduler",
+      license: "MIT",
+      repository: "https://github.com/willramanand/agni-packages",
+      homepage: "https://agnilang.org/weft",
+      readme_md: "# Weft Runtime\n\nFast structured concurrency.",
+      official: true,
+      owners: ["agni-official"],
+      published_at: "2026-12-24T09:56:12.63Z",
+      archive_sha256: sha0101,
+      tree_blake3: blake0101,
+      size_bytes: 581531,
+      downloads_status: "unavailable",
+      compatibility: { agni_edition: "2026", min_compiler: "0.10.0" },
+      features: {
+        default: ["rt"],
+        rt: [],
+        io: ["rt"],
+      },
+      dependencies: [
+        {
+          name: "agni_core",
+          package_name: "agni_core",
+          req: "^0.10.0",
+          features: ["alloc"],
+          default_features: true,
+          in_registry: true,
+        },
+      ],
+      dependents: [
+        {
+          name: "weft_http",
+          latest_version: "0.2.0",
+          req: "^0.10.1",
+          description: "HTTP server built on weft",
+        },
+      ],
+      docs: {
+        package_name: "weft",
+        version: "0.10.1",
+        state: "ready",
+        compiler_version: "0.10.1",
+        generator_version: "1.0.0",
+        index_url: "https://docs.agnilang.org/weft/0.10.1/index.html",
+        summary: "API docs generated for weft 0.10.1.",
+        updated_at: "2026-12-24T10:00:00.000Z",
+      },
+      advisories: [
+        {
+          id: "AGNI-SA-2026-0099",
+          package_name: "weft",
+          affected_versions: "<0.10.1",
+          patched_versions: "0.10.1",
+          severity: "medium",
+          title: "Scheduler fairness issue",
+          summary: "Tasks could starve under burst load",
+          reference_url: "https://agnilang.org/advisories/0099",
+          state: "published",
+          published_at: "2026-12-20T00:00:00.000Z",
+          withdrawn_at: null,
+          updated_at: "2026-12-20T00:00:00.000Z",
+        },
+      ],
+      versions: [
+        {
+          version: "0.10.1",
+          archive_sha256: sha0101,
+          tree_blake3: blake0101,
+          size_bytes: 581531,
+          yanked: false,
+          yanked_reason: "",
+          downloads: 17,
+          published_at: "2026-12-24T09:56:12.63Z",
+        },
+        {
+          version: "0.10.0",
+          archive_sha256: sha0100,
+          tree_blake3: blake0100,
+          size_bytes: 500000,
+          yanked: false,
+          yanked_reason: "",
+          downloads: 9,
+          published_at: "2026-12-20T09:56:12.63Z",
+        },
+      ],
+    };
+
+    const flatVersion0100 = {
+      ...flatVersion0101,
+      version: "0.10.0",
+      published_at: "2026-12-20T09:56:12.63Z",
+      archive_sha256: sha0100,
+      tree_blake3: blake0100,
+      size_bytes: 500000,
+      readme_md: "# Weft 0.10.0",
+      features: {},
+      dependencies: [],
+      dependents: [],
+      docs: {
+        package_name: "weft",
+        version: "0.10.0",
+        state: "not_built",
+        compiler_version: "",
+        generator_version: "",
+        index_url: null,
+        summary: "",
+        updated_at: null,
+      },
+      advisories: [],
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/v1/me")) return makeJsonResponse({}, 401);
+      if (url.endsWith("/api/v1/packages/weft/versions/0.10.1")) {
+        return makeJsonResponse(flatVersion0101);
+      }
+      if (url.endsWith("/api/v1/packages/weft/versions/0.10.0")) {
+        return makeJsonResponse(flatVersion0100);
+      }
+      if (url.endsWith("/api/v1/packages/weft/versions/0.10.1/source")) {
+        return makeJsonResponse({
+          package_name: "weft",
+          version: "0.10.1",
+          archive_sha256: sha0101,
+          files: [
+            { path: "agni.toml", size_bytes: 84, is_binary: false },
+            { path: "src/lib.agni", size_bytes: 42, is_binary: false },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v1/packages/weft/versions/0.10.1/source/agni.toml")) {
+        return makeJsonResponse({
+          path: "agni.toml",
+          size_bytes: 84,
+          is_binary: false,
+          truncated: false,
+          content: '[package]\nname = "weft"\nversion = "0.10.1"',
+        });
+      }
+      if (url.endsWith("/api/v1/packages/weft")) {
+        return makeJsonResponse({
+          selected_version: "0.10.1",
+          recommended_stable: "0.10.1",
+          latest_preview: null,
+          all_yanked: false,
+          downloads_status: "unavailable",
+          deprecation: null,
+          features: flatVersion0101.features,
+          docs: flatVersion0101.docs,
+          advisories: flatVersion0101.advisories,
+          package: {
+            name: "weft",
+            canonical_name: "weft",
+            description: flatVersion0101.description,
+            repository: flatVersion0101.repository,
+            license: flatVersion0101.license,
+            homepage: flatVersion0101.homepage,
+            readme_md: flatVersion0101.readme_md,
+            downloads: 26,
+            official: true,
+            created_at: "2026-12-01T00:00:00.000Z",
+            updated_at: "2026-12-24T09:56:12.63Z",
+          },
+          owners: flatVersion0101.owners,
+          dependencies: flatVersion0101.dependencies,
+          dependents: flatVersion0101.dependents,
+          versions: flatVersion0101.versions,
+        });
+      }
+      return makeJsonResponse({}, 404);
+    });
+
+    // Direct API normalizer assertions
+    const normalizedVer = await getPackageVersion("weft", "0.10.1");
+    expect(normalizedVer.package.name).toBe("weft");
+    expect(normalizedVer.version.version).toBe("0.10.1");
+    expect(normalizedVer.version.downloads).toBe(17);
+    expect(normalizedVer.compatibility).toEqual({ agni_edition: "2026", min_compiler: "0.10.0" });
+    expect(normalizedVer.version.compatibility).toEqual({ agni_edition: "2026", min_compiler: "0.10.0" });
+    expect(normalizedVer.docs?.url).toBe("https://docs.agnilang.org/weft/0.10.1/index.html");
+    expect(normalizedVer.docs?.message).toBe("API docs generated for weft 0.10.1.");
+    expect(normalizedVer.docs?.built_at).toBe("2026-12-24T10:00:00.000Z");
+
+    const normalizedDetail = await getPackageDetail("weft");
+    expect(normalizedDetail.docs?.url).toBe("https://docs.agnilang.org/weft/0.10.1/index.html");
+    expect(normalizedDetail.docs?.message).toBe("API docs generated for weft 0.10.1.");
+    expect(normalizedDetail.docs?.built_at).toBe("2026-12-24T10:00:00.000Z");
+
+    // Start at unpinned /packages/weft and click every single tab
+    renderApp("/packages/weft");
+
+    // 1. Overview
+    expect(await screen.findByRole("heading", { name: "Weft Runtime" })).toBeInTheDocument();
+    expect(screen.getByText("Fast structured concurrency.")).toBeInTheDocument();
+    const advHeading = screen.getByText("AGNI-SA-2026-0099");
+    const advAlert = advHeading.closest('[role="alert"]') as HTMLElement;
+    expect(within(advAlert).getByText("<0.10.1")).toBeInTheDocument();
+    expect(within(advAlert).getByText("v0.10.1")).toBeInTheDocument();
+    expect(within(advAlert).getByRole("link", { name: /Advisory details/i })).toHaveAttribute(
+      "href",
+      "https://agnilang.org/advisories/0099",
+    );
+    expect(screen.getByText("@agni-official")).toBeInTheDocument();
+
+    // 2. Docs (switches to pinned /packages/weft/0.10.1/docs -> flat backend response!)
+    await user.click(screen.getByRole("tab", { name: "Docs" }));
+    expect(await screen.findByRole("heading", { name: "API Documentation" })).toBeInTheDocument();
+    expect(screen.getByText("API docs generated for weft 0.10.1.")).toBeInTheDocument();
+    expect(screen.getByText(/Built Dec 24, 2026/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open API Documentation/i })).toHaveAttribute(
+      "href",
+      "https://docs.agnilang.org/weft/0.10.1/index.html",
+    );
+
+    // 3. Features
+    await user.click(screen.getByRole("tab", { name: /Features/i }));
+    expect(await screen.findByText("Default set")).toBeInTheDocument();
+    expect(screen.getByText("io")).toBeInTheDocument();
+
+    // 4. Dependencies
+    await user.click(screen.getByRole("tab", { name: /Dependencies/i }));
+    expect(await screen.findByRole("link", { name: "agni_core" })).toBeInTheDocument();
+    expect(screen.getByText("^0.10.0")).toBeInTheDocument();
+    expect(screen.getByText("alloc")).toBeInTheDocument();
+
+    // 5. Dependents
+    await user.click(screen.getByRole("tab", { name: /Dependents/i }));
+    expect(await screen.findByRole("link", { name: "weft_http" })).toBeInTheDocument();
+    expect(screen.getByText("HTTP server built on weft")).toBeInTheDocument();
+
+    // 6. Versions
+    await user.click(screen.getByRole("tab", { name: /Versions/i }));
+    expect(await screen.findByRole("link", { name: "0.10.1" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "0.10.0" })).toBeInTheDocument();
+    expect(screen.getByText("Recommended")).toBeInTheDocument();
+
+    // 7. Source
+    await user.click(screen.getByRole("tab", { name: "Source" }));
+    expect(await screen.findByText("Published Archive Source")).toBeInTheDocument();
+    expect(await screen.findByText('name = "weft"')).toBeInTheDocument();
+    expect(screen.getByText("Archive Verification")).toBeInTheDocument();
+
+    // Empty-state switch on pinned version 0.10.0 stays non-blank on Features/Dependents/Docs
+    await user.click(screen.getByRole("tab", { name: /Features/i }));
+    await user.selectOptions(screen.getByLabelText("Select version"), "0.10.0");
+    expect(await screen.findByText("No optional features declared for this release.")).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /Dependents/i }));
+    expect(await screen.findByText(/No other packages in this registry depend on/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Docs" }));
+    expect(await screen.findByText("Generated documentation has not been built for this release.")).toBeInTheDocument();
   });
 });

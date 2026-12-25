@@ -41,6 +41,13 @@ export interface PackageDocsState {
   message?: string | null;
   built_at?: string | null;
   error?: string | null;
+  package_name?: string;
+  version?: string;
+  compiler_version?: string;
+  generator_version?: string;
+  index_url?: string | null;
+  summary?: string;
+  updated_at?: string | null;
 }
 
 export interface PackageAdvisory {
@@ -49,9 +56,17 @@ export interface PackageAdvisory {
   summary: string;
   affected?: string;
   affected_range?: string;
+  affected_versions?: string;
   fixed_version?: string | null;
+  patched_versions?: string | null;
   url?: string | null;
+  reference_url?: string | null;
+  title?: string;
+  state?: "published" | "withdrawn" | string;
+  package_name?: string;
   published_at?: string | null;
+  withdrawn_at?: string | null;
+  updated_at?: string;
 }
 
 export interface MeResponse {
@@ -122,6 +137,7 @@ export interface PackageVersion {
   docs?: PackageDocsState;
   advisories?: PackageAdvisory[];
   deprecation?: PackageDeprecation | null;
+  compatibility?: Record<string, unknown>;
   source_tag?: string | null;
   source_url?: string | null;
   source_status?: string | null;
@@ -199,6 +215,7 @@ export interface PackageVersionDetailResponse {
   docs?: PackageDocsState;
   advisories?: PackageAdvisory[];
   readme_md?: string;
+  compatibility?: Record<string, unknown>;
   source_tag?: string | null;
   source_url?: string | null;
   source_status?: string | null;

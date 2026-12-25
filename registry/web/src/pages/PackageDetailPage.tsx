@@ -393,7 +393,7 @@ export function PackageDetailPage() {
       ? versionData?.features ?? versionData?.version.features
       : detailData?.features) ?? {};
   const featureEntries = Object.entries(features);
-  const defaultFeatureSet = new Set(features.default ?? []);
+  const defaultFeatureSet = new Set(Array.isArray(features.default) ? features.default : []);
 
   const deprecation: PackageDeprecation | null =
     (isPinnedRoute
@@ -1015,7 +1015,9 @@ export function PackageDetailPage() {
                   </div>
                 ) : (
                   <div className="divide-y divide-border-subtle">
-                    {featureEntries.map(([featureName, deps]) => (
+                    {featureEntries.map(([featureName, deps]) => {
+                      const depList = Array.isArray(deps) ? deps : [];
+                      return (
                       <div
                         key={featureName}
                         className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-5 py-3.5"
@@ -1031,12 +1033,12 @@ export function PackageDetailPage() {
                           ) : null}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-text-muted">
-                          {deps.length === 0 ? (
+                          {depList.length === 0 ? (
                             <span>No sub-dependencies</span>
                           ) : (
                             <>
                               <span>enables:</span>
-                              {deps.map((depName) => (
+                              {depList.map((depName) => (
                                 <code
                                   key={depName}
                                   className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-text-secondary"
@@ -1048,7 +1050,8 @@ export function PackageDetailPage() {
                           )}
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </Card>
@@ -1089,10 +1092,10 @@ export function PackageDetailPage() {
                           </div>
                           <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
                             <span>registry: {dep.registry || "default"}</span>
-                            {dep.features.length > 0 ? (
+                            {(dep.features ?? []).length > 0 ? (
                               <span className="inline-flex flex-wrap items-center gap-1.5">
                                 <span>features:</span>
-                                {dep.features.map((feat) => (
+                                {(dep.features ?? []).map((feat) => (
                                   <code
                                     key={feat}
                                     className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-[11px] text-text-secondary"
@@ -1231,19 +1234,23 @@ export function PackageDetailPage() {
                                 </div>
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() => void copyDigest(ver.archive_sha256, "SHA-256")}
-                                  title={ver.archive_sha256}
-                                  className="inline-flex items-center gap-1.5 rounded border border-border-subtle bg-surface px-2 py-0.5 font-mono text-xs text-text-secondary hover:text-text-primary transition"
-                                >
-                                  <span>{ver.archive_sha256.slice(0, 12)}…</span>
-                                  {copiedDigest === ver.archive_sha256 ? (
-                                    <CheckIcon className="h-3 w-3 text-emerald-500" />
-                                  ) : (
-                                    <CopyIcon className="h-3 w-3" />
-                                  )}
-                                </button>
+                                {ver.archive_sha256 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void copyDigest(ver.archive_sha256, "SHA-256")}
+                                    title={ver.archive_sha256}
+                                    className="inline-flex items-center gap-1.5 rounded border border-border-subtle bg-surface px-2 py-0.5 font-mono text-xs text-text-secondary hover:text-text-primary transition"
+                                  >
+                                    <span>{ver.archive_sha256.slice(0, 12)}…</span>
+                                    {copiedDigest === ver.archive_sha256 ? (
+                                      <CheckIcon className="h-3 w-3 text-emerald-500" />
+                                    ) : (
+                                      <CopyIcon className="h-3 w-3" />
+                                    )}
+                                  </button>
+                                ) : (
+                                  <span className="font-mono text-xs text-text-muted">—</span>
+                                )}
                               </td>
                               <td className="px-4 py-3 font-mono text-xs text-text-secondary whitespace-nowrap">
                                 {formatBytes(ver.size_bytes)}
@@ -1299,11 +1306,15 @@ export function PackageDetailPage() {
               ) : null}
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-text-muted">Created</dt>
-                <dd className="text-xs text-text-secondary">{formatDate(pkg.created_at)}</dd>
+                <dd className="text-xs text-text-secondary">
+                  {formatDate((isPinnedRoute ? detailData?.package.created_at : undefined) || pkg.created_at)}
+                </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <dt className="text-text-muted">Last Updated</dt>
-                <dd className="text-xs text-text-secondary">{formatDate(pkg.updated_at)}</dd>
+                <dd className="text-xs text-text-secondary">
+                  {formatDate((isPinnedRoute ? detailData?.package.updated_at : undefined) || pkg.updated_at)}
+                </dd>
               </div>
             </dl>
 
