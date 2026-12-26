@@ -1071,7 +1071,8 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         ((!m_Test.m_Jobs.empty() || !m_Test.m_Excludes.empty() || !m_Test.m_IncludeTags.empty() ||
           !m_Test.m_ExcludeTags.empty() || m_Test.m_FailFast || m_Test.m_SeparateBins) &&
          report.m_Command != "test") ||
-        (m_Build.m_ExplainCache && !k_ExecutableCommand && report.m_Command != "test" && !k_BenchCmd && !k_Fuzz))
+        (m_Build.m_ExplainCache && !k_ExecutableCommand && !k_CheckOrLint && report.m_Command != "test" &&
+         !k_BenchCmd && !k_Fuzz))
     {
         return std::unexpected(Project::Error("PKG0001", "option does not apply to the requested command"));
     }

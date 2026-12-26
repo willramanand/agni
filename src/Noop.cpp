@@ -459,7 +459,10 @@ auto Timings::DetailJson(bool llvmLoaded) const -> std::string
         WriteCountMapJson(out, k_Counts);
     }
     const auto k_Mem = SampleProcessMemory();
-    out << "},\"memory\":{\"peak_rss_bytes\":" << k_Mem.m_PeakRssBytes
+    out << "},\"check_cache\":{\"probe_attempts\":" << m_CheckProbeAttempts << ",\"exact_hits\":" << m_CheckExactHits
+        << ",\"input_bytes_read\":" << m_CheckInputBytesRead
+        << ",\"diagnostics_replayed\":" << m_CheckDiagnosticsReplayed << ",\"validation_us\":" << m_CheckValidationUs
+        << "},\"memory\":{\"peak_rss_bytes\":" << k_Mem.m_PeakRssBytes
         << ",\"working_set_bytes\":" << k_Mem.m_WorkingSetBytes << "}}\n";
     return out.str();
 }
@@ -832,6 +835,12 @@ auto NoopContextFields(const NoopRequest& request, StatIndex* statIndex) -> std:
 {
     const auto k_Fields = BuildNoopContextFields(request, statIndex, nullptr);
     return k_Fields ? *k_Fields : std::vector<std::string>{};
+}
+
+auto TryNoopContextFields(const NoopRequest& request, StatIndex* statIndex) -> std::optional<std::vector<std::string>>
+{
+    std::error_code ec;
+    return BuildNoopContextFields(request, statIndex, &ec);
 }
 
 auto NoopManifestFile(const NoopRequest& request) -> Fs::path

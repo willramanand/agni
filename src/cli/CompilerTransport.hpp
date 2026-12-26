@@ -24,6 +24,7 @@ struct CompilerCommand
     bool m_Checking;
     bool m_Timings;
     bool m_NoopMissed;
+    bool m_CheckCacheMissed = false;
     std::string m_NoopExplain;
     bool m_SuppressTtyProgress;
     std::uint32_t m_DaemonPoolSlot;

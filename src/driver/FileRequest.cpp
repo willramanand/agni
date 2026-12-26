@@ -874,9 +874,9 @@ auto FileRequest::ValidateCompilation(Source& source) -> bool
                                     "--deny-warnings is a check option (" + std::string(k_ToolName) +
                                         " check FILE --deny-warnings)");
     }
-    if (m_ExplainCache && m_Command != "build" && m_Command != "run")
+    if (m_ExplainCache && m_Command != "check" && m_Command != "build" && m_Command != "run")
     {
-        return RecordRequestFailure(source, "E0005", "--explain-cache is a build/run option");
+        return RecordRequestFailure(source, "E0005", "--explain-cache is a check/build/run option");
     }
     return ValidateBuildOptions(source) && ValidateOutputs(source);
 }

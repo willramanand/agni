@@ -25,6 +25,7 @@
 #include "cli/ProjectReport.hpp"
 #include "CompilerIdentity.hpp"
 #include "diagnostics/Diagnostic.hpp"
+#include "driver/CheckCache.hpp"
 #include "driver/IdentityRecord.hpp"
 #include "model/LanguageMode.hpp"
 #include "modules/SourcePlan.hpp"
@@ -82,6 +83,7 @@ struct BuildPlan
     std::vector<std::string> m_TargetFeatures;
     bool m_EffectiveDevSharedDeps = false;
     bool m_NoopMissed = false;
+    bool m_CheckCacheMissed = false;
     std::string m_NoopExplain;
 
     BuildPlan(const ProjectBuild& session, CompileTask job)
@@ -103,6 +105,8 @@ struct BuildPlan
     [[nodiscard]]
     auto ResolveLinks() -> std::expected<void, Project::Error>;
     auto CheckCachedBuild(const std::string& option, const std::string& backendKey) -> std::optional<InProcessHit>;
+    auto CheckCachedCheck(const std::string& option, const std::string& backendKey, bool panicGated)
+        -> std::optional<InProcessHit>;
     [[nodiscard]]
     auto ProbeCache(CompileResult& out) -> std::expected<void, Project::Error>;
     [[nodiscard]]
@@ -557,6 +561,132 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     return InProcessHit{{0, std::move(out), std::move(err)}, k_Hit->m_Output};
 }
 
+auto BuildPlan::CheckCachedCheck(const std::string& option, const std::string& backendKey, bool panicGated)
+    -> std::optional<InProcessHit>
+{
+    m_NoopMissed = false;
+    m_CheckCacheMissed = false;
+    m_NoopExplain.clear();
+    if (!m_Options.m_Build.m_ErrorLimit.empty())
+    {
+        return std::nullopt;
+    }
+    if (Agni::TryEnvironmentValue("AGNI_INTERNAL_NOOP").value_or(std::nullopt) == std::optional<std::string>("spawn"))
+    {
+        return std::nullopt;
+    }
+    if (Agni::ParseCheckCacheMode() != Agni::CheckCacheMode::Use)
+    {
+        return std::nullopt;
+    }
+    Agni::CheckCacheRequest request;
+    request.m_Noop.m_Toolchain = Agni::MakeNoopToolchain(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId);
+    std::error_code ec;
+    const auto k_AbsEntry = Fs::absolute(m_Entry.m_Entry, ec);
+    if (ec)
+    {
+        return std::nullopt;
+    }
+    request.m_Noop.m_SourcePath = k_AbsEntry.lexically_normal().string();
+    request.m_Noop.m_ModuleRoot = Fs::path(request.m_Noop.m_SourcePath).parent_path();
+    request.m_Noop.m_CacheRoot = m_CacheRoot;
+    request.m_Noop.m_TimingsPath = m_ReportPath;
+    Agni::Source diagnostics{"<source plan>", "", {}};
+    const std::unique_ptr<Agni::SourcePlan> k_Plan = Agni::TryReadSourcePlan(diagnostics, "inputs.toml", &m_PlanText);
+    if (!k_Plan)
+    {
+        return std::nullopt;
+    }
+    request.m_Noop.m_SourcePlan = k_Plan.get();
+    request.m_Noop.m_Target = &m_Build.m_Selected;
+    request.m_Noop.m_Option = option;
+    request.m_Noop.m_Debug = "none";
+    request.m_Noop.m_Sanitize = m_SanitizeKey;
+    request.m_Noop.m_Library = {};
+    request.m_Noop.m_Header = {};
+    request.m_Noop.m_LinkCpp = false;
+    request.m_Noop.m_Lto = {};
+    request.m_Noop.m_Backend = backendKey;
+    request.m_Noop.m_DevSharedDeps = false;
+    request.m_Noop.m_Jobs = 0;
+    const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
+    if (!borrowScale.empty())
+    {
+        const auto k_Scale = Agni::ParseCount(borrowScale);
+        if (!k_Scale)
+        {
+            return std::nullopt;
+        }
+        request.m_Noop.m_BorrowWorkScale = *k_Scale;
+    }
+    request.m_LanguageMode = m_Options.m_Build.m_LanguageMode.value_or(m_Entry.m_LanguageMode);
+    request.m_DenyWarnings = m_Options.m_Check.m_DenyWarnings;
+    request.m_StrictBuild = m_Build.m_StrictBuild;
+    request.m_LintCheck = m_Options.m_Check.m_LintCheck;
+    request.m_DocCheck = m_Options.m_Check.m_DocCheck;
+    request.m_CheckConventions = m_Options.m_Check.m_CheckConventions;
+    request.m_DocCommand = false;
+    request.m_HasModels = false;
+    request.m_HasLayout = false;
+    request.m_HasPanicGate = panicGated;
+    request.m_HasEmitDeps = false;
+    request.m_HasTestModules = m_Task.m_Kind != CompileKind::Program || !m_TestModules.empty();
+    request.m_NoIncremental = m_Options.m_Build.m_NoIncremental;
+    request.m_VerifyIncremental = m_Options.m_Build.m_VerifyIncremental;
+    request.m_ExplainCache = m_Options.m_Build.m_ExplainCache;
+    request.m_Json = m_Build.m_Json;
+    request.m_TargetName = m_Build.m_Selected.m_Name;
+    request.m_DiagnosticVersion = m_Options.m_Diagnostics.value_or(Agni::DiagnosticVersion::V11);
+    if (!Agni::CheckCacheAllowed(request))
+    {
+        return std::nullopt;
+    }
+    Agni::Timings timings;
+    timings.m_Origin = m_Build.m_Transport.m_Started;
+    auto probe = Agni::ProbeCheckCache(request, timings);
+    m_NoopExplain = std::move(probe.m_Explain);
+    if (!probe.m_Hit)
+    {
+        m_CheckCacheMissed = true;
+        return std::nullopt;
+    }
+    timings.m_Hit = true;
+    if (!m_ReportPath.empty())
+    {
+        const bool k_LlvmLoaded = Agni::NativeTools::IsLlvmMapped();
+        if (const auto k_Written = Agni::TryWriteWholeFile(m_ReportPath, timings.Json(k_LlvmLoaded)); !k_Written)
+        {
+            return std::nullopt;
+        }
+        if (const auto k_Detail = timings.WriteCompanionDetail(m_ReportPath, k_LlvmLoaded); !k_Detail)
+        {
+            return std::nullopt;
+        }
+    }
+    auto out = probe.m_Hit->m_Stdout;
+    auto err = probe.m_Hit->m_Stderr;
+    if (m_Options.m_Build.m_ExplainCache && !m_NoopExplain.empty())
+    {
+        err += m_NoopExplain;
+    }
+#ifdef _WIN32
+    for (auto* text : {&out, &err})
+    {
+        std::string translated;
+        for (const char k_C : *text)
+        {
+            if (k_C == '\n')
+            {
+                translated += '\r';
+            }
+            translated += k_C;
+        }
+        *text = std::move(translated);
+    }
+#endif
+    return InProcessHit{{0, std::move(out), std::move(err)}, {}};
+}
+
 auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::Error>
 {
     // D70: the no-op check the compiler would run first, run here: a hit spawns
@@ -590,9 +720,27 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
     m_EffectiveDevSharedDeps = Agni::ResolveDevSharedDeps(m_Options.m_Build.m_DevSharedDepsFlag, m_Opt, m_LibraryKind,
                                                           m_SanitizeSet, m_Options.m_Build.m_NoIncremental,
                                                           m_Options.m_Build.m_VerifyIncremental, m_Build.m_Selected);
-    if (!m_Build.m_Checking && !m_Build.m_StrictBuild && !k_PanicGated && !m_Options.m_Build.m_NoIncremental &&
+    if (m_Build.m_Checking && !m_Build.m_StrictBuild && !k_PanicGated && !m_Options.m_Build.m_NoIncremental &&
         !m_Options.m_Build.m_VerifyIncremental &&
         Agni::CompilerHasIdentity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
+    {
+        if (Agni::ParseCheckCacheMode() == Agni::CheckCacheMode::Use)
+        {
+            const std::string k_CheckOption = Agni::OptOption(m_Options.m_Build.m_Release ? 2 : 0);
+            const std::string k_CheckBackend = Agni::ResolveBackendKey(Agni::BackendFromEnvironment(), k_CheckOption,
+                                                                       "none", false, {}, m_Build.m_Selected, false);
+            if (auto hit = CheckCachedCheck(k_CheckOption, k_CheckBackend, k_PanicGated);
+                hit && Agni::CompilerHasIdentity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
+            {
+                out.m_Compiler = std::move(hit->m_Output);
+                out.m_Phases.push_back({"check_manifest", ElapsedMilliseconds(k_PhaseStart), true});
+                return {};
+            }
+        }
+    }
+    else if (!m_Build.m_Checking && !m_Build.m_StrictBuild && !k_PanicGated && !m_Options.m_Build.m_NoIncremental &&
+             !m_Options.m_Build.m_VerifyIncremental &&
+             Agni::CompilerHasIdentity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
     {
         if (auto hit = CheckCachedBuild(Agni::OptOption(m_Opt), k_EffectiveBackendKey);
             hit && Agni::CompilerHasIdentity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
@@ -787,11 +935,11 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
     {
         command.insert(command.end(), {"--borrow-work-scale", m_Options.m_Build.m_BorrowScale});
     }
-    if (m_Options.m_Build.m_NoIncremental && !m_Build.m_Checking)
+    if (m_Options.m_Build.m_NoIncremental)
     {
         command.emplace_back("--no-incremental");
     }
-    if (m_Options.m_Build.m_ExplainCache && !m_Build.m_Checking)
+    if (m_Options.m_Build.m_ExplainCache)
     {
         command.emplace_back("--explain-cache");
     }
@@ -812,6 +960,7 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
                                         .m_Checking = m_Build.m_Checking,
                                         .m_Timings = !m_ReportPath.empty(),
                                         .m_NoopMissed = m_NoopMissed,
+                                        .m_CheckCacheMissed = m_CheckCacheMissed,
                                         .m_NoopExplain = std::move(m_NoopExplain),
                                         .m_SuppressTtyProgress = m_Task.m_SuppressTtyProgress,
                                         .m_DaemonPoolSlot = m_Task.m_DaemonPoolSlot},

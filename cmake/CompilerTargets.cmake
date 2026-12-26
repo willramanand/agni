@@ -175,7 +175,7 @@ target_sources(agni_frontend PRIVATE src/cache/snapshot/PackageSurface.cpp src/c
 target_sources(agni_frontend PRIVATE src/cache/snapshot/Manifest.cpp src/cache/snapshot/SnapshotStore.cpp src/cache/snapshot/SnapshotWriter.cpp src/cache/snapshot/SnapshotWriterDeps.cpp src/cache/snapshot/SnapshotWriterTables.cpp src/cache/snapshot/SnapshotWriterMerge.cpp src/cache/snapshot/PackageStore.cpp)
 target_sources(agni_frontend PRIVATE src/model/TypeIdentity.cpp src/model/TypeDisplay.cpp)
 target_sources(agni_frontend PRIVATE src/model/TypeEncoding.cpp src/model/TypeDecoding.cpp)
-target_sources(agni_frontend PRIVATE src/cache/Products.cpp src/cache/StatIndex.cpp src/cache/ObjectStore.cpp src/cache/Files.cpp src/cache/Manifest.cpp src/cache/InputManifest.cpp)
+target_sources(agni_frontend PRIVATE src/cache/Products.cpp src/cache/StatIndex.cpp src/cache/ObjectStore.cpp src/cache/Files.cpp src/cache/Manifest.cpp src/cache/InputManifest.cpp src/cache/CheckManifest.cpp)
 target_sources(agni_frontend PRIVATE src/cache/CguKeys.cpp src/cache/CguKeysContext.cpp src/cache/InstanceVerdict.cpp src/cache/PartitionEffects.cpp src/cache/PartitionMemo.cpp src/cache/SurfaceDependencies.cpp)
 target_sources(agni_frontend PRIVATE src/cache/SummaryFormat.cpp src/cache/SummaryFiles.cpp)
 target_sources(agni_frontend PRIVATE src/cache/StdlibFormat.cpp)
@@ -514,7 +514,7 @@ agni_host_core(agni_doc)
 # Compile the compiler once. A private, build-only entry point compiles the
 # formatter before it can be linked into the installed project and file tool.
 add_library(agni_compiler OBJECT src/driver/FileSession.cpp src/driver/FileInvocation.cpp src/driver/DaemonRequest.cpp src/driver/RequestScope.cpp src/driver/FileExport.cpp src/driver/FileRequest.cpp src/driver/FilePlan.cpp src/driver/BuildIdentity.cpp src/driver/Information.cpp src/driver/LinkDemands.cpp src/driver/LinkStaging.cpp src/driver/OutputGuard.cpp src/driver/IdentityRecord.cpp src/driver/LinkPublication.cpp src/driver/NativeCommand.cpp src/driver/LinkInputs.cpp src/driver/SharedDependencies.cpp src/driver/LinkRuntime.cpp src/driver/InputPublication.cpp src/driver/BuildMetadata.cpp src/driver/ArtifactPublication.cpp src/driver/ArtifactValidation.cpp src/driver/CacheState.cpp src/driver/EmitBatch.cpp src/driver/EmitUnit.cpp src/driver/IrFaultPlan.cpp src/driver/PartitionInputs.cpp src/driver/CheckedActions.cpp src/driver/FileCheck.cpp src/driver/ModuleLoad.cpp src/driver/SummaryPlan.cpp src/driver/CoffCache.cpp src/driver/SnapshotPlan.cpp src/driver/WarmStore.cpp src/driver/WarmRecheck.cpp src/driver/PinningReport.cpp src/driver/LlvmSession.cpp src/driver/ObjectBuild.cpp src/driver/OutputPlan.cpp src/driver/Dependencies.cpp src/driver/NoopProbe.cpp src/driver/FileAttempt.cpp src/cli/CliHelp.cpp src/VerifyIncremental.cpp)
-target_sources(agni_compiler PRIVATE src/driver/PanicGate.cpp src/driver/LayoutReport.cpp)
+target_sources(agni_compiler PRIVATE src/driver/PanicGate.cpp src/driver/LayoutReport.cpp src/driver/CheckCache.cpp)
 target_include_directories(agni_compiler SYSTEM PRIVATE third_party/llvm/include)
 target_link_libraries(agni_compiler PUBLIC agni_count agni_doc agni_frontend agni_codegen agni_lowering agni_llvm agni_fast_x64 agni_link agni_runtime PRIVATE agni_cache_key)
 agni_host_core(agni_compiler)

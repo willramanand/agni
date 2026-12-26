@@ -111,6 +111,11 @@ struct Timings
     StageMap m_AttemptedStages;
     StageMap m_AttemptedStagesLocal;
     uint64_t m_RetryCount = 0;
+    uint64_t m_CheckProbeAttempts = 0;
+    uint64_t m_CheckExactHits = 0;
+    uint64_t m_CheckInputBytesRead = 0;
+    uint64_t m_CheckDiagnosticsReplayed = 0;
+    uint64_t m_CheckValidationUs = 0;
     bool m_Hit = false;
     // Where `total_ms` starts: construction, or the project driver's start (adopt_driver_origin).
     std::chrono::steady_clock::time_point m_Origin = std::chrono::steady_clock::now();
@@ -273,6 +278,9 @@ struct NoopRequest
 auto LibraryKey(const std::string& kind, const std::string& header) -> std::string;
 // The context fields hashed into InputManifest::context (D66).
 auto NoopContextFields(const NoopRequest& request, StatIndex* statIndex = nullptr) -> std::vector<std::string>;
+// Non-throwing variant of NoopContextFields; returns nullopt if context paths cannot be resolved.
+auto TryNoopContextFields(const NoopRequest& request, StatIndex* statIndex = nullptr)
+    -> std::optional<std::vector<std::string>>;
 // The request's input manifest file (D65).
 auto NoopManifestFile(const NoopRequest& request) -> std::filesystem::path;
 // H1.3a: a Windows debug build's executable names `<output>.pdb` beside it; with that file gone

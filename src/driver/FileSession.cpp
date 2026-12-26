@@ -33,6 +33,7 @@
 #include "driver/BuildMetadata.hpp"
 #include "driver/CacheState.hpp"
 #include "driver/CguArtifacts.hpp"
+#include "driver/CheckCache.hpp"
 #include "driver/CheckedActions.hpp"
 #include "driver/Dependencies.hpp"
 #include "driver/EmitBatch.hpp"
@@ -73,6 +74,7 @@
 #include "Noop.hpp"
 #include "partition/Partition.hpp"
 #include "partition/Reachability.hpp"
+#include "platform/Environment.hpp"
 #include "platform/FileLock.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
@@ -104,6 +106,38 @@
 namespace Agni
 {
 namespace Fs = std::filesystem;
+namespace
+{
+auto MakeCheckCacheRequest(const FileRequest& fileRequest, const FilePlan& filePlan, const NoopRequest& noopRequest)
+    -> CheckCacheRequest
+{
+    CheckCacheRequest req;
+    req.m_Noop = noopRequest;
+    req.m_Noop.m_DevSharedDeps = false;
+    req.m_StdRoot = fileRequest.m_StdRoot;
+    req.m_LanguageMode = fileRequest.m_LanguageMode;
+    req.m_DenyWarnings = fileRequest.m_DenyWarnings;
+    req.m_StrictBuild = fileRequest.m_StrictBuild;
+    req.m_LintCheck = fileRequest.m_LintCheck;
+    req.m_DocCheck = fileRequest.m_DocCheck;
+    req.m_CheckConventions = fileRequest.m_CheckConventions;
+    req.m_DocCommand = fileRequest.m_DocCommand;
+    req.m_HasModels = !fileRequest.m_FileExport.m_Selector.empty();
+    req.m_HasLayout = !fileRequest.m_LayoutPath.empty();
+    req.m_HasPanicGate = !fileRequest.m_PanicGate.m_Entries.empty() || !fileRequest.m_PanicGate.m_AllowlistPath.empty();
+    req.m_HasEmitDeps = !fileRequest.m_EmitDepsPath.empty();
+    req.m_HasTestModules = !filePlan.m_TestModules.empty() || !fileRequest.m_TestModulesPath.empty() ||
+                           fileRequest.m_TestBuild || fileRequest.m_BenchBuild;
+    req.m_NoIncremental = fileRequest.m_NoIncremental;
+    req.m_VerifyIncremental = false;
+    req.m_ExplainCache = fileRequest.m_ExplainCache;
+    req.m_Json = fileRequest.m_Json;
+    req.m_TargetName = fileRequest.m_Target;
+    req.m_DiagnosticVersion = fileRequest.m_Version;
+    return req;
+}
+} // namespace
+
 auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStale>
 {
     const auto k_Fail = [&](std::string code, std::string message) -> int
@@ -156,26 +190,93 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     {
         return ReuseOutput(*this, buildIdentity.m_Request, *inputProbe.m_Hit);
     }
+    std::optional<BoundedRead> checkEntryRead;
+    bool checkVerifyHit = false;
+    const auto k_FinishVerify = [&](int code) -> int
+    {
+        if (checkVerifyHit && (code != 0 || !m_Source.m_Diagnostics.empty() || !m_Source.m_Warnings.empty()))
+        {
+            return k_Fail("E9000", "check cache verify mismatch");
+        }
+        return code;
+    };
+    if (m_FileRequest.m_Command == "check")
+    {
+        const auto k_CheckCheckedEnv = TryEnvironmentValue("AGNI_INTERNAL_CHECK_CACHE_CHECKED");
+        const bool k_CheckAlreadyChecked =
+            k_CheckCheckedEnv && *k_CheckCheckedEnv == std::optional<std::string>("miss");
+        if (k_CheckAlreadyChecked)
+        {
+            (void)ProcessVariable("AGNI_INTERNAL_CHECK_CACHE_CHECKED").Apply();
+            m_Timings.RecordReason("check_miss_reason", "skipped_already_checked");
+        }
+        else if (k_Fault != IrFault::None)
+        {
+            m_Timings.RecordReason("check_miss_reason", "fault_mode");
+        }
+        else
+        {
+            const auto k_CheckReq = MakeCheckCacheRequest(m_FileRequest, filePlan, buildIdentity.m_Request);
+            auto probe = ProbeCheckCache(k_CheckReq, m_Timings);
+            if (probe.m_Mode == CheckCacheMode::Use && probe.m_Hit)
+            {
+                m_Timings.m_Hit = true;
+                if (!m_FileRequest.m_TimingsPath.empty())
+                {
+                    const bool k_LlvmLoaded = NativeTools::IsLlvmMapped();
+                    if (auto wr = TryWriteWholeFile(m_FileRequest.m_TimingsPath, m_Timings.Json(k_LlvmLoaded)); !wr)
+                    {
+                        return k_Fail("E9000", wr.error());
+                    }
+                    if (auto wr = m_Timings.WriteCompanionDetail(m_FileRequest.m_TimingsPath, k_LlvmLoaded); !wr)
+                    {
+                        return k_Fail("E9000", wr.error());
+                    }
+                }
+                Progress::Stop();
+                if (m_FileRequest.m_ExplainCache && !probe.m_Explain.empty())
+                {
+                    std::cerr << probe.m_Explain;
+                }
+                std::cout << probe.m_Hit->m_Stdout;
+                std::cerr << probe.m_Hit->m_Stderr;
+                return 0;
+            }
+            if (m_FileRequest.m_ExplainCache && !probe.m_Explain.empty())
+            {
+                const Progress::Hold k_Quiet;
+                std::cerr << probe.m_Explain;
+            }
+            if (probe.m_Mode == CheckCacheMode::Verify && probe.m_Hit)
+            {
+                checkVerifyHit = true;
+            }
+            if (probe.m_EntryRead)
+            {
+                checkEntryRead = std::move(*probe.m_EntryRead);
+            }
+        }
+    }
     const WorkScope k_WorkScope(m_FileRequest.m_TimingsPath.empty() ? nullptr : &m_Timings.m_Counters.m_Work);
     filePlan.ResolveNativeCpu();
     auto entry = m_Timings.Measure("read",
                                    [&]
                                    {
-                                       return inputProbe.m_EntryRead
-                                                  ? std::move(*inputProbe.m_EntryRead)
-                                                  : ReadBounded(m_FileRequest.m_Input, SourceSizeLimit());
+                                       return inputProbe.m_EntryRead ? std::move(*inputProbe.m_EntryRead)
+                                              : checkEntryRead ? std::move(*checkEntryRead)
+                                                               : ReadBounded(m_FileRequest.m_Input, SourceSizeLimit());
                                    });
     if (entry.m_Status == BoundedRead::Status::TooLarge)
     {
-        return k_Fail("E0002", "source exceeds " + SourceSizeLimitText());
+        return k_FinishVerify(k_Fail("E0002", "source exceeds " + SourceSizeLimitText()));
     }
     if (entry.m_Status == BoundedRead::Status::NotRegular)
     {
-        return k_Fail("E0005", "source input must be a regular file");
+        return k_FinishVerify(k_Fail("E0005", "source input must be a regular file"));
     }
     if (entry.m_Status != BoundedRead::Status::Ok)
     {
-        return k_Fail("E9000", "cannot read " + m_FileRequest.m_Input.string());
+        return k_FinishVerify(k_Fail("E9000", "cannot read " + m_FileRequest.m_Input.string()));
     }
     m_Source.m_Text = std::move(entry.m_Text);
     m_Active = "syntax";
@@ -188,7 +289,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                                     });
     if (!sourceValid || HasThreadBail())
     {
-        return 1;
+        return k_FinishVerify(1);
     }
     auto module = m_Timings.Measure("parse",
                                     [&]
@@ -199,7 +300,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                                     });
     if (HasThreadBail())
     {
-        return 1;
+        return k_FinishVerify(1);
     }
     // Recovered syntax errors: what parsed still loads and type-checks (D203,
     // D227).
@@ -234,14 +335,14 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     }
     if (HasThreadBail() || (!m_Source.m_Diagnostics.empty() && !k_SyntaxFailed))
     {
-        return 1;
+        return k_FinishVerify(1);
     }
     SnapshotPlan snapshots;
     if (auto loadedSnaps = snapshots.Load(m_FileRequest, filePlan, buildIdentity, inputProbe, m_Timings,
                                           {warm.m_Reused, k_Retry, k_SyntaxFailed, k_Fault});
         !loadedSnaps)
     {
-        return k_Fail("E9000", loadedSnaps.error());
+        return k_FinishVerify(k_Fail("E9000", loadedSnaps.error()));
     }
     SummaryPlan summaryPlan(m_FileRequest.m_CacheRoot, std::move(initialSlot));
     const auto& requestSlot = summaryPlan.k_RequestSlot;
@@ -249,7 +350,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                                         {warm.m_Reused, k_Retry, k_Fault});
         !readSum)
     {
-        return k_Fail("E9000", readSum.error());
+        return k_FinishVerify(k_Fail("E9000", readSum.error()));
     }
     auto& summaries = summaryPlan.m_Bodies;
     if (!m_FileRequest.m_FileExport.m_Selector.empty())
@@ -257,7 +358,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         m_Models = exporter.m_Open(m_Source, m_FileRequest.m_FileExport.m_Selector);
         if (!m_Models || !m_Source.m_Diagnostics.empty())
         {
-            return 1;
+            return k_FinishVerify(1);
         }
     }
     Program program;
@@ -265,20 +366,20 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     modules.Load(*this, filePlan, module, warm, snapshots, summaries ? &*summaries : nullptr, program, k_SyntaxFailed);
     if (HasThreadBail() || (m_Models && !m_Source.m_Diagnostics.empty()))
     {
-        return 1;
+        return k_FinishVerify(1);
     }
     OutputGuard outputGuard(m_FileRequest, filePlan.m_SourcePlan.get(), program);
     if (!m_FileRequest.m_TimingsPath.empty() && outputGuard.Protects(m_FileRequest.m_TimingsPath))
     {
-        return k_Fail("E0005", "timings must not overwrite an input source");
+        return k_FinishVerify(k_Fail("E0005", "timings must not overwrite an input source"));
     }
     if (!m_FileRequest.m_EmitDepsPath.empty() && outputGuard.Protects(m_FileRequest.m_EmitDepsPath))
     {
-        return k_Fail("E0005", "depfile must not overwrite an input source");
+        return k_FinishVerify(k_Fail("E0005", "depfile must not overwrite an input source"));
     }
     if (!m_FileRequest.m_LayoutPath.empty() && outputGuard.Protects(m_FileRequest.m_LayoutPath))
     {
-        return k_Fail("E0005", "layout report must not overwrite an input source");
+        return k_FinishVerify(k_Fail("E0005", "layout report must not overwrite an input source"));
     }
     if (!warm.m_Reused)
     {
@@ -290,7 +391,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         }
         if (HasThreadBail() || !m_Source.m_Diagnostics.empty())
         {
-            return 1;
+            return k_FinishVerify(1);
         }
         libraryHeader = std::move(*checked);
     }
@@ -302,7 +403,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     }
     if (*action)
     {
-        return **action;
+        return k_FinishVerify(**action);
     }
     m_Checks["code_generation"] = "not_run";
     m_Checks["link"] = "not_run";

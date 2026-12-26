@@ -108,3 +108,7 @@ set_tests_properties(perf-daemon-warm PROPERTIES LABELS fast)
 add_test(NAME perf-incremental-sig COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_perf_incremental_sig.py")
 set_tests_properties(perf-incremental-sig PROPERTIES LABELS fast ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME p02-incremental-check COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p02_incremental_check.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p02-incremental-check-work")
+set_tests_properties(p02-incremental-check PROPERTIES LABELS fast)

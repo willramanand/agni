@@ -9,6 +9,7 @@
 #include <system_error>
 #include <utility>
 
+#include "base/Digest.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "doc/Check.hpp"
@@ -16,11 +17,13 @@
 #include "doc/Model.hpp"
 #include "doc/SourceTexts.hpp"
 #include "driver/BuildIdentity.hpp"
+#include "driver/CheckCache.hpp"
 #include "driver/Dependencies.hpp"
 #include "driver/FileExport.hpp"
 #include "driver/FilePlan.hpp"
 #include "driver/FileRequest.hpp"
 #include "driver/FileSession.hpp"
+#include "driver/IrFaultPlan.hpp"
 #include "driver/LayoutReport.hpp"
 #include "driver/NoopProbe.hpp"
 #include "driver/OutputGuard.hpp"
@@ -49,6 +52,35 @@ auto RecordError(Source& source, std::string code, std::string message) -> bool
 {
     RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0}, source.Locate({0, 0})});
     return false;
+}
+
+auto MakeCheckCacheRequest(const FileRequest& fileRequest, const FilePlan& filePlan, const NoopRequest& noopRequest)
+    -> CheckCacheRequest
+{
+    CheckCacheRequest req;
+    req.m_Noop = noopRequest;
+    req.m_Noop.m_DevSharedDeps = false;
+    req.m_StdRoot = fileRequest.m_StdRoot;
+    req.m_LanguageMode = fileRequest.m_LanguageMode;
+    req.m_DenyWarnings = fileRequest.m_DenyWarnings;
+    req.m_StrictBuild = fileRequest.m_StrictBuild;
+    req.m_LintCheck = fileRequest.m_LintCheck;
+    req.m_DocCheck = fileRequest.m_DocCheck;
+    req.m_CheckConventions = fileRequest.m_CheckConventions;
+    req.m_DocCommand = fileRequest.m_DocCommand;
+    req.m_HasModels = !fileRequest.m_FileExport.m_Selector.empty();
+    req.m_HasLayout = !fileRequest.m_LayoutPath.empty();
+    req.m_HasPanicGate = !fileRequest.m_PanicGate.m_Entries.empty() || !fileRequest.m_PanicGate.m_AllowlistPath.empty();
+    req.m_HasEmitDeps = !fileRequest.m_EmitDepsPath.empty();
+    req.m_HasTestModules = !filePlan.m_TestModules.empty() || !fileRequest.m_TestModulesPath.empty() ||
+                           fileRequest.m_TestBuild || fileRequest.m_BenchBuild;
+    req.m_NoIncremental = fileRequest.m_NoIncremental;
+    req.m_VerifyIncremental = false;
+    req.m_ExplainCache = fileRequest.m_ExplainCache;
+    req.m_Json = fileRequest.m_Json;
+    req.m_TargetName = fileRequest.m_Target;
+    req.m_DiagnosticVersion = fileRequest.m_Version;
+    return req;
 }
 
 auto CheckLint(FileSession& session, const FilePlan& filePlan, const Program& program) -> bool
@@ -280,8 +312,8 @@ auto PublishModels(FileSession& session, const Program& program, OutputGuard& ou
     return true;
 }
 
-auto FinishCheck(FileSession& session, Program& program, OutputGuard& outputGuard, WarmRecheck& warm,
-                 const BodySummaries* summaries) -> int
+auto FinishCheck(FileSession& session, const FilePlan& filePlan, const BuildIdentity& buildIdentity, Program& program,
+                 OutputGuard& outputGuard, WarmRecheck& warm, const BodySummaries* summaries) -> int
 {
     const auto& fileRequest = session.m_FileRequest;
     auto& source = session.m_Source;
@@ -306,6 +338,13 @@ auto FinishCheck(FileSession& session, Program& program, OutputGuard& outputGuar
     Progress::Stop();
     source.Report(fileRequest.m_Json, checks, "check", fileRequest.m_Target, std::cout, std::cerr,
                   fileRequest.m_DenyWarnings, fileRequest.m_Version);
+    const bool k_CleanSuccess = source.m_Diagnostics.empty() && source.m_Warnings.empty() && !k_DeniedWarnings;
+    if (k_CleanSuccess && IrFaultPlan{}.Mode() == IrFault::None)
+    {
+        const auto k_CheckReq = MakeCheckCacheRequest(fileRequest, filePlan, buildIdentity.m_Request);
+        std::optional<Digest> secret;
+        (void)PublishCheckCache(k_CheckReq, program, source, secret, timings);
+    }
     for (const auto& unit : program.m_Units)
     {
         for (const auto& f : unit->m_Module.m_Functions)
@@ -393,7 +432,7 @@ auto RunCheckedActions(FileSession& session, const FilePlan& filePlan, Program& 
     }
     if (fileRequest.m_Command == "check")
     {
-        return std::optional<int>(FinishCheck(session, program, outputGuard, warm, summaries));
+        return std::optional<int>(FinishCheck(session, filePlan, buildIdentity, program, outputGuard, warm, summaries));
     }
     return std::optional<int>(std::nullopt);
 }

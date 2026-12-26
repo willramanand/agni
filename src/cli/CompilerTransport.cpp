@@ -33,6 +33,7 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
     {
         command.emplace_back("--no-daemon");
         request.m_NoopMissed = false;
+        request.m_CheckCacheMissed = false;
         request.m_NoopExplain.clear();
     }
     else if (m_DaemonFlag)
@@ -58,6 +59,10 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
     if (request.m_NoopMissed)
     {
         origin.emplace_back("AGNI_INTERNAL_NOOP_CHECKED", "miss");
+    }
+    if (request.m_CheckCacheMissed)
+    {
+        origin.emplace_back("AGNI_INTERNAL_CHECK_CACHE_CHECKED", "miss");
     }
     if (request.m_SuppressTtyProgress)
     {
@@ -129,7 +134,7 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
                                   fallbackCommand.end());
             fallbackCommand.emplace_back("--no-daemon");
         }
-        const std::vector<std::string> k_DropHint{"AGNI_INTERNAL_NOOP_CHECKED"};
+        const std::vector<std::string> k_DropHint{"AGNI_INTERNAL_NOOP_CHECKED", "AGNI_INTERNAL_CHECK_CACHE_CHECKED"};
         auto captured = Agni::TryCaptureProcess(fallbackCommand, SIZE_MAX, false, 0, nullptr,
                                                 k_CompilerMatchesToolchain ? nullptr : &k_DropHint, &origin);
         if (!captured)

@@ -761,6 +761,12 @@ target_link_libraries(agni-snapshot-format-tests PRIVATE agni_frontend agni_noop
 agni_host_core(agni-snapshot-format-tests)
 add_test(NAME snapshot-format COMMAND agni-snapshot-format-tests)
 
+add_executable(agni-check-manifest-tests tests/CheckManifestTests.cpp)
+target_link_libraries(agni-check-manifest-tests PRIVATE agni_frontend agni_cache_key)
+agni_host_core(agni-check-manifest-tests)
+add_test(NAME check-manifest-tests COMMAND agni-check-manifest-tests)
+set_tests_properties(check-manifest-tests PROPERTIES LABELS fast)
+
 add_executable(agni-syntax-codec-wire-tests tests/cache/SyntaxCodecWireTests.cpp)
 target_link_libraries(agni-syntax-codec-wire-tests PRIVATE agni_syntax_codec)
 if(WIN32)
