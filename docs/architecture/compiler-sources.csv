@@ -1360,3 +1360,12 @@ src/cache/FnSummary.hpp,src/cache/FnSummary.hpp,cache,src/cache/FnSummary.hpp,7,
 src/cache/FnSummary.cpp,src/cache/FnSummary.cpp,cache,src/cache/FnSummary.cpp,7,all,agni_frontend,canonical MAC-authenticated per-function summary codec
 src/driver/CheckCache.hpp,src/driver/CheckCache.hpp,driver,src/driver/CheckCache.hpp,7,all,,incremental exact-success check cache probe and publication
 src/driver/CheckCache.cpp,src/driver/CheckCache.cpp,driver,src/driver/CheckCache.cpp,7,all,agni_compiler,incremental exact-success check cache probe and publication
+src/partition/SpecializationStats.hpp,src/partition/SpecializationStats.hpp,partition,src/partition/SpecializationStats.hpp,7,all,,specialization telemetry and fan-out counters
+src/partition/SpecializationDedup.hpp,src/partition/SpecializationDedup.hpp,partition,src/partition/SpecializationDedup.hpp,7,all,,single-flight concurrent specialization deduplication
+src/partition/SpecializationDedup.cpp,src/partition/SpecializationDedup.cpp,partition,src/partition/SpecializationDedup.cpp,7,all,agni_partition,single-flight concurrent specialization deduplication
+src/partition/DemandGraph.hpp,src/partition/DemandGraph.hpp,partition,src/partition/DemandGraph.hpp,7,all,,incremental demand reachability graph
+src/partition/DemandGraph.cpp,src/partition/DemandGraph.cpp,partition,src/partition/DemandGraph.cpp,7,all,agni_partition,incremental demand reachability graph
+src/partition/BodySharing.hpp,src/partition/BodySharing.hpp,partition,src/partition/BodySharing.hpp,7,all,,guarded unused-type-parameter body sharing
+src/partition/BodySharing.cpp,src/partition/BodySharing.cpp,partition,src/partition/BodySharing.cpp,7,all,agni_partition,guarded unused-type-parameter body sharing
+src/cache/CguKeyDelta.hpp,src/cache/CguKeyDelta.hpp,cache,src/cache/CguKeyDelta.hpp,7,all,,MAC-authenticated delta CGU key cache codec
+src/cache/CguKeyDelta.cpp,src/cache/CguKeyDelta.cpp,cache,src/cache/CguKeyDelta.cpp,7,all,agni_frontend,MAC-authenticated delta CGU key cache codec

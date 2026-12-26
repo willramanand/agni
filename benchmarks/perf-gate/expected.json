@@ -378,8 +378,8 @@
      "instances_created": 0,
      "user_instances_created": 0,
      "std_instances_created": 0,
-     "partition_keys_recomputed": 21,
-     "user_partition_keys_recomputed": 21,
+     "partition_keys_recomputed": 1,
+     "user_partition_keys_recomputed": 1,
      "std_partition_keys_recomputed": 0
     },
     "public": {
@@ -428,14 +428,14 @@
      "instances_created": 0,
      "user_instances_created": 0,
      "std_instances_created": 0,
-     "partition_keys_recomputed": 21,
-     "user_partition_keys_recomputed": 21,
+     "partition_keys_recomputed": 3,
+     "user_partition_keys_recomputed": 3,
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-22T15:15:57+00:00",
-   "reason": "Kiln batch 2 runtime allocation counters (FR-29) and thread priority hook (FR-76)",
-   "agni_version": "agni 0.10.2"
+   "recorded_utc": "2026-12-26T22:21:27+00:00",
+   "reason": "P05 delta CGU key recomputation: reuse verified unchanged CGU base keys (one-body 21->1, public 21->3)",
+   "agni_version": "agni 0.12.1"
   }
  },
  "history": [
@@ -868,6 +868,11 @@
    "platform": "linux-x86_64",
    "recorded_utc": "2026-12-22T20:22:00+00:00",
    "reason": "Compile non-Windows embedded runtime with -fPIC for shared libraries (+264 B Linux ELF link_input_bytes)"
+  },
+  {
+   "platform": "windows-amd64",
+   "recorded_utc": "2026-12-26T22:21:27+00:00",
+   "reason": "P05 delta CGU key recomputation: reuse verified unchanged CGU base keys (one-body 21->1, public 21->3)"
   }
  ]
 }

@@ -525,6 +525,24 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         return 1;
     }
     const auto k_Cgus = std::move(*preparedCgus);
+    {
+        const auto& spec = k_Cgus.m_SpecStats;
+        auto& gen = m_Timings.m_Generics;
+        gen.m_Requests = spec.m_Requests;
+        gen.m_UniqueIdentities = spec.m_UniqueIdentities;
+        gen.m_SameRequestDedupHits = spec.m_SameRequestDedupHits;
+        gen.m_Substitutions = spec.m_Substitutions;
+        gen.m_SubstitutionCacheHits = spec.m_SubstitutionCacheHits;
+        gen.m_BodiesCloned = spec.m_BodiesCloned;
+        gen.m_ConcreteBorrowChecks = spec.m_ConcreteBorrowChecks;
+        gen.m_VerdictCacheReuses = spec.m_VerdictCacheReuses;
+        gen.m_PartitionMemoReuses = spec.m_PartitionMemoReuses;
+        gen.m_ReachableInstances = spec.m_ReachableInstances;
+        gen.m_AsyncPollHelpers = spec.m_AsyncPollHelpers;
+        gen.m_BodySharingEligible = filePlan.m_DebugName == "none" ? spec.m_BodySharingEligible : 0;
+        gen.m_BodySharingShared = filePlan.m_DebugName == "none" ? spec.m_BodySharingShared : 0;
+        gen.m_TopFanOut = spec.m_TopFanOut;
+    }
     const size_t k_CguCount = k_Cgus.m_Cgus.size();
     // Per-run scratch space: everything is produced here (or beside the output)
     // and renamed into place, so an interrupted build leaves no partially written

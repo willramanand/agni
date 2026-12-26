@@ -23,10 +23,12 @@
 #include "model/BodySummaries.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
+#include "partition/BodySharing.hpp"
 #include "partition/CodegenUnits.hpp"
 #include "partition/InstanceCounters.hpp"
 #include "partition/InstanceMemo.hpp"
 #include "partition/InstancePlan.hpp"
+#include "partition/Instantiator.hpp"
 #include "partition/Memo.hpp"
 #include "partition/Partition.hpp"
 #include "partition/Reachability.hpp"
@@ -236,6 +238,13 @@ auto TryPlanPartition(Program& program, int optLevel, const ReachabilityOptions&
         IndexPlacedInstances(result);
     }
     PopulateMemoryNames(program, result);
+    if (ResolveGenericBodySharingMode() != GenericBodySharingMode::Off && plan && plan->m_Instantiator)
+    {
+        const auto k_Sharing = AnalyzePartitionBodySharing(program, result, plan->m_Instantiator->m_Templates,
+                                                           plan->m_Instantiator->m_ArgsOf, reachOpts.m_DebugLevel);
+        result.m_SpecStats.m_BodySharingEligible = k_Sharing.m_InstancesEligible;
+        result.m_SpecStats.m_BodySharingShared = k_Sharing.m_InstancesShareable;
+    }
     if (k_UseMemo && memoDir && memoSecret && plan)
     {
         auto keyInfo = ComputePartitionMemoKey(*memoSecret, program, optLevel, reachOpts, summaryReach, nullptr);
@@ -260,6 +269,10 @@ auto TryPlanPartition(Program& program, int optLevel, const ReachabilityOptions&
                           << "\n";
             }
         }
+    }
+    if (plan && plan->m_Instantiator)
+    {
+        plan->m_Instantiator->FlushSpecStats();
     }
     return result;
 }

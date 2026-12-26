@@ -11,6 +11,7 @@
 #include <expected>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,6 +25,7 @@
 #include "model/Function.hpp"
 #include "model/Program.hpp"
 #include "model/Type.hpp"
+#include "partition/DemandGraph.hpp"
 #include "source/Span.hpp"
 
 namespace Agni
@@ -41,6 +43,8 @@ struct ReachabilityOptions
     // Safe default: callers (e.g. `main.cpp` build/run, NOT `--emit-obj` or panic
     // gate) explicitly opt in (`disabled = false`).
     bool m_Disabled = true;
+    // Build debug info level ("none" permits guarded body-sharing analysis).
+    std::string m_DebugLevel = "full";
 };
 
 // Direct outgoing reachability edges of one checked plain function, persisted
@@ -89,6 +93,7 @@ struct Reachability
     std::unordered_set<const GlobalDeclaration*> m_ReachableExternGlobals;
     std::unordered_set<std::string> m_ReachableGenericDestructors;
     std::unordered_map<const Function*, const Function*> m_ExpandedNonGeneric;
+    std::optional<DemandGraph> m_DemandGraph;
 };
 
 struct ReachabilityExpander

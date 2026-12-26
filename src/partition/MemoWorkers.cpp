@@ -19,6 +19,7 @@
 #include "partition/InstanceCounters.hpp"
 #include "partition/Instantiator.hpp"
 #include "partition/Partition.hpp"
+#include "partition/SpecializationDedup.hpp"
 
 namespace Agni
 {
@@ -49,8 +50,8 @@ auto MemoBodyJobs::RunParallel(Program& program, Partition& result, Instantiator
         return 0;
     }
     const size_t k_MaxW = std::max<size_t>(1, PhysicalCpus());
-    const size_t k_BySize = std::max<size_t>(1, m_Parallel.size() / 256);
-    const size_t k_Workers = m_Parallel.size() < 256 ? 1 : std::min(k_MaxW, k_BySize);
+    const size_t k_BySize = std::max<size_t>(1, m_Parallel.size() / 64);
+    const size_t k_Workers = m_Parallel.size() < 64 ? 1 : std::min(k_MaxW, k_BySize);
 
     if (k_Workers == 1)
     {
@@ -71,6 +72,7 @@ auto MemoBodyJobs::RunParallel(Program& program, Partition& result, Instantiator
     std::vector<uint8_t> needsSerial(m_Parallel.size(), 0);
     std::vector<const char*> bailWhy(m_Parallel.size(), nullptr);
     const size_t k_TotalJobs = m_Parallel.size();
+    SpecializationDedup dedup;
     RunPool(k_Workers, k_Workers,
             [&](size_t w)
             {
@@ -84,11 +86,33 @@ auto MemoBodyJobs::RunParallel(Program& program, Partition& result, Instantiator
                 for (size_t j = k_Lo; j < k_Hi; ++j)
                 {
                     const auto& job = m_Parallel[j];
+                    const auto k_Claim = dedup.Claim(job.m_LinkName);
+                    if (k_Claim.m_Status == SpecClaimStatus::ReusedReady)
+                    {
+                        if (job.m_Idx != k_Claim.m_Index)
+                        {
+                            needsSerial[j] = 1;
+                            bailWhy[j] = "dup_slot";
+                        }
+                        continue;
+                    }
+                    if (k_Claim.m_Status != SpecClaimStatus::ComputeOwner)
+                    {
+                        needsSerial[j] = 1;
+                        bailWhy[j] = k_Claim.m_Status == SpecClaimStatus::CycleDetected ? "dedup_cycle"
+                                                                                        : "dedup_failed";
+                        continue;
+                    }
                     if (!CloneBody(job, result, *wInst))
                     {
+                        dedup.FinishFailure(job.m_LinkName);
                         needsSerial[j] = 1;
                         bailWhy[j] = wInst->BailReason();
                         wInst->ResetBail();
+                    }
+                    else
+                    {
+                        dedup.FinishSuccess(job.m_LinkName, job.m_Idx);
                     }
                 }
                 workerArenas[w] = std::move(arena);
@@ -104,6 +128,7 @@ auto MemoBodyJobs::RunParallel(Program& program, Partition& result, Instantiator
         if (workerInsts[w])
         {
             instantiator.MergeStorage(*workerInsts[w]);
+            instantiator.MergeSpecStats(*workerInsts[w]);
         }
     }
     for (size_t j = 0; j < k_TotalJobs; ++j)

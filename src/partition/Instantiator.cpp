@@ -109,6 +109,38 @@ Instantiator::Instantiator(Program& program, Partition& result, InstanceCounters
     }
 }
 
+Instantiator::~Instantiator()
+{
+    if (k_WritableProgram != nullptr)
+    {
+        FlushSpecStats();
+    }
+}
+
+void Instantiator::MergeSpecStats(const Instantiator& other)
+{
+    m_Substitutions += other.m_Substitutions;
+    m_SubCacheHits += other.m_SubCacheHits;
+    for (const auto& [k_Id, k_Count] : other.m_TemplateFanOut)
+    {
+        m_TemplateFanOut[k_Id] += k_Count;
+        m_FanOutDirty = true;
+    }
+}
+
+void Instantiator::FlushSpecStats()
+{
+    m_Result.m_SpecStats.m_Substitutions += m_Substitutions;
+    m_Result.m_SpecStats.m_SubstitutionCacheHits += m_SubCacheHits;
+    m_Substitutions = 0;
+    m_SubCacheHits = 0;
+    if (m_FanOutDirty)
+    {
+        m_Result.m_SpecStats.RecordTemplateFanOut(m_TemplateFanOut);
+        m_FanOutDirty = false;
+    }
+}
+
 void Instantiator::SetHasGenericFrames(bool v)
 {
     m_HasGenericFrames = v;

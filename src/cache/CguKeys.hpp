@@ -102,6 +102,18 @@ private:
 // (single thread).
 auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& program, const Partition& cgus,
              UnitInputs& unitInput) -> std::vector<Digest>;
+struct CguKeyDeltaCache;
+struct CguKeyDeltaStats;
+enum class CguKeyDeltaMode : uint8_t;
+
+// Delta CGU base-key computation: reuses unchanged CGU base keys from `previous`
+// when context, unit inputs, provider contexts, surfaces, and CGU structural
+// placement match; always outputs `nextCacheOut` (if non-null) for persistence.
+// Increments g_ActiveWork->m_PartitionKeysRecomputed ONLY for genuinely recomputed keys.
+// In Verify mode, also computes full CguKeys and sets stats.m_VerifyMismatch if any key differs.
+auto CguKeysDelta(const Digest& secret, const CguKeyContext& context, const Program& program, const Partition& cgus,
+                  UnitInputs& unitInput, const CguKeyDeltaCache* previous, CguKeyDeltaMode mode,
+                  CguKeyDeltaCache* nextCacheOut, CguKeyDeltaStats* statsOut = nullptr) -> std::vector<Digest>;
 // P2 a4 (D-P2.31): the key of a CGU of Partition::cross_unit_inline (O2
 // per-module, D-P2.30), whose lowering copies bodies of other units it calls:
 // keyed BLAKE3 of "agni-cgu-copy-1", its cgu_keys key `base`, and per name of

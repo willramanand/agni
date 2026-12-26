@@ -53,6 +53,7 @@ public:
         ParallelReplay
     };
     Instantiator(Program& program, Partition& result, InstanceCounters counters, Mode mode = Mode::Instantiate);
+    ~Instantiator();
     [[nodiscard]]
     auto WorkCounters() const noexcept -> OriginCounters
     {
@@ -93,6 +94,8 @@ public:
         m_BailWhy = nullptr;
     }
     void MergeStorage(const Instantiator& other);
+    void MergeSpecStats(const Instantiator& other);
+    void FlushSpecStats();
     auto Instantiate(const std::shared_ptr<const InstanceCall>& call, Span span, size_t spanUnit) -> size_t;
     std::vector<std::vector<size_t>> m_Callees;  // per instance: the instances it calls
     std::vector<std::set<size_t>> m_CalleeUnits; // per instance: units of every function it calls
@@ -190,6 +193,14 @@ private:
         Span m_Span;
     };
     mutable std::map<std::string, StructuralStorage> m_StructuralStorage;
+    mutable std::unordered_map<std::string, Type> m_InstanceSubCache;
+    mutable const Function* m_SubCacheGeneric = nullptr;
+    mutable const std::vector<Type>* m_SubCacheArgs = nullptr;
+    mutable std::unordered_map<std::string, Type> m_GenSubCache;
+    mutable uint64_t m_Substitutions = 0;
+    mutable uint64_t m_SubCacheHits = 0;
+    std::unordered_map<std::string, uint64_t> m_TemplateFanOut;
+    mutable bool m_FanOutDirty = false;
     bool m_HasGenericFrames = false;
     void RememberStorage(const Type& type) const;
     void CheckStorage(const Type& type, size_t unit, Span span) const;

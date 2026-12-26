@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -160,9 +161,176 @@ auto Instantiator::SubstituteProjection(const GenericParam& owner, const Type& a
                                     m_Generic ? &m_Generic->m_Generics : nullptr, m_Arguments, k_OnMiss);
 }
 
+namespace
+{
+auto AppendSubCacheKey(std::string& key, const Type& cur) -> bool
+{
+    if (cur.m_LengthExpr || cur.m_Args != nullptr || cur.m_Params != nullptr)
+    {
+        return false;
+    }
+    key.push_back(static_cast<char>(cur.m_Form));
+    key.push_back(cur.m_SelfSpelled ? '1' : '0');
+    const std::string_view k_Name = cur.m_Name.Str();
+    key.append(std::to_string(k_Name.size()));
+    key.push_back(':');
+    key.append(k_Name);
+    if (cur.m_Form == Type::Form::Array)
+    {
+        key.push_back('#');
+        key.append(std::to_string(cur.m_Length));
+        const std::string_view k_LenText = cur.m_LengthText.Str();
+        key.push_back('$');
+        key.append(std::to_string(k_LenText.size()));
+        key.push_back(':');
+        key.append(k_LenText);
+    }
+    const std::string_view k_Scope = cur.m_ParameterScope.Str();
+    key.push_back('@');
+    key.append(std::to_string(k_Scope.size()));
+    key.push_back(':');
+    key.append(k_Scope);
+    if (cur.m_Traits)
+    {
+        const auto& tr = *cur.m_Traits;
+        uint32_t bits = 0;
+        bits |= tr.m_Copyable ? (1u << 0) : 0u;
+        bits |= tr.m_Cleanup ? (1u << 1) : 0u;
+        bits |= tr.m_Destructor ? (1u << 2) : 0u;
+        bits |= tr.m_Enumeration ? (1u << 3) : 0u;
+        bits |= tr.m_Results ? (1u << 4) : 0u;
+        bits |= tr.m_Parametric ? (1u << 5) : 0u;
+        bits |= tr.m_NeverDrops ? (1u << 6) : 0u;
+        bits |= tr.m_InteriorRoot ? (1u << 7) : 0u;
+        bits |= tr.m_Interior ? (1u << 8) : 0u;
+        bits |= tr.m_Borrows ? (1u << 9) : 0u;
+        bits |= tr.m_MutableBorrows ? (1u << 10) : 0u;
+        bits |= tr.m_LoanDrop ? (1u << 11) : 0u;
+        bits |= tr.m_LinearRoot ? (1u << 12) : 0u;
+        bits |= tr.m_Linear ? (1u << 13) : 0u;
+        bits |= tr.m_ReleasedLinear ? (1u << 14) : 0u;
+        bits |= tr.m_Share ? (1u << 15) : 0u;
+        bits |= tr.m_Transfer ? (1u << 16) : 0u;
+        bits |= tr.m_ReloadSafe ? (1u << 17) : 0u;
+        bits |= tr.m_Plain ? (1u << 18) : 0u;
+        bits |= tr.m_ZeroValid ? (1u << 19) : 0u;
+        bits |= tr.m_Fixed ? (1u << 20) : 0u;
+        key.push_back('T');
+        key.append(std::to_string(bits));
+        key.push_back(',');
+        key.append(std::to_string(static_cast<unsigned>(tr.m_Literal)));
+    }
+    else
+    {
+        key.push_back('t');
+    }
+    if (cur.m_Element)
+    {
+        key.push_back('[');
+        if (!AppendSubCacheKey(key, *cur.m_Element))
+        {
+            return false;
+        }
+        key.push_back(']');
+    }
+    if (cur.m_Error)
+    {
+        key.push_back('{');
+        if (!AppendSubCacheKey(key, *cur.m_Error))
+        {
+            return false;
+        }
+        key.push_back('}');
+    }
+    return true;
+}
+} // namespace
+
 auto Instantiator::SubstituteIn(const Type& t, const Function* g, const std::vector<Type>* args,
                                 bool useMetaScopes) const -> Type
 {
+    ++m_Substitutions;
+    if (t.m_Form != Type::Form::Parameter && !TypeMentionsAnyParameter(t))
+    {
+        return t;
+    }
+
+    std::string cacheKey;
+    bool useInstanceCache = false;
+    std::string genCacheKey;
+    bool useGenCache = false;
+    if (g && args && g == m_Generic && args == m_Arguments && (!useMetaScopes || m_MetaScopes.empty()) &&
+        !t.m_LengthExpr && t.m_Args == nullptr && t.m_Params == nullptr)
+    {
+        if (m_SubCacheGeneric != g || m_SubCacheArgs != args)
+        {
+            m_InstanceSubCache.clear();
+            m_SubCacheGeneric = g;
+            m_SubCacheArgs = args;
+        }
+        cacheKey.reserve(t.m_Name.Str().size() + 24);
+        if (AppendSubCacheKey(cacheKey, t))
+        {
+            useInstanceCache = true;
+            if (const auto k_Hit = m_InstanceSubCache.find(cacheKey); k_Hit != m_InstanceSubCache.end())
+            {
+                ++m_SubCacheHits;
+                if (m_HasGenericFrames && (k_Hit->second.m_Form == Type::Form::Optional ||
+                                           (k_Hit->second.m_Form == Type::Form::Array && !k_Hit->second.m_LengthExpr &&
+                                            k_Hit->second.m_Length != Type::k_Unsized)))
+                {
+                    RememberStorage(k_Hit->second);
+                }
+                return k_Hit->second;
+            }
+            if (k_WritableProgram != nullptr && t.m_Form != Type::Form::Parameter && t.m_Traits &&
+                t.m_Traits->m_Parametric)
+            {
+                bool allConcrete = true;
+                std::string bindingSig;
+                for (size_t i = 0; i < g->m_Generics.size() && i < args->size(); ++i)
+                {
+                    if (TypeMentionsAnyParameter((*args)[i]))
+                    {
+                        allConcrete = false;
+                        break;
+                    }
+                    const std::string k_Enc = EncodeMemoType(m_Program, (*args)[i]);
+                    if (k_Enc.empty())
+                    {
+                        allConcrete = false;
+                        break;
+                    }
+                    bindingSig.push_back(';');
+                    bindingSig.append(std::to_string(g->m_Generics[i].m_Name.size()));
+                    bindingSig.push_back(':');
+                    bindingSig.append(g->m_Generics[i].m_Name);
+                    bindingSig.push_back('=');
+                    bindingSig.append(std::to_string(k_Enc.size()));
+                    bindingSig.push_back(':');
+                    bindingSig.append(k_Enc);
+                }
+                if (allConcrete && !bindingSig.empty())
+                {
+                    genCacheKey = std::to_string(reinterpret_cast<std::uintptr_t>(g));
+                    genCacheKey.push_back('|');
+                    genCacheKey.append(cacheKey);
+                    genCacheKey.push_back('|');
+                    genCacheKey.append(bindingSig);
+                    useGenCache = true;
+                    if (const auto k_GenHit = m_GenSubCache.find(genCacheKey); k_GenHit != m_GenSubCache.end())
+                    {
+                        ++m_SubCacheHits;
+                        m_InstanceSubCache.emplace(std::move(cacheKey), k_GenHit->second);
+                        return k_GenHit->second;
+                    }
+                }
+            }
+        }
+    }
+
+    Type computed = [&]() -> Type
+    {
     if (t.m_Form == Type::Form::Parameter)
     {
         const auto k_SubProj = [&](const GenericParam& owner, const Type& argument, const std::string& path,
@@ -432,6 +600,20 @@ auto Instantiator::SubstituteIn(const Type& t, const Function* g, const std::vec
         RememberStorage(made);
     }
     return made;
+    }();
+
+    if (!Bailed())
+    {
+        if (useGenCache && AtomicInstanceLockFree(m_Program, computed).empty())
+        {
+            m_GenSubCache.emplace(std::move(genCacheKey), computed);
+        }
+        if (useInstanceCache)
+        {
+            m_InstanceSubCache.emplace(std::move(cacheKey), computed);
+        }
+    }
+    return computed;
 }
 
 void Instantiator::Fail(size_t unit, const std::string& code, const std::string& message, Span span) const

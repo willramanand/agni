@@ -79,6 +79,7 @@ auto Instantiator::Create(const InstantiationRequest& request) -> size_t
         return 0;
     }
     const auto k_Link = InstanceLinkName(call.m_Generic->m_LinkName, call.m_Args);
+    ++m_Result.m_SpecStats.m_Requests;
     // A request includes cache hits. Attribute it to the template, even when
     // called by another module. Async construction can create a second instance
     // for poll.
@@ -91,6 +92,7 @@ auto Instantiator::Create(const InstantiationRequest& request) -> size_t
     }
     if (const auto k_Found = m_ByName.find(k_Link); k_Found != m_ByName.end())
     {
+        ++m_Result.m_SpecStats.m_SameRequestDedupHits;
         return k_Found->second;
     }
     if (const Function* body = call.m_Generic->m_AsyncBody; body && !body->m_Generics.empty())
@@ -157,6 +159,9 @@ auto Instantiator::Create(const InstantiationRequest& request) -> size_t
     };
     m_Generic = call.m_Generic;
     m_Arguments = &call.m_Args;
+    m_InstanceSubCache.clear();
+    m_SubCacheGeneric = m_Generic;
+    m_SubCacheArgs = m_Arguments;
     m_Current = k_Index;
     m_RequestSpan = request.m_Span;
     m_RequestUnit = request.m_SpanUnit;
@@ -273,6 +278,11 @@ auto Instantiator::Create(const InstantiationRequest& request) -> size_t
                          : nullptr;
     m_Result.m_Instances.push_back(std::move(f));
     m_Result.m_InstanceUnits.push_back(m_CurrentUnit);
+    ++m_Result.m_SpecStats.m_UniqueIdentities;
+    ++m_Result.m_SpecStats.m_BodiesCloned;
+    ++m_Result.m_SpecStats.m_ReachableInstances;
+    ++m_TemplateFanOut[call.m_Generic->m_LinkName];
+    m_FanOutDirty = true;
     if (counts)
     {
         ++counts->m_InstancesCreated;
@@ -294,6 +304,7 @@ auto Instantiator::Create(const InstantiationRequest& request) -> size_t
         }
         m_Result.m_Instances.push_back(std::move(asyncPoll));
         m_Result.m_InstanceUnits.push_back(m_CurrentUnit);
+        ++m_Result.m_SpecStats.m_AsyncPollHelpers;
         if (counts)
         {
             ++counts->m_InstancesCreated;

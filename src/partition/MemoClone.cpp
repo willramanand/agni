@@ -63,6 +63,9 @@ void Instantiator::PrewarmMemoTypes(const Function& g, const std::vector<Type>& 
         {
             m_Generic = &g;
             m_Arguments = &args;
+            m_InstanceSubCache.clear();
+            m_SubCacheGeneric = m_Generic;
+            m_SubCacheArgs = m_Arguments;
             m_Current = 0;
             m_RequestSpan = g.m_Span;
             m_RequestUnit = ownerUnit;
@@ -136,6 +139,9 @@ auto Instantiator::CreateMemoShell(const Function& g, const std::vector<Type>& a
 {
     m_Generic = &g;
     m_Arguments = &args;
+    m_InstanceSubCache.clear();
+    m_SubCacheGeneric = m_Generic;
+    m_SubCacheArgs = m_Arguments;
     m_Current = 0;
     m_RequestSpan = g.m_Span;
     m_RequestUnit = ownerUnit;
@@ -218,6 +224,9 @@ void Instantiator::CloneMemoBody(Function& f, const Function& g, const std::vect
 {
     m_Generic = &g;
     m_Arguments = &args;
+    m_InstanceSubCache.clear();
+    m_SubCacheGeneric = m_Generic;
+    m_SubCacheArgs = m_Arguments;
     m_Current = 0;
     m_RequestSpan = g.m_Span;
     m_RequestUnit = ownerUnit;

@@ -275,6 +275,19 @@ auto RestoreUnits(const Program& program, const PartitionMemo& memo, Partition& 
     result.m_ReachabilityPruned = memo.m_ReachabilityPruned;
     result.m_InstanceVerdictHits = result.m_Instances.size();
     result.m_InstanceVerdictMisses = 0;
+    uint64_t asyncPollCount = 0;
+    for (const auto& instSpec : memo.m_Instances)
+    {
+        if (instSpec.m_IsAsyncPoll)
+        {
+            ++asyncPollCount;
+        }
+    }
+    result.m_SpecStats.m_PartitionMemoReuses = result.m_Instances.size();
+    result.m_SpecStats.m_ReachableInstances =
+        result.m_Instances.size() >= asyncPollCount ? result.m_Instances.size() - asyncPollCount : 0;
+    result.m_SpecStats.m_AsyncPollHelpers = asyncPollCount;
+    result.m_SpecStats.m_VerdictCacheReuses = 0;
 
     return true;
 }

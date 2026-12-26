@@ -245,6 +245,16 @@ void CheckInstanceVerdicts(Program& program, const Instantiator& inst, Partition
     }
     result.m_InstanceVerdictHits = stats.m_ReusedCount;
     result.m_InstanceVerdictMisses = stats.m_NewCount + stats.m_InvalidatedCount;
+    uint64_t checkedCount = 0;
+    for (const auto k_Need : decision.m_NeedRecheck)
+    {
+        if (k_Need != 0)
+        {
+            ++checkedCount;
+        }
+    }
+    result.m_SpecStats.m_ConcreteBorrowChecks += checkedCount;
+    result.m_SpecStats.m_VerdictCacheReuses += stats.m_ReusedCount;
 }
 
 } // namespace Agni

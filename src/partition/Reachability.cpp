@@ -62,6 +62,30 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         return reach;
     }
     std::optional<ReachabilityError> fatalError;
+    const auto k_VerifyDemand = TryEnvironmentValue("AGNI_INTERNAL_VERIFY_DEMAND_GRAPH");
+    if (k_VerifyDemand && *k_VerifyDemand && **k_VerifyDemand == "1")
+    {
+        reach.m_DemandGraph.emplace();
+    }
+    std::string activeSourceNode;
+    bool seedingRoots = false;
+    std::unordered_set<std::string> asyncDemandNodes;
+    auto fnDemandNode = [](const Function* f) -> std::string
+    {
+        return f->m_LinkName.empty() ? f->m_Name : f->m_LinkName;
+    };
+    auto staticDemandNode = [](const GlobalDeclaration* g) -> std::string
+    {
+        return "static:" + (g->m_LinkName.empty() ? g->m_Name : g->m_LinkName);
+    };
+    auto constDemandNode = [](const Constant* c) -> std::string
+    {
+        return "const:" + (c->m_LinkName.empty() ? c->m_Name : c->m_LinkName);
+    };
+    auto nominalDemandNode = [](std::string_view name) -> std::string
+    {
+        return "type:" + std::string(name);
+    };
 
     std::unordered_map<const Function*, size_t> fnUnit;
     size_t estFns = 0;
@@ -176,18 +200,50 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         {
             return;
         }
+        if (reach.m_DemandGraph)
+        {
+            const std::string k_Node = fnDemandNode(f);
+            if (seedingRoots)
+            {
+                reach.m_DemandGraph->AddRoot(k_Node);
+            }
+            else if (!activeSourceNode.empty())
+            {
+                reach.m_DemandGraph->AddEdge(activeSourceNode, k_Node);
+            }
+        }
         if (reach.m_ReachableFunctions.insert(f).second)
         {
             fnWorklist.push_back(f);
-            markUnitLiveIfSummaryEligible(*k_U);
+            if (reach.m_DemandGraph)
+            {
+                const bool k_WasSeeding = seedingRoots;
+                const std::string k_SavedSource = activeSourceNode;
+                seedingRoots = false;
+                activeSourceNode = fnDemandNode(f);
+                markUnitLiveIfSummaryEligible(*k_U);
+                activeSourceNode = k_SavedSource;
+                seedingRoots = k_WasSeeding;
+            }
+            else
+            {
+                markUnitLiveIfSummaryEligible(*k_U);
+            }
         }
     };
 
     auto markNominalName = [&](std::string_view name)
     {
-        if (!name.empty() && name != "void" && seenNominals.insert(name).second)
+        if (!name.empty() && name != "void")
         {
-            nominalWorklist.push_back(name);
+            if (reach.m_DemandGraph && !activeSourceNode.empty())
+            {
+                reach.m_DemandGraph->AddEdge(activeSourceNode, nominalDemandNode(name));
+            }
+            if (seenNominals.insert(name).second)
+            {
+                nominalWorklist.push_back(name);
+            }
         }
     };
 
@@ -210,6 +266,10 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
             }
         }
         const std::string k_Link = InstanceLinkName(call->m_Generic->m_LinkName, call->m_Args);
+        if (reach.m_DemandGraph && !activeSourceNode.empty())
+        {
+            reach.m_DemandGraph->AddEdge(activeSourceNode, k_Link);
+        }
         if (seenInstKeys.insert(k_Link).second)
         {
             instWorklist.push_back({call, span, spanUnit});
@@ -220,8 +280,27 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
     std::function<void(const Expr&)> walkExprNode;
     std::function<void(const Constant*)> markConstant = [&](const Constant* c)
     {
-        if (!c || !seenConstants.insert(c).second)
+        if (!c)
         {
+            return;
+        }
+        std::string savedSource;
+        if (reach.m_DemandGraph)
+        {
+            const std::string k_ConstNode = constDemandNode(c);
+            if (!activeSourceNode.empty())
+            {
+                reach.m_DemandGraph->AddEdge(activeSourceNode, k_ConstNode);
+            }
+            savedSource = activeSourceNode;
+            activeSourceNode = k_ConstNode;
+        }
+        if (!seenConstants.insert(c).second)
+        {
+            if (reach.m_DemandGraph)
+            {
+                activeSourceNode = std::move(savedSource);
+            }
             return;
         }
         markType(c->m_Type);
@@ -235,6 +314,10 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
                 },
                 markType);
         }
+        if (reach.m_DemandGraph)
+        {
+            activeSourceNode = std::move(savedSource);
+        }
     };
 
     std::function<void(const GlobalDeclaration*)> markStatic = [&](const GlobalDeclaration* g)
@@ -242,6 +325,17 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         if (!g || !g->m_IsStatic)
         {
             return;
+        }
+        std::string savedSource;
+        if (reach.m_DemandGraph)
+        {
+            const std::string k_StaticNode = staticDemandNode(g);
+            if (!activeSourceNode.empty())
+            {
+                reach.m_DemandGraph->AddEdge(activeSourceNode, k_StaticNode);
+            }
+            savedSource = activeSourceNode;
+            activeSourceNode = k_StaticNode;
         }
         if (reach.m_ReachableStatics.insert(g).second)
         {
@@ -260,6 +354,10 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
                 activeUnit = k_SavedUnit;
             }
             markUnitLiveIfSummaryEligible(g->m_Unit);
+        }
+        if (reach.m_DemandGraph)
+        {
+            activeSourceNode = std::move(savedSource);
         }
     };
 
@@ -396,10 +494,22 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         }
         if (f.m_AsyncPoll)
         {
+            if (reach.m_DemandGraph && !activeSourceNode.empty() && f.m_AsyncPoll->m_Generics.empty())
+            {
+                const std::string k_PollNode = fnDemandNode(f.m_AsyncPoll);
+                reach.m_DemandGraph->AddEdge(activeSourceNode, k_PollNode);
+                asyncDemandNodes.insert(k_PollNode);
+            }
             markFn(f.m_AsyncPoll);
         }
         if (f.m_AsyncBody)
         {
+            if (reach.m_DemandGraph && !activeSourceNode.empty() && f.m_AsyncBody->m_Generics.empty())
+            {
+                const std::string k_BodyNode = fnDemandNode(f.m_AsyncBody);
+                reach.m_DemandGraph->AddEdge(activeSourceNode, k_BodyNode);
+                asyncDemandNodes.insert(k_BodyNode);
+            }
             markFn(f.m_AsyncBody);
         }
         if (f.m_SummarySkipped)
@@ -446,6 +556,7 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
     };
 
     // --- Seed Roots ---
+    seedingRoots = true;
     const auto& rootPkg = program.m_Units[0]->m_PackageId;
     if (opts.m_IsExec && !opts.m_TestBuild && !opts.m_BenchBuild && opts.m_FuzzTarget.empty())
     {
@@ -489,6 +600,7 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
     }
 
     // --- Fixpoint Worklist ---
+    seedingRoots = false;
     size_t walkedInstances = 0;
     while (!fatalError && (!fnWorklist.empty() || !nominalWorklist.empty() || !instWorklist.empty()))
     {
@@ -496,6 +608,10 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         {
             const Function* f = fnWorklist.back();
             fnWorklist.pop_back();
+            if (reach.m_DemandGraph)
+            {
+                activeSourceNode = fnDemandNode(f);
+            }
             const auto k_UnitOpt = requireFnUnit(f);
             if (!k_UnitOpt)
             {
@@ -530,6 +646,10 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         {
             const std::string_view k_Name = nominalWorklist.back();
             nominalWorklist.pop_back();
+            if (reach.m_DemandGraph)
+            {
+                activeSourceNode = nominalDemandNode(k_Name);
+            }
             if (program.m_Structures)
             {
                 if (const auto k_SIt = program.m_Structures->find(k_Name); k_SIt != program.m_Structures->end())
@@ -642,6 +762,10 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
                 const size_t k_Idx = walkedInstances++;
                 const size_t k_InstUnit =
                     k_Idx < partition.m_InstanceUnits.size() ? partition.m_InstanceUnits[k_Idx] : 0;
+                if (reach.m_DemandGraph)
+                {
+                    activeSourceNode = fnDemandNode(partition.m_Instances[k_Idx].get());
+                }
                 k_WalkFunctionBody(*partition.m_Instances[k_Idx], k_InstUnit);
             }
         }
@@ -649,6 +773,124 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
     if (fatalError)
     {
         return std::unexpected(std::move(*fatalError));
+    }
+    if (reach.m_DemandGraph)
+    {
+        reach.m_DemandGraph->FinalizeFullReachability();
+        if (auto diff = reach.m_DemandGraph->VerifyAgainstFullTraversal())
+        {
+            return std::unexpected(
+                ReachabilityError{ReachabilityError::Kind::InternalError,
+                                  "internal compiler error: demand graph verification failed: " + *diff});
+        }
+        // Cross-check DemandGraph reachability against actual Reachability / Partition sets.
+        const auto& dgReach = reach.m_DemandGraph->ReachableSet();
+        std::unordered_set<std::string> expectedFnNodes;
+        expectedFnNodes.reserve(reach.m_ReachableFunctions.size() + partition.m_Instances.size() +
+                                seenInstKeys.size() + asyncDemandNodes.size());
+        for (const Function* rf : reach.m_ReachableFunctions)
+        {
+            if (!rf)
+            {
+                continue;
+            }
+            const std::string k_Node = fnDemandNode(rf);
+            if (!dgReach.contains(k_Node))
+            {
+                return std::unexpected(
+                    ReachabilityError{ReachabilityError::Kind::InternalError,
+                                      "internal compiler error: demand graph missing reachable function '" +
+                                          k_Node + "'"});
+            }
+            expectedFnNodes.insert(k_Node);
+        }
+        for (const auto& inst : partition.m_Instances)
+        {
+            if (!inst)
+            {
+                continue;
+            }
+            const std::string k_Node = fnDemandNode(inst.get());
+            if (!dgReach.contains(k_Node))
+            {
+                return std::unexpected(
+                    ReachabilityError{ReachabilityError::Kind::InternalError,
+                                      "internal compiler error: demand graph missing reachable instance '" +
+                                          k_Node + "'"});
+            }
+            expectedFnNodes.insert(k_Node);
+        }
+        for (const auto& instKey : seenInstKeys)
+        {
+            expectedFnNodes.insert(instKey);
+        }
+        for (const auto& asyncNode : asyncDemandNodes)
+        {
+            expectedFnNodes.insert(asyncNode);
+        }
+        std::unordered_set<std::string> expectedStaticNodes;
+        expectedStaticNodes.reserve(reach.m_ReachableStatics.size());
+        for (const GlobalDeclaration* rg : reach.m_ReachableStatics)
+        {
+            if (!rg)
+            {
+                continue;
+            }
+            const std::string k_Node = staticDemandNode(rg);
+            if (!dgReach.contains(k_Node))
+            {
+                return std::unexpected(
+                    ReachabilityError{ReachabilityError::Kind::InternalError,
+                                      "internal compiler error: demand graph missing reachable static '" +
+                                          k_Node + "'"});
+            }
+            expectedStaticNodes.insert(k_Node);
+        }
+        std::unordered_set<std::string> expectedConstNodes;
+        expectedConstNodes.reserve(seenConstants.size());
+        for (const Constant* rc : seenConstants)
+        {
+            if (rc)
+            {
+                expectedConstNodes.insert(constDemandNode(rc));
+            }
+        }
+        for (const auto& node : dgReach)
+        {
+            if (node.starts_with("static:"))
+            {
+                if (!expectedStaticNodes.contains(node))
+                {
+                    return std::unexpected(
+                        ReachabilityError{ReachabilityError::Kind::InternalError,
+                                          "internal compiler error: demand graph has extra static '" + node + "'"});
+                }
+            }
+            else if (node.starts_with("type:"))
+            {
+                if (!seenNominals.contains(std::string_view(node).substr(5)))
+                {
+                    return std::unexpected(
+                        ReachabilityError{ReachabilityError::Kind::InternalError,
+                                          "internal compiler error: demand graph has extra type '" + node + "'"});
+                }
+            }
+            else if (node.starts_with("const:"))
+            {
+                if (!expectedConstNodes.contains(node))
+                {
+                    return std::unexpected(
+                        ReachabilityError{ReachabilityError::Kind::InternalError,
+                                          "internal compiler error: demand graph has extra const '" + node + "'"});
+                }
+            }
+            else if (!expectedFnNodes.contains(node))
+            {
+                return std::unexpected(
+                    ReachabilityError{ReachabilityError::Kind::InternalError,
+                                      "internal compiler error: demand graph has extra function '" + node + "'"});
+            }
+        }
     }
     return reach;
 }

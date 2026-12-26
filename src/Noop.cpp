@@ -470,6 +470,28 @@ auto Timings::DetailJson(bool llvmLoaded) const -> std::string
         << ",\"adopted_hits\":" << m_FnReuseAdoptedHits << ",\"body_changed\":" << m_FnReuseBodyChanged
         << ",\"dep_invalidated\":" << m_FnReuseDepInvalidated << ",\"scc_invalidated\":" << m_FnReuseSccInvalidated
         << ",\"excluded\":" << m_FnReuseExcluded << ",\"materialized\":" << m_FnReuseMaterialized << '}';
+    out << ",\"generics\":{\"requests\":" << m_Generics.m_Requests
+        << ",\"unique_identities\":" << m_Generics.m_UniqueIdentities
+        << ",\"same_request_dedup_hits\":" << m_Generics.m_SameRequestDedupHits
+        << ",\"substitutions\":" << m_Generics.m_Substitutions
+        << ",\"substitution_cache_hits\":" << m_Generics.m_SubstitutionCacheHits
+        << ",\"bodies_cloned\":" << m_Generics.m_BodiesCloned
+        << ",\"concrete_borrow_checks\":" << m_Generics.m_ConcreteBorrowChecks
+        << ",\"verdict_cache_reuses\":" << m_Generics.m_VerdictCacheReuses
+        << ",\"partition_memo_reuses\":" << m_Generics.m_PartitionMemoReuses
+        << ",\"reachable_instances\":" << m_Generics.m_ReachableInstances
+        << ",\"async_poll_helpers\":" << m_Generics.m_AsyncPollHelpers
+        << ",\"keys_recomputed\":" << m_Generics.m_KeysRecomputed
+        << ",\"keys_delta_reused\":" << m_Generics.m_KeysDeltaReused
+        << ",\"body_sharing_eligible\":" << m_Generics.m_BodySharingEligible
+        << ",\"body_sharing_shared\":" << m_Generics.m_BodySharingShared << ",\"top_fan_out\":[";
+    for (size_t idx = 0; idx < m_Generics.m_TopFanOut.size(); ++idx)
+    {
+        out << (idx ? "," : "")
+            << "{\"template\":" << Agni::Support::JsonString(m_Generics.m_TopFanOut[idx].m_TemplateId)
+            << ",\"count\":" << m_Generics.m_TopFanOut[idx].m_Count << '}';
+    }
+    out << "]}";
     if (DaemonIsServerProcess())
     {
         out << ",\"daemon_budget\":" << FormatDaemonBudgetSummaryJson(DaemonGetBudgetSnapshot());
@@ -663,9 +685,9 @@ auto CacheSlot(const std::string& sourcePath, const Fs::path& destination, const
 // (--emit-llvm, D35) and the object store `objects/` (D40) are written through the same way.
 auto TryCheckCacheLinks(const Fs::path& cacheRoot, const Fs::path& slot) -> std::expected<void, std::string>
 {
-    for (const auto& leaf :
-         {slot / "staging", slot / "ir", slot / "thinlto-cache", slot / "dev-deps-sidecar", Fs::path("objects"),
-          Fs::path("bundles"), Fs::path("dev-deps"), Fs::path("embedded-runtime"), Fs::path("stat-index.v1")})
+    for (const auto& leaf : {slot / "staging", slot / "ir", slot / "thinlto-cache", slot / "dev-deps-sidecar",
+                             slot / "cgu-key-delta.v1", Fs::path("objects"), Fs::path("bundles"),
+                             Fs::path("dev-deps"), Fs::path("embedded-runtime"), Fs::path("stat-index.v1")})
     {
         auto root = cacheRoot.lexically_normal();
         if (!root.has_filename() && root.has_relative_path())

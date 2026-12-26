@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "model/Arena.hpp"
+#include "partition/SpecializationStats.hpp"
 
 namespace Agni
 {
@@ -160,6 +161,7 @@ struct Partition
     // These stay zero for plans that skip verdict evaluation entirely.
     std::uint64_t m_InstanceVerdictHits = 0;
     std::uint64_t m_InstanceVerdictMisses = 0;
+    SpecializationStats m_SpecStats;
     // Non-generic functions of units declaring a generic fn: `hidden`, since an
     // instance placed in another CGU may call them (D116).
     std::unordered_set<const Function*> m_Exported;

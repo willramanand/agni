@@ -59,6 +59,7 @@ auto ReachOptions(const FileRequest& fileRequest, const FilePlan& filePlan, cons
     opts.m_TestBuild = fileRequest.m_TestBuild;
     opts.m_BenchBuild = fileRequest.m_BenchBuild;
     opts.m_WholeProgram = filePlan.m_Optimize && GetO2Cgus() == O2Cgus::Whole;
+    opts.m_DebugLevel = filePlan.m_DebugName;
     if (filePlan.m_Fuzzer)
     {
         opts.m_FuzzTarget = FuzzTargetFunction(program, fileRequest.m_FuzzTarget)->m_LinkName;

@@ -16,6 +16,7 @@
 #include "base/concurrency/WorkerPool.hpp"
 #include "base/Digest.hpp"
 #include "ffi/CHeader.hpp"
+#include "cache/CguKeyDelta.hpp"
 #include "cache/CguKeys.hpp"
 #include "cache/Manifest.hpp"
 #include "cache/ObjectStore.hpp"
@@ -67,17 +68,52 @@ struct ValidationPass final : ArtifactValidation
 
     void ReadKeys(const CHeader& libraryHeader, UnitInputs& unitInput)
     {
-        m_Artifacts.m_Keys =
-            CguKeys(m_CacheState.k_Secret,
-                    {m_BuildIdentity.m_CompilerIdentity, m_BuildIdentity.m_LlvmIdentity,
-                     TargetDescriptionJson(*m_FilePlan.m_Selected), m_FilePlan.m_Triple, m_FilePlan.m_Option,
-                     m_FileRequest.m_TraceResources, m_FileRequest.m_EmitLlvm, m_FilePlan.m_DebugName,
-                     m_FilePlan.m_RemapText, m_FilePlan.m_SanitizeKey, m_FilePlan.m_UnsafeChecksKey,
-                     libraryHeader.m_AbiSymbol.empty() ? m_FileRequest.m_LibraryKind
-                                                       : m_FileRequest.m_LibraryKind + " " + libraryHeader.m_AbiSymbol,
-                     O2CgusName(GetO2Cgus()), m_FileRequest.m_TestBuild, m_FileRequest.m_BenchBuild,
-                     m_FilePlan.m_LtoKey, m_FilePlan.m_BackendKey},
-                    m_Program, m_Cgus, unitInput);
+        const CguKeyContext k_KeyContext{
+            m_BuildIdentity.m_CompilerIdentity, m_BuildIdentity.m_LlvmIdentity,
+            TargetDescriptionJson(*m_FilePlan.m_Selected), m_FilePlan.m_Triple, m_FilePlan.m_Option,
+            m_FileRequest.m_TraceResources, m_FileRequest.m_EmitLlvm, m_FilePlan.m_DebugName, m_FilePlan.m_RemapText,
+            m_FilePlan.m_SanitizeKey, m_FilePlan.m_UnsafeChecksKey,
+            libraryHeader.m_AbiSymbol.empty() ? m_FileRequest.m_LibraryKind
+                                              : m_FileRequest.m_LibraryKind + " " + libraryHeader.m_AbiSymbol,
+            O2CgusName(GetO2Cgus()), m_FileRequest.m_TestBuild, m_FileRequest.m_BenchBuild, m_FilePlan.m_LtoKey,
+            m_FilePlan.m_BackendKey};
+        const CguKeyDeltaMode k_DeltaMode = ResolveCguKeyDeltaMode();
+        const Fs::path k_DeltaFile = m_CacheState.k_ManifestFile.parent_path() / "cgu-key-delta.v1";
+        if (m_CacheState.k_UseStore && !m_FileRequest.m_NoIncremental && k_DeltaMode != CguKeyDeltaMode::Off)
+        {
+            const auto k_PrevDelta = ReadCguKeyDelta(m_CacheState.k_Secret, k_DeltaFile);
+            CguKeyDeltaCache nextDelta;
+            CguKeyDeltaStats deltaStats;
+            m_Artifacts.m_Keys =
+                CguKeysDelta(m_CacheState.k_Secret, k_KeyContext, m_Program, m_Cgus, unitInput,
+                             k_PrevDelta ? &*k_PrevDelta : nullptr, k_DeltaMode, &nextDelta, &deltaStats);
+            m_Timings.m_Generics.m_KeysRecomputed += deltaStats.m_Recomputed;
+            m_Timings.m_Generics.m_KeysDeltaReused += deltaStats.m_Reused;
+            if (deltaStats.m_VerifyMismatch)
+            {
+                if (!m_Program.m_Units.empty() && m_Program.m_Units[0]->m_Source)
+                {
+                    Source& rootSource = *m_Program.m_Units[0]->m_Source;
+                    RecordFailure(rootSource, Diagnostic{"E9000",
+                                                         "cgu key delta verify mismatch at cgu " +
+                                                             std::to_string(deltaStats.m_MismatchIndex),
+                                                         {0, 0},
+                                                         rootSource.Locate({0, 0})});
+                }
+                return;
+            }
+            (void)WriteCguKeyDelta(m_CacheState.k_Secret, k_DeltaFile, nextDelta);
+            if (m_FileRequest.m_ExplainCache && deltaStats.m_Reused > 0)
+            {
+                m_CguExplain += "[cache] cgu_keys_reused=" + std::to_string(deltaStats.m_Reused) +
+                                " cgu_keys_recomputed=" + std::to_string(deltaStats.m_Recomputed) + '\n';
+            }
+        }
+        else
+        {
+            m_Artifacts.m_Keys = CguKeys(m_CacheState.k_Secret, k_KeyContext, m_Program, m_Cgus, unitInput);
+            m_Timings.m_Generics.m_KeysRecomputed += static_cast<uint64_t>(m_Artifacts.m_Keys.size());
+        }
         // P2 b8: no manifest = no reuse and no early cutoff (its interface-keyed
         // entries are what a cutoff hits); the one this build writes starts fresh,
         // as a clean build's.
@@ -472,6 +508,11 @@ auto ArtifactValidation::Run(const CHeader& libraryHeader, UnitInputs& unitInput
                                          [&]
                                          {
                                              pass.ReadKeys(libraryHeader, unitInput);
+                                             if (!m_Program.m_Units.empty() && m_Program.m_Units[0]->m_Source &&
+                                                 !m_Program.m_Units[0]->m_Source->m_Diagnostics.empty())
+                                             {
+                                                 return false;
+                                             }
                                              return pass.CheckObjects() && pass.CheckProducts(requireNotices);
                                          });
     if (const auto k_Checked = pass.CheckSummaries(summaries, warm); !k_Checked)

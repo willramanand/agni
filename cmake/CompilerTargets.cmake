@@ -176,7 +176,7 @@ target_sources(agni_frontend PRIVATE src/cache/snapshot/Manifest.cpp src/cache/s
 target_sources(agni_frontend PRIVATE src/model/TypeIdentity.cpp src/model/TypeDisplay.cpp)
 target_sources(agni_frontend PRIVATE src/model/TypeEncoding.cpp src/model/TypeDecoding.cpp)
 target_sources(agni_frontend PRIVATE src/cache/Products.cpp src/cache/StatIndex.cpp src/cache/ObjectStore.cpp src/cache/Files.cpp src/cache/Manifest.cpp src/cache/InputManifest.cpp src/cache/CheckManifest.cpp src/cache/FnSummary.cpp src/cache/FnReusePlan.cpp)
-target_sources(agni_frontend PRIVATE src/cache/CguKeys.cpp src/cache/CguKeysContext.cpp src/cache/InstanceVerdict.cpp src/cache/PartitionEffects.cpp src/cache/PartitionMemo.cpp src/cache/SurfaceDependencies.cpp)
+target_sources(agni_frontend PRIVATE src/cache/CguKeys.cpp src/cache/CguKeyDelta.cpp src/cache/CguKeysContext.cpp src/cache/InstanceVerdict.cpp src/cache/PartitionEffects.cpp src/cache/PartitionMemo.cpp src/cache/SurfaceDependencies.cpp)
 target_sources(agni_frontend PRIVATE src/cache/SummaryFormat.cpp src/cache/SummaryFiles.cpp)
 target_sources(agni_frontend PRIVATE src/cache/StdlibFormat.cpp)
 if(WIN32)
@@ -442,6 +442,7 @@ agni_host_core(agni_llvm)
 # driver orchestration, storage adapters or backend implementations.
 add_library(agni_partition STATIC
   src/partition/AsyncInstance.cpp
+  src/partition/BodySharing.cpp
   src/partition/CloneExpression.cpp
   src/partition/CloneMatch.cpp
   src/partition/CloneStatement.cpp
@@ -449,6 +450,7 @@ add_library(agni_partition STATIC
   src/partition/CodegenUnits.cpp
   src/partition/ConcreteExpansion.cpp
   src/partition/CreateInstance.cpp
+  src/partition/DemandGraph.cpp
   src/partition/ExpandingGenerics.cpp
   src/partition/FinishExpression.cpp
   src/partition/InstanceOrigins.cpp
@@ -470,6 +472,7 @@ add_library(agni_partition STATIC
   src/partition/PanicGraph.cpp
   src/partition/ReachEdges.cpp
   src/partition/Reachability.cpp
+  src/partition/SpecializationDedup.cpp
   src/partition/Substitution.cpp
   src/partition/VerdictContract.cpp
   src/partition/VerdictDependencies.cpp
