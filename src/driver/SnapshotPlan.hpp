@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "base/Digest.hpp"
+#include "cache/snapshot/PackageDag.hpp"
 #include "cache/snapshot/PackageStore.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
 #include "cache/StdlibCache.hpp"
@@ -52,6 +53,7 @@ struct SnapshotPlan
     Digest m_StdSnapCtxDigest{};
     Digest m_StdSnapKey{};
     std::optional<StdSnapshot> m_StdSnapshot;
+    std::optional<ResolvedPackageDag> m_PkgDag;
     std::vector<std::string> m_PkgTopoOrder;
     std::unordered_map<std::string, PackageSnapshot> m_LoadedPkgSnapshots;
     std::unordered_map<std::string, const PackageSnapshot*> m_ActivePkgSnapshots;

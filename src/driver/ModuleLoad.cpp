@@ -1,11 +1,15 @@
 #include "driver/ModuleLoad.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <utility>
 
+#include "cache/snapshot/PackageDag.hpp"
 #include "cache/snapshot/PackageStore.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
 #include "cache/StdlibCache.hpp"
@@ -81,25 +85,33 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                 {
                     return loaded;
                 }
+                std::optional<PackageUnitIndex> unitIndex;
+                if (snapshots.m_StdSnapshot || !snapshots.m_ActivePkgSnapshots.empty())
+                {
+                    unitIndex.emplace(PackageUnitIndex::Build(loaded));
+                }
                 bool stdHydrateFailed = false;
                 if (snapshots.m_StdSnapshot)
                 {
-                    const bool k_AnyAttempted =
-                        std::ranges::any_of(loaded.m_Units,
-                                            [](const auto& u)
-                                            {
-                                                return u && u->m_ShippedStd && u->m_SnapshotHydrated;
-                                            });
+                    const std::size_t k_StdAttempted = unitIndex->HydratedStdCount();
+                    timings.m_Snapshots.m_AttemptedUnits += static_cast<std::uint64_t>(k_StdAttempted);
+                    const auto k_HydrateStart = std::chrono::steady_clock::now();
                     {
                         const StageScope k_HydrateScope("load_modules.std_hydrate");
                         m_StdHydratedUnits = HydrateStdSnapshotProgram(loaded, *snapshots.m_StdSnapshot);
                     }
-                    if (k_AnyAttempted && m_StdHydratedUnits == 0)
+                    timings.m_Snapshots.m_HydrateMs +=
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - k_HydrateStart)
+                            .count();
+                    if (k_StdAttempted > 0 && m_StdHydratedUnits == 0)
                     {
                         stdHydrateFailed = true;
+                        ++timings.m_Snapshots.m_HydrateFailed;
+                        timings.RecordReason("snapshot_outcome", "std_hydrate_failed");
                     }
                     else if (m_StdHydratedUnits > 0)
                     {
+                        timings.m_Snapshots.m_ConsumedUnits += static_cast<std::uint64_t>(m_StdHydratedUnits);
                         timings.m_Counters.m_StdSnapshotHit = 1;
                     }
                 }
@@ -114,29 +126,49 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                         {
                             continue;
                         }
-                        const bool k_AnyPkg = std::ranges::any_of(loaded.m_Units,
-                                                                  [&](const auto& u)
-                                                                  {
-                                                                      return u && !u->m_ShippedStd &&
-                                                                             u->m_PackageId == depId &&
-                                                                             u->m_SnapshotHydrated;
-                                                                  });
-                        if (!k_AnyPkg)
+                        const auto* bucket = unitIndex->FindPackage(depId);
+                        if (!bucket || bucket->m_HydratedIndices.empty())
                         {
                             continue;
                         }
+                        timings.m_Snapshots.m_AttemptedUnits +=
+                            static_cast<std::uint64_t>(bucket->m_HydratedIndices.size());
+                        const auto k_HydrateStart = std::chrono::steady_clock::now();
                         const std::size_t k_HydratedN =
                             HydratePackageSnapshotProgram(loaded, *k_Sit->second, snapshots.m_PkgUpstreamStates, true);
+                        timings.m_Snapshots.m_HydrateMs +=
+                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - k_HydrateStart)
+                                .count();
                         if (k_HydratedN == 0)
                         {
                             pkgHydrateFailed = true;
+                            ++timings.m_Snapshots.m_HydrateFailed;
+                            timings.RecordReason("snapshot_outcome", "pkg_hydrate_failed");
                             break;
                         }
                         m_PkgHydratedUnits += k_HydratedN;
+                        timings.m_Snapshots.m_ConsumedUnits += static_cast<std::uint64_t>(k_HydratedN);
                     }
                 }
                 if (stdHydrateFailed || pkgHydrateFailed)
                 {
+                    struct FallbackTimer
+                    {
+                        double& m_Target;
+                        std::chrono::steady_clock::time_point m_Start = std::chrono::steady_clock::now();
+                        explicit FallbackTimer(double& target) : m_Target(target)
+                        {
+                        }
+                        FallbackTimer(const FallbackTimer&) = delete;
+                        auto operator=(const FallbackTimer&) -> FallbackTimer& = delete;
+                        ~FallbackTimer()
+                        {
+                            m_Target +=
+                                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_Start)
+                                    .count();
+                        }
+                    };
+                    const FallbackTimer k_FallbackTimer(timings.m_Snapshots.m_FallbackMs);
                     if (summaries)
                     {
                         summaries->ClearSourceKeys();
@@ -151,6 +183,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                     // fixups.
                     snapshots.m_ActivePkgSnapshots.clear();
                     m_PkgHydratedUnits = 0;
+                    timings.m_Snapshots.m_ConsumedUnits = 0;
                     const auto k_FreshTokens = Lex(source);
                     if (HasThreadBail())
                     {
@@ -178,6 +211,7 @@ void ModuleLoad::Load(FileSession& session, const FilePlan& filePlan, Module& mo
                         m_StdHydratedUnits = HydrateStdSnapshotProgram(loaded, *snapshots.m_StdSnapshot);
                         if (m_StdHydratedUnits > 0)
                         {
+                            timings.m_Snapshots.m_ConsumedUnits = static_cast<std::uint64_t>(m_StdHydratedUnits);
                             timings.m_Counters.m_StdSnapshotHit = 1;
                         }
                     }
@@ -216,10 +250,26 @@ void ModuleLoad::ReloadFromSource(FileSession& session, const FilePlan& filePlan
     const auto& fileRequest = session.m_FileRequest;
     auto& source = session.m_Source;
     auto& timings = session.m_Timings;
+    struct FallbackTimer
+    {
+        double& m_Target;
+        std::chrono::steady_clock::time_point m_Start = std::chrono::steady_clock::now();
+        explicit FallbackTimer(double& target) : m_Target(target)
+        {
+        }
+        FallbackTimer(const FallbackTimer&) = delete;
+        auto operator=(const FallbackTimer&) -> FallbackTimer& = delete;
+        ~FallbackTimer()
+        {
+            m_Target += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_Start).count();
+        }
+    };
+    const FallbackTimer k_FallbackTimer(timings.m_Snapshots.m_FallbackMs);
     source.m_Diagnostics.clear();
     source.m_Warnings.clear();
     m_StdHydratedUnits = 0;
     m_PkgHydratedUnits = 0;
+    timings.m_Snapshots.m_ConsumedUnits = 0;
     timings.m_Counters.m_PkgSnapshotHydratedModules = 0;
     timings.m_Counters.m_StdSnapshotHit = 0;
     snapshots.m_StdSnapshot.reset();

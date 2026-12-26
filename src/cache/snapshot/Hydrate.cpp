@@ -22,6 +22,7 @@
 #include "base/StringHash.hpp"
 #include "cache/snapshot/Binary.hpp"
 #include "cache/snapshot/ModelReader.hpp"
+#include "cache/snapshot/PackageDag.hpp"
 #include "cache/snapshot/PackageStore.hpp"
 #include "cache/snapshot/ProgramTables.hpp"
 #include "cache/snapshot/References.hpp"
@@ -81,6 +82,13 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
     program.m_SnapshotHydration.reset();
 
     const bool k_PkgMode = !pkgIdFilter.empty();
+    std::optional<PackageUnitIndex> pkgUnitIndex;
+    const PackageUnitBucket* targetBucket = nullptr;
+    if (k_PkgMode)
+    {
+        pkgUnitIndex = PackageUnitIndex::Build(program);
+        targetBucket = pkgUnitIndex->FindPackage(pkgIdFilter);
+    }
     auto isTargetUnit = [&](size_t idx, const Unit& u)
     {
         return k_PkgMode ? (!u.m_ShippedStd && u.m_PackageId == pkgIdFilter) : (u.m_ShippedStd && idx > 0);
@@ -160,10 +168,19 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
         program.m_TypeNameBytesFull = k_SavedTypeNameBytes;
         program.m_InstanceNameBytes = k_SavedInstNameBytes;
 
-        for (size_t i = 0; i < program.m_Units.size(); ++i)
+        if (k_PkgMode)
         {
-            const auto& u = program.m_Units[i];
-            if (!k_PkgMode || isTargetUnit(i, *u))
+            if (targetBucket != nullptr)
+            {
+                for (const size_t k_Idx : targetBucket->m_UnitIndices)
+                {
+                    program.m_Units[k_Idx]->m_SnapshotHydrated = false;
+                }
+            }
+        }
+        else
+        {
+            for (const auto& u : program.m_Units)
             {
                 u->m_SnapshotHydrated = false;
             }
@@ -183,6 +200,11 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
     if (!hydration || hydration->m_AnyStaleOnDisk || hydration->m_UnitFixups.size() != program.m_Units.size())
     {
         return k_AbortAll();
+    }
+    if (k_PkgMode && (targetBucket == nullptr || targetBucket->m_HydratedIndices.empty()))
+    {
+        program.m_SnapshotHydration = std::move(hydration);
+        return 0;
     }
 
     // 1. Propagate transitive validity in dependency post-order
@@ -234,17 +256,33 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
     // package mode).
     StringUnorderedMap<size_t> liveByMod;
     size_t hydratedCount = 0;
-    for (size_t i = 0; i < program.m_Units.size(); ++i)
+    if (k_PkgMode)
     {
-        const auto& u = *program.m_Units[i];
-        if (u.m_SnapshotHydrated && isTargetUnit(i, u))
+        for (const size_t k_Idx : targetBucket->m_HydratedIndices)
         {
+            const auto& u = *program.m_Units[k_Idx];
             if (u.m_Module.m_Name.empty() || !snapshot.FindModule(u.m_Module.m_Name))
             {
                 return k_AbortAll();
             }
-            liveByMod.emplace(u.m_Module.m_Name, i);
+            liveByMod.emplace(u.m_Module.m_Name, k_Idx);
             ++hydratedCount;
+        }
+    }
+    else
+    {
+        for (size_t i = 0; i < program.m_Units.size(); ++i)
+        {
+            const auto& u = *program.m_Units[i];
+            if (u.m_SnapshotHydrated && isTargetUnit(i, u))
+            {
+                if (u.m_Module.m_Name.empty() || !snapshot.FindModule(u.m_Module.m_Name))
+                {
+                    return k_AbortAll();
+                }
+                liveByMod.emplace(u.m_Module.m_Name, i);
+                ++hydratedCount;
+            }
         }
     }
     if (hydratedCount == 0)
@@ -321,11 +359,24 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
     program.m_HasSnapshotHydrated = program.m_HasSnapshotHydrated || (hydratedCount > 0);
     if (hydratedCount > 0 && hydration)
     {
-        for (size_t i = 0; i < program.m_Units.size() && i < hydration->m_UnitFixups.size(); ++i)
+        if (k_PkgMode)
         {
-            if (program.m_Units[i] && isTargetUnit(i, *program.m_Units[i]))
+            for (const size_t k_Idx : targetBucket->m_UnitIndices)
             {
-                hydration->m_UnitFixups[i].reset();
+                if (k_Idx < hydration->m_UnitFixups.size())
+                {
+                    hydration->m_UnitFixups[k_Idx].reset();
+                }
+            }
+        }
+        else
+        {
+            for (size_t i = 0; i < program.m_Units.size() && i < hydration->m_UnitFixups.size(); ++i)
+            {
+                if (program.m_Units[i] && isTargetUnit(i, *program.m_Units[i]))
+                {
+                    hydration->m_UnitFixups[i].reset();
+                }
             }
         }
         const bool k_HasPendingFixups = [&]()
@@ -374,11 +425,12 @@ auto HydratePackageSnapshotProgram(
     {
         if (!PackageSnapshotDepsMatch(snapshot.m_UpstreamDeps, upstreamStates))
         {
-            for (const auto& u : program.m_Units)
+            const PackageUnitIndex k_UnitIndex = PackageUnitIndex::Build(program);
+            if (const auto* bucket = k_UnitIndex.FindPackage(snapshot.m_PackageId))
             {
-                if (u && !u->m_ShippedStd && u->m_PackageId == snapshot.m_PackageId)
+                for (const size_t k_Idx : bucket->m_UnitIndices)
                 {
-                    u->m_SnapshotHydrated = false;
+                    program.m_Units[k_Idx]->m_SnapshotHydrated = false;
                 }
             }
             return 0;

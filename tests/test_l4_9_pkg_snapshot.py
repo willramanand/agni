@@ -181,6 +181,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             env = {
                 **fixture_env(),
                 "AGNI_DAEMON": "0",
+                "AGNI_INTERNAL_CHECK_CACHE": "off",
                 "AGNI_STD_CACHE": str(std_cache),
                 "AGNI_STD_SNAPSHOT": "on",
                 "AGNI_PKG_SNAPSHOT": "on",
@@ -499,6 +500,7 @@ class L49PackageSnapshotTests(unittest.TestCase):
             env = {
                 **fixture_env(),
                 "AGNI_DAEMON": "0",
+                "AGNI_INTERNAL_CHECK_CACHE": "off",
                 "AGNI_STD_CACHE": str(std_cache),
                 "AGNI_STD_SNAPSHOT": "on",
                 "AGNI_PKG_SNAPSHOT": "on",

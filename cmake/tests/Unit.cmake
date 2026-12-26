@@ -779,6 +779,15 @@ target_link_libraries(agni-snapshot-format-tests PRIVATE agni_frontend agni_noop
 agni_host_core(agni-snapshot-format-tests)
 add_test(NAME snapshot-format COMMAND agni-snapshot-format-tests)
 
+add_executable(agni-p06-snapshot-dag-tests tests/cache/PackageDagTests.cpp)
+target_link_libraries(agni-p06-snapshot-dag-tests PRIVATE agni_frontend agni_noop)
+agni_host_core(agni-p06-snapshot-dag-tests)
+if(WIN32)
+  target_link_options(agni-p06-snapshot-dag-tests PRIVATE "LINKER:/STACK:8388608")
+endif()
+add_test(NAME p06-snapshot-dag-tests COMMAND agni-p06-snapshot-dag-tests)
+set_tests_properties(p06-snapshot-dag-tests PROPERTIES LABELS fast)
+
 add_executable(agni-check-manifest-tests tests/CheckManifestTests.cpp)
 target_link_libraries(agni-check-manifest-tests PRIVATE agni_frontend agni_cache_key)
 agni_host_core(agni-check-manifest-tests)
@@ -949,7 +958,7 @@ add_test(NAME process-capture COMMAND agni-capture-tests)
 if(WIN32 AND NOT AGNI_FUZZ)
   # Each executable running frontend code reserves the 8 MiB main stack (src/Stack.hpp).
   set(AGNI_STACK_CHECKED agni_bootstrap agni agni-fuzz-formatter-inject agni-type-tests agni-target-tests
-      agni-summary-tests agni-panic-graph-tests agni-verdict-dependency-tests agni-p05-generics-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-daemon-budget-tests agni-program-tables-tests agni-snapshot-format-tests
+      agni-summary-tests agni-panic-graph-tests agni-verdict-dependency-tests agni-p05-generics-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-daemon-budget-tests agni-program-tables-tests agni-snapshot-format-tests agni-p06-snapshot-dag-tests
       agni-syntax-codec-wire-tests agni-ast-codec-tests agni-ir-failure-tests agni-lowering-tests agni-ir-builder-tests agni-llvm-smoke agni-llvm-sink-tests agni-layout-probe)
   foreach(stage IN LISTS AGNI_FUZZ_STAGES)
     list(APPEND AGNI_STACK_CHECKED agni-fuzz-${stage})

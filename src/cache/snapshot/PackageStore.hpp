@@ -38,14 +38,34 @@ struct PackageSnapshot
     std::vector<PackageSnapshotDep> m_UpstreamDeps;
     std::vector<PackageSourceInput> m_StdInputs;
     std::vector<PackageSourceInput> m_FacadeInputs;
+    std::optional<bool> m_HasReplaceBit;
     StdSnapshot m_Bundle;
+};
+
+enum class PackageSnapshotReadStatus : uint8_t
+{
+    Ok = 0,
+    Absent = 1,
+    ContextMismatch = 2,
+    DeserializationError = 3,
+    IoError = 4,
+};
+
+// NOLINTNEXTLINE(bugprone-exception-escape): PackageSnapshot move allocates on MSVC
+struct PackageSnapshotReadResult
+{
+    PackageSnapshotReadStatus m_Status = PackageSnapshotReadStatus::Absent;
+    std::optional<PackageSnapshot> m_Snapshot;
+    size_t m_BytesRead = 0;
+    bool m_FromDaemonMem = false;
 };
 
 // Share successful checks across packages in a single build. Each package
 // must still match its own recorded digest for the shared input.
 auto PackageInputsFresh(const PackageSnapshot& snapshot, const std::filesystem::path& root,
                         const std::filesystem::path& packageRoot, int64_t nowNs,
-                        std::unordered_map<std::string, Digest>& verified) -> bool;
+                        std::unordered_map<std::string, Digest>& verified,
+                        uint64_t* reusedValidationsOut = nullptr) -> bool;
 
 auto PackageSnapshotContextDigest(std::string_view summaryContext, std::string_view packageId,
                                   const std::filesystem::path& packageRoot,
@@ -53,8 +73,16 @@ auto PackageSnapshotContextDigest(std::string_view summaryContext, std::string_v
 
 auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest, std::string_view packageId,
                               const std::filesystem::path& packageRoot, const SplitSurfaceHash& packageSurface,
-                              const std::vector<PackageSnapshotDep>& upstreamDeps, const Program& program)
-    -> std::optional<std::string>;
+                              const std::vector<PackageSnapshotDep>& upstreamDeps, const Program& program,
+                              std::optional<bool> hasReplaceBit = std::nullopt) -> std::optional<std::string>;
+
+auto ParsePackageSnapshotDetailed(const Digest& secret, std::string_view expectedPackageId,
+                                  const Digest& expectedContextDigest, std::string bytes,
+                                  size_t maxBytes = k_StdSnapshotMaxBytes) -> PackageSnapshotReadResult;
+
+auto ReadPackageSnapshotDetailed(const Digest& secret, std::string_view expectedPackageId,
+                                 const Digest& expectedContextDigest, const std::filesystem::path& file,
+                                 size_t maxBytes = k_StdSnapshotMaxBytes) -> PackageSnapshotReadResult;
 
 auto ParsePackageSnapshot(const Digest& secret, std::string_view expectedPackageId, const Digest& expectedContextDigest,
                           std::string bytes, size_t maxBytes = k_StdSnapshotMaxBytes) -> std::optional<PackageSnapshot>;

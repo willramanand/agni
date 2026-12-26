@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -22,6 +23,7 @@
 #include "cache/Files.hpp"
 #include "cache/snapshot/Binary.hpp"
 #include "cache/snapshot/Format.hpp"
+#include "cache/snapshot/Manifest.hpp"
 #include "cache/snapshot/PointerLookup.hpp"
 #include "cache/snapshot/SnapshotStore.hpp"
 #include "cache/snapshot/SnapshotWriter.hpp"
@@ -46,6 +48,7 @@ namespace Fs = std::filesystem;
 using SnapshotInternal::AppendU32Le;
 using SnapshotInternal::BinReader;
 using SnapshotInternal::BinWriter;
+using SnapshotInternal::ComputeSnapshotMac;
 using SnapshotInternal::PtrLookup;
 using SnapshotInternal::ReadSourceStamp;
 using SnapshotInternal::ReadU32LeRaw;
@@ -58,6 +61,52 @@ namespace
 
 constexpr std::string_view k_PkgSnapshotMacDomain = "agni-pkg-agnipkgmod-mac-1\n";
 constexpr std::string_view k_PkgSnapshotCtxDomain = "agni-pkg-agnipkgmod-ctx-1\n";
+
+auto ClassifyUnreadableSnapshotFile(const Fs::path& file, size_t maxBytes) -> PackageSnapshotReadStatus
+{
+    if (file.empty())
+    {
+        return PackageSnapshotReadStatus::Absent;
+    }
+    std::error_code ec;
+    const bool k_Exists = Fs::exists(file, ec);
+    if (!ec && !k_Exists)
+    {
+        return PackageSnapshotReadStatus::Absent;
+    }
+    if (const auto k_Stat = QueryFileStat(file); k_Stat && k_Stat->m_Size > maxBytes)
+    {
+        return PackageSnapshotReadStatus::DeserializationError;
+    }
+    return PackageSnapshotReadStatus::IoError;
+}
+
+auto InnerStdBundleHasContextMismatch(const Digest& secret, const Digest& expectedContextDigest,
+                                      std::string_view bundleBytes) -> bool
+{
+    if (bundleBytes.size() < k_StdSnapshotHeaderBytes + k_HashSize ||
+        std::memcmp(bundleBytes.data(), k_StdSnapshotMagic, sizeof(k_StdSnapshotMagic)) != 0)
+    {
+        return false;
+    }
+    const uint32_t k_Version = ReadU32LeRaw(bundleBytes.data() + 8);
+    const uint32_t k_Flags = ReadU32LeRaw(bundleBytes.data() + 12);
+    if (k_Version != k_StdSnapshotVersion || k_Flags != 0u)
+    {
+        return false;
+    }
+    Digest recordedMac{};
+    std::memcpy(recordedMac.data(), bundleBytes.data() + 16, k_HashSize);
+    const std::string_view k_Header16 = bundleBytes.substr(0, 16);
+    const std::string_view k_Payload = bundleBytes.substr(k_StdSnapshotHeaderBytes);
+    if (!DigestEqual(recordedMac, ComputeSnapshotMac(secret, k_Header16, k_Payload)))
+    {
+        return false;
+    }
+    Digest innerCtx{};
+    std::memcpy(innerCtx.data(), k_Payload.data(), k_HashSize);
+    return !DigestEqual(innerCtx, expectedContextDigest);
+}
 
 } // namespace
 
@@ -84,14 +133,37 @@ auto PackageSnapshotContextDigest(std::string_view summaryContext, std::string_v
 }
 
 auto PackageInputsFresh(const PackageSnapshot& snapshot, const Fs::path& root, const Fs::path& packageRoot,
-                        int64_t nowNs, std::unordered_map<std::string, Digest>& verified) -> bool
+                        int64_t nowNs, std::unordered_map<std::string, Digest>& verified,
+                        uint64_t* reusedValidationsOut) -> bool
 {
     const auto k_Fresh = [&](const PackageSourceInput& input, const Fs::path& base)
     {
+        if (base.empty())
+        {
+            return false;
+        }
+        const Fs::path k_FullPath = base / input.m_RelPath;
+        const std::string k_Key = k_FullPath.lexically_normal().generic_string();
+        if (const auto k_It = verified.find(k_Key); k_It != verified.end())
+        {
+            if (!DigestEqual(k_It->second, input.m_SourceBlake3))
+            {
+                return false;
+            }
+            if (reusedValidationsOut != nullptr)
+            {
+                ++(*reusedValidationsOut);
+            }
+            return true;
+        }
         FileStatMeta stat{};
-        return !base.empty() && VerifyStdSnapshotFileFresh(input.m_SourceBlake3, input.m_Stat,
-                                                           static_cast<uint32_t>(input.m_Stat.m_Size),
-                                                           input.m_StoredAtNs, base / input.m_RelPath, nowNs, stat);
+        if (!VerifyStdSnapshotFileFresh(input.m_SourceBlake3, input.m_Stat, static_cast<uint32_t>(input.m_Stat.m_Size),
+                                        input.m_StoredAtNs, k_FullPath, nowNs, stat))
+        {
+            return false;
+        }
+        verified.emplace(k_Key, input.m_SourceBlake3);
+        return true;
     };
     for (const auto& input : snapshot.m_FacadeInputs)
     {
@@ -102,27 +174,18 @@ auto PackageInputsFresh(const PackageSnapshot& snapshot, const Fs::path& root, c
     }
     for (const auto& input : snapshot.m_StdInputs)
     {
-        if (const auto k_It = verified.find(input.m_RelPath); k_It != verified.end())
-        {
-            if (!DigestEqual(k_It->second, input.m_SourceBlake3))
-            {
-                return false;
-            }
-            continue;
-        }
         if (!k_Fresh(input, root))
         {
             return false;
         }
-        verified.emplace(input.m_RelPath, input.m_SourceBlake3);
     }
     return true;
 }
 
 auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest, std::string_view packageId,
                               const Fs::path& packageRoot, const SplitSurfaceHash& packageSurface,
-                              const std::vector<PackageSnapshotDep>& upstreamDeps, const Program& program)
-    -> std::optional<std::string>
+                              const std::vector<PackageSnapshotDep>& upstreamDeps, const Program& program,
+                              std::optional<bool> hasReplaceBit) -> std::optional<std::string>
 {
     if (!program.m_PhasesComplete || !program.m_BorrowsChecked || program.m_Units.empty() || packageId.empty() ||
         packageRoot.empty() || upstreamDeps.size() > k_PkgSnapshotMaxDeps)
@@ -273,11 +336,16 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
         return std::nullopt;
     }
 
+    const uint32_t k_Flags =
+        hasReplaceBit.has_value()
+            ? (k_PkgSnapshotFlagReplaceBitKnown | (*hasReplaceBit ? k_PkgSnapshotFlagHasReplaceBit : 0u))
+            : 0u;
+
     std::string out;
     out.reserve(k_StdSnapshotHeaderBytes + pw.m_Buf.size());
     out.append(k_PkgSnapshotMagic, sizeof(k_PkgSnapshotMagic));
     AppendU32Le(out, k_PkgSnapshotVersion);
-    AppendU32Le(out, 0u);
+    AppendU32Le(out, k_Flags);
     out.append(k_HashSize, '\0');
     out.append(pw.m_Buf);
 
@@ -290,20 +358,27 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
     return out;
 }
 
-auto ParsePackageSnapshot(const Digest& secret, std::string_view expectedPackageId, const Digest& expectedContextDigest,
-                          std::string bytes, size_t maxBytes) -> std::optional<PackageSnapshot>
+auto ParsePackageSnapshotDetailed(const Digest& secret, std::string_view expectedPackageId,
+                                  const Digest& expectedContextDigest, std::string bytes, size_t maxBytes)
+    -> PackageSnapshotReadResult
 {
+    PackageSnapshotReadResult result;
+    result.m_BytesRead = bytes.size();
+    result.m_Status = PackageSnapshotReadStatus::DeserializationError;
     maxBytes = std::min(maxBytes, k_StdSnapshotMaxBytes);
     if (bytes.size() < k_StdSnapshotHeaderBytes || bytes.size() > maxBytes ||
         std::memcmp(bytes.data(), k_PkgSnapshotMagic, sizeof(k_PkgSnapshotMagic)) != 0)
     {
-        return std::nullopt;
+        return result;
     }
     const uint32_t k_Version = ReadU32LeRaw(bytes.data() + 8);
     const uint32_t k_Flags = ReadU32LeRaw(bytes.data() + 12);
-    if (k_Version != k_PkgSnapshotVersion || k_Flags != 0)
+    const bool k_KnownFlagsOnly = (k_Flags & ~k_PkgSnapshotKnownFlagsMask) == 0u;
+    const bool k_ReplaceFlagConsistent =
+        ((k_Flags & k_PkgSnapshotFlagHasReplaceBit) == 0u) || ((k_Flags & k_PkgSnapshotFlagReplaceBitKnown) != 0u);
+    if (k_Version != k_PkgSnapshotVersion || !k_KnownFlagsOnly || !k_ReplaceFlagConsistent)
     {
-        return std::nullopt;
+        return result;
     }
     Digest recordedMac{};
     std::memcpy(recordedMac.data(), bytes.data() + 16, k_HashSize);
@@ -313,27 +388,36 @@ auto ParsePackageSnapshot(const Digest& secret, std::string_view expectedPackage
     mh.Update(k_PkgSnapshotMacDomain).Update(k_Header16).Update(k_Payload);
     if (!DigestEqual(recordedMac, mh.GetDigest()))
     {
-        return std::nullopt;
+        return result;
     }
 
     BinReader r(k_Payload.data(), k_Payload.size());
     PackageSnapshot snap;
-    snap.m_PackageId = r.ReadRawString();
-    if (r.m_Failed || snap.m_PackageId.empty() || (!expectedPackageId.empty() && snap.m_PackageId != expectedPackageId))
+    if ((k_Flags & k_PkgSnapshotFlagReplaceBitKnown) != 0u)
     {
-        return std::nullopt;
+        snap.m_HasReplaceBit = (k_Flags & k_PkgSnapshotFlagHasReplaceBit) != 0u;
+    }
+    snap.m_PackageId = r.ReadRawString();
+    if (r.m_Failed || snap.m_PackageId.empty())
+    {
+        return result;
+    }
+    if (!expectedPackageId.empty() && snap.m_PackageId != expectedPackageId)
+    {
+        result.m_Status = PackageSnapshotReadStatus::ContextMismatch;
+        return result;
     }
     if (!r.ReadBytes(snap.m_PackageSurface.m_Decl.data(), k_HashSize) ||
         !r.ReadBytes(snap.m_PackageSurface.m_Layout.data(), k_HashSize) ||
         !r.ReadBytes(snap.m_PackageSurface.m_BorrowExport.data(), k_HashSize) ||
         !r.ReadBytes(snap.m_PackageSurface.m_InlineBody.data(), k_HashSize))
     {
-        return std::nullopt;
+        return result;
     }
     const size_t k_DepCount = r.Count(k_PkgSnapshotMaxDeps, 130);
     if (r.m_Failed)
     {
-        return std::nullopt;
+        return result;
     }
     snap.m_UpstreamDeps.resize(k_DepCount);
     for (size_t i = 0; i < k_DepCount; ++i)
@@ -342,7 +426,7 @@ auto ParsePackageSnapshot(const Digest& secret, std::string_view expectedPackage
         dep.m_PackageId = r.ReadRawString();
         if (!r.ReadBytes(dep.m_SurfaceKey.data(), k_HashSize))
         {
-            return std::nullopt;
+            return result;
         }
         dep.m_ConsumedMask = r.ReadU8();
         const uint8_t k_RepByte = r.ReadU8();
@@ -351,13 +435,13 @@ auto ParsePackageSnapshot(const Digest& secret, std::string_view expectedPackage
             !r.ReadBytes(dep.m_Surface.m_BorrowExport.data(), k_HashSize) ||
             !r.ReadBytes(dep.m_Surface.m_InlineBody.data(), k_HashSize))
         {
-            return std::nullopt;
+            return result;
         }
         if (r.m_Failed || dep.m_PackageId.empty() || dep.m_PackageId == snap.m_PackageId ||
             !ValidSurfaceMask(dep.m_ConsumedMask) || (k_RepByte != 0 && k_RepByte != 1) ||
             (i > 0 && !(snap.m_UpstreamDeps[i - 1].m_PackageId < dep.m_PackageId)))
         {
-            return std::nullopt;
+            return result;
         }
         dep.m_ReplaceBit = (k_RepByte == 1);
     }
@@ -366,7 +450,7 @@ auto ParsePackageSnapshot(const Digest& secret, std::string_view expectedPackage
         const size_t k_Count = r.Count(k_StdSnapshotMaxUnits, k_HashSize + 57);
         if (r.m_Failed)
         {
-            return std::nullopt;
+            return result;
         }
         (*inputs).resize(k_Count);
         for (size_t i = 0; i < k_Count; ++i)
@@ -375,31 +459,54 @@ auto ParsePackageSnapshot(const Digest& secret, std::string_view expectedPackage
             if (!ReadSourceStamp(r, file) || file.m_Stat.m_Size > std::numeric_limits<uint32_t>::max() ||
                 (i > 0 && (*inputs)[i - 1].m_RelPath >= file.m_RelPath))
             {
-                return std::nullopt;
+                return result;
             }
         }
     }
     const uint32_t k_BundleSize = r.ReadU32();
     if (r.m_Failed || k_BundleSize < k_StdSnapshotHeaderBytes || k_BundleSize != r.Remaining())
     {
-        return std::nullopt;
+        return result;
     }
     std::string bundleBytes(k_BundleSize, '\0');
     if (!r.ReadBytes(bundleBytes.data(), k_BundleSize) || r.m_Failed || r.Remaining() != 0)
     {
-        return std::nullopt;
+        return result;
+    }
+    if (bundleBytes.size() >= k_StdSnapshotHeaderBytes + k_HashSize)
+    {
+        Digest innerCtx{};
+        std::memcpy(innerCtx.data(), bundleBytes.data() + k_StdSnapshotHeaderBytes, k_HashSize);
+        if (!DigestEqual(innerCtx, expectedContextDigest))
+        {
+            result.m_Status = InnerStdBundleHasContextMismatch(secret, expectedContextDigest, bundleBytes)
+                                  ? PackageSnapshotReadStatus::ContextMismatch
+                                  : PackageSnapshotReadStatus::DeserializationError;
+            return result;
+        }
     }
     auto parsedBundle = ParseStdSnapshot(secret, expectedContextDigest, std::move(bundleBytes), maxBytes);
     if (!parsedBundle)
     {
-        return std::nullopt;
+        return result;
     }
     snap.m_Bundle = std::move(*parsedBundle);
-    return snap;
+    result.m_Status = PackageSnapshotReadStatus::Ok;
+    result.m_Snapshot = std::move(snap);
+    return result;
 }
 
-auto ReadPackageSnapshot(const Digest& secret, std::string_view expectedPackageId, const Digest& expectedContextDigest,
-                         const Fs::path& file, size_t maxBytes) -> std::optional<PackageSnapshot>
+auto ParsePackageSnapshot(const Digest& secret, std::string_view expectedPackageId, const Digest& expectedContextDigest,
+                          std::string bytes, size_t maxBytes) -> std::optional<PackageSnapshot>
+{
+    auto result =
+        ParsePackageSnapshotDetailed(secret, expectedPackageId, expectedContextDigest, std::move(bytes), maxBytes);
+    return result.m_Status == PackageSnapshotReadStatus::Ok ? std::move(result.m_Snapshot) : std::nullopt;
+}
+
+auto ReadPackageSnapshotDetailed(const Digest& secret, std::string_view expectedPackageId,
+                                 const Digest& expectedContextDigest, const Fs::path& file, size_t maxBytes)
+    -> PackageSnapshotReadResult
 {
     maxBytes = std::min(maxBytes, k_StdSnapshotMaxBytes);
     if (DaemonIsServerProcess())
@@ -407,7 +514,19 @@ auto ReadPackageSnapshot(const Digest& secret, std::string_view expectedPackageI
         PackageSnapshotLookup lookup;
         if (DaemonLookupPackageSnapshot(file, secret, expectedPackageId, expectedContextDigest, maxBytes, lookup))
         {
-            return std::move(lookup.m_Snapshot);
+            PackageSnapshotReadResult result;
+            if (lookup.m_Snapshot)
+            {
+                result.m_Status = PackageSnapshotReadStatus::Ok;
+                result.m_FromDaemonMem = true;
+                result.m_BytesRead = lookup.m_Snapshot->m_Bundle.RawView().size();
+                result.m_Snapshot = std::move(lookup.m_Snapshot);
+            }
+            else
+            {
+                result.m_Status = PackageSnapshotReadStatus::Absent;
+            }
+            return result;
         }
         std::optional<FileStatMeta> preStat = lookup.m_Stat;
         std::optional<std::string> raw = std::move(lookup.m_FreshBytes);
@@ -415,11 +534,18 @@ auto ReadPackageSnapshot(const Digest& secret, std::string_view expectedPackageI
         std::optional<FileStatMeta> postStat = lookup.m_Stat;
         if (!raw)
         {
+            std::error_code ec;
+            if (file.empty() || (!Fs::exists(file, ec) && !ec))
+            {
+                return {};
+            }
             preStat = QueryFileStat(file);
             raw = ReadRegularCacheFile(file, "package snapshot file", maxBytes);
             if (!raw)
             {
-                return std::nullopt;
+                PackageSnapshotReadResult result;
+                result.m_Status = ClassifyUnreadableSnapshotFile(file, maxBytes);
+                return result;
             }
             postStat = QueryFileStat(file);
             diskDigest = HashBytes(*raw);
@@ -428,20 +554,42 @@ auto ReadPackageSnapshot(const Digest& secret, std::string_view expectedPackageI
         {
             diskDigest = HashBytes(*raw);
         }
-        auto parsed = ParsePackageSnapshot(secret, expectedPackageId, expectedContextDigest, std::move(*raw), maxBytes);
-        if (parsed && preStat && postStat && *preStat == *postStat && diskDigest)
+        const size_t k_BytesRead = raw->size();
+        auto result =
+            ParsePackageSnapshotDetailed(secret, expectedPackageId, expectedContextDigest, std::move(*raw), maxBytes);
+        result.m_BytesRead = k_BytesRead;
+        if (result.m_Status == PackageSnapshotReadStatus::Ok && result.m_Snapshot && preStat && postStat &&
+            *preStat == *postStat && diskDigest)
         {
             DaemonStorePackageSnapshot(file, secret, expectedPackageId, expectedContextDigest, *postStat, *diskDigest,
-                                       *parsed);
+                                       *result.m_Snapshot);
         }
-        return parsed;
+        return result;
     }
-    const auto k_Raw = ReadRegularCacheFile(file, "package snapshot file", maxBytes);
-    if (!k_Raw)
+    std::error_code ec;
+    if (file.empty() || (!Fs::exists(file, ec) && !ec))
     {
-        return std::nullopt;
+        return {};
     }
-    return ParsePackageSnapshot(secret, expectedPackageId, expectedContextDigest, *k_Raw, maxBytes);
+    auto raw = ReadRegularCacheFile(file, "package snapshot file", maxBytes);
+    if (!raw)
+    {
+        PackageSnapshotReadResult result;
+        result.m_Status = ClassifyUnreadableSnapshotFile(file, maxBytes);
+        return result;
+    }
+    const size_t k_BytesRead = raw->size();
+    auto result =
+        ParsePackageSnapshotDetailed(secret, expectedPackageId, expectedContextDigest, std::move(*raw), maxBytes);
+    result.m_BytesRead = k_BytesRead;
+    return result;
+}
+
+auto ReadPackageSnapshot(const Digest& secret, std::string_view expectedPackageId, const Digest& expectedContextDigest,
+                         const Fs::path& file, size_t maxBytes) -> std::optional<PackageSnapshot>
+{
+    auto result = ReadPackageSnapshotDetailed(secret, expectedPackageId, expectedContextDigest, file, maxBytes);
+    return result.m_Status == PackageSnapshotReadStatus::Ok ? std::move(result.m_Snapshot) : std::nullopt;
 }
 
 auto WritePackageSnapshot(const Fs::path& dir, std::string_view filename, const std::string& bytes) -> bool

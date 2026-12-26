@@ -38,6 +38,10 @@ inline constexpr char k_PkgSnapshotMagic[8] = {'A', 'G', 'P', 'K', '0', '1', '\0
 // source offsets that occur in generic type identities.
 // v11 includes package-local re-export files bypassed by the loader.
 inline constexpr uint32_t k_PkgSnapshotVersion = 11;
+inline constexpr uint32_t k_PkgSnapshotFlagReplaceBitKnown = 1u << 0u;
+inline constexpr uint32_t k_PkgSnapshotFlagHasReplaceBit = 1u << 1u;
+inline constexpr uint32_t k_PkgSnapshotKnownFlagsMask =
+    k_PkgSnapshotFlagReplaceBitKnown | k_PkgSnapshotFlagHasReplaceBit;
 inline constexpr size_t k_PkgSnapshotMaxDeps = 4096;
 
 } // namespace Agni

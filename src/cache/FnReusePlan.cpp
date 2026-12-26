@@ -1046,7 +1046,7 @@ auto BuildCalleeIndex(const Program& program) -> CalleeIndex
     CalleeIndex index;
     for (size_t unitIdx = 0; unitIdx < program.m_Units.size(); ++unitIdx)
     {
-        if (program.m_Units[unitIdx] == nullptr)
+        if (program.m_Units[unitIdx] == nullptr || program.m_Units[unitIdx]->m_SnapshotHydrated)
         {
             continue;
         }
@@ -1357,7 +1357,7 @@ auto BuildIdCounts(const Program& program) -> std::unordered_map<std::string, si
     std::unordered_map<std::string, size_t> counts;
     for (const auto& unitPtr : program.m_Units)
     {
-        if (unitPtr == nullptr)
+        if (unitPtr == nullptr || unitPtr->m_SnapshotHydrated)
         {
             continue;
         }
@@ -1984,6 +1984,35 @@ auto ComputeUnitDeclSurfaceDigest(const Digest& secret, const Unit& unit) -> Dig
             continue;
         }
         HashFunctionHeader(hasher, unit, fn);
+        if (unit.m_SnapshotHydrated)
+        {
+            HashBool(hasher, true);
+            HashU64(hasher, fn.m_ReplacesParameters.size());
+            for (const bool k_Rep : fn.m_ReplacesParameters)
+            {
+                HashBool(hasher, k_Rep);
+            }
+            HashBool(hasher, fn.m_InferredReceiverView.m_Active);
+            HashU64(hasher, fn.m_InferredReceiverView.m_Entries.size());
+            for (const auto& entry : fn.m_InferredReceiverView.m_Entries)
+            {
+                HashU64(hasher, entry.m_FieldNames.size());
+                for (const auto& name : entry.m_FieldNames)
+                {
+                    HashField(hasher, name);
+                }
+                HashU64(hasher, entry.m_FieldIndices.size());
+                for (const size_t k_Idx : entry.m_FieldIndices)
+                {
+                    HashU64(hasher, k_Idx);
+                }
+                HashBool(hasher, entry.m_Exclusive);
+            }
+        }
+        else
+        {
+            HashBool(hasher, false);
+        }
         const EligibilityResult k_Elig = ClassifyFunctionEligibilityNoIds(unit, fn);
         if (!k_Elig.m_Eligible)
         {
@@ -2412,7 +2441,7 @@ auto PlanFunctionReuse(const Program& program, const Digest& secret, const Diges
     std::vector<Digest> upstreamDigests(k_UnitCount);
     for (size_t unitIdx = 0; unitIdx < k_UnitCount; ++unitIdx)
     {
-        if (program.m_Units[unitIdx] == nullptr)
+        if (program.m_Units[unitIdx] == nullptr || program.m_Units[unitIdx]->m_SnapshotHydrated)
         {
             continue;
         }
@@ -2426,7 +2455,7 @@ auto PlanFunctionReuse(const Program& program, const Digest& secret, const Diges
     std::vector<size_t> decisionMetaIdx;
     for (size_t unitIdx = 0; unitIdx < k_UnitCount; ++unitIdx)
     {
-        if (program.m_Units[unitIdx] == nullptr)
+        if (program.m_Units[unitIdx] == nullptr || program.m_Units[unitIdx]->m_SnapshotHydrated)
         {
             continue;
         }
@@ -2654,7 +2683,7 @@ auto CollectFunctionSummaries(const Program& program, const Digest& secret, cons
         std::vector<Digest> upstreamDigests(k_UnitCount);
         for (size_t unitIdx = 0; unitIdx < k_UnitCount; ++unitIdx)
         {
-            if (program.m_Units[unitIdx] == nullptr)
+            if (program.m_Units[unitIdx] == nullptr || program.m_Units[unitIdx]->m_SnapshotHydrated)
             {
                 continue;
             }
@@ -2664,7 +2693,7 @@ auto CollectFunctionSummaries(const Program& program, const Digest& secret, cons
 
         for (size_t unitIdx = 0; unitIdx < k_UnitCount; ++unitIdx)
         {
-            if (program.m_Units[unitIdx] == nullptr)
+            if (program.m_Units[unitIdx] == nullptr || program.m_Units[unitIdx]->m_SnapshotHydrated)
             {
                 continue;
             }

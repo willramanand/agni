@@ -492,6 +492,34 @@ auto Timings::DetailJson(bool llvmLoaded) const -> std::string
             << ",\"count\":" << m_Generics.m_TopFanOut[idx].m_Count << '}';
     }
     out << "]}";
+    const auto& sn = m_Snapshots;
+    out << ",\"snapshots\":{\"attempted_units\":" << sn.m_AttemptedUnits
+        << ",\"consumed_units\":" << sn.m_ConsumedUnits
+        << ",\"source_bytes\":" << sn.m_SourceBytes
+        << ",\"bytes_decoded\":" << sn.m_BytesDecoded
+        << ",\"replace_bit_ast_decodes_avoided\":" << sn.m_ReplaceBitAstDecodesAvoided
+        << ",\"dag_packages\":" << sn.m_DagPackages
+        << ",\"dag_levels\":" << sn.m_DagLevels
+        << ",\"physical_validations_reused\":" << sn.m_PhysicalValidationsReused
+        << ",\"lookup_ms\":" << sn.m_LookupMs
+        << ",\"hydrate_ms\":" << sn.m_HydrateMs
+        << ",\"fallback_ms\":" << sn.m_FallbackMs
+        << ",\"serialize_ms\":" << sn.m_SerializeMs
+        << ",\"reparse_ms\":" << sn.m_ReparseMs
+        << ",\"outcomes\":{\"disabled\":" << sn.m_Disabled
+        << ",\"ineligible\":" << sn.m_Ineligible
+        << ",\"absent\":" << sn.m_Absent
+        << ",\"context_mismatch\":" << sn.m_ContextMismatch
+        << ",\"upstream_mismatch\":" << sn.m_UpstreamMismatch
+        << ",\"source_mismatch\":" << sn.m_SourceMismatch
+        << ",\"warnings\":" << sn.m_Warnings
+        << ",\"deserialization_error\":" << sn.m_DeserializationError
+        << ",\"hydrate_failed\":" << sn.m_HydrateFailed
+        << ",\"reclaim_failed\":" << sn.m_ReclaimFailed
+        << ",\"accepted_std\":" << sn.m_AcceptedStd
+        << ",\"accepted_pkg\":" << sn.m_AcceptedPkg
+        << ",\"published_pkg\":" << sn.m_PublishedPkg
+        << "}}";
     if (DaemonIsServerProcess())
     {
         out << ",\"daemon_budget\":" << FormatDaemonBudgetSummaryJson(DaemonGetBudgetSnapshot());

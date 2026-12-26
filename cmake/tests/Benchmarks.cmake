@@ -124,3 +124,7 @@ add_test(NAME p05-generics-partition COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p05_generics_partition.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p05-generics-partition-work")
 set_tests_properties(p05-generics-partition PROPERTIES LABELS fast TIMEOUT 300)
+add_test(NAME p06-dep-snapshots COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p06_dep_snapshots.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p06-dep-snapshots-work")
+set_tests_properties(p06-dep-snapshots PROPERTIES LABELS fast TIMEOUT 300)

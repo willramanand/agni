@@ -5,6 +5,7 @@
 
 #include "base/Digest.hpp"
 #include "cache/Products.hpp"
+#include "cache/snapshot/SnapshotTelemetry.hpp"
 #include "cache/StatIndex.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "partition/SpecializationStats.hpp"
@@ -129,6 +130,8 @@ struct Timings
     uint64_t m_FnReuseMaterialized = 0;
     // P05: generic specialization telemetry (emitted only inside DetailJson).
     SpecializationStats m_Generics;
+    // P06: dependency snapshot telemetry (emitted only inside DetailJson).
+    SnapshotTelemetry m_Snapshots;
     bool m_Hit = false;
     // Where `total_ms` starts: construction, or the project driver's start (adopt_driver_origin).
     std::chrono::steady_clock::time_point m_Origin = std::chrono::steady_clock::now();

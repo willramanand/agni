@@ -183,6 +183,8 @@ auto CheckTypes(FileSession& session, const FilePlan& filePlan, ModuleLoad& modu
     }
     if ((modules.m_StdHydratedUnits > 0 || modules.m_PkgHydratedUnits > 0) && program.m_SnapshotReclaimFailed)
     {
+        ++timings.m_Snapshots.m_ReclaimFailed;
+        timings.RecordReason("snapshot_outcome", "reclaim_failed");
         timings.RecordRetry("snapshot_reload");
         modules.ReloadFromSource(session, filePlan, snapshots, summaries, program);
         if (HasThreadBail() || program.m_Units.empty())
