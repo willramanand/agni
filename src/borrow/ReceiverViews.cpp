@@ -58,8 +58,8 @@ auto RvLookupStruct(const Program& program, const Type& type) -> const Structure
 auto RvEligibleMethod(const Program& program, const Function& f, const Structure*& outStruct) -> bool
 {
     outStruct = nullptr;
-    if (!f.m_Body || f.m_SummarySkipped || f.m_LazyBody.m_End > f.m_LazyBody.m_Start || f.m_Placeholder ||
-        f.m_PartialBody || f.m_DefaultBodyTemplate || !f.m_Receiver || f.m_Parameters.empty() ||
+    if (!f.m_Body || f.m_SummarySkipped || f.m_FnSummarySkipped || f.m_LazyBody.m_End > f.m_LazyBody.m_Start ||
+        f.m_Placeholder || f.m_PartialBody || f.m_DefaultBodyTemplate || !f.m_Receiver || f.m_Parameters.empty() ||
         !f.m_Parameters[0].m_Type.Reference() || !f.m_Parameters[0].m_Type.m_Element ||
         f.m_CAbi != Function::CAbi::None || !f.m_DestructorTarget.empty() || f.m_Closure || f.m_AsyncFunction ||
         f.m_FreshLoan || f.m_CarriedView || f.m_ForeignSymbol || f.m_ForeignTable || f.m_StoreInto)
@@ -596,7 +596,7 @@ void InferReceiverViews(Program& program, const ReceiverViewLookup& lookup, cons
         auto& out = perUnit[oi];
         const auto k_RegisterFn = [&](Function& f)
         {
-            if (f.m_SummarySkipped)
+            if (f.m_SummarySkipped || f.m_FnSummarySkipped)
             {
                 return;
             }

@@ -112,3 +112,7 @@ add_test(NAME p02-incremental-check COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p02_incremental_check.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p02-incremental-check-work")
 set_tests_properties(p02-incremental-check PROPERTIES LABELS fast)
+add_test(NAME p03-fn-reuse COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p03_fn_reuse.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p03-fn-reuse-work")
+set_tests_properties(p03-fn-reuse PROPERTIES LABELS fast)

@@ -28,6 +28,7 @@
 #include "driver/NoopProbe.hpp"
 #include "driver/OutputGuard.hpp"
 #include "driver/PanicGate.hpp"
+#include "driver/SummaryPlan.hpp"
 #include "driver/WarmRecheck.hpp"
 #include "driver/WarmStore.hpp"
 #include "LintPolicy.hpp"
@@ -313,7 +314,8 @@ auto PublishModels(FileSession& session, const Program& program, OutputGuard& ou
 }
 
 auto FinishCheck(FileSession& session, const FilePlan& filePlan, const BuildIdentity& buildIdentity, Program& program,
-                 OutputGuard& outputGuard, WarmRecheck& warm, const BodySummaries* summaries) -> int
+                 OutputGuard& outputGuard, WarmRecheck& warm, const BodySummaries* summaries,
+                 const FnReusePlan* fnReusePlan) -> int
 {
     const auto& fileRequest = session.m_FileRequest;
     auto& source = session.m_Source;
@@ -344,6 +346,8 @@ auto FinishCheck(FileSession& session, const FilePlan& filePlan, const BuildIden
         const auto k_CheckReq = MakeCheckCacheRequest(fileRequest, filePlan, buildIdentity.m_Request);
         std::optional<Digest> secret;
         (void)PublishCheckCache(k_CheckReq, program, source, secret, timings);
+        (void)PublishFnSummaries(fileRequest, filePlan, buildIdentity, program, source, summaries, timings,
+                                 fnReusePlan);
     }
     for (const auto& unit : program.m_Units)
     {
@@ -388,7 +392,7 @@ auto FinishCheck(FileSession& session, const FilePlan& filePlan, const BuildIden
 
 auto RunCheckedActions(FileSession& session, const FilePlan& filePlan, Program& program,
                        const BuildIdentity& buildIdentity, const NoopProbe& inputProbe, OutputGuard& outputGuard,
-                       WarmRecheck& warm, const BodySummaries* summaries)
+                       WarmRecheck& warm, const BodySummaries* summaries, const FnReusePlan* fnReusePlan)
     -> std::expected<std::optional<int>, SummaryStale>
 {
     const auto& fileRequest = session.m_FileRequest;
@@ -432,7 +436,8 @@ auto RunCheckedActions(FileSession& session, const FilePlan& filePlan, Program& 
     }
     if (fileRequest.m_Command == "check")
     {
-        return std::optional<int>(FinishCheck(session, filePlan, buildIdentity, program, outputGuard, warm, summaries));
+        return std::optional<int>(
+            FinishCheck(session, filePlan, buildIdentity, program, outputGuard, warm, summaries, fnReusePlan));
     }
     return std::optional<int>(std::nullopt);
 }

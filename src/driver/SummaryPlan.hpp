@@ -5,6 +5,9 @@
 #include <string>
 #include <vector>
 
+#include "base/Digest.hpp"
+#include "cache/FnReusePlan.hpp"
+#include "cache/FnSummary.hpp"
 #include "model/BodySummaries.hpp"
 
 namespace Agni
@@ -18,6 +21,7 @@ struct SnapshotPlan;
 struct SummaryReachMap;
 struct Program;
 struct Partition;
+struct Source;
 enum class IrFault;
 
 struct SummaryOptions
@@ -53,11 +57,28 @@ struct SummaryPlan
               const NoopProbe& inputProbe, SnapshotPlan& snapshots, Timings& timings, SummaryOptions options)
         -> std::expected<void, std::string>;
     [[nodiscard]]
+    auto PrepareFnReuse(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
+                        const NoopProbe& inputProbe, Program& program, Timings& timings, bool warmReused, bool retry,
+                        bool syntaxFailed, IrFault fault) -> std::expected<void, std::string>;
+    [[nodiscard]]
+    auto VerifyFnReuse(const Program& program, Source& source) const -> bool;
+    [[nodiscard]]
     auto Publish(const FileRequest& fileRequest, SnapshotPlan& snapshots, Timings& timings,
                  const SummaryProducts& products) -> std::expected<void, std::string>;
     const std::filesystem::path k_RequestSlot;
     const std::filesystem::path k_SummaryFile;
     const std::filesystem::path k_SummarySizeFile;
     std::optional<BodySummaries> m_Bodies;
+    FnReuseMode m_FnReuseMode = FnReuseMode::Off;
+    Digest m_FnReuseSecret{};
+    Digest m_FnReuseContextDigest{};
+    std::filesystem::path m_FnSummarySlot;
+    std::filesystem::path m_FnSummaryFile;
+    std::optional<FnSummaryFile> m_LoadedFnSummaries;
+    std::optional<FnReusePlan> m_FnReusePlan;
 };
+
+auto PublishFnSummaries(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
+                        const Program& program, const Source& source, const BodySummaries* summaries, Timings& timings,
+                        const FnReusePlan* appliedPlan = nullptr) -> bool;
 } // namespace Agni

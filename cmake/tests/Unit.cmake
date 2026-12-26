@@ -767,6 +767,18 @@ agni_host_core(agni-check-manifest-tests)
 add_test(NAME check-manifest-tests COMMAND agni-check-manifest-tests)
 set_tests_properties(check-manifest-tests PROPERTIES LABELS fast)
 
+add_executable(agni-fn-summary-tests tests/FnSummaryTests.cpp)
+target_link_libraries(agni-fn-summary-tests PRIVATE agni_frontend agni_cache_key)
+agni_host_core(agni-fn-summary-tests)
+add_test(NAME fn-summary-tests COMMAND agni-fn-summary-tests)
+set_tests_properties(fn-summary-tests PROPERTIES LABELS fast)
+
+add_executable(agni-fn-reuse-plan-tests tests/FnReusePlanTests.cpp)
+target_link_libraries(agni-fn-reuse-plan-tests PRIVATE agni_frontend agni_cache_key)
+agni_host_core(agni-fn-reuse-plan-tests)
+add_test(NAME fn-reuse-plan-tests COMMAND agni-fn-reuse-plan-tests)
+set_tests_properties(fn-reuse-plan-tests PROPERTIES LABELS fast)
+
 add_executable(agni-syntax-codec-wire-tests tests/cache/SyntaxCodecWireTests.cpp)
 target_link_libraries(agni-syntax-codec-wire-tests PRIVATE agni_syntax_codec)
 if(WIN32)

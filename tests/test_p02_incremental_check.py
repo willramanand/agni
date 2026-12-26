@@ -70,6 +70,7 @@ def _make_env(std_cache: Path, check_mode: str | None = None) -> dict[str, str]:
     env["AGNI_DAEMON"] = "off"
     env["AGNI_STD_CACHE"] = str(std_cache)
     env["AGNI_INTERNAL_TIMINGS_DETAIL"] = "1"
+    env["AGNI_INTERNAL_FN_REUSE"] = "off"
     env.pop("AGNI_INTERNAL_CHECK_CACHE_CHECKED", None)
     env.pop("AGNI_NO_INCREMENTAL", None)
     if check_mode is None:

@@ -478,7 +478,7 @@ auto BodySummaries::EnterUnit(Program& program, std::size_t index,
     bool (*const k_ParseLazy)(Source&, Function&, LanguageMode) = &parseLazyBody;
     for (auto& f : unit.m_Module.m_Functions)
     {
-        if (f.m_LazyBody.m_End == 0 || f.m_SummarySkipped)
+        if (f.m_LazyBody.m_End == 0 || f.m_SummarySkipped || (m_CapturePerFn && !m_Read && unit.m_ShippedStd))
         {
             continue;
         }

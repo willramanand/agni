@@ -1352,5 +1352,9 @@ src/sema/conformance/Delegation.cpp,src/sema/conformance/Delegation.cpp,sema,src
 src/sema/check/CallDefaults.hpp,src/sema/check/CallDefaults.hpp,sema,src/sema/check/CallDefaults.hpp,7,all,,shared direct call parameter default binding and contextual deferral helpers
 src/cache/CheckManifest.hpp,src/cache/CheckManifest.hpp,cache,src/cache/CheckManifest.hpp,7,all,,canonical exact-success check manifest codec
 src/cache/CheckManifest.cpp,src/cache/CheckManifest.cpp,cache,src/cache/CheckManifest.cpp,7,all,agni_frontend,canonical exact-success check manifest codec
+src/cache/FnReusePlan.hpp,src/cache/FnReusePlan.hpp,cache,src/cache/FnReusePlan.hpp,7,all,,SCC-aware function-level dependency and reuse planner
+src/cache/FnReusePlan.cpp,src/cache/FnReusePlan.cpp,cache,src/cache/FnReusePlan.cpp,7,all,agni_frontend,SCC-aware function-level dependency and reuse planner
+src/cache/FnSummary.hpp,src/cache/FnSummary.hpp,cache,src/cache/FnSummary.hpp,7,all,,canonical MAC-authenticated per-function summary codec
+src/cache/FnSummary.cpp,src/cache/FnSummary.cpp,cache,src/cache/FnSummary.cpp,7,all,agni_frontend,canonical MAC-authenticated per-function summary codec
 src/driver/CheckCache.hpp,src/driver/CheckCache.hpp,driver,src/driver/CheckCache.hpp,7,all,,incremental exact-success check cache probe and publication
 src/driver/CheckCache.cpp,src/driver/CheckCache.cpp,driver,src/driver/CheckCache.cpp,7,all,agni_compiler,incremental exact-success check cache probe and publication

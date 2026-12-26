@@ -257,9 +257,11 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
     }
     // One unit's bodies in order; `spent` sums their meter readings (saturating).
     std::vector<BorrowResults::Edges> resultCalls(program.m_Units.size());
+    std::vector<std::vector<std::string>> unitTaintedFns(program.m_Units.size());
     const auto k_CheckUnit = [&](size_t index, uint64_t& spent, uint64_t* runs)
     {
         resultCalls[index].clear();
+        unitTaintedFns[index].clear();
         if (k_Summaries && k_Summaries->m_Trace)
         {
             k_Summaries->m_Observations[index].m_BorrowReports.clear();
@@ -283,24 +285,39 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
                 return;
             }
             const bool k_Plain = k_Summaries && SummaryPlainFunction(function);
-            if (k_Plain && k_Skipped && function.m_SummarySkipped)
+            const bool k_StageC = !k_Plain && k_Summaries && k_Summaries->m_CapturePerFn &&
+                                  SummaryExclusion(function) == "single_return" && !function.m_PublicSymbol &&
+                                  !function.m_PackageOnly;
+            if (function.m_FnSummarySkipped || (k_Plain && k_Skipped && function.m_SummarySkipped))
             {
                 return; // a4b: a skipped unit's copied bodies are still walked
             }
             const size_t k_First = unit.m_Source->m_Diagnostics.size();
             const size_t k_Warned = unit.m_Source->m_Warnings.size();
             // A plain body that reports anything makes its unit unsummarizable (P2
-            // b4).
+            // b4). Under m_CapturePerFn, Stage C private single-return bodies also
+            // record fn-level taint without tainting the unit summary.
             const auto k_Taint = [&]
             {
-                if (k_Plain &&
-                    (unit.m_Source->m_Diagnostics.size() != k_First || unit.m_Source->m_Warnings.size() != k_Warned))
+                if (unit.m_Source->m_Diagnostics.size() == k_First && unit.m_Source->m_Warnings.size() == k_Warned)
+                {
+                    return;
+                }
+                if (k_Plain)
                 {
                     k_Summaries->m_Tainted[index] = 1;
+                    if (!function.m_LinkName.empty())
+                    {
+                        unitTaintedFns[index].push_back(function.m_LinkName);
+                    }
                     if (k_Summaries->m_Trace)
                     {
                         k_Summaries->m_Observations[index].m_BorrowReports.push_back(&function);
                     }
+                }
+                else if (k_StageC && !function.m_LinkName.empty())
+                {
+                    unitTaintedFns[index].push_back(function.m_LinkName);
                 }
             };
             Replay replay;
@@ -468,6 +485,16 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
             if (BorrowAborted() || HasThreadBail())
             {
                 return false;
+            }
+        }
+    }
+    if (k_Summaries)
+    {
+        for (const size_t k_Index : order)
+        {
+            for (const auto& fnLink : unitTaintedFns[k_Index])
+            {
+                k_Summaries->RecordFnTaint(fnLink);
             }
         }
     }

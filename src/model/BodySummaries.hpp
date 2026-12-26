@@ -123,6 +123,11 @@ struct BodySummaries final : BodySkips
     // L4.2 effect capture & replay state (serially mutated per plain body).
     std::vector<std::vector<RecordedEffect>> m_Recorded;
     std::vector<std::unordered_set<std::string>> m_RecordedKeys;
+    // P03: per-function effect capture and taint tracking for function-level reuse.
+    std::unordered_map<std::string, std::vector<RecordedEffect>> m_RecordedByFn;
+    std::unordered_set<std::string> m_TaintedFns;
+    mutable std::mutex m_TaintedFnsLock;
+    bool m_CapturePerFn = false;
     std::vector<std::vector<std::shared_ptr<const InstanceCall>>> m_ReplayedInstanceCalls;
     std::unordered_map<const Function*, std::vector<std::shared_ptr<const InstanceCall>>> m_ReplayedFnInstanceCalls;
     std::vector<RecordedEffect> m_PendingEffects;
@@ -134,6 +139,8 @@ struct BodySummaries final : BodySkips
     uint64_t m_ScopeEntryReg = 0;
     uint64_t m_ScopeRegDelta = 0;
     auto CommitPendingEffects(std::size_t index) -> bool;
+    auto CommitPendingEffectsForFn(std::string_view fnLinkName) -> bool;
+    void RecordFnTaint(std::string_view fnLinkName);
     // After `loaded` (and optional `std_loaded`) is read (before the load): the
     // lookup tables.
     void Index();

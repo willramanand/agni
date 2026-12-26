@@ -12,6 +12,7 @@ struct BuildIdentity;
 struct Program;
 struct NoopProbe;
 struct BodySummaries;
+struct FnReusePlan;
 struct WarmRecheck;
 class OutputGuard;
 
@@ -20,6 +21,6 @@ class OutputGuard;
 [[nodiscard]]
 auto RunCheckedActions(FileSession& session, const FilePlan& filePlan, Program& program,
                        const BuildIdentity& buildIdentity, const NoopProbe& inputProbe, OutputGuard& outputGuard,
-                       WarmRecheck& warm, const BodySummaries* summaries)
+                       WarmRecheck& warm, const BodySummaries* summaries, const FnReusePlan* fnReusePlan = nullptr)
     -> std::expected<std::optional<int>, SummaryStale>;
 } // namespace Agni

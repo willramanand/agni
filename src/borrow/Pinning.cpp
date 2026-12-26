@@ -570,8 +570,8 @@ auto CheckPinning(const Program& program, const Source& rootSource, const PinPar
         // Flow-sensitive per-function CFG verification (P1-P4 + base no-move).
         for (const auto& f : unit->m_Module.m_Functions)
         {
-            if (f.m_Poisoned || f.m_PartialBody || f.m_SummarySkipped || f.m_LazyBody.m_End != 0 ||
-                f.m_CAbi == Function::CAbi::Extern || f.m_Builtin)
+            if (f.m_Poisoned || f.m_PartialBody || f.m_SummarySkipped || f.m_FnSummarySkipped ||
+                f.m_LazyBody.m_End != 0 || f.m_CAbi == Function::CAbi::Extern || f.m_Builtin)
             {
                 continue;
             }
@@ -580,8 +580,8 @@ auto CheckPinning(const Program& program, const Source& rootSource, const PinPar
         }
         for (const auto& fp : unit->m_Module.m_SynthesizedMethods)
         {
-            if (!fp || fp->m_Poisoned || fp->m_PartialBody || fp->m_SummarySkipped || fp->m_LazyBody.m_End != 0 ||
-                fp->m_CAbi == Function::CAbi::Extern || fp->m_Builtin)
+            if (!fp || fp->m_Poisoned || fp->m_PartialBody || fp->m_SummarySkipped || fp->m_FnSummarySkipped ||
+                fp->m_LazyBody.m_End != 0 || fp->m_CAbi == Function::CAbi::Extern || fp->m_Builtin)
             {
                 continue;
             }

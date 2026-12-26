@@ -383,11 +383,21 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     }
     if (!warm.m_Reused)
     {
+        if (auto fnPlan = summaryPlan.PrepareFnReuse(m_FileRequest, filePlan, buildIdentity, inputProbe, program,
+                                                     m_Timings, warm.m_Reused, k_Retry, k_SyntaxFailed, k_Fault);
+            !fnPlan)
+        {
+            return k_FinishVerify(k_Fail("E9000", fnPlan.error()));
+        }
         auto checked = CheckFileProgram(*this, filePlan, modules, snapshots, program, summaries ? &*summaries : nullptr,
                                         {k_IsExec, k_SyntaxFailed});
         if (!checked)
         {
             return k_RetryStale(checked.error());
+        }
+        if (!summaryPlan.VerifyFnReuse(program, m_Source))
+        {
+            return k_FinishVerify(1);
         }
         if (HasThreadBail() || !m_Source.m_Diagnostics.empty())
         {
@@ -396,7 +406,8 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         libraryHeader = std::move(*checked);
     }
     auto action = RunCheckedActions(*this, filePlan, program, buildIdentity, inputProbe, outputGuard, warm,
-                                    summaries ? &*summaries : nullptr);
+                                    summaries ? &*summaries : nullptr,
+                                    summaryPlan.m_FnReusePlan ? &*summaryPlan.m_FnReusePlan : nullptr);
     if (!action)
     {
         return k_RetryStale(action.error());

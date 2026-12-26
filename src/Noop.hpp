@@ -116,6 +116,16 @@ struct Timings
     uint64_t m_CheckInputBytesRead = 0;
     uint64_t m_CheckDiagnosticsReplayed = 0;
     uint64_t m_CheckValidationUs = 0;
+    // P03: function-level reuse telemetry (emitted only inside DetailJson).
+    std::string m_FnReuseMode = "off";
+    uint64_t m_FnReuseEligible = 0;
+    uint64_t m_FnReusePredictedHits = 0;
+    uint64_t m_FnReuseAdoptedHits = 0;
+    uint64_t m_FnReuseBodyChanged = 0;
+    uint64_t m_FnReuseDepInvalidated = 0;
+    uint64_t m_FnReuseSccInvalidated = 0;
+    uint64_t m_FnReuseExcluded = 0;
+    uint64_t m_FnReuseMaterialized = 0;
     bool m_Hit = false;
     // Where `total_ms` starts: construction, or the project driver's start (adopt_driver_origin).
     std::chrono::steady_clock::time_point m_Origin = std::chrono::steady_clock::now();

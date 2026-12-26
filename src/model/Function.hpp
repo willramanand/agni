@@ -266,6 +266,8 @@ struct Function
     // (model/body_summaries.h); it is never checked or borrow-checked, so lowering must not
     // copy it into another CGU.
     bool m_SummarySkipped = false;
+    // P03: function-level summary reuse skips checking this body inside an edited unit.
+    bool m_FnSummarySkipped = false;
     std::vector<TargetPredicate> m_TargetConditions = {};
     // The declaration failed to check (D201): a use of it aborts the using
     // declaration silently, so one error never cascades.

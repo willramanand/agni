@@ -129,17 +129,20 @@ auto Checker::RunSingleBodySerial(Function& f, bool focused) -> bool
     }
     auto* const k_Summaries = m_Program.m_BodySummaries;
     const bool k_Plain = k_Summaries && SummaryPlainFunction(f);
-    if (k_Plain && f.m_SummarySkipped)
+    const bool k_StageC = !k_Plain && k_Summaries && k_Summaries->m_CapturePerFn &&
+                          SummaryExclusion(f) == "single_return" && !f.m_PublicSymbol && !f.m_PackageOnly;
+    const bool k_CaptureFn = k_Plain || k_StageC;
+    if (f.m_FnSummarySkipped || (k_Plain && f.m_SummarySkipped))
     {
         return true;
     }
-    const uint64_t k_RegStart = k_Plain ? RegistryEffectMark(m_Program) : 0;
-    const uint64_t k_FxStart = k_Plain ? m_Program.m_BodyEffects : 0;
+    const uint64_t k_RegStart = k_CaptureFn ? RegistryEffectMark(m_Program) : 0;
+    const uint64_t k_FxStart = k_CaptureFn ? m_Program.m_BodyEffects : 0;
     const auto k_Reports = m_S.m_Diagnostics.size() + m_S.m_Warnings.size();
     const struct PlainBodyScope
     {
         BodySummaries* m_Summaries = nullptr;
-        PlainBodyScope(BodySummaries* bs, bool active, const std::string& fnLink)
+        PlainBodyScope(BodySummaries* bs, bool active, bool trace, const std::string& fnLink)
         {
             if (!active)
             {
@@ -153,7 +156,7 @@ auto Checker::RunSingleBodySerial(Function& f, bool focused) -> bool
             m_Summaries->m_ScopeEntryReg = 0;
             m_Summaries->m_ScopeRegDelta = 0;
             m_Summaries->m_RecordingPlain = true;
-            if (m_Summaries->m_Trace)
+            if (trace)
             {
                 m_Summaries->m_ActiveEffects = {};
             }
@@ -166,7 +169,7 @@ auto Checker::RunSingleBodySerial(Function& f, bool focused) -> bool
                 m_Summaries->m_CurrentPlainFn.clear();
             }
         }
-    } k_PlainScope(k_Summaries, k_Plain, f.m_LinkName);
+    } k_PlainScope(k_Summaries, k_CaptureFn, k_Plain && k_Summaries->m_Trace, f.m_LinkName);
     const Unwind k_Restore(*this);
     const bool k_Checked = RecoverNonthrowing(m_S,
                                               [&]
@@ -210,6 +213,7 @@ auto Checker::RunSingleBodySerial(Function& f, bool focused) -> bool
         {
             k_Summaries->m_PendingEffects.clear();
             k_Summaries->m_Tainted[k_Summaries->m_Current] = 1;
+            k_Summaries->RecordFnTaint(f.m_LinkName);
             if (k_Summaries->m_Trace)
             {
                 auto effects = k_Summaries->m_ActiveEffects;
@@ -223,6 +227,21 @@ auto Checker::RunSingleBodySerial(Function& f, bool focused) -> bool
                 }
                 k_Summaries->m_Observations[k_Summaries->m_Current].Record(f, effects);
             }
+        }
+    }
+    else if (k_StageC)
+    {
+        const uint64_t k_RegDelta = RegistryEffectMark(m_Program) - k_RegStart;
+        const uint64_t k_NonReplayable = m_Program.m_BodyEffects - k_FxStart;
+        const size_t k_ReportDelta = (m_S.m_Diagnostics.size() + m_S.m_Warnings.size()) - k_Reports;
+        const bool k_UntrackedRegistry = (k_RegDelta != k_Summaries->m_ScopeRegDelta) && k_NonReplayable == 0 &&
+                                         k_ReportDelta == 0 && k_Checked && !k_Summaries->m_CaptureFailed;
+        const bool k_Committed = !k_UntrackedRegistry && k_NonReplayable == 0 && k_ReportDelta == 0 && k_Checked &&
+                                 !k_Summaries->m_CaptureFailed && k_Summaries->CommitPendingEffectsForFn(f.m_LinkName);
+        if (!k_Committed)
+        {
+            k_Summaries->m_PendingEffects.clear();
+            k_Summaries->RecordFnTaint(f.m_LinkName);
         }
     }
     return k_Checked;
@@ -781,7 +800,7 @@ auto Checker::RunSpeculativeWorker(Checker& parent, Function& orig, bool isSynth
     }
     if (orig.m_Poisoned || orig.m_PartialBody || orig.m_CAbi == Function::CAbi::Extern ||
         (orig.m_Builtin && parent.m_Unit.m_ShippedStd) || (parent.m_Unit.m_ShippedStd && orig.m_LazyBody.m_End != 0) ||
-        orig.m_SummarySkipped)
+        orig.m_SummarySkipped || orig.m_FnSummarySkipped)
     {
         out.m_Skipped = true;
         return out;
@@ -801,6 +820,8 @@ auto Checker::RunSpeculativeWorker(Checker& parent, Function& orig, bool isSynth
     auto draft = CloneFunctionForBody(orig);
     const auto* summaries = parent.m_Program.m_BodySummaries;
     const bool k_Plain = summaries && SummaryPlainFunction(orig);
+    const bool k_StageC = !k_Plain && summaries && summaries->m_CapturePerFn &&
+                          SummaryExclusion(orig) == "single_return" && !orig.m_PublicSymbol && !orig.m_PackageOnly;
     out.m_Plain = k_Plain;
 
     BodyCheckContext ctx;
@@ -813,12 +834,12 @@ auto Checker::RunSpeculativeWorker(Checker& parent, Function& orig, bool isSynth
     ctx.m_Speculative = true;
     ctx.m_CheckingUnit = &parent.m_Unit;
     ctx.m_BaseAliasResultPositions = parent.m_Program.m_AliasResultPositions;
-    if (k_Plain)
+    if (k_Plain || k_StageC)
     {
         ctx.m_RecordingPlain = true;
         ctx.m_CurrentPlainFn = orig.m_LinkName;
         ctx.m_CaptureFailed = orig.m_LinkName.empty();
-        ctx.m_TraceEffects = summaries->m_Trace;
+        ctx.m_TraceEffects = k_Plain && summaries->m_Trace;
     }
 
     const ScopedWorkerContext k_CtxGuard(ctx);
@@ -990,38 +1011,62 @@ void Checker::CommitWorkerOutcome(Function& orig, WorkerOutcome& out, BodyResult
     {
         m_DefaultSelfEquatedHits.push_back(std::move(h));
     }
-    if (commitSummary && out.m_Plain && m_Program.m_BodySummaries)
+    if (commitSummary && m_Program.m_BodySummaries)
     {
         auto* summaries = m_Program.m_BodySummaries;
-        if (summaries->m_Current < summaries->m_Tainted.size())
+        if (out.m_Plain)
+        {
+            if (summaries->m_Current < summaries->m_Tainted.size())
+            {
+                const size_t k_ReportDelta = out.m_DiagCount + out.m_WarnCount;
+                const bool k_Committed = out.m_NonReplayableEffects == 0 && k_ReportDelta == 0 && out.m_Checked &&
+                                         !out.m_CaptureFailed && !out.m_Stopped && [&]
+                {
+                    summaries->m_PendingEffects = std::move(br.m_Effects);
+                    summaries->m_CurrentPlainFn = orig.m_LinkName;
+                    const bool k_Ok = summaries->CommitPendingEffects(summaries->m_Current);
+                    summaries->m_CurrentPlainFn.clear();
+                    return k_Ok;
+                }();
+                if (!k_Committed)
+                {
+                    summaries->m_PendingEffects.clear();
+                    summaries->m_Tainted[summaries->m_Current] = 1;
+                    summaries->RecordFnTaint(orig.m_LinkName);
+                    if (summaries->m_Trace)
+                    {
+                        auto effects = out.m_ActiveEffects;
+                        if (k_ReportDelta != 0)
+                        {
+                            effects.Add(SummaryEffect::Diagnostic);
+                        }
+                        if (!effects.m_Kinds.any())
+                        {
+                            effects.Add(SummaryEffect::Registry);
+                        }
+                        summaries->m_Observations[summaries->m_Current].Record(orig, effects);
+                    }
+                }
+            }
+            m_Program.m_BodyEffects += out.m_NonReplayableEffects;
+        }
+        else if (summaries->m_CapturePerFn && SummaryExclusion(orig) == "single_return" && !orig.m_PublicSymbol &&
+                 !orig.m_PackageOnly)
         {
             const size_t k_ReportDelta = out.m_DiagCount + out.m_WarnCount;
             const bool k_Committed = out.m_NonReplayableEffects == 0 && k_ReportDelta == 0 && out.m_Checked &&
                                      !out.m_CaptureFailed && !out.m_Stopped && [&]
             {
                 summaries->m_PendingEffects = std::move(br.m_Effects);
-                return summaries->CommitPendingEffects(summaries->m_Current);
+                return summaries->CommitPendingEffectsForFn(orig.m_LinkName);
             }();
             if (!k_Committed)
             {
                 summaries->m_PendingEffects.clear();
-                summaries->m_Tainted[summaries->m_Current] = 1;
-                if (summaries->m_Trace)
-                {
-                    auto effects = out.m_ActiveEffects;
-                    if (k_ReportDelta != 0)
-                    {
-                        effects.Add(SummaryEffect::Diagnostic);
-                    }
-                    if (!effects.m_Kinds.any())
-                    {
-                        effects.Add(SummaryEffect::Registry);
-                    }
-                    summaries->m_Observations[summaries->m_Current].Record(orig, effects);
-                }
+                summaries->RecordFnTaint(orig.m_LinkName);
             }
+            m_Program.m_BodyEffects += out.m_NonReplayableEffects;
         }
-        m_Program.m_BodyEffects += out.m_NonReplayableEffects;
     }
 }
 void Checker::AnnotationValueText(const ConstEval::Value& v, const Type& type, const Program& program,

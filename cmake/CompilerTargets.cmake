@@ -175,7 +175,7 @@ target_sources(agni_frontend PRIVATE src/cache/snapshot/PackageSurface.cpp src/c
 target_sources(agni_frontend PRIVATE src/cache/snapshot/Manifest.cpp src/cache/snapshot/SnapshotStore.cpp src/cache/snapshot/SnapshotWriter.cpp src/cache/snapshot/SnapshotWriterDeps.cpp src/cache/snapshot/SnapshotWriterTables.cpp src/cache/snapshot/SnapshotWriterMerge.cpp src/cache/snapshot/PackageStore.cpp)
 target_sources(agni_frontend PRIVATE src/model/TypeIdentity.cpp src/model/TypeDisplay.cpp)
 target_sources(agni_frontend PRIVATE src/model/TypeEncoding.cpp src/model/TypeDecoding.cpp)
-target_sources(agni_frontend PRIVATE src/cache/Products.cpp src/cache/StatIndex.cpp src/cache/ObjectStore.cpp src/cache/Files.cpp src/cache/Manifest.cpp src/cache/InputManifest.cpp src/cache/CheckManifest.cpp)
+target_sources(agni_frontend PRIVATE src/cache/Products.cpp src/cache/StatIndex.cpp src/cache/ObjectStore.cpp src/cache/Files.cpp src/cache/Manifest.cpp src/cache/InputManifest.cpp src/cache/CheckManifest.cpp src/cache/FnSummary.cpp src/cache/FnReusePlan.cpp)
 target_sources(agni_frontend PRIVATE src/cache/CguKeys.cpp src/cache/CguKeysContext.cpp src/cache/InstanceVerdict.cpp src/cache/PartitionEffects.cpp src/cache/PartitionMemo.cpp src/cache/SurfaceDependencies.cpp)
 target_sources(agni_frontend PRIVATE src/cache/SummaryFormat.cpp src/cache/SummaryFiles.cpp)
 target_sources(agni_frontend PRIVATE src/cache/StdlibFormat.cpp)

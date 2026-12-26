@@ -1,9 +1,12 @@
 #include "model/BodySummaries.hpp"
 
 #include <cstddef>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "model/Ast.hpp"
 #include "model/BodyEffects.hpp"
@@ -76,15 +79,26 @@ void SummaryObservation::Record(const Function& function, BodyEffects effects)
     stored.m_Kinds |= effects.m_Kinds;
 }
 
-auto BodySummaries::CommitPendingEffects(std::size_t index) -> bool
+void BodySummaries::RecordFnTaint(std::string_view fnLinkName)
 {
-    if (index >= m_Recorded.size() || index >= m_RecordedKeys.size())
+    if (fnLinkName.empty())
+    {
+        return;
+    }
+    const std::lock_guard k_Guard(m_TaintedFnsLock);
+    m_TaintedFns.emplace(fnLinkName);
+}
+
+auto BodySummaries::CommitPendingEffectsForFn(std::string_view fnLinkName) -> bool
+{
+    if (!m_CapturePerFn || fnLinkName.empty())
     {
         m_PendingEffects.clear();
         return false;
     }
-    auto& out = m_Recorded[index];
-    auto& keys = m_RecordedKeys[index];
+    std::vector<RecordedEffect> fnEffects;
+    std::unordered_set<std::string> fnKeys;
+    fnEffects.reserve(m_PendingEffects.size());
     for (auto& fx : m_PendingEffects)
     {
         if (!ValidateRecordedEffect(fx))
@@ -103,6 +117,65 @@ auto BodySummaries::CommitPendingEffects(std::size_t index) -> bool
         {
             key += std::to_string(arg.size()) + ':' + arg;
         }
+        if (!fnKeys.insert(std::move(key)).second)
+        {
+            continue;
+        }
+        if (fnEffects.size() >= k_SummaryEffectLimit)
+        {
+            m_PendingEffects.clear();
+            return false;
+        }
+        fnEffects.push_back(std::move(fx));
+    }
+    m_RecordedByFn[std::string(fnLinkName)] = std::move(fnEffects);
+    m_PendingEffects.clear();
+    return true;
+}
+
+auto BodySummaries::CommitPendingEffects(std::size_t index) -> bool
+{
+    if (index >= m_Recorded.size() || index >= m_RecordedKeys.size())
+    {
+        m_PendingEffects.clear();
+        return false;
+    }
+    auto& out = m_Recorded[index];
+    auto& keys = m_RecordedKeys[index];
+    const bool k_CaptureFn = m_CapturePerFn && !m_CurrentPlainFn.empty();
+    std::vector<RecordedEffect> fnEffects;
+    std::unordered_set<std::string> fnKeys;
+    if (k_CaptureFn)
+    {
+        fnEffects.reserve(m_PendingEffects.size());
+    }
+    for (auto& fx : m_PendingEffects)
+    {
+        if (!ValidateRecordedEffect(fx))
+        {
+            m_PendingEffects.clear();
+            return false;
+        }
+        std::string key;
+        key.reserve(fx.m_Primary.size() + fx.m_Member.size() + 32);
+        key.push_back(static_cast<char>(fx.m_Kind));
+        key += ':';
+        key += std::to_string(fx.m_Primary.size()) + ':' + fx.m_Primary;
+        key += std::to_string(fx.m_Member.size()) + ':' + fx.m_Member;
+        key += std::to_string(fx.m_Args.size()) + ':';
+        for (const auto& arg : fx.m_Args)
+        {
+            key += std::to_string(arg.size()) + ':' + arg;
+        }
+        if (k_CaptureFn && fnKeys.insert(key).second)
+        {
+            if (fnEffects.size() >= k_SummaryEffectLimit)
+            {
+                m_PendingEffects.clear();
+                return false;
+            }
+            fnEffects.push_back(fx);
+        }
         if (!keys.insert(std::move(key)).second)
         {
             continue;
@@ -113,6 +186,10 @@ auto BodySummaries::CommitPendingEffects(std::size_t index) -> bool
             return false;
         }
         out.push_back(std::move(fx));
+    }
+    if (k_CaptureFn)
+    {
+        m_RecordedByFn[m_CurrentPlainFn] = std::move(fnEffects);
     }
     m_PendingEffects.clear();
     return true;
