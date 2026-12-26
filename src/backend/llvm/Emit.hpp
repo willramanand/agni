@@ -2,6 +2,7 @@
 
 #include <llvm-c/Types.h>
 
+#include <cstdint>
 #include <string>
 
 namespace Agni
@@ -50,6 +51,7 @@ struct LlvmPoolPolicy
 {
     bool m_Resident = false;
     void (*m_NoteReuse)() noexcept = nullptr;
+    bool m_AllowRetention = true;
 };
 
 // Initializes the target for `options.triple` once (x86_64 / aarch64 / arm64 /
@@ -66,6 +68,12 @@ void WarmLlvmParallelEmit(const EmitOptions& options, LlvmPoolPolicy pool = {});
 // Disposes all pooled `LLVMTargetMachineRef` handles (called on daemon shutdown
 // or RSS eviction).
 void EvictTargetMachinePool();
+struct TargetPoolStats
+{
+    uint64_t m_Entries = 0;
+    uint64_t m_EstimatedBytes = 0;
+};
+auto GetTargetMachinePoolStats() -> TargetPoolStats;
 struct LlvmApi;
 // RAII (D24): routes LLVM fatal errors (report_fatal_error) to
 // CrashFatalError (platform/crash.h) for its lifetime, then restores LLVM's

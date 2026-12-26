@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "daemon/DaemonCache.hpp"
 #include "daemon/WarmProgram.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "driver/Dependencies.hpp"
@@ -197,9 +198,16 @@ auto RefreshDirtyUnits(WarmProgramEntry& entry, const Program& program, const Wa
 
 void StoreWarmProgram(WarmRecheck& warm, Source& source, Program& program, WarmBuildData* build)
 {
+    if (DaemonIsRequestCancelled())
+    {
+        warm.m_Cached.reset();
+        warm.m_Pin.Release();
+        return;
+    }
     if (!warm.m_Eligible || warm.m_Key.empty() || program.m_Units.size() <= 1 || !program.m_PhasesComplete ||
         !program.m_BorrowsChecked || HasAsyncFrames(program))
     {
+        warm.m_Pin.Release();
         return;
     }
     auto entry = warm.m_Cached ? std::move(warm.m_Cached) : std::make_unique<WarmProgramEntry>();
@@ -208,6 +216,7 @@ void StoreWarmProgram(WarmRecheck& warm, Source& source, Program& program, WarmB
     {
         if (!RefreshDirtyUnits(*entry, program, warm, build))
         {
+            warm.m_Pin.Release();
             return;
         }
     }
@@ -215,6 +224,7 @@ void StoreWarmProgram(WarmRecheck& warm, Source& source, Program& program, WarmB
     {
         if (!DaemonCaptureWarmNonRootStamps(program, SourceSizeLimit(), entry->m_NonRootStamps))
         {
+            warm.m_Pin.Release();
             return;
         }
         entry->m_UniqueProbes = UniqueInputProbes(program);
@@ -230,6 +240,11 @@ void StoreWarmProgram(WarmRecheck& warm, Source& source, Program& program, WarmB
     entry->m_RootSource = std::make_unique<Source>(std::move(source));
     entry->m_Program = std::make_unique<Program>(std::move(program));
     entry->m_Program->m_Units[0]->m_Source = entry->m_RootSource.get();
-    DaemonStoreWarmProgram(std::move(entry));
+    WarmProgramLease lease;
+    lease.m_ContextKey = warm.m_Key;
+    lease.m_Generation = warm.m_Generation;
+    lease.m_Entry = std::move(entry);
+    lease.m_Pin = std::move(warm.m_Pin);
+    (void)DaemonPublishWarmProgram(std::move(lease));
 }
 } // namespace Agni

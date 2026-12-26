@@ -9,6 +9,11 @@
 // `DaemonCacheEvictAll()`.
 //
 #include <cstdint>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+#include "daemon/DaemonBudget.hpp"
 
 namespace Agni
 {
@@ -27,5 +32,20 @@ auto DaemonCacheTotalEntries() -> uint64_t;
 using DaemonExtraEvictHook = void (*)();
 void DaemonRegisterExtraEvictHook(DaemonExtraEvictHook hook);
 void DaemonCacheEvictAll();
+
+using DaemonExtraStatsHook = std::pair<uint64_t, uint64_t> (*)(); // {entries, estimatedBytes}
+void DaemonRegisterExtraStatsHook(DaemonCacheOwner owner, DaemonExtraStatsHook hook);
+void DaemonConfigureBudget(const DaemonBudgetConfig& config);
+void DaemonRefreshBudgetFromEnv(std::optional<std::string_view> profileOverride = std::nullopt,
+                                std::optional<uint64_t> explicitBytesOverride = std::nullopt);
+auto DaemonGetBudgetSnapshot() -> DaemonBudgetSnapshot;
+void DaemonTrimCachesIfNeeded(bool forceToLowWatermark = false);
+void DaemonNoteTransientBytes(uint64_t bytes) noexcept;
+void DaemonClearTransientBytes() noexcept;
+void DaemonNoteRequestCancelled() noexcept;
+auto DaemonIsRequestCancelled() noexcept -> bool;
+void DaemonSetRequestCancelled(bool cancelled) noexcept;
+auto DaemonCheckCancelStage(std::string_view stage) -> bool;
+auto DaemonIsOwnerRetentionEnabled(DaemonCacheOwner owner) -> bool;
 
 } // namespace Agni

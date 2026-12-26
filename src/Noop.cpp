@@ -3,6 +3,9 @@
 #include "base/concurrency/WorkerLimits.hpp"
 #include "base/concurrency/WorkerPool.hpp"
 #include "config.hpp"
+#include "Daemon.hpp"
+#include "daemon/DaemonBudget.hpp"
+#include "daemon/DaemonCache.hpp"
 #include "NativeTools.hpp"
 #include "platform/Environment.hpp"
 #include "platform/FileLock.hpp"
@@ -466,8 +469,12 @@ auto Timings::DetailJson(bool llvmLoaded) const -> std::string
         << ",\"eligible\":" << m_FnReuseEligible << ",\"predicted_hits\":" << m_FnReusePredictedHits
         << ",\"adopted_hits\":" << m_FnReuseAdoptedHits << ",\"body_changed\":" << m_FnReuseBodyChanged
         << ",\"dep_invalidated\":" << m_FnReuseDepInvalidated << ",\"scc_invalidated\":" << m_FnReuseSccInvalidated
-        << ",\"excluded\":" << m_FnReuseExcluded << ",\"materialized\":" << m_FnReuseMaterialized
-        << "},\"memory\":{\"peak_rss_bytes\":" << k_Mem.m_PeakRssBytes
+        << ",\"excluded\":" << m_FnReuseExcluded << ",\"materialized\":" << m_FnReuseMaterialized << '}';
+    if (DaemonIsServerProcess())
+    {
+        out << ",\"daemon_budget\":" << FormatDaemonBudgetSummaryJson(DaemonGetBudgetSnapshot());
+    }
+    out << ",\"memory\":{\"peak_rss_bytes\":" << k_Mem.m_PeakRssBytes
         << ",\"working_set_bytes\":" << k_Mem.m_WorkingSetBytes << "}}\n";
     return out.str();
 }

@@ -284,7 +284,8 @@ auto DaemonShouldBypass(int argc, const char* const* argv) -> bool
     auto const k_IsSafeInternalVar = [](std::string_view key)
     {
         return AsciiIequals(key, "AGNI_INTERNAL_VENDOR_ROOT") || AsciiIequals(key, "AGNI_INTERNAL_NOOP_CHECKED") ||
-               AsciiIequals(key, "AGNI_INTERNAL_TIMINGS_ORIGIN");
+               AsciiIequals(key, "AGNI_INTERNAL_TIMINGS_ORIGIN") || AsciiIequals(key, "AGNI_INTERNAL_TIMINGS_DETAIL") ||
+               AsciiIequals(key, "AGNI_INTERNAL_DAEMON_CANCEL_STAGE");
     };
     bool hasUnsafeInternal = false;
 #ifdef _WIN32
@@ -388,7 +389,9 @@ auto IsDaemonForwardedEnvKey(std::string_view key) -> bool
         // Never forward daemon transport/toggle vars that could recurse or confuse endpoint state.
         return !(AsciiIequals(key, "AGNI_DAEMON") || AsciiIequals(key, "AGNI_DAEMON_ID") ||
                  AsciiIequals(key, "AGNI_DAEMON_SOCKET") || AsciiIequals(key, "AGNI_DAEMON_IDLE_SECS") ||
-                 AsciiIequals(key, "AGNI_DAEMON_MAX_RSS_MIB") || AsciiIequals(key, "AGNI_DAEMON_MAX_WORKERS"));
+                 AsciiIequals(key, "AGNI_DAEMON_MAX_RSS_MIB") || AsciiIequals(key, "AGNI_DAEMON_MAX_WORKERS") ||
+                 AsciiIequals(key, "AGNI_DAEMON_PROFILE") || AsciiIequals(key, "AGNI_DAEMON_CACHE_BUDGET") ||
+                 AsciiIequals(key, "AGNI_DAEMON_BUDGET_MODE") || AsciiIequals(key, "AGNI_DAEMON_CACHE_DISABLE"));
     }
     static constexpr std::string_view k_Allowed[] = {
         "PATH",

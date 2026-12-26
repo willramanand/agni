@@ -1,5 +1,6 @@
 #include "daemon/DaemonCache.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -7,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -27,6 +29,7 @@
 #include "cache/StatIndex.hpp"
 #include "cache/SurfaceDependencies.hpp"
 #include "Daemon.hpp"
+#include "daemon/DaemonBudget.hpp"
 #include "daemon/FileClock.hpp"
 #include "daemon/Lru.hpp"
 #include "daemon/MetadataCache.hpp"
@@ -121,6 +124,10 @@ auto EstimateReachBytes(const SummaryReachMap& map) -> size_t
 auto EstimateWarmProgramBytes(const WarmProgramEntry& entry) -> size_t
 {
     size_t total = sizeof(WarmProgramEntry) + 4096;
+    if (entry.m_RootSource)
+    {
+        total += entry.m_RootSource->m_Path.size() + entry.m_RootSource->m_Text.size() + 64;
+    }
     if (entry.m_Program)
     {
         for (const auto& u : entry.m_Program->m_Units)
@@ -128,6 +135,37 @@ auto EstimateWarmProgramBytes(const WarmProgramEntry& entry) -> size_t
             // Heuristic: checked AST + tables are roughly ~12x source size.
             total += u->m_Source ? (u->m_Source->m_Text.size() * 12 + 4096) : 4096;
         }
+    }
+    for (const auto& stamp : entry.m_NonRootStamps)
+    {
+        total += sizeof(WarmUnitStamp) + stamp.m_CanonicalPath.size();
+        for (const auto& [k_EmbPath, k_EmbStat, k_EmbDigest] : stamp.m_EmbeddedStats)
+        {
+            (void)k_EmbStat;
+            (void)k_EmbDigest;
+            total += k_EmbPath.size() + sizeof(FileStatMeta) + sizeof(Digest) + 24;
+        }
+    }
+    for (const auto& s : entry.m_UnitInputs)
+    {
+        total += s.size() + 32;
+    }
+    for (const auto& s : entry.m_SourceFingerprints)
+    {
+        total += s.size() + 32;
+    }
+    for (const auto& [k_Fp, k_Idx] : entry.m_InterfaceFingerprints)
+    {
+        (void)k_Idx;
+        total += k_Fp.size() + sizeof(size_t) + 32;
+    }
+    for (const auto& s : entry.m_InterfaceSurfaceHashes)
+    {
+        total += s.size() + 32;
+    }
+    if (entry.m_CachedSummaryReach)
+    {
+        total += EstimateReachBytes(*entry.m_CachedSummaryReach);
     }
     return total;
 }
@@ -244,6 +282,15 @@ auto PkgSnapshotMemKey(const Fs::path& canonicalPath, const Digest& secret, std:
     return key;
 }
 
+struct RegisteredStatsHook
+{
+    DaemonCacheOwner m_Owner = DaemonCacheOwner::Targets;
+    DaemonExtraStatsHook m_Hook = nullptr;
+};
+
+constexpr size_t k_OwnerCount = static_cast<size_t>(DaemonCacheOwner::Count);
+constexpr size_t k_MaxTrackedGenerations = 4096;
+
 struct CacheState
 {
     std::mutex m_SourcesMu;
@@ -260,6 +307,7 @@ struct CacheState
     // Keep up to 4 recent checked programs (e.g. O0 + O2, or two active
     // projects), capped at 384 MiB.
     DaemonLru<std::string, std::unique_ptr<WarmProgramEntry>> m_Programs{4, size_t{384} << 20U};
+    std::unordered_map<std::string, uint64_t> m_ProgramGenerations;
 
     std::mutex m_SnapshotMu;
     // Bounded decoded snapshot caches for `std.agnimod` (16 entries / 64 MiB) and
@@ -270,6 +318,22 @@ struct CacheState
 
     std::mutex m_HooksMu;
     std::vector<DaemonExtraEvictHook> m_ExtraEvictHooks;
+    std::vector<RegisteredStatsHook> m_ExtraStatsHooks;
+
+    std::mutex m_BudgetMu;
+    bool m_BudgetInitialized = false;
+    DaemonBudgetConfig m_BudgetConfig;
+};
+
+struct OwnerCounters
+{
+    std::atomic<uint64_t> m_Admissions{0};
+    std::atomic<uint64_t> m_Promotions{0};
+    std::atomic<uint64_t> m_Reuses{0};
+    std::atomic<uint64_t> m_Evictions{0};
+    std::atomic<uint64_t> m_AdmitBlocked{0};
+    std::atomic<uint64_t> m_BytesEvicted{0};
+    std::atomic<uint64_t> m_BytesSaved{0};
 };
 
 struct CacheCounters
@@ -280,6 +344,15 @@ struct CacheCounters
     std::atomic<uint64_t> m_AstCorruptFallbackCount{0};
     std::atomic<uint64_t> m_SnapshotMemHitCount{0};
     std::atomic<uint64_t> m_SnapshotMemMissCount{0};
+    std::array<OwnerCounters, k_OwnerCount> m_Owners{};
+    std::atomic<uint64_t> m_PinnedBytes{0};
+    std::atomic<uint64_t> m_PinnedCount{0};
+    std::atomic<uint64_t> m_TransientBytes{0};
+    std::atomic<uint64_t> m_PeakTransientBytes{0};
+    std::atomic<uint64_t> m_Trims{0};
+    std::atomic<uint64_t> m_StalePublishSuppressed{0};
+    std::atomic<uint64_t> m_Cancellations{0};
+    std::atomic<bool> m_RequestCancelled{false};
     std::mutex m_AstTraceMu;
 };
 
@@ -349,6 +422,341 @@ auto State() -> CacheState&
     return instance;
 }
 
+constexpr auto OwnerIdx(DaemonCacheOwner owner) noexcept -> size_t
+{
+    return static_cast<size_t>(owner);
+}
+
+auto CurrentBudgetConfig() -> DaemonBudgetConfig
+{
+    auto& st = State();
+    const std::lock_guard<std::mutex> k_Lock(st.m_BudgetMu);
+    if (!st.m_BudgetInitialized)
+    {
+        st.m_BudgetConfig = ResolveDaemonBudgetConfig();
+        st.m_BudgetInitialized = true;
+    }
+    return st.m_BudgetConfig;
+}
+
+template <typename PutRes>
+void RecordPutResult(DaemonCacheOwner owner, const PutRes& res) noexcept
+{
+    auto& c = Counters().m_Owners[OwnerIdx(owner)];
+    if (res.m_Admitted)
+    {
+        c.m_Admissions.fetch_add(1, std::memory_order_relaxed);
+    }
+    else
+    {
+        c.m_AdmitBlocked.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (res.m_EvictedCount > 0)
+    {
+        c.m_Evictions.fetch_add(res.m_EvictedCount, std::memory_order_relaxed);
+        c.m_BytesEvicted.fetch_add(res.m_EvictedBytes, std::memory_order_relaxed);
+    }
+}
+
+void RecordHit(DaemonCacheOwner owner, size_t entryBytes, bool promoted) noexcept
+{
+    auto& c = Counters().m_Owners[OwnerIdx(owner)];
+    c.m_Reuses.fetch_add(1, std::memory_order_relaxed);
+    c.m_BytesSaved.fetch_add(static_cast<uint64_t>(entryBytes), std::memory_order_relaxed);
+    if (promoted)
+    {
+        c.m_Promotions.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void RecordEviction(DaemonCacheOwner owner, uint64_t count, uint64_t bytes) noexcept
+{
+    if (count == 0 && bytes == 0)
+    {
+        return;
+    }
+    auto& c = Counters().m_Owners[OwnerIdx(owner)];
+    if (count > 0)
+    {
+        c.m_Evictions.fetch_add(count, std::memory_order_relaxed);
+    }
+    if (bytes > 0)
+    {
+        c.m_BytesEvicted.fetch_add(bytes, std::memory_order_relaxed);
+    }
+}
+
+auto CollectExtraStats(std::array<std::pair<uint64_t, uint64_t>, k_OwnerCount>& out) -> uint64_t
+{
+    out.fill({0, 0});
+    std::vector<RegisteredStatsHook> hooks;
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_HooksMu);
+        hooks = State().m_ExtraStatsHooks;
+    }
+    uint64_t totalBytes = 0;
+    for (const auto& reg : hooks)
+    {
+        if (!reg.m_Hook || OwnerIdx(reg.m_Owner) >= k_OwnerCount)
+        {
+            continue;
+        }
+        const auto [k_Entries, k_Bytes] = reg.m_Hook();
+        auto& slot = out[OwnerIdx(reg.m_Owner)];
+        slot.first += k_Entries;
+        slot.second += k_Bytes;
+        totalBytes += k_Bytes;
+    }
+    return totalBytes;
+}
+
+auto ExtraStatsBytes() -> uint64_t
+{
+    std::array<std::pair<uint64_t, uint64_t>, k_OwnerCount> extra{};
+    return CollectExtraStats(extra);
+}
+
+auto TotalLruBytes() -> uint64_t
+{
+    uint64_t total = 0;
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_SourcesMu);
+        total += static_cast<uint64_t>(State().m_Sources.TotalBytes());
+    }
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_StatMu);
+        total += static_cast<uint64_t>(State().m_StatIndices.TotalBytes());
+    }
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
+        total += static_cast<uint64_t>(State().m_Summaries.TotalBytes() + State().m_Reaches.TotalBytes());
+    }
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_ProgramMu);
+        total += static_cast<uint64_t>(State().m_Programs.TotalBytes());
+    }
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
+        total += static_cast<uint64_t>(State().m_StdSnapshots.TotalBytes() + State().m_PkgSnapshots.TotalBytes());
+    }
+    return total;
+}
+
+auto CurrentRetainedBytes() -> uint64_t
+{
+    return TotalLruBytes() + ExtraStatsBytes();
+}
+
+auto TryEvictOneFromSlot(size_t slot, uint64_t& evictedBytesOut) -> bool
+{
+    size_t evictedBytes = 0;
+    bool evicted = false;
+    DaemonCacheOwner owner = DaemonCacheOwner::Sources;
+    switch (slot)
+    {
+    case 0:
+        owner = DaemonCacheOwner::Sources;
+        {
+            const std::lock_guard<std::mutex> k_Lock(State().m_SourcesMu);
+            evicted = State().m_Sources.EvictOldest(&evictedBytes);
+        }
+        break;
+    case 1:
+        owner = DaemonCacheOwner::StatIndex;
+        {
+            const std::lock_guard<std::mutex> k_Lock(State().m_StatMu);
+            evicted = State().m_StatIndices.EvictOldest(&evictedBytes);
+        }
+        break;
+    case 2:
+        owner = DaemonCacheOwner::Summaries;
+        {
+            const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
+            evicted = State().m_Summaries.EvictOldest(&evictedBytes);
+        }
+        break;
+    case 3:
+        owner = DaemonCacheOwner::Summaries;
+        {
+            const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
+            evicted = State().m_Reaches.EvictOldest(&evictedBytes);
+        }
+        break;
+    case 4:
+        owner = DaemonCacheOwner::Snapshots;
+        {
+            const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
+            evicted = State().m_PkgSnapshots.EvictOldest(&evictedBytes);
+        }
+        break;
+    case 5:
+        owner = DaemonCacheOwner::Snapshots;
+        {
+            const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
+            evicted = State().m_StdSnapshots.EvictOldest(&evictedBytes);
+        }
+        break;
+    case 6:
+        owner = DaemonCacheOwner::Programs;
+        {
+            const std::lock_guard<std::mutex> k_Lock(State().m_ProgramMu);
+            evicted = State().m_Programs.EvictOldest(&evictedBytes);
+        }
+        break;
+    default:
+        return false;
+    }
+    if (evicted)
+    {
+        evictedBytesOut = static_cast<uint64_t>(evictedBytes);
+        RecordEviction(owner, 1, evictedBytesOut);
+    }
+    return evicted;
+}
+
+void InvokeExtraEvictHooks(const std::array<std::pair<uint64_t, uint64_t>, k_OwnerCount>& beforeStats)
+{
+    std::vector<DaemonExtraEvictHook> hooks;
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_HooksMu);
+        hooks = State().m_ExtraEvictHooks;
+    }
+    for (const auto k_Hook : hooks)
+    {
+        k_Hook();
+    }
+    std::array<std::pair<uint64_t, uint64_t>, k_OwnerCount> afterStats{};
+    (void)CollectExtraStats(afterStats);
+    for (size_t i = 0; i < k_OwnerCount; ++i)
+    {
+        const uint64_t k_EvictedEntries =
+            beforeStats[i].first > afterStats[i].first ? beforeStats[i].first - afterStats[i].first : 0;
+        const uint64_t k_EvictedBytes =
+            beforeStats[i].second > afterStats[i].second ? beforeStats[i].second - afterStats[i].second : 0;
+        if (k_EvictedEntries > 0 || k_EvictedBytes > 0)
+        {
+            RecordEviction(static_cast<DaemonCacheOwner>(i), k_EvictedEntries, k_EvictedBytes);
+        }
+    }
+}
+
+void TrimToTargetBytes(const DaemonBudgetConfig& cfg, uint64_t targetBytes)
+{
+    std::array<std::pair<uint64_t, uint64_t>, k_OwnerCount> extraBefore{};
+    const uint64_t k_ExtraBytes = CollectExtraStats(extraBefore);
+    uint64_t retained = TotalLruBytes() + k_ExtraBytes;
+    const uint64_t k_PinnedInitial = Counters().m_PinnedBytes.load(std::memory_order_relaxed);
+    if (retained + k_PinnedInitial <= targetBytes)
+    {
+        return;
+    }
+    Counters().m_Trims.fetch_add(1, std::memory_order_relaxed);
+    constexpr size_t k_SlotCount = 7;
+    while (true)
+    {
+        const uint64_t k_Pinned = Counters().m_PinnedBytes.load(std::memory_order_relaxed);
+        const uint64_t k_Used = retained > std::numeric_limits<uint64_t>::max() - k_Pinned
+                                    ? std::numeric_limits<uint64_t>::max()
+                                    : retained + k_Pinned;
+        if (k_Used <= targetBytes)
+        {
+            return;
+        }
+        bool anyEvicted = false;
+        for (size_t slot = 0; slot < k_SlotCount; ++slot)
+        {
+            uint64_t evictedBytes = 0;
+            if (TryEvictOneFromSlot(slot, evictedBytes))
+            {
+                anyEvicted = true;
+                retained = retained > evictedBytes ? retained - evictedBytes : 0;
+                const uint64_t k_CurPinned = Counters().m_PinnedBytes.load(std::memory_order_relaxed);
+                const uint64_t k_CurUsed = retained > std::numeric_limits<uint64_t>::max() - k_CurPinned
+                                               ? std::numeric_limits<uint64_t>::max()
+                                               : retained + k_CurPinned;
+                if (k_CurUsed <= targetBytes)
+                {
+                    return;
+                }
+            }
+        }
+        if (!anyEvicted)
+        {
+            break;
+        }
+    }
+    const uint64_t k_PinnedAfter = Counters().m_PinnedBytes.load(std::memory_order_relaxed);
+    const uint64_t k_UsedAfter = retained > std::numeric_limits<uint64_t>::max() - k_PinnedAfter
+                                     ? std::numeric_limits<uint64_t>::max()
+                                     : retained + k_PinnedAfter;
+    if (cfg.m_Mode == DaemonBudgetMode::Enforce && k_UsedAfter > targetBytes && k_ExtraBytes > 0)
+    {
+        InvokeExtraEvictHooks(extraBefore);
+    }
+}
+
+auto ShouldAdmit(DaemonCacheOwner owner, size_t entryBytes) -> bool
+{
+    const DaemonBudgetConfig k_Cfg = CurrentBudgetConfig();
+    if (k_Cfg.m_Mode == DaemonBudgetMode::Off || k_Cfg.IsOwnerDisabled(owner))
+    {
+        Counters().m_Owners[OwnerIdx(owner)].m_AdmitBlocked.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    if (k_Cfg.m_Mode == DaemonBudgetMode::Accounting)
+    {
+        return true;
+    }
+    const auto k_Bytes = static_cast<uint64_t>(entryBytes);
+    if (k_Bytes > k_Cfg.m_WorkerTargetBytes)
+    {
+        Counters().m_Owners[OwnerIdx(owner)].m_AdmitBlocked.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    auto fits = [&]() -> bool
+    {
+        const uint64_t k_Retained = CurrentRetainedBytes();
+        const uint64_t k_Pinned = Counters().m_PinnedBytes.load(std::memory_order_relaxed);
+        const uint64_t k_Used = k_Retained > std::numeric_limits<uint64_t>::max() - k_Pinned
+                                    ? std::numeric_limits<uint64_t>::max()
+                                    : k_Retained + k_Pinned;
+        return k_Used <= k_Cfg.m_WorkerTargetBytes && k_Bytes <= (k_Cfg.m_WorkerTargetBytes - k_Used);
+    };
+    if (!fits())
+    {
+        const uint64_t k_Headroom =
+            k_Cfg.m_WorkerTargetBytes > k_Bytes ? k_Cfg.m_WorkerTargetBytes - k_Bytes : uint64_t{0};
+        const uint64_t k_TrimTarget = std::min(k_Cfg.m_LowWatermarkBytes, k_Headroom);
+        TrimToTargetBytes(k_Cfg, k_TrimTarget);
+        if (!fits())
+        {
+            Counters().m_Owners[OwnerIdx(owner)].m_AdmitBlocked.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
+    }
+    return true;
+}
+
+void PruneGenerationsLocked(const std::string& keepKey)
+{
+    auto& gens = State().m_ProgramGenerations;
+    if (gens.size() <= k_MaxTrackedGenerations)
+    {
+        return;
+    }
+    for (auto it = gens.begin(); it != gens.end() && gens.size() > k_MaxTrackedGenerations;)
+    {
+        if (it->first != keepKey && State().m_Programs.EntryBytes(it->first) == 0)
+        {
+            it = gens.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+}
+
 } // namespace
 
 // --- 1. Module Source & Parsed-AST Cache ---
@@ -388,11 +796,19 @@ void StoreModuleSourceImpl(const Fs::path& canonicalPath, const FileStatMeta& st
     const size_t k_Bytes =
         entry.m_SourceText.size() + entry.m_LineStarts.size() * sizeof(uint32_t) + k_SkipBytes + k_AstBytes + 128;
     const bool k_HasAst = (k_AstBytes > 0);
+    if (!ShouldAdmit(DaemonCacheOwner::Sources, k_Bytes))
+    {
+        return;
+    }
+    bool admitted = false;
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SourcesMu);
-        State().m_Sources.Put(canonicalPath.generic_string(), std::move(entry), k_Bytes);
+        const auto k_Res = State().m_Sources.PutTracked(canonicalPath.generic_string(), std::move(entry), k_Bytes);
+        RecordPutResult(DaemonCacheOwner::Sources, k_Res);
+        admitted = k_Res.m_Admitted;
     }
-    if (k_HasAst)
+    DaemonTrimCachesIfNeeded(false);
+    if (admitted && k_HasAst)
     {
         TraceAstLine("daemon-ast store path=" + canonicalPath.generic_string() +
                      " bytes=" + std::to_string(k_AstBytes) + " nodes=" + std::to_string(nodeCount));
@@ -424,11 +840,14 @@ auto DaemonLookupModuleAst(const Fs::path& canonicalPath, size_t sourceLimit, Mo
     CachedModuleSource snapshot;
     bool found = false;
     bool statExact = false;
+    bool promoted = false;
+    size_t entryBytes = 0;
     std::string missReason = "not_cached";
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SourcesMu);
-        if (const auto* entry = State().m_Sources.Get(k_Key))
+        if (const auto* entry = State().m_Sources.Get(k_Key, &promoted))
         {
+            entryBytes = State().m_Sources.EntryBytes(k_Key);
             if (entry->m_Stat == *k_CurStat)
             {
                 snapshot = *entry;
@@ -469,6 +888,7 @@ auto DaemonLookupModuleAst(const Fs::path& canonicalPath, size_t sourceLimit, Mo
         out.m_SkipSpans = std::move(snapshot.m_SkipSpans);
         out.m_AstBytes = std::move(snapshot.m_EncodedAst);
         out.m_AstHit = (out.m_AstBytes != nullptr);
+        RecordHit(DaemonCacheOwner::Sources, entryBytes, promoted);
         DaemonNoteCacheHit();
         return true;
     }
@@ -502,6 +922,7 @@ auto DaemonLookupModuleAst(const Fs::path& canonicalPath, size_t sourceLimit, Mo
         out.m_SkipSpans = std::move(snapshot.m_SkipSpans);
         out.m_AstBytes = std::move(snapshot.m_EncodedAst);
         out.m_AstHit = (out.m_AstBytes != nullptr);
+        RecordHit(DaemonCacheOwner::Sources, entryBytes, promoted);
         DaemonNoteCacheHit();
         return true;
     }
@@ -649,11 +1070,14 @@ auto DaemonLookupStatIndex(const Fs::path& file, const Digest& secret,
     }
     const std::string k_Key = CacheKeyWithSecret(file, secret);
     const std::lock_guard<std::mutex> k_Lock(State().m_StatMu);
-    if (const auto* entry = State().m_StatIndices.Get(k_Key))
+    bool promoted = false;
+    if (const auto* entry = State().m_StatIndices.Get(k_Key, &promoted))
     {
         if (entry->m_Stat == *k_CurStat && StatCacheTrustworthy(*k_CurStat, entry->m_StoredAtNs))
         {
+            const size_t k_EntryBytes = State().m_StatIndices.EntryBytes(k_Key);
             out = entry->m_Entries;
+            RecordHit(DaemonCacheOwner::StatIndex, k_EntryBytes, promoted);
             DaemonNoteCacheHit();
             return true;
         }
@@ -675,9 +1099,17 @@ void DaemonStoreStatIndex(const Fs::path& file, const Digest& secret,
     }
     CachedStatIndex item{*k_CurStat, WallNowNs(), entries};
     const size_t k_Bytes = EstimateStatIndexBytes(item.m_Entries);
+    if (!ShouldAdmit(DaemonCacheOwner::StatIndex, k_Bytes))
+    {
+        return;
+    }
     const std::string k_Key = CacheKeyWithSecret(file, secret);
-    const std::lock_guard<std::mutex> k_Lock(State().m_StatMu);
-    State().m_StatIndices.Put(k_Key, std::move(item), k_Bytes);
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_StatMu);
+        const auto k_Res = State().m_StatIndices.PutTracked(k_Key, std::move(item), k_Bytes);
+        RecordPutResult(DaemonCacheOwner::StatIndex, k_Res);
+    }
+    DaemonTrimCachesIfNeeded(false);
 }
 
 // --- 3. Warm Summary & Reach Cache ---
@@ -696,10 +1128,13 @@ auto DaemonLookupSummaryFile(const Fs::path& file, const Digest& secret) -> std:
     }
     const std::string k_Key = CacheKeyWithSecret(file, secret);
     const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
-    if (auto* entry = State().m_Summaries.Get(k_Key))
+    bool promoted = false;
+    if (auto* entry = State().m_Summaries.Get(k_Key, &promoted))
     {
         if (entry->m_Stat == *k_CurStat && StatCacheTrustworthy(*k_CurStat, entry->m_StoredAtNs))
         {
+            const size_t k_EntryBytes = State().m_Summaries.EntryBytes(k_Key);
+            RecordHit(DaemonCacheOwner::Summaries, k_EntryBytes, promoted);
             DaemonNoteCacheHit();
             return entry->m_Summary;
         }
@@ -720,9 +1155,17 @@ void DaemonStoreSummaryFile(const Fs::path& file, const Digest& secret, const Su
     }
     CachedSummaryFile item{*k_CurStat, WallNowNs(), summary};
     const size_t k_Bytes = EstimateSummaryBytes(item.m_Summary);
+    if (!ShouldAdmit(DaemonCacheOwner::Summaries, k_Bytes))
+    {
+        return;
+    }
     const std::string k_Key = CacheKeyWithSecret(file, secret);
-    const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
-    State().m_Summaries.Put(k_Key, std::move(item), k_Bytes);
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
+        const auto k_Res = State().m_Summaries.PutTracked(k_Key, std::move(item), k_Bytes);
+        RecordPutResult(DaemonCacheOwner::Summaries, k_Res);
+    }
+    DaemonTrimCachesIfNeeded(false);
 }
 
 auto DaemonLookupSummaryReach(const Fs::path& file, const Digest& secret) -> std::optional<SummaryReachMap>
@@ -739,10 +1182,13 @@ auto DaemonLookupSummaryReach(const Fs::path& file, const Digest& secret) -> std
     }
     const std::string k_Key = CacheKeyWithSecret(file, secret);
     const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
-    if (auto* entry = State().m_Reaches.Get(k_Key))
+    bool promoted = false;
+    if (auto* entry = State().m_Reaches.Get(k_Key, &promoted))
     {
         if (entry->m_Stat == *k_CurStat && StatCacheTrustworthy(*k_CurStat, entry->m_StoredAtNs))
         {
+            const size_t k_EntryBytes = State().m_Reaches.EntryBytes(k_Key);
+            RecordHit(DaemonCacheOwner::Summaries, k_EntryBytes, promoted);
             DaemonNoteCacheHit();
             return entry->m_Reach;
         }
@@ -763,12 +1209,130 @@ void DaemonStoreSummaryReach(const Fs::path& file, const Digest& secret, const S
     }
     CachedSummaryReach item{*k_CurStat, WallNowNs(), reach};
     const size_t k_Bytes = EstimateReachBytes(item.m_Reach);
+    if (!ShouldAdmit(DaemonCacheOwner::Summaries, k_Bytes))
+    {
+        return;
+    }
     const std::string k_Key = CacheKeyWithSecret(file, secret);
-    const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
-    State().m_Reaches.Put(k_Key, std::move(item), k_Bytes);
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
+        const auto k_Res = State().m_Reaches.PutTracked(k_Key, std::move(item), k_Bytes);
+        RecordPutResult(DaemonCacheOwner::Summaries, k_Res);
+    }
+    DaemonTrimCachesIfNeeded(false);
 }
 
 // --- 4. Warm Checked Program Cache ---
+
+void DaemonReleaseWarmPin(uint64_t bytes) noexcept
+{
+    if (bytes == 0)
+    {
+        return;
+    }
+    uint64_t curBytes = Counters().m_PinnedBytes.load(std::memory_order_relaxed);
+    while (curBytes > 0 && !Counters().m_PinnedBytes.compare_exchange_weak(
+                               curBytes, curBytes > bytes ? curBytes - bytes : 0, std::memory_order_relaxed))
+    {
+    }
+    uint64_t curCount = Counters().m_PinnedCount.load(std::memory_order_relaxed);
+    while (curCount > 0 &&
+           !Counters().m_PinnedCount.compare_exchange_weak(curCount, curCount - 1, std::memory_order_relaxed))
+    {
+    }
+}
+
+auto DaemonAcquireWarmProgram(const std::string& contextKey) -> WarmProgramLease
+{
+    WarmProgramLease lease;
+    lease.m_ContextKey = contextKey;
+    if (!DaemonIsServerProcess() || contextKey.empty())
+    {
+        return lease;
+    }
+    uint64_t pinnedBytes = 0;
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_ProgramMu);
+        const auto k_It = State().m_ProgramGenerations.find(contextKey);
+        lease.m_Generation = (k_It != State().m_ProgramGenerations.end()) ? k_It->second : 0;
+        const size_t k_TrackedBytes = State().m_Programs.EntryBytes(contextKey);
+        if (auto taken = State().m_Programs.Take(contextKey))
+        {
+            lease.m_Entry = std::move(*taken);
+            if (lease.m_Entry)
+            {
+                const size_t k_Est = k_TrackedBytes > 0 ? k_TrackedBytes : EstimateWarmProgramBytes(*lease.m_Entry);
+                pinnedBytes = static_cast<uint64_t>(std::max<size_t>(k_Est, 1));
+            }
+        }
+    }
+    if (pinnedBytes > 0)
+    {
+        Counters().m_PinnedCount.fetch_add(1, std::memory_order_relaxed);
+        Counters().m_PinnedBytes.fetch_add(pinnedBytes, std::memory_order_relaxed);
+        lease.m_Pin = WarmPinGuard(pinnedBytes);
+        RecordHit(DaemonCacheOwner::Programs, static_cast<size_t>(pinnedBytes), false);
+    }
+    return lease;
+}
+
+auto DaemonPublishWarmProgram(WarmProgramLease&& lease) -> bool
+{
+    lease.m_Pin.Release();
+    if (!DaemonIsServerProcess() || !lease.m_Entry || !lease.m_Entry->m_Program || lease.m_ContextKey.empty() ||
+        DaemonIsRequestCancelled())
+    {
+        lease.m_Entry.reset();
+        return false;
+    }
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_ProgramMu);
+        const auto k_It = State().m_ProgramGenerations.find(lease.m_ContextKey);
+        const uint64_t k_CurGen = (k_It != State().m_ProgramGenerations.end()) ? k_It->second : 0;
+        if (k_CurGen != lease.m_Generation)
+        {
+            Counters().m_StalePublishSuppressed.fetch_add(1, std::memory_order_relaxed);
+            lease.m_Entry.reset();
+            return false;
+        }
+    }
+    const size_t k_Bytes = EstimateWarmProgramBytes(*lease.m_Entry);
+    if (!ShouldAdmit(DaemonCacheOwner::Programs, k_Bytes))
+    {
+        lease.m_Entry.reset();
+        return false;
+    }
+    bool admitted = false;
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_ProgramMu);
+        const auto k_It = State().m_ProgramGenerations.find(lease.m_ContextKey);
+        const uint64_t k_CurGen = (k_It != State().m_ProgramGenerations.end()) ? k_It->second : 0;
+        if (k_CurGen != lease.m_Generation)
+        {
+            Counters().m_StalePublishSuppressed.fetch_add(1, std::memory_order_relaxed);
+            lease.m_Entry.reset();
+            return false;
+        }
+        if (DaemonIsRequestCancelled())
+        {
+            lease.m_Entry.reset();
+            return false;
+        }
+        const uint64_t k_NextGen = k_CurGen + 1;
+        lease.m_Entry->m_Generation = k_NextGen;
+        const std::string k_Key = lease.m_ContextKey;
+        const auto k_Res = State().m_Programs.PutTracked(k_Key, std::move(lease.m_Entry), k_Bytes);
+        RecordPutResult(DaemonCacheOwner::Programs, k_Res);
+        admitted = k_Res.m_Admitted;
+        if (admitted)
+        {
+            State().m_ProgramGenerations[k_Key] = k_NextGen;
+            PruneGenerationsLocked(k_Key);
+        }
+    }
+    DaemonTrimCachesIfNeeded(false);
+    return admitted;
+}
 
 auto DaemonTakeWarmProgram(const std::string& contextKey) -> std::unique_ptr<WarmProgramEntry>
 {
@@ -790,10 +1354,15 @@ void DaemonStoreWarmProgram(std::unique_ptr<WarmProgramEntry> entry)
     {
         return;
     }
-    const size_t k_Bytes = EstimateWarmProgramBytes(*entry);
-    const std::string k_Key = entry->m_ContextKey;
-    const std::lock_guard<std::mutex> k_Lock(State().m_ProgramMu);
-    State().m_Programs.Put(k_Key, std::move(entry), k_Bytes);
+    WarmProgramLease lease;
+    lease.m_ContextKey = entry->m_ContextKey;
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_ProgramMu);
+        const auto k_It = State().m_ProgramGenerations.find(lease.m_ContextKey);
+        lease.m_Generation = (k_It != State().m_ProgramGenerations.end()) ? k_It->second : 0;
+    }
+    lease.m_Entry = std::move(entry);
+    (void)DaemonPublishWarmProgram(std::move(lease));
 }
 
 // --- 5. In-memory Decoded Snapshot Cache (`std.agnimod` & `.agnipkgmod`) ---
@@ -807,16 +1376,20 @@ auto DaemonLookupStdSnapshot(const Digest& secret, const Digest& expectedContext
     }
     const std::string k_Key = StdSnapshotMemKey(secret, expectedContextDigest, contentMac, byteSize);
     std::shared_ptr<const StdSnapshot> hitSnap;
+    bool promoted = false;
+    size_t entryBytes = 0;
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
-        if (const auto* entry = State().m_StdSnapshots.Get(k_Key))
+        if (const auto* entry = State().m_StdSnapshots.Get(k_Key, &promoted))
         {
+            entryBytes = State().m_StdSnapshots.EntryBytes(k_Key);
             hitSnap = entry->m_Snapshot;
         }
     }
     if (hitSnap)
     {
         const uint64_t k_Hits = Counters().m_SnapshotMemHitCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        RecordHit(DaemonCacheOwner::Snapshots, entryBytes, promoted);
         DaemonNoteCacheHit();
         TraceSnapshotLine("daemon-snapshot hit kind=std bytes=" + std::to_string(byteSize) +
                           " daemon_snapshot_mem_hit=" + std::to_string(k_Hits));
@@ -836,12 +1409,18 @@ void DaemonStoreStdSnapshot(const Digest& secret, const Digest& expectedContextD
     }
     const std::string k_Key = StdSnapshotMemKey(secret, expectedContextDigest, contentMac, byteSize);
     const size_t k_EstBytes = EstimateStdSnapshotBytes(snapshot);
+    if (!ShouldAdmit(DaemonCacheOwner::Snapshots, k_EstBytes))
+    {
+        return;
+    }
     CachedStdSnapshot item;
     item.m_Snapshot = std::make_shared<const StdSnapshot>(snapshot);
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
-        State().m_StdSnapshots.Put(k_Key, std::move(item), k_EstBytes);
+        const auto k_Res = State().m_StdSnapshots.PutTracked(k_Key, std::move(item), k_EstBytes);
+        RecordPutResult(DaemonCacheOwner::Snapshots, k_Res);
     }
+    DaemonTrimCachesIfNeeded(false);
     TraceSnapshotLine("daemon-snapshot store kind=std bytes=" + std::to_string(k_EstBytes));
 }
 
@@ -872,11 +1451,14 @@ auto DaemonLookupPackageSnapshot(const Fs::path& file, const Digest& secret, std
     CachedPackageSnapshot cached;
     bool found = false;
     bool statExact = false;
+    bool promoted = false;
+    size_t entryBytes = 0;
     std::string missReason = "not_cached";
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
-        if (const auto* entry = State().m_PkgSnapshots.Get(k_Key))
+        if (const auto* entry = State().m_PkgSnapshots.Get(k_Key, &promoted))
         {
+            entryBytes = State().m_PkgSnapshots.EntryBytes(k_Key);
             if (entry->m_Stat == *k_CurStat)
             {
                 cached = *entry;
@@ -909,6 +1491,7 @@ auto DaemonLookupPackageSnapshot(const Fs::path& file, const Digest& secret, std
         StatOutsideRacyWindow(*k_CurStat, k_NowNs))
     {
         const uint64_t k_Hits = Counters().m_SnapshotMemHitCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        RecordHit(DaemonCacheOwner::Snapshots, entryBytes, promoted);
         DaemonNoteCacheHit();
         TraceSnapshotLine("daemon-snapshot hit kind=pkg path=" + keyPath.generic_string() +
                           " fast_stat=1 daemon_snapshot_mem_hit=" + std::to_string(k_Hits));
@@ -944,6 +1527,7 @@ auto DaemonLookupPackageSnapshot(const Fs::path& file, const Digest& secret, std
             }
         }
         const uint64_t k_Hits = Counters().m_SnapshotMemHitCount.fetch_add(1, std::memory_order_relaxed) + 1;
+        RecordHit(DaemonCacheOwner::Snapshots, entryBytes, promoted);
         DaemonNoteCacheHit();
         TraceSnapshotLine("daemon-snapshot hit kind=pkg path=" + keyPath.generic_string() +
                           " fast_stat=0 daemon_snapshot_mem_hit=" + std::to_string(k_Hits));
@@ -991,6 +1575,10 @@ void DaemonStorePackageSnapshot(const Fs::path& file, const Digest& secret, std:
     }
     const std::string k_Key = PkgSnapshotMemKey(keyPath, secret, expectedPackageId, expectedContextDigest);
     const size_t k_EstBytes = EstimatePackageSnapshotBytes(snapshot);
+    if (!ShouldAdmit(DaemonCacheOwner::Snapshots, k_EstBytes))
+    {
+        return;
+    }
     CachedPackageSnapshot item;
     item.m_Stat = stat;
     item.m_StoredAtNs = WallNowNs();
@@ -998,8 +1586,10 @@ void DaemonStorePackageSnapshot(const Fs::path& file, const Digest& secret, std:
     item.m_Snapshot = std::make_shared<const PackageSnapshot>(snapshot);
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
-        State().m_PkgSnapshots.Put(k_Key, std::move(item), k_EstBytes);
+        const auto k_Res = State().m_PkgSnapshots.PutTracked(k_Key, std::move(item), k_EstBytes);
+        RecordPutResult(DaemonCacheOwner::Snapshots, k_Res);
     }
+    DaemonTrimCachesIfNeeded(false);
     TraceSnapshotLine("daemon-snapshot store kind=pkg path=" + keyPath.generic_string() +
                       " bytes=" + std::to_string(k_EstBytes));
 }
@@ -1068,39 +1658,236 @@ void DaemonRegisterExtraEvictHook(DaemonExtraEvictHook hook)
     State().m_ExtraEvictHooks.push_back(hook);
 }
 
-void DaemonCacheEvictAll()
+void DaemonRegisterExtraStatsHook(DaemonCacheOwner owner, DaemonExtraStatsHook hook)
+{
+    if (!hook || OwnerIdx(owner) >= k_OwnerCount)
+    {
+        return;
+    }
+    const std::lock_guard<std::mutex> k_Lock(State().m_HooksMu);
+    State().m_ExtraStatsHooks.push_back({owner, hook});
+}
+
+void DaemonConfigureBudget(const DaemonBudgetConfig& config)
 {
     {
+        auto& st = State();
+        const std::lock_guard<std::mutex> k_Lock(st.m_BudgetMu);
+        st.m_BudgetConfig = config;
+        st.m_BudgetInitialized = true;
+    }
+    if (config.m_Mode == DaemonBudgetMode::Enforce)
+    {
+        DaemonTrimCachesIfNeeded(false);
+    }
+}
+
+void DaemonRefreshBudgetFromEnv(std::optional<std::string_view> profileOverride,
+                                std::optional<uint64_t> explicitBytesOverride)
+{
+    DaemonConfigureBudget(ResolveDaemonBudgetConfig(profileOverride, explicitBytesOverride));
+}
+
+auto DaemonGetBudgetSnapshot() -> DaemonBudgetSnapshot
+{
+    DaemonBudgetSnapshot snap;
+    snap.m_Config = CurrentBudgetConfig();
+    {
         const std::lock_guard<std::mutex> k_Lock(State().m_SourcesMu);
+        auto& o = snap.m_Owners[OwnerIdx(DaemonCacheOwner::Sources)];
+        o.m_Entries += static_cast<uint64_t>(State().m_Sources.Size());
+        o.m_RetainedBytes += static_cast<uint64_t>(State().m_Sources.TotalBytes());
+    }
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_StatMu);
+        auto& o = snap.m_Owners[OwnerIdx(DaemonCacheOwner::StatIndex)];
+        o.m_Entries += static_cast<uint64_t>(State().m_StatIndices.Size());
+        o.m_RetainedBytes += static_cast<uint64_t>(State().m_StatIndices.TotalBytes());
+    }
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
+        auto& o = snap.m_Owners[OwnerIdx(DaemonCacheOwner::Summaries)];
+        o.m_Entries += static_cast<uint64_t>(State().m_Summaries.Size() + State().m_Reaches.Size());
+        o.m_RetainedBytes += static_cast<uint64_t>(State().m_Summaries.TotalBytes() + State().m_Reaches.TotalBytes());
+    }
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_ProgramMu);
+        auto& o = snap.m_Owners[OwnerIdx(DaemonCacheOwner::Programs)];
+        o.m_Entries += static_cast<uint64_t>(State().m_Programs.Size());
+        o.m_RetainedBytes += static_cast<uint64_t>(State().m_Programs.TotalBytes());
+    }
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
+        auto& o = snap.m_Owners[OwnerIdx(DaemonCacheOwner::Snapshots)];
+        o.m_Entries += static_cast<uint64_t>(State().m_StdSnapshots.Size() + State().m_PkgSnapshots.Size());
+        o.m_RetainedBytes +=
+            static_cast<uint64_t>(State().m_StdSnapshots.TotalBytes() + State().m_PkgSnapshots.TotalBytes());
+    }
+    std::array<std::pair<uint64_t, uint64_t>, k_OwnerCount> extra{};
+    (void)CollectExtraStats(extra);
+    for (size_t i = 0; i < k_OwnerCount; ++i)
+    {
+        auto& o = snap.m_Owners[i];
+        o.m_Entries += extra[i].first;
+        o.m_RetainedBytes += extra[i].second;
+        const auto& c = Counters().m_Owners[i];
+        o.m_Admissions = c.m_Admissions.load(std::memory_order_relaxed);
+        o.m_Promotions = c.m_Promotions.load(std::memory_order_relaxed);
+        o.m_Reuses = c.m_Reuses.load(std::memory_order_relaxed);
+        o.m_Evictions = c.m_Evictions.load(std::memory_order_relaxed);
+        o.m_AdmitBlocked = c.m_AdmitBlocked.load(std::memory_order_relaxed);
+        o.m_BytesEvicted = c.m_BytesEvicted.load(std::memory_order_relaxed);
+        o.m_BytesSaved = c.m_BytesSaved.load(std::memory_order_relaxed);
+        snap.m_RetainedBytes += o.m_RetainedBytes;
+        snap.m_TotalAdmissions += o.m_Admissions;
+        snap.m_TotalPromotions += o.m_Promotions;
+        snap.m_TotalReuses += o.m_Reuses;
+        snap.m_TotalEvictions += o.m_Evictions;
+        snap.m_TotalAdmitBlocked += o.m_AdmitBlocked;
+        snap.m_TotalBytesEvicted += o.m_BytesEvicted;
+        snap.m_TotalBytesSaved += o.m_BytesSaved;
+    }
+    snap.m_PinnedBytes = Counters().m_PinnedBytes.load(std::memory_order_relaxed);
+    snap.m_PinnedCount = Counters().m_PinnedCount.load(std::memory_order_relaxed);
+    snap.m_TransientBytes = Counters().m_TransientBytes.load(std::memory_order_relaxed);
+    snap.m_PeakTransientBytes = Counters().m_PeakTransientBytes.load(std::memory_order_relaxed);
+    snap.m_ObservedRssBytes = DaemonCurrentRssMib() << 20U;
+    snap.m_Trims = Counters().m_Trims.load(std::memory_order_relaxed);
+    snap.m_StalePublishSuppressed = Counters().m_StalePublishSuppressed.load(std::memory_order_relaxed);
+    snap.m_Cancellations = Counters().m_Cancellations.load(std::memory_order_relaxed);
+    return snap;
+}
+
+void DaemonTrimCachesIfNeeded(bool forceToLowWatermark)
+{
+    const DaemonBudgetConfig k_Cfg = CurrentBudgetConfig();
+    if (k_Cfg.m_Mode != DaemonBudgetMode::Enforce)
+    {
+        return;
+    }
+    const uint64_t k_Threshold = forceToLowWatermark ? k_Cfg.m_LowWatermarkBytes : k_Cfg.m_HighWatermarkBytes;
+    const uint64_t k_Retained = CurrentRetainedBytes();
+    const uint64_t k_Pinned = Counters().m_PinnedBytes.load(std::memory_order_relaxed);
+    const uint64_t k_Used = k_Retained > std::numeric_limits<uint64_t>::max() - k_Pinned
+                                ? std::numeric_limits<uint64_t>::max()
+                                : k_Retained + k_Pinned;
+    if (k_Used <= k_Threshold)
+    {
+        return;
+    }
+    TrimToTargetBytes(k_Cfg, k_Cfg.m_LowWatermarkBytes);
+}
+
+void DaemonNoteTransientBytes(uint64_t bytes) noexcept
+{
+    const uint64_t k_Cur = Counters().m_TransientBytes.fetch_add(bytes, std::memory_order_relaxed) + bytes;
+    uint64_t peak = Counters().m_PeakTransientBytes.load(std::memory_order_relaxed);
+    while (k_Cur > peak &&
+           !Counters().m_PeakTransientBytes.compare_exchange_weak(peak, k_Cur, std::memory_order_relaxed))
+    {
+    }
+}
+
+void DaemonClearTransientBytes() noexcept
+{
+    Counters().m_TransientBytes.store(0, std::memory_order_relaxed);
+}
+
+void DaemonNoteRequestCancelled() noexcept
+{
+    if (!Counters().m_RequestCancelled.exchange(true, std::memory_order_acq_rel))
+    {
+        Counters().m_Cancellations.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+auto DaemonIsRequestCancelled() noexcept -> bool
+{
+    return Counters().m_RequestCancelled.load(std::memory_order_acquire);
+}
+
+void DaemonSetRequestCancelled(bool cancelled) noexcept
+{
+    if (cancelled)
+    {
+        DaemonNoteRequestCancelled();
+    }
+    else
+    {
+        Counters().m_RequestCancelled.store(false, std::memory_order_release);
+    }
+}
+
+auto DaemonCheckCancelStage(std::string_view stage) -> bool
+{
+    if (!DaemonIsServerProcess())
+    {
+        return false;
+    }
+    if (DaemonIsRequestCancelled())
+    {
+        return true;
+    }
+    const auto k_Val = TryEnvironmentValue("AGNI_INTERNAL_DAEMON_CANCEL_STAGE");
+    if (k_Val && *k_Val && **k_Val == stage)
+    {
+        DaemonNoteRequestCancelled();
+        return true;
+    }
+    return false;
+}
+
+auto DaemonIsOwnerRetentionEnabled(DaemonCacheOwner owner) -> bool
+{
+    const DaemonBudgetConfig k_Cfg = CurrentBudgetConfig();
+    return k_Cfg.m_Mode != DaemonBudgetMode::Off && !k_Cfg.IsOwnerDisabled(owner);
+}
+
+void DaemonCacheEvictAll()
+{
+    std::array<std::pair<uint64_t, uint64_t>, k_OwnerCount> extraBefore{};
+    (void)CollectExtraStats(extraBefore);
+    {
+        const std::lock_guard<std::mutex> k_Lock(State().m_SourcesMu);
+        RecordEviction(DaemonCacheOwner::Sources, static_cast<uint64_t>(State().m_Sources.Size()),
+                       static_cast<uint64_t>(State().m_Sources.TotalBytes()));
         State().m_Sources.Clear();
     }
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_StatMu);
+        RecordEviction(DaemonCacheOwner::StatIndex, static_cast<uint64_t>(State().m_StatIndices.Size()),
+                       static_cast<uint64_t>(State().m_StatIndices.TotalBytes()));
         State().m_StatIndices.Clear();
     }
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SummaryMu);
+        RecordEviction(DaemonCacheOwner::Summaries,
+                       static_cast<uint64_t>(State().m_Summaries.Size() + State().m_Reaches.Size()),
+                       static_cast<uint64_t>(State().m_Summaries.TotalBytes() + State().m_Reaches.TotalBytes()));
         State().m_Summaries.Clear();
         State().m_Reaches.Clear();
     }
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_ProgramMu);
+        RecordEviction(DaemonCacheOwner::Programs, static_cast<uint64_t>(State().m_Programs.Size()),
+                       static_cast<uint64_t>(State().m_Programs.TotalBytes()));
         State().m_Programs.Clear();
+        for (auto& [k_Key, gen] : State().m_ProgramGenerations)
+        {
+            (void)k_Key;
+            ++gen;
+        }
     }
     {
         const std::lock_guard<std::mutex> k_Lock(State().m_SnapshotMu);
+        RecordEviction(
+            DaemonCacheOwner::Snapshots,
+            static_cast<uint64_t>(State().m_StdSnapshots.Size() + State().m_PkgSnapshots.Size()),
+            static_cast<uint64_t>(State().m_StdSnapshots.TotalBytes() + State().m_PkgSnapshots.TotalBytes()));
         State().m_StdSnapshots.Clear();
         State().m_PkgSnapshots.Clear();
     }
-    std::vector<DaemonExtraEvictHook> hooks;
-    {
-        const std::lock_guard<std::mutex> k_Lock(State().m_HooksMu);
-        hooks = State().m_ExtraEvictHooks;
-    }
-    for (const auto k_Hook : hooks)
-    {
-        k_Hook();
-    }
+    InvokeExtraEvictHooks(extraBefore);
 }
 
 } // namespace Agni

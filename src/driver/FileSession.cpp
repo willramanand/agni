@@ -25,6 +25,7 @@
 #include "cache/Products.hpp"
 #include "cache/StdlibCache.hpp"
 #include "Daemon.hpp"
+#include "daemon/DaemonCache.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/ArtifactPublication.hpp"
@@ -145,6 +146,18 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         ::Agni::RecordFailure(m_Source,
                               Diagnostic{std::move(code), std::move(message), {0, 0}, m_Source.Locate({0, 0})});
         return 1;
+    };
+    const auto k_Cancelled = [&](std::string_view stage) -> bool
+    {
+        if (!DaemonCheckCancelStage(stage))
+        {
+            return false;
+        }
+        m_Source.m_Diagnostics.clear();
+        m_Source.m_Warnings.clear();
+        ClearThreadBail();
+        m_Timings.RecordReason("warm_outcome", "cancelled");
+        return true;
     };
     const bool k_Retry = attempt == FileAttempt::WithoutSummaries;
     if (k_Retry)
@@ -298,6 +311,10 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                                         parseOptions.m_LanguageMode = m_FileRequest.m_LanguageMode;
                                         return Parse(m_Source, tokens, parseOptions);
                                     });
+    if (k_Cancelled("after_parse"))
+    {
+        return 130;
+    }
     if (HasThreadBail())
     {
         return k_FinishVerify(1);
@@ -313,9 +330,19 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     const bool k_IsExec = m_FileRequest.m_Command != "check" && !m_FileRequest.m_TestBuild &&
                           !m_FileRequest.m_BenchBuild && !filePlan.m_Library;
     auto warm = TryWarmRecheck(*this, filePlan, buildIdentity, module, {k_IsExec, k_Retry, k_SyntaxFailed, k_Fault});
+    if (k_Cancelled("after_warm"))
+    {
+        warm.m_Cached.reset();
+        warm.m_Pin.Release();
+        return 130;
+    }
     if (!warm.m_Eligible)
     {
         m_Timings.RecordReason("warm_outcome", "ineligible");
+        if (!warm.m_IneligibleReason.empty())
+        {
+            m_Timings.RecordReason("warm_ineligible_reason", warm.m_IneligibleReason);
+        }
     }
     else if (warm.m_Reused && warm.m_DirtyUnits.empty())
     {
@@ -332,6 +359,10 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     else
     {
         m_Timings.RecordReason("warm_outcome", "miss");
+        if (!warm.m_MissReason.empty())
+        {
+            m_Timings.RecordReason("warm_miss_reason", warm.m_MissReason);
+        }
     }
     if (HasThreadBail() || (!m_Source.m_Diagnostics.empty() && !k_SyntaxFailed))
     {
@@ -404,6 +435,12 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             return k_FinishVerify(1);
         }
         libraryHeader = std::move(*checked);
+    }
+    if (k_Cancelled("before_publish"))
+    {
+        warm.m_Cached.reset();
+        warm.m_Pin.Release();
+        return 130;
     }
     auto action = RunCheckedActions(*this, filePlan, program, buildIdentity, inputProbe, outputGuard, warm,
                                     summaries ? &*summaries : nullptr,
@@ -696,6 +733,12 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     m_Checks["code_generation"] = "passed";
     m_Checks["link"] = "passed";
     m_Active.clear();
+    if (k_Cancelled("before_publish"))
+    {
+        warm.m_Cached.reset();
+        warm.m_Pin.Release();
+        return 130;
+    }
     // metadata.json, the CGU manifest and the input manifest (stage `metadata`).
     StageScope records("metadata");
     const BuildMetadata k_Metadata{m_FileRequest, program, k_Cgus, cacheState, artifacts, m_Timings};

@@ -55,34 +55,93 @@ namespace Agni
 namespace Fs = std::filesystem;
 namespace
 {
-auto Eligible(const FileRequest& fileRequest, const FilePlan& filePlan, const Module& module, RecheckOptions options)
-    -> bool
+auto WarmEligibilityReason(const FileRequest& fileRequest, const FilePlan& filePlan, const Module& module,
+                           RecheckOptions options) -> std::string_view
 {
+    if (!DaemonIsServerProcess())
+    {
+        return "not_daemon";
+    }
+    if (fileRequest.m_Command != "build" && fileRequest.m_Command != "check")
+    {
+        return "unsupported_command";
+    }
+    if (options.m_SyntaxFailed)
+    {
+        return "syntax_failed";
+    }
+    if (fileRequest.m_NoIncremental)
+    {
+        return "no_incremental";
+    }
+    if (options.m_Retry)
+    {
+        return "summary_retry";
+    }
+    if (options.m_Fault != IrFault::None)
+    {
+        return "ir_fault";
+    }
+    if (filePlan.m_Library)
+    {
+        return "library";
+    }
+    if (fileRequest.m_TestBuild || fileRequest.m_BenchBuild)
+    {
+        return "test_or_bench";
+    }
+    if (fileRequest.m_EmitLlvm || fileRequest.m_EmitObj)
+    {
+        return "emit_artifact";
+    }
+    if (!fileRequest.m_LayoutPath.empty())
+    {
+        return "layout_dump";
+    }
+    if (fileRequest.m_LintCheck || fileRequest.m_DocCheck || fileRequest.m_CheckConventions || fileRequest.m_DocCommand)
+    {
+        return "lint_or_doc";
+    }
+    if (filePlan.m_Fuzzer)
+    {
+        return "fuzzer";
+    }
+    if (!fileRequest.m_PanicGate.m_Entries.empty() || !fileRequest.m_PanicGate.m_AllowlistPath.empty())
+    {
+        return "panic_gate";
+    }
+    if (!fileRequest.m_TestModulesPath.empty())
+    {
+        return "test_modules";
+    }
+    if (const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS"); k_Env && *k_Env)
+    {
+        return "borrow_facts";
+    }
+    if (!module.m_Embeds.empty())
+    {
+        return "root_embeds";
+    }
     const bool k_RootHasAsync = std::any_of(module.m_Functions.begin(), module.m_Functions.end(),
                                             [](const Function& f)
                                             {
                                                 return f.m_AsyncFunction;
                                             });
+    if (k_RootHasAsync)
+    {
+        return "root_async";
+    }
     const bool k_RootHasConds = !module.m_TargetConditions.empty() || !module.m_ConditionBlocks.empty() ||
                                 std::any_of(module.m_Imports.begin(), module.m_Imports.end(),
                                             [](const Import& imp)
                                             {
                                                 return !imp.m_TargetConditions.empty();
                                             });
-    return DaemonIsServerProcess() && (fileRequest.m_Command == "build" || fileRequest.m_Command == "check") &&
-           !options.m_SyntaxFailed && !fileRequest.m_NoIncremental && !options.m_Retry &&
-           options.m_Fault == IrFault::None && !filePlan.m_Library && !fileRequest.m_TestBuild &&
-           !fileRequest.m_BenchBuild && !fileRequest.m_EmitLlvm && !fileRequest.m_EmitObj &&
-           fileRequest.m_LayoutPath.empty() && !fileRequest.m_LintCheck && !fileRequest.m_DocCheck &&
-           !fileRequest.m_CheckConventions && !fileRequest.m_DocCommand && !filePlan.m_Fuzzer &&
-           fileRequest.m_PanicGate.m_Entries.empty() && fileRequest.m_PanicGate.m_AllowlistPath.empty() &&
-           fileRequest.m_TestModulesPath.empty() &&
-           [&]
+    if (k_RootHasConds)
     {
-        const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
-        return !k_Env || !*k_Env;
-    }() && module.m_Embeds.empty() &&
-           !k_RootHasAsync && !k_RootHasConds;
+        return "root_target_conds";
+    }
+    return {};
 }
 
 auto BuildWarmKey(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
@@ -153,26 +212,36 @@ void AppendNonRootWarnings(Source& rootSrc, const WarmProgramEntry& entry)
     }
 }
 
-void ReturnWarmCandidate(std::unique_ptr<WarmProgramEntry>& cand, bool rootWasInstalled)
+auto ReturnWarmCandidate(WarmProgramLease& lease, bool rootWasInstalled) -> bool
 {
+    auto& cand = lease.m_Entry;
+    if (DaemonIsRequestCancelled())
+    {
+        cand.reset();
+        lease.m_Pin.Release();
+        return false;
+    }
     if (!cand || !cand->m_Program || !cand->m_RootSource || cand->m_Program->m_Units.empty() ||
         cand->m_Program->m_PartitionMutatedAsync || cand->m_Program->m_InstancesForgotten ||
         cand->m_Program->m_ReclaimFailed || cand->m_Program->m_SnapshotReclaimFailed)
     {
         cand.reset();
-        return;
+        lease.m_Pin.Release();
+        return false;
     }
     if (!rootWasInstalled && !cand->m_RootStubbed && !cand->m_Program->m_PhasesComplete)
     {
         cand.reset();
-        return;
+        lease.m_Pin.Release();
+        return false;
     }
     for (std::size_t i = 1; i < cand->m_Program->m_Units.size(); ++i)
     {
         if (!cand->m_Program->m_Units[i]->m_Source->m_Diagnostics.empty())
         {
             cand.reset();
-            return;
+            lease.m_Pin.Release();
+            return false;
         }
     }
     if (rootWasInstalled)
@@ -182,7 +251,8 @@ void ReturnWarmCandidate(std::unique_ptr<WarmProgramEntry>& cand, bool rootWasIn
             cand->m_Program->m_SnapshotReclaimFailed)
         {
             cand.reset();
-            return;
+            lease.m_Pin.Release();
+            return false;
         }
         auto& rootUnit = *cand->m_Program->m_Units[0];
         Module cleanStub;
@@ -199,7 +269,7 @@ void ReturnWarmCandidate(std::unique_ptr<WarmProgramEntry>& cand, bool rootWasIn
         cand->m_Program->m_Units[0]->m_Source = cand->m_RootSource.get();
     }
     cand->m_Program->m_BodySummaries = nullptr;
-    DaemonStoreWarmProgram(std::move(cand));
+    return DaemonPublishWarmProgram(std::move(lease));
 }
 
 } // namespace
@@ -229,17 +299,23 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
     auto& checks = session.m_Checks;
     auto& timings = session.m_Timings;
     WarmRecheck warm;
-    warm.m_Eligible = Eligible(fileRequest, filePlan, module, options);
+    DaemonNoteTransientBytes(source.m_Text.size());
+    const std::string_view k_IneligibleReason = WarmEligibilityReason(fileRequest, filePlan, module, options);
+    warm.m_Eligible = k_IneligibleReason.empty();
     if (!warm.m_Eligible)
     {
+        warm.m_IneligibleReason = std::string(k_IneligibleReason);
         return warm;
     }
     warm.m_Key = BuildWarmKey(fileRequest, filePlan, buildIdentity, source);
-    auto candidate = DaemonTakeWarmProgram(warm.m_Key);
-    if (!candidate)
+    auto lease = DaemonAcquireWarmProgram(warm.m_Key);
+    warm.m_Generation = lease.m_Generation;
+    if (!lease.m_Entry)
     {
+        warm.m_MissReason = "cache_miss";
         return warm;
     }
+    auto& candidate = lease.m_Entry;
     const std::size_t k_ValWorkers = fileRequest.m_Jobs ? fileRequest.m_Jobs : DefaultWorkers(64);
     WarmProgramDiff diff;
     bool blockerClear = true;
@@ -254,7 +330,12 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                         .empty();
             }
         });
-    if (diff.m_Usable)
+    if (!diff.m_Usable)
+    {
+        warm.m_MissReason = "diff_unusable";
+        lease = WarmProgramLease{};
+        return warm;
+    }
     {
         for (const auto& [k_U, k_St, k_RefNs] : diff.m_RefreshedStamps)
         {
@@ -273,7 +354,11 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
             // Non-root units & probes remain valid; only the root's
             // imports/name/budgets differed. Keep the untouched warm baseline for the
             // next request.
-            ReturnWarmCandidate(candidate, false);
+            warm.m_MissReason = "root_blocker";
+            if (ReturnWarmCandidate(lease, false))
+            {
+                ++warm.m_Generation;
+            }
         }
         else if (!diff.m_RootDirty && diff.m_DirtyNonRoot.empty())
         {
@@ -286,7 +371,8 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
             timings.m_Counters.m_ModulesChecked = 0;
             source.m_Warnings = candidate->m_UnitWarnings[0];
             AppendNonRootWarnings(source, *candidate);
-            warm.m_Cached = std::move(candidate);
+            warm.m_Cached = std::move(lease.m_Entry);
+            warm.m_Pin = std::move(lease.m_Pin);
             warm.m_Reused = true;
             DaemonNoteCacheHit();
         }
@@ -327,7 +413,11 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                         // check produces exact `--no-daemon` diagnostics & phase order
                         // while preserving the rolled-back warm baseline in cache.
                         source.m_Diagnostics.clear();
-                        ReturnWarmCandidate(candidate, false);
+                        warm.m_MissReason = "non_root_fallback";
+                        if (ReturnWarmCandidate(lease, false))
+                        {
+                            ++warm.m_Generation;
+                        }
                         nonRootOk = false;
                     }
                     else
@@ -345,7 +435,11 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                         {
                             active = "types";
                         }
-                        ReturnWarmCandidate(candidate, false);
+                        warm.m_MissReason = "non_root_fallback";
+                        if (ReturnWarmCandidate(lease, false))
+                        {
+                            ++warm.m_Generation;
+                        }
                         return warm;
                     }
                 }
@@ -353,7 +447,11 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                 {
                     // Declaration/interface/side-effect change or syntax error: keep
                     // the untouched warm baseline in cache and fall back to full check.
-                    ReturnWarmCandidate(candidate, false);
+                    warm.m_MissReason = "non_root_fallback";
+                    if (ReturnWarmCandidate(lease, false))
+                    {
+                        ++warm.m_Generation;
+                    }
                     nonRootOk = false;
                 }
                 else
@@ -384,7 +482,8 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                 source.m_Warnings = candidate->m_UnitWarnings[0];
                 AppendNonRootWarnings(source, *candidate);
                 warm.m_DirtyUnits = std::move(checkedNonRoot);
-                warm.m_Cached = std::move(candidate);
+                warm.m_Cached = std::move(lease.m_Entry);
+                warm.m_Pin = std::move(lease.m_Pin);
                 warm.m_Reused = true;
                 DaemonNoteCacheHit();
             }
@@ -479,9 +578,17 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                 }
                 if (stopped && !needsFull && !nonRootDiag && !k_HitBudget)
                 {
+                    warm.m_MissReason = "root_recheck_fallback";
                     if (stampsOk)
                     {
-                        ReturnWarmCandidate(candidate, rootInstalled);
+                        if (ReturnWarmCandidate(lease, rootInstalled))
+                        {
+                            ++warm.m_Generation;
+                        }
+                    }
+                    else
+                    {
+                        lease = WarmProgramLease{};
                     }
                     return warm;
                 }
@@ -504,9 +611,17 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                     }
                     else if (!ReportPinning(*candidate->m_Program, source))
                     {
+                        warm.m_MissReason = "root_recheck_fallback";
                         if (stampsOk)
                         {
-                            ReturnWarmCandidate(candidate, true);
+                            if (ReturnWarmCandidate(lease, true))
+                            {
+                                ++warm.m_Generation;
+                            }
+                        }
+                        else
+                        {
+                            lease = WarmProgramLease{};
                         }
                         return warm;
                     }
@@ -520,9 +635,17 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                     }
                     if (ownershipFailed)
                     {
+                        warm.m_MissReason = "root_recheck_fallback";
                         if (stampsOk)
                         {
-                            ReturnWarmCandidate(candidate, true);
+                            if (ReturnWarmCandidate(lease, true))
+                            {
+                                ++warm.m_Generation;
+                            }
+                        }
+                        else
+                        {
+                            lease = WarmProgramLease{};
                         }
                         SetThreadBail(ThreadBailKind::Stop);
                         return warm;
@@ -536,7 +659,8 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                     warm.m_DirtyUnits.push_back(0);
                     warm.m_DirtyUnits.insert(warm.m_DirtyUnits.end(), checkedNonRoot.begin(), checkedNonRoot.end());
                     timings.m_Counters.m_ModulesChecked = warm.m_DirtyUnits.size();
-                    warm.m_Cached = std::move(candidate);
+                    warm.m_Cached = std::move(lease.m_Entry);
+                    warm.m_Pin = std::move(lease.m_Pin);
                     warm.m_Reused = true;
                     module = Module{};
                     DaemonNoteCacheHit();
@@ -549,7 +673,8 @@ auto TryWarmRecheck(FileSession& session, const FilePlan& filePlan, const BuildI
                     source.m_Warnings.clear();
                     checks["types"] = "not_run";
                     active = "syntax";
-                    candidate.reset();
+                    warm.m_MissReason = "root_recheck_fallback";
+                    lease = WarmProgramLease{};
                     const auto k_FreshTokens = Lex(source);
                     ParseOptions parseOptions;
                     parseOptions.m_LanguageMode = fileRequest.m_LanguageMode;

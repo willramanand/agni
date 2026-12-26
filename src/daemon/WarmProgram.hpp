@@ -58,6 +58,7 @@ struct WarmProgramDiff
 struct WarmProgramEntry
 {
     std::string m_ContextKey;
+    uint64_t m_Generation = 0;
     std::unique_ptr<Source> m_RootSource;
     bool m_RootStubbed = false; // true after root error scrub: forces root_dirty
                                 // = true on next hit
@@ -111,5 +112,69 @@ auto DaemonValidateWarmProgram(const WarmProgramEntry& entry, size_t sourceLimit
 
 // Stores (or returns) a clean WarmProgramEntry into the bounded LRU cache.
 void DaemonStoreWarmProgram(std::unique_ptr<WarmProgramEntry> entry);
+
+void DaemonReleaseWarmPin(uint64_t bytes) noexcept;
+
+class WarmPinGuard
+{
+public:
+    WarmPinGuard() = default;
+    explicit WarmPinGuard(uint64_t pinnedBytes) noexcept : m_PinnedBytes(pinnedBytes)
+    {
+    }
+    ~WarmPinGuard()
+    {
+        Release();
+    }
+    WarmPinGuard(const WarmPinGuard&) = delete;
+    auto operator=(const WarmPinGuard&) -> WarmPinGuard& = delete;
+    WarmPinGuard(WarmPinGuard&& other) noexcept : m_PinnedBytes(other.m_PinnedBytes)
+    {
+        other.m_PinnedBytes = 0;
+    }
+    auto operator=(WarmPinGuard&& other) noexcept -> WarmPinGuard&
+    {
+        if (this != &other)
+        {
+            Release();
+            m_PinnedBytes = other.m_PinnedBytes;
+            other.m_PinnedBytes = 0;
+        }
+        return *this;
+    }
+    void Release() noexcept
+    {
+        if (m_PinnedBytes > 0)
+        {
+            const uint64_t k_Bytes = m_PinnedBytes;
+            m_PinnedBytes = 0;
+            DaemonReleaseWarmPin(k_Bytes);
+        }
+    }
+    [[nodiscard]]
+    auto PinnedBytes() const noexcept -> uint64_t
+    {
+        return m_PinnedBytes;
+    }
+    [[nodiscard]]
+    auto Active() const noexcept -> bool
+    {
+        return m_PinnedBytes > 0;
+    }
+
+private:
+    uint64_t m_PinnedBytes = 0;
+};
+
+struct WarmProgramLease
+{
+    std::string m_ContextKey;
+    uint64_t m_Generation = 0;
+    std::unique_ptr<WarmProgramEntry> m_Entry;
+    WarmPinGuard m_Pin;
+};
+
+auto DaemonAcquireWarmProgram(const std::string& contextKey) -> WarmProgramLease;
+auto DaemonPublishWarmProgram(WarmProgramLease&& lease) -> bool;
 
 } // namespace Agni

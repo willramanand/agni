@@ -62,6 +62,25 @@ void WaitEndpointGone(std::string_view buildId, const Fs::path& compilerExe, uin
     }
 }
 
+void WriteBudgetJson(std::ostringstream& oss, const DaemonStatus& s)
+{
+    if (s.m_BudgetDetailJson.size() >= 2 && s.m_BudgetDetailJson.front() == '{' && s.m_BudgetDetailJson.back() == '}')
+    {
+        oss << s.m_BudgetDetailJson;
+        return;
+    }
+    oss << "{\"profile\":" << Agni::Support::JsonString(s.m_BudgetProfile)
+        << ",\"source\":" << Agni::Support::JsonString(s.m_BudgetSource)
+        << ",\"mode\":" << Agni::Support::JsonString(s.m_BudgetMode)
+        << ",\"combined_target_bytes\":" << s.m_BudgetCombinedBytes
+        << ",\"worker_target_bytes\":" << s.m_BudgetWorkerBytes << ",\"retained_bytes\":" << s.m_RetainedBytes
+        << ",\"pinned_bytes\":" << s.m_PinnedBytes << ",\"pinned_count\":" << s.m_PinnedCount
+        << ",\"peak_transient_bytes\":" << s.m_PeakTransientBytes << ",\"trims\":" << s.m_Trims
+        << ",\"evictions\":" << s.m_Evictions << ",\"admit_blocked\":" << s.m_AdmitBlocked
+        << ",\"stale_publish_suppressed\":" << s.m_StalePublishSuppressed << ",\"cancellations\":" << s.m_Cancellations
+        << '}';
+}
+
 } // namespace
 
 // --- Client operations ---
@@ -217,8 +236,9 @@ auto FormatDaemonStatusJson(const std::vector<DaemonWorkerStatus>& workers, std:
         << ",\"rss_mib\":" << s.m_RssMib << ",\"cache_entries\":" << s.m_CacheEntries
         << ",\"daemon_snapshot_mem_hit\":" << totalSnapshotMemHits
         << ",\"build_id\":" << Agni::Support::JsonString(s.m_BuildId)
-        << ",\"endpoint\":" << Agni::Support::JsonString(s.m_Endpoint) << ",\"active_workers\":" << workers.size()
-        << ",\"workers\":[";
+        << ",\"endpoint\":" << Agni::Support::JsonString(s.m_Endpoint) << ",\"budget\":";
+    WriteBudgetJson(oss, s);
+    oss << ",\"active_workers\":" << workers.size() << ",\"workers\":[";
     for (size_t i = 0; i < workers.size(); ++i)
     {
         const auto& w = workers[i];
@@ -230,7 +250,9 @@ auto FormatDaemonStatusJson(const std::vector<DaemonWorkerStatus>& workers, std:
             << ",\"uptime_secs\":" << w.m_Status.m_UptimeSecs << ",\"requests_served\":" << w.m_Status.m_RequestsServed
             << ",\"rss_mib\":" << w.m_Status.m_RssMib << ",\"cache_entries\":" << w.m_Status.m_CacheEntries
             << ",\"daemon_snapshot_mem_hit\":" << w.m_Status.m_DaemonSnapshotMemHit
-            << ",\"endpoint\":" << Agni::Support::JsonString(w.m_Status.m_Endpoint) << '}';
+            << ",\"endpoint\":" << Agni::Support::JsonString(w.m_Status.m_Endpoint) << ",\"budget\":";
+        WriteBudgetJson(oss, w.m_Status);
+        oss << '}';
     }
     oss << "]}\n";
     return oss.str();
@@ -265,6 +287,18 @@ auto FormatDaemonStatusHuman(const std::vector<DaemonWorkerStatus>& workers) -> 
         << "  build_id:        " << s.m_BuildId << '\n'
         << "  endpoint:        " << s.m_Endpoint << '\n'
         << "  active_workers:  " << workers.size() << '\n';
+    if (s.m_BudgetWorkerBytes > 0)
+    {
+        oss << "  budget_profile:  " << (s.m_BudgetProfile.empty() ? "unknown" : s.m_BudgetProfile) << " ("
+            << (s.m_BudgetMode.empty() ? "unknown" : s.m_BudgetMode) << ", "
+            << (s.m_BudgetSource.empty() ? "unknown" : s.m_BudgetSource) << ")\n"
+            << "  budget_bytes:    " << s.m_BudgetWorkerBytes << " worker / " << s.m_BudgetCombinedBytes
+            << " combined\n"
+            << "  retained_bytes:  " << s.m_RetainedBytes << '\n'
+            << "  pinned:          " << s.m_PinnedBytes << " bytes (" << s.m_PinnedCount << " active)\n"
+            << "  evictions:       " << s.m_Evictions << " (trims=" << s.m_Trims << ", blocked=" << s.m_AdmitBlocked
+            << ", stale_suppressed=" << s.m_StalePublishSuppressed << ", cancellations=" << s.m_Cancellations << ")\n";
+    }
     if (workers.size() > 1)
     {
         oss << "  total_requests:  " << totalRequests << '\n';

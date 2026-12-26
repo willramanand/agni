@@ -4,9 +4,11 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "backend/llvm/Emit.hpp"
@@ -167,6 +169,13 @@ struct TargetMachinePool
             }
         }
     }
+    auto Stats() -> TargetPoolStats
+    {
+        const std::lock_guard<std::mutex> k_Lock(m_Mu);
+        const auto k_Machines = static_cast<uint64_t>(m_Total);
+        const auto k_PassOpts = static_cast<uint64_t>(m_TotalPassOpts);
+        return {k_Machines + k_PassOpts, k_Machines * (uint64_t{2} << 20U) + k_PassOpts * uint64_t{4096}};
+    }
     ~TargetMachinePool()
     {
         Evict();
@@ -178,10 +187,31 @@ auto Pool() -> TargetMachinePool&
     static TargetMachinePool pool;
     return pool;
 }
+
+struct RetentionState
+{
+    std::mutex m_Mu;
+    std::unordered_set<const MachineLease*> m_BlockedMachines;
+};
+
+auto BlockedMachines() -> RetentionState&
+{
+    static RetentionState state;
+    return state;
+}
+
+thread_local uint32_t t_DisallowRetentionDepth = 0;
 } // namespace
 MachineLease::MachineLease(const LlvmApi& llvm, const std::string& identity, LlvmPoolPolicy policy)
-    : m_Api(llvm), m_Key(identity), m_Resident(policy.m_Resident), m_Pm(Pool().Acquire(m_Key))
+    : m_Api(llvm), m_Key(identity), m_Resident(policy.m_Resident),
+      m_Pm(policy.m_AllowRetention ? Pool().Acquire(m_Key) : PooledMachine{})
 {
+    if (!policy.m_AllowRetention)
+    {
+        const std::lock_guard<std::mutex> k_Lock(BlockedMachines().m_Mu);
+        BlockedMachines().m_BlockedMachines.insert(this);
+        ++t_DisallowRetentionDepth;
+    }
     if (m_Pm.m_Tm && m_Resident && policy.m_NoteReuse)
     {
         policy.m_NoteReuse();
@@ -190,11 +220,21 @@ MachineLease::MachineLease(const LlvmApi& llvm, const std::string& identity, Llv
 
 MachineLease::~MachineLease()
 {
+    bool blocked = false;
+    if (t_DisallowRetentionDepth > 0)
+    {
+        const std::lock_guard<std::mutex> k_Lock(BlockedMachines().m_Mu);
+        blocked = BlockedMachines().m_BlockedMachines.erase(this) > 0;
+        if (blocked)
+        {
+            --t_DisallowRetentionDepth;
+        }
+    }
     if (!m_Pm.m_Tm)
     {
         return;
     }
-    if (m_Reusable)
+    if (m_Reusable && !blocked)
     {
         Pool().Release(m_Api, m_Key, m_Pm, m_Resident);
         return;
@@ -203,7 +243,8 @@ MachineLease::~MachineLease()
 }
 
 PassOptionsLease::PassOptionsLease(const LlvmApi& llvm, const OptRecipe& options, bool isResident)
-    : m_Api(llvm), m_Recipe(options), m_Resident(isResident), m_Handle(Pool().AcquirePassOptions(m_Recipe))
+    : m_Api(llvm), m_Recipe(options), m_Resident(isResident),
+      m_Handle(t_DisallowRetentionDepth == 0 ? Pool().AcquirePassOptions(m_Recipe) : nullptr)
 {
     if (!m_Handle)
     {
@@ -219,6 +260,11 @@ PassOptionsLease::~PassOptionsLease()
 {
     if (m_Handle)
     {
+        if (t_DisallowRetentionDepth > 0)
+        {
+            m_Api.m_LlvmDisposePassBuilderOptions(m_Handle);
+            return;
+        }
         Pool().ReleasePassOptions(m_Api, m_Recipe, m_Handle, m_Resident);
     }
 }
@@ -227,6 +273,11 @@ PassOptionsLease::~PassOptionsLease()
 void EvictTargetMachinePool()
 {
     LlvmInternal::Pool().Evict();
+}
+
+auto GetTargetMachinePoolStats() -> TargetPoolStats
+{
+    return LlvmInternal::Pool().Stats();
 }
 
 } // namespace Agni

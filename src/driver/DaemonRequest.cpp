@@ -80,6 +80,7 @@ public:
         SetStderrIsTerminalOverride(terminal);
         Progress::SetCaptureStderr(true);
         (void)DaemonConsumeCacheHit();
+        DaemonClearTransientBytes();
     }
 
     ~DaemonRequestGuard()
@@ -88,6 +89,7 @@ public:
         Progress::SetCaptureStderr(false);
         SetStderrIsTerminalOverride(std::nullopt);
         SetProcessPriority(m_Priority);
+        DaemonClearTransientBytes();
         ResetCompilerGlobals();
     }
 
@@ -101,7 +103,11 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
 {
     std::optional<uint64_t> idleOverride;
     std::optional<uint64_t> maxRssOverride;
+    std::optional<std::string> budgetProfileOverride;
+    std::optional<uint64_t> cacheBudgetOverride;
     uint32_t poolSlot = 0;
+    constexpr std::string_view k_BudgetProfilePrefix = "--budget-profile=";
+    constexpr std::string_view k_CacheBudgetPrefix = "--cache-budget=";
     for (int i = 2; i < argc; ++i)
     {
         const std::string_view k_Arg(argv[i]);
@@ -126,6 +132,28 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
                 poolSlot = static_cast<uint32_t>(*k_V);
             }
         }
+        else if (k_Arg.starts_with(k_BudgetProfilePrefix))
+        {
+            const std::string_view k_Val = k_Arg.substr(k_BudgetProfilePrefix.size());
+            const auto k_Profile = ParseDaemonBudgetProfile(k_Val);
+            if (!k_Profile)
+            {
+                std::cerr << k_ToolName << ": error: invalid --budget-profile value: " << k_Val << '\n';
+                return 1;
+            }
+            budgetProfileOverride = std::string(DaemonBudgetProfileName(*k_Profile));
+        }
+        else if (k_Arg.starts_with(k_CacheBudgetPrefix))
+        {
+            const std::string_view k_Val = k_Arg.substr(k_CacheBudgetPrefix.size());
+            const auto k_Bytes = ParseDaemonBudgetSize(k_Val);
+            if (!k_Bytes)
+            {
+                std::cerr << k_ToolName << ": error: invalid --cache-budget value: " << k_Val << '\n';
+                return 1;
+            }
+            cacheBudgetOverride = *k_Bytes;
+        }
     }
 
     DaemonServeOptions opts;
@@ -136,6 +164,8 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
     opts.m_MaxRssMib = ResolveDaemonMaxRssMib(maxRssOverride);
     opts.m_PoolSlot = poolSlot;
     opts.m_BuildId = Agni::k_CompilerBuildId;
+    opts.m_BudgetProfile = budgetProfileOverride;
+    opts.m_CacheBudgetBytes = cacheBudgetOverride;
     const auto k_Exe = TryExecutablePath();
     if (!k_Exe)
     {
@@ -143,6 +173,10 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
         return 1;
     }
     opts.m_CompilerExe = *k_Exe;
+
+    const std::optional<std::string_view> k_ProfileView =
+        budgetProfileOverride ? std::optional<std::string_view>(*budgetProfileOverride) : std::nullopt;
+    DaemonRefreshBudgetFromEnv(k_ProfileView, cacheBudgetOverride);
 
     // Snapshot baseline forwarded environment once before serving any requests.
     ForwardedEnvironment baselineEnv;

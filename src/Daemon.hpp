@@ -67,6 +67,21 @@ struct DaemonStatus
     uint64_t m_DaemonSnapshotMemHit = 0;
     std::string m_BuildId;
     std::string m_Endpoint;
+    std::string m_BudgetProfile;
+    std::string m_BudgetSource;
+    std::string m_BudgetMode;
+    uint64_t m_BudgetCombinedBytes = 0;
+    uint64_t m_BudgetWorkerBytes = 0;
+    uint64_t m_RetainedBytes = 0;
+    uint64_t m_PinnedBytes = 0;
+    uint64_t m_PinnedCount = 0;
+    uint64_t m_PeakTransientBytes = 0;
+    uint64_t m_Trims = 0;
+    uint64_t m_Evictions = 0;
+    uint64_t m_AdmitBlocked = 0;
+    uint64_t m_StalePublishSuppressed = 0;
+    uint64_t m_Cancellations = 0;
+    std::string m_BudgetDetailJson;
 };
 
 struct DaemonWorkerStatus
@@ -170,10 +185,14 @@ auto DaemonRequestStop(std::string_view buildId, const std::filesystem::path& co
     -> bool;
 auto DaemonRequestStopAll(std::string_view buildId, const std::filesystem::path& compilerExe) -> uint32_t;
 auto DaemonSpawnServerProcess(const std::filesystem::path& compilerExe, std::optional<uint64_t> idleSecs = std::nullopt,
-                              std::optional<uint64_t> maxRssMib = std::nullopt, uint32_t poolSlot = 0) -> bool;
+                              std::optional<uint64_t> maxRssMib = std::nullopt, uint32_t poolSlot = 0,
+                              std::optional<std::string_view> budgetProfile = std::nullopt,
+                              std::optional<uint64_t> cacheBudgetBytes = std::nullopt) -> bool;
 auto DaemonStartDetached(const std::filesystem::path& compilerExe, std::string_view buildId,
                          std::optional<uint64_t> idleSecs = std::nullopt,
-                         std::optional<uint64_t> maxRssMib = std::nullopt, uint32_t poolSlot = 0) -> bool;
+                         std::optional<uint64_t> maxRssMib = std::nullopt, uint32_t poolSlot = 0,
+                         std::optional<std::string_view> budgetProfile = std::nullopt,
+                         std::optional<uint64_t> cacheBudgetBytes = std::nullopt) -> bool;
 auto DaemonTryCompile(std::string_view buildId, const std::filesystem::path& compilerExe, DaemonCompileReq req,
                       DaemonCompileResp& resp, bool autoSpawn, uint32_t poolSlot = 0) -> bool;
 
@@ -190,6 +209,8 @@ struct DaemonServeOptions
     uint32_t m_PoolSlot = 0;
     std::string m_BuildId;
     std::filesystem::path m_CompilerExe;
+    std::optional<std::string> m_BudgetProfile;
+    std::optional<uint64_t> m_CacheBudgetBytes;
 };
 
 using DaemonCompileHandler = std::function<DaemonCompileResp(const DaemonCompileReq&)>;

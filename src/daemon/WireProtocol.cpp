@@ -144,13 +144,25 @@ auto DecodeDaemonFrame(std::string_view bytes, DaemonFrame& out) -> bool
 
 auto EncodeStatusResp(const DaemonStatus& status) -> std::optional<std::string>
 {
-    if (status.m_BuildId.size() > k_DaemonMaxFrameBytes || status.m_Endpoint.size() > k_DaemonMaxFrameBytes ||
-        56 + status.m_BuildId.size() + status.m_Endpoint.size() > k_DaemonMaxFrameBytes)
+    constexpr size_t k_FixedOverhead = (5 * 8) + 8 + (11 * 8) + (6 * 4);
+    size_t totalBytes = k_FixedOverhead;
+    auto const k_AddLen = [&](size_t len) -> bool
+    {
+        if (len > k_DaemonMaxFrameBytes || totalBytes > k_DaemonMaxFrameBytes - len)
+        {
+            return false;
+        }
+        totalBytes += len;
+        return true;
+    };
+    if (!k_AddLen(status.m_BuildId.size()) || !k_AddLen(status.m_Endpoint.size()) ||
+        !k_AddLen(status.m_BudgetProfile.size()) || !k_AddLen(status.m_BudgetSource.size()) ||
+        !k_AddLen(status.m_BudgetMode.size()) || !k_AddLen(status.m_BudgetDetailJson.size()))
     {
         return std::nullopt;
     }
     std::string out;
-    out.reserve(56 + status.m_BuildId.size() + status.m_Endpoint.size());
+    out.reserve(totalBytes);
     AppendU64(out, status.m_Pid);
     AppendU64(out, status.m_UptimeSecs);
     AppendU64(out, status.m_RequestsServed);
@@ -161,7 +173,36 @@ auto EncodeStatusResp(const DaemonStatus& status) -> std::optional<std::string>
     {
         return std::nullopt;
     }
+    if (out.size() + 8 > k_DaemonMaxFrameBytes)
+    {
+        return std::nullopt;
+    }
     AppendU64(out, status.m_DaemonSnapshotMemHit);
+    if (!AppendStr(out, status.m_BudgetProfile, k_DaemonMaxFrameBytes) ||
+        !AppendStr(out, status.m_BudgetSource, k_DaemonMaxFrameBytes) ||
+        !AppendStr(out, status.m_BudgetMode, k_DaemonMaxFrameBytes))
+    {
+        return std::nullopt;
+    }
+    if (out.size() + (11 * 8) > k_DaemonMaxFrameBytes)
+    {
+        return std::nullopt;
+    }
+    AppendU64(out, status.m_BudgetCombinedBytes);
+    AppendU64(out, status.m_BudgetWorkerBytes);
+    AppendU64(out, status.m_RetainedBytes);
+    AppendU64(out, status.m_PinnedBytes);
+    AppendU64(out, status.m_PinnedCount);
+    AppendU64(out, status.m_PeakTransientBytes);
+    AppendU64(out, status.m_Trims);
+    AppendU64(out, status.m_Evictions);
+    AppendU64(out, status.m_AdmitBlocked);
+    AppendU64(out, status.m_StalePublishSuppressed);
+    AppendU64(out, status.m_Cancellations);
+    if (!AppendStr(out, status.m_BudgetDetailJson, k_DaemonMaxFrameBytes))
+    {
+        return std::nullopt;
+    }
     return out;
 }
 
@@ -181,7 +222,20 @@ auto DecodeStatusResp(std::string_view payload, DaemonStatus& out) -> bool
     }
     if (!r.AtEnd())
     {
-        if (!r.ReadU64(parsed.m_DaemonSnapshotMemHit) || !r.AtEnd())
+        if (!r.ReadU64(parsed.m_DaemonSnapshotMemHit))
+        {
+            return false;
+        }
+    }
+    if (!r.AtEnd())
+    {
+        if (!r.ReadStr(parsed.m_BudgetProfile) || !r.ReadStr(parsed.m_BudgetSource) ||
+            !r.ReadStr(parsed.m_BudgetMode) || !r.ReadU64(parsed.m_BudgetCombinedBytes) ||
+            !r.ReadU64(parsed.m_BudgetWorkerBytes) || !r.ReadU64(parsed.m_RetainedBytes) ||
+            !r.ReadU64(parsed.m_PinnedBytes) || !r.ReadU64(parsed.m_PinnedCount) ||
+            !r.ReadU64(parsed.m_PeakTransientBytes) || !r.ReadU64(parsed.m_Trims) || !r.ReadU64(parsed.m_Evictions) ||
+            !r.ReadU64(parsed.m_AdmitBlocked) || !r.ReadU64(parsed.m_StalePublishSuppressed) ||
+            !r.ReadU64(parsed.m_Cancellations) || !r.ReadStr(parsed.m_BudgetDetailJson) || !r.AtEnd())
         {
             return false;
         }

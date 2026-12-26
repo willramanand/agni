@@ -982,6 +982,8 @@ src/daemon_cache.hpp,src/daemon/DaemonCache.hpp,daemon,src/daemon/DaemonCache.hp
 src/daemon_cache.cpp,src/daemon/FileClock.hpp,daemon,src/daemon/FileClock.hpp,5,all,,split by responsibility
 src/daemon_cache.cpp,src/daemon/WarmProgram.cpp,daemon,src/daemon/WarmProgram.cpp,5,all,crux_frontend,split by responsibility
 src/daemon_cache.cpp,src/daemon/DaemonCache.cpp,daemon,src/daemon/DaemonCache.cpp,5,all,crux_frontend,split by responsibility
+src/daemon_cache.hpp,src/daemon/DaemonBudget.hpp,daemon,src/daemon/DaemonBudget.hpp,5,all,,daemon cache budget profiles watermarks and telemetry
+src/daemon_cache.cpp,src/daemon/DaemonBudget.cpp,daemon,src/daemon/DaemonBudget.cpp,5,all,crux_frontend,daemon cache budget profiles watermarks and telemetry
 src/stdlib_cache.cpp,src/cache/StdlibCount.hpp,cache,src/cache/StdlibCount.hpp,7,all,,split by responsibility
 src/stdlib_cache.cpp,src/cache/StdlibFormat.cpp,cache,src/cache/StdlibFormat.cpp,7,all,crux_frontend,split by responsibility
 src/stdlib_cache.hpp,src/cache/StdlibFormat.hpp,cache,src/cache/StdlibFormat.hpp,7,all,,split by responsibility

@@ -116,3 +116,7 @@ add_test(NAME p03-fn-reuse COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p03_fn_reuse.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p03-fn-reuse-work")
 set_tests_properties(p03-fn-reuse PROPERTIES LABELS fast)
+add_test(NAME p04-daemon-budgets COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p04_daemon_budgets.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p04-daemon-budgets-work")
+set_tests_properties(p04-daemon-budgets PROPERTIES LABELS fast TIMEOUT 300)

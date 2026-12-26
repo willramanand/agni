@@ -13,6 +13,7 @@
 #include "cli/Relay.hpp"
 #include "CompilerIdentity.hpp"
 #include "Daemon.hpp"
+#include "daemon/DaemonBudget.hpp"
 #include "driver/IdentityRecord.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Subprocess.hpp"
@@ -27,8 +28,8 @@ auto RunDaemonCommand(int argc, const char* const* argv) -> int
     if (k_Sub != "status" && k_Sub != "stop" && k_Sub != "start")
     {
         std::cerr << "usage: " << Agni::k_ToolName
-                  << " daemon start [--idle-timeout=N] [--max-rss-mib=M] | status "
-                     "[--format json] | stop\n";
+                  << " daemon start [--idle-timeout=N] [--max-rss-mib=M] [--budget-profile=P] [--cache-budget=SIZE]"
+                     " | status [--format json] | stop\n";
         return 1;
     }
     const auto k_CompilerRes = Agni::TryExecutablePath();
@@ -108,9 +109,13 @@ auto RunDaemonCommand(int argc, const char* const* argv) -> int
         Relay(std::cerr, k_Res->m_Err);
         return k_Res->m_ExitCode;
     }
-    // `agni daemon start [--idle-timeout=N] [--max-rss-mib=M]`
+    // `agni daemon start [--idle-timeout=N] [--max-rss-mib=M] [--budget-profile=P] [--cache-budget=SIZE]`
     std::optional<std::uint64_t> idleSecs;
     std::optional<std::uint64_t> maxRssMib;
+    std::optional<std::string> budgetProfile;
+    std::optional<std::uint64_t> cacheBudgetBytes;
+    constexpr std::string_view k_BudgetProfilePrefix = "--budget-profile=";
+    constexpr std::string_view k_CacheBudgetPrefix = "--cache-budget=";
     for (int i = 3; i < argc; ++i)
     {
         const std::string_view k_Arg(argv[i]);
@@ -132,15 +137,40 @@ auto RunDaemonCommand(int argc, const char* const* argv) -> int
                 return 1;
             }
         }
+        else if (k_Arg.starts_with(k_BudgetProfilePrefix))
+        {
+            const std::string_view k_Val = k_Arg.substr(k_BudgetProfilePrefix.size());
+            const auto k_Profile = Agni::ParseDaemonBudgetProfile(k_Val);
+            if (!k_Profile)
+            {
+                std::cerr << Agni::k_ToolName
+                          << ": error: --budget-profile expects low, balanced, performance, or workstation\n";
+                return 1;
+            }
+            budgetProfile = std::string(Agni::DaemonBudgetProfileName(*k_Profile));
+        }
+        else if (k_Arg.starts_with(k_CacheBudgetPrefix))
+        {
+            const std::string_view k_Val = k_Arg.substr(k_CacheBudgetPrefix.size());
+            cacheBudgetBytes = Agni::ParseDaemonBudgetSize(k_Val);
+            if (!cacheBudgetBytes)
+            {
+                std::cerr << Agni::k_ToolName << ": error: --cache-budget expects a valid byte size\n";
+                return 1;
+            }
+        }
         else
         {
             std::cerr << Agni::k_ToolName << ": error: unknown daemon start option: " << k_Arg << '\n';
             return 1;
         }
     }
+    const std::optional<std::string_view> k_ProfileView =
+        budgetProfile ? std::optional<std::string_view>(*budgetProfile) : std::nullopt;
     if (k_Sibling)
     {
-        if (!Agni::DaemonStartDetached(compiler, Agni::k_CompilerBuildId, idleSecs, maxRssMib, 0))
+        if (!Agni::DaemonStartDetached(compiler, Agni::k_CompilerBuildId, idleSecs, maxRssMib, 0, k_ProfileView,
+                                       cacheBudgetBytes))
         {
             std::cerr << Agni::k_ToolName << ": error: compiler daemon did not become ready in time\n";
             return 1;
@@ -159,7 +189,8 @@ auto RunDaemonCommand(int argc, const char* const* argv) -> int
         Relay(std::cout, st->m_Out);
         return 0;
     }
-    const bool k_Spawned = Agni::DaemonSpawnServerProcess(compiler, idleSecs, maxRssMib, 0);
+    const bool k_Spawned =
+        Agni::DaemonSpawnServerProcess(compiler, idleSecs, maxRssMib, 0, k_ProfileView, cacheBudgetBytes);
     if (!k_Spawned)
     {
         std::cerr << Agni::k_ToolName << ": error: failed to start compiler daemon\n";

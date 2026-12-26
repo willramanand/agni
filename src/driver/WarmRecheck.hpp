@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,8 +31,12 @@ struct RecheckOptions
 struct WarmRecheck
 {
     bool m_Eligible = false;
+    std::string m_IneligibleReason;
+    std::string m_MissReason;
     std::string m_Key;
+    uint64_t m_Generation = 0;
     std::unique_ptr<WarmProgramEntry> m_Cached;
+    WarmPinGuard m_Pin;
     bool m_Reused = false;
     bool m_RootDirty = false;
     std::vector<std::size_t> m_DirtyUnits;

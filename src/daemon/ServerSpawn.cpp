@@ -1,6 +1,7 @@
 #include "daemon/ServerSpawn.hpp"
 
 #include "Daemon.hpp"
+#include "daemon/DaemonBudget.hpp"
 #include "daemon/Transport.hpp"
 
 #include <algorithm>
@@ -63,8 +64,20 @@ auto DaemonNeutralWorkingDir(const Fs::path& fallbackExe) -> Fs::path
 } // namespace DaemonInternal
 
 auto DaemonSpawnServerProcess(const Fs::path& compilerExe, std::optional<uint64_t> idleSecs,
-                              std::optional<uint64_t> maxRssMib, uint32_t poolSlot) -> bool
+                              std::optional<uint64_t> maxRssMib, uint32_t poolSlot,
+                              std::optional<std::string_view> budgetProfile, std::optional<uint64_t> cacheBudgetBytes)
+    -> bool
 {
+    std::optional<std::string_view> canonicalProfile;
+    if (budgetProfile)
+    {
+        const auto k_ParsedProfile = ParseDaemonBudgetProfile(*budgetProfile);
+        if (!k_ParsedProfile)
+        {
+            return false;
+        }
+        canonicalProfile = DaemonBudgetProfileName(*k_ParsedProfile);
+    }
 #ifdef _WIN32
     std::wstring cmdline = DaemonInternal::QuoteWinArg(compilerExe.wstring()) + L" --daemon-serve";
     if (poolSlot > 0)
@@ -78,6 +91,15 @@ auto DaemonSpawnServerProcess(const Fs::path& compilerExe, std::optional<uint64_
     if (maxRssMib)
     {
         cmdline += L" --max-rss-mib=" + std::to_wstring(*maxRssMib);
+    }
+    if (canonicalProfile)
+    {
+        cmdline +=
+            L" " + DaemonInternal::QuoteWinArg(L"--budget-profile=" + DaemonInternal::Utf8ToUtf16(*canonicalProfile));
+    }
+    if (cacheBudgetBytes)
+    {
+        cmdline += L" --cache-budget=" + std::to_wstring(*cacheBudgetBytes);
     }
     const Fs::path k_NeutralDir = DaemonInternal::DaemonNeutralWorkingDir(compilerExe);
     const std::wstring k_NeutralWide = k_NeutralDir.wstring();
@@ -118,6 +140,14 @@ auto DaemonSpawnServerProcess(const Fs::path& compilerExe, std::optional<uint64_
     if (maxRssMib)
     {
         args.push_back("--max-rss-mib=" + std::to_string(*maxRssMib));
+    }
+    if (canonicalProfile)
+    {
+        args.push_back("--budget-profile=" + std::string(*canonicalProfile));
+    }
+    if (cacheBudgetBytes)
+    {
+        args.push_back("--cache-budget=" + std::to_string(*cacheBudgetBytes));
     }
     const pid_t k_Pid = ::fork();
     if (k_Pid < 0)
@@ -167,8 +197,14 @@ auto DaemonSpawnServerProcess(const Fs::path& compilerExe, std::optional<uint64_
 }
 
 auto DaemonStartDetached(const Fs::path& compilerExe, std::string_view buildId, std::optional<uint64_t> idleSecs,
-                         std::optional<uint64_t> maxRssMib, uint32_t poolSlot) -> bool
+                         std::optional<uint64_t> maxRssMib, uint32_t poolSlot,
+                         std::optional<std::string_view> budgetProfile, std::optional<uint64_t> cacheBudgetBytes)
+    -> bool
 {
+    if (budgetProfile && !ParseDaemonBudgetProfile(*budgetProfile))
+    {
+        return false;
+    }
     const std::string k_Addr = DaemonEndpointAddress(buildId, compilerExe, poolSlot);
     if (k_Addr.empty())
     {
@@ -185,7 +221,7 @@ auto DaemonStartDetached(const Fs::path& compilerExe, std::string_view buildId, 
     {
         effectiveIdle = std::min<uint64_t>(ResolveDaemonIdleSecs(), k_DaemonPoolWorkerIdleSecs);
     }
-    if (!DaemonSpawnServerProcess(compilerExe, effectiveIdle, maxRssMib, poolSlot))
+    if (!DaemonSpawnServerProcess(compilerExe, effectiveIdle, maxRssMib, poolSlot, budgetProfile, cacheBudgetBytes))
     {
         return false;
     }

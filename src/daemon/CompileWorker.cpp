@@ -1,5 +1,6 @@
 #include "daemon/CompileWorker.hpp"
 
+#include "daemon/DaemonCache.hpp"
 #include "daemon/Transport.hpp"
 
 #include <string>
@@ -82,6 +83,10 @@ void CompileWorker::Start()
 
 void CompileWorker::StopAndJoin()
 {
+    if (m_Worker.joinable())
+    {
+        DaemonNoteRequestCancelled();
+    }
     std::deque<PendingCompile> leftover;
     {
         const std::lock_guard<std::mutex> k_Lock(m_QueueMu);
@@ -148,6 +153,12 @@ void CompileWorker::Run()
                     m_Self.m_Ctx.m_InflightCompiles.fetch_sub(1, std::memory_order_acq_rel);
                 }
             } const k_InflightGuard{item, *this};
+            if (m_Ctx.m_StopRequested.load(std::memory_order_acquire))
+            {
+                DaemonNoteRequestCancelled();
+                DaemonClearTransientBytes();
+                break;
+            }
             DaemonCompileResp cresp = m_Ctx.m_Handler(item.m_Req);
             const uint64_t k_Served = m_Ctx.m_RequestsServed.fetch_add(1, std::memory_order_acq_rel) + 1;
             cresp.m_RequestsServed = k_Served;
@@ -168,6 +179,12 @@ void CompileWorker::Run()
                 }
             }
         }
+        DaemonClearTransientBytes();
+        if (!m_Ctx.m_StopRequested.load(std::memory_order_acquire))
+        {
+            DaemonSetRequestCancelled(false);
+        }
+        DaemonTrimCachesIfNeeded(false);
         if (!m_Ctx.m_StopRequested.load(std::memory_order_acquire) && m_Ctx.m_CheckRssGuardrail())
         {
             m_Ctx.m_StopRequested.store(true, std::memory_order_release);

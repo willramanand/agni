@@ -3,6 +3,7 @@
 #include "daemon/ServerSpawn.hpp"
 #include "daemon/Transport.hpp"
 
+#include "daemon/DaemonCache.hpp"
 #include "daemon/SnapshotCache.hpp"
 #include "platform/ProcessTuning.hpp"
 #include "support/ToolName.hpp"
@@ -135,11 +136,19 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
     SetProcessPriority(ResolveProcessPriority(""));
     DaemonSetServerProcess(true);
     StopRequestedFlag().store(false, std::memory_order_release);
+    DaemonSetRequestCancelled(false);
+    if (options.m_BudgetProfile || options.m_CacheBudgetBytes)
+    {
+        const std::optional<std::string_view> k_ProfileView =
+            options.m_BudgetProfile ? std::optional<std::string_view>(*options.m_BudgetProfile) : std::nullopt;
+        DaemonRefreshBudgetFromEnv(k_ProfileView, options.m_CacheBudgetBytes);
+    }
 
     struct ServerReset
     {
         ~ServerReset()
         {
+            DaemonSetRequestCancelled(false);
             DaemonSetServerProcess(false);
         }
     } const k_ServerReset;
@@ -170,6 +179,22 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
         s.m_DaemonSnapshotMemHit = DaemonSnapshotMemHitCount();
         s.m_BuildId = options.m_BuildId;
         s.m_Endpoint = k_EndpointAddr;
+        const auto k_Snap = DaemonGetBudgetSnapshot();
+        s.m_BudgetProfile = k_Snap.m_Config.m_ProfileName;
+        s.m_BudgetSource = k_Snap.m_Config.m_Source;
+        s.m_BudgetMode = std::string(DaemonBudgetModeName(k_Snap.m_Config.m_Mode));
+        s.m_BudgetCombinedBytes = k_Snap.m_Config.m_CombinedTargetBytes;
+        s.m_BudgetWorkerBytes = k_Snap.m_Config.m_WorkerTargetBytes;
+        s.m_RetainedBytes = k_Snap.m_RetainedBytes;
+        s.m_PinnedBytes = k_Snap.m_PinnedBytes;
+        s.m_PinnedCount = k_Snap.m_PinnedCount;
+        s.m_PeakTransientBytes = k_Snap.m_PeakTransientBytes;
+        s.m_Trims = k_Snap.m_Trims;
+        s.m_Evictions = k_Snap.m_TotalEvictions;
+        s.m_AdmitBlocked = k_Snap.m_TotalAdmitBlocked;
+        s.m_StalePublishSuppressed = k_Snap.m_StalePublishSuppressed;
+        s.m_Cancellations = k_Snap.m_Cancellations;
+        s.m_BudgetDetailJson = FormatDaemonBudgetSummaryJson(k_Snap);
         return s;
     };
 
@@ -329,6 +354,7 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
                     }
                     if (k_Rc == WAIT_OBJECT_0 + 1 || StopRequestedFlag().load(std::memory_order_acquire))
                     {
+                        DaemonNoteRequestCancelled();
                         CancelIoEx(pipe, &ov);
                         DWORD canceledN = 0;
                         (void)GetOverlappedResult(pipe, &ov, &canceledN, TRUE);
@@ -404,6 +430,8 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
             {
                 if (reqFrame.m_Payload.empty())
                 {
+                    StopRequestedFlag().store(true, std::memory_order_release);
+                    DaemonNoteRequestCancelled();
                     shouldExit = true;
                     if (const auto k_Body = EncodeStopResp(true))
                     {
@@ -462,6 +490,10 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
     }
     // Close the listening pipe handle before joining compile_thread so the endpoint disappears
     // promptly on StopReq.
+    if (StopRequestedFlag().load(std::memory_order_acquire))
+    {
+        DaemonNoteRequestCancelled();
+    }
     if (pipeGuard.m_H != INVALID_HANDLE_VALUE)
     {
         CloseHandle(pipeGuard.m_H);
@@ -670,6 +702,8 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
             {
                 if (reqFrame.m_Payload.empty())
                 {
+                    StopRequestedFlag().store(true, std::memory_order_release);
+                    DaemonNoteRequestCancelled();
                     shouldExit = true;
                     if (const auto k_Body = EncodeStopResp(true))
                     {
@@ -697,6 +731,10 @@ auto DaemonServe(const DaemonServeOptions& options, const DaemonCompileHandler& 
     }
     // Unlink and close listening socket before joining compile_thread so status sees stopped
     // immediately.
+    if (StopRequestedFlag().load(std::memory_order_acquire))
+    {
+        DaemonNoteRequestCancelled();
+    }
     if (listenGuard.m_Fd >= 0)
     {
         ::close(listenGuard.m_Fd);
