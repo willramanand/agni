@@ -1,0 +1,17 @@
+{
+  "schema": "agni-corpus-host-overlay/1",
+  "description": "Local host-specific path mapping template for corpus-manifest.json. Copy to an untracked location (outside git) and replace paths for your machine.",
+  "sources": {
+    "external:grain": "C:/repos/grain",
+    "external:kiln": "C:/repos/kiln",
+    "external:rhift": "C:/repos/rhift",
+    "external:veyl": "C:/repos/veyl",
+    "external:vortex-crux": "C:/repos/vortex-crux",
+    "external:agni-packages": "C:/repos/clynx-packages",
+    "external:spindle": null
+  },
+  "notes": {
+    "external:agni-packages": "Contains packages/warp plus sibling path dependencies sql-table and sql-sqlite.",
+    "external:spindle": "Not cloned locally; set to local checkout path at pinned commit d2410f94 when available."
+  }
+}

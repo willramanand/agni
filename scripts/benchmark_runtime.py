@@ -146,7 +146,7 @@ def aggregate_sources(kind, count):
         c += "__attribute__((noinline)) static uint32_t kernel(uint32_t n){uint32_t x=0x12345678;for(uint32_t i=0;i<n;i=advance(i)){struct Opt o=step(x);x=o.present?o.value:1u;}return x;}\n"
     elif kind == "enum_match":
         agni += "enum Parity { even { v: u32 }, odd { v: u32 }, }\n"
-        agni += f"@codegen::noinline fn step(x: u32): Parity {{ var y: u32 = x; {AGNI_MIX} if ((y & 1) == 0) {{ return Parity.even {{ v: y }}; }} return Parity.odd {{ v: y }}; }}\n"
+        agni += f"@codegen::noinline fn step(x: u32): Parity {{ var y: u32 = x; {AGNI_MIX} if ((y & 1) == 0) {{ return Parity::even {{ v: y }}; }} return Parity::odd {{ v: y }}; }}\n"
         agni += f"@codegen::noinline fn kernel(n: u32): u32 {{ var x: u32 = 0x12345678; {loop} {{ x = match step(x) {{ .even {{ v }} => v, .odd {{ v }} => v, }}; }} return x; }}\n"
         c += "struct Parity{int32_t tag;uint32_t v;};\n"
         c += "__attribute__((noinline)) static struct Parity step(uint32_t x){uint32_t y=mix(x);struct Parity p={(int32_t)(y&1u),y};return p;}\n"

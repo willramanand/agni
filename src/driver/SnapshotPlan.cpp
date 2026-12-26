@@ -265,7 +265,8 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
     // Phase 8A: binary precompiled checked-stdlib snapshot (`std.agnimod`) inside
     // `AGNI_STD_CACHE` (eliminates redundant stdlib parse, check, and
     // borrow-check on cold and direct non-daemon builds).
-    m_StdSnapshotWant = !options.m_Warm && StdSnapshotEnabled() && !fileRequest.m_NoIncremental && !options.m_Retry &&
+    const bool k_StdEnabled = StdSnapshotEnabled();
+    m_StdSnapshotWant = !options.m_Warm && k_StdEnabled && !fileRequest.m_NoIncremental && !options.m_Retry &&
                         !options.m_SyntaxFailed && options.m_Fault == IrFault::None &&
                         fileRequest.m_LayoutPath.empty() && !fileRequest.m_LintCheck && !fileRequest.m_DocCheck &&
                         !fileRequest.m_CheckConventions && !fileRequest.m_DocCommand && [&]
@@ -273,6 +274,14 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
         const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
         return !k_Env || !*k_Env;
     }();
+    if (!k_StdEnabled)
+    {
+        timings.RecordReason("snapshot_outcome", "disabled");
+    }
+    else if (!m_StdSnapshotWant || m_StdRootCanon.empty())
+    {
+        timings.RecordReason("snapshot_outcome", "ineligible");
+    }
     if (m_StdSnapshotWant && !m_StdRootCanon.empty())
     {
         Digest sec;
@@ -307,22 +316,37 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             {
                                 m_StdSnapshot = m_StdCache->LoadSnapshot(m_StdSnapKey, m_StdSnapCtxDigest);
                             });
+            timings.RecordReason("snapshot_outcome", m_StdSnapshot ? "std_hit" : "std_miss");
+        }
+        else
+        {
+            timings.RecordReason("snapshot_outcome", "disabled");
         }
     }
     // L4.9 Part 2: Per-package `.agnipkgmod` snapshot loading & pre-checking in
     // topological dependency DAG order under `<cache_root>/packages/`.
     std::unordered_map<std::string, Digest> pkgSurfaceKeys;
+    const bool k_MultiPackage = filePlan.m_SourcePlan && filePlan.m_SourcePlan->m_Packages.size() > 1;
+    const bool k_PkgEnabled = PackageSnapshotEnabled();
     const bool k_PkgSnapshotWant =
-        filePlan.m_SourcePlan && filePlan.m_SourcePlan->m_Packages.size() > 1 && PackageSnapshotEnabled() &&
-        fileRequest.m_StdRoot.empty() && !m_StdRootCanon.empty() && !options.m_Warm && !fileRequest.m_NoIncremental &&
-        !options.m_Retry && !options.m_SyntaxFailed && options.m_Fault == IrFault::None &&
-        fileRequest.m_LayoutPath.empty() && !fileRequest.m_LintCheck && !fileRequest.m_DocCheck &&
-        !fileRequest.m_CheckConventions && !fileRequest.m_DocCommand && fileRequest.m_PanicGate.m_Entries.empty() &&
-        fileRequest.m_PanicGate.m_AllowlistPath.empty() && fileRequest.m_TestModulesPath.empty() && [&]
+        k_MultiPackage && k_PkgEnabled && fileRequest.m_StdRoot.empty() && !m_StdRootCanon.empty() && !options.m_Warm &&
+        !fileRequest.m_NoIncremental && !options.m_Retry && !options.m_SyntaxFailed &&
+        options.m_Fault == IrFault::None && fileRequest.m_LayoutPath.empty() && !fileRequest.m_LintCheck &&
+        !fileRequest.m_DocCheck && !fileRequest.m_CheckConventions && !fileRequest.m_DocCommand &&
+        fileRequest.m_PanicGate.m_Entries.empty() && fileRequest.m_PanicGate.m_AllowlistPath.empty() &&
+        fileRequest.m_TestModulesPath.empty() && [&]
     {
         const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
         return !k_Env || !*k_Env;
     }();
+    if (k_MultiPackage && !k_PkgEnabled)
+    {
+        timings.RecordReason("snapshot_outcome", "disabled");
+    }
+    else if (k_MultiPackage && !k_PkgSnapshotWant)
+    {
+        timings.RecordReason("snapshot_outcome", "ineligible");
+    }
     if (k_PkgSnapshotWant)
     {
         const StageScope k_LoadScope("load_modules");
@@ -405,6 +429,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             auto [it, _] = m_LoadedPkgSnapshots.insert_or_assign(depId, std::move(*snap));
                             m_ActivePkgSnapshots[depId] = &it->second;
                             ++timings.m_Counters.m_PkgSnapshotHits;
+                            timings.RecordReason("snapshot_outcome", "pkg_hit");
                             hitOk = true;
                         }
                     }
@@ -414,6 +439,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                     }
 
                     ++timings.m_Counters.m_PkgSnapshotMisses;
+                    timings.RecordReason("snapshot_outcome", "pkg_miss");
                     const Fs::path k_DepEntryCanon = Fs::weakly_canonical(depPkg.m_Entry, rec);
                     if (rec || k_DepEntryCanon.empty())
                     {

@@ -65,7 +65,7 @@ import sys
 # 3 = L1: crux/ slices with `xs[a..b]` (the `.slice(a, b)` method is gone, D-C205); c/ unchanged.
 # 4 = Agni paths and metadata. Source text and all other twins are unchanged.
 FORMAT_VERSION = 4
-SIZES = {"10k": (10_000, 20, 1), "100k": (100_000, 200, 4), "1M": (1_000_000, 2000, 16)}
+SIZES = {"10k": (10_000, 20, 1), "100k": (100_000, 200, 4), "500k": (500_000, 1000, 8), "1M": (1_000_000, 2000, 16)}
 EDITS = ("none", "body", "public", "layout", "leaf")
 MOD = 1000003          # every running total is reduced below this
 U64 = (1 << 64) - 1

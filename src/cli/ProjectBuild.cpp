@@ -512,6 +512,8 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     std::optional<Agni::BoundedRead> entryRead;
     const auto k_Hit = Agni::CheckNoop(request, timings, secret, entryRead,
                                        m_Options.m_Build.m_ExplainCache ? &m_NoopExplain : nullptr);
+    timings.RecordReason("check_eligibility", "non_check");
+    timings.RecordReason("noop_outcome", k_Hit ? "hit" : "miss");
     if (!k_Hit)
     {
         m_NoopMissed = true;
@@ -519,9 +521,12 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     }
     if (!m_ReportPath.empty())
     {
-        if (const auto k_Written =
-                Agni::TryWriteWholeFile(m_ReportPath, timings.Json(Agni::NativeTools::IsLlvmMapped()));
-            !k_Written)
+        const bool k_LlvmLoaded = Agni::NativeTools::IsLlvmMapped();
+        if (const auto k_Written = Agni::TryWriteWholeFile(m_ReportPath, timings.Json(k_LlvmLoaded)); !k_Written)
+        {
+            return std::nullopt;
+        }
+        if (const auto k_Detail = timings.WriteCompanionDetail(m_ReportPath, k_LlvmLoaded); !k_Detail)
         {
             return std::nullopt;
         }

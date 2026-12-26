@@ -113,6 +113,20 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         return 1;
     };
     const bool k_Retry = attempt == FileAttempt::WithoutSummaries;
+    if (k_Retry)
+    {
+        m_Timings.RestoreRetryState();
+    }
+    else
+    {
+        Timings::ClearRetryState();
+    }
+    const auto k_RetryStale = [&](SummaryStale stale) -> std::expected<int, SummaryStale>
+    {
+        m_Timings.RecordSessionRetry("summary_stale");
+        m_Timings.SaveRetryState();
+        return std::unexpected(stale);
+    };
     const auto& exporter = m_FileRequest.m_FileExport.m_Exporter;
     CHeader libraryHeader;
     FilePlan filePlan(m_FileRequest, m_Source);
@@ -198,6 +212,26 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     const bool k_IsExec = m_FileRequest.m_Command != "check" && !m_FileRequest.m_TestBuild &&
                           !m_FileRequest.m_BenchBuild && !filePlan.m_Library;
     auto warm = TryWarmRecheck(*this, filePlan, buildIdentity, module, {k_IsExec, k_Retry, k_SyntaxFailed, k_Fault});
+    if (!warm.m_Eligible)
+    {
+        m_Timings.RecordReason("warm_outcome", "ineligible");
+    }
+    else if (warm.m_Reused && warm.m_DirtyUnits.empty())
+    {
+        m_Timings.RecordReason("warm_outcome", "hit_clean");
+    }
+    else if (warm.m_Reused && !warm.m_RootDirty)
+    {
+        m_Timings.RecordReason("warm_outcome", "hit_non_root");
+    }
+    else if (warm.m_Reused)
+    {
+        m_Timings.RecordReason("warm_outcome", "hit_root");
+    }
+    else
+    {
+        m_Timings.RecordReason("warm_outcome", "miss");
+    }
     if (HasThreadBail() || (!m_Source.m_Diagnostics.empty() && !k_SyntaxFailed))
     {
         return 1;
@@ -252,7 +286,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                                         {k_IsExec, k_SyntaxFailed});
         if (!checked)
         {
-            return std::unexpected(checked.error());
+            return k_RetryStale(checked.error());
         }
         if (HasThreadBail() || !m_Source.m_Diagnostics.empty())
         {
@@ -264,7 +298,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                                     summaries ? &*summaries : nullptr);
     if (!action)
     {
-        return std::unexpected(action.error());
+        return k_RetryStale(action.error());
     }
     if (*action)
     {
@@ -278,7 +312,12 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     }
     if (m_FileRequest.m_EmitObj)
     {
-        return EmitObjects(*this, filePlan, program, summaries ? &*summaries : nullptr);
+        auto emitted = EmitObjects(*this, filePlan, program, summaries ? &*summaries : nullptr);
+        if (!emitted)
+        {
+            return k_RetryStale(emitted.error());
+        }
+        return *emitted;
     }
     // Concurrency protocol: every build writing `output` holds that output's lock
     // while it validates, builds and publishes, so its per-output cache
@@ -328,7 +367,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     {
         if (preparedCgus.error().m_Kind == ReachabilityError::Kind::SummaryStale)
         {
-            return std::unexpected(SummaryStale{});
+            return k_RetryStale(SummaryStale{});
         }
         return k_Fail("E9000", preparedCgus.error().m_Message);
     }
@@ -416,7 +455,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         k_Validation.Run(libraryHeader, unitInput, !vendorNeeded.empty(), summaries ? &*summaries : nullptr, warm);
     if (!validated)
     {
-        return std::unexpected(validated.error());
+        return k_RetryStale(validated.error());
     }
     if (!m_Source.m_Diagnostics.empty())
     {
@@ -476,7 +515,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                                        unitInput, artifacts};
         if (const auto k_Emitted = k_Emission.Run(*this, codegenStage); !k_Emitted)
         {
-            return std::unexpected(k_Emitted.error());
+            return k_RetryStale(k_Emitted.error());
         }
         if (!m_Source.m_Diagnostics.empty())
         {
@@ -609,7 +648,12 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     outputLock.reset();
     if (!m_FileRequest.m_TimingsPath.empty())
     {
-        if (auto wr = TryWriteWholeFile(m_FileRequest.m_TimingsPath, m_Timings.Json(NativeTools::IsLlvmMapped())); !wr)
+        const bool k_LlvmLoaded = NativeTools::IsLlvmMapped();
+        if (auto wr = TryWriteWholeFile(m_FileRequest.m_TimingsPath, m_Timings.Json(k_LlvmLoaded)); !wr)
+        {
+            return k_Fail("E9000", wr.error());
+        }
+        if (auto wr = m_Timings.WriteCompanionDetail(m_FileRequest.m_TimingsPath, k_LlvmLoaded); !wr)
         {
             return k_Fail("E9000", wr.error());
         }

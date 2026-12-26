@@ -320,7 +320,13 @@ auto FinishCheck(FileSession& session, Program& program, OutputGuard& outputGuar
         timings.m_Counters.m_SplitSurfaceCutoffs = summaries ? summaries->m_SplitSurfaceCutoffs : 0;
         timings.m_Counters.m_SplitSurfaceInvalidations = summaries ? summaries->m_SplitSurfaceInvalidations : 0;
         timings.m_Counters.m_SummaryViewEdges = program.m_SummaryViewEdges;
-        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, timings.Json(NativeTools::IsLlvmMapped())); !wr)
+        const bool k_LlvmLoaded = NativeTools::IsLlvmMapped();
+        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, timings.Json(k_LlvmLoaded)); !wr)
+        {
+            RecordError(source, "E9000", wr.error());
+            return 1;
+        }
+        if (auto wr = timings.WriteCompanionDetail(fileRequest.m_TimingsPath, k_LlvmLoaded); !wr)
         {
             RecordError(source, "E9000", wr.error());
             return 1;

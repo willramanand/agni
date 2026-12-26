@@ -153,6 +153,7 @@ auto CheckTypes(FileSession& session, const FilePlan& filePlan, ModuleLoad& modu
     const auto k_Report = Progress::CurrentPassReport();
     bool stopped = false;
     ClearThreadBail();
+    timings.BeginAttempt();
     timings.Measure("resolve_and_typecheck",
                     [&]
                     {
@@ -182,6 +183,7 @@ auto CheckTypes(FileSession& session, const FilePlan& filePlan, ModuleLoad& modu
     }
     if ((modules.m_StdHydratedUnits > 0 || modules.m_PkgHydratedUnits > 0) && program.m_SnapshotReclaimFailed)
     {
+        timings.RecordRetry("snapshot_reload");
         modules.ReloadFromSource(session, filePlan, snapshots, summaries, program);
         if (HasThreadBail() || program.m_Units.empty())
         {

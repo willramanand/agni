@@ -1,0 +1,363 @@
+{
+  "schema": "agni-corpus-manifest/1",
+  "description": "Portable P00.1 benchmark corpus manifest. Never store host-specific absolute paths here; map external source_id entries via a local host overlay modeled on host-overlay.example.json.",
+  "host_overlay_template": "benchmarks/performance/host-overlay.example.json",
+  "format_version": 4,
+  "vortex_format_version": 3,
+  "fixtures": [
+    {
+      "id": "classic-10k",
+      "kind": "synthetic",
+      "source_id": "generator:scripts/gen_project.py",
+      "commit": "2ca65512e24cbc969f4aa1656b9e93223deea6b7",
+      "entry": "agni/app/agni.toml",
+      "lockfile_digest": null,
+      "compatibility": {
+        "status": "supported",
+        "manifest_format": "agni.toml",
+        "notes": "FORMAT_VERSION=4; 10k target, 20 modules, 1 package, depth 8."
+      },
+      "seed": 1,
+      "source_digest": "0dedf007e3cdde75d09b3ac38b3d874afd86c4917a077a9932f8fb849d47bde7",
+      "agni_subtree_digest": "46172b90087aa6497316225a85b1fc524990fe448c27e9190dde507833140dcf",
+      "generator_args": ["--size", "10k", "--seed", "1", "--shape", "classic"],
+      "expected_oracle": {
+        "type": "reference_evaluator_and_clean_check",
+        "expected_exit": 108,
+        "clean_check_flags": ["--no-daemon", "--no-incremental"]
+      },
+      "edit_procedure": "Run scripts/gen_project.py --size 10k --seed 1 --out <copy> --edit body|public|layout|leaf --salt <N>",
+      "restore_check": "Run scripts/gen_project.py --size 10k --seed 1 --out <copy> --edit none and assert tree digest matches source_digest.",
+      "owner": "compiler-perf"
+    },
+    {
+      "id": "classic-100k",
+      "kind": "synthetic",
+      "source_id": "generator:scripts/gen_project.py",
+      "commit": "2ca65512e24cbc969f4aa1656b9e93223deea6b7",
+      "entry": "agni/app/agni.toml",
+      "lockfile_digest": null,
+      "compatibility": {
+        "status": "supported",
+        "manifest_format": "agni.toml",
+        "notes": "FORMAT_VERSION=4; 100k target, 200 modules, 4 packages."
+      },
+      "seed": 1,
+      "source_digest": "1160f11b97d03b0ecd9eb192b3be49baf2b1d5858567e56d76587ff94fff7af3",
+      "agni_subtree_digest": "cea695b64245b926b2c1e259da3fb9cc5ba9c082fdaa8f2c6b0dde897ec4da1a",
+      "generator_args": ["--size", "100k", "--seed", "1", "--shape", "classic"],
+      "expected_oracle": {
+        "type": "reference_evaluator_and_clean_check",
+        "expected_exit": 30,
+        "clean_check_flags": ["--no-daemon", "--no-incremental"]
+      },
+      "edit_procedure": "Run scripts/gen_project.py --size 100k --seed 1 --out <copy> --edit body|public|layout|leaf --salt <N>",
+      "restore_check": "Run scripts/gen_project.py --size 100k --seed 1 --out <copy> --edit none and assert tree digest matches source_digest.",
+      "owner": "compiler-perf"
+    },
+    {
+      "id": "classic-500k",
+      "kind": "synthetic",
+      "source_id": "generator:scripts/gen_project.py",
+      "commit": "2ca65512e24cbc969f4aa1656b9e93223deea6b7",
+      "entry": "agni/app/agni.toml",
+      "lockfile_digest": null,
+      "compatibility": {
+        "status": "supported",
+        "manifest_format": "agni.toml",
+        "notes": "FORMAT_VERSION=4; 500k target, 1000 modules, 8 packages, depth 8."
+      },
+      "seed": 1,
+      "source_digest": "4f2df864edfb9ac9b9a35a22f98d0b1babc774891462e04b8cab201c9dca855b",
+      "agni_subtree_digest": "1fba5132e38750bfeaeceae3f8a720dd8aec399ef76edcd907a4902837efbea8",
+      "generator_args": ["--size", "500k", "--seed", "1", "--shape", "classic"],
+      "expected_oracle": {
+        "type": "reference_evaluator_and_clean_check",
+        "expected_exit": 141,
+        "clean_check_flags": ["--no-daemon", "--no-incremental"]
+      },
+      "edit_procedure": "Run scripts/gen_project.py --size 500k --seed 1 --out <copy> --edit body|public|layout|leaf --salt <N>",
+      "restore_check": "Run scripts/gen_project.py --size 500k --seed 1 --out <copy> --edit none and assert tree digest matches source_digest.",
+      "owner": "compiler-perf"
+    },
+    {
+      "id": "classic-1m",
+      "kind": "synthetic",
+      "source_id": "generator:scripts/gen_project.py",
+      "commit": "2ca65512e24cbc969f4aa1656b9e93223deea6b7",
+      "entry": "agni/app/agni.toml",
+      "lockfile_digest": null,
+      "compatibility": {
+        "status": "supported",
+        "manifest_format": "agni.toml",
+        "notes": "FORMAT_VERSION=4; 1M target, 2000 modules, 16 packages."
+      },
+      "seed": 1,
+      "source_digest": "0c4afac332e09ad81e6e3fdb7331a30d422483ebe469ac967ac8cc6e21d3f961",
+      "agni_subtree_digest": "175c9a3dae5fc4cd6e74e10580d57e7ebc678c8202e6cacdcf24a85ca6e938ed",
+      "generator_args": ["--size", "1M", "--seed", "1", "--shape", "classic"],
+      "expected_oracle": {
+        "type": "reference_evaluator_and_clean_check",
+        "expected_exit": 23,
+        "clean_check_flags": ["--no-daemon", "--no-incremental"]
+      },
+      "edit_procedure": "Run scripts/gen_project.py --size 1M --seed 1 --out <copy> --edit body|public|layout|leaf --salt <N>",
+      "restore_check": "Run scripts/gen_project.py --size 1M --seed 1 --out <copy> --edit none and assert tree digest matches source_digest.",
+      "owner": "compiler-perf"
+    },
+    {
+      "id": "synthetic-vortex",
+      "kind": "synthetic",
+      "source_id": "generator:scripts/gen_vortex.py",
+      "commit": "2ca65512e24cbc969f4aa1656b9e93223deea6b7",
+      "entry": "agni/app/agni.toml",
+      "lockfile_digest": null,
+      "compatibility": {
+        "status": "supported",
+        "manifest_format": "agni.toml",
+        "notes": "VORTEX_FORMAT=3; generic-heavy Agni + C++20 twin, 1500 modules, 12 packages."
+      },
+      "seed": 1,
+      "source_digest": "c6914da806f9bdf5c7253a9fdc5abd6b2d5999ba2a365750c4858ab10d0189a5",
+      "generator_args": ["--shape", "vortex", "--seed", "1"],
+      "expected_oracle": {
+        "type": "reference_evaluator_and_clean_check",
+        "expected_exit": null,
+        "clean_check_flags": ["--no-daemon", "--no-incremental"],
+        "notes": "Compare built exit against generated project.json expected_exit and agni test pass."
+      },
+      "edit_procedure": "Run scripts/gen_project.py --shape vortex --seed 1 --out <copy> --edit body|public|layout|leaf|test|instance --salt <N>",
+      "restore_check": "Run scripts/gen_project.py --shape vortex --seed 1 --out <copy> --edit none and assert tree digest matches source_digest.",
+      "owner": "compiler-perf"
+    },
+    {
+      "id": "synthetic-mixed",
+      "kind": "synthetic",
+      "source_id": "generator:scripts/gen_mixed_project.py",
+      "commit": "2ca65512e24cbc969f4aa1656b9e93223deea6b7",
+      "entry": "agni.toml",
+      "lockfile_digest": null,
+      "compatibility": {
+        "status": "supported",
+        "manifest_format": "agni.toml",
+        "notes": "Multi-module mixed fixture covering traits, nested generics, closures, async, Result ?, drop, projected accessors, and re-exports."
+      },
+      "seed": 1,
+      "source_digest": null,
+      "generator_args": ["--edit", "none", "--salt", "1"],
+      "expected_oracle": {
+        "type": "generator_stdout_and_clean_check",
+        "expected_exit": null,
+        "clean_check_flags": ["--no-daemon", "--no-incremental"],
+        "notes": "Pin source_digest once scripts/gen_mixed_project.py lands; verify expected_exit from generator JSON stdout and instances_created > 0."
+      },
+      "edit_procedure": "Run scripts/gen_mixed_project.py --out <copy> --edit private-body|public|new-instance|invalid|warning --salt <N>",
+      "restore_check": "Run scripts/gen_mixed_project.py --out <copy> --edit none --salt 1 and assert digest matches base run.",
+      "owner": "compiler-perf"
+    },
+    {
+      "id": "stdlib-everyday",
+      "kind": "in-repo",
+      "source_id": "repo:benchmarks/everyday",
+      "commit": "2ca65512e24cbc969f4aa1656b9e93223deea6b7",
+      "entry": "benchmarks/everyday/run_suite.py",
+      "lockfile_digest": null,
+      "compatibility": {
+        "status": "supported",
+        "manifest_format": "standalone-programs",
+        "notes": "25 standalone everyday Agni programs under benchmarks/everyday/programs with expected_outputs.json."
+      },
+      "seed": null,
+      "source_digest": "14a2bd59c01fa43a123d2582d2d0d828348e7f74ca13e7d4b16604ed391a9fb8",
+      "expected_oracle": {
+        "type": "expected_outputs_json",
+        "oracle_file": "benchmarks/everyday/expected_outputs.json",
+        "oracle_digest": "e0d42473b9ecd01e47bd0362d3993e2d47cd718dbc505da2208d6a645185cfaa"
+      },
+      "edit_procedure": "Copy benchmarks/everyday/programs to isolated work dir and apply controlled comment/body edit to a single program.",
+      "restore_check": "Restore original program bytes and assert programs subtree digest matches source_digest.",
+      "owner": "stdlib-perf"
+    },
+    {
+      "id": "grain",
+      "kind": "external",
+      "source_id": "external:grain",
+      "repository": "https://github.com/willramanand/grain.git",
+      "commit": "6b99a3f0c5b99b5d52fd70876cb9e0dffcbfc429",
+      "entry": "agni.toml",
+      "lockfile_digest": "ebbc60ce04032567e14e379874709dc8f126152eff925bc53746635bafa20822",
+      "compatibility": {
+        "status": "agni-native",
+        "manifest_format": "agni.toml",
+        "lockfile": "agni.lock",
+        "manifest_digest": "e65794673fda2f8c2a04b18fcf3c7eda12eb902e6ffc11aa4cdd3858d04de078",
+        "notes": "Modern Agni package manifest (entry src/lib.agni)."
+      },
+      "seed": null,
+      "source_digest": null,
+      "expected_oracle": {
+        "type": "clean_check_differential",
+        "clean_check_flags": ["--no-daemon", "--no-incremental"]
+      },
+      "edit_procedure": "Copy checkout to isolated work dir; edit one private function body or introduce one diagnostic error.",
+      "restore_check": "Restore modified file from untouched copy and verify SHA-256 matches pre-edit snapshot.",
+      "owner": "external-corpus"
+    },
+    {
+      "id": "kiln",
+      "kind": "external",
+      "source_id": "external:kiln",
+      "repository": "https://github.com/willramanand/kiln.git",
+      "commit": "82a5876b158c64bd3ebb9a860d858cc4e9001b5f",
+      "entry": "agni.toml",
+      "lockfile_digest": "58b5fa16caad1fce30c4f11a21bd7804589c4f134d272e7704d6d8e5fb20c345",
+      "compatibility": {
+        "status": "agni-native",
+        "manifest_format": "agni.toml",
+        "lockfile": "agni.lock",
+        "manifest_digest": "ec689ed4e973dfca47a50460edb214ae68cc4b479af0d15e0aff4766849215f1",
+        "notes": "Modern Agni multi-module workspace (entry src/lib.agni)."
+      },
+      "seed": null,
+      "source_digest": null,
+      "expected_oracle": {
+        "type": "clean_check_differential",
+        "clean_check_flags": ["--no-daemon", "--no-incremental"]
+      },
+      "edit_procedure": "Copy checkout to isolated work dir; edit one private function body in a leaf module.",
+      "restore_check": "Restore modified file from untouched copy and verify SHA-256 matches pre-edit snapshot.",
+      "owner": "external-corpus"
+    },
+    {
+      "id": "rhift",
+      "kind": "external",
+      "source_id": "external:rhift",
+      "repository": "https://github.com/willramanand/rhift.git",
+      "commit": "3321215bd9679a14fd682116bee28a0e2ce2d487",
+      "entry": "crux.toml",
+      "lockfile_digest": "57fbdd5a6affa8ce851d17dd957f94ce4e27f82593f2e5ee20a4887dd168a646",
+      "compatibility": {
+        "status": "legacy-crux-manifest",
+        "manifest_format": "crux.toml",
+        "lockfile": "crux.lock",
+        "manifest_digest": "edf7ad45d1c9e0dd8db7e6c24e3eb736e76868651298ed49294d14ea283cf718",
+        "notes": "Uses legacy crux.toml/crux.lock and .cx sources (entry src/lib.cx); requires migration or legacy-mode support before Agni check."
+      },
+      "seed": null,
+      "source_digest": null,
+      "expected_oracle": {
+        "type": "clean_check_differential",
+        "clean_check_flags": ["--no-daemon", "--no-incremental"]
+      },
+      "edit_procedure": "Once Agni-compatible copy exists, apply single private body edit in isolated work dir.",
+      "restore_check": "Restore modified file from untouched copy and verify SHA-256 matches pre-edit snapshot.",
+      "owner": "external-corpus"
+    },
+    {
+      "id": "veyl",
+      "kind": "external",
+      "source_id": "external:veyl",
+      "repository": "https://github.com/willramanand/veyl.git",
+      "commit": "702c6934bd5b4d7eb459df8f4572bcd1a1622221",
+      "entry": "crux.toml",
+      "lockfile_digest": "1d1f199f0afd4c4259c92d113f08a2eca02a18631bde1e9904861a88789d1a01",
+      "compatibility": {
+        "status": "legacy-crux-manifest",
+        "manifest_format": "crux.toml",
+        "lockfile": "crux.lock",
+        "manifest_digest": "cefffd58b34df537eee8ad649cabb6ebf73478521441082f54764e8d935735e5",
+        "notes": "Uses legacy crux.toml/crux.lock and .cx sources (entry src/lib.cx) with path dependency ../rhift."
+      },
+      "seed": null,
+      "source_digest": null,
+      "expected_oracle": {
+        "type": "clean_check_differential",
+        "clean_check_flags": ["--no-daemon", "--no-incremental"]
+      },
+      "edit_procedure": "Once Agni-compatible copy exists (with sibling rhift), apply single private body edit in isolated work dir.",
+      "restore_check": "Restore modified file from untouched copy and verify SHA-256 matches pre-edit snapshot.",
+      "owner": "external-corpus"
+    },
+    {
+      "id": "vortex-crux",
+      "kind": "external",
+      "source_id": "external:vortex-crux",
+      "repository": "https://github.com/willramanand/vortex-crux.git",
+      "commit": "05ba0e5943bffebcdb324fa3c914a667e9edb464",
+      "entry": "vortex_client/crux.toml",
+      "lockfile_digest": "4cc42af4a4cecac9e99589da022f3c2552fb8303cf4c1614776bbaa79a479fdb",
+      "compatibility": {
+        "status": "legacy-crux-manifest",
+        "manifest_format": "crux.toml",
+        "lockfile": "vortex_client/crux.lock",
+        "alternate_entries": [
+          {
+            "entry": "vortex_server/crux.toml",
+            "lockfile": "vortex_server/crux.lock",
+            "lockfile_digest": "bdc469f899ce8d6b38e6c55bbb2d9f003a69114ca841ea33dc1c9f8ac25960be"
+          }
+        ],
+        "notes": "Multi-package legacy Crux workspace (.cx sources); vortex_client entry src/app/main.cx, vortex_server entry src/main.cx."
+      },
+      "seed": null,
+      "source_digest": null,
+      "expected_oracle": {
+        "type": "clean_check_differential",
+        "clean_check_flags": ["--no-daemon", "--no-incremental"]
+      },
+      "edit_procedure": "Once Agni-compatible copy exists, apply single private body edit in isolated work dir.",
+      "restore_check": "Restore modified file from untouched copy and verify SHA-256 matches pre-edit snapshot.",
+      "owner": "external-corpus"
+    },
+    {
+      "id": "warp",
+      "kind": "external",
+      "source_id": "external:agni-packages",
+      "subpath": "packages/warp",
+      "repository": "https://github.com/willramanand/agni-packages.git",
+      "commit": "1e3bcabe6f40e7795f6bc0d549cf15cfab3a0a73",
+      "entry": "packages/warp/agni.toml",
+      "lockfile_digest": "b38b28dfe2b67e91e80435c6ef1be0527e4c47888fed2d9a5f01b24d96817fa7",
+      "compatibility": {
+        "status": "agni-native",
+        "manifest_format": "agni.toml",
+        "lockfile": "packages/warp/agni.lock",
+        "manifest_digest": "f9a015d92aca8bdee9308830167f698f720d60713d8c4ad2b8b1dd98ddb681ad",
+        "notes": "Modern Agni package inside agni-packages monorepo (entry src/lib.agni); depends on sibling ../sql-table and ../sql-sqlite."
+      },
+      "seed": null,
+      "source_digest": null,
+      "expected_oracle": {
+        "type": "clean_check_differential",
+        "clean_check_flags": ["--no-daemon", "--no-incremental"]
+      },
+      "edit_procedure": "Copy agni-packages repo (preserving sibling sql-table/sql-sqlite) to isolated work dir; edit one private fn in packages/warp/src.",
+      "restore_check": "Restore modified file from untouched copy and verify SHA-256 matches pre-edit snapshot.",
+      "owner": "external-corpus"
+    },
+    {
+      "id": "spindle",
+      "kind": "external",
+      "source_id": "external:spindle",
+      "repository": null,
+      "commit": "d2410f94",
+      "entry": "agni.toml",
+      "lockfile_digest": null,
+      "compatibility": {
+        "status": "uncloned-external",
+        "manifest_format": "unknown",
+        "notes": "External fixture pinned at commit d2410f94; not cloned locally on this host."
+      },
+      "seed": null,
+      "source_digest": null,
+      "expected_oracle": {
+        "type": "clean_check_differential",
+        "clean_check_flags": ["--no-daemon", "--no-incremental"],
+        "notes": "Blocked until external spindle checkout at commit d2410f94 is mapped in host overlay."
+      },
+      "edit_procedure": "Map local spindle checkout at commit d2410f94 in host overlay, copy to isolated work dir, apply single private body edit.",
+      "restore_check": "Restore modified file from untouched copy and verify SHA-256 matches pre-edit snapshot.",
+      "owner": "external-corpus"
+    }
+  ]
+}

@@ -23,6 +23,7 @@
 #include "cache/KeyFile.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <charconv>
 #include <cstdlib>
@@ -202,6 +203,282 @@ auto Timings::Json(bool llvmLoaded) const -> std::string
         << ",\"memory\":{\"peak_rss_bytes\":" << k_Mem.m_PeakRssBytes
         << ",\"working_set_bytes\":" << k_Mem.m_WorkingSetBytes << "}}\n";
     return out.str();
+}
+
+namespace
+{
+struct TimingsRetryCarry
+{
+    StageMap m_AttemptedStages;
+    std::map<std::string, std::map<std::string, uint64_t, std::less<>>, std::less<>> m_Reasons;
+    std::map<std::string, uint64_t, std::less<>> m_Retries;
+    uint64_t m_RetryCount = 0;
+};
+
+thread_local std::optional<TimingsRetryCarry> g_RetryCarry;
+
+void IncrementBoundedCategory(std::map<std::string, uint64_t, std::less<>>& counts, std::string_view category)
+{
+    const std::string_view k_Key = category.empty() ? std::string_view("other") : category;
+    if (const auto k_Existing = counts.find(k_Key); k_Existing != counts.end())
+    {
+        ++k_Existing->second;
+        return;
+    }
+    if (k_Key == "other")
+    {
+        if (counts.size() < Timings::k_MaxReasonCategories)
+        {
+            counts.emplace("other", uint64_t{1});
+        }
+        return;
+    }
+    const size_t k_Reserved = counts.contains("other") ? 0 : 1;
+    if (counts.size() + k_Reserved < Timings::k_MaxReasonCategories)
+    {
+        counts.emplace(std::string(k_Key), uint64_t{1});
+        return;
+    }
+    ++counts["other"];
+}
+
+void WriteStageMapJson(std::ostringstream& out, const StageMap& stages)
+{
+    out << '{';
+    size_t idx = 0;
+    for (const auto& [k_Name, k_Ms] : stages)
+    {
+        out << (idx++ ? "," : "") << Agni::Support::JsonString(k_Name) << ':' << k_Ms;
+    }
+    out << '}';
+}
+
+void WriteCountMapJson(std::ostringstream& out, const std::map<std::string, uint64_t, std::less<>>& counts)
+{
+    out << '{';
+    size_t idx = 0;
+    for (const auto& [k_Name, k_Count] : counts)
+    {
+        out << (idx++ ? "," : "") << Agni::Support::JsonString(k_Name) << ':' << k_Count;
+    }
+    out << '}';
+}
+} // namespace
+
+void Timings::RecordReason(std::string_view bucket, std::string_view category)
+{
+    if (bucket.empty())
+    {
+        return;
+    }
+    auto it = m_Reasons.find(bucket);
+    if (it == m_Reasons.end())
+    {
+        const auto [k_Inserted, k_Ok] =
+            m_Reasons.emplace(std::string(bucket), std::map<std::string, uint64_t, std::less<>>{});
+        (void)k_Ok;
+        it = k_Inserted;
+    }
+    IncrementBoundedCategory(it->second, category);
+}
+
+void Timings::BeginAttempt()
+{
+    m_AttemptBaseline = m_Stages;
+}
+
+void Timings::RecordRetry(std::string_view reason)
+{
+    ++m_RetryCount;
+    IncrementBoundedCategory(m_Retries, reason);
+    for (const auto& [k_Name, k_Ms] : m_Stages)
+    {
+        double base = 0.0;
+        if (const auto k_Bit = m_AttemptBaseline.find(k_Name); k_Bit != m_AttemptBaseline.end())
+        {
+            base = k_Bit->second;
+        }
+        const double k_Delta = std::max(0.0, k_Ms - base);
+        if (k_Delta > 0.0)
+        {
+            m_AttemptedStages[k_Name] += k_Delta;
+            m_AttemptedStagesLocal[k_Name] += k_Delta;
+        }
+    }
+    m_AttemptBaseline = m_Stages;
+}
+
+void Timings::RecordSessionRetry(std::string_view reason)
+{
+    m_AttemptBaseline = m_AttemptedStagesLocal;
+    RecordRetry(reason);
+}
+
+void Timings::SaveRetryState() const
+{
+    g_RetryCarry.emplace(TimingsRetryCarry{m_AttemptedStages, m_Reasons, m_Retries, m_RetryCount});
+}
+
+void Timings::RestoreRetryState()
+{
+    if (!g_RetryCarry)
+    {
+        RecordRetry("summary_stale");
+        return;
+    }
+    m_AttemptedStages = std::move(g_RetryCarry->m_AttemptedStages);
+    m_Reasons = std::move(g_RetryCarry->m_Reasons);
+    m_Retries = std::move(g_RetryCarry->m_Retries);
+    m_RetryCount = g_RetryCarry->m_RetryCount;
+    g_RetryCarry.reset();
+    m_AttemptedStagesLocal.clear();
+    m_AttemptBaseline.clear();
+}
+
+void Timings::ClearRetryState()
+{
+    g_RetryCarry.reset();
+}
+
+auto Timings::DetailJson(bool llvmLoaded) const -> std::string
+{
+    const double k_Total =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_Origin).count();
+    StageMap topLevel;
+    StageMap nested;
+    double timed = 0.0;
+    for (const auto& [k_Name, k_Ms] : m_Stages)
+    {
+        if (NestedStage(k_Name))
+        {
+            nested.emplace(k_Name, k_Ms);
+        }
+        else
+        {
+            topLevel.emplace(k_Name, k_Ms);
+            timed += k_Ms;
+        }
+    }
+    StageMap exclusive = topLevel;
+    for (const auto& [k_Name, k_Ms] : nested)
+    {
+        const auto k_Dot = k_Name.find('.');
+        if (k_Dot == std::string::npos || k_Name.find('.', k_Dot + 1) != std::string::npos)
+        {
+            continue;
+        }
+        const std::string k_Parent = k_Name.substr(0, k_Dot);
+        if (const auto k_Pit = exclusive.find(k_Parent); k_Pit != exclusive.end())
+        {
+            k_Pit->second = std::max(0.0, k_Pit->second - k_Ms);
+        }
+    }
+    StageMap adopted;
+    for (const auto& [k_Name, k_Ms] : m_Stages)
+    {
+        double attemptedLocal = 0.0;
+        if (const auto k_Ait = m_AttemptedStagesLocal.find(k_Name); k_Ait != m_AttemptedStagesLocal.end())
+        {
+            attemptedLocal = k_Ait->second;
+        }
+        const double k_Adopted = std::max(0.0, k_Ms - attemptedLocal);
+        if (k_Adopted > 0.0 || attemptedLocal == 0.0)
+        {
+            adopted.emplace(k_Name, k_Adopted);
+        }
+    }
+    struct CriticalEntry
+    {
+        std::string m_Stage;
+        double m_Ms = 0.0;
+        double m_ExclusiveMs = 0.0;
+    };
+    std::vector<CriticalEntry> critical;
+    critical.reserve(topLevel.size());
+    for (const auto& [k_Name, k_Ms] : topLevel)
+    {
+        const double k_Excl = exclusive[k_Name];
+        critical.push_back(CriticalEntry{k_Name, k_Ms, k_Excl});
+    }
+    std::sort(critical.begin(), critical.end(),
+              [](const CriticalEntry& left, const CriticalEntry& right)
+              {
+                  if (left.m_Ms != right.m_Ms)
+                  {
+                      return left.m_Ms > right.m_Ms;
+                  }
+                  return left.m_Stage < right.m_Stage;
+              });
+
+    std::ostringstream out;
+    out << "{\"schema_version\":\"0.2-detail\",\"cache_hit\":" << (m_Hit ? "true" : "false")
+        << ",\"llvm_loaded\":" << (llvmLoaded ? "true" : "false") << ",\"total_ms\":" << k_Total
+        << ",\"untimed_ms\":" << std::max(0.0, k_Total - timed) << ",\"top_level_stages_ms\":";
+    WriteStageMapJson(out, topLevel);
+    out << ",\"nested_stages_ms\":";
+    WriteStageMapJson(out, nested);
+    out << ",\"exclusive_stages_ms\":";
+    WriteStageMapJson(out, exclusive);
+    out << ",\"attempted_stages_ms\":";
+    WriteStageMapJson(out, m_AttemptedStages);
+    out << ",\"adopted_stages_ms\":";
+    WriteStageMapJson(out, adopted);
+    out << ",\"critical_path_stages\":[";
+    for (size_t idx = 0; idx < critical.size(); ++idx)
+    {
+        out << (idx ? "," : "") << "{\"stage\":" << Agni::Support::JsonString(critical[idx].m_Stage)
+            << ",\"ms\":" << critical[idx].m_Ms << ",\"exclusive_ms\":" << critical[idx].m_ExclusiveMs << '}';
+    }
+    out << "],\"retry_count\":" << m_RetryCount << ",\"retries\":";
+    WriteCountMapJson(out, m_Retries);
+    out << ",\"reason_histograms\":{";
+    static constexpr std::array<std::string_view, 5> k_StandardBuckets = {
+        "noop_outcome", "check_eligibility", "snapshot_outcome", "summary_outcome", "warm_outcome"};
+    size_t bucketIdx = 0;
+    for (const std::string_view k_Bucket : k_StandardBuckets)
+    {
+        out << (bucketIdx++ ? "," : "") << Agni::Support::JsonString(k_Bucket) << ':';
+        if (const auto k_It = m_Reasons.find(k_Bucket); k_It != m_Reasons.end())
+        {
+            WriteCountMapJson(out, k_It->second);
+        }
+        else
+        {
+            out << "{}";
+        }
+    }
+    for (const auto& [k_Bucket, k_Counts] : m_Reasons)
+    {
+        const bool k_IsStandard = std::find(k_StandardBuckets.begin(), k_StandardBuckets.end(),
+                                            std::string_view(k_Bucket)) != k_StandardBuckets.end();
+        if (k_IsStandard)
+        {
+            continue;
+        }
+        out << (bucketIdx++ ? "," : "") << Agni::Support::JsonString(k_Bucket) << ':';
+        WriteCountMapJson(out, k_Counts);
+    }
+    const auto k_Mem = SampleProcessMemory();
+    out << "},\"memory\":{\"peak_rss_bytes\":" << k_Mem.m_PeakRssBytes
+        << ",\"working_set_bytes\":" << k_Mem.m_WorkingSetBytes << "}}\n";
+    return out.str();
+}
+
+auto Timings::WriteCompanionDetail(const Fs::path& timingsPath, bool llvmLoaded) const
+    -> std::expected<void, std::string>
+{
+    if (timingsPath.empty())
+    {
+        return {};
+    }
+    const auto k_DetailEnv = TryEnvironmentValue("AGNI_INTERNAL_TIMINGS_DETAIL");
+    if (!k_DetailEnv || !*k_DetailEnv || **k_DetailEnv != "1")
+    {
+        return {};
+    }
+    Fs::path detailPath = timingsPath;
+    detailPath += ".detail.json";
+    return TryWriteWholeFile(detailPath, DetailJson(llvmLoaded));
 }
 
 auto Timings::NestedStage(const std::string& name) -> bool

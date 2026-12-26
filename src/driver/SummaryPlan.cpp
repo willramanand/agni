@@ -59,8 +59,9 @@ auto SummaryPlan::Read(const FileRequest& fileRequest, const FilePlan& filePlan,
     // / header / emit-obj / panic gate / borrow facts / O2's whole-program CGU)
     // runs without them. P2 a4b (D-P2.32): --release too, keeping the bodies O2
     // per-module CGUs copied checked.
-    if (
-        !options.m_Warm && fileRequest.m_Command != "check" && (!filePlan.m_Optimize || GetO2Cgus() != O2Cgus::Whole) &&
+    const auto k_SummariesEnv = TryEnvironmentValue("AGNI_INTERNAL_SUMMARIES");
+    const bool k_SummariesDisabled = k_SummariesEnv && *k_SummariesEnv && **k_SummariesEnv == "off";
+    if (!options.m_Warm && fileRequest.m_Command != "check" && (!filePlan.m_Optimize || GetO2Cgus() != O2Cgus::Whole) &&
         !fileRequest.m_EmitObj && !fileRequest.m_EmitLlvm && options.m_Fault == IrFault::None && !filePlan.m_Library &&
         fileRequest.m_HeaderPath.empty() && fileRequest.m_LayoutPath.empty() && !fileRequest.m_LintCheck &&
         !fileRequest.m_DocCheck && !fileRequest.m_CheckConventions && !fileRequest.m_DocCommand && !filePlan.m_Fuzzer &&
@@ -71,11 +72,7 @@ auto SummaryPlan::Read(const FileRequest& fileRequest, const FilePlan& filePlan,
             const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
             return !k_Env || !*k_Env;
         }() &&
-        [&]
-        {
-            const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_SUMMARIES");
-            return !k_Env || *k_Env != "off";
-        }())
+        !k_SummariesDisabled)
     {
         summaries.emplace();
         summaries->m_Read = !options.m_Retry && !fileRequest.m_NoIncremental; // still recorded
@@ -83,6 +80,11 @@ auto SummaryPlan::Read(const FileRequest& fileRequest, const FilePlan& filePlan,
         if (!summaries->m_Read)
         {
             summaries->m_Miss = options.m_Retry ? "stale_retry" : "bypassed";
+            timings.RecordReason("summary_outcome", options.m_Retry ? "stale_retry" : "bypassed");
+        }
+        else
+        {
+            timings.RecordReason("summary_outcome", "eligible_read");
         }
         summaries->m_Context =
             buildIdentity.m_CompilerIdentity + "\n" + TargetDescriptionJson(*filePlan.m_Selected) +
@@ -160,6 +162,22 @@ auto SummaryPlan::Read(const FileRequest& fileRequest, const FilePlan& filePlan,
             }
         }
         summaries->Index();
+    }
+    else if (options.m_Warm)
+    {
+        timings.RecordReason("summary_outcome", "skipped_warm");
+    }
+    else if (fileRequest.m_Command == "check")
+    {
+        timings.RecordReason("summary_outcome", "skipped_check");
+    }
+    else if (k_SummariesDisabled)
+    {
+        timings.RecordReason("summary_outcome", "disabled");
+    }
+    else
+    {
+        timings.RecordReason("summary_outcome", "skipped_options");
     }
     return {};
 }

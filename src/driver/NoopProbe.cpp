@@ -35,14 +35,36 @@ NoopProbe::NoopProbe(const FileRequest& fileRequest, const NoopRequest& request,
     {
         (void)ProcessVariable("AGNI_INTERNAL_NOOP_CHECKED").Apply();
     }
+    const bool k_IsCheck = fileRequest.m_Command == "check";
+    timings.RecordReason("check_eligibility", k_IsCheck ? "check_command" : "non_check");
     const bool k_InputFastPath =
-        !k_NoopChecked && !fileRequest.m_NoIncremental && fileRequest.m_Command != "check" && !fileRequest.m_EmitLlvm &&
+        !k_NoopChecked && !fileRequest.m_NoIncremental && !k_IsCheck && !fileRequest.m_EmitLlvm &&
         !fileRequest.m_EmitObj && fileRequest.m_LayoutPath.empty() && fileRequest.m_PanicGate.m_Entries.empty() &&
         fileRequest.m_PanicGate.m_AllowlistPath.empty() && fault == IrFault::None && NoopAllowed(request);
     std::string noopExplain;
     m_Hit = k_InputFastPath ? CheckNoop(request, timings, m_SecretValue, m_EntryRead,
                                         fileRequest.m_ExplainCache ? &noopExplain : nullptr)
                             : std::nullopt;
+    if (k_InputFastPath)
+    {
+        timings.RecordReason("noop_outcome", m_Hit ? "hit" : "miss");
+    }
+    else if (k_NoopChecked)
+    {
+        timings.RecordReason("noop_outcome", "skipped_already_checked");
+    }
+    else if (k_IsCheck)
+    {
+        timings.RecordReason("noop_outcome", "skipped_check");
+    }
+    else if (fileRequest.m_NoIncremental || IncrementalDisabledByEnvironment())
+    {
+        timings.RecordReason("noop_outcome", "skipped_no_incremental");
+    }
+    else
+    {
+        timings.RecordReason("noop_outcome", "skipped_options");
+    }
     if (fileRequest.m_ExplainCache && !noopExplain.empty())
     {
         const Progress::Hold k_Quiet;
@@ -67,8 +89,13 @@ auto ReuseOutput(FileSession& session, const NoopRequest& request, const NoopHit
     // are equal.
     if (!fileRequest.m_TimingsPath.empty())
     {
-        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, session.m_Timings.Json(NativeTools::IsLlvmMapped()));
-            !wr)
+        const bool k_LlvmLoaded = NativeTools::IsLlvmMapped();
+        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, session.m_Timings.Json(k_LlvmLoaded)); !wr)
+        {
+            RecordFailure(session.m_Source, Diagnostic{"E9000", wr.error(), {0, 0}, session.m_Source.Locate({0, 0})});
+            return 1;
+        }
+        if (auto wr = session.m_Timings.WriteCompanionDetail(fileRequest.m_TimingsPath, k_LlvmLoaded); !wr)
         {
             RecordFailure(session.m_Source, Diagnostic{"E9000", wr.error(), {0, 0}, session.m_Source.Locate({0, 0})});
             return 1;

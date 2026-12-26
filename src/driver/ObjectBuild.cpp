@@ -238,7 +238,12 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
         timings.m_Counters.m_SplitSurfaceCutoffs = summaries ? summaries->m_SplitSurfaceCutoffs : 0;
         timings.m_Counters.m_SplitSurfaceInvalidations = summaries ? summaries->m_SplitSurfaceInvalidations : 0;
         timings.m_Counters.m_SummaryViewEdges = program.m_SummaryViewEdges;
-        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, timings.Json(NativeTools::IsLlvmMapped())); !wr)
+        const bool k_LlvmLoaded = NativeTools::IsLlvmMapped();
+        if (auto wr = TryWriteWholeFile(fileRequest.m_TimingsPath, timings.Json(k_LlvmLoaded)); !wr)
+        {
+            return k_Fail("E9000", wr.error());
+        }
+        if (auto wr = timings.WriteCompanionDetail(fileRequest.m_TimingsPath, k_LlvmLoaded); !wr)
         {
             return k_Fail("E9000", wr.error());
         }

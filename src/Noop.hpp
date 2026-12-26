@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -100,9 +101,16 @@ auto SampleProcessMemory() -> ProcessMemorySample;
 // (additive): `total_ms` = origin to report, `untimed_ms` = total minus the top-level stages.
 struct Timings
 {
+    static constexpr size_t k_MaxReasonCategories = 64;
     StageMap m_Stages;
     Counters m_Counters;
     std::string m_SummaryJson; // per-origin histograms when the summary pass ran
+    std::map<std::string, std::map<std::string, uint64_t, std::less<>>, std::less<>> m_Reasons;
+    std::map<std::string, uint64_t, std::less<>> m_Retries;
+    StageMap m_AttemptBaseline;
+    StageMap m_AttemptedStages;
+    StageMap m_AttemptedStagesLocal;
+    uint64_t m_RetryCount = 0;
     bool m_Hit = false;
     // Where `total_ms` starts: construction, or the project driver's start (adopt_driver_origin).
     std::chrono::steady_clock::time_point m_Origin = std::chrono::steady_clock::now();
@@ -139,8 +147,26 @@ struct Timings
         const Scope k_Scope(*this, name);
         return action();
     }
+    // Records one occurrence of a stable static reason category inside a bounded histogram bucket.
+    // Never pass file paths, secrets, source text, or environment values.
+    void RecordReason(std::string_view bucket, std::string_view category);
+    // Marks the start of an attempt so subsequent Retry snapshots isolate attempted vs adopted stages.
+    void BeginAttempt();
+    // Snapshots current-attempt stage work into attempted stages and increments retry reason counts.
+    void RecordRetry(std::string_view reason);
+    // Snapshots all remaining un-attempted work in this session before a whole-session retry.
+    void RecordSessionRetry(std::string_view reason);
+    // Transfers retry state across a fresh FileSession created by RunWithSummaryRetry.
+    void SaveRetryState() const;
+    void RestoreRetryState();
+    static void ClearRetryState();
     [[nodiscard]]
     auto Json(bool llvmLoaded) const -> std::string;
+    [[nodiscard]]
+    auto DetailJson(bool llvmLoaded) const -> std::string;
+    [[nodiscard]]
+    auto WriteCompanionDetail(const std::filesystem::path& timingsPath, bool llvmLoaded) const
+        -> std::expected<void, std::string>;
 };
 // The build environment Agni would compile with, read without running it: the configured LLVM
 // library and linker (path, size / mtime), the toolchain environment variables, and the compiler
