@@ -16,6 +16,7 @@
 #include "driver/FileExport.hpp"
 #include "lowering/api/Options.hpp"
 #include "Noop.hpp"
+#include "platform/Environment.hpp"
 #include "platform/ProcessTuning.hpp"
 #include "Progress.hpp"
 #include "source/SourceFile.hpp"
@@ -191,6 +192,14 @@ auto FileRequest::ParseReportOption(const Argument& option, Source& source, bool
     else if (arg == "--emit-obj")
     {
         m_EmitObj = true;
+    }
+    else if (arg == "--explain-inlining")
+    {
+        m_ExplainInlining = true;
+    }
+    else if (arg == "--explain-vectorization")
+    {
+        m_ExplainVectorization = true;
     }
     else
     {
@@ -546,6 +555,48 @@ auto FileRequest::ParsePathOption(const Argument& option, Source& source) -> boo
             return RecordRequestFailure(source, "E0005", "missing value after --emit-deps=");
         }
     }
+    else if (arg == "--optimization-report")
+    {
+        const auto k_Value = option.Value(source);
+        if (!k_Value)
+        {
+            return false;
+        }
+        if (k_Value->empty())
+        {
+            return RecordRequestFailure(source, "E0005", "missing value after --optimization-report");
+        }
+        m_OptimizationReportPath = *k_Value;
+    }
+    else if (arg.starts_with("--optimization-report="))
+    {
+        m_OptimizationReportPath = arg.substr(22);
+        if (m_OptimizationReportPath.empty())
+        {
+            return RecordRequestFailure(source, "E0005", "missing value after --optimization-report=");
+        }
+    }
+    else if (arg == "--emit-asm")
+    {
+        const auto k_Value = option.Value(source);
+        if (!k_Value)
+        {
+            return false;
+        }
+        if (k_Value->empty())
+        {
+            return RecordRequestFailure(source, "E0005", "missing value after --emit-asm");
+        }
+        m_EmitAsmPath = *k_Value;
+    }
+    else if (arg.starts_with("--emit-asm="))
+    {
+        m_EmitAsmPath = arg.substr(11);
+        if (m_EmitAsmPath.empty())
+        {
+            return RecordRequestFailure(source, "E0005", "missing value after --emit-asm=");
+        }
+    }
     else if (auto* path = m_FileExport.Destination(arg))
     {
         if (!path->empty())
@@ -808,6 +859,42 @@ auto FileRequest::ParseOptions(int argc, char* const* argv, Source& source) -> b
     {
         return RecordRequestFailure(source, "E0005", "--diagnostics-version needs check or build with --format json");
     }
+    if (m_Command == "build" || m_Command == "run")
+    {
+        if (m_OptimizationReportPath.empty())
+        {
+            if (const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_OPT_REPORT");
+                k_Env && *k_Env && !(*k_Env)->empty())
+            {
+                m_OptimizationReportPath = **k_Env;
+            }
+        }
+        if (m_EmitAsmPath.empty())
+        {
+            if (const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_EMIT_ASM"); k_Env && *k_Env && !(*k_Env)->empty())
+            {
+                m_EmitAsmPath = **k_Env;
+            }
+        }
+        if (m_EmitOptIrPath.empty())
+        {
+            if (const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_EMIT_OPT_IR");
+                k_Env && *k_Env && !(*k_Env)->empty())
+            {
+                m_EmitOptIrPath = **k_Env;
+            }
+        }
+        if (!m_ExplainInlining)
+        {
+            const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_EXPLAIN_INLINING");
+            m_ExplainInlining = k_Env && *k_Env && **k_Env == "1";
+        }
+        if (!m_ExplainVectorization)
+        {
+            const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_EXPLAIN_VECTORIZATION");
+            m_ExplainVectorization = k_Env && *k_Env && **k_Env == "1";
+        }
+    }
     return true;
 }
 
@@ -921,6 +1008,22 @@ auto FileRequest::ValidateBuildOptions(Source& source) const -> bool
     {
         return RecordRequestFailure(source, "E0005", "--emit-obj is a build option (objects, no link or run)");
     }
+    if (m_Command == "check" && !m_OptimizationReportPath.empty())
+    {
+        return RecordRequestFailure(source, "E0005", "--optimization-report is a build option (check emits no code)");
+    }
+    if (m_Command == "check" && !m_EmitAsmPath.empty())
+    {
+        return RecordRequestFailure(source, "E0005", "--emit-asm is a build option (check emits no code)");
+    }
+    if (m_Command == "check" && m_ExplainInlining)
+    {
+        return RecordRequestFailure(source, "E0005", "--explain-inlining is a build option (check emits no code)");
+    }
+    if (m_Command == "check" && m_ExplainVectorization)
+    {
+        return RecordRequestFailure(source, "E0005", "--explain-vectorization is a build option (check emits no code)");
+    }
     if (m_TestBuild && m_BenchBuild)
     {
         return RecordRequestFailure(source, "E0005", "--test and --bench cannot be combined");
@@ -947,10 +1050,10 @@ auto FileRequest::ValidateOutputs(Source& source) const -> bool
     {
         return RecordRequestFailure(source, "E0005", "--lib reloadable is dev-only and cannot be used with --release");
     }
-    if (m_EmitObj && (m_EmitLlvm || !m_Sanitize.empty() || m_TestBuild || m_BenchBuild))
+    if (m_EmitObj && (m_EmitLlvm || WantsOptInspection() || !m_Sanitize.empty() || m_TestBuild || m_BenchBuild))
     {
         return RecordRequestFailure(source, "E0005",
-                                    "--emit-obj takes no --emit-llvm, --sanitize, --test or "
+                                    "--emit-obj takes no --emit-llvm, optimization inspection, --sanitize, --test or "
                                     "--bench (objects only)");
     }
     if (m_Command == "run" && m_Json)

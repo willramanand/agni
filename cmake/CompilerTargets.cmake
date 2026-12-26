@@ -128,9 +128,10 @@ target_include_directories(agni_ir PUBLIC src)
 agni_host_core(agni_ir)
 
 # Lowering and cache keys share the same visibility and copy decisions.
-add_library(agni_partition_policy STATIC src/partition/CrossUnit.cpp)
+add_library(agni_partition_policy STATIC src/partition/CrossUnit.cpp
+  src/partition/QueryIndex.cpp src/partition/CrossUnitCost.cpp)
 target_include_directories(agni_partition_policy PUBLIC src)
-target_link_libraries(agni_partition_policy PUBLIC agni_base)
+target_link_libraries(agni_partition_policy PUBLIC agni_base PRIVATE agni_platform)
 agni_host_core(agni_partition_policy)
 
 # Shared JSON values and escaping are independent of editor and model code.
@@ -414,6 +415,7 @@ agni_host_core(agni_link)
 # its consumers in the compiler driver and the focused backend tests.
 add_library(agni_llvm STATIC
   src/backend/llvm/Emit.cpp
+  src/backend/llvm/OptReport.cpp
   src/backend/llvm/LlvmApi.cpp
   src/backend/llvm/LlvmSink.cpp
   src/backend/llvm/Lower.cpp

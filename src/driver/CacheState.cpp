@@ -47,8 +47,8 @@ CacheState::CacheState(const FileRequest& request, IrFault fault, Digest secret,
     : k_IrDirectory(directory / "ir"), k_ManifestFile(directory / "manifest"), k_RuntimeObject(directory / "panic.o"),
       k_CopiesFile(directory / "copies"), k_DevDepsSidecarFile(directory / "dev-deps-sidecar"),
       // A cached success must never hide a fault (D41). Emitting fresh textual
-      // IR requires every unit to be lowered even on a cache hit (D59).
-      k_UseStore(fault == IrFault::None && !request.m_EmitLlvm), k_Secret(secret),
+      // IR or optimization reports/assembly requires every unit to be lowered even on a cache hit (D59).
+      k_UseStore(fault == IrFault::None && !request.m_EmitLlvm && !request.WantsOptInspection()), k_Secret(secret),
       m_StatIndex(
           secret,
           [&]

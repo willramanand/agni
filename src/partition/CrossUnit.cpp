@@ -1,6 +1,8 @@
 #include "partition/CrossUnit.hpp"
 
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <unordered_set>
@@ -9,6 +11,7 @@
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
 #include "partition/Partition.hpp"
+#include "partition/QueryIndex.hpp"
 
 namespace Agni
 {
@@ -149,6 +152,47 @@ auto FunctionSourceBytes(const Function& f) -> size_t
     return f.m_Span.m_End > f.m_Span.m_Start ? f.m_Span.m_End - f.m_Span.m_Start : 0;
 }
 auto IsClosureSpecialized(const Partition& partition, const Function& f) -> bool
+{
+    if (!f.m_Instance || !f.m_Body)
+    {
+        return false;
+    }
+    if (partition.m_QueryIndex && partition.m_QueryIndex->m_Mode != QueryIndexMode::Off && !f.m_LinkName.empty())
+    {
+        const auto& index = *partition.m_QueryIndex;
+        if (index.m_CollectStats)
+        {
+            index.m_ClosureSpecQueries.fetch_add(1, std::memory_order_relaxed);
+        }
+        const auto k_Indexed = index.LookupClosureSpecializedFor(f);
+        if (k_Indexed.has_value())
+        {
+            if (index.m_Mode == QueryIndexMode::Verify)
+            {
+                const bool k_Legacy = IsClosureSpecializedLegacy(partition, f);
+                if (*k_Indexed != k_Legacy)
+                {
+                    std::fprintf(stderr,
+                                 "query index mismatch for IsClosureSpecialized(%s): indexed=%d legacy=%d\n",
+                                 f.m_LinkName.c_str(), *k_Indexed ? 1 : 0, k_Legacy ? 1 : 0);
+                    std::abort();
+                }
+                return *k_Indexed;
+            }
+            if (index.m_CollectStats)
+            {
+                index.m_ClosureAstWalksAvoided.fetch_add(1, std::memory_order_relaxed);
+            }
+            return *k_Indexed;
+        }
+    }
+    if (partition.m_QueryIndex && partition.m_QueryIndex->m_CollectStats)
+    {
+        partition.m_QueryIndex->m_FallbackQueries.fetch_add(1, std::memory_order_relaxed);
+    }
+    return IsClosureSpecializedLegacy(partition, f);
+}
+auto IsClosureSpecializedLegacy(const Partition& partition, const Function& f) -> bool
 {
     if (!f.m_Instance || !f.m_Body)
     {

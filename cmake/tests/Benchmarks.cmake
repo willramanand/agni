@@ -128,3 +128,7 @@ add_test(NAME p06-dep-snapshots COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p06_dep_snapshots.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p06-dep-snapshots-work")
 set_tests_properties(p06-dep-snapshots PROPERTIES LABELS fast TIMEOUT 300)
+add_test(NAME p07-lowering-ir-quality COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p07_lowering_ir_quality.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p07-lowering-ir-quality-work")
+set_tests_properties(p07-lowering-ir-quality PROPERTIES LABELS fast TIMEOUT 300)

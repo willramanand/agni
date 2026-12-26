@@ -520,6 +520,25 @@ auto Timings::DetailJson(bool llvmLoaded) const -> std::string
         << ",\"accepted_pkg\":" << sn.m_AcceptedPkg
         << ",\"published_pkg\":" << sn.m_PublishedPkg
         << "}}";
+    const auto& lq = m_LoweringQueries;
+    out << ",\"lowering_queries\":{\"mode\":" << Agni::Support::JsonString(lq.m_Mode)
+        << ",\"functions\":" << lq.m_Functions
+        << ",\"edges\":" << lq.m_Edges
+        << ",\"inline_caller_queries\":" << lq.m_InlineCallerQueries
+        << ",\"closure_spec_queries\":" << lq.m_ClosureSpecQueries
+        << ",\"inline_ast_walks_avoided\":" << lq.m_InlineAstWalksAvoided
+        << ",\"closure_ast_walks_avoided\":" << lq.m_ClosureAstWalksAvoided
+        << ",\"fallback_queries\":" << lq.m_FallbackQueries
+        << ",\"build_ms\":" << lq.m_BuildMs << '}';
+    const auto& cu = m_CrossUnitCost;
+    out << ",\"cross_unit_cost\":{\"active\":" << (cu.m_Active ? "true" : "false")
+        << ",\"evaluated\":" << cu.m_Evaluated
+        << ",\"agreed\":" << cu.m_Agreed
+        << ",\"byte_only_accepts\":" << cu.m_ByteOnlyAccepts
+        << ",\"structural_only_accepts\":" << cu.m_StructuralOnlyAccepts
+        << ",\"combined_accepts\":" << cu.m_CombinedAccepts
+        << ",\"avg_score\":" << cu.m_AvgScore
+        << ",\"compute_ms\":" << cu.m_ComputeMs << '}';
     if (DaemonIsServerProcess())
     {
         out << ",\"daemon_budget\":" << FormatDaemonBudgetSummaryJson(DaemonGetBudgetSnapshot());
@@ -1328,10 +1347,25 @@ auto NoopAllowed(const NoopRequest& request) -> bool
     // cannot be identified. Instance recheck is default-on inside partition() via `.iver` verdict
     // cache; explicit `AGNI_INTERNAL_RECHECK_INSTANCES` `"1"` / `"fault"` forces partition/recheck
     // and disables whole-build noop hits.
+    const auto k_EnvNonEmpty = [](const char* name)
+    {
+        const auto k_Val = TryEnvironmentValue(name).value_or(std::nullopt);
+        return k_Val.has_value() && !k_Val->empty();
+    };
+    const auto k_EnvIsOne = [](const char* name)
+    {
+        const auto k_Val = TryEnvironmentValue(name).value_or(std::nullopt);
+        return k_Val.has_value() && *k_Val == "1";
+    };
+    const bool k_OptInspectionEnv = k_EnvNonEmpty("AGNI_INTERNAL_OPT_REPORT") ||
+                                    k_EnvNonEmpty("AGNI_INTERNAL_EMIT_ASM") ||
+                                    k_EnvNonEmpty("AGNI_INTERNAL_EMIT_OPT_IR") ||
+                                    k_EnvIsOne("AGNI_INTERNAL_EXPLAIN_INLINING") ||
+                                    k_EnvIsOne("AGNI_INTERNAL_EXPLAIN_VECTORIZATION");
     const auto k_Recheck = TryEnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or(std::nullopt).value_or("");
     return !TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT").value_or(std::nullopt) && k_Recheck != "1" &&
            k_Recheck != "fault" && !TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU").value_or(std::nullopt) &&
-           !TryEnvironmentValue("AGNI_INTERNAL_CACHE_FAULT").value_or(std::nullopt) &&
+           !TryEnvironmentValue("AGNI_INTERNAL_CACHE_FAULT").value_or(std::nullopt) && !k_OptInspectionEnv &&
            !IncrementalDisabledByEnvironment() && !request.m_Toolchain.m_LlvmMissing &&
            !request.m_Toolchain.m_LinkerMissing && !request.m_Toolchain.m_Compiler.empty();
 }

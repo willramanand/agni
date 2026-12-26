@@ -248,25 +248,37 @@ auto UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options, boo
     {
         AbortForTest();
     }
-    const auto k_Emitted = EmitObject(built->m_Module,
-                                      {m_FilePlan.m_Triple, m_FilePlan.m_Optimize, true, m_CheckSinksEnabled,
-                                       m_FilePlan.m_AddressSanitizer, m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer,
-                                       LlvmTargetCpu(m_FilePlan.m_Build), LlvmTargetFeatures(m_FilePlan.m_Build),
-                                       m_FileRequest.m_OptLevel, m_FilePlan.m_ThinLto},
-                                      DriverLlvmPool());
-    outcome.m_LlvmPassesMs = k_Emitted.m_LlvmPassesMs;
-    outcome.m_LlvmMcEmitMs = k_Emitted.m_LlvmMcEmitMs;
-    if (k_Emitted.m_Error.empty())
+    const bool k_EmitAsm = !m_FileRequest.m_EmitAsmPath.empty();
+    const bool k_CaptureRemarks = m_FileRequest.m_ExplainInlining || m_FileRequest.m_ExplainVectorization ||
+                                  !m_FileRequest.m_OptimizationReportPath.empty();
+    auto emitted = EmitObject(built->m_Module,
+                              {m_FilePlan.m_Triple, m_FilePlan.m_Optimize, true, m_CheckSinksEnabled,
+                               m_FilePlan.m_AddressSanitizer, m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer,
+                               LlvmTargetCpu(m_FilePlan.m_Build), LlvmTargetFeatures(m_FilePlan.m_Build),
+                               m_FileRequest.m_OptLevel, m_FilePlan.m_ThinLto, k_EmitAsm, m_CaptureOptIr,
+                               k_CaptureRemarks, m_FileRequest.m_ExplainInlining, m_FileRequest.m_ExplainVectorization},
+                              DriverLlvmPool());
+    outcome.m_LlvmPassesMs = emitted.m_LlvmPassesMs;
+    outcome.m_LlvmMcEmitMs = emitted.m_LlvmMcEmitMs;
+    outcome.m_RemarksAvailable = emitted.m_RemarksAvailable;
+    outcome.m_Assembly = std::move(emitted.m_Assembly);
+    outcome.m_OptIr = std::move(emitted.m_OptIr);
+    for (auto& remark : emitted.m_Remarks)
     {
-        if (auto wr = TryWriteWholeFile(m_Staging / ObjectName(cgu), k_Emitted.m_Object); !wr)
+        remark.m_CguIndex = cgu;
+    }
+    outcome.m_OptRemarks = std::move(emitted.m_Remarks);
+    if (emitted.m_Error.empty())
+    {
+        if (auto wr = TryWriteWholeFile(m_Staging / ObjectName(cgu), emitted.m_Object); !wr)
         {
             outcome.m_InternalError = wr.error();
             return false;
         }
-        outcome.m_Digest = ProductDigest(m_Secret, k_Emitted.m_Object);
-        outcome.m_Size = k_Emitted.m_Object.size();
+        outcome.m_Digest = ProductDigest(m_Secret, emitted.m_Object);
+        outcome.m_Size = emitted.m_Object.size();
     }
-    outcome.m_EmitError = k_Emitted.m_Error;
+    outcome.m_EmitError = std::move(emitted.m_Error);
     built.reset();
     outcome.m_ObjectGenerationMs = ElapsedMs(started);
     return outcome.m_EmitError.empty();

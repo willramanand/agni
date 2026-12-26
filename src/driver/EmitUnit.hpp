@@ -6,7 +6,9 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
+#include "backend/llvm/OptReport.hpp"
 #include "base/Digest.hpp"
 #include "ir/Builder.hpp"
 #include "lowering/api/Lower.hpp"
@@ -36,6 +38,10 @@ struct CguOutcome
            m_FastX64Ms = 0;
     Digest m_Digest{};
     std::uint64_t m_Size = 0;
+    std::vector<LlvmOptRemark> m_OptRemarks;
+    bool m_RemarksAvailable = false;
+    std::string m_Assembly;
+    std::string m_OptIr;
 };
 
 struct UnitEmission
@@ -51,6 +57,7 @@ struct UnitEmission
     const Digest& m_Secret;
     bool m_CheckSinksEnabled;
     std::size_t m_CrashCgu;
+    bool m_CaptureOptIr = false;
 
     auto EmitLlvm(std::size_t cgu, const LoweringOptions& options, bool runSlowSpin, CguOutcome& outcome) const -> bool;
 };

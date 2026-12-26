@@ -94,6 +94,10 @@ auto WarmEligibilityReason(const FileRequest& fileRequest, const FilePlan& fileP
     {
         return "emit_artifact";
     }
+    if (fileRequest.WantsOptInspection())
+    {
+        return "opt_report";
+    }
     if (!fileRequest.m_LayoutPath.empty())
     {
         return "layout_dump";

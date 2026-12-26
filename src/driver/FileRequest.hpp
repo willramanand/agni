@@ -29,6 +29,13 @@ struct FileRequest
     // that consume a source file, after handling help, version and capabilities.
     auto ValidateCompilation(Source& source) -> bool;
 
+    [[nodiscard]]
+    auto WantsOptInspection() const -> bool
+    {
+        return !m_OptimizationReportPath.empty() || !m_EmitAsmPath.empty() || !m_EmitOptIrPath.empty() ||
+               m_ExplainInlining || m_ExplainVectorization;
+    }
+
     bool m_Json = false, m_Release = false, m_TraceResources = false, m_ErrorTraces = false, m_EmitLlvm = false,
          m_EmitObj = false, m_DocCheck = false, m_CheckConventions = false, m_LintCheck = false, m_StrictBuild = false,
          m_DenyWarnings = false;
@@ -48,6 +55,11 @@ struct FileRequest
     std::string m_Command, m_Target;
     std::filesystem::path m_Input, m_Output, m_TimingsPath, m_EmitDepsPath, m_ModuleRoot, m_SourcePlanPath, m_DocOut,
         m_StdRoot, m_LayoutPath;
+    std::filesystem::path m_OptimizationReportPath;
+    std::filesystem::path m_EmitAsmPath;
+    std::filesystem::path m_EmitOptIrPath;
+    bool m_ExplainInlining = false;
+    bool m_ExplainVectorization = false;
     FileExport m_FileExport;
     std::filesystem::path m_CacheRoot = std::filesystem::path(".agni") / "compiler";
     // -j: codegen worker threads (D37); 0 = default_workers (one per hardware

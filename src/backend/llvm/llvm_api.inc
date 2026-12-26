@@ -254,5 +254,11 @@ AGNI_LLVM_FN(m_LlvmGetHostCpuName, LLVMGetHostCPUName)
 AGNI_LLVM_FN(m_LlvmGetHostCpuFeatures, LLVMGetHostCPUFeatures)
 // R10.3: ThinLTO bitcode emission.
 AGNI_LLVM_FN(m_LlvmWriteBitcodeToMemoryBuffer, LLVMWriteBitcodeToMemoryBuffer)
+// P07.3: LLVM diagnostic/remark handler for optimization reports.
+AGNI_LLVM_FN(m_LlvmContextSetDiagnosticHandler, LLVMContextSetDiagnosticHandler)
+AGNI_LLVM_FN(m_LlvmContextGetDiagnosticHandler, LLVMContextGetDiagnosticHandler)
+AGNI_LLVM_FN(m_LlvmContextGetDiagnosticContext, LLVMContextGetDiagnosticContext)
+AGNI_LLVM_FN(m_LlvmGetDiagInfoDescription, LLVMGetDiagInfoDescription)
+AGNI_LLVM_FN(m_LlvmGetDiagInfoSeverity, LLVMGetDiagInfoSeverity)
 #undef AGNI_LLVM_FN
 #undef AGNI_LLVM_INIT

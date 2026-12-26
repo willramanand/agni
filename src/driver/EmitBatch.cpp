@@ -5,17 +5,21 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "backend/IrFailure.hpp"
 #include "backend/llvm/Emit.hpp"
 #include "backend/llvm/LlvmApi.hpp"
+#include "backend/llvm/OptReport.hpp"
 #include "backend/llvm/SinkCheck.hpp"
 #include "backend/llvm/Targets.hpp"
 #include "backend/x64/EmitX64.hpp"
@@ -23,6 +27,7 @@
 #include "base/concurrency/WorkerPool.hpp"
 #include "cache/CguKeys.hpp"
 #include "cache/Products.hpp"
+#include "config.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/CguArtifacts.hpp"
@@ -41,7 +46,9 @@
 #include "model/SummaryStale.hpp"
 #include "NativeTools.hpp"
 #include "Noop.hpp"
+#include "partition/CrossUnitCost.hpp"
 #include "partition/Partition.hpp"
+#include "partition/QueryIndex.hpp"
 #include "platform/Crash.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
@@ -108,6 +115,97 @@ auto CguWeight(const FileRequest& fileRequest, const Partition& cgus, std::size_
     }
     return weight;
 }
+
+auto IsDirectoryTarget(const std::filesystem::path& target) -> bool
+{
+    const std::string k_Str = target.string();
+    if (!k_Str.empty() && (k_Str.back() == '/' || k_Str.back() == '\\'))
+    {
+        return true;
+    }
+    std::error_code ec;
+    return std::filesystem::is_directory(target, ec) && !ec;
+}
+
+auto WriteArtifactOutputs(const std::filesystem::path& target, std::size_t cguCount,
+                          const std::vector<CguOutcome>& outcomes, bool isAsm,
+                          std::vector<std::string>& writtenPaths) -> std::expected<void, std::string>
+{
+    namespace Fs = std::filesystem;
+    if (target.empty() || cguCount == 0)
+    {
+        return {};
+    }
+    const std::string_view k_Ext = isAsm ? ".s" : ".ll";
+    const bool k_IsDir = IsDirectoryTarget(target);
+    std::error_code ec;
+    const Fs::path k_Parent = k_IsDir ? target : target.parent_path();
+    if (!k_Parent.empty())
+    {
+        Fs::create_directories(k_Parent, ec);
+        if (ec)
+        {
+            return std::unexpected("cannot create output directory " + k_Parent.string() + ": " + ec.message());
+        }
+    }
+    if (k_IsDir)
+    {
+        for (std::size_t cgu = 0; cgu < cguCount; ++cgu)
+        {
+            const std::string& content = isAsm ? outcomes[cgu].m_Assembly : outcomes[cgu].m_OptIr;
+            if (content.empty())
+            {
+                continue;
+            }
+            const Fs::path k_Path = target / ("cgu-" + std::to_string(cgu) + std::string(k_Ext));
+            if (auto wr = TryWriteWholeFile(k_Path, content); !wr)
+            {
+                return std::unexpected(wr.error());
+            }
+            writtenPaths.push_back(k_Path.string());
+        }
+        return {};
+    }
+    if (cguCount == 1)
+    {
+        const std::string& content = isAsm ? outcomes[0].m_Assembly : outcomes[0].m_OptIr;
+        if (auto wr = TryWriteWholeFile(target, content); !wr)
+        {
+            return std::unexpected(wr.error());
+        }
+        writtenPaths.push_back(target.string());
+        return {};
+    }
+    std::string combined;
+    const Fs::path k_Stem = target.parent_path() / target.stem();
+    for (std::size_t cgu = 0; cgu < cguCount; ++cgu)
+    {
+        const std::string& content = isAsm ? outcomes[cgu].m_Assembly : outcomes[cgu].m_OptIr;
+        if (content.empty())
+        {
+            continue;
+        }
+        Fs::path cguPath = k_Stem;
+        cguPath += ".cgu-" + std::to_string(cgu) + std::string(k_Ext);
+        if (auto wr = TryWriteWholeFile(cguPath, content); !wr)
+        {
+            return std::unexpected(wr.error());
+        }
+        writtenPaths.push_back(cguPath.string());
+        combined += "; === CGU " + std::to_string(cgu) + " ===\n";
+        combined += content;
+        if (combined.back() != '\n')
+        {
+            combined += '\n';
+        }
+    }
+    if (auto wr = TryWriteWholeFile(target, combined); !wr)
+    {
+        return std::unexpected(wr.error());
+    }
+    writtenPaths.push_back(target.string());
+    return {};
+}
 } // namespace
 
 auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& codegenStage) const
@@ -138,6 +236,8 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         m_LibraryHeader.m_AbiSymbol};
     const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
     const bool k_CheckSinksEnabled = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
+    const std::filesystem::path& k_OptIrTarget = fileRequest.m_EmitOptIrPath;
+    const bool k_ForceLlvm = fileRequest.WantsOptInspection();
     // A module LLVM rejects is a compiler bug (E9000): reported with a bounded
     // excerpt, its text (TextSink: the built module discards local names) kept,
     // bounded, as the slot's one failed-module.ll.
@@ -201,8 +301,9 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         options.m_FatalFault = LlvmFatalFault(k_Fault) && cgu == fatalCgu;
         return options;
     };
-    const UnitEmission k_Emission{fileRequest, m_FilePlan,  m_FaultPlan, m_Program,           m_Cgus,  m_Staging,
-                                  m_StagedIr,  m_StagedIrs, m_Secret,    k_CheckSinksEnabled, crashCgu};
+    const UnitEmission k_Emission{fileRequest, m_FilePlan, m_FaultPlan, m_Program,           m_Cgus,
+                                  m_Staging,   m_StagedIr, m_StagedIrs, m_Secret,            k_CheckSinksEnabled,
+                                  crashCgu,    !k_OptIrTarget.empty()};
     const auto k_BuildCgu = [&](std::size_t cgu, bool runSlowSpin)
     {
         return k_Emission.EmitLlvm(cgu, k_OptionsFor(cgu), runSlowSpin, outcomes[cgu]);
@@ -228,7 +329,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         // Phase 5A: partition missed CGUs into fast_x64 candidates vs LLVM CGUs.
         // Run fast_x64 first without touching LLVM-C.dll; any CGU that hits an
         // unsupported construct seamlessly joins `llvm_misses`.
-        const bool k_AllowFast = m_FilePlan.m_BackendKey == "fast" && k_Fault == IrFault::None;
+        const bool k_AllowFast = m_FilePlan.m_BackendKey == "fast" && k_Fault == IrFault::None && !k_ForceLlvm;
         std::vector<std::size_t> fastCandidates;
         std::vector<std::size_t> llvmMisses;
         for (const std::size_t k_Cgu : m_Artifacts.m_Misses)
@@ -525,6 +626,202 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                     std::cerr << "[cache] cgu " << k_Cgu
                               << " fast_x64 fallback -> llvm: " << outcomes[k_Cgu].m_FastFallbackReason << '\n';
                 }
+            }
+        }
+    }
+    if (m_Cgus.m_QueryIndex)
+    {
+        const auto k_Snap = m_Cgus.m_QueryIndex->Snapshot();
+        auto& lq = timings.m_LoweringQueries;
+        lq.m_Mode = k_Snap.m_Mode;
+        lq.m_Functions = k_Snap.m_Functions;
+        lq.m_Edges = k_Snap.m_Edges;
+        lq.m_InlineCallerQueries = k_Snap.m_InlineCallerQueries;
+        lq.m_ClosureSpecQueries = k_Snap.m_ClosureSpecQueries;
+        lq.m_InlineAstWalksAvoided = k_Snap.m_InlineAstWalksAvoided;
+        lq.m_ClosureAstWalksAvoided = k_Snap.m_ClosureAstWalksAvoided;
+        lq.m_FallbackQueries = k_Snap.m_FallbackQueries;
+        lq.m_BuildMs = k_Snap.m_BuildMs;
+    }
+    std::shared_ptr<const CrossUnitCostShadow> localCostShadow;
+    const CrossUnitCostShadow* activeCostShadow = m_Cgus.m_CostShadow.get();
+    if (!activeCostShadow && (!fileRequest.m_OptimizationReportPath.empty() || fileRequest.m_ExplainInlining))
+    {
+        localCostShadow = BuildCrossUnitCostShadow(m_Cgus);
+        activeCostShadow = localCostShadow.get();
+    }
+    if (activeCostShadow)
+    {
+        const auto& sum = activeCostShadow->m_Summary;
+        auto& cu = timings.m_CrossUnitCost;
+        cu.m_Active = sum.m_Active;
+        cu.m_Evaluated = sum.m_Evaluated;
+        cu.m_Agreed = sum.m_Agreed;
+        cu.m_ByteOnlyAccepts = sum.m_ByteOnlyAccepts;
+        cu.m_StructuralOnlyAccepts = sum.m_StructuralOnlyAccepts;
+        cu.m_CombinedAccepts = sum.m_CombinedAccepts;
+        cu.m_AvgScore = sum.m_AvgScore;
+        cu.m_ComputeMs = sum.m_ComputeMs;
+    }
+    if (fileRequest.WantsOptInspection() || !k_OptIrTarget.empty())
+    {
+        OptReportPayload payload;
+        payload.m_CompilerVersion = AGNI_COMPILER_VERSION;
+        payload.m_LlvmVersion = AGNI_LLVM_VERSION;
+        if (NativeTools::IsLlvmMapped())
+        {
+            if (const auto k_ApiRes = TryGetLlvmApi(); k_ApiRes && (*k_ApiRes)->m_LlvmGetVersion)
+            {
+                unsigned maj = 0;
+                unsigned min = 0;
+                unsigned pat = 0;
+                (*k_ApiRes)->m_LlvmGetVersion(&maj, &min, &pat);
+                payload.m_LlvmVersion =
+                    std::to_string(maj) + '.' + std::to_string(min) + '.' + std::to_string(pat);
+            }
+        }
+        payload.m_TargetTriple = m_FilePlan.m_Triple ? std::string(m_FilePlan.m_Triple) : std::string();
+        payload.m_Cpu = LlvmTargetCpu(m_FilePlan.m_Build);
+        payload.m_Features = LlvmTargetFeatures(m_FilePlan.m_Build);
+        payload.m_OptLevel = fileRequest.m_OptLevel;
+        payload.m_Optimize = m_FilePlan.m_Optimize;
+        payload.m_LtoMode = m_FilePlan.m_LtoKey.empty() ? std::string("off") : m_FilePlan.m_LtoKey;
+        payload.m_ProfileProvenance =
+            fileRequest.m_Profile.empty() ? (fileRequest.m_Release ? "release" : "dev") : fileRequest.m_Profile;
+        payload.m_ExplainInlining = fileRequest.m_ExplainInlining;
+        payload.m_ExplainVectorization = fileRequest.m_ExplainVectorization;
+        if (!fileRequest.m_EmitAsmPath.empty())
+        {
+            if (auto wr = WriteArtifactOutputs(fileRequest.m_EmitAsmPath, k_CguCount, outcomes, true,
+                                               payload.m_AsmOutputs);
+                !wr)
+            {
+                fatalScope.reset();
+                crashGuard.reset();
+                RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0}, source.Locate({0, 0})});
+                return {};
+            }
+        }
+        if (!k_OptIrTarget.empty())
+        {
+            if (auto wr = WriteArtifactOutputs(k_OptIrTarget, k_CguCount, outcomes, false, payload.m_OptIrOutputs); !wr)
+            {
+                fatalScope.reset();
+                crashGuard.reset();
+                RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0}, source.Locate({0, 0})});
+                return {};
+            }
+        }
+        if (fileRequest.WantsOptInspection())
+        {
+            if (m_Cgus.m_QueryIndex)
+            {
+                const auto k_Snap = m_Cgus.m_QueryIndex->Snapshot();
+                AgniOptDecision queryDecision;
+                queryDecision.m_Stage = "lowering_query";
+                queryDecision.m_Pass = "query_index";
+                queryDecision.m_Decision = k_Snap.m_Mode;
+                queryDecision.m_Evidence = "functions=" + std::to_string(k_Snap.m_Functions) +
+                                           " edges=" + std::to_string(k_Snap.m_Edges) +
+                                           " inline_walks_avoided=" + std::to_string(k_Snap.m_InlineAstWalksAvoided) +
+                                           " closure_walks_avoided=" +
+                                           std::to_string(k_Snap.m_ClosureAstWalksAvoided) +
+                                           " fallback=" + std::to_string(k_Snap.m_FallbackQueries);
+                payload.m_AgniDecisions.push_back(std::move(queryDecision));
+            }
+            if (activeCostShadow)
+            {
+                for (const auto& entry : activeCostShadow->m_Entries)
+                {
+                    AgniOptDecision costDecision;
+                    costDecision.m_Stage = "cross_unit_cost";
+                    costDecision.m_Pass = "cross_unit_inline";
+                    costDecision.m_Function = entry.m_LinkName;
+                    costDecision.m_Decision = entry.m_BytePolicyAccepts ? "byte_accept" : "byte_reject";
+                    costDecision.m_Evidence =
+                        "structural_accept=" + std::string(entry.m_StructuralPolicyAccepts ? "true" : "false") +
+                        " combined_accept=" + std::string(entry.m_CombinedPolicyAccepts ? "true" : "false") +
+                        " bytes=" + std::to_string(entry.m_SourceBytes) +
+                        " score=" + std::to_string(entry.m_Score.m_TotalScore) +
+                        " benefit=" + std::to_string(entry.m_Score.m_BenefitScore);
+                    costDecision.m_CostEstimate = static_cast<int64_t>(entry.m_Score.m_TotalScore);
+                    payload.m_AgniDecisions.push_back(std::move(costDecision));
+                }
+            }
+            bool anyRemarksAvailable = false;
+            for (std::size_t cgu = 0; cgu < k_CguCount; ++cgu)
+            {
+                const auto& outcome = outcomes[cgu];
+                AgniOptDecision backendDecision;
+                backendDecision.m_Stage = "cgu_backend";
+                backendDecision.m_Pass = outcome.m_FastUsed ? "fast_x64" : "llvm";
+                backendDecision.m_Function = "cgu-" + std::to_string(cgu);
+                backendDecision.m_Decision = outcome.m_FastUsed ? "selected_fast" : "selected_llvm";
+                backendDecision.m_Evidence =
+                    k_ForceLlvm ? std::string("forced_opt_inspection") : outcome.m_FastFallbackReason;
+                payload.m_AgniDecisions.push_back(std::move(backendDecision));
+                if (outcome.m_RemarksAvailable)
+                {
+                    anyRemarksAvailable = true;
+                }
+                for (const auto& remark : outcome.m_OptRemarks)
+                {
+                    payload.m_LlvmRemarks.push_back(remark);
+                }
+            }
+            payload.m_LlvmRemarksAvailable = anyRemarksAvailable;
+            if (!m_FilePlan.m_Optimize)
+            {
+                payload.m_LlvmRemarksStatus = "unavailable_at_o0";
+            }
+            else if (anyRemarksAvailable)
+            {
+                payload.m_LlvmRemarksStatus = "captured";
+            }
+            else if (!fileRequest.m_ExplainInlining && !fileRequest.m_ExplainVectorization &&
+                     fileRequest.m_OptimizationReportPath.empty())
+            {
+                payload.m_LlvmRemarksStatus = "not_requested";
+            }
+            else
+            {
+                payload.m_LlvmRemarksStatus = "unavailable";
+            }
+            if (!fileRequest.m_OptimizationReportPath.empty())
+            {
+                std::error_code dirEc;
+                const auto k_ReportParent = fileRequest.m_OptimizationReportPath.parent_path();
+                if (!k_ReportParent.empty())
+                {
+                    std::filesystem::create_directories(k_ReportParent, dirEc);
+                    if (dirEc)
+                    {
+                        fatalScope.reset();
+                        crashGuard.reset();
+                        RecordFailure(source,
+                                      Diagnostic{"E9000",
+                                                 "cannot create optimization report directory " +
+                                                     k_ReportParent.string() + ": " + dirEc.message(),
+                                                 {0, 0},
+                                                 source.Locate({0, 0})});
+                        return {};
+                    }
+                }
+                if (auto wr =
+                        TryWriteWholeFile(fileRequest.m_OptimizationReportPath, FormatOptimizationReportJson(payload));
+                    !wr)
+                {
+                    fatalScope.reset();
+                    crashGuard.reset();
+                    RecordFailure(source, Diagnostic{"E9000", wr.error(), {0, 0}, source.Locate({0, 0})});
+                    return {};
+                }
+            }
+            if ((fileRequest.m_ExplainInlining || fileRequest.m_ExplainVectorization) &&
+                fileRequest.m_OptimizationReportPath.empty() && !fileRequest.m_Json)
+            {
+                const Progress::Hold k_Quiet;
+                std::cerr << FormatOptimizationExplainText(payload);
             }
         }
     }

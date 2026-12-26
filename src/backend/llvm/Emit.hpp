@@ -4,6 +4,9 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
+
+#include "backend/llvm/OptReport.hpp"
 
 namespace Agni
 {
@@ -38,12 +41,22 @@ struct EmitOptions
     // LLVMWriteBitcodeToMemoryBuffer instead of a native object (only when
     // `optimize` is true).
     bool m_ThinLto = false;
+    // P07.3: optional assembly capture, post-pass IR capture, and LLVM remark collection.
+    bool m_EmitAsm = false;
+    bool m_CaptureOptIr = false;
+    bool m_CaptureRemarks = false;
+    bool m_ExplainInlining = false;
+    bool m_ExplainVectorization = false;
 };
 struct EmitResult
 {
     std::string m_Object, m_Error; // error non-empty -> object empty
     double m_LlvmPassesMs = 0.0;
     double m_LlvmMcEmitMs = 0.0;
+    std::string m_Assembly;
+    std::string m_OptIr;
+    std::vector<LlvmOptRemark> m_Remarks;
+    bool m_RemarksAvailable = false;
 };
 // The application chooses pool limits and whether to observe a cache hit.
 // The callback is used synchronously and never stored in the pool.

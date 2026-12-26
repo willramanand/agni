@@ -412,6 +412,18 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     {
         return k_FinishVerify(k_Fail("E0005", "layout report must not overwrite an input source"));
     }
+    if (!m_FileRequest.m_OptimizationReportPath.empty() && outputGuard.Protects(m_FileRequest.m_OptimizationReportPath))
+    {
+        return k_FinishVerify(k_Fail("E0005", "optimization report must not overwrite an input source"));
+    }
+    if (!m_FileRequest.m_EmitAsmPath.empty() && outputGuard.Protects(m_FileRequest.m_EmitAsmPath))
+    {
+        return k_FinishVerify(k_Fail("E0005", "assembly output must not overwrite an input source"));
+    }
+    if (!m_FileRequest.m_EmitOptIrPath.empty() && outputGuard.Protects(m_FileRequest.m_EmitOptIrPath))
+    {
+        return k_FinishVerify(k_Fail("E0005", "optimized IR output must not overwrite an input source"));
+    }
     if (!warm.m_Reused)
     {
         if (auto fnPlan = summaryPlan.PrepareFnReuse(m_FileRequest, filePlan, buildIdentity, inputProbe, program,
@@ -554,7 +566,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         return k_Fail("E9000", *stagingScope->m_Error);
     }
     const auto& staging = *stagingScope;
-    const bool k_UseStore = k_Fault == IrFault::None && !m_FileRequest.m_EmitLlvm;
+    const bool k_UseStore = k_Fault == IrFault::None && !m_FileRequest.m_EmitLlvm && !m_FileRequest.WantsOptInspection();
     auto cacheSecret = CacheState::ResolveSecret(m_FileRequest, inputProbe, snapshots, k_UseStore);
     if (!cacheSecret)
     {

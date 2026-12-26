@@ -39,8 +39,9 @@ NoopProbe::NoopProbe(const FileRequest& fileRequest, const NoopRequest& request,
     timings.RecordReason("check_eligibility", k_IsCheck ? "check_command" : "non_check");
     const bool k_InputFastPath =
         !k_NoopChecked && !fileRequest.m_NoIncremental && !k_IsCheck && !fileRequest.m_EmitLlvm &&
-        !fileRequest.m_EmitObj && fileRequest.m_LayoutPath.empty() && fileRequest.m_PanicGate.m_Entries.empty() &&
-        fileRequest.m_PanicGate.m_AllowlistPath.empty() && fault == IrFault::None && NoopAllowed(request);
+        !fileRequest.m_EmitObj && !fileRequest.WantsOptInspection() && fileRequest.m_LayoutPath.empty() &&
+        fileRequest.m_PanicGate.m_Entries.empty() && fileRequest.m_PanicGate.m_AllowlistPath.empty() &&
+        fault == IrFault::None && NoopAllowed(request);
     std::string noopExplain;
     m_Hit = k_InputFastPath ? CheckNoop(request, timings, m_SecretValue, m_EntryRead,
                                         fileRequest.m_ExplainCache ? &noopExplain : nullptr)

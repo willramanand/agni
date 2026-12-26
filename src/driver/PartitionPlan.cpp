@@ -25,12 +25,14 @@
 #include "model/Unit.hpp"
 #include "partition/BodySharing.hpp"
 #include "partition/CodegenUnits.hpp"
+#include "partition/CrossUnitCost.hpp"
 #include "partition/InstanceCounters.hpp"
 #include "partition/InstanceMemo.hpp"
 #include "partition/InstancePlan.hpp"
 #include "partition/Instantiator.hpp"
 #include "partition/Memo.hpp"
 #include "partition/Partition.hpp"
+#include "partition/QueryIndex.hpp"
 #include "partition/Reachability.hpp"
 #include "platform/Environment.hpp"
 #include "source/SourceFile.hpp"
@@ -38,6 +40,23 @@
 
 namespace Agni
 {
+namespace
+{
+void PopulatePartitionAnalysis(Partition& result)
+{
+    const auto k_Mode = ParseQueryIndexMode();
+    const auto k_DetailEnv = TryEnvironmentValue("AGNI_INTERNAL_TIMINGS_DETAIL");
+    const bool k_DetailActive = k_DetailEnv && *k_DetailEnv && **k_DetailEnv == "1";
+    const auto k_OptReportEnv = TryEnvironmentValue("AGNI_INTERNAL_OPT_REPORT");
+    const bool k_OptReportActive = k_OptReportEnv && *k_OptReportEnv && !(*k_OptReportEnv)->empty();
+    const bool k_CollectStats = k_DetailActive || k_OptReportActive || k_Mode == QueryIndexMode::Verify;
+    result.m_QueryIndex = PartitionQueryIndex::Build(result, k_Mode, k_CollectStats);
+    if (ParseCostModelMode() == CostModelMode::Shadow || k_OptReportActive)
+    {
+        result.m_CostShadow = BuildCrossUnitCostShadow(result);
+    }
+}
+} // namespace
 
 auto PlanPartition(Program& program, int optLevel) -> Partition
 {
@@ -148,6 +167,7 @@ auto TryPlanPartition(Program& program, int optLevel, const ReachabilityOptions&
                         {
                             const auto k_T3 = std::chrono::steady_clock::now();
                             PopulateMemoryNames(program, result);
+                            PopulatePartitionAnalysis(result);
                             const auto k_T4 = std::chrono::steady_clock::now();
                             if (k_TraceMemo)
                             {
@@ -238,6 +258,7 @@ auto TryPlanPartition(Program& program, int optLevel, const ReachabilityOptions&
         IndexPlacedInstances(result);
     }
     PopulateMemoryNames(program, result);
+    PopulatePartitionAnalysis(result);
     if (ResolveGenericBodySharingMode() != GenericBodySharingMode::Off && plan && plan->m_Instantiator)
     {
         const auto k_Sharing = AnalyzePartitionBodySharing(program, result, plan->m_Instantiator->m_Templates,

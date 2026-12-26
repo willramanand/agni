@@ -99,6 +99,29 @@ struct ProcessMemorySample
     uint64_t m_WorkingSetBytes = 0;
 };
 auto SampleProcessMemory() -> ProcessMemorySample;
+struct LoweringQueryTelemetry
+{
+    std::string m_Mode = "use";
+    uint64_t m_Functions = 0;
+    uint64_t m_Edges = 0;
+    uint64_t m_InlineCallerQueries = 0;
+    uint64_t m_ClosureSpecQueries = 0;
+    uint64_t m_InlineAstWalksAvoided = 0;
+    uint64_t m_ClosureAstWalksAvoided = 0;
+    uint64_t m_FallbackQueries = 0;
+    double m_BuildMs = 0.0;
+};
+struct CrossUnitCostTelemetry
+{
+    bool m_Active = false;
+    uint64_t m_Evaluated = 0;
+    uint64_t m_Agreed = 0;
+    uint64_t m_ByteOnlyAccepts = 0;
+    uint64_t m_StructuralOnlyAccepts = 0;
+    uint64_t m_CombinedAccepts = 0;
+    uint64_t m_AvgScore = 0;
+    double m_ComputeMs = 0.0;
+};
 // The --timings report (schema 0.2): stages, counters, cache hit, LLVM mapped. P2 a0
 // (additive): `total_ms` = origin to report, `untimed_ms` = total minus the top-level stages.
 struct Timings
@@ -132,6 +155,9 @@ struct Timings
     SpecializationStats m_Generics;
     // P06: dependency snapshot telemetry (emitted only inside DetailJson).
     SnapshotTelemetry m_Snapshots;
+    // P07: lowering query index and cross-unit cost shadow telemetry (emitted only inside DetailJson).
+    LoweringQueryTelemetry m_LoweringQueries;
+    CrossUnitCostTelemetry m_CrossUnitCost;
     bool m_Hit = false;
     // Where `total_ms` starts: construction, or the project driver's start (adopt_driver_origin).
     std::chrono::steady_clock::time_point m_Origin = std::chrono::steady_clock::now();

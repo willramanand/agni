@@ -11,9 +11,11 @@
 #include "model/StorageLayout.hpp"
 #include "model/Type.hpp"
 #include "partition/CrossUnit.hpp"
+#include "partition/QueryIndex.hpp"
 #include "Target.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
@@ -133,7 +135,7 @@ auto ReferentLayout(const Program& program, const Type& element) -> struct Stora
     }
     return false;
 }
-auto CalledByInlineFunction(const Partition& partition, const Function& closure) -> bool
+auto CalledByInlineFunctionLegacy(const Partition& partition, const Function& closure) -> bool
 {
     if (!closure.m_Closure || !closure.m_InlineHint.empty() || closure.m_LinkName.empty())
     {
@@ -159,6 +161,45 @@ auto CalledByInlineFunction(const Partition& partition, const Function& closure)
         }
     }
     return false;
+}
+auto CalledByInlineFunction(const Partition& partition, const Function& closure) -> bool
+{
+    if (!closure.m_Closure || !closure.m_InlineHint.empty() || closure.m_LinkName.empty())
+    {
+        return false;
+    }
+    if (partition.m_QueryIndex && partition.m_QueryIndex->m_Mode != QueryIndexMode::Off)
+    {
+        const auto& index = *partition.m_QueryIndex;
+        if (index.m_CollectStats)
+        {
+            index.m_InlineCallerQueries.fetch_add(1, std::memory_order_relaxed);
+        }
+        const bool k_Indexed = index.IsCalledByInline(closure.m_LinkName);
+        if (index.m_Mode == QueryIndexMode::Verify)
+        {
+            const bool k_Legacy = CalledByInlineFunctionLegacy(partition, closure);
+            if (k_Indexed != k_Legacy)
+            {
+                std::fprintf(stderr,
+                             "internal error: QueryIndex mismatch for CalledByInlineFunction(%s): "
+                             "indexed=%d legacy=%d\n",
+                             closure.m_LinkName.c_str(), static_cast<int>(k_Indexed), static_cast<int>(k_Legacy));
+                std::abort();
+            }
+            return k_Indexed;
+        }
+        if (index.m_CollectStats)
+        {
+            index.m_InlineAstWalksAvoided.fetch_add(1, std::memory_order_relaxed);
+        }
+        return k_Indexed;
+    }
+    if (partition.m_QueryIndex && partition.m_QueryIndex->m_CollectStats)
+    {
+        partition.m_QueryIndex->m_FallbackQueries.fetch_add(1, std::memory_order_relaxed);
+    }
+    return CalledByInlineFunctionLegacy(partition, closure);
 }
 } // namespace
 

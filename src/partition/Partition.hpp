@@ -19,6 +19,8 @@ namespace Agni
 struct Function;
 struct Constant;
 struct GlobalDeclaration;
+struct PartitionQueryIndex;
+struct CrossUnitCostShadow;
 
 // Phase 3A: deterministic per-CGU clone budget & callee-size thresholds for O2
 // `cross_unit_inline`. Prevents quadratic IR copy fanout across large
@@ -195,6 +197,8 @@ struct Partition
     // (shared read-only by every CGU's lowering Backend instead of rebuilding per
     // CGU).
     std::unordered_set<std::string_view> m_MemoryNames;
+    std::shared_ptr<const PartitionQueryIndex> m_QueryIndex;
+    std::shared_ptr<const CrossUnitCostShadow> m_CostShadow;
 };
 
 } // namespace Agni
