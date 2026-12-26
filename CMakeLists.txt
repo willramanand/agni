@@ -9,13 +9,35 @@ function(agni_host_core target)
   get_target_property(_type ${target} TYPE)
   if(_type STREQUAL "EXECUTABLE")
     target_compile_features(${target} PRIVATE cxx_std_23)
+    set(_link_scope PRIVATE)
   else()
     target_compile_features(${target} PUBLIC cxx_std_23)
+    set(_link_scope PUBLIC)
   endif()
   set_target_properties(${target} PROPERTIES
     CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
   target_compile_options(${target} PRIVATE
     -fno-exceptions -fno-rtti -Wall -Wextra -Wconversion -Wshadow -Wswitch-enum -Werror)
+  if(AGNI_HOST_PGO_MODE STREQUAL "GENERATE")
+    target_compile_options(${target} PRIVATE "-fprofile-generate=${AGNI_HOST_PGO_DIR_NORMALIZED}")
+    target_link_options(${target} ${_link_scope} "-fprofile-generate=${AGNI_HOST_PGO_DIR_NORMALIZED}")
+  elseif(AGNI_HOST_PGO_MODE STREQUAL "USE")
+    target_compile_options(${target} PRIVATE
+      "-fprofile-use=${AGNI_HOST_PGO_PROFILE_NORMALIZED}"
+      -Wno-profile-instr-unprofiled
+      -Wno-profile-instr-out-of-date
+      -Wno-error=backend-plugin)
+    target_link_options(${target} ${_link_scope} "-fprofile-use=${AGNI_HOST_PGO_PROFILE_NORMALIZED}")
+  endif()
+  if(AGNI_HOST_LTO STREQUAL "THIN")
+    target_compile_options(${target} PRIVATE -flto=thin)
+    target_link_options(${target} ${_link_scope} -flto=thin)
+    if(WIN32)
+      target_link_options(${target} ${_link_scope} -fuse-ld=lld)
+    elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND AGNI_SELECTED_LLD)
+      target_link_options(${target} ${_link_scope} "--ld-path=${AGNI_SELECTED_LLD}")
+    endif()
+  endif()
 endfunction()
 
 include(cmake/Toolchain.cmake)

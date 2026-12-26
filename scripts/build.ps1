@@ -2,6 +2,10 @@ param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Debug',
     [string]$PythonExecutable,
     [string]$BuildDirectory,
+    [ValidateSet('Off','Generate','Use')][string]$PgoMode = 'Off',
+    [string]$PgoDir,
+    [string]$PgoProfile,
+    [ValidateSet('Off','Thin')][string]$HostLto = 'Off',
     [switch]$SkipTests
 )
 $ErrorActionPreference = 'Stop'
@@ -28,7 +32,19 @@ else {
 }
 $buildPath = Join-Path $repoPath ('build' + $(if ($Configuration -eq 'Release') {'-release'} else {''}))
 if ($BuildDirectory) { $buildPath = $BuildDirectory }
-& cmake -S $repoPath -B $buildPath -G Ninja "-DCMAKE_CXX_COMPILER=$clangPath" "-DAGNI_LLVM_VERSION=$llvmVersion" "-DCMAKE_BUILD_TYPE=$Configuration" @pythonOptions
+$pgoOptions = @(
+    "-DAGNI_HOST_PGO_MODE=$($PgoMode.ToUpperInvariant())",
+    "-DAGNI_HOST_LTO=$($HostLto.ToUpperInvariant())"
+)
+if ($PgoDir -or $PgoMode -eq 'Generate') {
+    $normalizedPgoDir = if ($PgoDir) { $PgoDir.Replace('\', '/') } else { '' }
+    $pgoOptions += "-DAGNI_HOST_PGO_DIR=$normalizedPgoDir"
+}
+if ($PgoProfile -or $PgoMode -eq 'Use') {
+    $normalizedPgoProfile = if ($PgoProfile) { $PgoProfile.Replace('\', '/') } else { '' }
+    $pgoOptions += "-DAGNI_HOST_PGO_PROFILE=$normalizedPgoProfile"
+}
+& cmake -S $repoPath -B $buildPath -G Ninja "-DCMAKE_CXX_COMPILER=$clangPath" "-DAGNI_LLVM_VERSION=$llvmVersion" "-DCMAKE_BUILD_TYPE=$Configuration" @pythonOptions @pgoOptions
 if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed.' }
 & cmake --build $buildPath
 if ($LASTEXITCODE -ne 0) { throw 'Compiler build failed.' }

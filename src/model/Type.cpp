@@ -2,12 +2,14 @@
 
 #include <algorithm>
 #include <bit>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -104,14 +106,24 @@ auto TypeTable() -> TypeTable&
 template <class Build>
 auto Interned(const TypeKey& key, Build build) -> Type
 {
-    const auto k_Found = TypeTable().m_Composites.find(key);
-    if (k_Found != TypeTable().m_Composites.end())
+    auto& table = TypeTable();
+    const auto k_Found = table.m_Composites.find(key);
+    if (k_Found != table.m_Composites.end())
     {
         return k_Found->second;
     }
     Type made = build();
-    TypeTable().m_NameBytes += made.m_Name.Size();
-    return TypeTable().m_Composites.emplace(key, std::move(made)).first->second;
+    table.m_NameBytes += made.m_Name.Size();
+    return table.m_Composites.emplace(key, std::move(made)).first->second;
+}
+void AppendUnsigned(std::string& out, uint64_t value)
+{
+    char buffer[24];
+    const auto [k_End, k_Ec] = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    if (k_Ec == std::errc{})
+    {
+        out.append(buffer, static_cast<size_t>(k_End - buffer));
+    }
 }
 } // namespace
 auto InternedTypeNameBytes() -> size_t
@@ -138,24 +150,36 @@ auto IsConstArgument(const Type& t) -> bool
 
 auto CanonicalType(const TypeName& name) -> Type
 {
-    auto found = TypeTable().m_Primitives.find(name.MemoKey());
-    if (found == TypeTable().m_Primitives.end())
+    auto& primitives = TypeTable().m_Primitives;
+    auto found = primitives.find(name.MemoKey());
+    if (found == primitives.end())
     {
-        found = TypeTable().m_Primitives.emplace(name.MemoKey(), Type{name}).first;
+        found = primitives.emplace(name.MemoKey(), Type{name}).first;
     }
     return found->second;
 }
 auto Type::SimdOf(const Type& lane, uint64_t lanes) -> Type
 {
-    const std::string k_Spelled = "Simd<" + lane.m_Name.Str() + ", " + std::to_string(lanes) + ">";
-    const TypeName k_KeyName(k_Spelled);
-    auto found = TypeTable().m_Primitives.find(k_KeyName.MemoKey());
-    if (found == TypeTable().m_Primitives.end())
+    char lanesBuffer[24];
+    const auto [k_End, k_Ec] = std::to_chars(lanesBuffer, lanesBuffer + sizeof(lanesBuffer), lanes);
+    const std::string_view k_Lanes(lanesBuffer, k_Ec == std::errc{} ? static_cast<size_t>(k_End - lanesBuffer) : 0);
+    const std::string& laneName = lane.m_Name.Str();
+    std::string spelled;
+    spelled.reserve(5 + laneName.size() + 2 + k_Lanes.size() + 1);
+    spelled.append("Simd<", 5);
+    spelled.append(laneName);
+    spelled.append(", ", 2);
+    spelled.append(k_Lanes);
+    spelled.push_back('>');
+    const TypeName k_KeyName(spelled);
+    auto& primitives = TypeTable().m_Primitives;
+    auto found = primitives.find(k_KeyName.MemoKey());
+    if (found == primitives.end())
     {
         Type made{k_KeyName};
         made.m_Element = std::make_shared<const Type>(CanonicalType(lane.m_Name));
         made.m_Length = lanes;
-        found = TypeTable().m_Primitives.emplace(k_KeyName.MemoKey(), std::move(made)).first;
+        found = primitives.emplace(k_KeyName.MemoKey(), std::move(made)).first;
     }
     return found->second;
 }
@@ -325,7 +349,11 @@ void AppendParameterKey(std::string& name, const Type& type, std::string_view ow
         {
             scope.remove_prefix(owner.size() + 1);
         }
-        name.append("@{").append(scope).append(":").append(std::to_string(k_Bits)).append("}");
+        name.append("@{", 2);
+        name.append(scope);
+        name.push_back(':');
+        AppendUnsigned(name, k_Bits);
+        name.push_back('}');
         return;
     }
     if (type.m_Element)
@@ -351,12 +379,17 @@ auto Type::MakeResult(Type value, Type error) -> Type
     // result_shape registers the payloads by this name before any enclosing
     // instance is formed. Both the explicit Result<T, E> and the T fails E
     // spelling come here.
-    std::string name = "Result<" + value.m_Name;
+    const std::string& valueName = value.m_Name.Str();
+    const std::string& errorName = error.m_Name.Str();
+    std::string name;
+    name.reserve(7 + valueName.size() + 1 + errorName.size() + 1);
+    name.append("Result<", 7);
+    name.append(valueName);
     AppendParameterKey(name, value);
-    name += ',';
-    name += error.m_Name.Str();
+    name.push_back(',');
+    name.append(errorName);
     AppendParameterKey(name, error);
-    name += '>';
+    name.push_back('>');
     result.m_Name = name;
     result.m_Element = std::make_shared<const Type>(std::move(value));
     result.m_Error = std::make_shared<const Type>(std::move(error));
@@ -370,13 +403,39 @@ auto Type::MakeArray(Type element, uint64_t length, std::string_view lengthText)
     result.m_Form = Form::Array;
     result.m_Length = length;
     result.m_LengthText = lengthText;
-    const std::string k_Count =
-        result.m_LengthText.Empty() && length != k_Unsized ? std::to_string(length) : result.m_LengthText.Str();
-    result.m_Name = (element.m_Form == Form::Optional || element.Reference() || element.m_Form == Form::Owner ||
-                             element.m_Form == Form::FnPointer
-                         ? '(' + element.m_Name + ')'
-                         : element.m_Name.Str()) +
-                    '[' + (length == k_Unsized ? std::string{} : k_Count) + ']';
+    char countBuffer[24];
+    std::string_view countView;
+    if (length != k_Unsized)
+    {
+        if (result.m_LengthText.Empty())
+        {
+            const auto [k_End, k_Ec] = std::to_chars(countBuffer, countBuffer + sizeof(countBuffer), length);
+            countView =
+                std::string_view(countBuffer, k_Ec == std::errc{} ? static_cast<size_t>(k_End - countBuffer) : 0);
+        }
+        else
+        {
+            countView = result.m_LengthText.Str();
+        }
+    }
+    const bool k_Group = element.m_Form == Form::Optional || element.Reference() || element.m_Form == Form::Owner ||
+                         element.m_Form == Form::FnPointer;
+    const std::string& elemName = element.m_Name.Str();
+    std::string name;
+    name.reserve((k_Group ? 2 : 0) + elemName.size() + 1 + countView.size() + 1);
+    if (k_Group)
+    {
+        name.push_back('(');
+    }
+    name.append(elemName);
+    if (k_Group)
+    {
+        name.push_back(')');
+    }
+    name.push_back('[');
+    name.append(countView);
+    name.push_back(']');
+    result.m_Name = name;
     result.m_Element = std::make_shared<const Type>(std::move(element));
     return result;
 }
@@ -384,34 +443,67 @@ auto Type::MakeComposite(Form form, Type element) -> Type
 {
     Type result;
     result.m_Form = form;
+    std::string name;
     if ((form == Form::SharedReference || form == Form::MutableReference) && element.m_Form == Form::Array &&
         element.m_Length == k_Unsized)
     {
-        result.m_Name = (form == Form::SharedReference ? "Slice<" : "SliceMut<") + element.m_Element->m_Name + '>';
+        const std::string_view k_Prefix = form == Form::SharedReference ? "Slice<" : "SliceMut<";
+        const std::string& inner = element.m_Element->m_Name.Str();
+        name.reserve(k_Prefix.size() + inner.size() + 1);
+        name.append(k_Prefix);
+        name.append(inner);
+        name.push_back('>');
     }
     else if (form == Form::Optional)
     {
-        result.m_Name = element.m_Form == Form::Optional || element.m_Form == Form::ConstPointer ||
-                                element.m_Form == Form::FnPointer
-                            ? '(' + element.m_Name + ")?"
-                            : element.m_Name + '?';
+        const bool k_Group = element.m_Form == Form::Optional || element.m_Form == Form::ConstPointer ||
+                             element.m_Form == Form::FnPointer;
+        const std::string& inner = element.m_Name.Str();
+        name.reserve((k_Group ? 2 : 0) + inner.size() + 1);
+        if (k_Group)
+        {
+            name.push_back('(');
+        }
+        name.append(inner);
+        if (k_Group)
+        {
+            name.push_back(')');
+        }
+        name.push_back('?');
     }
     else if (form == Form::Pointer || form == Form::ConstPointer)
     {
         // `T*`, `const T*`; `const` qualifies the innermost pointee (spec grammar
         // notes).
+        const std::string_view k_Prefix = form == Form::ConstPointer ? "const " : "";
         const bool k_Group = element.m_Form == Form::Optional || element.Reference() || element.m_Form == Form::Owner ||
                              (form == Form::ConstPointer && element.Pointer());
-        result.m_Name = std::string(form == Form::ConstPointer ? "const " : "") +
-                        (k_Group ? '(' + element.m_Name + ')' : element.m_Name.Str()) + '*';
+        const std::string& inner = element.m_Name.Str();
+        name.reserve(k_Prefix.size() + (k_Group ? 2 : 0) + inner.size() + 1);
+        name.append(k_Prefix);
+        if (k_Group)
+        {
+            name.push_back('(');
+        }
+        name.append(inner);
+        if (k_Group)
+        {
+            name.push_back(')');
+        }
+        name.push_back('*');
     }
     else
     {
-        result.m_Name = std::string(form == Form::SharedReference    ? "&("
-                                    : form == Form::MutableReference ? "&mut ("
-                                                                     : "own (") +
-                        element.m_Name + ')';
+        const std::string_view k_Prefix = form == Form::SharedReference    ? "&("
+                                          : form == Form::MutableReference ? "&mut ("
+                                                                           : "own (";
+        const std::string& inner = element.m_Name.Str();
+        name.reserve(k_Prefix.size() + inner.size() + 1);
+        name.append(k_Prefix);
+        name.append(inner);
+        name.push_back(')');
     }
+    result.m_Name = name;
     result.m_Element = std::make_shared<const Type>(std::move(element));
     return result;
 }
@@ -430,19 +522,50 @@ auto Type::FunctionPointer(std::vector<Type> params, Type result, bool cAbi, boo
 {
     Type made;
     made.m_Form = Form::FnPointer;
-    std::string name = cAbi ? std::string("extern ") + Agni::AbiName(abi) + " fn(" : "fn(";
+    const std::string_view k_AbiName = cAbi ? std::string_view(Agni::AbiName(abi)) : std::string_view{};
+    const bool k_HasResult = result.m_Name != "void";
+    size_t nameSize = (cAbi ? 7 + k_AbiName.size() + 4 : 3) + 1; // prefix + ')'
     for (size_t i = 0; i < params.size(); ++i)
     {
-        name += (i ? "," : "") + params[i].m_Name;
+        nameSize += (i != 0 ? 1 : 0) + params[i].m_Name.Size();
     }
     if (variadic)
     {
-        name += params.empty() ? "..." : ",...";
+        nameSize += params.empty() ? 3 : 4;
     }
-    name += ')';
-    if (result.m_Name != "void")
+    if (k_HasResult)
     {
-        name += ':' + result.m_Name;
+        nameSize += 1 + result.m_Name.Size();
+    }
+    std::string name;
+    name.reserve(nameSize);
+    if (cAbi)
+    {
+        name.append("extern ", 7);
+        name.append(k_AbiName);
+        name.append(" fn(", 4);
+    }
+    else
+    {
+        name.append("fn(", 3);
+    }
+    for (size_t i = 0; i < params.size(); ++i)
+    {
+        if (i != 0)
+        {
+            name.push_back(',');
+        }
+        name.append(params[i].m_Name.Str());
+    }
+    if (variadic)
+    {
+        name.append(params.empty() ? "..." : ",...");
+    }
+    name.push_back(')');
+    if (k_HasResult)
+    {
+        name.push_back(':');
+        name.append(result.m_Name.Str());
     }
     made.m_Name = name;
     made.m_Params = std::make_shared<const std::vector<Type>>(std::move(params));
@@ -487,9 +610,9 @@ auto Type::MapSignature(const std::function<Type(const Type&)>& map) const -> Ty
     Type result = m_Element ? map(*m_Element) : Type{"void"};
     if (m_Form == Form::Interface)
     {
-        const std::string k_Spelled = m_Name.Str();
-        return FnInterfaceType(k_Spelled.substr(0, k_Spelled.find('(')), std::move(mapped), std::move(result),
-                               FnInterfaceTransfer());
+        const std::string& spelled = m_Name.Str();
+        const size_t k_Paren = spelled.find('(');
+        return FnInterfaceType(spelled.substr(0, k_Paren), std::move(mapped), std::move(result), FnInterfaceTransfer());
     }
     return FunctionPointer(std::move(mapped), std::move(result), CFnPointer(), CVariadic(), FnAbi());
 }
@@ -497,23 +620,37 @@ auto Type::FnInterfaceType(const std::string& kind, std::vector<Type> params, Ty
 {
     Type made = FunctionPointer(std::move(params), std::move(result));
     made.m_Form = Form::Interface;
-    made.m_Name = kind + made.m_Name.Str().substr(2) + (transfer ? "+Transfer" : ""); // `fn(..)` -> `Fn(..)`
+    const std::string_view k_Sig = std::string_view(made.m_Name.Str()).substr(2);
+    const std::string_view k_Suffix = transfer ? std::string_view("+Transfer") : std::string_view{};
+    std::string name;
+    name.reserve(kind.size() + k_Sig.size() + k_Suffix.size());
+    name.append(kind);
+    name.append(k_Sig);
+    name.append(k_Suffix);
+    made.m_Name = name; // `fn(..)` -> `Fn(..)`
     return made;
 }
 auto Type::Tuple(std::vector<Type> elements) -> Type
 {
     Type made;
     made.m_Form = Form::Tuple;
-    std::string name = "(";
+    size_t nameSize = 2; // '(' + ')'
     for (size_t i = 0; i < elements.size(); ++i)
     {
-        if (i)
-        {
-            name += ", ";
-        }
-        name += elements[i].m_Name.Str();
+        nameSize += (i != 0 ? 2 : 0) + elements[i].m_Name.Size();
     }
-    name += ')';
+    std::string name;
+    name.reserve(nameSize);
+    name.push_back('(');
+    for (size_t i = 0; i < elements.size(); ++i)
+    {
+        if (i != 0)
+        {
+            name.append(", ", 2);
+        }
+        name.append(elements[i].m_Name.Str());
+    }
+    name.push_back(')');
     made.m_Name = name;
     made.m_Params = std::make_shared<const std::vector<Type>>(std::move(elements));
     return made;

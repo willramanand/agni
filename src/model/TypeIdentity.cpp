@@ -1,10 +1,13 @@
 #include "model/TypeIdentity.hpp"
 
+#include <algorithm>
+#include <array>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -15,36 +18,75 @@
 #include "model/Program.hpp"
 #include "model/Type.hpp"
 #include "model/TypeName.hpp"
-#include "model/WideDecimal.hpp"
+#include "model/WideConstant.hpp"
 
 namespace Agni
 {
 
 namespace
 {
+void AppendUnsigned(std::string& out, uint64_t value)
+{
+    char buffer[24];
+    const auto [k_End, k_Ec] = std::to_chars(buffer, buffer + sizeof(buffer), value);
+    if (k_Ec == std::errc{})
+    {
+        out.append(buffer, static_cast<size_t>(k_End - buffer));
+    }
+}
+
+void AppendWideDecimal(std::string& out, Wide value)
+{
+    if (value == 0)
+    {
+        out.push_back('0');
+        return;
+    }
+    const bool k_Negative = value < 0;
+    std::array<char, 96> buffer{};
+    size_t count = 0;
+    for (; value != 0 && count < buffer.size(); value /= 10)
+    {
+        const auto k_Digit = static_cast<int>(value % 10);
+        buffer[count++] = static_cast<char>('0' + (k_Digit < 0 ? -k_Digit : k_Digit));
+    }
+    if (k_Negative && count < buffer.size())
+    {
+        buffer[count++] = '-';
+    }
+    for (size_t i = count; i > 0; --i)
+    {
+        out.push_back(buffer[i - 1]);
+    }
+}
+
 // Canonical, length-prefixed spelling of a resolved type for instance mangling
 // (D116): form, then the leaf name / array length / children, so distinct types
 // never share an encoding.
 void AppendCanonicalType(const Type& t, std::string& out)
 {
-    out += std::to_string(static_cast<int>(t.m_Form));
+    AppendUnsigned(out, static_cast<uint64_t>(t.m_Form));
     if (t.m_Form == Type::Form::Tuple || (t.m_Form == Type::Form::Named && t.m_Params))
     {
-        out += 'T' + std::to_string(t.m_Params ? t.m_Params->size() : 0) + ':';
+        out.push_back('T');
+        AppendUnsigned(out, t.m_Params ? t.m_Params->size() : 0);
+        out.push_back(':');
         if (t.m_Params)
         {
             for (const auto& elem : *t.m_Params)
             {
                 AppendCanonicalType(elem, out);
-                out += ',';
+                out.push_back(',');
             }
         }
         return;
     }
     if (t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Parameter)
     {
-        out += 'N' + std::to_string(t.m_Name.Size()) + ':';
-        out.append(t.m_Name);
+        out.push_back('N');
+        AppendUnsigned(out, t.m_Name.Size());
+        out.push_back(':');
+        out.append(t.m_Name.Str());
         return;
     }
     // H9.2: a function pointer's name is its whole signature (ABI, parameters,
@@ -55,29 +97,37 @@ void AppendCanonicalType(const Type& t, std::string& out)
     // so `ArenaList<&Fn(&mut A)>` and `<&Fn(&mut B)>` shared one instance.
     if (t.m_Form == Type::Form::FnPointer || t.m_Form == Type::Form::Interface)
     {
-        out += (t.m_Form == Type::Form::FnPointer ? 'F' : 'I') + std::to_string(t.m_Name.Size()) + ':';
-        out.append(t.m_Name);
+        out.push_back(t.m_Form == Type::Form::FnPointer ? 'F' : 'I');
+        AppendUnsigned(out, t.m_Name.Size());
+        out.push_back(':');
+        out.append(t.m_Name.Str());
     }
     if (t.m_Params)
     { // the parameter types themselves, not only their display
       // spelling
-        out += 'P' + std::to_string(t.m_Params->size()) + ':';
+        out.push_back('P');
+        AppendUnsigned(out, t.m_Params->size());
+        out.push_back(':');
         for (const auto& param : *t.m_Params)
         {
             AppendCanonicalType(param, out);
-            out += ',';
+            out.push_back(',');
         }
     }
     if (t.m_Form == Type::Form::Array)
     {
         if (t.m_LengthExpr)
         {
-            out += "AE" + std::to_string(t.m_LengthText.Size()) + ':';
-            out.append(t.m_LengthText);
+            out.append("AE", 2);
+            AppendUnsigned(out, t.m_LengthText.Size());
+            out.push_back(':');
+            out.append(t.m_LengthText.Str());
         }
         else
         {
-            out += 'A' + std::to_string(t.m_Length) + ':';
+            out.push_back('A');
+            AppendUnsigned(out, t.m_Length);
+            out.push_back(':');
         }
     }
     if (t.m_Element)
@@ -90,130 +140,137 @@ void AppendCanonicalType(const Type& t, std::string& out)
     }
 }
 
-void AppendStructuralLayout(const Program& program, const Type& t, std::set<std::string>& open, std::string& out)
+void AppendStructuralLayout(const Program& program, const Type& t, std::vector<std::string_view>& open,
+                            std::string& out)
 {
     switch (t.m_Form)
     {
     case Type::Form::Optional:
-        out += "?(";
+        out.append("?(", 2);
         AppendStructuralLayout(program, *t.m_Element, open, out);
-        out += ')';
+        out.push_back(')');
         return;
     case Type::Form::SharedReference:
-        out += "&(";
+        out.append("&(", 2);
         AppendStructuralLayout(program, *t.m_Element, open, out);
-        out += ')';
+        out.push_back(')');
         return;
     case Type::Form::MutableReference:
-        out += "&mut(";
+        out.append("&mut(", 5);
         AppendStructuralLayout(program, *t.m_Element, open, out);
-        out += ')';
+        out.push_back(')');
         return;
     case Type::Form::Owner:
-        out += "own(";
+        out.append("own(", 4);
         AppendStructuralLayout(program, *t.m_Element, open, out);
-        out += ')';
+        out.push_back(')');
         return;
     case Type::Form::Pointer:
-        out += "ptr(";
+        out.append("ptr(", 4);
         AppendStructuralLayout(program, *t.m_Element, open, out);
-        out += ')';
+        out.push_back(')');
         return;
     case Type::Form::ConstPointer:
-        out += "cptr(";
+        out.append("cptr(", 5);
         AppendStructuralLayout(program, *t.m_Element, open, out);
-        out += ')';
+        out.push_back(')');
         return;
     case Type::Form::Result:
-        out += "res(";
+        out.append("res(", 4);
         AppendStructuralLayout(program, *t.m_Element, open, out);
-        out += ',';
+        out.push_back(',');
         AppendStructuralLayout(program, *t.m_Error, open, out);
-        out += ')';
+        out.push_back(')');
         return;
     case Type::Form::Array:
-        out += "arr[";
-        out += std::to_string(t.m_Length);
-        out += "](";
+        out.append("arr[", 4);
+        AppendUnsigned(out, t.m_Length);
+        out.append("](", 2);
         AppendStructuralLayout(program, *t.m_Element, open, out);
-        out += ')';
+        out.push_back(')');
         return;
     case Type::Form::Tuple:
-        out += "tup(";
+        out.append("tup(", 4);
         if (t.m_Params)
         {
             for (size_t i = 0; i < t.m_Params->size(); ++i)
             {
-                if (i)
+                if (i != 0)
                 {
-                    out += ',';
+                    out.push_back(',');
                 }
                 AppendStructuralLayout(program, (*t.m_Params)[i], open, out);
             }
         }
-        out += ')';
+        out.push_back(')');
         return;
     case Type::Form::FnPointer:
-        out += "fn(";
+        out.append("fn(", 3);
         if (t.m_Params)
         {
             for (size_t i = 0; i < t.m_Params->size(); ++i)
             {
-                if (i)
+                if (i != 0)
                 {
-                    out += ',';
+                    out.push_back(',');
                 }
                 AppendStructuralLayout(program, (*t.m_Params)[i], open, out);
             }
         }
-        out += "):";
+        out.append("):", 2);
         AppendStructuralLayout(program, *t.m_Element, open, out);
         return;
     case Type::Form::Interface:
-        out += "iface:";
-        out += t.m_Name.Str();
+        out.append("iface:", 6);
+        out.append(t.m_Name.Str());
         return;
     case Type::Form::Parameter:
-        out += "param:";
-        out += t.m_Name.Str();
+        out.append("param:", 6);
+        out.append(t.m_Name.Str());
         return;
     case Type::Form::Named:
         break;
     }
-    const std::string k_Key = t.m_Name.Str();
+    const std::string_view k_Key = t.m_Name.Str();
     if (program.m_Structures)
     {
         if (const auto k_Found = program.m_Structures->find(k_Key); k_Found != program.m_Structures->end())
         {
             const auto& s = *k_Found->second;
-            if (!open.insert(k_Key).second)
+            if (std::ranges::find(open, k_Key) != open.end())
             {
-                out += "cycle:" + s.m_Name;
+                out.append("cycle:", 6);
+                out.append(s.m_Name);
                 return;
             }
-            out += s.m_CUnion ? "cunion{" : s.m_CLayout ? "cstruct{" : "struct{";
-            out += s.m_Name;
+            if (open.empty())
+            {
+                open.reserve(16);
+            }
+            open.push_back(k_Key);
+            out.append(s.m_CUnion ? "cunion{" : s.m_CLayout ? "cstruct{" : "struct{");
+            out.append(s.m_Name);
             if (program.m_NominalLayouts)
             {
                 if (const auto k_Laid = program.m_NominalLayouts->find(k_Key);
                     k_Laid != program.m_NominalLayouts->end())
                 {
-                    out += '#';
-                    out += std::to_string(k_Laid->second.m_Size);
-                    out += '/';
-                    out += std::to_string(k_Laid->second.m_Align);
+                    out.push_back('#');
+                    AppendUnsigned(out, k_Laid->second.m_Size);
+                    out.push_back('/');
+                    AppendUnsigned(out, k_Laid->second.m_Align);
                 }
             }
-            out += ';';
+            out.push_back(';');
             for (const auto& f : s.m_Fields)
             {
-                out += f.m_Name;
-                out += ':';
+                out.append(f.m_Name);
+                out.push_back(':');
                 AppendStructuralLayout(program, f.m_Type, open, out);
-                out += ';';
+                out.push_back(';');
             }
-            out += '}';
-            open.erase(k_Key);
+            out.push_back('}');
+            open.pop_back();
             return;
         }
     }
@@ -222,46 +279,52 @@ void AppendStructuralLayout(const Program& program, const Type& t, std::set<std:
         if (const auto k_Found = program.m_Enumerations->find(k_Key); k_Found != program.m_Enumerations->end())
         {
             const auto& e = *k_Found->second;
-            if (!open.insert(k_Key).second)
+            if (std::ranges::find(open, k_Key) != open.end())
             {
-                out += "cycle:" + e.m_Name;
+                out.append("cycle:", 6);
+                out.append(e.m_Name);
                 return;
             }
-            out += "enum{";
-            out += e.m_Name;
+            if (open.empty())
+            {
+                open.reserve(16);
+            }
+            open.push_back(k_Key);
+            out.append("enum{", 5);
+            out.append(e.m_Name);
             if (e.m_ReprType)
             {
-                out += ':';
-                out += e.m_ReprType->m_Name.Str();
+                out.push_back(':');
+                out.append(e.m_ReprType->m_Name.Str());
             }
-            out += ';';
+            out.push_back(';');
             for (const auto& v : e.m_Variants)
             {
-                out += v.m_Name;
+                out.append(v.m_Name);
                 if (v.m_HasDiscriminant)
                 {
-                    out += '=';
-                    out += WideDecimal(v.m_DiscriminantValue);
+                    out.push_back('=');
+                    AppendWideDecimal(out, v.m_DiscriminantValue);
                 }
-                out += '(';
+                out.push_back('(');
                 for (size_t i = 0; i < v.m_Fields.size(); ++i)
                 {
-                    if (i)
+                    if (i != 0)
                     {
-                        out += ',';
+                        out.push_back(',');
                     }
-                    out += v.m_Fields[i].m_Name;
-                    out += ':';
+                    out.append(v.m_Fields[i].m_Name);
+                    out.push_back(':');
                     AppendStructuralLayout(program, v.m_Fields[i].m_Type, open, out);
                 }
-                out += ");";
+                out.append(");", 2);
             }
-            out += '}';
-            open.erase(k_Key);
+            out.push_back('}');
+            open.pop_back();
             return;
         }
     }
-    out += k_Key;
+    out.append(k_Key);
 }
 
 auto IdentityWords(std::string_view key) -> std::pair<uint64_t, uint64_t>
@@ -281,24 +344,44 @@ auto IdentityWords(std::string_view key) -> std::pair<uint64_t, uint64_t>
 } // namespace
 auto InstanceLinkName(const std::string& base, const std::vector<Type>& args) -> std::string
 {
-    std::string text = "agni-instance-1\n" + std::to_string(args.size()) + ';';
+    std::string text;
+    text.reserve(64 + args.size() * 16);
+    text.append("agni-instance-1\n", 16);
+    AppendUnsigned(text, args.size());
+    text.push_back(';');
     for (const auto& argument : args)
     {
         AppendCanonicalType(argument, text);
-        text += ';';
+        text.push_back(';');
     }
-    return base + "$g" + ToHex(HashBytes(text)).substr(0, 32);
+    const Digest k_Digest = HashBytes(text);
+    static constexpr char k_HexDigits[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(base.size() + 2 + 32);
+    result.append(base);
+    result.append("$g", 2);
+    for (size_t i = 0; i < 16; ++i)
+    {
+        const unsigned int k_Byte = k_Digest[i];
+        result.push_back(k_HexDigits[k_Byte >> 4U]);
+        result.push_back(k_HexDigits[k_Byte & 15U]);
+    }
+    return result;
 }
 auto ReflectTypeId(const Type& type) -> std::pair<uint64_t, uint64_t>
 {
-    std::string key = "agni-type-id-1\n";
+    std::string key;
+    key.reserve(64);
+    key.append("agni-type-id-1\n", 15);
     AppendCanonicalType(type, key);
     return IdentityWords(key);
 }
 auto ReflectLayoutId(const Program& program, const Type& type) -> std::pair<uint64_t, uint64_t>
 {
-    std::string key = "agni-layout-id-1\n";
-    std::set<std::string> open;
+    std::string key;
+    key.reserve(128);
+    key.append("agni-layout-id-1\n", 17);
+    std::vector<std::string_view> open;
     AppendStructuralLayout(program, type, open, key);
     return IdentityWords(key);
 }

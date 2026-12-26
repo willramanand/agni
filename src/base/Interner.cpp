@@ -64,8 +64,50 @@ auto HashString64(std::string_view sv) noexcept -> uint64_t
 struct TlsCacheSlot
 {
     uint64_t m_Hash64 = 0;
+    const char* m_Data = nullptr;
     uint32_t m_Len = 0;
     SymbolId m_Id = 0;
+};
+
+struct ActiveHash
+{
+    const char* m_Data = nullptr;
+    size_t m_Len = 0;
+    uint64_t m_Hash64 = 0;
+};
+
+constexpr size_t k_InitialShardCapacity = 128;
+
+// Thread-local scratch owned by StringInterner::Intern via ActiveHashGuard; zero cross-thread sharing.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+constinit thread_local ActiveHash g_ActiveHash{};
+// Thread-local direct-mapped cache for immortal singleton StringInterner; entries reference immutable Page slots.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+constinit thread_local std::array<TlsCacheSlot, StringInterner::k_TlsCacheSize> g_TlsCache{};
+
+class ActiveHashGuard
+{
+public:
+    ActiveHashGuard(const char* data, size_t len, uint64_t hash64) noexcept : m_Previous(g_ActiveHash)
+    {
+        g_ActiveHash = ActiveHash{data, len, hash64};
+    }
+    ~ActiveHashGuard() noexcept
+    {
+        g_ActiveHash = m_Previous;
+    }
+
+    ActiveHashGuard(const ActiveHashGuard&) = delete;
+    auto operator=(const ActiveHashGuard&) -> ActiveHashGuard& = delete;
+
+    void Retarget(const char* data, size_t len) noexcept
+    {
+        g_ActiveHash.m_Data = data;
+        g_ActiveHash.m_Len = len;
+    }
+
+private:
+    ActiveHash m_Previous;
 };
 
 [[noreturn]]
@@ -80,6 +122,10 @@ void FailFatal(const char* message) noexcept
 
 auto StringInterner::SvHash::operator()(std::string_view sv) const noexcept -> size_t
 {
+    if (g_ActiveHash.m_Data == sv.data() && g_ActiveHash.m_Len == sv.size())
+    {
+        return static_cast<size_t>(g_ActiveHash.m_Hash64);
+    }
     return static_cast<size_t>(HashString64(sv));
 }
 
@@ -120,6 +166,13 @@ StringInterner::StringInterner(bool isSingleton)
     for (auto& p : *m_Pages)
     {
         p.store(nullptr, std::memory_order_relaxed);
+    }
+    if (m_IsSingleton)
+    {
+        for (auto& shard : m_Shards)
+        {
+            shard.m_Map.reserve(k_InitialShardCapacity);
+        }
     }
     SeedBuiltins();
 }
@@ -192,13 +245,12 @@ auto StringInterner::Intern(std::string_view sv) -> SymbolId
         return k_EmptySymbolId;
     }
     const uint64_t k_H = HashString64(sv);
-    thread_local std::array<TlsCacheSlot, k_TlsCacheSize> tlsCache{};
     TlsCacheSlot* tlsSlot = nullptr;
     if (m_IsSingleton)
     {
-        tlsSlot = &tlsCache[k_H & (k_TlsCacheSize - 1)];
-        if (tlsSlot->m_Id != k_EmptySymbolId && tlsSlot->m_Hash64 == k_H && tlsSlot->m_Len == sv.size() &&
-            Str(tlsSlot->m_Id) == sv)
+        tlsSlot = &g_TlsCache[k_H & (k_TlsCacheSize - 1)];
+        if (tlsSlot->m_Hash64 == k_H && static_cast<size_t>(tlsSlot->m_Len) == sv.size() &&
+            tlsSlot->m_Id != k_EmptySymbolId && std::memcmp(tlsSlot->m_Data, sv.data(), sv.size()) == 0)
         {
             return tlsSlot->m_Id;
         }
@@ -206,11 +258,14 @@ auto StringInterner::Intern(std::string_view sv) -> SymbolId
 
     Shard& shard = m_Shards[k_H >> 58U];
     SymbolId id = k_EmptySymbolId;
+    const char* slotData = nullptr;
     {
         const std::lock_guard<std::mutex> k_Lock(shard.m_Mu);
+        ActiveHashGuard hashGuard(sv.data(), sv.size(), k_H);
         if (const auto k_It = shard.m_Map.find(sv); k_It != shard.m_Map.end())
         {
             id = k_It->second;
+            slotData = k_It->first.data();
         }
         else
         {
@@ -231,7 +286,10 @@ auto StringInterner::Intern(std::string_view sv) -> SymbolId
             Page* page = EnsurePage(k_PageIdx);
             std::string& slotStr = page->m_Slots[id & k_PageMask];
             slotStr.assign(sv.data(), sv.size());
-            shard.m_Map.emplace(std::string_view(slotStr), id);
+            slotData = slotStr.data();
+            const std::string_view k_SlotView(slotData, sv.size());
+            hashGuard.Retarget(k_SlotView.data(), k_SlotView.size());
+            shard.m_Map.emplace(k_SlotView, id);
             m_PublishedCount.fetch_add(1, std::memory_order_release);
         }
     }
@@ -239,6 +297,7 @@ auto StringInterner::Intern(std::string_view sv) -> SymbolId
     if (tlsSlot && sv.size() <= UINT32_MAX)
     {
         tlsSlot->m_Hash64 = k_H;
+        tlsSlot->m_Data = slotData;
         tlsSlot->m_Len = static_cast<uint32_t>(sv.size());
         tlsSlot->m_Id = id;
     }

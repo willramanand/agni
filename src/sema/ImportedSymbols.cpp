@@ -40,7 +40,10 @@ auto FindImportedInterface(const Program& program, const Unit& unit, std::string
     {
         return nullptr;
     }
-    name = symbol->m_Name;
+    if (name != symbol->m_Name)
+    {
+        name = symbol->m_Name;
+    }
     return &program.m_Units[symbol->m_Unit]->m_Module;
 }
 auto IsImportedType(const Unit& unit, const std::string& name) -> bool

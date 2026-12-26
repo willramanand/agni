@@ -1,8 +1,12 @@
 #include "sema/NameLookup.hpp"
 
+#include <array>
+#include <charconv>
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <system_error>
 
 #include "model/Module.hpp"
 #include "model/Program.hpp"
@@ -19,7 +23,14 @@ namespace Agni
 constexpr char k_HiddenUnitMarker = '\x01';
 auto HiddenUnitPrefix(size_t index) -> std::string
 {
-    return std::string(1, k_HiddenUnitMarker) + std::to_string(index);
+    std::array<char, 21> buffer{};
+    buffer[0] = k_HiddenUnitMarker;
+    const auto [k_End, k_Ec] = std::to_chars(buffer.data() + 1, buffer.data() + buffer.size(), index);
+    if (k_Ec != std::errc{})
+    {
+        return std::string(1, k_HiddenUnitMarker);
+    }
+    return std::string(buffer.data(), static_cast<size_t>(k_End - buffer.data()));
 }
 auto HiddenUnitIndex(const std::string& prefix) -> std::optional<size_t>
 {
@@ -41,10 +52,11 @@ auto HiddenUnitIndex(const std::string& prefix) -> std::optional<size_t>
 
 auto ExactUnit(const Program& program, const Unit& unit, const std::string& prefix) -> const Unit*
 {
-    auto logical = unit.m_Module.m_Name;
+    std::string_view logical = unit.m_Module.m_Name;
     if (!unit.m_PackageId.empty())
     {
-        logical.erase(0, unit.m_PackageId.size() + 1);
+        const size_t k_PrefixLen = unit.m_PackageId.size() + 1;
+        logical = k_PrefixLen < logical.size() ? logical.substr(k_PrefixLen) : std::string_view{};
     }
     if (prefix == logical)
     {

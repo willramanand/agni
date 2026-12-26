@@ -1,11 +1,11 @@
 #include "syntax/Lexer.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
-#include <functional>
+#include <cstdint>
 #include <iterator>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -36,12 +36,25 @@ using SyntaxInternal::TryScanInterpolated;
 // struct`), so the std module path `std::reflect` is a plain name.
 auto ReservedWord(std::string_view word) -> bool
 {
-    static const std::set<std::string, std::less<>> k_Reserved = {
-        "fn",     "pub",    "module", "import", "let",      "var",       "const", "type",     "if",      "else",
-        "while",  "for",    "return", "break",  "continue", "true",      "false", "null",     "as",      "mut",
-        "own",    "move",   "new",    "struct", "enum",     "match",     "fails", "try",      "defer",   "drop",
-        "unsafe", "extern", "export", "async",  "await",    "interface", "impl",  "distinct", "discard", "static"};
-    return k_Reserved.contains(word);
+    static constexpr size_t k_MinLen = 2;
+    static constexpr size_t k_MaxLen = 9;
+    static constexpr std::array<std::string_view, 40> k_Reserved = {
+        "as",     "async",     "await",  "break",  "const",  "continue", "defer", "discard", "distinct", "drop",
+        "else",   "enum",      "export", "extern", "fails",  "false",    "fn",    "for",     "if",       "impl",
+        "import", "interface", "let",    "match",  "module", "move",     "mut",   "new",     "null",     "own",
+        "pub",    "return",    "static", "struct", "true",   "try",      "type",  "unsafe",  "var",      "while"};
+    static_assert(std::ranges::is_sorted(k_Reserved));
+    static_assert(std::ranges::adjacent_find(k_Reserved) == k_Reserved.end());
+    static_assert(std::ranges::all_of(k_Reserved,
+                                      [](std::string_view reserved)
+                                      {
+                                          return reserved.size() >= k_MinLen && reserved.size() <= k_MaxLen;
+                                      }));
+    if (word.size() < k_MinLen || word.size() > k_MaxLen)
+    {
+        return false;
+    }
+    return std::ranges::binary_search(k_Reserved, word);
 }
 auto ValidIdentifier(std::string_view word) -> bool
 {
@@ -155,7 +168,7 @@ static auto ScanHole(Source& s, size_t at, size_t nesting, InterpolationScans* s
             return false;
         }
         const char k_C = s.m_Text[i];
-        if (s.m_Text.compare(i, 2, "//") == 0)
+        if (k_C == '/' && i + 1 < k_N && s.m_Text[i + 1] == '/')
         {
             // Comments inside a hole are trivia (C#): their braces and quotes do not
             // count.
@@ -164,7 +177,7 @@ static auto ScanHole(Source& s, size_t at, size_t nesting, InterpolationScans* s
                 ++i;
             }
         }
-        else if (s.m_Text.compare(i, 2, "/*") == 0)
+        else if (k_C == '/' && i + 1 < k_N && s.m_Text[i + 1] == '*')
         {
             const auto k_End = s.m_Text.find("*/", i + 2);
             if (k_End == std::string::npos)
@@ -174,7 +187,7 @@ static auto ScanHole(Source& s, size_t at, size_t nesting, InterpolationScans* s
             }
             i = k_End + 2;
         }
-        else if (k_C == '$' && s.m_Text.compare(i, 2, "$\"") == 0)
+        else if (k_C == '$' && i + 1 < k_N && s.m_Text[i + 1] == '"')
         {
             size_t next = 0;
             if (!TryScanInterpolated(s, i, nullptr, nesting + 1, scans, next))
@@ -186,8 +199,8 @@ static auto ScanHole(Source& s, size_t at, size_t nesting, InterpolationScans* s
         else if (k_C == '"')
         {
             size_t next = 0;
-            const bool k_Ok =
-                s.m_Text.compare(i, 3, "\"\"\"") == 0 ? ScanRawText(s, i, next) : ScanPlainText(s, i, next);
+            const bool k_IsRaw = i + 2 < k_N && s.m_Text[i + 1] == '"' && s.m_Text[i + 2] == '"';
+            const bool k_Ok = k_IsRaw ? ScanRawText(s, i, next) : ScanPlainText(s, i, next);
             if (!k_Ok)
             {
                 return false;
@@ -224,7 +237,7 @@ static auto ScanHole(Source& s, size_t at, size_t nesting, InterpolationScans* s
             }
             --depth, ++i;
         }
-        else if (k_C == ':' && s.m_Text.compare(i, 2, "::") == 0)
+        else if (k_C == ':' && i + 1 < k_N && s.m_Text[i + 1] == ':')
         {
             i += 2;
         }
@@ -330,7 +343,7 @@ static auto ScanInterpolatedBody(Source& s, size_t start, std::vector<Interpolat
                 FailLex(s, "E0007", "a text escape cannot continue across a newline", {start, i});
                 return false;
             }
-            if (s.m_Text[i] == 'u' && s.m_Text.compare(i, 2, "u{") == 0)
+            if (s.m_Text[i] == 'u' && i + 1 < k_N && s.m_Text[i + 1] == '{')
             {
                 while (i < k_N && s.m_Text[i] != '}' && s.m_Text[i] != '"' && s.m_Text[i] != '\n')
                 {
@@ -397,10 +410,85 @@ auto TryScanInterpolated(Source& s, size_t start, std::vector<InterpolationHole>
     endOut = end;
     return true;
 }
+static auto MatchMultiCharOperator(std::string_view text, size_t at) noexcept -> size_t
+{
+    const size_t k_Rem = text.size() - at;
+    if (k_Rem < 2)
+    {
+        return 0;
+    }
+    const char k_First = text[at];
+    const char k_Second = text[at + 1];
+    const char k_Third = k_Rem >= 3 ? text[at + 2] : '\0';
+    switch (k_First)
+    {
+    case '<':
+        if (k_Second == '<')
+        {
+            return k_Third == '=' ? 3 : 2;
+        }
+        return k_Second == '=' ? 2 : 0;
+    case '>':
+        if (k_Second == '>')
+        {
+            return k_Third == '=' ? 3 : 2;
+        }
+        return k_Second == '=' ? 2 : 0;
+    case '+':
+    case '-':
+    case '*':
+        if (k_Second == '%')
+        {
+            return k_Third == '=' ? 3 : 2;
+        }
+        return k_Second == '=' ? 2 : 0;
+    case '.':
+        if (k_Second == '.')
+        {
+            return (k_Third == '.' || k_Third == '=') ? 3 : 2;
+        }
+        return 0;
+    case ':':
+        return k_Second == ':' ? 2 : 0;
+    case '=':
+        return (k_Second == '=' || k_Second == '>') ? 2 : 0;
+    case '!':
+    case '/':
+    case '%':
+    case '^':
+        return k_Second == '=' ? 2 : 0;
+    case '&':
+        return (k_Second == '&' || k_Second == '=') ? 2 : 0;
+    case '|':
+        return (k_Second == '|' || k_Second == '=') ? 2 : 0;
+    case '?':
+        return k_Second == '?' ? 2 : 0;
+    default:
+        return 0;
+    }
+}
 auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std::vector<Token>& out,
                  InterpolationScans* scans) -> bool
 {
     out.clear();
+    const size_t k_TextSize = s.m_Text.size();
+    const size_t k_RangeLen = n > i ? n - i : 0;
+    static constexpr size_t k_MaxInitialTokenReserve = size_t{1} << 18U;
+    const size_t k_EstimatedTokens = std::min(std::max<size_t>(16, k_RangeLen / 4), k_RangeLen + 1);
+    const size_t k_ReserveTokens = std::min(k_EstimatedTokens, k_MaxInitialTokenReserve);
+    if (out.capacity() < k_ReserveTokens)
+    {
+        out.reserve(k_ReserveTokens);
+    }
+    if (trivia)
+    {
+        const size_t k_EstimatedTrivia = std::min(k_RangeLen / 4, k_MaxInitialTokenReserve);
+        if (k_EstimatedTrivia > 0 && trivia->capacity() - trivia->size() < k_EstimatedTrivia)
+        {
+            trivia->reserve(trivia->size() + k_EstimatedTrivia);
+        }
+    }
+    std::string decoded;
     while (i < n)
     {
         const char k_C = s.m_Text[i];
@@ -418,7 +506,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             }
             continue;
         }
-        if (s.m_Text.compare(i, 2, "//") == 0)
+        if (k_C == '/' && i + 1 < k_TextSize && s.m_Text[i + 1] == '/')
         {
             while (i < n && s.m_Text[i] != '\n')
             {
@@ -430,7 +518,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             }
             continue;
         }
-        if (s.m_Text.compare(i, 2, "/*") == 0)
+        if (k_C == '/' && i + 1 < k_TextSize && s.m_Text[i + 1] == '*')
         {
             i += 2;
             const auto k_End = s.m_Text.find("*/", i);
@@ -447,7 +535,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             continue;
         }
         Token::Kind kind = Token::Kind::Symbol;
-        if (k_C == '$' && s.m_Text.compare(i, 2, "$\"") == 0)
+        if (k_C == '$' && i + 1 < k_TextSize && s.m_Text[i + 1] == '"')
         {
             // Interpolated `$"..."` / `$"""..."""` (history.md#string-format F0): one
             // Text token; the parser splits it into text segments and hole
@@ -458,18 +546,20 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
                 return false;
             }
         }
-        else if (s.m_Text.compare(i, 3, "\"\"\"") == 0)
+        else if (k_C == '"' && i + 2 < k_TextSize && s.m_Text[i + 1] == '"' && s.m_Text[i + 2] == '"')
         {
             kind = Token::Kind::Text;
             if (!ScanRawText(s, start, i))
             {
                 return false;
             }
-            std::string decoded;
-            if (!TryDecodeText(s, Token{s.m_Text.substr(start, i - start), {start, i}, kind}, decoded))
+            Token token{s.m_Text.substr(start, i - start), {start, i}, kind};
+            if (!TryDecodeText(s, token, decoded))
             {
                 return false;
             }
+            out.push_back(std::move(token));
+            continue;
         }
         else if (k_C == '"')
         {
@@ -478,11 +568,13 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             {
                 return false;
             }
-            std::string decoded;
-            if (!TryDecodeText(s, Token{s.m_Text.substr(start, i - start), {start, i}, kind}, decoded))
+            Token token{s.m_Text.substr(start, i - start), {start, i}, kind};
+            if (!TryDecodeText(s, token, decoded))
             {
                 return false;
             }
+            out.push_back(std::move(token));
+            continue;
         }
         else if ((k_C == 'c' || k_C == 'w') && i + 1 < n && s.m_Text[i + 1] == '"')
         {
@@ -490,7 +582,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             // escapes only, no raw `c"""` form. One Text token whose text keeps the
             // prefix.
             kind = Token::Kind::Text;
-            if (s.m_Text.compare(i + 1, 3, "\"\"\"") == 0)
+            if (i + 3 < k_TextSize && s.m_Text[i + 2] == '"' && s.m_Text[i + 3] == '"')
             {
                 FailLex(s, "E0007", "a C string literal has no raw form; write c\"...\" with escapes", {start, i + 4});
                 return false;
@@ -499,18 +591,20 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             {
                 return false;
             }
-            std::string decoded;
-            if (!TryDecodeCText(s, Token{s.m_Text.substr(start, i - start), {start, i}, kind}, decoded))
+            Token token{s.m_Text.substr(start, i - start), {start, i}, kind};
+            if (!TryDecodeCText(s, token, decoded))
             {
                 return false;
             }
+            out.push_back(std::move(token));
+            continue;
         }
         else if (k_C == 'b' && i + 1 < n && s.m_Text[i + 1] == '"')
         {
             // R6a.9g (D-C280): `b"..."` byte string, a static `Slice<u8>`; no raw
             // form (D-C282).
             kind = Token::Kind::Text;
-            if (s.m_Text.compare(i + 1, 3, "\"\"\"") == 0)
+            if (i + 3 < k_TextSize && s.m_Text[i + 2] == '"' && s.m_Text[i + 3] == '"')
             {
                 FailLex(s, "E0007",
                         "a byte string literal has no raw form; write b\"...\" with "
@@ -522,13 +616,15 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             {
                 return false;
             }
-            std::string decoded;
-            if (!TryDecodeByteText(s, Token{s.m_Text.substr(start, i - start), {start, i}, kind}, decoded))
+            Token token{s.m_Text.substr(start, i - start), {start, i}, kind};
+            if (!TryDecodeByteText(s, token, decoded))
             {
                 return false;
             }
+            out.push_back(std::move(token));
+            continue;
         }
-        else if (k_C == '\'' || (k_C == 'b' && s.m_Text.compare(i, 2, "b'") == 0))
+        else if (k_C == '\'' || (k_C == 'b' && i + 1 < k_TextSize && s.m_Text[i + 1] == '\''))
         {
             kind = Token::Kind::Char;
             uint32_t ch = 0;
@@ -548,7 +644,7 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
         else if (Digit(k_C))
         {
             kind = Token::Kind::Number;
-            if (s.m_Text.compare(i, 2, "0x") == 0 || s.m_Text.compare(i, 2, "0b") == 0)
+            if (k_C == '0' && i + 1 < k_TextSize && (s.m_Text[i + 1] == 'x' || s.m_Text[i + 1] == 'b'))
             {
                 while (i < n && (Alpha(s.m_Text[i]) || Digit(s.m_Text[i])))
                 {
@@ -593,22 +689,14 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
         }
         else
         {
-            static const std::vector<std::string> k_Pairs = {
-                "<<=", ">>=", "+%=", "-%=", "*%=", "::", "==", "!=", "<=", ">=", "&&", "||", "<<",  ">>",  "+%",
-                "-%",  "*%",  "+=",  "-=",  "*=",  "/=", "%=", "&=", "|=", "^=", "??", "=>", "...", "..=", ".."};
-            bool found = false;
-            for (const auto& op : k_Pairs)
+            if (const size_t k_OpLen = MatchMultiCharOperator(s.m_Text, i); k_OpLen > 0)
             {
-                if (s.m_Text.compare(i, op.size(), op) == 0)
-                {
-                    i += op.size();
-                    found = true;
-                    break;
-                }
+                i += k_OpLen;
             }
-            if (!found)
+            else
             {
-                if (std::string("{}();,:.+-*/%<>=!~&|^?[]@").find(k_C) == std::string::npos)
+                static constexpr std::string_view k_SingleSymbols = "{}();,:.+-*/%<>=!~&|^?[]@";
+                if (k_SingleSymbols.find(k_C) == std::string_view::npos)
                 {
                     FailLex(s, k_C == '"' ? "E0901" : "E0100",
                             k_C == '"' ? "text literals are not implemented in this scalar slice"
@@ -620,7 +708,10 @@ auto TryLexRange(Source& s, size_t i, size_t n, std::vector<Trivia>* trivia, std
             }
         }
         const size_t k_Kept = scans && k_C == '$' && kind == Token::Kind::Text
-                                  ? (s.m_Text.compare(start, 4, "$\"\"\"") == 0 ? 4 : 2)
+                                  ? (start + 3 < k_TextSize && s.m_Text[start + 1] == '"' &&
+                                             s.m_Text[start + 2] == '"' && s.m_Text[start + 3] == '"'
+                                         ? 4
+                                         : 2)
                                   : i - start;
         out.push_back({s.m_Text.substr(start, k_Kept), {start, i}, kind});
     }
@@ -688,6 +779,7 @@ auto LexSkipping(Source& source, const std::vector<Span>& skips) -> std::optiona
 {
     size_t i = source.m_Text.starts_with("\xef\xbb\xbf") ? 3 : 0;
     std::vector<Token> out;
+    std::vector<Token> part;
     for (const auto& skip : skips)
     {
         if (skip.m_Start < i || skip.m_End <= skip.m_Start || skip.m_End > source.m_Text.size() ||
@@ -695,7 +787,6 @@ auto LexSkipping(Source& source, const std::vector<Span>& skips) -> std::optiona
         {
             return std::nullopt;
         }
-        std::vector<Token> part;
         if (!TryLexRange(source, i, skip.m_Start, nullptr, part))
         {
             SetThreadBail(ThreadBailKind::Stop);

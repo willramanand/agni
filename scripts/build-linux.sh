@@ -1,25 +1,51 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-usage='Usage: build-linux.sh [--sanitize|--tsan|--fuzz] [--skip-tests] [Debug|Release]'
+usage='Usage: build-linux.sh [--sanitize|--tsan|--fuzz] [--pgo-generate DIR|--pgo-use FILE] [--host-lto] [--skip-tests] [Debug|Release]'
 variant=""
 configuration="Debug"
 run_tests=1
-for argument in "$@"; do
+pgo_mode="OFF"
+pgo_dir=""
+pgo_profile=""
+host_lto="OFF"
+while [[ $# -gt 0 ]]; do
+  argument="$1"
   case "$argument" in
     --sanitize) variant="asan" ;;
     --tsan) variant="tsan" ;;
     --fuzz) variant="fuzz" ;;
+    --pgo-generate)
+      if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then printf '%s\n' "$usage" >&2; exit 2; fi
+      if [[ "$pgo_mode" != "OFF" ]]; then printf '%s\n' 'build-linux: --pgo-generate and --pgo-use are mutually exclusive' >&2; exit 2; fi
+      pgo_mode="GENERATE"
+      pgo_dir="$2"
+      shift
+      ;;
+    --pgo-use)
+      if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then printf '%s\n' "$usage" >&2; exit 2; fi
+      if [[ "$pgo_mode" != "OFF" ]]; then printf '%s\n' 'build-linux: --pgo-generate and --pgo-use are mutually exclusive' >&2; exit 2; fi
+      pgo_mode="USE"
+      pgo_profile="$2"
+      shift
+      ;;
+    --host-lto) host_lto="THIN" ;;
     --skip-tests) run_tests=0 ;;
     Debug|Release) configuration="$argument" ;;
     *) printf '%s\n' "$usage" >&2; exit 2 ;;
   esac
+  shift
 done
 case "$configuration" in
   Debug) build_dir="$repo_dir/build-linux" ;;
   Release) build_dir="$repo_dir/build-linux-release" ;;
 esac
-options=()
+options=(-DAGNI_HOST_PGO_MODE="$pgo_mode" -DAGNI_HOST_LTO="$host_lto")
+if [[ "$pgo_mode" == "GENERATE" ]]; then
+  options+=(-DAGNI_HOST_PGO_DIR="$pgo_dir")
+elif [[ "$pgo_mode" == "USE" ]]; then
+  options+=(-DAGNI_HOST_PGO_PROFILE="$pgo_profile")
+fi
 case "$variant" in
   # ASan + UBSan over the compiler and its unit tests; ctest runs the whole suite under them.
   asan) build_dir="$repo_dir/build-linux-asan"; options+=(-DAGNI_SANITIZE=ON) ;;

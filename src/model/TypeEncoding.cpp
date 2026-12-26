@@ -1,8 +1,11 @@
 #include "model/TypeEncoding.hpp"
 
+#include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #include "base/LengthPrefix.hpp"
 #include "model/BodyEffects.hpp"
@@ -16,6 +19,16 @@ namespace Agni
 
 namespace
 {
+
+void AppendLengthPrefixedUnsigned(std::string& out, uint64_t value)
+{
+    char digits[24];
+    const auto [k_End, k_Ec] = std::to_chars(digits, digits + sizeof(digits), value);
+    if (k_Ec == std::errc{})
+    {
+        AppendLengthPrefixed(out, std::string_view(digits, static_cast<size_t>(k_End - digits)));
+    }
+}
 
 auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& out, size_t depth) -> bool
 {
@@ -31,7 +44,7 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
         {
             out.push_back('T');
             AppendLengthPrefixed(out, type.m_Name.Str());
-            AppendLengthPrefixed(out, std::to_string(type.m_Params->size()));
+            AppendLengthPrefixedUnsigned(out, type.m_Params->size());
             for (const auto& elem : *type.m_Params)
             {
                 if (!EncodeMemoTypeInto(program, elem, out, depth + 1))
@@ -44,7 +57,7 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
         if (type.Simd())
         {
             out.push_back('S');
-            AppendLengthPrefixed(out, std::to_string(type.m_Length));
+            AppendLengthPrefixedUnsigned(out, type.m_Length);
             return EncodeMemoTypeInto(program, *type.m_Element, out, depth + 1);
         }
         if (program.m_Structures)
@@ -55,7 +68,7 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
                 out.append("GS");
                 AppendLengthPrefixed(out, type.m_Name.Str());
                 AppendLengthPrefixed(out, k_S->second->m_InstanceOf->m_Type.m_Name.Str());
-                AppendLengthPrefixed(out, std::to_string(k_S->second->m_InstanceArgs.size()));
+                AppendLengthPrefixedUnsigned(out, k_S->second->m_InstanceArgs.size());
                 for (const auto& arg : k_S->second->m_InstanceArgs)
                 {
                     if (!EncodeMemoTypeInto(program, arg, out, depth + 1))
@@ -74,7 +87,7 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
                 out.append("GE");
                 AppendLengthPrefixed(out, type.m_Name.Str());
                 AppendLengthPrefixed(out, k_E->second->m_InstanceOf->m_Type.m_Name.Str());
-                AppendLengthPrefixed(out, std::to_string(k_E->second->m_InstanceArgs.size()));
+                AppendLengthPrefixedUnsigned(out, k_E->second->m_InstanceArgs.size());
                 for (const auto& arg : k_E->second->m_InstanceArgs)
                 {
                     if (!EncodeMemoTypeInto(program, arg, out, depth + 1))
@@ -95,7 +108,7 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
             return false;
         }
         out.push_back('u');
-        AppendLengthPrefixed(out, std::to_string(type.m_Params->size()));
+        AppendLengthPrefixedUnsigned(out, type.m_Params->size());
         for (const auto& elem : *type.m_Params)
         {
             if (!EncodeMemoTypeInto(program, elem, out, depth + 1))
@@ -138,7 +151,7 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
             return false;
         }
         out.push_back('A');
-        AppendLengthPrefixed(out, std::to_string(type.m_Length));
+        AppendLengthPrefixedUnsigned(out, type.m_Length);
         return EncodeMemoTypeInto(program, *type.m_Element, out, depth + 1);
     case Type::Form::FnPointer:
     {
@@ -155,7 +168,7 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
         out.push_back(type.CFnPointer() ? '1' : '0');
         out.push_back(type.CVariadic() ? '1' : '0');
         AppendLengthPrefixed(out, abiStr);
-        AppendLengthPrefixed(out, std::to_string(type.m_Params->size()));
+        AppendLengthPrefixedUnsigned(out, type.m_Params->size());
         for (const auto& param : *type.m_Params)
         {
             if (!EncodeMemoTypeInto(program, param, out, depth + 1))
@@ -185,7 +198,7 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
         {
             out.push_back('f');
             AppendLengthPrefixed(out, kind);
-            AppendLengthPrefixed(out, std::to_string(type.m_Params->size()));
+            AppendLengthPrefixedUnsigned(out, type.m_Params->size());
             for (const auto& param : *type.m_Params)
             {
                 if (!EncodeMemoTypeInto(program, param, out, depth + 1))
@@ -209,7 +222,15 @@ auto EncodeMemoTypeInto(const Program& program, const Type& type, std::string& o
 
 auto EncodeMemoType(const Program& program, const Type& type) -> std::string
 {
+    if (type.m_Form == Type::Form::Parameter)
+    {
+        return {};
+    }
     std::string out;
+    if (type.m_Form != Type::Form::Named || type.m_Element || type.m_Params || type.m_Name.Size() > 12)
+    {
+        out.reserve(64);
+    }
     if (!EncodeMemoTypeInto(program, type, out, 0))
     {
         return {};

@@ -7,7 +7,9 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -89,6 +91,17 @@ auto ComputeModuleReplaceBit(const Module& module) -> bool
     return false;
 }
 
+constexpr std::string_view k_ReexportsTag = "reexports\n";
+
+void UpdateDecimalLine(Hasher& hasher, size_t value)
+{
+    char lenBuf[32];
+    const auto [k_LenEnd, k_Ec] = std::to_chars(lenBuf, lenBuf + sizeof(lenBuf) - 1, value);
+    size_t lenChars = k_Ec == std::errc{} ? static_cast<size_t>(k_LenEnd - lenBuf) : 0;
+    lenBuf[lenChars++] = '\n';
+    hasher.Update(lenBuf, lenChars);
+}
+
 } // namespace
 
 auto ComputeSplitSurfaceHash(std::string_view declText, std::string_view layoutText, std::string_view borrowText,
@@ -119,7 +132,7 @@ auto DeepInterfaceHash(const Program& program, size_t unit)
     // recursion limit). A unit is `open` from its first visit until hashed:
     // meeting an open unit again before it is hashed means a cycle (load_program
     // rejects them; the check keeps the walk finite anyway).
-    std::vector<bool> open(program.m_Units.size(), false);
+    std::vector<uint8_t> open(program.m_Units.size(), 0);
     std::vector<std::pair<size_t, bool>> pending{{unit, false}};
     while (!pending.empty())
     {
@@ -141,7 +154,7 @@ auto DeepInterfaceHash(const Program& program, size_t unit)
             {
                 return std::unexpected("deep_interface_hash: import cycle");
             }
-            open[k_At] = true;
+            open[k_At] = 1;
             pending.emplace_back(k_At, true);
             for (const auto k_Import : imports)
             {
@@ -164,9 +177,12 @@ auto DeepInterfaceHash(const Program& program, size_t unit)
         {
             return std::unexpected(k_ReexportsRes.error());
         }
-        const auto k_Text = InterfaceText(program.m_Units[k_At]->m_Module) + "reexports\n" + *k_ReexportsRes;
+        const auto k_Surface = InterfaceText(program.m_Units[k_At]->m_Module);
+        const auto& reexports = *k_ReexportsRes;
         Hasher hasher;
-        hasher.Update("agni-deep-16\n").Update(std::to_string(k_Text.size()) + '\n').Update(k_Text);
+        hasher.Update("agni-deep-16\n");
+        UpdateDecimalLine(hasher, k_Surface.size() + k_ReexportsTag.size() + reexports.size());
+        hasher.Update(k_Surface).Update(k_ReexportsTag).Update(reexports);
         const auto k_Mode = program.m_Units[k_At]->m_Module.m_LanguageMode;
         if (k_Mode != LanguageMode::Legacy)
         {
@@ -216,7 +232,8 @@ auto UnitSurfaceKey(const Program& program, size_t unit) -> Digest
     hasher.Update("agni-unit-skey-1\n");
     const auto k_Put = [&](std::string_view sv)
     {
-        hasher.Update(std::to_string(sv.size()) + '\n').Update(sv);
+        UpdateDecimalLine(hasher, sv.size());
+        hasher.Update(sv);
     };
     k_Put(here.m_Module.m_Name);
     k_Put(here.m_PackageId);
@@ -239,12 +256,12 @@ namespace
 // looked up structurally: a module alias names its unit, a symbol alias its
 // defining unit.
 void NamedUnits(const Program::InterfaceSurfaces& surfaces, const Unit& unit, std::string_view spelled,
-                std::vector<size_t>& out)
+                std::vector<size_t>& out, std::string& textBuf, std::string& prefix)
 {
-    std::string textBuf;
     std::string_view view = spelled;
     if (spelled.find("::") != std::string_view::npos)
     {
+        textBuf.clear();
         textBuf.reserve(spelled.size());
         for (size_t i = 0; i < spelled.size(); ++i)
         {
@@ -268,7 +285,6 @@ void NamedUnits(const Program::InterfaceSurfaces& surfaces, const Unit& unit, st
     };
     const bool k_HasImports = !unit.m_Imports.empty();
     const bool k_HasSymImports = !unit.m_ImportedSymbols.empty();
-    std::string prefix;
     for (size_t i = 0; i < view.size();)
     {
         if (!k_Word(view[i]))
@@ -367,23 +383,17 @@ auto PrepareUnitSurface(const Program& program, const Program::InterfaceSurfaces
         return std::unexpected(out.m_Error);
     }
     const std::string& reexports = *k_ReexportsRes;
-    const size_t k_TotalLen = k_Surface.size() + 10 + reexports.size(); // "reexports\n" = 10
-    char lenBuf[32];
-    const auto [k_LenEnd, k_Ec] = std::to_chars(lenBuf, lenBuf + sizeof(lenBuf) - 1, k_TotalLen);
-    size_t lenChars = k_Ec == std::errc{} ? static_cast<size_t>(k_LenEnd - lenBuf) : 0;
-    lenBuf[lenChars++] = '\n';
-    out.m_Hasher = Hasher{};
-    out.m_Hasher.Update("agni-iface-5\n")
-        .Update(lenBuf, lenChars)
-        .Update(k_Surface)
-        .Update("reexports\n")
-        .Update(reexports);
+    out.m_Hasher.Update("agni-iface-5\n");
+    UpdateDecimalLine(out.m_Hasher, k_Surface.size() + k_ReexportsTag.size() + reexports.size());
+    out.m_Hasher.Update(k_Surface).Update(k_ReexportsTag).Update(reexports);
     if (module.m_LanguageMode != LanguageMode::Legacy)
     {
         out.m_Hasher.Update("lang\n").Update(LanguageModeName(module.m_LanguageMode)).Update("\n");
     }
     out.m_Named.clear();
-    NamedUnits(surfaces, here, k_Surface, out.m_Named);
+    std::string textBuf;
+    std::string prefix;
+    NamedUnits(surfaces, here, k_Surface, out.m_Named, textBuf, prefix);
     for (const auto& binding : here.m_ImportedSymbols)
     {
         if (binding.second.m_Reexported)
@@ -452,26 +462,35 @@ auto PrecomputeInterfaceSurfaces(const Program& program, size_t workers) -> std:
         }
         return {};
     }
-    std::vector<PrecomputedSurface> pre(k_Count);
+    constexpr size_t k_Npos = std::numeric_limits<size_t>::max();
+    std::vector<size_t> preIndex(k_Count, k_Npos);
+    std::vector<PrecomputedSurface> pre(toCompute.size());
+    for (size_t idx = 0; idx < toCompute.size(); ++idx)
+    {
+        preIndex[toCompute[idx]] = idx;
+    }
     (void)RunPool(std::min(workers, toCompute.size()), toCompute.size(),
                   [&](size_t idx)
                   {
                       const size_t k_At = toCompute[idx];
-                      return PrepareUnitSurface(program, surfaces, k_At, unitImports[k_At], pre[k_At]).has_value();
+                      return PrepareUnitSurface(program, surfaces, k_At, unitImports[k_At], pre[idx]).has_value();
                   });
-    for (size_t i = 0; i < toCompute.size(); ++i)
+    for (size_t idx = 0; idx < toCompute.size(); ++idx)
     {
-        const size_t k_At = toCompute[i];
-        if (!pre[k_At].m_Error.empty())
+        if (!pre[idx].m_Error.empty())
         {
-            return std::unexpected(pre[k_At].m_Error);
+            return std::unexpected(pre[idx].m_Error);
         }
     }
     // Fold in the exact same serial post-order as `for (i) for (imp :
     // deep_import_order(i))`.
     std::vector<uint8_t> open(k_Count, 0);
+    std::vector<size_t> opened;
+    opened.reserve(std::min<size_t>(k_Count, 64));
     std::vector<std::pair<size_t, bool>> pending;
+    pending.reserve(std::min<size_t>(k_Count, 64));
     std::vector<std::string_view> folded;
+    folded.reserve(std::min<size_t>(k_Count, 64));
     for (size_t i = 0; i < k_Count; ++i)
     {
         for (const size_t k_Root : unitImports[i])
@@ -480,7 +499,11 @@ auto PrecomputeInterfaceSurfaces(const Program& program, size_t workers) -> std:
             {
                 continue;
             }
-            open.assign(k_Count, 0);
+            for (const size_t k_Prev : opened)
+            {
+                open[k_Prev] = 0;
+            }
+            opened.clear();
             pending.clear();
             pending.emplace_back(k_Root, false);
             while (!pending.empty())
@@ -499,6 +522,7 @@ auto PrecomputeInterfaceSurfaces(const Program& program, size_t workers) -> std:
                         return std::unexpected("interface_surface_hash: import cycle");
                     }
                     open[k_At] = 1;
+                    opened.push_back(k_At);
                     pending.emplace_back(k_At, true);
                     for (const auto k_Imp : imports)
                     {
@@ -513,19 +537,29 @@ auto PrecomputeInterfaceSurfaces(const Program& program, size_t workers) -> std:
                     }
                     continue;
                 }
-                if (!pre[k_At].m_Ready)
+                std::optional<PrecomputedSurface> fallbackPre;
+                PrecomputedSurface* slot = nullptr;
+                if (preIndex[k_At] != k_Npos)
                 {
-                    if (const auto k_Prep = PrepareUnitSurface(program, surfaces, k_At, unitImports[k_At], pre[k_At]);
+                    slot = &pre[preIndex[k_At]];
+                }
+                else
+                {
+                    slot = &fallbackPre.emplace();
+                }
+                if (!slot->m_Ready)
+                {
+                    if (const auto k_Prep = PrepareUnitSurface(program, surfaces, k_At, unitImports[k_At], *slot);
                         !k_Prep)
                     {
                         return std::unexpected(k_Prep.error());
                     }
                 }
-                surfaces.m_InterfaceFingerprints[k_At] = std::move(pre[k_At].m_Fp);
-                surfaces.m_SplitHashes[k_At] = pre[k_At].m_Split;
-                surfaces.m_ReplaceBits[k_At] = pre[k_At].m_ReplaceBit ? 1 : 0;
+                surfaces.m_InterfaceFingerprints[k_At] = std::move(slot->m_Fp);
+                surfaces.m_SplitHashes[k_At] = slot->m_Split;
+                surfaces.m_ReplaceBits[k_At] = slot->m_ReplaceBit ? 1 : 0;
                 folded.clear();
-                for (const auto k_Index : pre[k_At].m_Named)
+                for (const auto k_Index : slot->m_Named)
                 {
                     if (k_Index != k_At && !memo[k_Index].empty())
                     {
@@ -536,9 +570,9 @@ auto PrecomputeInterfaceSurfaces(const Program& program, size_t workers) -> std:
                 folded.erase(std::unique(folded.begin(), folded.end()), folded.end());
                 for (const auto k_Digest : folded)
                 {
-                    pre[k_At].m_Hasher.Update(k_Digest);
+                    slot->m_Hasher.Update(k_Digest);
                 }
-                memo[k_At] = pre[k_At].m_Hasher.GetHexDigest();
+                memo[k_At] = slot->m_Hasher.GetHexDigest();
             }
         }
     }
@@ -564,6 +598,8 @@ auto InterfaceSurfaceHash(const Program& program, size_t unit)
     std::vector<std::pair<size_t, bool>> pending{{unit, false}};
     std::vector<size_t> named;
     std::vector<std::string_view> folded;
+    std::string textBuf;
+    std::string prefix;
     while (!pending.empty())
     {
         const auto [k_At, k_ImportsDone] = pending.back();
@@ -617,7 +653,7 @@ auto InterfaceSurfaceHash(const Program& program, size_t unit)
         }
         const auto& reexports = *k_ReexportsRes;
         named.clear();
-        NamedUnits(surfaces, here, k_Surface, named);
+        NamedUnits(surfaces, here, k_Surface, named, textBuf, prefix);
         // A `pub import` names its defining unit by index, not by spelling: the
         // identity line spells `alias=kind:package:module:name`, and with an empty
         // package id (loose build)
@@ -649,17 +685,10 @@ auto InterfaceSurfaceHash(const Program& program, size_t unit)
         // unit is named.
         std::ranges::sort(folded);
         folded.erase(std::unique(folded.begin(), folded.end()), folded.end());
-        const size_t k_TotalLen = k_Surface.size() + 10 + reexports.size();
-        char lenBuf[32];
-        const auto [k_LenEnd, k_Ec] = std::to_chars(lenBuf, lenBuf + sizeof(lenBuf) - 1, k_TotalLen);
-        size_t lenChars = k_Ec == std::errc{} ? static_cast<size_t>(k_LenEnd - lenBuf) : 0;
-        lenBuf[lenChars++] = '\n';
         Hasher hasher;
-        hasher.Update("agni-iface-5\n")
-            .Update(lenBuf, lenChars)
-            .Update(k_Surface)
-            .Update("reexports\n")
-            .Update(reexports);
+        hasher.Update("agni-iface-5\n");
+        UpdateDecimalLine(hasher, k_Surface.size() + k_ReexportsTag.size() + reexports.size());
+        hasher.Update(k_Surface).Update(k_ReexportsTag).Update(reexports);
         if (module.m_LanguageMode != LanguageMode::Legacy)
         {
             hasher.Update("lang\n").Update(LanguageModeName(module.m_LanguageMode)).Update("\n");

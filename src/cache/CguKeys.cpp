@@ -3,6 +3,7 @@
 #include "cache/DigestBytes.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
@@ -10,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -39,6 +41,63 @@ using CacheInternal::CollectBodyCallsStmt;
 using CacheInternal::HashField;
 using CacheInternal::LayoutText;
 
+namespace
+{
+void HashPrefixedField(Hasher& hasher, std::string_view prefix, std::string_view value)
+{
+    char lenBuf[32];
+    const size_t k_TotalLen = prefix.size() + value.size();
+    const auto [k_LenEnd, k_Ec] = std::to_chars(lenBuf, lenBuf + sizeof(lenBuf) - 1, k_TotalLen);
+    size_t lenChars = k_Ec == std::errc{} ? static_cast<size_t>(k_LenEnd - lenBuf) : 0;
+    lenBuf[lenChars++] = ':';
+    hasher.Update(lenBuf, lenChars).Update(prefix).Update(value);
+}
+
+void HashCountField(Hasher& hasher, std::string_view prefix, size_t count)
+{
+    char numBuf[32];
+    const auto [k_NumEnd, k_Ec] = std::to_chars(numBuf, numBuf + sizeof(numBuf), count);
+    const size_t k_NumLen = k_Ec == std::errc{} ? static_cast<size_t>(k_NumEnd - numBuf) : 0;
+    HashPrefixedField(hasher, prefix, std::string_view(numBuf, k_NumLen));
+}
+
+void HashPairField(Hasher& hasher, size_t first, char sep, size_t second)
+{
+    char buf[64];
+    const auto [k_FirstEnd, k_FirstEc] = std::to_chars(buf, buf + 20, first);
+    size_t len = k_FirstEc == std::errc{} ? static_cast<size_t>(k_FirstEnd - buf) : 0;
+    buf[len++] = sep;
+    const auto [k_SecondEnd, k_SecondEc] = std::to_chars(buf + len, buf + sizeof(buf), second);
+    if (k_SecondEc == std::errc{})
+    {
+        len = static_cast<size_t>(k_SecondEnd - buf);
+    }
+    HashField(hasher, std::string_view(buf, len));
+}
+
+void HashBitStringField(Hasher& hasher, const std::vector<bool>& bits, std::string& scratch)
+{
+    if (bits.size() <= 64)
+    {
+        char buf[64];
+        size_t len = 0;
+        for (const bool k_Bit : bits)
+        {
+            buf[len++] = k_Bit ? '1' : '0';
+        }
+        HashField(hasher, std::string_view(buf, len));
+        return;
+    }
+    scratch.clear();
+    scratch.reserve(bits.size());
+    for (const bool k_Bit : bits)
+    {
+        scratch.push_back(k_Bit ? '1' : '0');
+    }
+    HashField(hasher, scratch);
+}
+} // namespace
+
 auto UnitInputDigest(const Program& program, size_t index, uint64_t* sourceBytesHashed) -> std::string
 {
     const auto& unit = *program.m_Units.at(index);
@@ -58,7 +117,7 @@ auto UnitInputDigest(const Program& program, size_t index, uint64_t* sourceBytes
     // unit. Only units that embed add fields, so every other key stays as before.
     if (!unit.m_Embedded.empty())
     {
-        HashField(hasher, "embeds=" + std::to_string(unit.m_Embedded.size()));
+        HashCountField(hasher, "embeds=", unit.m_Embedded.size());
         for (const auto& file : unit.m_Embedded)
         {
             if (sourceBytesHashed)
@@ -74,7 +133,7 @@ auto UnitInputDigest(const Program& program, size_t index, uint64_t* sourceBytes
     // change.
     if (!unit.m_Module.m_ConditionInputs.empty())
     {
-        HashField(hasher, "conditions=" + std::to_string(unit.m_Module.m_ConditionInputs.size()));
+        HashCountField(hasher, "conditions=", unit.m_Module.m_ConditionInputs.size());
         for (const auto& input : unit.m_Module.m_ConditionInputs)
         {
             HashField(hasher, input);
@@ -154,8 +213,8 @@ namespace
 // + exact start line/col so panic/debug locations match clean builds
 // byte-for-byte; falls back to full `unit_input` for synthetic/out-of-range
 // spans).
-auto GenericTemplateDigest(const Program& program, size_t unitIndex, const Function& tmpl, UnitInputs& unitInput)
-    -> std::string
+auto GenericTemplateDigest(const Program& program, size_t unitIndex, const Function& tmpl, UnitInputs& unitInput,
+                           std::string& bitScratch) -> std::string
 {
     const auto& unit = *program.m_Units.at(unitIndex);
     const auto& text = unit.m_Source->m_Text;
@@ -174,19 +233,13 @@ auto GenericTemplateDigest(const Program& program, size_t unitIndex, const Funct
     {
         const auto [k_FnLine, k_FnCol] = unit.m_Source->Position(tmpl.m_Span.m_Start);
         const auto [k_BodyLine, k_BodyCol] = unit.m_Source->Position(tmpl.m_Body->m_Span.m_Start);
-        HashField(hasher, std::to_string(k_FnLine) + ':' + std::to_string(k_FnCol));
-        HashField(hasher, std::to_string(k_BodyLine) + ':' + std::to_string(k_BodyCol));
+        HashPairField(hasher, k_FnLine, ':', k_FnCol);
+        HashPairField(hasher, k_BodyLine, ':', k_BodyCol);
         const size_t k_SliceStart = std::min(tmpl.m_Span.m_Start, tmpl.m_Body->m_Span.m_Start);
         const size_t k_SliceEnd = std::max(tmpl.m_Span.m_End, tmpl.m_Body->m_Span.m_End);
         HashField(hasher, std::string_view(text.data() + k_SliceStart, k_SliceEnd - k_SliceStart));
         HashField(hasher, tmpl.m_InlineHint);
-        std::string rep;
-        rep.reserve(tmpl.m_ReplacesParameters.size());
-        for (const bool k_Bit : tmpl.m_ReplacesParameters)
-        {
-            rep.push_back(k_Bit ? '1' : '0');
-        }
-        HashField(hasher, rep);
+        HashBitStringField(hasher, tmpl.m_ReplacesParameters, bitScratch);
         for (const auto& tf : tmpl.m_TargetFeatures)
         {
             HashField(hasher, tf);
@@ -226,31 +279,31 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
     if (context.m_Option != "-O0")
     {
         // P2 a3: one whole-program CGU, or unit CGUs importing small callee bodies.
-        HashField(base, "cgus=" + context.m_Cgus);
+        HashPrefixedField(base, "cgus=", context.m_Cgus);
     }
     HashField(base, context.m_TraceResources ? "trace=1" : "trace=0");
     HashField(base, context.m_EmitLlvm ? "emit_llvm=1" : "emit_llvm=0");
-    HashField(base, "debug=" + context.m_Debug);
+    HashPrefixedField(base, "debug=", context.m_Debug);
     HashField(base, context.m_Remap);
     if (!context.m_Sanitize.empty())
     {
-        HashField(base, "sanitize=" + context.m_Sanitize);
+        HashPrefixedField(base, "sanitize=", context.m_Sanitize);
     }
     if (!context.m_UnsafeChecks.empty())
     {
-        HashField(base, "unsafe-checks=" + context.m_UnsafeChecks);
+        HashPrefixedField(base, "unsafe-checks=", context.m_UnsafeChecks);
     }
     if (!context.m_Library.empty())
     {
-        HashField(base, "library=" + context.m_Library);
+        HashPrefixedField(base, "library=", context.m_Library);
     }
     if (!context.m_Lto.empty())
     {
-        HashField(base, "lto=" + context.m_Lto);
+        HashPrefixedField(base, "lto=", context.m_Lto);
     }
     if (!context.m_Backend.empty())
     {
-        HashField(base, "backend=" + context.m_Backend);
+        HashPrefixedField(base, "backend=", context.m_Backend);
     }
     // P2 b7 (D-P2.49): a CGU calling owned instances declares them instead of
     // holding copies.
@@ -260,24 +313,38 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
     std::vector<std::optional<std::string>> providerCtxMemo(program.m_Units.size());
     std::unordered_map<const Function*, std::string> genericTmplMemo;
     std::unordered_map<std::string, std::pair<Digest, uint64_t>> layoutDigestMemo;
+    std::string layoutKeyBuf;
+    std::string bitScratch;
+    std::vector<size_t> ctxUnits;
+    std::vector<size_t> providers;
+    std::vector<std::pair<size_t, const Function*>> tmpls;
     const auto k_HashLayoutTypes = [&](Hasher& hasher, const std::vector<std::string>& types)
     {
         if (types.empty())
         {
             return;
         }
-        std::string key;
+        size_t estimated = 0;
         for (const auto& t : types)
         {
-            key += std::to_string(t.size());
-            key.push_back(':');
-            key += t;
+            estimated += t.size() + 8;
         }
-        auto it = layoutDigestMemo.find(key);
+        layoutKeyBuf.clear();
+        layoutKeyBuf.reserve(estimated);
+        char numBuf[32];
+        for (const auto& t : types)
+        {
+            const auto [k_NumEnd, k_Ec] = std::to_chars(numBuf, numBuf + sizeof(numBuf), t.size());
+            const size_t k_NumLen = k_Ec == std::errc{} ? static_cast<size_t>(k_NumEnd - numBuf) : 0;
+            layoutKeyBuf.append(numBuf, k_NumLen);
+            layoutKeyBuf.push_back(':');
+            layoutKeyBuf.append(t);
+        }
+        auto it = layoutDigestMemo.find(layoutKeyBuf);
         if (it == layoutDigestMemo.end())
         {
             const auto k_Layouts = LayoutText(program, types);
-            it = layoutDigestMemo.emplace(std::move(key), std::pair{HashBytes(k_Layouts), k_Layouts.size()}).first;
+            it = layoutDigestMemo.emplace(layoutKeyBuf, std::pair{HashBytes(k_Layouts), k_Layouts.size()}).first;
         }
         if (auto* counter = unitInput.BytesHashed())
         {
@@ -291,7 +358,7 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
         auto it = genericTmplMemo.find(&tmpl);
         if (it == genericTmplMemo.end())
         {
-            it = genericTmplMemo.emplace(&tmpl, GenericTemplateDigest(program, u, tmpl, unitInput)).first;
+            it = genericTmplMemo.emplace(&tmpl, GenericTemplateDigest(program, u, tmpl, unitInput, bitScratch)).first;
         }
         return it->second;
     };
@@ -312,13 +379,13 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
         if (cgu.m_WholeProgram)
         {
             HashField(hasher, "whole_program");
-            HashField(hasher, std::to_string(program.m_Order.size()));
+            HashCountField(hasher, {}, program.m_Order.size());
             for (const auto k_Index : program.m_Order)
             {
                 HashField(hasher, unitInput(k_Index));
             }
             HashField(hasher, cgu.m_Statics ? "statics=1" : "statics=0");
-            HashField(hasher, "fns=" + std::to_string(cgu.m_Fns.size()));
+            HashCountField(hasher, "fns=", cgu.m_Fns.size());
             for (const auto& f : cgu.m_Fns)
             {
                 HashField(hasher, f.m_Function->m_LinkName);
@@ -364,26 +431,28 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
                 {
                     // G0.3 A3: instances may call into any package; which one is the root
                     // decides their callees' copy class. A pure-std shard only calls std.
-                    HashField(hasher, "root=" + program.m_Units[0]->m_PackageId);
+                    HashPrefixedField(hasher, "root=", program.m_Units[0]->m_PackageId);
                 }
-                HashField(hasher, "instances=" + std::to_string(cgu.m_Fns.size()));
+                HashCountField(hasher, "instances=", cgu.m_Fns.size());
                 for (const auto& f : cgu.m_Fns)
                 {
                     HashField(hasher, f.m_Function->m_LinkName);
                 }
-                std::vector<size_t> ctxUnits = cgu.m_Providers;
+                ctxUnits.clear();
+                ctxUnits.reserve(cgu.m_Providers.size() + 1);
+                ctxUnits.insert(ctxUnits.end(), cgu.m_Providers.begin(), cgu.m_Providers.end());
                 ctxUnits.push_back(cgu.m_Unit);
                 std::sort(ctxUnits.begin(), ctxUnits.end());
                 ctxUnits.erase(std::unique(ctxUnits.begin(), ctxUnits.end()), ctxUnits.end());
                 std::sort(ctxUnits.begin(), ctxUnits.end(), canonicalUnitLess);
-                HashField(hasher, "provider-ctxs=" + std::to_string(ctxUnits.size()));
+                HashCountField(hasher, "provider-ctxs=", ctxUnits.size());
                 for (const auto k_Index : ctxUnits)
                 {
                     HashField(hasher, k_ProviderCtx(k_Index));
                 }
-                auto tmpls = cgu.m_GenericProviders;
+                tmpls.assign(cgu.m_GenericProviders.begin(), cgu.m_GenericProviders.end());
                 std::sort(tmpls.begin(), tmpls.end(), k_CanonicalGenericLess);
-                HashField(hasher, "generic-templates=" + std::to_string(tmpls.size()));
+                HashCountField(hasher, "generic-templates=", tmpls.size());
                 for (const auto& [k_U, k_Tmpl] : tmpls)
                 {
                     HashField(hasher, k_CachedGenericTemplateDigest(k_U, *k_Tmpl));
@@ -403,21 +472,21 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
                     HashField(hasher, k_Origins[static_cast<size_t>(cgus.m_UnitOrigins[cgu.m_Unit])]);
                 }
                 HashField(hasher, cgu.m_Statics ? "statics=1" : "statics=0");
-                HashField(hasher, "fns=" + std::to_string(cgu.m_Fns.size()));
+                HashCountField(hasher, "fns=", cgu.m_Fns.size());
                 for (const auto& f : cgu.m_Fns)
                 {
                     HashField(hasher, f.m_Function->m_LinkName);
                 }
-                auto providers = cgu.m_Providers;
+                providers.assign(cgu.m_Providers.begin(), cgu.m_Providers.end());
                 std::sort(providers.begin(), providers.end(), canonicalUnitLess);
-                HashField(hasher, "providers=" + std::to_string(providers.size()));
+                HashCountField(hasher, "providers=", providers.size());
                 for (const auto k_Index : providers)
                 {
                     HashField(hasher, k_ProviderCtx(k_Index));
                 }
-                auto tmpls = cgu.m_GenericProviders;
+                tmpls.assign(cgu.m_GenericProviders.begin(), cgu.m_GenericProviders.end());
                 std::sort(tmpls.begin(), tmpls.end(), k_CanonicalGenericLess);
-                HashField(hasher, "generic-templates=" + std::to_string(tmpls.size()));
+                HashCountField(hasher, "generic-templates=", tmpls.size());
                 for (const auto& [k_U, k_Tmpl] : tmpls)
                 {
                     HashField(hasher, k_CachedGenericTemplateDigest(k_U, *k_Tmpl));
@@ -503,7 +572,7 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
                             }
                         }
                     }
-                    std::string panicHook;
+                    std::string_view panicHook;
                     bool panicHookExternal = false;
                     for (const auto& unit : program.m_Units)
                     {
@@ -526,9 +595,11 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
                         }
                     }
                     HashField(hasher, "entry-hooks");
-                    HashField(hasher, std::string(1, args ? '1' : '0') + (ignoreSigpipe ? '1' : '0') +
-                                          (mainThread ? '1' : '0') + (executable ? '1' : '0') +
-                                          (panicHookExternal ? '1' : '0'));
+                    const char k_Flags[5] = {
+                        args ? '1' : '0',       ignoreSigpipe ? '1' : '0',     mainThread ? '1' : '0',
+                        executable ? '1' : '0', panicHookExternal ? '1' : '0',
+                    };
+                    HashField(hasher, std::string_view(k_Flags, sizeof(k_Flags)));
                     HashField(hasher, panicHook);
                 }
             }
@@ -543,7 +614,7 @@ auto CguKeys(const Digest& secret, const CguKeyContext& context, const Program& 
         }
         else
         {
-            HashField(hasher, std::to_string(cgu.m_Bucket) + '/' + std::to_string(cgu.m_Buckets));
+            HashPairField(hasher, cgu.m_Bucket, '/', cgu.m_Buckets);
         }
         keys.push_back(hasher.GetDigest());
         if (g_ActiveWork)
@@ -564,7 +635,9 @@ namespace
 // in the provider unit keeps caller CGUs cached while preserving byte-identical
 // codegen and panic/debug lines.
 auto CopiedFunctionDigest(const Program& program, const Partition& cgus, size_t unitIdx, const Function& root,
-                          UnitInputs& inputs, std::unordered_map<size_t, std::string>& providerCtxMemo) -> std::string
+                          UnitInputs& inputs, std::unordered_map<size_t, std::string>& providerCtxMemo,
+                          std::vector<const Function*>& worklist, std::unordered_set<const Function*>& visited,
+                          std::vector<std::string_view>& called, std::string& bitScratch) -> std::string
 {
     auto& ctx = providerCtxMemo[unitIdx];
     if (ctx.empty())
@@ -577,8 +650,10 @@ auto CopiedFunctionDigest(const Program& program, const Partition& cgus, size_t 
     hasher.Update("agni-cgu-copied-fn-1\n");
     HashField(hasher, ctx);
 
-    std::vector<const Function*> worklist{&root};
-    std::unordered_set<const Function*> visited{&root};
+    worklist.clear();
+    worklist.push_back(&root);
+    visited.clear();
+    visited.insert(&root);
     const size_t k_Buckets = unitIdx < cgus.m_UnitBuckets.size() ? cgus.m_UnitBuckets[unitIdx] : 1;
     for (size_t wi = 0; wi < worklist.size(); ++wi)
     {
@@ -596,8 +671,8 @@ auto CopiedFunctionDigest(const Program& program, const Partition& cgus, size_t 
         {
             const auto [k_FnLine, k_FnCol] = unit.m_Source->Position(cur.m_Span.m_Start);
             const auto [k_BodyLine, k_BodyCol] = unit.m_Source->Position(cur.m_Body->m_Span.m_Start);
-            HashField(hasher, std::to_string(k_FnLine) + ':' + std::to_string(k_FnCol));
-            HashField(hasher, std::to_string(k_BodyLine) + ':' + std::to_string(k_BodyCol));
+            HashPairField(hasher, k_FnLine, ':', k_FnCol);
+            HashPairField(hasher, k_BodyLine, ':', k_BodyCol);
             const size_t k_SliceStart = std::min(cur.m_Span.m_Start, cur.m_Body->m_Span.m_Start);
             const size_t k_SliceEnd = std::max(cur.m_Span.m_End, cur.m_Body->m_Span.m_End);
             const std::string_view k_Slice(text.data() + k_SliceStart, k_SliceEnd - k_SliceStart);
@@ -607,13 +682,7 @@ auto CopiedFunctionDigest(const Program& program, const Partition& cgus, size_t 
             }
             HashField(hasher, k_Slice);
             HashField(hasher, cur.m_InlineHint);
-            std::string rep;
-            rep.reserve(cur.m_ReplacesParameters.size());
-            for (const bool k_Bit : cur.m_ReplacesParameters)
-            {
-                rep.push_back(k_Bit ? '1' : '0');
-            }
-            HashField(hasher, rep);
+            HashBitStringField(hasher, cur.m_ReplacesParameters, bitScratch);
             for (const auto& tf : cur.m_TargetFeatures)
             {
                 HashField(hasher, tf);
@@ -621,7 +690,7 @@ auto CopiedFunctionDigest(const Program& program, const Partition& cgus, size_t 
         }
         if (cur.m_Body)
         {
-            std::vector<std::string_view> called;
+            called.clear();
             CollectBodyCallsStmt(*cur.m_Body, called);
             for (const auto k_CalleeName : called)
             {
@@ -660,8 +729,12 @@ auto CopyKey(const Digest& secret, const Digest& base, const Program& program, c
     Hasher hasher(secret);
     hasher.Update("agni-cgu-copy-3\n");
     HashField(hasher, base);
-    HashField(hasher, std::to_string(callees.size()));
+    HashCountField(hasher, {}, callees.size());
     std::unordered_map<size_t, std::string> providerCtxMemo;
+    std::vector<const Function*> worklist;
+    std::unordered_set<const Function*> visited;
+    std::vector<std::string_view> called;
+    std::string bitScratch;
     for (const auto& entryName : callees)
     {
         HashField(hasher, entryName);
@@ -718,7 +791,8 @@ auto CopyKey(const Digest& secret, const Digest& base, const Program& program, c
         // G0.3 A5: hash the copied callee's per-fn body closure + provider unit
         // context instead of the entire provider unit's source bytes.
         HashField(hasher, "copy");
-        HashField(hasher, CopiedFunctionDigest(program, cgus, *k_From, f, inputs, providerCtxMemo));
+        HashField(hasher, CopiedFunctionDigest(program, cgus, *k_From, f, inputs, providerCtxMemo, worklist, visited,
+                                               called, bitScratch));
         if (f.m_Instance)
         {
             // PF1.a: the clone's code depends on its type arguments' layouts.
