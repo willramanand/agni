@@ -3,6 +3,7 @@
 #include "ir/OperandText.hpp"
 #include "lowering/api/Options.hpp"
 #include "lowering/Backend.hpp"
+#include "lowering/LoopProof.hpp"
 #include "model/Ast.hpp"
 #include "model/Function.hpp"
 #include "model/Interface.hpp"
@@ -306,9 +307,24 @@ auto Backend::Signature(const Function& f) -> Callee
         }
         if (k_How == Passing::Indirect)
         {
-            k_Add(
-                m_Types.Ptr(), Ir(p.m_Type),
-                LayoutAttributes({Attribute::NonNull, Attribute::NoUndef}, ComputeStorageLayout(m_Program, p.m_Type)));
+            std::vector<Attribute> kinds;
+            if (m_SafeOpt.m_Aggregate && f.m_Body != nullptr && !p.m_Type.ContainsInteriorMut())
+            {
+                const bool k_Written = p.m_MutableBinding || p.m_Type.NeedsCleanup();
+                kinds.push_back(Attribute::NoAlias);
+                if (!k_Written)
+                {
+                    kinds.push_back(Attribute::ReadOnly);
+                    if (!p.m_RawAddress)
+                    {
+                        kinds.push_back(Attribute::CapturesNone);
+                    }
+                }
+            }
+            kinds.push_back(Attribute::NonNull);
+            kinds.push_back(Attribute::NoUndef);
+            k_Add(m_Types.Ptr(), Ir(p.m_Type),
+                  LayoutAttributes(std::move(kinds), ComputeStorageLayout(m_Program, p.m_Type)));
             continue;
         }
         if (p.m_Type.Slice())
@@ -404,7 +420,8 @@ void Backend::BeginFunction(const Function& f)
         // GE.1b (spec 12 Atomics rule 6): a type holding an InteriorMut is written through `&`
         // (`Cell.set` on the parameter), so its slot gets no `noalias` / `readonly` promise.
         const auto k_How = ClassifyPassing(p.m_Type);
-        if (k_How == Passing::Indirect && p.m_Type.ContainsInteriorMut())
+        if (k_How == Passing::Indirect &&
+            (p.m_Type.ContainsInteriorMut() || (m_SafeOpt.m_Aggregate && f.m_Body != nullptr)))
         {
             parameters.push_back({{}, SlotName(p.m_Symbol)});
         }
@@ -575,6 +592,59 @@ auto Backend::Operands(const Expr& call) -> std::vector<Arg>
     std::vector<Arg> out;
     out.reserve(call.m_Args.size());
     const auto* c = CCallee(call);
+    const Function* indirectCallee = nullptr;
+    if (m_SafeOpt.m_Aggregate && m_CurrentFunction != nullptr && call.m_Kind == Expr::Kind::Call &&
+        call.m_DynSlot == -1 && !call.m_LinkName.Empty())
+    {
+        if (const auto k_Found = m_Partition.m_Functions.find(call.m_LinkName.Str());
+            k_Found != m_Partition.m_Functions.end() && k_Found->second != nullptr &&
+            k_Found->second->m_CAbi == Function::CAbi::None)
+        {
+            indirectCallee = k_Found->second;
+        }
+    }
+    const auto k_CanZeroCopyIndirect = [&](size_t i, const Expr& arg) -> bool
+    {
+        if (indirectCallee == nullptr || call.m_Args.size() != indirectCallee->m_Parameters.size() ||
+            i >= indirectCallee->m_Parameters.size())
+        {
+            return false;
+        }
+        const auto& param = indirectCallee->m_Parameters[i];
+        if (param.m_MutableBinding || param.m_RawAddress || param.m_Type.NeedsCleanup() ||
+            param.m_Type.ContainsInteriorMut())
+        {
+            return false;
+        }
+        if (arg.m_Kind != Expr::Kind::Name || !arg.m_LinkName.Empty() || arg.m_Symbol < 0 ||
+            !m_Locals.contains(arg.m_Symbol))
+        {
+            return false;
+        }
+        const auto& type = arg.m_Type;
+        if (type.NeedsCleanup() || type.ContainsInteriorMut())
+        {
+            return false;
+        }
+        if (!IsImmutableLocalInFunction(*m_CurrentFunction, arg.m_Symbol))
+        {
+            return false;
+        }
+        for (size_t j = 0; j < call.m_Args.size(); ++j)
+        {
+            if (j == i)
+            {
+                continue;
+            }
+            const auto& other = *call.m_Args[j];
+            if (ClassifyPassing(other.m_Type) == Passing::Indirect && other.m_Kind == Expr::Kind::Name &&
+                other.m_LinkName.Empty() && other.m_Symbol == arg.m_Symbol)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
     const auto k_Append = [&](size_t i, std::vector<Arg>& intoOut)
     {
         const auto& arg = *call.m_Args[i];
@@ -624,6 +694,13 @@ auto Backend::Operands(const Expr& call) -> std::vector<Arg>
         }
         case Passing::Indirect:
         {
+            if (k_CanZeroCopyIndirect(i, arg))
+            {
+                Arg zeroCopy(Address(arg), m_Types);
+                zeroCopy.m_Slot = {};
+                intoOut.push_back(std::move(zeroCopy));
+                break;
+            }
             const auto k_Copy = Scratch(type);
             Into(arg, k_Copy);
             intoOut.emplace_back(k_Copy, m_Types);
@@ -823,6 +900,10 @@ auto Backend::CallValue(const Expr& call, const Addr& dest) -> Value
         if (k_How == Passing::Indirect)
         {
             const auto k_Slot = args[k_At].m_Slot;
+            if (!k_Slot)
+            {
+                continue;
+            }
             const auto k_Taken = std::find_if(m_TakenScratch.rbegin(), m_TakenScratch.rend(),
                                               [&](const Addr& entry)
                                               {
@@ -872,6 +953,8 @@ auto Backend::DynamicCall(const Expr& call, const std::vector<Arg>& operands, co
     {
         Agni::Parameter p{};
         p.m_Type = arg->m_Type;
+        p.m_MutableBinding = true;
+        p.m_RawAddress = true;
         shape.m_Parameters.push_back(std::move(p));
     }
     shape.m_LinkName = "dyn";
@@ -913,6 +996,8 @@ auto Backend::PointerCall(const Expr& call, const std::vector<Arg>& operands, co
     {
         Agni::Parameter p{};
         p.m_Type = call.m_Args[i]->m_Type;
+        p.m_MutableBinding = true;
+        p.m_RawAddress = true;
         shape.m_Parameters.push_back(std::move(p));
     }
     shape.m_LinkName = "fnptr";

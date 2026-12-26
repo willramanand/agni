@@ -1,9 +1,12 @@
 #include "ir/OperandText.hpp"
+#include "lowering/AggregateProof.hpp"
 #include "lowering/Backend.hpp"
+#include "lowering/LoopProof.hpp"
 #include "model/Ast.hpp"
 #include "model/Type.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <utility>
@@ -345,6 +348,10 @@ void Backend::LocalSlot(int symbol, const Type& type)
         }
         return;
     }
+    if (m_Locals.count(symbol) != 0)
+    {
+        return;
+    }
     auto& local = m_Locals[symbol];
     // A generic R = void local holds nothing; a byte slot keeps the alloca sized (never read).
     // R9 step 4: an empty record, the shape of a void payload field (`task::Poll<void>`).
@@ -421,6 +428,114 @@ void Backend::Discard(const Expr& e)
 // body runs.
 namespace
 {
+auto ReturnedNrvoSymbol(const Expr& e) -> int
+{
+    if (e.m_Kind == Expr::Kind::Name && e.m_LinkName.Empty() && e.m_Symbol >= 0)
+    {
+        return e.m_Symbol;
+    }
+    if (e.m_Kind == Expr::Kind::Move && !e.m_Args.empty() && e.m_Args[0] &&
+        e.m_Args[0]->m_Kind == Expr::Kind::Name && e.m_Args[0]->m_LinkName.Empty() && e.m_Args[0]->m_Symbol >= 0)
+    {
+        return e.m_Args[0]->m_Symbol;
+    }
+    return -1;
+}
+
+auto StmtSafeForDualLoop(const Stmt& st) -> bool;
+
+auto ExprSafeForDualLoop(const Expr& e) -> bool
+{
+    if (e.m_Kind == Expr::Kind::Match || e.m_Kind == Expr::Kind::Await)
+    {
+        return false;
+    }
+    if (e.m_Kind == Expr::Kind::Temporary || e.m_Type.NeedsCleanup())
+    {
+        return false;
+    }
+    for (const auto& arg : e.m_Args)
+    {
+        if (arg && !ExprSafeForDualLoop(*arg))
+        {
+            return false;
+        }
+    }
+    for (const auto& arm : e.m_Arms)
+    {
+        if (!arm)
+        {
+            continue;
+        }
+        if (arm->m_Guard && !ExprSafeForDualLoop(*arm->m_Guard))
+        {
+            return false;
+        }
+        if (arm->m_Expr && !ExprSafeForDualLoop(*arm->m_Expr))
+        {
+            return false;
+        }
+        if (arm->m_Body && !StmtSafeForDualLoop(*arm->m_Body))
+        {
+            return false;
+        }
+    }
+    if (e.m_Count && !ExprSafeForDualLoop(*e.m_Count))
+    {
+        return false;
+    }
+    return true;
+}
+
+auto StmtSafeForDualLoop(const Stmt& st) -> bool
+{
+    if (st.m_Kind == Stmt::Kind::Defer || st.m_Kind == Stmt::Kind::Match || st.m_Kind == Stmt::Kind::IfLet ||
+        st.m_DestructureEnd)
+    {
+        return false;
+    }
+    if (st.m_Kind == Stmt::Kind::Binding && st.m_Type.NeedsCleanup())
+    {
+        return false;
+    }
+    if (st.m_Expr && !ExprSafeForDualLoop(*st.m_Expr))
+    {
+        return false;
+    }
+    if (st.m_Condition && !ExprSafeForDualLoop(*st.m_Condition))
+    {
+        return false;
+    }
+    if (st.m_Place && !ExprSafeForDualLoop(*st.m_Place))
+    {
+        return false;
+    }
+    for (const auto& child : st.m_Statements)
+    {
+        if (child && !StmtSafeForDualLoop(*child))
+        {
+            return false;
+        }
+    }
+    if (st.m_Body && !StmtSafeForDualLoop(*st.m_Body))
+    {
+        return false;
+    }
+    if (st.m_Otherwise && !StmtSafeForDualLoop(*st.m_Otherwise))
+    {
+        return false;
+    }
+    if (st.m_Init && !StmtSafeForDualLoop(*st.m_Init))
+    {
+        return false;
+    }
+    if (st.m_Increment && !StmtSafeForDualLoop(*st.m_Increment))
+    {
+        return false;
+    }
+    return true;
+}
+
 auto ConstBool(const Expr& e) -> std::optional<bool>
 {
     if (e.m_Kind == Expr::Kind::Boolean)
@@ -516,7 +631,16 @@ void Backend::LowerStatement(const Stmt& st)
             break;
         }
         const bool k_FirstEmit = m_Locals.count(st.m_Symbol) == 0;
-        LocalSlot(st.m_Symbol, st.m_Type);
+        const bool k_UseNrvo = m_SafeOpt.m_Aggregate && m_NrvoSymbol >= 0 && st.m_Symbol == m_NrvoSymbol &&
+                               m_ResultIndirect && !AsyncLocal(st.m_Symbol);
+        if (k_UseNrvo)
+        {
+            m_Locals[st.m_Symbol].m_Slot = m_ResultSlot;
+        }
+        else
+        {
+            LocalSlot(st.m_Symbol, st.m_Type);
+        }
         const auto& local = m_Locals.at(st.m_Symbol);
         if (Debug() && k_FirstEmit)
         {
@@ -587,6 +711,16 @@ void Backend::LowerStatement(const Stmt& st)
             {
                 m_CompoundPlace = target;
             }
+        }
+        if (k_InMemory && m_SafeOpt.m_Aggregate && m_CurrentFunction &&
+            CanAssignDirectlyInPlace(st, *m_CurrentFunction))
+        {
+            Into(*st.m_Expr, target);
+            Consume(*st.m_Expr);
+            m_CompoundPlace = k_Outer;
+            m_CompoundLate = outerLate;
+            FlushTemporaries();
+            break;
         }
         if (k_InMemory)
         {
@@ -733,7 +867,14 @@ void Backend::LowerStatement(const Stmt& st)
         }
         if (st.m_Expr && (Memory(st.m_Expr->m_Type) || m_ResultIndirect))
         {
-            Into(*st.m_Expr, m_ResultSlot);
+            const bool k_NrvoReturn = m_SafeOpt.m_Aggregate && m_NrvoSymbol >= 0 && m_ResultIndirect &&
+                                      ReturnedNrvoSymbol(*st.m_Expr) == m_NrvoSymbol &&
+                                      m_Locals.count(m_NrvoSymbol) != 0 &&
+                                      m_Locals.at(m_NrvoSymbol).m_Slot.m_Ptr == m_ResultSlot.m_Ptr;
+            if (!k_NrvoReturn)
+            {
+                Into(*st.m_Expr, m_ResultSlot);
+            }
             Consume(*st.m_Expr);
             FinishReturn();
         }
@@ -904,36 +1045,131 @@ void Backend::LowerStatement(const Stmt& st)
     case Stmt::Kind::While:
     case Stmt::Kind::For:
     {
+        LoopInductionProof proof;
+        if ((m_SafeOpt.m_Bounds || m_SafeOpt.m_Induction) && m_CurrentFunction != nullptr && !m_AsyncFrame)
+        {
+            proof = AnalyzeForWhileLoop(st, *m_CurrentFunction);
+            if (m_SafeOpt.m_Trace)
+            {
+                std::fprintf(stderr, "[p08-loop] fn=%s valid=%d inc=%d primary=%zu guarded=%zu reject=%s\n",
+                             m_CurrentFunctionName.c_str(), proof.m_Valid ? 1 : 0,
+                             proof.m_IncrementNoOverflow ? 1 : 0, proof.m_PrimarySafeContainers.size(),
+                             proof.m_GuardedSecondarySlices.size(), proof.m_RejectReason.c_str());
+            }
+        }
         m_Scopes.emplace_back();
         if (st.m_Init)
         {
             Statement(*st.m_Init);
         }
-        const auto k_Head = Label();
-        const auto k_Body = Label();
-        const auto k_Step = Label();
-        const auto k_Exit = Label();
-        Jump(k_Head);
-        Begin(k_Head);
-        const auto k_Cond = st.m_Condition ? Expression(*st.m_Condition) : m_Fn.Boolean(true);
-        FlushTemporaries();
-        m_Fn.Br(k_Cond, k_Body, k_Exit);
-        Begin(k_Body);
-        m_Loops.push_back({k_Exit, k_Step, nullptr, nullptr});
-        m_LoopScopes.push_back(m_Scopes.size());
-        Statement(*st.m_Body);
-        Jump(k_Step);
-        Begin(k_Step);
-        m_Scopes.emplace_back();
-        if (st.m_Increment)
+        auto emitLoop = [&](const std::string& exitLabel, bool enableBoundsElision,
+                            const std::vector<int>& extraSafeContainers, bool enableInductionElision)
         {
-            Statement(*st.m_Increment);
+            const auto k_Head = Label();
+            const auto k_Body = Label();
+            const auto k_Step = Label();
+            Jump(k_Head);
+            Begin(k_Head);
+            const auto k_Cond = st.m_Condition ? Expression(*st.m_Condition) : m_Fn.Boolean(true);
+            FlushTemporaries();
+            m_Fn.Br(k_Cond, k_Body, exitLabel);
+            Begin(k_Body);
+            m_Loops.push_back({exitLabel, k_Step, nullptr, nullptr});
+            m_LoopScopes.push_back(m_Scopes.size());
+            const int k_SavedLoopIndex = m_ActiveLoopIndexSymbol;
+            auto savedContainers = std::move(m_ProvenInBoundsContainers);
+            m_ProvenInBoundsContainers.clear();
+            if (enableBoundsElision)
+            {
+                m_ActiveLoopIndexSymbol = proof.m_IndexSymbol;
+                for (const int k_Sym : proof.m_PrimarySafeContainers)
+                {
+                    m_ProvenInBoundsContainers.insert(k_Sym);
+                }
+                for (const int k_Sym : extraSafeContainers)
+                {
+                    m_ProvenInBoundsContainers.insert(k_Sym);
+                }
+            }
+            else
+            {
+                m_ActiveLoopIndexSymbol = -1;
+            }
+            Statement(*st.m_Body);
+            m_ActiveLoopIndexSymbol = k_SavedLoopIndex;
+            m_ProvenInBoundsContainers = std::move(savedContainers);
+            Jump(k_Step);
+            Begin(k_Step);
+            m_Scopes.emplace_back();
+            if (st.m_Increment)
+            {
+                const bool k_SavedElideInc = m_ElideCurrentIncrementOverflow;
+                m_ElideCurrentIncrementOverflow = enableInductionElision && proof.m_IncrementNoOverflow;
+                Statement(*st.m_Increment);
+                m_ElideCurrentIncrementOverflow = k_SavedElideInc;
+            }
+            CleanupFrom(m_Scopes.size() - 1);
+            m_Scopes.pop_back();
+            Jump(k_Head);
+            m_Loops.pop_back();
+            m_LoopScopes.pop_back();
+        };
+        const auto k_Exit = Label();
+        const bool k_WantGuarded = m_SafeOpt.m_Bounds && proof.m_Valid && !proof.m_GuardedSecondarySlices.empty() &&
+                                   proof.m_BoundExpr != nullptr && st.m_Body != nullptr &&
+                                   Ir(proof.m_BoundExpr->m_Type) == m_Types.I64() &&
+                                   StmtSafeForDualLoop(*st.m_Body) &&
+                                   (!st.m_Condition || ExprSafeForDualLoop(*st.m_Condition)) &&
+                                   (!st.m_Increment || StmtSafeForDualLoop(*st.m_Increment));
+        bool canGuard = k_WantGuarded;
+        if (canGuard)
+        {
+            for (const int k_Sym : proof.m_GuardedSecondarySlices)
+            {
+                const auto k_Found = m_Locals.find(k_Sym);
+                if (k_Found == m_Locals.end() || !k_Found->second.m_Slot.m_Ptr)
+                {
+                    canGuard = false;
+                    break;
+                }
+                const auto& pointee = k_Found->second.m_Slot.m_Pointee;
+                if (pointee != m_Types.SliceType() && pointee->m_Kind != IrTypeNode::Kind::Array)
+                {
+                    canGuard = false;
+                    break;
+                }
+            }
         }
-        CleanupFrom(m_Scopes.size() - 1);
-        m_Scopes.pop_back();
-        Jump(k_Head);
-        m_Loops.pop_back();
-        m_LoopScopes.pop_back();
+        if (canGuard)
+        {
+            const auto k_GuardMark = m_TakenScratch.size();
+            const Value k_BoundVal = Expression(*proof.m_BoundExpr);
+            Value allInBounds = m_Fn.Boolean(true);
+            for (const int k_Sym : proof.m_GuardedSecondarySlices)
+            {
+                const Addr& slot = m_Locals.at(k_Sym).m_Slot;
+                const Value k_SliceLen = slot.m_Pointee == m_Types.SliceType()
+                                             ? m_Fn.Load(m_Fn.Field(slot, 1))
+                                             : m_Fn.Integer(m_Types.I64(), std::to_string(slot.m_Pointee->m_Length));
+                allInBounds = m_Fn.Binary(BinOp::And, allInBounds, m_Fn.Icmp(Pred::Uge, k_SliceLen, k_BoundVal));
+            }
+            FlushTemporaries();
+            ReleaseScratch(k_GuardMark);
+            const auto k_FastEntry = Label();
+            const auto k_SlowEntry = Label();
+            m_Fn.Br(allInBounds, k_FastEntry, k_SlowEntry);
+            Begin(k_FastEntry);
+            emitLoop(k_Exit, true, proof.m_GuardedSecondarySlices,
+                     m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow);
+            Begin(k_SlowEntry);
+            emitLoop(k_Exit, false, {}, m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow);
+        }
+        else
+        {
+            const bool k_EnableBounds = m_SafeOpt.m_Bounds && proof.m_Valid && !proof.m_PrimarySafeContainers.empty();
+            const bool k_EnableInduction = m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow;
+            emitLoop(k_Exit, k_EnableBounds, {}, k_EnableInduction);
+        }
         Begin(k_Exit);
         CleanupFrom(m_Scopes.size() - 1);
         m_Scopes.pop_back();

@@ -350,6 +350,8 @@ add_library(agni_lowering STATIC
   src/lowering/MathFast.cpp
   src/lowering/Arch.cpp
   src/lowering/Statements.cpp
+  src/lowering/LoopProof.cpp
+  src/lowering/AggregateProof.cpp
   src/lowering/Async.cpp
   src/lowering/TextEmission.cpp
   src/lowering/SourcePaths.cpp

@@ -32,6 +32,24 @@
 
 namespace Agni::Lowering
 {
+namespace
+{
+auto IndexContainerSymbol(const Expr& base) -> int
+{
+    if (base.m_Kind == Expr::Kind::Name && base.m_LinkName.Empty() && base.m_Symbol >= 0)
+    {
+        return base.m_Symbol;
+    }
+    if (base.m_Kind == Expr::Kind::Dereference && base.m_Args.size() == 1 && base.m_Args[0] &&
+        base.m_Args[0]->m_Kind == Expr::Kind::Name && base.m_Args[0]->m_LinkName.Empty() &&
+        base.m_Args[0]->m_Symbol >= 0)
+    {
+        return base.m_Args[0]->m_Symbol;
+    }
+    return -1;
+}
+} // namespace
+
 // A runtime allocation (agni_allocate / agni_try_allocate) is untyped memory that now holds
 // the payload: the one escape both `new` paths share.
 auto Allocation(IrTypes& types, const Value& pointer, class IrType payload) -> Addr
@@ -96,8 +114,16 @@ auto Backend::Address(const Expr& e) -> Addr
         }
         auto [pointer, length] = ArrayStorage(*e.m_Args[0]);
         const auto k_Index = Expression(*e.m_Args[1]); // a value: raw_place cleared
-        const auto k_Outside = m_Fn.Icmp(Pred::Uge, k_Index, length);
-        Guard(k_Outside, "P0006", e.m_Span);
+        const int k_Container = IndexContainerSymbol(*e.m_Args[0]);
+        const bool k_InBounds = m_SafeOpt.m_Bounds && m_ActiveLoopIndexSymbol >= 0 && k_Container >= 0 &&
+                                e.m_Args[1]->m_Kind == Expr::Kind::Name && e.m_Args[1]->m_LinkName.Empty() &&
+                                e.m_Args[1]->m_Symbol == m_ActiveLoopIndexSymbol &&
+                                m_ProvenInBoundsContainers.contains(k_Container);
+        if (!k_InBounds)
+        {
+            const auto k_Outside = m_Fn.Icmp(Pred::Uge, k_Index, length);
+            Guard(k_Outside, "P0006", e.m_Span);
+        }
         if (e.m_Args[0]->m_Type.m_Length == Type::k_Unsized)
         {
             return m_Fn.Offset(pointer, k_Index);

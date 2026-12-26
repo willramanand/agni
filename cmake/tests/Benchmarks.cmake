@@ -132,3 +132,7 @@ add_test(NAME p07-lowering-ir-quality COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p07_lowering_ir_quality.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p07-lowering-ir-quality-work")
 set_tests_properties(p07-lowering-ir-quality PROPERTIES LABELS fast TIMEOUT 300)
+add_test(NAME p08-safe-codegen-opt COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p08_safe_codegen_opt.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p08-safe-codegen-opt-work")
+set_tests_properties(p08-safe-codegen-opt PROPERTIES LABELS fast TIMEOUT 300)

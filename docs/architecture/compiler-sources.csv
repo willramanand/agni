@@ -1378,3 +1378,8 @@ src/partition/BodySharing.hpp,src/partition/BodySharing.hpp,partition,src/partit
 src/partition/BodySharing.cpp,src/partition/BodySharing.cpp,partition,src/partition/BodySharing.cpp,7,all,agni_partition,guarded unused-type-parameter body sharing
 src/cache/CguKeyDelta.hpp,src/cache/CguKeyDelta.hpp,cache,src/cache/CguKeyDelta.hpp,7,all,,MAC-authenticated delta CGU key cache codec
 src/cache/CguKeyDelta.cpp,src/cache/CguKeyDelta.cpp,cache,src/cache/CguKeyDelta.cpp,7,all,agni_frontend,MAC-authenticated delta CGU key cache codec
+src/lowering/SafeOptConfig.hpp,src/lowering/SafeOptConfig.hpp,lowering,src/lowering/SafeOptConfig.hpp,7,all,,safe codegen optimization kill switches and config
+src/lowering/LoopProof.hpp,src/lowering/LoopProof.hpp,lowering,src/lowering/LoopProof.hpp,7,all,,loop induction bounds and immutability proof analysis
+src/lowering/LoopProof.cpp,src/lowering/LoopProof.cpp,lowering,src/lowering/LoopProof.cpp,7,all,agni_lowering,loop induction bounds and immutability proof analysis
+src/lowering/AggregateProof.hpp,src/lowering/AggregateProof.hpp,lowering,src/lowering/AggregateProof.hpp,7,all,,NRVO and direct-in-place assignment proof analysis
+src/lowering/AggregateProof.cpp,src/lowering/AggregateProof.cpp,lowering,src/lowering/AggregateProof.cpp,7,all,agni_lowering,NRVO and direct-in-place assignment proof analysis

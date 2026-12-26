@@ -13,12 +13,14 @@
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
+#include "lowering/AggregateProof.hpp"
 #include "lowering/CopyBudget.hpp"
 #include "lowering/SourcePaths.hpp"
 #include "model/Ast.hpp"
 #include "model/Unit.hpp"
 #include "partition/CrossUnit.hpp"
 #include "source/SourceFile.hpp"
+#include <cstdio>
 
 namespace Agni::Lowering
 {
@@ -190,6 +192,28 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
     m_Matches.clear();
     m_PendingTemporaries.clear();
     m_Scopes = {{}};
+    m_CurrentFunction = &f;
+    m_ActiveLoopIndexSymbol = -1;
+    m_ProvenInBoundsContainers.clear();
+    m_ElideCurrentIncrementOverflow = false;
+    m_NrvoSymbol =
+        m_SafeOpt.m_Aggregate ? FindNrvoCandidate(f, Returning(LoweredResult(f)) == Passing::Indirect).m_Symbol : -1;
+    if (m_SafeOpt.m_Trace && m_NrvoSymbol >= 0)
+    {
+        std::fprintf(stderr, "[p08-nrvo] fn=%s symbol=%d\n", m_CurrentFunctionName.c_str(), m_NrvoSymbol);
+    }
+    const struct ResetSafeOptFnState
+    {
+        Backend& m_Self;
+        ~ResetSafeOptFnState()
+        {
+            m_Self.m_CurrentFunction = nullptr;
+            m_Self.m_NrvoSymbol = -1;
+            m_Self.m_ActiveLoopIndexSymbol = -1;
+            m_Self.m_ProvenInBoundsContainers.clear();
+            m_Self.m_ElideCurrentIncrementOverflow = false;
+        }
+    } k_ResetSafeOptFnState{*this};
     BeginFunction(f);
     if (m_Options.m_TypeFault)
     {

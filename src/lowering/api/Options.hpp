@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -71,6 +72,13 @@ struct LoweringOptions
     // one-byte constant (c_header's ABI symbol), which the header references.
     // Empty = IR byte-identical.
     std::string m_AbiSymbol;
+    // P08: optimization flag (typically `-O1`..`-O3`) enabling safe lowering
+    // optimizations unless overridden via AGNI_INTERNAL_OPT_* env vars.
+    bool m_Optimize = false;
+    std::optional<bool> m_OptBounds;
+    std::optional<bool> m_OptAggregate;
+    std::optional<bool> m_OptInduction;
+    bool m_OptTrace = false;
 };
 
 } // namespace Agni

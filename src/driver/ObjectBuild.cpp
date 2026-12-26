@@ -2,6 +2,7 @@
 
 #include <llvm-c/Analysis.h>
 
+#include <cctype>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -78,6 +79,30 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
         return 1;
     }
     const auto k_Cgus = std::move(*plannedCgus);
+    const auto k_ParseOptToggle = [](const char* name) -> std::optional<bool>
+    {
+        const auto k_Env = TryEnvironmentValue(name);
+        if (!k_Env || !*k_Env || (*k_Env)->empty())
+        {
+            return std::nullopt;
+        }
+        std::string lower = **k_Env;
+        for (char& ch : lower)
+        {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (lower == "on" || lower == "1" || lower == "true")
+        {
+            return true;
+        }
+        if (lower == "off" || lower == "0" || lower == "false")
+        {
+            return false;
+        }
+        return std::nullopt;
+    };
+    const auto k_TraceEnv = TryEnvironmentValue("AGNI_INTERNAL_OPT_TRACE");
+    const bool k_OptTrace = k_TraceEnv && *k_TraceEnv && (**k_TraceEnv == "1" || **k_TraceEnv == "true");
     const LoweringOptions k_LoweringOptions{fileRequest.m_TraceResources,
                                             false,
                                             false,
@@ -92,7 +117,12 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
                                             false,
                                             false,
                                             false,
-                                            {}};
+                                            {},
+                                            filePlan.m_Optimize,
+                                            k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
+                                            k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
+                                            k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
+                                            k_OptTrace};
     std::error_code dirEc;
     Fs::create_directories(fileRequest.m_Output, dirEc);
     if (dirEc)

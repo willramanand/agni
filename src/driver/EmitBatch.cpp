@@ -1,6 +1,7 @@
 #include "driver/EmitBatch.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -217,6 +218,30 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
     const auto k_Fault = m_FaultPlan.Mode();
     const auto k_CguCount = m_Cgus.m_Cgus.size();
     const bool k_Copying = m_Cgus.m_CrossUnitInline;
+    const auto k_ParseOptToggle = [](const char* name) -> std::optional<bool>
+    {
+        const auto k_Env = TryEnvironmentValue(name);
+        if (!k_Env || !*k_Env || (*k_Env)->empty())
+        {
+            return std::nullopt;
+        }
+        std::string lower = **k_Env;
+        for (char& ch : lower)
+        {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        if (lower == "on" || lower == "1" || lower == "true")
+        {
+            return true;
+        }
+        if (lower == "off" || lower == "0" || lower == "false")
+        {
+            return false;
+        }
+        return std::nullopt;
+    };
+    const auto k_TraceEnv = TryEnvironmentValue("AGNI_INTERNAL_OPT_TRACE");
+    const bool k_OptTrace = k_TraceEnv && *k_TraceEnv && (**k_TraceEnv == "1" || **k_TraceEnv == "true");
     const LoweringOptions k_LoweringOptions{
         fileRequest.m_TraceResources,
         k_Fault == IrFault::Type,
@@ -233,7 +258,12 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         fileRequest.m_BenchBuild,
         (fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable") &&
             std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
-        m_LibraryHeader.m_AbiSymbol};
+        m_LibraryHeader.m_AbiSymbol,
+        m_FilePlan.m_Optimize,
+        k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
+        k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
+        k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
+        k_OptTrace};
     const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
     const bool k_CheckSinksEnabled = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
     const std::filesystem::path& k_OptIrTarget = fileRequest.m_EmitOptIrPath;

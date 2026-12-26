@@ -96,6 +96,15 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
 
 auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const FilePlan& filePlan, Source& source) -> bool
 {
+    // P08: isolate CGU, link, and no-op manifest cache keys when any safe-opt
+    // kill switch is explicitly set; unset leaves keys unchanged.
+    for (const char* name : {"AGNI_INTERNAL_OPT_BOUNDS", "AGNI_INTERNAL_OPT_AGGREGATE", "AGNI_INTERNAL_OPT_INDUCTION"})
+    {
+        if (const auto k_ValueEnv = TryEnvironmentValue(name); k_ValueEnv && *k_ValueEnv && !(*k_ValueEnv)->empty())
+        {
+            m_Request.m_Toolchain.m_Llvm += std::string("\n") + name + "=" + **k_ValueEnv;
+        }
+    }
     // D41: the code generator's identity keys every CGU object; the link-side
     // toolchain below (environment, linker, runtime) only the executable record.
     m_LlvmIdentity = m_Request.m_Toolchain.m_Llvm;

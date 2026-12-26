@@ -6,6 +6,7 @@
 #include "partition/Partition.hpp"
 #include "lowering/api/Lower.hpp"
 #include "lowering/api/Options.hpp"
+#include "lowering/SafeOptConfig.hpp"
 #include "ir/Builder.hpp"
 #include "ir/Sink.hpp"
 #include "model/Ast.hpp"
@@ -45,6 +46,12 @@ class Backend
     Type m_CurrentResult;
     std::string m_CurrentFunctionName{};
     LoweringOptions m_Options;
+    SafeOptConfig m_SafeOpt;
+    const Function* m_CurrentFunction = nullptr;
+    int m_NrvoSymbol = -1;
+    int m_ActiveLoopIndexSymbol = -1;
+    std::unordered_set<int> m_ProvenInBoundsContainers;
+    bool m_ElideCurrentIncrementOverflow = false;
     // The current unit's path, for panics.
     Addr m_SourceGlobal;
     // The module's types, the sink the instructions go to (textual IR or LLVM objects), the

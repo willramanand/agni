@@ -214,6 +214,10 @@ auto Backend::Arithmetic(const Expr& e, const Value& x, const Value& y) -> Value
         // D49: two's-complement wrap = the plain instruction, no overflow check.
         return m_Fn.Binary(op == "+%" ? BinOp::Add : op == "-%" ? BinOp::Sub : BinOp::Mul, x, y);
     }
+    if (m_ElideCurrentIncrementOverflow && op == "+" && t.Integer())
+    {
+        return m_Fn.Binary(BinOp::Add, x, y);
+    }
     if (!k_IsSigned && op == "+")
     {
         // Expose plain `add` + `icmp ult` so early GVN/SCEV see loop-index arithmetic

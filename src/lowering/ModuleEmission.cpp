@@ -6,6 +6,7 @@
 #include "ir/Sink.hpp"
 #include "lowering/api/Options.hpp"
 #include "lowering/Backend.hpp"
+#include "lowering/SafeOptConfig.hpp"
 #include "model/Program.hpp"
 #include "partition/Partition.hpp"
 #include "Target.hpp"
@@ -33,6 +34,7 @@ Backend::Backend(const Program& program, const Partition& partition, size_t cgu,
     : m_Program(program), m_Partition(partition), m_Cgu(partition.m_Cgus.at(cgu)), m_Options(options), m_Types(types),
       m_Sink(sink), m_MemoryNames(partition.m_MemoryNames)
 {
+    m_SafeOpt = ResolveSafeOptConfig(options);
     if (options.m_AddressSanitizer)
     {
         // H1.5 (D81): the `asan` pass instruments only functions with `sanitize_address`.
