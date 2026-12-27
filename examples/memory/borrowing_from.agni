@@ -1,0 +1,29 @@
+// Shared (&T) and mutable (&mut T) borrows, plus returned borrows using `from`.
+// Run: agni run examples/memory/borrowing_from.agni
+module memory::borrowing_from;
+
+import std::io;
+
+struct Pair {
+    first: i32;
+    second: i32;
+}
+
+fn pick(p: &Pair, use_first: bool): &i32 from p {
+    if (use_first) {
+        return &p.first;
+    }
+    return &p.second;
+}
+
+fn bump(x: &mut i32, by: i32) {
+    *x += by;
+}
+
+fn main(): i32 fails io::IoError {
+    var p = Pair { first: 10, second: 20 };
+    bump(&mut p.second, 5);
+    let chosen = pick(&p, false);
+    try io::println($"chosen={*chosen}");
+    return ok(0);
+}

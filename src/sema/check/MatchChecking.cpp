@@ -41,6 +41,67 @@ auto NormalizeQualifiedPattern(const std::string& raw, bool& outQualified) -> st
     }
     return out;
 }
+
+auto ExprHasAwait(const Expr& e) -> bool;
+
+auto StmtHasAwait(const Stmt& st) -> bool
+{
+    for (const E* e : {&st.m_Expr, &st.m_Condition, &st.m_Place})
+    {
+        if (*e && ExprHasAwait(**e))
+        {
+            return true;
+        }
+    }
+    for (const auto& inner : st.m_Statements)
+    {
+        if (inner && StmtHasAwait(*inner))
+        {
+            return true;
+        }
+    }
+    for (const S* inner : {&st.m_Body, &st.m_Otherwise, &st.m_Init, &st.m_Increment})
+    {
+        if (*inner && StmtHasAwait(**inner))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+auto ArmHasAwait(const MatchArm& arm) -> bool
+{
+    return (arm.m_Guard && ExprHasAwait(*arm.m_Guard)) || (arm.m_Expr && ExprHasAwait(*arm.m_Expr)) ||
+           (arm.m_Body && StmtHasAwait(*arm.m_Body));
+}
+
+auto ExprHasAwait(const Expr& e) -> bool
+{
+    if (e.m_Kind == Expr::Kind::Await)
+    {
+        return true;
+    }
+    for (const auto& a : e.m_Args)
+    {
+        if (a && ExprHasAwait(*a))
+        {
+            return true;
+        }
+    }
+    if (e.m_UpdateBase && ExprHasAwait(*e.m_UpdateBase))
+    {
+        return true;
+    }
+    for (const auto& arm : e.m_Arms)
+    {
+        if (arm && ArmHasAwait(*arm))
+        {
+            return true;
+        }
+    }
+    return false;
+}
 } // namespace
 
 void Checker::CheckMatchSubpattern(MatchArm& arm, MatchPattern& pat, const Type& expectedType, bool borrowed,
@@ -602,6 +663,7 @@ auto ScanArmPeerType(const std::vector<AstPtr<MatchArm>>& arms, bool skipWithBin
 {
     bool allNumeric = true;
     bool anyFloat = false;
+    std::optional<Type> shareCandidate;
     for (const auto& arm : arms)
     {
         if (!arm || arm->m_Terminates || !arm->m_Expr)
@@ -658,8 +720,27 @@ auto ScanArmPeerType(const std::vector<AstPtr<MatchArm>>& arms, bool skipWithBin
         }
         if (h && h->m_Name != "void" && h->m_Name != "never")
         {
+            if (shareCandidate)
+            {
+                if (h->m_Form == Type::Form::SharedReference && h->InterfaceReference() &&
+                    !h->ShareQualifiedInterfaceRef() && !h->m_Element->FnInterface() &&
+                    h->m_Element->m_Name == shareCandidate->m_Element->m_Name)
+                {
+                    return h;
+                }
+                continue;
+            }
+            if (h->ShareQualifiedInterfaceRef())
+            {
+                shareCandidate = h;
+                continue;
+            }
             return h;
         }
+    }
+    if (shareCandidate)
+    {
+        return shareCandidate;
     }
     if (allNumeric && anyFloat)
     {
@@ -1046,8 +1127,8 @@ void Checker::IfArmsDone(Expr& e, const std::optional<Type>& common, bool allRet
 }
 // D1120: `if let name = optional { a } else { b }` (parser if_expression: text "if let",
 // the then arm's one binding and no pattern) binds the payload like the `if let`
-// statement (spec l.263: a borrowed scrutinee binds `&T` / `&mut T`). It always takes the
-// statement form (`Stmt::Kind::IfLet` assigning the value).
+// statement (spec l.263: a borrowed scrutinee binds `&T` / `&mut T`). Inline unless an arm
+// needs statement form (or it is a `$guard` binding).
 auto Checker::IfLetName(const Expr& e) -> bool
 {
     if (e.m_Kind != Expr::Kind::Match || e.m_Text != "if let" || e.m_Arms.size() != 2)
@@ -1061,18 +1142,50 @@ auto Checker::IfLetName(const Expr& e) -> bool
 void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
 {
     e.m_StatementMatch = false;
-    Expression(e.m_Args[0]);
+    const bool k_IsGuard = e.m_Arms[0]->m_Bindings[0] == "$guard";
+    if (k_IsGuard && expected)
+    {
+        auto hint = Hint(e.m_Args[0]);
+        if (Aborted())
+        {
+            return;
+        }
+        const bool k_NeedsContext = !hint || e.m_Args[0]->m_Kind == Expr::Kind::Null || TypeMentionsParameter(*hint);
+        if (k_NeedsContext)
+        {
+            const std::optional<Type> k_ExpectedScrutinee = Type::Compose(Type::Form::Optional, *expected);
+            Expression(e.m_Args[0], k_ExpectedScrutinee);
+        }
+        else
+        {
+            Expression(e.m_Args[0]);
+        }
+    }
+    else
+    {
+        Expression(e.m_Args[0]);
+    }
     if (Aborted())
     {
         return;
     }
+    if (k_IsGuard && e.m_Args[0]->m_Kind == Expr::Kind::Present && !e.m_Args[0]->m_Args.empty())
+    {
+        FailNonthrowing(m_S, "E0102",
+                        "null-default guard left operand must be optional, found '" +
+                            DisplayType(e.m_Args[0]->m_Args[0]->m_Type) + "'",
+                        e.m_Args[0]->m_Span);
+        return;
+    }
     const auto& scrutinee = e.m_Args[0]->m_Type;
-    const bool k_Borrowed = scrutinee.Reference() && scrutinee.m_Element->m_Form == Type::Form::Optional;
+    const bool k_Borrowed = !k_IsGuard && scrutinee.Reference() && scrutinee.m_Element->m_Form == Type::Form::Optional;
     if (scrutinee.m_Form != Type::Form::Optional && !k_Borrowed)
     {
         FailNonthrowing(m_S, "E0102",
-                        "`if let " + e.m_Arms[0]->m_Bindings[0] + " = ..` requires an optional scrutinee, found '" +
-                            DisplayType(scrutinee) + "'",
+                        k_IsGuard
+                            ? "null-default guard left operand must be optional, found '" + DisplayType(scrutinee) + "'"
+                            : "`if let " + e.m_Arms[0]->m_Bindings[0] +
+                                  " = ..` requires an optional scrutinee, found '" + DisplayType(scrutinee) + "'",
                         e.m_Args[0]->m_Span);
         return;
     }
@@ -1085,6 +1198,10 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
     }
     bool allReturn = true;
     std::optional<Type> common = expected;
+    if (k_IsGuard && !common)
+    {
+        common = k_Payload;
+    }
     if (!common && m_Module.m_LanguageMode == LanguageMode::Beta2026)
     {
         // Pre-scan the `else` arm (no extra binding). Also inspect `then` when it is a
@@ -1171,10 +1288,21 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
         }
     }
     const bool k_OuterForm = std::exchange(m_IfStatementFormNeeded, false);
+    const size_t k_Forms = m_StatementForms.size();
     auto& then = *e.m_Arms[0];
     m_Scopes.Push();
     then.m_Symbols = {m_Symbols.Bind(then.m_Bindings[0], k_Payload, false, then.m_Span)};
     then.m_Types = {k_Payload};
+    if (k_IsGuard && !k_Payload.Copyable() && then.m_Expr && then.m_Expr->m_Kind == Expr::Kind::Name &&
+        then.m_Expr->m_Text == "$guard")
+    {
+        auto move = MakeExpr();
+        move->m_Kind = Expr::Kind::Move;
+        move->m_Text = "move";
+        move->m_Span = then.m_Expr->m_Span;
+        move->m_Args.push_back(std::move(then.m_Expr));
+        then.m_Expr = std::move(move);
+    }
     MatchArmBody(then, common, false, allReturn, true);
     m_Scopes.Pop();
     if (Aborted())
@@ -1185,12 +1313,25 @@ void Checker::CheckIfLetName(Expr& e, const std::optional<Type>& expected)
     m_Scopes.Push();
     MatchArmBody(*e.m_Arms[1], common, false, allReturn, true);
     m_Scopes.Pop();
-    m_IfStatementFormNeeded = k_OuterForm;
+    const bool k_ArmForm = std::exchange(m_IfStatementFormNeeded, k_OuterForm);
     if (Aborted())
     {
         return;
     }
-    IfArmsDone(e, common, allReturn, true);
+    const bool k_Nested = std::ranges::any_of(
+        e.m_Arms,
+        [&](const auto& arm)
+        {
+            return arm->m_Expr && ((IfForm(*arm->m_Expr) && arm->m_Expr->m_Terminates) ||
+                                   std::find(m_StatementForms.begin() + static_cast<std::ptrdiff_t>(k_Forms),
+                                             m_StatementForms.end(), arm->m_Expr.Get()) != m_StatementForms.end());
+        });
+    const bool k_ArmAwaits = std::ranges::any_of(e.m_Arms,
+                                                 [](const auto& arm)
+                                                 {
+                                                     return arm && ArmHasAwait(*arm);
+                                                 });
+    IfArmsDone(e, common, allReturn, k_IsGuard || k_ArmForm || k_Nested || k_ArmAwaits);
 }
 auto Checker::LocalName(const std::string& name, int symbol, const Type& type, Span span) const -> E
 {
@@ -1521,6 +1662,40 @@ void Checker::CheckMatch(Expr& e, const std::optional<Type>& expected, bool stat
             }
         }
         e.m_Arms = std::move(expanded);
+    }
+    const bool k_HasTextPattern =
+        std::ranges::any_of(e.m_Arms,
+                            [](const auto& arm)
+                            {
+                                return arm && std::ranges::any_of(arm->m_Values,
+                                                                  [](const auto& v)
+                                                                  {
+                                                                      return v.m_Low &&
+                                                                             v.m_Low->m_Kind == Expr::Kind::Integer &&
+                                                                             v.m_Low->m_Literal == Expr::Literal::Text;
+                                                                  });
+                            });
+    if (e.m_Args[0]->m_Type.StringView())
+    {
+        CheckTextMatch(e, e.m_Args[0]->m_Type, expected, statementContext);
+        return;
+    }
+    if (k_HasTextPattern)
+    {
+        const Type& subjectType = e.m_Args[0]->m_Type;
+        std::string msg = "text literal match patterns require an exact StringView scrutinee, found '" +
+                          DisplayType(subjectType) + "'";
+        if (subjectType.Reference() && subjectType.m_Element && subjectType.m_Element->StringView())
+        {
+            msg += "; dereference it with `*`";
+        }
+        else if (subjectType.m_Form == Type::Form::Named &&
+                 (subjectType.m_Name == "String" || subjectType.m_Name.Str().ends_with(".String")))
+        {
+            msg += "; call `.view()` first";
+        }
+        FailNonthrowing(m_S, "E0102", std::move(msg), e.m_Args[0]->m_Span);
+        return;
     }
     if (type.Integer() || type.Character() || (type.m_Form == Type::Form::Named && type.m_Name == "bool"))
     {
@@ -2005,6 +2180,13 @@ auto Checker::GuardMove(const Expr& e) -> const Expr*
             return found;
         }
     }
+    if (e.m_UpdateBase)
+    {
+        if (const Expr* found = GuardMove(*e.m_UpdateBase))
+        {
+            return found;
+        }
+    }
     return nullptr;
 }
 void Checker::MatchGuard(MatchArm& arm)
@@ -2358,6 +2540,106 @@ void Checker::CheckValueMatch(Expr& e, const Type& type, const std::optional<Typ
     matches.Check(m_Program, m_S, type, wildcard, e.m_Span);
     if (Aborted())
     {
+        return;
+    }
+    e.m_Type = common.value_or(Type{"void"});
+    e.m_Terminates = allReturn;
+}
+
+void Checker::CheckTextMatch(Expr& e, const Type& type, const std::optional<Type>& expected, bool statementContext)
+{
+    bool allReturn = true;
+    std::optional<Type> common = expected;
+    if (!common && !statementContext && m_Module.m_LanguageMode == LanguageMode::Beta2026)
+    {
+        bool aborted = false;
+        common = ScanArmPeerType(
+            e.m_Arms, true,
+            [&](const E& expr)
+            {
+                return IsNeverArmCall(expr, aborted);
+            },
+            [&](const E& expr)
+            {
+                const PeerHintScope k_Scope(m_InferHint);
+                auto h = Hint(expr);
+                aborted = Aborted();
+                return h;
+            },
+            aborted);
+        if (aborted)
+        {
+            return;
+        }
+    }
+    bool wildcardSeen = false;
+    Span wildcardSpan{};
+    std::map<std::string, Span> seen;
+    for (auto& arm : e.m_Arms)
+    {
+        if (wildcardSeen)
+        {
+            Diagnostic diag{"E0311", "unreachable match arm", arm->m_Span, m_S.Locate(arm->m_Span)};
+            diag.m_Related.emplace_back(m_S.Locate(wildcardSpan), "wildcard already matched here");
+            RecordStop(m_S, std::move(diag));
+            return;
+        }
+        if (arm->m_Wildcard)
+        {
+            if (arm->m_Guard)
+            {
+                FailNonthrowing(m_S, "E0102", "guards are not supported on text match arms", arm->m_Guard->m_Span);
+                return;
+            }
+            wildcardSeen = true;
+            wildcardSpan = arm->m_Span;
+        }
+        else
+        {
+            if (arm->m_Guard)
+            {
+                FailNonthrowing(m_S, "E0102", "guards are not supported on text match arms", arm->m_Guard->m_Span);
+                return;
+            }
+            if (!arm->m_Bindings.empty() || arm->m_Pattern || !arm->m_Variant.empty() || arm->m_IsStructPattern ||
+                arm->m_Values.size() != 1 || arm->m_Values[0].m_High || !arm->m_Values[0].m_Low ||
+                arm->m_Values[0].m_Low->m_Kind != Expr::Kind::Integer ||
+                arm->m_Values[0].m_Low->m_Literal != Expr::Literal::Text)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "a StringView match takes non-interpolated string literal arms or a final `_`",
+                                arm->m_Span);
+                return;
+            }
+            auto& pat = arm->m_Values[0];
+            pat.m_Low->m_Type = type;
+            const auto [k_It, k_Inserted] = seen.emplace(pat.m_Low->m_Text, pat.m_Span);
+            if (!k_Inserted)
+            {
+                Diagnostic diag{"E0311", "this text value already has an arm", pat.m_Span, m_S.Locate(pat.m_Span)};
+                diag.m_Related.emplace_back(m_S.Locate(k_It->second), "first matched here");
+                RecordStop(m_S, std::move(diag));
+                return;
+            }
+        }
+        m_Scopes.Push();
+        const struct ScopePop
+        {
+            decltype(m_Scopes)& m_S;
+            ~ScopePop()
+            {
+                m_S.Pop();
+            }
+        } k_ArmScope{m_Scopes};
+        MatchArmBody(*arm, common, statementContext, allReturn, e.m_Text == "if let");
+        if (Aborted())
+        {
+            return;
+        }
+    }
+    if (!wildcardSeen)
+    {
+        FailNonthrowing(m_S, "E0310", "a text match needs a final wildcard", e.m_Span);
         return;
     }
     e.m_Type = common.value_or(Type{"void"});

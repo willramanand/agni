@@ -1,6 +1,6 @@
 import { eq, lte, sql } from "drizzle-orm";
 import type { RegistryDb } from "./schema.js";
-import { auditLog, deviceFlows, oauthCodes, oauthStates, rateLimits } from "./schema.js";
+import { auditLog, deviceFlows, oauthCodes, oauthStates, oidcNonces, rateLimits } from "./schema.js";
 import type { RateLimitBinding } from "./types.js";
 import { HttpError } from "./types.js";
 
@@ -79,19 +79,22 @@ export async function pruneExpiredState(
   deletedCodes: number;
   deletedFlows: number;
   deletedLimits: number;
+  deletedNonces: number;
 }> {
   const staleLimitCutoff = nowSec - STALE_RATE_LIMIT_SECS;
-  const [statesRes, codesRes, flowsRes, limitsRes] = await Promise.all([
+  const [statesRes, codesRes, flowsRes, limitsRes, noncesRes] = await Promise.all([
     db.delete(oauthStates).where(lte(oauthStates.expiresAt, nowSec)).run(),
     db.delete(oauthCodes).where(lte(oauthCodes.expiresAt, nowSec)).run(),
     db.delete(deviceFlows).where(lte(deviceFlows.expiresAt, nowSec)).run(),
     db.delete(rateLimits).where(lte(rateLimits.windowStart, staleLimitCutoff)).run(),
+    db.delete(oidcNonces).where(lte(oidcNonces.expiresAt, nowSec)).run(),
   ]);
   return {
     deletedStates: statesRes.meta.changes ?? 0,
     deletedCodes: codesRes.meta.changes ?? 0,
     deletedFlows: flowsRes.meta.changes ?? 0,
     deletedLimits: limitsRes.meta.changes ?? 0,
+    deletedNonces: noncesRes.meta.changes ?? 0,
   };
 }
 

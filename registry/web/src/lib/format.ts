@@ -63,3 +63,23 @@ export function isSafeHttpUrl(url: string): boolean {
     return false;
   }
 }
+
+export function isSafeHttpsUrl(url: string | null | undefined): url is string {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+export function isPrerelease(version: string): boolean {
+  const withoutBuild = version.split("+", 1)[0] ?? version;
+  return withoutBuild.includes("-");
+}
+
+export function isZeroMajor(version: string): boolean {
+  const clean = version.trim().replace(/^v/, "");
+  return clean.startsWith("0.");
+}

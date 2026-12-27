@@ -1,0 +1,15 @@
+// Scalar types, checked arithmetic, wrapping operators (+%), and explicit casts (as).
+// Run: agni run examples/basics/types_casts.agni
+module basics::types_casts;
+
+import std::io;
+
+fn main(): i32 fails io::IoError {
+    let byte: u8 = 250;
+    let wrapped: u8 = byte +% 10;
+    let widened = wrapped as i32;
+    let ratio: f64 = (widened as f64) / 2.0;
+    let flag: bool = widened == 4;
+    try io::println($"wrapped={wrapped}, ratio={ratio}, flag={flag}");
+    return ok(0);
+}

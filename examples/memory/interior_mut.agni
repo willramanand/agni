@@ -1,0 +1,22 @@
+// Single-threaded interior mutability with std::cell::Cell<T>.
+// Run: agni run examples/memory/interior_mut.agni
+module memory::interior_mut;
+
+import std::cell::Cell;
+import std::io;
+
+struct Stats {
+    hits: Cell<i32>;
+}
+
+fn Stats.record() {
+    self.hits.set(self.hits.get() + 1);
+}
+
+fn main(): i32 fails io::IoError {
+    let stats = Stats { hits: Cell<i32>::new(0) };
+    stats.record();
+    stats.record();
+    try io::println($"hits={stats.hits.get()}");
+    return ok(0);
+}

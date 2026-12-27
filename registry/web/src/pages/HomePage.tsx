@@ -167,7 +167,7 @@ export function HomePage() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {data.packages.map((pkg) => (
-              <PackageCard key={pkg.name} pkg={pkg} />
+              <PackageCard key={pkg.name} pkg={pkg} downloadsStatus={data.downloads_status} />
             ))}
           </div>
         )}

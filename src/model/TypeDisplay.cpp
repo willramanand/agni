@@ -103,6 +103,10 @@ auto RenderType(const Type& type, const auto& named) -> std::string
         {
             return "Slice<" + k_Nested(*type.m_Element->m_Element) + '>';
         }
+        if (type.ShareQualifiedInterfaceRef())
+        {
+            return "&(" + k_Nested(*type.m_Element) + " + Share)";
+        }
         return '&' + k_Nested(*type.m_Element);
     case Type::Form::MutableReference:
         if (type.Slice())

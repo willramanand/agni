@@ -61,6 +61,7 @@ struct InferenceEvidence
     std::vector<SlotEvidence> m_Slots;
     std::optional<TypeConflict> m_Conflict;
     bool m_BudgetExceeded = false;
+    bool m_HasUnnamedInitializerArg = false;
     std::string m_BudgetDetail;
 
     void RecordSlot(size_t slotIndex, std::string paramName, const Type& type, const EvidenceOrigin& origin,

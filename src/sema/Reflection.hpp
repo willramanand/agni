@@ -28,6 +28,8 @@ auto IsMetaRecord(const Program& program, const Type& type) -> bool;
 auto IsMetaEnum(const Program& program, const Type& type) -> bool;
 auto ConstForBoundMiss(Program& program, const GenericParam& param, const Type& fieldType) -> std::string;
 auto MetaFieldOffset(const Program& program, const Type& type, size_t fieldIndex) -> uint64_t;
+auto MetaVariantFieldOffset(const Program& program, const Type& type, size_t variantIndex, size_t fieldIndex)
+    -> uint64_t;
 struct MetaMethodEntry
 {
     const Function* m_Fn = nullptr;

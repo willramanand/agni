@@ -548,6 +548,10 @@ struct Linter
         {
             Lambda(e->m_Count.get(), statement, restrictionsOnly);
         }
+        if (e->m_UpdateBase)
+        {
+            Lambda(e->m_UpdateBase.Get(), statement, restrictionsOnly);
+        }
         for (const auto& arm : e->m_Arms)
         {
             if (!arm)

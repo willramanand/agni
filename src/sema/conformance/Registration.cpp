@@ -363,7 +363,8 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                                                   impl.m_Span);
                 const bool k_IsOption = target.m_Form == Type::Form::Optional;
                 const bool k_IsResult = target.m_Form == Type::Form::Result;
-                const bool k_IsBuiltinGeneric = k_IsOption || k_IsResult;
+                const bool k_IsSlice = target.Slice() && target.m_Form == Type::Form::SharedReference;
+                const bool k_IsBuiltinGeneric = k_IsOption || k_IsResult || k_IsSlice;
                 // A statement reads in its own spelling (`u32 impl Hash`, D715).
                 const std::string k_What = DisplayType(target) + " impl " + k_Path;
                 const auto k_Structure = program.m_Structures->find(target.m_Name);
@@ -382,6 +383,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 std::string typeModule;
                 std::string typeName = k_IsOption   ? std::string("Option")
                                        : k_IsResult ? std::string("Result")
+                                       : k_IsSlice  ? std::string("Slice")
                                                     : target.m_Name.Str();
                 bool typePublic = true;
                 if (k_IsBuiltinGeneric)
@@ -447,6 +449,7 @@ void ConformanceRegistration::CheckStatements(Unit& unit, Source* operationSourc
                 }
                 const std::string k_TargetKey = k_IsOption   ? std::string("Option")
                                                 : k_IsResult ? std::string("Result")
+                                                : k_IsSlice  ? std::string("Slice")
                                                              : target.m_Name.Str();
                 auto& lists = m_Declared[{instance, k_TargetKey}];
                 if (std::ranges::find(lists, instanceArguments) != lists.end())

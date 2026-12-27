@@ -147,13 +147,17 @@ private:
         {
             if (const auto k_Found = m_Associated.find(t.m_Name.Str().substr(5)); k_Found != m_Associated.end())
             {
+                const bool k_ShareQual = t.m_ShareQualified;
                 t = k_Found->second;
+                t.m_ShareQualified = t.m_ShareQualified || k_ShareQual;
                 return;
             }
         }
         if (t.m_Form == Type::Form::Named && (t.m_Name == "Self" || t.m_SelfSpelled) && !t.m_Args)
         {
+            const bool k_ShareQual = t.m_ShareQualified;
             t = m_With;
+            t.m_ShareQualified = t.m_ShareQualified || k_ShareQual;
             return;
         }
         if (t.m_Element)
@@ -251,6 +255,10 @@ private:
             auto count = std::make_shared<Expr>(std::move(*CloneAstExpr(*e.m_Count)));
             Rewrite(*count);
             e.m_Count = std::move(count);
+        }
+        if (e.m_UpdateBase)
+        {
+            Rewrite(*e.m_UpdateBase);
         }
         for (auto& a : e.m_Args)
         {
@@ -533,6 +541,16 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f, Source*
         {
             copy.m_Ref = false;
         }
+        // FR-887: fail-closed allowlist of consuming sealed Result methods that never drop `T`
+        // (preserving `ref T` / `ref E`); `is_ok`, `is_err` (FR-226), `err`, `unwrap_or`, and
+        // any future methods stay non-linear.
+        if (k_Sealed == SealedOwner::Result && copy.m_Name == "T" && f.m_OwnerBounds.empty() &&
+            (f.m_Name == "Result.ok" || f.m_Name == "Result.unwrap_or_else" || f.m_Name == "Result.expect" ||
+             f.m_Name == "Result.map_err" || f.m_Name == "Result.or_err" || f.m_Name == "Result.map" ||
+             f.m_Name == "Result.and_then" || f.m_Name == "Result.or_else"))
+        {
+            copy.m_Linear = true;
+        }
         generics.push_back(std::move(copy));
         self->push_back(TypeArgument{Type{p.m_Name}, nullptr, p.m_Span});
     }
@@ -575,6 +593,12 @@ void AdoptOwnerGenerics(const Program& program, Unit& unit, Function& f, Source*
              !HasScopeItem(unit, "Result"))
     {
         with = Type::Result(Type{stmtOwnerParams[0].m_Name}, Type{stmtOwnerParams[1].m_Name});
+    }
+    else if (stmtOwnerTarget && stmtOwnerTarget->m_Name == "Slice" && stmtOwnerParams.size() == 1 &&
+             !HasScopeItem(unit, "Slice"))
+    {
+        with =
+            Type::Compose(Type::Form::SharedReference, Type::Array(Type{stmtOwnerParams[0].m_Name}, Type::k_Unsized));
     }
     else if (stmtOwnerTarget)
     {

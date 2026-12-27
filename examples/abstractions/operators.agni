@@ -1,0 +1,23 @@
+// Overloading + and == on a custom struct via std::ops::Add and std::ops::Eq.
+// Run: agni run examples/abstractions/operators.agni
+module abstractions::operators;
+
+import std::io;
+import std::ops;
+
+struct Vec2: ops::Add, ops::Eq {
+    pub x: i32;
+    pub y: i32;
+}
+
+type Vec2::ops::Add::Output = Vec2;
+
+move fn Vec2.add(rhs: Vec2): Vec2 => Vec2 { x: self.x + rhs.x, y: self.y + rhs.y };
+
+fn main(): i32 fails io::IoError {
+    let a = Vec2 { x: 2, y: 3 };
+    let b = Vec2 { x: 4, y: 5 };
+    let c = a + b;
+    try io::println($"c=({c.x}, {c.y}), same={c == Vec2 { x: 6, y: 8 }}");
+    return ok(0);
+}

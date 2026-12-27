@@ -1,10 +1,21 @@
-import { Link, useLocation } from "react-router-dom";
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "../components/ui/Button.tsx";
 import { Card } from "../components/ui/Card.tsx";
+import { SearchIcon } from "../components/ui/Icons.tsx";
 
 export function NotFoundPage() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState("");
   const safePath = pathname.length > 64 ? `${pathname.slice(0, 61)}...` : pathname;
+
+  function handleSearch(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = query.trim();
+    navigate(trimmed ? `/packages?q=${encodeURIComponent(trimmed)}` : "/packages");
+  }
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-14 sm:py-20 text-center sm:px-6 min-w-0">
@@ -43,12 +54,32 @@ export function NotFoundPage() {
           </code>
         </pre>
 
+        <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2 max-w-md mx-auto">
+          <div className="relative flex-1 min-w-0">
+            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search packages..."
+              aria-label="Search packages from not found page"
+              className="w-full rounded-xl border border-border-subtle bg-surface-elevated py-2 pl-9 pr-3 text-sm text-text-primary placeholder:text-text-muted focus:border-agni-orange focus:outline-none focus:ring-2 focus:ring-agni-crimson/40"
+            />
+          </div>
+          <Button type="submit" variant="secondary">
+            Search
+          </Button>
+        </form>
+
         <div className="flex flex-wrap justify-center gap-3 pt-1">
           <Link to="/">
-            <Button>Return to Scope (/)</Button>
+            <Button>Home</Button>
           </Link>
           <Link to="/packages">
-            <Button variant="secondary">Browse Real Packages</Button>
+            <Button variant="secondary">Browse Packages</Button>
+          </Link>
+          <Link to="/packages?q=">
+            <Button variant="ghost">Search Packages</Button>
           </Link>
         </div>
       </Card>

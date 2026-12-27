@@ -1,0 +1,21 @@
+// Optionals (T?) with null, if let, null-coalescing (??), and match.
+// Run: agni run examples/data/optionals.agni
+module data::optionals;
+
+import std::io;
+
+fn find(ok_id: bool): i32? {
+    if (ok_id) {
+        return 42;
+    }
+    return null;
+}
+
+fn main(): i32 fails io::IoError {
+    let a = find(true);
+    let b = find(false);
+    let value = if let n = a { n } else { 0 };
+    let fallback = b ?? -1;
+    try io::println($"value={value}, fallback={fallback}");
+    return ok(0);
+}

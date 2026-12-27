@@ -229,9 +229,25 @@ fn main() {}
 
 ## Scope-exit order
 
-At the end of a block, locals and deferred calls are undone in one sequence: the reverse of the order they
-were declared or registered. A moved-out local is skipped because its new owner cleans it up.
+### Deterministic destruction order
+
+1. **Block undo stack (LIFO interleaving):** Live locals with cleanup and `defer` statements share a single stack per lexical block `{ ... }` and execute in exact reverse registration order on fallthrough, `return`, `break`, `continue`, and `try` error exits.
+2. **Return evaluation:** `return expr;` evaluates `expr` *before* running the block's undo stack.
+3. **Struct and enum teardown:** `drop fn` runs *first* on the intact value, followed by struct fields in reverse declaration order (or the active enum payload).
+4. **Condition / scrutinee temporaries:** `if (cond)` and `if let name = ..` drop temporaries before entering either arm, whereas `match` and `if let .variant = ..` keep scrutinee temporaries alive through the matched arm (see [chapter 8](08-optionals-enums.md)).
+5. **Conditional moves:** A `MaybeMoved` local carries a compiler-inserted drop flag so cleanup runs only if the moving branch did not execute.
+
 Run `agni run main.agni --trace-resources` to see each cleanup step on stderr.
+
+### `drop fn` restrictions
+
+| Constraint | Code | Reason |
+|---|---|---|
+| Receiver must be `self: &mut Self` | `E0102` | By-value `self` would recurse on its own drop |
+| Cannot declare `fails` or return a value | `E0210` | Destructors run on every exit and cannot propagate errors |
+| Cannot replace `*self` (directly or via helper) | `E0210` | Replacing `self` would drop/overwrite mid-teardown |
+| Cannot move fields out of `self` | `E0206` | Remaining field teardown expects intact fields |
+| Cannot be declared on `c struct` / `c union` | `E0609` | C ABI records carry no automatic Agni drop glue |
 
 ## Exit and cleanup behavior matrix
 
@@ -346,8 +362,16 @@ fn main() {
 ```
 
 `discard`, overwriting a pending value, `new` of one, and storing over one through a reference are `E0208`
-too. A linear value cannot be forgotten with `memory::forget` (`E0102`). A generic parameter
-must declare `<linear T>` to accept a linear argument (`E0126`).
+too. A linear value cannot be forgotten with `memory::forget` (`E0102`).
+
+### `E0126` vs. `E0208` and generic linear admission
+
+| Code | Meaning | Typical fix |
+|---|---|---|
+| `E0126` | Generic parameter does not admit linear types (e.g. `fn id<T>(x: T)`) or concrete/non-index linear associated type | Declare `<linear T>` on the generic parameter |
+| `E0208` | Linear obligation dropped, overwritten, discarded, `new`-allocated, passed through a non-consuming exit (`return sub();`), or live across `await` without a rollback `drop fn` | Consume explicitly via move/consumer method, or add rollback `drop fn` |
+
+Inside `std::result`, only the fail-closed allowlist of consuming methods that never silently drop `T` admits a `linear T` ok payload (`Result.ok`, `Result.unwrap_or_else`, `Result.expect`, `Result.map_err`, `Result.or_err`, `Result.map`, `Result.and_then`, `Result.or_else`). Non-consuming or payload-dropping methods (`is_ok`, `is_err`, `err`, `unwrap_or`) stay non-linear (`E0126`). See [chapter 9](09-errors.md).
 
 ## Counter-Intuitive Behavior & Watch-Outs
 

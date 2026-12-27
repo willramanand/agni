@@ -317,6 +317,7 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
         return Type::FnInterfaceType(std::string(*k_KindSv), std::move(*params), std::move(*result));
     }
     case 'I':
+    case 'J':
     {
         const auto k_IfaceName = TakeLenPrefixed(cur);
         if (!k_IfaceName || !m_Ifaces.contains(std::string(*k_IfaceName)))
@@ -325,6 +326,7 @@ auto EffectReplay::DecodeType(std::string_view& cur, size_t depth) -> std::optio
         }
         Type referent{TypeName(std::string(*k_IfaceName))};
         referent.m_Form = Type::Form::Interface;
+        referent.m_ShareQualified = (k_Tag == 'J');
         return referent;
     }
     default:

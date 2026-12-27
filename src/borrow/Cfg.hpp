@@ -131,6 +131,7 @@ struct Step
                       // their loans
         Prune,        // a compound `stmt` joined: prune at its After point
         ClearHeld,    // a jump or back edge drops the temporaries' loans
+        LoopExit,     // FR-646: break / continue from a value match leaving arm
         ArmExpr,      // a `match` statement arm without a block: evaluate arm->expr
         ArmGuard,     // L8 (D649): a `match` statement arm's guard, after its bindings
         Return,       // `stmt` returns: no successor

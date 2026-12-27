@@ -382,6 +382,19 @@ foreach(suite IN ITEMS
     kiln_batch4_sema
     kiln_batch4_lint
     kiln_batch5
+    kiln_batch6
+    kiln_batch6_set_a
+    kiln_batch6_eq
+    kiln_batch6_guard
+    kiln_batch6_update
+    kiln_batch6_text_match
+    kiln_batch6_share
+    kiln_batch6_const
+    kiln_batch6_borrow
+    kiln_batch6_integration
+    kiln_batch7_loan_drop
+    kiln_batch7_calls
+    kiln_batch7_iflet
     pqc_primitives
     pqc_tls_http
     pqc_x509_tls_auth

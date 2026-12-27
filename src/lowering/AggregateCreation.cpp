@@ -190,6 +190,10 @@ auto Backend::ConstAnnotationInit(const Expr& e) -> std::optional<Init>
     }
     if (e.m_Kind == Expr::Kind::Initializer)
     {
+        if (e.m_UpdateBase)
+        {
+            return std::nullopt;
+        }
         const auto k_StIr = Ir(e.m_Type);
         const auto* irFields = m_Types.Fields(k_StIr);
         if (!irFields)
@@ -265,6 +269,32 @@ void Backend::Construct(const Expr& e, const Addr& dest)
         Copy(dest, Address(e));
         return;
     case Expr::Kind::Initializer:
+        if (e.m_UpdateBase)
+        {
+            const size_t k_Mark = m_TakenScratch.size();
+            std::vector<Addr> tempSlots;
+            tempSlots.reserve(e.m_Args.size());
+            for (const auto& arg : e.m_Args)
+            {
+                const auto k_Slot = Scratch(arg->m_Type);
+                Into(*arg, k_Slot);
+                tempSlots.push_back(k_Slot);
+            }
+            const auto k_BaseSlot = Scratch(e.m_UpdateBase->m_Type);
+            Into(*e.m_UpdateBase, k_BaseSlot);
+            Copy(dest, k_BaseSlot);
+            for (size_t i = 0; i < e.m_Args.size(); ++i)
+            {
+                Transfer(m_Fn.Field(dest, e.m_FieldIndices[i]), tempSlots[i], e.m_Args[i]->m_Type);
+            }
+            for (const auto& arg : e.m_Args)
+            {
+                Consume(*arg);
+            }
+            Consume(*e.m_UpdateBase);
+            ReleaseScratch(k_Mark);
+            return;
+        }
         if (e.m_Args.empty())
         {
             Zero(dest);

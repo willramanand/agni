@@ -57,6 +57,7 @@ export interface AuthenticatedToken {
   githubLogin: string;
   tokenHash: string;
   scopes: Set<TokenScope>;
+  packagePublishScopes: Set<string>;
   expiresAt: string | null;
 }
 
@@ -88,6 +89,17 @@ function parseScopesCsv(csv: string): Set<TokenScope> {
     const trimmed = part.trim() as TokenScope;
     if (VALID_SCOPES.has(trimmed)) {
       out.add(trimmed);
+    }
+  }
+  return out;
+}
+
+function parsePackagePublishScopesCsv(csv: string): Set<string> {
+  const out = new Set<string>();
+  for (const part of csv.split(",")) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith("publish:") && trimmed.length > 8) {
+      out.add(trimmed.slice(8));
     }
   }
   return out;
@@ -247,6 +259,7 @@ export async function authenticateBearer(
   request: Request,
   env: Env,
   requiredScope?: TokenScope,
+  targetPackage?: string,
 ): Promise<AuthenticatedToken> {
   const auth = request.headers.get("authorization") ?? "";
   if (!auth.startsWith("Bearer ")) {
@@ -288,8 +301,16 @@ export async function authenticateBearer(
   }
 
   const scopes = parseScopesCsv(row.scopes);
-  if (requiredScope && !scopes.has(requiredScope)) {
-    throw new HttpError(403, "insufficient_scope", `API token missing required '${requiredScope}' scope`);
+  const packagePublishScopes = parsePackagePublishScopesCsv(row.scopes);
+  if (requiredScope) {
+    const allowedByGlobal = scopes.has(requiredScope);
+    const allowedByPkgPublish =
+      requiredScope === "publish" &&
+      targetPackage !== undefined &&
+      packagePublishScopes.has(targetPackage);
+    if (!allowedByGlobal && !allowedByPkgPublish) {
+      throw new HttpError(403, "insufficient_scope", `API token missing required '${requiredScope}' scope`);
+    }
   }
 
   // Throttle last_used_at updates to at most once per hour per token.
@@ -310,6 +331,7 @@ export async function authenticateBearer(
     githubLogin: row.githubLogin,
     tokenHash,
     scopes,
+    packagePublishScopes,
     expiresAt: row.expiresAt,
   };
 }
@@ -850,9 +872,13 @@ export async function handleWhoami(c: Context<AppEnv>): Promise<Response> {
   const ipHash = sha256TextHex(clientIp(c.req.raw)).slice(0, 16);
   await enforceRateLimit(db, `whoami:${ipHash}`, 60, 60, c.env.RL_PUBLIC);
   const auth = await authenticateBearer(c.req.raw, c.env);
+  const allScopes = [
+    ...auth.scopes,
+    ...[...auth.packagePublishScopes].map((pkg) => `publish:${pkg}`),
+  ].sort();
   return jsonResponse({
     github_login: auth.githubLogin,
-    scopes: [...auth.scopes].sort(),
+    scopes: allScopes,
     expires_at: auth.expiresAt,
   });
 }

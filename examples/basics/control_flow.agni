@@ -1,0 +1,24 @@
+// Control flow with if expressions, while/for loops, and match.
+// Run: agni run examples/basics/control_flow.agni
+module basics::control_flow;
+
+import std::io;
+
+fn main(): i32 fails io::IoError {
+    let nums: i32[4] = [1, 2, 3, 4];
+    var sum = 0;
+    for (n in nums) {
+        sum += *n;
+    }
+    var step = 0;
+    while (step < 3) {
+        step += 1;
+    }
+    let label = match (sum) {
+        10 => "ten",
+        _ => "other",
+    };
+    let sign = if (step > 0) { "positive" } else { "non-positive" };
+    try io::println($"sum={sum} ({label}), step={step} ({sign})");
+    return ok(0);
+}

@@ -44,6 +44,10 @@ void WalkExpr(const Expr& e, F& visit)
     {
         WalkExpr(*a, visit);
     }
+    if (e.m_UpdateBase)
+    {
+        WalkExpr(*e.m_UpdateBase, visit);
+    }
     for (const auto& arm : e.m_Arms)
     {
         for (const auto& v : arm->m_Values)

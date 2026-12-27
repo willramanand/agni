@@ -90,6 +90,119 @@ auto FormatBetaTypeName(const Type& type) -> std::string
     }
     return shown;
 }
+
+enum class EmptySliceFixState
+{
+    Available,
+    Shadowed,
+    MissingImport,
+};
+
+auto IsShadowedByModuleSymbol(const Module& module, const Unit& unit, std::string_view name) -> bool
+{
+    if (unit.m_ImportedSymbols.contains(std::string(name)))
+    {
+        return true;
+    }
+    return std::ranges::any_of(module.m_Functions,
+                               [&](const auto& f)
+                               {
+                                   return f.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Constants,
+                               [&](const auto& c)
+                               {
+                                   return c.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Aliases,
+                               [&](const auto& a)
+                               {
+                                   return a.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Structures,
+                               [&](const auto& s)
+                               {
+                                   return s.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Enumerations,
+                               [&](const auto& en)
+                               {
+                                   return en.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Globals,
+                               [&](const auto& g)
+                               {
+                                   return g.m_Name == name;
+                               }) ||
+           std::ranges::any_of(module.m_Interfaces,
+                               [&](const auto& i)
+                               {
+                                   return i.m_Name == name;
+                               });
+}
+
+auto SliceEmptyFixState(Program& program, const Unit& unit, bool localShadowed) -> EmptySliceFixState
+{
+    if (localShadowed || IsShadowedByModuleSymbol(unit.m_Module, unit, "slice"))
+    {
+        return EmptySliceFixState::Shadowed;
+    }
+    auto [mod, resolved] = ExactMember(program, unit, "slice", "empty");
+    if (!mod)
+    {
+        return EmptySliceFixState::MissingImport;
+    }
+    if (mod->m_Name != "std.slice")
+    {
+        return EmptySliceFixState::Shadowed;
+    }
+    const bool k_HasPublicEmpty = std::ranges::any_of(mod->m_Functions,
+                                                      [&](const Function& f)
+                                                      {
+                                                          return f.m_Name == resolved && f.m_PublicSymbol;
+                                                      });
+    return k_HasPublicEmpty ? EmptySliceFixState::Available : EmptySliceFixState::MissingImport;
+}
+
+auto BuildEmptySliceDiagnostic(Program& program, const Unit& unit, const Source& source, bool localShadowed, Span span,
+                               bool isMutable) -> Diagnostic
+{
+    if (isMutable)
+    {
+        return Diagnostic{"E0102",
+                          "an array literal requires an expected fixed array type T[N]; an empty mutable slice "
+                          "requires mutable backing storage and cannot use 'slice::empty()'",
+                          span, source.Locate(span)};
+    }
+    switch (SliceEmptyFixState(program, unit, localShadowed))
+    {
+    case EmptySliceFixState::Available:
+    {
+        Diagnostic diag{"E0102",
+                        "an array literal requires an expected fixed array type T[N]; use 'slice::empty()' for an "
+                        "empty shared slice",
+                        span, source.Locate(span)};
+        diag.m_Fix = "slice::empty()";
+        diag.m_FixRange = span;
+        return diag;
+    }
+    case EmptySliceFixState::Shadowed:
+        return Diagnostic{"E0102",
+                          unit.m_ImportPaths.contains("std.slice")
+                              ? "an array literal requires an expected fixed array type T[N]; 'slice' is shadowed "
+                                "here, so use 'std::slice::empty()' for an empty shared slice"
+                              : "an array literal requires an expected fixed array type T[N]; 'slice' is shadowed "
+                                "here; import std::slice and use 'std::slice::empty()' for an empty shared slice",
+                          span, source.Locate(span)};
+    case EmptySliceFixState::MissingImport:
+        return Diagnostic{"E0102",
+                          "an array literal requires an expected fixed array type T[N]; import std::slice and use "
+                          "'slice::empty()' for an empty shared slice",
+                          span, source.Locate(span)};
+    }
+    return Diagnostic{"E0102", "an array literal requires an expected fixed array type T[N]", span,
+                      source.Locate(span)};
+}
 } // namespace
 
 // Every value borrow analysis and lowering track spends its result positions here.
@@ -601,15 +714,23 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     break;
                 }
             }
-            const bool k_ExpectsSlice =
-                expected &&
-                (expected->Slice() || (expected->m_Form == Type::Form::Array && expected->m_Length == Type::k_Unsized));
-            FailNonthrowing(m_S, "E0102",
-                            e->m_Args.empty() && k_ExpectsSlice
-                                ? "an array literal requires an expected fixed array type T[N]; for an empty slice, "
-                                  "use 'slice::empty()'"
-                                : "an array literal requires an expected fixed array type T[N]",
-                            e->m_Span);
+            if (e->m_Args.empty() && expected)
+            {
+                const Type* sliceExpected = &PeelProjectedExpected(*expected);
+                while (sliceExpected->m_Form == Type::Form::Optional && sliceExpected->m_Element)
+                {
+                    sliceExpected = sliceExpected->m_Element.get();
+                }
+                if (sliceExpected->Slice() ||
+                    (sliceExpected->m_Form == Type::Form::Array && sliceExpected->m_Length == Type::k_Unsized))
+                {
+                    const bool k_IsMutable = sliceExpected->m_Form == Type::Form::MutableReference;
+                    RecordStop(m_S, BuildEmptySliceDiagnostic(m_Program, m_Unit, m_S, m_Scopes.HasLocalRoot("slice"),
+                                                              e->m_Span, k_IsMutable));
+                    return;
+                }
+            }
+            FailNonthrowing(m_S, "E0102", "an array literal requires an expected fixed array type T[N]", e->m_Span);
             return;
         }
         if (expected->m_LengthExpr || e->m_Args.size() != expected->m_Length)
@@ -756,6 +877,12 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         std::abort();
     case Expr::Kind::Variant:
     {
+        if (e->m_UpdateBase)
+        {
+            FailNonthrowing(m_S, "E0102", "copy update '..base' is not supported on enum variants",
+                            e->m_UpdateBaseSpan.m_End > e->m_UpdateBaseSpan.m_Start ? e->m_UpdateBaseSpan : e->m_Span);
+            return;
+        }
         if (expected && e->m_Args.empty() && FlagLiteral(e, *expected))
         {
             break;
@@ -950,6 +1077,21 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             e = std::move(view);
             Subslice(e, expected, k_Access);
             break;
+        }
+        {
+            const Type* borrowExpected = expected ? &PeelProjectedExpected(*expected) : nullptr;
+            while (borrowExpected && borrowExpected->m_Form == Type::Form::Optional && borrowExpected->m_Element)
+            {
+                borrowExpected = borrowExpected->m_Element.get();
+            }
+            if (borrowExpected && borrowExpected->Slice() && e->m_Args[0]->m_Kind == Expr::Kind::ArrayLiteral &&
+                e->m_Args[0]->m_Args.empty())
+            {
+                const bool k_IsMutable = e->m_Text == "&mut" || borrowExpected->m_Form == Type::Form::MutableReference;
+                RecordStop(m_S, BuildEmptySliceDiagnostic(m_Program, m_Unit, m_S, m_Scopes.HasLocalRoot("slice"),
+                                                          e->m_Span, k_IsMutable));
+                return;
+            }
         }
         m_AllowUnsized = true;
         {
@@ -1686,6 +1828,11 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             e->m_Type = MakeTuple(m_Program, &m_Unit, std::move(elements), e->m_Span);
             break;
         }
+        if (e->m_UpdateBase && e->m_Text.empty())
+        {
+            FailNonthrowing(m_S, "E0102", "copy update '..base' requires a named struct literal", e->m_Span);
+            return;
+        }
         std::vector<bool> checked;
         auto inferred = InferLiteral(e, expected, checked);
         if (Aborted())
@@ -1701,6 +1848,11 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             if (k_Resolved)
             {
+                if (e->m_UpdateBase)
+                {
+                    FailNonthrowing(m_S, "E0102", "copy update '..base' requires a named struct literal", e->m_Span);
+                    return;
+                }
                 e->m_Kind = Expr::Kind::Variant;
                 Expression(e, expected);
                 return;
@@ -1741,6 +1893,69 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                                 "' cannot be initialized with '{ ... }'; use '(a, b)'",
                             e->m_Span);
             return;
+        }
+        if (e->m_UpdateBase)
+        {
+            if (structure.m_Poisoned)
+            {
+                RecordPoisoned();
+                return;
+            }
+            const char* reason = nullptr;
+            std::optional<std::unordered_set<std::string_view>> linearSeen;
+            if (structure.m_CUnion)
+            {
+                reason = "foreign-layout union";
+            }
+            else if (structure.m_CLayout)
+            {
+                reason = "foreign-layout struct";
+            }
+            else if (Layout::PackedCap(structure.m_Annotations) != 0)
+            {
+                reason = "packed struct";
+            }
+            else if (std::ranges::any_of(structure.m_Fields,
+                                         [](const Field& field)
+                                         {
+                                             return Layout::BitWidth(field) != 0;
+                                         }))
+            {
+                reason = "bitfield struct";
+            }
+            else if (structure.m_RefStruct || e->m_Type.ContainsBorrow())
+            {
+                reason = "borrowed type";
+            }
+            else if (structure.m_Linear || HoldsLinear(e->m_Type, linearSeen))
+            {
+                reason = "linear type";
+            }
+            else if (structure.HasDestructor())
+            {
+                reason = "type with a destructor";
+            }
+            else if (structure.m_Distinct || structure.m_CEnum || structure.m_COpaque || structure.m_Closure ||
+                     structure.m_AsyncFn)
+            {
+                reason = "not a plain struct";
+            }
+            else if (!e->m_Type.Copyable())
+            {
+                reason = "non-Copy type";
+            }
+            if (reason)
+            {
+                FailNonthrowing(m_S, "E0102", std::string("this update requires a copyable record (") + reason + ")",
+                                e->m_Span);
+                return;
+            }
+            if (structure.m_ModuleName != m_Module.m_Name && !structure.m_PublicSymbol)
+            {
+                FailNonthrowing(m_S, "E0111", "containing type is private to module " + structure.m_ModuleName,
+                                e->m_Span);
+                return;
+            }
         }
         if (e->m_Text.empty() || (!e->m_TypeArgs && structure.m_InstanceOf))
         {
@@ -1810,10 +2025,47 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             }
             break;
         }
+        if (e->m_UpdateBase)
+        {
+            if (e->m_UpdateBase->m_Kind == Expr::Kind::Move)
+            {
+                FailNonthrowing(m_S, "E0102", "copy update base is copied and cannot be moved",
+                                e->m_UpdateBase->m_Span);
+                return;
+            }
+            Expression(e->m_UpdateBase, e->m_Type);
+            if (Aborted())
+            {
+                return;
+            }
+            if (e->m_UpdateBase->m_Type != e->m_Type)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "copy update base must have exact type '" + DisplayType(e->m_Type) + "', found '" +
+                                    DisplayType(e->m_UpdateBase->m_Type) + "'",
+                                e->m_UpdateBase->m_Span);
+                return;
+            }
+        }
         for (size_t i = 0; i < structure.m_Fields.size(); ++i)
         {
             if (seen.contains(i))
             {
+                continue;
+            }
+            if (e->m_UpdateBase)
+            {
+                const auto& field = structure.m_Fields[i];
+                if (structure.m_ModuleName != m_Module.m_Name &&
+                    (!field.m_PublicSymbol || PackageHidden(m_Program, m_Unit, field, structure.m_ModuleName)))
+                {
+                    const Span k_Span =
+                        e->m_UpdateBaseSpan.m_End > e->m_UpdateBaseSpan.m_Start ? e->m_UpdateBaseSpan : e->m_Span;
+                    FailNonthrowing(m_S, "E0111",
+                                    "field '" + field.m_Name + "' is private to module " + structure.m_ModuleName,
+                                    k_Span);
+                    return;
+                }
                 continue;
             }
             auto value = FieldDefault(structure, i, e->m_Span);
@@ -2569,8 +2821,42 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 e->m_Args[0] = std::move(member);
                 e->m_Kind = Expr::Kind::Call;
                 e->m_Text.clear();
-                FnPointerCall(e, true);
-                break;
+                if (FnPointerCall(e, true) || Aborted())
+                {
+                    break;
+                }
+                // Closure-struct field was rewritten into a direct call to its generated fn
+                // with `e->m_Args[0]` wrapped in Borrow/Move around the checked `member`.
+                auto& wrap = e->m_Args[0];
+                const Type k_ClosureType = wrap->m_Args[0]->m_Type;
+                if (wrap->m_Kind == Expr::Kind::Move)
+                {
+                    wrap->m_Type = k_ClosureType;
+                    RecordPartialMove(*wrap->m_Args[0]);
+                }
+                else
+                {
+                    const bool k_Mut = wrap->m_Text == "&mut";
+                    if (k_Mut && !wrap->m_Args[0]->m_MutablePlace)
+                    {
+                        FailNonthrowing(m_S, "E0104", "an exclusive borrow requires a mutable place", wrap->m_Span);
+                        return;
+                    }
+                    wrap->m_Type = Type::Compose(k_Mut ? Type::Form::MutableReference : Type::Form::SharedReference,
+                                                 k_ClosureType);
+                }
+                if (Aborted())
+                {
+                    return;
+                }
+                function = FindFunction(e->m_Text, e->m_Span);
+                if (Aborted())
+                {
+                    return;
+                }
+                // Generated closure fn is a top-level fn taking env as arg 0 (not a method receiver).
+                // Skip the `function && !function->m_Receiver` associated-fn error below.
+                goto check_resolved_call;
             }
             if (function && !function->m_Receiver)
             {
@@ -2619,11 +2905,18 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 e->m_CastType = param->m_Type; // R4-1: lowering picks T's fn per instance
             }
         }
+    check_resolved_call:
         if (!function)
         {
             if (k_Instance)
             {
                 ProbeMember(m_Program, m_Unit, e->m_Args[0]->m_Type, e->m_Text);
+                if (m_Unit.m_Imports.contains(e->m_Text))
+                {
+                    RecordThreadStop(m_S, MissingName(m_S, DiagnosticRules::k_UnknownFunction, e->m_Text, e->m_Span,
+                                                      "unknown function '" + e->m_Text + "'", "resolve-function"));
+                    return;
+                }
             }
             else
             {
@@ -2692,8 +2985,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                     function->m_Name == "Field.get_if_in" || function->m_Name == "Field.get_mut_if_in";
                 const bool k_IsStructPlace = function->m_Name == "Field.get" || function->m_Name == "Field.get_mut" ||
                                              function->m_Name == "Field.get_if" ||
-                                             function->m_Name == "Field.get_mut_if" ||
-                                             function->m_Name == "Field.offset";
+                                             function->m_Name == "Field.get_mut_if";
                 if (k_HandleKind == ConstForHandle::StructField && k_IsInVariant)
                 {
                     FailNonthrowing(m_S, "E0805",
@@ -3309,26 +3601,6 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             target = Type{"bool"};
         }
-        else if (e->m_Text == "~")
-        {
-            const auto k_OpHint = Hint(e->m_Args[0]);
-            if (Aborted())
-            {
-                return;
-            }
-            if (k_OpHint && (k_OpHint->Integer() || k_OpHint->Simd()))
-            {
-                target = *k_OpHint;
-            }
-            else if (expected && expected->Numeric())
-            {
-                target = *expected;
-            }
-            else
-            {
-                target = k_OpHint.value_or(Type{IsFloatingLiteral(e->m_Args[0]) ? "f64" : "i32"});
-            }
-        }
         else if (expected && expected->Numeric())
         {
             target = *expected;
@@ -3388,6 +3660,92 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             FailNonthrowing(m_S, "E0102", "bitwise complement requires an integer", e->m_Span);
             return;
+        }
+        if (e->m_Text == "~")
+        {
+            // Post-typing check only (never alters any type or value): reject implicit
+            // widening of a narrower unsigned operand below `~` because `widen(~x) != ~widen(x)`.
+            std::optional<Type> widenedFrom;
+            bool sawConcreteAtTarget = false;
+            const auto k_Walk = [&](this const auto& self, const E& node) -> void
+            {
+                if (!node)
+                {
+                    return;
+                }
+                if (node->m_Kind == Expr::Kind::Integer && node->m_Literal == Expr::Literal::Number)
+                {
+                    return;
+                }
+                if (node->m_Kind == Expr::Kind::Cast && node->m_Args.size() == 1 && node->m_Args[0] &&
+                    node->m_Span.m_Start == node->m_Args[0]->m_Span.m_Start &&
+                    node->m_Span.m_End == node->m_Args[0]->m_Span.m_End)
+                {
+                    const Type& from = node->m_Args[0]->m_Type;
+                    if (from.Integer() && !from.SignedInt() && Widens(from, node->m_Type))
+                    {
+                        if (!widenedFrom || Widens(*widenedFrom, from))
+                        {
+                            widenedFrom = from;
+                        }
+                    }
+                    return;
+                }
+                if (node->m_Kind == Expr::Kind::Unary &&
+                    (node->m_Text == "~" || node->m_Text == "-" || node->m_Text == "-%" || node->m_Text == "+") &&
+                    node->m_Args.size() == 1)
+                {
+                    self(node->m_Args[0]);
+                    return;
+                }
+                if (node->m_Kind == Expr::Kind::Binary && node->m_Args.size() == 2)
+                {
+                    if (node->m_Text == "??" && node->m_Args[0] && node->m_Args[0]->m_Kind == Expr::Kind::Null)
+                    {
+                        self(node->m_Args[1]);
+                        return;
+                    }
+                    if (node->m_Text == "<<" || node->m_Text == ">>")
+                    {
+                        self(node->m_Args[0]);
+                        return;
+                    }
+                    if (node->m_Text == "+" || node->m_Text == "-" || node->m_Text == "*" || node->m_Text == "/" ||
+                        node->m_Text == "%" || node->m_Text == "+%" || node->m_Text == "-%" || node->m_Text == "*%" ||
+                        node->m_Text == "&" || node->m_Text == "|" || node->m_Text == "^")
+                    {
+                        self(node->m_Args[0]);
+                        self(node->m_Args[1]);
+                        return;
+                    }
+                }
+                if (node->m_Kind == Expr::Kind::Match)
+                {
+                    for (const auto& arm : node->m_Arms)
+                    {
+                        if (arm && arm->m_Expr)
+                        {
+                            self(arm->m_Expr);
+                        }
+                    }
+                    return;
+                }
+                if (node->m_Type == e->m_Type)
+                {
+                    sawConcreteAtTarget = true;
+                }
+            };
+            k_Walk(e->m_Args[0]);
+            if (widenedFrom && !sawConcreteAtTarget)
+            {
+                FailNonthrowing(m_S, "E0102",
+                                "cannot implicitly widen bitwise complement '~' from '" + DisplayType(*widenedFrom) +
+                                    "' to '" + DisplayType(e->m_Type) + "'; write '(~x) as " + DisplayType(e->m_Type) +
+                                    "' to zero-extend after inverting or '~(x as " + DisplayType(e->m_Type) +
+                                    ")' to widen before inverting",
+                                e->m_Span);
+                return;
+            }
         }
         if (e->m_Text == "-%" && !e->m_Type.Integer())
         {
@@ -3523,6 +3881,67 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             return;
         }
+        // Discard hints that leak an uninstantiated callee type parameter (e.g., `make_opt(1)` -> `T?`).
+        const auto k_UnboundHintParam = [&](this const auto& self, const Type& t) -> bool
+        {
+            if (t.m_Form == Type::Form::Parameter)
+            {
+                bool active = false;
+                EachNamedParameter(ActiveTypeParameters(m_Program), t.m_Name.Str(),
+                                   [&](const GenericParam&)
+                                   {
+                                       active = true;
+                                   });
+                return !active;
+            }
+            if (t.m_Element && self(*t.m_Element))
+            {
+                return true;
+            }
+            if (t.m_Error && self(*t.m_Error))
+            {
+                return true;
+            }
+            if (t.m_Params)
+            {
+                for (const auto& param : *t.m_Params)
+                {
+                    if (self(param))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        const auto k_StripOuterHint = [](const std::optional<Type>& opt) -> const Type*
+        {
+            if (!opt)
+            {
+                return nullptr;
+            }
+            const Type* cur = &*opt;
+            while (cur->Reference() && cur->m_Element && !(cur->Slice() && cur->m_Form == Type::Form::SharedReference))
+            {
+                cur = cur->m_Element.get();
+            }
+            return cur;
+        };
+        const auto k_IsOptOrSliceHint = [&](const std::optional<Type>& opt) -> bool
+        {
+            const Type* cur = k_StripOuterHint(opt);
+            return cur && (cur->m_Form == Type::Form::Optional ||
+                           (cur->Slice() && cur->m_Form == Type::Form::SharedReference));
+        };
+        const bool k_RawOptOrSlice = k_IsOptOrSliceHint(a) || k_IsOptOrSliceHint(b);
+        if (a && k_UnboundHintParam(*a))
+        {
+            a.reset();
+        }
+        if (b && k_UnboundHintParam(*b))
+        {
+            b.reset();
+        }
         {
             // fix-distinct-eq nit: look through references like operator_call (`&D == &D`).
             auto pointee = a ? a : b;
@@ -3557,31 +3976,37 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         // `T.Output`) beside an untyped number literal is checked first and types the
         // literal (`sum(f, f) != 4.0` with f: f32 compares f32), instead of the f64 / i32
         // literal fallback.
+        const auto k_Number = [&](const E& x)
+        {
+            return IsFloatingLiteral(x) || (x->m_Kind == Expr::Kind::Integer && x->m_Literal == Expr::Literal::Number);
+        };
+        const bool k_FirstNumber = k_Number(e->m_Args[0]);
+        const bool k_SecondNumber = k_Number(e->m_Args[1]);
         std::array<bool, 2> checked{};
         if (!logical && !a && !b && (compare || !expected || !expected->Numeric()))
         {
-            const auto k_Number = [&](const E& x)
-            {
-                return IsFloatingLiteral(x) ||
-                       (x->m_Kind == Expr::Kind::Integer && x->m_Literal == Expr::Literal::Number);
-            };
-            const bool k_First = k_Number(e->m_Args[0]);
-            const bool k_Second = k_Number(e->m_Args[1]);
             // `1 + 2 == 3.0` and `id(2) == 2.0` have no hint only because their literals
             // default later; a pre-check would default them to i32 before the float literal
             // is seen (checkable_first).
-            if (k_First != k_Second && CheckableFirst(e->m_Args[k_First ? 1 : 0]))
+            if (k_FirstNumber != k_SecondNumber && CheckableFirst(e->m_Args[k_FirstNumber ? 1 : 0]))
             {
-                const size_t k_Other = k_First ? 1 : 0;
+                const size_t k_Other = k_FirstNumber ? 1 : 0;
                 Expression(e->m_Args[k_Other]);
                 if (Aborted())
                 {
                     return;
                 }
                 checked[k_Other] = true;
-                if (e->m_Args[k_Other]->m_Type.Numeric())
+                const Type& preType = e->m_Args[k_Other]->m_Type;
+                if (preType.Numeric() || preType.Pointer() || preType.Character() ||
+                    (preType.m_Form == Type::Form::Named && preType.m_Name == "bool"))
                 {
-                    (k_Other == 0 ? a : b) = e->m_Args[k_Other]->m_Type;
+                    (k_Other == 0 ? a : b) = preType;
+                }
+                if (!compare && !logical && preType.Pointer())
+                {
+                    PointerOperator(e->m_Span);
+                    return;
                 }
             }
         }
@@ -3620,25 +4045,46 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         };
         const auto k_FailOptionalCompare = [&](const Type& optType, const Type& otherType)
         {
+            const bool k_MatchesPayload = optType.m_Element && otherType == *optType.m_Element;
+            const std::string k_Hint = k_MatchesPayload
+                                           ? "use '.contains(&value)' (from std::option), unwrap with 'if let', or "
+                                             "compare against 'null'"
+                                           : "unwrap with 'if let' or compare against 'null'";
             FailNonthrowing(m_S, "E0102",
                             "cannot compare optional '" + DisplayType(optType) + "' directly with '" +
-                                DisplayType(otherType) + "'; unwrap with 'if let' / '?\?' or compare against 'null'",
+                                DisplayType(otherType) + "'; " + k_Hint,
                             e->m_Span);
         };
-        if (!logical && (op == "==" || op == "!=") && a && b &&
-            ((a->m_Form == Type::Form::Optional) != (b->m_Form == Type::Form::Optional)))
+        const Type* aEq = k_StripOuterHint(a);
+        const Type* bEq = k_StripOuterHint(b);
+        if (!logical && (op == "==" || op == "!=") && aEq && bEq &&
+            ((aEq->m_Form == Type::Form::Optional) != (bEq->m_Form == Type::Form::Optional)))
         {
-            const bool k_LeftIsOpt = a->m_Form == Type::Form::Optional;
-            k_FailOptionalCompare(k_LeftIsOpt ? *a : *b, k_LeftIsOpt ? *b : *a);
+            const bool k_LeftIsOpt = aEq->m_Form == Type::Form::Optional;
+            k_FailOptionalCompare(k_LeftIsOpt ? *aEq : *bEq, k_LeftIsOpt ? *bEq : *aEq);
             return;
         }
+        const bool k_LeftOptUnhinted =
+            !logical && (op == "==" || op == "!=") && aEq && aEq->m_Form == Type::Form::Optional && !bEq;
+        const bool k_RightOptUnhinted =
+            !logical && (op == "==" || op == "!=") && bEq && bEq->m_Form == Type::Form::Optional && !aEq;
+        const auto k_IsCall = [](const E& x)
+        {
+            return x->m_Kind == Expr::Kind::Call || x->m_Kind == Expr::Kind::MethodCall;
+        };
+        // FR-889: avoid bypassing `target` when one side is an untyped number literal and
+        // neither raw hint is an optional/slice (so `id(2) == 2.0` still gets `f64`).
+        const bool k_UnhintedEqCalls = !logical && (op == "==" || op == "!=") && !a && !b &&
+                                       (k_IsCall(e->m_Args[0]) || k_IsCall(e->m_Args[1])) &&
+                                       (k_RawOptOrSlice || k_FirstNumber == k_SecondNumber);
         if (!checked[0])
         {
             // A shifted Simd keeps the Simd target (operand_target gives a shift operand
             // none); a shifted scalar still gets the lane type, so simd_binary names it.
             const bool k_ShiftedSimd = shift && a && a->Simd();
-            const std::optional<Type> k_LhsTarget =
-                target.Simd() && !k_ShiftedSimd ? k_OperandTarget(a) : std::optional<Type>{target};
+            const std::optional<Type> k_LhsTarget = (k_RightOptUnhinted || k_UnhintedEqCalls) ? std::nullopt
+                                                    : target.Simd() && !k_ShiftedSimd ? k_OperandTarget(a)
+                                                                                      : std::optional<Type>{target};
             if (Aborted())
             {
                 return;
@@ -3649,9 +4095,26 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 return;
             }
         }
+        const bool k_LhsCheckedUnhinted = k_UnhintedEqCalls && !checked[0];
+        if (k_LhsCheckedUnhinted)
+        {
+            const Type& lhsType = e->m_Args[0]->m_Type;
+            if (lhsType.Numeric() || lhsType.Character() || lhsType.Pointer() ||
+                (lhsType.m_Form == Type::Form::Named && lhsType.m_Name == "bool"))
+            {
+                a = lhsType;
+                target = lhsType;
+            }
+        }
         if (!checked[1])
         {
-            const std::optional<Type> k_RhsTarget = k_OperandTarget(b);
+            const std::optional<Type> k_RhsTarget =
+                (k_LeftOptUnhinted || (k_UnhintedEqCalls && e->m_Args[0]->m_Type.m_Form == Type::Form::Optional))
+                    ? std::nullopt
+                : (k_UnhintedEqCalls && e->m_Args[0]->m_Type.Slice() &&
+                   e->m_Args[0]->m_Type.m_Form == Type::Form::SharedReference)
+                    ? std::optional<Type>{e->m_Args[0]->m_Type}
+                    : k_OperandTarget(b);
             if (Aborted())
             {
                 return;
@@ -3665,12 +4128,31 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         if (e->m_Args[0]->m_Type.Pointer() || e->m_Args[1]->m_Type.Pointer())
         {
             // Pointer compare = address compare (icmp on ptr, unsigned order;
-            // history.md#raw-memory Provenance lowering). Both sides were checked against one
+            // history.md#raw-memory Provenance lowering). Both sides must match one
             // pointer type.
             if (!compare)
             {
                 PointerOperator(e->m_Span);
                 return;
+            }
+            const Type k_PtrTarget = target.Pointer()                 ? target
+                                     : e->m_Args[0]->m_Type.Pointer() ? e->m_Args[0]->m_Type
+                                                                      : e->m_Args[1]->m_Type;
+            if (!(e->m_Args[0]->m_Type == k_PtrTarget))
+            {
+                Coerce(e->m_Args[0], k_PtrTarget);
+                if (Aborted())
+                {
+                    return;
+                }
+            }
+            if (!(e->m_Args[1]->m_Type == k_PtrTarget))
+            {
+                Coerce(e->m_Args[1], k_PtrTarget);
+                if (Aborted())
+                {
+                    return;
+                }
             }
             e->m_Type = Type{"bool"};
             break;
@@ -3690,23 +4172,48 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         // A generic call has no hint (`f.get<u64>(&p) != 7`: the result binds only when the
         // call is checked), so the fallback target typed the literal i32 and an optional
         // operand slipped through to lowering (E9000). Same rejection as the hinted path.
-        const bool k_LeftOpt = e->m_Args[0]->m_Type.m_Form == Type::Form::Optional;
-        const bool k_RightOpt = e->m_Args[1]->m_Type.m_Form == Type::Form::Optional;
+        const auto k_StripOuterForEq = [](const Type& t) -> const Type&
+        {
+            const Type* cur = &t;
+            while (cur->Reference() && cur->m_Element && !(cur->Slice() && cur->m_Form == Type::Form::SharedReference))
+            {
+                cur = cur->m_Element.get();
+            }
+            return *cur;
+        };
+        const Type& lhsEqType = k_StripOuterForEq(e->m_Args[0]->m_Type);
+        const Type& rhsEqType = k_StripOuterForEq(e->m_Args[1]->m_Type);
+        const bool k_LeftOpt = lhsEqType.m_Form == Type::Form::Optional;
+        const bool k_RightOpt = rhsEqType.m_Form == Type::Form::Optional;
         if (!logical && (op == "==" || op == "!=") && (k_LeftOpt != k_RightOpt))
         {
-            k_FailOptionalCompare(k_LeftOpt ? e->m_Args[0]->m_Type : e->m_Args[1]->m_Type,
-                                  k_LeftOpt ? e->m_Args[1]->m_Type : e->m_Args[0]->m_Type);
+            k_FailOptionalCompare(k_LeftOpt ? lhsEqType : rhsEqType, k_LeftOpt ? rhsEqType : lhsEqType);
             return;
+        }
+        const bool k_SameOptEq = k_LeftOpt && k_RightOpt && lhsEqType == rhsEqType;
+        const bool k_SameSliceEq = lhsEqType.Slice() && lhsEqType.m_Form == Type::Form::SharedReference &&
+                                   rhsEqType.Slice() && rhsEqType.m_Form == Type::Form::SharedReference &&
+                                   lhsEqType == rhsEqType;
+        if (!logical && (op == "==" || op == "!=") && (k_SameOptEq || k_SameSliceEq) &&
+            m_Program.LangInterface(LangItem::Eq) != nullptr)
+        {
+            e->m_Args[0]->m_Prechecked = true;
+            e->m_Args[1]->m_Prechecked = true;
+            if (OperatorCall(e, expected))
+            {
+                break;
+            }
+            if (Aborted())
+            {
+                return;
+            }
         }
         if (!logical && target.Numeric() && (k_LeftOpt || k_RightOpt))
         {
             if (op == "==" || op == "!=")
             {
-                FailNonthrowing(m_S, "E0102",
-                                "cannot compare optional '" + DisplayType(e->m_Args[0]->m_Type) + "' with '" +
-                                    DisplayType(e->m_Args[1]->m_Type) +
-                                    "'; unwrap with 'if let' / '?\?' or compare against 'null'",
-                                e->m_Span);
+                k_FailOptionalCompare(k_LeftOpt ? e->m_Args[0]->m_Type : e->m_Args[1]->m_Type,
+                                      k_LeftOpt ? e->m_Args[1]->m_Type : e->m_Args[0]->m_Type);
             }
             else
             {
@@ -3767,7 +4274,8 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 FailNonthrowing(m_S, "E0102",
                                 "cannot compare optional '" + DisplayType(e->m_Args[0]->m_Type) + "' with '" +
                                     DisplayType(e->m_Args[1]->m_Type) +
-                                    "'; unwrap with 'if let' / '?\?' or compare against 'null'",
+                                    "'; import std::ops for optional equality, unwrap with 'if let', or compare "
+                                    "against 'null'",
                                 e->m_Span);
                 return;
             }
@@ -3778,6 +4286,27 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             FailNonthrowing(m_S, "E0102", "operator requires integers", e->m_Span);
             return;
+        }
+        const bool k_ScalarTarget =
+            target.Numeric() || target.Character() || (target.m_Form == Type::Form::Named && target.m_Name == "bool");
+        if (k_ScalarTarget)
+        {
+            if ((k_LhsCheckedUnhinted || checked[0]) && !(e->m_Args[0]->m_Type == target))
+            {
+                Coerce(e->m_Args[0], target);
+                if (Aborted())
+                {
+                    return;
+                }
+            }
+            if (checked[1] && !(e->m_Args[1]->m_Type == target))
+            {
+                Coerce(e->m_Args[1], target);
+                if (Aborted())
+                {
+                    return;
+                }
+            }
         }
         e->m_Type = logical || compare ? Type{"bool"} : target;
         if (e->m_Args[0]->m_Constant && e->m_Args[1]->m_Constant)

@@ -34,7 +34,8 @@ namespace Agni
 
 auto IsStatementMethodTarget(const Program& program, const Type& t) -> bool
 {
-    if (t.m_Form == Type::Form::Optional || t.m_Form == Type::Form::Result)
+    if (t.m_Form == Type::Form::Optional || t.m_Form == Type::Form::Result ||
+        (t.Slice() && t.m_Form == Type::Form::SharedReference))
     {
         return true;
     }
@@ -144,6 +145,21 @@ auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const State
             errT.m_Form = Type::Form::Parameter;
             return Type::Result(std::move(okT), std::move(errT));
         }
+        const bool k_IsSlice = impl.m_Target.m_Form == Type::Form::Named && impl.m_Target.m_Name == "Slice" &&
+                               !impl.m_Target.m_Args && !HasScopeItem(unit, "Slice");
+        if (k_IsSlice)
+        {
+            if (impl.m_StatementGenerics.size() != 1 || impl.m_StatementGenerics[0].m_ConstType)
+            {
+                return std::unexpected(FailNonThrowing(*unit.m_Source, "E0102",
+                                                       "`Slice` takes 1 type parameter; conditional conformance "
+                                                       "must match",
+                                                       impl.m_TargetSpan));
+            }
+            Type elem{impl.m_StatementGenerics[0].m_Name};
+            elem.m_Form = Type::Form::Parameter;
+            return Type::Compose(Type::Form::SharedReference, Type::Array(std::move(elem), Type::k_Unsized));
+        }
         Module* owner = nullptr;
         auto [structure, enumeration] = impl.m_Target.m_Form == Type::Form::Named
                                             ? FindTemplate(program, unit, impl.m_Target.m_Name.Str(), &owner)
@@ -160,6 +176,15 @@ auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const State
                                                            std::to_string(impl.m_StatementGenerics.size()),
                                                        impl.m_TargetSpan));
             }
+            StatementRecord* mutRecord = nullptr;
+            for (auto& rec : unit.m_Module.m_StatementRecords)
+            {
+                if (&rec == &impl)
+                {
+                    mutRecord = &rec;
+                    break;
+                }
+            }
             for (size_t i = 0; i < generics.size(); ++i)
             {
                 const auto& sg = impl.m_StatementGenerics[i];
@@ -172,6 +197,19 @@ auto ResolveStatementTargetNonThrowing(Program& program, Unit& unit, const State
                                                                "' must match declaration parameter '" +
                                                                generics[i].m_Name + "' in name and order",
                                                            sg.m_Span));
+                }
+                if (mutRecord && !generics[i].m_ConstType &&
+                    (generics[i].m_Ref || generics[i].m_Type.BorrowParameter()))
+                {
+                    auto& mutSg = mutRecord->m_StatementGenerics[i];
+                    mutSg.m_Ref = true;
+                    mutSg.m_Type = generics[i].m_Type;
+                    mutSg.m_Type.m_Form = Type::Form::Parameter;
+                    mutSg.m_Type.m_Traits = generics[i].m_Type.m_Traits
+                                                ? std::make_shared<TypeTraits>(*generics[i].m_Type.m_Traits)
+                                                : std::make_shared<TypeTraits>();
+                    mutSg.m_Type.m_Traits->m_Borrows = true;
+                    mutSg.m_Type.m_Traits->m_MutableBorrows = !mutSg.m_Type.m_Traits->m_Copyable;
                 }
             }
             Type shape{impl.m_Target.m_Name};

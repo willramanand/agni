@@ -20,6 +20,22 @@ If you are new to systems error handling, separate **expected failures** from **
 - **Unrecoverable bugs trap (`P000N` / `assert`).** Integer overflow, out-of-bounds indexing, and failed
   `assert`s mean the program logic broke, so they stop immediately with a panic rather than returning an error.
 
+## `Result<T, E>` representation and `fails E` desugaring
+
+- **Type identity:** `T fails E` is exact syntactic sugar for the built-in tagged union `Result<T, E>` (with `void fails E` === `Result<void, E>`). Its representation is a discriminant tag (`ok` vs `err`) plus a union payload sized/aligned for `max(T, E)`.
+- **Constructors:** `ok(value)` (`ok()` for `void`) and `err(error)` construct `Result<T, E>` values directly in an expected `Result` context with zero heap allocation.
+- **`try` desugaring:** `let x = try expr;` evaluates `expr` once and branches on its tag:
+  - `ok(v)` yields `v` inline.
+  - `err(e)` runs the enclosing block's undo stack (`defer` and live local destructors in reverse order; rollback `drop fn` runs on live `linear` locals), wraps `e` via one-step `wraps` if the enclosing `fails` error enum declares a matching variant, and returns `err(...)`.
+- **`wraps` is strictly one-step:** Only a direct `variant wraps E` edge applies automatically on `try`, `return`, or `=>`. Transitive chains (`Outer wraps Mid`, `Mid wraps Inner`) are rejected (`E0305`). Duplicate `wraps` for one type or more than one `wraps` on a generic type parameter is rejected (`E0304`).
+
+## Borrowed error payloads and `Result<linear T, E>`
+
+- **Borrowed payloads:** When `T` or `E` carries borrows (`ref struct`, `&U`, `StringView`), `Result<T, E>` carries the merged loans of its payload(s) and obeys `ref struct` storage restrictions (`E0207`). Inspecting `&Result<T, E>` reads payload borrows without consuming the caller's `E0301` obligation.
+- **`Result<linear T, E>` consuming method allowlist:** In `std::result`, only the fail-closed allowlist of consuming methods that never silently drop `T` accepts a `linear T` payload (while preserving `ref T` / `ref E`):
+  - **Admit `linear T`:** `Result.ok`, `Result.unwrap_or_else`, `Result.expect`, `Result.map_err`, `Result.or_err`, `Result.map`, `Result.and_then`, `Result.or_else`.
+  - **Stay non-linear (`E0126`):** `Result.is_ok`, `Result.is_err`, `Result.err`, `Result.unwrap_or` (and any bounded/future methods).
+
 ## Fallible functions
 
 ```agni run expect-exit=42
@@ -471,3 +487,15 @@ fn main() {}
 - **Typed error payloads discarded via `err(_)` trigger `--lint` (`W0928`).** When matching a `Result`
   whose error enum carries information, `agni check FILE.agni --lint` flags `err(_)` unless an intentionality
   comment explains why the error details are ignored.
+
+## Diagnostic codes
+
+| Code | Meaning |
+|---|---|
+| `E0301` | Unhandled `Result<T, E>` dropped, overwritten, ignored in `match` pattern, or left live after `&Result` borrow |
+| `E0302` | `try` used outside a fallible function with a matching (or one-step `wraps`) error type |
+| `E0303` | `try` used inside a `defer` body (bare fallible calls in `defer` must be handled or `discard`ed) |
+| `E0304` | Duplicate `wraps` variant for the same type, or a type-parameter `wraps` that is not the sole `wraps` variant |
+| `E0305` | Invalid `wraps` target (optional, reference, or `Result`) or multi-step transitive `wraps` chain |
+| `E0126` | `linear T` passed to a non-linear `Result` method (outside the consuming allowlist above) |
+| `W0928` | Lint: typed error payload discarded via `err(_)` without an explanatory comment |

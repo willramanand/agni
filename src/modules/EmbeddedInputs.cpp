@@ -189,6 +189,8 @@ auto EmbedFile(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan
     auto& source = *unit.m_Source;
     const std::string k_Written = e.m_Text;
     const std::string k_Spelled = e.m_Literal == Expr::Literal::Bytes ? "@build::embed" : "@build::embed_text";
+    constexpr const char* k_OutOfRootHint =
+        "; declare the embed in the package that owns the file and export a public constant or accessor";
     const auto k_Refuse = [&](const std::string& why)
     {
         FailEmbed(source, "E0890", k_Spelled + " path '" + k_Written + "' refused: " + why, e.m_Span);
@@ -216,7 +218,7 @@ auto EmbedFile(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan
         const auto k_Weak = Fs::weakly_canonical(k_Joined, lexical);
         if (!lexical && !WithinRoot(k_Weak, k_Allowed))
         {
-            return k_Refuse("it resolves outside the package root");
+            return k_Refuse(std::string("it resolves outside the package root") + k_OutOfRootHint);
         }
         FailEmbed(source, "E0891", "cannot find file '" + k_Written + "' for " + k_Spelled, e.m_Span);
         return false;
@@ -224,7 +226,8 @@ auto EmbedFile(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan
     RecordProbe(inputLog, InputProbe::Kind::Canonical, k_Joined, ProbePathBytes(k_Path));
     if (!WithinRoot(k_Path, k_Allowed))
     {
-        return k_Refuse("it resolves outside the package root (symlink or junction escape)");
+        return k_Refuse(std::string("it resolves outside the package root (symlink or junction escape)") +
+                        k_OutOfRootHint);
     }
     const bool k_Regular = Fs::is_regular_file(k_Path, error);
     RecordProbe(inputLog, InputProbe::Kind::Regular, k_Path, k_Regular && !error);
@@ -239,8 +242,8 @@ auto EmbedFile(Unit& unit, Expr& e, const Fs::path& moduleRoot, const SourcePlan
     auto read = ReadBoundedConfined(k_Path, EmbedSizeLimit(), k_Allowed);
     if (read.m_Status == BoundedRead::Status::Outside)
     {
-        return k_Refuse("it resolves outside the package root (a link swapped in after the "
-                        "check)");
+        return k_Refuse(std::string("it resolves outside the package root (a link swapped in after the check)") +
+                        k_OutOfRootHint);
     }
     if (read.m_Status == BoundedRead::Status::HardLink)
     {

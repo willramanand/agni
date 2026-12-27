@@ -42,7 +42,7 @@ static constexpr DiagnosticChapter links_E0103[] = {
     {"04-structs-methods.md", "Structs and methods", "Declaring and initializing", "declaring-and-initializing"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0104[] = {
-    {"01-tour.md", "A tour of Agni", "`let` and `var`", "let-and-var"},
+    {"01-tour.md", "Language overview and architecture", "Type and ownership taxonomy", "type-and-ownership-taxonomy"},
     {"11-arrays-views.md", "Arrays and views", "Views", "views"},
     {"16-operators.md", "Operators on your own types", "Counter-Intuitive Behavior & Watch-Outs", "counter-intuitive-behavior--watch-outs"},
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Borrowing closures", "borrowing-closures"},
@@ -100,7 +100,7 @@ static constexpr DiagnosticChapter links_E0127[] = {
     {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "Layout queries and `static_assert`", "layout-queries-and-static_assert"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0201[] = {
-    {"05-ownership.md", "Ownership and moves", "Use after move", "use-after-move"},
+    {"05-ownership.md", "Ownership and moves", "Formal ownership state machine", "formal-ownership-state-machine"},
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Closure bounds", "closure-bounds"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0202[] = {
@@ -113,14 +113,14 @@ static constexpr DiagnosticChapter links_E0203[] = {
     {"05-ownership.md", "Ownership and moves", "Use after move", "use-after-move"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0204[] = {
-    {"06-borrowing.md", "Borrowing and `from`", "A reference may not outlive its source", "a-reference-may-not-outlive-its-source"},
+    {"06-borrowing.md", "Borrowing and `from`", "Provenance graph, `from` clauses, and `StorePlan`", "provenance-graph-from-clauses-and-storeplan"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0205[] = {
-    {"05-ownership.md", "Ownership and moves", "Moves at calls and returns", "moves-at-calls-and-returns"},
+    {"05-ownership.md", "Ownership and moves", "Formal ownership state machine", "formal-ownership-state-machine"},
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Move captures", "move-captures"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0206[] = {
-    {"05-ownership.md", "Ownership and moves", "Moving one field", "moving-one-field"},
+    {"05-ownership.md", "Ownership and moves", "Formal ownership state machine", "formal-ownership-state-machine"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0207[] = {
     {"06-borrowing.md", "Borrowing and `from`", "Borrowed structs (`ref struct`)", "borrowed-structs-ref-struct"},
@@ -147,7 +147,7 @@ static constexpr DiagnosticChapter links_E0213[] = {
     {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "Shared ownership", "shared-ownership"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0301[] = {
-    {"09-errors.md", "Errors: `fails` and `try`", "Results must be handled", "results-must-be-handled"},
+    {"09-errors.md", "Errors: `fails` and `try`", "Borrowed error payloads and `Result<linear T, E>`", "borrowed-error-payloads-and-resultlinear-t-e"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0302[] = {
     {"09-errors.md", "Errors: `fails` and `try`", "Fallible functions", "fallible-functions"},
@@ -156,10 +156,10 @@ static constexpr DiagnosticChapter links_E0303[] = {
     {"07-cleanup.md", "Cleanup: `defer` and destructors", "`defer`", "defer"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0304[] = {
-    {"09-errors.md", "Errors: `fails` and `try`", "Wrapping errors", "wrapping-errors"},
+    {"09-errors.md", "Errors: `fails` and `try`", "`Result<T, E>` representation and `fails E` desugaring", "resultt-e-representation-and-fails-e-desugaring"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0305[] = {
-    {"09-errors.md", "Errors: `fails` and `try`", "Wrapping errors", "wrapping-errors"},
+    {"09-errors.md", "Errors: `fails` and `try`", "`Result<T, E>` representation and `fails E` desugaring", "resultt-e-representation-and-fails-e-desugaring"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0310[] = {
     {"08-optionals-enums.md", "Optionals, enums and `match`", "Mental model", "mental-model"},
@@ -280,7 +280,7 @@ static constexpr DiagnosticChapter links_E0810[] = {
     {"13-diagnostics.md", "Reading diagnostics", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0815[] = {
-    {"01-tour.md", "A tour of Agni", "Control flow", "control-flow"},
+    {"01-tour.md", "Language overview and architecture", "Type and ownership taxonomy", "type-and-ownership-taxonomy"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0816[] = {
     {"02-toolchain.md", "The toolchain", "Standalone files", "standalone-files"},
@@ -371,7 +371,7 @@ static constexpr DiagnosticChapter links_E0894[] = {
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0901[] = {
     {"12-targets.md", "Targets and `@target`", "`--target` and `capabilities`", "--target-and-capabilities"},
-    {"04-structs-methods.md", "Structs and methods", "Generics", "generics"},
+    {"04-structs-methods.md", "Structs and methods", "Declaring and initializing", "declaring-and-initializing"},
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Closures in generic fns", "closures-in-generic-fns"},
     {"05-ownership.md", "Ownership and moves", "Moving one field", "moving-one-field"},
     {nullptr, nullptr, nullptr, nullptr}};
@@ -380,16 +380,16 @@ static constexpr DiagnosticChapter links_E0902[] = {
     {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0910[] = {
-    {"01-tour.md", "A tour of Agni", "Control flow", "control-flow"},
+    {"01-tour.md", "Language overview and architecture", "Evaluation order and temporary drop timing", "evaluation-order-and-temporary-drop-timing"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0911[] = {
-    {"01-tour.md", "A tour of Agni", "Control flow", "control-flow"},
+    {"01-tour.md", "Language overview and architecture", "Evaluation order and temporary drop timing", "evaluation-order-and-temporary-drop-timing"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0912[] = {
-    {"01-tour.md", "A tour of Agni", "Control flow", "control-flow"},
+    {"01-tour.md", "Language overview and architecture", "Evaluation order and temporary drop timing", "evaluation-order-and-temporary-drop-timing"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0913[] = {
-    {"01-tour.md", "A tour of Agni", "Control flow", "control-flow"},
+    {"01-tour.md", "Language overview and architecture", "Evaluation order and temporary drop timing", "evaluation-order-and-temporary-drop-timing"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_E0920[] = {
     {"26-async.md", "Async: `std::task`, `async fn`, `await`", "`async fn` and `await`", "async-fn-and-await"},
@@ -448,7 +448,7 @@ static constexpr DiagnosticChapter links_W0932[] = {
     {"14-unsafe-raw-memory.md", "Unsafe and raw memory", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0933[] = {
-    {"06-borrowing.md", "Borrowing and `from`", "Borrowed returns and `from`", "borrowed-returns-and-from"},
+    {"06-borrowing.md", "Borrowing and `from`", "Provenance graph, `from` clauses, and `StorePlan`", "provenance-graph-from-clauses-and-storeplan"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0934[] = {
     {"18-closures.md", "Functions as values: `fn(A): R` and closures", "Counter-Intuitive Behavior & Watch-Outs", "counter-intuitive-behavior--watch-outs"},
@@ -466,7 +466,7 @@ static constexpr DiagnosticChapter links_W0938[] = {
     {"13-diagnostics.md", "Reading diagnostics", "", ""},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0939[] = {
-    {"05-ownership.md", "Ownership and moves", "", ""},
+    {"05-ownership.md", "Ownership and moves", "Formal ownership state machine", "formal-ownership-state-machine"},
     {nullptr, nullptr, nullptr, nullptr}};
 static constexpr DiagnosticChapter links_W0940[] = {
     {"05-ownership.md", "Ownership and moves", "", ""},

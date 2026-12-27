@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { highlightCode } from "../lib/highlight.tsx";
 
@@ -98,15 +98,23 @@ const RELEASE_ASSETS = [
 ];
 
 export function InstallPage() {
-  const [activeTab, setActiveTab] = useState<InstallTabId>(detectDefaultTab);
+  const [activeTab, setActiveTab] = useState<InstallTabId>("windows");
+  const userSelectedTab = useRef(false);
 
   useEffect(() => {
-    document.title = "Install Agni — Agni";
     window.scrollTo({ top: 0 });
+    if (!userSelectedTab.current) {
+      setActiveTab(detectDefaultTab());
+    }
   }, []);
 
+  function selectTab(tab: InstallTabId) {
+    userSelectedTab.current = true;
+    setActiveTab(tab);
+  }
+
   return (
-    <div>
+    <main id="main-content">
       {/* Header */}
       <section className="hero-grid border-b border-border-subtle">
         <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16">
@@ -154,6 +162,24 @@ export function InstallPage() {
       {/* Main Content */}
       <div className="mx-auto max-w-5xl space-y-12 px-4 py-10 sm:px-6 sm:py-14">
         {/* OS Selector + Install Instructions */}
+        <details className="rounded-xl border border-border-subtle bg-surface-elevated px-4 py-3 text-xs text-text-secondary">
+          <summary className="cursor-pointer font-mono text-xs font-semibold text-text-primary hover:text-agni-orange">
+            Quick commands for both platforms (Windows PowerShell &amp; Linux x64)
+          </summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <CopyCommandBox
+              label="Windows PowerShell (x64)"
+              command="irm https://agnilang.org/install.ps1 | iex"
+              language="pwsh"
+            />
+            <CopyCommandBox
+              label="Linux x64 (POSIX sh)"
+              command="curl -fsSL https://agnilang.org/install.sh | sh"
+              language="sh"
+            />
+          </div>
+        </details>
+
         <section aria-label="Install methods" className="agni-gradient-border overflow-hidden rounded-2xl">
           <div className="grid grid-cols-2 border-b border-border-subtle bg-surface-muted/60 sm:grid-cols-4">
             {TABS.map((tab) => {
@@ -162,7 +188,7 @@ export function InstallPage() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => selectTab(tab.id)}
                   className={`flex flex-col items-start px-4 py-3 text-left transition border-b-2 ${
                     isActive
                       ? "border-agni-orange bg-surface-elevated text-text-primary"
@@ -517,7 +543,35 @@ export function InstallPage() {
             />
           </div>
         </section>
+
+        {/* Next Steps */}
+        <section className="rounded-2xl border border-border-subtle bg-surface-elevated p-6">
+          <h2 className="font-display text-lg font-bold text-text-primary">Next steps</h2>
+          <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+            <Link to="/examples/basics-hello" className="agni-btn-chamfer px-4 py-2 text-xs sm:text-sm">
+              See Hello World
+            </Link>
+            <Link
+              to="/tour"
+              className="inline-flex items-center rounded-xl border border-border-subtle bg-surface px-4 py-2 text-xs sm:text-sm font-semibold text-text-primary hover:border-agni-orange/60 transition"
+            >
+              Take the Language Tour →
+            </Link>
+            <Link
+              to="/learn"
+              className="inline-flex items-center rounded-xl border border-border-subtle bg-surface px-4 py-2 text-xs sm:text-sm font-medium text-text-secondary hover:border-agni-orange/60 hover:text-text-primary transition"
+            >
+              Guided Learning Paths
+            </Link>
+            <Link
+              to="/support"
+              className="inline-flex items-center rounded-xl border border-border-subtle bg-surface px-4 py-2 text-xs sm:text-sm font-medium text-text-secondary hover:border-agni-orange/60 hover:text-text-primary transition"
+            >
+              Platform Support Matrix
+            </Link>
+          </div>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

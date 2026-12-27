@@ -312,6 +312,10 @@ auto FindFnPointerAt(const Analysis& analysis, size_t offset) -> std::optional<T
             {
                 exprs.push_back(e->m_Count.get());
             }
+            if (e->m_UpdateBase)
+            {
+                exprs.push_back(e->m_UpdateBase.Get());
+            }
             for (const auto& arg : e->m_Args)
             {
                 if (arg)

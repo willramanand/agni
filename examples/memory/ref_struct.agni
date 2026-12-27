@@ -1,0 +1,24 @@
+// Non-owning borrowed view stored in a `ref struct`.
+// Run: agni run examples/memory/ref_struct.agni
+module memory::ref_struct;
+
+import std::io;
+
+ref struct Window {
+    data: Slice<i32>;
+}
+
+fn Window.sum(): i32 {
+    var acc = 0;
+    for (x in self.data) {
+        acc += *x;
+    }
+    return acc;
+}
+
+fn main(): i32 fails io::IoError {
+    let nums: i32[4] = [5, 10, 15, 12];
+    let win = Window { data: nums[..] };
+    try io::println($"sum={win.sum()}");
+    return ok(0);
+}

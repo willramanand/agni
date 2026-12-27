@@ -522,6 +522,10 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
             {
                 walkExpr(*e.m_Count);
             }
+            if (e.m_UpdateBase)
+            {
+                walkExpr(*e.m_UpdateBase);
+            }
             for (const auto& arg : e.m_Args)
             {
                 if (arg)

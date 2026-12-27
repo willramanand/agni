@@ -254,7 +254,9 @@ auto Checker::OperatorCall(E& e, ExpectedType expected) -> bool
     // has no type).
     const Type* flagElement = !k_IsUnary && expected ? FlagsElement(*expected) : nullptr;
     bool flagLeft = flagElement && e->m_Args[0]->m_Kind == Expr::Kind::Variant && e->m_Args[0]->m_Args.empty();
-    auto left = flagLeft ? std::optional<Type>(*expected) : Hint(e->m_Args[0]);
+    auto left = flagLeft                     ? std::optional<Type>(*expected)
+                : e->m_Args[0]->m_Prechecked ? std::optional<Type>(e->m_Args[0]->m_Type)
+                                             : Hint(e->m_Args[0]);
     if (Aborted())
     {
         return false;
@@ -272,8 +274,9 @@ auto Checker::OperatorCall(E& e, ExpectedType expected) -> bool
         left = *expected;
     }
     // A borrowed operand (`a: &V`, `a == b`) selects the conformances of the pointee;
-    // `receiver` re-borrows / copies it out of the reference.
-    while (left && left->Reference())
+    // `receiver` re-borrows / copies it out of the reference. Stop at shared `Slice<T>`
+    // so `&Slice<T>` and `Slice<T>` dispatch on `Slice<T>` rather than bare `T[]`.
+    while (left && left->Reference() && !(left->Slice() && left->m_Form == Type::Form::SharedReference))
     {
         left = *left->m_Element;
     }
@@ -297,12 +300,12 @@ auto Checker::OperatorCall(E& e, ExpectedType expected) -> bool
                               left->m_Form == Type::Form::Named &&
                               (left->Numeric() || left->m_Name == "bool" || left->Character()) && [&]
     {
-        auto right = Hint(e->m_Args[1]);
+        auto right = e->m_Args[1]->m_Prechecked ? std::optional<Type>(e->m_Args[1]->m_Type) : Hint(e->m_Args[1]);
         if (Aborted())
         {
             return false;
         }
-        while (right && right->Reference())
+        while (right && right->Reference() && !(right->Slice() && right->m_Form == Type::Form::SharedReference))
         {
             right = *right->m_Element;
         }
@@ -312,9 +315,82 @@ auto Checker::OperatorCall(E& e, ExpectedType expected) -> bool
     {
         return false;
     }
-    const bool k_SvEq = !k_IsUnary && (k_Text == "==" || k_Text == "!=") && left && left->StringView() &&
-                        m_Program.LangInterface(LangItem::Eq) != nullptr;
-    if (!left || (!k_Parameter && !k_ScalarLeft && !k_SvEq && !UserOperand(*left)) ||
+    const bool k_EqOp = !k_IsUnary && (k_Text == "==" || k_Text == "!=");
+    const bool k_HasEq = k_EqOp && m_Program.LangInterface(LangItem::Eq) != nullptr;
+    const auto k_HasUnboundParam = [&](this const auto& self, const Type& t) -> bool
+    {
+        if (t.m_Form == Type::Form::Parameter)
+        {
+            bool active = false;
+            EachNamedParameter(ActiveTypeParameters(m_Program), t.m_Name.Str(),
+                               [&](const GenericParam&)
+                               {
+                                   active = true;
+                               });
+            return !active;
+        }
+        if (t.m_Element && self(*t.m_Element))
+        {
+            return true;
+        }
+        if (t.m_Error && self(*t.m_Error))
+        {
+            return true;
+        }
+        if (t.m_Params)
+        {
+            for (const auto& param : *t.m_Params)
+            {
+                if (self(param))
+                {
+                    return true;
+                }
+            }
+        }
+        if (t.m_Args)
+        {
+            for (const auto& arg : *t.m_Args)
+            {
+                if (self(arg.m_Type))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    if (k_EqOp && left && !e->m_Args[0]->m_Prechecked && !k_Parameter && k_HasUnboundParam(*left))
+    {
+        return false;
+    }
+    const bool k_SvEq = k_HasEq && left && left->StringView();
+    const bool k_OptEq = k_HasEq && left && left->m_Form == Type::Form::Optional;
+    const bool k_SliceEq = k_HasEq && left && left->Slice() && left->m_Form == Type::Form::SharedReference;
+    // Leave mixed optional/non-optional equality (either operand order) for
+    // ExpressionChecking's `k_FailOptionalCompare` diagnostic, and avoid hijacking
+    // `opt == <unhinted>` (e.g. `opt == 5`) which would otherwise coerce into `Some(5)`.
+    if (k_EqOp && left)
+    {
+        auto right = e->m_Args[1]->m_Prechecked ? std::optional<Type>(e->m_Args[1]->m_Type) : Hint(e->m_Args[1]);
+        if (Aborted())
+        {
+            return false;
+        }
+        while (right && right->Reference() && !(right->Slice() && right->m_Form == Type::Form::SharedReference))
+        {
+            right = *right->m_Element;
+        }
+        const bool k_LeftOpt = left->m_Form == Type::Form::Optional;
+        if (right && k_LeftOpt != (right->m_Form == Type::Form::Optional))
+        {
+            return false;
+        }
+        if (k_LeftOpt && !right && e->m_Args[1]->m_Kind != Expr::Kind::Null)
+        {
+            return false;
+        }
+    }
+    if (!left || (!k_Parameter && !k_ScalarLeft && !k_SvEq && !k_OptEq && !k_SliceEq && !UserOperand(*left)) ||
         DistinctStructure(m_Program, *left) ||
         ((k_Text == "==" || k_Text == "!=") && BackedEnumeration(m_Program, *left)))
     {
@@ -414,12 +490,12 @@ auto Checker::OperatorCall(E& e, ExpectedType expected) -> bool
     {
         // Several `Mul<A>` conformances: the right operand's type picks one; an untyped
         // literal picks the only integer / floating right operand type.
-        auto right = Hint(e->m_Args[1]);
+        auto right = e->m_Args[1]->m_Prechecked ? std::optional<Type>(e->m_Args[1]->m_Type) : Hint(e->m_Args[1]);
         if (Aborted())
         {
             return false;
         }
-        while (right && right->Reference())
+        while (right && right->Reference() && !(right->Slice() && right->m_Form == Type::Form::SharedReference))
         {
             right = *right->m_Element;
         }
@@ -429,7 +505,9 @@ auto Checker::OperatorCall(E& e, ExpectedType expected) -> bool
         for (auto* f : candidates)
         {
             const Type& param = f->m_Parameters[1].m_Type;
-            Type want = param.Reference() ? *param.m_Element : param;
+            Type want = (param.Reference() && !(param.Slice() && param.m_Form == Type::Form::SharedReference))
+                            ? *param.m_Element
+                            : param;
             if (k_Role == LangItem::Eq && TypeMentionsParameter(want))
             {
                 if (const auto* args = InstanceParts(*left).second)

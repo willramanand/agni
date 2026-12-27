@@ -79,6 +79,10 @@ auto ExpressionAwaits(const Expr& e) -> bool
             return true;
         }
     }
+    if (e.m_UpdateBase && ExpressionAwaits(*e.m_UpdateBase))
+    {
+        return true;
+    }
     for (const auto& arm : e.m_Arms)
     {
         if (arm && ArmAwaits(*arm))
@@ -102,6 +106,10 @@ auto ExpressionCalls(const Expr& e) -> bool
             return true;
         }
     }
+    if (e.m_UpdateBase && ExpressionCalls(*e.m_UpdateBase))
+    {
+        return true;
+    }
     return !e.m_Arms.empty();
 }
 void EachSymbol(const Stmt& st, const std::function<void(int)>& visit);
@@ -114,6 +122,10 @@ void EachSymbol(const Expr& e, const std::function<void(int)>& visit)
         {
             EachSymbol(*a, visit);
         }
+    }
+    if (e.m_UpdateBase)
+    {
+        EachSymbol(*e.m_UpdateBase, visit);
     }
     for (const auto& arm : e.m_Arms)
     {

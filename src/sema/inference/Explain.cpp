@@ -131,6 +131,14 @@ auto ExplainUnresolvedSlot(const Program& program, const InferenceEvidence& evid
     {
         msg += ')';
     }
+    if (evidence.m_HasUnnamedInitializerArg)
+    {
+        const std::string k_Callee =
+            evidence.m_SubjectName.empty() ? std::string("callee") : SanitizeDisplayType(evidence.m_SubjectName);
+        msg += "; write an explicit record type (e.g. 'TypeName { ... }') or an explicit type argument ('";
+        msg += k_Callee;
+        msg += "<TypeName>(...)')";
+    }
     return msg;
 }
 

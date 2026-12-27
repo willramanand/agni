@@ -1,0 +1,27 @@
+// Functions with default parameters, recursion, and variadic params slices.
+// Run: agni run examples/basics/functions.agni
+module basics::functions;
+
+import std::io;
+
+fn scale(x: i32, factor: i32 = 2): i32 => x * factor;
+
+fn factorial(n: i32): i32 {
+    if (n <= 1) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+fn total(params values: Slice<i32>): i32 {
+    var acc = 0;
+    for (v in values) {
+        acc += *v;
+    }
+    return acc;
+}
+
+fn main(): i32 fails io::IoError {
+    try io::println($"scale={scale(5)}, fact={factorial(5)}, total={total(1, 2, 3, 4)}");
+    return ok(0);
+}

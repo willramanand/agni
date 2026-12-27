@@ -1,0 +1,21 @@
+// Must-consume `linear struct` enforcing explicit cleanup or transfer.
+// Run: agni run examples/memory/linear_types.agni
+module memory::linear_types;
+
+import std::io;
+
+linear struct Ticket {
+    id: i32;
+}
+
+move fn Ticket.redeem(): i32 {
+    let Ticket { id } = move self;
+    return id;
+}
+
+fn main(): i32 fails io::IoError {
+    let ticket = Ticket { id: 7 };
+    let used = (move ticket).redeem();
+    try io::println($"consumed ticket {used}");
+    return ok(0);
+}

@@ -1,0 +1,21 @@
+// Dynamic collections using ArrayList<T> and Map<K, V>.
+// Run: agni run examples/data/collections.agni
+module data::collections;
+
+import std::collection::ArrayList;
+import std::collection::Map;
+import std::io;
+
+fn main(): i32 fails io::IoError {
+    var list = ArrayList<i32>::new();
+    list.push(10);
+    list.push(20);
+    list.push(30);
+    var ages = Map<u32, i32>::new();
+    discard ages.insert(1, 30);
+    *ages.get_or_insert(2, 20) += 5;
+    let key: u32 = 2;
+    let second = if let v = ages.get(&key) { *v } else { 0 };
+    try io::println($"list_len={list.len()}, age2={second}");
+    return ok(0);
+}

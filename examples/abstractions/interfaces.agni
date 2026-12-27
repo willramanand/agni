@@ -1,0 +1,23 @@
+// Interfaces, struct conformances, and bounded generic functions.
+// Run: agni run examples/abstractions/interfaces.agni
+module abstractions::interfaces;
+
+import std::io;
+
+interface Measure {
+    fn value(): i32;
+}
+
+struct Gauge: Measure {
+    reading: i32;
+}
+
+fn Gauge.value(): i32 => self.reading;
+
+fn doubled<T: Measure>(item: &T): i32 => item.value() * 2;
+
+fn main(): i32 fails io::IoError {
+    let g = Gauge { reading: 21 };
+    try io::println($"doubled={doubled(&g)}");
+    return ok(0);
+}

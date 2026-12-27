@@ -334,6 +334,10 @@ private:
         {
             Expression(a, payload);
         }
+        if (e->m_UpdateBase)
+        {
+            Expression(e->m_UpdateBase);
+        }
         for (auto& arm : e->m_Arms)
         {
             Expression(arm->m_Guard);

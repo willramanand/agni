@@ -151,6 +151,8 @@ class LangItemInventory(unittest.TestCase):
                     (declarations, 'std.memory.core'),
                     ('sema/types/Simd.cpp', 'std.simd.Simd'),
                     ('sema/inference/Unify.cpp', 'std.collection.array_list'),
+                    ('sema/check/ExpressionChecking.cpp', 'std.slice'),
+                    ('sema/check/ExpressionChecking.cpp', 'std.slice'),
                     ('sema/check/Interpolation.cpp', 'std.string'),
                     ('sema/check/Interpolation.cpp', 'std.string'),
                     ('sema/check/Interpolation.cpp', 'std.string'),

@@ -1,5 +1,6 @@
 """Verify a fresh CMake install of Agni. --release retains the verified stage for packaging."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -95,6 +96,47 @@ def verify_native(tool, work):
     invoke(*project, "--locked", want=42)
 
 
+def clean_agni_env(work, prefix_name="home"):
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AGNI_")}
+    env.update(AGNI_DAEMON="off", AGNI_HOME=str(work / prefix_name),
+               AGNI_STD_CACHE=str(work / f"{prefix_name}-std-cache"),
+               AGNI_PARTITION_CACHE=str(work / f"{prefix_name}-partitions"))
+    return env
+
+
+def build_std_index(prefix, work):
+    windows = os.name == "nt"
+    tool = prefix / "bin" / ("agni.exe" if windows else "agni")
+    out_dir = prefix / "share/agni/agents"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    env = clean_agni_env(work, "index-home")
+    result = subprocess.run([tool, "api", "--emit-std-index", "--out-dir", out_dir], cwd=work,
+                            env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
+    if result.returncode != 0:
+        raise ValueError(f"api --emit-std-index failed (exit {result.returncode}): "
+                         f"{result.stdout[:400]!r} {result.stderr[:400]!r}")
+    manifest_path = out_dir / "bundle.json"
+    if not manifest_path.is_file():
+        raise ValueError(f"missing agent bundle manifest: {manifest_path}")
+    bundle = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(bundle, dict) or not isinstance(bundle.get("files"), dict):
+        raise ValueError(f"invalid agent bundle manifest: {manifest_path}")
+    for name in ("std-index.json", "std-coverage.json"):
+        path = out_dir / name
+        if not path.is_file():
+            raise ValueError(f"api --emit-std-index did not emit {name}")
+        data = path.read_bytes()
+        if not data:
+            raise ValueError(f"api --emit-std-index emitted empty {name}")
+        bundle["files"][name] = {
+            "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+    manifest_path.write_bytes(
+        (json.dumps(bundle, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
+    )
+
+
 def verify(prefix, work, build=None, native=False, *, expected_version=None):
     windows = os.name == "nt"
     entries = staged_files(prefix, windows, release=build is not None)
@@ -133,6 +175,41 @@ def verify(prefix, work, build=None, native=False, *, expected_version=None):
     run(*fmt, "--check", data=PRETTY)
     run(*fmt, data=b"module m;\nfn f( {", want=2)
 
+    query_env = clean_agni_env(work, "query-home")
+
+    def run_query(*args):
+        result = subprocess.run([tool, *args], cwd=work, input=b"", capture_output=True,
+                                env=query_env, timeout=300)
+        if result.returncode != 0:
+            raise ValueError(f"query {args}: exit {result.returncode}: "
+                             f"{result.stdout[:400]!r} {result.stderr[:400]!r}")
+        return result.stdout
+
+    for args in (
+        ("guide", "--format", "json"),
+        ("examples", "--format", "json"),
+        ("explain", "E0202", "--format", "json"),
+        ("api", "std::fs::read_to_string", "--format", "json"),
+        ("search", "read text file", "--format", "json"),
+        ("context", "--format", "json"),
+    ):
+        parsed = json.loads(run_query(*args))
+        if not isinstance(parsed, dict) or parsed.get("status") != "ok":
+            raise ValueError(f"expected status=ok JSON object for {args}, got {parsed!r}")
+
+    agents_template = run_query("guide", "--template", "agents").replace(b"\r\n", b"\n")
+    if not agents_template:
+        raise ValueError("guide --template agents returned empty output")
+    plain_app = work / "plain-app"
+    run_query("new", plain_app)
+    if (plain_app / "AGENTS.md").exists():
+        raise ValueError("plain agni new unexpectedly created AGENTS.md")
+    agents_app = work / "agents-app"
+    run_query("new", "--agents", agents_app)
+    agents_md = agents_app / "AGENTS.md"
+    if not agents_md.is_file() or agents_md.read_bytes().replace(b"\r\n", b"\n") != agents_template:
+        raise ValueError("agni new --agents did not write AGENTS.md matching guide --template agents")
+
     src = work / "probe.agni"
     src.write_text("module probe;\nimport std::math;\npub fn pi(): f64 { return math::PI; }\n", encoding="utf-8")
     check = ["check", src, "--format", "json"]
@@ -145,6 +222,17 @@ def verify(prefix, work, build=None, native=False, *, expected_version=None):
         failure = json.loads(run(*check, want=1))
         if not any(d["code"] == "E0110" for d in failure.get("diagnostics", [])):
             raise ValueError(f"expected a missing module diagnostic, got {failure}")
+        api_out = json.loads(run_query("api", "std::fs::read_to_string", "--format", "json"))
+        if (not isinstance(api_out, dict) or api_out.get("status") != "ok"
+                or not isinstance(api_out.get("data"), dict)
+                or api_out["data"].get("path") != "std::fs::read_to_string"):
+            raise ValueError(f"relocated api query without stdlib failed: {api_out!r}")
+        search_out = json.loads(run_query("search", "read text file", "--format", "json"))
+        if (not isinstance(search_out, dict) or search_out.get("status") != "ok"
+                or not isinstance(search_out.get("data"), dict)
+                or not isinstance(search_out["data"].get("items"), list)
+                or not search_out["data"]["items"]):
+            raise ValueError(f"relocated search query without stdlib failed: {search_out!r}")
     finally:
         hidden.rename(std)
     run(*check)
@@ -173,6 +261,7 @@ def main():
             if args.config:
                 install += ["--config", args.config]
             subprocess.run(install, check=True, timeout=300)
+            build_std_index(prefix, work)
             verify(prefix, work, args.build_dir if args.release else None, native=args.native)
             print(f"stage-install: verified {prefix}")
     except (OSError, ValueError, vendor_c.Refused, subprocess.SubprocessError) as exc:

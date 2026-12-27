@@ -903,6 +903,10 @@ auto Checker::Statement(Stmt& st, bool ownScope) -> bool
                             return true;
                         }
                     }
+                    if (ex->m_UpdateBase && exprUsesIdx(ex->m_UpdateBase.Get()))
+                    {
+                        return true;
+                    }
                     for (const auto& arm : ex->m_Arms)
                     {
                         if (!arm)

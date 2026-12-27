@@ -815,6 +815,19 @@ void EmitDiagnosticQuickFix(const ActionSink& sink, const Analysis& analysis, co
             break;
         }
     }
+    else if (diagnostic.m_Fix && (!diagnostic.m_Facts || diagnostic.m_Facts->m_Reviews.empty()))
+    {
+        const auto k_EditSpan = diagnostic.EditRange(k_Span);
+        if (k_EditSpan.m_Start <= k_EditSpan.m_End && k_EditSpan.m_End <= text.size() &&
+            (!diagnostic.m_Fix->empty() || k_EditSpan.m_Start < k_EditSpan.m_End))
+        {
+            const std::string k_Title = diagnostic.m_Fix->empty() ? "Remove this code"
+                                        : diagnostic.m_Fix->find('\n') == std::string::npos
+                                            ? "Replace with '" + *diagnostic.m_Fix + "'"
+                                            : "Apply suggested fix";
+            sink.m_Emit(k_Title, source.m_Path, text, {{k_EditSpan, *diagnostic.m_Fix}}, true);
+        }
+    }
 }
 
 } // namespace Agni::Lsp

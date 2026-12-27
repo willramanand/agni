@@ -191,6 +191,8 @@ var another = Player { health: 100, stamina: 80 };
 
 An unnamed `{ field: value }` initializer requires a unique expected nominal type. The compiler never searches all structs for a matching shape. All required fields appear exactly once. Field expressions evaluate in written order. Private-field access is checked. Nested initializers and `return { ... };` work when the expected type is unambiguous. `{}` is an initializer only in an expression context with a known aggregate type; statement braces otherwise introduce a block.
 
+Copy-update record literals (`Settings { tickets: 2, ..base }`) are supported only on named, owned, non-linear, `Copy` Agni structs; bare `{ ..base }`, enum variants, foreign-layout (`c struct` / `c union`), packed/bitfield structs, `ref struct` / borrow-carrying types, and non-`Copy` types are rejected (`E0102`), as is `..move base` (`E0102`). Omitted fields are copied from `base` with normal field accessibility checks. Explicit field expressions evaluate left-to-right, and `..base` is evaluated **last** (when migrating from `var s = get_base(); s.x = next();`, note that `Settings { x: next(), ..get_base() }` runs `next()` before `get_base()`).
+
 ### Methods and factories
 
 ```agni
@@ -533,6 +535,10 @@ if let name = nickname {
 
 `T?` is a real optional, not a hidden null bit pattern for every possible `T`. All ordinary types exclude `null`. Copying an optional requires copyable payloads; taking an owned payload consumes the optional using an explicit `move` scrutinee. Value scrutinees bind payloads by value under these rules. Borrowed matching requires an explicit borrowed scrutinee: named payloads in `match &event` bind `&T`, and payloads in `match &mut event` bind `&mut T`. Scalar reads use `*value`; matching does not implicitly copy borrowed payloads. Variant loans prevent conflicting mutation or replacement while a payload reference remains live.
 
+Optional guard bindings allow simple local `let` / `var` declarations of the form `let x = opt ?? return [expr];`, `let x = opt ?? break;`, or `let x = opt ?? continue;` (and `var x = ...`). They desugar directly to `if let` with the exit in the `null` arm, preserving normal scope cleanup and borrow lifetimes.
+
+Optional equality (`std::ops`) provides the conditional conformance `Option<linear ref T: Eq> impl Eq`, so `opt == opt2` and `opt != opt2` compare `null == null` and present payloads via `T.eq` whenever `T: ops::Eq`. `std::option` provides `Option<ref T: ops::Eq>.contains(value: &T): bool` for exact payload matching. Direct `opt == raw` comparison remains rejected (`E0102`).
+
 ```agni
 enum GameEvent {
     quit,
@@ -550,6 +556,8 @@ fn handle_event(event: GameEvent) {
 ```
 
 `match` is exhaustive and may be an expression. An arm expression is followed by a comma; a block arm may contain ordinary statements. Expression arms must have a common explicitly checkable result type. Blocks yield no value (no implicit tail), so in a value-producing `match` a block arm must leave: it ends in `return` or a `never` call such as a panic (E0102 otherwise), e.g. `err(e) => { discard retire(move tex); return err(e); },` (RF2.d.2, D1068; `break` / `continue` or nested control flow in such an arm are E0901 for now). There is no switch fallthrough. Variant patterns (`.v`, `.v { f: p }`, `ok(p)`, `err(p)`) are sub-patterns too: tuple elements, struct / payload fields, `ok(..)` payloads; exhaustiveness treats them as columns (`(bool, E)` missing `(false, .b)` is E0310). `_` is an explicit catch-all; public extensible protocols should use it deliberately, not to suppress newly added variants everywhere.
+
+An exact `StringView` scrutinee supports ordered literal matching (`match kind { "A" => 1, _ => 0 }`) with ordinary (`"..."`) or raw (`"""..."""`) non-interpolated string literal arms. The scrutinee is evaluated once, arms are compared byte-exact in written order, `|` alternatives (`E0003`) and guards (`E0102`) are disallowed, a final `_` wildcard is required (`E0310`), and duplicate or post-wildcard arms are rejected (`E0311`).
 
 ### Integer-backed fieldless enums
 
@@ -773,7 +781,7 @@ interface Iterator {
 }
 ```
 
-- Associated constants (R4-11): an interface may declare `const NAME: T;` members (a scalar type naming no `Self`; no default, E0901). Each conformance defines every one at module scope in the conformance's module, `const X.NAME: T = expr;` (`const G0.SLOTS: u32 = 3;`), with the declared type (E0413 on a mismatch, a missing one is E0412, a `const X.N` that names no requirement is E0413). Uses read `T.NAME` in a generic body with `T: I` (resolved per instance, a compile-time constant there) and `X.NAME` on a concrete type; a name two bounds declare is E0416, and so is one `const X.N` meant to serve two implemented interfaces that both declare `N` (D1011, D1012, D1016). `T.NAME` as an array length in a generic body is not supported yet (E0901, D1015); `X.NAME` is.
+- Associated constants (R4-11): an interface may declare `const NAME: T;` members (a scalar type naming no `Self`; no default, E0901). Each conformance defines every one at module scope in the conformance's module, `const X.NAME: T = expr;` (`const G0.SLOTS: u32 = 3;`), with the declared type (E0413 on a mismatch, a missing one is E0412, a `const X.N` that names no requirement is E0413). Uses read `T.NAME` in a generic body with `T: I` (resolved per instance, a compile-time constant there, including inside `const fn` and `static_assert` / `const for` expansions) and `X.NAME` on a concrete type; a name two bounds declare is E0416, and so is one `const X.N` meant to serve two implemented interfaces that both declare `N` (D1011, D1012, D1016). `T.NAME` as an array length in a generic body is not supported yet (E0901, D1015); `X.NAME` is.
 
 - Const generics: integer parameters `const N: usize` (any integer type) on structs, functions and interfaces: `struct Mat<const R: usize, const C: usize> { m: f32[R][C]; }`, `fn sum<const N: usize>(values: &f32[N]): f32`. Arguments are constant expressions; no type-level computation beyond section 5 constant arithmetic.
 - Generic bounds and contract traits (LC5): `NoDrop` (`<ref T: NoDrop>`) admits types whose destruction needs no cleanup (`Copy`, `Plain`, or aggregates without custom destructors or cleanup fields), and `Owned` rejects borrow-carrying types; both resolve structurally in generic checks and sealed stdlib contracts (`Unique<T>`, `Region`, `StableList`, arena creation, scoped spawning, and dynamic library tables).
@@ -859,6 +867,7 @@ Operators on user types are available only by implementing fixed `std::ops` inte
 - Operator methods cannot declare `fails` or be `async`; they may trap like built-in arithmetic.
 - Compound assignment `a op= b` means `a = a op b` and is available when `a`'s type is copyable. In-place assignment interfaces for noncopyable types are a later addition.
 - Built-in numeric types keep their section 5 semantics. Floating-point types do not implement `Order` (NaN); `std` provides an explicit IEEE total-order comparison for sorting.
+- `std::ops` also provides conditional `Slice<T: Eq> impl Eq` (length first, then element-wise `eq`), enabling `a == b`, `a != b`, and `ops::Eq` bounds on shared slices when `T: ops::Eq` while `std::slice` preserves legacy `a.eq(b)` compatibility.
 - `&&`, `||`, `??`, assignment, `move`, `&` and `as` are not overloadable.
 
 A requirement without a `self` receiver (`fn make(v: i32): Self;`) is called on a type: `Counter.make(1)` on a concrete type, `T.make(1)` on a type parameter `T` whose bound declares it (static dispatch; each instance calls its type's function directly). When two bounds of `T` declare the name, the call names the interface: `T.Maker.make(1)` (`E0416` otherwise). A `self` requirement may be called the same way (`T.get(&t)`). Calling a receiver-less requirement on a value is `E0102` (D946).
@@ -869,7 +878,7 @@ Generic bodies are checked against declared requirements without speculative ove
 
 For a method receiver `x: &&I`, `x.m()` reads the inner shared interface reference exactly once, as in `(*x).m()`. The same rule applies to `&&T` with a shared method on a concrete or bounded type. This does not convert ordinary arguments or grant mutable access.
 
-`&Drawable` is an explicitly dynamically dispatched read-only interface reference. `&mut Drawable` is its exclusive mutable counterpart. An interface reference may be wider than an ordinary reference, and has the same escape restrictions. Generic `&T` with a declared interface constraint uses static dispatch. Only object-safe signatures qualify for interface references; generic methods and methods returning bare `Self` are not dynamically callable. Safety is checked per method: a method without a `self` receiver, with `self` by value, or naming `Self` in a parameter is not dynamically callable either, but the interface reference stays formable for its other methods; calling such a method through `&I` is `E0421` (D741). A receiver-less requirement (`fn make(v: i32): Self;`) is reached only through a type: `T.make(..)` on a bounded type parameter (static dispatch, D946), never through `&I` or `dyn` (D741 rule). `own I` (L-DX.6) is an owned, heap-allocated interface object (`{data, vtable}` fat pointer with a compiler-emitted vtable drop slot): construct one from an owned conforming type via `new T as own I` (or `move val as own I` on an `own T`, rejected when `T` carries borrows or linear obligations, `E0207`/`E0208`), borrow it as `&I` / `&mut I`, dispatch object-safe methods directly through it, move it linearly, and drop it automatically once when ownership ends (`own I` values are `!Share` and `!Transfer`). Separately, `std::any::{Any, TransferAny}` provides heap-boxed runtime type-erased structs (`Any.new<T: Owned>`, `TransferAny.new<T: Owned + Transfer>`) pairing a typed drop thunk and `TypeId` for exact-type single-drop `downcast<T>` / `try_downcast<T>`, with `Any` marked `not Transfer` while `TransferAny` is `Transfer` and `!Share`.
+`&Drawable` is an explicitly dynamically dispatched read-only interface reference. `&mut Drawable` is its exclusive mutable counterpart. An interface reference may be wider than an ordinary reference, and has the same escape restrictions. Generic `&T` with a declared interface constraint uses static dispatch. Only object-safe signatures qualify for interface references; generic methods and methods returning bare `Self` are not dynamically callable. Safety is checked per method: a method without a `self` receiver, with `self` by value, or naming `Self` in a parameter is not dynamically callable either, but the interface reference stays formable for its other methods; calling such a method through `&I` is `E0421` (D741). A receiver-less requirement (`fn make(v: i32): Self;`) is reached only through a type: `T.make(..)` on a bounded type parameter (static dispatch, D946), never through `&I` or `dyn` (D741 rule). `&(Interface + Share)` (parenthesized, valid only immediately under `&`; `E0102` elsewhere) is a qualified shared interface reference formed by checked erasure proving both `T: Interface` and `T: Share`; it forgets to `&I`, rejects upgrading `&I -> &(I + Share)` and coercing owned interface values (`E0863`), and satisfies `Share` and `Transfer` (never `ReloadSafe`, never granting `Transfer` to the referent or letting a borrow escape unscoped threads). `own I` (L-DX.6) is an owned, heap-allocated interface object (`{data, vtable}` fat pointer with a compiler-emitted vtable drop slot): construct one from an owned conforming type via `new T as own I` (or `move val as own I` on an `own T`, rejected when `T` carries borrows or linear obligations, `E0207`/`E0208`), borrow it as `&I` / `&mut I`, dispatch object-safe methods directly through it, move it linearly, and drop it automatically once when ownership ends (`own I` values are `!Share` and `!Transfer`). Separately, `std::any::{Any, TransferAny}` provides heap-boxed runtime type-erased structs (`Any.new<T: Owned>`, `TransferAny.new<T: Owned + Transfer>`) pairing a typed drop thunk and `TypeId` for exact-type single-drop `downcast<T>` / `try_downcast<T>`, with `Any` marked `not Transfer` while `TransferAny` is `Transfer` and `!Share`.
 
 ### Closures and callable types
 
@@ -1031,7 +1040,7 @@ Rules:
      and `ArrayList<T>` follows `T`, so `String`, `OsString`, `CString`, `WString`, `Path` and
      `DirEntry` have both.
    - Structure (H4.1): scalars, `bool`, `char`, floats, fn pointers and payload-free enums have both;
-     interface references and `own` interface values have neither. `&T` is `Share` and `Transfer`
+     plain interface references and `own` interface values have neither (qualified `&(Interface + Share)` satisfies `Share` and `Transfer`, never `ReloadSafe`). `&T` is `Share` and `Transfer`
      iff `T: Share`; `&mut T` is `Share` iff `T: Share` and `Transfer` iff `T: Transfer`. `own T`,
      arrays, views, optionals, results, struct fields and enum payloads (private ones included),
      closures (their captures) and generic instances after substitution need every part. A type met
@@ -2309,7 +2318,7 @@ target_pred = ( "os" | "arch" | "family" | "abi" | "env" | "endian" | "pointer_w
               "(" string_literal ")"
             | ( "any" | "all" | "not" ) "(" target_pred { "," target_pred } ")" ;
 type        = prefix_type [ "?" ] ;
-prefix_type = "own" prefix_type | "&" [ "mut" ] prefix_type | raw_pointee | postfix_type ;
+prefix_type = "own" prefix_type | "&" [ "mut" ] prefix_type | "&" "(" module_path "+" "Share" ")" | raw_pointee | postfix_type ;
 postfix_type= atom_type { "*" | "[" const_expr "]" } ;
 atom_type   = module_path [ "<" generic_arg { "," generic_arg } ">" ] | "(" type ")"
             | [ "extern" abi ] "fn" "(" [ fn_ptr_param { "," fn_ptr_param } ] ")" [ ":" type [ "fails" type ] ]
@@ -2325,8 +2334,9 @@ c_enum      = [ "pub" ] "c" "enum" identifier ":" type [ conf_list ]
 c_enumerator= identifier "=" const_expr ;
 c_union     = [ "pub" ] "c" "union" identifier "{" { [ "pub" ] identifier ":" type ";" } "}" ;
 c_opaque    = [ "pub" ] "c" "opaque" identifier ";" ;
-initializer = [ module_path [ "." identifier ] ] "{" [ field_init { "," field_init } [ "," ] ] "}" ;
+initializer = [ module_path [ "." identifier ] ] "{" [ field_init { "," field_init } [ "," ".." expression ] [ "," ] | ".." expression ] "}" ;
 field_init  = identifier ":" expression ;
+guard_bind  = ( "let" | "var" ) identifier [ ":" type ] "=" expression "??" ( "return" [ expression ] | "break" | "continue" ) ";" ;
 defer_stmt  = "defer" statement ;
 try_expr    = "try" unary_expression ;
 move_expr   = "move" place_expression ;

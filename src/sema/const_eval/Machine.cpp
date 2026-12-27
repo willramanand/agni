@@ -499,6 +499,35 @@ auto Machine::Aggregate(const Expr& e) -> Value
         out.m_Parts.assign(static_cast<size_t>(e.m_Type.m_Length), k_Element);
         return out;
     }
+    if (e.m_Kind == Expr::Kind::Initializer && e.m_UpdateBase)
+    {
+        std::vector<Value> overrides;
+        overrides.reserve(e.m_Args.size());
+        for (const auto& arg : e.m_Args)
+        {
+            overrides.push_back(Eval(*arg));
+            if (Failed())
+            {
+                return {};
+            }
+        }
+        out = Eval(*e.m_UpdateBase);
+        if (Failed())
+        {
+            return {};
+        }
+        for (size_t i = 0; i < e.m_Args.size(); ++i)
+        {
+            const size_t k_At = e.m_FieldIndices[i];
+            if (k_At >= out.m_Parts.size())
+            {
+                Fail("copy update field index out of range in const fn evaluation", e.m_Span);
+                return {};
+            }
+            out.m_Parts[k_At] = std::move(overrides[i]);
+        }
+        return out;
+    }
     out.m_Parts.resize(e.m_Args.size());
     for (size_t i = 0; i < e.m_Args.size(); ++i)
     {
@@ -586,6 +615,137 @@ auto Machine::Eval(const Expr& e) -> Value
         if (const Value* local = Place(e))
         {
             return Copied(*local, e.m_Span);
+        }
+        if (e.m_BoundInterface && m_Generics && m_Generics->m_Program)
+        {
+            const auto k_Dot = e.m_Text.find('.');
+            if (k_Dot != std::string::npos)
+            {
+                Type param{e.m_Text.substr(0, k_Dot)};
+                param.m_Form = Type::Form::Parameter;
+                const Type k_Self = Concrete(param);
+                if (k_Self.m_Form == Type::Form::Parameter)
+                {
+                    Fail("unresolved associated constant '" + e.m_Text + "'", e.m_Span);
+                    return {};
+                }
+                const Program& prog = *m_Generics->m_Program;
+                std::string key;
+                if (k_Self.m_Form == Type::Form::Optional)
+                {
+                    key = "Option";
+                }
+                else if (k_Self.m_Form == Type::Form::Result)
+                {
+                    key = "Result";
+                }
+                else if (k_Self.Slice() && k_Self.m_Form == Type::Form::SharedReference)
+                {
+                    key = "Slice";
+                }
+                else if (prog.m_Structures)
+                {
+                    if (const auto k_Sit = prog.m_Structures->find(k_Self.m_Name);
+                        k_Sit != prog.m_Structures->end() && k_Sit->second && k_Sit->second->m_InstanceOf)
+                    {
+                        key = k_Sit->second->m_InstanceOf->m_Type.m_Name.Str();
+                    }
+                }
+                if (key.empty() && prog.m_Enumerations)
+                {
+                    if (const auto k_Eit = prog.m_Enumerations->find(k_Self.m_Name);
+                        k_Eit != prog.m_Enumerations->end() && k_Eit->second && k_Eit->second->m_InstanceOf)
+                    {
+                        key = k_Eit->second->m_InstanceOf->m_Type.m_Name.Str();
+                    }
+                }
+                if (key.empty())
+                {
+                    key = k_Self.m_Name.Str();
+                }
+                const auto k_Table = prog.m_AssociatedConsts.find({e.m_BoundInterface, key});
+                const auto k_Name = e.m_Text.substr(k_Dot + 1);
+                const Constant* given = nullptr;
+                if (k_Table != prog.m_AssociatedConsts.end())
+                {
+                    if (const auto k_Cit = k_Table->second.find(k_Name); k_Cit != k_Table->second.end())
+                    {
+                        given = k_Cit->second;
+                    }
+                }
+                if (!given || !given->m_Expr)
+                {
+                    Fail("no associated constant '" + k_Name + "' of " + DisplayType(k_Self), e.m_Span);
+                    return {};
+                }
+                if (given->m_Expr->m_Constant)
+                {
+                    return Value{*given->m_Expr->m_Constant};
+                }
+                if (given->m_Expr->m_FloatingConstant)
+                {
+                    return Encode(*given->m_Expr->m_FloatingConstant, given->m_Expr->m_Type);
+                }
+                if (++m_Depth > k_DepthBudget)
+                {
+                    --m_Depth;
+                    Fail("const eval nested deeper than " + std::to_string(k_DepthBudget) + " (cyclic constant?)",
+                         e.m_Span);
+                    return {};
+                }
+                struct ScopeGuard
+                {
+                    Machine& m_Machine;
+                    std::unordered_map<int, ConstEval::Value>* m_Locals;
+                    const ConstEval::Value* m_PlaceValue;
+                    std::vector<MetaScope> m_MetaScopes;
+                    const Function* m_InstanceOf;
+                    std::vector<Type> m_InstanceArgs;
+                    std::optional<std::string> m_SiteModuleOverride;
+                    ~ScopeGuard()
+                    {
+                        m_Machine.m_Locals = m_Locals;
+                        m_Machine.m_PlaceValue = m_PlaceValue;
+                        m_Machine.m_MetaScopes = std::move(m_MetaScopes);
+                        m_Machine.m_InstanceOf = m_InstanceOf;
+                        m_Machine.m_InstanceArgs = std::move(m_InstanceArgs);
+                        m_Machine.m_SiteModuleOverride = std::move(m_SiteModuleOverride);
+                        --m_Machine.m_Depth;
+                    }
+                };
+                std::unordered_map<int, ConstEval::Value> emptyLocals;
+                const ScopeGuard k_Guard{*this,
+                                         m_Locals,
+                                         m_PlaceValue,
+                                         std::move(m_MetaScopes),
+                                         m_InstanceOf,
+                                         std::move(m_InstanceArgs),
+                                         std::move(m_SiteModuleOverride)};
+                m_Locals = &emptyLocals;
+                m_PlaceValue = nullptr;
+                m_MetaScopes.clear();
+                m_InstanceOf = nullptr;
+                m_InstanceArgs.clear();
+                m_SiteModuleOverride.reset();
+                for (const auto& unit : prog.m_Units)
+                {
+                    if (!unit)
+                    {
+                        continue;
+                    }
+                    const auto& consts = unit->m_Module.m_Constants;
+                    if (std::ranges::any_of(consts,
+                                            [&](const Constant& c)
+                                            {
+                                                return &c == given;
+                                            }))
+                    {
+                        m_SiteModuleOverride = unit->m_Module.m_Name;
+                        break;
+                    }
+                }
+                return Eval(*given->m_Expr);
+            }
         }
         // FR-91: resolve const generic parameters of the enclosing generic function or type.
         if (e.m_Symbol == -1 && e.m_LinkName.Empty() && e.m_DynSlot != Expr::k_FnPointerSlot && !e.m_BoundInterface &&
@@ -947,6 +1107,25 @@ auto Machine::Select(const Expr& e) -> const MatchArm*
     {
         return nullptr;
     }
+    const Type& scrutType = e.m_Args[0]->m_Type.Reference() ? *e.m_Args[0]->m_Type.m_Element : e.m_Args[0]->m_Type;
+    if (e.m_Text == "if let" && scrutType.m_Form == Type::Form::Optional && e.m_Arms.size() == 2)
+    {
+        if (k_Scrutinee.m_Bits != 0 && !k_Scrutinee.m_Parts.empty())
+        {
+            const MatchArm& thenArm = *e.m_Arms[0];
+            if (!thenArm.m_Symbols.empty() && thenArm.m_Symbols[0] >= 0)
+            {
+                Value inner = Copied(k_Scrutinee.m_Parts[0], thenArm.m_Span);
+                if (Failed())
+                {
+                    return nullptr;
+                }
+                (*m_Locals)[thenArm.m_Symbols[0]] = std::move(inner);
+            }
+            return &thenArm;
+        }
+        return e.m_Arms[1].Get();
+    }
     for (const auto& owned : e.m_Arms)
     {
         const MatchArm& arm = *owned;
@@ -955,9 +1134,29 @@ auto Machine::Select(const Expr& e) -> const MatchArm*
         {
             for (const auto& pattern : arm.m_Values)
             {
-                hit = hit ||
-                      (pattern.m_Low && pattern.m_Low->m_Constant &&
-                       k_Scrutinee.m_Bits >= Wide(*pattern.m_Low->m_Constant) && k_Scrutinee.m_Bits <= pattern.Last());
+                if (pattern.m_Low && pattern.m_Low->m_Kind == Expr::Kind::Integer &&
+                    pattern.m_Low->m_Literal == Expr::Literal::Text)
+                {
+                    if (!k_Scrutinee.m_Text)
+                    {
+                        Fail("text match scrutinee has no string value in const fn evaluation", e.m_Args[0]->m_Span);
+                        return nullptr;
+                    }
+                    const uint64_t k_Cost = k_Scrutinee.m_Text->size() == pattern.m_Low->m_Text.size()
+                                                ? std::max<uint64_t>(1, k_Scrutinee.m_Text->size())
+                                                : 1;
+                    if (!Charge(k_Cost, pattern.m_Span))
+                    {
+                        return nullptr;
+                    }
+                    hit = hit || (*k_Scrutinee.m_Text == pattern.m_Low->m_Text);
+                }
+                else
+                {
+                    hit = hit || (pattern.m_Low && pattern.m_Low->m_Constant &&
+                                  k_Scrutinee.m_Bits >= Wide(*pattern.m_Low->m_Constant) &&
+                                  k_Scrutinee.m_Bits <= pattern.Last());
+                }
             }
         }
         else if (!hit)

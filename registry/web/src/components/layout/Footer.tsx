@@ -27,6 +27,9 @@ export function Footer() {
           <Link to="/dashboard" className="hover:text-text-primary transition">
             Publisher Portal
           </Link>
+          <Link to="/docs/publishing" className="hover:text-text-primary transition">
+            Publishing Docs
+          </Link>
           <a
             href="/config.json"
             target="_blank"

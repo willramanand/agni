@@ -23,8 +23,10 @@ inline constexpr char k_StdSnapshotMagic[8] = {'A', 'G', 'M', 'D', '0', '1', '\0
 // 18: L5.2 bounded export index routes
 // 22: retain method receiver autoref for two-phase borrowing in hydrated
 // instances 23: charge result positions only to the snapshot that owns each
-// unit
-inline constexpr uint32_t k_StdSnapshotVersion = 23;
+// unit 24: record copy-update base expression and span (FR-274)
+// 25: Type::m_ShareQualified bit 15 for &(Interface + Share) (FR-28)
+// 26: updated m_LoanDrop semantics for parametric ref structs and borrowing async ops (FR-769)
+inline constexpr uint32_t k_StdSnapshotVersion = 26;
 inline constexpr size_t k_StdSnapshotHeaderBytes = 48;             // 8 magic + 4 ver + 4 flags + 32 MAC
 inline constexpr size_t k_StdSnapshotMaxBytes = size_t{64} << 20u; // 64 MiB
 inline constexpr size_t k_StdSnapshotMaxUnits = 4096;
@@ -37,7 +39,10 @@ inline constexpr char k_PkgSnapshotMagic[8] = {'A', 'G', 'P', 'K', '0', '1', '\0
 // v10 binds checked package types to their standard library inputs, including
 // source offsets that occur in generic type identities.
 // v11 includes package-local re-export files bypassed by the loader.
-inline constexpr uint32_t k_PkgSnapshotVersion = 11;
+// v12 records copy-update base expression and span (FR-274).
+// v13 records Type::m_ShareQualified bit 15 for &(Interface + Share) (FR-28).
+// v14 updates m_LoanDrop semantics for parametric ref structs and borrowing async ops (FR-769).
+inline constexpr uint32_t k_PkgSnapshotVersion = 14;
 inline constexpr uint32_t k_PkgSnapshotFlagReplaceBitKnown = 1u << 0u;
 inline constexpr uint32_t k_PkgSnapshotFlagHasReplaceBit = 1u << 1u;
 inline constexpr uint32_t k_PkgSnapshotKnownFlagsMask =

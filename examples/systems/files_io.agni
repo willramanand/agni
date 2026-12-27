@@ -1,0 +1,18 @@
+// Reading, writing, and deleting a file with std::fs and std::path::PathView.
+// Run: agni run examples/systems/files_io.agni
+module systems::files_io;
+
+import std::fs;
+import std::io;
+import std::path::PathView;
+
+fn main(): i32 fails io::IoError {
+    let path = PathView::new("agni_files_io_example.txt");
+    defer {
+        discard fs::remove_file(path);
+    }
+    try fs::write_file(path, "hello file".bytes());
+    let data = try fs::read_file(path);
+    try io::println($"bytes={data.len()}");
+    return ok(0);
+}

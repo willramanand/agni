@@ -1009,6 +1009,10 @@ auto Checker::DynMethod(const Type& receiver, const std::string& name, Span span
                 {
                     return t.MapSignature(resolveDynType);
                 }
+                if (t.m_Form == Type::Form::SharedReference && t.m_Element && t.m_Element->m_ShareQualified)
+                {
+                    return ResolveType(m_Program, owner, t, span);
+                }
                 if (t.m_Element)
                 {
                     Type elem = resolveDynType(*t.m_Element);
@@ -1543,6 +1547,14 @@ void Checker::InterfaceCoercion(E& e, const Type& target)
         std::fflush(stderr);
         std::abort();
     }
+    if (target.ShareQualifiedInterfaceRef() && e->m_Type.m_Form != Type::Form::SharedReference)
+    {
+        FailNonthrowing(m_S, "E0102",
+                        "expected " + Display(target) + ", found " + Display(e->m_Type) +
+                            ": a qualified shared interface reference requires a shared reference",
+                        e->m_Span);
+        return;
+    }
     if (target.m_Form == Type::Form::MutableReference && e->m_Type.m_Form != Type::Form::MutableReference)
     {
         FailNonthrowing(m_S, "E0102",
@@ -1557,6 +1569,15 @@ void Checker::InterfaceCoercion(E& e, const Type& target)
         FailNonthrowing(m_S, "E0102",
                         "expected " + Display(target) + ", found " + Display(e->m_Type) + ": " + Display(k_Concrete) +
                             " does not implement " + k_Shown,
+                        e->m_Span);
+        return;
+    }
+    if (target.ShareQualifiedInterfaceRef() && !MarkerType(m_Program, k_Concrete, MarkerKind::Share))
+    {
+        const std::string k_Tail = MarkerFailureTail(m_Program, k_Concrete, MarkerKind::Share);
+        FailNonthrowing(m_S, "E0863",
+                        "expected " + Display(target) + ", found " + Display(e->m_Type) + ": " + Display(k_Concrete) +
+                            " does not implement `Share`" + k_Tail,
                         e->m_Span);
         return;
     }

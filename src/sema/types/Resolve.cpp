@@ -340,6 +340,11 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         return Type{};
     }
     auto& src = *srcPtr;
+    if (type.m_ShareQualified)
+    {
+        RecordThreadStop(src, "E0102", "'(Interface + Share)' is only valid directly under '&'", span);
+        return Type{};
+    }
     if (type.FnPointer())
     {
         // R4d d2 (spec 11 Function pointers): a thin `ptr` to code with this
@@ -630,6 +635,15 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     }
     if (type.Reference())
     {
+        const bool k_ShareQual = type.m_Element && type.m_Element->m_ShareQualified;
+        if (k_ShareQual && type.m_Form != Type::Form::SharedReference)
+        {
+            RecordThreadStop(
+                src, "E0102",
+                "'&mut (Interface + Share)' is not allowed; only shared interface references can carry '+ Share'",
+                span);
+            return Type{};
+        }
         // R4d d1 (spec 11 Object safety): `&I` / `&mut I` naming an interface is a
         // fat interface reference; a generic interface (`&I<A>`) is not
         // dispatchable yet.
@@ -637,10 +651,16 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
         {
             Type referent(TypeName(interface->m_ModuleName + '.' + interface->m_Name));
             referent.m_Form = Type::Form::Interface;
+            referent.m_ShareQualified = k_ShareQual;
             return Type::Compose(type.m_Form, std::move(referent));
         }
         if (HasThreadBail())
         {
+            return Type{};
+        }
+        if (k_ShareQual)
+        {
+            RecordThreadStop(src, "E0102", "'+ Share' requires an interface name directly under '&'", span);
             return Type{};
         }
         auto element = ResolveType(program, unit, *type.m_Element, span, locals);
@@ -674,6 +694,13 @@ auto ResolveTypeShape(Program& program, Unit& unit, const Type& type, Span span,
     }
     if (type.m_Form == Type::Form::Owner)
     {
+        if (type.m_Element && type.m_Element->m_ShareQualified)
+        {
+            RecordThreadStop(
+                src, "E0102",
+                "'own (Interface + Share)' is not allowed; only shared interface references can carry '+ Share'", span);
+            return Type{};
+        }
         if (const auto* interface = ReferenceInterface(program, unit, *type.m_Element, span))
         {
             Type referent(TypeName(interface->m_ModuleName + '.' + interface->m_Name));

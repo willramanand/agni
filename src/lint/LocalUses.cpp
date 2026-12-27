@@ -59,6 +59,10 @@ void CollectUsedSymbolsExpr(const Expr* e, LocalUses& used)
     {
         CollectUsedSymbolsExpr(e->m_Count.get(), used);
     }
+    if (e->m_UpdateBase)
+    {
+        CollectUsedSymbolsExpr(e->m_UpdateBase.Get(), used);
+    }
     for (const auto& a : e->m_Args)
     {
         CollectUsedSymbolsExpr(a.Get(), used);

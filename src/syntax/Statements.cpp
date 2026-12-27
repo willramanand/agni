@@ -566,9 +566,9 @@ auto Parser::ParseBlock() -> S
     return b;
 }
 
-auto Parser::ValueExpr() -> E
+auto Parser::ValueExpr(bool allowGuardExit) -> E
 {
-    auto first = ParseExpression();
+    auto first = ParseExpression(1, true, false, allowGuardExit);
     if (m_Stopped)
     {
         return {};
@@ -1007,10 +1007,66 @@ auto Parser::ParseSimpleStatement(bool semicolon) -> S
             return {};
         }
         Need("=");
-        st->m_Expr = ValueExpr();
+        const bool k_AllowGuardExit = !isAsyncLet && semicolon;
+        st->m_Expr = ValueExpr(k_AllowGuardExit);
         if (m_Stopped)
         {
             return {};
+        }
+        if (k_AllowGuardExit && GuardExitFollows())
+        {
+            Take(); // `??`
+            auto exitStmt = MakeStmt();
+            const auto k_ExitTok = Take();
+            exitStmt->m_Span = k_ExitTok.m_Span;
+            if (k_ExitTok.m_Text == "return")
+            {
+                exitStmt->m_Kind = Stmt::Kind::Return;
+                if (!At(";"))
+                {
+                    exitStmt->m_Expr = ValueExpr();
+                    if (m_Stopped)
+                    {
+                        return {};
+                    }
+                    exitStmt->m_Span.m_End = exitStmt->m_Expr->m_Span.m_End;
+                }
+            }
+            else if (k_ExitTok.m_Text == "break")
+            {
+                exitStmt->m_Kind = Stmt::Kind::Break;
+            }
+            else
+            {
+                exitStmt->m_Kind = Stmt::Kind::Continue;
+            }
+            auto source = std::move(st->m_Expr);
+            const Span k_ExitSpan = exitStmt->m_Span;
+            auto match = MakeExpr();
+            match->m_Kind = Expr::Kind::Match;
+            match->m_Text = "if let";
+            match->m_Span = {source->m_Span.m_Start, k_ExitSpan.m_End};
+            match->m_Args.push_back(std::move(source));
+            auto then = MakeMatchArm();
+            then->m_Span = k_Name.m_Span;
+            then->m_Bindings.push_back("$guard");
+            then->m_Expr = Synthetic(Expr::Kind::Name, "$guard", k_Name.m_Span);
+            auto otherwise = MakeMatchArm();
+            otherwise->m_Wildcard = true;
+            otherwise->m_Span = k_ExitSpan;
+            auto exitBlock = MakeStmt();
+            exitBlock->m_Kind = Stmt::Kind::Block;
+            exitBlock->m_Span = k_ExitSpan;
+            exitBlock->m_Statements.push_back(std::move(exitStmt));
+            otherwise->m_Body = std::move(exitBlock);
+            match->m_Arms.push_back(std::move(then));
+            match->m_Arms.push_back(std::move(otherwise));
+            TreeLimit(*match);
+            if (m_Stopped)
+            {
+                return {};
+            }
+            st->m_Expr = std::move(match);
         }
     }
     else
@@ -1163,12 +1219,21 @@ auto Parser::ParseStatement() -> S
         if (!At("while") && !At("for") &&
             !(At("const") && m_Position + 1 < m_Tokens.size() && m_Tokens[m_Position + 1].m_Text == "for"))
         {
-            Diagnostic diag{"E0913", "a label must precede a 'while' or 'for' loop", k_Label.m_Span,
-                            m_Source.Locate(k_Label.m_Span)};
-            if (Peek().m_Kind != Token::Kind::End && !At(";") && !At("}"))
+            const bool k_HasFollowing = Peek().m_Kind != Token::Kind::End && !At(";") && !At("}");
+            std::string message = "a label must precede a 'while' or 'for' loop";
+            if (k_HasFollowing)
+            {
+                message += "; '{ ... }' in statement position is parsed as a block, not an unnamed record literal — "
+                           "if you meant a record literal, write the type name before '{ ... }' (e.g. 'Point { x: 1, "
+                           "y: 2 }')";
+            }
+            Diagnostic diag{"E0913", std::move(message), k_Label.m_Span, m_Source.Locate(k_Label.m_Span)};
+            if (k_HasFollowing)
             {
                 auto& facts = diag.m_Facts.emplace("error", "loop_label", "label");
-                facts.m_Notes.emplace_back("if you meant a struct literal, write the type name before '{ ... }'");
+                facts.m_Notes.emplace_back(
+                    "'{ ... }' in statement position is parsed as a block, not an unnamed record literal; write the "
+                    "type name before '{ ... }' (e.g. 'Point { x: 1, y: 2 }')");
             }
             Fail(std::move(diag));
             return {};

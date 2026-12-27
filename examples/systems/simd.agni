@@ -1,0 +1,15 @@
+// Portable SIMD vector arithmetic, masks, select, and horizontal reduction.
+// Run: agni run examples/systems/simd.agni
+module systems::simd;
+
+import std::io;
+
+fn main(): i32 fails io::IoError {
+    let a: f32x4 = [1.0, 2.0, 3.0, 4.0];
+    let b = f32x4::splat(0.5);
+    let scaled = a * b + a;
+    let mask = scaled.lanes_gt(f32x4::splat(2.0));
+    let blended = mask.select(scaled, b);
+    try io::println($"sum={blended.reduce_add():F2}");
+    return ok(0);
+}

@@ -100,7 +100,11 @@ auto Instantiator::RewriteMetaFieldCall(const Expr& e, const std::string& method
     }
     if (method == "Field.offset")
     {
-        return k_MakeUsize(MetaFieldOffset(m_Program, scope.m_TargetType, scope.m_FieldIndex));
+        const uint64_t k_Offset =
+            scope.m_Kind == MetaScope::Kind::VariantField
+                ? MetaVariantFieldOffset(m_Program, scope.m_TargetType, scope.m_VariantIndex, scope.m_FieldIndex)
+                : MetaFieldOffset(m_Program, scope.m_TargetType, scope.m_FieldIndex);
+        return k_MakeUsize(k_Offset);
     }
     if (method == "Field.has")
     {

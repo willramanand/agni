@@ -916,6 +916,10 @@ auto Checker::ReadsLiteralPart(const Expr& e) -> bool
 // query (`size_of<T>` etc.) stays E0835 (test_static_assert pins it).
 auto Checker::AsksGenericQuery(const Expr& e) const -> bool
 {
+    if (e.m_Kind == Expr::Kind::Name && e.m_BoundInterface != nullptr)
+    {
+        return true;
+    }
     if (e.m_Kind == Expr::Kind::Name && e.m_Symbol == -1 && !e.m_TypeArgs && !e.m_BoundInterface &&
         e.m_LinkName.Empty() && e.m_DynSlot != Expr::k_FnPointerSlot)
     {

@@ -1,0 +1,28 @@
+// Fixed-size arrays (T[N]), immutable/mutable slices, and subslicing.
+// Run: agni run examples/data/arrays_slices.agni
+module data::arrays_slices;
+
+import std::io;
+
+fn double_all(xs: SliceMut<i32>) {
+    for (x in xs) {
+        *x *= 2;
+    }
+}
+
+fn sum(xs: Slice<i32>): i32 {
+    var total = 0;
+    for (x in xs) {
+        total += *x;
+    }
+    return total;
+}
+
+fn main(): i32 fails io::IoError {
+    var data: i32[5] = [1, 2, 3, 4, 5];
+    let middle: SliceMut<i32> = data[1..4];
+    double_all(middle);
+    let view: Slice<i32> = data[..];
+    try io::println($"data[2]={data[2]}, sum={sum(view)}");
+    return ok(0);
+}

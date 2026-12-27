@@ -223,6 +223,10 @@ void ScanAstDeps(const Expr& e, const std::unordered_map<std::string, std::strin
     {
         ScanAstDeps(*e.m_Count, modToPkg, nominalToPkg, linkToPkgInline, selfPkg, masks);
     }
+    if (e.m_UpdateBase)
+    {
+        ScanAstDeps(*e.m_UpdateBase, modToPkg, nominalToPkg, linkToPkgInline, selfPkg, masks);
+    }
     for (const auto& arm : e.m_Arms)
     {
         if (!arm)

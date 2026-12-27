@@ -67,15 +67,15 @@ auto CheckOptionalRecord(const char* name, const std::optional<std::string>& byt
     return CheckRecord(name, *bytes, expected, read);
 }
 
-// Captured at 04d41e742. Both keys include the strict capability policy.
+// Updated for snapshot format versions std=26 / pkg=14. Both keys include the strict capability policy.
 // Relative roots keep the expected bytes independent of the checkout.
 [[nodiscard]]
 auto CheckSnapshotKeys() -> bool
 {
     const auto k_Standard = Agni::StdSnapshotContextDigest("fixture", "stdlib");
     const auto k_Package = Agni::PackageSnapshotContextDigest("fixture", "pkg", "root");
-    if (Agni::ToHex(k_Standard) != "5db69b4b960ed6b04124df0feea2d8ef8a83e5fefdf0368d04b4e408c00c006b" ||
-        Agni::ToHex(k_Package) != "7ba5bc398d91cf8a4064edd6155e45373c6cd16b7db259b853215841be6e02eb")
+    if (Agni::ToHex(k_Standard) != "1486e43be0671b2f94a6d295091285e2293108246ffb897bd63955f5269a3e0c" ||
+        Agni::ToHex(k_Package) != "e5699d4def9629772b48c8fb9a832b924d086bfe81fe40410fec9aec50187769")
     {
         std::fprintf(stderr, "snapshot context bytes\n");
         return false;

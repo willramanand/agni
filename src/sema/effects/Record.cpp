@@ -180,7 +180,7 @@ auto EncodeSummaryTypeInto(const Program& program, const Type& type, std::string
             }
             return EncodeSummaryTypeInto(program, *type.m_Element, out, depth + 1);
         }
-        out.push_back('I');
+        out.push_back(type.m_ShareQualified ? 'J' : 'I');
         AppendLenPrefixed(out, type.m_Name.Str());
         return true;
     }

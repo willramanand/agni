@@ -107,6 +107,8 @@ auto Agni::CloneConstantExpr(const Expr& e, Span span) -> Agni::E
     c->m_CastType = e.m_CastType;
     c->m_Literal = e.m_Literal;
     c->m_Count = e.m_Count;
+    c->m_UpdateBase = e.m_UpdateBase ? CloneConstantExpr(*e.m_UpdateBase, span) : E{};
+    c->m_UpdateBaseSpan = e.m_UpdateBaseSpan;
     c->m_TreeDepth = e.m_TreeDepth;
     c->m_RestDefaults = e.m_RestDefaults;
     c->m_ModuleSegments = e.m_ModuleSegments;
@@ -354,6 +356,25 @@ auto MetaFieldOffset(const Program& program, const Type& type, size_t fieldIndex
         return 0;
     }
     const auto k_Offset = Lowering::FieldOffset(types, *k_Laid, {fieldIndex});
+    if (!k_Offset)
+    {
+        std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.Error().size()), types.Error().data());
+        std::fflush(stderr);
+        std::abort();
+    }
+    return *k_Offset;
+}
+auto MetaVariantFieldOffset(const Program& program, const Type& type, size_t variantIndex, size_t fieldIndex)
+    -> uint64_t
+{
+    Lowering::IrTypes types;
+    std::set<std::string> open;
+    const auto k_Laid = CheckedIrShape(types, program, type, open);
+    if (!k_Laid)
+    {
+        return 0;
+    }
+    const auto k_Offset = Lowering::FieldOffset(types, *k_Laid, {variantIndex + 1, fieldIndex});
     if (!k_Offset)
     {
         std::fprintf(stderr, "internal error: %.*s\n", static_cast<int>(types.Error().size()), types.Error().data());

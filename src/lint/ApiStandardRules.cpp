@@ -519,6 +519,10 @@ struct ApiStandardChecker
         {
             WalkExprForEmptyErrorArm(e->m_Count.get(), ownerSpan);
         }
+        if (e->m_UpdateBase)
+        {
+            WalkExprForEmptyErrorArm(e->m_UpdateBase.Get(), ownerSpan);
+        }
         for (const auto& arm : e->m_Arms)
         {
             if (!arm)

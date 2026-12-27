@@ -150,6 +150,10 @@ inline auto HasCheckedDefaultValue(const Expr& def, const Type& paramType) -> bo
                 return false;
             }
         }
+        if (def.m_UpdateBase && !HasCheckedDefaultValue(*def.m_UpdateBase, def.m_UpdateBase->m_Type))
+        {
+            return false;
+        }
         return true;
     }
     return false;
@@ -164,6 +168,10 @@ inline void MarkPrecheckedTree(Expr& e)
         {
             MarkPrecheckedTree(*arg);
         }
+    }
+    if (e.m_UpdateBase)
+    {
+        MarkPrecheckedTree(*e.m_UpdateBase);
     }
 }
 

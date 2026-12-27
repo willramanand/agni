@@ -360,6 +360,10 @@ void Transform::Collect(const Expr& e)
                 Collect(*a);
             }
         }
+        if (e.m_UpdateBase)
+        {
+            Collect(*e.m_UpdateBase);
+        }
     }
     if (e.m_Kind == Expr::Kind::Move && !e.m_Args.empty() && e.m_Args[0] && e.m_Args[0]->m_Kind == Expr::Kind::Name &&
         e.m_Args[0]->m_Symbol >= 0)

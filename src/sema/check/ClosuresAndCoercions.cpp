@@ -181,7 +181,7 @@ void Checker::Receiver(E& e, const Type& expected)
     {
         return;
     }
-    if (e->m_Type.Reference())
+    if (e->m_Type.Reference() && e->m_Type != *expected.m_Element)
     {
         if (expected.m_Form == Type::Form::MutableReference && e->m_Type.m_Form != Type::Form::MutableReference)
         {
@@ -2676,7 +2676,9 @@ void Checker::Coerce(E& e, const Type& target)
 {
     if (e.Get() == m_CastSite.m_Value && e->m_Kind == Expr::Kind::Cast && e->m_Type == target &&
         e->m_Args.size() == 1 && e->m_Args[0]->m_Span.m_End < e->m_Span.m_End &&
-        (e->m_Args[0]->m_Type == target || Widens(e->m_Args[0]->m_Type, target)))
+        (e->m_Args[0]->m_Type == target || Widens(e->m_Args[0]->m_Type, target)) &&
+        !(e->m_Args[0]->m_Kind == Expr::Kind::Unary && e->m_Args[0]->m_Text == "~" && e->m_Args[0]->m_Type.Integer() &&
+          !e->m_Args[0]->m_Type.SignedInt() && target.Integer() && e->m_Args[0]->m_Type != target))
     {
         e->m_RedundantCast = true;
     }
@@ -2686,6 +2688,17 @@ void Checker::Coerce(E& e, const Type& target)
     }
     if (Widens(e->m_Type, target) || (m_AllowIndexWidening && IndexWidens(e->m_Type, target)))
     {
+        if (e->m_Kind == Expr::Kind::Unary && e->m_Text == "~" && e->m_Type.Integer() && !e->m_Type.SignedInt() &&
+            target.Integer())
+        {
+            FailNonthrowing(m_S, "E0102",
+                            "cannot implicitly widen bitwise complement '~' from '" + DisplayType(e->m_Type) +
+                                "' to '" + DisplayType(target) + "'; write '(~x) as " + DisplayType(target) +
+                                "' to zero-extend after inverting or '~(x as " + DisplayType(target) +
+                                ")' to widen before inverting",
+                            e->m_Span);
+            return;
+        }
         auto cast = MakeExpr();
         cast->m_Kind = Expr::Kind::Cast;
         cast->m_Type = target;
@@ -2721,6 +2734,44 @@ void Checker::Coerce(E& e, const Type& target)
             return;
         }
     }
+    if (e->m_Type.ShareQualifiedInterfaceRef() && target.m_Form == Type::Form::SharedReference &&
+        target.InterfaceReference() && !target.ShareQualifiedInterfaceRef() && !target.m_Element->FnInterface() &&
+        e->m_Type.m_Element->m_Name == target.m_Element->m_Name)
+    {
+        e->m_Type = target;
+        return;
+    }
+    if (target.ShareQualifiedInterfaceRef() && e->m_Type.m_Form == Type::Form::SharedReference &&
+        e->m_Type.InterfaceReference() && !e->m_Type.ShareQualifiedInterfaceRef() &&
+        !e->m_Type.m_Element->FnInterface() && e->m_Type.m_Element->m_Name == target.m_Element->m_Name)
+    {
+        std::string msg = "cannot upgrade `" + Display(e->m_Type) + "` to `" + Display(target) +
+                          "`: this interface reference does not retain a `Share` guarantee; retain `" +
+                          Display(target) + "` where the concrete reference is erased";
+        if (e->m_Kind == Expr::Kind::Name && e->m_Symbol >= 0)
+        {
+            if (const SymbolReference* decl = m_Symbols.DeclarationFor(e->m_Symbol);
+                decl && decl->m_Declaration.m_Start < decl->m_Declaration.m_End &&
+                decl->m_Declaration.m_End <= m_S.m_Text.size() &&
+                (decl->m_Target.empty() || decl->m_Target == m_S.m_Path))
+            {
+                auto diagnostic = DiagnosticRules::Error(
+                    m_S, DiagnosticRules::k_ShareBound, e->m_Span, std::move(msg), "share-interface-upgrade",
+                    "Retain `" + Display(target) + "` where the concrete reference is erased.");
+                if (diagnostic.m_Facts)
+                {
+                    diagnostic.m_Facts->m_Place = e->m_Text;
+                    diagnostic.m_Facts->m_Origin.push_back(
+                        {"binding", m_S.Locate(decl->m_Declaration),
+                         "this binding has type `" + Display(e->m_Type) + "` without a `Share` guarantee"});
+                }
+                RecordStop(m_S, std::move(diagnostic));
+                return;
+            }
+        }
+        FailNonthrowing(m_S, "E0863", std::move(msg), e->m_Span);
+        return;
+    }
     if (target.OwnedClosure() && e->m_Type.m_Form == Type::Form::Owner && !e->m_Type.OwnedClosure())
     {
         OwnedClosureCoercion(e, target);
@@ -2748,6 +2799,15 @@ void Checker::Coerce(E& e, const Type& target)
         }
         if (IsOwnedInterfaceType(*e->m_Type.m_Element) && !e->m_Type.m_Element->OwnedClosure())
         {
+            if (target.ShareQualifiedInterfaceRef() &&
+                e->m_Type.m_Element->m_Element->m_Name == target.m_Element->m_Name)
+            {
+                FailNonthrowing(m_S, "E0863",
+                                "expected " + Display(target) + ", found " + Display(e->m_Type) +
+                                    ": an owned interface value does not retain a `Share` guarantee",
+                                e->m_Span);
+                return;
+            }
             if (*e->m_Type.m_Element->m_Element != *target.m_Element)
             {
                 RejectMismatch(e, target, "expected " + Display(target) + ", found " + Display(e->m_Type));
@@ -2868,9 +2928,129 @@ auto Checker::Integer(const Expr& e, const Type& t, bool negative) -> Wide
 // never from literal defaulting; `scale(v, 3.0).x != 6.0`).
 auto Checker::CheckableFirst(const E& e) -> bool
 {
-    if (!HasUntypedNumber(e))
+    const auto k_UnboundParam = [&](this const auto& self, const Type& t) -> bool
     {
-        return true;
+        if (t.m_Form == Type::Form::Parameter)
+        {
+            bool active = false;
+            EachNamedParameter(ActiveTypeParameters(m_Program), t.m_Name.Str(),
+                               [&](const GenericParam& p)
+                               {
+                                   if (t.m_ParameterScope.Empty() || p.m_Type.m_ParameterScope == t.m_ParameterScope)
+                                   {
+                                       active = true;
+                                   }
+                               });
+            return !active;
+        }
+        if (t.m_Traits && t.m_Traits->m_Parametric)
+        {
+            auto [_, args] = InstanceParts(t);
+            if (!args || std::ranges::any_of(*args,
+                                             [&](const Type& a)
+                                             {
+                                                 return self(a);
+                                             }))
+            {
+                return true;
+            }
+        }
+        if (t.m_Args)
+        {
+            for (const auto& arg : *t.m_Args)
+            {
+                if (arg.m_Value || self(arg.m_Type))
+                {
+                    return true;
+                }
+            }
+        }
+        if (t.m_Form == Type::Form::Array && t.m_LengthExpr)
+        {
+            return true;
+        }
+        if (t.m_Element && self(*t.m_Element))
+        {
+            return true;
+        }
+        if (t.m_Error && self(*t.m_Error))
+        {
+            return true;
+        }
+        if (t.m_Params)
+        {
+            for (const auto& param : *t.m_Params)
+            {
+                if (self(param))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    const auto k_ConcreteHint = [&](const E& x) -> bool
+    {
+        auto h = Hint(x);
+        if (Aborted())
+        {
+            return false;
+        }
+        return h && !k_UnboundParam(*h);
+    };
+    // FR-889: only unguided untyped literals must wait for a sibling literal (e.g. `1 + 2 == 3.0`,
+    // `id(2) == 2.0`). A literal inside a call/method call with a concrete Hint (like `half(4)` in
+    // `same(half(4)) == 4`) is already typed by that callee, and arithmetic/bitwise binary ops are
+    // typed as soon as one operand has no unguided literal (e.g. `same(half(4)) + 1 == 5`).
+    const auto k_HasUnguidedNumber = [&](this const auto& self, const E& x) -> bool
+    {
+        if (x->m_Kind == Expr::Kind::Float ||
+            (x->m_Kind == Expr::Kind::Integer && x->m_Literal == Expr::Literal::Number) ||
+            x->m_Kind == Expr::Kind::Match)
+        {
+            return true;
+        }
+        if (x->m_Kind == Expr::Kind::Cast)
+        {
+            return false;
+        }
+        if (x->m_Kind == Expr::Kind::Call || x->m_Kind == Expr::Kind::MethodCall)
+        {
+            if (k_ConcreteHint(x))
+            {
+                return false;
+            }
+            if (Aborted())
+            {
+                return true;
+            }
+        }
+        if (x->m_Kind == Expr::Kind::Binary && x->m_Args.size() == 2)
+        {
+            const auto& op = x->m_Text;
+            if (op == "<<" || op == ">>")
+            {
+                return self(x->m_Args[0]);
+            }
+            if (op != "&&" && op != "||" && op != "==" && op != "!=" && op != "<" && op != "<=" && op != ">" &&
+                op != ">=" && op != "??")
+            {
+                return self(x->m_Args[0]) && self(x->m_Args[1]);
+            }
+        }
+        return std::ranges::any_of(x->m_Args,
+                                   [&](const E& a)
+                                   {
+                                       return self(a);
+                                   });
+    };
+    if (!k_HasUnguidedNumber(e))
+    {
+        return !Aborted();
+    }
+    if (Aborted())
+    {
+        return false;
     }
     const Expr* base = e.Get();
     while ((base->m_Kind == Expr::Kind::Member || base->m_Kind == Expr::Kind::Dereference ||

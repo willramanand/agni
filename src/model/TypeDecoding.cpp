@@ -315,6 +315,7 @@ auto DecodeMemoTypeFrom(const Program& program, std::string_view& cur, size_t de
         return Type::FnInterfaceType(std::string(*k_KindSv), std::move(*params), std::move(*res));
     }
     case 'I':
+    case 'J':
     {
         const auto k_IfaceName = TakeLengthPrefixed(cur, k_SummaryEffectStrLimit);
         if (!k_IfaceName || k_IfaceName->empty())
@@ -345,6 +346,7 @@ auto DecodeMemoTypeFrom(const Program& program, std::string_view& cur, size_t de
         }
         Type referent{TypeName(std::string(*k_IfaceName))};
         referent.m_Form = Type::Form::Interface;
+        referent.m_ShareQualified = (k_Tag == 'J');
         return referent;
     }
     default:

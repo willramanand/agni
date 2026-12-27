@@ -178,8 +178,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::net::unix` (31 items, `stdlib/std/net/unix.agni`)
 - `std::net::url` (25 items, `stdlib/std/net/url.agni`)
 - `std::net::wait` (22 items, `stdlib/std/net/wait.agni`)
-- `std::ops` (84 items, `stdlib/std/ops.agni`)
-- `std::option` (2 items, `stdlib/std/option.agni`)
+- `std::ops` (86 items, `stdlib/std/ops.agni`)
+- `std::option` (3 items, `stdlib/std/option.agni`)
 - `std::os` (8 items, `stdlib/std/os.agni`)
 - `std::os::signal` (7 items, `stdlib/std/os/signal.agni`)
 - `std::os::systemd` (6 items, `stdlib/std/os/systemd.agni`)
@@ -275,7 +275,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::time::civil` (102 items, `stdlib/std/time/civil.agni`)
 - `std::time::clock` (17 items, `stdlib/std/time/clock.agni`)
 - `std::time::duration` (21 items, `stdlib/std/time/duration.agni`)
-- `std::time::instant` (8 items, `stdlib/std/time/instant.agni`)
+- `std::time::instant` (9 items, `stdlib/std/time/instant.agni`)
 - `std::time::system` (50 items, `stdlib/std/time/system.agni`)
 - `std::time::zone` (13 items, `stdlib/std/time/zone.agni`)
 - `std::time::zone::tzdb` (5 items, `stdlib/std/time/zone/tzdb.agni`)
@@ -5260,6 +5260,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `BitNot` | interface | `pub interface BitNot` | Unary `~a`. |
 | `Eq` | interface | `pub interface Eq<Rhs = Self>` | `a == b` and `a != b` (`!=` is `!a.eq(&b)`). |
 | `sv::StringView.eq` | fn | `pub fn sv::StringView.eq(other: &sv::StringView): bool` | `a == b` on borrowed text views: byte equality (no normalization, spec section 10). |
+| `Option.eq` | fn | `pub fn Option<linear ref T: Eq>.eq(other: &Self): bool` | `a == b` on optionals: `null` equals `null`, present values compare via `T.eq`. |
+| `Slice` | fn | `pub fn Slice<T: Eq>::Eq.eq(other: &Self): bool` | Element-wise equality for shared slices (length first, then elements in index order). |
 | `Ordering:` | enum | `pub enum Ordering: Eq, Copy, Clone` | The result of `Order.compare`: how the receiver sorts against the other value. |
 | `Ordering.eq` | fn | `pub fn Ordering.eq(other: &Ordering): bool` | `x == y` on two orderings. |
 | `Deref` | interface | `pub interface Deref` | Shared dereference target contract: returns `&Self::Target` borrowed from `self`. |
@@ -5337,6 +5339,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 |---|---|---|---|
 | `Option.is_some` | fn | `pub fn Option.is_some(): bool` | `true` if `self` holds a value (`*self != null`). |
 | `Option.is_none` | fn | `pub fn Option.is_none(): bool` | `true` if `self` is `null` (`*self == null`). |
+| `Option.contains` | fn | `pub fn Option<ref T: ops::Eq>.contains(value: &T): bool` | `true` if `self` holds a value equal to `*value` (borrows both operands). |
 
 ## `std::os`
 
@@ -7715,11 +7718,12 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 
 | Item | Kind | Signature | Doc |
 |---|---|---|---|
-| `Instant:` | struct | `pub struct Instant: ops::Eq, ops::Order, hash::Hash, Copy, Plain` | A measurement of a monotonically non-decreasing clock, useful for elapsed intervals and benchmarks. |
+| `Instant:` | struct | `pub struct Instant: ops::Eq, ops::Order, ops::Add<Duration>, ops::Sub<Duration>, hash::Hash, Copy, Plain` | A measurement of a monotonically non-decreasing clock, useful for elapsed intervals and benchmarks. |
 | `Instant::now` | fn | `pub fn Instant::now(): Instant` | Returns an `Instant` corresponding to "now". |
 | `Instant.elapsed` | fn | `pub fn Instant.elapsed(): Duration` | Returns the elapsed `Duration` since `self` was captured. |
 | `Instant.duration_since` | fn | `pub fn Instant.duration_since(earlier: Instant): Duration` | Returns the `Duration` elapsed from `earlier` to `self`, saturating at zero if `self < earlier`. |
 | `Instant.checked_add` | fn | `pub fn Instant.checked_add(duration: Duration): Instant?` | Returns `self + duration`, or `null` if the underlying nanosecond timestamp overflows. |
+| `Instant.checked_sub` | fn | `pub fn Instant.checked_sub(duration: Duration): Instant?` | Returns `self - duration`, or `null` if the underlying nanosecond timestamp underflows. |
 | `Instant.eq` | fn | `pub fn Instant.eq(other: &Instant): bool` | Equality check between two instants. |
 | `Instant.compare` | fn | `pub fn Instant.compare(other: &Self): ops::Ordering` | Ordering comparison between two instants. |
 | `Instant.hash` | fn | `pub fn Instant.hash(state: &mut hash::SipHash13)` | Feeds the instant's internal nanosecond timestamp into `state`. |

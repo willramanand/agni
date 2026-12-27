@@ -31,6 +31,28 @@ Think of borrowing as **checked temporary access** governed by four simple rules
 | Partial `self` borrow in methods | Pass member pointers manually | Pass member refs manually | Free fn or split struct fields | Inferred in-module; `self: &mut T.{f, &g}` on `pub fn` |
 | Arena / disjoint mutability | Manual arena + raw pointers | Manual | `split_at_mut` / `RefCell` / unsafe | `Arena.create`, `SliceMut.split_*_mut`, `SliceMut.from_raw_parts_split` |
 
+## Loan conflict lattice and path-disjointness
+
+At every CFG point, each active loan on a place carries a permission (`Shared` or `Exclusive`) and a liveness mode (`Definite` or `Maybe`). Accesses conflict according to this lattice:
+
+| Existing loan \ Access | Read / `&T` | Write / `&mut T` | Move out | Reassign whole place |
+|---|---|---|---|---|
+| None | Allowed | Allowed | Allowed | Allowed |
+| `Shared` (`&T`) | Allowed | `E0202` | `E0202` | `E0202` |
+| `Exclusive` (`&mut T`) | `E0202` | `E0202` | `E0202` | `E0202` |
+| `Maybe` `Shared` | Allowed | `E0202` ("may conflict") | `E0202` | `E0202` |
+| `Maybe` `Exclusive` | `E0202` ("may conflict") | `E0202` | `E0202` | `E0202` |
+
+- **Path-disjointness:** Two field projections overlap iff one path is a prefix of the other (`s` overlaps `s.a`; `s.a` and `s.b` are disjoint). Array indices are conservative: `&mut a[i]` loans `a` as a whole for borrow checking (use `SliceMut.split_*_mut` for disjoint slices).
+- **NLL / last-use loan release:** A loan ends immediately after the last transitive use of any binding holding it—except for types with `drop fn` (or generic `T` / `ref T` that may drop), whose loans extend to scope exit or move.
+
+## Provenance graph, `from` clauses, and `StorePlan`
+
+- **`from` provenance defaults:** Methods and sync interface requirements with a borrowed `self` default to `from self`. Free functions with one borrowed input default to that input; with two or more borrowed inputs they default to the **union** of all borrowed inputs. Writing `from` matching the default emits `W0933`.
+- **Multi-source contract:** `from a, b` requires the callee body to return only loans derived from `a` or `b`, and forces callers to keep **both** `a` and `b` loaned until the returned borrow's last use. Field-path narrowing (`from self.text`) accepts exactly one source (`E0204` if combined with a list).
+- **`StorePlan` soundness for `<ref T>`:** From a function's signature alone, the compiler builds a `StorePlan` listing, for each `&mut` parameter whose referent is or mentions a `<ref T>` parameter (or an `Fn`-family bound, which implies `ref`), every other parameter that may deliver a `T`. At each call site, stores into a local `&mut` extend the local's loans, while stores through a parameter `&mut` must stay within the loans its referent already holds (`E0204`).
+- **Non-`ref` associated projections:** Owned associated projections (such as `P.Api` for plain `type Api;`) cannot hold borrows, so `StorePlan` excludes them as delivery or destination sources for `P`. Async `.Op` projections remain conservative because an operation frame may capture `ref Self`.
+
 ## Shared and exclusive references
 
 - `&x` makes a shared reference `&T`: read-only, any number may exist at once.
@@ -1208,5 +1230,11 @@ fn main(): i32 {
 
 | Code | Meaning |
 |---|---|
+| `E0202` | Access or move conflicts (or may conflict) with a live shared or exclusive loan |
+| `E0204` | Dangling reference, `from` contract violation, or invalid borrowed store (`StorePlan` / `&mut` field) |
+| `E0207` | Borrowed type (`&T`, view, `ref struct`, `ref enum`) placed in ordinary struct/enum, `own`, `new`, or global; `ref struct` with C layout or self/ref-struct reference |
 | `E0212` | Ambiguous returned borrow in the diagnostic index (resolved by union default on multi-input free functions) |
-| `W0933` | Redundant `from` clause that matches the default borrowed source |
+| `E0213` | Borrowed argument passed to a non-`ref` generic parameter (declare `<ref T>`) |
+| `E0902` | Analysis limit on nested references (e.g. `(&View)?`, `(&View)[1]`, returning `&mut View`, or moving through nested `&mut`) |
+| `W0929` | Lint: `pub fn` field-scoped receiver view `.{...}` wider than body usage |
+| `W0933` | Lint: redundant `from` clause matching the default borrowed source |

@@ -462,6 +462,10 @@ struct RvMethodWalk
                     WalkExpr(*a, false);
                 }
             }
+            if (e.m_UpdateBase)
+            {
+                WalkExpr(*e.m_UpdateBase, false);
+            }
             for (const auto& arm : e.m_Arms)
             {
                 if (arm->m_Guard)

@@ -236,7 +236,56 @@ auto Checker::MethodCallHint(Type cur, const std::string& method, const TypeArgu
         }
         if (callee)
         {
-            return *callee->m_Type.m_Element; // D-CI3-2: a call through a fn-pointer field
+            // D-CI3-2 / FR-705: a call through a callable struct/tuple field.
+            Type ft = callee->m_Type;
+            while ((ft.Reference() || (ft.m_Form == Type::Form::Owner && !ft.OwnedClosure())) && ft.m_Element)
+            {
+                ft = *ft.m_Element;
+            }
+            if (ft.FnPointer() && ft.m_Element)
+            {
+                return *ft.m_Element;
+            }
+            if (const auto* bound = FnBounded(ft); bound && bound->m_FnSignature && bound->m_FnSignature->m_Element)
+            {
+                return *bound->m_FnSignature->m_Element;
+            }
+            if (ft.FnInterface() && ft.m_Element)
+            {
+                return *ft.m_Element;
+            }
+            if (ft.OwnedClosure() && ft.m_Element && ft.m_Element->FnInterface() && ft.m_Element->m_Element)
+            {
+                return *ft.m_Element->m_Element;
+            }
+            if (ft.m_Form == Type::Form::Named && m_Program.m_Structures)
+            {
+                if (const auto k_S = m_Program.m_Structures->find(ft.m_Name);
+                    k_S != m_Program.m_Structures->end() && k_S->second && k_S->second->m_Closure)
+                {
+                    const Function& fn = *k_S->second->m_Closure;
+                    if (fn.m_AsyncFunction || fn.m_Result.m_Name.Empty())
+                    {
+                        return {};
+                    }
+                    if (!fn.m_Generics.empty() && k_S->second->m_InstanceArgs.size() == fn.m_Generics.size())
+                    {
+                        Bindings bound(fn.m_Generics.size());
+                        for (size_t i = 0; i < fn.m_Generics.size(); ++i)
+                        {
+                            bound[i] = k_S->second->m_InstanceArgs[i];
+                        }
+                        auto out = Substitute(fn, fn.m_Result, bound);
+                        return Aborted() ? std::nullopt : std::optional<Type>{std::move(out)};
+                    }
+                    if (NeedsSubstitution(fn.m_Result))
+                    {
+                        return {};
+                    }
+                    return fn.m_Result;
+                }
+            }
+            return {};
         }
         if (step >= k_MaxDerefSteps)
         {

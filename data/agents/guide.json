@@ -1,0 +1,587 @@
+{
+  "aliases": {
+    "c": "interop",
+    "enums": "optionals",
+    "ffi": "interop",
+    "generics_inference": "inference",
+    "interfaces": "methods",
+    "legacy": "migration",
+    "lifetimes": "borrowing",
+    "move": "ownership",
+    "result": "errors",
+    "str": "strings",
+    "string": "strings",
+    "tasks": "async",
+    "tests": "testing",
+    "traits": "methods",
+    "vec": "collections"
+  },
+  "root": {
+    "rules": [
+      "Use `: ReturnType`, `let` (immutable), `var` (mutable), and explicit `return` or `=> expr`.",
+      "Mode 2026 is default: `Type::create()`, `Enum::variant`, `struct S: I`, implicit `fn`/`mut fn`/`move fn` receivers.",
+      "Use `struct S: I` + module-scope `fn S.m()`, never Rust `impl I for S`.",
+      "Errors use `fails E`, `ok(v)`/`err(e)`, `wraps`, and prefix `try f()` (never postfix `?`).",
+      "Move types require explicit `move` on transfer; return owned bindings directly without redundant `move`.",
+      "Returned borrows declare sources with `from a` / `from a, b`; store refs only in `ref struct`/`ref enum`.",
+      "Use `T?`, `null`, `if let`, `??`; do not `match` on optionals.",
+      "Prefer explicit `fn(x: T): R => ...` closures; never emit generic `_` placeholders.",
+      "Trailing constant defaults apply to direct calls only; no named arguments."
+    ],
+    "summary": "Value-oriented systems language with explicit return, ownership/borrowing (`own`/`move`/`from`), `fails`/`try` errors, and flat `fn T.m` methods.",
+    "title": "Agni Agent Guide (language = \"2026\" default)",
+    "topics": [
+      "basics",
+      "modules",
+      "methods",
+      "errors",
+      "optionals",
+      "ownership",
+      "borrowing",
+      "linear",
+      "collections",
+      "strings",
+      "generics",
+      "async",
+      "interop",
+      "testing",
+      "defaults",
+      "inference",
+      "delegation",
+      "migration"
+    ],
+    "workflow": [
+      "agni check FILE.agni --format json",
+      "agni explain E0205",
+      "agni capabilities --format json",
+      "agni fix --migrate=oo-syntax --dry-run"
+    ]
+  },
+  "schema_version": "1.0",
+  "topics": [
+    {
+      "capability_ids": [
+        "scalar_functions",
+        "if"
+      ],
+      "example_ids": [
+        "basics/functions",
+        "basics/mode-2026",
+        "negative/tail-return"
+      ],
+      "id": "basics",
+      "idiom": "fn add(a: i32, b: i32): i32 => a + b;\nvar total = add(40, 2);\nreturn total;",
+      "manual_links": [
+        "docs/manual/01-tour.md",
+        "docs/manual/03-types.md"
+      ],
+      "mistake": "Implicit tail return (`a + b` without `return`) is E0003; write `return a + b;` or `=> a + b;`.",
+      "modes": {
+        "2026": "language = \"2026\" is default: `fn T::create()`, `Enum::variant`, implicit receivers, field shorthand.",
+        "legacy": "language = \"legacy\": `fn T.create()`, `Enum.variant`, explicit `self: &Self`, `struct S impl I`."
+      },
+      "related_topics": [
+        "methods",
+        "migration",
+        "inference"
+      ],
+      "summary": "Write `: ReturnType`, `let` for immutable bindings, `var` for mutable ones, and explicit `return` or `=> expr`.",
+      "title": "Functions, let/var, and explicit return"
+    },
+    {
+      "capability_ids": [
+        "local_modules",
+        "target_conditions"
+      ],
+      "example_ids": [
+        "modules/reexports"
+      ],
+      "id": "modules",
+      "idiom": "module geo;\npub import geo::shapes::area;",
+      "manual_links": [
+        "docs/manual/10-modules.md",
+        "docs/manual/12-targets.md"
+      ],
+      "mistake": "Missing or mismatched `module` path fails with E0110/E0112; import a module or symbol explicitly.",
+      "modes": {},
+      "related_topics": [
+        "basics",
+        "testing"
+      ],
+      "summary": "Start every file with `module a::b;` matching its path under the module root; use `pub import` to re-export.",
+      "title": "Modules, imports, and re-exports"
+    },
+    {
+      "capability_ids": [
+        "native_methods",
+        "interfaces",
+        "value_structs"
+      ],
+      "example_ids": [
+        "methods/interfaces",
+        "methods/unsafe-interface",
+        "negative/impl-block"
+      ],
+      "id": "methods",
+      "idiom": "struct Square: Shape { side: i32; }\nfn Square::create(side: i32): Square => Square { side };\nfn Square.area(): i32 => self.side * self.side;",
+      "manual_links": [
+        "docs/manual/04-structs-methods.md",
+        "docs/manual/16-operators.md"
+      ],
+      "mistake": "Rust `impl I for T {}` and `unsafe impl I for T {}` are E0003; use `struct T: I` or `struct T: unsafe I`.",
+      "modes": {
+        "2026": "`struct S: I`, `fn S::make()`, implicit `fn`/`mut fn`/`move fn` receivers; keep `impl` on backed/C/conditional/foreign conformances.",
+        "legacy": "`struct S impl I`, `fn S.make()`, explicit `self: &Self` / `&mut Self` / `Self`."
+      },
+      "related_topics": [
+        "delegation",
+        "generics",
+        "defaults",
+        "migration"
+      ],
+      "summary": "Declare conformance on the type head (`struct T: I`) and define flat module-scope `fn`/`mut fn`/`move fn` methods.",
+      "title": "Structs, methods, and interfaces"
+    },
+    {
+      "capability_ids": [
+        "typed_results",
+        "borrowed_result_handling"
+      ],
+      "example_ids": [
+        "errors/fails-try",
+        "errors/basics",
+        "errors/wraps",
+        "errors/inspect-borrowed",
+        "errors/borrowed-results-file",
+        "negative/postfix-question",
+        "negative/unhandled-result",
+        "negative/try-outside-fallible",
+        "negative/duplicate-wraps",
+        "negative/defer-try"
+      ],
+      "id": "errors",
+      "idiom": "fn load(n: i32): i32 fails LoadError {\n    let v = try parse(n);\n    return ok(v + 2);\n}",
+      "manual_links": [
+        "docs/manual/09-errors.md"
+      ],
+      "mistake": "Postfix `f()?` is E0003; write prefix `try f()`. Unhandled results are E0301; bare `return v;` is E0102.",
+      "modes": {},
+      "related_topics": [
+        "optionals",
+        "ownership",
+        "linear"
+      ],
+      "summary": "Return `T fails E` with `ok(v)`/`err(e)` and propagate with prefix `try`. Wrap child errors using `variant wraps ChildError`.",
+      "title": "Fallible calls with fails and try"
+    },
+    {
+      "capability_ids": [
+        "optional_values",
+        "tagged_enums",
+        "value_match_block_arms"
+      ],
+      "example_ids": [
+        "optionals/control-defer",
+        "optionals/borrowed-enums-file",
+        "ownership/defer-order"
+      ],
+      "id": "optionals",
+      "idiom": "if let v = find(true) { total += v; }\nlet fallback = find(false) ?? 1;\nmatch e { .quit => 0, .damage { amount } => amount }",
+      "manual_links": [
+        "docs/manual/08-optionals-enums.md",
+        "docs/manual/07-cleanup.md"
+      ],
+      "mistake": "`match` on optionals is unsupported (E0003); use `if let` or `??`.",
+      "modes": {
+        "2026": "Construct variants with `Enum::variant`; pattern-match with `.variant`.",
+        "legacy": "Construct variants with `Enum.variant`; pattern-match with `.variant`."
+      },
+      "related_topics": [
+        "errors",
+        "borrowing",
+        "ownership"
+      ],
+      "summary": "Use `T?` with `null`, `if let`, and `??`; match tagged enums exhaustively with `.variant` arms; register cleanup with `defer`.",
+      "title": "Optionals, enums, match, and defer"
+    },
+    {
+      "capability_ids": [
+        "owning_allocations",
+        "automatic_cleanup"
+      ],
+      "example_ids": [
+        "ownership/move-transfer",
+        "ownership/basics",
+        "ownership/return-field",
+        "ownership/partial-move",
+        "ownership/destructor",
+        "ownership/defer-order",
+        "ownership/ownership-file",
+        "negative/implicit-move",
+        "negative/use-after-move",
+        "negative/maybe-moved"
+      ],
+      "id": "ownership",
+      "idiom": "let c = new Counter { value: 42 };\nlet moved = move c;\nreturn consume(move moved);",
+      "manual_links": [
+        "docs/manual/05-ownership.md",
+        "docs/manual/07-cleanup.md"
+      ],
+      "mistake": "Omitting `move` on a move-type binding assignment or call is E0205; using a moved binding is E0201.",
+      "modes": {},
+      "related_topics": [
+        "borrowing",
+        "linear",
+        "errors"
+      ],
+      "summary": "Allocate owned values with `new T { .. }`, pass/assign move types with explicit `move`, and clean up via `drop fn T(self: &mut T)`.",
+      "title": "Ownership: own, new, move, and drop"
+    },
+    {
+      "capability_ids": [
+        "shared_references",
+        "returned_borrows",
+        "ref_structs"
+      ],
+      "example_ids": [
+        "borrowing/returned-view",
+        "borrowing/basics",
+        "borrowing/from-input",
+        "borrowing/two-sources",
+        "borrowing/ref-struct",
+        "borrowing/ref-generic-param",
+        "borrowing/returned-borrows-file",
+        "negative/borrow-conflict",
+        "negative/dangling-borrow",
+        "negative/ref-struct-storage",
+        "negative/plain-generic-borrow"
+      ],
+      "id": "borrowing",
+      "idiom": "fn pricier(a: &Item, b: &Item): &Item from a, b {\n    return if (a.cost > b.cost) a else b;\n}",
+      "manual_links": [
+        "docs/manual/06-borrowing.md"
+      ],
+      "mistake": "Returning a local borrow or wrong source is E0204; conflicting live loan access is E0202; `&T` in an ordinary struct is E0207.",
+      "modes": {},
+      "related_topics": [
+        "ownership",
+        "generics",
+        "async"
+      ],
+      "summary": "Use `from a` / `from a, b` to name returned borrow sources instead of lifetimes; store references by value only in `ref struct`/`ref enum`.",
+      "title": "Borrows, from clauses, and ref struct"
+    },
+    {
+      "capability_ids": [
+        "linear_types"
+      ],
+      "example_ids": [
+        "linear/must-consume",
+        "linear/rollback-commit",
+        "negative/linear-unconsumed",
+        "negative/async-linear-no-drop"
+      ],
+      "id": "linear",
+      "idiom": "linear struct Txn { amount: u32; }\nmove fn Txn.commit(ledger: &mut Ledger) { ledger.total += self.amount; }",
+      "manual_links": [
+        "docs/manual/07-cleanup.md",
+        "docs/manual/26-async.md"
+      ],
+      "mistake": "Letting a live linear value exit scope unconsumed is E0208; async frames holding a linear value need a rollback `drop fn`.",
+      "modes": {},
+      "related_topics": [
+        "ownership",
+        "errors",
+        "async"
+      ],
+      "summary": "Mark must-use obligations `linear struct`; consume them on every normal exit, while error exits run normal cleanup.",
+      "title": "Linear types that must be consumed"
+    },
+    {
+      "capability_ids": [
+        "allocators",
+        "fixed_arrays"
+      ],
+      "example_ids": [
+        "collections/array-list",
+        "collections/lists-basics",
+        "collections/owned-elements",
+        "collections/try-push",
+        "collections/hash-map",
+        "collections/hash-set",
+        "negative/borrow-across-push"
+      ],
+      "id": "collections",
+      "idiom": "var xs = ArrayList<i32>::new();\ntry xs.try_push(42);\nlet last = xs.pop() ?? 0;",
+      "manual_links": [
+        "docs/manual/19-collections.md",
+        "docs/manual/11-arrays-views.md"
+      ],
+      "mistake": "Holding an element borrow across `xs.push(...)` is E0202 because growth may reallocate.",
+      "modes": {
+        "2026": "Construct with `ArrayList<i32>::new()`, `Arena::new(...)`.",
+        "legacy": "Construct with `ArrayList<i32>.new()`, `Arena.new(...)`."
+      },
+      "related_topics": [
+        "strings",
+        "ownership",
+        "borrowing",
+        "errors"
+      ],
+      "summary": "Use `std::collection::ArrayList<T>`, `HashMap`, `HashSet`, `Slice<T>`/`SliceMut<T>`, `params values: Slice<T>`, and `Arena`.",
+      "title": "Collections, slices, params, and arenas"
+    },
+    {
+      "capability_ids": [
+        "text_views",
+        "owned_text"
+      ],
+      "example_ids": [
+        "strings/string-views",
+        "strings/owned-string",
+        "collections/array-list"
+      ],
+      "id": "strings",
+      "idiom": "import std::string::String;\nlet name = String::from(\"abc\");\nlet bytes = name.as_view().bytes();",
+      "manual_links": [
+        "docs/manual/03-types.md"
+      ],
+      "mistake": "Rust `str` is not a type name; use `StringView` (borrowed UTF-8) or `std::string::String` (owned).",
+      "modes": {},
+      "related_topics": [
+        "collections",
+        "borrowing",
+        "ownership"
+      ],
+      "summary": "String literals are UTF-8 `StringView`; import `std::string::String` for owned heap text and `std::string::StringView` to name views.",
+      "title": "StringView and owned std::string::String"
+    },
+    {
+      "capability_ids": [
+        "generic_functions",
+        "const_generics",
+        "anonymous_functions"
+      ],
+      "example_ids": [
+        "generics/associated-types",
+        "closures/fn-bounds",
+        "methods/interfaces",
+        "borrowing/ref-generic-param",
+        "negative/plain-generic-borrow"
+      ],
+      "id": "generics",
+      "idiom": "fn apply<F: Fn(i32): i32>(f: F, x: i32): i32 => f(x);\nlet add = fn(v: i32): i32 => v + 1;",
+      "manual_links": [
+        "docs/manual/04-structs-methods.md",
+        "docs/manual/18-closures.md"
+      ],
+      "mistake": "Repeating owner generic parameters (`fn S.get<T>()`) is E0101; methods already inherit `S<T>`'s type parameters.",
+      "modes": {
+        "2026": "Call receiver-less requirements with `T::make(x)` and explicit associated types `type Counter::Item = T;`.",
+        "legacy": "Legacy mode used `T.make(x)` and `type Counter.Item = T;`."
+      },
+      "related_topics": [
+        "methods",
+        "inference",
+        "borrowing",
+        "defaults"
+      ],
+      "summary": "Bound generics with `T: Interface`, pass `ref T` when borrows are allowed, and prefer explicit `fn(x: T): R => ...` closures.",
+      "title": "Generics, associated types, and closures"
+    },
+    {
+      "capability_ids": [
+        "async_functions"
+      ],
+      "example_ids": [
+        "async/async-fn",
+        "async/frame-borrow",
+        "negative/await-in-sync",
+        "negative/await-non-operation",
+        "negative/pin-move",
+        "negative/guard-across-await",
+        "negative/async-linear-no-drop"
+      ],
+      "id": "async",
+      "idiom": "async fn work(x: i32): i32 {\n    let v = await step(x);\n    return v + 1;\n}",
+      "manual_links": [
+        "docs/manual/26-async.md"
+      ],
+      "mistake": "`await` outside `async fn` is E0920; moving pinned state is E0211; holding a guard across `await` is E0923.",
+      "modes": {},
+      "related_topics": [
+        "borrowing",
+        "linear",
+        "ownership"
+      ],
+      "summary": "Declare `async fn`, suspend with `await`, and keep non-awaitable guards (`@task::not_across_await`) out of suspension points.",
+      "title": "Async functions, pinning, and cancellation"
+    },
+    {
+      "capability_ids": [
+        "c_abi",
+        "raw_pointers",
+        "binding_generation"
+      ],
+      "example_ids": [
+        "interop/unsafe-c",
+        "methods/unsafe-interface"
+      ],
+      "id": "interop",
+      "idiom": "@link::name(\"abs\")\nextern C fn c_abs(x: c_int): c_int;\nunsafe { let r = c_abs(-4); }",
+      "manual_links": [
+        "docs/manual/14-unsafe-raw-memory.md",
+        "docs/manual/17-c-interop.md"
+      ],
+      "mistake": "Calling `unsafe fn` or dereferencing `T*` outside `unsafe { }` is E0830; `&raw` on a non-place is E0836.",
+      "modes": {},
+      "related_topics": [
+        "methods",
+        "ownership"
+      ],
+      "summary": "Isolate raw pointer derefs and `extern C fn` calls in `unsafe { }`; take raw addresses with `&raw mut x`.",
+      "title": "Unsafe code, raw pointers, and C interop"
+    },
+    {
+      "capability_ids": [
+        "packages",
+        "json_diagnostics"
+      ],
+      "example_ids": [
+        "testing/unit-tests",
+        "testing/smoke-program"
+      ],
+      "id": "testing",
+      "idiom": "test \"adds\" {\n    assert(add(1, 2) == 3);\n}",
+      "manual_links": [
+        "docs/manual/02-toolchain.md"
+      ],
+      "mistake": "Duplicate test names in one module fail with E0880; `agni test` runs both unit tests and `tests/*.agni` programs.",
+      "modes": {},
+      "related_topics": [
+        "basics",
+        "modules"
+      ],
+      "summary": "Write inline `test \"name\" { assert(...); }` blocks (or `panics P0001`) alongside code; run everything with `agni test`.",
+      "title": "Unit tests, panic tests, and test programs"
+    },
+    {
+      "capability_ids": [
+        "native_methods",
+        "scalar_functions"
+      ],
+      "example_ids": [
+        "defaults/direct-and-indirect",
+        "defaults/trailing-constants",
+        "basics/mode-2026"
+      ],
+      "id": "defaults",
+      "idiom": "fn in_range(value: i32, low: i32 = 0, high: i32 = 100): bool => value >= low && value <= high;\nlet f: fn(i32, i32, i32): bool = in_range;",
+      "manual_links": [
+        "docs/manual/04-structs-methods.md"
+      ],
+      "mistake": "Function values, callbacks, and interface requirements require full arity (short pointer type is E0102).",
+      "modes": {
+        "2026": "Trailing constant defaults supported on functions and inherent methods (direct calls only).",
+        "legacy": "Defaults are a 2026 language feature."
+      },
+      "related_topics": [
+        "methods",
+        "generics",
+        "inference"
+      ],
+      "summary": "Functions and inherent methods may supply trailing constant defaults for direct calls only; no named arguments exist.",
+      "title": "Trailing constant parameter defaults"
+    },
+    {
+      "capability_ids": [
+        "generic_functions",
+        "value_structs",
+        "anonymous_functions"
+      ],
+      "example_ids": [
+        "inference/contextual-wrappers",
+        "basics/mode-2026",
+        "defaults/direct-and-indirect"
+      ],
+      "id": "inference",
+      "idiom": "fn Point::create(x: i32, y: i32): Point => Point { x, y };\nlet origin: Point = .create(100, 0);",
+      "manual_links": [
+        "docs/manual/04-structs-methods.md",
+        "docs/manual/18-closures.md"
+      ],
+      "mistake": "Do not recommend generic `_` placeholders in type or call slots; keep explicit `fn(...)` closures portable.",
+      "modes": {
+        "2026": "Contextual `.create(...)` calls, `Point { x, y }` shorthand, and bidirectional generic inference.",
+        "legacy": "Write explicit `Point { x: x, y: y }` and `Point.create(...)`."
+      },
+      "related_topics": [
+        "basics",
+        "generics",
+        "delegation",
+        "defaults"
+      ],
+      "summary": "Omit redundant type arguments, use `Point { x, y }` field shorthand, and write `.create(v)` when expected type is known.",
+      "title": "Contextual inference and struct shorthand"
+    },
+    {
+      "capability_ids": [
+        "interfaces",
+        "native_methods"
+      ],
+      "example_ids": [
+        "delegation/field-forward",
+        "inference/contextual-wrappers",
+        "basics/mode-2026"
+      ],
+      "id": "delegation",
+      "idiom": "interface Living: Damageable, Healable {}\nstruct Player: Living(health) { health: Health; }",
+      "manual_links": [
+        "docs/manual/04-structs-methods.md"
+      ],
+      "mistake": "Do not use `+` or field delegation inside an `interface` parent list; use comma-separated super-interfaces.",
+      "modes": {
+        "2026": "Direct composition `:` and field delegation `I(field)` with optional method overrides.",
+        "legacy": "Legacy mode requires manual forwarding methods and standalone `impl` statements."
+      },
+      "related_topics": [
+        "methods",
+        "inference",
+        "migration"
+      ],
+      "summary": "Compose super-interfaces with `interface Living: Damageable, Healable` and forward conformance via `struct Player: Living(health)`.",
+      "title": "Interface composition and field delegation"
+    },
+    {
+      "capability_ids": [
+        "formatter",
+        "native_methods",
+        "interfaces"
+      ],
+      "example_ids": [
+        "basics/mode-2026",
+        "delegation/field-forward",
+        "inference/contextual-wrappers"
+      ],
+      "id": "migration",
+      "idiom": "agni fix --migrate=oo-syntax --dry-run\nagni fix --migrate=oo-syntax --apply\nagni fmt && agni check && agni test",
+      "manual_links": [
+        "docs/manual/04-structs-methods.md",
+        "docs/manual/02-toolchain.md"
+      ],
+      "mistake": "Keep explicit receivers for `pin self`, `drop fn`, field-scoped views, and `impl` for backed/C/conditional conformances.",
+      "modes": {
+        "2026": "Default mode: `::` type access, `struct S: I`, implicit receivers, `Point { x, y }`, `.create(...)`.",
+        "legacy": "Opt in temporarily via `language = \"legacy\"` in `agni.toml` or `--language=legacy` on CLI."
+      },
+      "related_topics": [
+        "basics",
+        "methods",
+        "delegation",
+        "defaults"
+      ],
+      "summary": "Preview mechanical rewrites with `agni fix --migrate=oo-syntax --dry-run`, apply with `--apply`, then run `fmt`/`check`/`test`.",
+      "title": "Migrating legacy code to language = \"2026\""
+    }
+  ]
+}

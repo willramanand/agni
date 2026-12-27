@@ -101,6 +101,10 @@ void AppendCanonicalType(const Type& t, std::string& out)
         AppendUnsigned(out, t.m_Name.Size());
         out.push_back(':');
         out.append(t.m_Name.Str());
+        if (t.m_Form == Type::Form::Interface && t.m_ShareQualified)
+        {
+            out.append("+S", 2);
+        }
     }
     if (t.m_Params)
     { // the parameter types themselves, not only their display
@@ -223,6 +227,10 @@ void AppendStructuralLayout(const Program& program, const Type& t, std::vector<s
     case Type::Form::Interface:
         out.append("iface:", 6);
         out.append(t.m_Name.Str());
+        if (t.m_ShareQualified)
+        {
+            out.append("+Share", 6);
+        }
         return;
     case Type::Form::Parameter:
         out.append("param:", 6);

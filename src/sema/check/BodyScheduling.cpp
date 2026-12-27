@@ -344,6 +344,10 @@ void Checker::RunSerialPrefix(bool executable)
                 return true;
             }
         }
+        if (ex.m_UpdateBase && selfExpr(selfExpr, *ex.m_UpdateBase))
+        {
+            return true;
+        }
         for (const auto& arm : ex.m_Arms)
         {
             for (const E* p : {&arm->m_Guard, &arm->m_Expr})
@@ -609,6 +613,10 @@ void Checker::RunSerialPrefix(bool executable)
         for (auto& a : ex->m_Args)
         {
             selfEx(selfEx, a);
+        }
+        if (ex->m_UpdateBase)
+        {
+            selfEx(selfEx, ex->m_UpdateBase);
         }
         for (auto& arm : ex->m_Arms)
         {

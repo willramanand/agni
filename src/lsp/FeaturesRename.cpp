@@ -444,6 +444,10 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                 {
                     exprs.push_back(e->m_Count.get());
                 }
+                if (e->m_UpdateBase)
+                {
+                    exprs.push_back(e->m_UpdateBase.Get());
+                }
                 for (const auto& arg : e->m_Args)
                 {
                     if (arg)
@@ -1001,6 +1005,10 @@ auto Server::Rename(Document& document, const Json& params) -> Json
                         if (e->m_Count)
                         {
                             stack.push_back(e->m_Count.get());
+                        }
+                        if (e->m_UpdateBase)
+                        {
+                            stack.push_back(e->m_UpdateBase.Get());
                         }
                         for (const auto& arg : e->m_Args)
                         {

@@ -21,14 +21,28 @@ If you are newer to systems languages, keep four core ideas in mind:
 
 ## Scalar types
 
-| Type | Meaning |
-|---|---|
-| `i8` `i16` `i32` `i64` `i128` | signed integers, two's complement |
-| `u8` `u16` `u32` `u64` `u128` | unsigned integers |
-| `isize` `usize` | pointer-width integers (64-bit on every target today) |
-| `f32` `f64` | IEEE binary floating point |
-| `bool` | `true` / `false`; not an integer |
-| `void` | No result |
+| Type | Size (bytes) | Align (bytes) | Representation & range |
+|---|---|---|---|
+| `i8` | 1 | 1 | two's complement signed, `-128..=127` |
+| `i16` | 2 | 2 | two's complement signed, `-32_768..=32_767` |
+| `i32` | 4 | 4 | two's complement signed, `-2^31..=2^31-1` |
+| `i64` | 8 | 8 | two's complement signed, `-2^63..=2^63-1` |
+| `i128` | 16 | 16 | two's complement signed, `-2^127..=2^127-1` |
+| `u8` | 1 | 1 | unsigned, `0..=255` |
+| `u16` | 2 | 2 | unsigned, `0..=65_535` |
+| `u32` | 4 | 4 | unsigned, `0..=2^32-1` |
+| `u64` | 8 | 8 | unsigned, `0..=2^64-1` |
+| `u128` | 16 | 16 | unsigned, `0..=2^128-1` |
+| `isize` | target ptr (8 on 64-bit) | target ptr (8) | pointer-width signed integer |
+| `usize` | target ptr (8 on 64-bit) | target ptr (8) | pointer-width unsigned integer |
+| `f16` | 2 | 2 | IEEE 754 binary16 storage float (max `65504`, ops widen via `f32`) |
+| `bf16` | 2 | 2 | bfloat16 storage float (`f32` exponent range, 8-bit significand) |
+| `f32` | 4 | 4 | IEEE 754 binary32 |
+| `f64` | 8 | 8 | IEEE 754 binary64 |
+| `bool` | 1 | 1 | `0` (`false`) or `1` (`true`); never an integer |
+| `char` | 4 | 4 | `u32` holding one Unicode scalar (`0..=0x10FFFF`, excluding `0xD800..=0xDFFF`) |
+| `void` | 0 | 1 | unit / no result (valid return/generic result; not a struct field) |
+| `never` | uninhabited | — | diverging return type only (`E0815` if reachable exit exists) |
 
 A function or closure can return `void`, including through a generic result type. A struct field
 needs a value. It can hold a pointer of type `void*` or a function of type `fn(): void`.
@@ -173,6 +187,14 @@ fn main(): i32 {
 }
 ```
 
+### Literal inference and sibling typing (`FR-889`)
+
+When checking binary comparisons and arithmetic containing untyped numeric literals:
+
+1. **Expected-type propagation:** An explicit target type (declared local type, parameter, return type, or cast `x as T`) flows top-down into literal operands. With no contextual type, integer literals default to `i32` and float literals to `f64`.
+2. **Sibling waiting rule (`FR-889`):** Only *unguided* untyped literals wait for a sibling literal to pick their type (for example `1 + 2 == 3.0` or `id(2) == 2.0`). A call or method call with a concrete parameter hint (such as `half(4)` in `same(half(4)) == 4`) is already typed by its callee, and binary arithmetic/bitwise expressions resolve as soon as either operand carries no unguided literal (such as `same(half(4)) + 1 == 5`).
+3. **Range verification:** A literal or constant expression that overflows its resolved target type is rejected at compile time with `E0501`.
+
 ### Distinct types
 
 Use `distinct` to give a representation its own type identity. An ID and a
@@ -227,6 +249,17 @@ fn main(): i32 {
 | `P0002: division by zero` | `/` or `%` by zero |
 | `P0003: shift count out of range` | `<<` / `>>` by a negative count or one >= the bit width |
 | `P0004: conversion out of range` | a checked `as` that does not fit |
+
+### Operator and helper semantics matrix
+
+| Operation class | Operators / methods | Overflow / domain behavior |
+|---|---|---|
+| Checked (default) | `+`, `-`, `*`, `/`, `%`, unary `-`, compound `+=`..`%=` | Compile-time `E0501` if const; runtime panic `P0001`–`P0003` in all build modes |
+| Wrapping (modular) | `+%`, `-%`, `*%`, unary `-%`, `+%=`, `-%=`, `*%=` | Two's-complement wrap modulo $2^n$; never traps |
+| Saturating (`std::math`) | `saturating_add`, `saturating_sub`, `saturating_mul` | Clamps to target `MIN` / `MAX`; never traps |
+| Checked (`std::math`) | `checked_add`, `checked_sub`, `checked_mul`, `checked_to_*` | Returns `T?` (`null` on overflow / out of range) |
+| Bit-reinterpret (`std::math`) | `cast_signed`, `cast_unsigned`, `to_bits`, `from_bits` | Preserves raw bit pattern for equal widths; infallible |
+| Bitwise | `&`, `|`, `^`, `~`, `<<`, `>>` | Shifts trap `P0003` on count `< 0` or `>=` width; signed `>>` is arithmetic |
 
 A panic prints `file:line:col: PNNNN: category` on stderr and exits with code 3. Debug and release builds
 behave the same.
@@ -1128,3 +1161,16 @@ fn main(): u8 {
   `at most`, `at least`, `never negative`, `non-negative`, `nonnegative`, `positive`, `maximum`, `minimum`, `<=`,
   `>=`, `< `, `fits`, `checked`, `verified`, `invariant`, `guaranteed`, `exact`, `known`, `safe`, `safety`,
   `bit`, `reinterp`, `provenance`, `ffi`, `abi`, `c_int`, `c_size`, `syscall`, `win32`, `posix`.
+
+## Diagnostic codes
+
+| Code | Stage | Meaning |
+|---|---|---|
+| `E0004` | parse | Chained comparison or equality (`a < b < c`, `a == b == true`) |
+| `E0007`–`E0010` | lex | Bad escape/raw literal, invalid `char`/byte scalar, non-ASCII in byte literal, NUL in `c"..."`/`w"..."` |
+| `E0102` | sema | Type mismatch, missing implicit widening, invalid `as` cast (e.g. `bool as i32`), arithmetic on `char`/`distinct` |
+| `E0125` | sema | Invalid interpolation hole format specifier, alignment, or digit width |
+| `E0501` | const eval | Out-of-range literal, constant arithmetic overflow, constant division by zero, or overflowing const `as` cast |
+| `P0001`–`P0004` | runtime | Traps: integer overflow, division by zero, shift count out of range, checked `as` conversion out of range |
+| `P0011` | runtime | Invalid float `clamp(lo, hi)` bound (`lo > hi` or NaN bound) |
+| `W0921` / `W0925` | lint | Redundant widening `as` cast / unannotated lossy or sign-changing `as` cast |

@@ -108,6 +108,10 @@ private:
                 Inspect(*a);
             }
         }
+        if (e.m_UpdateBase)
+        {
+            Inspect(*e.m_UpdateBase);
+        }
         for (const auto& arm : e.m_Arms)
         {
             if (arm)

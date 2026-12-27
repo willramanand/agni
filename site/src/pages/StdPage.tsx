@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
+import { Breadcrumbs } from "../components/Breadcrumbs.tsx";
 import { DocMarkdown } from "../components/DocMarkdown.tsx";
 import {
   STD_MODULES,
@@ -15,6 +16,7 @@ import {
   type StdSymbolEntry,
 } from "../generated/std-manifest.ts";
 import { highlightCode } from "../lib/highlight.tsx";
+import { useInitialRouteData } from "../lib/initial-data.tsx";
 
 const GITHUB_STDLIB_BASE = "https://github.com/willramanand/agni/blob/main/stdlib";
 
@@ -57,6 +59,7 @@ function buildModuleTree(modules: StdModuleMeta[]): TreeNode[] {
 }
 
 const MODULE_TREE = buildModuleTree(STD_MODULES);
+const STD_SLUG_SET = new Set(STD_MODULES.map((m) => m.slug));
 
 const FEATURED_SLUGS = [
   "io",
@@ -248,16 +251,19 @@ function MethodRows({
         {title} ({methods.length})
       </div>
       <div className="space-y-2.5">
-        {methods.map((m, idx) => (
+        {methods.map((m, idx) => {
+          const seenBefore = methods.slice(0, idx).filter((prev) => prev.name === m.name).length;
+          const anchorId = seenBefore === 0 ? `${prefixId}.${m.name}` : `${prefixId}.${m.name}-${seenBefore + 1}`;
+          return (
           <div
             key={`${m.name}-${m.line}-${idx}`}
-            id={`${prefixId}.${m.name}`}
+            id={anchorId}
             className="scroll-mt-24 rounded-lg border border-border-subtle/70 bg-surface p-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <a
-                  href={`#${prefixId}.${m.name}`}
+                  href={`#${anchorId}`}
                   className={`font-mono text-sm font-semibold hover:text-agni-orange transition ${
                     m.deprecated ? "text-text-secondary line-through decoration-amber-500/60" : "text-text-primary"
                   }`}
@@ -282,7 +288,8 @@ function MethodRows({
               </div>
             ) : null}
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -432,11 +439,17 @@ function SidebarTreeNode({
 export function StdPage() {
   const params = useParams();
   const location = useLocation();
+  const initialData = useInitialRouteData();
   const rawWildcard = params["*"] ?? "";
   const activeSlug = rawWildcard ? normalizeStdSlug(rawWildcard) : "";
 
-  const [mod, setMod] = useState<StdModuleDoc | null>(null);
-  const [loading, setLoading] = useState(Boolean(activeSlug));
+  const ssrModule =
+    activeSlug && initialData?.pathname === `/std/${activeSlug}` && initialData.stdModule
+      ? initialData.stdModule
+      : null;
+
+  const [mod, setMod] = useState<StdModuleDoc | null>(ssrModule);
+  const [loading, setLoading] = useState(Boolean(activeSlug && !ssrModule));
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [treeFilter, setTreeFilter] = useState("");
   const [itemFilter, setItemFilter] = useState("");
@@ -463,7 +476,11 @@ export function StdPage() {
     if (!activeSlug) {
       setMod(null);
       setLoading(false);
-      document.title = "Standard Library — Agni";
+      return;
+    }
+    if (ssrModule && ssrModule.slug === activeSlug) {
+      setMod(ssrModule);
+      setLoading(false);
       return;
     }
     let cancelled = false;
@@ -474,12 +491,11 @@ export function StdPage() {
       if (cancelled) return;
       setMod(loaded);
       setLoading(false);
-      document.title = loaded ? `${loaded.modulePath} — Agni Stdlib` : "Module Not Found — Agni Stdlib";
     });
     return () => {
       cancelled = true;
     };
-  }, [activeSlug]);
+  }, [activeSlug, ssrModule]);
 
   // Lazy-load symbol index when user types in sidebar filter
   useEffect(() => {
@@ -751,7 +767,7 @@ export function StdPage() {
           </div>
         </aside>
 
-        <main className="min-w-0">
+        <main id="main-content" className="min-w-0">
           {!activeSlug ? (
             overviewMain
           ) : loading ? (
@@ -774,23 +790,33 @@ export function StdPage() {
             <div className="space-y-8">
               {/* Module Header */}
               <div className="border-b border-border-subtle pb-6">
+                <Breadcrumbs
+                  items={[
+                    { label: "Agni", to: "/" },
+                    { label: "Standard Library", to: "/std" },
+                    { label: mod.modulePath },
+                  ]}
+                />
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-text-muted">
                     <Link to="/std" className="hover:text-agni-orange transition">
                       std
                     </Link>
                     {breadcrumbs.map((seg, idx) => {
-                      const path = breadcrumbs.slice(0, idx + 1).join("/");
+                      const segPath = breadcrumbs.slice(0, idx + 1).join("/");
                       const isLast = idx === breadcrumbs.length - 1;
+                      const hasModulePage = STD_SLUG_SET.has(segPath);
                       return (
-                        <span key={path} className="inline-flex items-center gap-1.5">
+                        <span key={segPath} className="inline-flex items-center gap-1.5">
                           <span>::</span>
                           {isLast ? (
                             <span className="text-text-primary font-semibold">{seg}</span>
-                          ) : (
-                            <Link to={`/std/${path}`} className="hover:text-agni-orange transition">
+                          ) : hasModulePage ? (
+                            <Link to={`/std/${segPath}`} className="hover:text-agni-orange transition">
                               {seg}
                             </Link>
+                          ) : (
+                            <span className="text-text-secondary">{seg}</span>
                           )}
                         </span>
                       );

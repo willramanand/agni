@@ -1,0 +1,14 @@
+// Spawning an OS thread with explicit [move] capture and joining its result.
+// Run: agni run examples/systems/threads.agni
+module systems::threads;
+
+import std::io;
+import std::thread;
+
+fn main(): i32 fails io::IoError {
+    let base: i32 = 40;
+    let worker = thread::start(fn [move base](): i32 => base + 2);
+    let answer = (move worker).join();
+    try io::println($"answer={answer}");
+    return ok(0);
+}

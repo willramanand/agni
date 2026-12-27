@@ -79,6 +79,7 @@ void AstReader::ReadType(Type& t, bool ownTraits)
     }
     t.m_Form = static_cast<Type::Form>(k_Form);
     t.m_SelfSpelled = (k_Flags & (1u << 4u)) != 0;
+    t.m_ShareQualified = (k_Flags & (1u << 15u)) != 0;
     t.m_Name = m_R.ReadTypeName();
     if (k_Flags & (1u << 14u))
     {
@@ -152,6 +153,11 @@ void AstReader::ReadType(Type& t, bool ownTraits)
             }
         }
         t.m_Params = std::move(ps);
+    }
+    if (t.m_ShareQualified && !((t.m_Form == Type::Form::Named || t.m_Form == Type::Form::Interface) && !t.m_Params))
+    {
+        m_R.Fail();
+        return;
     }
 }
 

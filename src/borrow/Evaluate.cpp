@@ -239,6 +239,21 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
             {
                 Narrow(e, *arm, *k_Referent, branch);
             }
+            const auto k_ClosePending = [&](size_t from, int scope, const int* syms, size_t count) -> bool
+            {
+                for (size_t idx = from; idx < m_PendingLoopExits.size(); ++idx)
+                {
+                    Close(m_PendingLoopExits[idx].second, scope, syms, count);
+                    if (BorrowAborted())
+                    {
+                        return false;
+                    }
+                    m_PendingLoopExits[idx].second.ClearHeld();
+                    m_PendingLoopExits[idx].second.SetHeldResults({});
+                }
+                return true;
+            };
+            const size_t k_ArmExitMark = m_PendingLoopExits.size();
             ++m_Scope;
             for (size_t i = 0; i < arm->m_Symbols.size(); ++i)
             {
@@ -281,6 +296,11 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                     --m_Scope;
                     return Unknown(e.m_Type);
                 }
+                if (!k_ClosePending(k_ArmExitMark, m_Scope, arm->m_Symbols.data(), arm->m_Symbols.size()))
+                {
+                    --m_Scope;
+                    return Unknown(e.m_Type);
+                }
                 Close(branch, m_Scope, arm->m_Symbols.data(), arm->m_Symbols.size());
                 --m_Scope;
                 if (BorrowAborted())
@@ -311,6 +331,7 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                         {
                             continue;
                         }
+                        const size_t k_StmtExitMark = m_PendingLoopExits.size();
                         if (st->m_Kind == Stmt::Kind::Block)
                         {
                             if (!self(self, *st, true))
@@ -319,6 +340,12 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                                 {
                                     --m_Scope;
                                 }
+                                return false;
+                            }
+                            if (isInner &&
+                                !k_ClosePending(k_StmtExitMark, m_Scope, innerLocals.data(), innerLocals.size()))
+                            {
+                                --m_Scope;
                                 return false;
                             }
                             continue;
@@ -330,6 +357,11 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                             {
                                 --m_Scope;
                             }
+                            return false;
+                        }
+                        if (isInner && !k_ClosePending(k_StmtExitMark, m_Scope, innerLocals.data(), innerLocals.size()))
+                        {
+                            --m_Scope;
                             return false;
                         }
                         if (st->m_Kind == Stmt::Kind::Binding && st->m_Symbol >= 0)
@@ -404,6 +436,11 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
                            "internal error: the replay of a match result check raised "
                            "nothing",
                            arm->m_Span);
+                --m_Scope;
+                return Unknown(e.m_Type);
+            }
+            if (!k_ClosePending(k_ArmExitMark, m_Scope, armLocals.data(), armLocals.size()))
+            {
                 --m_Scope;
                 return Unknown(e.m_Type);
             }
@@ -621,21 +658,50 @@ auto BorrowChecker::Evaluate(const Expr& e, State& state, bool inspect) -> Value
     {
         auto result = Unknown(e.m_Type);
         result.m_Results.Clear();
-        for (size_t i = 0; i < e.m_Args.size(); ++i)
+        if (e.m_Kind == Expr::Kind::Initializer && e.m_UpdateBase)
         {
-            const auto k_Value = Expression(*e.m_Args[i], state);
+            std::vector<Value> overrides;
+            overrides.reserve(e.m_Args.size());
+            for (const auto& arg : e.m_Args)
+            {
+                auto value = Expression(*arg, state);
+                if (BorrowAborted())
+                {
+                    return Unknown(e.m_Type);
+                }
+                result.m_Moves.Insert(value.m_Moves.begin(), value.m_Moves.end());
+                overrides.push_back(std::move(value));
+            }
+            const auto k_Base = Expression(*e.m_UpdateBase, state);
             if (BorrowAborted())
             {
                 return Unknown(e.m_Type);
             }
-            result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
-            Projection prefix;
-            if (e.m_Kind == Expr::Kind::Variant)
+            result.m_Moves.Insert(k_Base.m_Moves.begin(), k_Base.m_Moves.end());
+            Embed(result, {}, k_Base);
+            for (size_t i = 0; i < overrides.size(); ++i)
             {
-                prefix.push_back(static_cast<size_t>(e.m_Symbol));
+                Embed(result, {e.m_FieldIndices[i]}, overrides[i]);
             }
-            prefix.push_back(e.m_FieldIndices[i]);
-            Embed(result, prefix, k_Value);
+        }
+        else
+        {
+            for (size_t i = 0; i < e.m_Args.size(); ++i)
+            {
+                const auto k_Value = Expression(*e.m_Args[i], state);
+                if (BorrowAborted())
+                {
+                    return Unknown(e.m_Type);
+                }
+                result.m_Moves.Insert(k_Value.m_Moves.begin(), k_Value.m_Moves.end());
+                Projection prefix;
+                if (e.m_Kind == Expr::Kind::Variant)
+                {
+                    prefix.push_back(static_cast<size_t>(e.m_Symbol));
+                }
+                prefix.push_back(e.m_FieldIndices[i]);
+                Embed(result, prefix, k_Value);
+            }
         }
         if (e.m_Kind == Expr::Kind::Variant)
         {

@@ -42,21 +42,31 @@ auto NamesToken(std::string_view text, std::string_view name) -> bool
     return false;
 }
 // SA.12 (D-C314, D-C315): whether a parameter typed `t` may hand the callee a
-// value of the ref type parameter `name`: `t` mentions it (also as `name.X`), a
-// bounded or unknown type parameter (an `Fn(): T` bound), an interface type
-// naming it, or a parametric aggregate whose fields/variants may deliver it.
-// Bare fn pointers carry no captures or loans and never deliver a loan of
-// `name`. Conservative: a false positive only refuses more. `strict` (a dest
-// referent): only `name` itself, no other parameter, counts.
+// value of the ref type parameter `name`: `t` mentions it (also as a borrowing
+// projection `name.X`; owned projections cannot hold borrows), a bounded or
+// unknown type parameter (an `Fn(): T` bound), an interface type naming it, or
+// a parametric aggregate whose fields/variants may deliver it. Bare fn pointers
+// carry no captures or loans and never deliver a loan of `name`. Conservative:
+// a false positive only refuses more. `strict` (a dest referent): only `name`
+// itself, no other parameter, counts.
 auto MayDeliver(const Program& program, const Type& t, const Function& f, std::string_view name, bool strict,
                 std::set<std::string>& seen) -> bool
 {
     if (t.m_Form == Type::Form::Parameter)
     {
         const std::string_view k_Text = t.m_Name.Str();
-        if (NamesToken(k_Text, name))
+        if (k_Text == name)
         {
             return true;
+        }
+        if (NamesToken(k_Text, name))
+        {
+            // SA.12 (FR-888): an owned associated projection (`P.Api` for plain
+            // `type Api;`) cannot hold a borrow (CheckAssociatedOwnership), so it
+            // can neither deliver nor store a loan of `P`. Async `.Op`
+            // projections remain conservative (may capture `ref Self`).
+            return k_Text.ends_with(".Op") || k_Text.find('.') == std::string_view::npos || !t.m_Traits ||
+                   t.BorrowParameter();
         }
         if (strict)
         {

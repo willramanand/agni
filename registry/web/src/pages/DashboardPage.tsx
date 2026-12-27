@@ -2,11 +2,16 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
+  useClearPackageDeprecation,
+  useCreateOrg,
   useCreateToken,
   useMe,
+  useMyOrgs,
   useMyPackages,
+  usePackageAuditLog,
   usePackageDetail,
   useRevokeToken,
+  useSetPackageDeprecation,
   useTokens,
   useYankVersion,
 } from "../api/hooks.ts";
@@ -21,7 +26,7 @@ import { GitHubIcon, KeyIcon, PackageIcon, PlusIcon, TerminalIcon, TrashIcon } f
 import { Input } from "../components/ui/Input.tsx";
 import { Modal } from "../components/ui/Modal.tsx";
 import { useToast } from "../context/ToastContext.tsx";
-import { compareSemverDesc, formatDate } from "../lib/format.ts";
+import { compareSemverDesc, formatDate, isSafeHttpsUrl } from "../lib/format.ts";
 
 type DashboardTab = "packages" | "tokens" | "setup";
 
@@ -129,6 +134,276 @@ function QuickPackageManageModal({
   );
 }
 
+function DeprecationModal({
+  pkg,
+  onClose,
+}: {
+  pkg: PackageSummary | null;
+  onClose: () => void;
+}) {
+  const pkgName = pkg?.name ?? "";
+  const setDeprecation = useSetPackageDeprecation(pkgName);
+  const clearDeprecation = useClearPackageDeprecation(pkgName);
+  const { pushToast } = useToast();
+
+  const [reason, setReason] = useState(pkg?.deprecation?.reason ?? "");
+  const [replacement, setReplacement] = useState(
+    pkg?.deprecation?.replacement_package ?? pkg?.deprecation?.replacement ?? "",
+  );
+  const [migrationUrl, setMigrationUrl] = useState(pkg?.deprecation?.migration_url ?? "");
+  const [urlError, setUrlError] = useState<string | null>(null);
+
+  if (!pkg) {
+    return null;
+  }
+
+  function handleSave(event: FormEvent) {
+    event.preventDefault();
+    const trimmedUrl = migrationUrl.trim();
+    if (trimmedUrl && !isSafeHttpsUrl(trimmedUrl)) {
+      setUrlError("Migration URL must be a valid https:// URL.");
+      return;
+    }
+    setUrlError(null);
+    setDeprecation.mutate(
+      {
+        reason: reason.trim(),
+        replacement_package: replacement.trim() || null,
+        migration_url: trimmedUrl || null,
+      },
+      {
+        onSuccess: () => {
+          pushToast(`Updated deprecation for ${pkgName}`, "success");
+          onClose();
+        },
+        onError: (err) => {
+          pushToast("Deprecation update failed", "error", err.message);
+        },
+      },
+    );
+  }
+
+  function handleClear() {
+    clearDeprecation.mutate(undefined, {
+      onSuccess: () => {
+        pushToast(`Cleared deprecation for ${pkgName}`, "info");
+        onClose();
+      },
+      onError: (err) => {
+        pushToast("Failed to clear deprecation", "error", err.message);
+      },
+    });
+  }
+
+  return (
+    <Modal
+      open={Boolean(pkg)}
+      onClose={onClose}
+      title={pkg.deprecation ? `Update deprecation for ${pkg.name}` : `Deprecate ${pkg.name}`}
+      description="Warn downstream users about package deprecation and suggest a replacement or migration guide."
+    >
+      <form onSubmit={handleSave} className="space-y-4">
+        <Input
+          id="deprecation-reason"
+          label="Reason"
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+          placeholder="e.g. Unmaintained; migrate to v2 replacement"
+          maxLength={512}
+          required
+        />
+        <Input
+          id="deprecation-replacement"
+          label="Replacement Package (Optional)"
+          value={replacement}
+          onChange={(event) => setReplacement(event.target.value)}
+          placeholder="e.g. agni_next"
+        />
+        <Input
+          id="deprecation-migration-url"
+          label="Migration Guide URL (Optional, https:// only)"
+          type="url"
+          value={migrationUrl}
+          onChange={(event) => {
+            setMigrationUrl(event.target.value);
+            if (urlError) setUrlError(null);
+          }}
+          placeholder="https://example.org/migration"
+          error={urlError ?? undefined}
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <div>
+            {pkg.deprecation ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={clearDeprecation.isPending || setDeprecation.isPending}
+                onClick={handleClear}
+              >
+                {clearDeprecation.isPending ? "Clearing..." : "Clear Deprecation"}
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="danger"
+              disabled={setDeprecation.isPending || clearDeprecation.isPending}
+            >
+              {setDeprecation.isPending ? "Saving..." : "Save Deprecation"}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function PackageAuditPanel({ packageName }: { packageName: string }) {
+  const auditQuery = usePackageAuditLog(packageName, true);
+  const events = auditQuery.data?.events ?? [];
+
+  return (
+    <div className="border-t border-border-subtle pt-3 space-y-2">
+      <h3 className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+        Audit History (redacted)
+      </h3>
+      {auditQuery.isLoading ? (
+        <p className="text-xs text-text-muted">Loading audit history...</p>
+      ) : auditQuery.isError ? (
+        <p className="text-xs text-text-muted">
+          Could not load audit history: {auditQuery.error.message}
+        </p>
+      ) : events.length === 0 ? (
+        <p className="text-xs text-text-muted">No audit events recorded yet.</p>
+      ) : (
+        <ul className="divide-y divide-border-subtle rounded-lg border border-border-subtle bg-surface text-xs">
+          {events.map((entry, idx) => (
+            <li key={String(entry.id ?? `${entry.action}-${entry.created_at}-${idx}`)} className="px-3 py-2 space-y-0.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="font-mono font-semibold text-text-primary">{entry.action}</code>
+                  <span className="font-mono text-text-secondary">@{entry.actor_login}</span>
+                </div>
+                <span className="text-[11px] text-text-muted">{formatDate(entry.created_at)}</span>
+              </div>
+              {entry.summary ? <p className="text-text-secondary">{entry.summary}</p> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function OrganizationsSection({ enabled }: { enabled: boolean }) {
+  const orgsQuery = useMyOrgs(enabled);
+  const createOrg = useCreateOrg();
+  const { pushToast } = useToast();
+  const [slug, setSlug] = useState("");
+  const [displayName, setDisplayName] = useState("");
+
+  function handleCreateOrg(event: FormEvent) {
+    event.preventDefault();
+    const cleanedSlug = slug.trim().toLowerCase();
+    const cleanedName = displayName.trim();
+    if (!cleanedSlug || !cleanedName) {
+      return;
+    }
+    createOrg.mutate(
+      { slug: cleanedSlug, displayName: cleanedName },
+      {
+        onSuccess: (created) => {
+          setSlug("");
+          setDisplayName("");
+          pushToast("Organization created", "success", created.slug);
+        },
+        onError: (err) => {
+          pushToast("Failed to create organization", "error", err.message);
+        },
+      },
+    );
+  }
+
+  const orgs = orgsQuery.data?.orgs ?? [];
+
+  return (
+    <section aria-labelledby="orgs-heading" className="space-y-4 border-t border-border-subtle pt-6">
+      <div>
+        <h2 id="orgs-heading" className="font-display text-xl font-bold text-text-primary">
+          Organizations
+        </h2>
+        <p className="text-sm text-text-secondary">
+          Manage shared package ownership across teams.
+        </p>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-12 min-w-0">
+        <Card className="lg:col-span-7 p-5 min-w-0">
+          {orgsQuery.isLoading ? (
+            <p className="text-sm text-text-secondary">Loading organizations...</p>
+          ) : orgsQuery.isError ? (
+            <p className="text-sm text-text-muted">
+              Organizations unavailable: {orgsQuery.error.message}
+            </p>
+          ) : orgs.length === 0 ? (
+            <p className="text-sm text-text-secondary">
+              You do not belong to any organizations yet.
+            </p>
+          ) : (
+            <ul className="divide-y divide-border-subtle">
+              {orgs.map((org) => (
+                <li
+                  key={org.slug}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <div className="min-w-0">
+                    <div className="font-medium text-text-primary">{org.display_name}</div>
+                    <div className="font-mono text-xs text-text-muted">{org.slug}</div>
+                  </div>
+                  <Badge tone={org.role === "owner" ? "brand" : "neutral"}>{org.role}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card className="lg:col-span-5 p-5 min-w-0">
+          <form onSubmit={handleCreateOrg} className="space-y-3">
+            <h3 className="font-display text-sm font-bold text-text-primary">
+              Create Organization
+            </h3>
+            <Input
+              id="org-slug"
+              label="Slug"
+              value={slug}
+              onChange={(event) => setSlug(event.target.value)}
+              placeholder="e.g. acme-labs"
+              required
+            />
+            <Input
+              id="org-display-name"
+              label="Display Name"
+              value={displayName}
+              onChange={(event) => setDisplayName(event.target.value)}
+              placeholder="e.g. Acme Labs"
+              required
+            />
+            <Button type="submit" size="sm" disabled={createOrg.isPending || !slug.trim() || !displayName.trim()}>
+              <PlusIcon className="h-3.5 w-3.5" />
+              <span>{createOrg.isPending ? "Creating..." : "Create Org"}</span>
+            </Button>
+          </form>
+        </Card>
+      </div>
+    </section>
+  );
+}
+
 export function DashboardPage() {
   const { data: me, isLoading: meLoading } = useMe();
   const [tab, setTab] = useState<DashboardTab>("packages");
@@ -140,6 +415,8 @@ export function DashboardPage() {
   const { pushToast } = useToast();
 
   const [managedPkg, setManagedPkg] = useState<string | null>(null);
+  const [deprecateTarget, setDeprecateTarget] = useState<PackageSummary | null>(null);
+  const [expandedAuditPkg, setExpandedAuditPkg] = useState<string | null>(null);
   const [mintOpen, setMintOpen] = useState(false);
   const [tokenName, setTokenName] = useState("");
   const [tokenScopes, setTokenScopes] = useState<TokenScope[]>(["publish", "yank"]);
@@ -239,10 +516,15 @@ export function DashboardPage() {
           </h1>
         </div>
 
-        <Button onClick={() => setMintOpen(true)}>
-          <PlusIcon className="h-4 w-4" />
-          <span>Mint API Token</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/docs/publishing">
+            <Button variant="secondary">Publishing &amp; API Docs</Button>
+          </Link>
+          <Button onClick={() => setMintOpen(true)}>
+            <PlusIcon className="h-4 w-4" />
+            <span>Mint API Token</span>
+          </Button>
+        </div>
       </div>
 
       {/* Tabs */}
@@ -329,8 +611,9 @@ export function DashboardPage() {
                       >
                         {pkg.name}
                       </Link>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {pkg.latest_version ? <Badge tone="semver">v{pkg.latest_version}</Badge> : null}
+                        {pkg.deprecation ? <Badge tone="yanked">Deprecated</Badge> : null}
                         {pkg.yanked_count && pkg.yanked_count > 0 ? (
                           <Badge tone="yanked">{pkg.yanked_count} yanked</Badge>
                         ) : null}
@@ -345,21 +628,43 @@ export function DashboardPage() {
                     <span className="text-xs text-text-muted">
                       Updated {formatDate(pkg.updated_at)}
                     </span>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <Link to={`/packages/${encodeURIComponent(pkg.name)}`}>
                         <Button variant="ghost" size="sm">
                           View
                         </Button>
                       </Link>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-expanded={expandedAuditPkg === pkg.name}
+                        onClick={() =>
+                          setExpandedAuditPkg((prev) => (prev === pkg.name ? null : pkg.name))
+                        }
+                      >
+                        {expandedAuditPkg === pkg.name ? "Hide Audit" : "View Audit History"}
+                      </Button>
+                      <Button
+                        variant={pkg.deprecation ? "danger" : "secondary"}
+                        size="sm"
+                        onClick={() => setDeprecateTarget(pkg)}
+                      >
+                        {pkg.deprecation ? "Deprecation" : "Deprecate"}
+                      </Button>
                       <Button variant="secondary" size="sm" onClick={() => setManagedPkg(pkg.name)}>
                         Manage
                       </Button>
                     </div>
                   </div>
+                  {expandedAuditPkg === pkg.name ? (
+                    <PackageAuditPanel packageName={pkg.name} />
+                  ) : null}
                 </Card>
               ))}
             </div>
           )}
+
+          <OrganizationsSection enabled={Boolean(me)} />
         </section>
       ) : null}
 
@@ -605,6 +910,13 @@ export function DashboardPage() {
 
       {/* Quick Package Management Modal */}
       <QuickPackageManageModal packageName={managedPkg} onClose={() => setManagedPkg(null)} />
+
+      {/* Deprecation Modal */}
+      <DeprecationModal
+        key={deprecateTarget?.name ?? "none"}
+        pkg={deprecateTarget}
+        onClose={() => setDeprecateTarget(null)}
+      />
     </div>
   );
 }

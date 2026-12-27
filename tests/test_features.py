@@ -296,7 +296,7 @@ def cli_probe(name, want, cwd, tool, programs):
     elif name == "@missing_plan":
         report(cwd, tool, "check", src, "--source-plan", cwd / "missing.toml", want=want)
     elif name == "@native":
-        src.write_bytes((ROOT / "examples/ownership.agni").read_bytes())
+        src.write_bytes((ROOT / "examples/memory/ownership_move.agni").read_bytes())
         exe = cwd / ("main.exe" if os.name == "nt" else "main")
         timing = cwd / "build.json"
         for hit in (False, True):

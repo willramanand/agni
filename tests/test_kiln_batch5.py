@@ -181,24 +181,59 @@ fn main(): i32 {
         self._build_and_run(src, expect_exit=0)
 
     def test_fr447_bitnot_inverts_before_widening(self) -> None:
-        src = self._write(
-            "fr447.agni",
+        bad = self._write(
+            "fr447_implicit.agni",
             """module main;
 struct Column { free: u64; }
 fn inverted(low: u32, high: u32): Column {
     return { free: ~(low | high) };
 }
 fn main(): i32 {
-    let col = inverted(0, 0);
-    let expected: u64 = 0x0000_0000_FFFF_FFFF;
-    if (col.free != expected) { return 1; }
+    return if (inverted(0, 0).free == 0) { 1 } else { 0 };
+}
+""",
+        )
+        res = self._check(bad)
+        self.assertNotEqual(res["returncode"], 0, "implicit widening of unsigned ~ must fail")
+        combined = res["stdout"] + res["stderr"]
+        self.assertIn("E0102", combined)
+        self.assertIn("cannot implicitly widen bitwise complement", combined)
+        self.assertIn("as u64", combined)
+
+        ok = self._write(
+            "fr447_explicit.agni",
+            """module main;
+struct Column { free: u64; }
+fn inverted_narrow(low: u32, high: u32): Column {
+    return { free: (~(low | high)) as u64 };
+}
+fn inverted_wide(low: u32, high: u32): Column {
+    return { free: ~((low | high) as u64) };
+}
+fn main(): i32 {
+    let narrow = inverted_narrow(0, 0);
+    if (narrow.free != 0x0000_0000_FFFF_FFFF) { return 1; }
+    let wide = inverted_wide(0, 0);
+    if (wide.free != 0xFFFF_FFFF_FFFF_FFFF) { return 2; }
     let all_ones: u64 = ~0;
-    if (all_ones != 0xFFFF_FFFF_FFFF_FFFF) { return 2; }
+    if (all_ones != 0xFFFF_FFFF_FFFF_FFFF) { return 3; }
     return 0;
 }
 """,
         )
-        self._build_and_run(src, expect_exit=0)
+        ok_check = self._check(ok)
+        self.assertEqual(ok_check["returncode"], 0, f"check failed:\n{ok_check['stdout']}\n{ok_check['stderr']}")
+        self.assertEqual(
+            ok_check["data"].get("diagnostics", []),
+            [],
+            f"unexpected diagnostics:\n{ok_check['stdout']}\n{ok_check['stderr']}",
+        )
+        self.assertEqual(
+            ok_check["data"].get("warnings", []),
+            [],
+            f"unexpected warnings:\n{ok_check['stdout']}\n{ok_check['stderr']}",
+        )
+        self._build_and_run(ok, expect_exit=0)
 
     def test_fr427_442_377_fn_bound_result_typing(self) -> None:
         src = self._write(

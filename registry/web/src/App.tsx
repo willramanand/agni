@@ -9,6 +9,7 @@ import { HomePage } from "./pages/HomePage.tsx";
 import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { PackageDetailPage } from "./pages/PackageDetailPage.tsx";
 import { PackagesPage } from "./pages/PackagesPage.tsx";
+import { PublishingDocsPage } from "./pages/PublishingDocsPage.tsx";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -27,7 +28,10 @@ export function AppRoutes() {
           <Route path="/" element={<HomePage />} />
           <Route path="/packages" element={<PackagesPage />} />
           <Route path="/packages/:name" element={<PackageDetailPage />} />
+          <Route path="/packages/:name/:version" element={<PackageDetailPage />} />
+          <Route path="/packages/:name/:version/:tab" element={<PackageDetailPage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/docs/publishing" element={<PublishingDocsPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </ErrorBoundary>

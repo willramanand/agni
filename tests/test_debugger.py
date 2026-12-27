@@ -241,7 +241,8 @@ def check_corpus(cruxc: str, work: Path) -> int:
     # equal the TextSink text.
     failures = built = 0
     environment = dict(os.environ, AGNI_INTERNAL_SINK_CHECK="1")
-    for source in sorted((HERE.parent / "examples").glob("*.agni")):
+    for source in sorted(p for d in ("basics", "data", "errors", "memory", "abstractions", "systems")
+                         for p in (HERE.parent / "examples" / d).glob("*.agni")):
         for level in ([], ["--release"]):
             result = subprocess.run([cruxc, "build", str(source), "-o", str(work / f"corpus{EXE}"), "--cache-root",
                                      str(work / "corpus-cache"), "--debug=full", *level],

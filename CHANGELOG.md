@@ -1,5 +1,107 @@
 # Changelog
 
+## 0.16.0
+
+- fix(docs,tests): update README, features.toml, and oo-stage-g for concise examples layout ([1063d155f](https://github.com/willramanand/agni/commit/1063d155fd919c526ade3baa872cb09b05475eed))
+- feat(docs,site,examples): split beginner Language Tour from Technical Manual and overhaul concise examples ([ee311ae6e](https://github.com/willramanand/agni/commit/ee311ae6e4ef76662d2fa7e2ffe7e18dd72f7f1e))
+- ci(web): run site unit tests in web verification workflow ([e19bd88f7](https://github.com/willramanand/agni/commit/e19bd88f78b5523799efa09afab79d42d9a88a7d))
+- feat(web): add registry discovery, pinned releases, publisher lifecycle, and site overhaul ([aac37a192](https://github.com/willramanand/agni/commit/aac37a192284a44475f0f2614f72b29bc4a5fb00))
+
+## 0.15.0
+
+- fix(ci): exempt lang Operation parametric linear assoc, keep Result.is\_ok non-linear, wrap help width ([aa4bada2c](https://github.com/willramanand/agni/commit/aa4bada2cd773f40c4c7784b93646ece70605d5f))
+- fix(borrow): ignore non-ref associated projections in store plans and preserve conditional ref params ([193df1ffd](https://github.com/willramanand/agni/commit/193df1ffd0220f53d49078160e7083ffc1a6de38))
+- fix(sema): allow linear ok type on non-dropping std::result methods ([c822e4184](https://github.com/willramanand/agni/commit/c822e41847578f4058238ac379eb92dcc1681706))
+- feat(sema): infer unbound generic parameters from unique interface bounds ([b40a8c725](https://github.com/willramanand/agni/commit/b40a8c725d48540d50b0cc9f9b02a2e73eb356a6))
+- fix(sema): reject concrete and non-index linear associated types with E0126 ([d0be0a666](https://github.com/willramanand/agni/commit/d0be0a66656dd936019c0aceb6f26fc3df0d136f))
+- perf(query): compact std-index serialization, add selective parser, and accelerate std lookup/search ([d83df17fb](https://github.com/willramanand/agni/commit/d83df17fb1ea4df5e94be2ea97699565ca1c7512))
+- fix(sema): propagate generic call result types to sibling binary literals ([a04db91e4](https://github.com/willramanand/agni/commit/a04db91e4cd45b407ec4579d94aae64b8fb23418))
+- docs(agents): refresh agent guide for v0.14.1 and document query commands ([62fcb2f19](https://github.com/willramanand/agni/commit/62fcb2f192886bb8bee1c4e0fbb4b235d2dc5912))
+- feat(query): add agent onboarding, relocated std-index packaging, Q01-Q10 matrix, and zero-DOM loader ([805432a5f](https://github.com/willramanand/agni/commit/805432a5fc3c4c1390251c51f9a569aa7c592e90))
+- feat(query): implement Increment 3 read-only context, project/deps api &amp; search ([567cf8319](https://github.com/willramanand/agni/commit/567cf8319cf93fe7a415e4f6b11c636b94022b8d))
+- feat(query): add typed symbol extraction, agni api, agni search, and stdlib coverage (Inc 2) ([933a227f5](https://github.com/willramanand/agni/commit/933a227f5b958a5383b960ad92f7f9fe4355ad6e))
+- feat(query): add guide, examples, explain --format json, and portable agent bundle (Inc 1) ([e7dfa62ed](https://github.com/willramanand/agni/commit/e7dfa62ed780f282da3ab1124bd6dc6e243b9c2e))
+- docs(agents): align agent guide and README highlights with 2026 default mode ([5efcb9266](https://github.com/willramanand/agni/commit/5efcb9266f745d3d37a3032e8bbe4860a196099e))
+- feat(std::time,docs): implement Instant +/- Duration ops and document if/if-let temporary drop timing ([08f211456](https://github.com/willramanand/agni/commit/08f2114560ac8f193f244112833beffd9ed781b3))
+
+## 0.14.1
+
+### Migration Notes
+- **Value `if (cond)` condition temporary drops:** A plain `if (cond)` used as a value now drops the temporaries of its condition before entering the taken arm (matching statement `if` and `if let name = ..`). `0.14.0` kept condition temporaries alive until the end of the enclosing statement, so a lock guard created inside `cond` covered the arm. To keep a guard alive across the arm, bind the guard to a local name before the `if`.
+- **Companion Agni Packages (`rhift`):**
+  - `TextureUpload` literals without `..` no longer compile due to defaulted 3D volume fields (`z = 0`, `depth = 1`, `slice_stride = 0`).
+  - `TransferBatch.stage_texture_region` on a 3D texture now writes slice `0` (previously refused).
+  - Cross-thread D3D12 device create/release race is mitigated via process-wide DLL pinning and a non-reentrant lifecycle lock.
+
+### Highlights
+- Precise generic `DropReadsLoans` / `m_LoanDrop` propagation so temporary generic `ref struct` values without destructors or non-Copy `ref T` fields end their loans at statement end, while preserving `m_LoanDrop` on borrowing generic `async fn` operations (snapshot versions bumped to std=26, pkg=14).
+- Inline value `if let name = opt { a } else { b }` lowering across sema, borrow checking, LLVM lowering, and `const fn` (enabling `if let` in struct literal fields after call fields while preserving exact left-to-right evaluation order and condition-temporary drop timing).
+- Direct calls on callable tuple fields (`pair.1(2)`), capturing closure field call fix, and `E0100` hints when calling an imported module alias.
+
+### Commits
+- fix(lowering,tests): unify condition temporary drops across value if, else if, and if let ([5d5a1643b](https://github.com/willramanand/agni/commit/5d5a1643bd90d0a779e5442608c1ffa033111262))
+- fix(lowering,tests): drop inline if-let scrutinee temporaries before arms and preserve LIFO drop scope ([4a21cfb3f](https://github.com/willramanand/agni/commit/4a21cfb3f335bf7db3a3f5ecf9e5f7a9f272a836))
+- fix(sema,borrow,lowering): precise generic LoanDrop, inline if-let values, tuple-field calls, and module-alias call hints ([d7b0ae3db](https://github.com/willramanand/agni/commit/d7b0ae3db73b7f3e12dbc0218f53874191fff95f))
+
+## 0.14.0
+
+### Migration Notes: Bitwise NOT (`~`) and Shifts
+- **Exact `0.12.1` `~` and shift typing restored:** `0.14.0` reverts the `0.13.0` target-width typing override on unary `~`, restoring exact `0.12.1` integer typing for `~` and shift expressions (`<<`, `>>`) and fixing silent bit-width mismatches on untyped shifts inside `~` (e.g., `flags & ~(1 << bit)`).
+- **Explicit width required when widening unsigned `~` (`E0102`):** A post-typing check now rejects implicit widening of an unsigned bitwise NOT `~x` (or an expression combining `~x`) to a wider integer type unless paired with a concrete peer of the wider type. Programs relying on `0.13.0`'s implicit unsigned `~` widening now receive `E0102` instead of silently changing semantics back to `0.12.1`. Make the intended width explicit with `~(x as T)` (invert in the wider width `T`) or `(~x) as T` (invert in the narrower width, then zero-extend to `T`).
+
+### Highlights
+- Early-exit optional guard bindings: `let x = opt ?? return;` / `break` / `continue` (and `var`).
+- Copy-update record literals: `Settings { tickets: 2, ..base }`.
+- Ordered literal `match` on exact `StringView`.
+- Qualified shared interface references: `&(Interface + Share)`.
+- Conditional `ops::Eq` for `Option<T: Eq>` and shared `Slice<T: Eq>`, plus `Option.contains`.
+- Bound associated constants in `const_eval` and eager `const for` `static_assert` expansion.
+- `f16`/`bf16` string interpolation, `ops::Clone` enum derive, `null` optional struct field defaults, `break`/`continue` in value `match` leaving arms, and empty-slice (`&[]`) / interpolation quick fixes.
+
+### Commits
+- revert(modules,sema): restore 0.13.0 submodule import precedence and add import-graph regression tests ([f30787203](https://github.com/willramanand/agni/commit/f3078720343c4be5779cf49c09386d1de6c4a65d))
+- fix(modules,sema): keep submodule precedence on non-pub imports while dual-binding parent public functions ([5a216b905](https://github.com/willramanand/agni/commit/5a216b9055fc0d8e3555a31f100a6a37ec6f560b))
+- fix(sema,tests): restore 0.12.1 bitwise-NOT/shift typing and enforce post-typing unsigned widening check ([7fcb73ddc](https://github.com/willramanand/agni/commit/7fcb73ddc6f14d3af30c1c2b14f4f927c993f3f2))
+- fix(sema,tests): preserve 0.12.1 wider-peer typing for untyped shifts and limit narrowing to numeric places ([8308804ba](https://github.com/willramanand/agni/commit/8308804ba23d43c3a401e4659071d107fc076bc4))
+- fix(sema,tests): unify untyped shift typing across contexts and allow same-width unsigned a &amp; \~b widening ([bc7338e8b](https://github.com/willramanand/agni/commit/bc7338e8bfa68aac2af15bf3e3580947b877df01))
+- fix(sema,tests): stop shift hints from leaking shift-count width and require explicit cast when widening unsigned bitwise NOT ([eecd58f12](https://github.com/willramanand/agni/commit/eecd58f12de9151501afb93f7d918ac86bd83fab))
+- test(lang-items): record std.slice empty-slice diagnostic checks in inventory ([78a504492](https://github.com/willramanand/agni/commit/78a5044928b280698adf569517bc6e7663e5b773))
+- fix(sema,tests): preserve exact bound operand check for non-Eq builtin conformances and update wire fixtures ([00d183a48](https://github.com/willramanand/agni/commit/00d183a48eda8172b0e1f1b6cd995e9d1789dd02))
+- docs,tests,model: add integration suite, language/manual docs, stdlib audit limit, and Debug Expr size pin ([449899690](https://github.com/willramanand/agni/commit/4498996907087dcb8d9464d14aacf77fa2d1a81c))
+- test(borrow,modules): add Batch 6 borrow, consumer callback, module, and lending coverage ([c703cb570](https://github.com/willramanand/agni/commit/c703cb570e7aadef76f906c9d92367dfa84e01d2))
+- fix(sema,const\_eval,modules): evaluate bound associated constants, expand const-for static\_asserts, and resolve re-exported symbols over same-name submodules ([ef3d6f8eb](https://github.com/willramanand/agni/commit/ef3d6f8ebf9e7107d36c305aeee55d57d1017243))
+- feat(types,sema,cache,fmt): support &amp;(Interface + Share) qualified shared interface references ([5e47c94f6](https://github.com/willramanand/agni/commit/5e47c94f607fc51017afaca7b56380e1a5dc115e))
+- feat(syntax,sema,lowering,fmt): add ordered literal match on exact StringView ([e085ce106](https://github.com/willramanand/agni/commit/e085ce1067770efd03a0abbb4a81819db1462d35))
+- feat(syntax,sema,borrow,lowering,fmt): add copy-update record literals (S { field: val, ..base }) ([60b59b06f](https://github.com/willramanand/agni/commit/60b59b06fda156c495340ca573fb15a80b2d2e21))
+- feat(syntax,sema,fmt): add early-exit optional guard bindings (let/var x = opt ?? return/break/continue) ([252ad215e](https://github.com/willramanand/agni/commit/252ad215ef29bfabf459c8daf388986f1184a988))
+- feat(sema,std): add conditional ops::Eq for Option and shared Slice and Option.contains ([2f0da15da](https://github.com/willramanand/agni/commit/2f0da15dafd83b11ae9bea55a714052b0a30305d))
+- fix(sema,diagnostics,lsp): allow null optional field defaults and add empty-slice and interpolation quick fixes ([5ee0cebe4](https://github.com/willramanand/agni/commit/5ee0cebe4929442834b806cc2e728dfd99095ed3))
+- fix(borrow,sema): support break/continue in value match leaving arms and add slice::empty hint for &amp;\[\] ([dbc842af3](https://github.com/willramanand/agni/commit/dbc842af31b42805eb43bee838f6df5ae5239489))
+- fix(sema,stdlib): cast f16/bf16 in string interpolation and derive ops::Clone for enums ([feaa6f5da](https://github.com/willramanand/agni/commit/feaa6f5da47d9612542deaff680dbf5583613829))
+
+## 0.13.0
+
+- fix(std::fs): place fallback comment on err arm in posix\_root\_dir\_open\_err for W0928 ([2ca65512e](https://github.com/willramanand/agni/commit/2ca65512e24cbc969f4aa1656b9e93223deea6b7))
+- refactor(std::fs): extract posix\_root\_dir\_open\_err and update stdlib audit limits ([5602f9bcc](https://github.com/willramanand/agni/commit/5602f9bcc8f716960bd16eb8b2a770b771cefcdf))
+- fix(std::fs): map ENOTDIR on symlink in POSIX Root::open to permission\_denied ([a4ff6222b](https://github.com/willramanand/agni/commit/a4ff6222b9a337e77f393dd33a865da37670e987))
+- fix(std::fs): zero OS error code on Root symlink/escape policy denials ([85a3e8749](https://github.com/willramanand/agni/commit/85a3e87490cc79a492240a11dd304c8b5fe67ceb))
+- fix(std,tests,docs): reject directories in POSIX Root.open\_file, add Describe on collection/protected errors, and sync CI test fixtures ([4d8aeab4a](https://github.com/willramanand/agni/commit/4d8aeab4adb91ea266bc15c79876b2d7c74b89c4))
+- fix(lowering): demote &gt;2 float/vector struct returns to sret to avoid x87 stack leaks (FR-633) ([dd43e5c16](https://github.com/willramanand/agni/commit/dd43e5c16d4d446e62dfbe87282adae7d43d3888))
+- docs(std,manual): update std-index (json::Reader non-Copy/coll, Options.duplicates default .reject) and embed boundary ([37379fcf3](https://github.com/willramanand/agni/commit/37379fcf306d0517b4d862ec5884e54ee1a2e0a3))
+- fix(compiler,fmt,stdlib,tests): static atomic arrays, incremental closures, bitnot width, lazy assert, and ergonomics ([2eab2f572](https://github.com/willramanand/agni/commit/2eab2f5726ca38fa1716905cf8fbbe1b543a16eb))
+- docs(std): register roadmap tests, update manual cookbooks, std-index, and audit limits ([8983dc7ae](https://github.com/willramanand/agni/commit/8983dc7ae897856ac26e45ead261b9746700e420))
+- feat(std-m4): add S13 streaming formats/limits, S14 collections, S15 UTF-8/TZif v4/paths, S16 redaction/test fixtures ([0c05ee9e5](https://github.com/willramanand/agni/commit/0c05ee9e59832a4201c1dc8da7d6fb8259140b08))
+- feat(std-m3): add S08 HTTP streaming, S09 vectored I/O, S10 DNS/dialer/sockets, S11 concurrency, S12 process/AsyncFile ([1f649cd03](https://github.com/willramanand/agni/commit/1f649cd0304797fdcffea8a1c69081b59b70e0cd))
+- feat(std-m2): add S04 protected secrets, S05 mTLS/revocation, S06 key interchange/password/AEAD, S07 RSA/ECDSA ([16b99ff7f](https://github.com/willramanand/agni/commit/16b99ff7f0751fe88d74f81212870c619a698627))
+- feat(std-m1): add S01 bounded I/O, S02 rooted fs/temp, and S03 allocation budgets ([280215e4b](https://github.com/willramanand/agni/commit/280215e4bb1415cca77ab575ed33355fef9bba14))
+- feat(std-sys): add AWS-LC 5.12 and OS FFI foundations for stdlib roadmap ([d50da72b3](https://github.com/willramanand/agni/commit/d50da72b3d43051c6cf9033f17c2f053ae9f0ee7))
+- fix(sema): materialize Result shape from projected Operation::Output ([d3adee512](https://github.com/willramanand/agni/commit/d3adee5121c6a1373f8fd324104d2e74678d78ca))
+- docs(pqc): update manual, X.509 design doc, std-index, and stdlib audit limits ([1f009f206](https://github.com/willramanand/agni/commit/1f009f206153850167cdede78a93ef5c2c544010))
+- feat(std-x509): add RFC 9881 ML-DSA certificates, CSRs, and TLS peer auth ([423defddd](https://github.com/willramanand/agni/commit/423defddd76e8d153e2d3ec4c3279b38e5dbcee5))
+- feat(std-net,std-http): add std::net::tls\_policy, hybrid TLS, and strict HTTP/WS enforcement ([24271420b](https://github.com/willramanand/agni/commit/24271420b2f4cbb46b7be76e4cc2263859d25875))
+- feat(std-crypto): add std::crypto::mlkem and std::crypto::mldsa primitives ([aa3375425](https://github.com/willramanand/agni/commit/aa3375425097b49cbcb0d9b0dd21b88973b00d64))
+- feat(vendor): add AWS-LC 5.12.0 ML-KEM, ML-DSA, and hybrid TLS bindings ([018168630](https://github.com/willramanand/agni/commit/018168630613183c6475c26a5c8a3befcb3d163b))
+
 ## 0.12.1
 
 - fix(llvm,fmt,sema,lint): resolve Kiln Batch 4 (FR-310, FR-309, FR-308, FR-317, FR-307, FR-297, FR-318) ([aab3c9418](https://github.com/willramanand/agni/commit/aab3c9418c41e483406641be62dc88e183feae98))

@@ -88,6 +88,11 @@ struct Expr
     std::string m_Text;
     std::vector<AstPtr<Expr>> m_Args;
     std::vector<AstPtr<MatchArm>> m_Arms;
+    // Copy-update record initializer tail (`Settings { tickets: 2, ..base }`):
+    // kept outside `m_Args` so `m_FieldNames`, `m_FieldIndices`, and `m_Args`
+    // stay aligned; distinct from `m_RestDefaults` (bare `..`).
+    AstPtr<Expr> m_UpdateBase;
+    Span m_UpdateBaseSpan;
     // `[v; count]` repeat count: a constant expression kept outside `args` so
     // value walkers (borrowing, liveness, lowering) never evaluate it.
     std::shared_ptr<const Expr> m_Count;
