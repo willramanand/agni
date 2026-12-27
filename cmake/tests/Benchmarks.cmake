@@ -185,3 +185,9 @@ set_tests_properties(tp08-incremental-test PROPERTIES LABELS fast TIMEOUT 180 EN
 add_test(NAME tp09-cli-watch COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp09_cli_watch.py")
 set_tests_properties(tp09-cli-watch PROPERTIES LABELS fast TIMEOUT 180 ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME tp10-ci-aggregate COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp10_ci.py")
+set_tests_properties(tp10-ci-aggregate PROPERTIES LABELS fast TIMEOUT 120)
+add_test(NAME tp11-qualification COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp11_qualification.py")
+set_tests_properties(tp11-qualification PROPERTIES LABELS fast TIMEOUT 120 ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
