@@ -1,0 +1,63 @@
+{
+  "schema": "agni-test-duration-history/1",
+  "source": "Historical Linux x64 Fast runs 51706283391, 51684272735, 51653912391",
+  "jobs": 2,
+  "post_stages": {
+    "0": {
+      "perf-gate": { "median": 0.59, "p90": 0.65 }
+    },
+    "1": {
+      "perf-gate": { "median": 0.58, "p90": 0.61 },
+      "std-policy": { "median": 85.39, "p90": 89.18 }
+    }
+  },
+  "default_seconds": 1.5,
+  "family_medians": {
+    "conformance-smoke-": 75.0,
+    "manual-doctest-": 35.0,
+    "project-tool-": 45.0,
+    "fmt-": 78.0,
+    "p0": 15.0,
+    "p1": 25.0
+  },
+  "durations": {
+    "fmt-layout": { "median": 182.08, "p90": 190.0 },
+    "lc4-safety-lint": { "median": 135.30, "p90": 142.0 },
+    "as06-package-consumers": { "median": 118.86, "p90": 125.0 },
+    "debug-info-corpus": { "median": 97.81, "p90": 104.0 },
+    "conformance-smoke-0": { "median": 97.70, "p90": 103.0 },
+    "conformance-smoke-1": { "median": 88.00, "p90": 94.0 },
+    "conformance-smoke-2": { "median": 84.00, "p90": 90.0 },
+    "fmt-lexer": { "median": 79.04, "p90": 84.0 },
+    "fmt-render": { "median": 78.60, "p90": 83.0 },
+    "l10-4-pinning-matrix": { "median": 75.36, "p90": 80.0 },
+    "borrow-diff": { "median": 70.54, "p90": 75.0 },
+    "l4-3-instance-verdict-cache": { "median": 65.70, "p90": 70.0 },
+    "agni-upgrade": { "median": 64.30, "p90": 69.0 },
+    "borrow-model": { "median": 52.00, "p90": 56.0 },
+    "litmus": { "median": 12.00, "p90": 14.0 },
+    "borrow-scaling": { "median": 17.00, "p90": 19.0 },
+    "lsp-rename-cap": { "median": 21.00, "p90": 24.0 },
+    "project-tool-0": { "median": 55.00, "p90": 62.0 },
+    "project-tool-1": { "median": 52.00, "p90": 58.0 },
+    "project-tool-2": { "median": 60.00, "p90": 68.0 },
+    "project-tool-3": { "median": 48.00, "p90": 54.0 },
+    "manual-doctest-0": { "median": 42.00, "p90": 46.0 },
+    "manual-doctest-1": { "median": 40.00, "p90": 44.0 },
+    "manual-doctest-2": { "median": 38.00, "p90": 42.0 },
+    "manual-doctest-3": { "median": 36.00, "p90": 40.0 },
+    "c-struct-twins": { "median": 45.00, "p90": 50.0 },
+    "llvm-smoke": { "median": 1.20, "p90": 1.50 },
+    "ergonomics-s09-lowering": { "median": 8.00, "p90": 9.50 },
+    "sanitize-address": { "median": 18.00, "p90": 21.0 },
+    "vendor-stage": { "median": 14.00, "p90": 17.0 },
+    "p11-rollout-qualification": { "median": 45.00, "p90": 52.0 },
+    "p09-pgo-and-lto": { "median": 32.00, "p90": 38.0 },
+    "p08-safe-codegen-opt": { "median": 34.00, "p90": 40.0 },
+    "p06-dep-snapshots": { "median": 28.00, "p90": 34.0 },
+    "p02-incremental-check": { "median": 26.00, "p90": 32.0 },
+    "p10-parallel-scalability": { "median": 24.00, "p90": 29.0 },
+    "incremental-fuzz-replay": { "median": 35.00, "p90": 42.0 },
+    "incremental-fuzz-smoke": { "median": 35.00, "p90": 42.0 }
+  }
+}

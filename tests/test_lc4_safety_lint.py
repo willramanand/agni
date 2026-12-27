@@ -390,7 +390,51 @@ fn main(): i32 { return 0; }
                 self.assertEqual(rc, 0, f"non-zero exit for {rel} [{target}]")
 
 
+def list_safety_lint_cases():
+    """Enumerate logical unittest cases and stdlib safety-lint (file, target) matrix (Test-Perf P00)."""
+    std_dir = ROOT / "stdlib" / "std"
+    targets = ("windows-x64", "linux-x64", "macos-arm64")
+    check_files = []
+    for path in sorted(std_dir.rglob("*.agni")):
+        rel = path.relative_to(std_dir).as_posix()
+        if rel == "result.agni":
+            continue
+        text = path.read_text(encoding="utf-8")
+        if path.parent == std_dir or "unsafe" in text:
+            check_files.append(rel)
+
+    methods = sorted(
+        name for name in dir(Lc4SafetyLintTests)
+        if name.startswith("test_") and callable(getattr(Lc4SafetyLintTests, name))
+    )
+    cases = []
+    for method in methods:
+        cases.append({
+            "id": f"lc4-safety-lint::Lc4SafetyLintTests::{method}",
+            "kind": "unittest",
+            "method": method,
+        })
+    for rel in check_files:
+        for target in targets:
+            cases.append({
+                "id": f"lc4-safety-lint::std-gate::{rel}::{target}",
+                "kind": "std_target_check",
+                "file": f"stdlib/std/{rel}",
+                "target": target,
+            })
+    return {
+        "schema": "agni-case-inventory/1",
+        "suite": "lc4-safety-lint",
+        "targets": list(targets),
+        "std_file_count": len(check_files),
+        "cases": cases,
+    }
+
+
 if __name__ == "__main__":
+    if "--list-cases" in sys.argv[1:]:
+        print(json.dumps(list_safety_lint_cases(), indent=2, sort_keys=True))
+        sys.exit(0)
     if len(sys.argv) > 1:
         COMPILER = Path(sys.argv.pop(1)).resolve()
     unittest.main()

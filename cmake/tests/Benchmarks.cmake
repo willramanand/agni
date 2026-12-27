@@ -154,3 +154,13 @@ add_test(NAME p11-rollout-qualification COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p11_rollout_qualification.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p11-rollout-qualification-work")
 set_tests_properties(p11-rollout-qualification PROPERTIES LABELS fast TIMEOUT 300)
+# Test-Perf P00-P02 verification suites.
+add_test(NAME tp00-inventory COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp00_inventory.py")
+set_tests_properties(tp00-inventory PROPERTIES LABELS fast TIMEOUT 120 ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME tp01-scheduling COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp01_scheduling.py")
+set_tests_properties(tp01-scheduling PROPERTIES LABELS fast TIMEOUT 120 ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME tp02-corpus-runners COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp02_corpus_runners.py")
+set_tests_properties(tp02-corpus-runners PROPERTIES LABELS fast TIMEOUT 180 ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")

@@ -21,6 +21,7 @@ stream ends without one, 4 on a different code / span).
 """
 
 import concurrent.futures
+import hashlib
 import json
 import os
 import pathlib
@@ -34,6 +35,22 @@ import job_guard
 from git_files import tracked_names  # tests/ is sys.path[0] when run as a script
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+from test_perf.batch_codec import (
+    BatchInputRecord,
+    BatchProtocolError,
+    DEFAULT_MAX_BYTES,
+    DEFAULT_MAX_CASES,
+    MODE_LAYOUT,
+    MODE_LEXER,
+    chunk_records,
+    decode_layout_response,
+    decode_lexer_response,
+    encode_request,
+)
+
 LEXER = ROOT / "tools" / "fmt" / "lex.agni"
 LAYOUT = ROOT / "tools" / "fmt" / "layout.agni"
 WRITER = ROOT / "tools" / "fmt" / "writer.agni"
@@ -41,6 +58,7 @@ SKIP_DIRS = {".git", ".claude", "third_party"}
 # Worker pool size: AGNI_TEST_JOBS (ctest sets it to match the test's PROCESSORS, T2 D-T2.2), else every CPU.
 JOBS = int(os.environ.get("AGNI_TEST_JOBS") or os.cpu_count() or 4)
 GAP_FILES = set()
+EMBED_CONTROL_COUNT = 2
 
 
 # D-C261: compare separate invocations of the same CLI without inheriting a
@@ -1023,22 +1041,28 @@ def run_formatter(agni, engine, folder, data, name, toml):
     return run.stdout, ""
 
 
-def differ(agni, folder, data, name, toml):
-    """Return the difference, or None for identical bytes or matching refusals."""
+def differ_with_want(agni, folder, data, name, toml):
+    """Return (problem_or_None, want_bytes_or_None) without running C++ twice for default."""
     want, why = run_formatter(agni, "cxx", folder, data, name, toml)
     got, agni_why = run_formatter(agni, "agni", folder, data, name, toml)
     if want is None:
         if got is not None:
-            return f"C++ refuses ({why.splitlines()[0]}), Agni formats"
+            return f"C++ refuses ({why.splitlines()[0]}), Agni formats", None
         if "F0001" in why and "F0001" not in agni_why:
-            return f"C++ F0001, Agni refuses otherwise ({agni_why.splitlines()[-1]})"
-        return None
+            return f"C++ F0001, Agni refuses otherwise ({agni_why.splitlines()[-1]})", None
+        return None, None
     if got is None:
-        return f"Agni refuses ({agni_why.splitlines()[-1]})"
+        return f"Agni refuses ({agni_why.splitlines()[-1]})", want
     if got != want:
         at = next((i for i, (a, b) in enumerate(zip(got, want)) if a != b), min(len(got), len(want)))
-        return f"bytes differ at {at} (line {want[:at].count(b'\n') + 1}), {len(got)} vs {len(want)}"
-    return None
+        return f"bytes differ at {at} (line {want[:at].count(b'\n') + 1}), {len(got)} vs {len(want)}", want
+    return None, want
+
+
+def differ(agni, folder, data, name, toml):
+    """Return the difference, or None for identical bytes or matching refusals."""
+    problem, _ = differ_with_want(agni, folder, data, name, toml)
+    return problem
 
 
 def cap_refusal(problem):
@@ -1052,13 +1076,13 @@ def check_render(agni, work, index, path):
     data = path.read_bytes()
     size = 0
     for name, toml, _ in [("default", "", [])] + OPTION_SETS:
-        problem = differ(agni, folder, data, name, toml)
+        problem, want = differ_with_want(agni, folder, data, name, toml)
         if problem and path.name in CAP_REFUSALS and cap_refusal(problem):
             return f"skip {path.name}: Agni cap refuses (D-C48)", True, 0
         if problem:
             return f"FAIL {path.name}: options {name}: {problem}", False, 0
         if name == "default":
-            size = len(run_formatter(agni, "cxx", folder, data, name, toml)[0] or b"")
+            size = len(want or b"")
             if size == 0 and data:
                 return f"ok {path.name}: refused", True, 0
     return f"ok {path.name}: {size} bytes x {len(OPTION_SETS) + 1} option sets", True, size
@@ -1458,6 +1482,604 @@ def check_dispatch(agni, work):
     return failures
 
 
+BATCH_LEX_DRIVER = """module fmt_batch_lex;
+import lex;
+import std::collection::ArrayList;
+import std::env;
+import std::fs;
+import std::string::StringView;
+
+// SAFETY: only called after `lex::check_utf8(bytes)` succeeds.
+fn view(bytes: Slice<u8>): StringView {
+    unsafe {
+        return StringView::from_utf8_unchecked(bytes);
+    }
+}
+
+fn read_u32(b: Slice<u8>, off: usize): u32 {
+    return (b[off] as u32) | ((b[off + 1] as u32) << 8) |
+        ((b[off + 2] as u32) << 16) | ((b[off + 3] as u32) << 24);
+}
+
+fn push_u32(out: &mut ArrayList<u8>, v: u32) {
+    out.push((v & 255) as u8);
+    out.push(((v >> 8) & 255) as u8);
+    out.push(((v >> 16) & 255) as u8);
+    out.push(((v >> 24) & 255) as u8);
+}
+
+fn main(): i32 {
+    let argv = env::args();
+    if (argv.len() < 3) {
+        return 2;
+    }
+    let raw = match fs::read_file(&argv[1]) {
+        ok(b) => move b,
+        err(_e) => { return 3; },
+    };
+    let buf = raw.as_slice();
+    if (buf.len() < 16) {
+        return 4;
+    }
+    if (buf[0] != 65 || buf[1] != 71 || buf[2] != 70 || buf[3] != 66) {
+        return 5;
+    }
+    let version = read_u32(buf, 4);
+    let mode = read_u32(buf, 8);
+    let count = read_u32(buf, 12) as usize;
+    if (version != 1 || mode != 1) {
+        return 6;
+    }
+
+    var out = ArrayList<u8>::new();
+    out.push(65); // 'A'
+    out.push(71); // 'G'
+    out.push(70); // 'F'
+    out.push(82); // 'R'
+    push_u32(&mut out, 1);
+    push_u32(&mut out, 1);
+    push_u32(&mut out, count as u32);
+
+    var pieces = ArrayList<u32>::new();
+    var off: usize = 16;
+    var rec: usize = 0;
+    while (rec < count) {
+        if (off + 12 > buf.len()) {
+            return 7;
+        }
+        let case_id = read_u32(buf, off);
+        let _flags = read_u32(buf, off + 4);
+        let payload_len = read_u32(buf, off + 8) as usize;
+        off += 12;
+        if (payload_len > buf.len() - off) {
+            return 8;
+        }
+        let src = buf[off..(off + payload_len)];
+        off += payload_len;
+
+        pieces.clear();
+        let ucheck = lex::check_utf8(src);
+        if (lex::code(ucheck.kind) != 4) {
+            push_u32(&mut out, case_id);
+            push_u32(&mut out, 1);
+            push_u32(&mut out, ucheck.error);
+            push_u32(&mut out, ucheck.start as u32);
+            push_u32(&mut out, ucheck.end as u32);
+            push_u32(&mut out, 0);
+        } else {
+            let sv = view(src);
+            var at: usize = 0;
+            var err_code: u32 = 0;
+            var err_start: u32 = 0;
+            var err_end: u32 = 0;
+            var failed = false;
+            while (true) {
+                let t = lex::piece(sv, at);
+                let c = lex::code(t.kind);
+                if (c == 7) {
+                    failed = true;
+                    err_code = t.error;
+                    err_start = t.start as u32;
+                    err_end = t.end as u32;
+                    break;
+                }
+                pieces.push(c);
+                pieces.push(t.start as u32);
+                pieces.push(t.end as u32);
+                if (c == 4) {
+                    break;
+                }
+                at = t.end;
+            }
+            if (failed) {
+                push_u32(&mut out, case_id);
+                push_u32(&mut out, 1);
+                push_u32(&mut out, err_code);
+                push_u32(&mut out, err_start);
+                push_u32(&mut out, err_end);
+                push_u32(&mut out, 0);
+            } else {
+                let piece_count = (pieces.len() / 3) as u32;
+                push_u32(&mut out, case_id);
+                push_u32(&mut out, 0);
+                push_u32(&mut out, 0);
+                push_u32(&mut out, 0);
+                push_u32(&mut out, 0);
+                push_u32(&mut out, piece_count);
+                var k: usize = 0;
+                while (k < pieces.len()) {
+                    push_u32(&mut out, pieces[k]);
+                    k += 1;
+                }
+            }
+        }
+        rec += 1;
+    }
+    if (off != buf.len()) {
+        return 9;
+    }
+    match fs::write_file(&argv[2], out.as_slice()) {
+        ok() => { return 0; },
+        err(_e) => { return 10; },
+    }
+}
+"""
+
+BATCH_LAYOUT_DRIVER = """module fmt_batch_layout;
+import lex;
+import layout;
+import std::collection::ArrayList;
+import std::env;
+import std::fs;
+import std::string::StringView;
+
+// SAFETY: only called after `lex::check_utf8(bytes)` succeeds.
+fn view(bytes: Slice<u8>): StringView {
+    unsafe {
+        return StringView::from_utf8_unchecked(bytes);
+    }
+}
+
+fn read_u32(b: Slice<u8>, off: usize): u32 {
+    return (b[off] as u32) | ((b[off + 1] as u32) << 8) |
+        ((b[off + 2] as u32) << 16) | ((b[off + 3] as u32) << 24);
+}
+
+fn push_u32(out: &mut ArrayList<u8>, v: u32) {
+    out.push((v & 255) as u8);
+    out.push(((v >> 8) & 255) as u8);
+    out.push(((v >> 16) & 255) as u8);
+    out.push(((v >> 24) & 255) as u8);
+}
+
+fn main(): i32 {
+    let argv = env::args();
+    if (argv.len() < 3) {
+        return 2;
+    }
+    let raw = match fs::read_file(&argv[1]) {
+        ok(b) => move b,
+        err(_e) => { return 3; },
+    };
+    let buf = raw.as_slice();
+    if (buf.len() < 16) {
+        return 4;
+    }
+    if (buf[0] != 65 || buf[1] != 71 || buf[2] != 70 || buf[3] != 66) {
+        return 5;
+    }
+    let version = read_u32(buf, 4);
+    let mode = read_u32(buf, 8);
+    let count = read_u32(buf, 12) as usize;
+    if (version != 1 || mode != 2) {
+        return 6;
+    }
+
+    var out = ArrayList<u8>::new();
+    out.push(65); // 'A'
+    out.push(71); // 'G'
+    out.push(70); // 'F'
+    out.push(82); // 'R'
+    push_u32(&mut out, 1);
+    push_u32(&mut out, 2);
+    push_u32(&mut out, count as u32);
+
+    var p = layout::empty();
+    var off: usize = 16;
+    var rec: usize = 0;
+    while (rec < count) {
+        if (off + 12 > buf.len()) {
+            return 7;
+        }
+        let case_id = read_u32(buf, off);
+        let _flags = read_u32(buf, off + 4);
+        let payload_len = read_u32(buf, off + 8) as usize;
+        off += 12;
+        if (payload_len > buf.len() - off) {
+            return 8;
+        }
+        let src = buf[off..(off + payload_len)];
+        off += payload_len;
+
+        let ucheck = lex::check_utf8(src);
+        if (lex::code(ucheck.kind) != 4) {
+            push_u32(&mut out, case_id);
+            push_u32(&mut out, 1);
+            push_u32(&mut out, 0);
+            push_u32(&mut out, 0);
+            push_u32(&mut out, 0);
+        } else {
+            layout::parse(view(src), &mut p);
+            push_u32(&mut out, case_id);
+            push_u32(&mut out, p.failed);
+            if (p.failed != 0) {
+                push_u32(&mut out, 0);
+                push_u32(&mut out, 0);
+                push_u32(&mut out, 0);
+            } else {
+                push_u32(&mut out, p.mark_count as u32);
+                push_u32(&mut out, p.split_count as u32);
+                push_u32(&mut out, p.end_count as u32);
+                var i: usize = 0;
+                while (i < p.mark_count) {
+                    push_u32(&mut out, p.marks[i].at as u32);
+                    push_u32(&mut out, p.marks[i].role);
+                    i += 1;
+                }
+                i = 0;
+                while (i < p.split_count) {
+                    push_u32(&mut out, p.splits[i] as u32);
+                    i += 1;
+                }
+                i = 0;
+                while (i < p.end_count) {
+                    push_u32(&mut out, p.ends[i] as u32);
+                    i += 1;
+                }
+            }
+        }
+        rec += 1;
+    }
+    if (off != buf.len()) {
+        return 9;
+    }
+    match fs::write_file(&argv[2], out.as_slice()) {
+        ok() => { return 0; },
+        err(_e) => { return 10; },
+    }
+}
+"""
+
+
+def _batch_limits():
+    max_cases = int(os.environ.get("AGNI_FMT_BATCH_CASES") or DEFAULT_MAX_CASES)
+    max_bytes = int(os.environ.get("AGNI_FMT_BATCH_BYTES") or DEFAULT_MAX_BYTES)
+    return max(1, max_cases), max(1, max_bytes)
+
+
+def build_batch_driver(agni, folder, program, name):
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    shutil.copy(LEXER, folder / "lex.agni")
+    shutil.copy(LAYOUT, folder / "layout.agni")
+    shutil.copy(WRITER, folder / "writer.agni")
+    main_file = folder / "main.agni"
+    main_file.write_text(program, encoding="utf-8")
+    exe = folder / (f"{name}.exe" if os.name == "nt" else name)
+    build = subprocess.run([agni, "build", str(main_file), "-o", str(exe)],
+                           capture_output=True, text=True)
+    if build.returncode != 0:
+        raise RuntimeError(f"failed to build {name} batch driver:\n{build.stdout}{build.stderr}")
+    return exe
+
+
+def _run_driver_chunk(exe, mode, records, work, tag):
+    req_path = work / f"{tag}.req.agfb"
+    resp_path = work / f"{tag}.resp.agfr"
+    req_path.write_bytes(encode_request(mode, records))
+    run = subprocess.run([str(exe), str(req_path), str(resp_path)],
+                         capture_output=True, text=True, timeout=180)
+    if run.returncode != 0:
+        raise BatchProtocolError(
+            f"batch driver exit {run.returncode}: {run.stderr.strip() or run.stdout.strip()}"
+        )
+    if not resp_path.exists():
+        raise BatchProtocolError(f"batch driver did not produce {resp_path}")
+    raw = resp_path.read_bytes()
+    expected_ids = [r.case_id for r in records]
+    if mode == MODE_LEXER:
+        return decode_lexer_response(raw, expected_ids=expected_ids)
+    return decode_layout_response(raw, expected_ids=expected_ids)
+
+
+def _compare_lex_case(path, data, probe_run, res):
+    expect = path.stem.split("-")[0] + "-" if path.parent.name == "snippets" else ""
+    digest = hashlib.sha256(data).hexdigest()[:12]
+    if probe_run.returncode != 0:
+        fields = probe_run.stdout.split()
+        if len(fields) != 4 or fields[0] != "error":
+            return f"FAIL {path.name}: probe {probe_run.returncode} {probe_run.stderr.strip()}", False, 0
+        if expect == "ok-":
+            return f"FAIL {path.name}: C++ rejects an ok- snippet ({fields})", False, 0
+        code, start, end = (int(x) for x in fields[1:])
+        if res.status != 1:
+            return f"FAIL {path.name} [{digest}]: exit 3 (C++ E{code:04d} {start}..{end})", False, 0
+        mismatch = (res.error_code != code if code == 2 else
+                    (res.error_code != code or res.err_start != start or res.err_end != end))
+        if mismatch:
+            return (
+                f"FAIL {path.name} [{digest}]: exit 4 "
+                f"(got E{res.error_code:04d} {res.err_start}..{res.err_end}, "
+                f"C++ E{code:04d} {start}..{end})"
+            ), False, 0
+        return f"ok {path.name}: E{code:04d} {start}..{end}", True, 0
+    if expect == "err-":
+        return f"FAIL {path.name}: C++ accepts an err- snippet", False, 0
+    want = tuple(int(x) for x in probe_run.stdout.split())
+    if res.status != 0:
+        return (
+            f"FAIL {path.name} [{digest}]: Agni rejected valid input "
+            f"(E{res.error_code:04d} {res.err_start}..{res.err_end})"
+        ), False, 0
+    got = res.triples
+    if got != want:
+        n = min(len(got), len(want)) // 3
+        for idx in range(n):
+            g = got[idx * 3:idx * 3 + 3]
+            w = want[idx * 3:idx * 3 + 3]
+            if g != w:
+                return (
+                    f"FAIL {path.name} [{digest}]: mismatch at piece {idx} "
+                    f"(Agni {list(g)} vs C++ {list(w)})"
+                ), False, 0
+        return (
+            f"FAIL {path.name} [{digest}]: piece count mismatch "
+            f"(Agni {len(got) // 3} vs C++ {len(want) // 3})"
+        ), False, 0
+    return f"ok {path.name}: {len(want) // 3} pieces", True, len(want) // 3
+
+
+def _compare_layout_case(path, data, probe_run, res):
+    digest = hashlib.sha256(data).hexdigest()[:12]
+    deep = (probe_run.returncode == 1 and probe_run.stdout.split()[:2] == ["error", "2"]) or (
+        path.name in CAP_REFUSALS)
+    if path.name.startswith("reject-"):
+        if probe_run.returncode != 1:
+            return f"FAIL {path.name}: C++ accepts a reject- snippet", False, 0
+        deep = True
+    if probe_run.returncode == 1 and not deep:
+        return f"skip {path.name}: C++ rejects ({probe_run.stdout.strip()})", True, 0
+    if probe_run.returncode != 0 and not deep:
+        return f"FAIL {path.name}: probe {probe_run.returncode} {probe_run.stderr.strip()}", False, 0
+    if deep:
+        why = ("rejects" if path.name.startswith("reject-") else
+               ("cap D-C48" if path.name in CAP_REFUSALS else "E0002"))
+        if res.failed == 0:
+            return f"FAIL {path.name} [{digest}]: refusal input accepted by Agni", False, 0
+        return f"ok {path.name}: refused (C++ {why})", True, 0
+    roles, splits, ends = [], [], []
+    for line in probe_run.stdout.splitlines():
+        fields = line.split()
+        if fields[0] == "r":
+            roles += [int(fields[1]), int(fields[2])]
+        elif fields[0] == "e":
+            ends.append(int(fields[1]))
+        else:
+            splits.append(int(fields[1]))
+    if res.failed != 0:
+        return f"FAIL {path.name} [{digest}]: Agni layout failed={res.failed}", False, 0
+    want_roles = tuple(roles)
+    if res.roles != want_roles:
+        n = min(len(res.roles), len(want_roles)) // 2
+        for idx in range(n):
+            g = res.roles[idx * 2:idx * 2 + 2]
+            w = want_roles[idx * 2:idx * 2 + 2]
+            if g != w:
+                return (
+                    f"FAIL {path.name} [{digest}]: role mismatch at {idx} "
+                    f"(Agni {list(g)} vs C++ {list(w)})"
+                ), False, 0
+        return (
+            f"FAIL {path.name} [{digest}]: role count mismatch "
+            f"(Agni {len(res.roles) // 2} vs C++ {len(want_roles) // 2})"
+        ), False, 0
+    if res.splits != tuple(splits):
+        return f"FAIL {path.name} [{digest}]: split mismatch (Agni {len(res.splits)} vs C++ {len(splits)})", False, 0
+    if res.ends != tuple(ends):
+        return f"FAIL {path.name} [{digest}]: statement-end mismatch (Agni {len(res.ends)} vs C++ {len(ends)})", False, 0
+    return f"ok {path.name}: {len(roles) // 2} C++ roles", True, len(roles) // 2
+
+
+def run_batched_corpus(agni, probe, work, files, *, layout=False):
+    mode = MODE_LAYOUT if layout else MODE_LEXER
+    driver_src = BATCH_LAYOUT_DRIVER if layout else BATCH_LEX_DRIVER
+    driver_name = "fmt_batch_layout" if layout else "fmt_batch_lex"
+    driver_dir = work / f"_{driver_name}_driver"
+    exe = build_batch_driver(agni, driver_dir, driver_src, driver_name)
+
+    batch_work = work / f"_{driver_name}_chunks"
+    shutil.rmtree(batch_work, ignore_errors=True)
+    batch_work.mkdir(parents=True)
+
+    probe_flag = ["--roles"] if layout else []
+
+    def probe_one(item):
+        idx, path = item
+        data = path.read_bytes()
+        probe_run = subprocess.run([probe, *probe_flag, str(path)], capture_output=True, text=True)
+        return idx, path, data, probe_run
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
+        probed = list(pool.map(probe_one, enumerate(files)))
+
+    # Keep a deterministic @build::embed control subset on the original per-file route (P02 V08).
+    control_indices = set()
+    if len(files) >= EMBED_CONTROL_COUNT and os.environ.get("AGNI_FMT_SKIP_EMBED_CONTROL") != "1":
+        control_indices = {0, len(files) - 1}
+
+    records = [BatchInputRecord(case_id=idx, payload=data) for idx, _, data, _ in probed]
+    max_cases, max_bytes = _batch_limits()
+    batches, oversized = chunk_records(records, max_cases=max_cases, max_bytes=max_bytes)
+
+    all_chunks = [(f"batch_{i:04d}", batch) for i, batch in enumerate(batches)]
+    for j, rec in enumerate(oversized):
+        all_chunks.append((f"oversized_{j:04d}", [rec]))
+
+    driver_results = {}
+    fallback_ids = set()
+
+    def exec_chunk(item):
+        tag, chunk = item
+        try:
+            return _run_driver_chunk(exe, mode, chunk, batch_work, tag), []
+        except (BatchProtocolError, subprocess.TimeoutExpired):
+            # Isolate failing chunk to per-case clean executions so one crash never hides siblings.
+            recovered = {}
+            still_bad = []
+            for rec in chunk:
+                try:
+                    single = _run_driver_chunk(
+                        exe, mode, [rec], batch_work, f"{tag}_iso_{rec.case_id}"
+                    )
+                    recovered.update(single)
+                except (BatchProtocolError, subprocess.TimeoutExpired):
+                    still_bad.append(rec.case_id)
+            return recovered, still_bad
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
+        for chunk_res, bad in pool.map(exec_chunk, all_chunks):
+            driver_results.update(chunk_res)
+            fallback_ids.update(bad)
+
+    results = []
+    for idx, path, data, probe_run in probed:
+        if idx in fallback_ids:
+            if layout:
+                results.append(check_layout(agni, probe, work, idx, path))
+            else:
+                results.append(check(agni, probe, work, idx, path))
+            continue
+        res = driver_results[idx]
+        if layout:
+            results.append(_compare_layout_case(path, data, probe_run, res))
+        else:
+            results.append(_compare_lex_case(path, data, probe_run, res))
+
+    # Run @build::embed control checks independently and fail if they disagree.
+    for idx in sorted(control_indices):
+        path = files[idx]
+        ctrl_work = work / "_embed_control"
+        ctrl_work.mkdir(exist_ok=True)
+        if layout:
+            ctrl_line, ctrl_ok, _ = check_layout(agni, probe, ctrl_work, idx, path)
+        else:
+            ctrl_line, ctrl_ok, _ = check(agni, probe, ctrl_work, idx, path)
+        if not ctrl_ok:
+            results.append((f"FAIL embed-control {ctrl_line}", False, 0))
+
+    return results
+
+
+def list_fmt_cases(layout=False, render=False, mode=""):
+    """Enumerate logical formatter test cases as deterministic JSON (Test-Perf P00)."""
+    cases = []
+    if mode == "--cli":
+        suite = "fmt-cli"
+        cases.append({"id": "fmt-cli::cli_suite", "origin": "builtin", "mode": "cli"})
+    elif mode == "--fuzz":
+        suite = "fmt-fuzz"
+        seeds, inputs = fuzz_inputs()
+        for idx, (label, data) in enumerate(inputs):
+            cases.append({
+                "id": f"fmt-fuzz::{idx:05d}::{label}",
+                "origin": "fuzz",
+                "mode": "fuzz",
+                "length": len(data),
+                "digest": hashlib.sha256(data).hexdigest()[:16],
+            })
+    elif render:
+        suite = "fmt-render"
+        for p in corpus(goldens=True):
+            data = p.read_bytes()
+            rel = p.relative_to(ROOT).as_posix()
+            cases.append({
+                "id": f"fmt-render::corpus::{rel}",
+                "origin": "corpus",
+                "mode": "render",
+                "option_sets": len(OPTION_SETS) + 1,
+                "length": len(data),
+                "digest": hashlib.sha256(data).hexdigest()[:16],
+            })
+        for name, data in sorted({**LAYOUT_SNIPPETS, **RENDER_SNIPPETS}.items()):
+            cases.append({
+                "id": f"fmt-render::snippet::{name}",
+                "origin": "snippet",
+                "mode": "render",
+                "option_sets": len(OPTION_SETS) + 1,
+                "length": len(data),
+                "digest": hashlib.sha256(data).hexdigest()[:16],
+            })
+        for name in sorted(NET_TRIPS):
+            cases.append({"id": f"fmt-render::net::{name}", "origin": "net-trip", "mode": "render"})
+        for name in sorted(BAD_OPTIONS):
+            cases.append({"id": f"fmt-render::bad-opt::{name}", "origin": "bad-option", "mode": "render"})
+    elif layout:
+        suite = "fmt-layout"
+        for p in corpus():
+            data = p.read_bytes()
+            rel = p.relative_to(ROOT).as_posix()
+            cases.append({
+                "id": f"fmt-layout::corpus::{rel}",
+                "origin": "corpus",
+                "mode": "layout",
+                "length": len(data),
+                "digest": hashlib.sha256(data).hexdigest()[:16],
+            })
+        for name, data in sorted({**LAYOUT_SNIPPETS, **LOAD_SNIPPETS}.items()):
+            cases.append({
+                "id": f"fmt-layout::snippet::{name}",
+                "origin": "snippet",
+                "mode": "layout",
+                "length": len(data),
+                "digest": hashlib.sha256(data).hexdigest()[:16],
+            })
+    else:
+        suite = "fmt-lexer"
+        for p in corpus():
+            data = p.read_bytes()
+            rel = p.relative_to(ROOT).as_posix()
+            cases.append({
+                "id": f"fmt-lexer::corpus::{rel}",
+                "origin": "corpus",
+                "mode": "lexer",
+                "length": len(data),
+                "digest": hashlib.sha256(data).hexdigest()[:16],
+            })
+        for name, data in sorted(SNIPPETS.items()):
+            cases.append({
+                "id": f"fmt-lexer::snippet::{name}",
+                "origin": "snippet",
+                "mode": "lexer",
+                "length": len(data),
+                "digest": hashlib.sha256(data).hexdigest()[:16],
+            })
+        for name, (data, want) in sorted(CAP_CASES.items()):
+            cases.append({
+                "id": f"fmt-lexer::cap::{name}",
+                "origin": "cap",
+                "mode": "lexer",
+                "expected_exit": want,
+                "length": len(data),
+                "digest": hashlib.sha256(data).hexdigest()[:16],
+            })
+    return {
+        "schema": "agni-case-inventory/1",
+        "suite": suite,
+        "count": len(cases),
+        "cases": cases,
+    }
+
+
 def build_and_run(agni, folder, program):
     shutil.copy(LEXER, folder / "lex.agni")
     shutil.copy(LAYOUT, folder / "layout.agni")
@@ -1543,11 +2165,22 @@ def cli_or_fuzz(mode, agni, work):
 def main():
     job_guard.die_with_me()  # a killed harness takes its formatter children with it
     args = sys.argv[1:]
+    list_cases = False
+    if "--list-cases" in args:
+        list_cases = True
+        args = [a for a in args if a != "--list-cases"]
+    legacy = os.environ.get("AGNI_FMT_LEGACY", "") == "1"
+    if "--legacy" in args:
+        legacy = True
+        args = [a for a in args if a != "--legacy"]
     layout = bool(args) and args[0] == "--layout"
     render = bool(args) and args[0] == "--render"
     mode = args[0] if args and args[0] in ("--cli", "--fuzz") else ""
     if layout or render or mode:
         args = args[1:]
+    if list_cases:
+        print(json.dumps(list_fmt_cases(layout=layout, render=render, mode=mode), indent=2, sort_keys=True))
+        return 0
     if len(args) < (2 if mode or render else 3):
         print(__doc__)
         return 2
@@ -1597,9 +2230,12 @@ def main():
                 case = snippets / f"{name}.agni"
                 case.write_bytes(data)
                 files.append(case)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
-            results = list(pool.map(lambda job: check_layout(agni, probe, work, *job),
-                                    enumerate(files)))
+        if legacy:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
+                results = list(pool.map(lambda job: check_layout(agni, probe, work, *job),
+                                        enumerate(files)))
+        else:
+            results = run_batched_corpus(agni, probe, work, files, layout=True)
         failed = sum(1 for _, passed, _ in results if not passed)
         for line, _, _ in results:
             print(line)
@@ -1617,9 +2253,13 @@ def main():
             case = snippets / f"{name}.agni"
             case.write_bytes(data)
             files.append(case)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
-        results = list(pool.map(lambda job: check(agni, probe, work, *job), enumerate(files)))
-        if not explicit:
+    if legacy:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
+            results = list(pool.map(lambda job: check(agni, probe, work, *job), enumerate(files)))
+    else:
+        results = run_batched_corpus(agni, probe, work, files, layout=False)
+    if not explicit:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=JOBS) as pool:
             results += list(pool.map(lambda item: check_cap(agni, work, item[0], *item[1]),
                                      CAP_CASES.items()))
     failed = 0
