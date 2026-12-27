@@ -3,11 +3,16 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <expected>
+#include <filesystem>
+#include <initializer_list>
 #include <iostream>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -16,12 +21,123 @@
 #include "Daemon.hpp"
 #include "driver/IdentityRecord.hpp"
 #include "Noop.hpp"
+#include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "Progress.hpp"
 #include "support/ToolName.hpp"
 
 namespace Agni::Cli
 {
+namespace
+{
+auto ParseCompilerMilliseconds(std::string_view jsonText) -> std::unordered_map<std::string, double>
+{
+    std::unordered_map<std::string, double> stages;
+    const size_t k_KeyPos = jsonText.find("\"milliseconds\"");
+    if (k_KeyPos == std::string_view::npos)
+    {
+        return stages;
+    }
+    const size_t k_Open = jsonText.find('{', k_KeyPos + 14);
+    if (k_Open == std::string_view::npos)
+    {
+        return stages;
+    }
+    const size_t k_Close = jsonText.find('}', k_Open + 1);
+    if (k_Close == std::string_view::npos)
+    {
+        return stages;
+    }
+    size_t pos = k_Open + 1;
+    while (pos < k_Close)
+    {
+        const size_t k_Q1 = jsonText.find('"', pos);
+        if (k_Q1 == std::string_view::npos || k_Q1 >= k_Close)
+        {
+            break;
+        }
+        const size_t k_Q2 = jsonText.find('"', k_Q1 + 1);
+        if (k_Q2 == std::string_view::npos || k_Q2 >= k_Close)
+        {
+            break;
+        }
+        const std::string k_Name(jsonText.substr(k_Q1 + 1, k_Q2 - k_Q1 - 1));
+        const size_t k_Colon = jsonText.find(':', k_Q2 + 1);
+        if (k_Colon == std::string_view::npos || k_Colon >= k_Close)
+        {
+            break;
+        }
+        size_t valStart = k_Colon + 1;
+        while (valStart < k_Close && (jsonText[valStart] == ' ' || jsonText[valStart] == '\t'))
+        {
+            ++valStart;
+        }
+        size_t valEnd = valStart;
+        while (valEnd < k_Close && jsonText[valEnd] != ',' && jsonText[valEnd] != ' ' && jsonText[valEnd] != '\t' &&
+               jsonText[valEnd] != '\r' && jsonText[valEnd] != '\n')
+        {
+            ++valEnd;
+        }
+        if (valEnd > valStart)
+        {
+            const std::string k_Num(jsonText.substr(valStart, valEnd - valStart));
+            char* endPtr = nullptr;
+            const double k_Val = std::strtod(k_Num.c_str(), &endPtr);
+            if (endPtr != k_Num.c_str())
+            {
+                stages[k_Name] = k_Val;
+            }
+        }
+        pos = valEnd + 1;
+    }
+    return stages;
+}
+
+void AppendCompilerPhaseBreakdown(const std::filesystem::path& timingsFile, bool checking,
+                                  std::vector<ProjectPhase>& phases)
+{
+    const auto k_Text = Agni::TryReadWholeFile(timingsFile);
+    if (!k_Text)
+    {
+        return;
+    }
+    const auto k_Stages = ParseCompilerMilliseconds(*k_Text);
+    if (k_Stages.empty())
+    {
+        return;
+    }
+    const auto k_Sum = [&](std::initializer_list<const char*> keys) -> double
+    {
+        double total = 0.0;
+        for (const char* key : keys)
+        {
+            if (const auto k_It = k_Stages.find(key); k_It != k_Stages.end())
+            {
+                total += k_It->second;
+            }
+        }
+        return total;
+    };
+    const double k_Frontend =
+        k_Sum({"read", "lex", "parse", "load_modules", "resolve_and_typecheck", "reference_loans"});
+    phases.push_back({"compiler.frontend", k_Frontend, std::nullopt});
+    if (checking)
+    {
+        return;
+    }
+    const double k_Partition = k_Sum({"partition", "summary_verify", "artifact_validation", "lowering_setup"});
+    const double k_LlvmIr = k_Sum({"llvm_ir"});
+    const double k_Optimizer = k_Sum({"llvm_passes"});
+    const double k_Objects = k_Sum({"llvm_mc_emit", "fast_x64"});
+    const double k_Link =
+        k_Sum({"link", "std_bundle", "dev_deps", "runtime_stage", "publish", "metadata", "exe_record"});
+    phases.push_back({"compiler.partition", k_Partition, std::nullopt});
+    phases.push_back({"compiler.llvm_ir", k_LlvmIr, std::nullopt});
+    phases.push_back({"compiler.optimizer", k_Optimizer, std::nullopt});
+    phases.push_back({"compiler.objects", k_Objects, std::nullopt});
+    phases.push_back({"compiler.link", k_Link, std::nullopt});
+}
+} // namespace
 auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) const
     -> std::expected<void, Project::Error>
 {
@@ -162,6 +278,10 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
     }
     out.m_Phases.push_back({request.m_Checking ? "compiler_check" : "compiler_build_and_link",
                             ElapsedMilliseconds(k_PhaseStart), std::nullopt});
+    if (request.m_TimingsFile)
+    {
+        AppendCompilerPhaseBreakdown(*request.m_TimingsFile, request.m_Checking, out.m_Phases);
+    }
     return {};
 }
 } // namespace Agni::Cli

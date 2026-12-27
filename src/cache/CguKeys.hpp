@@ -4,6 +4,9 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "base/Digest.hpp"
@@ -11,6 +14,7 @@
 namespace Agni
 {
 
+struct Function;
 struct Program;
 struct Partition;
 
@@ -126,6 +130,20 @@ auto CguKeysDelta(const Digest& secret, const CguKeyContext& context, const Prog
 // callees recorded last time (CopyRecord) equals that build's key exactly when
 // every answer is unchanged: a body edit rebuilds only the CGUs that copied
 // from its unit. Single thread.
+struct CopyKeyMemo
+{
+    std::unordered_map<size_t, std::string> m_ProviderCtx;
+    std::unordered_map<const Function*, std::string> m_CopiedFnDigest;
+    std::unordered_map<size_t, Digest> m_InstanceLayoutDigest;
+    std::vector<const Function*> m_Worklist;
+    std::unordered_set<const Function*> m_Visited;
+    std::vector<std::string_view> m_Called;
+    std::string m_BitScratch;
+};
+
+auto CopyKey(const Digest& secret, const Digest& base, const Program& program, const Partition& cgus,
+             const std::vector<std::string>& callees, UnitInputs& inputs, size_t cguUnit, CopyKeyMemo& memo) -> Digest;
+
 auto CopyKey(const Digest& secret, const Digest& base, const Program& program, const Partition& cgus,
              const std::vector<std::string>& callees, UnitInputs& inputs, size_t cguUnit = SIZE_MAX) -> Digest;
 

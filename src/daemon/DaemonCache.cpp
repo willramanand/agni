@@ -249,6 +249,10 @@ auto EstimatePackageSnapshotBytes(const PackageSnapshot& snap) -> size_t
             total += sizeof(PackageSourceInput) + input.m_RelPath.size();
         }
     }
+    for (const auto& [k_UpPkg, k_Input] : snap.m_UpstreamFacadeInputs)
+    {
+        total += sizeof(PackageSourceInput) + k_UpPkg.size() + k_Input.m_RelPath.size() + 32;
+    }
     total += EstimateStdSnapshotBytes(snap.m_Bundle);
     return total;
 }

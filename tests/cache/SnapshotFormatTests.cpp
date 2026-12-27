@@ -25,7 +25,7 @@
 namespace
 {
 static_assert(Agni::k_StdSnapshotVersion == 26);
-static_assert(Agni::k_PkgSnapshotVersion == 14);
+static_assert(Agni::k_PkgSnapshotVersion == 15);
 
 auto Require(bool ok, const char* message) -> bool
 {
@@ -86,7 +86,7 @@ auto CheckSnapshot(bool package) -> bool
         return outer ? std::optional<Agni::StdSnapshot>(std::move(outer->m_Bundle)) : std::nullopt;
     };
     const std::string_view k_Magic(package ? "AGPK01\0\0" : "AGMD01\0\0", 8);
-    const char k_Version = package ? 14 : 26;
+    const char k_Version = package ? 15 : 26;
     if (!Require(k_Bytes->size() >= 48 && k_Bytes->starts_with(k_Magic) && (*k_Bytes)[8] == k_Version &&
                      k_Bytes->substr(9, 7) == std::string(7, '\0'),
                  "wire magic, little-endian version and flags"))

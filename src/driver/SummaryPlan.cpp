@@ -565,10 +565,10 @@ auto SummaryPlan::PrepareFnReuse(const FileRequest& fileRequest, const FilePlan&
             std::vector<ReplacementCall> m_ReplacementCalls;
             ReceiverView m_InferredReceiverView;
         };
-        std::vector<SkippedBackup> applied;
-        bool replayFailed = false;
-        for (const auto& decision : m_FnReusePlan->m_Decisions)
+        std::vector<size_t> deferredIndices;
+        for (size_t i = 0; i < m_FnReusePlan->m_Decisions.size(); ++i)
         {
+            const auto& decision = m_FnReusePlan->m_Decisions[i];
             if (!decision.m_Reusable || !decision.m_Record)
             {
                 continue;
@@ -590,33 +590,9 @@ auto SummaryPlan::PrepareFnReuse(const FileRequest& fileRequest, const FilePlan&
             }
             if (!rec.m_Effects.empty())
             {
-                if (!m_Bodies->m_ReplayEffect)
-                {
-                    continue;
-                }
-                const size_t k_PrevCurrent = m_Bodies->m_Current;
-                m_Bodies->m_Current = decision.m_UnitIndex;
-                const bool k_PrevReplay = m_Bodies->m_ReplayingEffects;
-                m_Bodies->m_ReplayingEffects = true;
-                bool ok = true;
-                for (const auto& fx : rec.m_Effects)
-                {
-                    if (!ValidateRecordedEffect(fx) || !m_Bodies->m_ReplayEffect(fx))
-                    {
-                        ok = false;
-                        break;
-                    }
-                }
-                m_Bodies->m_ReplayingEffects = k_PrevReplay;
-                m_Bodies->m_Current = k_PrevCurrent;
-                if (!ok)
-                {
-                    replayFailed = true;
-                    break;
-                }
+                deferredIndices.push_back(i);
+                continue;
             }
-            applied.push_back({decision.m_UnitIndex, decision.m_FnIndex, fn.m_ReplacesParameters, fn.m_ReplacementSpans,
-                               fn.m_ReplacementCalls, fn.m_InferredReceiverView});
             fn.m_FnSummarySkipped = true;
             fn.m_SummarySkipped = true;
             fn.m_ReplacesParameters = rec.m_ReplacesParameters;
@@ -629,19 +605,86 @@ auto SummaryPlan::PrepareFnReuse(const FileRequest& fileRequest, const FilePlan&
             fn.m_InferredReceiverView = rec.m_InferredReceiverView;
             ++m_FnReusePlan->m_Stats.m_AdoptedHits;
         }
-        if (replayFailed)
+        if (!deferredIndices.empty())
         {
-            for (auto& backup : applied)
+            m_Bodies->m_AdoptDeferredFnReuse = [this, &program, &timings, deferred = std::move(deferredIndices)]()
             {
-                auto& fn = program.m_Units[backup.m_UnitIndex]->m_Module.m_Functions[backup.m_FnIndex];
-                fn.m_FnSummarySkipped = false;
-                fn.m_SummarySkipped = false;
-                fn.m_ReplacesParameters = std::move(backup.m_ReplacesParameters);
-                fn.m_ReplacementSpans = std::move(backup.m_ReplacementSpans);
-                fn.m_ReplacementCalls = std::move(backup.m_ReplacementCalls);
-                fn.m_InferredReceiverView = std::move(backup.m_InferredReceiverView);
-            }
-            m_FnReusePlan->m_Stats.m_AdoptedHits = 0;
+                if (!m_Bodies || !m_Bodies->m_ReplayEffect || !m_FnReusePlan)
+                {
+                    return;
+                }
+                std::vector<SkippedBackup> applied;
+                applied.reserve(deferred.size());
+                bool replayFailed = false;
+                for (const size_t k_Idx : deferred)
+                {
+                    const auto& decision = m_FnReusePlan->m_Decisions[k_Idx];
+                    if (!decision.m_Reusable || !decision.m_Record || decision.m_UnitIndex >= program.m_Units.size() ||
+                        !program.m_Units[decision.m_UnitIndex])
+                    {
+                        continue;
+                    }
+                    auto& functions = program.m_Units[decision.m_UnitIndex]->m_Module.m_Functions;
+                    if (decision.m_FnIndex >= functions.size())
+                    {
+                        continue;
+                    }
+                    auto& fn = functions[decision.m_FnIndex];
+                    const auto& rec = *decision.m_Record;
+                    if (!rec.m_ReplacesParameters.empty() && rec.m_ReplacesParameters.size() != fn.m_Parameters.size())
+                    {
+                        continue;
+                    }
+                    const size_t k_PrevCurrent = m_Bodies->m_Current;
+                    m_Bodies->m_Current = decision.m_UnitIndex;
+                    const bool k_PrevReplay = m_Bodies->m_ReplayingEffects;
+                    m_Bodies->m_ReplayingEffects = true;
+                    bool ok = true;
+                    for (const auto& fx : rec.m_Effects)
+                    {
+                        if (!ValidateRecordedEffect(fx) || !m_Bodies->m_ReplayEffect(fx))
+                        {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    m_Bodies->m_ReplayingEffects = k_PrevReplay;
+                    m_Bodies->m_Current = k_PrevCurrent;
+                    if (!ok)
+                    {
+                        replayFailed = true;
+                        break;
+                    }
+                    applied.push_back({decision.m_UnitIndex, decision.m_FnIndex, fn.m_ReplacesParameters,
+                                       fn.m_ReplacementSpans, fn.m_ReplacementCalls, fn.m_InferredReceiverView});
+                    fn.m_FnSummarySkipped = true;
+                    fn.m_SummarySkipped = true;
+                    fn.m_ReplacesParameters = rec.m_ReplacesParameters;
+                    if (fn.m_ReplacesParameters.empty())
+                    {
+                        fn.m_ReplacesParameters.assign(fn.m_Parameters.size(), false);
+                    }
+                    fn.m_ReplacementSpans.assign(fn.m_Parameters.size(), Span{});
+                    fn.m_ReplacementCalls.clear();
+                    fn.m_InferredReceiverView = rec.m_InferredReceiverView;
+                    ++m_FnReusePlan->m_Stats.m_AdoptedHits;
+                }
+                if (replayFailed)
+                {
+                    for (auto& backup : applied)
+                    {
+                        auto& fn = program.m_Units[backup.m_UnitIndex]->m_Module.m_Functions[backup.m_FnIndex];
+                        fn.m_FnSummarySkipped = false;
+                        fn.m_SummarySkipped = false;
+                        fn.m_ReplacesParameters = std::move(backup.m_ReplacesParameters);
+                        fn.m_ReplacementSpans = std::move(backup.m_ReplacementSpans);
+                        fn.m_ReplacementCalls = std::move(backup.m_ReplacementCalls);
+                        fn.m_InferredReceiverView = std::move(backup.m_InferredReceiverView);
+                    }
+                    m_FnReusePlan->m_Stats.m_AdoptedHits -= applied.size();
+                }
+                timings.m_FnReuseAdoptedHits = m_FnReusePlan->m_Stats.m_AdoptedHits;
+            };
         }
     }
 

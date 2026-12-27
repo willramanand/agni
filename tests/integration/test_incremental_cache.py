@@ -1858,6 +1858,27 @@ Usage:
             self.assertLessEqual(sfr["counters"]["bodies_checked"], 2, f"bitflip recovery: {sfr['counters']}")
             self.assertGreaterEqual(_fn_reuse_stats(dfr)["adopted_hits"], 99)
 
+        def test_11_deferred_fn_reuse_adopts_generic_effect_hits(self) -> None:
+            """Functions with recorded generic-call effects adopt once m_ReplayEffect is bound in CheckBodies."""
+            code = (
+                "module main;\n"
+                "fn id<T>(x: T): T { return x; }\n"
+                "fn caller_a(x: i32): i32 { return id<i32>(x) + 1; }\n"
+                "fn caller_b(x: i32): i32 { return id<i32>(x) + 2; }\n"
+                "fn edited(x: i32): i32 { return x + 10; }\n"
+                "fn main(): i32 { return caller_a(1) + caller_b(2) + edited(3); }\n"
+            )
+            src_dir, main, _cache_dir, base = self._make_direct_case("fn_reuse_fx", code)
+            p1, _, _ = self._run_check(base, src_dir, "seed", fn_reuse_mode="use")
+            self.assertEqual(p1.returncode, 0, p1.stdout + p1.stderr)
+
+            main.write_text(code.replace("x + 10", "x + 20"), encoding="utf-8")
+            p2, _, d2 = self._run_check(base, src_dir, "edit", fn_reuse_mode="use")
+            self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
+            fr = _fn_reuse_stats(d2)
+            self.assertGreaterEqual(fr["predicted_hits"], 2, fr)
+            self.assertEqual(fr["adopted_hits"], fr["predicted_hits"], fr)
+
 
     def main() -> int:
         _resolve_config()
@@ -2677,6 +2698,153 @@ Usage:
                 manifest, app_dir, "switches_oracle_2", extra_args=["--no-incremental"]
             )
             self._assert_check_parity(std_off_p, oracle_p2, "AGNI_STD_SNAPSHOT=off vs oracle")
+
+        def test_09_pkg_snapshot_short_circuits_embeds_and_upstream_cascade(self) -> None:
+            """Unpublishable leaf (embed) short-circuits before check and skips downstream pre-check cascade."""
+            with tempfile.TemporaryDirectory(prefix="pkg-cascade-") as td:
+                dag = Path(td)
+                for name in ("leaf", "mid", "app"):
+                    (dag / name / "src").mkdir(parents=True, exist_ok=True)
+                (dag / "leaf" / "src" / "data.txt").write_text("hello", encoding="utf-8")
+                (dag / "leaf" / "agni.toml").write_text(
+                    '[package]\nname = "leaf"\nversion = "0.1.0"\nkind = "library"\nentry = "src/lib.agni"\n',
+                    encoding="utf-8",
+                )
+                (dag / "leaf" / "src" / "lib.agni").write_text(
+                    'module leaf;\npub fn n(): usize { let s = @build::embed_text("data.txt"); return s.byte_len(); }\n',
+                    encoding="utf-8",
+                )
+                (dag / "mid" / "agni.toml").write_text(
+                    '[package]\nname = "mid"\nversion = "0.1.0"\nkind = "library"\nentry = "src/lib.agni"\n'
+                    '[dependencies]\nleaf = { path = "../leaf" }\n',
+                    encoding="utf-8",
+                )
+                (dag / "mid" / "src" / "lib.agni").write_text(
+                    "module mid;\nimport leaf::n;\npub fn m(): usize { return n() + 1; }\n",
+                    encoding="utf-8",
+                )
+                (dag / "app" / "agni.toml").write_text(
+                    '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.agni"\n'
+                    '[dependencies]\nmid = { path = "../mid" }\n',
+                    encoding="utf-8",
+                )
+                (dag / "app" / "src" / "main.agni").write_text(
+                    "module app;\nimport mid::m;\nfn main(): i32 { return (m() as i32) - 6; }\n",
+                    encoding="utf-8",
+                )
+                agni, _ = _resolve_config()
+                env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off", AGNI_INTERNAL_TIMINGS_DETAIL="1")
+                subprocess.run([str(agni), "fetch", "--offline"], cwd=dag / "app", env=env, check=True, capture_output=True)
+                tdag = dag / "cascade.json"
+                proc = subprocess.run(
+                    [str(agni), "check", "--offline", "--timings", str(tdag)],
+                    cwd=dag / "app",
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                detail = json.loads(Path(str(tdag) + ".detail.json").read_text(encoding="utf-8"))
+                hist = detail.get("reason_histograms", {}).get("snapshot_outcome", {})
+                self.assertGreaterEqual(hist.get("pkg_ineligible_embeds_or_cfg", 0), 1, hist)
+                self.assertGreaterEqual(hist.get("pkg_upstream_unpub", 0), 1, hist)
+
+        def test_10_pkg_snapshot_publishes_and_invalidates_upstream_facade_hops(self) -> None:
+            """A package importing a bypassed facade from an upstream package publishes, hits, and invalidates on facade edits."""
+            with tempfile.TemporaryDirectory(prefix="pkg-up-facade-") as td:
+                dag = Path(td)
+                for name in ("leaf", "mid", "app"):
+                    (dag / name / "src").mkdir(parents=True, exist_ok=True)
+                (dag / "leaf" / "agni.toml").write_text(
+                    '[package]\nname = "leaf"\nversion = "0.1.0"\nkind = "library"\nentry = "src/lib.agni"\n',
+                    encoding="utf-8",
+                )
+                (dag / "leaf" / "src" / "inner_a.agni").write_text(
+                    "module inner_a;\npub fn val(): i32 { return 10; }\n",
+                    encoding="utf-8",
+                )
+                (dag / "leaf" / "src" / "inner_b.agni").write_text(
+                    "module inner_b;\npub fn val(): i32 { return 20; }\n",
+                    encoding="utf-8",
+                )
+                leaf_facade = dag / "leaf" / "src" / "facade.agni"
+                leaf_facade.write_text(
+                    "module facade;\npub import inner_a::val;\n",
+                    encoding="utf-8",
+                )
+                (dag / "leaf" / "src" / "lib.agni").write_text(
+                    "module leaf;\npub import facade::val;\n",
+                    encoding="utf-8",
+                )
+                (dag / "mid" / "agni.toml").write_text(
+                    '[package]\nname = "mid"\nversion = "0.1.0"\nkind = "library"\nentry = "src/lib.agni"\n'
+                    '[dependencies]\nleaf = { path = "../leaf" }\n',
+                    encoding="utf-8",
+                )
+                (dag / "mid" / "src" / "lib.agni").write_text(
+                    "module mid;\nimport leaf::facade::val;\npub fn m(): i32 { return val() + 1; }\n",
+                    encoding="utf-8",
+                )
+                (dag / "app" / "agni.toml").write_text(
+                    '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.agni"\n'
+                    '[dependencies]\nmid = { path = "../mid" }\n',
+                    encoding="utf-8",
+                )
+                app_main = dag / "app" / "src" / "main.agni"
+                app_main.write_text(
+                    "module app;\nimport mid::m;\nfn main(): i32 { return m(); }\n",
+                    encoding="utf-8",
+                )
+                agni, _ = _resolve_config()
+                env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off", AGNI_INTERNAL_TIMINGS_DETAIL="1")
+                subprocess.run([str(agni), "fetch", "--offline"], cwd=dag / "app", env=env, check=True, capture_output=True)
+
+                t1 = dag / "t1.json"
+                p1 = subprocess.run(
+                    [str(agni), "check", "--offline", "--timings", str(t1)],
+                    cwd=dag / "app",
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(p1.returncode, 0, p1.stdout + p1.stderr)
+                d1 = json.loads(Path(str(t1) + ".detail.json").read_text(encoding="utf-8"))
+                self.assertEqual(d1["snapshots"]["outcomes"]["published_pkg"], 2, d1["snapshots"])
+
+                # Edit only app -> both leaf and mid MUST hit pkg_snapshot!
+                app_main.write_text(
+                    "module app;\nimport mid::m;\nfn main(): i32 { return m() + 0; }\n",
+                    encoding="utf-8",
+                )
+                t2 = dag / "t2.json"
+                p2 = subprocess.run(
+                    [str(agni), "check", "--offline", "--timings", str(t2)],
+                    cwd=dag / "app",
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(p2.returncode, 0, p2.stdout + p2.stderr)
+                d2 = json.loads(Path(str(t2) + ".detail.json").read_text(encoding="utf-8"))
+                self.assertEqual(d2["snapshots"]["outcomes"]["accepted_pkg"], 2, d2["snapshots"])
+
+                # Rebind leaf's bypassed facade to inner_b -> mid MUST invalidate and return 21!
+                leaf_facade.write_text(
+                    "module facade;\npub import inner_b::val;\n",
+                    encoding="utf-8",
+                )
+                p_run = subprocess.run(
+                    [str(agni), "run", "--offline"],
+                    cwd=dag / "app",
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                )
+                self.assertEqual(p_run.returncode, 21, f"expected 21 after facade rebind: rc={p_run.returncode}\n{p_run.stdout}\n{p_run.stderr}")
 
 
     def _parse_cli_args() -> list[str]:
@@ -8066,7 +8234,7 @@ def _run_main() -> None:
             for case in group:
                 all_names.append(f"{case.__class__.__name__}.{case._testMethodName}")
         all_names.sort()
-        selected = ctest_shard.select(all_names, os.environ["AGNI_TEST_SHARD"])
+        selected = ctest_shard.pick(all_names)
         if not selected:
             return
         args = selected

@@ -113,6 +113,9 @@ struct BodySummaries final : BodySkips
     // Optional L4.2 effect replay hook invoked per recorded effect when applying
     // a unit summary.
     std::function<bool(const RecordedEffect&)> m_ReplayEffect;
+    // Optional P03 deferred function-level reuse hook invoked once m_ReplayEffect
+    // is bound in CheckBodies, adopting reusable functions that have recorded effects.
+    std::function<void()> m_AdoptDeferredFnReuse;
     // Optional L4.4 upstream split surface + replace-bit snapshot keyed by raw
     // unit_key bytes.
     std::unordered_map<std::string, std::pair<SplitSurfaceHash, bool>> m_CurrentSurfaceStates;

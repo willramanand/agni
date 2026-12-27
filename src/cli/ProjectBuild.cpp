@@ -1,6 +1,7 @@
 #include "cli/ProjectBuild.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <expected>
 #include <filesystem>
@@ -944,9 +945,39 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
             command.insert(command.end(), {"--test-modules", moduleList->Path().string()});
         }
     }
+    struct TempFileGuard
+    {
+        Fs::path m_Path;
+        ~TempFileGuard()
+        {
+            if (!m_Path.empty())
+            {
+                std::error_code rmEc;
+                Fs::remove(m_Path, rmEc);
+            }
+        }
+    };
+    std::optional<Fs::path> effectiveTimingsPath;
+    TempFileGuard tempTimingsGuard;
+    TempFileGuard tempTimingsDetailGuard;
     if (!m_ReportPath.empty())
     {
-        command.insert(command.end(), {"--timings", m_ReportPath.string()});
+        effectiveTimingsPath = m_ReportPath;
+    }
+    else if (m_Build.m_Json || !m_Options.m_Build.m_Timings.empty())
+    {
+        static std::atomic<uint64_t> timingsSeq{0};
+        const uint64_t k_Seq = timingsSeq.fetch_add(1, std::memory_order_relaxed);
+        std::error_code dirEc;
+        Fs::create_directories(m_CacheRoot, dirEc);
+        Fs::path tmpTimings = m_CacheRoot / (".timings-phase-" + std::to_string(k_Seq) + ".json");
+        tempTimingsGuard.m_Path = tmpTimings;
+        tempTimingsDetailGuard.m_Path = Fs::path(tmpTimings.string() + ".detail.json");
+        effectiveTimingsPath = std::move(tmpTimings);
+    }
+    if (effectiveTimingsPath)
+    {
+        command.insert(command.end(), {"--timings", effectiveTimingsPath->string()});
     }
     if (!m_Options.m_Build.m_ErrorLimit.empty())
     {
@@ -979,12 +1010,13 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
     return m_Build.m_Transport.Execute({.m_Arguments = std::move(command),
                                         .m_Destination = m_Task.m_Destination,
                                         .m_Checking = m_Build.m_Checking,
-                                        .m_Timings = !m_ReportPath.empty(),
+                                        .m_Timings = effectiveTimingsPath.has_value(),
                                         .m_NoopMissed = m_NoopMissed,
                                         .m_CheckCacheMissed = m_CheckCacheMissed,
                                         .m_NoopExplain = std::move(m_NoopExplain),
                                         .m_SuppressTtyProgress = m_Task.m_SuppressTtyProgress,
-                                        .m_DaemonPoolSlot = m_Task.m_DaemonPoolSlot},
+                                        .m_DaemonPoolSlot = m_Task.m_DaemonPoolSlot,
+                                        .m_TimingsFile = effectiveTimingsPath},
                                        out);
 }
 

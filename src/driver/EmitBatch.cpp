@@ -558,6 +558,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 return {};
             }
         }
+        CopyKeyMemo copyMemo;
         for (const unsigned long long k_Cgu : m_Artifacts.m_Misses)
         {
             const auto& outcome = outcomes[k_Cgu];
@@ -658,7 +659,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                                                   ? SIZE_MAX
                                                   : m_Cgus.m_Cgus[k_Cgu].m_Unit;
                 m_Artifacts.m_Keys[k_Cgu] = CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program, m_Cgus, callees,
-                                                    m_UnitInput, k_CguUnit);
+                                                    m_UnitInput, k_CguUnit, copyMemo);
             }
         }
         if (fileRequest.m_ExplainCache)

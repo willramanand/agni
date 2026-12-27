@@ -134,7 +134,8 @@ auto PackageSnapshotContextDigest(std::string_view summaryContext, std::string_v
 
 auto PackageInputsFresh(const PackageSnapshot& snapshot, const Fs::path& root, const Fs::path& packageRoot,
                         int64_t nowNs, std::unordered_map<std::string, Digest>& verified,
-                        uint64_t* reusedValidationsOut) -> bool
+                        uint64_t* reusedValidationsOut, const std::unordered_map<std::string, Fs::path>* pkgRoots)
+    -> bool
 {
     const auto k_Fresh = [&](const PackageSourceInput& input, const Fs::path& base)
     {
@@ -172,6 +173,18 @@ auto PackageInputsFresh(const PackageSnapshot& snapshot, const Fs::path& root, c
             return false;
         }
     }
+    for (const auto& [k_UpPkgId, k_Input] : snapshot.m_UpstreamFacadeInputs)
+    {
+        if (!pkgRoots)
+        {
+            return false;
+        }
+        const auto k_RootIt = pkgRoots->find(k_UpPkgId);
+        if (k_RootIt == pkgRoots->end() || !k_Fresh(k_Input, k_RootIt->second))
+        {
+            return false;
+        }
+    }
     for (const auto& input : snapshot.m_StdInputs)
     {
         if (!k_Fresh(input, root))
@@ -185,7 +198,8 @@ auto PackageInputsFresh(const PackageSnapshot& snapshot, const Fs::path& root, c
 auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest, std::string_view packageId,
                               const Fs::path& packageRoot, const SplitSurfaceHash& packageSurface,
                               const std::vector<PackageSnapshotDep>& upstreamDeps, const Program& program,
-                              std::optional<bool> hasReplaceBit) -> std::optional<std::string>
+                              std::optional<bool> hasReplaceBit,
+                              const std::unordered_map<std::string, Fs::path>* pkgRoots) -> std::optional<std::string>
 {
     if (!program.m_PhasesComplete || !program.m_BorrowsChecked || program.m_Units.empty() || packageId.empty() ||
         packageRoot.empty() || upstreamDeps.size() > k_PkgSnapshotMaxDeps)
@@ -247,6 +261,7 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
     }
     std::map<std::string, PackageSourceInput> stdInputs;
     std::map<std::string, PackageSourceInput> facadeInputs;
+    std::map<std::pair<std::string, std::string>, PackageSourceInput> upstreamFacadeInputs;
     const int64_t k_Stored = StdSnapshotNowNs();
     const auto k_AddInput = [&](auto& inputs, const Fs::path& base, const Fs::path& path, std::string_view text,
                                 std::optional<FileStatMeta> stat)
@@ -294,11 +309,64 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
                     return std::nullopt;
                 }
             }
-            else if (u->m_PackageId == packageId &&
-                     !k_AddInput(facadeInputs, packageRoot, file.m_Path, file.m_Bytes, std::nullopt))
+            else if (u->m_PackageId == packageId)
             {
-                // Never publish a package with an unbound re-export.
-                return std::nullopt;
+                if (!k_AddInput(facadeInputs, packageRoot, file.m_Path, file.m_Bytes, std::nullopt))
+                {
+                    bool matchedUpstream = false;
+                    if (pkgRoots)
+                    {
+                        for (const auto& [k_UpId, k_UpRoot] : *pkgRoots)
+                        {
+                            if (k_UpId.empty() || k_UpId == packageId || k_UpRoot.empty())
+                            {
+                                continue;
+                            }
+                            const std::string k_UpRel =
+                                Fs::path(file.m_Path).lexically_relative(k_UpRoot).generic_string();
+                            if (!ValidExportRelPath(k_UpRel))
+                            {
+                                continue;
+                            }
+                            if (file.m_Bytes.size() > std::numeric_limits<uint32_t>::max())
+                            {
+                                return std::nullopt;
+                            }
+                            Hasher uh;
+                            uh.Update(file.m_Bytes);
+                            const Digest k_UpDigest = uh.GetDigest();
+                            const auto k_UpKey = std::make_pair(k_UpId, k_UpRel);
+                            if (const auto k_Prev = upstreamFacadeInputs.find(k_UpKey);
+                                k_Prev != upstreamFacadeInputs.end())
+                            {
+                                if (!DigestEqual(k_UpDigest, k_Prev->second.m_SourceBlake3))
+                                {
+                                    return std::nullopt;
+                                }
+                                matchedUpstream = true;
+                                break;
+                            }
+                            const auto k_UpStat = QueryFileStat(file.m_Path);
+                            if (!k_UpStat || k_UpStat->m_Size != file.m_Bytes.size())
+                            {
+                                return std::nullopt;
+                            }
+                            upstreamFacadeInputs.emplace(k_UpKey,
+                                                         PackageSourceInput{k_UpRel, k_UpDigest, *k_UpStat, 0});
+                            if (upstreamFacadeInputs.size() > k_StdSnapshotMaxUnits)
+                            {
+                                return std::nullopt;
+                            }
+                            matchedUpstream = true;
+                            break;
+                        }
+                    }
+                    if (!matchedUpstream)
+                    {
+                        // Never publish a package with an unbound re-export.
+                        return std::nullopt;
+                    }
+                }
             }
         }
     }
@@ -328,6 +396,12 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
         {
             WriteSourceStamp(pw, k_Input);
         }
+    }
+    pw.WriteVarUint(upstreamFacadeInputs.size());
+    for (const auto& [k_Key, k_Input] : upstreamFacadeInputs)
+    {
+        pw.WriteRawString(k_Key.first);
+        WriteSourceStamp(pw, k_Input);
     }
     pw.WriteU32(static_cast<uint32_t>(k_InnerBundle->size()));
     pw.Bytes(k_InnerBundle->data(), k_InnerBundle->size());
@@ -460,6 +534,32 @@ auto ParsePackageSnapshotDetailed(const Digest& secret, std::string_view expecte
                 (i > 0 && (*inputs)[i - 1].m_RelPath >= file.m_RelPath))
             {
                 return result;
+            }
+        }
+    }
+    {
+        const size_t k_UpCount = r.Count(k_StdSnapshotMaxUnits, k_HashSize + 59);
+        if (r.m_Failed)
+        {
+            return result;
+        }
+        snap.m_UpstreamFacadeInputs.resize(k_UpCount);
+        for (size_t i = 0; i < k_UpCount; ++i)
+        {
+            auto& [upPkgId, file] = snap.m_UpstreamFacadeInputs[i];
+            upPkgId = r.ReadRawString();
+            if (r.m_Failed || upPkgId.empty() || upPkgId == snap.m_PackageId || !ReadSourceStamp(r, file) ||
+                file.m_Stat.m_Size > std::numeric_limits<uint32_t>::max())
+            {
+                return result;
+            }
+            if (i > 0)
+            {
+                const auto& [k_PrevPkgId, k_PrevFile] = snap.m_UpstreamFacadeInputs[i - 1];
+                if (k_PrevPkgId > upPkgId || (k_PrevPkgId == upPkgId && k_PrevFile.m_RelPath >= file.m_RelPath))
+                {
+                    return result;
+                }
             }
         }
     }

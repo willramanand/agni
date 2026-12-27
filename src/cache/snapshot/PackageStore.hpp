@@ -38,6 +38,7 @@ struct PackageSnapshot
     std::vector<PackageSnapshotDep> m_UpstreamDeps;
     std::vector<PackageSourceInput> m_StdInputs;
     std::vector<PackageSourceInput> m_FacadeInputs;
+    std::vector<std::pair<std::string, PackageSourceInput>> m_UpstreamFacadeInputs;
     std::optional<bool> m_HasReplaceBit;
     StdSnapshot m_Bundle;
 };
@@ -64,8 +65,8 @@ struct PackageSnapshotReadResult
 // must still match its own recorded digest for the shared input.
 auto PackageInputsFresh(const PackageSnapshot& snapshot, const std::filesystem::path& root,
                         const std::filesystem::path& packageRoot, int64_t nowNs,
-                        std::unordered_map<std::string, Digest>& verified, uint64_t* reusedValidationsOut = nullptr)
-    -> bool;
+                        std::unordered_map<std::string, Digest>& verified, uint64_t* reusedValidationsOut = nullptr,
+                        const std::unordered_map<std::string, std::filesystem::path>* pkgRoots = nullptr) -> bool;
 
 auto PackageSnapshotContextDigest(std::string_view summaryContext, std::string_view packageId,
                                   const std::filesystem::path& packageRoot,
@@ -74,7 +75,9 @@ auto PackageSnapshotContextDigest(std::string_view summaryContext, std::string_v
 auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest, std::string_view packageId,
                               const std::filesystem::path& packageRoot, const SplitSurfaceHash& packageSurface,
                               const std::vector<PackageSnapshotDep>& upstreamDeps, const Program& program,
-                              std::optional<bool> hasReplaceBit = std::nullopt) -> std::optional<std::string>;
+                              std::optional<bool> hasReplaceBit = std::nullopt,
+                              const std::unordered_map<std::string, std::filesystem::path>* pkgRoots = nullptr)
+    -> std::optional<std::string>;
 
 auto ParsePackageSnapshotDetailed(const Digest& secret, std::string_view expectedPackageId,
                                   const Digest& expectedContextDigest, std::string bytes,

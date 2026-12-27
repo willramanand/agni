@@ -1452,6 +1452,16 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
                 self.assertEqual(t_data["program_count"], 2)
                 self.assertEqual(len(t_data["unit_cases"]), 3)
                 self.assertEqual(len(t_data["program_cases"]), 2)
+                phase_names = [p["name"] for p in t_data["phases"]]
+                for required_phase in (
+                    "compiler.frontend",
+                    "compiler.partition",
+                    "compiler.llvm_ir",
+                    "compiler.optimizer",
+                    "compiler.objects",
+                    "compiler.link",
+                ):
+                    self.assertIn(required_phase, phase_names, f"missing phase {required_phase} in {phase_names}")
 
                 # Edit only tests/prog_one.agni -> --affected selects ONLY prog_one!
                 (pkg / "tests" / "prog_one.agni").write_text(
@@ -1483,6 +1493,71 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
                 self.assertEqual(r_watch.returncode, 0, r_watch.stdout + r_watch.stderr)
                 self.assertIn("[watch gen=1]", r_watch.stderr)
                 self.assertIn("[watch gen=2]", r_watch.stderr)
+
+        def test_05_affected_detects_path_dependency_and_content_edits(self):
+            with tempfile.TemporaryDirectory(prefix="affected-dep-") as td:
+                root = Path(td)
+                lib_dir = root / "lib"
+                app_dir = root / "app"
+                (lib_dir / "src").mkdir(parents=True)
+                (app_dir / "src").mkdir(parents=True)
+                (app_dir / "data").mkdir(parents=True)
+                (lib_dir / "agni.toml").write_text(
+                    '[package]\nname = "lib"\nversion = "0.0.1"\nkind = "library"\nentry = "src/lib.agni"\n',
+                    encoding="utf-8",
+                )
+                lib_src = lib_dir / "src" / "lib.agni"
+                lib_ok = "module lib;\npub fn twice(value: i32): i32 { return value * 2; }\n"
+                lib_src.write_text(lib_ok, encoding="utf-8")
+                (app_dir / "agni.toml").write_text(
+                    '[package]\nname = "app"\nversion = "0.0.1"\nentry = "src/main.agni"\n\n'
+                    '[dependencies]\nlib = { path = "../lib" }\n',
+                    encoding="utf-8",
+                )
+                (app_dir / "data" / "config.txt").write_text("v1\n", encoding="utf-8")
+                (app_dir / "src" / "main.agni").write_text(
+                    'module app;\nimport lib::twice;\n'
+                    'fn main() { discard twice(2); }\n'
+                    'test "twice doubles" { assert(twice(2) == 4); }\n'
+                    'test "one is one" { assert(1 == 1); }\n',
+                    encoding="utf-8",
+                )
+
+                # Initial green baseline (fetch lock + full test pass).
+                r_fetch = self._run(app_dir, "fetch", "--offline")
+                self.assertEqual(r_fetch.returncode, 0, r_fetch.stdout + r_fetch.stderr)
+                r_base = self._run(app_dir, "test", "--offline")
+                self.assertEqual(r_base.returncode, 0, r_base.stdout + r_base.stderr)
+
+                # Break the path dependency -> --affected MUST run the tests and FAIL!
+                lib_src.write_text(lib_ok.replace("* 2", "* 3"), encoding="utf-8")
+                r_broken = self._run(app_dir, "test", "--offline", "--affected")
+                self.assertNotEqual(r_broken.returncode, 0, "path dependency edit must fail --affected")
+                self.assertIn("twice doubles", r_broken.stdout + r_broken.stderr)
+
+                # Restore path dependency, establish clean baseline again, then edit a content file.
+                lib_src.write_text(lib_ok, encoding="utf-8")
+                r_ok = self._run(app_dir, "test", "--offline")
+                self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+                (app_dir / "data" / "config.txt").write_text("v2\n", encoding="utf-8")
+                r_content = self._run(app_dir, "test", "--offline", "--affected", "--list", "--format", "json")
+                self.assertEqual(r_content.returncode, 0, r_content.stdout + r_content.stderr)
+                cdata = json.loads(r_content.stdout)
+                self.assertEqual(cdata["selection_reason"], "affected_fallback_source_edit")
+                self.assertEqual(len(cdata["tests"]), 2)
+
+                # --explain-cache together with --format json emits cache lines on stderr while keeping stdout valid JSON.
+                r_exp = self._run(app_dir, "test", "--offline", "--release", "--format", "json", "--explain-cache")
+                self.assertEqual(r_exp.returncode, 0, r_exp.stdout + r_exp.stderr)
+                edata = json.loads(r_exp.stdout)
+                self.assertEqual(edata["status"], "success")
+                self.assertIn("[cache]", r_exp.stderr)
+                # Second --release run reuses all O2 copy-keyed CGUs cleanly.
+                r_exp2 = self._run(app_dir, "test", "--offline", "--release", "--format", "json", "--explain-cache")
+                self.assertEqual(r_exp2.returncode, 0, r_exp2.stdout + r_exp2.stderr)
+                edata2 = json.loads(r_exp2.stdout)
+                self.assertEqual(edata2["status"], "success")
+                self.assertIn("[cache]", r_exp2.stderr)
 
     return [("CliAndWatch", TestTP09CliAndWatch)]
 
@@ -1755,7 +1830,7 @@ def _run_main() -> None:
             for case in group:
                 all_names.append(f"{case.__class__.__name__}.{case._testMethodName}")
         all_names.sort()
-        selected = ctest_shard.select(all_names, os.environ["AGNI_TEST_SHARD"])
+        selected = ctest_shard.pick(all_names)
         if not selected:
             return
         args = selected

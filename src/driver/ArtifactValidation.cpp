@@ -157,6 +157,7 @@ struct ValidationPass final : ArtifactValidation
                 byBase.emplace(record.m_Base, &record);
             }
         }
+        CopyKeyMemo copyMemo;
         for (size_t i = 0; i < k_CguCount; ++i)
         {
             if (const auto k_Found = byBase.find(m_Artifacts.m_BaseKeys[i]); k_Found != byBase.end())
@@ -166,7 +167,7 @@ struct ValidationPass final : ArtifactValidation
                                              ? SIZE_MAX
                                              : m_Cgus.m_Cgus[i].m_Unit;
                 m_Artifacts.m_Keys[i] = CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[i], m_Program, m_Cgus,
-                                                k_Found->second->m_Callees, unitInput, k_CguUnit);
+                                                k_Found->second->m_Callees, unitInput, k_CguUnit, copyMemo);
             }
             else if (m_CacheState.k_UseStore && !m_FileRequest.m_NoIncremental && m_Snapshots.m_StdCache &&
                      m_Snapshots.m_StdCache->Enabled() && IsStdCacheEligible(m_Program, m_Cgus, i))
@@ -178,7 +179,7 @@ struct ValidationPass final : ArtifactValidation
                                                  ? SIZE_MAX
                                                  : m_Cgus.m_Cgus[i].m_Unit;
                     m_Artifacts.m_Keys[i] = CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[i], m_Program, m_Cgus,
-                                                    callees, unitInput, k_CguUnit);
+                                                    callees, unitInput, k_CguUnit, copyMemo);
                 }
             }
         }

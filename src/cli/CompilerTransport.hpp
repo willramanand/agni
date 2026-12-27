@@ -28,6 +28,7 @@ struct CompilerCommand
     std::string m_NoopExplain;
     bool m_SuppressTtyProgress;
     std::uint32_t m_DaemonPoolSlot;
+    std::optional<std::filesystem::path> m_TimingsFile = std::nullopt;
 };
 
 // Shared by the parallel project test workers. Each call revalidates the

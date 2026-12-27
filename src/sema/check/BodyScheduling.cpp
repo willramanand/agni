@@ -1655,6 +1655,10 @@ auto Checker::ScheduleBodies(Program& program, const PhaseUnits& phaseUnits,
         {
             return session.Apply(fx);
         };
+        if (summaries->m_AdoptDeferredFnReuse)
+        {
+            summaries->m_AdoptDeferredFnReuse();
+        }
     }
     const auto& order = phaseUnits.DependencyOrder();
     const auto* progress = report ? report->m_Progress : nullptr;

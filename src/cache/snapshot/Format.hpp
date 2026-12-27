@@ -42,7 +42,8 @@ inline constexpr char k_PkgSnapshotMagic[8] = {'A', 'G', 'P', 'K', '0', '1', '\0
 // v12 records copy-update base expression and span (FR-274).
 // v13 records Type::m_ShareQualified bit 15 for &(Interface + Share) (FR-28).
 // v14 updates m_LoanDrop semantics for parametric ref structs and borrowing async ops (FR-769).
-inline constexpr uint32_t k_PkgSnapshotVersion = 14;
+// v15 records bypassed re-export facade files belonging to upstream dependency packages.
+inline constexpr uint32_t k_PkgSnapshotVersion = 15;
 inline constexpr uint32_t k_PkgSnapshotFlagReplaceBitKnown = 1u << 0u;
 inline constexpr uint32_t k_PkgSnapshotFlagHasReplaceBit = 1u << 1u;
 inline constexpr uint32_t k_PkgSnapshotKnownFlagsMask =

@@ -12,6 +12,7 @@
 #include <string_view>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -308,10 +309,9 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
     const bool k_PkgSnapshotWant =
         k_MultiPackage && k_PkgEnabled && fileRequest.m_StdRoot.empty() && !m_StdRootCanon.empty() && !options.m_Warm &&
         !fileRequest.m_NoIncremental && !options.m_Retry && !options.m_SyntaxFailed &&
-        options.m_Fault == IrFault::None && fileRequest.m_LayoutPath.empty() && !fileRequest.m_LintCheck &&
-        !fileRequest.m_DocCheck && !fileRequest.m_CheckConventions && !fileRequest.m_DocCommand &&
-        fileRequest.m_PanicGate.m_Entries.empty() && fileRequest.m_PanicGate.m_AllowlistPath.empty() &&
-        fileRequest.m_TestModulesPath.empty() && [&]
+        options.m_Fault == IrFault::None && fileRequest.m_LayoutPath.empty() && !fileRequest.m_DocCheck &&
+        !fileRequest.m_CheckConventions && !fileRequest.m_DocCommand && fileRequest.m_PanicGate.m_Entries.empty() &&
+        fileRequest.m_PanicGate.m_AllowlistPath.empty() && [&]
     {
         const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_BORROW_FACTS");
         return !k_Env || !*k_Env;
@@ -362,6 +362,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                 timings.m_Snapshots.m_DagLevels = static_cast<std::uint64_t>(m_PkgDag->m_Levels.size());
                 const std::int64_t k_NowNs = StdSnapshotNowNs();
                 std::unordered_map<std::string, Digest> verifiedPhysicalInputs;
+                std::unordered_set<std::string> failedSnapshotPkgs;
                 const auto k_CommonPkgCtx = CommonPackageContext(fileRequest, filePlan, buildIdentity, m_StdRootCanon);
                 for (const auto& level : m_PkgDag->m_Levels)
                 {
@@ -372,6 +373,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         if (k_Pit == filePlan.m_SourcePlan->m_Packages.end() || k_Pit->second.m_Entry.empty() ||
                             !depNode || !depNode->m_RootValid || depNode->m_CanonicalRoot.empty())
                         {
+                            failedSnapshotPkgs.insert(depId);
                             continue;
                         }
                         const CompilerPackage& depPkg = k_Pit->second;
@@ -426,7 +428,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         }
                         else if (!PackageInputsFresh(*readRes.m_Snapshot, m_StdRootCanon, depCanonRoot, k_NowNs,
                                                      verifiedPhysicalInputs,
-                                                     &timings.m_Snapshots.m_PhysicalValidationsReused))
+                                                     &timings.m_Snapshots.m_PhysicalValidationsReused, &m_PkgRoots))
                         {
                             ++timings.m_Snapshots.m_SourceMismatch;
                             timings.RecordReason("snapshot_outcome", "pkg_source_mismatch");
@@ -495,6 +497,21 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
 
                         ++timings.m_Counters.m_PkgSnapshotMisses;
                         timings.RecordReason("snapshot_outcome", "pkg_miss");
+                        bool upstreamUnpublished = false;
+                        for (const auto& upId : depNode->m_DirectUpstreams)
+                        {
+                            if (failedSnapshotPkgs.contains(upId))
+                            {
+                                upstreamUnpublished = true;
+                                break;
+                            }
+                        }
+                        if (upstreamUnpublished)
+                        {
+                            timings.RecordReason("snapshot_outcome", "pkg_upstream_unpub");
+                            failedSnapshotPkgs.insert(depId);
+                            continue;
+                        }
                         struct FallbackTimer
                         {
                             double& m_Target;
@@ -525,11 +542,13 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         const Fs::path& depEntryCanon = depNode->m_EntryPath;
                         if (depEntryCanon.empty())
                         {
+                            failedSnapshotPkgs.insert(depId);
                             continue;
                         }
                         const auto k_DepRead = ReadBounded(depEntryCanon, SourceSizeLimit());
                         if (k_DepRead.m_Status != BoundedRead::Status::Ok)
                         {
+                            failedSnapshotPkgs.insert(depId);
                             continue;
                         }
 
@@ -542,12 +561,14 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         ClearThreadBail();
                         if (!depSource.TryValidate())
                         {
+                            failedSnapshotPkgs.insert(depId);
                             continue;
                         }
                         const auto k_DepTokens = Lex(depSource);
                         if (HasThreadBail() || !depSource.m_Diagnostics.empty())
                         {
                             ClearThreadBail();
+                            failedSnapshotPkgs.insert(depId);
                             continue;
                         }
                         ParseOptions parseOptions;
@@ -556,15 +577,36 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         if (HasThreadBail() || !depSource.m_Diagnostics.empty())
                         {
                             ClearThreadBail();
+                            failedSnapshotPkgs.insert(depId);
                             continue;
                         }
+                        BuildConfig depBuild = filePlan.m_Build;
+                        depBuild.m_TestBuild = false;
                         Program depProgram = LoadProgramWithPkgSnapshots(
-                            depSource, std::move(depMod), depPkg.m_SourceRoot, &depPlan, filePlan.m_Build, nullptr,
+                            depSource, std::move(depMod), depPkg.m_SourceRoot, &depPlan, depBuild, nullptr,
                             m_StdSnapshot ? &*m_StdSnapshot : nullptr, &m_ActivePkgSnapshots, &m_PkgRoots, false,
                             depPkg.m_Label, fileRequest.m_LanguageMode);
                         if (HasThreadBail() || !depSource.m_Diagnostics.empty())
                         {
                             ClearThreadBail();
+                            failedSnapshotPkgs.insert(depId);
+                            continue;
+                        }
+                        bool hasIneligibleSyntax = false;
+                        for (const auto& u : depProgram.m_Units)
+                        {
+                            if (u && !u->m_ShippedStd && u->m_PackageId == depId &&
+                                (!u->m_Module.m_Embeds.empty() || !u->m_Module.m_ConditionBlocks.empty()))
+                            {
+                                hasIneligibleSyntax = true;
+                                break;
+                            }
+                        }
+                        if (hasIneligibleSyntax)
+                        {
+                            ++timings.m_Snapshots.m_Ineligible;
+                            timings.RecordReason("snapshot_outcome", "pkg_ineligible_embeds_or_cfg");
+                            failedSnapshotPkgs.insert(depId);
                             continue;
                         }
                         const auto k_DepUnitIdx = PackageUnitIndex::Build(depProgram);
@@ -622,8 +664,8 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                                 continue;
                             }
                             depProgram = LoadProgramWithPkgSnapshots(
-                                depSource, std::move(freshMod), depPkg.m_SourceRoot, &depPlan, filePlan.m_Build,
-                                nullptr, nullptr, nullptr, nullptr, false, depPkg.m_Label, fileRequest.m_LanguageMode);
+                                depSource, std::move(freshMod), depPkg.m_SourceRoot, &depPlan, depBuild, nullptr,
+                                nullptr, nullptr, nullptr, false, depPkg.m_Label, fileRequest.m_LanguageMode);
                             if (HasThreadBail() || !depSource.m_Diagnostics.empty())
                             {
                                 ClearThreadBail();
@@ -680,6 +722,11 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                                 ++timings.m_Snapshots.m_Warnings;
                                 timings.RecordReason("snapshot_outcome", "pkg_warnings");
                             }
+                            else
+                            {
+                                timings.RecordReason("snapshot_outcome", "pkg_not_clean");
+                            }
+                            failedSnapshotPkgs.insert(depId);
                             continue;
                         }
                         // Opportunistically publish std.agnimod after checking the first leaf
@@ -697,12 +744,14 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             ComputePackageSnapshotDeps(depProgram, depId, m_PkgUpstreamStates, pkgSurfaceKeys);
                         if (!k_Deps)
                         {
+                            timings.RecordReason("snapshot_outcome", "pkg_deps_unpub");
+                            failedSnapshotPkgs.insert(depId);
                             continue;
                         }
                         fallbackTimer.Finish();
                         const auto k_SerializeStart = std::chrono::steady_clock::now();
                         auto bytes = SerializePackageSnapshot(sec, k_BaseCtxDigest, depId, depCanonRoot, k_Surf,
-                                                              *k_Deps, depProgram, k_RepBit);
+                                                              *k_Deps, depProgram, k_RepBit, &m_PkgRoots);
                         timings.m_Snapshots.m_SerializeMs += std::chrono::duration<double, std::milli>(
                                                                  std::chrono::steady_clock::now() - k_SerializeStart)
                                                                  .count();
@@ -726,6 +775,16 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                                 ++timings.m_Snapshots.m_PublishedPkg;
                                 timings.RecordReason("snapshot_outcome", "pkg_published");
                             }
+                            else
+                            {
+                                timings.RecordReason("snapshot_outcome", "pkg_reparse_failed");
+                                failedSnapshotPkgs.insert(depId);
+                            }
+                        }
+                        else
+                        {
+                            timings.RecordReason("snapshot_outcome", "pkg_serialize_failed");
+                            failedSnapshotPkgs.insert(depId);
                         }
                     }
                 }

@@ -1138,17 +1138,12 @@ auto CopiedFunctionDigest(const Program& program, const Partition& cgus, size_t 
 } // namespace
 
 auto CopyKey(const Digest& secret, const Digest& base, const Program& program, const Partition& cgus,
-             const std::vector<std::string>& callees, UnitInputs& inputs, size_t cguUnit) -> Digest
+             const std::vector<std::string>& callees, UnitInputs& inputs, size_t cguUnit, CopyKeyMemo& memo) -> Digest
 {
     Hasher hasher(secret);
     hasher.Update("agni-cgu-copy-3\n");
     HashField(hasher, base);
     HashCountField(hasher, {}, callees.size());
-    std::unordered_map<size_t, std::string> providerCtxMemo;
-    std::vector<const Function*> worklist;
-    std::unordered_set<const Function*> visited;
-    std::vector<std::string_view> called;
-    std::string bitScratch;
     for (const auto& entryName : callees)
     {
         HashField(hasher, entryName);
@@ -1203,26 +1198,49 @@ auto CopyKey(const Digest& secret, const Digest& base, const Program& program, c
             continue;
         }
         // G0.3 A5: hash the copied callee's per-fn body closure + provider unit
-        // context instead of the entire provider unit's source bytes.
+        // context instead of the entire provider unit's source bytes. Memoize
+        // per copied function across all CGUs so O2 cross-unit keys stay O(N).
         HashField(hasher, "copy");
-        HashField(hasher, CopiedFunctionDigest(program, cgus, *k_From, f, inputs, providerCtxMemo, worklist, visited,
-                                               called, bitScratch));
+        auto& fnDigest = memo.m_CopiedFnDigest[&f];
+        if (fnDigest.empty())
+        {
+            fnDigest = CopiedFunctionDigest(program, cgus, *k_From, f, inputs, memo.m_ProviderCtx, memo.m_Worklist,
+                                            memo.m_Visited, memo.m_Called, memo.m_BitScratch);
+        }
+        HashField(hasher, fnDigest);
         if (f.m_Instance)
         {
             // PF1.a: the clone's code depends on its type arguments' layouts.
             const auto k_Index = cgus.m_InstanceIndices.find(&f);
-            const auto k_Layouts =
-                k_Index != cgus.m_InstanceIndices.end() && k_Index->second < cgus.m_InstanceLayoutTypes.size()
-                    ? LayoutText(program, cgus.m_InstanceLayoutTypes[k_Index->second])
-                    : std::string();
-            if (auto* counter = inputs.BytesHashed())
+            if (k_Index != cgus.m_InstanceIndices.end() && k_Index->second < cgus.m_InstanceLayoutTypes.size())
             {
-                *counter += k_Layouts.size();
+                const size_t k_InstIdx = k_Index->second;
+                auto [it, inserted] = memo.m_InstanceLayoutDigest.emplace(k_InstIdx, Digest{});
+                if (inserted)
+                {
+                    const auto k_Layouts = LayoutText(program, cgus.m_InstanceLayoutTypes[k_InstIdx]);
+                    if (auto* counter = inputs.BytesHashed())
+                    {
+                        *counter += k_Layouts.size();
+                    }
+                    it->second = HashBytes(k_Layouts);
+                }
+                HashField(hasher, it->second);
             }
-            HashField(hasher, HashBytes(k_Layouts));
+            else
+            {
+                HashField(hasher, HashBytes(std::string_view{}));
+            }
         }
     }
     return hasher.GetDigest();
+}
+
+auto CopyKey(const Digest& secret, const Digest& base, const Program& program, const Partition& cgus,
+             const std::vector<std::string>& callees, UnitInputs& inputs, size_t cguUnit) -> Digest
+{
+    CopyKeyMemo memo;
+    return CopyKey(secret, base, program, cgus, callees, inputs, cguUnit, memo);
 }
 
 } // namespace Agni

@@ -205,46 +205,107 @@ void SaveFailureLedger(const Fs::path& path, const std::string& configKey, const
     }
 }
 
-auto SnapshotWorkspaceFiles(const Fs::path& root) -> std::map<std::string, std::string>
+auto SnapshotAffectedInputs(const Fs::path& root, const Cp::Graph* graph)
+    -> std::optional<std::map<std::string, std::string>>
 {
+    constexpr size_t k_MaxTrackedFiles = 50000;
+    constexpr uintmax_t k_MaxHashBytes = uintmax_t{8} << 20u; // 8 MiB; larger assets tracked by size+mtime
     std::map<std::string, std::string> snap;
-    std::error_code ec;
-    if (!Fs::exists(root, ec))
+
+    const auto k_WalkTree = [&](const Fs::path& dir, const std::string& prefix) -> bool
     {
-        return snap;
-    }
-    for (Fs::recursive_directory_iterator it(root, Fs::directory_options::skip_permission_denied, ec), end;
-         !ec && it != end; it.increment(ec))
-    {
-        const Fs::path k_Cur = it->path();
-        const std::string k_Name = k_Cur.filename().string();
-        if (it->is_directory(ec))
+        std::error_code ec;
+        if (!Fs::exists(dir, ec))
         {
-            if (k_Name == ".agni" || k_Name == ".git" || k_Name.starts_with("build"))
+            return false;
+        }
+        for (Fs::recursive_directory_iterator it(dir, Fs::directory_options::skip_permission_denied, ec), end;
+             !ec && it != end; it.increment(ec))
+        {
+            const Fs::path k_Cur = it->path();
+            const std::string k_Name = k_Cur.filename().string();
+            if (it->is_directory(ec))
             {
-                it.disable_recursion_pending();
+                if (k_Name == ".agni" || k_Name == ".git" || k_Name == "target" || k_Name == "node_modules" ||
+                    k_Name.starts_with("build"))
+                {
+                    it.disable_recursion_pending();
+                }
+                continue;
             }
-            continue;
+            if (!it->is_regular_file(ec))
+            {
+                continue;
+            }
+            if (snap.size() >= k_MaxTrackedFiles)
+            {
+                return false;
+            }
+            std::error_code relEc;
+            const Fs::path k_Rel = Fs::relative(k_Cur, dir, relEc);
+            if (relEc)
+            {
+                return false;
+            }
+            const std::string k_Key = prefix + k_Rel.generic_string();
+            std::error_code sizeEc;
+            const uintmax_t k_Size = Fs::file_size(k_Cur, sizeEc);
+            if (sizeEc)
+            {
+                return false;
+            }
+            if (k_Size <= k_MaxHashBytes)
+            {
+                const auto k_Content = Agni::TryReadWholeFile(k_Cur);
+                if (!k_Content)
+                {
+                    return false;
+                }
+                snap[k_Key] = Agni::HashHex(*k_Content);
+            }
+            else
+            {
+                std::error_code mtimeEc;
+                const auto k_Mtime = Fs::last_write_time(k_Cur, mtimeEc);
+                if (mtimeEc)
+                {
+                    return false;
+                }
+                snap[k_Key] =
+                    "meta:" + std::to_string(k_Size) + ":" + std::to_string(k_Mtime.time_since_epoch().count());
+            }
         }
-        if (!it->is_regular_file(ec))
+        return !ec;
+    };
+
+    if (!k_WalkTree(root, ""))
+    {
+        return std::nullopt;
+    }
+    if (graph)
+    {
+        std::error_code canonEc;
+        const Fs::path k_EntryCanon = Fs::weakly_canonical(root, canonEc);
+        std::string graphMeta;
+        for (const auto& [k_PkgId, k_Pkg] : graph->m_Packages)
         {
-            continue;
+            graphMeta += k_PkgId + "=" + k_Pkg.m_Version + "@" + k_Pkg.m_Root.generic_string() + "\n";
+            if (k_PkgId == graph->m_Entry || k_Pkg.m_Root.empty())
+            {
+                continue;
+            }
+            std::error_code depEc;
+            const Fs::path k_DepCanon = Fs::weakly_canonical(k_Pkg.m_Root, depEc);
+            if (!canonEc && !depEc && k_DepCanon == k_EntryCanon)
+            {
+                continue;
+            }
+            if (!k_WalkTree(k_Pkg.m_Root, "dep/" + k_PkgId + "/"))
+            {
+                return std::nullopt;
+            }
         }
-        const bool k_Track = k_Name == "agni.toml" || k_Cur.extension() == ".agni";
-        if (!k_Track)
-        {
-            continue;
-        }
-        std::error_code relEc;
-        const Fs::path k_Rel = Fs::relative(k_Cur, root, relEc);
-        if (relEc)
-        {
-            continue;
-        }
-        if (const auto k_Content = Agni::TryReadWholeFile(k_Cur))
-        {
-            snap[k_Rel.generic_string()] = Agni::HashHex(*k_Content);
-        }
+        snap["__graph__"] = Agni::HashHex(graphMeta);
     }
     return snap;
 }
@@ -273,7 +334,7 @@ auto LoadAffectedBaseline(const Fs::path& path, const std::string& expectedConfi
     {
         cfgLine.pop_back();
     }
-    if (header != "agni-test-baseline-v1" || cfgLine != "config=" + expectedConfig)
+    if (header != "agni-test-baseline-v2" || cfgLine != "config=" + expectedConfig)
     {
         return false;
     }
@@ -298,7 +359,7 @@ void SaveAffectedBaseline(const Fs::path& path, const std::string& configKey,
 {
     std::error_code ec;
     Fs::create_directories(path.parent_path(), ec);
-    std::string out = "agni-test-baseline-v1\nconfig=" + configKey + "\n";
+    std::string out = "agni-test-baseline-v2\nconfig=" + configKey + "\n";
     for (const auto& [k_Rel, k_Hash] : snap)
     {
         out += k_Rel;
@@ -519,20 +580,21 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     else if (options.m_Test.m_Affected)
     {
         std::map<std::string, std::string> prevSnap;
-        const auto k_CurrSnap = SnapshotWorkspaceFiles(root);
-        if (!LoadAffectedBaseline(k_BaselinePath, k_ConfigKey, prevSnap))
+        const auto k_CurrSnapOpt = SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr);
+        if (!k_CurrSnapOpt || !LoadAffectedBaseline(k_BaselinePath, k_ConfigKey, prevSnap))
         {
             if (!report.m_Json)
             {
                 std::cerr << Agni::k_ToolName
                           << ": note: --affected has no compatible green baseline; falling back to full suite\n";
             }
-            selectionReason = "affected_fallback_no_baseline";
+            selectionReason = k_CurrSnapOpt ? "affected_fallback_no_baseline" : "affected_fallback_incomplete_snapshot";
         }
         else
         {
+            const auto& currSnap = *k_CurrSnapOpt;
             std::vector<std::string> changed;
-            for (const auto& [k_Path, k_Hash] : k_CurrSnap)
+            for (const auto& [k_Path, k_Hash] : currSnap)
             {
                 const auto k_It = prevSnap.find(k_Path);
                 if (k_It == prevSnap.end() || k_It->second != k_Hash)
@@ -542,7 +604,7 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
             }
             for (const auto& [k_Path, k_Hash] : prevSnap)
             {
-                if (!k_CurrSnap.contains(k_Path))
+                if (!currSnap.contains(k_Path))
                 {
                     changed.push_back(k_Path);
                 }
@@ -740,20 +802,25 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
         }
         SaveFailureLedger(k_LedgerPath, k_ConfigKey, nextFailed);
 
-        // Save green affected baseline after a complete unfiltered, unsharded green run.
+        if (!options.m_Build.m_Timings.empty())
+        {
+            WriteTestTimingsReport(options.m_Build.m_Timings, report, options.m_Test.m_ProfileTests,
+                                   ElapsedMilliseconds(k_CmdStart), finalCode);
+        }
+
+        // Save green affected baseline after a complete unfiltered, unsharded green run
+        // (after timings output so a timings file written inside the workspace does not
+        // spuriously dirty the very next --affected check).
         const bool k_FullUnfiltered = testFilter.empty() && options.m_Test.m_Excludes.empty() &&
                                       options.m_Test.m_IncludeTags.empty() && options.m_Test.m_ExcludeTags.empty() &&
                                       options.m_Test.m_ShardCount == 0 && !options.m_Test.m_Failed &&
                                       !options.m_Test.m_Affected;
         if (finalCode == 0 && k_FullUnfiltered)
         {
-            SaveAffectedBaseline(k_BaselinePath, k_ConfigKey, SnapshotWorkspaceFiles(root));
-        }
-
-        if (!options.m_Build.m_Timings.empty())
-        {
-            WriteTestTimingsReport(options.m_Build.m_Timings, report, options.m_Test.m_ProfileTests,
-                                   ElapsedMilliseconds(k_CmdStart), finalCode);
+            if (const auto k_Snap = SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr))
+            {
+                SaveAffectedBaseline(k_BaselinePath, k_ConfigKey, *k_Snap);
+            }
         }
     };
     if (!report.m_Graph)
@@ -1028,7 +1095,8 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
 
     uint64_t generation = 0;
     int lastCode = 0;
-    auto prevSnap = SnapshotWorkspaceFiles(projectBuild.m_Root);
+    auto prevSnap = SnapshotAffectedInputs(projectBuild.m_Root, &projectBuild.m_PackageGraph)
+                        .value_or(std::map<std::string, std::string>{});
 
     while (!WatchInterruptedFlag().load())
     {
@@ -1067,7 +1135,8 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
         while (!WatchInterruptedFlag().load())
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            auto curSnap = SnapshotWorkspaceFiles(projectBuild.m_Root);
+            auto curSnap = SnapshotAffectedInputs(projectBuild.m_Root, &projectBuild.m_PackageGraph)
+                               .value_or(std::map<std::string, std::string>{});
             const auto k_Now = std::chrono::steady_clock::now();
             if (curSnap != pendingSnap)
             {

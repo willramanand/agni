@@ -190,10 +190,17 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         report.Emit(k_Built);
         return k_Built;
     }
-    if (!report.m_Json && report.m_Compiler)
+    if (report.m_Compiler)
     {
-        Relay(std::cout, report.m_Compiler->m_Out);
-        Relay(std::cerr, report.m_Compiler->m_Err);
+        if (!report.m_Json)
+        {
+            Relay(std::cout, report.m_Compiler->m_Out);
+            Relay(std::cerr, report.m_Compiler->m_Err);
+        }
+        else if (build.m_Options.m_Build.m_ExplainCache && !report.m_Compiler->m_Err.empty())
+        {
+            Relay(std::cerr, report.m_Compiler->m_Err);
+        }
     }
     report.m_Compiler.reset();
     report.m_UnitRan = true;
