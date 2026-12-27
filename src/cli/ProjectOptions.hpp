@@ -47,11 +47,20 @@ struct ProjectBuildOptions
 struct ProjectTestOptions
 {
     std::string m_Jobs;
+    std::string m_Shard;
     std::vector<std::string> m_Excludes, m_IncludeTags, m_ExcludeTags;
+    std::size_t m_ShardIndex = 0; // 1-based when m_ShardCount > 0
+    std::size_t m_ShardCount = 0;
     // Stop at the first failing unit test or tests/*.agni program.
     bool m_FailFast = false;
     // Opt out of bundling compatible test programs in a single executable.
     bool m_SeparateBins = false;
+    bool m_List = false;
+    bool m_Affected = false;
+    bool m_Failed = false;
+    bool m_Watch = false;
+    bool m_ProfileTests = false;
+    bool m_NoCache = false;
 };
 
 struct ProjectBenchOptions

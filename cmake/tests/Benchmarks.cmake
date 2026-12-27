@@ -179,3 +179,9 @@ set_tests_properties(tp06-impact PROPERTIES LABELS fast TIMEOUT 120)
 add_test(NAME tp07-verdict-cache COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp07_verdict_cache.py")
 set_tests_properties(tp07-verdict-cache PROPERTIES LABELS fast TIMEOUT 120)
+add_test(NAME tp08-incremental-test COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp08_incremental_test.py")
+set_tests_properties(tp08-incremental-test PROPERTIES LABELS fast TIMEOUT 180 ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME tp09-cli-watch COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp09_cli_watch.py")
+set_tests_properties(tp09-cli-watch PROPERTIES LABELS fast TIMEOUT 180 ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")

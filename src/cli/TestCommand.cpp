@@ -1,22 +1,30 @@
 #include "cli/TestCommand.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "base/concurrency/WorkerLimits.hpp"
 #include "base/concurrency/WorkerPool.hpp"
+#include "base/Hash.hpp"
 #include "cli/CompilerTransport.hpp"
 #include "cli/ProgramRun.hpp"
 #include "cli/ProjectBuild.hpp"
@@ -30,10 +38,12 @@
 #include "Daemon.hpp"
 #include "DiagnosticRender.hpp"
 #include "package/Features.hpp"
+#include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "Progress.hpp"
 #include "support/count/ParseCount.hpp"
+#include "support/json_escape/JsonEscape.hpp"
 #include "support/ToolName.hpp"
 
 namespace Agni::Cli
@@ -112,13 +122,456 @@ auto RunBundledProgram(const Fs::path& executable, size_t slot) -> std::expected
     result.m_ExitCode = result.m_Program->m_ExitCode;
     return result;
 }
-} // namespace
 
-auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, const Project::FeatureSets& featureSets,
-                    const std::string& testFilter) -> std::expected<int, Cp::Error>
+std::atomic<bool> g_WatchInterrupted{false};
+
+void OnWatchSignal(int /*sig*/)
 {
+    g_WatchInterrupted.store(true);
+}
+
+auto ConfigKeyForLedger(const ProjectBuild& projectBuild) -> std::string
+{
+    const std::string k_Target =
+        projectBuild.m_Selected.m_Name != nullptr ? std::string(projectBuild.m_Selected.m_Name) : std::string("host");
+    return k_Target + "|" + (projectBuild.m_Options.m_Build.m_Release ? "release" : "dev");
+}
+
+struct FailureLedger
+{
+    bool m_Valid = false;
+    std::set<std::string> m_FailedIds;
+};
+
+auto LoadFailureLedger(const Fs::path& path, const std::string& expectedConfig) -> FailureLedger
+{
+    FailureLedger ledger;
+    const auto k_Text = Agni::TryReadWholeFile(path);
+    if (!k_Text)
+    {
+        return ledger;
+    }
+    std::istringstream in(*k_Text);
+    std::string header;
+    std::string cfgLine;
+    if (!std::getline(in, header) || !std::getline(in, cfgLine))
+    {
+        return ledger;
+    }
+    if (!header.empty() && header.back() == '\r')
+    {
+        header.pop_back();
+    }
+    if (!cfgLine.empty() && cfgLine.back() == '\r')
+    {
+        cfgLine.pop_back();
+    }
+    if (header != "agni-test-failures-v1" || cfgLine != "config=" + expectedConfig)
+    {
+        return ledger;
+    }
+    ledger.m_Valid = true;
+    for (std::string line; std::getline(in, line);)
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        if (!line.empty())
+        {
+            ledger.m_FailedIds.insert(line);
+        }
+    }
+    return ledger;
+}
+
+void SaveFailureLedger(const Fs::path& path, const std::string& configKey, const std::set<std::string>& ids)
+{
+    std::error_code ec;
+    Fs::create_directories(path.parent_path(), ec);
+    std::string out = "agni-test-failures-v1\nconfig=" + configKey + "\n";
+    for (const auto& id : ids)
+    {
+        out += id;
+        out += '\n';
+    }
+    (void)Agni::TryReplaceFileContents(path, out);
+}
+
+auto SnapshotWorkspaceFiles(const Fs::path& root) -> std::map<std::string, std::string>
+{
+    std::map<std::string, std::string> snap;
+    std::error_code ec;
+    if (!Fs::exists(root, ec))
+    {
+        return snap;
+    }
+    for (Fs::recursive_directory_iterator it(root, Fs::directory_options::skip_permission_denied, ec), end;
+         !ec && it != end; it.increment(ec))
+    {
+        const Fs::path k_Cur = it->path();
+        const std::string k_Name = k_Cur.filename().string();
+        if (it->is_directory(ec))
+        {
+            if (k_Name == ".agni" || k_Name == ".git" || k_Name.starts_with("build"))
+            {
+                it.disable_recursion_pending();
+            }
+            continue;
+        }
+        if (!it->is_regular_file(ec))
+        {
+            continue;
+        }
+        const bool k_Track = k_Name == "agni.toml" || k_Cur.extension() == ".agni";
+        if (!k_Track)
+        {
+            continue;
+        }
+        std::error_code relEc;
+        const Fs::path k_Rel = Fs::relative(k_Cur, root, relEc);
+        if (relEc)
+        {
+            continue;
+        }
+        if (const auto k_Content = Agni::TryReadWholeFile(k_Cur))
+        {
+            snap[k_Rel.generic_string()] = Agni::HashHex(*k_Content);
+        }
+    }
+    return snap;
+}
+
+auto LoadAffectedBaseline(const Fs::path& path, const std::string& expectedConfig,
+                          std::map<std::string, std::string>& out) -> bool
+{
+    out.clear();
+    const auto k_Text = Agni::TryReadWholeFile(path);
+    if (!k_Text)
+    {
+        return false;
+    }
+    std::istringstream in(*k_Text);
+    std::string header;
+    std::string cfgLine;
+    if (!std::getline(in, header) || !std::getline(in, cfgLine))
+    {
+        return false;
+    }
+    if (!header.empty() && header.back() == '\r')
+    {
+        header.pop_back();
+    }
+    if (!cfgLine.empty() && cfgLine.back() == '\r')
+    {
+        cfgLine.pop_back();
+    }
+    if (header != "agni-test-baseline-v1" || cfgLine != "config=" + expectedConfig)
+    {
+        return false;
+    }
+    for (std::string line; std::getline(in, line);)
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        const size_t k_Tab = line.find('\t');
+        if (k_Tab == std::string::npos)
+        {
+            return false;
+        }
+        out[line.substr(0, k_Tab)] = line.substr(k_Tab + 1);
+    }
+    return true;
+}
+
+void SaveAffectedBaseline(const Fs::path& path, const std::string& configKey,
+                          const std::map<std::string, std::string>& snap)
+{
+    std::error_code ec;
+    Fs::create_directories(path.parent_path(), ec);
+    std::string out = "agni-test-baseline-v1\nconfig=" + configKey + "\n";
+    for (const auto& [k_Rel, k_Hash] : snap)
+    {
+        out += k_Rel;
+        out += '\t';
+        out += k_Hash;
+        out += '\n';
+    }
+    (void)Agni::TryReplaceFileContents(path, out);
+}
+
+void WriteTestTimingsReport(const Fs::path& timingsPath, const ProjectReport& report, bool profileTests,
+                            double totalMs, int exitCode)
+{
+    std::string out = "{\"schema\":\"agni-test-timings/1\",\"exit_code\":" + std::to_string(exitCode) +
+                      ",\"total_ms\":" + std::to_string(totalMs) +
+                      ",\"unit_count\":" + std::to_string(report.m_UnitTests.size()) +
+                      ",\"program_count\":" + std::to_string(report.m_Tests.size()) +
+                      ",\"unit_filtered\":" + std::to_string(report.m_UnitFiltered) + ",\"phases\":[";
+    for (size_t i = 0; i < report.m_Phases.size(); ++i)
+    {
+        if (i > 0)
+        {
+            out += ',';
+        }
+        const auto& p = report.m_Phases[i];
+        out += "{\"name\":" + Agni::Support::JsonString(p.m_Name) + ",\"ms\":" + std::to_string(p.m_Milliseconds);
+        if (p.m_CacheHit.has_value())
+        {
+            out += std::string(",\"cache_hit\":") + (*p.m_CacheHit ? "true" : "false");
+        }
+        out += '}';
+    }
+    out += ']';
+    if (profileTests)
+    {
+        out += ",\"unit_cases\":[";
+        for (size_t i = 0; i < report.m_UnitTests.size(); ++i)
+        {
+            if (i > 0)
+            {
+                out += ',';
+            }
+            const auto& u = report.m_UnitTests[i];
+            out += "{\"id\":" + Agni::Support::JsonString("unit::" + u.m_Module + "::" + u.m_Name) +
+                   ",\"status\":" + Agni::Support::JsonString(u.m_Status) +
+                   ",\"serial\":" + (u.m_Serial ? "true" : "false") + '}';
+        }
+        out += "],\"program_cases\":[";
+        for (size_t i = 0; i < report.m_Tests.size(); ++i)
+        {
+            if (i > 0)
+            {
+                out += ',';
+            }
+            const auto& t = report.m_Tests[i];
+            out += "{\"path\":" + Agni::Support::JsonString(t.m_Path) +
+                   ",\"exit_code\":" + std::to_string(t.m_ExitCode) + '}';
+        }
+        out += ']';
+    }
+    out += "}\n";
+    std::error_code ec;
+    if (timingsPath.has_parent_path())
+    {
+        Fs::create_directories(timingsPath.parent_path(), ec);
+    }
+    (void)Agni::TryReplaceFileContents(timingsPath, out);
+}
+
+void EmitTestList(const ProjectReport& report, const std::vector<UnitTestResult>& units,
+                  const std::vector<Fs::path>& programs, const Fs::path& root, const std::string& selectionReason)
+{
+    if (report.m_Json)
+    {
+        std::string out = "{\"schema\":\"agni-test-list/1\",\"selection_reason\":" +
+                          Agni::Support::JsonString(selectionReason) + ",\"tests\":[";
+        for (size_t i = 0; i < units.size(); ++i)
+        {
+            if (i > 0)
+            {
+                out += ',';
+            }
+            const auto& u = units[i];
+            out += "{\"id\":" + Agni::Support::JsonString("unit::" + u.m_Module + "::" + u.m_Name) +
+                   ",\"module\":" + Agni::Support::JsonString(u.m_Module) +
+                   ",\"name\":" + Agni::Support::JsonString(u.m_Name) +
+                   ",\"serial\":" + (u.m_Serial ? "true" : "false") +
+                   ",\"expected_panic\":" + Agni::Support::JsonString(u.m_ExpectedPanic) + ",\"tags\":[";
+            for (size_t j = 0; j < u.m_Tags.size(); ++j)
+            {
+                if (j > 0)
+                {
+                    out += ',';
+                }
+                out += Agni::Support::JsonString(u.m_Tags[j]);
+            }
+            out += "]}";
+        }
+        out += "],\"programs\":[";
+        for (size_t i = 0; i < programs.size(); ++i)
+        {
+            if (i > 0)
+            {
+                out += ',';
+            }
+            std::error_code relEc;
+            const auto k_Rel = Fs::relative(programs[i], root, relEc);
+            const std::string k_RelStr = (relEc || k_Rel.empty() ? programs[i] : k_Rel).generic_string();
+            out += "{\"id\":" + Agni::Support::JsonString("program::" + k_RelStr) +
+                   ",\"path\":" + Agni::Support::JsonString(k_RelStr) +
+                   ",\"stem\":" + Agni::Support::JsonString(programs[i].stem().string()) + '}';
+        }
+        out += "]}\n";
+        std::cout << out;
+        std::cout.flush();
+        return;
+    }
+    for (const auto& u : units)
+    {
+        std::cout << "test " << u.m_Module << "::" << u.m_Name;
+        if (u.m_Serial)
+        {
+            std::cout << " [serial]";
+        }
+        if (!u.m_ExpectedPanic.empty())
+        {
+            std::cout << " [panics " << u.m_ExpectedPanic << ']';
+        }
+        if (!u.m_Tags.empty())
+        {
+            std::cout << " [tags:";
+            for (size_t j = 0; j < u.m_Tags.size(); ++j)
+            {
+                std::cout << (j ? "," : " ") << u.m_Tags[j];
+            }
+            std::cout << ']';
+        }
+        std::cout << '\n';
+    }
+    for (const auto& p : programs)
+    {
+        std::error_code relEc;
+        const auto k_Rel = Fs::relative(p, root, relEc);
+        std::cout << "program " << (relEc || k_Rel.empty() ? p : k_Rel).generic_string() << '\n';
+    }
+    std::cout << units.size() << " unit test(s), " << programs.size() << " program(s) listed\n";
+    std::cout.flush();
+}
+
+auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const Project::FeatureSets& featureSets,
+                 const std::string& testFilter) -> std::expected<int, Cp::Error>
+{
+    const auto k_CmdStart = std::chrono::steady_clock::now();
     const auto& options = projectBuild.m_Options;
     const auto& root = projectBuild.m_Root;
+    const std::string k_ConfigKey = ConfigKeyForLedger(projectBuild);
+    const Fs::path k_LedgerPath = root / ".agni" / "test-failures.v1";
+    const Fs::path k_BaselinePath = root / ".agni" / "test-affected-baseline.v1";
+
+    std::optional<std::set<std::string>> allowedUnitIds;
+    std::optional<std::set<std::string>> allowedProgramRels;
+    std::string selectionReason = "full";
+
+    if (options.m_Test.m_Failed)
+    {
+        const auto k_Ledger = LoadFailureLedger(k_LedgerPath, k_ConfigKey);
+        if (!k_Ledger.m_Valid)
+        {
+            if (!report.m_Json)
+            {
+                std::cerr << Agni::k_ToolName
+                          << ": note: --failed has no compatible failure history; falling back to full suite\n";
+            }
+            selectionReason = "failed_fallback_full";
+        }
+        else if (k_Ledger.m_FailedIds.empty())
+        {
+            if (options.m_Test.m_List)
+            {
+                EmitTestList(report, {}, {}, root, "failed_empty");
+            }
+            else if (!report.m_Json)
+            {
+                std::cout << "no previously failed tests to rerun\n";
+                std::cout.flush();
+            }
+            else
+            {
+                report.Emit(0);
+            }
+            return 0;
+        }
+        else
+        {
+            allowedUnitIds.emplace();
+            allowedProgramRels.emplace();
+            for (const auto& id : k_Ledger.m_FailedIds)
+            {
+                if (id.starts_with("unit::"))
+                {
+                    allowedUnitIds->insert(id);
+                }
+                else if (id.starts_with("program::"))
+                {
+                    allowedProgramRels->insert(id.substr(9));
+                }
+            }
+            selectionReason = "failed";
+        }
+    }
+    else if (options.m_Test.m_Affected)
+    {
+        std::map<std::string, std::string> prevSnap;
+        const auto k_CurrSnap = SnapshotWorkspaceFiles(root);
+        if (!LoadAffectedBaseline(k_BaselinePath, k_ConfigKey, prevSnap))
+        {
+            if (!report.m_Json)
+            {
+                std::cerr << Agni::k_ToolName
+                          << ": note: --affected has no compatible green baseline; falling back to full suite\n";
+            }
+            selectionReason = "affected_fallback_no_baseline";
+        }
+        else
+        {
+            std::vector<std::string> changed;
+            for (const auto& [k_Path, k_Hash] : k_CurrSnap)
+            {
+                const auto k_It = prevSnap.find(k_Path);
+                if (k_It == prevSnap.end() || k_It->second != k_Hash)
+                {
+                    changed.push_back(k_Path);
+                }
+            }
+            for (const auto& [k_Path, k_Hash] : prevSnap)
+            {
+                if (!k_CurrSnap.contains(k_Path))
+                {
+                    changed.push_back(k_Path);
+                }
+            }
+            bool onlyIntegrationChanged = !changed.empty();
+            std::set<std::string> changedIntegrationRels;
+            for (const auto& rel : changed)
+            {
+                if (rel.starts_with("tests/") && rel.ends_with(".agni"))
+                {
+                    changedIntegrationRels.insert(rel);
+                }
+                else
+                {
+                    onlyIntegrationChanged = false;
+                }
+            }
+            if (changed.empty())
+            {
+                // Conservative: keep existing baseline intact; disclose zero detected changes.
+                allowedUnitIds.emplace();
+                allowedProgramRels.emplace();
+                selectionReason = "affected_no_changes";
+            }
+            else if (onlyIntegrationChanged)
+            {
+                allowedUnitIds.emplace();
+                allowedProgramRels = std::move(changedIntegrationRels);
+                selectionReason = "affected_integration_only";
+            }
+            else
+            {
+                // Source or manifest edit: run full suite conservatively so no transitive failure is missed.
+                if (!report.m_Json)
+                {
+                    std::cerr << Agni::k_ToolName
+                              << ": note: --affected detected library/manifest edit; running full suite conservatively\n";
+                }
+                selectionReason = "affected_fallback_source_edit";
+            }
+        }
+    }
+
     const auto k_ParseJobCount = [](const std::string& text) -> std::optional<size_t>
     {
         return text.empty() ? std::optional<size_t>{0} : Agni::ParseCount(text);
@@ -129,31 +582,58 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
     {
         Agni::SetFrontendJobs(k_TestWorkers);
     }
+
+    std::vector<std::string> allDiscoveredUnits;
+    std::vector<UnitTestResult> listedUnits;
+    UnitTestSelectionContext unitSel;
+    unitSel.m_AllowedUnitIds = allowedUnitIds ? &*allowedUnitIds : nullptr;
+    unitSel.m_AllDiscoveredIds = &allDiscoveredUnits;
+    unitSel.m_ListedUnits = options.m_Test.m_List ? &listedUnits : nullptr;
+
     // A build failure stops the command. Failed unit tests allow the other
     // programs to run unless --fail-fast was requested.
     size_t unitFailed = 0;
-    const auto k_UnitCode = RunUnitTests(report, projectBuild, featureSets, testFilter, k_TestWorkers);
-    if (!k_UnitCode)
+    const bool k_SkipUnitBinary =
+        options.m_Test.m_Affected && allowedUnitIds.has_value() && allowedUnitIds->empty() && !options.m_Test.m_List;
+    if (!k_SkipUnitBinary)
     {
-        return std::unexpected(k_UnitCode.error());
-    }
-    if (*k_UnitCode)
-    {
-        if (options.m_Test.m_FailFast || !report.m_UnitRan)
+        const auto k_UnitCode = RunUnitTests(report, projectBuild, featureSets, testFilter, k_TestWorkers, &unitSel);
+        if (!k_UnitCode)
         {
-            return *k_UnitCode;
+            return std::unexpected(k_UnitCode.error());
         }
-        unitFailed = static_cast<size_t>(std::count_if(report.m_UnitTests.begin(), report.m_UnitTests.end(),
-                                                       [](const auto& test)
-                                                       {
-                                                           return test.m_Status == "fail";
-                                                       }));
+        if (*k_UnitCode)
+        {
+            if (options.m_Test.m_FailFast || !report.m_UnitRan)
+            {
+                if (!options.m_Build.m_Timings.empty())
+                {
+                    WriteTestTimingsReport(options.m_Build.m_Timings, report, options.m_Test.m_ProfileTests,
+                                           ElapsedMilliseconds(k_CmdStart), *k_UnitCode);
+                }
+                return *k_UnitCode;
+            }
+            unitFailed = static_cast<size_t>(std::count_if(report.m_UnitTests.begin(), report.m_UnitTests.end(),
+                                                           [](const auto& test)
+                                                           {
+                                                               return test.m_Status == "fail";
+                                                           }));
+        }
     }
-    std::vector<Fs::path> files = CollectTestPrograms(root);
+
+    std::vector<Fs::path> allPrograms = CollectTestPrograms(root);
+    std::set<std::string> allProgramRelSet;
+    for (const auto& p : allPrograms)
+    {
+        std::error_code relEc;
+        const auto k_Rel = Fs::relative(p, root, relEc);
+        allProgramRelSet.insert((relEc || k_Rel.empty() ? p : k_Rel).generic_string());
+    }
+    std::vector<Fs::path> files = allPrograms;
     // A program's test name is its file stem (`tests/smoke.agni` -> `smoke`):
-    // FILTER and
-    // `--exclude` match it by substring like a unit test's `module::name`, and as
-    // it has no tags, `--tag` leaves it out. Filtered programs are not built.
+    // FILTER and `--exclude` match it by substring like a unit test's `module::name`,
+    // and as it has no tags, `--tag` leaves it out. Filtered programs are not built.
+    size_t progMatchedOrdinal = 0;
     const auto k_ProgramsFiltered = static_cast<size_t>(
         std::erase_if(files,
                       [&](const Fs::path& file)
@@ -163,12 +643,104 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
                           {
                               return true;
                           }
-                          return std::any_of(options.m_Test.m_Excludes.begin(), options.m_Test.m_Excludes.end(),
-                                             [&](const std::string& excluded)
-                                             {
-                                                 return k_Name.find(excluded) != std::string::npos;
-                                             });
+                          if (std::any_of(options.m_Test.m_Excludes.begin(), options.m_Test.m_Excludes.end(),
+                                          [&](const std::string& excluded)
+                                          {
+                                              return k_Name.find(excluded) != std::string::npos;
+                                          }))
+                          {
+                              return true;
+                          }
+                          if (allowedProgramRels.has_value())
+                          {
+                              std::error_code relEc;
+                              const auto k_Rel = Fs::relative(file, root, relEc);
+                              const std::string k_RelStr = (relEc || k_Rel.empty() ? file : k_Rel).generic_string();
+                              if (!allowedProgramRels->contains(k_RelStr))
+                              {
+                                  return true;
+                              }
+                          }
+                          const bool k_InShard =
+                              options.m_Test.m_ShardCount == 0 ||
+                              (progMatchedOrdinal % options.m_Test.m_ShardCount) == (options.m_Test.m_ShardIndex - 1);
+                          ++progMatchedOrdinal;
+                          return !k_InShard;
                       }));
+
+    if (options.m_Test.m_List)
+    {
+        EmitTestList(report, listedUnits, files, root, selectionReason);
+        if (!options.m_Build.m_Timings.empty())
+        {
+            WriteTestTimingsReport(options.m_Build.m_Timings, report, options.m_Test.m_ProfileTests,
+                                   ElapsedMilliseconds(k_CmdStart), 0);
+        }
+        return 0;
+    }
+
+    const auto k_PersistLedgers = [&](int finalCode)
+    {
+        // Update failure ledger preserving any prior failures that were filtered/skipped/cancelled (V20).
+        const auto k_Prior = LoadFailureLedger(k_LedgerPath, k_ConfigKey);
+        std::set<std::string> nextFailed = k_Prior.m_Valid ? k_Prior.m_FailedIds : std::set<std::string>{};
+        if (!allDiscoveredUnits.empty())
+        {
+            const std::set<std::string> k_LiveUnits(allDiscoveredUnits.begin(), allDiscoveredUnits.end());
+            std::erase_if(nextFailed,
+                          [&](const std::string& id)
+                          {
+                              return id.starts_with("unit::") && !k_LiveUnits.contains(id);
+                          });
+        }
+        std::erase_if(nextFailed,
+                      [&](const std::string& id)
+                      {
+                          return id.starts_with("program::") && !allProgramRelSet.contains(id.substr(9));
+                      });
+        for (const auto& u : report.m_UnitTests)
+        {
+            const std::string k_Id = "unit::" + u.m_Module + "::" + u.m_Name;
+            if (u.m_Status == "fail")
+            {
+                nextFailed.insert(k_Id);
+            }
+            else if (u.m_Status == "pass")
+            {
+                nextFailed.erase(k_Id);
+            }
+            // Skipped/cancelled tests deliberately retain prior failure status (V20).
+        }
+        for (const auto& t : report.m_Tests)
+        {
+            const std::string k_Id = "program::" + t.m_Path;
+            if (t.m_ExitCode != 0)
+            {
+                nextFailed.insert(k_Id);
+            }
+            else
+            {
+                nextFailed.erase(k_Id);
+            }
+        }
+        SaveFailureLedger(k_LedgerPath, k_ConfigKey, nextFailed);
+
+        // Save green affected baseline after a complete unfiltered, unsharded green run.
+        const bool k_FullUnfiltered = testFilter.empty() && options.m_Test.m_Excludes.empty() &&
+                                      options.m_Test.m_IncludeTags.empty() && options.m_Test.m_ExcludeTags.empty() &&
+                                      options.m_Test.m_ShardCount == 0 && !options.m_Test.m_Failed &&
+                                      !options.m_Test.m_Affected;
+        if (finalCode == 0 && k_FullUnfiltered)
+        {
+            SaveAffectedBaseline(k_BaselinePath, k_ConfigKey, SnapshotWorkspaceFiles(root));
+        }
+
+        if (!options.m_Build.m_Timings.empty())
+        {
+            WriteTestTimingsReport(options.m_Build.m_Timings, report, options.m_Test.m_ProfileTests,
+                                   ElapsedMilliseconds(k_CmdStart), finalCode);
+        }
+    };
     if (!report.m_Graph)
     {
         return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
@@ -358,6 +930,7 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
             {
                 if (options.m_Test.m_FailFast)
                 {
+                    k_PersistLedgers(res.m_ExitCode);
                     report.Emit(res.m_ExitCode, "PKG0010", "test failed: " + files[idx].filename().string());
                     return res.m_ExitCode;
                 }
@@ -400,6 +973,7 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
                     message += (i ? ", " : " ") + files[failures[i].first].filename().string();
                 }
             }
+            k_PersistLedgers(k_Code);
             report.Emit(k_Code, "PKG0010", message);
             return k_Code;
         }
@@ -410,10 +984,103 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
     }
     if (unitFailed)
     {
+        k_PersistLedgers(1);
         report.Emit(1, "PKG0010", std::to_string(unitFailed) + " test(s) failed");
         return 1;
     }
+    k_PersistLedgers(0);
     report.Emit(0);
     return 0;
+}
+} // namespace
+
+auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, const Project::FeatureSets& featureSets,
+                    const std::string& testFilter) -> std::expected<int, Cp::Error>
+{
+    if (!projectBuild.m_Options.m_Test.m_Watch)
+    {
+        return RunTestOnce(report, projectBuild, featureSets, testFilter);
+    }
+
+    g_WatchInterrupted.store(false);
+    const auto k_PrevInt = std::signal(SIGINT, OnWatchSignal);
+    const auto k_PrevTerm = std::signal(SIGTERM, OnWatchSignal);
+    size_t maxCycles = 0; // 0 = run until interrupted
+    if (const auto k_MaxEnv = Agni::TryEnvironmentValue("AGNI_WATCH_MAX_CYCLES"); k_MaxEnv && *k_MaxEnv)
+    {
+        maxCycles = Agni::ParseCount(**k_MaxEnv).value_or(0);
+    }
+
+    uint64_t generation = 0;
+    int lastCode = 0;
+    auto prevSnap = SnapshotWorkspaceFiles(projectBuild.m_Root);
+
+    while (!g_WatchInterrupted.load())
+    {
+        ++generation;
+        if (!report.m_Json)
+        {
+            std::cerr << "[watch gen=" << generation << "] running tests\n";
+            std::cerr.flush();
+        }
+        ProjectReport cycleReport = report;
+        cycleReport.m_Phases.clear();
+        cycleReport.m_Tests.clear();
+        cycleReport.m_UnitTests.clear();
+        cycleReport.m_UnitFiltered = 0;
+        cycleReport.m_UnitRan = false;
+        cycleReport.m_Compiler.reset();
+        cycleReport.m_Program.reset();
+        auto res = RunTestOnce(cycleReport, projectBuild, featureSets, testFilter);
+        if (!res)
+        {
+            std::signal(SIGINT, k_PrevInt);
+            std::signal(SIGTERM, k_PrevTerm);
+            return std::unexpected(res.error());
+        }
+        lastCode = *res;
+        if (maxCycles > 0 && generation >= maxCycles)
+        {
+            break;
+        }
+
+        // Wait for content change with 75 ms debounce and 500 ms max burst hold.
+        bool changed = false;
+        auto burstStart = std::chrono::steady_clock::time_point{};
+        auto lastChange = std::chrono::steady_clock::time_point{};
+        auto pendingSnap = prevSnap;
+        while (!g_WatchInterrupted.load())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            auto curSnap = SnapshotWorkspaceFiles(projectBuild.m_Root);
+            const auto k_Now = std::chrono::steady_clock::now();
+            if (curSnap != pendingSnap)
+            {
+                pendingSnap = std::move(curSnap);
+                if (!changed)
+                {
+                    changed = true;
+                    burstStart = k_Now;
+                }
+                lastChange = k_Now;
+            }
+            else if (changed)
+            {
+                const auto k_QuietMs =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(k_Now - lastChange).count();
+                const auto k_BurstMs =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(k_Now - burstStart).count();
+                if (k_QuietMs >= 75 || k_BurstMs >= 500)
+                {
+                    prevSnap = std::move(pendingSnap);
+                    break;
+                }
+            }
+        }
+    }
+
+    std::signal(SIGINT, k_PrevInt);
+    std::signal(SIGTERM, k_PrevTerm);
+    return lastCode;
 }
 } // namespace Agni::Cli

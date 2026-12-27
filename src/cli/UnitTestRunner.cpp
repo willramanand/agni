@@ -17,6 +17,7 @@
 
 #include "base/concurrency/WorkerLimits.hpp"
 #include "base/concurrency/WorkerPool.hpp"
+#include "base/Hash.hpp"
 #include "cli/ProgramRun.hpp"
 #include "cli/ProjectBuild.hpp"
 #include "cli/ProjectOptions.hpp"
@@ -26,6 +27,7 @@
 #include "DiagnosticRender.hpp"
 #include "package/Error.hpp"
 #include "package/Features.hpp"
+#include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "Progress.hpp"
 #include "support/count/ParseCount.hpp"
@@ -75,6 +77,88 @@ void PrintTestSummary(size_t passed, size_t failed, size_t skips, std::chrono::s
     }
     Agni::Progress::PrintLine(line);
 }
+auto ParseListingLines(const std::string& raw, std::vector<UnitTestResult>& out) -> bool
+{
+    out.clear();
+    std::istringstream lines(raw);
+    for (std::string line; std::getline(lines, line);)
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        if (line.empty())
+        {
+            continue;
+        }
+        const auto k_First = line.find('\t');
+        const auto k_Second = k_First == std::string::npos ? k_First : line.find('\t', k_First + 1);
+        if (k_Second == std::string::npos)
+        {
+            return false;
+        }
+        const auto k_Third = line.find('\t', k_Second + 1);
+        const auto k_Panics = line.substr(k_First + 1, k_Second - k_First - 1);
+        const auto k_Name = k_Third == std::string::npos ? line.substr(k_Second + 1)
+                                                         : line.substr(k_Second + 1, k_Third - k_Second - 1);
+        bool serial = false;
+        std::vector<std::string> tags;
+        if (k_Third != std::string::npos)
+        {
+            const auto k_Meta = line.substr(k_Third + 1);
+            for (size_t pos = 0; pos <= k_Meta.size();)
+            {
+                const auto k_Comma = std::min(k_Meta.find(',', pos), k_Meta.size());
+                const auto k_Item = k_Meta.substr(pos, k_Comma - pos);
+                if (k_Item == "@serial")
+                {
+                    serial = true;
+                }
+                else if (!k_Item.empty())
+                {
+                    tags.push_back(k_Item);
+                }
+                pos = k_Comma + 1;
+            }
+        }
+        out.push_back({line.substr(0, k_First), k_Name, k_Panics == "-" ? std::string() : k_Panics, "", "", "", "",
+                       serial, std::move(tags)});
+    }
+    return true;
+}
+
+auto TryLoadDiscoverySidecar(const Fs::path& sidecarPath, const std::string& expectedDigest,
+                             std::vector<UnitTestResult>& out) -> bool
+{
+    const auto k_SidecarText = Agni::TryReadWholeFile(sidecarPath);
+    if (!k_SidecarText)
+    {
+        return false;
+    }
+    constexpr std::string_view k_Header = "agni-test-list-v1\ndigest=";
+    if (!k_SidecarText->starts_with(k_Header))
+    {
+        return false;
+    }
+    const size_t k_DigestEnd = k_SidecarText->find('\n', k_Header.size());
+    if (k_DigestEnd == std::string::npos)
+    {
+        return false;
+    }
+    const std::string_view k_StoredDigest(k_SidecarText->data() + k_Header.size(), k_DigestEnd - k_Header.size());
+    if (k_StoredDigest != expectedDigest)
+    {
+        return false;
+    }
+    constexpr std::string_view k_Sep = "---\n";
+    if (k_DigestEnd + 1 + k_Sep.size() > k_SidecarText->size() ||
+        std::string_view(k_SidecarText->data() + k_DigestEnd + 1, k_Sep.size()) != k_Sep)
+    {
+        return false;
+    }
+    const std::string k_Payload = k_SidecarText->substr(k_DigestEnd + 1 + k_Sep.size());
+    return ParseListingLines(k_Payload, out);
+}
 } // namespace
 
 // L3 (D639): builds the unit test binary of the entry package, lists its tests,
@@ -84,7 +168,8 @@ void PrintTestSummary(size_t passed, size_t failed, size_t skips, std::chrono::s
 // indices of its batch. Nonzero = build failure (emitted; `report.unit_ran`
 // false) or failed test (emitted only with `opts.fail_fast`).
 auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Project::FeatureSets& features,
-                  const std::string& filter, std::size_t testWorkers) -> std::expected<int, Cp::Error>
+                  const std::string& filter, std::size_t testWorkers, const UnitTestSelectionContext* selection)
+    -> std::expected<int, Cp::Error>
 {
     const auto& opts = build.m_Options.m_Test;
     if (!report.m_Graph)
@@ -112,56 +197,65 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
     }
     report.m_Compiler.reset();
     report.m_UnitRan = true;
-    const auto k_Listing = Agni::TryCaptureProcess({k_Binary.string(), "--agni-test-list"}, k_ProgramOutputLimit);
-    if (!k_Listing)
-    {
-        return std::unexpected(Cp::Error("PKG0010", "test binary did not list its tests: " + k_Listing.error()));
-    }
-    if (k_Listing->m_ExitCode)
-    {
-        return std::unexpected(Cp::Error("PKG0010", "test binary did not list its tests: " + k_Listing->m_Err));
-    }
+
+    const auto k_DiscoveryStart = std::chrono::steady_clock::now();
     std::vector<UnitTestResult> all;
-    std::istringstream lines(k_Listing->m_Out);
-    for (std::string line; std::getline(lines, line);)
+    const Fs::path k_SidecarPath(k_Binary.string() + ".agni-test-list.v1");
+    const bool k_AllowDiscoveryCache = !opts.m_NoCache && !build.m_Options.m_Build.m_NoIncremental;
+    std::string binaryDigest;
+    bool discoveryCacheHit = false;
+    if (k_AllowDiscoveryCache)
     {
-        if (!line.empty() && line.back() == '\r')
+        if (const auto k_BinBytes = Agni::TryReadWholeFile(k_Binary))
         {
-            line.pop_back();
+            binaryDigest = Agni::HashHex(*k_BinBytes);
+            discoveryCacheHit = TryLoadDiscoverySidecar(k_SidecarPath, binaryDigest, all);
         }
-        const auto k_First = line.find('\t');
-        const auto k_Second = k_First == std::string::npos ? k_First : line.find('\t', k_First + 1);
-        if (k_Second == std::string::npos)
+    }
+    if (!discoveryCacheHit)
+    {
+        const auto k_Listing = Agni::TryCaptureProcess({k_Binary.string(), "--agni-test-list"}, k_ProgramOutputLimit);
+        if (!k_Listing)
+        {
+            return std::unexpected(Cp::Error("PKG0010", "test binary did not list its tests: " + k_Listing.error()));
+        }
+        if (k_Listing->m_ExitCode)
+        {
+            return std::unexpected(Cp::Error("PKG0010", "test binary did not list its tests: " + k_Listing->m_Err));
+        }
+        if (!ParseListingLines(k_Listing->m_Out, all))
         {
             return std::unexpected(Cp::Error("PKG0010", "test binary listed a malformed line"));
         }
-        const auto k_Third = line.find('\t', k_Second + 1);
-        const auto k_Panics = line.substr(k_First + 1, k_Second - k_First - 1);
-        const auto k_Name = k_Third == std::string::npos ? line.substr(k_Second + 1)
-                                                         : line.substr(k_Second + 1, k_Third - k_Second - 1);
-        bool serial = false;
-        std::vector<std::string> tags;
-        if (k_Third != std::string::npos)
+        if (k_AllowDiscoveryCache)
         {
-            const auto k_Meta = line.substr(k_Third + 1);
-            for (size_t pos = 0; pos <= k_Meta.size();)
+            if (binaryDigest.empty())
             {
-                const auto k_Comma = std::min(k_Meta.find(',', pos), k_Meta.size());
-                const auto k_Item = k_Meta.substr(pos, k_Comma - pos);
-                if (k_Item == "@serial")
+                if (const auto k_BinBytes = Agni::TryReadWholeFile(k_Binary))
                 {
-                    serial = true;
+                    binaryDigest = Agni::HashHex(*k_BinBytes);
                 }
-                else if (!k_Item.empty())
-                {
-                    tags.push_back(k_Item);
-                }
-                pos = k_Comma + 1;
+            }
+            if (!binaryDigest.empty())
+            {
+                const std::string k_SidecarContent =
+                    "agni-test-list-v1\ndigest=" + binaryDigest + "\n---\n" + k_Listing->m_Out;
+                (void)Agni::TryReplaceFileContents(k_SidecarPath, k_SidecarContent);
             }
         }
-        all.push_back({line.substr(0, k_First), k_Name, k_Panics == "-" ? std::string() : k_Panics, "", "", "", "",
-                       serial, std::move(tags)});
     }
+    report.m_Phases.push_back({"test_discovery", ElapsedMilliseconds(k_DiscoveryStart), discoveryCacheHit});
+
+    if (selection != nullptr && selection->m_AllDiscoveredIds != nullptr)
+    {
+        selection->m_AllDiscoveredIds->clear();
+        selection->m_AllDiscoveredIds->reserve(all.size());
+        for (const auto& t : all)
+        {
+            selection->m_AllDiscoveredIds->push_back("unit::" + t.m_Module + "::" + t.m_Name);
+        }
+    }
+
     const auto k_MatchesFilter = [&](const UnitTestResult& test) -> bool
     {
         const std::string k_Full = test.m_Module + "::" + test.m_Name;
@@ -188,22 +282,54 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         {
             return false;
         }
+        if (selection != nullptr && selection->m_AllowedUnitIds != nullptr)
+        {
+            const std::string k_Id = "unit::" + k_Full;
+            if (!selection->m_AllowedUnitIds->contains(k_Id))
+            {
+                return false;
+            }
+        }
         return true;
     };
     std::vector<size_t> pending;
     std::vector<size_t> parallelPending;
     std::vector<size_t> serialPending;
+    size_t matchedOrdinal = 0;
     for (size_t i = 0; i < all.size(); ++i)
     {
         if (k_MatchesFilter(all[i]))
         {
-            pending.push_back(i);
-            (all[i].m_Serial ? serialPending : parallelPending).push_back(i);
+            const bool k_InShard =
+                opts.m_ShardCount == 0 || (matchedOrdinal % opts.m_ShardCount) == (opts.m_ShardIndex - 1);
+            ++matchedOrdinal;
+            if (k_InShard)
+            {
+                pending.push_back(i);
+                (all[i].m_Serial ? serialPending : parallelPending).push_back(i);
+            }
+            else
+            {
+                ++report.m_UnitFiltered;
+            }
         }
         else
         {
             ++report.m_UnitFiltered;
         }
+    }
+    if (opts.m_List)
+    {
+        if (selection != nullptr && selection->m_ListedUnits != nullptr)
+        {
+            selection->m_ListedUnits->clear();
+            selection->m_ListedUnits->reserve(pending.size());
+            for (const size_t k_Idx : pending)
+            {
+                selection->m_ListedUnits->push_back(all[k_Idx]);
+            }
+        }
+        return 0;
     }
     const auto k_Start = std::chrono::steady_clock::now();
     std::vector<bool> done(all.size());

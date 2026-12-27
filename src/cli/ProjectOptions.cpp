@@ -416,6 +416,57 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         {
             opts.m_Test.m_SeparateBins = true;
         }
+        else if (k_Arg == "--affected")
+        {
+            opts.m_Test.m_Affected = true;
+        }
+        else if (k_Arg == "--failed")
+        {
+            opts.m_Test.m_Failed = true;
+        }
+        else if (k_Arg == "--watch")
+        {
+            opts.m_Test.m_Watch = true;
+        }
+        else if (k_Arg == "--profile-tests")
+        {
+            opts.m_Test.m_ProfileTests = true;
+        }
+        else if (k_Arg == "--no-cache")
+        {
+            opts.m_Test.m_NoCache = true;
+        }
+        else if (k_Arg == "--shard" || k_Arg.starts_with("--shard="))
+        {
+            std::string raw;
+            if (k_Arg == "--shard")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(8);
+            }
+            const std::size_t k_Slash = raw.find('/');
+            if (k_Slash == std::string::npos || raw.find('/', k_Slash + 1) != std::string::npos)
+            {
+                return k_Fail("--shard takes INDEX/COUNT (1-based, e.g. 1/4)");
+            }
+            const auto k_Idx = Agni::ParseCount(raw.substr(0, k_Slash));
+            const auto k_Cnt = Agni::ParseCount(raw.substr(k_Slash + 1));
+            if (!k_Idx || !k_Cnt || *k_Cnt == 0 || *k_Idx == 0 || *k_Idx > *k_Cnt)
+            {
+                return k_Fail("--shard requires 1 <= INDEX <= COUNT");
+            }
+            opts.m_Test.m_Shard = std::move(raw);
+            opts.m_Test.m_ShardIndex = *k_Idx;
+            opts.m_Test.m_ShardCount = *k_Cnt;
+        }
         else if (k_Arg == "--daemon")
         {
             opts.m_Build.m_DaemonFlag = true;
@@ -868,7 +919,14 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         }
         else if (k_Arg == "--list")
         {
-            opts.m_Registry.m_OwnerList = true;
+            if (report.m_Command == "test")
+            {
+                opts.m_Test.m_List = true;
+            }
+            else
+            {
+                opts.m_Registry.m_OwnerList = true;
+            }
         }
         else if (k_Arg == "--check")
         {
@@ -1071,7 +1129,8 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         ((m_Upgrade.m_Check || m_Upgrade.m_Force || m_Upgrade.m_HasRepo || m_Upgrade.m_HasApiUrl) &&
          !k_IsUpgradeCommand) ||
         (!m_Build.m_Output.empty() && !k_ExecutableCommand) ||
-        (!m_Build.m_Timings.empty() && !k_ExecutableCommand && report.m_Command != "check") ||
+        (!m_Build.m_Timings.empty() && !k_ExecutableCommand && report.m_Command != "check" &&
+         report.m_Command != "test") ||
         (!m_Build.m_BuildDir.empty() && !k_BuildDirCommand) || (!m_Build.m_CopyTo.empty() && !k_ExecutableCommand) ||
         ((!m_Build.m_DenyPanicFrom.empty() || !m_Build.m_PanicAllowlist.empty()) && !k_ExecutableCommand &&
          !k_CheckOrLint) ||
@@ -1117,8 +1176,10 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         ((!m_DocOut.empty() || m_OpenSite) && report.m_Command != "doc") ||
         (!m_Build.m_CacheDir.empty() && !k_ExecutableCommand && !k_CheckOrLint && report.m_Command != "fix" &&
          report.m_Command != "test" && !k_BenchCmd && !k_Fuzz && report.m_Command != "doc") ||
-        ((!m_Test.m_Jobs.empty() || !m_Test.m_Excludes.empty() || !m_Test.m_IncludeTags.empty() ||
-          !m_Test.m_ExcludeTags.empty() || m_Test.m_FailFast || m_Test.m_SeparateBins) &&
+        ((!m_Test.m_Jobs.empty() || !m_Test.m_Shard.empty() || !m_Test.m_Excludes.empty() ||
+          !m_Test.m_IncludeTags.empty() || !m_Test.m_ExcludeTags.empty() || m_Test.m_FailFast ||
+          m_Test.m_SeparateBins || m_Test.m_List || m_Test.m_Affected || m_Test.m_Failed || m_Test.m_Watch ||
+          m_Test.m_ProfileTests || m_Test.m_NoCache) &&
          report.m_Command != "test") ||
         (m_Build.m_ExplainCache && !k_ExecutableCommand && !k_CheckOrLint && report.m_Command != "test" &&
          !k_BenchCmd && !k_Fuzz))
@@ -1131,6 +1192,18 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         return std::unexpected(
             Project::Error("PKG0001", "--offline cannot be used with `" + report.m_Command + "`" +
                                           (report.m_Command == "publish" ? " (without --dry-run)" : "")));
+    }
+    if (m_Test.m_Affected && m_Test.m_Failed)
+    {
+        return std::unexpected(Project::Error("PKG0001", "--affected and --failed cannot be used together"));
+    }
+    if (m_Test.m_List && m_Test.m_Watch)
+    {
+        return std::unexpected(Project::Error("PKG0001", "--list and --watch cannot be used together"));
+    }
+    if (m_Test.m_Watch && !m_Test.m_Shard.empty())
+    {
+        return std::unexpected(Project::Error("PKG0001", "--watch and --shard cannot be used together"));
     }
     return {};
 }

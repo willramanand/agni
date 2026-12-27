@@ -39,6 +39,7 @@
 #include "Noop.hpp"
 #include "partition/CodegenUnits.hpp"
 #include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "Progress.hpp"
 #include "source/PackagePlan.hpp"
 #include "source/SourceFile.hpp"
@@ -86,9 +87,17 @@ auto WarmEligibilityReason(const FileRequest& fileRequest, const FilePlan& fileP
     {
         return "library";
     }
-    if (fileRequest.m_TestBuild || fileRequest.m_BenchBuild)
+    if (fileRequest.m_BenchBuild)
     {
-        return "test_or_bench";
+        return "bench";
+    }
+    if (fileRequest.m_TestBuild)
+    {
+        const auto k_WarmTest = TryEnvironmentValue("AGNI_EXPERIMENTAL_WARM_TEST");
+        if (!k_WarmTest || !*k_WarmTest || **k_WarmTest != "1")
+        {
+            return "test_or_bench";
+        }
     }
     if (fileRequest.m_EmitLlvm || fileRequest.m_EmitObj)
     {
@@ -114,7 +123,7 @@ auto WarmEligibilityReason(const FileRequest& fileRequest, const FilePlan& fileP
     {
         return "panic_gate";
     }
-    if (!fileRequest.m_TestModulesPath.empty())
+    if (!fileRequest.m_TestModulesPath.empty() && !fileRequest.m_TestBuild)
     {
         return "test_modules";
     }
@@ -183,6 +192,18 @@ auto BuildWarmKey(const FileRequest& fileRequest, const FilePlan& filePlan, cons
     k_AddField(filePlan.m_DebugName);
     k_AddField(filePlan.m_RemapText);
     k_AddField(fileRequest.m_TraceResources ? "1" : "0");
+    // P08: separate test/bench warm domains and bind test-module membership by content, never temp path.
+    k_AddField(fileRequest.m_TestBuild ? "test_build:1" : "test_build:0");
+    k_AddField(fileRequest.m_BenchBuild ? "bench_build:1" : "bench_build:0");
+    if (!fileRequest.m_TestModulesPath.empty())
+    {
+        auto modList = TryReadWholeFile(fileRequest.m_TestModulesPath);
+        k_AddField(modList ? HashHex(*modList) : std::string("missing_test_modules"));
+    }
+    else
+    {
+        k_AddField("no_test_modules");
+    }
     k_AddField(filePlan.m_SanitizeKey);
     k_AddField(filePlan.m_UnsafeChecksKey);
     k_AddField(filePlan.m_LtoKey);
