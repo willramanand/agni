@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.17.0
+
+- fix(perf-gate): restore upstream LLVM 23 Linux x86\_64 CI link\_input\_bytes baseline (+1104 B) ([3f32534a5](https://github.com/willramanand/agni/commit/3f32534a53bb46d4420ec5a3ab7b13114499247c))
+- fix(ci): update test expectations for check caches, test timings, and Linux llvm-profdata ([c52efc186](https://github.com/willramanand/agni/commit/c52efc18675db8ec62413b64a701d702c8dcd273))
+- chore(quality): support tests/ matching-header check in check\_host\_standard.py ([60ea51ad3](https://github.com/willramanand/agni/commit/60ea51ad37ad4944579d6388f513e467bff2dac0))
+- chore(quality): resolve remaining Windows/MSVC clang-tidy diagnostics across P00-P10 files ([0976f280d](https://github.com/willramanand/agni/commit/0976f280d7e1eaa23ac04acfab2f5298ff8f6978))
+- style(test-perf): satisfy clang-format-23 and clang-tidy-23 across TP03-TP09 C++ files ([1fd1b4ecf](https://github.com/willramanand/agni/commit/1fd1b4ecfc4556da1fb65d77fb6bdc9db2e6cff7))
+- perf(test-p10..p11): CI lane aggregator, qualification and rollback verification ([2af92cc66](https://github.com/willramanand/agni/commit/2af92cc6688e6a47c2b9ddba9b9481904e21d101))
+- perf(test-p08..p09): incremental test discovery sidecar, --list/--failed/--affected/--shard/--timings/--watch ([e8c7dcd3a](https://github.com/willramanand/agni/commit/e8c7dcd3a4ced668dee8a7d48449e488d383fc51))
+- perf(test-p06..p07): conservative test impact analysis and content-addressed verdict cache ([63997cf3a](https://github.com/willramanand/agni/commit/63997cf3a36c2f6267e99238be2c12d34b0994f0))
+- perf(test-p03..p05): in-process compiler session, persistent workers, immutable fixtures ([5c17f9e39](https://github.com/willramanand/agni/commit/5c17f9e39dec80c083bbd3b2dd6b81f38c62bd78))
+- perf(test-p00..p02): inventory, balanced Linux Fast scheduler, compile-once fmt runners ([5511ae998](https://github.com/willramanand/agni/commit/5511ae99879de10569dda2e05cccc66646e2f028))
+- chore(quality): satisfy compiler-graph, host-standard, clang-format, and clang-tidy gates ([3886a422c](https://github.com/willramanand/agni/commit/3886a422cabc2e0c73a81d49d67ddb223626cfe7))
+- fix(p11): resolve daemon CguKeysDelta crash, stale-retry key reuse, and Linux/CI gates ([d0a78b3d3](https://github.com/willramanand/agni/commit/d0a78b3d3c2507b7e5d5a57d513d51217d2bd16b))
+- perf(p11): integrated rollout qualification, D18 downgrade tests, and 12-phase report ([d73591e78](https://github.com/willramanand/agni/commit/d73591e78744475e7118b0b68ccc382607b3e2f4))
+- perf(p10): cooperative CPU/memory admission, micro-batching, and scheduler trace ([a918e32ad](https://github.com/willramanand/agni/commit/a918e32ad616c60c8e16e270739c76cc396490b6))
+- perf(p09): application PGO pipeline, D19 cache isolation, and LTO qualification ([081225878](https://github.com/willramanand/agni/commit/0812258782e41f9759999d205422c5a5a53750ac))
+- perf(p08): provable bounds/guarded loops, NRVO/zero-copy ABI, and checked induction ([28b11ef9a](https://github.com/willramanand/agni/commit/28b11ef9a4dea5f375e0f8a638f22106711c7d3f))
+- perf(p07): precomputed lowering query index, shadow cost model, and LLVM opt reports ([9d3ced812](https://github.com/willramanand/agni/commit/9d3ced8127fa151c5e52b28ec0d3fcc1d9718469))
+- perf(p06): dependency snapshots O(1) replace-bit, DAG index, and P03 hydrated-unit seam ([117b4d815](https://github.com/willramanand/agni/commit/117b4d81548108d9705a41c3ad36539c07156dc5))
+- perf(p05): add substitution memo, dedup, demand graph, and delta CGU keys ([b2d99d234](https://github.com/willramanand/agni/commit/b2d99d2341a6654026c983df801edf41e75402af))
+- perf(p04): add daemon retention budgets, generation leases, and cancellation ([8fb5ebb21](https://github.com/willramanand/agni/commit/8fb5ebb21fd816656124b203a2e1784565a184ad))
+- perf(p03): implement function-level semantic reuse with Tarjan SCC invalidation (-97% bodies, -40% edit CPU) ([7eb514010](https://github.com/willramanand/agni/commit/7eb51401023876cbabcde1cff8d461f5fe351be6))
+- perf(p02): implement exact incremental check manifest fast path (-69% to -86% warm check) ([50a40a367](https://github.com/willramanand/agni/commit/50a40a367a5ebef517d93f0b82089ecc4fad0419))
+- perf(p01): add host PGO/ThinLTO presets, provenance pipeline, and hot-path allocation cuts ([31fa0c2ab](https://github.com/willramanand/agni/commit/31fa0c2abd6b62ed437ebf6d00e6b442092aaaed))
+- perf(p00): add corpus manifest, mixed/500k fixtures, check bench, evidence stats, and companion timings detail ([0d7b1a5a1](https://github.com/willramanand/agni/commit/0d7b1a5a1398ecf9374126e77a6301bf57dec594))
+- feat(registry): harden registry SEO, shared tab validation, and paginated sitemap ([662122530](https://github.com/willramanand/agni/commit/662122530297b2886f1ad58be81c4299823570ab))
+- feat(site): implement unified route inventory, SSR prerendering, and SEO verification ([98275ed4e](https://github.com/willramanand/agni/commit/98275ed4e7e65d9c5489cc4334d9f6bd968e3523))
+- fix(registry-web): normalize flat package version API response so all detail tabs render ([b90ca43c9](https://github.com/willramanand/agni/commit/b90ca43c906a11edeb22c2e5a37d92432bccf2f0))
+
 ## 0.16.0
 
 - fix(docs,tests): update README, features.toml, and oo-stage-g for concise examples layout ([1063d155f](https://github.com/willramanand/agni/commit/1063d155fd919c526ade3baa872cb09b05475eed))
