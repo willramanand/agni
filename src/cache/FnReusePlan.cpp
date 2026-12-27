@@ -46,8 +46,8 @@ namespace
 using CacheInternal::HashField;
 
 constexpr std::string_view k_BodyDomain = "agni-fn-body-1\n";
-constexpr std::string_view k_UnitDeclDomain = "agni-fn-unit-decl-1\n";
-constexpr std::string_view k_UpstreamDomain = "agni-fn-upstream-1\n";
+constexpr std::string_view k_UnitDeclDomain = "agni-fn-unit-decl-2\n";
+constexpr std::string_view k_UpstreamDomain = "agni-fn-upstream-2\n";
 constexpr std::string_view k_OwnershipDomain = "agni-fn-ownership-1\n";
 constexpr size_t k_MaxTypeHashDepth = 128;
 
@@ -470,6 +470,11 @@ void HashExprAst(Hasher& hasher, const Expr* root)
         {
             stack.push_back(expr->m_Count.get());
         }
+        HashBool(hasher, expr->m_UpdateBase != nullptr);
+        if (expr->m_UpdateBase != nullptr)
+        {
+            stack.push_back(expr->m_UpdateBase.Get());
+        }
         HashU64(hasher, expr->m_Arms.size());
         for (const auto& arm : expr->m_Arms)
         {
@@ -707,6 +712,8 @@ void HashParseStableFnSignature(Hasher& hasher, const Function& fn)
 void HashFunctionHeader(Hasher& hasher, const Unit& unit, const Function& fn)
 {
     HashTargetConditions(hasher, fn.m_TargetConditions);
+    HashBuiltinAnnotations(hasher, fn.m_Annotations);
+    HashUserAnnotations(hasher, fn.m_UserAnnotations);
     const Span k_BodySpan =
         fn.m_Body != nullptr && fn.m_Body->m_Span.m_End > fn.m_Body->m_Span.m_Start ? fn.m_Body->m_Span : fn.m_LazyBody;
     if (HasNonEmptySourceSlice(unit, fn.m_Span) && HasSourceSlice(unit, k_BodySpan) &&
@@ -825,15 +832,29 @@ auto StripTypeQualifier(std::string_view name) -> std::string_view
 
 auto OwnerIsGenericOrConformance(const Unit& unit, const Function& fn) -> bool
 {
+    if (fn.m_ConformanceQualifier.HasValue() || fn.m_AmbiguousColonQualifier)
+    {
+        return true;
+    }
     const std::string k_Owner = ExtractParseStableOwner(fn);
     if (k_Owner.empty())
     {
         return false;
     }
     const std::string_view k_BareOwner = StripTypeQualifier(k_Owner);
+    std::string_view headOwner = k_Owner;
+    if (const size_t k_Dot = headOwner.find('.'); k_Dot != std::string_view::npos)
+    {
+        headOwner = headOwner.substr(0, k_Dot);
+    }
+    if (const size_t k_Colon = headOwner.find("::"); k_Colon != std::string_view::npos)
+    {
+        headOwner = headOwner.substr(0, k_Colon);
+    }
     const auto k_Matches = [&](std::string_view declName)
     {
-        return declName == k_Owner || StripTypeQualifier(declName) == k_BareOwner;
+        const std::string_view k_BareDecl = StripTypeQualifier(declName);
+        return declName == k_Owner || k_BareDecl == k_BareOwner || k_BareDecl == headOwner;
     };
     const Module& module = unit.m_Module;
     for (const auto& st : module.m_Structures)
@@ -1079,7 +1100,86 @@ void AppendIds(const std::vector<std::string>& src, std::vector<std::string>& ds
     dst.insert(dst.end(), src.begin(), src.end());
 }
 
-void ResolveQualifiedCallee(const Program& program, const Unit& unit, size_t unitIdx, const CalleeIndex& index,
+auto CollectReachableUpstreamUnits(const Program& program, size_t unitIndex) -> std::vector<size_t>
+{
+    if (unitIndex >= program.m_Units.size() || program.m_Units[unitIndex] == nullptr)
+    {
+        return {};
+    }
+    const Unit& root = *program.m_Units[unitIndex];
+    std::vector<size_t> worklist;
+    std::unordered_set<size_t> visited;
+    visited.insert(unitIndex);
+    const auto k_EnqueueUnit = [&](size_t depIdx)
+    {
+        if (depIdx < program.m_Units.size() && program.m_Units[depIdx] != nullptr && visited.insert(depIdx).second)
+        {
+            worklist.push_back(depIdx);
+        }
+    };
+    const auto k_EnqueueImports = [&](const Unit& cur)
+    {
+        for (const auto& [k_Alias, k_DepIdx] : cur.m_Imports)
+        {
+            (void)k_Alias;
+            k_EnqueueUnit(k_DepIdx);
+        }
+        for (const auto& [k_Path, k_DepIdx] : cur.m_ImportPaths)
+        {
+            (void)k_Path;
+            k_EnqueueUnit(k_DepIdx);
+        }
+        for (const auto& [k_Alias, k_Sym] : cur.m_ImportedSymbols)
+        {
+            (void)k_Alias;
+            k_EnqueueUnit(k_Sym.m_Unit);
+        }
+        for (const auto& [k_Path, k_Sym] : cur.m_SymbolPaths)
+        {
+            (void)k_Path;
+            k_EnqueueUnit(k_Sym.m_Unit);
+        }
+    };
+    k_EnqueueImports(root);
+
+    std::vector<size_t> deps;
+    while (!worklist.empty())
+    {
+        const size_t k_Cur = worklist.back();
+        worklist.pop_back();
+        deps.push_back(k_Cur);
+        k_EnqueueImports(*program.m_Units[k_Cur]);
+    }
+
+    // Order imported units canonically (std, package id, module name, source path).
+    std::ranges::sort(deps,
+                      [&](size_t lhs, size_t rhs)
+                      {
+                          const Unit& a = *program.m_Units[lhs];
+                          const Unit& b = *program.m_Units[rhs];
+                          if (a.m_ShippedStd != b.m_ShippedStd)
+                          {
+                              return a.m_ShippedStd < b.m_ShippedStd;
+                          }
+                          if (a.m_PackageId != b.m_PackageId)
+                          {
+                              return a.m_PackageId < b.m_PackageId;
+                          }
+                          if (a.m_Module.m_Name != b.m_Module.m_Name)
+                          {
+                              return a.m_Module.m_Name < b.m_Module.m_Name;
+                          }
+                          const std::string_view k_PathA =
+                              a.m_Source != nullptr ? a.m_Source->m_Path : std::string_view{};
+                          const std::string_view k_PathB =
+                              b.m_Source != nullptr ? b.m_Source->m_Path : std::string_view{};
+                          return k_PathA < k_PathB;
+                      });
+    return deps;
+}
+
+void ResolveQualifiedCallee(const Program& program, const Unit& unit, size_t unitIdx,
+                            const std::vector<size_t>& reachableDeps, const CalleeIndex& index,
                             std::string_view spelling, std::vector<std::string>& out)
 {
     if (spelling.empty())
@@ -1152,6 +1252,18 @@ void ResolveQualifiedCallee(const Program& program, const Unit& unit, size_t uni
             }
         }
     }
+    if (const auto k_SymPathIt = unit.m_SymbolPaths.find(std::string(spelling));
+        k_SymPathIt != unit.m_SymbolPaths.end())
+    {
+        if (const auto k_UnitIt = index.m_ByUnitAndName.find(k_SymPathIt->second.m_Unit);
+            k_UnitIt != index.m_ByUnitAndName.end())
+        {
+            if (const auto k_FnIt = k_UnitIt->second.find(k_SymPathIt->second.m_Name); k_FnIt != k_UnitIt->second.end())
+            {
+                AppendIds(k_FnIt->second, out);
+            }
+        }
+    }
     if (const auto k_ModIt = index.m_ByModuleAndName.find(k_Qual); k_ModIt != index.m_ByModuleAndName.end())
     {
         if (const auto k_FnIt = k_ModIt->second.find(k_Bare); k_FnIt != k_ModIt->second.end())
@@ -1166,9 +1278,8 @@ void ResolveQualifiedCallee(const Program& program, const Unit& unit, size_t uni
             AppendIds(k_MethIt->second, out);
         }
     }
-    for (const auto& [k_Alias, k_DepIdx] : unit.m_Imports)
+    for (const size_t k_DepIdx : reachableDeps)
     {
-        (void)k_Alias;
         if (k_DepIdx < program.m_Units.size())
         {
             if (const auto k_UnitIt = index.m_ByUnitAndMethod.find(k_DepIdx); k_UnitIt != index.m_ByUnitAndMethod.end())
@@ -1183,8 +1294,9 @@ void ResolveQualifiedCallee(const Program& program, const Unit& unit, size_t uni
 }
 
 // Parse-stable AST call-name extraction only (never reads checker-mutated m_LinkName or m_ReplacementCalls).
-auto CollectCalleeIdsWithIndex(const Program& program, const Unit& unit, size_t unitIdx, const Function& fn,
-                               const CalleeIndex& index) -> std::vector<std::string>
+auto CollectCalleeIdsWithIndex(const Program& program, const Unit& unit, size_t unitIdx,
+                               const std::vector<size_t>& reachableDeps, const Function& fn, const CalleeIndex& index)
+    -> std::vector<std::string>
 {
     std::vector<std::string> out;
 
@@ -1202,9 +1314,8 @@ auto CollectCalleeIdsWithIndex(const Program& program, const Unit& unit, size_t 
                 AppendIds(k_MethIt->second, out);
             }
         }
-        for (const auto& [k_Alias, k_DepIdx] : unit.m_Imports)
+        for (const size_t k_DepIdx : reachableDeps)
         {
-            (void)k_Alias;
             if (const auto k_UnitIt = index.m_ByUnitAndMethod.find(k_DepIdx); k_UnitIt != index.m_ByUnitAndMethod.end())
             {
                 if (const auto k_MethIt = k_UnitIt->second.find(k_Name); k_MethIt != k_UnitIt->second.end())
@@ -1240,6 +1351,14 @@ auto CollectCalleeIdsWithIndex(const Program& program, const Unit& unit, size_t 
             if (stmt == nullptr || ++visitedStmts > 1'000'000)
             {
                 continue;
+            }
+            if (stmt->m_ForIn)
+            {
+                k_CollectMethodName("as_slice");
+                k_CollectMethodName("as_mut_slice");
+                k_CollectMethodName("iter");
+                k_CollectMethodName("iter_mut");
+                k_CollectMethodName("next");
             }
             if (stmt->m_Expr != nullptr)
             {
@@ -1289,7 +1408,7 @@ auto CollectCalleeIdsWithIndex(const Program& program, const Unit& unit, size_t 
             {
                 if (!expr->m_Text.empty())
                 {
-                    ResolveQualifiedCallee(program, unit, unitIdx, index, expr->m_Text, out);
+                    ResolveQualifiedCallee(program, unit, unitIdx, reachableDeps, index, expr->m_Text, out);
                 }
                 if (!expr->m_Args.empty() && expr->m_Args[0] != nullptr)
                 {
@@ -1297,7 +1416,7 @@ auto CollectCalleeIdsWithIndex(const Program& program, const Unit& unit, size_t 
                     if ((callee->m_Kind == Expr::Kind::Name || callee->m_Kind == Expr::Kind::Member) &&
                         !callee->m_Text.empty())
                     {
-                        ResolveQualifiedCallee(program, unit, unitIdx, index, callee->m_Text, out);
+                        ResolveQualifiedCallee(program, unit, unitIdx, reachableDeps, index, callee->m_Text, out);
                     }
                 }
             }
@@ -1307,6 +1426,18 @@ auto CollectCalleeIdsWithIndex(const Program& program, const Unit& unit, size_t 
                 {
                     k_CollectMethodName(expr->m_Text);
                 }
+            }
+            else if (expr->m_Kind == Expr::Kind::Name && !expr->m_Text.empty())
+            {
+                ResolveQualifiedCallee(program, unit, unitIdx, reachableDeps, index, expr->m_Text, out);
+            }
+            if (expr->m_UpdateBase != nullptr)
+            {
+                exprStack.push_back(expr->m_UpdateBase.Get());
+            }
+            if (expr->m_Count != nullptr)
+            {
+                exprStack.push_back(expr->m_Count.get());
             }
             for (const auto& arg : expr->m_Args)
             {
@@ -1332,6 +1463,17 @@ auto CollectCalleeIdsWithIndex(const Program& program, const Unit& unit, size_t 
                 if (arm->m_Body != nullptr)
                 {
                     stmtStack.push_back(arm->m_Body.Get());
+                }
+                for (const auto& val : arm->m_Values)
+                {
+                    if (val.m_Low != nullptr)
+                    {
+                        exprStack.push_back(val.m_Low.Get());
+                    }
+                    if (val.m_High != nullptr)
+                    {
+                        exprStack.push_back(val.m_High.Get());
+                    }
                 }
             }
         }
@@ -1551,7 +1693,15 @@ auto ParseFnReuseMode(bool isCheckCommand) -> FnReuseMode
     const auto k_Env = TryEnvironmentValue("AGNI_INTERNAL_FN_REUSE");
     if (!k_Env || !*k_Env || (*k_Env)->empty())
     {
-        return isCheckCommand ? FnReuseMode::Use : FnReuseMode::Off;
+        if (isCheckCommand)
+        {
+            if (const auto k_Verify = TryEnvironmentValue("AGNI_VERIFY_HINTS"); k_Verify && *k_Verify == "1")
+            {
+                return FnReuseMode::Verify;
+            }
+            return FnReuseMode::Use;
+        }
+        return FnReuseMode::Off;
     }
     const std::string_view k_Value = **k_Env;
     if (k_Value == "off")
@@ -2025,7 +2175,9 @@ auto ComputeUnitDeclSurfaceDigest(const Digest& secret, const Unit& unit) -> Dig
     return hasher.GetDigest();
 }
 
-auto ComputeUpstreamSurfaceDigest(const Digest& secret, const Program& program, size_t unitIndex) -> Digest
+auto ComputeUpstreamSurfaceDigestWithCache(const Digest& secret, const Program& program, size_t unitIndex,
+                                           const std::vector<size_t>& deps,
+                                           const std::vector<Digest>* cachedDeclDigests) -> Digest
 {
     Hasher hasher(secret);
     hasher.Update(k_UpstreamDomain);
@@ -2036,7 +2188,7 @@ auto ComputeUpstreamSurfaceDigest(const Digest& secret, const Program& program, 
     }
 
     const Unit& root = *program.m_Units[unitIndex];
-    // Hash root's own canonical import bindings and symbol alias bindings first.
+    // Hash root's own canonical import bindings, symbol alias bindings, and builtin type bindings.
     HashU64(hasher, root.m_Imports.size());
     for (const auto& [k_Alias, k_TargetIdx] : root.m_Imports)
     {
@@ -2049,73 +2201,44 @@ auto ComputeUpstreamSurfaceDigest(const Digest& secret, const Program& program, 
         HashField(hasher, k_Path);
         HashUnitRef(hasher, program, k_TargetIdx);
     }
-
-    // Collect all transitively imported units iteratively (cycle-safe).
-    std::vector<size_t> worklist;
-    std::unordered_set<size_t> visited;
-    visited.insert(unitIndex);
-    const auto k_EnqueueUnit = [&](size_t depIdx)
+    HashU64(hasher, root.m_ImportedSymbols.size());
+    for (const auto& [k_Alias, k_Sym] : root.m_ImportedSymbols)
     {
-        if (depIdx < program.m_Units.size() && program.m_Units[depIdx] != nullptr && visited.insert(depIdx).second)
-        {
-            worklist.push_back(depIdx);
-        }
-    };
-    const auto k_EnqueueImports = [&](const Unit& cur)
-    {
-        for (const auto& [k_Alias, k_DepIdx] : cur.m_Imports)
-        {
-            (void)k_Alias;
-            k_EnqueueUnit(k_DepIdx);
-        }
-        for (const auto& [k_Path, k_DepIdx] : cur.m_ImportPaths)
-        {
-            (void)k_Path;
-            k_EnqueueUnit(k_DepIdx);
-        }
-    };
-    k_EnqueueImports(root);
-
-    std::vector<size_t> deps;
-    while (!worklist.empty())
-    {
-        const size_t k_Cur = worklist.back();
-        worklist.pop_back();
-        deps.push_back(k_Cur);
-        k_EnqueueImports(*program.m_Units[k_Cur]);
+        HashField(hasher, k_Alias);
+        HashU8(hasher, static_cast<uint8_t>(k_Sym.m_Kind));
+        HashUnitRef(hasher, program, k_Sym.m_Unit);
+        HashField(hasher, k_Sym.m_Name);
+        HashBool(hasher, k_Sym.m_Reexported);
     }
-
-    // Order imported units canonically (std, package id, module name, source path).
-    std::ranges::sort(deps,
-                      [&](size_t lhs, size_t rhs)
-                      {
-                          const Unit& a = *program.m_Units[lhs];
-                          const Unit& b = *program.m_Units[rhs];
-                          if (a.m_ShippedStd != b.m_ShippedStd)
-                          {
-                              return a.m_ShippedStd < b.m_ShippedStd;
-                          }
-                          if (a.m_PackageId != b.m_PackageId)
-                          {
-                              return a.m_PackageId < b.m_PackageId;
-                          }
-                          if (a.m_Module.m_Name != b.m_Module.m_Name)
-                          {
-                              return a.m_Module.m_Name < b.m_Module.m_Name;
-                          }
-                          const std::string_view k_PathA =
-                              a.m_Source != nullptr ? a.m_Source->m_Path : std::string_view{};
-                          const std::string_view k_PathB =
-                              b.m_Source != nullptr ? b.m_Source->m_Path : std::string_view{};
-                          return k_PathA < k_PathB;
-                      });
+    HashU64(hasher, root.m_SymbolPaths.size());
+    for (const auto& [k_Path, k_Sym] : root.m_SymbolPaths)
+    {
+        HashField(hasher, k_Path);
+        HashU8(hasher, static_cast<uint8_t>(k_Sym.m_Kind));
+        HashUnitRef(hasher, program, k_Sym.m_Unit);
+        HashField(hasher, k_Sym.m_Name);
+        HashBool(hasher, k_Sym.m_Reexported);
+    }
+    HashU64(hasher, root.m_BuiltinTypes.size());
+    for (const auto& [k_Alias, k_Item] : root.m_BuiltinTypes)
+    {
+        HashField(hasher, k_Alias);
+        HashU8(hasher, static_cast<uint8_t>(k_Item));
+    }
 
     HashU64(hasher, deps.size());
     for (const size_t k_DepIdx : deps)
     {
         const Unit& depUnit = *program.m_Units[k_DepIdx];
         HashUnitRef(hasher, program, k_DepIdx);
-        HashField(hasher, ComputeUnitDeclSurfaceDigest(secret, depUnit));
+        if (cachedDeclDigests != nullptr && k_DepIdx < cachedDeclDigests->size())
+        {
+            HashField(hasher, (*cachedDeclDigests)[k_DepIdx]);
+        }
+        else
+        {
+            HashField(hasher, ComputeUnitDeclSurfaceDigest(secret, depUnit));
+        }
         uint64_t reexportCount = 0;
         for (const auto& imp : depUnit.m_Module.m_Imports)
         {
@@ -2136,6 +2259,12 @@ auto ComputeUpstreamSurfaceDigest(const Digest& secret, const Program& program, 
     }
 
     return hasher.GetDigest();
+}
+
+auto ComputeUpstreamSurfaceDigest(const Digest& secret, const Program& program, size_t unitIndex) -> Digest
+{
+    const std::vector<size_t> k_Deps = CollectReachableUpstreamUnits(program, unitIndex);
+    return ComputeUpstreamSurfaceDigestWithCache(secret, program, unitIndex, k_Deps, nullptr);
 }
 
 auto ComputeFnOwnershipKey(const Digest& secret, const Digest& contextDigest, const Digest& bodyDigest,
@@ -2234,7 +2363,8 @@ auto CollectDirectCalleeIds(const Program& program, const Unit& unit, const Func
         return {};
     }
     const CalleeIndex k_Index = BuildCalleeIndex(program);
-    return CollectCalleeIdsWithIndex(program, unit, k_UnitIdx, fn, k_Index);
+    const std::vector<size_t> k_Reachable = CollectReachableUpstreamUnits(program, k_UnitIdx);
+    return CollectCalleeIdsWithIndex(program, unit, k_UnitIdx, k_Reachable, fn, k_Index);
 }
 
 auto PropagateDirtyScc(const std::vector<FnReuseGraphNode>& nodes) -> std::unordered_map<std::string, std::string_view>
@@ -2440,15 +2570,25 @@ auto PlanFunctionReuse(const Program& program, const Digest& secret, const Diges
 
     const size_t k_UnitCount = program.m_Units.size();
     std::vector<Digest> unitDeclDigests(k_UnitCount);
+    std::vector<std::vector<size_t>> unitReachableDeps(k_UnitCount);
     std::vector<Digest> upstreamDigests(k_UnitCount);
+    for (size_t unitIdx = 0; unitIdx < k_UnitCount; ++unitIdx)
+    {
+        if (program.m_Units[unitIdx] == nullptr)
+        {
+            continue;
+        }
+        unitDeclDigests[unitIdx] = ComputeUnitDeclSurfaceDigest(secret, *program.m_Units[unitIdx]);
+    }
     for (size_t unitIdx = 0; unitIdx < k_UnitCount; ++unitIdx)
     {
         if (program.m_Units[unitIdx] == nullptr || program.m_Units[unitIdx]->m_SnapshotHydrated)
         {
             continue;
         }
-        unitDeclDigests[unitIdx] = ComputeUnitDeclSurfaceDigest(secret, *program.m_Units[unitIdx]);
-        upstreamDigests[unitIdx] = ComputeUpstreamSurfaceDigest(secret, program, unitIdx);
+        unitReachableDeps[unitIdx] = CollectReachableUpstreamUnits(program, unitIdx);
+        upstreamDigests[unitIdx] = ComputeUpstreamSurfaceDigestWithCache(secret, program, unitIdx,
+                                                                         unitReachableDeps[unitIdx], &unitDeclDigests);
     }
 
     // Pass 1: classify all functions and compute parse-stable digests for eligible functions.
@@ -2491,7 +2631,7 @@ auto PlanFunctionReuse(const Program& program, const Digest& secret, const Diges
             }
 
             std::vector<std::string> directCallees =
-                CollectCalleeIdsWithIndex(program, unit, unitIdx, fn, k_CalleeIndex);
+                CollectCalleeIdsWithIndex(program, unit, unitIdx, unitReachableDeps[unitIdx], fn, k_CalleeIndex);
             FnReuseStage stage = k_Elig.m_Stage;
             if (stage != FnReuseStage::NonProjectionSingleReturnC)
             {
@@ -2682,15 +2822,25 @@ auto CollectFunctionSummaries(const Program& program, const Digest& secret, cons
 
         const size_t k_UnitCount = program.m_Units.size();
         std::vector<Digest> unitDeclDigests(k_UnitCount);
+        std::vector<std::vector<size_t>> unitReachableDeps(k_UnitCount);
         std::vector<Digest> upstreamDigests(k_UnitCount);
+        for (size_t unitIdx = 0; unitIdx < k_UnitCount; ++unitIdx)
+        {
+            if (program.m_Units[unitIdx] == nullptr)
+            {
+                continue;
+            }
+            unitDeclDigests[unitIdx] = ComputeUnitDeclSurfaceDigest(secret, *program.m_Units[unitIdx]);
+        }
         for (size_t unitIdx = 0; unitIdx < k_UnitCount; ++unitIdx)
         {
             if (program.m_Units[unitIdx] == nullptr || program.m_Units[unitIdx]->m_SnapshotHydrated)
             {
                 continue;
             }
-            unitDeclDigests[unitIdx] = ComputeUnitDeclSurfaceDigest(secret, *program.m_Units[unitIdx]);
-            upstreamDigests[unitIdx] = ComputeUpstreamSurfaceDigest(secret, program, unitIdx);
+            unitReachableDeps[unitIdx] = CollectReachableUpstreamUnits(program, unitIdx);
+            upstreamDigests[unitIdx] = ComputeUpstreamSurfaceDigestWithCache(
+                secret, program, unitIdx, unitReachableDeps[unitIdx], &unitDeclDigests);
         }
 
         for (size_t unitIdx = 0; unitIdx < k_UnitCount; ++unitIdx)
@@ -2719,7 +2869,7 @@ auto CollectFunctionSummaries(const Program& program, const Digest& secret, cons
                 }
 
                 std::vector<std::string> directCallees =
-                    CollectCalleeIdsWithIndex(program, unit, unitIdx, fn, k_CalleeIndex);
+                    CollectCalleeIdsWithIndex(program, unit, unitIdx, unitReachableDeps[unitIdx], fn, k_CalleeIndex);
                 FnReuseStage stage = k_Elig.m_Stage;
                 if (stage != FnReuseStage::NonProjectionSingleReturnC)
                 {

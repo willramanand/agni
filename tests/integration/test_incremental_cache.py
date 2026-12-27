@@ -1879,6 +1879,87 @@ Usage:
             self.assertGreaterEqual(fr["predicted_hits"], 2, fr)
             self.assertEqual(fr["adopted_hits"], fr["predicted_hits"], fr)
 
+        def test_12_symbol_import_path_dep_method_sig_change_invalidates_callers(self) -> None:
+            """SEQ 44 #1 regression: changing a method signature in a path dependency imported via
+            symbol import (`import lib::Wish;`) or transitively through another module (`hands::Hand`)
+            must invalidate all callers on warm `agni check` (normal and `AGNI_VERIFY_HINTS=1`)."""
+            base = self.case_dir / "fn_reuse_sym_import_dep"
+            lib_dir = base / "lib"
+            app_dir = base / "app"
+            (lib_dir / "src").mkdir(parents=True)
+            (app_dir / "src").mkdir(parents=True)
+            (lib_dir / "agni.toml").write_text(
+                '[package]\nname = "lib"\nversion = "0.0.1"\nkind = "library"\nentry = "src/lib.agni"\n',
+                encoding="utf-8",
+            )
+            lib_src = (
+                "module lib;\n\n"
+                "pub enum Button: u8 impl Copy {\n    light = 0,\n    heavy = 1,\n}\n\n"
+                "pub struct Wish {\n    pub up: i64 = 0;\n}\n\n"
+                "pub mut fn Wish.release(button: Button, beat: u8) {\n"
+                "    if (button.raw() > 0) {\n        self.up = 1;\n    }\n}\n"
+            )
+            (lib_dir / "src" / "lib.agni").write_text(lib_src, encoding="utf-8")
+            (app_dir / "agni.toml").write_text(
+                '[package]\nname = "app"\nversion = "0.0.1"\nentry = "src/main.agni"\n\n'
+                '[dependencies]\nlib = { path = "../lib" }\n',
+                encoding="utf-8",
+            )
+            (app_dir / "src" / "hands.agni").write_text(
+                "module hands;\n\nimport lib::Wish;\n\n"
+                "pub struct Hand {\n    pub wish: Wish = Wish { };\n}\n\n"
+                "pub mut fn Hand.by_field() {\n    self.wish.release(.heavy, 0);\n}\n",
+                encoding="utf-8",
+            )
+            # Notice main.agni also calls hand.wish.release indirectly via hands::Hand
+            # and directly via symbol import `import lib::Wish;`.
+            (app_dir / "src" / "main.agni").write_text(
+                "module app;\n\nimport hands::Hand;\nimport lib::Wish;\n\n"
+                "fn local(): i64 {\n    var wish = Wish { };\n    wish.release(.heavy, 0);\n    return wish.up;\n}\n\n"
+                "fn main(): i32 {\n    var hand = Hand { };\n    hand.by_field();\n    return (hand.wish.up + local() - 2) as i32;\n}\n",
+                encoding="utf-8",
+            )
+
+            def _run_proj(cache_name: str, *cmd: str, verify_hints: bool = False) -> subprocess.CompletedProcess[str]:
+                env = dict(os.environ)
+                env["AGNI_CACHE_DIR"] = str(base / cache_name)
+                env["AGNI_BUILD_DIR"] = str(base / "build")
+                env.pop("AGNI_INTERNAL_FN_REUSE", None)
+                if verify_hints:
+                    env["AGNI_VERIFY_HINTS"] = "1"
+                else:
+                    env.pop("AGNI_VERIFY_HINTS", None)
+                subprocess.run([str(AGNI_BIN), "fetch", "--offline"], cwd=app_dir, env=env, capture_output=True, check=True)
+                return subprocess.run([str(AGNI_BIN), *cmd, "--offline", "--no-daemon"], cwd=app_dir, env=env, capture_output=True, text=True)
+
+            # Warm check + run on valid code.
+            self.assertEqual(_run_proj("warm", "check").returncode, 0)
+            self.assertEqual(_run_proj("warm", "run").returncode, 0)
+
+            # Edit 1: change parameter type (`beat: u8` -> `beat: Button`).
+            (lib_dir / "src" / "lib.agni").write_text(lib_src.replace("beat: u8", "beat: Button"), encoding="utf-8")
+            for vh in (False, True):
+                r = _run_proj("warm", "check", verify_hints=vh)
+                out = r.stdout + r.stderr
+                self.assertNotEqual(r.returncode, 0, f"expected error on param type change (verify_hints={vh}): {out}")
+                self.assertIn("hands.agni", out)
+                self.assertIn("main.agni", out)
+                self.assertNotIn("E9000", out)
+
+            # Edit 2: add parameter (`beat: u8, extra: i64`).
+            (lib_dir / "src" / "lib.agni").write_text(
+                lib_src.replace("beat: u8", "beat: u8, extra: i64").replace("self.up = 1", "self.up = extra"),
+                encoding="utf-8",
+            )
+            for vh in (False, True):
+                r = _run_proj("warm", "check", verify_hints=vh)
+                out = r.stdout + r.stderr
+                self.assertNotEqual(r.returncode, 0, f"expected error on added param (verify_hints={vh}): {out}")
+                self.assertIn("wrong argument count", out)
+                self.assertIn("hands.agni", out)
+                self.assertIn("main.agni", out)
+                self.assertNotIn("E9000", out)
+
 
     def main() -> int:
         _resolve_config()

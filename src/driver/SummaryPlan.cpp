@@ -710,18 +710,39 @@ auto SummaryPlan::VerifyFnReuse(const Program& program, Source& source) const ->
             return false;
         }
         const auto& unit = *program.m_Units[decision.m_UnitIndex];
-        if (!unit.m_Source || !unit.m_Source->m_Diagnostics.empty() || !unit.m_Source->m_Warnings.empty() ||
-            decision.m_FnIndex >= unit.m_Module.m_Functions.size())
+        if (!unit.m_Source || decision.m_FnIndex >= unit.m_Module.m_Functions.size())
         {
             RecordFailure(source, Diagnostic{"E9000", "fn reuse verify mismatch", {0, 0}, source.Locate({0, 0})});
             return false;
         }
         const auto& fn = unit.m_Module.m_Functions[decision.m_FnIndex];
-        if (ComputeFnStableId(unit, fn) != decision.m_StableId ||
-            decision.m_Record->m_StableId != decision.m_StableId || !ReplacesParametersEqual(fn, *decision.m_Record) ||
-            !ReceiverViewEqual(fn.m_InferredReceiverView, decision.m_Record->m_InferredReceiverView))
+        const auto k_InFnSpan = [&](const Span& sp) -> bool
         {
-            RecordFailure(source, Diagnostic{"E9000", "fn reuse verify mismatch", {0, 0}, source.Locate({0, 0})});
+            if (fn.m_Span.m_End <= fn.m_Span.m_Start)
+            {
+                return true;
+            }
+            return sp.m_Start >= fn.m_Span.m_Start && sp.m_Start < fn.m_Span.m_End;
+        };
+        const bool k_HasFnDiag = std::ranges::any_of(unit.m_Source->m_Diagnostics,
+                                                     [&](const Diagnostic& d)
+                                                     {
+                                                         return k_InFnSpan(d.m_Span);
+                                                     }) ||
+                                 std::ranges::any_of(unit.m_Source->m_Warnings,
+                                                     [&](const Diagnostic& w)
+                                                     {
+                                                         return k_InFnSpan(w.m_Span);
+                                                     });
+        const bool k_BorrowMismatch =
+            program.m_BorrowsChecked &&
+            (!ReplacesParametersEqual(fn, *decision.m_Record) ||
+             !ReceiverViewEqual(fn.m_InferredReceiverView, decision.m_Record->m_InferredReceiverView));
+        if (k_HasFnDiag || ComputeFnStableId(unit, fn) != decision.m_StableId ||
+            decision.m_Record->m_StableId != decision.m_StableId || k_BorrowMismatch)
+        {
+            RecordFailure(source, Diagnostic{"E9000", "fn reuse verify mismatch: " + decision.m_StableId, fn.m_Span,
+                                             unit.m_Source->Locate(fn.m_Span)});
             return false;
         }
     }
