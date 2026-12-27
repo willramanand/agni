@@ -359,7 +359,8 @@ auto DaemonShouldBypass(int argc, const char* const* argv) -> bool
         if (k_Arg == "--no-daemon" || k_Arg == "--no-incremental" || k_Arg == "--verify-incremental" ||
             k_Arg == "--daemon-serve" || k_Arg == "--daemon-status" || k_Arg == "--daemon-stop" || k_Arg == "--help" ||
             k_Arg == "-h" || k_Arg == "--version" || k_Arg == "--emit-llvm" || k_Arg == "--lsp" || k_Arg == "-" ||
-            k_Arg.starts_with("--dump-"))
+            k_Arg.starts_with("--dump-") || k_Arg == "--pgo-generate" || k_Arg == "--pgo-use" ||
+            k_Arg.starts_with("--pgo-generate=") || k_Arg.starts_with("--pgo-use="))
         {
             return true;
         }

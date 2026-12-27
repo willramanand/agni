@@ -273,6 +273,46 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
                 return k_Fail("--lto takes off, full or thin");
             }
         }
+        else if (k_Arg == "--pgo-generate" || k_Arg.starts_with("--pgo-generate="))
+        {
+            if (k_Arg == "--pgo-generate")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Build.m_PgoGenerate = *k_Val;
+            }
+            else
+            {
+                opts.m_Build.m_PgoGenerate = k_Arg.substr(15);
+            }
+            if (opts.m_Build.m_PgoGenerate.empty())
+            {
+                return k_Fail("--pgo-generate takes a directory");
+            }
+        }
+        else if (k_Arg == "--pgo-use" || k_Arg.starts_with("--pgo-use="))
+        {
+            if (k_Arg == "--pgo-use")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Build.m_PgoUse = *k_Val;
+            }
+            else
+            {
+                opts.m_Build.m_PgoUse = k_Arg.substr(10);
+            }
+            if (opts.m_Build.m_PgoUse.empty())
+            {
+                return k_Fail("--pgo-use takes a profile file");
+            }
+        }
         else if (k_Arg.starts_with("--backend="))
         {
             opts.m_Build.m_Backend = k_Arg.substr(10);
@@ -1003,6 +1043,10 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
     {
         return k_Fail("--diagnostics-version needs check or build with --format json");
     }
+    if (!opts.m_Build.m_PgoGenerate.empty() && !opts.m_Build.m_PgoUse.empty())
+    {
+        return k_Fail("--pgo-generate and --pgo-use cannot be used together");
+    }
     return opts;
 }
 
@@ -1061,7 +1105,8 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
            m_Build.m_AllFeatures || m_Build.m_LanguageMode.has_value()) &&
           report.m_Command == "clean") ||
          ((!m_Build.m_Debug.empty() || !m_Build.m_Sanitize.empty() || !m_Build.m_OptLevel.empty() ||
-           !m_Build.m_Lto.empty() || !m_Build.m_Backend.empty() || m_Build.m_DevSharedDepsFlag.has_value()) &&
+           !m_Build.m_Lto.empty() || !m_Build.m_Backend.empty() || !m_Build.m_PgoGenerate.empty() ||
+           !m_Build.m_PgoUse.empty() || m_Build.m_DevSharedDepsFlag.has_value()) &&
           !k_ExecutableCommand && report.m_Command != "test" && !k_BenchCmd && !k_Fuzz)) ||
         ((m_Bench.m_Dev || !m_Bench.m_Save.empty() || !m_Bench.m_Ab.empty() || m_Bench.m_MaxRatio) && !k_BenchCmd) ||
         (m_Bench.m_MaxRatio && m_Bench.m_Ab.empty()) || (m_Passthrough && !k_Fuzz && report.m_Command != "run") ||

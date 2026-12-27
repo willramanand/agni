@@ -58,6 +58,8 @@ struct FileRequest
     std::filesystem::path m_OptimizationReportPath;
     std::filesystem::path m_EmitAsmPath;
     std::filesystem::path m_EmitOptIrPath;
+    std::filesystem::path m_PgoGenerateDir;
+    std::filesystem::path m_PgoUsePath;
     bool m_ExplainInlining = false;
     bool m_ExplainVectorization = false;
     FileExport m_FileExport;

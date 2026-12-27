@@ -92,6 +92,30 @@ inline auto Symbolizer() -> Fs::path
 {
     return SelectTool("AGNI_LLVM_SYMBOLIZER", AGNI_LLVM_SYMBOLIZER_PATH, "llvm-symbolizer.exe", "llvm-symbolizer");
 }
+inline auto ProfData() -> Fs::path
+{
+    if (const auto k_Requested = TryEnvironmentValue("AGNI_LLVM_PROFDATA");
+        k_Requested && *k_Requested && !(*k_Requested)->empty())
+    {
+        return Regular(**k_Requested, true);
+    }
+    if (Development())
+    {
+#ifdef _WIN32
+        constexpr const char* k_Name = "llvm-profdata.exe";
+#else
+        constexpr const char* k_Name = "llvm-profdata";
+#endif
+        if (const auto k_Clang = Regular(Clang()); !k_Clang.empty())
+        {
+            if (auto file = Regular(k_Clang.parent_path() / k_Name, true); !file.empty())
+            {
+                return file;
+            }
+        }
+    }
+    return SelectTool("AGNI_LLVM_PROFDATA", "", "llvm-profdata.exe", "llvm-profdata");
+}
 
 inline auto Library(bool frontend, bool preserveLeaf = false) -> Fs::path
 {
@@ -223,6 +247,53 @@ inline auto RuntimeFile(const Fs::path& captured) -> Fs::path
     {
         return Regular(k_Root / "linux" / generic.insert(k_Pos, "-x86_64"));
     }
+#endif
+    return {};
+}
+
+inline auto ProfileRuntime() -> Fs::path
+{
+    if (const auto k_Requested = TryEnvironmentValue("AGNI_PROFILE_RUNTIME");
+        k_Requested && *k_Requested && !(*k_Requested)->empty())
+    {
+        return Regular(**k_Requested);
+    }
+    const auto k_Root = ResourceRoot();
+#ifdef _WIN32
+    if (!k_Root.empty())
+    {
+        for (const auto* candidate : {"windows/clang_rt.profile-x86_64.lib",
+                                      "x86_64-pc-windows-msvc/clang_rt.profile.lib",
+                                      "windows/clang_rt.profile.lib"})
+        {
+            if (auto file = Regular(k_Root / candidate); !file.empty())
+            {
+                return file;
+            }
+        }
+    }
+    const auto k_RootEnv = TryEnvironmentValue("ProgramFiles");
+    const Fs::path k_ProgramFiles = (k_RootEnv && *k_RootEnv) ? **k_RootEnv : std::string{};
+    if (k_ProgramFiles.is_absolute())
+    {
+        return Regular(k_ProgramFiles / "LLVM" / "lib" / "clang" / "23" / "lib" / "windows" /
+                       "clang_rt.profile-x86_64.lib");
+    }
+#elif defined(__linux__)
+    if (!k_Root.empty())
+    {
+        for (const auto* candidate : {"x86_64-unknown-linux-gnu/libclang_rt.profile.a",
+                                      "x86_64-pc-linux-gnu/libclang_rt.profile.a",
+                                      "linux/libclang_rt.profile-x86_64.a"})
+        {
+            if (auto file = Regular(k_Root / candidate); !file.empty())
+            {
+                return file;
+            }
+        }
+    }
+#else
+    (void)k_Root;
 #endif
     return {};
 }

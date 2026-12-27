@@ -597,6 +597,50 @@ auto FileRequest::ParsePathOption(const Argument& option, Source& source) -> boo
             return RecordRequestFailure(source, "E0005", "missing value after --emit-asm=");
         }
     }
+    else if (arg == "--pgo-generate")
+    {
+        const auto k_Value = option.Value(source);
+        if (!k_Value)
+        {
+            return false;
+        }
+        if (k_Value->empty())
+        {
+            return RecordRequestFailure(source, "E0005", "missing value after --pgo-generate");
+        }
+        m_PgoGenerateDir = *k_Value;
+    }
+    else if (arg.starts_with("--pgo-generate="))
+    {
+        const auto k_Value = arg.substr(15);
+        if (k_Value.empty())
+        {
+            return RecordRequestFailure(source, "E0005", "missing value after --pgo-generate=");
+        }
+        m_PgoGenerateDir = k_Value;
+    }
+    else if (arg == "--pgo-use")
+    {
+        const auto k_Value = option.Value(source);
+        if (!k_Value)
+        {
+            return false;
+        }
+        if (k_Value->empty())
+        {
+            return RecordRequestFailure(source, "E0005", "missing value after --pgo-use");
+        }
+        m_PgoUsePath = *k_Value;
+    }
+    else if (arg.starts_with("--pgo-use="))
+    {
+        const auto k_Value = arg.substr(10);
+        if (k_Value.empty())
+        {
+            return RecordRequestFailure(source, "E0005", "missing value after --pgo-use=");
+        }
+        m_PgoUsePath = k_Value;
+    }
     else if (auto* path = m_FileExport.Destination(arg))
     {
         if (!path->empty())
@@ -1027,6 +1071,60 @@ auto FileRequest::ValidateBuildOptions(Source& source) const -> bool
     if (m_TestBuild && m_BenchBuild)
     {
         return RecordRequestFailure(source, "E0005", "--test and --bench cannot be combined");
+    }
+    const bool k_HasPgoGenerate = !m_PgoGenerateDir.empty();
+    const bool k_HasPgoUse = !m_PgoUsePath.empty();
+    if (k_HasPgoGenerate || k_HasPgoUse)
+    {
+        if (m_Command == "check")
+        {
+            return RecordRequestFailure(source, "E0005", "--pgo-generate and --pgo-use are build options");
+        }
+        if (k_HasPgoGenerate && k_HasPgoUse)
+        {
+            return RecordRequestFailure(source, "E0005", "--pgo-generate and --pgo-use cannot be used together");
+        }
+        if (m_EmitObj || !m_Sanitize.empty() || !m_FuzzTarget.empty() || m_Lto == "full" || m_Lto == "thin")
+        {
+            return RecordRequestFailure(source, "E0005",
+                                        "PGO is not supported with --emit-obj, --sanitize, --fuzz-target, or --lto");
+        }
+        if (m_Backend == "fast")
+        {
+            return RecordRequestFailure(source, "E0005", "PGO requires the LLVM backend");
+        }
+        const int k_EffectiveOpt = m_OptLevel >= 0 ? m_OptLevel : ((m_Release || m_Profile == "release") ? 2 : 0);
+        if (k_EffectiveOpt <= 0)
+        {
+            return RecordRequestFailure(source, "E0005", "PGO requires optimization (--release or --opt-level=1..3)");
+        }
+        if (!m_Target.empty() && m_Target != HostTarget().m_Name)
+        {
+            return RecordRequestFailure(source, "E0005", "PGO is supported for host native targets only");
+        }
+        if (k_HasPgoUse)
+        {
+            std::error_code ec;
+            const bool k_Regular = Fs::is_regular_file(m_PgoUsePath, ec);
+            if (ec || !k_Regular)
+            {
+                return RecordRequestFailure(source, "E0005",
+                                            "--pgo-use profile file not found or empty: " + m_PgoUsePath.string());
+            }
+            if (Fs::file_size(m_PgoUsePath, ec) == 0 || ec)
+            {
+                return RecordRequestFailure(source, "E0005",
+                                            "--pgo-use profile file not found or empty: " + m_PgoUsePath.string());
+            }
+        }
+        if (k_HasPgoGenerate)
+        {
+            std::error_code ec;
+            if (Fs::is_regular_file(m_PgoGenerateDir, ec) && !ec)
+            {
+                return RecordRequestFailure(source, "E0005", "--pgo-generate path must be a directory, not a file");
+            }
+        }
     }
     return true;
 }

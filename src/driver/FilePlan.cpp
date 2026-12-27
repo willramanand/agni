@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "backend/llvm/Targets.hpp"
+#include "base/Hash.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/FileRequest.hpp"
@@ -47,7 +48,8 @@ FilePlan::FilePlan(FileRequest& request, Source& source)
     {
         return;
     }
-    if (!CheckSanitizers(request, source) || !ResolveObjectKeys(request, source) || !SelectRuntime(request, source))
+    if (!CheckSanitizers(request, source) || !ResolveObjectKeys(request, source) || !ResolvePgo(request, source) ||
+        !SelectRuntime(request, source))
     {
         m_Ok = false;
         return;
@@ -263,6 +265,65 @@ auto FilePlan::ResolveObjectKeys(const FileRequest& request, Source& source) -> 
     // default keeps the keys it always had.
     m_UnsafeChecks = request.m_UnsafeChecksFlag.value_or(!request.m_Release);
     m_UnsafeChecksKey = m_UnsafeChecks == !request.m_Release ? std::string() : (m_UnsafeChecks ? "on" : "off");
+    return true;
+}
+
+auto FilePlan::ResolvePgo(const FileRequest& request, Source& source) -> bool
+{
+    const auto k_Fail = [&](std::string code, std::string message) -> bool
+    {
+        RecordFailure(source, Diagnostic{std::move(code), std::move(message), {0, 0}, source.Locate({0, 0})});
+        return false;
+    };
+    if (!request.m_PgoGenerateDir.empty())
+    {
+        std::error_code ec;
+        const Fs::path k_Abs = Fs::absolute(request.m_PgoGenerateDir, ec);
+        if (ec)
+        {
+            return k_Fail("E0005", "cannot resolve --pgo-generate directory '" + request.m_PgoGenerateDir.string() +
+                                       "': " + ec.message());
+        }
+        const Fs::path k_AbsDir = k_Abs.lexically_normal();
+        Fs::create_directories(k_AbsDir, ec);
+        if (ec)
+        {
+            return k_Fail("E0005",
+                          "cannot create --pgo-generate directory '" + k_AbsDir.string() + "': " + ec.message());
+        }
+        if (!Fs::is_directory(k_AbsDir, ec) || ec)
+        {
+            return k_Fail("E0005", "--pgo-generate path must be a directory, not a file");
+        }
+        m_PgoMode = PgoMode::Generate;
+        m_PgoPath = k_AbsDir.string();
+        m_PgoKey = "generate:" + k_AbsDir.generic_string();
+    }
+    else if (!request.m_PgoUsePath.empty())
+    {
+        std::error_code ec;
+        const Fs::path k_Abs = Fs::absolute(request.m_PgoUsePath, ec);
+        if (ec)
+        {
+            return k_Fail("E0005", "cannot resolve --pgo-use profile file '" + request.m_PgoUsePath.string() +
+                                       "': " + ec.message());
+        }
+        const Fs::path k_AbsFile = k_Abs.lexically_normal();
+        const auto k_Bytes = TryReadWholeFile(k_AbsFile);
+        if (!k_Bytes)
+        {
+            return k_Fail("E0005",
+                          "cannot read --pgo-use profile file '" + k_AbsFile.string() + "': " + k_Bytes.error());
+        }
+        if (k_Bytes->empty())
+        {
+            return k_Fail("E0005", "--pgo-use profile file not found or empty: " + k_AbsFile.string());
+        }
+        const Digest k_Digest = HashBytes(*k_Bytes);
+        m_PgoMode = PgoMode::Use;
+        m_PgoPath = k_AbsFile.string();
+        m_PgoKey = "use:" + ToHex(k_Digest);
+    }
     return true;
 }
 

@@ -720,6 +720,7 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
     m_EffectiveDevSharedDeps = Agni::ResolveDevSharedDeps(m_Options.m_Build.m_DevSharedDepsFlag, m_Opt, m_LibraryKind,
                                                           m_SanitizeSet, m_Options.m_Build.m_NoIncremental,
                                                           m_Options.m_Build.m_VerifyIncremental, m_Build.m_Selected);
+    const bool k_PgoActive = !m_Options.m_Build.m_PgoGenerate.empty() || !m_Options.m_Build.m_PgoUse.empty();
     if (m_Build.m_Checking && !m_Build.m_StrictBuild && !k_PanicGated && !m_Options.m_Build.m_NoIncremental &&
         !m_Options.m_Build.m_VerifyIncremental &&
         Agni::CompilerHasIdentity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
@@ -739,7 +740,7 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
         }
     }
     else if (!m_Build.m_Checking && !m_Build.m_StrictBuild && !k_PanicGated && !m_Options.m_Build.m_NoIncremental &&
-             !m_Options.m_Build.m_VerifyIncremental &&
+             !m_Options.m_Build.m_VerifyIncremental && !k_PgoActive &&
              Agni::CompilerHasIdentity(m_Build.m_Transport.m_Compiler, Agni::k_CompilerBuildId))
     {
         if (auto hit = CheckCachedBuild(Agni::OptOption(m_Opt), k_EffectiveBackendKey);
@@ -759,9 +760,9 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
     }
     else if (m_Options.m_Build.m_ExplainCache && !m_Build.m_Checking)
     {
-        m_NoopExplain = m_Options.m_Build.m_NoIncremental
-                            ? "[cache] noop skipped: --no-incremental\n"
-                            : "[cache] noop skipped: fast path disabled by build options\n";
+        m_NoopExplain = m_Options.m_Build.m_NoIncremental ? "[cache] noop skipped: --no-incremental\n"
+                        : k_PgoActive                     ? "[cache] noop skipped: PGO enabled\n"
+                                                          : "[cache] noop skipped: fast path disabled by build options\n";
     }
     return {};
 }
@@ -829,6 +830,26 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
     if (!m_EffectiveLto.empty() && !m_Build.m_Checking)
     {
         command.push_back("--lto=" + m_EffectiveLto);
+    }
+    if (!m_Options.m_Build.m_PgoGenerate.empty() && !m_Build.m_Checking)
+    {
+        std::error_code ec;
+        const auto k_Abs = Fs::absolute(m_Options.m_Build.m_PgoGenerate, ec);
+        if (ec)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve --pgo-generate path"));
+        }
+        command.push_back("--pgo-generate=" + k_Abs.lexically_normal().string());
+    }
+    else if (!m_Options.m_Build.m_PgoUse.empty() && !m_Build.m_Checking)
+    {
+        std::error_code ec;
+        const auto k_Abs = Fs::absolute(m_Options.m_Build.m_PgoUse, ec);
+        if (ec)
+        {
+            return std::unexpected(Project::Error("PKG0002", "cannot resolve --pgo-use path"));
+        }
+        command.push_back("--pgo-use=" + k_Abs.lexically_normal().string());
     }
     if (!m_Options.m_Build.m_Backend.empty() && !m_Build.m_Checking)
     {

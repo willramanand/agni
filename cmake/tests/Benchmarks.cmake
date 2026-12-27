@@ -136,3 +136,7 @@ add_test(NAME p08-safe-codegen-opt COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p08_safe_codegen_opt.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p08-safe-codegen-opt-work")
 set_tests_properties(p08-safe-codegen-opt PROPERTIES LABELS fast TIMEOUT 300)
+add_test(NAME p09-pgo-and-lto COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p09_pgo_and_lto.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p09-pgo-and-lto-work")
+set_tests_properties(p09-pgo-and-lto PROPERTIES LABELS fast TIMEOUT 300)

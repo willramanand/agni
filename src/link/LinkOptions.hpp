@@ -15,6 +15,11 @@ namespace Agni
 // this host).
 [[nodiscard]]
 auto SanitizerLinkArguments(std::string_view set) -> std::expected<std::vector<std::string>, std::string>;
+// P09: link arguments for `--pgo-generate` (compiler-rt profile runtime
+// archive; appends `--icf=none` on Linux when the base link line enables
+// `--icf=safe`).
+[[nodiscard]]
+auto ProfileRuntimeLinkArguments(std::string_view os) -> std::expected<std::vector<std::string>, std::string>;
 // R10.3 / Phase 4B: link tuning per optimization level. At -O0 (dev) and -O1
 // (fast dev release), disables ICF (/OPT:NOICF on Windows, --icf=none on Linux)
 // when the base link line enables it, keeping /OPT:REF / --gc-sections enabled;

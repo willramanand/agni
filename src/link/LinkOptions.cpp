@@ -119,6 +119,38 @@ auto SanitizerLinkArguments(std::string_view set) -> std::expected<std::vector<s
     return arguments;
 }
 
+auto ProfileRuntimeLinkArguments(std::string_view os) -> std::expected<std::vector<std::string>, std::string>
+{
+    const auto k_Runtime = NativeTools::ProfileRuntime();
+    if (k_Runtime.empty())
+    {
+        return std::unexpected(
+            "missing LLVM profile runtime archive (clang_rt.profile); install LLVM compiler-rt or set "
+            "AGNI_PROFILE_RUNTIME");
+    }
+    std::vector<std::string> arguments;
+    if (os == "linux")
+    {
+        arguments.emplace_back("--undefined=__llvm_profile_runtime");
+        arguments.push_back(k_Runtime.string());
+        static const char* const k_Base[] = {AGNI_LINK_ARGUMENTS nullptr};
+        const bool k_SafeIcf = std::any_of(std::begin(k_Base), std::end(k_Base) - 1,
+                                           [](const char* a)
+                                           {
+                                               return std::string_view(a) == "--icf=safe";
+                                           });
+        if (k_SafeIcf)
+        {
+            arguments.emplace_back("--icf=none");
+        }
+    }
+    else
+    {
+        arguments.push_back(k_Runtime.string());
+    }
+    return arguments;
+}
+
 auto ReleaseLinkArguments(int optLevel) -> std::vector<std::string>
 {
     if (optLevel > 1)

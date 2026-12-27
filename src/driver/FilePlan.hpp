@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "backend/llvm/Emit.hpp"
 #include "source/PackagePlan.hpp"
 #include "Target.hpp"
 
@@ -46,11 +47,15 @@ struct FilePlan
     std::string m_DebugName;
     std::string m_BackendKey;
     std::string m_RemapText;
+    PgoMode m_PgoMode = PgoMode::Off;
+    std::string m_PgoPath;
+    std::string m_PgoKey;
 
 private:
     auto ConfigureTarget(FileRequest& request, Source& source) -> BuildConfig;
     auto CheckSanitizers(const FileRequest& request, Source& source) -> bool;
     auto ResolveObjectKeys(const FileRequest& request, Source& source) -> bool;
+    auto ResolvePgo(const FileRequest& request, Source& source) -> bool;
     auto SelectRuntime(const FileRequest& request, Source& source) -> bool;
     auto ReadSourcePlan(FileRequest& request, Source& source) -> bool;
 };

@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "backend/llvm/Emit.hpp"
 #include "ffi/CHeader.hpp"
 #include "Daemon.hpp"
 #include "diagnostics/Diagnostic.hpp"
@@ -91,6 +92,15 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
         // H1.5 (D82): the runtime libs the driver's -fsanitize=<set> line would
         // add.
         const auto k_Extra = SanitizerLinkArguments(m_FileRequest.m_Sanitize);
+        if (!k_Extra)
+        {
+            return std::unexpected(k_Extra.error());
+        }
+        linkExtra.insert(linkExtra.end(), k_Extra->begin(), k_Extra->end());
+    }
+    if (m_FilePlan.m_PgoMode == PgoMode::Generate)
+    {
+        const auto k_Extra = ProfileRuntimeLinkArguments(m_FilePlan.m_Selected->m_Os);
         if (!k_Extra)
         {
             return std::unexpected(k_Extra.error());

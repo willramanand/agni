@@ -1,6 +1,8 @@
 #include "backend/llvm/Emit.hpp"
 
 #include <llvm-c/Analysis.h>
+#include <llvm-c/Comdat.h>
+#include <llvm-c/Core.h>
 #include <llvm-c/Error.h>
 #include <llvm-c/TargetMachine.h>
 #include <llvm-c/Types.h>
@@ -50,11 +52,94 @@ auto GetHostCpuInfo() -> const HostCpuInfo&
 }
 std::atomic<bool> g_LlvmRemarksEnabled{false};
 std::mutex g_LlvmClOptionsMutex;
+std::mutex g_PgoProfileMutex;
+std::string g_PgoProfileFile;
+std::string g_PgoProfileArg;
 
 void ParseLlvmClOptionsLocked(const LlvmApi& api, int argc, const char* const* argv)
 {
     const std::scoped_lock k_Lock(g_LlvmClOptionsMutex);
     api.m_LlvmParseCommandLineOptions(argc, argv, nullptr);
+}
+
+auto InitializePgoProfileFile(const LlvmApi& api, const std::string& path) -> std::string
+{
+    const std::scoped_lock k_Lock(g_PgoProfileMutex);
+    if (g_PgoProfileFile.empty())
+    {
+        if (path.empty())
+        {
+            return "PGO use requires a non-empty profile path";
+        }
+        g_PgoProfileArg = "-pgo-test-profile-file=" + path;
+        const char* const k_Arguments[] = {k_ToolName.data(), g_PgoProfileArg.c_str()};
+        ParseLlvmClOptionsLocked(api, static_cast<int>(std::size(k_Arguments)), k_Arguments);
+        g_PgoProfileFile = path;
+        return {};
+    }
+    if (g_PgoProfileFile != path)
+    {
+        return "conflicting PGO profile paths in one process";
+    }
+    return {};
+}
+
+void AddPgoProfileFilenameGlobal(const LlvmApi& api, LLVMModuleRef module, ObjectFormat format,
+                                 const std::string& pgoDir)
+{
+    if (api.m_LlvmGetNamedGlobal(module, "__llvm_profile_filename"))
+    {
+        return;
+    }
+    std::string pattern = pgoDir;
+    for (char& ch : pattern)
+    {
+        if (ch == '\\')
+        {
+            ch = '/';
+        }
+    }
+    if (!pattern.empty() && pattern.back() != '/')
+    {
+        pattern.push_back('/');
+    }
+    pattern += "default_%m_%p.profraw";
+    LLVMContextRef context = api.m_LlvmGetModuleContext(module);
+    LLVMTypeRef i8 = api.m_LlvmIntTypeInContext(context, 8);
+    LLVMTypeRef arrayType = api.m_LlvmArrayType2(i8, pattern.size() + 1);
+    LLVMValueRef init = api.m_LlvmConstStringInContext2(context, pattern.data(), pattern.size(), 0);
+    LLVMValueRef global = api.m_LlvmAddGlobal(module, arrayType, "__llvm_profile_filename");
+    api.m_LlvmSetInitializer(global, init);
+    api.m_LlvmSetGlobalConstant(global, 1);
+    api.m_LlvmSetLinkage(global, LLVMLinkOnceODRLinkage);
+    api.m_LlvmSetVisibility(global, LLVMHiddenVisibility);
+    if (format == ObjectFormat::Coff || format == ObjectFormat::Elf)
+    {
+        LLVMComdatRef comdat = api.m_LlvmGetOrInsertComdat(module, "__llvm_profile_filename");
+        api.m_LlvmSetComdatSelectionKind(comdat, LLVMAnyComdatSelectionKind);
+        api.m_LlvmSetComdat(global, comdat);
+    }
+    // Pin in llvm.used so GlobalDCE in default<Ox> and linker GC keep the symbol.
+    LLVMTypeRef ptrType = api.m_LlvmPointerTypeInContext(context, 0);
+    std::vector<LLVMValueRef> used;
+    if (LLVMValueRef old = api.m_LlvmGetNamedGlobal(module, "llvm.used"))
+    {
+        if (LLVMValueRef oldInit = api.m_LlvmGetInitializer(old))
+        {
+            const int k_Count = api.m_LlvmGetNumOperands(oldInit);
+            for (int i = 0; i < k_Count; ++i)
+            {
+                used.push_back(api.m_LlvmGetOperand(oldInit, static_cast<unsigned>(i)));
+            }
+        }
+        api.m_LlvmDeleteGlobal(old);
+    }
+    used.push_back(global);
+    LLVMTypeRef usedType = api.m_LlvmArrayType2(ptrType, used.size());
+    LLVMValueRef usedGlobal = api.m_LlvmAddGlobal(module, usedType, "llvm.used");
+    api.m_LlvmSetInitializer(usedGlobal, api.m_LlvmConstArray2(ptrType, used.data(), used.size()));
+    api.m_LlvmSetLinkage(usedGlobal, LLVMAppendingLinkage);
+    api.m_LlvmSetSection(usedGlobal, "llvm.metadata");
 }
 
 void InitializeLlvmTimePasses(const LlvmApi& api)
@@ -244,6 +329,7 @@ struct DiagnosticCaptureState
     LLVMDiagnosticHandler m_PrevHandler = nullptr;
     void* m_PrevContext = nullptr;
     std::vector<LlvmOptRemark>& m_Remarks;
+    std::string* m_FirstError = nullptr;
 };
 
 void HandleLlvmDiagnostic(LLVMDiagnosticInfoRef diagInfo, void* rawContext)
@@ -257,6 +343,21 @@ void HandleLlvmDiagnostic(LLVMDiagnosticInfoRef diagInfo, void* rawContext)
     switch (k_Severity)
     {
         case LLVMDSError:
+            if (state->m_FirstError)
+            {
+                const std::string k_Text =
+                    TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
+                if (!k_Text.empty() && state->m_FirstError->empty())
+                {
+                    *state->m_FirstError = k_Text;
+                }
+                if (state->m_PrevHandler)
+                {
+                    state->m_PrevHandler(diagInfo, state->m_PrevContext);
+                }
+                return;
+            }
+            [[fallthrough]];
         case LLVMDSWarning:
             if (state->m_PrevHandler)
             {
@@ -435,16 +536,39 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
     // PipelineTuningOptions per recipe (clang's O2: loop + SLP vectorization,
     // interleaving, unrolling), pooled per worker across CGUs.
     const LlvmInternal::PassOptionsLease k_PassOptions(api, k_Recipe, pool.m_Resident);
+    const ObjectFormat k_ObjectFormat = ObjectFormatForTriple(options.m_Triple);
     // H1.5 (D81): sanitizer passes after default<Ox> (clang's OptimizerLast
     // slot), sancov first.
     std::string pipeline = k_Recipe.m_Pipeline;
+    bool pgoUse = false;
+    if (options.m_Optimize)
+    {
+        switch (options.m_PgoMode)
+        {
+            case PgoMode::Off:
+                break;
+            case PgoMode::Generate:
+                AddPgoProfileFilenameGlobal(api, module, k_ObjectFormat, options.m_PgoPath);
+                pipeline.insert(0, "pgo-instr-gen,instrprof,");
+                break;
+            case PgoMode::Use:
+                result.m_Error = InitializePgoProfileFile(api, options.m_PgoPath);
+                if (!result.m_Error.empty())
+                {
+                    return result;
+                }
+                pipeline.insert(0, "pgo-instr-use,");
+                pgoUse = true;
+                break;
+        }
+    }
     if (options.m_FuzzerCoverage)
     {
         pipeline += ",sancov-module";
     }
     if (options.m_AddressSanitizer)
     {
-        if (ObjectFormatForTriple(options.m_Triple) == ObjectFormat::Coff)
+        if (k_ObjectFormat == ObjectFormat::Coff)
         {
             InitializeCoffAsanOptions(api);
         }
@@ -464,6 +588,7 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
         result.m_RemarksAvailable = true;
     }
     const bool k_QuietRemarks = !k_WantRemarks && g_LlvmRemarksEnabled.load(std::memory_order_acquire);
+    std::string pgoError;
     DiagnosticCaptureState diagState{
         .m_Api = api,
         .m_Capture = k_WantRemarks,
@@ -472,13 +597,19 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
         .m_PrevHandler = nullptr,
         .m_PrevContext = nullptr,
         .m_Remarks = result.m_Remarks,
+        .m_FirstError = pgoUse ? &pgoError : nullptr,
     };
     const LlvmDiagnosticGuard k_DiagGuard(api, api.m_LlvmGetModuleContext(module), diagState,
-                                          k_WantRemarks || k_QuietRemarks);
+                                          k_WantRemarks || k_QuietRemarks || pgoUse);
     const auto k_PassesStart = std::chrono::steady_clock::now();
     if (LLVMErrorRef error = api.m_LlvmRunPasses(module, pipeline.c_str(), machine.m_Pm.m_Tm, k_PassOptions.m_Handle))
     {
         result.m_Error = TakePassError(api, error, "LLVM pass pipeline failed");
+        return result;
+    }
+    if (!pgoError.empty())
+    {
+        result.m_Error = std::move(pgoError);
         return result;
     }
     result.m_LlvmPassesMs =
@@ -495,7 +626,7 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
         {
             LlvmInternal::CtorsToInitArray(api, module);
         }
-        LlvmInternal::FunctionSections(api, module, ObjectFormatForTriple(options.m_Triple));
+        LlvmInternal::FunctionSections(api, module, k_ObjectFormat);
     }
     if (options.m_VerifyAfterPasses)
     {

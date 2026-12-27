@@ -267,7 +267,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
     const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
     const bool k_CheckSinksEnabled = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
     const std::filesystem::path& k_OptIrTarget = fileRequest.m_EmitOptIrPath;
-    const bool k_ForceLlvm = fileRequest.WantsOptInspection();
+    const bool k_ForceLlvm = fileRequest.WantsOptInspection() || m_FilePlan.m_PgoMode != PgoMode::Off;
     // A module LLVM rejects is a compiler bug (E9000): reported with a bounded
     // excerpt, its text (TextSink: the built module discards local names) kept,
     // bounded, as the slot's one failed-module.ll.
@@ -492,7 +492,8 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                         WarmLlvmParallelEmit(
                             {m_FilePlan.m_Triple, m_FilePlan.m_Optimize, true, false, m_FilePlan.m_AddressSanitizer,
                              m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer, LlvmTargetCpu(m_FilePlan.m_Build),
-                             LlvmTargetFeatures(m_FilePlan.m_Build), fileRequest.m_OptLevel, m_FilePlan.m_ThinLto},
+                             LlvmTargetFeatures(m_FilePlan.m_Build), fileRequest.m_OptLevel, m_FilePlan.m_ThinLto,
+                             false, false, false, false, false, PgoMode::Off, {}},
                             DriverLlvmPool());
                     }
                     // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for
@@ -717,7 +718,11 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         payload.m_Optimize = m_FilePlan.m_Optimize;
         payload.m_LtoMode = m_FilePlan.m_LtoKey.empty() ? std::string("off") : m_FilePlan.m_LtoKey;
         payload.m_ProfileProvenance =
-            fileRequest.m_Profile.empty() ? (fileRequest.m_Release ? "release" : "dev") : fileRequest.m_Profile;
+            m_FilePlan.m_PgoMode == PgoMode::Generate
+                ? std::string("pgo-generate")
+            : m_FilePlan.m_PgoMode == PgoMode::Use
+                ? ("pgo-" + m_FilePlan.m_PgoKey)
+                : (fileRequest.m_Profile.empty() ? (fileRequest.m_Release ? "release" : "dev") : fileRequest.m_Profile);
         payload.m_ExplainInlining = fileRequest.m_ExplainInlining;
         payload.m_ExplainVectorization = fileRequest.m_ExplainVectorization;
         if (!fileRequest.m_EmitAsmPath.empty())
@@ -787,8 +792,10 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 backendDecision.m_Pass = outcome.m_FastUsed ? "fast_x64" : "llvm";
                 backendDecision.m_Function = "cgu-" + std::to_string(cgu);
                 backendDecision.m_Decision = outcome.m_FastUsed ? "selected_fast" : "selected_llvm";
-                backendDecision.m_Evidence =
-                    k_ForceLlvm ? std::string("forced_opt_inspection") : outcome.m_FastFallbackReason;
+                backendDecision.m_Evidence = m_FilePlan.m_PgoMode != PgoMode::Off
+                                                 ? std::string("forced_pgo")
+                                                 : (fileRequest.WantsOptInspection() ? std::string("forced_opt_inspection")
+                                                                                     : outcome.m_FastFallbackReason);
                 payload.m_AgniDecisions.push_back(std::move(backendDecision));
                 if (outcome.m_RemarksAvailable)
                 {

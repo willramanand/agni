@@ -11,6 +11,13 @@
 namespace Agni
 {
 
+enum class PgoMode : std::uint8_t
+{
+    Off,
+    Generate,
+    Use,
+};
+
 struct EmitOptions
 {
     std::string m_Triple;    // set on the module, with the target machine's data layout
@@ -47,6 +54,10 @@ struct EmitOptions
     bool m_CaptureRemarks = false;
     bool m_ExplainInlining = false;
     bool m_ExplainVectorization = false;
+    // P09: profile-guided optimization mode and path (directory for Generate,
+    // .profdata file for Use).
+    PgoMode m_PgoMode = PgoMode::Off;
+    std::string m_PgoPath = {};
 };
 struct EmitResult
 {

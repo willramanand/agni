@@ -256,7 +256,8 @@ auto UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options, boo
                                m_FilePlan.m_AddressSanitizer, m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer,
                                LlvmTargetCpu(m_FilePlan.m_Build), LlvmTargetFeatures(m_FilePlan.m_Build),
                                m_FileRequest.m_OptLevel, m_FilePlan.m_ThinLto, k_EmitAsm, m_CaptureOptIr,
-                               k_CaptureRemarks, m_FileRequest.m_ExplainInlining, m_FileRequest.m_ExplainVectorization},
+                               k_CaptureRemarks, m_FileRequest.m_ExplainInlining, m_FileRequest.m_ExplainVectorization,
+                               m_FilePlan.m_PgoMode, m_FilePlan.m_PgoPath},
                               DriverLlvmPool());
     outcome.m_LlvmPassesMs = emitted.m_LlvmPassesMs;
     outcome.m_LlvmMcEmitMs = emitted.m_LlvmMcEmitMs;

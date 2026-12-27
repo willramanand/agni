@@ -105,6 +105,10 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
             m_Request.m_Toolchain.m_Llvm += std::string("\n") + name + "=" + **k_ValueEnv;
         }
     }
+    if (!filePlan.m_PgoKey.empty())
+    {
+        m_Request.m_Toolchain.m_Llvm += "\npgo=" + filePlan.m_PgoKey;
+    }
     // D41: the code generator's identity keys every CGU object; the link-side
     // toolchain below (environment, linker, runtime) only the executable record.
     m_LlvmIdentity = m_Request.m_Toolchain.m_Llvm;
@@ -197,6 +201,10 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     {
         m_LinkIdentity += "\nlanguage=";
         m_LinkIdentity += LanguageModeName(fileRequest.m_LanguageMode);
+    }
+    if (!filePlan.m_PgoKey.empty())
+    {
+        m_LinkIdentity += "\npgo=" + filePlan.m_PgoKey;
     }
     return true;
 }

@@ -32,6 +32,7 @@ struct ProjectBuildOptions
     std::vector<std::string> m_RequestedFeatures, m_DenyPanicFrom;
     std::string m_Target, m_Profile, m_OptLevel, m_Debug, m_Lto, m_Backend, m_Sanitize;
     std::string m_ErrorLimit, m_Jobs, m_BorrowScale, m_CacheDir, m_BuildDir, m_CopyTo;
+    std::string m_PgoGenerate, m_PgoUse;
     bool m_Release = false;
     bool m_NoDefaultFeatures = false;
     bool m_AllFeatures = false;
