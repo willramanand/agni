@@ -224,10 +224,15 @@ class Runner:
         if timing:
             args.extend(["--timings", timing])
         report = self.invoke(*args, success=status == "success")
+        in_process_hit = False
         if project:
             assert report["schema_version"] == "1.0", report
+            in_process_hit = any(
+                p.get("name") in ("input_manifest", "check_manifest") and p.get("cache_hit")
+                for p in report.get("phases", [])
+            )
             report = json.loads(report["compiler_report_json"])
-        if resident:
+        if resident and not in_process_hit:
             self.requests += 1
         validate(report, SCHEMAS[version or "1.1"])
         assert report["command"] == cmd and report["status"] == status, report

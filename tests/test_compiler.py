@@ -31416,10 +31416,16 @@ fn main() { let r: Result<i32, i32> = ok(1); use(move r); }
             self.assertEqual(store.read_bytes(),good)
             self.assertEqual(subprocess.run([str(output)]).returncode,3)
             self.assertTrue(build()["cache_hit"])
-        # check performs no build and does not execute project code.
-        before={p:p.stat().st_mtime_ns for p in (WORK/COMPILER_DIR).rglob("*") if p.is_file()}
+        # check performs no build and does not execute project code (check-only caches stay isolated from build cache).
+        def build_cache_files():
+            return {
+                p: p.stat().st_mtime_ns
+                for p in (WORK / COMPILER_DIR).rglob("*")
+                if p.is_file() and not any(part in ("check-cache-1", "fn-summary-1") for part in p.relative_to(WORK / COMPILER_DIR).parts)
+            }
+        before=build_cache_files()
         self.envelope(self.invoke("check",source,"--format","json"))
-        after={p:p.stat().st_mtime_ns for p in (WORK/COMPILER_DIR).rglob("*") if p.is_file()}
+        after=build_cache_files()
         self.assertEqual(before,after)
 
     def test_cache_security_audit(self):

@@ -641,60 +641,74 @@ class L42bPartitionMemoTests(unittest.TestCase):
         run_cmd(AGNI_EXE, "build", main_src, "--cache-root", cache_dir, "-o", exe, env=env_on)
         cold_exit = run_cmd(exe, expected=None).returncode
 
-        files["main.agni"] = (
-            "module app;\n" + rimps + f"fn main(): i32 {{ return ({rcalls}) % 97 + 2; }}\n"
-        )
-        write_tree(proj, files)
-        r_memo = run_cmd(
-            AGNI_EXE,
-            "build",
-            main_src,
-            "--cache-root",
-            cache_dir,
-            "-o",
-            exe,
-            "--timings",
-            t_memo,
-            "--format",
-            "json",
-            env=env_on,
-        )
-        self.assertIn("[partition-memo] hit", r_memo.stderr)
-        memo_exit = run_cmd(exe, expected=None).returncode
-        self.assertEqual(memo_exit, (cold_exit + 1))
+        memo_samples: list[float] = []
+        off_samples: list[float] = []
+        d_memo: dict = {}
+        d_off: dict = {}
+        delta = 2
+        for _ in range(3):
+            files["main.agni"] = (
+                "module app;\n" + rimps + f"fn main(): i32 {{ return ({rcalls}) % 97 + {delta}; }}\n"
+            )
+            write_tree(proj, files)
+            r_memo = run_cmd(
+                AGNI_EXE,
+                "build",
+                main_src,
+                "--cache-root",
+                cache_dir,
+                "-o",
+                exe,
+                "--timings",
+                t_memo,
+                "--format",
+                "json",
+                env=env_on,
+            )
+            self.assertIn("[partition-memo] hit", r_memo.stderr)
+            memo_exit = run_cmd(exe, expected=None).returncode
+            self.assertEqual(memo_exit, (cold_exit + delta - 1))
+            d_memo = json.loads(t_memo.read_text(encoding="utf-8"))
+            memo_samples.append(d_memo["milliseconds"]["partition"])
+            delta += 1
 
-        files["main.agni"] = (
-            "module app;\n" + rimps + f"fn main(): i32 {{ return ({rcalls}) % 97 + 3; }}\n"
-        )
-        write_tree(proj, files)
-        run_cmd(
-            AGNI_EXE,
-            "build",
-            main_src,
-            "--cache-root",
-            cache_dir,
-            "-o",
-            exe,
-            "--timings",
-            t_off,
-            "--format",
-            "json",
-            env=env_off,
-        )
-        off_exit = run_cmd(exe, expected=None).returncode
-        self.assertEqual(off_exit, (cold_exit + 2))
+            files["main.agni"] = (
+                "module app;\n" + rimps + f"fn main(): i32 {{ return ({rcalls}) % 97 + {delta}; }}\n"
+            )
+            write_tree(proj, files)
+            run_cmd(
+                AGNI_EXE,
+                "build",
+                main_src,
+                "--cache-root",
+                cache_dir,
+                "-o",
+                exe,
+                "--timings",
+                t_off,
+                "--format",
+                "json",
+                env=env_off,
+            )
+            off_exit = run_cmd(exe, expected=None).returncode
+            self.assertEqual(off_exit, (cold_exit + delta - 1))
+            d_off = json.loads(t_off.read_text(encoding="utf-8"))
+            off_samples.append(d_off["milliseconds"]["partition"])
+            delta += 1
 
-        d_memo = json.loads(t_memo.read_text(encoding="utf-8"))
-        d_off = json.loads(t_off.read_text(encoding="utf-8"))
-        part_memo = d_memo["milliseconds"]["partition"]
-        part_off = d_off["milliseconds"]["partition"]
+        part_memo = min(memo_samples)
+        part_off = min(off_samples)
         self.assertEqual(d_memo["counters"]["instances"], d_off["counters"]["instances"])
         self.assertEqual(d_memo["counters"]["instances_placed"], d_off["counters"]["instances_placed"])
         self.assertLess(
             d_memo["counters"]["instances_requested"],
             d_off["counters"]["instances_requested"],
         )
-        self.assertLess(part_memo, part_off, f"expected speedup: memo={part_memo}ms vs off={part_off}ms")
+        self.assertLess(
+            part_memo,
+            part_off,
+            f"expected speedup: min(memo)={part_memo}ms ({memo_samples}) vs min(off)={part_off}ms ({off_samples})",
+        )
 
     def test_async_generic_frame_parallel_workers_storage_parity(self) -> None:
         leaf_count = 180

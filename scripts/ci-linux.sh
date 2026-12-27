@@ -53,7 +53,7 @@ else
   zstd -dc --long=30 "llvm-$version.tar.zst" | tar -xf - --wildcards \
     "${extra[@]}" \
     "$bundle"/bin/{clang,clang++,clang-23,ld.lld,lld,lldb,lldb-server,lldb-argdumper} \
-    "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj} \
+    "$bundle"/bin/llvm-{ar,ranlib,nm,config,symbolizer,dwarfdump,objdump,objcopy,readobj,profdata} \
     "$bundle"/lib/{'libLLVM*.a','libPolly*.a','libclang.so*','liblldb.so*','python3.14/*','clang/*'}
   bin="$work/$bundle/bin"
   lib="$work/$bundle/lib"

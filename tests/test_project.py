@@ -3387,12 +3387,13 @@ fn main(): i32 {
             @target::arch("x86_64") fn choose(value:i32){}
             @target::arch("aarch64") fn choose(value:bool){}
             fn check(){choose(true);}''')
-        before=self.snapshot(app)
+        project_files=lambda:{k:v for k,v in self.snapshot(app).items() if not k.replace('\\','/').startswith('.agni/compiler/')}
+        before=project_files()
         report=self.invoke('check','--manifest-path',app/'agni.toml','--offline','--locked','--target','macos-arm64')
         self.assertEqual(report['target_model']['os'],'macos')
         self.assertEqual(report['target_model']['arch'],'aarch64')
         self.assertEqual(json.loads(report['compiler_report_json'])['target'],'macos-arm64')
-        self.assertEqual(self.snapshot(app),before)
+        self.assertEqual(project_files(),before)
         caps=self.invoke('capabilities','--target','linux-arm64')
         self.assertEqual(caps['target_model']['os'],'linux');self.assertTrue(caps['cross_target_checking'])
 
@@ -3723,8 +3724,13 @@ fn main(): i32 {
                 self.assertEqual(set(data['milliseconds']),{'input_manifest'})
             self.assertGreaterEqual(data['untimed_ms'],0)
             timings.unlink()
-        # Only build / check / run report timings; other commands refuse the option.
-        for command in ('test','fetch'):
+        # TP09: `agni test --timings` emits a test-timings report (`agni-test-timings/1`).
+        self.invoke('test','--manifest-path',app/'agni.toml','--offline','--timings',timings)
+        test_data=json.loads(timings.read_text())
+        self.assertEqual(test_data['schema'],'agni-test-timings/1')
+        timings.unlink()
+        # Only build / check / run / test report timings; other commands refuse the option.
+        for command in ('fetch','clean'):
             failed=self.invoke(command,'--manifest-path',app/'agni.toml','--offline','--timings',timings,expected=1)
             self.assertEqual(failed['diagnostics'][0]['code'],'PKG0001',failed)
             self.assertFalse(timings.exists())
