@@ -123,11 +123,15 @@ auto RunBundledProgram(const Fs::path& executable, size_t slot) -> std::expected
     return result;
 }
 
-std::atomic<bool> g_WatchInterrupted{false};
+auto WatchInterruptedFlag() noexcept -> std::atomic<bool>&
+{
+    static std::atomic<bool> sInterrupted{false};
+    return sInterrupted;
+}
 
 void OnWatchSignal(int /*sig*/)
 {
-    g_WatchInterrupted.store(true);
+    WatchInterruptedFlag().store(true);
 }
 
 auto ConfigKeyForLedger(const ProjectBuild& projectBuild) -> std::string
@@ -195,7 +199,10 @@ void SaveFailureLedger(const Fs::path& path, const std::string& configKey, const
         out += id;
         out += '\n';
     }
-    (void)Agni::TryReplaceFileContents(path, out);
+    if (const auto k_Wr = Agni::TryReplaceFileContents(path, out); !k_Wr)
+    {
+        std::cerr << Agni::k_ToolName << ": warning: failed to save test failure ledger: " << k_Wr.error() << '\n';
+    }
 }
 
 auto SnapshotWorkspaceFiles(const Fs::path& root) -> std::map<std::string, std::string>
@@ -299,11 +306,14 @@ void SaveAffectedBaseline(const Fs::path& path, const std::string& configKey,
         out += k_Hash;
         out += '\n';
     }
-    (void)Agni::TryReplaceFileContents(path, out);
+    if (const auto k_Wr = Agni::TryReplaceFileContents(path, out); !k_Wr)
+    {
+        std::cerr << Agni::k_ToolName << ": warning: failed to save test failure ledger: " << k_Wr.error() << '\n';
+    }
 }
 
-void WriteTestTimingsReport(const Fs::path& timingsPath, const ProjectReport& report, bool profileTests,
-                            double totalMs, int exitCode)
+void WriteTestTimingsReport(const Fs::path& timingsPath, const ProjectReport& report, bool profileTests, double totalMs,
+                            int exitCode)
 {
     std::string out = "{\"schema\":\"agni-test-timings/1\",\"exit_code\":" + std::to_string(exitCode) +
                       ",\"total_ms\":" + std::to_string(totalMs) +
@@ -358,7 +368,10 @@ void WriteTestTimingsReport(const Fs::path& timingsPath, const ProjectReport& re
     {
         Fs::create_directories(timingsPath.parent_path(), ec);
     }
-    (void)Agni::TryReplaceFileContents(timingsPath, out);
+    if (const auto k_Wr = Agni::TryReplaceFileContents(timingsPath, out); !k_Wr)
+    {
+        std::cerr << Agni::k_ToolName << ": warning: failed to write test timings report: " << k_Wr.error() << '\n';
+    }
 }
 
 void EmitTestList(const ProjectReport& report, const std::vector<UnitTestResult>& units,
@@ -366,8 +379,9 @@ void EmitTestList(const ProjectReport& report, const std::vector<UnitTestResult>
 {
     if (report.m_Json)
     {
-        std::string out = "{\"schema\":\"agni-test-list/1\",\"selection_reason\":" +
-                          Agni::Support::JsonString(selectionReason) + ",\"tests\":[";
+        std::string out =
+            "{\"schema\":\"agni-test-list/1\",\"selection_reason\":" + Agni::Support::JsonString(selectionReason) +
+            ",\"tests\":[";
         for (size_t i = 0; i < units.size(); ++i)
         {
             if (i > 0)
@@ -564,8 +578,9 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                 // Source or manifest edit: run full suite conservatively so no transitive failure is missed.
                 if (!report.m_Json)
                 {
-                    std::cerr << Agni::k_ToolName
-                              << ": note: --affected detected library/manifest edit; running full suite conservatively\n";
+                    std::cerr
+                        << Agni::k_ToolName
+                        << ": note: --affected detected library/manifest edit; running full suite conservatively\n";
                 }
                 selectionReason = "affected_fallback_source_edit";
             }
@@ -621,15 +636,15 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
         }
     }
 
-    std::vector<Fs::path> allPrograms = CollectTestPrograms(root);
+    const std::vector<Fs::path> k_AllPrograms = CollectTestPrograms(root);
     std::set<std::string> allProgramRelSet;
-    for (const auto& p : allPrograms)
+    for (const auto& p : k_AllPrograms)
     {
         std::error_code relEc;
         const auto k_Rel = Fs::relative(p, root, relEc);
         allProgramRelSet.insert((relEc || k_Rel.empty() ? p : k_Rel).generic_string());
     }
-    std::vector<Fs::path> files = allPrograms;
+    std::vector<Fs::path> files = k_AllPrograms;
     // A program's test name is its file stem (`tests/smoke.agni` -> `smoke`):
     // FILTER and `--exclude` match it by substring like a unit test's `module::name`,
     // and as it has no tags, `--tag` leaves it out. Filtered programs are not built.
@@ -1002,7 +1017,7 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
         return RunTestOnce(report, projectBuild, featureSets, testFilter);
     }
 
-    g_WatchInterrupted.store(false);
+    WatchInterruptedFlag().store(false);
     const auto k_PrevInt = std::signal(SIGINT, OnWatchSignal);
     const auto k_PrevTerm = std::signal(SIGTERM, OnWatchSignal);
     size_t maxCycles = 0; // 0 = run until interrupted
@@ -1015,7 +1030,7 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
     int lastCode = 0;
     auto prevSnap = SnapshotWorkspaceFiles(projectBuild.m_Root);
 
-    while (!g_WatchInterrupted.load())
+    while (!WatchInterruptedFlag().load())
     {
         ++generation;
         if (!report.m_Json)
@@ -1049,7 +1064,7 @@ auto RunTestCommand(ProjectReport& report, const ProjectBuild& projectBuild, con
         auto burstStart = std::chrono::steady_clock::time_point{};
         auto lastChange = std::chrono::steady_clock::time_point{};
         auto pendingSnap = prevSnap;
-        while (!g_WatchInterrupted.load())
+        while (!WatchInterruptedFlag().load())
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             auto curSnap = SnapshotWorkspaceFiles(projectBuild.m_Root);

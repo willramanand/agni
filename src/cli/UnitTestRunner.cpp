@@ -240,7 +240,10 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
             {
                 const std::string k_SidecarContent =
                     "agni-test-list-v1\ndigest=" + binaryDigest + "\n---\n" + k_Listing->m_Out;
-                (void)Agni::TryReplaceFileContents(k_SidecarPath, k_SidecarContent);
+                if (const auto k_Wr = Agni::TryReplaceFileContents(k_SidecarPath, k_SidecarContent); !k_Wr)
+                {
+                    // Discovery cache is best-effort; fallback relisting remains authoritative.
+                }
             }
         }
     }

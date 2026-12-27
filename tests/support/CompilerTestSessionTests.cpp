@@ -82,13 +82,13 @@ void TestABAIsolationAndTargetSwitchingV10()
     Require(k_ObsBErr.m_Audit.IsClean(), "B-err audit clean");
 
     // B2: pre-cancelled request on macos-arm64
-    std::atomic<bool> cancelFlag{true};
+    const std::atomic<bool> k_CancelFlag{true};
     TestRequest reqBCancel;
     reqBCancel.m_CaseId = "case-B-cancel";
     reqBCancel.m_Fixture.m_Path = "case_b_cancel.agni";
     reqBCancel.m_Fixture.m_TargetName = "macos-arm64";
     reqBCancel.m_Fixture.m_Source = reqA.m_Fixture.m_Source;
-    reqBCancel.m_CancelFlag = &cancelFlag;
+    reqBCancel.m_CancelFlag = &k_CancelFlag;
     const auto k_ObsBCancel = session.Run(reqBCancel);
     Require(k_ObsBCancel.m_Cancelled, "B-cancel must report cancelled");
     Require(k_ObsBCancel.m_Outcome == "cancelled", "B-cancel outcome must be cancelled");

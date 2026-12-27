@@ -75,14 +75,14 @@ auto StageName(TestStage stage) -> const char*
 {
     switch (stage)
     {
-        case TestStage::Lex:
-            return "lex";
-        case TestStage::Parse:
-            return "parse";
-        case TestStage::Check:
-            return "check";
-        case TestStage::Borrow:
-            return "borrow";
+    case TestStage::Lex:
+        return "lex";
+    case TestStage::Parse:
+        return "parse";
+    case TestStage::Check:
+        return "check";
+    case TestStage::Borrow:
+        return "borrow";
     }
     return "borrow";
 }
@@ -201,18 +201,17 @@ auto ParseMessage(std::string_view frame) -> ParsedMessage
 
 auto FormatCompletedJson(const ParsedMessage& req, const CaseObservation& obs, uint64_t generation) -> std::string
 {
-    std::string out = "{\"type\":\"Completed\",\"schema\":\"agni-test-worker/1\",\"generation\":" +
-                      std::to_string(generation) + ",\"request_id\":" + Support::JsonString(req.m_RequestId) +
-                      ",\"case_id\":" + Support::JsonString(obs.m_CaseId) +
-                      ",\"outcome\":" + Support::JsonString(obs.m_Outcome) +
-                      ",\"succeeded\":" + (obs.m_Succeeded ? "true" : "false") +
-                      ",\"cancelled\":" + (obs.m_Cancelled ? "true" : "false") +
-                      ",\"stage\":" + Support::JsonString(StageName(obs.m_StageReached)) +
-                      ",\"target\":" + Support::JsonString(obs.m_TargetResolved) +
-                      ",\"borrow_work\":" + std::to_string(obs.m_BorrowWork) +
-                      ",\"elapsed_us\":" + std::to_string(obs.m_ElapsedMicros) +
-                      ",\"epoch\":" + std::to_string(obs.m_Epoch) +
-                      ",\"audit_clean\":" + (obs.m_Audit.IsClean() ? "true" : "false") + ",\"diagnostics\":[";
+    std::string out =
+        "{\"type\":\"Completed\",\"schema\":\"agni-test-worker/1\",\"generation\":" + std::to_string(generation) +
+        ",\"request_id\":" + Support::JsonString(req.m_RequestId) +
+        ",\"case_id\":" + Support::JsonString(obs.m_CaseId) + ",\"outcome\":" + Support::JsonString(obs.m_Outcome) +
+        ",\"succeeded\":" + (obs.m_Succeeded ? "true" : "false") +
+        ",\"cancelled\":" + (obs.m_Cancelled ? "true" : "false") +
+        ",\"stage\":" + Support::JsonString(StageName(obs.m_StageReached)) +
+        ",\"target\":" + Support::JsonString(obs.m_TargetResolved) +
+        ",\"borrow_work\":" + std::to_string(obs.m_BorrowWork) +
+        ",\"elapsed_us\":" + std::to_string(obs.m_ElapsedMicros) + ",\"epoch\":" + std::to_string(obs.m_Epoch) +
+        ",\"audit_clean\":" + (obs.m_Audit.IsClean() ? "true" : "false") + ",\"diagnostics\":[";
     for (size_t i = 0; i < obs.m_Diagnostics.size(); ++i)
     {
         if (i > 0)
@@ -232,6 +231,7 @@ auto FormatCompletedJson(const ParsedMessage& req, const CaseObservation& obs, u
 } // namespace
 } // namespace Agni
 
+// NOLINTNEXTLINE(misc-const-correctness)
 auto main(int argc, char** argv) -> int
 {
 #if defined(_WIN32)
@@ -248,10 +248,10 @@ auto main(int argc, char** argv) -> int
         }
     }
 
-    const std::string k_Ready = "{\"type\":\"Ready\",\"schema\":\"agni-test-worker/1\",\"generation\":" +
-                                std::to_string(generation) + ",\"max_frame_bytes\":" +
-                                std::to_string(Agni::k_MaxFrameBytes) +
-                                ",\"capabilities\":[\"lex\",\"parse\",\"check\",\"borrow\"]}";
+    const std::string k_Ready =
+        "{\"type\":\"Ready\",\"schema\":\"agni-test-worker/1\",\"generation\":" + std::to_string(generation) +
+        ",\"max_frame_bytes\":" + std::to_string(Agni::k_MaxFrameBytes) +
+        ",\"capabilities\":[\"lex\",\"parse\",\"check\",\"borrow\"]}";
     if (!Agni::WriteFrame(k_Ready))
     {
         return 1;
@@ -275,10 +275,9 @@ auto main(int argc, char** argv) -> int
         if (k_Msg.m_Type == "Reset")
         {
             const auto k_Audit = session.ResetAndAudit();
-            const std::string k_Ack =
-                "{\"type\":\"ResetAck\",\"generation\":" + std::to_string(generation) +
-                ",\"epoch\":" + std::to_string(k_Audit.m_Epoch) +
-                ",\"clean\":" + (k_Audit.IsClean() ? "true" : "false") + "}";
+            const std::string k_Ack = "{\"type\":\"ResetAck\",\"generation\":" + std::to_string(generation) +
+                                      ",\"epoch\":" + std::to_string(k_Audit.m_Epoch) +
+                                      ",\"clean\":" + (k_Audit.IsClean() ? "true" : "false") + "}";
             if (!Agni::WriteFrame(k_Ack))
             {
                 return 1;
@@ -291,10 +290,9 @@ auto main(int argc, char** argv) -> int
         }
         if (k_Msg.m_Type == "Run")
         {
-            const std::string k_Began =
-                "{\"type\":\"Began\",\"generation\":" + std::to_string(generation) +
-                ",\"request_id\":" + Agni::Support::JsonString(k_Msg.m_RequestId) +
-                ",\"case_id\":" + Agni::Support::JsonString(k_Msg.m_CaseId) + "}";
+            const std::string k_Began = "{\"type\":\"Began\",\"generation\":" + std::to_string(generation) +
+                                        ",\"request_id\":" + Agni::Support::JsonString(k_Msg.m_RequestId) +
+                                        ",\"case_id\":" + Agni::Support::JsonString(k_Msg.m_CaseId) + "}";
             if (!Agni::WriteFrame(k_Began))
             {
                 return 1;

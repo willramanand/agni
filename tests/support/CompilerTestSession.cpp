@@ -115,7 +115,7 @@ auto CompilerTestSession::Run(const TestRequest& request) -> CaseObservation
     obs.m_TargetResolved = target->m_Name != nullptr ? target->m_Name : "";
 
     {
-        SessionResetGuard resetGuard;
+        const SessionResetGuard k_ResetGuard;
         ClearThreadBail();
         SetBorrowEngineForTesting(std::nullopt);
 
@@ -170,7 +170,7 @@ auto CompilerTestSession::Run(const TestRequest& request) -> CaseObservation
                 obs.m_StageReached = TestStage::Check;
                 ClearThreadBail();
                 Check(program, request.m_Fixture.m_IsExecutable);
-                Source& rootSrc = *program.m_Units[0]->m_Source;
+                const Source& rootSrc = *program.m_Units[0]->m_Source;
                 hasError = !rootSrc.m_Diagnostics.empty();
                 cancelled =
                     cancelled || PollCancellationNonThrowing() || CurrentThreadBail() == ThreadBailKind::Cancelled;
