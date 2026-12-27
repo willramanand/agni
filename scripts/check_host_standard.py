@@ -2180,7 +2180,12 @@ def check(build, config, report, *, jobs=None, use_cache=True, shard=None, chang
                             raise RuntimeError(f"{path}: host compiler mismatch")
                         validate_flags(args)
                     first = cpp_source.without_comments(sibling.read_text(encoding="utf-8")).lstrip()
-                    if not first.startswith(f'#include "{path.relative_to(ROOT / "src").as_posix()}"'):
+                    expected_includes = (
+                        (f'#include "{path.relative_to(ROOT / "src").as_posix()}"',)
+                        if path.is_relative_to(ROOT / "src")
+                        else (f'#include "{path.relative_to(ROOT / "tests").as_posix()}"', f'#include "{path.name}"')
+                    )
+                    if not first.startswith(expected_includes):
                         raise RuntimeError(f"{sibling}: expected the matching header first")
                     tasks.append((path, role, rel, rows, True, None))
                 else:
