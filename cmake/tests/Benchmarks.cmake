@@ -150,3 +150,7 @@ add_test(NAME p10-parallel-scalability COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p10_parallel_scalability.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p10-parallel-scalability-work")
 set_tests_properties(p10-parallel-scalability PROPERTIES LABELS fast TIMEOUT 300)
+add_test(NAME p11-rollout-qualification COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p11_rollout_qualification.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p11-rollout-qualification-work")
+set_tests_properties(p11-rollout-qualification PROPERTIES LABELS fast TIMEOUT 300)

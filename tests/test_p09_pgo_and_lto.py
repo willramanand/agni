@@ -153,15 +153,15 @@ def _resolve_llvm_profdata() -> Path:
     env_tool = os.environ.get("AGNI_LLVM_PROFDATA")
     if env_tool:
         candidates.append(env_tool)
-    which_tool = shutil.which("llvm-profdata")
-    if which_tool:
-        candidates.append(which_tool)
     candidates.extend(
         [
             r"C:\Program Files\LLVM\bin\llvm-profdata.exe",
             "/usr/lib/llvm-23/bin/llvm-profdata",
         ]
     )
+    which_tool = shutil.which("llvm-profdata")
+    if which_tool:
+        candidates.append(which_tool)
     for raw in candidates:
         path = Path(raw)
         if path.is_file():
