@@ -750,8 +750,10 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         }
                         fallbackTimer.Finish();
                         const auto k_SerializeStart = std::chrono::steady_clock::now();
-                        auto bytes = SerializePackageSnapshot(sec, k_BaseCtxDigest, depId, depCanonRoot, k_Surf,
-                                                              *k_Deps, depProgram, k_RepBit, &m_PkgRoots);
+                        std::string serFailReason;
+                        auto bytes =
+                            SerializePackageSnapshot(sec, k_BaseCtxDigest, depId, depCanonRoot, k_Surf, *k_Deps,
+                                                     depProgram, k_RepBit, &m_PkgRoots, &serFailReason);
                         timings.m_Snapshots.m_SerializeMs += std::chrono::duration<double, std::milli>(
                                                                  std::chrono::steady_clock::now() - k_SerializeStart)
                                                                  .count();
@@ -783,7 +785,9 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         }
                         else
                         {
-                            timings.RecordReason("snapshot_outcome", "pkg_serialize_failed");
+                            timings.RecordReason("snapshot_outcome", serFailReason.empty()
+                                                                         ? "pkg_serialize_failed"
+                                                                         : ("pkg_serialize_failed:" + serFailReason));
                             failedSnapshotPkgs.insert(depId);
                         }
                     }

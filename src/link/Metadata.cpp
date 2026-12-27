@@ -168,6 +168,10 @@ auto DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) -> Digest
     {
         k_PushField("opt=" + std::to_string(input.m_OptLevel));
     }
+    if (input.m_ExportListDigest)
+    {
+        k_PushField("exports=" + ToHex(*input.m_ExportListDigest));
+    }
 
     std::vector<std::string> sysSorted = input.m_SystemLinks;
     LinkInternal::SortUniqueStrings(sysSorted);

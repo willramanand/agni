@@ -1643,12 +1643,16 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
                 self.assertNotIn("beta_case", lst.stdout)
                 self.assertIn("#filtered\t1", lst.stdout)
 
-                # Zero-match filter preserves exact filtered count (2) without crashing.
+                # Zero-match filter exits non-zero (SEQ 44 #2) while preserving exact filtered count (2).
                 r_zero = self._run(app_dir, "test", "zz_no_such_test", "--offline", "--format", "json")
-                self.assertEqual(r_zero.returncode, 0, r_zero.stdout + r_zero.stderr)
+                self.assertEqual(r_zero.returncode, 1, r_zero.stdout + r_zero.stderr)
                 zdata = json.loads(r_zero.stdout)
                 self.assertEqual(zdata["test_cases"], [])
                 self.assertEqual(zdata["test_summary"], {"passed": 0, "failed": 0, "skipped": 0, "filtered": 2}, zdata)
+                self.assertTrue(
+                    any("no tests matched filter 'zz_no_such_test'" in d.get("message", "") for d in zdata.get("diagnostics", [])),
+                    zdata,
+                )
 
         def test_07_hint_cache_verify_and_or_pattern_reuse(self):
             # Regression for FR-927 / SEQ 42: for-in + try desugaring frees heap Expr*

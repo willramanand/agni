@@ -2965,6 +2965,46 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
                     "dev-deps: duplicate EXE+DLL data symbol must kick cand & dependents to EXE");
         }
 
+        // 4b3 (SEQ 44 #3). Large-export games (> k_DevDepsMaxExports) fall back to exporting only
+        // EXE-referenced symbols (and trim excess DepCgu members if even referenced exports exceed
+        // the PE/COFF cap), and PartitionDevDepsWindows reports exact fallback reasons.
+        {
+            CoffSymbolSummary bigExe;
+            bigExe.m_Undefined = {"big_dep_fn_0", "std_keep_0"};
+            std::vector<DevDepsCandidate> bigCands;
+            DevDepsCandidate bigDep;
+            bigDep.m_Kind = DevDepsCandidate::Kind::DepCgu;
+            bigDep.m_Symbols.m_DefinedCode.reserve(k_DevDepsMaxExports + 10);
+            for (std::size_t idx = 0; idx < k_DevDepsMaxExports + 10; ++idx)
+            {
+                bigDep.m_Symbols.m_DefinedCode.push_back("big_dep_fn_" + std::to_string(idx));
+            }
+            bigCands.push_back(std::move(bigDep));
+            bigCands.push_back({DevDepsCandidate::Kind::StdCgu, {{"std_keep_0"}, {}, {}}, true});
+            bigCands.push_back({DevDepsCandidate::Kind::Runtime, {{"agni_allocate"}, {}, {}}, true});
+
+            DevDepsPartitionReport report;
+            const auto k_BigMask = PartitionDevDepsWindows({bigExe}, bigCands, &report);
+            Require(k_BigMask.size() == bigCands.size() && k_BigMask[0] && k_BigMask[1] && k_BigMask[2],
+                    "dev-deps: >60k total exports with small referenced set must stay in DLL");
+            Require(report.m_UseReferencedExportsOnly,
+                    "dev-deps: >60k total exports must enable referenced-only export mode");
+            Require(report.m_TotalExports > k_DevDepsMaxExports && report.m_ReferencedExports == 2,
+                    "dev-deps: report must record total vs referenced export counts");
+            Require(report.m_FallbackReason.empty(), "dev-deps: valid partition must have empty fallback reason");
+
+            // Runtime kicked out by EXE data reference must report "runtime_in_exe".
+            CoffSymbolSummary rtExe;
+            rtExe.m_Undefined = {"rt_data_sym"};
+            std::vector<DevDepsCandidate> rtCands;
+            rtCands.push_back({DevDepsCandidate::Kind::DepCgu, {{"dep_fn_0"}, {}, {}}, true});
+            rtCands.push_back({DevDepsCandidate::Kind::Runtime, {{"agni_allocate"}, {"rt_data_sym"}, {}}, true});
+            DevDepsPartitionReport rtReport;
+            const auto k_RtMask = PartitionDevDepsWindows({rtExe}, rtCands, &rtReport);
+            Require(k_RtMask.empty() && rtReport.m_FallbackReason == "runtime_in_exe",
+                    "dev-deps: kicked runtime must report runtime_in_exe fallback reason");
+        }
+
         // Verify the same checks used after staging a dev runtime and on an in-place copy.
         {
             const auto k_Staged = scratch / "runtime-copy.tmp";

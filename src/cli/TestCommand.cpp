@@ -1070,6 +1070,16 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
         report.Emit(1, "PKG0010", std::to_string(unitFailed) + " test(s) failed");
         return 1;
     }
+    if (!testFilter.empty() && !options.m_Test.m_Failed && report.m_UnitTests.empty() && files.empty() &&
+        (report.m_UnitFiltered > 0 || k_ProgramsFiltered > 0))
+    {
+        const std::string k_Msg = "no tests matched filter '" + testFilter + "' (" +
+                                  std::to_string(report.m_UnitFiltered) + " unit test(s) and " +
+                                  std::to_string(k_ProgramsFiltered) + " test program(s) filtered out)";
+        k_PersistLedgers(1);
+        report.Emit(1, "PKG0010", k_Msg);
+        return 1;
+    }
     k_PersistLedgers(0);
     report.Emit(0);
     return 0;

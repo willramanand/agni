@@ -40,6 +40,7 @@ struct DevDepsKeyInput
     bool m_IncludeRuntime = false;
     int m_OptLevel = 0;
     bool m_HasDepPackages = false;
+    std::optional<Digest> m_ExportListDigest;
 };
 
 struct DevDepsMeta

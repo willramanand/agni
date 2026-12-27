@@ -17,6 +17,6 @@ namespace Agni::SnapshotInternal
 auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, const Program& program,
                            const std::filesystem::path& rootDir, const PtrLookup& ptrs,
                            const std::vector<size_t>& ownedUnitIndices, const StdSnapshot* existingToMerge,
-                           bool isPkgMode) -> std::optional<std::string>;
+                           bool isPkgMode, std::string* failReasonOut = nullptr) -> std::optional<std::string>;
 
 } // namespace Agni::SnapshotInternal

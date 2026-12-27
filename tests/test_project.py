@@ -2624,8 +2624,9 @@ fn main(): i32 {
         nothing=subprocess.run([str(TOOL),'test','zzz','--manifest-path',manifest,'--offline',
                                 '--color=never'],cwd=self.root,capture_output=True,text=True,
                                timeout=45*SLOW)
-        self.assertEqual(nothing.returncode,0,nothing.stdout+nothing.stderr)
+        self.assertEqual(nothing.returncode,1,nothing.stdout+nothing.stderr)
         self.assertIn('program result: ok. 0 passed; 0 failed; 2 filtered out',nothing.stdout)
+        self.assertIn("no tests matched filter 'zzz'",nothing.stdout+nothing.stderr)
 
     def test_unit_test_skip(self):
         # L-3 (D1049-D1051): `std::test::skip(reason)` ends a test as skipped (not pass, not

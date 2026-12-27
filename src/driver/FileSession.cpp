@@ -371,19 +371,25 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         return k_FinishVerify(1);
     }
     SnapshotPlan snapshots;
-    if (auto loadedSnaps = snapshots.Load(m_FileRequest, filePlan, buildIdentity, inputProbe, m_Timings,
-                                          {warm.m_Reused, k_Retry, k_SyntaxFailed, k_Fault});
-        !loadedSnaps)
     {
-        return k_FinishVerify(k_Fail("E9000", loadedSnaps.error()));
+        const StageScope k_SnapLoadScope("snapshots_load");
+        if (auto loadedSnaps = snapshots.Load(m_FileRequest, filePlan, buildIdentity, inputProbe, m_Timings,
+                                              {warm.m_Reused, k_Retry, k_SyntaxFailed, k_Fault});
+            !loadedSnaps)
+        {
+            return k_FinishVerify(k_Fail("E9000", loadedSnaps.error()));
+        }
     }
     SummaryPlan summaryPlan(m_FileRequest.m_CacheRoot, std::move(initialSlot));
     const auto& requestSlot = summaryPlan.k_RequestSlot;
-    if (auto readSum = summaryPlan.Read(m_FileRequest, filePlan, buildIdentity, inputProbe, snapshots, m_Timings,
-                                        {warm.m_Reused, k_Retry, k_Fault});
-        !readSum)
     {
-        return k_FinishVerify(k_Fail("E9000", readSum.error()));
+        const StageScope k_SumReadScope("summary_read");
+        if (auto readSum = summaryPlan.Read(m_FileRequest, filePlan, buildIdentity, inputProbe, snapshots, m_Timings,
+                                            {warm.m_Reused, k_Retry, k_Fault});
+            !readSum)
+        {
+            return k_FinishVerify(k_Fail("E9000", readSum.error()));
+        }
     }
     auto& summaries = summaryPlan.m_Bodies;
     if (!m_FileRequest.m_FileExport.m_Selector.empty())
@@ -428,11 +434,14 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     }
     if (!warm.m_Reused)
     {
-        if (auto fnPlan = summaryPlan.PrepareFnReuse(m_FileRequest, filePlan, buildIdentity, inputProbe, program,
-                                                     m_Timings, warm.m_Reused, k_Retry, k_SyntaxFailed, k_Fault);
-            !fnPlan)
         {
-            return k_FinishVerify(k_Fail("E9000", fnPlan.error()));
+            const StageScope k_FnReuseScope("fn_reuse_plan");
+            if (auto fnPlan = summaryPlan.PrepareFnReuse(m_FileRequest, filePlan, buildIdentity, inputProbe, program,
+                                                         m_Timings, warm.m_Reused, k_Retry, k_SyntaxFailed, k_Fault);
+                !fnPlan)
+            {
+                return k_FinishVerify(k_Fail("E9000", fnPlan.error()));
+            }
         }
         auto checked = CheckFileProgram(*this, filePlan, modules, snapshots, program, summaries ? &*summaries : nullptr,
                                         {k_IsExec, k_SyntaxFailed});
@@ -456,9 +465,13 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         warm.m_Pin.Release();
         return 130;
     }
-    auto action = RunCheckedActions(*this, filePlan, program, buildIdentity, inputProbe, outputGuard, warm,
-                                    summaries ? &*summaries : nullptr,
-                                    summaryPlan.m_FnReusePlan ? &*summaryPlan.m_FnReusePlan : nullptr);
+    auto action = [&]
+    {
+        const StageScope k_CheckedScope("checked_actions");
+        return RunCheckedActions(*this, filePlan, program, buildIdentity, inputProbe, outputGuard, warm,
+                                 summaries ? &*summaries : nullptr,
+                                 summaryPlan.m_FnReusePlan ? &*summaryPlan.m_FnReusePlan : nullptr);
+    }();
     if (!action)
     {
         return k_RetryStale(action.error());
@@ -580,6 +593,8 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     // Reached extern C declarations' vendored and system link libraries (L5.1b,
     // D-C35): vendored archives linked on a miss; on a hit their notices file
     // must still be beside the output (D-C36).
+    std::optional<StageScope> linkDemandsScope;
+    linkDemandsScope.emplace("link_demands");
     const auto k_LinkDemandsRes = TryCollectProgramLinkDemands(program, k_Cgus, &TryVendorRoot);
     if (!k_LinkDemandsRes)
     {
@@ -629,6 +644,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             }
         }
     }
+    linkDemandsScope.reset();
     UnitInputs unitInput(program, &m_Timings.m_Counters.m_BytesHashed,
                          !inputs.m_UnitInputs.empty() ? &inputs.m_UnitInputs : nullptr);
     const ArtifactValidation k_Validation{m_FileRequest, filePlan,  buildIdentity, program,   k_Cgus,
@@ -703,7 +719,10 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         {
             return 1;
         }
-        PublishBuiltObjects(program, k_Cgus, snapshots, cacheState, artifacts, m_FileRequest.m_Jobs);
+        {
+            const StageScope k_PubObjScope("publish_objects");
+            PublishBuiltObjects(program, k_Cgus, snapshots, cacheState, artifacts, m_FileRequest.m_Jobs);
+        }
         m_Timings.m_Counters.m_CgusReused += k_CguCount - artifacts.m_Misses.size();
         m_Checks[m_Active] = "passed";
         m_Active = "link";

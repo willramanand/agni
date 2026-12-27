@@ -118,19 +118,21 @@ void AppendCompilerPhaseBreakdown(const std::filesystem::path& timingsFile, bool
         }
         return total;
     };
-    const double k_Frontend =
-        k_Sum({"read", "lex", "parse", "load_modules", "resolve_and_typecheck", "reference_loans"});
+    const double k_Frontend = k_Sum({"read", "lex", "parse", "load_modules", "resolve_and_typecheck", "reference_loans",
+                                     "async_transform", "lint"});
+    const double k_Cache = k_Sum({"snapshots_load", "summary_read", "fn_reuse_plan", "checked_actions",
+                                  "summary_verify", "artifact_validation", "publish_objects", "metadata"});
     phases.push_back({"compiler.frontend", k_Frontend, std::nullopt});
+    phases.push_back({"compiler.cache", k_Cache, std::nullopt});
     if (checking)
     {
         return;
     }
-    const double k_Partition = k_Sum({"partition", "summary_verify", "artifact_validation", "lowering_setup"});
+    const double k_Partition = k_Sum({"partition", "lowering_setup", "link_demands"});
     const double k_LlvmIr = k_Sum({"llvm_ir"});
     const double k_Optimizer = k_Sum({"llvm_passes"});
     const double k_Objects = k_Sum({"llvm_mc_emit", "fast_x64"});
-    const double k_Link =
-        k_Sum({"link", "std_bundle", "dev_deps", "runtime_stage", "publish", "metadata", "exe_record"});
+    const double k_Link = k_Sum({"link", "std_bundle", "dev_deps", "runtime_stage", "publish", "exe_record"});
     phases.push_back({"compiler.partition", k_Partition, std::nullopt});
     phases.push_back({"compiler.llvm_ir", k_LlvmIr, std::nullopt});
     phases.push_back({"compiler.optimizer", k_Optimizer, std::nullopt});

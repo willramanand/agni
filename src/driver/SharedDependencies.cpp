@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iostream>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -72,6 +74,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
     {
         return IsStdCacheEligible(m_Program, m_Cgus, i) || k_IsSharedDepCgu(i);
     };
+    std::string fallbackReason;
     std::vector<CoffSymbolSummary> exeSummaries;
     bool exeOk = true;
     for (size_t i = 0; i < k_CguCount && exeOk; ++i)
@@ -85,6 +88,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
         if (!InspectCachedCoff(k_KeyStr, m_Artifacts.m_Objects[i], k_ObjectSizeLimit, false, sum))
         {
             exeOk = false;
+            fallbackReason = "exe_coff_inspect_failed:" + m_Artifacts.m_Objects[i].filename().string();
         }
         else
         {
@@ -103,6 +107,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
         if (!InspectCachedCoff(k_KeyStr, archive, k_ObjectSizeLimit, true, sum))
         {
             exeOk = false;
+            fallbackReason = "archive_coff_inspect_failed:" + std::filesystem::path(archive).filename().string();
         }
         else
         {
@@ -199,10 +204,32 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                                                       k_ObjectSizeLimit, false, rtCand.m_Symbols);
                 candidates.push_back(std::move(rtCand));
             }
-            const auto k_Mask = PartitionDevDepsWindows(exeSummaries, candidates);
+            DevDepsPartitionReport partReport;
+            const auto k_Mask = PartitionDevDepsWindows(exeSummaries, candidates, &partReport);
             if (k_Mask.size() == candidates.size())
             {
                 auto keyIn = Key(true);
+                std::unordered_set<std::string_view> exeUndefs;
+                if (partReport.m_UseReferencedExportsOnly)
+                {
+                    for (const auto& sum : exeSummaries)
+                    {
+                        for (const auto& sym : sum.m_Undefined)
+                        {
+                            exeUndefs.insert(sym);
+                        }
+                    }
+                    for (size_t k = 0; k < candidates.size(); ++k)
+                    {
+                        if (!k_Mask[k])
+                        {
+                            for (const auto& sym : candidates[k].m_Symbols.m_Undefined)
+                            {
+                                exeUndefs.insert(sym);
+                            }
+                        }
+                    }
+                }
                 std::vector<std::string> exportSyms;
                 bool allInDll = allVendorDigestsOk;
                 for (size_t k = 0; k < candidates.size(); ++k)
@@ -231,7 +258,8 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                     }
                     for (const auto& sym : candidates[k].m_Symbols.m_DefinedCode)
                     {
-                        if (IsExportableDevDepsSymbol(sym))
+                        if (IsExportableDevDepsSymbol(sym) &&
+                            (!partReport.m_UseReferencedExportsOnly || exeUndefs.contains(sym)))
                         {
                             exportSyms.push_back(sym);
                         }
@@ -239,6 +267,16 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                 }
                 std::sort(exportSyms.begin(), exportSyms.end());
                 exportSyms.erase(std::unique(exportSyms.begin(), exportSyms.end()), exportSyms.end());
+                if (partReport.m_UseReferencedExportsOnly)
+                {
+                    Hasher expHash;
+                    expHash.Update("agni-dev-deps-exports-1\n");
+                    for (const auto& sym : exportSyms)
+                    {
+                        expHash.Update(sym).Update("\n");
+                    }
+                    keyIn.m_ExportListDigest = expHash.GetDigest();
+                }
                 bool spawnedDllLinker = false;
                 shared.m_Result = PrepareDevDeps(m_CacheState.k_Secret, keyIn, exportSyms, m_Runtime.m_LinkedRuntime,
                                                  m_Runtime.m_LinkedInt128, m_Runtime.m_SystemLinkArgs,
@@ -264,14 +302,38 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                             shared.m_Archives[candVendorIdx[j]] = true;
                         }
                     }
-                    if (allInDll)
+                    if (allInDll && !partReport.m_UseReferencedExportsOnly)
                     {
                         WriteDevDepsFastIndexWindows(m_CacheState.k_Secret, allCandKey, candidates,
                                                      m_FileRequest.m_CacheRoot);
                     }
                 }
+                else
+                {
+                    fallbackReason = "dll_link_or_cache_failed (in_dll=" + std::to_string(partReport.m_DllMembers) +
+                                     ", exports=" + std::to_string(exportSyms.size()) + ")";
+                }
+            }
+            else
+            {
+                fallbackReason =
+                    "partition:" +
+                    (partReport.m_FallbackReason.empty() ? std::string("unknown") : partReport.m_FallbackReason) +
+                    " (candidates=" + std::to_string(candidates.size()) +
+                    ", in_dll=" + std::to_string(partReport.m_DllMembers) +
+                    ", exports=" + std::to_string(partReport.m_TotalExports) +
+                    ", ref_exports=" + std::to_string(partReport.m_ReferencedExports) +
+                    ", kicks=" + std::to_string(partReport.m_KickedRule1Data) + "/" +
+                    std::to_string(partReport.m_KickedRule2NonExport) + "/" +
+                    std::to_string(partReport.m_KickedRule3ExeDep) + "/" + std::to_string(partReport.m_KickedRule4Dup) +
+                    ")";
             }
         }
+    }
+    if (!shared.m_Result && !fallbackReason.empty() &&
+        (m_FileRequest.m_DevSharedDepsFlag.value_or(false) || m_FilePlan.m_DevSharedDepsActive))
+    {
+        std::cerr << "note: --dev-shared-deps fell back to static linking (" << fallbackReason << ")\n";
     }
 }
 void SharedDependencyPlan::PrepareElf(SharedDependencies& shared) const
@@ -333,6 +395,14 @@ auto SharedDependencyPlan::Prepare(bool windowsOs, bool usePersistentLinkCache) 
         {
             PrepareElf(shared);
         }
+    }
+    else if (m_FileRequest.m_DevSharedDepsFlag.value_or(false))
+    {
+        const char* reason = !m_FilePlan.m_DevSharedDepsActive        ? "inactive_for_build_profile_or_kind"
+                             : !usePersistentLinkCache                ? "persistent_link_cache_disabled"
+                             : (windowsOs && m_FileRequest.m_LinkCpp) ? "link_cpp_unsupported_on_windows"
+                                                                      : "unavailable";
+        std::cerr << "note: --dev-shared-deps fell back to static linking (" << reason << ")\n";
     }
     return shared;
 }

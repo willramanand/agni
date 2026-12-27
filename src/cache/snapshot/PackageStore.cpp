@@ -199,12 +199,21 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
                               const Fs::path& packageRoot, const SplitSurfaceHash& packageSurface,
                               const std::vector<PackageSnapshotDep>& upstreamDeps, const Program& program,
                               std::optional<bool> hasReplaceBit,
-                              const std::unordered_map<std::string, Fs::path>* pkgRoots) -> std::optional<std::string>
+                              const std::unordered_map<std::string, Fs::path>* pkgRoots, std::string* failReasonOut)
+    -> std::optional<std::string>
 {
+    const auto k_Fail = [&](const char* why) -> std::optional<std::string>
+    {
+        if (failReasonOut != nullptr && failReasonOut->empty())
+        {
+            *failReasonOut = why;
+        }
+        return std::nullopt;
+    };
     if (!program.m_PhasesComplete || !program.m_BorrowsChecked || program.m_Units.empty() || packageId.empty() ||
         packageRoot.empty() || upstreamDeps.size() > k_PkgSnapshotMaxDeps)
     {
-        return std::nullopt;
+        return k_Fail("precondition_or_max_deps");
     }
     std::vector<PackageSnapshotDep> sortedDeps = upstreamDeps;
     std::sort(sortedDeps.begin(), sortedDeps.end(),
@@ -239,14 +248,22 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
     }
 
     const PtrLookup k_Ptrs = PtrLookup::BuildFiltered(program, ownedSet, true);
-    const auto k_InnerBundle =
-        SerializeSnapshotImpl(secret, contextDigest, program, packageRoot, k_Ptrs, ownedIndices, nullptr, true);
+    std::string innerFailReason;
+    const auto k_InnerBundle = SerializeSnapshotImpl(secret, contextDigest, program, packageRoot, k_Ptrs, ownedIndices,
+                                                     nullptr, true, &innerFailReason);
     if (!k_InnerBundle || k_InnerBundle->size() > k_StdSnapshotMaxBytes)
     {
+        if (failReasonOut != nullptr && failReasonOut->empty())
+        {
+            *failReasonOut = !k_InnerBundle
+                                 ? (innerFailReason.empty() ? "inner_snapshot_failed" : ("inner:" + innerFailReason))
+                                 : "inner_bundle_too_large";
+        }
         if (const auto k_Trace = TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP"); k_Trace && *k_Trace == "1")
         {
-            std::fprintf(stderr, "[pkg-snap] serialize_snapshot_impl failed for %.*s (ok=%d)\n",
-                         static_cast<int>(packageId.size()), packageId.data(), k_InnerBundle ? 1 : 0);
+            std::fprintf(stderr, "[pkg-snap] serialize_snapshot_impl failed for %.*s (ok=%d reason=%s)\n",
+                         static_cast<int>(packageId.size()), packageId.data(), k_InnerBundle ? 1 : 0,
+                         innerFailReason.c_str());
         }
         return std::nullopt;
     }
@@ -364,7 +381,7 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
                     if (!matchedUpstream)
                     {
                         // Never publish a package with an unbound re-export.
-                        return std::nullopt;
+                        return k_Fail("unbound_reexport");
                     }
                 }
             }
@@ -407,7 +424,7 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
     pw.Bytes(k_InnerBundle->data(), k_InnerBundle->size());
     if (pw.m_Failed || k_StdSnapshotHeaderBytes + pw.m_Buf.size() > k_StdSnapshotMaxBytes)
     {
-        return std::nullopt;
+        return k_Fail("outer_bundle_too_large");
     }
 
     const uint32_t k_Flags =

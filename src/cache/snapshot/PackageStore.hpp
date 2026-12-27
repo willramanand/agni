@@ -76,8 +76,8 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
                               const std::filesystem::path& packageRoot, const SplitSurfaceHash& packageSurface,
                               const std::vector<PackageSnapshotDep>& upstreamDeps, const Program& program,
                               std::optional<bool> hasReplaceBit = std::nullopt,
-                              const std::unordered_map<std::string, std::filesystem::path>* pkgRoots = nullptr)
-    -> std::optional<std::string>;
+                              const std::unordered_map<std::string, std::filesystem::path>* pkgRoots = nullptr,
+                              std::string* failReasonOut = nullptr) -> std::optional<std::string>;
 
 auto ParsePackageSnapshotDetailed(const Digest& secret, std::string_view expectedPackageId,
                                   const Digest& expectedContextDigest, std::string bytes,

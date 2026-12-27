@@ -142,8 +142,10 @@ auto IsExportableDevDepsSymbol(std::string_view name) -> bool
 }
 
 auto PartitionDevDepsWindows(const std::vector<CoffSymbolSummary>& exeObjects,
-                             const std::vector<DevDepsCandidate>& candidates) -> std::vector<bool>
+                             const std::vector<DevDepsCandidate>& candidates, DevDepsPartitionReport* report)
+    -> std::vector<bool>
 {
+    DevDepsPartitionReport localReport;
     const std::size_t k_N = candidates.size();
     std::vector<bool> inDll(k_N, false);
     std::unordered_set<std::string_view> exeUndefs;
@@ -195,85 +197,164 @@ auto PartitionDevDepsWindows(const std::vector<CoffSymbolSummary>& exeObjects,
         }
     }
 
-    bool changed = true;
-    while (changed)
+    const auto k_RunFixpoint = [&]()
     {
-        changed = false;
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            for (std::size_t i = 0; i < k_N; ++i)
+            {
+                if (!inDll[i])
+                {
+                    continue;
+                }
+                const auto& s = candidates[i].m_Symbols;
+                bool kick = false;
+                // Rule 1: never put a candidate in the DLL if EXE references any of its
+                // DATA symbols.
+                for (const auto& sym : s.m_DefinedData)
+                {
+                    if (exeUndefs.contains(sym))
+                    {
+                        kick = true;
+                        ++localReport.m_KickedRule1Data;
+                        break;
+                    }
+                }
+                // Rule 2: never put a candidate in the DLL if EXE references a
+                // non-exportable code sym.
+                if (!kick)
+                {
+                    for (const auto& sym : s.m_DefinedCode)
+                    {
+                        if (exeUndefs.contains(sym) && !IsExportableDevDepsSymbol(sym))
+                        {
+                            kick = true;
+                            ++localReport.m_KickedRule2NonExport;
+                            break;
+                        }
+                    }
+                }
+                // Rule 3: DLL must be self-contained (never reference a symbol defined in
+                // EXE).
+                if (!kick)
+                {
+                    for (const auto& sym : s.m_Undefined)
+                    {
+                        if (exeDefs.contains(sym))
+                        {
+                            kick = true;
+                            ++localReport.m_KickedRule3ExeDep;
+                            break;
+                        }
+                    }
+                }
+                // Rule 4: never define the same symbol in BOTH the EXE and the DLL
+                // (prevents duplicate definitions, COMDAT/linkonce_odr identity splits,
+                // dyn/vtable splits, or user overrides).
+                if (!kick)
+                {
+                    for (const auto& sym : s.m_DefinedCode)
+                    {
+                        if (exeDefs.contains(sym))
+                        {
+                            kick = true;
+                            ++localReport.m_KickedRule4Dup;
+                            break;
+                        }
+                    }
+                }
+                if (!kick)
+                {
+                    for (const auto& sym : s.m_DefinedData)
+                    {
+                        if (exeDefs.contains(sym))
+                        {
+                            kick = true;
+                            ++localReport.m_KickedRule4Dup;
+                            break;
+                        }
+                    }
+                }
+                if (kick)
+                {
+                    inDll[i] = false;
+                    k_AddToExe(s);
+                    changed = true;
+                }
+            }
+        }
+    };
+    k_RunFixpoint();
+
+    const auto k_CollectExports =
+        [&](std::unordered_set<std::string_view>& allExports, std::unordered_set<std::string_view>& refExports)
+    {
+        allExports.clear();
+        refExports.clear();
         for (std::size_t i = 0; i < k_N; ++i)
         {
             if (!inDll[i])
             {
                 continue;
             }
-            const auto& s = candidates[i].m_Symbols;
-            bool kick = false;
-            // Rule 1: never put a candidate in the DLL if EXE references any of its
-            // DATA symbols.
-            for (const auto& sym : s.m_DefinedData)
+            for (const auto& sym : candidates[i].m_Symbols.m_DefinedCode)
             {
-                if (exeUndefs.contains(sym))
+                if (IsExportableDevDepsSymbol(sym))
                 {
-                    kick = true;
-                    break;
-                }
-            }
-            // Rule 2: never put a candidate in the DLL if EXE references a
-            // non-exportable code sym.
-            if (!kick)
-            {
-                for (const auto& sym : s.m_DefinedCode)
-                {
-                    if (exeUndefs.contains(sym) && !IsExportableDevDepsSymbol(sym))
+                    allExports.insert(sym);
+                    if (exeUndefs.contains(sym))
                     {
-                        kick = true;
-                        break;
+                        refExports.insert(sym);
                     }
                 }
             }
-            // Rule 3: DLL must be self-contained (never reference a symbol defined in
-            // EXE).
-            if (!kick)
+        }
+    };
+
+    std::unordered_set<std::string_view> exports;
+    std::unordered_set<std::string_view> refExports;
+    k_CollectExports(exports, refExports);
+
+    // When exporting every defined symbol exceeds the PE/COFF 65k ordinal limit,
+    // restrict exports to EXE-referenced symbols (and trim excess DepCgu members
+    // back into the EXE if even referenced exports exceed the cap).
+    if (exports.size() > k_DevDepsMaxExports)
+    {
+        localReport.m_UseReferencedExportsOnly = true;
+        while (refExports.size() > k_DevDepsMaxExports)
+        {
+            std::size_t worstIdx = k_N;
+            std::size_t worstCount = 0;
+            for (std::size_t i = 0; i < k_N; ++i)
             {
-                for (const auto& sym : s.m_Undefined)
+                if (!inDll[i] || candidates[i].m_Kind != DevDepsCandidate::Kind::DepCgu)
                 {
-                    if (exeDefs.contains(sym))
+                    continue;
+                }
+                std::size_t refCount = 0;
+                for (const auto& sym : candidates[i].m_Symbols.m_DefinedCode)
+                {
+                    if (refExports.contains(sym))
                     {
-                        kick = true;
-                        break;
+                        ++refCount;
                     }
                 }
-            }
-            // Rule 4: never define the same symbol in BOTH the EXE and the DLL
-            // (prevents duplicate definitions, COMDAT/linkonce_odr identity splits,
-            // dyn/vtable splits, or user overrides).
-            if (!kick)
-            {
-                for (const auto& sym : s.m_DefinedCode)
+                if (refCount > worstCount)
                 {
-                    if (exeDefs.contains(sym))
-                    {
-                        kick = true;
-                        break;
-                    }
+                    worstCount = refCount;
+                    worstIdx = i;
                 }
             }
-            if (!kick)
+            if (worstIdx == k_N)
             {
-                for (const auto& sym : s.m_DefinedData)
-                {
-                    if (exeDefs.contains(sym))
-                    {
-                        kick = true;
-                        break;
-                    }
-                }
+                break;
             }
-            if (kick)
-            {
-                inDll[i] = false;
-                k_AddToExe(s);
-                changed = true;
-            }
+            inDll[worstIdx] = false;
+            k_AddToExe(candidates[worstIdx].m_Symbols);
+            k_RunFixpoint();
+            k_CollectExports(exports, refExports);
         }
     }
 
@@ -282,7 +363,6 @@ auto PartitionDevDepsWindows(const std::vector<CoffSymbolSummary>& exeObjects,
     std::size_t dllVendor = 0;
     bool hasRuntimeCandidate = false;
     bool runtimeInDll = false;
-    std::unordered_set<std::string_view> exports;
     for (std::size_t i = 0; i < k_N; ++i)
     {
         const auto& c = candidates[i];
@@ -307,16 +387,34 @@ auto PartitionDevDepsWindows(const std::vector<CoffSymbolSummary>& exeObjects,
         {
             ++dllVendor;
         }
-        for (const auto& sym : c.m_Symbols.m_DefinedCode)
-        {
-            if (IsExportableDevDepsSymbol(sym))
-            {
-                exports.insert(sym);
-            }
-        }
     }
-    if ((hasRuntimeCandidate && !runtimeInDll) || (dllVendor == 0 && dllDep == 0 && dllStd < k_StdBundleMinObjects) ||
-        exports.empty() || exports.size() > k_DevDepsMaxExports)
+
+    const std::size_t k_ActiveExports = localReport.m_UseReferencedExportsOnly ? refExports.size() : exports.size();
+    localReport.m_TotalExports = exports.size();
+    localReport.m_ReferencedExports = refExports.size();
+    localReport.m_DllMembers = dllStd + dllDep + dllVendor + (runtimeInDll ? 1U : 0U);
+
+    if (hasRuntimeCandidate && !runtimeInDll)
+    {
+        localReport.m_FallbackReason = "runtime_in_exe";
+    }
+    else if (dllVendor == 0 && dllDep == 0 && dllStd < k_StdBundleMinObjects)
+    {
+        localReport.m_FallbackReason = "too_few_dll_members";
+    }
+    else if (k_ActiveExports == 0)
+    {
+        localReport.m_FallbackReason = "no_exports";
+    }
+    else if (k_ActiveExports > k_DevDepsMaxExports)
+    {
+        localReport.m_FallbackReason = "export_limit_exceeded";
+    }
+    if (report != nullptr)
+    {
+        *report = localReport;
+    }
+    if (!localReport.m_FallbackReason.empty())
     {
         return {};
     }

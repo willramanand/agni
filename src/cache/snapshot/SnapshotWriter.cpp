@@ -41,7 +41,8 @@ namespace SnapshotInternal
 
 auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, const Program& program,
                            const Fs::path& rootDir, const PtrLookup& ptrs, const std::vector<size_t>& ownedUnitIndices,
-                           const StdSnapshot* existingToMerge, bool isPkgMode) -> std::optional<std::string>
+                           const StdSnapshot* existingToMerge, bool isPkgMode, std::string* failReasonOut)
+    -> std::optional<std::string>
 {
     const bool k_TracePkg = [&]
     {
@@ -54,6 +55,10 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
     }();
     const auto k_FailSnap = [&](const char* why) -> std::optional<std::string>
     {
+        if (failReasonOut != nullptr && failReasonOut->empty())
+        {
+            *failReasonOut = why;
+        }
         if (k_TracePkg)
         {
             std::fprintf(stderr, "[pkg-snap] fail_snap: %s\n", why);
@@ -97,7 +102,7 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
                 std::fflush(stderr);
                 std::_Exit(70);
             }
-            return std::nullopt;
+            return k_FailSnap("dropped_async_ops");
         };
         for (const auto& f : u.m_Module.m_Functions)
         {
@@ -176,6 +181,10 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
         aw.WriteUnitBlob(u, isPkgMode);
         if (!aw.m_Ok || bw.m_Failed)
         {
+            if (failReasonOut != nullptr && failReasonOut->empty())
+            {
+                *failReasonOut = "unit_blob_write_failed";
+            }
             if (const auto k_Trace = TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP"); k_Trace && *k_Trace == "1")
             {
                 std::fprintf(stderr, "[pkg-snap] drop unit blob: %s\n", u.m_Module.m_Name.c_str());
@@ -341,7 +350,7 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
                 std::fflush(stderr);
                 std::_Exit(70);
             }
-            return std::nullopt;
+            return k_FailSnap("dropped_async_ops");
         }
     }
     // A package may have reused a concrete instance from a warm std or upstream
