@@ -558,10 +558,10 @@ auto Checker::OperatorCall(E& e, ExpectedType expected) -> bool
     call->m_Text = std::string(k_Method);
     call->m_Span = e->m_Span;
     call->m_Args = std::move(e->m_Args);
-    m_OperatorMethods[call.Get()] = chosen;
+    m_OperatorMethods[call->NodeId()] = chosen;
     if (flagLeft)
     {
-        m_FlagReceivers[call.Get()] = *left;
+        m_FlagReceivers[call->NodeId()] = *left;
     }
     InvalidateHint(e.Get());
     if (k_Op == "!=")
@@ -790,12 +790,12 @@ auto Checker::IndexOperator(E& e, const std::optional<Type>& expected) -> bool
         }
         call->m_Args[1]->m_Prechecked = true;
     }
-    m_OperatorMethods[call.Get()] = read;
+    m_OperatorMethods[call->NodeId()] = read;
     // The Index node itself becomes the Dereference, so place marks on it stay valid.
     e->m_Args.clear();
     e->m_Kind = Expr::Kind::Dereference;
     e->m_Args.push_back(std::move(call));
-    m_IndexPlaces[e.Get()] = write;
+    m_IndexPlaces[e->NodeId()] = write;
     ExpressionValue(e, expected);
     return !Aborted();
 }
@@ -814,7 +814,7 @@ auto Checker::MutableIndex(Expr& place) -> bool
         place.m_MutablePlace = place.m_Args[0]->m_MutablePlace;
         return true;
     }
-    const auto k_Found = m_IndexPlaces.find(&place);
+    const auto k_Found = m_IndexPlaces.find(place.NodeId());
     if (k_Found == m_IndexPlaces.end() || place.m_MutablePlace || place.m_Args.empty())
     {
         return false;
@@ -894,7 +894,7 @@ auto Checker::MutableIndex(Expr& place) -> bool
     call.m_BorrowCarried = write->m_BorrowCarried;
     call.m_BorrowSourcesMore = write->m_BorrowSourcesMore;
     call.m_Type = Type::Compose(Type::Form::MutableReference, *call.m_Type.m_Element);
-    m_OperatorMethods[&call] = write;
+    m_OperatorMethods[call.NodeId()] = write;
     place.m_MutablePlace = true;
     m_Links.RefreshDerefNotes(&call);
     return true;
@@ -1019,7 +1019,7 @@ auto Checker::TryDerefStep(E& receiverExpr, Span span) -> bool
     call->m_Span = receiverExpr->m_Span;
     receiverExpr->m_Prechecked = true;
     call->m_Args.push_back(std::move(receiverExpr));
-    m_OperatorMethods[call.Get()] = read;
+    m_OperatorMethods[call->NodeId()] = read;
     m_Links.RecordSyntheticCall(call.Get());
     Expression(call);
     if (Aborted())
@@ -1065,7 +1065,7 @@ auto Checker::TryDerefStep(E& receiverExpr, Span span) -> bool
     deref->m_IsPlace = true;
     deref->m_MutablePlace = false;
     deref->m_Args.push_back(std::move(call));
-    m_IndexPlaces[deref.Get()] = write;
+    m_IndexPlaces[deref->NodeId()] = write;
     m_Links.RecordDeref(*deref, callPtr, base);
     receiverExpr = std::move(deref);
     return true;

@@ -60,10 +60,11 @@ private:
     // Each synthesized bound method's interface requirement + its unit, for the
     // editor index (c-static-assert-ed4: `x.m()` on a `T: I` goes to I's `fn m`).
     std::map<const Function*, std::pair<const Unit*, const Function*>> m_BoundRequirements;
-    std::unordered_set<const Expr*> m_SyntheticDerefCalls;
+    std::unordered_set<uint64_t> m_SyntheticDerefCalls;
     struct DerefHop
     {
         const Expr* m_Call = nullptr;
+        uint64_t m_CallId = 0;
         const Interface* m_ReadIface = nullptr;
         const Interface* m_WriteIface = nullptr;
         Type m_From;
@@ -74,8 +75,8 @@ private:
         size_t m_RefIndex = 0;
         std::vector<DerefHop> m_Hops;
     };
-    std::unordered_map<const Expr*, DerefHop> m_DerefHopsByNode;
-    std::unordered_map<const Expr*, std::vector<DerefRefTrace>> m_DerefTracesByCall;
+    std::unordered_map<uint64_t, DerefHop> m_DerefHopsByNode;
+    std::unordered_map<uint64_t, std::vector<DerefRefTrace>> m_DerefTracesByCall;
 
     auto IndexNominal(const std::string& name) -> std::optional<SymbolReference>;
     auto IndexQualifiers(const std::string& name, Span span) -> std::vector<Span>;

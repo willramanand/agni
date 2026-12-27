@@ -1,3 +1,4 @@
+#include "platform/Environment.hpp"
 #include "sema/CheckerInternal.hpp"
 #include "sema/conformance/InterfaceGraph.hpp"
 
@@ -133,6 +134,10 @@ Checker::Checker(Program& program, Unit& unit, SemanticOptions options, Source& 
     : k_Options(options), m_BodiesChecked(bodiesChecked), m_S(sourceOverride), m_Module(unit.m_Module), m_Unit(unit),
       m_Program(program)
 {
+    if (const auto k_Verify = TryEnvironmentValue("AGNI_VERIFY_HINTS"); k_Verify && *k_Verify == "1")
+    {
+        m_VerifyHints = true;
+    }
 }
 void Checker::InitWorkerFrom(Checker& parent)
 {
@@ -141,6 +146,7 @@ void Checker::InitWorkerFrom(Checker& parent)
     m_CachedReexportHomes = parent.ReexportHomes();
     m_CachedReexportHomesReady = true;
     m_UserAnnotationsChecked = parent.m_UserAnnotationsChecked;
+    m_VerifyHints = parent.m_VerifyHints;
     m_Symbols.InitializeWorkerFrom(parent.m_Symbols);
 }
 auto Checker::FocusedCursor() const noexcept -> bool

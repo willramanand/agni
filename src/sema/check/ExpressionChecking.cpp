@@ -2617,7 +2617,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             e->m_Type = Type{"usize"};
             break;
         }
-        const auto k_OperatorMethod = m_OperatorMethods.find(e.Get());
+        const auto k_OperatorMethod = m_OperatorMethods.find(e->NodeId());
         const bool k_FromOperator = k_OperatorMethod != m_OperatorMethods.end();
         if (contextualFunction)
         {
@@ -2629,7 +2629,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             // A scalar receiver (`2.0 * v`, D735) types an untyped literal left operand;
             // so does a flag set (`.a | .b`, L-6 D1045).
             const Type& self = function->m_Parameters[0].m_Type;
-            const auto k_Flag = m_FlagReceivers.find(e.Get());
+            const auto k_Flag = m_FlagReceivers.find(e->NodeId());
             Expression(e->m_Args[0], k_Flag != m_FlagReceivers.end() ? std::optional<Type>{k_Flag->second}
                                      : self.m_Form == Type::Form::Named && self.Numeric() ? std::optional<Type>{self}
                                                                                           : std::optional<Type>{});
@@ -2751,7 +2751,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
                 if (IsOwnedInterfaceType(e->m_Args[0]->m_Type) && !e->m_Args[0]->m_Type.OwnedClosure())
                 {
                     const bool k_MutRecv = !e->m_Args[0]->m_IsPlace || e->m_Args[0]->m_MutablePlace ||
-                                           m_IndexPlaces.contains(e->m_Args[0].Get());
+                                           m_IndexPlaces.contains(e->m_Args[0]->NodeId());
                     const Type k_RecvRef =
                         Type::Compose(k_MutRecv ? Type::Form::MutableReference : Type::Form::SharedReference,
                                       *e->m_Args[0]->m_Type.m_Element);

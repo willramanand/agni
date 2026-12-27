@@ -2641,8 +2641,9 @@ void Checker::RejectMismatch(const E& value, const Type& target, const std::stri
     }
     else if (e.m_Kind == Expr::Kind::Name || e.m_Kind == Expr::Kind::Member || e.m_Kind == Expr::Kind::Index ||
              e.m_Kind == Expr::Kind::Integer || e.m_Kind == Expr::Kind::Float || e.m_Kind == Expr::Kind::Boolean ||
-             (e.m_Kind == Expr::Kind::Call && !m_OperatorMethods.contains(&e)) || e.m_Kind == Expr::Kind::MethodCall ||
-             e.m_Kind == Expr::Kind::PointerMethod || e.m_Kind == Expr::Kind::Length)
+             (e.m_Kind == Expr::Kind::Call && !m_OperatorMethods.contains(e.NodeId())) ||
+             e.m_Kind == Expr::Kind::MethodCall || e.m_Kind == Expr::Kind::PointerMethod ||
+             e.m_Kind == Expr::Kind::Length)
     {
         if (target.Numeric() && e.m_Type.Numeric() && WholeConversion(k_Span) && CastFits(e, target))
         {

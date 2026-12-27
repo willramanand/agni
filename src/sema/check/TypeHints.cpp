@@ -31,13 +31,18 @@ static auto SynthesizeCaller(Span span, const Type& callerType, const Function* 
 
 void Checker::InvalidateHint(const Expr* e) const
 {
+    if (!e)
+    {
+        return;
+    }
+    const uint64_t k_Key = e->NodeId();
     if (!m_HintCache[0].empty())
     {
-        m_HintCache[0].erase(e);
+        m_HintCache[0].erase(k_Key);
     }
     if (!m_HintCache[1].empty())
     {
-        m_HintCache[1].erase(e);
+        m_HintCache[1].erase(k_Key);
     }
 }
 void Checker::InvalidateHintTree(const Expr& e) const
@@ -49,6 +54,82 @@ void Checker::InvalidateHintTree(const Expr& e) const
         {
             InvalidateHintTree(*arg);
         }
+    }
+    if (e.m_UpdateBase)
+    {
+        InvalidateHintTree(*e.m_UpdateBase);
+    }
+    if (e.m_Count)
+    {
+        InvalidateHintTree(*e.m_Count);
+    }
+    for (const auto& arm : e.m_Arms)
+    {
+        if (!arm)
+        {
+            continue;
+        }
+        if (arm->m_Guard)
+        {
+            InvalidateHintTree(*arm->m_Guard);
+        }
+        if (arm->m_Expr)
+        {
+            InvalidateHintTree(*arm->m_Expr);
+        }
+        if (arm->m_Body)
+        {
+            InvalidateHintStmt(*arm->m_Body);
+        }
+        for (const auto& vp : arm->m_Values)
+        {
+            if (vp.m_Low)
+            {
+                InvalidateHintTree(*vp.m_Low);
+            }
+            if (vp.m_High)
+            {
+                InvalidateHintTree(*vp.m_High);
+            }
+        }
+    }
+}
+void Checker::InvalidateHintStmt(const Stmt& s) const
+{
+    if (s.m_Expr)
+    {
+        InvalidateHintTree(*s.m_Expr);
+    }
+    if (s.m_Condition)
+    {
+        InvalidateHintTree(*s.m_Condition);
+    }
+    if (s.m_Place)
+    {
+        InvalidateHintTree(*s.m_Place);
+    }
+    for (const auto& child : s.m_Statements)
+    {
+        if (child)
+        {
+            InvalidateHintStmt(*child);
+        }
+    }
+    if (s.m_Body)
+    {
+        InvalidateHintStmt(*s.m_Body);
+    }
+    if (s.m_Otherwise)
+    {
+        InvalidateHintStmt(*s.m_Otherwise);
+    }
+    if (s.m_Init)
+    {
+        InvalidateHintStmt(*s.m_Init);
+    }
+    if (s.m_Increment)
+    {
+        InvalidateHintStmt(*s.m_Increment);
     }
 }
 auto Checker::MakeExpr() const -> E
@@ -338,8 +419,35 @@ auto Checker::MemberFieldHint(Type cur, const std::string& name, Span span) -> s
 auto Checker::Hint(const E& e) -> std::optional<Type>
 {
     const size_t k_Idx = m_InferHint ? 1 : 0;
-    if (const auto k_Hit = m_HintCache[k_Idx].find(e.Get()); k_Hit != m_HintCache[k_Idx].end())
+    const uint64_t k_Key = e->NodeId();
+    if (const auto k_Hit = m_HintCache[k_Idx].find(k_Key); k_Hit != m_HintCache[k_Idx].end())
     {
+        if (m_VerifyHints && !m_VerifyingHint)
+        {
+            const struct VerifyGuard
+            {
+                bool& m_Flag;
+                explicit VerifyGuard(bool& f) : m_Flag(f)
+                {
+                    m_Flag = true;
+                }
+                ~VerifyGuard()
+                {
+                    m_Flag = false;
+                }
+            } k_Guard(m_VerifyingHint);
+            const auto k_Fresh = HintUncached(e);
+            if (!Aborted() && k_Fresh != k_Hit->second)
+            {
+                const std::string k_CachedStr = k_Hit->second ? DisplayType(*k_Hit->second) : "<none>";
+                const std::string k_FreshStr = k_Fresh ? DisplayType(*k_Fresh) : "<none>";
+                FailNonthrowing(m_S, "E9000",
+                                "internal error: hint cache mismatch (cached '" + k_CachedStr + "', recomputed '" +
+                                    k_FreshStr + "')",
+                                e->m_Span);
+                return {};
+            }
+        }
         return k_Hit->second;
     }
     auto out = HintUncached(e);
@@ -347,7 +455,7 @@ auto Checker::Hint(const E& e) -> std::optional<Type>
     {
         return {};
     }
-    m_HintCache[k_Idx].insert_or_assign(e.Get(), out);
+    m_HintCache[k_Idx].insert_or_assign(k_Key, out);
     return out;
 }
 auto Checker::HintUncached(const E& e) -> std::optional<Type>

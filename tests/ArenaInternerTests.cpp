@@ -4,6 +4,7 @@
 #include "model/Annotation.hpp"
 #include "model/Arena.hpp"
 #include "model/Ast.hpp"
+#include "model/Clone.hpp"
 #include "model/Function.hpp"
 #include "model/Module.hpp"
 #include "model/Type.hpp"
@@ -18,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -442,6 +444,73 @@ void CheckHybridLongTypeName()
     CHECK(StringInterner::Instance().Size() == k_SizeBefore);
 }
 
+void CheckExprIdentityNoReuseAba()
+{
+    // Reconstructing an Expr at the EXACT same memory address after destruction must
+    // still produce a strictly distinct NodeId so address reuse can never alias
+    // Checker hint/operator caches (FR-927 / SEQ 42).
+    std::optional<Expr> storage;
+    storage.emplace();
+    const Expr* firstAddr = &*storage;
+    const uint64_t k_FirstId = storage->NodeId();
+    CHECK(k_FirstId != 0);
+    storage.reset();
+
+    storage.emplace();
+    CHECK(&*storage == firstAddr);
+    CHECK(storage->NodeId() != k_FirstId);
+    const uint64_t k_SecondId = storage->NodeId();
+
+    // CloneAstExpr, move construction, and move assignment must all mint fresh IDs.
+    const E k_Cloned = CloneAstExpr(*storage);
+    CHECK(k_Cloned->NodeId() != k_SecondId);
+    const Expr k_Moved(std::move(*storage));
+    CHECK(k_Moved.NodeId() != k_SecondId);
+    CHECK(k_Moved.NodeId() != k_Cloned->NodeId());
+    storage.reset();
+
+    Expr lhs;
+    const uint64_t k_LhsBefore = lhs.NodeId();
+    Expr rhs;
+    const uint64_t k_RhsId = rhs.NodeId();
+    lhs = std::move(rhs);
+    CHECK(lhs.NodeId() != k_LhsBefore);
+    CHECK(lhs.NodeId() != k_RhsId);
+
+    // Concurrent threads must never mint colliding NodeIds.
+    constexpr size_t k_Threads = 4;
+    constexpr size_t k_PerThread = 256;
+    std::vector<std::vector<uint64_t>> perThread(k_Threads, std::vector<uint64_t>(k_PerThread));
+    std::vector<std::thread> workers;
+    workers.reserve(k_Threads);
+    for (size_t t = 0; t < k_Threads; ++t)
+    {
+        workers.emplace_back(
+            [&, t]()
+            {
+                for (size_t i = 0; i < k_PerThread; ++i)
+                {
+                    const Expr k_E;
+                    perThread[t][i] = k_E.NodeId();
+                }
+            });
+    }
+    for (auto& w : workers)
+    {
+        w.join();
+    }
+    std::unordered_set<uint64_t> allIds;
+    allIds.reserve(k_Threads * k_PerThread);
+    for (const auto& ids : perThread)
+    {
+        for (const uint64_t k_Id : ids)
+        {
+            CHECK(k_Id != 0);
+            CHECK(allIds.insert(k_Id).second);
+        }
+    }
+}
+
 } // namespace
 
 auto main() -> int
@@ -454,6 +523,7 @@ auto main() -> int
     CheckAstPtrSelfChildMove();
     CheckTypedSlabPoolLifecycle();
     CheckHybridLongTypeName();
+    CheckExprIdentityNoReuseAba();
     std::cout << "arena_interner tests passed\n";
     return 0;
 }

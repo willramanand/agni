@@ -1650,6 +1650,76 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
                 self.assertEqual(zdata["test_cases"], [])
                 self.assertEqual(zdata["test_summary"], {"passed": 0, "failed": 0, "skipped": 0, "filtered": 2}, zdata)
 
+        def test_07_hint_cache_verify_and_or_pattern_reuse(self):
+            # Regression for FR-927 / SEQ 42: for-in + try desugaring frees heap Expr*
+            # nodes inside parallel body workers right before or-pattern cloning
+            # (`CloneAstExpr`) allocates fresh Exprs. Unique Expr::m_NodeId prevents
+            # ABA aliasing in m_HintCache/m_OperatorMethods, and AGNI_VERIFY_HINTS=1
+            # cross-checks every hint cache hit on the fly.
+            with tempfile.TemporaryDirectory(prefix="hint-verify-") as td:
+                app_dir = Path(td) / "app"
+                (app_dir / "src").mkdir(parents=True)
+                (app_dir / "agni.toml").write_text(
+                    '[package]\nname = "hint_verify"\nversion = "0.1.0"\nentry = "src/main.agni"\n',
+                    encoding="utf-8",
+                )
+                (app_dir / "src" / "main.agni").write_text(
+                    "module hint_verify;\n"
+                    "import std::collection::ArrayList;\n"
+                    "import std::math::linalg::Vec3;\n"
+                    "enum Call { storm, front, rain, snow, hail, dust }\n"
+                    "enum Err { failed }\n"
+                    "struct System { id: i32; }\n"
+                    "struct Order { tag: i32; velocity: Vec3; }\n"
+                    "fn near(): ArrayList<System> fails Err {\n"
+                    "    var list: ArrayList<System> = ArrayList::new();\n"
+                    "    list.push(System { id: 1 });\n"
+                    "    return ok(move list);\n"
+                    "}\n"
+                    "fn touch(s: &System): void fails Err { return ok(); }\n"
+                    "fn check_call(call: Call, way: Vec3): Order fails Err {\n"
+                    "    let there = try near();\n"
+                    "    for (system in there) {\n"
+                    "        try touch(system);\n"
+                    "    }\n"
+                    "    return ok(match call {\n"
+                    "        .storm => Order { tag: 1, velocity: way * -1.0 },\n"
+                    "        .front => Order { tag: 2, velocity: way * -7.0 },\n"
+                    "        .rain | .snow => Order {\n"
+                    "            tag: match call { .rain => 3, _ => 4, },\n"
+                    "            velocity: way * -0.02\n"
+                    "        },\n"
+                    "        .hail | .dust => Order {\n"
+                    "            tag: match call { .hail => 5, _ => 6, },\n"
+                    "            velocity: way * -0.02\n"
+                    "        },\n"
+                    "    });\n"
+                    "}\n"
+                    "fn peer_a(c: Call, w: Vec3): f32 { if let ok(o) = check_call(c, w) { return o.velocity.x; } return 0.0; }\n"
+                    "fn peer_b(c: Call, w: Vec3): f32 { if let ok(o) = check_call(c, w) { return o.velocity.y; } return 0.0; }\n"
+                    "fn main(): i32 { return 0; }\n"
+                    'test "or_pattern_hint_ok" {\n'
+                    "    let w = Vec3::new(100.0, 50.0, 0.0);\n"
+                    "    assert(peer_a(Call::snow, w) < 0.0);\n"
+                    "    assert(peer_b(Call::dust, w) < 0.0);\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                env = dict(self.env)
+                env["AGNI_VERIFY_HINTS"] = "1"
+                r = subprocess.run(
+                    [str(AGNI), "test", "--offline", "--no-daemon", "-j", "4", "--format", "json"],
+                    cwd=str(app_dir),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                data = json.loads(r.stdout)
+                self.assertEqual(data["status"], "success", data)
+                self.assertEqual(data["test_summary"]["passed"], 1, data)
+
     return [("CliAndWatch", TestTP09CliAndWatch)]
 
 

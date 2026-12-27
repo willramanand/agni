@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -32,6 +33,46 @@ struct InstanceCall
 {
     const Function* m_Generic = nullptr;
     std::vector<Type> m_Args;
+};
+
+// Globally unique monotonic identity for every Expr instance (never copied on
+// clone/move/assignment so heap address reuse can never alias pointer-keyed caches).
+struct ExprIdentity
+{
+    uint64_t m_Value = Next();
+
+    static auto Next() noexcept -> uint64_t
+    {
+        static std::atomic<uint64_t> nextThread{1};
+        static constexpr uint64_t k_SeqLimit = uint64_t{1} << 44u;
+        thread_local uint64_t prefix = (nextThread.fetch_add(1, std::memory_order_relaxed) & 0xFFFFFu) << 44u;
+        thread_local uint64_t seq = 0;
+        if (++seq >= k_SeqLimit)
+        {
+            prefix = (nextThread.fetch_add(1, std::memory_order_relaxed) & 0xFFFFFu) << 44u;
+            seq = 1;
+        }
+        return prefix | seq;
+    }
+
+    ExprIdentity() noexcept = default;
+    ExprIdentity(const ExprIdentity&) noexcept : m_Value(Next())
+    {
+    }
+    ExprIdentity(ExprIdentity&&) noexcept : m_Value(Next())
+    {
+    }
+    auto operator=(const ExprIdentity&) noexcept -> ExprIdentity&
+    {
+        m_Value = Next();
+        return *this;
+    }
+    auto operator=(ExprIdentity&&) noexcept -> ExprIdentity&
+    {
+        m_Value = Next();
+        return *this;
+    }
+    ~ExprIdentity() = default;
 };
 
 struct Expr
@@ -160,6 +201,12 @@ struct Expr
     bool m_ParamsPack = false;
     size_t m_TreeDepth = 1;
     size_t m_ModuleSegments = 0;
+    ExprIdentity m_NodeId;
+    [[nodiscard]]
+    auto NodeId() const noexcept -> uint64_t
+    {
+        return m_NodeId.m_Value;
+    }
     // `size_of<T>()`, `ArrayList<u8>::create()`: explicit type arguments on a Name
     // (spec section 11 expression rule, D560); refused by the checker (E0901)
     // until generics are checked.

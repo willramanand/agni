@@ -1315,6 +1315,9 @@ private:
     auto MemoryIntrinsic(E& e, const std::optional<Type>& expected = std::nullopt) -> bool;
     void InvalidateHint(const Expr* e) const;
     void InvalidateHintTree(const Expr& e) const;
+    void InvalidateHintStmt(const Stmt& s) const;
+    bool m_VerifyHints = false;
+    mutable bool m_VerifyingHint = false;
     auto MakeExpr() const -> E;
     auto MakeCaller(Span span, const Type& callerType) const -> E;
     auto CloneConstant(const Expr& e, Span span) const -> E;
@@ -1363,9 +1366,9 @@ private:
     auto WrapReturn(Stmt& st) -> bool;
     // R4c c7 (spec 11 Operators): MethodCall nodes made from an operator on a user type, each
     // with the std::ops conformance method the operand types chose.
-    std::unordered_map<const Expr*, Function*> m_OperatorMethods;
+    std::unordered_map<uint64_t, Function*> m_OperatorMethods;
     // L-6 (D1045): the `Flags<E>` instance a `.a | ..` left variant literal is checked as.
-    std::unordered_map<const Expr*, Type> m_FlagReceivers;
+    std::unordered_map<uint64_t, Type> m_FlagReceivers;
     void SiteExpression(E& e, const Type& type, const Function* callee = nullptr, size_t argument = 0);
     void CheckMove(Expr& move);
     // L-DX.2: only the value delivered to the caller moves. Check first, so a call named
@@ -1409,7 +1412,7 @@ private:
     // by ops::Index) is the place `*a.index(i)`, a shared borrow of `a`. A mutable use
     // (assignment, compound assignment, `&mut`, a `&mut self` receiver) switches the node to
     // `*a.index_mut(i)` through `mutable_index`. The value is the IndexMut function or null.
-    std::unordered_map<const Expr*, Function*> m_IndexPlaces;
+    std::unordered_map<uint64_t, Function*> m_IndexPlaces;
     auto IndexMethod(const Type& base, LangItem role, std::string_view method, const E& index) -> Function*;
     auto IndexOperator(E& e, const std::optional<Type>& expected) -> bool;
     // A mutable use of `place` (assignment target, `&mut`, `&mut self` receiver): switch the

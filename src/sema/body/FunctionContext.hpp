@@ -97,7 +97,7 @@ struct FunctionContext
     // innermost first; the block holding the statement rewrites them
     // (if_statement_form).
     std::vector<Expr*> m_StatementForms;
-    mutable std::array<std::unordered_map<const Expr*, std::optional<Type>>, 2> m_HintCache;
+    mutable std::array<std::unordered_map<uint64_t, std::optional<Type>>, 2> m_HintCache;
 };
 
 } // namespace Agni

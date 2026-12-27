@@ -38,12 +38,19 @@ void EditorLinks::RecordRequirement(const Function* method, const Unit* owner, c
 }
 void EditorLinks::RecordSyntheticCall(const Expr* call)
 {
-    m_SyntheticDerefCalls.insert(call);
+    if (call)
+    {
+        m_SyntheticDerefCalls.insert(call->NodeId());
+    }
 }
 void EditorLinks::RecordDeref(const Expr& deref, const Expr* callPtr, const Type& base)
 {
-    m_DerefHopsByNode[&deref] = {
-        callPtr,      m_Program.LangInterface(LangItem::Deref), m_Program.LangInterface(LangItem::DerefMut), base,
+    m_DerefHopsByNode[deref.NodeId()] = {
+        callPtr,
+        callPtr ? callPtr->NodeId() : 0,
+        m_Program.LangInterface(LangItem::Deref),
+        m_Program.LangInterface(LangItem::DerefMut),
+        base,
         deref.m_Type,
     };
 }
@@ -74,11 +81,11 @@ auto EditorLinks::FormatDerefNote(const std::vector<DerefHop>& hops) const -> st
 
 void EditorLinks::RefreshDerefNotes(const Expr* call)
 {
-    if (!m_Program.m_Resolutions)
+    if (!m_Program.m_Resolutions || !call)
     {
         return;
     }
-    const auto k_Found = m_DerefTracesByCall.find(call);
+    const auto k_Found = m_DerefTracesByCall.find(call->NodeId());
     if (k_Found == m_DerefTracesByCall.end())
     {
         return;
@@ -101,7 +108,7 @@ void EditorLinks::AttachDerefTrace(std::optional<size_t> refIndex, const Expr* r
     std::vector<DerefHop> hops;
     for (const Expr* cur = receiverExpr; cur; cur = cur->m_Args.empty() ? nullptr : cur->m_Args[0].Get())
     {
-        if (const auto k_It = m_DerefHopsByNode.find(cur); k_It != m_DerefHopsByNode.end())
+        if (const auto k_It = m_DerefHopsByNode.find(cur->NodeId()); k_It != m_DerefHopsByNode.end())
         {
             hops.push_back(k_It->second);
         }
@@ -114,9 +121,9 @@ void EditorLinks::AttachDerefTrace(std::optional<size_t> refIndex, const Expr* r
     m_Program.m_Resolutions->m_References[*refIndex].m_DerefNote = FormatDerefNote(hops);
     for (const auto& hop : hops)
     {
-        if (hop.m_Call)
+        if (hop.m_CallId != 0)
         {
-            m_DerefTracesByCall[hop.m_Call].push_back({*refIndex, hops});
+            m_DerefTracesByCall[hop.m_CallId].push_back({*refIndex, hops});
         }
     }
 }
@@ -329,7 +336,7 @@ void EditorLinks::IndexMember(const Expr& e, const Field& f)
 }
 void EditorLinks::IndexCall(const Expr& e, const Function& f, bool instance)
 {
-    if (!m_Program.m_Resolutions || m_SyntheticDerefCalls.contains(&e))
+    if (!m_Program.m_Resolutions || m_SyntheticDerefCalls.contains(e.NodeId()))
     {
         return;
     }

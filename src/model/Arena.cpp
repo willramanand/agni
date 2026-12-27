@@ -18,7 +18,9 @@ static_assert(alignof(Expr) >= 8, "Expr alignment must leave AstPtr tag bit 0 cl
 static_assert(alignof(Stmt) >= 8, "Stmt alignment must leave AstPtr tag bit 0 clear");
 static_assert(alignof(MatchArm) >= 8, "MatchArm alignment must leave AstPtr tag bit 0 clear");
 #if defined(_MSVC_STL_VERSION) && defined(_WIN64) && _ITERATOR_DEBUG_LEVEL == 2
-static_assert(sizeof(Expr) == 656, "Expr changed: copy new fields in clone_expr_heap and update sizeof pins");
+// Expr::m_NodeId (+8B, 16B-aligned struct -> 672) is intentionally NOT copied in
+// CloneExprHeap so every cloned Expr receives a fresh unique identity.
+static_assert(sizeof(Expr) == 672, "Expr changed: copy new fields in clone_expr_heap and update sizeof pins");
 static_assert(sizeof(Stmt) == 312, "Stmt changed: copy new fields in clone_stmt_heap and update sizeof pins");
 static_assert(sizeof(MatchArm) == 496, "MatchArm changed: copy new fields in clone_arm_heap and update "
                                        "sizeof pins");
