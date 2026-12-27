@@ -15729,7 +15729,7 @@ def _run_main() -> None:
             for case in group:
                 all_names.append(f"{case.__class__.__name__}.{case._testMethodName}")
         all_names.sort()
-        selected = ctest_shard.select(all_names, os.environ["AGNI_TEST_SHARD"])
+        selected = ctest_shard.pick(all_names)
         if not selected:
             return
         args = selected
