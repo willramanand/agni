@@ -1,0 +1,15 @@
+//@ mode: run
+//@ exit: 42
+module main;
+import std::result;
+
+fn borrow_ok(x: &i32): &i32 fails i32 { return ok(x); }
+
+fn main(): i32 {
+    let n: i32 = 42;
+    let r = borrow_ok(&n).map_err(fn(cause: i32): bool => cause > 0);
+    match (r) {
+        ok(p) => { return *p; },
+        err(_) => { return 0; },
+    }
+}

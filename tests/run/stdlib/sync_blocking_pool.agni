@@ -1,0 +1,105 @@
+//@ mode: run
+//@ exit: 0
+module s11_blocking;
+import std::atomic::Atomic;
+import std::sync::arc::AtomicShared;
+import std::sync::wait::WaitableWord;
+import std::task::blocking::BlockingError;
+import std::task::blocking::Pool;
+import std::task::blocking::PoolConfig;
+import std::task;
+import std::time::duration::Duration;
+
+fn is_busy(e: BlockingError): bool {
+    return match e {
+        .busy => true,
+        .closed => false,
+        .cancelled => false,
+    };
+}
+
+fn main(): i32 {
+    let cfg = PoolConfig {
+        max_threads: 1,
+        max_pending: 2,
+        idle_timeout: Duration::from_secs(5),
+    };
+    let pool = Pool::with_config(cfg);
+    if (pool.max_threads() != 1 || pool.max_pending() != 2) {
+        return 1;
+    }
+
+    let entered = AtomicShared<WaitableWord>::new(WaitableWord::new(0));
+    let gate = AtomicShared<WaitableWord>::new(WaitableWord::new(0));
+    let e_worker = entered.clone();
+    let g_worker = gate.clone();
+
+    // Job 0 occupies the single worker thread.
+    var op0 = match pool.try_run<i32>(fn [move e_worker, move g_worker](): i32 {
+        e_worker.get().store(1, .release);
+        e_worker.get().notify_all();
+        g_worker.get().wait_while_equal(0);
+        return 100;
+    }) {
+        ok(op) => move op,
+        err(_) => { return 2; },
+    };
+
+    // Wait until worker is actively running job 0 so pending queue is empty.
+    entered.get().wait_while_equal(0);
+
+    // Jobs 1 and 2 fill pending queue up to max_pending (2).
+    var op1 = match pool.try_run<i32>(fn(): i32 { return 101; }) {
+        ok(op) => move op,
+        err(_) => { return 3; },
+    };
+    var op2 = match pool.try_run<i32>(fn(): i32 { return 102; }) {
+        ok(op) => move op,
+        err(_) => { return 4; },
+    };
+    if (pool.pending_len() != 2) {
+        return 5;
+    }
+
+    // Job 3 MUST be rejected immediately with .busy without blocking.
+    match pool.try_run<i32>(fn(): i32 { return 103; }) {
+        ok(_) => { return 6; },
+        err(e) => {
+            if (!is_busy(e)) {
+                return 7;
+            }
+        },
+    }
+
+    // Release worker gate and drain all 3 jobs.
+    gate.get().store(1, .release);
+    gate.get().notify_all();
+
+    let r0 = task::block_on(move op0);
+    let r1 = task::block_on(move op1);
+    let r2 = task::block_on(move op2);
+    if (r0 != 100 || r1 != 101 || r2 != 102) {
+        return 8;
+    }
+    if (pool.pending_len() != 0) {
+        return 9;
+    }
+
+    // Admission resumes cleanly after draining.
+    var op4 = match pool.try_run<i32>(fn(): i32 { return 104; }) {
+        ok(op) => move op,
+        err(_) => { return 10; },
+    };
+    if (task::block_on(move op4) != 104) {
+        return 11;
+    }
+
+    // Legacy Pool::new + run remains compatible.
+    let legacy = Pool::new(2);
+    let r_leg = task::block_on(legacy.run<i32>(fn(): i32 { return 77; }));
+    if (r_leg != 77) {
+        return 12;
+    }
+
+    return 0;
+}

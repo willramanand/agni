@@ -1,0 +1,34 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+ref struct Game {
+    window: &i32;
+    sum: i32;
+}
+
+struct Driver<ref S> {
+    step: fn(&mut S): void;
+}
+
+fn Driver.run(state: &mut S) {
+    let step = self.step;
+    step(state);
+}
+
+fn run_step<ref S>(step: fn(&mut S): void, state: &mut S) {
+    step(state);
+}
+
+fn add(game: &mut Game) {
+    game.sum += *game.window;
+}
+
+fn main(): i32 {
+    let window: i32 = 3;
+    var game = Game { window: &window, sum: -6 };
+    run_step(add, &mut game);
+    let driver = Driver<Game> { step: add };
+    driver.run(&mut game);
+    return game.sum;
+}

@@ -1,0 +1,67 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+fn same<T>(v: T): T { return move v; }
+fn same_ref<ref T>(v: T): T { return move v; }
+fn some<T>(v: T?): T {
+    if let x = move v { return move x; }
+    while (true) {}
+}
+fn half_u64(n: u64): u64 { return n; }
+fn half_u8(n: u8): u8 { return n; }
+fn half_u32(n: u32): u32 { return n; }
+fn half_i64(n: i64): i64 { return n; }
+fn half_f32(n: f32): f32 { return n; }
+fn opt_u64(n: u64): u64? { return n; }
+
+struct Box {}
+fn Box.same<T>(v: T): T { return move v; }
+struct Wrap<T> { val: T; }
+fn make_wrap<T>(v: T): Wrap<T> { return Wrap<T> { val: move v }; }
+fn unwrap<T>(w: Wrap<T>): T { return move w.val; }
+fn wrap_u64(n: u64): Wrap<u64> { return Wrap<u64> { val: n }; }
+fn ptr_fn(p: const u64*): const u64* { return p; }
+
+fn main() {
+    assert(same(half_u64(4)) == 4);
+    assert(same(half_u8(4)) == 4);
+    assert(same(half_u32(4000000000)) == 4000000000);
+    assert(same(half_i64(4)) == 4);
+    assert(same(half_f32(4)) == 4);
+
+    // Literal on LHS.
+    assert(4 == same(half_u64(4)));
+    assert(4000000000 == same(half_u32(4000000000)));
+
+    // Ordering and arithmetic.
+    assert(same(half_u64(4)) < 5);
+    assert(same(half_u64(4)) + 1 == 5);
+    assert(same(half_u32(4)) + 1 == 5);
+
+    // Optional wrapper generic.
+    assert(some(opt_u64(4)) == 4);
+
+    // <ref T> returning borrowed and owned values.
+    let x: u64 = 4;
+    assert(*same_ref(&x) == 4);
+    assert(same_ref(half_u64(4)) == 4);
+
+    // Method call generic.
+    let b = Box {};
+    assert(b.same(half_u64(4)) == 4);
+
+    // Pointer compare through generic calls.
+    let pv: u64 = 4;
+    let p: const u64* = &raw pv;
+    assert(same(ptr_fn(p)) == same(ptr_fn(p)));
+
+    // Preserved untyped-literal inference.
+    assert(same(2) == 2.0);
+    assert(same(same(2)) == 2.0);
+    assert(2.0 == same(2));
+    assert(1 + 2 == 3.0);
+    assert(same(1 + 2) == 3.0);
+    assert(same(4) == 4);
+    assert(same(unwrap(wrap_u64(4))) == 4);
+}

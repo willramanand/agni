@@ -1,0 +1,17 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+ref struct Holder<ref T> {
+    item: T;
+}
+
+fn Holder.value(): &T {
+    return &self.item;
+}
+
+fn main(): i32 {
+    let number: i32 = 0;
+    let holder = Holder<&i32> { item: &number };
+    return **holder.value();
+}

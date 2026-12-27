@@ -1,0 +1,11 @@
+//@ mode: check
+//@ expect: pass
+module main;
+import std::task;
+async fn helper(x: i32): i32 { return x + 1; }
+pub interface AsyncDefault {
+    async fn handle(req: i32): i32 {
+        return await helper(req);
+    }
+}
+fn main(): void {}

@@ -1,0 +1,28 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+interface Program<V> {
+    mut fn open(): V;
+}
+
+interface SubProgram<V>: Program<V> {}
+
+struct View {
+    value: i32;
+}
+
+struct Counter: SubProgram<View> {}
+
+mut fn Counter.open(): View {
+    return View { value: 7 };
+}
+
+fn play<V, P: Program<V>>(program: &mut P) {
+    discard program.open();
+}
+
+fn main() {
+    var game = Counter {};
+    play(&mut game);
+}

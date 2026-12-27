@@ -1,0 +1,23 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0204
+//@ no-error: E9000
+module main;
+
+ref struct Wrap<ref B> {
+    item: B;
+}
+
+ref struct Holder {
+    count: &i32;
+}
+
+fn stash<ref P>(src: &mut Wrap<P>, dst: &mut P) {}
+
+fn main() {
+    let a: i32 = 1;
+    let b: i32 = 2;
+    var wrap = Wrap<Holder> { item: Holder { count: &a } };
+    var holder = Holder { count: &b };
+    stash<Holder>(&mut wrap, &mut holder);
+}

@@ -1,0 +1,32 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::collection::array_list::ArrayList;
+import std::memory::allocation_count;
+import std::memory::deallocation_count;
+import std::memory::thread_allocation_count;
+import std::memory::thread_deallocation_count;
+
+fn main(): i32 {
+    let g_alloc_before = allocation_count();
+    let g_dealloc_before = deallocation_count();
+    let t_alloc_before = thread_allocation_count();
+    let t_dealloc_before = thread_deallocation_count();
+    {
+        var list = ArrayList<u32>::new();
+        list.push(1);
+        if (allocation_count() - g_alloc_before != 1) {
+            return 1;
+        }
+        if (thread_allocation_count() - t_alloc_before != 1) {
+            return 2;
+        }
+    }
+    if (deallocation_count() - g_dealloc_before != 1) {
+        return 3;
+    }
+    if (thread_deallocation_count() - t_dealloc_before != 1) {
+        return 4;
+    }
+    return 0;
+}

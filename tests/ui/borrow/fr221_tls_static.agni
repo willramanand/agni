@@ -1,0 +1,16 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0204
+module main;
+
+pub struct Item: Copy {
+    pub number: u32;
+}
+
+thread_local static ITEMS: Item[1] = [Item { number: 1 }];
+
+pub fn items(): Slice<Item> {
+    return &ITEMS;
+}
+
+fn main() {}

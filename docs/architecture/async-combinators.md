@@ -30,5 +30,5 @@ Per [language-decision-ledger.md](language-decision-ledger.md) `LD-036`, `select
 
 ## 4. Verification
 
-- [tests/test_l10_6a_combinators.py](../../tests/test_l10_6a_combinators.py): covers completion orders, non-Copy / single-drop traces, mid-flight cancellation drop, loser cancellation trace, no-repoll assertion, constantly ready peer fairness, `@task::local` / `Shared<u32>`, param-borrowing children, and compile-fail guards (`E0414` for repeated borrowed `select`, `E0202` for `&mut` sibling aliasing).
+- [tests/test_l10_6a_combinators.py](../../tests/integration/test_async.py): covers completion orders, non-Copy / single-drop traces, mid-flight cancellation drop, loser cancellation trace, no-repoll assertion, constantly ready peer fairness, `@task::local` / `Shared<u32>`, param-borrowing children, and compile-fail guards (`E0414` for repeated borrowed `select`, `E0202` for `&mut` sibling aliasing).
 - `scripts/gen_std_index.py --check`, `scripts/check_doc_links.py`, and `scripts/check_rationale.py`.

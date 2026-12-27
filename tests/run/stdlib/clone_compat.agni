@@ -1,0 +1,24 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+
+import std::memory::alloc_ref::AllocRef;
+import std::ops::Clone;
+import std::shared::Shared;
+import std::string::String;
+import std::sync::arc::AtomicShared;
+
+fn main(): i32 {
+    let sh = Shared::new(String::from("shared"));
+    let sh2 = sh.clone();
+    if (*sh.get() != "shared" || *sh2.get() != "shared") { return 1; }
+
+    let ash = AtomicShared::new(123);
+    let ash2 = ash.clone();
+    if (*ash.get() != 123 || *ash2.get() != 123) { return 2; }
+
+    let al = AllocRef::heap();
+    let _al2 = al.clone();
+    return 0;
+}

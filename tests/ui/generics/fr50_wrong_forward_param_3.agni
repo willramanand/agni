@@ -1,0 +1,18 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0414 Loader<U>
+module main;
+
+interface Loader<T> {
+    fn load(bytes: Slice<u8>): T;
+}
+
+fn run<T: Owned, L: Loader<T>>(loader: &L, bytes: Slice<u8>): T {
+    return loader.load(bytes);
+}
+
+fn bad_wrap<U: Owned, V: Owned, M: Loader<V>>(loader: &M, bytes: Slice<u8>): U {
+    return run<U, M>(loader, bytes);
+}
+
+fn main() {}

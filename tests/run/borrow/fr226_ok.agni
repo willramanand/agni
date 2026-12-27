@@ -1,0 +1,30 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+import std::result;
+
+enum Problem {
+    broken,
+}
+
+fn work(fails_now: bool): Result<void, Problem> {
+    if (fails_now) {
+        return err(.broken);
+    }
+    return ok();
+}
+
+fn value_work(fails_now: bool): Result<u32, Problem> {
+    if (fails_now) {
+        return err(.broken);
+    }
+    return ok(42);
+}
+
+fn main() {
+    assert(work(false).is_ok());
+    assert(work(true).is_err());
+    assert(value_work(false).is_ok());
+    assert(value_work(true).is_err());
+}

@@ -30,4 +30,4 @@ Measured cold with `agnic check --no-incremental --timings` across `windows-x64`
 
 - `import std::uuid::Uuid; Uuid.nil()` transitive `modules_checked`: **`54` -> `25`** (`<= 25` target met on all three targets).
 - `import std::crypto::kdf::pbkdf2;` (`SCRAM` path) transitive `modules_checked`: **`20`** (zero `argon2` or `scrypt` modules loaded, vs `36` via `std::crypto::kdf`).
-- Non-pub facade imports inside `stdlib/std/`: **`482` (`123` whole + `359` symbol) -> `0`**, verified across all `311` stdlib `.agni` files on all three targets and enforced by [the L5.1a hygiene suite](../../tests/test_l5_1a_import_hygiene.py) and [std-index](../std-index.md).
+- Non-pub facade imports inside `stdlib/std/`: **`482` (`123` whole + `359` symbol) -> `0`**, verified across all `311` stdlib `.agni` files on all three targets and enforced by [the L5.1a hygiene suite](../../tests/integration/test_modules_and_stdlib.py) and [std-index](../std-index.md).

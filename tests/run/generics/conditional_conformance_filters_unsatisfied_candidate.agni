@@ -1,0 +1,22 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+interface Tag {}
+interface Program<V> {}
+
+struct Good: Tag {}
+struct Wrap<T> {
+    value: T;
+}
+
+Wrap<T: Tag> impl Program<T>;
+
+fn play<V, P: Program<V>>(program: &mut P) {
+    discard move program;
+}
+
+fn main() {
+    var w = Wrap<Good> { value: Good {} };
+    play(&mut w);
+}

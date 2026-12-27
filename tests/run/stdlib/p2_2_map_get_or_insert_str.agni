@@ -1,0 +1,40 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+
+import std::collection::Map;
+import std::string::String;
+import std::string::StringView;
+
+fn bump(m: &mut Map<String, i32>, key: StringView): i32 {
+    let slot = m.get_or_insert_str(key, 0);
+    *slot += 1;
+    return *slot;
+}
+
+fn main(): i32 {
+    var m: Map<String, i32> = Map::new();
+    if (bump(&mut m, "hits") != 1) { return 1; }
+    if (bump(&mut m, "hits") != 2) { return 2; }
+    let kept = m.get_or_insert_str("hits", 999);
+    if (*kept != 2) { return 3; }
+
+    var make_calls: i32 = 0;
+    let a = m.get_or_insert_str_with("lazy", fn (): i32 {
+        make_calls += 1;
+        return 42;
+    });
+    if (*a != 42 || make_calls != 1) { return 4; }
+    let b = m.get_or_insert_str_with("lazy", fn (): i32 {
+        make_calls += 1;
+        return 999;
+    });
+    if (*b != 42 || make_calls != 1) { return 5; }
+
+    let tc = match m.try_get_or_insert_str("try_key", 7) { ok(p) => *p, err(_) => { return 6; } };
+    let td = match m.try_get_or_insert_str("try_key", 88) { ok(p) => *p, err(_) => { return 7; } };
+    if (tc != 7 || td != 7 || m.len() != 3) { return 8; }
+
+    return 0;
+}

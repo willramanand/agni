@@ -1,0 +1,142 @@
+//@ mode: run
+//@ exit: 0
+module s11_wait;
+import std::atomic::Atomic;
+import std::context::CancelSource;
+import std::context::Context;
+import std::sync::arc::AtomicShared;
+import std::sync::wait::WaitableWord;
+import std::thread;
+import std::time::duration::Duration;
+
+fn main(): i32 {
+    let w = AtomicShared<WaitableWord>::new(WaitableWord::new(10));
+    let wp = w.get();
+
+    // 1. Atomic operations.
+    if (wp.load(.acquire) != 10) {
+        return 1;
+    }
+    wp.store(20, .release);
+    if (wp.fetch_add(5, .acq_rel) != 20) {
+        return 2;
+    }
+    if (wp.fetch_sub(3, .seq_cst) != 25) {
+        return 3;
+    }
+    if (wp.load(.relaxed) != 22) {
+        return 4;
+    }
+    match wp.compare_exchange(99, 100, .acq_rel, .acquire) {
+        ok(_) => { return 5; },
+        err(cur) => {
+            if (cur != 22) {
+                return 6;
+            }
+        },
+    }
+    match wp.compare_exchange(22, 0, .acq_rel, .acquire) {
+        ok(old) => {
+            if (old != 22) {
+                return 7;
+            }
+        },
+        err(_) => { return 8; },
+    }
+
+    // 2. Immediate return when value already changed.
+    wp.wait_while_equal(99);
+    if (!wp.wait_while_equal_timeout(99, Duration::from_millis(50))) {
+        return 9;
+    }
+    let none_ctx = Context::none();
+    if (!wp.wait_while_equal_ctx(99, &none_ctx)) {
+        return 10;
+    }
+
+    // 3. Timeout expiry when value stays equal.
+    if (wp.wait_while_equal_timeout(0, Duration::from_millis(25))) {
+        return 11;
+    }
+
+    // 4. Already-cancelled Context returns false immediately.
+    let done_src = CancelSource::new();
+    let done_ctx = done_src.context();
+    done_src.cancel();
+    if (wp.wait_while_equal_ctx(0, &done_ctx)) {
+        return 12;
+    }
+
+    // 5. Deadline-expired Context returns false.
+    let deadline_ctx = Context::timeout(Duration::from_millis(25));
+    if (wp.wait_while_equal_ctx(0, &deadline_ctx)) {
+        return 13;
+    }
+
+    // 6. Live Context cancelled from another thread wakes wait_while_equal_ctx.
+    let src = CancelSource::new();
+    let ctx = src.context();
+    let w_cancel = w.clone();
+    let canceller = thread::start(fn [move src, move w_cancel](): i32 {
+        thread::sleep(Duration::from_millis(20));
+        src.cancel();
+        discard move w_cancel;
+        return 0;
+    });
+    if (wp.wait_while_equal_ctx(0, &ctx)) {
+        return 14;
+    }
+    discard (move canceller).join();
+
+    // 7. notify_one wakes waiter after value change.
+    let w_one = w.clone();
+    let setter = thread::start(fn [move w_one](): i32 {
+        thread::sleep(Duration::from_millis(15));
+        w_one.get().store(7, .release);
+        w_one.get().notify_one();
+        return 0;
+    });
+    if (!wp.wait_while_equal_timeout(0, Duration::from_secs(2))) {
+        return 15;
+    }
+    discard (move setter).join();
+    if (wp.load(.acquire) != 7) {
+        return 16;
+    }
+
+    // 8. notify_all wakes multiple waiting threads.
+    wp.store(0, .release);
+    let woken = AtomicShared<Atomic<usize>>::new(Atomic<usize>::new(0));
+    let wa = w.clone();
+    let wb = w.clone();
+    let wc = w.clone();
+    let ka = woken.clone();
+    let kb = woken.clone();
+    let kc = woken.clone();
+    let t1 = thread::start(fn [move wa, move ka](): i32 {
+        wa.get().wait_while_equal(0);
+        ka.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        return 0;
+    });
+    let t2 = thread::start(fn [move wb, move kb](): i32 {
+        wb.get().wait_while_equal(0);
+        kb.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        return 0;
+    });
+    let t3 = thread::start(fn [move wc, move kc](): i32 {
+        wc.get().wait_while_equal(0);
+        kc.get().fetch_add_wrapping_explicit(1, .acq_rel);
+        return 0;
+    });
+    thread::sleep(Duration::from_millis(20));
+    wp.store(42, .release);
+    wp.notify_all();
+    discard (move t1).join();
+    discard (move t2).join();
+    discard (move t3).join();
+    if (woken.get().load_explicit(.acquire) != 3) {
+        return 17;
+    }
+
+    return 0;
+}

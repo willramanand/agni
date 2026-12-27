@@ -1,0 +1,21 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0126
+//@ no-error: E9000
+//@ message: View
+//@ message: Program
+module main;
+
+interface Program {
+    type View;
+}
+
+struct Wrap<linear T>: Program {
+    v: T;
+}
+
+type Wrap::View = T;
+
+fn main(): i32 {
+    return 0;
+}

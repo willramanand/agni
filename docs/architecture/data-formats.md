@@ -287,7 +287,7 @@ Arena DOM: `Document` owns node arena + string bytes; `Element` / `Node` borrowe
 | edit | `json/{error,writer,file,typed,document,reader}.agni`, `json.agni`; `toml/{error,parser,typed,writer}.agni`; `xml/{error,event,reader,writer}.agni` |
 | edit | std users: `http/client.agni:21,165-166,216-218`, `http/message.agni:29-30,437-440`, `validate.agni:12-14`, `benchmarks/http/crux/server.agni` |
 | edit | `src/checker.cpp:16696`, `src/codegen/instances.cpp:1539` (P1) |
-| rename docs | `docs/architecture/std-encoding-{toml,xml,csv}.md` → `std-{toml,xml,csv}.md`; `std-encoding-g24.md` links updated |
+| rename docs | `docs/architecture/std-encoding-{toml,xml,csv}.md` → `std-{toml,xml,csv}.md`; `std-encoding.md` links updated |
 | new docs | this doc; manual chapter `docs/manual/NN-data-formats.md` (NN = next free); `docs/std-index.md` regenerated |
 | fix | Link the JSON module headers to this document. |
 | new fuzz | `tests/fuzz/{toml_std,xml,xml_typed,csv}/main.agni` (mirror `tests/fuzz/json/main.agni`) |

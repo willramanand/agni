@@ -1,0 +1,33 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+interface Program<linear V> {
+    mut fn open(): V;
+    fn Self::close(view: V);
+}
+
+linear struct Card {
+    value: i32;
+}
+
+struct Counter: Program<Card> {}
+
+mut fn Counter.open(): Card {
+    return Card { value: 42 };
+}
+
+fn Counter::close(view: Card) {
+    let Card { value } = move view;
+    assert(value == 42);
+}
+
+fn play<linear V, P: Program<V>>(program: &mut P) {
+    let view = program.open();
+    P::close(move view);
+}
+
+fn main() {
+    var game = Counter {};
+    play(&mut game);
+}

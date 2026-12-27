@@ -1,0 +1,8 @@
+//@ mode: check
+//@ expect: pass
+module main;
+import std::task;
+pub interface AsyncUnsafe {
+    unsafe async fn step(): i32;
+}
+fn main(): void {}

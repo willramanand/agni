@@ -1,0 +1,9 @@
+//@ mode: check
+//@ expect: pass
+module main;
+import std::task;
+pub interface AsyncService {
+    async fn handle(req: i32): i32;
+}
+fn after_ok(): i32 { return 1; }
+fn main(): void {}

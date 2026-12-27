@@ -1,0 +1,15 @@
+//@ mode: check
+//@ expect: fail
+module main;
+import std::ops::Clone;
+import std::string::String;
+
+struct Hidden: Clone {
+    secret: String;
+    pub ok_field: i32;
+}
+
+fn main() {
+    let h = Hidden { secret: String::from("x"), ok_field: 1 };
+    let _c = h.clone();
+}

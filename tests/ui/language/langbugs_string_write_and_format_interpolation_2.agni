@@ -1,0 +1,10 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102
+module main;
+import std::string::String;
+fn main(): i32 {
+    let bad = String::format<i32>($"x={1}");
+    discard bad;
+    return 0;
+}

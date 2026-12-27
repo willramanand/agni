@@ -37,7 +37,7 @@ code. In a group of `file=` blocks the last file is the entry point. The
 [manual runner](../../tests/test_manual.py) checks this pairing and runs the
 example. A successful compilation or a missing diagnostic fails the test.
 
-The [runner tests](../../tests/test_manual_selftest.py) cover intervening
+The [runner tests](../../tests/integration/test_docs_and_tooling.py) cover intervening
 headings, missing examples, malformed markers, ignored examples, mismatched
 diagnostics, groups and formerly rejected programs that now compile.
 The parser checks a paragraph at a time so a line break cannot separate

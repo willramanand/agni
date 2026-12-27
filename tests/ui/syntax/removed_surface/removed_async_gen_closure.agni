@@ -1,0 +1,5 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0901 gen fn
+module main;
+fn main(): i32 { let f = async gen fn(): u32 { yield 1; }; discard f; return 0; }

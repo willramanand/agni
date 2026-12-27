@@ -1,0 +1,13 @@
+//@ mode: check
+//@ expect: pass
+module main;
+import std::task;
+fn main(): void {
+    let f1 = async fn(x: i32): i32 { return x + 1; };
+    discard f1;
+    let base: i32 = 5;
+    let f2 = async fn [move base](x: i32): i32 => base + x;
+    discard f2;
+    let f3 = new async fn(x: i32): i32 { return x; };
+    discard f3;
+}

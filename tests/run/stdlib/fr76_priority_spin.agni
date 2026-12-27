@@ -1,0 +1,22 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::hint;
+import std::thread;
+
+fn main(): i32 {
+    hint::spin_loop();
+    match thread::Builder::new().name("mesh").priority(.below_normal).start_void(
+        fn() {
+            hint::spin_loop();
+        }
+    ) {
+        ok(worker) => {
+            (move worker).join();
+        },
+        err(_) => {
+            return 1;
+        },
+    }
+    return 0;
+}

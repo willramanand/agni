@@ -1,0 +1,91 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::fs::{File, OpenOptions};
+import std::io::error::{ErrorKind, IoError};
+
+fn run_checks(): i32 fails IoError {
+    var opts = OpenOptions::new();
+    opts.read = true;
+    opts.write = true;
+    opts.create = true;
+
+    let f1 = try File::open_with("world.lock", &opts);
+    let f2 = try File::open_with("world.lock", &opts);
+    let f3 = try File::open_with("world.lock", &opts);
+
+    // Exclusive lock blocks second handle's try_lock / try_lock_shared and OpenOptions.lock_exclusive.
+    try f1.lock();
+    if (try f2.try_lock()) {
+        return ok(1);
+    }
+    if (try f2.try_lock_shared()) {
+        return ok(2);
+    }
+    var excl = OpenOptions::new();
+    excl.read = true;
+    excl.write = true;
+    excl.create = true;
+    excl.lock_exclusive = true;
+    match File::open_with("world.lock", &excl) {
+        ok(_f) => {
+            return ok(3);
+        },
+        err(e) => {
+            match e.kind {
+                .busy => {},
+                _ => {
+                    return ok(4);
+                },
+            }
+        },
+    }
+
+    // Unlock lets second handle acquire exclusive lock.
+    try f1.unlock();
+    if (!(try f2.try_lock())) {
+        return ok(5);
+    }
+    if (try f1.try_lock()) {
+        return ok(6);
+    }
+    try f2.unlock();
+
+    // Shared locks coexist, while exclusive try_lock fails.
+    try f1.lock_shared();
+    if (!(try f2.try_lock_shared())) {
+        return ok(7);
+    }
+    if (try f3.try_lock()) {
+        return ok(8);
+    }
+    try f1.unlock();
+    if (try f3.try_lock()) {
+        return ok(9);
+    }
+    try f2.unlock();
+    if (!(try f3.try_lock())) {
+        return ok(10);
+    }
+    try f3.unlock();
+
+    // OpenOptions.lock_exclusive acquires lock when free and drops release it.
+    {
+        let _held = try File::open_with("world.lock", &excl);
+        if (try f1.try_lock()) {
+            return ok(11);
+        }
+    }
+    if (!(try f1.try_lock())) {
+        return ok(12);
+    }
+    try f1.unlock();
+    return ok(0);
+}
+
+fn main(): i32 {
+    return match run_checks() {
+        ok(code) => code,
+        err(_e) => 99,
+    };
+}

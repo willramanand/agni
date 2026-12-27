@@ -1,0 +1,58 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+
+import std::fmt;
+import std::string::String;
+import std::string::StringView;
+
+pub struct MyErr: fmt::Describe, Copy {
+    pub code: i32;
+}
+pub fn MyErr.description(): StringView {
+    return "bad_input";
+}
+
+fn main(): i32 {
+    var s = String::new();
+    let n: i32 = -42;
+    let u: u32 = 255;
+    let flag = true;
+    let ch = 'λ';
+    let name = String::from("agni");
+    let pi: f64 = 3.14159;
+    let e = MyErr { code: 7 };
+    match s.try_write($"n={n} hex={u,4:X2} hex4={u:X4} b={flag} c={ch} s={name,-6} f={pi:F2} e={e}") {
+        ok() => {},
+        err(_) => { return 1; },
+    }
+    if (s != "n=-42 hex=  FF hex4=00FF b=true c=λ s=agni   f=3.14 e=bad_input") {
+        return 2;
+    }
+
+    // Grows past any fixed stack buffer size (> 4 KiB) without overflow.
+    var big = String::new();
+    var chunk = String::new();
+    var i: usize = 0;
+    while (i < 500) {
+        chunk.push_str("0123456789");
+        i += 1;
+    }
+    match big.try_write($"head:{chunk}:tail") {
+        ok() => {},
+        err(_) => { return 3; },
+    }
+    if (big.len() != 5010) { return 4; }
+
+    // Constant-folded $"..." with String.format and String.write.
+    let c_txt = String::format($"val={"12"}");
+    if (c_txt != "val=12") { return 5; }
+    let raw_txt = String::format("raw-text");
+    if (raw_txt != "raw-text") { return 6; }
+    var w = String::from("a:");
+    w.write($"b");
+    if (w != "a:b") { return 7; }
+
+    return 0;
+}

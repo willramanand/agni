@@ -1,0 +1,10 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102 Owned
+module main;
+
+fn bad<ref F: Fn(u32): u32 + Owned>(f: F): u32 {
+    return f(1);
+}
+
+fn main() {}

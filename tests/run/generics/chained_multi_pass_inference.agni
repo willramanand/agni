@@ -1,0 +1,19 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+interface Foo<A> {}
+interface Bar<B> {}
+
+struct Alpha {}
+struct Beta: Foo<Alpha> {}
+struct Gamma: Bar<Beta> {}
+
+fn chain<A, B: Foo<A>, C: Bar<B>>(c: &C) {
+    discard c;
+}
+
+fn main() {
+    let g = Gamma {};
+    chain(&g);
+}

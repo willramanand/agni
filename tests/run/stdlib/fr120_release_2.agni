@@ -1,0 +1,10 @@
+//@ mode: run
+//@ flags: --release
+//@ exit: 10
+module main;
+import std::build;
+
+fn main(): i32 {
+    assert(build::IS_RELEASE != build::IS_DEBUG, "release and debug must be opposite");
+    return if (build::IS_RELEASE) { 10 } else { 20 };
+}

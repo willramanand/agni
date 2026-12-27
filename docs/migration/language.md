@@ -865,7 +865,7 @@ Verify with `tests/test_l5_5_naming.py`, `tests/test_ld035_bufwriter.py`, `tests
 
 ## L5.7 — Extracted SQL drivers, QUIC/H3, SMTP, and policy helpers to packages
 
-Concrete SQL backends, `std::net::quic`, `std::http::h3`, `std::net::smtp`, `std::validate`, `std::jobs`, and `std::http::conditional` moved from `stdlib/std` into standalone first-party packages in `agni-packages/packages/` per [std-driver-extraction-l5-7.md](../architecture/std-driver-extraction-l5-7.md). Core `std::sql` (`conn`, `pool`, `async_sql`, `value`, `types`, `error`, `control`, `dialect`, `wire::{boxed,buf,driver,transport}`) and `std::http` (`client`, `server`, `h2`, `message`, `websocket`) remain in `std`.
+Concrete SQL backends, `std::net::quic`, `std::http::h3`, `std::net::smtp`, `std::validate`, `std::jobs`, and `std::http::conditional` moved from `stdlib/std` into standalone first-party packages in `agni-packages/packages/` per [std-driver-extraction.md](../architecture/std-driver-extraction.md). Core `std::sql` (`conn`, `pool`, `async_sql`, `value`, `types`, `error`, `control`, `dialect`, `wire::{boxed,buf,driver,transport}`) and `std::http` (`client`, `server`, `h2`, `message`, `websocket`) remain in `std`.
 
 Add the needed package path(s) under `[dependencies]` in `agni.toml` and update imports:
 

@@ -1,0 +1,10 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::result;
+
+linear struct Handle { value: i32; }
+move fn Handle.close() { let Handle { value: _ } = move self; }
+fn open(): Handle fails i32 { return ok({ value: 1 }); }
+fn wrapped(): Handle fails bool { return open().map_err(fn(cause: i32): bool => cause > 0); }
+fn main() { if let ok(handle) = wrapped() { (move handle).close(); } }

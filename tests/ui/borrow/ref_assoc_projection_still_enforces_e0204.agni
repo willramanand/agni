@@ -1,0 +1,34 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0204
+//@ no-error: E9000
+module main;
+
+ref struct Gpu<ref B> {
+    value: B;
+}
+
+interface Program {
+    ref type Api;
+    mut fn open(gpu: &mut Gpu<Self::Api>);
+}
+
+ref struct Game: Program {
+    count: &i32;
+}
+
+type Game::Api = &i32;
+
+mut fn Game.open(gpu: &mut Gpu<&i32>) {}
+
+fn play<ref P: Program>(gpu: &mut Gpu<P::Api>, program: &mut P) {
+    program.open(gpu);
+}
+
+fn main() {
+    let a: i32 = 1;
+    let b: i32 = 2;
+    var gpu = Gpu<&i32> { value: &a };
+    var game = Game { count: &b };
+    play<Game>(&mut gpu, &mut game);
+}

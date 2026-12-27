@@ -1,0 +1,221 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+import std::collection::fixed_bit_set::FixedBitSet;
+import std::memory::core as memory_core;
+
+fn eq_some(opt: usize?, expected: usize): bool {
+    if let v = opt {
+        return v == expected;
+    }
+    return false;
+}
+
+fn is_null(opt: usize?): bool {
+    if let _v = opt {
+        return false;
+    }
+    return true;
+}
+
+fn dirty_70(w0: u64, w1: u64): FixedBitSet<70> {
+    let raw: u64[2] = [w0, w1];
+    unsafe {
+        return memory_core::transmute<FixedBitSet<70>>(raw);
+    }
+}
+
+fn test_bits_0() {
+    var bs = FixedBitSet<0>::new();
+    assert(bs.count_ones() == 0, "b0 count");
+    assert(is_null(bs.first_one()), "b0 first_one");
+    assert(is_null(bs.last_one()), "b0 last_one");
+    assert(is_null(bs.first_zero()), "b0 first_zero");
+    assert(is_null(bs.last_zero()), "b0 last_zero");
+    var other = FixedBitSet<0>::new();
+    bs.union_with(&other);
+    bs.intersect_with(&other);
+    bs.difference_with(&other);
+    bs.symmetric_difference_with(&other);
+    assert(bs.is_empty(), "b0 still empty");
+}
+
+fn test_bits_1() {
+    var a = FixedBitSet<1>::new();
+    assert(a.count_ones() == 0, "b1 empty count");
+    assert(eq_some(a.first_zero(), 0), "b1 empty first_zero");
+    assert(eq_some(a.last_zero(), 0), "b1 empty last_zero");
+    assert(is_null(a.first_one()), "b1 empty first_one");
+    assert(is_null(a.last_one()), "b1 empty last_one");
+
+    assert(a.insert(0), "b1 insert 0");
+    assert(a.count_ones() == 1, "b1 full count");
+    assert(eq_some(a.first_one(), 0), "b1 full first_one");
+    assert(eq_some(a.last_one(), 0), "b1 full last_one");
+    assert(is_null(a.first_zero()), "b1 full first_zero");
+    assert(is_null(a.last_zero()), "b1 full last_zero");
+
+    var empty = FixedBitSet<1>::new();
+    var u = empty;
+    u.union_with(&a);
+    assert(u.contains(0) && u.count_ones() == 1, "b1 union");
+    var inter = u;
+    inter.intersect_with(&empty);
+    assert(inter.is_empty() && eq_some(inter.first_zero(), 0), "b1 intersect");
+    var diff = u;
+    diff.difference_with(&a);
+    assert(diff.is_empty(), "b1 diff");
+    var sym = u;
+    sym.symmetric_difference_with(&a);
+    assert(sym.is_empty(), "b1 sym");
+}
+
+fn test_bits_64() {
+    var bs = FixedBitSet<64>::new();
+    assert(eq_some(bs.first_zero(), 0), "b64 empty first_zero");
+    assert(eq_some(bs.last_zero(), 63), "b64 empty last_zero");
+
+    bs.fill();
+    assert(bs.count_ones() == 64, "b64 full count");
+    assert(is_null(bs.first_zero()), "b64 full first_zero");
+    assert(is_null(bs.last_zero()), "b64 full last_zero");
+    assert(eq_some(bs.first_one(), 0), "b64 full first_one");
+    assert(eq_some(bs.last_one(), 63), "b64 full last_one");
+
+    assert(bs.remove(63), "b64 remove 63");
+    assert(eq_some(bs.first_zero(), 63), "b64 first_zero 63");
+    assert(eq_some(bs.last_zero(), 63), "b64 last_zero 63");
+
+    assert(bs.remove(0), "b64 remove 0");
+    assert(eq_some(bs.first_zero(), 0), "b64 first_zero 0");
+    assert(eq_some(bs.last_zero(), 63), "b64 last_zero 63");
+
+    var mask = FixedBitSet<64>::new();
+    discard mask.insert(0);
+    discard mask.insert(31);
+    discard mask.insert(63);
+    bs.union_with(&mask);
+    assert(bs.count_ones() == 64, "b64 union restored full");
+    bs.difference_with(&mask);
+    assert(bs.count_ones() == 61, "b64 diff removed 3");
+    assert(eq_some(bs.first_zero(), 0), "b64 diff first_zero 0");
+    assert(eq_some(bs.last_zero(), 63), "b64 diff last_zero 63");
+    bs.symmetric_difference_with(&mask);
+    assert(bs.count_ones() == 64, "b64 sym restored full");
+    bs.intersect_with(&mask);
+    assert(bs.count_ones() == 3, "b64 intersect 3");
+    assert(eq_some(bs.first_one(), 0) && eq_some(bs.last_one(), 63), "b64 intersect ends");
+}
+
+fn test_bits_70_and_padding_masking() {
+    let tail_valid: u64 = 63; // 0x3F for bits 64..69
+    var bs = FixedBitSet<70>::new();
+    assert(eq_some(bs.first_zero(), 0), "b70 empty first_zero");
+    assert(eq_some(bs.last_zero(), 69), "b70 empty last_zero");
+    assert(is_null(bs.first_one()), "b70 empty first_one");
+    assert(is_null(bs.last_one()), "b70 empty last_one");
+
+    bs.fill();
+    assert(bs.count_ones() == 70, "b70 full count");
+    assert(bs.as_slice()[1] == tail_valid, "b70 fill masked tail");
+    assert(is_null(bs.first_zero()), "b70 full first_zero");
+    assert(is_null(bs.last_zero()), "b70 full last_zero");
+    assert(eq_some(bs.first_one(), 0), "b70 full first_one");
+    assert(eq_some(bs.last_one(), 69), "b70 full last_one");
+
+    assert(bs.remove(69), "b70 remove 69");
+    assert(eq_some(bs.first_zero(), 69), "b70 first_zero 69");
+    assert(eq_some(bs.last_zero(), 69), "b70 last_zero 69");
+
+    assert(bs.remove(64), "b70 remove 64");
+    assert(eq_some(bs.first_zero(), 64), "b70 first_zero 64");
+    assert(eq_some(bs.last_zero(), 69), "b70 last_zero 69");
+
+    assert(bs.remove(5), "b70 remove 5");
+    assert(eq_some(bs.first_zero(), 5), "b70 first_zero 5");
+    assert(eq_some(bs.last_zero(), 69), "b70 last_zero 69");
+
+    // Bitwise set ops across word boundary.
+    var a = FixedBitSet<70>::new();
+    discard a.insert(0);
+    discard a.insert(5);
+    discard a.insert(63);
+    discard a.insert(64);
+    discard a.insert(69);
+
+    var b = FixedBitSet<70>::new();
+    discard b.insert(5);
+    discard b.insert(12);
+    discard b.insert(64);
+    discard b.insert(68);
+
+    var u = a;
+    u.union_with(&b);
+    assert(u.count_ones() == 7, "b70 union count");
+    assert(u.contains(0) && u.contains(5) && u.contains(12) && u.contains(63) && u.contains(64) && u.contains(68) && u.contains(69), "b70 union bits");
+
+    var inter = a;
+    inter.intersect_with(&b);
+    assert(inter.count_ones() == 2, "b70 intersect count");
+    assert(inter.contains(5) && inter.contains(64), "b70 intersect bits");
+
+    var diff = a;
+    diff.difference_with(&b);
+    assert(diff.count_ones() == 3, "b70 diff count");
+    assert(diff.contains(0) && diff.contains(63) && diff.contains(69), "b70 diff bits");
+
+    var sym = a;
+    sym.symmetric_difference_with(&b);
+    assert(sym.count_ones() == 5, "b70 sym count");
+    assert(sym.contains(0) && sym.contains(12) && sym.contains(63) && sym.contains(68) && sym.contains(69), "b70 sym bits");
+
+    // Corrupt padding bits >= 70 directly and verify queries/ops never observe them.
+    let all_ones: u64 = 18446744073709551615;
+    let dirty_high_only = dirty_70(0, all_ones & ~tail_valid);
+    assert(dirty_high_only.count_ones() == 0, "dirty padding must not affect count_ones");
+    assert(is_null(dirty_high_only.first_one()), "dirty padding must not affect first_one");
+    assert(is_null(dirty_high_only.last_one()), "dirty padding must not affect last_one");
+    assert(eq_some(dirty_high_only.first_zero(), 0), "dirty padding must not affect first_zero");
+    assert(eq_some(dirty_high_only.last_zero(), 69), "dirty padding must not affect last_zero");
+
+    let dirty_word1_full = dirty_70(0, all_ones);
+    assert(dirty_word1_full.count_ones() == 6, "dirty word1 count == 6");
+    assert(eq_some(dirty_word1_full.first_one(), 64), "dirty word1 first_one == 64");
+    assert(eq_some(dirty_word1_full.last_one(), 69), "dirty word1 last_one == 69");
+    assert(eq_some(dirty_word1_full.first_zero(), 0), "dirty word1 first_zero == 0");
+    assert(eq_some(dirty_word1_full.last_zero(), 63), "dirty word1 last_zero == 63");
+
+    let dirty_all_full = dirty_70(all_ones, all_ones);
+    assert(dirty_all_full.count_ones() == 70, "dirty all full count == 70");
+    assert(is_null(dirty_all_full.first_zero()), "dirty all full first_zero == null");
+    assert(is_null(dirty_all_full.last_zero()), "dirty all full last_zero == null");
+
+    // Bitwise ops scrub dirty padding bits.
+    var scrub_u = dirty_70(1, all_ones);
+    scrub_u.union_with(&dirty_70(2, all_ones & ~tail_valid));
+    assert((scrub_u.as_slice()[1] & ~tail_valid) == 0, "union_with scrubs tail bits");
+    assert(scrub_u.count_ones() == 8, "union_with scrubbed count");
+
+    var scrub_i = dirty_70(3, all_ones);
+    scrub_i.intersect_with(&dirty_70(1, all_ones));
+    assert((scrub_i.as_slice()[1] & ~tail_valid) == 0, "intersect_with scrubs tail bits");
+    assert(scrub_i.count_ones() == 7, "intersect_with scrubbed count");
+
+    var scrub_d = dirty_70(3, all_ones);
+    scrub_d.difference_with(&dirty_70(1, 0));
+    assert((scrub_d.as_slice()[1] & ~tail_valid) == 0, "difference_with scrubs tail bits");
+    assert(scrub_d.count_ones() == 7, "difference_with scrubbed count");
+
+    var scrub_s = dirty_70(3, all_ones);
+    scrub_s.symmetric_difference_with(&dirty_70(1, 0));
+    assert((scrub_s.as_slice()[1] & ~tail_valid) == 0, "symmetric_difference_with scrubs tail bits");
+    assert(scrub_s.count_ones() == 7, "symmetric_difference_with scrubbed count");
+}
+
+fn main() {
+    test_bits_0();
+    test_bits_1();
+    test_bits_64();
+    test_bits_70_and_padding_masking();
+}

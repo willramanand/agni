@@ -38,13 +38,13 @@ Measured baseline on Windows x64 (`agnic check --timings`, 3 imported modules wi
 3. Decode a fresh `Module` (and private `AstArena`) via `daemon_decode_module_ast`, skipping `lex_and_parse` completely while keeping `select_target` independent per build target/feature set.
 4. On cache miss, `skip_spans` mismatch, or decode failure (malformed/truncated record fallback), fall back cleanly to `lex_and_parse` and store validated error/warning-free modules back via `daemon_store_module_ast`.
 
-Measured warm `WarmProgramCache`-miss E2E timings in [tests/test_l0_4_daemon_ast.py](../../tests/test_l0_4_daemon_ast.py) (2 imported modules of 100 structs + 100 fns each, `AGNI_DAEMON=1`):
+Measured warm `WarmProgramCache`-miss E2E timings in [tests/test_l0_4_daemon_ast.py](../../tests/integration/test_codegen_and_daemon.py) (2 imported modules of 100 structs + 100 fns each, `AGNI_DAEMON=1`):
 - Baseline before `modules.cpp` AST reuse (Part 1): `cold_load_ms = 3.4164 ms`, `warm_miss_prefetch_ms = 1.6435 ms`.
 - After `modules.cpp` AST reuse (Part 2): `cold_load_ms = 3.7299 ms`, `warm_ast_load_ms = 1.3016 ms`, `warm_ast_prefetch_ms = 0.8953 ms`.
 
 ## Verification
 
-Registered CTest `l0-4-daemon-ast` ([tests/test_l0_4_daemon_ast.py](../../tests/test_l0_4_daemon_ast.py) + `crux-ast-codec-tests`) verifies:
+Registered CTest `l0-4-daemon-ast` ([tests/test_l0_4_daemon_ast.py](../../tests/integration/test_codegen_and_daemon.py) + `crux-ast-codec-tests`) verifies:
 - Field-by-field structural parity vs `parse()`, rejection of malformed/truncated/checksum-tampered/oversized/deeply-nested codec records, and `DaemonCache` lifecycle unit tests.
 - End-to-end live `agni` daemon AST store/reuse in both `PrefetchPool` and `-j 1` `open()` (with `daemon_program_hit == 0` and exact diagnostic JSON parity vs `AGNI_DAEMON=off`).
 - Live edit invalidation (re-parsing clean and broken edits cleanly) and live truncated/corrupt cache-entry fallback via `AGNI_DAEMON_AST_FAULT`.

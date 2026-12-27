@@ -1,0 +1,6 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0901 gen fn
+module main;
+interface I { gen fn next(): u32; }
+fn main(): i32 { return 0; }

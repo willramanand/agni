@@ -1,0 +1,272 @@
+//@ mode: run
+//@ exit: 0
+module s11_semaphore;
+import std::atomic::Atomic;
+import std::memory::core as memory_core;
+import std::sync::arc::AtomicShared;
+import std::task::semaphore::Semaphore;
+import std::task::semaphore::SemaphoreError;
+import std::task::semaphore::SemaphorePermit;
+import std::task::waker::Waker;
+import std::task::waker::WakerVtable;
+import std::task;
+import std::thread;
+
+struct WakeCounter {
+    count: Atomic<usize>;
+}
+
+fn wake_inc(data: usize) {
+    /// SAFETY(sync): `data` points to a live `WakeCounter` owned by the test until join.
+    unsafe {
+        let ptr = memory_core::with_exposed_provenance<WakeCounter>(data);
+        (*ptr).count.fetch_add_wrapping_explicit(1, .acq_rel);
+    }
+}
+
+fn wake_clone(data: usize): usize {
+    return data;
+}
+
+fn wake_release(_data: usize) {}
+
+fn make_waker(counter: &WakeCounter): Waker {
+    let vt = WakerVtable {
+        wake: wake_inc,
+        clone: wake_clone,
+        release: wake_release,
+    };
+    /// SAFETY(sync): `counter` outlives every waker constructed from it in the same stack frame.
+    unsafe {
+        return Waker::from_raw((&raw *counter).expose_provenance(), vt);
+    }
+}
+
+fn is_err_kind(r: Result<SemaphorePermit, SemaphoreError>, want: u8): bool {
+    return match move r {
+        ok(_) => false,
+        err(e) => match e {
+            .closed => want == 0,
+            .cancelled => want == 1,
+            .queue_full => want == 2,
+        },
+    };
+}
+
+fn main(): i32 {
+    // 1. Saturate, cancel middle, grant head, cancel head BEFORE repoll -> forwards to tail!
+    let sem = Semaphore::new(1);
+    var p0 = sem.try_acquire();
+    if (p0 == null) {
+        return 1;
+    }
+    if (sem.try_acquire() != null) {
+        return 2;
+    }
+    if (sem.available_permits() != 0) {
+        return 3;
+    }
+
+    let c0 = WakeCounter { count: Atomic<usize>::new(0) };
+    let c1 = WakeCounter { count: Atomic<usize>::new(0) };
+    let c2 = WakeCounter { count: Atomic<usize>::new(0) };
+    let w0 = make_waker(&c0);
+    let w1 = make_waker(&c1);
+    let w2 = make_waker(&c2);
+    let cs0 = task::CancelScope::new();
+    let cs1 = task::CancelScope::new();
+    let cs2 = task::CancelScope::new();
+
+    var op0 = sem.acquire();
+    var op1 = sem.acquire();
+    var op2 = sem.acquire();
+    {
+        var cx0 = task::Cx::with_scope(&w0, cs0.scope());
+        var cx1 = task::Cx::with_scope(&w1, cs1.scope());
+        var cx2 = task::Cx::with_scope(&w2, cs2.scope());
+        match op0.poll(&mut cx0) {
+            .pending => {},
+            .ready { value } => { discard move value; return 4; },
+        }
+        match op1.poll(&mut cx1) {
+            .pending => {},
+            .ready { value } => { discard move value; return 5; },
+        }
+        match op2.poll(&mut cx2) {
+            .pending => {},
+            .ready { value } => { discard move value; return 6; },
+        }
+    }
+
+    // Cancel middle waiter (op1).
+    cs1.cancel();
+    if (c1.count.load_explicit(.acquire) == 0) {
+        return 7;
+    }
+    {
+        var cx1 = task::Cx::with_scope(&w1, cs1.scope());
+        match op1.poll(&mut cx1) {
+            .pending => { return 8; },
+            .ready { value } => {
+                if (!is_err_kind(move value, 1)) {
+                    return 9;
+                }
+            },
+        }
+    }
+
+    // Release p0 -> grants permit to op0 (head) and wakes c0.
+    p0 = null;
+    if (c0.count.load_explicit(.acquire) == 0) {
+        return 10;
+    }
+    if (sem.available_permits() != 0) {
+        return 11;
+    }
+
+    // Cancel head waiter op0 BEFORE it re-polls -> must forward permit to op2 (tail)!
+    cs0.cancel();
+    {
+        var cx0 = task::Cx::with_scope(&w0, cs0.scope());
+        match op0.poll(&mut cx0) {
+            .pending => { return 12; },
+            .ready { value } => {
+                if (!is_err_kind(move value, 1)) {
+                    return 13;
+                }
+            },
+        }
+    }
+    if (c2.count.load_explicit(.acquire) == 0) {
+        return 14;
+    }
+
+    // op2 claims forwarded permit.
+    var p2: SemaphorePermit? = null;
+    {
+        var cx2 = task::Cx::with_scope(&w2, cs2.scope());
+        match op2.poll(&mut cx2) {
+            .pending => { return 15; },
+            .ready { value } => {
+                match move value {
+                    ok(perm) => { p2 = move perm; },
+                    err(_) => { return 16; },
+                }
+            },
+        }
+    }
+    p2 = null;
+    if (sem.available_permits() != 1) {
+        return 17;
+    }
+
+    // 2. Bounded max_waiters returns .queue_full.
+    let bsem = Semaphore::with_max_waiters(1, 2);
+    var bp = bsem.try_acquire();
+    if (bp == null) {
+        return 18;
+    }
+    let bc = WakeCounter { count: Atomic<usize>::new(0) };
+    let bw = make_waker(&bc);
+    var bop0 = bsem.acquire();
+    var bop1 = bsem.acquire();
+    var bop2 = bsem.acquire();
+    {
+        var bcx = task::Cx::from_waker(&bw);
+        match bop0.poll(&mut bcx) {
+            .pending => {},
+            .ready { value } => { discard move value; return 19; },
+        }
+        match bop1.poll(&mut bcx) {
+            .pending => {},
+            .ready { value } => { discard move value; return 20; },
+        }
+        match bop2.poll(&mut bcx) {
+            .pending => { return 21; },
+            .ready { value } => {
+                if (!is_err_kind(move value, 2)) {
+                    return 22;
+                }
+            },
+        }
+    }
+
+    // 3. Close wakes waiters with .closed and rejects new acquires.
+    bsem.close();
+    if (!bsem.is_closed()) {
+        return 23;
+    }
+    if (bc.count.load_explicit(.acquire) < 2) {
+        return 24;
+    }
+    {
+        var bcx = task::Cx::from_waker(&bw);
+        match bop0.poll(&mut bcx) {
+            .pending => { return 25; },
+            .ready { value } => {
+                if (!is_err_kind(move value, 0)) {
+                    return 26;
+                }
+            },
+        }
+        match bop1.poll(&mut bcx) {
+            .pending => { return 27; },
+            .ready { value } => {
+                if (!is_err_kind(move value, 0)) {
+                    return 28;
+                }
+            },
+        }
+    }
+    if (bsem.try_acquire() != null) {
+        return 29;
+    }
+    bp = null;
+    if (bsem.available_permits() != 1) {
+        return 30;
+    }
+
+    // 4. Multi-thread concurrent acquire/release conservation.
+    let msem = Semaphore::new(3);
+    let m1 = msem.clone();
+    let m2 = msem.clone();
+    let m3 = msem.clone();
+    let h1 = thread::start(fn [move m1](): i32 {
+        var i: usize = 0;
+        while (i < 200) {
+            if let p = m1.try_acquire() {
+                i += 1;
+                discard move p;
+            }
+        }
+        return 0;
+    });
+    let h2 = thread::start(fn [move m2](): i32 {
+        var i: usize = 0;
+        while (i < 200) {
+            if let p = m2.try_acquire() {
+                i += 1;
+                discard move p;
+            }
+        }
+        return 0;
+    });
+    let h3 = thread::start(fn [move m3](): i32 {
+        var i: usize = 0;
+        while (i < 200) {
+            if let p = m3.try_acquire() {
+                i += 1;
+                discard move p;
+            }
+        }
+        return 0;
+    });
+    discard (move h1).join();
+    discard (move h2).join();
+    discard (move h3).join();
+    if (msem.available_permits() != 3) {
+        return 31;
+    }
+
+    return 0;
+}

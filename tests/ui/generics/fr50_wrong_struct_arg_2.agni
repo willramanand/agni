@@ -1,0 +1,23 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0414 Loader<i32>
+module main;
+
+interface Loader<T> {
+    fn load(bytes: Slice<u8>): T;
+}
+
+struct U32Loader: Loader<u32> {}
+
+fn U32Loader.load(bytes: Slice<u8>): u32 {
+    return bytes.len() as u32;
+}
+
+struct Pipeline<T: Owned, L: Loader<T>> {
+    loader: L;
+}
+
+fn main() {
+    let p = Pipeline<i32, U32Loader> { loader: U32Loader {} };
+    discard p;
+}

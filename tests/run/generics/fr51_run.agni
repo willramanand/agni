@@ -1,0 +1,44 @@
+//@ mode: run
+//@ exit: 39
+module main;
+
+fn require_owned<T: Owned>(v: T): T {
+    return move v;
+}
+
+fn call_fn<F: Fn(u32): u32 + Owned>(f: F, x: u32): u32 {
+    let owned_f = require_owned<F>(move f);
+    return owned_f(x);
+}
+
+fn call_fn_rev<F: Owned + Fn(u32): u32>(f: F, x: u32): u32 {
+    return f(x);
+}
+
+fn call_fn_mut<F: FnMut(u32): u32 + Owned>(var f: F, x: u32): u32 {
+    return f(x);
+}
+
+fn call_fn_once<F: FnOnce(u32): u32 + Owned>(f: F, x: u32): u32 {
+    return f(x);
+}
+
+fn inc(x: u32): u32 {
+    return x + 1;
+}
+
+ref struct Holder<F: Fn(u32): u32 + Owned> {
+    f: F;
+}
+
+fn main(): i32 {
+    let a = call_fn(inc, 1);
+    let b = call_fn(fn (x: u32): u32 => x + 2, 2);
+    let k: u32 = 3;
+    let c = call_fn_rev(fn [move k](x: u32): u32 => x + k, 4);
+    let d = call_fn_mut(fn (x: u32): u32 => x + 5, 6);
+    let e = call_fn_once(fn (x: u32): u32 => x + 7, 8);
+    let h = Holder { f: inc };
+    discard h;
+    return (a + b + c + d + e) as i32;
+}

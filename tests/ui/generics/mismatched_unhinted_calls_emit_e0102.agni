@@ -1,0 +1,11 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102
+//@ no-error: E9000
+module main;
+fn same<T>(v: T): T { return move v; }
+fn half_u64(n: u64): u64 { return n; }
+fn other_i32(): i32 { return 4; }
+fn main() {
+    assert(same(half_u64(4)) == same(other_i32()));
+}

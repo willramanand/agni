@@ -12,12 +12,14 @@
 #include "borrow/Check.hpp"
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
+#include "LintPolicy.hpp"
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
 #include "sema/CheckProgram.hpp"
 #include "source/SourceFile.hpp"
 #include "syntax/Lexer.hpp"
 #include "syntax/Parser.hpp"
+#include "syntax/Selection.hpp"
 #include "Target.hpp"
 
 namespace Agni
@@ -36,6 +38,7 @@ auto CopyDiagnostics(const Source& source, std::vector<OwnedDiagnostic>& out) ->
             diag.m_Code,
             diag.m_Message,
             "error",
+            diag.m_Facts ? diag.m_Facts->m_Rule : std::string{},
             source.m_Path,
             static_cast<uint64_t>(diag.m_Span.m_Start),
             static_cast<uint64_t>(diag.m_Span.m_End),
@@ -51,6 +54,7 @@ auto CopyDiagnostics(const Source& source, std::vector<OwnedDiagnostic>& out) ->
             warn.m_Code,
             warn.m_Message,
             "warning",
+            warn.m_Facts ? warn.m_Facts->m_Rule : std::string{},
             source.m_Path,
             static_cast<uint64_t>(warn.m_Span.m_Start),
             static_cast<uint64_t>(warn.m_Span.m_End),
@@ -98,6 +102,7 @@ auto CompilerTestSession::Run(const TestRequest& request) -> CaseObservation
                 "E9001",
                 "unknown target: " + request.m_Fixture.m_TargetName,
                 "error",
+                "",
                 request.m_Fixture.m_Path,
                 0,
                 0,
@@ -152,14 +157,26 @@ auto CompilerTestSession::Run(const TestRequest& request) -> CaseObservation
             if (!cancelled && !hasError && request.m_Stage != TestStage::Lex)
             {
                 obs.m_StageReached = TestStage::Parse;
-                unit->m_Module = Parse(*unit->m_Source, k_Tokens);
+                ParseOptions parseOpts;
+                parseOpts.m_LanguageMode = request.m_LanguageMode;
+                unit->m_Module = Parse(*unit->m_Source, k_Tokens, parseOpts);
                 hasError = !unit->m_Source->m_Diagnostics.empty();
+                if (!cancelled && !hasError && request.m_Stage != TestStage::Parse)
+                {
+                    std::vector<Span> inactiveSpans;
+                    if (!TrySelectTarget(*unit->m_Source, unit->m_Module, *target, inactiveSpans) ||
+                        !unit->m_Source->m_Diagnostics.empty())
+                    {
+                        hasError = true;
+                    }
+                }
                 cancelled =
                     cancelled || PollCancellationNonThrowing() || CurrentThreadBail() == ThreadBailKind::Cancelled;
             }
 
             if (!cancelled && !hasError &&
-                (request.m_Stage == TestStage::Check || request.m_Stage == TestStage::Borrow))
+                (request.m_Stage == TestStage::Check || request.m_Stage == TestStage::Borrow ||
+                 request.m_Stage == TestStage::Lint))
             {
                 Program program;
                 program.m_Target = target;
@@ -170,12 +187,14 @@ auto CompilerTestSession::Run(const TestRequest& request) -> CaseObservation
                 obs.m_StageReached = TestStage::Check;
                 ClearThreadBail();
                 Check(program, request.m_Fixture.m_IsExecutable);
-                const Source& rootSrc = *program.m_Units[0]->m_Source;
+                Source& rootSrc = *program.m_Units[0]->m_Source;
                 hasError = !rootSrc.m_Diagnostics.empty();
                 cancelled =
                     cancelled || PollCancellationNonThrowing() || CurrentThreadBail() == ThreadBailKind::Cancelled;
 
-                if (!cancelled && !hasError && request.m_Stage == TestStage::Borrow && request.m_RunBorrowCheck)
+                if (!cancelled && !hasError &&
+                    (request.m_Stage == TestStage::Borrow || request.m_Stage == TestStage::Lint) &&
+                    request.m_RunBorrowCheck)
                 {
                     obs.m_StageReached = TestStage::Borrow;
                     ClearThreadBail();
@@ -187,7 +206,35 @@ auto CompilerTestSession::Run(const TestRequest& request) -> CaseObservation
                         cancelled || PollCancellationNonThrowing() || CurrentThreadBail() == ThreadBailKind::Cancelled;
                 }
 
+                if (!cancelled && !hasError && request.m_Stage == TestStage::Lint)
+                {
+                    obs.m_StageReached = TestStage::Lint;
+                    ClearThreadBail();
+                    if (auto lintDiags = TryLintWithPolicy(program, nullptr, request.m_StrictBuild, nullptr, {});
+                        !lintDiags)
+                    {
+                        rootSrc.m_Diagnostics.push_back(Diagnostic{"E0005", "invalid lint policy: " + lintDiags.error(),
+                                                                   Span{0, 0}, rootSrc.Locate({0, 0})});
+                        hasError = true;
+                    }
+                    else
+                    {
+                        for (auto& d : *lintDiags)
+                        {
+                            (d.m_LintLevel >= LintLevel::Error ? rootSrc.m_Diagnostics : rootSrc.m_Warnings)
+                                .push_back(std::move(d));
+                        }
+                        hasError = !rootSrc.m_Diagnostics.empty();
+                    }
+                    cancelled =
+                        cancelled || PollCancellationNonThrowing() || CurrentThreadBail() == ThreadBailKind::Cancelled;
+                }
+
                 hasError = CopyDiagnostics(rootSrc, obs.m_Diagnostics) || hasError;
+                if (request.m_DenyWarnings && !rootSrc.m_Warnings.empty())
+                {
+                    hasError = true;
+                }
             }
             else if (unit)
             {

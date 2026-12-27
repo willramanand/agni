@@ -1,0 +1,72 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+import std::collection::array_list::ArrayList;
+import std::string::String;
+import std::string::StringView;
+
+fn view_len(v: StringView): usize {
+    return v.bytes().len();
+}
+
+fn pass_through_view(s: &String): StringView {
+    return s;
+}
+
+fn sum_i32(xs: Slice<i32>): i32 {
+    var acc: i32 = 0;
+    var i: usize = 0;
+    while (i < xs.len()) {
+        acc += xs[i];
+        i += 1;
+    }
+    return acc;
+}
+
+fn bump_all(xs: SliceMut<i32>, delta: i32) {
+    var i: usize = 0;
+    while (i < xs.len()) {
+        xs[i] = xs[i] + delta;
+        i += 1;
+    }
+}
+
+fn generic_slice_len<T>(xs: Slice<T>): usize {
+    return xs.len();
+}
+
+fn generic_set_first<T: Copy>(xs: SliceMut<T>, val: T) {
+    if (xs.len() > 0) {
+        xs[0] = val;
+    }
+}
+
+fn generic_roundtrip<T: Copy>(seed: T): usize {
+    var list = ArrayList<T>::new();
+    list.push(seed);
+    list.push(seed);
+    return generic_slice_len(&list);
+}
+
+fn main(): i32 {
+    var s = String::from("hello");
+    if (view_len(&s) != 5) { return 1; }
+    let pv: StringView = pass_through_view(&s);
+    if (pv != "hello") { return 2; }
+    let mv: StringView = &mut s;
+    if (mv.bytes().len() != 5) { return 3; }
+
+    var xs = ArrayList<i32>::new();
+    xs.push(10);
+    xs.push(20);
+    xs.push(30);
+    if (sum_i32(&xs) != 60) { return 4; }
+    if (generic_slice_len(&xs) != 3) { return 5; }
+    bump_all(&mut xs, 1);
+    if (sum_i32(&mut xs) != 63) { return 6; }
+    generic_set_first(&mut xs, 100);
+    if (sum_i32(&xs) != 152) { return 7; }
+    if (generic_roundtrip<i32>(9) != 2) { return 8; }
+    return 0;
+}

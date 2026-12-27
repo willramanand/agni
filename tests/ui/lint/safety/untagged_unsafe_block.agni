@@ -1,0 +1,17 @@
+//@ mode: lint
+//@ expect: pass
+//@ warning: W0932
+//@ rule: safety.missing-tag
+module safety_untagged_block;
+
+pub fn peek_ptr(p: i32*): i32 {
+    var out: i32 = 0;
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+
+fn main(): i32 {
+    return 0;
+}

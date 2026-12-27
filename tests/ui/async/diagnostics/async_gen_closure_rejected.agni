@@ -1,0 +1,8 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0901 removed
+//@ no-error: E0003
+module main;
+fn main(): void {
+    let f = async gen fn(x: i32): i32 { yield x; return; };
+}

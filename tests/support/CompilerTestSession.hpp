@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "model/LanguageMode.hpp"
+
 namespace Agni
 {
 
@@ -14,6 +16,7 @@ enum class TestStage : uint8_t
     Parse,
     Check,
     Borrow,
+    Lint,
 };
 
 struct CompilerFixture
@@ -30,7 +33,10 @@ struct TestRequest
     CompilerFixture m_Fixture;
     const std::atomic<bool>* m_CancelFlag = nullptr;
     TestStage m_Stage = TestStage::Borrow;
+    LanguageMode m_LanguageMode = k_DefaultLanguageMode;
     bool m_RunBorrowCheck = true;
+    bool m_DenyWarnings = false;
+    bool m_StrictBuild = false;
 };
 
 struct OwnedDiagnostic
@@ -38,6 +44,7 @@ struct OwnedDiagnostic
     std::string m_Code;
     std::string m_Message;
     std::string m_Severity;
+    std::string m_Rule;
     std::string m_File;
     uint64_t m_Start = 0;
     uint64_t m_End = 0;

@@ -1,0 +1,73 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::cell::RefCell;
+import std::collection::ArrayList;
+import std::shared::Shared;
+
+fn main(): i32 {
+    // Shared<RefCell<ArrayList<u32>>> (FR-185 pattern).
+    let state = Shared::new(RefCell::new(ArrayList<u32>::new()));
+    let other = state.clone();
+    {
+        var w1 = state.get().borrow_mut();
+        w1.push(1);
+    }
+    {
+        var w2 = other.get().borrow_mut();
+        w2.push(2);
+    }
+    other.get().with_mut(fn(list: &mut ArrayList<u32>) {
+        list.push(3);
+    });
+    assert(state.get().with(fn(list: &ArrayList<u32>): usize {
+        return list.len();
+    }) == 3, "len after pushes");
+
+    // Multiple shared borrows coexist; borrow_mut_if_free returns null until all drop.
+    {
+        let r1 = state.get().borrow();
+        let r2 = other.get().borrow();
+        assert(r1.len() == 3, "deref r1");
+        assert(r2.deref()[0] == 1 && r2.get()[1] == 2 && r1.deref()[2] == 3, "shared reads");
+        assert(state.get().borrow_mut_if_free() == null, "borrow_mut_if_free blocked by shared borrows");
+    }
+
+    // Exclusive borrow blocks both borrow_if_free and borrow_mut_if_free until dropped.
+    {
+        var w = state.get().borrow_mut();
+        w.push(4);
+        w.deref_mut()[0] = 10;
+        assert(other.get().borrow_if_free() == null, "borrow_if_free blocked by RefMut");
+        assert(other.get().borrow_mut_if_free() == null, "borrow_mut_if_free blocked by RefMut");
+        assert(w.get().len() == 4, "RefMut get");
+        assert(w.get_mut()[0] == 10, "RefMut get_mut");
+    }
+    assert(state.get().borrow_if_free() != null, "shared borrow succeeds after RefMut drop");
+
+    // replace, swap (including self-swap no-op), get_mut, and into_inner on linear T.
+    var list_cell = RefCell::new(ArrayList<u32>::new());
+    list_cell.get_mut().push(7);
+    var replacement = ArrayList<u32>::new();
+    replacement.push(9);
+    replacement.push(8);
+    let old = list_cell.replace(move replacement);
+    assert(old.len() == 1 && old[0] == 7, "replace returns old");
+    {
+        let r = list_cell.borrow();
+        assert(r.len() == 2, "replace stores new");
+    }
+
+    let c1 = RefCell::new(100);
+    let c2 = RefCell::new(200);
+    c1.swap(&c1);
+    assert(c1.with(fn(v: &i32): bool { return *v == 100; }), "self-swap no-op");
+    c1.swap(&c2);
+    assert(c1.with(fn(v: &i32): bool { return *v == 200; }), "swap exchanges c1");
+    assert(c2.with(fn(v: &i32): bool { return *v == 100; }), "swap exchanges c2");
+    assert((move c1).into_inner() == 200, "copy into_inner");
+
+    let unwrapped = (move list_cell).into_inner();
+    assert(unwrapped.len() == 2 && unwrapped[0] == 9 && unwrapped[1] == 8, "linear into_inner");
+    return 0;
+}

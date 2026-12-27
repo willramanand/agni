@@ -1,0 +1,42 @@
+//@ mode: run
+//@ exit: 49
+module main;
+
+interface Loader<T> {
+    fn load(bytes: Slice<u8>): T;
+}
+
+struct U32Loader: Loader<u32> {
+    base: u32;
+}
+
+fn U32Loader.load(bytes: Slice<u8>): u32 {
+    return self.base + (bytes.len() as u32);
+}
+
+struct Pipeline<T: Owned, L: Loader<T>> {
+    loader: L;
+}
+
+fn run<T: Owned, L: Loader<T>>(loader: &L, bytes: Slice<u8>): T {
+    return loader.load(bytes);
+}
+
+fn wrap<U: Owned, M: Loader<U>>(loader: &M, bytes: Slice<u8>): U {
+    return run<U, M>(loader, bytes);
+}
+
+fn run_pipe<T: Owned, L: Loader<T>>(pipe: &Pipeline<T, L>, bytes: Slice<u8>): T {
+    return pipe.loader.load(bytes);
+}
+
+fn main(): i32 {
+    let data: u8[3] = [1, 2, 3];
+    let bytes: Slice<u8> = data[..];
+    let loader = U32Loader { base: 10 };
+    let a: u32 = run<u32, U32Loader>(&loader, bytes);
+    let b: u32 = wrap<u32, U32Loader>(&loader, bytes);
+    let pipe = Pipeline<u32, U32Loader> { loader: U32Loader { base: 20 } };
+    let c: u32 = run_pipe<u32, U32Loader>(&pipe, bytes);
+    return (a + b + c) as i32;
+}

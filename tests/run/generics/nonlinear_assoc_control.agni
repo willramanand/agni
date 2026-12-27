@@ -1,0 +1,33 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+struct ViewData {
+    v: i32;
+}
+
+interface Program {
+    type View;
+    fn make(): Self::View;
+}
+
+struct Game: Program {
+    x: i32;
+}
+
+type Game::View = ViewData;
+
+fn Game.make(): ViewData {
+    return ViewData { v: self.x };
+}
+
+fn run<P: Program>(p: &P): P::View {
+    return p.make();
+}
+
+fn main(): i32 {
+    let g = Game { x: 42 };
+    let v = run(&g);
+    if (v.v != 42) { return 1; }
+    return 0;
+}

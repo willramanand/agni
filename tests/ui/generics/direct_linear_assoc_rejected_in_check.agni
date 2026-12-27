@@ -1,0 +1,42 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0126
+//@ no-error: E9000
+//@ message: View
+//@ message: Program
+//@ message: Handle
+module main;
+
+linear struct Handle {
+    id: i32;
+}
+
+move fn Handle.close() {
+    let Handle { id } = move self;
+    discard id;
+}
+
+interface Program {
+    type View;
+    fn make(): Self::View;
+}
+
+struct Game: Program {
+    x: i32;
+}
+
+type Game::View = Handle;
+
+fn Game.make(): Handle {
+    return Handle { id: self.x };
+}
+
+fn run<P: Program>(p: &P) {
+    let _v = p.make();
+}
+
+fn main(): i32 {
+    let g = Game { x: 1 };
+    run(&g);
+    return 0;
+}

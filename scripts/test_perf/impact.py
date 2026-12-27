@@ -18,19 +18,19 @@ GLOBAL_CHANGE_PREFIXES = (
     "scripts/test_perf/",
 )
 
-# Conservative ownership rules (Test-Perf P06.2 table): path prefix -> minimum test families.
+# Conservative ownership rules: path prefix -> minimum test families.
 CONSERVATIVE_OWNERSHIP_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("tools/fmt/", ("fmt-lexer", "fmt-layout", "fmt-render", "fmt-cli", "formatter")),
     ("src/fmt/", ("fmt-lexer", "fmt-layout", "fmt-render", "fmt-cli", "formatter")),
     ("src/syntax/", ("type-parser", "fmt-lexer", "fmt-layout", "resolution-spans", "conformance-smoke-0")),
-    ("src/sema/", ("conformance-smoke-0", "conformance-smoke-1", "borrow-regions", "test-session-in-process")),
-    ("src/borrow/", ("borrow-regions", "borrow-diff", "conformance-smoke-0")),
+    ("src/sema/", ("conformance-smoke-0", "conformance-smoke-1", "borrow-regions", "test-session-in-process", "ui-tests")),
+    ("src/borrow/", ("borrow-regions", "borrow-diff", "integration-borrow-ownership", "conformance-smoke-0")),
     ("src/lowering/", ("lowering-unit", "lowering-escapes", "ir-builder", "llvm-smoke")),
-    ("src/backend/", ("llvm-smoke", "llvm-sink", "perf-fast-x64", "p08-safe-codegen-opt")),
-    ("src/package/", ("package-resolution", "project-dispatch", "as06-package-consumers")),
-    ("src/cli/", ("project-dispatch", "agni-check_help", "conformance-smoke-0")),
-    ("stdlib/std/", ("lc4-safety-lint", "conformance-smoke-0", "conformance-smoke-1", "conformance-smoke-2")),
-    ("docs/", ("doc-links", "doc-rationale", "manual-doctest-0")),
+    ("src/backend/", ("llvm-smoke", "llvm-sink", "integration-codegen-0", "integration-codegen-1")),
+    ("src/package/", ("package-resolution", "integration-cli-registry", "package-consumers")),
+    ("src/cli/", ("integration-cli-registry", "agni-check-help", "conformance-smoke-0")),
+    ("stdlib/std/", ("integration-lint-policy", "integration-modules-stdlib", "conformance-smoke-0", "conformance-smoke-1", "conformance-smoke-2")),
+    ("docs/", ("doc-links", "doc-rationale", "integration-docs-tooling", "manual-doctest-0")),
 )
 
 

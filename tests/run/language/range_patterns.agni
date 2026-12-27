@@ -1,0 +1,25 @@
+//@ mode: run
+//@ exit: 18
+module main;
+enum Message {
+    Pair { values: i32[2] },
+    Empty,
+}
+
+fn main(): i32 {
+    var total: i32 = 0;
+    for (i in 0..2) {
+        let pair: i32[2]? = [3, 4];
+        if let view = pair {
+            total += view[i];
+        }
+    }
+    for (i in 0..2) {
+        let msg = Message::Pair { values: [5, 6] };
+        match msg {
+            .Pair { values: view } => { total += view[i]; },
+            .Empty => { return 1; },
+        }
+    }
+    return total;
+}

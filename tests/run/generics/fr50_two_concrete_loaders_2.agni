@@ -1,0 +1,36 @@
+//@ mode: run
+//@ exit: 19
+module main;
+
+interface Loader<T> {
+    fn load(bytes: Slice<u8>): T;
+}
+
+struct U32Loader: Loader<u32> {
+    bias: u32;
+}
+
+fn U32Loader.load(bytes: Slice<u8>): u32 {
+    return self.bias + (bytes.len() as u32);
+}
+
+struct I32Loader: Loader<i32> {
+    bias: i32;
+}
+
+fn I32Loader.load(bytes: Slice<u8>): i32 {
+    return self.bias * 2 + (bytes.len() as i32);
+}
+
+fn run<T: Owned, L: Loader<T>>(loader: &L, bytes: Slice<u8>): T {
+    return loader.load(bytes);
+}
+
+fn main(): i32 {
+    let data: u8[2] = [1, 2];
+    let ul = U32Loader { bias: 5 };
+    let il = I32Loader { bias: 5 };
+    let u: u32 = run<u32, U32Loader>(&ul, data[..]);
+    let s: i32 = run<i32, I32Loader>(&il, data[..]);
+    return (u as i32) + s;
+}

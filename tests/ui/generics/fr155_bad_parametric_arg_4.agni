@@ -1,0 +1,23 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0414 Carrier
+module main;
+
+interface Carrier {
+    fn room(): usize;
+}
+
+interface Set {}
+
+struct Server<T: Carrier, S: Set> {
+    carrier: T;
+    set: S;
+}
+
+struct Numbers: Set {}
+
+struct Game<T> {
+    server: Server<T, Numbers>;
+}
+
+fn main() {}

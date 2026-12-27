@@ -1,0 +1,13 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0901 removed
+//@ no-error: E0003
+module main;
+async fn helper(n: i32): i32 { return n + 1; }
+pub async gen fn numbers(limit: i32): i32 {
+    let v = await helper(limit);
+    yield v;
+    return;
+}
+fn trailing_ok(): i32 { return 42; }
+fn main(): void {}

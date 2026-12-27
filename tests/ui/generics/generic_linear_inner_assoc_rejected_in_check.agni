@@ -1,0 +1,25 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0126
+//@ no-error: E9000
+//@ message: View
+//@ message: Program
+module main;
+
+interface Program {
+    type View;
+}
+
+struct Inner<linear U> {
+    u: U;
+}
+
+struct Wrap<linear T>: Program {
+    v: T;
+}
+
+type Wrap::View = Inner<T>;
+
+fn main(): i32 {
+    return 0;
+}

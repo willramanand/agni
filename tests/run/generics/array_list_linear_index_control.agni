@@ -1,0 +1,31 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::collection::ArrayList;
+
+linear struct Handle {
+    id: i32;
+}
+
+move fn Handle.close(): i32 {
+    let Handle { id } = move self;
+    return id;
+}
+
+fn main(): i32 {
+    var xs = ArrayList<Handle>::new();
+    xs.push(Handle { id: 19 });
+    let first = &xs[0];
+    let seen = first.id;
+    var total = 0;
+    while (true) {
+        if let h = xs.pop() {
+            total += (move h).close();
+        } else {
+            break;
+        }
+    }
+    (move xs).destroy_empty();
+    if (seen != 19 || total != 19) { return 1; }
+    return 0;
+}

@@ -183,7 +183,7 @@ pub async fn Exchange.upgrade_ws(self: &mut Self, cfg: WsServerConfig): AsyncWeb
 ### 5.4 WebSocket (`AsyncWebSocket`)
 
 - `try await ex.upgrade_ws(cfg)` validates headers/subprotocol/origin (`WsServerConfig`), commits `101 Switching Protocols` (H1) or `200 OK` (H2 Extended `CONNECT`, RFC 8441), transitions the shard connection/stream to framed WS state via `WsConnCore`, and returns `AsyncWebSocket` running directly on the same shard task (no `UpgradeCallback`, no `H1ErasedUpgradeStream`, no `H2DuplexChannel` thread!).
-- Public surface (direct `async fn` methods; `task::Stream` / `async gen fn` stay deferred per L10.10 `l10-10-async-ergonomics.md` §6):
+- Public surface (direct `async fn` methods; `task::Stream` / `async gen fn` stay deferred per L10.10 `async-ergonomics-and-lending.md` §6):
   - `pub async fn AsyncWebSocket.recv(self: &mut Self): websocket::Message? fails WsError` (`null` on clean close)
   - `pub async fn AsyncWebSocket.send(self: &mut Self, msg: websocket::Message) fails WsError`
   - `pub async fn AsyncWebSocket.close(self: &mut Self, code: u16, reason: StringView) fails WsError`
@@ -214,7 +214,7 @@ pub async fn SyncHandler.handle(self: &Self, ex: &mut Exchange): Response {
 ```
 
 - **Minimal ceremony at call sites**: `Server.new<F: Fn(&mut Exchange): Response + Share + Transfer>(handler: F)` for plain sync fns, `Server.async_handler<F: Fn(&mut Exchange): O + Share + Transfer, ref O: task::Operation>(handler: F)` (where `O.Output = Response`, accepting `async fn` items and `async fn(...)` closures directly per L10.10 without separate `AsyncFn*` interfaces!), plus `serve<H: AsyncHandler + Share + Transfer>(h: &H, ...)` directly for routers/frameworks like `weft::App`.
-- Dispatch from transport uses static generic monomorphization (`H: AsyncHandler + Share`) erased once per shard into `task::ErasedOp<Response>` (`OpVtable`) for slab storage — **zero heap allocation per request**, matching `async.md` D1138 and `l10-10-async-ergonomics.md` §2.
+- Dispatch from transport uses static generic monomorphization (`H: AsyncHandler + Share`) erased once per shard into `task::ErasedOp<Response>` (`OpVtable`) for slab storage — **zero heap allocation per request**, matching `async.md` D1138 and `async-ergonomics-and-lending.md` §2.
 
 ### 6.2 `task::Group` and proposed `task::spawn_local`
 

@@ -1,0 +1,65 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::iter::Iterator;
+import std::task;
+
+struct Counter: Iterator {
+    cur: u32;
+    end: u32;
+}
+type Counter::Iterator::Item = u32;
+mut fn Counter::Iterator.next(): u32? {
+    if (self.cur >= self.end) { return null; }
+    let v = self.cur;
+    self.cur += 1;
+    return v;
+}
+
+struct Holder { v: i32; }
+
+fn yield(x: u32): u32 { return x + 1; }
+
+fn yield_array_index(): i32 {
+    var yield: i32[2] = [1, 2];
+    yield[0] = 4;
+    return yield[0] - 4;
+}
+
+fn yield_field_and_call(): i32 {
+    var yield = Holder { v: 3 };
+    yield.v = 9;
+    return yield.v;
+}
+
+fn yield_ident_forms(): i32 {
+    var yield: i32 = 10;
+    yield = 6;
+    yield += 2;
+    let ops = (yield - 4) + (yield * 2) - (yield + 8);
+    if (ops != 4) { return 10; }
+    var h = Holder { v: 1 };
+    if (h.v != 1) { return 11; }
+    return yield_field_and_call() - 9;
+}
+
+async fn compute(v: u32): u32 {
+    return yield(v);
+}
+
+async fn run_async(): u32 {
+    return await compute(10);
+}
+
+fn main(): i32 {
+    var sum: u32 = 0;
+    var it = Counter { cur: 1, end: 5 };
+    for (v in move it) {
+        sum += v;
+    }
+    let a = task::block_on(run_async());
+    if (sum != 10 || a != 11) { return 1; }
+    if (yield_array_index() != 0) { return 2; }
+    if (yield_ident_forms() != 0) { return 3; }
+    return 0;
+}

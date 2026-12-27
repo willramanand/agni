@@ -1,0 +1,20 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+fn each<T: Copy, F: FnMut(u32): T>(rule: &mut F, out: SliceMut<T>) {
+    for (at in 0..out.len()) {
+        out[at] = rule(1);
+    }
+}
+
+fn main() {
+    var sum: u32 = 0;
+    var rule = fn(value: u32): u32 {
+        sum += value;
+        return sum;
+    };
+    var out: u32[4] = [0; 4];
+    each(&mut rule, out[..]);
+    assert(out[3] == 4);
+}

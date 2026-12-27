@@ -1,0 +1,35 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+import std::time::{Duration, Instant};
+
+fn main(): i32 {
+    let t = Instant::now();
+    let d = Duration::from_millis(15);
+    let shifted = t + d;
+
+    if let back = shifted.checked_sub(d) {
+        if (back != t) { return 1; }
+    } else {
+        return 2;
+    }
+
+    if let same = t.checked_sub(Duration::from_secs(0)) {
+        if (same != t) { return 3; }
+    } else {
+        return 4;
+    }
+
+    // Duration exceeding u64::MAX nanoseconds (as_nanos() == null).
+    if let _bad = t.checked_sub(Duration::from_secs(18446744073709551615)) {
+        return 5;
+    }
+
+    // u64-nanos-representable duration (~584 years) exceeding monotonic uptime.
+    if let _bad = t.checked_sub(Duration::from_secs(18446744073)) {
+        return 6;
+    }
+
+    return 0;
+}

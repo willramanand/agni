@@ -1,0 +1,41 @@
+//@ mode: run
+//@ exit: 31
+module main;
+
+ref struct State {
+    n: i32;
+}
+
+fn bump(s: &mut State) {
+    s.n = s.n + 5;
+}
+
+fn apply_ref<ref S>(cb: fn(&mut S): void, s: &mut S) {
+    cb(s);
+}
+
+fn count_ref<ref S>(cb: fn(&mut S): void): i32 {
+    discard cb;
+    return 11;
+}
+
+struct Plain {
+    n: i32;
+}
+
+fn bump_plain(p: &mut Plain) {
+    p.n = p.n + 3;
+}
+
+fn count_plain<T>(cb: fn(&mut T): void): i32 {
+    discard cb;
+    return 13;
+}
+
+fn main(): i32 {
+    var st = State { n: 2 };
+    apply_ref(bump, &mut st);
+    let a = count_ref(bump);
+    let b = count_plain(bump_plain);
+    return st.n + a + b;
+}

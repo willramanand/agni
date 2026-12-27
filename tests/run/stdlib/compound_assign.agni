@@ -1,0 +1,30 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+import std::time::{Duration, Instant};
+
+fn main(): i32 {
+    let base = Instant::now();
+    var t = base;
+    let d1 = Duration::from_millis(40);
+    let d2 = Duration::from_nanos(750);
+
+    t += d1;
+    if (t.duration_since(base) != d1) { return 1; }
+
+    t += d2;
+    if (t.duration_since(base) != d1 + d2) { return 2; }
+
+    t -= d1;
+    if (t.duration_since(base) != d2) { return 3; }
+
+    t -= d2;
+    if (t != base) { return 4; }
+
+    t += Duration::from_secs(0);
+    t -= Duration::from_secs(0);
+    if (t != base) { return 5; }
+
+    return 0;
+}

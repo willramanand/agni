@@ -1,0 +1,21 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0213
+module main;
+
+ref struct State {
+    n: i32;
+}
+
+fn bump(s: &mut State) {
+    s.n = s.n + 1;
+}
+
+fn need_owned<S>(cb: fn(&mut S): void): i32 {
+    discard cb;
+    return 0;
+}
+
+fn main(): i32 {
+    return need_owned(bump);
+}

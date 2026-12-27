@@ -122,7 +122,7 @@ encodings and enforce the absence of message predicates.
 
 ## Starting point
 
-The [A7 replay](diagnostics-a7.md) tracks each original program through
+The [A7 replay](diagnostic-replay.md) tracks each original program through
 both JSON 1.2 commands and separates regression checks from the remaining
 acceptance criteria.
 

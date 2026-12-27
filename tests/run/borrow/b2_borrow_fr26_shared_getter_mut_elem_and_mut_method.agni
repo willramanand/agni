@@ -1,0 +1,34 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+ref struct Holder<ref T> {
+    item: T;
+}
+
+ref struct Wrapper<ref T> {
+    inner: Holder<T>;
+}
+
+fn Holder.value(): &T {
+    return &self.item;
+}
+
+mut fn Holder.value_mut(): &mut T {
+    return &mut self.item;
+}
+
+fn Wrapper.value(): &T {
+    return self.inner.value();
+}
+
+fn main(): i32 {
+    var owned = Holder<i32> { item: 1 };
+    *owned.value_mut() = 7;
+    assert(*owned.value() == 7);
+    let b: i32 = 0;
+    let h = Holder<&i32> { item: &b };
+    assert(**h.value() == 0);
+    let w = Wrapper<&i32> { inner: Holder<&i32> { item: &b } };
+    return **w.value();
+}

@@ -154,8 +154,7 @@ def validate_veyl(run, agni, packages, work, cli, record):
     record["installed"] = files_identity(prefix, INSTALLED)
     py = [sys.executable, "-I", "-B"]
     for compiler in (cli, installed):
-        for suite in ("test_veyl_sdk_free.py", "test_veyl_export.py"):
-            run([*py, agni / "tests" / suite, compiler], compiler=compiler)
+        run([*py, agni / "tests/integration/test_c_import_and_interop.py", compiler, "SdkFree", "Export"], compiler=compiler)
 
     producer = packages / SDK_PRODUCER
     require(producer.is_file(), f"missing Veyl SDK producer: {producer}")

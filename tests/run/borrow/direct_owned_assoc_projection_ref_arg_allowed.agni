@@ -1,0 +1,30 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+interface Program {
+    type Api;
+    mut fn bump(api: &mut Self::Api);
+}
+
+ref struct Game: Program {
+    count: &i32;
+}
+
+type Game::Api = i32;
+
+mut fn Game.bump(api: &mut i32) {
+    *api = *api + *self.count;
+}
+
+fn run_step<ref P: Program>(api: &mut P::Api, program: &mut P) {
+    program.bump(api);
+}
+
+fn main() {
+    let delta: i32 = 5;
+    var api: i32 = 2;
+    var game = Game { count: &delta };
+    run_step<Game>(&mut api, &mut game);
+    assert(api == 7);
+}

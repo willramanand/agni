@@ -1,0 +1,41 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+import std::time::{Duration, Instant};
+
+fn main(): i32 {
+    let t = Instant::now();
+    let zero = Duration::from_secs(0);
+    let d_ns = Duration::from_nanos(123);
+    let d_ms = Duration::from_millis(25);
+    let d_s = Duration::from_secs(2);
+
+    // Zero identity.
+    if (t + zero != t) { return 1; }
+    if (t - zero != t) { return 2; }
+
+    // Single additions and ordering.
+    let t_ns = t + d_ns;
+    if (!(t_ns > t) || !(t < t_ns)) { return 3; }
+    if (t_ns.duration_since(t) != d_ns) { return 4; }
+
+    let t_ms = t + d_ms;
+    if (!(t_ms > t_ns)) { return 5; }
+    if (t_ms.duration_since(t) != d_ms) { return 6; }
+
+    let t_s = t + d_s;
+    if (!(t_s > t_ms)) { return 7; }
+    if (t_s.duration_since(t) != d_s) { return 8; }
+
+    // Chained additions.
+    let t_chain = t + d_s + d_ms + d_ns;
+    if (t_chain.duration_since(t) != d_s + d_ms + d_ns) { return 9; }
+
+    // Subtractions and algebraic identities.
+    if ((t + d_ms) - d_ms != t) { return 10; }
+    if ((t + d_s) - d_ms != t + (d_s - d_ms)) { return 11; }
+    if ((t_chain - d_ns - d_ms - d_s) != t) { return 12; }
+
+    return 0;
+}

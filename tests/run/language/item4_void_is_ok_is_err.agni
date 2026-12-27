@@ -1,0 +1,47 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::result;
+
+enum Err { boom }
+
+fn f(fail: bool): void fails Err {
+    if (fail) {
+        return err(Err::boom);
+    }
+    return ok();
+}
+
+fn check_ok<T, E>(r: &Result<T, E>): bool {
+    match (r) {
+        ok(_) => {
+            return true;
+        }
+        err(_) => {
+            return false;
+        }
+    }
+}
+
+fn main(): i32 {
+    let r_ok = f(false);
+    let r_err = f(true);
+    let ok1 = r_ok.is_ok();
+    let err1 = r_ok.is_err();
+    let ok2 = r_err.is_ok();
+    let err2 = r_err.is_err();
+    let gen_ok = check_ok(&r_ok);
+    let gen_err = check_ok(&r_err);
+    let err_opt_ok = (move r_ok).err() == null;
+    let err_opt_err = (move r_err).err() != null;
+    let r_ok2 = f(false);
+    let temp_ok = r_ok2.is_ok();
+    discard r_ok2;
+    let r_err2 = f(true);
+    let temp_err = r_err2.is_err();
+    discard r_err2;
+    if (ok1 && !err1 && !ok2 && err2 && gen_ok && !gen_err && err_opt_ok && err_opt_err && temp_ok && temp_err) {
+        return 0;
+    }
+    return 1;
+}

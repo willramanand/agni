@@ -1,0 +1,24 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+import std::ops;
+import std::time::{Duration, Instant};
+
+fn advance<T: ops::Add<Duration> + ops::Sub<Duration> + Copy>(x: T, d: Duration): T {
+    return x + d;
+}
+
+fn rewind<T: ops::Add<Duration> + ops::Sub<Duration> + Copy>(x: T, d: Duration): T {
+    return x - d;
+}
+
+fn main(): i32 {
+    let t = Instant::now();
+    let d = Duration::from_millis(33);
+    let t2 = advance(t, d);
+    if (t2.duration_since(t) != d) { return 1; }
+    let t3 = rewind(t2, d);
+    if (t3 != t) { return 2; }
+    return 0;
+}

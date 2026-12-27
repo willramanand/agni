@@ -1,0 +1,26 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102 requires a value type
+module main;
+
+enum Err { boom }
+
+fn bind_ok<T, E>(r: &Result<T, E>): bool {
+    match (r) {
+        ok(v) => {
+            discard v;
+            return true;
+        }
+        err(_) => {
+            return false;
+        }
+    }
+}
+
+fn main(): i32 {
+    let r: Result<void, Err> = ok();
+    if (bind_ok(&r)) {
+        return 0;
+    }
+    return 1;
+}

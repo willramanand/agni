@@ -1,0 +1,19 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0301
+module main;
+
+import std::result;
+
+enum Problem {
+    broken,
+}
+
+fn work(): Result<void, Problem> {
+    return ok();
+}
+
+fn main() {
+    let r = work();
+    assert(r.is_ok());
+}

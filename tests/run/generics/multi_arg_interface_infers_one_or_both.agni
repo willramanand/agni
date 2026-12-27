@@ -1,0 +1,37 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+interface Map<K, V> {
+    fn get(key: K): V;
+}
+
+struct IntMap: Map<i32, bool> {}
+
+fn IntMap.get(key: i32): bool {
+    return key == 7;
+}
+
+fn check_both<K, V, P: Map<K, V>>(m: &P) {
+    discard m;
+}
+
+fn check_val<V, P: Map<i32, V>>(m: &P): V {
+    return m.get(7);
+}
+
+interface Tag<K, V> {}
+struct MultiTag: Tag<i32, bool>, Tag<u32, i32> {}
+
+fn only_i32_val<V, P: Tag<i32, V>>(t: &P) {
+    discard t;
+}
+
+fn main() {
+    let m = IntMap {};
+    check_both(&m);
+    assert(check_val(&m));
+
+    let t = MultiTag {};
+    only_i32_val(&t);
+}

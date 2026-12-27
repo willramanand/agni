@@ -1,0 +1,41 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+struct List {
+    items: u32;
+}
+
+struct Triple {
+    a: List;
+    b: List;
+    c: List;
+}
+
+fn List.each<F: FnMut(u32): void>(body: F) {
+    var call = move body;
+    call(self.items);
+}
+
+fn read_only(pair: &Triple): u32 {
+    var acc: u32 = 0;
+    pair.a.each(fn(v: u32) {
+        acc += v + pair.b.items;
+    });
+    return acc;
+}
+
+fn main(): i32 {
+    var t: Triple = { a: { items: 7 }, b: { items: 3 }, c: { items: 1 } };
+    let sum = read_only(&t);
+    t.a.each(fn(v: u32) {
+        t.c.items += v + t.b.items;
+    });
+    if (sum != 10) {
+        return 1;
+    }
+    if (t.c.items != 11) {
+        return 2;
+    }
+    return 0;
+}

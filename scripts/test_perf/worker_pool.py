@@ -38,6 +38,9 @@ class WorkerRequest:
     path: str = "fixture.agni"
     target: str = ""
     stage: str = "borrow"
+    language: str = ""
+    deny_warnings: bool = False
+    strict_build: bool = False
     crash_after_began: bool = False
 
 
@@ -75,6 +78,12 @@ def encode_run_payload(req: WorkerRequest, generation: int) -> bytes:
         f"stage={req.stage}",
         f"source_len={len(req.source)}",
     ]
+    if req.language:
+        lines.append(f"language={req.language}")
+    if req.deny_warnings:
+        lines.append("deny_warnings=1")
+    if req.strict_build:
+        lines.append("strict_build=1")
     if req.crash_after_began:
         lines.append("crash_after_began=1")
     header = ("\n".join(lines) + "\n\n").encode("utf-8")

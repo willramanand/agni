@@ -1,0 +1,311 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+import std::atomic::Atomic;
+import std::collection::small_list::SmallList;
+import std::collection::small_list::SpillError;
+import std::memory::alloc_ref::AllocRef;
+import std::memory::core::AllocError;
+import std::memory::core::Heap;
+import std::memory::core as memory_core;
+import std::memory::testing::Counting;
+import std::memory::testing::Failing;
+import std::sync::AtomicShared;
+
+static DROP_COUNT: Atomic<u64> = Atomic::new(0);
+static DROP_LOG: Atomic<u64> = Atomic::new(0);
+static ID_MASK_DROPPED: Atomic<u64> = Atomic::new(0);
+static ID_DOUBLE_DROP: Atomic<u64> = Atomic::new(0);
+static LINEAR_CONSUMED: Atomic<u64> = Atomic::new(0);
+static LINEAR_MASK: Atomic<u64> = Atomic::new(0);
+static LINEAR_DOUBLE: Atomic<u64> = Atomic::new(0);
+
+fn reset_tracking() {
+    DROP_COUNT.store(0);
+    DROP_LOG.store(0);
+    ID_MASK_DROPPED.store(0);
+    ID_DOUBLE_DROP.store(0);
+    LINEAR_CONSUMED.store(0);
+    LINEAR_MASK.store(0);
+    LINEAR_DOUBLE.store(0);
+}
+
+struct MoveOnly {
+    id: u64;
+}
+
+fn MoveOnly::new(id: u64): Self {
+    return MoveOnly { id: id };
+}
+
+drop fn MoveOnly(self: &mut MoveOnly) {
+    assert(self.id < 64, "MoveOnly id out of bitmask range");
+    let bit = (1 as u64) << self.id;
+    let prev = ID_MASK_DROPPED.fetch_or_explicit(bit, .relaxed);
+    if ((prev & bit) != 0) {
+        ID_DOUBLE_DROP.store(1);
+    }
+    let cur = DROP_LOG.load();
+    DROP_LOG.store(cur *% 100 +% self.id);
+    discard DROP_COUNT.fetch_add_wrapping(1);
+}
+
+linear struct LinearToken {
+    id: u64;
+}
+
+fn LinearToken::new(id: u64): Self {
+    return LinearToken { id: id };
+}
+
+move fn LinearToken.consume(): u64 {
+    let out = self.id;
+    assert(out < 64, "LinearToken id out of bitmask range");
+    let bit = (1 as u64) << out;
+    let prev = LINEAR_MASK.fetch_or_explicit(bit, .relaxed);
+    if ((prev & bit) != 0) {
+        LINEAR_DOUBLE.store(1);
+    }
+    discard LINEAR_CONSUMED.fetch_add_wrapping(1);
+    var spent = memory_core::Uninit<LinearToken>::new();
+    unsafe {
+        spent.write(move self);
+    }
+    return out;
+}
+
+fn is_oom(e: AllocError): bool {
+    return match e {
+        .out_of_memory => true,
+        _ => false,
+    };
+}
+
+fn ptr_addr(p: const MoveOnly*): usize {
+    unsafe {
+        return memory_core::transmute<usize>(p);
+    }
+}
+
+fn bounce_list(list: SmallList<MoveOnly, 4>, expected_ptr: usize): SmallList<MoveOnly, 4> {
+    let cur_ptr = ptr_addr(list.as_slice().as_ptr());
+    assert(cur_ptr == expected_ptr, "heap pointer changed across move-by-value call");
+    return list;
+}
+
+fn test_inline_zero_alloc_spill_move_and_drop_order() {
+    reset_tracking();
+    let counter = AtomicShared::new(Counting::new(Heap {}));
+    let alloc = AllocRef::shared(counter.clone());
+    {
+        var list = SmallList<MoveOnly, 4>::using(move alloc);
+        var i: u64 = 1;
+        while (i <= 4) {
+            list.push(MoveOnly::new(i));
+            i += 1;
+        }
+        assert(!list.is_spilled(), "must remain inline at N=4");
+        assert(list.capacity() == 4, "capacity == 4 while inline");
+        assert(counter.get().allocations() == 0, "zero allocations while inline");
+        assert(counter.get().live_blocks() == 0, "zero live blocks while inline");
+        assert(counter.get().live_bytes() == 0, "zero live bytes while inline");
+
+        // Inline move before spill.
+        var moved_inline = move list;
+        assert(!moved_inline.is_spilled(), "still inline after move");
+        assert(moved_inline.len() == 4, "len 4 after inline move");
+        assert(moved_inline[0].id == 1 && moved_inline[3].id == 4, "inline values intact after move");
+
+        // Spill at N+1.
+        moved_inline.push(MoveOnly::new(5));
+        assert(moved_inline.is_spilled(), "must spill at N+1");
+        assert(moved_inline.capacity() > 4, "capacity > 4 after spill");
+        assert(counter.get().allocations() == 1, "exactly one alloc on spill");
+        assert(counter.get().live_blocks() == 1, "one live block after spill");
+
+        let heap_addr = ptr_addr(moved_inline.as_slice().as_ptr());
+        var moved_spilled = move moved_inline;
+        assert(moved_spilled.is_spilled(), "still spilled after move");
+        assert(ptr_addr(moved_spilled.as_slice().as_ptr()) == heap_addr, "heap pointer stable on local move");
+
+        var bounced = bounce_list(move moved_spilled, heap_addr);
+        assert(ptr_addr(bounced.as_slice().as_ptr()) == heap_addr, "heap pointer stable after return move");
+        assert(bounced.len() == 5, "len 5 after move");
+        assert(
+            bounced[0].id == 1 && bounced[1].id == 2 && bounced[2].id == 3 && bounced[3].id == 4 && bounced[4].id == 5,
+            "order intact"
+        );
+        assert(counter.get().live_blocks() == 1, "still one live block");
+        assert(DROP_COUNT.load() == 0, "no drops before scope exit");
+    }
+    assert(counter.get().live_blocks() == 0, "zero live blocks after drop");
+    assert(counter.get().live_bytes() == 0, "zero live bytes after drop");
+    assert(DROP_COUNT.load() == 5, "exact drop count == 5");
+    assert(ID_DOUBLE_DROP.load() == 0, "zero double drops");
+    assert(DROP_LOG.load() == 102030405, "exact drop order [1,2,3,4,5]");
+}
+
+fn test_oom_during_spill_preserves_inline_and_returns_move_only() {
+    reset_tracking();
+    let failing = AtomicShared::new(Failing::new(Counting::new(Heap {}), 0));
+    let alloc = AllocRef::shared(failing.clone());
+    {
+        var list = SmallList<MoveOnly, 4>::using(move alloc);
+        list.push(MoveOnly::new(11));
+        list.push(MoveOnly::new(12));
+        list.push(MoveOnly::new(13));
+        list.push(MoveOnly::new(14));
+        assert(!list.is_spilled(), "inline before spill");
+        assert(failing.get().requests() == 0, "no alloc request yet");
+
+        match list.try_push_returning(MoveOnly::new(55)) {
+            ok() => assert(false, "expected OOM on spill"),
+            err(e) => {
+                assert(is_oom(e.error), "expected out_of_memory");
+                assert(e.value.id == 55, "recovered id == 55");
+                assert(DROP_COUNT.load() == 0, "OOM must not drop value");
+                assert(!list.is_spilled(), "list stays inline after OOM spill");
+                assert(list.len() == 4, "list len unchanged");
+                assert(
+                    list[0].id == 11 && list[1].id == 12 && list[2].id == 13 && list[3].id == 14,
+                    "inline elements untouched"
+                );
+                assert(failing.get().inner().live_blocks() == 0, "no leaked blocks on OOM spill");
+            },
+        }
+        assert(DROP_COUNT.load() == 1, "recovered value dropped once");
+        assert(ID_DOUBLE_DROP.load() == 0, "no double drop");
+    }
+    assert(failing.get().inner().live_blocks() == 0, "zero live blocks at end");
+    assert(DROP_COUNT.load() == 5, "total drops == 5");
+    assert(ID_DOUBLE_DROP.load() == 0, "zero double drops total");
+    assert(DROP_LOG.load() == 5511121314, "drop order [55, 11, 12, 13, 14]");
+}
+
+fn test_oom_during_spill_linear_token() {
+    reset_tracking();
+    let failing = AtomicShared::new(Failing::new(Counting::new(Heap {}), 0));
+    let alloc = AllocRef::shared(failing.clone());
+    var list = SmallList<LinearToken, 2>::using(move alloc);
+    match list.try_push_returning(LinearToken::new(1)) {
+        ok() => {},
+        err(e) => {
+            assert(false, "inline push 1 failed");
+            discard (move e).into_value().consume();
+        },
+    }
+    match list.try_push_returning(LinearToken::new(2)) {
+        ok() => {},
+        err(e) => {
+            assert(false, "inline push 2 failed");
+            discard (move e).into_value().consume();
+        },
+    }
+    match list.try_push_returning(LinearToken::new(3)) {
+        ok() => assert(false, "expected OOM on linear spill"),
+        err(e) => {
+            assert(is_oom(e.error), "expected out_of_memory for linear spill");
+            let id = (move e).into_value().consume();
+            assert(id == 3, "recovered linear id == 3");
+        },
+    }
+    assert(!list.is_spilled(), "linear list stayed inline");
+    assert(list.len() == 2, "linear list len == 2");
+    if let tok = list.pop() {
+        assert((move tok).consume() == 2, "popped 2");
+    } else {
+        assert(false, "expected 2");
+    }
+    if let tok = list.pop() {
+        assert((move tok).consume() == 1, "popped 1");
+    } else {
+        assert(false, "expected 1");
+    }
+    (move list).destroy_empty();
+    assert(LINEAR_CONSUMED.load() == 3, "all 3 linear tokens consumed");
+    assert(LINEAR_DOUBLE.load() == 0, "zero linear double consume");
+    assert(LINEAR_MASK.load() == (((1 as u64) << 1) | ((1 as u64) << 2) | ((1 as u64) << 3)), "exact linear ids");
+    assert(failing.get().inner().live_blocks() == 0, "zero live blocks");
+}
+
+fn test_oom_during_realloc_preserves_spilled_elements() {
+    reset_tracking();
+    let failing = AtomicShared::new(Failing::new(Counting::new(Heap {}), 1));
+    let alloc = AllocRef::shared(failing.clone());
+    {
+        var list = SmallList<MoveOnly, 4>::using(move alloc);
+        var i: u64 = 1;
+        while (i <= 4) {
+            list.push(MoveOnly::new(i));
+            i += 1;
+        }
+        // Spill succeeds (request 0).
+        list.push(MoveOnly::new(5));
+        assert(list.is_spilled(), "spilled after 5th");
+        let cap = list.capacity();
+        while (list.len() < cap) {
+            let next_id = (list.len() as u64) + 1;
+            list.push(MoveOnly::new(next_id));
+        }
+        let prev_len = list.len();
+        let prev_ptr = ptr_addr(list.as_slice().as_ptr());
+        // Realloc fails (request 1).
+        match list.try_push_returning(MoveOnly::new(60)) {
+            ok() => assert(false, "expected OOM on realloc"),
+            err(e) => {
+                assert(is_oom(e.error), "expected OOM error");
+                assert(e.value.id == 60, "recovered value 60");
+                assert(DROP_COUNT.load() == 0, "no drop on realloc OOM");
+                assert(list.len() == prev_len, "len unchanged on realloc OOM");
+                assert(list.capacity() == cap, "capacity unchanged on realloc OOM");
+                assert(ptr_addr(list.as_slice().as_ptr()) == prev_ptr, "old heap block retained");
+                var j: usize = 0;
+                while (j < prev_len) {
+                    assert(list[j].id == (j as u64) + 1, "spilled element intact");
+                    j += 1;
+                }
+                assert(failing.get().inner().live_blocks() == 1, "exactly one live heap block");
+            },
+        }
+        assert(DROP_COUNT.load() == 1, "recovered 60 dropped once");
+        assert(ID_DOUBLE_DROP.load() == 0, "no double drop");
+    }
+    assert(failing.get().inner().live_blocks() == 0, "zero live blocks after drop");
+    assert(failing.get().inner().live_bytes() == 0, "zero live bytes after drop");
+    assert(DROP_COUNT.load() == 9, "expected 1 + 8 drops");
+    assert(ID_DOUBLE_DROP.load() == 0, "zero double drops total");
+}
+
+fn test_truncate_and_clear_drop_order() {
+    reset_tracking();
+    let counter = AtomicShared::new(Counting::new(Heap {}));
+    let alloc = AllocRef::shared(counter.clone());
+    {
+        var list = SmallList<MoveOnly, 2>::using(move alloc);
+        list.push(MoveOnly::new(10));
+        list.push(MoveOnly::new(20));
+        list.push(MoveOnly::new(30));
+        list.push(MoveOnly::new(40));
+        assert(list.is_spilled(), "spilled");
+        list.truncate(2);
+        assert(DROP_COUNT.load() == 2, "truncate dropped 2");
+        assert(DROP_LOG.load() == 3040, "truncate dropped [30, 40]");
+        list.clear();
+        assert(DROP_COUNT.load() == 4, "clear dropped remaining 2");
+        assert(DROP_LOG.load() == 30401020, "clear dropped [10, 20]");
+        list.shrink_to_fit();
+        assert(!list.is_spilled(), "back inline after shrink_to_fit");
+        assert(counter.get().live_blocks() == 0, "heap freed by shrink_to_fit");
+    }
+    assert(DROP_COUNT.load() == 4, "no extra drops on scope exit");
+    assert(counter.get().live_blocks() == 0, "no leaked blocks");
+}
+
+fn main() {
+    test_inline_zero_alloc_spill_move_and_drop_order();
+    test_oom_during_spill_preserves_inline_and_returns_move_only();
+    test_oom_during_spill_linear_token();
+    test_oom_during_realloc_preserves_spilled_elements();
+    test_truncate_and_clear_drop_order();
+}

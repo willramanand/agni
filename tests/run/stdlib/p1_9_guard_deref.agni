@@ -1,0 +1,52 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+
+import std::sync::mutex::Mutex;
+import std::sync::rwlock::RwLock;
+
+struct Counter {
+    pub count: i32;
+    pub label: i32;
+}
+fn Counter.total(): i32 {
+    return self.count + self.label;
+}
+mut fn Counter.inc(delta: i32) {
+    self.count += delta;
+}
+
+fn main(): i32 {
+    let m = Mutex::new(Counter { count: 10, label: 5 });
+    {
+        var g = m.lock();
+        if (g.count != 10 || g.total() != 15) { return 1; }
+        g.count += 5;
+        g.inc(3);
+        if (g.get().count != 18) { return 2; }
+        g.get_mut().label = 2;
+    }
+    {
+        let g2 = m.lock();
+        if (g2.total() != 20) { return 3; }
+    }
+
+    let rw = RwLock::new(Counter { count: 100, label: 7 });
+    {
+        let rg = rw.read();
+        if (rg.count != 100 || rg.total() != 107 || rg.get().count != 100) { return 4; }
+    }
+    {
+        var wg = rw.write();
+        wg.count += 10;
+        wg.inc(5);
+        wg.get_mut().label = 8;
+        if (wg.total() != 123) { return 5; }
+    }
+    {
+        let rg2 = rw.read();
+        if (rg2.count != 115 || rg2.label != 8) { return 6; }
+    }
+    return 0;
+}

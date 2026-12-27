@@ -1,0 +1,35 @@
+//@ mode: run
+//@ exit: 12
+module main;
+
+interface Carrier {
+    fn room(): usize;
+}
+
+interface Set {}
+
+struct Server<T: Carrier, S: Set> {
+    carrier: T;
+    set: S;
+}
+
+struct Numbers: Set {
+    v: i32;
+}
+
+struct Room: Carrier {
+    cap: usize;
+}
+
+fn Room.room(): usize {
+    return self.cap;
+}
+
+struct Game<T: Carrier> {
+    server: Server<T, Numbers>;
+}
+
+fn main(): i32 {
+    let g = Game<Room> { server: Server<Room, Numbers> { carrier: Room { cap: 7 }, set: Numbers { v: 5 } } };
+    return (g.server.carrier.room() as i32) + g.server.set.v;
+}

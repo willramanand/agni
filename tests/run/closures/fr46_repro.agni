@@ -1,0 +1,52 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+struct List {
+    items: u32;
+}
+
+struct Pair {
+    a: List;
+    b: List;
+}
+
+fn List.each<F: FnMut(u32): void>(body: F) {
+    var call = move body;
+    call(self.items);
+}
+
+mut fn List.push(value: u32) {
+    self.items += value;
+}
+
+fn owned(): u32 {
+    var pair: Pair = { a: { items: 10 }, b: { items: 2 } };
+    pair.a.each(
+        fn(value: u32) {
+            pair.b.push(value);
+        }
+    );
+    return pair.b.items;
+}
+
+fn through_reference(pair: &mut Pair) {
+    pair.a.each(
+        fn(value: u32) {
+            pair.b.push(value);
+        }
+    );
+}
+
+fn main(): i32 {
+    let r1 = owned();
+    var p: Pair = { a: { items: 20 }, b: { items: 3 } };
+    through_reference(&mut p);
+    if (r1 != 12) {
+        return 1;
+    }
+    if (p.b.items != 23) {
+        return 2;
+    }
+    return 0;
+}

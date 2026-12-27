@@ -1,0 +1,34 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::hint;
+import std::math;
+
+fn narrow(bits: u64): f32 {
+    return hint::black_box(f64::from_bits(bits)) as f32;
+}
+
+fn narrow_ieee(bits: u64): f32 {
+    return hint::black_box(f64::from_bits(bits)).to_f32_ieee();
+}
+
+fn main(): i32 {
+    assert(narrow(0x7FF0_0000_0000_0000).to_bits() == 0x7F80_0000, "pos inf converts");
+    assert(narrow(0xFFF0_0000_0000_0000).to_bits() == 0xFF80_0000, "neg inf converts");
+    assert(narrow(0x7FF8_0000_0000_0000).is_nan(), "NaN converts");
+    // One step above FLT_MAX: IEEE round-to-nearest-even yields FLT_MAX (0x7F7F_FFFF).
+    assert(narrow(0x47EF_FFFF_E000_0001).to_bits() == 0x7F7F_FFFF, "rounds to FLT_MAX");
+    // Largest f64 strictly below the tie midpoint 0x47EF_FFFF_F000_0000.
+    assert(narrow(0x47EF_FFFF_EFFF_FFFF).to_bits() == 0x7F7F_FFFF, "just below tie rounds to FLT_MAX");
+    assert(narrow(0xC7EF_FFFF_EFFF_FFFF).to_bits() == 0xFF7F_FFFF, "neg just below tie rounds to -FLT_MAX");
+
+    // Non-trapping IEEE narrowing at and beyond the tie midpoint.
+    assert(narrow_ieee(0x47EF_FFFF_E000_0001).to_bits() == 0x7F7F_FFFF, "ieee rounds to FLT_MAX");
+    assert(narrow_ieee(0x47EF_FFFF_F000_0000).to_bits() == 0x7F80_0000, "ieee tie overflows to +inf");
+    assert(narrow_ieee(0xC7EF_FFFF_F000_0000).to_bits() == 0xFF80_0000, "ieee neg tie overflows to -inf");
+    assert(narrow_ieee(0x7FF0_0000_0000_0000).to_bits() == 0x7F80_0000, "ieee +inf");
+    assert(narrow_ieee(0xFFF0_0000_0000_0000).to_bits() == 0xFF80_0000, "ieee -inf");
+    assert(narrow_ieee(0x7FF8_0000_0000_0000).is_nan(), "ieee NaN");
+    assert(narrow_ieee(0x8000_0000_0000_0000).to_bits() == 0x8000_0000, "ieee -0.0");
+    return 0;
+}

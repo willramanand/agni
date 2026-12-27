@@ -1,0 +1,31 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::result;
+
+enum Low { bad }
+enum High { wrapped { cause: Low }, fallback }
+
+fn f(fail: bool): void fails Low {
+    if (fail) {
+        return err(Low::bad);
+    }
+    return ok();
+}
+
+fn main(): i32 {
+    let a = f(false).map_err(fn(e: Low): High => High::wrapped { cause: e });
+    let b = f(true).map_err(fn(e: Low): High => High::wrapped { cause: e });
+    let c = f(false).or_err(High::fallback);
+    let d = f(true).or_err(High::fallback);
+    let ok_all = a.is_ok() && b.is_err() && c.is_ok() && d.is_err();
+    let a_err = (move a).err() == null;
+    let b_err = (move b).err() != null;
+    let c_err = (move c).err() == null;
+    let d_err = (move d).err() != null;
+    let err_all = a_err && b_err && c_err && d_err;
+    if (ok_all && err_all) {
+        return 0;
+    }
+    return 1;
+}

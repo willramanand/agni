@@ -1,0 +1,10 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102
+//@ no-error: E9000
+module main;
+fn same_ref<ref T>(v: T): T { return move v; }
+fn main() {
+    let x: u64 = 4;
+    assert(same_ref(&x) == 4);
+}

@@ -724,23 +724,23 @@ agni_host_core(agni-verdict-dependency-tests)
 add_test(NAME verdict-dependencies COMMAND agni-verdict-dependency-tests)
 set_tests_properties(verdict-dependencies PROPERTIES LABELS fast)
 
-add_executable(agni-p05-generics-tests tests/partition/GenericsPartitionTests.cpp)
-target_link_libraries(agni-p05-generics-tests PRIVATE agni_partition agni_frontend agni_cache_key)
-agni_host_core(agni-p05-generics-tests)
+add_executable(agni-generics-partition-tests tests/partition/GenericsPartitionTests.cpp)
+target_link_libraries(agni-generics-partition-tests PRIVATE agni_partition agni_frontend agni_cache_key)
+agni_host_core(agni-generics-partition-tests)
 if(WIN32)
-  target_link_options(agni-p05-generics-tests PRIVATE "LINKER:/STACK:8388608")
+  target_link_options(agni-generics-partition-tests PRIVATE "LINKER:/STACK:8388608")
 endif()
-add_test(NAME p05-generics-unit-tests COMMAND agni-p05-generics-tests)
-set_tests_properties(p05-generics-unit-tests PROPERTIES LABELS fast)
+add_test(NAME generics-partition-tests COMMAND agni-generics-partition-tests)
+set_tests_properties(generics-partition-tests PROPERTIES LABELS fast)
 
-add_executable(agni-p07-lowering-query-tests tests/partition/LoweringQueryTests.cpp)
-target_link_libraries(agni-p07-lowering-query-tests PRIVATE agni_partition_policy agni_llvm agni_frontend agni_noop)
-agni_host_core(agni-p07-lowering-query-tests)
+add_executable(agni-lowering-query-tests tests/partition/LoweringQueryTests.cpp)
+target_link_libraries(agni-lowering-query-tests PRIVATE agni_partition_policy agni_llvm agni_frontend agni_noop)
+agni_host_core(agni-lowering-query-tests)
 if(WIN32)
-  target_link_options(agni-p07-lowering-query-tests PRIVATE "LINKER:/STACK:8388608")
+  target_link_options(agni-lowering-query-tests PRIVATE "LINKER:/STACK:8388608")
 endif()
-add_test(NAME p07-lowering-query-tests COMMAND agni-p07-lowering-query-tests)
-set_tests_properties(p07-lowering-query-tests PROPERTIES LABELS fast)
+add_test(NAME lowering-query-tests COMMAND agni-lowering-query-tests)
+set_tests_properties(lowering-query-tests PROPERTIES LABELS fast)
 
 add_executable(agni-stdlib-eligibility-tests tests/cache/StdlibEligibilityTests.cpp)
 target_link_libraries(agni-stdlib-eligibility-tests PRIVATE agni_codegen)
@@ -788,14 +788,14 @@ target_link_libraries(agni-snapshot-format-tests PRIVATE agni_frontend agni_noop
 agni_host_core(agni-snapshot-format-tests)
 add_test(NAME snapshot-format COMMAND agni-snapshot-format-tests)
 
-add_executable(agni-p06-snapshot-dag-tests tests/cache/PackageDagTests.cpp)
-target_link_libraries(agni-p06-snapshot-dag-tests PRIVATE agni_frontend agni_noop)
-agni_host_core(agni-p06-snapshot-dag-tests)
+add_executable(agni-package-dag-tests tests/cache/PackageDagTests.cpp)
+target_link_libraries(agni-package-dag-tests PRIVATE agni_frontend agni_noop)
+agni_host_core(agni-package-dag-tests)
 if(WIN32)
-  target_link_options(agni-p06-snapshot-dag-tests PRIVATE "LINKER:/STACK:8388608")
+  target_link_options(agni-package-dag-tests PRIVATE "LINKER:/STACK:8388608")
 endif()
-add_test(NAME p06-snapshot-dag-tests COMMAND agni-p06-snapshot-dag-tests)
-set_tests_properties(p06-snapshot-dag-tests PROPERTIES LABELS fast)
+add_test(NAME package-dag-tests COMMAND agni-package-dag-tests)
+set_tests_properties(package-dag-tests PROPERTIES LABELS fast)
 
 add_executable(agni-check-manifest-tests tests/CheckManifestTests.cpp)
 target_link_libraries(agni-check-manifest-tests PRIVATE agni_frontend agni_cache_key)
@@ -845,18 +845,12 @@ add_test(NAME layout-vs-llvm COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT
 add_test(NAME ergonomics-corpus COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ergonomics.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-ergonomics-work" "${AGNI_CLANG}")
 set_tests_properties(ergonomics-corpus PROPERTIES LABELS fast)
-# L-DX.10 checks the language review scenarios without executing their programs.
 add_test(NAME ergonomics-scenarios COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scenarios.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-scenarios-work")
 set_tests_properties(ergonomics-scenarios PROPERTIES LABELS fast)
-add_test(NAME ergonomics-s09-lowering COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scenarios.py"
-  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-s09-work" --lower-s09)
-set_tests_properties(ergonomics-s09-lowering PROPERTIES LABELS fast)
-# R4d d5 dogfood (docs/history.md#r4-foundations d5): history.md#generics-borrowing paper code
-# as programs, each built O0 + O2, run, stdout checked against tests/r4_paper/<name>.expected.
-add_test(NAME r4-paper COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_r4_paper.py"
-  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-r4-paper-work")
-set_tests_properties(r4-paper PROPERTIES LABELS fast)
+add_test(NAME ergonomics-lowering COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_scenarios.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-lowering-work" --lower-s09)
+set_tests_properties(ergonomics-lowering PROPERTIES LABELS fast)
 # H1.1 debug info (tests/test_debugger.py): code equal none vs lines, remap, lldb in fast;
 # gdb / cdb under label debugger-ext (D292: gates.ps1 G11, excluded from G3 / G4; missing = FAIL).
 get_filename_component(AGNI_DEBUG_LLVM_BIN "${AGNI_CLANG}" DIRECTORY)
@@ -878,12 +872,7 @@ else()
   set(AGNI_EXT_DEBUGGER gdb)
   set(AGNI_EXT_DEBUGGER_PATH "${AGNI_GDB}")
 endif()
-add_test(NAME aggregate-lifetimes COMMAND "${Python3_EXECUTABLE}" -I
-  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_aggregate_lifetimes.py" "$<TARGET_FILE:agni>")
-set_tests_properties(aggregate-lifetimes PROPERTIES LABELS fast TIMEOUT 300)
-# H1.5 slices 5a (Windows) + 5b (Linux): --sanitize=address (D84 report, D510 PATH DLL, D509
-# slot, D508 errors). The ASan report symbolizes with the llvm-symbolizer path baked into the
-# ASan runtime variants (D514; empty argument = none baked).
+# AddressSanitizer checks: reports, DLL search path, cache slot, error handling.
 add_test(NAME sanitize-address COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_sanitizers.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-sanitize-address" "${AGNI_BAKED_SYMBOLIZER}")
 set_tests_properties(sanitize-address PROPERTIES LABELS fast TIMEOUT 300)
@@ -990,7 +979,7 @@ endif()
 if(WIN32 AND NOT AGNI_FUZZ)
   # Each executable running frontend code reserves the 8 MiB main stack (src/Stack.hpp).
   set(AGNI_STACK_CHECKED agni_bootstrap agni agni-fuzz-formatter-inject agni-type-tests agni-target-tests
-      agni-summary-tests agni-panic-graph-tests agni-verdict-dependency-tests agni-p05-generics-tests agni-p07-lowering-query-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-daemon-budget-tests agni-program-tables-tests agni-snapshot-format-tests agni-p06-snapshot-dag-tests agni-test-session-tests agni-test-worker
+      agni-summary-tests agni-panic-graph-tests agni-verdict-dependency-tests agni-generics-partition-tests agni-lowering-query-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-daemon-budget-tests agni-program-tables-tests agni-snapshot-format-tests agni-package-dag-tests agni-test-session-tests agni-test-worker
       agni-syntax-codec-wire-tests agni-ast-codec-tests agni-ir-failure-tests agni-lowering-tests agni-ir-builder-tests agni-llvm-smoke agni-llvm-sink-tests agni-layout-probe)
   foreach(stage IN LISTS AGNI_FUZZ_STAGES)
     list(APPEND AGNI_STACK_CHECKED agni-fuzz-${stage})
@@ -1003,6 +992,5 @@ endif()
 add_test(NAME lowering-escapes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_lowering_escapes.py" "${CMAKE_CURRENT_SOURCE_DIR}/src/lowering")
 add_test(NAME lowering-escapes-selftest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lowering_escapes.py")
 add_test(NAME cpp-source-tests COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cpp_source.py")
-add_test(NAME arch-generator-schema COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_arch_generator.py")
 add_test(NAME compiler-graph-tests COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_compiler_graph.py")
-set_tests_properties(lowering-escapes-selftest cpp-source-tests arch-generator-schema compiler-graph-tests PROPERTIES LABELS fast)
+set_tests_properties(lowering-escapes-selftest cpp-source-tests compiler-graph-tests PROPERTIES LABELS fast)

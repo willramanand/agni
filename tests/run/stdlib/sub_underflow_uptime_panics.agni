@@ -1,0 +1,11 @@
+//@ mode: run
+//@ also-release: true
+//@ expect-panic: true
+module main;
+import std::time::{Duration, Instant};
+
+fn main(): i32 {
+    let t = Instant::now();
+    let _bad = t - Duration::from_secs(18446744073);
+    return 0;
+}

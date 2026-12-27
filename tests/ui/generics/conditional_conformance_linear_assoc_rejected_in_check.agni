@@ -1,0 +1,28 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0126
+//@ no-error: E9000
+//@ message: View
+//@ message: Program
+module main;
+
+interface Tag {}
+
+linear struct Handle: Tag {
+    id: i32;
+}
+
+interface Program {
+    type View;
+}
+
+struct Box<linear T> {
+    v: T;
+}
+
+Box<T: Tag> impl Program;
+type Box::View = T;
+
+fn main(): i32 {
+    return 0;
+}

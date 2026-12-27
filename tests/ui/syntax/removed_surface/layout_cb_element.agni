@@ -1,0 +1,7 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0801 cb_element
+module main;
+@layout::cb_element
+c struct Buf { v: u32; }
+fn main(): i32 { return 0; }

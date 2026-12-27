@@ -71,7 +71,7 @@ def sources(root):
                 if name.endswith(".json") and rel.startswith(("tests/vectors/", "tests/fixtures/")):
                     continue
                 # The self-test deliberately embeds unresolved references and fixture data.
-                if rel not in (LEDGER, "tests/test_rationale.py"):
+                if rel not in (LEDGER, "tests/integration/test_docs_and_tooling.py"):
                     yield rel
 
 

@@ -51,7 +51,7 @@ Outputs:
 
 ## 3. Verification
 
-- [tests/test_l5_4_contract_cards.py](../../tests/test_l5_4_contract_cards.py): verifies 100%
+- [tests/test_l5_4_contract_cards.py](../../tests/integration/test_modules_and_stdlib.py): verifies 100%
   `pub fn` contract coverage in JSON and HTML, golden expectations for 10 representative `pub fn`s
   (both allocating and non-allocating constructors), LSP hover cards, and `--check-conventions`
   rejections vs clean passes.

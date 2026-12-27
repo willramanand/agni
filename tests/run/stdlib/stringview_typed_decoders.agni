@@ -1,0 +1,73 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::toml::typed as toml;
+import std::json::typed as json;
+import std::xml::typed as xml;
+import std::csv;
+import std::serial;
+import std::string::String;
+import std::string::StringView;
+
+@serial::DenyUnknown
+struct Cfg: toml::Decode, json::Decode {
+    @toml::Rename { name: "port_num" }
+    @json::Rename { name: "port_num" }
+    pub port: i64;
+    pub label: String;
+}
+
+@xml::Root { name: "user" }
+@serial::DenyUnknown
+struct UserXml: xml::Decode, xml::Encode {
+    @xml::Attribute
+    pub id: i64;
+    @xml::Rename { name: "display_name" }
+    pub name: String;
+}
+
+struct CsvRow: csv::Decode {
+    pub id: i64;
+    @serial::Rename { name: "display_name" }
+    pub name: String;
+}
+
+fn main(): i32 {
+    // 1. toml::typed caller (wire_name == k using StringView Eq)
+    match toml::decode<Cfg>("port_num = 8080\nlabel = \"ok\"\n") {
+        ok(c) => {
+            if (c.port != 8080 || !(c.label == "ok")) { return 1; }
+        },
+        err(_) => { return 2; },
+    }
+    match toml::decode<Cfg>("port_num = 8080\nextra = 1\n") {
+        ok(_) => { return 3; },
+        err(_) => {},
+    }
+
+    // 2. json::typed caller (wire_name == key_sv using StringView Eq)
+    match json::decode<Cfg>("{\"port_num\":9090,\"label\":\"hi\"}") {
+        ok(c) => {
+            if (c.port != 9090 || !(c.label == "hi")) { return 4; }
+        },
+        err(_) => { return 5; },
+    }
+
+    // 3. xml::typed caller (attribute + renamed element + root matching via StringView Eq)
+    match xml::decode<UserXml>("<user id=\"42\"><display_name>Ada</display_name></user>") {
+        ok(u) => {
+            if (u.id != 42 || !(u.name == "Ada")) { return 6; }
+        },
+        err(_) => { return 7; },
+    }
+
+    // 4. csv::decode caller (header-name matching via StringView Eq)
+    match csv::decode<CsvRow>("id,display_name\n42,Ada\n") {
+        ok(rows) => {
+            if (rows.len() != 1 || rows[0].id != 42 || !(rows[0].name == "Ada")) { return 8; }
+        },
+        err(_) => { return 9; },
+    }
+
+    return 0;
+}

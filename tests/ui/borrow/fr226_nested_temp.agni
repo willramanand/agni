@@ -1,0 +1,22 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0301
+module main;
+
+import std::result;
+
+enum Problem {
+    broken,
+}
+
+struct Wrap {
+    inner: Result<u32, Problem>;
+}
+
+fn make_nested(): Result<Wrap, Problem> {
+    return ok(Wrap { inner: ok(1) });
+}
+
+fn main() {
+    assert(make_nested().is_ok());
+}

@@ -1,0 +1,18 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0902
+module main;
+
+ref struct Holder<ref T> {
+    item: T;
+}
+
+fn Holder.value(): &T {
+    return &self.item;
+}
+
+fn main(): i32 {
+    var a: i32 = 1;
+    let hm = Holder<&mut i32> { item: &mut a };
+    return **hm.value();
+}

@@ -1,0 +1,170 @@
+//@ mode: lint
+//@ flags: --deny-warnings
+//@ expect: pass
+//@ no-warning: W0932
+module safety_all_valid;
+
+/// SAFETY(owner): uniquely owned backing pointer
+pub struct Buf: unsafe Transfer {
+    raw: u8*;
+}
+
+/// SAFETY(sync): thread-safe shared guard
+Buf impl unsafe Share;
+
+pub fn f_0(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(owner): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_1(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(immutable): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_2(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(sync): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_3(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(handle): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_4(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(confined): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_5(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(carried): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_6(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(ffi): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_7(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(init): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_8(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(pun): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_9(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(raw-rw): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_10(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(parts): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_11(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(alloc): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_12(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(M1): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_13(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(M2): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_14(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(M3): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_15(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(M4): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_16(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(M5): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_17(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(M6): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+pub fn f_18(p: i32*): i32 {
+    var out: i32 = 0;
+    /// SAFETY(M7): verified precondition
+    unsafe {
+        out = *p;
+    }
+    return out;
+}
+
+fn main(): i32 {
+    return 0;
+}

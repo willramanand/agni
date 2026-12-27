@@ -1,0 +1,27 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0204
+module main;
+
+ref struct Game {
+    window: &i32;
+    sum: i32;
+}
+
+ref struct BadDriver<ref S> {
+    saved: S;
+}
+
+fn BadDriver.run(state: &mut S) {
+    discard state;
+    discard self;
+}
+
+fn main(): i32 {
+    let window: i32 = 3;
+    let saved = Game { window: &window, sum: 1 };
+    var game = Game { window: &window, sum: -6 };
+    let driver = BadDriver<Game> { saved: saved };
+    driver.run(&mut game);
+    return game.sum;
+}

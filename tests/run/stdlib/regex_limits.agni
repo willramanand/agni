@@ -1,0 +1,112 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+import std::collection::array_list::ArrayList;
+import std::regex::Regex;
+import std::regex::RegexError;
+import std::regex::RegexOptions;
+import std::string::String;
+
+fn run(): i32 fails RegexError {
+    let def = RegexOptions::default();
+    let opts = def
+        .with_max_pattern_bytes(32)
+        .with_max_nest_depth(3)
+        .with_max_insts(64)
+        .with_max_captures(3)
+        .with_max_repeat_expand(8)
+        .with_max_match_steps(20)
+        .with_max_replace_bytes(16);
+
+    // Oversized pattern rejected.
+    match Regex::compile_with("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", opts) {
+        ok(_) => { return ok(1); },
+        err(e) => { if (e != .pattern_too_large) { return ok(2); } },
+    }
+
+    // Excessive nesting rejected.
+    match Regex::compile_with("((((a))))", opts) {
+        ok(_) => { return ok(3); },
+        err(e) => { if (e != .pattern_too_large) { return ok(4); } },
+    }
+
+    // Excessive capture groups rejected (group 0 counts, so 3 groups exceeds max_captures=3).
+    match Regex::compile_with("(a)(b)(c)", opts) {
+        ok(_) => { return ok(5); },
+        err(e) => { if (e != .pattern_too_large) { return ok(6); } },
+    }
+
+    // Excessive repeat expansion rejected.
+    match Regex::compile_with("a{20}", opts) {
+        ok(_) => { return ok(7); },
+        err(e) => { if (e != .pattern_too_large) { return ok(8); } },
+    }
+
+    // Excessive instruction count rejected.
+    let tiny_insts = RegexOptions::default().with_max_insts(5);
+    match Regex::compile_with("abcdefgh", tiny_insts) {
+        ok(_) => { return ok(9); },
+        err(e) => { if (e != .pattern_too_large) { return ok(10); } },
+    }
+
+    // Bounded matching succeeds within max_match_steps.
+    let ok_re = try Regex::compile_with("ab", RegexOptions::default().with_max_match_steps(200));
+    if (!try ok_re.try_is_match("zzabzz")) { return ok(11); }
+    if let m = try ok_re.try_find("zzabzz") {
+        if (m.start != 2 || m.end != 4) { return ok(12); }
+    } else { return ok(13); }
+    if let m2 = try ok_re.try_find_at("abzzab", 2) {
+        if (m2.start != 4 || m2.end != 6) { return ok(14); }
+    } else { return ok(15); }
+    let all = try ok_re.try_find_all("ab-ab-ab");
+    if (all.len() != 3) { return ok(16); }
+
+    // Bounded matching rejects exceeding max_match_steps cleanly.
+    let tight_re = try Regex::compile_with("a+b", RegexOptions::default().with_max_match_steps(15));
+    match tight_re.try_is_match("aaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+        ok(_) => { return ok(17); },
+        err(e) => { if (e != .limit_exceeded) { return ok(18); } },
+    }
+    match tight_re.try_find("aaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+        ok(_) => { return ok(19); },
+        err(e) => { if (e != .limit_exceeded) { return ok(20); } },
+    }
+    match tight_re.try_find_at("aaaaaaaaaaaaaaaaaaaaaaaaaaaa", 0) {
+        ok(_) => { return ok(21); },
+        err(e) => { if (e != .limit_exceeded) { return ok(22); } },
+    }
+    match tight_re.try_find_all("aaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+        ok(_) => { return ok(23); },
+        err(e) => { if (e != .limit_exceeded) { return ok(24); } },
+    }
+
+    // Bounded replace_all succeeds within max_replace_bytes and fails with limit_exceeded beyond it.
+    let rep_re = try Regex::compile_with("a", RegexOptions::default().with_max_replace_bytes(10));
+    let ok_rep = try rep_re.try_replace_all("aa", "1234");
+    if (ok_rep != "12341234") { return ok(25); }
+    match rep_re.try_replace_all("aaa", "1234") {
+        ok(_) => { return ok(26); },
+        err(e) => { if (e != .limit_exceeded) { return ok(27); } },
+    }
+
+    // Existing infallible API stays source-compatible.
+    let legacy = try Regex::compile("[0-9]+");
+    if (!legacy.is_match("x42y")) { return ok(28); }
+    if (legacy.replace_all("1-2", "#") != "#-#") { return ok(29); }
+
+    // max_captures == 0 rejected (group 0 requires at least 1 slot).
+    match Regex::compile_with("a", RegexOptions::default().with_max_captures(0)) {
+        ok(_) => { return ok(30); },
+        err(e) => { if (e != .pattern_too_large) { return ok(31); } },
+    }
+
+    return ok(0);
+}
+
+fn main(): i32 {
+    return match run() {
+        ok(c) => c,
+        err(_) => 99,
+    };
+}

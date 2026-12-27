@@ -1,0 +1,19 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+import std::collection::hash_map::Map;
+import std::option;
+
+fn main() {
+    var map = Map<u32, u32>::new();
+    let prev = map.insert(7, 42);
+    assert(prev == null);
+    let key: u32 = 7;
+    let missing_key: u32 = 9;
+    let found: &u32 = map.get(&key).expect("missing");
+    assert(*found == 42);
+    let fallback: u32 = 99;
+    let chosen: &u32 = map.get(&missing_key).unwrap_or(&fallback);
+    assert(*chosen == 99);
+}

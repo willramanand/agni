@@ -19,39 +19,30 @@ foreach(shard RANGE 3)
   add_test(NAME manual-doctest-${shard} COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_manual.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-manual-work-${shard}")
   set_tests_properties(manual-doctest-${shard} PROPERTIES LABELS fast ENVIRONMENT AGNI_TEST_SHARD=${shard}/4)
 endforeach()
-add_test(NAME manual-doctest-selftest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_manual_selftest.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-manual-selftest-work")
-set_tests_properties(manual-doctest-selftest PROPERTIES LABELS fast)
-# AX (D-C250): the agent cheat sheet docs/agents/agni-for-agents.md runs through the same runner.
+# Agent cheat sheet docs/agents/agni-for-agents.md runs through the same doc-test runner.
 add_test(NAME agents-doctest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_manual.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-agents-work" --docs "${CMAKE_CURRENT_SOURCE_DIR}/docs/agents")
 set_tests_properties(agents-doctest PROPERTIES LABELS fast)
-# Relative Markdown links + backticked docs/ paths resolve; docs/archive/ exempt (history.md#docs-consolidation).
+# Relative Markdown links + backticked docs/ paths resolve; docs/archive/ exempt.
 add_test(NAME doc-links COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_doc_links.py" "${CMAKE_CURRENT_SOURCE_DIR}")
 set_tests_properties(doc-links PROPERTIES LABELS fast)
-add_test(NAME doc-links-selftest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_doc_links.py" "${CMAKE_CURRENT_BINARY_DIR}/test-doc-links-work")
-set_tests_properties(doc-links-selftest PROPERTIES LABELS fast)
 # Source archives have no Git objects. History verification is an optional authoring check.
 add_test(NAME doc-rationale COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_rationale.py")
-add_test(NAME doc-rationale-selftest COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_rationale.py")
-set_tests_properties(doc-rationale doc-rationale-selftest PROPERTIES LABELS fast)
+set_tests_properties(doc-rationale PROPERTIES LABELS fast)
 # The registry feeds the compiler, language server and manual chapter 13.
 add_test(NAME diagnostic-registry COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostic_registry.py")
 set_tests_properties(diagnostic-registry PROPERTIES LABELS fast)
-add_test(NAME diagnostics-a7 COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostics_a7.py" "$<TARGET_FILE:agni>")
-set_tests_properties(diagnostics-a7 PROPERTIES LABELS fast TIMEOUT 300)
+add_test(NAME diagnostics-structured COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostics_structured.py" "$<TARGET_FILE:agni>")
+set_tests_properties(diagnostics-structured PROPERTIES LABELS fast TIMEOUT 300)
 add_test(NAME diagnostics-parity COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_diagnostic_parity.py" "$<TARGET_FILE:agni>")
 set_tests_properties(diagnostics-parity PROPERTIES LABELS fast TIMEOUT 300)
 add_test(NAME lang-item-inventory COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lang_item_inventory.py")
 set_tests_properties(lang-item-inventory PROPERTIES LABELS fast)
 add_test(NAME diagnostic-index COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_explain.py" "$<TARGET_FILE:agni>")
 set_tests_properties(diagnostic-index PROPERTIES LABELS fast)
-# L0.4: lexer / parser fixtures (tests/syntax_fixtures/) against their recorded diagnostics.
-add_test(NAME syntax-fixtures COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_syntax_fixtures.py" "$<TARGET_FILE:agni>")
-set_tests_properties(syntax-fixtures PROPERTIES LABELS fast)
-# AX (D-C250): docs/std-index.md (every `pub` std item) in sync with stdlib/.
+# docs/std-index.md (every `pub` std item) in sync with stdlib/.
 add_test(NAME std-index COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/gen_std_index.py" --check)
-add_test(NAME std-index-imports COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_gen_std_index.py")
-set_tests_properties(std-index std-index-imports PROPERTIES LABELS fast)
-# H1 debug-info unit checks: remap_path (D294).
+set_tests_properties(std-index PROPERTIES LABELS fast)
+# Debug-info unit checks: remap_path.
 add_executable(agni-debug-unit-tests tests/DebugUnitTests.cpp)
 target_link_libraries(agni-debug-unit-tests PRIVATE agni_lowering)
 agni_host_core(agni-debug-unit-tests)
@@ -62,22 +53,11 @@ target_link_libraries(agni-diagnostic-index-tests PRIVATE agni_frontend)
 agni_host_core(agni-diagnostic-index-tests)
 add_test(NAME diagnostic-index-links COMMAND agni-diagnostic-index-tests)
 set_tests_properties(diagnostic-index-links PROPERTIES LABELS fast)
-# Static manual site (scripts/build_manual.py): builds to a temp dir, every chapter page exists, no dangling links.
-add_test(NAME manual-site COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_manual_site.py")
-set_tests_properties(manual-site PROPERTIES LABELS fast)
-# Differential fuzz of src/doc/markdown.cc vs scripts/build_manual.py (seeded, D334): a short
-# fixed-count smoke in the fast tier, a time-capped run (different seed) in the slow tier. The smoke
-# fails when a loaded host lets fewer than 100 cases run before its deadline; the slow run prints its count.
+# Differential fuzz of src/doc/markdown.cc vs scripts/build_manual.py.
 add_test(NAME doc-markdown-diff-smoke COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/doc_markdown_diff.py" "$<TARGET_FILE:agni-doc-markdown-tests>" --cases 500 --seconds 30 --min-cases 100)
 set_tests_properties(doc-markdown-diff-smoke PROPERTIES LABELS fast)
 add_test(NAME doc-markdown-diff COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/doc_markdown_diff.py" "$<TARGET_FILE:agni-doc-markdown-tests>" --seconds 20 --seed 7)
 set_tests_properties(doc-markdown-diff PROPERTIES LABELS slow TIMEOUT 180)
-# API doc site (docs/history.md#crux-doc step 6): pages exist, parse, no dangling link.
-add_test(NAME doc-site COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_doc_site.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-doc-site-work")
-set_tests_properties(doc-site PROPERTIES LABELS fast)
-# std docs (history.md#crux-doc step 8): `agni doc` on the std tree (doc errors fail) + its @examples run.
-add_test(NAME doc-examples-std COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_doc_examples_std.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-doc-examples-std-work")
-set_tests_properties(doc-examples-std PROPERTIES LABELS fast)
 # The suite again with every IR build also lowered through the LlvmSink and compared with the
 # TextSink text (fast-builds P1b 10b, D22): a disagreement fails the build with E9000. Full, not
 # fast; a standing gate after the in-process switch too.

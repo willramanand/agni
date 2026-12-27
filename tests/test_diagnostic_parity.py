@@ -18,7 +18,7 @@ from diagnostic_parity_cases import CASES, LIMIT_EVIDENCE, RESTORE
 from host_timing import SCALE
 from schema_check import validate
 from test_diagnostic_registry import declared_rules, producer_references
-import test_diagnostics_a7 as a7
+import test_diagnostics_structured as a7
 
 ROOT = TESTS.parent
 SCHEMAS = {"1.2": a7.SCHEMA,

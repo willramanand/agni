@@ -1,0 +1,342 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+import std::collection::array_list::ArrayList;
+import std::io::error::IoError;
+import std::io::stream::BufRead;
+import std::json::Duplicates;
+import std::json::Error;
+import std::json::ErrorKind;
+import std::json::Options;
+import std::json::Reader;
+import std::json::StreamReader;
+import std::json::Surrogates;
+import std::json::Token;
+import std::string::String;
+import std::string::StringView;
+
+// BufRead that exposes at most 1 byte per fill_buf() call.
+pub ref struct OneByteBufRead: BufRead {
+    data: Slice<u8>;
+    pos: usize;
+}
+
+fn OneByteBufRead::new(data: Slice<u8>): Self {
+    return OneByteBufRead { data: data, pos: 0 };
+}
+
+pub mut fn OneByteBufRead.fill_buf(): Slice<u8> fails IoError {
+    if (self.pos >= self.data.len()) {
+        return ok(self.data[self.data.len()..self.data.len()]);
+    }
+    return ok(self.data[self.pos..self.pos + 1]);
+}
+
+pub mut fn OneByteBufRead.consume(amt: usize) {
+    if (amt > 0 && self.pos < self.data.len()) {
+        self.pos += 1;
+    }
+}
+
+// BufRead that splits `data` at a single explicit cut index.
+pub ref struct SplitBufRead: BufRead {
+    data: Slice<u8>;
+    pos: usize;
+    cut: usize;
+}
+
+fn SplitBufRead::new(data: Slice<u8>, cut: usize): Self {
+    return SplitBufRead { data: data, pos: 0, cut: cut };
+}
+
+pub mut fn SplitBufRead.fill_buf(): Slice<u8> fails IoError {
+    if (self.pos >= self.data.len()) {
+        return ok(self.data[self.data.len()..self.data.len()]);
+    }
+    if (self.pos < self.cut) {
+        return ok(self.data[self.pos..self.cut]);
+    }
+    return ok(self.data[self.pos..self.data.len()]);
+}
+
+pub mut fn SplitBufRead.consume(amt: usize) {
+    let rem = self.data.len() - self.pos;
+    if (amt >= rem) {
+        self.pos = self.data.len();
+    } else {
+        self.pos += amt;
+    }
+}
+
+fn tokens_match_1byte(input: Slice<u8>, opts: &Options): bool {
+    var r = Reader::new(input, opts);
+    var sr = StreamReader<OneByteBufRead>::with_options(OneByteBufRead::new(input), opts);
+    var buf_r = ArrayList<u8>::new();
+    var buf_s = ArrayList<u8>::new();
+    while (true) {
+        let rt = r.next();
+        let st = sr.next();
+        match (rt, st) {
+            (ok(tk1), ok(tk2)) => {
+                if (tk1 != tk2) {
+                    return false;
+                }
+                if (tk1 != .end && r.token_offset() != sr.token_offset()) {
+                    return false;
+                }
+                if (tk1 == .key || tk1 == .string) {
+                    let s1 = r.str();
+                    let s2 = sr.str();
+                    buf_r.resize_zeroed(s1.raw_len());
+                    buf_s.resize_zeroed(s2.raw_len());
+                    let d1 = match s1.decode_to(buf_r.as_mut_slice()) {
+                        ok(v) => v,
+                        err(_) => { return false; },
+                    };
+                    let d2 = match s2.decode_to(buf_s.as_mut_slice()) {
+                        ok(v) => v,
+                        err(_) => { return false; },
+                    };
+                    if (!d1.bytes().eq(d2.bytes())) {
+                        return false;
+                    }
+                } else if (tk1 == .number) {
+                    let n1 = r.number();
+                    let n2 = sr.number();
+                    if (n1.is_integer() != n2.is_integer()) {
+                        return false;
+                    }
+                    if (!n1.raw().bytes().eq(n2.raw().bytes())) {
+                        return false;
+                    }
+                } else if (tk1 == .boolean) {
+                    if (r.boolean() != sr.boolean()) {
+                        return false;
+                    }
+                } else if (tk1 == .end) {
+                    return true;
+                }
+            },
+            (err(e1), err(e2)) => {
+                return e1.kind == e2.kind && e1.offset == e2.offset;
+            },
+            (ok(_), err(_)) => {
+                return false;
+            },
+            (err(_), ok(_)) => {
+                return false;
+            },
+        }
+    }
+}
+
+fn tokens_match_split(input: Slice<u8>, cut: usize, opts: &Options): bool {
+    var r = Reader::new(input, opts);
+    var sr = StreamReader<SplitBufRead>::with_options(SplitBufRead::new(input, cut), opts);
+    while (true) {
+        let rt = r.next();
+        let st = sr.next();
+        match (rt, st) {
+            (ok(tk1), ok(tk2)) => {
+                if (tk1 != tk2) {
+                    return false;
+                }
+                if (tk1 != .end && r.token_offset() != sr.token_offset()) {
+                    return false;
+                }
+                if (tk1 == .end) {
+                    return true;
+                }
+            },
+            (err(e1), err(e2)) => {
+                return e1.kind == e2.kind && e1.offset == e2.offset;
+            },
+            (ok(_), err(_)) => {
+                return false;
+            },
+            (err(_), ok(_)) => {
+                return false;
+            },
+        }
+    }
+}
+
+fn reader_fails_kind(input: Slice<u8>, opts: &Options, want: ErrorKind): bool {
+    var r = Reader::new(input, opts);
+    while (true) {
+        match r.next() {
+            ok(tk) => {
+                if (tk == .end) {
+                    return false;
+                }
+            },
+            err(e) => {
+                return e.kind == want;
+            },
+        }
+    }
+}
+
+fn stream_fails_kind(input: Slice<u8>, opts: &Options, want: ErrorKind): bool {
+    var sr = StreamReader<OneByteBufRead>::with_options(OneByteBufRead::new(input), opts);
+    while (true) {
+        match sr.next() {
+            ok(tk) => {
+                if (tk == .end) {
+                    return false;
+                }
+            },
+            err(e) => {
+                return e.kind == want;
+            },
+        }
+    }
+}
+
+fn run(): i32 fails Error {
+    let strict = Options::default();
+    let complex = "{\"k\\u0065y\":\"hi\\n\\uD83D\\uDE00caf\\u00e9\",\"num\":-1.25e+12,\"int\":42,\"arr\":[true,false,null,{\"z\":\"\\u0041\"}],\"utf8\":\"日本語🚀\"}";
+    if (!tokens_match_1byte(complex.bytes(), &strict)) { return ok(1); }
+
+    // Test every single 2-part split cut boundary.
+    var cut: usize = 0;
+    while (cut <= complex.bytes().len()) {
+        if (!tokens_match_split(complex.bytes(), cut, &strict)) {
+            return ok(2);
+        }
+        cut += 1;
+    }
+
+    // Invalid fixtures match identically across 1-byte chunks.
+    if (!tokens_match_1byte("\"\\uD800\"".bytes(), &strict)) { return ok(3); }
+    if (!tokens_match_1byte("\"\\u12\"".bytes(), &strict)) { return ok(4); }
+    if (!tokens_match_1byte("1 2".bytes(), &strict)) { return ok(5); }
+    if (!tokens_match_1byte("01".bytes(), &strict)) { return ok(6); }
+    let bad_utf8: u8[3] = [b'"', 0xFF, b'"'];
+    if (!tokens_match_1byte(&bad_utf8, &strict)) { return ok(7); }
+    let ctrl: u8[3] = [b'"', 0x09, b'"'];
+    if (!tokens_match_1byte(&ctrl, &strict)) { return ok(8); }
+
+    // JSONC comments and trailing commas + BOM.
+    let jc = Options::jsonc();
+    let jc_bytes: u8[31] = [
+        0xEF, 0xBB, 0xBF,
+        b'/', b'/', b'c', b'\n',
+        b'{', b'"', b'a', b'"', b':',
+        b'/', b'*', b'x', b'*', b'/',
+        b'[', b'1', b',', b'2', b',', b']', b',',
+        b'}', b' ', b' ', b' ', b' ', b' ', b' '
+    ];
+    if (!tokens_match_1byte(jc_bytes[0..25], &jc)) { return ok(9); }
+
+    // Duplicate-key rejection in BOTH Reader and StreamReader.
+    let dup_plain = "{\"a\":1,\"a\":2}";
+    if (!reader_fails_kind(dup_plain.bytes(), &strict, .duplicate_key)) { return ok(10); }
+    if (!stream_fails_kind(dup_plain.bytes(), &strict, .duplicate_key)) { return ok(11); }
+
+    let dup_escaped = "{\"a\":1,\"\\u0061\":2}";
+    if (!reader_fails_kind(dup_escaped.bytes(), &strict, .duplicate_key)) { return ok(12); }
+    if (!stream_fails_kind(dup_escaped.bytes(), &strict, .duplicate_key)) { return ok(13); }
+
+    // Nested object with same key is allowed; repeating outer key after pop is rejected.
+    let nested_ok = "{\"a\":{\"a\":1},\"b\":2}";
+    if (!tokens_match_1byte(nested_ok.bytes(), &strict)) { return ok(14); }
+    let nested_dup = "{\"a\":{\"a\":1},\"a\":2}";
+    if (!reader_fails_kind(nested_dup.bytes(), &strict, .duplicate_key)) { return ok(15); }
+    if (!stream_fails_kind(nested_dup.bytes(), &strict, .duplicate_key)) { return ok(16); }
+
+    // >16 keys forcing DupTracker rehash preserves LIFO duplicate detection.
+    let big_dup = "{\"k00\":0,\"k01\":1,\"k02\":2,\"k03\":3,\"k04\":4,\"k05\":5,\"k06\":6,\"k07\":7,\"k08\":8,\"k09\":9,\"k10\":10,\"k11\":11,\"k12\":12,\"k13\":13,\"k14\":14,\"k15\":15,\"k16\":16,\"k07\":77}";
+    if (!reader_fails_kind(big_dup.bytes(), &strict, .duplicate_key)) { return ok(17); }
+    if (!stream_fails_kind(big_dup.bytes(), &strict, .duplicate_key)) { return ok(18); }
+
+    // Surrogate-replaced duplicate keys match.
+    var rep_opts = Options::default();
+    rep_opts.surrogates = Surrogates::replace;
+    let dup_surr = "{\"\\uD800\":1,\"\\uD801\":2}";
+    if (!reader_fails_kind(dup_surr.bytes(), &rep_opts, .duplicate_key)) { return ok(19); }
+    if (!stream_fails_kind(dup_surr.bytes(), &rep_opts, .duplicate_key)) { return ok(20); }
+
+    // keep_first / keep_last allow duplicate keys in pull parsers.
+    var kl_opts = Options::default();
+    kl_opts.duplicates = Duplicates::keep_last;
+    if (!tokens_match_1byte(dup_plain.bytes(), &kl_opts)) { return ok(21); }
+
+    // StreamReader resource limits.
+    var lim_in = Options::default();
+    lim_in.limits.max_input_bytes = 3;
+    if (!stream_fails_kind("true".bytes(), &lim_in, .input_too_large)) { return ok(22); }
+    if (stream_fails_kind("123".bytes(), &lim_in, .input_too_large)) { return ok(23); }
+
+    var lim_depth = Options::default();
+    lim_depth.limits.max_depth = 2;
+    if (stream_fails_kind("[[1]]".bytes(), &lim_depth, .too_deep)) { return ok(24); }
+    if (!stream_fails_kind("[[[1]]]".bytes(), &lim_depth, .too_deep)) { return ok(25); }
+
+    var lim_str = Options::default();
+    lim_str.limits.max_string_bytes = 3;
+    if (!stream_fails_kind("\"abcd\"".bytes(), &lim_str, .string_too_long)) { return ok(26); }
+
+    var lim_num = Options::default();
+    lim_num.limits.max_number_bytes = 3;
+    if (!stream_fails_kind("1234".bytes(), &lim_num, .number_too_long)) { return ok(27); }
+
+    // Owned string helper, skip(), peek(), advance(), and finish().
+    let helper_src = "{\"skip\":{\"nested\":[1,2,3]},\"msg\":\"hello\\nworld\"}  ";
+    var sr_h = StreamReader<OneByteBufRead>::with_options(OneByteBufRead::new(helper_src.bytes()), &strict);
+    if (try sr_h.peek() != .begin_object) { return ok(28); }
+    if (try sr_h.advance() != .begin_object) { return ok(29); }
+    let k1 = try sr_h.next_string_owned();
+    if (k1 != "skip") { return ok(30); }
+    try sr_h.skip();
+    let k2 = try sr_h.next_string_owned();
+    if (k2 != "msg") { return ok(31); }
+    let v2 = try sr_h.next_string_owned();
+    if (v2 != "hello\nworld") { return ok(32); }
+    if (try sr_h.next() != .end_object) { return ok(33); }
+    try sr_h.finish();
+
+    // finish() rejects trailing non-whitespace tokens.
+    var sr_tr = StreamReader<OneByteBufRead>::with_options(OneByteBufRead::new("123 456".bytes()), &strict);
+    if (try sr_tr.next() != .number) { return ok(34); }
+    match sr_tr.finish() {
+        ok() => { return ok(35); },
+        err(e) => { if (e.kind != .trailing_content) { return ok(36); } },
+    }
+
+    // NDJSON / multi-document stream via next_document().
+    let ndjson = "{\"a\":1}\n  {\"a\":2,\"b\":\"ok\"}\n[3,4]\n";
+    var sr_nd = StreamReader<OneByteBufRead>::with_options(OneByteBufRead::new(ndjson.bytes()), &strict);
+    if (!try sr_nd.next_document()) { return ok(37); }
+    if (try sr_nd.next() != .begin_object || sr_nd.token_offset() != 0) { return ok(38); }
+    if (try sr_nd.next_string_owned() != "a") { return ok(39); }
+    if (try sr_nd.next() != .number || try sr_nd.number().as_i64() != 1) { return ok(40); }
+    if (try sr_nd.next() != .end_object) { return ok(41); }
+
+    if (!try sr_nd.next_document()) { return ok(42); }
+    if (try sr_nd.next() != .begin_object || sr_nd.token_offset() != 10) { return ok(43); }
+    if (try sr_nd.next_string_owned() != "a") { return ok(44); }
+    if (try sr_nd.next() != .number || try sr_nd.number().as_i64() != 2) { return ok(45); }
+    if (try sr_nd.next_string_owned() != "b") { return ok(46); }
+    if (try sr_nd.next_string_owned() != "ok") { return ok(47); }
+    if (try sr_nd.next() != .end_object) { return ok(48); }
+
+    if (!try sr_nd.next_document()) { return ok(49); }
+    if (try sr_nd.next() != .begin_array || sr_nd.token_offset() != 27) { return ok(50); }
+    if (try sr_nd.next() != .number || try sr_nd.number().as_i64() != 3) { return ok(51); }
+    if (try sr_nd.next() != .number || try sr_nd.number().as_i64() != 4) { return ok(52); }
+    if (try sr_nd.next() != .end_array) { return ok(53); }
+
+    if (try sr_nd.next_document()) { return ok(54); }
+    if (sr_nd.byte_offset() != ndjson.bytes().len()) { return ok(55); }
+
+    return ok(0);
+}
+
+fn main(): i32 {
+    return match run() {
+        ok(c) => c,
+        err(_) => 99,
+    };
+}

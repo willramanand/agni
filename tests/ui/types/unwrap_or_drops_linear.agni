@@ -1,0 +1,13 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0126
+module main;
+import std::result;
+
+linear struct Handle { value: i32; }
+move fn Handle.close() { let Handle { value: _ } = move self; }
+fn open(): Handle fails i32 { return ok({ value: 1 }); }
+fn main() {
+    let h = open().unwrap_or(Handle { value: 0 });
+    (move h).close();
+}

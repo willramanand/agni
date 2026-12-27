@@ -1,0 +1,93 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+
+import std::sql::conn::Connection;
+import std::sql::conn::SqlExecutor;
+import std::sql::error::SqlError;
+import std::sql::pool::Pool;
+import std::sql::pool::PoolConfig;
+import std::sql::testing::FakeCell;
+import std::sql::testing::FakeResult;
+import std::sql::testing::FakeServer;
+import std::sql::value::SqlParam;
+import std::string::String;
+
+fn sum_items<ref E: SqlExecutor>(exec: &mut E, min_id: i64): i64 fails SqlError {
+    var st = try exec.prepare("SELECT id, tag, score FROM items WHERE id >= ?1 ORDER BY id");
+    let params: SqlParam[1] = [SqlParam::i64_val { v: min_id }];
+    var rows = try st.cursor(&params);
+    var acc: i64 = 0;
+    while (true) {
+        if let rr = try rows.next_ref() {
+            let id = try rr.get<i64>(0);
+            let tag = try rr.text(1);
+            let score = try rr.get<i64>(2);
+            acc += id + (tag.byte_len() as i64) + score;
+        } else {
+            break;
+        }
+    }
+    return ok(acc);
+}
+
+fn make_fake_result(): FakeResult {
+    var r = FakeResult::new();
+    r.col("id");
+    r.col("tag");
+    r.col("score");
+    r.row();
+    r.cell(FakeCell::int { v: 1 });
+    r.cell(FakeCell::text { v: String::from("aa") });
+    r.cell(FakeCell::int { v: 10 });
+    r.row();
+    r.cell(FakeCell::int { v: 2 });
+    r.cell(FakeCell::text { v: String::from("bbb") });
+    r.cell(FakeCell::int { v: 20 });
+    return move r;
+}
+
+fn run_sql(): i32 fails SqlError {
+    let sql = "SELECT id, tag, score FROM items WHERE id >= ?1 ORDER BY id";
+    let expected: i64 = (1 + 2 + 10) + (2 + 3 + 20);
+    let srv = FakeServer::new(.sqlite);
+    srv.on_query(sql, make_fake_result());
+    srv.on_exec("SAVEPOINT sp1", 0);
+    srv.on_exec("RELEASE SAVEPOINT sp1", 0);
+
+    // 1. Direct Connection through SqlExecutor.prepare
+    var conn = srv.connect();
+    if ((try sum_items(&mut conn, 1)) != expected) { return ok(1); }
+
+    // 2. Tx + Savepoint through SqlExecutor.prepare
+    {
+        var tx = try conn.begin();
+        if ((try sum_items(&mut tx, 1)) != expected) { return ok(2); }
+        {
+            var sp = try tx.savepoint("sp1");
+            if ((try sum_items(&mut sp, 1)) != expected) { return ok(3); }
+            try sp.release();
+        }
+        try tx.commit();
+    }
+
+    // 3. PooledConn through SqlExecutor.prepare
+    var cfg = PoolConfig::default();
+    cfg.max_size = 1;
+    let pool = try srv.pool(cfg);
+    {
+        var pc = try pool.acquire();
+        if ((try sum_items(&mut pc, 1)) != expected) { return ok(4); }
+    }
+    pool.close();
+
+    return ok(0);
+}
+
+fn main(): i32 {
+    return match run_sql() {
+        ok(c) => c,
+        err(_) => 99,
+    };
+}

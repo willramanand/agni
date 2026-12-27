@@ -1,0 +1,11 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102
+//@ no-error: E9000
+module main;
+struct Tag {}
+fn same<T>(v: T): T { return move v; }
+fn make_tag(): Tag { return Tag {}; }
+fn main() {
+    assert(4 == same(make_tag()));
+}

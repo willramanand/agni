@@ -1,0 +1,36 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+interface Tag {}
+
+interface Program {
+    type View;
+    fn get(): Self::View;
+}
+
+struct Box<T: Copy> {
+    v: T;
+}
+
+Box<T: Tag> impl Program;
+type Box::View = T;
+
+struct Item: Tag {
+    n: i32;
+}
+
+fn Box.get(): T {
+    return self.v;
+}
+
+fn run<P: Program>(p: &P): P::View {
+    return p.get();
+}
+
+fn main(): i32 {
+    let b = Box<Item> { v: Item { n: 7 } };
+    let v = run(&b);
+    if (v.n != 7) { return 1; }
+    return 0;
+}

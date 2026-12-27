@@ -1,0 +1,24 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+interface Program<V> {}
+
+struct ViewA {
+    value: i32;
+}
+
+struct ViewB {
+    value: i32;
+}
+
+struct Counter: Program<ViewA>, Program<ViewB> {}
+
+fn play<V, P: Program<V>>(program: &mut P) {
+    discard move program;
+}
+
+fn main() {
+    var game = Counter {};
+    play<ViewA, Counter>(&mut game);
+}

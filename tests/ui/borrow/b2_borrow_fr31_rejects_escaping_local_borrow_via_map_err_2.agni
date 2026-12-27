@@ -1,0 +1,19 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0204
+module main;
+
+import std::result;
+
+fn make_plain_err(): i32 fails i32 {
+    return err(1);
+}
+
+fn escape(): i32 fails &i32 {
+    let number: i32 = 0;
+    return make_plain_err().or_err(&number);
+}
+
+fn main(): i32 {
+    return 0;
+}

@@ -49,7 +49,7 @@ bytes on scope exit, and `into_inner()` dropped the writer and remaining buffer 
 
 ## 5. Verification
 
-- [tests/test_ld035_bufwriter.py](../../tests/test_ld035_bufwriter.py): short writes + flush
+- [tests/test_ld035_bufwriter.py](../../tests/integration/test_borrow_and_ownership.py): short writes + flush
   failures with exact tail retry, zero duplicate/lost bytes, error cleanup / cancellation / `abort`
   zero-retry assertions, `BufFinishError` helpers, and compile-fail `E0208` check for unconsumed
   `BufWriter`.

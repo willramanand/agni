@@ -1,0 +1,31 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0202
+module main;
+
+struct List {
+    items: u32;
+}
+
+struct Pair {
+    a: List;
+    b: List;
+}
+
+fn List.each<F: FnMut(u32): void>(body: F) {
+    var call = move body;
+    call(self.items);
+}
+
+mut fn List.push(value: u32) {
+    self.items += value;
+}
+
+fn main() {
+    var pair: Pair = { a: { items: 1 }, b: { items: 2 } };
+    pair.a.each(
+        fn(value: u32) {
+            pair.a.push(value);
+        }
+    );
+}

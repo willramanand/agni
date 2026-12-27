@@ -1,0 +1,11 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102
+module main;
+pub interface Backend {
+    type NonCopy;
+}
+pub struct BadHandle<B: Backend>: Copy {
+    pub item: B::NonCopy;
+}
+fn main(): i32 { return 0; }

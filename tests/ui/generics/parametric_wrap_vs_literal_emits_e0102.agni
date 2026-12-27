@@ -1,0 +1,10 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102
+//@ no-error: E9000
+module main;
+struct Wrap<T> { val: T; }
+fn make_wrap<T>(v: T): Wrap<T> { return Wrap<T> { val: move v }; }
+fn main() {
+    assert(make_wrap(4) == 4);
+}

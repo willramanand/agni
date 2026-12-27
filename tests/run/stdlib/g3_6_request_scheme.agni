@@ -1,0 +1,54 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+
+import std::collection::ArrayList;
+import std::http::message::Request;
+import std::http::message::Scheme;
+import std::http::types::Headers;
+import std::http::types::Method;
+import std::http::types::QueryParam;
+import std::http::types::Uri;
+import std::string::String;
+
+fn main(): i32 {
+    if (Scheme::http.as_str() != "http" || Scheme::http.is_secure()) { return 1; }
+    if (Scheme::https.as_str() != "https" || !Scheme::https.is_secure()) { return 2; }
+    if (Scheme::ws.as_str() != "ws" || Scheme::ws.is_secure()) { return 3; }
+    if (Scheme::wss.as_str() != "wss" || !Scheme::wss.is_secure()) { return 4; }
+
+    let r0 = match Request::new(.get, "/hello") { ok(r) => move r, err(_) => { return 5; } };
+    if (r0.scheme != .http || r0.is_secure) { return 6; }
+
+    let r_https = (move r0).with_scheme(.https);
+    if (r_https.scheme != .https || !r_https.is_secure) { return 7; }
+
+    let r_ws = (move r_https).with_scheme(.ws);
+    if (r_ws.scheme != .ws || r_ws.is_secure) { return 8; }
+
+    let r_wss = (move r_ws).with_scheme(.wss);
+    if (r_wss.scheme != .wss || !r_wss.is_secure) { return 9; }
+
+    let r_override = (move r_wss).with_secure(false);
+    if (r_override.scheme != .wss || r_override.is_secure) { return 10; }
+
+    // Existing struct literal callers omitting `scheme` / `is_secure` get safe `.http` / `false` defaults.
+    let parsed_uri = match Uri::parse("/lit") { ok(u) => move u, err(_) => { return 11; } };
+    let r_lit = Request {
+        method: .get,
+        raw_method: String::from("GET"),
+        uri: move parsed_uri,
+        version_major: 1,
+        version_minor: 1,
+        headers: Headers::new(),
+        path_params: ArrayList<QueryParam>::new(),
+        remote_addr: String::new(),
+        protocol: null,
+        body_buf: ArrayList<u8>::new(),
+        body_loaded: true,
+    };
+    if (r_lit.scheme != .http || r_lit.is_secure) { return 12; }
+
+    return 0;
+}

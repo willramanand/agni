@@ -1,0 +1,24 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+interface Program<V> {
+    mut fn open(): V;
+}
+
+struct Wrapper<T: Copy>: Program<T> {
+    value: T;
+}
+
+mut fn Wrapper.open(): T {
+    return self.value;
+}
+
+fn play<V, P: Program<V>>(program: &mut P): V {
+    return program.open();
+}
+
+fn main() {
+    var w = Wrapper<i32> { value: 99 };
+    assert(play(&mut w) == 99);
+}

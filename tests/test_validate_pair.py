@@ -120,9 +120,10 @@ def discover_projects(root):
         def command(argv, *, cwd, env):
             self.assertNotIn("AGNI_COMPILER", env)
             suite = Path(argv[-2]).name if len(argv) > 1 else ""
+            interop_suite = len(argv) >= 4 and Path(argv[-4]).name == "test_c_import_and_interop.py"
             producing = argv[-1] == str(self.pkg / pair.SDK_PRODUCER)
-            if producing or suite.startswith("test_veyl_"):
-                compiler = installed if producing else Path(argv[-1])
+            if producing or suite.startswith("test_veyl_") or interop_suite:
+                compiler = installed if producing else Path(argv[-3] if interop_suite else argv[-1])
                 self.assertEqual(env["AGNI_BIN"], str(compiler))
                 self.assertEqual(env["PATH"].split(os.pathsep)[0], str(compiler.parent))
                 self.assertNotIn("AGNI_BUILD_DIR", env)
@@ -188,9 +189,14 @@ def discover_projects(root):
         installed = str(self.work / "installed/bin/agni")
         self.assertEqual(set(data["installed"]), set(pair.INSTALLED))
         self.assertEqual(set(data["veyl_sdk"]), set(pair.SDK_INPUTS))
-        for suite in ("test_veyl_project.py", "test_veyl_sdk_free.py", "test_veyl_export.py"):
-            self.assertEqual([line[-1] for line in cmd if line[-2] == str(self.src / "tests" / suite)],
-                             [cli, installed])
+        self.assertEqual(
+            [line[-1] for line in cmd if line[-2] == str(self.src / "tests/test_veyl_project.py")],
+            [cli, installed],
+        )
+        self.assertEqual(
+            [line[-3] for line in cmd if len(line) >= 4 and line[-4] == str(self.src / "tests/integration/test_c_import_and_interop.py") and line[-2:] == ["SdkFree", "Export"]],
+            [cli, installed],
+        )
         self.assertEqual(set(data["executables"]), {"agni"})
         self.assertEqual(data["executables"]["agni"]["path"], cli)
         self.assertEqual(sum("--test" in line for line in cmd), 6)

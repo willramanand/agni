@@ -1,0 +1,40 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+pub interface Backend {
+    type CommandList: Copy + Transfer;
+    fn Self::make_cmd(id: u32): Self::CommandList;
+    fn Self::cmd_id(cmd: Self::CommandList): u32;
+}
+
+pub struct DummyCmd: Copy {
+    pub raw: u32;
+}
+
+pub struct DummyBackend: Backend, Copy {}
+type DummyBackend::CommandList = DummyCmd;
+pub fn DummyBackend::make_cmd(id: u32): DummyCmd { return DummyCmd { raw: id }; }
+pub fn DummyBackend::cmd_id(cmd: DummyCmd): u32 { return cmd.raw; }
+
+pub struct GraphCmdHandle<B: Backend>: Copy {
+    pub cmd: B::CommandList;
+}
+
+pub struct HandleWrapper<B: Backend>: Copy {
+    pub inner: GraphCmdHandle<B>;
+    pub tag: u32;
+}
+
+fn dup_handle<B: Backend>(h: GraphCmdHandle<B>): (u32, u32) {
+    let copy_h = h;
+    return (B::cmd_id(h.cmd), B::cmd_id(copy_h.cmd));
+}
+
+fn main(): i32 {
+    let h = GraphCmdHandle<DummyBackend> { cmd: DummyBackend::make_cmd(7) };
+    let w = HandleWrapper<DummyBackend> { inner: h, tag: 9 };
+    let (a, b) = dup_handle<DummyBackend>(w.inner);
+    if (a != 7 || b != 7 || w.tag != 9) { return 1; }
+    return 0;
+}

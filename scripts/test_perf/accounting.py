@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Iterable, Mapping
 
-COMMON_FAST = frozenset({"llvm-smoke", "ergonomics-s09-lowering", "sanitize-address", "vendor-stage"})
+COMMON_FAST = frozenset({"llvm-smoke", "ergonomics-lowering", "sanitize-address", "vendor-stage"})
 SMOKE_FAST = frozenset({f"conformance-smoke-{i}" for i in range(3)})
 REQUIRED_CONTROLS = frozenset({"gates-timeout-scale", "heavy-gate-lock"})
 

@@ -50,13 +50,3 @@ set_tests_properties(lsp-incremental-full PROPERTIES TIMEOUT 600)
 # script exit 77: CTest reports a skip (unvalidated), never a pass.
 add_test(NAME editor-grammars COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/scripts/check-editor-grammars.py" --vscode --skip-if-unavailable)
 set_tests_properties(editor-grammars PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
-# Zed extension.toml grammar / language-server names match the language configs and the
-# Tree-sitter grammar name (R3b.7b; stdlib only, so it never skips).
-add_test(NAME editor-manifests COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_editor_manifests.py")
-set_tests_properties(editor-manifests PROPERTIES LABELS fast)
-add_test(NAME agni-migration COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_agni_migration.py"
-  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-agni-migration-work")
-set_tests_properties(agni-migration PROPERTIES LABELS fast TIMEOUT 180)
-add_test(NAME migrate-fixit COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_migrate_fixit.py"
-  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-migrate-fixit-work")
-set_tests_properties(migrate-fixit PROPERTIES LABELS fast TIMEOUT 180)

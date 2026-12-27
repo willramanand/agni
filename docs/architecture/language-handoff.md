@@ -11,7 +11,7 @@ The roadmap tracks 105 of 109 rows complete across Phases 0–7 (Phase 0 `22/22`
 - **Remaining 4 open/partial/deferred rows at `dd759619a`:**
   - **L11.1 ongoing & L11.3 partial:** `1b3d87820`/`bb41145ae` synced [Agni_Language_Spec.md](../Agni_Language_Spec.md), manuals, and [language.md](../migration/language.md) through `LC3`, `LC6`, `L7.12`, `L7.10`, `L5.6`, `L7.1`, `L7.5`, `L10.3`, `L10.9`, `L4.10`, `L10.10`, `L-OWN.5`–`L-OWN.7`, `L-DX.7`, and `L7.2`; `L11.1` stays ongoing and `L11.3` ([AGENT-BRIEF.md](../migration/AGENT-BRIEF.md), `packages/syn` pilot at `6b87717eb`) awaits `L11.4` consumer sweep repairs for final closure.
   - **L4.8 deferred (`HD-004`/`HD-010`):** Quiet-host Windows baseline (`1,570`-object link + `O2` edit timing) is deferred to the uncontended Hardening Phase (alongside quiet-host timing reruns for `L4.2b`, `L4.7` C1/C3, `L6.7` F4 1% edit budget, `L7.3` `<= 1%` Vortex edit timing and optional closure-annotation drop sweep, and `L10.2` ASan stale-wake run). True `L-OWN.6` Vortex `borrow_work` A/B (`a7c242274` vs `b18bae8d2`, `recheck_off`) passed at `+0.0000%` (`21,036,625`, `90,617` runs), while `dd759619a` F30 measures default-on `L4.3` instance recheck cold Vortex at `+20.24%` `borrow_work` (`24,116,719` → `28,998,544`), kept default-on for soundness with `310/310` warm `.iver` reuse + `.pmem` hits. No quiet-host numbers are fabricated here.
-  - **L11.4 in progress:** Read-only diagnostic baseline (`1a0106b8f`, [l11-4-migration-trial.md](l11-4-migration-trial.md)) across `agni-packages` (`rhift`, `veyl`, `weft`, `syn`) at `0e2a4e71c` recorded compiler/migration gaps prior to post-audit package migration (`agni-packages` → `veyl` → `rhift` → `vortex-crux`).
+  - **L11.4 in progress:** Read-only diagnostic baseline (`1a0106b8f`, [migration-agent-pack-trial.md](migration-agent-pack-trial.md)) across `agni-packages` (`rhift`, `veyl`, `weft`, `syn`) at `0e2a4e71c` recorded compiler/migration gaps prior to post-audit package migration (`agni-packages` → `veyl` → `rhift` → `vortex-crux`).
 - **Completed phase highlights (verified on `main` through `dd759619a`):**
   - **Phase 1 (`12/14`):** `L6.7` (`5cdeafae0`), `L11.2` (`a894cb266`/`4b1ee2b99`), `L3.3` (`0db768956`/`e4bf6a639`), `L6.6` (`e98127ba4`/`e16da0495`), `LC1` (`f6a21d371`/`8275a451a`), `LC3`/`LC6` (`fe9415c29`/`9333f7212`), `LC4a` (`0424dc136`/`8e1c23815`), `L7.12` (`0e2b7b592`).
   - **Phase 2 (`10/10`):** `L-OWN.3`/`L-OWN.4`/`L-DX.1`/`L-DX.8` (`d3f1f40b8`/`ebc7f3fe7`), `L-OWN.5`/`L-OWN.6` (`1a6b39cdd`/`b18bae8d2`/`292b567d3`), `L-OWN.7` (`4d82ff8d9`/`9b7ad931f`), `L-DX.7`/`L7.2` (`3bec52266`/`0e2a4e71c`/`ef2cab1bf`/`5c165ac13`).
@@ -146,7 +146,7 @@ distinguish the Linux clock failure, reruns and age-wait correction.
 **Start** from Phase 0. **Goal** is trustworthy diagnostics and published
 capabilities before further source changes. **Exit** requires all 14 rows.
 Check `features-inventory`, manual examples, `doc-links` and `doc-rationale`.
-Require [strict A7](diagnostics-a7.md) on every diagnostic, per-code JSON
+Require [strict A7](diagnostic-replay.md) on every diagnostic, per-code JSON
 and editor controls, no action chosen by English message text and parity
 across compiler, project, daemon and cache paths. L3.3 unlocks L11.2, then
 trial L11.3 on one package. LC1 must preserve verdicts and linear work.

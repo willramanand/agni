@@ -1,0 +1,105 @@
+//@ mode: run
+//@ exit: 0
+module main;
+import std::hash;
+import std::ops;
+import std::ops::Ordering;
+import std::string::String;
+import std::string::StringView;
+
+fn generic_eq<ref T: ops::Eq>(a: &T, b: &T): bool {
+    return *a == *b;
+}
+
+fn generic_lt<ref T: ops::Eq + ops::Order>(a: &T, b: &T): bool {
+    return *a < *b;
+}
+
+fn generic_cmp<ref T: ops::Eq + ops::Order>(a: &T, b: &T): Ordering {
+    return a.compare(b);
+}
+
+fn check_pair(a: StringView, b: StringView): bool {
+    let eq = a == b;
+    let ord = a.compare(&b);
+    let rev = b.compare(&a);
+    let agrees = (ord == Ordering::equal) == eq;
+    let anti = if (ord == Ordering::less) {
+        rev == Ordering::greater && generic_lt(&a, &b) && !generic_lt(&b, &a)
+    } else if (ord == Ordering::greater) {
+        rev == Ordering::less && generic_lt(&b, &a) && !generic_lt(&a, &b)
+    } else {
+        rev == Ordering::equal && !generic_lt(&a, &b) && !generic_lt(&b, &a)
+    };
+    let same_hash = if (eq) {
+        hash::hash_one(11, 22, &a) == hash::hash_one(11, 22, &b)
+    } else {
+        true
+    };
+    return agrees && anti && generic_cmp(&a, &b) == ord && (generic_eq(&a, &b) == eq) && same_hash;
+}
+
+fn main(): i32 {
+    // 1. Empty views & Strings
+    let empty_v: StringView = "";
+    let empty_s = String::new();
+    let from_empty = String::from("");
+    if (!(empty_v == "") || !(empty_s == empty_v) || !(empty_v == empty_s) || !(empty_s == from_empty)) {
+        return 1;
+    }
+    if (empty_s != "" || "" != from_empty) {
+        return 2;
+    }
+    if (!check_pair(empty_v, "")) { return 3; }
+    if (hash::hash_one(7, 9, &empty_v) != hash::hash_one(7, 9, &empty_s)) { return 4; }
+
+    // 2. Unequal prefixes & identical content
+    let p1: StringView = "alpha";
+    let p2: StringView = "alphabet";
+    var dyn_alpha = String::from("alp");
+    dyn_alpha.push_str("ha");
+    if (!(p1 == dyn_alpha.view()) || !(dyn_alpha == p1) || !(p1 == dyn_alpha)) { return 10; }
+    if (p1 == p2 || p2 == dyn_alpha || dyn_alpha == p2 || !(p2 != p1)) { return 11; }
+    if (dyn_alpha != p1 || p1 != dyn_alpha) { return 12; }
+    if (!check_pair(p1, dyn_alpha.view()) || !check_pair(p1, p2) || !check_pair(empty_v, p1)) {
+        return 13;
+    }
+    if (p1.compare(&p2) != Ordering::less || p2.compare(&p1) != Ordering::greater) { return 14; }
+    if (hash::hash_one(99, 123, &p1) != hash::hash_one(99, 123, &dyn_alpha)) { return 15; }
+    if (hash::hash_one(99, 123, &p1) == hash::hash_one(99, 123, &p2)) { return 16; }
+
+    // 3. Unicode scalars, UTF-8 byte order (unsigned: non-ASCII > ASCII), no normalization
+    let pre = "caf\u{00E9}";
+    let dec = "cafe\u{0301}";
+    let s_pre = String::from("caf\u{00E9}");
+    let emoji1 = "\u{1F600}";
+    let emoji2 = "\u{1F603}";
+    let s_e1 = String::from("\u{1F600}");
+    if (!(pre == s_pre) || !(s_pre == pre) || pre == dec || s_pre == dec || dec == s_pre) {
+        return 20;
+    }
+    if (!(emoji1 == s_e1) || !(s_e1 == emoji1) || emoji1 == emoji2 || emoji2 == s_e1) {
+        return 21;
+    }
+    if (!check_pair(pre, s_pre.view()) || !check_pair(pre, dec) || !check_pair(emoji1, emoji2) || !check_pair("z", "\u{00E9}")) {
+        return 22;
+    }
+    if (hash::hash_one(5, 6, &pre) != hash::hash_one(5, 6, &s_pre)) { return 23; }
+    if (hash::hash_one(5, 6, &emoji1) != hash::hash_one(5, 6, &s_e1)) { return 24; }
+    if ("z".compare(&"\u{00E9}") != Ordering::less || emoji1.compare(&emoji2) != Ordering::less) {
+        return 25;
+    }
+
+    // 4. Embedded NUL byte sequence checks full byte range, not C-string termination
+    let nul_a = "abc\u{0000}x";
+    let nul_b = "abc\u{0000}y";
+    if (nul_a == nul_b || !check_pair(nul_a, nul_b)) { return 30; }
+    if (nul_a.compare(&nul_b) != Ordering::less) { return 31; }
+
+    // 5. String Order agrees with StringView Order
+    let s_a = String::from("alpha");
+    let s_b = String::from("alphabet");
+    if (!(s_a < s_b) || s_a.compare(&s_b) != p1.compare(&p2)) { return 40; }
+
+    return 0;
+}

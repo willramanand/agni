@@ -1,0 +1,12 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0901 removed
+//@ no-error: E0003
+module main;
+pub interface AsyncStreamDefault {
+    async gen fn next_item(): i32 {
+        yield 1;
+        return;
+    }
+}
+fn main(): void {}

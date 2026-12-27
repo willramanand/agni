@@ -1,0 +1,12 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102
+//@ no-error: E9000
+module main;
+fn same<T>(v: T): T { return move v; }
+fn ptr_fn(p: const u64*): const u64* { return p; }
+fn main() {
+    let pv: u64 = 4;
+    let p: const u64* = &raw pv;
+    assert(same(ptr_fn(p)) == 4);
+}

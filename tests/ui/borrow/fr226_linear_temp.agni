@@ -1,0 +1,22 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0126
+module main;
+
+import std::result;
+
+linear struct Token {
+    id: u32;
+}
+
+enum Problem {
+    broken,
+}
+
+fn make_token(): Result<Token, Problem> {
+    return ok(Token { id: 1 });
+}
+
+fn main() {
+    assert(make_token().is_ok());
+}

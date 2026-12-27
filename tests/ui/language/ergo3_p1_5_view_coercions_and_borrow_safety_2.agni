@@ -1,0 +1,12 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0202
+module main;
+import std::string::String;
+import std::string::StringView;
+fn main(): i32 {
+    var s = String::from("hi");
+    let v: StringView = &s;
+    s.push('!');
+    return v.bytes().len() as i32;
+}

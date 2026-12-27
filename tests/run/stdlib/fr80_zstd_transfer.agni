@@ -1,0 +1,28 @@
+//@ mode: run
+//@ requires-vendor: zstd
+//@ exit: 0
+module main;
+import std::compress::zstd::Decoder;
+import std::compress::zstd::Encoder;
+
+fn needs_transfer<T: Owned + Transfer>(_value: &T) {}
+
+fn main(): i32 {
+    match Decoder::new({ max_output: 1024, window_log_max: 20 }) {
+        ok(decoder) => {
+            needs_transfer(&decoder);
+        },
+        err(_) => {
+            return 1;
+        },
+    }
+    match Encoder::new(3) {
+        ok(encoder) => {
+            needs_transfer(&encoder);
+        },
+        err(_) => {
+            return 2;
+        },
+    }
+    return 0;
+}

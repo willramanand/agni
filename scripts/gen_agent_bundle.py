@@ -503,10 +503,10 @@ def collect_examples() -> list[dict[str, Any]]:
         ]
     )
 
-    # 4. Exact verified 2026 feature examples extracted from tests/test_oo_stage_*.py
+    # 4. Exact verified 2026 feature examples extracted from tests/integration/test_oo_and_migration.py
     lit_specs = [
         (
-            "tests/test_oo_stage_f1.py",
+            "tests/integration/test_oo_and_migration.py",
             "module v08_ok;",
             "defaults/direct-and-indirect",
             "Parameter defaults on direct calls vs full-arity function pointers",
@@ -514,7 +514,7 @@ def collect_examples() -> list[dict[str, Any]]:
             "exit:0",
         ),
         (
-            "tests/test_oo_stage_f1.py",
+            "tests/integration/test_oo_and_migration.py",
             "module v01_ok;",
             "defaults/trailing-constants",
             "Trailing constant parameter defaults and zero-arg calls",
@@ -522,7 +522,7 @@ def collect_examples() -> list[dict[str, Any]]:
             "exit:0",
         ),
         (
-            "tests/test_oo_stage_e.py",
+            "tests/integration/test_oo_and_migration.py",
             "module examples::living;",
             "delegation/field-forward",
             "Interface composition and explicit field delegation",
@@ -530,7 +530,7 @@ def collect_examples() -> list[dict[str, Any]]:
             "exit:0",
         ),
         (
-            "tests/test_oo_stage_f.py",
+            "tests/integration/test_oo_and_migration.py",
             "module examples::wrappers;",
             "inference/contextual-wrappers",
             "Field shorthand, contextual .create calls, and delegation overrides",

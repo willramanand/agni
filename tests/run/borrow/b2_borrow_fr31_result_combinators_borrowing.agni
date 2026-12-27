@@ -1,0 +1,68 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+import std::result;
+
+ref struct View {
+    number: &i32;
+}
+
+fn view(number: &i32): View fails i32 {
+    return ok(View { number: number });
+}
+
+fn make_err(n: &i32): i32 fails &i32 {
+    return err(n);
+}
+
+fn make_plain_err(): i32 fails i32 {
+    return err(1);
+}
+
+fn main(): i32 {
+    let n: i32 = 5;
+    let mapped = view(&n).map(fn(v: View): i32 => *v.number);
+    let mapped_val = match mapped {
+        ok(x) => x,
+        err(_) => -1,
+    };
+    assert(mapped_val == 5);
+
+    let or_e = view(&n).or_err(7 as i64);
+    let or_e_val = match or_e {
+        ok(v) => *v.number,
+        err(_) => -1,
+    };
+    assert(or_e_val == 5);
+
+    let or_e_borrow = make_plain_err().or_err(&n);
+    let or_e_borrow_val = match or_e_borrow {
+        ok(_) => -1,
+        err(e) => *e,
+    };
+    assert(or_e_borrow_val == 5);
+
+    let err_mapped = make_err(&n).map_err(fn(cause: &i32): i32 => *cause + 1);
+    let err_mapped_val = match err_mapped {
+        ok(_) => -1,
+        err(e) => e,
+    };
+    assert(err_mapped_val == 6);
+
+    let err_else = make_err(&n).or_else(fn(cause: &i32): i32 fails i32 => err(*cause + 2));
+    let err_else_val = match err_else {
+        ok(_) => -1,
+        err(e) => e,
+    };
+    assert(err_else_val == 7);
+
+    let chained = view(&n).and_then(fn(v: View): i32 fails i32 => ok(*v.number));
+    let chained_val = match chained {
+        ok(x) => x,
+        err(_) => -1,
+    };
+    assert(chained_val == 5);
+
+    return 0;
+}

@@ -1,0 +1,32 @@
+//@ mode: run
+//@ exit: 7
+module main;
+
+ref struct InnerErr { code: &i32; }
+ref struct WrappedErr { cause: &i32; }
+
+fn wrap(e: InnerErr): WrappedErr from e {
+    return WrappedErr { cause: e.code };
+}
+
+fn fail_with(x: &i32): i32 fails InnerErr from x {
+    return err(InnerErr { code: x });
+}
+
+fn map_borrowed(x: &i32): i32 fails WrappedErr from x {
+    match (fail_with(x)) {
+        ok(v) => { return ok(v); }
+        err(e) => { return err(wrap(e)); }
+    }
+}
+
+fn main(): i32 {
+    let code = 7;
+    match (map_borrowed(&code)) {
+        ok(_) => { return 0; }
+        err(w) => {
+            let p: &i32 = w.cause;
+            return *p;
+        }
+    }
+}

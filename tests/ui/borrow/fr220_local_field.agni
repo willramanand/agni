@@ -1,0 +1,22 @@
+//@ mode: check
+//@ expect: pass
+module main;
+
+import std::memory::AllocRef;
+import std::memory::arena::Arena;
+import std::memory::arena::ArenaList;
+
+ref struct Graph {
+    passes: ArenaList<&u32>;
+}
+
+ref struct Scene {
+    graph: Graph;
+}
+
+fn main() {
+    let arena = Arena::new(AllocRef::heap());
+    var scene = Scene { graph: Graph { passes: ArenaList<&u32>::new(&arena) } };
+    let token: u32 = 7;
+    scene.graph.passes.push(&token);
+}

@@ -83,6 +83,8 @@ auto StageName(TestStage stage) -> const char*
         return "check";
     case TestStage::Borrow:
         return "borrow";
+    case TestStage::Lint:
+        return "lint";
     }
     return "borrow";
 }
@@ -101,6 +103,10 @@ auto ParseStage(std::string_view name) -> TestStage
     {
         return TestStage::Check;
     }
+    if (name == "lint")
+    {
+        return TestStage::Lint;
+    }
     return TestStage::Borrow;
 }
 
@@ -115,8 +121,11 @@ struct ParsedMessage
     std::string m_Path = "fixture.agni";
     std::string m_Target;
     std::string m_Stage = "borrow";
+    std::string m_Language;
     std::string m_Source;
     uint64_t m_Generation = 1;
+    bool m_DenyWarnings = false;
+    bool m_StrictBuild = false;
     bool m_CrashAfterBegan = false;
     bool m_Valid = false;
 };
@@ -172,6 +181,18 @@ auto ParseMessage(std::string_view frame) -> ParsedMessage
         {
             msg.m_Stage = std::string(k_Val);
         }
+        else if (k_Key == "language")
+        {
+            msg.m_Language = std::string(k_Val);
+        }
+        else if (k_Key == "deny_warnings")
+        {
+            msg.m_DenyWarnings = (k_Val == "1" || k_Val == "true");
+        }
+        else if (k_Key == "strict_build")
+        {
+            msg.m_StrictBuild = (k_Val == "1" || k_Val == "true");
+        }
         else if (k_Key == "generation")
         {
             msg.m_Generation = std::strtoull(std::string(k_Val).c_str(), nullptr, 10);
@@ -220,9 +241,10 @@ auto FormatCompletedJson(const ParsedMessage& req, const CaseObservation& obs, u
         }
         const auto& d = obs.m_Diagnostics[i];
         out += "{\"code\":" + Support::JsonString(d.m_Code) + ",\"severity\":" + Support::JsonString(d.m_Severity) +
-               ",\"message\":" + Support::JsonString(d.m_Message) + ",\"file\":" + Support::JsonString(d.m_File) +
-               ",\"start\":" + std::to_string(d.m_Start) + ",\"end\":" + std::to_string(d.m_End) +
-               ",\"line\":" + std::to_string(d.m_Line) + ",\"column\":" + std::to_string(d.m_Column) + "}";
+               ",\"rule\":" + Support::JsonString(d.m_Rule) + ",\"message\":" + Support::JsonString(d.m_Message) +
+               ",\"file\":" + Support::JsonString(d.m_File) + ",\"start\":" + std::to_string(d.m_Start) +
+               ",\"end\":" + std::to_string(d.m_End) + ",\"line\":" + std::to_string(d.m_Line) +
+               ",\"column\":" + std::to_string(d.m_Column) + "}";
     }
     out += "]}";
     return out;
@@ -251,7 +273,7 @@ auto main(int argc, char** argv) -> int
     const std::string k_Ready =
         "{\"type\":\"Ready\",\"schema\":\"agni-test-worker/1\",\"generation\":" + std::to_string(generation) +
         ",\"max_frame_bytes\":" + std::to_string(Agni::k_MaxFrameBytes) +
-        ",\"capabilities\":[\"lex\",\"parse\",\"check\",\"borrow\"]}";
+        ",\"capabilities\":[\"lex\",\"parse\",\"check\",\"borrow\",\"lint\"]}";
     if (!Agni::WriteFrame(k_Ready))
     {
         return 1;
@@ -307,6 +329,15 @@ auto main(int argc, char** argv) -> int
             req.m_Fixture.m_TargetName = k_Msg.m_Target;
             req.m_Fixture.m_Source = k_Msg.m_Source;
             req.m_Stage = Agni::ParseStage(k_Msg.m_Stage);
+            if (!k_Msg.m_Language.empty())
+            {
+                if (const auto k_Mode = Agni::ParseLanguageMode(k_Msg.m_Language))
+                {
+                    req.m_LanguageMode = *k_Mode;
+                }
+            }
+            req.m_DenyWarnings = k_Msg.m_DenyWarnings;
+            req.m_StrictBuild = k_Msg.m_StrictBuild;
             const auto k_Obs = session.Run(req);
             if (!Agni::WriteFrame(Agni::FormatCompletedJson(k_Msg, k_Obs, generation)))
             {

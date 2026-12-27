@@ -1,0 +1,10 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0901 a function pointer returning a borrow is not implemented
+module main;
+
+fn first(x: &i32): &i32 { return x; }
+
+fn main() {
+    let f: fn(&i32): &i32 = first;
+}

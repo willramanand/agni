@@ -1,0 +1,82 @@
+//@ mode: run
+//@ exit: 0
+module main;
+
+enum Blend {
+    Zero,
+    One,
+    Src1Color,
+    OneMinusSrc1Color,
+}
+
+interface DefaultOrMatcher {
+    fn is_dual_default(): bool {
+        return match (Blend::Src1Color) {
+            .Src1Color | .OneMinusSrc1Color => true,
+            .Zero | .One => false,
+        };
+    }
+}
+
+struct BlendHarness: DefaultOrMatcher {
+    pub dummy: i32;
+}
+
+enum Msg {
+    Pair { x: i32, y: i32 },
+    Swapped { y: i32, x: i32 },
+    Empty,
+}
+
+fn is_dual_src(b: Blend): bool {
+    return match (b) {
+        .Src1Color | .OneMinusSrc1Color => true,
+        .Zero | .One => false,
+    };
+}
+
+fn extract_msg(m: Msg, flag: bool): i32 {
+    return match (m) {
+        .Pair { x, y } | .Swapped { y, x } if flag => x * 10 + y,
+        .Pair { x, y: _ } | .Swapped { y: _, x } => x,
+        .Empty => -1,
+    };
+}
+
+fn unwrap_both(r: Result<i32, i32>): i32 {
+    return match (r) {
+        ok(v) | err(v) => v,
+    };
+}
+
+fn main(): i32 {
+    if (!is_dual_src(Blend::Src1Color) || !is_dual_src(Blend::OneMinusSrc1Color)) {
+        return 1;
+    }
+    if (is_dual_src(Blend::Zero) || is_dual_src(Blend::One)) {
+        return 2;
+    }
+    if (extract_msg(Msg::Pair { x: 2, y: 3 }, true) != 23) {
+        return 3;
+    }
+    if (extract_msg(Msg::Swapped { y: 5, x: 4 }, true) != 45) {
+        return 4;
+    }
+    if (extract_msg(Msg::Swapped { y: 5, x: 4 }, false) != 4) {
+        return 5;
+    }
+    if (extract_msg(Msg::Empty, true) != -1) {
+        return 6;
+    }
+    if (unwrap_both(ok(9)) != 9 || unwrap_both(err(12)) != 12) {
+        return 7;
+    }
+    let bh = BlendHarness { dummy: 0 };
+    if (!bh.is_dual_default()) {
+        return 9;
+    }
+    if let .Zero | .One = Blend::One {
+        return 0;
+    }
+    return 8;
+}

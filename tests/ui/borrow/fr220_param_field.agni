@@ -1,0 +1,22 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0204
+module main;
+
+import std::memory::AllocRef;
+import std::memory::arena::Arena;
+import std::memory::arena::ArenaList;
+
+ref struct Graph {
+    passes: ArenaList<&u32>;
+}
+
+ref struct Scene {
+    graph: Graph;
+}
+
+fn add(scene: &mut Scene, token: &u32) {
+    scene.graph.passes.push(token);
+}
+
+fn main() {}

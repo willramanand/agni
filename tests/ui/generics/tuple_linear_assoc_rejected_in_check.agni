@@ -1,0 +1,25 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0126
+//@ no-error: E9000
+//@ message: View
+//@ message: Program
+module main;
+
+linear struct Handle {
+    id: i32;
+}
+
+interface Program {
+    type View;
+}
+
+struct Game: Program {
+    x: i32;
+}
+
+type Game::View = (Handle, i32);
+
+fn main(): i32 {
+    return 0;
+}

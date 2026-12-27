@@ -1,0 +1,14 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102 Owned
+module main;
+
+fn call_fn<F: Fn(u32): u32 + Owned>(f: F, x: u32): u32 {
+    return f(x);
+}
+
+fn main(): i32 {
+    let base: u32 = 10;
+    let r: &u32 = &base;
+    return call_fn(fn (x: u32): u32 => x + *r, 5) as i32;
+}

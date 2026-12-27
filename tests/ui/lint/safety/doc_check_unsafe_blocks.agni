@@ -1,0 +1,21 @@
+//@ mode: lint
+//@ flags: --doc-check
+//@ expect: pass
+//@ warning: W0701
+//@ warning: W0932
+//@ rule: safety.missing-tag
+//@ rule: safety.invalid-tag
+module safety_block_docs;
+
+fn main() {
+    var x: i32 = 0;
+    let p = &raw mut x;
+    /// SAFETY(raw-rw): p points at the live local x.
+    unsafe { *p = 1; }
+    /// An ordinary orphan comment.
+    unsafe { *p = 2; }
+    /// SAFETY(bad_class): still checked by the safety lint.
+    unsafe { *p = 3; }
+    /// SAFETY(raw-rw): this does not document an unsafe block.
+    discard x;
+}

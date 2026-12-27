@@ -1,0 +1,17 @@
+//@ mode: run
+//@ exit: 53
+module main;
+fn signed(i: i32): i32 { return i; }
+fn main(): i32 {
+    let items: i32[3] = [11, 13, 17];
+    var total: i32 = 0;
+    for (i in 0..2) {
+        let view = &items[..];
+        total += view[0] + signed(i);
+    }
+    for (i in 0..=1) {
+        let view = &items[..];
+        total += view[i + 1];
+    }
+    return total;
+}

@@ -1,0 +1,23 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0204
+module main;
+
+import std::result;
+
+ref struct View {
+    number: &i32;
+}
+
+fn view(number: &i32): View fails i32 {
+    return ok(View { number: number });
+}
+
+fn escape(): View fails i64 {
+    let number: i32 = 0;
+    return view(&number).map_err(fn(cause: i32): i64 => cause as i64);
+}
+
+fn main(): i32 {
+    return 0;
+}

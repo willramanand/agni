@@ -8,7 +8,7 @@
 namespace Agni
 {
 
-// L4.4 (D3.3, docs/architecture/l4-3-l4-4-l4-9-incremental.md): 4-part split
+// L4.4 (D3.3, docs/architecture/incremental-semantic-architecture.md): 4-part split
 // surface hash
 // (`decl`, `layout`, `borrow_export`, `inline`) and per-dependency consumed
 // bitmask + replacement sensitivity so importers invalidate only when a

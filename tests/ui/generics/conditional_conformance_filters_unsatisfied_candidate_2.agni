@@ -1,0 +1,24 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0102
+//@ no-error: E9000
+module main;
+
+interface Tag {}
+interface Program<V> {}
+
+struct Bad {}
+struct Wrap<T> {
+    value: T;
+}
+
+Wrap<T: Tag> impl Program<T>;
+
+fn play<V, P: Program<V>>(program: &mut P) {
+    discard move program;
+}
+
+fn main() {
+    var w = Wrap<Bad> { value: Bad {} };
+    play(&mut w);
+}

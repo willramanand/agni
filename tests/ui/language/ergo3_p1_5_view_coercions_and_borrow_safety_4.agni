@@ -1,0 +1,13 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0202
+module main;
+import std::collection::array_list::ArrayList;
+fn main(): i32 {
+    var xs = ArrayList<i32>::new();
+    xs.push(1);
+    let mut_sl: SliceMut<i32> = &mut xs;
+    xs.push(2);
+    mut_sl[0] = 9;
+    return 0;
+}

@@ -1,0 +1,12 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0901
+module main;
+import std::task;
+async fn countdown(n: i32): i32 {
+    if (n <= 0) { return 0; }
+    return (await countdown(n - 1)) + 1;
+}
+fn main(): i32 {
+    return task::block_on(countdown(3));
+}

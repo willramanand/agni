@@ -1,0 +1,399 @@
+//@ mode: run
+//@ exit: 0
+module s11_channel;
+import std::atomic::Atomic;
+import std::memory::core as memory_core;
+import std::sync::arc::AtomicShared;
+import std::task::channel::ReserveError;
+import std::task::channel::SendPermit;
+import std::task::channel;
+import std::task::waker::Waker;
+import std::task::waker::WakerVtable;
+import std::task;
+import std::thread;
+
+struct Counters {
+    created: Atomic<usize>;
+    drops: Atomic<usize>;
+    observed: Atomic<usize>;
+}
+
+struct Sentinel: not Copy {
+    id: u64;
+    counters: AtomicShared<Counters>;
+    active: bool;
+}
+
+fn new_sentinel(id: u64, counters: AtomicShared<Counters>): Sentinel {
+    counters.get().created.fetch_add_wrapping_explicit(1, .acq_rel);
+    return Sentinel { id: id, counters: move counters, active: true };
+}
+
+drop fn Sentinel(self: &mut Sentinel) {
+    if (self.active) {
+        self.active = false;
+        self.counters.get().drops.fetch_add_wrapping_explicit(1, .acq_rel);
+    }
+}
+
+struct WakeCounter {
+    count: Atomic<usize>;
+}
+
+fn wake_inc(data: usize) {
+    /// SAFETY(sync): `data` points to a live `WakeCounter` owned by the test.
+    unsafe {
+        let ptr = memory_core::with_exposed_provenance<WakeCounter>(data);
+        (*ptr).count.fetch_add_wrapping_explicit(1, .acq_rel);
+    }
+}
+
+fn wake_clone(data: usize): usize {
+    return data;
+}
+
+fn wake_release(_data: usize) {}
+
+fn make_waker(counter: &WakeCounter): Waker {
+    let vt = WakerVtable {
+        wake: wake_inc,
+        clone: wake_clone,
+        release: wake_release,
+    };
+    /// SAFETY(sync): `counter` outlives the returned waker in the same frame.
+    unsafe {
+        return Waker::from_raw((&raw *counter).expose_provenance(), vt);
+    }
+}
+
+fn is_reserve_err(r: Result<SendPermit<Sentinel>, ReserveError>, want_cancelled: bool): bool {
+    return match move r {
+        ok(_) => false,
+        err(e) => match e {
+            .closed => !want_cancelled,
+            .cancelled => want_cancelled,
+        },
+    };
+}
+
+fn main(): i32 {
+    let counters = AtomicShared<Counters>::new(
+        Counters {
+            created: Atomic<usize>::new(0),
+            drops: Atomic<usize>::new(0),
+            observed: Atomic<usize>::new(0),
+        }
+    );
+
+    // 1. Cancelled SendOp preserves move-only Sentinel ownership.
+    {
+        let ch = channel::bounded<Sentinel>(1);
+        match ch.sender.try_send(Sentinel { id: 1, counters: counters.clone(), active: true }) {
+            ok() => {},
+            err(_) => { return 1; },
+        }
+        let wc = WakeCounter { count: Atomic<usize>::new(0) };
+        let w = make_waker(&wc);
+        let cs = task::CancelScope::new();
+        var send_op = ch.sender.send(Sentinel { id: 2, counters: counters.clone(), active: true });
+        {
+            var cx = task::Cx::with_scope(&w, cs.scope());
+            if (send_op.poll(&mut cx).is_ready()) {
+                return 2;
+            }
+        }
+        cs.cancel();
+        if (wc.count.load_explicit(.acquire) == 0) {
+            return 3;
+        }
+        {
+            var cx = task::Cx::with_scope(&w, cs.scope());
+            match send_op.poll(&mut cx) {
+                .pending => { return 4; },
+                .ready { value } => {
+                    if let e = move value {
+                        if (!e.cancelled || e.value.id != 2) {
+                            return 5;
+                        }
+                        if (counters.get().drops.load_explicit(.acquire) != 0) {
+                            return 6;
+                        }
+                        // e.value drops once right here!
+                    } else {
+                        return 7;
+                    }
+                },
+            }
+        }
+        if (counters.get().drops.load_explicit(.acquire) != 1) {
+            return 8;
+        }
+    }
+    if (counters.get().drops.load_explicit(.acquire) != 2) {
+        return 9;
+    }
+
+    // 2. reserve() / SendPermit occupies capacity, drop releases slot & wakes waiter.
+    {
+        let ch = channel::bounded<Sentinel>(1);
+        let wc0 = WakeCounter { count: Atomic<usize>::new(0) };
+        let wc1 = WakeCounter { count: Atomic<usize>::new(0) };
+        let w0 = make_waker(&wc0);
+        let w1 = make_waker(&wc1);
+        var res0 = ch.sender.reserve();
+        var permit_opt: SendPermit<Sentinel>? = null;
+        {
+            var cx0 = task::Cx::from_waker(&w0);
+            match res0.poll(&mut cx0) {
+                .pending => { return 10; },
+                .ready { value } => {
+                    match move value {
+                        ok(p) => { permit_opt = move p; },
+                        err(_) => { return 11; },
+                    }
+                },
+            }
+        }
+        // Channel has 1 reserved slot -> try_send must fail as full (not disconnected).
+        match ch.sender.try_send(Sentinel { id: 10, counters: counters.clone(), active: true }) {
+            ok() => { return 12; },
+            err(e) => {
+                if (e.disconnected) {
+                    return 13;
+                }
+            },
+        }
+        // Second reserve blocks.
+        var res1 = ch.sender.reserve();
+        {
+            var cx1 = task::Cx::from_waker(&w1);
+            match res1.poll(&mut cx1) {
+                .pending => {},
+                .ready { value } => { discard move value; return 14; },
+            }
+        }
+        // Dropping unused permit frees slot and wakes res1!
+        permit_opt = null;
+        if (wc1.count.load_explicit(.acquire) == 0) {
+            return 15;
+        }
+        var permit1: SendPermit<Sentinel>? = null;
+        {
+            var cx1 = task::Cx::from_waker(&w1);
+            match res1.poll(&mut cx1) {
+                .pending => { return 16; },
+                .ready { value } => {
+                    match move value {
+                        ok(p) => { permit1 = move p; },
+                        err(_) => { return 17; },
+                    }
+                },
+            }
+        }
+        // Commit via permit1.send().
+        if let p1 = move permit1 {
+            match (move p1).send(Sentinel { id: 11, counters: counters.clone(), active: true }) {
+                ok() => {},
+                err(_) => { return 18; },
+            }
+        }
+        match ch.receiver.try_recv() {
+            ok(s) => {
+                if (s.id != 11) {
+                    return 19;
+                }
+            },
+            err(_) => { return 20; },
+        }
+    }
+
+    // 3. Close after reserve() returns Sentinel back from SendPermit.send().
+    let drops_before_close_race = counters.get().drops.load_explicit(.acquire);
+    {
+        let ch = channel::bounded<Sentinel>(1);
+        let wc = WakeCounter { count: Atomic<usize>::new(0) };
+        let w = make_waker(&wc);
+        var res = ch.sender.reserve();
+        var permit: SendPermit<Sentinel>? = null;
+        {
+            var cx = task::Cx::from_waker(&w);
+            match res.poll(&mut cx) {
+                .pending => { return 21; },
+                .ready { value } => {
+                    match move value {
+                        ok(p) => { permit = move p; },
+                        err(_) => { return 22; },
+                    }
+                },
+            }
+        }
+        // Drop receiver (close channel) before permit.send().
+        discard move ch.receiver;
+        if let p = move permit {
+            match (move p).send(Sentinel { id: 99, counters: counters.clone(), active: true }) {
+                ok() => { return 23; },
+                err(e) => {
+                    if (e.cancelled || e.value.id != 99) {
+                        return 24;
+                    }
+                    if (counters.get().drops.load_explicit(.acquire) != drops_before_close_race) {
+                        return 25;
+                    }
+                },
+            }
+        }
+    }
+    if (counters.get().drops.load_explicit(.acquire) != drops_before_close_race + 1) {
+        return 26;
+    }
+
+    // 4. Cancelled ReserveOp returns .cancelled.
+    {
+        let ch = channel::bounded<Sentinel>(1);
+        match ch.sender.try_send(Sentinel { id: 50, counters: counters.clone(), active: true }) {
+            ok() => {},
+            err(_) => { return 27; },
+        }
+        let wc = WakeCounter { count: Atomic<usize>::new(0) };
+        let w = make_waker(&wc);
+        let cs = task::CancelScope::new();
+        var res = ch.sender.reserve();
+        {
+            var cx = task::Cx::with_scope(&w, cs.scope());
+            match res.poll(&mut cx) {
+                .pending => {},
+                .ready { value } => { discard move value; return 28; },
+            }
+        }
+        cs.cancel();
+        {
+            var cx = task::Cx::with_scope(&w, cs.scope());
+            match res.poll(&mut cx) {
+                .pending => { return 29; },
+                .ready { value } => {
+                    if (!is_reserve_err(move value, true)) {
+                        return 30;
+                    }
+                },
+            }
+        }
+    }
+
+    // 5. Race close, reserve()/SendPermit, and cancel across threads with exact drop accounting.
+    let race_counters = AtomicShared<Counters>::new(
+        Counters {
+            created: Atomic<usize>::new(0),
+            drops: Atomic<usize>::new(0),
+            observed: Atomic<usize>::new(0),
+        }
+    );
+    let total_sent: usize = 200;
+    let ch = channel::bounded<Sentinel>(4);
+    let tx1 = ch.sender.clone();
+    let tx2 = ch.sender.clone();
+    let rx = move ch.receiver;
+    discard move ch.sender;
+    let rc1 = race_counters.clone();
+    let rc2 = race_counters.clone();
+    let rc_rx = race_counters.clone();
+
+    let p1 = thread::start(fn [move tx1, move rc1](): i32 {
+        let wc = WakeCounter { count: Atomic<usize>::new(0) };
+        let w = make_waker(&wc);
+        var i: usize = 0;
+        while (i < 100) {
+            let cs = task::CancelScope::new();
+            var op = tx1.reserve();
+            var cx = task::Cx::with_scope(&w, cs.scope());
+            if ((i % 7) == 0) {
+                cs.cancel();
+            }
+            match op.poll(&mut cx) {
+                .pending => {
+                    // Retry or cancel via drop; sentinel not created yet.
+                },
+                .ready { value } => {
+                    match move value {
+                        ok(permit) => {
+                            let s = new_sentinel(i as u64, rc1.clone());
+                            match (move permit).send(move s) {
+                                ok() => {},
+                                err(e) => { discard move e; },
+                            }
+                        },
+                        err(_) => {},
+                    }
+                },
+            }
+            i += 1;
+        }
+        return 0;
+    });
+
+    let p2 = thread::start(fn [move tx2, move rc2](): i32 {
+        let wc = WakeCounter { count: Atomic<usize>::new(0) };
+        let w = make_waker(&wc);
+        var i: usize = 0;
+        while (i < 100) {
+            let s = new_sentinel((1000 + i) as u64, rc2.clone());
+            var op = tx2.send(move s);
+            var cx = task::Cx::from_waker(&w);
+            match op.poll(&mut cx) {
+                .pending => {
+                    // Drops op and its owned Sentinel once.
+                    rc2.get().observed.fetch_add_wrapping_explicit(1, .acq_rel);
+                },
+                .ready { value } => {
+                    if let e = move value {
+                        rc2.get().observed.fetch_add_wrapping_explicit(1, .acq_rel);
+                        discard move e;
+                    } else {
+                        rc2.get().observed.fetch_add_wrapping_explicit(1, .acq_rel);
+                    }
+                },
+            }
+            i += 1;
+        }
+        return 0;
+    });
+
+    let consumer = thread::start(fn [move rx, move rc_rx](): i32 {
+        var got: usize = 0;
+        while (got < 40) {
+            match rx.try_recv() {
+                ok(s) => {
+                    got += 1;
+                    discard move s;
+                },
+                err(e) => {
+                    match e {
+                        .disconnected => { break; },
+                        .empty => { thread::yield_now(); },
+                    }
+                },
+            }
+        }
+        // Close receiver early while producers race!
+        discard move rx;
+        discard move rc_rx;
+        return 0;
+    });
+
+    discard (move p1).join();
+    discard (move p2).join();
+    discard (move consumer).join();
+    discard total_sent;
+
+    // Every created sentinel in race_counters must be dropped exactly once (zero leaks, zero double-drops).
+    let rc_created = race_counters.get().created.load_explicit(.acquire);
+    let rc_obs = race_counters.get().observed.load_explicit(.acquire);
+    let rc_drops = race_counters.get().drops.load_explicit(.acquire);
+    if (rc_obs != 100) {
+        return 31;
+    }
+    if (rc_drops != rc_created) {
+        return 32;
+    }
+
+    return 0;
+}

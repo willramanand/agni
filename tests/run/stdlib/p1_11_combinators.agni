@@ -1,0 +1,74 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+
+import std::ops::Eq;
+import std::option;
+import std::result;
+import std::string::String;
+
+pub enum Err: Copy, Eq {
+    missing,
+    bad,
+    recovered,
+}
+
+fn parse_pos(n: i32): i32 fails Err {
+    if (n > 0) { return ok(n * 2); }
+    return err(.bad);
+}
+
+fn non_empty(s: String): i32 fails Err {
+    if (s.len() == 0) { return err(.missing); }
+    return ok(s.len() as i32);
+}
+
+fn main(): i32 {
+    var lazy_calls: i32 = 0;
+    let some_v: i32? = 21;
+    let r1 = some_v.ok_or_else(fn (): Err {
+        lazy_calls += 1;
+        return .missing;
+    });
+    if ((r1.ok() ?? 0) != 21 || lazy_calls != 0) { return 1; }
+
+    let none_v: i32? = null;
+    let r2 = none_v.ok_or_else(fn (): Err {
+        lazy_calls += 1;
+        return .missing;
+    });
+    if ((r2.err() ?? .bad) != .missing || lazy_calls != 1) { return 2; }
+
+    let m1 = parse_pos(5).map(fn (x: i32): i32 { return x + 1; });
+    if ((m1.ok() ?? 0) != 11) { return 3; }
+
+    let s_ok: Result<String, Err> = ok(String::from("hello"));
+    let s_len = (move s_ok)
+        .map(fn (s: String): String {
+            var out = move s;
+            out.push_str("!");
+            return move out;
+        })
+        .and_then(fn (s: String): i32 fails Err { return non_empty(move s); });
+    if ((s_len.ok() ?? 0) != 6) { return 4; }
+
+    var or_calls: i32 = 0;
+    let ok_keep = parse_pos(3).or_else(fn (_e: Err): i32 fails Err {
+        or_calls += 1;
+        return ok(99);
+    });
+    if ((ok_keep.ok() ?? 0) != 6 || or_calls != 0) { return 5; }
+
+    let recovered = parse_pos(-1).or_else(fn (e: Err): i32 fails Err {
+        or_calls += 1;
+        if (e != .bad) { return err(.recovered); }
+        return ok(77);
+    });
+    if ((recovered.ok() ?? 0) != 77 || or_calls != 1) { return 6; }
+
+    let still_err = parse_pos(-1).or_else(fn (_e: Err): i32 fails Err { return err(.recovered); });
+    if ((still_err.err() ?? .bad) != .recovered) { return 7; }
+
+    return 0;
+}

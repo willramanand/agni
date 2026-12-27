@@ -1,0 +1,29 @@
+//@ mode: lint
+//@ expect: pass
+//@ warning: W0932
+//@ rule: safety.missing-tag
+//@ rule: safety.invalid-tag
+module safety_bad_optin;
+
+pub struct RawHandle {
+    ptr: u8*;
+}
+
+/// Unchecked doc comment without required tag
+RawHandle impl unsafe Transfer;
+
+pub struct TaggedOwner {
+    ptr: u8*;
+}
+
+/// SAFETY(M1): owns unique buffer; never aliased
+TaggedOwner impl unsafe Transfer;
+
+pub struct InvalidTagHandle {
+    ptr: u8*;
+}
+
+/// SAFETY(madeup): invalid tag on impl unsafe
+InvalidTagHandle impl unsafe Transfer;
+
+fn main(): i32 { return 0; }

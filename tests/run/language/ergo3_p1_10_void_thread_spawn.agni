@@ -1,0 +1,38 @@
+//@ mode: run
+//@ also-release: true
+//@ exit: 0
+module main;
+import std::atomic::Atomic;
+import std::sync::arc::AtomicShared;
+import std::thread;
+
+fn main(): i32 {
+    let total = AtomicShared<Atomic<i32>>::new(Atomic<i32>::new(0));
+    let t1 = total.clone();
+    let t2 = total.clone();
+    let t3 = total.clone();
+
+    let h1 = thread::spawn_void(fn [move t1]() {
+        discard t1.get().fetch_add_wrapping(10);
+    });
+    let h2 = thread::start_void(fn [move t2]() {
+        discard t2.get().fetch_add_wrapping(20);
+    });
+    match thread::Builder::new().name("void-worker").start_void(fn [move t3]() {
+        discard t3.get().fetch_add_wrapping(12);
+    }) {
+        ok(h3) => {
+            (move h3).join();
+        },
+        err(_) => { return 1; },
+    }
+    (move h1).join();
+    (move h2).join();
+
+    // Verify detached VoidJoinHandle drops cleanly without joining.
+    let detached = thread::spawn_void(fn () {});
+    discard move detached;
+
+    if (total.get().load() != 42) { return 2; }
+    return 0;
+}

@@ -1,0 +1,19 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0204
+//@ no-error: E9000
+module main;
+
+interface Tag {}
+interface Program {
+    type Api;
+}
+
+ref struct Box<ref T> {
+    value: T;
+}
+
+Box<T: Tag> impl Program;
+type Box::Api = T;
+
+fn main() {}

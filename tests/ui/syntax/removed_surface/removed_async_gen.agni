@@ -1,0 +1,6 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0901 gen fn
+module main;
+async gen fn seq(): u32 { yield 1; }
+fn main(): i32 { return 0; }

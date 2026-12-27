@@ -1,0 +1,6 @@
+//@ mode: check
+//@ expect: fail
+//@ error: E0901 yield
+module main;
+fn f() { let x = 1; yield x; }
+fn main(): i32 { return 0; }
