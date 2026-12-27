@@ -1062,8 +1062,8 @@ void Backend::LowerStatement(const Stmt& st)
         {
             Statement(*st.m_Init);
         }
-        auto emitLoop = [&](const std::string& exitLabel, bool enableBoundsElision,
-                            const std::vector<int>& extraSafeContainers, bool enableInductionElision)
+        const auto k_EmitLoop = [&](const std::string& exitLabel, bool enableBoundsElision,
+                                    const std::vector<int>& extraSafeContainers, bool enableInductionElision)
         {
             const auto k_Head = Label();
             const auto k_Body = Label();
@@ -1158,16 +1158,16 @@ void Backend::LowerStatement(const Stmt& st)
             const auto k_SlowEntry = Label();
             m_Fn.Br(allInBounds, k_FastEntry, k_SlowEntry);
             Begin(k_FastEntry);
-            emitLoop(k_Exit, true, proof.m_GuardedSecondarySlices,
-                     m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow);
+            k_EmitLoop(k_Exit, true, proof.m_GuardedSecondarySlices,
+                       m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow);
             Begin(k_SlowEntry);
-            emitLoop(k_Exit, false, {}, m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow);
+            k_EmitLoop(k_Exit, false, {}, m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow);
         }
         else
         {
             const bool k_EnableBounds = m_SafeOpt.m_Bounds && proof.m_Valid && !proof.m_PrimarySafeContainers.empty();
             const bool k_EnableInduction = m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow;
-            emitLoop(k_Exit, k_EnableBounds, {}, k_EnableInduction);
+            k_EmitLoop(k_Exit, k_EnableBounds, {}, k_EnableInduction);
         }
         Begin(k_Exit);
         CleanupFrom(m_Scopes.size() - 1);

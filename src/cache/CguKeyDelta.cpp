@@ -61,7 +61,11 @@ auto ReadLe64(const char* data) -> uint64_t
 
 void AppendDigest(std::string& out, const Digest& digest)
 {
-    out.append(reinterpret_cast<const char*>(digest.data()), digest.size());
+    out.reserve(out.size() + digest.size());
+    for (const auto k_Byte : digest)
+    {
+        out.push_back(static_cast<char>(k_Byte));
+    }
 }
 
 auto ReadDigest(const char* data) -> Digest

@@ -220,7 +220,11 @@ struct TimingsRetryCarry
     uint64_t m_RetryCount = 0;
 };
 
-thread_local std::optional<TimingsRetryCarry> g_RetryCarry;
+auto RetryCarry() -> std::optional<TimingsRetryCarry>&
+{
+    thread_local std::optional<TimingsRetryCarry> sRetryCarry;
+    return sRetryCarry;
+}
 
 void IncrementBoundedCategory(std::map<std::string, uint64_t, std::less<>>& counts, std::string_view category)
 {
@@ -321,28 +325,29 @@ void Timings::RecordSessionRetry(std::string_view reason)
 
 void Timings::SaveRetryState() const
 {
-    g_RetryCarry.emplace(TimingsRetryCarry{m_AttemptedStages, m_Reasons, m_Retries, m_RetryCount});
+    RetryCarry().emplace(TimingsRetryCarry{m_AttemptedStages, m_Reasons, m_Retries, m_RetryCount});
 }
 
 void Timings::RestoreRetryState()
 {
-    if (!g_RetryCarry)
+    auto& carry = RetryCarry();
+    if (!carry)
     {
         RecordRetry("summary_stale");
         return;
     }
-    m_AttemptedStages = std::move(g_RetryCarry->m_AttemptedStages);
-    m_Reasons = std::move(g_RetryCarry->m_Reasons);
-    m_Retries = std::move(g_RetryCarry->m_Retries);
-    m_RetryCount = g_RetryCarry->m_RetryCount;
-    g_RetryCarry.reset();
+    m_AttemptedStages = std::move(carry->m_AttemptedStages);
+    m_Reasons = std::move(carry->m_Reasons);
+    m_Retries = std::move(carry->m_Retries);
+    m_RetryCount = carry->m_RetryCount;
+    carry.reset();
     m_AttemptedStagesLocal.clear();
     m_AttemptBaseline.clear();
 }
 
 void Timings::ClearRetryState()
 {
-    g_RetryCarry.reset();
+    RetryCarry().reset();
 }
 
 auto Timings::DetailJson(bool llvmLoaded) const -> std::string

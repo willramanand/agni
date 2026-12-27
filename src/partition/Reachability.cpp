@@ -845,6 +845,7 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         }
         std::unordered_set<std::string> expectedConstNodes;
         expectedConstNodes.reserve(seenConstants.size());
+        // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
         for (const Constant* rc : seenConstants)
         {
             if (rc)

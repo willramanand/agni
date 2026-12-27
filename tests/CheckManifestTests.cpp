@@ -416,7 +416,7 @@ void CheckReadFile(const Digest& secret)
 
     const auto k_File = k_Dir / "check.manifest";
     {
-        std::ofstream out(k_File, std::ios::binary | std::ios::trunc);
+        std::ofstream out(k_File, std::ios::binary);
         out.write(k_Text->data(), static_cast<std::streamsize>(k_Text->size()));
         Require(out.good(), "write test manifest");
     }

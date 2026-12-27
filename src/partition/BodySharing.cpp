@@ -965,7 +965,7 @@ auto AnalyzePartitionBodySharing(const Program& program, const Partition& partit
     }
 
     std::unordered_set<std::string> addressTaken;
-    auto scanFunction = [&](const Function& fn)
+    const auto k_ScanFunction = [&](const Function& fn)
     {
         if (fn.m_Body)
         {
@@ -987,13 +987,13 @@ auto AnalyzePartitionBodySharing(const Program& program, const Partition& partit
         }
         for (const auto& fn : unit->m_Module.m_Functions)
         {
-            scanFunction(fn);
+            k_ScanFunction(fn);
         }
         for (const auto& fp : unit->m_Module.m_SynthesizedMethods)
         {
             if (fp)
             {
-                scanFunction(*fp);
+                k_ScanFunction(*fp);
             }
         }
         for (const auto& g : unit->m_Module.m_Globals)
@@ -1015,7 +1015,7 @@ auto AnalyzePartitionBodySharing(const Program& program, const Partition& partit
     {
         if (inst)
         {
-            scanFunction(*inst);
+            k_ScanFunction(*inst);
         }
     }
 
@@ -1046,16 +1046,16 @@ auto AnalyzePartitionBodySharing(const Program& program, const Partition& partit
             }
         }
 
-        auto [k_RefIt, k_Inserted] = reflectionCache.emplace(tmpl, false);
-        if (k_Inserted)
+        auto [refIt, inserted] = reflectionCache.emplace(tmpl, false);
+        if (inserted)
         {
-            k_RefIt->second = FunctionObservesReflection(program, *tmpl);
+            refIt->second = FunctionObservesReflection(program, *tmpl);
         }
 
         BodySharingContext ctx;
         ctx.m_DebugLevel = std::string(debugLevel);
         ctx.m_AddressTaken = addressTaken.contains(inst->m_LinkName) || addressTaken.contains(tmpl->m_LinkName);
-        ctx.m_ReflectionObserved = k_RefIt->second;
+        ctx.m_ReflectionObserved = refIt->second;
         ctx.m_Exported =
             partition.m_Exported.contains(inst) || inst->m_PublicSymbol || inst->m_CAbi == Function::CAbi::Export;
 

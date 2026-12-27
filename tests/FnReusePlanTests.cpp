@@ -286,32 +286,32 @@ void TestPropagateDirtySccCycles()
 
 void TestStageCNonProjection()
 {
-    auto unit = MakeUnit("stagec");
-    const Function k_PrivateSingle = MakeSingleReturnFn(*unit, "priv_sr", false, false);
-    const Function k_PublicSingle = MakeSingleReturnFn(*unit, "pub_sr", true, false);
-    const Function k_PkgSingle = MakeSingleReturnFn(*unit, "pkg_sr", true, true);
-    const Function k_Plain = MakePlainFn(*unit, "plain");
-    Function exportSingle = MakeSingleReturnFn(*unit, "exp_sr", false, false);
+    const auto k_Unit = MakeUnit("stagec");
+    const Function k_PrivateSingle = MakeSingleReturnFn(*k_Unit, "priv_sr", false, false);
+    const Function k_PublicSingle = MakeSingleReturnFn(*k_Unit, "pub_sr", true, false);
+    const Function k_PkgSingle = MakeSingleReturnFn(*k_Unit, "pkg_sr", true, true);
+    const Function k_Plain = MakePlainFn(*k_Unit, "plain");
+    Function exportSingle = MakeSingleReturnFn(*k_Unit, "exp_sr", false, false);
     exportSingle.m_CAbi = Function::CAbi::Export;
-    Function inlineHintSingle = MakeSingleReturnFn(*unit, "inl_sr", false, false);
+    Function inlineHintSingle = MakeSingleReturnFn(*k_Unit, "inl_sr", false, false);
     inlineHintSingle.m_InlineHint = "inline";
-    Function genericSingle = MakeSingleReturnFn(*unit, "gen_sr", false, false);
+    Function genericSingle = MakeSingleReturnFn(*k_Unit, "gen_sr", false, false);
     genericSingle.m_Generics.push_back(GenericParam{});
-    Function constSingle = MakeSingleReturnFn(*unit, "const_sr", false, false);
+    Function constSingle = MakeSingleReturnFn(*k_Unit, "const_sr", false, false);
     constSingle.m_ConstFn = true;
 
     // Syntactic projection expressions must be rejected even when private and pre-check.
-    Function projName = MakeSingleReturnFn(*unit, "proj_name", false, false);
+    Function projName = MakeSingleReturnFn(*k_Unit, "proj_name", false, false);
     {
-        const AstArenaScope k_Scope(unit->m_Module.m_Arena.get());
+        const AstArenaScope k_Scope(k_Unit->m_Module.m_Arena.get());
         auto nameExpr = MakeExpr();
         nameExpr->m_Kind = Expr::Kind::Name;
         nameExpr->m_Text = "x";
         projName.m_Body->m_Statements[0]->m_Expr = std::move(nameExpr);
     }
-    Function projMember = MakeSingleReturnFn(*unit, "proj_member", false, false);
+    Function projMember = MakeSingleReturnFn(*k_Unit, "proj_member", false, false);
     {
-        const AstArenaScope k_Scope(unit->m_Module.m_Arena.get());
+        const AstArenaScope k_Scope(k_Unit->m_Module.m_Arena.get());
         auto memExpr = MakeExpr();
         memExpr->m_Kind = Expr::Kind::Member;
         memExpr->m_Text = "a";
@@ -333,43 +333,43 @@ void TestStageCNonProjection()
 void TestDigestsAndOffsetInsensitivity()
 {
     const Digest k_Secret = TestDigest(1);
-    auto unitA = MakeUnit("mod_a");
-    unitA->m_Module.m_Functions.push_back(MakePlainFn(*unitA, "first", {}, "{ let x = 1; return; }"));
-    unitA->m_Module.m_Functions.push_back(MakePlainFn(*unitA, "second", {}, "{ let y = 2; return; }"));
+    const auto k_UnitA = MakeUnit("mod_a");
+    k_UnitA->m_Module.m_Functions.push_back(MakePlainFn(*k_UnitA, "first", {}, "{ let x = 1; return; }"));
+    k_UnitA->m_Module.m_Functions.push_back(MakePlainFn(*k_UnitA, "second", {}, "{ let y = 2; return; }"));
 
-    const std::string k_IdFirst = ComputeFnStableId(*unitA, unitA->m_Module.m_Functions[0]);
-    const Digest k_BodySecondA = ComputeFnBodyDigest(k_Secret, *unitA, unitA->m_Module.m_Functions[1]);
-    const Digest k_DeclA = ComputeUnitDeclSurfaceDigest(k_Secret, *unitA);
+    const std::string k_IdFirst = ComputeFnStableId(*k_UnitA, k_UnitA->m_Module.m_Functions[0]);
+    const Digest k_BodySecondA = ComputeFnBodyDigest(k_Secret, *k_UnitA, k_UnitA->m_Module.m_Functions[1]);
+    const Digest k_DeclA = ComputeUnitDeclSurfaceDigest(k_Secret, *k_UnitA);
 
     // Grow first function body (private non-projection), shifting second function's byte offsets.
-    auto unitB = MakeUnit("mod_a");
-    unitB->m_Module.m_Functions.push_back(
-        MakePlainFn(*unitB, "first", {}, "{ let x = 1234567890; let extra = 999999; return; }"));
-    unitB->m_Module.m_Functions.push_back(MakePlainFn(*unitB, "second", {}, "{ let y = 2; return; }"));
+    const auto k_UnitB = MakeUnit("mod_a");
+    k_UnitB->m_Module.m_Functions.push_back(
+        MakePlainFn(*k_UnitB, "first", {}, "{ let x = 1234567890; let extra = 999999; return; }"));
+    k_UnitB->m_Module.m_Functions.push_back(MakePlainFn(*k_UnitB, "second", {}, "{ let y = 2; return; }"));
 
-    Require(unitA->m_Module.m_Functions[1].m_Body->m_Span.m_Start !=
-                unitB->m_Module.m_Functions[1].m_Body->m_Span.m_Start,
+    Require(k_UnitA->m_Module.m_Functions[1].m_Body->m_Span.m_Start !=
+                k_UnitB->m_Module.m_Functions[1].m_Body->m_Span.m_Start,
             "test setup must shift second function byte offset");
-    Require(ComputeFnStableId(*unitB, unitB->m_Module.m_Functions[0]) == k_IdFirst,
+    Require(ComputeFnStableId(*k_UnitB, k_UnitB->m_Module.m_Functions[0]) == k_IdFirst,
             "stable ID must not change when body offsets shift");
-    Require(DigestEqual(ComputeFnBodyDigest(k_Secret, *unitB, unitB->m_Module.m_Functions[1]), k_BodySecondA),
+    Require(DigestEqual(ComputeFnBodyDigest(k_Secret, *k_UnitB, k_UnitB->m_Module.m_Functions[1]), k_BodySecondA),
             "body digest must be insensitive to byte-offset shifts of sibling functions");
-    Require(DigestEqual(ComputeUnitDeclSurfaceDigest(k_Secret, *unitB), k_DeclA),
+    Require(DigestEqual(ComputeUnitDeclSurfaceDigest(k_Secret, *k_UnitB), k_DeclA),
             "unit decl surface must stay unchanged when only a private non-projection body changes");
 
     // Excluded functions must return empty stable ID.
-    Function closureFn = MakePlainFn(*unitA, "clos");
+    Function closureFn = MakePlainFn(*k_UnitA, "clos");
     closureFn.m_Closure = true;
-    Require(ComputeFnStableId(*unitA, closureFn).empty(), "closure must have empty stable ID");
-    const Function k_EmptyNameFn = MakePlainFn(*unitA, "");
-    Require(ComputeFnStableId(*unitA, k_EmptyNameFn).empty(), "unnamed fn must have empty stable ID");
+    Require(ComputeFnStableId(*k_UnitA, closureFn).empty(), "closure must have empty stable ID");
+    const Function k_EmptyNameFn = MakePlainFn(*k_UnitA, "");
+    Require(ComputeFnStableId(*k_UnitA, k_EmptyNameFn).empty(), "unnamed fn must have empty stable ID");
 
     // Checker-mutated fields must not alter stable ID, body digest, or ownership key.
-    Function preCheck = MakePlainFn(*unitA, "stable_fn", {}, "{ let z = 7; return; }");
-    const Digest k_BodyPre = ComputeFnBodyDigest(k_Secret, *unitA, preCheck);
-    const Digest k_DeclPre = ComputeUnitDeclSurfaceDigest(k_Secret, *unitA);
+    Function preCheck = MakePlainFn(*k_UnitA, "stable_fn", {}, "{ let z = 7; return; }");
+    const Digest k_BodyPre = ComputeFnBodyDigest(k_Secret, *k_UnitA, preCheck);
+    const Digest k_DeclPre = ComputeUnitDeclSurfaceDigest(k_Secret, *k_UnitA);
     const Digest k_OwnPre = ComputeFnOwnershipKey(k_Secret, k_Secret, k_BodyPre, k_DeclPre, k_Secret, preCheck);
-    const std::string k_IdPre = ComputeFnStableId(*unitA, preCheck);
+    const std::string k_IdPre = ComputeFnStableId(*k_UnitA, preCheck);
     preCheck.m_LinkName = "checker_mangled_name";
     preCheck.m_BorrowSource = 0;
     preCheck.m_BorrowField = {1, 2};
@@ -379,8 +379,8 @@ void TestDigestsAndOffsetInsensitivity()
     preCheck.m_LinearConsumer = true;
     preCheck.m_BorrowCarried = true;
     preCheck.m_OwnerGenerics = 1;
-    Require(ComputeFnStableId(*unitA, preCheck) == k_IdPre, "stable ID must ignore checker-mutated fields");
-    Require(DigestEqual(ComputeFnBodyDigest(k_Secret, *unitA, preCheck), k_BodyPre),
+    Require(ComputeFnStableId(*k_UnitA, preCheck) == k_IdPre, "stable ID must ignore checker-mutated fields");
+    Require(DigestEqual(ComputeFnBodyDigest(k_Secret, *k_UnitA, preCheck), k_BodyPre),
             "body digest must ignore checker-mutated fields");
     Require(DigestEqual(ComputeFnOwnershipKey(k_Secret, k_Secret, k_BodyPre, k_DeclPre, k_Secret, preCheck), k_OwnPre),
             "ownership key must ignore checker-mutated fields");
@@ -424,9 +424,9 @@ void TestDigestsAndOffsetInsensitivity()
             "generic-owner method must be excluded pre-check from module declarations");
 
     // Struct field reorder invalidates UnitDeclSurfaceDigest.
-    auto unitStruct = MakeUnit("mod_a");
-    unitStruct->m_Module.m_Functions.push_back(MakePlainFn(*unitStruct, "first", {}, "{ let x = 1; return; }"));
-    unitStruct->m_Module.m_Functions.push_back(MakePlainFn(*unitStruct, "second", {}, "{ let y = 2; return; }"));
+    const auto k_UnitStruct = MakeUnit("mod_a");
+    k_UnitStruct->m_Module.m_Functions.push_back(MakePlainFn(*k_UnitStruct, "first", {}, "{ let x = 1; return; }"));
+    k_UnitStruct->m_Module.m_Functions.push_back(MakePlainFn(*k_UnitStruct, "second", {}, "{ let y = 2; return; }"));
     Structure s1;
     s1.m_Name = "Pair";
     Field fA;
@@ -437,12 +437,12 @@ void TestDigestsAndOffsetInsensitivity()
     fB.m_Type = CanonicalType(TypeName("u64"));
     s1.m_Fields.push_back(std::move(fA));
     s1.m_Fields.push_back(std::move(fB));
-    unitStruct->m_Module.m_Structures.push_back(std::move(s1));
-    const Digest k_DeclWithStruct = ComputeUnitDeclSurfaceDigest(k_Secret, *unitStruct);
+    k_UnitStruct->m_Module.m_Structures.push_back(std::move(s1));
+    const Digest k_DeclWithStruct = ComputeUnitDeclSurfaceDigest(k_Secret, *k_UnitStruct);
     Require(!DigestEqual(k_DeclWithStruct, k_DeclA), "adding struct must change unit decl surface");
 
-    std::swap(unitStruct->m_Module.m_Structures[0].m_Fields[0], unitStruct->m_Module.m_Structures[0].m_Fields[1]);
-    Require(!DigestEqual(ComputeUnitDeclSurfaceDigest(k_Secret, *unitStruct), k_DeclWithStruct),
+    std::swap(k_UnitStruct->m_Module.m_Structures[0].m_Fields[0], k_UnitStruct->m_Module.m_Structures[0].m_Fields[1]);
+    Require(!DigestEqual(ComputeUnitDeclSurfaceDigest(k_Secret, *k_UnitStruct), k_DeclWithStruct),
             "reordering struct fields must change unit decl surface");
 
     // Constant change invalidates UnitDeclSurfaceDigest.
@@ -450,24 +450,24 @@ void TestDigestsAndOffsetInsensitivity()
     c1.m_Name = "LIMIT";
     c1.m_Type = CanonicalType(TypeName("i32"));
     {
-        const AstArenaScope k_Scope(unitStruct->m_Module.m_Arena.get());
+        const AstArenaScope k_Scope(k_UnitStruct->m_Module.m_Arena.get());
         auto cExpr = MakeExpr();
         cExpr->m_Kind = Expr::Kind::Integer;
         cExpr->m_Text = "10";
         c1.m_Expr = std::move(cExpr);
     }
-    unitStruct->m_Module.m_Constants.push_back(std::move(c1));
-    const Digest k_DeclWithConst = ComputeUnitDeclSurfaceDigest(k_Secret, *unitStruct);
-    unitStruct->m_Module.m_Constants[0].m_Expr->m_Text = "20";
-    Require(!DigestEqual(ComputeUnitDeclSurfaceDigest(k_Secret, *unitStruct), k_DeclWithConst),
+    k_UnitStruct->m_Module.m_Constants.push_back(std::move(c1));
+    const Digest k_DeclWithConst = ComputeUnitDeclSurfaceDigest(k_Secret, *k_UnitStruct);
+    k_UnitStruct->m_Module.m_Constants[0].m_Expr->m_Text = "20";
+    Require(!DigestEqual(ComputeUnitDeclSurfaceDigest(k_Secret, *k_UnitStruct), k_DeclWithConst),
             "changing constant value must change unit decl surface");
 
     // Public single-return body change invalidates UnitDeclSurfaceDigest.
-    auto unitPub = MakeUnit("pub_mod");
-    unitPub->m_Module.m_Functions.push_back(MakeSingleReturnFn(*unitPub, "getter", true));
-    const Digest k_PubDeclA = ComputeUnitDeclSurfaceDigest(k_Secret, *unitPub);
-    unitPub->m_Module.m_Functions[0].m_Body = MakeSingleReturnBody(*unitPub->m_Module.m_Arena, "99");
-    Require(!DigestEqual(ComputeUnitDeclSurfaceDigest(k_Secret, *unitPub), k_PubDeclA),
+    const auto k_UnitPub = MakeUnit("pub_mod");
+    k_UnitPub->m_Module.m_Functions.push_back(MakeSingleReturnFn(*k_UnitPub, "getter", true));
+    const Digest k_PubDeclA = ComputeUnitDeclSurfaceDigest(k_Secret, *k_UnitPub);
+    k_UnitPub->m_Module.m_Functions[0].m_Body = MakeSingleReturnBody(*k_UnitPub->m_Module.m_Arena, "99");
+    Require(!DigestEqual(ComputeUnitDeclSurfaceDigest(k_Secret, *k_UnitPub), k_PubDeclA),
             "public single-return body edit must change unit decl surface");
 }
 

@@ -172,10 +172,11 @@ public:
     TempSummaryFiles(const TempSummaryFiles&) = delete;
     auto operator=(const TempSummaryFiles&) -> TempSummaryFiles& = delete;
 
+    [[nodiscard]]
     auto CreateFile(std::string_view name) const -> Fs::path
     {
         const Fs::path k_Path = m_Dir / name;
-        std::ofstream out(k_Path, std::ios::binary | std::ios::trunc);
+        std::ofstream out(k_Path, std::ios::binary);
         out << name;
         out.flush();
         return k_Path;
@@ -377,7 +378,7 @@ auto TestSegmentedLru() -> bool
     }
 
     bool promoted = false;
-    int* valA = lru.Get("a", &promoted);
+    const int* valA = lru.Get("a", &promoted);
     if (!Require(valA != nullptr && *valA == 1 && promoted && lru.ProtectedSize() == 1 && lru.ProbationarySize() == 0,
                  "second access must promote probationary entry to protected"))
     {
@@ -441,7 +442,7 @@ auto TestSegmentedLru() -> bool
 
 auto TestPressureTrimAndOversizeBlock() -> bool
 {
-    TempSummaryFiles tempFiles;
+    const TempSummaryFiles k_TempFiles;
     Agni::DaemonCacheEvictAll();
     Agni::DaemonSetRequestCancelled(false);
     Agni::DaemonClearTransientBytes();
@@ -463,7 +464,7 @@ auto TestPressureTrimAndOversizeBlock() -> bool
     secret[0] = 0x5AU;
     for (int i = 0; i < 4; ++i)
     {
-        const Fs::path k_SumPath = tempFiles.CreateFile("sum_" + std::to_string(i) + ".agnisum");
+        const Fs::path k_SumPath = k_TempFiles.CreateFile("sum_" + std::to_string(i) + ".agnisum");
         Agni::DaemonStoreSummaryFile(k_SumPath, secret, MakeSummaryFile(768));
     }
 
@@ -516,7 +517,7 @@ auto TestPressureTrimAndOversizeBlock() -> bool
 
 auto TestModesAndOwnerDisable() -> bool
 {
-    TempSummaryFiles tempFiles;
+    const TempSummaryFiles k_TempFiles;
 
     // Accounting mode: tracks retained bytes without evicting or blocking.
     Agni::DaemonCacheEvictAll();
@@ -558,7 +559,7 @@ auto TestModesAndOwnerDisable() -> bool
     }
     Agni::Digest secret{};
     secret[0] = 0x11U;
-    const Fs::path k_OffSumPath = tempFiles.CreateFile("off_sum.agnisum");
+    const Fs::path k_OffSumPath = k_TempFiles.CreateFile("off_sum.agnisum");
     Agni::DaemonStoreSummaryFile(k_OffSumPath, secret, MakeSummaryFile(16));
     const auto k_OffSnap = Agni::DaemonGetBudgetSnapshot();
     if (!Require(k_OffSnap.m_RetainedBytes == 0 && Agni::DaemonCacheTotalEntries() == 0,
@@ -578,7 +579,7 @@ auto TestModesAndOwnerDisable() -> bool
         lease.m_Entry = MakeWarmEntry(lease.m_ContextKey, 8ULL * k_KiB);
         (void)Agni::DaemonPublishWarmProgram(std::move(lease));
     }
-    const Fs::path k_AllowedSumPath = tempFiles.CreateFile("allowed_sum.agnisum");
+    const Fs::path k_AllowedSumPath = k_TempFiles.CreateFile("allowed_sum.agnisum");
     Agni::DaemonStoreSummaryFile(k_AllowedSumPath, secret, MakeSummaryFile(32));
     const auto k_DisSnap = Agni::DaemonGetBudgetSnapshot();
     const size_t k_ProgIdx = static_cast<size_t>(Agni::DaemonCacheOwner::Programs);
@@ -662,7 +663,7 @@ auto TestPinReleaseAndCancellation() -> bool
     Agni::DaemonConfigureBudget(MakeEnforceConfig(4ULL * k_MiB, 1U, 0U));
 
     const std::string k_Key = "pin-cancel-key";
-    auto publishFresh = [&]() -> bool
+    const auto k_PublishFresh = [&]() -> bool
     {
         Agni::WarmProgramLease seed = Agni::DaemonAcquireWarmProgram(k_Key);
         seed.m_Entry = MakeWarmEntryWithTag(k_Key, "fresh", 16ULL * k_KiB);
@@ -670,14 +671,14 @@ auto TestPinReleaseAndCancellation() -> bool
     };
 
     // 1. Normal scope drop releases pin automatically.
-    if (!Require(publishFresh(), "seed publish for normal drop failed"))
+    if (!Require(k_PublishFresh(), "seed publish for normal drop failed"))
     {
         return false;
     }
     {
-        auto lease = Agni::DaemonAcquireWarmProgram(k_Key);
+        const auto k_Lease = Agni::DaemonAcquireWarmProgram(k_Key);
         const auto k_PinnedSnap = Agni::DaemonGetBudgetSnapshot();
-        if (!Require(lease.m_Pin.Active() && k_PinnedSnap.m_PinnedCount == 1 && k_PinnedSnap.m_PinnedBytes > 0,
+        if (!Require(k_Lease.m_Pin.Active() && k_PinnedSnap.m_PinnedCount == 1 && k_PinnedSnap.m_PinnedBytes > 0,
                      "active lease must increment pinned count and bytes"))
         {
             return false;
@@ -690,7 +691,7 @@ auto TestPinReleaseAndCancellation() -> bool
     }
 
     // 2. Explicit error-path drop releases pin safely (double release is no-op).
-    if (!Require(publishFresh(), "seed publish for error drop failed"))
+    if (!Require(k_PublishFresh(), "seed publish for error drop failed"))
     {
         return false;
     }
@@ -708,7 +709,7 @@ auto TestPinReleaseAndCancellation() -> bool
     }
 
     // 3. Cancellation blocks publish and releases pin.
-    if (!Require(publishFresh(), "seed publish for cancellation failed"))
+    if (!Require(k_PublishFresh(), "seed publish for cancellation failed"))
     {
         return false;
     }

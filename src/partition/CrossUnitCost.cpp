@@ -423,13 +423,13 @@ auto BuildCrossUnitCostShadow(const Partition& partition) -> std::shared_ptr<Cro
 
     std::vector<std::pair<std::string_view, const Function*>> candidates;
     candidates.reserve(partition.m_Functions.size());
-    for (const auto& [linkName, fn] : partition.m_Functions)
+    for (const auto& [k_LinkName, k_Fn] : partition.m_Functions)
     {
-        if (linkName.empty() || fn == nullptr || fn->m_InlineHint == "noinline" || !IsCopyableForShadow(*fn))
+        if (k_LinkName.empty() || k_Fn == nullptr || k_Fn->m_InlineHint == "noinline" || !IsCopyableForShadow(*k_Fn))
         {
             continue;
         }
-        candidates.emplace_back(linkName, fn);
+        candidates.emplace_back(k_LinkName, k_Fn);
     }
     std::ranges::sort(candidates,
                       [](const auto& lhs, const auto& rhs)
@@ -441,10 +441,10 @@ auto BuildCrossUnitCostShadow(const Partition& partition) -> std::shared_ptr<Cro
     uint64_t totalScoreSum = 0;
     const size_t k_CombinedHardByteCap = partition.m_CrossUnitBudget.m_ExplicitInlineMaxBytes;
 
-    for (const auto& [linkName, fn] : candidates)
+    for (const auto& [k_LinkName, k_Fn] : candidates)
     {
         CopyOrigin origin = CopyOrigin::Root;
-        if (const auto k_UnitIt = partition.m_FunctionUnits.find(fn); k_UnitIt != partition.m_FunctionUnits.end())
+        if (const auto k_UnitIt = partition.m_FunctionUnits.find(k_Fn); k_UnitIt != partition.m_FunctionUnits.end())
         {
             if (k_UnitIt->second < partition.m_UnitOrigins.size())
             {
@@ -452,9 +452,9 @@ auto BuildCrossUnitCostShadow(const Partition& partition) -> std::shared_ptr<Cro
             }
         }
 
-        const StructuralBodyScore k_Score = EvaluateStructuralBodyScore(*fn);
-        const bool k_ByteAccepts = BytePolicyAccepts(partition, *fn, origin, k_Score.m_SourceBytes);
-        const bool k_StructuralAccepts = StructuralPolicyAccepts(partition, *fn, origin, k_Score, k_ByteAccepts);
+        const StructuralBodyScore k_Score = EvaluateStructuralBodyScore(*k_Fn);
+        const bool k_ByteAccepts = BytePolicyAccepts(partition, *k_Fn, origin, k_Score.m_SourceBytes);
+        const bool k_StructuralAccepts = StructuralPolicyAccepts(partition, *k_Fn, origin, k_Score, k_ByteAccepts);
         const bool k_CombinedAccepts =
             k_ByteAccepts || (k_StructuralAccepts && k_Score.m_SourceBytes <= k_CombinedHardByteCap);
 
@@ -477,7 +477,7 @@ auto BuildCrossUnitCostShadow(const Partition& partition) -> std::shared_ptr<Cro
         }
         totalScoreSum += k_Score.m_TotalScore;
 
-        shadow->m_Entries.push_back(CrossUnitCostEntry{std::string(linkName), origin, k_Score.m_SourceBytes, k_Score,
+        shadow->m_Entries.push_back(CrossUnitCostEntry{std::string(k_LinkName), origin, k_Score.m_SourceBytes, k_Score,
                                                        k_ByteAccepts, k_StructuralAccepts, k_CombinedAccepts});
     }
 

@@ -267,7 +267,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         k_OptTrace};
     const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
     const bool k_CheckSinksEnabled = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
-    const std::filesystem::path& k_OptIrTarget = fileRequest.m_EmitOptIrPath;
+    const std::filesystem::path& optIrTarget = fileRequest.m_EmitOptIrPath;
     const bool k_ForceLlvm = fileRequest.WantsOptInspection() || m_FilePlan.m_PgoMode != PgoMode::Off;
     // A module LLVM rejects is a compiler bug (E9000): reported with a bounded
     // excerpt, its text (TextSink: the built module discards local names) kept,
@@ -334,7 +334,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
     };
     const UnitEmission k_Emission{fileRequest, m_FilePlan,          m_FaultPlan, m_Program,
                                   m_Cgus,      m_Staging,           m_StagedIr,  m_StagedIrs,
-                                  m_Secret,    k_CheckSinksEnabled, crashCgu,    !k_OptIrTarget.empty()};
+                                  m_Secret,    k_CheckSinksEnabled, crashCgu,    !optIrTarget.empty()};
     const auto k_BuildCgu = [&](std::size_t cgu, bool runSlowSpin)
     {
         return k_Emission.EmitLlvm(cgu, k_OptionsFor(cgu), runSlowSpin, outcomes[cgu]);
@@ -712,7 +712,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         cu.m_AvgScore = sum.m_AvgScore;
         cu.m_ComputeMs = sum.m_ComputeMs;
     }
-    if (fileRequest.WantsOptInspection() || !k_OptIrTarget.empty())
+    if (fileRequest.WantsOptInspection() || !optIrTarget.empty())
     {
         OptReportPayload payload;
         payload.m_CompilerVersion = AGNI_COMPILER_VERSION;
@@ -753,9 +753,9 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 return {};
             }
         }
-        if (!k_OptIrTarget.empty())
+        if (!optIrTarget.empty())
         {
-            if (auto wr = WriteArtifactOutputs(k_OptIrTarget, k_CguCount, outcomes, false, payload.m_OptIrOutputs); !wr)
+            if (auto wr = WriteArtifactOutputs(optIrTarget, k_CguCount, outcomes, false, payload.m_OptIrOutputs); !wr)
             {
                 fatalScope.reset();
                 crashGuard.reset();

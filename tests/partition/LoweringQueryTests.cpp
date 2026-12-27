@@ -84,14 +84,14 @@ auto TestClosureDirectAndChains() -> bool
     // Direct call: inst -> closure.
     {
         Agni::Partition partition;
-        auto closure = MakeFunction("clos_direct", false, true, {});
-        auto inst = MakeFunction("inst_direct", true, false, {"clos_direct"});
-        RegisterFn(partition, *closure);
-        RegisterFn(partition, *inst);
+        const auto k_Closure = MakeFunction("clos_direct", false, true, {});
+        const auto k_Inst = MakeFunction("inst_direct", true, false, {"clos_direct"});
+        RegisterFn(partition, *k_Closure);
+        RegisterFn(partition, *k_Inst);
 
         partition.m_QueryIndex = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Use);
-        const bool k_Legacy = Agni::IsClosureSpecializedLegacy(partition, *inst);
-        const bool k_Indexed = Agni::IsClosureSpecialized(partition, *inst);
+        const bool k_Legacy = Agni::IsClosureSpecializedLegacy(partition, *k_Inst);
+        const bool k_Indexed = Agni::IsClosureSpecialized(partition, *k_Inst);
         if (!Require(k_Legacy, "direct closure legacy must be true") ||
             !Require(k_Indexed == k_Legacy, "direct closure indexed mismatch") ||
             !Require(partition.m_QueryIndex->m_ClosureAstWalksAvoided.load() == 1,
@@ -123,10 +123,10 @@ auto TestClosureDirectAndChains() -> bool
             RegisterFn(partition, *node);
         }
 
-        const Agni::Function& k_Root = *nodes.back();
+        const Agni::Function& root = *nodes.back();
         partition.m_QueryIndex = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Use);
-        const bool k_Legacy = Agni::IsClosureSpecializedLegacy(partition, k_Root);
-        const bool k_Indexed = Agni::IsClosureSpecialized(partition, k_Root);
+        const bool k_Legacy = Agni::IsClosureSpecializedLegacy(partition, root);
+        const bool k_Indexed = Agni::IsClosureSpecialized(partition, root);
         if (!Require(k_Legacy == k_Expected, "chain length legacy result mismatch") ||
             !Require(k_Indexed == k_Expected, "chain length indexed result mismatch") ||
             !Require(k_Indexed == k_Legacy, "chain length parity mismatch"))
@@ -180,15 +180,15 @@ auto TestCyclicInstanceGraph() -> bool
     // Cycle without closure: A -> B -> A => false.
     {
         Agni::Partition partition;
-        auto nodeA = MakeFunction("cyc_no_a", true, false, {"cyc_no_b"});
-        auto nodeB = MakeFunction("cyc_no_b", true, false, {"cyc_no_a"});
-        RegisterFn(partition, *nodeA);
-        RegisterFn(partition, *nodeB);
+        const auto k_NodeA = MakeFunction("cyc_no_a", true, false, {"cyc_no_b"});
+        const auto k_NodeB = MakeFunction("cyc_no_b", true, false, {"cyc_no_a"});
+        RegisterFn(partition, *k_NodeA);
+        RegisterFn(partition, *k_NodeB);
 
         partition.m_QueryIndex = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Use);
-        if (!Require(!Agni::IsClosureSpecializedLegacy(partition, *nodeA), "cycle without closure legacy A") ||
-            !Require(!Agni::IsClosureSpecialized(partition, *nodeA), "cycle without closure indexed A") ||
-            !Require(!Agni::IsClosureSpecialized(partition, *nodeB), "cycle without closure indexed B"))
+        if (!Require(!Agni::IsClosureSpecializedLegacy(partition, *k_NodeA), "cycle without closure legacy A") ||
+            !Require(!Agni::IsClosureSpecialized(partition, *k_NodeA), "cycle without closure indexed A") ||
+            !Require(!Agni::IsClosureSpecialized(partition, *k_NodeB), "cycle without closure indexed B"))
         {
             return false;
         }
@@ -197,18 +197,18 @@ auto TestCyclicInstanceGraph() -> bool
     // Cycle with closure reachable from B: A -> B -> (A, closure) => true for both A and B.
     {
         Agni::Partition partition;
-        auto closure = MakeFunction("cyc_clos", false, true, {});
-        auto nodeA = MakeFunction("cyc_yes_a", true, false, {"cyc_yes_b"});
-        auto nodeB = MakeFunction("cyc_yes_b", true, false, {"cyc_yes_a", "cyc_clos"});
-        RegisterFn(partition, *closure);
-        RegisterFn(partition, *nodeA);
-        RegisterFn(partition, *nodeB);
+        const auto k_Closure = MakeFunction("cyc_clos", false, true, {});
+        const auto k_NodeA = MakeFunction("cyc_yes_a", true, false, {"cyc_yes_b"});
+        const auto k_NodeB = MakeFunction("cyc_yes_b", true, false, {"cyc_yes_a", "cyc_clos"});
+        RegisterFn(partition, *k_Closure);
+        RegisterFn(partition, *k_NodeA);
+        RegisterFn(partition, *k_NodeB);
 
         partition.m_QueryIndex = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Use);
-        if (!Require(Agni::IsClosureSpecializedLegacy(partition, *nodeA), "cycle with closure legacy A") ||
-            !Require(Agni::IsClosureSpecializedLegacy(partition, *nodeB), "cycle with closure legacy B") ||
-            !Require(Agni::IsClosureSpecialized(partition, *nodeA), "cycle with closure indexed A") ||
-            !Require(Agni::IsClosureSpecialized(partition, *nodeB), "cycle with closure indexed B"))
+        if (!Require(Agni::IsClosureSpecializedLegacy(partition, *k_NodeA), "cycle with closure legacy A") ||
+            !Require(Agni::IsClosureSpecializedLegacy(partition, *k_NodeB), "cycle with closure legacy B") ||
+            !Require(Agni::IsClosureSpecialized(partition, *k_NodeA), "cycle with closure indexed A") ||
+            !Require(Agni::IsClosureSpecialized(partition, *k_NodeB), "cycle with closure indexed B"))
         {
             return false;
         }
@@ -220,52 +220,52 @@ auto TestCyclicInstanceGraph() -> bool
 auto TestIsCalledByInline() -> bool
 {
     Agni::Partition partition;
-    auto cInline = MakeFunction("clos_by_inline", false, true, {});
-    auto cAlways = MakeFunction("clos_by_always", false, true, {});
-    auto cPlain = MakeFunction("clos_by_plain", false, true, {});
-    auto cNoinline = MakeFunction("clos_by_noinline", false, true, {});
-    auto cInstInline = MakeFunction("clos_by_inst_inline", false, true, {});
+    const auto k_CInline = MakeFunction("clos_by_inline", false, true, {});
+    const auto k_CAlways = MakeFunction("clos_by_always", false, true, {});
+    const auto k_CPlain = MakeFunction("clos_by_plain", false, true, {});
+    const auto k_CNoinline = MakeFunction("clos_by_noinline", false, true, {});
+    const auto k_CInstInline = MakeFunction("clos_by_inst_inline", false, true, {});
 
-    auto callerInline = MakeFunction("caller_inline", false, false, {"clos_by_inline"}, "inline");
-    auto callerAlways = MakeFunction("caller_always", false, false, {"clos_by_always"}, "always");
-    auto callerPlain = MakeFunction("caller_plain", false, false, {"clos_by_plain"}, "");
-    auto callerNoinline = MakeFunction("caller_noinline", false, false, {"clos_by_noinline"}, "noinline");
+    const auto k_CallerInline = MakeFunction("caller_inline", false, false, {"clos_by_inline"}, "inline");
+    const auto k_CallerAlways = MakeFunction("caller_always", false, false, {"clos_by_always"}, "always");
+    const auto k_CallerPlain = MakeFunction("caller_plain", false, false, {"clos_by_plain"}, "");
+    const auto k_CallerNoinline = MakeFunction("caller_noinline", false, false, {"clos_by_noinline"}, "noinline");
     auto instCallerInline = MakeFunction("inst_caller_inline", true, false, {"clos_by_inst_inline"}, "inline");
 
-    RegisterFn(partition, *cInline);
-    RegisterFn(partition, *cAlways);
-    RegisterFn(partition, *cPlain);
-    RegisterFn(partition, *cNoinline);
-    RegisterFn(partition, *cInstInline);
-    RegisterFn(partition, *callerInline);
-    RegisterFn(partition, *callerAlways);
-    RegisterFn(partition, *callerPlain);
-    RegisterFn(partition, *callerNoinline);
+    RegisterFn(partition, *k_CInline);
+    RegisterFn(partition, *k_CAlways);
+    RegisterFn(partition, *k_CPlain);
+    RegisterFn(partition, *k_CNoinline);
+    RegisterFn(partition, *k_CInstInline);
+    RegisterFn(partition, *k_CallerInline);
+    RegisterFn(partition, *k_CallerAlways);
+    RegisterFn(partition, *k_CallerPlain);
+    RegisterFn(partition, *k_CallerNoinline);
     partition.m_Instances.push_back(std::move(instCallerInline));
 
-    auto index = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Use);
-    return Require(index->IsCalledByInline("clos_by_inline"), "inline caller must match") &&
-           Require(index->IsCalledByInline("clos_by_always"), "always caller must match") &&
-           Require(index->IsCalledByInline("clos_by_inst_inline"), "instance inline caller must match") &&
-           Require(!index->IsCalledByInline("clos_by_plain"), "non-inline caller must not match") &&
-           Require(!index->IsCalledByInline("clos_by_noinline"), "noinline caller must not match") &&
-           Require(!index->IsCalledByInline("unresolved_missing_link"), "unresolved link fallback must be false");
+    const auto k_Index = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Use);
+    return Require(k_Index->IsCalledByInline("clos_by_inline"), "inline caller must match") &&
+           Require(k_Index->IsCalledByInline("clos_by_always"), "always caller must match") &&
+           Require(k_Index->IsCalledByInline("clos_by_inst_inline"), "instance inline caller must match") &&
+           Require(!k_Index->IsCalledByInline("clos_by_plain"), "non-inline caller must not match") &&
+           Require(!k_Index->IsCalledByInline("clos_by_noinline"), "noinline caller must not match") &&
+           Require(!k_Index->IsCalledByInline("unresolved_missing_link"), "unresolved link fallback must be false");
 }
 
 auto TestModesAndCounters() -> bool
 {
     Agni::Partition partition;
-    auto closure = MakeFunction("mode_clos", false, true, {});
-    auto inst = MakeFunction("mode_inst", true, false, {"mode_clos"});
-    RegisterFn(partition, *closure);
-    RegisterFn(partition, *inst);
+    const auto k_Closure = MakeFunction("mode_clos", false, true, {});
+    const auto k_Inst = MakeFunction("mode_inst", true, false, {"mode_clos"});
+    RegisterFn(partition, *k_Closure);
+    RegisterFn(partition, *k_Inst);
 
     // Off mode: builds empty index, falls back to legacy, increments m_FallbackQueries.
     {
-        auto offIndex = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Off);
-        partition.m_QueryIndex = offIndex;
-        const bool k_Result = Agni::IsClosureSpecialized(partition, *inst);
-        const auto k_Snap = offIndex->Snapshot();
+        const auto k_OffIndex = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Off);
+        partition.m_QueryIndex = k_OffIndex;
+        const bool k_Result = Agni::IsClosureSpecialized(partition, *k_Inst);
+        const auto k_Snap = k_OffIndex->Snapshot();
         if (!Require(k_Result, "off mode must still return true via legacy") ||
             !Require(k_Snap.m_Mode == "off", "off mode snapshot name") ||
             !Require(k_Snap.m_Functions == 0 && k_Snap.m_Edges == 0, "off mode must do zero index work") ||
@@ -278,10 +278,10 @@ auto TestModesAndCounters() -> bool
 
     // Verify mode: checks parity against legacy without aborting, does not count as avoided.
     {
-        auto verifyIndex = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Verify);
-        partition.m_QueryIndex = verifyIndex;
-        const bool k_Result = Agni::IsClosureSpecialized(partition, *inst);
-        const auto k_Snap = verifyIndex->Snapshot();
+        const auto k_VerifyIndex = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Verify);
+        partition.m_QueryIndex = k_VerifyIndex;
+        const bool k_Result = Agni::IsClosureSpecialized(partition, *k_Inst);
+        const auto k_Snap = k_VerifyIndex->Snapshot();
         if (!Require(k_Result, "verify mode must return true") ||
             !Require(k_Snap.m_Mode == "verify", "verify mode snapshot name") ||
             !Require(k_Snap.m_ClosureSpecQueries == 1, "verify mode query counter") ||
@@ -293,10 +293,10 @@ auto TestModesAndCounters() -> bool
 
     // Use mode: serves from index and increments m_ClosureAstWalksAvoided.
     {
-        auto useIndex = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Use);
-        partition.m_QueryIndex = useIndex;
-        const bool k_Result = Agni::IsClosureSpecialized(partition, *inst);
-        const auto k_Snap = useIndex->Snapshot();
+        const auto k_UseIndex = Agni::PartitionQueryIndex::Build(partition, Agni::QueryIndexMode::Use);
+        partition.m_QueryIndex = k_UseIndex;
+        const bool k_Result = Agni::IsClosureSpecialized(partition, *k_Inst);
+        const auto k_Snap = k_UseIndex->Snapshot();
         if (!Require(k_Result, "use mode must return true") ||
             !Require(k_Snap.m_Mode == "use", "use mode snapshot name") ||
             !Require(k_Snap.m_ClosureSpecQueries == 1, "use mode query counter") ||
@@ -378,17 +378,17 @@ auto TestCrossUnitCostModel() -> bool
     // Deterministic entry order and zero mutation of Partition.
     {
         Agni::Partition partition;
-        auto fnC = MakeFunction("zeta_fn", false, false, {}, "", 80);
-        auto fnA = MakeFunction("alpha_fn", false, false, {}, "", 40);
-        auto fnB = MakeFunction("middle_fn", false, false, {}, "", 300);
-        auto fnNoinline = MakeFunction("skip_noinline", false, false, {}, "noinline", 20);
-        RegisterFn(partition, *fnC);
-        RegisterFn(partition, *fnA);
-        RegisterFn(partition, *fnB);
-        RegisterFn(partition, *fnNoinline);
-        partition.m_FunctionUnits.emplace(fnC.get(), 0);
-        partition.m_FunctionUnits.emplace(fnA.get(), 0);
-        partition.m_FunctionUnits.emplace(fnB.get(), 1);
+        const auto k_FnC = MakeFunction("zeta_fn", false, false, {}, "", 80);
+        const auto k_FnA = MakeFunction("alpha_fn", false, false, {}, "", 40);
+        const auto k_FnB = MakeFunction("middle_fn", false, false, {}, "", 300);
+        const auto k_FnNoinline = MakeFunction("skip_noinline", false, false, {}, "noinline", 20);
+        RegisterFn(partition, *k_FnC);
+        RegisterFn(partition, *k_FnA);
+        RegisterFn(partition, *k_FnB);
+        RegisterFn(partition, *k_FnNoinline);
+        partition.m_FunctionUnits.emplace(k_FnC.get(), 0);
+        partition.m_FunctionUnits.emplace(k_FnA.get(), 0);
+        partition.m_FunctionUnits.emplace(k_FnB.get(), 1);
         partition.m_UnitOrigins = {Agni::CopyOrigin::Root, Agni::CopyOrigin::Standard};
         partition.m_CrossUnitInline = true;
 

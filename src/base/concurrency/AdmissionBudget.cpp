@@ -128,7 +128,6 @@ auto EstimatedTransientBytes(ResourceClass cls) noexcept -> std::uint64_t
     case ResourceClass::General:
         return 2ULL * k_MiB;
     case ResourceClass::FrontendBody:
-        return 4ULL * k_MiB;
     case ResourceClass::BorrowCheck:
         return 4ULL * k_MiB;
     case ResourceClass::FastCodegen:

@@ -184,13 +184,13 @@ auto PartitionQueryIndex::Build(const Partition& partition, QueryIndexMode mode,
 
     std::vector<std::pair<std::string_view, const Function*>> entries;
     entries.reserve(partition.m_Functions.size());
-    for (const auto& [linkName, fn] : partition.m_Functions)
+    for (const auto& [k_LinkName, k_Fn] : partition.m_Functions)
     {
-        if (linkName.empty() || !fn)
+        if (k_LinkName.empty() || !k_Fn)
         {
             continue;
         }
-        entries.emplace_back(linkName, fn);
+        entries.emplace_back(k_LinkName, k_Fn);
     }
     std::ranges::sort(entries,
                       [](const auto& a, const auto& b)

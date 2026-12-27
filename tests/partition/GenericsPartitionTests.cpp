@@ -320,7 +320,7 @@ auto TestDemandGraph() -> bool
 
 auto TestBodySharing() -> bool
 {
-    Agni::Program program;
+    const Agni::Program k_Program;
     const Agni::Type k_I32 = MakeNamedType("i32");
     const Agni::Type k_U32 = MakeNamedType("u32");
     const Agni::Type k_U64 = MakeNamedType("u64");
@@ -368,11 +368,13 @@ auto TestBodySharing() -> bool
 
         Agni::BodySharingContext cleanCtx;
         cleanCtx.m_DebugLevel = "none";
-        const std::optional<std::string> k_Key1 = Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, cleanCtx);
-        const std::optional<std::string> k_Key2 = Agni::ComputeSharedBodyKey(program, fn, {k_Bool, k_F64}, cleanCtx);
-        if (!Require(k_Key1.has_value() && k_Key2.has_value(),
-                     "body sharing: expected shared key for unused params under debug=none") ||
-            !Require(*k_Key1 == *k_Key2, "body sharing: unused params produced different keys"))
+        const std::optional<std::string> k_Key1 = Agni::ComputeSharedBodyKey(k_Program, fn, {k_I32, k_U64}, cleanCtx);
+        const std::optional<std::string> k_Key2 = Agni::ComputeSharedBodyKey(k_Program, fn, {k_Bool, k_F64}, cleanCtx);
+        if (!k_Key1.has_value() || !k_Key2.has_value())
+        {
+            return Require(false, "body sharing: expected shared key for unused params under debug=none");
+        }
+        if (!Require(*k_Key1 == *k_Key2, "body sharing: unused params produced different keys"))
         {
             return false;
         }
@@ -380,7 +382,7 @@ auto TestBodySharing() -> bool
         // (b) Negative Drill 15 guard tests.
         Agni::BodySharingContext debugFullCtx = cleanCtx;
         debugFullCtx.m_DebugLevel = "full";
-        if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, debugFullCtx).has_value(),
+        if (!Require(!Agni::ComputeSharedBodyKey(k_Program, fn, {k_I32, k_U64}, debugFullCtx).has_value(),
                      "body sharing Drill 15: debug=full must decline"))
         {
             return false;
@@ -388,7 +390,7 @@ auto TestBodySharing() -> bool
 
         Agni::BodySharingContext debugLinesCtx = cleanCtx;
         debugLinesCtx.m_DebugLevel = "lines";
-        if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, debugLinesCtx).has_value(),
+        if (!Require(!Agni::ComputeSharedBodyKey(k_Program, fn, {k_I32, k_U64}, debugLinesCtx).has_value(),
                      "body sharing Drill 15: debug=lines must decline"))
         {
             return false;
@@ -396,7 +398,7 @@ auto TestBodySharing() -> bool
 
         Agni::BodySharingContext exportedCtx = cleanCtx;
         exportedCtx.m_Exported = true;
-        if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, exportedCtx).has_value(),
+        if (!Require(!Agni::ComputeSharedBodyKey(k_Program, fn, {k_I32, k_U64}, exportedCtx).has_value(),
                      "body sharing Drill 15: exported must decline"))
         {
             return false;
@@ -404,7 +406,7 @@ auto TestBodySharing() -> bool
 
         Agni::BodySharingContext addrTakenCtx = cleanCtx;
         addrTakenCtx.m_AddressTaken = true;
-        if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, addrTakenCtx).has_value(),
+        if (!Require(!Agni::ComputeSharedBodyKey(k_Program, fn, {k_I32, k_U64}, addrTakenCtx).has_value(),
                      "body sharing Drill 15: address-taken must decline"))
         {
             return false;
@@ -412,14 +414,14 @@ auto TestBodySharing() -> bool
 
         Agni::BodySharingContext reflCtx = cleanCtx;
         reflCtx.m_ReflectionObserved = true;
-        if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, reflCtx).has_value(),
+        if (!Require(!Agni::ComputeSharedBodyKey(k_Program, fn, {k_I32, k_U64}, reflCtx).has_value(),
                      "body sharing Drill 15: reflection-observed must decline"))
         {
             return false;
         }
 
         fn.m_PublicSymbol = true;
-        if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, cleanCtx).has_value(),
+        if (!Require(!Agni::ComputeSharedBodyKey(k_Program, fn, {k_I32, k_U64}, cleanCtx).has_value(),
                      "body sharing Drill 15: public symbol must decline"))
         {
             return false;
@@ -427,7 +429,7 @@ auto TestBodySharing() -> bool
         fn.m_PublicSymbol = false;
 
         fn.m_AsyncFunction = true;
-        if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, cleanCtx).has_value(),
+        if (!Require(!Agni::ComputeSharedBodyKey(k_Program, fn, {k_I32, k_U64}, cleanCtx).has_value(),
                      "body sharing Drill 15: async function must decline"))
         {
             return false;
@@ -461,9 +463,9 @@ auto TestBodySharing() -> bool
 
         Agni::BodySharingContext cleanCtx;
         cleanCtx.m_DebugLevel = "none";
-        if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32}, cleanCtx).has_value(),
+        if (!Require(!Agni::ComputeSharedBodyKey(k_Program, fn, {k_I32}, cleanCtx).has_value(),
                      "body sharing: used param i32 must not share") ||
-            !Require(!Agni::ComputeSharedBodyKey(program, fn, {k_U32}, cleanCtx).has_value(),
+            !Require(!Agni::ComputeSharedBodyKey(k_Program, fn, {k_U32}, cleanCtx).has_value(),
                      "body sharing: used param u32 must not share"))
         {
             return false;
@@ -489,15 +491,18 @@ auto TestCguKeyDelta() -> bool
     };
 
     const std::optional<std::string> k_Encoded = Agni::FormatCguKeyDelta(k_Secret, cache);
-    if (!Require(k_Encoded.has_value() && !k_Encoded->empty(), "cgu key delta: FormatCguKeyDelta failed"))
+    if (!k_Encoded.has_value() || k_Encoded->empty())
     {
-        return false;
+        return Require(false, "cgu key delta: FormatCguKeyDelta failed");
     }
 
     // (a) Valid round-trip preserves all digests and entries.
     const std::optional<Agni::CguKeyDeltaCache> k_Parsed = Agni::ParseCguKeyDelta(k_Secret, *k_Encoded);
-    if (!Require(k_Parsed.has_value(), "cgu key delta: valid ParseCguKeyDelta failed") ||
-        !Require(Agni::DigestEqual(k_Parsed->m_ContextDigest, cache.m_ContextDigest),
+    if (!k_Parsed.has_value())
+    {
+        return Require(false, "cgu key delta: valid ParseCguKeyDelta failed");
+    }
+    if (!Require(Agni::DigestEqual(k_Parsed->m_ContextDigest, cache.m_ContextDigest),
                  "cgu key delta: context digest mismatch") ||
         !Require(k_Parsed->m_UnitInputDigests.size() == cache.m_UnitInputDigests.size(),
                  "cgu key delta: unit input count mismatch") ||
@@ -535,7 +540,7 @@ auto TestCguKeyDelta() -> bool
     // (b) Tampered byte, truncated record, bad header, and wrong secret all return nullopt.
     std::string tampered = *k_Encoded;
     const size_t k_Mid = tampered.size() / 2;
-    tampered[k_Mid] = static_cast<char>(tampered[k_Mid] ^ 0x01);
+    tampered[k_Mid] = static_cast<char>(static_cast<unsigned char>(tampered[k_Mid]) ^ 0x01U);
     if (!Require(!Agni::ParseCguKeyDelta(k_Secret, tampered).has_value(),
                  "cgu key delta: tampered byte must return nullopt"))
     {
@@ -550,7 +555,7 @@ auto TestCguKeyDelta() -> bool
     }
 
     std::string badHeader = *k_Encoded;
-    badHeader[0] = static_cast<char>(badHeader[0] ^ 0x20);
+    badHeader[0] = static_cast<char>(static_cast<unsigned char>(badHeader[0]) ^ 0x20U);
     if (!Require(!Agni::ParseCguKeyDelta(k_Secret, badHeader).has_value(),
                  "cgu key delta: bad header must return nullopt"))
     {

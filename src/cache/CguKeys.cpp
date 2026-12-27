@@ -492,7 +492,7 @@ auto LookupLayoutDigest(const Program& program, CguKeyScratch& scratch, const st
     return it->second;
 }
 
-void HashLayoutTypes(Hasher& hasher, const Program& program, UnitInputs& unitInput, CguKeyScratch& scratch,
+void HashLayoutTypes(Hasher& hasher, const Program& program, const UnitInputs& unitInput, CguKeyScratch& scratch,
                      const std::vector<std::string>& types)
 {
     if (types.empty())

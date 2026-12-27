@@ -1,6 +1,7 @@
 #include "sema/Substitution.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -194,27 +195,27 @@ auto AppendSubCacheKey(std::string& key, const Type& cur) -> bool
     {
         const auto& tr = *cur.m_Traits;
         uint32_t bits = 0;
-        bits |= tr.m_Copyable ? (1u << 0) : 0u;
-        bits |= tr.m_Cleanup ? (1u << 1) : 0u;
-        bits |= tr.m_Destructor ? (1u << 2) : 0u;
-        bits |= tr.m_Enumeration ? (1u << 3) : 0u;
-        bits |= tr.m_Results ? (1u << 4) : 0u;
-        bits |= tr.m_Parametric ? (1u << 5) : 0u;
-        bits |= tr.m_NeverDrops ? (1u << 6) : 0u;
-        bits |= tr.m_InteriorRoot ? (1u << 7) : 0u;
-        bits |= tr.m_Interior ? (1u << 8) : 0u;
-        bits |= tr.m_Borrows ? (1u << 9) : 0u;
-        bits |= tr.m_MutableBorrows ? (1u << 10) : 0u;
-        bits |= tr.m_LoanDrop ? (1u << 11) : 0u;
-        bits |= tr.m_LinearRoot ? (1u << 12) : 0u;
-        bits |= tr.m_Linear ? (1u << 13) : 0u;
-        bits |= tr.m_ReleasedLinear ? (1u << 14) : 0u;
-        bits |= tr.m_Share ? (1u << 15) : 0u;
-        bits |= tr.m_Transfer ? (1u << 16) : 0u;
-        bits |= tr.m_ReloadSafe ? (1u << 17) : 0u;
-        bits |= tr.m_Plain ? (1u << 18) : 0u;
-        bits |= tr.m_ZeroValid ? (1u << 19) : 0u;
-        bits |= tr.m_Fixed ? (1u << 20) : 0u;
+        bits |= tr.m_Copyable ? (1u << 0u) : 0u;
+        bits |= tr.m_Cleanup ? (1u << 1u) : 0u;
+        bits |= tr.m_Destructor ? (1u << 2u) : 0u;
+        bits |= tr.m_Enumeration ? (1u << 3u) : 0u;
+        bits |= tr.m_Results ? (1u << 4u) : 0u;
+        bits |= tr.m_Parametric ? (1u << 5u) : 0u;
+        bits |= tr.m_NeverDrops ? (1u << 6u) : 0u;
+        bits |= tr.m_InteriorRoot ? (1u << 7u) : 0u;
+        bits |= tr.m_Interior ? (1u << 8u) : 0u;
+        bits |= tr.m_Borrows ? (1u << 9u) : 0u;
+        bits |= tr.m_MutableBorrows ? (1u << 10u) : 0u;
+        bits |= tr.m_LoanDrop ? (1u << 11u) : 0u;
+        bits |= tr.m_LinearRoot ? (1u << 12u) : 0u;
+        bits |= tr.m_Linear ? (1u << 13u) : 0u;
+        bits |= tr.m_ReleasedLinear ? (1u << 14u) : 0u;
+        bits |= tr.m_Share ? (1u << 15u) : 0u;
+        bits |= tr.m_Transfer ? (1u << 16u) : 0u;
+        bits |= tr.m_ReloadSafe ? (1u << 17u) : 0u;
+        bits |= tr.m_Plain ? (1u << 18u) : 0u;
+        bits |= tr.m_ZeroValid ? (1u << 19u) : 0u;
+        bits |= tr.m_Fixed ? (1u << 20u) : 0u;
         key.push_back('T');
         key.append(std::to_string(bits));
         key.push_back(',');
@@ -312,7 +313,7 @@ auto Instantiator::SubstituteIn(const Type& t, const Function* g, const std::vec
                 }
                 if (allConcrete && !bindingSig.empty())
                 {
-                    genCacheKey = std::to_string(reinterpret_cast<std::uintptr_t>(g));
+                    genCacheKey = std::to_string(std::bit_cast<std::uintptr_t>(g));
                     genCacheKey.push_back('|');
                     genCacheKey.append(cacheKey);
                     genCacheKey.push_back('|');

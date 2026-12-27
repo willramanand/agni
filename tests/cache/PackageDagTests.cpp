@@ -319,10 +319,9 @@ auto TestReplaceBitAndDetailedRead() -> bool
     const auto k_FalseBytes =
         Agni::SerializePackageSnapshot(k_Secret, k_Context, "demo", k_Root, {}, {}, program, false);
     const auto k_TrueBytes = Agni::SerializePackageSnapshot(k_Secret, k_Context, "demo", k_Root, {}, {}, program, true);
-    if (!Require(k_NulloptBytes.has_value() && k_FalseBytes.has_value() && k_TrueBytes.has_value(),
-                 "serialize replace-bit variants"))
+    if (!k_NulloptBytes.has_value() || !k_FalseBytes.has_value() || !k_TrueBytes.has_value())
     {
-        return false;
+        return Require(false, "serialize replace-bit variants");
     }
 
     if (!Require(k_NulloptBytes->size() >= Agni::k_StdSnapshotHeaderBytes && ReadU32Le(*k_NulloptBytes, 12) == 0u,
@@ -331,9 +330,9 @@ auto TestReplaceBitAndDetailedRead() -> bool
         return false;
     }
     const auto k_ParsedNull = Agni::ParsePackageSnapshotDetailed(k_Secret, "demo", k_Context, *k_NulloptBytes);
-    if (!Require(k_ParsedNull.m_Status == Agni::PackageSnapshotReadStatus::Ok && k_ParsedNull.m_Snapshot.has_value() &&
-                     !k_ParsedNull.m_Snapshot->m_HasReplaceBit.has_value(),
-                 "parse nullopt replace-bit"))
+    if (!k_ParsedNull.m_Snapshot.has_value() || !Require(k_ParsedNull.m_Status == Agni::PackageSnapshotReadStatus::Ok &&
+                                                             !k_ParsedNull.m_Snapshot->m_HasReplaceBit.has_value(),
+                                                         "parse nullopt replace-bit"))
     {
         return false;
     }
@@ -343,8 +342,8 @@ auto TestReplaceBitAndDetailedRead() -> bool
         return false;
     }
     const auto k_ParsedFalse = Agni::ParsePackageSnapshotDetailed(k_Secret, "demo", k_Context, *k_FalseBytes);
-    if (!Require(k_ParsedFalse.m_Status == Agni::PackageSnapshotReadStatus::Ok &&
-                     k_ParsedFalse.m_Snapshot.has_value() &&
+    if (!k_ParsedFalse.m_Snapshot.has_value() ||
+        !Require(k_ParsedFalse.m_Status == Agni::PackageSnapshotReadStatus::Ok &&
                      k_ParsedFalse.m_Snapshot->m_HasReplaceBit == std::optional<bool>(false),
                  "parse false replace-bit"))
     {
@@ -358,7 +357,8 @@ auto TestReplaceBitAndDetailedRead() -> bool
         return false;
     }
     const auto k_ParsedTrue = Agni::ParsePackageSnapshotDetailed(k_Secret, "demo", k_Context, *k_TrueBytes);
-    if (!Require(k_ParsedTrue.m_Status == Agni::PackageSnapshotReadStatus::Ok && k_ParsedTrue.m_Snapshot.has_value() &&
+    if (!k_ParsedTrue.m_Snapshot.has_value() ||
+        !Require(k_ParsedTrue.m_Status == Agni::PackageSnapshotReadStatus::Ok &&
                      k_ParsedTrue.m_Snapshot->m_HasReplaceBit == std::optional<bool>(true),
                  "parse true replace-bit"))
     {
@@ -445,7 +445,7 @@ auto TestSharedPhysicalValidationReuse() -> bool
     const Fs::path k_SharedFile = k_StdDir / "core.agni";
     const std::string k_OrigText = "module std::core;\npub fn id(x: i32): i32 { return x; }\n";
     {
-        std::ofstream out(k_SharedFile, std::ios::binary | std::ios::trunc);
+        std::ofstream out(k_SharedFile, std::ios::binary);
         if (!Require(out.good(), "write shared file"))
         {
             Fs::remove_all(k_TempDir, ec);
@@ -461,8 +461,9 @@ auto TestSharedPhysicalValidationReuse() -> bool
     }
 
     const auto k_Stat = Agni::QueryFileStat(k_SharedFile);
-    if (!Require(k_Stat.has_value(), "stat shared file"))
+    if (!k_Stat.has_value())
     {
+        (void)Require(false, "stat shared file");
         Fs::remove_all(k_TempDir, ec);
         return false;
     }
@@ -500,7 +501,7 @@ auto TestSharedPhysicalValidationReuse() -> bool
     // Modifying file content on disk must fail fresh validation.
     const std::string k_ModifiedText = "module std::core;\npub fn id(x: i32): i32 { return 1; }\n";
     {
-        std::ofstream out(k_SharedFile, std::ios::binary | std::ios::trunc);
+        std::ofstream out(k_SharedFile, std::ios::binary);
         if (!Require(out.good(), "overwrite shared file"))
         {
             Fs::remove_all(k_TempDir, ec);

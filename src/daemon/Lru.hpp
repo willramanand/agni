@@ -258,7 +258,7 @@ private:
         }
     }
 
-    void EraseIterator(MapIt mapIt)
+    void EraseIterator(const MapIt& mapIt)
     {
         const ListIt k_NodeIt = mapIt->second;
         m_TotalBytes -= k_NodeIt->m_Bytes;

@@ -50,34 +50,44 @@ auto GetHostCpuInfo() -> const HostCpuInfo&
     }();
     return k_Info;
 }
-std::atomic<bool> g_LlvmRemarksEnabled{false};
-std::mutex g_LlvmClOptionsMutex;
-std::mutex g_PgoProfileMutex;
-std::string g_PgoProfileFile;
-std::string g_PgoProfileArg;
+struct LlvmEmitState
+{
+    std::atomic<bool> m_RemarksEnabled{false};
+    std::mutex m_ClOptionsMutex;
+    std::mutex m_PgoProfileMutex;
+    std::string m_PgoProfileFile;
+    std::string m_PgoProfileArg;
+};
+
+auto EmitState() -> LlvmEmitState&
+{
+    static LlvmEmitState sState;
+    return sState;
+}
 
 void ParseLlvmClOptionsLocked(const LlvmApi& api, int argc, const char* const* argv)
 {
-    const std::scoped_lock k_Lock(g_LlvmClOptionsMutex);
+    const std::scoped_lock k_Lock(EmitState().m_ClOptionsMutex);
     api.m_LlvmParseCommandLineOptions(argc, argv, nullptr);
 }
 
 auto InitializePgoProfileFile(const LlvmApi& api, const std::string& path) -> std::string
 {
-    const std::scoped_lock k_Lock(g_PgoProfileMutex);
-    if (g_PgoProfileFile.empty())
+    auto& state = EmitState();
+    const std::scoped_lock k_Lock(state.m_PgoProfileMutex);
+    if (state.m_PgoProfileFile.empty())
     {
         if (path.empty())
         {
             return "PGO use requires a non-empty profile path";
         }
-        g_PgoProfileArg = "-pgo-test-profile-file=" + path;
-        const char* const k_Arguments[] = {k_ToolName.data(), g_PgoProfileArg.c_str()};
+        state.m_PgoProfileArg = "-pgo-test-profile-file=" + path;
+        const char* const k_Arguments[] = {k_ToolName.data(), state.m_PgoProfileArg.c_str()};
         ParseLlvmClOptionsLocked(api, static_cast<int>(std::size(k_Arguments)), k_Arguments);
-        g_PgoProfileFile = path;
+        state.m_PgoProfileFile = path;
         return {};
     }
-    if (g_PgoProfileFile != path)
+    if (state.m_PgoProfileFile != path)
     {
         return "conflicting PGO profile paths in one process";
     }
@@ -183,7 +193,7 @@ void InitializeLlvmRemarks(const LlvmApi& api)
                            "-pass-remarks-missed=inline|loop-vectorize|slp-vectorizer",
                            "-pass-remarks-analysis=inline|loop-vectorize|slp-vectorizer",
                        };
-                       g_LlvmRemarksEnabled.store(true, std::memory_order_release);
+                       EmitState().m_RemarksEnabled.store(true, std::memory_order_release);
                        ParseLlvmClOptionsLocked(api, static_cast<int>(std::size(k_Arguments)), k_Arguments);
                    });
 }
@@ -292,9 +302,9 @@ auto ExtractRemarkFunction(std::string_view pass, std::string_view message) -> s
     std::size_t end = 0;
     while (end < tail.size())
     {
-        const char ch = tail[end];
-        if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == ',' || ch == ';' || ch == ':' || ch == '(' ||
-            ch == ')' || ch == '\'')
+        const char k_Ch = tail[end];
+        if (k_Ch == ' ' || k_Ch == '\t' || k_Ch == '\r' || k_Ch == '\n' || k_Ch == ',' || k_Ch == ';' || k_Ch == ':' ||
+            k_Ch == '(' || k_Ch == ')' || k_Ch == '\'')
         {
             break;
         }
@@ -587,7 +597,7 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
         InitializeLlvmRemarks(api);
         result.m_RemarksAvailable = true;
     }
-    const bool k_QuietRemarks = !k_WantRemarks && g_LlvmRemarksEnabled.load(std::memory_order_acquire);
+    const bool k_QuietRemarks = !k_WantRemarks && EmitState().m_RemarksEnabled.load(std::memory_order_acquire);
     std::string pgoError;
     DiagnosticCaptureState diagState{
         .m_Api = api,

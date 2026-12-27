@@ -375,12 +375,11 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             continue;
                         }
                         const CompilerPackage& depPkg = k_Pit->second;
-                        const Fs::path& k_DepCanonRoot = depNode->m_CanonicalRoot;
-                        m_PkgRoots[depId] = k_DepCanonRoot;
+                        const Fs::path& depCanonRoot = depNode->m_CanonicalRoot;
+                        m_PkgRoots[depId] = depCanonRoot;
 
                         const std::string k_PkgCtx = PackageContext(k_CommonPkgCtx, depId, depPkg);
-                        const Digest k_BaseCtxDigest =
-                            PackageSnapshotContextDigest(k_PkgCtx, depId, k_DepCanonRoot, {});
+                        const Digest k_BaseCtxDigest = PackageSnapshotContextDigest(k_PkgCtx, depId, depCanonRoot, {});
                         pkgSurfaceKeys[depId] = k_BaseCtxDigest;
                         const Digest k_SlotKey =
                             StdlibCache::SummaryContextKey(sec, CacheInternal::DigestBytes(k_BaseCtxDigest));
@@ -425,7 +424,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             ++timings.m_Snapshots.m_UpstreamMismatch;
                             timings.RecordReason("snapshot_outcome", "pkg_upstream_mismatch");
                         }
-                        else if (!PackageInputsFresh(*readRes.m_Snapshot, m_StdRootCanon, k_DepCanonRoot, k_NowNs,
+                        else if (!PackageInputsFresh(*readRes.m_Snapshot, m_StdRootCanon, depCanonRoot, k_NowNs,
                                                      verifiedPhysicalInputs,
                                                      &timings.m_Snapshots.m_PhysicalValidationsReused))
                         {
@@ -438,7 +437,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                             std::uint64_t hitSourceBytes = 0;
                             for (const auto& uIdx : readRes.m_Snapshot->m_Bundle.m_Units)
                             {
-                                const Fs::path k_UPath = k_DepCanonRoot / Fs::path(uIdx.m_RelPath);
+                                const Fs::path k_UPath = depCanonRoot / Fs::path(uIdx.m_RelPath);
                                 const std::string k_UnitPhysKey = k_UPath.generic_string();
                                 if (const auto k_Vit = verifiedPhysicalInputs.find(k_UnitPhysKey);
                                     k_Vit != verifiedPhysicalInputs.end())
@@ -476,7 +475,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                                 }
                                 else
                                 {
-                                    repBit = BundleHasReplaceBit(*readRes.m_Snapshot, k_DepCanonRoot);
+                                    repBit = BundleHasReplaceBit(*readRes.m_Snapshot, depCanonRoot);
                                 }
                                 m_PkgUpstreamStates[depId] = {readRes.m_Snapshot->m_PackageSurface, repBit};
                                 auto [it, _] =
@@ -523,12 +522,12 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         };
                         FallbackTimer fallbackTimer(timings.m_Snapshots.m_FallbackMs);
 
-                        const Fs::path& k_DepEntryCanon = depNode->m_EntryPath;
-                        if (k_DepEntryCanon.empty())
+                        const Fs::path& depEntryCanon = depNode->m_EntryPath;
+                        if (depEntryCanon.empty())
                         {
                             continue;
                         }
-                        const auto k_DepRead = ReadBounded(k_DepEntryCanon, SourceSizeLimit());
+                        const auto k_DepRead = ReadBounded(depEntryCanon, SourceSizeLimit());
                         if (k_DepRead.m_Status != BoundedRead::Status::Ok)
                         {
                             continue;
@@ -539,7 +538,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         depPlan.m_Profiles = filePlan.m_SourcePlan->m_Profiles;
                         depPlan.m_Packages = filePlan.m_SourcePlan->m_Packages;
 
-                        Source depSource{k_DepEntryCanon.string(), k_DepRead.m_Text, {}};
+                        Source depSource{depEntryCanon.string(), k_DepRead.m_Text, {}};
                         ClearThreadBail();
                         if (!depSource.TryValidate())
                         {
@@ -702,7 +701,7 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         }
                         fallbackTimer.Finish();
                         const auto k_SerializeStart = std::chrono::steady_clock::now();
-                        auto bytes = SerializePackageSnapshot(sec, k_BaseCtxDigest, depId, k_DepCanonRoot, k_Surf,
+                        auto bytes = SerializePackageSnapshot(sec, k_BaseCtxDigest, depId, depCanonRoot, k_Surf,
                                                               *k_Deps, depProgram, k_RepBit);
                         timings.m_Snapshots.m_SerializeMs += std::chrono::duration<double, std::milli>(
                                                                  std::chrono::steady_clock::now() - k_SerializeStart)

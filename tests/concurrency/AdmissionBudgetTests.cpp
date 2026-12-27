@@ -79,12 +79,12 @@ void TestPermitAndMemoryConservation()
                 }
                 for (std::size_t i = 0; i < k_Iterations; ++i)
                 {
-                    const Agni::ResourceClass cls = k_Classes[(t + i) % k_Classes.size()];
-                    const std::size_t want = ((t + i) % 4) + 1;
-                    Agni::AdmissionLease lease = budget.Acquire(cls, want, want * 2);
-                    const Agni::AdmissionStats mid = budget.Snapshot();
-                    Require(mid.m_ActiveCpuPermits <= k_CpuCap, "active CPU permits exceeded capacity");
-                    Require(mid.m_ActiveTransientBytes <= k_MemCap, "active transient bytes exceeded capacity");
+                    const Agni::ResourceClass k_Cls = k_Classes[(t + i) % k_Classes.size()];
+                    const std::size_t k_Want = ((t + i) % 4) + 1;
+                    Agni::AdmissionLease lease = budget.Acquire(k_Cls, k_Want, k_Want * 2);
+                    const Agni::AdmissionStats k_Mid = budget.Snapshot();
+                    Require(k_Mid.m_ActiveCpuPermits <= k_CpuCap, "active CPU permits exceeded capacity");
+                    Require(k_Mid.m_ActiveTransientBytes <= k_MemCap, "active transient bytes exceeded capacity");
                     if (lease.Workers() > 0 && (i % 7 == 0))
                     {
                         std::this_thread::yield();
@@ -103,53 +103,53 @@ void TestPermitAndMemoryConservation()
         th.join();
     }
 
-    const Agni::AdmissionStats stats = budget.Snapshot();
-    Require(stats.m_ActiveCpuPermits == 0, "active CPU permits leaked after concurrent acquire/release");
-    Require(stats.m_ActiveTransientBytes == 0, "active transient bytes leaked after concurrent acquire/release");
-    Require(stats.m_PeakCpuPermits <= k_CpuCap, "peak CPU permits exceeded capacity");
-    Require(stats.m_PeakTransientBytes <= k_MemCap, "peak transient bytes exceeded capacity");
-    Require(stats.m_TotalLeases > 0, "expected non-zero total leases");
+    const Agni::AdmissionStats k_Stats = budget.Snapshot();
+    Require(k_Stats.m_ActiveCpuPermits == 0, "active CPU permits leaked after concurrent acquire/release");
+    Require(k_Stats.m_ActiveTransientBytes == 0, "active transient bytes leaked after concurrent acquire/release");
+    Require(k_Stats.m_PeakCpuPermits <= k_CpuCap, "peak CPU permits exceeded capacity");
+    Require(k_Stats.m_PeakTransientBytes <= k_MemCap, "peak transient bytes exceeded capacity");
+    Require(k_Stats.m_TotalLeases > 0, "expected non-zero total leases");
 }
 
 void TestMemoryClamping()
 {
     Agni::AdmissionBudget budget(8, std::uint64_t{64} * k_MiB, 0);
     {
-        Agni::AdmissionLease lease = budget.Acquire(Agni::ResourceClass::LlvmCodegen, 8, 8);
-        Require(lease.Workers() == 1, "64 MiB budget with 48 MiB LlvmCodegen must clamp workers to 1");
-        Require(lease.MemoryClamped(), "64 MiB budget acquisition must report MemoryClamped()");
-        Require(!lease.ForwardProgressFallback(), "fitting 1 worker must not set ForwardProgressFallback()");
+        const Agni::AdmissionLease k_Lease = budget.Acquire(Agni::ResourceClass::LlvmCodegen, 8, 8);
+        Require(k_Lease.Workers() == 1, "64 MiB budget with 48 MiB LlvmCodegen must clamp workers to 1");
+        Require(k_Lease.MemoryClamped(), "64 MiB budget acquisition must report MemoryClamped()");
+        Require(!k_Lease.ForwardProgressFallback(), "fitting 1 worker must not set ForwardProgressFallback()");
 
-        const Agni::AdmissionStats during = budget.Snapshot();
-        Require(during.m_MemoryClampedLeases >= 1, "m_MemoryClampedLeases must increment on memory clamp");
-        Require(during.m_ActiveCpuPermits == 1, "expected 1 active CPU permit while lease held");
-        Require(during.m_ActiveTransientBytes == std::uint64_t{48} * k_MiB,
+        const Agni::AdmissionStats k_During = budget.Snapshot();
+        Require(k_During.m_MemoryClampedLeases >= 1, "m_MemoryClampedLeases must increment on memory clamp");
+        Require(k_During.m_ActiveCpuPermits == 1, "expected 1 active CPU permit while lease held");
+        Require(k_During.m_ActiveTransientBytes == std::uint64_t{48} * k_MiB,
                 "expected 48 MiB active transient bytes while lease held");
     }
 
-    const Agni::AdmissionStats after = budget.Snapshot();
-    Require(after.m_ActiveCpuPermits == 0, "active CPU permits must return to 0 after release");
-    Require(after.m_ActiveTransientBytes == 0, "active transient bytes must return to 0 after release");
+    const Agni::AdmissionStats k_After = budget.Snapshot();
+    Require(k_After.m_ActiveCpuPermits == 0, "active CPU permits must return to 0 after release");
+    Require(k_After.m_ActiveTransientBytes == 0, "active transient bytes must return to 0 after release");
 }
 
 void TestForwardProgressAntiDeadlock()
 {
     Agni::AdmissionBudget budget(4, std::uint64_t{16} * k_MiB, 0);
     {
-        Agni::AdmissionLease lease = budget.Acquire(Agni::ResourceClass::LlvmCodegen, 4, 4);
-        Require(lease.Workers() == 1, "idle budget smaller than one task must grant 1 worker for forward progress");
-        Require(lease.ForwardProgressFallback(), "forward-progress grant must report ForwardProgressFallback()");
+        const Agni::AdmissionLease k_Lease = budget.Acquire(Agni::ResourceClass::LlvmCodegen, 4, 4);
+        Require(k_Lease.Workers() == 1, "idle budget smaller than one task must grant 1 worker for forward progress");
+        Require(k_Lease.ForwardProgressFallback(), "forward-progress grant must report ForwardProgressFallback()");
 
-        const Agni::AdmissionStats during = budget.Snapshot();
-        Require(during.m_ForwardProgressFallbacks >= 1, "m_ForwardProgressFallbacks must increment");
-        Require(during.m_ActiveCpuPermits == 1, "expected 1 active permit during fallback lease");
-        Require(during.m_ActiveTransientBytes <= std::uint64_t{16} * k_MiB,
+        const Agni::AdmissionStats k_During = budget.Snapshot();
+        Require(k_During.m_ForwardProgressFallbacks >= 1, "m_ForwardProgressFallbacks must increment");
+        Require(k_During.m_ActiveCpuPermits == 1, "expected 1 active permit during fallback lease");
+        Require(k_During.m_ActiveTransientBytes <= std::uint64_t{16} * k_MiB,
                 "fallback reserved bytes must not exceed budget capacity");
     }
 
-    const Agni::AdmissionStats after = budget.Snapshot();
-    Require(after.m_ActiveCpuPermits == 0, "active CPU permits must return to 0 after fallback release");
-    Require(after.m_ActiveTransientBytes == 0, "active transient bytes must return to 0 after fallback release");
+    const Agni::AdmissionStats k_After = budget.Snapshot();
+    Require(k_After.m_ActiveCpuPermits == 0, "active CPU permits must return to 0 after fallback release");
+    Require(k_After.m_ActiveTransientBytes == 0, "active transient bytes must return to 0 after fallback release");
 }
 
 void TestNestedRunPoolExNonDeadlock()
@@ -184,9 +184,9 @@ void TestNestedRunPoolExNonDeadlock()
         Require(hits[i].load(std::memory_order_relaxed) == 1, "nested RunPoolEx item did not run exactly once");
     }
 
-    const Agni::AdmissionStats after = budget.Snapshot();
-    Require(after.m_ActiveCpuPermits == 0, "active CPU permits leaked after nested RunPoolEx");
-    Require(after.m_ActiveTransientBytes == 0, "active transient bytes leaked after nested RunPoolEx");
+    const Agni::AdmissionStats k_After = budget.Snapshot();
+    Require(k_After.m_ActiveCpuPermits == 0, "active CPU permits leaked after nested RunPoolEx");
+    Require(k_After.m_ActiveTransientBytes == 0, "active transient bytes leaked after nested RunPoolEx");
 }
 
 void TestFailureDrainWithMicroBatch()
@@ -229,9 +229,9 @@ void TestFailureDrainWithMicroBatch()
     Require(k_Stage != nullptr, "SchedulerTrace missing ut_fail_drain stage");
     Require(k_Stage->m_Failures >= 1, "SchedulerTrace did not capture failure count");
 
-    const Agni::AdmissionStats after = budget.Snapshot();
-    Require(after.m_ActiveCpuPermits == 0, "active CPU permits leaked after failure drain");
-    Require(after.m_ActiveTransientBytes == 0, "active transient bytes leaked after failure drain");
+    const Agni::AdmissionStats k_After = budget.Snapshot();
+    Require(k_After.m_ActiveCpuPermits == 0, "active CPU permits leaked after failure drain");
+    Require(k_After.m_ActiveTransientBytes == 0, "active transient bytes leaked after failure drain");
 }
 
 void TestMicroBatchCompletenessAndTrace()
@@ -268,14 +268,14 @@ void TestMicroBatchCompletenessAndTrace()
     Require(k_Stage->m_BatchesDispatched > 0 && k_Stage->m_BatchesDispatched < k_Count,
             "ut_batch must dispatch fewer batches than total tasks");
 
-    const Agni::AdmissionStats after = budget.Snapshot();
-    Require(after.m_ActiveCpuPermits == 0, "active CPU permits leaked after ut_batch");
-    Require(after.m_ActiveTransientBytes == 0, "active transient bytes leaked after ut_batch");
+    const Agni::AdmissionStats k_After = budget.Snapshot();
+    Require(k_After.m_ActiveCpuPermits == 0, "active CPU permits leaked after ut_batch");
+    Require(k_After.m_ActiveTransientBytes == 0, "active transient bytes leaked after ut_batch");
 }
 
 } // namespace
 
-int main()
+auto main() -> int
 {
     TestPermitAndMemoryConservation();
     TestMemoryClamping();
