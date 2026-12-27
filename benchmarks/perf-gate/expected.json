@@ -33,7 +33,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3465076,
+     "link_input_bytes": 3466180,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -133,7 +133,7 @@
      "object_bytes_reused": 2537528,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2537528,
-     "link_input_bytes": 3465244,
+     "link_input_bytes": 3466348,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -183,7 +183,7 @@
      "object_bytes_reused": 2404712,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2404712,
-     "link_input_bytes": 3465668,
+     "link_input_bytes": 3466772,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -221,8 +221,8 @@
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-27T04:18:00+00:00",
-   "reason": "P05 delta CGU keys (one-body 21->1, public 21->3) and P07/P08 smaller ELF objects (-1104B link_input_bytes)",
+   "recorded_utc": "2026-12-27T09:06:00+00:00",
+   "reason": "Restore upstream LLVM 23 Linux x86_64 CI link_input_bytes (+1104 B vs WSL apt LLVM); keep P05 delta CGU keys (one-body 21->1, public 21->3)",
    "agni_version": "agni 0.12.1"
   },
   "windows-amd64": {
@@ -878,6 +878,11 @@
    "platform": "linux-x86_64",
    "recorded_utc": "2026-12-27T04:18:00+00:00",
    "reason": "P05 delta CGU keys (one-body 21->1, public 21->3) and P07/P08 smaller ELF objects (-1104B link_input_bytes)"
+  },
+  {
+   "platform": "linux-x86_64",
+   "recorded_utc": "2026-12-27T09:06:00+00:00",
+   "reason": "Restore upstream LLVM 23 Linux x86_64 CI link_input_bytes (+1104 B vs WSL apt LLVM); all other counters unchanged"
   }
  ]
 }
