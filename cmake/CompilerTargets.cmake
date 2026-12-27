@@ -78,6 +78,7 @@ agni_host_core(agni_stack)
 
 # Shared scheduling and process-wide job limits are independent of the compiler.
 add_library(agni_concurrency STATIC
+  src/base/concurrency/AdmissionBudget.cpp src/base/concurrency/SchedulerTrace.cpp
   src/base/concurrency/WorkerPool.cpp src/base/concurrency/WorkerLimits.cpp
   src/base/concurrency/Jobserver.cpp)
 target_include_directories(agni_concurrency PUBLIC src)

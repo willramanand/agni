@@ -1,5 +1,7 @@
 #include "Noop.hpp"
 
+#include "base/concurrency/AdmissionBudget.hpp"
+#include "base/concurrency/SchedulerTrace.hpp"
 #include "base/concurrency/WorkerLimits.hpp"
 #include "base/concurrency/WorkerPool.hpp"
 #include "config.hpp"
@@ -543,6 +545,41 @@ auto Timings::DetailJson(bool llvmLoaded) const -> std::string
     {
         out << ",\"daemon_budget\":" << FormatDaemonBudgetSummaryJson(DaemonGetBudgetSnapshot());
     }
+    const auto k_SchedStats = DefaultAdmissionBudget().Snapshot();
+    const auto k_SchedStages = SnapshotStageSchedules();
+    out << ",\"scheduler\":{\"coop_admission\":" << (CoopAdmissionEnabled() ? "true" : "false")
+        << ",\"micro_batch\":" << (MicroBatchEnabled() ? "true" : "false")
+        << ",\"trace_enabled\":" << (SchedulerTraceEnabled() ? "true" : "false")
+        << ",\"cpu_capacity\":" << k_SchedStats.m_CpuCapacity
+        << ",\"transient_memory_capacity_bytes\":" << k_SchedStats.m_TransientMemoryCapacityBytes
+        << ",\"active_cpu_permits\":" << k_SchedStats.m_ActiveCpuPermits
+        << ",\"peak_cpu_permits\":" << k_SchedStats.m_PeakCpuPermits
+        << ",\"active_transient_bytes\":" << k_SchedStats.m_ActiveTransientBytes
+        << ",\"peak_transient_bytes\":" << k_SchedStats.m_PeakTransientBytes
+        << ",\"total_leases\":" << k_SchedStats.m_TotalLeases
+        << ",\"memory_clamped_leases\":" << k_SchedStats.m_MemoryClampedLeases
+        << ",\"forward_progress_fallbacks\":" << k_SchedStats.m_ForwardProgressFallbacks << ",\"stages\":[";
+    for (size_t idx = 0; idx < k_SchedStages.size(); ++idx)
+    {
+        const auto& stage = k_SchedStages[idx];
+        out << (idx ? "," : "") << "{\"stage\":" << Agni::Support::JsonString(stage.m_Stage)
+            << ",\"resource_class\":" << Agni::Support::JsonString(ResourceClassName(stage.m_ResourceClass))
+            << ",\"requested_workers\":" << stage.m_RequestedWorkers
+            << ",\"admitted_workers\":" << stage.m_AdmittedWorkers
+            << ",\"peak_active_workers\":" << stage.m_PeakActiveWorkers
+            << ",\"tasks_total\":" << stage.m_TasksTotal
+            << ",\"batches_dispatched\":" << stage.m_BatchesDispatched
+            << ",\"queue_wait_us\":" << stage.m_QueueWaitUs
+            << ",\"work_us\":" << stage.m_WorkUs
+            << ",\"wall_us\":" << stage.m_WallUs
+            << ",\"idle_worker_us\":" << stage.m_IdleWorkerUs
+            << ",\"critical_task_us\":" << stage.m_CriticalTaskUs
+            << ",\"bytes_reserved\":" << stage.m_BytesReserved
+            << ",\"local_fallbacks\":" << stage.m_LocalFallbacks
+            << ",\"failures\":" << stage.m_Failures
+            << ",\"micro_batched\":" << (stage.m_MicroBatched ? "true" : "false") << '}';
+    }
+    out << "]}";
     out << ",\"memory\":{\"peak_rss_bytes\":" << k_Mem.m_PeakRssBytes
         << ",\"working_set_bytes\":" << k_Mem.m_WorkingSetBytes << "}}\n";
     return out.str();

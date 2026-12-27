@@ -32,7 +32,7 @@ struct Program;
 // `--jobs N`.
 
 // Dispatches `tasks` across up to `workers` frontend worker threads
-// (`RunFrontendPool`), writing each task into its disjoint pre-allocated
+// (`RunPoolEx`), writing each task into its disjoint pre-allocated
 // `BodyResult` slot, rethrowing any non-`Stop` failure in task order, and
 // merging deterministically in `(unit_index, is_synthesized, decl_index)`
 // order.
@@ -50,30 +50,31 @@ auto RunParallelBodyChecks(
     }
 
     const size_t k_Workers = policy.Workers(keys.size());
-    RunFrontendPool(k_Workers, keys.size(),
-                    [&](size_t idx) -> bool
-                    {
-                        struct BailGuard
-                        {
-                            ThreadBailKind m_Saved = CurrentThreadBail();
-                            BailGuard() noexcept
-                            {
-                                ClearThreadBail();
-                            }
-                            ~BailGuard()
-                            {
-                                SetThreadBail(m_Saved);
-                            }
-                        };
-                        const BailGuard k_Guard;
-                        runOne(localResults[idx]);
-                        if (CurrentThreadBail() == ThreadBailKind::Stop ||
-                            CurrentThreadBail() == ThreadBailKind::Cancelled)
-                        {
-                            localResults[idx].m_Stopped = true;
-                        }
-                        return true;
-                    });
+    RunPoolEx(k_Workers, keys.size(),
+              PoolRunOptions{"bodies", ResourceClass::FrontendBody, true, false, 1, 32, true, nullptr},
+              [&](size_t idx) -> bool
+              {
+                  struct BailGuard
+                  {
+                      ThreadBailKind m_Saved = CurrentThreadBail();
+                      BailGuard() noexcept
+                      {
+                          ClearThreadBail();
+                      }
+                      ~BailGuard()
+                      {
+                          SetThreadBail(m_Saved);
+                      }
+                  };
+                  const BailGuard k_Guard;
+                  runOne(localResults[idx]);
+                  const ThreadBailKind k_Bail = CurrentThreadBail();
+                  if (k_Bail == ThreadBailKind::Stop || k_Bail == ThreadBailKind::Cancelled)
+                  {
+                      localResults[idx].m_Stopped = true;
+                  }
+                  return k_Bail != ThreadBailKind::Cancelled;
+              });
 
     BodyMergeStats stats = MergeBodyResults(program, localResults, onUniqueInstance, onUnitEffects);
     if (outResults)

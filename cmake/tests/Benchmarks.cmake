@@ -140,3 +140,13 @@ add_test(NAME p09-pgo-and-lto COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p09_pgo_and_lto.py"
   "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p09-pgo-and-lto-work")
 set_tests_properties(p09-pgo-and-lto PROPERTIES LABELS fast TIMEOUT 300)
+# P10 cooperative admission budget & parallel scalability tests.
+add_executable(agni-admission-budget-tests tests/concurrency/AdmissionBudgetTests.cpp)
+target_link_libraries(agni-admission-budget-tests PRIVATE agni_concurrency Threads::Threads)
+agni_host_core(agni-admission-budget-tests)
+add_test(NAME admission-budget-tests COMMAND agni-admission-budget-tests)
+set_tests_properties(admission-budget-tests PROPERTIES LABELS fast)
+add_test(NAME p10-parallel-scalability COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_p10_parallel_scalability.py"
+  "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-p10-parallel-scalability-work")
+set_tests_properties(p10-parallel-scalability PROPERTIES LABELS fast TIMEOUT 300)

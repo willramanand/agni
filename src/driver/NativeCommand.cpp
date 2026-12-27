@@ -1,7 +1,9 @@
 #include "driver/NativeCommand.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <iostream>
@@ -13,6 +15,8 @@
 #include <vector>
 
 #include "backend/llvm/Emit.hpp"
+#include "base/concurrency/AdmissionBudget.hpp"
+#include "base/concurrency/SchedulerTrace.hpp"
 #include "ffi/CHeader.hpp"
 #include "Daemon.hpp"
 #include "diagnostics/Diagnostic.hpp"
@@ -261,6 +265,9 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
     {
         return size_t{0};
     }
+    const size_t k_EffectiveLinkThreads =
+        (CoopAdmissionEnabled() && linkThreads > 1) ? DefaultAdmissionBudget().LinkerThreadBudget(linkThreads)
+                                                     : linkThreads;
     const auto [k_CpuBudget, k_FinalLinkThreads] = [&]() -> std::pair<size_t, size_t>
     {
 #ifdef _WIN32
@@ -272,12 +279,12 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
         {
             if (SingleProcessorGroup())
             {
-                return {linkThreads, 0};
+                return {k_EffectiveLinkThreads, 0};
             }
             return {0, 1};
         }
 #endif
-        return {0, linkThreads};
+        return {0, k_EffectiveLinkThreads};
     }();
     const auto k_Tuned = ReleaseLinkArguments(m_FileRequest.m_OptLevel);
     linkExtra.insert(linkExtra.end(), k_Tuned.begin(), k_Tuned.end());
@@ -368,6 +375,10 @@ auto NativeCommandPlan::Prepare(Source& source, const SharedDependencies& shared
 }
 auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
 {
+    AdmissionLease linkLease =
+        CoopAdmissionEnabled() ? DefaultAdmissionBudget().Acquire(ResourceClass::Linker, 1, 1) : AdmissionLease{};
+    const bool k_TraceEnabled = SchedulerTraceEnabled();
+    const auto k_Start = k_TraceEnabled ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     int status = 0;
     bool launchFailed = false;
     {
@@ -410,6 +421,26 @@ auto NativeCommand::Execute(Source& source, Timings& timings) const -> bool
                 }
                 return *k_RunRes;
             });
+    }
+    if (k_TraceEnabled)
+    {
+        const auto k_ElapsedUs =
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - k_Start).count();
+        const auto k_WallUs = k_ElapsedUs > 0 ? static_cast<std::uint64_t>(k_ElapsedUs) : std::uint64_t{0};
+        StageScheduleRecord record{};
+        record.m_Stage = "link";
+        record.m_ResourceClass = ResourceClass::Linker;
+        record.m_RequestedWorkers = 1;
+        record.m_AdmittedWorkers = linkLease.Workers() ? linkLease.Workers() : 1;
+        record.m_PeakActiveWorkers = 1;
+        record.m_TasksTotal = 1;
+        record.m_BatchesDispatched = 1;
+        record.m_WorkUs = k_WallUs;
+        record.m_WallUs = k_WallUs;
+        record.m_CriticalTaskUs = k_WallUs;
+        record.m_BytesReserved = linkLease.ReservedBytes();
+        record.m_Failures = (launchFailed || status != 0) ? 1 : 0;
+        RecordStageSchedule(record);
     }
     if (launchFailed)
     {

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "analysis/Recheck.hpp"
+#include "base/concurrency/SchedulerTrace.hpp"
 #include "base/concurrency/WorkerLimits.hpp"
 #include "base/Digest.hpp"
 #include "base/Hash.hpp"
@@ -167,6 +168,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
     else
     {
         Timings::ClearRetryState();
+        ResetSchedulerTraceForRequest();
     }
     const auto k_RetryStale = [&](SummaryStale stale) -> std::expected<int, SummaryStale>
     {

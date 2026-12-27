@@ -121,8 +121,12 @@ src/codegen/link.cpp,src/link/WindowsCtor.cpp,link,src/link/WindowsCtor.cpp,7,al
 src/codegen/link.hpp,src/link/WindowsCtor.hpp,link,src/link/WindowsCtor.hpp,7,all,,native linking
 src/codegen/llvm_api.def,src/backend/llvm/llvm_api.inc,backend/llvm,src/backend/llvm/llvm_api.inc,7,all,,change input and consumers together
 src/codegen/llvm_api.hpp,src/backend/llvm/LlvmApi.hpp,backend/llvm,src/backend/llvm/LlvmApi.hpp,7,all,,relocate or retain
+src/codegen/pool.cpp,src/base/concurrency/AdmissionBudget.cpp,base/concurrency,src/base/concurrency/AdmissionBudget.cpp,3,all,agni_concurrency,cooperative admission budget
+src/codegen/pool.hpp,src/base/concurrency/AdmissionBudget.hpp,base/concurrency,src/base/concurrency/AdmissionBudget.hpp,3,all,,cooperative admission budget
 src/codegen/pool.cpp,src/base/concurrency/Jobserver.cpp,base/concurrency,src/base/concurrency/Jobserver.cpp,3,all,agni_concurrency,shared scheduling
 src/codegen/pool.hpp,src/base/concurrency/Jobserver.hpp,base/concurrency,src/base/concurrency/Jobserver.hpp,3,all,,shared scheduling
+src/codegen/pool.cpp,src/base/concurrency/SchedulerTrace.cpp,base/concurrency,src/base/concurrency/SchedulerTrace.cpp,3,all,agni_concurrency,opt-in scheduler trace records
+src/codegen/pool.hpp,src/base/concurrency/SchedulerTrace.hpp,base/concurrency,src/base/concurrency/SchedulerTrace.hpp,3,all,,opt-in scheduler trace records
 src/codegen/pool.cpp,src/base/concurrency/WorkerLimits.cpp,base/concurrency,src/base/concurrency/WorkerLimits.cpp,3,all,agni_concurrency,shared scheduling
 src/codegen/pool.hpp,src/base/concurrency/WorkerLimits.hpp,base/concurrency,src/base/concurrency/WorkerLimits.hpp,3,all,,shared scheduling
 src/codegen/pool.cpp,src/base/concurrency/WorkerPool.cpp,base/concurrency,src/base/concurrency/WorkerPool.cpp,3,all,agni_concurrency,shared scheduling

@@ -404,8 +404,9 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
         const bool k_Trace = k_Counters.m_User || k_Counters.m_Standard;
         std::atomic<bool> anyAborted{false};
         std::atomic<size_t> completed{0};
-        RunFrontendPool(k_Workers, order.size(),
-                        [&](size_t k)
+        RunPoolEx(k_Workers, order.size(),
+                  PoolRunOptions{"borrow", ResourceClass::BorrowCheck, true, false, 1, 4, true, nullptr},
+                  [&](size_t k)
                         {
                             const size_t k_I = workOrder[k];
                             // Publish worker counts only on success. A serial retry counts its own

@@ -3,8 +3,22 @@
 #include <cstddef>
 #include <functional>
 
+#include "base/concurrency/AdmissionBudget.hpp"
+
 namespace Agni
 {
+
+struct PoolRunOptions
+{
+    const char* m_Stage = "pool";
+    ResourceClass m_ResourceClass = ResourceClass::General;
+    bool m_FrontendStack = false;
+    bool m_BypassJobserver = false;
+    std::size_t m_MinBatchSize = 1;
+    std::size_t m_MaxBatchSize = 1;
+    bool m_AllowMicroBatch = false;
+    AdmissionBudget* m_Budget = nullptr;
+};
 
 // Worker pools for parallel codegen, hashing, and frontend work (fast-builds
 // P1c step 13, D37; perf P1a persistent pools & cross-process jobserver):
@@ -20,6 +34,8 @@ namespace Agni
 // once an index has failed, no higher index is started, so every index below
 // the lowest failure has run. Tasks are non-throwing and report their own
 // status/error slots.
+void RunPoolEx(std::size_t workers, std::size_t count, const PoolRunOptions& options,
+               const std::function<bool(std::size_t)>& task);
 void RunPool(std::size_t workers, std::size_t count, const std::function<bool(std::size_t)>& task);
 // Same contract, executed on the persistent frontend deep-stack pool (256 MiB
 // stack reservation and budget, preserving depth_limits() for

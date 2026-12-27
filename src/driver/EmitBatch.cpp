@@ -24,6 +24,7 @@
 #include "backend/llvm/SinkCheck.hpp"
 #include "backend/llvm/Targets.hpp"
 #include "backend/x64/EmitX64.hpp"
+#include "base/concurrency/AdmissionBudget.hpp"
 #include "base/concurrency/WorkerLimits.hpp"
 #include "base/concurrency/WorkerPool.hpp"
 #include "cache/CguKeys.hpp"
@@ -384,8 +385,9 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 {
                     const std::size_t k_FastWorkers =
                         DefaultCodegenWorkers(fastCandidates.size(), fileRequest.m_OptLevel, fileRequest.m_Jobs);
-                    (void)RunFrontendPool(
+                    RunPoolEx(
                         k_FastWorkers, fastCandidates.size(),
+                        PoolRunOptions{"codegen_fast", ResourceClass::FastCodegen, true, false, 1, 4, true, nullptr},
                         [&](std::size_t idx)
                         {
                             const std::size_t k_Cgu = fastCandidates[idx];
@@ -497,15 +499,18 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                             DriverLlvmPool());
                     }
                     // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for
-                    // the 256 MiB frontend stack (matching `-j 1`); use RunFrontendPool
-                    // so parallel `-j N` builds never overflow an 8 MiB worker stack.
-                    (void)RunFrontendPool(k_Workers, llvmMisses.size(),
-                                          [&](std::size_t idx)
-                                          {
-                                              const std::size_t k_Cgu = llvmMisses[idx];
-                                              const Progress::Step k_Step(nullptr);
-                                              return k_BuildCgu(k_Cgu, !slowSpinDone && idx == 0);
-                                          });
+                    // the 256 MiB frontend stack (matching `-j 1`); use RunPoolEx with
+                    // m_FrontendStack = true so parallel `-j N` builds never overflow an
+                    // 8 MiB worker stack while participating in cooperative admission.
+                    RunPoolEx(
+                        k_Workers, llvmMisses.size(),
+                        PoolRunOptions{"codegen_llvm", ResourceClass::LlvmCodegen, true, false, 1, 1, false, nullptr},
+                        [&](std::size_t idx)
+                        {
+                            const std::size_t k_Cgu = llvmMisses[idx];
+                            const Progress::Step k_Step(nullptr);
+                            return k_BuildCgu(k_Cgu, !slowSpinDone && idx == 0);
+                        });
                 }
             });
         // Report stale summaries and internal errors before scheduled outcome
