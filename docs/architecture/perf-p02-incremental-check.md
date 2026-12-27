@@ -1,10 +1,12 @@
 # Phase P02: Incremental Check Fast Path Report
 
+> Status — implemented. Reviewed at `50a40a367`.
+
 ### Phase and decision
 - **Phase ID / Change ID:** P02 (`p02-incremental-check-manifest`)
 - **Tested revision:** `31fa0c2ab` + P02 changes (`agni_compiler_architecture`)
 - **Decision:** `adopt` (domain-separated `agni-check-manifest 1` under `check-cache-1/` with `AGNI_INTERNAL_CHECK_CACHE=off|observe|verify|use`, default `use`, shared by file driver and project driver in-process shortcut)
-- **Primary workload & hypothesis:** Repeated unchanged clean `agni check` avoids lex/parse/sema/borrow work completely (0 bodies checked, 0 borrow runs, 0 CGUs built), targeting >=50% warm-disk wall-time reduction while preserving exact diagnostic/stdout/stderr/exit parity and full invalidation soundness (D01, D09, D10, D11, D12).
+- **Primary workload & hypothesis:** Repeated unchanged clean `agni check` avoids lex/parse/sema/borrow work completely (0 bodies checked, 0 borrow runs, 0 CGUs built), targeting >=50% warm-disk wall-time reduction while preserving exact diagnostic/stdout/stderr/exit parity and full invalidation soundness (Drill 01, Drill 09, Drill 10, Drill 11, Drill 12).
 - **Source locations changed:** `src/cache/CheckManifest.{hpp,cpp}`, `src/driver/CheckCache.{hpp,cpp}`, `src/Noop.{hpp,cpp}`, `src/driver/FileSession.cpp`, `src/driver/CheckedActions.cpp`, `src/driver/FileRequest.cpp`, `src/cli/ProjectBuild.cpp`, `src/cli/ProjectOptions.cpp`, `src/cli/CompilerTransport.{hpp,cpp}`, `cmake/CompilerTargets.cmake`, `cmake/tests/{Unit,Benchmarks}.cmake`, `docs/architecture/compiler-sources.csv`, `tests/CheckManifestTests.cpp`, `tests/test_p02_incremental_check.py`.
 - **Missing cells:** Linux x64 host measurements; resident-daemon check rows (measured separately in P04); warning-bearing cached checks (intentionally bypassed in P02 first qualification).
 
@@ -22,6 +24,6 @@
 *Note on private-edit / cold publish overhead (~10–20 ms):* `PublishCheckCache` currently re-digests all tracked files on disk before atomic write (`FileProductDigest`) to guard against mid-check file races; P03/P06 will reduce edit-path recheck work well below baseline.
 
 ### Verification and release
-- **Unit & differential tests:** `check-manifest-tests` PASS (MAC domain separation, byte-flip, truncation, overflow, unsorted/duplicate rejection, version checks); `p02-incremental-check` 9/9 PASS (direct file + package: D01 repeat/JSON-text switch/bypasses, D09 same-size+mtime/shadow module/rename/dep/target/features, D10 warnings/deny-warnings/error/repair, D11/D12 truncation/bitflip/check-build isolation, `off|observe|verify|use` modes); `perf-gate` EXACT MATCH; `perf-daemon-warm` PASS; `check_compiler_layers.py` PASS.
+- **Unit & differential tests:** `check-manifest-tests` PASS (MAC domain separation, byte-flip, truncation, overflow, unsorted/duplicate rejection, version checks); `p02-incremental-check` 9/9 PASS (direct file + package: Drill 01 repeat/JSON-text switch/bypasses, Drill 09 same-size+mtime/shadow module/rename/dep/target/features, Drill 10 warnings/deny-warnings/error/repair, Drill 11/12 truncation/bitflip/check-build isolation, `off|observe|verify|use` modes); `perf-gate` EXACT MATCH; `perf-daemon-warm` PASS; `check_compiler_layers.py` PASS.
 - **Rollback & controls:** `AGNI_INTERNAL_CHECK_CACHE=off|observe|verify|use` independently disables or verifies check-manifest reuse; stored under isolated `check-cache-1/` namespace (`agni-check-manifest 1`) with zero impact on build `input-manifest` or timings schema `0.2`.
 - **Next dependency ready:** P03 (Function-level semantic reuse) builds on P02 identity/invalidation contracts and `check` integration.

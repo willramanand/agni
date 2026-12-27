@@ -1,5 +1,7 @@
 # P10 — Parallelism and Scalability
 
+> Status — implemented. Reviewed at `a918e32ad`.
+
 - **Phase:** P10 (Parallelism and scalability)
 - **Disposition:** **ACCEPTED (Cooperative Admission, Micro-Batching & Opt-In Scheduler Tracing)** — delivers shared CPU + transient-memory admission with forward-progress anti-deadlock guarantee, micro-batched body/borrow dispatch, linker thread coordination, and zero-overhead opt-in `0.2-detail` scheduler tracing; note that baseline Agni already ran persistent frontend pools + LPT CGU codegen at 98% utilization (`7.84/8` busy workers on `-j 8`), so fixed-core wall delta on cold large builds is `-1.78%` (`-j 4`) to `-1.70%` (`-j 16`) with `+0.30%` single-worker overhead (`<= 5%` guard met) and `-0.95%` small-project guard.
 - **Baseline:** Frozen `build-p00-baseline/agni.exe` (`2ca65512e`, SHA-256 `0C43E35FE1E16CBEE9082F18841AD31247875501BECEB6C73B449EEF672448D6`)
@@ -17,7 +19,7 @@
    - Records per-stage `StageScheduleRecord` (`stage`, `resource_class`, `requested_workers`, `admitted_workers`, `peak_active_workers`, `tasks_total`, `batches_dispatched`, `queue_wait_us`, `work_us`, `wall_us`, `idle_worker_us`, `critical_task_us`, `bytes_reserved`, `local_fallbacks`, `failures`, `micro_batched`).
    - Emits `"scheduler"` inside schema `"0.2-detail"` (`Timings::DetailJson()`); schema `"0.2"` (`Timings::Json()`) is byte-unchanged.
 3. **Micro-Batched `RunPoolEx` & Stage Wiring (`src/base/concurrency/WorkerPool.{hpp,cpp}`, `src/sema/body/Dispatch.hpp`, `src/analysis/BorrowPass.cpp`, `src/driver/EmitBatch.cpp`, `src/driver/NativeCommand.cpp`):**
-   - `RunPoolEx` acquires cooperative `AdmissionLease`, guards calling-thread serial/clamped/start-failed fallbacks with `PoolTaskGuard` so nested submissions run locally without acquiring nested leases (zero deadlock), and micro-batches tiny index ranges (`clamp(count / (admitted * 8), minBatch, maxBatch)`) while strictly preserving lowest-failed-index stop semantics (D16).
+   - `RunPoolEx` acquires cooperative `AdmissionLease`, guards calling-thread serial/clamped/start-failed fallbacks with `PoolTaskGuard` so nested submissions run locally without acquiring nested leases (zero deadlock), and micro-batches tiny index ranges (`clamp(count / (admitted * 8), minBatch, maxBatch)`) while strictly preserving lowest-failed-index stop semantics (Drill 16).
    - Wired `bodies` (`FrontendBody`, batch 1..32, early stop on `ThreadBailKind::Cancelled`), `borrow` (`BorrowCheck`, batch 1..4, LPT + rollback/serial retry preserved), `codegen_fast` (`FastCodegen`, batch 1..4), `codegen_llvm` (`LlvmCodegen`, batch 1, LPT + `WarmLlvmParallelEmit`), and `link` (`Linker` lease + thread cap + trace).
 4. **Tests (`tests/concurrency/AdmissionBudgetTests.cpp`, `tests/test_p10_parallel_scalability.py`, `cmake/tests/Benchmarks.cmake`):**
    - C++ unit suite `admission-budget-tests` (6 tests: concurrent permit/memory conservation, memory clamping, forward-progress anti-deadlock, nested pool non-deadlock, failure/cancellation permit drain, micro-batching completeness + trace capture).

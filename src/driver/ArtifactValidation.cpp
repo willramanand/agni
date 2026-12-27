@@ -61,12 +61,14 @@ struct ValidationPass final : ArtifactValidation
     const size_t k_CguCount = m_Cgus.m_Cgus.size();
     const bool k_Copying = m_Cgus.m_CrossUnitInline;
     std::string m_CguExplain;
+    Fs::path m_PendingDeltaFile;
+    std::optional<CguKeyDeltaCache> m_PendingDelta;
 
     explicit ValidationPass(const ArtifactValidation& request) : ArtifactValidation(request)
     {
     }
 
-    void ReadKeys(const CHeader& libraryHeader, UnitInputs& unitInput)
+    void ReadKeys(const CHeader& libraryHeader, UnitInputs& unitInput, bool isRetry)
     {
         const CguKeyContext k_KeyContext{
             m_BuildIdentity.m_CompilerIdentity, m_BuildIdentity.m_LlvmIdentity,
@@ -81,7 +83,7 @@ struct ValidationPass final : ArtifactValidation
         const Fs::path k_DeltaFile = m_CacheState.k_ManifestFile.parent_path() / "cgu-key-delta.v1";
         if (m_CacheState.k_UseStore && !m_FileRequest.m_NoIncremental && k_DeltaMode != CguKeyDeltaMode::Off)
         {
-            const auto k_PrevDelta = ReadCguKeyDelta(m_CacheState.k_Secret, k_DeltaFile);
+            const auto k_PrevDelta = isRetry ? std::nullopt : ReadCguKeyDelta(m_CacheState.k_Secret, k_DeltaFile);
             CguKeyDeltaCache nextDelta;
             CguKeyDeltaStats deltaStats;
             m_Artifacts.m_Keys =
@@ -102,7 +104,8 @@ struct ValidationPass final : ArtifactValidation
                 }
                 return;
             }
-            (void)WriteCguKeyDelta(m_CacheState.k_Secret, k_DeltaFile, nextDelta);
+            m_PendingDeltaFile = k_DeltaFile;
+            m_PendingDelta = std::move(nextDelta);
             if (m_FileRequest.m_ExplainCache && deltaStats.m_Reused > 0)
             {
                 m_CguExplain += "[cache] cgu_keys_reused=" + std::to_string(deltaStats.m_Reused) +
@@ -500,14 +503,14 @@ struct ValidationPass final : ArtifactValidation
 } // namespace
 
 auto ArtifactValidation::Run(const CHeader& libraryHeader, UnitInputs& unitInput, bool requireNotices,
-                             const BodySummaries* summaries, const WarmRecheck& warm) const
+                             const BodySummaries* summaries, const WarmRecheck& warm, bool isRetry) const
     -> std::expected<bool, SummaryStale>
 {
     ValidationPass pass(*this);
     const bool k_Hit = m_Timings.Measure("artifact_validation",
                                          [&]
                                          {
-                                             pass.ReadKeys(libraryHeader, unitInput);
+                                             pass.ReadKeys(libraryHeader, unitInput, isRetry);
                                              if (!m_Program.m_Units.empty() && m_Program.m_Units[0]->m_Source &&
                                                  !m_Program.m_Units[0]->m_Source->m_Diagnostics.empty())
                                              {
@@ -518,6 +521,10 @@ auto ArtifactValidation::Run(const CHeader& libraryHeader, UnitInputs& unitInput
     if (const auto k_Checked = pass.CheckSummaries(summaries, warm); !k_Checked)
     {
         return std::unexpected(k_Checked.error());
+    }
+    if (pass.m_PendingDelta && !pass.m_PendingDeltaFile.empty())
+    {
+        (void)WriteCguKeyDelta(m_CacheState.k_Secret, pass.m_PendingDeltaFile, *pass.m_PendingDelta);
     }
     return k_Hit;
 }

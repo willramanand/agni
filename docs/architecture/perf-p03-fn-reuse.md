@@ -1,5 +1,7 @@
 # Phase P03: Function-Level Semantic Reuse Report
 
+> Status — implemented. Reviewed at `7eb514010`.
+
 ### Phase and decision
 - **Phase ID / Change ID:** P03 (`p03-function-level-semantic-reuse`)
 - **Tested revision:** `50a40a367` + P03 changes (`agni_compiler_architecture`)

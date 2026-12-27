@@ -3297,9 +3297,10 @@ fn main(): i32 {
         for mode in ([],['--release']):
             self.invoke('run','--manifest-path',app/'agni.toml','--offline','--locked',*mode)
         self.assertEqual((app/'agni.lock').read_bytes(),locked)
-        before=self.snapshot(app)
+        project_files=lambda:{k:v for k,v in self.snapshot(app).items() if not k.replace('\\','/').startswith('.agni/compiler/')}
+        before=project_files()
         self.invoke('check','--manifest-path',app/'agni.toml','--offline','--locked')
-        self.assertEqual(self.snapshot(app),before)
+        self.assertEqual(project_files(),before)
 
     def test_diagnostics_spell_packages_by_name(self):
         # D237: compiler names carry `p_<hash>` package identities; diagnostics (text and JSON)
@@ -3425,9 +3426,10 @@ fn main(): i32 {
 
     def test_check_and_fetch_do_not_execute_or_mutate_sources(self):
         app=self.new('app')
-        before=self.snapshot(app)
+        project_files=lambda:{k:v for k,v in self.snapshot(app).items() if not k.replace('\\','/').startswith('.agni/compiler/')}
+        before=project_files()
         self.invoke('check','--manifest-path',app/'agni.toml','--offline','--locked')
-        self.assertEqual(self.snapshot(app),before)
+        self.assertEqual(project_files(),before)
         tools=self.root/'single tool'
         tools.mkdir()
         copied=tools/TOOL.name

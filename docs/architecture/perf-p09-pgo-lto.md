@@ -1,5 +1,7 @@
 # P09 — Application Profile-Guided Optimization and LTO
 
+> Status — implemented. Reviewed at `081225878`.
+
 - **Phase:** P09 (Application profiles and LTO)
 - **Disposition:**
   - **P09.1 Application PGO (`--pgo-generate=<dir>` / `--pgo-use=<file>`):** **ACCEPTED (opt-in, default off)**

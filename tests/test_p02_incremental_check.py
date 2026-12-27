@@ -10,9 +10,9 @@ Covers both direct-file (`agni check main.agni --cache-root ...`) and package
   same-size valid->invalid edit, shadow module (`std/io.agni` E0116 in direct
   mode; local `src/dep.agni` E0113 in package mode), renamed file, modified
   imported dependency (same-size + restored mtime), and target/feature changes.
-- D10: Warnings (`@deprecated` W0937 without `--lint`), `--deny-warnings`,
+- Drill 10: Warnings (`@deprecated` W0937 without `--lint`), `--deny-warnings`,
   syntax/type errors (non-cached), and repair back to clean repeat hit.
-- D11/D12: Truncated and bit-flipped `check-cache-1/.../check-manifest` safe
+- Drill 11/12: Truncated and bit-flipped `check-cache-1/.../check-manifest` safe
   recovery, plus `check` <-> `build` cache isolation with executable run.
 - Mode switches: `AGNI_INTERNAL_CHECK_CACHE=off|observe|verify|use`.
 

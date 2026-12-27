@@ -1,5 +1,7 @@
 # P08 — Safe Generated-Code Optimization
 
+> Status — implemented. Reviewed at `28b11ef9a`.
+
 - **Phase**: P08 (Safe generated-code optimization)
 - **Date**: 2026-12-26
 - **Branch**: `agni_compiler_architecture`
@@ -13,7 +15,7 @@ Three independently verified, kill-switchable, layer-pure safe IR/lowering optim
 1. **Dominating Bounds-Check Elimination & Guarded Fast Loop (`AGNI_INTERNAL_OPT_BOUNDS=on|off`)** (`src/lowering/{LoopProof.{hpp,cpp},Statements.cpp,Expressions.cpp}`):
    - Proves `0 <= i < bound` for canonical non-escaping `usize` `for` loops (`i < a.len()`, `i < N`, or invariant `n`) where `i` and container headers are neither mutated, `&mut`/`&raw`-escaped, nor declared inside the loop body (pre-loop `RawAddress` and `Subslice` escapes rejected conservatively).
    - Eliminates `P0006` bounds guards on primary proven containers while keeping `getelementptr inbounds`.
-   - For multi-slice loops (`dst[i] = a[i] +% b[i]`), emits a pre-loop `len(s) >= bound` runtime guard branching to a panic-free fast loop (enabling LLVM `loop-vectorize` / SIMD `vpaddd`/`paddd`) vs the **exact original checked fallback loop** when any secondary slice is shorter — preserving all preceding stores and exact `P0006` panic location (D14).
+   - For multi-slice loops (`dst[i] = a[i] +% b[i]`), emits a pre-loop `len(s) >= bound` runtime guard branching to a panic-free fast loop (enabling LLVM `loop-vectorize` / SIMD `vpaddd`/`paddd`) vs the **exact original checked fallback loop** when any secondary slice is shorter — preserving all preceding stores and exact `P0006` panic location (Drill 14).
 2. **NRVO, Direct-In-Place Assignment & Immutable Indirect ABI Zero-Copy (`AGNI_INTERNAL_OPT_AGGREGATE=on|off`)** (`src/lowering/{AggregateProof.{hpp,cpp},Abi.cpp,Definitions.cpp,Statements.cpp}`):
    - **NRVO**: Allocates a proven single-return local directly in `%sret` (`m_ResultSlot`) when `!NeedsCleanup()`, no `Defer`, no `Expr::Kind::Try` overlap, no `m_PartialMoves`, and non-escaping; eliminates redundant return `Into` copy and stack `alloca`.
    - **Direct-in-place assign**: Constructs non-aliasing RHS directly into target variable without `Scratch` + `Transfer` memcpy; rejects self-referential swaps (`p = Pair { a: p.b, b: p.a }`) and escaping targets.
@@ -29,7 +31,7 @@ Three independently verified, kill-switchable, layer-pure safe IR/lowering optim
 
 - `python -I scripts/check_compiler_layers.py`: **PASS** (`1384 inputs, 43 owners, 8657 edges`)
 - Release build (`./scripts/build.ps1 -Configuration Release -BuildDirectory build-release -SkipTests`): **PASS** (0 warnings, `-Werror`)
-- CTests: **4/4 PASS** (`llvm-emission`, `perf-gate` EXACT MATCH, `p07-lowering-ir-quality`, `p08-safe-codegen-opt` 6/6 tests including `AGNI_INTERNAL_SINK_CHECK=1`, Tarjan panic-free loop cycle + `add_slices` SIMD `vpaddd`/`paddd` verification, boundary lengths `0,1,3,4,5,7,8,9,15,16,17,64` + unaligned subslice, D14 short-slice panic order, self-referential swap, early-return NRVO rejection, NaN/`±0`/`±Inf`, `u8 <= 255` `P0001`, and per-function kill-switch independence + cache isolation).
+- CTests: **4/4 PASS** (`llvm-emission`, `perf-gate` EXACT MATCH, `p07-lowering-ir-quality`, `p08-safe-codegen-opt` 6/6 tests including `AGNI_INTERNAL_SINK_CHECK=1`, Tarjan panic-free loop cycle + `add_slices` SIMD `vpaddd`/`paddd` verification, boundary lengths `0,1,3,4,5,7,8,9,15,16,17,64` + unaligned subslice, Drill 14 short-slice panic order, self-referential swap, early-return NRVO rejection, NaN/`±0`/`±Inf`, `u8 <= 255` `P0001`, and per-function kill-switch independence + cache isolation).
 
 ## Live Pinned CPU 0 Runtime Benchmarks (`--release`, 15 Interleaved Samples vs Frozen P00)
 

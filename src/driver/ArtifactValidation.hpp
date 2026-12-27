@@ -39,6 +39,6 @@ struct ArtifactValidation
 
     [[nodiscard]]
     auto Run(const CHeader& libraryHeader, UnitInputs& unitInput, bool requireNotices, const BodySummaries* summaries,
-             const WarmRecheck& warm) const -> std::expected<bool, SummaryStale>;
+             const WarmRecheck& warm, bool isRetry = false) const -> std::expected<bool, SummaryStale>;
 };
 } // namespace Agni

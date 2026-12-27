@@ -621,7 +621,7 @@ class GenericsPartitionLiveTests(unittest.TestCase):
         self.assertEqual(
             g_lines["body_sharing_shared"],
             0,
-            f"expected body_sharing_shared == 0 under debug=lines (D15), got {g_lines}",
+            f"expected body_sharing_shared == 0 under debug=lines (Drill 15), got {g_lines}",
         )
 
 

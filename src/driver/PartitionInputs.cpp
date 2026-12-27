@@ -95,9 +95,16 @@ auto VerifyUnitInputs(PartitionInputs& inputs, const FileRequest& fileRequest, P
         // ONLY dirty units fresh!
         if (warm.m_Cached->m_InterfaceSurfaceHashes.size() == program.m_Units.size())
         {
+            const std::size_t k_UnitCount = program.m_Units.size();
             auto restored = std::make_unique<Program::InterfaceSurfaces>();
             restored->m_Hashes = warm.m_Cached->m_InterfaceSurfaceHashes;
+            restored->m_SplitHashes.resize(k_UnitCount);
+            restored->m_ReplaceBits.resize(k_UnitCount, 0);
             restored->m_InterfaceFingerprints = warm.m_Cached->m_InterfaceFingerprints;
+            if (restored->m_InterfaceFingerprints.size() != k_UnitCount)
+            {
+                restored->m_InterfaceFingerprints.resize(k_UnitCount);
+            }
             if (warm.m_RootDirty)
             {
                 restored->m_Hashes[0].clear();

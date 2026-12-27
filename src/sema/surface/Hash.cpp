@@ -336,19 +336,34 @@ void NamedUnits(const Program::InterfaceSurfaces& surfaces, const Unit& unit, st
 }
 void EnsureInterfaceSurfaces(const Program& program)
 {
-    if (!program.m_InterfaceSurfaces || program.m_InterfaceSurfaces->m_Hashes.size() != program.m_Units.size())
+    const size_t k_Count = program.m_Units.size();
+    if (!program.m_InterfaceSurfaces || program.m_InterfaceSurfaces->m_Hashes.size() != k_Count)
     {
         auto surfaces = std::make_unique<Program::InterfaceSurfaces>();
-        surfaces->m_Hashes.resize(program.m_Units.size());
-        surfaces->m_SplitHashes.resize(program.m_Units.size());
-        surfaces->m_ReplaceBits.resize(program.m_Units.size(), 0);
-        surfaces->m_InterfaceFingerprints.resize(program.m_Units.size());
-        surfaces->m_UnitsByModule.reserve(program.m_Units.size());
-        for (size_t i = 0; i < program.m_Units.size(); ++i)
+        surfaces->m_Hashes.resize(k_Count);
+        surfaces->m_SplitHashes.resize(k_Count);
+        surfaces->m_ReplaceBits.resize(k_Count, 0);
+        surfaces->m_InterfaceFingerprints.resize(k_Count);
+        surfaces->m_UnitsByModule.reserve(k_Count);
+        for (size_t i = 0; i < k_Count; ++i)
         {
             surfaces->m_UnitsByModule[program.m_Units[i]->m_Module.m_Name].push_back(i);
         }
         program.m_InterfaceSurfaces = std::move(surfaces);
+        return;
+    }
+    auto& surfaces = *program.m_InterfaceSurfaces;
+    if (surfaces.m_SplitHashes.size() != k_Count)
+    {
+        surfaces.m_SplitHashes.resize(k_Count);
+    }
+    if (surfaces.m_ReplaceBits.size() != k_Count)
+    {
+        surfaces.m_ReplaceBits.resize(k_Count, 0);
+    }
+    if (surfaces.m_InterfaceFingerprints.size() != k_Count)
+    {
+        surfaces.m_InterfaceFingerprints.resize(k_Count);
     }
 }
 struct PrecomputedSurface

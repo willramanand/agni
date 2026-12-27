@@ -1,5 +1,7 @@
 # P07 — Lowering and LLVM IR Quality
 
+> Status — implemented. Reviewed at `9d3ced812`.
+
 - **Phase**: P07 (Lowering and LLVM IR quality)
 - **Date**: 2026-12-26
 - **Branch**: `agni_compiler_architecture`

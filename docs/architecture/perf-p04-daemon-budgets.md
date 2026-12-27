@@ -1,5 +1,7 @@
 # P04 — Daemon and Memory Budgets
 
+> Status — implemented. Reviewed at `8fb5ebb21`.
+
 ## Phase and decision
 - **Phase / Change ID:** P04 (Daemon retained-cache budgets, owner-attributed segmented LRU, immutable generation leases, cancellation checkpoints, warm-eligibility reason instrumentation)
 - **Tested revisions:** Baseline `2ca65512e24cbc969f4aa1656b9e93223deea6b7` (frozen `build-p00-baseline/agni.exe`, SHA-256 `0C43E35FE1E16CBEE9082F18841AD31247875501BECEB6C73B449EEF672448D6`) vs candidate working tree on `agni_compiler_architecture` (parent `7eb514010`)

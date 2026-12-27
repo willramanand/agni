@@ -133,7 +133,7 @@ class ProjectDispatch(unittest.TestCase):
             (["bind-c", "--vendor", "--bad"], 1, "PKG0001: unknown option: --bad"),
             (["lsp", "--bad"], 1, "agni lsp: unsupported option '--bad'; usage: agni lsp [--stdio] [--language=<legacy|2026>]"),
             (["symbolize"], 2, "usage: agni symbolize <exe> [<log>]"),
-            (["daemon", "unknown"], 1, "usage: agni daemon start [--idle-timeout=N] [--max-rss-mib=M] | status [--format json] | stop"),
+            (["daemon", "unknown"], 1, "usage: agni daemon start [--idle-timeout=N] [--max-rss-mib=M] [--budget-profile=P] [--cache-budget=SIZE] | status [--format json] | stop"),
             (["daemon", "start", "--idle-timeout=invalid"], 1, "agni: error: --idle-timeout takes a positive integer"),
             (["explain", "--format", "json"], 2, "usage: agni explain CODE [--color=auto|always|never]   (for example agni explain E0202)"),
         ):

@@ -632,8 +632,8 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                          !inputs.m_UnitInputs.empty() ? &inputs.m_UnitInputs : nullptr);
     const ArtifactValidation k_Validation{m_FileRequest, filePlan,  buildIdentity, program,   k_Cgus,
                                           k_Cache,       snapshots, cacheState,    artifacts, m_Timings};
-    auto validated =
-        k_Validation.Run(libraryHeader, unitInput, !vendorNeeded.empty(), summaries ? &*summaries : nullptr, warm);
+    auto validated = k_Validation.Run(libraryHeader, unitInput, !vendorNeeded.empty(),
+                                      summaries ? &*summaries : nullptr, warm, k_Retry);
     if (!validated)
     {
         return k_RetryStale(validated.error());

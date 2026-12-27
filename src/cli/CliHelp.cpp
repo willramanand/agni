@@ -220,7 +220,7 @@ constexpr Topic k_Topics[] = {
      "  --debug=none|lines|full       Select debug information.\n"
      "  --lto=off|full                Enable full LLVM link-time "
      "optimization.\n"
-     "  --pgo-generate=<dir>          Emit PGO instrumentation writing .profraw to <dir>.\n"
+     "  --pgo-generate=<dir>          Emit PGO instrumentation into <dir>.\n"
      "  --pgo-use=<file>              Optimize using merged PGO profile <file>.\n"
      "  --backend=auto|fast|llvm      Select an O0 backend. Also "
      "AGNI_BACKEND.\n"

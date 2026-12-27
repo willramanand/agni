@@ -33,7 +33,7 @@
      "object_bytes_reused": 0,
      "object_digest_hits": 0,
      "object_bytes_streamed": 0,
-     "link_input_bytes": 3466180,
+     "link_input_bytes": 3465076,
      "units_summarized": 0,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -133,7 +133,7 @@
      "object_bytes_reused": 2537528,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2537528,
-     "link_input_bytes": 3466348,
+     "link_input_bytes": 3465244,
      "units_summarized": 20,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -166,8 +166,8 @@
      "instances_created": 0,
      "user_instances_created": 0,
      "std_instances_created": 0,
-     "partition_keys_recomputed": 21,
-     "user_partition_keys_recomputed": 21,
+     "partition_keys_recomputed": 1,
+     "user_partition_keys_recomputed": 1,
      "std_partition_keys_recomputed": 0
     },
     "public": {
@@ -183,7 +183,7 @@
      "object_bytes_reused": 2404712,
      "object_digest_hits": 0,
      "object_bytes_streamed": 2404712,
-     "link_input_bytes": 3466772,
+     "link_input_bytes": 3465668,
      "units_summarized": 18,
      "units_tainted": 0,
      "fns_tainted": 0,
@@ -216,14 +216,14 @@
      "instances_created": 0,
      "user_instances_created": 0,
      "std_instances_created": 0,
-     "partition_keys_recomputed": 21,
-     "user_partition_keys_recomputed": 21,
+     "partition_keys_recomputed": 3,
+     "user_partition_keys_recomputed": 3,
      "std_partition_keys_recomputed": 0
     }
    },
-   "recorded_utc": "2026-12-22T20:22:00+00:00",
-   "reason": "Compile non-Windows embedded runtime with -fPIC for shared libraries (+264 B Linux ELF link_input_bytes)",
-   "agni_version": "agni 0.11.0"
+   "recorded_utc": "2026-12-27T04:18:00+00:00",
+   "reason": "P05 delta CGU keys (one-body 21->1, public 21->3) and P07/P08 smaller ELF objects (-1104B link_input_bytes)",
+   "agni_version": "agni 0.12.1"
   },
   "windows-amd64": {
    "counter_schema": "0.2",
@@ -873,6 +873,11 @@
    "platform": "windows-amd64",
    "recorded_utc": "2026-12-26T22:21:27+00:00",
    "reason": "P05 delta CGU key recomputation: reuse verified unchanged CGU base keys (one-body 21->1, public 21->3)"
+  },
+  {
+   "platform": "linux-x86_64",
+   "recorded_utc": "2026-12-27T04:18:00+00:00",
+   "reason": "P05 delta CGU keys (one-body 21->1, public 21->3) and P07/P08 smaller ELF objects (-1104B link_input_bytes)"
   }
  ]
 }

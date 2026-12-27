@@ -138,6 +138,7 @@ class L410BodyResultTests(unittest.TestCase):
             t_j4 = root / "t_j4.json"
             res_j4 = self._run_agni(
                 ["check", main_source, "--format", "json", "--timings", t_j4, "-j", "4"],
+                env_overrides={"AGNI_INTERNAL_CHECK_CACHE": "off"},
             )
             c_j4 = json.loads(t_j4.read_text(encoding="utf-8"))["counters"]
             self.assertGreaterEqual(c_j4["parallel_body_workers"], 2, c_j4)
@@ -146,6 +147,7 @@ class L410BodyResultTests(unittest.TestCase):
             t_j8 = root / "t_j8.json"
             res_j8 = self._run_agni(
                 ["check", main_source, "--format", "json", "--timings", t_j8, "-j", "8"],
+                env_overrides={"AGNI_INTERNAL_CHECK_CACHE": "off"},
             )
             c_j8 = json.loads(t_j8.read_text(encoding="utf-8"))["counters"]
             self.assertGreaterEqual(c_j8["parallel_body_workers"], 2, c_j8)

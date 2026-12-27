@@ -1,5 +1,7 @@
 # Phase P00: Measurement, Profiling, and Frozen Baseline Report
 
+> Status — implemented. Reviewed at `0d7b1a5a1`.
+
 ### Phase and decision
 - **Phase ID / Change ID:** P00 (`p00-measurement-baseline`)
 - **Tested revision:** `2ca65512e24cbc969f4aa1656b9e93223deea6b7` (`agni_compiler_architecture`)

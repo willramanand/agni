@@ -189,7 +189,7 @@ auto ExpectedClampedNonExplicit(uint64_t rawBytes, uint64_t osLimitBytes) -> uin
 {
     if (osLimitBytes > 0 && rawBytes > osLimitBytes / 2ULL)
     {
-        return std::max(Agni::k_DaemonBudgetMinBytes, osLimitBytes / 2ULL);
+        return std::max<uint64_t>(Agni::k_DaemonBudgetMinBytes, osLimitBytes / 2ULL);
     }
     return rawBytes;
 }
@@ -201,7 +201,7 @@ auto ExpectedClampedExplicit(uint64_t rawBytes, uint64_t osLimitBytes) -> uint64
         const uint64_t k_Cap = (osLimitBytes / 4ULL) * 3ULL + ((osLimitBytes % 4ULL) * 3ULL) / 4ULL;
         if (rawBytes > k_Cap)
         {
-            return std::max(Agni::k_DaemonBudgetMinBytes, k_Cap);
+            return std::max<uint64_t>(Agni::k_DaemonBudgetMinBytes, k_Cap);
         }
     }
     return rawBytes;
@@ -320,7 +320,7 @@ auto TestProfilesAndConfigResolution() -> bool
     {
         const auto k_Cfg = ResolveDaemonBudgetConfig(k_Name, std::nullopt, 4U);
         const uint64_t k_ExpCombined = ExpectedClampedNonExplicit(k_RawBytes, k_Cfg.m_OsMemoryLimitBytes);
-        const uint64_t k_ExpWorker = std::max(Agni::k_DaemonBudgetMinBytes, k_ExpCombined / 4ULL);
+        const uint64_t k_ExpWorker = std::max<uint64_t>(Agni::k_DaemonBudgetMinBytes, k_ExpCombined / 4ULL);
         if (!Require(k_Cfg.m_CombinedTargetBytes == k_ExpCombined && k_Cfg.m_WorkerTargetBytes == k_ExpWorker &&
                          k_Cfg.m_MaxWorkers == 4U && k_Cfg.m_Mode == DaemonBudgetMode::Enforce &&
                          k_Cfg.m_Source.starts_with("cli_profile") &&
@@ -337,7 +337,7 @@ auto TestProfilesAndConfigResolution() -> bool
 
     const auto k_Cfg2G = ResolveDaemonBudgetConfig(std::nullopt, 2ULL * k_GiB, 4U);
     const uint64_t k_Exp2G = ExpectedClampedExplicit(2ULL * k_GiB, k_Cfg2G.m_OsMemoryLimitBytes);
-    const uint64_t k_Exp2GWorker = std::max(Agni::k_DaemonBudgetMinBytes, k_Exp2G / 4ULL);
+    const uint64_t k_Exp2GWorker = std::max<uint64_t>(Agni::k_DaemonBudgetMinBytes, k_Exp2G / 4ULL);
     if (!Require(k_Cfg2G.m_Profile == DaemonBudgetProfile::Explicit &&
                      k_Cfg2G.m_CombinedTargetBytes == k_Exp2G && k_Cfg2G.m_WorkerTargetBytes == k_Exp2GWorker &&
                      k_Cfg2G.m_Source.starts_with("cli_budget"),

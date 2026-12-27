@@ -1,5 +1,7 @@
 # Phase P01: Compiler Executable (Host PGO + ThinLTO) and Data Layout Report
 
+> Status — implemented. Reviewed at `31fa0c2ab`.
+
 ### Phase and decision
 - **Phase ID / Change ID:** P01 (`p01-host-pgo-and-allocations`)
 - **Tested revision:** `0d7b1a5a1` + P01 changes (`agni_compiler_architecture`)

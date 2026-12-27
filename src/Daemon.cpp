@@ -284,6 +284,7 @@ auto DaemonShouldBypass(int argc, const char* const* argv) -> bool
     auto const k_IsSafeInternalVar = [](std::string_view key)
     {
         return AsciiIequals(key, "AGNI_INTERNAL_VENDOR_ROOT") || AsciiIequals(key, "AGNI_INTERNAL_NOOP_CHECKED") ||
+               AsciiIequals(key, "AGNI_INTERNAL_CHECK_CACHE_CHECKED") ||
                AsciiIequals(key, "AGNI_INTERNAL_TIMINGS_ORIGIN") || AsciiIequals(key, "AGNI_INTERNAL_TIMINGS_DETAIL") ||
                AsciiIequals(key, "AGNI_INTERNAL_DAEMON_CANCEL_STAGE");
     };

@@ -1,5 +1,7 @@
 # P06 — Dependency Loading and Snapshots
 
+> Status — implemented. Reviewed at `117b4d815`.
+
 - **Phase**: P06 (Dependency loading and snapshots)
 - **Date**: 2026-12-26
 - **Branch**: `agni_compiler_architecture`

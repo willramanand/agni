@@ -379,11 +379,11 @@ auto TestBodySharing() -> bool
             return false;
         }
 
-        // (b) Negative D15 guard tests.
+        // (b) Negative Drill 15 guard tests.
         Agni::BodySharingContext debugFullCtx = cleanCtx;
         debugFullCtx.m_DebugLevel = "full";
         if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, debugFullCtx).has_value(),
-                     "body sharing D15: debug=full must decline"))
+                     "body sharing Drill 15: debug=full must decline"))
         {
             return false;
         }
@@ -391,7 +391,7 @@ auto TestBodySharing() -> bool
         Agni::BodySharingContext debugLinesCtx = cleanCtx;
         debugLinesCtx.m_DebugLevel = "lines";
         if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, debugLinesCtx).has_value(),
-                     "body sharing D15: debug=lines must decline"))
+                     "body sharing Drill 15: debug=lines must decline"))
         {
             return false;
         }
@@ -399,7 +399,7 @@ auto TestBodySharing() -> bool
         Agni::BodySharingContext exportedCtx = cleanCtx;
         exportedCtx.m_Exported = true;
         if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, exportedCtx).has_value(),
-                     "body sharing D15: exported must decline"))
+                     "body sharing Drill 15: exported must decline"))
         {
             return false;
         }
@@ -407,7 +407,7 @@ auto TestBodySharing() -> bool
         Agni::BodySharingContext addrTakenCtx = cleanCtx;
         addrTakenCtx.m_AddressTaken = true;
         if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, addrTakenCtx).has_value(),
-                     "body sharing D15: address-taken must decline"))
+                     "body sharing Drill 15: address-taken must decline"))
         {
             return false;
         }
@@ -415,14 +415,14 @@ auto TestBodySharing() -> bool
         Agni::BodySharingContext reflCtx = cleanCtx;
         reflCtx.m_ReflectionObserved = true;
         if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, reflCtx).has_value(),
-                     "body sharing D15: reflection-observed must decline"))
+                     "body sharing Drill 15: reflection-observed must decline"))
         {
             return false;
         }
 
         fn.m_PublicSymbol = true;
         if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, cleanCtx).has_value(),
-                     "body sharing D15: public symbol must decline"))
+                     "body sharing Drill 15: public symbol must decline"))
         {
             return false;
         }
@@ -430,7 +430,7 @@ auto TestBodySharing() -> bool
 
         fn.m_AsyncFunction = true;
         if (!Require(!Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, cleanCtx).has_value(),
-                     "body sharing D15: async function must decline"))
+                     "body sharing Drill 15: async function must decline"))
         {
             return false;
         }
