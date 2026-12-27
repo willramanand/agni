@@ -66,11 +66,16 @@ struct PartitionQueryIndex
     static auto Build(const Partition& partition, QueryIndexMode mode, bool collectStats = true)
         -> std::shared_ptr<PartitionQueryIndex>;
 
-    [[nodiscard]] auto IsCalledByInline(std::string_view linkName) const -> bool;
-    [[nodiscard]] auto LookupClosureSpecialized(std::string_view linkName) const -> std::optional<bool>;
-    [[nodiscard]] auto LookupClosureSpecializedFor(const Function& fn) const -> std::optional<bool>;
-    [[nodiscard]] auto EdgeSlice(uint32_t fnId) const -> std::span<const uint32_t>;
-    [[nodiscard]] auto Snapshot() const -> QueryIndexSnapshot;
+    [[nodiscard]]
+    auto IsCalledByInline(std::string_view linkName) const -> bool;
+    [[nodiscard]]
+    auto LookupClosureSpecialized(std::string_view linkName) const -> std::optional<bool>;
+    [[nodiscard]]
+    auto LookupClosureSpecializedFor(const Function& fn) const -> std::optional<bool>;
+    [[nodiscard]]
+    auto EdgeSlice(uint32_t fnId) const -> std::span<const uint32_t>;
+    [[nodiscard]]
+    auto Snapshot() const -> QueryIndexSnapshot;
 };
 
 } // namespace Agni

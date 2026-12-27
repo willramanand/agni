@@ -698,7 +698,7 @@ auto Backend::Operands(const Expr& call) -> std::vector<Arg>
             {
                 Arg zeroCopy(Address(arg), m_Types);
                 zeroCopy.m_Slot = {};
-                intoOut.push_back(std::move(zeroCopy));
+                intoOut.push_back(zeroCopy);
                 break;
             }
             const auto k_Copy = Scratch(type);

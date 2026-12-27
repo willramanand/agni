@@ -263,8 +263,7 @@ inline auto ProfileRuntime() -> Fs::path
     if (!k_Root.empty())
     {
         for (const auto* candidate : {"windows/clang_rt.profile-x86_64.lib",
-                                      "x86_64-pc-windows-msvc/clang_rt.profile.lib",
-                                      "windows/clang_rt.profile.lib"})
+                                      "x86_64-pc-windows-msvc/clang_rt.profile.lib", "windows/clang_rt.profile.lib"})
         {
             if (auto file = Regular(k_Root / candidate); !file.empty())
             {
@@ -282,9 +281,9 @@ inline auto ProfileRuntime() -> Fs::path
 #elif defined(__linux__)
     if (!k_Root.empty())
     {
-        for (const auto* candidate : {"x86_64-unknown-linux-gnu/libclang_rt.profile.a",
-                                      "x86_64-pc-linux-gnu/libclang_rt.profile.a",
-                                      "linux/libclang_rt.profile-x86_64.a"})
+        for (const auto* candidate :
+             {"x86_64-unknown-linux-gnu/libclang_rt.profile.a", "x86_64-pc-linux-gnu/libclang_rt.profile.a",
+              "linux/libclang_rt.profile-x86_64.a"})
         {
             if (auto file = Regular(k_Root / candidate); !file.empty())
             {

@@ -1392,6 +1392,23 @@ class P11RolloutQualificationTests(unittest.TestCase):
             self.skipTest(
                 "No baseline binary found (set AGNI_BASELINE_BIN or build build-p00-baseline/agni)"
             )
+        probe_dir = self.case_dir / "baseline_probe"
+        (probe_dir / "src").mkdir(parents=True, exist_ok=True)
+        probe_manifest = _write_manifest(probe_dir, "p11_probe")
+        (probe_dir / "src" / "main.agni").write_text(
+            "module main;\nimport std::io;\nfn main(): i32 { discard io::println(\"ok\"); return 0; }\n",
+            encoding="utf-8",
+        )
+        probe_res = self._run_agni(
+            ["check", "--manifest-path", str(probe_manifest), "--offline", "--no-daemon"],
+            probe_dir,
+            self._make_env(),
+            exe=baseline,
+        )
+        if probe_res.returncode != 0 and "stdlib" in probe_res.stderr:
+            self.skipTest(
+                f"Baseline binary {baseline} predates current stdlib syntax (re-build baseline on current main)"
+            )
 
         def write_proj(root: Path, delta: int) -> tuple[Path, Path]:
             src = root / "src"

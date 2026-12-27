@@ -407,37 +407,37 @@ auto CheckBorrowFunctions(Program& program, uint64_t& work, bool rootOnly, const
         RunPoolEx(k_Workers, order.size(),
                   PoolRunOptions{"borrow", ResourceClass::BorrowCheck, true, false, 1, 4, true, nullptr},
                   [&](size_t k)
-                        {
-                            const size_t k_I = workOrder[k];
-                            // Publish worker counts only on success. A serial retry counts its own
-                            // runs, even if a worker ran on the coordinator's thread.
-                            uint64_t runs = 0;
-                            struct BailGuard
-                            {
-                                BailGuard()
-                                {
-                                    BorrowAbort() = BorrowAbort::None;
-                                    ClearThreadBail();
-                                }
-                                ~BailGuard()
-                                {
-                                    BorrowAbort() = BorrowAbort::None;
-                                    ClearThreadBail();
-                                }
-                            } const k_BailGuard;
-                            k_CheckUnit(order[k_I], spent[k_I], k_Trace ? &runs : nullptr);
-                            if (BorrowAborted() || HasThreadBail())
-                            {
-                                anyAborted.store(true, std::memory_order_relaxed);
-                                return false;
-                            }
-                            if (k_Trace)
-                            {
-                                marks[k_I].m_Runs = runs;
-                            }
-                            completed.fetch_add(1, std::memory_order_relaxed);
-                            return true;
-                        });
+                  {
+                      const size_t k_I = workOrder[k];
+                      // Publish worker counts only on success. A serial retry counts its own
+                      // runs, even if a worker ran on the coordinator's thread.
+                      uint64_t runs = 0;
+                      struct BailGuard
+                      {
+                          BailGuard()
+                          {
+                              BorrowAbort() = BorrowAbort::None;
+                              ClearThreadBail();
+                          }
+                          ~BailGuard()
+                          {
+                              BorrowAbort() = BorrowAbort::None;
+                              ClearThreadBail();
+                          }
+                      } const k_BailGuard;
+                      k_CheckUnit(order[k_I], spent[k_I], k_Trace ? &runs : nullptr);
+                      if (BorrowAborted() || HasThreadBail())
+                      {
+                          anyAborted.store(true, std::memory_order_relaxed);
+                          return false;
+                      }
+                      if (k_Trace)
+                      {
+                          marks[k_I].m_Runs = runs;
+                      }
+                      completed.fetch_add(1, std::memory_order_relaxed);
+                      return true;
+                  });
         done = !anyAborted.load(std::memory_order_relaxed) && completed.load(std::memory_order_relaxed) == order.size();
         for (size_t i = 0; i < order.size(); ++i)
         {

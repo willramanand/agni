@@ -64,38 +64,37 @@ void TestPermitAndMemoryConservation()
     threads.reserve(k_ThreadCount);
 
     constexpr std::array<Agni::ResourceClass, 5> k_Classes = {
-        Agni::ResourceClass::General,
-        Agni::ResourceClass::FrontendBody,
-        Agni::ResourceClass::BorrowCheck,
-        Agni::ResourceClass::FastCodegen,
-        Agni::ResourceClass::LlvmCodegen,
+        Agni::ResourceClass::General,     Agni::ResourceClass::FrontendBody, Agni::ResourceClass::BorrowCheck,
+        Agni::ResourceClass::FastCodegen, Agni::ResourceClass::LlvmCodegen,
     };
 
     for (std::size_t t = 0; t < k_ThreadCount; ++t)
     {
-        threads.emplace_back([&, t]() {
-            while (!start.load(std::memory_order_acquire))
+        threads.emplace_back(
+            [&, t]()
             {
-                std::this_thread::yield();
-            }
-            for (std::size_t i = 0; i < k_Iterations; ++i)
-            {
-                const Agni::ResourceClass cls = k_Classes[(t + i) % k_Classes.size()];
-                const std::size_t want = ((t + i) % 4) + 1;
-                Agni::AdmissionLease lease = budget.Acquire(cls, want, want * 2);
-                const Agni::AdmissionStats mid = budget.Snapshot();
-                Require(mid.m_ActiveCpuPermits <= k_CpuCap, "active CPU permits exceeded capacity");
-                Require(mid.m_ActiveTransientBytes <= k_MemCap, "active transient bytes exceeded capacity");
-                if (lease.Workers() > 0 && (i % 7 == 0))
+                while (!start.load(std::memory_order_acquire))
                 {
                     std::this_thread::yield();
                 }
-                if (i % 3 == 0)
+                for (std::size_t i = 0; i < k_Iterations; ++i)
                 {
-                    lease.Release();
+                    const Agni::ResourceClass cls = k_Classes[(t + i) % k_Classes.size()];
+                    const std::size_t want = ((t + i) % 4) + 1;
+                    Agni::AdmissionLease lease = budget.Acquire(cls, want, want * 2);
+                    const Agni::AdmissionStats mid = budget.Snapshot();
+                    Require(mid.m_ActiveCpuPermits <= k_CpuCap, "active CPU permits exceeded capacity");
+                    Require(mid.m_ActiveTransientBytes <= k_MemCap, "active transient bytes exceeded capacity");
+                    if (lease.Workers() > 0 && (i % 7 == 0))
+                    {
+                        std::this_thread::yield();
+                    }
+                    if (i % 3 == 0)
+                    {
+                        lease.Release();
+                    }
                 }
-            }
-        });
+            });
     }
 
     start.store(true, std::memory_order_release);
@@ -161,33 +160,24 @@ void TestNestedRunPoolExNonDeadlock()
     Agni::AdmissionBudget budget(4, std::uint64_t{256} * k_MiB, 0);
 
     const Agni::PoolRunOptions k_OuterOpts{
-        "ut_nested_outer",
-        Agni::ResourceClass::FrontendBody,
-        false,
-        true,
-        1,
-        1,
-        false,
-        &budget,
+        "ut_nested_outer", Agni::ResourceClass::FrontendBody, false, true, 1, 1, false, &budget,
     };
     const Agni::PoolRunOptions k_InnerOpts{
-        "ut_nested_inner",
-        Agni::ResourceClass::General,
-        false,
-        true,
-        1,
-        1,
-        false,
-        &budget,
+        "ut_nested_inner", Agni::ResourceClass::General, false, true, 1, 1, false, &budget,
     };
 
-    Agni::RunPoolEx(4, k_Outer, k_OuterOpts, [&](std::size_t outerIdx) -> bool {
-        Agni::RunPoolEx(4, k_Inner, k_InnerOpts, [&](std::size_t innerIdx) -> bool {
-            hits[(outerIdx * k_Inner) + innerIdx].fetch_add(1, std::memory_order_relaxed);
-            return true;
-        });
-        return true;
-    });
+    Agni::RunPoolEx(4, k_Outer, k_OuterOpts,
+                    [&](std::size_t outerIdx) -> bool
+                    {
+                        Agni::RunPoolEx(4, k_Inner, k_InnerOpts,
+                                        [&](std::size_t innerIdx) -> bool
+                                        {
+                                            hits[(outerIdx * k_Inner) + innerIdx].fetch_add(1,
+                                                                                            std::memory_order_relaxed);
+                                            return true;
+                                        });
+                        return true;
+                    });
 
     for (std::size_t i = 0; i < k_Outer * k_Inner; ++i)
     {
@@ -211,25 +201,20 @@ void TestFailureDrainWithMicroBatch()
     Agni::ResetSchedulerTraceForRequest();
 
     const Agni::PoolRunOptions k_Opts{
-        "ut_fail_drain",
-        Agni::ResourceClass::FrontendBody,
-        false,
-        true,
-        1,
-        8,
-        true,
-        &budget,
+        "ut_fail_drain", Agni::ResourceClass::FrontendBody, false, true, 1, 8, true, &budget,
     };
 
-    Agni::RunPoolEx(4, k_Count, k_Opts, [&](std::size_t idx) -> bool {
-        hits[idx].fetch_add(1, std::memory_order_relaxed);
-        if (idx == k_FailIndex)
-        {
-            localFailures.fetch_add(1, std::memory_order_relaxed);
-            return false;
-        }
-        return true;
-    });
+    Agni::RunPoolEx(4, k_Count, k_Opts,
+                    [&](std::size_t idx) -> bool
+                    {
+                        hits[idx].fetch_add(1, std::memory_order_relaxed);
+                        if (idx == k_FailIndex)
+                        {
+                            localFailures.fetch_add(1, std::memory_order_relaxed);
+                            return false;
+                        }
+                        return true;
+                    });
 
     const auto k_Stages = Agni::SnapshotStageSchedules();
     Agni::SetSchedulerTraceOverrideForTest(std::nullopt);
@@ -259,20 +244,15 @@ void TestMicroBatchCompletenessAndTrace()
     Agni::ResetSchedulerTraceForRequest();
 
     const Agni::PoolRunOptions k_Opts{
-        "ut_batch",
-        Agni::ResourceClass::FrontendBody,
-        false,
-        true,
-        1,
-        16,
-        true,
-        &budget,
+        "ut_batch", Agni::ResourceClass::FrontendBody, false, true, 1, 16, true, &budget,
     };
 
-    Agni::RunPoolEx(4, k_Count, k_Opts, [&](std::size_t idx) -> bool {
-        hits[idx].fetch_add(1, std::memory_order_relaxed);
-        return true;
-    });
+    Agni::RunPoolEx(4, k_Count, k_Opts,
+                    [&](std::size_t idx) -> bool
+                    {
+                        hits[idx].fetch_add(1, std::memory_order_relaxed);
+                        return true;
+                    });
 
     const auto k_Stages = Agni::SnapshotStageSchedules();
     Agni::SetSchedulerTraceOverrideForTest(std::nullopt);

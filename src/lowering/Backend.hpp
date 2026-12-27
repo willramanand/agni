@@ -46,12 +46,8 @@ class Backend
     Type m_CurrentResult;
     std::string m_CurrentFunctionName{};
     LoweringOptions m_Options;
-    SafeOptConfig m_SafeOpt;
     const Function* m_CurrentFunction = nullptr;
-    int m_NrvoSymbol = -1;
-    int m_ActiveLoopIndexSymbol = -1;
     std::unordered_set<int> m_ProvenInBoundsContainers;
-    bool m_ElideCurrentIncrementOverflow = false;
     // The current unit's path, for panics.
     Addr m_SourceGlobal;
     // The module's types, the sink the instructions go to (textual IR or LLVM objects), the
@@ -241,7 +237,6 @@ class Backend
     void ByteSpanChecked(const Value& count, class IrType element, const std::string& category, Span span);
     // Set while lowering a `&raw` operand: no access, so `*p` there is not alignment-checked.
     // Every value sub-expression (expression() / into()) clears it for its own extent.
-    bool m_RawPlace = false;
     // R4c c7: the target of `a op= b` lowered as an operator method call; its PlaceValue
     // operand (the old value of `a`) reads here.
     std::optional<Addr> m_CompoundPlace;
@@ -267,8 +262,13 @@ class Backend
     // debug is off. Returns the position it replaced (restore with locate()).
     auto LocateAt(size_t at) -> std::pair<size_t, size_t>;
     void Locate(std::pair<size_t, size_t> position);
+    bool m_RawPlace = false;
     bool m_InArtificial = false;
     bool m_InAsyncDrop = false;
+    bool m_ElideCurrentIncrementOverflow = false;
+    SafeOptConfig m_SafeOpt;
+    int m_NrvoSymbol = -1;
+    int m_ActiveLoopIndexSymbol = -1;
     const Function* m_LoweringFn = nullptr;
     std::unordered_set<const Function*> m_DropCopiedFns;
     auto Debug() const -> bool

@@ -318,8 +318,7 @@ auto TestReplaceBitAndDetailedRead() -> bool
         Agni::SerializePackageSnapshot(k_Secret, k_Context, "demo", k_Root, {}, {}, program, std::nullopt);
     const auto k_FalseBytes =
         Agni::SerializePackageSnapshot(k_Secret, k_Context, "demo", k_Root, {}, {}, program, false);
-    const auto k_TrueBytes =
-        Agni::SerializePackageSnapshot(k_Secret, k_Context, "demo", k_Root, {}, {}, program, true);
+    const auto k_TrueBytes = Agni::SerializePackageSnapshot(k_Secret, k_Context, "demo", k_Root, {}, {}, program, true);
     if (!Require(k_NulloptBytes.has_value() && k_FalseBytes.has_value() && k_TrueBytes.has_value(),
                  "serialize replace-bit variants"))
     {
@@ -405,8 +404,7 @@ auto TestReplaceBitAndDetailedRead() -> bool
     // Orphan HasReplaceBit without ReplaceBitKnown -> DeserializationError
     auto orphanFlag = *k_NulloptBytes;
     WriteU32Le(orphanFlag, 12, Agni::k_PkgSnapshotFlagHasReplaceBit);
-    const auto k_OrphanFlagRes =
-        Agni::ParsePackageSnapshotDetailed(k_Secret, "demo", k_Context, std::move(orphanFlag));
+    const auto k_OrphanFlagRes = Agni::ParsePackageSnapshotDetailed(k_Secret, "demo", k_Context, std::move(orphanFlag));
     if (!Require(k_OrphanFlagRes.m_Status == Agni::PackageSnapshotReadStatus::DeserializationError &&
                      !k_OrphanFlagRes.m_Snapshot.has_value(),
                  "orphan HasReplaceBit -> DeserializationError"))
@@ -470,8 +468,7 @@ auto TestSharedPhysicalValidationReuse() -> bool
     }
 
     Agni::PackageSnapshot snap;
-    snap.m_StdInputs.push_back(
-        Agni::PackageSourceInput{"core.agni", Agni::HashBytes(k_OrigText), *k_Stat, 0});
+    snap.m_StdInputs.push_back(Agni::PackageSourceInput{"core.agni", Agni::HashBytes(k_OrigText), *k_Stat, 0});
 
     std::unordered_map<std::string, Agni::Digest> verified;
     uint64_t reused = 0;

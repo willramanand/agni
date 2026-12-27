@@ -251,14 +251,14 @@ auto UnitEmission::EmitLlvm(std::size_t cgu, const LoweringOptions& options, boo
     const bool k_EmitAsm = !m_FileRequest.m_EmitAsmPath.empty();
     const bool k_CaptureRemarks = m_FileRequest.m_ExplainInlining || m_FileRequest.m_ExplainVectorization ||
                                   !m_FileRequest.m_OptimizationReportPath.empty();
-    auto emitted = EmitObject(built->m_Module,
-                              {m_FilePlan.m_Triple, m_FilePlan.m_Optimize, true, m_CheckSinksEnabled,
-                               m_FilePlan.m_AddressSanitizer, m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer,
-                               LlvmTargetCpu(m_FilePlan.m_Build), LlvmTargetFeatures(m_FilePlan.m_Build),
-                               m_FileRequest.m_OptLevel, m_FilePlan.m_ThinLto, k_EmitAsm, m_CaptureOptIr,
-                               k_CaptureRemarks, m_FileRequest.m_ExplainInlining, m_FileRequest.m_ExplainVectorization,
-                               m_FilePlan.m_PgoMode, m_FilePlan.m_PgoPath},
-                              DriverLlvmPool());
+    auto emitted =
+        EmitObject(built->m_Module,
+                   {m_FilePlan.m_Triple, m_FilePlan.m_Optimize, true, m_CheckSinksEnabled,
+                    m_FilePlan.m_AddressSanitizer, m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer,
+                    LlvmTargetCpu(m_FilePlan.m_Build), LlvmTargetFeatures(m_FilePlan.m_Build), m_FileRequest.m_OptLevel,
+                    m_FilePlan.m_ThinLto, k_EmitAsm, m_CaptureOptIr, k_CaptureRemarks, m_FileRequest.m_ExplainInlining,
+                    m_FileRequest.m_ExplainVectorization, m_FilePlan.m_PgoMode, m_FilePlan.m_PgoPath},
+                   DriverLlvmPool());
     outcome.m_LlvmPassesMs = emitted.m_LlvmPassesMs;
     outcome.m_LlvmMcEmitMs = emitted.m_LlvmMcEmitMs;
     outcome.m_RemarksAvailable = emitted.m_RemarksAvailable;

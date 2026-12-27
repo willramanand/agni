@@ -713,7 +713,7 @@ auto ShouldAdmit(DaemonCacheOwner owner, size_t entryBytes) -> bool
         Counters().m_Owners[OwnerIdx(owner)].m_AdmitBlocked.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
-    auto fits = [&]() -> bool
+    const auto k_Fits = [&]() -> bool
     {
         const uint64_t k_Retained = CurrentRetainedBytes();
         const uint64_t k_Pinned = Counters().m_PinnedBytes.load(std::memory_order_relaxed);
@@ -722,13 +722,13 @@ auto ShouldAdmit(DaemonCacheOwner owner, size_t entryBytes) -> bool
                                     : k_Retained + k_Pinned;
         return k_Used <= k_Cfg.m_WorkerTargetBytes && k_Bytes <= (k_Cfg.m_WorkerTargetBytes - k_Used);
     };
-    if (!fits())
+    if (!k_Fits())
     {
         const uint64_t k_Headroom =
             k_Cfg.m_WorkerTargetBytes > k_Bytes ? k_Cfg.m_WorkerTargetBytes - k_Bytes : uint64_t{0};
         const uint64_t k_TrimTarget = std::min(k_Cfg.m_LowWatermarkBytes, k_Headroom);
         TrimToTargetBytes(k_Cfg, k_TrimTarget);
-        if (!fits())
+        if (!k_Fits())
         {
             Counters().m_Owners[OwnerIdx(owner)].m_AdmitBlocked.fetch_add(1, std::memory_order_relaxed);
             return false;

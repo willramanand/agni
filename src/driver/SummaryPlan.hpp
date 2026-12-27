@@ -79,6 +79,6 @@ struct SummaryPlan
 };
 
 auto PublishFnSummaries(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
-                        const Program& program, const Source& source, const BodySummaries* summaries, Timings& timings,
-                        const FnReusePlan* appliedPlan = nullptr) -> bool;
+                        const Program& program, const Source& source, const BodySummaries* summaries,
+                        const Timings& timings, const FnReusePlan* appliedPlan = nullptr) -> bool;
 } // namespace Agni

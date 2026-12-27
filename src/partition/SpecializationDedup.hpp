@@ -39,10 +39,14 @@ public:
     void FinishFailure(std::string_view key);
     void Clear();
 
-    [[nodiscard]] auto DedupHitCount() const noexcept -> uint64_t;
-    [[nodiscard]] auto CycleCount() const noexcept -> uint64_t;
-    [[nodiscard]] auto FailureCount() const noexcept -> uint64_t;
-    [[nodiscard]] auto UniqueCompletedCount() const noexcept -> uint64_t;
+    [[nodiscard]]
+    auto DedupHitCount() const noexcept -> uint64_t;
+    [[nodiscard]]
+    auto CycleCount() const noexcept -> uint64_t;
+    [[nodiscard]]
+    auto FailureCount() const noexcept -> uint64_t;
+    [[nodiscard]]
+    auto UniqueCompletedCount() const noexcept -> uint64_t;
 
 private:
     enum class SlotState : uint8_t

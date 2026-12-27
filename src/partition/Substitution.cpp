@@ -331,275 +331,279 @@ auto Instantiator::SubstituteIn(const Type& t, const Function* g, const std::vec
 
     Type computed = [&]() -> Type
     {
-    if (t.m_Form == Type::Form::Parameter)
-    {
-        const auto k_SubProj = [&](const GenericParam& owner, const Type& argument, const std::string& path,
-                                   const std::vector<GenericParam>* envParams, const std::vector<Type>* envArgs) -> Type
+        if (t.m_Form == Type::Form::Parameter)
+        {
+            const auto k_SubProj = [&](const GenericParam& owner, const Type& argument, const std::string& path,
+                                       const std::vector<GenericParam>* envParams,
+                                       const std::vector<Type>* envArgs) -> Type
+            {
+                if (!k_WritableProgram)
+                {
+                    RequestSerialBail("proj");
+                    return t;
+                }
+                const auto k_OnMiss = [&](const std::string& why)
+                {
+                    Fail(m_RequestUnit, "E0414", why, m_RequestSpan);
+                };
+                return ProjectAssociatedWithEnv(*k_WritableProgram, owner, argument, t, path, envParams, envArgs,
+                                                k_OnMiss);
+            };
+            // D475: a projection `T.Name` maps through T's argument's impl.
+            const auto k_Parts = ProjectionParts(t);
+            if (useMetaScopes)
+            {
+                for (auto it = m_MetaScopes.rbegin(); it != m_MetaScopes.rend(); ++it)
+                {
+                    if (it->m_Kind == MetaScope::Kind::Variant || it->m_Kind == MetaScope::Kind::Method)
+                    {
+                        continue;
+                    }
+                    if (it->m_Kind == MetaScope::Kind::MethodSig)
+                    {
+                        for (size_t k = 0; k < it->m_TypeBindings.size(); ++k)
+                        {
+                            if (k_Parts && it->m_TypeBindings[k].first == k_Parts->first)
+                            {
+                                const size_t k_SigCount = std::min(it->m_BoundParams.size(), it->m_TypeBindings.size());
+                                const size_t k_OuterCount =
+                                    (g && args) ? std::min(g->m_Generics.size(), args->size()) : 0;
+                                std::vector<GenericParam> envParams;
+                                std::vector<Type> envArgs;
+                                envParams.reserve(k_SigCount + k_OuterCount);
+                                envArgs.reserve(k_SigCount + k_OuterCount);
+                                for (size_t j = 0; j < k_SigCount; ++j)
+                                {
+                                    envParams.push_back(it->m_BoundParams[j]);
+                                    envArgs.push_back(it->m_TypeBindings[j].second);
+                                }
+                                for (size_t j = 0; j < k_OuterCount; ++j)
+                                {
+                                    if (std::ranges::none_of(envParams,
+                                                             [&](const GenericParam& p)
+                                                             {
+                                                                 return p.m_Name == g->m_Generics[j].m_Name;
+                                                             }))
+                                    {
+                                        envParams.push_back(g->m_Generics[j]);
+                                        envArgs.push_back((*args)[j]);
+                                    }
+                                }
+                                return k_SubProj(it->m_BoundParams[k], it->m_TypeBindings[k].second, k_Parts->second,
+                                                 &envParams, &envArgs);
+                            }
+                            if (it->m_TypeBindings[k].first == t.m_Name)
+                            {
+                                return it->m_TypeBindings[k].second;
+                            }
+                        }
+                        continue;
+                    }
+                    if (k_Parts && it->m_ParamName == k_Parts->first)
+                    {
+                        return k_SubProj(it->m_BoundParam, it->m_FieldType, k_Parts->second,
+                                         g ? &g->m_Generics : nullptr, args);
+                    }
+                    if (it->m_ParamName == t.m_Name)
+                    {
+                        return it->m_FieldType;
+                    }
+                }
+            }
+            if (g && args)
+            {
+                for (size_t i = 0; i < g->m_Generics.size() && i < args->size(); ++i)
+                {
+                    if (k_Parts && g->m_Generics[i].m_Name == k_Parts->first)
+                    {
+                        return k_SubProj(g->m_Generics[i], (*args)[i], k_Parts->second, &g->m_Generics, args);
+                    }
+                    if (g->m_Generics[i].m_Name == t.m_Name)
+                    {
+                        return (*args)[i];
+                    }
+                }
+            }
+            return t;
+        }
+        if (!TypeMentionsAnyParameter(t))
+        {
+            return t;
+        }
+        if (t.m_Traits && t.m_Traits->m_Parametric)
         {
             if (!k_WritableProgram)
             {
-                RequestSerialBail("proj");
-                return t;
-            }
-            const auto k_OnMiss = [&](const std::string& why)
-            {
-                Fail(m_RequestUnit, "E0414", why, m_RequestSpan);
-            };
-            return ProjectAssociatedWithEnv(*k_WritableProgram, owner, argument, t, path, envParams, envArgs, k_OnMiss);
-        };
-        // D475: a projection `T.Name` maps through T's argument's impl.
-        const auto k_Parts = ProjectionParts(t);
-        if (useMetaScopes)
-        {
-            for (auto it = m_MetaScopes.rbegin(); it != m_MetaScopes.rend(); ++it)
-            {
-                if (it->m_Kind == MetaScope::Kind::Variant || it->m_Kind == MetaScope::Kind::Method)
+                const auto k_TryReadOnly = [&]() -> std::optional<Type>
                 {
-                    continue;
-                }
-                if (it->m_Kind == MetaScope::Kind::MethodSig)
-                {
-                    for (size_t k = 0; k < it->m_TypeBindings.size(); ++k)
+                    const auto k_TryExistingArgs = [&](const std::vector<Type>& instArgs, std::string_view base,
+                                                       bool tuple) -> std::optional<Type>
                     {
-                        if (k_Parts && it->m_TypeBindings[k].first == k_Parts->first)
-                        {
-                            const size_t k_SigCount = std::min(it->m_BoundParams.size(), it->m_TypeBindings.size());
-                            const size_t k_OuterCount = (g && args) ? std::min(g->m_Generics.size(), args->size()) : 0;
-                            std::vector<GenericParam> envParams;
-                            std::vector<Type> envArgs;
-                            envParams.reserve(k_SigCount + k_OuterCount);
-                            envArgs.reserve(k_SigCount + k_OuterCount);
-                            for (size_t j = 0; j < k_SigCount; ++j)
-                            {
-                                envParams.push_back(it->m_BoundParams[j]);
-                                envArgs.push_back(it->m_TypeBindings[j].second);
-                            }
-                            for (size_t j = 0; j < k_OuterCount; ++j)
-                            {
-                                if (std::ranges::none_of(envParams,
-                                                         [&](const GenericParam& p)
-                                                         {
-                                                             return p.m_Name == g->m_Generics[j].m_Name;
-                                                         }))
-                                {
-                                    envParams.push_back(g->m_Generics[j]);
-                                    envArgs.push_back((*args)[j]);
-                                }
-                            }
-                            return k_SubProj(it->m_BoundParams[k], it->m_TypeBindings[k].second, k_Parts->second,
-                                             &envParams, &envArgs);
-                        }
-                        if (it->m_TypeBindings[k].first == t.m_Name)
-                        {
-                            return it->m_TypeBindings[k].second;
-                        }
-                    }
-                    continue;
-                }
-                if (k_Parts && it->m_ParamName == k_Parts->first)
-                {
-                    return k_SubProj(it->m_BoundParam, it->m_FieldType, k_Parts->second, g ? &g->m_Generics : nullptr,
-                                     args);
-                }
-                if (it->m_ParamName == t.m_Name)
-                {
-                    return it->m_FieldType;
-                }
-            }
-        }
-        if (g && args)
-        {
-            for (size_t i = 0; i < g->m_Generics.size() && i < args->size(); ++i)
-            {
-                if (k_Parts && g->m_Generics[i].m_Name == k_Parts->first)
-                {
-                    return k_SubProj(g->m_Generics[i], (*args)[i], k_Parts->second, &g->m_Generics, args);
-                }
-                if (g->m_Generics[i].m_Name == t.m_Name)
-                {
-                    return (*args)[i];
-                }
-            }
-        }
-        return t;
-    }
-    if (!TypeMentionsAnyParameter(t))
-    {
-        return t;
-    }
-    if (t.m_Traits && t.m_Traits->m_Parametric)
-    {
-        if (!k_WritableProgram)
-        {
-            const auto k_TryReadOnly = [&]() -> std::optional<Type>
-            {
-                const auto k_TryExistingArgs = [&](const std::vector<Type>& instArgs, std::string_view base,
-                                                   bool tuple) -> std::optional<Type>
-                {
-                    if (tuple && instArgs.size() < 2)
-                    {
-                        return std::nullopt;
-                    }
-                    std::string name;
-                    if (tuple)
-                    {
-                        name = "(";
-                    }
-                    else
-                    {
-                        name = std::string(base) + "<";
-                    }
-                    for (size_t i = 0; i < instArgs.size(); ++i)
-                    {
-                        const Type k_C = SubstituteIn(instArgs[i], g, args, useMetaScopes);
-                        if (TypeMentionsAnyParameter(k_C))
+                        if (tuple && instArgs.size() < 2)
                         {
                             return std::nullopt;
                         }
-                        if (i > 0)
+                        std::string name;
+                        if (tuple)
                         {
-                            name += ", ";
+                            name = "(";
                         }
-                        name += k_C.m_Name.Str();
-                    }
-                    name += tuple ? ")" : ">";
-                    if (tuple)
+                        else
+                        {
+                            name = std::string(base) + "<";
+                        }
+                        for (size_t i = 0; i < instArgs.size(); ++i)
+                        {
+                            const Type k_C = SubstituteIn(instArgs[i], g, args, useMetaScopes);
+                            if (TypeMentionsAnyParameter(k_C))
+                            {
+                                return std::nullopt;
+                            }
+                            if (i > 0)
+                            {
+                                name += ", ";
+                            }
+                            name += k_C.m_Name.Str();
+                        }
+                        name += tuple ? ")" : ">";
+                        if (tuple)
+                        {
+                            if (const Structure* found = FindStructureSv(name); found && found->m_Tuple)
+                            {
+                                return found->m_Type;
+                            }
+                            return std::nullopt;
+                        }
+                        return Type{name};
+                    };
+                    if (const Structure* st = FindStructure(t.m_Name); st && (st->m_Tuple || st->m_InstanceOf))
                     {
-                        if (const Structure* found = FindStructureSv(name); found && found->m_Tuple)
+                        const std::string_view k_Base = st->m_InstanceOf
+                                                            ? std::string_view(st->m_InstanceOf->m_Type.m_Name.Str())
+                                                            : std::string_view{};
+                        if (auto probe = k_TryExistingArgs(st->m_InstanceArgs, k_Base, st->m_Tuple))
                         {
-                            return found->m_Type;
+                            if (st->m_Tuple)
+                            {
+                                return probe;
+                            }
+                            if (const Structure* found = FindStructure(probe->m_Name);
+                                found && AtomicInstanceLockFree(m_Program, found->m_Type).empty())
+                            {
+                                return found->m_Type;
+                            }
                         }
-                        return std::nullopt;
                     }
-                    return Type{name};
+                    else if (const Enumeration* en = FindEnumeration(t.m_Name); en && en->m_InstanceOf)
+                    {
+                        if (const auto k_Probe =
+                                k_TryExistingArgs(en->m_InstanceArgs, en->m_InstanceOf->m_Type.m_Name.Str(), false))
+                        {
+                            if (const Enumeration* found = FindEnumeration(k_Probe->m_Name))
+                            {
+                                return found->m_Type;
+                            }
+                        }
+                    }
+                    return std::nullopt;
                 };
-                if (const Structure* st = FindStructure(t.m_Name); st && (st->m_Tuple || st->m_InstanceOf))
+                if (const auto k_Fast = k_TryReadOnly())
                 {
-                    const std::string_view k_Base =
-                        st->m_InstanceOf ? std::string_view(st->m_InstanceOf->m_Type.m_Name.Str()) : std::string_view{};
-                    if (auto probe = k_TryExistingArgs(st->m_InstanceArgs, k_Base, st->m_Tuple))
-                    {
-                        if (st->m_Tuple)
-                        {
-                            return probe;
-                        }
-                        if (const Structure* found = FindStructure(probe->m_Name);
-                            found && AtomicInstanceLockFree(m_Program, found->m_Type).empty())
-                        {
-                            return found->m_Type;
-                        }
-                    }
+                    return *k_Fast;
                 }
-                else if (const Enumeration* en = FindEnumeration(t.m_Name); en && en->m_InstanceOf)
-                {
-                    if (const auto k_Probe =
-                            k_TryExistingArgs(en->m_InstanceArgs, en->m_InstanceOf->m_Type.m_Name.Str(), false))
-                    {
-                        if (const Enumeration* found = FindEnumeration(k_Probe->m_Name))
-                        {
-                            return found->m_Type;
-                        }
-                    }
-                }
-                return std::nullopt;
-            };
-            if (const auto k_Fast = k_TryReadOnly())
-            {
-                return *k_Fast;
+                RequestSerialBail("param_miss");
+                return t;
             }
-            RequestSerialBail("param_miss");
-            return t;
-        }
-        // R4c c5 (D473): `Pair<T, u8>` -> the concrete instance (the checker makes
-        // it once; partition runs on one thread before lowering reads the type
-        // maps).
-        Type made = SubstituteInstanceType(MutableProgram(), t,
-                                           [&](const Type& arg)
-                                           {
-                                               return SubstituteIn(arg, g, args, useMetaScopes);
-                                           });
-        // H4.2: `Atomic<T>` formed in a generic body, T bound to a non-lock-free
-        // type.
-        if (const auto k_Why = AtomicInstanceLockFree(m_Program, made); !k_Why.empty())
-        {
-            Fail(m_RequestUnit, "E0860", k_Why, m_RequestSpan);
-            return made;
-        }
-        return made;
-    }
-    if (t.SignatureLeaf())
-    { // RF2.d.2 (F-035): `fn(&mut Boxed<T>)` / `Fn(T):
-      // R`
-        return t.MapSignature(
-            [&](const Type& p)
+            // R4c c5 (D473): `Pair<T, u8>` -> the concrete instance (the checker makes
+            // it once; partition runs on one thread before lowering reads the type
+            // maps).
+            Type made = SubstituteInstanceType(MutableProgram(), t,
+                                               [&](const Type& arg)
+                                               {
+                                                   return SubstituteIn(arg, g, args, useMetaScopes);
+                                               });
+            // H4.2: `Atomic<T>` formed in a generic body, T bound to a non-lock-free
+            // type.
+            if (const auto k_Why = AtomicInstanceLockFree(m_Program, made); !k_Why.empty())
             {
-                return SubstituteIn(p, g, args, useMetaScopes);
-            });
-    }
-    auto element = SubstituteIn(*t.m_Element, g, args, useMetaScopes);
-    if (t.m_Form == Type::Form::Result)
-    {
-        Type made = Type::Result(std::move(element), SubstituteIn(*t.m_Error, g, args, useMetaScopes));
-        if (!k_WritableProgram)
-        {
-            if (!TypeMentionsAnyParameter(made))
-            {
-                if (const Enumeration* found = FindEnumeration(made.m_Name))
-                {
-                    return found->m_Type;
-                }
-                RequestSerialBail("res_miss");
+                Fail(m_RequestUnit, "E0860", k_Why, m_RequestSpan);
                 return made;
             }
             return made;
         }
-        if (!TypeMentionsAnyParameter(made))
-        {
-            made = InstanceResultShape(MutableProgram(), m_RequestUnit, made);
+        if (t.SignatureLeaf())
+        { // RF2.d.2 (F-035): `fn(&mut Boxed<T>)` / `Fn(T):
+          // R`
+            return t.MapSignature(
+                [&](const Type& p)
+                {
+                    return SubstituteIn(p, g, args, useMetaScopes);
+                });
         }
-        return made;
-    }
-    if (t.m_Form == Type::Form::Array)
-    {
-        Type made = !t.m_LengthExpr ? Type::Array(std::move(element), t.m_Length, t.m_LengthText) : [&]
+        auto element = SubstituteIn(*t.m_Element, g, args, useMetaScopes);
+        if (t.m_Form == Type::Form::Result)
         {
+            Type made = Type::Result(std::move(element), SubstituteIn(*t.m_Error, g, args, useMetaScopes));
             if (!k_WritableProgram)
             {
-                RequestSerialBail("arr");
-                return Type::Array(std::move(element), t.m_Length, t.m_LengthText);
-            }
-            return SubstituteArrayLength(
-                m_Program, std::move(element), t,
-                [&](std::string_view paramName) -> const Type*
+                if (!TypeMentionsAnyParameter(made))
                 {
-                    if (g && args)
+                    if (const Enumeration* found = FindEnumeration(made.m_Name))
                     {
-                        for (size_t i = 0; i < g->m_Generics.size() && i < args->size(); ++i)
+                        return found->m_Type;
+                    }
+                    RequestSerialBail("res_miss");
+                    return made;
+                }
+                return made;
+            }
+            if (!TypeMentionsAnyParameter(made))
+            {
+                made = InstanceResultShape(MutableProgram(), m_RequestUnit, made);
+            }
+            return made;
+        }
+        if (t.m_Form == Type::Form::Array)
+        {
+            Type made = !t.m_LengthExpr ? Type::Array(std::move(element), t.m_Length, t.m_LengthText) : [&]
+            {
+                if (!k_WritableProgram)
+                {
+                    RequestSerialBail("arr");
+                    return Type::Array(std::move(element), t.m_Length, t.m_LengthText);
+                }
+                return SubstituteArrayLength(
+                    m_Program, std::move(element), t,
+                    [&](std::string_view paramName) -> const Type*
+                    {
+                        if (g && args)
                         {
-                            if (g->m_Generics[i].m_Name == paramName)
+                            for (size_t i = 0; i < g->m_Generics.size() && i < args->size(); ++i)
                             {
-                                return &(*args)[i];
+                                if (g->m_Generics[i].m_Name == paramName)
+                                {
+                                    return &(*args)[i];
+                                }
                             }
                         }
-                    }
-                    return nullptr;
-                },
-                m_Program.m_Units[m_RequestUnit]->m_Source, m_RequestSpan);
-        }();
-        if (!made.m_LengthExpr && made.m_Length != Type::k_Unsized)
+                        return nullptr;
+                    },
+                    m_Program.m_Units[m_RequestUnit]->m_Source, m_RequestSpan);
+            }();
+            if (!made.m_LengthExpr && made.m_Length != Type::k_Unsized)
+            {
+                CheckStorage(made, m_RequestUnit, m_RequestSpan);
+                RememberStorage(made);
+            }
+            return made;
+        }
+        auto made = Type::Compose(t.m_Form, std::move(element));
+        if (made.m_Form == Type::Form::Optional)
         {
             CheckStorage(made, m_RequestUnit, m_RequestSpan);
             RememberStorage(made);
         }
         return made;
-    }
-    auto made = Type::Compose(t.m_Form, std::move(element));
-    if (made.m_Form == Type::Form::Optional)
-    {
-        CheckStorage(made, m_RequestUnit, m_RequestSpan);
-        RememberStorage(made);
-    }
-    return made;
     }();
 
     if (!Bailed())

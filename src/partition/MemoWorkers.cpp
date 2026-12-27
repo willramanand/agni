@@ -99,8 +99,8 @@ auto MemoBodyJobs::RunParallel(Program& program, Partition& result, Instantiator
                     if (k_Claim.m_Status != SpecClaimStatus::ComputeOwner)
                     {
                         needsSerial[j] = 1;
-                        bailWhy[j] = k_Claim.m_Status == SpecClaimStatus::CycleDetected ? "dedup_cycle"
-                                                                                        : "dedup_failed";
+                        bailWhy[j] =
+                            k_Claim.m_Status == SpecClaimStatus::CycleDetected ? "dedup_cycle" : "dedup_failed";
                         continue;
                     }
                     if (!CloneBody(job, result, *wInst))

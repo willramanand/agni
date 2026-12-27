@@ -130,8 +130,8 @@ auto IsDirectoryTarget(const std::filesystem::path& target) -> bool
 }
 
 auto WriteArtifactOutputs(const std::filesystem::path& target, std::size_t cguCount,
-                          const std::vector<CguOutcome>& outcomes, bool isAsm,
-                          std::vector<std::string>& writtenPaths) -> std::expected<void, std::string>
+                          const std::vector<CguOutcome>& outcomes, bool isAsm, std::vector<std::string>& writtenPaths)
+    -> std::expected<void, std::string>
 {
     namespace Fs = std::filesystem;
     if (target.empty() || cguCount == 0)
@@ -332,9 +332,9 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         options.m_FatalFault = LlvmFatalFault(k_Fault) && cgu == fatalCgu;
         return options;
     };
-    const UnitEmission k_Emission{fileRequest, m_FilePlan, m_FaultPlan, m_Program,           m_Cgus,
-                                  m_Staging,   m_StagedIr, m_StagedIrs, m_Secret,            k_CheckSinksEnabled,
-                                  crashCgu,    !k_OptIrTarget.empty()};
+    const UnitEmission k_Emission{fileRequest, m_FilePlan,          m_FaultPlan, m_Program,
+                                  m_Cgus,      m_Staging,           m_StagedIr,  m_StagedIrs,
+                                  m_Secret,    k_CheckSinksEnabled, crashCgu,    !k_OptIrTarget.empty()};
     const auto k_BuildCgu = [&](std::size_t cgu, bool runSlowSpin)
     {
         return k_Emission.EmitLlvm(cgu, k_OptionsFor(cgu), runSlowSpin, outcomes[cgu]);
@@ -491,12 +491,25 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                         DefaultCodegenWorkers(llvmMisses.size(), fileRequest.m_OptLevel, fileRequest.m_Jobs);
                     if (k_Workers > 1)
                     {
-                        WarmLlvmParallelEmit(
-                            {m_FilePlan.m_Triple, m_FilePlan.m_Optimize, true, false, m_FilePlan.m_AddressSanitizer,
-                             m_FilePlan.m_Fuzzer, m_FilePlan.m_ThreadSanitizer, LlvmTargetCpu(m_FilePlan.m_Build),
-                             LlvmTargetFeatures(m_FilePlan.m_Build), fileRequest.m_OptLevel, m_FilePlan.m_ThinLto,
-                             false, false, false, false, false, PgoMode::Off, {}},
-                            DriverLlvmPool());
+                        WarmLlvmParallelEmit({m_FilePlan.m_Triple,
+                                              m_FilePlan.m_Optimize,
+                                              true,
+                                              false,
+                                              m_FilePlan.m_AddressSanitizer,
+                                              m_FilePlan.m_Fuzzer,
+                                              m_FilePlan.m_ThreadSanitizer,
+                                              LlvmTargetCpu(m_FilePlan.m_Build),
+                                              LlvmTargetFeatures(m_FilePlan.m_Build),
+                                              fileRequest.m_OptLevel,
+                                              m_FilePlan.m_ThinLto,
+                                              false,
+                                              false,
+                                              false,
+                                              false,
+                                              false,
+                                              PgoMode::Off,
+                                              {}},
+                                             DriverLlvmPool());
                     }
                     // Codegen lowers recursive AST/ConstEval/Borrow/Type graphs sized for
                     // the 256 MiB frontend stack (matching `-j 1`); use RunPoolEx with
@@ -712,8 +725,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 unsigned min = 0;
                 unsigned pat = 0;
                 (*k_ApiRes)->m_LlvmGetVersion(&maj, &min, &pat);
-                payload.m_LlvmVersion =
-                    std::to_string(maj) + '.' + std::to_string(min) + '.' + std::to_string(pat);
+                payload.m_LlvmVersion = std::to_string(maj) + '.' + std::to_string(min) + '.' + std::to_string(pat);
             }
         }
         payload.m_TargetTriple = m_FilePlan.m_Triple ? std::string(m_FilePlan.m_Triple) : std::string();
@@ -723,8 +735,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         payload.m_Optimize = m_FilePlan.m_Optimize;
         payload.m_LtoMode = m_FilePlan.m_LtoKey.empty() ? std::string("off") : m_FilePlan.m_LtoKey;
         payload.m_ProfileProvenance =
-            m_FilePlan.m_PgoMode == PgoMode::Generate
-                ? std::string("pgo-generate")
+            m_FilePlan.m_PgoMode == PgoMode::Generate ? std::string("pgo-generate")
             : m_FilePlan.m_PgoMode == PgoMode::Use
                 ? ("pgo-" + m_FilePlan.m_PgoKey)
                 : (fileRequest.m_Profile.empty() ? (fileRequest.m_Release ? "release" : "dev") : fileRequest.m_Profile);
@@ -732,8 +743,8 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         payload.m_ExplainVectorization = fileRequest.m_ExplainVectorization;
         if (!fileRequest.m_EmitAsmPath.empty())
         {
-            if (auto wr = WriteArtifactOutputs(fileRequest.m_EmitAsmPath, k_CguCount, outcomes, true,
-                                               payload.m_AsmOutputs);
+            if (auto wr =
+                    WriteArtifactOutputs(fileRequest.m_EmitAsmPath, k_CguCount, outcomes, true, payload.m_AsmOutputs);
                 !wr)
             {
                 fatalScope.reset();
@@ -764,8 +775,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 queryDecision.m_Evidence = "functions=" + std::to_string(k_Snap.m_Functions) +
                                            " edges=" + std::to_string(k_Snap.m_Edges) +
                                            " inline_walks_avoided=" + std::to_string(k_Snap.m_InlineAstWalksAvoided) +
-                                           " closure_walks_avoided=" +
-                                           std::to_string(k_Snap.m_ClosureAstWalksAvoided) +
+                                           " closure_walks_avoided=" + std::to_string(k_Snap.m_ClosureAstWalksAvoided) +
                                            " fallback=" + std::to_string(k_Snap.m_FallbackQueries);
                 payload.m_AgniDecisions.push_back(std::move(queryDecision));
             }
@@ -797,10 +807,11 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 backendDecision.m_Pass = outcome.m_FastUsed ? "fast_x64" : "llvm";
                 backendDecision.m_Function = "cgu-" + std::to_string(cgu);
                 backendDecision.m_Decision = outcome.m_FastUsed ? "selected_fast" : "selected_llvm";
-                backendDecision.m_Evidence = m_FilePlan.m_PgoMode != PgoMode::Off
-                                                 ? std::string("forced_pgo")
-                                                 : (fileRequest.WantsOptInspection() ? std::string("forced_opt_inspection")
-                                                                                     : outcome.m_FastFallbackReason);
+                backendDecision.m_Evidence =
+                    m_FilePlan.m_PgoMode != PgoMode::Off
+                        ? std::string("forced_pgo")
+                        : (fileRequest.WantsOptInspection() ? std::string("forced_opt_inspection")
+                                                            : outcome.m_FastFallbackReason);
                 payload.m_AgniDecisions.push_back(std::move(backendDecision));
                 if (outcome.m_RemarksAvailable)
                 {
@@ -840,12 +851,11 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                     {
                         fatalScope.reset();
                         crashGuard.reset();
-                        RecordFailure(source,
-                                      Diagnostic{"E9000",
-                                                 "cannot create optimization report directory " +
-                                                     k_ReportParent.string() + ": " + dirEc.message(),
-                                                 {0, 0},
-                                                 source.Locate({0, 0})});
+                        RecordFailure(source, Diagnostic{"E9000",
+                                                         "cannot create optimization report directory " +
+                                                             k_ReportParent.string() + ": " + dirEc.message(),
+                                                         {0, 0},
+                                                         source.Locate({0, 0})});
                         return {};
                     }
                 }

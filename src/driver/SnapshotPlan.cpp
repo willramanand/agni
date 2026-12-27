@@ -704,10 +704,9 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         const auto k_SerializeStart = std::chrono::steady_clock::now();
                         auto bytes = SerializePackageSnapshot(sec, k_BaseCtxDigest, depId, k_DepCanonRoot, k_Surf,
                                                               *k_Deps, depProgram, k_RepBit);
-                        timings.m_Snapshots.m_SerializeMs +=
-                            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
-                                                                      k_SerializeStart)
-                                .count();
+                        timings.m_Snapshots.m_SerializeMs += std::chrono::duration<double, std::milli>(
+                                                                 std::chrono::steady_clock::now() - k_SerializeStart)
+                                                                 .count();
                         if (bytes)
                         {
                             timings.Measure("pkg_snapshot_write",
@@ -717,10 +716,9 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                                             });
                             const auto k_ReparseStart = std::chrono::steady_clock::now();
                             auto parsed = ParsePackageSnapshot(sec, depId, k_BaseCtxDigest, std::move(*bytes));
-                            timings.m_Snapshots.m_ReparseMs +=
-                                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
-                                                                          k_ReparseStart)
-                                    .count();
+                            timings.m_Snapshots.m_ReparseMs += std::chrono::duration<double, std::milli>(
+                                                                   std::chrono::steady_clock::now() - k_ReparseStart)
+                                                                   .count();
                             if (parsed)
                             {
                                 m_PkgUpstreamStates[depId] = {k_Surf, k_RepBit};

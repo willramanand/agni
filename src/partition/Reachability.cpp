@@ -786,8 +786,8 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         // Cross-check DemandGraph reachability against actual Reachability / Partition sets.
         const auto& dgReach = reach.m_DemandGraph->ReachableSet();
         std::unordered_set<std::string> expectedFnNodes;
-        expectedFnNodes.reserve(reach.m_ReachableFunctions.size() + partition.m_Instances.size() +
-                                seenInstKeys.size() + asyncDemandNodes.size());
+        expectedFnNodes.reserve(reach.m_ReachableFunctions.size() + partition.m_Instances.size() + seenInstKeys.size() +
+                                asyncDemandNodes.size());
         for (const Function* rf : reach.m_ReachableFunctions)
         {
             if (!rf)
@@ -797,10 +797,9 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
             const std::string k_Node = fnDemandNode(rf);
             if (!dgReach.contains(k_Node))
             {
-                return std::unexpected(
-                    ReachabilityError{ReachabilityError::Kind::InternalError,
-                                      "internal compiler error: demand graph missing reachable function '" +
-                                          k_Node + "'"});
+                return std::unexpected(ReachabilityError{
+                    ReachabilityError::Kind::InternalError,
+                    "internal compiler error: demand graph missing reachable function '" + k_Node + "'"});
             }
             expectedFnNodes.insert(k_Node);
         }
@@ -813,10 +812,9 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
             const std::string k_Node = fnDemandNode(inst.get());
             if (!dgReach.contains(k_Node))
             {
-                return std::unexpected(
-                    ReachabilityError{ReachabilityError::Kind::InternalError,
-                                      "internal compiler error: demand graph missing reachable instance '" +
-                                          k_Node + "'"});
+                return std::unexpected(ReachabilityError{
+                    ReachabilityError::Kind::InternalError,
+                    "internal compiler error: demand graph missing reachable instance '" + k_Node + "'"});
             }
             expectedFnNodes.insert(k_Node);
         }
@@ -839,10 +837,9 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
             const std::string k_Node = staticDemandNode(rg);
             if (!dgReach.contains(k_Node))
             {
-                return std::unexpected(
-                    ReachabilityError{ReachabilityError::Kind::InternalError,
-                                      "internal compiler error: demand graph missing reachable static '" +
-                                          k_Node + "'"});
+                return std::unexpected(ReachabilityError{
+                    ReachabilityError::Kind::InternalError,
+                    "internal compiler error: demand graph missing reachable static '" + k_Node + "'"});
             }
             expectedStaticNodes.insert(k_Node);
         }

@@ -153,8 +153,7 @@ auto FormatCguKeyDelta(const Digest& secret, const CguKeyDeltaCache& cache) -> s
     return out;
 }
 
-auto ParseCguKeyDelta(const Digest& secret, std::string_view bytes, size_t maxBytes)
-    -> std::optional<CguKeyDeltaCache>
+auto ParseCguKeyDelta(const Digest& secret, std::string_view bytes, size_t maxBytes) -> std::optional<CguKeyDeltaCache>
 {
     maxBytes = std::min(maxBytes, k_CguKeyDeltaMaxBytes);
     constexpr size_t k_MinBytes = k_HeaderAndMacBytes + k_BodyPrefixBytes;

@@ -378,8 +378,7 @@ auto IsParameterSymbol(const Function& fn, int symbol) noexcept -> bool
 auto FindNrvoCandidate(const Function& fn, bool resultIndirect) -> NrvoCandidate
 {
     if (!resultIndirect || fn.m_Body == nullptr || fn.m_Body->m_Kind != Stmt::Kind::Block || fn.m_AsyncFunction ||
-        fn.m_Closure || fn.m_CAbi != Function::CAbi::None || fn.m_Result.NeedsCleanup() ||
-        !fn.m_PartialMoves.empty())
+        fn.m_Closure || fn.m_CAbi != Function::CAbi::None || fn.m_Result.NeedsCleanup() || !fn.m_PartialMoves.empty())
     {
         return {};
     }
@@ -396,8 +395,8 @@ auto FindNrvoCandidate(const Function& fn, bool resultIndirect) -> NrvoCandidate
             continue;
         }
         const Stmt& stmt = *statements[index];
-        if (stmt.m_Kind != Stmt::Kind::Binding || stmt.m_Symbol < 0 || stmt.m_Expr == nullptr ||
-            stmt.m_AsyncLet || stmt.m_DestructurePart || stmt.m_DestructureEnd)
+        if (stmt.m_Kind != Stmt::Kind::Binding || stmt.m_Symbol < 0 || stmt.m_Expr == nullptr || stmt.m_AsyncLet ||
+            stmt.m_DestructurePart || stmt.m_DestructureEnd)
         {
             continue;
         }

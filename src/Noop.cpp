@@ -495,51 +495,34 @@ auto Timings::DetailJson(bool llvmLoaded) const -> std::string
     }
     out << "]}";
     const auto& sn = m_Snapshots;
-    out << ",\"snapshots\":{\"attempted_units\":" << sn.m_AttemptedUnits
-        << ",\"consumed_units\":" << sn.m_ConsumedUnits
-        << ",\"source_bytes\":" << sn.m_SourceBytes
-        << ",\"bytes_decoded\":" << sn.m_BytesDecoded
+    out << ",\"snapshots\":{\"attempted_units\":" << sn.m_AttemptedUnits << ",\"consumed_units\":" << sn.m_ConsumedUnits
+        << ",\"source_bytes\":" << sn.m_SourceBytes << ",\"bytes_decoded\":" << sn.m_BytesDecoded
         << ",\"replace_bit_ast_decodes_avoided\":" << sn.m_ReplaceBitAstDecodesAvoided
-        << ",\"dag_packages\":" << sn.m_DagPackages
-        << ",\"dag_levels\":" << sn.m_DagLevels
-        << ",\"physical_validations_reused\":" << sn.m_PhysicalValidationsReused
-        << ",\"lookup_ms\":" << sn.m_LookupMs
-        << ",\"hydrate_ms\":" << sn.m_HydrateMs
-        << ",\"fallback_ms\":" << sn.m_FallbackMs
-        << ",\"serialize_ms\":" << sn.m_SerializeMs
-        << ",\"reparse_ms\":" << sn.m_ReparseMs
-        << ",\"outcomes\":{\"disabled\":" << sn.m_Disabled
-        << ",\"ineligible\":" << sn.m_Ineligible
-        << ",\"absent\":" << sn.m_Absent
-        << ",\"context_mismatch\":" << sn.m_ContextMismatch
-        << ",\"upstream_mismatch\":" << sn.m_UpstreamMismatch
-        << ",\"source_mismatch\":" << sn.m_SourceMismatch
-        << ",\"warnings\":" << sn.m_Warnings
-        << ",\"deserialization_error\":" << sn.m_DeserializationError
-        << ",\"hydrate_failed\":" << sn.m_HydrateFailed
-        << ",\"reclaim_failed\":" << sn.m_ReclaimFailed
-        << ",\"accepted_std\":" << sn.m_AcceptedStd
-        << ",\"accepted_pkg\":" << sn.m_AcceptedPkg
-        << ",\"published_pkg\":" << sn.m_PublishedPkg
-        << "}}";
+        << ",\"dag_packages\":" << sn.m_DagPackages << ",\"dag_levels\":" << sn.m_DagLevels
+        << ",\"physical_validations_reused\":" << sn.m_PhysicalValidationsReused << ",\"lookup_ms\":" << sn.m_LookupMs
+        << ",\"hydrate_ms\":" << sn.m_HydrateMs << ",\"fallback_ms\":" << sn.m_FallbackMs
+        << ",\"serialize_ms\":" << sn.m_SerializeMs << ",\"reparse_ms\":" << sn.m_ReparseMs
+        << ",\"outcomes\":{\"disabled\":" << sn.m_Disabled << ",\"ineligible\":" << sn.m_Ineligible
+        << ",\"absent\":" << sn.m_Absent << ",\"context_mismatch\":" << sn.m_ContextMismatch
+        << ",\"upstream_mismatch\":" << sn.m_UpstreamMismatch << ",\"source_mismatch\":" << sn.m_SourceMismatch
+        << ",\"warnings\":" << sn.m_Warnings << ",\"deserialization_error\":" << sn.m_DeserializationError
+        << ",\"hydrate_failed\":" << sn.m_HydrateFailed << ",\"reclaim_failed\":" << sn.m_ReclaimFailed
+        << ",\"accepted_std\":" << sn.m_AcceptedStd << ",\"accepted_pkg\":" << sn.m_AcceptedPkg
+        << ",\"published_pkg\":" << sn.m_PublishedPkg << "}}";
     const auto& lq = m_LoweringQueries;
     out << ",\"lowering_queries\":{\"mode\":" << Agni::Support::JsonString(lq.m_Mode)
-        << ",\"functions\":" << lq.m_Functions
-        << ",\"edges\":" << lq.m_Edges
+        << ",\"functions\":" << lq.m_Functions << ",\"edges\":" << lq.m_Edges
         << ",\"inline_caller_queries\":" << lq.m_InlineCallerQueries
         << ",\"closure_spec_queries\":" << lq.m_ClosureSpecQueries
         << ",\"inline_ast_walks_avoided\":" << lq.m_InlineAstWalksAvoided
         << ",\"closure_ast_walks_avoided\":" << lq.m_ClosureAstWalksAvoided
-        << ",\"fallback_queries\":" << lq.m_FallbackQueries
-        << ",\"build_ms\":" << lq.m_BuildMs << '}';
+        << ",\"fallback_queries\":" << lq.m_FallbackQueries << ",\"build_ms\":" << lq.m_BuildMs << '}';
     const auto& cu = m_CrossUnitCost;
     out << ",\"cross_unit_cost\":{\"active\":" << (cu.m_Active ? "true" : "false")
-        << ",\"evaluated\":" << cu.m_Evaluated
-        << ",\"agreed\":" << cu.m_Agreed
+        << ",\"evaluated\":" << cu.m_Evaluated << ",\"agreed\":" << cu.m_Agreed
         << ",\"byte_only_accepts\":" << cu.m_ByteOnlyAccepts
         << ",\"structural_only_accepts\":" << cu.m_StructuralOnlyAccepts
-        << ",\"combined_accepts\":" << cu.m_CombinedAccepts
-        << ",\"avg_score\":" << cu.m_AvgScore
+        << ",\"combined_accepts\":" << cu.m_CombinedAccepts << ",\"avg_score\":" << cu.m_AvgScore
         << ",\"compute_ms\":" << cu.m_ComputeMs << '}';
     if (DaemonIsServerProcess())
     {
@@ -566,16 +549,11 @@ auto Timings::DetailJson(bool llvmLoaded) const -> std::string
             << ",\"resource_class\":" << Agni::Support::JsonString(ResourceClassName(stage.m_ResourceClass))
             << ",\"requested_workers\":" << stage.m_RequestedWorkers
             << ",\"admitted_workers\":" << stage.m_AdmittedWorkers
-            << ",\"peak_active_workers\":" << stage.m_PeakActiveWorkers
-            << ",\"tasks_total\":" << stage.m_TasksTotal
-            << ",\"batches_dispatched\":" << stage.m_BatchesDispatched
-            << ",\"queue_wait_us\":" << stage.m_QueueWaitUs
-            << ",\"work_us\":" << stage.m_WorkUs
-            << ",\"wall_us\":" << stage.m_WallUs
-            << ",\"idle_worker_us\":" << stage.m_IdleWorkerUs
-            << ",\"critical_task_us\":" << stage.m_CriticalTaskUs
-            << ",\"bytes_reserved\":" << stage.m_BytesReserved
-            << ",\"local_fallbacks\":" << stage.m_LocalFallbacks
+            << ",\"peak_active_workers\":" << stage.m_PeakActiveWorkers << ",\"tasks_total\":" << stage.m_TasksTotal
+            << ",\"batches_dispatched\":" << stage.m_BatchesDispatched << ",\"queue_wait_us\":" << stage.m_QueueWaitUs
+            << ",\"work_us\":" << stage.m_WorkUs << ",\"wall_us\":" << stage.m_WallUs
+            << ",\"idle_worker_us\":" << stage.m_IdleWorkerUs << ",\"critical_task_us\":" << stage.m_CriticalTaskUs
+            << ",\"bytes_reserved\":" << stage.m_BytesReserved << ",\"local_fallbacks\":" << stage.m_LocalFallbacks
             << ",\"failures\":" << stage.m_Failures
             << ",\"micro_batched\":" << (stage.m_MicroBatched ? "true" : "false") << '}';
     }
@@ -770,8 +748,8 @@ auto CacheSlot(const std::string& sourcePath, const Fs::path& destination, const
 auto TryCheckCacheLinks(const Fs::path& cacheRoot, const Fs::path& slot) -> std::expected<void, std::string>
 {
     for (const auto& leaf : {slot / "staging", slot / "ir", slot / "thinlto-cache", slot / "dev-deps-sidecar",
-                             slot / "cgu-key-delta.v1", Fs::path("objects"), Fs::path("bundles"),
-                             Fs::path("dev-deps"), Fs::path("embedded-runtime"), Fs::path("stat-index.v1")})
+                             slot / "cgu-key-delta.v1", Fs::path("objects"), Fs::path("bundles"), Fs::path("dev-deps"),
+                             Fs::path("embedded-runtime"), Fs::path("stat-index.v1")})
     {
         auto root = cacheRoot.lexically_normal();
         if (!root.has_filename() && root.has_relative_path())
@@ -1394,11 +1372,10 @@ auto NoopAllowed(const NoopRequest& request) -> bool
         const auto k_Val = TryEnvironmentValue(name).value_or(std::nullopt);
         return k_Val.has_value() && *k_Val == "1";
     };
-    const bool k_OptInspectionEnv = k_EnvNonEmpty("AGNI_INTERNAL_OPT_REPORT") ||
-                                    k_EnvNonEmpty("AGNI_INTERNAL_EMIT_ASM") ||
-                                    k_EnvNonEmpty("AGNI_INTERNAL_EMIT_OPT_IR") ||
-                                    k_EnvIsOne("AGNI_INTERNAL_EXPLAIN_INLINING") ||
-                                    k_EnvIsOne("AGNI_INTERNAL_EXPLAIN_VECTORIZATION");
+    const bool k_OptInspectionEnv =
+        k_EnvNonEmpty("AGNI_INTERNAL_OPT_REPORT") || k_EnvNonEmpty("AGNI_INTERNAL_EMIT_ASM") ||
+        k_EnvNonEmpty("AGNI_INTERNAL_EMIT_OPT_IR") || k_EnvIsOne("AGNI_INTERNAL_EXPLAIN_INLINING") ||
+        k_EnvIsOne("AGNI_INTERNAL_EXPLAIN_VECTORIZATION");
     const auto k_Recheck = TryEnvironmentValue("AGNI_INTERNAL_RECHECK_INSTANCES").value_or(std::nullopt).value_or("");
     return !TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT").value_or(std::nullopt) && k_Recheck != "1" &&
            k_Recheck != "fault" && !TryEnvironmentValue("AGNI_INTERNAL_IR_FAULT_CGU").value_or(std::nullopt) &&

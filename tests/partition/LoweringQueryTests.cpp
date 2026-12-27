@@ -59,8 +59,9 @@ auto MakeBlockWithCalls(const std::vector<std::string_view>& callees) -> Agni::S
     return block;
 }
 
-auto MakeFunction(std::string_view linkName, bool isInstance, bool isClosure, const std::vector<std::string_view>& callees,
-                  std::string_view inlineHint = {}, size_t sourceBytes = 64) -> std::unique_ptr<Agni::Function>
+auto MakeFunction(std::string_view linkName, bool isInstance, bool isClosure,
+                  const std::vector<std::string_view>& callees, std::string_view inlineHint = {},
+                  size_t sourceBytes = 64) -> std::unique_ptr<Agni::Function>
 {
     auto fn = std::make_unique<Agni::Function>();
     fn->m_Name = std::string(linkName);
@@ -113,8 +114,8 @@ auto TestClosureDirectAndChains() -> bool
         for (size_t i = k_Length; i >= 1; --i)
         {
             const std::string k_Name = "chain_n" + std::to_string(i);
-            const std::string k_Next = (i == k_Length) ? std::string("chain_closure")
-                                                       : ("chain_n" + std::to_string(i + 1));
+            const std::string k_Next =
+                (i == k_Length) ? std::string("chain_closure") : ("chain_n" + std::to_string(i + 1));
             nodes.push_back(MakeFunction(k_Name, true, false, {k_Next}));
         }
         for (const auto& node : nodes)

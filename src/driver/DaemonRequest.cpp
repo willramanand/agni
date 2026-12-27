@@ -152,7 +152,7 @@ auto RunDaemonServer(int argc, char* const* argv, const FileExporter& exporter) 
                 std::cerr << k_ToolName << ": error: invalid --cache-budget value: " << k_Val << '\n';
                 return 1;
             }
-            cacheBudgetOverride = *k_Bytes;
+            cacheBudgetOverride = k_Bytes;
         }
     }
 

@@ -89,7 +89,7 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
         pkgUnitIndex = PackageUnitIndex::Build(program);
         targetBucket = pkgUnitIndex->FindPackage(pkgIdFilter);
     }
-    auto isTargetUnit = [&](size_t idx, const Unit& u)
+    const auto k_IsTargetUnit = [&](size_t idx, const Unit& u)
     {
         return k_PkgMode ? (!u.m_ShippedStd && u.m_PackageId == pkgIdFilter) : (u.m_ShippedStd && idx > 0);
     };
@@ -217,12 +217,12 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
         const auto& u = *program.m_Units[k_Idx];
         // Package and std snapshots share the loader's fixup table. Leave
         // other packages pending for their own pass in dependency order.
-        if (!u.m_SnapshotHydrated || (k_PkgMode && !isTargetUnit(k_Idx, u)) ||
+        if (!u.m_SnapshotHydrated || (k_PkgMode && !k_IsTargetUnit(k_Idx, u)) ||
             (!k_PkgMode && k_Idx > 0 && !u.m_ShippedStd && !u.m_PackageId.empty()))
         {
             continue;
         }
-        if (!isTargetUnit(k_Idx, u) || !hydration->m_UnitFixups[k_Idx])
+        if (!k_IsTargetUnit(k_Idx, u) || !hydration->m_UnitFixups[k_Idx])
         {
             return k_AbortAll();
         }
@@ -233,7 +233,7 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
                 return k_AbortAll();
             }
             const auto& dep = *program.m_Units[k_DepIdx];
-            if (isTargetUnit(k_DepIdx, dep) ? !dep.m_SnapshotHydrated : !k_PkgMode)
+            if (k_IsTargetUnit(k_DepIdx, dep) ? !dep.m_SnapshotHydrated : !k_PkgMode)
             {
                 return k_AbortAll();
             }
@@ -245,7 +245,7 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
                 return k_AbortAll();
             }
             const auto& dep = *program.m_Units[k_Sym.m_Unit];
-            if (isTargetUnit(k_Sym.m_Unit, dep) ? !dep.m_SnapshotHydrated : !k_PkgMode)
+            if (k_IsTargetUnit(k_Sym.m_Unit, dep) ? !dep.m_SnapshotHydrated : !k_PkgMode)
             {
                 return k_AbortAll();
             }
@@ -274,7 +274,7 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
         for (size_t i = 0; i < program.m_Units.size(); ++i)
         {
             const auto& u = *program.m_Units[i];
-            if (u.m_SnapshotHydrated && isTargetUnit(i, u))
+            if (u.m_SnapshotHydrated && k_IsTargetUnit(i, u))
             {
                 if (u.m_Module.m_Name.empty() || !snapshot.FindModule(u.m_Module.m_Name))
                 {
@@ -295,7 +295,7 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
         for (size_t i = 0; i < program.m_Units.size(); ++i)
         {
             const auto& u = *program.m_Units[i];
-            if (!isTargetUnit(i, u) && !u.m_Module.m_Name.empty())
+            if (!k_IsTargetUnit(i, u) && !u.m_Module.m_Name.empty())
             {
                 liveByMod.try_emplace(u.m_Module.m_Name, i);
             }
@@ -373,7 +373,7 @@ auto HydrateSnapshotImpl(Program& program, const StdSnapshot& snapshot, std::str
         {
             for (size_t i = 0; i < program.m_Units.size() && i < hydration->m_UnitFixups.size(); ++i)
             {
-                if (program.m_Units[i] && isTargetUnit(i, *program.m_Units[i]))
+                if (program.m_Units[i] && k_IsTargetUnit(i, *program.m_Units[i]))
                 {
                     hydration->m_UnitFixups[i].reset();
                 }

@@ -70,15 +70,25 @@ struct ValidationPass final : ArtifactValidation
 
     void ReadKeys(const CHeader& libraryHeader, UnitInputs& unitInput, bool isRetry)
     {
-        const CguKeyContext k_KeyContext{
-            m_BuildIdentity.m_CompilerIdentity, m_BuildIdentity.m_LlvmIdentity,
-            TargetDescriptionJson(*m_FilePlan.m_Selected), m_FilePlan.m_Triple, m_FilePlan.m_Option,
-            m_FileRequest.m_TraceResources, m_FileRequest.m_EmitLlvm, m_FilePlan.m_DebugName, m_FilePlan.m_RemapText,
-            m_FilePlan.m_SanitizeKey, m_FilePlan.m_UnsafeChecksKey,
-            libraryHeader.m_AbiSymbol.empty() ? m_FileRequest.m_LibraryKind
-                                              : m_FileRequest.m_LibraryKind + " " + libraryHeader.m_AbiSymbol,
-            O2CgusName(GetO2Cgus()), m_FileRequest.m_TestBuild, m_FileRequest.m_BenchBuild, m_FilePlan.m_LtoKey,
-            m_FilePlan.m_BackendKey};
+        const CguKeyContext k_KeyContext{m_BuildIdentity.m_CompilerIdentity,
+                                         m_BuildIdentity.m_LlvmIdentity,
+                                         TargetDescriptionJson(*m_FilePlan.m_Selected),
+                                         m_FilePlan.m_Triple,
+                                         m_FilePlan.m_Option,
+                                         m_FileRequest.m_TraceResources,
+                                         m_FileRequest.m_EmitLlvm,
+                                         m_FilePlan.m_DebugName,
+                                         m_FilePlan.m_RemapText,
+                                         m_FilePlan.m_SanitizeKey,
+                                         m_FilePlan.m_UnsafeChecksKey,
+                                         libraryHeader.m_AbiSymbol.empty()
+                                             ? m_FileRequest.m_LibraryKind
+                                             : m_FileRequest.m_LibraryKind + " " + libraryHeader.m_AbiSymbol,
+                                         O2CgusName(GetO2Cgus()),
+                                         m_FileRequest.m_TestBuild,
+                                         m_FileRequest.m_BenchBuild,
+                                         m_FilePlan.m_LtoKey,
+                                         m_FilePlan.m_BackendKey};
         const CguKeyDeltaMode k_DeltaMode = ResolveCguKeyDeltaMode();
         const Fs::path k_DeltaFile = m_CacheState.k_ManifestFile.parent_path() / "cgu-key-delta.v1";
         if (m_CacheState.k_UseStore && !m_FileRequest.m_NoIncremental && k_DeltaMode != CguKeyDeltaMode::Off)

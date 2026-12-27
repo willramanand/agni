@@ -243,11 +243,8 @@ auto BytePolicyAccepts(const Partition& partition, const Function& fn, CopyOrigi
     return sourceBytes <= budget.m_StdCalleeMaxBytes && (fn.m_Closure || IsClosureSpecialized(partition, fn));
 }
 
-auto StructuralPolicyAccepts(const Partition& partition,
-                             const Function& fn,
-                             CopyOrigin origin,
-                             const StructuralBodyScore& score,
-                             bool byteAccepts) -> bool
+auto StructuralPolicyAccepts(const Partition& partition, const Function& fn, CopyOrigin origin,
+                             const StructuralBodyScore& score, bool byteAccepts) -> bool
 {
     const auto& budget = partition.m_CrossUnitBudget;
     if (fn.m_InlineHint == "always" || (fn.m_InlineHint == "inline" && fn.m_Closure))

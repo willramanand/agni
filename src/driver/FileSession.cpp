@@ -568,7 +568,8 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         return k_Fail("E9000", *stagingScope->m_Error);
     }
     const auto& staging = *stagingScope;
-    const bool k_UseStore = k_Fault == IrFault::None && !m_FileRequest.m_EmitLlvm && !m_FileRequest.WantsOptInspection();
+    const bool k_UseStore =
+        k_Fault == IrFault::None && !m_FileRequest.m_EmitLlvm && !m_FileRequest.WantsOptInspection();
     auto cacheSecret = CacheState::ResolveSecret(m_FileRequest, inputProbe, snapshots, k_UseStore);
     if (!cacheSecret)
     {

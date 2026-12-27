@@ -176,8 +176,7 @@ auto IsClosureSpecialized(const Partition& partition, const Function& f) -> bool
                 const bool k_Legacy = IsClosureSpecializedLegacy(partition, f);
                 if (*k_Indexed != k_Legacy)
                 {
-                    std::fprintf(stderr,
-                                 "query index mismatch for IsClosureSpecialized(%s): indexed=%d legacy=%d\n",
+                    std::fprintf(stderr, "query index mismatch for IsClosureSpecialized(%s): indexed=%d legacy=%d\n",
                                  f.m_LinkName.c_str(), *k_Indexed ? 1 : 0, k_Legacy ? 1 : 0);
                     std::abort();
                 }

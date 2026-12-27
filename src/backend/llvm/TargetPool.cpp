@@ -200,7 +200,11 @@ auto BlockedMachines() -> RetentionState&
     return state;
 }
 
-thread_local uint32_t t_DisallowRetentionDepth = 0;
+auto DisallowRetentionDepth() noexcept -> uint32_t&
+{
+    thread_local uint32_t depth = 0;
+    return depth;
+}
 } // namespace
 MachineLease::MachineLease(const LlvmApi& llvm, const std::string& identity, LlvmPoolPolicy policy)
     : m_Api(llvm), m_Key(identity), m_Resident(policy.m_Resident),
@@ -210,7 +214,7 @@ MachineLease::MachineLease(const LlvmApi& llvm, const std::string& identity, Llv
     {
         const std::lock_guard<std::mutex> k_Lock(BlockedMachines().m_Mu);
         BlockedMachines().m_BlockedMachines.insert(this);
-        ++t_DisallowRetentionDepth;
+        ++DisallowRetentionDepth();
     }
     if (m_Pm.m_Tm && m_Resident && policy.m_NoteReuse)
     {
@@ -221,13 +225,13 @@ MachineLease::MachineLease(const LlvmApi& llvm, const std::string& identity, Llv
 MachineLease::~MachineLease()
 {
     bool blocked = false;
-    if (t_DisallowRetentionDepth > 0)
+    if (DisallowRetentionDepth() > 0)
     {
         const std::lock_guard<std::mutex> k_Lock(BlockedMachines().m_Mu);
         blocked = BlockedMachines().m_BlockedMachines.erase(this) > 0;
         if (blocked)
         {
-            --t_DisallowRetentionDepth;
+            --DisallowRetentionDepth();
         }
     }
     if (!m_Pm.m_Tm)
@@ -244,7 +248,7 @@ MachineLease::~MachineLease()
 
 PassOptionsLease::PassOptionsLease(const LlvmApi& llvm, const OptRecipe& options, bool isResident)
     : m_Api(llvm), m_Recipe(options), m_Resident(isResident),
-      m_Handle(t_DisallowRetentionDepth == 0 ? Pool().AcquirePassOptions(m_Recipe) : nullptr)
+      m_Handle(DisallowRetentionDepth() == 0 ? Pool().AcquirePassOptions(m_Recipe) : nullptr)
 {
     if (!m_Handle)
     {
@@ -260,7 +264,7 @@ PassOptionsLease::~PassOptionsLease()
 {
     if (m_Handle)
     {
-        if (t_DisallowRetentionDepth > 0)
+        if (DisallowRetentionDepth() > 0)
         {
             m_Api.m_LlvmDisposePassBuilderOptions(m_Handle);
             return;

@@ -89,7 +89,6 @@ auto SpecializationDedup::Claim(std::string_view key) -> SpecClaimResult
         return SpecClaimResult{SpecClaimStatus::ReusedReady, index};
     }
     case SlotState::Failed:
-        return SpecClaimResult{SpecClaimStatus::Failed, 0};
     case SlotState::InProgress:
         return SpecClaimResult{SpecClaimStatus::Failed, 0};
     }

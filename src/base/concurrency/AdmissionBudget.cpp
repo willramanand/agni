@@ -89,7 +89,8 @@ auto MakeDefaultBudget() -> AdmissionBudget
         {
             const auto k_MibCount = static_cast<std::uint64_t>(*k_Parsed);
             const std::uint64_t k_MaxMib = std::numeric_limits<std::uint64_t>::max() / k_MiB;
-            const std::uint64_t k_Bytes = k_MibCount <= k_MaxMib ? k_MibCount * k_MiB : std::numeric_limits<std::uint64_t>::max();
+            const std::uint64_t k_Bytes =
+                k_MibCount <= k_MaxMib ? k_MibCount * k_MiB : std::numeric_limits<std::uint64_t>::max();
             return AdmissionBudget(k_CpuCapacity, k_Bytes, 0);
         }
     }
@@ -152,10 +153,7 @@ auto MicroBatchEnabled() noexcept -> bool
 
 AdmissionLease::AdmissionLease(AdmissionBudget* owner, std::size_t workers, std::uint64_t reservedBytes,
                                bool memoryClamped, bool forwardProgressFallback) noexcept
-    : m_Owner(owner),
-      m_Workers(workers),
-      m_ReservedBytes(reservedBytes),
-      m_MemoryClamped(memoryClamped),
+    : m_Owner(owner), m_Workers(workers), m_ReservedBytes(reservedBytes), m_MemoryClamped(memoryClamped),
       m_ForwardProgressFallback(forwardProgressFallback)
 {
 }
@@ -166,11 +164,8 @@ AdmissionLease::~AdmissionLease() noexcept
 }
 
 AdmissionLease::AdmissionLease(AdmissionLease&& other) noexcept
-    : m_Owner(other.m_Owner),
-      m_Workers(other.m_Workers),
-      m_ReservedBytes(other.m_ReservedBytes),
-      m_MemoryClamped(other.m_MemoryClamped),
-      m_ForwardProgressFallback(other.m_ForwardProgressFallback)
+    : m_Owner(other.m_Owner), m_Workers(other.m_Workers), m_ReservedBytes(other.m_ReservedBytes),
+      m_MemoryClamped(other.m_MemoryClamped), m_ForwardProgressFallback(other.m_ForwardProgressFallback)
 {
     other.m_Owner = nullptr;
     other.m_Workers = 0;
@@ -211,8 +206,7 @@ void AdmissionLease::Release() noexcept
 
 AdmissionBudget::AdmissionBudget(std::size_t cpuCapacity, std::uint64_t transientMemoryBytes,
                                  std::uint64_t serialHeadroomBytes) noexcept
-    : m_CpuCapacity(std::max<std::size_t>(1, cpuCapacity)),
-      m_TransientMemoryCapacityBytes(transientMemoryBytes),
+    : m_CpuCapacity(std::max<std::size_t>(1, cpuCapacity)), m_TransientMemoryCapacityBytes(transientMemoryBytes),
       m_SerialHeadroomBytes(serialHeadroomBytes)
 {
 }

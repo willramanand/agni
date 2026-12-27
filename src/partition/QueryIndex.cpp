@@ -168,7 +168,10 @@ auto PartitionQueryIndex::Build(const Partition& partition, QueryIndexMode mode,
             return;
         }
         WalkBodyCalls(*caller->m_Body, stmts, exprs,
-                      [&](std::string_view targetLink) { index->m_InlineCalledLinks.insert(targetLink); });
+                      [&](std::string_view targetLink)
+                      {
+                          index->m_InlineCalledLinks.insert(targetLink);
+                      });
     };
     for (const auto& inst : partition.m_Instances)
     {
@@ -189,7 +192,11 @@ auto PartitionQueryIndex::Build(const Partition& partition, QueryIndexMode mode,
         }
         entries.emplace_back(linkName, fn);
     }
-    std::ranges::sort(entries, [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::ranges::sort(entries,
+                      [](const auto& a, const auto& b)
+                      {
+                          return a.first < b.first;
+                      });
 
     const size_t k_FnCount = entries.size();
     index->m_FunctionCount = static_cast<uint64_t>(k_FnCount);
@@ -218,13 +225,15 @@ auto PartitionQueryIndex::Build(const Partition& partition, QueryIndexMode mode,
         {
             continue;
         }
-        WalkBodyCalls(*fn->m_Body, stmts, exprs, [&](std::string_view targetLink) {
-            const auto k_Found = index->m_LinkToId.find(targetLink);
-            if (k_Found != index->m_LinkToId.end())
-            {
-                index->m_Edges.push_back(k_Found->second);
-            }
-        });
+        WalkBodyCalls(*fn->m_Body, stmts, exprs,
+                      [&](std::string_view targetLink)
+                      {
+                          const auto k_Found = index->m_LinkToId.find(targetLink);
+                          if (k_Found != index->m_LinkToId.end())
+                          {
+                              index->m_Edges.push_back(k_Found->second);
+                          }
+                      });
     }
     index->m_EdgeOffsets[k_FnCount] = static_cast<uint32_t>(index->m_Edges.size());
     index->m_EdgeCount = static_cast<uint64_t>(index->m_Edges.size());

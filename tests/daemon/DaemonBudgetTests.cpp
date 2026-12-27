@@ -302,9 +302,8 @@ auto TestProfilesAndConfigResolution() -> bool
     const uint8_t k_StatBit = static_cast<uint8_t>(1U << static_cast<uint8_t>(DaemonCacheOwner::StatIndex));
     const uint8_t k_SumBit = static_cast<uint8_t>(1U << static_cast<uint8_t>(DaemonCacheOwner::Summaries));
     if (!Require(ParseDaemonDisabledOwnersMask("") == 0U && k_ProgMask == k_ProgBit &&
-                     k_MultiMask == static_cast<uint8_t>(k_StatBit | k_SumBit) &&
-                     (k_AllMask & k_ProgBit) != 0U && (k_AllMask & k_StatBit) != 0U &&
-                     (k_AllMask & k_SumBit) != 0U,
+                     k_MultiMask == static_cast<uint8_t>(k_StatBit | k_SumBit) && (k_AllMask & k_ProgBit) != 0U &&
+                     (k_AllMask & k_StatBit) != 0U && (k_AllMask & k_SumBit) != 0U,
                  "ParseDaemonDisabledOwnersMask mismatch"))
     {
         return false;
@@ -338,9 +337,8 @@ auto TestProfilesAndConfigResolution() -> bool
     const auto k_Cfg2G = ResolveDaemonBudgetConfig(std::nullopt, 2ULL * k_GiB, 4U);
     const uint64_t k_Exp2G = ExpectedClampedExplicit(2ULL * k_GiB, k_Cfg2G.m_OsMemoryLimitBytes);
     const uint64_t k_Exp2GWorker = std::max<uint64_t>(Agni::k_DaemonBudgetMinBytes, k_Exp2G / 4ULL);
-    if (!Require(k_Cfg2G.m_Profile == DaemonBudgetProfile::Explicit &&
-                     k_Cfg2G.m_CombinedTargetBytes == k_Exp2G && k_Cfg2G.m_WorkerTargetBytes == k_Exp2GWorker &&
-                     k_Cfg2G.m_Source.starts_with("cli_budget"),
+    if (!Require(k_Cfg2G.m_Profile == DaemonBudgetProfile::Explicit && k_Cfg2G.m_CombinedTargetBytes == k_Exp2G &&
+                     k_Cfg2G.m_WorkerTargetBytes == k_Exp2GWorker && k_Cfg2G.m_Source.starts_with("cli_budget"),
                  "ResolveDaemonBudgetConfig explicit 2GiB/4 mismatch"))
     {
         return false;
@@ -380,8 +378,7 @@ auto TestSegmentedLru() -> bool
 
     bool promoted = false;
     int* valA = lru.Get("a", &promoted);
-    if (!Require(valA != nullptr && *valA == 1 && promoted && lru.ProtectedSize() == 1 &&
-                     lru.ProbationarySize() == 0,
+    if (!Require(valA != nullptr && *valA == 1 && promoted && lru.ProtectedSize() == 1 && lru.ProbationarySize() == 0,
                  "second access must promote probationary entry to protected"))
     {
         return false;
@@ -432,8 +429,8 @@ auto TestSegmentedLru() -> bool
     (void)lru.PutTracked("x", 10, 100);
     (void)lru.PutTracked("y", 20, 100);
     const auto k_InsZ = lru.PutTracked("z", 30, 100);
-    if (!Require(k_InsZ.m_Admitted && k_InsZ.m_EvictedCount == 1 && k_InsZ.m_EvictedBytes == 100 &&
-                     lru.Size() == 2 && lru.TotalBytes() == 200,
+    if (!Require(k_InsZ.m_Admitted && k_InsZ.m_EvictedCount == 1 && k_InsZ.m_EvictedBytes == 100 && lru.Size() == 2 &&
+                     lru.TotalBytes() == 200,
                  "SetLimits must bound subsequent insertions"))
     {
         return false;
@@ -541,9 +538,8 @@ auto TestModesAndOwnerDisable() -> bool
                      k_AccSnap.m_TotalAdmitBlocked == k_AccBefore.m_TotalAdmitBlocked,
                  "Accounting mode must track retained bytes without trimming or blocking"))
     {
-        std::cerr << "  retained=" << k_AccSnap.m_RetainedBytes
-                  << " target=" << k_AccSnap.m_Config.m_WorkerTargetBytes << " trimsDelta="
-                  << (k_AccSnap.m_Trims - k_AccBefore.m_Trims)
+        std::cerr << "  retained=" << k_AccSnap.m_RetainedBytes << " target=" << k_AccSnap.m_Config.m_WorkerTargetBytes
+                  << " trimsDelta=" << (k_AccSnap.m_Trims - k_AccBefore.m_Trims)
                   << " blockedDelta=" << (k_AccSnap.m_TotalAdmitBlocked - k_AccBefore.m_TotalAdmitBlocked) << '\n';
         return false;
     }
@@ -688,8 +684,7 @@ auto TestPinReleaseAndCancellation() -> bool
         }
     }
     auto snap = Agni::DaemonGetBudgetSnapshot();
-    if (!Require(snap.m_PinnedCount == 0 && snap.m_PinnedBytes == 0,
-                 "normal scope exit must release warm pin"))
+    if (!Require(snap.m_PinnedCount == 0 && snap.m_PinnedBytes == 0, "normal scope exit must release warm pin"))
     {
         return false;
     }

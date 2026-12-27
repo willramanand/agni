@@ -434,8 +434,8 @@ auto ReturnedNrvoSymbol(const Expr& e) -> int
     {
         return e.m_Symbol;
     }
-    if (e.m_Kind == Expr::Kind::Move && !e.m_Args.empty() && e.m_Args[0] &&
-        e.m_Args[0]->m_Kind == Expr::Kind::Name && e.m_Args[0]->m_LinkName.Empty() && e.m_Args[0]->m_Symbol >= 0)
+    if (e.m_Kind == Expr::Kind::Move && !e.m_Args.empty() && e.m_Args[0] && e.m_Args[0]->m_Kind == Expr::Kind::Name &&
+        e.m_Args[0]->m_LinkName.Empty() && e.m_Args[0]->m_Symbol >= 0)
     {
         return e.m_Args[0]->m_Symbol;
     }
@@ -1052,9 +1052,9 @@ void Backend::LowerStatement(const Stmt& st)
             if (m_SafeOpt.m_Trace)
             {
                 std::fprintf(stderr, "[p08-loop] fn=%s valid=%d inc=%d primary=%zu guarded=%zu reject=%s\n",
-                             m_CurrentFunctionName.c_str(), proof.m_Valid ? 1 : 0,
-                             proof.m_IncrementNoOverflow ? 1 : 0, proof.m_PrimarySafeContainers.size(),
-                             proof.m_GuardedSecondarySlices.size(), proof.m_RejectReason.c_str());
+                             m_CurrentFunctionName.c_str(), proof.m_Valid ? 1 : 0, proof.m_IncrementNoOverflow ? 1 : 0,
+                             proof.m_PrimarySafeContainers.size(), proof.m_GuardedSecondarySlices.size(),
+                             proof.m_RejectReason.c_str());
             }
         }
         m_Scopes.emplace_back();
@@ -1117,8 +1117,7 @@ void Backend::LowerStatement(const Stmt& st)
         const auto k_Exit = Label();
         const bool k_WantGuarded = m_SafeOpt.m_Bounds && proof.m_Valid && !proof.m_GuardedSecondarySlices.empty() &&
                                    proof.m_BoundExpr != nullptr && st.m_Body != nullptr &&
-                                   Ir(proof.m_BoundExpr->m_Type) == m_Types.I64() &&
-                                   StmtSafeForDualLoop(*st.m_Body) &&
+                                   Ir(proof.m_BoundExpr->m_Type) == m_Types.I64() && StmtSafeForDualLoop(*st.m_Body) &&
                                    (!st.m_Condition || ExprSafeForDualLoop(*st.m_Condition)) &&
                                    (!st.m_Increment || StmtSafeForDualLoop(*st.m_Increment));
         bool canGuard = k_WantGuarded;

@@ -53,8 +53,8 @@ inline constexpr size_t k_CguKeyDeltaMaxBytes = size_t{16} << 20U; // 16 MiB
 auto FormatCguKeyDelta(const Digest& secret, const CguKeyDeltaCache& cache) -> std::optional<std::string>;
 auto ParseCguKeyDelta(const Digest& secret, std::string_view bytes, size_t maxBytes = k_CguKeyDeltaMaxBytes)
     -> std::optional<CguKeyDeltaCache>;
-auto ReadCguKeyDelta(const Digest& secret, const std::filesystem::path& file,
-                     size_t maxBytes = k_CguKeyDeltaMaxBytes) -> std::optional<CguKeyDeltaCache>;
+auto ReadCguKeyDelta(const Digest& secret, const std::filesystem::path& file, size_t maxBytes = k_CguKeyDeltaMaxBytes)
+    -> std::optional<CguKeyDeltaCache>;
 auto WriteCguKeyDelta(const Digest& secret, const std::filesystem::path& file, const CguKeyDeltaCache& cache) -> bool;
 
 } // namespace Agni

@@ -55,8 +55,8 @@ struct UnitEmission
     const std::filesystem::path& m_StagedIr;
     const std::filesystem::path& m_StagedIrs;
     const Digest& m_Secret;
-    bool m_CheckSinksEnabled;
-    std::size_t m_CrashCgu;
+    bool m_CheckSinksEnabled = false;
+    std::size_t m_CrashCgu = 0;
     bool m_CaptureOptIr = false;
 
     auto EmitLlvm(std::size_t cgu, const LoweringOptions& options, bool runSlowSpin, CguOutcome& outcome) const -> bool;

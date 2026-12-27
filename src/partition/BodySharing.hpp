@@ -59,8 +59,7 @@ auto ComputeSharedBodyKey(const Program& program, const Function& tmpl, const st
 
 // Exact overload when caller holds Instantiator's per-instance template/args arrays.
 auto AnalyzePartitionBodySharing(const Program& program, const Partition& partition,
-                                 std::span<const Function* const> templates,
-                                 std::span<const std::vector<Type>> argsOf, std::string_view debugLevel)
-    -> BodySharingSummary;
+                                 std::span<const Function* const> templates, std::span<const std::vector<Type>> argsOf,
+                                 std::string_view debugLevel) -> BodySharingSummary;
 
 } // namespace Agni

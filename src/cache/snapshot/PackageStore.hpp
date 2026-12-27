@@ -64,8 +64,8 @@ struct PackageSnapshotReadResult
 // must still match its own recorded digest for the shared input.
 auto PackageInputsFresh(const PackageSnapshot& snapshot, const std::filesystem::path& root,
                         const std::filesystem::path& packageRoot, int64_t nowNs,
-                        std::unordered_map<std::string, Digest>& verified,
-                        uint64_t* reusedValidationsOut = nullptr) -> bool;
+                        std::unordered_map<std::string, Digest>& verified, uint64_t* reusedValidationsOut = nullptr)
+    -> bool;
 
 auto PackageSnapshotContextDigest(std::string_view summaryContext, std::string_view packageId,
                                   const std::filesystem::path& packageRoot,

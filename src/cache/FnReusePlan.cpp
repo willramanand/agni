@@ -75,10 +75,12 @@ void HashU8(Hasher& hasher, uint8_t value)
 
 void HashWide(Hasher& hasher, Wide value)
 {
+    using UnsignedWide = unsigned _BitInt(256);
+    const auto k_Unsigned = static_cast<UnsignedWide>(value);
     std::array<char, 32> bytes{};
     for (size_t i = 0; i < 32; ++i)
     {
-        bytes[i] = static_cast<char>(static_cast<uint8_t>((value >> (i * 8U)) & Wide(0xFF)));
+        bytes[i] = static_cast<char>(static_cast<uint8_t>((k_Unsigned >> (i * 8U)) & UnsignedWide(0xFFU)));
     }
     hasher.Update(bytes.data(), bytes.size());
 }
@@ -215,9 +217,9 @@ void HashBuiltinAnnotations(Hasher& hasher, const std::vector<BuiltinAnnotation>
             HashField(hasher, more);
         }
         HashBool(hasher, ann.m_Constant.has_value());
-        if (ann.m_Constant.has_value())
+        if (const auto& constant = ann.m_Constant)
         {
-            HashField(hasher, *ann.m_Constant);
+            HashField(hasher, *constant);
         }
     }
 }
@@ -1164,12 +1166,12 @@ void ResolveQualifiedCallee(const Program& program, const Unit& unit, size_t uni
             AppendIds(k_MethIt->second, out);
         }
     }
-    for (const auto& [alias, depIdx] : unit.m_Imports)
+    for (const auto& [k_Alias, k_DepIdx] : unit.m_Imports)
     {
-        (void)alias;
-        if (depIdx < program.m_Units.size())
+        (void)k_Alias;
+        if (k_DepIdx < program.m_Units.size())
         {
-            if (const auto k_UnitIt = index.m_ByUnitAndMethod.find(depIdx); k_UnitIt != index.m_ByUnitAndMethod.end())
+            if (const auto k_UnitIt = index.m_ByUnitAndMethod.find(k_DepIdx); k_UnitIt != index.m_ByUnitAndMethod.end())
             {
                 if (const auto k_MethIt = k_UnitIt->second.find(k_Bare); k_MethIt != k_UnitIt->second.end())
                 {
@@ -1200,10 +1202,10 @@ auto CollectCalleeIdsWithIndex(const Program& program, const Unit& unit, size_t 
                 AppendIds(k_MethIt->second, out);
             }
         }
-        for (const auto& [alias, depIdx] : unit.m_Imports)
+        for (const auto& [k_Alias, k_DepIdx] : unit.m_Imports)
         {
-            (void)alias;
-            if (const auto k_UnitIt = index.m_ByUnitAndMethod.find(depIdx); k_UnitIt != index.m_ByUnitAndMethod.end())
+            (void)k_Alias;
+            if (const auto k_UnitIt = index.m_ByUnitAndMethod.find(k_DepIdx); k_UnitIt != index.m_ByUnitAndMethod.end())
             {
                 if (const auto k_MethIt = k_UnitIt->second.find(k_Name); k_MethIt != k_UnitIt->second.end())
                 {
@@ -1628,16 +1630,16 @@ auto ComputeUnitDeclSurfaceDigest(const Digest& secret, const Unit& unit) -> Dig
     }
 
     HashU64(hasher, module.m_StdOnly.size());
-    for (const auto& [name, span] : module.m_StdOnly)
+    for (const auto& [k_Name, k_Span] : module.m_StdOnly)
     {
-        (void)span;
-        HashField(hasher, name);
+        (void)k_Span;
+        HashField(hasher, k_Name);
     }
     HashU64(hasher, module.m_PkgOnly.size());
-    for (const auto& [name, span] : module.m_PkgOnly)
+    for (const auto& [k_Name, k_Span] : module.m_PkgOnly)
     {
-        (void)span;
-        HashField(hasher, name);
+        (void)k_Span;
+        HashField(hasher, k_Name);
     }
 
     HashU64(hasher, unit.m_Embedded.size());
@@ -1663,16 +1665,16 @@ auto ComputeUnitDeclSurfaceDigest(const Digest& secret, const Unit& unit) -> Dig
     }
 
     HashU64(hasher, unit.m_Imports.size());
-    for (const auto& [alias, targetIdx] : unit.m_Imports)
+    for (const auto& [k_Alias, k_TargetIdx] : unit.m_Imports)
     {
-        (void)targetIdx;
-        HashField(hasher, alias);
+        (void)k_TargetIdx;
+        HashField(hasher, k_Alias);
     }
     HashU64(hasher, unit.m_ImportPaths.size());
-    for (const auto& [path, targetIdx] : unit.m_ImportPaths)
+    for (const auto& [k_Path, k_TargetIdx] : unit.m_ImportPaths)
     {
-        (void)targetIdx;
-        HashField(hasher, path);
+        (void)k_TargetIdx;
+        HashField(hasher, k_Path);
     }
 
     HashU64(hasher, module.m_Structures.size());
@@ -2036,16 +2038,16 @@ auto ComputeUpstreamSurfaceDigest(const Digest& secret, const Program& program, 
     const Unit& root = *program.m_Units[unitIndex];
     // Hash root's own canonical import bindings and symbol alias bindings first.
     HashU64(hasher, root.m_Imports.size());
-    for (const auto& [alias, targetIdx] : root.m_Imports)
+    for (const auto& [k_Alias, k_TargetIdx] : root.m_Imports)
     {
-        HashField(hasher, alias);
-        HashUnitRef(hasher, program, targetIdx);
+        HashField(hasher, k_Alias);
+        HashUnitRef(hasher, program, k_TargetIdx);
     }
     HashU64(hasher, root.m_ImportPaths.size());
-    for (const auto& [path, targetIdx] : root.m_ImportPaths)
+    for (const auto& [k_Path, k_TargetIdx] : root.m_ImportPaths)
     {
-        HashField(hasher, path);
-        HashUnitRef(hasher, program, targetIdx);
+        HashField(hasher, k_Path);
+        HashUnitRef(hasher, program, k_TargetIdx);
     }
 
     // Collect all transitively imported units iteratively (cycle-safe).
@@ -2061,15 +2063,15 @@ auto ComputeUpstreamSurfaceDigest(const Digest& secret, const Program& program, 
     };
     const auto k_EnqueueImports = [&](const Unit& cur)
     {
-        for (const auto& [alias, depIdx] : cur.m_Imports)
+        for (const auto& [k_Alias, k_DepIdx] : cur.m_Imports)
         {
-            (void)alias;
-            k_EnqueueUnit(depIdx);
+            (void)k_Alias;
+            k_EnqueueUnit(k_DepIdx);
         }
-        for (const auto& [path, depIdx] : cur.m_ImportPaths)
+        for (const auto& [k_Path, k_DepIdx] : cur.m_ImportPaths)
         {
-            (void)path;
-            k_EnqueueUnit(depIdx);
+            (void)k_Path;
+            k_EnqueueUnit(k_DepIdx);
         }
     };
     k_EnqueueImports(root);

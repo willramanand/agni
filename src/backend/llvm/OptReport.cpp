@@ -43,8 +43,8 @@ void AppendJsonString(std::string& out, std::string_view text)
             if (k_Ch < 0x20U)
             {
                 out += "\\u00";
-                out.push_back(k_Hex[(k_Ch >> 4U) & 0x0FU]);
-                out.push_back(k_Hex[k_Ch & 0x0FU]);
+                out.push_back(k_Hex[(static_cast<unsigned>(k_Ch) >> 4U) & 0x0FU]);
+                out.push_back(k_Hex[static_cast<unsigned>(k_Ch) & 0x0FU]);
             }
             else
             {

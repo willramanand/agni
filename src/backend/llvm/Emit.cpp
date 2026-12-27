@@ -342,70 +342,70 @@ void HandleLlvmDiagnostic(LLVMDiagnosticInfoRef diagInfo, void* rawContext)
     const LLVMDiagnosticSeverity k_Severity = state->m_Api.m_LlvmGetDiagInfoSeverity(diagInfo);
     switch (k_Severity)
     {
-        case LLVMDSError:
-            if (state->m_FirstError)
+    case LLVMDSError:
+        if (state->m_FirstError)
+        {
+            const std::string k_Text =
+                TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
+            if (!k_Text.empty() && state->m_FirstError->empty())
             {
-                const std::string k_Text =
-                    TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
-                if (!k_Text.empty() && state->m_FirstError->empty())
-                {
-                    *state->m_FirstError = k_Text;
-                }
-                if (state->m_PrevHandler)
-                {
-                    state->m_PrevHandler(diagInfo, state->m_PrevContext);
-                }
-                return;
+                *state->m_FirstError = k_Text;
             }
-            [[fallthrough]];
-        case LLVMDSWarning:
             if (state->m_PrevHandler)
             {
                 state->m_PrevHandler(diagInfo, state->m_PrevContext);
-                return;
-            }
-            {
-                const std::string k_Text =
-                    TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
-                if (!k_Text.empty())
-                {
-                    std::fputs(k_Severity == LLVMDSError ? "error: " : "warning: ", stderr);
-                    std::fputs(k_Text.c_str(), stderr);
-                    std::fputc('\n', stderr);
-                }
             }
             return;
-        case LLVMDSRemark:
-        case LLVMDSNote:
-            if (!state->m_Capture)
+        }
+        [[fallthrough]];
+    case LLVMDSWarning:
+        if (state->m_PrevHandler)
+        {
+            state->m_PrevHandler(diagInfo, state->m_PrevContext);
+            return;
+        }
+        {
+            const std::string k_Text =
+                TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
+            if (!k_Text.empty())
+            {
+                std::fputs(k_Severity == LLVMDSError ? "error: " : "warning: ", stderr);
+                std::fputs(k_Text.c_str(), stderr);
+                std::fputc('\n', stderr);
+            }
+        }
+        return;
+    case LLVMDSRemark:
+    case LLVMDSNote:
+        if (!state->m_Capture)
+        {
+            return;
+        }
+        {
+            const std::string k_Text =
+                TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
+            if (k_Text.empty())
             {
                 return;
             }
+            std::string pass = ClassifyRemarkPass(k_Text);
+            if (k_Severity == LLVMDSNote && !state->m_ExplainInlining && !state->m_ExplainVectorization &&
+                pass == "other")
             {
-                const std::string k_Text =
-                    TakeLlvmMessage(state->m_Api, state->m_Api.m_LlvmGetDiagInfoDescription(diagInfo), "");
-                if (k_Text.empty())
-                {
-                    return;
-                }
-                std::string pass = ClassifyRemarkPass(k_Text);
-                if (k_Severity == LLVMDSNote && !state->m_ExplainInlining && !state->m_ExplainVectorization &&
-                    pass == "other")
-                {
-                    return;
-                }
-                if (!ShouldKeepRemark(pass, state->m_ExplainInlining, state->m_ExplainVectorization))
-                {
-                    return;
-                }
-                LlvmOptRemark remark;
-                remark.m_Decision = ClassifyRemarkDecision(k_Severity, k_Text);
-                remark.m_Function = ExtractRemarkFunction(pass, k_Text);
-                remark.m_Pass = std::move(pass);
-                remark.m_Message = k_Text;
-                state->m_Remarks.push_back(std::move(remark));
+                return;
             }
-            return;
+            if (!ShouldKeepRemark(pass, state->m_ExplainInlining, state->m_ExplainVectorization))
+            {
+                return;
+            }
+            LlvmOptRemark remark;
+            remark.m_Decision = ClassifyRemarkDecision(k_Severity, k_Text);
+            remark.m_Function = ExtractRemarkFunction(pass, k_Text);
+            remark.m_Pass = std::move(pass);
+            remark.m_Message = k_Text;
+            state->m_Remarks.push_back(std::move(remark));
+        }
+        return;
     }
 }
 
@@ -545,21 +545,21 @@ auto EmitObject(LLVMModuleRef module, const EmitOptions& options, LlvmPoolPolicy
     {
         switch (options.m_PgoMode)
         {
-            case PgoMode::Off:
-                break;
-            case PgoMode::Generate:
-                AddPgoProfileFilenameGlobal(api, module, k_ObjectFormat, options.m_PgoPath);
-                pipeline.insert(0, "pgo-instr-gen,instrprof,");
-                break;
-            case PgoMode::Use:
-                result.m_Error = InitializePgoProfileFile(api, options.m_PgoPath);
-                if (!result.m_Error.empty())
-                {
-                    return result;
-                }
-                pipeline.insert(0, "pgo-instr-use,");
-                pgoUse = true;
-                break;
+        case PgoMode::Off:
+            break;
+        case PgoMode::Generate:
+            AddPgoProfileFilenameGlobal(api, module, k_ObjectFormat, options.m_PgoPath);
+            pipeline.insert(0, "pgo-instr-gen,instrprof,");
+            break;
+        case PgoMode::Use:
+            result.m_Error = InitializePgoProfileFile(api, options.m_PgoPath);
+            if (!result.m_Error.empty())
+            {
+                return result;
+            }
+            pipeline.insert(0, "pgo-instr-use,");
+            pgoUse = true;
+            break;
         }
     }
     if (options.m_FuzzerCoverage)

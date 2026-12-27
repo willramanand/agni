@@ -296,9 +296,15 @@ void CheckStrictGrammar(const Digest& secret)
     // Complete flag rejections.
     for (const std::string_view k_Complete : {"complete 0\n", "complete 2\n", "complete 01\n", "complete true\n"})
     {
-        const std::string k_Body =
-            "context " + k_CtxHex + "\npolicy " + k_PolHex + "\n" + std::string(k_Complete) + k_FileA + "end\n";
-        Require(!ParseCheckManifest(secret, SignCheckBody(secret, k_Body), k_Bound).has_value(),
+        std::string body = "context ";
+        body += k_CtxHex;
+        body += "\npolicy ";
+        body += k_PolHex;
+        body += '\n';
+        body += k_Complete;
+        body += k_FileA;
+        body += "end\n";
+        Require(!ParseCheckManifest(secret, SignCheckBody(secret, body), k_Bound).has_value(),
                 "rejected complete line: " + std::string(k_Complete));
     }
 
@@ -315,17 +321,28 @@ void CheckStrictGrammar(const Digest& secret)
     // Bad sizes / integer overflow.
     for (const std::string_view k_Size : {"01", "-1", "12a", "10000000000000", "1099511627777", ""})
     {
-        const std::string k_Body =
-            k_Prefix + "file " + k_FileHex + ' ' + std::string(k_Size) + ' ' + Field("a.agni") + "\nend\n";
-        Require(!ParseCheckManifest(secret, SignCheckBody(secret, k_Body), k_Bound).has_value(),
+        std::string body = k_Prefix;
+        body += "file ";
+        body += k_FileHex;
+        body += ' ';
+        body += k_Size;
+        body += ' ';
+        body += Field("a.agni");
+        body += "\nend\n";
+        Require(!ParseCheckManifest(secret, SignCheckBody(secret, body), k_Bound).has_value(),
                 "bad file size rejected: " + std::string(k_Size));
     }
 
     // Bad length-prefixed fields / overflow.
     for (const std::string_view k_Field : {"99:a", "01:a", "-1:a", "99999999999999999999:a", "a.agni"})
     {
-        const std::string k_Body = k_Prefix + "file " + k_FileHex + " 1 " + std::string(k_Field) + "\nend\n";
-        Require(!ParseCheckManifest(secret, SignCheckBody(secret, k_Body), k_Bound).has_value(),
+        std::string body = k_Prefix;
+        body += "file ";
+        body += k_FileHex;
+        body += " 1 ";
+        body += k_Field;
+        body += "\nend\n";
+        Require(!ParseCheckManifest(secret, SignCheckBody(secret, body), k_Bound).has_value(),
                 "bad field rejected: " + std::string(k_Field));
     }
 

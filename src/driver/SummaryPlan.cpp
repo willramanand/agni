@@ -686,8 +686,8 @@ auto SummaryPlan::VerifyFnReuse(const Program& program, Source& source) const ->
 }
 
 auto PublishFnSummaries(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,
-                        const Program& program, const Source& source, const BodySummaries* summaries, Timings& timings,
-                        const FnReusePlan* appliedPlan) -> bool
+                        const Program& program, const Source& source, const BodySummaries* summaries,
+                        const Timings& timings, const FnReusePlan* appliedPlan) -> bool
 {
     (void)timings;
     const FnReuseMode k_Mode = ParseFnReuseMode(fileRequest.m_Command == "check");

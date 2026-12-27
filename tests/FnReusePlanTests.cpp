@@ -121,8 +121,8 @@ auto MakeUnit(std::string moduleName, std::string packageId = "app") -> std::uni
     return unit;
 }
 
-auto MakePlainFn(Unit& unit, std::string name, const std::vector<std::string>& callees = {}, std::string bodyText = {},
-                 bool isPublic = false) -> Function
+auto MakePlainFn(const Unit& unit, std::string name, const std::vector<std::string>& callees = {},
+                 std::string_view bodyText = {}, bool isPublic = false) -> Function
 {
     Function fn;
     fn.m_Name = std::move(name);
@@ -141,7 +141,7 @@ auto MakePlainFn(Unit& unit, std::string name, const std::vector<std::string>& c
     return fn;
 }
 
-auto MakeSingleReturnFn(Unit& unit, std::string name, bool isPublic = false, bool packageOnly = false) -> Function
+auto MakeSingleReturnFn(const Unit& unit, std::string name, bool isPublic = false, bool packageOnly = false) -> Function
 {
     Function fn;
     fn.m_Name = std::move(name);

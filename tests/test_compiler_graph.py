@@ -578,16 +578,18 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
     def test_partition_policy_boundary(self):
         archive = "agni_partition_policy"
         probe = "agni-cross-unit-tests"
-        unit = "src/partition/CrossUnit.cpp"
-        owners = {unit: [archive]}
+        units = sorted(gate.PARTITION_POLICY_UNITS)
+        owners = {unit: [archive] for unit in units}
 
         def fixture():
             return {
-                archive: dict(type="STATIC_LIBRARY", sources=[unit], dependencies=["agni_base"]),
+                archive: dict(type="STATIC_LIBRARY", sources=list(units), dependencies=["agni_base", "agni_platform"]),
                 "agni_base": dict(dependencies=[]),
+                "agni_platform": dict(dependencies=[]),
                 "agni_frontend": dict(dependencies=[archive]),
                 probe: dict(sources=["tests/partition/CrossUnitTests.cpp"], dependencies=[archive],
-                            libraries=['"path with spaces/libagni_partition_policy.a"', "agni_base.lib"]),
+                            libraries=['"path with spaces/libagni_partition_policy.a"', "agni_base.lib",
+                                       "agni_platform.lib"]),
             }
 
         gate.check_partition_policy(fixture(), owners)
@@ -609,7 +611,7 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
                 graph[target][field].clear()
                 gate.check_partition_policy(graph, owners)
         with self.assertRaisesRegex(ValueError, "must belong only"):
-            gate.check_partition_policy(fixture(), {unit: [archive, "agni_frontend"]})
+            gate.check_partition_policy(fixture(), owners | {units[0]: [archive, "agni_frontend"]})
 
     def test_partition_boundary(self):
         archive = "agni_partition"
@@ -761,7 +763,10 @@ file(WRITE "${{CMAKE_BINARY_DIR}}/resolved" "${{resolved}}")
     def test_concurrency_boundary(self):
         target = "agni_concurrency"
         probe = "agni-worker-contract-tests"
-        units = [f"src/base/concurrency/{stem}.cpp" for stem in ("Jobserver", "WorkerLimits", "WorkerPool")]
+        units = [
+            f"src/base/concurrency/{stem}.cpp"
+            for stem in ("Jobserver", "AdmissionBudget", "SchedulerTrace", "WorkerLimits", "WorkerPool")
+        ]
         owners = {path: [target] for path in units}
 
         def fixture():

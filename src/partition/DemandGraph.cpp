@@ -24,8 +24,8 @@ void AppendUniqueEdge(std::vector<std::string>& edges, const std::string& target
     }
 }
 
-void RemoveReverseEdge(std::unordered_map<std::string, std::vector<std::string>>& reverseMap,
-                       const std::string& target, const std::string& src)
+void RemoveReverseEdge(std::unordered_map<std::string, std::vector<std::string>>& reverseMap, const std::string& target,
+                       const std::string& src)
 {
     const auto k_It = reverseMap.find(target);
     if (k_It == reverseMap.end())

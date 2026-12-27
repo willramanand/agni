@@ -541,8 +541,7 @@ void CollectAddressTakenInExpr(const Expr& e, std::unordered_set<std::string>& o
             CollectInstanceAddressTaken(*e.m_InstanceCall, out);
         }
     }
-    if (e.m_Kind == Expr::Kind::Cast &&
-        (e.m_DynInterface || e.m_Type.InterfaceReference() || e.m_Type.OwnedClosure()))
+    if (e.m_Kind == Expr::Kind::Cast && (e.m_DynInterface || e.m_Type.InterfaceReference() || e.m_Type.OwnedClosure()))
     {
         if (!e.m_LinkName.Empty())
         {
@@ -737,8 +736,7 @@ auto FunctionObservesReflection(const Program& program, const Function& fn) -> b
                 const BuiltinFamily k_CalleeFamily = program.BuiltinFamily(callee);
                 if (program.ReflectRole(callee) != ReflectRole::None || k_CalleeFamily == BuiltinFamily::Meta ||
                     k_CalleeFamily == BuiltinFamily::Reflect || callee.m_ForeignSymbol || callee.m_ForeignTable ||
-                    callee.m_DefaultNeedsRecord || callee.m_DefaultNeedsEnum ||
-                    IsReflectionLikeText(callee.m_LinkName))
+                    callee.m_DefaultNeedsRecord || callee.m_DefaultNeedsEnum || IsReflectionLikeText(callee.m_LinkName))
                 {
                     found = true;
                     return;
@@ -957,9 +955,8 @@ auto ComputeSharedBodyKey(const Program& program, const Function& tmpl, const st
 }
 
 auto AnalyzePartitionBodySharing(const Program& program, const Partition& partition,
-                                 std::span<const Function* const> templates,
-                                 std::span<const std::vector<Type>> argsOf, std::string_view debugLevel)
-    -> BodySharingSummary
+                                 std::span<const Function* const> templates, std::span<const std::vector<Type>> argsOf,
+                                 std::string_view debugLevel) -> BodySharingSummary
 {
     BodySharingSummary summary;
     if (ResolveGenericBodySharingMode() == GenericBodySharingMode::Off)

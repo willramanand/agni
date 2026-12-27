@@ -6,7 +6,7 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdio>
+#include <fstream>
 #include <limits>
 #include <optional>
 #include <string>
@@ -97,7 +97,7 @@ auto ReadEnvOptional(const char* name) -> std::optional<std::string>
     {
         return std::nullopt;
     }
-    return **k_Result;
+    return *k_Result;
 }
 
 auto MulFractionFloor(uint64_t value, uint64_t numerator, uint64_t denominator) noexcept -> uint64_t
@@ -136,19 +136,17 @@ void AppendJsonStringField(std::string& out, std::string_view key, std::string_v
 #if defined(__linux__)
 auto ReadPositiveUint64File(const char* path) -> std::optional<uint64_t>
 {
-    std::FILE* file = std::fopen(path, "r");
-    if (file == nullptr)
+    std::ifstream file(path);
+    if (!file)
     {
         return std::nullopt;
     }
-    char buffer[128]{};
-    const char* line = std::fgets(buffer, static_cast<int>(sizeof(buffer)), file);
-    (void)std::fclose(file);
-    if (line == nullptr)
+    std::string line;
+    if (!std::getline(file, line))
     {
         return std::nullopt;
     }
-    const std::string_view k_Trimmed = TrimAscii(std::string_view(line));
+    const std::string_view k_Trimmed = TrimAscii(line);
     if (k_Trimmed.empty() || k_Trimmed == "max")
     {
         return std::nullopt;

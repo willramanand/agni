@@ -761,8 +761,8 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
     else if (m_Options.m_Build.m_ExplainCache && !m_Build.m_Checking)
     {
         m_NoopExplain = m_Options.m_Build.m_NoIncremental ? "[cache] noop skipped: --no-incremental\n"
-                        : k_PgoActive                     ? "[cache] noop skipped: PGO enabled\n"
-                                                          : "[cache] noop skipped: fast path disabled by build options\n";
+                        : k_PgoActive ? "[cache] noop skipped: PGO enabled\n"
+                                      : "[cache] noop skipped: fast path disabled by build options\n";
     }
     return {};
 }

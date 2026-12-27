@@ -1,5 +1,6 @@
-#include "cache/CguKeyDelta.hpp"
 #include "cache/CguKeys.hpp"
+
+#include "cache/CguKeyDelta.hpp"
 #include "cache/CguKeysInternal.hpp"
 #include "cache/DigestBytes.hpp"
 #include "cache/PartitionEffects.hpp"
@@ -484,7 +485,8 @@ auto LookupLayoutDigest(const Program& program, CguKeyScratch& scratch, const st
     if (it == scratch.m_LayoutDigestMemo.end())
     {
         const auto k_Layouts = LayoutText(program, types);
-        it = scratch.m_LayoutDigestMemo.emplace(scratch.m_LayoutKeyBuf, std::pair{HashBytes(k_Layouts), k_Layouts.size()})
+        it = scratch.m_LayoutDigestMemo
+                 .emplace(scratch.m_LayoutKeyBuf, std::pair{HashBytes(k_Layouts), k_Layouts.size()})
                  .first;
     }
     return it->second;
@@ -644,8 +646,8 @@ auto ComputeSingleCguBaseKey(const Hasher& base, const CguKeyContext& context, c
     return hasher.GetDigest();
 }
 
-auto ComputeCguStructDigest(const CguKeyContext& context, const Program& program, const Partition& cgus,
-                            const Cgu& cgu, CguKeyScratch& scratch) -> Digest
+auto ComputeCguStructDigest(const CguKeyContext& context, const Program& program, const Partition& cgus, const Cgu& cgu,
+                            CguKeyScratch& scratch) -> Digest
 {
     Hasher hasher;
     hasher.Update("agni-cgu-struct-1\n");
@@ -976,7 +978,8 @@ auto CguKeysDelta(const Digest& secret, const CguKeyContext& context, const Prog
             ++stats.m_Recomputed;
             if (g_ActiveWork)
             {
-                const bool k_Standard = cgu.m_Instances ? cgu.m_StdInstances : program.m_Units[cgu.m_Unit]->m_ShippedStd;
+                const bool k_Standard =
+                    cgu.m_Instances ? cgu.m_StdInstances : program.m_Units[cgu.m_Unit]->m_ShippedStd;
                 ++g_ActiveWork->ForUnit(k_Standard).m_PartitionKeysRecomputed;
             }
         }

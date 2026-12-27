@@ -265,9 +265,9 @@ auto NativeCommandPlan::AddTuning(size_t linkThreads, std::vector<std::string>& 
     {
         return size_t{0};
     }
-    const size_t k_EffectiveLinkThreads =
-        (CoopAdmissionEnabled() && linkThreads > 1) ? DefaultAdmissionBudget().LinkerThreadBudget(linkThreads)
-                                                     : linkThreads;
+    const size_t k_EffectiveLinkThreads = (CoopAdmissionEnabled() && linkThreads > 1)
+                                              ? DefaultAdmissionBudget().LinkerThreadBudget(linkThreads)
+                                              : linkThreads;
     const auto [k_CpuBudget, k_FinalLinkThreads] = [&]() -> std::pair<size_t, size_t>
     {
 #ifdef _WIN32

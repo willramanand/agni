@@ -184,7 +184,7 @@ auto EncodeStatusResp(const DaemonStatus& status) -> std::optional<std::string>
     {
         return std::nullopt;
     }
-    if (out.size() + (11 * 8) > k_DaemonMaxFrameBytes)
+    if (out.size() + (size_t{11} * size_t{8}) > k_DaemonMaxFrameBytes)
     {
         return std::nullopt;
     }

@@ -598,8 +598,7 @@ auto CheckIncrementByOne(const Stmt& inc, int indexSymbol) noexcept -> bool
         if (inc.m_Expr->m_Kind == Expr::Kind::Binary && inc.m_Expr->m_Text == "+" && inc.m_Expr->m_Args.size() == 2 &&
             inc.m_Expr->m_Args[0] != nullptr && inc.m_Expr->m_Args[1] != nullptr)
         {
-            return inc.m_Expr->m_Args[0]->m_Kind == Expr::Kind::PlaceValue &&
-                   IsIntegerConstOne(*inc.m_Expr->m_Args[1]);
+            return inc.m_Expr->m_Args[0]->m_Kind == Expr::Kind::PlaceValue && IsIntegerConstOne(*inc.m_Expr->m_Args[1]);
         }
         return IsIntegerConstOne(*inc.m_Expr);
     }
@@ -777,8 +776,8 @@ auto AnalyzeForWhileLoop(const Stmt& loopStmt, const Function& fn) -> LoopInduct
         proof.m_RejectReason = "not-for-loop";
         return proof;
     }
-    if (loopStmt.m_Init == nullptr || loopStmt.m_Init->m_Kind != Stmt::Kind::Binding ||
-        loopStmt.m_Init->m_Symbol < 0 || loopStmt.m_Init->m_Expr == nullptr)
+    if (loopStmt.m_Init == nullptr || loopStmt.m_Init->m_Kind != Stmt::Kind::Binding || loopStmt.m_Init->m_Symbol < 0 ||
+        loopStmt.m_Init->m_Expr == nullptr)
     {
         proof.m_RejectReason = "missing-index-binding";
         return proof;
@@ -924,8 +923,8 @@ auto AnalyzeForWhileLoop(const Stmt& loopStmt, const Function& fn) -> LoopInduct
             continue;
         }
         const bool k_IsPrimary =
-            k_Sym == proof.m_BoundSliceSymbol ||
-            (k_FixedLen.has_value() && proof.m_BoundConstLength.has_value() && *proof.m_BoundConstLength <= *k_FixedLen);
+            k_Sym == proof.m_BoundSliceSymbol || (k_FixedLen.has_value() && proof.m_BoundConstLength.has_value() &&
+                                                  *proof.m_BoundConstLength <= *k_FixedLen);
         if (k_IsPrimary)
         {
             AppendUnique(proof.m_PrimarySafeContainers, k_Sym);

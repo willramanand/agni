@@ -368,10 +368,8 @@ auto TestBodySharing() -> bool
 
         Agni::BodySharingContext cleanCtx;
         cleanCtx.m_DebugLevel = "none";
-        const std::optional<std::string> k_Key1 =
-            Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, cleanCtx);
-        const std::optional<std::string> k_Key2 =
-            Agni::ComputeSharedBodyKey(program, fn, {k_Bool, k_F64}, cleanCtx);
+        const std::optional<std::string> k_Key1 = Agni::ComputeSharedBodyKey(program, fn, {k_I32, k_U64}, cleanCtx);
+        const std::optional<std::string> k_Key2 = Agni::ComputeSharedBodyKey(program, fn, {k_Bool, k_F64}, cleanCtx);
         if (!Require(k_Key1.has_value() && k_Key2.has_value(),
                      "body sharing: expected shared key for unused params under debug=none") ||
             !Require(*k_Key1 == *k_Key2, "body sharing: unused params produced different keys"))
@@ -456,8 +454,7 @@ auto TestBodySharing() -> bool
         fn.m_Body = MakeBlockWithReturn(Agni::AstPtr<Agni::Expr>::FromHeap(std::move(xRef)));
 
         const std::vector<bool> k_Unused = Agni::AnalyzeUnusedTypeParams(fn);
-        if (!Require(k_Unused.size() == 1 && !k_Unused[0],
-                     "body sharing: used param T must be marked false"))
+        if (!Require(k_Unused.size() == 1 && !k_Unused[0], "body sharing: used param T must be marked false"))
         {
             return false;
         }
