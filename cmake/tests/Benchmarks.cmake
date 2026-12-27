@@ -173,3 +173,9 @@ set_tests_properties(tp04-workers PROPERTIES LABELS fast TIMEOUT 180 ENVIRONMENT
 add_test(NAME tp05-fixtures COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp05_fixtures.py")
 set_tests_properties(tp05-fixtures PROPERTIES LABELS fast TIMEOUT 120)
+add_test(NAME tp06-impact COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp06_impact.py")
+set_tests_properties(tp06-impact PROPERTIES LABELS fast TIMEOUT 120)
+add_test(NAME tp07-verdict-cache COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp07_verdict_cache.py")
+set_tests_properties(tp07-verdict-cache PROPERTIES LABELS fast TIMEOUT 120)
