@@ -492,6 +492,44 @@ auto FileRequest::ParseOutputOption(const Argument& option, Source& source) -> b
     {
         m_BenchBuild = true;
     }
+    else if (arg == "--test-filter" || arg.starts_with("--test-filter="))
+    {
+        if (arg.starts_with("--test-filter="))
+        {
+            m_TestFilter = arg.substr(14);
+        }
+        else
+        {
+            const auto k_Value = option.Value(source);
+            if (!k_Value)
+            {
+                return false;
+            }
+            m_TestFilter = *k_Value;
+        }
+    }
+    else if (arg == "--shared-dep-pkg" || arg.starts_with("--shared-dep-pkg="))
+    {
+        std::string pkgId;
+        if (arg.starts_with("--shared-dep-pkg="))
+        {
+            pkgId = arg.substr(17);
+        }
+        else
+        {
+            const auto k_Value = option.Value(source);
+            if (!k_Value)
+            {
+                return false;
+            }
+            pkgId = *k_Value;
+        }
+        if (!pkgId.empty() &&
+            std::find(m_SharedDepPackages.begin(), m_SharedDepPackages.end(), pkgId) == m_SharedDepPackages.end())
+        {
+            m_SharedDepPackages.push_back(std::move(pkgId));
+        }
+    }
     else if (arg == "--no-incremental")
     {
         m_NoIncremental = true;
@@ -1071,6 +1109,10 @@ auto FileRequest::ValidateBuildOptions(Source& source) const -> bool
     if (m_TestBuild && m_BenchBuild)
     {
         return RecordRequestFailure(source, "E0005", "--test and --bench cannot be combined");
+    }
+    if (!m_TestFilter.empty() && !m_TestBuild)
+    {
+        return RecordRequestFailure(source, "E0005", "--test-filter requires --test");
     }
     const bool k_HasPgoGenerate = !m_PgoGenerateDir.empty();
     const bool k_HasPgoUse = !m_PgoUsePath.empty();

@@ -95,6 +95,10 @@ struct FileRequest
     // `--test-modules FILE`: root-package modules (one logical name per line) the
     // entry may never import, loaded anyway so their tests run.
     std::string m_TestModulesPath;
+    // `--test-filter=SUBSTR`: compile and emit only matching root-package unit tests.
+    std::string m_TestFilter;
+    // `--shared-dep-pkg=PKGID`: non-root dependency packages eligible for `--dev-shared-deps`.
+    std::vector<std::string> m_SharedDepPackages;
     std::string m_Lto;
     std::string m_Backend;
     // R6a-5: `--deny-panic-from=SYM,..` / `--panic-allowlist=FILE`

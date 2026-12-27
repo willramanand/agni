@@ -61,6 +61,8 @@ struct LoweringOptions
     // (the root module's own `main` is not the entry). Off = tests are not
     // lowered, IR byte-identical.
     bool m_Test = false;
+    // Optional substring filter (`--test-filter`) applied when lowering test table.
+    std::string m_TestFilter = {};
     // VG (G1b): `agni build <source> --bench`: `bench` declarations are lowered
     // and `main` runs `agni_bench_main`.
     bool m_Bench = false;

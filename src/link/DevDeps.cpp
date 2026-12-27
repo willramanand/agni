@@ -41,7 +41,8 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
     {
         return std::nullopt;
     }
-    if (input.m_VendorMembers.empty() && input.m_StdMembers.size() < k_StdBundleMinObjects)
+    const std::size_t k_MinMembers = input.m_HasDepPackages ? 1 : k_StdBundleMinObjects;
+    if (input.m_VendorMembers.empty() && input.m_StdMembers.size() < k_MinMembers)
     {
         return std::nullopt;
     }

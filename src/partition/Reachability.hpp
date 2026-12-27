@@ -40,6 +40,11 @@ struct ReachabilityOptions
     bool m_BenchBuild = false;
     bool m_WholeProgram = false;
     std::string m_FuzzTarget;
+    // Optional substring filter (`--test-filter`) applied to root-package unit tests.
+    std::string m_TestFilter;
+    // When true at O1 (`--dev-shared-deps`), copy explicit `@codegen::inline` and
+    // small generic instances across CGUs so they stay inlinable across DLL borders.
+    bool m_ExplicitInlineCrossUnit = false;
     // Safe default: callers (e.g. `main.cpp` build/run, NOT `--emit-obj` or panic
     // gate) explicitly opt in (`disabled = false`).
     bool m_Disabled = true;

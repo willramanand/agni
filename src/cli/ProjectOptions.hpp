@@ -30,6 +30,7 @@ struct ProjectBuildOptions
 {
     std::filesystem::path m_Output, m_Timings, m_PanicAllowlist;
     std::vector<std::string> m_RequestedFeatures, m_DenyPanicFrom;
+    std::vector<std::string> m_SharedDeps, m_NoSharedDeps;
     std::string m_Target, m_Profile, m_OptLevel, m_Debug, m_Lto, m_Backend, m_Sanitize;
     std::string m_ErrorLimit, m_Jobs, m_BorrowScale, m_CacheDir, m_BuildDir, m_CopyTo;
     std::string m_PgoGenerate, m_PgoUse;

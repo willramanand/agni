@@ -50,6 +50,7 @@ struct CguKeyContext
     // the entry CGU.
     bool m_TestBuild = false;
     bool m_BenchBuild = false;
+    std::string m_TestFilter = {};
     // R10.3: LTO mode (`thin` when ThinLTO bitcode is emitted); empty = off
     // (existing keys intact).
     std::string m_Lto = {};

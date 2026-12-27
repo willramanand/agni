@@ -92,6 +92,8 @@ BuildIdentity::BuildIdentity(const FileRequest& fileRequest, const FilePlan& fil
     m_Request.m_Lto = filePlan.m_LtoKey;
     m_Request.m_Backend = filePlan.m_BackendKey;
     m_Request.m_DevSharedDeps = filePlan.m_DevSharedDepsActive;
+    m_Request.m_SharedDepPackages = fileRequest.m_SharedDepPackages;
+    m_Request.m_TestFilter = fileRequest.m_TestFilter;
 }
 
 auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const FilePlan& filePlan, Source& source) -> bool
@@ -196,6 +198,14 @@ auto BuildIdentity::ResolveLinkInputs(const FileRequest& fileRequest, const File
     if (filePlan.m_DevSharedDepsActive)
     {
         m_LinkIdentity += "\ndev_shared_deps=1";
+        for (const auto& pkg : fileRequest.m_SharedDepPackages)
+        {
+            m_LinkIdentity += "\nshared_dep_pkg=" + pkg;
+        }
+    }
+    if (!fileRequest.m_TestFilter.empty())
+    {
+        m_LinkIdentity += "\ntest_filter=" + fileRequest.m_TestFilter;
     }
     if (fileRequest.m_LanguageMode != LanguageMode::Legacy)
     {

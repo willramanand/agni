@@ -178,7 +178,7 @@ auto PartitionDevDepsWindows(const std::vector<CoffSymbolSummary>& exeObjects,
     {
         const auto& c = candidates[i];
         bool ok = c.m_Eligible && !c.m_Symbols.m_HasWeakExternal;
-        if (ok && c.m_Kind == DevDepsCandidate::Kind::StdCgu)
+        if (ok && (c.m_Kind == DevDepsCandidate::Kind::StdCgu || c.m_Kind == DevDepsCandidate::Kind::DepCgu))
         {
             if (c.m_Symbols.m_HasCrtSection || c.m_Symbols.m_HasDrectve)
             {
@@ -278,6 +278,7 @@ auto PartitionDevDepsWindows(const std::vector<CoffSymbolSummary>& exeObjects,
     }
 
     std::size_t dllStd = 0;
+    std::size_t dllDep = 0;
     std::size_t dllVendor = 0;
     bool hasRuntimeCandidate = false;
     bool runtimeInDll = false;
@@ -298,6 +299,10 @@ auto PartitionDevDepsWindows(const std::vector<CoffSymbolSummary>& exeObjects,
         {
             ++dllStd;
         }
+        else if (c.m_Kind == DevDepsCandidate::Kind::DepCgu)
+        {
+            ++dllDep;
+        }
         else if (c.m_Kind == DevDepsCandidate::Kind::VendorArchive)
         {
             ++dllVendor;
@@ -310,7 +315,7 @@ auto PartitionDevDepsWindows(const std::vector<CoffSymbolSummary>& exeObjects,
             }
         }
     }
-    if ((hasRuntimeCandidate && !runtimeInDll) || (dllVendor == 0 && dllStd < k_StdBundleMinObjects) ||
+    if ((hasRuntimeCandidate && !runtimeInDll) || (dllVendor == 0 && dllDep == 0 && dllStd < k_StdBundleMinObjects) ||
         exports.empty() || exports.size() > k_DevDepsMaxExports)
     {
         return {};

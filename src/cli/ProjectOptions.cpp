@@ -483,6 +483,50 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         {
             opts.m_Build.m_DevSharedDepsFlag = false;
         }
+        else if (k_Arg == "--shared-dep" || k_Arg.starts_with("--shared-dep="))
+        {
+            std::string val;
+            if (k_Arg.starts_with("--shared-dep="))
+            {
+                val = std::string(k_Arg.substr(13));
+            }
+            else
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                val = *k_Val;
+            }
+            if (val.empty())
+            {
+                return k_Fail("--shared-dep takes a dependency name");
+            }
+            opts.m_Build.m_SharedDeps.push_back(std::move(val));
+        }
+        else if (k_Arg == "--no-shared-dep" || k_Arg.starts_with("--no-shared-dep="))
+        {
+            std::string val;
+            if (k_Arg.starts_with("--no-shared-dep="))
+            {
+                val = std::string(k_Arg.substr(16));
+            }
+            else
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                val = *k_Val;
+            }
+            if (val.empty())
+            {
+                return k_Fail("--no-shared-dep takes a dependency name");
+            }
+            opts.m_Build.m_NoSharedDeps.push_back(std::move(val));
+        }
         else if (k_Arg == "--verify-incremental")
         {
             opts.m_Build.m_VerifyIncremental = true;
@@ -1169,7 +1213,8 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
           report.m_Command == "clean") ||
          ((!m_Build.m_Debug.empty() || !m_Build.m_Sanitize.empty() || !m_Build.m_OptLevel.empty() ||
            !m_Build.m_Lto.empty() || !m_Build.m_Backend.empty() || !m_Build.m_PgoGenerate.empty() ||
-           !m_Build.m_PgoUse.empty() || m_Build.m_DevSharedDepsFlag.has_value()) &&
+           !m_Build.m_PgoUse.empty() || m_Build.m_DevSharedDepsFlag.has_value() || !m_Build.m_SharedDeps.empty() ||
+           !m_Build.m_NoSharedDeps.empty()) &&
           !k_ExecutableCommand && report.m_Command != "test" && !k_BenchCmd && !k_Fuzz)) ||
         ((m_Bench.m_Dev || !m_Bench.m_Save.empty() || !m_Bench.m_Ab.empty() || m_Bench.m_MaxRatio) && !k_BenchCmd) ||
         (m_Bench.m_MaxRatio && m_Bench.m_Ab.empty()) || (m_Passthrough && !k_Fuzz && report.m_Command != "run") ||

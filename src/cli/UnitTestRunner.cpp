@@ -77,9 +77,10 @@ void PrintTestSummary(size_t passed, size_t failed, size_t skips, std::chrono::s
     }
     Agni::Progress::PrintLine(line);
 }
-auto ParseListingLines(const std::string& raw, std::vector<UnitTestResult>& out) -> bool
+auto ParseListingLines(const std::string& raw, std::vector<UnitTestResult>& out, size_t& preFilteredOut) -> bool
 {
     out.clear();
+    preFilteredOut = 0;
     std::istringstream lines(raw);
     for (std::string line; std::getline(lines, line);)
     {
@@ -89,6 +90,16 @@ auto ParseListingLines(const std::string& raw, std::vector<UnitTestResult>& out)
         }
         if (line.empty())
         {
+            continue;
+        }
+        if (line.starts_with("#filtered\t"))
+        {
+            const auto k_Count = Agni::ParseCount(line.substr(10));
+            if (!k_Count)
+            {
+                return false;
+            }
+            preFilteredOut += *k_Count;
             continue;
         }
         const auto k_First = line.find('\t');
@@ -128,7 +139,7 @@ auto ParseListingLines(const std::string& raw, std::vector<UnitTestResult>& out)
 }
 
 auto TryLoadDiscoverySidecar(const Fs::path& sidecarPath, const std::string& expectedDigest,
-                             std::vector<UnitTestResult>& out) -> bool
+                             std::vector<UnitTestResult>& out, size_t& preFilteredOut) -> bool
 {
     const auto k_SidecarText = Agni::TryReadWholeFile(sidecarPath);
     if (!k_SidecarText)
@@ -157,7 +168,7 @@ auto TryLoadDiscoverySidecar(const Fs::path& sidecarPath, const std::string& exp
         return false;
     }
     const std::string k_Payload = k_SidecarText->substr(k_DigestEnd + 1 + k_Sep.size());
-    return ParseListingLines(k_Payload, out);
+    return ParseListingLines(k_Payload, out, preFilteredOut);
 }
 } // namespace
 
@@ -177,9 +188,15 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         return std::unexpected(Cp::Error("PKG0010", "missing package graph"));
     }
     const auto& entry = report.m_Graph->m_Packages.at(report.m_Graph->m_Entry);
-    const auto k_Binary = build.m_EffectiveBuildRoot / (build.m_Options.m_Build.m_Release ? "release" : "dev") /
-                          "tests" / (entry.m_Name + "-tests" + k_ExecutableSuffix);
-    const auto k_BuiltRes = build.CompilePrimary(report, features, k_Binary, CompileKind::UnitTests);
+    const bool k_FilteredUnitBuild = !filter.empty() && !opts.m_List && !opts.m_Affected && !opts.m_Failed &&
+                                     (selection == nullptr || selection->m_AllowedUnitIds == nullptr);
+    const std::string k_BinName =
+        k_FilteredUnitBuild ? (entry.m_Name + "-tests-" + Agni::HashHex(filter).substr(0, 8) + k_ExecutableSuffix)
+                            : (entry.m_Name + "-tests" + k_ExecutableSuffix);
+    const auto k_Binary =
+        build.m_EffectiveBuildRoot / (build.m_Options.m_Build.m_Release ? "release" : "dev") / "tests" / k_BinName;
+    const auto k_BuiltRes =
+        build.CompilePrimary(report, features, k_Binary, CompileKind::UnitTests, k_FilteredUnitBuild ? filter : "");
     if (!k_BuiltRes)
     {
         return std::unexpected(k_BuiltRes.error());
@@ -207,6 +224,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
 
     const auto k_DiscoveryStart = std::chrono::steady_clock::now();
     std::vector<UnitTestResult> all;
+    size_t preFilteredOut = 0;
     const Fs::path k_SidecarPath(k_Binary.string() + ".agni-test-list.v1");
     const bool k_AllowDiscoveryCache = !opts.m_NoCache && !build.m_Options.m_Build.m_NoIncremental;
     std::string binaryDigest;
@@ -216,7 +234,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         if (const auto k_BinBytes = Agni::TryReadWholeFile(k_Binary))
         {
             binaryDigest = Agni::HashHex(*k_BinBytes);
-            discoveryCacheHit = TryLoadDiscoverySidecar(k_SidecarPath, binaryDigest, all);
+            discoveryCacheHit = TryLoadDiscoverySidecar(k_SidecarPath, binaryDigest, all, preFilteredOut);
         }
     }
     if (!discoveryCacheHit)
@@ -230,7 +248,7 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         {
             return std::unexpected(Cp::Error("PKG0010", "test binary did not list its tests: " + k_Listing->m_Err));
         }
-        if (!ParseListingLines(k_Listing->m_Out, all))
+        if (!ParseListingLines(k_Listing->m_Out, all, preFilteredOut))
         {
             return std::unexpected(Cp::Error("PKG0010", "test binary listed a malformed line"));
         }
@@ -255,14 +273,18 @@ auto RunUnitTests(ProjectReport& report, const ProjectBuild& build, const Projec
         }
     }
     report.m_Phases.push_back({"test_discovery", ElapsedMilliseconds(k_DiscoveryStart), discoveryCacheHit});
+    report.m_UnitFiltered += preFilteredOut;
 
     if (selection != nullptr && selection->m_AllDiscoveredIds != nullptr)
     {
         selection->m_AllDiscoveredIds->clear();
-        selection->m_AllDiscoveredIds->reserve(all.size());
-        for (const auto& t : all)
+        if (!k_FilteredUnitBuild)
         {
-            selection->m_AllDiscoveredIds->push_back("unit::" + t.m_Module + "::" + t.m_Name);
+            selection->m_AllDiscoveredIds->reserve(all.size());
+            for (const auto& t : all)
+            {
+                selection->m_AllDiscoveredIds->push_back("unit::" + t.m_Module + "::" + t.m_Name);
+            }
         }
     }
 

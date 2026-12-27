@@ -217,6 +217,20 @@ auto BuildWarmKey(const FileRequest& fileRequest, const FilePlan& filePlan, cons
     const auto k_SmallEnv = TryEnvironmentValue("AGNI_INTERNAL_BORROW_SMALL");
     k_AddField((k_SmallEnv && *k_SmallEnv) ? **k_SmallEnv : "");
     k_AddField(filePlan.m_DevSharedDepsActive ? "dev_shared_deps=1" : "dev_shared_deps=0");
+    if (!fileRequest.m_SharedDepPackages.empty())
+    {
+        std::string sharedTag = "shared_dep_pkgs:";
+        for (const auto& pkg : fileRequest.m_SharedDepPackages)
+        {
+            sharedTag += pkg;
+            sharedTag.push_back(',');
+        }
+        k_AddField(sharedTag);
+    }
+    if (!fileRequest.m_TestFilter.empty())
+    {
+        k_AddField("test_filter:" + fileRequest.m_TestFilter);
+    }
     return kh.GetHexDigest();
 }
 

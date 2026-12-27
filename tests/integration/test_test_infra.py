@@ -1206,6 +1206,7 @@ def _section_incremental_unit_test() -> list[tuple[str, type[unittest.TestCase]]
             if not AGNI.exists():
                 self.skipTest(f"{AGNI} not built")
             self.env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off")
+            self.env.pop("AGNI_BUILD_DIR", None)
 
         def _run(self, cwd: Path, *args: str) -> subprocess.CompletedProcess:
             return subprocess.run(
@@ -1348,6 +1349,7 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
             if not AGNI.exists():
                 self.skipTest(f"{AGNI} not built")
             self.env = dict(os.environ, AGNI_DAEMON="off", AGNI_STD_CACHE="off")
+            self.env.pop("AGNI_BUILD_DIR", None)
 
         def _run(self, cwd: Path, *args: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
             env = dict(self.env)
@@ -1558,6 +1560,95 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
                 edata2 = json.loads(r_exp2.stdout)
                 self.assertEqual(edata2["status"], "success")
                 self.assertIn("[cache]", r_exp2.stderr)
+
+        def test_06_o1_shared_deps_per_dep_inline_and_filtered_test_build(self):
+            with tempfile.TemporaryDirectory(prefix="o1-shared-filter-") as td:
+                root = Path(td)
+                cold_dir = root / "cold_dep"
+                hot_dir = root / "hot_dep"
+                app_dir = root / "app"
+                for d in (cold_dir, hot_dir, app_dir):
+                    (d / "src").mkdir(parents=True)
+                (cold_dir / "agni.toml").write_text(
+                    '[package]\nname = "cold_dep"\nversion = "0.1.0"\nkind = "library"\nentry = "src/lib.agni"\n',
+                    encoding="utf-8",
+                )
+                (cold_dir / "src" / "lib.agni").write_text(
+                    "module cold_dep;\n"
+                    "@codegen::inline\n"
+                    "pub fn fast_add(a: i32, b: i32): i32 { return a + b; }\n"
+                    "@codegen::noinline\n"
+                    "pub fn cold_mul(a: i32, b: i32): i32 { return a * b; }\n"
+                    "pub fn gen_id<T>(x: T): T { return x; }\n",
+                    encoding="utf-8",
+                )
+                (hot_dir / "agni.toml").write_text(
+                    '[package]\nname = "hot_dep"\nversion = "0.1.0"\nkind = "library"\nentry = "src/lib.agni"\n',
+                    encoding="utf-8",
+                )
+                (hot_dir / "src" / "lib.agni").write_text(
+                    "module hot_dep;\n"
+                    "pub fn hot_inc(x: i32): i32 { return x + 1; }\n",
+                    encoding="utf-8",
+                )
+                (app_dir / "agni.toml").write_text(
+                    '[package]\nname = "app"\nversion = "0.1.0"\nentry = "src/main.agni"\n\n'
+                    '[dependencies]\n'
+                    'cold_dep = { path = "../cold_dep" }\n'
+                    'hot_dep = { path = "../hot_dep", shared = false }\n',
+                    encoding="utf-8",
+                )
+                (app_dir / "src" / "main.agni").write_text(
+                    "module app;\n"
+                    "import cold_dep::{fast_add, cold_mul, gen_id};\n"
+                    "import hot_dep::hot_inc;\n"
+                    "fn compute(x: i32): i32 { return fast_add(cold_mul(x, 2), hot_inc(gen_id<i32>(x))); }\n"
+                    "fn main(): i32 { return compute(3) - 10; }\n"
+                    'test "alpha_case" { assert(compute(3) == 10); }\n'
+                    'test "beta_case" { assert(compute(4) == 13); }\n',
+                    encoding="utf-8",
+                )
+
+                r_fetch = self._run(app_dir, "fetch", "--offline")
+                self.assertEqual(r_fetch.returncode, 0, r_fetch.stdout + r_fetch.stderr)
+
+                # Invalid --shared-dep / --no-shared-dep rejected cleanly with PKG0001.
+                r_bad = self._run(app_dir, "build", "--offline", "--opt-level=1", "--dev-shared-deps", "--shared-dep", "missing_dep")
+                self.assertNotEqual(r_bad.returncode, 0)
+                self.assertIn("unknown dependency", r_bad.stdout + r_bad.stderr)
+
+                # O1 + --dev-shared-deps build & run works end-to-end (cold_dep shared, hot_dep static).
+                r_run = self._run(app_dir, "run", "--offline", "--opt-level=1", "--dev-shared-deps")
+                self.assertEqual(r_run.returncode, 0, r_run.stdout + r_run.stderr)
+                if os.name == "nt":
+                    dlls = list((app_dir / ".agni" / "build" / "dev").glob("dev-deps-*.dll"))
+                    self.assertTrue(dlls, "expected dev-deps-*.dll beside O1 dev binary on Windows")
+
+                # CLI --no-shared-dep override succeeds cleanly.
+                r_override = self._run(app_dir, "build", "--offline", "--opt-level=1", "--dev-shared-deps", "--no-shared-dep", "cold_dep")
+                self.assertEqual(r_override.returncode, 0, r_override.stdout + r_override.stderr)
+
+                # Filtered unit test build at O1 --dev-shared-deps runs ONLY alpha_case and reports filtered: 1.
+                r_filt = self._run(app_dir, "test", "alpha_case", "--offline", "--opt-level=1", "--dev-shared-deps", "--format", "json")
+                self.assertEqual(r_filt.returncode, 0, r_filt.stdout + r_filt.stderr)
+                fdata = json.loads(r_filt.stdout)
+                self.assertEqual([c["name"] for c in fdata["test_cases"]], ["alpha_case"], fdata)
+                self.assertEqual(fdata["test_summary"], {"passed": 1, "failed": 0, "skipped": 0, "filtered": 1}, fdata)
+                # Verify filtered test binary itself only lists alpha_case + #filtered\t1.
+                test_bins = list((app_dir / ".agni" / "build" / "dev" / "tests").glob("app-tests-*"))
+                test_exes = [p for p in test_bins if p.suffix in ("", ".exe") and not p.name.endswith(".v1")]
+                self.assertTrue(test_exes, f"expected filtered test binary in {test_bins}")
+                lst = subprocess.run([str(test_exes[0]), "--agni-test-list"], capture_output=True, text=True, check=True)
+                self.assertIn("alpha_case", lst.stdout)
+                self.assertNotIn("beta_case", lst.stdout)
+                self.assertIn("#filtered\t1", lst.stdout)
+
+                # Zero-match filter preserves exact filtered count (2) without crashing.
+                r_zero = self._run(app_dir, "test", "zz_no_such_test", "--offline", "--format", "json")
+                self.assertEqual(r_zero.returncode, 0, r_zero.stdout + r_zero.stderr)
+                zdata = json.loads(r_zero.stdout)
+                self.assertEqual(zdata["test_cases"], [])
+                self.assertEqual(zdata["test_summary"], {"passed": 0, "failed": 0, "skipped": 0, "filtered": 2}, zdata)
 
     return [("CliAndWatch", TestTP09CliAndWatch)]
 

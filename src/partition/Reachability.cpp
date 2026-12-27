@@ -21,6 +21,7 @@
 #include "model/LinkName.hpp"
 #include "model/Program.hpp"
 #include "model/StatementQueries.hpp"
+#include "model/TestFilter.hpp"
 #include "model/Type.hpp"
 #include "model/Unit.hpp"
 #include "partition/Partition.hpp"
@@ -591,8 +592,10 @@ auto ComputeReachability(const Program& program, Partition& partition, const Rea
         const bool k_RootUserUnit = !unit.m_ShippedStd && unit.m_PackageId == rootPkg;
         for (const auto& f : unit.m_Module.m_Functions)
         {
-            if (f.m_CAbi == Function::CAbi::Export || f.m_PanicHook ||
-                (k_RootUserUnit && ((opts.m_TestBuild && (f.m_Test || f.m_Bench)) || (opts.m_BenchBuild && f.m_Bench))))
+            const bool k_TestRoot = k_RootUserUnit && opts.m_TestBuild && (f.m_Test || f.m_Bench) &&
+                                    UnitTestMatchesFilter(unit, f, opts.m_TestFilter);
+            const bool k_BenchRoot = k_RootUserUnit && opts.m_BenchBuild && f.m_Bench;
+            if (f.m_CAbi == Function::CAbi::Export || f.m_PanicHook || k_TestRoot || k_BenchRoot)
             {
                 markFn(&f);
             }

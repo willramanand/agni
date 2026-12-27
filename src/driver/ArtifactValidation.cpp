@@ -87,6 +87,7 @@ struct ValidationPass final : ArtifactValidation
                                          O2CgusName(GetO2Cgus()),
                                          m_FileRequest.m_TestBuild,
                                          m_FileRequest.m_BenchBuild,
+                                         m_FileRequest.m_TestFilter,
                                          m_FilePlan.m_LtoKey,
                                          m_FilePlan.m_BackendKey};
         const CguKeyDeltaMode k_DeltaMode = ResolveCguKeyDeltaMode();

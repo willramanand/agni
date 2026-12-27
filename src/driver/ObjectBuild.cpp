@@ -115,6 +115,7 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
                                             std::string(),
                                             filePlan.m_UnsafeChecks,
                                             false,
+                                            {},
                                             false,
                                             false,
                                             {},

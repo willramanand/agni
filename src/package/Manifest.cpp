@@ -719,7 +719,7 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                     if (field.str() != "path" && field.str() != "version" && field.str() != "features" &&
                         field.str() != "default_features" && field.str() != "git" && field.str() != "rev" &&
                         field.str() != "tag" && field.str() != "branch" && field.str() != "subdir" &&
-                        field.str() != "package" && field.str() != "registry")
+                        field.str() != "package" && field.str() != "registry" && field.str() != "shared")
                     {
                         return PackageError("PKG0901", "only path, git, and registry sources are "
                                                        "supported; unsupported field: " +
@@ -1297,6 +1297,15 @@ auto ReadPackage(GitFetch gitFetch, const Fs::path& root, const Fs::path& worksp
                 }
                 dependency.m_DefaultFeatures = *k_Flag;
                 locked.insert("default_features", *k_Flag);
+            }
+            if (requirement && requirement->contains("shared"))
+            {
+                const auto k_Flag = (*requirement)["shared"].value<bool>();
+                if (!k_Flag)
+                {
+                    return PackageError("PKG0001", "[dependencies] " + alias + " shared is a boolean");
+                }
+                dependency.m_Shared = k_Flag;
             }
             package.m_Requirements.emplace(alias, std::move(dependency));
             requirements.insert(alias, std::move(locked));

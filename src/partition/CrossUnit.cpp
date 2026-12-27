@@ -47,6 +47,10 @@ auto IsSmall(const Partition& partition, const Function& f, CopyOrigin origin, b
     {
         return false;
     }
+    if (budget.m_ExplicitInlineOnly)
+    {
+        return f.m_Instance && k_Bytes <= budget.m_StdCalleeMaxBytes;
+    }
     if (k_Bytes <= budget.CalleeMaxBytes(origin))
     {
         return true;

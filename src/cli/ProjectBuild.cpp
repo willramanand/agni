@@ -7,9 +7,11 @@
 #include <filesystem>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -83,6 +85,7 @@ struct BuildPlan
     std::string m_Cpu;
     std::vector<std::string> m_TargetFeatures;
     bool m_EffectiveDevSharedDeps = false;
+    std::vector<std::string> m_SharedDepPackages;
     bool m_NoopMissed = false;
     bool m_CheckCacheMissed = false;
     std::string m_NoopExplain;
@@ -495,6 +498,8 @@ auto BuildPlan::CheckCachedBuild(const std::string& option, const std::string& b
     request.m_Lto = m_EffectiveLto;
     request.m_Backend = backendKey;
     request.m_DevSharedDeps = m_EffectiveDevSharedDeps;
+    request.m_SharedDepPackages = m_SharedDepPackages;
+    request.m_TestFilter = m_Task.m_TestFilter;
     const auto& jobs = m_Options.m_Build.m_Jobs;
     const auto& borrowScale = m_Options.m_Build.m_BorrowScale;
     request.m_Jobs = jobs.empty() ? 0 : Agni::ParseCount(jobs).value_or(0);
@@ -721,6 +726,87 @@ auto BuildPlan::ProbeCache(CompileResult& out) -> std::expected<void, Project::E
     m_EffectiveDevSharedDeps = Agni::ResolveDevSharedDeps(m_Options.m_Build.m_DevSharedDepsFlag, m_Opt, m_LibraryKind,
                                                           m_SanitizeSet, m_Options.m_Build.m_NoIncremental,
                                                           m_Options.m_Build.m_VerifyIncremental, m_Build.m_Selected);
+    m_SharedDepPackages.clear();
+    if (!m_Build.m_Checking && (!m_Options.m_Build.m_SharedDeps.empty() || !m_Options.m_Build.m_NoSharedDeps.empty() ||
+                                m_EffectiveDevSharedDeps))
+    {
+        std::map<std::string, std::string> nameToPkgId;
+        for (const auto& [k_Id, k_Pkg] : m_Task.m_Graph.m_Packages)
+        {
+            if (k_Id != m_Task.m_Graph.m_Entry)
+            {
+                nameToPkgId.emplace(k_Pkg.m_Name, k_Id);
+            }
+        }
+        for (const auto& [k_Alias, k_TargetId] : m_Entry.m_Dependencies)
+        {
+            nameToPkgId[k_Alias] = k_TargetId;
+        }
+        std::set<std::string> cliInclude;
+        for (const auto& name : m_Options.m_Build.m_SharedDeps)
+        {
+            const auto k_It = nameToPkgId.find(name);
+            if (k_It == nameToPkgId.end())
+            {
+                return std::unexpected(Project::Error("PKG0001", "unknown dependency for --shared-dep: " + name));
+            }
+            cliInclude.insert(k_It->second);
+        }
+        std::set<std::string> cliExclude;
+        for (const auto& name : m_Options.m_Build.m_NoSharedDeps)
+        {
+            const auto k_It = nameToPkgId.find(name);
+            if (k_It == nameToPkgId.end())
+            {
+                return std::unexpected(Project::Error("PKG0001", "unknown dependency for --no-shared-dep: " + name));
+            }
+            cliExclude.insert(k_It->second);
+        }
+        if (m_EffectiveDevSharedDeps)
+        {
+            std::map<std::string, bool> manifestChoice;
+            for (const auto& [k_Alias, k_Req] : m_Entry.m_Requirements)
+            {
+                if (k_Req.m_Shared.has_value())
+                {
+                    if (const auto k_DepIt = m_Entry.m_Dependencies.find(k_Alias);
+                        k_DepIt != m_Entry.m_Dependencies.end())
+                    {
+                        manifestChoice[k_DepIt->second] = *k_Req.m_Shared;
+                    }
+                }
+            }
+            const bool k_DefaultShareDeps = (m_Opt == 1);
+            for (const auto& [k_Id, k_Pkg] : m_Task.m_Graph.m_Packages)
+            {
+                (void)k_Pkg;
+                if (k_Id == m_Task.m_Graph.m_Entry)
+                {
+                    continue;
+                }
+                bool share = k_DefaultShareDeps;
+                if (const auto k_ManIt = manifestChoice.find(k_Id); k_ManIt != manifestChoice.end())
+                {
+                    share = k_ManIt->second;
+                }
+                if (cliInclude.contains(k_Id))
+                {
+                    share = true;
+                }
+                if (cliExclude.contains(k_Id))
+                {
+                    share = false;
+                }
+                if (share)
+                {
+                    m_SharedDepPackages.push_back(k_Id);
+                }
+            }
+            std::sort(m_SharedDepPackages.begin(), m_SharedDepPackages.end());
+            m_SharedDepPackages.erase(std::unique(m_SharedDepPackages.begin(), m_SharedDepPackages.end()),
+                                      m_SharedDepPackages.end());
+        }
+    }
     const bool k_PgoActive = !m_Options.m_Build.m_PgoGenerate.empty() || !m_Options.m_Build.m_PgoUse.empty();
     if (m_Build.m_Checking && !m_Build.m_StrictBuild && !k_PanicGated && !m_Options.m_Build.m_NoIncremental &&
         !m_Options.m_Build.m_VerifyIncremental &&
@@ -859,6 +945,17 @@ auto BuildPlan::InvokeCompiler(CompileResult& out) -> std::expected<void, Projec
     if (m_Options.m_Build.m_DevSharedDepsFlag.has_value() && !m_Build.m_Checking)
     {
         command.emplace_back(*m_Options.m_Build.m_DevSharedDepsFlag ? "--dev-shared-deps" : "--no-dev-shared-deps");
+    }
+    if (!m_Build.m_Checking)
+    {
+        for (const auto& pkgId : m_SharedDepPackages)
+        {
+            command.push_back("--shared-dep-pkg=" + pkgId);
+        }
+    }
+    if (m_Task.m_Kind == CompileKind::UnitTests && !m_Task.m_TestFilter.empty())
+    {
+        command.push_back("--test-filter=" + m_Task.m_TestFilter);
     }
     if (!m_Cpu.empty())
     {
@@ -1083,12 +1180,13 @@ auto ProjectBuild::Compile(CompileTask task) const -> std::expected<CompileResul
 }
 
 auto ProjectBuild::CompilePrimary(ProjectReport& report, const Project::FeatureSets& features, Fs::path destination,
-                                  CompileKind kind) const -> std::expected<int, Project::Error>
+                                  CompileKind kind, std::string testFilter) const -> std::expected<int, Project::Error>
 {
     auto local = Compile({.m_Graph = m_PackageGraph,
                           .m_ActiveFeatures = features,
                           .m_Destination = std::move(destination),
-                          .m_Kind = kind});
+                          .m_Kind = kind,
+                          .m_TestFilter = std::move(testFilter)});
     if (!local)
     {
         return std::unexpected(local.error());

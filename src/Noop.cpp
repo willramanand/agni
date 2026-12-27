@@ -887,6 +887,14 @@ auto BuildNoopContextFields(const NoopRequest& request, StatIndex* statIndex, st
     if (request.m_DevSharedDeps)
     {
         fields.emplace_back("dev-shared-deps=1");
+        for (const auto& pkg : request.m_SharedDepPackages)
+        {
+            fields.push_back("shared-dep-pkg=" + pkg);
+        }
+    }
+    if (!request.m_TestFilter.empty())
+    {
+        fields.push_back("test-filter=" + request.m_TestFilter);
     }
     if (const auto* plan = request.m_SourcePlan)
     {
@@ -1161,8 +1169,8 @@ auto ResolveDevSharedDeps(std::optional<bool> cliFlag, int optLevel, std::string
                           std::string_view sanitize, bool noIncremental, bool verifyIncremental,
                           const TargetDescription& target) -> bool
 {
-    if (!SharedLinkConfigured() || optLevel != 0 || !libraryKind.empty() || !sanitize.empty() || noIncremental ||
-        IncrementalDisabledByEnvironment() || verifyIncremental)
+    if (!SharedLinkConfigured() || (optLevel != 0 && optLevel != 1) || !libraryKind.empty() || !sanitize.empty() ||
+        noIncremental || IncrementalDisabledByEnvironment() || verifyIncremental)
     {
         return false;
     }

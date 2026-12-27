@@ -10,6 +10,7 @@
 #include "model/Program.hpp"
 #include "model/Projection.hpp"
 #include "model/StorageLayout.hpp"
+#include "model/TestFilter.hpp"
 #include "model/Type.hpp"
 #include "partition/CrossUnit.hpp"
 #include "partition/QueryIndex.hpp"
@@ -1078,6 +1079,7 @@ void Backend::EmitEntryPoint()
         std::vector<Callee> entries;
         std::string list;
         size_t smokeIndex = 0;
+        size_t filteredOut = 0;
         const auto& root = *m_Program.m_Units[0];
         for (const auto& unit : m_Program.m_Units)
         {
@@ -1085,23 +1087,18 @@ void Backend::EmitEntryPoint()
             {
                 continue;
             }
-            std::string declared = unit->m_Module.m_Name;
-            const std::string k_Prefix = unit->m_PackageId + '.';
-            if (!unit->m_PackageId.empty() && declared.starts_with(k_Prefix))
-            {
-                declared.erase(0, k_Prefix.size());
-            }
-            std::string spelled;
-            for (const char k_C : declared)
-            {
-                spelled += k_C == '.' ? std::string("::") : std::string(1, k_C);
-            }
+            const std::string k_Spelled = SpelledUnitModuleName(*unit);
             for (const auto& f : unit->m_Module.m_Functions)
             {
                 if (m_Options.m_Test && f.m_Test)
                 {
+                    if (!UnitTestMatchesFilter(*unit, f, m_Options.m_TestFilter))
+                    {
+                        ++filteredOut;
+                        continue;
+                    }
                     entries.push_back(m_Module.LookupCallee(f.m_LinkName));
-                    list += spelled + '\t' + (f.m_TestPanics.empty() ? "-" : f.m_TestPanics) + '\t' + f.m_TestName;
+                    list += k_Spelled + '\t' + (f.m_TestPanics.empty() ? "-" : f.m_TestPanics) + '\t' + f.m_TestName;
                     if (f.m_TestSerial || !f.m_TestTags.empty())
                     {
                         list += '\t';
@@ -1125,6 +1122,11 @@ void Backend::EmitEntryPoint()
                 }
                 else if (m_Options.m_Test && f.m_Bench)
                 {
+                    if (!UnitTestMatchesFilter(*unit, f, m_Options.m_TestFilter))
+                    {
+                        ++filteredOut;
+                        continue;
+                    }
                     const Callee k_Smoke{
                         "$bench.smoke." + std::to_string(smokeIndex++), m_Types.VoidType(), {}, {}, {}};
                     m_Module.Declare(k_Smoke);
@@ -1143,14 +1145,18 @@ void Backend::EmitEntryPoint()
                     m_Fn.Ret();
                     m_Fn.Close();
                     entries.push_back(k_Smoke);
-                    list += spelled + "\t-\tbench " + f.m_TestName + '\n';
+                    list += k_Spelled + "\t-\tbench " + f.m_TestName + '\n';
                 }
                 else if (m_Options.m_Bench && f.m_Bench)
                 {
                     entries.push_back(m_Module.LookupCallee(f.m_LinkName));
-                    list += spelled + '\t' + f.m_TestName + '\n';
+                    list += k_Spelled + '\t' + f.m_TestName + '\n';
                 }
             }
+        }
+        if (m_Options.m_Test && filteredOut > 0)
+        {
+            list += "#filtered\t" + std::to_string(filteredOut) + '\n';
         }
         if (m_Options.m_Bench)
         {

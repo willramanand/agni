@@ -58,6 +58,8 @@ auto ReachOptions(const FileRequest& fileRequest, const FilePlan& filePlan, cons
     opts.m_Library = filePlan.m_Library;
     opts.m_TestBuild = fileRequest.m_TestBuild;
     opts.m_BenchBuild = fileRequest.m_BenchBuild;
+    opts.m_TestFilter = fileRequest.m_TestFilter;
+    opts.m_ExplicitInlineCrossUnit = (fileRequest.m_OptLevel == 1 && filePlan.m_DevSharedDepsActive);
     opts.m_WholeProgram = filePlan.m_Optimize && GetO2Cgus() == O2Cgus::Whole;
     opts.m_DebugLevel = filePlan.m_DebugName;
     if (filePlan.m_Fuzzer)

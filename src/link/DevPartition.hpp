@@ -20,6 +20,7 @@ struct DevDepsCandidate
     enum class Kind
     {
         StdCgu,
+        DepCgu,
         VendorArchive,
         Runtime
     };

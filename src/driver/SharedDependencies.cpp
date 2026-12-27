@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -22,6 +23,8 @@
 #include "link/DevIndex.hpp"
 #include "link/DevPartition.hpp"
 #include "link/StdBundle.hpp"
+#include "model/Program.hpp"
+#include "model/Unit.hpp"
 #include "Noop.hpp"
 #include "partition/Partition.hpp"
 #include "StageTimer.hpp"
@@ -42,17 +45,38 @@ auto SharedDependencyPlan::Key(bool includeRuntime) const -> DevDepsKeyInput
     key.m_SystemLinks = m_Runtime.m_SystemLinks;
 
     key.m_IncludeRuntime = includeRuntime;
+    key.m_OptLevel = m_FileRequest.m_OptLevel;
     return key;
 }
 
 void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
 {
     const size_t k_CguCount = m_Cgus.m_Cgus.size();
+    std::unordered_set<std::string> sharedDepPkgs(m_FileRequest.m_SharedDepPackages.begin(),
+                                                  m_FileRequest.m_SharedDepPackages.end());
+    const auto k_IsSharedDepCgu = [&](size_t i) -> bool
+    {
+        if (sharedDepPkgs.empty())
+        {
+            return false;
+        }
+        const auto& cgu = m_Cgus.m_Cgus[i];
+        if (cgu.m_WholeProgram || cgu.m_Instances || cgu.m_Unit == 0 || cgu.m_Unit >= m_Program.m_Units.size())
+        {
+            return false;
+        }
+        const auto& unit = *m_Program.m_Units[cgu.m_Unit];
+        return !unit.m_ShippedStd && !unit.m_PackageId.empty() && sharedDepPkgs.contains(unit.m_PackageId);
+    };
+    const auto k_IsDllCandidateCgu = [&](size_t i) -> bool
+    {
+        return IsStdCacheEligible(m_Program, m_Cgus, i) || k_IsSharedDepCgu(i);
+    };
     std::vector<CoffSymbolSummary> exeSummaries;
     bool exeOk = true;
     for (size_t i = 0; i < k_CguCount && exeOk; ++i)
     {
-        if (IsStdCacheEligible(m_Program, m_Cgus, i))
+        if (k_IsDllCandidateCgu(i))
         {
             continue;
         }
@@ -93,9 +117,13 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
         auto allCandKey = Key(true);
         for (size_t i = 0; i < k_CguCount; ++i)
         {
-            if (!IsStdCacheEligible(m_Program, m_Cgus, i))
+            if (!k_IsDllCandidateCgu(i))
             {
                 continue;
+            }
+            if (k_IsSharedDepCgu(i))
+            {
+                allCandKey.m_HasDepPackages = true;
             }
             candCguIdx.push_back(i);
             allCandKey.m_StdMembers.push_back(
@@ -142,7 +170,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
             for (const size_t k_I : candCguIdx)
             {
                 DevDepsCandidate cand;
-                cand.m_Kind = DevDepsCandidate::Kind::StdCgu;
+                cand.m_Kind = k_IsSharedDepCgu(k_I) ? DevDepsCandidate::Kind::DepCgu : DevDepsCandidate::Kind::StdCgu;
                 const std::string k_KeyStr = "o:" + ToHex(m_Artifacts.m_Digests[k_I]);
                 cand.m_Eligible =
                     InspectCachedCoff(k_KeyStr, m_Artifacts.m_Objects[k_I], k_ObjectSizeLimit, false, cand.m_Symbols);
@@ -187,6 +215,10 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                     if (k < k_VendorStart)
                     {
                         const size_t k_CguI = candCguIdx[k];
+                        if (candidates[k].m_Kind == DevDepsCandidate::Kind::DepCgu)
+                        {
+                            keyIn.m_HasDepPackages = true;
+                        }
                         keyIn.m_StdMembers.push_back(StdBundleMember{
                             m_Artifacts.m_Keys[k_CguI], m_Artifacts.m_Digests[k_CguI], m_Artifacts.m_Objects[k_CguI]});
                     }

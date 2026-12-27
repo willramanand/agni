@@ -30,6 +30,7 @@
 #include "model/Function.hpp"
 #include "model/Interface.hpp"
 #include "model/Program.hpp"
+#include "model/TestFilter.hpp"
 #include "model/SurfaceHash.hpp"
 #include "model/Unit.hpp"
 #include "partition/CrossUnit.hpp"
@@ -320,6 +321,10 @@ void HashCguKeyBase(Hasher& base, const CguKeyContext& context, const Partition&
     // holding copies.
     HashField(base, cgus.m_InstancesOwned ? "instances=owned" : "instances=copies");
     HashField(base, cgus.m_CrossUnitInline ? "cross_unit=1" : "cross_unit=0");
+    if (cgus.m_CrossUnitInline && cgus.m_CrossUnitBudget.m_ExplicitInlineOnly)
+    {
+        HashField(base, "explicit_inline_only=1");
+    }
     HashField(base, cgus.m_ReachabilityPruned ? "reach=1" : "reach=0");
 }
 
@@ -358,6 +363,11 @@ void HashEntryMetadata(Hasher& hasher, const CguKeyContext& context, const Progr
     {
         const auto& root = *program.m_Units[0];
         HashField(hasher, context.m_BenchBuild ? "entry-benches" : "entry-tests");
+        if (context.m_TestBuild && !context.m_TestFilter.empty())
+        {
+            HashPrefixedField(hasher, "test-filter=", context.m_TestFilter);
+        }
+        size_t filteredOut = 0;
         for (const auto& unit : program.m_Units)
         {
             if (unit->m_ShippedStd || unit->m_PackageId != root.m_PackageId)
@@ -368,6 +378,11 @@ void HashEntryMetadata(Hasher& hasher, const CguKeyContext& context, const Progr
             {
                 if (context.m_TestBuild && f.m_Test)
                 {
+                    if (!UnitTestMatchesFilter(*unit, f, context.m_TestFilter))
+                    {
+                        ++filteredOut;
+                        continue;
+                    }
                     HashField(hasher, "t");
                     HashField(hasher, unit->m_Module.m_Name);
                     HashField(hasher, f.m_LinkName);
@@ -382,12 +397,21 @@ void HashEntryMetadata(Hasher& hasher, const CguKeyContext& context, const Progr
                 }
                 else if ((context.m_TestBuild || context.m_BenchBuild) && f.m_Bench)
                 {
+                    if (context.m_TestBuild && !UnitTestMatchesFilter(*unit, f, context.m_TestFilter))
+                    {
+                        ++filteredOut;
+                        continue;
+                    }
                     HashField(hasher, "b");
                     HashField(hasher, unit->m_Module.m_Name);
                     HashField(hasher, f.m_LinkName);
                     HashField(hasher, f.m_TestName);
                 }
             }
+        }
+        if (context.m_TestBuild && filteredOut > 0)
+        {
+            HashCountField(hasher, "filtered-out=", filteredOut);
         }
     }
     else if (context.m_Library.empty())

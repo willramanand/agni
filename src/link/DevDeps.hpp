@@ -38,6 +38,8 @@ struct DevDepsKeyInput
     std::vector<StdBundleMember> m_StdMembers;
     std::vector<DevDepsVendorMember> m_VendorMembers;
     bool m_IncludeRuntime = false;
+    int m_OptLevel = 0;
+    bool m_HasDepPackages = false;
 };
 
 struct DevDepsMeta

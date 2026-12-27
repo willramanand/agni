@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,9 @@ struct Dependency
     bool m_DefaultFeatures = true;
     bool m_IsGitSource = false;
     bool m_IsRegistrySource = false;
+    // Dev/O1 `--dev-shared-deps` per-dependency opt-in/opt-out (`shared = true|false`).
+    // Build-time link preference only; never part of dependency resolution or lockfile.
+    std::optional<bool> m_Shared = std::nullopt;
 };
 
 struct ProjectInputs;

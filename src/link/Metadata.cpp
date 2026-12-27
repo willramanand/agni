@@ -164,6 +164,10 @@ auto DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) -> Digest
     k_PushField(input.m_RuntimeFp);
     k_PushField(input.m_Int128Fp);
     k_PushField(input.m_IncludeRuntime ? "rt=1" : "rt=0");
+    if (input.m_OptLevel != 0)
+    {
+        k_PushField("opt=" + std::to_string(input.m_OptLevel));
+    }
 
     std::vector<std::string> sysSorted = input.m_SystemLinks;
     LinkInternal::SortUniqueStrings(sysSorted);

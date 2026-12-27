@@ -88,13 +88,16 @@ auto TryPlanPartition(Program& program, int optLevel, const ReachabilityOptions&
         g_ActiveWork ? InstanceCounters{&g_ActiveWork->m_User, &g_ActiveWork->m_Standard} : InstanceCounters{};
     const bool k_Optimize = optLevel > 0;
     const bool k_WholeProgram = k_Optimize && GetO2Cgus() == O2Cgus::Whole;
-    const bool k_CrossUnit = optLevel >= 2 && GetO2Cgus() == O2Cgus::Module;
+    const bool k_ExplicitInlineOnly =
+        optLevel == 1 && reachOpts.m_ExplicitInlineCrossUnit && GetO2Cgus() == O2Cgus::Module;
+    const bool k_CrossUnit = (optLevel >= 2 && GetO2Cgus() == O2Cgus::Module) || k_ExplicitInlineOnly;
     const auto k_Strategy = k_WholeProgram ? PartitionStrategy::WholeProgram
                             : k_CrossUnit  ? PartitionStrategy::CrossUnit
                                            : PartitionStrategy::PerUnit;
     Partition result;
     const auto k_Placement = k_WholeProgram ? InstancePlacement::Copies : GetInstancePlacement();
     InitializePartition(program, result, k_Strategy, k_Placement);
+    result.m_CrossUnitBudget.m_ExplicitInlineOnly = k_ExplicitInlineOnly;
 
     const auto k_HasUnitError = [&]
     {
@@ -158,6 +161,7 @@ auto TryPlanPartition(Program& program, int optLevel, const ReachabilityOptions&
                             std::cerr << "[partition-memo] invalid_or_tampered\n";
                         }
                         DiscardPartitionReplay(program, result, k_Strategy, k_Placement);
+                        result.m_CrossUnitBudget.m_ExplicitInlineOnly = k_ExplicitInlineOnly;
                     }
                     else
                     {
@@ -209,6 +213,7 @@ auto TryPlanPartition(Program& program, int optLevel, const ReachabilityOptions&
                             }
                         }
                         DiscardPartitionReplay(program, result, k_Strategy, k_Placement);
+                        result.m_CrossUnitBudget.m_ExplicitInlineOnly = k_ExplicitInlineOnly;
                     }
                 }
             }

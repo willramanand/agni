@@ -52,6 +52,7 @@ struct CompileTask
     const Project::FeatureSets& m_ActiveFeatures;
     std::filesystem::path m_Destination;
     CompileKind m_Kind = CompileKind::Program;
+    std::string m_TestFilter = {};
     bool m_SuppressTtyProgress = false;
     std::uint32_t m_DaemonPoolSlot = 0;
     bool m_SkipRun = false;
@@ -88,6 +89,6 @@ struct ProjectBuild
     // workers use Compile directly and return their individual results.
     [[nodiscard]]
     auto CompilePrimary(ProjectReport& report, const Project::FeatureSets& features, std::filesystem::path destination,
-                        CompileKind kind) const -> std::expected<int, Project::Error>;
+                        CompileKind kind, std::string testFilter = {}) const -> std::expected<int, Project::Error>;
 };
 } // namespace Agni::Cli

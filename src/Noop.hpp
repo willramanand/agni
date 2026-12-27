@@ -314,6 +314,8 @@ struct NoopRequest
     std::string m_Backend;
     // Phase 8B: `--dev-shared-deps` (pre-linked cached dynamic dev dependencies).
     bool m_DevSharedDeps = false;
+    std::vector<std::string> m_SharedDepPackages;
+    std::string m_TestFilter;
 };
 // RF2.a2 / RF2.b1: the sanitize-key part of a library build, the same in the compiler and the
 // driver's in-process check: `library=<kind>`, then ` header=<path>` when a header is emitted.

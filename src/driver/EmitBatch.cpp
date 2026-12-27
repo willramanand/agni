@@ -256,6 +256,7 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         m_FilePlan.m_Fuzzer ? FuzzTargetFunction(m_Program, fileRequest.m_FuzzTarget)->m_LinkName : std::string(),
         m_FilePlan.m_UnsafeChecks,
         fileRequest.m_TestBuild,
+        fileRequest.m_TestFilter,
         fileRequest.m_BenchBuild,
         (fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable") &&
             std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",

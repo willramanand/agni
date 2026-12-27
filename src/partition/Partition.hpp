@@ -57,6 +57,10 @@ struct CrossUnitInlineBudget
     size_t m_StdMaxDepth = 6;               // transitive copy depth into stdlib
     size_t m_DepMaxDepth = 3;               // transitive copy depth into dependencies
     size_t m_RootMaxDepth = 3;              // transitive copy depth into root-package modules
+    // O1 `--dev-shared-deps` border mode: copy only `@codegen::inline`/`always`
+    // and small generic instances so hot helpers inline across shared-dep DLLs
+    // without O2's broad cross-unit copy fanout.
+    bool m_ExplicitInlineOnly = false;
     [[nodiscard]]
     constexpr auto CalleeMaxBytes(CopyOrigin origin) const noexcept -> size_t
     {
