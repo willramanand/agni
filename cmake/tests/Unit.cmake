@@ -964,10 +964,33 @@ add_executable(agni-capture-tests tests/ProcessCaptureTests.cpp)
 target_link_libraries(agni-capture-tests PRIVATE agni_platform)
 agni_host_core(agni-capture-tests)
 add_test(NAME process-capture COMMAND agni-capture-tests)
+# Test-Perf P03-P04: frontend-only in-process compiler test session and persistent worker (no LLVM).
+add_executable(agni-test-session-tests
+  tests/support/CompilerTestSessionTests.cpp
+  tests/support/CompilerTestSession.cpp)
+target_include_directories(agni-test-session-tests PRIVATE src tests/support)
+target_link_libraries(agni-test-session-tests PRIVATE agni_frontend)
+agni_host_core(agni-test-session-tests)
+if(WIN32)
+  target_link_options(agni-test-session-tests PRIVATE "LINKER:/STACK:8388608")
+endif()
+add_test(NAME test-session-in-process COMMAND agni-test-session-tests)
+set_tests_properties(test-session-in-process PROPERTIES LABELS fast)
+
+add_executable(agni-test-worker
+  tests/support/TestWorkerMain.cpp
+  tests/support/CompilerTestSession.cpp)
+target_include_directories(agni-test-worker PRIVATE src tests/support)
+target_link_libraries(agni-test-worker PRIVATE agni_frontend agni_json_escape)
+agni_host_core(agni-test-worker)
+if(WIN32)
+  target_link_options(agni-test-worker PRIVATE "LINKER:/STACK:8388608")
+endif()
+
 if(WIN32 AND NOT AGNI_FUZZ)
   # Each executable running frontend code reserves the 8 MiB main stack (src/Stack.hpp).
   set(AGNI_STACK_CHECKED agni_bootstrap agni agni-fuzz-formatter-inject agni-type-tests agni-target-tests
-      agni-summary-tests agni-panic-graph-tests agni-verdict-dependency-tests agni-p05-generics-tests agni-p07-lowering-query-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-daemon-budget-tests agni-program-tables-tests agni-snapshot-format-tests agni-p06-snapshot-dag-tests
+      agni-summary-tests agni-panic-graph-tests agni-verdict-dependency-tests agni-p05-generics-tests agni-p07-lowering-query-tests agni-stdlib-eligibility-tests agni-daemon-cache-tests agni-daemon-budget-tests agni-program-tables-tests agni-snapshot-format-tests agni-p06-snapshot-dag-tests agni-test-session-tests agni-test-worker
       agni-syntax-codec-wire-tests agni-ast-codec-tests agni-ir-failure-tests agni-lowering-tests agni-ir-builder-tests agni-llvm-smoke agni-llvm-sink-tests agni-layout-probe)
   foreach(stage IN LISTS AGNI_FUZZ_STAGES)
     list(APPEND AGNI_STACK_CHECKED agni-fuzz-${stage})

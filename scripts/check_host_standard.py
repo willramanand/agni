@@ -1777,6 +1777,12 @@ MODULES = {
         'SourceFileTests.cpp': 'cpp_test',
         'SpanTests.cpp': 'cpp_test',
     },
+    'tests/support': {
+        'CompilerTestSession.cpp': 'cpp_source',
+        'CompilerTestSession.hpp': 'cpp_header',
+        'CompilerTestSessionTests.cpp': 'cpp_test',
+        'TestWorkerMain.cpp': 'cpp_source',
+    },
     'tests/syntax': {
         'AnnotationsTests.cpp': 'cpp_test',
         'LexProbeTests.cpp': 'cpp_test',

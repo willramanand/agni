@@ -164,3 +164,12 @@ set_tests_properties(tp01-scheduling PROPERTIES LABELS fast TIMEOUT 120 ENVIRONM
 add_test(NAME tp02-corpus-runners COMMAND "${Python3_EXECUTABLE}" -I
   "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp02_corpus_runners.py")
 set_tests_properties(tp02-corpus-runners PROPERTIES LABELS fast TIMEOUT 180 ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME tp03-in-process COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp03_in_process.py")
+set_tests_properties(tp03-in-process PROPERTIES LABELS fast TIMEOUT 120 ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME tp04-workers COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp04_workers.py")
+set_tests_properties(tp04-workers PROPERTIES LABELS fast TIMEOUT 180 ENVIRONMENT "AGNI_BUILD_DIR=${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME tp05-fixtures COMMAND "${Python3_EXECUTABLE}" -I
+  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tp05_fixtures.py")
+set_tests_properties(tp05-fixtures PROPERTIES LABELS fast TIMEOUT 120)
