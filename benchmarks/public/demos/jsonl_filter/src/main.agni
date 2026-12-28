@@ -1,0 +1,38 @@
+module main;
+
+import lib;
+import std::env;
+import std::fs;
+import std::io::stdio as io;
+import std::string::String;
+
+fn main(): i32 {
+    let argv = env::args();
+    var path = String::from("data/sample.jsonl");
+    if (argv.len() >= 2) {
+        path = argv[1].to_string_lossy();
+    }
+    let content = match fs::read_to_string(path.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            discard io::eprintln($"ERROR: failed to read input file: {path.view()}");
+            return 2;
+        },
+    };
+    match lib::filter_jsonl(content.view(), 200) {
+        ok(matched) => {
+            discard io::println($"MATCHED_COUNT={matched.len()}");
+            var i: usize = 0;
+            while (i < matched.len()) {
+                let r = matched[i];
+                discard io::println($"RECORD:id={r.id}:status={r.status}:latency_ms={r.latency_ms}");
+                i += 1;
+            }
+            return 0;
+        },
+        err(pe) => {
+            discard io::eprintln($"JSONL_PARSE_ERROR:line={pe.line}:{pe.message.view()}");
+            return 1;
+        },
+    }
+}

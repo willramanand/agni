@@ -1,0 +1,4 @@
+[package]
+name = "demo_jsonl_filter"
+version = "0.1.0"
+license = "MIT"

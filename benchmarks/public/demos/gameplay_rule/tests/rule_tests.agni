@@ -1,0 +1,26 @@
+module rule_tests;
+
+import rule;
+
+fn main(): i32 {
+    let s0 = rule::SceneState {
+        layout_version: rule::STATE_LAYOUT_VERSION,
+        tick: 0,
+        energy: 97,
+    };
+    let s1 = match rule::step_scene(s0, rule::STATE_LAYOUT_VERSION) {
+        ok(v) => v,
+        err(_e) => {
+            assert(false, "compatible layout must succeed");
+            return 1;
+        },
+    };
+    assert(s1.tick == 1 && s1.energy == 100, "regen clamped at 100");
+
+    let refused = match rule::step_scene(s0, rule::STATE_LAYOUT_VERSION + 1) {
+        ok(_v) => false,
+        err(_e) => true,
+    };
+    assert(refused, "incompatible layout must be refused");
+    return 0;
+}

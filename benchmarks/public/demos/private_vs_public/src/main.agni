@@ -1,0 +1,10 @@
+module main;
+
+import pricing;
+import std::io::stdio as io;
+
+fn main(): i32 {
+    let q = pricing::compute_quote(10000);
+    discard io::println($"QUOTE:subtotal={q.subtotal_cents}:total={q.total_cents}");
+    return 0;
+}

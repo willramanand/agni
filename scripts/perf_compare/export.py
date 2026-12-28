@@ -112,12 +112,24 @@ def export_public_bundle(
 
     sanitized_tools: dict[str, Any] = {}
     for name, info in sorted(raw_manifest.get("tools", {}).items()):
+        raw_caps = info.get("capabilities", {})
+        sanitized_caps: dict[str, Any] = {}
+        if isinstance(raw_caps, dict):
+            for ck, cv in sorted(raw_caps.items()):
+                if isinstance(cv, (bool, int, float)) or cv is None:
+                    sanitized_caps[ck] = cv
+                elif isinstance(cv, str):
+                    # Preserve non-path labels/modes; replace host filesystem paths with boolean presence.
+                    if _PRIVATE_PATH_RE.search(cv) or "\\" in cv or "/" in cv:
+                        sanitized_caps[ck] = True
+                    else:
+                        sanitized_caps[ck] = cv
         sanitized_tools[name] = {
             "tool": info.get("tool", name),
             "status": info.get("status", "unknown"),
             "reason": info.get("reason", ""),
             "revision": info.get("revision", "unknown"),
-            "capabilities": info.get("capabilities", {}),
+            "capabilities": sanitized_caps,
         }
 
     pub_manifest = {

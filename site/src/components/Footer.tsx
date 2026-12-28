@@ -51,6 +51,9 @@ export function Footer() {
           <Link to="/releases" className="hover:text-text-primary transition">
             Releases
           </Link>
+          <Link to="/benchmarks" className="hover:text-text-primary transition">
+            Benchmarks
+          </Link>
           <Link to="/support" className="hover:text-text-primary transition">
             Support
           </Link>

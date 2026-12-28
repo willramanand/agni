@@ -10,6 +10,7 @@ import { CURATED_EXAMPLES, LEGACY_EXAMPLE_ALIASES } from "../src/data/examples.t
 import { ECOSYSTEM_GUIDES } from "../src/data/ecosystem.ts";
 import { RELEASES } from "../src/data/releases.ts";
 import { RELEASE_SNAPSHOTS } from "../src/generated/release-snapshots.ts";
+import { PUBLIC_BENCHMARKS } from "../src/generated/benchmarks-data.ts";
 
 const SITE_ORIGIN = "https://agnilang.org";
 const GITHUB_BLOB_BASE = "https://github.com/willramanand/agni/blob/main/";
@@ -252,6 +253,26 @@ const FIXED_PAGES = [
     heading: "Agni Releases",
     index: true,
   },
+  {
+    path: "/benchmarks",
+    kind: "hub",
+    sourceKey: "fixed:benchmarks",
+    title: "Agni Benchmarks & Reproducible Demonstrations",
+    description:
+      "Sanitized paired A/B and A/A compile-time measurements, toolchain disclosures, and reproducible Agni demonstrations.",
+    heading: "Agni Benchmarks & Reproducible Demonstrations",
+    index: true,
+  },
+  {
+    path: "/benchmarks/methodology",
+    kind: "guide",
+    sourceKey: "fixed:benchmarks-methodology",
+    title: "Benchmark Methodology & Proof Modes — Agni",
+    description:
+      "How Agni measures compile latency, separates checked and unchecked proof modes, and validates sanitized public datasets.",
+    heading: "Benchmark Methodology & Proof Modes",
+    index: true,
+  },
 ];
 
 const pages = [];
@@ -407,6 +428,26 @@ for (const g of ECOSYSTEM_GUIDES) {
       { label: "Agni", path: "/" },
       { label: "Ecosystem", path: "/ecosystem" },
       { label: g.name, path: routePath },
+    ],
+  });
+}
+
+for (const r of PUBLIC_BENCHMARKS.runs) {
+  const routePath = `/benchmarks/runs/${r.id}`;
+  pages.push({
+    path: routePath,
+    kind: "guide",
+    sourceKey: `benchmark-run:${r.id}`,
+    fileKey: fileKeyForPath(routePath),
+    title: `${r.title} — Agni Benchmarks`,
+    description: truncateAtBoundary(r.notes || `Measured Agni benchmark run ${r.id}.`, 160),
+    heading: `Benchmark Run · ${r.id}`,
+    parentPath: "/benchmarks",
+    index: true,
+    breadcrumbs: [
+      { label: "Agni", path: "/" },
+      { label: "Benchmarks", path: "/benchmarks" },
+      { label: r.id, path: routePath },
     ],
   });
 }

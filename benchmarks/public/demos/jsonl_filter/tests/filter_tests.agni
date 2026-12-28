@@ -1,0 +1,23 @@
+module filter_tests;
+
+import lib;
+
+fn main(): i32 {
+    let valid = "{\"id\": 1, \"status\": 200, \"latency_ms\": 42}\n{\"id\": 2, \"status\": 503, \"latency_ms\": 110}\n{\"id\": 3, \"status\": 200, \"latency_ms\": 275}\n";
+    let res = match lib::filter_jsonl(valid, 200) {
+        ok(v) => move v,
+        err(_e) => {
+            assert(false, "valid jsonl must parse");
+            return 1;
+        },
+    };
+    assert(res.len() == 2 && res[0].id == 2 && res[1].id == 3, "expected ids 2 and 3");
+
+    let bad = "{\"id\": 1, \"status\": 200, \"latency_ms\": 42}\nnot-json\n";
+    let err_line: usize = match lib::filter_jsonl(bad, 200) {
+        ok(_v) => 0,
+        err(e) => e.line,
+    };
+    assert(err_line == 2, "malformed row must report line 2");
+    return 0;
+}

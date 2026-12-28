@@ -1,0 +1,29 @@
+module rule;
+
+// Clean-room gameplay rule fixture (restart-path demonstration; package hot reload is pending).
+pub const STATE_LAYOUT_VERSION: u32 = 1;
+
+pub struct SceneState: Copy {
+    pub layout_version: u32;
+    pub tick: u64;
+    pub energy: i32;
+}
+
+// Editable gameplay rule constant.
+pub fn regen_per_tick(): i32 {
+    return 5;
+}
+
+pub fn step_scene(state: SceneState, expected_layout: u32): SceneState fails i32 {
+    if (state.layout_version != expected_layout) {
+        // Incompatible state layout refuses in-place rule swap and requires a clean restart.
+        return err(-1);
+    }
+    var next_energy = state.energy + regen_per_tick();
+    if (next_energy > 100) { next_energy = 100; }
+    return ok(SceneState {
+        layout_version: state.layout_version,
+        tick: state.tick + 1,
+        energy: next_energy,
+    });
+}

@@ -1,0 +1,75 @@
+{
+  "schema": "agni-public-demos/1",
+  "generated_utc": "2026-12-28T00:00:00Z",
+  "toolchain_version": "0.17.1",
+  "license": "MIT",
+  "demos": [
+    {
+      "id": "jsonl-filter",
+      "title": "Cord-style JSON-lines filter (clean-room)",
+      "origin": "clean-room public fixture using Agni stdlib",
+      "path": "benchmarks/public/demos/jsonl_filter",
+      "license": "MIT",
+      "commands": {
+        "test": "agni test",
+        "run_valid": "agni run -- data/sample.jsonl",
+        "run_malformed": "agni run -- data/malformed.jsonl"
+      },
+      "expected": {
+        "valid_exit": 0,
+        "valid_stdout_contains": [
+          "MATCHED_COUNT=2",
+          "RECORD:id=2:status=503:latency_ms=110",
+          "RECORD:id=3:status=200:latency_ms=275"
+        ],
+        "malformed_exit": 1,
+        "malformed_stderr_contains": [
+          "JSONL_PARSE_ERROR:line=2:"
+        ]
+      }
+    },
+    {
+      "id": "private-vs-public",
+      "title": "Private body edit vs public type & property shrinking",
+      "origin": "clean-room public fixture using Agni stdlib + std::test::property",
+      "path": "benchmarks/public/demos/private_vs_public",
+      "license": "MIT",
+      "commands": {
+        "test": "agni test",
+        "run": "agni run"
+      },
+      "expected": {
+        "run_exit": 0,
+        "run_stdout_contains": [
+          "QUOTE:subtotal=10000:total=10825"
+        ],
+        "test_stdout_contains": [
+          "SHRINK_WITNESS:"
+        ]
+      }
+    },
+    {
+      "id": "gameplay-rule",
+      "title": "Kiln-style gameplay rule & layout guard (clean-room restart path)",
+      "origin": "clean-room public fixture (restart path; package hot reload pending qualification)",
+      "reload_disclosure": "Measures and demonstrates the checked restart path with explicit layout-version refusal. Live package hot reload is pending separate qualification.",
+      "path": "benchmarks/public/demos/gameplay_rule",
+      "license": "MIT",
+      "commands": {
+        "test": "agni test",
+        "run_compatible": "agni run",
+        "run_incompatible": "agni run -- --incompatible-layout"
+      },
+      "expected": {
+        "compatible_exit": 0,
+        "compatible_stdout_contains": [
+          "SCENE_OK:mode=restart-path:layout=1:tick=11:energy=45"
+        ],
+        "incompatible_exit": 3,
+        "incompatible_stderr_contains": [
+          "LAYOUT_REFUSED:scene_layout=1:expected=2:action=restart-required"
+        ]
+      }
+    }
+  ]
+}

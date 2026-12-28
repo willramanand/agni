@@ -1,0 +1,41 @@
+module pricing_tests;
+
+import pricing;
+import std::io::stdio as io;
+import std::test::property as prop;
+
+fn prop_non_negative_total(v: i64): prop::Outcome {
+    var x = v;
+    if (x == -9223372036854775807 - 1) { x = 0; }
+    if (x < 0) { x = -x; }
+    if (x > 1000000000) { x = x % 1000000000; }
+    let q = pricing::compute_quote(x);
+    if (q.total_cents < q.subtotal_cents) {
+        return prop::fail("total_lt_subtotal");
+    }
+    return prop::pass();
+}
+
+fn prop_demo_shrinking(v: i64): prop::Outcome {
+    if (v >= 500) {
+        return prop::fail("threshold_500");
+    }
+    return prop::pass();
+}
+
+fn main(): i32 {
+    let q = pricing::compute_quote(10000);
+    assert(q.total_cents == 10825, "10000 cents + 8.25% tax = 10825");
+
+    var cfg = prop::Config::default();
+    cfg.seed = 42;
+    cfg.cases = 200;
+    let ok_rep = prop::check_i64(&cfg, "pricing", "non_negative_total", prop_non_negative_total);
+    assert(ok_rep.passed, "pricing non-negative total invariant");
+
+    // Demonstrate deterministic shrinking on a seeded failure without failing the test run.
+    let shrink_rep = prop::check_i64(&cfg, "pricing", "demo_shrink", prop_demo_shrinking);
+    assert(!shrink_rep.passed && shrink_rep.minimized_encoded.view() == "500", "shrunk counterexample must hit exact boundary 500");
+    discard io::println($"SHRINK_WITNESS:initial={shrink_rep.original_encoded.view()}:shrunk={shrink_rep.minimized_encoded.view()}:steps={shrink_rep.shrink_attempts}");
+    return 0;
+}

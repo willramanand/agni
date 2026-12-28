@@ -26,6 +26,12 @@ import {
 } from "../src/generated/release-snapshots.ts";
 import { ROUTE_REDIRECTS } from "../src/generated/route-inventory.ts";
 import { ROUTE_META } from "../src/generated/route-meta.ts";
+import { PUBLIC_BENCHMARKS } from "../src/generated/benchmarks-data.ts";
+import {
+  isDatasetStale,
+  scanBenchmarksForLeaks,
+  validateBenchmarkPayload,
+} from "../src/lib/benchmarks-validation.ts";
 import { TOUR_MANIFEST } from "../src/generated/tour-manifest.ts";
 import { REPO_EXAMPLES, REPO_EXAMPLE_CATEGORIES } from "../src/generated/repo-examples.ts";
 import { CURATED_EXAMPLES, EXAMPLE_BY_SLUG, resolveExample } from "../src/data/examples.ts";
@@ -741,5 +747,45 @@ describe("Language Tour, Manual alias & repo-backed concise examples", () => {
     assert.match(src, /\\\.\\\.\\\/tour/);
     const tourSrc = fs.readFileSync(path.join(siteRoot, "src", "pages", "TourPage.tsx"), "utf8");
     assert.match(tourSrc, /basePath="\/tour"/);
+  });
+});
+
+describe("I09 public benchmarks manifest & redaction gates", () => {
+  test("generated PUBLIC_BENCHMARKS passes schema, leak scan, and route inventory checks", () => {
+    assert.deepEqual(validateBenchmarkPayload(PUBLIC_BENCHMARKS), []);
+    assert.deepEqual(scanBenchmarksForLeaks(PUBLIC_BENCHMARKS), []);
+    assert.ok(ROUTE_META["/benchmarks"], "missing /benchmarks route meta");
+    assert.ok(ROUTE_META["/benchmarks/methodology"], "missing /benchmarks/methodology route meta");
+    for (const run of PUBLIC_BENCHMARKS.runs) {
+      assert.ok(ROUTE_META[`/benchmarks/runs/${run.id}`], `missing route meta for run ${run.id}`);
+    }
+  });
+
+  test("rejects corrupted schema, duplicate run IDs, unsupported profile, and private-path canary", () => {
+    const cloned = structuredClone(PUBLIC_BENCHMARKS);
+    cloned.schema = "broken/0";
+    assert.ok(validateBenchmarkPayload(cloned).some((e) => e.includes("unsupported schema")));
+
+    const dup = structuredClone(PUBLIC_BENCHMARKS);
+    dup.runs.push(structuredClone(dup.runs[0]));
+    assert.ok(validateBenchmarkPayload(dup).some((e) => e.includes("duplicate run id")));
+
+    const badProfile = structuredClone(PUBLIC_BENCHMARKS);
+    badProfile.runs[0].groups[0].profile = "O99-invalid";
+    assert.ok(validateBenchmarkPayload(badProfile).some((e) => e.includes("unsupported profile")));
+
+    const canary = structuredClone(PUBLIC_BENCHMARKS);
+    canary.runs[0].notes = "leaked C:\\Users\\secretuser\\private\\repo";
+    assert.ok(validateBenchmarkPayload(canary).some((e) => e.includes("private absolute user path")));
+
+    const xss = structuredClone(PUBLIC_BENCHMARKS);
+    xss.runs[0].notes = "<script>alert(1)</script>";
+    assert.ok(validateBenchmarkPayload(xss).some((e) => e.includes("unsafe HTML/script")));
+  });
+
+  test("flags datasets older than 90 days as stale", () => {
+    const now = new Date("2027-06-01T00:00:00Z");
+    assert.equal(isDatasetStale("2026-12-28T00:00:00Z", now), true);
+    assert.equal(isDatasetStale("2027-05-01T00:00:00Z", now), false);
   });
 });

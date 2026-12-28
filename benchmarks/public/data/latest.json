@@ -1,0 +1,51 @@
+{
+  "schema": "agni-public-benchmarks-index/1",
+  "updated_utc": "2026-12-28T00:00:00Z",
+  "toolchain_version": "0.17.1",
+  "latest_run_id": "2026-12-28-ab-flat25-i02",
+  "runs": [
+    {
+      "id": "2026-12-28-ab-flat25-i02",
+      "title": "I02 paired A/B: warm edit-to-executable (flat-25, dev O0, Windows x64)",
+      "kind": "paired-ab",
+      "status": "accepted-lab-series",
+      "dir": "runs/2026-12-28-ab-flat25-i02",
+      "notes": "Paired warm-disk dev O0 edit-to-executable comparison (baseline v0.17.1 vs candidate with AGNI_INTERNAL_BUILD_FN_REUSE=use). Synthetic lab workload; opt-in feature."
+    },
+    {
+      "id": "2026-12-28-aa-flat25-build",
+      "title": "I01 A/A repeatability control: warm edit-to-executable (flat-25, dev O0, Windows x64)",
+      "kind": "aa-control",
+      "status": "accepted-lab-series",
+      "dir": "runs/2026-12-28-aa-flat25-build",
+      "notes": "Identical baseline binary in both arms across 2 sessions (20 complete pairs) verifying <=3% repeatability drift (measured 2.26%)."
+    }
+  ],
+  "tool_disclosures": [
+    {
+      "tool": "agni",
+      "status": "available",
+      "notes": "Measured on pinned Windows x64 host; checked arithmetic & bounds enabled."
+    },
+    {
+      "tool": "cpp",
+      "status": "available",
+      "notes": "Clang 23.1.1 + Ninja available on host; unchecked C++ reference mode disclosed separately."
+    },
+    {
+      "tool": "rust",
+      "status": "available",
+      "notes": "rustc 1.99.1 + cargo available on host; dev profile checks overflow."
+    },
+    {
+      "tool": "blood",
+      "status": "unavailable",
+      "notes": "Binary not installed on host; omitted rather than estimated or faked."
+    },
+    {
+      "tool": "rattle",
+      "status": "unsupported-host",
+      "notes": "Linux-only toolchain; unsupported on Windows x64 host and omitted from Windows comparisons."
+    }
+  ]
+}

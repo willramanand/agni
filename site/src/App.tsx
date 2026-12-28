@@ -7,6 +7,8 @@ import { SearchModal } from "./components/SearchModal.tsx";
 import { ThemeProvider } from "./context/ThemeContext.tsx";
 import { InitialDataProvider, type InitialRouteData } from "./lib/initial-data.tsx";
 import { applyDocumentHead, buildPageHead } from "./lib/seo.ts";
+import { BenchmarksMethodologyPage } from "./pages/BenchmarksMethodologyPage.tsx";
+import { BenchmarksPage } from "./pages/BenchmarksPage.tsx";
 import { DocsPage } from "./pages/DocsPage.tsx";
 import { EcosystemPage } from "./pages/EcosystemPage.tsx";
 import { ErrorsPage } from "./pages/ErrorsPage.tsx";
@@ -106,6 +108,9 @@ export function AppShell() {
             <Route path="/examples/:slug" element={<ExamplesPage />} />
             <Route path="/releases" element={<ReleasesPage />} />
             <Route path="/releases/:version" element={<ReleasesPage />} />
+            <Route path="/benchmarks" element={<BenchmarksPage />} />
+            <Route path="/benchmarks/methodology" element={<BenchmarksMethodologyPage />} />
+            <Route path="/benchmarks/runs/:runId" element={<BenchmarksPage />} />
             <Route path="/support" element={<SupportPage />} />
             <Route path="/learn" element={<LearnPage />} />
             <Route path="/play" element={<PlayPage />} />
