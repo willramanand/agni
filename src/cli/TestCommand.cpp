@@ -33,6 +33,7 @@
 #include "cli/Relay.hpp"
 #include "cli/SymbolizeSupport.hpp"
 #include "cli/TestBundle.hpp"
+#include "cli/TestImpact.hpp"
 #include "cli/TestInputs.hpp"
 #include "cli/UnitTestRunner.hpp"
 #include "Daemon.hpp"
@@ -525,10 +526,15 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     const std::string k_ConfigKey = ConfigKeyForLedger(projectBuild);
     const Fs::path k_LedgerPath = root / ".agni" / "test-failures.v1";
     const Fs::path k_BaselinePath = root / ".agni" / "test-affected-baseline.v1";
+    const Fs::path k_ImpactGraphPath = root / ".agni" / "test-impact-graph.v1";
+    const std::string k_PackageName =
+        report.m_Graph ? report.m_Graph->m_Packages.at(report.m_Graph->m_Entry).m_Name : std::string{};
+    const auto k_StartSnapOpt = SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr);
 
     std::optional<std::set<std::string>> allowedUnitIds;
     std::optional<std::set<std::string>> allowedProgramRels;
     std::string selectionReason = "full";
+    std::optional<TestImpactSelection> impactSelection;
 
     if (options.m_Test.m_Failed)
     {
@@ -580,19 +586,62 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     else if (options.m_Test.m_Affected)
     {
         std::map<std::string, std::string> prevSnap;
-        const auto k_CurrSnapOpt = SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr);
-        if (!k_CurrSnapOpt || !LoadAffectedBaseline(k_BaselinePath, k_ConfigKey, prevSnap))
+        const auto& currSnapOpt = k_StartSnapOpt;
+        const auto k_PrevImpactGraph = LoadTestImpactGraph(k_ImpactGraphPath, k_ConfigKey);
+        const auto k_PriorLedger = LoadFailureLedger(k_LedgerPath, k_ConfigKey);
+        if (!currSnapOpt || !LoadAffectedBaseline(k_BaselinePath, k_ConfigKey, prevSnap))
         {
             if (!report.m_Json)
             {
                 std::cerr << Agni::k_ToolName
                           << ": note: --affected has no compatible green baseline; falling back to full suite\n";
             }
-            selectionReason = k_CurrSnapOpt ? "affected_fallback_no_baseline" : "affected_fallback_incomplete_snapshot";
+            selectionReason = currSnapOpt ? "affected_fallback_no_baseline" : "affected_fallback_incomplete_snapshot";
+            TestImpactSelection fallbackSel;
+            fallbackSel.m_FallbackFull = true;
+            fallbackSel.m_FallbackReason = currSnapOpt ? "no_valid_baseline" : "incomplete_graph";
+            fallbackSel.m_SelectionReason = selectionReason;
+            fallbackSel.m_ScopeStatus = "fallback_full";
+            impactSelection = std::move(fallbackSel);
+        }
+        else if (k_PrevImpactGraph)
+        {
+            const auto k_CurrGraph = BuildPackageImpactGraph(root, k_ConfigKey, *currSnapOpt, k_PackageName);
+            TestImpactRequest req;
+            req.m_Previous = &*k_PrevImpactGraph;
+            req.m_Current = &k_CurrGraph;
+            req.m_ExpectedConfigKey = k_ConfigKey;
+            if (k_PriorLedger.m_Valid)
+            {
+                req.m_UnresolvedFailures = k_PriorLedger.m_FailedIds;
+            }
+            impactSelection = SelectAffectedTests(req);
+            selectionReason = impactSelection->m_SelectionReason;
+            if (!impactSelection->m_FallbackFull)
+            {
+                allowedUnitIds.emplace();
+                allowedProgramRels.emplace();
+                for (const auto& id : impactSelection->m_Selected)
+                {
+                    if (id.starts_with("unit::"))
+                    {
+                        allowedUnitIds->insert(id);
+                    }
+                    else if (id.starts_with("program::"))
+                    {
+                        allowedProgramRels->insert(id.substr(9));
+                    }
+                }
+            }
+            else if (!report.m_Json)
+            {
+                std::cerr << Agni::k_ToolName << ": note: --affected falling back to full suite ("
+                          << impactSelection->m_FallbackReason << ")\n";
+            }
         }
         else
         {
-            const auto& currSnap = *k_CurrSnapOpt;
+            const auto& currSnap = *currSnapOpt;
             std::vector<std::string> changed;
             for (const auto& [k_Path, k_Hash] : currSnap)
             {
@@ -624,7 +673,6 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
             }
             if (changed.empty())
             {
-                // Conservative: keep existing baseline intact; disclose zero detected changes.
                 allowedUnitIds.emplace();
                 allowedProgramRels.emplace();
                 selectionReason = "affected_no_changes";
@@ -637,7 +685,6 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
             }
             else
             {
-                // Source or manifest edit: run full suite conservatively so no transitive failure is missed.
                 if (!report.m_Json)
                 {
                     std::cerr
@@ -645,6 +692,27 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                         << ": note: --affected detected library/manifest edit; running full suite conservatively\n";
                 }
                 selectionReason = "affected_fallback_source_edit";
+            }
+        }
+        if (impactSelection)
+        {
+            if (options.m_Test.m_ExplainAffected && !report.m_Json)
+            {
+                std::cerr << FormatAffectedExplanation(*impactSelection);
+            }
+            if (!options.m_Test.m_ImpactReport.empty())
+            {
+                std::error_code repEc;
+                if (options.m_Test.m_ImpactReport.has_parent_path())
+                {
+                    Fs::create_directories(options.m_Test.m_ImpactReport.parent_path(), repEc);
+                }
+                const auto k_RepJson = FormatImpactReportJson(*impactSelection, k_ConfigKey);
+                if (const auto k_Wr = Agni::TryReplaceFileContents(options.m_Test.m_ImpactReport, k_RepJson); !k_Wr)
+                {
+                    std::cerr << Agni::k_ToolName << ": warning: failed to write impact report: " << k_Wr.error()
+                              << '\n';
+                }
             }
         }
     }
@@ -815,11 +883,28 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
                                       options.m_Test.m_IncludeTags.empty() && options.m_Test.m_ExcludeTags.empty() &&
                                       options.m_Test.m_ShardCount == 0 && !options.m_Test.m_Failed &&
                                       !options.m_Test.m_Affected;
-        if (finalCode == 0 && k_FullUnfiltered)
+        if (finalCode == 0 && k_FullUnfiltered && k_StartSnapOpt)
         {
-            if (const auto k_Snap = SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr))
+            if (const auto k_EndSnap = SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr))
             {
-                SaveAffectedBaseline(k_BaselinePath, k_ConfigKey, *k_Snap);
+                // I03.2: verify start vs end workspace inputs match (no mid-run edit drift)
+                // ignoring timings/report files if written inside the workspace.
+                bool drifted = false;
+                for (const auto& [k_P, k_H] : *k_StartSnapOpt)
+                {
+                    const auto k_It = k_EndSnap->find(k_P);
+                    if (k_It == k_EndSnap->end() || k_It->second != k_H)
+                    {
+                        drifted = true;
+                        break;
+                    }
+                }
+                if (!drifted)
+                {
+                    SaveAffectedBaseline(k_BaselinePath, k_ConfigKey, *k_EndSnap);
+                    const auto k_Graph = BuildPackageImpactGraph(root, k_ConfigKey, *k_EndSnap, k_PackageName);
+                    (void)SaveTestImpactGraph(k_ImpactGraphPath, k_Graph);
+                }
             }
         }
     };

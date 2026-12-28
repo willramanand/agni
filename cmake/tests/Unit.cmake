@@ -811,6 +811,13 @@ agni_host_core(agni-build-demand-tests)
 add_test(NAME build-demand-tests COMMAND agni-build-demand-tests)
 set_tests_properties(build-demand-tests PROPERTIES LABELS fast)
 
+add_executable(agni-test-impact-tests tests/TestImpactTests.cpp src/cli/TestImpact.cpp)
+target_link_libraries(agni-test-impact-tests PRIVATE agni_frontend agni_base agni_platform agni_blake3)
+target_include_directories(agni-test-impact-tests PRIVATE src)
+agni_host_core(agni-test-impact-tests)
+add_test(NAME test-impact-tests COMMAND agni-test-impact-tests)
+set_tests_properties(test-impact-tests PROPERTIES LABELS fast)
+
 add_executable(agni-syntax-codec-wire-tests tests/cache/SyntaxCodecWireTests.cpp)
 target_link_libraries(agni-syntax-codec-wire-tests PRIVATE agni_syntax_codec)
 if(WIN32)

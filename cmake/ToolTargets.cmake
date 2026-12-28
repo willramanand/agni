@@ -154,6 +154,7 @@ add_executable(agni src/cli/Main.cpp src/cli/DaemonCommand.cpp src/cli/Symbolize
   src/cli/BenchRunner.cpp
   src/cli/TestInputs.cpp
   src/cli/TestBundle.cpp
+  src/cli/TestImpact.cpp
   src/cli/TestCommand.cpp
   src/cli/ManifestBindings.cpp
   src/cli/CInterop.cpp

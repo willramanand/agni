@@ -420,6 +420,26 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         {
             opts.m_Test.m_Affected = true;
         }
+        else if (k_Arg == "--explain-affected")
+        {
+            opts.m_Test.m_ExplainAffected = true;
+        }
+        else if (k_Arg == "--impact-report" || k_Arg.starts_with("--impact-report="))
+        {
+            if (k_Arg == "--impact-report")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                opts.m_Test.m_ImpactReport = *k_Val;
+            }
+            else
+            {
+                opts.m_Test.m_ImpactReport = k_Arg.substr(16);
+            }
+        }
         else if (k_Arg == "--failed")
         {
             opts.m_Test.m_Failed = true;
@@ -1223,7 +1243,8 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
          report.m_Command != "test" && !k_BenchCmd && !k_Fuzz && report.m_Command != "doc") ||
         ((!m_Test.m_Jobs.empty() || !m_Test.m_Shard.empty() || !m_Test.m_Excludes.empty() ||
           !m_Test.m_IncludeTags.empty() || !m_Test.m_ExcludeTags.empty() || m_Test.m_FailFast ||
-          m_Test.m_SeparateBins || m_Test.m_List || m_Test.m_Affected || m_Test.m_Failed || m_Test.m_Watch ||
+          m_Test.m_SeparateBins || m_Test.m_List || m_Test.m_Affected || m_Test.m_ExplainAffected ||
+          !m_Test.m_ImpactReport.empty() || m_Test.m_Failed || m_Test.m_Watch ||
           m_Test.m_ProfileTests || m_Test.m_NoCache) &&
          report.m_Command != "test") ||
         (m_Build.m_ExplainCache && !k_ExecutableCommand && !k_CheckOrLint && report.m_Command != "test" &&
