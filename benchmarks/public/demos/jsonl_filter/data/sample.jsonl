@@ -1,0 +1,4 @@
+{"id": 1, "status": 200, "latency_ms": 42}
+{"id": 2, "status": 503, "latency_ms": 110}
+{"id": 3, "status": 200, "latency_ms": 275}
+{"id": 4, "status": 204, "latency_ms": 15}

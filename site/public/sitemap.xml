@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://agnilang.org/</loc></url>
+  <url><loc>https://agnilang.org/benchmarks</loc></url>
+  <url><loc>https://agnilang.org/benchmarks/methodology</loc></url>
+  <url><loc>https://agnilang.org/benchmarks/runs/2026-12-28-aa-flat25-build</loc></url>
+  <url><loc>https://agnilang.org/benchmarks/runs/2026-12-28-ab-flat25-i02</loc></url>
   <url><loc>https://agnilang.org/docs</loc></url>
   <url><loc>https://agnilang.org/docs/01-tour</loc></url>
   <url><loc>https://agnilang.org/docs/02-toolchain</loc></url>
@@ -577,6 +581,8 @@
   <url><loc>https://agnilang.org/std/term/sys_win32</loc></url>
   <url><loc>https://agnilang.org/std/term/tty</loc></url>
   <url><loc>https://agnilang.org/std/test</loc></url>
+  <url><loc>https://agnilang.org/std/test/property</loc></url>
+  <url><loc>https://agnilang.org/std/test/sim</loc></url>
   <url><loc>https://agnilang.org/std/thread</loc></url>
   <url><loc>https://agnilang.org/std/thread/config</loc></url>
   <url><loc>https://agnilang.org/std/time</loc></url>
@@ -598,6 +604,7 @@
   <url><loc>https://agnilang.org/std/toml/value</loc></url>
   <url><loc>https://agnilang.org/std/toml/writer</loc></url>
   <url><loc>https://agnilang.org/std/uuid</loc></url>
+  <url><loc>https://agnilang.org/std/verify</loc></url>
   <url><loc>https://agnilang.org/std/xml</loc></url>
   <url><loc>https://agnilang.org/std/xml/chars</loc></url>
   <url><loc>https://agnilang.org/std/xml/document</loc></url>

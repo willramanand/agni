@@ -1,0 +1,122 @@
+module lib;
+
+import std::collection::array_list::ArrayList;
+import std::string::String;
+import std::string::StringView;
+
+pub struct ParseError {
+    pub line: usize;
+    pub message: String;
+}
+
+pub struct Record: Copy {
+    pub id: i64;
+    pub status: i64;
+    pub latency_ms: i64;
+}
+
+fn trim_ws(b: Slice<u8>): Slice<u8> {
+    var start: usize = 0;
+    var end: usize = b.len();
+    while (start < end && (b[start] == 32 || b[start] == 9 || b[start] == 13 || b[start] == 10)) {
+        start += 1;
+    }
+    while (end > start && (b[end - 1] == 32 || b[end - 1] == 9 || b[end - 1] == 13 || b[end - 1] == 10)) {
+        end -= 1;
+    }
+    return b[start..end];
+}
+
+fn find_key_int(lb: Slice<u8>, key: StringView): i64? {
+    let kb = key.bytes();
+    if (kb.len() == 0 || lb.len() < kb.len() + 1) { return null; }
+    var i: usize = 0;
+    while (i + kb.len() <= lb.len()) {
+        var matched = true;
+        var j: usize = 0;
+        while (j < kb.len()) {
+            if (lb[i + j] != kb[j]) {
+                matched = false;
+                break;
+            }
+            j += 1;
+        }
+        if (matched) {
+            var pos = i + kb.len();
+            while (pos < lb.len() && (lb[pos] == 32 || lb[pos] == 58)) {
+                pos += 1;
+            }
+            var neg = false;
+            if (pos < lb.len() && lb[pos] == 45) {
+                neg = true;
+                pos += 1;
+            }
+            if (pos >= lb.len() || lb[pos] < 48 || lb[pos] > 57) { return null; }
+            var acc: i64 = 0;
+            while (pos < lb.len() && lb[pos] >= 48 && lb[pos] <= 57) {
+                acc = acc * 10 + ((lb[pos] - 48) as i64);
+                pos += 1;
+            }
+            if (neg) { acc = -acc; }
+            return acc;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+pub fn parse_record_bytes(raw: Slice<u8>, line_no: usize): Record fails ParseError {
+    let b = trim_ws(raw);
+    if (b.len() < 2 || b[0] != 123 || b[b.len() - 1] != 125) {
+        return err(ParseError {
+            line: line_no,
+            message: String::from("expected JSON object delimited by braces"),
+        });
+    }
+    var id: i64 = 0;
+    if let v = find_key_int(b, "\"id\"") {
+        id = v;
+    } else {
+        return err(ParseError { line: line_no, message: String::from("missing integer field id") });
+    }
+    var status: i64 = 0;
+    if let v = find_key_int(b, "\"status\"") {
+        status = v;
+    } else {
+        return err(ParseError { line: line_no, message: String::from("missing integer field status") });
+    }
+    var latency: i64 = 0;
+    if let v = find_key_int(b, "\"latency_ms\"") {
+        latency = v;
+    } else {
+        return err(ParseError { line: line_no, message: String::from("missing integer field latency_ms") });
+    }
+    return ok(Record { id: id, status: status, latency_ms: latency });
+}
+
+pub fn matches_slow_error(r: Record, min_latency_ms: i64): bool {
+    return r.status >= 500 || r.latency_ms >= min_latency_ms;
+}
+
+pub fn filter_jsonl(content: StringView, min_latency_ms: i64): ArrayList<Record> fails ParseError {
+    var out = ArrayList<Record>::new();
+    let b = content.bytes();
+    var line_start: usize = 0;
+    var line_no: usize = 1;
+    var i: usize = 0;
+    while (i <= b.len()) {
+        if (i == b.len() || b[i] == 10) {
+            let line = trim_ws(b[line_start..i]);
+            if (line.len() > 0) {
+                let rec = try parse_record_bytes(line, line_no);
+                if (matches_slow_error(rec, min_latency_ms)) {
+                    out.push(rec);
+                }
+            }
+            line_start = i + 1;
+            line_no += 1;
+        }
+        i += 1;
+    }
+    return ok(move out);
+}

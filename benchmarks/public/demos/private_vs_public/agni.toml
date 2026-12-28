@@ -1,0 +1,4 @@
+[package]
+name = "demo_private_vs_public"
+version = "0.1.0"
+license = "MIT"

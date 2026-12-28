@@ -1,0 +1,77 @@
+{
+  "groups": [
+    {
+      "arms": {
+        "baseline": {
+          "cpu_median_ms": 624.1152995,
+          "cpu_n": 20,
+          "n": 20,
+          "peak_rss_max_bytes": null,
+          "revisions": [
+            "agni 0.17.1@cdba358d0ee7b473"
+          ],
+          "wall_max_ms": 514.3308,
+          "wall_median_ms": 443.86159999999995,
+          "wall_min_ms": 263.7048,
+          "wall_p95_ms": 510.4569,
+          "wall_p99_ms": 514.3308
+        },
+        "candidate": {
+          "cpu_median_ms": 608.152857,
+          "cpu_n": 20,
+          "n": 20,
+          "peak_rss_max_bytes": null,
+          "revisions": [
+            "agni 0.17.1@cdba358d0ee7b473"
+          ],
+          "wall_max_ms": 566.7379,
+          "wall_median_ms": 423.2131,
+          "wall_min_ms": 284.8995,
+          "wall_p95_ms": 501.3644,
+          "wall_p99_ms": 566.7379
+        }
+      },
+      "cache": "warm-disk",
+      "case": "flat-25",
+      "edit": "middle-constant",
+      "measurement": "edit-to-executable",
+      "paired": {
+        "complete_pairs": 20,
+        "cpu_complete_pairs": 20,
+        "cpu_ratio_ci95": [
+          0.950102035388985,
+          1.0000765715483726
+        ],
+        "cpu_ratio_median": 0.976521896680743,
+        "exploratory": false,
+        "incomplete_pairs": 0,
+        "session_disagreement": 0.0337303026227056,
+        "session_medians": {
+          "s1": 0.9686866577630358,
+          "s2": 1.0024169603857414
+        },
+        "wall_abs_delta_median_ms": -10.90985,
+        "wall_ratio_ci95": [
+          0.9331456747559004,
+          1.0047206957733898
+        ],
+        "wall_ratio_median": 0.9774486823866217,
+        "wall_speedup": 1.023071612883364,
+        "wall_time_reduction_pct": 2.2551317613378252
+      },
+      "profile": "dev",
+      "safety": "checked",
+      "status_counts": {
+        "measured": 40
+      },
+      "tool": "agni"
+    }
+  ],
+  "schema": "agni-comparison-summary/1",
+  "status_counts": {
+    "measured": 40
+  },
+  "total_samples": 40,
+  "valid_samples": 40,
+  "validation_errors": []
+}

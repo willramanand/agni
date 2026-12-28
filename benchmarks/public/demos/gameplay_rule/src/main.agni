@@ -1,0 +1,31 @@
+module main;
+
+import rule;
+import std::env;
+import std::io::stdio as io;
+
+fn main(): i32 {
+    let argv = env::args();
+    var expected_layout: u32 = rule::STATE_LAYOUT_VERSION;
+    if (argv.len() >= 2) {
+        let arg1 = argv[1].to_string_lossy();
+        if (arg1.view() == "--incompatible-layout") {
+            expected_layout = rule::STATE_LAYOUT_VERSION + 1;
+        }
+    }
+    let initial = rule::SceneState {
+        layout_version: rule::STATE_LAYOUT_VERSION,
+        tick: 10,
+        energy: 40,
+    };
+    match rule::step_scene(initial, expected_layout) {
+        ok(next) => {
+            discard io::println($"SCENE_OK:mode=restart-path:layout={next.layout_version}:tick={next.tick}:energy={next.energy}");
+            return 0;
+        },
+        err(_code) => {
+            discard io::eprintln($"LAYOUT_REFUSED:scene_layout={initial.layout_version}:expected={expected_layout}:action=restart-required");
+            return 3;
+        },
+    }
+}

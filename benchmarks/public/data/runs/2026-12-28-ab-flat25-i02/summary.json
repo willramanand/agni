@@ -1,0 +1,77 @@
+{
+  "groups": [
+    {
+      "arms": {
+        "baseline": {
+          "cpu_median_ms": 754.262654,
+          "cpu_n": 12,
+          "n": 12,
+          "peak_rss_max_bytes": null,
+          "revisions": [
+            "agni 0.17.1@cdba358d0ee7b473"
+          ],
+          "wall_max_ms": 5891.26,
+          "wall_median_ms": 551.0427999999999,
+          "wall_min_ms": 525.0938,
+          "wall_p95_ms": 5891.26,
+          "wall_p99_ms": 5891.26
+        },
+        "candidate": {
+          "cpu_median_ms": 730.8375005,
+          "cpu_n": 12,
+          "n": 12,
+          "peak_rss_max_bytes": null,
+          "revisions": [
+            "agni 0.17.1@d516b09fc853de8a"
+          ],
+          "wall_max_ms": 1309.6825,
+          "wall_median_ms": 539.7218499999999,
+          "wall_min_ms": 495.0127,
+          "wall_p95_ms": 1309.6825,
+          "wall_p99_ms": 1309.6825
+        }
+      },
+      "cache": "warm-disk",
+      "case": "flat-25",
+      "edit": "middle-constant",
+      "measurement": "edit-to-executable",
+      "paired": {
+        "complete_pairs": 12,
+        "cpu_complete_pairs": 12,
+        "cpu_ratio_ci95": [
+          0.9530232976862179,
+          1.0020145133009022
+        ],
+        "cpu_ratio_median": 0.99295054769896,
+        "exploratory": false,
+        "incomplete_pairs": 0,
+        "session_disagreement": 0.07498467105422313,
+        "session_medians": {
+          "s1": 0.9612841263738704,
+          "s2": 1.0362687974280935
+        },
+        "wall_abs_delta_median_ms": -3.8241000000000005,
+        "wall_ratio_ci95": [
+          0.9126176469341631,
+          1.0675797336335098
+        ],
+        "wall_ratio_median": 0.9934332450453373,
+        "wall_speedup": 1.0066101622705037,
+        "wall_time_reduction_pct": 0.6566754954662746
+      },
+      "profile": "dev",
+      "safety": "checked",
+      "status_counts": {
+        "measured": 24
+      },
+      "tool": "agni"
+    }
+  ],
+  "schema": "agni-comparison-summary/1",
+  "status_counts": {
+    "measured": 24
+  },
+  "total_samples": 24,
+  "valid_samples": 24,
+  "validation_errors": []
+}

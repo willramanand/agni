@@ -1,0 +1,87 @@
+{
+  "created_utc": "2026-12-28T07:48:20.988778+00:00",
+  "host": {
+    "logical_cpus": 32,
+    "machine": "AMD64",
+    "memory_bytes": 68387885056,
+    "os": "win32",
+    "wsl": false
+  },
+  "repo_commit": "805db313bb364194552d4d9293fc76bc646a37c6",
+  "repo_dirty": true,
+  "run_id": "run-20261228T074746Z",
+  "schema": "agni-comparison-manifest/1",
+  "settings": {
+    "daemon": false,
+    "mode": "build",
+    "pairs_per_session": 6,
+    "profile": "dev",
+    "seed": 20261228,
+    "sessions": 2
+  },
+  "tools": {
+    "agni": {
+      "capabilities": {
+        "daemon": true,
+        "proof_mode": "not-applicable",
+        "safety": "checked",
+        "sha256": "d516b09fc853de8acef892889fc5da9362b97cf6163a0abc3cb6deef1ca925d5"
+      },
+      "reason": "ok",
+      "revision": "agni 0.17.1@d516b09fc853de8a",
+      "status": "available",
+      "tool": "agni"
+    },
+    "agni_baseline": {
+      "capabilities": {
+        "daemon": true,
+        "proof_mode": "not-applicable",
+        "safety": "checked",
+        "sha256": "cdba358d0ee7b47314683d09f86f9ab51a7e20183960855b5a4d5254df129c6e"
+      },
+      "reason": "ok",
+      "revision": "agni 0.17.1@cdba358d0ee7b473",
+      "status": "available",
+      "tool": "agni"
+    },
+    "blood": {
+      "capabilities": {
+        "windows_status": "experimental-or-wsl"
+      },
+      "reason": "blood binary not found on PATH (install pinned anomalyco/blood or pass --blood)",
+      "revision": "missing",
+      "status": "unavailable",
+      "tool": "blood"
+    },
+    "cpp": {
+      "capabilities": {
+        "ninja": true,
+        "proof_mode": "not-applicable",
+        "safety": "checked-builtins-or-default"
+      },
+      "reason": "ok",
+      "revision": "clang version 23.1.1 (https://github.com/llvm/llvm-project 6dfe1677ab8dffbc6ec13d53a1e0215d75147689)",
+      "status": "available",
+      "tool": "cpp"
+    },
+    "rattle": {
+      "capabilities": {
+        "required_os": "linux-x86_64"
+      },
+      "reason": "rattle requires x86-64 Linux (host os=win32); run Linux/WSL lane with pinned rattle",
+      "revision": "unsupported-host",
+      "status": "unavailable",
+      "tool": "rattle"
+    },
+    "rust": {
+      "capabilities": {
+        "proof_mode": "not-applicable",
+        "safety": "checked-dev-wrapping-release"
+      },
+      "reason": "ok",
+      "revision": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+      "status": "available",
+      "tool": "rust"
+    }
+  }
+}

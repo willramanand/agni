@@ -1,0 +1,19 @@
+module pricing;
+
+pub struct Quote: Copy {
+    pub subtotal_cents: i64;
+    pub total_cents: i64;
+}
+
+// Private body edit target: changing this helper keeps the public signature identical.
+fn tax_bps(): i64 {
+    return 825; // 8.25%
+}
+
+pub fn compute_quote(subtotal_cents: i64): Quote {
+    let tax = (subtotal_cents * tax_bps()) / 10000;
+    return Quote {
+        subtotal_cents: subtotal_cents,
+        total_cents: subtotal_cents + tax,
+    };
+}
