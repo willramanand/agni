@@ -265,7 +265,12 @@ auto PartitionInputs::Prepare(const FileRequest& fileRequest, const FilePlan& fi
     {
         return std::unexpected(verified.error());
     }
-    if (auto loaded = LoadReachability(*this, fileRequest, program, snapshots, summaryPlan); !loaded)
+    if (auto loaded = timings.Measure("load_reachability",
+                                      [&]
+                                      {
+                                          return LoadReachability(*this, fileRequest, program, snapshots, summaryPlan);
+                                      });
+        !loaded)
     {
         return std::unexpected(loaded.error());
     }

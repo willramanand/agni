@@ -31,7 +31,7 @@ void AstWriter::WriteUnitRef(const Unit* u)
     const auto k_It = m_Ptrs.m_UnitToMod.find(u);
     if (k_It == m_Ptrs.m_UnitToMod.end())
     {
-        m_Ok = false;
+        Fail("missing_unit:" + u->m_Module.m_Name);
         m_W.WriteString("");
         return;
     }
@@ -49,7 +49,7 @@ void AstWriter::WriteModRef(const Module* m)
     const auto k_It = m_Ptrs.m_ModToName.find(m);
     if (k_It == m_Ptrs.m_ModToName.end())
     {
-        m_Ok = false;
+        Fail("missing_mod:" + m->m_Name);
         m_W.WriteString("");
         return;
     }
@@ -67,7 +67,7 @@ void AstWriter::WriteIfaceRef(const Interface* iface)
     const auto k_It = m_Ptrs.m_IfaceToRef.find(iface);
     if (k_It == m_Ptrs.m_IfaceToRef.end())
     {
-        m_Ok = false;
+        Fail("missing_iface:" + iface->m_ModuleName + "." + iface->m_Name);
         m_W.WriteU8(0);
         return;
     }
@@ -87,7 +87,7 @@ void AstWriter::WriteFnRef(const Function* fn)
     const auto k_It = m_Ptrs.m_FnToRef.find(fn);
     if (k_It == m_Ptrs.m_FnToRef.end())
     {
-        m_Ok = false;
+        Fail("missing_fn:" + fn->m_Name);
         m_W.WriteU8(0);
         return;
     }
@@ -115,7 +115,7 @@ void AstWriter::WriteStructRef(const Structure* st)
             m_W.WriteString(st->m_Type.m_Name.Str());
             return;
         }
-        m_Ok = false;
+        Fail("missing_struct:" + st->m_Type.m_Name.Str());
         m_W.WriteU8(0);
         return;
     }
@@ -135,7 +135,7 @@ void AstWriter::WriteEnumRef(const Enumeration* en)
     const auto k_It = m_Ptrs.m_EnumToRef.find(en);
     if (k_It == m_Ptrs.m_EnumToRef.end())
     {
-        m_Ok = false;
+        Fail("missing_enum:" + en->m_Type.m_Name.Str());
         m_W.WriteU8(0);
         return;
     }
@@ -155,7 +155,7 @@ void AstWriter::WriteConstRef(const Constant* c)
     const auto k_It = m_Ptrs.m_ConstToRef.find(c);
     if (k_It == m_Ptrs.m_ConstToRef.end())
     {
-        m_Ok = false;
+        Fail("missing_const:" + c->m_Name);
         m_W.WriteU8(0);
         return;
     }
@@ -170,7 +170,7 @@ void AstWriter::WriteUnitBlob(const Unit& u, bool allowBypassedHops)
     const auto& m = u.m_Module;
     if (!m.m_Embeds.empty() || (!allowBypassedHops && !u.m_Embedded.empty()) || !m.m_ConditionBlocks.empty())
     {
-        m_Ok = false;
+        Fail("embeds_or_cond_blocks");
         return;
     }
     m_W.WriteString(m.m_Name);

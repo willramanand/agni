@@ -2,6 +2,7 @@
 
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "cache/snapshot/Binary.hpp"
@@ -26,6 +27,21 @@ struct AstWriter
     const PtrLookup& m_Ptrs;
     bool m_Ok = true;
     std::set<std::string>* m_TouchedModules = nullptr;
+    std::string m_FailReason;
+
+    AstWriter(BinWriter& w, const PtrLookup& ptrs, bool ok = true, std::set<std::string>* touched = nullptr)
+        : m_W(w), m_Ptrs(ptrs), m_Ok(ok), m_TouchedModules(touched)
+    {
+    }
+
+    void Fail(std::string why)
+    {
+        m_Ok = false;
+        if (m_FailReason.empty())
+        {
+            m_FailReason = std::move(why);
+        }
+    }
 
     void Touch(const std::string& mod);
 

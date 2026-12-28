@@ -109,13 +109,14 @@ auto MemoizedLayout(const Program& program, const Type& type) -> StorageLayout
     auto& facts = LookupTypeFacts(program, type, ephemeral);
     if (!facts.m_Layout)
     {
-        facts.m_Layout = Layout::LayoutStep(
+        bool missing = false;
+        const StorageLayout k_Computed = Layout::LayoutStep(
             type,
             [&](const Type& child)
             {
                 return MemoizedLayout(program, child);
             },
-            [&](const Type& named)
+            [&](const Type& named) -> StorageLayout
             {
                 if (auto* ctx = g_ActiveBodyCtx)
                 {
@@ -125,8 +126,22 @@ auto MemoizedLayout(const Program& program, const Type& type) -> StorageLayout
                         return k_Hit->second;
                     }
                 }
-                return program.m_NominalLayouts->at(named.m_Name);
+                if (program.m_NominalLayouts)
+                {
+                    if (const auto k_Hit = program.m_NominalLayouts->find(named.m_Name);
+                        k_Hit != program.m_NominalLayouts->end())
+                    {
+                        return k_Hit->second;
+                    }
+                }
+                missing = true;
+                return StorageLayout{};
             });
+        if (!missing)
+        {
+            facts.m_Layout = k_Computed;
+        }
+        return k_Computed;
     }
     return *facts.m_Layout;
 }

@@ -161,6 +161,11 @@ auto InputPublication::Write(const Fs::path& inputManifestFile, const Fs::path& 
             record.m_Files.push_back({m_CacheState.m_PlacedDevDepsRuntime.string(),
                                       m_CacheState.m_PlacedDevDepsDigest->m_Size,
                                       m_CacheState.m_PlacedDevDepsDigest->m_Digest});
+            for (const auto& [k_ExtraPath, k_ExtraDig] : m_CacheState.m_PlacedDevDepsExtra)
+            {
+                m_Timings.m_Counters.m_BytesHashed += k_ExtraDig.m_Size;
+                record.m_Files.push_back({k_ExtraPath.string(), k_ExtraDig.m_Size, k_ExtraDig.m_Digest});
+            }
         }
         record.m_Probes = UniqueInputProbes(m_Program);
         text = FormatInputManifest(m_CacheState.k_Secret, record, InputManifestSizeBound());

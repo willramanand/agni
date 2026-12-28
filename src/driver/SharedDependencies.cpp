@@ -277,14 +277,68 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                     }
                     keyIn.m_ExportListDigest = expHash.GetDigest();
                 }
-                bool spawnedDllLinker = false;
-                shared.m_Result = PrepareDevDeps(m_CacheState.k_Secret, keyIn, exportSyms, m_Runtime.m_LinkedRuntime,
-                                                 m_Runtime.m_LinkedInt128, m_Runtime.m_SystemLinkArgs,
-                                                 m_FileRequest.m_CacheRoot, m_Staging.m_Path, &m_CacheState.m_StatIndex,
-                                                 /*windowsOs=*/true, m_LinkThreads, &spawnedDllLinker);
-                if (spawnedDllLinker)
+                if (partReport.m_ShardCount >= 2U)
                 {
-                    ++m_Timings.m_Counters.m_ProcessesSpawned;
+                    const auto k_Shards = ShardDevDepsWindows(candidates, k_Mask, k_DevDepsMaxExports);
+                    if (k_Shards.size() >= 2U)
+                    {
+                        std::vector<DevDepsShardInput> shardInputs;
+                        shardInputs.reserve(k_Shards.size());
+                        for (const auto& shardIndices : k_Shards)
+                        {
+                            DevDepsShardInput si;
+                            for (const size_t k_Idx : shardIndices)
+                            {
+                                if (k_Idx < k_VendorStart)
+                                {
+                                    const size_t k_CguI = candCguIdx[k_Idx];
+                                    si.m_StdMembers.push_back(StdBundleMember{m_Artifacts.m_Keys[k_CguI],
+                                                                              m_Artifacts.m_Digests[k_CguI],
+                                                                              m_Artifacts.m_Objects[k_CguI]});
+                                }
+                                else if (k_Idx < k_VendorStart + candVendorIdx.size())
+                                {
+                                    const size_t k_V = candVendorIdx[k_Idx - k_VendorStart];
+                                    si.m_VendorMembers.push_back(
+                                        DevDepsVendorMember{m_Runtime.m_Vendored.m_Archives[k_V].filename().string(),
+                                                            vendorDigests[k_V], m_Runtime.m_Vendored.m_Archives[k_V]});
+                                }
+                                else if (candidates[k_Idx].m_Kind == DevDepsCandidate::Kind::Runtime)
+                                {
+                                    si.m_IncludeRuntime = true;
+                                }
+                                for (const auto& sym : candidates[k_Idx].m_Symbols.m_DefinedCode)
+                                {
+                                    if (IsExportableDevDepsSymbol(sym))
+                                    {
+                                        si.m_ExportSymbols.push_back(sym);
+                                    }
+                                }
+                            }
+                            std::sort(si.m_ExportSymbols.begin(), si.m_ExportSymbols.end());
+                            si.m_ExportSymbols.erase(std::unique(si.m_ExportSymbols.begin(), si.m_ExportSymbols.end()),
+                                                     si.m_ExportSymbols.end());
+                            shardInputs.push_back(std::move(si));
+                        }
+                        std::size_t spawnedShardLinkers = 0;
+                        shared.m_Result = PrepareDevDepsShardedWindows(
+                            m_CacheState.k_Secret, keyIn, shardInputs, m_Runtime.m_LinkedRuntime,
+                            m_Runtime.m_LinkedInt128, m_Runtime.m_SystemLinkArgs, m_FileRequest.m_CacheRoot,
+                            m_Staging.m_Path, &m_CacheState.m_StatIndex, m_LinkThreads, &spawnedShardLinkers);
+                        m_Timings.m_Counters.m_ProcessesSpawned += spawnedShardLinkers;
+                    }
+                }
+                else
+                {
+                    bool spawnedDllLinker = false;
+                    shared.m_Result = PrepareDevDeps(
+                        m_CacheState.k_Secret, keyIn, exportSyms, m_Runtime.m_LinkedRuntime, m_Runtime.m_LinkedInt128,
+                        m_Runtime.m_SystemLinkArgs, m_FileRequest.m_CacheRoot, m_Staging.m_Path,
+                        &m_CacheState.m_StatIndex, /*windowsOs=*/true, m_LinkThreads, &spawnedDllLinker);
+                    if (spawnedDllLinker)
+                    {
+                        ++m_Timings.m_Counters.m_ProcessesSpawned;
+                    }
                 }
                 if (shared.m_Result)
                 {
@@ -302,7 +356,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                             shared.m_Archives[candVendorIdx[j]] = true;
                         }
                     }
-                    if (allInDll && !partReport.m_UseReferencedExportsOnly)
+                    if (allInDll && !partReport.m_UseReferencedExportsOnly && partReport.m_ShardCount < 2U)
                     {
                         WriteDevDepsFastIndexWindows(m_CacheState.k_Secret, allCandKey, candidates,
                                                      m_FileRequest.m_CacheRoot);
@@ -311,6 +365,7 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                 else
                 {
                     fallbackReason = "dll_link_or_cache_failed (in_dll=" + std::to_string(partReport.m_DllMembers) +
+                                     ", shards=" + std::to_string(partReport.m_ShardCount) +
                                      ", exports=" + std::to_string(exportSyms.size()) + ")";
                 }
             }
@@ -325,8 +380,24 @@ void SharedDependencyPlan::PrepareWindows(SharedDependencies& shared) const
                     ", ref_exports=" + std::to_string(partReport.m_ReferencedExports) +
                     ", kicks=" + std::to_string(partReport.m_KickedRule1Data) + "/" +
                     std::to_string(partReport.m_KickedRule2NonExport) + "/" +
-                    std::to_string(partReport.m_KickedRule3ExeDep) + "/" + std::to_string(partReport.m_KickedRule4Dup) +
-                    ")";
+                    std::to_string(partReport.m_KickedRule3ExeDep) + "/" + std::to_string(partReport.m_KickedRule4Dup);
+                if (!partReport.m_RuntimeKickDetail.empty())
+                {
+                    fallbackReason += ", rt_kick=" + partReport.m_RuntimeKickDetail;
+                }
+                if (!partReport.m_InitialKickSamples.empty())
+                {
+                    fallbackReason += ", samples=";
+                    for (size_t si = 0; si < partReport.m_InitialKickSamples.size(); ++si)
+                    {
+                        if (si > 0)
+                        {
+                            fallbackReason += ';';
+                        }
+                        fallbackReason += partReport.m_InitialKickSamples[si];
+                    }
+                }
+                fallbackReason += ')';
             }
         }
     }

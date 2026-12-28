@@ -31,7 +31,7 @@ void AstWriter::WriteStructure(const Structure& s, bool isProgramOwned)
 {
     if (!s.m_AsyncFn && (!s.m_AsyncSlots.empty() || s.m_AsyncStates != 0))
     {
-        m_Ok = false; // a frame layout without its async fn: not an operation type
+        Fail("async_frame_no_fn:" + s.m_Type.m_Name.Str());
         return;
     }
     WriteFnRef(s.m_Destructor);

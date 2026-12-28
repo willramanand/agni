@@ -39,7 +39,8 @@ auto NormalizeDisplayDots(std::string_view tv) -> std::string
 }
 
 auto PtrLookup::BuildFiltered(const Program& program, const std::unordered_set<size_t>& ownedIndices,
-                              bool allowExternal) -> PtrLookup
+                              bool allowExternal, const std::unordered_set<std::string>* allowedExternalPackages)
+    -> PtrLookup
 {
     PtrLookup p;
     const auto k_IndexUnit = [&](const Unit& u, bool isOwned)
@@ -112,26 +113,87 @@ auto PtrLookup::BuildFiltered(const Program& program, const std::unordered_set<s
     }
     if (allowExternal)
     {
-        // Index imported upstream units reachable from `owned_indices` so
-        // cross-package types, interfaces, and symbols resolve cleanly without
-        // duplicating upstream units.
+        std::unordered_map<const Module*, size_t> modPtrToIdx;
+        std::unordered_map<std::string, size_t> modNameToIdx;
+        modPtrToIdx.reserve(program.m_Units.size());
+        modNameToIdx.reserve(program.m_Units.size() * 2);
+        for (size_t i = 0; i < program.m_Units.size(); ++i)
+        {
+            const auto& u = *program.m_Units[i];
+            modPtrToIdx.emplace(&u.m_Module, i);
+            modNameToIdx.emplace(u.m_Module.m_Name, i);
+            const std::string k_Disp = NormalizeDisplayDots(DisplayName(u.m_Module.m_Name));
+            if (k_Disp != u.m_Module.m_Name)
+            {
+                modNameToIdx.try_emplace(k_Disp, i);
+            }
+        }
+
+        // Index all shipped std units, all declared upstream dependency package
+        // units, and every unit transitively reachable from them (including
+        // hydrated upstream packages whose `u.m_Imports` omit cross-package
+        // edges, `m_ImplicitImportUses`, `m_ImportPaths`, and `m_SymbolPaths`).
         std::vector<size_t> q(ownedIndices.begin(), ownedIndices.end());
         std::unordered_set<size_t> visited = ownedIndices;
+        const auto k_Enqueue = [&](size_t idx)
+        {
+            if (idx < program.m_Units.size() && visited.insert(idx).second)
+            {
+                q.push_back(idx);
+            }
+        };
+        for (size_t i = 0; i < program.m_Units.size(); ++i)
+        {
+            const auto& u = *program.m_Units[i];
+            if (u.m_ShippedStd || (allowedExternalPackages != nullptr && !u.m_PackageId.empty() &&
+                                   allowedExternalPackages->contains(u.m_PackageId)))
+            {
+                k_Enqueue(i);
+            }
+        }
         for (size_t qi = 0; qi < q.size(); ++qi)
         {
             const auto& u = *program.m_Units[q[qi]];
             for (const auto& [k_Unused, k_DepIdx] : u.m_Imports)
             {
-                if (k_DepIdx < program.m_Units.size() && visited.insert(k_DepIdx).second)
-                {
-                    q.push_back(k_DepIdx);
-                }
+                k_Enqueue(k_DepIdx);
+            }
+            for (const auto& [k_Unused, k_DepIdx] : u.m_ImportPaths)
+            {
+                k_Enqueue(k_DepIdx);
             }
             for (const auto& [k_Unused, k_Sym] : u.m_ImportedSymbols)
             {
-                if (k_Sym.m_Unit < program.m_Units.size() && visited.insert(k_Sym.m_Unit).second)
+                k_Enqueue(k_Sym.m_Unit);
+            }
+            for (const auto& [k_Unused, k_Sym] : u.m_SymbolPaths)
+            {
+                k_Enqueue(k_Sym.m_Unit);
+            }
+            for (const Module* im : u.m_ImplicitImportUses)
+            {
+                if (const auto k_It = modPtrToIdx.find(im); k_It != modPtrToIdx.end())
                 {
-                    q.push_back(k_Sym.m_Unit);
+                    k_Enqueue(k_It->second);
+                }
+            }
+            for (const auto& imp : u.m_Module.m_Imports)
+            {
+                const std::string k_Norm = NormalizeDisplayDots(imp.m_Path);
+                if (const auto k_It = modNameToIdx.find(imp.m_Path); k_It != modNameToIdx.end())
+                {
+                    k_Enqueue(k_It->second);
+                }
+                else if (const auto k_Nit = modNameToIdx.find(k_Norm); k_Nit != modNameToIdx.end())
+                {
+                    k_Enqueue(k_Nit->second);
+                }
+                else if (const size_t k_Dot = k_Norm.rfind('.'); k_Dot != std::string::npos)
+                {
+                    if (const auto k_Pit = modNameToIdx.find(k_Norm.substr(0, k_Dot)); k_Pit != modNameToIdx.end())
+                    {
+                        k_Enqueue(k_Pit->second);
+                    }
                 }
             }
         }

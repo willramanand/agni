@@ -115,6 +115,10 @@ auto OrderLinkInputs(const SharedDependencyPlan& plan, const SharedDependencies&
     if (shared.m_Result)
     {
         linkInputs.push_back(shared.m_Result->m_LinkInput.string());
+        for (const auto& extra : shared.m_Result->m_ExtraShards)
+        {
+            linkInputs.push_back(extra.m_LinkInput.string());
+        }
     }
     linkInputs.push_back(plan.m_Runtime.m_LinkedInt128.string());
     for (const size_t k_Size : plan.m_Artifacts.m_Sizes)

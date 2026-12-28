@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/Digest.hpp"
@@ -41,5 +42,6 @@ struct CacheState
     std::optional<std::vector<CopyRecord>> m_CopyRecords;
     std::filesystem::path m_PlacedDevDepsRuntime;
     std::optional<FileDigest> m_PlacedDevDepsDigest;
+    std::vector<std::pair<std::filesystem::path, FileDigest>> m_PlacedDevDepsExtra;
 };
 } // namespace Agni

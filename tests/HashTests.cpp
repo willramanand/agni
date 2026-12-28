@@ -2993,7 +2993,7 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
                     "dev-deps: report must record total vs referenced export counts");
             Require(report.m_FallbackReason.empty(), "dev-deps: valid partition must have empty fallback reason");
 
-            // Runtime kicked out by EXE data reference must report "runtime_in_exe".
+            // Runtime kicked out by EXE data reference must report "runtime_in_exe" and rt_kick detail.
             CoffSymbolSummary rtExe;
             rtExe.m_Undefined = {"rt_data_sym"};
             std::vector<DevDepsCandidate> rtCands;
@@ -3001,8 +3001,64 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
             rtCands.push_back({DevDepsCandidate::Kind::Runtime, {{"agni_allocate"}, {"rt_data_sym"}, {}}, true});
             DevDepsPartitionReport rtReport;
             const auto k_RtMask = PartitionDevDepsWindows({rtExe}, rtCands, &rtReport);
-            Require(k_RtMask.empty() && rtReport.m_FallbackReason == "runtime_in_exe",
-                    "dev-deps: kicked runtime must report runtime_in_exe fallback reason");
+            Require(k_RtMask.empty() && rtReport.m_FallbackReason == "runtime_in_exe" &&
+                        rtReport.m_RuntimeKickDetail == "r1:rt_data_sym",
+                    "dev-deps: kicked runtime must report runtime_in_exe and exact r1 kick symbol");
+
+            // 4b4 (SEQ 46 Q1): multiple candidates totaling >60k exports shard into multiple DLLs
+            // (each <=60k) with ALL symbols exported (m_UseReferencedExportsOnly == false), while
+            // keeping DATA-coupled candidates in the same shard.
+            {
+                CoffSymbolSummary shExe;
+                shExe.m_Undefined = {"sh_a_0", "sh_b_0"};
+                std::vector<DevDepsCandidate> shCands;
+                DevDepsCandidate shA;
+                shA.m_Kind = DevDepsCandidate::Kind::DepCgu;
+                shA.m_Symbols.m_DefinedData = {"shared_table_a"};
+                for (std::size_t idx = 0; idx < 35000; ++idx)
+                {
+                    shA.m_Symbols.m_DefinedCode.push_back("sh_a_" + std::to_string(idx));
+                }
+                DevDepsCandidate shACoupled;
+                shACoupled.m_Kind = DevDepsCandidate::Kind::DepCgu;
+                shACoupled.m_Symbols.m_DefinedCode = {"sh_a_helper"};
+                shACoupled.m_Symbols.m_Undefined = {"shared_table_a"}; // DATA-coupled to shA -> must share shard!
+                DevDepsCandidate shB;
+                shB.m_Kind = DevDepsCandidate::Kind::DepCgu;
+                for (std::size_t idx = 0; idx < 35000; ++idx)
+                {
+                    shB.m_Symbols.m_DefinedCode.push_back("sh_b_" + std::to_string(idx));
+                }
+                shCands.push_back(std::move(shA));
+                shCands.push_back(std::move(shACoupled));
+                shCands.push_back(std::move(shB));
+                shCands.push_back({DevDepsCandidate::Kind::Runtime, {{"agni_allocate"}, {}, {}}, true});
+
+                DevDepsPartitionReport shReport;
+                const auto k_ShMask = PartitionDevDepsWindows({shExe}, shCands, &shReport);
+                Require(k_ShMask.size() == shCands.size() && k_ShMask[0] && k_ShMask[1] && k_ShMask[2] && k_ShMask[3],
+                        "dev-deps: sharded >60k candidates must stay in DLL");
+                Require(shReport.m_ShardCount == 2U && !shReport.m_UseReferencedExportsOnly,
+                        "dev-deps: splittable >60k candidates must shard with full exports (not referenced-only)");
+
+                const auto k_Shards = ShardDevDepsWindows(shCands, k_ShMask, k_DevDepsMaxExports);
+                Require(k_Shards.size() == 2U, "dev-deps: ShardDevDepsWindows must produce 2 shards");
+                const auto k_ShardOf = [&](std::size_t candIdx) -> std::size_t
+                {
+                    for (std::size_t s = 0; s < k_Shards.size(); ++s)
+                    {
+                        if (std::find(k_Shards[s].begin(), k_Shards[s].end(), candIdx) != k_Shards[s].end())
+                        {
+                            return s;
+                        }
+                    }
+                    return k_Shards.size();
+                };
+                Require(k_ShardOf(0) == k_ShardOf(1),
+                        "dev-deps: DATA-coupled candidates must remain in the same shard");
+                Require(k_ShardOf(0) != k_ShardOf(2),
+                        "dev-deps: two 35k-export candidates must be placed in distinct shards");
+            }
         }
 
         // Verify the same checks used after staging a dev runtime and on an in-place copy.
@@ -3034,6 +3090,21 @@ auto StdlibCacheTests(const Fs::path& scratch) -> int
             const auto k_ParsedNone = ParseDevDepsSidecar(k_Secret, k_ScNone);
             Require(k_ParsedNone.has_value() && !k_ParsedNone->m_HasRuntime,
                     "dev-deps-sidecar: none sidecar round-trip failed");
+            // Multi-shard sidecar round-trip.
+            const FileDigest k_Rfd2{ProductDigest(k_Secret, "runtime-dll-2"), 67890};
+            const std::string k_ScMulti = FormatDevDepsSidecar(
+                k_Secret,
+                std::vector<DevDepsSidecarEntry>{{"dev-deps-0123456789abcdef0123456789abcdef-s0.dll", k_Rfd},
+                                                 {"dev-deps-0123456789abcdef0123456789abcdef-s1.dll", k_Rfd2}});
+            const auto k_ParsedMulti = ParseDevDepsSidecar(k_Secret, k_ScMulti);
+            Require(k_ParsedMulti.has_value() && k_ParsedMulti->m_HasRuntime &&
+                        k_ParsedMulti->m_Filename == "dev-deps-0123456789abcdef0123456789abcdef-s0.dll" &&
+                        k_ParsedMulti->m_ExtraEntries.size() == 1U &&
+                        k_ParsedMulti->m_ExtraEntries[0].m_Filename ==
+                            "dev-deps-0123456789abcdef0123456789abcdef-s1.dll" &&
+                        k_ParsedMulti->m_ExtraEntries[0].m_Digest.m_Size == k_Rfd2.m_Size &&
+                        DigestEqual(k_ParsedMulti->m_ExtraEntries[0].m_Digest.m_Digest, k_Rfd2.m_Digest),
+                    "dev-deps-sidecar: multi-shard sidecar round-trip failed");
             std::string scBadMac = k_ScOk;
             const auto k_Mp = scBadMac.find("mac ");
             scBadMac[k_Mp + 4] = scBadMac[k_Mp + 4] == 'a' ? 'b' : 'a';

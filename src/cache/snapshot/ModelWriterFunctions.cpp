@@ -39,7 +39,7 @@ void AstWriter::WriteFunction(const Function& f, bool asPoll)
     if (asPoll ? (!f.m_AsyncBody || f.m_AsyncFunction || f.m_AsyncOp || f.m_AsyncPoll)
                : (f.m_AsyncFunction ? !k_Wired : (f.m_AsyncOp || f.m_AsyncPoll || f.m_AsyncBody)))
     {
-        m_Ok = false;
+        Fail("async_fn_unwired:" + f.m_Name);
         return;
     }
     m_W.WriteString(f.m_Name);

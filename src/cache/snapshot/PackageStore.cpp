@@ -247,7 +247,13 @@ auto SerializePackageSnapshot(const Digest& secret, const Digest& contextDigest,
         return std::nullopt;
     }
 
-    const PtrLookup k_Ptrs = PtrLookup::BuildFiltered(program, ownedSet, true);
+    std::unordered_set<std::string> allowedExternalPkgs;
+    allowedExternalPkgs.reserve(sortedDeps.size());
+    for (const auto& dep : sortedDeps)
+    {
+        allowedExternalPkgs.insert(dep.m_PackageId);
+    }
+    const PtrLookup k_Ptrs = PtrLookup::BuildFiltered(program, ownedSet, true, &allowedExternalPkgs);
     std::string innerFailReason;
     const auto k_InnerBundle = SerializeSnapshotImpl(secret, contextDigest, program, packageRoot, k_Ptrs, ownedIndices,
                                                      nullptr, true, &innerFailReason);

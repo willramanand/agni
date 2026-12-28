@@ -181,13 +181,16 @@ auto SerializeSnapshotImpl(const Digest& secret, const Digest& contextDigest, co
         aw.WriteUnitBlob(u, isPkgMode);
         if (!aw.m_Ok || bw.m_Failed)
         {
+            const std::string k_Detail =
+                !aw.m_FailReason.empty() ? aw.m_FailReason : (bw.m_Failed ? "bin_writer_failed" : "unknown");
             if (failReasonOut != nullptr && failReasonOut->empty())
             {
-                *failReasonOut = "unit_blob_write_failed";
+                *failReasonOut = "unit_blob_write_failed:" + k_Detail;
             }
             if (const auto k_Trace = TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP"); k_Trace && *k_Trace == "1")
             {
-                std::fprintf(stderr, "[pkg-snap] drop unit blob: %s\n", u.m_Module.m_Name.c_str());
+                std::fprintf(stderr, "[pkg-snap] drop unit blob: %s (%s)\n", u.m_Module.m_Name.c_str(),
+                             k_Detail.c_str());
             }
             return std::nullopt;
         }

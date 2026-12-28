@@ -1192,7 +1192,7 @@ auto ResolveDevSharedDeps(std::optional<bool> cliFlag, int optLevel, std::string
 namespace
 {
 constexpr std::string_view k_SidecarHeader = "agni-dev-deps-sidecar-1\n";
-constexpr std::size_t k_SidecarMaxBytes = 512;
+constexpr std::size_t k_SidecarMaxBytes = 8192;
 constexpr std::uint64_t k_SidecarMaxRuntimeBytes = std::uint64_t{256} << 20U;
 
 auto SidecarMac(const Digest& secret, std::string_view body) -> Digest
@@ -1260,6 +1260,21 @@ auto FormatDevDepsSidecar(const Digest& secret, std::string_view filename, const
     return std::string(k_SidecarHeader) + "mac " + ToHex(SidecarMac(secret, k_Body)) + '\n' + k_Body;
 }
 
+auto FormatDevDepsSidecar(const Digest& secret, const std::vector<DevDepsSidecarEntry>& entries) -> std::string
+{
+    if (entries.empty())
+    {
+        return FormatDevDepsSidecarNone(secret);
+    }
+    std::string body;
+    for (const auto& e : entries)
+    {
+        body += "file " + e.m_Filename + "\nsize " + std::to_string(e.m_Digest.m_Size) + "\nproduct " +
+                ToHex(e.m_Digest.m_Digest) + '\n';
+    }
+    return std::string(k_SidecarHeader) + "mac " + ToHex(SidecarMac(secret, body)) + '\n' + body;
+}
+
 auto FormatDevDepsSidecarNone(const Digest& secret) -> std::string
 {
     constexpr std::string_view k_Body = "none\n";
@@ -1292,7 +1307,7 @@ auto ParseDevDepsSidecar(const Digest& secret, std::string_view bytes) -> std::o
     }
     if (bytes == "none\n")
     {
-        return DevDepsSidecar{false, {}, {}};
+        return DevDepsSidecar{false, {}, {}, {}};
     }
     auto const k_NextLine = [&]() -> std::optional<std::string_view>
     {
@@ -1305,38 +1320,52 @@ auto ParseDevDepsSidecar(const Digest& secret, std::string_view bytes) -> std::o
         bytes.remove_prefix(k_Nl + 1U);
         return k_Line;
     };
-    const auto k_L1 = k_NextLine();
-    const auto k_L2 = k_NextLine();
-    const auto k_L3 = k_NextLine();
-    if (!k_L1 || !k_L2 || !k_L3 || !bytes.empty())
+    std::vector<DevDepsSidecarEntry> entries;
+    while (!bytes.empty())
+    {
+        const auto k_L1 = k_NextLine();
+        const auto k_L2 = k_NextLine();
+        const auto k_L3 = k_NextLine();
+        if (!k_L1 || !k_L2 || !k_L3)
+        {
+            return std::nullopt;
+        }
+        if (!k_L1->starts_with("file ") || !k_L2->starts_with("size ") || !k_L3->starts_with("product "))
+        {
+            return std::nullopt;
+        }
+        const std::string_view k_Fname = k_L1->substr(5);
+        const std::string_view k_SzText = k_L2->substr(5);
+        const std::string_view k_ProdText = k_L3->substr(8);
+        if (!ValidSidecarFilename(k_Fname) || k_SzText.empty() || k_SzText.size() > 20 ||
+            (k_SzText.size() > 1 && k_SzText[0] == '0'))
+        {
+            return std::nullopt;
+        }
+        std::uint64_t size = 0;
+        const auto [k_Ptr, k_Ec] = std::from_chars(k_SzText.data(), k_SzText.data() + k_SzText.size(), size);
+        if (k_Ec != std::errc{} || k_Ptr != k_SzText.data() + k_SzText.size() || size == 0 ||
+            size > k_SidecarMaxRuntimeBytes)
+        {
+            return std::nullopt;
+        }
+        const auto k_Prod = ParseSidecarHex64(k_ProdText);
+        if (!k_Prod)
+        {
+            return std::nullopt;
+        }
+        entries.push_back(DevDepsSidecarEntry{std::string(k_Fname), FileDigest{*k_Prod, size}});
+    }
+    if (entries.empty())
     {
         return std::nullopt;
     }
-    if (!k_L1->starts_with("file ") || !k_L2->starts_with("size ") || !k_L3->starts_with("product "))
+    DevDepsSidecar out{true, std::move(entries[0].m_Filename), entries[0].m_Digest, {}};
+    if (entries.size() > 1U)
     {
-        return std::nullopt;
+        out.m_ExtraEntries.assign(std::make_move_iterator(entries.begin() + 1), std::make_move_iterator(entries.end()));
     }
-    const std::string_view k_Fname = k_L1->substr(5);
-    const std::string_view k_SzText = k_L2->substr(5);
-    const std::string_view k_ProdText = k_L3->substr(8);
-    if (!ValidSidecarFilename(k_Fname) || k_SzText.empty() || k_SzText.size() > 20 ||
-        (k_SzText.size() > 1 && k_SzText[0] == '0'))
-    {
-        return std::nullopt;
-    }
-    std::uint64_t size = 0;
-    const auto [k_Ptr, k_Ec] = std::from_chars(k_SzText.data(), k_SzText.data() + k_SzText.size(), size);
-    if (k_Ec != std::errc{} || k_Ptr != k_SzText.data() + k_SzText.size() || size == 0 ||
-        size > k_SidecarMaxRuntimeBytes)
-    {
-        return std::nullopt;
-    }
-    const auto k_Prod = ParseSidecarHex64(k_ProdText);
-    if (!k_Prod)
-    {
-        return std::nullopt;
-    }
-    return DevDepsSidecar{true, std::string(k_Fname), FileDigest{*k_Prod, size}};
+    return out;
 }
 
 auto ResolveBackendKey(std::string_view backend, const std::string& option, std::string_view debug, bool sanitized,

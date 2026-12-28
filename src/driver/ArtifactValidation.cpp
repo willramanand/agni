@@ -403,7 +403,7 @@ struct ValidationPass final : ArtifactValidation
             devDepsMissing = true; // Fail closed unless MAC-verified sidecar & runtime match.
             if (QueryFileStat(m_CacheState.k_DevDepsSidecarFile))
             {
-                const auto k_Sc = ReadBounded(m_CacheState.k_DevDepsSidecarFile, 512);
+                const auto k_Sc = ReadBounded(m_CacheState.k_DevDepsSidecarFile, 8192);
                 if (k_Sc.m_Status == BoundedRead::Status::Ok)
                 {
                     if (const auto k_Parsed = ParseDevDepsSidecar(m_CacheState.k_Secret, k_Sc.m_Text))
@@ -414,20 +414,52 @@ struct ValidationPass final : ArtifactValidation
                         }
                         else
                         {
-                            const Fs::path k_RtFile = m_FileRequest.m_Output.parent_path() / k_Parsed->m_Filename;
-                            std::error_code rtEc;
-                            const auto k_St = Fs::symlink_status(k_RtFile, rtEc);
-                            if (!rtEc && Fs::is_regular_file(k_St) && !Fs::is_symlink(k_St))
+                            const auto k_CheckRt = [&](const std::string& filename, const FileDigest& expected,
+                                                       Fs::path& pathOut, FileDigest& digOut) -> bool
                             {
-                                if (const auto k_RtDig =
-                                        m_CacheState.m_StatIndex.ProductDigestOf(k_RtFile, k_DevDepsMaxBytes);
-                                    k_RtDig && k_RtDig->m_Size == k_Parsed->m_Digest.m_Size &&
-                                    DigestEqual(k_RtDig->m_Digest, k_Parsed->m_Digest.m_Digest))
+                                const Fs::path k_RtFile = m_FileRequest.m_Output.parent_path() / filename;
+                                std::error_code rtEc;
+                                const auto k_St = Fs::symlink_status(k_RtFile, rtEc);
+                                if (rtEc || !Fs::is_regular_file(k_St) || Fs::is_symlink(k_St))
                                 {
-                                    m_CacheState.m_PlacedDevDepsRuntime = k_RtFile;
-                                    m_CacheState.m_PlacedDevDepsDigest = *k_RtDig;
-                                    devDepsMissing = false;
+                                    return false;
                                 }
+                                const auto k_RtDig =
+                                    m_CacheState.m_StatIndex.ProductDigestOf(k_RtFile, k_DevDepsMaxBytes);
+                                if (!k_RtDig || k_RtDig->m_Size != expected.m_Size ||
+                                    !DigestEqual(k_RtDig->m_Digest, expected.m_Digest))
+                                {
+                                    return false;
+                                }
+                                pathOut = k_RtFile;
+                                digOut = *k_RtDig;
+                                return true;
+                            };
+                            Fs::path rt0Path;
+                            FileDigest rt0Dig{};
+                            bool allOk = k_CheckRt(k_Parsed->m_Filename, k_Parsed->m_Digest, rt0Path, rt0Dig);
+                            std::vector<std::pair<Fs::path, FileDigest>> extraPlaced;
+                            if (allOk)
+                            {
+                                extraPlaced.reserve(k_Parsed->m_ExtraEntries.size());
+                                for (const auto& entry : k_Parsed->m_ExtraEntries)
+                                {
+                                    Fs::path ep;
+                                    FileDigest ed{};
+                                    if (!k_CheckRt(entry.m_Filename, entry.m_Digest, ep, ed))
+                                    {
+                                        allOk = false;
+                                        break;
+                                    }
+                                    extraPlaced.emplace_back(std::move(ep), ed);
+                                }
+                            }
+                            if (allOk)
+                            {
+                                m_CacheState.m_PlacedDevDepsRuntime = std::move(rt0Path);
+                                m_CacheState.m_PlacedDevDepsDigest = rt0Dig;
+                                m_CacheState.m_PlacedDevDepsExtra = std::move(extraPlaced);
+                                devDepsMissing = false;
                             }
                         }
                     }

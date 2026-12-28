@@ -1960,6 +1960,55 @@ Usage:
                 self.assertIn("main.agni", out)
                 self.assertNotIn("E9000", out)
 
+        def test_13_check_and_check_test_do_not_clobber_fn_summaries(self) -> None:
+            """SEQ 48 §6 regression: alternating `agni check` and `agni check --test`
+            must use separate fn-summary slots so neither causes `context_changed` misses."""
+            src_file = self.case_dir / "src_slot.agni"
+            cache_root = self.case_dir / "cache"
+            std_cache = self.case_dir / "std_cache"
+            timings_1 = self.case_dir / "t1.json"
+            timings_2 = self.case_dir / "t2.json"
+            timings_3 = self.case_dir / "t3.json"
+            base_src = (
+                "module main;\n"
+                "fn alpha(x: i32): i32 { return x + 1; }\n"
+                "fn beta(x: i32): i32 { return x + 2; }\n"
+                "fn gamma(x: i32): i32 { return x + 3; }\n"
+                "fn main(): i32 { return alpha(1) + beta(2) + gamma(3); }\n"
+                'test "sample" { assert(alpha(1) == 2); }\n'
+            )
+            src_file.write_text(base_src, encoding="utf-8")
+            env = _make_env(std_cache, fn_reuse_mode="use", check_cache_mode="off")
+
+            def _run_check(timings_path: Path, extra: list[str]) -> tuple[dict, dict]:
+                cmd = [
+                    str(AGNI_BIN),
+                    "check",
+                    str(src_file),
+                    "--cache-root",
+                    str(cache_root),
+                    "--timings",
+                    str(timings_path),
+                    "--no-daemon",
+                    *extra,
+                ]
+                proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                return _read_timings(timings_path)
+
+            # 1. Warm plain `check`.
+            _run_check(timings_1, [])
+            # 2. Run `check --test` against the same cache root.
+            _run_check(timings_2, ["--test"])
+            # 3. Edit `alpha`'s body only and run plain `check` again:
+            # `beta`, `gamma`, and `main` must still be adopted (not `context_changed`).
+            src_file.write_text(base_src.replace("return x + 1;", "return x + 10;"), encoding="utf-8")
+            _, detail3 = _run_check(timings_3, [])
+            stats = _fn_reuse_stats(detail3)
+            self.assertGreaterEqual(stats.get("adopted_hits", 0), 2, stats)
+            reasons = detail3.get("reasons", {}).get("fn_reuse_miss", {})
+            self.assertEqual(reasons.get("context_changed", 0), 0, detail3)
+
 
     def main() -> int:
         _resolve_config()

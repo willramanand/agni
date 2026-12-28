@@ -46,7 +46,8 @@ struct PtrLookup
     }
 
     static auto BuildFiltered(const Program& program, const std::unordered_set<size_t>& ownedIndices,
-                              bool allowExternal) -> PtrLookup;
+                              bool allowExternal,
+                              const std::unordered_set<std::string>* allowedExternalPackages = nullptr) -> PtrLookup;
 
     static auto Build(const Program& program) -> PtrLookup;
 };

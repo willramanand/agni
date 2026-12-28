@@ -107,6 +107,20 @@ auto ArchiveAvailable() -> bool
     return !NativeTools::Archiver().empty();
 }
 
+auto ImportLibFromDefCommand(const Fs::path& defPath, std::string_view arch, const Fs::path& output)
+    -> std::expected<std::vector<std::string>, std::string>
+{
+    const auto k_Archiver = NativeTools::Archiver();
+    if (k_Archiver.empty())
+    {
+        return std::unexpected("missing native archiver (lld-link)");
+    }
+    const std::string k_Machine = arch == "aarch64" ? "ARM64" : (arch == "x86" ? "X86" : "X64");
+    return std::vector<std::string>{
+        k_Archiver.string(), "/LIB", "/DEF:" + defPath.string(), "/MACHINE:" + k_Machine, "/OUT:" + output.string(),
+    };
+}
+
 auto ArchiveCommand(const std::vector<std::string>& members, const Fs::path& output, const Fs::path& responseFile)
     -> std::expected<std::vector<std::string>, std::string>
 {

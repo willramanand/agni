@@ -147,6 +147,31 @@ auto ComputeFnSummarySlot(const FileRequest& fileRequest, const NoopRequest& noo
     key += noopRequest.m_Conditions;
     key += "\ndeny_warnings=";
     key += fileRequest.m_DenyWarnings ? "1" : "0";
+    key += "\nstrict=";
+    key += fileRequest.m_StrictBuild ? "1" : "0";
+    key += "\ntest_build=";
+    key += fileRequest.m_TestBuild ? "1" : "0";
+    key += "\nbench_build=";
+    key += fileRequest.m_BenchBuild ? "1" : "0";
+    key += "\nrelease=";
+    key += fileRequest.m_Release ? "1" : "0";
+    key += "\nopt_level=";
+    key += std::to_string(fileRequest.m_OptLevel);
+    if (!fileRequest.m_Profile.empty())
+    {
+        key += "\nprofile=";
+        key += fileRequest.m_Profile;
+    }
+    if (!fileRequest.m_TestModulesPath.empty())
+    {
+        key += "\ntest_modules=";
+        key += fileRequest.m_TestModulesPath;
+    }
+    if (!fileRequest.m_TestFilter.empty())
+    {
+        key += "\ntest_filter=";
+        key += fileRequest.m_TestFilter;
+    }
     key += "\nunsafe=";
     key += noopRequest.m_UnsafeChecks;
     key += "\nscale=";

@@ -645,8 +645,13 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         }
     }
     linkDemandsScope.reset();
-    UnitInputs unitInput(program, &m_Timings.m_Counters.m_BytesHashed,
-                         !inputs.m_UnitInputs.empty() ? &inputs.m_UnitInputs : nullptr);
+    std::optional<UnitInputs> unitInputOpt;
+    {
+        const StageScope k_UnitInputsScope("unit_inputs");
+        unitInputOpt.emplace(program, &m_Timings.m_Counters.m_BytesHashed,
+                             !inputs.m_UnitInputs.empty() ? &inputs.m_UnitInputs : nullptr);
+    }
+    UnitInputs& unitInput = *unitInputOpt;
     const ArtifactValidation k_Validation{m_FileRequest, filePlan,  buildIdentity, program,   k_Cgus,
                                           k_Cache,       snapshots, cacheState,    artifacts, m_Timings};
     auto validated = k_Validation.Run(libraryHeader, unitInput, !vendorNeeded.empty(),
@@ -729,6 +734,8 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         const bool k_UsePersistentLinkCache = cacheState.k_UseStore && !m_FileRequest.m_NoIncremental;
         const bool k_WindowsOs = std::string_view(filePlan.m_Selected->m_Os) == "windows";
         const bool k_CoffIndexedBundle = k_WindowsOs;
+        std::optional<StageScope> linkPrepScope;
+        linkPrepScope.emplace("link_prepare");
         const LinkRuntime k_Runtime(m_FileRequest, filePlan, buildIdentity, cacheState, linkDemands, m_Source,
                                     k_StagedRuntime, k_StagedInt128, k_UsePersistentLinkCache);
         if (!k_Runtime.m_Ok)
@@ -739,7 +746,9 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         const SharedDependencyPlan k_SharedPlan{m_FileRequest, filePlan,  buildIdentity, program,
                                                 k_Cgus,        artifacts, k_Runtime,     staging,
                                                 cacheState,    m_Timings, k_LinkThreads};
+        linkPrepScope.reset();
         const auto k_Shared = k_SharedPlan.Prepare(k_WindowsOs, k_UsePersistentLinkCache);
+        linkPrepScope.emplace("link_prepare");
         const auto k_LinkInputs =
             OrderLinkInputs(k_SharedPlan, k_Shared, k_CoffIndexedBundle, k_UsePersistentLinkCache);
         const bool k_IsReloadable = m_FileRequest.m_LibraryKind == "reloadable";
@@ -748,6 +757,7 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                                           staging,       k_StagedOutput, k_StagedImplib, k_StagedPdb,   k_Cache,
                                           k_ReloadNonce, k_WindowsOs,    k_IsReloadable};
         auto invocation = k_Command.Prepare(m_Source, k_Shared, k_LinkInputs, k_LinkThreads);
+        linkPrepScope.reset();
         if (!invocation)
         {
             if (!m_Source.m_Diagnostics.empty())

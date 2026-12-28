@@ -1724,6 +1724,50 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
                 self.assertEqual(data["status"], "success", data)
                 self.assertEqual(data["test_summary"]["passed"], 1, data)
 
+        def test_08_generic_method_on_poisoned_ref_struct_reports_e0207_not_abort(self):
+            """SEQ 48 §3: generic method on struct wrapping poisoned ref-struct field reports E0207, never aborts."""
+            with tempfile.TemporaryDirectory(prefix="tp09_e0207_abort_") as td:
+                app_dir = Path(td)
+                (app_dir / "src" / "c").mkdir(parents=True)
+                (app_dir / "agni.toml").write_text(
+                    '[package]\nname = "app"\nversion = "0.1.0"\n',
+                    encoding="utf-8",
+                )
+                (app_dir / "src" / "main.agni").write_text(
+                    "module app;\nimport c::play;\nfn main() {}\n",
+                    encoding="utf-8",
+                )
+                (app_dir / "src" / "c" / "fittings.agni").write_text(
+                    "module c::fittings;\nimport std::string::StringView;\npub struct Fittings {\n    text: StringView;\n}\n",
+                    encoding="utf-8",
+                )
+                (app_dir / "src" / "c" / "play.agni").write_text(
+                    "module c::play;\n"
+                    "import c::fittings::Fittings;\n"
+                    "pub struct Client<B> {\n"
+                    "    fittings: Fittings;\n"
+                    "    spare: B?;\n"
+                    "}\n"
+                    "pub struct Game<B> {\n"
+                    "    client: Client<B>;\n"
+                    "}\n"
+                    "pub fn Game.zero(): i32 {\n"
+                    "    return 0;\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                r = subprocess.run(
+                    [str(AGNI), "check", "--no-daemon", "--offline"],
+                    cwd=str(app_dir),
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertEqual(r.returncode, 1, f"expected clean E0207 exit 1, got {r.returncode}: {r.stdout + r.stderr}")
+                self.assertIn("E0207", r.stdout + r.stderr)
+                self.assertIn("a ref struct can only be a field of another ref struct", r.stdout + r.stderr)
+
     return [("CliAndWatch", TestTP09CliAndWatch)]
 
 

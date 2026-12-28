@@ -53,6 +53,21 @@ auto DevDepsKey(const Digest& secret, const DevDepsKeyInput& input) -> Digest;
 auto FormatDevDepsMeta(const Digest& secret, const DevDepsMeta& meta) -> std::string;
 auto ParseDevDepsMeta(const Digest& secret, std::string_view bytes) -> std::optional<DevDepsMeta>;
 
+struct DevDepsShardArtifact
+{
+    std::filesystem::path m_RuntimeLib; // `<cache_root>/dev-deps/dev-deps-<key32>-s<idx>.dll`
+    std::filesystem::path m_LinkInput;  // `.lib` import library
+    FileDigest m_RuntimeDigest{};       // verified keyed FileDigest of `m_RuntimeLib`
+};
+
+struct DevDepsShardInput
+{
+    std::vector<StdBundleMember> m_StdMembers;
+    std::vector<DevDepsVendorMember> m_VendorMembers;
+    std::vector<std::string> m_ExportSymbols;
+    bool m_IncludeRuntime = false;
+};
+
 struct DevDepsResult
 {
     std::filesystem::path m_RuntimeLib; // `<cache_root>/dev-deps/dev-deps-<key32>.dll` or `.so`
@@ -60,6 +75,7 @@ struct DevDepsResult
     FileDigest m_RuntimeDigest{};       // verified keyed FileDigest of `runtime_lib`
     bool m_CacheHit = false;
     bool m_IncludesRuntime = false;
+    std::vector<DevDepsShardArtifact> m_ExtraShards;
 };
 
 // Reuses a MAC-verified cached dynamic dependency library from
@@ -70,6 +86,17 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
                     const std::vector<std::string>& systemLinkArgs, const std::filesystem::path& cacheRoot,
                     const std::filesystem::path& stagingDir, StatIndex* statIndex, bool windowsOs,
                     std::size_t linkThreads, bool* spawnedLinker = nullptr) -> std::optional<DevDepsResult>;
+
+// Sharded Windows variant for > k_DevDepsMaxExports (60,000) total exports:
+// generates `.pre.lib` import libraries from each shard's `.def` first so mutual
+// calls across shards link cleanly without restricting exports to `exeUndefs`.
+auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& combinedInput,
+                                  const std::vector<DevDepsShardInput>& shards, const std::filesystem::path& runtimeObj,
+                                  const std::filesystem::path& int128Archive,
+                                  const std::vector<std::string>& systemLinkArgs,
+                                  const std::filesystem::path& cacheRoot, const std::filesystem::path& stagingDir,
+                                  StatIndex* statIndex, std::size_t linkThreads, std::size_t* spawnedLinkers = nullptr)
+    -> std::optional<DevDepsResult>;
 
 // Phase 8B: Windows dynamic-CRT linker overrides used symmetrically for BOTH
 // `dev-deps-*.dll` and the `--dev-shared-deps` EXE when the captured link line

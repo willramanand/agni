@@ -262,13 +262,20 @@ auto ResolveDevSharedDeps(std::optional<bool> cliFlag, int optLevel, std::string
                           const TargetDescription& target) -> bool;
 
 // Authenticated `<slot>/dev-deps-sidecar` metadata (MAC-protected with `LoadOrCreateCacheSecret()`).
+struct DevDepsSidecarEntry
+{
+    std::string m_Filename;
+    FileDigest m_Digest{};
+};
 struct DevDepsSidecar
 {
     bool m_HasRuntime = false;
     std::string m_Filename;
     FileDigest m_Digest{};
+    std::vector<DevDepsSidecarEntry> m_ExtraEntries;
 };
 auto FormatDevDepsSidecar(const Digest& secret, std::string_view filename, const FileDigest& digest) -> std::string;
+auto FormatDevDepsSidecar(const Digest& secret, const std::vector<DevDepsSidecarEntry>& entries) -> std::string;
 auto FormatDevDepsSidecarNone(const Digest& secret) -> std::string;
 auto ParseDevDepsSidecar(const Digest& secret, std::string_view bytes) -> std::optional<DevDepsSidecar>;
 // Resolves the canonical backend cache key (`fast` vs `llvm`) for a build configuration.

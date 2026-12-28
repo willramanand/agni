@@ -224,42 +224,64 @@ auto LinkPublication::PublishSharedDependencies(const SharedDependencies& shared
     std::error_code ignored;
     if (devDepsResult)
     {
-        const Fs::path k_DstRt = m_FileRequest.m_Output.parent_path() / devDepsResult->m_RuntimeLib.filename();
-        bool needPlace = true;
-        if (QueryFileStat(k_DstRt))
+        const auto k_PlaceRuntime = [&](const Fs::path& srcRt,
+                                        const FileDigest& expectedDig) -> std::expected<Fs::path, std::string>
         {
-            const auto k_Existing = m_CacheState.m_StatIndex.ProductDigestOf(k_DstRt, k_DevDepsMaxBytes);
-            if (k_Existing && k_Existing->m_Size == devDepsResult->m_RuntimeDigest.m_Size &&
-                DigestEqual(k_Existing->m_Digest, devDepsResult->m_RuntimeDigest.m_Digest))
+            Fs::path dstRt = m_FileRequest.m_Output.parent_path() / srcRt.filename();
+            bool needPlace = true;
+            if (QueryFileStat(dstRt))
             {
-                needPlace = false;
-            }
-        }
-        if (needPlace)
-        {
-            const RemoveOnExit k_StagedRtLib(
-                m_FileRequest.m_Output.parent_path() /
-                ("." + k_DstRt.filename().string() + (".agni-staged-") + UniqueStagingSuffix()));
-            std::error_code copyEc;
-            Fs::copy_file(devDepsResult->m_RuntimeLib, k_StagedRtLib.m_Path, Fs::copy_options::overwrite_existing,
-                          copyEc);
-            if (copyEc)
-            {
-                return std::unexpected("cannot copy dev-deps runtime " + devDepsResult->m_RuntimeLib.string() + ": " +
-                                       copyEc.message());
-            }
-            if (auto pub = TryPublishFile(k_StagedRtLib.m_Path, k_DstRt); !pub)
-            {
-                const auto k_Existing = FileProductDigest(m_CacheState.k_Secret, k_DstRt, k_DevDepsMaxBytes);
-                if (!k_Existing || k_Existing->m_Size != devDepsResult->m_RuntimeDigest.m_Size ||
-                    !DigestEqual(k_Existing->m_Digest, devDepsResult->m_RuntimeDigest.m_Digest))
+                const auto k_Existing = m_CacheState.m_StatIndex.ProductDigestOf(dstRt, k_DevDepsMaxBytes);
+                if (k_Existing && k_Existing->m_Size == expectedDig.m_Size &&
+                    DigestEqual(k_Existing->m_Digest, expectedDig.m_Digest))
                 {
-                    return std::unexpected(pub.error());
+                    needPlace = false;
                 }
             }
+            if (needPlace)
+            {
+                const RemoveOnExit k_StagedRtLib(
+                    m_FileRequest.m_Output.parent_path() /
+                    ("." + dstRt.filename().string() + (".agni-staged-") + UniqueStagingSuffix()));
+                std::error_code copyEc;
+                Fs::copy_file(srcRt, k_StagedRtLib.m_Path, Fs::copy_options::overwrite_existing, copyEc);
+                if (copyEc)
+                {
+                    return std::unexpected("cannot copy dev-deps runtime " + srcRt.string() + ": " + copyEc.message());
+                }
+                if (auto pub = TryPublishFile(k_StagedRtLib.m_Path, dstRt); !pub)
+                {
+                    const auto k_Existing = FileProductDigest(m_CacheState.k_Secret, dstRt, k_DevDepsMaxBytes);
+                    if (!k_Existing || k_Existing->m_Size != expectedDig.m_Size ||
+                        !DigestEqual(k_Existing->m_Digest, expectedDig.m_Digest))
+                    {
+                        return std::unexpected(pub.error());
+                    }
+                }
+            }
+            return dstRt;
+        };
+
+        auto dst0 = k_PlaceRuntime(devDepsResult->m_RuntimeLib, devDepsResult->m_RuntimeDigest);
+        if (!dst0)
+        {
+            return std::unexpected(dst0.error());
         }
-        m_CacheState.m_PlacedDevDepsRuntime = k_DstRt;
+        m_CacheState.m_PlacedDevDepsRuntime = *dst0;
         m_CacheState.m_PlacedDevDepsDigest = devDepsResult->m_RuntimeDigest;
+        m_CacheState.m_PlacedDevDepsExtra.clear();
+        std::vector<DevDepsSidecarEntry> sidecarEntries;
+        sidecarEntries.push_back({devDepsResult->m_RuntimeLib.filename().string(), devDepsResult->m_RuntimeDigest});
+        for (const auto& extra : devDepsResult->m_ExtraShards)
+        {
+            auto dstExtra = k_PlaceRuntime(extra.m_RuntimeLib, extra.m_RuntimeDigest);
+            if (!dstExtra)
+            {
+                return std::unexpected(dstExtra.error());
+            }
+            m_CacheState.m_PlacedDevDepsExtra.emplace_back(*dstExtra, extra.m_RuntimeDigest);
+            sidecarEntries.push_back({extra.m_RuntimeLib.filename().string(), extra.m_RuntimeDigest});
+        }
         if (m_CacheState.k_UseStore)
         {
             if (auto ok = TryRequireNoLinks(m_Cache, Fs::path("dev-deps-sidecar"), "dev-deps sidecar"); !ok)
@@ -267,9 +289,7 @@ auto LinkPublication::PublishSharedDependencies(const SharedDependencies& shared
                 return std::unexpected(ok.error());
             }
             if (auto wr = TryReplaceFileContents(m_CacheState.k_DevDepsSidecarFile,
-                                                 FormatDevDepsSidecar(m_CacheState.k_Secret,
-                                                                      devDepsResult->m_RuntimeLib.filename().string(),
-                                                                      devDepsResult->m_RuntimeDigest));
+                                                 FormatDevDepsSidecar(m_CacheState.k_Secret, sidecarEntries));
                 !wr)
             {
                 return std::unexpected(wr.error());

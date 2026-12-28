@@ -127,7 +127,7 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
             {
                 std::error_code touchEc;
                 Fs::last_write_time(k_MetaPath, Fs::file_time_type::clock::now(), touchEc);
-                return DevDepsResult{k_DllPath, k_LibPath, k_Expected->m_Dll, true, input.m_IncludeRuntime};
+                return DevDepsResult{k_DllPath, k_LibPath, k_Expected->m_Dll, true, input.m_IncludeRuntime, {}};
             }
         }
     }
@@ -316,7 +316,345 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         Fs::remove(k_StagedMeta, ec);
     }
     LinkInternal::TrimDevDepsCache(k_DepsDir, k_Key32);
-    return DevDepsResult{k_DllPath, k_LibPath, k_Meta.m_Dll, false, input.m_IncludeRuntime};
+    return DevDepsResult{k_DllPath, k_LibPath, k_Meta.m_Dll, false, input.m_IncludeRuntime, {}};
+}
+
+auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& combinedInput,
+                                  const std::vector<DevDepsShardInput>& shards, const Fs::path& runtimeObj,
+                                  const Fs::path& int128Archive, const std::vector<std::string>& systemLinkArgs,
+                                  const Fs::path& cacheRoot, const Fs::path& stagingDir, StatIndex* statIndex,
+                                  std::size_t linkThreads, std::size_t* spawnedLinkers) -> std::optional<DevDepsResult>
+{
+    if (spawnedLinkers != nullptr)
+    {
+        *spawnedLinkers = 0;
+    }
+    if (shards.size() < 2U || cacheRoot.empty() || !SharedLinkAvailable() || !ArchiveAvailable())
+    {
+        return std::nullopt;
+    }
+    for (const auto& shard : shards)
+    {
+        if (shard.m_ExportSymbols.empty() || shard.m_ExportSymbols.size() > k_DevDepsMaxExports)
+        {
+            return std::nullopt;
+        }
+    }
+    if (!TryRequireNoLinks(cacheRoot, Fs::path("dev-deps"), "dev-deps cache directory"))
+    {
+        return std::nullopt;
+    }
+    const Fs::path k_DepsDir = cacheRoot / "dev-deps";
+    std::error_code ec;
+    const auto k_DirSt = Fs::symlink_status(k_DepsDir, ec);
+    if (!ec && Fs::exists(k_DirSt) && !Fs::is_directory(k_DirSt))
+    {
+        return std::nullopt;
+    }
+    if (ec || !Fs::exists(k_DirSt))
+    {
+        ec.clear();
+        Fs::create_directories(k_DepsDir, ec);
+        if (ec)
+        {
+            return std::nullopt;
+        }
+    }
+    if (!TryRequireNoLinks(cacheRoot, Fs::path("dev-deps"), "dev-deps cache directory"))
+    {
+        return std::nullopt;
+    }
+
+    const std::string k_Key32 = ToHex(DevDepsKey(secret, combinedInput)).substr(0, 32);
+    const std::size_t k_Count = shards.size();
+    std::vector<std::string> dllNames(k_Count);
+    std::vector<Fs::path> dllPaths(k_Count);
+    std::vector<Fs::path> libPaths(k_Count);
+    std::vector<Fs::path> metaPaths(k_Count);
+    for (std::size_t s = 0; s < k_Count; ++s)
+    {
+        const std::string k_Tag = k_Key32 + "-s" + std::to_string(s);
+        dllNames[s] = "dev-deps-" + k_Tag + ".dll";
+        const std::string k_LibName = "dev-deps-" + k_Tag + ".lib";
+        const std::string k_MetaName = k_Tag + ".sha";
+        if (!TryRequireNoLinks(k_DepsDir, Fs::path(dllNames[s]), "dev-deps shard library") ||
+            !TryRequireNoLinks(k_DepsDir, Fs::path(k_LibName), "dev-deps shard import library") ||
+            !TryRequireNoLinks(k_DepsDir, Fs::path(k_MetaName), "dev-deps shard metadata"))
+        {
+            return std::nullopt;
+        }
+        dllPaths[s] = k_DepsDir / dllNames[s];
+        libPaths[s] = k_DepsDir / k_LibName;
+        metaPaths[s] = k_DepsDir / k_MetaName;
+    }
+
+    const auto k_VerifyFile = [&](const Fs::path& path, const FileDigest& expected) -> bool
+    {
+        if (!QueryFileStat(path))
+        {
+            return false;
+        }
+        return MatchesCachedProduct(secret, statIndex, path, k_DevDepsMaxBytes, expected);
+    };
+
+    // Fast path: all shard metas and binaries match.
+    bool allHit = true;
+    std::vector<DevDepsMeta> hitMetas(k_Count);
+    for (std::size_t s = 0; s < k_Count; ++s)
+    {
+        if (!QueryFileStat(metaPaths[s]))
+        {
+            allHit = false;
+            break;
+        }
+        const auto k_Read = ReadBounded(metaPaths[s], k_DevDepsMaxMetaBytes);
+        if (k_Read.m_Status != BoundedRead::Status::Ok)
+        {
+            allHit = false;
+            break;
+        }
+        const auto k_Parsed = ParseDevDepsMeta(secret, k_Read.m_Text);
+        if (!k_Parsed || k_Parsed->m_Implib.m_Size == 0 || !k_VerifyFile(dllPaths[s], k_Parsed->m_Dll) ||
+            !k_VerifyFile(libPaths[s], k_Parsed->m_Implib))
+        {
+            allHit = false;
+            break;
+        }
+        hitMetas[s] = *k_Parsed;
+    }
+    if (allHit)
+    {
+        const auto k_Now = Fs::file_time_type::clock::now();
+        for (std::size_t s = 0; s < k_Count; ++s)
+        {
+            std::error_code touchEc;
+            Fs::last_write_time(metaPaths[s], k_Now, touchEc);
+        }
+        DevDepsResult res{dllPaths[0], libPaths[0], hitMetas[0].m_Dll, true, combinedInput.m_IncludeRuntime, {}};
+        res.m_ExtraShards.reserve(k_Count - 1U);
+        for (std::size_t s = 1; s < k_Count; ++s)
+        {
+            res.m_ExtraShards.push_back(DevDepsShardArtifact{dllPaths[s], libPaths[s], hitMetas[s].m_Dll});
+        }
+        return res;
+    }
+
+    // Pass 1: write `.def` files and build pure import libraries via `lld-link /LIB /DEF:`
+    // so mutual calls across shards resolve cleanly in Pass 2.
+    const std::string k_Suffix = LinkInternal::BundleUniqueSuffix();
+    std::vector<Fs::path> defPaths(k_Count);
+    std::vector<Fs::path> preLibPaths(k_Count);
+    std::vector<Fs::path> stagedDlls(k_Count);
+    std::vector<Fs::path> stagedLibs(k_Count);
+    std::vector<Fs::path> stagedExps(k_Count);
+    const auto k_CleanupAll = [&]()
+    {
+        std::error_code rmEc;
+        for (std::size_t s = 0; s < k_Count; ++s)
+        {
+            if (!stagedDlls[s].empty())
+            {
+                Fs::remove(stagedDlls[s], rmEc);
+            }
+            if (!stagedLibs[s].empty())
+            {
+                Fs::remove(stagedLibs[s], rmEc);
+            }
+            if (!stagedExps[s].empty())
+            {
+                Fs::remove(stagedExps[s], rmEc);
+            }
+        }
+    };
+
+    for (std::size_t s = 0; s < k_Count; ++s)
+    {
+        defPaths[s] = stagingDir / ("dev-deps-s" + std::to_string(s) + "-" + k_Suffix + ".def");
+        preLibPaths[s] = stagingDir / ("dev-deps-s" + std::to_string(s) + "-" + k_Suffix + ".pre.lib");
+        std::string stagedStem = ".";
+        stagedStem += k_Key32;
+        stagedStem += "-s";
+        stagedStem += std::to_string(s);
+        stagedStem += '-';
+        stagedStem += k_Suffix;
+        stagedDlls[s] = k_DepsDir / (stagedStem + ".dll");
+        stagedLibs[s] = k_DepsDir / (stagedStem + ".lib");
+        stagedExps[s] = k_DepsDir / (stagedStem + ".exp");
+
+        std::string defText = "LIBRARY \"" + dllNames[s] + "\"\nEXPORTS\n";
+        for (const auto& sym : shards[s].m_ExportSymbols)
+        {
+            defText += "  \"";
+            defText += sym;
+            defText += "\"\n";
+        }
+        if (!TryWriteWholeFile(defPaths[s], defText))
+        {
+            k_CleanupAll();
+            return std::nullopt;
+        }
+        const auto k_ImpCmd = ImportLibFromDefCommand(defPaths[s], combinedInput.m_Arch, preLibPaths[s]);
+        if (!k_ImpCmd)
+        {
+            k_CleanupAll();
+            return std::nullopt;
+        }
+        if (spawnedLinkers != nullptr)
+        {
+            ++(*spawnedLinkers);
+        }
+        const auto k_ImpRes =
+            TryCaptureProcess(*k_ImpCmd, 1U << 20U, false, 0, nullptr, nullptr, nullptr, nullptr, true);
+        if (!k_ImpRes || k_ImpRes->m_ExitCode != 0)
+        {
+            k_CleanupAll();
+            return std::nullopt;
+        }
+    }
+
+    // Pass 2: link each shard DLL against its own objects + every other shard's `.pre.lib`.
+    Fs::path ctorObjPath;
+    if (combinedInput.m_IncludeRuntime && combinedInput.m_Arch == "x86_64")
+    {
+        ctorObjPath = stagingDir / ("dev-deps-mark-exe-" + k_Suffix + ".obj");
+        if (!TryWriteWholeFile(ctorObjPath, LinkInternal::MakeWindowsMarkExecutableCtorObj()))
+        {
+            k_CleanupAll();
+            return std::nullopt;
+        }
+    }
+
+    std::vector<DevDepsMeta> builtMetas(k_Count);
+    for (std::size_t s = 0; s < k_Count; ++s)
+    {
+        const auto& shard = shards[s];
+        std::vector<std::string> dllInputs;
+        dllInputs.reserve(shard.m_StdMembers.size() + shard.m_VendorMembers.size() + k_Count + 4U);
+        for (const auto& m : shard.m_StdMembers)
+        {
+            dllInputs.push_back(m.m_Path.string());
+        }
+        if (shard.m_IncludeRuntime && !runtimeObj.empty())
+        {
+            dllInputs.push_back(runtimeObj.string());
+            if (!ctorObjPath.empty())
+            {
+                dllInputs.push_back(ctorObjPath.string());
+            }
+        }
+        for (const auto& v : shard.m_VendorMembers)
+        {
+            dllInputs.push_back(v.m_Path.string());
+        }
+        if (!int128Archive.empty())
+        {
+            dllInputs.push_back(int128Archive.string());
+        }
+        for (std::size_t other = 0; other < k_Count; ++other)
+        {
+            if (other != s)
+            {
+                dllInputs.push_back(preLibPaths[other].string());
+            }
+        }
+
+        std::vector<std::string> dllExtra;
+        dllExtra.push_back("/DEF:" + defPaths[s].string());
+        dllExtra.push_back("/IMPLIB:" + stagedLibs[s].string());
+        if (shard.m_IncludeRuntime && !ctorObjPath.empty())
+        {
+            dllExtra.emplace_back("/INCLUDE:agni_dev_deps_mark_exe_ctor");
+        }
+        const auto k_Tuned = ReleaseLinkArguments(0);
+        dllExtra.insert(dllExtra.end(), k_Tuned.begin(), k_Tuned.end());
+        const auto k_ThreadArgs = LinkerThreadArguments("windows", linkThreads);
+        dllExtra.insert(dllExtra.end(), k_ThreadArgs.begin(), k_ThreadArgs.end());
+        const auto k_CrtArgs = WindowsDevDepsDynamicCrtArgs();
+        dllExtra.insert(dllExtra.end(), k_CrtArgs.begin(), k_CrtArgs.end());
+        dllExtra.insert(dllExtra.end(), systemLinkArgs.begin(), systemLinkArgs.end());
+        if (!shard.m_VendorMembers.empty())
+        {
+            for (const char* sdkLib : {"ws2_32.lib", "advapi32.lib", "bcrypt.lib", "crypt32.lib"})
+            {
+                if (std::none_of(dllExtra.begin(), dllExtra.end(),
+                                 [&](const std::string& a)
+                                 {
+                                     return LinkInternal::AsciiIContains(a, sdkLib);
+                                 }))
+                {
+                    dllExtra.emplace_back(sdkLib);
+                }
+            }
+        }
+
+        const auto k_Cmd =
+            SharedLinkCommand(dllInputs, stagedDlls[s],
+                              stagingDir / ("dev-deps-s" + std::to_string(s) + "-" + k_Suffix + ".rsp"), dllExtra);
+        if (!k_Cmd)
+        {
+            k_CleanupAll();
+            return std::nullopt;
+        }
+        if (spawnedLinkers != nullptr)
+        {
+            ++(*spawnedLinkers);
+        }
+        const auto k_LinkRes = TryCaptureProcess(*k_Cmd, 1U << 20U, false, 0, nullptr, nullptr, nullptr, nullptr, true);
+        if (!k_LinkRes || k_LinkRes->m_ExitCode != 0)
+        {
+            k_CleanupAll();
+            return std::nullopt;
+        }
+        const auto k_DllDig = FileProductDigest(secret, stagedDlls[s], k_DevDepsMaxBytes);
+        const auto k_LibDig = FileProductDigest(secret, stagedLibs[s], k_DevDepsMaxBytes);
+        if (!k_DllDig || k_DllDig->m_Size == 0 || !k_LibDig || k_LibDig->m_Size == 0)
+        {
+            k_CleanupAll();
+            return std::nullopt;
+        }
+        std::error_code rmEc;
+        Fs::remove(stagedExps[s], rmEc);
+        builtMetas[s] = DevDepsMeta{*k_DllDig, *k_LibDig};
+    }
+
+    for (std::size_t s = 0; s < k_Count; ++s)
+    {
+        if (!LinkInternal::PublishBundleBestEffort(stagedDlls[s], dllPaths[s]) &&
+            !k_VerifyFile(dllPaths[s], builtMetas[s].m_Dll))
+        {
+            k_CleanupAll();
+            return std::nullopt;
+        }
+        if (!LinkInternal::PublishBundleBestEffort(stagedLibs[s], libPaths[s]) &&
+            !k_VerifyFile(libPaths[s], builtMetas[s].m_Implib))
+        {
+            k_CleanupAll();
+            return std::nullopt;
+        }
+        std::string metaStem = ".";
+        metaStem += k_Key32;
+        metaStem += "-s";
+        metaStem += std::to_string(s);
+        metaStem += ".sha.tmp-";
+        metaStem += k_Suffix;
+        const Fs::path k_StagedMeta = k_DepsDir / metaStem;
+        if (TryWriteWholeFile(k_StagedMeta, FormatDevDepsMeta(secret, builtMetas[s])))
+        {
+            (void)LinkInternal::PublishBundleBestEffort(k_StagedMeta, metaPaths[s]);
+        }
+        else
+        {
+            Fs::remove(k_StagedMeta, ec);
+        }
+    }
+
+    DevDepsResult res{dllPaths[0], libPaths[0], builtMetas[0].m_Dll, false, combinedInput.m_IncludeRuntime, {}};
+    res.m_ExtraShards.reserve(k_Count - 1U);
+    for (std::size_t s = 1; s < k_Count; ++s)
+    {
+        res.m_ExtraShards.push_back(DevDepsShardArtifact{dllPaths[s], libPaths[s], builtMetas[s].m_Dll});
+    }
+    return res;
 }
 
 auto WindowsDevDepsDynamicCrtArgs() -> std::vector<std::string>
