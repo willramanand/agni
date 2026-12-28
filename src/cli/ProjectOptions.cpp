@@ -1,8 +1,11 @@
 #include "cli/ProjectOptions.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cerrno>
+#include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
@@ -439,6 +442,87 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
             {
                 opts.m_Test.m_ImpactReport = k_Arg.substr(16);
             }
+        }
+        else if (k_Arg == "--seed" || k_Arg.starts_with("--seed="))
+        {
+            std::string raw;
+            if (k_Arg == "--seed")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(7);
+            }
+            if (raw.empty() || !std::all_of(raw.begin(), raw.end(),
+                                            [](unsigned char c)
+                                            {
+                                                return std::isdigit(c) != 0;
+                                            }))
+            {
+                return k_Fail("--seed takes an unsigned decimal 64-bit integer");
+            }
+            uint64_t parsedSeed = 0;
+            const auto [k_Ptr, k_Ec] = std::from_chars(raw.data(), raw.data() + raw.size(), parsedSeed);
+            if (k_Ec != std::errc{} || k_Ptr != raw.data() + raw.size())
+            {
+                return k_Fail("--seed must fit in unsigned 64-bit integer (0..18446744073709551615)");
+            }
+            opts.m_Test.m_Seed = std::move(raw);
+        }
+        else if (k_Arg == "--cases" || k_Arg.starts_with("--cases="))
+        {
+            std::string raw;
+            if (k_Arg == "--cases")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(8);
+            }
+            const auto k_Count = Agni::ParseCount(raw);
+            if (!k_Count || *k_Count == 0)
+            {
+                return k_Fail("--cases takes a positive decimal integer (>= 1)");
+            }
+            opts.m_Test.m_Cases = std::move(raw);
+        }
+        else if (k_Arg == "--replay" || k_Arg.starts_with("--replay="))
+        {
+            std::string raw;
+            if (k_Arg == "--replay")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(9);
+            }
+            if (raw.empty())
+            {
+                return k_Fail("--replay requires a file path");
+            }
+            opts.m_Test.m_Replay = raw;
+        }
+        else if (k_Arg == "--no-shrink")
+        {
+            opts.m_Test.m_NoShrink = true;
         }
         else if (k_Arg == "--failed")
         {
@@ -1244,7 +1328,8 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         ((!m_Test.m_Jobs.empty() || !m_Test.m_Shard.empty() || !m_Test.m_Excludes.empty() ||
           !m_Test.m_IncludeTags.empty() || !m_Test.m_ExcludeTags.empty() || m_Test.m_FailFast ||
           m_Test.m_SeparateBins || m_Test.m_List || m_Test.m_Affected || m_Test.m_ExplainAffected ||
-          !m_Test.m_ImpactReport.empty() || m_Test.m_Failed || m_Test.m_Watch ||
+          !m_Test.m_ImpactReport.empty() || m_Test.m_Seed.has_value() || m_Test.m_Cases.has_value() ||
+          !m_Test.m_Replay.empty() || m_Test.m_NoShrink || m_Test.m_Failed || m_Test.m_Watch ||
           m_Test.m_ProfileTests || m_Test.m_NoCache) &&
          report.m_Command != "test") ||
         (m_Build.m_ExplainCache && !k_ExecutableCommand && !k_CheckOrLint && report.m_Command != "test" &&
@@ -1270,6 +1355,13 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
     if (m_Test.m_Watch && !m_Test.m_Shard.empty())
     {
         return std::unexpected(Project::Error("PKG0001", "--watch and --shard cannot be used together"));
+    }
+    if (!m_Test.m_Replay.empty() &&
+        (m_Test.m_Seed.has_value() || m_Test.m_Cases.has_value() || m_Test.m_Watch || !m_Test.m_Shard.empty() ||
+         m_Test.m_Affected || m_Test.m_Failed))
+    {
+        return std::unexpected(
+            Project::Error("PKG0001", "--replay cannot be combined with --seed, --cases, --watch, --shard, --affected, or --failed"));
     }
     return {};
 }

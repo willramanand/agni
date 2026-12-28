@@ -1,0 +1,1265 @@
+/// Deterministic property-based testing, structural shrinking, and portable `agni-replay/1` replay.
+module std::test::property;
+
+import std::collection::array_list::ArrayList;
+import std::env;
+import std::fs;
+import std::io::stdio as io_stdio;
+import std::random::splitmix::SplitMix64;
+import std::string::String;
+import std::string::StringView;
+
+const GEN_VERSION: u64 = 1;
+const SHRINK_VERSION: u64 = 1;
+const DEFAULT_SEED: u64 = 0x9e3779b97f4a7c15;
+const MAX_ENCODED_BYTES: usize = 65536;
+
+/// Configuration for property generation, shrinking, and replay.
+pub struct Config {
+    pub cases: u64;
+    pub max_size: usize;
+    pub max_discards: u64;
+    pub seed: u64;
+    pub max_shrink_attempts: u64;
+    pub no_shrink: bool;
+    pub replay_path: String;
+    pub replay_dir: String;
+}
+
+/// Returns fast default property configuration (100 cases, 1000 discards, max_size 64).
+pub fn Config::default(): Config {
+    return Config {
+        cases: 100,
+        max_size: 64,
+        max_discards: 1000,
+        seed: DEFAULT_SEED,
+        max_shrink_attempts: 1000,
+        no_shrink: false,
+        replay_path: String::new(),
+        replay_dir: String::from(".agni/replays"),
+    };
+}
+
+fn parse_u64_decimal(s: StringView): u64? {
+    let bytes = s.bytes();
+    if (bytes.len() == 0) {
+        return null;
+    }
+    var acc: u64 = 0;
+    for (i in 0..bytes.len()) {
+        let b = bytes[i];
+        if (b < 48 || b > 57) {
+            return null;
+        }
+        let digit = (b - 48) as u64;
+        if (acc > (18446744073709551615 - digit) / 10) {
+            return null;
+        }
+        acc = acc * 10 + digit;
+    }
+    return acc;
+}
+
+fn parse_i64_decimal(s: StringView): i64? {
+    let bytes = s.bytes();
+    if (bytes.len() == 0) {
+        return null;
+    }
+    var start: usize = 0;
+    var neg = false;
+    if (bytes[0] == 45) {
+        neg = true;
+        start = 1;
+    }
+    if (start >= bytes.len()) {
+        return null;
+    }
+    var acc: u64 = 0;
+    let limit: u64 = if (neg) { 9223372036854775808 } else { 9223372036854775807 };
+    for (i in start..bytes.len()) {
+        let b = bytes[i];
+        if (b < 48 || b > 57) {
+            return null;
+        }
+        let digit = (b - 48) as u64;
+        if (acc > (limit - digit) / 10) {
+            return null;
+        }
+        acc = acc * 10 + digit;
+    }
+    if (neg) {
+        if (acc == 9223372036854775808) {
+            return -9223372036854775807 - 1;
+        }
+        return -(acc as i64);
+    }
+    return acc as i64;
+}
+
+/// Loads default configuration overridden by CLI test environment variables (`AGNI_TEST_*`).
+pub fn Config::from_env(): Config {
+    var cfg = Config::default();
+    match env::var_str("AGNI_TEST_SEED") {
+        ok(opt) => {
+            if let s = move opt {
+                if let parsed = parse_u64_decimal(s.view()) {
+                    cfg.seed = parsed;
+                }
+            }
+        },
+        err(_e) => {},
+    }
+    match env::var_str("AGNI_TEST_CASES") {
+        ok(opt) => {
+            if let s = move opt {
+                if let parsed = parse_u64_decimal(s.view()) {
+                    if (parsed > 0) {
+                        cfg.cases = parsed;
+                    }
+                }
+            }
+        },
+        err(_e) => {},
+    }
+    match env::var_str("AGNI_TEST_REPLAY") {
+        ok(opt) => {
+            if let s = move opt {
+                cfg.replay_path = move s;
+            }
+        },
+        err(_e) => {},
+    }
+    match env::var_str("AGNI_TEST_NO_SHRINK") {
+        ok(opt) => {
+            if let s = move opt {
+                if (s.view() == "1" || s.view() == "true") {
+                    cfg.no_shrink = true;
+                }
+            }
+        },
+        err(_e) => {},
+    }
+    match env::var_str("AGNI_TEST_REPLAY_DIR") {
+        ok(opt) => {
+            if let s = move opt {
+                if (s.len() > 0) {
+                    cfg.replay_dir = move s;
+                }
+            }
+        },
+        err(_e) => {},
+    }
+    return cfg;
+}
+
+/// Typed predicate outcome separating success, discard, and named invariant violation.
+pub const OUTCOME_PASS: u8 = 0;
+pub const OUTCOME_REJECT: u8 = 1;
+pub const OUTCOME_FAIL: u8 = 2;
+
+pub struct Outcome {
+    pub kind: u8;
+    pub invariant: String;
+}
+
+pub fn pass(): Outcome {
+    return Outcome { kind: OUTCOME_PASS, invariant: String::new() };
+}
+
+pub fn reject(): Outcome {
+    return Outcome { kind: OUTCOME_REJECT, invariant: String::new() };
+}
+
+pub fn fail(invariant: StringView): Outcome {
+    return Outcome { kind: OUTCOME_FAIL, invariant: String::from(invariant) };
+}
+
+/// Case-local deterministic PRNG derived from `(version, seed, test_id, prop_id, ordinal)`.
+pub struct CaseRng: Copy {
+    rng: SplitMix64;
+}
+
+fn mix_u64(acc: u64, value: u64): u64 {
+    return SplitMix64::mix(acc ^ value ^ 0x517cc1b727220a95);
+}
+
+fn mix_bytes(acc: u64, bytes: Slice<u8>): u64 {
+    var h = mix_u64(acc, bytes.len() as u64);
+    for (i in 0..bytes.len()) {
+        h = SplitMix64::mix(h ^ ((bytes[i] as u64) +% ((i as u64) *% 0x9e3779b97f4a7c15)));
+    }
+    return h;
+}
+
+/// Derives an order-independent, worker-independent stream key for a single case ordinal.
+pub fn derive_case_seed(seed: u64, test_id: StringView, prop_id: StringView, ordinal: u64): u64 {
+    var h: u64 = 0x243f6a8885a308d3;
+    h = mix_u64(h, GEN_VERSION);
+    h = mix_u64(h, seed);
+    h = mix_bytes(h, test_id.bytes());
+    h = mix_bytes(h, prop_id.bytes());
+    h = mix_u64(h, ordinal);
+    return SplitMix64::mix(h);
+}
+
+/// Boundary-first deterministic size curve for `ordinal` in `0..=max_size`.
+pub fn size_for_ordinal(ordinal: u64, max_size: usize): usize {
+    if (max_size == 0) {
+        return 0;
+    }
+    if (ordinal == 0) {
+        return 0;
+    }
+    if (ordinal == 1) {
+        return 1;
+    }
+    if (ordinal == 2) {
+        return if (max_size < 2) { max_size } else { 2 };
+    }
+    if (ordinal == 3) {
+        return if (max_size < 4) { max_size } else { 4 };
+    }
+    if (ordinal == 4) {
+        return max_size;
+    }
+    let scaled = ((ordinal - 4) * (max_size as u64)) / 96 + 1;
+    let clamped = if (scaled > (max_size as u64)) { max_size as u64 } else { scaled };
+    return clamped as usize;
+}
+
+pub fn CaseRng::for_case(seed: u64, test_id: StringView, prop_id: StringView, ordinal: u64): CaseRng {
+    let derived = derive_case_seed(seed, test_id, prop_id, ordinal);
+    return CaseRng { rng: SplitMix64::new(derived) };
+}
+
+pub mut fn CaseRng.next_u64(): u64 {
+    return self.rng.next_u64();
+}
+
+/// Unbiased bounded sampling in `[0, bound)` using rejection sampling.
+pub mut fn CaseRng.below_u64(bound: u64): u64 {
+    if (bound <= 1) {
+        return 0;
+    }
+    let threshold = (0 -% bound) % bound;
+    while (true) {
+        let r = self.rng.next_u64();
+        if (r >= threshold) {
+            return r % bound;
+        }
+    }
+    return 0;
+}
+
+pub mut fn CaseRng.gen_bool(): bool {
+    return (self.rng.next_u64() & 1) == 1;
+}
+
+/// Generates boundary-first `u64` values covering `0`, `1`, extremes, transitions, and uniform samples.
+pub mut fn CaseRng.gen_u64(size: usize): u64 {
+    let tag = self.below_u64(16);
+    if (tag == 0) { return 0; }
+    if (tag == 1) { return 1; }
+    if (tag == 2) { return 255; }
+    if (tag == 3) { return 256; }
+    if (tag == 4) { return 65535; }
+    if (tag == 5) { return 65536; }
+    if (tag == 6) { return 18446744073709551615; }
+    if (size <= 4) {
+        return self.below_u64(32);
+    }
+    let span: u64 = if (size >= 60) { 0 } else { (1 as u64) << (size as u64) };
+    if (span == 0) {
+        return self.rng.next_u64();
+    }
+    return self.below_u64(span);
+}
+
+/// Generates boundary-first `i64` values covering `0`, `1`, `-1`, min/max, and signed ranges.
+pub mut fn CaseRng.gen_i64(size: usize): i64 {
+    let tag = self.below_u64(16);
+    if (tag == 0) { return 0; }
+    if (tag == 1) { return 1; }
+    if (tag == 2) { return -1; }
+    if (tag == 3) { return 127; }
+    if (tag == 4) { return -128; }
+    if (tag == 5) { return 9223372036854775807; }
+    if (tag == 6) { return -9223372036854775807 - 1; }
+    let mag_cap: u64 = if (size == 0) { 2 } else if (size >= 62) { 9223372036854775807 } else { (1 as u64) << (size as u64) };
+    let mag = self.below_u64(mag_cap) as i64;
+    if (self.gen_bool()) {
+        return -mag;
+    }
+    return mag;
+}
+
+/// Generates owned byte vector up to `min(size, max_len)` with empty, singleton, and duplicate patterns.
+pub mut fn CaseRng.gen_bytes(size: usize, max_len: usize): ArrayList<u8> {
+    var out = ArrayList<u8>::new();
+    let cap = if (size < max_len) { size } else { max_len };
+    if (cap == 0) {
+        return out;
+    }
+    let mode = self.below_u64(10);
+    if (mode == 0) {
+        return out;
+    }
+    let n = (self.below_u64((cap as u64) + 1)) as usize;
+    if (mode == 1 && n > 0) {
+        let rep = (self.rng.next_u64() & 0xff) as u8;
+        for (_i in 0..n) {
+            out.push(rep);
+        }
+        return out;
+    }
+    for (_i in 0..n) {
+        out.push((self.rng.next_u64() & 0xff) as u8);
+    }
+    return out;
+}
+
+/// Generates owned `i64` list up to `min(size, max_len)`.
+pub mut fn CaseRng.gen_i64_list(size: usize, max_len: usize): ArrayList<i64> {
+    var out = ArrayList<i64>::new();
+    let cap = if (size < max_len) { size } else { max_len };
+    if (cap == 0) {
+        return out;
+    }
+    let n = (self.below_u64((cap as u64) + 1)) as usize;
+    for (_i in 0..n) {
+        out.push(self.gen_i64(size));
+    }
+    return out;
+}
+
+fn hex_nibble(n: u8): u8 {
+    if (n < 10) {
+        return 48 + n;
+    }
+    return 87 + n;
+}
+
+fn from_hex_nibble(c: u8): u8? {
+    if (c >= 48 && c <= 57) { return c - 48; }
+    if (c >= 97 && c <= 102) { return c - 87; }
+    if (c >= 65 && c <= 70) { return c - 55; }
+    return null;
+}
+
+pub fn encode_bytes_hex(data: Slice<u8>): String {
+    var buf = ArrayList<u8>::new();
+    for (i in 0..data.len()) {
+        let b = data[i];
+        buf.push(hex_nibble((b >> 4) & 0x0f));
+        buf.push(hex_nibble(b & 0x0f));
+    }
+    return match String::from_utf8(move buf) {
+        ok(s) => move s,
+        err(_e) => String::new(),
+    };
+}
+
+pub fn decode_bytes_hex(text: StringView): ArrayList<u8>? {
+    let raw = text.bytes();
+    if ((raw.len() & 1) != 0 || raw.len() > MAX_ENCODED_BYTES * 2) {
+        return null;
+    }
+    var out = ArrayList<u8>::new();
+    var i: usize = 0;
+    while (i < raw.len()) {
+        let hi_opt = from_hex_nibble(raw[i]);
+        let lo_opt = from_hex_nibble(raw[i + 1]);
+        if let hi = hi_opt {
+            if let lo = lo_opt {
+                out.push(((hi << 4) | lo) as u8);
+            } else {
+                return null;
+            }
+        } else {
+            return null;
+        }
+        i += 2;
+    }
+    return out;
+}
+
+fn fmt_i64(v: i64): String {
+    var out = String::new();
+    discard out.try_write($"{v}");
+    return out;
+}
+
+fn fmt_u64(v: u64): String {
+    var out = String::new();
+    discard out.try_write($"{v}");
+    return out;
+}
+
+pub fn encode_i64_list(data: Slice<i64>): String {
+    var out = String::new();
+    for (i in 0..data.len()) {
+        if (i > 0) {
+            out.push_str(",");
+        }
+        let item = fmt_i64(data[i]);
+        out.push_str(item.view());
+    }
+    return out;
+}
+
+pub fn decode_i64_list(text: StringView): ArrayList<i64>? {
+    var out = ArrayList<i64>::new();
+    let raw = text.bytes();
+    if (raw.len() == 0) {
+        return out;
+    }
+    if (raw.len() > MAX_ENCODED_BYTES) {
+        return null;
+    }
+    var start: usize = 0;
+    var i: usize = 0;
+    while (i <= raw.len()) {
+        if (i == raw.len() || raw[i] == 44) {
+            var seg_bytes = ArrayList<u8>::new();
+            for (k in start..i) {
+                seg_bytes.push(raw[k]);
+            }
+            let seg = match String::from_utf8(move seg_bytes) {
+                ok(s) => move s,
+                err(_e) => { return null; },
+            };
+            if let v = parse_i64_decimal(seg.view()) {
+                out.push(v);
+            } else {
+                return null;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn abs_u64_i64(v: i64): u64 {
+    if (v >= 0) {
+        return v as u64;
+    }
+    if (v == -9223372036854775807 - 1) {
+        return 9223372036854775808;
+    }
+    return (-v) as u64;
+}
+
+fn shrink_i64_candidates(v: i64): ArrayList<i64> {
+    var out = ArrayList<i64>::new();
+    if (v == 0) {
+        return out;
+    }
+    out.push(0);
+    if (v < 0 && v != -9223372036854775807 - 1) {
+        out.push(-v);
+    }
+    var step = v / 2;
+    while (step != 0) {
+        out.push(v - step);
+        if (step == 1 || step == -1) {
+            break;
+        }
+        step = step / 2;
+    }
+    if (v > 0) {
+        out.push(v - 1);
+    } else if (v < 0) {
+        out.push(v + 1);
+    }
+    return out;
+}
+
+fn shrink_u64_candidates(v: u64): ArrayList<u64> {
+    var out = ArrayList<u64>::new();
+    if (v == 0) {
+        return out;
+    }
+    out.push(0);
+    var step = v / 2;
+    while (step != 0) {
+        out.push(v - step);
+        if (step == 1) {
+            break;
+        }
+        step = step / 2;
+    }
+    out.push(v - 1);
+    return out;
+}
+
+fn copy_bytes_without(data: Slice<u8>, skip_start: usize, skip_end: usize): ArrayList<u8> {
+    var out = ArrayList<u8>::new();
+    for (i in 0..data.len()) {
+        if (i < skip_start || i >= skip_end) {
+            out.push(data[i]);
+        }
+    }
+    return out;
+}
+
+fn copy_i64s_without(data: Slice<i64>, skip_start: usize, skip_end: usize): ArrayList<i64> {
+    var out = ArrayList<i64>::new();
+    for (i in 0..data.len()) {
+        if (i < skip_start || i >= skip_end) {
+            out.push(data[i]);
+        }
+    }
+    return out;
+}
+
+fn json_escape_simple(s: StringView): String {
+    var out = String::new();
+    let bytes = s.bytes();
+    for (i in 0..bytes.len()) {
+        let b = bytes[i];
+        if (b == 34) {
+            out.push_str("\\\"");
+        } else if (b == 92) {
+            out.push_str("\\\\");
+        } else if (b == 10) {
+            out.push_str("\\n");
+        } else if (b == 13) {
+            out.push_str("\\r");
+        } else if (b == 9) {
+            out.push_str("\\t");
+        } else {
+            var ch = ArrayList<u8>::new();
+            ch.push(b);
+            match String::from_utf8(move ch) {
+                ok(cs) => { out.push_str(cs.view()); },
+                err(_e) => {},
+            }
+        }
+    }
+    return out;
+}
+
+fn extract_json_string_field(json: StringView, key: StringView): String? {
+    var pat = String::from("\"");
+    pat.push_str(key);
+    pat.push_str("\":\"");
+    let hay = json.bytes();
+    let ned = pat.view().bytes();
+    if (ned.len() == 0 || hay.len() < ned.len()) {
+        return null;
+    }
+    var i: usize = 0;
+    while (i + ned.len() <= hay.len()) {
+        var matched = true;
+        for (j in 0..ned.len()) {
+            if (hay[i + j] != ned[j]) {
+                matched = false;
+                break;
+            }
+        }
+        if (matched) {
+            var pos = i + ned.len();
+            var buf = ArrayList<u8>::new();
+            var esc = false;
+            while (pos < hay.len()) {
+                let c = hay[pos];
+                if (esc) {
+                    if (c == 110) { buf.push(10); }
+                    else if (c == 114) { buf.push(13); }
+                    else if (c == 116) { buf.push(9); }
+                    else { buf.push(c); }
+                    esc = false;
+                } else if (c == 92) {
+                    esc = true;
+                } else if (c == 34) {
+                    return match String::from_utf8(move buf) {
+                        ok(s) => move s,
+                        err(_e) => null,
+                    };
+                } else {
+                    buf.push(c);
+                }
+                pos += 1;
+            }
+            return null;
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn sanitize_filename(s: StringView): String {
+    var buf = ArrayList<u8>::new();
+    let raw = s.bytes();
+    let lim = if (raw.len() > 64) { 64 } else { raw.len() };
+    for (i in 0..lim) {
+        let b = raw[i];
+        let ok_ch = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 45;
+        if (ok_ch) {
+            buf.push(b);
+        } else {
+            buf.push(95);
+        }
+    }
+    if (buf.len() == 0) {
+        return String::from("prop");
+    }
+    return match String::from_utf8(move buf) {
+        ok(res) => move res,
+        err(_e) => String::from("prop"),
+    };
+}
+
+/// Complete report from running a property test or replay.
+pub struct PropertyReport {
+    pub passed: bool;
+    pub flaky: bool;
+    pub exhausted: bool;
+    pub valid_cases: u64;
+    pub discarded_cases: u64;
+    pub failing_ordinal: u64;
+    pub seed: u64;
+    pub invariant: String;
+    pub original_encoded: String;
+    pub minimized_encoded: String;
+    pub original_size: usize;
+    pub minimized_size: usize;
+    pub shrink_attempts: u64;
+    pub shrink_finished: bool;
+    pub replay_file: String;
+    pub replay_status: String;
+}
+
+fn write_replay_artifact(
+    cfg: &Config,
+    codec: StringView,
+    test_id: StringView,
+    prop_id: StringView,
+    report: &PropertyReport
+): String {
+    if (cfg.replay_dir.len() == 0) {
+        return String::new();
+    }
+    discard fs::create_dir_all(cfg.replay_dir.view());
+    let safe_test = sanitize_filename(test_id);
+    let safe_prop = sanitize_filename(prop_id);
+    var path = String::new();
+    discard path.try_write($"{cfg.replay_dir.view()}/{safe_test.view()}__{safe_prop.view()}.replay.json");
+
+    let e_codec = json_escape_simple(codec);
+    let e_test = json_escape_simple(test_id);
+    let e_prop = json_escape_simple(prop_id);
+    let e_inv = json_escape_simple(report.invariant.view());
+    let e_orig = json_escape_simple(report.original_encoded.view());
+    let e_min = json_escape_simple(report.minimized_encoded.view());
+    let fin_str = if (report.shrink_finished) { "true" } else { "false" };
+    let flaky_str = if (report.flaky) { "true" } else { "false" };
+
+    var payload = String::new();
+    discard payload.try_write(
+        $"{{\"schema\":\"agni-replay/1\",\"codec\":\"{e_codec.view()}\",\"codec_version\":\"1\",\"gen_version\":\"{GEN_VERSION}\",\"shrink_version\":\"{SHRINK_VERSION}\",\"test_id\":\"{e_test.view()}\",\"prop_id\":\"{e_prop.view()}\",\"invariant\":\"{e_inv.view()}\",\"seed\":\"{report.seed}\",\"ordinal\":\"{report.failing_ordinal}\",\"original_payload\":\"{e_orig.view()}\",\"minimized_payload\":\"{e_min.view()}\",\"shrink_attempts\":\"{report.shrink_attempts}\",\"shrink_finished\":\"{fin_str}\",\"flaky\":\"{flaky_str}\"}}\n"
+    );
+    match fs::write_file(path.view(), payload.view().bytes()) {
+        ok() => { return path; },
+        err(_e) => { return String::new(); },
+    }
+}
+
+fn make_empty_report(seed: u64): PropertyReport {
+    return PropertyReport {
+        passed: true,
+        flaky: false,
+        exhausted: false,
+        valid_cases: 0,
+        discarded_cases: 0,
+        failing_ordinal: 0,
+        seed: seed,
+        invariant: String::new(),
+        original_encoded: String::new(),
+        minimized_encoded: String::new(),
+        original_size: 0,
+        minimized_size: 0,
+        shrink_attempts: 0,
+        shrink_finished: true,
+        replay_file: String::new(),
+        replay_status: String::new(),
+    };
+}
+
+fn seen_contains(seen: &ArrayList<String>, candidate: StringView): bool {
+    for (i in 0..seen.len()) {
+        if (seen[i].view() == candidate) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Checks a property over owned `i64` inputs with boundary-first generation, shrinking, and replay.
+pub fn check_i64(
+    cfg: &Config,
+    test_id: StringView,
+    prop_id: StringView,
+    pred: fn(i64): Outcome
+): PropertyReport {
+    var rep = make_empty_report(cfg.seed);
+    if (cfg.replay_path.len() > 0) {
+        return replay_i64(cfg, test_id, prop_id, pred);
+    }
+    var ordinal: u64 = 0;
+    while (rep.valid_cases < cfg.cases) {
+        if (rep.discarded_cases >= cfg.max_discards) {
+            rep.passed = false;
+            rep.exhausted = true;
+            rep.invariant = String::from("property.exhausted_discards");
+            return rep;
+        }
+        var rng = CaseRng::for_case(cfg.seed, test_id, prop_id, ordinal);
+        let sz = size_for_ordinal(ordinal, cfg.max_size);
+        let val = rng.gen_i64(sz);
+        let outcome = pred(val);
+        if (outcome.kind == OUTCOME_PASS) {
+            rep.valid_cases += 1;
+        } else if (outcome.kind == OUTCOME_REJECT) {
+            rep.discarded_cases += 1;
+        } else {
+            rep.passed = false;
+            rep.failing_ordinal = ordinal;
+            rep.invariant = move outcome.invariant;
+            rep.original_encoded = fmt_i64(val);
+            rep.original_size = rep.original_encoded.len();
+            // Confirm failure twice with fresh state to classify flakiness.
+            let c1 = pred(val).kind == OUTCOME_FAIL;
+            let c2 = pred(val).kind == OUTCOME_FAIL;
+            if (!c1 || !c2) {
+                rep.flaky = true;
+                rep.minimized_encoded = fmt_i64(val);
+                rep.minimized_size = rep.minimized_encoded.len();
+                rep.replay_file = write_replay_artifact(cfg, "i64", test_id, prop_id, &rep);
+                return rep;
+            }
+            var best = val;
+            if (!cfg.no_shrink) {
+                var seen = ArrayList<String>::new();
+                seen.push(fmt_i64(best));
+                var improved = true;
+                while (improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
+                    improved = false;
+                    let cands = shrink_i64_candidates(best);
+                    for (ci in 0..cands.len()) {
+                        if (rep.shrink_attempts >= cfg.max_shrink_attempts) {
+                            rep.shrink_finished = false;
+                            break;
+                        }
+                        let cand = cands[ci];
+                        if (abs_u64_i64(cand) >= abs_u64_i64(best)) {
+                            continue;
+                        }
+                        let key = fmt_i64(cand);
+                        if (seen_contains(&seen, key.view())) {
+                            continue;
+                        }
+                        seen.push(move key);
+                        rep.shrink_attempts += 1;
+                        let o2 = pred(cand);
+                        if (o2.kind == OUTCOME_FAIL && o2.invariant.view() == rep.invariant.view()) {
+                            best = cand;
+                            improved = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            rep.minimized_encoded = fmt_i64(best);
+            rep.minimized_size = rep.minimized_encoded.len();
+            rep.replay_file = write_replay_artifact(cfg, "i64", test_id, prop_id, &rep);
+            return rep;
+        }
+        ordinal += 1;
+    }
+    return rep;
+}
+
+fn replay_i64(
+    cfg: &Config,
+    test_id: StringView,
+    prop_id: StringView,
+    pred: fn(i64): Outcome
+): PropertyReport {
+    var rep = make_empty_report(cfg.seed);
+    let text = match fs::read_to_string(cfg.replay_path.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            rep.passed = false;
+            rep.replay_status = String::from("replay_io_error");
+            rep.invariant = String::from("replay.missing_or_unreadable");
+            return rep;
+        },
+    };
+    if let sc = extract_json_string_field(text.view(), "schema") {
+        if (sc.view() != "agni-replay/1") {
+            rep.passed = false;
+            rep.replay_status = String::from("replay_version_mismatch");
+            rep.invariant = String::from("replay.version_mismatch");
+            return rep;
+        }
+    } else {
+        rep.passed = false;
+        rep.replay_status = String::from("replay_version_mismatch");
+        rep.invariant = String::from("replay.version_mismatch");
+        return rep;
+    }
+    if let cd = extract_json_string_field(text.view(), "codec") {
+        if (cd.view() != "i64") {
+            rep.passed = false;
+            rep.replay_status = String::from("replay_codec_mismatch");
+            rep.invariant = String::from("replay.codec_mismatch");
+            return rep;
+        }
+    } else {
+        rep.passed = false;
+        rep.replay_status = String::from("replay_codec_mismatch");
+        rep.invariant = String::from("replay.codec_mismatch");
+        return rep;
+    }
+    if let payload = extract_json_string_field(text.view(), "minimized_payload") {
+        if let val = parse_i64_decimal(payload.view()) {
+            rep.valid_cases = 1;
+            rep.original_encoded = fmt_i64(val);
+            rep.minimized_encoded = fmt_i64(val);
+            rep.original_size = rep.original_encoded.len();
+            rep.minimized_size = rep.minimized_encoded.len();
+            let out_r = pred(val);
+            if (out_r.kind == OUTCOME_FAIL) {
+                rep.passed = false;
+                rep.invariant = move out_r.invariant;
+                rep.replay_status = String::from("reproduced");
+                return rep;
+            }
+            rep.passed = true;
+            rep.replay_status = String::from("failure no longer reproduced");
+            return rep;
+        }
+    }
+    rep.passed = false;
+    rep.replay_status = String::from("replay_invalid_payload");
+    rep.invariant = String::from("replay.invalid_payload");
+    return rep;
+}
+
+/// Checks a property over owned byte slices with range-removal & byte-value shrinking and replay.
+pub fn check_bytes(
+    cfg: &Config,
+    test_id: StringView,
+    prop_id: StringView,
+    pred: fn(Slice<u8>): Outcome
+): PropertyReport {
+    var rep = make_empty_report(cfg.seed);
+    if (cfg.replay_path.len() > 0) {
+        return replay_bytes(cfg, test_id, prop_id, pred);
+    }
+    var ordinal: u64 = 0;
+    while (rep.valid_cases < cfg.cases) {
+        if (rep.discarded_cases >= cfg.max_discards) {
+            rep.passed = false;
+            rep.exhausted = true;
+            rep.invariant = String::from("property.exhausted_discards");
+            return rep;
+        }
+        var rng = CaseRng::for_case(cfg.seed, test_id, prop_id, ordinal);
+        let sz = size_for_ordinal(ordinal, cfg.max_size);
+        let val = rng.gen_bytes(sz, cfg.max_size);
+        let outcome = pred(val.as_slice());
+        if (outcome.kind == OUTCOME_PASS) {
+            rep.valid_cases += 1;
+        } else if (outcome.kind == OUTCOME_REJECT) {
+            rep.discarded_cases += 1;
+        } else {
+            rep.passed = false;
+            rep.failing_ordinal = ordinal;
+            rep.invariant = move outcome.invariant;
+            rep.original_encoded = encode_bytes_hex(val.as_slice());
+            rep.original_size = val.len();
+            let c1 = pred(val.as_slice()).kind == OUTCOME_FAIL;
+            let c2 = pred(val.as_slice()).kind == OUTCOME_FAIL;
+            if (!c1 || !c2) {
+                rep.flaky = true;
+                rep.minimized_encoded = encode_bytes_hex(val.as_slice());
+                rep.minimized_size = val.len();
+                rep.replay_file = write_replay_artifact(cfg, "bytes_hex", test_id, prop_id, &rep);
+                return rep;
+            }
+            var best = ArrayList<u8>::new();
+            for (i in 0..val.len()) {
+                best.push(val[i]);
+            }
+            if (!cfg.no_shrink) {
+                var seen = ArrayList<String>::new();
+                seen.push(encode_bytes_hex(best.as_slice()));
+                var improved = true;
+                while (improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
+                    improved = false;
+                    if (best.len() > 0 && rep.shrink_attempts < cfg.max_shrink_attempts) {
+                        let empty = ArrayList<u8>::new();
+                        let ek = encode_bytes_hex(empty.as_slice());
+                        if (!seen_contains(&seen, ek.view())) {
+                            seen.push(move ek);
+                            rep.shrink_attempts += 1;
+                            let oe = pred(empty.as_slice());
+                            if (oe.kind == OUTCOME_FAIL && oe.invariant.view() == rep.invariant.view()) {
+                                best = move empty;
+                                improved = true;
+                                continue;
+                            }
+                        }
+                    }
+                    var win = best.len() / 2;
+                    if (win == 0 && best.len() > 0) {
+                        win = 1;
+                    }
+                    while (win > 0 && !improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
+                        var start: usize = 0;
+                        while (start + win <= best.len() && !improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
+                            let cand = copy_bytes_without(best.as_slice(), start, start + win);
+                            let ck = encode_bytes_hex(cand.as_slice());
+                            if (!seen_contains(&seen, ck.view())) {
+                                seen.push(move ck);
+                                rep.shrink_attempts += 1;
+                                let o2 = pred(cand.as_slice());
+                                if (o2.kind == OUTCOME_FAIL && o2.invariant.view() == rep.invariant.view()) {
+                                    best = move cand;
+                                    improved = true;
+                                    break;
+                                }
+                            }
+                            start += win;
+                        }
+                        if (win == 1) {
+                            break;
+                        }
+                        win = win / 2;
+                    }
+                    if (improved) {
+                        continue;
+                    }
+                    for (idx in 0..best.len()) {
+                        if (improved || rep.shrink_attempts >= cfg.max_shrink_attempts) {
+                            break;
+                        }
+                        let cur_b = best[idx];
+                        if (cur_b == 0) {
+                            continue;
+                        }
+                        var try_vals = ArrayList<u8>::new();
+                        try_vals.push(0);
+                        if (cur_b > 1) {
+                            try_vals.push(cur_b / 2);
+                            try_vals.push(cur_b - 1);
+                        }
+                        for (ti in 0..try_vals.len()) {
+                            if (rep.shrink_attempts >= cfg.max_shrink_attempts) {
+                                rep.shrink_finished = false;
+                                break;
+                            }
+                            var cand = ArrayList<u8>::new();
+                            for (k in 0..best.len()) {
+                                cand.push(if (k == idx) { try_vals[ti] } else { best[k] });
+                            }
+                            let ck = encode_bytes_hex(cand.as_slice());
+                            if (seen_contains(&seen, ck.view())) {
+                                continue;
+                            }
+                            seen.push(move ck);
+                            rep.shrink_attempts += 1;
+                            let o3 = pred(cand.as_slice());
+                            if (o3.kind == OUTCOME_FAIL && o3.invariant.view() == rep.invariant.view()) {
+                                best = move cand;
+                                improved = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (rep.shrink_attempts >= cfg.max_shrink_attempts) {
+                    rep.shrink_finished = false;
+                }
+            }
+            rep.minimized_encoded = encode_bytes_hex(best.as_slice());
+            rep.minimized_size = best.len();
+            rep.replay_file = write_replay_artifact(cfg, "bytes_hex", test_id, prop_id, &rep);
+            return rep;
+        }
+        ordinal += 1;
+    }
+    return rep;
+}
+
+fn replay_bytes(
+    cfg: &Config,
+    test_id: StringView,
+    prop_id: StringView,
+    pred: fn(Slice<u8>): Outcome
+): PropertyReport {
+    var rep = make_empty_report(cfg.seed);
+    let text = match fs::read_to_string(cfg.replay_path.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            rep.passed = false;
+            rep.replay_status = String::from("replay_io_error");
+            rep.invariant = String::from("replay.missing_or_unreadable");
+            return rep;
+        },
+    };
+    if let sc = extract_json_string_field(text.view(), "schema") {
+        if (sc.view() != "agni-replay/1") {
+            rep.passed = false;
+            rep.replay_status = String::from("replay_version_mismatch");
+            rep.invariant = String::from("replay.version_mismatch");
+            return rep;
+        }
+    } else {
+        rep.passed = false;
+        rep.replay_status = String::from("replay_version_mismatch");
+        rep.invariant = String::from("replay.version_mismatch");
+        return rep;
+    }
+    if let cd = extract_json_string_field(text.view(), "codec") {
+        if (cd.view() != "bytes_hex") {
+            rep.passed = false;
+            rep.replay_status = String::from("replay_codec_mismatch");
+            rep.invariant = String::from("replay.codec_mismatch");
+            return rep;
+        }
+    } else {
+        rep.passed = false;
+        rep.replay_status = String::from("replay_codec_mismatch");
+        rep.invariant = String::from("replay.codec_mismatch");
+        return rep;
+    }
+    if let payload = extract_json_string_field(text.view(), "minimized_payload") {
+        if let decoded = decode_bytes_hex(payload.view()) {
+            rep.valid_cases = 1;
+            rep.original_encoded = encode_bytes_hex(decoded.as_slice());
+            rep.minimized_encoded = encode_bytes_hex(decoded.as_slice());
+            rep.original_size = decoded.len();
+            rep.minimized_size = decoded.len();
+            let out_r = pred(decoded.as_slice());
+            if (out_r.kind == OUTCOME_FAIL) {
+                rep.passed = false;
+                rep.invariant = move out_r.invariant;
+                rep.replay_status = String::from("reproduced");
+                return rep;
+            }
+            rep.passed = true;
+            rep.replay_status = String::from("failure no longer reproduced");
+            return rep;
+        }
+    }
+    rep.passed = false;
+    rep.replay_status = String::from("replay_invalid_payload");
+    rep.invariant = String::from("replay.invalid_payload");
+    return rep;
+}
+
+/// Checks a property over owned `i64` lists with structural shrinking and portable replay.
+pub fn check_i64_list(
+    cfg: &Config,
+    test_id: StringView,
+    prop_id: StringView,
+    pred: fn(Slice<i64>): Outcome
+): PropertyReport {
+    var rep = make_empty_report(cfg.seed);
+    if (cfg.replay_path.len() > 0) {
+        return replay_i64_list(cfg, test_id, prop_id, pred);
+    }
+    var ordinal: u64 = 0;
+    while (rep.valid_cases < cfg.cases) {
+        if (rep.discarded_cases >= cfg.max_discards) {
+            rep.passed = false;
+            rep.exhausted = true;
+            rep.invariant = String::from("property.exhausted_discards");
+            return rep;
+        }
+        var rng = CaseRng::for_case(cfg.seed, test_id, prop_id, ordinal);
+        let sz = size_for_ordinal(ordinal, cfg.max_size);
+        let val = rng.gen_i64_list(sz, cfg.max_size);
+        let outcome = pred(val.as_slice());
+        if (outcome.kind == OUTCOME_PASS) {
+            rep.valid_cases += 1;
+        } else if (outcome.kind == OUTCOME_REJECT) {
+            rep.discarded_cases += 1;
+        } else {
+            rep.passed = false;
+            rep.failing_ordinal = ordinal;
+            rep.invariant = move outcome.invariant;
+            rep.original_encoded = encode_i64_list(val.as_slice());
+            rep.original_size = val.len();
+            var best = ArrayList<i64>::new();
+            for (i in 0..val.len()) {
+                best.push(val[i]);
+            }
+            if (!cfg.no_shrink) {
+                var seen = ArrayList<String>::new();
+                seen.push(encode_i64_list(best.as_slice()));
+                var improved = true;
+                while (improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
+                    improved = false;
+                    var win = best.len() / 2;
+                    if (win == 0 && best.len() > 0) {
+                        win = 1;
+                    }
+                    while (win > 0 && !improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
+                        var start: usize = 0;
+                        while (start + win <= best.len() && !improved && rep.shrink_attempts < cfg.max_shrink_attempts) {
+                            let cand = copy_i64s_without(best.as_slice(), start, start + win);
+                            let ck = encode_i64_list(cand.as_slice());
+                            if (!seen_contains(&seen, ck.view())) {
+                                seen.push(move ck);
+                                rep.shrink_attempts += 1;
+                                let o2 = pred(cand.as_slice());
+                                if (o2.kind == OUTCOME_FAIL && o2.invariant.view() == rep.invariant.view()) {
+                                    best = move cand;
+                                    improved = true;
+                                    break;
+                                }
+                            }
+                            start += win;
+                        }
+                        if (win == 1) {
+                            break;
+                        }
+                        win = win / 2;
+                    }
+                    if (improved) {
+                        continue;
+                    }
+                    for (idx in 0..best.len()) {
+                        if (improved || rep.shrink_attempts >= cfg.max_shrink_attempts) {
+                            break;
+                        }
+                        let cands = shrink_i64_candidates(best[idx]);
+                        for (ci in 0..cands.len()) {
+                            if (rep.shrink_attempts >= cfg.max_shrink_attempts) {
+                                rep.shrink_finished = false;
+                                break;
+                            }
+                            if (abs_u64_i64(cands[ci]) >= abs_u64_i64(best[idx])) {
+                                continue;
+                            }
+                            var cand = ArrayList<i64>::new();
+                            for (k in 0..best.len()) {
+                                cand.push(if (k == idx) { cands[ci] } else { best[k] });
+                            }
+                            let ck = encode_i64_list(cand.as_slice());
+                            if (seen_contains(&seen, ck.view())) {
+                                continue;
+                            }
+                            seen.push(move ck);
+                            rep.shrink_attempts += 1;
+                            let o3 = pred(cand.as_slice());
+                            if (o3.kind == OUTCOME_FAIL && o3.invariant.view() == rep.invariant.view()) {
+                                best = move cand;
+                                improved = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (rep.shrink_attempts >= cfg.max_shrink_attempts) {
+                    rep.shrink_finished = false;
+                }
+            }
+            rep.minimized_encoded = encode_i64_list(best.as_slice());
+            rep.minimized_size = best.len();
+            rep.replay_file = write_replay_artifact(cfg, "i64_list", test_id, prop_id, &rep);
+            return rep;
+        }
+        ordinal += 1;
+    }
+    return rep;
+}
+
+fn replay_i64_list(
+    cfg: &Config,
+    test_id: StringView,
+    prop_id: StringView,
+    pred: fn(Slice<i64>): Outcome
+): PropertyReport {
+    var rep = make_empty_report(cfg.seed);
+    let text = match fs::read_to_string(cfg.replay_path.view()) {
+        ok(s) => move s,
+        err(_e) => {
+            rep.passed = false;
+            rep.replay_status = String::from("replay_io_error");
+            rep.invariant = String::from("replay.missing_or_unreadable");
+            return rep;
+        },
+    };
+    if let sc = extract_json_string_field(text.view(), "schema") {
+        if (sc.view() != "agni-replay/1") {
+            rep.passed = false;
+            rep.replay_status = String::from("replay_version_mismatch");
+            rep.invariant = String::from("replay.version_mismatch");
+            return rep;
+        }
+    } else {
+        rep.passed = false;
+        rep.replay_status = String::from("replay_version_mismatch");
+        rep.invariant = String::from("replay.version_mismatch");
+        return rep;
+    }
+    if let cd = extract_json_string_field(text.view(), "codec") {
+        if (cd.view() != "i64_list") {
+            rep.passed = false;
+            rep.replay_status = String::from("replay_codec_mismatch");
+            rep.invariant = String::from("replay.codec_mismatch");
+            return rep;
+        }
+    } else {
+        rep.passed = false;
+        rep.replay_status = String::from("replay_codec_mismatch");
+        rep.invariant = String::from("replay.codec_mismatch");
+        return rep;
+    }
+    if let payload = extract_json_string_field(text.view(), "minimized_payload") {
+        if let decoded = decode_i64_list(payload.view()) {
+            rep.valid_cases = 1;
+            rep.original_encoded = encode_i64_list(decoded.as_slice());
+            rep.minimized_encoded = encode_i64_list(decoded.as_slice());
+            rep.original_size = decoded.len();
+            rep.minimized_size = decoded.len();
+            let out_r = pred(decoded.as_slice());
+            if (out_r.kind == OUTCOME_FAIL) {
+                rep.passed = false;
+                rep.invariant = move out_r.invariant;
+                rep.replay_status = String::from("reproduced");
+                return rep;
+            }
+            rep.passed = true;
+            rep.replay_status = String::from("failure no longer reproduced");
+            return rep;
+        }
+    }
+    rep.passed = false;
+    rep.replay_status = String::from("replay_invalid_payload");
+    rep.invariant = String::from("replay.invalid_payload");
+    return rep;
+}
+
+/// Propagates a failing property report through the test runner with seed, minimized value, and replay path.
+pub fn assert_report(report: &PropertyReport) {
+    if (report.passed) {
+        if (report.replay_status.len() > 0) {
+            discard io_stdio::println($"[property] {report.replay_status.view()}");
+        }
+        return;
+    }
+    discard io_stdio::println(
+        $"[property] FAILED invariant={report.invariant.view()} seed={report.seed} ordinal={report.failing_ordinal} minimized={report.minimized_encoded.view()}"
+    );
+    if (report.replay_file.len() > 0) {
+        discard io_stdio::println($"[property] replay: agni test --replay \"{report.replay_file.view()}\"");
+    }
+    assert(false, "property check failed");
+}
