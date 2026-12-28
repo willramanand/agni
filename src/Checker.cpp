@@ -1,4 +1,3 @@
-#include "platform/Environment.hpp"
 #include "sema/CheckerInternal.hpp"
 #include "sema/conformance/InterfaceGraph.hpp"
 
@@ -134,10 +133,7 @@ Checker::Checker(Program& program, Unit& unit, SemanticOptions options, Source& 
     : k_Options(options), m_BodiesChecked(bodiesChecked), m_S(sourceOverride), m_Module(unit.m_Module), m_Unit(unit),
       m_Program(program)
 {
-    if (const auto k_Verify = TryEnvironmentValue("AGNI_VERIFY_HINTS"); k_Verify && *k_Verify == "1")
-    {
-        m_VerifyHints = true;
-    }
+    m_VerifyHints = k_Options.m_VerifyHints;
 }
 void Checker::InitWorkerFrom(Checker& parent)
 {

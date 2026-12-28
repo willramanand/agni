@@ -404,6 +404,7 @@ src/crux.hpp,src/source/Span.hpp,source,src/source/Span.hpp,3,all,,extract recor
 src/hash.hpp,src/base/Digest.hpp,base,src/base/Digest.hpp,3,all,,extract record
 src/build_cache.hpp,src/platform/FileStat.hpp,platform,src/platform/FileStat.hpp,3,all,,extract record
 src/build_cache.hpp,src/model/SurfaceHash.hpp,model,src/model/SurfaceHash.hpp,3,all,,extract record
+src/model/TestFilter.hpp,src/model/TestFilter.hpp,model,src/model/TestFilter.hpp,3,all,,test filter matching helper
 src/build_cache.hpp,src/source/InputProbe.hpp,source,src/source/InputProbe.hpp,3,all,,extract record
 src/source.cpp,src/platform/Environment.cpp,platform,src/platform/Environment.cpp,3,all,,extract platform contracts
 src/source.cpp,src/platform/Environment.hpp,platform,src/platform/Environment.hpp,3,all,,extract platform contracts

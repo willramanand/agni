@@ -930,6 +930,7 @@ MODULES = {
         'StorePlan.hpp': 'cpp_header',
         'SummaryStale.hpp': 'cpp_header',
         'SurfaceHash.hpp': 'cpp_header',
+        'TestFilter.hpp': 'cpp_header',
         'Traits.hpp': 'cpp_header',
         'Type.cpp': 'cpp_source',
         'Type.hpp': 'cpp_header',

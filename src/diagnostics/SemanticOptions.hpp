@@ -8,6 +8,7 @@ struct SemanticOptions
 {
     bool m_PreviewCapabilityPromises = false;
     bool m_VerifySummaryEffects = false;
+    bool m_VerifyHints = false;
 };
 
 auto ReadSemanticOptions(bool recordingSummaries) -> SemanticOptions;
