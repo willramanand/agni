@@ -524,6 +524,28 @@ auto ProjectOptions::Parse(const ProjectRequest& invocation, ProjectReportOption
         {
             opts.m_Test.m_NoShrink = true;
         }
+        else if (k_Arg == "--diff" || k_Arg.starts_with("--diff="))
+        {
+            std::string raw;
+            if (k_Arg == "--diff")
+            {
+                const auto k_Val = k_Value();
+                if (!k_Val)
+                {
+                    return std::unexpected(k_Val.error());
+                }
+                raw = *k_Val;
+            }
+            else
+            {
+                raw = k_Arg.substr(7);
+            }
+            if (raw.empty())
+            {
+                return k_Fail("--diff requires a path to a previous agni access JSON report");
+            }
+            opts.m_AccessDiff = raw;
+        }
         else if (k_Arg == "--failed")
         {
             opts.m_Test.m_Failed = true;
@@ -1323,6 +1345,7 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
         ((m_Bench.m_Dev || !m_Bench.m_Save.empty() || !m_Bench.m_Ab.empty() || m_Bench.m_MaxRatio) && !k_BenchCmd) ||
         (m_Bench.m_MaxRatio && m_Bench.m_Ab.empty()) || (m_Passthrough && !k_Fuzz && report.m_Command != "run") ||
         ((!m_DocOut.empty() || m_OpenSite) && report.m_Command != "doc") ||
+        (!m_AccessDiff.empty() && report.m_Command != "access") ||
         (!m_Build.m_CacheDir.empty() && !k_ExecutableCommand && !k_CheckOrLint && report.m_Command != "fix" &&
          report.m_Command != "test" && !k_BenchCmd && !k_Fuzz && report.m_Command != "doc") ||
         ((!m_Test.m_Jobs.empty() || !m_Test.m_Shard.empty() || !m_Test.m_Excludes.empty() ||

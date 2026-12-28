@@ -824,6 +824,13 @@ agni_host_core(agni-range-proof-tests)
 add_test(NAME range-proof-tests COMMAND agni-range-proof-tests)
 set_tests_properties(range-proof-tests PROPERTIES LABELS fast)
 
+add_executable(agni-access-policy-tests tests/AccessPolicyTests.cpp)
+target_link_libraries(agni-access-policy-tests PRIVATE agni_package agni_frontend)
+target_include_directories(agni-access-policy-tests PRIVATE src)
+agni_host_core(agni-access-policy-tests)
+add_test(NAME access-policy-tests COMMAND agni-access-policy-tests)
+set_tests_properties(access-policy-tests PROPERTIES LABELS fast)
+
 add_executable(agni-syntax-codec-wire-tests tests/cache/SyntaxCodecWireTests.cpp)
 target_link_libraries(agni-syntax-codec-wire-tests PRIVATE agni_syntax_codec)
 if(WIN32)

@@ -17,6 +17,7 @@ add_library(agni_package STATIC
   src/package/registry/Publish.cpp
   src/package/registry/TarArchive.cpp
   src/package/ManifestSection.cpp
+  src/package/AccessPolicy.cpp
   src/package/Add.cpp
   src/package/CImportTable.cpp
   src/package/CImports.cpp
