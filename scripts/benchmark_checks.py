@@ -45,14 +45,15 @@ ALL_SCENARIOS = (
     "warm-disk",
     "resident",
     "private-edit",
+    "resident-private-edit",
     "public-edit",
     "invalid",
     "repair",
     "undo",
     "warning-policy",
 )
-EDIT_SCENARIOS = {"private-edit", "public-edit", "invalid", "repair", "undo", "warning-policy"}
-RESIDENT_SCENARIOS = {"resident"}
+EDIT_SCENARIOS = {"private-edit", "resident-private-edit", "public-edit", "invalid", "repair", "undo", "warning-policy"}
+RESIDENT_SCENARIOS = {"resident", "resident-private-edit"}
 EXCLUDE_DIRS = {".agni", ".git", "target", "build", "__pycache__"}
 EXCLUDE_FILE_PREFIXES = ("agni-timings",)
 
@@ -230,7 +231,7 @@ def _generate_mixed_variant(edit_mode: str, salt: int, tmp_parent: Path) -> tupl
 
 
 def _generate_classic_variant(seed: int, edit_kind: str, salt: int) -> tuple[dict[str, bytes], dict]:
-    gen_edit = {"none": "none", "private-edit": "body", "public-edit": "public"}.get(edit_kind, "none")
+    gen_edit = {"none": "none", "private-edit": "body", "resident-private-edit": "body", "public-edit": "public"}.get(edit_kind, "none")
     gen_salt = salt if gen_edit in ("body", "public", "leaf") else 1
     raw_files, info = gen_project.generate(seed, "10k", edit=gen_edit, salt=gen_salt)
     files = {k: v for k, v in raw_files.items() if k == "project.json" or k.startswith("agni/")}
@@ -317,6 +318,7 @@ class FixtureProvider:
         elif self.fixture == "mixed":
             mode_map = {
                 "private-edit": "private-body",
+                "resident-private-edit": "private-body",
                 "public-edit": "public",
                 "invalid": "invalid",
                 "warning": "warning",
@@ -327,7 +329,7 @@ class FixtureProvider:
         else:
             files = dict(self.base_files)
             priv_rel, pub_rel = _pick_editable_agni_files(files, self.manifest_rel)
-            if kind == "private-edit":
+            if kind in ("private-edit", "resident-private-edit"):
                 src = files[priv_rel].decode("utf-8")
                 files[priv_rel] = _inject_private_edit(src, salt).encode("utf-8")
             elif kind == "public-edit":
@@ -802,11 +804,13 @@ def evaluate_cache_evidence(
     explain_supported = bool(explain and explain.get("supported"))
     explain_parsed = (explain.get("parsed") or {}) if explain_supported else {}
 
-    if expectation == "edited":
+    if expectation in ("edited", "edited-resident"):
         if cache_hit:
             issues.append("stale-cache-hit: timings reported cache_hit=true on edited input")
-        if daemon_hit > 0:
+        if expectation == "edited" and daemon_hit > 0:
             issues.append(f"stale-cache-hit: daemon_program_hit={daemon_hit} on edited input")
+        if expectation == "edited-resident" and (not daemon_info or not daemon_info.get("running")):
+            issues.append("daemon-not-running: resident-private-edit did not confirm active isolated daemon")
         if explain_supported and explain_parsed.get("hit") and not (
             explain_parsed.get("miss") or explain_parsed.get("edited") or explain_parsed.get("bypass")
         ):
@@ -1391,7 +1395,7 @@ def _run_scenario(
             if clean_before:
                 cand_arm.clean_cache()
             diag_restored = False
-            if cache_expectation == "edited" and diag_edit_kind is not None:
+            if cache_expectation in ("edited", "edited-resident") and diag_edit_kind is not None:
                 diag_salt = 10000 + sample_idx + (1000 if deny_warnings else 0)
                 diag_files, diag_digest = fixture.variant(diag_edit_kind, diag_salt)
                 _sync_arms([cand_arm], diag_files, diag_digest, f"{pair_id}:diag-edit")
@@ -1400,7 +1404,7 @@ def _run_scenario(
             def _prepare_explain() -> None:
                 if clean_before:
                     cand_arm.clean_cache()
-                if cache_expectation == "edited" and diag_edit_kind is not None:
+                if cache_expectation in ("edited", "edited-resident") and diag_edit_kind is not None:
                     explain_salt = 20000 + sample_idx + (1000 if deny_warnings else 0)
                     explain_files, explain_digest = fixture.variant(diag_edit_kind, explain_salt)
                     _sync_arms([cand_arm], explain_files, explain_digest, f"{pair_id}:diag-explain-edit")
@@ -1474,7 +1478,7 @@ def _run_scenario(
                     cache_expectation=expectation,
                     cluster_id=cluster,
                 )
-        elif scenario in ("private-edit", "public-edit"):
+        elif scenario in ("private-edit", "resident-private-edit", "public-edit"):
             for i in range(args.samples):
                 salt = i + 1
                 files, digest = fixture.variant(scenario, salt)
@@ -1488,8 +1492,8 @@ def _run_scenario(
                         clean_before=False,
                         deny_warnings=args.deny_warnings,
                         expected_ok=True,
-                        cache_expectation="edited",
-                        diag_edit_kind=scenario,
+                        cache_expectation="edited-resident" if scenario == "resident-private-edit" else "edited",
+                        diag_edit_kind="private-edit" if scenario == "resident-private-edit" else scenario,
                     )
                 finally:
                     restore_and_verify(f"{scenario}-{i}")
