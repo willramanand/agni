@@ -1,0 +1,434 @@
+/// Lightweight runtime contracts and bounded breadth-first finite-state safety explorer.
+module std::verify;
+
+import std::collection::array_list::ArrayList;
+import std::random::splitmix::SplitMix64;
+import std::string::String;
+import std::string::StringView;
+
+// --- I08.1 Lightweight checked-constructor contracts (ordinary Agni, zero grammar changes) ---
+
+/// Recoverable typed contract error returned by checked constructors.
+pub struct ContractError {
+    pub code: String;
+    pub message: String;
+}
+
+/// Non-empty ASCII identifier with private field enforcing validity at every construction site.
+pub struct NonEmptyIdent {
+    raw: String;
+}
+
+pub fn NonEmptyIdent::try_new(text: StringView): NonEmptyIdent fails ContractError {
+    let bytes = text.bytes();
+    if (bytes.len() == 0) {
+        return err(ContractError {
+            code: String::from("CONTRACT_EMPTY"),
+            message: String::from("identifier must not be empty"),
+        });
+    }
+    for (i in 0..bytes.len()) {
+        let b = bytes[i];
+        let is_alpha = (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
+        let is_digit = b >= 48 && b <= 57;
+        if (i == 0 && !is_alpha) {
+            return err(ContractError {
+                code: String::from("CONTRACT_IDENT_HEAD"),
+                message: String::from("identifier must start with ASCII letter or '_'"),
+            });
+        }
+        if (!is_alpha && !is_digit) {
+            return err(ContractError {
+                code: String::from("CONTRACT_IDENT_CHAR"),
+                message: String::from("identifier contains invalid character"),
+            });
+        }
+    }
+    return ok(NonEmptyIdent { raw: String::from(text) });
+}
+
+pub fn NonEmptyIdent.view(): StringView {
+    return self.raw.view();
+}
+
+/// Bounded network port in `1..=65535` (zero is rejected at construction).
+pub struct Port: Copy {
+    value: u16;
+}
+
+pub fn Port::try_new(v: u16): Port fails ContractError {
+    if (v == 0) {
+        return err(ContractError {
+            code: String::from("CONTRACT_PORT_ZERO"),
+            message: String::from("port must be in 1..=65535"),
+        });
+    }
+    return ok(Port { value: v });
+}
+
+pub fn Port.get(): u16 {
+    return self.value;
+}
+
+/// Validated half-open slice subrange `[start, end)` with `start <= end <= len`.
+pub struct Subrange: Copy {
+    start: usize;
+    end: usize;
+}
+
+pub fn Subrange::try_new(start: usize, end: usize, len: usize): Subrange fails ContractError {
+    if (start > end || end > len) {
+        return err(ContractError {
+            code: String::from("CONTRACT_SUBRANGE"),
+            message: String::from("subrange violates start <= end <= len"),
+        });
+    }
+    return ok(Subrange { start: start, end: end });
+}
+
+pub fn Subrange.start_idx(): usize { return self.start; }
+pub fn Subrange.end_idx(): usize { return self.end; }
+pub fn Subrange.len(): usize { return self.end - self.start; }
+
+// --- I08.2 Bounded BFS Finite-State Explorer ---
+
+pub const VERIFY_COMPLETE_FOR_MODEL: u8 = 0;
+pub const VERIFY_COUNTEREXAMPLE: u8 = 1;
+pub const VERIFY_DEADLOCK: u8 = 2;
+pub const VERIFY_INCOMPLETE: u8 = 3;
+pub const VERIFY_INVALID_MODEL: u8 = 4;
+
+pub fn outcome_name(code: u8): StringView {
+    if (code == VERIFY_COMPLETE_FOR_MODEL) { return "complete_for_model"; }
+    if (code == VERIFY_COUNTEREXAMPLE) { return "counterexample"; }
+    if (code == VERIFY_DEADLOCK) { return "deadlock"; }
+    if (code == VERIFY_INCOMPLETE) { return "incomplete"; }
+    return "invalid_model";
+}
+
+/// Effective exploration bounds (default: 100k states, 1M transitions, depth 128).
+pub struct ExploreLimits: Copy {
+    pub max_states: usize;
+    pub max_transitions: usize;
+    pub max_depth: usize;
+    pub forbid_deadlock: bool;
+}
+
+pub fn ExploreLimits::default(): ExploreLimits {
+    return ExploreLimits {
+        max_states: 100000,
+        max_transitions: 1000000,
+        max_depth: 128,
+        forbid_deadlock: true,
+    };
+}
+
+/// Canonical fixed-width 32-byte (4 x u64) state key with injective full equality (collision-safe).
+pub struct StateKey: Copy {
+    pub w0: u64;
+    pub w1: u64;
+    pub w2: u64;
+    pub w3: u64;
+}
+
+pub fn StateKey::from_u64(v: u64): StateKey {
+    return StateKey { w0: v, w1: 0, w2: 0, w3: 0 };
+}
+
+pub fn StateKey::from_4(a: u64, b: u64, c: u64, d: u64): StateKey {
+    return StateKey { w0: a, w1: b, w2: c, w3: d };
+}
+
+pub fn state_key_eq(a: StateKey, b: StateKey): bool {
+    return a.w0 == b.w0 && a.w1 == b.w1 && a.w2 == b.w2 && a.w3 == b.w3;
+}
+
+fn state_key_hash(k: StateKey): u64 {
+    var h = SplitMix64::mix(k.w0 ^ 0x243f6a8885a308d3);
+    h = SplitMix64::mix(h ^ k.w1 ^ 0x13198a2e03707344);
+    h = SplitMix64::mix(h ^ k.w2 ^ 0xa4093822299f31d0);
+    return SplitMix64::mix(h ^ k.w3 ^ 0x082efa98ec4e6c89);
+}
+
+/// Step outcome returned by a model's deterministic transition function.
+pub struct StepResult: Copy {
+    pub valid: bool;
+    pub next_state: StateKey;
+    pub transition_ok: bool;
+    pub invariant_ok: bool;
+}
+
+pub struct ExploreReport {
+    pub outcome: u8;
+    pub states_visited: usize;
+    pub transitions_checked: usize;
+    pub max_depth_reached: usize;
+    pub shortest_trace_guaranteed: bool;
+    pub incomplete_reason: String;
+    pub trace_states: ArrayList<StateKey>;
+    pub trace_actions: ArrayList<u32>;
+}
+
+struct VisitedNode {
+    state: StateKey;
+    parent: i64;
+    via_action: u32;
+    depth: usize;
+}
+
+struct HashTable {
+    buckets: ArrayList<i64>; // -1 = empty, else index into nodes
+    mask: usize;
+}
+
+fn next_pow2(min_cap: usize): usize {
+    var cap: usize = 64;
+    while (cap < min_cap && cap < 16777216) {
+        cap = cap * 2;
+    }
+    return cap;
+}
+
+fn table_new(cap_hint: usize): HashTable {
+    let cap = next_pow2(cap_hint * 2 + 16);
+    var buckets = ArrayList<i64>::new();
+    for (_i in 0..cap) {
+        buckets.push(-1);
+    }
+    return HashTable { buckets: move buckets, mask: cap - 1 };
+}
+
+// Lookup with full canonical equality on every hash probe (collision-safe!).
+fn table_find(tbl: &HashTable, nodes: &ArrayList<VisitedNode>, key: StateKey): i64 {
+    let h = state_key_hash(key);
+    var slot = (h as usize) & tbl.mask;
+    var probes: usize = 0;
+    while (probes <= tbl.mask) {
+        let idx = tbl.buckets[slot];
+        if (idx < 0) {
+            return -1;
+        }
+        if (state_key_eq(nodes[idx as usize].state, key)) {
+            return idx;
+        }
+        slot = (slot + 1) & tbl.mask;
+        probes += 1;
+    }
+    return -1;
+}
+
+fn table_insert(tbl: &mut HashTable, nodes: &ArrayList<VisitedNode>, node_idx: usize) {
+    let key = nodes[node_idx].state;
+    let h = state_key_hash(key);
+    var slot = (h as usize) & tbl.mask;
+    while (tbl.buckets[slot] >= 0) {
+        slot = (slot + 1) & tbl.mask;
+    }
+    tbl.buckets[slot] = node_idx as i64;
+}
+
+fn reconstruct_trace(
+    nodes: &ArrayList<VisitedNode>,
+    end_node_idx: usize,
+    extra_action: i64,
+    extra_state: StateKey,
+    has_extra: bool
+): ArrayList<StateKey> {
+    var rev_states = ArrayList<StateKey>::new();
+    var cur = end_node_idx as i64;
+    while (cur >= 0) {
+        rev_states.push(nodes[cur as usize].state);
+        cur = nodes[cur as usize].parent;
+    }
+    var out = ArrayList<StateKey>::new();
+    var i = rev_states.len();
+    while (i > 0) {
+        i -= 1;
+        out.push(rev_states[i]);
+    }
+    if (has_extra) {
+        let _unused = extra_action;
+        out.push(extra_state);
+    }
+    return out;
+}
+
+fn reconstruct_actions(
+    nodes: &ArrayList<VisitedNode>,
+    end_node_idx: usize,
+    extra_action: u32,
+    has_extra: bool
+): ArrayList<u32> {
+    var rev = ArrayList<u32>::new();
+    var cur = end_node_idx as i64;
+    while (cur >= 0) {
+        let p = nodes[cur as usize].parent;
+        if (p >= 0) {
+            rev.push(nodes[cur as usize].via_action);
+        }
+        cur = p;
+    }
+    var out = ArrayList<u32>::new();
+    var i = rev.len();
+    while (i > 0) {
+        i -= 1;
+        out.push(rev[i]);
+    }
+    if (has_extra) {
+        out.push(extra_action);
+    }
+    return out;
+}
+
+/// Runs deterministic bounded BFS exploration over a declared finite-state model.
+///
+/// - `initial_states`: finite ordered list of canonical initial states
+/// - `check_init`: validates initial state invariants (`false` -> immediate counterexample)
+/// - `is_terminal`: returns true iff a state is an allowed terminal state (not a deadlock)
+/// - `enabled_actions`: writes ordered enabled action IDs for `state` into `out_actions`
+/// - `step_fn`: deterministic transition `(state, action) -> StepResult`
+pub fn explore_bfs(
+    initial_states: Slice<StateKey>,
+    limits: ExploreLimits,
+    check_init: fn(StateKey): bool,
+    is_terminal: fn(StateKey): bool,
+    enabled_actions: fn(StateKey, &mut ArrayList<u32>): void,
+    step_fn: fn(StateKey, u32): StepResult
+): ExploreReport {
+    var report = ExploreReport {
+        outcome: VERIFY_COMPLETE_FOR_MODEL,
+        states_visited: 0,
+        transitions_checked: 0,
+        max_depth_reached: 0,
+        shortest_trace_guaranteed: true,
+        incomplete_reason: String::new(),
+        trace_states: ArrayList<StateKey>::new(),
+        trace_actions: ArrayList<u32>::new(),
+    };
+
+    if (initial_states.len() == 0 || limits.max_states == 0 || limits.max_transitions == 0) {
+        report.outcome = if (initial_states.len() == 0) { VERIFY_INVALID_MODEL } else { VERIFY_INCOMPLETE };
+        report.shortest_trace_guaranteed = false;
+        report.incomplete_reason = String::from(
+            if (initial_states.len() == 0) { "empty_initial_states" } else { "zero_limit" }
+        );
+        return report;
+    }
+
+    var nodes = ArrayList<VisitedNode>::new();
+    let table_cap = if (limits.max_states > 262144) { 262144 } else { limits.max_states };
+    var tbl = table_new(table_cap);
+    var truncated = false;
+    var trunc_reason = String::new();
+
+    // 1. Seed initial states in deterministic order.
+    for (i in 0..initial_states.len()) {
+        let s = initial_states[i];
+        if (!check_init(s)) {
+            report.outcome = VERIFY_COUNTEREXAMPLE;
+            report.states_visited = nodes.len() + 1;
+            report.trace_states.push(s);
+            return report;
+        }
+        if (table_find(&tbl, &nodes, s) < 0) {
+            if (nodes.len() >= limits.max_states) {
+                truncated = true;
+                trunc_reason = String::from("max_states");
+                break;
+            }
+            let idx = nodes.len();
+            nodes.push(VisitedNode { state: s, parent: -1, via_action: 0, depth: 0 });
+            table_insert(&mut tbl, &nodes, idx);
+        }
+    }
+
+    // 2. Breadth-first traversal (`nodes` itself acts as the FIFO BFS queue via `head`).
+    var head: usize = 0;
+    var actions = ArrayList<u32>::new();
+    while (head < nodes.len()) {
+        let cur_node = nodes[head];
+        if (cur_node.depth > report.max_depth_reached) {
+            report.max_depth_reached = cur_node.depth;
+        }
+
+        actions.clear();
+        enabled_actions(cur_node.state, &mut actions);
+        if (actions.len() == 0) {
+            if (limits.forbid_deadlock && !is_terminal(cur_node.state)) {
+                report.outcome = VERIFY_DEADLOCK;
+                report.states_visited = nodes.len();
+                report.shortest_trace_guaranteed = !truncated;
+                report.trace_states = reconstruct_trace(&nodes, head, 0, cur_node.state, false);
+                report.trace_actions = reconstruct_actions(&nodes, head, 0, false);
+                return report;
+            }
+            head += 1;
+            continue;
+        }
+
+        for (ai in 0..actions.len()) {
+            if (report.transitions_checked >= limits.max_transitions) {
+                truncated = true;
+                if (trunc_reason.len() == 0) {
+                    trunc_reason = String::from("max_transitions");
+                }
+                break;
+            }
+            let act = actions[ai];
+            let step = step_fn(cur_node.state, act);
+            report.transitions_checked += 1;
+            if (!step.valid) {
+                report.outcome = VERIFY_INVALID_MODEL;
+                report.states_visited = nodes.len();
+                report.shortest_trace_guaranteed = false;
+                report.incomplete_reason = String::from("invalid_transition");
+                return report;
+            }
+            // Check transition invariant AND next-state invariant EVEN IF next_state was already visited!
+            if (!step.transition_ok || !step.invariant_ok) {
+                report.outcome = VERIFY_COUNTEREXAMPLE;
+                report.states_visited = nodes.len();
+                report.shortest_trace_guaranteed = !truncated;
+                report.trace_states = reconstruct_trace(&nodes, head, act as i64, step.next_state, true);
+                report.trace_actions = reconstruct_actions(&nodes, head, act, true);
+                return report;
+            }
+            if (table_find(&tbl, &nodes, step.next_state) < 0) {
+                if (cur_node.depth + 1 > limits.max_depth) {
+                    truncated = true;
+                    if (trunc_reason.len() == 0) {
+                        trunc_reason = String::from("max_depth");
+                    }
+                    continue;
+                }
+                if (nodes.len() >= limits.max_states) {
+                    truncated = true;
+                    if (trunc_reason.len() == 0) {
+                        trunc_reason = String::from("max_states");
+                    }
+                    continue;
+                }
+                let next_idx = nodes.len();
+                nodes.push(VisitedNode {
+                    state: step.next_state,
+                    parent: head as i64,
+                    via_action: act,
+                    depth: cur_node.depth + 1,
+                });
+                table_insert(&mut tbl, &nodes, next_idx);
+            }
+        }
+        head += 1;
+    }
+
+    report.states_visited = nodes.len();
+    if (truncated) {
+        report.outcome = VERIFY_INCOMPLETE;
+        report.shortest_trace_guaranteed = false;
+        report.incomplete_reason = move trunc_reason;
+    } else {
+        report.outcome = VERIFY_COMPLETE_FOR_MODEL;
+        report.shortest_trace_guaranteed = true;
+    }
+    return report;
+}
