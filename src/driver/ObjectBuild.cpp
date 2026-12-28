@@ -123,7 +123,9 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
                                             k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
                                             k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
                                             k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
-                                            k_OptTrace};
+                                            k_OptTrace,
+                                            fileRequest.m_OptLevel <= 1 &&
+                                                std::string_view(filePlan.m_Selected->m_Os) == "windows"};
     std::error_code dirEc;
     Fs::create_directories(fileRequest.m_Output, dirEc);
     if (dirEc)

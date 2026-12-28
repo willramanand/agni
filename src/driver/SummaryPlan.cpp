@@ -130,7 +130,8 @@ auto FnReuseEligible(const FileRequest& fileRequest, const FilePlan& filePlan, c
     return true;
 }
 
-auto ComputeFnSummarySlot(const FileRequest& fileRequest, const NoopRequest& noopRequest) -> Fs::path
+auto ComputeFnSummarySlot(const FileRequest& fileRequest, const FilePlan& filePlan, const NoopRequest& noopRequest)
+    -> Fs::path
 {
     std::string key = "agni-fn-summary-slot-1\n";
     key += noopRequest.m_SourcePath;
@@ -162,10 +163,16 @@ auto ComputeFnSummarySlot(const FileRequest& fileRequest, const NoopRequest& noo
         key += "\nprofile=";
         key += fileRequest.m_Profile;
     }
-    if (!fileRequest.m_TestModulesPath.empty())
+    if (!filePlan.m_TestModules.empty())
     {
+        std::vector<std::string> sortedMods = filePlan.m_TestModules;
+        std::sort(sortedMods.begin(), sortedMods.end());
         key += "\ntest_modules=";
-        key += fileRequest.m_TestModulesPath;
+        for (const auto& mod : sortedMods)
+        {
+            key += mod;
+            key += ';';
+        }
     }
     if (!fileRequest.m_TestFilter.empty())
     {
@@ -554,7 +561,7 @@ auto SummaryPlan::PrepareFnReuse(const FileRequest& fileRequest, const FilePlan&
     }
     m_FnReuseMode = k_Mode;
     m_FnReuseContextDigest = FnContextDigest(m_FnReuseSecret, *k_ContextFields);
-    m_FnSummarySlot = ComputeFnSummarySlot(fileRequest, buildIdentity.m_Request);
+    m_FnSummarySlot = ComputeFnSummarySlot(fileRequest, filePlan, buildIdentity.m_Request);
     m_FnSummaryFile = AbsolutePath(fileRequest.m_CacheRoot / m_FnSummarySlot / k_FnSummaryFilename);
     if (const auto k_LinksOk = TryCheckFnSummaryLinks(fileRequest.m_CacheRoot, m_FnSummarySlot); !k_LinksOk)
     {
@@ -809,7 +816,7 @@ auto PublishFnSummaries(const FileRequest& fileRequest, const FilePlan& filePlan
         return false;
     }
     const Digest k_ContextDigest = FnContextDigest(secret, *k_ContextFields);
-    const Fs::path k_Slot = ComputeFnSummarySlot(fileRequest, buildIdentity.m_Request);
+    const Fs::path k_Slot = ComputeFnSummarySlot(fileRequest, filePlan, buildIdentity.m_Request);
     if (!TryCheckFnSummaryLinks(fileRequest.m_CacheRoot, k_Slot))
     {
         return false;

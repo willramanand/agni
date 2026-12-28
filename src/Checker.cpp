@@ -634,17 +634,25 @@ void RunPhases(Program& program, bool executable, CheckScope scope, BodyCheckRun
         stopped = phases.Aborted();
         if (!stopped)
         {
-            if (const auto k_Collected = CollectConsumedSurfaces(program); !k_Collected)
-            {
-                std::fprintf(stderr, "internal error: %s\n", k_Collected.error().c_str());
-                std::fflush(stderr);
-                std::abort();
-            }
+            k_Timed("surfaces",
+                    [&]
+                    {
+                        if (const auto k_Collected = CollectConsumedSurfaces(program); !k_Collected)
+                        {
+                            std::fprintf(stderr, "internal error: %s\n", k_Collected.error().c_str());
+                            std::fflush(stderr);
+                            std::abort();
+                        }
+                    });
             program.m_PhasesComplete = true;
         }
     }
-    MergeDiagnostics(root, k_RootStart, starts);
-    SpellItemPaths(program, root, k_RootStart);
+    k_Timed("diagnostics",
+            [&]
+            {
+                MergeDiagnostics(root, k_RootStart, starts);
+                SpellItemPaths(program, root, k_RootStart);
+            });
     if (phases.StoppedBail() == ThreadBailKind::Cancelled || CurrentThreadBail() == ThreadBailKind::Cancelled)
     {
         RecordThreadCancelled();

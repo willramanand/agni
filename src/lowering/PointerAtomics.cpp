@@ -185,6 +185,13 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
             return m_Fn.Boolean(false);
         }
         const auto k_I64 = m_Types.I64();
+        const auto k_Zero = m_Fn.Integer(k_I64, "0");
+        const auto k_Mask = m_Fn.Integer(k_I64, std::to_string(std::uint64_t{1} << static_cast<unsigned>(k_Bit)));
+        if (m_Options.m_UseCpuDetectCall)
+        {
+            const auto k_Word = m_Fn.Call(m_Module.LookupCallee("agni_cpu_detect"), {}).value_or(Value{});
+            return m_Fn.Icmp(Pred::Ne, m_Fn.Binary(BinOp::And, k_Word, k_Mask), k_Zero);
+        }
         auto& wordPlace = m_Constants["agni_cpu_features"]; // declared once per CGU
         if (!wordPlace)
         {
@@ -194,7 +201,6 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         const auto k_From = m_Fn.Current();
         const auto k_Detect = Label();
         const auto k_Done = Label();
-        const auto k_Zero = m_Fn.Integer(k_I64, "0");
         m_Fn.Br(m_Fn.Icmp(Pred::Eq, k_Loaded, k_Zero), k_Detect, k_Done);
         Begin(k_Detect);
         const auto k_Filled = m_Fn.Call(m_Module.LookupCallee("agni_cpu_detect"), {}).value_or(Value{});
@@ -202,7 +208,6 @@ auto Backend::PointerMethod(const Expr& e, Value* present) -> Value
         Jump(k_Done);
         Begin(k_Done);
         const auto k_Word = m_Fn.Phi(k_I64, {{k_Loaded, k_From}, {k_Filled, k_Detected}});
-        const auto k_Mask = m_Fn.Integer(k_I64, std::to_string(std::uint64_t{1} << static_cast<unsigned>(k_Bit)));
         return m_Fn.Icmp(Pred::Ne, m_Fn.Binary(BinOp::And, k_Word, k_Mask), k_Zero);
     }
     if (op == "assert")

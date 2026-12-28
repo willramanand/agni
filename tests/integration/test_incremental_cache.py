@@ -1998,8 +1998,19 @@ Usage:
 
             # 1. Warm plain `check`.
             _run_check(timings_1, [])
-            # 2. Run `check --test` against the same cache root.
-            _run_check(timings_2, ["--test"])
+            # 2. Run `check --test` with a staged `--test-modules` list against the same cache root.
+            extra_mod = self.case_dir / "extra_unit.agni"
+            extra_mod.write_text(
+                "module extra_unit;\n"
+                "pub fn helper(v: i32): i32 { return v * 2; }\n"
+                'test "extra" { assert(helper(3) == 6); }\n',
+                encoding="utf-8",
+            )
+            tm_a = self.case_dir / "test_modules_run_a.txt"
+            tm_b = self.case_dir / "test_modules_run_b.txt"
+            tm_a.write_text("extra_unit\n", encoding="utf-8")
+            tm_b.write_text("extra_unit\n", encoding="utf-8")
+            _run_check(timings_2, ["--test", "--test-modules", str(tm_a)])
             # 3. Edit `alpha`'s body only and run plain `check` again:
             # `beta`, `gamma`, and `main` must still be adopted (not `context_changed`).
             src_file.write_text(base_src.replace("return x + 1;", "return x + 10;"), encoding="utf-8")
@@ -2008,6 +2019,14 @@ Usage:
             self.assertGreaterEqual(stats.get("adopted_hits", 0), 2, stats)
             reasons = detail3.get("reasons", {}).get("fn_reuse_miss", {})
             self.assertEqual(reasons.get("context_changed", 0), 0, detail3)
+            # 4. Run `check --test` again with a DIFFERENT `--test-modules` temp file path
+            #    containing the same module list (SEQ 50 §1): must reuse its own `.fnsum` slot!
+            timings_4 = self.case_dir / "t4.json"
+            _, detail4 = _run_check(timings_4, ["--test", "--test-modules", str(tm_b)])
+            stats4 = _fn_reuse_stats(detail4)
+            self.assertGreaterEqual(stats4.get("adopted_hits", 0), 2, stats4)
+            reasons4 = detail4.get("reasons", {}).get("fn_reuse_miss", {})
+            self.assertEqual(reasons4.get("context_changed", 0), 0, detail4)
 
 
     def main() -> int:

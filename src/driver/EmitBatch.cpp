@@ -265,7 +265,8 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
         k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
         k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
-        k_OptTrace};
+        k_OptTrace,
+        fileRequest.m_OptLevel <= 1 && std::string_view(m_FilePlan.m_Selected->m_Os) == "windows"};
     const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
     const bool k_CheckSinksEnabled = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
     const std::filesystem::path& optIrTarget = fileRequest.m_EmitOptIrPath;

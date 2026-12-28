@@ -81,6 +81,10 @@ struct LoweringOptions
     std::optional<bool> m_OptAggregate;
     std::optional<bool> m_OptInduction;
     bool m_OptTrace = false;
+    // Windows O0/O1: route `@cpu::has(...)` through `agni_cpu_detect()` (CODE) instead
+    // of a direct DATA reference to `@agni_cpu_features`, preventing Rule 1 from kicking
+    // `agni_runtime` out of `--dev-shared-deps` DLLs.
+    bool m_UseCpuDetectCall = false;
 };
 
 } // namespace Agni

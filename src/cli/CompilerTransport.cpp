@@ -21,6 +21,7 @@
 #include "Daemon.hpp"
 #include "driver/IdentityRecord.hpp"
 #include "Noop.hpp"
+#include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "platform/Subprocess.hpp"
 #include "Progress.hpp"
@@ -183,6 +184,11 @@ auto CompilerTransport::Execute(CompilerCommand request, CompileResult& out) con
     if (request.m_CheckCacheMissed)
     {
         origin.emplace_back("AGNI_INTERNAL_CHECK_CACHE_CHECKED", "miss");
+    }
+    if (const auto k_TraceSnap = Agni::TryEnvironmentValue("AGNI_INTERNAL_TRACE_PKG_SNAP");
+        k_TraceSnap && *k_TraceSnap && !(*k_TraceSnap)->empty())
+    {
+        origin.emplace_back("AGNI_INTERNAL_TRACE_PKG_SNAP", **k_TraceSnap);
     }
     if (request.m_SuppressTtyProgress)
     {

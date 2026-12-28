@@ -2034,6 +2034,44 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
                 self.assertEqual(p_run.returncode, 0, p_run.stdout + p_run.stderr)
                 self.assertIn("plain=100", p_run.stdout)
 
+        def test_10_dev_shared_deps_with_cpu_has_keeps_runtime_in_dll(self):
+            """SEQ 50 §3: std::arch::has_feature at O1 on Windows uses agni_cpu_detect() (CODE),
+            so Rule 1 does not kick agni_runtime out of dev-deps-*.dll."""
+            if sys.platform != "win32":
+                self.skipTest("Windows dev-deps COFF DATA partition check")
+            with tempfile.TemporaryDirectory(prefix="tp09_dev_deps_cpu_") as td:
+                root = Path(td).resolve()
+                src = root / "cpu_probe.agni"
+                out = root / "cpu_probe.exe"
+                src.write_text(
+                    "module main;\n"
+                    "import std::arch;\n"
+                    "import std::io;\n"
+                    "fn main(): i32 {\n"
+                    '    let avx2 = arch::has_feature("avx2");\n'
+                    '    let sse = arch::has_feature("sse4.2");\n'
+                    '    discard io::println($"avx2={avx2} sse={sse}");\n'
+                    "    return 0;\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                b = subprocess.run(
+                    [str(AGNI), "build", str(src), "--opt-level=1", "--dev-shared-deps", "--no-daemon", "-o", str(out)],
+                    cwd=str(root),
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+                self.assertNotIn("rt_kick=r1:agni_cpu_features", b.stderr, b.stderr)
+                self.assertNotIn("fell back to static linking", b.stderr, b.stderr)
+                dev_deps = list(root.glob("dev-deps-*.dll"))
+                self.assertTrue(dev_deps, f"expected dev-deps-*.dll beside exe in {list(root.iterdir())}")
+                r = subprocess.run([str(out)], cwd=str(root), env=self.env, capture_output=True, text=True, timeout=30)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("avx2=", r.stdout)
+
     return [("CliAndWatch", TestTP09CliAndWatch)]
 
 
