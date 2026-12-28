@@ -2,6 +2,7 @@
 #include "lowering/AggregateProof.hpp"
 #include "lowering/Backend.hpp"
 #include "lowering/LoopProof.hpp"
+#include "lowering/RangeProof.hpp"
 #include "model/Ast.hpp"
 #include "model/Type.hpp"
 
@@ -1046,15 +1047,26 @@ void Backend::LowerStatement(const Stmt& st)
     case Stmt::Kind::For:
     {
         LoopInductionProof proof;
-        if ((m_SafeOpt.m_Bounds || m_SafeOpt.m_Induction) && m_CurrentFunction != nullptr && !m_AsyncFrame)
+        LoopRangeProof rangeProof;
+        if ((m_SafeOpt.m_Bounds || m_SafeOpt.m_Induction || m_SafeOpt.m_RangeProof) && m_CurrentFunction != nullptr &&
+            !m_AsyncFrame)
         {
             proof = AnalyzeForWhileLoop(st, *m_CurrentFunction);
+            if (m_SafeOpt.m_RangeProof && proof.m_Valid)
+            {
+                rangeProof = AnalyzeLoopRangeProof(st, *m_CurrentFunction, proof);
+            }
             if (m_SafeOpt.m_Trace)
             {
-                std::fprintf(stderr, "[p08-loop] fn=%s valid=%d inc=%d primary=%zu guarded=%zu reject=%s\n",
+                std::fprintf(stderr,
+                             "[p08-loop] fn=%s valid=%d inc=%d primary=%zu guarded=%zu reject=%s range_valid=%d "
+                             "range_static=%d range_max=%llu range_exprs=%zu range_reject=%s\n",
                              m_CurrentFunctionName.c_str(), proof.m_Valid ? 1 : 0, proof.m_IncrementNoOverflow ? 1 : 0,
                              proof.m_PrimarySafeContainers.size(), proof.m_GuardedSecondarySlices.size(),
-                             proof.m_RejectReason.c_str());
+                             proof.m_RejectReason.c_str(), rangeProof.m_Valid ? 1 : 0,
+                             rangeProof.m_StaticallyProven ? 1 : 0,
+                             static_cast<unsigned long long>(rangeProof.m_MaxSafeTripCount),
+                             rangeProof.m_ProvenNoOverflowExprs.size(), rangeProof.m_RejectReason.c_str());
             }
         }
         m_Scopes.emplace_back();
@@ -1063,7 +1075,8 @@ void Backend::LowerStatement(const Stmt& st)
             Statement(*st.m_Init);
         }
         const auto k_EmitLoop = [&](const std::string& exitLabel, bool enableBoundsElision,
-                                    const std::vector<int>& extraSafeContainers, bool enableInductionElision)
+                                    const std::vector<int>& extraSafeContainers, bool enableInductionElision,
+                                    const std::unordered_set<const Expr*>* provenNoOverflow)
         {
             const auto k_Head = Label();
             const auto k_Body = Label();
@@ -1078,7 +1091,9 @@ void Backend::LowerStatement(const Stmt& st)
             m_LoopScopes.push_back(m_Scopes.size());
             const int k_SavedLoopIndex = m_ActiveLoopIndexSymbol;
             auto savedContainers = std::move(m_ProvenInBoundsContainers);
+            auto savedNoOverflow = std::move(m_ProvenNoOverflowExprs);
             m_ProvenInBoundsContainers.clear();
+            m_ProvenNoOverflowExprs.clear();
             if (enableBoundsElision)
             {
                 m_ActiveLoopIndexSymbol = proof.m_IndexSymbol;
@@ -1095,9 +1110,14 @@ void Backend::LowerStatement(const Stmt& st)
             {
                 m_ActiveLoopIndexSymbol = -1;
             }
+            if (provenNoOverflow != nullptr)
+            {
+                m_ProvenNoOverflowExprs = *provenNoOverflow;
+            }
             Statement(*st.m_Body);
             m_ActiveLoopIndexSymbol = k_SavedLoopIndex;
             m_ProvenInBoundsContainers = std::move(savedContainers);
+            m_ProvenNoOverflowExprs = std::move(savedNoOverflow);
             Jump(k_Step);
             Begin(k_Step);
             m_Scopes.emplace_back();
@@ -1115,13 +1135,15 @@ void Backend::LowerStatement(const Stmt& st)
             m_LoopScopes.pop_back();
         };
         const auto k_Exit = Label();
-        const bool k_WantGuarded = m_SafeOpt.m_Bounds && proof.m_Valid && !proof.m_GuardedSecondarySlices.empty() &&
+        const bool k_NeedSecondaryGuard = m_SafeOpt.m_Bounds && proof.m_Valid && !proof.m_GuardedSecondarySlices.empty();
+        const bool k_NeedRangeGuard = m_SafeOpt.m_RangeProof && rangeProof.m_Valid && rangeProof.m_NeedsTripCountGuard;
+        const bool k_WantGuarded = (k_NeedSecondaryGuard || k_NeedRangeGuard) && proof.m_Valid &&
                                    proof.m_BoundExpr != nullptr && st.m_Body != nullptr &&
                                    Ir(proof.m_BoundExpr->m_Type) == m_Types.I64() && StmtSafeForDualLoop(*st.m_Body) &&
                                    (!st.m_Condition || ExprSafeForDualLoop(*st.m_Condition)) &&
                                    (!st.m_Increment || StmtSafeForDualLoop(*st.m_Increment));
         bool canGuard = k_WantGuarded;
-        if (canGuard)
+        if (canGuard && k_NeedSecondaryGuard)
         {
             for (const int k_Sym : proof.m_GuardedSecondarySlices)
             {
@@ -1144,13 +1166,22 @@ void Backend::LowerStatement(const Stmt& st)
             const auto k_GuardMark = m_TakenScratch.size();
             const Value k_BoundVal = Expression(*proof.m_BoundExpr);
             Value allInBounds = m_Fn.Boolean(true);
-            for (const int k_Sym : proof.m_GuardedSecondarySlices)
+            if (k_NeedSecondaryGuard)
             {
-                const Addr& slot = m_Locals.at(k_Sym).m_Slot;
-                const Value k_SliceLen = slot.m_Pointee == m_Types.SliceType()
-                                             ? m_Fn.Load(m_Fn.Field(slot, 1))
-                                             : m_Fn.Integer(m_Types.I64(), std::to_string(slot.m_Pointee->m_Length));
-                allInBounds = m_Fn.Binary(BinOp::And, allInBounds, m_Fn.Icmp(Pred::Uge, k_SliceLen, k_BoundVal));
+                for (const int k_Sym : proof.m_GuardedSecondarySlices)
+                {
+                    const Addr& slot = m_Locals.at(k_Sym).m_Slot;
+                    const Value k_SliceLen = slot.m_Pointee == m_Types.SliceType()
+                                                 ? m_Fn.Load(m_Fn.Field(slot, 1))
+                                                 : m_Fn.Integer(m_Types.I64(), std::to_string(slot.m_Pointee->m_Length));
+                    allInBounds = m_Fn.Binary(BinOp::And, allInBounds, m_Fn.Icmp(Pred::Uge, k_SliceLen, k_BoundVal));
+                }
+            }
+            if (k_NeedRangeGuard)
+            {
+                const Value k_MaxTrips =
+                    m_Fn.Integer(m_Types.I64(), std::to_string(rangeProof.m_MaxSafeTripCount));
+                allInBounds = m_Fn.Binary(BinOp::And, allInBounds, m_Fn.Icmp(Pred::Ule, k_BoundVal, k_MaxTrips));
             }
             FlushTemporaries();
             ReleaseScratch(k_GuardMark);
@@ -1158,16 +1189,21 @@ void Backend::LowerStatement(const Stmt& st)
             const auto k_SlowEntry = Label();
             m_Fn.Br(allInBounds, k_FastEntry, k_SlowEntry);
             Begin(k_FastEntry);
-            k_EmitLoop(k_Exit, true, proof.m_GuardedSecondarySlices,
-                       m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow);
+            k_EmitLoop(k_Exit, m_SafeOpt.m_Bounds, k_NeedSecondaryGuard ? proof.m_GuardedSecondarySlices : std::vector<int>{},
+                       m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow,
+                       rangeProof.m_Valid ? &rangeProof.m_ProvenNoOverflowExprs : nullptr);
             Begin(k_SlowEntry);
-            k_EmitLoop(k_Exit, false, {}, m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow);
+            k_EmitLoop(k_Exit, false, {}, m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow, nullptr);
         }
         else
         {
             const bool k_EnableBounds = m_SafeOpt.m_Bounds && proof.m_Valid && !proof.m_PrimarySafeContainers.empty();
             const bool k_EnableInduction = m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow;
-            k_EmitLoop(k_Exit, k_EnableBounds, {}, k_EnableInduction);
+            const auto* staticRange =
+                (m_SafeOpt.m_RangeProof && rangeProof.m_Valid && rangeProof.m_StaticallyProven)
+                    ? &rangeProof.m_ProvenNoOverflowExprs
+                    : nullptr;
+            k_EmitLoop(k_Exit, k_EnableBounds, {}, k_EnableInduction, staticRange);
         }
         Begin(k_Exit);
         CleanupFrom(m_Scopes.size() - 1);

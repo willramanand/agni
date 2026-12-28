@@ -818,6 +818,12 @@ agni_host_core(agni-test-impact-tests)
 add_test(NAME test-impact-tests COMMAND agni-test-impact-tests)
 set_tests_properties(test-impact-tests PROPERTIES LABELS fast)
 
+add_executable(agni-range-proof-tests tests/RangeProofTests.cpp)
+target_link_libraries(agni-range-proof-tests PRIVATE agni_lowering agni_frontend)
+agni_host_core(agni-range-proof-tests)
+add_test(NAME range-proof-tests COMMAND agni-range-proof-tests)
+set_tests_properties(range-proof-tests PROPERTIES LABELS fast)
+
 add_executable(agni-syntax-codec-wire-tests tests/cache/SyntaxCodecWireTests.cpp)
 target_link_libraries(agni-syntax-codec-wire-tests PRIVATE agni_syntax_codec)
 if(WIN32)

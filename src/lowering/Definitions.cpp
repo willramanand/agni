@@ -195,6 +195,7 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
     m_CurrentFunction = &f;
     m_ActiveLoopIndexSymbol = -1;
     m_ProvenInBoundsContainers.clear();
+    m_ProvenNoOverflowExprs.clear();
     m_ElideCurrentIncrementOverflow = false;
     m_NrvoSymbol =
         m_SafeOpt.m_Aggregate ? FindNrvoCandidate(f, Returning(LoweredResult(f)) == Passing::Indirect).m_Symbol : -1;
@@ -211,6 +212,7 @@ void Backend::EmitDefinition(DefinitionState& state, size_t i)
             m_Self.m_NrvoSymbol = -1;
             m_Self.m_ActiveLoopIndexSymbol = -1;
             m_Self.m_ProvenInBoundsContainers.clear();
+            m_Self.m_ProvenNoOverflowExprs.clear();
             m_Self.m_ElideCurrentIncrementOverflow = false;
         }
     } k_ResetSafeOptFnState{*this};

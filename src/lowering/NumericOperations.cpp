@@ -218,6 +218,10 @@ auto Backend::Arithmetic(const Expr& e, const Value& x, const Value& y) -> Value
     {
         return m_Fn.Binary(BinOp::Add, x, y);
     }
+    if ((op == "+" || op == "-" || op == "*") && t.Integer() && m_ProvenNoOverflowExprs.contains(&e))
+    {
+        return m_Fn.Binary(op == "+" ? BinOp::Add : op == "-" ? BinOp::Sub : BinOp::Mul, x, y);
+    }
     if (!k_IsSigned && op == "+")
     {
         // Expose plain `add` + `icmp ult` so early GVN/SCEV see loop-index arithmetic

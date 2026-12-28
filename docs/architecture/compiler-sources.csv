@@ -1390,6 +1390,8 @@ src/cache/CguKeyDelta.cpp,src/cache/CguKeyDelta.cpp,cache,src/cache/CguKeyDelta.
 src/lowering/SafeOptConfig.hpp,src/lowering/SafeOptConfig.hpp,lowering,src/lowering/SafeOptConfig.hpp,7,all,,safe codegen optimization kill switches and config
 src/lowering/LoopProof.hpp,src/lowering/LoopProof.hpp,lowering,src/lowering/LoopProof.hpp,7,all,,loop induction bounds and immutability proof analysis
 src/lowering/LoopProof.cpp,src/lowering/LoopProof.cpp,lowering,src/lowering/LoopProof.cpp,7,all,agni_lowering,loop induction bounds and immutability proof analysis
+src/lowering/RangeProof.hpp,src/lowering/RangeProof.hpp,lowering,src/lowering/RangeProof.hpp,7,all,,closed mathematical integer interval and safe reduction range proof
+src/lowering/RangeProof.cpp,src/lowering/RangeProof.cpp,lowering,src/lowering/RangeProof.cpp,7,all,agni_lowering,closed mathematical integer interval and safe reduction range proof
 src/lowering/AggregateProof.hpp,src/lowering/AggregateProof.hpp,lowering,src/lowering/AggregateProof.hpp,7,all,,NRVO and direct-in-place assignment proof analysis
 src/lowering/AggregateProof.cpp,src/lowering/AggregateProof.cpp,lowering,src/lowering/AggregateProof.cpp,7,all,agni_lowering,NRVO and direct-in-place assignment proof analysis
 src/query/QueryTypes.hpp,src/query/QueryTypes.hpp,query,src/query/QueryTypes.hpp,7,all,,shared query envelope types limits and command context
