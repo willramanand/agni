@@ -60,6 +60,10 @@ struct ProjectTestOptions
     bool m_Affected = false;
     bool m_ExplainAffected = false;
     std::filesystem::path m_ImpactReport;
+    std::optional<std::string> m_Seed;
+    std::optional<std::string> m_Cases;
+    std::filesystem::path m_Replay;
+    bool m_NoShrink = false;
     bool m_Failed = false;
     bool m_Watch = false;
     bool m_ProfileTests = false;

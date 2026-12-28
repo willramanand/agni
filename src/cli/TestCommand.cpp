@@ -527,6 +527,32 @@ auto RunTestOnce(ProjectReport& report, const ProjectBuild& projectBuild, const 
     const Fs::path k_LedgerPath = root / ".agni" / "test-failures.v1";
     const Fs::path k_BaselinePath = root / ".agni" / "test-affected-baseline.v1";
     const Fs::path k_ImpactGraphPath = root / ".agni" / "test-impact-graph.v1";
+    const Fs::path k_ReplayDir = root / ".agni" / "replays";
+
+    // I04: forward property-testing CLI flags to unit and integration test binaries via scoped env.
+    std::vector<Agni::ProcessVariable> propEnv;
+    propEnv.reserve(5);
+    propEnv.emplace_back("AGNI_TEST_REPLAY_DIR", k_ReplayDir.string());
+    if (options.m_Test.m_Seed.has_value())
+    {
+        propEnv.emplace_back("AGNI_TEST_SEED", *options.m_Test.m_Seed);
+    }
+    if (options.m_Test.m_Cases.has_value())
+    {
+        propEnv.emplace_back("AGNI_TEST_CASES", *options.m_Test.m_Cases);
+    }
+    if (!options.m_Test.m_Replay.empty())
+    {
+        propEnv.emplace_back("AGNI_TEST_REPLAY", options.m_Test.m_Replay.string());
+    }
+    if (options.m_Test.m_NoShrink)
+    {
+        propEnv.emplace_back("AGNI_TEST_NO_SHRINK", "1");
+    }
+    for (auto& var : propEnv)
+    {
+        (void)var.Apply();
+    }
     const std::string k_PackageName =
         report.m_Graph ? report.m_Graph->m_Packages.at(report.m_Graph->m_Entry).m_Name : std::string{};
     const auto k_StartSnapOpt = SnapshotAffectedInputs(root, report.m_Graph ? &*report.m_Graph : nullptr);
