@@ -85,6 +85,7 @@ struct LoweringOptions
     std::optional<bool> m_OptBounds;
     std::optional<bool> m_OptAggregate;
     std::optional<bool> m_OptInduction;
+    std::optional<bool> m_OptRangeProof;
 };
 
 } // namespace Agni

@@ -48,6 +48,7 @@ class Backend
     LoweringOptions m_Options;
     const Function* m_CurrentFunction = nullptr;
     std::unordered_set<int> m_ProvenInBoundsContainers;
+    std::unordered_set<const Expr*> m_ProvenNoOverflowExprs;
     // The current unit's path, for panics.
     Addr m_SourceGlobal;
     // The module's types, the sink the instructions go to (textual IR or LLVM objects), the
