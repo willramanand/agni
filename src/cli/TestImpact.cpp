@@ -645,6 +645,21 @@ auto SelectAffectedTests(const TestImpactRequest& request) -> TestImpactSelectio
         k_AddRev(r.m_SourceNode, r.m_Id, false);
     }
 
+    // Soundness guard: if a tracked non-.agni workspace content file changed and has no
+    // declared fixture consumers in either generation, we cannot prove no test reads it
+    // dynamically -> fall back conservatively to full suite.
+    for (const auto& d : out.m_DeltaNodes)
+    {
+        if (!d.ends_with(".agni") && d.find('.') != std::string::npos && !currTestById.contains(d))
+        {
+            const uint32_t k_Did = nameToId[d];
+            if (revGraph[k_Did].empty())
+            {
+                return k_ReturnFull("unmapped_content:" + d, "affected_fallback_source_edit");
+            }
+        }
+    }
+
     // 3. Cycle-safe dense BFS from delta over union reverse graph.
     constexpr uint32_t k_Unvisited = UINT32_MAX;
     constexpr uint32_t k_RootParent = UINT32_MAX - 1;
