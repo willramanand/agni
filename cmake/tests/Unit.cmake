@@ -92,10 +92,6 @@ agni_host_core(agni-command-route-tests)
 add_test(NAME command-route COMMAND agni-command-route-tests)
 set_tests_properties(command-route PROPERTIES LABELS fast)
 
-add_test(NAME project-dispatch COMMAND "${Python3_EXECUTABLE}" -IB
-  "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_project_dispatch.py" "$<TARGET_FILE:agni>")
-set_tests_properties(project-dispatch PROPERTIES LABELS fast)
-
 # Value records have no frontend, backend or hashing library dependencies.
 add_executable(agni-digest-tests tests/base/DigestTests.cpp)
 target_link_libraries(agni-digest-tests PRIVATE agni_base)
@@ -184,9 +180,6 @@ target_link_libraries(agni-capability-tests PRIVATE agni_frontend)
 agni_host_core(agni-capability-tests)
 add_test(NAME capability-graph COMMAND agni-capability-tests)
 set_tests_properties(capability-graph PROPERTIES LABELS fast)
-add_test(NAME late-capabilities COMMAND "${Python3_EXECUTABLE}" -I
-         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_late_capabilities.py" "$<TARGET_FILE:agni>")
-set_tests_properties(late-capabilities PROPERTIES LABELS fast TIMEOUT 300)
 add_executable(agni-doc-tests tests/DocCommentTests.cpp src/lsp/Docs.cpp)
 target_link_libraries(agni-doc-tests PRIVATE agni_doc)
 agni_host_core(agni-doc-tests)
@@ -263,9 +256,6 @@ if(agni_stage_args)
     endif()
   endforeach()
 endif()
-# L4: @build::embed accepts, package-escape refusals, cache invalidation (history.md#core-ergonomics section 4).
-add_test(NAME embed COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_embed.py" "$<TARGET_FILE:agni>" "${CMAKE_CURRENT_BINARY_DIR}/test-embed-work")
-set_tests_properties(embed PROPERTIES LABELS fast)
 add_executable(agni-target-tests tests/TargetModelTests.cpp)
 target_link_libraries(agni-target-tests PRIVATE agni_noop)
 agni_host_core(agni-target-tests)

@@ -785,9 +785,26 @@ auto SnapshotPlan::Load(const FileRequest& fileRequest, const FilePlan& filePlan
                         }
                         else
                         {
-                            timings.RecordReason("snapshot_outcome", serFailReason.empty()
-                                                                         ? "pkg_serialize_failed"
-                                                                         : ("pkg_serialize_failed:" + serFailReason));
+                            if (serFailReason.starts_with("inner:unit_blob_write_failed"))
+                            {
+                                timings.RecordReason("snapshot_outcome", "pkg_serialize_unit_blob");
+                            }
+                            else if (serFailReason == "inner:unit_not_clean_or_embeds")
+                            {
+                                timings.RecordReason("snapshot_outcome", "pkg_serialize_unclean");
+                            }
+                            else if (serFailReason == "inner:dropped_async_ops")
+                            {
+                                timings.RecordReason("snapshot_outcome", "pkg_serialize_async");
+                            }
+                            else if (serFailReason == "inner:lazy_or_skipped_fn" || serFailReason == "inner:lazy_synth")
+                            {
+                                timings.RecordReason("snapshot_outcome", "pkg_serialize_lazy");
+                            }
+                            else
+                            {
+                                timings.RecordReason("snapshot_outcome", "pkg_serialize_failed");
+                            }
                             failedSnapshotPkgs.insert(depId);
                         }
                     }

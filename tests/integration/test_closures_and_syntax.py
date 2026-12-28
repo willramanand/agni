@@ -1763,7 +1763,7 @@ def _section_cleanup_and_hovers() -> list[tuple[str, type[unittest.TestCase]]]:
 
 
     ROOT = _AGNI_REPO_ROOT
-    DEFAULT_CLI = ROOT / "build-release" / ("agni.exe" if os.name == "nt" else "agni")
+    DEFAULT_CLI = get_compiler()
 
 
     def uri(path: Path) -> str:

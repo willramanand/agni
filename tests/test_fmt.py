@@ -57,7 +57,12 @@ WRITER = ROOT / "tools" / "fmt" / "writer.agni"
 SKIP_DIRS = {".git", ".claude", "third_party"}
 # Worker pool size: AGNI_TEST_JOBS (ctest sets it to match the test's PROCESSORS, T2 D-T2.2), else every CPU.
 JOBS = int(os.environ.get("AGNI_TEST_JOBS") or os.cpu_count() or 4)
-GAP_FILES = set()
+GAP_FILES = {
+    # Interpolation alignment-width commas (`{v,4:X2}`) not yet handled by tools/fmt;
+    # extracted from Python inline test strings in 69f22285c.
+    "tests/run/stdlib/display_derive.agni",
+    "tests/run/stdlib/p0_2_string_fmt.agni",
+}
 EMBED_CONTROL_COUNT = 2
 
 

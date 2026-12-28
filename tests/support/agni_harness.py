@@ -24,24 +24,41 @@ import ctest_shard  # noqa: E402
 EXE = ".exe" if os.name == "nt" else ""
 
 
+def _export_compiler_env(p: Path, *, overwrite: bool = False) -> Path:
+    resolved = p.resolve()
+    pairs = (
+        ("AGNI_BIN", str(resolved)),
+        ("AGNI_CLI", str(resolved)),
+        ("AGNI_EXE", str(resolved)),
+        ("AGNI", str(resolved)),
+        ("AGNI_BUILD_DIR", str(resolved.parent)),
+    )
+    for k, v in pairs:
+        if overwrite:
+            os.environ[k] = v
+        else:
+            os.environ.setdefault(k, v)
+    return resolved
+
+
 def find_compiler(explicit: str | Path | None = None) -> Path:
     if explicit:
         p = Path(explicit).resolve()
         if p.is_file():
-            return p
+            return _export_compiler_env(p, overwrite=True)
     for env_key in ("AGNI_CLI", "AGNI_BIN"):
         val = os.environ.get(env_key)
         if val and Path(val).is_file():
-            return Path(val).resolve()
+            return _export_compiler_env(Path(val))
     build_dir = os.environ.get("AGNI_BUILD_DIR")
     if build_dir:
         cand = Path(build_dir) / f"agni{EXE}"
         if cand.is_file():
-            return cand.resolve()
+            return _export_compiler_env(cand)
     for d in ("build-release", "build", "build-debug"):
         cand = ROOT / d / f"agni{EXE}"
         if cand.is_file():
-            return cand.resolve()
+            return _export_compiler_env(cand)
     return (ROOT / "build-release" / f"agni{EXE}").resolve()
 
 

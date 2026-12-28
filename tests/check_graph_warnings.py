@@ -18,8 +18,7 @@ p = argparse.ArgumentParser()
 p.add_argument("agni", type=Path)
 p.add_argument("out", type=Path, nargs="?")
 p.add_argument("--revision", default="local")
-p.add_argument("--registry-test", type=Path,
-               default=Path(__file__).resolve().with_name("test_registry_cli.py"))
+p.add_argument("--registry-test", type=Path, default=None)
 args = p.parse_args()
 exe = args.agni.resolve(strict=True)
 scratch = tempfile.TemporaryDirectory(prefix="agni-cli-") if not args.out else None
@@ -31,13 +30,105 @@ config.mkdir()
 cwd = out / "app"
 (cwd / "src").mkdir(parents=True)
 sha = lambda data: hashlib.sha256(data).hexdigest()
-# Use the repository test fixture's Python tree hash. Its module-level build discovery reads
-# build-directory variables at import only. No registry tests, server, or child tools run here.
-ref = args.registry_test.resolve(strict=True)
-spec = importlib.util.spec_from_file_location("registry_fixture", ref)
-reg = importlib.util.module_from_spec(spec)
-with patch.dict(os.environ, {"AGNI_BUILD_DIR":str(exe.parent)}):
-    spec.loader.exec_module(reg)
+ref = Path(__file__).resolve()
+
+_IV = (
+    0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
+    0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19,
+)
+_PERM = (2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8)
+_M32 = 0xFFFFFFFF
+
+
+def _rotr32(v: int, n: int) -> int:
+    return ((v >> n) | (v << (32 - n))) & _M32
+
+
+def _g(st: list[int], a: int, b: int, c: int, d: int, mx: int, my: int) -> None:
+    st[a] = (st[a] + st[b] + mx) & _M32
+    st[d] = _rotr32(st[d] ^ st[a], 16)
+    st[c] = (st[c] + st[d]) & _M32
+    st[b] = _rotr32(st[b] ^ st[c], 12)
+    st[a] = (st[a] + st[b] + my) & _M32
+    st[d] = _rotr32(st[d] ^ st[a], 8)
+    st[c] = (st[c] + st[d]) & _M32
+    st[b] = _rotr32(st[b] ^ st[c], 7)
+
+
+def _compress(cv: list[int], block: bytes, counter: int, block_len: int, flags: int) -> list[int]:
+    m = [int.from_bytes(block[4 * i : 4 * (i + 1)], "little") for i in range(16)]
+    st = [
+        cv[0], cv[1], cv[2], cv[3], cv[4], cv[5], cv[6], cv[7],
+        _IV[0], _IV[1], _IV[2], _IV[3],
+        counter & _M32, (counter >> 32) & _M32, block_len, flags,
+    ]
+    for rnd in range(7):
+        _g(st, 0, 4, 8, 12, m[0], m[1])
+        _g(st, 1, 5, 9, 13, m[2], m[3])
+        _g(st, 2, 6, 10, 14, m[4], m[5])
+        _g(st, 3, 7, 11, 15, m[6], m[7])
+        _g(st, 0, 5, 10, 15, m[8], m[9])
+        _g(st, 1, 6, 11, 12, m[10], m[11])
+        _g(st, 2, 7, 8, 13, m[12], m[13])
+        _g(st, 3, 4, 9, 14, m[14], m[15])
+        if rnd < 6:
+            m = [m[_PERM[i]] for i in range(16)]
+    for i in range(8):
+        st[i] ^= st[i + 8]
+        st[i + 8] ^= cv[i]
+    return st
+
+
+def blake3_hash(data: bytes) -> str:
+    chunk_start, chunk_end, parent, root = 1, 2, 4, 8
+    chunk_cvs: list[list[int]] = []
+    pos = 0
+    chunk_idx = 0
+    while True:
+        chunk = data[pos : pos + 1024]
+        cv = list(_IV)
+        blocks = max(1, (len(chunk) + 63) // 64)
+        for bi in range(blocks):
+            blk = chunk[bi * 64 : (bi + 1) * 64]
+            fl = (chunk_start if bi == 0 else 0) | (chunk_end if bi == blocks - 1 else 0)
+            if len(data) <= 1024 and bi == blocks - 1:
+                fl |= root
+            padded = blk.ljust(64, b"\x00")
+            words = _compress(cv, padded, chunk_idx, len(blk), fl)
+            cv = words[:8]
+        chunk_cvs.append(cv)
+        pos += 1024
+        chunk_idx += 1
+        if pos >= len(data):
+            break
+    while len(chunk_cvs) > 1:
+        nxt: list[list[int]] = []
+        for i in range(0, len(chunk_cvs), 2):
+            if i + 1 < len(chunk_cvs):
+                blk = b"".join(w.to_bytes(4, "little") for w in (chunk_cvs[i] + chunk_cvs[i + 1]))
+                fl = parent | (root if len(chunk_cvs) == 2 else 0)
+                nxt.append(_compress(list(_IV), blk, 0, 64, fl)[:8])
+            else:
+                nxt.append(chunk_cvs[i])
+        chunk_cvs = nxt
+    return b"".join(w.to_bytes(4, "little") for w in chunk_cvs[0]).hex()
+
+
+def blake3_tree_checksum(tf: tarfile.TarFile) -> str:
+    entries: list[tuple[str, bytes]] = []
+    for m in tf.getmembers():
+        if m.isfile():
+            f = tf.extractfile(m)
+            entries.append((m.name, f.read() if f else b""))
+    entries.sort(key=lambda kv: kv[0])
+    buf = bytearray(b"agni-git-tree-1\n")
+    for name, raw in entries:
+        buf.extend(name.encode("utf-8"))
+        buf.append(0)
+        buf.extend(str(len(raw)).encode("ascii"))
+        buf.append(0)
+        buf.extend(raw)
+    return blake3_hash(bytes(buf))
 
 url = "https://127.0.0.1:1"
 folder = home / "registry" / sha(url.encode())[:24]
@@ -55,7 +146,7 @@ with tarfile.open(mode="w",fileobj=buf,format=tarfile.USTAR_FORMAT) as tf:
         tf.addfile(info, io.BytesIO(data))
 raw = gzip.compress(buf.getvalue(),mtime=0)
 with tarfile.open(mode="r:gz",fileobj=io.BytesIO(raw)) as tf:
-    tree = reg.blake3_tree_checksum(tf)
+    tree = blake3_tree_checksum(tf)
 archive = sha(raw)
 (out/"archive.tar.gz").write_bytes(raw)
 checkout = folder / "src" / ("menulib-0.1.0-" + archive[:12])

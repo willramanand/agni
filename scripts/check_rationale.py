@@ -70,8 +70,9 @@ def sources(root):
                 rel = path.as_posix()
                 if name.endswith(".json") and rel.startswith(("tests/vectors/", "tests/fixtures/")):
                     continue
-                # The self-test deliberately embeds unresolved references and fixture data.
-                if rel not in (LEDGER, "tests/integration/test_docs_and_tooling.py"):
+                # The self-test deliberately embeds unresolved references and fixture data,
+                # and CHANGELOG.md is auto-generated from commit subjects by release_plan.py.
+                if rel not in (LEDGER, "CHANGELOG.md", "tests/integration/test_docs_and_tooling.py"):
                     yield rel
 
 
@@ -244,7 +245,7 @@ def main():
     paths = set(sources(args.root))
     if not any(path.startswith("src/") for path in paths):
         errors.append("no sources found in src")
-    documents = {p for p in paths if p.endswith(".md")} | {LEDGER}
+    documents = {p for p in paths if p.endswith(".md")} | {LEDGER, "CHANGELOG.md"}
     names = {Path(p).name for p in documents if p.startswith("docs/") or "/" not in p}
     cited = set()
     for path in paths:
