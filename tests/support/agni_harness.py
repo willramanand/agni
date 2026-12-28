@@ -31,7 +31,6 @@ def _export_compiler_env(p: Path, *, overwrite: bool = False) -> Path:
         ("AGNI_CLI", str(resolved)),
         ("AGNI_EXE", str(resolved)),
         ("AGNI", str(resolved)),
-        ("AGNI_BUILD_DIR", str(resolved.parent)),
     )
     for k, v in pairs:
         if overwrite:

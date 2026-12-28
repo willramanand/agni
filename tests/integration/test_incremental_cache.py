@@ -2968,7 +2968,7 @@ Verifies:
     from pathlib import Path
 
     REPO = _AGNI_REPO_ROOT
-    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or REPO / "build-release").resolve()
+    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent).resolve()
     EXE = ".exe" if os.name == "nt" else ""
     CLI = BUILD_DIR / f"agni{EXE}"
 
@@ -7071,7 +7071,7 @@ The CMake-built package snapshot probe checks the following behaviors.
     sys.path.insert(0, str(REPO / "tests"))
     from frontend_probe import stage_probe  # noqa: E402
 
-    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or REPO / "build-release").resolve()
+    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent).resolve()
     EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -8067,7 +8067,7 @@ The CMake-built body result probe checks the following behaviors.
     from pathlib import Path
 
     REPO = _AGNI_REPO_ROOT
-    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or REPO / "build-release").resolve()
+    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent).resolve()
     EXE = ".exe" if os.name == "nt" else ""
     CLI = BUILD_DIR / f"agni{EXE}"
 

@@ -2012,12 +2012,9 @@ def _section_cli_upgrade() -> list[tuple[str, type[unittest.TestCase]]]:
 
 
     def find_agni_bin() -> Path:
-        if len(sys.argv) > 1 and Path(sys.argv[1]).is_file():
-            return get_compiler()
-        for d in ("build-release", "build", "build-debug"):
-            cand = REPO / d / f"agni{EXE}"
-            if cand.is_file():
-                return cand.resolve()
+        cand = get_compiler()
+        if cand.is_file():
+            return cand.resolve()
         raise RuntimeError("agni binary not found")
 
 

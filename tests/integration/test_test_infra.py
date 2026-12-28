@@ -82,7 +82,7 @@ def _section_inventory() -> list[tuple[str, type[unittest.TestCase]]]:
         parse_ctest_json,
     )
 
-    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or (ROOT / "build-release"))
+    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent)
 
 
     class TestTP00InventoryAndAccounting(unittest.TestCase):
@@ -413,7 +413,7 @@ def _section_scheduling() -> list[tuple[str, type[unittest.TestCase]]]:
                 self.assertTrue(COMMON_FAST.issubset(set(assigned)), f"job {j} missing COMMON")
 
         def test_07_ci_linux_fast_dry_run_on_build_release(self):
-            build_dir = Path(os.environ.get("AGNI_BUILD_DIR") or (ROOT / "build-release"))
+            build_dir = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent)
             if not (build_dir / "CTestTestfile.cmake").exists():
                 self.skipTest("build-release not present")
             for mode in ("balanced", "shadow", "legacy"):
@@ -514,7 +514,7 @@ def _section_corpus_runners() -> list[tuple[str, type[unittest.TestCase]]]:
                 decode_layout_response(bad_layout, expected_ids=[0])
 
         def test_03_batch_vs_legacy_equivalence_and_rollback_v07_v08(self):
-            build_dir = Path(os.environ.get("AGNI_BUILD_DIR") or (ROOT / "build-release"))
+            build_dir = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent)
             agni = build_dir / ("agni.exe" if os.name == "nt" else "agni")
             probe = build_dir / ("agni-lex-probe.exe" if os.name == "nt" else "agni-lex-probe")
             if not (agni.exists() and probe.exists()):
@@ -597,7 +597,7 @@ def _section_in_process_session() -> list[tuple[str, type[unittest.TestCase]]]:
 
     from test_perf.worker_pool import WorkerPool, WorkerRequest
 
-    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or (ROOT / "build-release"))
+    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent)
     EXT = ".exe" if os.name == "nt" else ""
 
 
@@ -700,7 +700,7 @@ def _section_worker_pool() -> list[tuple[str, type[unittest.TestCase]]]:
         read_json_frame,
     )
 
-    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or (ROOT / "build-release"))
+    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent)
     EXT = ".exe" if os.name == "nt" else ""
 
 
@@ -1165,7 +1165,7 @@ def _section_incremental_unit_test() -> list[tuple[str, type[unittest.TestCase]]
     import unittest
 
     ROOT = REPO_ROOT
-    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or (ROOT / "build-release"))
+    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent)
     EXT = ".exe" if os.name == "nt" else ""
     AGNI = BUILD_DIR / f"agni{EXT}"
 
@@ -1307,7 +1307,7 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
     import unittest
 
     ROOT = REPO_ROOT
-    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or (ROOT / "build-release"))
+    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent)
     EXT = ".exe" if os.name == "nt" else ""
     AGNI = BUILD_DIR / f"agni{EXT}"
 
@@ -1866,7 +1866,7 @@ def _section_qualification() -> list[tuple[str, type[unittest.TestCase]]]:
     from test_perf.fixtures import FixtureRecipe, FixtureRegistry
     from test_perf.verdict_cache import LocalVerdictCache, VerdictKeyInputs
 
-    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or (ROOT / "build-release"))
+    BUILD_DIR = Path(os.environ.get("AGNI_BUILD_DIR") or get_compiler().parent)
 
 
     class TestTP11QualificationAndRollback(unittest.TestCase):
