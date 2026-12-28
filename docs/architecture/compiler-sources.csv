@@ -608,6 +608,8 @@ src/project_main.cpp,src/cli/TestInputs.hpp,cli,src/cli/TestInputs.hpp,5,all,,ex
 src/project_main.cpp,src/cli/TestBundle.cpp,cli,src/cli/TestBundle.cpp,5,all,,extract test bundle
 src/project_main.cpp,src/cli/TestBundle.hpp,cli,src/cli/TestBundle.hpp,5,all,,extract test bundle
 src/project_main.cpp,src/cli/TestCommand.cpp,cli,src/cli/TestCommand.cpp,5,all,,extract test command
+src/cli/TestImpact.hpp,src/cli/TestImpact.hpp,cli,src/cli/TestImpact.hpp,7,all,,native affected-test dependency graph and selection engine
+src/cli/TestImpact.cpp,src/cli/TestImpact.cpp,cli,src/cli/TestImpact.cpp,7,all,agni,native affected-test dependency graph and selection engine
 src/project_main.cpp,src/cli/TestCommand.hpp,cli,src/cli/TestCommand.hpp,5,all,,extract test command
 src/main.cpp,src/driver/FileAttempt.cpp,driver,src/driver/FileAttempt.cpp,5,all,agni_compiler,own diagnostics and attempt lifecycle
 src/main.cpp,src/driver/FileAttempt.hpp,driver,src/driver/FileAttempt.hpp,5,all,,one local or daemon attempt

@@ -58,6 +58,8 @@ struct ProjectTestOptions
     bool m_SeparateBins = false;
     bool m_List = false;
     bool m_Affected = false;
+    bool m_ExplainAffected = false;
+    std::filesystem::path m_ImpactReport;
     bool m_Failed = false;
     bool m_Watch = false;
     bool m_ProfileTests = false;
