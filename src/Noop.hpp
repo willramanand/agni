@@ -151,6 +151,17 @@ struct Timings
     uint64_t m_FnReuseSccInvalidated = 0;
     uint64_t m_FnReuseExcluded = 0;
     uint64_t m_FnReuseMaterialized = 0;
+    // I02: opt-in build function/object reuse telemetry (emitted only inside DetailJson).
+    std::string m_BuildFnReuseMode = "off";
+    uint64_t m_BuildFnReusePredictedSkips = 0;
+    uint64_t m_BuildFnReuseAdoptedSkips = 0;
+    uint64_t m_BuildFnReuseObjectValidUnits = 0;
+    uint64_t m_BuildFnReuseObjectValidCgus = 0;
+    uint64_t m_BuildFnReuseDirtyUnits = 0;
+    uint64_t m_BuildFnReuseMissingObjectUnits = 0;
+    uint64_t m_BuildFnReuseObserveActualHits = 0;
+    uint64_t m_BuildFnReuseObserveOverpredicted = 0;
+    uint64_t m_BuildFnReuseObserveUnderpredicted = 0;
     // P05: generic specialization telemetry (emitted only inside DetailJson).
     SpecializationStats m_Generics;
     // P06: dependency snapshot telemetry (emitted only inside DetailJson).

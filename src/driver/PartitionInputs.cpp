@@ -247,6 +247,36 @@ auto LoadReachability(PartitionInputs& inputs, const FileRequest& fileRequest, c
             }
         }
     }
+    if (summaries && summaryPlan.m_BuildDemandPlan && summaryPlan.m_BuildDemandPlan->m_Stats.m_AdoptedSkips > 0)
+    {
+        if (!summaryReach)
+        {
+            summaryReach.emplace();
+        }
+        for (const auto& dec : summaryPlan.m_BuildDemandPlan->m_Decisions)
+        {
+            if (!dec.m_ObjectValid || dec.m_BodyRequired || !dec.m_DemandFn ||
+                dec.m_UnitIndex >= program.m_Units.size() || dec.m_UnitIndex >= summaries->m_Predict.size() ||
+                !program.m_Units[dec.m_UnitIndex])
+            {
+                continue;
+            }
+            const auto& fns = program.m_Units[dec.m_UnitIndex]->m_Module.m_Functions;
+            if (dec.m_FnIndex >= fns.size() || !fns[dec.m_FnIndex].m_FnSummarySkipped)
+            {
+                continue;
+            }
+            const std::string k_UnitKey = CacheInternal::DigestBytes(summaries->m_Predict[dec.m_UnitIndex]);
+            const std::string& linkName = fns[dec.m_FnIndex].m_LinkName;
+            auto& unitMap = summaryReach->m_Units[k_UnitKey];
+            if (!unitMap.contains(linkName))
+            {
+                unitMap.emplace(
+                    linkName,
+                    SummaryFunctionReach{linkName, dec.m_DemandFn->m_Callees, dec.m_DemandFn->m_NominalTypes});
+            }
+        }
+    }
     return {};
 }
 } // namespace

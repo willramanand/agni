@@ -12,9 +12,11 @@
 #include <vector>
 
 #include "backend/IrFailure.hpp"
+#include "cache/BuildDemand.hpp"
 #include "cache/FnReusePlan.hpp"
 #include "cache/FnSummary.hpp"
 #include "cache/KeyFile.hpp"
+#include "cache/ObjectStore.hpp"
 #include "cache/StdlibCache.hpp"
 #include "cache/StdlibSummaries.hpp"
 #include "cache/Summary.hpp"
@@ -25,6 +27,7 @@
 #include "diagnostics/Diagnostic.hpp"
 #include "diagnostics/Recovery.hpp"
 #include "driver/BuildIdentity.hpp"
+#include "driver/CguArtifacts.hpp"
 #include "driver/FileExport.hpp"
 #include "driver/FilePlan.hpp"
 #include "driver/FileRequest.hpp"
@@ -40,6 +43,7 @@
 #include "model/Program.hpp"
 #include "model/Unit.hpp"
 #include "Noop.hpp"
+#include "partition/Partition.hpp"
 #include "platform/Environment.hpp"
 #include "platform/Files.hpp"
 #include "Progress.hpp"
@@ -58,6 +62,9 @@ namespace
 {
 constexpr std::string_view k_FnSummaryNamespace = "fn-summary-1";
 constexpr std::string_view k_FnSummaryFilename = "fn-summaries";
+constexpr std::string_view k_BuildDemandNamespace = "build-demand-1";
+constexpr std::string_view k_BuildDemandFilename = "build-demand.v1";
+constexpr std::string_view k_BuildFnSummaryFilename = "build-fn-summaries";
 
 auto AbsolutePath(const Fs::path& path) -> Fs::path
 {
@@ -261,6 +268,124 @@ auto BuildFnReuseContextFields(const FileRequest& fileRequest, const BuildIdenti
     return fields;
 }
 
+auto BuildFnReuseEligible(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity)
+    -> bool
+{
+    if ((fileRequest.m_Command != "build" && fileRequest.m_Command != "run") || filePlan.m_Optimize ||
+        fileRequest.m_OptLevel != 0 || filePlan.m_Library || fileRequest.m_EmitObj || fileRequest.m_EmitLlvm ||
+        fileRequest.WantsOptInspection() || filePlan.m_Fuzzer || !fileRequest.m_HeaderPath.empty() ||
+        !fileRequest.m_LayoutPath.empty() || fileRequest.m_LintCheck || fileRequest.m_DocCheck ||
+        fileRequest.m_CheckConventions || fileRequest.m_DocCommand || !fileRequest.m_PanicGate.m_Entries.empty() ||
+        !fileRequest.m_PanicGate.m_AllowlistPath.empty() || !fileRequest.m_FileExport.m_Selector.empty() ||
+        !fileRequest.m_TestModulesPath.empty() || fileRequest.m_NoIncremental || IncrementalDisabledByEnvironment() ||
+        fileRequest.m_CacheRoot.empty() || FnReuseDebugDisabled())
+    {
+        return false;
+    }
+    if (!filePlan.m_Selected || !buildIdentity.m_Request.m_Target ||
+        buildIdentity.m_Request.m_Toolchain.m_Compiler.empty())
+    {
+        return false;
+    }
+    return true;
+}
+
+auto ComputeBuildDemandSlot(const FileRequest& fileRequest, const FilePlan& filePlan, const NoopRequest& noopRequest)
+    -> Fs::path
+{
+    std::string key = "agni-build-demand-slot-1\n";
+    key += noopRequest.m_SourcePath;
+    key += '\n';
+    key += noopRequest.m_ModuleRoot.lexically_normal().string();
+    key += '\n';
+    if (noopRequest.m_Target)
+    {
+        key += noopRequest.m_Target->m_LlvmTriple;
+    }
+    key += "\nopt=" + filePlan.m_Option;
+    key += "\ndebug=" + filePlan.m_DebugName;
+    key += "\nbackend=" + filePlan.m_BackendKey;
+    key += "\nsanitize=" + filePlan.m_SanitizeKey;
+    key += "\nunsafe=" + filePlan.m_UnsafeChecksKey;
+    key += "\nremap=" + filePlan.m_RemapText;
+    key += "\ntest=" + std::string(fileRequest.m_TestBuild ? "1" : "0");
+    key += "\nbench=" + std::string(fileRequest.m_BenchBuild ? "1" : "0");
+    key += "\ncond=" + noopRequest.m_Conditions;
+    if (!fileRequest.m_StdRoot.empty())
+    {
+        key += "\nstd_root=" + fileRequest.m_StdRoot.lexically_normal().string();
+    }
+    if (noopRequest.m_SourcePlan)
+    {
+        key += "\nplan=" + noopRequest.m_SourcePlan->m_Identity;
+    }
+    return Fs::path(k_BuildDemandNamespace) / Fingerprint(key);
+}
+
+auto TryCheckSlotLeafLinks(const Fs::path& cacheRoot, const Fs::path& slot, std::string_view leafName,
+                           std::string_view label) -> std::expected<void, std::string>
+{
+    if (const auto k_SlotOk = TryCheckCacheLinks(cacheRoot, slot); !k_SlotOk)
+    {
+        return k_SlotOk;
+    }
+    auto root = cacheRoot.lexically_normal();
+    if (!root.has_filename() && root.has_relative_path())
+    {
+        root = root.parent_path();
+    }
+    const Fs::path k_Leaf = slot / leafName;
+    if (root.is_relative())
+    {
+        return TryRequireNoLinks({}, root / k_Leaf, label);
+    }
+    if (root.has_relative_path())
+    {
+        return TryRequireNoLinks(root.parent_path(), root.filename() / k_Leaf, label);
+    }
+    return TryRequireNoLinks(root, k_Leaf, label);
+}
+
+auto BuildDemandContextFields(const FileRequest& fileRequest, const FilePlan& filePlan,
+                              const BuildIdentity& buildIdentity) -> std::optional<std::vector<std::string>>
+{
+    auto fields = BuildFnReuseContextFields(fileRequest, buildIdentity);
+    if (!fields)
+    {
+        return std::nullopt;
+    }
+    fields->emplace_back("build_demand_namespace=build-demand-1");
+    fields->emplace_back("build_compiler=" + buildIdentity.m_CompilerIdentity);
+    fields->emplace_back("build_llvm=" + buildIdentity.m_LlvmIdentity);
+    fields->emplace_back(std::string("build_triple=") + (filePlan.m_Triple ? filePlan.m_Triple : ""));
+    fields->emplace_back("build_opt=" + std::string(filePlan.m_Option));
+    fields->emplace_back("build_debug=" + std::string(filePlan.m_DebugName));
+    fields->emplace_back("build_remap=" + std::string(filePlan.m_RemapText));
+    fields->emplace_back("build_sanitize=" + std::string(filePlan.m_SanitizeKey));
+    fields->emplace_back("build_unsafe=" + std::string(filePlan.m_UnsafeChecksKey));
+    fields->emplace_back("build_backend=" + std::string(filePlan.m_BackendKey));
+    fields->emplace_back("build_lto=" + std::string(filePlan.m_LtoKey));
+    fields->emplace_back("build_test=" + std::string(fileRequest.m_TestBuild ? "1" : "0"));
+    fields->emplace_back("build_bench=" + std::string(fileRequest.m_BenchBuild ? "1" : "0"));
+    fields->emplace_back("build_test_filter=" + fileRequest.m_TestFilter);
+    fields->emplace_back("build_trace_resources=" + std::string(fileRequest.m_TraceResources ? "1" : "0"));
+    return fields;
+}
+
+void RecordBuildDemandStats(Timings& timings, const BuildDemandStats& stats)
+{
+    timings.m_BuildFnReuseMode = BuildFnReuseModeName(stats.m_Mode);
+    timings.m_BuildFnReusePredictedSkips = stats.m_PredictedSkips;
+    timings.m_BuildFnReuseAdoptedSkips = stats.m_AdoptedSkips;
+    timings.m_BuildFnReuseObjectValidUnits = stats.m_ObjectValidUnits;
+    timings.m_BuildFnReuseObjectValidCgus = stats.m_ObjectValidCgus;
+    timings.m_BuildFnReuseDirtyUnits = stats.m_DirtyUnits;
+    timings.m_BuildFnReuseMissingObjectUnits = stats.m_MissingObjectUnits;
+    timings.m_BuildFnReuseObserveActualHits = stats.m_ObserveActualHits;
+    timings.m_BuildFnReuseObserveOverpredicted = stats.m_ObserveOverpredicted;
+    timings.m_BuildFnReuseObserveUnderpredicted = stats.m_ObserveUnderpredicted;
+}
+
 void RecordFnReuseStats(Timings& timings, const FnReuseStats& stats)
 {
     timings.m_FnReuseMode = FnReuseModeName(stats.m_Mode);
@@ -334,6 +459,7 @@ auto SummaryPlan::Read(const FileRequest& fileRequest, const FilePlan& filePlan,
         !k_SummariesDisabled)
     {
         summaries.emplace();
+        m_WriteModuleSummaries = true;
         summaries->m_Read = !options.m_Retry && !fileRequest.m_NoIncremental; // still recorded
         summaries->m_Trace = fileRequest.m_ExplainCache || !fileRequest.m_TimingsPath.empty();
         if (!summaries->m_Read)
@@ -445,7 +571,7 @@ auto SummaryPlan::Publish(const FileRequest& fileRequest, SnapshotPlan& snapshot
 {
     // P2 b4: this build's summaries (every unit no plain body tainted), beside
     // the input manifest's slot; unchanged bytes are left alone.
-    if (!m_Bodies)
+    if (!m_Bodies || !m_WriteModuleSummaries)
     {
         return {};
     }
@@ -534,6 +660,130 @@ auto SummaryPlan::PrepareFnReuse(const FileRequest& fileRequest, const FilePlan&
                                  Timings& timings, bool warmReused, bool retry, bool syntaxFailed, IrFault fault)
     -> std::expected<void, std::string>
 {
+    const BuildFnReuseMode k_BuildMode = ParseBuildFnReuseMode();
+    timings.m_BuildFnReuseMode = BuildFnReuseModeName(k_BuildMode);
+    if (fileRequest.m_Command != "check")
+    {
+        if (k_BuildMode == BuildFnReuseMode::Off || warmReused || retry || syntaxFailed || fault != IrFault::None ||
+            !BuildFnReuseEligible(fileRequest, filePlan, buildIdentity))
+        {
+            return {};
+        }
+        if (inputProbe.m_SecretValue)
+        {
+            m_FnReuseSecret = *inputProbe.m_SecretValue;
+        }
+        else
+        {
+            auto loaded = LoadOrCreateCacheSecret();
+            if (!loaded)
+            {
+                return std::unexpected(loaded.error());
+            }
+            m_FnReuseSecret = *loaded;
+        }
+        const auto k_ContextFields = BuildDemandContextFields(fileRequest, filePlan, buildIdentity);
+        if (!k_ContextFields)
+        {
+            return {};
+        }
+        m_BuildFnReuseMode = k_BuildMode;
+        m_FnReuseContextDigest = FnContextDigest(m_FnReuseSecret, *k_ContextFields);
+        m_BuildDemandSlot = ComputeBuildDemandSlot(fileRequest, filePlan, buildIdentity.m_Request);
+        m_BuildDemandFile = AbsolutePath(fileRequest.m_CacheRoot / m_BuildDemandSlot / k_BuildDemandFilename);
+        m_BuildFnSummaryFile = AbsolutePath(fileRequest.m_CacheRoot / m_BuildDemandSlot / k_BuildFnSummaryFilename);
+        if (const auto k_LinksOk = TryCheckSlotLeafLinks(fileRequest.m_CacheRoot, m_BuildDemandSlot,
+                                                         k_BuildDemandFilename, "build demand cache");
+            !k_LinksOk)
+        {
+            return k_LinksOk;
+        }
+        if (const auto k_LinksOk = TryCheckSlotLeafLinks(fileRequest.m_CacheRoot, m_BuildDemandSlot,
+                                                         k_BuildFnSummaryFilename, "build fn summary cache");
+            !k_LinksOk)
+        {
+            return k_LinksOk;
+        }
+        m_LoadedBuildDemand = ReadBuildDemand(m_FnReuseSecret, m_BuildDemandFile, k_BuildDemandMaxBytes);
+        m_LoadedFnSummaries = ReadFnSummaries(m_FnReuseSecret, m_BuildFnSummaryFile, FnSummarySizeBound());
+
+        if (!m_Bodies)
+        {
+            m_Bodies.emplace();
+            m_Bodies->m_Secret = m_FnReuseSecret;
+            m_Bodies->m_Read = false;
+            m_Bodies->m_CapturePerFn = true;
+            m_Bodies->Begin(program);
+            program.m_BodySummaries = &*m_Bodies;
+        }
+        else
+        {
+            m_Bodies->m_CapturePerFn = true;
+            program.m_BodySummaries = &*m_Bodies;
+        }
+
+        const FnReuseMode k_InnerMode =
+            k_BuildMode == BuildFnReuseMode::Use ? FnReuseMode::Use
+            : k_BuildMode == BuildFnReuseMode::Verify ? FnReuseMode::Verify
+                                                      : FnReuseMode::Observe;
+        m_FnReusePlan = PlanFunctionReuse(program, m_FnReuseSecret, m_FnReuseContextDigest,
+                                          m_LoadedFnSummaries ? &*m_LoadedFnSummaries : nullptr, k_InnerMode, false);
+        const ObjectStore k_ObjStore(AbsolutePath(fileRequest.m_CacheRoot / "objects"), m_FnReuseSecret);
+        m_BuildDemandPlan =
+            PlanBuildDemandReuse(program, m_FnReuseSecret, m_FnReuseContextDigest,
+                                 m_LoadedBuildDemand ? &*m_LoadedBuildDemand : nullptr, *m_FnReusePlan, k_ObjStore,
+                                 k_BuildMode);
+        for (const auto& dec : m_BuildDemandPlan->m_Decisions)
+        {
+            if (dec.m_BodyRequired && !dec.m_Reason.empty())
+            {
+                timings.RecordReason("build_fn_reuse_miss", dec.m_Reason);
+            }
+        }
+        if (k_BuildMode == BuildFnReuseMode::Use)
+        {
+            for (const auto& dec : m_BuildDemandPlan->m_Decisions)
+            {
+                if (!dec.m_ObjectValid || dec.m_BodyRequired || dec.m_FnRecord == nullptr)
+                {
+                    continue;
+                }
+                if (dec.m_UnitIndex >= program.m_Units.size() || !program.m_Units[dec.m_UnitIndex])
+                {
+                    continue;
+                }
+                auto& functions = program.m_Units[dec.m_UnitIndex]->m_Module.m_Functions;
+                if (dec.m_FnIndex >= functions.size())
+                {
+                    continue;
+                }
+                auto& fn = functions[dec.m_FnIndex];
+                if (fn.m_SummarySkipped)
+                {
+                    continue;
+                }
+                const auto& rec = *dec.m_FnRecord;
+                if (!rec.m_ReplacesParameters.empty() && rec.m_ReplacesParameters.size() != fn.m_Parameters.size())
+                {
+                    continue;
+                }
+                fn.m_FnSummarySkipped = true;
+                fn.m_SummarySkipped = true;
+                fn.m_ReplacesParameters = rec.m_ReplacesParameters;
+                if (fn.m_ReplacesParameters.empty())
+                {
+                    fn.m_ReplacesParameters.assign(fn.m_Parameters.size(), false);
+                }
+                fn.m_ReplacementSpans.assign(fn.m_Parameters.size(), Span{});
+                fn.m_ReplacementCalls.clear();
+                fn.m_InferredReceiverView = rec.m_InferredReceiverView;
+                ++m_BuildDemandPlan->m_Stats.m_AdoptedSkips;
+            }
+        }
+        RecordFnReuseStats(timings, m_FnReusePlan->m_Stats);
+        RecordBuildDemandStats(timings, m_BuildDemandPlan->m_Stats);
+        return {};
+    }
     const FnReuseMode k_Mode = ParseFnReuseMode(fileRequest.m_Command == "check");
     timings.m_FnReuseMode = FnReuseModeName(k_Mode);
     if (k_Mode == FnReuseMode::Off || warmReused || retry || syntaxFailed || fault != IrFault::None ||
@@ -726,6 +976,59 @@ auto SummaryPlan::PrepareFnReuse(const FileRequest& fileRequest, const FilePlan&
 
 auto SummaryPlan::VerifyFnReuse(const Program& program, Source& source) const -> bool
 {
+    if (m_BuildFnReuseMode == BuildFnReuseMode::Verify && m_BuildDemandPlan)
+    {
+        for (const auto& dec : m_BuildDemandPlan->m_Decisions)
+        {
+            if (!dec.m_ObjectValid || dec.m_BodyRequired || dec.m_FnRecord == nullptr)
+            {
+                continue;
+            }
+            if (dec.m_UnitIndex >= program.m_Units.size() || !program.m_Units[dec.m_UnitIndex])
+            {
+                RecordFailure(source,
+                              Diagnostic{"E9000", "build fn reuse verify mismatch", {0, 0}, source.Locate({0, 0})});
+                return false;
+            }
+            const auto& unit = *program.m_Units[dec.m_UnitIndex];
+            if (!unit.m_Source || dec.m_FnIndex >= unit.m_Module.m_Functions.size())
+            {
+                RecordFailure(source,
+                              Diagnostic{"E9000", "build fn reuse verify mismatch", {0, 0}, source.Locate({0, 0})});
+                return false;
+            }
+            const auto& fn = unit.m_Module.m_Functions[dec.m_FnIndex];
+            const auto k_InFnSpan = [&](const Span& sp) -> bool
+            {
+                if (fn.m_Span.m_End <= fn.m_Span.m_Start)
+                {
+                    return true;
+                }
+                return sp.m_Start >= fn.m_Span.m_Start && sp.m_Start < fn.m_Span.m_End;
+            };
+            const bool k_HasFnDiag = std::ranges::any_of(unit.m_Source->m_Diagnostics,
+                                                         [&](const Diagnostic& d)
+                                                         {
+                                                             return k_InFnSpan(d.m_Span);
+                                                         }) ||
+                                     std::ranges::any_of(unit.m_Source->m_Warnings,
+                                                         [&](const Diagnostic& w)
+                                                         {
+                                                             return k_InFnSpan(w.m_Span);
+                                                         });
+            const bool k_BorrowMismatch =
+                program.m_BorrowsChecked &&
+                (!ReplacesParametersEqual(fn, *dec.m_FnRecord) ||
+                 !ReceiverViewEqual(fn.m_InferredReceiverView, dec.m_FnRecord->m_InferredReceiverView));
+            if (k_HasFnDiag || ComputeFnStableId(unit, fn) != dec.m_StableId || k_BorrowMismatch)
+            {
+                RecordFailure(source, Diagnostic{"E9000", "build fn reuse verify mismatch: " + dec.m_StableId,
+                                                 fn.m_Span, unit.m_Source->Locate(fn.m_Span)});
+                return false;
+            }
+        }
+        return true;
+    }
     if (m_FnReuseMode != FnReuseMode::Verify || !m_FnReusePlan)
     {
         return true;
@@ -779,6 +1082,154 @@ auto SummaryPlan::VerifyFnReuse(const Program& program, Source& source) const ->
         }
     }
     return true;
+}
+
+auto SummaryPlan::ObserveOrVerifyBuildReuse(const FileRequest& fileRequest, const Program& program,
+                                            const Partition& cgus, const CguArtifacts& artifacts, Source& source,
+                                            Timings& timings) -> bool
+{
+    if (m_BuildFnReuseMode == BuildFnReuseMode::Off || !m_BuildDemandPlan)
+    {
+        return true;
+    }
+    std::vector<bool> unitActuallyReused(program.m_Units.size(), true);
+    std::vector<bool> unitHasCgu(program.m_Units.size(), false);
+    for (size_t i = 0; i < cgus.m_Cgus.size() && i < artifacts.m_Reused.size(); ++i)
+    {
+        const auto& cgu = cgus.m_Cgus[i];
+        if (!cgu.m_WholeProgram && !cgu.m_Instances && cgu.m_Unit < program.m_Units.size())
+        {
+            unitHasCgu[cgu.m_Unit] = true;
+            if (!artifacts.m_Reused[i])
+            {
+                unitActuallyReused[cgu.m_Unit] = false;
+            }
+        }
+    }
+    uint64_t actualHits = 0;
+    uint64_t overpredicted = 0;
+    uint64_t underpredicted = 0;
+    for (const auto& dec : m_BuildDemandPlan->m_Decisions)
+    {
+        if (dec.m_UnitIndex >= program.m_Units.size())
+        {
+            continue;
+        }
+        const bool k_UnitReused = unitHasCgu[dec.m_UnitIndex] && unitActuallyReused[dec.m_UnitIndex];
+        const bool k_PredictedSkip = dec.m_ObjectValid && !dec.m_BodyRequired;
+        if (k_PredictedSkip && k_UnitReused)
+        {
+            ++actualHits;
+        }
+        else if (k_PredictedSkip && !k_UnitReused)
+        {
+            ++overpredicted;
+            if (m_BuildFnReuseMode == BuildFnReuseMode::Verify)
+            {
+                RecordFailure(source, Diagnostic{"E9000",
+                                                 "build fn reuse verify mismatch: predicted reusable leaf " +
+                                                     dec.m_StableId + " belonged to a rebuilt CGU",
+                                                 {0, 0},
+                                                 source.Locate({0, 0})});
+                return false;
+            }
+        }
+        else if (!k_PredictedSkip && k_UnitReused && dec.m_FnRecord != nullptr &&
+                 dec.m_Reason == "missing_or_corrupt_object")
+        {
+            ++underpredicted;
+        }
+    }
+    m_BuildDemandPlan->m_Stats.m_ObserveActualHits = actualHits;
+    m_BuildDemandPlan->m_Stats.m_ObserveOverpredicted = overpredicted;
+    m_BuildDemandPlan->m_Stats.m_ObserveUnderpredicted = underpredicted;
+    RecordBuildDemandStats(timings, m_BuildDemandPlan->m_Stats);
+    if (fileRequest.m_ExplainCache)
+    {
+        const Progress::Hold k_Quiet;
+        std::cerr << "[build-fn-reuse] mode=" << BuildFnReuseModeName(m_BuildFnReuseMode)
+                  << " predicted_skips=" << m_BuildDemandPlan->m_Stats.m_PredictedSkips
+                  << " adopted_skips=" << m_BuildDemandPlan->m_Stats.m_AdoptedSkips
+                  << " actual_object_hits=" << actualHits << " overpredicted=" << overpredicted << '\n';
+    }
+    return true;
+}
+
+auto SummaryPlan::PublishBuildReuse(const FileRequest& fileRequest, const Program& program, const Partition& cgus,
+                                    const CguArtifacts& artifacts, const Source& source, Timings& timings)
+    -> std::expected<void, std::string>
+{
+    if (m_BuildFnReuseMode == BuildFnReuseMode::Off || m_BuildDemandFile.empty() || m_BuildFnSummaryFile.empty() ||
+        !source.m_Diagnostics.empty() || !source.m_Warnings.empty())
+    {
+        return {};
+    }
+    for (const auto& unit : program.m_Units)
+    {
+        if (!unit || !unit->m_Source || !unit->m_Source->m_Diagnostics.empty() || !unit->m_Source->m_Warnings.empty())
+        {
+            return {};
+        }
+    }
+    std::expected<void, std::string> res;
+    timings.Measure(
+        "build_demand_write",
+        [&]
+        {
+            if (const auto k_LinksOk = TryCheckSlotLeafLinks(fileRequest.m_CacheRoot, m_BuildDemandSlot,
+                                                             k_BuildDemandFilename, "build demand cache");
+                !k_LinksOk)
+            {
+                res = k_LinksOk;
+                return;
+            }
+            if (const auto k_LinksOk = TryCheckSlotLeafLinks(fileRequest.m_CacheRoot, m_BuildDemandSlot,
+                                                             k_BuildFnSummaryFilename, "build fn summary cache");
+                !k_LinksOk)
+            {
+                res = k_LinksOk;
+                return;
+            }
+            const auto k_FnSummaries = CollectFunctionSummaries(
+                program, m_FnReuseSecret, m_FnReuseContextDigest, m_FnReusePlan ? &*m_FnReusePlan : nullptr,
+                m_LoadedFnSummaries ? &*m_LoadedFnSummaries : nullptr);
+            const auto k_FnFormatted = FormatFnSummaries(m_FnReuseSecret, k_FnSummaries, FnSummarySizeBound());
+            const auto k_Demand = CollectBuildDemandRecord(program, cgus, artifacts.m_Keys, artifacts.m_Digests,
+                                                           artifacts.m_Sizes, artifacts.m_Callees, m_FnReuseSecret,
+                                                           m_FnReuseContextDigest,
+                                                           m_FnReusePlan ? &*m_FnReusePlan : nullptr);
+            const auto k_DemandFormatted = FormatBuildDemand(m_FnReuseSecret, k_Demand, k_BuildDemandMaxBytes);
+            if (!k_FnFormatted || !k_DemandFormatted)
+            {
+                return;
+            }
+            std::error_code dirEc;
+            Fs::create_directories(m_BuildDemandFile.parent_path(), dirEc);
+            if (dirEc)
+            {
+                res = std::unexpected("cannot create build demand cache directory: " + dirEc.message());
+                return;
+            }
+            const auto k_CurFn = ReadBounded(m_BuildFnSummaryFile, k_FnFormatted->size() + 1);
+            if (k_CurFn.m_Status != BoundedRead::Status::Ok || k_CurFn.m_Text != *k_FnFormatted)
+            {
+                if (auto wr = TryReplaceFileContents(m_BuildFnSummaryFile, *k_FnFormatted); !wr)
+                {
+                    res = std::unexpected(wr.error());
+                    return;
+                }
+            }
+            const auto k_CurDemand = ReadBounded(m_BuildDemandFile, k_DemandFormatted->size() + 1);
+            if (k_CurDemand.m_Status != BoundedRead::Status::Ok || k_CurDemand.m_Text != *k_DemandFormatted)
+            {
+                if (auto wr = TryReplaceFileContents(m_BuildDemandFile, *k_DemandFormatted); !wr)
+                {
+                    res = std::unexpected(wr.error());
+                    return;
+                }
+            }
+        });
+    return res;
 }
 
 auto PublishFnSummaries(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,

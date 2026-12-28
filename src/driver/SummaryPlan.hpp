@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "base/Digest.hpp"
+#include "cache/BuildDemand.hpp"
 #include "cache/FnReusePlan.hpp"
 #include "cache/FnSummary.hpp"
 #include "model/BodySummaries.hpp"
@@ -15,6 +16,7 @@ namespace Agni
 struct FileRequest;
 struct FilePlan;
 struct BuildIdentity;
+struct CguArtifacts;
 struct NoopProbe;
 struct Timings;
 struct SnapshotPlan;
@@ -63,12 +65,20 @@ struct SummaryPlan
     [[nodiscard]]
     auto VerifyFnReuse(const Program& program, Source& source) const -> bool;
     [[nodiscard]]
+    auto ObserveOrVerifyBuildReuse(const FileRequest& fileRequest, const Program& program, const Partition& cgus,
+                                   const CguArtifacts& artifacts, Source& source, Timings& timings) -> bool;
+    [[nodiscard]]
+    auto PublishBuildReuse(const FileRequest& fileRequest, const Program& program, const Partition& cgus,
+                           const CguArtifacts& artifacts, const Source& source, Timings& timings)
+        -> std::expected<void, std::string>;
+    [[nodiscard]]
     auto Publish(const FileRequest& fileRequest, SnapshotPlan& snapshots, Timings& timings,
                  const SummaryProducts& products) -> std::expected<void, std::string>;
     const std::filesystem::path k_RequestSlot;
     const std::filesystem::path k_SummaryFile;
     const std::filesystem::path k_SummarySizeFile;
     std::optional<BodySummaries> m_Bodies;
+    bool m_WriteModuleSummaries = false;
     FnReuseMode m_FnReuseMode = FnReuseMode::Off;
     Digest m_FnReuseSecret{};
     Digest m_FnReuseContextDigest{};
@@ -76,6 +86,12 @@ struct SummaryPlan
     std::filesystem::path m_FnSummaryFile;
     std::optional<FnSummaryFile> m_LoadedFnSummaries;
     std::optional<FnReusePlan> m_FnReusePlan;
+    BuildFnReuseMode m_BuildFnReuseMode = BuildFnReuseMode::Off;
+    std::filesystem::path m_BuildDemandSlot;
+    std::filesystem::path m_BuildDemandFile;
+    std::filesystem::path m_BuildFnSummaryFile;
+    std::optional<BuildDemandRecord> m_LoadedBuildDemand;
+    std::optional<BuildDemandPlan> m_BuildDemandPlan;
 };
 
 auto PublishFnSummaries(const FileRequest& fileRequest, const FilePlan& filePlan, const BuildIdentity& buildIdentity,

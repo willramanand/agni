@@ -476,7 +476,17 @@ auto Timings::DetailJson(bool llvmLoaded) const -> std::string
         << ",\"eligible\":" << m_FnReuseEligible << ",\"predicted_hits\":" << m_FnReusePredictedHits
         << ",\"adopted_hits\":" << m_FnReuseAdoptedHits << ",\"body_changed\":" << m_FnReuseBodyChanged
         << ",\"dep_invalidated\":" << m_FnReuseDepInvalidated << ",\"scc_invalidated\":" << m_FnReuseSccInvalidated
-        << ",\"excluded\":" << m_FnReuseExcluded << ",\"materialized\":" << m_FnReuseMaterialized << '}';
+        << ",\"excluded\":" << m_FnReuseExcluded << ",\"materialized\":" << m_FnReuseMaterialized << '}'
+        << ",\"build_fn_reuse\":{\"mode\":" << Agni::Support::JsonString(m_BuildFnReuseMode)
+        << ",\"predicted_skips\":" << m_BuildFnReusePredictedSkips
+        << ",\"adopted_skips\":" << m_BuildFnReuseAdoptedSkips
+        << ",\"object_valid_units\":" << m_BuildFnReuseObjectValidUnits
+        << ",\"object_valid_cgus\":" << m_BuildFnReuseObjectValidCgus
+        << ",\"dirty_units\":" << m_BuildFnReuseDirtyUnits
+        << ",\"missing_object_units\":" << m_BuildFnReuseMissingObjectUnits
+        << ",\"observe_actual_hits\":" << m_BuildFnReuseObserveActualHits
+        << ",\"observe_overpredicted\":" << m_BuildFnReuseObserveOverpredicted
+        << ",\"observe_underpredicted\":" << m_BuildFnReuseObserveUnderpredicted << '}';
     out << ",\"generics\":{\"requests\":" << m_Generics.m_Requests
         << ",\"unique_identities\":" << m_Generics.m_UniqueIdentities
         << ",\"same_request_dedup_hits\":" << m_Generics.m_SameRequestDedupHits
