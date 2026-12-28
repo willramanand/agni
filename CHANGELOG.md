@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.17.1
+
+- chore(ci): resolve sibling binaries from get\_compiler() in cli-registry and async suites ([f32bab677](https://github.com/willramanand/agni/commit/f32bab67746521d43394f5660fb45e9288fdd959))
+- chore(ci): stop injecting AGNI\_BUILD\_DIR in test harness and use get\_compiler in cli upgrade suite ([271c9a869](https://github.com/willramanand/agni/commit/271c9a869f9e6034e00ecc6978fa24ae0cc5623f))
+- chore(ci): export compiler env in test harness, clean deleted CTests, refresh agent bundle, static snapshot labels ([dc750b64e](https://github.com/willramanand/agni/commit/dc750b64e4a89b31587ff28d72a01639f8f69fc8))
+- chore(ci): register TestFilter.hpp, fix ClosureScopeTests hint key, move AGNI\_VERIFY\_HINTS read to SemanticOptions ([9f49b908a](https://github.com/willramanand/agni/commit/9f49b908a5b3dac8696ea0ce172fc4d07998ee6b))
+- fix(driver,link,cli): SEQ 44 #2/#3/#4 fixes and SEQ 43 hot-reload design updates ([61cde7d43](https://github.com/willramanand/agni/commit/61cde7d43b7d519290c674350e0f17db38e9e3bf))
+- fix(cache): traverse symbol imports &amp; transitive callees in fn\_reuse and verify under AGNI\_VERIFY\_HINTS (SEQ 44 #1) ([3f014b299](https://github.com/willramanand/agni/commit/3f014b299deab1234fb3f42af689372ee6d1a35b))
+- fix(sema): key hint/operator/editor maps by monotonic Expr::NodeId and add AGNI\_VERIFY\_HINTS (FR-927) ([73e56f457](https://github.com/willramanand/agni/commit/73e56f457320c5c9c7fb2e12c0a2a0e7ff4ef602))
+- docs: add hot reload architecture design for Kiln dev workflow ([4bbcd3ad3](https://github.com/willramanand/agni/commit/4bbcd3ad344da10e776876bff590be25a753a884))
+- perf: O1 per-dep shared deps with cross-border inline and filtered test builds ([3d136175d](https://github.com/willramanand/agni/commit/3d136175d21e1587531144a1e4667518741ca269))
+- perf/fix: --affected soundness, phase timings, pkg\_snapshot cascade &amp; upstream facades, deferred fn\_reuse, O2 CopyKey memo ([4ad343133](https://github.com/willramanand/agni/commit/4ad3431335de4c5b270524f65c8fc998b81a6189))
+- test: fix ctest\_shard.pick helper call across integration suites ([416f33ff3](https://github.com/willramanand/agni/commit/416f33ff31d2c80c5cb57d5931f2c3cc036c8b23))
+- refactor(tests): declarative .agni runner, subsystem suites, and milestone name cleanup ([69f22285c](https://github.com/willramanand/agni/commit/69f22285c1382cb2839d1ff2f11e3b1b2e2309eb))
+
 ## 0.17.0
 
 - fix(perf-gate): restore upstream LLVM 23 Linux x86\_64 CI link\_input\_bytes baseline (+1104 B) ([3f32534a5](https://github.com/willramanand/agni/commit/3f32534a53bb46d4420ec5a3ab7b13114499247c))
