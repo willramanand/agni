@@ -60,7 +60,10 @@ auto NativeCommandPlan::AddCommonOptions(std::vector<std::string>& linkExtra) co
         auto pdbName = m_FileRequest.m_Output.filename();
         if (m_IsReloadable)
         {
-            pdbName = Fs::path(m_FileRequest.m_Output.stem().string() + "-" + m_ReloadNonce + ".pdb");
+            const auto k_PdbLeaf = m_FileRequest.m_Output.stem().string() + "-" + m_ReloadNonce + ".pdb";
+            std::error_code absEc;
+            const auto k_AbsOut = Fs::absolute(m_FileRequest.m_Output, absEc);
+            pdbName = absEc ? Fs::path(k_PdbLeaf) : (k_AbsOut.parent_path() / k_PdbLeaf);
         }
         else
         {
@@ -179,10 +182,15 @@ void NativeCommandPlan::AddSharedDependencies(const SharedDependencies& shared,
         else
         {
             linkExtra.emplace_back("-rpath=$ORIGIN");
+            if (m_IsReloadable)
+            {
+                linkExtra.emplace_back("-rpath=$ORIGIN/../../..");
+            }
         }
     }
 }
-auto NativeCommandPlan::AddExports(Source& source, std::vector<std::string>& linkExtra) const -> bool
+auto NativeCommandPlan::AddExports(Source& source, const SharedDependencies& shared,
+                                   std::vector<std::string>& linkExtra) const -> bool
 {
     const auto k_Fail = [&](std::string code, std::string message) -> bool
     {
@@ -215,7 +223,15 @@ auto NativeCommandPlan::AddExports(Source& source, std::vector<std::string>& lin
             std::string defText = "LIBRARY \"" + m_FileRequest.m_Output.filename().string() + "\"\n";
             if (m_IsReloadable)
             {
-                defText += "EXPORTS\n  agni_rt_bind_host\n";
+                if (shared.m_Result && shared.m_Result->m_IncludesRuntime && !shared.m_Result->m_RuntimeDllStem.empty())
+                {
+                    defText += "EXPORTS\n  agni_rt_bind_host = \"" + shared.m_Result->m_RuntimeDllStem +
+                               ".agni_rt_bind_host\"\n";
+                }
+                else
+                {
+                    defText += "EXPORTS\n  agni_rt_bind_host\n";
+                }
             }
             if (auto wr = TryWriteWholeFile(k_Definition, defText); !wr)
             {
@@ -241,7 +257,7 @@ auto NativeCommandPlan::AddExports(Source& source, std::vector<std::string>& lin
             {
                 script += "    " + m_LibraryHeader.m_AbiSymbol + ";\n";
             }
-            if (m_IsReloadable)
+            if (m_IsReloadable && !(shared.m_Result && shared.m_Result->m_IncludesRuntime))
             {
                 script += "    agni_rt_bind_host;\n";
                 linkExtra.emplace_back("--undefined=agni_rt_bind_host");
@@ -320,7 +336,7 @@ auto NativeCommandPlan::Prepare(Source& source, const SharedDependencies& shared
         return std::unexpected(common.error());
     }
     AddSharedDependencies(shared, linkExtra);
-    if (!AddExports(source, linkExtra))
+    if (!AddExports(source, shared, linkExtra))
     {
         return std::unexpected(std::string{});
     }

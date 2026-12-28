@@ -1169,8 +1169,9 @@ auto ResolveDevSharedDeps(std::optional<bool> cliFlag, int optLevel, std::string
                           std::string_view sanitize, bool noIncremental, bool verifyIncremental,
                           const TargetDescription& target) -> bool
 {
-    if (!SharedLinkConfigured() || (optLevel != 0 && optLevel != 1) || !libraryKind.empty() || !sanitize.empty() ||
-        noIncremental || IncrementalDisabledByEnvironment() || verifyIncremental)
+    if (!SharedLinkConfigured() || (optLevel != 0 && optLevel != 1) ||
+        (!libraryKind.empty() && libraryKind != "reloadable") || !sanitize.empty() || noIncremental ||
+        IncrementalDisabledByEnvironment() || verifyIncremental)
     {
         return false;
     }

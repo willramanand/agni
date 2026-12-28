@@ -188,7 +188,7 @@ auto TryDevDepsFastHitWindows(const Digest& secret, const DevDepsKeyInput& allCa
     }
     std::error_code touchEc;
     Fs::last_write_time(k_MetaPath, Fs::file_time_type::clock::now(), touchEc);
-    return DevDepsResult{k_DllPath, k_LibPath, k_Expected->m_Dll, true, true, {}};
+    return DevDepsResult{k_DllPath, k_LibPath, k_Expected->m_Dll, true, true, {}, k_DllPath.stem().string()};
 }
 
 void WriteDevDepsFastIndexWindows(const Digest& secret, const DevDepsKeyInput& allCandidatesKey,

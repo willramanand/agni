@@ -51,7 +51,8 @@ private:
     [[nodiscard]]
     auto AddCommonOptions(std::vector<std::string>& linkExtra) const -> std::expected<void, std::string>;
     void AddSharedDependencies(const SharedDependencies& shared, std::vector<std::string>& linkExtra) const;
-    auto AddExports(Source& source, std::vector<std::string>& linkExtra) const -> bool;
+    auto AddExports(Source& source, const SharedDependencies& shared, std::vector<std::string>& linkExtra) const
+        -> bool;
     [[nodiscard]]
     auto AddTuning(size_t linkThreads, std::vector<std::string>& linkExtra) const -> std::expected<size_t, std::string>;
 };

@@ -127,7 +127,13 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
             {
                 std::error_code touchEc;
                 Fs::last_write_time(k_MetaPath, Fs::file_time_type::clock::now(), touchEc);
-                return DevDepsResult{k_DllPath, k_LibPath, k_Expected->m_Dll, true, input.m_IncludeRuntime, {}};
+                return DevDepsResult{k_DllPath,
+                                     k_LibPath,
+                                     k_Expected->m_Dll,
+                                     true,
+                                     input.m_IncludeRuntime,
+                                     {},
+                                     input.m_IncludeRuntime ? k_DllPath.stem().string() : std::string()};
             }
         }
     }
@@ -316,7 +322,13 @@ auto PrepareDevDeps(const Digest& secret, const DevDepsKeyInput& input, const st
         Fs::remove(k_StagedMeta, ec);
     }
     LinkInternal::TrimDevDepsCache(k_DepsDir, k_Key32);
-    return DevDepsResult{k_DllPath, k_LibPath, k_Meta.m_Dll, false, input.m_IncludeRuntime, {}};
+    return DevDepsResult{k_DllPath,
+                         k_LibPath,
+                         k_Meta.m_Dll,
+                         false,
+                         input.m_IncludeRuntime,
+                         {},
+                         input.m_IncludeRuntime ? k_DllPath.stem().string() : std::string()};
 }
 
 auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& combinedInput,
@@ -397,6 +409,16 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
         return MatchesCachedProduct(secret, statIndex, path, k_DevDepsMaxBytes, expected);
     };
 
+    std::string runtimeDllStem;
+    for (std::size_t s = 0; s < k_Count; ++s)
+    {
+        if (shards[s].m_IncludeRuntime)
+        {
+            runtimeDllStem = dllPaths[s].stem().string();
+            break;
+        }
+    }
+
     // Fast path: all shard metas and binaries match.
     bool allHit = true;
     std::vector<DevDepsMeta> hitMetas(k_Count);
@@ -430,7 +452,8 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
             std::error_code touchEc;
             Fs::last_write_time(metaPaths[s], k_Now, touchEc);
         }
-        DevDepsResult res{dllPaths[0], libPaths[0], hitMetas[0].m_Dll, true, combinedInput.m_IncludeRuntime, {}};
+        DevDepsResult res{dllPaths[0], libPaths[0],   hitMetas[0].m_Dll, true, combinedInput.m_IncludeRuntime,
+                          {},          runtimeDllStem};
         res.m_ExtraShards.reserve(k_Count - 1U);
         for (std::size_t s = 1; s < k_Count; ++s)
         {
@@ -648,7 +671,8 @@ auto PrepareDevDepsShardedWindows(const Digest& secret, const DevDepsKeyInput& c
         }
     }
 
-    DevDepsResult res{dllPaths[0], libPaths[0], builtMetas[0].m_Dll, false, combinedInput.m_IncludeRuntime, {}};
+    DevDepsResult res{dllPaths[0], libPaths[0],   builtMetas[0].m_Dll, false, combinedInput.m_IncludeRuntime,
+                      {},          runtimeDllStem};
     res.m_ExtraShards.reserve(k_Count - 1U);
     for (std::size_t s = 1; s < k_Count; ++s)
     {

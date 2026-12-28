@@ -76,6 +76,7 @@ struct DevDepsResult
     bool m_CacheHit = false;
     bool m_IncludesRuntime = false;
     std::vector<DevDepsShardArtifact> m_ExtraShards;
+    std::string m_RuntimeDllStem; // DLL stem hosting `agni_runtime` when `m_IncludesRuntime` is true
 };
 
 // Reuses a MAC-verified cached dynamic dependency library from

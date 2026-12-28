@@ -1768,6 +1768,272 @@ def _section_cli_watch_and_timings() -> list[tuple[str, type[unittest.TestCase]]
                 self.assertIn("E0207", r.stdout + r.stderr)
                 self.assertIn("a ref struct can only be a field of another ref struct", r.stdout + r.stderr)
 
+        def test_09_hot_reload_o1_dev_shared_deps_and_panic_line(self):
+            """Hot Reload Phase 1: --lib reloadable --opt-level=1 --dev-shared-deps swaps live and reports new panic file:line."""
+            import time
+
+            ext = ".dll" if sys.platform == "win32" else ".so"
+            exe_ext = ".exe" if sys.platform == "win32" else ""
+            with tempfile.TemporaryDirectory(prefix="tp09_hot_reload_o1_") as td:
+                root = Path(td).resolve()
+                guest_src = root / "guest.agni"
+                host_src = root / "host.agni"
+                guest_out = root / f"guest{ext}"
+                host_out = root / f"host{exe_ext}"
+                ready_file = root / "ready.txt"
+
+                def write_guest(step_delta: int, pad_lines: int) -> int:
+                    lines = [
+                        "module guest;",
+                        "import std::dylib::reload;",
+                        "import std::memory::core as memory;",
+                        "pub struct GameState { pub counter: u64; }",
+                        "type StateOwn = own GameState;",
+                        "pub reflect c struct GameApi {",
+                        "    pub state_create: extern C fn(): u8*;",
+                        "    pub state_step: extern C fn(u8*): u64;",
+                        "    pub state_destroy: extern C fn(u8*);",
+                        "    pub state_panic: extern C fn(usize): i32;",
+                        "}",
+                        "export C fn reload_info(): reload::ReloadInfo { return reload::info<GameApi, GameState>(); }",
+                        "export C fn state_create(): u8* { unsafe { return memory::transmute<u8*>(new GameState { counter: 0 }); } }",
+                        f"export C fn state_step(raw: u8*): u64 {{ unsafe {{ let st = raw.cast<GameState>(); (*st).counter += {step_delta}; return (*st).counter; }} }}",
+                        "export C fn state_destroy(raw: u8*) { unsafe { let _o: StateOwn = memory::transmute<StateOwn>(raw); } }",
+                        "export C fn state_panic(idx: usize): i32 {",
+                        "    let arr: i32[2] = [10, 20];",
+                    ]
+                    for pad_idx in range(pad_lines):
+                        lines.append(f"    let _pad{pad_idx}: usize = idx;")
+                    lines.append("    return arr[idx];")
+                    panic_line = len(lines)
+                    lines.append("}")
+                    guest_src.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                    return panic_line
+
+                write_guest(1, 0)
+
+                # 1. --lib reloadable --release must still be rejected with E0005.
+                rel_bad = subprocess.run(
+                    [str(AGNI), "build", str(guest_src), "--lib", "reloadable", "--release", "-o", str(guest_out)],
+                    cwd=str(root),
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+                self.assertEqual(rel_bad.returncode, 1, rel_bad.stdout + rel_bad.stderr)
+                self.assertIn("E0005", rel_bad.stdout + rel_bad.stderr)
+
+                host_src.write_text(
+                    "module main;\n"
+                    "import std::dylib::reload::ReloadOutcome;\n"
+                    "import std::dylib::reload::Reloadable;\n"
+                    "import std::env;\n"
+                    "import std::fs;\n"
+                    "import std::io;\n"
+                    "import std::path::PathView;\n"
+                    "import std::thread;\n"
+                    "import std::time::Duration;\n"
+                    "pub reflect c struct GameApi {\n"
+                    "    pub state_create: extern C fn(): u8*;\n"
+                    "    pub state_step: extern C fn(u8*): u64;\n"
+                    "    pub state_destroy: extern C fn(u8*);\n"
+                    "    pub state_panic: extern C fn(usize): i32;\n"
+                    "}\n"
+                    "fn main(): i32 {\n"
+                    "    let args = env::args();\n"
+                    "    if (args.len() < 3) { return 2; }\n"
+                    "    unsafe {\n"
+                    "        var rel = match Reloadable<GameApi>::open(&args[1]) {\n"
+                    "            ok(v) => move v,\n"
+                    "            err(e) => {\n"
+                    "                discard io::eprintln(e.os_message.view());\n"
+                    "                return 3;\n"
+                    "            },\n"
+                    "        };\n"
+                    "        let st = (rel.fns().state_create)();\n"
+                    "        let v1 = (rel.fns().state_step)(st);\n"
+                    '        discard io::println($"v1={v1}");\n'
+                    '        discard fs::write_atomic(PathView::from_bytes(args[2].as_bytes()), "ready".bytes());\n'
+                    "        var swapped = false;\n"
+                    "        var tries: i32 = 0;\n"
+                    "        while (!swapped && tries < 600) {\n"
+                    "            match rel.poll() {\n"
+                    "                ok(maybe) => {\n"
+                    "                    if let outcome = move maybe {\n"
+                    "                        match move outcome {\n"
+                    "                            .swapped => { swapped = true; },\n"
+                    "                            .refused { reason } => {\n"
+                    "                                discard io::eprintln(reason.view());\n"
+                    "                                return 4;\n"
+                    "                            },\n"
+                    "                        }\n"
+                    "                    }\n"
+                    "                },\n"
+                    "                err(e) => {\n"
+                    "                    discard io::eprintln(e.os_message.view());\n"
+                    "                    return 5;\n"
+                    "                },\n"
+                    "            }\n"
+                    "            if (!swapped) { thread::sleep(Duration::from_millis(25)); }\n"
+                    "            tries += 1;\n"
+                    "        }\n"
+                    "        if (!swapped) { return 6; }\n"
+                    "        let v2 = (rel.fns().state_step)(st);\n"
+                    '        discard io::println($"v2={v2}");\n'
+                    "        let _p = (rel.fns().state_panic)(5);\n"
+                    '        discard io::println($"p={_p}");\n'
+                    "        (rel.fns().state_destroy)(st);\n"
+                    "    }\n"
+                    "    return 0;\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+
+                # 2. Build guest v1 and host with --opt-level=1 --debug=lines --dev-shared-deps.
+                g1 = subprocess.run(
+                    [
+                        str(AGNI), "build", str(guest_src),
+                        "--lib", "reloadable", "--opt-level=1", "--debug=lines", "--dev-shared-deps",
+                        "--no-daemon", "-o", str(guest_out),
+                    ],
+                    cwd=str(root),
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                self.assertEqual(g1.returncode, 0, g1.stdout + g1.stderr)
+                if sys.platform == "win32":
+                    dev_deps_files = list(root.glob(f"*dev-deps-*{ext}"))
+                    self.assertTrue(
+                        dev_deps_files,
+                        f"expected dev-deps shared bundle beside guest in {list(root.iterdir())}",
+                    )
+
+                h1 = subprocess.run(
+                    [
+                        str(AGNI), "build", str(host_src),
+                        "--opt-level=1", "--debug=lines", "--dev-shared-deps",
+                        "--no-daemon", "-o", str(host_out),
+                    ],
+                    cwd=str(root),
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                self.assertEqual(h1.returncode, 0, h1.stdout + h1.stderr)
+
+                # 3. Launch host, wait until v1 is running, then edit & rebuild guest v2.
+                proc = subprocess.Popen(
+                    [str(host_out), str(guest_out), str(ready_file)],
+                    cwd=str(root),
+                    env=self.env,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                )
+                try:
+                    deadline = time.monotonic() + 15.0
+                    while not ready_file.exists() and time.monotonic() < deadline:
+                        if proc.poll() is not None:
+                            break
+                        time.sleep(0.02)
+                    self.assertTrue(ready_file.exists(), f"host failed to reach v1: rc={proc.poll()} err={proc.stderr.read() if proc.poll() is not None else ''}")
+
+                    panic_line = write_guest(100, 5)
+                    t0 = time.monotonic()
+                    g2 = subprocess.run(
+                        [
+                            str(AGNI), "build", str(guest_src),
+                            "--lib", "reloadable", "--opt-level=1", "--debug=lines", "--dev-shared-deps",
+                            "--no-daemon", "-o", str(guest_out),
+                        ],
+                        cwd=str(root),
+                        env=self.env,
+                        capture_output=True,
+                        text=True,
+                        timeout=180,
+                    )
+                    self.assertEqual(g2.returncode, 0, g2.stdout + g2.stderr)
+
+                    out, err = proc.communicate(timeout=20)
+                    _swap_s = time.monotonic() - t0
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.communicate(timeout=5)
+
+                self.assertIn("v1=1", out, f"stdout={out!r} stderr={err!r}")
+                self.assertIn("v2=101", out, f"stdout={out!r} stderr={err!r}")
+                self.assertNotEqual(proc.returncode, 0, f"expected gen-2 panic exit, stdout={out!r} stderr={err!r}")
+                self.assertIn(f"guest.agni:{panic_line}:", err, f"missing new file:line in stderr={err!r}")
+                self.assertIn("P0006", err, f"missing bounds panic code in stderr={err!r}")
+
+                if sys.platform == "win32":
+                    hot_dlls = list((root / ".agni" / "hot").glob("*/hot_2.dll"))
+                    self.assertEqual(len(hot_dlls), 1, f"expected staged hot_2.dll, got {hot_dlls}")
+                    pdbs = sorted(root.glob("guest-*.pdb"))
+                    self.assertGreaterEqual(len(pdbs), 2, f"expected unique PDB per reload build, got {pdbs}")
+                    hot_bytes = hot_dlls[0].read_bytes()
+                    matched_pdb = any(str(p.resolve()).encode("utf-8") in hot_bytes for p in pdbs)
+                    self.assertTrue(matched_pdb, f"hot_2.dll RSDS record does not reference any absolute PDB in {pdbs}")
+
+                # 4. Separate-directory host without --dev-shared-deps must still open the
+                #    --dev-shared-deps reloadable guest (Windows sibling dev-deps preload / Linux rpath).
+                plain_dir = root / "plain_host"
+                plain_dir.mkdir()
+                plain_src = plain_dir / "plain_host.agni"
+                plain_out = plain_dir / f"plain_host{exe_ext}"
+                plain_src.write_text(
+                    "module main;\n"
+                    "import std::dylib::reload::Reloadable;\n"
+                    "import std::env;\n"
+                    "import std::io;\n"
+                    "pub reflect c struct GameApi {\n"
+                    "    pub state_create: extern C fn(): u8*;\n"
+                    "    pub state_step: extern C fn(u8*): u64;\n"
+                    "    pub state_destroy: extern C fn(u8*);\n"
+                    "    pub state_panic: extern C fn(usize): i32;\n"
+                    "}\n"
+                    "fn main(): i32 {\n"
+                    "    let args = env::args();\n"
+                    "    if (args.len() < 2) { return 2; }\n"
+                    "    unsafe {\n"
+                    "        var rel = match Reloadable<GameApi>::open(&args[1]) {\n"
+                    "            ok(v) => move v,\n"
+                    "            err(e) => { discard io::eprintln(e.os_message.view()); return 3; },\n"
+                    "        };\n"
+                    "        let st = (rel.fns().state_create)();\n"
+                    "        let v = (rel.fns().state_step)(st);\n"
+                    '        discard io::println($"plain={v}");\n'
+                    "        (rel.fns().state_destroy)(st);\n"
+                    "    }\n"
+                    "    return 0;\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                p_build = subprocess.run(
+                    [str(AGNI), "build", str(plain_src), "--opt-level=1", "--no-dev-shared-deps", "--no-daemon", "-o", str(plain_out)],
+                    cwd=str(plain_dir),
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                )
+                self.assertEqual(p_build.returncode, 0, p_build.stdout + p_build.stderr)
+                p_run = subprocess.run(
+                    [str(plain_out), str(guest_out)],
+                    cwd=str(plain_dir),
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                self.assertEqual(p_run.returncode, 0, p_run.stdout + p_run.stderr)
+                self.assertIn("plain=100", p_run.stdout)
+
     return [("CliAndWatch", TestTP09CliAndWatch)]
 
 

@@ -90,6 +90,7 @@ pub enum ReloadOutcome {
 /// Live hot-reloadable library wrapper keeping retired DLL images mapped for safety in dev builds.
 pub struct Reloadable<Api> {
     dll_path: Path;
+    base_dir: Path;
     hot_dir: Path;
     stamp_path: Path;
     last_stamp: ArrayList<u8>;
@@ -98,7 +99,95 @@ pub struct Reloadable<Api> {
     current: Loaded<Api>;
     cur_info: ReloadInfo;
     retired: ArrayList<Loaded<Api>>;
+    dep_libs: ArrayList<Library>;
+    dep_names: ArrayList<String>;
 }
+
+@target::os("windows")
+fn is_dev_deps_dll(name: Slice<u8>): bool {
+    let prefix = "dev-deps-".bytes();
+    let suffix = ".dll".bytes();
+    if (name.len() <= prefix.len() + suffix.len()) {
+        return false;
+    }
+    for (i in 0..prefix.len()) {
+        if (name[i] != prefix[i]) {
+            return false;
+        }
+    }
+    let start = name.len() - suffix.len();
+    for (i in 0..suffix.len()) {
+        if (name[start + i] != suffix[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+@target::os("windows")
+fn dep_name_loaded(dep_names: &ArrayList<String>, name: Slice<u8>): bool {
+    for (i in 0..dep_names.len()) {
+        if (dep_names[i].view().bytes().eq(name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// On Windows, `Library::open` uses `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | SYSTEM32`. Because
+// reloadable DLLs are shadow-copied into `<base>/.agni/hot/<pid>-<nonce>/`, sibling
+// `dev-deps-*.dll` bundles in `<base>` must be loaded before `hot_N.dll` so Windows resolves
+// their imports from the already-loaded module list (sharing a single instance with the host).
+@target::os("windows")
+fn preload_sibling_dev_deps(
+    base: &Path,
+    dep_libs: &mut ArrayList<Library>,
+    dep_names: &mut ArrayList<String>
+) {
+    let entries = match fs::read_dir(base.view()) {
+        ok(v) => move v,
+        err(_) => { // non-fatal: missing or unreadable directory surfaces when loading staged DLL
+            return;
+        },
+    };
+    for (i in 0..entries.len()) {
+        let e = &entries[i];
+        var is_file = false;
+        match e.kind {
+            .file => {
+                is_file = true;
+            },
+            .directory => {},
+            .symlink => {},
+            .other => {},
+        }
+        let nb = e.name.as_bytes();
+        if (!is_file || !is_dev_deps_dll(nb) || dep_name_loaded(dep_names, nb)) {
+            continue;
+        }
+        let full = base.view().join(PathView::from_bytes(nb));
+        if (!full.view().is_absolute()) {
+            continue;
+        }
+        /// SAFETY(ffi): Sibling `dev-deps-*.dll` published beside the reloadable guest library by Agni.
+        unsafe {
+            match Library::open(full.view()) {
+                ok(lib) => {
+                    dep_libs.push(move lib);
+                    dep_names.push(String::from_utf8_lossy(nb));
+                },
+                err(_) => {}, // non-fatal: any required missing dep surfaces when opening staged DLL
+            }
+        }
+    }
+}
+
+@target::family("posix")
+fn preload_sibling_dev_deps(
+    _base: &Path,
+    _dep_libs: &mut ArrayList<Library>,
+    _dep_names: &mut ArrayList<String>
+) {}
 
 fn os_from_slice(bytes: Slice<u8>): OsString {
     var out = ArrayList<u8>::new();
@@ -483,12 +572,16 @@ pub unsafe fn Reloadable::open<ref P: PathLike>(dll: P): Self fails DylibError {
 
     let gen: u64 = 1;
     let staged = try copy_to_hot(&src, &hot_dir, gen);
+    var dep_libs = ArrayList<Library>::new();
+    var dep_names = ArrayList<String>::new();
+    preload_sibling_dev_deps(&base, &mut dep_libs, &mut dep_names);
     /// SAFETY(ffi): `Reloadable.open` caller guarantees the DLL exports compatible `reload_info` and `Api` vtable.
     unsafe {
         let (loaded, info_val) = try load_candidate<Api>(&staged);
         return ok(
             Reloadable<Api> {
                 dll_path: move src,
+                base_dir: move base,
                 hot_dir: move hot_dir,
                 stamp_path: move stamp_path,
                 last_stamp: move initial_stamp,
@@ -497,6 +590,8 @@ pub unsafe fn Reloadable::open<ref P: PathLike>(dll: P): Self fails DylibError {
                 current: move loaded,
                 cur_info: info_val,
                 retired: ArrayList<Loaded<Api>>::new(),
+                dep_libs: move dep_libs,
+                dep_names: move dep_names,
             }
         );
     }
@@ -535,6 +630,7 @@ unsafe mut fn Reloadable.stage_next(): (Loaded<Api>?, ReloadInfo?, ReloadOutcome
 
     self.generation += 1;
     let staged = try copy_to_hot(&self.dll_path, &self.hot_dir, self.generation);
+    preload_sibling_dev_deps(&self.base_dir, &mut self.dep_libs, &mut self.dep_names);
     /// SAFETY(ffi): Staged reload candidate ABI and migration contract are upheld by `Reloadable` caller.
     unsafe {
         let lib = match Library::open(staged.view()) {
