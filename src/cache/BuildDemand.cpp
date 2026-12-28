@@ -816,7 +816,7 @@ auto PlanBuildDemandReuse(const Program& program, const Digest& secret, const Di
     // OR check per-function body digest for all functions in the unit!
     const size_t k_UnitCount = program.m_Units.size();
     std::vector<bool> unitDirty(k_UnitCount, false);
-    std::vector<std::string_view> unitReason(k_UnitCount, {});
+    std::vector<std::string_view> unitReason(k_UnitCount, std::string_view{});
     bool anyUnitDirty = false;
 
     for (size_t uIdx = 0; uIdx < k_UnitCount; ++uIdx)
