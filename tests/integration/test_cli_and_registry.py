@@ -82,6 +82,9 @@ def _section_registry_cli() -> list[tuple[str, type[unittest.TestCase]]]:
 
 
     def find_bin(name: str) -> Path:
+        cand = get_compiler().parent / f"{name}{EXE}"
+        if cand.is_file():
+            return cand.resolve()
         if build_dir := os.environ.get("AGNI_BUILD_DIR"):
             return (Path(build_dir) / f"{name}{EXE}").resolve()
         for d in ("build-release", "build", "build-debug"):
@@ -1029,6 +1032,9 @@ def _section_registry_caching_hardening() -> list[tuple[str, type[unittest.TestC
 
 
     def find_bin(name: str) -> Path:
+        cand = get_compiler().parent / f"{name}{EXE}"
+        if cand.is_file():
+            return cand.resolve()
         if build_dir := os.environ.get("AGNI_BUILD_DIR"):
             return (Path(build_dir) / f"{name}{EXE}").resolve()
         for d in ("build-release", "build", "build-debug"):

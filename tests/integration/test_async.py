@@ -1053,6 +1053,9 @@ def _section_pin_parser() -> list[tuple[str, type[unittest.TestCase]]]:
 
     def _default_bin(name: str) -> Path:
         exe = f"{name}.exe" if os.name == "nt" else name
+        cand = get_compiler().parent / exe
+        if cand.is_file():
+            return cand.resolve()
         if build_dir := os.environ.get("AGNI_BUILD_DIR"):
             return (Path(build_dir) / exe).resolve()
         for build_dir in ("build-release", "build", "build-debug"):
@@ -1415,6 +1418,9 @@ def _section_pinning_matrix() -> list[tuple[str, type[unittest.TestCase]]]:
 
 
     def _default_build_dir() -> Path:
+        comp_dir = get_compiler().parent
+        if (comp_dir / f"agni{EXE}").is_file():
+            return comp_dir.resolve()
         env_dir = os.environ.get("AGNI_BUILD_DIR", "").strip()
         if env_dir:
             return Path(env_dir).resolve()
@@ -2765,6 +2771,9 @@ def _section_async_borrow_defer() -> list[tuple[str, type[unittest.TestCase]]]:
 
 
     def _default_compiler() -> Path:
+        cand = get_compiler()
+        if cand.is_file():
+            return cand.resolve()
         exe = "agni.exe" if os.name == "nt" else "agni"
         if build_dir := os.environ.get("AGNI_BUILD_DIR"):
             return (Path(build_dir) / exe).resolve()
@@ -3870,6 +3879,9 @@ def _section_async_let() -> list[tuple[str, type[unittest.TestCase]]]:
 
     def _default_bin(name: str) -> Path:
         exe = f"{name}.exe" if os.name == "nt" else name
+        cand = get_compiler().parent / exe
+        if cand.is_file():
+            return cand.resolve()
         if build_dir := os.environ.get("AGNI_BUILD_DIR"):
             return (Path(build_dir) / exe).resolve()
         for build_dir in ("build-release", "build", "build-debug"):
@@ -6879,6 +6891,9 @@ def _section_defer_await() -> list[tuple[str, type[unittest.TestCase]]]:
 
     def _default_bin(name: str) -> Path:
         exe = f"{name}.exe" if os.name == "nt" else name
+        cand = get_compiler().parent / exe
+        if cand.is_file():
+            return cand.resolve()
         if build_dir := os.environ.get("AGNI_BUILD_DIR"):
             return (Path(build_dir) / exe).resolve()
         for build_dir in ("build-release", "build", "build-debug"):
@@ -8972,6 +8987,9 @@ def _section_async_parser() -> list[tuple[str, type[unittest.TestCase]]]:
 
     def _default_bin(name: str) -> Path:
         exe = f"{name}.exe" if os.name == "nt" else name
+        cand = get_compiler().parent / exe
+        if cand.is_file():
+            return cand.resolve()
         if build_dir := os.environ.get("AGNI_BUILD_DIR"):
             return (Path(build_dir) / exe).resolve()
         for build_dir in ("build-release", "build", "build-debug"):
