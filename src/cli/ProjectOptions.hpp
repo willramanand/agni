@@ -138,7 +138,7 @@ struct ProjectOptions
     [[nodiscard]]
     auto ValidateForCommand(const ProjectReportOptions& report) const -> std::expected<void, Project::Error>;
 
-    std::filesystem::path m_Manifest, m_Path, m_DocOut;
+    std::filesystem::path m_Manifest, m_Path, m_DocOut, m_AccessDiff;
     std::vector<std::string> m_Positional, m_ProgramArguments;
     std::string m_ColorFlag, m_DiagnosticStyleFlag, m_ProgressFlag, m_PriorityFlag;
     std::optional<DiagnosticVersion> m_Diagnostics;

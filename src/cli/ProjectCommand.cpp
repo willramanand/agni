@@ -30,11 +30,13 @@
 #include "config.hpp"
 #include "DiagnosticRender.hpp"
 #include "LintPolicy.hpp"
+#include "package/AccessPolicy.hpp"
 #include "package/Discovery.hpp"
 #include "package/Error.hpp"
 #include "package/Features.hpp"
 #include "package/PackageGraph.hpp"
 #include "platform/Environment.hpp"
+#include "platform/Files.hpp"
 #include "platform/ProcessTuning.hpp"
 #include "Progress.hpp"
 #include "support/GeneratedSourceTree.hpp"
@@ -567,7 +569,7 @@ auto RunProject(const ProjectRequest& invocation) -> int
         return *k_CleanRes;
     }
     static const std::set<std::string> k_GraphCommands = {"fetch", "check", "lint", "fix", "build", "run",
-                                                          "test",  "bench", "plan", "doc", "fuzz"};
+                                                          "test",  "bench", "plan", "doc", "fuzz",  "access"};
     if (report.m_Command == "bind-c" && !options.m_Vendor)
     {
         return k_EmitError(Cp::Error("PKG0001", std::string(Agni::k_ToolName) + " bind-c project mode is " +
@@ -602,6 +604,81 @@ auto RunProject(const ProjectRequest& invocation) -> int
         return k_EmitError(planRes.error());
     }
     const ProjectPlan k_Plan = std::move(*planRes);
+    // I07: `agni access` reporting/diffing and pre-cache/pre-launch policy enforcement.
+    if (report.m_Graph)
+    {
+        const std::string k_ProfileName = options.m_Build.m_Release ? "release" : "dev";
+        const std::string k_TargetName = report.m_Target ? report.m_Target->m_Name : std::string("host");
+        if (report.m_Command == "access")
+        {
+            auto polRes = Cp::LoadAccessPolicyIfPresent(k_Plan.m_Root);
+            if (!polRes)
+            {
+                return k_EmitError(polRes.error());
+            }
+            const auto k_AccessReport =
+                Cp::AnalyzeGraphAccess(*report.m_Graph, k_TargetName, k_ProfileName, *polRes ? &**polRes : nullptr);
+            if (!options.m_AccessDiff.empty())
+            {
+                const auto k_PrevRead = Agni::ReadBounded(options.m_AccessDiff, 16U * 1024U * 1024U);
+                if (k_PrevRead.m_Status != Agni::BoundedRead::Status::Ok)
+                {
+                    return k_EmitError(Cp::Error("PKG0950", "cannot read previous access report: " +
+                                                                options.m_AccessDiff.string()));
+                }
+                const auto k_DiffRes = Cp::DiffAccessReportJson(k_PrevRead.m_Text, k_AccessReport);
+                if (!k_DiffRes)
+                {
+                    return k_EmitError(k_DiffRes.error());
+                }
+                Agni::Progress::Stop();
+                std::cout << (report.m_Json ? Cp::FormatAccessDiffJson(*k_DiffRes)
+                                            : Cp::FormatAccessDiffText(*k_DiffRes));
+                std::cout.flush();
+                return 0;
+            }
+            Agni::Progress::Stop();
+            std::cout << (report.m_Json ? Cp::FormatAccessReportJson(k_AccessReport)
+                                        : Cp::FormatAccessReportText(k_AccessReport));
+            std::cout.flush();
+            return k_AccessReport.m_EnforcedFailure ? 1 : 0;
+        }
+        if (report.m_Command == "check" || report.m_Command == "lint" || report.m_Command == "build" ||
+            report.m_Command == "run" || report.m_Command == "test" || report.m_Command == "bench")
+        {
+            auto polRes = Cp::LoadAccessPolicyIfPresent(k_Plan.m_Root);
+            if (!polRes)
+            {
+                return k_EmitError(polRes.error());
+            }
+            if (*polRes)
+            {
+                const auto k_AccessReport =
+                    Cp::AnalyzeGraphAccess(*report.m_Graph, k_TargetName, k_ProfileName, &**polRes);
+                if (k_AccessReport.m_EnforcedFailure && !k_AccessReport.m_Violations.empty())
+                {
+                    const auto& v = k_AccessReport.m_Violations.front();
+                    std::string chain;
+                    for (size_t i = 0; i < v.m_Path.size(); ++i)
+                    {
+                        if (i > 0)
+                        {
+                            chain += " -> ";
+                        }
+                        chain += v.m_Path[i];
+                    }
+                    return k_EmitError(Cp::Error("PKG0951", "access policy denied: " + chain + " requests " +
+                                                                v.m_Category + " in " + v.m_Scope + " scope (" +
+                                                                v.m_Reason + "); " + v.m_Remediation));
+                }
+                if (!k_AccessReport.m_Violations.empty() && !report.m_Json)
+                {
+                    std::cerr << Agni::k_ToolName << ": note: agni-access.toml (mode=report) found "
+                              << k_AccessReport.m_Violations.size() << " ungranted access(es)\n";
+                }
+            }
+        }
+    }
     if (k_Plan.m_Action == ProjectAction::Complete)
     {
         report.Emit(0);

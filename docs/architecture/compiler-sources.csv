@@ -337,6 +337,8 @@ src/project.cpp,src/package/LockFormat.hpp,package,src/package/LockFormat.hpp,5,
 src/project.cpp,src/package/LockWriter.cpp,package,src/package/LockWriter.cpp,5,all,agni_package,Graph encoding and lock output preservation
 src/project.cpp,src/package/LockWriter.hpp,package,src/package/LockWriter.hpp,5,all,,Graph encoding and lock output preservation
 src/project.cpp,src/package/Manifest.cpp,package,src/package/Manifest.cpp,5,all,agni_package,Package manifest parsing
+src/package/AccessPolicy.hpp,src/package/AccessPolicy.hpp,package,src/package/AccessPolicy.hpp,7,all,,dependency access fact collection and policy engine
+src/package/AccessPolicy.cpp,src/package/AccessPolicy.cpp,package,src/package/AccessPolicy.cpp,7,all,agni_package,dependency access fact collection and policy engine
 src/project.cpp,src/package/Manifest.hpp,package,src/package/Manifest.hpp,5,all,,Package manifest parsing
 src/project.cpp,src/package/ManifestPathOptions.cpp,package,src/package/ManifestPathOptions.cpp,5,all,agni_package,Environment and build configuration paths
 src/project.cpp,src/package/ManifestPathOptions.hpp,package,src/package/ManifestPathOptions.hpp,5,all,,Environment and build configuration paths
