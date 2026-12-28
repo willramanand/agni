@@ -563,8 +563,19 @@ struct ValidationPass final : ArtifactValidation
     auto CheckSummaries(const BodySummaries* summaries, const WarmRecheck& warm) const
         -> std::expected<void, SummaryStale>
     {
-        // P2 b4: a skipped unit has no checked plain bodies to lower; its CGUs must
-        // all hit.
+        // P2 b4 + I02: any skipped unit or function-reused body has no checked AST
+        // to lower; every CGU containing one must hit the validated object store.
+        for (const auto k_I : m_Artifacts.m_Misses)
+        {
+            const auto& cgu = m_Cgus.m_Cgus[k_I];
+            for (const auto& cf : cgu.m_Fns)
+            {
+                if (cf.m_Function && (cf.m_Function->m_FnSummarySkipped || cf.m_Function->m_SummarySkipped))
+                {
+                    return std::unexpected(SummaryStale{});
+                }
+            }
+        }
         if (summaries)
         {
             for (const auto k_I : m_Artifacts.m_Misses)

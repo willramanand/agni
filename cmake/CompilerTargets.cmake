@@ -456,6 +456,7 @@ add_library(agni_partition STATIC
   src/partition/ConcreteExpansion.cpp
   src/partition/CreateInstance.cpp
   src/partition/DemandGraph.cpp
+  src/cache/BuildDemand.cpp
   src/partition/ExpandingGenerics.cpp
   src/partition/FinishExpression.cpp
   src/partition/InstanceOrigins.cpp

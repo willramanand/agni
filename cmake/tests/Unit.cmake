@@ -805,6 +805,12 @@ agni_host_core(agni-fn-reuse-plan-tests)
 add_test(NAME fn-reuse-plan-tests COMMAND agni-fn-reuse-plan-tests)
 set_tests_properties(fn-reuse-plan-tests PROPERTIES LABELS fast)
 
+add_executable(agni-build-demand-tests tests/BuildDemandTests.cpp)
+target_link_libraries(agni-build-demand-tests PRIVATE agni_partition agni_frontend agni_cache_key)
+agni_host_core(agni-build-demand-tests)
+add_test(NAME build-demand-tests COMMAND agni-build-demand-tests)
+set_tests_properties(build-demand-tests PROPERTIES LABELS fast)
+
 add_executable(agni-syntax-codec-wire-tests tests/cache/SyntaxCodecWireTests.cpp)
 target_link_libraries(agni-syntax-codec-wire-tests PRIVATE agni_syntax_codec)
 if(WIN32)

@@ -652,6 +652,34 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
                              !inputs.m_UnitInputs.empty() ? &inputs.m_UnitInputs : nullptr);
     }
     UnitInputs& unitInput = *unitInputOpt;
+    // Test-only D05 fault hook: drop a planned object between plan and validation
+    // so ArtifactValidation::CheckSummaries proves clean SummaryStale retry.
+    if (!k_Retry && summaryPlan.m_BuildDemandPlan && summaryPlan.m_BuildDemandPlan->m_Stats.m_AdoptedSkips > 0)
+    {
+        if (const auto k_FaultEnv = TryEnvironmentValue("AGNI_INTERNAL_BUILD_REUSE_FAULT");
+            k_FaultEnv && *k_FaultEnv && **k_FaultEnv == "drop-object")
+        {
+            if (summaryPlan.m_LoadedBuildDemand)
+            {
+                for (const auto& prevCgu : summaryPlan.m_LoadedBuildDemand->m_Cgus)
+                {
+                    if (!prevCgu.m_IsInstances && !prevCgu.m_IsWholeProgram && !prevCgu.m_ModuleName.empty())
+                    {
+                        for (const auto& dec : summaryPlan.m_BuildDemandPlan->m_Decisions)
+                        {
+                            if (dec.m_ObjectValid && !dec.m_BodyRequired && dec.m_DemandFn &&
+                                dec.m_DemandFn->m_ModuleName == prevCgu.m_ModuleName)
+                            {
+                                std::error_code rmEc;
+                                Fs::remove(cacheState.k_Store.ObjectPath(prevCgu.m_CguKey), rmEc);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
     const ArtifactValidation k_Validation{m_FileRequest, filePlan,  buildIdentity, program,   k_Cgus,
                                           k_Cache,       snapshots, cacheState,    artifacts, m_Timings};
     auto validated = k_Validation.Run(libraryHeader, unitInput, !vendorNeeded.empty(),
@@ -661,6 +689,10 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
         return k_RetryStale(validated.error());
     }
     if (!m_Source.m_Diagnostics.empty())
+    {
+        return 1;
+    }
+    if (!summaryPlan.ObserveOrVerifyBuildReuse(m_FileRequest, program, k_Cgus, artifacts, m_Source, m_Timings))
     {
         return 1;
     }
@@ -847,6 +879,12 @@ auto FileSession::Execute(FileAttempt attempt) -> std::expected<int, SummaryStal
             !pub)
         {
             return k_Fail("E9000", pub.error());
+        }
+        if (auto pubBuild =
+                summaryPlan.PublishBuildReuse(m_FileRequest, program, k_Cgus, artifacts, m_Source, m_Timings);
+            !pubBuild)
+        {
+            return k_Fail("E9000", pubBuild.error());
         }
     }
     const InputPublication k_Publication{m_FileRequest, buildIdentity, program, cacheState, m_Timings};
