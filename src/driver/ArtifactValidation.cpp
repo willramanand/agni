@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -186,9 +188,14 @@ struct ValidationPass final : ArtifactValidation
         {
             return;
         }
-        const size_t k_Workers = m_FileRequest.m_Jobs ? std::min(m_FileRequest.m_Jobs, toKey.size())
-                                                      : DefaultWorkers(toKey.size());
-        (void)PrecomputeInterfaceSurfaces(m_Program, k_Workers);
+        const size_t k_Workers =
+            m_FileRequest.m_Jobs ? std::min(m_FileRequest.m_Jobs, toKey.size()) : DefaultWorkers(toKey.size());
+        if (const auto k_Precomputed = PrecomputeInterfaceSurfaces(m_Program, k_Workers); !k_Precomputed)
+        {
+            std::fprintf(stderr, "internal error: %s\n", k_Precomputed.error().c_str());
+            std::fflush(stderr);
+            std::abort();
+        }
         for (size_t u = 0; u < m_Program.m_Units.size(); ++u)
         {
             (void)unitInput(u);
@@ -198,11 +205,16 @@ struct ValidationPass final : ArtifactValidation
             CopyKeyMemo copyMemo;
             for (const size_t k_I : toKey)
             {
+                const auto& callees = m_Artifacts.m_Callees[k_I];
+                if (!callees.has_value())
+                {
+                    continue;
+                }
                 const size_t k_CguUnit = (m_Cgus.m_Cgus[k_I].m_WholeProgram || m_Cgus.m_Cgus[k_I].m_Instances)
                                              ? SIZE_MAX
                                              : m_Cgus.m_Cgus[k_I].m_Unit;
                 m_Artifacts.m_Keys[k_I] = CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[k_I], m_Program, m_Cgus,
-                                                  *m_Artifacts.m_Callees[k_I], unitInput, k_CguUnit, copyMemo);
+                                                  *callees, unitInput, k_CguUnit, copyMemo);
             }
         }
         else
@@ -219,13 +231,18 @@ struct ValidationPass final : ArtifactValidation
                         for (size_t idx = k_Begin; idx < k_End; ++idx)
                         {
                             const size_t k_I = toKey[idx];
+                            const auto& callees = m_Artifacts.m_Callees[k_I];
+                            if (!callees.has_value())
+                            {
+                                continue;
+                            }
                             const size_t k_CguUnit =
                                 (m_Cgus.m_Cgus[k_I].m_WholeProgram || m_Cgus.m_Cgus[k_I].m_Instances)
                                     ? SIZE_MAX
                                     : m_Cgus.m_Cgus[k_I].m_Unit;
                             m_Artifacts.m_Keys[k_I] =
-                                CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[k_I], m_Program, m_Cgus,
-                                        *m_Artifacts.m_Callees[k_I], unitInput, k_CguUnit, copyMemo);
+                                CopyKey(m_CacheState.k_Secret, m_Artifacts.m_BaseKeys[k_I], m_Program, m_Cgus, *callees,
+                                        unitInput, k_CguUnit, copyMemo);
                         }
                         return true;
                     });

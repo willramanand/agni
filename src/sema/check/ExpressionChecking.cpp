@@ -508,8 +508,7 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
         {
             if (e->m_Args[0]->m_Kind == Expr::Kind::Null)
             {
-                RejectTry(DiagnosticRules::k_TryOperand, *e,
-                          "try on bare `null` has no payload type",
+                RejectTry(DiagnosticRules::k_TryOperand, *e, "try on bare `null` has no payload type",
                           "Use `return null;` directly or propagate a typed optional.", e->m_Args[0].Get());
                 return;
             }
@@ -621,13 +620,12 @@ void Checker::ExpressionValue(E& e, ExpectedType expected, ExpectedType callback
             if (e->m_Args[0]->m_Type.m_Form == Type::Form::Optional)
             {
                 const bool k_OptionalSuccess = m_Result.m_Element && m_Result.m_Element->m_Form == Type::Form::Optional;
-                RejectTry(
-                    DiagnosticRules::k_TryOperand, *e,
-                    "try cannot propagate an optional in a fallible function returning a Result",
-                    k_OptionalSuccess
-                        ? "Handle absence explicitly with `?? return ok(null)` or convert it with `ok_or(...)`."
-                        : "Handle absence locally or convert it to an error with `ok_or(...)`.",
-                    e->m_Args[0].Get());
+                RejectTry(DiagnosticRules::k_TryOperand, *e,
+                          "try cannot propagate an optional in a fallible function returning a Result",
+                          k_OptionalSuccess
+                              ? "Handle absence explicitly with `?? return ok(null)` or convert it with `ok_or(...)`."
+                              : "Handle absence locally or convert it to an error with `ok_or(...)`.",
+                          e->m_Args[0].Get());
                 return;
             }
             RejectTry(DiagnosticRules::k_TryOperand, *e, "try requires exactly the enclosing function's error type",

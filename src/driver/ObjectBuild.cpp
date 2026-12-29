@@ -103,29 +103,29 @@ auto EmitObjects(FileSession& session, const FilePlan& filePlan, Program& progra
     };
     const auto k_TraceEnv = TryEnvironmentValue("AGNI_INTERNAL_OPT_TRACE");
     const bool k_OptTrace = k_TraceEnv && *k_TraceEnv && (**k_TraceEnv == "1" || **k_TraceEnv == "true");
-    const LoweringOptions k_LoweringOptions{fileRequest.m_TraceResources,
-                                            false,
-                                            false,
-                                            false,
-                                            false,
-                                            fileRequest.m_DebugLevel,
-                                            fileRequest.m_Remap,
-                                            false,
-                                            false,
-                                            std::string(),
-                                            filePlan.m_UnsafeChecks,
-                                            false,
-                                            {},
-                                            false,
-                                            false,
-                                            {},
-                                            filePlan.m_Optimize,
-                                            k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
-                                            k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
-                                            k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
-                                            k_OptTrace,
-                                            fileRequest.m_OptLevel <= 1 &&
-                                                std::string_view(filePlan.m_Selected->m_Os) == "windows"};
+    const LoweringOptions k_LoweringOptions{
+        .m_Remap = fileRequest.m_Remap,
+        .m_FuzzTarget = std::string(),
+        .m_TestFilter = {},
+        .m_AbiSymbol = {},
+        .m_Debug = fileRequest.m_DebugLevel,
+        .m_TraceResources = fileRequest.m_TraceResources,
+        .m_TypeFault = false,
+        .m_WidthFault = false,
+        .m_VerifyFault = false,
+        .m_FatalFault = false,
+        .m_AddressSanitizer = false,
+        .m_ThreadSanitizer = false,
+        .m_UnsafeChecks = filePlan.m_UnsafeChecks,
+        .m_Test = false,
+        .m_Bench = false,
+        .m_DllExport = false,
+        .m_Optimize = filePlan.m_Optimize,
+        .m_OptTrace = k_OptTrace,
+        .m_UseCpuDetectCall = fileRequest.m_OptLevel <= 1 && std::string_view(filePlan.m_Selected->m_Os) == "windows",
+        .m_OptBounds = k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
+        .m_OptAggregate = k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
+        .m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION")};
     std::error_code dirEc;
     Fs::create_directories(fileRequest.m_Output, dirEc);
     if (dirEc)

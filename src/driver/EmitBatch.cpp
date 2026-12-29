@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <iostream>
@@ -245,29 +247,30 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
     const auto k_TraceEnv = TryEnvironmentValue("AGNI_INTERNAL_OPT_TRACE");
     const bool k_OptTrace = k_TraceEnv && *k_TraceEnv && (**k_TraceEnv == "1" || **k_TraceEnv == "true");
     const LoweringOptions k_LoweringOptions{
-        fileRequest.m_TraceResources,
-        k_Fault == IrFault::Type,
-        k_Fault == IrFault::Width,
-        k_Fault == IrFault::Verify,
-        LlvmFatalFault(k_Fault),
-        fileRequest.m_DebugLevel,
-        fileRequest.m_Remap,
-        m_FilePlan.m_AddressSanitizer,
-        m_FilePlan.m_ThreadSanitizer,
-        m_FilePlan.m_Fuzzer ? FuzzTargetFunction(m_Program, fileRequest.m_FuzzTarget)->m_LinkName : std::string(),
-        m_FilePlan.m_UnsafeChecks,
-        fileRequest.m_TestBuild,
-        fileRequest.m_TestFilter,
-        fileRequest.m_BenchBuild,
-        (fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable") &&
-            std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
-        m_LibraryHeader.m_AbiSymbol,
-        m_FilePlan.m_Optimize,
-        k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
-        k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
-        k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION"),
-        k_OptTrace,
-        fileRequest.m_OptLevel <= 1 && std::string_view(m_FilePlan.m_Selected->m_Os) == "windows"};
+        .m_Remap = fileRequest.m_Remap,
+        .m_FuzzTarget =
+            m_FilePlan.m_Fuzzer ? FuzzTargetFunction(m_Program, fileRequest.m_FuzzTarget)->m_LinkName : std::string(),
+        .m_TestFilter = fileRequest.m_TestFilter,
+        .m_AbiSymbol = m_LibraryHeader.m_AbiSymbol,
+        .m_Debug = fileRequest.m_DebugLevel,
+        .m_TraceResources = fileRequest.m_TraceResources,
+        .m_TypeFault = k_Fault == IrFault::Type,
+        .m_WidthFault = k_Fault == IrFault::Width,
+        .m_VerifyFault = k_Fault == IrFault::Verify,
+        .m_FatalFault = LlvmFatalFault(k_Fault),
+        .m_AddressSanitizer = m_FilePlan.m_AddressSanitizer,
+        .m_ThreadSanitizer = m_FilePlan.m_ThreadSanitizer,
+        .m_UnsafeChecks = m_FilePlan.m_UnsafeChecks,
+        .m_Test = fileRequest.m_TestBuild,
+        .m_Bench = fileRequest.m_BenchBuild,
+        .m_DllExport = (fileRequest.m_LibraryKind == "shared" || fileRequest.m_LibraryKind == "reloadable") &&
+                       std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
+        .m_Optimize = m_FilePlan.m_Optimize,
+        .m_OptTrace = k_OptTrace,
+        .m_UseCpuDetectCall = fileRequest.m_OptLevel <= 1 && std::string_view(m_FilePlan.m_Selected->m_Os) == "windows",
+        .m_OptBounds = k_ParseOptToggle("AGNI_INTERNAL_OPT_BOUNDS"),
+        .m_OptAggregate = k_ParseOptToggle("AGNI_INTERNAL_OPT_AGGREGATE"),
+        .m_OptInduction = k_ParseOptToggle("AGNI_INTERNAL_OPT_INDUCTION")};
     const auto k_SinkCheckEnv = TryEnvironmentValue("AGNI_INTERNAL_SINK_CHECK");
     const bool k_CheckSinksEnabled = k_SinkCheckEnv && *k_SinkCheckEnv == std::optional<std::string>("1");
     const std::filesystem::path& optIrTarget = fileRequest.m_EmitOptIrPath;
@@ -667,10 +670,14 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
         if (k_Copying && !copyKeyMisses.empty())
         {
             const StageScope k_CopyScope("cgu_codegen.copy_keys");
-            const std::size_t k_CopyWorkers =
-                fileRequest.m_Jobs ? std::min(fileRequest.m_Jobs, copyKeyMisses.size())
-                                   : DefaultWorkers(copyKeyMisses.size());
-            (void)PrecomputeInterfaceSurfaces(m_Program, k_CopyWorkers);
+            const std::size_t k_CopyWorkers = fileRequest.m_Jobs ? std::min(fileRequest.m_Jobs, copyKeyMisses.size())
+                                                                 : DefaultWorkers(copyKeyMisses.size());
+            if (const auto k_Precomputed = PrecomputeInterfaceSurfaces(m_Program, k_CopyWorkers); !k_Precomputed)
+            {
+                std::fprintf(stderr, "internal error: %s\n", k_Precomputed.error().c_str());
+                std::fflush(stderr);
+                std::abort();
+            }
             for (std::size_t u = 0; u < m_Program.m_Units.size(); ++u)
             {
                 (void)m_UnitInput(u);
@@ -680,12 +687,17 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                 CopyKeyMemo copyMemo;
                 for (const std::size_t k_Cgu : copyKeyMisses)
                 {
-                    const std::size_t k_CguUnit = (m_Cgus.m_Cgus[k_Cgu].m_WholeProgram || m_Cgus.m_Cgus[k_Cgu].m_Instances)
-                                                      ? SIZE_MAX
-                                                      : m_Cgus.m_Cgus[k_Cgu].m_Unit;
-                    m_Artifacts.m_Keys[k_Cgu] =
-                        CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program, m_Cgus,
-                                *m_Artifacts.m_Callees[k_Cgu], m_UnitInput, k_CguUnit, copyMemo);
+                    const auto& callees = m_Artifacts.m_Callees[k_Cgu];
+                    if (!callees.has_value())
+                    {
+                        continue;
+                    }
+                    const std::size_t k_CguUnit =
+                        (m_Cgus.m_Cgus[k_Cgu].m_WholeProgram || m_Cgus.m_Cgus[k_Cgu].m_Instances)
+                            ? SIZE_MAX
+                            : m_Cgus.m_Cgus[k_Cgu].m_Unit;
+                    m_Artifacts.m_Keys[k_Cgu] = CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program, m_Cgus,
+                                                        *callees, m_UnitInput, k_CguUnit, copyMemo);
                 }
             }
             else
@@ -700,13 +712,17 @@ auto EmissionBatch::Run(FileSession& session, std::optional<Progress::Scope>& co
                             for (std::size_t idx = k_Begin; idx < k_End; ++idx)
                             {
                                 const std::size_t k_Cgu = copyKeyMisses[idx];
+                                const auto& callees = m_Artifacts.m_Callees[k_Cgu];
+                                if (!callees.has_value())
+                                {
+                                    continue;
+                                }
                                 const std::size_t k_CguUnit =
                                     (m_Cgus.m_Cgus[k_Cgu].m_WholeProgram || m_Cgus.m_Cgus[k_Cgu].m_Instances)
                                         ? SIZE_MAX
                                         : m_Cgus.m_Cgus[k_Cgu].m_Unit;
-                                m_Artifacts.m_Keys[k_Cgu] =
-                                    CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program, m_Cgus,
-                                            *m_Artifacts.m_Callees[k_Cgu], m_UnitInput, k_CguUnit, copyMemo);
+                                m_Artifacts.m_Keys[k_Cgu] = CopyKey(m_Secret, m_Artifacts.m_BaseKeys[k_Cgu], m_Program,
+                                                                    m_Cgus, *callees, m_UnitInput, k_CguUnit, copyMemo);
                             }
                             return true;
                         });

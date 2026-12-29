@@ -53,10 +53,10 @@ void BorrowChecker::AttachBudgetNotes(Diagnostic& diag, uint64_t budget) const
     for (size_t i = 0; i < k_TopCount; ++i)
     {
         const uint64_t k_Pct = budget > 0 ? std::min<uint64_t>(100, (spots[i].m_Units * 100) / budget) : 0;
-        diag.m_Related.push_back(
-            {m_Source.Locate(spots[i].m_Span),
-             "costliest borrow-check statement #" + std::to_string(i + 1) + ": " +
-                 std::to_string(spots[i].m_Units) + " units (" + std::to_string(k_Pct) + "% of budget)"});
+        diag.m_Related.push_back({m_Source.Locate(spots[i].m_Span), "costliest borrow-check statement #" +
+                                                                        std::to_string(i + 1) + ": " +
+                                                                        std::to_string(spots[i].m_Units) + " units (" +
+                                                                        std::to_string(k_Pct) + "% of budget)"});
     }
     const auto& sites = SiteUnits();
     std::string breakdown = "borrow-check work breakdown: liveness=" + std::to_string(m_LivenessWork) +

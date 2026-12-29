@@ -206,7 +206,8 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
     std::unordered_map<std::string_view, NominalOwner> nominalInfo;
     if (program.m_Structures)
     {
-        nominalInfo.reserve(program.m_Structures->size() + (program.m_Enumerations ? program.m_Enumerations->size() : 0));
+        nominalInfo.reserve(program.m_Structures->size() +
+                            (program.m_Enumerations ? program.m_Enumerations->size() : 0));
         for (const auto& [k_Name, k_Ptr] : *program.m_Structures)
         {
             if (!k_Ptr)
@@ -351,8 +352,11 @@ auto Surface::CollectDependencies(const Program& program, ReplayedUnit replayed)
                         {
                             seenStamp[k_Dep] = curStamp;
                             uint8_t& depSlot = maskMap[k_Dep];
-                            const bool k_NeedExpand = (depSlot & k_MInline) == 0;
-                            depSlot = static_cast<uint8_t>(depSlot | k_MDecl | k_MInline);
+                            const bool k_NeedExpand =
+                                (static_cast<unsigned>(depSlot) & static_cast<unsigned>(k_MInline)) == 0U;
+                            depSlot =
+                                static_cast<uint8_t>(static_cast<unsigned>(depSlot) | static_cast<unsigned>(k_MDecl) |
+                                                     static_cast<unsigned>(k_MInline));
                             if (k_NeedExpand)
                             {
                                 queue.push_back(k_Dep);

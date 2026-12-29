@@ -218,12 +218,12 @@ void AssignInstanceShards(const Program& program, const Instantiator& instantiat
     // never stalls parallel O2 codegen on one core.
     constexpr size_t k_O2StdInstancesPerBucket = 64;
     size_t totalStdShards = 0;
-    for (const auto& [k_GroupKey, members] : stdGroups)
+    for (const auto& [k_GroupKey, k_Members] : stdGroups)
     {
         (void)k_GroupKey;
-        if (result.m_CrossUnitInline && members.size() > k_O2StdInstancesPerBucket)
+        if (result.m_CrossUnitInline && k_Members.size() > k_O2StdInstancesPerBucket)
         {
-            totalStdShards += (members.size() + k_O2StdInstancesPerBucket - 1) / k_O2StdInstancesPerBucket;
+            totalStdShards += (k_Members.size() + k_O2StdInstancesPerBucket - 1) / k_O2StdInstancesPerBucket;
         }
         else
         {

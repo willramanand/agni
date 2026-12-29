@@ -433,7 +433,7 @@ void BorrowChecker::Forward(State start)
         keyed.emplace(CurrentRefRegions() ? &joinKeys : nullptr, k_At, block.m_LoopHead);
         std::optional<State> joined;
         Span joinSpan{};
-        auto findBlockSpan = [&](uint32_t blockId) -> Span
+        const auto k_FindBlockSpan = [&](uint32_t blockId) -> Span
         {
             for (const auto& step : graph.BlockSteps(blockId))
             {
@@ -448,12 +448,12 @@ void BorrowChecker::Forward(State start)
             }
             return {};
         };
-        joinSpan = findBlockSpan(k_At);
+        joinSpan = k_FindBlockSpan(k_At);
         if (joinSpan.m_End <= joinSpan.m_Start)
         {
             for (const uint32_t k_Succ : graph.BlockSuccessors(k_At))
             {
-                joinSpan = findBlockSpan(k_Succ);
+                joinSpan = k_FindBlockSpan(k_Succ);
                 if (joinSpan.m_End > joinSpan.m_Start)
                 {
                     break;

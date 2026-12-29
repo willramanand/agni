@@ -284,17 +284,24 @@ auto CheckOwnership(Program& program, Source& source, Timings& timings) -> std::
         std::fflush(stderr);
         std::abort();
     }
-    const auto k_Verified = timings.Measure("post_borrow_verify",
-                                            [&]
-                                            {
-                                                program.m_InterfaceSurfaces.reset();
-                                                if (program.m_BodySummaries && program.m_BodySummaries->m_SkippedUnits > 0)
-                                                {
-                                                    (void)PrecomputeInterfaceSurfaces(
-                                                        program, FrontendWorkers(program.m_Units.size()));
-                                                }
-                                                return VerifyPostBorrowSurfaces(program);
-                                            });
+    const auto k_Verified =
+        timings.Measure("post_borrow_verify",
+                        [&]
+                        {
+                            program.m_InterfaceSurfaces.reset();
+                            if (program.m_BodySummaries && program.m_BodySummaries->m_SkippedUnits > 0)
+                            {
+                                if (const auto k_Precomputed =
+                                        PrecomputeInterfaceSurfaces(program, FrontendWorkers(program.m_Units.size()));
+                                    !k_Precomputed)
+                                {
+                                    std::fprintf(stderr, "internal error: %s\n", k_Precomputed.error().c_str());
+                                    std::fflush(stderr);
+                                    std::abort();
+                                }
+                            }
+                            return VerifyPostBorrowSurfaces(program);
+                        });
     if (!k_Verified)
     {
         return std::unexpected(SummaryStale{});

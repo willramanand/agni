@@ -777,7 +777,7 @@ void Parser::ParseMatchPattern(MatchArm& arm)
     }
     else if (Peek().m_Kind == Token::Kind::Text)
     {
-        auto parseTextLiteral = [&]() -> bool
+        const auto k_ParseTextLiteral = [&]() -> bool
         {
             if (Peek().m_Kind != Token::Kind::Text)
             {
@@ -826,13 +826,13 @@ void Parser::ParseMatchPattern(MatchArm& arm)
             arm.m_Values.push_back(std::move(pattern));
             return true;
         };
-        if (!parseTextLiteral())
+        if (!k_ParseTextLiteral())
         {
             return;
         }
         while (!m_Stopped && Eat("|"))
         {
-            if (!parseTextLiteral())
+            if (!k_ParseTextLiteral())
             {
                 return;
             }

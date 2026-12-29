@@ -10,6 +10,29 @@ namespace Agni
 
 struct LoweringOptions
 {
+    // `--remap-path-prefix=<from>=<to>`, in command order: the last matching
+    // prefix of a source path is replaced in debug info and in panic source paths
+    // (GCC / Clang, D294).
+    std::vector<std::pair<std::string, std::string>> m_Remap = {};
+    // H1.5 slice 5d (D83): link name of the `fn(data: Slice<u8>)` fuzz target;
+    // set, the entry CGU defines `LLVMFuzzerTestOneInput` calling it instead of
+    // `main` (libFuzzer brings its own).
+    std::string m_FuzzTarget = {};
+    // Optional substring filter (`--test-filter`) applied when lowering test table.
+    std::string m_TestFilter = {};
+    // RF2.b2 debt (h7-rest): `--emit-header`: the entry CGU defines this exported
+    // one-byte constant (c_header's ABI symbol), which the header references.
+    // Empty = IR byte-identical.
+    std::string m_AbiSymbol;
+    // H1.1 (history.md#debug-sanitizers step 1): `--debug=lines|full` builds line
+    // tables + scopes (full adds types + variables at H1.2); none = no debug call
+    // at all, IR byte-identical.
+    enum class Debug
+    {
+        None,
+        Lines,
+        Full
+    } m_Debug = Debug::None;
     bool m_TraceResources = false;
     // Fault injection: lowering emits one mistyped store, which the IR builder
     // must reject.
@@ -27,19 +50,6 @@ struct LoweringOptions
     // AGNI_INTERNAL_IR_FAULT=llvm-fatal, D24). Set by the driver for the one CGU
     // the fault goes to (the entry CGU, or AGNI_INTERNAL_IR_FAULT_CGU's index).
     bool m_FatalFault = false;
-    // H1.1 (history.md#debug-sanitizers step 1): `--debug=lines|full` builds line
-    // tables + scopes (full adds types + variables at H1.2); none = no debug call
-    // at all, IR byte-identical.
-    enum class Debug
-    {
-        None,
-        Lines,
-        Full
-    } m_Debug = Debug::None;
-    // `--remap-path-prefix=<from>=<to>`, in command order: the last matching
-    // prefix of a source path is replaced in debug info and in panic source paths
-    // (GCC / Clang, D294).
-    std::vector<std::pair<std::string, std::string>> m_Remap = {};
     // H1.5 (D81): `--sanitize=address`: `sanitize_address` on every defined Agni
     // function (the emit pipeline adds the `asan` pass). Off = no call at all, IR
     // byte-identical.
@@ -48,10 +58,6 @@ struct LoweringOptions
     // Agni function (the emit pipeline adds `tsan-module` + `tsan`). Off = no
     // call at all, IR byte-identical.
     bool m_ThreadSanitizer = false;
-    // H1.5 slice 5d (D83): link name of the `fn(data: Slice<u8>)` fuzz target;
-    // set, the entry CGU defines `LLVMFuzzerTestOneInput` calling it instead of
-    // `main` (libFuzzer brings its own).
-    std::string m_FuzzTarget = {};
     // H2.4a (D581): `--unsafe-checks=on|off` (default on at O0, off at O2): P0008
     // checks before raw pointer accesses (alignment) and pointer makers (zero
     // address). Off = no IR at all.
@@ -61,8 +67,6 @@ struct LoweringOptions
     // (the root module's own `main` is not the entry). Off = tests are not
     // lowered, IR byte-identical.
     bool m_Test = false;
-    // Optional substring filter (`--test-filter`) applied when lowering test table.
-    std::string m_TestFilter = {};
     // VG (G1b): `agni build <source> --bench`: `bench` declarations are lowered
     // and `main` runs `agni_bench_main`.
     bool m_Bench = false;
@@ -70,21 +74,17 @@ struct LoweringOptions
     // every `export C fn` gets the `dllexport` storage class (lld-link builds the
     // DLL export table + import library). Off = IR byte-identical.
     bool m_DllExport = false;
-    // RF2.b2 debt (h7-rest): `--emit-header`: the entry CGU defines this exported
-    // one-byte constant (c_header's ABI symbol), which the header references.
-    // Empty = IR byte-identical.
-    std::string m_AbiSymbol;
     // P08: optimization flag (typically `-O1`..`-O3`) enabling safe lowering
     // optimizations unless overridden via AGNI_INTERNAL_OPT_* env vars.
     bool m_Optimize = false;
-    std::optional<bool> m_OptBounds;
-    std::optional<bool> m_OptAggregate;
-    std::optional<bool> m_OptInduction;
     bool m_OptTrace = false;
     // Windows O0/O1: route `@cpu::has(...)` through `agni_cpu_detect()` (CODE) instead
     // of a direct DATA reference to `@agni_cpu_features`, preventing Rule 1 from kicking
     // `agni_runtime` out of `--dev-shared-deps` DLLs.
     bool m_UseCpuDetectCall = false;
+    std::optional<bool> m_OptBounds;
+    std::optional<bool> m_OptAggregate;
+    std::optional<bool> m_OptInduction;
 };
 
 } // namespace Agni

@@ -226,8 +226,8 @@ class BorrowChecker
         {
             return;
         }
-        const uint64_t k_Key = (static_cast<uint64_t>(static_cast<uint32_t>(span.m_Start)) << 32u) |
-                               static_cast<uint32_t>(span.m_End);
+        const uint64_t k_Key =
+            (static_cast<uint64_t>(static_cast<uint32_t>(span.m_Start)) << 32u) | static_cast<uint32_t>(span.m_End);
         auto& slot = m_StatementWork[k_Key];
         const uint64_t k_Delta = k_Now - before;
         slot = k_Delta > UINT64_MAX - slot ? UINT64_MAX : slot + k_Delta;
