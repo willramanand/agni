@@ -315,50 +315,57 @@ auto Backend::TextMatch(const Expr& e, const Addr& dest) -> Value
             Jump(arms[i]);
             break;
         }
-        if (arm.m_Values.size() != 1 || !arm.m_Values[0].m_Low ||
-            arm.m_Values[0].m_Low->m_Kind != Expr::Kind::Integer ||
-            arm.m_Values[0].m_Low->m_Literal != Expr::Literal::Text)
+        if (arm.m_Values.empty())
         {
             FailInternal("internal error: invalid StringView match pattern");
             return {};
         }
-        const std::string& litBytes = arm.m_Values[0].m_Low->m_Text;
-        const auto k_Next = Label();
-        const auto k_LitLen = m_Fn.Integer(k_I64, std::to_string(litBytes.size()));
-        const auto k_LenEq = m_Fn.Icmp(Pred::Eq, k_SubjLen, k_LitLen);
-        if (litBytes.empty())
+        for (const auto& pat : arm.m_Values)
         {
-            m_Fn.Br(k_LenEq, arms[i], k_Next);
-        }
-        else
-        {
-            if (!idxSlot.m_Ptr)
+            if (pat.m_High || !pat.m_Low || pat.m_Low->m_Kind != Expr::Kind::Integer ||
+                pat.m_Low->m_Literal != Expr::Literal::Text)
             {
-                idxSlot = m_Fn.StackSlot("%tm.idx." + k_End, k_I64);
+                FailInternal("internal error: invalid StringView match pattern");
+                return {};
             }
-            const auto k_Pre = Label();
-            const auto k_Loop = Label();
-            const auto k_Step = Label();
-            m_Fn.Br(k_LenEq, k_Pre, k_Next);
-            Begin(k_Pre);
-            (void)TextGlobalName(litBytes);
-            const auto k_LitPtr = m_TextConstants.at(litBytes).first.Value(m_Types);
-            m_Fn.Store(k_Zero64, idxSlot);
-            Jump(k_Loop);
-            Begin(k_Loop);
-            const auto k_Idx = m_Fn.Load(idxSlot);
-            const auto k_SPtr = m_Fn.PointerOffset(k_SubjPtr, k_I8, k_Idx, true);
-            const auto k_LPtr = m_Fn.PointerOffset(k_LitPtr, k_I8, k_Idx, true);
-            const auto k_SByte = m_Fn.RawLoad(k_I8, k_SPtr, 1, false);
-            const auto k_LByte = m_Fn.RawLoad(k_I8, k_LPtr, 1, false);
-            m_Fn.Br(m_Fn.Icmp(Pred::Eq, k_SByte, k_LByte), k_Step, k_Next);
-            Begin(k_Step);
-            const auto k_NextIdx = m_Fn.Binary(BinOp::Add, k_Idx, k_One64);
-            const auto k_Done = m_Fn.Icmp(Pred::Eq, k_NextIdx, k_LitLen);
-            m_Fn.Store(k_NextIdx, idxSlot);
-            m_Fn.Br(k_Done, arms[i], k_Loop);
+            const std::string& litBytes = pat.m_Low->m_Text;
+            const auto k_Next = Label();
+            const auto k_LitLen = m_Fn.Integer(k_I64, std::to_string(litBytes.size()));
+            const auto k_LenEq = m_Fn.Icmp(Pred::Eq, k_SubjLen, k_LitLen);
+            if (litBytes.empty())
+            {
+                m_Fn.Br(k_LenEq, arms[i], k_Next);
+            }
+            else
+            {
+                if (!idxSlot.m_Ptr)
+                {
+                    idxSlot = m_Fn.StackSlot("%tm.idx." + k_End, k_I64);
+                }
+                const auto k_Pre = Label();
+                const auto k_Loop = Label();
+                const auto k_Step = Label();
+                m_Fn.Br(k_LenEq, k_Pre, k_Next);
+                Begin(k_Pre);
+                (void)TextGlobalName(litBytes);
+                const auto k_LitPtr = m_TextConstants.at(litBytes).first.Value(m_Types);
+                m_Fn.Store(k_Zero64, idxSlot);
+                Jump(k_Loop);
+                Begin(k_Loop);
+                const auto k_Idx = m_Fn.Load(idxSlot);
+                const auto k_SPtr = m_Fn.PointerOffset(k_SubjPtr, k_I8, k_Idx, true);
+                const auto k_LPtr = m_Fn.PointerOffset(k_LitPtr, k_I8, k_Idx, true);
+                const auto k_SByte = m_Fn.RawLoad(k_I8, k_SPtr, 1, false);
+                const auto k_LByte = m_Fn.RawLoad(k_I8, k_LPtr, 1, false);
+                m_Fn.Br(m_Fn.Icmp(Pred::Eq, k_SByte, k_LByte), k_Step, k_Next);
+                Begin(k_Step);
+                const auto k_NextIdx = m_Fn.Binary(BinOp::Add, k_Idx, k_One64);
+                const auto k_Done = m_Fn.Icmp(Pred::Eq, k_NextIdx, k_LitLen);
+                m_Fn.Store(k_NextIdx, idxSlot);
+                m_Fn.Br(k_Done, arms[i], k_Loop);
+            }
+            Begin(k_Next);
         }
-        Begin(k_Next);
     }
     if (!hasWildcard)
     {

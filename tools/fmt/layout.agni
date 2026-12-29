@@ -3909,14 +3909,23 @@ fn match_pattern(src: StringView, p: &mut Layout) {
     ) {
         sub_match_pattern(src, p);
     } else if (lex::code(p.tok.kind) == 5) {
-        if (src.byte(p.tok.start) != b'"') {
-            fail(p);
-            return;
-        }
-        take(src, p);
-        if (at(src, p, "..") || at(src, p, "..=") || at(src, p, "|")) {
-            fail(p);
-            return;
+        while (p.failed == 0) {
+            if (lex::code(p.tok.kind) != 5 || src.byte(p.tok.start) != b'"') {
+                fail(p);
+                return;
+            }
+            take(src, p);
+            if (at(src, p, "..") || at(src, p, "..=")) {
+                fail(p);
+                return;
+            }
+            if (eat(src, p, "|") == false) {
+                break;
+            }
+            if (lex::code(p.tok.kind) != 5 || src.byte(p.tok.start) != b'"') {
+                fail(p);
+                return;
+            }
         }
     } else {
         while (p.failed == 0) {

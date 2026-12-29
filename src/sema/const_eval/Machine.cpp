@@ -1149,7 +1149,11 @@ auto Machine::Select(const Expr& e) -> const MatchArm*
                     {
                         return nullptr;
                     }
-                    hit = hit || (*k_Scrutinee.m_Text == pattern.m_Low->m_Text);
+                    if (*k_Scrutinee.m_Text == pattern.m_Low->m_Text)
+                    {
+                        hit = true;
+                        break;
+                    }
                 }
                 else
                 {

@@ -2602,24 +2602,32 @@ void Checker::CheckTextMatch(Expr& e, const Type& type, const std::optional<Type
                 return;
             }
             if (!arm->m_Bindings.empty() || arm->m_Pattern || !arm->m_Variant.empty() || arm->m_IsStructPattern ||
-                arm->m_Values.size() != 1 || arm->m_Values[0].m_High || !arm->m_Values[0].m_Low ||
-                arm->m_Values[0].m_Low->m_Kind != Expr::Kind::Integer ||
-                arm->m_Values[0].m_Low->m_Literal != Expr::Literal::Text)
+                !arm->m_Alternatives.empty() || arm->m_Values.empty())
             {
                 FailNonthrowing(m_S, "E0102",
                                 "a StringView match takes non-interpolated string literal arms or a final `_`",
                                 arm->m_Span);
                 return;
             }
-            auto& pat = arm->m_Values[0];
-            pat.m_Low->m_Type = type;
-            const auto [k_It, k_Inserted] = seen.emplace(pat.m_Low->m_Text, pat.m_Span);
-            if (!k_Inserted)
+            for (auto& pat : arm->m_Values)
             {
-                Diagnostic diag{"E0311", "this text value already has an arm", pat.m_Span, m_S.Locate(pat.m_Span)};
-                diag.m_Related.emplace_back(m_S.Locate(k_It->second), "first matched here");
-                RecordStop(m_S, std::move(diag));
-                return;
+                if (pat.m_High || !pat.m_Low || pat.m_Low->m_Kind != Expr::Kind::Integer ||
+                    pat.m_Low->m_Literal != Expr::Literal::Text)
+                {
+                    FailNonthrowing(m_S, "E0102",
+                                    "a StringView match takes non-interpolated string literal arms or a final `_`",
+                                    pat.m_Span.m_End > pat.m_Span.m_Start ? pat.m_Span : arm->m_Span);
+                    return;
+                }
+                pat.m_Low->m_Type = type;
+                const auto [k_It, k_Inserted] = seen.emplace(pat.m_Low->m_Text, pat.m_Span);
+                if (!k_Inserted)
+                {
+                    Diagnostic diag{"E0311", "this text value already has an arm", pat.m_Span, m_S.Locate(pat.m_Span)};
+                    diag.m_Related.emplace_back(m_S.Locate(k_It->second), "first matched here");
+                    RecordStop(m_S, std::move(diag));
+                    return;
+                }
             }
         }
         m_Scopes.Push();

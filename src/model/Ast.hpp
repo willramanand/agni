@@ -495,13 +495,12 @@ struct MatchArm
         bool m_Positional = false;
     };
     std::vector<PatternAlternative> m_Alternatives;
-    // Integer / char arm (R2.2): `low` alone = literal, `low..=high` = inclusive
-    // range; several = an or-pattern. The checker folds both bounds into
-    // `constant`. No bindings. L8 (D-C220): `low..high` is half-open
-    // (`exclusive`); `last()` is the inclusive last matched value, so
-    // exhaustiveness, overlap and lowering see an inclusive interval. The AST
-    // keeps the written bound (no fold into `high->constant`), so a re-check of a
-    // cloned instance is exact.
+    // Value-pattern arm (R2.2 / FR-930): integer / char literal or range
+    // (`low..=high` inclusive, `low..high` half-open), or non-interpolated
+    // `StringView` text literals (`low` alone, `m_Literal == Text`); several
+    // entries form an ordered `|`-pattern sharing one arm body. No bindings.
+    // The AST keeps written numeric bounds (no fold into `high->constant`), so
+    // a re-check of a cloned instance is exact.
     using ValuePattern = MatchValuePattern;
     std::vector<ValuePattern> m_Values;
     std::shared_ptr<MatchPattern> m_Pattern;

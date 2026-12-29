@@ -777,51 +777,66 @@ void Parser::ParseMatchPattern(MatchArm& arm)
     }
     else if (Peek().m_Kind == Token::Kind::Text)
     {
-        const auto k_Tok = Take();
-        if (k_Tok.m_Text.empty() || k_Tok.m_Text.front() != '"')
+        auto parseTextLiteral = [&]() -> bool
         {
-            if (!k_Tok.m_Text.empty() && k_Tok.m_Text.front() == '$')
+            if (Peek().m_Kind != Token::Kind::Text)
             {
-                Fail("E0003", "interpolated string literals cannot be used in match patterns", k_Tok.m_Span);
+                Fail("E0003", "expected string literal after `|` in text match pattern", Peek().m_Span);
+                return false;
             }
-            else if (!k_Tok.m_Text.empty() && k_Tok.m_Text.front() == 'b')
+            const auto k_Tok = Take();
+            if (k_Tok.m_Text.empty() || k_Tok.m_Text.front() != '"')
             {
-                Fail("E0003", "byte string literals cannot be used in match patterns", k_Tok.m_Span);
+                if (!k_Tok.m_Text.empty() && k_Tok.m_Text.front() == '$')
+                {
+                    Fail("E0003", "interpolated string literals cannot be used in match patterns", k_Tok.m_Span);
+                }
+                else if (!k_Tok.m_Text.empty() && k_Tok.m_Text.front() == 'b')
+                {
+                    Fail("E0003", "byte string literals cannot be used in match patterns", k_Tok.m_Span);
+                }
+                else if (!k_Tok.m_Text.empty() && (k_Tok.m_Text.front() == 'c' || k_Tok.m_Text.front() == 'w'))
+                {
+                    Fail("E0003", "C/wide string literals cannot be used in match patterns", k_Tok.m_Span);
+                }
+                else
+                {
+                    Fail("E0003", "unsupported string literal in match pattern", k_Tok.m_Span);
+                }
+                return false;
             }
-            else if (!k_Tok.m_Text.empty() && (k_Tok.m_Text.front() == 'c' || k_Tok.m_Text.front() == 'w'))
+            auto value = MakeExpr();
+            value->m_Kind = Expr::Kind::Integer;
+            value->m_Literal = Expr::Literal::Text;
+            value->m_Span = k_Tok.m_Span;
+            m_TextLiterals = true;
+            if (!TryDecodeText(m_Source, k_Tok, value->m_Text))
             {
-                Fail("E0003", "C/wide string literals cannot be used in match patterns", k_Tok.m_Span);
+                m_Stopped = true;
+                return false;
             }
-            else
+            if (At("..") || At("..="))
             {
-                Fail("E0003", "unsupported string literal in match pattern", k_Tok.m_Span);
+                Fail("E0003", "range patterns are not supported for string literals", Peek().m_Span);
+                return false;
             }
+            MatchValuePattern pattern;
+            pattern.m_Span = k_Tok.m_Span;
+            pattern.m_Low = std::move(value);
+            arm.m_Values.push_back(std::move(pattern));
+            return true;
+        };
+        if (!parseTextLiteral())
+        {
             return;
         }
-        auto value = MakeExpr();
-        value->m_Kind = Expr::Kind::Integer;
-        value->m_Literal = Expr::Literal::Text;
-        value->m_Span = k_Tok.m_Span;
-        m_TextLiterals = true;
-        if (!TryDecodeText(m_Source, k_Tok, value->m_Text))
+        while (!m_Stopped && Eat("|"))
         {
-            m_Stopped = true;
-            return;
+            if (!parseTextLiteral())
+            {
+                return;
+            }
         }
-        if (At("..") || At("..="))
-        {
-            Fail("E0003", "range patterns are not supported for string literals", Peek().m_Span);
-            return;
-        }
-        if (At("|"))
-        {
-            Fail("E0003", "alternative `|` patterns are not supported for string literals", Peek().m_Span);
-            return;
-        }
-        MatchValuePattern pattern;
-        pattern.m_Span = k_Tok.m_Span;
-        pattern.m_Low = std::move(value);
-        arm.m_Values.push_back(std::move(pattern));
     }
     else
     {
