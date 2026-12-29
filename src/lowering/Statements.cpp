@@ -1135,7 +1135,8 @@ void Backend::LowerStatement(const Stmt& st)
             m_LoopScopes.pop_back();
         };
         const auto k_Exit = Label();
-        const bool k_NeedSecondaryGuard = m_SafeOpt.m_Bounds && proof.m_Valid && !proof.m_GuardedSecondarySlices.empty();
+        const bool k_NeedSecondaryGuard =
+            m_SafeOpt.m_Bounds && proof.m_Valid && !proof.m_GuardedSecondarySlices.empty();
         const bool k_NeedRangeGuard = m_SafeOpt.m_RangeProof && rangeProof.m_Valid && rangeProof.m_NeedsTripCountGuard;
         const bool k_WantGuarded = (k_NeedSecondaryGuard || k_NeedRangeGuard) && proof.m_Valid &&
                                    proof.m_BoundExpr != nullptr && st.m_Body != nullptr &&
@@ -1171,16 +1172,16 @@ void Backend::LowerStatement(const Stmt& st)
                 for (const int k_Sym : proof.m_GuardedSecondarySlices)
                 {
                     const Addr& slot = m_Locals.at(k_Sym).m_Slot;
-                    const Value k_SliceLen = slot.m_Pointee == m_Types.SliceType()
-                                                 ? m_Fn.Load(m_Fn.Field(slot, 1))
-                                                 : m_Fn.Integer(m_Types.I64(), std::to_string(slot.m_Pointee->m_Length));
+                    const Value k_SliceLen =
+                        slot.m_Pointee == m_Types.SliceType()
+                            ? m_Fn.Load(m_Fn.Field(slot, 1))
+                            : m_Fn.Integer(m_Types.I64(), std::to_string(slot.m_Pointee->m_Length));
                     allInBounds = m_Fn.Binary(BinOp::And, allInBounds, m_Fn.Icmp(Pred::Uge, k_SliceLen, k_BoundVal));
                 }
             }
             if (k_NeedRangeGuard)
             {
-                const Value k_MaxTrips =
-                    m_Fn.Integer(m_Types.I64(), std::to_string(rangeProof.m_MaxSafeTripCount));
+                const Value k_MaxTrips = m_Fn.Integer(m_Types.I64(), std::to_string(rangeProof.m_MaxSafeTripCount));
                 allInBounds = m_Fn.Binary(BinOp::And, allInBounds, m_Fn.Icmp(Pred::Ule, k_BoundVal, k_MaxTrips));
             }
             FlushTemporaries();
@@ -1189,7 +1190,8 @@ void Backend::LowerStatement(const Stmt& st)
             const auto k_SlowEntry = Label();
             m_Fn.Br(allInBounds, k_FastEntry, k_SlowEntry);
             Begin(k_FastEntry);
-            k_EmitLoop(k_Exit, m_SafeOpt.m_Bounds, k_NeedSecondaryGuard ? proof.m_GuardedSecondarySlices : std::vector<int>{},
+            k_EmitLoop(k_Exit, m_SafeOpt.m_Bounds,
+                       k_NeedSecondaryGuard ? proof.m_GuardedSecondarySlices : std::vector<int>{},
                        m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow,
                        rangeProof.m_Valid ? &rangeProof.m_ProvenNoOverflowExprs : nullptr);
             Begin(k_SlowEntry);
@@ -1199,10 +1201,9 @@ void Backend::LowerStatement(const Stmt& st)
         {
             const bool k_EnableBounds = m_SafeOpt.m_Bounds && proof.m_Valid && !proof.m_PrimarySafeContainers.empty();
             const bool k_EnableInduction = m_SafeOpt.m_Induction && proof.m_IncrementNoOverflow;
-            const auto* staticRange =
-                (m_SafeOpt.m_RangeProof && rangeProof.m_Valid && rangeProof.m_StaticallyProven)
-                    ? &rangeProof.m_ProvenNoOverflowExprs
-                    : nullptr;
+            const auto* staticRange = (m_SafeOpt.m_RangeProof && rangeProof.m_Valid && rangeProof.m_StaticallyProven)
+                                          ? &rangeProof.m_ProvenNoOverflowExprs
+                                          : nullptr;
             k_EmitLoop(k_Exit, k_EnableBounds, {}, k_EnableInduction, staticRange);
         }
         Begin(k_Exit);

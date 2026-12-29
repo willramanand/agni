@@ -269,6 +269,8 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::term::style` (20 items, `stdlib/std/term/style.agni`)
 - `std::term::tty` (21 items, `stdlib/std/term/tty.agni`)
 - `std::test` (18 items, `stdlib/std/test.agni`)
+- `std::test::property` (23 items, `stdlib/std/test/property.agni`)
+- `std::test::sim` (42 items, `stdlib/std/test/sim.agni`)
 - `std::thread` (23 items, `stdlib/std/thread.agni`)
 - `std::thread::config` (1 items, `stdlib/std/thread/config.agni`)
 - `std::time` (21 items, `stdlib/std/time.agni`)
@@ -289,6 +291,7 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 - `std::toml::value` (65 items, `stdlib/std/toml/value.agni`)
 - `std::toml::writer` (4 items, `stdlib/std/toml/writer.agni`)
 - `std::uuid` (44 items, `stdlib/std/uuid.agni`)
+- `std::verify` (27 items, `stdlib/std/verify.agni`)
 - `std::xml` (43 items, `stdlib/std/xml.agni`)
 - `std::xml::document` (16 items, `stdlib/std/xml/document.agni`)
 - `std::xml::error` (12 items, `stdlib/std/xml/error.agni`)
@@ -7499,6 +7502,81 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `ScriptedCancel.steps` | fn | `pub fn ScriptedCancel.steps(): usize` | Returns the number of `step()` calls executed so far. |
 | `ScriptedCancel.remaining_steps` | fn | `pub fn ScriptedCancel.remaining_steps(): usize` | Returns how many additional `step()` calls remain before cancellation fires. |
 
+## `std::test::property`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `Config` | struct | `pub struct Config` | Configuration for property generation, shrinking, and replay. |
+| `Config::default` | fn | `pub fn Config::default(): Config` | Returns fast default property configuration (100 cases, 1000 discards, max_size 64). |
+| `Config::from_env` | fn | `pub fn Config::from_env(): Config` | Loads default configuration overridden by CLI test environment variables (`AGNI_TEST_*`). |
+| `OUTCOME_PASS:` | const | `pub const OUTCOME_PASS: u8 = 0` | Predicate outcome code indicating the property held for the generated case. |
+| `OUTCOME_REJECT:` | const | `pub const OUTCOME_REJECT: u8 = 1` | Predicate outcome code indicating the generated case was discarded by a precondition. |
+| `OUTCOME_FAIL:` | const | `pub const OUTCOME_FAIL: u8 = 2` | Predicate outcome code indicating the generated case violated a named invariant. |
+| `Outcome` | struct | `pub struct Outcome` | Result returned by a property predicate (`OUTCOME_PASS`, `OUTCOME_REJECT`, or `OUTCOME_FAIL`). |
+| `pass` | fn | `pub fn pass(): Outcome` | Returns a passing `Outcome`. |
+| `reject` | fn | `pub fn reject(): Outcome` | Returns a discarded `Outcome` for inputs that fail preconditions. |
+| `fail` | fn | `pub fn fail(invariant: StringView): Outcome` | Returns a failing `Outcome` tagged with the violated `invariant` name. |
+| `CaseRng:` | struct | `pub struct CaseRng: Copy` | Case-local deterministic PRNG derived from `(version, seed, test_id, prop_id, ordinal)`. |
+| `derive_case_seed` | fn | `pub fn derive_case_seed(seed: u64, test_id: StringView, prop_id: StringView, ordinal: u64): u64` | Derives an order-independent, worker-independent stream key for a single case ordinal. |
+| `size_for_ordinal` | fn | `pub fn size_for_ordinal(ordinal: u64, max_size: usize): usize` | Boundary-first deterministic size curve for `ordinal` in `0..=max_size`. |
+| `CaseRng::for_case` | fn | `pub fn CaseRng::for_case(seed: u64, test_id: StringView, prop_id: StringView, ordinal: u64): CaseRng` | Creates a deterministic `CaseRng` seeded for `(seed, test_id, prop_id, ordinal)`. |
+| `encode_bytes_hex` | fn | `pub fn encode_bytes_hex(data: Slice<u8>): String` | Encodes `data` as a lowercase hexadecimal string for portable replay payloads. |
+| `decode_bytes_hex` | fn | `pub fn decode_bytes_hex(text: StringView): ArrayList<u8>?` | Decodes a hexadecimal replay payload back into raw bytes, or returns `null` if invalid. |
+| `encode_i64_list` | fn | `pub fn encode_i64_list(data: Slice<i64>): String` | Encodes a slice of `i64` values as a comma-separated decimal replay string. |
+| `decode_i64_list` | fn | `pub fn decode_i64_list(text: StringView): ArrayList<i64>?` | Decodes a comma-separated decimal `i64` replay string, or returns `null` on invalid input. |
+| `PropertyReport` | struct | `pub struct PropertyReport` | Complete report from running a property test or replay. |
+| `check_i64` | fn | `pub fn check_i64(cfg: &Config, test_id: StringView, prop_id: StringView, pred: fn(i64): Outcome): PropertyReport` | Checks a property over owned `i64` inputs with boundary-first generation, shrinking, and replay. |
+| `check_bytes` | fn | `pub fn check_bytes(cfg: &Config, test_id: StringView, prop_id: StringView, pred: fn(Slice<u8>): Outcome): PropertyReport` | Checks a property over owned byte slices with range-removal & byte-value shrinking and replay. |
+| `check_i64_list` | fn | `pub fn check_i64_list(cfg: &Config, test_id: StringView, prop_id: StringView, pred: fn(Slice<i64>): Outcome): PropertyReport` | Checks a property over owned `i64` lists with structural shrinking and portable replay. |
+| `assert_report` | fn | `pub fn assert_report(report: &PropertyReport)` | Propagates a failing property report through the test runner with seed, minimized value, and replay path. |
+
+## `std::test::sim`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `DURABILITY_STRICT_SYNC:` | const | `pub const DURABILITY_STRICT_SYNC: u8 = 0` | Strict durability profile requiring explicit `dir_sync` for namespace persistence. |
+| `DURABILITY_BUFFERED_DIR:` | const | `pub const DURABILITY_BUFFERED_DIR: u8 = 1` | Buffered directory profile making `fsync` persist both data and entry existence. |
+| `TASK_READY:` | const | `pub const TASK_READY: u8 = 0` | Task state indicating the task is ready to run. |
+| `TASK_WAITING:` | const | `pub const TASK_WAITING: u8 = 1` | Task state indicating the task is parked awaiting a wakeup. |
+| `TASK_CANCELLED:` | const | `pub const TASK_CANCELLED: u8 = 2` | Task state indicating the task was cancelled before completion. |
+| `TASK_DONE:` | const | `pub const TASK_DONE: u8 = 3` | Task state indicating the task has finished. |
+| `SIM_OUTCOME_OK:` | const | `pub const SIM_OUTCOME_OK: u8 = 0` | Scheduler outcome indicating all tasks finished cleanly. |
+| `SIM_OUTCOME_DEADLOCK:` | const | `pub const SIM_OUTCOME_DEADLOCK: u8 = 1` | Scheduler outcome indicating waiting tasks remain with none ready. |
+| `SIM_OUTCOME_STEP_LIMIT:` | const | `pub const SIM_OUTCOME_STEP_LIMIT: u8 = 2` | Scheduler outcome indicating the step cap was exhausted. |
+| `SIM_OUTCOME_TIME_LIMIT:` | const | `pub const SIM_OUTCOME_TIME_LIMIT: u8 = 3` | Scheduler outcome indicating the virtual time cap was exhausted. |
+| `FAULT_NONE:` | const | `pub const FAULT_NONE: u8 = 0` | Fault action indicating no fault was injected. |
+| `FAULT_ERROR:` | const | `pub const FAULT_ERROR: u8 = 1` | Fault action returning an I/O error without crashing the node. |
+| `FAULT_SHORT_WRITE:` | const | `pub const FAULT_SHORT_WRITE: u8 = 2` | Fault action truncating a write to `max_bytes` before failing. |
+| `FAULT_CRASH:` | const | `pub const FAULT_CRASH: u8 = 3` | Fault action triggering an immediate simulated crash. |
+| `PHASE_BEFORE:` | const | `pub const PHASE_BEFORE: u8 = 0` | Fault injection phase evaluated immediately before an operation executes. |
+| `PHASE_AFTER:` | const | `pub const PHASE_AFTER: u8 = 1` | Fault injection phase evaluated immediately after an operation executes. |
+| `TraceEvent` | struct | `pub struct TraceEvent` | Normalized event record for deterministic trace comparison and divergence detection. |
+| `SimTrace` | struct | `pub struct SimTrace` | Bounded deterministic simulation trace. |
+| `SimTrace::new` | fn | `pub fn SimTrace::new(enabled: bool, max_events: usize): SimTrace` | Creates a `SimTrace` recording up to `max_events` when `enabled` is true. |
+| `first_trace_divergence` | fn | `pub fn first_trace_divergence(expected: &SimTrace, actual: &SimTrace): i64` | Returns -1 if traces are identical, or the 0-based first divergent step index. |
+| `FaultRule` | struct | `pub struct FaultRule` | Fault directive corresponding to `agni-sim-rule/1`. |
+| `FaultRule::make` | fn | `pub fn FaultRule::make(service: StringView, resource: StringView, operation: StringView, occurrence: u64, phase: u8, action: u8, max_bytes: usize, required: bool): FaultRule` |  |
+| `FaultHit:` | struct | `pub struct FaultHit: Copy` | Matched fault rule result returned by `FaultPlan.check`. |
+| `FaultPlan` | struct | `pub struct FaultPlan` | Ordered deterministic fault plan with occurrence counting and required-rule verification. |
+| `FaultPlan::new` | fn | `pub fn FaultPlan::new(): FaultPlan` | Creates an empty `FaultPlan`. |
+| `FaultPlan.all_required_triggered` | fn | `pub fn FaultPlan.all_required_triggered(): bool` | Returns true iff every rule with `required == true` was triggered at least once. |
+| `TimerEntry:` | struct | `pub struct TimerEntry: Copy` | Scheduled virtual timer entry tracked by `TimeDriver`. |
+| `TimeDriver` | struct | `pub struct TimeDriver` | Deterministic virtual clock + timer driver (monotonic ticks unaffected by wall jumps). |
+| `TimeDriver::new` | fn | `pub fn TimeDriver::new(): TimeDriver` | Creates a `TimeDriver` initialized at monotonic time 0. |
+| `TimeDriver.active_timer_count` | fn | `pub fn TimeDriver.active_timer_count(): usize` | Returns the number of currently active scheduled timers. |
+| `StorageEntry` | struct | `pub struct StorageEntry` | Simulated file entry holding separate volatile and durable bytes and existence flags. |
+| `OpenHandle:` | struct | `pub struct OpenHandle: Copy` | Simulated open file handle tracked across crashes. |
+| `StorageWriteResult:` | struct | `pub struct StorageWriteResult: Copy` | Result of a simulated storage write operation. |
+| `StorageModel` | struct | `pub struct StorageModel` | Deterministic volatile/durable storage model with explicit fsync, dir_sync, rename_replace, and crash(). |
+| `StorageModel::new` | fn | `pub fn StorageModel::new(profile: u8): StorageModel` | Creates an empty `StorageModel` using the given `DURABILITY_*` profile. |
+| `StorageModel.open_handle_count` | fn | `pub fn StorageModel.open_handle_count(): usize` | Returns the number of currently open valid handles. |
+| `StorageModel.read_file` | fn | `pub fn StorageModel.read_file(name: StringView): ArrayList<u8>?` | Reads the current volatile bytes of `name`, or returns `null` if absent. |
+| `TaskRecord:` | struct | `pub struct TaskRecord: Copy` | Cooperative simulated task state entry. |
+| `TaskDriver` | struct | `pub struct TaskDriver` | Cooperative deterministic task driver with logical IDs, seeded pick, deadlock detection, and caps. |
+| `TaskDriver::new` | fn | `pub fn TaskDriver::new(seed: u64, max_steps: u64, seeded_choice: bool): TaskDriver` | Creates a `TaskDriver` with deterministic `seed`, step budget `max_steps`, and selection mode. |
+| `TaskDriver.unfinished_count` | fn | `pub fn TaskDriver.unfinished_count(): usize` | Returns the number of tasks still in `TASK_READY` or `TASK_WAITING`. |
+| `TaskDriver.classify_quiescent` | fn | `pub fn TaskDriver.classify_quiescent(active_timers: usize): u8` | Classifies scheduler completion status (OK, DEADLOCK, or STEP_LIMIT). |
+
 ## `std::thread`
 
 | Item | Kind | Signature | Doc |
@@ -8202,6 +8280,38 @@ allocation; `std::io`). Methods on built-in types need their module imported: `i
 | `Uuid.eq` | fn | `pub fn Uuid.eq(other: &Self): bool` | Byte-wise equality. |
 | `Uuid.compare` | fn | `pub fn Uuid.compare(other: &Self): ops::Ordering` | Unsigned big-endian lexicographical ordering across the 16 bytes (orders `v7` chronologically). |
 | `Uuid.hash` | fn | `pub fn Uuid.hash(state: &mut SipHash13)` | Feeds the 16 UUID bytes into `state`. |
+
+## `std::verify`
+
+| Item | Kind | Signature | Doc |
+|---|---|---|---|
+| `ContractError` | struct | `pub struct ContractError` | Recoverable typed contract error returned by checked constructors. |
+| `NonEmptyIdent` | struct | `pub struct NonEmptyIdent` | Non-empty ASCII identifier with private field enforcing validity at every construction site. |
+| `NonEmptyIdent::try_new` | fn | `pub fn NonEmptyIdent::try_new(text: StringView): NonEmptyIdent fails ContractError` | Validates and constructs a `NonEmptyIdent`, rejecting empty or non-identifier ASCII input. |
+| `NonEmptyIdent.view` | fn | `pub fn NonEmptyIdent.view(): StringView` | Returns the validated identifier as a `StringView`. |
+| `Port:` | struct | `pub struct Port: Copy` | Bounded network port in `1..=65535` (zero is rejected at construction). |
+| `Port::try_new` | fn | `pub fn Port::try_new(v: u16): Port fails ContractError` | Validates and constructs a non-zero `Port`. |
+| `Port.get` | fn | `pub fn Port.get(): u16` | Returns the raw numeric port value. |
+| `Subrange:` | struct | `pub struct Subrange: Copy` | Validated half-open slice subrange `[start, end)` with `start <= end <= len`. |
+| `Subrange::try_new` | fn | `pub fn Subrange::try_new(start: usize, end: usize, len: usize): Subrange fails ContractError` | Validates and constructs a half-open `Subrange` within `[0, len]`. |
+| `Subrange.start_idx` | fn | `pub fn Subrange.start_idx(): usize` | Returns the inclusive start index of the subrange. |
+| `Subrange.end_idx` | fn | `pub fn Subrange.end_idx(): usize` | Returns the exclusive end index of the subrange. |
+| `Subrange.len` | fn | `pub fn Subrange.len(): usize` | Returns the number of elements covered by the subrange. |
+| `VERIFY_COMPLETE_FOR_MODEL:` | const | `pub const VERIFY_COMPLETE_FOR_MODEL: u8 = 0` | Exploration outcome indicating all reachable states satisfied invariants within bounds. |
+| `VERIFY_COUNTEREXAMPLE:` | const | `pub const VERIFY_COUNTEREXAMPLE: u8 = 1` | Exploration outcome indicating an invariant or transition violation was found. |
+| `VERIFY_DEADLOCK:` | const | `pub const VERIFY_DEADLOCK: u8 = 2` | Exploration outcome indicating a non-terminal deadlock state was reached. |
+| `VERIFY_INCOMPLETE:` | const | `pub const VERIFY_INCOMPLETE: u8 = 3` | Exploration outcome indicating search stopped early due to state, transition, or depth limits. |
+| `VERIFY_INVALID_MODEL:` | const | `pub const VERIFY_INVALID_MODEL: u8 = 4` | Exploration outcome indicating empty initial states or an invalid model transition. |
+| `outcome_name` | fn | `pub fn outcome_name(code: u8): StringView` | Returns the canonical string label for a `VERIFY_*` outcome code. |
+| `ExploreLimits:` | struct | `pub struct ExploreLimits: Copy` | Effective exploration bounds (default: 100k states, 1M transitions, depth 128). |
+| `ExploreLimits::default` | fn | `pub fn ExploreLimits::default(): ExploreLimits` | Returns default exploration bounds (`100000` states, `1000000` transitions, depth `128`). |
+| `StateKey:` | struct | `pub struct StateKey: Copy` | Canonical fixed-width 32-byte (4 x u64) state key with injective full equality (collision-safe). |
+| `StateKey::from_u64` | fn | `pub fn StateKey::from_u64(v: u64): StateKey` | Constructs a `StateKey` from a single `u64` in word 0 with remaining words zeroed. |
+| `StateKey::from_4` | fn | `pub fn StateKey::from_4(a: u64, b: u64, c: u64, d: u64): StateKey` | Constructs a `StateKey` from four explicit `u64` words. |
+| `state_key_eq` | fn | `pub fn state_key_eq(a: StateKey, b: StateKey): bool` | Returns `true` when all four words of `a` and `b` are equal. |
+| `StepResult:` | struct | `pub struct StepResult: Copy` | Step outcome returned by a model's deterministic transition function. |
+| `ExploreReport` | struct | `pub struct ExploreReport` | Summary and optional counterexample trace produced by `explore_bfs`. |
+| `explore_bfs` | fn | `pub fn explore_bfs(initial_states: Slice<StateKey>, limits: ExploreLimits, check_init: fn(StateKey): bool, is_terminal: fn(StateKey): bool, enabled_actions: fn(StateKey, &mut ArrayList<u32>): void, step_fn: fn(StateKey, u32): StepResult): ExploreReport` | Runs deterministic bounded BFS exploration over a declared finite-state model. |
 
 ## `std::xml`
 

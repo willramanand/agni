@@ -271,9 +271,8 @@ auto LoadReachability(PartitionInputs& inputs, const FileRequest& fileRequest, c
             auto& unitMap = summaryReach->m_Units[k_UnitKey];
             if (!unitMap.contains(linkName))
             {
-                unitMap.emplace(
-                    linkName,
-                    SummaryFunctionReach{linkName, dec.m_DemandFn->m_Callees, dec.m_DemandFn->m_NominalTypes});
+                unitMap.emplace(linkName, SummaryFunctionReach{linkName, dec.m_DemandFn->m_Callees,
+                                                               dec.m_DemandFn->m_NominalTypes});
             }
         }
     }

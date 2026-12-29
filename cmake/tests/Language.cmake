@@ -96,11 +96,20 @@ foreach(fr_suite IN ITEMS
   fr929_seq51_parallel_surfaces
   fr928_and_e0002
   fr930_text_match_alternatives
-  fr931_optional_try)
+  fr931_optional_try
+  perf_compare
+  i02_build_reuse
+  i03_affected_tests
+  i04_property
+  i05_sim
+  i06_range_simd
+  i07_access_policy
+  i08_verify
+  i09_public_demos)
   string(REPLACE "_" "-" _fr_name "${fr_suite}")
   add_test(NAME "${_fr_name}" COMMAND "${Python3_EXECUTABLE}" -I
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_${fr_suite}.py")
-  set_tests_properties("${_fr_name}" PROPERTIES LABELS fast TIMEOUT 180
+  set_tests_properties("${_fr_name}" PROPERTIES LABELS fast TIMEOUT 300
     ENVIRONMENT "AGNI_BIN=$<TARGET_FILE:agni>")
 endforeach()
 

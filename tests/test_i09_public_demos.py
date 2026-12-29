@@ -12,7 +12,7 @@ import tempfile
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CAND_AGNI = REPO_ROOT / "build-i01-cand" / ("agni.exe" if sys.platform == "win32" else "agni")
+CAND_AGNI = Path(os.environ.get("AGNI_BIN", REPO_ROOT / "build-release" / ("agni.exe" if sys.platform == "win32" else "agni")))
 PUBLIC_ROOT = REPO_ROOT / "benchmarks" / "public"
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from perf_compare.export import export_public_bundle, scan_for_private_leaks  # noqa: E402

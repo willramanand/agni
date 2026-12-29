@@ -36,11 +36,8 @@ void TestWorkedExampleM1AndUnionEdges()
     const std::string k_Cfg = "cfg-m1";
     TestImpactGraph prev = MakeGraph(k_Cfg);
     prev.m_NodeFingerprints = {
-        {"src/mapper.agni", "h1"},
-        {"src/format.agni", "h2"},
-        {"src/cli.agni", "h3"},
-        {"tests/t_mapper.agni", "h4"},
-        {"tests/t_cli.agni", "h5"},
+        {"src/mapper.agni", "h1"},     {"src/format.agni", "h2"},  {"src/cli.agni", "h3"},
+        {"tests/t_mapper.agni", "h4"}, {"tests/t_cli.agni", "h5"},
     };
     // consumer -> provider
     prev.m_Edges = {
@@ -95,11 +92,8 @@ void TestCyclesFixtureUnknownDispatchAndShards()
     const std::string k_Cfg = "cfg-adv";
     TestImpactGraph prev = MakeGraph(k_Cfg);
     prev.m_NodeFingerprints = {
-        {"src/a.agni", "a1"},
-        {"src/b.agni", "b1"},
-        {"fixtures/data.json", "f1"},
-        {"src/dyn_mod.agni", "d1"},
-        {"src/other.agni", "o1"},
+        {"src/a.agni", "a1"},       {"src/b.agni", "b1"},     {"fixtures/data.json", "f1"},
+        {"src/dyn_mod.agni", "d1"}, {"src/other.agni", "o1"},
     };
     // Cycle a <-> b, plus fixture edge.
     prev.m_Edges = {
@@ -177,8 +171,8 @@ void TestScale10kNodes50kEdges()
         for (int k = 1; k <= 5; ++k)
         {
             const int k_Prov = (i + k * 97) % 10000;
-            prev.m_Edges.push_back({"src/m" + std::to_string(i) + ".agni", "src/m" + std::to_string(k_Prov) + ".agni",
-                                    "import"});
+            prev.m_Edges.push_back(
+                {"src/m" + std::to_string(i) + ".agni", "src/m" + std::to_string(k_Prov) + ".agni", "import"});
         }
     }
     TestImpactGraph curr = prev;

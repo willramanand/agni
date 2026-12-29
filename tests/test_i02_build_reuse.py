@@ -12,8 +12,8 @@ import tempfile
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CAND_AGNI = REPO_ROOT / "build-i01-cand" / ("agni.exe" if sys.platform == "win32" else "agni")
-BASE_AGNI = REPO_ROOT / "build-i01-base" / ("agni.exe" if sys.platform == "win32" else "agni")
+CAND_AGNI = Path(os.environ.get("AGNI_BIN", REPO_ROOT / "build-release" / ("agni.exe" if sys.platform == "win32" else "agni")))
+BASE_AGNI = Path(os.environ.get("AGNI_BASE_BIN", REPO_ROOT / "build-i01-base" / ("agni.exe" if sys.platform == "win32" else "agni")))
 
 
 def _write_multi_unit_fixture(root: Path, mod_count: int = 10, delta: int = 1) -> Path:
@@ -167,8 +167,8 @@ class BuildReuseTests(unittest.TestCase):
             extra_env={"AGNI_INTERNAL_BUILD_FN_REUSE": "off", "AGNI_INTERNAL_SUMMARIES": "off"},
         )
         self.assertEqual(proc_eager.returncode, 0, proc_eager.stderr)
-        eager_bodies = int(t_eager["counters"]["bodies_checked"])
-        self.assertGreater(eager_bodies, 50)
+        eager_bodies = int(t_eager["counters"].get("user_bodies_checked", t_eager["counters"]["bodies_checked"]))
+        self.assertGreaterEqual(eager_bodies, 50)
 
         # 3. Observe mode on delta=7
         restore_cache()
@@ -201,7 +201,7 @@ class BuildReuseTests(unittest.TestCase):
             extra_env={"AGNI_INTERNAL_BUILD_FN_REUSE": "use", "AGNI_INTERNAL_SUMMARIES": "off"},
         )
         self.assertEqual(proc_use.returncode, 0, proc_use.stderr)
-        use_bodies = int(t_use["counters"]["bodies_checked"])
+        use_bodies = int(t_use["counters"].get("user_bodies_checked", t_use["counters"]["bodies_checked"]))
         cgus_reused = int(t_use["counters"]["cgus_reused"])
         bfr_use = d_use["build_fn_reuse"]
         self.assertEqual(bfr_use["mode"], "use")

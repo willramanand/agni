@@ -21,10 +21,16 @@ namespace Agni::Lowering
 namespace
 {
 
+auto WidePow2(unsigned shift) noexcept -> Wide
+{
+    using UWide = unsigned _BitInt(256);
+    return static_cast<Wide>(UWide{1} << shift);
+}
+
 // Safe magnitude bound inside 256-bit Wide so intermediate arithmetic cannot wrap.
 auto SafeWideLimit() noexcept -> Wide
 {
-    return Wide{1} << 200U;
+    return WidePow2(200U);
 }
 
 auto WithinSafeWide(Wide v) noexcept -> bool
@@ -48,7 +54,7 @@ auto TypeMinWide(const Type& type) noexcept -> std::optional<Wide>
     {
         return Wide{0};
     }
-    return -(Wide{1} << static_cast<unsigned>(k_Bits - 1));
+    return -WidePow2(static_cast<unsigned>(k_Bits - 1));
 }
 
 auto TypeMaxWide(const Type& type) noexcept -> std::optional<Wide>
@@ -64,9 +70,9 @@ auto TypeMaxWide(const Type& type) noexcept -> std::optional<Wide>
     }
     if (!type.SignedInt())
     {
-        return (Wide{1} << static_cast<unsigned>(k_Bits)) - Wide{1};
+        return WidePow2(static_cast<unsigned>(k_Bits)) - Wide{1};
     }
-    return (Wide{1} << static_cast<unsigned>(k_Bits - 1)) - Wide{1};
+    return WidePow2(static_cast<unsigned>(k_Bits - 1)) - Wide{1};
 }
 
 // Finds constant initializer for `symbol` if it is declared once before `loopStmt` and never
@@ -384,7 +390,7 @@ auto IntervalMul(const IntInterval& a, const IntInterval& b) noexcept -> IntInte
         return IntInterval::Top();
     }
     // Limit product operands so 256-bit Wide cannot wrap.
-    const Wide k_MulLim = Wide{1} << 110U;
+    const Wide k_MulLim = WidePow2(110U);
     const auto k_Ok = [&](Wide v)
     {
         return v >= -k_MulLim && v <= k_MulLim;

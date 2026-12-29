@@ -13,7 +13,7 @@ import time
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-CAND_AGNI = REPO_ROOT / "build-i01-cand" / ("agni.exe" if sys.platform == "win32" else "agni")
+CAND_AGNI = Path(os.environ.get("AGNI_BIN", REPO_ROOT / "build-release" / ("agni.exe" if sys.platform == "win32" else "agni")))
 
 DOT_PROGRAM = r"""module main;
 import std::collection::array_list::ArrayList;

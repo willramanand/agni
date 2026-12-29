@@ -32,7 +32,7 @@ namespace
 {
 
 constexpr std::string_view k_ImpactHeader = "agni-test-impact/1";
-constexpr size_t k_ImpactMaxBytes = 32U * 1024U * 1024U;
+constexpr size_t k_ImpactMaxBytes = size_t{32} * size_t{1024} * size_t{1024};
 constexpr size_t k_ImpactMaxItems = 500000;
 
 void AppendLenField(std::string& out, std::string_view value)
@@ -237,8 +237,7 @@ auto ParseModuleName(std::string_view line) -> std::optional<std::string>
     }
     s = Trim(s.substr(7));
     size_t end = 0;
-    while (end < s.size() &&
-           (std::isalnum(static_cast<unsigned char>(s[end])) || s[end] == '_' || s[end] == ':'))
+    while (end < s.size() && (std::isalnum(static_cast<unsigned char>(s[end])) || s[end] == '_' || s[end] == ':'))
     {
         ++end;
     }
@@ -507,7 +506,7 @@ auto SelectAffectedTests(const TestImpactRequest& request) -> TestImpactSelectio
         }
         else
         {
-            out.m_Selected = ordered;
+            out.m_Selected = std::move(ordered);
         }
     };
 
@@ -517,12 +516,12 @@ auto SelectAffectedTests(const TestImpactRequest& request) -> TestImpactSelectio
         out.m_FallbackReason = std::move(fallbackReason);
         out.m_SelectionReason = std::move(selectionReason);
         out.m_ScopeStatus = "fallback_full";
-        std::set<std::string> all(inventoryOrder.begin(), inventoryOrder.end());
+        const std::set<std::string> k_All(inventoryOrder.begin(), inventoryOrder.end());
         for (const auto& id : inventoryOrder)
         {
             AddReasonUnique(out.m_Reasons, id, out.m_FallbackReason);
         }
-        k_FinalizeSelection(all);
+        k_FinalizeSelection(k_All);
         if (out.m_PartialDueToFilter)
         {
             out.m_ScopeStatus = "partial_filter";
@@ -874,7 +873,10 @@ auto BuildPackageImpactGraph(const Fs::path& root, const std::string& configKey,
     std::string genSeed;
     for (const auto& [k_K, k_V] : snapshot)
     {
-        genSeed += k_K + "=" + k_V + "\n";
+        genSeed += k_K;
+        genSeed += '=';
+        genSeed += k_V;
+        genSeed += '\n';
     }
     graph.m_Generation = HashHex(genSeed);
 
@@ -943,8 +945,7 @@ auto BuildPackageImpactGraph(const Fs::path& root, const std::string& configKey,
             }
         }
         if (ps.m_CleanText.find("extern \"C\"") != std::string::npos ||
-            ps.m_CleanText.find("extern C ") != std::string::npos ||
-            ps.m_CleanText.find("dyn ") != std::string::npos)
+            ps.m_CleanText.find("extern C ") != std::string::npos || ps.m_CleanText.find("dyn ") != std::string::npos)
         {
             ps.m_HasUnknownDispatch = true;
         }
@@ -1386,7 +1387,8 @@ auto FormatAffectedExplanation(const TestImpactSelection& selection) -> std::str
     for (const auto& id : selection.m_Selected)
     {
         out << "  + " << id;
-        if (const auto k_Rit = selection.m_Reasons.find(id); k_Rit != selection.m_Reasons.end() && !k_Rit->second.empty())
+        if (const auto k_Rit = selection.m_Reasons.find(id);
+            k_Rit != selection.m_Reasons.end() && !k_Rit->second.empty())
         {
             out << " [";
             for (size_t i = 0; i < k_Rit->second.size(); ++i)
@@ -1440,8 +1442,7 @@ auto FormatImpactReportJson(const TestImpactSelection& selection, const std::str
         << ",\"fallback_reason\":" << Agni::Support::JsonString(selection.m_FallbackReason)
         << ",\"partial_due_to_filter\":" << (selection.m_PartialDueToFilter ? "true" : "false")
         << ",\"total_inventory\":" << selection.m_TotalInventory
-        << ",\"selected_count\":" << selection.m_Selected.size()
-        << ",\"excluded_count\":"
+        << ",\"selected_count\":" << selection.m_Selected.size() << ",\"excluded_count\":"
         << (selection.m_TotalInventory >= selection.m_Selected.size()
                 ? selection.m_TotalInventory - selection.m_Selected.size()
                 : 0)

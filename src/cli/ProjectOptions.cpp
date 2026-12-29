@@ -1352,8 +1352,8 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
           !m_Test.m_IncludeTags.empty() || !m_Test.m_ExcludeTags.empty() || m_Test.m_FailFast ||
           m_Test.m_SeparateBins || m_Test.m_List || m_Test.m_Affected || m_Test.m_ExplainAffected ||
           !m_Test.m_ImpactReport.empty() || m_Test.m_Seed.has_value() || m_Test.m_Cases.has_value() ||
-          !m_Test.m_Replay.empty() || m_Test.m_NoShrink || m_Test.m_Failed || m_Test.m_Watch ||
-          m_Test.m_ProfileTests || m_Test.m_NoCache) &&
+          !m_Test.m_Replay.empty() || m_Test.m_NoShrink || m_Test.m_Failed || m_Test.m_Watch || m_Test.m_ProfileTests ||
+          m_Test.m_NoCache) &&
          report.m_Command != "test") ||
         (m_Build.m_ExplainCache && !k_ExecutableCommand && !k_CheckOrLint && report.m_Command != "test" &&
          !k_BenchCmd && !k_Fuzz))
@@ -1379,12 +1379,11 @@ auto ProjectOptions::ValidateForCommand(const ProjectReportOptions& report) cons
     {
         return std::unexpected(Project::Error("PKG0001", "--watch and --shard cannot be used together"));
     }
-    if (!m_Test.m_Replay.empty() &&
-        (m_Test.m_Seed.has_value() || m_Test.m_Cases.has_value() || m_Test.m_Watch || !m_Test.m_Shard.empty() ||
-         m_Test.m_Affected || m_Test.m_Failed))
+    if (!m_Test.m_Replay.empty() && (m_Test.m_Seed.has_value() || m_Test.m_Cases.has_value() || m_Test.m_Watch ||
+                                     !m_Test.m_Shard.empty() || m_Test.m_Affected || m_Test.m_Failed))
     {
-        return std::unexpected(
-            Project::Error("PKG0001", "--replay cannot be combined with --seed, --cases, --watch, --shard, --affected, or --failed"));
+        return std::unexpected(Project::Error(
+            "PKG0001", "--replay cannot be combined with --seed, --cases, --watch, --shard, --affected, or --failed"));
     }
     return {};
 }

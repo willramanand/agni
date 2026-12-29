@@ -30,14 +30,14 @@ void TestMalformedPoliciesRejected()
           "invalid mode must fail");
     Check(!ParseAccessPolicy("version = 1\nmode = \"enforce\"\nunknown_key = true\n", "agni-access.toml").has_value(),
           "unknown top-level key must fail");
-    Check(!ParseAccessPolicy(
-               "version = 1\nmode = \"enforce\"\n[[grant]]\npackage = \"a\"\nscope = \"runtime\"\nallow = [\"fake.cat\"]\n",
-               "agni-access.toml")
+    Check(!ParseAccessPolicy("version = 1\nmode = \"enforce\"\n[[grant]]\npackage = \"a\"\nscope = \"runtime\"\nallow "
+                             "= [\"fake.cat\"]\n",
+                             "agni-access.toml")
                .has_value(),
           "unknown access category must fail");
-    Check(!ParseAccessPolicy(
-               "version = 1\nmode = \"enforce\"\n[[grant]]\npackage = \"a\"\nscope = \"runtime\"\nallow = [\"fs.read\"]\ndeny = [\"fs.read\"]\n",
-               "agni-access.toml")
+    Check(!ParseAccessPolicy("version = 1\nmode = \"enforce\"\n[[grant]]\npackage = \"a\"\nscope = \"runtime\"\nallow "
+                             "= [\"fs.read\"]\ndeny = [\"fs.read\"]\n",
+                             "agni-access.toml")
                .has_value(),
           "conflicting allow+deny on same grant must fail");
 }
@@ -53,12 +53,22 @@ void TestDiamondViaPathAndHardDenyPrecedence()
     Fs::create_directories(k_Tmp / "driver" / "src", ec);
 
     // Same-spelled local function `read_file` without importing std::fs MUST NOT trigger fs.read!
-    (void)Agni::TryWriteWholeFile(k_Tmp / "server" / "src" / "main.agni",
-                                  "module main;\nfn read_file(): i32 { return 1; }\npub fn main(): i32 { return read_file(); }\n");
-    (void)Agni::TryWriteWholeFile(k_Tmp / "storage" / "src" / "lib.agni", "module storage;\npub fn ok(): i32 { return 1; }\n");
-    (void)Agni::TryWriteWholeFile(k_Tmp / "auth" / "src" / "lib.agni", "module auth;\npub fn ok(): i32 { return 1; }\n");
-    (void)Agni::TryWriteWholeFile(k_Tmp / "driver" / "src" / "lib.agni",
-                                  "module driver;\nimport std::net;\npub fn dial() { discard net::connect(); }\n");
+    Check(Agni::TryWriteWholeFile(
+              k_Tmp / "server" / "src" / "main.agni",
+              "module main;\nfn read_file(): i32 { return 1; }\npub fn main(): i32 { return read_file(); }\n")
+              .has_value(),
+          "write server/main.agni");
+    Check(Agni::TryWriteWholeFile(k_Tmp / "storage" / "src" / "lib.agni",
+                                  "module storage;\npub fn ok(): i32 { return 1; }\n")
+              .has_value(),
+          "write storage/lib.agni");
+    Check(Agni::TryWriteWholeFile(k_Tmp / "auth" / "src" / "lib.agni", "module auth;\npub fn ok(): i32 { return 1; }\n")
+              .has_value(),
+          "write auth/lib.agni");
+    Check(Agni::TryWriteWholeFile(k_Tmp / "driver" / "src" / "lib.agni",
+                                  "module driver;\nimport std::net;\npub fn dial() { discard net::connect(); }\n")
+              .has_value(),
+          "write driver/lib.agni");
 
     // Diamond graph: server -> storage -> driver AND server -> auth -> driver.
     Graph g;
@@ -66,7 +76,7 @@ void TestDiamondViaPathAndHardDenyPrecedence()
     g.m_Entry = "server";
     g.m_Members = {"server", "storage", "auth", "driver"};
 
-    auto mkPkg = [&](const std::string& id, const std::map<std::string, std::string>& deps)
+    const auto k_MkPkg = [&](const std::string& id, const std::map<std::string, std::string>& deps)
     {
         Package p;
         p.m_Id = id;
@@ -77,10 +87,10 @@ void TestDiamondViaPathAndHardDenyPrecedence()
         p.m_Dependencies = deps;
         g.m_Packages.emplace(id, std::move(p));
     };
-    mkPkg("server", {{"storage", "storage"}, {"auth", "auth"}});
-    mkPkg("storage", {{"driver", "driver"}});
-    mkPkg("auth", {{"driver", "driver"}});
-    mkPkg("driver", {});
+    k_MkPkg("server", {{"storage", "storage"}, {"auth", "auth"}});
+    k_MkPkg("storage", {{"driver", "driver"}});
+    k_MkPkg("auth", {{"driver", "driver"}});
+    k_MkPkg("driver", {});
 
     // 1. Verify same-spelled user fn has NO direct fs.read; server inherits net.connect transitively!
     const auto k_BaseRep = AnalyzeGraphAccess(g, "windows-x64", "dev", nullptr);
@@ -126,7 +136,8 @@ allow = ["net.connect"]
 
     // 4. Hard workspace deny MUST override explicit grants!
     const std::string k_PolHardDeny = "version = 1\nmode = \"enforce\"\ndefault = \"allow\"\ndeny = [\"net.connect\"]\n"
-                                      "[[grant]]\nvia = [\"storage\", \"driver\"]\npackage = \"driver\"\nscope = \"runtime\"\nallow = [\"net.connect\"]\n";
+                                      "[[grant]]\nvia = [\"storage\", \"driver\"]\npackage = \"driver\"\nscope = "
+                                      "\"runtime\"\nallow = [\"net.connect\"]\n";
     const auto k_Pol3 = ParseAccessPolicy(k_PolHardDeny, k_Tmp / "agni-access.toml");
     Check(k_Pol3.has_value(), "hard deny policy must parse");
     const auto k_Rep3 = AnalyzeGraphAccess(g, "windows-x64", "dev", &*k_Pol3);
@@ -135,13 +146,17 @@ allow = ["net.connect"]
 
     // 5. Diff test: add fs.write to driver -> DiffAccessReportJson reports added runtime fs.write!
     const std::string k_PrevJson = FormatAccessReportJson(k_BaseRep);
-    (void)Agni::TryWriteWholeFile(k_Tmp / "driver" / "src" / "lib.agni",
-                                  "module driver;\nimport std::net;\nimport std::fs;\npub fn dial() { discard net::connect(); discard fs::write_file(\"a\", \"\".bytes()); }\n");
+    Check(Agni::TryWriteWholeFile(k_Tmp / "driver" / "src" / "lib.agni",
+                                  "module driver;\nimport std::net;\nimport std::fs;\npub fn dial() { discard "
+                                  "net::connect(); discard fs::write_file(\"a\", \"\".bytes()); }\n")
+              .has_value(),
+          "update driver/lib.agni");
     const auto k_NextRep = AnalyzeGraphAccess(g, "windows-x64", "dev", nullptr);
     const auto k_Diff = DiffAccessReportJson(k_PrevJson, k_NextRep);
     Check(k_Diff.has_value(), "DiffAccessReportJson must succeed");
     Check(k_Diff->m_AddedRuntime.at("driver").contains("fs.write"), "diff must detect new direct fs.write in driver");
-    Check(k_Diff->m_AddedTransitive.at("server").contains("fs.write"), "diff must detect new transitive fs.write in server");
+    Check(k_Diff->m_AddedTransitive.at("server").contains("fs.write"),
+          "diff must detect new transitive fs.write in server");
 
     Fs::remove_all(k_Tmp, ec);
 }

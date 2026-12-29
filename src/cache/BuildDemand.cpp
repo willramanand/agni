@@ -312,11 +312,11 @@ auto IsStrictBuildReuseLeaf(const Unit& unit, const Function& fn, const FnReuseD
         return false;
     }
     if (fn.m_Test || fn.m_Bench || fn.m_AsyncFunction || fn.m_AsyncBody != nullptr || fn.m_AsyncPoll != nullptr ||
-        fn.m_Builtin || fn.m_ConstFn || fn.m_UnsafeFunction || fn.m_CAbi != Function::CAbi::None ||
-        fn.m_Placeholder || fn.m_PartialBody || fn.m_Poisoned || fn.m_DynInterface != nullptr ||
-        fn.m_BoundInterface != nullptr || fn.m_DefaultBodyTemplate || fn.m_DefaultTemplate != nullptr ||
-        fn.m_ScopeBody || fn.m_ScopeEntry || fn.m_ScopedSpawn || fn.m_ForeignSymbol || fn.m_ForeignTable ||
-        !fn.m_TargetFeatures.empty() || !fn.m_InheritedTargetFeatures.empty())
+        fn.m_Builtin || fn.m_ConstFn || fn.m_UnsafeFunction || fn.m_CAbi != Function::CAbi::None || fn.m_Placeholder ||
+        fn.m_PartialBody || fn.m_Poisoned || fn.m_DynInterface != nullptr || fn.m_BoundInterface != nullptr ||
+        fn.m_DefaultBodyTemplate || fn.m_DefaultTemplate != nullptr || fn.m_ScopeBody || fn.m_ScopeEntry ||
+        fn.m_ScopedSpawn || fn.m_ForeignSymbol || fn.m_ForeignTable || !fn.m_TargetFeatures.empty() ||
+        !fn.m_InheritedTargetFeatures.empty())
     {
         return false;
     }
@@ -457,8 +457,7 @@ auto FormatBuildDemand(const Digest& secret, const BuildDemandRecord& record, si
     return body;
 }
 
-auto ParseBuildDemand(const Digest& secret, std::string_view bytes, size_t maxBytes)
-    -> std::optional<BuildDemandRecord>
+auto ParseBuildDemand(const Digest& secret, std::string_view bytes, size_t maxBytes) -> std::optional<BuildDemandRecord>
 {
     if (bytes.empty() || bytes.size() > maxBytes)
     {
@@ -991,8 +990,7 @@ auto PlanBuildDemandReuse(const Program& program, const Digest& secret, const Di
                 if (!k_UnitObjValid)
                 {
                     dec.m_BodyRequired = true;
-                    dec.m_DisplayState =
-                        fnDec.m_Reusable ? BuildDemandState::NeedBody : BuildDemandState::Dirty;
+                    dec.m_DisplayState = fnDec.m_Reusable ? BuildDemandState::NeedBody : BuildDemandState::Dirty;
                     dec.m_Reason = unitReason[dec.m_UnitIndex].empty() ? "unit_dirty" : unitReason[dec.m_UnitIndex];
                 }
                 else if (!IsStrictBuildReuseLeaf(unit, fn, fnDec))
@@ -1151,8 +1149,7 @@ auto CollectBuildDemandRecord(const Program& program, const Partition& cgus, con
 
     for (size_t uIdx = 0; uIdx < program.m_Units.size(); ++uIdx)
     {
-        if (!program.m_Units[uIdx] || program.m_Units[uIdx]->m_ShippedStd ||
-            program.m_Units[uIdx]->m_SnapshotHydrated)
+        if (!program.m_Units[uIdx] || program.m_Units[uIdx]->m_ShippedStd || program.m_Units[uIdx]->m_SnapshotHydrated)
         {
             continue;
         }
